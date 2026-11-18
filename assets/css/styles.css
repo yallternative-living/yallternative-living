@@ -817,27 +817,28 @@ section {
   }
 
   @media (max-width: 1024px) {
-    /* Explicit height, not `inset:100px 0 0 0`: a `height:auto` flex
-       column here does NOT stretch to fill top->bottom the way a plain
-       block box would -- it collapses to just its own padding (80px),
-       leaving every link past the first rendered with no panel
-       background behind it, floating directly on top of page content.
-       Giving it an explicit height (100dvh accounts for mobile browser
-       chrome; the plain vh line is the fallback for browsers without
-       dvh support) makes it actually fill the viewport below the header. */
+    /* `.site-header` carries backdrop-filter, making it the fixed containing
+       block for `.nav-links`. Anchoring at `top: 100%` sits flush under the
+       header regardless of header or announcement-bar height, while
+       max-height keeps the scrollable drawer inside the viewport so bottom
+       controls (Appearance, Language) are never clipped off-screen. */
     position: fixed;
-    top: 58px;
+    top: 100%;
     left: 0;
     right: 0;
     z-index: 99;
-    height: calc(100vh - 58px);
-    height: calc(100dvh - 58px);
+    height: auto;
+    min-height: calc(100vh - 66px);
+    min-height: calc(100dvh - 66px);
+    max-height: calc(100vh - 66px);
+    max-height: calc(100dvh - 66px);
     background: var(--ink);
     flex-direction: column;
     justify-content: flex-start;
-    padding: 32px 24px calc(32px + env(safe-area-inset-bottom, 0px));
-    gap: 22px;
+    padding: 24px 24px calc(48px + env(safe-area-inset-bottom, 0px));
+    gap: 18px;
     overflow-y: auto;
+    -webkit-overflow-scrolling: touch;
     transform: translateY(-12px);
     opacity: 0;
     /* `visibility: hidden` keeps the closed drawer's links out of the tab
@@ -865,6 +866,15 @@ section {
     & a {
       font-size: 1.1rem;
     }
+  }
+}
+
+@media (max-width: 1024px) {
+  .announcement-bar + .site-header .nav-links {
+    min-height: calc(100vh - 66px - var(--announcement-h, 40px));
+    min-height: calc(100dvh - 66px - var(--announcement-h, 40px));
+    max-height: calc(100vh - 66px - var(--announcement-h, 40px));
+    max-height: calc(100dvh - 66px - var(--announcement-h, 40px));
   }
 }
 
@@ -1473,6 +1483,13 @@ section {
   }
 }
 
+.card-media img[src*="unisex-tshirt"],
+.card-media img[src*="tank-top"],
+.pdp-ritual-item-thumb img[src*="unisex-tshirt"],
+.pdp-ritual-item-thumb img[src*="tank-top"] {
+  object-position: 50% 12%;
+}
+
 /* Product photo gallery -- most products now carry a few extra real
    Etsy listing photos alongside the hero shot (see cardGalleryHTML()
    in main.js). Slides stack absolutely and only the active one shows;
@@ -1727,6 +1744,7 @@ section {
   color: var(--paper);
   font-family: inherit;
   font-size: 0.86rem;
+  cursor: pointer;
 }
 
 .bundle-variant-select:focus-visible {
@@ -1850,6 +1868,20 @@ section {
   }
 }
 
+.card-foot-row .yl-notify-toggle {
+  flex: 1 1 100%;
+  justify-content: center;
+  text-align: center;
+  background: var(--ink-3);
+  color: var(--paper);
+  border: 1px solid var(--whiskey);
+  padding: 9px 14px;
+}
+.card-foot-row .yl-notify-toggle:hover {
+  background: var(--whiskey);
+  color: var(--ink);
+}
+
 .price {
   font-family: var(--font-body);
   font-weight: 600;
@@ -1878,6 +1910,8 @@ section {
 
 .variant-select {
   width: 100%;
+  -webkit-appearance: none;
+  -moz-appearance: none;
   appearance: none; /* Standard unprefixed appearance */
   background: var(--ink-2)
     url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6'%3E%3Cpath d='M0 0l5 6 5-6z' fill='%2393571b'/%3E%3C/svg%3E")
@@ -2367,12 +2401,19 @@ section {
 .footer-bottom {
   border-top: 1px solid var(--hide);
   padding-top: 24px;
+  padding-right: 84px;
   display: flex;
   justify-content: space-between;
   flex-wrap: wrap;
   gap: 12px;
   font-size: 0.78rem;
   color: var(--paper-dim);
+}
+@media (max-width: 600px) {
+  .footer-bottom {
+    padding-right: 76px;
+    padding-bottom: 12px;
+  }
 }
 
 /* =============== NEWSLETTER SIGNUP (footer strip) ===============
@@ -3272,6 +3313,8 @@ section {
   }
 
   & select {
+    -webkit-appearance: none;
+    -moz-appearance: none;
     appearance: none; /* Standard unprefixed appearance */
     background: var(--ink-2)
       url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6'%3E%3Cpath d='M0 0l5 6 5-6z' fill='%2393571b'/%3E%3C/svg%3E")
@@ -4200,10 +4243,18 @@ body.shop-sheet-open {
     color: var(--ink);
   }
   .carousel-prev {
-    left: -4px;
+    left: 6px;
   }
   .carousel-next {
-    right: -4px;
+    right: 6px;
+  }
+  .events-carousel .event-card .card-body {
+    padding-inline: 46px;
+  }
+  @media (max-width: 360px) {
+    .events-carousel .event-card .card-body {
+      padding-inline: 42px;
+    }
   }
 
   /* Dot indicators */
@@ -4900,8 +4951,18 @@ hr.rule {
 }
 
 /* ── Gift Card Modal (SOTA 2026 Native Dialog Styling) ── */
+@keyframes giftModalIn {
+  from {
+    transform: translate(-50%, -50%) scale(0.98);
+  }
+  to {
+    transform: translate(-50%, -50%) scale(1);
+  }
+}
+
 dialog.gift-modal {
   background: var(--ink-2);
+  background-color: var(--ink-2);
   border: 1px solid var(--hide);
   border-radius: var(--radius-lg);
   width: 100%;
@@ -4917,40 +4978,27 @@ dialog.gift-modal {
   position: fixed;
   top: 50%;
   left: 50%;
-  transform: translate(-50%, -50%) scale(0.96);
+  transform: translate(-50%, -50%) scale(1);
   margin: 0;
-  opacity: 0;
-  transition:
-    opacity 0.3s ease,
-    transform 0.3s ease,
-    display 0.3s allow-discrete;
+  opacity: 1;
 }
 dialog.gift-modal[open] {
+  background-color: var(--ink-2);
   opacity: 1;
   transform: translate(-50%, -50%) scale(1);
+  animation: giftModalIn 0.16s ease-out;
 }
-@starting-style {
+@media (prefers-reduced-motion: reduce) {
   dialog.gift-modal[open] {
-    opacity: 0;
-    transform: translate(-50%, -50%) scale(0.96);
+    animation: none;
   }
 }
 
 dialog.gift-modal::backdrop {
   background: rgba(10, 8, 7, 0.85);
+  -webkit-backdrop-filter: blur(8px);
   backdrop-filter: blur(8px);
-  opacity: 0;
-  transition:
-    opacity 0.3s ease,
-    display 0.3s allow-discrete;
-}
-dialog.gift-modal[open]::backdrop {
   opacity: 1;
-}
-@starting-style {
-  dialog.gift-modal[open]::backdrop {
-    opacity: 0;
-  }
 }
 
 .gift-modal-close {
@@ -6441,6 +6489,8 @@ dialog.gift-modal[open]::backdrop {
 /* ── Restock Alert Modal (Native Dialog Styling) ── */
 dialog.restock-alert-modal {
   max-width: 540px;
+  background-color: var(--ink-2);
+  color: var(--paper);
 }
 .restock-product-preview {
   display: flex;
@@ -9023,8 +9073,8 @@ a.pdp-ritual-item-name:focus-visible {
 .pdp-sticky-info {
   display: flex;
   flex-direction: column;
-  min-width: 0;
-  flex: 1 1 auto;
+  min-width: 64px;
+  flex: 1 1 0;
   overflow: hidden;
 }
 
@@ -9052,18 +9102,25 @@ a.pdp-ritual-item-name:focus-visible {
 }
 
 .pdp-sticky-variant-wrap {
-  flex-shrink: 0;
+  flex: 0 0 auto;
 }
 
 .pdp-sticky-variant-select {
+  width: auto;
+  min-width: 72px;
+  max-width: 132px;
   min-height: 44px;
-  padding: 0 8px;
+  padding: 0 26px 0 10px;
   font-size: 0.82rem;
-  background: var(--ink-3, #24201c);
+  white-space: nowrap;
+  -webkit-appearance: none;
+  -moz-appearance: none;
+  appearance: none;
+  background-color: var(--ink-3, #24201c);
+  background-position: right 8px center;
   color: var(--paper, #f5efe6);
   border: 1px solid var(--border-color, #4a4039);
   border-radius: var(--radius-sm, 6px);
-  max-width: 110px;
   cursor: pointer;
 }
 
@@ -9188,7 +9245,10 @@ a.pdp-ritual-item-name:focus-visible {
   margin-top: 12px;
   overflow-x: auto;
   padding-bottom: 4px;
-  scrollbar-width: thin;
+  scrollbar-width: none;
+}
+.pdp-thumbs::-webkit-scrollbar {
+  display: none;
 }
 .pdp-thumb {
   flex: 0 0 auto;
@@ -10381,15 +10441,15 @@ hr.rule.safety-rule-tight + #reaction-report {
 /* PDP sticky bar on narrow phones (verify-C H-7): the variant select must not
    crush the name and price to nothing. */
 .pdp-sticky-info {
-  min-width: 0;
-  flex: 1 1 auto;
+  min-width: 64px;
+  flex: 1 1 0;
 }
 .pdp-sticky-variant-wrap {
-  flex: 0 1 38%;
+  flex: 0 0 auto;
   min-width: 0;
 }
 .pdp-sticky-variant-select {
-  max-width: 100%;
+  max-width: 132px;
 }
 @media (max-width: 360px) {
   /* .pdp-sticky-inner is the flex container (see above); this rule sat on
@@ -10400,6 +10460,10 @@ hr.rule.safety-rule-tight + #reaction-report {
   }
   .pdp-sticky-variant-wrap {
     flex: 1 1 100%;
+  }
+  .pdp-sticky-variant-select {
+    width: 100%;
+    max-width: 100%;
   }
 }
 

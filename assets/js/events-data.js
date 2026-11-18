@@ -7,32 +7,60 @@
 window.YL_EVENTS = {
   "upcoming": [
     {
-      "id": "potions-pour-decisions-2026-11-06",
-      "name": "Potions & Pour Decisions",
-      "date": "2026-11-06",
-      "endDate": "2026-11-06",
-      "dateLabel": "November 6, 2026 · Friday, 6:30pm",
-      "location": "Landrum, SC",
-      "zip": "29356",
-      "venue": "Landrum Depot",
-      "address": "211 N Trade Ave",
-      "emoji": "🔮",
-      "price": 60,
-      "ticketUrl": "https://square.link/u/GZiFttbS",
-      "note": "A Y'allternative After Dark Apothecary Night: a cozy, witchy evening of blending, sipping and snacking while you make your own little self-care potions and take them all home.",
-      "includes": [
-        "A 2 oz custom body oil you blend yourself",
-        "An 8 oz botanical bath soak, your scents",
-        "A fall wine potion or zero-proof mocktail",
-        "Light snacks & refreshments",
-        "The Y'allternative pop-up shop",
-        "All ingredients, supplies & instruction"
-      ],
-      "goodToKnow": "No experience needed. Come with friends, your partner, or solo and meet some new weirdos. Spots are limited and tickets are advance only.",
-      "kind": "workshop"
+      "id": "gothic-punk-night-market-2026-11-20",
+      "date": "2026-11-20",
+      "dateLabel": "November 20, 2026 · Friday, 6:30pm–9pm",
+      "name": "Gothic Punk Night Market",
+      "type": "Night Market",
+      "location": "Charlotte, NC",
+      "zip": "28206",
+      "venue": "NoDa Brewing Company",
+      "address": "150 W 32nd St",
+      "emoji": "🦇",
+      "note": "Friday night gothic & punk market at NoDa Brewing Company."
+    },
+    {
+      "id": "greenville-punk-flea-market-2026-11-27",
+      "date": "2026-11-27",
+      "endDate": "2026-11-29",
+      "dateLabel": "November 27–29, 2026 · Fri, Sat & Sun, 11am–7pm",
+      "name": "Greenville Punk Flea Market",
+      "type": "Flea Market",
+      "location": "Greenville, SC",
+      "venue": "Hejaz Event Center",
+      "address": "119 Beverly Rd",
+      "emoji": "🖤",
+      "note": "Three-day punk flea market at Hejaz Event Center. Come find our table."
     }
   ],
   "past": [
+    {
+      "id": "potions-pour-decisions-2026-11-06",
+      "date": "2026-11-06",
+      "endDate": "2026-11-06",
+      "dateLabel": "November 6, 2026 · Friday, 6:30pm",
+      "name": "Potions & Pour Decisions",
+      "location": "Landrum, SC",
+      "venue": "Landrum Depot",
+      "address": "211 N Trade Ave",
+      "zip": "29356",
+      "emoji": "🔮",
+      "note": "A Y'allternative After Dark Apothecary Night: a cozy, witchy evening of blending, sipping and snacking while you make your own little self-care potions and take them all home.",
+      "kind": "workshop"
+    },
+    {
+      "id": "fairies-foliage-market-2026-11-14",
+      "date": "2026-11-14",
+      "dateLabel": "November 14, 2026 · Saturday, 11am–4pm",
+      "name": "Fairies & Foliage Market",
+      "type": "Alt Market",
+      "location": "Greenville, SC",
+      "zip": "29609",
+      "venue": "Papermoon Studios",
+      "address": "2415 Old Buncombe Rd",
+      "emoji": "🧚",
+      "note": "Saturday market at Papermoon Studios in Greenville."
+    },
     {
       "id": "foothills-fantasy-festival-2026-10-24",
       "date": "2026-10-24",
@@ -41,9 +69,9 @@ window.YL_EVENTS = {
       "name": "Foothills Fantasy Festival",
       "type": "Fantasy Festival",
       "location": "Tryon, NC",
+      "zip": "28782",
       "venue": "Rogers Park",
       "address": "55 W Howard St",
-      "zip": "28782",
       "emoji": "✨",
       "note": "Full-day fantasy festival in downtown Tryon with potions, bath soaks, salves & magic."
     },
@@ -55,9 +83,9 @@ window.YL_EVENTS = {
       "name": "Rejects Market",
       "type": "Alt Market",
       "location": "Greer, SC",
+      "zip": "29651",
       "venue": "The Venue at Locust Hill",
       "address": "2309 Locust Hill Rd",
-      "zip": "29651",
       "emoji": "🦇",
       "note": "Alternative makers, oddities & small-batch self-care at The Venue at Locust Hill. Come find our table."
     },

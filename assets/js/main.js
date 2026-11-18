@@ -1816,7 +1816,7 @@
       notifyBtn = enableAlerts
         ? '<button type="button" class="btn btn-ghost btn-sm yl-notify-toggle" data-notify-for="' +
           attrEsc(p.id) +
-          '" aria-expanded="false">Notify Me When Back in Stock</button>'
+          '" aria-expanded="false">Notify Me When in Stock</button>'
         : "";
       return (
         '<button type="button" class="btn btn-outline btn-sm' +
@@ -1840,7 +1840,7 @@
       notifyBtn = enableAlerts
         ? '<button type="button" class="btn btn-ghost btn-sm yl-notify-toggle" data-notify-for="' +
           attrEsc(p.id) +
-          '" aria-expanded="false">Notify Me When Back in Stock</button>'
+          '" aria-expanded="false">Notify Me When in Stock</button>'
         : "";
       return (
         '<button type="button" class="btn btn-outline btn-sm' +
@@ -3198,8 +3198,8 @@
     if (state.submitBtn) {
       state.submitBtn.disabled = false;
       var btnSpan = state.submitBtn.querySelector("span");
-      if (btnSpan) btnSpan.textContent = "Notify Me When Back in Stock";
-      else state.submitBtn.textContent = "Notify Me When Back in Stock";
+      if (btnSpan) btnSpan.textContent = "Notify Me When in Stock";
+      else state.submitBtn.textContent = "Notify Me When in Stock";
     }
 
     // Find product details
@@ -3371,8 +3371,8 @@
         if (state.submitBtn) {
           state.submitBtn.disabled = false;
           var btnSpan = state.submitBtn.querySelector("span");
-          if (btnSpan) btnSpan.textContent = "Notify Me When Back in Stock";
-          else state.submitBtn.textContent = "Notify Me When Back in Stock";
+          if (btnSpan) btnSpan.textContent = "Notify Me When in Stock";
+          else state.submitBtn.textContent = "Notify Me When in Stock";
         }
         showFormFallback(
           state.form,
@@ -13510,6 +13510,56 @@
     }
   }
 
+  /**
+   * Keeps the third-party Tawk.to chat launcher clear of the mobile PDP sticky
+   * bar and hides it whenever a site modal or drawer is open.
+   */
+  function initLiveChatPlacement() {
+    if (typeof window === "undefined" || typeof document === "undefined") return;
+    window.Tawk_API = window.Tawk_API || {};
+    var hasStickyPdpBar = Boolean(document.getElementById("pdpStickyBar"));
+    var prevStyle = window.Tawk_API.customStyle || {};
+    var prevVis = prevStyle.visibility || {};
+    window.Tawk_API.customStyle = Object.assign({}, prevStyle, {
+      visibility: Object.assign({}, prevVis, {
+        desktop: { position: "br", xOffset: 20, yOffset: 20 },
+        mobile: { position: "br", xOffset: 14, yOffset: hasStickyPdpBar ? 82 : 16 }
+      })
+    });
+
+    function hasOpenOverlay() {
+      if (document.querySelector(".nav-links.open, .wish-drawer.open, dialog[open]")) return true;
+      if (document.querySelector('.yl-cart-drawer[data-open="true"]')) return true;
+      try {
+        if (document.querySelector(".yl-cart-drawer:popover-open")) return true;
+      } catch (e) {
+        void e;
+      }
+      return false;
+    }
+
+    function syncTawkOverlayVisibility() {
+      var api = window.Tawk_API;
+      if (!api || typeof api.hideWidget !== "function" || typeof api.showWidget !== "function") {
+        return;
+      }
+      if (hasOpenOverlay()) api.hideWidget();
+      else api.showWidget();
+    }
+
+    var prevOnLoad = typeof window.Tawk_API.onLoad === "function" ? window.Tawk_API.onLoad : null;
+    window.Tawk_API.onLoad = function () {
+      if (prevOnLoad) prevOnLoad.apply(this, arguments);
+      syncTawkOverlayVisibility();
+    };
+
+    var scheduleSync = function () {
+      setTimeout(syncTawkOverlayVisibility, 0);
+    };
+    document.addEventListener("click", scheduleSync);
+    document.addEventListener("keyup", scheduleSync);
+  }
+
   /* ---------- Product page: quantity, gallery, dispatch promise ---------- */
   function initPdpPage() {
     /* The PDP heart is static markup (aria-pressed="false"); reflect the
@@ -13677,6 +13727,7 @@
   initRecentlyViewed();
   initPdpRitualSection();
   initPdpStickyBar();
+  initLiveChatPlacement();
   initHoverPrefetch();
 
   /* ---------- Load translator & locales ----------

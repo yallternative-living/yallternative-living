@@ -507,8 +507,8 @@ assert(
   "addToCartHTML includes notify button for sold out items"
 );
 assert(
-  main.addToCartHTML(soldOut).includes("Notify Me When Back in Stock"),
-  "addToCartHTML includes correct notify button label for sold out items"
+  main.addToCartHTML(soldOut).includes("Notify Me When in Stock"),
+  "addToCartHTML includes notify button label for sold out items"
 );
 
 const comingSoon = { id: "salve-1", name: "Salve", price: 15, comingSoon: true };
@@ -521,8 +521,8 @@ assert(
   "addToCartHTML includes notify button for coming soon items"
 );
 assert(
-  main.addToCartHTML(comingSoon).includes("Notify Me When Back in Stock"),
-  "addToCartHTML includes correct notify button label for coming soon items"
+  main.addToCartHTML(comingSoon).includes("Notify Me When in Stock"),
+  "addToCartHTML includes notify button label for coming soon items"
 );
 
 // Gated with enableRestockAlerts === false

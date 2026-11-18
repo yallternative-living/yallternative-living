@@ -5,20 +5,31 @@
   "category": "potions",
   "price": 8,
   "image": "assets/img/not-today-satan-spell-bottle.jpg",
-  "blurb": "Protection, banishing, boundaries. A mini spell bottle for keeping the bad vibes away, protecting your peace, and telling unwanted energy to kindly f*ck off. Handcrafted with salts and botanicals chosen for their traditional spiritual symbolism, then corked and sealed in wax.",
+  "blurb": "Protection, banishing, boundaries. A mini intention bottle for protecting your peace, keeping bad vibes away, and telling unwanted energy to kindly f*ck off—\"My energy is mine. My boundaries stand strong. Negativity has no place in my space.\" Corked, wax-sealed, and packaged with both keyring and necklace cord hardware.",
   "etsyUrl": "https://www.etsy.com/shop/YallternativeLivinCO",
-  "ingredients": ["Salts", "Dried Botanicals", "Glass", "Cork", "Wax"],
-  "ingredientsNote": "The exact salts and botanicals in this bottle will be listed here before it goes on sale.",
+  "ingredients": [
+    "Black Lava Salt",
+    "Red Lava Salt",
+    "Wormwood",
+    "Glass",
+    "Cork",
+    "Wax",
+    "Metal"
+  ],
+  "ingredientsNote": "",
   "tags": [],
   "concerns": [],
   "usageGuide": {
-    "howToApply": "Keep it where you will see it: an altar, a shelf, a windowsill or a nightstand. Handle with intention.",
+    "howToApply": "Clip it to your keys or bag with the keyring, wear it around your neck on the included cord, or keep it on an altar, shelf, or nightstand.",
     "storage": "Keep dry and avoid dropping onto hard surfaces to protect the sealed glass vial.",
-    "patchTest": "Decorative spell bottle. Contains sealed salts and dried botanicals. Not for consumption or topical skin application."
+    "patchTest": "Decorative intention charm. Contains sealed salts and dried botanicals. Not for consumption or topical skin application."
   },
   "keywords": [
     "spell bottle",
     "spell jar",
+    "intention bottle",
+    "keychain",
+    "necklace",
     "spellwork",
     "protection",
     "banishing",

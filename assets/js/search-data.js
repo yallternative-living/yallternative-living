@@ -1142,13 +1142,15 @@ window.YL_SEARCH_INDEX = {
       "comingSoon": true,
       "estimatedBatchDate": "To be announced",
       "featured": false,
-      "blurb": "Protection, banishing, boundaries. A mini spell bottle for keeping the bad vibes away, protecting your peace, and telling unwanted energy to kindly f*ck off. Handcrafted with salts and botanicals chosen for their traditional spiritual symbolism, then corked and sealed in wax.",
+      "blurb": "Protection, banishing, boundaries. A mini intention bottle for protecting your peace, keeping bad vibes away, and telling unwanted energy to kindly f*ck off—\"My energy is mine. My boundaries stand strong. Negativity has no place in my space.\" Corked, wax-sealed, and packaged with both keyring and necklace cord hardware.",
       "ingredients": [
-        "Salts",
-        "Dried Botanicals",
+        "Black Lava Salt",
+        "Red Lava Salt",
+        "Wormwood",
         "Glass",
         "Cork",
-        "Wax"
+        "Wax",
+        "Metal"
       ],
       "ingredientsLabel": "Materials",
       "scent": "",
@@ -1157,6 +1159,9 @@ window.YL_SEARCH_INDEX = {
       "keywords": [
         "spell bottle",
         "spell jar",
+        "intention bottle",
+        "keychain",
+        "necklace",
         "spellwork",
         "protection",
         "banishing",
@@ -1186,13 +1191,17 @@ window.YL_SEARCH_INDEX = {
       "comingSoon": true,
       "estimatedBatchDate": "To be announced",
       "featured": false,
-      "blurb": "Lust, seduction, confidence. A mini spell bottle for awakening your inner temptress, embracing your sensuality, and radiating irresistible sexual energy. Unapologetically sexy, dangerously magnetic, and completely in control of your desires. Handcrafted with salts and botanicals chosen for their traditional spiritual symbolism, then corked and sealed in wax.",
+      "blurb": "Attraction, sensuality, lust. A mini intention bottle for embracing your sensuality and radiating magnetic energy—\"I am divine. I am temptation. I am magnetic. I embrace my sensuality, own my pleasure, and attract the passion without chasing it.\" Corked, wax-sealed, and packaged with both keyring and necklace cord hardware.",
       "ingredients": [
-        "Salts",
-        "Dried Botanicals",
+        "Red Lava Salt",
+        "Jasmine",
+        "Damiana",
+        "Rose Petals",
+        "Osmanthus",
         "Glass",
         "Cork",
-        "Wax"
+        "Wax",
+        "Metal"
       ],
       "ingredientsLabel": "Materials",
       "scent": "",
@@ -1201,10 +1210,15 @@ window.YL_SEARCH_INDEX = {
       "keywords": [
         "spell bottle",
         "spell jar",
+        "intention bottle",
+        "keychain",
+        "necklace",
         "spellwork",
+        "attraction",
         "confidence",
         "self love",
         "sensuality",
+        "lust",
         "alt gothic"
       ],
       "autoKeywords": [],
@@ -1610,6 +1624,36 @@ window.YL_SEARCH_INDEX = {
   ],
   "events": [
     {
+      "id": "gothic-punk-night-market-2026-11-20",
+      "name": "Gothic Punk Night Market",
+      "title": "Gothic Punk Night Market",
+      "date": "2026-11-20",
+      "dateLabel": "November 20, 2026 · Friday, 6:30pm–9pm",
+      "endDate": null,
+      "type": "Night Market",
+      "location": "Charlotte, NC",
+      "zip": "28206",
+      "note": "Friday night gothic & punk market at NoDa Brewing Company.",
+      "description": "Friday night gothic & punk market at NoDa Brewing Company.",
+      "isUpcoming": true,
+      "url": "events.html#gothic-punk-night-market-2026-11-20"
+    },
+    {
+      "id": "greenville-punk-flea-market-2026-11-27",
+      "name": "Greenville Punk Flea Market",
+      "title": "Greenville Punk Flea Market",
+      "date": "2026-11-27",
+      "dateLabel": "November 27–29, 2026 · Fri, Sat & Sun, 11am–7pm",
+      "endDate": "2026-11-29",
+      "type": "Flea Market",
+      "location": "Greenville, SC",
+      "zip": "",
+      "note": "Three-day punk flea market at Hejaz Event Center. Come find our table.",
+      "description": "Three-day punk flea market at Hejaz Event Center. Come find our table.",
+      "isUpcoming": true,
+      "url": "events.html#greenville-punk-flea-market-2026-11-27"
+    },
+    {
       "id": "potions-pour-decisions-2026-11-06",
       "name": "Potions & Pour Decisions",
       "title": "Potions & Pour Decisions",
@@ -1621,8 +1665,23 @@ window.YL_SEARCH_INDEX = {
       "zip": "29356",
       "note": "A Y'allternative After Dark Apothecary Night: a cozy, witchy evening of blending, sipping and snacking while you make your own little self-care potions and take them all home.",
       "description": "A Y'allternative After Dark Apothecary Night: a cozy, witchy evening of blending, sipping and snacking while you make your own little self-care potions and take them all home.",
-      "isUpcoming": true,
+      "isUpcoming": false,
       "url": "events.html#potions-pour-decisions-2026-11-06"
+    },
+    {
+      "id": "fairies-foliage-market-2026-11-14",
+      "name": "Fairies & Foliage Market",
+      "title": "Fairies & Foliage Market",
+      "date": "2026-11-14",
+      "dateLabel": "November 14, 2026 · Saturday, 11am–4pm",
+      "endDate": null,
+      "type": "Alt Market",
+      "location": "Greenville, SC",
+      "zip": "29609",
+      "note": "Saturday market at Papermoon Studios in Greenville.",
+      "description": "Saturday market at Papermoon Studios in Greenville.",
+      "isUpcoming": false,
+      "url": "events.html#fairies-foliage-market-2026-11-14"
     },
     {
       "id": "foothills-fantasy-festival-2026-10-24",
@@ -1950,7 +2009,7 @@ window.YL_SEARCH_INDEX = {
     {
       "id": "faq-12",
       "question": "What do Coming Soon and Sold Out mean?",
-      "answer": "Coming Soon means that batch hasn't been poured yet; the estimated batch date is right on the product page. Sold Out means the last jar walked out the door and a fresh batch is on the list. Either way, hit Notify Me When Back in Stock and leave your email. Once it's back on the shelf we'll send you a heads-up, and you can unsubscribe any time.",
+      "answer": "Coming Soon means that batch hasn't been poured yet; the estimated batch date is right on the product page. Sold Out means the last jar walked out the door and a fresh batch is on the list. Either way, hit Notify Me When in Stock and leave your email. Once it's back on the shelf we'll send you a heads-up, and you can unsubscribe any time.",
       "category": "General",
       "keywords": [],
       "url": "faq.html#faq-12"
