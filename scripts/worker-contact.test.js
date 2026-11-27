@@ -152,9 +152,14 @@ async function run() {
       eq(resendCalls[1].body.text, CONFIRMATIONS.contact.text, "confirmation uses fixed copy");
       ok(
         typeof resendCalls[1].body.html === "string" &&
+          resendCalls[1].body.html.includes('content="light dark"') &&
+          resendCalls[1].body.html.includes("#faf5ea") &&
+          resendCalls[1].body.html.includes("#7f4a13") &&
+          resendCalls[1].body.html.includes("prefers-color-scheme:dark") &&
+          resendCalls[1].body.html.includes("[data-ogsc]") &&
           resendCalls[1].body.html.includes("#17130f") &&
           resendCalls[1].body.html.includes("#d69b5c"),
-        "confirmation sends branded HTML matching Y'allternative Living transactional emails"
+        "confirmation sends dual light+dark branded HTML matching Y'allternative Living tokens"
       );
       ok(
         !resendCalls[1].body.text.includes("wedding") &&

@@ -2208,6 +2208,7 @@ section {
   padding: 32px;
   margin: 40px auto 0;
   max-width: 640px;
+  scroll-margin-top: 120px;
 
   @media (max-width: 600px) {
     padding: 24px;
@@ -2233,7 +2234,7 @@ section {
   margin: 18px 0 0;
   padding: 18px 20px;
   border: 1px solid var(--hide);
-  border-left: 3px solid var(--whiskey);
+  box-shadow: inset 3px 0 0 var(--whiskey);
   border-radius: var(--radius);
   background: var(--ink-3);
   font-size: 0.95rem;
@@ -2993,12 +2994,16 @@ section {
   }
 }
 
+.contact-form-col {
+  scroll-margin-top: 120px;
+}
+
 .contact-form-confirm {
   display: none;
   margin: 18px 0 0;
   padding: 20px 22px;
   border: 1px solid var(--hide);
-  border-left: 3px solid var(--whiskey);
+  box-shadow: inset 3px 0 0 var(--whiskey);
   border-radius: var(--radius);
   background: var(--ink-3);
   color: var(--paper);
@@ -3031,6 +3036,19 @@ section {
   & .contact-form-confirm {
     display: flex;
   }
+}
+
+/* Keep browser-autofilled inputs warm and theme-consistent in both dark and light mode */
+.field input:-webkit-autofill,
+.field input:-webkit-autofill:hover,
+.field input:-webkit-autofill:focus,
+.field textarea:-webkit-autofill,
+.field select:-webkit-autofill {
+  -webkit-box-shadow: 0 0 0 1000px var(--ink-2) inset;
+  box-shadow: 0 0 0 1000px var(--ink-2) inset;
+  -webkit-text-fill-color: var(--paper);
+  caret-color: var(--paper);
+  transition: background-color 5000s ease-in-out 0s;
 }
 
 #contactFormConfirm:target {

@@ -7,8 +7,9 @@
  *
  * Replaces Formspree so inquiries and reviews stay on our own domain with zero
  * third-party black-box spam drops, full Resend delivery visibility, and an
- * automatic plain-text confirmation email to the customer (sent ONLY after
- * Resend accepts Savanna's notification email).
+ * automatic dual light/dark branded confirmation email (with plain-text
+ * fallback) to the customer, sent ONLY after Resend accepts Savanna's
+ * notification email.
  *
  * HONEST HONEYPOT POLICY (matches workers/routes/safety-report.js):
  *   Formspree's `_gotcha` silently discarded submissions while returning 200 OK,
@@ -84,45 +85,96 @@ export const CONFIRMATIONS = {
 
 function renderEmailShell({ preheader, eyebrow, heading, bodyHtml, footerHtml }) {
   const safePreheader = preheader
-    ? `<div style="display:none;max-height:0;max-width:0;overflow:hidden;opacity:0;mso-hide:all;font-size:1px;line-height:1px;color:#120f0c;">${escapeHtml(preheader)}&nbsp;&zwnj;&nbsp;&zwnj;&nbsp;&zwnj;&nbsp;&zwnj;&nbsp;&zwnj;</div>`
+    ? `<div style="display:none;max-height:0;max-width:0;overflow:hidden;opacity:0;mso-hide:all;font-size:1px;line-height:1px;color:#f1e9d8;">${escapeHtml(preheader)}&nbsp;&zwnj;&nbsp;&zwnj;&nbsp;&zwnj;&nbsp;&zwnj;&nbsp;&zwnj;</div>`
     : "";
+  // Dual-mode email architecture (late-2026 standard):
+  // Inline baseline uses Y'allternative Living's Light Mode tokens (warm paper
+  // #faf5ea on #f1e9d8 parchment, #221a14 ink, #7f4a13 whiskey -- zero pure
+  // #ffffff/#000000 so Gmail mobile's auto-inversion stays balanced in Dark Mode).
+  // Clients supporting prefers-color-scheme (Apple Mail, iOS Mail, Outlook,
+  // Fastmail, Thunderbird, Samsung) and Outlook Web ([data-ogsc]/[data-ogsb])
+  // switch cleanly to the site's exact Dark Mode tokens (#17130f, #f3ead9, #d69b5c).
+  const themeStyles =
+    "<style>" +
+    ":root{color-scheme:light dark;supported-color-schemes:light dark;}" +
+    "@media (prefers-color-scheme:dark){" +
+    ".yl-canvas{background-color:#0f0c0a !important;}" +
+    ".yl-card{background-color:#17130f !important;border-color:#4a3a2e !important;color:#f3ead9 !important;}" +
+    ".yl-accent-bar{background-color:#d69b5c !important;}" +
+    ".yl-header{border-bottom-color:#2f251d !important;}" +
+    ".yl-brand{color:#f3ead9 !important;}" +
+    ".yl-eyebrow{color:#d69b5c !important;}" +
+    ".yl-heading{color:#f3ead9 !important;}" +
+    ".yl-body{color:#e8dfd0 !important;}" +
+    ".yl-panel{background-color:#262019 !important;border-color:#4a3a2e !important;}" +
+    ".yl-meta-row{border-bottom-color:#3a2e24 !important;}" +
+    ".yl-meta-label{color:#cfc0a8 !important;}" +
+    ".yl-meta-value{color:#f3ead9 !important;}" +
+    ".yl-callout{background-color:#262019 !important;border-color:#4a3a2e !important;}" +
+    ".yl-callout-bar{background-color:#d69b5c !important;}" +
+    ".yl-callout-text{color:#f3ead9 !important;}" +
+    ".yl-link{color:#d69b5c !important;}" +
+    ".yl-btn{background-color:#d69b5c !important;color:#17130f !important;}" +
+    ".yl-footer{background-color:#1e1815 !important;border-top-color:#2f251d !important;color:#cfc0a8 !important;}" +
+    "}" +
+    "[data-ogsb] .yl-canvas,[data-ogsc] .yl-canvas{background-color:#0f0c0a !important;}" +
+    "[data-ogsb] .yl-card,[data-ogsc] .yl-card{background-color:#17130f !important;border-color:#4a3a2e !important;color:#f3ead9 !important;}" +
+    "[data-ogsb] .yl-accent-bar{background-color:#d69b5c !important;}" +
+    "[data-ogsc] .yl-header{border-bottom-color:#2f251d !important;}" +
+    "[data-ogsc] .yl-brand{color:#f3ead9 !important;}" +
+    "[data-ogsc] .yl-eyebrow{color:#d69b5c !important;}" +
+    "[data-ogsc] .yl-heading{color:#f3ead9 !important;}" +
+    "[data-ogsc] .yl-body{color:#e8dfd0 !important;}" +
+    "[data-ogsb] .yl-panel,[data-ogsc] .yl-panel{background-color:#262019 !important;border-color:#4a3a2e !important;}" +
+    "[data-ogsc] .yl-meta-row{border-bottom-color:#3a2e24 !important;}" +
+    "[data-ogsc] .yl-meta-label{color:#cfc0a8 !important;}" +
+    "[data-ogsc] .yl-meta-value{color:#f3ead9 !important;}" +
+    "[data-ogsb] .yl-callout,[data-ogsc] .yl-callout{background-color:#262019 !important;border-color:#4a3a2e !important;}" +
+    "[data-ogsb] .yl-callout-bar{background-color:#d69b5c !important;}" +
+    "[data-ogsc] .yl-callout-text{color:#f3ead9 !important;}" +
+    "[data-ogsc] .yl-link{color:#d69b5c !important;}" +
+    "[data-ogsb] .yl-btn,[data-ogsc] .yl-btn{background-color:#d69b5c !important;color:#17130f !important;}" +
+    "[data-ogsb] .yl-footer,[data-ogsc] .yl-footer{background-color:#1e1815 !important;border-top-color:#2f251d !important;color:#cfc0a8 !important;}" +
+    "</style>";
+
   return (
     '<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8">' +
     '<meta name="viewport" content="width=device-width,initial-scale=1.0">' +
-    '<meta name="color-scheme" content="dark light">' +
-    '<meta name="supported-color-schemes" content="dark light">' +
+    '<meta name="color-scheme" content="light dark">' +
+    '<meta name="supported-color-schemes" content="light dark">' +
+    themeStyles +
     "</head>" +
-    '<body style="margin:0;padding:0;background-color:#120f0c;' +
+    '<body class="yl-canvas" style="margin:0;padding:0;background-color:#f1e9d8;color:#221a14;' +
     "font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;" +
     '-webkit-font-smoothing:antialiased;">' +
     safePreheader +
-    '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background-color:#120f0c;padding:28px 14px;">' +
+    '<table role="presentation" class="yl-canvas" width="100%" cellpadding="0" cellspacing="0" border="0" style="background-color:#f1e9d8;padding:28px 14px;">' +
     '<tr><td align="center">' +
-    '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" ' +
-    'style="max-width:560px;background-color:#17130f;color:#f3ead9;border-radius:14px;' +
-    'border:1px solid #3c2f23;overflow:hidden;">' +
-    // Top gold accent strip
-    '<tr><td style="height:4px;background-color:#d69b5c;font-size:0;line-height:0;">&nbsp;</td></tr>' +
-    // Brand header with logo
-    '<tr><td style="padding:26px 28px 18px;border-bottom:1px solid #2b221a;">' +
+    '<table role="presentation" class="yl-card" width="100%" cellpadding="0" cellspacing="0" border="0" ' +
+    'style="max-width:560px;background-color:#faf5ea;color:#221a14;border-radius:14px;' +
+    'border:1px solid #c4a880;border-collapse:separate;overflow:hidden;">' +
+    // Top whiskey accent strip
+    '<tr><td class="yl-accent-bar" style="height:4px;background-color:#7f4a13;font-size:0;line-height:0;">&nbsp;</td></tr>' +
+    // Brand header with uncropped transparent logo
+    '<tr><td class="yl-header" style="padding:24px 28px 18px;border-bottom:1px solid #dfd2ba;">' +
     '<table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr>' +
     '<td style="padding-right:12px;vertical-align:middle;">' +
     '<img src="https://yallternativeliving.com/assets/img/logo.png" alt="Y&#39;allternative Living" ' +
-    'width="40" height="40" style="display:block;width:40px;height:40px;border-radius:50%;border:1px solid #3c2f23;">' +
+    'width="44" height="44" style="display:block;width:44px;height:44px;border:0;outline:none;text-decoration:none;">' +
     "</td>" +
     '<td style="vertical-align:middle;">' +
-    '<div style="font-size:16px;font-weight:700;color:#f5efe4;letter-spacing:0.01em;">Y&#39;allternative Living</div>' +
-    `<div style="font-size:11px;font-weight:600;letter-spacing:0.12em;text-transform:uppercase;color:#d69b5c;margin-top:2px;">${escapeHtml(eyebrow)}</div>` +
+    '<div class="yl-brand" style="font-size:17px;font-weight:700;color:#221a14;letter-spacing:0.01em;">Y&#39;allternative Living</div>' +
+    `<div class="yl-eyebrow" style="font-size:11px;font-weight:700;letter-spacing:0.11em;text-transform:uppercase;color:#7f4a13;margin-top:3px;">${escapeHtml(eyebrow)}</div>` +
     "</td></tr></table></td></tr>" +
     // Main content
-    '<tr><td style="padding:26px 28px 24px;line-height:1.65;">' +
-    `<h1 style="margin:0 0 18px;font-size:22px;line-height:1.3;font-weight:700;color:#f5efe4;">` +
+    '<tr><td style="padding:26px 28px 26px;line-height:1.65;">' +
+    `<h1 class="yl-heading" style="margin:0 0 18px;font-size:22px;line-height:1.3;font-weight:700;color:#221a14;">` +
     `${escapeHtml(heading)}</h1>` +
     bodyHtml +
     "</td></tr>" +
     // Footer
-    '<tr><td style="padding:18px 28px 24px;background-color:#130f0c;border-top:1px solid #2b221a;' +
-    'font-size:12px;line-height:1.6;color:#b9a896;">' +
+    '<tr><td class="yl-footer" style="padding:18px 28px 22px;background-color:#ece2cd;border-top:1px solid #dfd2ba;' +
+    'font-size:12px;line-height:1.6;color:#5b4d3d;">' +
     footerHtml +
     "</td></tr></table></td></tr></table></body></html>"
   );
@@ -133,7 +185,7 @@ export function buildConfirmationEmail(kind) {
   const bodyHtml = conf.paragraphs
     .map(
       (p, i) =>
-        `<p style="margin:0 0 ${i === conf.paragraphs.length - 1 ? "0" : "14px"};font-size:15px;line-height:1.65;color:#e8dfd0;">${escapeHtml(p)}</p>`
+        `<p class="yl-body" style="margin:0 0 ${i === conf.paragraphs.length - 1 ? "0" : "14px"};font-size:15px;line-height:1.65;color:#221a14;">${escapeHtml(p)}</p>`
     )
     .join("");
   const html = renderEmailShell({
@@ -142,10 +194,10 @@ export function buildConfirmationEmail(kind) {
     heading: conf.heading,
     bodyHtml,
     footerHtml:
-      'Y&#39;allternative Living &middot; Landrum, SC<br>' +
-      '<a href="https://yallternativeliving.com/shop.html" style="color:#d69b5c;text-decoration:none;font-weight:600;">Visit the shop</a>' +
-      ' &nbsp;&middot;&nbsp; ' +
-      '<a href="https://yallternativeliving.com/contact.html" style="color:#d69b5c;text-decoration:none;font-weight:600;">Contact us</a>'
+      "Y&#39;allternative Living &middot; Landrum, SC<br>" +
+      '<a class="yl-link" href="https://yallternativeliving.com/shop.html" style="color:#7f4a13;text-decoration:none;font-weight:600;">Visit the shop</a>' +
+      " &nbsp;&middot;&nbsp; " +
+      '<a class="yl-link" href="https://yallternativeliving.com/contact.html" style="color:#7f4a13;text-decoration:none;font-weight:600;">Contact us</a>'
   });
   return { subject: conf.subject, html, text: conf.text };
 }
@@ -170,15 +222,23 @@ export function buildNotificationEmail(kind, { name, email, product, rating, mes
 
   const tableRowsHtml = rows
     .map(([label, val, isEmail], idx) => {
-      const cell = isEmail
-        ? `<a href="mailto:${escapeHtml(val)}" style="color:#d69b5c;text-decoration:underline;">${escapeHtml(val)}</a>`
-        : escapeHtml(val);
-      const border = idx < rows.length - 1 ? "border-bottom:1px solid #2e251d;" : "";
+      let cell;
+      if (isEmail) {
+        cell = `<a class="yl-link" href="mailto:${escapeHtml(val)}" style="color:#7f4a13;text-decoration:underline;font-weight:600;">${escapeHtml(val)}</a>`;
+      } else if (label === "Rating" && starCount) {
+        const stars = `${"★".repeat(starCount)}${"☆".repeat(5 - starCount)}`;
+        cell = `<span class="yl-eyebrow" style="color:#7f4a13;letter-spacing:0.06em;">${stars}</span> (${starCount}/5)`;
+      } else {
+        cell = escapeHtml(val);
+      }
+      const isLast = idx === rows.length - 1;
+      const borderClass = isLast ? "" : " yl-meta-row";
+      const borderStyle = isLast ? "" : "border-bottom:1px solid #d5c09e;";
       return (
         "<tr>" +
-        `<td style="padding:8px 14px 8px 0;${border}font-size:12px;font-weight:700;letter-spacing:0.06em;` +
-        `text-transform:uppercase;color:#b9a896;white-space:nowrap;vertical-align:top;width:68px;">${escapeHtml(label)}</td>` +
-        `<td style="padding:8px 0;${border}font-size:14px;color:#f5efe4;vertical-align:top;word-break:break-word;">${cell}</td>` +
+        `<td width="82" class="yl-meta-label${borderClass}" style="width:82px;padding:9px 14px 9px 0;${borderStyle}font-size:11px;font-weight:700;letter-spacing:0.08em;` +
+        `text-transform:uppercase;color:#5b4d3d;white-space:nowrap;vertical-align:top;">${escapeHtml(label)}</td>` +
+        `<td class="yl-meta-value${borderClass}" style="padding:9px 0;${borderStyle}font-size:14px;color:#221a14;vertical-align:top;word-break:break-word;">${cell}</td>` +
         "</tr>"
       );
     })
@@ -186,39 +246,45 @@ export function buildNotificationEmail(kind, { name, email, product, rating, mes
 
   const replyButtonHtml = email
     ? '<div style="margin:22px 0 0;">' +
-      `<a href="mailto:${escapeHtml(email)}?subject=${encodeURIComponent(
-        kind === "review" ? "Re: Your Y'allternative Living review" : "Re: Your message to Y'allternative Living"
-      )}" style="display:inline-block;background-color:#d69b5c;color:#17130f;text-decoration:none;` +
+      `<a class="yl-btn" href="mailto:${escapeHtml(email)}?subject=${encodeURIComponent(
+        kind === "review"
+          ? "Re: Your Y'allternative Living review"
+          : "Re: Your message to Y'allternative Living"
+      )}" style="display:inline-block;background-color:#7f4a13;color:#faf5ea;text-decoration:none;` +
       'padding:11px 22px;border-radius:6px;font-size:13px;font-weight:700;letter-spacing:0.04em;">' +
       `Reply to ${escapeHtml(subjectName)}</a></div>`
     : "";
 
   const bodyHtml =
-    '<div style="background-color:#211b15;border:1px solid #352b22;border-radius:10px;' +
-    'padding:10px 18px;margin:0 0 22px;">' +
-    '<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="width:100%;border-collapse:collapse;">' +
+    '<table role="presentation" class="yl-panel" width="100%" cellpadding="0" cellspacing="0" border="0" ' +
+    'style="background-color:#ece2cd;border:1px solid #c4a880;border-radius:10px;border-collapse:separate;margin:0 0 22px;">' +
+    '<tr><td style="padding:6px 18px;">' +
+    '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%;border-collapse:collapse;">' +
     tableRowsHtml +
-    "</table></div>" +
-    `<p style="margin:0 0 8px;font-size:11px;font-weight:700;letter-spacing:0.1em;` +
-    `text-transform:uppercase;color:#d69b5c;">${escapeHtml(bodyLabel)}</p>` +
-    '<div style="background-color:#211b15;border:1px solid #352b22;border-left:3px solid #d69b5c;border-radius:8px;' +
-    'padding:16px 18px;font-size:15px;line-height:1.65;color:#f5efe4;white-space:pre-wrap;word-break:break-word;">' +
+    "</table></td></tr></table>" +
+    `<p class="yl-eyebrow" style="margin:0 0 8px;font-size:11px;font-weight:700;letter-spacing:0.1em;` +
+    `text-transform:uppercase;color:#7f4a13;">${escapeHtml(bodyLabel)}</p>` +
+    '<table role="presentation" class="yl-callout" width="100%" cellpadding="0" cellspacing="0" border="0" ' +
+    'style="background-color:#ece2cd;border:1px solid #c4a880;border-radius:8px;border-collapse:separate;overflow:hidden;">' +
+    "<tr>" +
+    '<td class="yl-callout-bar" width="4" style="width:4px;background-color:#7f4a13;font-size:0;line-height:0;">&nbsp;</td>' +
+    '<td class="yl-callout-text" style="padding:16px 18px;font-size:15px;line-height:1.65;color:#221a14;white-space:pre-wrap;word-break:break-word;">' +
     escapeHtml(message).replace(/\n/g, "<br>") +
-    "</div>" +
+    "</td></tr></table>" +
     replyButtonHtml;
 
   const html = renderEmailShell({
     preheader: oneLine(message, 120),
     eyebrow: kind === "review" ? "Website Customer Review" : "Website Contact Inquiry",
-    heading: kind === "review" ? `New review from ${subjectName}` : `New inquiry from ${subjectName}`,
+    heading:
+      kind === "review" ? `New review from ${subjectName}` : `New inquiry from ${subjectName}`,
     bodyHtml,
     footerHtml: email
-      ? `Sent via yallternativeliving.com &middot; Reply directly to this email to answer ${escapeHtml(subjectName)}.`
+      ? `Sent via yallternativeliving.com &middot; Reply directly to this email to answer ${escapeHtml(subjectName)}${subjectName.endsWith(".") ? "" : "."}`
       : "Sent via yallternativeliving.com &middot; No email address was provided with this review."
   });
 
-  const text =
-    rows.map(([k, v]) => `${k}: ${v}`).join("\n") + `\n\n${bodyLabel}:\n${message}`;
+  const text = rows.map(([k, v]) => `${k}: ${v}`).join("\n") + `\n\n${bodyLabel}:\n${message}`;
 
   return {
     subject:
