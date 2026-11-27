@@ -2234,28 +2234,20 @@ section {
   margin: 18px 0 0;
   padding: 18px 20px;
   border: 1px solid var(--hide);
-  box-shadow: inset 3px 0 0 var(--whiskey);
   border-radius: var(--radius);
-  background: var(--ink-3);
+  background: var(--ink);
   font-size: 0.95rem;
   line-height: 1.55;
   color: var(--paper);
   align-items: flex-start;
-  gap: 14px;
+  gap: 12px;
   text-align: left;
   scroll-margin-top: 120px;
   & .glyph {
     flex-shrink: 0;
-    width: 34px;
-    height: 34px;
-    border-radius: 50%;
-    background: var(--ink-2);
-    border: 1px solid var(--whiskey-dim);
     color: var(--whiskey);
+    margin-top: 2px;
     display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    font-weight: 700;
   }
 }
 
@@ -3001,30 +2993,22 @@ section {
 .contact-form-confirm {
   display: none;
   margin: 18px 0 0;
-  padding: 20px 22px;
+  padding: 18px 20px;
   border: 1px solid var(--hide);
-  box-shadow: inset 3px 0 0 var(--whiskey);
   border-radius: var(--radius);
-  background: var(--ink-3);
+  background: var(--ink-2);
   color: var(--paper);
-  font-size: 0.98rem;
+  font-size: 0.96rem;
   line-height: 1.6;
   align-items: flex-start;
-  gap: 14px;
+  gap: 12px;
   scroll-margin-top: 120px;
 
   & .glyph {
     flex-shrink: 0;
-    width: 36px;
-    height: 36px;
-    border-radius: 50%;
-    background: var(--ink-2);
-    border: 1px solid var(--whiskey-dim);
     color: var(--whiskey);
+    margin-top: 3px;
     display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    font-weight: 700;
   }
 }
 

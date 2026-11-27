@@ -1077,7 +1077,7 @@
                 showFormFallback(
                   form,
                   (body && body.error) ||
-                    "Review submission failed -- your review was not sent. Please email your review directly to ",
+                    "Could not send your review right now. Please email it directly to ",
                   "shop@yallternativeliving.com"
                 );
               }
@@ -1087,7 +1087,7 @@
           restoreBtn();
           showFormFallback(
             form,
-            "Review submission failed -- your review was not sent. Please email your review directly to ",
+            "Could not send your review right now. Please email it directly to ",
             "shop@yallternativeliving.com"
           );
         });
@@ -1179,7 +1179,7 @@
                 showFormFallback(
                   form,
                   (body && body.error) ||
-                    "Message sending failed -- your message was not sent. Please email us directly at ",
+                    "Could not send your message right now. Please email us directly at ",
                   "hello@yallternativeliving.com"
                 );
               }
@@ -1189,7 +1189,7 @@
           restoreBtn();
           showFormFallback(
             form,
-            "Message sending failed -- your message was not sent. Please email us directly at ",
+            "Could not send your message right now. Please email us directly at ",
             "hello@yallternativeliving.com"
           );
         });
