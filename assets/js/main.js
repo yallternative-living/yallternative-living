@@ -1006,40 +1006,31 @@
     }
   }
 
-  /* ---------- Review form (shop.html): honeypot + AJAX submit ----------
-     Same honeypot pattern as the newsletter form above (shared .form-hp
-     CSS, a differently-named hidden input so the two forms' bot checks
-     stay independent). Submissions post to Formspree (see YOUR_FORMSPREE_
-     FORM_ID in shop.html) which emails every one to Savanna for a manual
-     look -- nothing here publishes a review automatically. See
-     assets/js/site-reviews-data.js for the full moderation workflow.
-
-     Unlike the newsletter form, this one submits via fetch() so the
-     visitor gets an inline "thanks" message without leaving shop.html
-     (Formspree's own default is to redirect to its own confirmation
-     page). If fetch isn't available, or Formspree's AJAX endpoint
-     rejects the request for any reason, it falls back to a plain form
-     submit -- still reaches Savanna's inbox, just via a full page POST. */
+  /* ---------- Review form (shop.html, reviews.html, PDPs): first-party AJAX submit ----------
+     Submits to /api/review (workers/routes/contact.js -> Resend -> shop@yallternativeliving.com)
+     so every review is delivered directly from our own domain and sends the reviewer an
+     automatic confirmation (when they give an email). Nothing publishes automatically;
+     Savanna reviews each email and publishes approved ones via /admin. If fetch fails or the
+     Worker reports sent === false (e.g. a tripped honeypot), show an honest mailto fallback
+     instead of claiming success. */
   var reviewForms = document.querySelectorAll(".review-form");
+  if (window.location.search.indexOf("review-sent=1") !== -1) {
+    reviewForms.forEach(function (form) {
+      var wrap = form.closest(".review-form-wrap");
+      if (wrap) wrap.classList.add("is-submitted");
+    });
+    if (window.history && window.history.replaceState) {
+      window.history.replaceState({}, "", window.location.pathname + window.location.hash);
+    }
+  }
   reviewForms.forEach(function (form) {
     form.addEventListener("submit", function (e) {
-      var hp = form.querySelector('input[name="review_website"], input[name="_gotcha"]');
-      if (hp && hp.value) {
-        e.preventDefault();
-        return;
-      }
-
-      /* Formspree's review form ID is still the placeholder. Left alone, the
-         fetch below 404s, res.ok is false, and the fallback fires a real
-         full-page POST -- dumping the customer on a Formspree error page with
-         their review lost. Stop before that and point them somewhere useful,
-         matching the contact form and newsletter handlers above. */
       if (form.action.indexOf("YOUR_FORMSPREE_FORM_ID") !== -1) {
         e.preventDefault();
         showFormFallback(
           form,
           "Review submissions aren't connected yet -- this wasn't sent. Please email your review to ",
-          "hello@yallternativeliving.com"
+          "shop@yallternativeliving.com"
         );
         return;
       }
@@ -1064,25 +1055,35 @@
         headers: { Accept: "application/json" }
       })
         .then(function (res) {
-          if (res.ok) {
-            if (wrap) wrap.classList.add("is-submitted");
-            form.reset();
-            restoreBtn();
-          } else {
-            restoreBtn();
-            showFormFallback(
-              form,
-              "Review submission failed -- your review was not sent. Please email your review directly to ",
-              "hello@yallternativeliving.com"
-            );
-          }
+          return res
+            .json()
+            .catch(function () {
+              return null;
+            })
+            .then(function (body) {
+              if (res.ok && (!body || body.sent !== false)) {
+                var oldFallback = form.querySelector(".form-fallback-note");
+                if (oldFallback) oldFallback.remove();
+                if (wrap) wrap.classList.add("is-submitted");
+                form.reset();
+                restoreBtn();
+              } else {
+                restoreBtn();
+                showFormFallback(
+                  form,
+                  (body && body.error) ||
+                    "Review submission failed -- your review was not sent. Please email your review directly to ",
+                  "shop@yallternativeliving.com"
+                );
+              }
+            });
         })
         .catch(function () {
           restoreBtn();
           showFormFallback(
             form,
             "Review submission failed -- your review was not sent. Please email your review directly to ",
-            "hello@yallternativeliving.com"
+            "shop@yallternativeliving.com"
           );
         });
     });
@@ -1109,17 +1110,20 @@
     }
   }
 
-  /* ---------- Contact form submit handler (AJAX via Formspree) ---------- */
+  /* ---------- Contact form submit handler (first-party /api/contact -> Resend) ---------- */
   var contactForms = document.querySelectorAll(".contact-form");
+  if (window.location.search.indexOf("sent=1") !== -1) {
+    contactForms.forEach(function (form) {
+      var col = form.closest(".contact-form-col");
+      if (col) col.classList.add("is-submitted");
+    });
+    if (window.history && window.history.replaceState) {
+      window.history.replaceState({}, "", window.location.pathname + window.location.hash);
+    }
+  }
   contactForms.forEach(function (form) {
     form.addEventListener("submit", function (e) {
       var col = form.closest(".contact-form-col");
-      /* Formspree isn't wired up yet (the action is still the placeholder).
-         This used to show the normal "thanks, we got it!" confirmation and
-         then drop the message on the floor -- the visitor walks away believing
-         Savanna has their enquiry, and nobody ever sees it. A form that fails
-         silently while claiming success is worse than one that plainly
-         doesn't work, so say so and hand over the real mailbox instead. */
       if (form.action.indexOf("YOUR_FORM_ID") !== -1) {
         e.preventDefault();
         showFormFallback(
@@ -1148,18 +1152,28 @@
         headers: { Accept: "application/json" }
       })
         .then(function (res) {
-          if (res.ok) {
-            if (col) col.classList.add("is-submitted");
-            form.reset();
-            restoreBtn();
-          } else {
-            restoreBtn();
-            showFormFallback(
-              form,
-              "Message sending failed -- your message was not sent. Please email us directly at ",
-              "hello@yallternativeliving.com"
-            );
-          }
+          return res
+            .json()
+            .catch(function () {
+              return null;
+            })
+            .then(function (body) {
+              if (res.ok && (!body || body.sent !== false)) {
+                var oldFallback = form.querySelector(".form-fallback-note");
+                if (oldFallback) oldFallback.remove();
+                if (col) col.classList.add("is-submitted");
+                form.reset();
+                restoreBtn();
+              } else {
+                restoreBtn();
+                showFormFallback(
+                  form,
+                  (body && body.error) ||
+                    "Message sending failed -- your message was not sent. Please email us directly at ",
+                  "hello@yallternativeliving.com"
+                );
+              }
+            });
         })
         .catch(function () {
           restoreBtn();

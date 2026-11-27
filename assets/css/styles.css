@@ -2987,6 +2987,10 @@ section {
   }
 }
 
+#contactFormConfirm:target {
+  display: flex !important;
+}
+
 /* =============== SEARCH (shop page) =============== */
 .shop-search {
   position: relative;

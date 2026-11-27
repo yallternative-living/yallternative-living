@@ -1695,7 +1695,6 @@ if (!cspText) {
      shipped analytics that recorded nothing. The two hosts live in different
      directives and both are mandatory. */
   var REQUIRED_CSP_SUBSTRINGS = [
-    ["formspree.io", "Formspree (review submission form)"],
     ["embed.tawk.to", "Tawk.to (live chat script-src)"],
     ["*.tawk.to", "Tawk.to (connect/frame/img-src)"],
     ["feeds.behold.so", "Behold.so (Instagram JSON feed connect-src)"]
@@ -1818,6 +1817,11 @@ if (!cspText) {
   // "snipcart" ever reappears here, something regressed.
   if (!/snipcart/i.test(cspText)) ok("CSP has no leftover Snipcart references");
   else fail("CSP still references Snipcart", "expected Snipcart to be fully removed from the CSP");
+  // Regression guard: contact & review forms moved to first-party /api/contact
+  // and /api/review on our own Cloudflare Worker + Resend; formspree.io should
+  // no longer sit in connect-src or form-action.
+  if (!/formspree\.io/i.test(cspText)) ok("CSP has no leftover Formspree references");
+  else fail("CSP still references Formspree", "expected formspree.io to be removed from the CSP");
 }
 
 /* ---------- 15) Live chat (Tawk.to) placeholder wired consistently ---------- */
@@ -2851,7 +2855,9 @@ section("Every CMS feature switch is wired to real code");
    hardcoded placeholder, and main.js kept showing the "not connected yet"
    fallback no matter what was typed in. Assert the shipped attribute is the
    one build-site-data.js derives from content.json, so it can't drift back. */
-section("CMS form endpoints (Kit / Formspree) reach the built pages");
+section(
+  "Form endpoints (Kit newsletter + first-party /api/contact and /api/review) reach the built pages"
+);
 (function checkFormEndpointsWired() {
   var builder = require(path.join(ROOT, "scripts/build-site-data.js"));
   var contentJson = JSON.parse(
@@ -2868,16 +2874,33 @@ section("CMS form endpoints (Kit / Formspree) reach the built pages");
     {
       page: "contact.html",
       className: "contact-form",
-      expected: builder.formspreeAction(siteCfg.formspreeContactId, "YOUR_FORM_ID"),
-      field: "site.formspreeContactId"
+      expected: "/api/contact",
+      field: "first-party /api/contact route"
     },
     {
       page: "shop.html",
       className: "review-form",
-      expected: builder.formspreeAction(siteCfg.formspreeReviewId, "YOUR_FORMSPREE_FORM_ID"),
-      field: "site.formspreeReviewId"
+      expected: "/api/review",
+      field: "first-party /api/review route"
+    },
+    {
+      page: "reviews.html",
+      className: "review-form",
+      expected: "/api/review",
+      field: "first-party /api/review route"
     }
   ];
+  var checkoutWorkerSrc = fs.readFileSync(path.join(ROOT, "workers/checkout.js"), "utf8");
+  if (/"\/contact": handleContact/.test(checkoutWorkerSrc)) {
+    ok("workers/checkout.js routes /contact");
+  } else {
+    fail("workers/checkout.js does not route /contact", "the contact form would 404");
+  }
+  if (/"\/review": handleReview/.test(checkoutWorkerSrc)) {
+    ok("workers/checkout.js routes /review");
+  } else {
+    fail("workers/checkout.js does not route /review", "the review forms would 404");
+  }
   expectations.forEach(function (spec) {
     var full = path.join(ROOT, spec.page);
     if (!fs.existsSync(full)) {

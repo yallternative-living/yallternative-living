@@ -64,6 +64,8 @@ preview_urls = false
 [vars]
 ORDER_NOTIFY_EMAIL = "orders@yallternativeliving.com"   # where the per-order copy and "gift note to print" emails go (the shop mailbox)
 RESTOCK_NOTIFY_EMAIL = "shop@yallternativeliving.com"   # where restock sign-up alerts go
+CONTACT_NOTIFY_EMAIL = "hello@yallternativeliving.com"  # where contact-page inquiries go
+REVIEW_NOTIFY_EMAIL = "shop@yallternativeliving.com"    # where on-site review submissions go
 SAFETY_REPORT_EMAIL = "safety@yallternativeliving.com"  # where MoCRA adverse-event reports go
 # Used by the Worker's CORS check. checkout.js also hard-codes the apex and www
 # hosts in its ALLOWED_ORIGINS, so this is belt-and-braces for that same origin
@@ -308,6 +310,8 @@ preview_urls = false
 [env.staging.vars]
 ORDER_NOTIFY_EMAIL = "orders@yallternativeliving.com"
 RESTOCK_NOTIFY_EMAIL = "shop@yallternativeliving.com"
+CONTACT_NOTIFY_EMAIL = "hello@yallternativeliving.com"
+REVIEW_NOTIFY_EMAIL = "shop@yallternativeliving.com"
 SAFETY_REPORT_EMAIL = "safety@yallternativeliving.com"
 # The preview site this Worker serves. Used for CORS and for reading the
 # catalogue, so it must be the origin the preview pages are actually served

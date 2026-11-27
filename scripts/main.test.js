@@ -2433,22 +2433,18 @@ const contentJson = JSON.parse(
 const privacySrc = fs404.readFileSync(path404.join(repoRoot, "privacy.html"), "utf8");
 
 /* Every processor the site actually talks to has to be named on the page. */
-[
-  "Stripe",
-  "Cloudflare",
-  "Netlify",
-  "Formspree",
-  "Kit",
-  "Resend",
-  "Tawk.to",
-  "Umami",
-  "Etsy"
-].forEach((processor) => {
-  assert(
-    privacySrc.indexOf(processor) !== -1,
-    `privacy.html names ${processor}, which handles data for this site`
-  );
-});
+["Stripe", "Cloudflare", "Netlify", "Kit", "Resend", "Tawk.to", "Umami", "Etsy"].forEach(
+  (processor) => {
+    assert(
+      privacySrc.indexOf(processor) !== -1,
+      `privacy.html names ${processor}, which handles data for this site`
+    );
+  }
+);
+assert(
+  privacySrc.indexOf("Formspree") === -1 && privacySrc.indexOf("formspree.io") === -1,
+  "privacy.html no longer claims Formspree handles contact or review forms"
+);
 
 /* Fonts are self-hosted since the 2026-09-02 performance pass, so the page
    must not tell shoppers that Google Fonts sees their requests. */

@@ -529,18 +529,16 @@ function run() {
        UMAMI_SEND_URL in scripts/lib/analytics-proxy.js together. */
     "connect-src 'self' " +
       analyticsProxy.UMAMI_SEND_ORIGIN +
-      " https://*.tawk.to wss://*.tawk.to https://formspree.io https://app.kit.com https://feeds.behold.so",
+      " https://*.tawk.to wss://*.tawk.to https://app.kit.com https://feeds.behold.so",
     "frame-src https://*.tawk.to",
     "frame-ancestors 'none'",
     "base-uri 'self'",
-    // 'self' covers the review-submission form once it posts to a same-site
-    // endpoint; app.kit.com is the footer newsletter form's real action URL
-    // (site.kitFormAction in content.json -- this is the no-JS path, since
-    // main.js otherwise intercepts and posts with fetch()); formspree.io
-    // covers the "Write a Review" form below. app.convertkit.com came out
-    // with the connect-src entry above, for the same reason and the same
-    // evidence.
-    "form-action 'self' https://app.kit.com https://formspree.io",
+    // 'self' covers the first-party contact, review, safety, restock, and
+    // market-alert forms (/api/*); app.kit.com is the footer newsletter form's
+    // action URL (site.kitFormAction in content.json, no-JS fallback).
+    // formspree.io was removed when contact/review forms moved to /api/contact
+    // and /api/review on our own Cloudflare Worker + Resend.
+    "form-action 'self' https://app.kit.com",
     "object-src 'none'"
   ].join("; ");
 

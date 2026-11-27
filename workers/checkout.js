@@ -11,6 +11,8 @@
  *   POST /api/stripe-webhook     Stripe events               (routes/stripe-webhook.js)
  *   POST /api/order-status       look up a real order        (routes/order-status.js)
  *   POST /api/restock            "tell me when it's back"    (routes/restock.js)
+ *   POST /api/contact            contact page inquiry        (routes/contact.js)
+ *   POST /api/review             customer review submission  (routes/contact.js)
  *   POST /api/safety-report      report a reaction (MoCRA)     (routes/safety-report.js)
  *   GET  /api/gift-note          printable gift note (owner, signed link) (routes/gift-note.js)
  *   POST /api/market-alerts      "email me the next market date" (routes/market-alerts.js)
@@ -206,6 +208,7 @@ import { handleStripeWebhook } from "./routes/stripe-webhook.js";
 import { handleOrderStatus } from "./routes/order-status.js";
 import { handleOrderSummary } from "./routes/order-summary.js";
 import { handleRestock } from "./routes/restock.js";
+import { handleContact, handleReview } from "./routes/contact.js";
 import { handleSafetyReport } from "./routes/safety-report.js";
 import { handleGiftNote } from "./routes/gift-note.js";
 import { handleMarketAlerts } from "./routes/market-alerts.js";
@@ -1730,6 +1733,8 @@ const ROUTES = {
   "/order-status": handleOrderStatus,
   "/order-summary": handleOrderSummary,
   "/restock": handleRestock,
+  "/contact": handleContact,
+  "/review": handleReview,
   // MoCRA adverse-event intake -- the endpoint behind the /safety URL printed
   // on the packaging (routes/safety-report.js). Needs STATE_DB and answers 503
   // without it: a reaction report received into nowhere is the one outcome

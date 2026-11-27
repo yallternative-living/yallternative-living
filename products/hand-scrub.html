@@ -509,7 +509,7 @@
       <div class="review-form-wrap">
         <h3 data-i18n-tpl="tpl.writeReviewOf" data-i18n-vars="{&quot;product&quot;:&quot;Bourbon Vanilla Hand Scrub&quot;}">Write a review of Bourbon Vanilla Hand Scrub</h3>
         <p class="review-form-confirm"><span class="glyph" aria-hidden="true">&#10003;</span> Thanks, y'all! Your review's been sent in. Savanna reads every one before it's posted, so it might take a few days to show up.</p>
-        <form class="review-form" id="reviewForm" action="https://formspree.io/f/xzebezbl" method="post">
+        <form class="review-form" id="reviewForm" action="/api/review" method="post">
           <input type="hidden" name="productId" id="reviewProductId" value="hand-scrub">
           <input type="hidden" name="product" id="reviewProductName" value="Bourbon Vanilla Hand Scrub">
           <div class="form-grid">

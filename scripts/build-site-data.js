@@ -6378,23 +6378,15 @@ function buildSiteData() {
         }
       );
 
-      /* Newsletter + Formspree endpoints. See formspreeAction/setFormAction
-       at the top of this file for why these can't go through YL: markers. */
+      /* Newsletter endpoint (Kit, from content.json) + first-party Worker
+         endpoints for contact and review forms (/api/contact, /api/review). */
       updated = setFormAction(
         updated,
         "footer-signup-form",
         newsletterAction(site.kitFormAction, "YOUR_KIT_FORM_ACTION_URL")
       );
-      updated = setFormAction(
-        updated,
-        "contact-form",
-        formspreeAction(site.formspreeContactId, "YOUR_FORM_ID")
-      );
-      updated = setFormAction(
-        updated,
-        "review-form",
-        formspreeAction(site.formspreeReviewId, "YOUR_FORMSPREE_FORM_ID")
-      );
+      updated = setFormAction(updated, "contact-form", "/api/contact");
+      updated = setFormAction(updated, "review-form", "/api/review");
 
       // Replace JS comment templates: /*YL:site.KEY*/.../*/YL:site.KEY*/
       updated = updated.replace(
@@ -8193,7 +8185,7 @@ function renderPdpReviewsHtml(p, reviews, options) {
     escapeHtml(p.name) +
     "</h3>\n" +
     '        <p class="review-form-confirm"><span class="glyph" aria-hidden="true">&#10003;</span> Thanks, y\'all! Your review\'s been sent in. Savanna reads every one before it\'s posted, so it might take a few days to show up.</p>\n' +
-    '        <form class="review-form" id="reviewForm" action="https://formspree.io/f/xzebezbl" method="post">\n' +
+    '        <form class="review-form" id="reviewForm" action="/api/review" method="post">\n' +
     '          <input type="hidden" name="productId" id="reviewProductId" value="' +
     escapeHtml(p.id) +
     '">\n' +
