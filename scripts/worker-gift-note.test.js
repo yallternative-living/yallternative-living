@@ -208,6 +208,17 @@ function stripeStub(body, status) {
       "order note signed with the buyer's first name"
     );
     assert.ok(html.indexOf("window.print()") !== -1, "print button");
+    assert.ok(html.indexOf('onclick="') === -1, "no CSP-blocked inline onclick attribute");
+    const csp = res.headers.get("Content-Security-Policy") || "";
+    const scriptMatch = /<script type="text\/javascript">([\s\S]*?)<\/script>/.exec(html);
+    assert.ok(scriptMatch, "external-style script block wired to print button");
+    const crypto = require("crypto");
+    const expectedHash =
+      "sha256-" + crypto.createHash("sha256").update(scriptMatch[1], "utf8").digest("base64");
+    assert.ok(
+      csp.includes(`'${expectedHash}'`),
+      `CSP script-src hash must match inline script (${expectedHash})`
+    );
     assert.ok(html.indexOf("$") === -1, "no prices");
     assert.ok(!/YALL-/.test(html), "no gift codes");
   });
@@ -440,7 +451,7 @@ function stripeStub(body, status) {
     assert.strictEqual(calls.resend.length, 1, "exactly one email, of any kind");
     const { body } = calls.resend[0];
     assert.strictEqual(body.to, "savanna@example.com");
-    assert.strictEqual(body.reply_to, "contact@yallternativeliving.com");
+    assert.strictEqual(body.reply_to, "orders@yallternativeliving.com");
     assert.strictEqual(body.subject, "New order $30 -- 1× Y'allternative Living Tank Top (M)");
     assert.ok(
       body.text.includes("1× Y'allternative Living Tank Top (M) -- $30 each, $30"),

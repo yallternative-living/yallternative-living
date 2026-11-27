@@ -7,7 +7,7 @@ This document provides project context, tech stack rules, data-flow pipelines, s
 - Y'allternative Living (Landrum, SC) is a queer-owned, Southern-raised, alt-inspired small-batch handmade self-care, salves, soaks, body care, and apparel brand.
 - The brand voice is warm, funny, irreverent, proudly Southern and proudly queer (goth meets Southern), and never mean or mocking.
 - The storefront is 100% static HTML/CSS/JS with zero runtime framework dependencies, fast, mobile-first, and offline-capable via `sw.js`.
-- Integrations include Stripe Checkout via a Cloudflare Worker (`workers/checkout.js`) plus on-site cart (`assets/js/cart.js`), a passwordless order history (`orders.html`, `workers/routes/orders.js`, using a one-time emailed link with no accounts), Formspree (contact and review submissions), Umami (cookieless analytics and conversion events), Kit/ConvertKit (newsletter), Tawk.to (live chat), Square (the market register, where `workers/routes/square-webhook.js` counts POS sales off the same inventory ledger and writes the live count back), and Sveltia CMS (`/admin`).
+- Integrations include Stripe Checkout via a Cloudflare Worker (`workers/checkout.js`) plus on-site cart (`assets/js/cart.js`), a passwordless order history (`orders.html`, `workers/routes/orders.js`, using a one-time emailed link with no accounts), first-party contact and review forms (`workers/routes/contact.js` via Resend), Umami (cookieless analytics and conversion events), Kit/ConvertKit (newsletter), Tawk.to (live chat, toggleable via CMS), Square (the market register, where `workers/routes/square-webhook.js` counts POS sales off the same inventory ledger and writes the live count back), and Sveltia CMS (`/admin`).
 
 ## 2. Core Architectural Principles & Invariants
 

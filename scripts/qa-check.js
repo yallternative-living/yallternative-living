@@ -1528,7 +1528,7 @@ section("Content integrity: claims the rest of the site contradicts");
 section("Per-product aggregateRating JSON-LD");
 var shopHtml = fs.readFileSync(path.join(ROOT, "shop.html"), "utf8");
 var shopLdMatch = shopHtml.match(
-  /<script type="application\/ld\+json">\n(\{\s*\n\s*"@context": "https:\/\/schema\.org",\s*\n\s*"@type": "ItemList"[\s\S]*?\n)<\/script>/
+  /<script type="application\/ld\+json">\n?(\{\s*"@context":\s*"https:\/\/schema\.org",\s*"@type":\s*"ItemList"[\s\S]*?\n?)<\/script>/
 );
 if (!shopLdMatch) {
   fail("shop.html ItemList JSON-LD", "block not found -- run npm run build-data");
@@ -6065,7 +6065,7 @@ section("Localization: dictionary coverage");
      now keyed to the strings the pages really show. Pinned by the real string,
      not by key name, so renaming a key cannot quietly retire the check. */
   var mustDiffer = [
-    "✦ COMPLETE THE RITUAL ✦",
+    "Complete the Ritual",
     "Pair this item with complementary botanicals crafted to work together.",
     "Find Your Custom Self-Care Match"
   ];

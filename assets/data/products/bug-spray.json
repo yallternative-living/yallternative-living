@@ -30,9 +30,9 @@
     "outdoor-defense"
   ],
   "scentProfile": {
-    "top": "Bright Lemongrass, Citronella",
-    "heart": "Wild Rosemary, Peppermint",
-    "base": "Virginia Cedarwood, Witch Hazel",
+    "top": "Lemongrass, Citronella",
+    "heart": "Rosemary, Peppermint",
+    "base": "Tea Tree, Lavender",
     "intensity": "Strong",
     "intensityScore": 4
   },

@@ -662,7 +662,7 @@ async function testNoDatabase() {
     const body = await res.json();
     assert(!body.ok, "…with no ok flag");
     assert(
-      /contact@yallternativeliving\.com/.test(body.error),
+      /safety@yallternativeliving\.com/.test(body.error),
       "…and an address the reporter can fall back to, so the report is not lost"
     );
     eq(calls.resend.length, 0, "nothing is emailed when nothing was stored");
@@ -690,7 +690,7 @@ async function testEmails() {
 
     eq(
       owner.to,
-      "contact@yallternativeliving.com",
+      "safety@yallternativeliving.com",
       "with nothing set, the owner copy goes to the default"
     );
     eq(owner.subject, `Reaction report ${reference}`, "the owner subject carries the reference");

@@ -50,6 +50,13 @@ import {
   refundEmailBody,
   sendEmail
 } from "./gift-cards.js";
+import {
+  CANONICAL_ORDERS_EMAIL,
+  emailLink,
+  emailP,
+  renderEmailButton,
+  renderEmailShell
+} from "./email-shell.js";
 import { giftCardLedger, LedgerError } from "../state/gift-card-ledger.js";
 import {
   creditLoyaltyForOrder,
@@ -82,7 +89,7 @@ export const OWNER_EMAIL_STRIPE_TIMEOUT_MS = 5000;
 /** Pages of 100 line items read for it; the cart allows 50, so one suffices. */
 const OWNER_EMAIL_LINE_ITEM_PAGES = 2;
 
-const REPLY_TO = "contact@yallternativeliving.com";
+const REPLY_TO = CANONICAL_ORDERS_EMAIL;
 
 // Logged once per isolate when the optional D1 claim table is not bound.
 let warnedNoStateDb = false;
@@ -174,10 +181,20 @@ export async function emailGiftNoteLink(session, env) {
     `A gift order just came through with ${count} ${count === 1 ? "note" : "notes"} to print.\n\n` +
     `Open this link, press Print, and slip the card into the parcel:\n${link}\n\n` +
     `The link works for six months and can be printed more than once. The note is also on the order in Stripe.`;
-  const html =
-    `<p>A gift order just came through with ${count} ${count === 1 ? "note" : "notes"} to print.</p>` +
-    `<p><a href="${link}">Open the printable gift note</a>, press Print, and slip the card into the parcel.</p>` +
-    `<p style="color:#6b5f52;font-size:13px;">The link works for six months and can be printed more than once. The note is also on the order in Stripe.</p>`;
+  const html = renderEmailShell({
+    preheader: `Printable gift note ready for order ${session.id}.`,
+    heading: `Gift note to print`,
+    bodyHtml:
+      emailP(
+        `A gift order just came through with ${count} ${count === 1 ? "note" : "notes"} to print.`
+      ) +
+      renderEmailButton(link, "Open the printable gift note") +
+      emailP(
+        "Press Print and slip the card into the parcel. The link works for six months and can be printed more than once. The note is also on the order in Stripe.",
+        { muted: true, margin: "0" }
+      ),
+    footerHtml: `Order ${escapeHtml(session.id)} &middot; Y&#39;allternative Living`
+  });
   await sendEmail(
     env,
     { from: fromAddress(env), to, reply_to: REPLY_TO, subject, text, html },
@@ -587,15 +604,17 @@ export function ownerOrderEmail(session, items, opts = {}) {
   textParts.push(`Session: ${session.id}`);
   const text = textParts.join("\n") + "\n";
 
-  const p = (body, style) => `<p style="margin:6px 0;${style || ""}">${body}</p>`;
-  const h2 = (label) => `<h2 style="font-size:15px;margin:16px 0 6px;">${label}</h2>`;
+  const p = (body, style) =>
+    `<p class="yl-body" style="margin:6px 0;font-size:14px;line-height:1.55;color:#221a14;${style || ""}">${body}</p>`;
+  const h2 = (label) =>
+    `<h2 class="yl-heading" style="font-family:Georgia,&#39;Times New Roman&#39;,serif;font-size:16px;font-weight:400;margin:18px 0 6px;color:#221a14;">${label}</h2>`;
   const htmlLines = lines
     ? lines
         .map(
           (line) =>
-            `<li>${escapeHtml(`${line.qty}× ${line.label}`)}` +
+            `<li style="margin:0 0 4px;">${escapeHtml(`${line.qty}× ${line.label}`)}` +
             (Number.isFinite(line.lineCents)
-              ? ` <span style="color:#6b5f52;">-- ${escapeHtml(dollars(line.unitCents))} each, ${escapeHtml(dollars(line.lineCents))}</span>`
+              ? ` <span class="yl-muted" style="color:#5b4d3d;">-- ${escapeHtml(dollars(line.unitCents))} each, ${escapeHtml(dollars(line.lineCents))}</span>`
               : "") +
             "</li>"
         )
@@ -606,7 +625,7 @@ export function ownerOrderEmail(session, items, opts = {}) {
   const htmlMoney = moneyRows
     .map(
       ([label, value]) =>
-        `<tr><td style="padding:2px 12px 2px 0;color:#6b5f52;">${escapeHtml(label)}</td>` +
+        `<tr><td class="yl-muted" style="padding:2px 12px 2px 0;color:#5b4d3d;">${escapeHtml(label)}</td>` +
         `<td style="padding:2px 0;${label === "Total" ? "font-weight:bold;" : ""}">${escapeHtml(value)}</td></tr>`
     )
     .join("");
@@ -616,7 +635,7 @@ export function ownerOrderEmail(session, items, opts = {}) {
         ? notes
             .map(
               (note) =>
-                '<div style="margin:0 0 10px;padding:8px 12px;border-left:3px solid #d69b5c;">' +
+                '<div class="yl-well" style="margin:0 0 10px;padding:12px 16px;background-color:#f1e9d8;border:1px solid #d8cbb4;border-radius:6px;">' +
                 (note.recipient ? p(`<strong>To:</strong> ${escapeHtml(note.recipient)}`) : "") +
                 (note.sender ? p(`<strong>From:</strong> ${escapeHtml(note.sender)}`) : "") +
                 (note.message ? p(escapeHtml(note.message), "white-space:pre-wrap;") : "") +
@@ -624,10 +643,14 @@ export function ownerOrderEmail(session, items, opts = {}) {
             )
             .join("")
         : p("Marked as a gift -- no note text.")) +
-      (opts.giftNoteEmailed ? p(escapeHtml(PRINT_POINTER), "color:#6b5f52;font-size:13px;") : "")
+      (opts.giftNoteEmailed
+        ? emailP(escapeHtml(PRINT_POINTER), { muted: true, margin: "6px 0" })
+        : "")
     : "";
   const htmlShip =
-    (pickupRejected ? p(escapeHtml(PICKUP_REJECTED), "color:#8a3b12;") : "") +
+    (pickupRejected
+      ? `<p class="yl-alert" style="margin:8px 0;font-size:14px;color:#8a2f1c;">${escapeHtml(PICKUP_REJECTED)}</p>`
+      : "") +
     (pickupMarket
       ? p(`<strong>Local pick-up at</strong> ${escapeHtml(pickupMarket)}`)
       : shipTo.length
@@ -636,28 +659,25 @@ export function ownerOrderEmail(session, items, opts = {}) {
           ? p(`<strong>${escapeHtml(DIGITAL)}</strong>`)
           : p(`<strong>Ship to:</strong> ${escapeHtml(NO_ADDRESS)}`));
 
-  const html =
-    '<div style="font-family:Arial,sans-serif;max-width:640px;margin:0 auto;color:#1b1712;">' +
-    `<h1 style="font-size:19px;">${escapeHtml(subject)}</h1>` +
-    (placedAt ? p(escapeHtml(placedAt), "color:#6b5f52;") : "") +
-    `<ul style="margin:0;padding-left:18px;">${htmlLines}${htmlMore}${htmlContents}</ul>` +
-    `<table style="margin:12px 0;border-collapse:collapse;font-size:14px;">${htmlMoney}</table>` +
+  const bodyHtml =
+    (placedAt ? emailP(escapeHtml(placedAt), { muted: true, margin: "0 0 14px" }) : "") +
+    `<ul class="yl-body" style="margin:0;padding-left:20px;font-size:14px;line-height:1.6;color:#221a14;">${htmlLines}${htmlMore}${htmlContents}</ul>` +
+    `<table role="presentation" class="yl-body" style="margin:14px 0;border-collapse:collapse;font-size:14px;color:#221a14;">${htmlMoney}</table>` +
     p(
       `<strong>Buyer:</strong> ${escapeHtml(buyerName || "(no name)")}` +
-        (buyerEmail
-          ? ` &lt;<a href="mailto:${escapeHtml(buyerEmail)}">${escapeHtml(buyerEmail)}</a>&gt;`
-          : "")
+        (buyerEmail ? ` &lt;${emailLink(`mailto:${buyerEmail}`, buyerEmail)}&gt;` : "")
     ) +
     htmlGift +
     htmlShip +
-    (dashboardLink
-      ? p(
-          `<a href="${escapeHtml(dashboardLink)}">Open the payment in Stripe</a>`,
-          "margin-top:16px;"
-        )
-      : "") +
-    p(`Session: ${escapeHtml(session.id)}`, "color:#6b5f52;font-size:13px;") +
-    "</div>";
+    (dashboardLink ? renderEmailButton(dashboardLink, "Open the payment in Stripe") : "") +
+    emailP(`Session: ${escapeHtml(session.id)}`, { muted: true, margin: "12px 0 0" });
+
+  const html = renderEmailShell({
+    preheader: subject,
+    heading: subject,
+    bodyHtml,
+    footerHtml: "Fulfilment copy &middot; Y&#39;allternative Living, Landrum, SC"
+  });
 
   return { subject, text, html };
 }

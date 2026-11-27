@@ -67,8 +67,8 @@ export function corsHeaders(origin, env) {
   const allow = isAllowedOrigin(origin, env) ? origin : ALLOWED_ORIGINS[0];
   return {
     "Access-Control-Allow-Origin": allow,
-    "Access-Control-Allow-Methods": "POST, OPTIONS",
-    "Access-Control-Allow-Headers": "Content-Type",
+    "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
+    "Access-Control-Allow-Headers": "Content-Type, Authorization",
     // Without this a shared cache can hand the www response to an apex caller
     // (and vice versa) with the wrong Allow-Origin baked in.
     Vary: "Origin"

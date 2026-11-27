@@ -393,12 +393,15 @@ function jsStringLiteral(value) {
 
 /* One JSON-LD <script> block, escaped as above. `indent` is the leading
    whitespace the block's closing tag carries in the page, so re-running the
-   build re-finds and replaces the block byte-for-byte. */
-function jsonLdScriptBlock(data, indent) {
+   build re-finds and replaces the block byte-for-byte. Pass `{ compact: true }`
+   for very large catalog graphs (such as shop.html's ItemList) to avoid
+   shipping tens of kilobytes of leading-space indentation in <head>. */
+function jsonLdScriptBlock(data, indent, opts) {
   const pad = indent || "";
+  const compact = !!(opts && opts.compact);
   return (
     '<script type="application/ld+json">\n' +
-    escapeJsonForScript(JSON.stringify(data, null, 2)) +
+    escapeJsonForScript(compact ? JSON.stringify(data) : JSON.stringify(data, null, 2)) +
     "\n" +
     pad +
     "</script>"
@@ -2312,9 +2315,9 @@ function schemaAvailability(product) {
 const PDP_TITLE_MAX = 60;
 function pdpPageTitle(name) {
   const clean = String(name == null ? "" : name).trim();
+  if (/y'?allternative/i.test(clean)) return clean;
   const full = clean + " | Y'allternative Living";
   if (full.length <= PDP_TITLE_MAX) return full;
-  if (/y'?allternative/i.test(clean)) return clean;
   const short = clean + " | Y'allternative";
   return short.length <= PDP_TITLE_MAX ? short : clean;
 }
@@ -3993,7 +3996,7 @@ function buildSiteData() {
             "@type": "MerchantReturnPolicy",
             applicableCountry: "US",
             returnPolicyCategory: "https://schema.org/MerchantReturnNotPermitted",
-            returnLink: DOMAIN + "/policies.html"
+            merchantReturnLink: DOMAIN + "/policies.html"
           }
         : {
             "@type": "MerchantReturnPolicy",
@@ -4008,59 +4011,24 @@ function buildSiteData() {
               currency: "USD"
             },
             itemCondition: "https://schema.org/NewCondition",
-            returnLink: DOMAIN + "/policies.html"
+            merchantReturnLink: DOMAIN + "/policies.html"
           };
+    const freeShipFloor =
+      CATALOG.shop && Number(CATALOG.shop.freeShippingThreshold) > 0
+        ? Number(CATALOG.shop.freeShippingThreshold)
+        : 40;
+    const qualifiesFreeShip = p.id === "yallternative-gift-card" || range.low >= freeShipFloor;
     const itemShippingDetails = [
       {
         "@type": "OfferShippingDetails",
         shippingRate: {
           "@type": "MonetaryAmount",
-          value: "10.00",
+          value: qualifiesFreeShip ? "0.00" : "10.00",
           currency: "USD"
         },
         shippingDestination: {
           "@type": "DefinedRegion",
           addressCountry: "US"
-        },
-        deliveryTime: {
-          "@type": "ShippingDeliveryTime",
-          handlingTime: {
-            "@type": "QuantitativeValue",
-            minValue: 1,
-            maxValue: 3,
-            unitCode: "DAY"
-          },
-          transitTime: {
-            "@type": "QuantitativeValue",
-            minValue: 2,
-            maxValue: 5,
-            unitCode: "DAY"
-          }
-        }
-      },
-      {
-        "@type": "OfferShippingDetails",
-        shippingRate: {
-          "@type": "MonetaryAmount",
-          value: "0.00",
-          currency: "USD"
-        },
-        shippingDestination: {
-          "@type": "DefinedRegion",
-          addressCountry: "US"
-        },
-        freeShippingThreshold: {
-          "@type": "DeliveryChargeSpecification",
-          appliesToDeliveryCharge: {
-            "@type": "MonetaryAmount",
-            value: "0.00",
-            currency: "USD"
-          },
-          eligibleTransactionVolume: {
-            "@type": "PriceSpecification",
-            price: "40.00",
-            priceCurrency: "USD"
-          }
         },
         deliveryTime: {
           "@type": "ShippingDeliveryTime",
@@ -4285,13 +4253,13 @@ function buildSiteData() {
   }
 
   const shopBlockRe =
-    /<script type="application\/ld\+json">\n\{\n\s*"@context": "https:\/\/schema\.org",\n\s*"@type": "ItemList"[\s\S]*?\n<\/script>/;
+    /<script type="application\/ld\+json">\n?\{\s*"@context":\s*"https:\/\/schema\.org",\s*"@type":\s*"ItemList"[\s\S]*?\n?<\/script>/;
   if (!shopBlockRe.test(shopHtml)) {
     throw new Error(
       "Could not find the ItemList JSON-LD block in shop.html -- aborting so nothing gets corrupted. Check the block still starts with @type: ItemList."
     );
   }
-  const newBlock = jsonLdScriptBlock(shopJsonLd, "");
+  const newBlock = jsonLdScriptBlock(shopJsonLd, "", { compact: true });
   shopHtml = shopHtml.replace(shopBlockRe, function () {
     return newBlock;
   });
@@ -5710,7 +5678,7 @@ function buildSiteData() {
   writeFile("feed.xml", rssXml);
 
   /* ---------- 5c-ii) merchant-feed.xml (Google Merchant Center RSS 2.0) ---------- */
-  const merchantXml = generateMerchantFeed(PRODUCTS, CATEGORY_LABEL, DOMAIN);
+  const merchantXml = generateMerchantFeed(PRODUCTS, CATEGORY_LABEL, DOMAIN, CATALOG.shop);
   writeFile("merchant-feed.xml", merchantXml);
 
   /* ---------- 5b) robots.txt ----------
@@ -5718,55 +5686,49 @@ function buildSiteData() {
    Sitemap: line) had to be manually kept in sync with the DOMAIN
    constant below, which is exactly the kind of easy-to-forget step
    this whole script exists to eliminate. Regenerated every run now, so
-   setting a real DOMAIN and re-running is the only step required. The
-   crawler allow-list itself is stable enough to live as a template
-   string here rather than a separate source file. */
+   setting a real DOMAIN and re-running is the only step required.
+
+   Per RFC 9309 §2.2.1, a crawler that matches a named User-agent group
+   evaluates ONLY that group and does NOT inherit Disallow rules from
+   `User-agent: *`. Every named crawler block therefore carries the same
+   Allow + Disallow lines so Bingbot and AI crawlers stay off /admin/,
+   /cms-auth/, and /*?lang= duplicates too. */
+  const ROBOTS_RULES =
+    "Allow: /\n" + "Disallow: /admin/\n" + "Disallow: /cms-auth/\n" + "Disallow: /*?lang=\n";
+  const NAMED_CRAWLERS = [
+    "GPTBot",
+    "OAI-SearchBot",
+    "ChatGPT-User",
+    "ClaudeBot",
+    "Claude-SearchBot",
+    "Claude-User",
+    "PerplexityBot",
+    "Perplexity-User",
+    "Grok",
+    "GrokBot",
+    "GrokAgent",
+    "xAI-Grok",
+    "xAI-Bot",
+    "Google-Extended",
+    "Applebot-Extended",
+    "Meta-ExternalAgent",
+    "Meta-ExternalFetcher",
+    "DuckAssistBot",
+    "YouBot",
+    "Amazonbot",
+    "cohere-ai",
+    "CCBot",
+    "Bingbot"
+  ];
   const robotsTxt =
-    "User-agent: *\nAllow: /\n" +
-    // The CMS and the OAuth handshake pages have no business in a search
-    // index: they are login-walled tooling, not content. Both pages already
-    // carry a noindex meta tag; this stops the crawl before it happens, and
-    // the netlify.toml rule generated by build-security-headers.js stops
-    // /cms-auth/ being served at all.
-    "Disallow: /admin/\n" +
-    "Disallow: /cms-auth/\n" +
-    /* ?lang= switches the client-side UI translator and is meant to be
-       shareable, but every ?lang= URL serves the byte-identical English file
-       and canonicalises back to it. Crawling them adds 165 duplicate URLs and
-       nothing else. The pages carry no hreflang annotation pointing here
-       either (see the strip in the page-rewrite pass); this is the other half
-       of that decision. Wildcard-in-the-middle Disallow patterns are
-       supported by Google, Bing and the RFC 9309 crawlers this file names. */
-    "Disallow: /*?lang=\n\n" +
-    "# Explicit allow list for known AI crawlers (mid-2026). This is a small\n" +
-    "# business marketing/commerce site that WANTS visibility -- being included\n" +
-    "# in AI answers, shopping-agent recommendations, and model training all\n" +
-    "# help, not hurt, so nothing here is blocked. The wildcard rule above\n" +
-    "# already allows everyone; these entries are just explicit so intent is\n" +
-    "# unambiguous to anyone (human or agent) reading this file.\n" +
-    "User-agent: GPTBot\nAllow: /\n\n" +
-    "User-agent: OAI-SearchBot\nAllow: /\n\n" +
-    "User-agent: ChatGPT-User\nAllow: /\n\n" +
-    "User-agent: ClaudeBot\nAllow: /\n\n" +
-    "User-agent: Claude-SearchBot\nAllow: /\n\n" +
-    "User-agent: Claude-User\nAllow: /\n\n" +
-    "User-agent: PerplexityBot\nAllow: /\n\n" +
-    "User-agent: Perplexity-User\nAllow: /\n\n" +
-    "User-agent: Grok\nAllow: /\n\n" +
-    "User-agent: GrokBot\nAllow: /\n\n" +
-    "User-agent: GrokAgent\nAllow: /\n\n" +
-    "User-agent: xAI-Grok\nAllow: /\n\n" +
-    "User-agent: xAI-Bot\nAllow: /\n\n" +
-    "User-agent: Google-Extended\nAllow: /\n\n" +
-    "User-agent: Applebot-Extended\nAllow: /\n\n" +
-    "User-agent: Meta-ExternalAgent\nAllow: /\n\n" +
-    "User-agent: Meta-ExternalFetcher\nAllow: /\n\n" +
-    "User-agent: DuckAssistBot\nAllow: /\n\n" +
-    "User-agent: YouBot\nAllow: /\n\n" +
-    "User-agent: Amazonbot\nAllow: /\n\n" +
-    "User-agent: cohere-ai\nAllow: /\n\n" +
-    "User-agent: CCBot\nAllow: /\n\n" +
-    "User-agent: Bingbot\nAllow: /\n\n" +
+    "User-agent: *\n" +
+    ROBOTS_RULES +
+    "\n" +
+    "# Explicit allow list for known search & AI crawlers (RFC 9309 compliant:\n" +
+    "# each named group repeats the Disallow rules so nothing bypasses User-agent: *).\n" +
+    NAMED_CRAWLERS.map(function (agent) {
+      return "User-agent: " + agent + "\n" + ROBOTS_RULES + "\n";
+    }).join("") +
     "Sitemap: " +
     DOMAIN +
     "/sitemap.xml\n";
@@ -5883,7 +5845,7 @@ function buildSiteData() {
     "/events.html): upcoming and past farmers markets, fairs, and Pride pop-ups where the shop appears in person. Only real, confirmed dates are listed -- if it's empty, no dates are confirmed yet.\n" +
     (SITE_CONFIG.enableJournal
       ? "- [" +
-        escapeHtml((JOURNAL && JOURNAL.title) || "Root & Ritual") +
+        ((JOURNAL && JOURNAL.title) || "Root & Ritual") +
         "](" +
         DOMAIN +
         "/journal.html): stories, herbal science, and small-batch updates straight from the kitchen.\n"
@@ -6462,6 +6424,7 @@ function buildSiteData() {
           reviews: SITE_REVIEWS,
           products: PRODUCTS,
           shop: CATALOG.shop || {},
+          volumePricing: CATALOG.volumePricing || [],
           safetyNotes: (CONTENT.shop || {}).safetyNotes || null,
           search: SEARCH_CONFIG,
           // Carries the CMS-owned Tawk.to ids into the PDP's chat loader.
@@ -6748,7 +6711,7 @@ function generateProductJsonLd(product, domain, categoryLabel, productReviews) {
           "@type": "MerchantReturnPolicy",
           applicableCountry: "US",
           returnPolicyCategory: "https://schema.org/MerchantReturnNotPermitted",
-          returnLink: dom + "/policies.html"
+          merchantReturnLink: dom + "/policies.html"
         }
       : {
           "@type": "MerchantReturnPolicy",
@@ -6763,61 +6726,26 @@ function generateProductJsonLd(product, domain, categoryLabel, productReviews) {
             currency: "USD"
           },
           itemCondition: "https://schema.org/NewCondition",
-          returnLink: dom + "/policies.html"
+          merchantReturnLink: dom + "/policies.html"
         };
 
-  // Shipping Details (Flat $10, Free over $40)
+  // Offer calculation (AggregateOffer for variant price range vs Offer for single price)
+  const range = variantPriceRange(product || {});
+
+  // Shipping Details (Flat $10 under threshold, Free at $40+ or digital gift cards)
+  const qualifiesFreeShipping =
+    (product && product.id === "yallternative-gift-card") || range.low >= 40;
   const shippingDetails = [
     {
       "@type": "OfferShippingDetails",
       shippingRate: {
         "@type": "MonetaryAmount",
-        value: "10.00",
+        value: qualifiesFreeShipping ? "0.00" : "10.00",
         currency: "USD"
       },
       shippingDestination: {
         "@type": "DefinedRegion",
         addressCountry: "US"
-      },
-      deliveryTime: {
-        "@type": "ShippingDeliveryTime",
-        handlingTime: {
-          "@type": "QuantitativeValue",
-          minValue: 1,
-          maxValue: 3,
-          unitCode: "DAY"
-        },
-        transitTime: {
-          "@type": "QuantitativeValue",
-          minValue: 2,
-          maxValue: 5,
-          unitCode: "DAY"
-        }
-      }
-    },
-    {
-      "@type": "OfferShippingDetails",
-      shippingRate: {
-        "@type": "MonetaryAmount",
-        value: "0.00",
-        currency: "USD"
-      },
-      shippingDestination: {
-        "@type": "DefinedRegion",
-        addressCountry: "US"
-      },
-      freeShippingThreshold: {
-        "@type": "DeliveryChargeSpecification",
-        appliesToDeliveryCharge: {
-          "@type": "MonetaryAmount",
-          value: "0.00",
-          currency: "USD"
-        },
-        eligibleTransactionVolume: {
-          "@type": "PriceSpecification",
-          price: "40.00",
-          priceCurrency: "USD"
-        }
       },
       deliveryTime: {
         "@type": "ShippingDeliveryTime",
@@ -6836,9 +6764,6 @@ function generateProductJsonLd(product, domain, categoryLabel, productReviews) {
       }
     }
   ];
-
-  // Offer calculation (AggregateOffer for variant price range vs Offer for single price)
-  const range = variantPriceRange(product || {});
   const seller = {
     "@type": "Organization",
     "@id": dom + "/#business",
@@ -7310,12 +7235,12 @@ function renderRitualSectionHtml(
   return (
     '    <section class="pdp-ritual-section" id="pdpRitualSection" aria-labelledby="ritualHeading">\n' +
     '      <div class="pdp-ritual-header">\n' +
-    '        <span class="eyebrow">✦ COMPLETE THE RITUAL ✦</span>\n' +
+    '        <span class="eyebrow">Complete the Ritual</span>\n' +
     '        <h2 id="ritualHeading" class="pdp-ritual-title" data-i18n-tpl="tpl.completeTheRitual" data-i18n-vars="' +
     i18nVarsAttr({ ritual: ritualTitle }) +
-    '">✦ Complete the Ritual: ' +
+    '">Complete the Ritual: ' +
     escapeHtml(ritualTitle) +
-    " ✦</h2>\n" +
+    "</h2>\n" +
     '        <p class="pdp-ritual-sub">' +
     escapeHtml(defaultSubtitle) +
     "</p>\n" +
@@ -7326,13 +7251,13 @@ function renderRitualSectionHtml(
     "        </div>\n" +
     '        <div class="pdp-ritual-footer">\n' +
     '          <div class="pdp-ritual-total-wrap">\n' +
-    '            <span class="pdp-ritual-total-label">Ritual Bundle Total:</span>\n' +
+    '            <span class="pdp-ritual-total-label">Selected Total:</span>\n' +
     '            <span class="pdp-ritual-total-price" id="pdpRitualTotalPrice">' +
     formattedTotal +
     "</span>\n" +
     '            <span class="pdp-ritual-shipping-badge" id="pdpRitualShippingBadge"' +
     (unlocksFreeShipping ? "" : " hidden") +
-    ">✓ Unlocks Free Tracked Shipping!</span>\n" +
+    ">Unlocks free tracked shipping</span>\n" +
     "          </div>\n" +
     '          <button type="button" class="btn btn-primary btn-lg pdp-ritual-add-btn" id="pdpRitualAddBtn" data-ritual-ids="' +
     escapeHtml(allIds) +
@@ -7449,7 +7374,9 @@ function renderStickyBarHtml(product, categoryLabel, imageManifest) {
       '        <a href="../shop.html#gift-cards" class="btn btn-outline btn-sm pdp-sticky-add-btn">Configure Card</a>\n';
   } else if (p.comingSoon) {
     buttonHtml =
-      '        <button type="button" class="btn btn-outline btn-sm pdp-sticky-add-btn" disabled aria-disabled="true">Coming Soon</button>\n';
+      '        <button type="button" class="btn btn-outline btn-sm pdp-sticky-add-btn yl-notify-toggle" data-notify-for="' +
+      escapeHtml(p.id) +
+      '">Notify Me</button>\n';
   } else if (
     p.stock === 0 ||
     p.inStock === false ||
@@ -7459,7 +7386,9 @@ function renderStickyBarHtml(product, categoryLabel, imageManifest) {
       !availableOptions.length)
   ) {
     buttonHtml =
-      '        <button type="button" class="btn btn-outline btn-sm pdp-sticky-add-btn" disabled aria-disabled="true">Sold Out</button>\n';
+      '        <button type="button" class="btn btn-outline btn-sm pdp-sticky-add-btn yl-notify-toggle" data-notify-for="' +
+      escapeHtml(p.id) +
+      '">Notify Me</button>\n';
   } else {
     buttonHtml =
       '        <button type="button" class="btn btn-primary btn-sm pdp-sticky-add-btn yl-add-item"' +
@@ -7510,7 +7439,7 @@ function renderStickyBarHtml(product, categoryLabel, imageManifest) {
     escapeHtml(p.name) +
     "</p>\n" +
     '          <p class="pdp-sticky-price">' +
-    formatMoney(p.price) +
+    (p.id === "yallternative-gift-card" ? "$10 &ndash; $500" : formatMoney(p.price)) +
     "</p>\n" +
     "        </div>\n" +
     (product.id === "yallternative-gift-card" || product.comingSoon ? "" : variantWrapHtml) +
@@ -7571,8 +7500,7 @@ function pictureFromManifest(imgPath, manifest, opts) {
     (o.fetchpriority ? ' fetchpriority="' + o.fetchpriority + '"' : "") +
     (o.className ? ' class="' + escapeHtml(o.className) + '"' : "") +
     (o.id ? ' id="' + escapeHtml(o.id) + '"' : "") +
-    (o.ariaHidden ? ' aria-hidden="true"' : "") +
-    (o.sizes ? ' sizes="' + escapeHtml(o.sizes) + '"' : "");
+    (o.ariaHidden ? ' aria-hidden="true"' : "");
   const img = '<img src="' + escapeHtml(rootImage(key)) + '"' + imgAttrs + ">";
   if (!entry || !entry.variants) return img;
   const srcset = (list) =>
@@ -7849,12 +7777,17 @@ function renderPdpGalleryHtml(p, manifest) {
 function renderVariantControlHtml(p) {
   const options = p.variants && Array.isArray(p.variants.options) ? p.variants.options : [];
   if (!options.length || p.id === "yallternative-gift-card") return "";
-  const price = typeof p.price === "number" ? p.price.toFixed(2) : "0.00";
+  const basePrice = typeof p.price === "number" ? p.price : 0;
+  const price = basePrice.toFixed(2);
   const name = (p.variants && p.variants.name) || "Option";
+  const hasPriceSpread = options.some(function (o) {
+    return (Number(o && o.priceDelta) || 0) !== 0;
+  });
   let firstChecked = false;
   const items = options
     .map(function (o, i) {
-      const delta = o.priceDelta || 0;
+      const delta = Number(o.priceDelta) || 0;
+      const optionPrice = basePrice + delta;
       const id = "pdpVariant" + i;
       let state = "";
       if (o.soldOut) {
@@ -7880,7 +7813,11 @@ function renderVariantControlHtml(p) {
         ">\n" +
         "            <span>" +
         escapeHtml(o.label) +
-        (o.soldOut ? " <small>sold out</small>" : "") +
+        (o.soldOut
+          ? " <small>sold out</small>"
+          : hasPriceSpread
+            ? ' <small class="pdp-variant-price">&middot; ' + formatMoney(optionPrice) + "</small>"
+            : "") +
         "</span>\n" +
         "          </label>"
       );
@@ -7953,7 +7890,49 @@ function renderPdpPurchaseHtml(p, categoryLabel) {
     escapeHtml("Save " + p.name + " for later") +
     '"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"/></svg></button>\n' +
     "        </div>\n" +
-    '        <p class="pdp-express muted">Apple Pay, Google Pay, Link and all major cards at checkout, handled by Stripe. Your card never touches our servers.</p>\n'
+    '        <p class="pdp-express muted">Apple Pay, Google Pay, Link &amp; major cards at checkout via Stripe.</p>\n'
+  );
+}
+
+function renderPdpVolumeDealHtml(p, volumePricing) {
+  if (!p || p.comingSoon || isSoldOut(p) || p.id === "yallternative-gift-card") return "";
+  const rules = Array.isArray(volumePricing) ? volumePricing : [];
+  const match = rules.find(function (r) {
+    if (!r || r.enabled === false || r.category !== p.category) return false;
+    if (!r.qualifyingVariant) return true;
+    const qv = String(r.qualifyingVariant).toLowerCase();
+    if (
+      p.variants &&
+      Array.isArray(p.variants.options) &&
+      p.variants.options.some(function (o) {
+        return (
+          o &&
+          !o.soldOut &&
+          String(o.label || "")
+            .toLowerCase()
+            .indexOf(qv) !== -1
+        );
+      })
+    ) {
+      return true;
+    }
+    return productSizeLabel(p).toLowerCase().indexOf(qv) !== -1;
+  });
+  if (!match) return "";
+  const minQty = Number(match.minQuantity) || 2;
+  const unitPrice = formatMoney(match.unitPrice);
+  const qualifier = match.qualifyingVariant ? " " + escapeHtml(match.qualifyingVariant) : "";
+  const itemNoun = match.category === "salves" ? "salves" : "items";
+  return (
+    '        <p class="pdp-volume-deal">Mix &amp; match: buy ' +
+    minQty +
+    "+" +
+    qualifier +
+    " " +
+    itemNoun +
+    " for <strong>" +
+    unitPrice +
+    " each</strong> — applied automatically in your cart.</p>\n"
   );
 }
 
@@ -8005,7 +7984,7 @@ function renderPdpTrustHtml(p, shop) {
             "refresh",
             "Sealed items and unworn apparel exchange within 14 days &middot; damaged or wrong? email within 7 days and we make it right"
           ],
-          ["lock", "Secure checkout by Stripe · Apple Pay &amp; Google Pay"],
+          ["lock", "Encrypted checkout — your card details never touch our servers"],
           ["heart", "Handmade in small batches by one person in Landrum, SC"]
         ];
   const icons = {
@@ -8184,7 +8163,7 @@ function renderPdpReviewsHtml(p, reviews, options) {
     '">Write a review of ' +
     escapeHtml(p.name) +
     "</h3>\n" +
-    '        <p class="review-form-confirm" role="status" aria-live="polite"><span class="glyph" aria-hidden="true"><svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" class="icon-check"><polyline points="20 6 9 17 4 12"/></svg></span><span>Thanks, y\'all! Your review\'s been sent in. Savanna reads every one before it\'s posted, so it might take a few days to show up.</span></p>\n' +
+    '        <p class="review-form-confirm" id="reviewFormConfirm" role="status" aria-live="polite"><span class="glyph" aria-hidden="true"><svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" class="icon-check"><polyline points="20 6 9 17 4 12"/></svg></span><span>Thanks, y\'all! Your review\'s been sent in. Savanna reads every one before it\'s posted, so it might take a few days to show up.</span></p>\n' +
     '        <form class="review-form" id="reviewForm" action="/api/review" method="post">\n' +
     '          <input type="hidden" name="productId" id="reviewProductId" value="' +
     escapeHtml(p.id) +
@@ -8193,11 +8172,15 @@ function renderPdpReviewsHtml(p, reviews, options) {
     escapeHtml(p.name) +
     '">\n' +
     '          <div class="form-grid">\n' +
-    '            <div class="field"><label for="review_name">Name or handle</label><input type="text" id="review_name" name="name" required autocomplete="name" placeholder="Savanna or @handle"></div>\n' +
+    '            <div class="field"><label for="review_name">Name or handle</label><input type="text" id="review_name" name="name" required autocomplete="name" placeholder="Your name or @handle"></div>\n' +
     '            <div class="field"><label for="review_email">Email <small class="muted">(never published)</small></label><input type="email" id="review_email" name="email" required autocomplete="email" placeholder="you@email.com"></div>\n' +
     "          </div>\n" +
     '          <div class="field"><label for="review_rating">Rating</label><select id="review_rating" name="rating" required><option value="">Select a rating</option><option value="5">★★★★★ (5: loved it)</option><option value="4">★★★★☆ (4: really good)</option><option value="3">★★★☆☆ (3: it\'s fine)</option><option value="2">★★☆☆☆ (2: not great)</option><option value="1">★☆☆☆☆ (1: disappointed)</option></select></div>\n' +
-    '          <div class="field field-wide"><label for="review_text">Your review</label><textarea id="review_text" name="review" rows="4" required maxlength="1000" placeholder="How did it feel, smell, or hold up?"></textarea></div>\n' +
+    '          <div class="field field-wide"><label for="review_text">Your review</label><textarea id="review_text" name="review" rows="4" required maxlength="1000" placeholder="' +
+    (p.id === "yallternative-gift-card"
+      ? "How was sending or redeeming your gift card?"
+      : "How did it feel, smell, or hold up?") +
+    '"></textarea></div>\n' +
     '          <button class="btn btn-primary" type="submit">Submit review</button>\n' +
     '          <div class="form-hp" aria-hidden="true" inert>\n' +
     '            <label for="review_website">Leave this field blank</label>\n' +
@@ -8710,7 +8693,10 @@ function renderProductPdpHtml(
      variant picker rewrites this number on every size change and needs a
      hook, but it must not be a second schema.org entity (finding L5). */
   const priceDisplayHtml =
-    '$<span class="pdp-price-value">' + formatMoney(selectedPrice).slice(1) + "</span>";
+    product.id === "yallternative-gift-card"
+      ? '$<span class="pdp-price-value">10 &ndash; $500</span>'
+      : '$<span class="pdp-price-value">' + formatMoney(selectedPrice).slice(1) + "</span>";
+  const volumeDealHtml = renderPdpVolumeDealHtml(product, c.volumePricing);
 
   const pdpAvailability = schemaAvailability(product);
   const pdpOgAvailability =
@@ -8938,6 +8924,7 @@ function renderProductPdpHtml(
       ? '          <span class="original-price">' + formatMoney(product.originalPrice) + "</span>\n"
       : "") +
     "        </div>\n" +
+    volumeDealHtml +
     stockBadge +
     batchDateHtml +
     '        <div class="pdp-dispatch" id="pdpDispatch"></div>\n' +
@@ -9672,18 +9659,23 @@ function generateRssFeed(journalData, domainUrl, options) {
  * @param {string=} domainUrl Canonical site origin.
  * @return {string} Complete UTF-8 XML feed string.
  */
-function generateMerchantFeed(products, categoryLabelMap, domainUrl) {
+function generateMerchantFeed(products, categoryLabelMap, domainUrl, shopConfig) {
   const DOMAIN_URL = (domainUrl || "https://yallternativeliving.com").replace(/\/+$/, "");
   const catMap = categoryLabelMap || {};
   const list = Array.isArray(products) ? products : [];
+  const freeShipFloor =
+    shopConfig && Number(shopConfig.freeShippingThreshold) > 0
+      ? Number(shopConfig.freeShippingThreshold)
+      : 40;
 
   const GOOGLE_CATEGORY_BY_SLUG = {
+    apparel: "Apparel & Accessories > Clothing > Shirts & Tops",
     wear: "Apparel & Accessories > Clothing > Shirts & Tops",
     soaks: "Health & Beauty > Personal Care > Cosmetics > Bath & Body > Bath Salts & Soaks",
     salves: "Health & Beauty > Personal Care > Cosmetics > Skin Care",
     body: "Health & Beauty > Personal Care > Cosmetics > Skin Care",
     ritual: "Home & Garden > Household Supplies > Air Fresheners",
-    potions: "Health & Beauty > Personal Care > Cosmetics > Skin Care"
+    potions: "Home & Garden > Decor"
   };
 
   const itemsXml = list
@@ -9693,9 +9685,8 @@ function generateMerchantFeed(products, categoryLabelMap, domainUrl) {
     .map(function (product) {
       const prodId = String(product.id);
       const sku = String(product.sku || prodId);
-      const mpn = String(product.mpn || sku);
       const title = xmlText(product.name || "Y'allternative Living Product");
-      const desc = xmlText(product.description || product.name || "");
+      const desc = xmlText(product.description || product.blurb || product.name || "");
       const link = xmlText(DOMAIN_URL + "/products/" + encodeURIComponent(prodId) + ".html");
 
       const images = [];
@@ -9737,23 +9728,58 @@ function generateMerchantFeed(products, categoryLabelMap, domainUrl) {
         gAvailability = "preorder";
       }
 
+      // Match the default pre-selected variant price displayed on the PDP
+      // so Google Merchant Center never disapproves for landing-page price mismatch.
       const range = variantPriceRange(product);
-      const priceStr = range.low.toFixed(2) + " USD";
-      const shippingRateStr = range.low >= 40 ? "0.00 USD" : "10.00 USD";
+      let displayPrice = range.low;
+      if (product.variants && Array.isArray(product.variants.options)) {
+        const firstOpen = product.variants.options.find(function (o) {
+          return o && !o.soldOut;
+        });
+        if (firstOpen)
+          displayPrice = Number(product.price || 0) + (Number(firstOpen.priceDelta) || 0);
+      }
+      const priceStr = displayPrice.toFixed(2) + " USD";
+      const shippingRateStr = displayPrice >= freeShipFloor ? "0.00 USD" : "10.00 USD";
       const catSlug = String(product.category || "");
       const productType = xmlText(catMap[catSlug] || catSlug || "Apothecary");
-      const googleCategory = xmlText(
+      let googleCategoryRaw =
         GOOGLE_CATEGORY_BY_SLUG[catSlug] ||
-          "Health & Beauty > Personal Care > Cosmetics > Skin Care"
-      );
+        "Health & Beauty > Personal Care > Cosmetics > Skin Care";
+      if (prodId === "protection-keychain") {
+        googleCategoryRaw = "Apparel & Accessories > Handbag & Wallet Accessories > Keychains";
+      } else if (prodId === "bath-tea") {
+        googleCategoryRaw =
+          "Health & Beauty > Personal Care > Cosmetics > Bath & Body > Bath Additives";
+      }
+      const googleCategory = xmlText(googleCategoryRaw);
 
       let apparelTags = "";
-      if (catSlug === "wear") {
+      if (catSlug === "apparel" || catSlug === "wear") {
+        const opts =
+          product.variants && Array.isArray(product.variants.options)
+            ? product.variants.options
+            : [];
+        const inStockSizes = opts
+          .filter(function (o) {
+            return o && !o.soldOut && o.label;
+          })
+          .map(function (o) {
+            return String(o.label).trim();
+          });
+        const allSizes = opts
+          .filter(function (o) {
+            return o && o.label;
+          })
+          .map(function (o) {
+            return String(o.label).trim();
+          });
+        const sizeList = inStockSizes.length ? inStockSizes : allSizes;
         apparelTags =
           "      <g:age_group>adult</g:age_group>\n" +
           "      <g:gender>unisex</g:gender>\n" +
           "      <g:color>Black</g:color>\n" +
-          "      <g:size>S/M/L/XL/2XL</g:size>\n";
+          (sizeList.length ? "      <g:size>" + xmlText(sizeList.join("/")) + "</g:size>\n" : "");
       }
 
       return (
@@ -9779,9 +9805,6 @@ function generateMerchantFeed(products, categoryLabelMap, domainUrl) {
         priceStr +
         "</g:price>\n" +
         "      <g:brand>Y'allternative Living</g:brand>\n" +
-        "      <g:mpn>" +
-        xmlText(mpn) +
-        "</g:mpn>\n" +
         "      <g:identifier_exists>no</g:identifier_exists>\n" +
         "      <g:condition>new</g:condition>\n" +
         "      <g:product_type>" +

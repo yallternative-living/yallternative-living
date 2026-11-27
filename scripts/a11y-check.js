@@ -145,13 +145,15 @@ const INCOMPLETE_BASELINE = {
   "faq.html [light]": 11,
   /* index.html: scales with UGC social feed cards (each .ugc-card renders a
      media badge over the image whose contrast axe cannot decide, exactly
-     as for event/journal cards: 40 base chrome + 1 per rendered card). */
+     as for event/journal cards: 41 base chrome + 1 per rendered card;
+     +1 when the "Read All Customer Reviews →" .btn-ghost CTA joined the
+     reviews band, matching "Meet The Maker →" above it). */
   "index.html [dark]": {
-    base: 40,
+    base: 41,
     perElement: [{ selector: ".ugc-card", allowance: 1 }]
   },
   "index.html [light]": {
-    base: 40,
+    base: 41,
     perElement: [{ selector: ".ugc-card", allowance: 1 }]
   },
   /* journal.html scales with the posts, the same way events.html scales with

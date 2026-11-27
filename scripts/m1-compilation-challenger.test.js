@@ -537,7 +537,7 @@ runTest(
       mockCategoriesMap,
       undefined // missing ritualDefaults
     );
-    assert.strictEqual(html.includes("✦ Complete the Ritual: Botanical Pairing ✦"), true);
+    assert.strictEqual(html.includes("Complete the Ritual: Botanical Pairing"), true);
     assert.strictEqual(
       html.includes("Pair this item with complementary botanicals crafted to work together."),
       true

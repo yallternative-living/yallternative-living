@@ -34,7 +34,7 @@ window.YL_CONTENT = {
     },
     "ritualDefaults": {
       "title": "Botanical Pairing",
-      "subtitle": "Pair this item with complementary botanicals crafted to work together."
+      "subtitle": "Goods that pair well with this one."
     },
     "newsletterTitle": "Join The Inner Circle",
     "newsletterSubtext": "Get market announcements, secret drop dates, and 10% off your first order.",
@@ -148,7 +148,7 @@ window.YL_CONTENT = {
     },
     "closing": {
       "title": "Ready To Treat Yourself?",
-      "text": "Handmade, small-batch, and mixed for you - not for a demographic. Grab a jar and make yourself at home."
+      "text": "Handmade, small-batch, and mixed for you, not for a demographic. Grab a jar and make yourself at home."
     }
   },
   "shop": {
@@ -190,7 +190,7 @@ window.YL_CONTENT = {
   },
   "events": {
     "heroTitle": "Catch Us In Person",
-    "heroIntro": "We bring our small-batch apothecary goods, queer apparel, and good vibes directly to local farmers markets, artisan fairs, and Pride events all around Upstate South Carolina and beyond. This page is where every confirmed date lands first - no digging through social media required.",
+    "heroIntro": "We bring our small-batch apothecary goods, queer apparel, and good vibes directly to local farmers markets, artisan fairs, and Pride events all around Upstate South Carolina and beyond. This page is where every confirmed date lands first, with no digging through social media required.",
     "sections": {
       "upcomingTitle": "Upcoming Pop-Ups",
       "workshopsTitle": "Workshops & Classes",
@@ -289,7 +289,7 @@ window.YL_CONTENT = {
     "extraSynonyms": []
   },
   "quiz": {
-    "eyebrow": "✦ INTERACTIVE APOTHECARY ✦",
+    "eyebrow": "Apothecary Matchmaker",
     "title": "Find Your Custom Self-Care Match",
     "subtitle": "Answer 3 quick questions in our popup quiz to discover your personalized salve, soak, or potion match.",
     "buttonText": "Take the Quiz",

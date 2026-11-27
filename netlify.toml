@@ -452,6 +452,11 @@
     Cache-Control = "public, max-age=31536000, immutable"
 
 [[headers]]
+  for = "/assets/fonts/*"
+  [headers.values]
+    Cache-Control = "public, max-age=31536000, immutable"
+
+[[headers]]
   # Scripts and styles: revalidate every time (Netlify answers 304 from its
   # ETag, so this costs a round trip and no bytes). The old seven-day
   # max-age let a returning shopper run stale cart/checkout code for a

@@ -524,7 +524,7 @@ const onePage = (sessions) => [{ data: sessions, has_more: false }];
       eq(mail.body.to, BUYER.email, "it goes to the buyer");
       eq(
         mail.body.reply_to,
-        "contact@yallternativeliving.com",
+        "orders@yallternativeliving.com",
         "reply-to is the shop, so an answer lands where a human reads it"
       );
       eq(

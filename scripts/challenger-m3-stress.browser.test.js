@@ -245,9 +245,12 @@ async function runAdversarialStressTests() {
       `products/${p.id}.html JSON-LD Offer carries a price`
     );
     /* The visible headline price, which main.js rewrites on every variant
-       change through this hook now that itemprop="price" is gone. */
+       change through this hook now that itemprop="price" is gone. Gift cards
+       render their full range ("10 – $500") to match AggregateOffer. */
     assert(
-      /<span class="pdp-price-value">\d+(\.\d\d)?<\/span>/.test(html),
+      /<span class="pdp-price-value">\d+(\.\d\d)?(\s*(&ndash;|[–-])\s*\$\d+(\.\d\d)?)?<\/span>/.test(
+        html
+      ),
       `products/${p.id}.html renders a visible headline price`
     );
 

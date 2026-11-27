@@ -51,7 +51,7 @@
  * answer 404 and the page shows the contact hand-off instead of a form.
  */
 
-import { ClientError, clientIp, escapeHtml, json, readJson } from "./http.js";
+import { ClientError, clientIp, json, readJson } from "./http.js";
 import { checkRateLimit } from "../state/rate-limit.js";
 import { ensureSchema } from "../state/migrations.js";
 import {
@@ -66,6 +66,12 @@ import { hashEmail, normalizeEmail, suppressionReason } from "../state/retention
 import { emailForHash, hasOrders, listOrders, MAX_ORDERS_LISTED } from "../state/orders.js";
 import { loadSiteSettings } from "../state/site-data.js";
 import { fromAddress, sendEmail } from "./gift-cards.js";
+import {
+  CANONICAL_ORDERS_EMAIL,
+  emailP,
+  renderEmailButton,
+  renderEmailShell
+} from "./email-shell.js";
 import { retentionConfig } from "./retention-emails.js";
 
 export const ORDERS_LINK_RATE_LIMIT = { limit: 3, period: 600 };
@@ -76,7 +82,7 @@ export const ORDERS_LIST_RATE_LIMIT = { limit: 10, period: 60 };
 export const ORDERS_TOKEN_PURPOSE = "orders";
 export const ORDERS_TOKEN_TTL_SECONDS = 24 * 60 * 60;
 
-const REPLY_TO = "contact@yallternativeliving.com";
+const REPLY_TO = CANONICAL_ORDERS_EMAIL;
 
 /** The one answer request-link gives for any address. */
 export const NEUTRAL_MESSAGE =
@@ -103,28 +109,26 @@ async function historyEnabled(env, ctx) {
  * the customer asked for it thirty seconds ago.
  */
 export function orderLinkEmail(linkUrl) {
-  const safeUrl = escapeHtml(linkUrl);
-  const html =
-    '<div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto; ' +
-    'background: #17130f; color: #fff; padding: 32px; border-radius: 12px; border: 2px solid #d69b5c;">' +
-    '<h1 style="color:#d69b5c;">Your orders, one click away</h1>' +
-    "<p>Somebody -- hopefully you -- asked to see the orders placed with this address. " +
-    "Here is the door:</p>" +
-    '<div style="text-align:center;margin:28px 0;"><a href="' +
-    safeUrl +
-    '" style="display:inline-block;background:#d69b5c;color:#17130f;text-decoration:none;' +
-    "padding:14px 28px;font-weight:bold;border-radius:4px;text-transform:uppercase;" +
-    'letter-spacing:1px;">See my orders</a></div>' +
-    '<p style="font-size:13px;color:#c9b8a8;">The link works once and expires in 24 hours. ' +
-    "If you did not ask for it, ignore this email -- nothing happens unless it is clicked, " +
-    "and it only ever opens for whoever holds this inbox.</p>" +
-    "</div>";
+  const bodyHtml =
+    emailP(
+      "Somebody — hopefully you — asked to see the orders placed with this email address. Here is your one-time sign-in link:"
+    ) +
+    renderEmailButton(linkUrl, "See my orders") +
+    emailP(
+      "This link works once and expires in 24 hours. If you did not ask for it, you can ignore this email — nothing happens unless it is clicked, and it only ever opens for whoever holds this inbox.",
+      { muted: true, margin: "0" }
+    );
+  const html = renderEmailShell({
+    preheader: "Your one-time link to view your Y'allternative Living orders.",
+    heading: "Your orders, one click away",
+    bodyHtml
+  });
   const text =
     "Your orders, one click away.\n\n" +
-    "Somebody -- hopefully you -- asked to see the orders placed with this address. " +
-    `Here is the door:\n\n${linkUrl}\n\n` +
-    "The link works once and expires in 24 hours. If you did not ask for it, ignore this " +
-    "email -- nothing happens unless it is clicked, and it only ever opens for whoever holds " +
+    "Somebody — hopefully you — asked to see the orders placed with this address. " +
+    `Here is your one-time link:\n\n${linkUrl}\n\n` +
+    "This link works once and expires in 24 hours. If you did not ask for it, ignore this " +
+    "email — nothing happens unless it is clicked, and it only ever opens for whoever holds " +
     "this inbox.";
   return { subject: "Your Y'allternative Living orders", html, text };
 }

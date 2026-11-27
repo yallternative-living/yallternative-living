@@ -28,6 +28,14 @@
  */
 
 import { escapeHtml } from "./http.js";
+import {
+  emailLink,
+  emailP,
+  renderCodeWell,
+  renderEmailButton,
+  renderEmailShell,
+  renderQuoteWell
+} from "./email-shell.js";
 
 /**
  * Crockford base32. Exactly 32 symbols: I/L/O are dropped as look-alikes of
@@ -239,33 +247,34 @@ export async function sendEmail(env, message, idempotencyKey) {
 export function recipientEmailBody(code, amountCents, senderName, personalMessage) {
   const amount = (amountCents / 100).toFixed(2);
   const safeSender = senderName ? escapeHtml(senderName) : "Someone special";
-  const safeCode = escapeHtml(code);
-  const html = `
-        <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto; background: #17130f; color: #fff; padding: 40px; border-radius: 12px; border: 2px solid #d69b5c;">
-          <div style="text-align: center; margin-bottom: 30px;">
-            <img src="https://yallternativeliving.com/assets/img/logo.png" alt="Y'allternative Living Logo" style="max-width: 200px;" />
-          </div>
-          <h1 style="color: #d69b5c; text-align: center;">You've received a gift!</h1>
-          <p style="font-size: 18px;"><strong>${safeSender}</strong> sent you a $${amount} gift card to Y'allternative Living.</p>
-
-          ${personalMessage ? `<div style="background: rgba(255,255,255,0.05); padding: 20px; border-radius: 8px; font-style: italic; margin: 20px 0;">"${escapeHtml(personalMessage)}"</div>` : ""}
-
-          <div style="text-align: center; background: #fff; color: #000; padding: 20px; border-radius: 8px; margin: 30px 0;">
-            <p style="margin: 0; text-transform: uppercase; letter-spacing: 2px; font-size: 14px; color: #666;">Your Gift Code</p>
-            <h2 style="margin: 10px 0 0 0; font-size: 32px; letter-spacing: 4px;">${safeCode}</h2>
-            <p style="margin: 10px 0 0 0; font-size: 13px; color: #666;">Stored-Value Card · Unused balances automatically carry over!</p>
-          </div>
-
-          <div style="text-align: center;">
-            <a href="https://yallternativeliving.com" style="display: inline-block; background: #d69b5c; color: #17130f; text-decoration: none; padding: 15px 30px; font-weight: bold; border-radius: 4px; text-transform: uppercase; letter-spacing: 1px;">Shop Now</a>
-          </div>
-        </div>
-      `;
+  const bodyHtml =
+    emailP(
+      `<strong>${safeSender}</strong> sent you a <strong>$${escapeHtml(amount)}</strong> gift card to Y&#39;allternative Living.`
+    ) +
+    (personalMessage ? renderQuoteWell(personalMessage) : "") +
+    renderCodeWell({
+      label: "Your gift code",
+      value: code,
+      subline: "Unused balances carry over automatically to future orders."
+    }) +
+    renderEmailButton("https://yallternativeliving.com/shop.html", "Shop the collection") +
+    emailP(
+      `Enter your code in the cart or check your balance any time at ${emailLink(
+        "https://yallternativeliving.com/shop.html#gift-cards",
+        "yallternativeliving.com/shop"
+      )}.`,
+      { muted: true, margin: "0" }
+    );
+  const html = renderEmailShell({
+    preheader: `${senderName || "Someone special"} sent you a $${amount} Y'allternative Living gift card.`,
+    heading: "You've received a gift",
+    bodyHtml
+  });
   const text =
     `${senderName ? senderName : "Someone special"} sent you a $${amount} gift card to Y'allternative Living!\n\n` +
     (personalMessage ? `Personal Message:\n"${personalMessage}"\n\n` : "") +
     `Your Gift Code: ${code}\n` +
-    `Stored-Value Card: Unused balances carry over automatically across purchases!\n\n` +
+    `Unused balances carry over automatically across purchases.\n\n` +
     `Enter this code at checkout on https://yallternativeliving.com to redeem your gift card.`;
   return {
     subject: `You received a $${amount} Y'allternative Living gift card!`,
@@ -277,30 +286,29 @@ export function recipientEmailBody(code, amountCents, senderName, personalMessag
 /** The buyer's backup copy, so a mistyped recipient address is recoverable. */
 export function buyerEmailBody(code, amountCents, recipient, personalMessage, isSelfGift) {
   const amount = (amountCents / 100).toFixed(2);
-  const safeCode = escapeHtml(code);
-  const html = `
-          <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto; background: #17130f; color: #fff; padding: 40px; border-radius: 12px; border: 2px solid #d69b5c;">
-            <div style="text-align: center; margin-bottom: 30px;">
-              <img src="https://yallternativeliving.com/assets/img/logo.png" alt="Y'allternative Living Logo" style="max-width: 200px;" />
-            </div>
-            <h1 style="color: #d69b5c; text-align: center;">Gift Card Confirmation</h1>
-            <p style="font-size: 16px;">Thank you for your order! ${isSelfGift ? "Your gift card is ready to use." : `We've emailed your gift card to <strong>${escapeHtml(recipient)}</strong>.`}</p>
-
-            ${personalMessage ? `<div style="background: rgba(255,255,255,0.05); padding: 16px; border-radius: 8px; font-style: italic; margin: 20px 0;">"${escapeHtml(personalMessage)}"</div>` : ""}
-
-            <div style="text-align: center; background: #fff; color: #000; padding: 20px; border-radius: 8px; margin: 30px 0;">
-              <p style="margin: 0; text-transform: uppercase; letter-spacing: 2px; font-size: 13px; color: #666;">Gift Voucher Code (Backup Copy)</p>
-              <h2 style="margin: 10px 0 0 0; font-size: 28px; letter-spacing: 4px;">${safeCode}</h2>
-              <p style="margin: 10px 0 0 0; font-size: 13px; color: #666;">Value: $${amount} USD · Stored-Value Balance</p>
-            </div>
-
-            <p style="font-size: 13px; color: #aaa; text-align: center;">Keep this email for your records. If your recipient has trouble finding their email, you can share this code directly with them.</p>
-
-            <div style="text-align: center; margin-top: 25px;">
-              <a href="https://yallternativeliving.com" style="display: inline-block; background: #d69b5c; color: #17130f; text-decoration: none; padding: 12px 25px; font-weight: bold; border-radius: 4px; text-transform: uppercase; letter-spacing: 1px;">Visit Our Shop</a>
-            </div>
-          </div>
-        `;
+  const lead = isSelfGift
+    ? "Thank you for your order. Your gift card is ready to use whenever you are."
+    : `Thank you for your order. We sent your gift card to <strong>${escapeHtml(recipient)}</strong>.`;
+  const bodyHtml =
+    emailP(lead) +
+    (personalMessage ? renderQuoteWell(personalMessage) : "") +
+    renderCodeWell({
+      label: "Gift card code (backup copy)",
+      value: code,
+      subline: `Value: $${amount} USD — unused balances carry over automatically.`
+    }) +
+    emailP(
+      "Keep this email for your records. If your recipient has trouble finding theirs, you can share this code directly with them.",
+      { muted: true }
+    ) +
+    renderEmailButton("https://yallternativeliving.com/shop.html", "Visit our shop");
+  const html = renderEmailShell({
+    preheader: isSelfGift
+      ? `Your $${amount} Y'allternative Living gift card is ready.`
+      : `Backup copy of the $${amount} gift card sent to ${recipient}.`,
+    heading: "Gift card confirmation",
+    bodyHtml
+  });
   const text =
     `Thank you for your gift card purchase from Y'allternative Living!\n\n` +
     (isSelfGift ? `Your gift card is ready to use.` : `We've sent the gift card to ${recipient}.`) +
@@ -325,29 +333,28 @@ export function balanceUpdateEmailBody(code, spentCents, remainingCents) {
   const remaining = (remainingCents / 100).toFixed(2);
   const safeCode = escapeHtml(code);
   if (remainingCents > 0) {
+    const bodyHtml =
+      emailP(
+        `You used <strong>$${escapeHtml(spent)}</strong> from your gift card on your recent order.`
+      ) +
+      renderCodeWell({
+        label: "Remaining balance",
+        value: `$${remaining}`,
+        subline: `Code: ${code}`,
+        isCode: false
+      }) +
+      emailP(
+        `Your gift code <strong>${safeCode}</strong> stays active and carries over to future orders until the balance reaches $0.00.`,
+        { muted: true }
+      ) +
+      renderEmailButton("https://yallternativeliving.com/shop.html", "Shop the collection");
     return {
       subject: `Gift Card Balance Update: $${remaining} remaining on ${code}`,
-      html: `
-        <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto; background: #17130f; color: #fff; padding: 40px; border-radius: 12px; border: 2px solid #d69b5c;">
-          <div style="text-align: center; margin-bottom: 30px;">
-            <img src="https://yallternativeliving.com/assets/img/logo.png" alt="Y'allternative Living Logo" style="max-width: 200px;" />
-          </div>
-          <h1 style="color: #d69b5c; text-align: center;">Gift Card Balance Update</h1>
-          <p style="font-size: 16px;">You used <strong>$${spent}</strong> from your gift card on your recent order.</p>
-
-          <div style="text-align: center; background: #fff; color: #000; padding: 24px; border-radius: 8px; margin: 25px 0;">
-            <p style="margin: 0; text-transform: uppercase; letter-spacing: 2px; font-size: 12px; color: #666;">Remaining Available Balance</p>
-            <h2 style="margin: 8px 0; font-size: 36px; color: #17130f; letter-spacing: 1px;">$${remaining}</h2>
-            <p style="margin: 4px 0 0 0; font-size: 14px; font-weight: bold; letter-spacing: 2px; color: #333;">Code: ${safeCode}</p>
-          </div>
-
-          <p style="font-size: 14px; color: #cfc0a8; line-height: 1.5;">Your gift code <strong>${safeCode}</strong> remains active and will carry over to future orders until your balance reaches $0.00.</p>
-
-          <div style="text-align: center; margin-top: 30px;">
-            <a href="https://yallternativeliving.com/shop.html" style="display: inline-block; background: #d69b5c; color: #17130f; text-decoration: none; padding: 14px 28px; font-weight: bold; border-radius: 4px; text-transform: uppercase; letter-spacing: 1px;">Shop The Collection</a>
-          </div>
-        </div>
-      `,
+      html: renderEmailShell({
+        preheader: `$${remaining} remaining on gift card ${code}.`,
+        heading: "Gift card balance update",
+        bodyHtml
+      }),
       text:
         `Y'allternative Living Gift Card Balance Update\n\n` +
         `You spent $${spent} on your recent order.\n` +
@@ -356,21 +363,21 @@ export function balanceUpdateEmailBody(code, spentCents, remainingCents) {
         `Your code remains active and can be redeemed on your next order at https://yallternativeliving.com`
     };
   }
+  const redeemedBodyHtml =
+    emailP(
+      `Your Y&#39;allternative Living gift card (<strong>${safeCode}</strong>) has been fully used ($${escapeHtml(spent)} applied). Final balance: <strong>$0.00</strong>.`
+    ) +
+    emailP("Thank you for shopping with us. We hope you love your small-batch goods.", {
+      muted: true
+    }) +
+    renderEmailButton("https://yallternativeliving.com/shop.html", "Visit our shop");
   return {
     subject: `Gift Card Fully Redeemed: ${code}`,
-    html: `
-        <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto; background: #17130f; color: #fff; padding: 40px; border-radius: 12px; border: 2px solid #d69b5c;">
-          <div style="text-align: center; margin-bottom: 30px;">
-            <img src="https://yallternativeliving.com/assets/img/logo.png" alt="Y'allternative Living Logo" style="max-width: 200px;" />
-          </div>
-          <h1 style="color: #d69b5c; text-align: center;">Gift Card Fully Redeemed</h1>
-          <p style="font-size: 16px;">Your Y'allternative Living gift card (<strong>${safeCode}</strong>) has been fully used ($${spent} applied). Final balance: <strong>$0.00</strong>.</p>
-          <p style="font-size: 14px; color: #cfc0a8;">Thank you for shopping with us! We hope you love your handmade goodies.</p>
-          <div style="text-align: center; margin-top: 25px;">
-            <a href="https://yallternativeliving.com" style="display: inline-block; background: #d69b5c; color: #17130f; text-decoration: none; padding: 12px 24px; font-weight: bold; border-radius: 4px; text-transform: uppercase; letter-spacing: 1px;">Visit Our Shop</a>
-          </div>
-        </div>
-      `,
+    html: renderEmailShell({
+      preheader: `Gift card ${code} has been fully redeemed ($0.00 balance).`,
+      heading: "Gift card fully redeemed",
+      bodyHtml: redeemedBodyHtml
+    }),
     text:
       `Your Y'allternative Living gift card (${code}) has been fully redeemed ($${spent} spent).\n` +
       `Final Balance: $0.00.\n\n` +
@@ -382,23 +389,24 @@ export function balanceUpdateEmailBody(code, spentCents, remainingCents) {
 export function refundEmailBody(code, restoredCents, balanceCents) {
   const restored = (restoredCents / 100).toFixed(2);
   const balance = (balanceCents / 100).toFixed(2);
+  const bodyHtml =
+    emailP(
+      `An order refund has been processed. <strong>$${escapeHtml(restored)}</strong> has been added back to your gift card.`
+    ) +
+    renderCodeWell({
+      label: "Available balance",
+      value: `$${balance}`,
+      subline: `Code: ${code}`,
+      isCode: false
+    }) +
+    emailP("Your code stays active and ready for your next order.", { muted: true, margin: "0" });
   return {
     subject: `Gift Card Balance Restored: $${restored} added back to ${code}`,
-    html: `
-      <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto; background: #17130f; color: #fff; padding: 40px; border-radius: 12px; border: 2px solid #d69b5c;">
-        <div style="text-align: center; margin-bottom: 30px;">
-          <img src="https://yallternativeliving.com/assets/img/logo.png" alt="Y'allternative Living Logo" style="max-width: 200px;" />
-        </div>
-        <h1 style="color: #d69b5c; text-align: center;">Gift Card Balance Restored</h1>
-        <p style="font-size: 16px;">An order refund has been processed. <strong>$${restored}</strong> has been added back to your gift card.</p>
-        <div style="text-align: center; background: #fff; color: #000; padding: 24px; border-radius: 8px; margin: 25px 0;">
-          <p style="margin: 0; text-transform: uppercase; letter-spacing: 2px; font-size: 12px; color: #666;">Available Balance</p>
-          <h2 style="margin: 8px 0; font-size: 36px; color: #17130f; letter-spacing: 1px;">$${balance}</h2>
-          <p style="margin: 4px 0 0 0; font-size: 14px; font-weight: bold; letter-spacing: 2px; color: #333;">Code: ${escapeHtml(code)}</p>
-        </div>
-        <p style="font-size: 14px; color: #cfc0a8;">Your code remains active and ready for your next order.</p>
-      </div>
-    `,
+    html: renderEmailShell({
+      preheader: `$${restored} restored to gift card ${code}. New balance: $${balance}.`,
+      heading: "Gift card balance restored",
+      bodyHtml
+    }),
     text: `Your gift card balance on ${code} has been restored by $${restored}. Total available balance: $${balance}.`
   };
 }

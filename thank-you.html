@@ -73,8 +73,8 @@
 <header class="site-header">
   <nav class="nav" aria-label="Main Navigation">
     <a class="brand" href="index.html" aria-label="Y&#39;allternative Living home">
-      <picture><source type="image/avif" srcset="/assets/img/logo-48.avif 48w, /assets/img/logo-96.avif 96w, /assets/img/logo-144.avif 144w, /assets/img/logo-192.avif 192w" sizes="48px"><source type="image/webp" srcset="/assets/img/logo-48.webp 48w, /assets/img/logo-96.webp 96w, /assets/img/logo-144.webp 144w, /assets/img/logo-192.webp 192w" sizes="48px"><img src="/assets/img/logo.png" alt="Y&#39;allternative Living icon" width="48" height="48" decoding="async" class="logo-desktop" sizes="48px"></picture>
-      <picture><source type="image/avif" srcset="/assets/img/logo-48.avif 48w, /assets/img/logo-96.avif 96w, /assets/img/logo-144.avif 144w, /assets/img/logo-192.avif 192w" sizes="48px"><source type="image/webp" srcset="/assets/img/logo-48.webp 48w, /assets/img/logo-96.webp 96w, /assets/img/logo-144.webp 144w, /assets/img/logo-192.webp 192w" sizes="48px"><img src="/assets/img/logo.png" alt="Y&#39;allternative Living logo" width="48" height="48" decoding="async" class="logo-mobile" sizes="48px"></picture>
+      <picture><source type="image/avif" srcset="/assets/img/logo-48.avif 48w, /assets/img/logo-96.avif 96w, /assets/img/logo-144.avif 144w, /assets/img/logo-192.avif 192w" sizes="48px"><source type="image/webp" srcset="/assets/img/logo-48.webp 48w, /assets/img/logo-96.webp 96w, /assets/img/logo-144.webp 144w, /assets/img/logo-192.webp 192w" sizes="48px"><img src="/assets/img/logo.png" alt="Y&#39;allternative Living icon" width="48" height="48" decoding="async" class="logo-desktop"></picture>
+      <picture><source type="image/avif" srcset="/assets/img/logo-48.avif 48w, /assets/img/logo-96.avif 96w, /assets/img/logo-144.avif 144w, /assets/img/logo-192.avif 192w" sizes="48px"><source type="image/webp" srcset="/assets/img/logo-48.webp 48w, /assets/img/logo-96.webp 96w, /assets/img/logo-144.webp 144w, /assets/img/logo-192.webp 192w" sizes="48px"><img src="/assets/img/logo.png" alt="Y&#39;allternative Living logo" width="48" height="48" decoding="async" class="logo-mobile"></picture>
       <span class="brand-word">Y'allternative <small>Living</small></span>
     </a>
     <ul class="nav-links" id="navLinks">
@@ -228,11 +228,11 @@
   <section id="post-purchase-review" class="review-prompt-section">
     <div class="container">
       <div class="review-prompt-card reveal">
-        <h2>Loved Your Experience?</h2>
-        <p>Your feedback helps our small-batch apothecary grow! Leave a review on our site or share your love on Etsy.</p>
+        <h2>Once Your Box Arrives</h2>
+        <p>We'd love to hear how your goods treat you. Come back to leave a review on our site anytime, or browse our Etsy shop.</p>
         <div class="review-prompt-actions">
           <a href="shop.html#reviews" class="btn btn-primary">Write A Review On Our Site</a>
-          <a href="https://www.etsy.com/shop/YallternativeLivinCO#reviews" target="_blank" rel="noopener noreferrer" class="btn btn-outline">Review On Etsy <span class="sr-only">(opens in new tab)</span></a>
+          <a href="https://www.etsy.com/shop/YallternativeLivinCO" target="_blank" rel="noopener noreferrer" class="btn btn-outline">Visit Our Etsy Shop <span class="sr-only">(opens in new tab)</span></a>
         </div>
       </div>
     </div>
@@ -262,15 +262,15 @@
              form post still works and the Worker answers with a 303 back to
              this page. -->
         <form class="bday-signup-form" id="birthdayClubForm" action="/api/birthday-club" method="post" style="display: flex; gap: 8px; justify-content: center; flex-wrap: wrap; margin-top: 1rem;">
-          <div class="form-hp" aria-hidden="true">
-            <label for="bday_website">Leave this field blank</label>
-            <input type="text" id="bday_website" name="website_hp" tabindex="-1" autocomplete="off" aria-hidden="true">
-          </div>
           <label for="bday_email" class="sr-only">Email Address</label>
           <input type="email" id="bday_email" name="email" aria-label="Email address" placeholder="your@email.com" required autocomplete="email" style="padding: 8px 12px; border-radius: 6px; border: 1px solid var(--hide); background: var(--ink); color: var(--paper); min-width: 220px;">
           <label for="bday_date" class="sr-only">Birthday (MM/DD)</label>
           <input type="text" id="bday_date" name="birthday" aria-label="Birthday in MM/DD format" placeholder="Birthday: MM/DD" pattern="(0[1-9]|1[0-2])\/(0[1-9]|[12][0-9]|3[01])" maxlength="5" title="MM/DD format (e.g. 06/14)" required style="padding: 8px 12px; border-radius: 6px; border: 1px solid var(--hide); background: var(--ink); color: var(--paper); width: 140px;">
           <button type="submit" class="btn btn-primary btn-sm">Save Birthday</button>
+          <div class="form-hp" aria-hidden="true" inert>
+            <label for="bday_website">Leave this field blank</label>
+            <input type="text" id="bday_website" name="website_hp" tabindex="-1" autocomplete="section-hp off" data-lpignore="true" data-1p-ignore="true" data-bwignore="true" data-form-type="other" aria-hidden="true">
+          </div>
         </form>
         <p class="muted" id="birthdayClubStatus" role="status" aria-live="polite" hidden></p>
       </div>
@@ -314,7 +314,7 @@
       <div class="footer-brand">
         <div class="brand">
 <!--YL:site.logoDesktop-->
-          <picture><source type="image/avif" srcset="/assets/img/logo-48.avif 48w, /assets/img/logo-96.avif 96w, /assets/img/logo-144.avif 144w, /assets/img/logo-192.avif 192w" sizes="48px"><source type="image/webp" srcset="/assets/img/logo-48.webp 48w, /assets/img/logo-96.webp 96w, /assets/img/logo-144.webp 144w, /assets/img/logo-192.webp 192w" sizes="48px"><img src="/assets/img/logo.png" alt="Y&#39;allternative Living icon" width="48" height="48" loading="lazy" decoding="async" class="logo-desktop" sizes="48px"></picture>
+          <picture><source type="image/avif" srcset="/assets/img/logo-48.avif 48w, /assets/img/logo-96.avif 96w, /assets/img/logo-144.avif 144w, /assets/img/logo-192.avif 192w" sizes="48px"><source type="image/webp" srcset="/assets/img/logo-48.webp 48w, /assets/img/logo-96.webp 96w, /assets/img/logo-144.webp 144w, /assets/img/logo-192.webp 192w" sizes="48px"><img src="/assets/img/logo.png" alt="Y&#39;allternative Living icon" width="48" height="48" loading="lazy" decoding="async" class="logo-desktop"></picture>
 <!--/YL:site.logoDesktop-->
           <span class="brand-word">Y'allternative <small>Living</small></span>
         </div>
@@ -326,10 +326,12 @@
           <li><a href="/index.html">Home</a></li>
           <li><a href="/shop.html">Shop All</a></li>
           <li><a href="/events.html">Events &amp; Fairs</a></li>
+          <li><a href="/journal.html">Journal</a></li>
           <li><a href="/about.html">Our Story</a></li>
           <li><a href="/faq.html">FAQ</a></li>
           <li><a href="/reviews.html">Customer Reviews</a></li>
           <li><a href="/orders.html" class="orders-history-link">Your Orders</a></li>
+          <li><a href="/order-status.html">Order Status</a></li>
           <li><a href="/contact.html">Contact</a></li>
         </ul>
       </div>
@@ -342,6 +344,7 @@
           <li><a href="/shop.html#soaks">Soaks</a></li>
           <li><a href="/shop.html#potions">Potions &amp; Spellwork</a></li>
           <li><a href="/shop.html#ritual">Ritual &amp; Home</a></li>
+          <li><a href="/shop.html#gift-sets">Gift Sets</a></li>
           <li><a href="/shop.html#gift-cards">Digital Gift Cards</a></li>
         </ul>
       </div>
@@ -395,10 +398,6 @@
         <div class="field">
           <label for="footer_email" class="sr-only">Email address</label>
           <input type="email" id="footer_email" name="email_address" placeholder="you@email.com" required autocomplete="email">
-        </div>
-        <div class="field footer-birthday-field">
-          <label for="footer_birthday" class="sr-only">Birthday (Optional, for birthday rewards)</label>
-          <input type="text" id="footer_birthday" name="fields[birthday]" placeholder="Birthday: MM/DD (Optional)" pattern="(0[1-9]|1[0-2])\/(0[1-9]|[12][0-9]|3[01])" maxlength="5" title="MM/DD format (e.g. 06/14)" autocomplete="off">
         </div>
         <button class="btn btn-primary btn-sm" type="submit">Join The List</button>
         <div class="form-hp" aria-hidden="true" inert>

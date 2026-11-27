@@ -19,7 +19,7 @@ window.YL_JOURNAL = {
       "date": "2026-07-15",
       "image": "assets/img/sleep-salve.jpg",
       "excerpt": "Struggling to turn your brain off or dealing with sore muscles? Here is the science (and folklore) behind why this duo works.",
-      "readingTime": "4 min read",
+      "readingTime": "1 min read",
       "tags": [
         "Apothecary",
         "Botanical Care",
@@ -35,14 +35,14 @@ window.YL_JOURNAL = {
       "date": "2026-07-01",
       "image": "assets/img/shea-butter.jpg",
       "excerpt": "Is 'small batch' just a trendy buzzword, or does it actually make a difference for your skin? Let's talk about shelf life and real ingredients.",
-      "readingTime": "3 min read",
+      "readingTime": "1 min read",
       "tags": [
         "Small Batch",
         "Botanical Care",
         "Behind the Scenes"
       ],
       "featuredProductId": "shea-butter",
-      "content": "If you look at the ingredients of a drugstore lotion, the first five are usually water, mineral oils, and a bunch of parabens and synthetic stabilizers designed to make it last on a warehouse shelf for three years.\n\nWhen we say 'small batch,' we mean that Savanna literally measures, stirs, and pours a few dozen jars at a time in her kitchen. Because we sell out quickly and make fresh batches every week, we don't have to load our skin products with harsh chemical preservatives. We use real, active plant oils, raw shea butter, and organic botanicals that actually feed your skin.\n\nIt means you get fresher, more potent self-care, and you're supporting a real person, not a corporate lab. Keep it real, y'all.",
+      "content": "If you look at the ingredients of a drugstore lotion, the first five are usually water, mineral oils, and synthetic fillers designed to make it sit on a warehouse shelf for three years.\n\nWhen we say 'small batch,' we mean that Savanna literally measures, stirs, and pours a few dozen jars at a time in her kitchen. Because we make fresh batches regularly instead of storing pallets for years, we keep our ingredient lists short and straightforward: real plant oils, raw shea butter, and botanicals (plus a gentle cosmetic preservative only where water or moisture makes it necessary for safety).\n\nIt means you get fresher self-care, and you're supporting a real person, not a corporate lab. Keep it real, y'all.",
       "id": "small-batch-difference",
       "readTime": "1 min read"
     }

@@ -220,8 +220,8 @@ async function testRecipient() {
 
   eq(
     envAlertRecipient({}),
-    "contact@yallternativeliving.com",
-    "the default is the contact address"
+    "hello@yallternativeliving.com",
+    "the default is the shop contact address"
   );
   eq(
     envAlertRecipient({ RESTOCK_NOTIFY_EMAIL: "r@x.com" }),

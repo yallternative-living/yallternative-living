@@ -17,21 +17,25 @@
   "ingredients": [
     "Shea Butter",
     "Coconut Oil",
+    "Arnica",
+    "Sweet Almond Oil",
+    "Beeswax",
     "Magnesium",
+    "Vitamin E",
+    "Polysorbate 80",
+    "Optiphen (Preservative)",
     "Essential Oils (Lavender, Cedarwood, Chamomile, Orange, Frankincense)"
   ],
   "scent": "Lavender",
-  "tags": [
-    "vegan"
-  ],
+  "tags": [],
   "concerns": [
     "sleep-relaxation",
     "sore-muscles"
   ],
   "scentProfile": {
-    "top": "Fresh Lavender, Sweet Chamomile",
-    "heart": "Herbal Arnica, Mountain Honey",
-    "base": "Grounding Cedarwood, Rich Shea",
+    "top": "Lavender, Sweet Orange",
+    "heart": "Chamomile, Herbal Arnica",
+    "base": "Cedarwood, Frankincense",
     "intensity": "Medium",
     "intensityScore": 3
   },

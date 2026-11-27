@@ -1485,7 +1485,7 @@ assert(
     await new Promise((r) => setTimeout(r, 0));
     eq(
       errorText(),
-      "Sorry -- checkout isn't available right now. Please try again in a moment.",
+      "Sorry, checkout isn't available right now. Please try again in a moment.",
       "A non-JSON 500 falls back to the generic message instead of a parser error"
     );
 

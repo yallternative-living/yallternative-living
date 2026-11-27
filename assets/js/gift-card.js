@@ -160,9 +160,9 @@
                 : "";
 
             balanceResult.innerHTML =
-              '<div style="background: rgba(214, 155, 92, 0.1); border: 1px solid #d69b5c; border-radius: var(--radius); padding: 16px; margin-top: 12px; text-align: center;">' +
-              '  <span style="font-size: 0.75rem; text-transform: uppercase; letter-spacing: 1.5px; color: #d69b5c; font-weight: bold; display: block; margin-bottom: 4px;">Active Stored-Value Balance</span>' +
-              '  <div style="font-size: 2rem; font-weight: bold; color: var(--paper); margin-bottom: 4px;">' +
+              '<div style="background: var(--ink-2); border: 1px solid var(--whiskey); border-radius: var(--radius); padding: 16px; margin-top: 12px; text-align: center;">' +
+              '  <span style="font-size: 0.75rem; text-transform: uppercase; letter-spacing: 0.1em; color: var(--whiskey); font-weight: 700; display: block; margin-bottom: 4px;">Available Balance</span>' +
+              '  <div style="font-size: 2rem; font-weight: 700; color: var(--paper); margin-bottom: 4px;">' +
               formatted +
               "</div>" +
               '  <p class="muted" style="font-size: 0.82rem; margin: 0 0 12px 0;">Code: <strong>' +
@@ -214,8 +214,8 @@
             }
           } else if (data && data.valid && data.balance === 0) {
             balanceResult.innerHTML =
-              '<div style="background: rgba(255, 255, 255, 0.05); border: 1px solid var(--hide); border-radius: var(--radius); padding: 14px; margin-top: 12px; text-align: center;">' +
-              '  <p style="margin: 0; color: #e66550; font-weight: 500;">Card Fully Redeemed</p>' +
+              '<div style="background: var(--ink-2); border: 1px solid var(--hide); border-radius: var(--radius); padding: 14px; margin-top: 12px; text-align: center;">' +
+              '  <p style="margin: 0; color: var(--rose-text); font-weight: 600;">Card Fully Redeemed</p>' +
               '  <p class="muted" style="font-size: 0.82rem; margin: 4px 0 0 0;">This gift code has a remaining balance of <strong>$0</strong>.</p>' +
               "</div>";
           } else {
@@ -275,8 +275,8 @@
    */
   function errorBox(msg) {
     return (
-      '<div style="background: rgba(230, 101, 80, 0.1); border: 1px solid rgba(230, 101, 80, 0.3); border-radius: var(--radius); padding: 14px; margin-top: 12px; text-align: center;">' +
-      '  <p style="margin: 0; color: #e66550; font-size: 0.88rem;">' +
+      '<div style="background: oklch(from var(--error) l c h / 0.12); border: 1px solid var(--error); border-radius: var(--radius); padding: 14px; margin-top: 12px; text-align: center;">' +
+      '  <p style="margin: 0; color: var(--paper); font-size: 0.88rem;">' +
       escapeHtml(msg) +
       "</p>" +
       "</div>"

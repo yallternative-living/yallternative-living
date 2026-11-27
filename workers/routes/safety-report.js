@@ -59,9 +59,10 @@ import { ClientError, clientIp, json, readJson, escapeHtml } from "./http.js";
 import { checkRateLimit } from "../state/rate-limit.js";
 import { ensureSchema } from "../state/migrations.js";
 import { CODE_ALPHABET, fromAddress, sendEmail } from "./gift-cards.js";
+import { CANONICAL_SAFETY_EMAIL, emailP, renderEmailShell } from "./email-shell.js";
 
 export const SAFETY_REPORT_RATE_LIMIT = { limit: 5, period: 60 };
-export const DEFAULT_SAFETY_EMAIL = "contact@yallternativeliving.com";
+export const DEFAULT_SAFETY_EMAIL = CANONICAL_SAFETY_EMAIL;
 
 /** How long the row has to be kept, in years. Three under MoCRA's small-business
  *  rule (section 612: under $1M average gross annual sales over the prior three
@@ -298,23 +299,44 @@ export function ownerEmailBody(row, reference) {
   ];
 
   const clock = row.serious
-    ? `<p style="font-weight:bold">SERIOUS ADVERSE EVENT. Under MoCRA this has to be reported to the FDA within 15 BUSINESS DAYS of today, on Form FDA 3500A (MedWatch). Keep this record for at least ${RECORD_RETENTION_YEARS} years.</p>`
-    : `<p>Not a serious adverse event by the MoCRA definition. Keep the record for at least ${RECORD_RETENTION_YEARS} years.</p>`;
+    ? `<p class="yl-alert" style="margin:0 0 18px;font-size:14px;line-height:1.6;font-weight:700;color:#8a2f1c;">SERIOUS ADVERSE EVENT. Under MoCRA this has to be reported to the FDA within 15 BUSINESS DAYS of today, on Form FDA 3500A (MedWatch). Keep this record for at least ${RECORD_RETENTION_YEARS} years.</p>`
+    : emailP(
+        `Not a serious adverse event by the MoCRA definition. Keep the record for at least ${RECORD_RETENTION_YEARS} years.`,
+        { muted: true }
+      );
 
   const clockText = row.serious
     ? `SERIOUS ADVERSE EVENT. Under MoCRA this has to be reported to the FDA within 15 BUSINESS DAYS of today, on Form FDA 3500A (MedWatch). Keep this record for at least ${RECORD_RETENTION_YEARS} years.`
     : `Not a serious adverse event by the MoCRA definition. Keep the record for at least ${RECORD_RETENTION_YEARS} years.`;
 
-  const html =
-    `<h2>Reaction report ${escapeHtml(reference)}</h2>${clock}<table>` +
+  const tableHtml =
+    '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%;border-collapse:collapse;margin:0 0 20px;">' +
     rows
       .map(
-        (r) => `<tr><td><strong>${escapeHtml(r[0])}</strong></td><td>${escapeHtml(r[1])}</td></tr>`
+        (r) =>
+          "<tr>" +
+          `<td width="136" class="yl-muted" style="width:136px;padding:5px 12px 5px 0;font-size:13px;color:#5b4d3d;vertical-align:top;">${escapeHtml(r[0])}</td>` +
+          `<td class="yl-body" style="padding:5px 0;font-size:14px;color:#221a14;vertical-align:top;word-break:break-word;">${escapeHtml(r[1])}</td>` +
+          "</tr>"
       )
       .join("") +
-    "</table><h3>In their words</h3><p>" +
+    "</table>";
+
+  const bodyHtml =
+    clock +
+    tableHtml +
+    '<div class="yl-rule" style="border-top:1px solid #e3d8c4;padding-top:18px;">' +
+    '<p class="yl-muted" style="margin:0 0 8px;font-size:13px;font-weight:600;color:#5b4d3d;">In their words</p>' +
+    '<div class="yl-body" style="font-size:15px;line-height:1.65;color:#221a14;white-space:pre-wrap;word-break:break-word;">' +
     escapeHtml(row.description).replace(/\n/g, "<br>") +
-    "</p>";
+    "</div></div>";
+
+  const html = renderEmailShell({
+    preheader: `${row.serious ? "SERIOUS adverse event — " : ""}Reaction report ${reference}`,
+    heading: `Reaction report ${reference}`,
+    bodyHtml,
+    footerHtml: "MoCRA adverse-event intake &middot; Y&#39;allternative Living, Landrum, SC"
+  });
 
   const text =
     `Reaction report ${reference}\n\n${clockText}\n\n` +
@@ -326,20 +348,26 @@ export function ownerEmailBody(row, reference) {
 
 /** The reporter's copy: an acknowledgement and the reference. Nothing else. */
 export function reporterEmailBody(reference) {
-  const html =
-    "<p>Thanks for telling us. Your report is logged.</p>" +
-    `<p>Your reference number is <strong>${escapeHtml(reference)}</strong>. Keep it -- ` +
-    "quote it if you write to us again about this.</p>" +
-    "<p>A person reads every one of these. If you said we could follow up, we may write " +
-    "with a question or two. If your symptoms get worse, please see a doctor -- we are a " +
-    "small handmade shop, not a medical service.</p>" +
-    "<p>-- Y'allternative Living, Landrum, SC</p>";
+  const bodyHtml =
+    emailP("Thanks for telling us. Your report is logged.") +
+    emailP(
+      `Your reference number is <strong>${escapeHtml(reference)}</strong>. Keep it — quote it if you write to us again about this.`
+    ) +
+    emailP(
+      "A person reads every one of these. If you said we could follow up, we may write with a question or two. If your symptoms get worse, please see a doctor — we are a small handmade shop, not a medical service."
+    ) +
+    '<p class="yl-muted" style="margin:20px 0 0;font-size:14px;line-height:1.55;color:#5b4d3d;">Y&#39;allternative Living<br>Landrum, SC</p>';
+  const html = renderEmailShell({
+    preheader: `Your report is logged. Reference number: ${reference}.`,
+    heading: "We got your report",
+    bodyHtml
+  });
   const text =
     "Thanks for telling us. Your report is logged.\n\n" +
-    `Your reference number is ${reference}. Keep it -- quote it if you write to us again ` +
+    `Your reference number is ${reference}. Keep it — quote it if you write to us again ` +
     "about this.\n\nA person reads every one of these. If you said we could follow up, we " +
-    "may write with a question or two. If your symptoms get worse, please see a doctor -- " +
-    "we are a small handmade shop, not a medical service.\n\n-- Y'allternative Living, Landrum, SC\n";
+    "may write with a question or two. If your symptoms get worse, please see a doctor — " +
+    "we are a small handmade shop, not a medical service.\n\n— Y'allternative Living, Landrum, SC\n";
   return { html, text };
 }
 

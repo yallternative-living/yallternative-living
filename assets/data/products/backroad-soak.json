@@ -20,8 +20,10 @@
   "ingredients": [
     "Epsom Salt",
     "Baking Soda",
-    "Fractionated Coconut Oil",
-    "Essential Oils (Peppermint, Lavender, Black Pepper, Ylang Ylang)"
+    "Cornstarch",
+    "Coconut Oil",
+    "Polysorbate 80",
+    "Essential Oils (Peppermint, Lavender, Black Pepper, Ylang Ylang, Cedar, Rosemary)"
   ],
   "scent": "Herbal & Woodsy",
   "variants": {
@@ -45,16 +47,16 @@
     "sleep-relaxation"
   ],
   "scentProfile": {
-    "top": "Blue Ridge Pine Needle, Eucalyptus",
-    "heart": "Crushed Peppermint Leaves",
-    "base": "Forest Moss, Himalayan Pink Salt",
+    "top": "Peppermint, Rosemary",
+    "heart": "Lavender, Ylang Ylang",
+    "base": "Black Pepper, Cedarwood",
     "intensity": "Strong",
     "intensityScore": 4
   },
   "usageGuide": {
     "howToApply": "Add 1/2 cup into hot bathwater, breathe in the clearing herbal steam, and soak for 20–30 minutes while the day's work washes off.",
     "storage": "Store in a cool, dry location with bag sealed tight. Shelf life is 12 months.",
-    "patchTest": "Contains potent peppermint and eucalyptus essential oils. Test on forearm before first full soak; avoid eye contact."
+    "patchTest": "Contains peppermint, black pepper, and rosemary essential oils. Test on forearm before first full soak; avoid eye contact."
   },
   "keywords": [
     "post-hike",
@@ -62,7 +64,7 @@
     "post workout",
     "after the gym",
     "epsom salts",
-    "eucalyptus",
+    "rosemary",
     "peppermint",
     "tension bath"
   ],

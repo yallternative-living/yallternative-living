@@ -48,6 +48,12 @@ import { checkRateLimit } from "../state/rate-limit.js";
 import { loadProductIndex, loadSiteSettings } from "../state/site-data.js";
 import { fromAddress, sendEmail } from "./gift-cards.js";
 import {
+  CANONICAL_SHOP_EMAIL,
+  emailP,
+  renderEmailButton,
+  renderEmailShell
+} from "./email-shell.js";
+import {
   RESTOCK_BATCH_LIMIT,
   addRestockSignup,
   markRestockNotified,
@@ -57,7 +63,7 @@ import {
 } from "../state/restock-signups.js";
 
 export const RESTOCK_RATE_LIMIT = { limit: 5, period: 60 };
-export const DEFAULT_NOTIFY_EMAIL = "contact@yallternativeliving.com";
+export const DEFAULT_NOTIFY_EMAIL = CANONICAL_SHOP_EMAIL;
 
 /** `site.automations.lowStockThreshold` when the CMS field is unset. */
 export const DEFAULT_LOW_STOCK_THRESHOLD = 3;
@@ -146,23 +152,6 @@ export function findProduct(index, candidates) {
 
 /* ------------------------------------------------------------- the emails */
 
-const SHELL_OPEN =
-  '<div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto; ' +
-  'background: #17130f; color: #fff; padding: 32px; border-radius: 12px; border: 2px solid #d69b5c;">';
-
-function shell(inner) {
-  return `${SHELL_OPEN}${inner}</div>`;
-}
-
-function button(href, label) {
-  return (
-    `<div style="text-align:center;margin:28px 0;"><a href="${escapeHtml(href)}" ` +
-    'style="display:inline-block;background:#d69b5c;color:#17130f;text-decoration:none;' +
-    "padding:14px 28px;font-weight:bold;border-radius:4px;text-transform:uppercase;" +
-    `letter-spacing:1px;">${escapeHtml(label)}</a></div>`
-  );
-}
-
 /**
  * The back-in-stock note itself. The opening line is `restockEmailIntro` from
  * the CMS, so the owner can rewrite the pitch without a deploy; everything
@@ -172,15 +161,21 @@ export function restockAlertEmail(product, intro, siteOrigin) {
   const name = (product && product.name) || "the thing you asked about";
   const url = `${siteOrigin}/products/${(product && product.id) || ""}.html`;
   const lead = clean(intro) || DEFAULT_RESTOCK_INTRO;
-  const html = shell(
-    `<h1 style="color:#d69b5c;">${escapeHtml(name)} is back</h1>` +
-      `<p>${escapeHtml(lead)}</p>` +
-      "<p>You asked us to tell you when it turned up again, so here we are. " +
-      "Everything is made in small batches, so this is not a huge pile.</p>" +
-      button(url, "Take a look") +
-      '<p style="font-size:13px;color:#c9b8a8;">If you have already moved on, no hard ' +
-      "feelings -- this is the only email you get about it.</p>"
-  );
+  const bodyHtml =
+    emailP(escapeHtml(lead)) +
+    emailP(
+      "You asked us to tell you when it turned up again, so here we are. Everything is made in small batches, so this is not a huge pile."
+    ) +
+    renderEmailButton(url, "Take a look") +
+    emailP(
+      "If you have already moved on, no hard feelings — this is the only email you get about it.",
+      { muted: true, margin: "0" }
+    );
+  const html = renderEmailShell({
+    preheader: `${name} is back in stock in limited small-batch quantities.`,
+    heading: `${name} is back`,
+    bodyHtml
+  });
   const text =
     `${name} is back.\n\n${lead}\n\n` +
     "You asked us to tell you when it turned up again, so here we are. " +
@@ -201,7 +196,7 @@ export function lowStockEmail(rows, threshold, siteOrigin) {
   const listHtml = rows
     .map(
       (row) =>
-        `<li style="margin-bottom:8px;"><strong>${escapeHtml(row.name)}</strong> -- ` +
+        `<li style="margin-bottom:8px;"><strong>${escapeHtml(row.name)}</strong> — ` +
         `${escapeHtml(String(row.stock))} left` +
         (row.waiting > 0
           ? `, <strong>${escapeHtml(String(row.waiting))}</strong> waiting on a restock alert`
@@ -209,14 +204,21 @@ export function lowStockEmail(rows, threshold, siteOrigin) {
         "</li>"
     )
     .join("");
-  const html = shell(
-    `<h1 style="color:#d69b5c;">${escapeHtml(String(count))} item${count === 1 ? " is" : "s are"} running low</h1>` +
-      `<p>At or under ${escapeHtml(String(threshold))} left, as of this morning:</p>` +
-      `<ul style="padding-left:20px;">${listHtml}</ul>` +
-      button(`${siteOrigin}/admin/`, "Update stock in the CMS") +
-      '<p style="font-size:13px;color:#c9b8a8;">Anyone on a waiting list is emailed ' +
-      "automatically the next hour after the count goes back up. You do not have to do it.</p>"
-  );
+  const heading = `${count} item${count === 1 ? " is" : "s are"} running low`;
+  const bodyHtml =
+    emailP(`At or under ${escapeHtml(String(threshold))} left, as of this morning:`) +
+    `<ul class="yl-body" style="margin:0 0 18px;padding-left:20px;font-size:15px;line-height:1.65;color:#221a14;">${listHtml}</ul>` +
+    renderEmailButton(`${siteOrigin}/admin/`, "Update stock in the CMS") +
+    emailP(
+      "Anyone on a waiting list is emailed automatically the next hour after the count goes back up. You do not have to do it.",
+      { muted: true, margin: "0" }
+    );
+  const html = renderEmailShell({
+    preheader: `${heading} (at or under ${threshold} left).`,
+    heading,
+    bodyHtml,
+    footerHtml: "Daily stock check &middot; Y&#39;allternative Living, Landrum, SC"
+  });
   const text =
     `${count} item${count === 1 ? " is" : "s are"} running low (at or under ${threshold} left):\n\n` +
     rows
@@ -344,24 +346,28 @@ export async function handleRestock(request, env, origin) {
 
   let delivered = false;
   try {
-    const res = await fetch("https://api.resend.com/emails", {
-      method: "POST",
-      headers: {
-        Authorization: `Bearer ${env.RESEND_API_KEY}`,
-        "Content-Type": "application/json"
-      },
-      body: JSON.stringify({
-        from,
-        to,
-        // The requester's address is the reply-to, never the From: it is
-        // unverified input and this account's sending reputation is not.
-        reply_to: stripControlChars(email),
-        subject: `Restock request: ${safeProduct}`,
-        html:
-          `<p><strong>${escapeHtml(email)}</strong> wants to be told when ` +
-          `<strong>${escapeHtml(safeProduct)}</strong> is back in stock.</p>`,
-        text: `${email} wants to be told when ${safeProduct} is back in stock.`
-      })
+    const signupHtml = renderEmailShell({
+      preheader: `${email} requested a restock alert for ${safeProduct}.`,
+      heading: `Restock request: ${safeProduct}`,
+      bodyHtml:
+        emailP(
+          `<strong>${escapeHtml(email)}</strong> wants to be told when <strong>${escapeHtml(safeProduct)}</strong> is back in stock.`
+        ) +
+        emailP(
+          "They will be emailed automatically once this item is marked back in stock in the CMS.",
+          { muted: true, margin: "0" }
+        ),
+      footerHtml: "Sent from yallternativeliving.com. Hit reply to write to them directly."
+    });
+    const res = await sendEmail(env, {
+      from,
+      to,
+      // The requester's address is the reply-to, never the From: it is
+      // unverified input and this account's sending reputation is not.
+      reply_to: stripControlChars(email),
+      subject: `Restock request: ${safeProduct}`,
+      html: signupHtml,
+      text: `${email} wants to be told when ${safeProduct} is back in stock.`
     });
     delivered = Boolean(res && res.ok);
   } catch (err) {
@@ -381,7 +387,7 @@ export async function handleRestock(request, env, origin) {
   return json(
     {
       success: true,
-      message: `Thank you! We'll notify ${escapeHtml(email)} when ${escapeHtml(safeProduct)} is back in stock.`
+      message: `Thank you! We'll notify ${email} when ${safeProduct} is back in stock.`
     },
     200,
     origin,
@@ -555,7 +561,10 @@ export async function runLowStockCheck(env, ctx, now = Date.now()) {
   }
   low.sort((a, b) => a.stock - b.stock || a.id.localeCompare(b.id));
 
-  const pending = await pendingRestockCountsFor(db, low.map((r) => r.id));
+  const pending = await pendingRestockCountsFor(
+    db,
+    low.map((r) => r.id)
+  );
   const pendingMap = new Map(pending.map((p) => [p.productId, p.waiting]));
   for (const row of low) {
     row.waiting = pendingMap.get(row.id) || 0;

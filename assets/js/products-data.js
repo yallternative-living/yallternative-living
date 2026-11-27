@@ -207,7 +207,8 @@ window.YL_PRODUCTS = {
         "herbal balm",
         "cuticles",
         "frankincense",
-        "rosemary"
+        "rosemary",
+        "woodsy"
       ],
       "ritualTitle": "The Heavy Working Hands & Skin Revival",
       "pairsWith": [
@@ -261,7 +262,6 @@ window.YL_PRODUCTS = {
         "patchTest": "Formulated without essential oils or added fragrances for ultra-sensitive skin. As with any botanical balm, test a small dab on inner wrist before first full use."
       },
       "keywords": [
-        "tired legs",
         "unscented",
         "sensitive skin",
         "family safe",
@@ -295,21 +295,25 @@ window.YL_PRODUCTS = {
       "ingredients": [
         "Shea Butter",
         "Coconut Oil",
+        "Arnica",
+        "Sweet Almond Oil",
+        "Beeswax",
         "Magnesium",
+        "Vitamin E",
+        "Polysorbate 80",
+        "Optiphen (Preservative)",
         "Essential Oils (Lavender, Cedarwood, Chamomile, Orange, Frankincense)"
       ],
       "scent": "Lavender",
-      "tags": [
-        "vegan"
-      ],
+      "tags": [],
       "concerns": [
         "sleep-relaxation",
         "sore-muscles"
       ],
       "scentProfile": {
-        "top": "Fresh Lavender, Sweet Chamomile",
-        "heart": "Herbal Arnica, Mountain Honey",
-        "base": "Grounding Cedarwood, Rich Shea",
+        "top": "Lavender, Sweet Orange",
+        "heart": "Chamomile, Herbal Arnica",
+        "base": "Cedarwood, Frankincense",
         "intensity": "Medium",
         "intensityScore": 3
       },
@@ -363,9 +367,9 @@ window.YL_PRODUCTS = {
         "daily-glow"
       ],
       "scentProfile": {
-        "top": "Warm Bourbon, Madagascar Vanilla",
-        "heart": "Golden Jojoba, Sweet Amber",
-        "base": "Smoky Cedarwood, Rich Beeswax",
+        "top": "Warm Bourbon, Vanilla",
+        "heart": "Warm Amber, Sweet Almond",
+        "base": "Cedarwood, Beeswax",
         "intensity": "Strong",
         "intensityScore": 4
       },
@@ -382,6 +386,8 @@ window.YL_PRODUCTS = {
         "stubble",
         "barber",
         "woodsy",
+        "woods",
+        "cedarwood",
         "bourbon",
         "conditioning",
         "coarse hair",
@@ -708,7 +714,11 @@ window.YL_PRODUCTS = {
         "Epsom Salt",
         "Baking Soda",
         "Cornstarch",
-        "Essential Oils (Lavender, Black Pepper, Rosemary)"
+        "Coconut Oil",
+        "Dried Lavender",
+        "Mica",
+        "Vitamin E Oil",
+        "Essential Oils (Lavender, Black Pepper, Cedarwood, Bergamot)"
       ],
       "scent": "Lavender",
       "variants": {
@@ -732,9 +742,9 @@ window.YL_PRODUCTS = {
         "sore-muscles"
       ],
       "scentProfile": {
-        "top": "Crushed Lavender Blossoms, Bergamot",
-        "heart": "Epsom Mineral Salts, Herbal Floral",
-        "base": "Mountain Honey, Dried Botanicals",
+        "top": "Lavender, Bergamot",
+        "heart": "Dried Lavender, Black Pepper",
+        "base": "Cedarwood",
         "intensity": "Medium",
         "intensityScore": 3
       },
@@ -781,8 +791,10 @@ window.YL_PRODUCTS = {
       "ingredients": [
         "Epsom Salt",
         "Baking Soda",
-        "Fractionated Coconut Oil",
-        "Essential Oils (Peppermint, Lavender, Black Pepper, Ylang Ylang)"
+        "Cornstarch",
+        "Coconut Oil",
+        "Polysorbate 80",
+        "Essential Oils (Peppermint, Lavender, Black Pepper, Ylang Ylang, Cedar, Rosemary)"
       ],
       "scent": "Herbal & Woodsy",
       "variants": {
@@ -806,16 +818,16 @@ window.YL_PRODUCTS = {
         "sleep-relaxation"
       ],
       "scentProfile": {
-        "top": "Blue Ridge Pine Needle, Eucalyptus",
-        "heart": "Crushed Peppermint Leaves",
-        "base": "Forest Moss, Himalayan Pink Salt",
+        "top": "Peppermint, Rosemary",
+        "heart": "Lavender, Ylang Ylang",
+        "base": "Black Pepper, Cedarwood",
         "intensity": "Strong",
         "intensityScore": 4
       },
       "usageGuide": {
         "howToApply": "Add 1/2 cup into hot bathwater, breathe in the clearing herbal steam, and soak for 20–30 minutes while the day's work washes off.",
         "storage": "Store in a cool, dry location with bag sealed tight. Shelf life is 12 months.",
-        "patchTest": "Contains potent peppermint and eucalyptus essential oils. Test on forearm before first full soak; avoid eye contact."
+        "patchTest": "Contains peppermint, black pepper, and rosemary essential oils. Test on forearm before first full soak; avoid eye contact."
       },
       "keywords": [
         "post-hike",
@@ -823,7 +835,7 @@ window.YL_PRODUCTS = {
         "post workout",
         "after the gym",
         "epsom salts",
-        "eucalyptus",
+        "rosemary",
         "peppermint",
         "tension bath"
       ],
@@ -879,13 +891,7 @@ window.YL_PRODUCTS = {
       },
       "tags": [],
       "concerns": [],
-      "scentProfile": {
-        "top": "Crushed Rosemary, White Sage",
-        "heart": "Bay Laurel, Tourmaline Essence",
-        "base": "Smoky Cedar, Black Sea Salt",
-        "intensity": "Subtle",
-        "intensityScore": 2
-      },
+      "scentProfile": null,
       "usageGuide": {
         "howToApply": "Attach to your keyring, backpack, purse, or altar space as a handheld protective talisman. Handle with positive intention.",
         "storage": "Keep dry and avoid dropping onto hard surfaces to protect the sealed glass vial.",
@@ -941,9 +947,9 @@ window.YL_PRODUCTS = {
         "outdoor-defense"
       ],
       "scentProfile": {
-        "top": "Bright Lemongrass, Citronella",
-        "heart": "Wild Rosemary, Peppermint",
-        "base": "Virginia Cedarwood, Witch Hazel",
+        "top": "Lemongrass, Citronella",
+        "heart": "Rosemary, Peppermint",
+        "base": "Tea Tree, Lavender",
         "intensity": "Strong",
         "intensityScore": 4
       },
@@ -1030,7 +1036,7 @@ window.YL_PRODUCTS = {
         "whipped-body-butter",
         "bath-tea"
       ],
-      "estimatedBatchDate": "Late October 2026"
+      "estimatedBatchDate": "To be announced"
     },
     {
       "id": "whipped-body-butter",
@@ -1065,9 +1071,9 @@ window.YL_PRODUCTS = {
         "daily-glow"
       ],
       "scentProfile": {
-        "top": "Sweet Tangerine, Blood Orange",
-        "heart": "Whipped Coconut Cream",
-        "base": "Raw Shea, Golden Jojoba",
+        "top": "Juicy Peach, Bright Citrus",
+        "heart": "Sweet Orange, Soft Fruit",
+        "base": "Raw Shea, Mango Butter",
         "intensity": "Medium",
         "intensityScore": 3
       },
@@ -1091,7 +1097,7 @@ window.YL_PRODUCTS = {
         "sugar-scrub",
         "shimmer-oil"
       ],
-      "estimatedBatchDate": "Late October 2026"
+      "estimatedBatchDate": "To be announced"
     },
     {
       "id": "cleansing-spray",
@@ -1158,7 +1164,7 @@ window.YL_PRODUCTS = {
         "porch-sweep-spray",
         "protection-keychain"
       ],
-      "estimatedBatchDate": "Mid-October 2026"
+      "estimatedBatchDate": "To be announced"
     },
     {
       "id": "bath-tea",
@@ -1228,7 +1234,7 @@ window.YL_PRODUCTS = {
         "lavender-soak",
         "miracle-balm"
       ],
-      "estimatedBatchDate": "Mid-October 2026"
+      "estimatedBatchDate": "To be announced"
     },
     {
       "id": "porch-sweep-spray",
@@ -1255,9 +1261,9 @@ window.YL_PRODUCTS = {
         "sleep-relaxation"
       ],
       "scentProfile": {
-        "top": "Crisp Lemongrass, Wild Mint",
-        "heart": "Holy Palo Santo, Distilled Moon Water",
-        "base": "Grounding Tourmaline, Cedarwood",
+        "top": "Crisp Lemongrass, Witch Hazel",
+        "heart": "Palo Santo",
+        "base": "Cedarwood",
         "intensity": "Medium",
         "intensityScore": 3
       },
@@ -1281,7 +1287,7 @@ window.YL_PRODUCTS = {
         "cleansing-spray",
         "bug-spray"
       ],
-      "estimatedBatchDate": "Late October 2026"
+      "estimatedBatchDate": "To be announced"
     },
     {
       "id": "not-today-satan-spell-bottle",
@@ -1480,7 +1486,7 @@ window.YL_PRODUCTS = {
       ],
       "discountPercent": 10,
       "price": 23,
-      "blurb": "Scent-matched on purpose. The beard salve softens the scruff; the hand scrub takes the grease off whatever he was working on. Both in the same bourbon, vanilla and cedarwood, so it reads as one gift, not two things from two different aisles.",
+      "blurb": "Scent-matched on purpose. The beard salve softens the scruff; the hand scrub takes the grease off whatever they were working on. Both in the same bourbon, vanilla and cedarwood, so it reads as one gift, not two things from two different aisles.",
       "concerns": [
         "dry-skin",
         "daily-glow",
@@ -1650,11 +1656,11 @@ window.YL_PRODUCTS = {
     },
     {
       "question": "Do you have unscented or sensitive-skin options?",
-      "answer": "Every product page has its own number under Storage & Shelf Life: 6–12 months for most salves, scrubs and body butters, and 12 months for the soaks, deodorant, shimmer oil and sprays. Everything's made in small batches from short ingredient lists, and a few things (the body butters, the hand scrub, the outdoor spray and the room mists) carry a preservative so they keep; it's right there in the ingredient list. Store them somewhere cool and dry, out of direct sun, with the lid on tight."
+      "answer": "Yes! Our Y'allternative Miracle Balm has zero essential oils and zero added fragrance—just calendula-infused sweet almond oil, beeswax, lanolin, shea butter, and vitamin E for lips, cuticles, and sensitive skin. Most of our other salves, soaks, and sprays use essential oils, and every ingredient is listed right on each product page so you can check before you buy."
     },
     {
       "question": "What is the shelf life of your salves and soaks?",
-      "answer": "Gift sets are fixed pairings we put together on purpose, priced a few dollars under what the pieces cost on their own. If a set includes something that comes in more than one size or scent, you pick those right on the set's card before it goes in the cart. Want to choose your own mix? Scroll to Pick & Mix Your Box on the [shop page](shop.html): pick any 3–5 items and the whole box is 10% off. And any two or more 2 oz salves ring up at $15 each."
+      "answer": "Every product page has its own number under Storage & Shelf Life: 6–12 months for most salves, scrubs and body butters, and 12 months for the soaks, deodorant, shimmer oil and sprays. Everything's made in small batches from short ingredient lists, and a few things (the body butters, the hand scrub, the outdoor spray and the room mists) carry a preservative so they keep; it's right there in the ingredient list. Store them somewhere cool and dry, out of direct sun, with the lid on tight."
     },
     {
       "question": "How do gift sets and the Build-Your-Own Box work?",
@@ -1666,7 +1672,7 @@ window.YL_PRODUCTS = {
     },
     {
       "question": "Who writes the reviews, and how do I leave one?",
-      "answer": "Drop your email in the newsletter box at the bottom of any page and confirm it from the email we send; you'll land on a welcome page with 10% off your first order, plus market dates and new-batch news (no spam, unsubscribe whenever). The Birthday Club is separate: the box on your order confirmation page is the one that signs you up. Give us the month and day and we'll email you a $5 code on your birthday, good for one order within 30 days."
+      "answer": "Real buyers. Reviews marked \"(Etsy)\" were left on our Etsy shop and copied here unedited, and the Verified Buyer badge means we matched a review to an order. Anyone who's tried our goods can leave one on the [reviews page](reviews.html) or on any product page—no account needed. Savanna reads every review before posting it, and your email address always stays private."
     },
     {
       "question": "How do I get the welcome code, and what's the Birthday Club?",

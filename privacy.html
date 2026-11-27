@@ -175,8 +175,8 @@
 <header class="site-header">
   <nav class="nav" aria-label="Main Navigation">
     <a class="brand" href="index.html" aria-label="Y&#39;allternative Living home">
-      <picture><source type="image/avif" srcset="/assets/img/logo-48.avif 48w, /assets/img/logo-96.avif 96w, /assets/img/logo-144.avif 144w, /assets/img/logo-192.avif 192w" sizes="48px"><source type="image/webp" srcset="/assets/img/logo-48.webp 48w, /assets/img/logo-96.webp 96w, /assets/img/logo-144.webp 144w, /assets/img/logo-192.webp 192w" sizes="48px"><img src="/assets/img/logo.png" alt="Y&#39;allternative Living icon" width="48" height="48" decoding="async" class="logo-desktop" sizes="48px"></picture>
-      <picture><source type="image/avif" srcset="/assets/img/logo-48.avif 48w, /assets/img/logo-96.avif 96w, /assets/img/logo-144.avif 144w, /assets/img/logo-192.avif 192w" sizes="48px"><source type="image/webp" srcset="/assets/img/logo-48.webp 48w, /assets/img/logo-96.webp 96w, /assets/img/logo-144.webp 144w, /assets/img/logo-192.webp 192w" sizes="48px"><img src="/assets/img/logo.png" alt="Y&#39;allternative Living logo" width="48" height="48" decoding="async" class="logo-mobile" sizes="48px"></picture>
+      <picture><source type="image/avif" srcset="/assets/img/logo-48.avif 48w, /assets/img/logo-96.avif 96w, /assets/img/logo-144.avif 144w, /assets/img/logo-192.avif 192w" sizes="48px"><source type="image/webp" srcset="/assets/img/logo-48.webp 48w, /assets/img/logo-96.webp 96w, /assets/img/logo-144.webp 144w, /assets/img/logo-192.webp 192w" sizes="48px"><img src="/assets/img/logo.png" alt="Y&#39;allternative Living icon" width="48" height="48" decoding="async" class="logo-desktop"></picture>
+      <picture><source type="image/avif" srcset="/assets/img/logo-48.avif 48w, /assets/img/logo-96.avif 96w, /assets/img/logo-144.avif 144w, /assets/img/logo-192.avif 192w" sizes="48px"><source type="image/webp" srcset="/assets/img/logo-48.webp 48w, /assets/img/logo-96.webp 96w, /assets/img/logo-144.webp 144w, /assets/img/logo-192.webp 192w" sizes="48px"><img src="/assets/img/logo.png" alt="Y&#39;allternative Living logo" width="48" height="48" decoding="async" class="logo-mobile"></picture>
       <span class="brand-word">Y'allternative <small>Living</small></span>
     </a>
     <ul class="nav-links" id="navLinks">
@@ -244,7 +244,7 @@
           <ul>
             <li>Contact form (on the Contact page): your name, email address and message. Sent through our own service on <a href="https://www.cloudflare.com/privacypolicy/" target="_blank" rel="noopener noreferrer">Cloudflare Workers<span class="sr-only"> (opens in new tab)</span></a> and delivered to our inbox (with a short confirmation note back to you) through <a href="https://resend.com/legal/privacy-policy" target="_blank" rel="noopener noreferrer">Resend<span class="sr-only"> (opens in new tab)</span></a>. Nothing is stored in a database once the email is sent.</li>
             <li>Review form (at the bottom of the Shop page, on the Reviews page, and on every product page): your name or handle, an optional email address, which product (or the whole shop), a star rating and your review. Delivered the same way through Cloudflare Workers and Resend. We read them by hand and publish approved ones; the email address is never published.</li>
-            <li>Restock &amp; launch alerts (the &ldquo;Notify me when it's back&rdquo; box in the shop): your email address and which item you asked about. That goes to our small service on <a href="https://www.cloudflare.com/privacypolicy/" target="_blank" rel="noopener noreferrer">Cloudflare Workers<span class="sr-only"> (opens in new tab)</span></a>, which emails it to us through <a href="https://resend.com/legal/privacy-policy" target="_blank" rel="noopener noreferrer">Resend<span class="sr-only"> (opens in new tab)</span></a>. Nothing is kept once that email is sent.</li>
+            <li>Restock &amp; launch alerts (the &ldquo;Notify me when it's back&rdquo; box in the shop): your email address and which item you asked about. That goes to our small service on <a href="https://www.cloudflare.com/privacypolicy/" target="_blank" rel="noopener noreferrer">Cloudflare Workers<span class="sr-only"> (opens in new tab)</span></a>, which notifies us through <a href="https://resend.com/legal/privacy-policy" target="_blank" rel="noopener noreferrer">Resend<span class="sr-only"> (opens in new tab)</span></a> and stores your request in our Cloudflare database just so we can email you once when that product is back in stock (with a one-click unsubscribe link).</li>
             <li>Market-date reminders (the &ldquo;Email me the next market date&rdquo; box on the Events page): your email address, and nothing else. It is stored by that same small service on Cloudflare Workers, which uses it for exactly one thing: one email the day before each market we're at, sent through Resend. Every one of those emails has an unsubscribe link in it, and unsubscribing from any email we send stops these too.</li>
             <li>Order lookup (&ldquo;Track Order Status&rdquo; in the shop, on the order confirmation page and on the Order Status page): your order reference and the email you used at checkout. Our Cloudflare service checks them against Stripe and shows you your order's status; it stores neither.</li>
             <li>Gift card balance check (in the shop): the gift card code you type. Looked up by the same Cloudflare service, which holds gift card balances; the code is not kept anywhere else.</li>
@@ -300,7 +300,7 @@
           <p>This site runs <a href="https://umami.is/" target="_blank" rel="noopener noreferrer">Umami<span class="sr-only"> (opens in new tab)</span></a> for analytics. Umami is cookieless, doesn't collect or store personal data, doesn't fingerprint your device, and can't track you across other websites. It counts anonymous, aggregate activity: which pages get looked at, which products get added to a cart or saved to a wishlist, which quiz answer came out, when a checkout is started and whether it went through, and the total of a completed order. Never who.</p>
           <p>Two specifics worth spelling out. We strip the query string off every web address before it is counted, so the order reference in a receipt link, the address in a mailing-list link, and the reference number on a reaction report are never sent. What we add back is a short, fixed list: the campaign tag on a link we published ourselves, so we can tell whether a post or a market QR code brought anyone here; the shop filter you arrived on, like &ldquo;apparel&rdquo; or &ldquo;eczema&rdquo;; and the click tag a social network or ad network attaches to its own links. That last one is a random string standing for one click, not for you, and it is never joined to anything else. Also, our search box reports only how long a search was and whether it found anything, never what you typed.</p>
           <p>Two things we would rather say plainly than leave you to find out. We do not act on the browser&rsquo;s old &ldquo;Do Not Track&rdquo; setting: the browsers that shipped it have since retired it, and it was never a consent signal for counting that stores nothing about a person. What we do instead is not collect the data in the first place. Everything above describes what is actually sent, and there is nothing else. The counter is loaded from the analytics company directly, the ordinary way, and if something on your end blocks that, we load it from this site&rsquo;s own web address instead, so a blocker that works by blocking other companies&rsquo; domains will not stop the count. What is counted is the same either way, and it is only ever the aggregate activity described above. If we ever switch analytics off, nothing loads and nothing is counted.</p>
-          <p>The chat bubble in the corner is <a href="https://www.tawk.to/privacy-policy/" target="_blank" rel="noopener noreferrer">Tawk.to<span class="sr-only"> (opens in new tab)</span></a>, and it is live on every page of this site, product pages included. The one exception is the offline fallback page you only see when your connection drops. Unlike the rest of what's here, it loads its own script and sets its own cookies (it uses them to recognize a returning visitor and keep a conversation together), and it can see the page you're on. Anything you type into the chat is held by Tawk.to as well as reaching us.</p>
+          <p>When live chat is enabled, the chat bubble in the corner is <a href="https://www.tawk.to/privacy-policy/" target="_blank" rel="noopener noreferrer">Tawk.to<span class="sr-only"> (opens in new tab)</span></a>, and it is live on every page of this site (except the offline fallback page you only see when your connection drops). Unlike the rest of what's here, when active it loads its own script and sets its own cookies to recognize a returning visitor and keep a conversation together, and anything you type into the chat is held by Tawk.to as well as reaching us. When live chat is turned off in our shop settings, no Tawk.to script or cookie loads.</p>
           <p>Translations are self-hosted and run locally in your browser with zero cookies, zero third-party scripts, and zero network requests to Google or any external service. Your language preference is saved solely in your browser's local storage (<code>localStorage['yl-lang']</code>).</p>
           <p>The Instagram community gallery on our homepage and shop is delivered via <a href="https://behold.so/privacy" target="_blank" rel="noopener noreferrer">Behold<span class="sr-only"> (opens in new tab)</span></a>. Behold acts as a privacy-friendly media proxy to load our recent public photos and captions directly without embedding Meta/Instagram tracking scripts or setting social media cookies in your browser.</p>
           <p>The other third-party services embedded here, namely Stripe during checkout and Etsy once you click through, may set their own cookies or use their own tracking as part of how they operate. Those are governed by those companies' own policies.</p>
@@ -370,7 +370,7 @@
       <div class="footer-brand">
         <div class="brand">
 <!--YL:site.logoDesktop-->
-          <picture><source type="image/avif" srcset="/assets/img/logo-48.avif 48w, /assets/img/logo-96.avif 96w, /assets/img/logo-144.avif 144w, /assets/img/logo-192.avif 192w" sizes="48px"><source type="image/webp" srcset="/assets/img/logo-48.webp 48w, /assets/img/logo-96.webp 96w, /assets/img/logo-144.webp 144w, /assets/img/logo-192.webp 192w" sizes="48px"><img src="/assets/img/logo.png" alt="Y&#39;allternative Living icon" width="48" height="48" loading="lazy" decoding="async" class="logo-desktop" sizes="48px"></picture>
+          <picture><source type="image/avif" srcset="/assets/img/logo-48.avif 48w, /assets/img/logo-96.avif 96w, /assets/img/logo-144.avif 144w, /assets/img/logo-192.avif 192w" sizes="48px"><source type="image/webp" srcset="/assets/img/logo-48.webp 48w, /assets/img/logo-96.webp 96w, /assets/img/logo-144.webp 144w, /assets/img/logo-192.webp 192w" sizes="48px"><img src="/assets/img/logo.png" alt="Y&#39;allternative Living icon" width="48" height="48" loading="lazy" decoding="async" class="logo-desktop"></picture>
 <!--/YL:site.logoDesktop-->
           <span class="brand-word">Y'allternative <small>Living</small></span>
         </div>
@@ -382,10 +382,12 @@
           <li><a href="/index.html">Home</a></li>
           <li><a href="/shop.html">Shop All</a></li>
           <li><a href="/events.html">Events &amp; Fairs</a></li>
+          <li><a href="/journal.html">Journal</a></li>
           <li><a href="/about.html">Our Story</a></li>
           <li><a href="/faq.html">FAQ</a></li>
           <li><a href="/reviews.html">Customer Reviews</a></li>
           <li><a href="/orders.html" class="orders-history-link">Your Orders</a></li>
+          <li><a href="/order-status.html">Order Status</a></li>
           <li><a href="/contact.html">Contact</a></li>
         </ul>
       </div>
@@ -398,6 +400,7 @@
           <li><a href="/shop.html#soaks">Soaks</a></li>
           <li><a href="/shop.html#potions">Potions &amp; Spellwork</a></li>
           <li><a href="/shop.html#ritual">Ritual &amp; Home</a></li>
+          <li><a href="/shop.html#gift-sets">Gift Sets</a></li>
           <li><a href="/shop.html#gift-cards">Digital Gift Cards</a></li>
         </ul>
       </div>
@@ -451,10 +454,6 @@
         <div class="field">
           <label for="footer_email" class="sr-only">Email address</label>
           <input type="email" id="footer_email" name="email_address" placeholder="you@email.com" required autocomplete="email">
-        </div>
-        <div class="field footer-birthday-field">
-          <label for="footer_birthday" class="sr-only">Birthday (Optional, for birthday rewards)</label>
-          <input type="text" id="footer_birthday" name="fields[birthday]" placeholder="Birthday: MM/DD (Optional)" pattern="(0[1-9]|1[0-2])\/(0[1-9]|[12][0-9]|3[01])" maxlength="5" title="MM/DD format (e.g. 06/14)" autocomplete="off">
         </div>
         <button class="btn btn-primary btn-sm" type="submit">Join The List</button>
         <div class="form-hp" aria-hidden="true" inert>

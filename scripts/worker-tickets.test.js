@@ -235,7 +235,13 @@ async function run() {
      real workshops, switched to selling on the site, must still agree -- and
      there must be some to compare. */
   const onSite = JSON.parse(JSON.stringify(realEvents));
-  onSite.workshops = (onSite.workshops || []).map((w) =>
+  const seedWorkshops =
+    onSite.workshops && onSite.workshops.length
+      ? onSite.workshops
+      : (onSite.past || [])
+          .filter((e) => e && e.type === "Workshop")
+          .map((w) => Object.assign({}, w, { date: "2099-11-06", endDate: "2099-11-06" }));
+  onSite.workshops = seedWorkshops.map((w) =>
     Object.assign({}, w, { ticketUrl: "", price: Number(w.price) > 0 ? w.price : 25, spots: 10 })
   );
   const onSiteCards = build
@@ -243,7 +249,7 @@ async function run() {
     .upcoming.map((e) => e.ticketId)
     .filter(Boolean);
   assert(
-    onSiteCards.length === (realEvents.workshops || []).length && onSiteCards.length > 0,
+    onSiteCards.length === onSite.workshops.length && onSiteCards.length > 0,
     "the real workshops, sold on the site, all get a card ticket id (and there are some)"
   );
   eq(

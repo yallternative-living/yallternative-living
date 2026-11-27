@@ -167,7 +167,8 @@ window.YL_SEARCH_INDEX = {
         "herbal balm",
         "cuticles",
         "frankincense",
-        "rosemary"
+        "rosemary",
+        "woodsy"
       ],
       "autoKeywords": [],
       "variants": {
@@ -227,7 +228,6 @@ window.YL_SEARCH_INDEX = {
         "daily-glow"
       ],
       "keywords": [
-        "tired legs",
         "unscented",
         "sensitive skin",
         "family safe",
@@ -263,14 +263,18 @@ window.YL_SEARCH_INDEX = {
       "ingredients": [
         "Shea Butter",
         "Coconut Oil",
+        "Arnica",
+        "Sweet Almond Oil",
+        "Beeswax",
         "Magnesium",
+        "Vitamin E",
+        "Polysorbate 80",
+        "Optiphen (Preservative)",
         "Essential Oils (Lavender, Cedarwood, Chamomile, Orange, Frankincense)"
       ],
       "ingredientsLabel": "Ingredients",
       "scent": "Lavender",
-      "tags": [
-        "vegan"
-      ],
+      "tags": [],
       "concerns": [
         "sleep-relaxation",
         "sore-muscles"
@@ -333,6 +337,8 @@ window.YL_SEARCH_INDEX = {
         "stubble",
         "barber",
         "woodsy",
+        "woods",
+        "cedarwood",
         "bourbon",
         "conditioning",
         "coarse hair",
@@ -626,7 +632,11 @@ window.YL_SEARCH_INDEX = {
         "Epsom Salt",
         "Baking Soda",
         "Cornstarch",
-        "Essential Oils (Lavender, Black Pepper, Rosemary)"
+        "Coconut Oil",
+        "Dried Lavender",
+        "Mica",
+        "Vitamin E Oil",
+        "Essential Oils (Lavender, Black Pepper, Cedarwood, Bergamot)"
       ],
       "ingredientsLabel": "Ingredients",
       "scent": "Lavender",
@@ -686,8 +696,10 @@ window.YL_SEARCH_INDEX = {
       "ingredients": [
         "Epsom Salt",
         "Baking Soda",
-        "Fractionated Coconut Oil",
-        "Essential Oils (Peppermint, Lavender, Black Pepper, Ylang Ylang)"
+        "Cornstarch",
+        "Coconut Oil",
+        "Polysorbate 80",
+        "Essential Oils (Peppermint, Lavender, Black Pepper, Ylang Ylang, Cedar, Rosemary)"
       ],
       "ingredientsLabel": "Ingredients",
       "scent": "Herbal & Woodsy",
@@ -704,7 +716,7 @@ window.YL_SEARCH_INDEX = {
         "post workout",
         "after the gym",
         "epsom salts",
-        "eucalyptus",
+        "rosemary",
         "peppermint",
         "tension bath"
       ],
@@ -856,7 +868,7 @@ window.YL_SEARCH_INDEX = {
       "image": "assets/img/placeholder-coming-soon.svg",
       "inStock": true,
       "comingSoon": true,
-      "estimatedBatchDate": "Late October 2026",
+      "estimatedBatchDate": "To be announced",
       "featured": false,
       "blurb": "Rainbow layers of sweet exfoliant that slough off the rough, leave skin soft, and look like a Pride parade in a jar. Glitter-and-grit self-care that means exactly what it says: everybody's welcome.",
       "ingredients": [
@@ -909,7 +921,7 @@ window.YL_SEARCH_INDEX = {
       "image": "assets/img/placeholder-coming-soon.svg",
       "inStock": true,
       "comingSoon": true,
-      "estimatedBatchDate": "Late October 2026",
+      "estimatedBatchDate": "To be announced",
       "featured": false,
       "blurb": "Whipped light and fluffy in a citrus-peach blend, with rainbow swirls that mean all of it: every color, every one of us. Melts in without the grease and keeps skin soft all day. Everybody's welcome, moisturized.",
       "ingredients": [
@@ -963,7 +975,7 @@ window.YL_SEARCH_INDEX = {
       "image": "assets/img/placeholder-coming-soon.svg",
       "inStock": true,
       "comingSoon": true,
-      "estimatedBatchDate": "Mid-October 2026",
+      "estimatedBatchDate": "To be announced",
       "featured": false,
       "blurb": "White sage, cedar, and sweetgrass in a fine mist: two pumps at the doorway after a hard conversation, a house guest who overstayed, or just a Monday that won't quit. Inspired by Appalachian folk tradition, no smoke, no residue, no landlord complaints. Amber glass, small-batch blended in Landrum, SC.",
       "ingredients": [
@@ -1025,7 +1037,7 @@ window.YL_SEARCH_INDEX = {
       "image": "assets/img/placeholder-coming-soon.svg",
       "inStock": true,
       "comingSoon": true,
-      "estimatedBatchDate": "Mid-October 2026",
+      "estimatedBatchDate": "To be announced",
       "featured": false,
       "blurb": "Dried lavender, chamomile, rose petals, and oat straw in a reusable muslin bag. Drop it in a warm bath, let it steep five minutes, soak until the day stops mattering. Gentler on your tub than loose herbs, and the bag's good for two or three rounds before you compost the whole thing.",
       "ingredients": [
@@ -1090,7 +1102,7 @@ window.YL_SEARCH_INDEX = {
       "image": "assets/img/placeholder-coming-soon.svg",
       "inStock": true,
       "comingSoon": true,
-      "estimatedBatchDate": "Late October 2026",
+      "estimatedBatchDate": "To be announced",
       "featured": false,
       "blurb": "Named for the old Southern habit of sweeping the porch at dusk to clear out the day's trouble. Lemongrass, palo santo, and black tourmaline-infused water in a 4 oz amber bottle. Mist your space after an argument, a bad day, or just because the vibes are off.",
       "ingredients": [
@@ -1346,7 +1358,7 @@ window.YL_SEARCH_INDEX = {
       "comingSoon": false,
       "estimatedBatchDate": null,
       "featured": false,
-      "blurb": "Scent-matched on purpose. The beard salve softens the scruff; the hand scrub takes the grease off whatever he was working on. Both in the same bourbon, vanilla and cedarwood, so it reads as one gift, not two things from two different aisles.",
+      "blurb": "Scent-matched on purpose. The beard salve softens the scruff; the hand scrub takes the grease off whatever they were working on. Both in the same bourbon, vanilla and cedarwood, so it reads as one gift, not two things from two different aisles.",
       "ingredients": [],
       "scent": "",
       "tags": [
@@ -1593,7 +1605,7 @@ window.YL_SEARCH_INDEX = {
       "date": "2026-07-15",
       "formattedDate": "2026-07-15",
       "image": "assets/img/sleep-salve.jpg",
-      "readTime": "4 min read",
+      "readTime": "1 min read",
       "tags": [
         "Apothecary",
         "Botanical Care",
@@ -1610,14 +1622,14 @@ window.YL_SEARCH_INDEX = {
       "date": "2026-07-01",
       "formattedDate": "2026-07-01",
       "image": "assets/img/shea-butter.jpg",
-      "readTime": "3 min read",
+      "readTime": "1 min read",
       "tags": [
         "Small Batch",
         "Botanical Care",
         "Behind the Scenes"
       ],
       "excerpt": "Is 'small batch' just a trendy buzzword, or does it actually make a difference for your skin? Let's talk about shelf life and real ingredients.",
-      "content": "If you look at the ingredients of a drugstore lotion, the first five are usually water, mineral oils, and a bunch of parabens and synthetic stabilizers designed to make it last on a warehouse shelf for three years. When we say 'small batch,' we mean that Savanna literally measures, stirs, and pours a few dozen jars at a time in her kitchen. Because we sell out quickly and make fresh batches every week, we don't have to load our skin products with harsh chemical preservatives. We use real, active plant oils, raw shea butter, and organic botanicals that actually feed your skin. It means you get fresher, more potent self-care, and you're supporting a real person, not a corporate lab. Keep it real, y'all.",
+      "content": "If you look at the ingredients of a drugstore lotion, the first five are usually water, mineral oils, and synthetic fillers designed to make it sit on a warehouse shelf for three years. When we say 'small batch,' we mean that Savanna literally measures, stirs, and pours a few dozen jars at a time in her kitchen. Because we make fresh batches regularly instead of storing pallets for years, we keep our ingredient lists short and straightforward: real plant oils, raw shea butter, and botanicals plus a gentle cosmetic preservative only where water or moisture makes it necessary for safety . It means you get fresher self-care, and you're supporting a real person, not a corporate lab. Keep it real, y'all.",
       "featuredProductId": "shea-butter",
       "url": "journal/small-batch-difference.html"
     }
@@ -1632,26 +1644,11 @@ window.YL_SEARCH_INDEX = {
       "endDate": "2026-11-29",
       "type": "Flea Market",
       "location": "Greenville, SC",
-      "zip": "",
+      "zip": "29609",
       "note": "Three-day punk flea market at Hejaz Event Center. Come find our table.",
       "description": "Three-day punk flea market at Hejaz Event Center. Come find our table.",
       "isUpcoming": true,
       "url": "events.html#greenville-punk-flea-market-2026-11-27"
-    },
-    {
-      "id": "potions-pour-decisions-2026-11-06",
-      "name": "Potions & Pour Decisions",
-      "title": "Potions & Pour Decisions",
-      "date": "2026-11-06",
-      "dateLabel": "November 6, 2026 · Friday, 6:30pm",
-      "endDate": "2026-11-06",
-      "type": "Market",
-      "location": "Landrum, SC",
-      "zip": "29356",
-      "note": "A Y'allternative After Dark Apothecary Night: a cozy, witchy evening of blending, sipping and snacking while you make your own little self-care potions and take them all home.",
-      "description": "A Y'allternative After Dark Apothecary Night: a cozy, witchy evening of blending, sipping and snacking while you make your own little self-care potions and take them all home.",
-      "isUpcoming": false,
-      "url": "events.html#potions-pour-decisions-2026-11-06"
     },
     {
       "id": "gothic-punk-night-market-2026-11-20",
@@ -1682,6 +1679,21 @@ window.YL_SEARCH_INDEX = {
       "description": "Saturday market at Papermoon Studios in Greenville.",
       "isUpcoming": false,
       "url": "events.html#fairies-foliage-market-2026-11-14"
+    },
+    {
+      "id": "potions-pour-decisions-2026-11-06",
+      "name": "Potions & Pour Decisions",
+      "title": "Potions & Pour Decisions",
+      "date": "2026-11-06",
+      "dateLabel": "November 6, 2026 · Friday, 6:30pm",
+      "endDate": "2026-11-06",
+      "type": "Workshop",
+      "location": "Landrum, SC",
+      "zip": "29356",
+      "note": "A Y'allternative After Dark Apothecary Night: a cozy, witchy evening of blending, sipping and snacking while you make your own little self-care potions and take them all home.",
+      "description": "A Y'allternative After Dark Apothecary Night: a cozy, witchy evening of blending, sipping and snacking while you make your own little self-care potions and take them all home.",
+      "isUpcoming": false,
+      "url": "events.html#potions-pour-decisions-2026-11-06"
     },
     {
       "id": "foothills-fantasy-festival-2026-10-24",
@@ -2033,7 +2045,7 @@ window.YL_SEARCH_INDEX = {
     {
       "id": "faq-15",
       "question": "Do you have unscented or sensitive-skin options?",
-      "answer": "Every product page has its own number under Storage & Shelf Life: 6–12 months for most salves, scrubs and body butters, and 12 months for the soaks, deodorant, shimmer oil and sprays. Everything's made in small batches from short ingredient lists, and a few things (the body butters, the hand scrub, the outdoor spray and the room mists) carry a preservative so they keep; it's right there in the ingredient list. Store them somewhere cool and dry, out of direct sun, with the lid on tight.",
+      "answer": "Yes! Our Y'allternative Miracle Balm has zero essential oils and zero added fragrance—just calendula-infused sweet almond oil, beeswax, lanolin, shea butter, and vitamin E for lips, cuticles, and sensitive skin. Most of our other salves, soaks, and sprays use essential oils, and every ingredient is listed right on each product page so you can check before you buy.",
       "category": "General",
       "keywords": [],
       "url": "faq.html#faq-15"
@@ -2041,7 +2053,7 @@ window.YL_SEARCH_INDEX = {
     {
       "id": "faq-16",
       "question": "What is the shelf life of your salves and soaks?",
-      "answer": "Gift sets are fixed pairings we put together on purpose, priced a few dollars under what the pieces cost on their own. If a set includes something that comes in more than one size or scent, you pick those right on the set's card before it goes in the cart. Want to choose your own mix? Scroll to Pick & Mix Your Box on the [shop page](shop.html): pick any 3–5 items and the whole box is 10% off. And any two or more 2 oz salves ring up at $15 each.",
+      "answer": "Every product page has its own number under Storage & Shelf Life: 6–12 months for most salves, scrubs and body butters, and 12 months for the soaks, deodorant, shimmer oil and sprays. Everything's made in small batches from short ingredient lists, and a few things (the body butters, the hand scrub, the outdoor spray and the room mists) carry a preservative so they keep; it's right there in the ingredient list. Store them somewhere cool and dry, out of direct sun, with the lid on tight.",
       "category": "General",
       "keywords": [],
       "url": "faq.html#faq-16"
@@ -2065,7 +2077,7 @@ window.YL_SEARCH_INDEX = {
     {
       "id": "faq-19",
       "question": "Who writes the reviews, and how do I leave one?",
-      "answer": "Drop your email in the newsletter box at the bottom of any page and confirm it from the email we send; you'll land on a welcome page with 10% off your first order, plus market dates and new-batch news (no spam, unsubscribe whenever). The Birthday Club is separate: the box on your order confirmation page is the one that signs you up. Give us the month and day and we'll email you a $5 code on your birthday, good for one order within 30 days.",
+      "answer": "Real buyers. Reviews marked \"(Etsy)\" were left on our Etsy shop and copied here unedited, and the Verified Buyer badge means we matched a review to an order. Anyone who's tried our goods can leave one on the [reviews page](reviews.html) or on any product page—no account needed. Savanna reads every review before posting it, and your email address always stays private.",
       "category": "General",
       "keywords": [],
       "url": "faq.html#faq-19"

@@ -5,7 +5,7 @@
  */
 
 /** @const {string} Cache name key, updated on assets release. */
-const CACHE_NAME = "yallternative-cache-v8df1358407fe";
+const CACHE_NAME = "yallternative-cache-v9ddb6cf8739b";
 
 /**
  * The site not-found page is deliberately NOT on this list. A host answers a
@@ -53,6 +53,9 @@ const ASSETS_TO_CACHE = [
   '/assets/js/cart.js',
   '/assets/js/thank-you.js',
   '/assets/js/orders.js',
+  '/assets/js/markdown.js',
+  '/assets/js/safety.js',
+  '/assets/js/welcome.js',
   '/assets/js/content-data.js',
   '/assets/js/products-data.js',
   '/assets/js/events-data.js',
@@ -312,21 +315,13 @@ self.addEventListener('fetch', event => {
             // instead of kicking off a second fetch.
             let response = isNavigation ? await event.preloadResponse : null;
             if (!response) {
-              // cache: "reload" bypasses the *browser's* HTTP cache for this
-              // leg. Without it the network-first strategy was only
-              // network-first in name for code assets: netlify.toml serves
-              // /assets/js/* and /assets/css/* with `max-age=604800` at a
-              // static URL (`main.js?v=2.0` -- a hand-set string, not a
-              // per-deploy hash), so a shopper who visited in the last seven
-              // days had this fetch() silently satisfied from their own disk
-              // cache. The service worker then wrote those stale bytes into
-              // the freshly-rotated CACHE_NAME, defeating the whole point of
-              // the content digest build-site-data.js computes. `reload` still
-              // writes the fresh response back into the HTTP cache, so the
-              // next non-SW consumer benefits too. Navigations are unaffected
-              // either way (Netlify forces must-revalidate on HTML) and the
-              // preloaded response above is used untouched when present.
-              response = await fetch(event.request, { cache: "reload" });
+              // cache: "no-cache" forces conditional revalidation (If-None-Match /
+              // ETag) with Netlify on every fetch instead of trusting a fresh
+              // browser disk-cache entry, while still honoring 304 Not Modified
+              // so returning visitors don't redownload unchanged CSS/JS bytes on
+              // every pageview. (Previously used "reload", which stripped ETags
+              // and re-transferred ~580 KB on every load.)
+              response = await fetch(event.request, { cache: "no-cache" });
             }
             if (response && response.status === 200) {
               const responseClone = response.clone();

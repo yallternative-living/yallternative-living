@@ -35,6 +35,7 @@
  */
 
 import { fromAddress, sendEmail } from "./gift-cards.js";
+import { CANONICAL_HELLO_EMAIL } from "./email-shell.js";
 import { loadSiteSettings } from "../state/site-data.js";
 import { ensureSchema } from "../state/migrations.js";
 
@@ -47,7 +48,7 @@ export const ALERT_WINDOW_MS = 6 * 60 * 60 * 1000;
  *  whether or not the email went out. */
 export const LOG_MARKER = "owner-alert";
 
-const DEFAULT_RECIPIENT = "contact@yallternativeliving.com";
+const DEFAULT_RECIPIENT = CANONICAL_HELLO_EMAIL;
 const SUBJECT_PREFIX = "[Shop alert] ";
 const JOB_PREFIX = "alert:";
 

@@ -41,6 +41,7 @@ import { ensureSchema } from "../state/migrations.js";
 import { claimMonthly, nyClock, setJobState } from "../state/job-state.js";
 import { loadSiteSettings } from "../state/site-data.js";
 import { fromAddress, sendEmail } from "./gift-cards.js";
+import { CANONICAL_SAFETY_EMAIL, emailP, renderEmailShell } from "./email-shell.js";
 import { SHOP_TIMEZONE } from "./retention-emails.js";
 
 /** The job's row in `job_state`, and the day of the month it runs on. */
@@ -48,7 +49,7 @@ export const REACTION_EXPORT_JOB = "reaction-export";
 export const REACTION_EXPORT_DAY = 1;
 
 /** Where the file goes when neither env var is set. */
-export const DEFAULT_EXPORT_EMAIL = "contact@yallternativeliving.com";
+export const DEFAULT_EXPORT_EMAIL = CANONICAL_SAFETY_EMAIL;
 
 /**
  * Every column of `adverse_events`, in the order workers/schema.sql declares
@@ -270,10 +271,19 @@ export function exportEmailBody(label, total, serious) {
       "rows below has been filed."
     : "Keep the file with the others. These records are kept for at least three years.";
 
-  const html =
-    '<div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto;">' +
-    `<h2>Reaction reports: ${escapeHtml(label)}</h2>` +
-    `<p>${escapeHtml(headline)}</p><p>${escapeHtml(followUp)}</p></div>`;
+  const followUpHtml = serious
+    ? `<p class="yl-alert" style="margin:0;font-size:14px;line-height:1.65;font-weight:600;color:#8a2f1c;">${escapeHtml(followUp)}</p>`
+    : emailP(escapeHtml(followUp), { muted: true, margin: "0" });
+
+  const bodyHtml =
+    `<h2>Reaction reports: ${escapeHtml(label)}</h2>` + emailP(escapeHtml(headline)) + followUpHtml;
+
+  const html = renderEmailShell({
+    preheader: headline,
+    heading: "",
+    bodyHtml,
+    footerHtml: "Monthly MoCRA compliance export &middot; Y&#39;allternative Living, Landrum, SC"
+  });
   const text = `Reaction reports: ${label}\n\n${headline}\n\n${followUp}\n`;
   return { html, text };
 }

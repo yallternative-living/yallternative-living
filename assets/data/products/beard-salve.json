@@ -26,9 +26,9 @@
     "daily-glow"
   ],
   "scentProfile": {
-    "top": "Warm Bourbon, Madagascar Vanilla",
-    "heart": "Golden Jojoba, Sweet Amber",
-    "base": "Smoky Cedarwood, Rich Beeswax",
+    "top": "Warm Bourbon, Vanilla",
+    "heart": "Warm Amber, Sweet Almond",
+    "base": "Cedarwood, Beeswax",
     "intensity": "Strong",
     "intensityScore": 4
   },
@@ -45,6 +45,8 @@
     "stubble",
     "barber",
     "woodsy",
+    "woods",
+    "cedarwood",
     "bourbon",
     "conditioning",
     "coarse hair",

@@ -130,6 +130,10 @@ function firstNameOf(session) {
   return name ? name.split(/\s+/)[0] : "";
 }
 
+const PRINT_SCRIPT =
+  'document.getElementById("printBtn").addEventListener("click",function(){window.print();});';
+const PRINT_SCRIPT_HASH = "sha256-uLJBL07368b1z0RxFp9TAxchr26JqZQEjzP4H/l6u6o=";
+
 function htmlResponse(html, status) {
   return new Response(html, {
     status: status || 200,
@@ -140,7 +144,9 @@ function htmlResponse(html, status) {
       "Referrer-Policy": "no-referrer",
       "X-Content-Type-Options": "nosniff",
       "Content-Security-Policy":
-        "default-src 'none'; style-src 'unsafe-inline'; img-src 'self' data:; base-uri 'none'; form-action 'none'"
+        "default-src 'none'; script-src '" +
+        PRINT_SCRIPT_HASH +
+        "'; style-src 'unsafe-inline'; img-src 'self' data:; base-uri 'none'; form-action 'none'"
     }
   });
 }
@@ -152,15 +158,16 @@ const PAGE_STYLE = `
   body { margin: 0; background: #ece6d8; color: #1b1712; font-family: Georgia, "Times New Roman", serif; }
   .toolbar { display: flex; gap: 12px; align-items: center; padding: 14px 18px; font-family: system-ui, sans-serif; font-size: 14px; background: #fff; border-bottom: 1px solid #d8cfbd; }
   .toolbar button { font: inherit; padding: 8px 16px; border-radius: 999px; border: 1px solid #7f4a13; background: #7f4a13; color: #fff; cursor: pointer; }
-  .toolbar .muted { color: #6b5f52; }
+  .toolbar button:focus-visible { outline: 2px solid #7f4a13; outline-offset: 2px; }
+  .toolbar .muted { color: #5b4d3d; }
   .sheet { display: grid; gap: 24px; padding: 24px; justify-items: center; }
   .card { width: 4in; min-height: 6in; background: #fbf7ee; border: 1px solid #cdbf9f; border-radius: 6px; padding: 0.45in 0.4in; display: flex; flex-direction: column; justify-content: space-between; box-shadow: 0 6px 24px rgba(20, 15, 8, 0.12); }
   .mark { font-family: system-ui, sans-serif; font-size: 10px; letter-spacing: 0.22em; text-transform: uppercase; color: #7f4a13; text-align: center; }
-  .brand { font-size: 18px; text-align: center; margin: 6px 0 0; }
-  .for { font-family: system-ui, sans-serif; font-size: 11px; letter-spacing: 0.12em; text-transform: uppercase; color: #6b5f52; margin: 0.35in 0 0.12in; }
+  .brand { font-size: 18px; font-weight: 400; text-align: center; margin: 6px 0 0; }
+  .for { font-family: system-ui, sans-serif; font-size: 11px; letter-spacing: 0.12em; text-transform: uppercase; color: #5b4d3d; margin: 0.35in 0 0.12in; }
   .msg { font-size: 15px; line-height: 1.55; white-space: pre-wrap; overflow-wrap: anywhere; margin: 0; }
   .from { font-style: italic; font-size: 14px; margin: 0.3in 0 0; }
-  .foot { font-family: system-ui, sans-serif; font-size: 9px; letter-spacing: 0.08em; text-transform: uppercase; color: #8a7d6d; text-align: center; margin-top: 0.3in; }
+  .foot { font-family: system-ui, sans-serif; font-size: 10px; letter-spacing: 0.08em; text-transform: uppercase; color: #5b4d3d; text-align: center; margin-top: 0.3in; }
   .empty { max-width: 32em; margin: 48px auto; padding: 0 24px; font-family: system-ui, sans-serif; line-height: 1.5; }
   @media print { .toolbar { display: none; } body { background: #fff; } .sheet { padding: 0; gap: 0; } .card { box-shadow: none; border: none; page-break-after: always; min-height: 5.5in; } }
 `;
@@ -168,12 +175,17 @@ const PAGE_STYLE = `
 export function renderGiftNoteHtml(session, notes) {
   const buyer = firstNameOf(session);
   const cards = notes
-    .map((n) => {
+    .map((n, idx) => {
       const to = n.recipient ? escapeHtml(n.recipient) : "";
       const from = n.sender || buyer;
+      const headingTag = idx === 0 ? "h1" : "h2";
       return (
         '<article class="card" aria-label="Gift note">' +
-        '<div><p class="mark">Handmade in Landrum, SC</p><p class="brand">Y&#39;allternative Living</p>' +
+        '<div><p class="mark">Handmade in Landrum, SC</p><' +
+        headingTag +
+        ' class="brand">Y&#39;allternative Living</' +
+        headingTag +
+        ">" +
         '<p class="for">' +
         (to ? "For " + to : "A little something for you") +
         "</p>" +
@@ -195,7 +207,7 @@ export function renderGiftNoteHtml(session, notes) {
     "<style>" +
     PAGE_STYLE +
     "</style></head><body>" +
-    '<div class="toolbar"><button type="button" onclick="window.print()">Print</button>' +
+    '<div class="toolbar"><button type="button" id="printBtn">Print</button>' +
     '<span class="muted">' +
     notes.length +
     (notes.length === 1 ? " card" : " cards") +
@@ -204,21 +216,23 @@ export function renderGiftNoteHtml(session, notes) {
     " &middot; 4&times;6 in, one per page</span></div>" +
     '<main class="sheet">' +
     cards +
-    "</main></body></html>"
+    '</main><script type="text/javascript">' +
+    PRINT_SCRIPT +
+    "</script></body></html>"
   );
 }
 
 function renderMessage(title, body, status) {
   return htmlResponse(
-    '<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="robots" content="noindex"><title>' +
+    '<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex"><title>' +
       escapeHtml(title) +
       "</title><style>" +
       PAGE_STYLE +
-      '</style></head><body><div class="empty"><h1>' +
+      '</style></head><body><main class="empty"><h1>' +
       escapeHtml(title) +
       "</h1><p>" +
       escapeHtml(body) +
-      "</p></div></body></html>",
+      "</p></main></body></html>",
     status
   );
 }

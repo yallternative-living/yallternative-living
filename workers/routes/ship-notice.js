@@ -39,13 +39,20 @@
 import { escapeHtml } from "./http.js";
 import { buyerEmailOf, findSessionByPaymentIntent, stripeGet } from "./stripe.js";
 import { fromAddress, sendEmail } from "./gift-cards.js";
+import {
+  CANONICAL_ORDERS_EMAIL,
+  emailLink,
+  emailP,
+  renderEmailButton,
+  renderEmailShell
+} from "./email-shell.js";
 import { safeUrl } from "../state/stripe-orders.js";
 import { loadSiteSettings } from "../state/site-data.js";
 import { orderEmailSent, recordOrderEmail, SHIP_NOTICE } from "../state/order-emails.js";
 import { mergeShipment } from "../state/orders.js";
 import { reanchorOrderSequence } from "./retention-emails.js";
 
-const REPLY_TO = "contact@yallternativeliving.com";
+const REPLY_TO = CANONICAL_ORDERS_EMAIL;
 
 /**
  * The `fulfillment_status` values that mean the parcel is gone.
@@ -77,29 +84,34 @@ export function isShippedStatus(value) {
 export function shipNoticeEmail(reference, trackingUrl, siteOrigin) {
   const statusUrl = `${siteOrigin}/order-status.html?session_id=${encodeURIComponent(reference)}`;
   const track = trackingUrl
-    ? `<div style="text-align:center;margin:28px 0;"><a href="${escapeHtml(trackingUrl)}" ` +
-      'style="display:inline-block;background:#d69b5c;color:#17130f;text-decoration:none;' +
-      "padding:14px 28px;font-weight:bold;border-radius:4px;text-transform:uppercase;" +
-      'letter-spacing:1px;">Track this shipment</a></div>'
-    : '<p style="font-size:13px;color:#c9b8a8;">No tracking link on this one yet. If it has not ' +
-      "turned up in a few days, hit reply and we will chase it down.</p>";
+    ? renderEmailButton(trackingUrl, "Track this shipment")
+    : emailP(
+        "No tracking link on this one yet. If it has not turned up in a few days, hit reply and we will chase it down.",
+        { muted: true }
+      );
 
-  const html =
-    '<div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto; ' +
-    'background: #17130f; color: #fff; padding: 32px; border-radius: 12px; border: 2px solid #d69b5c;">' +
-    '<h1 style="color:#d69b5c;">It is on its way</h1>' +
-    "<p>Packed by hand, taped up, and handed over to the carrier. Your order has left Landrum, " +
-    "SC and is officially somebody else's problem for a few days.</p>" +
+  const bodyHtml =
+    emailP(
+      "Packed by hand, taped up, and handed over to the carrier. Your order has left Landrum, SC and is officially somebody else&#39;s problem for a few days."
+    ) +
     track +
-    '<p style="font-size:13px;color:#c9b8a8;">Your reference is ' +
-    `<strong>${escapeHtml(reference)}</strong>. You can check where it stands any time at ` +
-    `<a style="color:#d69b5c;" href="${escapeHtml(statusUrl)}">order status</a>.</p>` +
-    '<p style="font-size:13px;color:#c9b8a8;">Anything not right when it lands -- wrong item, ' +
-    "sad jar, nothing at all -- hit reply. A real person reads it.</p>" +
-    "</div>";
+    emailP(
+      `Your reference is <strong>${escapeHtml(reference)}</strong>. You can check where it stands any time on ${emailLink(statusUrl, "order status")}.`,
+      { muted: true }
+    ) +
+    emailP(
+      "Anything not right when it lands — wrong item, damaged jar, or missing parcel — just hit reply. A real person reads it.",
+      { muted: true, margin: "0" }
+    );
+
+  const html = renderEmailShell({
+    preheader: "Your order has left Landrum, SC and is on its way.",
+    heading: "It's on its way",
+    bodyHtml
+  });
 
   const text =
-    "It is on its way.\n\n" +
+    "It's on its way.\n\n" +
     "Packed by hand, taped up, and handed over to the carrier. Your order has left Landrum, SC " +
     "and is officially somebody else's problem for a few days.\n\n" +
     (trackingUrl

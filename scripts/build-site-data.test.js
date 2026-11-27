@@ -674,7 +674,7 @@ eq(
     "@type": "MerchantReturnPolicy",
     applicableCountry: "US",
     returnPolicyCategory: "https://schema.org/MerchantReturnNotPermitted",
-    returnLink: "https://yallternativeliving.com/policies.html"
+    merchantReturnLink: "https://yallternativeliving.com/policies.html"
   },
   "a final-sale category (salves) declares MerchantReturnNotPermitted, with no window/method/fee to contradict it"
 );
@@ -706,18 +706,17 @@ eq(
       currency: "USD"
     },
     itemCondition: "https://schema.org/NewCondition",
-    returnLink: "https://yallternativeliving.com/policies.html"
+    merchantReturnLink: "https://yallternativeliving.com/policies.html"
   },
   "apparel keeps the real 14-day exchange window policies.html actually offers, with returnShippingFeesAmount"
 );
 assert(
   Array.isArray(singlePriceLd.offers.shippingDetails) &&
-    singlePriceLd.offers.shippingDetails.length === 2 &&
+    singlePriceLd.offers.shippingDetails.length === 1 &&
+    singlePriceLd.offers.shippingDetails[0]["@type"] === "OfferShippingDetails" &&
     singlePriceLd.offers.shippingDetails[0].shippingRate.value === "10.00" &&
-    singlePriceLd.offers.shippingDetails[1].shippingRate.value === "0.00" &&
-    singlePriceLd.offers.shippingDetails[1].freeShippingThreshold.eligibleTransactionVolume
-      .price === "40.00",
-  "generateProductJsonLd attaches flat-rate and free shippingDetails"
+    !("freeShippingThreshold" in singlePriceLd.offers.shippingDetails[0]),
+  "generateProductJsonLd attaches valid Schema.org OfferShippingDetails without invalid properties"
 );
 eq(
   singlePriceLd.aggregateRating,
@@ -1457,7 +1456,7 @@ const ritualHtml = buildScript.renderRitualSectionHtml(
   mockRitualDefaults
 );
 assert(
-  ritualHtml.indexOf("✦ Complete the Ritual: Custom Fallback Pairing ✦") !== -1,
+  ritualHtml.indexOf("Complete the Ritual: Custom Fallback Pairing") !== -1,
   "renderRitualSectionHtml uses fallback title from ritualDefaults"
 );
 assert(

@@ -269,7 +269,7 @@ yourself.
 - **ID / slug**: `bourbon-and-grit-set`
 - **Price**: $23 ($26 bought separately, 12% off)
 - **Includes**: Bourbon Beard Salve, Bourbon Vanilla Hand Scrub
-- **Description**: Scent-matched on purpose. The beard salve softens the scruff; the hand scrub takes the grease off whatever he was working on. Both in the same bourbon, vanilla and cedarwood, so it reads as one gift, not two things from two different aisles.
+- **Description**: Scent-matched on purpose. The beard salve softens the scruff; the hand scrub takes the grease off whatever they were working on. Both in the same bourbon, vanilla and cedarwood, so it reads as one gift, not two things from two different aisles.
 
 ### Backwoods Burnout Recovery Kit
 - **ID / slug**: `night-ritual-set`

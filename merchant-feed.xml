@@ -7,7 +7,7 @@
     <item>
       <g:id>tank-top</g:id>
       <g:title>Y&#39;allternative Living Tank Top</g:title>
-      <g:description>Y&#39;allternative Living Tank Top</g:description>
+      <g:description>Same rainbow stag, same crescent moon, cut for the hottest days of the year. Soft triblend racerback built to be worn hard and washed easy. Original artwork, not something pulled off a mass-print catalog.</g:description>
       <g:link>https://yallternativeliving.com/products/tank-top.html</g:link>
       <g:image_link>https://yallternativeliving.com/assets/img/tank-top.jpg</g:image_link>
       <g:additional_image_link>https://yallternativeliving.com/assets/img/tank-top-alt1.jpg</g:additional_image_link>
@@ -16,11 +16,14 @@
       <g:availability>in_stock</g:availability>
       <g:price>30.00 USD</g:price>
       <g:brand>Y'allternative Living</g:brand>
-      <g:mpn>tank-top</g:mpn>
       <g:identifier_exists>no</g:identifier_exists>
       <g:condition>new</g:condition>
       <g:product_type>Apparel</g:product_type>
-      <g:google_product_category>Health &amp; Beauty &gt; Personal Care &gt; Cosmetics &gt; Skin Care</g:google_product_category>
+      <g:google_product_category>Apparel &amp; Accessories &gt; Clothing &gt; Shirts &amp; Tops</g:google_product_category>
+      <g:age_group>adult</g:age_group>
+      <g:gender>unisex</g:gender>
+      <g:color>Black</g:color>
+      <g:size>L/1X</g:size>
       <g:shipping>
         <g:country>US</g:country>
         <g:price>10.00 USD</g:price>
@@ -33,7 +36,7 @@
     <item>
       <g:id>unisex-tshirt</g:id>
       <g:title>Y&#39;allternative Living Unisex T-Shirt</g:title>
-      <g:description>Y&#39;allternative Living Unisex T-Shirt</g:description>
+      <g:description>The shirt that started the whole shop: a rainbow stag under a crescent moon, screen-printed on soft cotton cut to actually fit everybody. Original artwork, zero mass-production. Wear it to the market, wear it to Pride, wear it everywhere in between.</g:description>
       <g:link>https://yallternativeliving.com/products/unisex-tshirt.html</g:link>
       <g:image_link>https://yallternativeliving.com/assets/img/unisex-tshirt.jpg</g:image_link>
       <g:additional_image_link>https://yallternativeliving.com/assets/img/unisex-tshirt-alt1.jpg</g:additional_image_link>
@@ -42,11 +45,14 @@
       <g:availability>in_stock</g:availability>
       <g:price>31.00 USD</g:price>
       <g:brand>Y'allternative Living</g:brand>
-      <g:mpn>unisex-tshirt</g:mpn>
       <g:identifier_exists>no</g:identifier_exists>
       <g:condition>new</g:condition>
       <g:product_type>Apparel</g:product_type>
-      <g:google_product_category>Health &amp; Beauty &gt; Personal Care &gt; Cosmetics &gt; Skin Care</g:google_product_category>
+      <g:google_product_category>Apparel &amp; Accessories &gt; Clothing &gt; Shirts &amp; Tops</g:google_product_category>
+      <g:age_group>adult</g:age_group>
+      <g:gender>unisex</g:gender>
+      <g:color>Black</g:color>
+      <g:size>S/L/XL</g:size>
       <g:shipping>
         <g:country>US</g:country>
         <g:price>10.00 USD</g:price>
@@ -59,16 +65,15 @@
     <item>
       <g:id>frankincense-salve</g:id>
       <g:title>Y&#39;all Heal Now Miracle Frankincense Salve</g:title>
-      <g:description>Y&#39;all Heal Now Miracle Frankincense Salve</g:description>
+      <g:description>One little tin, a whole lot of jobs: dry cuticles, cracked heels, windburn, razor bumps. Whatever&#39;s rough, this goes on it. Calendula, arnica, and five essential oils in a beeswax-shea base, mixed by hand in a 2 oz tin in Landrum, SC.</g:description>
       <g:link>https://yallternativeliving.com/products/frankincense-salve.html</g:link>
       <g:image_link>https://yallternativeliving.com/assets/img/frankincense-salve.jpg</g:image_link>
       <g:additional_image_link>https://yallternativeliving.com/assets/img/frankincense-salve-alt1.jpg</g:additional_image_link>
       <g:additional_image_link>https://yallternativeliving.com/assets/img/frankincense-salve-alt2.jpg</g:additional_image_link>
       <g:additional_image_link>https://yallternativeliving.com/assets/img/frankincense-salve-alt3.jpg</g:additional_image_link>
       <g:availability>in_stock</g:availability>
-      <g:price>14.00 USD</g:price>
+      <g:price>20.00 USD</g:price>
       <g:brand>Y'allternative Living</g:brand>
-      <g:mpn>frankincense-salve</g:mpn>
       <g:identifier_exists>no</g:identifier_exists>
       <g:condition>new</g:condition>
       <g:product_type>Salves &amp; Balms</g:product_type>
@@ -85,13 +90,12 @@
     <item>
       <g:id>miracle-balm</g:id>
       <g:title>Y&#39;allternative Miracle Balm</g:title>
-      <g:description>Y&#39;allternative Miracle Balm</g:description>
+      <g:description>No essential oils, no fragrance, nothing to react to. Just a rich little .5 oz balm for lips, cuticles, and anywhere skin needs backup. Gentle enough for the whole family, kids included.</g:description>
       <g:link>https://yallternativeliving.com/products/miracle-balm.html</g:link>
       <g:image_link>https://yallternativeliving.com/assets/img/miracle-balm.jpg</g:image_link>
       <g:availability>in_stock</g:availability>
       <g:price>8.00 USD</g:price>
       <g:brand>Y'allternative Living</g:brand>
-      <g:mpn>miracle-balm</g:mpn>
       <g:identifier_exists>no</g:identifier_exists>
       <g:condition>new</g:condition>
       <g:product_type>Salves &amp; Balms</g:product_type>
@@ -108,14 +112,13 @@
     <item>
       <g:id>sleep-salve</g:id>
       <g:title>Hush Y&#39;all Magnesium Arnica Sleep Salve</g:title>
-      <g:description>Hush Y&#39;all Magnesium Arnica Sleep Salve</g:description>
+      <g:description>Rub a little onto your feet or shoulders before bed and let lavender, chamomile, and cedarwood take it from there. Magnesium and arnica in a 2 oz tin, built for overthinkers and night owls who need the day to actually end.</g:description>
       <g:link>https://yallternativeliving.com/products/sleep-salve.html</g:link>
       <g:image_link>https://yallternativeliving.com/assets/img/sleep-salve.jpg</g:image_link>
       <g:additional_image_link>https://yallternativeliving.com/assets/img/sleep-salve-alt1.jpg</g:additional_image_link>
       <g:availability>in_stock</g:availability>
       <g:price>20.00 USD</g:price>
       <g:brand>Y'allternative Living</g:brand>
-      <g:mpn>sleep-salve</g:mpn>
       <g:identifier_exists>no</g:identifier_exists>
       <g:condition>new</g:condition>
       <g:product_type>Salves &amp; Balms</g:product_type>
@@ -132,14 +135,13 @@
     <item>
       <g:id>beard-salve</g:id>
       <g:title>Bourbon Beard Salve</g:title>
-      <g:description>Bourbon Beard Salve</g:description>
+      <g:description>A 2 oz tin that softens coarse facial hair, calms the itch underneath, and smells like a stiff drink and cedarwood instead of a drugstore aisle. Light hold, zero grease, genuinely good gift material.</g:description>
       <g:link>https://yallternativeliving.com/products/beard-salve.html</g:link>
       <g:image_link>https://yallternativeliving.com/assets/img/beard-salve.jpg</g:image_link>
       <g:additional_image_link>https://yallternativeliving.com/assets/img/beard-salve-alt1.jpg</g:additional_image_link>
       <g:availability>in_stock</g:availability>
       <g:price>14.00 USD</g:price>
       <g:brand>Y'allternative Living</g:brand>
-      <g:mpn>beard-salve</g:mpn>
       <g:identifier_exists>no</g:identifier_exists>
       <g:condition>new</g:condition>
       <g:product_type>Body &amp; Skin</g:product_type>
@@ -156,14 +158,13 @@
     <item>
       <g:id>cream-deodorant</g:id>
       <g:title>Feral but FRESH Cream Deodorant</g:title>
-      <g:description>Feral but FRESH Cream Deodorant</g:description>
+      <g:description>A rich, scoopable cream deodorant handmade for long-lasting freshness and odor control without aluminum. This buttery formula melts into the skin, spreads easily, and dries down with a smooth, non-greasy feel. Scented with a fresh, earthy blend of lavender, cedarwood, orange, and tea tree. 2 oz amber glass jar.</g:description>
       <g:link>https://yallternativeliving.com/products/cream-deodorant.html</g:link>
       <g:image_link>https://yallternativeliving.com/assets/img/cream-deodorant.jpg</g:image_link>
       <g:additional_image_link>https://yallternativeliving.com/assets/img/cream-deodorant-alt1.jpg</g:additional_image_link>
       <g:availability>in_stock</g:availability>
       <g:price>15.00 USD</g:price>
       <g:brand>Y'allternative Living</g:brand>
-      <g:mpn>cream-deodorant</g:mpn>
       <g:identifier_exists>no</g:identifier_exists>
       <g:condition>new</g:condition>
       <g:product_type>Body &amp; Skin</g:product_type>
@@ -180,7 +181,7 @@
     <item>
       <g:id>shimmer-oil</g:id>
       <g:title>Shimmer Body Oil</g:title>
-      <g:description>Shimmer Body Oil</g:description>
+      <g:description>Cedarwood, sweet orange, and patchouli under a black-gold shimmer that photographs as good as it feels. That&#39;s the Seduction blend, one of three scents this comes in. Lightweight, fast-absorbing, and built for festivals, Pride, and anywhere else you plan on shining harder than everyone around you.</g:description>
       <g:link>https://yallternativeliving.com/products/shimmer-oil.html</g:link>
       <g:image_link>https://yallternativeliving.com/assets/img/shimmer-oil.jpg</g:image_link>
       <g:additional_image_link>https://yallternativeliving.com/assets/img/shimmer-oil-alt1.jpg</g:additional_image_link>
@@ -189,7 +190,6 @@
       <g:availability>in_stock</g:availability>
       <g:price>19.00 USD</g:price>
       <g:brand>Y'allternative Living</g:brand>
-      <g:mpn>shimmer-oil</g:mpn>
       <g:identifier_exists>no</g:identifier_exists>
       <g:condition>new</g:condition>
       <g:product_type>Body &amp; Skin</g:product_type>
@@ -206,7 +206,7 @@
     <item>
       <g:id>shea-butter</g:id>
       <g:title>Lavender Shea Body Butter</g:title>
-      <g:description>Lavender Shea Body Butter</g:description>
+      <g:description>Deep Shea Rest, whipped thick with raw African shea and a lavender-forward blend underneath. Massage it into damp skin after your shower and let it work on cracked heels and winter-dry patches while you sleep. Built as a night ritual, not just a lotion.</g:description>
       <g:link>https://yallternativeliving.com/products/shea-butter.html</g:link>
       <g:image_link>https://yallternativeliving.com/assets/img/shea-butter.jpg</g:image_link>
       <g:additional_image_link>https://yallternativeliving.com/assets/img/shea-butter-alt1.jpg</g:additional_image_link>
@@ -214,7 +214,6 @@
       <g:availability>in_stock</g:availability>
       <g:price>18.00 USD</g:price>
       <g:brand>Y'allternative Living</g:brand>
-      <g:mpn>shea-butter</g:mpn>
       <g:identifier_exists>no</g:identifier_exists>
       <g:condition>new</g:condition>
       <g:product_type>Body &amp; Skin</g:product_type>
@@ -231,7 +230,7 @@
     <item>
       <g:id>hand-scrub</g:id>
       <g:title>Bourbon Vanilla Hand Scrub</g:title>
-      <g:description>Bourbon Vanilla Hand Scrub</g:description>
+      <g:description>Pumice, pink salt, and sugar for the grease and grime; coconut and olive oil so your hands don&#39;t pay for it. It lathers, so there is a sudsing surfactant base in the mix too, listed in full on the label. A 2 oz tin built for hands that work for a living.</g:description>
       <g:link>https://yallternativeliving.com/products/hand-scrub.html</g:link>
       <g:image_link>https://yallternativeliving.com/assets/img/hand-scrub.jpg</g:image_link>
       <g:additional_image_link>https://yallternativeliving.com/assets/img/hand-scrub-alt1.jpg</g:additional_image_link>
@@ -240,7 +239,6 @@
       <g:availability>in_stock</g:availability>
       <g:price>12.00 USD</g:price>
       <g:brand>Y'allternative Living</g:brand>
-      <g:mpn>hand-scrub</g:mpn>
       <g:identifier_exists>no</g:identifier_exists>
       <g:condition>new</g:condition>
       <g:product_type>Body &amp; Skin</g:product_type>
@@ -257,7 +255,7 @@
     <item>
       <g:id>lavender-soak</g:id>
       <g:title>Lavender Epsom Salt Soak</g:title>
-      <g:description>Lavender Epsom Salt Soak</g:description>
+      <g:description>Relaxation with a side of rebellion: lavender, black pepper, and rosemary dissolved into a 10 oz bag of Epsom salt and baking soda. Run the bath, toss in a scoop, take up all the space you want.</g:description>
       <g:link>https://yallternativeliving.com/products/lavender-soak.html</g:link>
       <g:image_link>https://yallternativeliving.com/assets/img/lavender-soak.jpg</g:image_link>
       <g:additional_image_link>https://yallternativeliving.com/assets/img/lavender-soak-alt1.jpg</g:additional_image_link>
@@ -265,7 +263,6 @@
       <g:availability>in_stock</g:availability>
       <g:price>10.00 USD</g:price>
       <g:brand>Y'allternative Living</g:brand>
-      <g:mpn>lavender-soak</g:mpn>
       <g:identifier_exists>no</g:identifier_exists>
       <g:condition>new</g:condition>
       <g:product_type>Soaks</g:product_type>
@@ -282,7 +279,7 @@
     <item>
       <g:id>backroad-soak</g:id>
       <g:title>Backroad Recovery Epsom Salt Soak</g:title>
-      <g:description>Backroad Recovery Epsom Salt Soak</g:description>
+      <g:description>Peppermint, lavender, black pepper, and ylang ylang for whatever the backroads (or the day) put you through. Stir a scoop into a warm bath, soak 20 to 30 minutes, come out looser than you went in.</g:description>
       <g:link>https://yallternativeliving.com/products/backroad-soak.html</g:link>
       <g:image_link>https://yallternativeliving.com/assets/img/backroad-soak.jpg</g:image_link>
       <g:additional_image_link>https://yallternativeliving.com/assets/img/backroad-soak-alt1.jpg</g:additional_image_link>
@@ -291,7 +288,6 @@
       <g:availability>in_stock</g:availability>
       <g:price>10.00 USD</g:price>
       <g:brand>Y'allternative Living</g:brand>
-      <g:mpn>backroad-soak</g:mpn>
       <g:identifier_exists>no</g:identifier_exists>
       <g:condition>new</g:condition>
       <g:product_type>Soaks</g:product_type>
@@ -308,7 +304,7 @@
     <item>
       <g:id>protection-keychain</g:id>
       <g:title>Protection Potion Keychain</g:title>
-      <g:description>Protection Potion Keychain</g:description>
+      <g:description>A mini spell jar, wax-sealed and clipped to a sturdy keyring. Pick your blend below. Five inches of everyday witchy armor for your keys, bag, or backpack.</g:description>
       <g:link>https://yallternativeliving.com/products/protection-keychain.html</g:link>
       <g:image_link>https://yallternativeliving.com/assets/img/protection-keychain.jpg</g:image_link>
       <g:additional_image_link>https://yallternativeliving.com/assets/img/protection-keychain-alt1.jpg</g:additional_image_link>
@@ -316,11 +312,10 @@
       <g:availability>in_stock</g:availability>
       <g:price>8.00 USD</g:price>
       <g:brand>Y'allternative Living</g:brand>
-      <g:mpn>protection-keychain</g:mpn>
       <g:identifier_exists>no</g:identifier_exists>
       <g:condition>new</g:condition>
       <g:product_type>Potions &amp; Spellwork</g:product_type>
-      <g:google_product_category>Health &amp; Beauty &gt; Personal Care &gt; Cosmetics &gt; Skin Care</g:google_product_category>
+      <g:google_product_category>Apparel &amp; Accessories &gt; Handbag &amp; Wallet Accessories &gt; Keychains</g:google_product_category>
       <g:shipping>
         <g:country>US</g:country>
         <g:price>10.00 USD</g:price>
@@ -333,7 +328,7 @@
     <item>
       <g:id>bug-spray</g:id>
       <g:title>Bug Off B*tch Natural Bug Spray</g:title>
-      <g:description>Bug Off B*tch Natural Bug Spray</g:description>
+      <g:description>Tell the mosquitoes to buzz off, naturally. Citronella, lemongrass, and five other essential oils in a 2 oz amber spray, no DEET, no sticky residue, just Southern summer survival.</g:description>
       <g:link>https://yallternativeliving.com/products/bug-spray.html</g:link>
       <g:image_link>https://yallternativeliving.com/assets/img/bug-spray.jpg</g:image_link>
       <g:additional_image_link>https://yallternativeliving.com/assets/img/bug-spray-alt1.jpg</g:additional_image_link>
@@ -342,7 +337,6 @@
       <g:availability>in_stock</g:availability>
       <g:price>12.00 USD</g:price>
       <g:brand>Y'allternative Living</g:brand>
-      <g:mpn>bug-spray</g:mpn>
       <g:identifier_exists>no</g:identifier_exists>
       <g:condition>new</g:condition>
       <g:product_type>Body &amp; Skin</g:product_type>
@@ -359,13 +353,12 @@
     <item>
       <g:id>sugar-scrub</g:id>
       <g:title>Y&#39;all Means All Sugar Scrub</g:title>
-      <g:description>Y&#39;all Means All Sugar Scrub</g:description>
+      <g:description>Rainbow layers of sweet exfoliant that slough off the rough, leave skin soft, and look like a Pride parade in a jar. Glitter-and-grit self-care that means exactly what it says: everybody&#39;s welcome.</g:description>
       <g:link>https://yallternativeliving.com/products/sugar-scrub.html</g:link>
       <g:image_link>https://yallternativeliving.com/assets/img/placeholder-coming-soon-1200.png</g:image_link>
       <g:availability>out_of_stock</g:availability>
       <g:price>14.00 USD</g:price>
       <g:brand>Y'allternative Living</g:brand>
-      <g:mpn>sugar-scrub</g:mpn>
       <g:identifier_exists>no</g:identifier_exists>
       <g:condition>new</g:condition>
       <g:product_type>Body &amp; Skin</g:product_type>
@@ -382,13 +375,12 @@
     <item>
       <g:id>whipped-body-butter</g:id>
       <g:title>Y&#39;all Means All Rainbow Whipped Body Butter</g:title>
-      <g:description>Y&#39;all Means All Rainbow Whipped Body Butter</g:description>
+      <g:description>Whipped light and fluffy in a citrus-peach blend, with rainbow swirls that mean all of it: every color, every one of us. Melts in without the grease and keeps skin soft all day. Everybody&#39;s welcome, moisturized.</g:description>
       <g:link>https://yallternativeliving.com/products/whipped-body-butter.html</g:link>
       <g:image_link>https://yallternativeliving.com/assets/img/placeholder-coming-soon-1200.png</g:image_link>
       <g:availability>out_of_stock</g:availability>
       <g:price>18.00 USD</g:price>
       <g:brand>Y'allternative Living</g:brand>
-      <g:mpn>whipped-body-butter</g:mpn>
       <g:identifier_exists>no</g:identifier_exists>
       <g:condition>new</g:condition>
       <g:product_type>Body &amp; Skin</g:product_type>
@@ -405,13 +397,12 @@
     <item>
       <g:id>cleansing-spray</g:id>
       <g:title>Appalachian Rain Clearing Mist</g:title>
-      <g:description>Appalachian Rain Clearing Mist</g:description>
+      <g:description>White sage, cedar, and sweetgrass in a fine mist: two pumps at the doorway after a hard conversation, a house guest who overstayed, or just a Monday that won&#39;t quit. Inspired by Appalachian folk tradition, no smoke, no residue, no landlord complaints. Amber glass, small-batch blended in Landrum, SC.</g:description>
       <g:link>https://yallternativeliving.com/products/cleansing-spray.html</g:link>
       <g:image_link>https://yallternativeliving.com/assets/img/placeholder-coming-soon-1200.png</g:image_link>
       <g:availability>out_of_stock</g:availability>
       <g:price>14.00 USD</g:price>
       <g:brand>Y'allternative Living</g:brand>
-      <g:mpn>cleansing-spray</g:mpn>
       <g:identifier_exists>no</g:identifier_exists>
       <g:condition>new</g:condition>
       <g:product_type>Ritual &amp; Home</g:product_type>
@@ -428,17 +419,16 @@
     <item>
       <g:id>bath-tea</g:id>
       <g:title>Moonlit Meadow Bath Tea</g:title>
-      <g:description>Moonlit Meadow Bath Tea</g:description>
+      <g:description>Dried lavender, chamomile, rose petals, and oat straw in a reusable muslin bag. Drop it in a warm bath, let it steep five minutes, soak until the day stops mattering. Gentler on your tub than loose herbs, and the bag&#39;s good for two or three rounds before you compost the whole thing.</g:description>
       <g:link>https://yallternativeliving.com/products/bath-tea.html</g:link>
       <g:image_link>https://yallternativeliving.com/assets/img/placeholder-coming-soon-1200.png</g:image_link>
       <g:availability>out_of_stock</g:availability>
       <g:price>12.00 USD</g:price>
       <g:brand>Y'allternative Living</g:brand>
-      <g:mpn>bath-tea</g:mpn>
       <g:identifier_exists>no</g:identifier_exists>
       <g:condition>new</g:condition>
       <g:product_type>Ritual &amp; Home</g:product_type>
-      <g:google_product_category>Home &amp; Garden &gt; Household Supplies &gt; Air Fresheners</g:google_product_category>
+      <g:google_product_category>Health &amp; Beauty &gt; Personal Care &gt; Cosmetics &gt; Bath &amp; Body &gt; Bath Additives</g:google_product_category>
       <g:shipping>
         <g:country>US</g:country>
         <g:price>10.00 USD</g:price>
@@ -451,13 +441,12 @@
     <item>
       <g:id>porch-sweep-spray</g:id>
       <g:title>Porch Sweep Clearing Mist</g:title>
-      <g:description>Porch Sweep Clearing Mist</g:description>
+      <g:description>Named for the old Southern habit of sweeping the porch at dusk to clear out the day&#39;s trouble. Lemongrass, palo santo, and black tourmaline-infused water in a 4 oz amber bottle. Mist your space after an argument, a bad day, or just because the vibes are off.</g:description>
       <g:link>https://yallternativeliving.com/products/porch-sweep-spray.html</g:link>
       <g:image_link>https://yallternativeliving.com/assets/img/placeholder-coming-soon-1200.png</g:image_link>
       <g:availability>out_of_stock</g:availability>
       <g:price>16.00 USD</g:price>
       <g:brand>Y'allternative Living</g:brand>
-      <g:mpn>porch-sweep-spray</g:mpn>
       <g:identifier_exists>no</g:identifier_exists>
       <g:condition>new</g:condition>
       <g:product_type>Ritual &amp; Home</g:product_type>
@@ -474,17 +463,16 @@
     <item>
       <g:id>not-today-satan-spell-bottle</g:id>
       <g:title>Not Today, Satan Spell Bottle</g:title>
-      <g:description>Not Today, Satan Spell Bottle</g:description>
+      <g:description>Protection, banishing, boundaries. A mini intention bottle for protecting your peace, keeping bad vibes away, and telling unwanted energy to kindly f*ck off—&quot;My energy is mine. My boundaries stand strong. Negativity has no place in my space.&quot; Corked, wax-sealed, and packaged with both keyring and necklace cord hardware.</g:description>
       <g:link>https://yallternativeliving.com/products/not-today-satan-spell-bottle.html</g:link>
       <g:image_link>https://yallternativeliving.com/assets/img/not-today-satan-spell-bottle.jpg</g:image_link>
       <g:availability>out_of_stock</g:availability>
       <g:price>8.00 USD</g:price>
       <g:brand>Y'allternative Living</g:brand>
-      <g:mpn>not-today-satan-spell-bottle</g:mpn>
       <g:identifier_exists>no</g:identifier_exists>
       <g:condition>new</g:condition>
       <g:product_type>Potions &amp; Spellwork</g:product_type>
-      <g:google_product_category>Health &amp; Beauty &gt; Personal Care &gt; Cosmetics &gt; Skin Care</g:google_product_category>
+      <g:google_product_category>Home &amp; Garden &gt; Decor</g:google_product_category>
       <g:shipping>
         <g:country>US</g:country>
         <g:price>10.00 USD</g:price>
@@ -497,17 +485,16 @@
     <item>
       <g:id>hot-unbothered-spell-bottle</g:id>
       <g:title>Hot &amp; Unbothered Spell Bottle</g:title>
-      <g:description>Hot &amp; Unbothered Spell Bottle</g:description>
+      <g:description>Attraction, sensuality, lust. A mini intention bottle for embracing your sensuality and radiating magnetic energy—&quot;I am divine. I am temptation. I am magnetic. I embrace my sensuality, own my pleasure, and attract the passion without chasing it.&quot; Corked, wax-sealed, and packaged with both keyring and necklace cord hardware.</g:description>
       <g:link>https://yallternativeliving.com/products/hot-unbothered-spell-bottle.html</g:link>
       <g:image_link>https://yallternativeliving.com/assets/img/hot-unbothered-spell-bottle.jpg</g:image_link>
       <g:availability>out_of_stock</g:availability>
       <g:price>8.00 USD</g:price>
       <g:brand>Y'allternative Living</g:brand>
-      <g:mpn>hot-unbothered-spell-bottle</g:mpn>
       <g:identifier_exists>no</g:identifier_exists>
       <g:condition>new</g:condition>
       <g:product_type>Potions &amp; Spellwork</g:product_type>
-      <g:google_product_category>Health &amp; Beauty &gt; Personal Care &gt; Cosmetics &gt; Skin Care</g:google_product_category>
+      <g:google_product_category>Home &amp; Garden &gt; Decor</g:google_product_category>
       <g:shipping>
         <g:country>US</g:country>
         <g:price>10.00 USD</g:price>

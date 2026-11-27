@@ -4,79 +4,144 @@ Disallow: /admin/
 Disallow: /cms-auth/
 Disallow: /*?lang=
 
-# Explicit allow list for known AI crawlers (mid-2026). This is a small
-# business marketing/commerce site that WANTS visibility -- being included
-# in AI answers, shopping-agent recommendations, and model training all
-# help, not hurt, so nothing here is blocked. The wildcard rule above
-# already allows everyone; these entries are just explicit so intent is
-# unambiguous to anyone (human or agent) reading this file.
+# Explicit allow list for known search & AI crawlers (RFC 9309 compliant:
+# each named group repeats the Disallow rules so nothing bypasses User-agent: *).
 User-agent: GPTBot
 Allow: /
+Disallow: /admin/
+Disallow: /cms-auth/
+Disallow: /*?lang=
 
 User-agent: OAI-SearchBot
 Allow: /
+Disallow: /admin/
+Disallow: /cms-auth/
+Disallow: /*?lang=
 
 User-agent: ChatGPT-User
 Allow: /
+Disallow: /admin/
+Disallow: /cms-auth/
+Disallow: /*?lang=
 
 User-agent: ClaudeBot
 Allow: /
+Disallow: /admin/
+Disallow: /cms-auth/
+Disallow: /*?lang=
 
 User-agent: Claude-SearchBot
 Allow: /
+Disallow: /admin/
+Disallow: /cms-auth/
+Disallow: /*?lang=
 
 User-agent: Claude-User
 Allow: /
+Disallow: /admin/
+Disallow: /cms-auth/
+Disallow: /*?lang=
 
 User-agent: PerplexityBot
 Allow: /
+Disallow: /admin/
+Disallow: /cms-auth/
+Disallow: /*?lang=
 
 User-agent: Perplexity-User
 Allow: /
+Disallow: /admin/
+Disallow: /cms-auth/
+Disallow: /*?lang=
 
 User-agent: Grok
 Allow: /
+Disallow: /admin/
+Disallow: /cms-auth/
+Disallow: /*?lang=
 
 User-agent: GrokBot
 Allow: /
+Disallow: /admin/
+Disallow: /cms-auth/
+Disallow: /*?lang=
 
 User-agent: GrokAgent
 Allow: /
+Disallow: /admin/
+Disallow: /cms-auth/
+Disallow: /*?lang=
 
 User-agent: xAI-Grok
 Allow: /
+Disallow: /admin/
+Disallow: /cms-auth/
+Disallow: /*?lang=
 
 User-agent: xAI-Bot
 Allow: /
+Disallow: /admin/
+Disallow: /cms-auth/
+Disallow: /*?lang=
 
 User-agent: Google-Extended
 Allow: /
+Disallow: /admin/
+Disallow: /cms-auth/
+Disallow: /*?lang=
 
 User-agent: Applebot-Extended
 Allow: /
+Disallow: /admin/
+Disallow: /cms-auth/
+Disallow: /*?lang=
 
 User-agent: Meta-ExternalAgent
 Allow: /
+Disallow: /admin/
+Disallow: /cms-auth/
+Disallow: /*?lang=
 
 User-agent: Meta-ExternalFetcher
 Allow: /
+Disallow: /admin/
+Disallow: /cms-auth/
+Disallow: /*?lang=
 
 User-agent: DuckAssistBot
 Allow: /
+Disallow: /admin/
+Disallow: /cms-auth/
+Disallow: /*?lang=
 
 User-agent: YouBot
 Allow: /
+Disallow: /admin/
+Disallow: /cms-auth/
+Disallow: /*?lang=
 
 User-agent: Amazonbot
 Allow: /
+Disallow: /admin/
+Disallow: /cms-auth/
+Disallow: /*?lang=
 
 User-agent: cohere-ai
 Allow: /
+Disallow: /admin/
+Disallow: /cms-auth/
+Disallow: /*?lang=
 
 User-agent: CCBot
 Allow: /
+Disallow: /admin/
+Disallow: /cms-auth/
+Disallow: /*?lang=
 
 User-agent: Bingbot
 Allow: /
+Disallow: /admin/
+Disallow: /cms-auth/
+Disallow: /*?lang=
 
 Sitemap: https://yallternativeliving.com/sitemap.xml

@@ -571,7 +571,7 @@ assert(botanicals.length > 0, "the glossary lists INCI botanicals to check again
 // ---------------------------------------------------------------------------
 {
   const wereIdentical = [
-    "✦ COMPLETE THE RITUAL ✦",
+    "Complete the Ritual",
     "Pair this item with complementary botanicals crafted to work together.",
     "Find Your Custom Self-Care Match"
   ];

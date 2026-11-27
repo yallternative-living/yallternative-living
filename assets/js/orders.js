@@ -223,7 +223,7 @@
     for (var i = 0; i < lines.length; i++) {
       var line = lines[i] || {};
       var entry = line.reorderable && line.productId ? catalogEntry(line.productId) : null;
-      if (!entry || entry.inStock === false) {
+      if (!entry || entry.inStock === false || entry.comingSoon === true) {
         skipped++;
         continue;
       }
@@ -275,7 +275,7 @@
         statusEl.textContent = tr(
           "orders.nothingToReorder",
           null,
-          "Nothing from this order can go straight back in the cart -- gift cards, boxes and gift sets are picked fresh from the shop."
+          "Nothing from this order can go straight back in the cart. Gift cards, boxes, and gift sets are picked fresh from the shop."
         );
       }
       return plan;
@@ -653,6 +653,8 @@
               confirmEl.setAttribute("tabindex", "-1");
               if (typeof confirmEl.focus === "function") confirmEl.focus();
             }
+            var tryWrap = document.getElementById("ordersTryAnotherWrap");
+            if (tryWrap) tryWrap.hidden = false;
             return;
           }
           if (errorEl) {
@@ -693,6 +695,24 @@
       );
     });
 
+    var tryAnotherBtn = document.getElementById("ordersTryAnotherBtn");
+    if (tryAnotherBtn) {
+      tryAnotherBtn.addEventListener("click", function () {
+        if (confirmEl) confirmEl.hidden = true;
+        var tryWrap = document.getElementById("ordersTryAnotherWrap");
+        if (tryWrap) tryWrap.hidden = true;
+        if (errorEl) {
+          errorEl.textContent = "";
+          errorEl.hidden = true;
+        }
+        form.hidden = false;
+        if (emailInput) {
+          emailInput.value = "";
+          emailInput.focus();
+        }
+      });
+    }
+
     var token = takeTokenFromUrl();
     if (!token) return;
 
@@ -716,7 +736,7 @@
             tr(
               "orders.linkUsed",
               null,
-              "That link has expired or was already used. Ask for a fresh one below -- each link opens once."
+              "That link has expired or was already used. Ask for a fresh one below; each link opens once."
             ),
             false
           );

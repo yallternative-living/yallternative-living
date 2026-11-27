@@ -153,7 +153,7 @@
  *   - GIFT_CARD_FROM_EMAIL   (var)    optional; verified Resend sender.
  *   - SAFETY_REPORT_EMAIL    (var)    optional; where MoCRA reaction reports
  *                                     go. Falls back to RESTOCK_NOTIFY_EMAIL,
- *                                     then contact@yallternativeliving.com.
+ *                                     then safety@yallternativeliving.com.
  *
  * Retention layer (workers/routes/retention*.js) -- see workers/README.md:
  *   - MAGIC_LINK_SECRET          (secret) signs unsubscribe and points links.

@@ -610,9 +610,9 @@
 }
 .yl-cart-upsell-item:hover {
   border-color: var(--whiskey);
-  background: var(--ink-4, #2a221b);
+  background: var(--ink-2);
   transform: translateY(-1px);
-  box-shadow: 0 4px 12px rgba(214, 155, 92, 0.15);
+  box-shadow: 0 4px 12px oklch(from var(--whiskey) l c h / 0.16);
 }
 .yl-cart-upsell-item img {
   width: 40px;
@@ -620,7 +620,7 @@
   border-radius: 8px;
   object-fit: cover;
   flex-shrink: 0;
-  border: 1px solid rgba(255, 255, 255, 0.08);
+  border: 1px solid var(--hide);
   background: var(--ink-2);
 }
 .yl-cart-upsell-info {
@@ -965,24 +965,46 @@
   background: var(--ink-3);
   border-color: var(--hide);
 }
-:root[data-theme="light"] .yl-cart-milestones-track,
-:root:not([data-theme="dark"]):not([data-theme="light"]) .yl-cart-milestones-track {
+:root[data-theme="light"] .yl-cart-milestones-track {
   background: var(--ink-2);
-  border-color: rgba(0, 0, 0, 0.1);
+  border-color: var(--hide);
 }
-:root[data-theme="light"] .yl-cart-milestone-pin .yl-cart-icon,
-:root:not([data-theme="dark"]):not([data-theme="light"]) .yl-cart-milestone-pin .yl-cart-icon {
+:root[data-theme="light"] .yl-cart-milestone-pin .yl-cart-icon {
   background: var(--ink-2);
   border-color: var(--paper-dim);
   color: var(--paper);
 }
-:root[data-theme="light"] .yl-cart-milestone-pin.is-reached .yl-cart-icon,
-:root:not([data-theme="dark"]):not([data-theme="light"])
-  .yl-cart-milestone-pin.is-reached
-  .yl-cart-icon {
+:root[data-theme="light"] .yl-cart-milestone-pin.is-reached .yl-cart-icon {
   background: var(--whiskey);
   border-color: var(--whiskey);
+  color: var(--ink);
+}
+@media (prefers-color-scheme: light) {
+  :root:not([data-theme="dark"]):not([data-theme="light"]) .yl-cart-milestones-track {
+    background: var(--ink-2);
+    border-color: var(--hide);
+  }
+  :root:not([data-theme="dark"]):not([data-theme="light"]) .yl-cart-milestone-pin .yl-cart-icon {
+    background: var(--ink-2);
+    border-color: var(--paper-dim);
+    color: var(--paper);
+  }
+  :root:not([data-theme="dark"]):not([data-theme="light"])
+    .yl-cart-milestone-pin.is-reached
+    .yl-cart-icon {
+    background: var(--whiskey);
+    border-color: var(--whiskey);
+    color: var(--ink);
+  }
+}
+.yl-cart-name-link {
   color: var(--paper);
+  text-decoration: none;
+}
+.yl-cart-name-link:hover,
+.yl-cart-name-link:focus-visible {
+  color: var(--whiskey);
+  text-decoration: underline;
 }
 
 /* Gift Order & Message */

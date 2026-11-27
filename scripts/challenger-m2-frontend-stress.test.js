@@ -493,7 +493,7 @@ function setupQuizDOM(questions, selectedValues = {}) {
   );
   assert(
     dom.resultsContainer.innerHTML.includes(
-      "choice of gothic calm vibes, hydration focus, and treat myself intent"
+      "Picked for your answers: Southern Gothic Calm / Hydration &amp; Moisture / Treat Myself."
     ),
     "Scenario 1: Generates contextual rationale with human-readable choices"
   );
@@ -527,7 +527,7 @@ function setupQuizDOM(questions, selectedValues = {}) {
   );
   assert(
     dom.resultsContainer.innerHTML.includes(
-      "choice of ritual rest vibes, muscle soak focus, and gift bestie intent"
+      "Picked for your answers: Ritual Rest / Long-Day Soaks / Gift for a Bestie."
     ),
     "Scenario 2: Correct rationale formulation"
   );
@@ -557,7 +557,7 @@ function setupQuizDOM(questions, selectedValues = {}) {
   );
   assert(
     dom.resultsContainer.innerHTML.includes(
-      "choice of hexing energy vibes, apparel lifestyle focus, and ritual bath intent"
+      "Picked for your answers: Hexing Energy / Apparel &amp; Accessories / Ritual Bath &amp; Unwind."
     ),
     "Scenario 3: Correct rationale formulation"
   );
@@ -586,7 +586,7 @@ function setupQuizDOM(questions, selectedValues = {}) {
   );
   assert(
     dom.resultsContainer.innerHTML.includes(
-      "choice of daily soothe vibes, herbal salve focus, and treat myself intent"
+      "Picked for your answers: Everyday Softness / Herbal Salve &amp; Armor / Treat Myself."
     ),
     "Scenario 4: Correct rationale formulation"
   );
@@ -717,10 +717,12 @@ function setupQuizDOM(questions, selectedValues = {}) {
 
         const html = dom.resultsContainer.innerHTML;
         const hasCard = html.includes("quiz-recommended-card");
-        const hasAddBtn = html.includes("yl-add-item");
-        const hasPrice = html.includes("Add Recommendation to Cart ($");
+        const hasSafeCta =
+          (html.includes("yl-add-item") && html.includes("Add Recommendation to Cart ($")) ||
+          html.includes("Choose Gift Card Amount") ||
+          html.includes("Choose Options &amp; Add ($");
 
-        if (!hasCard || !hasAddBtn || !hasPrice) {
+        if (!hasCard || !hasSafeCta) {
           allValid = false;
         }
         combinationsTested++;
@@ -838,7 +840,7 @@ function setupAnnouncementDOM(hasCountdownTicker = false) {
     /* "of $40 or more", not "over $40": the Worker waives shipping at
        >= the threshold, so an exactly-$40.00 cart ships free and the old
        wording left that case undefined in the prose (audit C, L11). */
-    bar.textContent.includes("✦ Free shipping on orders of $40 or more ✦"),
+    bar.textContent.includes("Free shipping on orders of $40 or more"),
     "announcementBar: renders free shipping message with threshold value"
   );
   assert(
@@ -1201,7 +1203,7 @@ console.log("\n--- Category 4: Modal Ritual Defaults Fallback ---");
 
   const html = main.renderModalRitualHtml(testProductWithoutRitualTitle, testMap);
   assert(
-    html.includes("✦ Complete the Ritual: Botanical Pairing ✦"),
+    html.includes("Complete the Ritual: Botanical Pairing"),
     "renderModalRitualHtml uses ritualDefaults.title when ritualTitle is omitted"
   );
   assert(
@@ -1213,7 +1215,7 @@ console.log("\n--- Category 4: Modal Ritual Defaults Fallback ---");
   mockWindow.YL_CONTENT = { site: {} };
   const fallbackHtml = main.renderModalRitualHtml(testProductWithoutRitualTitle, testMap);
   assert(
-    fallbackHtml.includes("✦ Complete the Ritual: Botanical Pairing ✦"),
+    fallbackHtml.includes("Complete the Ritual: Botanical Pairing"),
     "renderModalRitualHtml uses hardcoded default 'Botanical Pairing' when ritualDefaults is undefined"
   );
 })();

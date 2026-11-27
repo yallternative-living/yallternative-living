@@ -39,6 +39,7 @@
 import { TICKET_NAME_PREFIX } from "../state/tickets.js";
 import { escapeHtml } from "./http.js";
 import { fromAddress, sendEmail } from "./gift-cards.js";
+import { CANONICAL_ORDERS_EMAIL, emailLink, emailP, renderEmailShell } from "./email-shell.js";
 import { giftNoteLink, giftNotesOf } from "./gift-note.js";
 import { STRIPE_API_BASE, STRIPE_API_VERSION } from "./stripe.js";
 import { claimDaily, getJobState, nyClock, setJobState } from "../state/job-state.js";
@@ -56,7 +57,7 @@ const PAGE_SIZE = 100;
 /** A hard stop, so a bad cursor cannot walk the whole account. */
 const MAX_PAGES = 10;
 
-const REPLY_TO = "contact@yallternativeliving.com";
+const REPLY_TO = CANONICAL_ORDERS_EMAIL;
 const DEFAULT_INTRO =
   "Your set is on the bench. One thing before it ships: a couple of the pieces " +
   "come in more than one size or scent, and we'd rather ask than guess.";
@@ -393,19 +394,21 @@ export function digestEmail(orders, day) {
     const notes = [];
     if (order.pickupMarket) {
       notes.push(
-        `<p style="margin:6px 0;"><strong>Pickup:</strong> ${escapeHtml(order.pickupMarket)}</p>`
+        emailP(`<strong>Pickup:</strong> ${escapeHtml(order.pickupMarket)}`, { margin: "8px 0 0" })
       );
     }
     if (order.isGift) {
       notes.push(
         order.giftNoteLink
-          ? `<p style="margin:6px 0;"><strong>Gift</strong> -- <a href="${escapeHtml(order.giftNoteLink)}">print the note</a></p>`
-          : '<p style="margin:6px 0;"><strong>Gift</strong> -- no note text on this one</p>'
+          ? emailP(`<strong>Gift</strong> — ${emailLink(order.giftNoteLink, "print the note")}`, {
+              margin: "8px 0 0"
+            })
+          : emailP("<strong>Gift</strong> — no note text on this one", { margin: "8px 0 0" })
       );
     }
     if (order.needsConfirmation.length) {
       notes.push(
-        '<p style="margin:6px 0;color:#8a3b12;"><strong>Needs size/scent confirmation:</strong> ' +
+        '<p class="yl-alert" style="margin:8px 0 0;font-size:14px;line-height:1.55;color:#8a2f1c;"><strong>Needs size/scent confirmation:</strong> ' +
           order.needsConfirmation
             .map((p) => escapeHtml(`${p.name} (${p.options.join(" / ")})`))
             .join("; ") +
@@ -413,22 +416,28 @@ export function digestEmail(orders, day) {
       );
     }
     return (
-      '<section style="margin:0 0 22px;padding:0 0 14px;border-bottom:1px solid #e0d8c8;">' +
-      `<h2 style="font-size:16px;margin:0 0 6px;">${escapeHtml(orderHeading(order))}</h2>` +
-      `<ul style="margin:0;padding-left:18px;">${rows}</ul>` +
+      '<section class="yl-rule" style="margin:0 0 20px;padding:0 0 16px;border-bottom:1px solid #e3d8c4;">' +
+      `<h2 class="yl-heading" style="font-family:Georgia,&#39;Times New Roman&#39;,serif;font-size:17px;font-weight:400;margin:0 0 8px;color:#221a14;">${escapeHtml(orderHeading(order))}</h2>` +
+      `<ul class="yl-body" style="margin:0;padding-left:20px;font-size:14px;line-height:1.6;color:#221a14;">${rows}</ul>` +
       notes.join("") +
       "</section>"
     );
   });
 
-  const html =
-    '<div style="font-family:Arial,sans-serif;max-width:640px;margin:0 auto;color:#1b1712;">' +
-    `<h1 style="font-size:19px;">${escapeHtml(subject)}</h1>` +
-    (count
-      ? htmlBlocks.join("") +
-        '<p style="font-size:13px;color:#6b5f52;">Addresses, totals and everything else are on the orders in Stripe.</p>'
-      : "<p>No new orders since the last digest.</p>") +
-    "</div>";
+  const bodyHtml = count
+    ? htmlBlocks.join("") +
+      emailP("Addresses, totals and everything else are on the orders in Stripe.", {
+        muted: true,
+        margin: "4px 0 0"
+      })
+    : emailP("No new orders since the last digest.", { margin: "0" });
+
+  const html = renderEmailShell({
+    preheader: subject,
+    heading: subject,
+    bodyHtml,
+    footerHtml: "Y&#39;allternative Living &middot; Landrum, SC"
+  });
 
   return { subject, text, html };
 }
@@ -442,22 +451,26 @@ export function sizeConfirmationEmail(products, intro) {
   const lead = String(intro || "").trim() || DEFAULT_INTRO;
   const rows = products.map((p) => ({ name: p.name, options: p.options.join(" / ") }));
 
-  const html =
-    '<div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto; ' +
-    'background: #17130f; color: #fff; padding: 32px; border-radius: 12px; border: 2px solid #d69b5c;">' +
-    '<h1 style="color:#d69b5c;">One quick question about your order</h1>' +
-    `<p>${escapeHtml(lead)}</p>` +
-    '<ul style="padding-left:18px;">' +
+  const bodyHtml =
+    emailP(escapeHtml(lead)) +
+    '<ul class="yl-body" style="margin:0 0 18px;padding-left:20px;font-size:15px;line-height:1.65;color:#221a14;">' +
     rows
       .map(
         (row) =>
-          `<li style="margin:0 0 8px;"><strong>${escapeHtml(row.name)}</strong> -- ${escapeHtml(row.options)}</li>`
+          `<li style="margin:0 0 8px;"><strong>${escapeHtml(row.name)}</strong> — ${escapeHtml(row.options)}</li>`
       )
       .join("") +
     "</ul>" +
-    "<p>Just hit reply and tell us which you want. Nothing ships until we hear back, " +
-    "and a real person reads it.</p>" +
-    "</div>";
+    emailP(
+      "Just hit reply and tell us which you want. Nothing ships until we hear back, and a real person reads it.",
+      { margin: "0" }
+    );
+
+  const html = renderEmailShell({
+    preheader: "Reply with your preferred size or scent before we pack your order.",
+    heading: "One quick question about your order",
+    bodyHtml
+  });
 
   const text =
     `${lead}\n\n` +

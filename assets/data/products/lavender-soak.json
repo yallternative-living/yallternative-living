@@ -15,7 +15,11 @@
     "Epsom Salt",
     "Baking Soda",
     "Cornstarch",
-    "Essential Oils (Lavender, Black Pepper, Rosemary)"
+    "Coconut Oil",
+    "Dried Lavender",
+    "Mica",
+    "Vitamin E Oil",
+    "Essential Oils (Lavender, Black Pepper, Cedarwood, Bergamot)"
   ],
   "scent": "Lavender",
   "variants": {
@@ -39,9 +43,9 @@
     "sore-muscles"
   ],
   "scentProfile": {
-    "top": "Crushed Lavender Blossoms, Bergamot",
-    "heart": "Epsom Mineral Salts, Herbal Floral",
-    "base": "Mountain Honey, Dried Botanicals",
+    "top": "Lavender, Bergamot",
+    "heart": "Dried Lavender, Black Pepper",
+    "base": "Cedarwood",
     "intensity": "Medium",
     "intensityScore": 3
   },

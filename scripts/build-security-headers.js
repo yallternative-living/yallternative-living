@@ -1012,6 +1012,10 @@ function run() {
     "  [headers.values]\n" +
     '    Cache-Control = "public, max-age=31536000, immutable"\n\n' +
     "[[headers]]\n" +
+    '  for = "/assets/fonts/*"\n' +
+    "  [headers.values]\n" +
+    '    Cache-Control = "public, max-age=31536000, immutable"\n\n' +
+    "[[headers]]\n" +
     "  # Scripts and styles: revalidate every time (Netlify answers 304 from its\n" +
     "  # ETag, so this costs a round trip and no bytes). The old seven-day\n" +
     "  # max-age let a returning shopper run stale cart/checkout code for a\n" +

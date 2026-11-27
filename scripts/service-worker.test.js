@@ -417,7 +417,7 @@ it("non-GET requests are ignored outright", () => {
   ["/assets/js/main.js?v=2.0", "JS"],
   ["/assets/css/styles.css?v=2.0", "CSS"]
 ].forEach(([p, label]) => {
-  it(`network-first ${label} fetch bypasses the browser HTTP cache (cache: "reload")`, async () => {
+  it(`network-first ${label} fetch conditionally revalidates against origin (cache: "no-cache")`, async () => {
     const sw = loadServiceWorker();
     const ev = makeFetchEvent(sw, ORIGIN + p);
     sw.listeners.fetch(ev.event);
@@ -425,15 +425,15 @@ it("non-GET requests are ignored outright", () => {
       assert.strictEqual(sw.fetchCalls.length, 1, `expected exactly one fetch for ${p}`);
       const init = sw.fetchCalls[0].init;
       assert.ok(
-        init && init.cache === "reload",
-        `fetch() for ${p} was called without { cache: "reload" } -- a <=7-day-old ` +
-          "browser HTTP cache entry can satisfy it and defeat the digest cache rotation"
+        init && init.cache === "no-cache",
+        `fetch() for ${p} was called without { cache: "no-cache" } -- conditional ETag ` +
+          "revalidation must run instead of serving unvalidated disk cache or stripping ETags"
       );
     });
   });
 });
 
-it("a navigation with no preload response also bypasses the HTTP cache", async () => {
+it("a navigation with no preload response also conditionally revalidates", async () => {
   const sw = loadServiceWorker();
   const ev = makeFetchEvent(sw, ORIGIN + "/shop.html", {
     mode: "navigate",
@@ -442,7 +442,7 @@ it("a navigation with no preload response also bypasses the HTTP cache", async (
   sw.listeners.fetch(ev.event);
   return Promise.all(ev.responses).then(() => {
     assert.strictEqual(sw.fetchCalls.length, 1);
-    assert.ok(sw.fetchCalls[0].init && sw.fetchCalls[0].init.cache === "reload");
+    assert.ok(sw.fetchCalls[0].init && sw.fetchCalls[0].init.cache === "no-cache");
   });
 });
 

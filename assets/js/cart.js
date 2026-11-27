@@ -1572,8 +1572,36 @@
     );
   }
 
+  function todayInEasternCart() {
+    try {
+      var parts = new Intl.DateTimeFormat("en-CA", {
+        timeZone: "America/New_York",
+        year: "numeric",
+        month: "2-digit",
+        day: "2-digit"
+      }).formatToParts(new Date());
+      var map = {};
+      parts.forEach(function (pt) {
+        map[pt.type] = pt.value;
+      });
+      if (map.year && map.month && map.day) return map.year + "-" + map.month + "-" + map.day;
+    } catch {
+      /* fallback below */
+    }
+    return new Date().toISOString().slice(0, 10);
+  }
+
   function upcomingPickupEvents() {
-    return root.YL_EVENTS && Array.isArray(root.YL_EVENTS.upcoming) ? root.YL_EVENTS.upcoming : [];
+    var list =
+      root.YL_EVENTS && Array.isArray(root.YL_EVENTS.upcoming) ? root.YL_EVENTS.upcoming : [];
+    if (!list.length) return [];
+    var today = todayInEasternCart();
+    return list.filter(function (evt) {
+      if (!evt) return false;
+      var lastDay = String(evt.endDate || evt.date || "").slice(0, 10);
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(lastDay)) return true;
+      return lastDay >= today;
+    });
   }
 
   /* Map a deep-link value (event id, event name, or the full label) to the
@@ -1848,12 +1876,15 @@
       state.pickupMarket = "";
     }
     var upcoming = upcomingPickupEvents();
-    if (state.pickupMarket && upcoming.length) {
+    var hasLoadedEvents = !!(root.YL_EVENTS && Array.isArray(root.YL_EVENTS.upcoming));
+    if (hasLoadedEvents && !upcoming.length) {
+      /* No live markets on the calendar: clear stale pickup so checkout never
+         silently flips from $0 pickup to $10 shipping on Stripe's page. */
+      state.isPickup = false;
+      state.pickupMarket = "";
+    } else if (state.pickupMarket && upcoming.length) {
       var validLabels = upcoming.map(pickupLabelFor);
-      validLabels.push(FALLBACK_PICKUP_LABEL);
       if (validLabels.indexOf(state.pickupMarket) === -1) {
-        /* Stale market: keep the pick-up preference, drop the dead date so
-           render() re-selects the next real one. */
         state.pickupMarket = "";
       }
     }
@@ -2550,6 +2581,18 @@
             "</span>"
           : "";
 
+        var productHref =
+          it.id && it.id !== "custom-box" && String(it.id).indexOf("bundle-") !== 0
+            ? "/products/" + encodeURIComponent(it.id) + ".html"
+            : "";
+        var titleHtml = productHref
+          ? '<a class="yl-cart-name yl-cart-name-link" href="' +
+            escapeAttr(productHref) +
+            '">' +
+            escapeHtml(it.name) +
+            "</a>"
+          : '<span class="yl-cart-name">' + escapeHtml(it.name) + "</span>";
+
         return (
           '<div class="yl-cart-line yl-cart-item">' +
           '<img class="yl-cart-thumb" src="' +
@@ -2557,9 +2600,7 @@
           '" alt="" width="60" height="60" loading="lazy">' +
           '<div class="yl-cart-details">' +
           '<div class="yl-cart-title-row">' +
-          '<span class="yl-cart-name">' +
-          escapeHtml(it.name) +
-          "</span>" +
+          titleHtml +
           '<button type="button" class="yl-cart-remove" data-cart-action="remove" data-key="' +
           escapeAttr(key) +
           '" aria-label="Remove item">' +
@@ -2637,7 +2678,9 @@
               100,
               Math.max(0, (m.threshold / milestoneStatus.maxThreshold) * 100)
             );
-            var isReached = state.isPickup || physSub >= m.threshold;
+            var isShippingMilestone =
+              m.icon === "truck" || /shipping/i.test(String(m.reward || ""));
+            var isReached = (state.isPickup && isShippingMilestone) || physSub >= m.threshold;
             var pinIcon =
               m.icon === "gift"
                 ? '<svg class="yl-cart-icon" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="8" width="18" height="4" rx="1"></rect><path d="M12 8v13"></path><path d="M19 12v7a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2v-7"></path><path d="M7.5 8a2.5 2.5 0 0 1 0-5A4.8 4.8 0 0 1 12 8a4.8 4.8 0 0 1 4.5-5 2.5 2.5 0 0 1 0 5Z"></path></svg>'
@@ -2666,7 +2709,7 @@
       var headerIcon = state.isPickup
         ? '<svg class="yl-cart-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z"></path><circle cx="12" cy="10" r="3"></circle></svg>'
         : milestoneStatus.isAllUnlocked
-          ? '<svg class="yl-cart-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m12 3-1.912 5.813a2 2 0 0 1-1.275 1.275L3 12l5.813 1.912a2 2 0 0 1 1.275 1.275L12 21l1.912-5.813a2 2 0 0 1 1.275-1.275L21 12l-5.813-1.912a2 2 0 0 1-1.275-1.275L12 3Z"></path></svg>'
+          ? '<svg class="yl-cart-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"></polyline></svg>'
           : milestoneStatus.nextMilestone && milestoneStatus.nextMilestone.icon === "gift"
             ? '<svg class="yl-cart-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="8" width="18" height="4" rx="1"></rect><path d="M12 8v13"></path><path d="M19 12v7a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2v-7"></path><path d="M7.5 8a2.5 2.5 0 0 1 0-5A4.8 4.8 0 0 1 12 8a4.8 4.8 0 0 1 4.5-5 2.5 2.5 0 0 1 0 5Z"></path></svg>'
             : '<svg class="yl-cart-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 18V6a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2v11a1 1 0 0 0 1 1h2"></path><circle cx="7" cy="18" r="2"></circle><circle cx="17" cy="18" r="2"></circle><path d="M15 18H9"></path><path d="M19 18h2a1 1 0 0 0 1-1v-3.65a1 1 0 0 0-.22-.62l-3.48-4.35A1 1 0 0 0 17.52 8H14v10Z"></path></svg>';
@@ -2727,68 +2770,72 @@
       !root.YL_CONTENT.site ||
       root.YL_CONTENT.site.enableLocalPickup !== false
     ) {
+      var eventsLoaded = !!(root.YL_EVENTS && Array.isArray(root.YL_EVENTS.upcoming));
       var upcomingEvts = upcomingPickupEvents();
 
-      /* Resolve the selected market first: the option list marks its selection
-         from state.pickupMarket, so defaulting afterwards (as this used to)
-         rendered a list with nothing selected while state claimed a market --
-         the shopper saw the first market and checkout was sent whatever
-         state happened to hold. */
-      if (!state.pickupMarket) {
-        state.pickupMarket = upcomingEvts[0]
-          ? pickupLabelFor(upcomingEvts[0])
-          : FALLBACK_PICKUP_LABEL;
-      }
+      if (eventsLoaded && !upcomingEvts.length) {
+        state.isPickup = false;
+        state.pickupMarket = "";
+      } else {
+        /* Resolve the selected market first: the option list marks its selection
+           from state.pickupMarket, so defaulting afterwards rendered a list with
+           nothing selected while state claimed a market. */
+        if (!state.pickupMarket) {
+          state.pickupMarket = upcomingEvts[0]
+            ? pickupLabelFor(upcomingEvts[0])
+            : FALLBACK_PICKUP_LABEL;
+        }
 
-      var optionsHTML = upcomingEvts
-        .map(function (evt) {
-          var label = pickupLabelFor(evt);
-          return (
+        var optionsHTML = upcomingEvts
+          .map(function (evt) {
+            var label = pickupLabelFor(evt);
+            return (
+              '<option value="' +
+              escapeAttr(label) +
+              '"' +
+              (state.pickupMarket === label ? " selected" : "") +
+              ">" +
+              escapeHtml(label) +
+              "</option>"
+            );
+          })
+          .join("");
+
+        if (!optionsHTML) {
+          optionsHTML =
             '<option value="' +
-            escapeAttr(label) +
-            '"' +
-            (state.pickupMarket === label ? " selected" : "") +
-            ">" +
-            escapeHtml(label) +
-            "</option>"
-          );
-        })
-        .join("");
+            escapeAttr(FALLBACK_PICKUP_LABEL) +
+            '" selected>' +
+            escapeHtml(FALLBACK_PICKUP_LABEL) +
+            "</option>";
+        }
 
-      if (!optionsHTML) {
-        optionsHTML =
-          '<option value="' +
-          escapeAttr(FALLBACK_PICKUP_LABEL) +
-          '" selected>' +
-          escapeHtml(FALLBACK_PICKUP_LABEL) +
-          "</option>";
+        pickupHTML =
+          '<div class="yl-cart-pickup-wrap' +
+          (state.isPickup ? " is-active" : "") +
+          '">' +
+          '  <label class="yl-cart-pickup-label" for="yl-cart-pickup-checkbox">' +
+          '    <input type="checkbox" name="pickup" id="yl-cart-pickup-checkbox"' +
+          (state.isPickup ? " checked" : "") +
+          "    >" +
+          '    <span class="yl-cart-pickup-custom-check" aria-hidden="true"></span>' +
+          '    <div class="yl-cart-pickup-text">' +
+          '      <span class="yl-cart-pickup-title">Local Market Pick-up (Free)</span>' +
+          '      <span class="yl-cart-pickup-sub">Skip shipping &amp; collect at our next market booth</span>' +
+          "    </div>" +
+          "  </label>" +
+          '  <div id="yl-cart-pickup-select-container" class="yl-cart-pickup-select-container"' +
+          (state.isPickup ? ' style="display: block;"' : ' style="display: none;"') +
+          "  >" +
+          '    <label for="yl-cart-pickup-select" class="yl-cart-pickup-select-label">Choose Upcoming Market Location:</label>' +
+          '    <div class="yl-cart-select-wrap">' +
+          '      <select id="yl-cart-pickup-select" name="pickup_location" class="yl-cart-pickup-select">' +
+          optionsHTML +
+          "      </select>" +
+          "    </div>" +
+          "  </div>" +
+          "</div>";
       }
-
-      pickupHTML =
-        '<div class="yl-cart-pickup-wrap' +
-        (state.isPickup ? " is-active" : "") +
-        '">' +
-        '  <label class="yl-cart-pickup-label" for="yl-cart-pickup-checkbox">' +
-        '    <input type="checkbox" name="pickup" id="yl-cart-pickup-checkbox"' +
-        (state.isPickup ? " checked" : "") +
-        "    >" +
-        '    <span class="yl-cart-pickup-custom-check" aria-hidden="true"></span>' +
-        '    <div class="yl-cart-pickup-text">' +
-        '      <span class="yl-cart-pickup-title">Local Market Pick-up (Free)</span>' +
-        '      <span class="yl-cart-pickup-sub">Skip shipping &amp; collect at our next market booth</span>' +
-        "    </div>" +
-        "  </label>" +
-        '  <div id="yl-cart-pickup-select-container" class="yl-cart-pickup-select-container"' +
-        (state.isPickup ? ' style="display: block;"' : ' style="display: none;"') +
-        "  >" +
-        '    <label for="yl-cart-pickup-select" class="yl-cart-pickup-select-label">Choose Upcoming Market Location:</label>' +
-        '    <div class="yl-cart-select-wrap">' +
-        '      <select id="yl-cart-pickup-select" name="pickup_location" class="yl-cart-pickup-select">' +
-        optionsHTML +
-        "      </select>" +
-        "    </div>" +
-        "  </div>" +
-        "</div>";
     }
 
     var volumeNudgesHTML = "";
@@ -3048,16 +3095,16 @@
     var savedFootScroll = captureFootScroll();
     footEl.innerHTML =
       '<div class="yl-cart-foot-scroll">' +
+      shipHTML +
       upsellHTML() +
       volumeNudgesHTML +
       loyaltyHTML +
       giftOrderHTML +
       (hasPhysical ? pickupHTML : "") +
-      shipHTML +
       codesHTML +
       breakdownHTML +
       shareCartHTML +
-      '<p class="yl-cart-note">Promo codes, gift cards &amp; taxes applied at checkout.</p>' +
+      '<p class="yl-cart-note">Shipping &amp; sales tax finalized at checkout.</p>' +
       "</div>" +
       '<div class="yl-cart-foot-dock">' +
       storageNoticeHTML +
@@ -3352,9 +3399,11 @@
       name: p.name,
       price: Number(p.price) || 0,
       image: p.image || "",
+      category: p.category || "",
       variantName: "",
       variantLabel: "",
       variantDelta: 0,
+      maxQty: typeof p.stock === "number" && p.stock > 0 ? p.stock : null,
       qty: 1
     });
     save();
@@ -3419,10 +3468,10 @@
       if (lineKey(state.items[i]) === key) {
         var next = state.items[i].qty + delta;
         if (next < 1) {
-          state.items.splice(i, 1);
-        } else {
-          state.items[i].qty = clampQty(next, state.items[i].maxQty);
+          removeLine(key);
+          return;
         }
+        state.items[i].qty = clampQty(next, state.items[i].maxQty);
         break;
       }
     }
@@ -3471,7 +3520,7 @@
   var checkoutInFlight = false;
   var CHECKOUT_TIMEOUT_MS = 20000;
   var GENERIC_CHECKOUT_ERROR_EN =
-    "Sorry -- checkout isn't available right now. Please try again in a moment.";
+    "Sorry, checkout isn't available right now. Please try again in a moment.";
   /* Read at the moment of failure, not at load: the shopper may have switched
      language since cart.js ran, and this is the last thing they see when
      payment does not go through -- in a role="alert" (audit 2026-09-04). */

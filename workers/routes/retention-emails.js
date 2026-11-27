@@ -51,6 +51,15 @@
 
 import { escapeHtml } from "./http.js";
 import { fromAddress, sendEmail } from "./gift-cards.js";
+import {
+  CANONICAL_HELLO_EMAIL,
+  emailLink,
+  emailP,
+  injectEmailFooter,
+  renderCodeWell,
+  renderEmailButton,
+  renderEmailShell
+} from "./email-shell.js";
 import { alertOwner } from "./alerts.js";
 import { createPromotionCode } from "./stripe.js";
 import { loadPointsPerDollar, loadProductIndex, loadSiteSettings } from "../state/site-data.js";
@@ -74,7 +83,7 @@ import {
   unsubscribeToken
 } from "../state/retention.js";
 
-const REPLY_TO = "contact@yallternativeliving.com";
+const REPLY_TO = CANONICAL_HELLO_EMAIL;
 const HOUR = 3600000;
 const DAY = 24 * HOUR;
 
@@ -231,32 +240,6 @@ export function shopDateParts(now = Date.now()) {
 
 /* --------------------------------------------------------------- templates */
 
-const SHELL_OPEN =
-  '<div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto; ' +
-  'background: #17130f; color: #fff; padding: 32px; border-radius: 12px; border: 2px solid #d69b5c;">';
-
-function shell(inner) {
-  return `${SHELL_OPEN}${inner}</div>`;
-}
-
-function button(href, label) {
-  return (
-    `<div style="text-align:center;margin:28px 0;"><a href="${escapeHtml(href)}" ` +
-    'style="display:inline-block;background:#d69b5c;color:#17130f;text-decoration:none;' +
-    "padding:14px 28px;font-weight:bold;border-radius:4px;text-transform:uppercase;" +
-    `letter-spacing:1px;">${escapeHtml(label)}</a></div>`
-  );
-}
-
-function codeBlock(code, note) {
-  return (
-    '<div style="text-align:center;background:#fff;color:#000;padding:20px;border-radius:8px;margin:24px 0;">' +
-    '<p style="margin:0;text-transform:uppercase;letter-spacing:2px;font-size:13px;color:#666;">Your code</p>' +
-    `<h2 style="margin:8px 0 0 0;font-size:30px;letter-spacing:4px;">${escapeHtml(code)}</h2>` +
-    `<p style="margin:8px 0 0 0;font-size:13px;color:#666;">${escapeHtml(note)}</p></div>`
-  );
-}
-
 /**
  * The "check your Alt-Points" link. The token in it is what POST
  * /api/loyalty-balance requires alongside the address, so a balance can never
@@ -267,9 +250,9 @@ function codeBlock(code, note) {
  */
 function pointsLine(pointsUrl) {
   if (!pointsUrl) return "";
-  return (
-    '<p style="font-size:13px;color:#c9b8a8;">Curious what your Alt-Points are up to? ' +
-    `<a style="color:#d69b5c;" href="${escapeHtml(pointsUrl)}">Check your balance</a>.</p>`
+  return emailP(
+    `Curious what your Alt-Points are up to? ${emailLink(pointsUrl, "Check your balance")}.`,
+    { muted: true }
   );
 }
 
@@ -296,27 +279,35 @@ export function usageGuideEmail(products, siteOrigin, pointsUrl) {
       ].filter((row) => typeof row[1] === "string" && row[1].trim());
       if (!rows.length) return "";
       return (
-        `<h3 style="color:#d69b5c;margin:24px 0 8px;">${escapeHtml(p.name)}</h3>` +
+        `<h2 class="yl-subheading" style="margin:22px 0 10px;font-family:Georgia,&#39;Times New Roman&#39;,serif;font-size:18px;line-height:1.3;font-weight:400;color:#7f4a13;">${escapeHtml(p.name)}</h2>` +
         rows
-          .map(
-            (row) =>
-              `<p style="margin:0 0 10px;"><strong>${escapeHtml(row[0])}:</strong> ${escapeHtml(row[1])}</p>`
+          .map((row) =>
+            emailP(`<strong>${escapeHtml(row[0])}:</strong> ${escapeHtml(row[1])}`, {
+              margin: "0 0 10px"
+            })
           )
           .join("")
       );
     })
     .join("");
 
-  const html = shell(
-    `<h1 style="color:#d69b5c;">Your ${escapeHtml(lead.name)} made it.</h1>` +
-      "<p>Here's how to actually use the thing, before you just smell it and put it on a shelf. " +
-      "(We see you. We do it too.)</p>" +
-      sections +
-      button(`${siteOrigin}/faq.html`, "More answers") +
-      pointsLine(pointsUrl) +
-      '<p style="font-size:13px;color:#c9b8a8;">Questions about anything in this box? Just hit reply -- ' +
-      "a real person reads it.</p>"
-  );
+  const bodyHtml =
+    emailP(
+      "Here&#39;s how to actually use the thing, before you just smell it and put it on a shelf. (We see you. We do it too.)"
+    ) +
+    sections +
+    renderEmailButton(`${siteOrigin}/faq.html`, "More answers") +
+    pointsLine(pointsUrl) +
+    emailP("Questions about anything in this box? Just hit reply — a real person reads it.", {
+      muted: true,
+      margin: "0"
+    });
+
+  const html = renderEmailShell({
+    preheader: `How to get the most out of your ${lead.name}.`,
+    heading: `Your ${lead.name} made it.`,
+    bodyHtml
+  });
 
   const text =
     `Your ${lead.name} made it.\n\n` +
@@ -334,7 +325,7 @@ export function usageGuideEmail(products, siteOrigin, pointsUrl) {
       .join("\n") +
     `\nMore answers: ${siteOrigin}/faq.html\n` +
     pointsLineText(pointsUrl) +
-    "Questions? Just hit reply -- a real person reads it.";
+    "Questions? Just hit reply — a real person reads it.";
 
   return { subject: `How to get the most out of your ${lead.name}`, html, text };
 }
@@ -351,37 +342,48 @@ export function reviewRequestEmail(product, siteOrigin) {
     product && product.id
       ? `${siteOrigin}/products/${product.id}.html#pdpReviews`
       : `${siteOrigin}/reviews.html`;
-  const html = shell(
-    `<h1 style="color:#d69b5c;">How's the ${escapeHtml(name)} treating you?</h1>` +
-      "<p>You've had it a little while now, so: tell us the truth. Good, bad, or " +
-      "&ldquo;it's fine, I guess.&rdquo; We can take it, and the next person reading " +
-      "the page genuinely needs to know.</p>" +
-      button(url, "Leave a review") +
-      '<p style="font-size:13px;color:#c9b8a8;">No code, no bribe, no strings -- we just want the ' +
-      "honest version. If something went wrong instead, hit reply and we'll make it right.</p>"
-  );
+  const bodyHtml =
+    emailP(
+      "You&#39;ve had it a little while now, so: tell us the truth. Good, bad, or &ldquo;it&#39;s fine, I guess.&rdquo; We can take it, and the next person reading the page genuinely needs to know."
+    ) +
+    renderEmailButton(url, "Leave a review") +
+    emailP(
+      "No code, no bribe, no strings — we just want the honest version. If something went wrong instead, hit reply and we&#39;ll make it right.",
+      { muted: true, margin: "0" }
+    );
+  const html = renderEmailShell({
+    preheader: `Tell us honestly how ${name} has been treating you.`,
+    heading: `How's the ${name} treating you?`,
+    bodyHtml
+  });
   const text =
     `How's the ${name} treating you?\n\n` +
-    'Tell us the truth -- good, bad, or "it\'s fine, I guess." We can take it, and the next ' +
+    'Tell us the truth — good, bad, or "it\'s fine, I guess." We can take it, and the next ' +
     "person reading the page needs to know.\n\n" +
     `${url}\n\n` +
     "No code, no bribe, no strings. If something went wrong instead, hit reply and we'll make it right.";
-  return { subject: `Quick one -- how's the ${name} treating you?`, html, text };
+  return { subject: `Quick one — how's the ${name} treating you?`, html, text };
 }
 
 /** Abandoned checkout: the Stripe-issued recovery URL, sent once. */
 export function recoveryEmail(recoveryUrl) {
-  const html = shell(
-    '<h1 style="color:#d69b5c;">You left something in your cart</h1>' +
-      "<p>No judgment -- checkout is a whole ordeal sometimes. Everything's still where you " +
-      "left it, and this link picks it right back up.</p>" +
-      button(recoveryUrl, "Finish checking out") +
-      '<p style="font-size:13px;color:#c9b8a8;">The link is good for 30 days. If you changed your ' +
-      "mind, that's allowed too -- nothing has been charged.</p>"
-  );
+  const bodyHtml =
+    emailP(
+      "No judgment — checkout is a whole ordeal sometimes. Everything&#39;s still where you left it, and this link picks it right back up."
+    ) +
+    renderEmailButton(recoveryUrl, "Finish checking out") +
+    emailP(
+      "This link is good for 30 days. If you changed your mind, that&#39;s allowed too — nothing has been charged.",
+      { muted: true, margin: "0" }
+    );
+  const html = renderEmailShell({
+    preheader: "Everything is still waiting in your cart whenever you're ready.",
+    heading: "You left something in your cart",
+    bodyHtml
+  });
   const text =
     "You left something in your cart.\n\n" +
-    "No judgment -- checkout is a whole ordeal sometimes. Everything's still where you left it:\n\n" +
+    "No judgment — checkout is a whole ordeal sometimes. Everything's still where you left it:\n\n" +
     `${recoveryUrl}\n\n` +
     "Good for 30 days. Nothing has been charged.";
   return { subject: "You left something in your cart", html, text };
@@ -390,38 +392,56 @@ export function recoveryEmail(recoveryUrl) {
 /** Birthday club: a single-use $5 code, on the day. */
 export function birthdayEmail(code, amountCents, siteOrigin) {
   const amount = (amountCents / 100).toFixed(2);
-  const html = shell(
-    '<h1 style="color:#d69b5c;">Happy birthday, y\'all</h1>' +
-      `<p>Here's $${escapeHtml(amount)} off, because you told us when to celebrate you and we ` +
-      "wrote it down.</p>" +
-      codeBlock(code, "One use, yours only, good for 30 days") +
-      button(`${siteOrigin}/shop.html`, "Go treat yourself") +
-      '<p style="font-size:13px;color:#c9b8a8;">Enter it at checkout in the box marked ' +
-      "&ldquo;Add promotion code&rdquo;.</p>"
-  );
+  const bodyHtml =
+    emailP(
+      `Here&#39;s <strong>$${escapeHtml(amount)} off</strong>, because you told us when to celebrate you and we wrote it down.`
+    ) +
+    renderCodeWell({
+      label: "Your birthday code",
+      value: code,
+      subline: "One use, yours only, good for 30 days."
+    }) +
+    renderEmailButton(`${siteOrigin}/shop.html`, "Go treat yourself") +
+    emailP("Enter it at checkout in the box marked &ldquo;Add promotion code&rdquo;.", {
+      muted: true,
+      margin: "0"
+    });
+  const html = renderEmailShell({
+    preheader: `Happy birthday — here is $${amount} off your next order.`,
+    heading: "Happy birthday, y'all",
+    bodyHtml
+  });
   const text =
     `Happy birthday, y'all.\n\nHere's $${amount} off: ${code}\n` +
     `One use, yours only, good for 30 days. Enter it at checkout.\n\n${siteOrigin}/shop.html`;
-  return { subject: `Happy birthday -- here's $${amount} on us`, html, text };
+  return { subject: `Happy birthday — here's $${amount} on us`, html, text };
 }
 
 /** Loyalty payout: the points turned into a code without anyone asking. */
 export function loyaltyRewardEmail(code, amountCents, pointsSpent, siteOrigin, pointsUrl) {
   const amount = (amountCents / 100).toFixed(2);
-  const html = shell(
-    '<h1 style="color:#d69b5c;">You just earned $' +
-      escapeHtml(amount) +
-      " off</h1>" +
-      `<p>That's ${escapeHtml(String(pointsSpent))} Alt-Points cashed in. No account to log into, ` +
-      "no balance to babysit -- we did it for you.</p>" +
-      codeBlock(code, "One use, yours only, good for 30 days") +
-      button(`${siteOrigin}/shop.html`, "Spend it") +
-      pointsLine(pointsUrl) +
-      '<p style="font-size:13px;color:#c9b8a8;">Points keep adding up from here; the next ' +
-      "code turns up on its own.</p>"
-  );
+  const bodyHtml =
+    emailP(
+      `That&#39;s ${escapeHtml(String(pointsSpent))} Alt-Points cashed in. No account to log into, no balance to babysit — we did it for you.`
+    ) +
+    renderCodeWell({
+      label: "Your reward code",
+      value: code,
+      subline: "One use, yours only, good for 30 days."
+    }) +
+    renderEmailButton(`${siteOrigin}/shop.html`, "Spend it") +
+    pointsLine(pointsUrl) +
+    emailP("Points keep adding up from here; the next code turns up on its own.", {
+      muted: true,
+      margin: "0"
+    });
+  const html = renderEmailShell({
+    preheader: `Your ${pointsSpent} Alt-Points turned into $${amount} off.`,
+    heading: `You just earned $${amount} off`,
+    bodyHtml
+  });
   const text =
-    `You just earned $${amount} off -- ${pointsSpent} Alt-Points cashed in.\n\n` +
+    `You just earned $${amount} off — ${pointsSpent} Alt-Points cashed in.\n\n` +
     `Code: ${code}\nOne use, yours only, good for 30 days.\n\n${siteOrigin}/shop.html\n` +
     pointsLineText(pointsUrl);
   return { subject: `Your Alt-Points just turned into $${amount} off`, html, text };
@@ -461,10 +481,10 @@ export async function sendMarketingEmail(env, db, message) {
   await rememberContact(db, await unsubscribeId(config.signingSecret, to), to);
 
   const footerHtml =
-    '<p style="font-size:12px;color:#8d7f72;margin-top:28px;">You are getting this because you ' +
-    "ordered from Y'allternative Living or asked us to write to you. " +
-    `Use the unsubscribe link in your mail app, or email <a style="color:#8d7f72;" href="mailto:${REPLY_TO}?subject=unsubscribe">${REPLY_TO}</a>, ` +
-    "and we will stop. Y'allternative Living, Landrum, SC.</p>";
+    '<p class="yl-muted" style="font-size:12px;line-height:1.6;color:#5b4d3d;margin:0;">You are getting this because you ' +
+    "ordered from Y&#39;allternative Living or asked us to write to you. " +
+    `Use the unsubscribe link in your mail app, or email <a class="yl-link" style="color:#7f4a13;text-decoration:underline;" href="mailto:${REPLY_TO}?subject=unsubscribe">${REPLY_TO}</a>, ` +
+    "and we will stop. Y&#39;allternative Living, Landrum, SC.</p>";
   const footerText =
     "\n\n---\nYou are getting this because you ordered from Y'allternative Living or asked us to " +
     `write to you. Use the unsubscribe link in your mail app, or email ${REPLY_TO}, and we will ` +
@@ -477,7 +497,7 @@ export async function sendMarketingEmail(env, db, message) {
       to,
       reply_to: REPLY_TO,
       subject: message.subject,
-      html: `${message.html}${footerHtml}`,
+      html: injectEmailFooter(message.html, footerHtml),
       text: `${message.text}${footerText}`,
       headers: {
         // RFC 8058 one-click: the mail client POSTs the URL below, which is

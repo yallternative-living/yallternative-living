@@ -379,7 +379,7 @@ assert(
 );
 assert(
   ritualHtml.includes(
-    "✦ Complete the Ritual: " + buildScript.escapeHtml(frankincenseProd.ritualTitle) + " ✦"
+    "Complete the Ritual: " + buildScript.escapeHtml(frankincenseProd.ritualTitle)
   ),
   "renderRitualSectionHtml contains formatted ritual title"
 );
@@ -560,9 +560,7 @@ assert(
   "renderModalRitualHtml produces compact modal ritual section"
 );
 assert(
-  modalRitualHtml.includes(
-    "✦ Complete the Ritual: " + mainJs.attrEsc(frankincenseProd.ritualTitle) + " ✦"
-  ),
+  modalRitualHtml.includes("Complete the Ritual: " + mainJs.attrEsc(frankincenseProd.ritualTitle)),
   "renderModalRitualHtml includes ritualTitle"
 );
 
@@ -585,7 +583,7 @@ const ritualFallbackHtml = mainJs.renderModalRitualHtml(customRitualProd, {
   get: (id) => validMap[id] || { id: "lavender-soak", name: "Lavender Soak", price: 16, stock: 5 }
 });
 assert(
-  ritualFallbackHtml.includes("✦ Complete the Ritual: Botanical Pairing ✦"),
+  ritualFallbackHtml.includes("Complete the Ritual: Botanical Pairing"),
   "renderModalRitualHtml falls back to ritualDefaults.title when ritualTitle is omitted"
 );
 assert(

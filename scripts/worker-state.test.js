@@ -2169,7 +2169,7 @@ async function testRestockRoute() {
       eq((await res.json()).success, true, "...and reports success");
     }
   );
-  eq(sent.to, "contact@yallternativeliving.com", "the alert goes to the shop's default address");
+  eq(sent.to, "shop@yallternativeliving.com", "the alert goes to the shop's default address");
   eq(sent.reply_to, "waiting@example.com", "the requester is the reply-to, never the From");
   assert(sent.html.includes("Miracle Balm"), "the product is named in the alert");
 
@@ -2222,7 +2222,10 @@ async function testRestockRoute() {
       );
     }
   );
-  assert(!sent.html.includes("<img"), "a product name from the client is HTML-escaped");
+  assert(
+    !sent.html.includes("<img src=x") && sent.html.includes("&lt;img src=x onerror=1&gt;"),
+    "a product name from the client is HTML-escaped"
+  );
 
   const noKey = await makeRouteEnv({ RESEND_API_KEY: undefined });
   const unavailable = await worker.fetch(

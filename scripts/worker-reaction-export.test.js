@@ -711,7 +711,7 @@ function parseCsvRow(line) {
       [{ RESTOCK_NOTIFY_EMAIL: "shop@example.com" }, "shop@example.com"],
       [{}, DEFAULT_EXPORT_EMAIL]
     ];
-    assert.equal(DEFAULT_EXPORT_EMAIL, "contact@yallternativeliving.com");
+    assert.equal(DEFAULT_EXPORT_EMAIL, "safety@yallternativeliving.com");
     for (const [vars, expected] of cases) {
       const env = await makeEnv(vars);
       await withMocks(async (calls) => {

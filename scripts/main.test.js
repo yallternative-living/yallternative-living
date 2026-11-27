@@ -2922,7 +2922,7 @@ const testProductMap = new Map([
 ]);
 const ritualModalHtml = main.renderModalRitualHtml(testProductWithoutRitualTitle, testProductMap);
 assert(
-  ritualModalHtml.includes("✦ Complete the Ritual: Botanical Pairing ✦"),
+  ritualModalHtml.includes("Complete the Ritual: Botanical Pairing"),
   "renderModalRitualHtml uses ritualDefaults.title fallback when ritualTitle is not set"
 );
 assert(

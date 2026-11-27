@@ -78,6 +78,13 @@
       form.style.display = "none";
     }
     clearStatus();
+    if (window.YLCart && typeof window.YLCart.applyPromoCode === "function") {
+      try {
+        window.YLCart.applyPromoCode(code);
+      } catch {
+        /* non-blocking */
+      }
+    }
   }
 
   /**
@@ -258,10 +265,7 @@
     /* Kit's confirmation redirect does not pass the address along, so we
        genuinely do not have it here -- say so, rather than looking like we
        forgot (live audit nit). */
-    showForm(
-      "Kit didn't pass your address along with the redirect, so pop it in once " +
-        "more and we'll make your code."
-    );
+    showForm("Enter the email you subscribed with and we'll generate your welcome code.");
   }
 
   var copyBtn = document.getElementById("welcomeCodeCopyBtn");

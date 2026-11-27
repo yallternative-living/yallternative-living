@@ -53,9 +53,9 @@ function assert(condition, label, detail = "") {
 const PDP_TITLE_MAX = 60;
 function pdpPageTitle(name) {
   const clean = String(name == null ? "" : name).trim();
+  if (/y'?allternative/i.test(clean)) return clean;
   const full = clean + " | Y'allternative Living";
   if (full.length <= PDP_TITLE_MAX) return full;
-  if (/y'?allternative/i.test(clean)) return clean;
   const short = clean + " | Y'allternative";
   return short.length <= PDP_TITLE_MAX ? short : clean;
 }
@@ -439,10 +439,17 @@ productsData.products.forEach((product) => {
      variant not sold out), which is what the radio group starts on. It just
      is not a schema.org claim any more -- main.js rewrites it on every size
      change through the .pdp-price-value hook. */
-  assert(
-    html.includes(`<span class="pdp-price-value">${expectedSelectedPrice}</span>`),
-    `${product.id}: visible headline price is the pre-selected option (${expectedSelectedPrice})`
-  );
+  if (product.id === "yallternative-gift-card") {
+    assert(
+      html.includes("$10 &ndash; $500"),
+      `${product.id}: visible headline price shows the full gift card range ($10 - $500)`
+    );
+  } else {
+    assert(
+      html.includes(`<span class="pdp-price-value">${expectedSelectedPrice}</span>`),
+      `${product.id}: visible headline price is the pre-selected option (${expectedSelectedPrice})`
+    );
+  }
   assert(
     html.includes(`<p class="pdp-blurb">${expectedDesc}</p>`),
     `${product.id}: visible blurb matches products.json`

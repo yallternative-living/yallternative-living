@@ -14,6 +14,7 @@ window.YL_EVENTS = {
       "name": "Greenville Punk Flea Market",
       "type": "Flea Market",
       "location": "Greenville, SC",
+      "zip": "29609",
       "venue": "Hejaz Event Center",
       "address": "119 Beverly Rd",
       "emoji": "🖤",
@@ -22,29 +23,15 @@ window.YL_EVENTS = {
   ],
   "past": [
     {
-      "id": "potions-pour-decisions-2026-11-06",
-      "date": "2026-11-06",
-      "endDate": "2026-11-06",
-      "dateLabel": "November 6, 2026 · Friday, 6:30pm",
-      "name": "Potions & Pour Decisions",
-      "location": "Landrum, SC",
-      "venue": "Landrum Depot",
-      "address": "211 N Trade Ave",
-      "zip": "29356",
-      "emoji": "🔮",
-      "note": "A Y'allternative After Dark Apothecary Night: a cozy, witchy evening of blending, sipping and snacking while you make your own little self-care potions and take them all home.",
-      "kind": "workshop"
-    },
-    {
       "id": "gothic-punk-night-market-2026-11-20",
       "date": "2026-11-20",
       "dateLabel": "November 20, 2026 · Friday, 6:30pm–9pm",
       "name": "Gothic Punk Night Market",
       "type": "Night Market",
       "location": "Charlotte, NC",
+      "zip": "28206",
       "venue": "NoDa Brewing Company",
       "address": "150 W 32nd St",
-      "zip": "28206",
       "emoji": "🦇",
       "note": "Friday night gothic & punk market at NoDa Brewing Company."
     },
@@ -60,6 +47,20 @@ window.YL_EVENTS = {
       "address": "2415 Old Buncombe Rd",
       "emoji": "🧚",
       "note": "Saturday market at Papermoon Studios in Greenville."
+    },
+    {
+      "id": "potions-pour-decisions-2026-11-06",
+      "date": "2026-11-06",
+      "endDate": "2026-11-06",
+      "dateLabel": "November 6, 2026 · Friday, 6:30pm",
+      "name": "Potions & Pour Decisions",
+      "type": "Workshop",
+      "location": "Landrum, SC",
+      "zip": "29356",
+      "venue": "Landrum Depot",
+      "address": "211 N Trade Ave",
+      "emoji": "🔮",
+      "note": "A Y'allternative After Dark Apothecary Night: a cozy, witchy evening of blending, sipping and snacking while you make your own little self-care potions and take them all home."
     },
     {
       "id": "foothills-fantasy-festival-2026-10-24",

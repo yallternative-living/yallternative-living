@@ -845,7 +845,7 @@
         e.preventDefault();
         showFormFallback(
           form,
-          "Our newsletter isn't connected yet -- you haven't been subscribed. Email us to be added: ",
+          "Our newsletter isn't connected yet, so you haven't been subscribed. Email us to be added: ",
           "hello@yallternativeliving.com"
         );
         return;
@@ -894,7 +894,7 @@
           restoreButton();
           showFormFallback(
             form,
-            "That didn't go through -- you haven't been subscribed. Email us and we'll add you: ",
+            "That didn't go through, so you haven't been subscribed. Email us and we'll add you: ",
             "hello@yallternativeliving.com"
           );
         });
@@ -1029,7 +1029,7 @@
         e.preventDefault();
         showFormFallback(
           form,
-          "Review submissions aren't connected yet -- this wasn't sent. Please email your review to ",
+          "Review submissions aren't connected yet, so this wasn't sent. Please email your review to ",
           "shop@yallternativeliving.com"
         );
         return;
@@ -1106,8 +1106,12 @@
       existing.setAttribute("role", "alert");
       form.appendChild(existing);
     }
-    existing.textContent = message;
+    var msgText = String(message || "");
+    existing.textContent = msgText;
     if (email) {
+      if (msgText && !/\s$/.test(msgText)) {
+        existing.appendChild(document.createTextNode(" Need help? Email "));
+      }
       var a = document.createElement("a");
       a.href = "mailto:" + email;
       a.textContent = email;
@@ -1133,7 +1137,7 @@
         e.preventDefault();
         showFormFallback(
           form,
-          "This form isn't connected yet -- your message wasn't sent. Please email us directly at ",
+          "This form isn't connected yet, so your message wasn't sent. Please email us directly at ",
           "hello@yallternativeliving.com"
         );
         return;
@@ -3078,7 +3082,7 @@
 
       card.innerHTML =
         '<div class="custom-box-head">' +
-        '<span class="eyebrow custom-box-badge">✦ BUILD YOUR OWN BOX ✦</span>' +
+        '<span class="eyebrow custom-box-badge">Build Your Own Box</span>' +
         '<h2 id="customBoxHeading">Pick &amp; Mix Your Box</h2>' +
         '<p class="muted">Choose any ' +
         minItems +
@@ -3125,7 +3129,7 @@
                     width: 48,
                     height: 48
                   })
-                : '<div class="custom-box-option-img-placeholder"><svg class="yl-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m12 3-1.912 5.813a2 2 0 0 1-1.275 1.275L3 12l5.813 1.912a2 2 0 0 1 1.275 1.275L12 21l1.912-5.813a2 2 0 0 1 1.275-1.275L21 12l-5.813-1.912a2 2 0 0 1-1.275-1.275L12 3Z"></path></svg></div>') +
+                : '<div class="custom-box-option-img-placeholder" aria-hidden="true"></div>') +
               "</div>" +
               '<div class="custom-box-option-body">' +
               '<span class="custom-box-option-name">' +
@@ -4618,21 +4622,6 @@
   function cardHTML(p, opts) {
     opts = opts || {};
     var loyalty = getLoyaltyConfig();
-    /* 0 means the owner switched free shipping off in the CMS ("Set to 0 to
-       disable"), which the announcement bar and the checkout Worker both
-       honour -- so the card must drop the promise rather than fall back to
-       the default and advertise a tier Stripe will no longer give. Only a
-       missing/non-numeric value falls back. */
-    var rawFreeShip =
-      window.YL_PRODUCTS && window.YL_PRODUCTS.shop
-        ? window.YL_PRODUCTS.shop.freeShippingThreshold
-        : undefined;
-    var freeShipThreshold =
-      rawFreeShip === null || rawFreeShip === undefined || rawFreeShip === ""
-        ? 40
-        : isFinite(Number(rawFreeShip))
-          ? Number(rawFreeShip)
-          : 40;
     var pointsBadgeHTML = loyalty.enabled
       ? '<div style="text-align: center; margin-bottom: 8px;"><span class="alt-points-badge">' +
         attrEsc(loyalty.emoji) +
@@ -4717,11 +4706,6 @@
           " (Mix &amp; Match)</p>"
         );
       })() +
-      (p.id !== "yallternative-gift-card" && freeShipThreshold > 0
-        ? '<p style="font-size: 0.72rem; color: var(--whiskey); margin: 0 0 6px 0; text-align: center; font-weight: 600;">Free shipping at ' +
-          formatMoney(freeShipThreshold) +
-          "</p>"
-        : "") +
       getDispatchBadgeHTML(p) +
       pointsBadgeHTML +
       '<div class="card-foot-row">' +
@@ -7842,7 +7826,6 @@
       //      hypernym bonus is the only way these queries reach every
       //      vegan-tagged product) ----
       vegan: [
-        "sleep-salve",
         "shimmer-oil",
         "hand-scrub",
         "lavender-soak",
@@ -7854,6 +7837,7 @@
         "bath-tea",
         "porch-sweep-spray"
       ],
+      woodsy: ["frankincense-salve", "beard-salve"],
       // ---- gifting ----
       gift: ["yallternative-gift-card"],
       voucher: ["yallternative-gift-card"],
@@ -8127,7 +8111,7 @@
             countEl.textContent =
               "No gift sets match" +
               (q && !medical ? ' "' + state.query.trim() + '"' : " that search") +
-              " -- try a different filter or clear the search.";
+              " — try a different filter or clear the search.";
           } else {
             countEl.textContent =
               "Showing " +
@@ -9019,7 +9003,7 @@
       /* "or more", not "over": workers/checkout.js waives shipping at
          >= the threshold, so a cart of exactly $40.00 ships free while the
          old wording left that case undefined (audit C, finding L11). */
-      message = "✦ Free shipping on orders of " + formatMoney(threshold) + " or more ✦";
+      message = "Free shipping on orders of " + formatMoney(threshold) + " or more";
     }
 
     if (!message && !seasonalActive) return;
@@ -10222,23 +10206,24 @@
           }
         }
         if (bannerContainer) {
-          var happeningCatHtml = nextEvt.emoji
-            ? '<span aria-hidden="true" style="margin-right: 4px;">' +
-              attrEsc(nextEvt.emoji) +
-              "</span>Happening Now"
-            : "Happening Now";
+          var liveSub =
+            (nextKindWord === "workshop" ? "Workshop" : "Pop-up") +
+            " in progress today!" +
+            (nextEvt.venue || nextEvt.location
+              ? " " +
+                [nextEvt.venue, nextEvt.location].filter(Boolean).join(", ") +
+                (nextEvt.dateLabel ? " (" + nextEvt.dateLabel + ")" : "")
+              : "");
           bannerContainer.innerHTML =
             '<div class="countdown-card" style="' +
             countdownCardStyle +
-            '"><span class="card-cat" style="color: var(--whiskey); font-size: 0.75rem; text-transform: uppercase; letter-spacing: 0.1em; font-weight: 700;">' +
-            happeningCatHtml +
-            "</span>" +
-            '<h3 style="margin: 0.4rem 0 0.6rem; font-family: var(--font-heading);">' +
+            '"><span class="card-cat" style="color: var(--whiskey); font-size: 0.75rem; text-transform: uppercase; letter-spacing: 0.1em; font-weight: 700;">Happening Now</span>' +
+            '<p class="countdown-card-title" style="margin: 0.4rem 0 0.6rem; font-family: var(--font-heading);">' +
             attrEsc(nextEvt.name) +
-            "</h3>" +
+            "</p>" +
             '<p style="margin: 0;">' +
-            (nextKindWord === "workshop" ? "Workshop" : "Pop-up") +
-            " in progress today!</p></div>";
+            attrEsc(liveSub) +
+            "</p></div>";
         }
         updateAnnouncementCrowding();
         return;
@@ -10745,57 +10730,29 @@
       });
       var match = scored[0] ? scored[0].item : allItems[0];
 
-      // Formulate Rationale
-      var vibeVal = (quizSection.querySelector('input[name="quiz-vibe"]:checked') || {}).value;
-      var needVal = (quizSection.querySelector('input[name="quiz-need"]:checked') || {}).value;
-      var intentVal = (quizSection.querySelector('input[name="quiz-intent"]:checked') || {}).value;
-
-      var rationale = "";
-      if (vibeVal && needVal && intentVal) {
-        rationale =
-          "Prescribed based on your choice of " +
-          vibeVal.replace(/-/g, " ") +
-          " vibes, " +
-          needVal.replace(/-/g, " ") +
-          " focus, and " +
-          intentVal.replace(/-/g, " ") +
-          " intent.";
-      } else {
-        var selectedLabels = [];
-        if (Array.isArray(quizQuestions) && quizQuestions.length > 0) {
-          quizQuestions.forEach(function (q, qIdx) {
-            var param = quizParamName(q, qIdx);
-            var checked = quizSection.querySelector(
-              'input[name="' + cssAttrEsc(param) + '"]:checked'
-            );
-            var val = checked
-              ? checked.value
-              : q.options && q.options[0]
-                ? q.options[0].value
-                : null;
-            var opt =
-              q.options &&
-              q.options.find(function (o) {
-                return o.value === val;
-              });
-            if (opt && opt.label) {
-              selectedLabels.push(opt.label);
-            }
-          });
-        }
-        if (selectedLabels.length > 0) {
-          rationale = "Prescribed based on your selection: " + selectedLabels.join(", ") + ".";
-        } else {
-          rationale =
-            "Prescribed based on your choice of " +
-            (vibeVal || "gothic-calm").replace(/-/g, " ") +
-            " vibes, " +
-            (needVal || "hydration").replace(/-/g, " ") +
-            " focus, and " +
-            (intentVal || "treat-myself").replace(/-/g, " ") +
-            " intent.";
-        }
+      // Build human-readable rationale from actual option labels (never raw slugs).
+      var selectedLabels = [];
+      if (Array.isArray(quizQuestions) && quizQuestions.length > 0) {
+        quizQuestions.forEach(function (q, qIdx) {
+          var param = quizParamName(q, qIdx);
+          var checked = quizSection.querySelector(
+            'input[name="' + cssAttrEsc(param) + '"]:checked'
+          );
+          var val = checked ? checked.value : q.options && q.options[0] ? q.options[0].value : null;
+          var opt =
+            q.options &&
+            q.options.find(function (o) {
+              return o.value === val;
+            });
+          if (opt && opt.label) {
+            selectedLabels.push(opt.label);
+          }
+        });
       }
+      var rationale =
+        selectedLabels.length > 0
+          ? "Picked for your answers: " + selectedLabels.join(" / ") + "."
+          : "Picked based on your answers.";
 
       var pMap = getProductMap();
       var firstBundleProduct =
@@ -10842,9 +10799,60 @@
       }
 
       if (results) {
+        var isGiftCardMatch = match.id === "yallternative-gift-card";
+        var bundleVariantMembers =
+          match.isBundle && Array.isArray(match.productIds)
+            ? match.productIds.filter(function (pid) {
+                var mp = pMap.get(pid);
+                return (
+                  mp &&
+                  mp.variants &&
+                  Array.isArray(mp.variants.options) &&
+                  mp.variants.options.length > 1
+                );
+              })
+            : [];
+        var recCtaHtml = isGiftCardMatch
+          ? '  <a class="btn btn-primary btn-block" href="' +
+            attrEsc(rootAbsLink("shop.html#gift-cards")) +
+            '">Choose Gift Card Amount</a>'
+          : bundleVariantMembers.length
+            ? '  <a class="btn btn-primary btn-block" href="' +
+              attrEsc(rootAbsLink("shop.html#gift-sets")) +
+              '">Choose Options &amp; Add (' +
+              formatMoney(recPrice) +
+              ")</a>"
+            : '  <button type="button" class="btn btn-primary btn-block yl-add-item"' +
+              '    data-item-id="' +
+              attrEsc(match.isBundle ? "bundle-" + match.id : match.id) +
+              '"' +
+              '    data-item-name="' +
+              attrEsc(match.name) +
+              '"' +
+              '    data-item-price="' +
+              recPrice.toFixed(2) +
+              '"' +
+              '    data-item-image="' +
+              attrEsc(itemImage) +
+              '"' +
+              '    data-item-description="' +
+              attrEsc(match.blurb || "") +
+              '"' +
+              (typeof match.stock === "number" && match.stock > 0
+                ? '    data-item-max-quantity="' + match.stock + '"'
+                : "") +
+              quizVariantAttrs(match) +
+              ' data-i18n-tpl="tpl.addRecommendation" data-i18n-vars="' +
+              i18nVarsAttr({ price: formatMoney(recPrice) }) +
+              '">' +
+              "    Add Recommendation to Cart (" +
+              formatMoney(recPrice) +
+              ")" +
+              "  </button>";
+
         results.innerHTML =
-          '<div class="card quiz-recommended-card reveal" style="max-width: 540px; margin: 0 auto; padding: 1.5rem; text-align: center; border: 2px solid var(--whiskey); background: var(--ink-3); color: var(--paper); border-radius: var(--radius-md);">' +
-          '  <span class="card-cat" style="color: var(--whiskey); font-size: 0.75rem; text-transform: uppercase; letter-spacing: 0.12em; font-weight: 700;"><svg class="yl-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m12 3-1.912 5.813a2 2 0 0 1-1.275 1.275L3 12l5.813 1.912a2 2 0 0 1 1.275 1.275L12 21l1.912-5.813a2 2 0 0 1 1.275-1.275L21 12l-5.813-1.912a2 2 0 0 1-1.275-1.275L12 3Z"></path></svg> Your Apothecary Match</span>' +
+          '<div class="card quiz-recommended-card reveal" style="max-width: 540px; margin: 0 auto; padding: 1.5rem; text-align: center; border: 1px solid var(--whiskey); background: var(--ink-3); color: var(--paper); border-radius: var(--radius-md);">' +
+          '  <span class="card-cat" style="color: var(--whiskey); font-size: 0.75rem; text-transform: uppercase; letter-spacing: 0.12em; font-weight: 700;">Your Apothecary Match</span>' +
           '  <h3 style="font-family: var(--font-heading); margin: 0.5rem 0;">' +
           (match.isBundle
             ? attrEsc(match.name)
@@ -10866,34 +10874,7 @@
           attrEsc(rationale) +
           "</p>" +
           quizPointsBadgeHTML +
-          '  <button type="button" class="btn btn-primary btn-block yl-add-item"' +
-          '    data-item-id="' +
-          attrEsc(match.isBundle ? "bundle-" + match.id : match.id) +
-          '"' +
-          '    data-item-name="' +
-          attrEsc(match.name) +
-          '"' +
-          '    data-item-price="' +
-          recPrice.toFixed(2) +
-          '"' +
-          '    data-item-image="' +
-          attrEsc(itemImage) +
-          '"' +
-          '    data-item-description="' +
-          attrEsc(match.blurb || "") +
-          '"' +
-          quizVariantAttrs(match) +
-          /* The price varies per quiz match, so no single English phrase
-             matches every result's version of this button -- tpl.
-             addRecommendation fills it in (see translator.js's file
-             header). */
-          ' data-i18n-tpl="tpl.addRecommendation" data-i18n-vars="' +
-          i18nVarsAttr({ price: formatMoney(recPrice) }) +
-          '">' +
-          "    Add Recommendation to Cart (" +
-          formatMoney(recPrice) +
-          ")" +
-          "  </button>" +
+          recCtaHtml +
           '  <button type="button" class="btn btn-link btn-sm" id="quizRetakeBtn" style="margin-top: 1rem; color: var(--paper-muted);">Take Quiz Again</button>' +
           "</div>";
 
@@ -11932,9 +11913,6 @@
           } else if (!soldOut) {
             var bundleMembers = searchBundleMembers(prod);
             if (bundleMembers.length) {
-              /* A gift set with a size/scent to pick gets the same trigger +
-                 picker pattern as a variant product, so "+ Add" can never
-                 drop an unspecified set straight into the cart. */
               var bundlePickerId = "search-variant-picker-" + attrEsc(prod.id);
               html +=
                 '    <button type="button" class="btn btn-primary btn-sm search-add-btn search-variant-trigger"' +
@@ -11964,6 +11942,10 @@
                 "+ Add</button>";
               html += renderVariantChipsHtml(prod);
             } else {
+              var maxStockAttr =
+                typeof prod.stock === "number" && prod.stock > 0
+                  ? ' data-item-max-quantity="' + prod.stock + '"'
+                  : "";
               html +=
                 '    <button type="button" class="btn btn-primary btn-sm yl-add-item search-add-btn"' +
                 ' data-item-id="' +
@@ -11983,7 +11965,9 @@
                 '"' +
                 ' data-item-url="' +
                 attrEsc(prod.url || "") +
-                '">' +
+                '"' +
+                maxStockAttr +
+                ">" +
                 "+ Add</button>";
             }
           }
@@ -13215,17 +13199,13 @@
     return (
       '<div class="pdp-ritual-section pdp-ritual-compact" id="modalRitualSection">' +
       '<div class="pdp-ritual-header">' +
-      '<span class="eyebrow">✦ COMPLETE THE RITUAL ✦</span>' +
+      '<span class="eyebrow">Complete the Ritual</span>' +
       '<h4 class="pdp-ritual-title" data-i18n-tpl="tpl.completeTheRitual" data-i18n-vars="' +
       i18nVarsAttr({ ritual: title }) +
-      '">✦ Complete the Ritual: ' +
+      '">Complete the Ritual: ' +
       attrEsc(title) +
-      " ✦</h4>" +
-      (defaultSubtitle
-        ? '<p class="pdp-ritual-sub" style="font-size:0.82rem; margin: 0.2rem 0 0.5rem; color: var(--paper-dim);">' +
-          attrEsc(defaultSubtitle) +
-          "</p>"
-        : "") +
+      "</h4>" +
+      (defaultSubtitle ? '<p class="pdp-ritual-sub">' + attrEsc(defaultSubtitle) + "</p>" : "") +
       "</div>" +
       '<div class="pdp-ritual-card">' +
       '<div class="pdp-ritual-items-grid">' +
@@ -13233,7 +13213,7 @@
       "</div>" +
       '<div class="pdp-ritual-footer">' +
       '<div class="pdp-ritual-total-wrap">' +
-      '<span class="pdp-ritual-total-label">Bundle:</span>' +
+      '<span class="pdp-ritual-total-label">Selected Total:</span>' +
       '<span class="pdp-ritual-total-price">' +
       formatMoney(total) +
       "</span>" +
@@ -13273,6 +13253,9 @@
       category: product.category,
       qty: 1
     };
+    if (typeof product.stock === "number" && product.stock > 0) {
+      line.maxQty = product.stock;
+    }
     var variants = product.variants;
     if (!variants || !Array.isArray(variants.options) || !variants.options.length) return line;
     var chosen = null;
@@ -13296,7 +13279,9 @@
     line.variantName = variants.name || "Option";
     line.variantLabel = chosen.label;
     line.variantDelta = delta;
-    line.price = product.price + delta;
+    /* Keep base product.price because cart.js computes unitPrice as
+       item.price + item.variantDelta; adding delta here would double-apply it. */
+    line.price = product.price;
     return line;
   }
 

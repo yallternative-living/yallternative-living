@@ -470,7 +470,7 @@ through which a consumer can report an adverse event; this is it.
 | Thing               | Where it goes                                                                                                                         |
 | ------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
 | The report          | one row in the D1 table `adverse_events` (schema version 3), kept at least three years. **Needs `STATE_DB`; answers 503 without it.** |
-| The owner's copy    | Resend, to `SAFETY_REPORT_EMAIL` -> `RESTOCK_NOTIFY_EMAIL` -> `contact@yallternativeliving.com`.                                      |
+| The owner's copy    | Resend, to `SAFETY_REPORT_EMAIL` -> `RESTOCK_NOTIFY_EMAIL` -> `safety@yallternativeliving.com`.                                      |
 | The reporter's copy | Resend, an acknowledgement carrying the reference only.                                                                               |
 
 - `serious` is computed on the server from the outcome checkboxes, never taken
@@ -522,7 +522,7 @@ and the codes are what customers actually type.
 | `LOYALTY_REDEEM_THRESHOLD`  | `100`                                                                        | Points that trigger an automatic payout.                                                                                                                                                                  |
 | `LOYALTY_REWARD_CENTS`      | `500`                                                                        | What a payout is worth. Must match the coupon's own amount.                                                                                                                                               |
 | `RETENTION_FROM_EMAIL`      | falls back to `GIFT_CARD_FROM_EMAIL`                                         | Verified Resend sender for the retention sends.                                                                                                                                                           |
-| `SAFETY_REPORT_EMAIL`       | falls back to `RESTOCK_NOTIFY_EMAIL`, then `contact@yallternativeliving.com` | Where MoCRA reaction reports are emailed.                                                                                                                                                                 |
+| `SAFETY_REPORT_EMAIL`       | falls back to `RESTOCK_NOTIFY_EMAIL`, then `safety@yallternativeliving.com` | Where MoCRA reaction reports are emailed.                                                                                                                                                                 |
 | `UMAMI_WEBSITE_ID`          | set (same value as the CMS)                                                  | The Umami website the webhook books each paid order's revenue against ("Order Paid", `routes/analytics.js`). Unset -> the webhook logs once and books nothing; the site's own page views are unaffected. |
 
 `UMAMI_WEBSITE_ID` is the one var that is deliberately duplicated from the site
@@ -632,7 +632,7 @@ have no variants, gets nothing.
 
 | Var                       | Default                                                                      | What it does                                                    |
 | ------------------------- | ---------------------------------------------------------------------------- | --------------------------------------------------------------- |
-| `ORDER_NOTIFY_EMAIL`      | falls back to `RESTOCK_NOTIFY_EMAIL`, then `contact@yallternativeliving.com` | Where the per-order copy, the digest and the gift-note link go. |
+| `ORDER_NOTIFY_EMAIL`      | falls back to `RESTOCK_NOTIFY_EMAIL`, then `orders@yallternativeliving.com` | Where the per-order copy, the digest and the gift-note link go. |
 | `ORDER_DIGEST_WHEN_EMPTY` | unset                                                                        | `"true"` sends the digest on days with no orders too.           |
 
 Both read `assets/data/products.json` for names, a bundle's `productIds` and a
@@ -666,7 +666,7 @@ America/New_York, job `low-stock`). One email to the owner listing every
 product whose `stock` is at or under `site.automations.lowStockThreshold`
 (default 3), with how many shoppers are waiting on a restock alert for each.
 Nothing low means no email. Goes to `ORDER_NOTIFY_EMAIL`, then
-`RESTOCK_NOTIFY_EMAIL`, then `contact@yallternativeliving.com`. Off when
+`RESTOCK_NOTIFY_EMAIL`, then `shop@yallternativeliving.com`. Off when
 `site.enableLowStockAlerts` is `false`.
 
 **Market reminders** (`routes/market-alerts.js`, once a day at
@@ -705,7 +705,7 @@ goes through `sendEmail` with no unsubscribe link and no suppression check,
 keyed `reaction-export-<YYYY-MM>` at Resend. A refused send re-opens the month
 so the next tick retries, and the key means the file is never delivered twice.
 Nothing is deleted, exporting is not archiving. Goes to `SAFETY_REPORT_EMAIL`,
-then `RESTOCK_NOTIFY_EMAIL`, then `contact@yallternativeliving.com`. Off when
+then `RESTOCK_NOTIFY_EMAIL`, then `safety@yallternativeliving.com`. Off when
 `site.enableReactionExport` is `false`.
 
 | Setting, var or table                                                                               | Read by                          | What it does                                                                          |
@@ -760,7 +760,7 @@ Design points, all enforced by `scripts/worker-alerts.test.js`:
   four characters.
 - Recipient: `site.alertEmail` in content.json (the CMS field "Emails to
   me · Where shop alerts go"), falling back to `ORDER_NOTIFY_EMAIL` ->
-  `RESTOCK_NOTIFY_EMAIL` -> `contact@yallternativeliving.com`. The site read
+  `RESTOCK_NOTIFY_EMAIL` -> `hello@yallternativeliving.com`. The site read
   uses `state/site-data.js`, so an unreachable content.json falls back to the
   env ladder rather than dropping the alert.
 
@@ -878,8 +878,8 @@ npx wrangler secret put SQUARE_ACCESS_TOKEN           # from 2g -- reads orders,
 ```
 
 Optional vars: `RESTOCK_NOTIFY_EMAIL` (where restock alerts go; defaults to
-`contact@yallternativeliving.com`), `SAFETY_REPORT_EMAIL` (where MoCRA reaction
-reports go; falls back to `RESTOCK_NOTIFY_EMAIL`, then the same default),
+`shop@yallternativeliving.com`), `SAFETY_REPORT_EMAIL` (where MoCRA reaction
+reports go; falls back to `RESTOCK_NOTIFY_EMAIL`, then `safety@yallternativeliving.com`),
 `GIFT_CARD_FROM_EMAIL` and `RETENTION_FROM_EMAIL` (different verified Resend
 senders), plus the retention vars in step 2b (`STRIPE_*_COUPON_ID`,
 `LOYALTY_REDEEM_THRESHOLD`, `LOYALTY_REWARD_CENTS`).

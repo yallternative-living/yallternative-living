@@ -47,16 +47,14 @@
      count anything. Checkout is same-origin too (assets/js/cart.js posts to
      /api/checkout). Leave the marker; build-site-data.js owns what goes in it. -->
 <!--YL:site.umamiPreconnect--><!--/YL:site.umamiPreconnect-->
-<link rel="stylesheet" href="assets/css/styles.css?v=2.0">
-<link rel="stylesheet" href="assets/css/cart.css">
-
-<!-- Preload the hero photo (this page's LCP element) so the browser
-     starts fetching it immediately instead of discovering it only
-     after parsing down to the <picture> tag in the body. -->
-<link rel="preload" as="image" type="image/avif"
+<!-- Preload the hero photo (this page's LCP element) ahead of stylesheets
+     so the browser fetches it immediately at high priority. -->
+<link rel="preload" as="image" type="image/avif" fetchpriority="high"
       href="assets/img/hero-apothecary.avif"
       imagesrcset="assets/img/hero-apothecary-480.avif 480w, assets/img/hero-apothecary-800.avif 800w, assets/img/hero-apothecary.avif 1200w"
       imagesizes="(max-width: 900px) 90vw, 44vw">
+<link rel="stylesheet" href="assets/css/styles.css?v=2.0">
+<link rel="stylesheet" href="assets/css/cart.css">
 
 <script>
   // No-flash theme init: runs before paint, before main.js.
@@ -185,18 +183,15 @@
      a per-second countdown. -->
 <div class="announcement-bar" id="yl-countdown-ticker" role="region" aria-label="Site announcements">
   <span class="announcement-content" id="heroAnnouncementContent">
-    <span class="ticker-badge"><svg class="yl-icon" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"></polygon></svg> NEXT POP-UP:</span>
-    <span class="ticker-timer" id="heroCountdownTimer">
-      <span id="yl-countdown-days">0</span> Days, 
-      <span id="yl-countdown-hours">00</span> Hours until <span id="heroEventDetails">our next pop-up</span>
-    </span>
+    <span class="ticker-badge">NEXT POP-UP:</span>
+    <span class="ticker-timer" id="heroCountdownTimer"><a href="events.html" style="color: inherit; text-decoration: underline;">See upcoming markets &amp; pop-ups</a></span>
   </span>
 </div>
 <header class="site-header">
   <nav class="nav" aria-label="Main Navigation">
     <a class="brand" href="index.html" aria-label="Y&#39;allternative Living home">
-      <picture><source type="image/avif" srcset="/assets/img/logo-48.avif 48w, /assets/img/logo-96.avif 96w, /assets/img/logo-144.avif 144w, /assets/img/logo-192.avif 192w" sizes="48px"><source type="image/webp" srcset="/assets/img/logo-48.webp 48w, /assets/img/logo-96.webp 96w, /assets/img/logo-144.webp 144w, /assets/img/logo-192.webp 192w" sizes="48px"><img src="/assets/img/logo.png" alt="Y&#39;allternative Living icon" width="48" height="48" decoding="async" class="logo-desktop" sizes="48px"></picture>
-      <picture><source type="image/avif" srcset="/assets/img/logo-48.avif 48w, /assets/img/logo-96.avif 96w, /assets/img/logo-144.avif 144w, /assets/img/logo-192.avif 192w" sizes="48px"><source type="image/webp" srcset="/assets/img/logo-48.webp 48w, /assets/img/logo-96.webp 96w, /assets/img/logo-144.webp 144w, /assets/img/logo-192.webp 192w" sizes="48px"><img src="/assets/img/logo.png" alt="Y&#39;allternative Living logo" width="48" height="48" decoding="async" class="logo-mobile" sizes="48px"></picture>
+      <picture><source type="image/avif" srcset="/assets/img/logo-48.avif 48w, /assets/img/logo-96.avif 96w, /assets/img/logo-144.avif 144w, /assets/img/logo-192.avif 192w" sizes="48px"><source type="image/webp" srcset="/assets/img/logo-48.webp 48w, /assets/img/logo-96.webp 96w, /assets/img/logo-144.webp 144w, /assets/img/logo-192.webp 192w" sizes="48px"><img src="/assets/img/logo.png" alt="Y&#39;allternative Living icon" width="48" height="48" decoding="async" class="logo-desktop"></picture>
+      <picture><source type="image/avif" srcset="/assets/img/logo-48.avif 48w, /assets/img/logo-96.avif 96w, /assets/img/logo-144.avif 144w, /assets/img/logo-192.avif 192w" sizes="48px"><source type="image/webp" srcset="/assets/img/logo-48.webp 48w, /assets/img/logo-96.webp 96w, /assets/img/logo-144.webp 144w, /assets/img/logo-192.webp 192w" sizes="48px"><img src="/assets/img/logo.png" alt="Y&#39;allternative Living logo" width="48" height="48" decoding="async" class="logo-mobile"></picture>
       <span class="brand-word">Y'allternative <small>Living</small></span>
     </a>
     <ul class="nav-links" id="navLinks">
@@ -348,8 +343,8 @@
       <div class="img-frame reveal">
         <!--YL:home.featureImage-->
           <picture>
-            <source type="image/avif" srcset="assets/img/shea-butter-480.avif 480w, assets/img/shea-butter-800.avif 800w, assets/img/shea-butter.avif 1400w">
-            <source type="image/webp" srcset="assets/img/shea-butter-480.webp 480w, assets/img/shea-butter-800.webp 800w, assets/img/shea-butter.webp 1400w">
+            <source type="image/avif" srcset="assets/img/shea-butter-480.avif 480w, assets/img/shea-butter-800.avif 800w, assets/img/shea-butter.avif 1400w" sizes="(max-width: 900px) 92vw, 46vw">
+            <source type="image/webp" srcset="assets/img/shea-butter-480.webp 480w, assets/img/shea-butter-800.webp 800w, assets/img/shea-butter.webp 1400w" sizes="(max-width: 900px) 92vw, 46vw">
             <img src="assets/img/shea-butter.jpg" alt="Handmade shea butter body care from Y'allternative Living" width="600" height="400" loading="lazy" decoding="async">
           </picture>
           <!--/YL:home.featureImage-->
@@ -390,6 +385,9 @@
         </div>
       </div>
       <!--/YL:home.testimonials-->
+      <div style="text-align: center; margin-top: 28px;">
+        <a class="btn btn-ghost" href="reviews.html">Read All Customer Reviews →</a>
+      </div>
     </div>
   </section>
 
@@ -416,7 +414,10 @@
       <span class="eyebrow"><!--YL:home.findUs.eyebrow-->Find Us In Person<!--/YL:home.findUs.eyebrow--></span>
       <h2><!--YL:home.findUs.title-->We Pop Up In The Wild<!--/YL:home.findUs.title--></h2>
       <p class="lede"><!--YL:home.findUs.text-->Farmers markets, Pride events, and everywhere else folks need a little glitter and grit. We keep our folding table moving through the season. Follow along on Instagram and TikTok @yallternativeliving for the schedule so you can shop in person.<!--/YL:home.findUs.text--></p>
-      <a class="btn btn-primary" href="https://www.instagram.com/yallternativeliving" target="_blank" rel="noopener noreferrer">Follow Along<span class="sr-only"> (opens in new tab)</span></a>
+      <div class="btn-row" style="justify-content: center;">
+        <a class="btn btn-primary" href="events.html">See Upcoming Markets</a>
+        <a class="btn btn-outline" href="https://www.instagram.com/yallternativeliving" target="_blank" rel="noopener noreferrer">Follow Along<span class="sr-only"> (opens in new tab)</span></a>
+      </div>
     </div>
   </section>
 
@@ -427,7 +428,7 @@
       <div class="footer-brand">
         <div class="brand">
 <!--YL:site.logoDesktop-->
-          <picture><source type="image/avif" srcset="/assets/img/logo-48.avif 48w, /assets/img/logo-96.avif 96w, /assets/img/logo-144.avif 144w, /assets/img/logo-192.avif 192w" sizes="48px"><source type="image/webp" srcset="/assets/img/logo-48.webp 48w, /assets/img/logo-96.webp 96w, /assets/img/logo-144.webp 144w, /assets/img/logo-192.webp 192w" sizes="48px"><img src="/assets/img/logo.png" alt="Y&#39;allternative Living icon" width="48" height="48" loading="lazy" decoding="async" class="logo-desktop" sizes="48px"></picture>
+          <picture><source type="image/avif" srcset="/assets/img/logo-48.avif 48w, /assets/img/logo-96.avif 96w, /assets/img/logo-144.avif 144w, /assets/img/logo-192.avif 192w" sizes="48px"><source type="image/webp" srcset="/assets/img/logo-48.webp 48w, /assets/img/logo-96.webp 96w, /assets/img/logo-144.webp 144w, /assets/img/logo-192.webp 192w" sizes="48px"><img src="/assets/img/logo.png" alt="Y&#39;allternative Living icon" width="48" height="48" loading="lazy" decoding="async" class="logo-desktop"></picture>
 <!--/YL:site.logoDesktop-->
           <span class="brand-word">Y'allternative <small>Living</small></span>
         </div>
@@ -439,10 +440,12 @@
           <li><a href="/index.html">Home</a></li>
           <li><a href="/shop.html">Shop All</a></li>
           <li><a href="/events.html">Events &amp; Fairs</a></li>
+          <li><a href="/journal.html">Journal</a></li>
           <li><a href="/about.html">Our Story</a></li>
           <li><a href="/faq.html">FAQ</a></li>
           <li><a href="/reviews.html">Customer Reviews</a></li>
           <li><a href="/orders.html" class="orders-history-link">Your Orders</a></li>
+          <li><a href="/order-status.html">Order Status</a></li>
           <li><a href="/contact.html">Contact</a></li>
         </ul>
       </div>
@@ -455,6 +458,7 @@
           <li><a href="/shop.html#soaks">Soaks</a></li>
           <li><a href="/shop.html#potions">Potions &amp; Spellwork</a></li>
           <li><a href="/shop.html#ritual">Ritual &amp; Home</a></li>
+          <li><a href="/shop.html#gift-sets">Gift Sets</a></li>
           <li><a href="/shop.html#gift-cards">Digital Gift Cards</a></li>
         </ul>
       </div>
@@ -508,10 +512,6 @@
         <div class="field">
           <label for="footer_email" class="sr-only">Email address</label>
           <input type="email" id="footer_email" name="email_address" placeholder="you@email.com" required autocomplete="email">
-        </div>
-        <div class="field footer-birthday-field">
-          <label for="footer_birthday" class="sr-only">Birthday (Optional, for birthday rewards)</label>
-          <input type="text" id="footer_birthday" name="fields[birthday]" placeholder="Birthday: MM/DD (Optional)" pattern="(0[1-9]|1[0-2])\/(0[1-9]|[12][0-9]|3[01])" maxlength="5" title="MM/DD format (e.g. 06/14)" autocomplete="off">
         </div>
         <button class="btn btn-primary btn-sm" type="submit">Join The List</button>
         <div class="form-hp" aria-hidden="true" inert>
