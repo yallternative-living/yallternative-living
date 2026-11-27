@@ -202,7 +202,8 @@ export function fromAddress(env) {
  *   the caller decides whether an unsent email should fail the webhook.
  */
 export async function sendEmail(env, message, idempotencyKey) {
-  if (!env.RESEND_API_KEY) {
+  const apiKey = env && env.RESEND_API_KEY ? String(env.RESEND_API_KEY).trim() : "";
+  if (!apiKey) {
     // Refusing to pretend. The old default of a literal "re_test" key made a
     // missing configuration look healthy: the send failed, the failure was
     // logged as a warning, and the webhook still returned 200 (audit H-9).
@@ -222,7 +223,7 @@ export async function sendEmail(env, message, idempotencyKey) {
   const res = await fetch("https://api.resend.com/emails", {
     method: "POST",
     headers: {
-      Authorization: `Bearer ${env.RESEND_API_KEY}`,
+      Authorization: `Bearer ${apiKey}`,
       "Content-Type": "application/json",
       ...(idempotencyKey ? { "Idempotency-Key": idempotencyKey } : {})
     },

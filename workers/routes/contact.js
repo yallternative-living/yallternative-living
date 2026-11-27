@@ -51,28 +51,182 @@ const SIGNATURE = ["", "Y'allternative Living", "Landrum, SC"];
 export const CONFIRMATIONS = {
   contact: {
     subject: "We got your message",
+    heading: "We got your message",
+    paragraphs: [
+      "Thanks, y'all! This is a quick automatic note to let you know your message landed in our inbox.",
+      "Savanna reads every note herself and typically writes back within two business days.",
+      "Need to add anything before then? Just hit reply to this email."
+    ],
     text: [
       "Thanks, y'all!",
       "",
-      "This is an automatic note to let you know your message arrived.",
-      "We typically respond within two business days.",
+      "This is a quick automatic note to let you know your message landed in our inbox. Savanna reads every note herself and typically writes back within two business days.",
       "",
-      "If you want to add anything before then, just reply to this email.",
+      "Need to add anything before then? Just hit reply to this email.",
       ...SIGNATURE
     ].join("\n")
   },
   review: {
     subject: "We got your review",
+    heading: "Thanks for your review",
+    paragraphs: [
+      "Thanks, y'all! This is a quick automatic note to let you know your review arrived.",
+      "Savanna reads every review by hand before posting it to the site, so it may take a few days to show up. Your email address always stays private and is never published."
+    ],
     text: [
       "Thanks, y'all!",
       "",
-      "This is an automatic note to let you know your review arrived.",
-      "Savanna reads every one before it's posted, so it might take a few days",
-      "to show up. Your email address stays private: we never publish it.",
+      "This is a quick automatic note to let you know your review arrived. Savanna reads every review by hand before posting it to the site, so it may take a few days to show up. Your email address always stays private and is never published.",
       ...SIGNATURE
     ].join("\n")
   }
 };
+
+function renderEmailShell({ preheader, eyebrow, heading, bodyHtml, footerHtml }) {
+  const safePreheader = preheader
+    ? `<div style="display:none;max-height:0;max-width:0;overflow:hidden;opacity:0;mso-hide:all;font-size:1px;line-height:1px;color:#120f0c;">${escapeHtml(preheader)}&nbsp;&zwnj;&nbsp;&zwnj;&nbsp;&zwnj;&nbsp;&zwnj;&nbsp;&zwnj;</div>`
+    : "";
+  return (
+    '<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8">' +
+    '<meta name="viewport" content="width=device-width,initial-scale=1.0">' +
+    '<meta name="color-scheme" content="dark light">' +
+    '<meta name="supported-color-schemes" content="dark light">' +
+    "</head>" +
+    '<body style="margin:0;padding:0;background-color:#120f0c;' +
+    "font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;" +
+    '-webkit-font-smoothing:antialiased;">' +
+    safePreheader +
+    '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background-color:#120f0c;padding:28px 14px;">' +
+    '<tr><td align="center">' +
+    '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" ' +
+    'style="max-width:560px;background-color:#17130f;color:#f3ead9;border-radius:14px;' +
+    'border:1px solid #3c2f23;overflow:hidden;">' +
+    // Top gold accent strip
+    '<tr><td style="height:4px;background-color:#d69b5c;font-size:0;line-height:0;">&nbsp;</td></tr>' +
+    // Brand header with logo
+    '<tr><td style="padding:26px 28px 18px;border-bottom:1px solid #2b221a;">' +
+    '<table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr>' +
+    '<td style="padding-right:12px;vertical-align:middle;">' +
+    '<img src="https://yallternativeliving.com/assets/img/logo.png" alt="Y&#39;allternative Living" ' +
+    'width="40" height="40" style="display:block;width:40px;height:40px;border-radius:50%;border:1px solid #3c2f23;">' +
+    "</td>" +
+    '<td style="vertical-align:middle;">' +
+    '<div style="font-size:16px;font-weight:700;color:#f5efe4;letter-spacing:0.01em;">Y&#39;allternative Living</div>' +
+    `<div style="font-size:11px;font-weight:600;letter-spacing:0.12em;text-transform:uppercase;color:#d69b5c;margin-top:2px;">${escapeHtml(eyebrow)}</div>` +
+    "</td></tr></table></td></tr>" +
+    // Main content
+    '<tr><td style="padding:26px 28px 24px;line-height:1.65;">' +
+    `<h1 style="margin:0 0 18px;font-size:22px;line-height:1.3;font-weight:700;color:#f5efe4;">` +
+    `${escapeHtml(heading)}</h1>` +
+    bodyHtml +
+    "</td></tr>" +
+    // Footer
+    '<tr><td style="padding:18px 28px 24px;background-color:#130f0c;border-top:1px solid #2b221a;' +
+    'font-size:12px;line-height:1.6;color:#b9a896;">' +
+    footerHtml +
+    "</td></tr></table></td></tr></table></body></html>"
+  );
+}
+
+export function buildConfirmationEmail(kind) {
+  const conf = CONFIRMATIONS[kind] || CONFIRMATIONS.contact;
+  const bodyHtml = conf.paragraphs
+    .map(
+      (p, i) =>
+        `<p style="margin:0 0 ${i === conf.paragraphs.length - 1 ? "0" : "14px"};font-size:15px;line-height:1.65;color:#e8dfd0;">${escapeHtml(p)}</p>`
+    )
+    .join("");
+  const html = renderEmailShell({
+    preheader: conf.paragraphs[1] || conf.paragraphs[0],
+    eyebrow: "Landrum, SC · Handmade Self-Care",
+    heading: conf.heading,
+    bodyHtml,
+    footerHtml:
+      'Y&#39;allternative Living &middot; Landrum, SC<br>' +
+      '<a href="https://yallternativeliving.com/shop.html" style="color:#d69b5c;text-decoration:none;font-weight:600;">Visit the shop</a>' +
+      ' &nbsp;&middot;&nbsp; ' +
+      '<a href="https://yallternativeliving.com/contact.html" style="color:#d69b5c;text-decoration:none;font-weight:600;">Contact us</a>'
+  });
+  return { subject: conf.subject, html, text: conf.text };
+}
+
+export function buildNotificationEmail(kind, { name, email, product, rating, message }) {
+  const subjectName = oneLine(name, MAX_SUBJECT_NAME);
+  const starCount = kind === "review" && /^[1-5]$/.test(rating) ? Number(rating) : 0;
+  const ratingDisplay = starCount
+    ? `${"★".repeat(starCount)}${"☆".repeat(5 - starCount)} (${starCount}/5)`
+    : "";
+  const bodyLabel = kind === "review" ? "Review" : "Message";
+  const rows = [
+    ["From", name, false],
+    ["Email", email || "(not given)", Boolean(email)],
+    ...(kind === "review"
+      ? [
+          ["Product", product || "General / whole shop", false],
+          ["Rating", ratingDisplay, false]
+        ]
+      : [])
+  ].filter(([, val]) => val);
+
+  const tableRowsHtml = rows
+    .map(([label, val, isEmail], idx) => {
+      const cell = isEmail
+        ? `<a href="mailto:${escapeHtml(val)}" style="color:#d69b5c;text-decoration:underline;">${escapeHtml(val)}</a>`
+        : escapeHtml(val);
+      const border = idx < rows.length - 1 ? "border-bottom:1px solid #2e251d;" : "";
+      return (
+        "<tr>" +
+        `<td style="padding:8px 14px 8px 0;${border}font-size:12px;font-weight:700;letter-spacing:0.06em;` +
+        `text-transform:uppercase;color:#b9a896;white-space:nowrap;vertical-align:top;width:68px;">${escapeHtml(label)}</td>` +
+        `<td style="padding:8px 0;${border}font-size:14px;color:#f5efe4;vertical-align:top;word-break:break-word;">${cell}</td>` +
+        "</tr>"
+      );
+    })
+    .join("");
+
+  const replyButtonHtml = email
+    ? '<div style="margin:22px 0 0;">' +
+      `<a href="mailto:${escapeHtml(email)}?subject=${encodeURIComponent(
+        kind === "review" ? "Re: Your Y'allternative Living review" : "Re: Your message to Y'allternative Living"
+      )}" style="display:inline-block;background-color:#d69b5c;color:#17130f;text-decoration:none;` +
+      'padding:11px 22px;border-radius:6px;font-size:13px;font-weight:700;letter-spacing:0.04em;">' +
+      `Reply to ${escapeHtml(subjectName)}</a></div>`
+    : "";
+
+  const bodyHtml =
+    '<div style="background-color:#211b15;border:1px solid #352b22;border-radius:10px;' +
+    'padding:10px 18px;margin:0 0 22px;">' +
+    '<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="width:100%;border-collapse:collapse;">' +
+    tableRowsHtml +
+    "</table></div>" +
+    `<p style="margin:0 0 8px;font-size:11px;font-weight:700;letter-spacing:0.1em;` +
+    `text-transform:uppercase;color:#d69b5c;">${escapeHtml(bodyLabel)}</p>` +
+    '<div style="background-color:#211b15;border:1px solid #352b22;border-left:3px solid #d69b5c;border-radius:8px;' +
+    'padding:16px 18px;font-size:15px;line-height:1.65;color:#f5efe4;white-space:pre-wrap;word-break:break-word;">' +
+    escapeHtml(message).replace(/\n/g, "<br>") +
+    "</div>" +
+    replyButtonHtml;
+
+  const html = renderEmailShell({
+    preheader: oneLine(message, 120),
+    eyebrow: kind === "review" ? "Website Customer Review" : "Website Contact Inquiry",
+    heading: kind === "review" ? `New review from ${subjectName}` : `New inquiry from ${subjectName}`,
+    bodyHtml,
+    footerHtml: email
+      ? `Sent via yallternativeliving.com &middot; Reply directly to this email to answer ${escapeHtml(subjectName)}.`
+      : "Sent via yallternativeliving.com &middot; No email address was provided with this review."
+  });
+
+  const text =
+    rows.map(([k, v]) => `${k}: ${v}`).join("\n") + `\n\n${bodyLabel}:\n${message}`;
+
+  return {
+    subject:
+      kind === "review" ? `New review from ${subjectName}` : `New inquiry from ${subjectName}`,
+    html,
+    text
+  };
+}
 
 function cleanMultiline(value, maxLen = MAX_FIELD) {
   if (typeof value !== "string") return "";
@@ -326,18 +480,13 @@ async function handleSubmission(kind, request, env, origin) {
     }
   }
 
-  const subjectName = oneLine(name, MAX_SUBJECT_NAME);
-  const details = [
-    ["Name", name],
-    ["Email", email || "(not given)"],
-    ...(kind === "review"
-      ? [
-          ["Product", product || "General / whole shop"],
-          ["Rating", rating ? `${rating}/5` : ""]
-        ]
-      : [])
-  ].filter(([, val]) => val);
-  const bodyLabel = kind === "review" ? "Review" : "Message";
+  const notification = buildNotificationEmail(kind, {
+    name,
+    email,
+    product,
+    rating,
+    message
+  });
 
   // 1. Deliver to Savanna's inbox FIRST. Never confirm to the customer unless accepted.
   let delivered = { ok: false, status: 502 };
@@ -346,12 +495,9 @@ async function handleSubmission(kind, request, env, origin) {
       from: fromEmail,
       to: [toEmail],
       ...(email ? { reply_to: email } : {}),
-      subject:
-        kind === "review" ? `New review from ${subjectName}` : `New inquiry from ${subjectName}`,
-      html:
-        details.map(([k, v]) => `<p><strong>${k}:</strong> ${escapeHtml(v)}</p>`).join("") +
-        `<p><strong>${bodyLabel}:</strong></p><p>${escapeHtml(message).replace(/\n/g, "<br>")}</p>`,
-      text: details.map(([k, v]) => `${k}: ${v}`).join("\n") + `\n\n${bodyLabel}:\n${message}`
+      subject: notification.subject,
+      html: notification.html,
+      text: notification.text
     });
   } catch (err) {
     console.error(`contact route (${kind}): notification send threw:`, err && err.message);
@@ -372,15 +518,16 @@ async function handleSubmission(kind, request, env, origin) {
     );
   }
 
-  // 2. Fixed-text confirmation to the submitter (never echoes user input).
+  // 2. Branded, fixed-text confirmation to the submitter (never echoes user input).
   if (email) {
-    const confirmation = CONFIRMATIONS[kind];
+    const confirmation = buildConfirmationEmail(kind);
     try {
       const ack = await sendEmail(env, {
         from: fromEmail,
         to: [email],
         reply_to: toEmail,
         subject: confirmation.subject,
+        html: confirmation.html,
         text: confirmation.text
       });
       if (!ack.ok) {

@@ -1064,7 +1064,12 @@
               if (res.ok && (!body || body.sent !== false)) {
                 var oldFallback = form.querySelector(".form-fallback-note");
                 if (oldFallback) oldFallback.remove();
-                if (wrap) wrap.classList.add("is-submitted");
+                if (wrap) {
+                  wrap.classList.add("is-submitted");
+                  if (typeof wrap.scrollIntoView === "function") {
+                    wrap.scrollIntoView({ behavior: "smooth", block: "nearest" });
+                  }
+                }
                 form.reset();
                 restoreBtn();
               } else {
@@ -1161,7 +1166,12 @@
               if (res.ok && (!body || body.sent !== false)) {
                 var oldFallback = form.querySelector(".form-fallback-note");
                 if (oldFallback) oldFallback.remove();
-                if (col) col.classList.add("is-submitted");
+                if (col) {
+                  col.classList.add("is-submitted");
+                  if (typeof col.scrollIntoView === "function") {
+                    col.scrollIntoView({ behavior: "smooth", block: "start" });
+                  }
+                }
                 form.reset();
                 restoreBtn();
               } else {

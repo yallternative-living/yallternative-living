@@ -2230,14 +2230,30 @@ section {
 
 .review-form-confirm {
   display: none;
-  margin: 16px 0 0;
+  margin: 18px 0 0;
+  padding: 18px 20px;
+  border: 1px solid var(--hide);
+  border-left: 3px solid var(--whiskey);
+  border-radius: var(--radius);
+  background: var(--ink-3);
   font-size: 0.95rem;
+  line-height: 1.55;
   color: var(--paper);
-  align-items: center;
-  gap: 10px;
-  justify-content: center;
+  align-items: flex-start;
+  gap: 14px;
+  text-align: left;
+  scroll-margin-top: 120px;
   & .glyph {
+    flex-shrink: 0;
+    width: 34px;
+    height: 34px;
+    border-radius: 50%;
+    background: var(--ink-2);
+    border: 1px solid var(--whiskey-dim);
     color: var(--whiskey);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
     font-weight: 700;
   }
 }
@@ -2977,18 +2993,48 @@ section {
   }
 }
 
+.contact-form-confirm {
+  display: none;
+  margin: 18px 0 0;
+  padding: 20px 22px;
+  border: 1px solid var(--hide);
+  border-left: 3px solid var(--whiskey);
+  border-radius: var(--radius);
+  background: var(--ink-3);
+  color: var(--paper);
+  font-size: 0.98rem;
+  line-height: 1.6;
+  align-items: flex-start;
+  gap: 14px;
+  scroll-margin-top: 120px;
+
+  & .glyph {
+    flex-shrink: 0;
+    width: 36px;
+    height: 36px;
+    border-radius: 50%;
+    background: var(--ink-2);
+    border: 1px solid var(--whiskey-dim);
+    color: var(--whiskey);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-weight: 700;
+  }
+}
+
 .contact-form-col.is-submitted {
   & .contact-form,
   & .contact-form-desc {
     display: none;
   }
   & .contact-form-confirm {
-    display: flex !important;
+    display: flex;
   }
 }
 
 #contactFormConfirm:target {
-  display: flex !important;
+  display: flex;
 }
 
 /* =============== SEARCH (shop page) =============== */

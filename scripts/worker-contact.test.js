@@ -151,7 +151,14 @@ async function run() {
       );
       eq(resendCalls[1].body.text, CONFIRMATIONS.contact.text, "confirmation uses fixed copy");
       ok(
-        !resendCalls[1].body.text.includes("wedding"),
+        typeof resendCalls[1].body.html === "string" &&
+          resendCalls[1].body.html.includes("#17130f") &&
+          resendCalls[1].body.html.includes("#d69b5c"),
+        "confirmation sends branded HTML matching Y'allternative Living transactional emails"
+      );
+      ok(
+        !resendCalls[1].body.text.includes("wedding") &&
+          !resendCalls[1].body.html.includes("wedding"),
         "confirmation never echoes user input (cannot be abused as spam relay)"
       );
     }
@@ -177,7 +184,7 @@ async function run() {
         [DEFAULT_REVIEW_EMAIL],
         "review routes to shop@yallternativeliving.com"
       );
-      ok(resendCalls[0].body.text.includes("Rating: 5/5"), "includes star rating");
+      ok(resendCalls[0].body.text.includes("Rating: ★★★★★ (5/5)"), "includes star rating");
       ok(
         resendCalls[0].body.text.includes("Product: Lavender Epsom Salt Soak"),
         "includes product"
