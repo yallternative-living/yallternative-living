@@ -254,23 +254,23 @@
         </p>
         
         <form action="https://formspree.io/f/xoeqevqv" method="POST" class="contact-form" toolname="send-contact-message" tooldescription="Send a direct message to Savanna at Y'allternative Living regarding orders, custom requests, or general inquiries.">
-          <div class="form-hp" aria-hidden="true">
-            <label for="contact_hp">Leave this field blank</label>
-            <input type="text" id="contact_hp" name="_gotcha" tabindex="-1" autocomplete="off" aria-hidden="true">
-          </div>
           <div class="field">
             <label for="name">Name</label>
-            <input type="text" id="name" name="name" placeholder="Your name or handle" required>
+            <input type="text" id="name" name="name" placeholder="Your name or handle" autocomplete="name" required>
           </div>
           <div class="field">
             <label for="email">Email</label>
-            <input type="email" id="email" name="_replyto" placeholder="you@email.com" required>
+            <input type="email" id="email" name="_replyto" placeholder="you@email.com" autocomplete="email" required>
           </div>
           <div class="field">
             <label for="message">Message</label>
             <textarea id="message" name="message" rows="5" placeholder="Got a custom salve blend in mind, need 50 favors for your gay wedding, or checking market stock before Saturday?" required></textarea>
           </div>
           <button type="submit" class="btn btn-primary btn-block">Send Message</button>
+          <div class="form-hp" aria-hidden="true" inert>
+            <label for="contact_hp">Leave this field blank</label>
+            <input type="text" id="contact_hp" name="_gotcha" tabindex="-1" autocomplete="section-hp off" data-lpignore="true" data-1p-ignore="true" data-bwignore="true" data-form-type="other" aria-hidden="true">
+          </div>
         </form>
       </div>
 
@@ -408,10 +408,6 @@
       </div>
       <p class="footer-signup-confirm"><span class="glyph" aria-hidden="true">&#10003;</span> You're on the list, y'all! Keep an eye on your inbox.</p>
       <form class="footer-signup-form" action="https://app.kit.com/forms/9867317/subscriptions" method="post" toolname="subscribe-newsletter" tooldescription="Subscribe to the Y'allternative Living newsletter for updates and discounts.">
-        <div class="form-hp" aria-hidden="true">
-          <label for="footer_website">Leave this field blank</label>
-          <input type="text" id="footer_website" name="footer_website" tabindex="-1" autocomplete="off" aria-hidden="true">
-        </div>
         <div class="field">
           <label for="footer_email" class="sr-only">Email address</label>
           <input type="email" id="footer_email" name="email_address" placeholder="you@email.com" required autocomplete="email">
@@ -421,6 +417,10 @@
           <input type="text" id="footer_birthday" name="fields[birthday]" placeholder="Birthday: MM/DD (Optional)" pattern="(0[1-9]|1[0-2])\/(0[1-9]|[12][0-9]|3[01])" maxlength="5" title="MM/DD format (e.g. 06/14)" autocomplete="off">
         </div>
         <button class="btn btn-primary btn-sm" type="submit">Join The List</button>
+        <div class="form-hp" aria-hidden="true" inert>
+          <label for="footer_website">Leave this field blank</label>
+          <input type="text" id="footer_website" name="footer_website" tabindex="-1" autocomplete="section-hp off" data-lpignore="true" data-1p-ignore="true" data-bwignore="true" data-form-type="other" aria-hidden="true">
+        </div>
       </form>
     </div>
 
@@ -491,8 +491,8 @@ var Tawk_API = Tawk_API || {}, Tawk_LoadStart = new Date();
      in that state this used to build a live embed.tawk.to URL out of them and
      request it on every single page load, which 404s and buys nothing. Bail
      out instead, so the widget stays genuinely inert until it's configured. */
-  var propertyId = /*YL:site.tawkToPropertyId*/ "6a9687f6adddbc3447585d73" /*/YL:site.tawkToPropertyId*/;
-  var widgetId = /*YL:site.tawkToWidgetId*/ "1k1e066pc" /*/YL:site.tawkToWidgetId*/;
+  var propertyId = /*YL:site.tawkToPropertyId*/ "" /*/YL:site.tawkToPropertyId*/;
+  var widgetId = /*YL:site.tawkToWidgetId*/ "" /*/YL:site.tawkToWidgetId*/;
   if (!propertyId || !widgetId) return;
   if (propertyId.indexOf("YOUR_") === 0 || widgetId.indexOf("YOUR_") === 0) return;
   /* The widget SDK used to be requested on EVERY pageview -- 20 requests to

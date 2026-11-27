@@ -1273,6 +1273,10 @@ async function run() {
     const onSale = { upcoming: [], past: [], workshops: [{ ...W, spots: 12, price: 40 }] };
     let served = { body: onSale, at: T1 };
     const originalFetch = global.fetch;
+    const originalNow = Date.now;
+    /* Pin wall time to T1 so the 2026-11-06 workshop stays in the future
+       regardless of when the suite runs (easternToday() reads Date.now()). */
+    Date.now = () => T1;
     global.fetch = async (url) => {
       const u = String(url);
       if (u.endsWith("products.json")) {
@@ -1319,6 +1323,7 @@ async function run() {
       );
     } finally {
       global.fetch = originalFetch;
+      Date.now = originalNow;
     }
 
     /* (b) Off the list after its date, then listed again under the SAME id:

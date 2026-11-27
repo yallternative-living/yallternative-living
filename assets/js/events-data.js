@@ -7,19 +7,6 @@
 window.YL_EVENTS = {
   "upcoming": [
     {
-      "id": "gothic-punk-night-market-2026-11-20",
-      "date": "2026-11-20",
-      "dateLabel": "November 20, 2026 · Friday, 6:30pm–9pm",
-      "name": "Gothic Punk Night Market",
-      "type": "Night Market",
-      "location": "Charlotte, NC",
-      "zip": "28206",
-      "venue": "NoDa Brewing Company",
-      "address": "150 W 32nd St",
-      "emoji": "🦇",
-      "note": "Friday night gothic & punk market at NoDa Brewing Company."
-    },
-    {
       "id": "greenville-punk-flea-market-2026-11-27",
       "date": "2026-11-27",
       "endDate": "2026-11-29",
@@ -47,6 +34,19 @@ window.YL_EVENTS = {
       "emoji": "🔮",
       "note": "A Y'allternative After Dark Apothecary Night: a cozy, witchy evening of blending, sipping and snacking while you make your own little self-care potions and take them all home.",
       "kind": "workshop"
+    },
+    {
+      "id": "gothic-punk-night-market-2026-11-20",
+      "date": "2026-11-20",
+      "dateLabel": "November 20, 2026 · Friday, 6:30pm–9pm",
+      "name": "Gothic Punk Night Market",
+      "type": "Night Market",
+      "location": "Charlotte, NC",
+      "venue": "NoDa Brewing Company",
+      "address": "150 W 32nd St",
+      "zip": "28206",
+      "emoji": "🦇",
+      "note": "Friday night gothic & punk market at NoDa Brewing Company."
     },
     {
       "id": "fairies-foliage-market-2026-11-14",

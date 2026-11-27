@@ -1682,7 +1682,7 @@ window.YL_PRODUCTS = {
     },
     {
       "question": "Can I get something custom or in bulk?",
-      "answer": "Yep. Gifts, market swag, wedding favors, a wholesale order for your shop, whatever you're picturing. Send it through the [contact page](contact.html), email us, slide into our Instagram DMs, or hit the chat bubble in the corner of the page, and we'll figure it out together. We usually write back within two business days."
+      "answer": "Yep. Gifts, market swag, wedding favors, a wholesale order for your shop, whatever you're picturing. Send it through the [contact page](contact.html), email us, or slide into our Instagram DMs, and we'll figure it out together. We usually write back within two business days."
     }
   ],
   "concerns": [

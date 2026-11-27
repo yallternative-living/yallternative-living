@@ -8194,10 +8194,6 @@ function renderPdpReviewsHtml(p, reviews, options) {
     "</h3>\n" +
     '        <p class="review-form-confirm"><span class="glyph" aria-hidden="true">&#10003;</span> Thanks, y\'all! Your review\'s been sent in. Savanna reads every one before it\'s posted, so it might take a few days to show up.</p>\n' +
     '        <form class="review-form" id="reviewForm" action="https://formspree.io/f/xzebezbl" method="post">\n' +
-    '          <div class="form-hp" aria-hidden="true">\n' +
-    '            <label for="review_website">Leave this field blank</label>\n' +
-    '            <input type="text" id="review_website" name="review_website" tabindex="-1" autocomplete="off" aria-hidden="true">\n' +
-    "          </div>\n" +
     '          <input type="hidden" name="productId" id="reviewProductId" value="' +
     escapeHtml(p.id) +
     '">\n' +
@@ -8211,6 +8207,10 @@ function renderPdpReviewsHtml(p, reviews, options) {
     '          <div class="field"><label for="review_rating">Rating</label><select id="review_rating" name="rating" required><option value="">Select a rating</option><option value="5">★★★★★ (5: loved it)</option><option value="4">★★★★☆ (4: really good)</option><option value="3">★★★☆☆ (3: it\'s fine)</option><option value="2">★★☆☆☆ (2: not great)</option><option value="1">★☆☆☆☆ (1: disappointed)</option></select></div>\n' +
     '          <div class="field field-wide"><label for="review_text">Your review</label><textarea id="review_text" name="review" rows="4" required maxlength="1000" placeholder="How did it feel, smell, or hold up?"></textarea></div>\n' +
     '          <button class="btn btn-primary" type="submit">Submit review</button>\n' +
+    '          <div class="form-hp" aria-hidden="true" inert>\n' +
+    '            <label for="review_website">Leave this field blank</label>\n' +
+    '            <input type="text" id="review_website" name="review_website" tabindex="-1" autocomplete="section-hp off" data-lpignore="true" data-1p-ignore="true" data-bwignore="true" data-form-type="other" aria-hidden="true">\n' +
+    "          </div>\n" +
     "        </form>\n" +
     "      </div>\n" +
     "    </section>\n"
@@ -8601,10 +8601,6 @@ function renderRestockModalHtml() {
     "      </div>\n" +
     "    </div>\n" +
     '    <form id="restockAlertForm" class="restock-alert-form" novalidate>\n' +
-    '      <div class="form-hp" aria-hidden="true">\n' +
-    '        <label for="restock-hp-field">Leave this field blank</label>\n' +
-    '        <input type="text" id="restock-hp-field" name="website_hp" tabindex="-1" autocomplete="off">\n' +
-    "      </div>\n" +
     '      <input type="hidden" id="restockProductId" name="product_id" value="">\n' +
     '      <input type="hidden" id="restockProductNameInput" name="product_name" value="">\n' +
     '      <div class="field">\n' +
@@ -8613,6 +8609,10 @@ function renderRestockModalHtml() {
     '        <span class="field-error" id="restockEmailError" aria-live="assertive" hidden></span>\n' +
     "      </div>\n" +
     '      <button type="submit" id="restockSubmitBtn" class="btn btn-primary btn-block"><span>Notify me</span></button>\n' +
+    '      <div class="form-hp" aria-hidden="true" inert>\n' +
+    '        <label for="restock-hp-field">Leave this field blank</label>\n' +
+    '        <input type="text" id="restock-hp-field" name="website_hp" tabindex="-1" autocomplete="section-hp off" data-lpignore="true" data-1p-ignore="true" data-bwignore="true" data-form-type="other" aria-hidden="true">\n' +
+    "      </div>\n" +
     "    </form>\n" +
     '    <div id="restockSuccessMessage" class="restock-success-state" aria-live="polite" hidden>\n' +
     "      <p><strong>You&rsquo;re on the list.</strong></p>\n" +

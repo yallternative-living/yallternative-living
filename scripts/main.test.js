@@ -3796,6 +3796,49 @@ eq(
     "placeholder-coming-soon.svg contains botanical artwork"
   );
 
+  // Contact form autofill & honeypot guard: prevents browser/password-manager autofill
+  // from populating _gotcha (which makes Formspree return 200 OK while silently dropping
+  // the message with no email notification).
+  const contactHtml = fsTest.readFileSync(pathTest.join(projectRoot, "contact.html"), "utf8");
+  const stylesCss = fsTest.readFileSync(
+    pathTest.join(projectRoot, "assets/css/styles.css"),
+    "utf8"
+  );
+  const contactFormMatch = contactHtml.match(
+    /<form[^>]*class="contact-form"[^>]*>[\s\S]*?<\/form>/
+  );
+  assert(Boolean(contactFormMatch), "contact.html contains .contact-form");
+  if (contactFormMatch) {
+    const contactFormHtml = contactFormMatch[0];
+    assert(
+      /<input[^>]*id="name"[^>]*autocomplete="name"/.test(contactFormHtml),
+      'contact.html #name has explicit autocomplete="name"'
+    );
+    assert(
+      /<input[^>]*id="email"[^>]*autocomplete="email"/.test(contactFormHtml),
+      'contact.html #email has explicit autocomplete="email"'
+    );
+    assert(
+      contactFormHtml.indexOf('id="contact_hp"') > contactFormHtml.indexOf('id="message"'),
+      "contact.html honeypot #contact_hp sits after the real message field"
+    );
+    assert(
+      /<div[^>]*class="form-hp"[^>]*\binert\b/.test(contactFormHtml),
+      "contact.html honeypot wrapper carries the native inert attribute"
+    );
+    assert(
+      /<input[^>]*id="contact_hp"[^>]*autocomplete="section-hp off"[^>]*data-1p-ignore="true"/.test(
+        contactFormHtml
+      ),
+      "contact.html honeypot #contact_hp suppresses browser and password-manager autofill"
+    );
+  }
+  const formHpRule = stylesCss.match(/\.form-hp\s*\{[^}]*\}/);
+  assert(
+    Boolean(formHpRule && /visibility:\s*hidden/.test(formHpRule[0])),
+    ".form-hp hides honeypot inputs with visibility: hidden so autofill skips them"
+  );
+
   await Promise.all(pendingAsync);
   console.log(`\nmain.test.js: ${passed} passed, ${failed} failed`);
   process.exit(failed ? 1 : 0);

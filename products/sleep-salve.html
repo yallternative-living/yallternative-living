@@ -463,10 +463,6 @@
         <h3 data-i18n-tpl="tpl.writeReviewOf" data-i18n-vars="{&quot;product&quot;:&quot;Hush Y&#39;all Magnesium Arnica Sleep Salve&quot;}">Write a review of Hush Y&#39;all Magnesium Arnica Sleep Salve</h3>
         <p class="review-form-confirm"><span class="glyph" aria-hidden="true">&#10003;</span> Thanks, y'all! Your review's been sent in. Savanna reads every one before it's posted, so it might take a few days to show up.</p>
         <form class="review-form" id="reviewForm" action="https://formspree.io/f/xzebezbl" method="post">
-          <div class="form-hp" aria-hidden="true">
-            <label for="review_website">Leave this field blank</label>
-            <input type="text" id="review_website" name="review_website" tabindex="-1" autocomplete="off" aria-hidden="true">
-          </div>
           <input type="hidden" name="productId" id="reviewProductId" value="sleep-salve">
           <input type="hidden" name="product" id="reviewProductName" value="Hush Y&#39;all Magnesium Arnica Sleep Salve">
           <div class="form-grid">
@@ -476,6 +472,10 @@
           <div class="field"><label for="review_rating">Rating</label><select id="review_rating" name="rating" required><option value="">Select a rating</option><option value="5">★★★★★ (5: loved it)</option><option value="4">★★★★☆ (4: really good)</option><option value="3">★★★☆☆ (3: it's fine)</option><option value="2">★★☆☆☆ (2: not great)</option><option value="1">★☆☆☆☆ (1: disappointed)</option></select></div>
           <div class="field field-wide"><label for="review_text">Your review</label><textarea id="review_text" name="review" rows="4" required maxlength="1000" placeholder="How did it feel, smell, or hold up?"></textarea></div>
           <button class="btn btn-primary" type="submit">Submit review</button>
+          <div class="form-hp" aria-hidden="true" inert>
+            <label for="review_website">Leave this field blank</label>
+            <input type="text" id="review_website" name="review_website" tabindex="-1" autocomplete="section-hp off" data-lpignore="true" data-1p-ignore="true" data-bwignore="true" data-form-type="other" aria-hidden="true">
+          </div>
         </form>
       </div>
     </section>
@@ -592,10 +592,6 @@
       </div>
     </div>
     <form id="restockAlertForm" class="restock-alert-form" novalidate>
-      <div class="form-hp" aria-hidden="true">
-        <label for="restock-hp-field">Leave this field blank</label>
-        <input type="text" id="restock-hp-field" name="website_hp" tabindex="-1" autocomplete="off">
-      </div>
       <input type="hidden" id="restockProductId" name="product_id" value="">
       <input type="hidden" id="restockProductNameInput" name="product_name" value="">
       <div class="field">
@@ -604,6 +600,10 @@
         <span class="field-error" id="restockEmailError" aria-live="assertive" hidden></span>
       </div>
       <button type="submit" id="restockSubmitBtn" class="btn btn-primary btn-block"><span>Notify me</span></button>
+      <div class="form-hp" aria-hidden="true" inert>
+        <label for="restock-hp-field">Leave this field blank</label>
+        <input type="text" id="restock-hp-field" name="website_hp" tabindex="-1" autocomplete="section-hp off" data-lpignore="true" data-1p-ignore="true" data-bwignore="true" data-form-type="other" aria-hidden="true">
+      </div>
     </form>
     <div id="restockSuccessMessage" class="restock-success-state" aria-live="polite" hidden>
       <p><strong>You&rsquo;re on the list.</strong></p>
@@ -695,10 +695,6 @@
       </div>
       <p class="footer-signup-confirm"><span class="glyph" aria-hidden="true">&#10003;</span> You're on the list, y'all! Keep an eye on your inbox.</p>
       <form class="footer-signup-form" action="https://app.kit.com/forms/9867317/subscriptions" method="post" toolname="subscribe-newsletter" tooldescription="Subscribe to the Y'allternative Living newsletter for updates and discounts.">
-        <div class="form-hp" aria-hidden="true">
-          <label for="footer_website">Leave this field blank</label>
-          <input type="text" id="footer_website" name="footer_website" tabindex="-1" autocomplete="off" aria-hidden="true">
-        </div>
         <div class="field">
           <label for="footer_email" class="sr-only">Email address</label>
           <input type="email" id="footer_email" name="email_address" placeholder="you@email.com" required autocomplete="email">
@@ -708,6 +704,10 @@
           <input type="text" id="footer_birthday" name="fields[birthday]" placeholder="Birthday: MM/DD (Optional)" pattern="(0[1-9]|1[0-2])\/(0[1-9]|[12][0-9]|3[01])" maxlength="5" title="MM/DD format (e.g. 06/14)" autocomplete="off">
         </div>
         <button class="btn btn-primary btn-sm" type="submit">Join The List</button>
+        <div class="form-hp" aria-hidden="true" inert>
+          <label for="footer_website">Leave this field blank</label>
+          <input type="text" id="footer_website" name="footer_website" tabindex="-1" autocomplete="section-hp off" data-lpignore="true" data-1p-ignore="true" data-bwignore="true" data-form-type="other" aria-hidden="true">
+        </div>
       </form>
     </div>
 
@@ -741,8 +741,8 @@ var Tawk_API = Tawk_API || {}, Tawk_LoadStart = new Date();
      in that state this used to build a live embed.tawk.to URL out of them and
      request it on every single page load, which 404s and buys nothing. Bail
      out instead, so the widget stays genuinely inert until it's configured. */
-  var propertyId = /*YL:site.tawkToPropertyId*/ "6a9687f6adddbc3447585d73" /*/YL:site.tawkToPropertyId*/;
-  var widgetId = /*YL:site.tawkToWidgetId*/ "1k1e066pc" /*/YL:site.tawkToWidgetId*/;
+  var propertyId = /*YL:site.tawkToPropertyId*/ "" /*/YL:site.tawkToPropertyId*/;
+  var widgetId = /*YL:site.tawkToWidgetId*/ "" /*/YL:site.tawkToWidgetId*/;
   if (!propertyId || !widgetId) return;
   if (propertyId.indexOf("YOUR_") === 0 || widgetId.indexOf("YOUR_") === 0) return;
   /* The widget SDK used to be requested on EVERY pageview -- 20 requests to

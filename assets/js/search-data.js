@@ -1624,21 +1624,6 @@ window.YL_SEARCH_INDEX = {
   ],
   "events": [
     {
-      "id": "gothic-punk-night-market-2026-11-20",
-      "name": "Gothic Punk Night Market",
-      "title": "Gothic Punk Night Market",
-      "date": "2026-11-20",
-      "dateLabel": "November 20, 2026 · Friday, 6:30pm–9pm",
-      "endDate": null,
-      "type": "Night Market",
-      "location": "Charlotte, NC",
-      "zip": "28206",
-      "note": "Friday night gothic & punk market at NoDa Brewing Company.",
-      "description": "Friday night gothic & punk market at NoDa Brewing Company.",
-      "isUpcoming": true,
-      "url": "events.html#gothic-punk-night-market-2026-11-20"
-    },
-    {
       "id": "greenville-punk-flea-market-2026-11-27",
       "name": "Greenville Punk Flea Market",
       "title": "Greenville Punk Flea Market",
@@ -1667,6 +1652,21 @@ window.YL_SEARCH_INDEX = {
       "description": "A Y'allternative After Dark Apothecary Night: a cozy, witchy evening of blending, sipping and snacking while you make your own little self-care potions and take them all home.",
       "isUpcoming": false,
       "url": "events.html#potions-pour-decisions-2026-11-06"
+    },
+    {
+      "id": "gothic-punk-night-market-2026-11-20",
+      "name": "Gothic Punk Night Market",
+      "title": "Gothic Punk Night Market",
+      "date": "2026-11-20",
+      "dateLabel": "November 20, 2026 · Friday, 6:30pm–9pm",
+      "endDate": null,
+      "type": "Night Market",
+      "location": "Charlotte, NC",
+      "zip": "28206",
+      "note": "Friday night gothic & punk market at NoDa Brewing Company.",
+      "description": "Friday night gothic & punk market at NoDa Brewing Company.",
+      "isUpcoming": false,
+      "url": "events.html#gothic-punk-night-market-2026-11-20"
     },
     {
       "id": "fairies-foliage-market-2026-11-14",
@@ -2097,7 +2097,7 @@ window.YL_SEARCH_INDEX = {
     {
       "id": "faq-23",
       "question": "Can I get something custom or in bulk?",
-      "answer": "Yep. Gifts, market swag, wedding favors, a wholesale order for your shop, whatever you're picturing. Send it through the [contact page](contact.html), email us, slide into our Instagram DMs, or hit the chat bubble in the corner of the page, and we'll figure it out together. We usually write back within two business days.",
+      "answer": "Yep. Gifts, market swag, wedding favors, a wholesale order for your shop, whatever you're picturing. Send it through the [contact page](contact.html), email us, or slide into our Instagram DMs, and we'll figure it out together. We usually write back within two business days.",
       "category": "General",
       "keywords": [],
       "url": "faq.html#faq-23"

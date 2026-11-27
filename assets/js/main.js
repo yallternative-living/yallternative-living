@@ -1047,6 +1047,17 @@
       if (!window.fetch) return; // let the native POST proceed with JS off/unsupported
       e.preventDefault();
       var wrap = form.closest(".review-form-wrap");
+      var submitBtn = form.querySelector('button[type="submit"]');
+      var submitLabel = submitBtn ? submitBtn.textContent : "";
+      if (submitBtn) {
+        submitBtn.disabled = true;
+        submitBtn.textContent = "Sending…";
+      }
+      var restoreBtn = function () {
+        if (!submitBtn) return;
+        submitBtn.disabled = false;
+        submitBtn.textContent = submitLabel;
+      };
       fetch(form.action, {
         method: "POST",
         body: new FormData(form),
@@ -1056,7 +1067,9 @@
           if (res.ok) {
             if (wrap) wrap.classList.add("is-submitted");
             form.reset();
+            restoreBtn();
           } else {
+            restoreBtn();
             showFormFallback(
               form,
               "Review submission failed -- your review was not sent. Please email your review directly to ",
@@ -1065,6 +1078,7 @@
           }
         })
         .catch(function () {
+          restoreBtn();
           showFormFallback(
             form,
             "Review submission failed -- your review was not sent. Please email your review directly to ",
@@ -1117,6 +1131,17 @@
       }
       if (!window.fetch) return;
       e.preventDefault();
+      var submitBtn = form.querySelector('button[type="submit"]');
+      var submitLabel = submitBtn ? submitBtn.textContent : "";
+      if (submitBtn) {
+        submitBtn.disabled = true;
+        submitBtn.textContent = "Sending…";
+      }
+      var restoreBtn = function () {
+        if (!submitBtn) return;
+        submitBtn.disabled = false;
+        submitBtn.textContent = submitLabel;
+      };
       fetch(form.action, {
         method: "POST",
         body: new FormData(form),
@@ -1126,7 +1151,9 @@
           if (res.ok) {
             if (col) col.classList.add("is-submitted");
             form.reset();
+            restoreBtn();
           } else {
+            restoreBtn();
             showFormFallback(
               form,
               "Message sending failed -- your message was not sent. Please email us directly at ",
@@ -1135,6 +1162,7 @@
           }
         })
         .catch(function () {
+          restoreBtn();
           showFormFallback(
             form,
             "Message sending failed -- your message was not sent. Please email us directly at ",
@@ -6470,10 +6498,6 @@
   function eventEmailCaptureHTML() {
     return (
       '<form class="events-market-alert-form" id="eventsMarketAlertForm" action="/api/market-alerts" method="post">' +
-      '<div class="form-hp" aria-hidden="true">' +
-      '<label for="events_alert_website">Leave this field blank</label>' +
-      '<input type="text" id="events_alert_website" name="website_hp" tabindex="-1" autocomplete="off" aria-hidden="true">' +
-      "</div>" +
       '<p class="events-market-alert-title" id="eventsMarketAlertTitle">Want the next market date in your inbox?</p>' +
       '<label for="events_alert_email" class="sr-only">Email address for market dates</label>' +
       '<input type="email" id="events_alert_email" name="email" placeholder="you@email.com" required autocomplete="email" aria-describedby="eventsMarketAlertTitle eventsMarketAlertConsent">' +
@@ -6482,6 +6506,10 @@
       attrEsc(MARKET_ALERT_CONSENT) +
       "</p>" +
       '<p class="muted" id="eventsMarketAlertStatus" role="status" aria-live="polite" hidden></p>' +
+      '<div class="form-hp" aria-hidden="true" inert>' +
+      '<label for="events_alert_website">Leave this field blank</label>' +
+      '<input type="text" id="events_alert_website" name="website_hp" tabindex="-1" autocomplete="section-hp off" data-lpignore="true" data-1p-ignore="true" data-bwignore="true" data-form-type="other" aria-hidden="true">' +
+      "</div>" +
       "</form>"
     );
   }
