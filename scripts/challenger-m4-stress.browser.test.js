@@ -606,7 +606,10 @@ async function runAllTests() {
     sleepCardHtml.includes('class="journal-featured-thumb"'),
     "Contains thumbnail image element"
   );
-  assert(sleepCardHtml.includes('href="shop.html#sleep-salve"'), "Links to shop.html#sleep-salve");
+  assert(
+    sleepCardHtml.includes('href="/products/sleep-salve.html"'),
+    "Links to /products/sleep-salve.html"
+  );
   assert(sleepCardHtml.includes("$20<"), "Contains formatted price $20");
   assert(
     sleepCardHtml.includes('class="btn btn-sm btn-primary yl-add-item"'),
@@ -678,8 +681,10 @@ async function runAllTests() {
     "renderFeaturedProductCardHtml renders card for zero-stock product with link to shop"
   );
   assert(
-    soldOutCardHtml.includes('data-item-id="soldout-salve"'),
-    "Card retains product data attributes"
+    soldOutCardHtml.includes("Notify me") &&
+      !soldOutCardHtml.includes("yl-add-item") &&
+      soldOutCardHtml.includes('href="/products/soldout-salve.html"'),
+    "Zero-stock product renders Notify me link instead of an add-to-cart button"
   );
 
   global.window.YL_PRODUCTS.products.pop();

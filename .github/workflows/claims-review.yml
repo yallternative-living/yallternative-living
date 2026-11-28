@@ -76,6 +76,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: ${{ github.event_name == 'workflow_dispatch' && '0' || '2' }}
+          persist-credentials: false
 
       # No Chrome and no site build: this job reads two versions of five JSON
       # files. .github/actions/setup-site exists for the bots that render the
@@ -113,11 +114,13 @@ jobs:
           VERTEX_API_KEY: ${{ secrets.VERTEX_API_KEY }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           OWNER_GITHUB_LOGIN: ${{ vars.OWNER_GITHUB_LOGIN }}
+          BASE_REF: ${{ github.event.inputs.base || github.event.before }}
+          HEAD_REF: ${{ github.event.inputs.head || github.sha }}
         run: |
           set -o pipefail
           node scripts/claims-review.js \
-            --base "${{ github.event.inputs.base || github.event.before }}" \
-            --head "${{ github.event.inputs.head || github.sha }}" \
+            --base "$BASE_REF" \
+            --head "$HEAD_REF" \
             --json "$SUMMARY_JSON" \
             --markdown "$REPORT_MD" \
             --email-preview "$EMAIL_JSON" > /dev/null || true

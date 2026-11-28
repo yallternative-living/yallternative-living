@@ -34,9 +34,9 @@
     "kitFormAction": "https://app.kit.com/forms/9867317/subscriptions",
     "tawkToPropertyId": "6a9687f6adddbc3447585d73",
     "tawkToWidgetId": "1k1e066pc",
-    "formspreeContactId": "xoeqevqv",
-    "formspreeReviewId": "xzebezbl",
-    "formspreeRestockId": "xwlklppo",
+    "formspreeContactId": "",
+    "formspreeReviewId": "",
+    "formspreeRestockId": "",
     "welcomeCode": "YALL10",
     "enablePromoCodes": true,
     "promoCodePrompt": "Have a code?",
@@ -64,7 +64,7 @@
     "loyaltyPointsName": "Alt-Points",
     "loyaltyPointsSingular": "Alt-Point",
     "loyaltyPointsPerDollar": 1,
-    "loyaltyBadgeEmoji": "✨",
+    "loyaltyBadgeEmoji": "★",
     "enableApothecaryQuiz": true,
     "birthdayTitle": "Join The Birthday Club",
     "birthdaySubtext": "Get a $5 gift voucher delivered to your inbox on your birthday.",
@@ -105,7 +105,7 @@
     "featured": {
       "eyebrow": "Tried & True",
       "title": "Small Batch, Big Feels",
-      "text": "The stuff y'all keep coming back for, from the flagship tee to the salve that actually gets your skin (and your sleep) to behave."
+      "text": "The stuff y'all keep coming back for, from the flagship tee to the salve that keeps dry skin soft and evening wind-downs cozy."
     },
     "story": {
       "eyebrow": "Our Story",
@@ -146,7 +146,7 @@
   },
   "shop": {
     "heroTitle": "The Full Collection, Y'all",
-    "heroIntro": "All the goods, all the moods. Soft apparel for showing up exactly as yourself, salves & balms for cracked heels and rougher days, body & skin stuff that smells like a good decision, soaks that turn a bathtub into a religious experience, and a potions & spellwork corner for the witchy little accessories you didn't know you needed. The apparel is our own original artwork; every salve, soak, and scrub is mixed, poured, and stirred by hand in small batches right here in Landrum, SC.",
+    "heroIntro": "All the goods, all the moods. Soft apparel for showing up exactly as yourself, salves & balms for rough heels and tougher days, body & skin stuff that smells like a good decision, soaks that turn a bathtub into a religious experience, and a potions & spellwork corner for the witchy little accessories you didn't know you needed. The apparel is our own original artwork; every salve, soak, and scrub is mixed, poured, and stirred by hand in small batches right here in Landrum, SC.",
     "giftCardImage": "assets/img/gift-card.png",
     "filterUi": {
       "filterButton": "Filter",
@@ -232,7 +232,7 @@
     },
     "terms": {
       "intro": "Every shop's got rules, and here are ours. By visiting our site or buying something from us, you agree to the following terms and conditions.",
-      "lastUpdated": "July 18, 2026"
+      "lastUpdated": "November 27, 2026"
     },
     "policies": {
       "intro": "How we get our goods to you, and what happens if things go wrong. Straightforward answers, no nonsense."

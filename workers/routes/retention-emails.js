@@ -480,15 +480,19 @@ export async function sendMarketingEmail(env, db, message) {
   const unsubUrl = `${config.siteOrigin}/api/unsubscribe?t=${token}`;
   await rememberContact(db, await unsubscribeId(config.signingSecret, to), to);
 
+  const postal =
+    env && typeof env.SHOP_POSTAL_ADDRESS === "string" && env.SHOP_POSTAL_ADDRESS.trim()
+      ? env.SHOP_POSTAL_ADDRESS.trim()
+      : "Y'allternative Living, Landrum, SC";
   const footerHtml =
     '<p class="yl-muted" style="font-size:12px;line-height:1.6;color:#5b4d3d;margin:0;">You are getting this because you ' +
     "ordered from Y&#39;allternative Living or asked us to write to you. " +
-    `Use the unsubscribe link in your mail app, or email <a class="yl-link" style="color:#7f4a13;text-decoration:underline;" href="mailto:${REPLY_TO}?subject=unsubscribe">${REPLY_TO}</a>, ` +
-    "and we will stop. Y&#39;allternative Living, Landrum, SC.</p>";
+    `<a class="yl-link" style="color:#7f4a13;text-decoration:underline;" href="${escapeHtml(unsubUrl)}">Unsubscribe with one click</a>, ` +
+    `or email <a class="yl-link" style="color:#7f4a13;text-decoration:underline;" href="mailto:${REPLY_TO}?subject=unsubscribe">${REPLY_TO}</a>, ` +
+    `and we will stop. ${escapeHtml(postal)}.</p>`;
   const footerText =
     "\n\n---\nYou are getting this because you ordered from Y'allternative Living or asked us to " +
-    `write to you. Use the unsubscribe link in your mail app, or email ${REPLY_TO}, and we will ` +
-    "stop.\nY'allternative Living, Landrum, SC.";
+    `write to you. Unsubscribe: ${unsubUrl} (or email ${REPLY_TO}).\n${postal}.`;
 
   return sendEmail(
     env,
@@ -675,7 +679,12 @@ async function renderQueuedEmail(env, ctx, row, productIndex, site) {
     // stops the guides already queued behind it.
     if (!usageGuideEnabled(site)) return null;
     if (!products.some((p) => p && p.usageGuide)) return null;
-    return usageGuideEmail(products, config.siteOrigin, await pointsUrlFor(config, row.email));
+    const loyaltyOn = site && site.enableLoyaltyPoints === true;
+    return usageGuideEmail(
+      products,
+      config.siteOrigin,
+      loyaltyOn ? await pointsUrlFor(config, row.email) : null
+    );
   }
   if (row.kind === "review-request") {
     // One ask, about one thing. Asking about five products in one email gets
@@ -799,7 +808,7 @@ export async function runBirthdayClub(env, ctx, now = Date.now()) {
   if (hour < BIRTHDAY_SEND_HOUR) return result;
 
   const config = retentionConfig(env);
-  const members = await birthdaysOn(db, monthDay);
+  const members = await birthdaysOn(db, monthDay, 500, now);
   result.matched = members.length;
   if (!members.length) return result;
   if (!config.birthdayCouponId) {
@@ -820,6 +829,7 @@ export async function runBirthdayClub(env, ctx, now = Date.now()) {
       {
         couponId: config.birthdayCouponId,
         maxRedemptions: 1,
+        minimumAmountCents: 2000,
         expiresAt: Math.floor(now / 1000) + REWARD_CODE_DAYS * 86400,
         metadata: { purpose: "birthday", email_hash: hash, year: String(year) }
       },
@@ -860,6 +870,12 @@ export async function runBirthdayClub(env, ctx, now = Date.now()) {
 export async function creditLoyaltyForOrder(env, ctx, order, now = Date.now()) {
   const db = env.STATE_DB;
   if (!db) return { points: 0, credited: false, reward: null };
+  // Honour the CMS switch: when loyalty is off, never credit points, never
+  // write emails into loyalty_ledger, and never auto-mint reward codes.
+  const site = await loadSiteSettings(env, ctx);
+  if (site && site.enableLoyaltyPoints === false) {
+    return { points: 0, credited: false, reward: null, disabled: true };
+  }
   const email = normalizeEmail(order.email);
   const rate = await loadPointsPerDollar(env, ctx);
   // Whole dollars only, matching the "Earn N Alt-Points" badge the product

@@ -5,7 +5,7 @@
  */
 
 /** @const {string} Cache name key, updated on assets release. */
-const CACHE_NAME = "yallternative-cache-v9ddb6cf8739b";
+const CACHE_NAME = "yallternative-cache-v4e797d6f7d46";
 
 /**
  * The site not-found page is deliberately NOT on this list. A host answers a
@@ -294,8 +294,8 @@ self.addEventListener('fetch', event => {
     return;
   }
 
-  // Handle local same-origin assets
-  if (event.request.url.startsWith(self.location.origin)) {
+  // Handle local same-origin assets (exact origin equality, never string prefix)
+  if (url.origin === self.location.origin) {
     url.search = "";
     const cleanRequest = new Request(url.toString());
 
@@ -323,7 +323,14 @@ self.addEventListener('fetch', event => {
               // and re-transferred ~580 KB on every load.)
               response = await fetch(event.request, { cache: "no-cache" });
             }
-            if (response && response.status === 200) {
+            if (
+              response &&
+              response.status === 200 &&
+              response.type !== "opaque" &&
+              response.type !== "opaqueredirect" &&
+              response.type !== "error" &&
+              !response.redirected
+            ) {
               const responseClone = response.clone();
               caches.open(CACHE_NAME).then(cache => {
                 cache.put(cleanRequest, responseClone);
@@ -358,7 +365,14 @@ self.addEventListener('fetch', event => {
       event.respondWith(
         caches.match(cleanRequest).then(cachedResponse => {
           const networkFetch = fetch(event.request).then(response => {
-            if (response && response.status === 200) {
+            if (
+              response &&
+              response.status === 200 &&
+              response.type !== "opaque" &&
+              response.type !== "opaqueredirect" &&
+              response.type !== "error" &&
+              !response.redirected
+            ) {
               const responseClone = response.clone();
               caches.open(CACHE_NAME).then(cache => {
                 cache.put(cleanRequest, responseClone);

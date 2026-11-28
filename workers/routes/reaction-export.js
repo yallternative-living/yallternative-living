@@ -325,15 +325,22 @@ export async function runReactionExport(env, ctx, now = Date.now()) {
   }
 
   const { start, end } = monthWindow(month);
+  // Bounded query so an abusive intake burst cannot OOM the Worker or blow
+  // past Resend's attachment ceiling; if the cap is hit, log a loud warning.
+  const MAX_EXPORT_ROWS = 5000;
   const query = await db
     .prepare(
       `SELECT ${EXPORT_COLUMNS.join(", ")} FROM adverse_events
         WHERE created_at >= ? AND created_at < ?
-        ORDER BY created_at`
+        ORDER BY created_at
+        LIMIT ${MAX_EXPORT_ROWS}`
     )
     .bind(start, end)
     .all();
   const rows = (query && query.results) || [];
+  if (rows.length >= MAX_EXPORT_ROWS) {
+    console.warn(`reaction-export: ${month} hit ${MAX_EXPORT_ROWS}-row export cap; export directly from D1`);
+  }
   const serious = rows.filter((r) => Number(r.serious) === 1).length;
 
   const label = monthLabel(month);

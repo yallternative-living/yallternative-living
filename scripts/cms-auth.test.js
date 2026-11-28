@@ -124,7 +124,7 @@ function runPopup(script, openerOrigin) {
 
   const listener = listeners.find((l) => l.type === "message");
   if (!listener) throw new Error("popup script registered no message listener");
-  listener.fn({ data: "authorizing:github", origin: openerOrigin });
+  listener.fn({ data: "authorizing:github", origin: openerOrigin, source: sandbox.window.opener });
 
   return { posted, beacons, fetches, closed: state.closed };
 }
@@ -272,6 +272,7 @@ function runPopup(script, openerOrigin) {
   // =========================================================================
   console.log("\n--- 4. A token offered to an untrusted opener is revoked ---");
   // =========================================================================
+  let revokeTicket = "";
   {
     const run = runPopup(script, "https://evil.example");
     const calls = run.beacons.concat(
@@ -282,12 +283,47 @@ function runPopup(script, openerOrigin) {
     const payload = JSON.parse(calls[0].body);
     eq(payload.token, "gho_test_token", "the revocation carries the token that was withheld");
     assert(
+      typeof payload.ticket === "string" && payload.ticket.includes("."),
+      "the revocation carries a signed single-use ticket"
+    );
+    revokeTicket = payload.ticket;
+    assert(
       typeof payload.reason === "string" && payload.reason.includes("https://evil.example"),
       "the revocation names the untrusted origin"
     );
   }
   {
-    // And the endpoint really calls GitHub's token-deletion API.
+    // Without a valid signed ticket, /revoke refuses unauthenticated callers.
+    const unauthRes = await worker.fetch(
+      new Request("https://cms-auth.example/revoke", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          provider: "github",
+          token: "gho_test_token",
+          reason: "forged"
+        })
+      }),
+      ENV
+    );
+    eq(unauthRes.status, 400, "/revoke rejects requests missing an HMAC ticket");
+    const forgedRes = await worker.fetch(
+      new Request("https://cms-auth.example/revoke", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          provider: "github",
+          token: "gho_test_token",
+          ticket: "9999999999999.deadbeef",
+          reason: "forged"
+        })
+      }),
+      ENV
+    );
+    eq(forgedRes.status, 403, "/revoke rejects requests with a forged HMAC ticket");
+  }
+  {
+    // And with the valid signed ticket, the endpoint calls GitHub's token-deletion API.
     const seen = [];
     const originalGlobalFetch = globalThis.fetch;
     globalThis.fetch = async (url, init) => {
@@ -303,6 +339,7 @@ function runPopup(script, openerOrigin) {
           body: JSON.stringify({
             provider: "github",
             token: "gho_test_token",
+            ticket: revokeTicket,
             reason: "untrusted_origin:https://evil.example"
           })
         }),

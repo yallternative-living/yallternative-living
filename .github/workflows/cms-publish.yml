@@ -48,16 +48,19 @@ name: CMS Auto-Publisher
 # 9. If any branch was rejected the run then fails with an ::error:: summary.
 #
 # LIMITS OF THE GATE: it only matters while `main` has a ruleset blocking direct
-# pushes (otherwise a token that can push `cms/*` can push `main`). And a push to
-# `cms/**` runs THIS FILE AS IT IS IN THE PUSHED COMMIT, so a branch cut from an
-# older commit replays an older (ungated) version of this workflow. The real fix is
-# a ruleset on `main` plus publishing with a token that GITHUB_TOKEN-based workflows
-# cannot use (e.g. a GitHub App token in an environment restricted to `main`).
+# pushes (otherwise a token that can push `cms/*` can push `main`). Triggering on
+# `schedule` + `workflow_dispatch` (instead of `on: push: branches: ['cms/**']`)
+# ensures GitHub ALWAYS executes THIS workflow definition from `main`, closing the
+# branch-replay hole where an attacker could cut a `cms/*` branch from an older
+# ungated commit to bypass the content allow-list. For complete defense-in-depth,
+# pair with a ruleset on `main` and a GitHub App token scoped to a `main`-only
+# environment.
 
 on:
-  push:
-    branches:
-      - 'cms/**'
+  schedule:
+    # Poll every 10 minutes from `main` (never executes untrusted branch YAML).
+    # When no `cms/*` branches exist, the fast pre-check exits in ~3 seconds.
+    - cron: '*/10 * * * *'
   workflow_dispatch:
     inputs:
       immediate:
@@ -68,7 +71,7 @@ on:
 
 concurrency:
   group: cms-auto-publisher
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 permissions:
   contents: write
@@ -85,8 +88,30 @@ jobs:
       PUPPETEER_SKIP_CHROMIUM_DOWNLOAD: "true"
       PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: "1"
     steps:
+      - name: Check For Pending CMS Branches
+        id: check-pending
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          B64=$(printf '%s' "x-access-token:${GITHUB_TOKEN}" | base64 -w0)
+          echo "::add-mask::${B64}"
+          export GIT_CONFIG_COUNT=1
+          export GIT_CONFIG_KEY_0="http.https://github.com/.extraheader"
+          export GIT_CONFIG_VALUE_0="AUTHORIZATION: basic ${B64}"
+          unset B64 GITHUB_TOKEN
+          PENDING=$(git ls-remote --heads "https://github.com/${GITHUB_REPOSITORY}.git" 'refs/heads/cms/*' || true)
+          unset GIT_CONFIG_COUNT GIT_CONFIG_KEY_0 GIT_CONFIG_VALUE_0
+          if [ -z "$PENDING" ]; then
+            echo "No cms/* branches pending publication."
+            echo "pending=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "Pending cms/* branches detected."
+            echo "pending=true" >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Debounce Window (Batching Consecutive Saves)
-        if: ${{ !inputs.immediate }}
+        if: steps.check-pending.outputs.pending == 'true' && !inputs.immediate
         run: |
           set -euo pipefail
           echo "CMS edit detected from Sveltia (/admin)."
@@ -95,6 +120,7 @@ jobs:
           echo "Quiet window elapsed. Proceeding to batch and publish."
 
       - name: Check Out Repository
+        if: steps.check-pending.outputs.pending == 'true'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: main
@@ -105,15 +131,18 @@ jobs:
           persist-credentials: false
 
       - name: Set Up Node.js
+        if: steps.check-pending.outputs.pending == 'true'
         uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
         with:
           node-version: "24"
           cache: "npm"
 
       - name: Install Dependencies
+        if: steps.check-pending.outputs.pending == 'true'
         run: npm ci --no-audit --no-fund
 
       - name: Batch Merge CMS Branches
+        if: steps.check-pending.outputs.pending == 'true'
         id: merge-cms
         env:
           # Only the fetch needs the token; it is unset right after (see below). The
@@ -214,8 +243,8 @@ jobs:
           rejected_branches=""
           raw_diff=$(mktemp)
 
-          for branch in $CMS_BRANCHES; do
-            branch_clean=$(echo "$branch" | tr -d '\r\n ')
+          while IFS= read -r branch; do
+            branch_clean=$(printf '%s' "$branch" | tr -d '\r\n ')
             [ -z "$branch_clean" ] && continue
 
             echo "::group::Checking $branch_clean"
@@ -283,7 +312,7 @@ jobs:
                 continue
               fi
               case "$new_mode" in
-                000000 | 100644 | 100755)
+                000000 | 100644)
                   echo "  ok       $shown"
                   ;;
                 120000)
@@ -316,7 +345,7 @@ jobs:
             git commit -q -m "content(cms): batch merge $branch_clean into main"
             merged_count=$((merged_count + 1))
             echo "::endgroup::"
-          done
+          done <<<"$CMS_BRANCHES"
           rm -f "$raw_diff"
 
           # Rejected branches are reported, not fatal here: the branches that passed
@@ -467,15 +496,15 @@ jobs:
 
       - name: Notify IndexNow of Updated Sitemap URLs
         if: steps.merge-cms.outputs.has_changes == 'true'
+        continue-on-error: true
         run: |
           set -euo pipefail
           node scripts/submit-indexnow.js
 
       - name: Fail On Rejected CMS Branches
-        # Runs after publishing (not `if: always()` -- a failed gate or push above
-        # already fails the run on its own) so the good branches went live first and
-        # the run is still red for the one that did not.
-        if: steps.merge-cms.outputs.rejected != ''
+        # Runs after publishing so the good branches went live first and the
+        # run is still red for any branch that did not pass the gate.
+        if: always() && steps.merge-cms.outputs.rejected != ''
         env:
           REJECTED: ${{ steps.merge-cms.outputs.rejected }}
         run: |

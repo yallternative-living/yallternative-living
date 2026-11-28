@@ -245,12 +245,9 @@ productsData.products.forEach((product) => {
           !!policy &&
             policy.returnPolicyCategory === "https://schema.org/MerchantReturnFiniteReturnWindow" &&
             policy.merchantReturnDays === 14 &&
-            policy.returnFees === "https://schema.org/ReturnShippingFees" &&
-            !!policy.returnShippingFeesAmount &&
-            policy.returnShippingFeesAmount["@type"] === "MonetaryAmount" &&
-            policy.returnShippingFeesAmount.value === "10.00" &&
-            policy.returnShippingFeesAmount.currency === "USD",
-          `${product.id}: exchangeable category "${product.category}" declares the real 14-day window and $10 returnShippingFeesAmount`,
+            policy.returnFees === "https://schema.org/ReturnFeesCustomerResponsibility" &&
+            policy.returnShippingFeesAmount === undefined,
+          `${product.id}: exchangeable category "${product.category}" declares the real 14-day window and customer-paid return postage`,
           JSON.stringify(policy || null)
         );
       }

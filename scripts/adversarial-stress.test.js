@@ -373,16 +373,16 @@ async function main() {
     }
   );
 
-  runTest("R4.6: parseSharedCartParam handles malformed tokens, commas, and colons", () => {
-    const messyStr = ", ,frankincense-salve:1, ,lavender-soak:2:Extra:Colon:Payload, ,";
-    const items = cart.parseSharedCartParam(messyStr, catalogData);
-    assert.strictEqual(items.length, 2);
-    assert.strictEqual(items[0].id, "frankincense-salve");
-    assert.strictEqual(items[0].qty, 1);
-    assert.strictEqual(items[1].id, "lavender-soak");
-    assert.strictEqual(items[1].qty, 2);
-    assert.strictEqual(items[1].variantLabel, "Extra:Colon:Payload");
-  });
+  runTest(
+    "R4.6: parseSharedCartParam handles malformed tokens, commas, and rejects spoofed variants",
+    () => {
+      const messyStr = ", ,frankincense-salve:1, ,lavender-soak:2:Extra:Colon:Payload, ,";
+      const items = cart.parseSharedCartParam(messyStr, catalogData);
+      assert.strictEqual(items.length, 1);
+      assert.strictEqual(items[0].id, "frankincense-salve");
+      assert.strictEqual(items[0].qty, 1);
+    }
+  );
 
   runTest("R4.7: parseSharedCartParam supports bundles, with the choices they need", () => {
     /* The set contains the frankincense salve and the hand scrub, which both

@@ -239,15 +239,19 @@ async function writeManifest(manifest) {
 function loadExistingManifest() {
   if (!fs.existsSync(MANIFEST_PATH)) return {};
   try {
-    const stub = {};
-    // `window` below is used inside the eval()'d manifest text
-    // ("window.YL_IMAGES = ..."), not visible to static analysis, so it
-    // looks unused from the linter's view -- it isn't.
-    // eslint-disable-next-line no-unused-vars
-    (function (window) {
-      eval(fs.readFileSync(MANIFEST_PATH, "utf8"));
-    }).call(null, stub);
-    return stub.YL_IMAGES || {};
+    const raw = fs.readFileSync(MANIFEST_PATH, "utf8");
+    const match = /window\.YL_IMAGES\s*=\s*(\{[\s\S]*\})\s*;?\s*$/.exec(raw);
+    if (!match) return {};
+    // Prettier formats generated JS with unquoted identifier keys (e.g. `width: 480`).
+    // Quote bare keys safely outside string literals before JSON.parse so no eval() runs.
+    const jsonLike = match[1].replace(
+      /"(?:\\.|[^"\\])*"|(\b[A-Za-z_$][A-Za-z0-9_$]*)\s*:/g,
+      function (tok, bareKey) {
+        return bareKey ? '"' + bareKey + '":' : tok;
+      }
+    );
+    const parsed = JSON.parse(jsonLike);
+    return parsed && typeof parsed === "object" ? parsed : {};
   } catch (e) {
     return {};
   }
@@ -269,6 +273,23 @@ async function run() {
     console.log("No .jpg product photos found in assets/img/ -- nothing to do.");
     return;
   }
+
+  // Fail loudly if two source files share a basename (e.g. foo.jpg and foo.png):
+  // both would emit foo-480.webp / foo.avif and silently overwrite each other.
+  const seenBases = {};
+  files.forEach(function (f) {
+    const base = f.replace(/\.(jpe?g|png)$/i, "").toLowerCase();
+    if (seenBases[base]) {
+      throw new Error(
+        "[optimize-images] Basename collision in assets/img/: " +
+          seenBases[base] +
+          " and " +
+          f +
+          " would write the same AVIF/WebP filenames. Rename or remove one."
+      );
+    }
+    seenBases[base] = f;
+  });
 
   // Optional: `node scripts/optimize-images.js tank-top,unisex-tshirt`
   // restricts this run to just those base filenames (no extension) --

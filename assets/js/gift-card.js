@@ -456,7 +456,8 @@
 
     customGiftAmount.addEventListener("change", function () {
       var raw = customGiftAmount.value;
-      var val = parseInt(raw, 10) || 25;
+      var parsed = parseInt(raw, 10);
+      var val = isNaN(parsed) ? 25 : parsed;
       if (val < 10) val = 10;
       if (val > 500) val = 500;
       noteAmount(raw, val);

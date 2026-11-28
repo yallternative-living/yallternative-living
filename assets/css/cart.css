@@ -193,11 +193,17 @@
   text-decoration: underline;
   text-underline-offset: 2px;
 }
-:root[data-theme="light"] .yl-cart-seasonal-content,
-:root:not([data-theme="dark"]):not([data-theme="light"]) .yl-cart-seasonal-content {
+:root[data-theme="light"] .yl-cart-seasonal-content {
   background: oklch(from var(--sage) l c h / 0.1);
   border-color: oklch(from var(--sage) l c h / 0.3);
   color: var(--paper);
+}
+@media (prefers-color-scheme: light) {
+  :root:not([data-theme="dark"]):not([data-theme="light"]) .yl-cart-seasonal-content {
+    background: oklch(from var(--sage) l c h / 0.1);
+    border-color: oklch(from var(--sage) l c h / 0.3);
+    color: var(--paper);
+  }
 }
 
 /* ---- Dispatch Countdown Badge ---- */
@@ -326,8 +332,8 @@
   transform: translate(-50%, -50%);
 }
 .yl-cart-remove:hover {
-  color: var(--rose);
-  background: oklch(from var(--rose) l c h / 0.15);
+  color: var(--error);
+  background: oklch(from var(--error) l c h / 0.15);
 }
 /* The chosen size/scent inside a gift set, and the contents of a
    build-your-own box -- both used to be invisible on the line (live audit
@@ -960,8 +966,7 @@
   font-weight: 700;
 }
 
-:root[data-theme="light"] .yl-cart-milestones,
-:root:not([data-theme="dark"]):not([data-theme="light"]) .yl-cart-milestones {
+:root[data-theme="light"] .yl-cart-milestones {
   background: var(--ink-3);
   border-color: var(--hide);
 }
@@ -980,6 +985,10 @@
   color: var(--ink);
 }
 @media (prefers-color-scheme: light) {
+  :root:not([data-theme="dark"]):not([data-theme="light"]) .yl-cart-milestones {
+    background: var(--ink-3);
+    border-color: var(--hide);
+  }
   :root:not([data-theme="dark"]):not([data-theme="light"]) .yl-cart-milestones-track {
     background: var(--ink-2);
     border-color: var(--hide);
@@ -1195,7 +1204,7 @@
   text-decoration: underline;
 }
 .yl-cart-giftcard-remove:hover {
-  color: var(--rose);
+  color: var(--error);
 }
 .yl-cart-giftcard-msg {
   font-size: 0.76rem;

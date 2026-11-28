@@ -473,9 +473,14 @@ async function testRetentionState() {
   const saved = await mod.saveBirthday(db, { email: "party@example.com", monthDay: "06/14" }, 100);
   eq(saved, { saved: true, updated: false, monthDay: "06-14" }, "a birthday is stored as MM-DD");
   const again = await mod.saveBirthday(db, { email: "party@example.com", monthDay: "07/04" }, 200);
-  eq(again.updated, true, "a second submission updates rather than duplicating");
-  eq((await mod.birthdaysOn(db, "06-14")).length, 0, "the old date no longer matches");
-  eq((await mod.birthdaysOn(db, "07/04"))[0].email, "party@example.com", "the new date matches");
+  eq(
+    again.updated,
+    false,
+    "a second submission cannot overwrite an existing birthday (prevents unauthorized birthday changes)"
+  );
+  eq((await mod.birthdaysOn(db, "06-14")).length, 1, "the original date still matches");
+  eq((await mod.birthdaysOn(db, "06-14"))[0].email, "party@example.com", "original email kept");
+  eq((await mod.birthdaysOn(db, "07/04")).length, 0, "the overwritten date is ignored");
   const bdayRow = await db
     .prepare("SELECT * FROM birthday_club WHERE email = ?")
     .bind("party@example.com")
@@ -484,7 +489,7 @@ async function testRetentionState() {
     Object.keys(bdayRow).every((k) => !/year|dob|birth_date/.test(k)),
     "the birthday_club row has no column that could hold a year"
   );
-  eq(bdayRow.consent_at, 200, "the consent timestamp is stored");
+  eq(bdayRow.consent_at, 100, "the original consent timestamp is preserved");
 
   // --- welcome codes -----------------------------------------------------
   const expiresAt = Math.floor(5000 / 1000) + 45 * 86400;

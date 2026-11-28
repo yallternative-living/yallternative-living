@@ -578,9 +578,9 @@ async function run() {
       "...and Stripe's own code box is off for that session too"
     );
     eq(
-      r.sessionParams.get("after_expiration[recovery][allow_promotion_codes]"),
-      "false",
-      "...and off on the abandoned-cart recovery session, which recreates the same lines"
+      r.sessionParams.get("after_expiration[recovery][enabled]"),
+      null,
+      "...and Stripe hosted recovery is disabled on gift-card sessions to prevent stale metadata/promo bypasses"
     );
   }
   {

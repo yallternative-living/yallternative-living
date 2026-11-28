@@ -78,11 +78,17 @@
       form.style.display = "none";
     }
     clearStatus();
-    if (window.YLCart && typeof window.YLCart.applyPromoCode === "function") {
+    if (window.YLCart && typeof window.YLCart.checkAndApplyPromoCode === "function") {
       try {
-        window.YLCart.applyPromoCode(code);
+        window.YLCart.checkAndApplyPromoCode(code);
       } catch {
         /* non-blocking */
+      }
+    } else {
+      try {
+        sessionStorage.setItem("yl_pending_welcome_promo", String(code));
+      } catch {
+        /* storage unavailable */
       }
     }
   }
@@ -144,10 +150,10 @@
     }).then(function (res) {
       return res.json().then(
         function (body) {
-          return { ok: res.ok, body: body || {} };
+          return { ok: res.ok, status: res.status, body: body || {} };
         },
         function () {
-          return { ok: false, body: {} };
+          return { ok: false, status: res.status, body: {} };
         }
       );
     });

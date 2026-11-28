@@ -122,7 +122,7 @@ export function buildNotificationEmail(kind, { name, email, product, rating, mes
     .map(([label, val, isEmail]) => {
       let cell;
       if (isEmail) {
-        cell = `<a class="yl-link" href="mailto:${escapeHtml(val)}" style="color:#7f4a13;text-decoration:underline;">${escapeHtml(val)}</a>`;
+        cell = `<a class="yl-link" href="mailto:${encodeURIComponent(val)}" style="color:#7f4a13;text-decoration:underline;">${escapeHtml(val)}</a>`;
       } else if (label === "Rating" && starCount) {
         const stars = `${"★".repeat(starCount)}${"☆".repeat(5 - starCount)}`;
         cell = `<span class="yl-accent" style="color:#7f4a13;letter-spacing:0.05em;">${stars}</span> (${starCount}/5)`;
@@ -139,7 +139,7 @@ export function buildNotificationEmail(kind, { name, email, product, rating, mes
     .join("");
 
   const replyHref = email
-    ? `mailto:${email}?subject=${encodeURIComponent(
+    ? `mailto:${encodeURIComponent(email)}?subject=${encodeURIComponent(
         kind === "review"
           ? "Re: Your Y'allternative Living review"
           : "Re: Your message to Y'allternative Living"
@@ -222,7 +222,8 @@ async function parseSubmission(request) {
 function safeReturnUrl(request, env, kind, statusParam) {
   const siteOrigin = (env && env.SITE_ORIGIN) || "https://yallternativeliving.com";
   const fallbackPath = kind === "review" ? "/reviews.html" : "/contact.html";
-  const hash = kind === "review" ? "#reviewFormConfirm" : "#contactFormConfirm";
+  const confirmHash = kind === "review" ? "#reviewFormConfirm" : "#contactFormConfirm";
+  const errorHash = kind === "review" ? "#reviewFormError" : "#contactFormError";
   const param = kind === "review" ? "review-sent" : "sent";
   let targetPath = fallbackPath;
   const referer = request.headers.get("Referer") || "";
@@ -236,7 +237,7 @@ function safeReturnUrl(request, env, kind, statusParam) {
       // Ignore malformed Referer and keep the default path.
     }
   }
-  return `${siteOrigin}${targetPath}?${param}=${encodeURIComponent(statusParam)}${statusParam === "1" ? hash : ""}`;
+  return `${siteOrigin}${targetPath}?${param}=${encodeURIComponent(statusParam)}${statusParam === "1" ? confirmHash : errorHash}`;
 }
 
 async function handleSubmission(kind, request, env, origin) {
@@ -320,7 +321,8 @@ async function handleSubmission(kind, request, env, origin) {
     );
   }
 
-  const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+  // Reject mailto:/header metacharacters (?, &, %, =, ;, ,, <, >) in addition to whitespace.
+  const emailRegex = /^[^\s@?&%=;,<>]+@[^\s@?&%=;,<>]+\.[^\s@?&%=;,<>]+$/;
   if (email && (!emailRegex.test(email) || email.length > MAX_EMAIL)) {
     return done(
       { ok: false, sent: false, error: "Please provide a valid email address." },

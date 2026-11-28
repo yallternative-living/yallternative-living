@@ -7,7 +7,7 @@
   "price": 10,
   "image": "assets/img/gift-card.png",
   "images": [],
-  "blurb": "Can't decide what they'd love? Let them pick. Delivered by email, ready to use on anything in the shop.",
+  "blurb": "Can't decide what they'd love? Let them pick. Delivered by email, ready to use on merchandise across the shop (cannot be used to buy another gift card or combined with promo codes).",
   "variants": {
     "name": "Amount",
     "options": [
@@ -38,14 +38,14 @@
     ]
   },
   "tags": [
-    "Instant Delivery"
+    "instant-delivery"
   ],
   "concerns": [],
   "scentProfile": null,
   "usageGuide": {
-    "howToApply": "Enter your unique digital gift card code at checkout on yallternativeliving.com to redeem toward any purchase.",
+    "howToApply": "Enter your unique digital gift card code in the cart on yallternativeliving.com to redeem toward merchandise purchases (cannot be used to buy another gift card or combined with promo codes).",
     "storage": "Digital certificate delivered instantly via email. Save or print your voucher code for safe keeping.",
-    "patchTest": "Digital credit: 100% allergen-free, valid for all products and never expires."
+    "patchTest": "Digital credit: valid for merchandise across the shop and never expires."
   },
   "keywords": [
     "gift card",

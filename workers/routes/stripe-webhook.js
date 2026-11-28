@@ -70,8 +70,9 @@ import { loadOrderCatalog, productsNeedingChoice, sizeConfirmationEmail } from "
 import { emailShipNotice } from "./ship-notice.js";
 import { loadSiteSettings } from "../state/site-data.js";
 import { claimEvent, markEventDone, releaseEvent } from "../state/webhook-events.js";
-import { alertOwner } from "./alerts.js";
+import { alertOwner, maskGiftCardCode } from "./alerts.js";
 import { ensureSchema } from "../state/migrations.js";
+import { ASYNC_PAYMENT_HOLD_MS } from "../state/inventory.js";
 import {
   commitInventoryForSession,
   holdForDelayedPayment,
@@ -146,7 +147,7 @@ export async function verifyStripeSignature(rawBody, signatureHeader, secret, no
   const signed = encoder.encode(`${timestamp}.${rawBody}`);
 
   let ok = false;
-  for (const candidate of v1Signatures) {
+  for (const candidate of v1Signatures.slice(0, 5)) {
     const bytes = hexToBytes(candidate);
     if (!bytes) continue;
     // No early break: every candidate costs the same work either way.
@@ -665,7 +666,9 @@ export function ownerOrderEmail(session, items, opts = {}) {
     `<table role="presentation" class="yl-body" style="margin:14px 0;border-collapse:collapse;font-size:14px;color:#221a14;">${htmlMoney}</table>` +
     p(
       `<strong>Buyer:</strong> ${escapeHtml(buyerName || "(no name)")}` +
-        (buyerEmail ? ` &lt;${emailLink(`mailto:${buyerEmail}`, buyerEmail)}&gt;` : "")
+        (buyerEmail
+          ? ` &lt;${emailLink(`mailto:${encodeURIComponent(buyerEmail)}`, buyerEmail)}&gt;`
+          : "")
     ) +
     htmlGift +
     htmlShip +
@@ -803,7 +806,7 @@ async function settleRedemption(session, env) {
   } catch (err) {
     if (err instanceof LedgerError && err.code === "reservation_not_found") {
       console.error(
-        `Gift card ${code} was applied to ${session.id} with no reservation on the ledger`
+        `Gift card ${maskGiftCardCode(code)} was applied to ${session.id} with no reservation on the ledger`
       );
       return null;
     }
@@ -812,7 +815,7 @@ async function settleRedemption(session, env) {
   if (committed.alreadyCommitted) return committed;
   if (settleCents !== undefined && committed.releasedCents > 0) {
     console.warn(
-      `Gift card ${ledger.code}: held ${appliedCents}c for ${session.id}, Stripe applied ` +
+      `Gift card ${maskGiftCardCode(ledger.code)}: held ${appliedCents}c for ${session.id}, Stripe applied ` +
         `${committed.cents}c; ${committed.releasedCents}c returned to the card`
     );
   }
@@ -839,7 +842,7 @@ async function settleRedemption(session, env) {
  * key suppresses the duplicate email. One retry therefore cannot turn one
  * purchased card into two.
  */
-async function issuePurchasedCards(session, env) {
+async function issuePurchasedCards(session, env, ctx) {
   if (!isFulfillable(session)) return [];
   const units = giftCardUnitsFrom(session.metadata);
   if (!units.length) return [];
@@ -847,14 +850,42 @@ async function issuePurchasedCards(session, env) {
   const buyer = buyerEmailOf(session);
   const issued = [];
   for (const unit of units) {
-    if (!unit.recipientEmail || !Number.isFinite(unit.amountCents) || unit.amountCents <= 0) {
+    const recipientEmail = unit.recipientEmail || buyer || "";
+    if (!recipientEmail || !Number.isFinite(unit.amountCents) || unit.amountCents <= 0) {
       console.error(`Gift card metadata incomplete for ${session.id}, unit ${unit.unitKey}`);
+      alertOwner(env, ctx, {
+        key: `gift-card-missing-recipient:${session.id}:${unit.unitKey}`,
+        subject: "Paid gift card could not be issued — missing recipient email",
+        details: {
+          "checkout session": session.id,
+          unit: unit.unitKey,
+          amount: Number.isFinite(unit.amountCents)
+            ? `$${(unit.amountCents / 100).toFixed(2)}`
+            : "unknown",
+          "what to do":
+            "Look up the buyer in Stripe Dashboard and issue/send their gift card manually."
+        }
+      });
       continue;
+    }
+    if (!unit.recipientEmail && buyer) {
+      console.warn(
+        `Gift card ${session.id}/${unit.unitKey} lacked recipientEmail; issuing to buyer`
+      );
+      alertOwner(env, ctx, {
+        key: `gift-card-fallback-buyer:${session.id}:${unit.unitKey}`,
+        subject: "Paid gift card lacked recipient email — issued to buyer instead",
+        details: {
+          "checkout session": session.id,
+          unit: unit.unitKey,
+          amount: `$${(unit.amountCents / 100).toFixed(2)}`
+        }
+      });
     }
     const code = await deriveGiftCardCode(session.id, unit.unitKey, env.STRIPE_WEBHOOK_SECRET);
     await giftCardLedger(env, code).issue({
       initialCents: unit.amountCents,
-      recipientEmail: unit.recipientEmail,
+      recipientEmail,
       source: "checkout"
     });
 
@@ -868,7 +899,7 @@ async function issuePurchasedCards(session, env) {
       env,
       {
         from: fromAddress(env),
-        to: unit.recipientEmail,
+        to: recipientEmail,
         reply_to: REPLY_TO,
         ...recipientBody
       },
@@ -881,11 +912,11 @@ async function issuePurchasedCards(session, env) {
     }
 
     if (buyer) {
-      const isSelfGift = buyer.toLowerCase() === String(unit.recipientEmail).trim().toLowerCase();
+      const isSelfGift = buyer.toLowerCase() === String(recipientEmail).trim().toLowerCase();
       const backup = buyerEmailBody(
         code,
         unit.amountCents,
-        unit.recipientEmail,
+        recipientEmail,
         unit.personalMessage,
         isSelfGift
       );
@@ -962,6 +993,12 @@ async function handleChargeRefunded(charge, env) {
   const code = metadata.gift_card_redeemed_code;
   const appliedCents = Number(metadata.gift_card_amount_applied_cents || 0);
   if (!code || !(appliedCents > 0)) return null;
+  // Stripe recovered sessions copy the original session's metadata even though
+  // the ephemeral gift-card coupon was deleted on expiry, so the buyer paid
+  // full price by card — never "restore" a gift card that was not redeemed.
+  if (session.recovered_from) {
+    return { code, restoredCents: 0, recoveredSession: true };
+  }
 
   const refundedCents = Number(charge.amount_refunded || 0);
   if (!(refundedCents > 0)) return null;
@@ -989,16 +1026,21 @@ async function handleChargeRefunded(charge, env) {
 
   // The key carries the cumulative restorable total, so a redelivery of the
   // same refund is an exact no-op while a LARGER later refund is a new claim
-  // for its own difference.
+  // for its own difference. Passing `sessionId` lets the ledger verify a
+  // committed reservation exists for this session and cap total restores so
+  // refunds can never mint stored value above what was actually redeemed.
   const result = await ledger.restore({
     chargeId: `${charge.id}-${restorableCents}`,
-    cents: deltaCents
+    cents: deltaCents,
+    sessionId: session.id
   });
+  const actualRestoredCents =
+    result && typeof result.restoredCents === "number" ? result.restoredCents : deltaCents;
 
   const to =
     result.recipientEmail || (charge.billing_details && charge.billing_details.email) || null;
-  if (to) {
-    const body = refundEmailBody(ledger.code, deltaCents, result.balanceCents);
+  if (result.restored && actualRestoredCents > 0 && to) {
+    const body = refundEmailBody(ledger.code, actualRestoredCents, result.balanceCents);
     try {
       await sendEmail(
         env,
@@ -1289,11 +1331,47 @@ export async function processStripeEvent(event, env, ctx) {
         error.partial = outcome;
         throw error;
       }
+      // Match the 14-day inventory hold on the gift-card ledger too: otherwise
+      // the 24h DO alarm credits the card back while ACH/SEPA is still clearing,
+      // letting the buyer double-spend the gift card before payment settles.
+      const deferredCode = session.metadata && session.metadata.gift_card_redeemed_code;
+      if (deferredCode && env.GIFT_CARD_LEDGER) {
+        try {
+          outcome.giftCardHold = await giftCardLedger(env, deferredCode).extend({
+            sessionId: session.id,
+            ttlMs: ASYNC_PAYMENT_HOLD_MS
+          });
+        } catch (err) {
+          const error = new Error(`gift-card-hold: ${err && err.message}`);
+          error.partial = outcome;
+          throw error;
+        }
+      }
       return outcome;
     }
     try {
       outcome.redemption = await settleRedemption(session, env);
     } catch (err) {
+      if (err instanceof LedgerError && err.code === "reservation_not_active") {
+        // Terminal: the gift-card hold already expired or was released (e.g.,
+        // delayed payment cleared after balance was spent elsewhere). Halt
+        // automatic fulfillment and alert the owner instead of shipping unpaid
+        // value or triggering a 3-day 500 retry storm.
+        const badCode = (session.metadata && session.metadata.gift_card_redeemed_code) || "";
+        outcome.redemption = { failed: err.code, halted: true };
+        alertOwner(env, ctx, {
+          key: `gift-card-commit-conflict:${session.id}`,
+          subject: "Order held — gift card reservation was no longer active when payment cleared",
+          details: {
+            "checkout session": session.id,
+            "gift card": maskGiftCardCode(badCode),
+            error: err.message,
+            "what to do":
+              "Verify the gift-card balance and payment in Stripe before packing or refunding."
+          }
+        });
+        return outcome;
+      }
       failures.push(`redemption: ${err && err.message}`);
     }
     /* The units this order held leave the shelf (routes/inventory.js).
@@ -1306,7 +1384,7 @@ export async function processStripeEvent(event, env, ctx) {
       failures.push(`inventory: ${err && err.message}`);
     }
     try {
-      outcome.issued = await issuePurchasedCards(session, env);
+      outcome.issued = await issuePurchasedCards(session, env, ctx);
     } catch (err) {
       failures.push(`gift-card issue: ${err && err.message}`);
     }

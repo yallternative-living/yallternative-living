@@ -94,6 +94,8 @@ jobs:
       core: ${{ steps.filter.outputs.core }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       # Pinned to the commit v3.0.4 points at, not the mutable v3 tag: the
       # third-party action this workflow trusts should not be able to change
       # under it between runs.
@@ -112,12 +114,15 @@ jobs:
               - 'scripts/**'
               - '*.html'
               - 'products/*.html'
+              - 'journal/*.html'
               - 'admin/**'
               - 'cms-auth/**'
               - '_headers'
               - 'netlify.toml'
               - 'sw.js'
               - 'sitemap.xml'
+              - 'feed.xml'
+              - 'merchant-feed.xml'
               - 'robots.txt'
               - 'site.webmanifest'
               - '.well-known/**'
@@ -138,6 +143,8 @@ jobs:
       PUPPETEER_SKIP_CHROMIUM_DOWNLOAD: "true"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
         with:
           node-version: "24"
@@ -166,6 +173,8 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
         with:
           node-version: "24"

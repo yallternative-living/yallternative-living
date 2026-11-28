@@ -86,6 +86,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.ref_name }}
+          persist-credentials: false
 
       # NO CHROME. Every step below is Node-only: the site build renders no
       # pages, the enrichment bot makes one HTTPS call, and `npm test` runs the
@@ -200,7 +201,17 @@ jobs:
       # --- the real thing --------------------------------------------------
       - name: Commit and push
         if: env.DRY_RUN != 'true'
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
+          B64=$(printf '%s' "x-access-token:${GITHUB_TOKEN}" | base64 -w0)
+          echo "::add-mask::${B64}"
+          export GIT_CONFIG_COUNT=2
+          export GIT_CONFIG_KEY_0="http.https://github.com/.extraheader"
+          export GIT_CONFIG_VALUE_0="AUTHORIZATION: basic ${B64}"
+          export GIT_CONFIG_KEY_1="core.hooksPath"
+          export GIT_CONFIG_VALUE_1="/dev/null"
+          unset B64 GITHUB_TOKEN
           # api.github.com/users/github-actions[bot] returns id 41898282, type
           # Bot. This exact name/email pair ships in the actions/checkout README
           # under "Push a commit using the built-in token"; the +41898282 prefix
@@ -298,21 +309,29 @@ jobs:
               "TODO(legal-brief), which means the build and the policy currently disagree.",
               ""
             ];
+            const safeMd = (v) =>
+              String(v)
+                .replace(/```/g, "'''")
+                .replace(/[`<>]/g, "'")
+                .replace(/@(?=[A-Za-z0-9-])/g, "@\u200b");
             if (s.buildVeto) {
               lines.push("**The build refused the generated file and it was restored:**");
               lines.push("");
               lines.push("```");
-              lines.push(String(s.buildVeto).slice(0, 1500));
+              lines.push(safeMd(s.buildVeto).slice(0, 1500));
               lines.push("```");
               lines.push("");
             }
             if (s.fallbackWarning) {
-              lines.push("**Model fallback:** " + s.fallbackWarning);
+              lines.push("**Model fallback:** " + safeMd(s.fallbackWarning));
               lines.push("");
             }
             lines.push("| product | proposed | why it was declined |");
             lines.push("| --- | --- | --- |");
-            const cell = (v) => String(v).replace(/\|/g, "\\|").replace(/\n/g, " ");
+            const cell = (v) =>
+              safeMd(v)
+                .replace(/\|/g, "\\|")
+                .replace(/[\r\n]+/g, " ");
             s.dropped.slice(0, 100).forEach(function (d) {
               lines.push("| `" + cell(d.id) + "` | " + cell(d.item).slice(0, 80) + " | " +
                 cell(d.reason).slice(0, 200) + " |");

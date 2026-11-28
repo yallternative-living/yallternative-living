@@ -162,7 +162,7 @@
       ],
       "discountPercent": 10,
       "price": 43,
-      "blurb": "Built for when the Blue Ridge air turns crisp and your bones start feeling every mile: soak the trail stiffness out with peppermint and black pepper backroad salts, seal windburned cheeks and cracked hands with our miracle frankincense tin, and wrap it all up in thick whipped lavender shea before bed. Autumn recovery in three easy steps.",
+      "blurb": "Built for when the Blue Ridge air turns crisp and you want a cozy evening wind-down: draw a warm tub with peppermint and black pepper backroad salts, condition dry cuticles and rough hands with our frankincense tin, and finish with thick whipped lavender shea before bed. Cold-weather comfort in three easy steps.",
       "concerns": [
         "sore-muscles",
         "dry-skin",
@@ -225,7 +225,7 @@
     },
     {
       "question": "Where are the ingredients listed, and what should I know if I have allergies?",
-      "answer": "Every ingredient is on each product page under Ingredients, and on the shop page you can open the ingredients list on any card. Worth knowing: most of the balms, butters and scrubs are made with sweet almond oil, which is a tree nut. Most are scented with essential oils (the Miracle Balm is the exception). Anything with beeswax or lanolin isn't vegan, so look for the Vegan badge. New to something? Dab a little on your inner forearm and wait a day before using it properly."
+      "answer": "Every ingredient is on each product page under Ingredients, and on the shop page you can open the ingredients list on any card. Worth knowing: most of the balms, butters and scrubs are made with sweet almond oil, which is a tree nut. Most are scented with essential oils or fragrance (the Miracle Balm is unscented and essential-oil-free). Anything with beeswax or lanolin isn't vegan, so look for the Vegan badge. New to something? Dab a little on your inner forearm and wait a day before using it properly."
     },
     {
       "question": "Something didn't agree with my skin. What do I do?",
@@ -233,11 +233,11 @@
     },
     {
       "question": "Do you have unscented or sensitive-skin options?",
-      "answer": "Yes! Our Y'allternative Miracle Balm has zero essential oils and zero added fragrance—just calendula-infused sweet almond oil, beeswax, lanolin, shea butter, and vitamin E for lips, cuticles, and sensitive skin. Most of our other salves, soaks, and sprays use essential oils, and every ingredient is listed right on each product page so you can check before you buy."
+      "answer": "Yes! Our Y'allternative Miracle Balm has zero essential oils and zero added fragrance—just calendula-infused oil, sweet almond oil, castor seed oil, beeswax, lanolin, shea butter, and vitamin E for lips, cuticles, and sensitive skin. Most of our other salves, soaks, and sprays use essential oils, and every ingredient is listed right on each product page so you can check before you buy."
     },
     {
       "question": "What is the shelf life of your salves and soaks?",
-      "answer": "Every product page has its own number under Storage & Shelf Life: 6–12 months for most salves, scrubs and body butters, and 12 months for the soaks, deodorant, shimmer oil and sprays. Everything's made in small batches from short ingredient lists, and a few things (the body butters, the hand scrub, the outdoor spray and the room mists) carry a preservative so they keep; it's right there in the ingredient list. Store them somewhere cool and dry, out of direct sun, with the lid on tight."
+      "answer": "Every product page has its own number under Storage & Shelf Life: 6–12 months for most salves, scrubs and body butters, and 12 months for the soaks, deodorant, shimmer oil and sprays. Everything's made in small batches from short ingredient lists, and a few things (the body butters, the sleep salve, the hand scrub, the outdoor spray and the room mists) carry a preservative so they keep; it's right there in the ingredient list. Store them somewhere cool and dry, out of direct sun, with the lid on tight."
     },
     {
       "question": "How do gift sets and the Build-Your-Own Box work?",
@@ -245,7 +245,7 @@
     },
     {
       "question": "What are the shirts made of, what sizes do they come in, and how do I wash them?",
-      "answer": "The Unisex T-Shirt is soft ring-spun cotton with our rainbow stag screen-printed in water-based ink, cut to fit everybody, in S through XL. The Tank Top is a soft triblend racerback in S through 1X. Whatever's in stock is on the size picker on each product page (a greyed-out size means we're out of it for now). Wash cold, inside-out, tumble dry low or hang it, and don't iron straight over the print. Unworn apparel can be exchanged within 14 days of delivery; just email us your order number."
+      "answer": "The Unisex T-Shirt is soft ring-spun cotton with our rainbow stag screen-printed in water-based ink, cut to fit everybody, in S through XL. The Tank Top is a soft triblend racerback in S, M, L, and 1X. Whatever's in stock is on the size picker on each product page (a greyed-out size means we're out of it for now). Wash cold, inside-out, tumble dry low or hang it, and don't iron straight over the print. Unworn apparel can be exchanged within 14 days of delivery; just email us your order number."
     },
     {
       "question": "Who writes the reviews, and how do I leave one?",
@@ -292,7 +292,7 @@
     {
       "id": "daily-glow",
       "name": "Daily Glow & Hydration",
-      "icon": "✨"
+      "icon": "☀️"
     }
   ],
   "categories": [

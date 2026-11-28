@@ -162,6 +162,16 @@ function recordFail(msg) {
       }
       recordPass(`[${prod.id}] Search result card action wrapper rendered`);
 
+      if (prod.id === "yallternative-gift-card") {
+        const configureLink = await actionHandle.$('a[href="/shop.html#gift-cards"]');
+        if (configureLink) {
+          recordPass(`[${prod.id}] Gift card routes to /shop.html#gift-cards (Configure Card)`);
+        } else {
+          recordFail(`[${prod.id}] Expected Configure Card link to /shop.html#gift-cards`);
+        }
+        continue;
+      }
+
       const triggerBtn = await actionHandle.$(".search-variant-trigger");
       if (!triggerBtn) {
         recordFail(`[${prod.id}] .search-variant-trigger button missing in search result`);
@@ -658,7 +668,9 @@ function recordFail(msg) {
     console.log("DIMENSION 3: Price Delta Calculation Accuracy & Cart Synchronization");
     console.log("--------------------------------------------------------------------------------");
 
-    // Test label formatting & data-attribute math across ALL 12 multi-variant products
+    // Test label formatting & data-attribute math across multi-variant products
+    // (gift card intentionally routes to /shop.html#gift-cards "Configure Card" so
+    // shoppers enter the recipient's email via #giftCardModal instead of skipping it).
     for (const prod of multiVariantProducts) {
       // Search product
       await page.evaluate((query) => {
@@ -667,6 +679,25 @@ function recordFail(msg) {
         input.dispatchEvent(new Event("input", { bubbles: true }));
       }, prod.name);
       await settleSearch(page, prod.id);
+
+      if (prod.id === "yallternative-gift-card") {
+        const gcLink = await page.evaluate(() => {
+          const el = document.querySelector(
+            '.search-item-action[data-product-id="yallternative-gift-card"] a[href="/shop.html#gift-cards"]'
+          );
+          return el ? el.textContent.trim() : null;
+        });
+        if (gcLink && /configure card/i.test(gcLink)) {
+          recordPass(
+            `[${prod.id}] Gift card search result routes to /shop.html#gift-cards ("Configure Card") so recipient email is collected`
+          );
+        } else {
+          recordFail(
+            `[${prod.id}] Expected Configure Card link to /shop.html#gift-cards, got: ${JSON.stringify(gcLink)}`
+          );
+        }
+        continue;
+      }
 
       // Expand picker
       const pickerId = `search-variant-picker-${prod.id}`;
@@ -777,10 +808,10 @@ function recordFail(msg) {
       { id: "shea-butter", query: "Lavender Shea", label: "8 oz", expectedUnit: 23.0 },
       { id: "lavender-soak", query: "Lavender Epsom", label: "24 oz", expectedUnit: 18.0 },
       {
-        id: "yallternative-gift-card",
-        query: "Gift Card",
-        label: "Preset $50",
-        expectedUnit: 50.0
+        id: "shimmer-oil",
+        query: "Shimmer Body Oil",
+        label: "Seduction",
+        expectedUnit: 19.0
       },
       { id: "frankincense-salve", query: "Frankincense Salve", label: "1 oz", expectedUnit: 14 }
     ];
@@ -831,7 +862,7 @@ function recordFail(msg) {
       };
     });
 
-    const expectedBasketSubtotal = 23.0 + 18.0 + 50.0 + 14; // $105
+    const expectedBasketSubtotal = 23.0 + 18.0 + 19.0 + 14; // $74
     if (
       basketSummary.itemsCount === 4 &&
       Math.abs(basketSummary.subtotalVal - expectedBasketSubtotal) < 0.01
@@ -974,21 +1005,21 @@ function recordFail(msg) {
         );
       }
 
-      // Test Gift Cards (5 chips) and Keychains (long text chips) flex-wrapping
+      // Test Unisex T-Shirt (multi-chip sizes) and Keychains (long text chips) flex-wrapping
       await page.evaluate(() => {
         const input = document.getElementById("globalSearchInput");
-        input.value = "Gift Card";
+        input.value = "Unisex T-Shirt";
         input.dispatchEvent(new Event("input", { bubbles: true }));
       });
-      await settleSearch(page, "yallternative-gift-card");
+      await settleSearch(page, "unisex-tshirt");
 
-      const giftCardChipsWrap = await page.evaluate(() => {
+      const tshirtChipsWrap = await page.evaluate(() => {
         const trigger = document.querySelector(
-          '.search-item-action[data-product-id="yallternative-gift-card"] .search-variant-trigger'
+          '.search-item-action[data-product-id="unisex-tshirt"] .search-variant-trigger'
         );
         if (trigger) trigger.click();
         const chipsWrap = document.querySelector(
-          "#search-variant-picker-yallternative-gift-card .search-variant-chips"
+          "#search-variant-picker-unisex-tshirt .search-variant-chips"
         );
         if (!chipsWrap) return null;
         const rect = chipsWrap.getBoundingClientRect();
@@ -1000,11 +1031,13 @@ function recordFail(msg) {
         };
       });
 
-      if (giftCardChipsWrap && giftCardChipsWrap.fitsWithinParent) {
-        recordPass(`[${vp.name}] 5-chip Gift Card variant picker wraps cleanly within card bounds`);
+      if (tshirtChipsWrap && tshirtChipsWrap.fitsWithinParent) {
+        recordPass(
+          `[${vp.name}] Multi-chip T-Shirt variant picker wraps cleanly within card bounds`
+        );
       } else {
         recordFail(
-          `[${vp.name}] Gift Card chips exceed card bounds: ${JSON.stringify(giftCardChipsWrap)}`
+          `[${vp.name}] T-Shirt chips exceed card bounds: ${JSON.stringify(tshirtChipsWrap)}`
         );
       }
 

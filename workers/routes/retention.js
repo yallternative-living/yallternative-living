@@ -19,12 +19,13 @@
  *   customer.
  */
 
-import { ClientError, clientIp, json, readJson } from "./http.js";
+import { ClientError, clientIp, escapeHtml, json, readJson } from "./http.js";
 import { checkRateLimit } from "../state/rate-limit.js";
 import { ensureSchema } from "../state/migrations.js";
 import { verifyToken } from "../state/magic-link.js";
 import { balance } from "../state/loyalty.js";
 import {
+  canonicalEmailForDedupe,
   contactForUnsubId,
   getWelcomeCode,
   hashEmail,
@@ -37,6 +38,7 @@ import {
 } from "../state/retention.js";
 import { createPromotionCode } from "./stripe.js";
 import { retentionConfig, WELCOME_CODE_DAYS } from "./retention-emails.js";
+import { emailP, renderEmailShell } from "./email-shell.js";
 
 export const UNSUBSCRIBE_RATE_LIMIT = { limit: 20, period: 60 };
 export const WELCOME_CODE_RATE_LIMIT = { limit: 5, period: 60 };
@@ -88,6 +90,79 @@ function stateUnavailable(origin, env, message) {
  * address we have never written to reports success anyway -- there is nothing
  * to unsubscribe from, and saying so would confirm the address is unknown.
  */
+function unsubscribeHtmlResponse(html, status = 200) {
+  return new Response(html, {
+    status,
+    headers: {
+      "Content-Type": "text/html; charset=utf-8",
+      "Cache-Control": "no-store",
+      "X-Robots-Tag": "noindex, nofollow",
+      "Referrer-Policy": "no-referrer",
+      "X-Content-Type-Options": "nosniff",
+      "X-Frame-Options": "DENY",
+      "Content-Security-Policy":
+        "default-src 'none'; style-src 'unsafe-inline'; img-src 'self' https://yallternativeliving.com; form-action 'self'; base-uri 'none'; frame-ancestors 'none'"
+    }
+  });
+}
+
+/**
+ * Human-clickable GET /api/unsubscribe?t=<token>.
+ *
+ * Deliberately does NOT mutate D1 on GET so email link scanners and prefetchers
+ * cannot silently unsubscribe shoppers. Instead it validates the signed token
+ * and renders a clean confirmation button that POSTs back to /api/unsubscribe.
+ */
+export async function handleUnsubscribeGet(request, env) {
+  const config = retentionConfig(env);
+  if (!env.STATE_DB || !config.signingSecret) {
+    return unsubscribeHtmlResponse(
+      renderEmailShell({
+        preheader: "Unsubscribe is temporarily unavailable.",
+        heading: "Temporarily unavailable",
+        bodyHtml: emailP(
+          "We could not process that link right now. Please email hello@yallternativeliving.com and we will remove you immediately.",
+          { margin: "0" }
+        )
+      }),
+      503
+    );
+  }
+  const url = new URL(request.url);
+  const token = url.searchParams.get("t") || "";
+  const check = await verifyUnsubscribeToken(config.signingSecret, token);
+  if (!check.valid) {
+    return unsubscribeHtmlResponse(
+      renderEmailShell({
+        preheader: "This unsubscribe link is not valid.",
+        heading: "This link isn't valid",
+        bodyHtml: emailP(
+          "That unsubscribe link looks incomplete or expired. Email hello@yallternativeliving.com and we will take you off every marketing list right away.",
+          { margin: "0" }
+        )
+      }),
+      400
+    );
+  }
+  const action = `/api/unsubscribe?t=${encodeURIComponent(token)}`;
+  const bodyHtml =
+    emailP(
+      "Click the button below to stop all marketing emails from Y'allternative Living. Order receipts and shipping notices for anything you buy still go through."
+    ) +
+    `<form method="POST" action="${escapeHtml(action)}" style="margin:20px 0 0;">` +
+    '<button type="submit" class="yl-btn" style="display:inline-block;padding:12px 24px;border:none;border-radius:6px;background:#7f4a13;color:#ffffff;font-family:-apple-system,BlinkMacSystemFont,Segoe UI,Helvetica,Arial,sans-serif;font-size:14px;font-weight:600;cursor:pointer;">Confirm Unsubscribe</button>' +
+    "</form>";
+  return unsubscribeHtmlResponse(
+    renderEmailShell({
+      preheader: "Confirm unsubscribing from Y'allternative Living marketing emails.",
+      heading: "Unsubscribe from marketing emails",
+      bodyHtml,
+      footerHtml: "Y&#39;allternative Living &middot; Landrum, SC"
+    }),
+    200
+  );
+}
+
 export async function handleUnsubscribe(request, env, origin) {
   if (!env.STATE_DB) {
     return stateUnavailable(origin, env, "Unsubscribe is temporarily unavailable.");
@@ -123,6 +198,22 @@ export async function handleUnsubscribe(request, env, origin) {
   const email = await contactForUnsubId(env.STATE_DB, check.unsubId);
   if (email) await suppressEmail(env.STATE_DB, email, "unsubscribe");
 
+  const accept = String(request.headers.get("Accept") || "").toLowerCase();
+  if (accept.includes("text/html") && !accept.includes("application/json")) {
+    return unsubscribeHtmlResponse(
+      renderEmailShell({
+        preheader: "You are unsubscribed from marketing emails.",
+        heading: "You're off the list",
+        bodyHtml: emailP(
+          "No more marketing emails from Y'allternative Living. Order confirmations and shipping notices for future orders still work normally.",
+          { margin: "0" }
+        ),
+        footerHtml: "Y&#39;allternative Living &middot; Landrum, SC"
+      }),
+      200
+    );
+  }
+
   return json(
     { success: true, message: "You're off the list. No more marketing email from us." },
     200,
@@ -154,7 +245,7 @@ export async function handleWelcomeCode(request, env, origin) {
   const body = await readJson(request);
   let email;
   try {
-    email = normalizeEmail(body.email);
+    email = canonicalEmailForDedupe(body.email);
   } catch {
     throw new ClientError("Please enter the email address you just subscribed with.");
   }

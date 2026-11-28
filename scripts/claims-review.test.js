@@ -462,13 +462,9 @@ function changesBetween(baseDoc, headDoc, fields) {
   })(PRODUCTS, "products.json");
   assertEqual(
     liveHits.length,
-    1,
-    "exactly one live string trips a new category: " + JSON.stringify(liveHits)
-  );
-  assert(
-    /calms the itch underneath/.test(liveHits[0] || ""),
-    "and it is the beard salve's 'calms the itch underneath', which is the owner's call",
-    liveHits[0]
+    0,
+    "zero live strings trip a new claims category (beard salve anti-itch claim remediated): " +
+      JSON.stringify(liveHits)
   );
 }
 

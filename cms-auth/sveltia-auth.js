@@ -164,12 +164,67 @@ function serialize(value) {
  * }} options Configuration options for rendering the HTML callback response.
  * @return {!Response} HTML response containing the inline script and appropriate cache/cookie headers.
  */
-function outputHTML({ provider, status, content, allowedDomains, clearCsrfCookie }) {
+const REVOKE_TICKET_TTL_MS = 2 * 60 * 1000;
+
+async function sha256Base64(text) {
+  const bytes = new TextEncoder().encode(String(text));
+  const digest = await globalThis.crypto.subtle.digest("SHA-256", bytes);
+  let bin = "";
+  for (const b of new Uint8Array(digest)) bin += String.fromCharCode(b);
+  return btoa(bin);
+}
+
+async function signRevokeTicket(secret, provider, token, exp) {
+  const enc = new TextEncoder();
+  const key = await globalThis.crypto.subtle.importKey(
+    "raw",
+    enc.encode(String(secret)),
+    { name: "HMAC", hash: "SHA-256" },
+    false,
+    ["sign"]
+  );
+  const sig = await globalThis.crypto.subtle.sign(
+    "HMAC",
+    key,
+    enc.encode(`revoke:${provider}:${exp}:${token}`)
+  );
+  let hex = "";
+  for (const b of new Uint8Array(sig)) hex += b.toString(16).padStart(2, "0");
+  return `${exp}.${hex}`;
+}
+
+async function verifyRevokeTicket(secret, provider, token, ticket) {
+  if (typeof ticket !== "string") return false;
+  const dot = ticket.indexOf(".");
+  if (dot <= 0) return false;
+  const exp = Number(ticket.slice(0, dot));
+  const hex = ticket.slice(dot + 1);
+  if (!Number.isFinite(exp) || exp < Date.now() || !/^[0-9a-f]{64}$/.test(hex)) return false;
+  const enc = new TextEncoder();
+  const key = await globalThis.crypto.subtle.importKey(
+    "raw",
+    enc.encode(String(secret)),
+    { name: "HMAC", hash: "SHA-256" },
+    false,
+    ["verify"]
+  );
+  const sigBytes = new Uint8Array(32);
+  for (let i = 0; i < 32; i++) sigBytes[i] = parseInt(hex.slice(i * 2, i * 2 + 2), 16);
+  return globalThis.crypto.subtle.verify(
+    "HMAC",
+    key,
+    sigBytes,
+    enc.encode(`revoke:${provider}:${exp}:${token}`)
+  );
+}
+
+async function outputHTML({ provider, status, content, allowedDomains, clearCsrfCookie, revokeTicket }) {
   const script = `
     (() => {
       const provider = ${serialize(provider)};
       const status = ${serialize(status)};
       const content = ${serialize(content)};
+      const revokeTicket = ${serialize(revokeTicket || "")};
       const trustedPatterns = ${serialize(domainPatternSources(allowedDomains))};
 
       const isTrusted = (origin) => {
@@ -195,8 +250,8 @@ function outputHTML({ provider, status, content, allowedDomains, clearCsrfCookie
        * postMessage is not enough on its own.
        */
       const revoke = (reason) => {
-        if (status !== "success" || !content || !content.token) return;
-        const payload = JSON.stringify({ provider, token: content.token, reason });
+        if (status !== "success" || !content || !content.token || !revokeTicket) return;
+        const payload = JSON.stringify({ provider, token: content.token, ticket: revokeTicket, reason });
         try {
           if (navigator.sendBeacon) {
             navigator.sendBeacon("/revoke", new Blob([payload], { type: "application/json" }));
@@ -218,7 +273,8 @@ function outputHTML({ provider, status, content, allowedDomains, clearCsrfCookie
         );
       };
 
-      window.addEventListener("message", ({ data, origin }) => {
+      window.addEventListener("message", ({ data, origin, source }) => {
+        if (window.opener && source !== window.opener) return;
         if (data !== "authorizing:" + provider) return;
         // Only hand a real token to an origin we trust. Errors carry no token,
         // so they may go back to whoever opened the popup for a clear message.
@@ -235,6 +291,7 @@ function outputHTML({ provider, status, content, allowedDomains, clearCsrfCookie
     })();
   `;
 
+  const scriptHash = await sha256Base64(script);
   const body = `<!DOCTYPE html>
 <html lang="en">
   <head>
@@ -253,7 +310,12 @@ function outputHTML({ provider, status, content, allowedDomains, clearCsrfCookie
     "Content-Type": "text/html;charset=UTF-8",
     // The page holds a fresh access token in memory only long enough to
     // postMessage it; never let a proxy or the browser cache it.
-    "Cache-Control": "no-store"
+    "Cache-Control": "no-store",
+    "Referrer-Policy": "no-referrer",
+    "X-Frame-Options": "DENY",
+    "X-Content-Type-Options": "nosniff",
+    "Strict-Transport-Security": "max-age=63072000; includeSubDomains; preload",
+    "Content-Security-Policy": `default-src 'none'; script-src 'sha256-${scriptHash}'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`
   };
 
   // The CSRF cookie is single-use: it exists to tie one /auth redirect to one
@@ -396,12 +458,19 @@ async function handleCallback(request, env) {
     return fail(tokenError || "Failed to retrieve an access token.", "TOKEN_REQUEST_FAILED");
   }
 
+  const revokeTicket = await signRevokeTicket(
+    clientSecret,
+    provider,
+    token,
+    Date.now() + REVOKE_TICKET_TTL_MS
+  );
   return outputHTML({
     provider,
     status: "success",
     content: { provider, token },
     allowedDomains: env.ALLOWED_DOMAINS,
-    clearCsrfCookie: true
+    clearCsrfCookie: true,
+    revokeTicket
   });
 }
 
@@ -435,13 +504,24 @@ async function handleRevoke(request, env) {
   const provider = typeof body.provider === "string" ? body.provider : "github";
   const cfg = PROVIDERS[provider];
   const token = typeof body.token === "string" ? body.token : "";
-  const reason = typeof body.reason === "string" ? body.reason.slice(0, 200) : "unspecified";
+  const ticket = typeof body.ticket === "string" ? body.ticket : "";
+  const reason =
+    typeof body.reason === "string"
+      ? body.reason
+          // eslint-disable-next-line no-control-regex
+          .replace(/[\r\n\t\x00-\x1f\x7f]+/g, " ")
+          .trim()
+          .slice(0, 200)
+      : "unspecified";
 
-  if (!cfg || !token) return new Response("Bad request", { status: 400 });
+  if (!cfg || !token || !ticket) return new Response("Bad request", { status: 400 });
 
   const clientId = env[cfg.clientIdEnv];
   const clientSecret = env[cfg.clientSecretEnv];
   if (!clientId || !clientSecret) return new Response("Not configured", { status: 500 });
+
+  const validTicket = await verifyRevokeTicket(clientSecret, provider, token, ticket);
+  if (!validTicket) return new Response("Forbidden", { status: 403 });
 
   const hostname = env[cfg.hostnameEnv] || cfg.defaultHostname;
   const url = `${cfg.apiBase(hostname)}/applications/${encodeURIComponent(clientId)}/token`;

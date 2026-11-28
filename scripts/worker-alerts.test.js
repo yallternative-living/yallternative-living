@@ -684,7 +684,10 @@ async function testUnwindPinnedAtSource() {
   assert(/alertOwner\(env, ctx, \{/.test(block), "and it calls alertOwner");
   assert(/key: `gift-card-unwind:\$\{session\.id\}`/.test(block), "keyed on the session");
   assert(/coupon: couponId/.test(block), "with the coupon id");
-  assert(/"gift card": appliedGiftCardCode/.test(block), "and the card (masked by alerts.js)");
+  assert(
+    /"gift card": (?:maskGiftCardCode\()?appliedGiftCardCode/.test(block),
+    "and the card (masked before logging/alerting)"
+  );
   assert(/Expire/.test(block), "telling the shop what to do");
 }
 

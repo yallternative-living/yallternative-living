@@ -1695,22 +1695,29 @@ if (!cspText) {
      shipped analytics that recorded nothing. The two hosts live in different
      directives and both are mandatory. */
   var REQUIRED_CSP_SUBSTRINGS = [
-    ["embed.tawk.to", "Tawk.to (live chat script-src)"],
-    ["*.tawk.to", "Tawk.to (connect/frame/img-src)"],
     ["feeds.behold.so", "Behold.so (Instagram JSON feed connect-src)"]
   ];
-  /* The newsletter endpoint is derived, not pinned. This list used to require
-     BOTH app.kit.com and app.convertkit.com -- the second was dead (nothing in
-     the repo or on any live page reached it) and the 2026-09-02 live audit
-     called it out as CSP dilution, but a hardcoded pin is also the wrong shape:
-     it asserts a domain instead of asserting that the domain the site is
-     actually configured to post to is allowed. Read site.kitFormAction and
-     require ITS origin, so switching the CMS field to any other host fails
-     here instead of silently breaking signups in the browser. */
+  var liveChatOn = false;
   try {
     var cspContent = JSON.parse(
       fs.readFileSync(path.join(ROOT, "assets/data/content.json"), "utf8")
     );
+    liveChatOn = !!(cspContent.site && cspContent.site.enableLiveChat);
+    if (liveChatOn) {
+      REQUIRED_CSP_SUBSTRINGS.push(
+        ["embed.tawk.to", "Tawk.to (live chat script-src)"],
+        ["*.tawk.to", "Tawk.to (connect/frame/img-src)"]
+      );
+    } else {
+      if (cspText.indexOf("tawk.to") === -1) {
+        ok("CSP omits Tawk.to origins while site.enableLiveChat is false");
+      } else {
+        fail(
+          "CSP still allows tawk.to while site.enableLiveChat is false",
+          "run npm run build-security-headers so disabled chat origins are omitted"
+        );
+      }
+    }
     var kitAction = ((cspContent.site || {}).kitFormAction || "").trim();
     if (!kitAction || kitAction.indexOf("YOUR_") === 0) {
       ok("newsletter endpoint not configured yet -- no CSP origin to require");

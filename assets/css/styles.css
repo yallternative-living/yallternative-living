@@ -89,8 +89,8 @@
   --sage: #4f6a45;
   --sage-strong: #41573a;
 
-  /* Semantic Tokens */
-  --error: #d13b3b;
+  /* Semantic Tokens (deep crimson clears 5.4:1+ on all cream & tinted surfaces) */
+  --error: #a82424;
   /* Same tint story as the amber above. The old #3b8248 as text on its own
      .12 tint was 3.39:1 (.receipt-status-badge on thank-you). #276030 clears
      4.7:1+ on the tints and lifts white-on-fill (.timeline-step.step-done,
@@ -124,7 +124,7 @@
     --rose-text: var(--rose);
     --sage: #4f6a45;
     --sage-strong: #41573a;
-    --error: #d13b3b;
+    --error: #a82424;
     --success: #276030;
     --shadow: 0 12px 26px -14px rgba(60, 40, 20, 0.28);
     --nav-bg: rgb(250, 245, 234);
@@ -1672,9 +1672,13 @@ section {
    than the other amber chips. Dark theme's lighter amber text already
    passes, so scope to light only. Covers both explicit toggle and
    OS-preference-only visitors. */
-:root[data-theme="light"] .stock-badge.low-stock,
-:root:not([data-theme="dark"]):not([data-theme="light"]) .stock-badge.low-stock {
+:root[data-theme="light"] .stock-badge.low-stock {
   color: var(--whiskey-dim);
+}
+@media (prefers-color-scheme: light) {
+  :root:not([data-theme="dark"]):not([data-theme="light"]) .stock-badge.low-stock {
+    color: var(--whiskey-dim);
+  }
 }
 
 /* Bundle cards reuse .card entirely; these only cover what's actually
@@ -3017,6 +3021,26 @@ section {
   }
 }
 
+.contact-form-error {
+  display: none;
+  margin: 14px 0 0;
+  padding: 14px 18px;
+  border: 1px solid var(--error);
+  border-radius: var(--radius);
+  background: var(--ink-2);
+  color: var(--error);
+  font-size: 0.94rem;
+  line-height: 1.5;
+  scroll-margin-top: 120px;
+}
+.contact-form-error:target {
+  display: block;
+}
+.contact-form-error a {
+  color: inherit;
+  text-decoration: underline;
+}
+
 .contact-form-col.is-submitted {
   & .contact-form,
   & .contact-form-desc {
@@ -3814,8 +3838,8 @@ body.shop-sheet-open {
     height: 18px;
   }
   &.active {
-    background: var(--rose);
-    border-color: var(--rose);
+    background: #a93b4f;
+    border-color: #a93b4f;
     animation: heartPop 0.3s ease-out;
     & svg {
       fill: currentColor;
@@ -6995,7 +7019,7 @@ dialog.restock-alert-modal {
 .timeline-step.step-done .step-icon {
   background: var(--success, #5ca86c);
   border-color: var(--success, #5ca86c);
-  color: #fff;
+  color: var(--ink);
 }
 .timeline-step.step-active .step-icon {
   border-color: var(--whiskey);
@@ -8358,9 +8382,17 @@ dialog.global-search-modal::backdrop {
 
 .stock-badge.out-of-stock {
   background: rgba(209, 59, 59, 0.15);
-  color: var(--error);
+  color: #f59a9a;
   border: 1px solid var(--error);
   font-weight: 600;
+}
+:root[data-theme="light"] .stock-badge.out-of-stock {
+  color: var(--error);
+}
+@media (prefers-color-scheme: light) {
+  :root:not([data-theme="dark"]):not([data-theme="light"]) .stock-badge.out-of-stock {
+    color: var(--error);
+  }
 }
 
 .search-tag-pill {
@@ -8511,7 +8543,7 @@ dialog.global-search-modal::backdrop {
 
 .search-variant-chip.is-added {
   background: var(--success);
-  color: #ffffff;
+  color: var(--ink);
   border-color: var(--success);
   transform: scale(1.03);
 }
@@ -8559,7 +8591,7 @@ dialog.global-search-modal::backdrop {
 
 .search-add-btn.is-added {
   background: var(--success);
-  color: #ffffff;
+  color: var(--ink);
 }
 
 /* --- Empty / No Results State --- */
@@ -9238,6 +9270,31 @@ a.pdp-ritual-item-name:focus-visible {
   white-space: nowrap;
   flex-shrink: 0;
   cursor: pointer;
+}
+
+@media (max-width: 420px) {
+  .pdp-sticky-bar {
+    padding: 8px 10px;
+  }
+  .pdp-sticky-inner {
+    gap: 6px;
+  }
+  .pdp-sticky-thumb {
+    display: none;
+  }
+  .pdp-sticky-info {
+    min-width: 0;
+  }
+  .pdp-sticky-variant-select {
+    min-width: 56px;
+    max-width: 96px;
+    padding: 0 22px 0 8px;
+    font-size: 0.78rem;
+  }
+  .pdp-sticky-add-btn {
+    padding: 0 10px;
+    font-size: 0.82rem;
+  }
 }
 
 @media (max-width: 767px) {

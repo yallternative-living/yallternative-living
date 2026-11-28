@@ -1,5 +1,5 @@
 /*
-  Content-Security-Policy: default-src 'self'; script-src 'self' https://cloud.umami.is https://embed.tawk.to https://cdn.jsdelivr.net/emojione/ 'inline-speculation-rules' 'sha256-Wmlc/Lumj50wOdax6AEbaQv0zXK/9D0NZCQxPTdXDqM=' 'sha256-eTdZxGpSlYg2xCSKV3aLmdVI8dbjCNlEgcxuVXMx1QY=' 'sha256-gUmq6gOoZ76O8R+C9JLLJzm46Aj4WygKv4n1nBxUfUk='; style-src 'self' https://embed.tawk.to 'unsafe-inline'; img-src 'self' data: https://*.tawk.to https://cdn.jsdelivr.net/emojione/ https://*.behold.so https://*.behold.pictures https://behold.pictures https://*.cdninstagram.com; font-src 'self' https://embed.tawk.to; connect-src 'self' https://gateway.umami.is https://*.tawk.to wss://*.tawk.to https://app.kit.com https://feeds.behold.so; frame-src https://*.tawk.to; frame-ancestors 'none'; base-uri 'self'; form-action 'self' https://app.kit.com; object-src 'none'
+  Content-Security-Policy: default-src 'self'; script-src 'self' https://cloud.umami.is 'inline-speculation-rules' 'sha256-Wmlc/Lumj50wOdax6AEbaQv0zXK/9D0NZCQxPTdXDqM=' 'sha256-eTdZxGpSlYg2xCSKV3aLmdVI8dbjCNlEgcxuVXMx1QY=' 'sha256-gUmq6gOoZ76O8R+C9JLLJzm46Aj4WygKv4n1nBxUfUk='; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://*.behold.so https://*.behold.pictures https://behold.pictures https://*.cdninstagram.com; font-src 'self'; connect-src 'self' https://gateway.umami.is https://app.kit.com https://feeds.behold.so; frame-src 'none'; frame-ancestors 'none'; base-uri 'self'; form-action 'self' https://app.kit.com; object-src 'none'; upgrade-insecure-requests
   X-Frame-Options: DENY
   X-Content-Type-Options: nosniff
   Referrer-Policy: strict-origin-when-cross-origin
@@ -7,6 +7,21 @@
   Strict-Transport-Security: max-age=63072000; includeSubDomains; preload
   Cross-Origin-Opener-Policy: same-origin-allow-popups
 
+/orders.html
+  Referrer-Policy: no-referrer
+  Cache-Control: no-store
+
+/thank-you.html
+  Referrer-Policy: no-referrer
+  Cache-Control: no-store
+
+/order-status.html
+  Referrer-Policy: no-referrer
+  Cache-Control: no-store
+
 /admin/*
-  Content-Security-Policy: default-src 'self'; script-src 'self' https://unpkg.com; style-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net https://fonts.googleapis.com; img-src 'self' data: blob: https://*.githubusercontent.com; font-src 'self' data: https://cdn.jsdelivr.net https://fonts.gstatic.com; connect-src 'self' blob: data: https://unpkg.com https://cdn.jsdelivr.net https://api.github.com https://*.githubusercontent.com https://www.githubstatus.com; manifest-src 'self' blob:; media-src blob:; frame-src 'self' blob:; frame-ancestors 'none'; base-uri 'self'; form-action 'self'; object-src 'none'
+  Content-Security-Policy: default-src 'self'; script-src 'self' https://unpkg.com/@sveltia/cms@0.205.3/dist/sveltia-cms.js; style-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net https://fonts.googleapis.com; img-src 'self' data: blob: https://*.githubusercontent.com; font-src 'self' data: https://cdn.jsdelivr.net https://fonts.gstatic.com; connect-src 'self' blob: data: https://unpkg.com/@sveltia/cms@0.205.3/ https://unpkg.com/@sveltia/cms/ https://cdn.jsdelivr.net https://api.github.com https://*.githubusercontent.com https://www.githubstatus.com; manifest-src 'self' blob:; media-src blob:; frame-src 'self' blob:; frame-ancestors 'none'; base-uri 'self'; form-action 'self'; object-src 'none'; upgrade-insecure-requests
   X-Robots-Tag: noindex, nofollow, noarchive
+  Referrer-Policy: no-referrer
+  Cache-Control: no-store
+  Cross-Origin-Resource-Policy: same-origin

@@ -504,7 +504,14 @@ async function runAdversarialStressSuite() {
             `(got: '${multiItemState.subtotalText}', counter present: ${multiItemState.pointsCounterPresent})`
         );
 
-        // Rapid multi-click stress testing: click Add button 5 times rapidly
+        // Rapid multi-click stress testing: click Add button 5 times rapidly.
+        // The second post's featured product carries real stock (`shea-butter` has stock: 4),
+        // so the cart's stock cap clamps its quantity at Math.min(1 + 5, maxQty) instead of
+        // overselling stock.
+        const secondMaxQty = await page.evaluate(() => {
+          const btn = document.querySelector(".journal-featured-card .yl-add-item");
+          return btn ? Number(btn.getAttribute("data-item-max-quantity")) || 99 : 99;
+        });
         for (let i = 0; i < 5; i++) {
           await page.evaluate(() => {
             const btn = document.querySelector(".journal-featured-card .yl-add-item");
@@ -513,10 +520,11 @@ async function runAdversarialStressSuite() {
         }
         await sleep(300);
 
+        const expectedRapidCount = 1 + Math.min(1 + 5, secondMaxQty);
         const rapidClickCount = await page.evaluate(() => window.YLCart.count());
         assert(
-          rapidClickCount === 7,
-          `Rapid multi-clicking handled deterministically without loss (count: ${rapidClickCount} == 7)`
+          rapidClickCount === expectedRapidCount,
+          `Rapid multi-clicking handled deterministically within stock cap (count: ${rapidClickCount} == ${expectedRapidCount})`
         );
       } finally {
         await page.close();

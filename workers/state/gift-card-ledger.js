@@ -101,6 +101,7 @@ const RPC_METHODS = new Set([
   "issue",
   "getBalance",
   "reserve",
+  "extend",
   "commit",
   "release",
   "restore",
@@ -441,6 +442,40 @@ export class GiftCardLedger {
   }
 
   /**
+   * Extends an active hold for delayed-notification payment methods (e.g., ACH)
+   * so the 24h alarm does not credit the balance back while cash is clearing.
+   * Idempotent and forgiving: returns `{extended:false}` if already committed
+   * or absent.
+   *
+   * @param {{sessionId: string, ttlMs?: number}} args
+   */
+  async extend(args) {
+    const params = args || {};
+    const sessionId = assertId(params.sessionId, "invalid_session", "sessionId");
+    const ttlMs =
+      Number.isFinite(Number(params.ttlMs)) && Number(params.ttlMs) > 0
+        ? Math.min(Math.round(Number(params.ttlMs)), 30 * 24 * 60 * 60 * 1000)
+        : 14 * 24 * 60 * 60 * 1000;
+    const now = Date.now();
+    const result = this.ctx.storage.transactionSync(() => {
+      const row = this.sql
+        .exec("SELECT * FROM reservations WHERE session_id = ?", sessionId)
+        .toArray()[0];
+      if (!row) return { extended: false, reason: "not_found" };
+      if (row.state !== "active") return { extended: false, reason: row.state };
+      const nextExpiry = Math.max(Number(row.expires_at) || 0, now + ttlMs);
+      this.sql.exec(
+        "UPDATE reservations SET expires_at = ? WHERE session_id = ? AND state = 'active'",
+        nextExpiry,
+        sessionId
+      );
+      return { extended: true, expiresAt: nextExpiry, cents: row.cents };
+    });
+    await this.#rescheduleAlarm();
+    return result;
+  }
+
+  /**
    * Returns an unspent hold to the card. Idempotent, and deliberately forgiving:
    * `checkout.session.expired` fires for sessions that never reserved anything,
    * and a committed reservation is never quietly un-charged.
@@ -468,17 +503,59 @@ export class GiftCardLedger {
   /**
    * Puts refunded money back on the card. Idempotent per `chargeId`: the first
    * write of the charge id wins and a redelivered refund event is a no-op.
+   * When `sessionId` is supplied, verifies a `committed` reservation exists
+   * for that session and caps the restore so a refunded recovered or expired
+   * session can never mint free balance above what was actually spent.
    *
-   * @param {{chargeId: string, cents: number}} args
+   * @param {{chargeId: string, cents: number, sessionId?: string}} args
    */
   async restore(args) {
     const params = args || {};
     const chargeId = assertId(params.chargeId, "invalid_charge", "chargeId");
-    const cents = assertCents(params.cents, "cents");
+    const requestedCents = assertCents(params.cents, "cents");
+    const sessionId =
+      typeof params.sessionId === "string" && params.sessionId.trim()
+        ? assertId(params.sessionId, "invalid_session", "sessionId")
+        : null;
     const now = Date.now();
     return this.ctx.storage.transactionSync(() => {
       const card = this.#card();
       if (!card) throw new LedgerError("not_issued", "Unknown gift-card code.");
+      let cents = requestedCents;
+      if (sessionId) {
+        const resRow = this.sql
+          .exec("SELECT cents, state FROM reservations WHERE session_id = ?", sessionId)
+          .toArray()[0];
+        if (!resRow || resRow.state !== "committed") {
+          return {
+            ...this.#snapshot(),
+            restored: false,
+            alreadyRestored: false,
+            reason: "session_not_committed"
+          };
+        }
+        const sums = this.sql
+          .exec(
+            "SELECT COALESCE(SUM(CASE WHEN state = 'committed' THEN cents END), 0) AS spent FROM reservations"
+          )
+          .toArray()[0];
+        const restoredSoFar = this.sql
+          .exec("SELECT COALESCE(SUM(cents), 0) AS total FROM restores")
+          .toArray()[0].total;
+        const maxAllowed = Math.min(
+          Number(resRow.cents) || 0,
+          Math.max(0, (Number(sums.spent) || 0) - (Number(restoredSoFar) || 0))
+        );
+        cents = Math.min(cents, maxAllowed);
+        if (!(cents > 0)) {
+          return {
+            ...this.#snapshot(),
+            restored: false,
+            alreadyRestored: false,
+            reason: "restore_cap_reached"
+          };
+        }
+      }
       const claim = this.sql.exec(
         "INSERT OR IGNORE INTO restores (charge_id, cents, created_at) VALUES (?, ?, ?)",
         chargeId,
@@ -495,7 +572,7 @@ export class GiftCardLedger {
       );
       const balance = this.#card().balance_cents;
       this.#appendSync(now, "restore", cents, balance, "refund", chargeId);
-      return { ...this.#snapshot(), restored: true, alreadyRestored: false };
+      return { ...this.#snapshot(), restored: true, alreadyRestored: false, restoredCents: cents };
     });
   }
 
@@ -644,6 +721,7 @@ export function giftCardLedger(env, code, bindingName = "GIFT_CARD_LEDGER") {
     issue: (args) => call("issue", { ...args, code: normalized }),
     getBalance: () => call("getBalance", {}),
     reserve: (args) => call("reserve", args),
+    extend: (args) => call("extend", args),
     commit: (args) => call("commit", args),
     release: (args) => call("release", args),
     restore: (args) => call("restore", args),

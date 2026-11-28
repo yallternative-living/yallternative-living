@@ -149,7 +149,7 @@ window.YL_PRODUCTS = {
         "assets/img/frankincense-salve-alt2.jpg",
         "assets/img/frankincense-salve-alt3.jpg"
       ],
-      "blurb": "One little tin, a whole lot of jobs: dry cuticles, cracked heels, windburn, razor bumps. Whatever's rough, this goes on it. Calendula, arnica, and five essential oils in a beeswax-shea base, mixed by hand in a 2 oz tin in Landrum, SC.",
+      "blurb": "One little tin, a whole lot of jobs: dry cuticles, rough heels, wind-chapped patches, post-shave dryness. Whatever's rough, this goes on it. Calendula, arnica, and five essential oils in a beeswax-shea base, mixed by hand in a 2 oz tin in Landrum, SC.",
       "etsyUrl": "https://www.etsy.com/listing/4398130795/yall-heal-now-miracle-frankincense-salve",
       "rating": {
         "value": 5,
@@ -197,13 +197,14 @@ window.YL_PRODUCTS = {
         "intensityScore": 3
       },
       "usageGuide": {
-        "howToApply": "Warm a pea-sized amount between clean fingertips and gently massage into cuticles, rough heels, elbows, windburned cheeks, or irritated skin as needed.",
+        "howToApply": "Warm a pea-sized amount between clean fingertips and gently massage into cuticles, rough heels, elbows, dry cheeks, or rough skin as needed.",
         "storage": "Store in a cool, dry place away from direct sunlight and heat. Shelf life is 6–12 months.",
         "patchTest": "Contains sweet almond oil (tree nut). Apply a dime-sized amount to the inner forearm and wait 24 hours. Discontinue use if redness or irritation occurs."
       },
       "keywords": [
         "dry skin",
         "chapped hands",
+        "wind-chapped",
         "herbal balm",
         "cuticles",
         "frankincense",
@@ -224,7 +225,7 @@ window.YL_PRODUCTS = {
       "price": 8,
       "originalPrice": null,
       "image": "assets/img/miracle-balm.jpg",
-      "blurb": "No essential oils, no fragrance, nothing to react to. Just a rich little .5 oz balm for lips, cuticles, and anywhere skin needs backup. Gentle enough for the whole family, kids included.",
+      "blurb": "No essential oils, no added fragrance. Just a rich little .5 oz balm for lips, cuticles, and anywhere skin needs backup. Gentle enough for family use (supervise young children).",
       "etsyUrl": "https://www.etsy.com/listing/4466572716/yallternative-miracle-balm-multi-use",
       "stock": 185,
       "ingredients": [
@@ -236,7 +237,7 @@ window.YL_PRODUCTS = {
         "Lanolin",
         "Vitamin E (Tocopherol)"
       ],
-      "ingredientsNote": "No essential oils, no added fragrance.",
+      "ingredientsNote": "No essential oils, no added fragrance. Contains sweet almond oil (tree nut) and lanolin (wool-derived).",
       "scent": "Unscented",
       "tags": [
         "bestseller",
@@ -259,7 +260,7 @@ window.YL_PRODUCTS = {
       "usageGuide": {
         "howToApply": "Smooth a small dab onto lips, cuticles, knuckles, dry elbows, or sensitive skin patches. Safe for daily use on face and body.",
         "storage": "Store in a cool, dry spot away from direct heat. Shelf life is 12 months.",
-        "patchTest": "Formulated without essential oils or added fragrances for ultra-sensitive skin. As with any botanical balm, test a small dab on inner wrist before first full use."
+        "patchTest": "Formulated without essential oils or added fragrances for sensitive skin. Contains sweet almond oil (tree nut) and lanolin (wool-derived) — skip if allergic to either. Test a small dab on inner wrist 24 hours before first full use."
       },
       "keywords": [
         "unscented",
@@ -320,7 +321,7 @@ window.YL_PRODUCTS = {
       "usageGuide": {
         "howToApply": "Massage a dime-sized amount into temples, back of neck, shoulders, or soles of feet 15–30 minutes before bedtime.",
         "storage": "Store in a cool, dry place away from direct heat. Shelf life is 6–12 months.",
-        "patchTest": "Apply a small dab to inner forearm 24 hours before first use to ensure compatibility with essential oils."
+        "patchTest": "Contains sweet almond oil (tree nut). Apply a small dab to inner forearm 24 hours before first use to ensure compatibility with essential oils."
       },
       "keywords": [
         "sleep",
@@ -350,7 +351,7 @@ window.YL_PRODUCTS = {
       "images": [
         "assets/img/beard-salve-alt1.jpg"
       ],
-      "blurb": "A 2 oz tin that softens coarse facial hair, calms the itch underneath, and smells like a stiff drink and cedarwood instead of a drugstore aisle. Light hold, zero grease, genuinely good gift material.",
+      "blurb": "A 2 oz tin that softens coarse facial hair, softens the dry skin underneath, and smells like a stiff drink and cedarwood instead of a drugstore aisle. Light hold, zero grease, genuinely good gift material.",
       "etsyUrl": "https://www.etsy.com/listing/4460199621/bourbon-beard-salve-vanilla-cedarwood",
       "ingredients": [
         "Shea Butter",
@@ -376,7 +377,7 @@ window.YL_PRODUCTS = {
       "usageGuide": {
         "howToApply": "Scrape a thumbnail-sized amount, warm between palms until melted, and work upward through beard into the underlying skin. Comb through to style.",
         "storage": "Store in a cool, dry place. Keep lid tightly sealed. Shelf life is 6–12 months.",
-        "patchTest": "Test a small amount on the jawline or inner arm 24 hours prior to full beard application."
+        "patchTest": "Contains sweet almond oil (tree nut). Test a small amount on the jawline or inner arm 24 hours prior to full beard application."
       },
       "keywords": [
         "beard",
@@ -518,7 +519,7 @@ window.YL_PRODUCTS = {
       "usageGuide": {
         "howToApply": "Shake bottle vigorously before each use. Dispense 3–5 drops into palms and smooth over collarbones, shoulders, arms, and legs for instant hydration and radiant glow.",
         "storage": "Store upright at room temperature away from direct sunlight. Shelf life is 12 months.",
-        "patchTest": "Contains cosmetic mica and fragrance. Apply 1 drop to inner wrist and wait 24 hours before full body application."
+        "patchTest": "Contains sweet almond oil (tree nut), cosmetic mica, and fragrance. Apply 1 drop to inner wrist and wait 24 hours before full body application."
       },
       "keywords": [
         "glow",
@@ -550,7 +551,7 @@ window.YL_PRODUCTS = {
         "assets/img/shea-butter-alt1.jpg",
         "assets/img/shea-butter-alt2.jpg"
       ],
-      "blurb": "Deep Shea Rest, whipped thick with raw African shea and a lavender-forward blend underneath. Massage it into damp skin after your shower and let it work on cracked heels and winter-dry patches while you sleep. Built as a night ritual, not just a lotion.",
+      "blurb": "Deep Shea Rest, whipped thick with raw African shea and a lavender-forward blend underneath. Massage it into damp skin after your shower and let it work on rough heels and winter-dry patches while you sleep. Built as a night ritual, not just a lotion.",
       "etsyUrl": "https://www.etsy.com/listing/4460110222/lavender-shea-body-butter-raw-african",
       "rating": {
         "value": 4,
@@ -595,10 +596,12 @@ window.YL_PRODUCTS = {
       "usageGuide": {
         "howToApply": "Scoop a generous amount and massage directly into towel-damp skin immediately after bathing or showering to lock in deep hydration.",
         "storage": "Store at room temperature (below 80°F/27°C) to prevent melting. Shelf life is 6–12 months.",
-        "patchTest": "Test a small amount on inner forearm before first use. Discontinue if irritation develops."
+        "patchTest": "Contains sweet almond oil (tree nut). Test a small amount on inner forearm before first use. Discontinue if irritation develops."
       },
       "keywords": [
         "dry skin",
+        "flaky",
+        "dry patches",
         "intense moisture",
         "body butter",
         "shea",
@@ -708,7 +711,7 @@ window.YL_PRODUCTS = {
         "assets/img/lavender-soak-alt1.jpg",
         "assets/img/lavender-soak-alt2.jpg"
       ],
-      "blurb": "Relaxation with a side of rebellion: lavender, black pepper, and rosemary dissolved into a 10 oz bag of Epsom salt and baking soda. Run the bath, toss in a scoop, take up all the space you want.",
+      "blurb": "Relaxation with a side of rebellion: lavender, black pepper, cedarwood, and bergamot dissolved into a 10 oz bag of Epsom salt and baking soda. Run the bath, toss in a scoop, take up all the space you want.",
       "etsyUrl": "https://www.etsy.com/listing/4345557444/lavender-epsom-salt-soak-muscle-relief",
       "ingredients": [
         "Epsom Salt",
@@ -871,7 +874,7 @@ window.YL_PRODUCTS = {
         "Wax"
       ],
       "ingredientsNote": "Exact salt/herb blend varies by the option you choose above.",
-      "scent": "Herbal & Woodsy",
+      "scent": "",
       "variants": {
         "name": "Blend",
         "options": [
@@ -927,7 +930,7 @@ window.YL_PRODUCTS = {
         "assets/img/bug-spray-alt2.jpg",
         "assets/img/bug-spray-alt3.jpg"
       ],
-      "blurb": "Tell the mosquitoes to buzz off, naturally. Citronella, lemongrass, and five other essential oils in a 2 oz amber spray, no DEET, no sticky residue, just Southern summer survival.",
+      "blurb": "Tell the mosquitoes to buzz off, naturally. Citronella, lemongrass, and four other essential oils in a 2 oz amber spray, no DEET, no sticky residue, just Southern summer survival.",
       "etsyUrl": "https://www.etsy.com/listing/4335217388/bug-off-btch-natural-bug-spray",
       "rating": {
         "value": 5,
@@ -956,7 +959,7 @@ window.YL_PRODUCTS = {
       "usageGuide": {
         "howToApply": "Shake vigorously before each use. Mist evenly across exposed skin and outer clothing before heading outdoors. Reapply every 2 hours as needed.",
         "storage": "Store in a cool spot out of direct car heat and direct sun. Shelf life is 12 months.",
-        "patchTest": "DEET-free: essential oils in an alcohol base with a preservative to keep it shelf-stable. Spray a small test patch on forearm 24 hours before first full outdoor use."
+        "patchTest": "DEET-free: essential oils in an alcohol base with a preservative to keep it shelf-stable. Keep away from cats and pets; contains tea tree and peppermint essential oils. Spray a small test patch on forearm 24 hours before first full outdoor use."
       },
       "keywords": [
         "bug spray",
@@ -1018,7 +1021,7 @@ window.YL_PRODUCTS = {
       "usageGuide": {
         "howToApply": "Buff gently onto wet skin in circular motions during shower or bath. Rinse thoroughly with warm water to reveal silky soft, exfoliated skin.",
         "storage": "Keep jar sealed tightly and avoid introducing standing water into jar. Shelf life is 6–12 months.",
-        "patchTest": "Test a small dab on inner wrist before first use. Discontinue if redness occurs."
+        "patchTest": "Contains sweet almond oil (tree nut). Test a small dab on inner wrist before first use. Discontinue if redness occurs."
       },
       "keywords": [
         "sugar scrub",
@@ -1080,7 +1083,7 @@ window.YL_PRODUCTS = {
       "usageGuide": {
         "howToApply": "Smooth a dollop over clean, towel-dry skin from neck to toes. Absorbs quickly without greasy residue.",
         "storage": "Keep in a cool, dark place away from heat vents or direct sun. Shelf life is 6–12 months.",
-        "patchTest": "Test a pea-sized amount on inner forearm 24 hours before full use."
+        "patchTest": "Contains sweet almond oil (tree nut). Test a pea-sized amount on inner forearm 24 hours before full use."
       },
       "keywords": [
         "body butter",
@@ -1215,7 +1218,7 @@ window.YL_PRODUCTS = {
       },
       "usageGuide": {
         "howToApply": "Place 1 filled organic muslin tea bag into hot running bathwater. Steep for 5 minutes, then squeeze bag gently while soaking for 20 minutes.",
-        "storage": "Keep unused tea bags in a dry, airtight jar or pouch. Compost spent botanicals after 2–3 uses.",
+        "storage": "Keep unused tea bags in a dry, airtight jar or pouch. Shelf life is 12 months. Compost spent botanicals after 2–3 uses.",
         "patchTest": "Pure dried botanicals and mineral salts. Test steeped herbal water on wrist if prone to botanical pollen sensitivities."
       },
       "keywords": [
@@ -1270,7 +1273,7 @@ window.YL_PRODUCTS = {
       "usageGuide": {
         "howToApply": "Mist across front entryways, thresholds, patio spaces, and work areas whenever energy feels cluttered or heavy.",
         "storage": "Store at room temperature out of direct sunlight. Shelf life is 12 months.",
-        "patchTest": "Aromatherapy and space-clearing mist. For room and threshold use; avoid spraying directly into eyes."
+        "patchTest": "Aromatherapy and space-clearing mist. For room and threshold use; avoid spraying directly into eyes. Keep out of reach of pets, especially cats, when misting."
       },
       "keywords": [
         "porch sweep",
@@ -1394,7 +1397,7 @@ window.YL_PRODUCTS = {
       "price": 10,
       "image": "assets/img/gift-card.png",
       "images": [],
-      "blurb": "Can't decide what they'd love? Let them pick. Delivered by email, ready to use on anything in the shop.",
+      "blurb": "Can't decide what they'd love? Let them pick. Delivered by email, ready to use on merchandise across the shop (cannot be used to buy another gift card or combined with promo codes).",
       "variants": {
         "name": "Amount",
         "options": [
@@ -1425,14 +1428,14 @@ window.YL_PRODUCTS = {
         ]
       },
       "tags": [
-        "Instant Delivery"
+        "instant-delivery"
       ],
       "concerns": [],
       "scentProfile": null,
       "usageGuide": {
-        "howToApply": "Enter your unique digital gift card code at checkout on yallternativeliving.com to redeem toward any purchase.",
+        "howToApply": "Enter your unique digital gift card code in the cart on yallternativeliving.com to redeem toward merchandise purchases (cannot be used to buy another gift card or combined with promo codes).",
         "storage": "Digital certificate delivered instantly via email. Save or print your voucher code for safe keeping.",
-        "patchTest": "Digital credit: 100% allergen-free, valid for all products and never expires."
+        "patchTest": "Digital credit: valid for merchandise across the shop and never expires."
       },
       "keywords": [
         "gift card",
@@ -1585,7 +1588,7 @@ window.YL_PRODUCTS = {
       ],
       "discountPercent": 10,
       "price": 43,
-      "blurb": "Built for when the Blue Ridge air turns crisp and your bones start feeling every mile: soak the trail stiffness out with peppermint and black pepper backroad salts, seal windburned cheeks and cracked hands with our miracle frankincense tin, and wrap it all up in thick whipped lavender shea before bed. Autumn recovery in three easy steps.",
+      "blurb": "Built for when the Blue Ridge air turns crisp and you want a cozy evening wind-down: draw a warm tub with peppermint and black pepper backroad salts, condition dry cuticles and rough hands with our frankincense tin, and finish with thick whipped lavender shea before bed. Cold-weather comfort in three easy steps.",
       "concerns": [
         "sore-muscles",
         "dry-skin",
@@ -1648,7 +1651,7 @@ window.YL_PRODUCTS = {
     },
     {
       "question": "Where are the ingredients listed, and what should I know if I have allergies?",
-      "answer": "Every ingredient is on each product page under Ingredients, and on the shop page you can open the ingredients list on any card. Worth knowing: most of the balms, butters and scrubs are made with sweet almond oil, which is a tree nut. Most are scented with essential oils (the Miracle Balm is the exception). Anything with beeswax or lanolin isn't vegan, so look for the Vegan badge. New to something? Dab a little on your inner forearm and wait a day before using it properly."
+      "answer": "Every ingredient is on each product page under Ingredients, and on the shop page you can open the ingredients list on any card. Worth knowing: most of the balms, butters and scrubs are made with sweet almond oil, which is a tree nut. Most are scented with essential oils or fragrance (the Miracle Balm is unscented and essential-oil-free). Anything with beeswax or lanolin isn't vegan, so look for the Vegan badge. New to something? Dab a little on your inner forearm and wait a day before using it properly."
     },
     {
       "question": "Something didn't agree with my skin. What do I do?",
@@ -1656,11 +1659,11 @@ window.YL_PRODUCTS = {
     },
     {
       "question": "Do you have unscented or sensitive-skin options?",
-      "answer": "Yes! Our Y'allternative Miracle Balm has zero essential oils and zero added fragrance—just calendula-infused sweet almond oil, beeswax, lanolin, shea butter, and vitamin E for lips, cuticles, and sensitive skin. Most of our other salves, soaks, and sprays use essential oils, and every ingredient is listed right on each product page so you can check before you buy."
+      "answer": "Yes! Our Y'allternative Miracle Balm has zero essential oils and zero added fragrance—just calendula-infused oil, sweet almond oil, castor seed oil, beeswax, lanolin, shea butter, and vitamin E for lips, cuticles, and sensitive skin. Most of our other salves, soaks, and sprays use essential oils, and every ingredient is listed right on each product page so you can check before you buy."
     },
     {
       "question": "What is the shelf life of your salves and soaks?",
-      "answer": "Every product page has its own number under Storage & Shelf Life: 6–12 months for most salves, scrubs and body butters, and 12 months for the soaks, deodorant, shimmer oil and sprays. Everything's made in small batches from short ingredient lists, and a few things (the body butters, the hand scrub, the outdoor spray and the room mists) carry a preservative so they keep; it's right there in the ingredient list. Store them somewhere cool and dry, out of direct sun, with the lid on tight."
+      "answer": "Every product page has its own number under Storage & Shelf Life: 6–12 months for most salves, scrubs and body butters, and 12 months for the soaks, deodorant, shimmer oil and sprays. Everything's made in small batches from short ingredient lists, and a few things (the body butters, the sleep salve, the hand scrub, the outdoor spray and the room mists) carry a preservative so they keep; it's right there in the ingredient list. Store them somewhere cool and dry, out of direct sun, with the lid on tight."
     },
     {
       "question": "How do gift sets and the Build-Your-Own Box work?",
@@ -1668,7 +1671,7 @@ window.YL_PRODUCTS = {
     },
     {
       "question": "What are the shirts made of, what sizes do they come in, and how do I wash them?",
-      "answer": "The Unisex T-Shirt is soft ring-spun cotton with our rainbow stag screen-printed in water-based ink, cut to fit everybody, in S through XL. The Tank Top is a soft triblend racerback in S through 1X. Whatever's in stock is on the size picker on each product page (a greyed-out size means we're out of it for now). Wash cold, inside-out, tumble dry low or hang it, and don't iron straight over the print. Unworn apparel can be exchanged within 14 days of delivery; just email us your order number."
+      "answer": "The Unisex T-Shirt is soft ring-spun cotton with our rainbow stag screen-printed in water-based ink, cut to fit everybody, in S through XL. The Tank Top is a soft triblend racerback in S, M, L, and 1X. Whatever's in stock is on the size picker on each product page (a greyed-out size means we're out of it for now). Wash cold, inside-out, tumble dry low or hang it, and don't iron straight over the print. Unworn apparel can be exchanged within 14 days of delivery; just email us your order number."
     },
     {
       "question": "Who writes the reviews, and how do I leave one?",
@@ -1715,7 +1718,7 @@ window.YL_PRODUCTS = {
     {
       "id": "daily-glow",
       "name": "Daily Glow & Hydration",
-      "icon": "✨"
+      "icon": "☀️"
     }
   ],
   "categories": [

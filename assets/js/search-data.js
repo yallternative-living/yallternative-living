@@ -141,7 +141,7 @@ window.YL_SEARCH_INDEX = {
       "comingSoon": false,
       "estimatedBatchDate": null,
       "featured": true,
-      "blurb": "One little tin, a whole lot of jobs: dry cuticles, cracked heels, windburn, razor bumps. Whatever's rough, this goes on it. Calendula, arnica, and five essential oils in a beeswax-shea base, mixed by hand in a 2 oz tin in Landrum, SC.",
+      "blurb": "One little tin, a whole lot of jobs: dry cuticles, rough heels, wind-chapped patches, post-shave dryness. Whatever's rough, this goes on it. Calendula, arnica, and five essential oils in a beeswax-shea base, mixed by hand in a 2 oz tin in Landrum, SC.",
       "ingredients": [
         "Beeswax",
         "Shea Butter",
@@ -164,6 +164,7 @@ window.YL_SEARCH_INDEX = {
       "keywords": [
         "dry skin",
         "chapped hands",
+        "wind-chapped",
         "herbal balm",
         "cuticles",
         "frankincense",
@@ -205,7 +206,7 @@ window.YL_SEARCH_INDEX = {
       "comingSoon": false,
       "estimatedBatchDate": null,
       "featured": false,
-      "blurb": "No essential oils, no fragrance, nothing to react to. Just a rich little .5 oz balm for lips, cuticles, and anywhere skin needs backup. Gentle enough for the whole family, kids included.",
+      "blurb": "No essential oils, no added fragrance. Just a rich little .5 oz balm for lips, cuticles, and anywhere skin needs backup. Gentle enough for family use (supervise young children).",
       "ingredients": [
         "Beeswax (Cera alba)",
         "Shea Butter (Butyrospermum parkii)",
@@ -313,7 +314,7 @@ window.YL_SEARCH_INDEX = {
       "comingSoon": false,
       "estimatedBatchDate": null,
       "featured": true,
-      "blurb": "A 2 oz tin that softens coarse facial hair, calms the itch underneath, and smells like a stiff drink and cedarwood instead of a drugstore aisle. Light hold, zero grease, genuinely good gift material.",
+      "blurb": "A 2 oz tin that softens coarse facial hair, softens the dry skin underneath, and smells like a stiff drink and cedarwood instead of a drugstore aisle. Light hold, zero grease, genuinely good gift material.",
       "ingredients": [
         "Shea Butter",
         "Coconut Oil",
@@ -493,7 +494,7 @@ window.YL_SEARCH_INDEX = {
       "comingSoon": false,
       "estimatedBatchDate": null,
       "featured": false,
-      "blurb": "Deep Shea Rest, whipped thick with raw African shea and a lavender-forward blend underneath. Massage it into damp skin after your shower and let it work on cracked heels and winter-dry patches while you sleep. Built as a night ritual, not just a lotion.",
+      "blurb": "Deep Shea Rest, whipped thick with raw African shea and a lavender-forward blend underneath. Massage it into damp skin after your shower and let it work on rough heels and winter-dry patches while you sleep. Built as a night ritual, not just a lotion.",
       "ingredients": [
         "Shea Butter (Raw African + Refined)",
         "Mango Butter",
@@ -513,6 +514,8 @@ window.YL_SEARCH_INDEX = {
       ],
       "keywords": [
         "dry skin",
+        "flaky",
+        "dry patches",
         "intense moisture",
         "body butter",
         "shea",
@@ -627,7 +630,7 @@ window.YL_SEARCH_INDEX = {
       "comingSoon": false,
       "estimatedBatchDate": null,
       "featured": false,
-      "blurb": "Relaxation with a side of rebellion: lavender, black pepper, and rosemary dissolved into a 10 oz bag of Epsom salt and baking soda. Run the bath, toss in a scoop, take up all the space you want.",
+      "blurb": "Relaxation with a side of rebellion: lavender, black pepper, cedarwood, and bergamot dissolved into a 10 oz bag of Epsom salt and baking soda. Run the bath, toss in a scoop, take up all the space you want.",
       "ingredients": [
         "Epsom Salt",
         "Baking Soda",
@@ -764,7 +767,7 @@ window.YL_SEARCH_INDEX = {
         "Wax"
       ],
       "ingredientsLabel": "Materials",
-      "scent": "Herbal & Woodsy",
+      "scent": "",
       "tags": [],
       "concerns": [],
       "keywords": [
@@ -818,7 +821,7 @@ window.YL_SEARCH_INDEX = {
       "comingSoon": false,
       "estimatedBatchDate": null,
       "featured": false,
-      "blurb": "Tell the mosquitoes to buzz off, naturally. Citronella, lemongrass, and five other essential oils in a 2 oz amber spray, no DEET, no sticky residue, just Southern summer survival.",
+      "blurb": "Tell the mosquitoes to buzz off, naturally. Citronella, lemongrass, and four other essential oils in a 2 oz amber spray, no DEET, no sticky residue, just Southern summer survival.",
       "ingredients": [
         "Alcohol",
         "Glycerin",
@@ -1256,12 +1259,12 @@ window.YL_SEARCH_INDEX = {
       "comingSoon": false,
       "estimatedBatchDate": null,
       "featured": true,
-      "blurb": "Can't decide what they'd love? Let them pick. Delivered by email, ready to use on anything in the shop.",
+      "blurb": "Can't decide what they'd love? Let them pick. Delivered by email, ready to use on merchandise across the shop (cannot be used to buy another gift card or combined with promo codes).",
       "ingredients": [],
       "ingredientsLabel": "Ingredients",
       "scent": "",
       "tags": [
-        "Instant Delivery"
+        "instant-delivery"
       ],
       "concerns": [],
       "keywords": [
@@ -1574,7 +1577,7 @@ window.YL_SEARCH_INDEX = {
       "comingSoon": false,
       "estimatedBatchDate": null,
       "featured": false,
-      "blurb": "Built for when the Blue Ridge air turns crisp and your bones start feeling every mile: soak the trail stiffness out with peppermint and black pepper backroad salts, seal windburned cheeks and cracked hands with our miracle frankincense tin, and wrap it all up in thick whipped lavender shea before bed. Autumn recovery in three easy steps.",
+      "blurb": "Built for when the Blue Ridge air turns crisp and you want a cozy evening wind-down: draw a warm tub with peppermint and black pepper backroad salts, condition dry cuticles and rough hands with our frankincense tin, and finish with thick whipped lavender shea before bed. Cold-weather comfort in three easy steps.",
       "ingredients": [],
       "scent": "",
       "tags": [
@@ -1611,8 +1614,8 @@ window.YL_SEARCH_INDEX = {
         "Botanical Care",
         "Self-Care"
       ],
-      "excerpt": "Struggling to turn your brain off or dealing with sore muscles? Here is the science (and folklore) behind why this duo works.",
-      "content": "We've all been there: staring at the ceiling, mentally sorting through every conversation we've had since 2012, while your legs feel restless and your shoulders are up around your ears. Modern life is noisy, and muscle tension is real. That's where magnesium and arnica come in. Magnesium is a mineral that plays a huge role in muscle relaxation and regulating the nervous system. When applied topically, it sinks straight in where you need it most. Combined with arnica, a mountain herb used for centuries to soothe bruising, aches, and swelling, it creates a powerful recovery balm. To use it, just massage a small amount into your temples, the back of your neck, or sore muscles before bed. The act of massaging it in helps relax the muscles, while the lavender and chamomile scents cue your brain that it's time to rest. Sweet dreams, y'all!",
+      "excerpt": "Ready to unwind when the day finally winds down? Here is why our lavender, chamomile, magnesium, and arnica salve belongs on your nightstand.",
+      "content": "We've all been there: staring at the ceiling, mentally sorting through every conversation we've had since 2012, wishing the day would actually feel finished. Modern life is loud, and carving out a quiet ten minutes before lights-out takes intention. That's where our magnesium and arnica bedtime salve fits into the ritual. Whipped into rich shea butter, coconut oil, sweet almond oil, and beeswax, it softens dry skin on contact and gives you a reason to slow down and actually take care of yourself at the end of a long day. To use it, warm a small dab between clean fingertips and massage it into your temples, the back of your neck, your shoulders, or the soles of your feet before bed. Taking a quiet minute to rub it in while lavender, chamomile, and cedarwood fill the air cues your evening wind-down. Sweet dreams, y'all!",
       "featuredProductId": "sleep-salve",
       "url": "journal/magnesium-salve-benefits.html"
     },
@@ -1629,7 +1632,7 @@ window.YL_SEARCH_INDEX = {
         "Behind the Scenes"
       ],
       "excerpt": "Is 'small batch' just a trendy buzzword, or does it actually make a difference for your skin? Let's talk about shelf life and real ingredients.",
-      "content": "If you look at the ingredients of a drugstore lotion, the first five are usually water, mineral oils, and synthetic fillers designed to make it sit on a warehouse shelf for three years. When we say 'small batch,' we mean that Savanna literally measures, stirs, and pours a few dozen jars at a time in her kitchen. Because we make fresh batches regularly instead of storing pallets for years, we keep our ingredient lists short and straightforward: real plant oils, raw shea butter, and botanicals plus a gentle cosmetic preservative only where water or moisture makes it necessary for safety . It means you get fresher self-care, and you're supporting a real person, not a corporate lab. Keep it real, y'all.",
+      "content": "If you look at the ingredients of a drugstore lotion, the first five are usually water, mineral oils, and synthetic fillers designed to make it sit on a warehouse shelf for three years. When we say 'small batch,' we mean that Savanna literally measures, stirs, and pours a few dozen jars at a time in her kitchen. Because we make fresh batches regularly instead of storing pallets for years, we keep our ingredient lists short and straightforward: real plant oils, raw shea butter, and botanicals plus a cosmetic preservative only where water or moisture makes it necessary for safety . It means you get fresher self-care, and you're supporting a real person, not a corporate lab. Keep it real, y'all.",
       "featuredProductId": "shea-butter",
       "url": "journal/small-batch-difference.html"
     }
@@ -2029,7 +2032,7 @@ window.YL_SEARCH_INDEX = {
     {
       "id": "faq-13",
       "question": "Where are the ingredients listed, and what should I know if I have allergies?",
-      "answer": "Every ingredient is on each product page under Ingredients, and on the shop page you can open the ingredients list on any card. Worth knowing: most of the balms, butters and scrubs are made with sweet almond oil, which is a tree nut. Most are scented with essential oils (the Miracle Balm is the exception). Anything with beeswax or lanolin isn't vegan, so look for the Vegan badge. New to something? Dab a little on your inner forearm and wait a day before using it properly.",
+      "answer": "Every ingredient is on each product page under Ingredients, and on the shop page you can open the ingredients list on any card. Worth knowing: most of the balms, butters and scrubs are made with sweet almond oil, which is a tree nut. Most are scented with essential oils or fragrance (the Miracle Balm is unscented and essential-oil-free). Anything with beeswax or lanolin isn't vegan, so look for the Vegan badge. New to something? Dab a little on your inner forearm and wait a day before using it properly.",
       "category": "General",
       "keywords": [],
       "url": "faq.html#faq-13"
@@ -2045,7 +2048,7 @@ window.YL_SEARCH_INDEX = {
     {
       "id": "faq-15",
       "question": "Do you have unscented or sensitive-skin options?",
-      "answer": "Yes! Our Y'allternative Miracle Balm has zero essential oils and zero added fragrance—just calendula-infused sweet almond oil, beeswax, lanolin, shea butter, and vitamin E for lips, cuticles, and sensitive skin. Most of our other salves, soaks, and sprays use essential oils, and every ingredient is listed right on each product page so you can check before you buy.",
+      "answer": "Yes! Our Y'allternative Miracle Balm has zero essential oils and zero added fragrance—just calendula-infused oil, sweet almond oil, castor seed oil, beeswax, lanolin, shea butter, and vitamin E for lips, cuticles, and sensitive skin. Most of our other salves, soaks, and sprays use essential oils, and every ingredient is listed right on each product page so you can check before you buy.",
       "category": "General",
       "keywords": [],
       "url": "faq.html#faq-15"
@@ -2053,7 +2056,7 @@ window.YL_SEARCH_INDEX = {
     {
       "id": "faq-16",
       "question": "What is the shelf life of your salves and soaks?",
-      "answer": "Every product page has its own number under Storage & Shelf Life: 6–12 months for most salves, scrubs and body butters, and 12 months for the soaks, deodorant, shimmer oil and sprays. Everything's made in small batches from short ingredient lists, and a few things (the body butters, the hand scrub, the outdoor spray and the room mists) carry a preservative so they keep; it's right there in the ingredient list. Store them somewhere cool and dry, out of direct sun, with the lid on tight.",
+      "answer": "Every product page has its own number under Storage & Shelf Life: 6–12 months for most salves, scrubs and body butters, and 12 months for the soaks, deodorant, shimmer oil and sprays. Everything's made in small batches from short ingredient lists, and a few things (the body butters, the sleep salve, the hand scrub, the outdoor spray and the room mists) carry a preservative so they keep; it's right there in the ingredient list. Store them somewhere cool and dry, out of direct sun, with the lid on tight.",
       "category": "General",
       "keywords": [],
       "url": "faq.html#faq-16"
@@ -2069,7 +2072,7 @@ window.YL_SEARCH_INDEX = {
     {
       "id": "faq-18",
       "question": "What are the shirts made of, what sizes do they come in, and how do I wash them?",
-      "answer": "The Unisex T-Shirt is soft ring-spun cotton with our rainbow stag screen-printed in water-based ink, cut to fit everybody, in S through XL. The Tank Top is a soft triblend racerback in S through 1X. Whatever's in stock is on the size picker on each product page (a greyed-out size means we're out of it for now). Wash cold, inside-out, tumble dry low or hang it, and don't iron straight over the print. Unworn apparel can be exchanged within 14 days of delivery; just email us your order number.",
+      "answer": "The Unisex T-Shirt is soft ring-spun cotton with our rainbow stag screen-printed in water-based ink, cut to fit everybody, in S through XL. The Tank Top is a soft triblend racerback in S, M, L, and 1X. Whatever's in stock is on the size picker on each product page (a greyed-out size means we're out of it for now). Wash cold, inside-out, tumble dry low or hang it, and don't iron straight over the print. Unworn apparel can be exchanged within 14 days of delivery; just email us your order number.",
       "category": "General",
       "keywords": [],
       "url": "faq.html#faq-18"

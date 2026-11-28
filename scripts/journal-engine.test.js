@@ -277,8 +277,8 @@ assert(
   "Renders product name"
 );
 assert(
-  featuredCardSleep.includes('href="shop.html#sleep-salve"'),
-  "Renders link to shop.html#sleep-salve"
+  featuredCardSleep.includes('href="/products/sleep-salve.html"'),
+  "Renders root-absolute link to /products/sleep-salve.html"
 );
 assert(
   featuredCardSleep.includes("$20</span>"),

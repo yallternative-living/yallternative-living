@@ -57,11 +57,13 @@
 
 import { ClientError, clientIp, json, readJson, escapeHtml } from "./http.js";
 import { checkRateLimit } from "../state/rate-limit.js";
+import { hashEmail } from "../state/retention.js";
 import { ensureSchema } from "../state/migrations.js";
 import { CODE_ALPHABET, fromAddress, sendEmail } from "./gift-cards.js";
 import { CANONICAL_SAFETY_EMAIL, emailP, renderEmailShell } from "./email-shell.js";
 
 export const SAFETY_REPORT_RATE_LIMIT = { limit: 5, period: 60 };
+export const SAFETY_REPORT_RECIPIENT_LIMIT = { limit: 5, period: 3600 };
 export const DEFAULT_SAFETY_EMAIL = CANONICAL_SAFETY_EMAIL;
 
 /** How long the row has to be kept, in years. Three under MoCRA's small-business
@@ -443,6 +445,17 @@ export async function handleSafetyReport(request, env, origin) {
   if (!limit.success) {
     return done(
       { error: "Too many reports from this connection. Please wait a minute and try again." },
+      429
+    );
+  }
+  const recipientHash = await hashEmail(row.reporter_email);
+  const recipientLimit = await checkRateLimit(env, `safety-report:r:${recipientHash}`, {
+    ...SAFETY_REPORT_RECIPIENT_LIMIT,
+    failOpen: true
+  });
+  if (!recipientLimit.success) {
+    return done(
+      { error: "Too many reports for that email address. Please wait an hour or email us directly." },
       429
     );
   }

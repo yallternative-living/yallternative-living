@@ -195,7 +195,7 @@ import { checkRateLimit } from "./state/rate-limit.js";
 // version is pinned once, in routes/stripe.js.
 import { STRIPE_API_VERSION, deleteCoupon, expireSession, stripePost } from "./routes/stripe.js";
 import { isGiftCardCode } from "./routes/gift-cards.js";
-import { alertOwner } from "./routes/alerts.js";
+import { alertOwner, maskGiftCardCode } from "./routes/alerts.js";
 import { handleGiftCardBalance } from "./routes/gift-card-balance.js";
 import {
   PROMO_COPY,
@@ -219,6 +219,7 @@ import {
   handleBirthdayClub,
   handleLoyaltyBalance,
   handleUnsubscribe,
+  handleUnsubscribeGet,
   handleWelcomeCode
 } from "./routes/retention.js";
 import { giftCardLedger, LedgerError } from "./state/gift-card-ledger.js";
@@ -896,13 +897,17 @@ function unavailableReasonOf(product) {
  * the set, so the drawer can show it -- fail closed, never take money for a
  * set that cannot be made up.
  */
-function assertBundleMembersAvailable(catalog, bundle, lineId) {
+function assertBundleMembersAvailable(catalog, bundle, lineId, availability) {
   if (!bundle || !Array.isArray(bundle.productIds)) return;
   const productMap = productMapOf(catalog);
+  const live = availability instanceof Map ? availability : null;
   const setName = bundle.name || bundle.id;
   for (const id of bundle.productIds) {
     const p = productMap.get(id);
-    const reason = unavailableReasonOf(p);
+    let reason = unavailableReasonOf(p);
+    if (!reason && live && live.has(id) && live.get(id) <= 0) {
+      reason = "Sold out";
+    }
     if (!reason) continue;
     const memberName = (p && p.name) || id;
     throw new ClientError(
@@ -976,38 +981,45 @@ function allocateStock(items, catalog, availability) {
     return got;
   };
 
+  const bundleMap = bundleMapOf(catalog);
+  const allocateComposite = (memberIds, wanted) => {
+    const perUnit = new Map();
+    for (const rawId of memberIds) {
+      const member = productMap.get(String(rawId));
+      if (!member || !hasTrackedStock(member)) continue;
+      perUnit.set(member.id, { member, units: (perUnit.get(member.id) || { units: 0 }).units + 1 });
+    }
+    let qty = wanted;
+    let exhausted = null;
+    for (const { member, units } of perUnit.values()) {
+      const sets = Math.floor(left(member) / units);
+      if (sets < qty) {
+        qty = sets;
+        if (qty <= 0) exhausted = member.id;
+      }
+    }
+    qty = Math.max(0, qty);
+    for (const { member, units } of perUnit.values()) take(member, qty * units);
+    const holds = [...perUnit.values()].map(({ member, units }) => ({
+      productId: member.id,
+      name: member.name || member.id,
+      units
+    }));
+    return { qty, exhausted, holds };
+  };
+
   return items.map((item) => {
     const wanted = sellableQty(item && item.qty, null);
-    if (String(item && item.id) === CUSTOM_BOX_ID) {
+    if (!item || typeof item.id !== "string") return { qty: wanted, exhausted: null, holds: [] };
+    if (item.id === CUSTOM_BOX_ID) {
       const ids = Array.isArray(item.boxProductIds) ? item.boxProductIds : [];
-      // A product listed twice in one box needs two units per box.
-      const perBox = new Map();
-      for (const rawId of ids) {
-        const member = productMap.get(String(rawId));
-        if (!member || !hasTrackedStock(member)) continue;
-        perBox.set(member.id, { member, units: (perBox.get(member.id) || { units: 0 }).units + 1 });
-      }
-      let qty = wanted;
-      let exhausted = null;
-      for (const { member, units } of perBox.values()) {
-        const boxes = Math.floor(left(member) / units);
-        if (boxes < qty) {
-          qty = boxes;
-          if (qty <= 0) exhausted = member.id;
-        }
-      }
-      qty = Math.max(0, qty);
-      for (const { member, units } of perBox.values()) take(member, qty * units);
-      // `holds`: the tracked units one box takes, so the inventory ledger can
-      // hold qty * units of each once the Stripe session exists.
-      const holds = [...perBox.values()].map(({ member, units }) => ({
-        productId: member.id,
-        name: member.name || member.id,
-        units
-      }));
-      return { qty, exhausted, holds };
+      return allocateComposite(ids, wanted);
     }
-    const entry = findEntry(catalog, String(item && item.id));
+    const bundle = bundleMap.get(item.id);
+    if (bundle && Array.isArray(bundle.productIds)) {
+      return allocateComposite(bundle.productIds, wanted);
+    }
+    const entry = findEntry(catalog, item.id);
     if (!entry) return { qty: wanted, exhausted: null, holds: [] };
     const qty = take(entry, wanted);
     // A workshop ticket's hold says so: when the ledger cannot count or hold
@@ -1356,7 +1368,7 @@ function resolveFreeShippingThresholdCents(catalog) {
  * @returns {{lineItems: object[], retentionProductIds: string[],
  *   retentionCategories: string[]}}
  */
-function buildLineItems(catalog, items, allocation, env, metadata) {
+function buildLineItems(catalog, items, allocation, env, metadata, availability) {
   let giftLineIndex = 0;
 
   let boxLineIndex = 0;
@@ -1388,11 +1400,14 @@ function buildLineItems(catalog, items, allocation, env, metadata) {
   const retentionCategories = [];
 
   const lineItems = items.map((item, lineIndex) => {
+    if (!item || typeof item.id !== "string" || !item.id.trim()) {
+      throw new ClientError("Invalid cart item.");
+    }
     const allocated = allocation[lineIndex];
     // Custom boxes have no catalog entry of their own -- priced and
     // validated entirely from their contents. Handled before findEntry(),
     // which would (correctly) fail to find "custom-box" in the catalog.
-    if (String(item.id) === CUSTOM_BOX_ID) {
+    if (item.id === CUSTOM_BOX_ID) {
       const ids = Array.isArray(item.boxProductIds) ? item.boxProductIds : [];
       const unitAmount = resolveCustomBoxCents(catalog, ids);
       // Boxes are capped by their scarcest tracked content, after the
@@ -1462,7 +1477,7 @@ function buildLineItems(catalog, items, allocation, env, metadata) {
       );
     }
 
-    const isGiftCard = item.id === GIFT_CARD_ID;
+    const isGiftCard = entry.id === GIFT_CARD_ID;
     // A workshop ticket (workers/state/tickets.js): priced and counted like a
     // product, but nothing ships -- see physicalSubtotalCents below.
     const isTicket = entry.isTicket === true;
@@ -1470,7 +1485,7 @@ function buildLineItems(catalog, items, allocation, env, metadata) {
     // A set is only as available as its members: a sold-out or
     // coming-soon member refuses the whole set, exactly as it would be
     // refused on its own line.
-    if (isBundle) assertBundleMembersAvailable(catalog, entry, String(item.id));
+    if (isBundle) assertBundleMembersAvailable(catalog, entry, item.id, availability);
     // A chosen option that exists but is sold out. resolveUnitAmountCents
     // refuses it too, with the same "not purchasable" answer an unknown
     // label gets -- that text is kept (cart.js and the challenger suites
@@ -1581,20 +1596,14 @@ function buildLineItems(catalog, items, allocation, env, metadata) {
     if (isGiftCard) {
       giftLineIndex += 1;
       const prefix = `gift_card_${giftLineIndex}`;
-      // amount_cents is what fulfill-gift-card.js (the Netlify function
-      // listening for checkout.session.completed) reads to know how
-      // much to put on the code it emails -- it's set here, server-
-      // side, from the same clamped unitAmount already computed above,
-      // never from anything the client sent directly.
+      // amount_cents is what stripe-webhook reads to know how much to put on
+      // the code it emails -- set server-side from clamped unitAmount.
       metadata[`${prefix}_amount_cents`] = String(unitAmount);
       if (qty > 1) metadata[`${prefix}_qty`] = String(qty);
-      if (
-        item.giftRecipientEmail !== undefined &&
-        item.giftRecipientEmail !== null &&
-        item.giftRecipientEmail !== ""
-      ) {
-        // Validated, not just truncated: this address is where a real
-        // stored-value code gets emailed. See validateGiftRecipientEmail.
+      // Validate recipient email when supplied; if omitted (e.g., direct API
+      // or self-purchase), stripe-webhook.js falls back to the Stripe buyer's
+      // checkout email so a paid card is never silently dropped.
+      if (item.giftRecipientEmail !== undefined && String(item.giftRecipientEmail).trim() !== "") {
         metadata[`${prefix}_recipient`] = truncate(
           validateGiftRecipientEmail(item.giftRecipientEmail),
           MAX_GIFT_TEXT_LEN
@@ -1804,6 +1813,8 @@ async function handleCheckout(request, env, ctx, origin) {
         env
       );
     }
+    let appliedGiftCardCouponId = null;
+    let sessionCreated = false;
     try {
       const body = await request.json();
       const items = body && body.items;
@@ -1895,7 +1906,8 @@ async function handleCheckout(request, env, ctx, origin) {
         items,
         allocation,
         env,
-        metadata
+        metadata,
+        availability
       );
 
       // Stripe caps a metadata VALUE at 500 characters, so these are truncated
@@ -1987,23 +1999,26 @@ async function handleCheckout(request, env, ctx, origin) {
       params.append("cancel_url", `${env.SITE_ORIGIN}/shop.html`);
 
       // ---- Abandoned-checkout recovery -----------------------------------
-      // Stripe generates a recovery URL for an EXPIRED session and puts it on
-      // the `checkout.session.expired` event (after_expiration.recovery.url,
-      // valid 30 days). Stripe does not send anything: the mail is ours, and
-      // workers/routes/retention-emails.js sends it 45 minutes later, once,
-      // through Resend. Without this flag there is no URL to send at all.
-      params.append("after_expiration[recovery][enabled]", "true");
-      // The recovery page is a fresh session, so it needs its own permission to
-      // accept a marketing code. It never carries the gift-card discount --
-      // that reservation is released when the original session expires. OFF
-      // when the cart holds a gift card: the recovery session recreates the
-      // same lines, and a code typed there would discount the card exactly as
-      // the promo block below refuses (red team, 2026-09-09).
+      // Stripe's hosted recovery link clones line items and metadata onto a
+      // brand-new Checkout Session up to 30 days later, bypassing /api/checkout.
+      // Only enable it when the cart has no tracked inventory holds, no
+      // workshop tickets, no local market pickup, and no gift card purchase or
+      // redemption — otherwise a recovered session could oversell stock, claim
+      // expired pickups/workshops, or carry stale gift-card metadata.
       const cartHasGiftCardLine = lineItems.some((li) => li.isGiftCard);
-      params.append(
-        "after_expiration[recovery][allow_promotion_codes]",
-        cartHasGiftCardLine ? "false" : "true"
-      );
+      const cartHasTicketLine = lineItems.some((li) => li.isTicket);
+      const checkoutHolds = holdsFromAllocation(items, allocation, CUSTOM_BOX_ID);
+      const rawGiftCardPrecheck = body && (body.giftCardCode || body.gift_card_code);
+      const allowHostedRecovery =
+        !checkoutHolds.length &&
+        !cartHasTicketLine &&
+        !isPickup &&
+        !cartHasGiftCardLine &&
+        !(rawGiftCardPrecheck && typeof rawGiftCardPrecheck === "string");
+      if (allowHostedRecovery) {
+        params.append("after_expiration[recovery][enabled]", "true");
+        params.append("after_expiration[recovery][allow_promotion_codes]", "true");
+      }
 
       // ---- Consent -------------------------------------------------------
       // "auto" shows the marketing opt-in checkbox when Stripe has an address
@@ -2145,19 +2160,36 @@ async function handleCheckout(request, env, ctx, origin) {
       // back to that tab and pay a total discounted by money the card no longer
       // has, and the shopper gets a 409 telling them to re-apply.
       // ---------------------------------------------------------------
-      let appliedGiftCardCouponId = null;
       let appliedGiftCardDiscountCents = 0;
       let appliedGiftCardCode = null;
 
       const rawGiftCard = body && (body.giftCardCode || body.gift_card_code);
-      // Buying a gift card with a gift card is still refused. The reasons have
-      // narrowed (there is no rollover to collide with any more) but one
-      // remains: a card issued by this very session does not exist on the
-      // ledger until the webhook runs, so an order that both spends and mints
-      // stored value has two halves that cannot be made atomic. The code is not
-      // rejected outright -- the order falls through to Stripe's own promotion
-      // -code box.
-      const cartHasGiftCardProduct = items.some((it) => it && String(it.id) === GIFT_CARD_ID);
+      const cartHasGiftCardProduct = lineItems.some((li) => li.isGiftCard);
+      if (rawGiftCard && typeof rawGiftCard === "string") {
+        if (cartHasGiftCardProduct) {
+          // Refuse explicitly instead of silently charging full price.
+          throw new ClientError(
+            "Gift cards cannot be used to buy another gift card. Remove the gift card code or check out separately.",
+            400
+          );
+        }
+        if (metadata.discount_code) {
+          // Check promo conflict BEFORE minting an ephemeral Stripe coupon so
+          // a conflicting request can never orphan live amount_off coupons.
+          throw new ClientError(PROMO_COPY.gift_card_conflict, 400, {
+            promo: {
+              code: metadata.discount_code,
+              applied: false,
+              reason: "gift_card_conflict"
+            }
+          });
+        }
+        if (Object.keys(metadata).length + 4 > MAX_METADATA_KEYS) {
+          throw new ClientError(
+            "Please split orders of more than 12 gift cards into separate checkouts."
+          );
+        }
+      }
       if (rawGiftCard && typeof rawGiftCard === "string" && !cartHasGiftCardProduct) {
         if (!isGiftCardCode(rawGiftCard)) {
           throw new ClientError("That gift card code doesn't look right. Please check it.");
@@ -2422,6 +2454,7 @@ async function handleCheckout(request, env, ctx, origin) {
         }
         throw new Error("Stripe rejected the checkout session");
       }
+      sessionCreated = true;
 
       // Hold the tracked units against the session that now exists, BEFORE
       // the gift-card hold below so a refusal here has only the session and
@@ -2431,11 +2464,7 @@ async function handleCheckout(request, env, ctx, origin) {
       // another checkout took the last units while this one was being built;
       // the drawer drops the named line on this 400 (cart.js, `unavailable`).
       {
-        const held = await reserveForCheckout(
-          env,
-          session.id,
-          holdsFromAllocation(items, allocation, CUSTOM_BOX_ID)
-        );
+        const held = await reserveForCheckout(env, session.id, checkoutHolds);
         if (!held.ok) {
           await unwindRefusedSession(env, session.id, appliedGiftCardCouponId);
           // A ticket the ledger could not hold: not sold out, just not
@@ -2516,7 +2545,7 @@ async function handleCheckout(request, env, ctx, origin) {
                 "session expired": expired ? "yes" : "NO -- still payable at the discounted total",
                 coupon: couponId,
                 "coupon deleted": couponDeleted ? "yes" : "NO",
-                "gift card": appliedGiftCardCode,
+                "gift card": maskGiftCardCode(appliedGiftCardCode),
                 "what to do":
                   "Stripe Dashboard -> Payments -> Checkout Sessions -> open the session -> Expire; " +
                   "then Products -> Coupons -> delete the coupon if it is still there"
@@ -2524,7 +2553,7 @@ async function handleCheckout(request, env, ctx, origin) {
             });
           }
           console.warn(
-            `Gift card ${appliedGiftCardCode} could not be held for ${session.id}: ${err.code}`
+            `Gift card ${maskGiftCardCode(appliedGiftCardCode)} could not be held for ${session.id}: ${err.code}`
           );
           throw new ClientError("That gift card balance changed; please re-apply it.", 409);
         }
@@ -2537,6 +2566,16 @@ async function handleCheckout(request, env, ctx, origin) {
         env
       );
     } catch (err) {
+      // If an ephemeral gift-card coupon was minted before a downstream throw
+      // (and no Stripe session was ever created), delete it so no orphaned
+      // amount_off coupon stays live in the Stripe account.
+      if (appliedGiftCardCouponId && !sessionCreated) {
+        try {
+          await deleteCoupon(env, appliedGiftCardCouponId);
+        } catch (cleanupErr) {
+          console.error("Failed to clean up orphaned gift-card coupon:", cleanupErr);
+        }
+      }
       // Only ClientError messages are safe to show the shopper. Anything else
       // is an internal failure: log it and return a generic message so raw
       // error strings never leak to the client. `err.status` lets a refusal
@@ -2612,6 +2651,17 @@ export default {
       } catch (err) {
         console.error("unfulfilled-orders failed:", err && err.stack ? err.stack : err);
         return json({ error: "Failed to load unfulfilled orders." }, 500, origin, env);
+      }
+    }
+    // Human-clickable unsubscribe confirmation page (GET renders a form that
+    // POSTs back here, so email link prefetchers never opt anyone out while
+    // human clicks in any mail client work cleanly).
+    if (route === "/unsubscribe" && request.method === "GET") {
+      try {
+        return await handleUnsubscribeGet(request, env, origin);
+      } catch (err) {
+        console.error("unsubscribe GET failed:", err && err.stack ? err.stack : err);
+        return json({ error: "Unsubscribe is temporarily unavailable." }, 500, origin, env);
       }
     }
     // /orders and /unfulfilled-orders are GET-only (handled above); as POSTs

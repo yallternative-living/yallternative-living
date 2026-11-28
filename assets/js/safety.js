@@ -235,7 +235,10 @@
 
     var firstBad = validate();
     if (firstBad) {
-      showFormError("There's a bit still missing. Check the highlighted fields below.");
+      if (formError) {
+        formError.textContent = "There's a bit still missing. Check the highlighted fields below.";
+        formError.hidden = false;
+      }
       firstBad.focus();
       return;
     }

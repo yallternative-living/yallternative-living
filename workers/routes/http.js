@@ -81,6 +81,7 @@ export function json(body, status, origin, env) {
     headers: {
       "Content-Type": "application/json",
       "Cache-Control": "no-store",
+      "X-Content-Type-Options": "nosniff",
       ...corsHeaders(origin, env)
     }
   });

@@ -346,9 +346,12 @@ const PDPS = fs
   .sort();
 assert(PDPS.length >= 19, `found ${PDPS.length} product pages to check`);
 
-/* offline.html is the service worker's fallback: it is shown when there is no
-   network at all, so a tracker on it could only ever fail. It must stay bare. */
-const TRACKED = TOP_LEVEL_PAGES.filter((f) => f !== "offline.html").concat(PDPS);
+/* offline.html is the service worker's fallback (no network); orders.html
+   carries single-use magic-link ?token= URLs and intentionally omits the
+   analytics loader so tokens can never leak via same-origin Referer headers. */
+const TRACKED = TOP_LEVEL_PAGES.filter((f) => f !== "offline.html" && f !== "orders.html").concat(
+  PDPS
+);
 
 const REQUIRED_TAG_ATTRS = [
   /* The page references OUR loader, never a tracker directly. data-host-url is
@@ -416,6 +419,11 @@ assert(
   read("offline.html").indexOf(ANALYTICS_LOADER_PATH) === -1 &&
     read("offline.html").indexOf("umami.is") === -1,
   "offline.html loads no tracker -- it is the page you see with no network"
+);
+assert(
+  read("orders.html").indexOf(ANALYTICS_LOADER_PATH) === -1 &&
+    read("orders.html").indexOf("umami.is") === -1,
+  "orders.html loads no tracker -- isolates one-time magic-link tokens from Referer headers"
 );
 
 /* The ordering bug, pinned. A deferred tag after main.js means window.umami

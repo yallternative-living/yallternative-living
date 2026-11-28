@@ -401,34 +401,66 @@ export function normalizeMonthDay(value) {
  *
  * @returns {Promise<{saved: boolean, updated: boolean, monthDay: string}>}
  */
+/**
+ * Canonical address key for anti-farming deduplication: strips `+tag`
+ * subaddresses and Gmail/Googlemail local-part dots while keeping valid
+ * addresses distinct across domains.
+ */
+export function canonicalEmailForDedupe(raw) {
+  const clean = normalizeEmail(raw);
+  const at = clean.indexOf("@");
+  if (at <= 0) return clean;
+  let local = clean.slice(0, at);
+  const domain = clean.slice(at + 1);
+  const plus = local.indexOf("+");
+  if (plus > 0) local = local.slice(0, plus);
+  if (domain === "gmail.com" || domain === "googlemail.com") {
+    local = local.replace(/\./g, "");
+    return `${local}@gmail.com`;
+  }
+  return `${local}@${domain}`;
+}
+
 export async function saveBirthday(db, args, now = Date.now()) {
   const params = args || {};
-  const email = normalizeEmail(params.email);
+  const email = canonicalEmailForDedupe(params.email);
   const monthDay = normalizeMonthDay(params.monthDay);
   const existing = await db
     .prepare("SELECT month_day FROM birthday_club WHERE email = ?")
     .bind(email)
     .first();
+  if (existing) {
+    // Do not let an unauthenticated caller overwrite another shopper's saved
+    // birthday (e.g. changing it to 02-29 to block rewards).
+    return { saved: true, updated: false, alreadyRegistered: true, monthDay: existing.month_day };
+  }
   await db
     .prepare(
-      `INSERT INTO birthday_club (email, month_day, consent_at, source) VALUES (?, ?, ?, ?)
-       ON CONFLICT(email) DO UPDATE
-         SET month_day = excluded.month_day,
-             consent_at = excluded.consent_at,
-             source = excluded.source`
+      `INSERT OR IGNORE INTO birthday_club (email, month_day, consent_at, source) VALUES (?, ?, ?, ?)`
     )
     .bind(email, monthDay, now, String(params.source || "thank-you").slice(0, 32))
     .run();
-  return { saved: true, updated: Boolean(existing), monthDay };
+  return { saved: true, updated: false, monthDay };
 }
 
 /** Members whose birthday is `MM-DD`. Served by `birthday_club_month_day`. */
-export async function birthdaysOn(db, monthDay, limit = 200) {
+export async function birthdaysOn(db, monthDay, limit = 500, now = Date.now()) {
   const key = normalizeMonthDay(monthDay);
-  const cap = Math.min(Math.max(Number(limit) || 200, 1), 500);
+  const cap = Math.min(Math.max(Number(limit) || 500, 1), 500);
   const res = await db
-    .prepare("SELECT email, month_day FROM birthday_club WHERE month_day = ? LIMIT ?")
-    .bind(key, cap)
+    .prepare(
+      `SELECT b.email, b.month_day
+         FROM birthday_club b
+        WHERE b.month_day = ?
+          AND NOT EXISTS (
+            SELECT 1 FROM email_queue q
+             WHERE q.kind = 'birthday'
+               AND q.email = b.email
+               AND q.created_at >= ?
+          )
+        LIMIT ?`
+    )
+    .bind(key, now - 300 * 86400 * 1000, cap)
     .all();
   return (res && res.results) || [];
 }

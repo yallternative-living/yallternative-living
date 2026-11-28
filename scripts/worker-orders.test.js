@@ -1005,8 +1005,8 @@ async function testRequestLink() {
     }
     eq(
       seen,
-      [200, 200, 200, 429],
-      "3 per ADDRESS per window: four different clients asking for one address, the 4th is a 429"
+      [200, 200, 200, 200],
+      "per-ADDRESS cap returns neutral 200 (suppressing email without confirming or locking out the address)"
     );
     eq(calls.resend.length, 0, "and still nothing sent for an unknown address");
   });

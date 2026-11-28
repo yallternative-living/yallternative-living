@@ -1043,21 +1043,40 @@
         return;
       }
 
+      if (isUnavailableProduct(product)) {
+        return;
+      }
+      // Gift cards require a recipient email collected via #giftCardModal and
+      // cannot be safely reconstructed from a ?cart= share link.
+      if (product.id === GIFT_CARD_ID) {
+        return;
+      }
       var maxQty = product.stock && product.stock > 0 ? product.stock : null;
       var qty = clampQty(isNaN(rawQty) ? 1 : rawQty, maxQty);
       var basePrice = Number(product.price) || 0;
       var variantDelta = 0;
-      if (variantLabel && product.variants && Array.isArray(product.variants.options)) {
-        var opt = product.variants.options.find(function (o) {
-          return (
-            (o && o.name === variantLabel) ||
-            (o && o.label === variantLabel) ||
-            (o && o.id === variantLabel)
-          );
-        });
-        if (opt && typeof opt.priceDelta === "number") {
+      if (product.variants && Array.isArray(product.variants.options)) {
+        var opt = variantLabel
+          ? product.variants.options.find(function (o) {
+              return (
+                (o && o.name === variantLabel) ||
+                (o && o.label === variantLabel) ||
+                (o && o.id === variantLabel)
+              );
+            })
+          : product.variants.options.find(function (o) {
+              return o && !o.soldOut;
+            });
+        if (!opt || opt.soldOut) {
+          return;
+        }
+        variantLabel = opt.label || opt.name || "";
+        if (typeof opt.priceDelta === "number") {
           variantDelta = opt.priceDelta;
         }
+      } else {
+        // Ignore arbitrary spoofed variant strings for single-variant items.
+        variantLabel = "";
       }
 
       items.push({
@@ -1763,13 +1782,64 @@
         dropped++;
         return;
       }
-      if (live && live.variants && Array.isArray(live.variants.options) && it.variantLabel) {
-        var opt = live.variants.options.find(function (o) {
-          return o && o.label === it.variantLabel;
-        });
+      if (it.id === GIFT_CARD_ID) {
+        // Support both the 6 preset amounts and custom whole-dollar amounts
+        // ("Preset $37") within [$10, $500] so custom cards survive reload.
+        var gcMatch = it.variantLabel
+          ? /^Preset \$(\d+(?:\.\d{1,2})?)$/.exec(String(it.variantLabel).trim())
+          : null;
+        if (it.variantLabel && !gcMatch) {
+          dropped++;
+          return;
+        }
+        if (gcMatch) {
+          var gcAmount = parseFloat(gcMatch[1]);
+          if (
+            !isFinite(gcAmount) ||
+            gcAmount < GIFT_CARD_MIN_DOLLARS ||
+            gcAmount > GIFT_CARD_MAX_DOLLARS
+          ) {
+            dropped++;
+            return;
+          }
+          price = gcAmount;
+          it.variantDelta = 0;
+          it.maxQty = 1;
+        }
+      } else if (live && live.variants && Array.isArray(live.variants.options)) {
+        var opt = it.variantLabel
+          ? live.variants.options.find(function (o) {
+              return o && o.label === it.variantLabel;
+            })
+          : null;
         if (!opt || opt.soldOut) {
           dropped++;
           return;
+        }
+      }
+      if (it.id === "custom-box" && Array.isArray(it.boxProductIds) && it.boxProductIds.length) {
+        var boxOk = true;
+        var boxSum = 0;
+        it.boxProductIds.forEach(function (bid) {
+          var bp = catalogProduct(bid);
+          if (!bp || isUnavailableProduct(bp)) {
+            boxOk = false;
+            return;
+          }
+          boxSum += Number(bp.price) || 0;
+        });
+        if (!boxOk) {
+          dropped++;
+          return;
+        }
+        var boxCfg =
+          typeof window !== "undefined" &&
+          window.YL_PRODUCTS &&
+          window.YL_PRODUCTS.shop &&
+          window.YL_PRODUCTS.shop.customBox;
+        var boxPct = boxCfg && Number(boxCfg.discountPercent) ? Number(boxCfg.discountPercent) : 0;
+        if (boxSum > 0) {
+          price = Math.round(boxSum * (1 - boxPct / 100) * 100) / 100;
         }
       }
       /* Same rule for a gift set: a saved Pride Set whose tee size has since
@@ -1817,7 +1887,7 @@
         // A ticket is priced from its workshop on the calendar, as the Worker
         // prices it (workers/state/tickets.js).
         price = Number(liveTicket.price);
-      } else if (live && typeof live.price === "number") {
+      } else if (live && it.id !== GIFT_CARD_ID && typeof live.price === "number") {
         price = live.price;
         if (live.variants && Array.isArray(live.variants.options) && it.variantLabel) {
           var liveOpt = live.variants.options.find(function (o) {
@@ -1826,6 +1896,7 @@
           it.variantDelta =
             liveOpt && typeof liveOpt.priceDelta === "number" ? liveOpt.priceDelta : 0;
         }
+        it.maxQty = typeof live.stock === "number" && live.stock > 0 ? live.stock : null;
       }
       it.price = price;
       it.qty = clampQty(it.qty, it.maxQty);
@@ -2581,10 +2652,17 @@
             "</span>"
           : "";
 
-        var productHref =
-          it.id && it.id !== "custom-box" && String(it.id).indexOf("bundle-") !== 0
-            ? "/products/" + encodeURIComponent(it.id) + ".html"
-            : "";
+        var productHref = "";
+        if (it.id && String(it.id).indexOf(TICKET_ID_PREFIX) === 0) {
+          productHref = "/events.html";
+        } else if (
+          it.id &&
+          it.id !== "custom-box" &&
+          String(it.id).indexOf("bundle-") !== 0 &&
+          catalogProduct(it.id)
+        ) {
+          productHref = "/products/" + encodeURIComponent(it.id) + ".html";
+        }
         var titleHtml = productHref
           ? '<a class="yl-cart-name yl-cart-name-link" href="' +
             escapeAttr(productHref) +
@@ -2963,7 +3041,8 @@
        in full and the shopper still pays postage; the drawer says so rather
        than promising a total checkout cannot honour. */
     var gcDiscount = 0;
-    if (state.appliedGiftCard && state.appliedGiftCard.balance) {
+    var buyingGC = buyingGiftCard();
+    if (state.appliedGiftCard && state.appliedGiftCard.balance && !buyingGC) {
       gcDiscount =
         Math.round(Math.min(sub, Number(state.appliedGiftCard.balance) || 0) * 100) / 100;
     }
@@ -2992,8 +3071,10 @@
           escapeHtml(state.appliedGiftCard.code) +
           "</span>" +
           '    <span class="yl-cart-giftcard-applied-bal">' +
-          money(state.appliedGiftCard.balance) +
-          " available</span>" +
+          (buyingGC
+            ? "Paused — gift cards cannot be used to buy another gift card."
+            : money(state.appliedGiftCard.balance) + " available") +
+          "</span>" +
           "  </div>" +
           '  <button type="button" class="yl-cart-giftcard-remove" aria-label="Remove gift card">Remove</button>' +
           "</div>"
@@ -3490,7 +3571,12 @@
       if (state.undoTimer) clearTimeout(state.undoTimer);
       state.undoTimer = setTimeout(function () {
         state.undoItem = null;
-        render();
+        // Remove only the undo banner instead of re-rendering footEl so
+        // in-progress gift note / promo / gift-card typing is never wiped.
+        if (footEl) {
+          var notice = footEl.querySelector(".yl-cart-undo-notice");
+          if (notice && notice.parentNode) notice.parentNode.removeChild(notice);
+        }
       }, 8000);
     }
     state.items = state.items.filter(function (it) {
@@ -3505,7 +3591,15 @@
     var entry = state.undoItem;
     state.undoItem = null;
     if (state.undoTimer) clearTimeout(state.undoTimer);
-    state.items.splice(Math.min(entry.index, state.items.length), 0, entry.item);
+    var entryKey = lineKey(entry.item);
+    var exists = state.items.some(function (it) {
+      return lineKey(it) === entryKey;
+    });
+    if (exists) {
+      state.items = addToList(state.items, entry.item);
+    } else {
+      state.items.splice(Math.min(entry.index, state.items.length), 0, entry.item);
+    }
     save();
     render();
     announce(entry.item.name + " put back in your cart");
@@ -3749,13 +3843,28 @@
       var member = typeof refusal.member === "string" ? refusal.member : "";
       state.items.forEach(function (it) {
         if (!it || !sameLineId(it.id, refusal.id)) return;
-        if (
-          wantVariant &&
-          String(it.variantLabel || "")
+        if (wantVariant) {
+          var lineVar = String(it.variantLabel || "")
             .trim()
-            .toLowerCase() !== wantVariant
-        ) {
-          return;
+            .toLowerCase();
+          var bundleVarMatch = false;
+          if (it.bundleVariants && typeof it.bundleVariants === "object") {
+            if (member && it.bundleVariants[member]) {
+              bundleVarMatch =
+                String(it.bundleVariants[member]).trim().toLowerCase() === wantVariant;
+            } else {
+              bundleVarMatch = Object.keys(it.bundleVariants).some(function (k) {
+                return (
+                  String(it.bundleVariants[k] || "")
+                    .trim()
+                    .toLowerCase() === wantVariant
+                );
+              });
+            }
+          }
+          if (lineVar !== wantVariant && !bundleVarMatch) {
+            return;
+          }
         }
         if (
           it.id === "custom-box" &&
@@ -4551,6 +4660,18 @@
     announce("Custom box added to cart.");
   }
 
+  function checkAndApplyPromoCode(rawCode) {
+    var code = normalizePromoCode(rawCode);
+    if (!code) return Promise.resolve(false);
+    return checkPromoCode(code, state.items)
+      .then(function (data) {
+        return applyPromoCode(data);
+      })
+      .catch(function () {
+        return false;
+      });
+  }
+
   root.YLCart = {
     init: init,
     open: openDrawer,
@@ -4562,6 +4683,7 @@
     addCustomBox: addCustomBox,
     applyGiftCard: applyGiftCard,
     applyPromoCode: applyPromoCode,
+    checkAndApplyPromoCode: checkAndApplyPromoCode,
     normalizeGiftCardCode: normalizeGiftCardCode,
     getWalletPoints: getWalletPoints,
     setWalletPoints: setWalletPoints,
@@ -4584,8 +4706,21 @@
   if (document.readyState === "loading") {
     document.addEventListener("DOMContentLoaded", function () {
       init();
+      consumePendingWelcomePromo();
     });
   } else {
     init();
+    consumePendingWelcomePromo();
+  }
+  function consumePendingWelcomePromo() {
+    try {
+      var pending = sessionStorage.getItem("yl_pending_welcome_promo");
+      if (pending) {
+        sessionStorage.removeItem("yl_pending_welcome_promo");
+        checkAndApplyPromoCode(pending);
+      }
+    } catch {
+      /* storage unavailable */
+    }
   }
 })(typeof window !== "undefined" ? window : this);

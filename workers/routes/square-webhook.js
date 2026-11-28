@@ -555,6 +555,10 @@ function alertShortfall(env, ctx, applied, orderId) {
 export async function applySquareOrder(env, ctx, order, now = Date.now()) {
   const db = env.STATE_DB;
   if (!order || typeof order.id !== "string") return { skipped: "no-order" };
+  if (order.state === "CANCELED") return { orderId: order.id, skipped: "order-canceled" };
+  if (isOrderFullyRefunded(order, [], null)) {
+    return { orderId: order.id, skipped: "order-already-refunded" };
+  }
   const lines = linesFromOrder(order);
   if (!lines.length) return { orderId: order.id, skipped: "no-item-lines" };
 

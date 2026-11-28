@@ -51,6 +51,11 @@
     "Appalachian Rain Clearing Mist",
     "Moonlit Meadow Bath Tea",
     "Porch Sweep",
+    "Shimmer Body Oil",
+    "Y'allternative Living Tank Top",
+    "Y'allternative Living Unisex T-Shirt",
+    "Not Today Satan Spell Bottle",
+    "Hot & Unbothered Spell Bottle",
     "Grit & Grace Starter Set",
     "Bourbon & Grit Gift Set",
     "Backwoods Burnout Recovery Kit",
@@ -58,6 +63,7 @@
     "Everyday Armor Kit",
     "Gentle Landing Set",
     "Discovery Flight",
+    "Frost & Flannel Reset",
     "Y'all Means All",
     "Black Sheep & Bold Hearts",
     "Spotted In The Wild",
@@ -133,7 +139,12 @@
       "Y'all Means All Rainbow Whipped Body Butter",
       "Appalachian Rain Clearing Mist",
       "Moonlit Meadow Bath Tea",
-      "Porch Sweep"
+      "Porch Sweep",
+      "Shimmer Body Oil",
+      "Y'allternative Living Tank Top",
+      "Y'allternative Living Unisex T-Shirt",
+      "Not Today Satan Spell Bottle",
+      "Hot & Unbothered Spell Bottle"
     ],
     "bundles": [
       "Grit & Grace Starter Set",
@@ -142,7 +153,8 @@
       "Y'all Means All Pride Set",
       "Everyday Armor Kit",
       "Gentle Landing Set",
-      "Discovery Flight"
+      "Discovery Flight",
+      "Frost & Flannel Reset"
     ],
     "venues": [
       "The Venue at Locust Hill",

@@ -225,6 +225,18 @@ export async function applySquareSale(db, orderId, now = Date.now()) {
   const flip = out.trailing[out.trailing.length - 1];
   const moved = Boolean(flip && flip.meta && Number(flip.meta.changes) > 0);
   if (!moved) return { raced: true, lines, applied: [], soldOut: [], untracked: out.untracked };
+  // Record the ACTUAL deducted quantities in lines_json (not the requested
+  // quantities) so a subsequent full refund restores only what was deducted
+  // and cannot inflate stock when a sale hit a shortfall.
+  const actualLines = out.applied
+    .filter((a) => Number(a.deducted) > 0)
+    .map((a) => ({ productId: a.productId, qty: Number(a.deducted) }));
+  if (out.applied.some((a) => Number(a.short) > 0)) {
+    await db
+      .prepare("UPDATE square_sales SET lines_json = ?, updated_at = ? WHERE order_id = ? AND state = 'applied'")
+      .bind(JSON.stringify(actualLines), now, id)
+      .run();
+  }
   return {
     raced: false,
     lines,

@@ -143,10 +143,11 @@ function htmlResponse(html, status) {
       "X-Robots-Tag": "noindex, nofollow",
       "Referrer-Policy": "no-referrer",
       "X-Content-Type-Options": "nosniff",
+      "X-Frame-Options": "DENY",
       "Content-Security-Policy":
         "default-src 'none'; script-src '" +
         PRINT_SCRIPT_HASH +
-        "'; style-src 'unsafe-inline'; img-src 'self' data:; base-uri 'none'; form-action 'none'"
+        "'; style-src 'unsafe-inline'; img-src 'self' data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
     }
   });
 }

@@ -464,12 +464,10 @@
        nothing: the footer still carries all three. */
     (function addSecondaryNavLinks() {
       if (navLinks.querySelector(".nav-secondary")) return;
-      var onProductPage = /\/products\//.test(window.location.pathname);
-      var prefix = onProductPage ? "/" : "";
       var extras = [
-        { href: prefix + "faq.html", label: "FAQ" },
-        { href: prefix + "reviews.html", label: "Reviews" },
-        { href: prefix + "policies.html", label: "Policies" }
+        { href: "/faq.html", label: "FAQ" },
+        { href: "/reviews.html", label: "Reviews" },
+        { href: "/policies.html", label: "Policies" }
       ];
       var heading = document.createElement("li");
       heading.className = "nav-secondary nav-secondary-heading";
@@ -949,7 +947,7 @@
     }
   }
 
-  // Gift Card Modal controller (SOTA 2026 Native Dialog Pattern)
+  // Gift Card Modal controller (Native Dialog Pattern)
   var giftModal = document.getElementById("giftCardModal");
   if (giftModal) {
     // 1. Open modal via CTA buttons or by clicking the gift card product card itself
@@ -1810,7 +1808,13 @@
            URL; send those clicks to the shop, which opens the dialog on that
            hash at load. */
         '<a href="' +
-        (document.getElementById("giftCardModal") ? "#gift-cards" : "shop.html#gift-cards") +
+        (document.getElementById("giftCardModal")
+          ? "#gift-cards"
+          : typeof window !== "undefined" &&
+              window.location &&
+              /^\/(?:products|journal)\//.test(window.location.pathname || "")
+            ? "/shop.html#gift-cards"
+            : "shop.html#gift-cards") +
         '" class="btn btn-outline btn-sm' +
         (extraClass ? " " + extraClass : "") +
         '">Configure Card</a>'
@@ -3014,7 +3018,7 @@
     var pct = cfg.discountPercent || 0;
     var eligibleCats = cfg.eligibleCategories || [];
     var eligible = (data.products || []).filter(function (p) {
-      if (p.comingSoon) return false;
+      if (p.comingSoon || p.inStock === false || p.stock === 0) return false;
       if (p.id === "yallternative-gift-card") return false;
       return !eligibleCats.length || eligibleCats.indexOf(p.category) !== -1;
     });
@@ -3735,7 +3739,9 @@
     organic:
       '<svg class="yl-icon" viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 20A7 7 0 0 1 9.8 6.1C15.5 5 17 4.48 19 2c1 2 2 3.5 1 9.8a7 7 0 0 1-9 8.2Z"/><path d="M19 2c-2.26 4.33-5.27 7.14-8 10"/></svg>Organic',
     "locally-sourced":
-      '<svg class="yl-icon" viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z"/><circle cx="12" cy="10" r="3"/></svg>Locally Sourced'
+      '<svg class="yl-icon" viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z"/><circle cx="12" cy="10" r="3"/></svg>Locally Sourced',
+    "instant-delivery":
+      '<svg class="yl-icon" viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>Instant delivery'
   };
   function tagPillsHTML(p) {
     var tags = p.tags;
@@ -4545,7 +4551,7 @@
       name: site.loyaltyPointsName || "Alt-Points",
       singular: site.loyaltyPointsSingular || "Alt-Point",
       rate: Number(site.loyaltyPointsPerDollar) > 0 ? Number(site.loyaltyPointsPerDollar) : 1,
-      emoji: site.loyaltyBadgeEmoji || "✨",
+      emoji: site.loyaltyBadgeEmoji || "★",
       enabled: site.enableLoyaltyPoints !== false
     };
   }
@@ -4569,7 +4575,7 @@
       partMap[pt.type] = pt.value;
     });
 
-    var hour = parseInt(partMap.hour, 10);
+    var hour = parseInt(partMap.hour, 10) % 24;
     var minute = parseInt(partMap.minute, 10);
     var weekdayIndex = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].indexOf(
       String(partMap.weekday || "").slice(0, 3)
@@ -5714,7 +5720,6 @@
            inserted. */
         upcomingEl.innerHTML =
           '<div class="event-empty">' +
-          '<span class="glyph" aria-hidden="true">✦</span>' +
           "<h3>New Pop-Ups Land Here As Soon As They're Booked</h3>" +
           "<p>We keep this page current the second a market or Pride date is locked in. In the meantime, " +
           "follow along on Instagram or TikTok where every table gets announced first.</p>" +
@@ -6617,10 +6622,19 @@
 
   function parsePickupMarketParam(param, events) {
     if (!param) return null;
-    var decoded = decodeURIComponent(param).trim();
+    var decoded = String(param);
+    try {
+      decoded = decodeURIComponent(decoded);
+    } catch {
+      /* URLSearchParams.get() already decoded once; keep raw value on bare % */
+    }
+    decoded = decoded.trim();
+    if (!decoded) return null;
     var list = (events && events.upcoming) || [];
+    var decodedLower = decoded.toLowerCase();
     for (var i = 0; i < list.length; i++) {
       var ev = list[i];
+      if (!ev) continue;
       var label =
         (ev.name || "Pop-up Market") +
         " — " +
@@ -6629,10 +6643,12 @@
         (ev.location || "Landrum, SC") +
         ")";
       if (
-        (ev.id && ev.id.toLowerCase() === decoded.toLowerCase()) ||
-        (ev.name && ev.name.toLowerCase() === decoded.toLowerCase()) ||
-        label.toLowerCase() === decoded.toLowerCase() ||
-        label.toLowerCase().indexOf(decoded.toLowerCase()) !== -1
+        (ev.id && ev.id.toLowerCase() === decodedLower) ||
+        (ev.name && ev.name.toLowerCase() === decodedLower) ||
+        label.toLowerCase() === decodedLower ||
+        (decodedLower.length >= 4 &&
+          ev.location &&
+          ev.location.toLowerCase().indexOf(decodedLower) !== -1)
       ) {
         return {
           event: ev,
@@ -9215,7 +9231,7 @@
     }
   }
 
-  /* ---------- 2026 SOTA Deep-linking & Popularity Features ---------- */
+  /* ---------- Deep-linking & Popularity Features ---------- */
 
   // 1. Deep-linking to open product lightbox on load
   if (window.location.hash) {
@@ -9566,9 +9582,9 @@
       categoryBadgeHtml +
       scentBadgeHtml +
       "        </div>" +
-      '        <h5 class="journal-featured-title"><a href="shop.html#' +
+      '        <h5 class="journal-featured-title"><a href="/products/' +
       attrEsc(featProd.id) +
-      '">' +
+      '.html">' +
       attrEsc(featProd.name) +
       "</a></h5>" +
       '        <p class="journal-featured-blurb">' +
@@ -9578,25 +9594,72 @@
       '          <span class="journal-featured-price">' +
       priceFormatted +
       "</span>" +
-      '          <button type="button" class="btn btn-sm btn-primary yl-add-item" ' +
-      '            data-item-id="' +
-      attrEsc(featProd.id) +
-      '" ' +
-      '            data-item-name="' +
-      attrEsc(featProd.name) +
-      '" ' +
-      '            data-item-price="' +
-      priceAttr +
-      '" ' +
-      '            data-item-image="' +
-      attrEsc(featProd.image) +
-      '" ' +
-      '            data-item-categories="' +
-      attrEsc(featProd.category || "") +
-      '">' +
-      '            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="8" cy="21" r="1"/><circle cx="19" cy="21" r="1"/><path d="M2.05 2.05h2l2.66 12.42a2 2 0 0 0 2 1.58h9.78a2 2 0 0 0 1.95-1.57l1.65-7.43H5.12"/></svg> ' +
-      "            + Add to Cart" +
-      "          </button>" +
+      (function () {
+        if (featProd.id === "yallternative-gift-card") {
+          return '<a href="/shop.html#gift-cards" class="btn btn-sm btn-outline">Configure Card</a>';
+        }
+        if (featProd.comingSoon || featProd.inStock === false || featProd.stock === 0) {
+          return (
+            '<a href="/products/' +
+            attrEsc(featProd.id) +
+            '.html" class="btn btn-sm btn-outline">Notify me</a>'
+          );
+        }
+        var varAttrs = "";
+        if (
+          featProd.variants &&
+          Array.isArray(featProd.variants.options) &&
+          featProd.variants.options.length
+        ) {
+          var openOpt = featProd.variants.options.find(function (o) {
+            return o && !o.soldOut;
+          });
+          if (openOpt) {
+            var optStr = featProd.variants.options
+              .map(function (o) {
+                var d = Number(o.priceDelta) || 0;
+                return o.label + (d !== 0 ? "[" + (d > 0 ? "+" : "") + d.toFixed(2) + "]" : "");
+              })
+              .join("|");
+            varAttrs =
+              ' data-item-custom1-name="' +
+              attrEsc(featProd.variants.name || "Option") +
+              '" data-item-custom1-options="' +
+              attrEsc(optStr) +
+              '" data-item-custom1-value="' +
+              attrEsc(openOpt.label) +
+              '"';
+          }
+        }
+        var maxAttr =
+          typeof featProd.stock === "number" && featProd.stock > 0
+            ? ' data-item-max-quantity="' + featProd.stock + '"'
+            : "";
+        return (
+          '          <button type="button" class="btn btn-sm btn-primary yl-add-item" ' +
+          '            data-item-id="' +
+          attrEsc(featProd.id) +
+          '" ' +
+          '            data-item-name="' +
+          attrEsc(featProd.name) +
+          '" ' +
+          '            data-item-price="' +
+          priceAttr +
+          '" ' +
+          '            data-item-image="' +
+          attrEsc(featProd.image) +
+          '" ' +
+          '            data-item-categories="' +
+          attrEsc(featProd.category || "") +
+          '"' +
+          varAttrs +
+          maxAttr +
+          ">" +
+          '            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="8" cy="21" r="1"/><circle cx="19" cy="21" r="1"/><path d="M2.05 2.05h2l2.66 12.42a2 2 0 0 0 2 1.58h9.78a2 2 0 0 0 1.95-1.57l1.65-7.43H5.12"/></svg> ' +
+          "            + Add to Cart" +
+          "          </button>"
+        );
+      })() +
       "        </div>" +
       "      </div>" +
       "    </div>" +
@@ -10906,7 +10969,7 @@
     });
   }
   if (siteFlagEnabled("enableApothecaryQuiz")) initApothecaryQuiz();
-  /* ==================== GLOBAL SEARCH SUITE (2026 SOTA) ==================== */
+  /* ==================== GLOBAL SEARCH SUITE ==================== */
   var searchIndexCache = null;
 
   function escapeSearchHtml(str) {
@@ -11905,12 +11968,31 @@
             '  <div class="search-item-action" role="gridcell" data-product-id="' +
             attrEsc(prod.id) +
             '">';
+          var liveSearchProd = (function () {
+            var pm = getProductMap();
+            return pm ? pm.get(prod.id) : null;
+          })();
+          var liveSoldOut =
+            soldOut ||
+            (liveSearchProd && (liveSearchProd.inStock === false || liveSearchProd.stock === 0));
+          var liveStockCap =
+            liveSearchProd && typeof liveSearchProd.stock === "number" && liveSearchProd.stock > 0
+              ? liveSearchProd.stock
+              : typeof prod.stock === "number" && prod.stock > 0
+                ? prod.stock
+                : null;
           if (comingSoon) {
             html +=
-              '    <a class="btn btn-secondary btn-sm search-add-btn search-notify-link" href="' +
+              '    <a class="btn btn-outline btn-sm search-add-btn search-notify-link" href="' +
               attrEsc(rootAbsLink(prod.url)) +
               '">Notify me</a>';
-          } else if (!soldOut) {
+          } else if (prod.id === "yallternative-gift-card") {
+            /* Gift cards require a recipient email collected via the gift-card
+               configurator — never let search add a recipient-less card that
+               checkout will refuse. */
+            html +=
+              '    <a class="btn btn-outline btn-sm search-notify-link" href="/shop.html#gift-cards">Configure Card</a>';
+          } else if (!liveSoldOut) {
             var bundleMembers = searchBundleMembers(prod);
             if (bundleMembers.length) {
               var bundlePickerId = "search-variant-picker-" + attrEsc(prod.id);
@@ -11942,10 +12024,9 @@
                 "+ Add</button>";
               html += renderVariantChipsHtml(prod);
             } else {
-              var maxStockAttr =
-                typeof prod.stock === "number" && prod.stock > 0
-                  ? ' data-item-max-quantity="' + prod.stock + '"'
-                  : "";
+              var maxStockAttr = liveStockCap
+                ? ' data-item-max-quantity="' + liveStockCap + '"'
+                : "";
               html +=
                 '    <button type="button" class="btn btn-primary btn-sm yl-add-item search-add-btn"' +
                 ' data-item-id="' +
@@ -12542,6 +12623,14 @@
             return p.id === itemId;
           });
 
+          var liveMap = getProductMap();
+          var liveProd = liveMap ? liveMap.get(itemId) : null;
+          var resolvedMaxQty =
+            liveProd && typeof liveProd.stock === "number" && liveProd.stock > 0
+              ? liveProd.stock
+              : prod && typeof prod.stock === "number" && prod.stock > 0
+                ? prod.stock
+                : null;
           if (prod) {
             if (
               typeof window !== "undefined" &&
@@ -12557,7 +12646,7 @@
                 variantName: variantName || (prod.variants ? prod.variants.name : ""),
                 variantLabel: variantLabel,
                 variantDelta: variantDelta,
-                maxQty: prod.stock || null,
+                maxQty: resolvedMaxQty,
                 qty: 1
               });
             }
@@ -12580,8 +12669,10 @@
           return;
         }
 
-        // 3. Regular Add Button click (single items)
-        var addBtn = e.target.closest(".search-add-btn:not(.search-variant-trigger)");
+        // 3. Regular Add Button click (single items; exclude links like Notify me)
+        var addBtn = e.target.closest(
+          ".search-add-btn:not(.search-variant-trigger):not(.search-notify-link)"
+        );
         if (addBtn) {
           addBtn.classList.add("is-added");
           var orig = addBtn.textContent;
@@ -12967,6 +13058,9 @@
         var pdpUrl = (isPdp ? "" : "products/") + attrEsc(item.id) + ".html";
         var priceDisplay = item.priceRange ? attrEsc(item.priceRange) : formatMoney(item.price);
 
+        var liveRvMap = getProductMap();
+        var liveRvProd = liveRvMap ? liveRvMap.get(item.id) : null;
+        var trustedImg = liveRvProd && liveRvProd.image ? liveRvProd.image : safeImageSrc(imgSrc);
         return (
           '<div class="card recently-viewed-card" data-id="' +
           attrEsc(item.id) +
@@ -12976,7 +13070,7 @@
           pdpUrl +
           '" tabindex="-1" aria-hidden="true">' +
           '      <img class="recently-viewed-img" src="' +
-          attrEsc(rootAbsImage(imgSrc)) +
+          attrEsc(rootAbsImage(trustedImg)) +
           '" alt="' +
           attrEsc(item.name) +
           '" width="240" height="240" loading="lazy">' +
@@ -13187,7 +13281,17 @@
         "</label>";
     });
 
-    var unlocksFreeShipping = total >= 40;
+    var rawModalShip =
+      window.YL_PRODUCTS && window.YL_PRODUCTS.shop
+        ? window.YL_PRODUCTS.shop.freeShippingThreshold
+        : undefined;
+    var modalShipThresh =
+      rawModalShip === null || rawModalShip === undefined || rawModalShip === ""
+        ? 40
+        : isFinite(Number(rawModalShip))
+          ? Number(rawModalShip)
+          : 40;
+    var unlocksFreeShipping = modalShipThresh > 0 && total >= modalShipThresh;
     var ritualDefaults =
       (window.YL_CONTENT && window.YL_CONTENT.site && window.YL_CONTENT.site.ritualDefaults) || {};
     var defaultTitle = ritualDefaults.title || "Botanical Pairing";
@@ -13351,7 +13455,17 @@
       }
 
       if (shippingBadge) {
-        if (sum >= 40) {
+        var rawShipThresh =
+          window.YL_PRODUCTS && window.YL_PRODUCTS.shop
+            ? window.YL_PRODUCTS.shop.freeShippingThreshold
+            : undefined;
+        var shipThresh =
+          rawShipThresh === null || rawShipThresh === undefined || rawShipThresh === ""
+            ? 40
+            : isFinite(Number(rawShipThresh))
+              ? Number(rawShipThresh)
+              : 40;
+        if (shipThresh > 0 && sum >= shipThresh) {
           shippingBadge.hidden = false;
           shippingBadge.removeAttribute("hidden");
         } else {
@@ -13364,6 +13478,32 @@
     checkboxes.forEach(function (cb) {
       cb.addEventListener("change", updateTotals);
     });
+
+    /* Keep "This Item" in sync when the shopper switches PDP variant size so
+       the ritual total & free-shipping badge match what Add All puts in cart. */
+    var pdpVariantRadios = document.querySelectorAll('.pdp-variant-group input[type="radio"]');
+    var thisCb = section.querySelector(".pdp-ritual-checkbox[disabled]");
+    var thisRowEl = thisCb && thisCb.closest ? thisCb.closest(".pdp-ritual-item") : null;
+    if (pdpVariantRadios.length && thisCb && thisRowEl) {
+      var thisProdId = thisRowEl.getAttribute("data-product-id");
+      var thisPriceEl = thisRowEl.querySelector(".pdp-ritual-item-price");
+      pdpVariantRadios.forEach(function (r) {
+        r.addEventListener("change", function () {
+          if (!r.checked) return;
+          var pMap = getProductMap();
+          var liveP = pMap ? pMap.get(thisProdId) : null;
+          if (!liveP || !liveP.variants || !Array.isArray(liveP.variants.options)) return;
+          var opt = liveP.variants.options.find(function (o) {
+            return o && o.label === r.value;
+          });
+          if (!opt) return;
+          var nextPrice = Math.max(0, (Number(liveP.price) || 0) + (Number(opt.priceDelta) || 0));
+          thisCb.setAttribute("data-price", nextPrice.toFixed(2));
+          if (thisPriceEl) thisPriceEl.textContent = formatMoney(nextPrice);
+          updateTotals();
+        });
+      });
+    }
 
     if (addBtn) {
       addBtn.addEventListener("click", function () {
@@ -13386,7 +13526,12 @@
                 return p && p.id === prodId;
               });
             }
-            if (product && !product.comingSoon && product.stock !== 0) {
+            if (
+              product &&
+              !product.comingSoon &&
+              product.inStock !== false &&
+              product.stock !== 0
+            ) {
               itemsToAdd.push(ritualCartLine(product, section));
             }
           }

@@ -699,16 +699,11 @@ eq(
     returnPolicyCategory: "https://schema.org/MerchantReturnFiniteReturnWindow",
     merchantReturnDays: 14,
     returnMethod: "https://schema.org/ReturnByMail",
-    returnFees: "https://schema.org/ReturnShippingFees",
-    returnShippingFeesAmount: {
-      "@type": "MonetaryAmount",
-      value: "10.00",
-      currency: "USD"
-    },
+    returnFees: "https://schema.org/ReturnFeesCustomerResponsibility",
     itemCondition: "https://schema.org/NewCondition",
     merchantReturnLink: "https://yallternativeliving.com/policies.html"
   },
-  "apparel keeps the real 14-day exchange window policies.html actually offers, with returnShippingFeesAmount"
+  "apparel keeps the real 14-day exchange window policies.html actually offers, with customer-paid return postage"
 );
 assert(
   Array.isArray(singlePriceLd.offers.shippingDetails) &&

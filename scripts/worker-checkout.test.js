@@ -1312,19 +1312,15 @@ async function runWorkerCheckoutTests() {
       { cards: { "YALL-CARD-CARD-CARD": 5000 } }
     );
     eq(
+      buyingACard.status,
+      400,
+      "Buying a card while redeeming another gift card is refused with 400 (not silently charged full price)"
+    );
+    eq(buyingACard.sessionParams, null, "No Stripe session is created for the refused combination");
+    eq(
       buyingACard.couponParams,
       null,
       "No ephemeral coupon is minted when the cart itself contains a gift card"
-    );
-    eq(
-      buyingACard.sessionParams.get("allow_promotion_codes"),
-      null,
-      "Buying a card: Stripe's promotion-code box is OFF (a code would discount the card)"
-    );
-    eq(
-      buyingACard.sessionParams.get("metadata[gift_card_redeemed_code]"),
-      null,
-      "No pre-applied redemption metadata when the pre-application is refused"
     );
 
     const { giftCardLedger } = await import("../workers/state/gift-card-ledger.js");

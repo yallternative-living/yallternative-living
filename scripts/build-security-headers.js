@@ -104,6 +104,9 @@ var BLOCKED_PATHS = [
   "/workers/*",
   "/cms-auth/*",
   "/netlify/*",
+  "/.github/*",
+  "/.claude/*",
+  "/netlify.toml",
   "/package.json",
   "/package-lock.json",
   // One rule per file, not "/*.md": Netlify only honours a trailing "*"
@@ -115,6 +118,11 @@ var BLOCKED_PATHS = [
   "/PROJECT.md",
   "/TEST_INFRA.md",
   "/.eslintrc.json",
+  "/.gitignore",
+  "/.nvmrc",
+  "/.prettierignore",
+  "/.prettierrc.json",
+  "/.stylelintrc.json",
   "/run-launch-checks.command"
 ];
 
@@ -146,6 +154,15 @@ function journalEnabled() {
 }
 if (!journalEnabled()) {
   BLOCKED_PATHS = BLOCKED_PATHS.concat(JOURNAL_PATHS);
+}
+
+function liveChatEnabled() {
+  try {
+    var content = JSON.parse(fs.readFileSync(path.join(ROOT, "assets/data/content.json"), "utf8"));
+    return !!(content.site && content.site.enableLiveChat);
+  } catch (e) {
+    return false;
+  }
 }
 
 /* ---------- clean-URL twins (audit C, M8 / C1 / L6) ----------
@@ -248,6 +265,7 @@ var PAGES = [
   // inline scripts are never checked, which is exactly the gap this list was
   // widened to close for faq/journal/reviews/order-status.
   "safety.html",
+  "offline.html",
   "products/backroad-soak.html"
 ];
 
@@ -331,13 +349,13 @@ function findUnapprovedHashes(pageScripts, baseline) {
 
 function extractInlineScripts(html) {
   var out = [];
-  var re = /<script(?![^>]*\bsrc=)[^>]*>([\s\S]*?)<\/script>/g;
+  var re = /<script(?![^>]*[\s/]src\s*=)[^>]*>([\s\S]*?)<\/script>/gi;
   var m;
   while ((m = re.exec(html))) {
     // JSON-LD blocks (type="application/ld+json") are inert data, not
     // executable script -- browsers don't run them and CSP's script-src
     // doesn't govern them, so there's nothing to hash here.
-    if (/type\s*=\s*["']application\/ld\+json["']/.test(m[0])) continue;
+    if (/type\s*=\s*["']application\/ld\+json["']/i.test(m[0])) continue;
     out.push(m[1]);
   }
   return out;
@@ -449,97 +467,29 @@ function run() {
       return "'sha256-" + h + "'";
     });
 
+  var tawkOn = liveChatEnabled();
   var csp = [
     "default-src 'self'",
-    // embed.tawk.to: the live-chat widget script (see the placeholder
-    // snippet near </body> on every page, task/DEVELOPMENT.md section 19) --
-    // it's inert until a real Tawk.to property/widget ID replaces the
-    // placeholder, but the origin is allowlisted now so turning it on
-    // later doesn't also require touching this file.
-    // Analytics has TWO routes and the policy has to allow both, because the
-    // page does not know in advance which one it will take. Every page loads
-    // assets/js/porch-light.js ('self'), which injects the tracker from
-    // https://cloud.umami.is first and falls back to the first-party
-    // /porch-light/script.js ('self') only when that fails -- see
-    // scripts/lib/analytics-proxy.js.
-    //
-    // BOTH HOSTS ARE REQUIRED, AND THEY ARE REQUIRED IN DIFFERENT DIRECTIVES.
-    // https://cloud.umami.is is where the script is DOWNLOADED from (script-src).
-    // https://gateway.umami.is is where the direct copy POSTS (connect-src).
-    // Allowing only the first is precisely the bug that made this shop's
-    // dashboard read zero for weeks: the tracker loaded perfectly and the
-    // browser refused every pageview and every event. Removing either one now
-    // does not disable analytics -- it silently demotes every visitor to the
-    // proxied route, where their session id and country become Netlify's.
-    // 'inline-speculation-rules': allows the inline speculation-rules block
-    // that main.js injects for instant navigations (prerender/prefetch on
-    // hover). This keyword ONLY permits speculation-rules scripts -- it does
-    // not open up general inline JS execution.
-    // Every hash here is computed from a real inline script on a real page
-    // and approved in scripts/inline-script-hashes.json. There used to be one
-    // more, hardcoded, matching no script on any page in the repository --
-    // an allowlist entry for something nobody could point at.
-    // cdn.jsdelivr.net/emojione/: the Tawk.to widget, once loaded, pulls its
-    // emoji renderer from that one path (seen as a script-src violation on every
-    // page in the 2026-09-02 verification). Path-scoped on purpose: the rest of
-    // jsDelivr stays blocked. Kept through the 2026-09-02 live audit (M-2
-    // listed it as unused): the audit grepped static markup, but the widget is
-    // loaded by the deferred inline snippet on first pointerdown/scroll and
-    // the two Tawk IDs in content.json are real, so this fires for any visitor
-    // who touches the page.
     "script-src 'self' " +
       analyticsProxy.UMAMI_SCRIPT_ORIGIN +
-      " https://embed.tawk.to https://cdn.jsdelivr.net/emojione/ 'inline-speculation-rules' " +
+      (tawkOn ? " https://embed.tawk.to https://cdn.jsdelivr.net/emojione/" : "") +
+      " 'inline-speculation-rules' " +
       hashes.join(" "),
-    // Fonts are self-hosted from /assets/fonts/ (styles.css @font-face), so
-    // neither fonts.googleapis.com nor fonts.gstatic.com is needed any more.
-    // embed.tawk.to: the chat widget's script loads its own stylesheet and
-    // font files from that origin; without it the widget renders unstyled
-    // (every page logged a style-src violation for min-widget.css).
-    "style-src 'self' https://embed.tawk.to 'unsafe-inline'", // main.js/cart.js/gift-card.js/translator.js all set element.style.* directly (display toggles, carousel transforms, etc.); can't pre-hash those, so this directive stays looser on purpose
-    "img-src 'self' data: https://*.tawk.to https://cdn.jsdelivr.net/emojione/ https://*.behold.so https://*.behold.pictures https://behold.pictures https://*.cdninstagram.com",
-    "font-src 'self' https://embed.tawk.to",
-    // Checkout itself never needs an entry here: cart.js POSTs to the
-    // same-origin /api/checkout Worker route (covered by 'self'), then
-    // does a normal top-level `window.location = url` redirect to Stripe's
-    // hosted Checkout page -- full-page navigations aren't governed by
-    // connect-src/frame-src/form-action.
-    /* https://app.convertkit.com dropped 2026-09-02 (live audit M-2). The
-       footer newsletter posts with fetch() to site.kitFormAction, which is
-       https://app.kit.com/forms/9867317/subscriptions -- the current domain.
-       Nothing in the repository, and nothing on any of the 65 live pages,
-       reaches the legacy ConvertKit host; the redirect that does exist runs
-       convertkit.com -> kit.com, not the other way. qa-check.js now derives
-       the required origins from content.json instead of pinning this list, so
-       pasting an app.convertkit.com form URL into the CMS fails the build
-       here rather than silently breaking signups in the browser. */
-    /* gateway.umami.is is where the DIRECT copy of the tracker posts, and it
-       is NOT the host the script came from. cloud.umami.is/script.js builds its
-       collection URL as
-         (data-host-url || "https://gateway.umami.is") + "/api/send"
-       so the direct route (no data-host-url) needs this entry and the fallback
-       route (data-host-url = a first-party path) needs 'self'. Both are here.
-
-       Umami has moved this collection host repeatedly with no changelog and no
-       migration notice -- analytics.umami.is, then api-gateway-eu.umami.dev,
-       then api-gateway.umami.dev, now gateway.umami.is (umami-software/umami
-       discussion #2719, still undocumented). If it moves again, the direct
-       route breaks in the browser with a visible CSP violation AND the proxy
-       rule below breaks server-side with none -- so check this directive and
-       UMAMI_SEND_URL in scripts/lib/analytics-proxy.js together. */
+    "style-src 'self'" + (tawkOn ? " https://embed.tawk.to" : "") + " 'unsafe-inline'",
+    "img-src 'self' data:" +
+      (tawkOn ? " https://*.tawk.to https://cdn.jsdelivr.net/emojione/" : "") +
+      " https://*.behold.so https://*.behold.pictures https://behold.pictures https://*.cdninstagram.com",
+    "font-src 'self'" + (tawkOn ? " https://embed.tawk.to" : ""),
     "connect-src 'self' " +
       analyticsProxy.UMAMI_SEND_ORIGIN +
-      " https://*.tawk.to wss://*.tawk.to https://app.kit.com https://feeds.behold.so",
-    "frame-src https://*.tawk.to",
+      (tawkOn ? " https://*.tawk.to wss://*.tawk.to" : "") +
+      " https://app.kit.com https://feeds.behold.so",
+    tawkOn ? "frame-src https://*.tawk.to" : "frame-src 'none'",
     "frame-ancestors 'none'",
     "base-uri 'self'",
-    // 'self' covers the first-party contact, review, safety, restock, and
-    // market-alert forms (/api/*); app.kit.com is the footer newsletter form's
-    // action URL (site.kitFormAction in content.json, no-JS fallback).
-    // formspree.io was removed when contact/review forms moved to /api/contact
-    // and /api/review on our own Cloudflare Worker + Resend.
     "form-action 'self' https://app.kit.com",
-    "object-src 'none'"
+    "object-src 'none'",
+    "upgrade-insecure-requests"
   ].join("; ");
 
   // ---------- /admin/* CSP (Sveltia CMS product editor) ----------
@@ -577,18 +527,19 @@ function run() {
   // watch the /admin console for "Refused to load..." and add it here.
   var adminCsp = [
     "default-src 'self'",
-    "script-src 'self' https://unpkg.com",
+    "script-src 'self' https://unpkg.com/@sveltia/cms@0.205.3/dist/sveltia-cms.js",
     "style-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net https://fonts.googleapis.com",
     "img-src 'self' data: blob: https://*.githubusercontent.com",
     "font-src 'self' data: https://cdn.jsdelivr.net https://fonts.gstatic.com",
-    "connect-src 'self' blob: data: https://unpkg.com https://cdn.jsdelivr.net https://api.github.com https://*.githubusercontent.com https://www.githubstatus.com",
+    "connect-src 'self' blob: data: https://unpkg.com/@sveltia/cms@0.205.3/ https://unpkg.com/@sveltia/cms/ https://cdn.jsdelivr.net https://api.github.com https://*.githubusercontent.com https://www.githubstatus.com",
     "manifest-src 'self' blob:",
     "media-src blob:",
     "frame-src 'self' blob:",
     "frame-ancestors 'none'",
     "base-uri 'self'",
     "form-action 'self'",
-    "object-src 'none'"
+    "object-src 'none'",
+    "upgrade-insecure-requests"
   ].join("; ");
 
   /* /admin/* is served (Sveltia needs its own config.yml client-side), so it
@@ -621,6 +572,8 @@ function run() {
     ["Cross-Origin-Opener-Policy", "same-origin-allow-popups"]
   ];
 
+  var SENSITIVE_NO_REFERRER_PAGES = ["/orders.html", "/thank-you.html", "/order-status.html"];
+
   // ---------- _headers (Netlify / Cloudflare Pages) ----------
   // More specific paths win over "/*" for the SAME header key on both
   // Netlify and Cloudflare Pages, so the /admin/* block below gets its
@@ -630,9 +583,17 @@ function run() {
   otherHeaders.forEach(function (pair) {
     headersFile += "  " + pair[0] + ": " + pair[1] + "\n";
   });
+  SENSITIVE_NO_REFERRER_PAGES.forEach(function (sensitivePath) {
+    headersFile += "\n" + sensitivePath + "\n";
+    headersFile += "  Referrer-Policy: no-referrer\n";
+    headersFile += "  Cache-Control: no-store\n";
+  });
   headersFile += "\n/admin/*\n";
   headersFile += "  Content-Security-Policy: " + adminCsp + "\n";
   headersFile += "  X-Robots-Tag: " + ADMIN_ROBOTS_TAG + "\n";
+  headersFile += "  Referrer-Policy: no-referrer\n";
+  headersFile += "  Cache-Control: no-store\n";
+  headersFile += "  Cross-Origin-Resource-Policy: same-origin\n";
   fs.writeFileSync(path.join(ROOT, "_headers"), headersFile);
   console.log("wrote _headers (Netlify / Cloudflare Pages)");
 
@@ -735,7 +696,7 @@ function run() {
     "  # them git compared the checkout to itself and skipped. Excludes only what is\n" +
     "  # certainly not served; when in doubt leave a path out of this list.\n" +
     "  # Generated by scripts/build-security-headers.js.\n" +
-    "  ignore = \"[ x$CACHED_COMMIT_REF != x ] && [ x$CACHED_COMMIT_REF != x$COMMIT_REF ] && git diff --quiet $CACHED_COMMIT_REF $COMMIT_REF -- . ':(exclude)docs' ':(exclude)workers' ':(exclude).github' ':(exclude)*.md' ':(exclude)scripts/*.test.js'\"\n\n" +
+    "  ignore = \"[ x$CACHED_COMMIT_REF != x ] && [ x$CACHED_COMMIT_REF != x$COMMIT_REF ] && git diff --quiet $CACHED_COMMIT_REF $COMMIT_REF -- . ':(exclude)docs' ':(exclude)workers' ':(exclude)cms-auth' ':(exclude).github' ':(exclude)*.md' ':(exclude)scripts/*.test.js'\"\n\n" +
     // This block used to be hand-written into netlify.toml, which meant every
     // run of this script silently deleted it -- taking image optimization off
     // the deploy with it. Generated here so the two cannot drift apart again.
@@ -1041,6 +1002,17 @@ function run() {
     "    Content-Security-Policy = " +
     JSON.stringify(csp) +
     "\n\n" +
+    SENSITIVE_NO_REFERRER_PAGES.map(function (sensitivePath) {
+      return (
+        "[[headers]]\n" +
+        '  for = "' +
+        sensitivePath +
+        '"\n' +
+        "  [headers.values]\n" +
+        '    Referrer-Policy = "no-referrer"\n' +
+        '    Cache-Control = "no-store"\n\n'
+      );
+    }).join("") +
     "# Sveltia CMS (product editor, see DEVELOPMENT.md section 20) gets its own\n" +
     '# CSP here -- more specific paths win over "/*" on Netlify, so this\n' +
     "# replaces (not adds to) the baseline CSP above for anything under\n" +
@@ -1055,7 +1027,10 @@ function run() {
     "\n" +
     "    X-Robots-Tag = " +
     JSON.stringify(ADMIN_ROBOTS_TAG) +
-    "\n";
+    "\n" +
+    '    Referrer-Policy = "no-referrer"\n' +
+    '    Cache-Control = "no-store"\n' +
+    '    Cross-Origin-Resource-Policy = "same-origin"\n';
   fs.writeFileSync(path.join(ROOT, "netlify.toml"), netlifyToml);
   console.log("wrote netlify.toml");
 

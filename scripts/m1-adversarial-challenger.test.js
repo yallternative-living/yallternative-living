@@ -505,15 +505,11 @@ async function runMilestone1AdversarialSuite() {
   });
 
   // 2.4: Malformed string tokens, nested delimiters, and DoS resilience
-  runTest("2.4.1: parseSharedCartParam handles deeply nested colons and commas safely", () => {
+  runTest("2.4.1: parseSharedCartParam rejects spoofed nested-colon variants safely", () => {
     const deepDelimiters =
       "frankincense-salve:1:opt1:opt2:opt3:opt4:opt5,lavender-soak:2:::::,:::,,:::,";
     const res = cart.parseSharedCartParam(deepDelimiters, catalogData);
-    assert.strictEqual(res.length, 2);
-    assert.strictEqual(res[0].id, "frankincense-salve");
-    assert.strictEqual(res[0].variantLabel, "opt1:opt2:opt3:opt4:opt5");
-    assert.strictEqual(res[1].id, "lavender-soak");
-    assert.strictEqual(res[1].variantLabel, "::::");
+    assert.strictEqual(res.length, 0);
   });
 
   runTest(

@@ -19,7 +19,7 @@ window.YL_SOCIAL_FEED = {
     {
       "id": "ugc-2",
       "image": "assets/img/backroad-soak.jpg",
-      "caption": "Soak your troubles away. Pure Epsom salt, peppermint, lavender, and black pepper for tired muscles.",
+      "caption": "Soak your troubles away. Pure Epsom salt, peppermint, lavender, and black pepper for unwinding after a long day.",
       "author": "Savanna",
       "handle": "@yallternativeliving",
       "productId": "backroad-soak",

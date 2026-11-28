@@ -1277,7 +1277,18 @@ function parseArgs(argv) {
   return args;
 }
 
+function validateGitRef(ref, flagName) {
+  if (ref === null || ref === undefined) return;
+  const s = String(ref);
+  if (s === "worktree" && flagName === "--head") return;
+  if (s.startsWith("-") || !/^[A-Za-z0-9._/^~@{}-]+$/.test(s)) {
+    throw new Error(flagName + " must be a safe git ref (got: " + s + ")");
+  }
+}
+
 function locationsFor(args) {
+  validateGitRef(args.base, "--base");
+  validateGitRef(args.head, "--head");
   const head = args.headDir
     ? { dir: path.resolve(args.headDir), label: args.headDir }
     : args.head === "worktree"

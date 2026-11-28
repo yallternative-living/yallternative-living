@@ -189,6 +189,9 @@ export async function handleOrdersRequestLink(request, env, origin, ctx) {
     ...ORDERS_LINK_RATE_LIMIT,
     failOpen: true
   });
+  if (!perClient.success) {
+    return json({ error: "Too many requests. Please try again in ten minutes." }, 429, origin, env);
+  }
   const perAddress = await checkRateLimit(env, `orders-link:h:${emailHash}`, {
     ...ORDERS_LINK_RATE_LIMIT,
     failOpen: true
@@ -197,8 +200,11 @@ export async function handleOrdersRequestLink(request, env, origin, ctx) {
     ...ORDERS_LINK_DAILY_LIMIT,
     failOpen: true
   });
-  if (!perClient.success || !perAddress.success || !perAddressDaily.success) {
-    return json({ error: "Too many requests. Please try again in ten minutes." }, 429, origin, env);
+  if (!perAddress.success || !perAddressDaily.success) {
+    // Return the same neutral 200 without sending so an attacker flooding a
+    // victim's email cannot turn the daily allowance into a visible lockout
+    // or existence oracle.
+    return json({ ok: true, message: NEUTRAL_MESSAGE }, 200, origin, env);
   }
 
   await ensureSchema(env.STATE_DB);

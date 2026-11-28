@@ -319,6 +319,7 @@ export async function handleRestock(request, env, origin) {
     (PRODUCT_ID_RE.test(clean(body.product_id || body.productId || body.product))
       ? clean(body.product_id || body.productId || body.product)
       : "");
+  let alreadyStored = false;
   if (!env.STATE_DB) {
     console.warn(
       "restock: STATE_DB is not bound; the shop was notified but no back-in-stock " +
@@ -329,12 +330,25 @@ export async function handleRestock(request, env, origin) {
   } else {
     try {
       const stored = await addRestockSignup(env.STATE_DB, { productId, email });
-      console.log(
-        `restock: signup for ${productId} ${stored.duplicate ? "already on file" : "stored"}`
-      );
+      alreadyStored = Boolean(stored && stored.duplicate);
+      console.log(`restock: signup for ${productId} ${alreadyStored ? "already on file" : "stored"}`);
     } catch (err) {
       console.error(`restock: could not store the signup for ${productId}:`, err && err.message);
     }
+  }
+
+  // Skip re-emailing the owner when this exact (product, email) is already on
+  // file -- stops repeat submits from burning Resend quota.
+  if (alreadyStored) {
+    return json(
+      {
+        success: true,
+        message: "You're on the list — we'll email you when it's back in stock."
+      },
+      200,
+      origin,
+      env
+    );
   }
 
   const to = env.RESTOCK_NOTIFY_EMAIL || DEFAULT_NOTIFY_EMAIL;
@@ -342,7 +356,7 @@ export async function handleRestock(request, env, origin) {
     env.RESTOCK_FROM_EMAIL ||
     env.GIFT_CARD_FROM_EMAIL ||
     "Y'allternative Living <orders@yallternativeliving.com>";
-  const safeProduct = product || "this item";
+  const safeProduct = (entry && entry.name) || product || "this item";
 
   let delivered = false;
   try {

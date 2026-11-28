@@ -4004,12 +4004,7 @@ function buildSiteData() {
             returnPolicyCategory: "https://schema.org/MerchantReturnFiniteReturnWindow",
             merchantReturnDays: 14,
             returnMethod: "https://schema.org/ReturnByMail",
-            returnFees: "https://schema.org/ReturnShippingFees",
-            returnShippingFeesAmount: {
-              "@type": "MonetaryAmount",
-              value: "10.00",
-              currency: "USD"
-            },
+            returnFees: "https://schema.org/ReturnFeesCustomerResponsibility",
             itemCondition: "https://schema.org/NewCondition",
             merchantReturnLink: DOMAIN + "/policies.html"
           };
@@ -4189,7 +4184,7 @@ function buildSiteData() {
     });
     const giftCardOptionsStr = giftCardOptions
       .map(function (o) {
-        const delta = o.priceDelta || 0;
+        const delta = Number.isFinite(Number(o.priceDelta)) ? Number(o.priceDelta) : 0;
         return (
           escapeHtml(o.label) + "[" + (delta < 0 ? "-" : "+") + Math.abs(delta).toFixed(2) + "]"
         );
@@ -5011,7 +5006,7 @@ function buildSiteData() {
           "logoMobile",
           "ogImage"
         ].indexOf(key) !== -1;
-      const m = "YL:" + entry.dotted.replace(/\./g, "\\.");
+      const m = "YL:" + escapeRegExp(entry.dotted);
 
       if (isImage) {
         // The value comes from the CMS and is dropped into a src="..." attr
@@ -5355,7 +5350,7 @@ function buildSiteData() {
   const reFooterEtsy = /(<!--YL:site\.social\.etsy-->)[\s\S]*?(<!--\/YL:site\.social\.etsy-->)/;
   if (reFooterEtsy.test(FOOTER_INNER)) {
     const etsyUrl =
-      (CONTENT.site && CONTENT.site.social && CONTENT.site.social.etsy) ||
+      safeUrl((CONTENT.site && CONTENT.site.social && CONTENT.site.social.etsy) || "") ||
       "https://www.etsy.com/shop/YallternativeLivinCO";
     FOOTER_INNER = FOOTER_INNER.replace(reFooterEtsy, function (match, open, close) {
       return open + escapeHtml(etsyUrl) + close;
@@ -5574,7 +5569,7 @@ function buildSiteData() {
     let out = "";
     try {
       out = require("child_process")
-        .execSync("git log -1 --format=%cs -- " + JSON.stringify(file), {
+        .execFileSync("git", ["log", "-1", "--format=%cs", "--", String(file)], {
           cwd: ROOT,
           encoding: "utf8",
           stdio: ["ignore", "pipe", "ignore"]
@@ -5659,13 +5654,15 @@ function buildSiteData() {
        verifiably its own, and it never depends on git history. */
     (journalPublished ? JOURNAL.posts : [])
       .map(function (post) {
+        const rawDate = String((post && post.date) || "").slice(0, 10);
+        const safeDate = /^\d{4}-\d{2}-\d{2}$/.test(rawDate) ? rawDate : today;
         return (
           "  <url>\n" +
           "    <loc>" +
-          journalPostUrl(post, DOMAIN) +
+          xmlText(journalPostUrl(post, DOMAIN)) +
           "</loc>\n" +
           "    <lastmod>" +
-          String(post.date).slice(0, 10) +
+          xmlText(safeDate) +
           "</lastmod>\n    <priority>0.6</priority>\n  </url>\n"
         );
       })
@@ -5694,7 +5691,12 @@ function buildSiteData() {
    Allow + Disallow lines so Bingbot and AI crawlers stay off /admin/,
    /cms-auth/, and /*?lang= duplicates too. */
   const ROBOTS_RULES =
-    "Allow: /\n" + "Disallow: /admin/\n" + "Disallow: /cms-auth/\n" + "Disallow: /*?lang=\n";
+    "Allow: /\n" +
+    "Disallow: /admin/\n" +
+    "Disallow: /cms-auth/\n" +
+    "Disallow: /api/\n" +
+    "Disallow: /porch-light/\n" +
+    "Disallow: /*?lang=\n";
   const NAMED_CRAWLERS = [
     "GPTBot",
     "OAI-SearchBot",
@@ -5825,7 +5827,7 @@ function buildSiteData() {
   const llmsTxt =
     "# Y'allternative Living\n\n" +
     "> Queer-owned, Southern-raised handmade self-care -- small-batch salves, soaks, body care and apparel out of Landrum, SC. Sold directly on this site and on Etsy, plus in person at farmers markets and Pride events around Upstate SC and beyond.\n\n" +
-    "Y'allternative Living (also searched as Yallternative Living, YallternativeLiving, Y'allternativeLiving, Y'allternative Livin', and YallternativeLivinCO) is a small, queer-owned business run by founder Savanna out of Landrum, South Carolina (the Upstate SC / Blue Ridge foothills region). Everything is handmade in small batches. As of mid-2026 the shop has a 4.9-star average on its Etsy shop (a separate sales channel from this site).\n\n" +
+    "Y'allternative Living (also searched as Yallternative Living, YallternativeLiving, Y'allternativeLiving, Y'allternative Livin', and YallternativeLivinCO) is a small, queer-owned business run by founder Savanna out of Landrum, South Carolina (the Upstate SC / Blue Ridge foothills region). Everything is handmade in small batches. The shop holds a 4.9-star average on its Etsy shop (a separate sales channel from this site).\n\n" +
     "## Pages\n\n" +
     "- [Shop](" +
     DOMAIN +
@@ -5853,9 +5855,12 @@ function buildSiteData() {
     "- [Our Story](" +
     DOMAIN +
     "/about.html): founder background and brand story.\n" +
+    "- [FAQ](" +
+    DOMAIN +
+    "/faq.html): answers on shipping, free-shipping thresholds, local market pickup, returns, gift cards, promo codes, ingredients, sizing, and custom orders.\n" +
     "- [Contact](" +
     DOMAIN +
-    "/contact.html): contact info, shipping/custom-order FAQ, and where to find the shop in person.\n" +
+    "/contact.html): contact form, direct email addresses, social links, and where to find the shop in person.\n" +
     "- [Report a Reaction](" +
     DOMAIN +
     "/safety.html): the adverse-event report form required by MoCRA -- also reachable at " +
@@ -5918,13 +5923,18 @@ function buildSiteData() {
       range.low === range.high
         ? formatMoney(range.low)
         : formatMoney(range.low) + " - " + formatMoney(range.high);
-    const inStock = !(p.image && p.image.indexOf("placeholder") !== -1) && !p.comingSoon;
+    const inStock =
+      !(p.image && p.image.indexOf("placeholder") !== -1) &&
+      !p.comingSoon &&
+      p.inStock !== false &&
+      p.stock !== 0;
     const lines = [
       "### " + p.name,
       "- **ID / slug**: `" + p.id + "`",
       "- **Price**: " + priceStr + " USD",
       "- **Category**: " + (CATEGORY_LABEL[p.category] || p.category),
-      "- **Availability**: " + (inStock ? "In stock" : "Pre-order / coming soon")
+      "- **Availability**: " +
+        (inStock ? "In stock" : "Out of stock / coming soon (notify-me only)")
     ];
     if (p.variants && Array.isArray(p.variants.options) && p.variants.options.length) {
       lines.push(
@@ -5933,7 +5943,7 @@ function buildSiteData() {
           "**: " +
           p.variants.options
             .map(function (o) {
-              return o.label;
+              return o.soldOut ? o.label + " (sold out)" : o.label;
             })
             .join(", ")
       );
@@ -6022,7 +6032,7 @@ function buildSiteData() {
     (freeShip
       ? "- **Free US shipping** on orders of " + formatMoney(freeShip) + " or more.\n"
       : "") +
-    "- Ships within the US. Processing time is typically 1-2 business days for in-stock items.\n" +
+    "- Ships within the US. Processing time is typically 1-3 business days for in-stock items.\n" +
     "- Exchanges within 14 days for eligible items; opened body-care products are final sale.\n" +
     "- Full policy: " +
     DOMAIN +
@@ -6719,12 +6729,7 @@ function generateProductJsonLd(product, domain, categoryLabel, productReviews) {
           returnPolicyCategory: "https://schema.org/MerchantReturnFiniteReturnWindow",
           merchantReturnDays: 14,
           returnMethod: "https://schema.org/ReturnByMail",
-          returnFees: "https://schema.org/ReturnShippingFees",
-          returnShippingFeesAmount: {
-            "@type": "MonetaryAmount",
-            value: "10.00",
-            currency: "USD"
-          },
+          returnFees: "https://schema.org/ReturnFeesCustomerResponsibility",
           itemCondition: "https://schema.org/NewCondition",
           merchantReturnLink: dom + "/policies.html"
         };
@@ -6965,7 +6970,9 @@ function renderScentProfileHtml(product) {
       "      </section>\n"
     );
   }
-  const scorePercent = Math.min(100, Math.max(0, (sp.intensityScore || 0) * 20));
+  const rawScore = Number(sp.intensityScore);
+  const safeScore = Number.isFinite(rawScore) ? Math.min(5, Math.max(0, Math.round(rawScore))) : 3;
+  const scorePercent = Math.min(100, Math.max(0, safeScore * 20));
   return (
     '      <section class="pdp-scent-profile" aria-labelledby="scentHeading-' +
     escapeHtml(product.id || "prod") +
@@ -6981,16 +6988,16 @@ function renderScentProfileHtml(product) {
        visible .intensity-label shows, which is what AT announces since a
        meter's descendants are presentational. */
     '          <span class="pdp-intensity-bar" role="meter" aria-label="Scent intensity" aria-valuemin="0" aria-valuemax="5" aria-valuenow="' +
-    (sp.intensityScore || 3) +
+    safeScore +
     '" aria-valuetext="' +
     escapeHtml(sp.intensity || "Medium") +
     " (" +
-    (sp.intensityScore || 3) +
+    safeScore +
     ' out of 5)">\n' +
     '            <span class="intensity-label">Intensity: <strong>' +
     escapeHtml(sp.intensity || "Medium") +
     "</strong> (" +
-    (sp.intensityScore || 3) +
+    safeScore +
     "/5)</span>\n" +
     '            <span class="intensity-meter" aria-hidden="true"><span class="intensity-fill" style="width:' +
     scorePercent +
@@ -7302,7 +7309,7 @@ function renderStickyBarHtml(product, categoryLabel, imageManifest) {
   if (availableOptions.length) {
     const optionsStr = availableOptions
       .map(function (o) {
-        const delta = o.priceDelta || 0;
+        const delta = Number.isFinite(Number(o.priceDelta)) ? Number(o.priceDelta) : 0;
         const sign = delta < 0 ? "-" : "+";
         return escapeHtml(o.label) + "[" + sign + Math.abs(delta).toFixed(2) + "]";
       })
@@ -7331,7 +7338,7 @@ function renderStickyBarHtml(product, categoryLabel, imageManifest) {
     let firstSelected = false;
     const optionsHtml = p.variants.options
       .map(function (o) {
-        const delta = o.priceDelta || 0;
+        const delta = Number.isFinite(Number(o.priceDelta)) ? Number(o.priceDelta) : 0;
         /* No price in the label: the price under the picker already
            updates on change, and "1oz (-$6.00)" read as a mystery discount. */
         let priceSuffix = "";
@@ -7628,7 +7635,7 @@ function addToCartAttrs(p, categoryLabel) {
   if (available.length) {
     const optionsStr = available
       .map(function (o) {
-        const delta = o.priceDelta || 0;
+        const delta = Number.isFinite(Number(o.priceDelta)) ? Number(o.priceDelta) : 0;
         const sign = delta < 0 ? "-" : "+";
         return escapeHtml(o.label) + "[" + sign + Math.abs(delta).toFixed(2) + "]";
       })
@@ -8027,7 +8034,12 @@ function renderPdpTrustHtml(p, shop) {
  */
 function renderEtsyProofHtml(shop) {
   if (!shop || !shop.rating || !shop.reviewCount) return "";
-  const url = shop.etsyShopUrl || "https://www.etsy.com/";
+  const url = safeUrl(shop.etsyShopUrl || "") || "https://www.etsy.com/";
+  const salesNum = Number(shop.sales);
+  const safeSales =
+    Number.isFinite(salesNum) && salesNum > 0
+      ? " &middot; " + escapeHtml(String(Math.floor(salesNum))) + "+ orders"
+      : "";
   return (
     '        <p class="pdp-etsy-proof">' +
     '<span class="stars" aria-hidden="true">' +
@@ -8038,7 +8050,7 @@ function renderEtsyProofHtml(shop) {
     ' out of 5</strong> &middot; <a href="' +
     escapeHtml(url) +
     '" target="_blank" rel="noopener noreferrer">our Etsy shop<span class="sr-only"> (opens in new tab)</span></a>' +
-    (shop.sales ? " &middot; " + shop.sales + "+ orders" : "") +
+    safeSales +
     "</p>\n"
   );
 }
@@ -8164,6 +8176,7 @@ function renderPdpReviewsHtml(p, reviews, options) {
     escapeHtml(p.name) +
     "</h3>\n" +
     '        <p class="review-form-confirm" id="reviewFormConfirm" role="status" aria-live="polite"><span class="glyph" aria-hidden="true"><svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" class="icon-check"><polyline points="20 6 9 17 4 12"/></svg></span><span>Thanks, y\'all! Your review\'s been sent in. Savanna reads every one before it\'s posted, so it might take a few days to show up.</span></p>\n' +
+    '        <p class="contact-form-error" id="reviewFormError" role="alert">Couldn\'t send your review right now — please double-check all required fields and try again, or email <a href="mailto:hello@yallternativeliving.com">hello@yallternativeliving.com</a>.</p>\n' +
     '        <form class="review-form" id="reviewForm" action="/api/review" method="post">\n' +
     '          <input type="hidden" name="productId" id="reviewProductId" value="' +
     escapeHtml(p.id) +
@@ -9021,7 +9034,7 @@ const JOURNAL_PAGE_DIR = "journal";
 /* A file name that is not a clean slug would become a URL nobody can link
    to (spaces, slashes, quotes); the CMS never writes one, but a hand-added
    file can. Fail the build with the file named rather than emit the page. */
-const JOURNAL_ID_RE = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
+const JOURNAL_ID_RE = /^[A-Za-z0-9][A-Za-z0-9_-]*$/;
 const JOURNAL_DEFAULT_WORDING = {
   backLabel: "← Back to Journal",
   newerLabel: "Newer post",
@@ -9207,6 +9220,65 @@ function renderJournalFeaturedCardHtml(product, categoryLabel, manifest) {
     className: "journal-featured-thumb",
     sizes: "100px"
   });
+  const isGiftCard = product.id === "yallternative-gift-card";
+  const isUnavailable = product.comingSoon || product.inStock === false || product.stock === 0;
+  const openOpts =
+    product.variants && Array.isArray(product.variants.options)
+      ? product.variants.options.filter(function (o) {
+          return !o.soldOut;
+        })
+      : [];
+  const allVariantsSoldOut =
+    product.variants &&
+    Array.isArray(product.variants.options) &&
+    product.variants.options.length > 0 &&
+    openOpts.length === 0;
+  let variantAttrs = "";
+  let displayPrice = typeof product.price === "number" ? product.price : Number(product.price) || 0;
+  if (openOpts.length) {
+    const optsStr = openOpts
+      .map(function (o) {
+        const d = Number(o.priceDelta) || 0;
+        return escapeHtml(o.label) + "[" + (d < 0 ? "-" : "+") + Math.abs(d).toFixed(2) + "]";
+      })
+      .join("|");
+    variantAttrs =
+      ' data-item-custom1-name="' +
+      escapeHtml(product.variants.name || "Option") +
+      '" data-item-custom1-options="' +
+      optsStr +
+      '" data-item-custom1-value="' +
+      escapeHtml(openOpts[0].label) +
+      '"';
+    displayPrice += Number(openOpts[0].priceDelta) || 0;
+  }
+  const maxQtyAttr =
+    typeof product.stock === "number" && product.stock > 0
+      ? ' data-item-max-quantity="' + Math.min(product.stock, 10) + '"'
+      : "";
+  const actionControl = isGiftCard
+    ? '<a class="btn btn-sm btn-primary" href="/shop.html#gift-cards">Configure Card</a>'
+    : isUnavailable || allVariantsSoldOut
+      ? '<a class="btn btn-sm btn-outline" href="' +
+        escapeHtml(productUrl) +
+        '">' +
+        (product.comingSoon ? "Coming Soon" : "Sold Out") +
+        "</a>"
+      : '<button type="button" class="btn btn-sm btn-primary yl-add-item" data-item-id="' +
+        escapeHtml(product.id) +
+        '" data-item-name="' +
+        escapeHtml(product.name) +
+        '" data-item-price="' +
+        escapeHtml(priceAttr) +
+        '" data-item-image="' +
+        escapeHtml(rootImage(product.image)) +
+        '" data-item-categories="' +
+        escapeHtml(product.category || "") +
+        '"' +
+        variantAttrs +
+        maxQtyAttr +
+        ">" +
+        '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="8" cy="21" r="1"/><circle cx="19" cy="21" r="1"/><path d="M2.05 2.05h2l2.66 12.42a2 2 0 0 0 2 1.58h9.78a2 2 0 0 0 1.95-1.57l1.65-7.43H5.12"/></svg> + Add to Cart</button>';
   return (
     '      <aside class="journal-featured-card" aria-labelledby="journalFeaturedHeading">\n' +
     '        <div class="journal-featured-inner">\n' +
@@ -9237,20 +9309,11 @@ function renderJournalFeaturedCardHtml(product, categoryLabel, manifest) {
     "</p>\n" +
     '              <div class="journal-featured-action">\n' +
     '                <span class="journal-featured-price">' +
-    escapeHtml(formatMoney(product.price)) +
+    escapeHtml(formatMoney(displayPrice)) +
     "</span>\n" +
-    '                <button type="button" class="btn btn-sm btn-primary yl-add-item" data-item-id="' +
-    escapeHtml(product.id) +
-    '" data-item-name="' +
-    escapeHtml(product.name) +
-    '" data-item-price="' +
-    escapeHtml(priceAttr) +
-    '" data-item-image="' +
-    escapeHtml(rootImage(product.image)) +
-    '" data-item-categories="' +
-    escapeHtml(product.category || "") +
-    '">' +
-    '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="8" cy="21" r="1"/><circle cx="19" cy="21" r="1"/><path d="M2.05 2.05h2l2.66 12.42a2 2 0 0 0 2 1.58h9.78a2 2 0 0 0 1.95-1.57l1.65-7.43H5.12"/></svg> + Add to Cart</button>\n' +
+    "                " +
+    actionControl +
+    "\n" +
     "              </div>\n" +
     "            </div>\n" +
     "          </div>\n" +
@@ -9583,7 +9646,9 @@ function generateRssFeed(journalData, domainUrl, options) {
     .filter(Boolean)
     .map(function (post) {
       if (!post) return "";
-      const postDate = post.date ? new Date(post.date).toUTCString() : new Date().toUTCString();
+      const parsedDate = post.date ? new Date(post.date) : null;
+      const postDate =
+        parsedDate && !isNaN(parsedDate.getTime()) ? parsedDate.toUTCString() : rssLastBuildDate;
       // The post's own static page (see renderJournalPostHtml), not the old
       // journal.html#post-<slug> fragment a feed reader could not tell apart.
       const postUrl = xmlText(journalPostUrl(post, DOMAIN_URL));

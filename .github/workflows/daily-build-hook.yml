@@ -5,9 +5,7 @@ name: Event Rollover Build Hook (Dormant)
 # ONLY when an upcoming event has actually expired.
 #
 # CREDIT SAFETY:
-# Netlify meters this site in credits, charging 15 credits per production deploy.
-# Netlify's Free plan provides 300 credits/month (max 20 deploys).
-# A blind daily build would cost 450 credits/month and exhaust the account.
+# Netlify meters this site in credits and every production deploy spends them.
 # Furthermore, Netlify ignores the `[build] ignore` command for build hooks.
 #
 # To protect Savanna's credits:
@@ -42,18 +40,24 @@ on:
   # schedule:
   #   - cron: "0 9 * * *"
 
+permissions:
+  contents: read
+
 jobs:
   check-and-trigger:
     name: Check Rollover & Trigger Build
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - name: Check Out Repository
-        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Set Up Node.js
-        uses: actions/setup-node@39370e3970a6d050c480ffad4ff0ed4d3fdee5af # v4.1.0
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
         with:
-          node-version: 24
+          node-version: "24"
 
       - name: Check If Event Rollover Is Needed
         id: check-events
