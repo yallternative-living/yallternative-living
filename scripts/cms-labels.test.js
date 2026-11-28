@@ -145,6 +145,30 @@ assert.strictEqual(
 );
 
 assert.strictEqual(
+  replaceJargonInText("Editorial Workflow"),
+  "Pending Publishes",
+  "Editorial Workflow must be replaced with Pending Publishes"
+);
+
+assert.strictEqual(
+  replaceJargonInText("Unpublished Entries"),
+  "Waiting to Go Live",
+  "Unpublished Entries must be replaced with Waiting to Go Live"
+);
+
+assert.strictEqual(
+  replaceJargonInText("Assets"),
+  "Photos & Media",
+  "Assets must be replaced with Photos & Media"
+);
+
+assert.strictEqual(
+  replaceJargonInText("Contents"),
+  "Shop & Pages",
+  "Contents must be replaced with Shop & Pages"
+);
+
+assert.strictEqual(
   replaceJargonInText("Normal Text Without Jargon"),
   "Normal Text Without Jargon",
   "Unrelated text must remain untouched"
@@ -174,6 +198,28 @@ assert.strictEqual(
   ingredientsField.hint,
   undefined,
   "ingredients field must NOT contain the legacy Etsy migration hint"
+);
+assert.strictEqual(
+  ingredientsField.collapsed,
+  true,
+  "ingredients list must be collapsed by default to keep product forms scannable"
+);
+const keywordsField = productsCollection.fields.find((f) => f.name === "keywords");
+assert.strictEqual(
+  keywordsField && keywordsField.collapsed,
+  true,
+  "keywords list must be collapsed by default"
+);
+assert(
+  productsCollection.view_filters.some((f) => f.label === "Low Stock (1–5)"),
+  "products collection must include a Low Stock (1–5) view filter"
+);
+const contentSingleton = config.singletons.find((s) => s && s.name === "content");
+const siteObject = contentSingleton && contentSingleton.fields.find((f) => f.name === "site");
+assert.strictEqual(
+  siteObject && siteObject.collapsed,
+  true,
+  "content.site must be collapsed by default so Site Settings opens as a scannable table of contents"
 );
 
 console.log("✓ admin/config.yml is clean of ingredientsLabel and Etsy hint");

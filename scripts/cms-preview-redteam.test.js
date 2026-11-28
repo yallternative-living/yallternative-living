@@ -91,7 +91,11 @@ global.window = {
   h: createMockH()
 };
 
-const { ProductPreview, sanitizeImageUrl } = require("../admin/preview-templates.js");
+const {
+  ProductPreview,
+  JournalPreview,
+  sanitizeImageUrl
+} = require("../admin/preview-templates.js");
 
 let passed = 0;
 let failed = 0;
@@ -416,6 +420,45 @@ runTest("Filters corrupt variant options (null, numbers, strings)", () => {
   const options = findNodesByType(vdom, "option");
   assert.strictEqual(options.length, 1, "Only the 1 valid option should render");
   assert(extractText(options[0]).includes("Valid 4oz"));
+});
+
+// --- SECTION 6: LIGHT/DARK PREVIEW TOGGLE & JOURNAL LIVE PREVIEW ---
+console.log("\n6. Light/Dark Preview Toggle & Journal Live Preview:");
+
+runTest("ProductPreview switches cleanly between dark and light previewTheme", () => {
+  const inst = new ProductPreview({ entry: { data: { name: "Moon Salve", price: 20 } } });
+  const darkVdom = inst.render();
+  assert.strictEqual(darkVdom.props["data-preview-theme"], "dark");
+  inst.setState({ previewTheme: "light" });
+  const lightVdom = inst.render();
+  assert.strictEqual(lightVdom.props["data-preview-theme"], "light");
+});
+
+runTest("JournalPreview renders safe Markdown blocks, tags, and blocks malicious hero URLs", () => {
+  const inst = new JournalPreview({
+    entry: {
+      data: {
+        title: "Small-Batch Notes",
+        date: "2026-11-27",
+        excerpt: "Why we pour in tiny batches.",
+        image: "javascript:alert(1)",
+        tags: ["Apothecary", "Small Batch"],
+        content:
+          "## Pouring Day\n\nWe stir **beeswax** and *calendula*.\n\n- Fresh botanicals\n- <script>alert(1)</script>"
+      }
+    }
+  });
+  const vdom = inst.render();
+  const imgs = findNodesByType(vdom, "img");
+  assert.strictEqual(imgs.length, 1);
+  assert.strictEqual(imgs[0].props.src, "/assets/img/placeholder-coming-soon-1200.png");
+  const h2s = findNodesByType(vdom, "h2");
+  assert.strictEqual(h2s.length, 1);
+  assert(extractText(h2s[0]).includes("Pouring Day"));
+  const strongs = findNodesByType(vdom, "strong");
+  assert(strongs.some((s) => extractText(s) === "beeswax"));
+  const scripts = findNodesByType(vdom, "script");
+  assert.strictEqual(scripts.length, 0, "Raw HTML <script> must never become a script element");
 });
 
 console.log(`\nRed-Team Test Summary: ${passed} passed, ${failed} failed.\n`);

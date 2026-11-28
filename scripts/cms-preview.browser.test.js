@@ -243,6 +243,33 @@ async function run() {
     }
     console.log("  ✓ Epoch-ms dates render cleanly in 2025 and customer HTML is escaped");
 
+    // 3b. Quick order filter (#fulfillment-filter) & Copy email button
+    const filterVisible = await page.$eval("#fulfillment-filter-bar", (el) => !el.hidden);
+    if (!filterVisible) {
+      throw new Error("Expected #fulfillment-filter-bar to appear when 2+ orders are waiting");
+    }
+    await page.type("#fulfillment-filter", "giftcard@example.com");
+    const filteredCounts = await page.evaluate(() => ({
+      visibleCards: Array.from(document.querySelectorAll("#app .card")).filter((c) => !c.hidden)
+        .length,
+      countLabel: document.getElementById("fulfillment-filter-count").textContent.trim(),
+      hasCopyBtn: Boolean(document.querySelector("#app .card .btn-copy-email"))
+    }));
+    if (
+      filteredCounts.visibleCards !== 1 ||
+      filteredCounts.countLabel !== "Showing 1 of 2" ||
+      !filteredCounts.hasCopyBtn
+    ) {
+      throw new Error(
+        `Fulfillment order filter/copy check failed: ${JSON.stringify(filteredCounts)}`
+      );
+    }
+    await page.$eval("#fulfillment-filter", (el) => {
+      el.value = "";
+      el.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    console.log("  ✓ Order filter narrows results live and Copy email button renders cleanly");
+
     // 4. Bare tracking number gives friendly inline error (zero POST)
     await page.type('#app .card:first-child input[name="tracking"]', "9400111899223344556677");
     await page.click('#app .card:first-child button[type="submit"]');

@@ -42,6 +42,14 @@
             <p id="fulfillment-workspace-summary" class="fulfillment-workspace__summary"></p>
           </div>
           <div class="fulfillment-workspace__actions">
+            <a
+              href="https://yallternativeliving.com"
+              target="_blank"
+              rel="noopener noreferrer"
+              class="fulfillment-btn fulfillment-btn--ghost"
+            >
+              View Site &#8599;
+            </a>
             <button
               type="button"
               id="fulfillment-refresh"
@@ -59,6 +67,17 @@
             </button>
           </div>
         </header>
+        <div id="fulfillment-filter-bar" class="fulfillment-filter-bar" hidden>
+          <input
+            type="search"
+            id="fulfillment-filter"
+            name="order_filter"
+            class="fulfillment-filter-input"
+            aria-label="Filter waiting orders by email, item, or order ID"
+            placeholder="Filter by customer email, item, or order ref..."
+          />
+          <span id="fulfillment-filter-count" class="fulfillment-filter-count"></span>
+        </div>
         <div
           id="fulfillment-status-live"
           class="fulfillment-status-live"

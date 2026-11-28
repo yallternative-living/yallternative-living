@@ -92,6 +92,18 @@
     if (clean === "Swap Panes") {
       return rawText.replace("Swap Panes", "Swap Preview Sides");
     }
+    if (clean === "Editorial Workflow") {
+      return rawText.replace("Editorial Workflow", "Pending Publishes");
+    }
+    if (clean === "Unpublished Entries") {
+      return rawText.replace("Unpublished Entries", "Waiting to Go Live");
+    }
+    if (clean === "Assets") {
+      return rawText.replace("Assets", "Photos & Media");
+    }
+    if (clean === "Contents") {
+      return rawText.replace("Contents", "Shop & Pages");
+    }
     return rawText;
   }
 

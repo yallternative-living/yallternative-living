@@ -151,7 +151,7 @@ collections:
     label: "Products"
     label_singular: Product
     icon: inventory_2
-    description: "Your product catalog. Click any product to edit its details, price, inventory or photos, or click 'New Product' to add one. Saving publishes in a few minutes."
+    description: "Your product catalog. Click any product to edit price, stock, photos or details, or click 'New Product' to add one. Saved edits publish automatically within ~10 minutes."
     folder: assets/data/products
     extension: json
     format: json
@@ -179,6 +179,9 @@ collections:
       - label: "Coming Soon"
         field: comingSoon
         pattern: true
+      - label: "Low Stock (1–5)"
+        field: stock
+        pattern: "^[1-5]$"
       # Categories
       - label: "Salves & Balms"
         field: category
@@ -233,6 +236,7 @@ collections:
       - label: "In Stock"
         field: inStock
     fields:
+      # --- 1. Everyday essentials (price, stock, photos, main copy) ---
       - name: name
         label: "Product name"
         widget: string
@@ -257,30 +261,6 @@ collections:
           before_input: "$",
           hint: "e.g. 16 or 16.50"
         }
-      - name: image
-        label: "Main photo"
-        widget: image
-        choose_url: false
-        accept: "image/jpeg,image/png"
-        hint: "Shown on the product card and first in the gallery."
-      - name: images
-        label: "Extra gallery photos"
-        widget: list
-        label_singular: Photo
-        required: false
-        collapsed: true
-        minimize_collapsed: true
-        field: { name: photo, label: Photo, widget: image, choose_url: false, accept: "image/jpeg,image/png" }
-      - name: blurb
-        label: "Product description"
-        widget: text
-        comment: "No health or medical claims: describe what it is, not what it treats."
-        hint: "The main text customers read. Describe what it is and how it's made."
-      - name: description
-        label: "Search & share blurb"
-        widget: text
-        required: false
-        hint: "Shown in Google results and link previews. Leave blank to use the product description instead."
       - name: stock
         label: "Stock count"
         widget: number
@@ -303,57 +283,33 @@ collections:
         default: true
         required: false
         hint: "Untick to show 'Sold Out' and a restock sign-up instead of Add to Cart."
-      - name: comingSoon
-        label: "Coming soon"
-        widget: boolean
-        default: false
-        required: false
-        hint: "Shows a 'Coming Soon' badge and replaces the buy button with a launch-alert sign-up."
-      - name: estimatedBatchDate
-        label: "Expected launch or restock"
-        widget: string
-        required: false
-        hint: "Shown on Coming Soon items, e.g. Early Autumn 2026 or Oct 15."
-      - name: featured
-        label: "Feature on homepage"
-        widget: boolean
-        default: false
-        required: false
-        hint: "Shows this product in the homepage grid."
-      - name: bestseller
-        label: "Bestseller badge"
-        widget: boolean
-        default: false
-        required: false
-        hint: "Adds a 'Bestseller' badge on the card."
-      - name: sale
-        label: "Sale"
-        widget: object
+      - name: image
+        label: "Main photo"
+        widget: image
+        choose_url: false
+        accept: "image/jpeg,image/png"
+        hint: "Shown on the product card and first in the gallery."
+      - name: images
+        label: "Extra gallery photos"
+        widget: list
+        label_singular: Photo
         required: false
         collapsed: true
-        hint: "Puts just this product on sale. To discount a whole category, use 'Category sales' in Shop & Catalog Settings."
-        fields:
-          - { name: price, label: "Sale price", widget: number, value_type: float, before_input: "$" }
-          - {
-              name: label,
-              label: "Sale name customers see",
-              widget: string,
-              hint: "e.g. Spring Sale"
-            }
-      - {
-          name: originalPrice,
-          label: "Original price",
-          widget: number,
-          value_type: float,
-          required: false,
-          before_input: "$",
-          hint: "The crossed-out 'was' price. Usually filled in for you when the product goes on sale."
-        }
+        minimize_collapsed: true
+        field: { name: photo, label: Photo, widget: image, choose_url: false, accept: "image/jpeg,image/png" }
+      - name: blurb
+        label: "Product description"
+        widget: text
+        comment: "No health or medical claims: describe what it is, not what it treats."
+        hint: "The main text customers read. Describe what it is and how it's made."
+
+      # --- 2. Variants, sales, badges & launch status ---
       - name: variants
         label: "Variants (Sizes / Scents)"
         widget: object
         required: false
         collapsed: true
+        summary: "{{fields.name}}"
         hint: "Sizes, scents or blends of this one product. Leave empty for a single-option product."
         fields:
           - {
@@ -392,15 +348,55 @@ collections:
                   default: false,
                   hint: "Shows the option greyed out and unorderable. Flip it back off when you restock — don't delete the option, or customers won't know it exists."
                 }
-      - name: ingredients
-        label: "Ingredients / materials"
-        widget: list
+      - name: sale
+        label: "Sale"
+        widget: object
         required: false
-      - name: ingredientsNote
-        label: "Ingredients note"
+        collapsed: true
+        summary: "{{fields.label}} — ${{fields.price}}"
+        hint: "Puts just this product on sale. To discount a whole category, use 'Category sales' in Shop & Catalog Settings."
+        fields:
+          - { name: price, label: "Sale price", widget: number, value_type: float, before_input: "$" }
+          - {
+              name: label,
+              label: "Sale name customers see",
+              widget: string,
+              hint: "e.g. Spring Sale"
+            }
+      - {
+          name: originalPrice,
+          label: "Original price (optional)",
+          widget: number,
+          value_type: float,
+          required: false,
+          before_input: "$",
+          hint: "The crossed-out 'was' price. Usually leave blank — filled in automatically when Sale above is set."
+        }
+      - name: featured
+        label: "Feature on homepage"
+        widget: boolean
+        default: false
+        required: false
+        hint: "Shows this product in the homepage grid."
+      - name: bestseller
+        label: "Bestseller badge"
+        widget: boolean
+        default: false
+        required: false
+        hint: "Adds a 'Bestseller' badge on the card."
+      - name: comingSoon
+        label: "Coming soon"
+        widget: boolean
+        default: false
+        required: false
+        hint: "Shows a 'Coming Soon' badge and replaces the buy button with a launch-alert sign-up."
+      - name: estimatedBatchDate
+        label: "Expected launch or restock"
         widget: string
         required: false
-        hint: "e.g. No essential oils, no added fragrance."
+        hint: "Shown on Coming Soon items, e.g. Early Autumn 2026 or Oct 15."
+
+      # --- 3. Formula, scent & care ---
       - name: scent
         label: "Scent"
         widget: string
@@ -411,6 +407,7 @@ collections:
         widget: object
         required: false
         collapsed: true
+        summary: "{{fields.intensity}}"
         fields:
           - {
               name: top,
@@ -453,6 +450,18 @@ collections:
               max: 5,
               required: false
             }
+      - name: ingredients
+        label: "Ingredients / materials"
+        widget: list
+        label_singular: Ingredient
+        collapsed: true
+        minimize_collapsed: true
+        required: false
+      - name: ingredientsNote
+        label: "Ingredients note"
+        widget: string
+        required: false
+        hint: "e.g. No essential oils, no added fragrance."
       - name: usageGuide
         label: "Usage & care"
         widget: object
@@ -497,11 +506,8 @@ collections:
           - { label: "Cruelty-Free", value: "cruelty-free" }
           - { label: "Organic Ingredients", value: "organic" }
           - { label: "Locally Sourced / Foraged", value: "locally-sourced" }
-      - name: keywords
-        label: "Search keywords"
-        widget: list
-        required: false
-        hint: "Extra words customers might type: occasions, uses, ingredient names, misspellings (e.g. post-hike, cane sugar, stocking stuffer). These are published with the product, so keep symptoms and conditions like eczema or insomnia OUT — put those under Site Settings → Search settings → Extra search words, which only translate what a customer typed."
+
+      # --- 4. Discovery, pairing & search ---
       - name: concerns
         label: "Product vibes"
         widget: relation
@@ -528,11 +534,28 @@ collections:
         widget: string
         required: false
         hint: "e.g. The Deep Rest & Nighttime Ritual. Leave blank to use the default under Site Settings."
+      - name: description
+        label: "Search & share blurb"
+        widget: text
+        required: false
+        hint: "Shown in Google results and link previews. Leave blank to use the product description instead."
+      - name: keywords
+        label: "Search keywords"
+        widget: list
+        label_singular: Keyword
+        collapsed: true
+        minimize_collapsed: true
+        required: false
+        hint: "Extra words customers might type: occasions, uses, ingredient names, misspellings (e.g. post-hike, cane sugar, stocking stuffer). These are published with the product, so keep symptoms and conditions like eczema or insomnia OUT — put those under Site Settings → Search settings → Extra search words, which only translate what a customer typed."
+
+      # --- 5. Register & external links (rarely touched) ---
       - name: squareSkus
         label: "Square SKUs (register)"
         widget: list
+        label_singular: SKU
         required: false
         collapsed: true
+        minimize_collapsed: true
         summary: "{{fields.sku}}"
         hint: >-
           Usually leave this empty: in the Square Dashboard, set the
@@ -554,6 +577,7 @@ collections:
         widget: object
         required: false
         collapsed: true
+        summary: "{{fields.value}}★ ({{fields.count}} reviews)"
         hint: "Only if this exact item has its own reviews on Etsy."
         fields:
           - {
@@ -647,6 +671,9 @@ collections:
       - name: tags
         label: Topics
         widget: list
+        label_singular: Topic
+        collapsed: true
+        minimize_collapsed: true
         required: false
         field: { name: tag, label: Topic, widget: string }
         hint: "e.g. Apothecary, Botanical Care, Self-Care."
@@ -1005,8 +1032,11 @@ singletons:
       - name: productOrder
         label: "Product display order"
         widget: list
+        label_singular: Product
         required: false
         collapsed: true
+        minimize_collapsed: true
+        summary: "{{fields.id}}"
         hint: "List of product IDs in the order they appear on the site. Products not listed appear alphabetically after."
         field: { name: id, label: "Product ID", widget: string }
 
@@ -1029,7 +1059,8 @@ singletons:
         widget: list
         label_singular: Event
         required: false
-        collapsed: false
+        collapsed: true
+        minimize_collapsed: true
         summary: "{{fields.dateLabel}} — {{fields.name}} ({{fields.location}})"
         hint: "Confirmed dates only — customers may show up in person."
         # Was `description:` on the section, where Sveltia renders it nowhere.
@@ -1140,7 +1171,8 @@ singletons:
         widget: list
         label_singular: Workshop
         required: false
-        collapsed: false
+        collapsed: true
+        minimize_collapsed: true
         summary: "{{fields.dateLabel}} — {{fields.name}}"
         hint: "Your own ticketed nights. Fill in a price and the number of spots and people can buy tickets right on the website — no Square link needed."
         comment: "To sell tickets on the site: fill in the name, date, date & time, price and Tickets available, and leave 'Outside ticket link' blank. Save and it's live in a few minutes with a Buy Tickets button. Tickets go through the shop's checkout with no sales tax and no shipping, and the spots count down on their own. Once the date passes it moves to 'Where We've Been'."
@@ -1336,6 +1368,7 @@ singletons:
         label_singular: Review
         required: false
         collapsed: true
+        minimize_collapsed: true
         summary: "{{fields.name}} — {{fields.rating}}★"
         hint: "Real, approved reviews only. These never merge into your Etsy star rating."
         # Was `description:` on the section, where Sveltia renders it nowhere.
@@ -1445,20 +1478,20 @@ singletons:
       - name: site
         label: "Switches & branding"
         widget: object
-        # Open by default: this is the block Savanna comes here for, and a
-        # collapsed Sveltia object reads like a text field showing one value
-        # rather than a drawer (2026-09-03).
-        collapsed: false
-        summary: "announcement & seasonal banners first, then feature switches, logos and social links"
-        hint: "Your top announcement bar and seasonal notice come first. Below them: feature on/off switches, logos, newsletter wording, social links, and the connection codes for your newsletter, forms, chat and stats -- those are set once and rarely touched."
-        # Was `description:` on the section, where Sveltia renders it nowhere.
-        comment: "Wording and photos across your pages (homepage, About, Contact, logos), plus the on/off switches for site features. Open a section, edit, then Save. Start with 'Site Settings'."
+        # Collapsed into a clean button-styled drawer (see admin.css "Click to
+        # open") so Site Settings opens as a scannable 11-row table of contents
+        # instead of burying Homepage, About, and Contact beneath 40+ switches.
+        collapsed: true
+        summary: "Banners, shop switches, automated emails, logos & social links"
+        hint: "Your top announcement bar and seasonal notice come first. Below them: feature on/off switches, logos, newsletter wording, social links, and automated emails."
+        comment: "Wording and photos across your pages (homepage, About, Contact, logos), plus the on/off switches for site features. Click any section below to open it, edit, then Save."
         fields:
           # --- Banners --------------------------------------------------
           - name: announcement
             label: "Announcement banner"
             widget: object
             collapsed: true
+            summary: "{{fields.text}}"
             hint: "The bar across the very top of every page."
             fields:
               - {
@@ -1497,6 +1530,7 @@ singletons:
             label: "Seasonal Hiatus & Shipping Delay Notice (Turn on/off)"
             widget: object
             collapsed: true
+            summary: "{{fields.text}}"
             hint: "Off and hidden by default. Turn on only when announcing a foraging break, holiday hiatus, or shipping delay. When off, the notice is completely removed from both the header banner and the cart drawer."
             fields:
               - {
@@ -1637,11 +1671,11 @@ singletons:
               widget: hidden,
               default: 1
             }
-          # Shop · Rewards emoji
+          # Shop · Rewards badge symbol
           - {
               name: loyaltyBadgeEmoji,
               widget: hidden,
-              default: "✨"
+              default: "★"
             }
 
 
@@ -1745,7 +1779,7 @@ singletons:
               max: 60,
               default: 4,
               required: false,
-              hint: "Counted from the day you mark the order shipped in Stripe — not from when it was paid for. Leave a few days so the box lands first. Until you mark an order shipped we assume 3 days, the top of the window on your shipping policy."
+              hint: "Counted from the day you mark the order shipped in Orders & Fulfillment (or Stripe) — not from when it was paid for. Leave a few days so the box lands first. Until you mark an order shipped we assume 3 days, the top of the window on your shipping policy."
             }
           - {
               name: enableLowStockAlerts,
@@ -1803,6 +1837,7 @@ singletons:
             label: "Complete the Ritual defaults"
             widget: object
             collapsed: true
+            summary: "{{fields.title}}"
             hint: "Used on any product that doesn't have its own ritual headline."
             fields:
               - {

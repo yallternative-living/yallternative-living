@@ -1,44 +1,106 @@
 /* =========================================================
    Y'ALLTERNATIVE LIVING — Sveltia CMS Live Preview Styles
-   Provides styling for entry previews rendered in the iframe.
+   Provides styling for Product and Journal entry previews
+   rendered in the CMS split-pane iframe (both Dark & Light).
    ========================================================= */
 
 body {
   background-color: var(--ink, #17130f) !important;
   color: var(--paper, #f3ead9) !important;
   font-family: var(--font-body, "DM Sans", sans-serif) !important;
-  padding: 24px 16px !important;
+  padding: 0 !important;
   margin: 0 !important;
   box-sizing: border-box !important;
   min-height: 100vh;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: flex-start;
 }
 
 .cms-preview-wrapper {
+  --ink: #17130f;
+  --ink-2: #211b15;
+  --ink-3: #2a221a;
+  --paper: #f3ead9;
+  --paper-dim: #c8bca8;
+  --whiskey: #d69b5c;
+  --hide: rgba(243, 234, 217, 0.14);
+  --surface: #211b15;
+  --card-bg: #211b15;
+
   width: 100%;
+  min-height: 100vh;
+  padding: 24px 16px 36px;
+  box-sizing: border-box;
+  background: var(--ink);
+  color: var(--paper);
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: flex-start;
+  transition: background-color 0.2s ease, color 0.2s ease;
+}
+
+.cms-preview-wrapper[data-preview-theme="light"] {
+  --ink: #f8f3e9;
+  --ink-2: #ffffff;
+  --ink-3: #f1e9db;
+  --paper: #231d19;
+  --paper-dim: #5c5146;
+  --whiskey: #8a5118;
+  --hide: rgba(35, 29, 25, 0.14);
+  --surface: #ffffff;
+  --card-bg: #ffffff;
+}
+
+.cms-preview-toolbar {
+  width: 100%;
+  max-width: 640px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 18px;
 }
 
 .cms-preview-header {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  margin-bottom: 18px;
   padding: 5px 14px;
   border-radius: 20px;
-  background: rgba(214, 155, 92, 0.12);
-  border: 1px solid rgba(214, 155, 92, 0.3);
+  background: rgba(214, 155, 92, 0.14);
+  border: 1px solid rgba(214, 155, 92, 0.35);
   color: var(--whiskey, #d69b5c);
   font-size: 0.72rem;
   font-weight: 700;
   letter-spacing: 0.08em;
   text-transform: uppercase;
+}
+
+.cms-preview-theme-switch {
+  display: inline-flex;
+  padding: 2px;
+  border-radius: 999px;
+  background: var(--ink-3);
+  border: 1px solid var(--hide);
+  gap: 2px;
+}
+
+.cms-preview-theme-btn {
+  border: none;
+  background: transparent;
+  color: var(--paper-dim);
+  font-family: inherit;
+  font-size: 0.74rem;
+  font-weight: 600;
+  padding: 4px 11px;
+  border-radius: 999px;
+  cursor: pointer;
+  transition: background-color 0.15s ease, color 0.15s ease;
+}
+
+.cms-preview-theme-btn.is-active {
+  background: #7a263a;
+  color: #ffffff;
 }
 
 .cms-preview-card-wrap {
@@ -53,6 +115,15 @@ body {
   opacity: 1 !important;
   transform: none !important;
   visibility: visible !important;
+  background: var(--card-bg);
+  color: var(--paper);
+  border: 1px solid var(--hide);
+}
+
+.cms-preview-wrapper[data-preview-theme="light"] .card-title-link,
+.cms-preview-wrapper[data-preview-theme="light"] .card-body p,
+.cms-preview-wrapper[data-preview-theme="light"] .price {
+  color: #231d19;
 }
 
 /* Treat links in the preview card as inert preview elements */
@@ -72,4 +143,113 @@ body {
   flex-wrap: wrap;
   gap: 4px;
   align-items: center;
+}
+
+/* =========================================================
+   Journal Post Live Preview
+   ========================================================= */
+
+.cms-journal-preview {
+  width: 100%;
+  max-width: 640px;
+  background: var(--card-bg);
+  color: var(--paper);
+  border: 1px solid var(--hide);
+  border-radius: 14px;
+  overflow: hidden;
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.22);
+}
+
+.cms-journal-hero {
+  width: 100%;
+  max-height: 280px;
+  object-fit: cover;
+  display: block;
+}
+
+.cms-journal-inner {
+  padding: 24px 26px 30px;
+}
+
+.cms-journal-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  font-size: 0.78rem;
+  font-weight: 600;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--whiskey);
+  margin-bottom: 10px;
+}
+
+.cms-journal-title {
+  margin: 0 0 12px;
+  font-family: var(--font-heading, Georgia, serif);
+  font-size: 1.75rem;
+  line-height: 1.2;
+  color: var(--paper);
+}
+
+.cms-journal-excerpt {
+  margin: 0 0 16px;
+  font-size: 1.02rem;
+  line-height: 1.55;
+  color: var(--paper-dim);
+  padding-bottom: 16px;
+  border-bottom: 1px solid var(--hide);
+}
+
+.cms-journal-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 16px;
+}
+
+.cms-journal-tag {
+  font-size: 0.72rem;
+  font-weight: 600;
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: var(--ink-3);
+  border: 1px solid var(--hide);
+  color: var(--paper-dim);
+}
+
+.cms-journal-body {
+  font-size: 0.98rem;
+  line-height: 1.7;
+  color: var(--paper);
+}
+
+.cms-journal-body h2 {
+  margin: 1.4em 0 0.5em;
+  font-family: var(--font-heading, Georgia, serif);
+  font-size: 1.32rem;
+  line-height: 1.3;
+  color: var(--paper);
+}
+
+.cms-journal-body h3 {
+  margin: 1.2em 0 0.45em;
+  font-family: var(--font-heading, Georgia, serif);
+  font-size: 1.12rem;
+  line-height: 1.35;
+  color: var(--paper);
+}
+
+.cms-journal-body p {
+  margin: 0 0 1em;
+}
+
+.cms-journal-body ul,
+.cms-journal-body ol {
+  margin: 0 0 1em;
+  padding-left: 1.35em;
+}
+
+.cms-journal-body li {
+  margin-bottom: 0.35em;
 }

@@ -49,6 +49,9 @@
   var refreshBtn = document.getElementById("fulfillment-refresh");
   var closeBtn = document.getElementById("fulfillment-close");
   var liveEl = document.getElementById("fulfillment-status-live");
+  var filterBar = document.getElementById("fulfillment-filter-bar");
+  var filterInput = document.getElementById("fulfillment-filter");
+  var filterCountEl = document.getElementById("fulfillment-filter-count");
 
   /** Where Sveltia CMS keeps the signed-in user. See readGitHubToken(). */
   var USER_STORAGE_KEY = "sveltia-cms.user";
@@ -100,6 +103,7 @@
   var pendingCount = null;
   var lastObservedToken = null;
   var isLoading = false;
+  var lastLoadedAt = null;
   // Monotonic generation counter + AbortController so stale in-flight fetches
   // or pending card-removal timers can never overwrite a newer Refresh or
   // re-paint customer PII after sign-out.
@@ -227,19 +231,70 @@
         badgeEl.hidden = true;
       }
     }
+    if (filterBar) {
+      filterBar.hidden = !(pendingCount && pendingCount >= 2);
+      if (filterBar.hidden && filterInput && filterInput.value) {
+        filterInput.value = "";
+      }
+      if (filterBar.hidden && filterCountEl) {
+        filterCountEl.textContent = "";
+      }
+    }
     if (summaryEl) {
+      var updatedSuffix = "";
+      if (lastLoadedAt) {
+        try {
+          updatedSuffix =
+            " · Updated " +
+            lastLoadedAt.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+        } catch (e) {
+          updatedSuffix = "";
+        }
+      }
       if (pendingCount === null) {
         summaryEl.textContent = "";
       } else if (pendingCount === 0) {
-        summaryEl.textContent = "All caught up — 0 orders waiting to ship";
+        summaryEl.textContent = "All caught up — 0 orders waiting to ship" + updatedSuffix;
       } else if (truncated) {
         summaryEl.textContent =
-          "Showing oldest " + pendingCount + " orders — refresh after fulfilling to load more";
+          "Showing oldest " +
+          pendingCount +
+          " orders — refresh after fulfilling to load more" +
+          updatedSuffix;
       } else if (pendingCount === 1) {
-        summaryEl.textContent = "1 order waiting to ship";
+        summaryEl.textContent = "1 order waiting to ship" + updatedSuffix;
       } else {
-        summaryEl.textContent = pendingCount + " orders waiting to ship";
+        summaryEl.textContent = pendingCount + " orders waiting to ship" + updatedSuffix;
       }
+    }
+  }
+
+  function applyOrderFilter() {
+    if (!container || !filterInput) return;
+    var q = filterInput.value.trim().toLowerCase();
+    var cards = container.querySelectorAll(".card");
+    var visible = 0;
+    for (var i = 0; i < cards.length; i++) {
+      var card = cards[i];
+      var hay = (card.getAttribute("data-search") || "").toLowerCase();
+      var match = !q || hay.indexOf(q) !== -1;
+      card.hidden = !match;
+      if (match) visible += 1;
+    }
+    var emptyFilterEl = container.querySelector(".fulfillment-filter-empty");
+    if (q && cards.length > 0 && visible === 0) {
+      if (!emptyFilterEl) {
+        emptyFilterEl = document.createElement("div");
+        emptyFilterEl.className = "empty-state fulfillment-filter-empty";
+        emptyFilterEl.innerHTML =
+          "<h3>No matching orders</h3><p>Try a different email, product name, or order ref.</p>";
+        container.appendChild(emptyFilterEl);
+      }
+    } else if (emptyFilterEl) {
+      emptyFilterEl.remove();
+    }
+    if (filterCountEl) {
+      filterCountEl.textContent = q ? "Showing " + visible + " of " + cards.length : "";
     }
   }
 
@@ -472,16 +527,26 @@
     var amountFormatted = formatOrderAmount(order.amount_total, order.currency);
     var sessionId = String(order.session_id || "");
     var shortId = sessionId.split("_").pop();
+    var emailText = String(order.email || "(unknown)");
+    var canCopyEmail = Boolean(order.email && order.email.indexOf("@") !== -1);
 
     var card = document.createElement("div");
     card.className = "card";
+    card.setAttribute(
+      "data-search",
+      [emailText, shortId, sessionId, String(order.line_items_json || "")].join(" ")
+    );
     card.innerHTML =
       '<div class="card-header">' +
-      "<div><strong>" +
-      escapeHtml(order.email || "(unknown)") +
-      "</strong> &bull; " +
+      '<div class="order-customer"><strong>' +
+      escapeHtml(emailText) +
+      "</strong>" +
+      (canCopyEmail
+        ? '<button type="button" class="btn-copy-email" aria-label="Copy customer email">Copy</button>'
+        : "") +
+      "<span>&bull; " +
       escapeHtml(amountFormatted) +
-      "</div>" +
+      "</span></div>" +
       '<div class="order-date">' +
       escapeHtml(date) +
       (date && shortId ? " &bull; " : "") +
@@ -503,6 +568,25 @@
       "</form>" +
       '<div class="card-error" role="alert" hidden></div>' +
       "</div>";
+
+    var copyBtn = card.querySelector(".btn-copy-email");
+    if (copyBtn && canCopyEmail) {
+      copyBtn.addEventListener("click", function () {
+        var done = function () {
+          copyBtn.textContent = "Copied!";
+          setTimeout(function () {
+            copyBtn.textContent = "Copy";
+          }, 1600);
+        };
+        if (navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
+          navigator.clipboard.writeText(emailText).then(done, function () {
+            copyBtn.textContent = "Copy failed";
+          });
+        } else {
+          done();
+        }
+      });
+    }
 
     var form = card.querySelector("form");
     var select = card.querySelector('select[name="status"]');
@@ -576,13 +660,20 @@
         if (renderSeq !== fetchSeq || !readGitHubToken()) return;
         var card = form.closest(".card");
         if (card) card.style.opacity = "0.45";
-        setLiveMessage("Order marked " + chosenStatus + ".");
+        setLiveMessage(
+          paymentIntent
+            ? "Order marked " +
+                chosenStatus +
+                " — customer shipping email goes out on the next hourly sweep."
+            : "Order marked " + chosenStatus + "."
+        );
         setTimeout(function () {
           if (renderSeq !== fetchSeq || !readGitHubToken()) return;
           if (card) card.remove();
           var remaining = container.querySelectorAll(".card").length;
           updateCountUI(remaining, false);
           if (remaining === 0) container.innerHTML = EMPTY_STATE;
+          else applyOrderFilter();
         }, 250);
       })
       .catch(function (err) {
@@ -624,6 +715,7 @@
         if (!data || seq !== fetchSeq || !readGitHubToken()) return;
         var orders = Array.isArray(data.orders) ? data.orders : [];
         var truncated = Boolean(data.truncated);
+        lastLoadedAt = new Date();
         updateCountUI(orders.length, truncated);
         if (!isOpen && silent) return;
         if (orders.length === 0) {
@@ -634,6 +726,7 @@
         orders.forEach(function (order) {
           container.appendChild(renderOrder(order));
         });
+        applyOrderFilter();
       })
       .catch(function (err) {
         if (seq !== fetchSeq || (err && err.name === "AbortError")) return;
@@ -718,6 +811,10 @@
         setLiveMessage("");
         start();
       });
+    }
+
+    if (filterInput) {
+      filterInput.addEventListener("input", applyOrderFilter);
     }
 
     document.addEventListener("keydown", function (event) {
