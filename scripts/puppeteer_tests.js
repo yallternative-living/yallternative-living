@@ -353,9 +353,9 @@ function createStaticServer(port = 8082) {
         label: "market open now",
         now: "2026-12-05T16:00:00Z",
         upcoming: [tickerEvent],
-        hero: `${tickerEvent.name} is in progress today!`,
+        hero: `${tickerEvent.name} · ${tickerEvent.location}`,
         spans: { days: false, hours: false, minutes: false },
-        banner: "Pop-up in progress today!"
+        banner: `${tickerEvent.location} · ${tickerEvent.dateLabel}`
       },
       {
         label: "nothing on the calendar",

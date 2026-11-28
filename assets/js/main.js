@@ -10259,7 +10259,10 @@
 
       if (rem <= 0) {
         if (tickerContainer) {
-          if (timerEl) timerEl.textContent = nextEvt.name + " is in progress today!";
+          if (timerEl) {
+            var livePlace = nextEvt.venue || nextEvt.location || "";
+            timerEl.textContent = livePlace ? nextEvt.name + " \u00b7 " + livePlace : nextEvt.name;
+          }
           /* The badge next to it is baked into the HTML as "NEXT POP-UP:",
              which reads wrong once the pop-up is the one happening right now.
              Match the events-page banner, which already says "Happening Now". */
@@ -10269,14 +10272,10 @@
           }
         }
         if (bannerContainer) {
+          var placePart = [nextEvt.venue, nextEvt.location].filter(Boolean).join(", ");
           var liveSub =
-            (nextKindWord === "workshop" ? "Workshop" : "Pop-up") +
-            " in progress today!" +
-            (nextEvt.venue || nextEvt.location
-              ? " " +
-                [nextEvt.venue, nextEvt.location].filter(Boolean).join(", ") +
-                (nextEvt.dateLabel ? " (" + nextEvt.dateLabel + ")" : "")
-              : "");
+            [placePart, nextEvt.dateLabel].filter(Boolean).join(" \u00b7 ") ||
+            "Come find our table today.";
           bannerContainer.innerHTML =
             '<div class="countdown-card" style="' +
             countdownCardStyle +
