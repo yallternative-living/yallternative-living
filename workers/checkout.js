@@ -2645,7 +2645,12 @@ export default {
       }
     }
     // The fourth GET: listing unfulfilled orders (routes/fulfillment.js).
+    // Enforce the Origin allowlist here too so untrusted sites cannot burn the
+    // global admin-auth rate-limit bucket or trigger GitHub API round trips.
     if (route === "/unfulfilled-orders" && request.method === "GET") {
+      if (origin && !isAllowedOrigin(origin, env)) {
+        return json({ error: "Forbidden origin" }, 403, origin, env);
+      }
       try {
         return await handleUnfulfilledOrders(request, env, origin);
       } catch (err) {

@@ -75,11 +75,19 @@
    */
   function sanitizeImageUrl(rawUrl) {
     if (typeof rawUrl !== "string") return PLACEHOLDER_IMAGE;
-    var url = rawUrl.trim();
+    // Strip ASCII control characters and surrounding whitespace before checking scheme
+    // eslint-disable-next-line no-control-regex
+    var url = rawUrl.replace(/[\x00-\x1f\x7f]/g, "").trim();
     if (!url) return PLACEHOLDER_IMAGE;
 
-    // Block dangerous URI schemes (javascript:, vbscript:, data:text/html, etc.)
-    if (/^(?:javascript|vbscript):/i.test(url) || /^(?!data:image\/)data:/i.test(url)) {
+    // Block protocol-relative URLs (//evil.example/...) and dangerous URI schemes
+    // (javascript:, vbscript:, data:text/html, data:image/svg+xml, etc.)
+    if (
+      url.startsWith("//") ||
+      /^(?:javascript|vbscript):/i.test(url) ||
+      /^data:image\/svg\+xml/i.test(url) ||
+      /^(?!data:image\/(?:png|jpe?g|gif|webp|avif);)data:/i.test(url)
+    ) {
       return PLACEHOLDER_IMAGE;
     }
 

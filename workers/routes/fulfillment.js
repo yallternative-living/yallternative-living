@@ -80,7 +80,7 @@
 import { json, ClientError, readJson } from "./http.js";
 import { checkRateLimit } from "../state/rate-limit.js";
 import { stripePost } from "./stripe.js";
-import { emailForHash } from "../state/orders.js";
+import { emailsForHashes, mergeShipment, mergeShipmentBySession } from "../state/orders.js";
 import { SHIPPED_STATUSES } from "./ship-notice.js";
 import { safeUrl } from "../state/stripe-orders.js";
 
@@ -164,6 +164,12 @@ export const FULFILLMENT_STATUSES = [...SHIPPED_STATUSES];
 
 /** Stripe PaymentIntent ids: `pi_` + alphanumerics. Anything else is not a path segment. */
 const PAYMENT_INTENT_RE = /^pi_[A-Za-z0-9]{1,255}$/;
+
+/** Stripe Checkout Session ids, for $0 / gift-card-covered orders with no PaymentIntent. */
+const SESSION_ID_RE = /^cs_[A-Za-z0-9_]{1,255}$/;
+
+/** Cap one fulfillment list page so accumulated orders never exhaust Worker budgets. */
+export const MAX_UNFULFILLED_ORDERS = 100;
 
 /** Matches the `tracking_url` column budget in state/orders.js and safeUrl(). */
 const TRACKING_URL_MAX = 500;
@@ -613,16 +619,27 @@ export async function handleUnfulfilledOrders(request, env, origin) {
   if (!env.STATE_DB) return json({ error: "No database available" }, 503, origin, env);
 
   const res = await env.STATE_DB.prepare(
-    "SELECT session_id, payment_intent, email_hash, created, amount_total, currency, status, line_items_json FROM orders WHERE status = 'processing' ORDER BY created ASC"
-  ).all();
+    `SELECT session_id, payment_intent, email_hash, created, amount_total, currency, status, line_items_json
+       FROM orders
+      WHERE status = 'processing'
+      ORDER BY created ASC
+      LIMIT ?`
+  )
+    .bind(MAX_UNFULFILLED_ORDERS + 1)
+    .all();
 
-  const orders = res && res.results ? res.results : [];
+  const rows = res && res.results ? res.results : [];
+  const truncated = rows.length > MAX_UNFULFILLED_ORDERS;
+  const orders = truncated ? rows.slice(0, MAX_UNFULFILLED_ORDERS) : rows;
 
-  // Resolve email addresses sequentially since this is an admin/internal endpoint
+  // Resolve all distinct email hashes in one batched D1 query instead of N+1.
+  const emailMap = await emailsForHashes(
+    env.STATE_DB,
+    orders.map((o) => o.email_hash).filter(Boolean)
+  );
   for (const order of orders) {
     if (order.email_hash) {
-      const email = await emailForHash(env.STATE_DB, order.email_hash);
-      order.email = email || "(unknown)";
+      order.email = emailMap.get(order.email_hash) || "(unknown)";
     }
   }
 
@@ -630,34 +647,44 @@ export async function handleUnfulfilledOrders(request, env, origin) {
   console.log(
     `fulfillment: ${login || "(unknown login)"} listed ${orders.length} unfulfilled order(s)`
   );
-  return json({ orders }, 200, origin, env);
+  return json({ orders, truncated }, 200, origin, env);
 }
 
 /**
  * POST /api/fulfill-order
- * Takes { payment_intent, tracking_url, status } and pushes it directly
- * to Stripe PaymentIntent metadata. This automatically triggers the ship-notice
- * hourly sweep and updates the order status in D1.
- *
- * Every field is validated before it goes anywhere near the Stripe path or
- * the metadata: the intent id must look like one (it is a URL segment), the
- * status must be one of FULFILLMENT_STATUSES, and a tracking link must be an
- * http(s) URL of at most 500 characters -- a bad one is refused with a 400
- * rather than silently dropped, so the owner notices before the customer does.
+ * Takes { payment_intent, session_id, tracking_url, status } and pushes it
+ * directly to Stripe PaymentIntent metadata (and immediately syncs D1 so the
+ * order does not reappear as unfulfilled until the hourly sweep). For $0 /
+ * 100%-gift-card-covered physical orders where Stripe creates no PaymentIntent,
+ * falls back to updating D1 by session_id only when the stored row confirms
+ * payment_intent IS NULL.
  */
 export async function handleFulfillOrder(request, env, origin) {
   const { refused, login } = await gate(request, env, origin);
   if (refused) return refused;
-  if (!env.STRIPE_SECRET_KEY) {
-    return json({ error: "Stripe not configured" }, 503, origin, env);
-  }
 
   const body = await readJson(request, "Invalid JSON");
 
-  const paymentIntent = typeof body.payment_intent === "string" ? body.payment_intent.trim() : "";
-  if (!paymentIntent) throw new ClientError("Missing payment_intent");
-  if (!PAYMENT_INTENT_RE.test(paymentIntent)) {
+  const hasPaymentIntentProp = body.payment_intent !== undefined && body.payment_intent !== null;
+  const rawPaymentIntent =
+    typeof body.payment_intent === "string" ? body.payment_intent.trim() : "";
+  const rawSessionId = typeof body.session_id === "string" ? body.session_id.trim() : "";
+
+  if (hasPaymentIntentProp && typeof body.payment_intent !== "string") {
     throw new ClientError("payment_intent is not a Stripe PaymentIntent id.");
+  }
+
+  const useSessionFallback = !rawPaymentIntent && Boolean(rawSessionId);
+  if (!useSessionFallback) {
+    if (!env.STRIPE_SECRET_KEY) {
+      return json({ error: "Stripe not configured" }, 503, origin, env);
+    }
+    if (!rawPaymentIntent) throw new ClientError("Missing payment_intent");
+    if (!PAYMENT_INTENT_RE.test(rawPaymentIntent)) {
+      throw new ClientError("payment_intent is not a Stripe PaymentIntent id.");
+    }
+  } else if (!SESSION_ID_RE.test(rawSessionId)) {
+    throw new ClientError("session_id is not a Stripe Checkout Session id.");
   }
 
   const status = String(body.status || "shipped")
@@ -677,6 +704,28 @@ export async function handleFulfillOrder(request, env, origin) {
     if (!trackingUrl) throw new ClientError("tracking_url must be an http(s) link.");
   }
 
+  if (useSessionFallback) {
+    if (!env.STATE_DB) return json({ error: "No database available" }, 503, origin, env);
+    const existing = await env.STATE_DB.prepare(
+      "SELECT payment_intent, status FROM orders WHERE session_id = ? LIMIT 1"
+    )
+      .bind(rawSessionId)
+      .first();
+    if (!existing) throw new ClientError("Order not found.", 404);
+    if (existing.payment_intent) {
+      throw new ClientError("Order has a PaymentIntent and must be fulfilled by payment_intent.");
+    }
+    await mergeShipmentBySession(env.STATE_DB, {
+      sessionId: rawSessionId,
+      status,
+      trackingUrl: trackingUrl || null
+    });
+    console.log(
+      `fulfillment: ${login || "(unknown login)"} set ${rawSessionId} ($0/no-PI) to ${status}`
+    );
+    return json({ success: true }, 200, origin, env);
+  }
+
   const shippedAt = new Date().toISOString().split("T")[0]; // YYYY-MM-DD
 
   const params = new URLSearchParams();
@@ -688,7 +737,7 @@ export async function handleFulfillOrder(request, env, origin) {
 
   const updated = await stripePost(
     env,
-    `/payment_intents/${encodeURIComponent(paymentIntent)}`,
+    `/payment_intents/${encodeURIComponent(rawPaymentIntent)}`,
     params
   );
 
@@ -697,8 +746,26 @@ export async function handleFulfillOrder(request, env, origin) {
     return json({ error: "Failed to update Stripe PaymentIntent" }, 500, origin, env);
   }
 
+  // Sync D1 right away so refreshing /admin/ never resurrects this order as
+  // unfulfilled while waiting for the hourly ship-notice sweep. Non-fatal: the
+  // sweep reconciles D1 from Stripe metadata if D1 has a transient blip.
+  if (env.STATE_DB) {
+    try {
+      await mergeShipment(env.STATE_DB, {
+        paymentIntent: rawPaymentIntent,
+        status,
+        trackingUrl: trackingUrl || null
+      });
+    } catch (err) {
+      console.warn(
+        "fulfillment: Stripe updated but immediate D1 sync failed:",
+        err && err.message
+      );
+    }
+  }
+
   // The audit trail: which GitHub account marked which order, and how.
-  console.log(`fulfillment: ${login || "(unknown login)"} set ${paymentIntent} to ${status}`);
+  console.log(`fulfillment: ${login || "(unknown login)"} set ${rawPaymentIntent} to ${status}`);
 
   return json({ success: true }, 200, origin, env);
 }

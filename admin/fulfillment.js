@@ -84,16 +84,29 @@
 
   var GENERIC_TEXT = "Something went wrong. Please try again.";
 
+  var TRACKING_HINT_ERROR =
+    "Paste the full tracking link starting with https:// (not just a bare tracking number), or leave it blank.";
+
   var STATUS_LABELS = {
     shipped: "Mark Shipped",
     delivered: "Mark Delivered",
     fulfilled: "Mark Fulfilled"
   };
 
+  var FOCUSABLE_SELECTOR =
+    'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
+
   var isOpen = false;
   var pendingCount = null;
   var lastObservedToken = null;
   var isLoading = false;
+  // Monotonic generation counter + AbortController so stale in-flight fetches
+  // or pending card-removal timers can never overwrite a newer Refresh or
+  // re-paint customer PII after sign-out.
+  var fetchSeq = 0;
+  var activeController = null;
+  var previousFocusEl = null;
+  var inertNodes = [];
 
   function escapeHtml(str) {
     return String(str)
@@ -102,6 +115,39 @@
       .replace(/>/g, "&gt;")
       .replace(/"/g, "&quot;")
       .replace(/'/g, "&#039;");
+  }
+
+  /**
+   * Formats an order timestamp from D1. `orders.created` is stored in epoch
+   * milliseconds (e.g. 1764200000000), while legacy or stubbed rows may carry
+   * epoch seconds (e.g. 1764200000). Normalize both safely instead of blindly
+   * multiplying milliseconds by 1000 into year 57,876.
+   */
+  function formatOrderDate(raw) {
+    var n = Number(raw);
+    if (!Number.isFinite(n) || n <= 0) return "";
+    var ms = n > 1e12 ? n : n * 1000;
+    var d = new Date(ms);
+    return Number.isNaN(d.getTime()) ? "" : d.toLocaleDateString();
+  }
+
+  function formatOrderAmount(amountCents, currency) {
+    var cents = Number(amountCents);
+    if (!Number.isFinite(cents)) return "$?";
+    var code = typeof currency === "string" && /^[a-zA-Z]{3}$/.test(currency.trim())
+      ? currency.trim().toUpperCase()
+      : "USD";
+    try {
+      if (typeof Intl !== "undefined" && Intl.NumberFormat) {
+        return new Intl.NumberFormat("en-US", {
+          style: "currency",
+          currency: code
+        }).format(cents / 100);
+      }
+    } catch (e) {
+      /* fall back to USD prefix below */
+    }
+    return "$" + (cents / 100).toFixed(2);
   }
 
   /**
@@ -156,11 +202,25 @@
     return headers;
   }
 
-  function updateCountUI(count) {
+  function abortActiveFetch() {
+    fetchSeq += 1;
+    if (activeController) {
+      try {
+        activeController.abort();
+      } catch (e) {
+        /* ignore abort errors */
+      }
+      activeController = null;
+    }
+    isLoading = false;
+    if (refreshBtn) refreshBtn.disabled = false;
+  }
+
+  function updateCountUI(count, truncated) {
     pendingCount = typeof count === "number" && count >= 0 ? count : null;
     if (badgeEl) {
       if (pendingCount && pendingCount > 0) {
-        badgeEl.textContent = String(pendingCount);
+        badgeEl.textContent = truncated ? pendingCount + "+" : String(pendingCount);
         badgeEl.hidden = false;
       } else {
         badgeEl.textContent = "0";
@@ -172,6 +232,9 @@
         summaryEl.textContent = "";
       } else if (pendingCount === 0) {
         summaryEl.textContent = "All caught up — 0 orders waiting to ship";
+      } else if (truncated) {
+        summaryEl.textContent =
+          "Showing oldest " + pendingCount + " orders — refresh after fulfilling to load more";
       } else if (pendingCount === 1) {
         summaryEl.textContent = "1 order waiting to ship";
       } else {
@@ -197,20 +260,75 @@
       var url = new URL(window.location.href);
       if (open) {
         url.searchParams.set("panel", "fulfillment");
+        if (url.hash === "#fulfillment") url.hash = "";
       } else {
         url.searchParams.delete("panel");
       }
-      // Preserve Sveltia's hash route untouched (see cms-labels.js).
+      // Preserve Sveltia's #/collections/... hash route untouched (see cms-labels.js).
       history.replaceState(null, "", url.pathname + url.search + url.hash);
     } catch (e) {
       /* ignore URL errors in non-standard environments */
     }
   }
 
+  function setBackgroundInert(makeInert) {
+    if (!workspace || !document.body) return;
+    if (makeInert) {
+      inertNodes = [];
+      var children = document.body.children;
+      for (var i = 0; i < children.length; i++) {
+        var el = children[i];
+        if (el === workspace || el.tagName === "SCRIPT" || el.tagName === "STYLE") continue;
+        inertNodes.push({
+          el: el,
+          hadInert: Boolean(el.inert),
+          prevAriaHidden: el.getAttribute("aria-hidden")
+        });
+        el.inert = true;
+        el.setAttribute("aria-hidden", "true");
+      }
+    } else {
+      for (var j = 0; j < inertNodes.length; j++) {
+        var item = inertNodes[j];
+        item.el.inert = item.hadInert;
+        if (item.prevAriaHidden === null) {
+          item.el.removeAttribute("aria-hidden");
+        } else {
+          item.el.setAttribute("aria-hidden", item.prevAriaHidden);
+        }
+      }
+      inertNodes = [];
+    }
+  }
+
+  function isElementVisible(el) {
+    if (!el || typeof el.focus !== "function") return false;
+    if (el.hidden || el.inert) return false;
+    try {
+      var style = window.getComputedStyle(el);
+      if (style && (style.display === "none" || style.visibility === "hidden")) return false;
+    } catch (e) {
+      /* ignore */
+    }
+    return el.getClientRects().length > 0;
+  }
+
+  function getWorkspaceFocusables() {
+    if (!workspace) return [];
+    var all = workspace.querySelectorAll(FOCUSABLE_SELECTOR);
+    var visible = [];
+    for (var i = 0; i < all.length; i++) {
+      if (isElementVisible(all[i])) visible.push(all[i]);
+    }
+    return visible;
+  }
+
   function openWorkspace() {
     if (!workspace) return;
+    previousFocusEl = document.activeElement;
     isOpen = true;
     workspace.hidden = false;
+    setBackgroundInert(true);
     if (toggleBtn) toggleBtn.setAttribute("aria-expanded", "true");
     syncUrlParam(true);
     setLiveMessage("");
@@ -222,11 +340,15 @@
     if (!workspace || !isOpen) return;
     isOpen = false;
     workspace.hidden = true;
-    if (toggleBtn) {
-      toggleBtn.setAttribute("aria-expanded", "false");
-      toggleBtn.focus();
-    }
+    setBackgroundInert(false);
+    if (toggleBtn) toggleBtn.setAttribute("aria-expanded", "false");
     syncUrlParam(false);
+    if (toggleBtn && isElementVisible(toggleBtn)) {
+      toggleBtn.focus();
+    } else if (previousFocusEl && isElementVisible(previousFocusEl)) {
+      previousFocusEl.focus();
+    }
+    previousFocusEl = null;
   }
 
   function wireRetry(handler) {
@@ -251,7 +373,7 @@
    * signed in.
    */
   function showSignInNeeded(heading, message) {
-    updateCountUI(null);
+    updateCountUI(null, false);
     container.innerHTML =
       '<div class="empty-state"><h3>' +
       escapeHtml(heading) +
@@ -346,10 +468,8 @@
   }
 
   function renderOrder(order) {
-    var created = Number(order.created);
-    var date = Number.isFinite(created) ? new Date(created * 1000).toLocaleDateString() : "";
-    var amountCents = Number(order.amount_total);
-    var amount = Number.isFinite(amountCents) ? (amountCents / 100).toFixed(2) : "?";
+    var date = formatOrderDate(order.created);
+    var amountFormatted = formatOrderAmount(order.amount_total, order.currency);
     var sessionId = String(order.session_id || "");
     var shortId = sessionId.split("_").pop();
 
@@ -358,13 +478,13 @@
     card.innerHTML =
       '<div class="card-header">' +
       "<div><strong>" +
-      escapeHtml(order.email) +
-      "</strong> &bull; $" +
-      escapeHtml(amount) +
+      escapeHtml(order.email || "(unknown)") +
+      "</strong> &bull; " +
+      escapeHtml(amountFormatted) +
       "</div>" +
       '<div class="order-date">' +
       escapeHtml(date) +
-      " &bull; " +
+      (date && shortId ? " &bull; " : "") +
       escapeHtml(shortId) +
       "</div>" +
       "</div>" +
@@ -372,8 +492,8 @@
       '<ul class="items-list">' +
       itemsHtml(order) +
       "</ul>" +
-      '<form class="fulfillment-form">' +
-      '<input type="url" name="tracking" maxlength="500" aria-label="Tracking URL (optional)" placeholder="Tracking URL (optional)" />' +
+      '<form class="fulfillment-form" novalidate>' +
+      '<input type="text" inputmode="url" autocomplete="off" name="tracking" maxlength="500" aria-label="Tracking link (https://..., optional)" placeholder="Tracking link (https://..., optional)" />' +
       '<select name="status" aria-label="Fulfillment status">' +
       '<option value="shipped" selected>Shipped</option>' +
       '<option value="delivered">Delivered</option>' +
@@ -401,29 +521,50 @@
         cardError.textContent = "";
         cardError.hidden = true;
       }
-      submitOrder(form, String(order.payment_intent || ""), cardError);
+      submitOrder(
+        form,
+        order.payment_intent ? String(order.payment_intent) : "",
+        sessionId,
+        cardError
+      );
     });
     return card;
   }
 
-  function submitOrder(form, paymentIntent, cardError) {
+  function submitOrder(form, paymentIntent, sessionId, cardError) {
     var button = form.querySelector('button[type="submit"]');
     var input = form.querySelector('input[name="tracking"]');
     var select = form.querySelector('select[name="status"]');
     var tracking = input ? input.value.trim() : "";
     var chosenStatus = select && STATUS_LABELS[select.value] ? select.value : "shipped";
 
+    if (tracking && !/^https?:\/\//i.test(tracking)) {
+      if (cardError) {
+        cardError.textContent = TRACKING_HINT_ERROR;
+        cardError.hidden = false;
+      }
+      if (input) input.focus();
+      return;
+    }
+
+    var payload = {
+      tracking_url: tracking,
+      status: chosenStatus
+    };
+    if (paymentIntent) {
+      payload.payment_intent = paymentIntent;
+    } else if (sessionId) {
+      payload.session_id = sessionId;
+    }
+
+    var renderSeq = fetchSeq;
     button.disabled = true;
     button.textContent = "Saving...";
 
     fetch("/api/fulfill-order", {
       method: "POST",
       headers: getAuthHeaders({ "Content-Type": "application/json" }),
-      body: JSON.stringify({
-        payment_intent: paymentIntent,
-        tracking_url: tracking,
-        status: chosenStatus
-      })
+      body: JSON.stringify(payload)
     })
       .then(function (res) {
         if (!res.ok) {
@@ -431,17 +572,21 @@
             throw err;
           });
         }
+        // Ignore DOM updates if user refreshed or signed out while saving.
+        if (renderSeq !== fetchSeq || !readGitHubToken()) return;
         var card = form.closest(".card");
         if (card) card.style.opacity = "0.45";
         setLiveMessage("Order marked " + chosenStatus + ".");
         setTimeout(function () {
+          if (renderSeq !== fetchSeq || !readGitHubToken()) return;
           if (card) card.remove();
           var remaining = container.querySelectorAll(".card").length;
-          updateCountUI(remaining);
+          updateCountUI(remaining, false);
           if (remaining === 0) container.innerHTML = EMPTY_STATE;
         }, 250);
       })
       .catch(function (err) {
+        if (renderSeq !== fetchSeq || !readGitHubToken()) return;
         if (cardError) {
           cardError.textContent = failureMessage(err);
           cardError.hidden = false;
@@ -454,11 +599,20 @@
   function fetchOrders(options) {
     var silent = options && options.silent;
     if (isLoading && silent) return;
+    abortActiveFetch();
+    var seq = fetchSeq;
     isLoading = true;
     if (refreshBtn) refreshBtn.disabled = true;
 
-    fetch("/api/unfulfilled-orders", { headers: getAuthHeaders() })
+    var fetchOpts = { headers: getAuthHeaders() };
+    if (typeof AbortController === "function") {
+      activeController = new AbortController();
+      fetchOpts.signal = activeController.signal;
+    }
+
+    fetch("/api/unfulfilled-orders", fetchOpts)
       .then(function (res) {
+        if (seq !== fetchSeq || !readGitHubToken()) return null;
         if (!res.ok) {
           return errorFrom(res).then(function (err) {
             throw err;
@@ -467,8 +621,10 @@
         return res.json();
       })
       .then(function (data) {
-        var orders = data && Array.isArray(data.orders) ? data.orders : [];
-        updateCountUI(orders.length);
+        if (!data || seq !== fetchSeq || !readGitHubToken()) return;
+        var orders = Array.isArray(data.orders) ? data.orders : [];
+        var truncated = Boolean(data.truncated);
+        updateCountUI(orders.length, truncated);
         if (!isOpen && silent) return;
         if (orders.length === 0) {
           container.innerHTML = EMPTY_STATE;
@@ -480,15 +636,24 @@
         });
       })
       .catch(function (err) {
+        if (seq !== fetchSeq || (err && err.name === "AbortError")) return;
+        if (!readGitHubToken()) {
+          updateCountUI(null, false);
+          if (isOpen) showSignInNeeded(SIGNED_OUT_HEADING, SIGNED_OUT_TEXT);
+          return;
+        }
         if (silent && !isOpen) {
-          updateCountUI(null);
+          updateCountUI(null, false);
           return;
         }
         showFailure(err);
       })
       .finally(function () {
-        isLoading = false;
-        if (refreshBtn) refreshBtn.disabled = false;
+        if (seq === fetchSeq) {
+          isLoading = false;
+          activeController = null;
+          if (refreshBtn) refreshBtn.disabled = false;
+        }
       });
   }
 
@@ -501,6 +666,7 @@
     var token = readGitHubToken();
     lastObservedToken = token;
     if (!token) {
+      abortActiveFetch();
       showSignInNeeded(SIGNED_OUT_HEADING, SIGNED_OUT_TEXT);
       return;
     }
@@ -511,15 +677,16 @@
   /**
    * Detect same-tab Sveltia sign-in and sign-out transitions without ever
    * writing to storage: when a token appears, refresh the badge count once;
-   * when a token disappears, immediately wipe rendered customer orders so
-   * order PII never stays on screen after sign-out.
+   * when a token disappears, abort any in-flight request and immediately wipe
+   * rendered customer orders so order PII never stays on screen after sign-out.
    */
   function syncAuthState() {
     var currentToken = readGitHubToken();
     if (currentToken === lastObservedToken) return;
     lastObservedToken = currentToken;
     if (!currentToken) {
-      updateCountUI(null);
+      abortActiveFetch();
+      updateCountUI(null, false);
       setLiveMessage("");
       if (isOpen) {
         showSignInNeeded(SIGNED_OUT_HEADING, SIGNED_OUT_TEXT);
@@ -554,27 +721,50 @@
     }
 
     document.addEventListener("keydown", function (event) {
-      if (event.key === "Escape" && isOpen) {
+      if (!isOpen) return;
+      if (event.key === "Escape") {
         event.preventDefault();
         closeWorkspace();
+        return;
+      }
+      if (event.key === "Tab") {
+        var focusables = getWorkspaceFocusables();
+        if (!focusables.length) return;
+        var first = focusables[0];
+        var last = focusables[focusables.length - 1];
+        if (event.shiftKey) {
+          if (document.activeElement === first || !workspace.contains(document.activeElement)) {
+            event.preventDefault();
+            last.focus();
+          }
+        } else if (document.activeElement === last || !workspace.contains(document.activeElement)) {
+          event.preventDefault();
+          first.focus();
+        }
       }
     });
 
-    // React to sign-in/sign-out across tabs or inside Sveltia's same-tab shell.
+    // React to sign-in/sign-out across tabs immediately via `storage`, and
+    // catch same-tab Sveltia transitions via window focus / visibilitychange
+    // plus a lightly debounced observer (500ms) so typing in the CMS editor
+    // never runs synchronous localStorage.getItem + JSON.parse per keystroke.
     window.addEventListener("storage", function (event) {
       if (!event || !event.key || event.key === USER_STORAGE_KEY) {
         syncAuthState();
       }
     });
+    window.addEventListener("focus", syncAuthState);
+    document.addEventListener("visibilitychange", function () {
+      if (!document.hidden) syncAuthState();
+    });
 
-    var authCheckQueued = false;
+    var authCheckTimer = null;
     var observer = new MutationObserver(function () {
-      if (authCheckQueued) return;
-      authCheckQueued = true;
-      requestAnimationFrame(function () {
-        authCheckQueued = false;
+      if (authCheckTimer !== null) return;
+      authCheckTimer = setTimeout(function () {
+        authCheckTimer = null;
         syncAuthState();
-      });
+      }, 500);
     });
     observer.observe(document.body, { childList: true, subtree: true });
 

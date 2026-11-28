@@ -64,7 +64,7 @@ import {
   scheduleRecoveryEmail
 } from "./retention-emails.js";
 import { recordOrder } from "../state/retention.js";
-import { markRefunded, recordOrderRow } from "../state/orders.js";
+import { markRefunded, normalizeLineItems, recordOrderRow } from "../state/orders.js";
 import { giftNoteLink, giftNotesOf } from "./gift-note.js";
 import { loadOrderCatalog, productsNeedingChoice, sizeConfirmationEmail } from "./order-digest.js";
 import { emailShipNotice } from "./ship-notice.js";
@@ -1136,6 +1136,12 @@ async function persistOrder(session, env) {
   const email = buyerEmailOf(session);
   if (!email) return null;
   const { items, transient } = await lineItemsFor(session, env);
+  const normalized = normalizeLineItems(items || []);
+  // Purely digital gift-card orders are already issued and emailed above, so
+  // recording them as "fulfilled" keeps them out of the physical shipping queue
+  // and shows the customer an accurate status on /orders.html.
+  const isGiftCardOnly =
+    normalized.length > 0 && normalized.every((line) => line.kind === "gift-card");
   const created = Number(session.created);
   const row = await recordOrderRow(env.STATE_DB, {
     sessionId: session.id,
@@ -1144,7 +1150,7 @@ async function persistOrder(session, env) {
     created: Number.isFinite(created) && created > 0 ? created * 1000 : Date.now(),
     amountTotal: Number(session.amount_total) || 0,
     currency: typeof session.currency === "string" ? session.currency : "usd",
-    status: "processing",
+    status: isGiftCardOnly ? "fulfilled" : "processing",
     items: items || []
   });
   // Only a TRANSIENT failure is worth a redelivery: Stripe answering 4xx

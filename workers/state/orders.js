@@ -189,6 +189,32 @@ export async function mergeShipment(db, args, now = Date.now()) {
   return (res && res.meta && res.meta.changes) >= 1;
 }
 
+/**
+ * Marks a $0 / gift-card-covered order (which has no Stripe PaymentIntent)
+ * fulfilled directly by `session_id`. Keeps refunded rows untouched and only
+ * writes when the status or tracking link actually changed.
+ *
+ * @returns {Promise<boolean>} true when a row was updated
+ */
+export async function mergeShipmentBySession(db, args, now = Date.now()) {
+  const params = args || {};
+  const sessionId = text(params.sessionId, 255).trim();
+  if (!/^cs_[A-Za-z0-9_]{1,255}$/.test(sessionId)) return false;
+  const status = text(params.status, 40).trim().toLowerCase() || "shipped";
+  const trackingUrl = text(params.trackingUrl, 500) || null;
+  const res = await db
+    .prepare(
+      `UPDATE orders SET status = ?, tracking_url = ?, updated_at = ?
+        WHERE session_id = ?
+          AND payment_intent IS NULL
+          AND status IS NOT 'refunded'
+          AND (status IS NOT ? OR tracking_url IS NOT ?)`
+    )
+    .bind(status, trackingUrl, now, sessionId, status, trackingUrl)
+    .run();
+  return (res && res.meta && res.meta.changes) >= 1;
+}
+
 /** @returns {Promise<boolean>} does at least one order exist for this hash? */
 export async function hasOrders(db, emailHash) {
   const row = await db
@@ -251,4 +277,40 @@ export async function emailForHash(db, emailHash) {
     .bind(String(emailHash || ""))
     .first();
   return (row && row.email) || null;
+}
+
+/**
+ * Batch version of emailForHash() for the admin fulfillment list: resolves all
+ * distinct hashes in one D1 query instead of an N+1 loop.
+ *
+ * @param {object} db D1 binding
+ * @param {string[]} hashes
+ * @returns {Promise<Map<string, string>>} email_hash -> most recent email
+ */
+export async function emailsForHashes(db, hashes) {
+  const map = new Map();
+  const unique = Array.from(
+    new Set((Array.isArray(hashes) ? hashes : []).map((h) => String(h || "")).filter(Boolean))
+  );
+  if (!db || unique.length === 0) return map;
+  // SQLite allows up to 999 bind params; chunk conservatively at 80.
+  const CHUNK = 80;
+  for (let i = 0; i < unique.length; i += CHUNK) {
+    const slice = unique.slice(i, i + CHUNK);
+    const placeholders = slice.map(() => "?").join(", ");
+    const res = await db
+      .prepare(
+        `SELECT email_hash, email, placed_at FROM order_signals
+          WHERE email_hash IN (${placeholders})
+          ORDER BY placed_at DESC`
+      )
+      .bind(...slice)
+      .all();
+    for (const row of (res && res.results) || []) {
+      if (row && row.email_hash && row.email && !map.has(row.email_hash)) {
+        map.set(row.email_hash, row.email);
+      }
+    }
+  }
+  return map;
 }

@@ -197,6 +197,21 @@ runTest("Blocks data:text/html payload in image", () => {
   assert.strictEqual(result, "/assets/img/placeholder-coming-soon-1200.png");
 });
 
+runTest("Blocks protocol-relative //evil.example URL in image", () => {
+  const result = sanitizeImageUrl("//evil.example/tracker.png");
+  assert.strictEqual(result, "/assets/img/placeholder-coming-soon-1200.png");
+});
+
+runTest("Blocks data:image/svg+xml payload in image", () => {
+  const result = sanitizeImageUrl("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg'/>");
+  assert.strictEqual(result, "/assets/img/placeholder-coming-soon-1200.png");
+});
+
+runTest("Blocks control-char obfuscated javascript: scheme in image", () => {
+  const result = sanitizeImageUrl("java\tscript:alert(1)");
+  assert.strictEqual(result, "/assets/img/placeholder-coming-soon-1200.png");
+});
+
 runTest("Permits legitimate data:image/png URI", () => {
   const validDataUrl =
     "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";

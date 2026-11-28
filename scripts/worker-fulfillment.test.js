@@ -1279,6 +1279,91 @@ async function main() {
       "sent shipped_at as YYYY-MM-DD"
     );
 
+    // Immediate D1 sync (red-team P0 #1): fulfilling immediately updates D1 so
+    // refreshing /admin/ never resurrects the shipped order until the hourly sweep.
+    {
+      await db
+        .prepare(
+          `INSERT OR REPLACE INTO orders
+             (session_id, email_hash, payment_intent, created, amount_total, currency, status, line_items_json, updated_at)
+           VALUES ('cs_sync_test', 'hash_sync', 'pi_3SyncNow0001', 1764200000000, 2500, 'usd', 'processing', '[]', 1764200000000)`
+        )
+        .run();
+      const syncRes = await handleFulfillOrder(
+        request(AUTH, {
+          payment_intent: "pi_3SyncNow0001",
+          tracking_url: "https://tools.usps.com/go/sync1",
+          status: "shipped"
+        }),
+        env,
+        ORIGIN
+      );
+      assert(syncRes.status === 200, "fulfill-order with matching D1 row returns 200");
+      const syncedRow = await db
+        .prepare("SELECT status, tracking_url FROM orders WHERE session_id = 'cs_sync_test'")
+        .first();
+      assert(
+        syncedRow &&
+          syncedRow.status === "shipped" &&
+          syncedRow.tracking_url === "https://tools.usps.com/go/sync1",
+        "handleFulfillOrder syncs status and tracking_url to D1 immediately (no 59-min ghost order)"
+      );
+      const afterList = await (await handleUnfulfilledOrders(request(AUTH), env, ORIGIN)).json();
+      assert(
+        !afterList.orders.some((o) => o.session_id === "cs_sync_test"),
+        "shipped order vanishes immediately from GET /api/unfulfilled-orders"
+      );
+    }
+
+    // $0 / 100%-gift-card-paid orders have payment_intent = NULL (red-team P0 #3):
+    // allow fulfilling by session_id ONLY when payment_intent IS NULL in D1.
+    {
+      await db
+        .prepare(
+          `INSERT OR REPLACE INTO orders
+             (session_id, email_hash, payment_intent, created, amount_total, currency, status, line_items_json, updated_at)
+           VALUES ('cs_zero_gc_order', 'hash_gc', NULL, 1764200000000, 0, 'usd', 'processing', '[]', 1764200000000)`
+        )
+        .run();
+      const beforeStripe = stripeCalls.length;
+      const zeroRes = await handleFulfillOrder(
+        request(AUTH, {
+          session_id: "cs_zero_gc_order",
+          tracking_url: "https://tools.usps.com/go/gc0",
+          status: "fulfilled"
+        }),
+        env,
+        ORIGIN
+      );
+      assert(
+        zeroRes.status === 200,
+        "$0 order without payment_intent fulfills cleanly by session_id"
+      );
+      assert(stripeCalls.length === beforeStripe, "$0 session_id fallback does not call Stripe");
+      const gcRow = await db
+        .prepare("SELECT status, tracking_url FROM orders WHERE session_id = 'cs_zero_gc_order'")
+        .first();
+      assert(
+        gcRow &&
+          gcRow.status === "fulfilled" &&
+          gcRow.tracking_url === "https://tools.usps.com/go/gc0",
+        "$0 order row updated in D1"
+      );
+
+      // An order that DOES have a payment_intent cannot bypass Stripe via session_id.
+      await db
+        .prepare(
+          `INSERT OR REPLACE INTO orders
+             (session_id, email_hash, payment_intent, created, amount_total, currency, status, line_items_json, updated_at)
+           VALUES ('cs_has_pi_order', 'hash_pi', 'pi_3MustUsePi', 1764200000000, 3000, 'usd', 'processing', '[]', 1764200000000)`
+        )
+        .run();
+      await expectClientError(
+        { session_id: "cs_has_pi_order", status: "shipped" },
+        "session_id fallback refused when order has a real payment_intent"
+      );
+    }
+
     // The id is encoded on its way into the path (a regex-valid id never
     // needs it, but the precedent in stripe.js deleteCoupon is kept).
     stripeCalls = [];
@@ -1482,6 +1567,24 @@ async function main() {
   assert(
     postToGetRoute.status === 405,
     "the router keeps /unfulfilled-orders GET-only (405 on POST)"
+  );
+
+  // Red-team P1 #6: GET /unfulfilled-orders must reject untrusted Origins before
+  // touching the global admin-auth limiter or GitHub.
+  const evilOriginGet = await worker.fetch(
+    new Request("https://yallternativeliving.com/api/unfulfilled-orders", {
+      method: "GET",
+      headers: {
+        Origin: "https://evil.example",
+        Authorization: "Bearer gho_fake0000000000000000000"
+      }
+    }),
+    routerEnv,
+    routerCtx
+  );
+  assert(
+    evilOriginGet.status === 403,
+    "GET /api/unfulfilled-orders rejects untrusted Origin with 403"
   );
 
   const fulfillRouted = await worker.fetch(
