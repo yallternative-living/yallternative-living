@@ -10261,7 +10261,11 @@
         if (tickerContainer) {
           if (timerEl) {
             var livePlace = nextEvt.venue || nextEvt.location || "";
-            timerEl.textContent = livePlace ? nextEvt.name + " \u00b7 " + livePlace : nextEvt.name;
+            var liveText = livePlace ? nextEvt.name + " \u00b7 " + livePlace : nextEvt.name;
+            timerEl.innerHTML =
+              '<a href="/events.html" style="color: inherit; text-decoration: underline;">' +
+              attrEsc(liveText) +
+              "</a>";
           }
           /* The badge next to it is baked into the HTML as "NEXT POP-UP:",
              which reads wrong once the pop-up is the one happening right now.

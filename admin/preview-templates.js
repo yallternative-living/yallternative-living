@@ -110,6 +110,26 @@
     return url;
   }
 
+  function syncPreviewDocumentTheme(props, theme) {
+    try {
+      var doc = (props && props.document) || (typeof document !== "undefined" ? document : null);
+      if (doc && doc.documentElement && typeof doc.documentElement.setAttribute === "function") {
+        doc.documentElement.setAttribute("data-theme", theme === "light" ? "light" : "dark");
+      }
+    } catch (e) {
+      /* ignore cross-document errors */
+    }
+  }
+
+  function sanitizeLinkUrl(rawUrl) {
+    if (typeof rawUrl !== "string") return "";
+    // eslint-disable-next-line no-control-regex
+    var url = rawUrl.replace(/[\x00-\x1f\x7f]/g, "").trim();
+    if (!url || url.startsWith("//")) return "";
+    if (/^https?:\/\//i.test(url) || url.startsWith("/")) return url;
+    return "";
+  }
+
   function renderPreviewToolbar(label, theme, onSelectTheme) {
     return h(
       "div",
@@ -191,6 +211,7 @@
 
       var previewTheme =
         this.state && this.state.previewTheme === "light" ? "light" : "dark";
+      syncPreviewDocumentTheme(this.props, previewTheme);
       var getAsset = this.props && this.props.getAsset;
 
       // 1. Product Images & Gallery
@@ -556,13 +577,15 @@
   });
 
   /**
-   * Renders safe inline emphasis (**bold**, *italic*) as plain React/vDOM
-   * children (zero raw HTML interpolation).
+   * Renders safe inline Markdown (**bold**, boundary-aware *italic*, and
+   * protocol-validated [label](url) links) as pure React/vDOM children so
+   * mid-word asterisks like "Bug Off B*tch" are never corrupted and raw HTML
+   * can never execute.
    */
   function renderInlineMarkdown(text) {
     var nodes = [];
     var str = String(text || "");
-    var re = /(\*\*[^*]+\*\*|\*[^*]+\*)/g;
+    var re = /\[([^\]]+)\]\(([^)\s]+)\)|\*\*([^*\n]+)\*\*|(^|[\s([{'"“‘—–-])\*([^*\s][^*\n]*?[^*\s]|[^*\s])\*(?=$|[\s)\]}'"”’.,!?;:—–-])/g;
     var lastIdx = 0;
     var match;
     var key = 0;
@@ -570,11 +593,30 @@
       if (match.index > lastIdx) {
         nodes.push(str.slice(lastIdx, match.index));
       }
-      var token = match[0];
-      if (token.startsWith("**") && token.endsWith("**")) {
-        nodes.push(h("strong", { key: "b-" + key++ }, token.slice(2, -2)));
-      } else {
-        nodes.push(h("em", { key: "i-" + key++ }, token.slice(1, -1)));
+      if (match[1] !== undefined && match[2] !== undefined) {
+        var safeHref = sanitizeLinkUrl(match[2]);
+        if (safeHref) {
+          nodes.push(
+            h(
+              "a",
+              {
+                key: "a-" + key++,
+                href: safeHref,
+                onClick: function (e) {
+                  e.preventDefault();
+                }
+              },
+              match[1]
+            )
+          );
+        } else {
+          nodes.push(match[1]);
+        }
+      } else if (match[3] !== undefined) {
+        nodes.push(h("strong", { key: "b-" + key++ }, match[3]));
+      } else if (match[5] !== undefined) {
+        if (match[4]) nodes.push(match[4]);
+        nodes.push(h("em", { key: "i-" + key++ }, match[5]));
       }
       lastIdx = re.lastIndex;
     }
@@ -672,6 +714,7 @@
 
       var previewTheme =
         this.state && this.state.previewTheme === "light" ? "light" : "dark";
+      syncPreviewDocumentTheme(this.props, previewTheme);
       var getAsset = this.props && this.props.getAsset;
 
       var title =
@@ -683,7 +726,7 @@
       var readingTime =
         typeof data.readingTime === "string" && data.readingTime.trim()
           ? data.readingTime.trim()
-          : Math.max(1, Math.round(content.trim().split(/\s+/).filter(Boolean).length / 200)) +
+          : Math.max(1, Math.ceil(content.trim().split(/\s+/).filter(Boolean).length / 200)) +
             " min read";
 
       var heroEl = null;

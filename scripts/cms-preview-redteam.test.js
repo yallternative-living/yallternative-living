@@ -461,6 +461,57 @@ runTest("JournalPreview renders safe Markdown blocks, tags, and blocks malicious
   assert.strictEqual(scripts.length, 0, "Raw HTML <script> must never become a script element");
 });
 
+runTest(
+  "JournalPreview parses safe Markdown links, strips javascript: links, and preserves Bug Off B*tch",
+  () => {
+    const inst = new JournalPreview({
+      entry: {
+        data: {
+          title: "Outdoor Notes",
+          content:
+            "Try Bug Off B*tch and another Bug Off B*tch, or [shop here](/shop.html) and [bad](javascript:alert(1))."
+        }
+      }
+    });
+    const vdom = inst.render();
+    const ems = findNodesByType(vdom, "em");
+    assert.strictEqual(
+      ems.length,
+      0,
+      "Mid-word asterisks in 'Bug Off B*tch' must not turn into italics"
+    );
+    const links = findNodesByType(vdom, "a");
+    assert.strictEqual(
+      links.length,
+      1,
+      "Only the safe /shop.html Markdown link should render as <a>"
+    );
+    assert.strictEqual(links[0].props.href, "/shop.html");
+    assert(extractText(vdom).includes("Bug Off B*tch"), "Brand name preserved verbatim");
+    assert(extractText(vdom).includes("bad"), "Unsafe link falls back to plain label text");
+  }
+);
+
+runTest("ProductPreview syncs preview iframe document data-theme on Light/Dark switch", () => {
+  let themeAttr = null;
+  const mockDoc = {
+    documentElement: {
+      setAttribute: (k, v) => {
+        if (k === "data-theme") themeAttr = v;
+      }
+    }
+  };
+  const inst = new ProductPreview({
+    document: mockDoc,
+    entry: { data: { name: "Moon Salve", price: 20 } }
+  });
+  inst.render();
+  assert.strictEqual(themeAttr, "dark");
+  inst.setState({ previewTheme: "light" });
+  inst.render();
+  assert.strictEqual(themeAttr, "light");
+});
+
 console.log(`\nRed-Team Test Summary: ${passed} passed, ${failed} failed.\n`);
 
 if (failed > 0) {

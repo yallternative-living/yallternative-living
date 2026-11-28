@@ -1060,7 +1060,6 @@ singletons:
         label_singular: Event
         required: false
         collapsed: true
-        minimize_collapsed: true
         summary: "{{fields.dateLabel}} — {{fields.name}} ({{fields.location}})"
         hint: "Confirmed dates only — customers may show up in person."
         # Was `description:` on the section, where Sveltia renders it nowhere.
@@ -1172,7 +1171,6 @@ singletons:
         label_singular: Workshop
         required: false
         collapsed: true
-        minimize_collapsed: true
         summary: "{{fields.dateLabel}} — {{fields.name}}"
         hint: "Your own ticketed nights. Fill in a price and the number of spots and people can buy tickets right on the website — no Square link needed."
         comment: "To sell tickets on the site: fill in the name, date, date & time, price and Tickets available, and leave 'Outside ticket link' blank. Save and it's live in a few minutes with a Buy Tickets button. Tickets go through the shop's checkout with no sales tax and no shipping, and the spots count down on their own. Once the date passes it moves to 'Where We've Been'."

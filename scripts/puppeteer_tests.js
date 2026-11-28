@@ -407,6 +407,7 @@ function createStaticServer(port = 8082) {
         const hero = await tickerPage
           .$eval("#heroCountdownTimer", (el) => ({
             text: el.textContent.replace(/\s+/g, " ").trim(),
+            linkHref: el.querySelector("a") ? el.querySelector("a").getAttribute("href") : null,
             days: !!el.querySelector("#yl-countdown-days"),
             hours: !!el.querySelector("#yl-countdown-hours"),
             minutes: !!el.querySelector("#yl-countdown-minutes")
@@ -429,6 +430,9 @@ function createStaticServer(port = 8082) {
         } else {
           if (hero.text !== state.hero) {
             problems.push(`hero read "${hero.text}", expected "${state.hero}"`);
+          }
+          if (state.label === "market open now" && hero.linkHref !== "/events.html") {
+            problems.push(`live event ticker must link to /events.html (got ${hero.linkHref})`);
           }
           for (const unit of ["days", "hours", "minutes"]) {
             if (hero[unit] !== state.spans[unit]) {

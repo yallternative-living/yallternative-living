@@ -48,10 +48,11 @@
      file has been read, which leaves the entry visible. */
   var journalEnabled = null;
 
-  function replaceJargonInText(rawText) {
+  function replaceJargonInText(rawText, options) {
     if (!rawText || typeof rawText !== "string") return rawText;
     var clean = rawText.replace(ISOLATE, "").trim();
     if (!clean) return rawText;
+    var allowNav = !options || options.allowNav !== false;
 
     if (clean === "Edit Slug") {
       return rawText.replace("Edit Slug", "Edit Web Address");
@@ -98,10 +99,10 @@
     if (clean === "Unpublished Entries") {
       return rawText.replace("Unpublished Entries", "Waiting to Go Live");
     }
-    if (clean === "Assets") {
+    if (allowNav && clean === "Assets") {
       return rawText.replace("Assets", "Photos & Media");
     }
-    if (clean === "Contents") {
+    if (allowNav && clean === "Contents") {
       return rawText.replace("Contents", "Shop & Pages");
     }
     return rawText;
@@ -110,24 +111,28 @@
   function renameJargon() {
     if (typeof document === "undefined") return;
     var targets = document.querySelectorAll(
-      'button, [role="menuitem"], [role="button"], dialog, label, header, h2, h3, [id$="-error"], [role="alert"], span.label, span.truncated-text'
+      'button, [role="menuitem"], [role="button"], dialog, label, header, h1, h2, h3, [id$="-error"], [role="alert"], span.label, span.truncated-text'
     );
     for (var i = 0; i < targets.length; i++) {
       var el = targets[i];
+      var isNavChrome = Boolean(
+        el.closest && el.closest('nav, [role="toolbar"], header, h1, h2')
+      );
+      var opts = { allowNav: isNavChrome };
       for (var n = el.firstChild; n; n = n.nextSibling) {
         if (n.nodeType === 3 && n.textContent) {
-          var updated = replaceJargonInText(n.textContent);
+          var updated = replaceJargonInText(n.textContent, opts);
           if (updated !== n.textContent) n.textContent = updated;
         }
       }
       var aria = el.getAttribute("aria-label");
       if (aria) {
-        var updatedAria = replaceJargonInText(aria);
+        var updatedAria = replaceJargonInText(aria, opts);
         if (updatedAria !== aria) el.setAttribute("aria-label", updatedAria);
       }
       var title = el.getAttribute("title");
       if (title) {
-        var updatedTitle = replaceJargonInText(title);
+        var updatedTitle = replaceJargonInText(title, opts);
         if (updatedTitle !== title) el.setAttribute("title", updatedTitle);
       }
     }

@@ -248,6 +248,18 @@ async function run() {
     if (!filterVisible) {
       throw new Error("Expected #fulfillment-filter-bar to appear when 2+ orders are waiting");
     }
+    // Red-team regression: searching raw JSON property keys like "quantity" must NOT match orders!
+    await page.type("#fulfillment-filter", "quantity");
+    const jsonKeyMatches = await page.evaluate(
+      () => Array.from(document.querySelectorAll("#app .card")).filter((c) => !c.hidden).length
+    );
+    if (jsonKeyMatches !== 0) {
+      throw new Error(`Expected 0 matches for raw JSON key "quantity", got ${jsonKeyMatches}`);
+    }
+    await page.$eval("#fulfillment-filter", (el) => {
+      el.value = "";
+      el.dispatchEvent(new Event("input", { bubbles: true }));
+    });
     await page.type("#fulfillment-filter", "giftcard@example.com");
     const filteredCounts = await page.evaluate(() => ({
       visibleCards: Array.from(document.querySelectorAll("#app .card")).filter((c) => !c.hidden)

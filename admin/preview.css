@@ -39,15 +39,28 @@ body {
 }
 
 .cms-preview-wrapper[data-preview-theme="light"] {
-  --ink: #f8f3e9;
-  --ink-2: #ffffff;
-  --ink-3: #f1e9db;
-  --paper: #231d19;
-  --paper-dim: #5c5146;
-  --whiskey: #8a5118;
-  --hide: rgba(35, 29, 25, 0.14);
+  --ink: #faf5ea;
+  --ink-2: #f1e9d8;
+  --ink-3: #ece2cd;
+  --hide: #c4a880;
+  --paper: #221a14;
+  --paper-dim: #5b4d3d;
+  --whiskey: #7f4a13;
+  --whiskey-dim: #7a4816;
+  --rose: #9c2f45;
+  --rose-dim: #7d3140;
+  --rose-text: #9c2f45;
+  --sage: #4f6a45;
+  --sage-strong: #41573a;
+  --error: #a82424;
+  --success: #276030;
+  --focus-ring: #7f4a13;
   --surface: #ffffff;
   --card-bg: #ffffff;
+}
+
+.cms-preview-wrapper[data-preview-theme="light"] .stock-badge.low-stock {
+  color: var(--whiskey-dim);
 }
 
 .cms-preview-toolbar {
@@ -252,4 +265,11 @@ body {
 
 .cms-journal-body li {
   margin-bottom: 0.35em;
+}
+
+.cms-journal-body a {
+  color: var(--whiskey);
+  text-decoration: underline;
+  cursor: default;
+  pointer-events: none;
 }

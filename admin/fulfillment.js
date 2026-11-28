@@ -1,4 +1,4 @@
-/* eslint-env browser */
+/* eslint-env browser, es6 */
 /**
  * @fileoverview Integrated Orders & Fulfillment workspace inside /admin/
  * (admin/index.html), plus compatibility redirect for the legacy
@@ -522,6 +522,50 @@
       .join("");
   }
 
+  function orderSearchText(order, emailText, shortId, sessionId) {
+    var parts = [emailText, shortId, sessionId];
+    try {
+      var items = JSON.parse(order.line_items_json || "[]");
+      if (Array.isArray(items)) {
+        for (var i = 0; i < items.length; i++) {
+          var item = items[i];
+          if (item && item.name) parts.push(String(item.name));
+          if (item && item.variant) parts.push(String(item.variant));
+        }
+      }
+    } catch (e) {
+      /* ignore malformed item JSON */
+    }
+    return parts.join(" ");
+  }
+
+  function copyTextToClipboard(text) {
+    if (navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
+      return navigator.clipboard.writeText(text).then(
+        function () {
+          return true;
+        },
+        function () {
+          return false;
+        }
+      );
+    }
+    try {
+      var ta = document.createElement("textarea");
+      ta.value = text;
+      ta.setAttribute("readonly", "");
+      ta.style.position = "fixed";
+      ta.style.opacity = "0";
+      document.body.appendChild(ta);
+      ta.select();
+      var copied = Boolean(document.execCommand && document.execCommand("copy"));
+      ta.remove();
+      return Promise.resolve(copied);
+    } catch (e) {
+      return Promise.resolve(false);
+    }
+  }
+
   function renderOrder(order) {
     var date = formatOrderDate(order.created);
     var amountFormatted = formatOrderAmount(order.amount_total, order.currency);
@@ -532,10 +576,7 @@
 
     var card = document.createElement("div");
     card.className = "card";
-    card.setAttribute(
-      "data-search",
-      [emailText, shortId, sessionId, String(order.line_items_json || "")].join(" ")
-    );
+    card.setAttribute("data-search", orderSearchText(order, emailText, shortId, sessionId));
     card.innerHTML =
       '<div class="card-header">' +
       '<div class="order-customer"><strong>' +
@@ -571,20 +612,16 @@
 
     var copyBtn = card.querySelector(".btn-copy-email");
     if (copyBtn && canCopyEmail) {
+      var copyResetTimer = null;
       copyBtn.addEventListener("click", function () {
-        var done = function () {
-          copyBtn.textContent = "Copied!";
-          setTimeout(function () {
+        if (copyResetTimer) clearTimeout(copyResetTimer);
+        copyTextToClipboard(emailText).then(function (ok) {
+          copyBtn.textContent = ok ? "Copied!" : "Copy failed";
+          copyResetTimer = setTimeout(function () {
+            copyResetTimer = null;
             copyBtn.textContent = "Copy";
-          }, 1600);
-        };
-        if (navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
-          navigator.clipboard.writeText(emailText).then(done, function () {
-            copyBtn.textContent = "Copy failed";
-          });
-        } else {
-          done();
-        }
+          }, 2000);
+        });
       });
     }
 
@@ -779,6 +816,7 @@
     lastObservedToken = currentToken;
     if (!currentToken) {
       abortActiveFetch();
+      lastLoadedAt = null;
       updateCountUI(null, false);
       setLiveMessage("");
       if (isOpen) {

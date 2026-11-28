@@ -169,6 +169,18 @@ assert.strictEqual(
 );
 
 assert.strictEqual(
+  replaceJargonInText("Contents", { allowNav: false }),
+  "Contents",
+  "Contents must stay untouched outside top-level navigation/headers"
+);
+
+assert.strictEqual(
+  replaceJargonInText("Assets", { allowNav: false }),
+  "Assets",
+  "Assets must stay untouched outside top-level navigation/headers"
+);
+
+assert.strictEqual(
   replaceJargonInText("Normal Text Without Jargon"),
   "Normal Text Without Jargon",
   "Unrelated text must remain untouched"
@@ -220,6 +232,13 @@ assert.strictEqual(
   siteObject && siteObject.collapsed,
   true,
   "content.site must be collapsed by default so Site Settings opens as a scannable table of contents"
+);
+const eventsSingleton = config.singletons.find((s) => s && s.name === "events");
+const upcomingList = eventsSingleton && eventsSingleton.fields.find((f) => f.name === "upcoming");
+assert.strictEqual(
+  upcomingList && upcomingList.minimize_collapsed,
+  undefined,
+  "events.upcoming must not collapse the entire list with minimize_collapsed so upcoming dates stay visible at a glance"
 );
 
 console.log("✓ admin/config.yml is clean of ingredientsLabel and Etsy hint");
