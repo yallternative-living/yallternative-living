@@ -7,15 +7,71 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="robots" content="noindex" />
-    <title>Y'allternative Living | Content Management System</title>
+    <title>Y'allternative Living | Admin &amp; Fulfillment</title>
     <link rel="icon" href="/favicon.ico" type="image/x-icon" />
-    <!-- Same-origin (CSP style-src 'self'). Not a Decap-era stylesheet: it
-         only makes Sveltia's collapsed-object rows look like the buttons
-         they already are. See the file's own comment. -->
+    <!-- Same-origin (CSP style-src 'self'). Styles the collapsed-object
+         affordance and the integrated Orders & Fulfillment workspace. -->
     <link rel="stylesheet" href="admin.css" />
   </head>
   <body>
-    <a href="fulfillment.html" class="fulfillment-link">Fulfillment Dashboard</a>
+    <button
+      type="button"
+      id="fulfillment-toggle"
+      class="fulfillment-link"
+      aria-haspopup="dialog"
+      aria-controls="fulfillment-workspace"
+      aria-expanded="false"
+    >
+      <span class="fulfillment-link__label">Orders &amp; Fulfillment</span>
+      <span class="fulfillment-link__badge" id="fulfillment-badge" hidden>0</span>
+    </button>
+
+    <div
+      id="fulfillment-workspace"
+      class="fulfillment-workspace"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="fulfillment-workspace-title"
+      hidden
+    >
+      <div class="fulfillment-workspace__backdrop" data-fulfillment-close></div>
+      <div class="fulfillment-workspace__panel">
+        <header class="fulfillment-workspace__header">
+          <div class="fulfillment-workspace__title-group">
+            <h1 id="fulfillment-workspace-title">Orders &amp; Fulfillment</h1>
+            <p id="fulfillment-workspace-summary" class="fulfillment-workspace__summary"></p>
+          </div>
+          <div class="fulfillment-workspace__actions">
+            <button
+              type="button"
+              id="fulfillment-refresh"
+              class="fulfillment-btn fulfillment-btn--ghost"
+            >
+              Refresh
+            </button>
+            <button
+              type="button"
+              id="fulfillment-close"
+              class="fulfillment-btn fulfillment-btn--ghost"
+              data-fulfillment-close
+            >
+              &larr; Back to CMS
+            </button>
+          </div>
+        </header>
+        <div
+          id="fulfillment-status-live"
+          class="fulfillment-status-live"
+          role="status"
+          aria-live="polite"
+          hidden
+        ></div>
+        <div class="fulfillment-workspace__body" id="app">
+          <div class="empty-state">Loading unfulfilled orders...</div>
+        </div>
+      </div>
+    </div>
+
     <!-- Exact snippet from sveltiacms.app/en/docs/start -- deliberately no
          stylesheet <link> (Sveltia bundles its own CSS; a stray stylesheet
          link is a common copy-paste mistake from older Netlify/Decap CMS
@@ -51,5 +107,8 @@
          renames Sveltia's hardcoded "Files" wording to the section's own
          label. Safe to remove; the stock UI just says "Files" again. -->
     <script src="cms-labels.js" defer></script>
+    <!-- Integrated Orders & Fulfillment workspace (reuses Sveltia's GitHub
+         sign-in, zero separate login, same-origin CSP script-src 'self'). -->
+    <script src="fulfillment.js" defer></script>
   </body>
 </html>

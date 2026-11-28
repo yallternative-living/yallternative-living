@@ -199,7 +199,7 @@
    */
   function resolveCmsViewState(hash) {
     var h = typeof hash === "string" ? hash.trim() : "";
-    if (!h || h === "#" || h === "#/" || /^#\/collections\/?$/.test(h)) {
+    if (!h || h === "#" || h === "#/" || h === "#fulfillment" || /^#\/collections\/?$/.test(h)) {
       return "home";
     }
     if (/^#\/collections\/[\w-]+\/?$/.test(h)) {

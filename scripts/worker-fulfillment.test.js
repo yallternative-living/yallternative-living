@@ -1333,13 +1333,30 @@ async function main() {
   }
 
   /* ------------------------------------------------ the dashboard page vs the /admin/* CSP */
+  const adminHtml = fs.readFileSync(path.join(ROOT, "admin", "index.html"), "utf8");
   const html = fs.readFileSync(path.join(ROOT, "admin", "fulfillment.html"), "utf8");
   const pageScript = fs.readFileSync(path.join(ROOT, "admin", "fulfillment.js"), "utf8");
   const headers = fs.readFileSync(path.join(ROOT, "_headers"), "utf8");
 
   assert(
-    html.length > 0 && pageScript.length > 0,
-    "admin/fulfillment.html and admin/fulfillment.js exist"
+    adminHtml.length > 0 && html.length > 0 && pageScript.length > 0,
+    "admin/index.html, admin/fulfillment.html and admin/fulfillment.js exist"
+  );
+  const adminInlineScripts =
+    adminHtml.match(/<script(?![^>]*\bsrc=)[^>]*>[\s\S]*?<\/script>/gi) || [];
+  assert(
+    adminInlineScripts.length === 0,
+    "admin/index.html has no inline <script> body (the /admin/* CSP would block it)"
+  );
+  assert(
+    /<script\s+src="fulfillment\.js"\s+defer><\/script>/.test(adminHtml) &&
+      /id="fulfillment-workspace"/.test(adminHtml) &&
+      /id="fulfillment-toggle"/.test(adminHtml),
+    "admin/index.html integrates the Orders & Fulfillment workspace and loads fulfillment.js"
+  );
+  assert(
+    !/<[^>]*\son[a-z]+\s*=/i.test(adminHtml) && !/sessionStorage|localStorage/.test(adminHtml),
+    "admin/index.html has no inline on*= handlers and never touches web storage"
   );
   const inlineScripts = html.match(/<script(?![^>]*\bsrc=)[^>]*>[\s\S]*?<\/script>/gi) || [];
   assert(
@@ -1349,6 +1366,12 @@ async function main() {
   assert(
     /<script\s+src="fulfillment\.js"\s+defer><\/script>/.test(html),
     "fulfillment.html loads fulfillment.js"
+  );
+  assert(
+    /data-fulfillment-redirect="true"/.test(html) &&
+      /href="\/admin\/\?panel=fulfillment"/.test(html) &&
+      !/http-equiv=["']refresh["']/i.test(html),
+    "fulfillment.html redirects into unified /admin/?panel=fulfillment without meta-refresh"
   );
   assert(
     !/<[^>]*\son[a-z]+\s*=/i.test(html),

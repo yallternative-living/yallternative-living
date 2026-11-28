@@ -1,5 +1,7 @@
 /* Small, same-origin stylesheet for /admin (allowed by the admin CSP's
-   style-src 'self'). It does not restyle Sveltia -- it fixes one affordance.
+   style-src 'self'). It does not restyle Sveltia -- it fixes the collapsed
+   object affordance and styles the integrated Orders & Fulfillment workspace
+   using Sveltia's own Light/Dark theme tokens (--sui-*).
 
    Sveltia draws a collapsed object as a full-width row whose only content is
    a 24px chevron: <button aria-label="Expand" aria-expanded="false">. The
@@ -85,7 +87,7 @@ button[data-label*="Sign In with"]:focus-visible {
   color: var(--sui-button-primary-foreground-color-focus, var(--sui-primary-accent-color-inverted, #fff)) !important;
 }
 
-/* Keep the Fulfillment Dashboard shortcut anchored in the bottom-left corner
+/* Keep the Orders & Fulfillment trigger anchored in the bottom-left corner
    of the viewport so it never overlaps Sveltia's top-right Save / Publish
    toolbar buttons. Styled in warm brand tones rather than stock blue. */
 .fulfillment-link {
@@ -93,32 +95,433 @@ button[data-label*="Sign In with"]:focus-visible {
   bottom: 14px;
   left: 14px;
   z-index: 10000;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
   background: #231d19;
   color: #f4ece1;
-  border: 1px solid rgba(214, 155, 92, 0.45);
-  padding: 7px 14px;
+  border: 1px solid rgba(214, 155, 92, 0.55);
+  padding: 8px 14px;
+  min-height: 38px;
   border-radius: 999px;
   text-decoration: none;
-  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-  font-size: 12.5px;
+  font-family: var(--sui-font-family-default, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif);
+  font-size: 13px;
   font-weight: 600;
-  letter-spacing: 0.02em;
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.35);
+  letter-spacing: 0.015em;
+  cursor: pointer;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.35);
   transition: background-color 0.15s ease, border-color 0.15s ease, transform 0.15s ease;
+}
+
+html[data-theme="light"] .fulfillment-link {
+  background: #2b211b;
+  color: #fbf7f0;
+  border-color: #8f5c2c;
+  box-shadow: 0 4px 14px rgba(35, 29, 25, 0.22);
 }
 
 .fulfillment-link:hover,
 .fulfillment-link:focus-visible {
-  background: #2f2620;
+  background: #352922;
   border-color: #d69b5c;
   color: #ffffff;
   transform: translateY(-1px);
+  outline: 2px solid #d69b5c;
+  outline-offset: 2px;
+}
+
+.fulfillment-link__badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: #d69b5c;
+  color: #1c1612;
+  font-size: 11.5px;
+  font-weight: 700;
+  line-height: 1;
+}
+
+.fulfillment-link__badge[hidden] {
+  display: none !important;
 }
 
 /* Hide the floating shortcut inside entry editors (where the sidebar is hidden
    and form inputs span the left edge) so it never covers fields or help text. */
 .fulfillment-link[data-cms-view="editor"] {
   display: none !important;
+}
+
+/* ==========================================================================
+   Integrated Orders & Fulfillment Workspace (synced to Sveltia Light & Dark)
+   ========================================================================== */
+
+.fulfillment-workspace {
+  --fw-bg: var(--sui-primary-background-color, #171a1d);
+  --fw-surface: var(--sui-secondary-background-color, #202429);
+  --fw-surface-alt: var(--sui-tertiary-background-color, #272c33);
+  --fw-ink: var(--sui-primary-foreground-color, #e9e4dc);
+  --fw-muted: var(--sui-secondary-foreground-color, #a7b0ba);
+  --fw-border: var(--sui-control-border-color, #384049);
+  --fw-accent: #7a263a;
+  --fw-accent-hover: #943148;
+  --fw-accent-ink: #ffffff;
+  --fw-badge-bg: rgba(214, 155, 92, 0.16);
+  --fw-badge-ink: #e4b179;
+  --fw-error-bg: var(--sui-error-background-color, #4a1c1c);
+  --fw-error-ink: var(--sui-error-foreground-color, #ffadad);
+  --fw-success-bg: #193826;
+  --fw-success-ink: #a6e3be;
+
+  position: fixed;
+  inset: 0;
+  z-index: 10050;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  box-sizing: border-box;
+  font-family: var(--sui-font-family-default, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif);
+  color: var(--fw-ink);
+}
+
+html[data-theme="light"] .fulfillment-workspace {
+  --fw-bg: var(--sui-primary-background-color, #f6f3ee);
+  --fw-surface: var(--sui-secondary-background-color, #ffffff);
+  --fw-surface-alt: var(--sui-tertiary-background-color, #f3efe8);
+  --fw-ink: var(--sui-primary-foreground-color, #231d19);
+  --fw-muted: var(--sui-secondary-foreground-color, #5c534a);
+  --fw-border: var(--sui-control-border-color, #d8cfc2);
+  --fw-accent: #7a263a;
+  --fw-accent-hover: #5e1c2c;
+  --fw-accent-ink: #ffffff;
+  --fw-badge-bg: #f3e4d0;
+  --fw-badge-ink: #6d3f12;
+  --fw-error-bg: #fee4e2;
+  --fw-error-ink: #b42318;
+  --fw-success-bg: #e3f5ea;
+  --fw-success-ink: #135d34;
+}
+
+.fulfillment-workspace[hidden] {
+  display: none !important;
+}
+
+.fulfillment-workspace__backdrop {
+  position: absolute;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.58);
+  backdrop-filter: blur(4px);
+}
+
+.fulfillment-workspace__panel {
+  position: relative;
+  z-index: 1;
+  width: 100%;
+  max-width: 920px;
+  height: min(88vh, 840px);
+  background: var(--fw-bg);
+  border: 1px solid var(--fw-border);
+  border-radius: 12px;
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.45);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.fulfillment-workspace__header {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 16px;
+  align-items: center;
+  justify-content: space-between;
+  padding: 16px 20px;
+  background: var(--fw-surface);
+  border-bottom: 1px solid var(--fw-border);
+  flex-shrink: 0;
+}
+
+.fulfillment-workspace__title-group {
+  min-inline-size: 0;
+}
+
+.fulfillment-workspace__title-group h1 {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 700;
+  color: var(--fw-ink);
+  line-height: 1.25;
+}
+
+.fulfillment-workspace__summary {
+  margin: 3px 0 0;
+  font-size: 13px;
+  color: var(--fw-muted);
+}
+
+.fulfillment-workspace__summary:empty {
+  display: none;
+}
+
+.fulfillment-workspace__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+
+.fulfillment-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 36px;
+  padding: 6px 14px;
+  border-radius: 6px;
+  font-family: inherit;
+  font-size: 13.5px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  border: 1px solid transparent;
+  transition: background-color 0.15s ease, border-color 0.15s ease, opacity 0.15s ease;
+}
+
+.fulfillment-btn--ghost {
+  background: var(--fw-surface-alt);
+  color: var(--fw-ink);
+  border-color: var(--fw-border);
+}
+
+.fulfillment-btn--ghost:hover,
+.fulfillment-btn--ghost:focus-visible {
+  border-color: #d69b5c;
+  outline: 2px solid #d69b5c;
+  outline-offset: 1px;
+}
+
+.fulfillment-btn--primary {
+  background: var(--fw-accent);
+  color: var(--fw-accent-ink);
+  border-color: var(--fw-accent);
+}
+
+.fulfillment-btn--primary:hover:not(:disabled),
+.fulfillment-btn--primary:focus-visible:not(:disabled) {
+  background: var(--fw-accent-hover);
+  border-color: var(--fw-accent-hover);
+  outline: 2px solid #d69b5c;
+  outline-offset: 1px;
+}
+
+.fulfillment-btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.fulfillment-status-live {
+  margin: 12px 20px 0;
+  padding: 10px 14px;
+  border-radius: 8px;
+  background: var(--fw-success-bg);
+  color: var(--fw-success-ink);
+  font-size: 13.5px;
+  font-weight: 500;
+  flex-shrink: 0;
+}
+
+.fulfillment-status-live[hidden] {
+  display: none !important;
+}
+
+.fulfillment-workspace__body {
+  flex: 1;
+  overflow-y: auto;
+  padding: 18px 20px 24px;
+}
+
+.fulfillment-workspace .card {
+  background: var(--fw-surface);
+  border: 1px solid var(--fw-border);
+  border-radius: 10px;
+  margin-bottom: 14px;
+  overflow: hidden;
+  transition: opacity 0.25s ease;
+}
+
+.fulfillment-workspace .card:last-child {
+  margin-bottom: 0;
+}
+
+.fulfillment-workspace .card-header {
+  background: var(--fw-surface-alt);
+  padding: 12px 16px;
+  border-bottom: 1px solid var(--fw-border);
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.fulfillment-workspace .card-header > * {
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+}
+
+.fulfillment-workspace .order-date {
+  color: var(--fw-muted);
+  font-size: 13px;
+  white-space: nowrap;
+}
+
+.fulfillment-workspace .card-body {
+  padding: 14px 16px;
+}
+
+.fulfillment-workspace .items-list {
+  list-style: none;
+  margin: 0 0 14px;
+  padding: 0;
+}
+
+.fulfillment-workspace .items-list li {
+  padding: 7px 0;
+  border-bottom: 1px solid var(--fw-border);
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 12px;
+}
+
+.fulfillment-workspace .items-list li:last-child {
+  border-bottom: none;
+}
+
+.fulfillment-workspace .item-name {
+  font-weight: 500;
+  color: var(--fw-ink);
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+}
+
+.fulfillment-workspace .item-qty {
+  color: var(--fw-badge-ink);
+  background: var(--fw-badge-bg);
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 12.5px;
+  font-weight: 600;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.fulfillment-workspace .fulfillment-form {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  background: var(--fw-surface-alt);
+  padding: 12px;
+  border-radius: 8px;
+  border: 1px solid var(--fw-border);
+  align-items: center;
+}
+
+.fulfillment-workspace .fulfillment-form input,
+.fulfillment-workspace .fulfillment-form select {
+  min-inline-size: 0;
+  box-sizing: border-box;
+  min-height: 40px;
+  padding: 7px 11px;
+  border: 1px solid var(--fw-border);
+  border-radius: 6px;
+  font-family: inherit;
+  font-size: 14px;
+  background: var(--fw-surface);
+  color: var(--fw-ink);
+}
+
+.fulfillment-workspace .fulfillment-form input {
+  flex: 1 1 220px;
+}
+
+.fulfillment-workspace .fulfillment-form select {
+  flex: 0 0 auto;
+}
+
+.fulfillment-workspace .fulfillment-form button {
+  min-height: 40px;
+  padding: 8px 16px;
+  flex-shrink: 0;
+}
+
+.fulfillment-workspace .card-error {
+  margin: 10px 0 0;
+  padding: 9px 12px;
+  border-radius: 6px;
+  background: var(--fw-error-bg);
+  color: var(--fw-error-ink);
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.fulfillment-workspace .empty-state {
+  text-align: center;
+  padding: 48px 16px;
+  color: var(--fw-muted);
+}
+
+.fulfillment-workspace .empty-state h3 {
+  margin: 0 0 8px;
+  font-size: 17px;
+  color: var(--fw-ink);
+}
+
+.fulfillment-workspace .empty-state p {
+  margin: 0 0 12px;
+  line-height: 1.5;
+}
+
+.fulfillment-workspace .empty-state__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  justify-content: center;
+  margin-top: 16px;
+}
+
+.fulfillment-workspace .error-msg {
+  color: var(--fw-error-ink);
+  background: var(--fw-error-bg);
+  padding: 14px 16px;
+  border-radius: 8px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.fulfillment-workspace .btn-retry {
+  background: var(--fw-surface);
+  color: var(--fw-ink);
+  border: 1px solid var(--fw-border);
+  padding: 6px 12px;
+  min-height: 36px;
+  border-radius: 6px;
+  cursor: pointer;
+  font-family: inherit;
+  font-size: 13.5px;
+  font-weight: 600;
+}
+
+.fulfillment-workspace .btn-retry:hover,
+.fulfillment-workspace .btn-retry:focus-visible {
+  border-color: #d69b5c;
 }
 
 @media (max-width: 768px) {
@@ -135,4 +538,36 @@ button[data-label*="Sign In with"]:focus-visible {
   }
 }
 
+@media (max-width: 600px) {
+  .fulfillment-workspace {
+    padding: 0;
+  }
 
+  .fulfillment-workspace__panel {
+    height: 100dvh;
+    max-width: none;
+    border-radius: 0;
+    border: none;
+  }
+
+  .fulfillment-workspace__header {
+    padding: 12px 14px;
+  }
+
+  .fulfillment-workspace__body {
+    padding: 14px;
+  }
+
+  .fulfillment-workspace .fulfillment-form {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .fulfillment-workspace .fulfillment-form input,
+  .fulfillment-workspace .fulfillment-form select,
+  .fulfillment-workspace .fulfillment-form button {
+    flex: 0 0 auto;
+    width: 100%;
+    min-height: 44px;
+  }
+}

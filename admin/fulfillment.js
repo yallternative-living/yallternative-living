@@ -1,23 +1,26 @@
 /* eslint-env browser */
 /**
- * @fileoverview The fulfilment dashboard (admin/fulfillment.html): list the
- * orders still waiting to ship and push a tracking link + shipped status to
- * Stripe through the Worker (workers/routes/fulfillment.js).
+ * @fileoverview Integrated Orders & Fulfillment workspace inside /admin/
+ * (admin/index.html), plus compatibility redirect for the legacy
+ * /admin/fulfillment.html bookmark.
+ *
+ * Lists unfulfilled orders waiting to ship and pushes a tracking link +
+ * fulfillment status to Stripe through the Worker (workers/routes/fulfillment.js).
  *
  * This lives in its own file, not an inline <script>, because the /admin/*
- * Content-Security-Policy (_headers, netlify.toml) is `script-src 'self'
- * https://unpkg.com` with no hash or 'unsafe-inline': an inline script is
- * blocked outright in production, and so is any inline on-click attribute. Every
- * handler here is attached with addEventListener for the same reason.
+ * Content-Security-Policy (_headers, netlify.toml) allows `script-src 'self'`
+ * with no hash or 'unsafe-inline': an inline script is blocked outright in
+ * production, and so is any inline on-click attribute. Every handler here is
+ * attached with addEventListener for the same reason.
  *
  * AUTH IS THE CMS SIGN-IN -- THERE IS NO DASHBOARD PASSWORD ANY MORE. The
  * shared password was deleted outright on 2026-09-16 (no fallback: a fallback
- * password would keep exactly the weakness being removed). Instead this page
- * reuses the GitHub token Sveltia CMS already stored when the owner signed in
- * at /admin/, and the Worker verifies that token with GitHub and requires push
- * access to the shop repository before it answers. See readGitHubToken() for
- * where the token comes from. Nothing on this page ever WRITES to storage; that
- * one read is the only storage access here.
+ * password would keep exactly the weakness being removed). Instead this
+ * workspace reuses the GitHub token Sveltia CMS already stored when the owner
+ * signed in at /admin/, and the Worker verifies that token with GitHub and
+ * requires push access to the shop repository before it answers. See
+ * readGitHubToken() for where the token comes from. Nothing in this file ever
+ * WRITES to storage; that one read is the only storage access here.
  *
  * Every request goes to same-origin /api/* only, so the /admin/* CSP needs no
  * connect-src change.
@@ -29,13 +32,29 @@
 (function () {
   "use strict";
 
+  // Legacy /admin/fulfillment.html bookmark shim: bounce straight into the
+  // unified /admin/ dashboard with Orders & Fulfillment already open.
+  if (document.body && document.body.getAttribute("data-fulfillment-redirect") === "true") {
+    window.location.replace("/admin/?panel=fulfillment");
+    return;
+  }
+
   var container = document.getElementById("app");
   if (!container) return;
+
+  var workspace = document.getElementById("fulfillment-workspace");
+  var toggleBtn = document.getElementById("fulfillment-toggle");
+  var badgeEl = document.getElementById("fulfillment-badge");
+  var summaryEl = document.getElementById("fulfillment-workspace-summary");
+  var refreshBtn = document.getElementById("fulfillment-refresh");
+  var closeBtn = document.getElementById("fulfillment-close");
+  var liveEl = document.getElementById("fulfillment-status-live");
 
   /** Where Sveltia CMS keeps the signed-in user. See readGitHubToken(). */
   var USER_STORAGE_KEY = "sveltia-cms.user";
 
-  var SIGN_IN_LINK = '<a href="/admin/">Sign in to the CMS</a>';
+  var SIGN_IN_LINK =
+    '<a href="/admin/" class="fulfillment-btn fulfillment-btn--primary" data-fulfillment-close>Go to CMS Sign-In</a>';
 
   var LOADING_STATE = '<div class="empty-state">Loading unfulfilled orders...</div>';
 
@@ -46,15 +65,15 @@
   // Plain-English copy: a shop owner reads this page, not a developer. The
   // Worker's own {error} text is developer-facing, so these replace it for the
   // statuses we understand (401 / 403 / 429).
-  var SIGNED_OUT_HEADING = "You are signed out";
+  var SIGNED_OUT_HEADING = "Sign in to view orders";
   var SIGNED_OUT_TEXT =
-    "This dashboard uses the same GitHub sign-in as the CMS. " +
-    "Sign in there, then come back to this page.";
+    "Orders & Fulfillment uses the same GitHub sign-in as the CMS. " +
+    "Sign in at /admin/, then open this panel or click Check again.";
 
   var EXPIRED_HEADING = "Your sign-in has expired";
   var EXPIRED_TEXT =
     "Your GitHub sign-in has expired or you have been signed out. " +
-    "Sign in to the CMS again, then come back to this page.";
+    "Sign in to the CMS again, then come back to this panel.";
 
   var NO_ACCESS_HEADING = "This account cannot manage orders";
   var NO_ACCESS_TEXT =
@@ -65,8 +84,16 @@
 
   var GENERIC_TEXT = "Something went wrong. Please try again.";
 
-  /** Alerts cannot hold a link, so the address is spelled out instead. */
-  var CMS_ADDRESS_HINT = " The CMS sign-in is at /admin/ on this site.";
+  var STATUS_LABELS = {
+    shipped: "Mark Shipped",
+    delivered: "Mark Delivered",
+    fulfilled: "Mark Fulfilled"
+  };
+
+  var isOpen = false;
+  var pendingCount = null;
+  var lastObservedToken = null;
+  var isLoading = false;
 
   function escapeHtml(str) {
     return String(str)
@@ -83,9 +110,7 @@
    * Sveltia keeps the signed-in user in localStorage under the key
    * "sveltia-cms.user", as JSON: {backendName, id, name, login, email,
    * avatarURL, profileURL, bot, token}. The GitHub token is a bare string at
-   * the top level (`.token`, a gho_... value). localStorage is origin-scoped
-   * and not path-scoped, so /admin/fulfillment.html reads what
-   * /admin/index.html wrote.
+   * the top level (`.token`, a gho_... value).
    *
    * The quirk that shapes the check below: signing OUT does not remove the key,
    * it overwrites it with the literal `{}`. That parses perfectly well and
@@ -117,8 +142,8 @@
 
   /**
    * Builds the request headers. The token is read at CALL time, not once at
-   * load time, so signing in from another tab is picked up by the next action
-   * here without reloading this page.
+   * load time, so signing in from another tab or Sveltia's login screen is
+   * picked up immediately without reloading.
    */
   function getAuthHeaders(extra) {
     var token = readGitHubToken();
@@ -131,32 +156,120 @@
     return headers;
   }
 
+  function updateCountUI(count) {
+    pendingCount = typeof count === "number" && count >= 0 ? count : null;
+    if (badgeEl) {
+      if (pendingCount && pendingCount > 0) {
+        badgeEl.textContent = String(pendingCount);
+        badgeEl.hidden = false;
+      } else {
+        badgeEl.textContent = "0";
+        badgeEl.hidden = true;
+      }
+    }
+    if (summaryEl) {
+      if (pendingCount === null) {
+        summaryEl.textContent = "";
+      } else if (pendingCount === 0) {
+        summaryEl.textContent = "All caught up — 0 orders waiting to ship";
+      } else if (pendingCount === 1) {
+        summaryEl.textContent = "1 order waiting to ship";
+      } else {
+        summaryEl.textContent = pendingCount + " orders waiting to ship";
+      }
+    }
+  }
+
+  function setLiveMessage(message) {
+    if (!liveEl) return;
+    if (!message) {
+      liveEl.textContent = "";
+      liveEl.hidden = true;
+      return;
+    }
+    liveEl.textContent = message;
+    liveEl.hidden = false;
+  }
+
+  function syncUrlParam(open) {
+    if (typeof history === "undefined" || !history.replaceState) return;
+    try {
+      var url = new URL(window.location.href);
+      if (open) {
+        url.searchParams.set("panel", "fulfillment");
+      } else {
+        url.searchParams.delete("panel");
+      }
+      // Preserve Sveltia's hash route untouched (see cms-labels.js).
+      history.replaceState(null, "", url.pathname + url.search + url.hash);
+    } catch (e) {
+      /* ignore URL errors in non-standard environments */
+    }
+  }
+
+  function openWorkspace() {
+    if (!workspace) return;
+    isOpen = true;
+    workspace.hidden = false;
+    if (toggleBtn) toggleBtn.setAttribute("aria-expanded", "true");
+    syncUrlParam(true);
+    setLiveMessage("");
+    start();
+    if (closeBtn) closeBtn.focus();
+  }
+
+  function closeWorkspace() {
+    if (!workspace || !isOpen) return;
+    isOpen = false;
+    workspace.hidden = true;
+    if (toggleBtn) {
+      toggleBtn.setAttribute("aria-expanded", "false");
+      toggleBtn.focus();
+    }
+    syncUrlParam(false);
+  }
+
   function wireRetry(handler) {
     var retry = document.getElementById("retry-btn");
     if (retry) retry.addEventListener("click", handler);
   }
 
+  function wireCloseLinks(root) {
+    if (!root || !workspace) return;
+    var closers = root.querySelectorAll("[data-fulfillment-close]");
+    for (var i = 0; i < closers.length; i++) {
+      closers[i].addEventListener("click", function (event) {
+        event.preventDefault();
+        closeWorkspace();
+      });
+    }
+  }
+
   /**
-   * The signed-out / wrong-account state: an explanation, the CMS sign-in link
-   * and a button that re-runs the load once she has signed in.
+   * The signed-out / wrong-account state: an explanation, a way back to the
+   * CMS sign-in right underneath, and a button that re-runs the load once
+   * signed in.
    */
   function showSignInNeeded(heading, message) {
+    updateCountUI(null);
     container.innerHTML =
       '<div class="empty-state"><h3>' +
       escapeHtml(heading) +
       "</h3><p>" +
       escapeHtml(message) +
-      "</p><p>" +
+      '</p><div class="empty-state__actions">' +
       SIGN_IN_LINK +
-      '</p><p><button type="button" id="retry-btn" class="btn-retry">Check again</button></p></div>';
+      '<button type="button" id="retry-btn" class="btn-retry">Check again</button>' +
+      "</div></div>";
     wireRetry(start);
+    wireCloseLinks(container);
   }
 
   function showError(message) {
     container.innerHTML =
-      '<div class="error-msg">Error: ' +
+      '<div class="error-msg"><span>Error: ' +
       escapeHtml(message) +
-      ' <button type="button" id="retry-btn" class="btn-retry">Retry</button></div>';
+      '</span><button type="button" id="retry-btn" class="btn-retry">Retry</button></div>';
     wireRetry(start);
   }
 
@@ -179,9 +292,7 @@
   /**
    * Renders whatever went wrong. 401 (no/expired/rejected token) and 403 (valid
    * token, but no push access to the shop repo) get the sign-in state; 429 and
-   * everything else (503 included) get the error box with Retry. Every branch
-   * paints something -- leaving "Loading unfulfilled orders..." on screen for
-   * ever would be the bug.
+   * everything else (503 included) get the error box with Retry.
    */
   function showFailure(err) {
     var status = err && err.status;
@@ -196,11 +307,11 @@
     }
   }
 
-  /** The same mapping, worded for the alert a failed "Mark Shipped" raises. */
+  /** The same mapping, worded for inline per-card feedback on "Mark Shipped". */
   function failureMessage(err) {
     var status = err && err.status;
-    if (status === 401) return EXPIRED_TEXT + CMS_ADDRESS_HINT;
-    if (status === 403) return NO_ACCESS_TEXT + CMS_ADDRESS_HINT;
+    if (status === 401) return EXPIRED_TEXT;
+    if (status === 403) return NO_ACCESS_TEXT;
     if (status === 429) return BUSY_TEXT;
     return err && err.message ? err.message : GENERIC_TEXT;
   }
@@ -262,23 +373,45 @@
       itemsHtml(order) +
       "</ul>" +
       '<form class="fulfillment-form">' +
-      '<input type="url" name="tracking" maxlength="500" placeholder="Tracking URL (optional)" />' +
-      '<button type="submit">Mark Shipped</button>' +
+      '<input type="url" name="tracking" maxlength="500" aria-label="Tracking URL (optional)" placeholder="Tracking URL (optional)" />' +
+      '<select name="status" aria-label="Fulfillment status">' +
+      '<option value="shipped" selected>Shipped</option>' +
+      '<option value="delivered">Delivered</option>' +
+      '<option value="fulfilled">Fulfilled</option>' +
+      "</select>" +
+      '<button type="submit" class="fulfillment-btn fulfillment-btn--primary">Mark Shipped</button>' +
       "</form>" +
+      '<div class="card-error" role="alert" hidden></div>' +
       "</div>";
 
     var form = card.querySelector("form");
+    var select = card.querySelector('select[name="status"]');
+    var submitBtn = card.querySelector('button[type="submit"]');
+    var cardError = card.querySelector(".card-error");
+
+    if (select && submitBtn) {
+      select.addEventListener("change", function () {
+        submitBtn.textContent = STATUS_LABELS[select.value] || "Mark Shipped";
+      });
+    }
+
     form.addEventListener("submit", function (event) {
       event.preventDefault();
-      submitOrder(form, String(order.payment_intent || ""));
+      if (cardError) {
+        cardError.textContent = "";
+        cardError.hidden = true;
+      }
+      submitOrder(form, String(order.payment_intent || ""), cardError);
     });
     return card;
   }
 
-  function submitOrder(form, paymentIntent) {
-    var button = form.querySelector("button");
-    var input = form.querySelector("input");
-    var tracking = input.value.trim();
+  function submitOrder(form, paymentIntent, cardError) {
+    var button = form.querySelector('button[type="submit"]');
+    var input = form.querySelector('input[name="tracking"]');
+    var select = form.querySelector('select[name="status"]');
+    var tracking = input ? input.value.trim() : "";
+    var chosenStatus = select && STATUS_LABELS[select.value] ? select.value : "shipped";
 
     button.disabled = true;
     button.textContent = "Saving...";
@@ -289,7 +422,7 @@
       body: JSON.stringify({
         payment_intent: paymentIntent,
         tracking_url: tracking,
-        status: "shipped"
+        status: chosenStatus
       })
     })
       .then(function (res) {
@@ -299,22 +432,31 @@
           });
         }
         var card = form.closest(".card");
-        card.style.opacity = "0.5";
+        if (card) card.style.opacity = "0.45";
+        setLiveMessage("Order marked " + chosenStatus + ".");
         setTimeout(function () {
-          card.remove();
-          if (!container.querySelector(".card")) container.innerHTML = EMPTY_STATE;
-        }, 300);
+          if (card) card.remove();
+          var remaining = container.querySelectorAll(".card").length;
+          updateCountUI(remaining);
+          if (remaining === 0) container.innerHTML = EMPTY_STATE;
+        }, 250);
       })
       .catch(function (err) {
-        // Never fail silently: a 401 or 403 has to reach her in words, not just
-        // leave the button stuck on "Saving...".
-        window.alert(failureMessage(err));
+        if (cardError) {
+          cardError.textContent = failureMessage(err);
+          cardError.hidden = false;
+        }
         button.disabled = false;
-        button.textContent = "Mark Shipped";
+        button.textContent = STATUS_LABELS[chosenStatus] || "Mark Shipped";
       });
   }
 
-  function loadOrders() {
+  function fetchOrders(options) {
+    var silent = options && options.silent;
+    if (isLoading && silent) return;
+    isLoading = true;
+    if (refreshBtn) refreshBtn.disabled = true;
+
     fetch("/api/unfulfilled-orders", { headers: getAuthHeaders() })
       .then(function (res) {
         if (!res.ok) {
@@ -326,6 +468,8 @@
       })
       .then(function (data) {
         var orders = data && Array.isArray(data.orders) ? data.orders : [];
+        updateCountUI(orders.length);
+        if (!isOpen && silent) return;
         if (orders.length === 0) {
           container.innerHTML = EMPTY_STATE;
           return;
@@ -335,22 +479,123 @@
           container.appendChild(renderOrder(order));
         });
       })
-      .catch(showFailure);
+      .catch(function (err) {
+        if (silent && !isOpen) {
+          updateCountUI(null);
+          return;
+        }
+        showFailure(err);
+      })
+      .finally(function () {
+        isLoading = false;
+        if (refreshBtn) refreshBtn.disabled = false;
+      });
   }
 
   /**
-   * Entry point, and what "Check again" / "Retry" re-run. No token means no
+   * Entry point, and what "Check again" / "Refresh" re-run. No token means no
    * request at all -- just the sign-in state, so a signed-out visit never sits
    * on the loading line.
    */
   function start() {
-    if (!readGitHubToken()) {
+    var token = readGitHubToken();
+    lastObservedToken = token;
+    if (!token) {
       showSignInNeeded(SIGNED_OUT_HEADING, SIGNED_OUT_TEXT);
       return;
     }
     container.innerHTML = LOADING_STATE;
-    loadOrders();
+    fetchOrders({ silent: false });
   }
 
-  start();
+  /**
+   * Detect same-tab Sveltia sign-in and sign-out transitions without ever
+   * writing to storage: when a token appears, refresh the badge count once;
+   * when a token disappears, immediately wipe rendered customer orders so
+   * order PII never stays on screen after sign-out.
+   */
+  function syncAuthState() {
+    var currentToken = readGitHubToken();
+    if (currentToken === lastObservedToken) return;
+    lastObservedToken = currentToken;
+    if (!currentToken) {
+      updateCountUI(null);
+      setLiveMessage("");
+      if (isOpen) {
+        showSignInNeeded(SIGNED_OUT_HEADING, SIGNED_OUT_TEXT);
+      } else {
+        container.innerHTML = "";
+      }
+      return;
+    }
+    if (isOpen) {
+      start();
+    } else {
+      fetchOrders({ silent: true });
+    }
+  }
+
+  if (toggleBtn && workspace) {
+    toggleBtn.addEventListener("click", function () {
+      if (isOpen) {
+        closeWorkspace();
+      } else {
+        openWorkspace();
+      }
+    });
+
+    wireCloseLinks(workspace);
+
+    if (refreshBtn) {
+      refreshBtn.addEventListener("click", function () {
+        setLiveMessage("");
+        start();
+      });
+    }
+
+    document.addEventListener("keydown", function (event) {
+      if (event.key === "Escape" && isOpen) {
+        event.preventDefault();
+        closeWorkspace();
+      }
+    });
+
+    // React to sign-in/sign-out across tabs or inside Sveltia's same-tab shell.
+    window.addEventListener("storage", function (event) {
+      if (!event || !event.key || event.key === USER_STORAGE_KEY) {
+        syncAuthState();
+      }
+    });
+
+    var authCheckQueued = false;
+    var observer = new MutationObserver(function () {
+      if (authCheckQueued) return;
+      authCheckQueued = true;
+      requestAnimationFrame(function () {
+        authCheckQueued = false;
+        syncAuthState();
+      });
+    });
+    observer.observe(document.body, { childList: true, subtree: true });
+
+    // Open automatically if arriving via ?panel=fulfillment (e.g. redirected
+    // from /admin/fulfillment.html) or #fulfillment.
+    var params;
+    try {
+      params = new URLSearchParams(window.location.search);
+    } catch (e) {
+      params = null;
+    }
+    var shouldAutoOpen =
+      (params && params.get("panel") === "fulfillment") || window.location.hash === "#fulfillment";
+
+    lastObservedToken = readGitHubToken();
+    if (shouldAutoOpen) {
+      openWorkspace();
+    } else if (lastObservedToken) {
+      fetchOrders({ silent: true });
+    }
+  } else {
+    start();
+  }
 })();

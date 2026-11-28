@@ -4,204 +4,104 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <meta name="robots" content="noindex" />
-  <title>Y'allternative Living | Fulfillment Dashboard</title>
+  <title>Y'allternative Living | Orders &amp; Fulfillment</title>
   <link rel="icon" href="/favicon.ico" type="image/x-icon" />
-  <!-- Same styles as the CMS for consistency -->
   <style>
+    :root {
+      color-scheme: light dark;
+      --bg: #f6f2eb;
+      --surface: #ffffff;
+      --border: #dfd6c8;
+      --ink: #231d19;
+      --muted: #5f5349;
+      --accent: #7a263a;
+      --accent-hover: #5e1c2c;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #171a1d;
+        --surface: #202429;
+        --border: #363d45;
+        --ink: #e8e2d9;
+        --muted: #b0a79b;
+        --accent: #d69b5c;
+        --accent-hover: #e4b179;
+      }
+    }
     body {
       margin: 0;
-      padding: 0;
+      padding: 2rem 1rem;
       font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Oxygen-Sans, Ubuntu, Cantarell, "Helvetica Neue", sans-serif;
-      background: #f4f6f8;
-      color: #333;
-    }
-    .header {
-      background: #fff;
-      padding: 1rem 2rem;
-      border-bottom: 1px solid #dfe3e8;
-      display: flex;
-      flex-wrap: wrap;
-      gap: 0.5rem 1rem;
-      justify-content: space-between;
-      align-items: center;
-      position: sticky;
-      top: 0;
-      z-index: 10;
-    }
-    .header h1 {
-      margin: 0;
-      font-size: 1.2rem;
-      font-weight: 500;
-    }
-    .header a {
-      color: #0070f3;
-      text-decoration: none;
-      font-size: 0.9rem;
-      white-space: nowrap;
-    }
-    .header-actions {
-      display: flex;
-      gap: 1rem;
-      align-items: center;
-    }
-    .container {
-      max-width: 1000px;
-      margin: 2rem auto;
-      padding: 0 1rem;
-    }
-    .card {
-      background: #fff;
-      border-radius: 8px;
-      box-shadow: 0 1px 3px rgba(0,0,0,0.1);
-      margin-bottom: 1.5rem;
-      overflow: hidden;
-    }
-    .card-header {
-      background: #fafbfc;
-      padding: 1rem;
-      border-bottom: 1px solid #dfe3e8;
-      display: flex;
-      flex-wrap: wrap;
-      gap: 0.35rem 1rem;
-      justify-content: space-between;
-      align-items: center;
-    }
-    .card-header > * {
-      min-inline-size: 0;
-      overflow-wrap: anywhere;
-    }
-    .order-date {
-      color: #637381;
-      font-size: 0.9rem;
-      white-space: nowrap;
-    }
-    .card-body {
-      padding: 1rem;
-    }
-    .items-list {
-      list-style: none;
-      margin: 0 0 1rem 0;
-      padding: 0;
-    }
-    .items-list li {
-      padding: 0.5rem 0;
-      border-bottom: 1px solid #f0f2f4;
-      display: flex;
-      justify-content: space-between;
-      align-items: baseline;
-      gap: 0.75rem;
-    }
-    .items-list li:last-child {
-      border-bottom: none;
-    }
-    .item-name {
-      font-weight: 500;
-      min-inline-size: 0;
-      overflow-wrap: anywhere;
-    }
-    .item-qty {
-      color: #637381;
-      white-space: nowrap;
-      flex-shrink: 0;
-    }
-    .fulfillment-form {
-      display: flex;
-      gap: 0.75rem;
-      background: #f9fafb;
-      padding: 1rem;
-      border-radius: 6px;
-      align-items: center;
-    }
-    .fulfillment-form input {
-      flex: 1;
-      min-inline-size: 0;
+      background: var(--bg);
+      color: var(--ink);
+      min-height: 100vh;
       box-sizing: border-box;
-      min-height: 42px;
-      padding: 0.5rem 0.75rem;
-      border: 1px solid #c4cdd5;
-      border-radius: 4px;
-      font-size: 1rem;
+      display: grid;
+      place-items: center;
     }
-    .fulfillment-form button {
-      background: #0070f3;
+    .redirect-card {
+      width: 100%;
+      max-width: 460px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 1.75rem;
+      box-sizing: border-box;
+      text-align: center;
+      overflow-wrap: anywhere;
+    }
+    .redirect-card h1 {
+      margin: 0 0 0.5rem;
+      font-size: 1.25rem;
+    }
+    .redirect-card p {
+      margin: 0 0 1.25rem;
+      color: var(--muted);
+      line-height: 1.5;
+    }
+    .redirect-card a {
+      display: inline-block;
+      background: var(--accent);
       color: #fff;
-      border: none;
-      min-height: 42px;
-      padding: 0.5rem 1rem;
-      border-radius: 4px;
-      cursor: pointer;
-      font-weight: 500;
-      font-size: 1rem;
-      white-space: nowrap;
-      flex-shrink: 0;
+      text-decoration: none;
+      font-weight: 600;
+      padding: 0.65rem 1.25rem;
+      border-radius: 999px;
+      min-height: 44px;
+      line-height: 1.4;
+      box-sizing: border-box;
     }
-    .fulfillment-form button:disabled {
-      background: #a4c9f3;
-      cursor: not-allowed;
+    @media (prefers-color-scheme: dark) {
+      .redirect-card a {
+        color: #171412;
+      }
+    }
+    .redirect-card a:hover,
+    .redirect-card a:focus-visible {
+      background: var(--accent-hover);
     }
     @media (max-width: 600px) {
-      .header {
-        padding: 0.875rem 1rem;
+      body {
+        padding: 1rem;
       }
-      .container {
-        margin: 1.25rem auto;
+      .redirect-card {
+        padding: 1.25rem;
       }
-      .fulfillment-form {
-        flex-direction: column;
-        align-items: stretch;
-      }
-      .fulfillment-form input,
-      .fulfillment-form button {
+      .redirect-card a {
         width: 100%;
-        min-height: 44px;
       }
-    }
-    .empty-state {
-      text-align: center;
-      padding: 4rem 1rem;
-      color: #637381;
-    }
-    .error-msg {
-      color: #d92d20;
-      background: #fee4e2;
-      padding: 1rem;
-      border-radius: 8px;
-      margin-bottom: 1rem;
-    }
-    .btn-retry {
-      margin-left: 0.75rem;
-      background: #fff;
-      color: #d92d20;
-      border: 1px solid #d92d20;
-      padding: 0.3rem 0.7rem;
-      border-radius: 4px;
-      cursor: pointer;
-      font-size: 0.9rem;
     }
   </style>
 </head>
-<body>
-  <div class="header">
-    <h1>Fulfillment Dashboard</h1>
-    <div class="header-actions">
-      <a href="/admin/">&larr; Back to CMS</a>
-    </div>
-  </div>
-
-  <div class="container" id="app">
-    <div class="empty-state">Loading unfulfilled orders...</div>
-  </div>
-
-  <!-- Signing in is the CMS's GitHub sign-in, not a password: fulfillment.js
-       reuses the GitHub token Sveltia CMS stored at /admin/, and the Worker
-       checks it with GitHub before answering. Nothing is typed in here and
-       nothing is stored by this page. If she is signed out, the panel above
-       says so and links back to /admin/.
-
-       That logic lives in fulfillment.js, not inline: the /admin/* CSP is
-       script-src 'self' with no hash, so an inline script (or an inline
-       on-click handler attribute) is blocked in production. Same-origin files
-       are allowed. See the header comment in fulfillment.js. -->
+<body data-fulfillment-redirect="true">
+  <main class="redirect-card">
+    <h1>Orders &amp; Fulfillment moved into Admin</h1>
+    <p>Fulfillment is now built directly into the main Y'allternative Living admin dashboard. Redirecting you there now&hellip;</p>
+    <a href="/admin/?panel=fulfillment">Open Orders &amp; Fulfillment</a>
+  </main>
+  <!-- Legacy bookmark shim: fulfillment.js redirects straight to
+       /admin/?panel=fulfillment where the unified Orders & Fulfillment
+       workspace lives inside Sveltia CMS. No inline scripts (CSP script-src 'self'). -->
   <script src="fulfillment.js" defer></script>
 </body>
 </html>
