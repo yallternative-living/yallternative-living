@@ -67,6 +67,10 @@ async function runTests() {
 
   browser = await puppeteer.launch({ headless: "new", args: ["--no-sandbox"] });
   const page = await browser.newPage();
+  const beholdRequests = [];
+  page.on("request", (req) => {
+    if (/feeds\.behold\.so/i.test(req.url())) beholdRequests.push(req.url());
+  });
 
   // ----------------------------------------------------
   // TEST SECTION 1: Data Integrity & Schema Validation
@@ -150,7 +154,7 @@ async function runTests() {
       if (feedId) {
         assert(
           cards > 0 && cards <= 6,
-          `${target.page} rendered ${cards} UGC cards from live Instagram feed (expected 1-6)`
+          `${target.page} rendered ${cards} UGC cards (expected 1-6)`
         );
       } else {
         assert(
@@ -166,6 +170,10 @@ async function runTests() {
       assert(cards === 0, `${target.page} renders no UGC cards when enableSocialFeed is false`);
     }
   }
+  assert(
+    beholdRequests.length === 0,
+    `Local/webdriver test loads made 0 requests to feeds.behold.so (saw ${beholdRequests.length})`
+  );
 
   // ----------------------------------------------------
   // TEST SECTION 4: CMS Toggle Behavior (enableSocialFeed = false)

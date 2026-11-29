@@ -3724,6 +3724,91 @@ eq(
     "renderUgcFeed: an https instagram.com permalink keeps its View Post link"
   );
 
+  // 6. Behold fetch guard: skip live requests on non-production hosts and
+  //    under automated browsers (webdriver) so local previews, CI, and audits
+  //    render the static fallback without consuming Behold monthly view quota.
+  const origHostname = window.location.hostname;
+  const origWindowNav = window.navigator;
+  const origGlobalNav = global.navigator;
+  let guardFetchCalls = 0;
+  global.fetch = function () {
+    guardFetchCalls++;
+    return Promise.resolve({ ok: true, json: () => Promise.resolve({ posts: [] }) });
+  };
+  try {
+    window.location.hostname = "yallternativeliving.com";
+    delete window.navigator;
+    global.navigator = { userAgent: "node" };
+    eq(
+      main.shouldFetchLiveSocialFeed(),
+      true,
+      "shouldFetchLiveSocialFeed: allows apex production host"
+    );
+
+    window.location.hostname = "www.yallternativeliving.com";
+    eq(
+      main.shouldFetchLiveSocialFeed(),
+      true,
+      "shouldFetchLiveSocialFeed: allows www production host"
+    );
+
+    for (const nonProdHost of [
+      "localhost",
+      "127.0.0.1",
+      "deploy-preview-42--yallternative-living.netlify.app",
+      ""
+    ]) {
+      window.location.hostname = nonProdHost;
+      eq(
+        main.shouldFetchLiveSocialFeed(),
+        false,
+        `shouldFetchLiveSocialFeed: blocks non-production host "${nonProdHost}"`
+      );
+      const localGrid = createMockElement("div");
+      const localSection = createMockElement("section");
+      localSection.style = { display: "none" };
+      main.renderUgcFeed(localGrid, localSection);
+      eq(
+        localSection.style.display,
+        "block",
+        `renderUgcFeed: renders static fallback on "${nonProdHost}"`
+      );
+      eq(
+        localGrid.innerHTML.includes("Test shea butter"),
+        true,
+        `renderUgcFeed: displays fallback caption on "${nonProdHost}"`
+      );
+    }
+
+    window.location.hostname = "yallternativeliving.com";
+    window.navigator = { userAgent: "HeadlessChrome", webdriver: true };
+    eq(
+      main.shouldFetchLiveSocialFeed(),
+      false,
+      "shouldFetchLiveSocialFeed: blocks webdriver even on production host"
+    );
+    const wdGrid = createMockElement("div");
+    const wdSection = createMockElement("section");
+    wdSection.style = { display: "none" };
+    main.renderUgcFeed(wdGrid, wdSection);
+    eq(
+      wdGrid.innerHTML.includes("Test shea butter"),
+      true,
+      "renderUgcFeed: falls back to static feed under webdriver"
+    );
+
+    eq(
+      guardFetchCalls,
+      0,
+      "renderUgcFeed: never calls Behold fetch on non-production hosts or webdriver"
+    );
+  } finally {
+    window.location.hostname = origHostname;
+    if (origWindowNav === undefined) delete window.navigator;
+    else window.navigator = origWindowNav;
+    global.navigator = origGlobalNav;
+  }
+
   global.fetch = origFetch;
 
   // Reset mock state

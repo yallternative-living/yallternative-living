@@ -9622,6 +9622,30 @@
       ? window.YL_CONTENT.site.enableJournal
       : /*YL:site.enableJournal*/ false; /*/YL:site.enableJournal*/
 
+  /* Only fetch the live Behold Instagram feed on production hosts and outside
+     automated browsers (same boundary as assets/js/telemetry.js). Every local
+     preview, CI integration run, and browser audit that opens index.html or
+     shop.html otherwise counts against Behold's monthly view quota (which hit
+     HTTP 402 pausedByOverage on 2026-11-28). Non-production and webdriver
+     sessions render the static YL_SOCIAL_FEED fallback instead. */
+  var LIVE_SOCIAL_PROD_HOSTS = ["yallternativeliving.com", "www.yallternativeliving.com"];
+
+  function shouldFetchLiveSocialFeed() {
+    if (
+      (typeof window !== "undefined" && window.navigator && window.navigator.webdriver) ||
+      (typeof navigator !== "undefined" && navigator && navigator.webdriver)
+    ) {
+      return false;
+    }
+    var host = "";
+    try {
+      host = (typeof window !== "undefined" && window.location && window.location.hostname) || "";
+    } catch {
+      return false;
+    }
+    return LIVE_SOCIAL_PROD_HOSTS.indexOf(String(host).toLowerCase()) !== -1;
+  }
+
   function renderUgcFeed(gridElem, sectionElem) {
     var isEnabled =
       window.YL_CONTENT &&
@@ -9725,7 +9749,7 @@
     // asynchronous Behold network request completes.
     fallbackToStaticFeed();
 
-    if (feedId && typeof fetch === "function") {
+    if (feedId && typeof fetch === "function" && shouldFetchLiveSocialFeed()) {
       fetch("https://feeds.behold.so/" + encodeURIComponent(feedId))
         .then(function (res) {
           if (!res.ok) throw new Error("Behold fetch failed: " + res.status);
@@ -15344,6 +15368,7 @@
       initPdpRitualSection: initPdpRitualSection,
       initPdpStickyBar: initPdpStickyBar,
       announcementBar: announcementBar,
+      shouldFetchLiveSocialFeed: shouldFetchLiveSocialFeed,
       renderUgcFeed: renderUgcFeed,
       initApothecaryQuiz: initApothecaryQuiz,
       analyticsBeforeSend: analyticsBeforeSend,
