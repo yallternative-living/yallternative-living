@@ -4595,13 +4595,18 @@ hr.rule {
      visually lost against ~95 characters of countdown, so this is a proper
      vertical rule with real breathing room on each side -- the two messages
      read as two distinct concepts rather than one run-on sentence.
-     The element itself is aria-hidden, so this is purely decorative. */
+     The element itself is aria-hidden, so this is purely decorative.
+     The rule sits INSIDE .announcement-segment, so the bar's 1.5rem flex gap
+     already spaces its left side; only the right side gets a margin, sized to
+     match. A symmetric 0.75rem margin here measured 36px left vs 12px right
+     at 1200px (visual audit 2026-11-28). The total span is unchanged (48px +
+     the 1px rule), so the 1100px single-line cutoff below still holds. */
   & .announcement-sep {
     display: inline-block;
     width: 1px;
     height: 14px;
     vertical-align: middle;
-    margin: 0 0.75rem;
+    margin: 0 1.5rem 0 0;
     background: currentColor;
     opacity: 0.35;
   }
@@ -10377,7 +10382,10 @@ hr.rule.safety-rule-tight + #reaction-report {
 .safety-hint {
   font-size: 0.85rem;
   color: var(--paper-dim);
-  margin: -10px 0 0;
+  /* Was -10px, which pulled the hint 10px up into the input above it (the
+     inputs carry no bottom margin to cancel it). Measured overlap on
+     safety.html #safety-lot-hint, visual audit 2026-11-28. */
+  margin: 6px 0 0;
 }
 
 .safety-error {
@@ -10638,12 +10646,12 @@ hr.rule.safety-rule-tight + #reaction-report {
     align-items: center;
     justify-content: center;
   }
-  #themeToggle {
-    min-height: 44px;
-    padding-top: 10px;
-    padding-bottom: 10px;
-    box-sizing: border-box;
-  }
+  /* #themeToggle is deliberately NOT in this list. It is a 50x28 pill whose
+     knob is absolutely positioned at top: 2px, so the min-height: 44px +
+     10px padding it used to get here stretched the track into an oval and
+     left the knob riding its top edge on every page at 768px (visual audit
+     2026-11-28). Its 44x44 tap area comes from the invisible ::after in the
+     WCAG 2.5.8 touch-target block instead, so the target size is unchanged. */
   .nav-cta {
     gap: 2px;
   }
