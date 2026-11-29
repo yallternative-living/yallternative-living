@@ -30,7 +30,7 @@
     "axe-core": "^4.12.1",
     "esbuild": "0.28.2",
     "eslint": "^8.57.0",
-    "isbot": "^5.2.2",
+    "isbot": "^5.2.4",
     "playwright": "^1.56.0",
     "prettier": "^3.3.3",
     "puppeteer": "^25.3.0",
