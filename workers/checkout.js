@@ -214,7 +214,15 @@ import { handleGiftNote } from "./routes/gift-note.js";
 import { handleMarketAlerts } from "./routes/market-alerts.js";
 import { handleSquareWebhook } from "./routes/square-webhook.js";
 import { handleOrdersList, handleOrdersRequestLink } from "./routes/orders.js";
-import { handleUnfulfilledOrders, handleFulfillOrder } from "./routes/fulfillment.js";
+import {
+  handleUnfulfilledOrders,
+  handleFulfillOrder,
+  handleFulfillmentInventoryGet,
+  handleFulfillmentInventorySet
+} from "./routes/fulfillment.js";
+import { handleHealth } from "./routes/health.js";
+import { handleClientReport } from "./routes/client-report.js";
+import { handleCatalogJson, handleMerchantFeed } from "./routes/live-feeds.js";
 import {
   handleBirthdayClub,
   handleLoyaltyBalance,
@@ -1774,7 +1782,16 @@ const ROUTES = {
   // because the unit tests called the handler directly and never went
   // through the router. scripts/worker-http.test.js now drives fetch().
   "/unfulfilled-orders": handleUnfulfilledOrders,
-  "/fulfill-order": handleFulfillOrder
+  "/fulfillment/orders": handleUnfulfilledOrders,
+  "/fulfillment/inventory": handleFulfillmentInventorySet,
+  "/fulfill-order": handleFulfillOrder,
+  // Observability & live edge feeds
+  "/health": handleHealth,
+  "/client-report": handleClientReport,
+  "/catalog.json": (request, env, origin, ctx) =>
+    handleCatalogJson(request, env, origin, ctx, { loadCatalog }),
+  "/merchant-feed.xml": (request, env, origin, ctx) =>
+    handleMerchantFeed(request, env, origin, ctx, { loadCatalog })
 };
 
 /**
@@ -1824,6 +1841,24 @@ async function handleCheckout(request, env, ctx, origin) {
       if (items.length > MAX_LINE_ITEMS) {
         return json({ error: "Too many line items." }, 400, origin, env);
       }
+
+      // Optional Stripe Checkout UI mode: default "hosted" (redirect URL) or
+      // "embedded" (returns clientSecret for Stripe Embedded Checkout). Reject
+      // any unknown uiMode with 400 so typos fail loudly instead of silently
+      // falling back.
+      const rawUiMode = body && body.uiMode;
+      let uiMode = "hosted";
+      if (rawUiMode !== undefined && rawUiMode !== null && rawUiMode !== "") {
+        if (typeof rawUiMode !== "string") {
+          throw new ClientError("Invalid checkout UI mode.");
+        }
+        const normalizedUiMode = rawUiMode.trim().toLowerCase();
+        if (normalizedUiMode !== "hosted" && normalizedUiMode !== "embedded") {
+          throw new ClientError("Unsupported checkout UI mode.");
+        }
+        uiMode = normalizedUiMode;
+      }
+      const isEmbedded = uiMode === "embedded";
 
       const catalog = await loadCatalog(env, ctx);
 
@@ -1986,30 +2021,41 @@ async function handleCheckout(request, env, ctx, origin) {
       // stays "automatic": Stripe steps up only when the issuer or the risk
       // signals call for it.
       params.append("payment_method_options[card][request_three_d_secure]", "automatic");
-      // amount/currency on the success URL are ONLY for a best-effort
-      // client-side analytics ping on thank-you.html -- never treat this
-      // redirect as proof of payment. Real fulfillment must come from a
-      // Stripe webhook (checkout.session.completed), which is the only
-      // reliable signal a browser redirect can't fake or lose on a dropped
-      // connection. See docs/STRIPE-MIGRATION.md step 6.
-      params.append(
-        "success_url",
-        `${env.SITE_ORIGIN}/thank-you.html?session_id={CHECKOUT_SESSION_ID}&amount=${((totalCents + shippingCents) / 100).toFixed(2)}&currency=usd`
-      );
-      params.append("cancel_url", `${env.SITE_ORIGIN}/shop.html`);
+      if (isEmbedded) {
+        params.append("ui_mode", "embedded");
+        params.append(
+          "return_url",
+          `${env.SITE_ORIGIN}/thank-you.html?session_id={CHECKOUT_SESSION_ID}`
+        );
+      } else {
+        // amount/currency on the success URL are ONLY for a best-effort
+        // client-side analytics ping on thank-you.html -- never treat this
+        // redirect as proof of payment. Real fulfillment must come from a
+        // Stripe webhook (checkout.session.completed), which is the only
+        // reliable signal a browser redirect can't fake or lose on a dropped
+        // connection. See docs/STRIPE-MIGRATION.md step 6.
+        params.append(
+          "success_url",
+          `${env.SITE_ORIGIN}/thank-you.html?session_id={CHECKOUT_SESSION_ID}&amount=${((totalCents + shippingCents) / 100).toFixed(2)}&currency=usd`
+        );
+        params.append("cancel_url", `${env.SITE_ORIGIN}/shop.html`);
+      }
 
       // ---- Abandoned-checkout recovery -----------------------------------
       // Stripe's hosted recovery link clones line items and metadata onto a
       // brand-new Checkout Session up to 30 days later, bypassing /api/checkout.
-      // Only enable it when the cart has no tracked inventory holds, no
-      // workshop tickets, no local market pickup, and no gift card purchase or
-      // redemption — otherwise a recovered session could oversell stock, claim
-      // expired pickups/workshops, or carry stale gift-card metadata.
+      // Only enable it for hosted sessions when the cart has no tracked
+      // inventory holds, no workshop tickets, no local market pickup, and no
+      // gift card purchase or redemption — otherwise a recovered session could
+      // oversell stock, claim expired pickups/workshops, or carry stale
+      // gift-card metadata. (Stripe rejects after_expiration.recovery on
+      // embedded sessions.)
       const cartHasGiftCardLine = lineItems.some((li) => li.isGiftCard);
       const cartHasTicketLine = lineItems.some((li) => li.isTicket);
       const checkoutHolds = holdsFromAllocation(items, allocation, CUSTOM_BOX_ID);
       const rawGiftCardPrecheck = body && (body.giftCardCode || body.gift_card_code);
       const allowHostedRecovery =
+        !isEmbedded &&
         !checkoutHolds.length &&
         !cartHasTicketLine &&
         !isPickup &&
@@ -2559,6 +2605,21 @@ async function handleCheckout(request, env, ctx, origin) {
         }
       }
 
+      if (isEmbedded) {
+        return json(
+          {
+            clientSecret: session.client_secret,
+            sessionId: session.id,
+            id: session.id,
+            uiMode: "embedded",
+            ...(promoOutcome ? { promo: promoOutcome } : {})
+          },
+          200,
+          origin,
+          env
+        );
+      }
+
       return json(
         { url: session.url, ...(promoOutcome ? { promo: promoOutcome } : {}) },
         200,
@@ -2644,18 +2705,64 @@ export default {
         return json({ error: "Something went wrong. Please try again." }, 500, origin, env);
       }
     }
-    // The fourth GET: listing unfulfilled orders (routes/fulfillment.js).
+    // The fourth GET: listing orders for admin fulfillment (routes/fulfillment.js).
+    // Supports both legacy /unfulfilled-orders and /fulfillment/orders?scope=...
     // Enforce the Origin allowlist here too so untrusted sites cannot burn the
     // global admin-auth rate-limit bucket or trigger GitHub API round trips.
-    if (route === "/unfulfilled-orders" && request.method === "GET") {
+    if (
+      (route === "/unfulfilled-orders" || route === "/fulfillment/orders") &&
+      request.method === "GET"
+    ) {
       if (origin && !isAllowedOrigin(origin, env)) {
         return json({ error: "Forbidden origin" }, 403, origin, env);
       }
       try {
         return await handleUnfulfilledOrders(request, env, origin);
       } catch (err) {
-        console.error("unfulfilled-orders failed:", err && err.stack ? err.stack : err);
+        console.error("fulfillment orders failed:", err && err.stack ? err.stack : err);
         return json({ error: "Failed to load unfulfilled orders." }, 500, origin, env);
+      }
+    }
+    // Admin inventory listing (routes/fulfillment.js): same GitHub auth and
+    // Origin allowlist as /fulfillment/orders. POST updates live on-hand stock.
+    if (route === "/fulfillment/inventory" && request.method === "GET") {
+      if (origin && !isAllowedOrigin(origin, env)) {
+        return json({ error: "Forbidden origin" }, 403, origin, env);
+      }
+      try {
+        return await handleFulfillmentInventoryGet(request, env, origin, ctx);
+      } catch (err) {
+        console.error("fulfillment inventory GET failed:", err && err.stack ? err.stack : err);
+        return json({ error: "Failed to load inventory." }, 500, origin, env);
+      }
+    }
+    // Lightweight readiness check (routes/health.js): public GET, no-store.
+    if (route === "/health" && request.method === "GET") {
+      try {
+        return await handleHealth(request, env, origin);
+      } catch (err) {
+        console.error("health failed:", err && err.stack ? err.stack : err);
+        return json({ ok: false, service: "yallternative-checkout" }, 503, origin, env);
+      }
+    }
+    // Live edge catalog JSON & Google Merchant Center RSS feed (routes/live-feeds.js).
+    if (route === "/catalog.json" && request.method === "GET") {
+      try {
+        return await handleCatalogJson(request, env, origin, ctx, { loadCatalog });
+      } catch (err) {
+        console.error("catalog.json failed:", err && err.stack ? err.stack : err);
+        return json({ error: "Catalog is temporarily unavailable." }, 503, origin, env);
+      }
+    }
+    if (route === "/merchant-feed.xml" && request.method === "GET") {
+      try {
+        return await handleMerchantFeed(request, env, origin, ctx, { loadCatalog });
+      } catch (err) {
+        console.error("merchant-feed.xml failed:", err && err.stack ? err.stack : err);
+        return new Response("Merchant feed is temporarily unavailable.", {
+          status: 503,
+          headers: { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-store" }
+        });
       }
     }
     // Human-clickable unsubscribe confirmation page (GET renders a form that
@@ -2669,9 +2776,18 @@ export default {
         return json({ error: "Unsubscribe is temporarily unavailable." }, 500, origin, env);
       }
     }
-    // /orders and /unfulfilled-orders are GET-only (handled above); as POSTs
-    // they would fall through to the token-burning handler or 404.
-    if (request.method !== "POST" || route === "/orders" || route === "/unfulfilled-orders") {
+    // GET-only routes must reject POST with 405 rather than falling through.
+    // Note: /inventory intentionally allows POST via ROUTES (see
+    // worker-inventory.test.js) and /gift-note stays unchanged.
+    const GET_ONLY_ROUTES = new Set([
+      "/orders",
+      "/unfulfilled-orders",
+      "/fulfillment/orders",
+      "/health",
+      "/catalog.json",
+      "/merchant-feed.xml"
+    ]);
+    if (request.method !== "POST" || GET_ONLY_ROUTES.has(route)) {
       return json({ error: "Method Not Allowed" }, 405, origin, env);
     }
     // Reject cross-site callers outright. A request with NO Origin header is

@@ -165,6 +165,26 @@ function liveChatEnabled() {
   }
 }
 
+function embeddedStripeEnabled() {
+  try {
+    var content = JSON.parse(fs.readFileSync(path.join(ROOT, "assets/data/content.json"), "utf8"));
+    var pk = String((content.site && content.site.stripePublishableKey) || "").trim();
+    return /^pk_(live|test)_[A-Za-z0-9]+$/.test(pk);
+  } catch (e) {
+    return false;
+  }
+}
+
+function turnstileEnabled() {
+  try {
+    var content = JSON.parse(fs.readFileSync(path.join(ROOT, "assets/data/content.json"), "utf8"));
+    var sk = String((content.site && content.site.turnstileSiteKey) || "").trim();
+    return sk.length >= 10;
+  } catch (e) {
+    return false;
+  }
+}
+
 /* ---------- clean-URL twins (audit C, M8 / C1 / L6) ----------
    Netlify's "Pretty URLs" post-processing used to do two things to every
    deployed page: re-serialise the HTML (which broke the brand link's
@@ -468,27 +488,46 @@ function run() {
     });
 
   var tawkOn = liveChatEnabled();
+  var stripeOn = embeddedStripeEnabled();
+  var turnstileOn = turnstileEnabled();
+  var frameSources = [];
+  if (tawkOn) frameSources.push("https://*.tawk.to");
+  if (stripeOn) {
+    frameSources.push(
+      "https://js.stripe.com",
+      "https://checkout.stripe.com",
+      "https://hooks.stripe.com"
+    );
+  }
+  if (turnstileOn) frameSources.push("https://challenges.cloudflare.com");
+
   var csp = [
     "default-src 'self'",
     "script-src 'self' " +
       analyticsProxy.UMAMI_SCRIPT_ORIGIN +
       (tawkOn ? " https://embed.tawk.to https://cdn.jsdelivr.net/emojione/" : "") +
+      (stripeOn ? " https://js.stripe.com" : "") +
+      (turnstileOn ? " https://challenges.cloudflare.com" : "") +
       " 'inline-speculation-rules' " +
       hashes.join(" "),
     "style-src 'self'" + (tawkOn ? " https://embed.tawk.to" : "") + " 'unsafe-inline'",
     "img-src 'self' data:" +
       (tawkOn ? " https://*.tawk.to https://cdn.jsdelivr.net/emojione/" : "") +
+      (stripeOn ? " https://*.stripe.com" : "") +
       " https://*.behold.so https://*.behold.pictures https://behold.pictures https://*.cdninstagram.com",
     "font-src 'self'" + (tawkOn ? " https://embed.tawk.to" : ""),
     "connect-src 'self' " +
       analyticsProxy.UMAMI_SEND_ORIGIN +
       (tawkOn ? " https://*.tawk.to wss://*.tawk.to" : "") +
+      (stripeOn ? " https://api.stripe.com https://checkout.stripe.com" : "") +
+      (turnstileOn ? " https://challenges.cloudflare.com" : "") +
       " https://app.kit.com https://feeds.behold.so",
-    tawkOn ? "frame-src https://*.tawk.to" : "frame-src 'none'",
+    frameSources.length ? "frame-src " + frameSources.join(" ") : "frame-src 'none'",
     "frame-ancestors 'none'",
     "base-uri 'self'",
     "form-action 'self' https://app.kit.com",
     "object-src 'none'",
+    "report-to default",
     "upgrade-insecure-requests"
   ].join("; ");
 
@@ -569,7 +608,9 @@ function run() {
     // browsing context group from unrelated cross-origin openers. Stripe
     // Checkout itself is a plain top-level redirect, not a popup, so it
     // doesn't actually need this -- kept as a safety margin for the embeds.
-    ["Cross-Origin-Opener-Policy", "same-origin-allow-popups"]
+    ["Cross-Origin-Opener-Policy", "same-origin-allow-popups"],
+    // W3C Reporting API v1 endpoint for CSP violations (matches `report-to default` above).
+    ["Reporting-Endpoints", 'default="/api/client-report"']
   ];
 
   var SENSITIVE_NO_REFERRER_PAGES = ["/orders.html", "/thank-you.html", "/order-status.html"];
@@ -587,6 +628,7 @@ function run() {
     headersFile += "\n" + sensitivePath + "\n";
     headersFile += "  Referrer-Policy: no-referrer\n";
     headersFile += "  Cache-Control: no-store\n";
+    headersFile += "  Cross-Origin-Resource-Policy: same-origin\n";
   });
   headersFile += "\n/admin/*\n";
   headersFile += "  Content-Security-Policy: " + adminCsp + "\n";
@@ -662,7 +704,7 @@ function run() {
     // stay valid. scripts/minified-build.browser.test.js drives the site
     // from a minified copy of the tree so a breaking minifier upgrade fails
     // CI rather than the next deploy.
-    '  command = "git fetch --unshallow 2>/dev/null || true; echo sitemap-git-shallow=$(git rev-parse --is-shallow-repository 2>/dev/null || echo unknown); node scripts/optimize-images.js && node scripts/build-site-data.js && node scripts/build-security-headers.js && node scripts/minify-assets.js"\n' +
+    '  command = "git fetch --unshallow 2>/dev/null || true; echo sitemap-git-shallow=$(git rev-parse --is-shallow-repository 2>/dev/null || echo unknown); node scripts/optimize-images.js && node scripts/generate-maskable-icons.js && node scripts/generate-og-cards.js && node scripts/build-site-data.js && node scripts/build-security-headers.js && node scripts/minify-assets.js"\n' +
     // Netlify meters this site in credits -- every build spends them -- and
     // this account's allowance ran out on 2026-09-04; the site could not
     // deploy at all until more were bought. A large share of the commits
@@ -1010,7 +1052,8 @@ function run() {
         '"\n' +
         "  [headers.values]\n" +
         '    Referrer-Policy = "no-referrer"\n' +
-        '    Cache-Control = "no-store"\n\n'
+        '    Cache-Control = "no-store"\n' +
+        '    Cross-Origin-Resource-Policy = "same-origin"\n\n'
       );
     }).join("") +
     "# Sveltia CMS (product editor, see DEVELOPMENT.md section 20) gets its own\n" +

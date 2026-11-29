@@ -1282,7 +1282,9 @@ async function testWebhookRoute() {
     }
   );
 
-  const cardEmails = emails.filter((e) => !e.key.startsWith("owner-order-email-"));
+  const cardEmails = emails.filter(
+    (e) => !e.key.startsWith("owner-order-email-") && !e.key.startsWith("buyer-order-confirm-")
+  );
   eq(cardEmails.length, 4, "two cards mean two recipient emails and two buyer receipts");
   const recipientEmails = cardEmails.filter((e) => e.to === "friend@example.com");
   eq(recipientEmails.length, 2, "both cards reach the recipient");
@@ -1382,7 +1384,8 @@ async function testWebhookRoute() {
   await withFetch(
     async (url, opts) => {
       if (url.includes("api.resend.com")) {
-        spendEmails.push(JSON.parse(opts.body));
+        const key = (opts.headers && opts.headers["Idempotency-Key"]) || "";
+        spendEmails.push({ ...JSON.parse(opts.body), key });
         return { ok: true, status: 200, json: async () => ({}) };
       }
       return null;
@@ -1402,7 +1405,9 @@ async function testWebhookRoute() {
   eq(afterSpend.balanceCents, 3000, "the balance is down by what was spent");
   eq(afterSpend.pendingCents, 0, "nothing is still held");
   eq(afterSpend.spentCents, 2000, "the hold became a permanent debit");
-  const cardHolderEmails = spendEmails.filter((e) => e.to === "holder@example.com");
+  const cardHolderEmails = spendEmails.filter(
+    (e) => e.to === "holder@example.com" && !String(e.key || "").startsWith("buyer-order-confirm-")
+  );
   eq(cardHolderEmails.length, 1, "the card holder is told what is left");
   assert(cardHolderEmails[0].subject.includes("$30.00"), "...and the email quotes the new balance");
 
@@ -1442,7 +1447,10 @@ async function testWebhookRoute() {
   const resendOnly = async (url, opts) => {
     if (url.includes("api.resend.com")) {
       const mail = JSON.parse(opts.body);
-      if (mail.to !== OWNER) settleEmails.push(mail);
+      const key = (opts.headers && opts.headers["Idempotency-Key"]) || "";
+      if (mail.to !== OWNER && !String(key).startsWith("buyer-order-confirm-")) {
+        settleEmails.push(mail);
+      }
       return { ok: true, status: 200, json: async () => ({}) };
     }
     return null;

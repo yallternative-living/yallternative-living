@@ -5,10 +5,71 @@
     <link>https://yallternativeliving.com/shop.html</link>
     <description>Handmade small-batch salves, bath soaks, body care, and apparel from Y'allternative Living in Landrum, SC.</description>
     <item>
-      <g:id>tank-top</g:id>
-      <g:title>Y&#39;allternative Living Tank Top</g:title>
+      <g:id>tank-top-s</g:id>
+      <g:item_group_id>tank-top</g:item_group_id>
+      <g:title>Y&#39;allternative Living Tank Top - S</g:title>
       <g:description>Same rainbow stag, same crescent moon, cut for the hottest days of the year. Soft triblend racerback built to be worn hard and washed easy. Original artwork, not something pulled off a mass-print catalog.</g:description>
-      <g:link>https://yallternativeliving.com/products/tank-top.html</g:link>
+      <g:link>https://yallternativeliving.com/products/tank-top.html?variant=S</g:link>
+      <g:image_link>https://yallternativeliving.com/assets/img/tank-top.jpg</g:image_link>
+      <g:additional_image_link>https://yallternativeliving.com/assets/img/tank-top-alt1.jpg</g:additional_image_link>
+      <g:additional_image_link>https://yallternativeliving.com/assets/img/tank-top-alt2.jpg</g:additional_image_link>
+      <g:additional_image_link>https://yallternativeliving.com/assets/img/tank-top-alt3.jpg</g:additional_image_link>
+      <g:availability>out_of_stock</g:availability>
+      <g:price>30.00 USD</g:price>
+      <g:brand>Y'allternative Living</g:brand>
+      <g:identifier_exists>no</g:identifier_exists>
+      <g:condition>new</g:condition>
+      <g:product_type>Apparel</g:product_type>
+      <g:google_product_category>Apparel &amp; Accessories &gt; Clothing &gt; Shirts &amp; Tops</g:google_product_category>
+      <g:age_group>adult</g:age_group>
+      <g:gender>unisex</g:gender>
+      <g:color>Black</g:color>
+      <g:size>S</g:size>
+      <g:shipping>
+        <g:country>US</g:country>
+        <g:price>10.00 USD</g:price>
+        <g:min_handling_time>1</g:min_handling_time>
+        <g:max_handling_time>3</g:max_handling_time>
+        <g:min_transit_time>2</g:min_transit_time>
+        <g:max_transit_time>5</g:max_transit_time>
+      </g:shipping>
+    </item>
+    <item>
+      <g:id>tank-top-m</g:id>
+      <g:item_group_id>tank-top</g:item_group_id>
+      <g:title>Y&#39;allternative Living Tank Top - M</g:title>
+      <g:description>Same rainbow stag, same crescent moon, cut for the hottest days of the year. Soft triblend racerback built to be worn hard and washed easy. Original artwork, not something pulled off a mass-print catalog.</g:description>
+      <g:link>https://yallternativeliving.com/products/tank-top.html?variant=M</g:link>
+      <g:image_link>https://yallternativeliving.com/assets/img/tank-top.jpg</g:image_link>
+      <g:additional_image_link>https://yallternativeliving.com/assets/img/tank-top-alt1.jpg</g:additional_image_link>
+      <g:additional_image_link>https://yallternativeliving.com/assets/img/tank-top-alt2.jpg</g:additional_image_link>
+      <g:additional_image_link>https://yallternativeliving.com/assets/img/tank-top-alt3.jpg</g:additional_image_link>
+      <g:availability>out_of_stock</g:availability>
+      <g:price>30.00 USD</g:price>
+      <g:brand>Y'allternative Living</g:brand>
+      <g:identifier_exists>no</g:identifier_exists>
+      <g:condition>new</g:condition>
+      <g:product_type>Apparel</g:product_type>
+      <g:google_product_category>Apparel &amp; Accessories &gt; Clothing &gt; Shirts &amp; Tops</g:google_product_category>
+      <g:age_group>adult</g:age_group>
+      <g:gender>unisex</g:gender>
+      <g:color>Black</g:color>
+      <g:size>M</g:size>
+      <g:shipping>
+        <g:country>US</g:country>
+        <g:price>10.00 USD</g:price>
+        <g:min_handling_time>1</g:min_handling_time>
+        <g:max_handling_time>3</g:max_handling_time>
+        <g:min_transit_time>2</g:min_transit_time>
+        <g:max_transit_time>5</g:max_transit_time>
+      </g:shipping>
+    </item>
+    <item>
+      <g:id>tank-top-l</g:id>
+      <g:item_group_id>tank-top</g:item_group_id>
+      <g:title>Y&#39;allternative Living Tank Top - L</g:title>
+      <g:description>Same rainbow stag, same crescent moon, cut for the hottest days of the year. Soft triblend racerback built to be worn hard and washed easy. Original artwork, not something pulled off a mass-print catalog.</g:description>
+      <g:link>https://yallternativeliving.com/products/tank-top.html?variant=L</g:link>
       <g:image_link>https://yallternativeliving.com/assets/img/tank-top.jpg</g:image_link>
       <g:additional_image_link>https://yallternativeliving.com/assets/img/tank-top-alt1.jpg</g:additional_image_link>
       <g:additional_image_link>https://yallternativeliving.com/assets/img/tank-top-alt2.jpg</g:additional_image_link>
@@ -23,7 +84,7 @@
       <g:age_group>adult</g:age_group>
       <g:gender>unisex</g:gender>
       <g:color>Black</g:color>
-      <g:size>L/1X</g:size>
+      <g:size>L</g:size>
       <g:shipping>
         <g:country>US</g:country>
         <g:price>10.00 USD</g:price>
@@ -34,10 +95,41 @@
       </g:shipping>
     </item>
     <item>
-      <g:id>unisex-tshirt</g:id>
-      <g:title>Y&#39;allternative Living Unisex T-Shirt</g:title>
+      <g:id>tank-top-1x</g:id>
+      <g:item_group_id>tank-top</g:item_group_id>
+      <g:title>Y&#39;allternative Living Tank Top - 1X</g:title>
+      <g:description>Same rainbow stag, same crescent moon, cut for the hottest days of the year. Soft triblend racerback built to be worn hard and washed easy. Original artwork, not something pulled off a mass-print catalog.</g:description>
+      <g:link>https://yallternativeliving.com/products/tank-top.html?variant=1X</g:link>
+      <g:image_link>https://yallternativeliving.com/assets/img/tank-top.jpg</g:image_link>
+      <g:additional_image_link>https://yallternativeliving.com/assets/img/tank-top-alt1.jpg</g:additional_image_link>
+      <g:additional_image_link>https://yallternativeliving.com/assets/img/tank-top-alt2.jpg</g:additional_image_link>
+      <g:additional_image_link>https://yallternativeliving.com/assets/img/tank-top-alt3.jpg</g:additional_image_link>
+      <g:availability>in_stock</g:availability>
+      <g:price>30.00 USD</g:price>
+      <g:brand>Y'allternative Living</g:brand>
+      <g:identifier_exists>no</g:identifier_exists>
+      <g:condition>new</g:condition>
+      <g:product_type>Apparel</g:product_type>
+      <g:google_product_category>Apparel &amp; Accessories &gt; Clothing &gt; Shirts &amp; Tops</g:google_product_category>
+      <g:age_group>adult</g:age_group>
+      <g:gender>unisex</g:gender>
+      <g:color>Black</g:color>
+      <g:size>1X</g:size>
+      <g:shipping>
+        <g:country>US</g:country>
+        <g:price>10.00 USD</g:price>
+        <g:min_handling_time>1</g:min_handling_time>
+        <g:max_handling_time>3</g:max_handling_time>
+        <g:min_transit_time>2</g:min_transit_time>
+        <g:max_transit_time>5</g:max_transit_time>
+      </g:shipping>
+    </item>
+    <item>
+      <g:id>unisex-tshirt-s</g:id>
+      <g:item_group_id>unisex-tshirt</g:item_group_id>
+      <g:title>Y&#39;allternative Living Unisex T-Shirt - S</g:title>
       <g:description>The shirt that started the whole shop: a rainbow stag under a crescent moon, screen-printed on soft cotton cut to actually fit everybody. Original artwork, zero mass-production. Wear it to the market, wear it to Pride, wear it everywhere in between.</g:description>
-      <g:link>https://yallternativeliving.com/products/unisex-tshirt.html</g:link>
+      <g:link>https://yallternativeliving.com/products/unisex-tshirt.html?variant=S</g:link>
       <g:image_link>https://yallternativeliving.com/assets/img/unisex-tshirt.jpg</g:image_link>
       <g:additional_image_link>https://yallternativeliving.com/assets/img/unisex-tshirt-alt1.jpg</g:additional_image_link>
       <g:additional_image_link>https://yallternativeliving.com/assets/img/unisex-tshirt-alt2.jpg</g:additional_image_link>
@@ -52,7 +144,7 @@
       <g:age_group>adult</g:age_group>
       <g:gender>unisex</g:gender>
       <g:color>Black</g:color>
-      <g:size>S/L/XL</g:size>
+      <g:size>S</g:size>
       <g:shipping>
         <g:country>US</g:country>
         <g:price>10.00 USD</g:price>
@@ -63,10 +155,101 @@
       </g:shipping>
     </item>
     <item>
-      <g:id>frankincense-salve</g:id>
-      <g:title>Y&#39;all Heal Now Miracle Frankincense Salve</g:title>
+      <g:id>unisex-tshirt-m</g:id>
+      <g:item_group_id>unisex-tshirt</g:item_group_id>
+      <g:title>Y&#39;allternative Living Unisex T-Shirt - M</g:title>
+      <g:description>The shirt that started the whole shop: a rainbow stag under a crescent moon, screen-printed on soft cotton cut to actually fit everybody. Original artwork, zero mass-production. Wear it to the market, wear it to Pride, wear it everywhere in between.</g:description>
+      <g:link>https://yallternativeliving.com/products/unisex-tshirt.html?variant=M</g:link>
+      <g:image_link>https://yallternativeliving.com/assets/img/unisex-tshirt.jpg</g:image_link>
+      <g:additional_image_link>https://yallternativeliving.com/assets/img/unisex-tshirt-alt1.jpg</g:additional_image_link>
+      <g:additional_image_link>https://yallternativeliving.com/assets/img/unisex-tshirt-alt2.jpg</g:additional_image_link>
+      <g:additional_image_link>https://yallternativeliving.com/assets/img/unisex-tshirt-alt3.jpg</g:additional_image_link>
+      <g:availability>out_of_stock</g:availability>
+      <g:price>31.00 USD</g:price>
+      <g:brand>Y'allternative Living</g:brand>
+      <g:identifier_exists>no</g:identifier_exists>
+      <g:condition>new</g:condition>
+      <g:product_type>Apparel</g:product_type>
+      <g:google_product_category>Apparel &amp; Accessories &gt; Clothing &gt; Shirts &amp; Tops</g:google_product_category>
+      <g:age_group>adult</g:age_group>
+      <g:gender>unisex</g:gender>
+      <g:color>Black</g:color>
+      <g:size>M</g:size>
+      <g:shipping>
+        <g:country>US</g:country>
+        <g:price>10.00 USD</g:price>
+        <g:min_handling_time>1</g:min_handling_time>
+        <g:max_handling_time>3</g:max_handling_time>
+        <g:min_transit_time>2</g:min_transit_time>
+        <g:max_transit_time>5</g:max_transit_time>
+      </g:shipping>
+    </item>
+    <item>
+      <g:id>unisex-tshirt-l</g:id>
+      <g:item_group_id>unisex-tshirt</g:item_group_id>
+      <g:title>Y&#39;allternative Living Unisex T-Shirt - L</g:title>
+      <g:description>The shirt that started the whole shop: a rainbow stag under a crescent moon, screen-printed on soft cotton cut to actually fit everybody. Original artwork, zero mass-production. Wear it to the market, wear it to Pride, wear it everywhere in between.</g:description>
+      <g:link>https://yallternativeliving.com/products/unisex-tshirt.html?variant=L</g:link>
+      <g:image_link>https://yallternativeliving.com/assets/img/unisex-tshirt.jpg</g:image_link>
+      <g:additional_image_link>https://yallternativeliving.com/assets/img/unisex-tshirt-alt1.jpg</g:additional_image_link>
+      <g:additional_image_link>https://yallternativeliving.com/assets/img/unisex-tshirt-alt2.jpg</g:additional_image_link>
+      <g:additional_image_link>https://yallternativeliving.com/assets/img/unisex-tshirt-alt3.jpg</g:additional_image_link>
+      <g:availability>in_stock</g:availability>
+      <g:price>31.00 USD</g:price>
+      <g:brand>Y'allternative Living</g:brand>
+      <g:identifier_exists>no</g:identifier_exists>
+      <g:condition>new</g:condition>
+      <g:product_type>Apparel</g:product_type>
+      <g:google_product_category>Apparel &amp; Accessories &gt; Clothing &gt; Shirts &amp; Tops</g:google_product_category>
+      <g:age_group>adult</g:age_group>
+      <g:gender>unisex</g:gender>
+      <g:color>Black</g:color>
+      <g:size>L</g:size>
+      <g:shipping>
+        <g:country>US</g:country>
+        <g:price>10.00 USD</g:price>
+        <g:min_handling_time>1</g:min_handling_time>
+        <g:max_handling_time>3</g:max_handling_time>
+        <g:min_transit_time>2</g:min_transit_time>
+        <g:max_transit_time>5</g:max_transit_time>
+      </g:shipping>
+    </item>
+    <item>
+      <g:id>unisex-tshirt-xl</g:id>
+      <g:item_group_id>unisex-tshirt</g:item_group_id>
+      <g:title>Y&#39;allternative Living Unisex T-Shirt - XL</g:title>
+      <g:description>The shirt that started the whole shop: a rainbow stag under a crescent moon, screen-printed on soft cotton cut to actually fit everybody. Original artwork, zero mass-production. Wear it to the market, wear it to Pride, wear it everywhere in between.</g:description>
+      <g:link>https://yallternativeliving.com/products/unisex-tshirt.html?variant=XL</g:link>
+      <g:image_link>https://yallternativeliving.com/assets/img/unisex-tshirt.jpg</g:image_link>
+      <g:additional_image_link>https://yallternativeliving.com/assets/img/unisex-tshirt-alt1.jpg</g:additional_image_link>
+      <g:additional_image_link>https://yallternativeliving.com/assets/img/unisex-tshirt-alt2.jpg</g:additional_image_link>
+      <g:additional_image_link>https://yallternativeliving.com/assets/img/unisex-tshirt-alt3.jpg</g:additional_image_link>
+      <g:availability>in_stock</g:availability>
+      <g:price>31.00 USD</g:price>
+      <g:brand>Y'allternative Living</g:brand>
+      <g:identifier_exists>no</g:identifier_exists>
+      <g:condition>new</g:condition>
+      <g:product_type>Apparel</g:product_type>
+      <g:google_product_category>Apparel &amp; Accessories &gt; Clothing &gt; Shirts &amp; Tops</g:google_product_category>
+      <g:age_group>adult</g:age_group>
+      <g:gender>unisex</g:gender>
+      <g:color>Black</g:color>
+      <g:size>XL</g:size>
+      <g:shipping>
+        <g:country>US</g:country>
+        <g:price>10.00 USD</g:price>
+        <g:min_handling_time>1</g:min_handling_time>
+        <g:max_handling_time>3</g:max_handling_time>
+        <g:min_transit_time>2</g:min_transit_time>
+        <g:max_transit_time>5</g:max_transit_time>
+      </g:shipping>
+    </item>
+    <item>
+      <g:id>frankincense-salve-2-oz</g:id>
+      <g:item_group_id>frankincense-salve</g:item_group_id>
+      <g:title>Y&#39;all Heal Now Miracle Frankincense Salve - 2 oz</g:title>
       <g:description>One little tin, a whole lot of jobs: dry cuticles, rough heels, wind-chapped patches, post-shave dryness. Whatever&#39;s rough, this goes on it. Calendula, arnica, and five essential oils in a beeswax-shea base, mixed by hand in a 2 oz tin in Landrum, SC.</g:description>
-      <g:link>https://yallternativeliving.com/products/frankincense-salve.html</g:link>
+      <g:link>https://yallternativeliving.com/products/frankincense-salve.html?variant=2%20oz</g:link>
       <g:image_link>https://yallternativeliving.com/assets/img/frankincense-salve.jpg</g:image_link>
       <g:additional_image_link>https://yallternativeliving.com/assets/img/frankincense-salve-alt1.jpg</g:additional_image_link>
       <g:additional_image_link>https://yallternativeliving.com/assets/img/frankincense-salve-alt2.jpg</g:additional_image_link>
@@ -78,6 +261,34 @@
       <g:condition>new</g:condition>
       <g:product_type>Salves &amp; Balms</g:product_type>
       <g:google_product_category>Health &amp; Beauty &gt; Personal Care &gt; Cosmetics &gt; Skin Care</g:google_product_category>
+      <g:size>2 oz</g:size>
+      <g:shipping>
+        <g:country>US</g:country>
+        <g:price>10.00 USD</g:price>
+        <g:min_handling_time>1</g:min_handling_time>
+        <g:max_handling_time>3</g:max_handling_time>
+        <g:min_transit_time>2</g:min_transit_time>
+        <g:max_transit_time>5</g:max_transit_time>
+      </g:shipping>
+    </item>
+    <item>
+      <g:id>frankincense-salve-1-oz</g:id>
+      <g:item_group_id>frankincense-salve</g:item_group_id>
+      <g:title>Y&#39;all Heal Now Miracle Frankincense Salve - 1 oz</g:title>
+      <g:description>One little tin, a whole lot of jobs: dry cuticles, rough heels, wind-chapped patches, post-shave dryness. Whatever&#39;s rough, this goes on it. Calendula, arnica, and five essential oils in a beeswax-shea base, mixed by hand in a 2 oz tin in Landrum, SC.</g:description>
+      <g:link>https://yallternativeliving.com/products/frankincense-salve.html?variant=1%20oz</g:link>
+      <g:image_link>https://yallternativeliving.com/assets/img/frankincense-salve.jpg</g:image_link>
+      <g:additional_image_link>https://yallternativeliving.com/assets/img/frankincense-salve-alt1.jpg</g:additional_image_link>
+      <g:additional_image_link>https://yallternativeliving.com/assets/img/frankincense-salve-alt2.jpg</g:additional_image_link>
+      <g:additional_image_link>https://yallternativeliving.com/assets/img/frankincense-salve-alt3.jpg</g:additional_image_link>
+      <g:availability>in_stock</g:availability>
+      <g:price>14.00 USD</g:price>
+      <g:brand>Y'allternative Living</g:brand>
+      <g:identifier_exists>no</g:identifier_exists>
+      <g:condition>new</g:condition>
+      <g:product_type>Salves &amp; Balms</g:product_type>
+      <g:google_product_category>Health &amp; Beauty &gt; Personal Care &gt; Cosmetics &gt; Skin Care</g:google_product_category>
+      <g:size>1 oz</g:size>
       <g:shipping>
         <g:country>US</g:country>
         <g:price>10.00 USD</g:price>
@@ -179,10 +390,11 @@
       </g:shipping>
     </item>
     <item>
-      <g:id>shimmer-oil</g:id>
-      <g:title>Shimmer Body Oil</g:title>
+      <g:id>shimmer-oil-seduction</g:id>
+      <g:item_group_id>shimmer-oil</g:item_group_id>
+      <g:title>Shimmer Body Oil - Seduction</g:title>
       <g:description>Cedarwood, sweet orange, and patchouli under a black-gold shimmer that photographs as good as it feels. That&#39;s the Seduction blend, one of three scents this comes in. Lightweight, fast-absorbing, and built for festivals, Pride, and anywhere else you plan on shining harder than everyone around you.</g:description>
-      <g:link>https://yallternativeliving.com/products/shimmer-oil.html</g:link>
+      <g:link>https://yallternativeliving.com/products/shimmer-oil.html?variant=Seduction</g:link>
       <g:image_link>https://yallternativeliving.com/assets/img/shimmer-oil.jpg</g:image_link>
       <g:additional_image_link>https://yallternativeliving.com/assets/img/shimmer-oil-alt1.jpg</g:additional_image_link>
       <g:additional_image_link>https://yallternativeliving.com/assets/img/shimmer-oil-alt2.jpg</g:additional_image_link>
@@ -194,6 +406,7 @@
       <g:condition>new</g:condition>
       <g:product_type>Body &amp; Skin</g:product_type>
       <g:google_product_category>Health &amp; Beauty &gt; Personal Care &gt; Cosmetics &gt; Skin Care</g:google_product_category>
+      <g:size>Seduction</g:size>
       <g:shipping>
         <g:country>US</g:country>
         <g:price>10.00 USD</g:price>
@@ -204,10 +417,65 @@
       </g:shipping>
     </item>
     <item>
-      <g:id>shea-butter</g:id>
-      <g:title>Lavender Shea Body Butter</g:title>
+      <g:id>shimmer-oil-y-all-means-all</g:id>
+      <g:item_group_id>shimmer-oil</g:item_group_id>
+      <g:title>Shimmer Body Oil - Y&#39;all Means All</g:title>
+      <g:description>Cedarwood, sweet orange, and patchouli under a black-gold shimmer that photographs as good as it feels. That&#39;s the Seduction blend, one of three scents this comes in. Lightweight, fast-absorbing, and built for festivals, Pride, and anywhere else you plan on shining harder than everyone around you.</g:description>
+      <g:link>https://yallternativeliving.com/products/shimmer-oil.html?variant=Y&#39;all%20Means%20All</g:link>
+      <g:image_link>https://yallternativeliving.com/assets/img/shimmer-oil.jpg</g:image_link>
+      <g:additional_image_link>https://yallternativeliving.com/assets/img/shimmer-oil-alt1.jpg</g:additional_image_link>
+      <g:additional_image_link>https://yallternativeliving.com/assets/img/shimmer-oil-alt2.jpg</g:additional_image_link>
+      <g:additional_image_link>https://yallternativeliving.com/assets/img/shimmer-oil-alt3.jpg</g:additional_image_link>
+      <g:availability>in_stock</g:availability>
+      <g:price>19.00 USD</g:price>
+      <g:brand>Y'allternative Living</g:brand>
+      <g:identifier_exists>no</g:identifier_exists>
+      <g:condition>new</g:condition>
+      <g:product_type>Body &amp; Skin</g:product_type>
+      <g:google_product_category>Health &amp; Beauty &gt; Personal Care &gt; Cosmetics &gt; Skin Care</g:google_product_category>
+      <g:size>Y&#39;all Means All</g:size>
+      <g:shipping>
+        <g:country>US</g:country>
+        <g:price>10.00 USD</g:price>
+        <g:min_handling_time>1</g:min_handling_time>
+        <g:max_handling_time>3</g:max_handling_time>
+        <g:min_transit_time>2</g:min_transit_time>
+        <g:max_transit_time>5</g:max_transit_time>
+      </g:shipping>
+    </item>
+    <item>
+      <g:id>shimmer-oil-coconut-barefoot-dangerous</g:id>
+      <g:item_group_id>shimmer-oil</g:item_group_id>
+      <g:title>Shimmer Body Oil - Coconut Barefoot &amp; Dangerous</g:title>
+      <g:description>Cedarwood, sweet orange, and patchouli under a black-gold shimmer that photographs as good as it feels. That&#39;s the Seduction blend, one of three scents this comes in. Lightweight, fast-absorbing, and built for festivals, Pride, and anywhere else you plan on shining harder than everyone around you.</g:description>
+      <g:link>https://yallternativeliving.com/products/shimmer-oil.html?variant=Coconut%20Barefoot%20%26%20Dangerous</g:link>
+      <g:image_link>https://yallternativeliving.com/assets/img/shimmer-oil.jpg</g:image_link>
+      <g:additional_image_link>https://yallternativeliving.com/assets/img/shimmer-oil-alt1.jpg</g:additional_image_link>
+      <g:additional_image_link>https://yallternativeliving.com/assets/img/shimmer-oil-alt2.jpg</g:additional_image_link>
+      <g:additional_image_link>https://yallternativeliving.com/assets/img/shimmer-oil-alt3.jpg</g:additional_image_link>
+      <g:availability>in_stock</g:availability>
+      <g:price>19.00 USD</g:price>
+      <g:brand>Y'allternative Living</g:brand>
+      <g:identifier_exists>no</g:identifier_exists>
+      <g:condition>new</g:condition>
+      <g:product_type>Body &amp; Skin</g:product_type>
+      <g:google_product_category>Health &amp; Beauty &gt; Personal Care &gt; Cosmetics &gt; Skin Care</g:google_product_category>
+      <g:size>Coconut Barefoot &amp; Dangerous</g:size>
+      <g:shipping>
+        <g:country>US</g:country>
+        <g:price>10.00 USD</g:price>
+        <g:min_handling_time>1</g:min_handling_time>
+        <g:max_handling_time>3</g:max_handling_time>
+        <g:min_transit_time>2</g:min_transit_time>
+        <g:max_transit_time>5</g:max_transit_time>
+      </g:shipping>
+    </item>
+    <item>
+      <g:id>shea-butter-4-oz</g:id>
+      <g:item_group_id>shea-butter</g:item_group_id>
+      <g:title>Lavender Shea Body Butter - 4 oz</g:title>
       <g:description>Deep Shea Rest, whipped thick with raw African shea and a lavender-forward blend underneath. Massage it into damp skin after your shower and let it work on rough heels and winter-dry patches while you sleep. Built as a night ritual, not just a lotion.</g:description>
-      <g:link>https://yallternativeliving.com/products/shea-butter.html</g:link>
+      <g:link>https://yallternativeliving.com/products/shea-butter.html?variant=4%20oz</g:link>
       <g:image_link>https://yallternativeliving.com/assets/img/shea-butter.jpg</g:image_link>
       <g:additional_image_link>https://yallternativeliving.com/assets/img/shea-butter-alt1.jpg</g:additional_image_link>
       <g:additional_image_link>https://yallternativeliving.com/assets/img/shea-butter-alt2.jpg</g:additional_image_link>
@@ -218,6 +486,7 @@
       <g:condition>new</g:condition>
       <g:product_type>Body &amp; Skin</g:product_type>
       <g:google_product_category>Health &amp; Beauty &gt; Personal Care &gt; Cosmetics &gt; Skin Care</g:google_product_category>
+      <g:size>4 oz</g:size>
       <g:shipping>
         <g:country>US</g:country>
         <g:price>10.00 USD</g:price>
@@ -228,10 +497,37 @@
       </g:shipping>
     </item>
     <item>
-      <g:id>hand-scrub</g:id>
-      <g:title>Bourbon Vanilla Hand Scrub</g:title>
+      <g:id>shea-butter-8-oz</g:id>
+      <g:item_group_id>shea-butter</g:item_group_id>
+      <g:title>Lavender Shea Body Butter - 8 oz</g:title>
+      <g:description>Deep Shea Rest, whipped thick with raw African shea and a lavender-forward blend underneath. Massage it into damp skin after your shower and let it work on rough heels and winter-dry patches while you sleep. Built as a night ritual, not just a lotion.</g:description>
+      <g:link>https://yallternativeliving.com/products/shea-butter.html?variant=8%20oz</g:link>
+      <g:image_link>https://yallternativeliving.com/assets/img/shea-butter.jpg</g:image_link>
+      <g:additional_image_link>https://yallternativeliving.com/assets/img/shea-butter-alt1.jpg</g:additional_image_link>
+      <g:additional_image_link>https://yallternativeliving.com/assets/img/shea-butter-alt2.jpg</g:additional_image_link>
+      <g:availability>in_stock</g:availability>
+      <g:price>23.00 USD</g:price>
+      <g:brand>Y'allternative Living</g:brand>
+      <g:identifier_exists>no</g:identifier_exists>
+      <g:condition>new</g:condition>
+      <g:product_type>Body &amp; Skin</g:product_type>
+      <g:google_product_category>Health &amp; Beauty &gt; Personal Care &gt; Cosmetics &gt; Skin Care</g:google_product_category>
+      <g:size>8 oz</g:size>
+      <g:shipping>
+        <g:country>US</g:country>
+        <g:price>10.00 USD</g:price>
+        <g:min_handling_time>1</g:min_handling_time>
+        <g:max_handling_time>3</g:max_handling_time>
+        <g:min_transit_time>2</g:min_transit_time>
+        <g:max_transit_time>5</g:max_transit_time>
+      </g:shipping>
+    </item>
+    <item>
+      <g:id>hand-scrub-2-oz</g:id>
+      <g:item_group_id>hand-scrub</g:item_group_id>
+      <g:title>Bourbon Vanilla Hand Scrub - 2 oz</g:title>
       <g:description>Pumice, pink salt, and sugar for the grease and grime; coconut and olive oil so your hands don&#39;t pay for it. It lathers, so there is a sudsing surfactant base in the mix too, listed in full on the label. A 2 oz tin built for hands that work for a living.</g:description>
-      <g:link>https://yallternativeliving.com/products/hand-scrub.html</g:link>
+      <g:link>https://yallternativeliving.com/products/hand-scrub.html?variant=2%20oz</g:link>
       <g:image_link>https://yallternativeliving.com/assets/img/hand-scrub.jpg</g:image_link>
       <g:additional_image_link>https://yallternativeliving.com/assets/img/hand-scrub-alt1.jpg</g:additional_image_link>
       <g:additional_image_link>https://yallternativeliving.com/assets/img/hand-scrub-alt2.jpg</g:additional_image_link>
@@ -243,6 +539,7 @@
       <g:condition>new</g:condition>
       <g:product_type>Body &amp; Skin</g:product_type>
       <g:google_product_category>Health &amp; Beauty &gt; Personal Care &gt; Cosmetics &gt; Skin Care</g:google_product_category>
+      <g:size>2 oz</g:size>
       <g:shipping>
         <g:country>US</g:country>
         <g:price>10.00 USD</g:price>
@@ -253,10 +550,38 @@
       </g:shipping>
     </item>
     <item>
-      <g:id>lavender-soak</g:id>
-      <g:title>Lavender Epsom Salt Soak</g:title>
+      <g:id>hand-scrub-4-oz</g:id>
+      <g:item_group_id>hand-scrub</g:item_group_id>
+      <g:title>Bourbon Vanilla Hand Scrub - 4 oz</g:title>
+      <g:description>Pumice, pink salt, and sugar for the grease and grime; coconut and olive oil so your hands don&#39;t pay for it. It lathers, so there is a sudsing surfactant base in the mix too, listed in full on the label. A 2 oz tin built for hands that work for a living.</g:description>
+      <g:link>https://yallternativeliving.com/products/hand-scrub.html?variant=4%20oz</g:link>
+      <g:image_link>https://yallternativeliving.com/assets/img/hand-scrub.jpg</g:image_link>
+      <g:additional_image_link>https://yallternativeliving.com/assets/img/hand-scrub-alt1.jpg</g:additional_image_link>
+      <g:additional_image_link>https://yallternativeliving.com/assets/img/hand-scrub-alt2.jpg</g:additional_image_link>
+      <g:additional_image_link>https://yallternativeliving.com/assets/img/hand-scrub-alt3.jpg</g:additional_image_link>
+      <g:availability>in_stock</g:availability>
+      <g:price>16.00 USD</g:price>
+      <g:brand>Y'allternative Living</g:brand>
+      <g:identifier_exists>no</g:identifier_exists>
+      <g:condition>new</g:condition>
+      <g:product_type>Body &amp; Skin</g:product_type>
+      <g:google_product_category>Health &amp; Beauty &gt; Personal Care &gt; Cosmetics &gt; Skin Care</g:google_product_category>
+      <g:size>4 oz</g:size>
+      <g:shipping>
+        <g:country>US</g:country>
+        <g:price>10.00 USD</g:price>
+        <g:min_handling_time>1</g:min_handling_time>
+        <g:max_handling_time>3</g:max_handling_time>
+        <g:min_transit_time>2</g:min_transit_time>
+        <g:max_transit_time>5</g:max_transit_time>
+      </g:shipping>
+    </item>
+    <item>
+      <g:id>lavender-soak-10-oz</g:id>
+      <g:item_group_id>lavender-soak</g:item_group_id>
+      <g:title>Lavender Epsom Salt Soak - 10 oz</g:title>
       <g:description>Relaxation with a side of rebellion: lavender, black pepper, cedarwood, and bergamot dissolved into a 10 oz bag of Epsom salt and baking soda. Run the bath, toss in a scoop, take up all the space you want.</g:description>
-      <g:link>https://yallternativeliving.com/products/lavender-soak.html</g:link>
+      <g:link>https://yallternativeliving.com/products/lavender-soak.html?variant=10%20oz</g:link>
       <g:image_link>https://yallternativeliving.com/assets/img/lavender-soak.jpg</g:image_link>
       <g:additional_image_link>https://yallternativeliving.com/assets/img/lavender-soak-alt1.jpg</g:additional_image_link>
       <g:additional_image_link>https://yallternativeliving.com/assets/img/lavender-soak-alt2.jpg</g:additional_image_link>
@@ -267,6 +592,7 @@
       <g:condition>new</g:condition>
       <g:product_type>Soaks</g:product_type>
       <g:google_product_category>Health &amp; Beauty &gt; Personal Care &gt; Cosmetics &gt; Bath &amp; Body &gt; Bath Salts &amp; Soaks</g:google_product_category>
+      <g:size>10 oz</g:size>
       <g:shipping>
         <g:country>US</g:country>
         <g:price>10.00 USD</g:price>
@@ -277,10 +603,37 @@
       </g:shipping>
     </item>
     <item>
-      <g:id>backroad-soak</g:id>
-      <g:title>Backroad Recovery Epsom Salt Soak</g:title>
+      <g:id>lavender-soak-24-oz</g:id>
+      <g:item_group_id>lavender-soak</g:item_group_id>
+      <g:title>Lavender Epsom Salt Soak - 24 oz</g:title>
+      <g:description>Relaxation with a side of rebellion: lavender, black pepper, cedarwood, and bergamot dissolved into a 10 oz bag of Epsom salt and baking soda. Run the bath, toss in a scoop, take up all the space you want.</g:description>
+      <g:link>https://yallternativeliving.com/products/lavender-soak.html?variant=24%20oz</g:link>
+      <g:image_link>https://yallternativeliving.com/assets/img/lavender-soak.jpg</g:image_link>
+      <g:additional_image_link>https://yallternativeliving.com/assets/img/lavender-soak-alt1.jpg</g:additional_image_link>
+      <g:additional_image_link>https://yallternativeliving.com/assets/img/lavender-soak-alt2.jpg</g:additional_image_link>
+      <g:availability>in_stock</g:availability>
+      <g:price>18.00 USD</g:price>
+      <g:brand>Y'allternative Living</g:brand>
+      <g:identifier_exists>no</g:identifier_exists>
+      <g:condition>new</g:condition>
+      <g:product_type>Soaks</g:product_type>
+      <g:google_product_category>Health &amp; Beauty &gt; Personal Care &gt; Cosmetics &gt; Bath &amp; Body &gt; Bath Salts &amp; Soaks</g:google_product_category>
+      <g:size>24 oz</g:size>
+      <g:shipping>
+        <g:country>US</g:country>
+        <g:price>10.00 USD</g:price>
+        <g:min_handling_time>1</g:min_handling_time>
+        <g:max_handling_time>3</g:max_handling_time>
+        <g:min_transit_time>2</g:min_transit_time>
+        <g:max_transit_time>5</g:max_transit_time>
+      </g:shipping>
+    </item>
+    <item>
+      <g:id>backroad-soak-10-oz</g:id>
+      <g:item_group_id>backroad-soak</g:item_group_id>
+      <g:title>Backroad Recovery Epsom Salt Soak - 10 oz</g:title>
       <g:description>Peppermint, lavender, black pepper, and ylang ylang for whatever the backroads (or the day) put you through. Stir a scoop into a warm bath, soak 20 to 30 minutes, come out looser than you went in.</g:description>
-      <g:link>https://yallternativeliving.com/products/backroad-soak.html</g:link>
+      <g:link>https://yallternativeliving.com/products/backroad-soak.html?variant=10%20oz</g:link>
       <g:image_link>https://yallternativeliving.com/assets/img/backroad-soak.jpg</g:image_link>
       <g:additional_image_link>https://yallternativeliving.com/assets/img/backroad-soak-alt1.jpg</g:additional_image_link>
       <g:additional_image_link>https://yallternativeliving.com/assets/img/backroad-soak-alt2.jpg</g:additional_image_link>
@@ -292,6 +645,7 @@
       <g:condition>new</g:condition>
       <g:product_type>Soaks</g:product_type>
       <g:google_product_category>Health &amp; Beauty &gt; Personal Care &gt; Cosmetics &gt; Bath &amp; Body &gt; Bath Salts &amp; Soaks</g:google_product_category>
+      <g:size>10 oz</g:size>
       <g:shipping>
         <g:country>US</g:country>
         <g:price>10.00 USD</g:price>
@@ -302,10 +656,38 @@
       </g:shipping>
     </item>
     <item>
-      <g:id>protection-keychain</g:id>
-      <g:title>Protection Potion Keychain</g:title>
+      <g:id>backroad-soak-24-oz</g:id>
+      <g:item_group_id>backroad-soak</g:item_group_id>
+      <g:title>Backroad Recovery Epsom Salt Soak - 24 oz</g:title>
+      <g:description>Peppermint, lavender, black pepper, and ylang ylang for whatever the backroads (or the day) put you through. Stir a scoop into a warm bath, soak 20 to 30 minutes, come out looser than you went in.</g:description>
+      <g:link>https://yallternativeliving.com/products/backroad-soak.html?variant=24%20oz</g:link>
+      <g:image_link>https://yallternativeliving.com/assets/img/backroad-soak.jpg</g:image_link>
+      <g:additional_image_link>https://yallternativeliving.com/assets/img/backroad-soak-alt1.jpg</g:additional_image_link>
+      <g:additional_image_link>https://yallternativeliving.com/assets/img/backroad-soak-alt2.jpg</g:additional_image_link>
+      <g:additional_image_link>https://yallternativeliving.com/assets/img/backroad-soak-alt3.jpg</g:additional_image_link>
+      <g:availability>in_stock</g:availability>
+      <g:price>18.00 USD</g:price>
+      <g:brand>Y'allternative Living</g:brand>
+      <g:identifier_exists>no</g:identifier_exists>
+      <g:condition>new</g:condition>
+      <g:product_type>Soaks</g:product_type>
+      <g:google_product_category>Health &amp; Beauty &gt; Personal Care &gt; Cosmetics &gt; Bath &amp; Body &gt; Bath Salts &amp; Soaks</g:google_product_category>
+      <g:size>24 oz</g:size>
+      <g:shipping>
+        <g:country>US</g:country>
+        <g:price>10.00 USD</g:price>
+        <g:min_handling_time>1</g:min_handling_time>
+        <g:max_handling_time>3</g:max_handling_time>
+        <g:min_transit_time>2</g:min_transit_time>
+        <g:max_transit_time>5</g:max_transit_time>
+      </g:shipping>
+    </item>
+    <item>
+      <g:id>protection-keychain-black-lava-pink-himalayan-salt-protection-self-love</g:id>
+      <g:item_group_id>protection-keychain</g:item_group_id>
+      <g:title>Protection Potion Keychain - Black Lava &amp; Pink Himalayan Salt (Protection + Self Love)</g:title>
       <g:description>A mini spell jar, wax-sealed and clipped to a sturdy keyring. Pick your blend below. Five inches of everyday witchy armor for your keys, bag, or backpack.</g:description>
-      <g:link>https://yallternativeliving.com/products/protection-keychain.html</g:link>
+      <g:link>https://yallternativeliving.com/products/protection-keychain.html?variant=Black%20Lava%20%26%20Pink%20Himalayan%20Salt%20(Protection%20%2B%20Self%20Love)</g:link>
       <g:image_link>https://yallternativeliving.com/assets/img/protection-keychain.jpg</g:image_link>
       <g:additional_image_link>https://yallternativeliving.com/assets/img/protection-keychain-alt1.jpg</g:additional_image_link>
       <g:additional_image_link>https://yallternativeliving.com/assets/img/protection-keychain-alt2.jpg</g:additional_image_link>
@@ -316,6 +698,59 @@
       <g:condition>new</g:condition>
       <g:product_type>Potions &amp; Spellwork</g:product_type>
       <g:google_product_category>Apparel &amp; Accessories &gt; Handbag &amp; Wallet Accessories &gt; Keychains</g:google_product_category>
+      <g:size>Black Lava &amp; Pink Himalayan Salt (Protection + Self Love)</g:size>
+      <g:shipping>
+        <g:country>US</g:country>
+        <g:price>10.00 USD</g:price>
+        <g:min_handling_time>1</g:min_handling_time>
+        <g:max_handling_time>3</g:max_handling_time>
+        <g:min_transit_time>2</g:min_transit_time>
+        <g:max_transit_time>5</g:max_transit_time>
+      </g:shipping>
+    </item>
+    <item>
+      <g:id>protection-keychain-black-lava-salt-rosemary-protect-purify</g:id>
+      <g:item_group_id>protection-keychain</g:item_group_id>
+      <g:title>Protection Potion Keychain - Black Lava Salt &amp; Rosemary (Protect + Purify)</g:title>
+      <g:description>A mini spell jar, wax-sealed and clipped to a sturdy keyring. Pick your blend below. Five inches of everyday witchy armor for your keys, bag, or backpack.</g:description>
+      <g:link>https://yallternativeliving.com/products/protection-keychain.html?variant=Black%20Lava%20Salt%20%26%20Rosemary%20(Protect%20%2B%20Purify)</g:link>
+      <g:image_link>https://yallternativeliving.com/assets/img/protection-keychain.jpg</g:image_link>
+      <g:additional_image_link>https://yallternativeliving.com/assets/img/protection-keychain-alt1.jpg</g:additional_image_link>
+      <g:additional_image_link>https://yallternativeliving.com/assets/img/protection-keychain-alt2.jpg</g:additional_image_link>
+      <g:availability>in_stock</g:availability>
+      <g:price>8.00 USD</g:price>
+      <g:brand>Y'allternative Living</g:brand>
+      <g:identifier_exists>no</g:identifier_exists>
+      <g:condition>new</g:condition>
+      <g:product_type>Potions &amp; Spellwork</g:product_type>
+      <g:google_product_category>Apparel &amp; Accessories &gt; Handbag &amp; Wallet Accessories &gt; Keychains</g:google_product_category>
+      <g:size>Black Lava Salt &amp; Rosemary (Protect + Purify)</g:size>
+      <g:shipping>
+        <g:country>US</g:country>
+        <g:price>10.00 USD</g:price>
+        <g:min_handling_time>1</g:min_handling_time>
+        <g:max_handling_time>3</g:max_handling_time>
+        <g:min_transit_time>2</g:min_transit_time>
+        <g:max_transit_time>5</g:max_transit_time>
+      </g:shipping>
+    </item>
+    <item>
+      <g:id>protection-keychain-black-lava-salt-myrrh-protect-guard</g:id>
+      <g:item_group_id>protection-keychain</g:item_group_id>
+      <g:title>Protection Potion Keychain - Black Lava Salt &amp; Myrrh (Protect + Guard)</g:title>
+      <g:description>A mini spell jar, wax-sealed and clipped to a sturdy keyring. Pick your blend below. Five inches of everyday witchy armor for your keys, bag, or backpack.</g:description>
+      <g:link>https://yallternativeliving.com/products/protection-keychain.html?variant=Black%20Lava%20Salt%20%26%20Myrrh%20(Protect%20%2B%20Guard)</g:link>
+      <g:image_link>https://yallternativeliving.com/assets/img/protection-keychain.jpg</g:image_link>
+      <g:additional_image_link>https://yallternativeliving.com/assets/img/protection-keychain-alt1.jpg</g:additional_image_link>
+      <g:additional_image_link>https://yallternativeliving.com/assets/img/protection-keychain-alt2.jpg</g:additional_image_link>
+      <g:availability>in_stock</g:availability>
+      <g:price>8.00 USD</g:price>
+      <g:brand>Y'allternative Living</g:brand>
+      <g:identifier_exists>no</g:identifier_exists>
+      <g:condition>new</g:condition>
+      <g:product_type>Potions &amp; Spellwork</g:product_type>
+      <g:google_product_category>Apparel &amp; Accessories &gt; Handbag &amp; Wallet Accessories &gt; Keychains</g:google_product_category>
+      <g:size>Black Lava Salt &amp; Myrrh (Protect + Guard)</g:size>
       <g:shipping>
         <g:country>US</g:country>
         <g:price>10.00 USD</g:price>
@@ -395,10 +830,11 @@
       </g:shipping>
     </item>
     <item>
-      <g:id>cleansing-spray</g:id>
-      <g:title>Appalachian Rain Clearing Mist</g:title>
+      <g:id>cleansing-spray-2-oz</g:id>
+      <g:item_group_id>cleansing-spray</g:item_group_id>
+      <g:title>Appalachian Rain Clearing Mist - 2 oz</g:title>
       <g:description>White sage, cedar, and sweetgrass in a fine mist: two pumps at the doorway after a hard conversation, a house guest who overstayed, or just a Monday that won&#39;t quit. Inspired by Appalachian folk tradition, no smoke, no residue, no landlord complaints. Amber glass, small-batch blended in Landrum, SC.</g:description>
-      <g:link>https://yallternativeliving.com/products/cleansing-spray.html</g:link>
+      <g:link>https://yallternativeliving.com/products/cleansing-spray.html?variant=2%20oz</g:link>
       <g:image_link>https://yallternativeliving.com/assets/img/placeholder-coming-soon-1200.png</g:image_link>
       <g:availability>out_of_stock</g:availability>
       <g:price>14.00 USD</g:price>
@@ -407,6 +843,7 @@
       <g:condition>new</g:condition>
       <g:product_type>Ritual &amp; Home</g:product_type>
       <g:google_product_category>Home &amp; Garden &gt; Household Supplies &gt; Air Fresheners</g:google_product_category>
+      <g:size>2 oz</g:size>
       <g:shipping>
         <g:country>US</g:country>
         <g:price>10.00 USD</g:price>
@@ -417,10 +854,35 @@
       </g:shipping>
     </item>
     <item>
-      <g:id>bath-tea</g:id>
-      <g:title>Moonlit Meadow Bath Tea</g:title>
+      <g:id>cleansing-spray-4-oz</g:id>
+      <g:item_group_id>cleansing-spray</g:item_group_id>
+      <g:title>Appalachian Rain Clearing Mist - 4 oz</g:title>
+      <g:description>White sage, cedar, and sweetgrass in a fine mist: two pumps at the doorway after a hard conversation, a house guest who overstayed, or just a Monday that won&#39;t quit. Inspired by Appalachian folk tradition, no smoke, no residue, no landlord complaints. Amber glass, small-batch blended in Landrum, SC.</g:description>
+      <g:link>https://yallternativeliving.com/products/cleansing-spray.html?variant=4%20oz</g:link>
+      <g:image_link>https://yallternativeliving.com/assets/img/placeholder-coming-soon-1200.png</g:image_link>
+      <g:availability>out_of_stock</g:availability>
+      <g:price>22.00 USD</g:price>
+      <g:brand>Y'allternative Living</g:brand>
+      <g:identifier_exists>no</g:identifier_exists>
+      <g:condition>new</g:condition>
+      <g:product_type>Ritual &amp; Home</g:product_type>
+      <g:google_product_category>Home &amp; Garden &gt; Household Supplies &gt; Air Fresheners</g:google_product_category>
+      <g:size>4 oz</g:size>
+      <g:shipping>
+        <g:country>US</g:country>
+        <g:price>10.00 USD</g:price>
+        <g:min_handling_time>1</g:min_handling_time>
+        <g:max_handling_time>3</g:max_handling_time>
+        <g:min_transit_time>2</g:min_transit_time>
+        <g:max_transit_time>5</g:max_transit_time>
+      </g:shipping>
+    </item>
+    <item>
+      <g:id>bath-tea-single-soak</g:id>
+      <g:item_group_id>bath-tea</g:item_group_id>
+      <g:title>Moonlit Meadow Bath Tea - Single Soak</g:title>
       <g:description>Dried lavender, chamomile, rose petals, and oat straw in a reusable muslin bag. Drop it in a warm bath, let it steep five minutes, soak until the day stops mattering. Gentler on your tub than loose herbs, and the bag&#39;s good for two or three rounds before you compost the whole thing.</g:description>
-      <g:link>https://yallternativeliving.com/products/bath-tea.html</g:link>
+      <g:link>https://yallternativeliving.com/products/bath-tea.html?variant=Single%20Soak</g:link>
       <g:image_link>https://yallternativeliving.com/assets/img/placeholder-coming-soon-1200.png</g:image_link>
       <g:availability>out_of_stock</g:availability>
       <g:price>12.00 USD</g:price>
@@ -429,6 +891,31 @@
       <g:condition>new</g:condition>
       <g:product_type>Ritual &amp; Home</g:product_type>
       <g:google_product_category>Health &amp; Beauty &gt; Personal Care &gt; Cosmetics &gt; Bath &amp; Body &gt; Bath Additives</g:google_product_category>
+      <g:size>Single Soak</g:size>
+      <g:shipping>
+        <g:country>US</g:country>
+        <g:price>10.00 USD</g:price>
+        <g:min_handling_time>1</g:min_handling_time>
+        <g:max_handling_time>3</g:max_handling_time>
+        <g:min_transit_time>2</g:min_transit_time>
+        <g:max_transit_time>5</g:max_transit_time>
+      </g:shipping>
+    </item>
+    <item>
+      <g:id>bath-tea-3-pack</g:id>
+      <g:item_group_id>bath-tea</g:item_group_id>
+      <g:title>Moonlit Meadow Bath Tea - 3-Pack</g:title>
+      <g:description>Dried lavender, chamomile, rose petals, and oat straw in a reusable muslin bag. Drop it in a warm bath, let it steep five minutes, soak until the day stops mattering. Gentler on your tub than loose herbs, and the bag&#39;s good for two or three rounds before you compost the whole thing.</g:description>
+      <g:link>https://yallternativeliving.com/products/bath-tea.html?variant=3-Pack</g:link>
+      <g:image_link>https://yallternativeliving.com/assets/img/placeholder-coming-soon-1200.png</g:image_link>
+      <g:availability>out_of_stock</g:availability>
+      <g:price>24.00 USD</g:price>
+      <g:brand>Y'allternative Living</g:brand>
+      <g:identifier_exists>no</g:identifier_exists>
+      <g:condition>new</g:condition>
+      <g:product_type>Ritual &amp; Home</g:product_type>
+      <g:google_product_category>Health &amp; Beauty &gt; Personal Care &gt; Cosmetics &gt; Bath &amp; Body &gt; Bath Additives</g:google_product_category>
+      <g:size>3-Pack</g:size>
       <g:shipping>
         <g:country>US</g:country>
         <g:price>10.00 USD</g:price>

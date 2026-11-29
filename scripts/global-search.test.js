@@ -1079,7 +1079,12 @@ it("every page and PDP renders the CMS chips inside the search.chips markers wit
   const pages = fs
     .readdirSync(ROOT)
     .filter((f) => f.endsWith(".html") && f !== "offline.html")
-    .concat(fs.readdirSync(path.join(ROOT, "products")).map((f) => "products/" + f));
+    .concat(
+      fs
+        .readdirSync(path.join(ROOT, "products"))
+        .filter((f) => f.endsWith(".html"))
+        .map((f) => "products/" + f)
+    );
   assert.ok(pages.length >= 20, "expected top-level pages plus PDPs, got " + pages.length);
   pages.forEach((page) => {
     const html = fs.readFileSync(path.join(ROOT, page), "utf8");

@@ -13,7 +13,7 @@
 
 [build]
   publish = "."
-  command = "git fetch --unshallow 2>/dev/null || true; echo sitemap-git-shallow=$(git rev-parse --is-shallow-repository 2>/dev/null || echo unknown); node scripts/optimize-images.js && node scripts/build-site-data.js && node scripts/build-security-headers.js && node scripts/minify-assets.js"
+  command = "git fetch --unshallow 2>/dev/null || true; echo sitemap-git-shallow=$(git rev-parse --is-shallow-repository 2>/dev/null || echo unknown); node scripts/optimize-images.js && node scripts/generate-maskable-icons.js && node scripts/generate-og-cards.js && node scripts/build-site-data.js && node scripts/build-security-headers.js && node scripts/minify-assets.js"
 
   # Skip the build -- and its credits -- when nothing that ships changed.
   # git exits 0 when the diff since the last deployed commit touches only
@@ -530,25 +530,29 @@
     Permissions-Policy = "geolocation=(), microphone=(), camera=(), usb=(), payment=(self)"
     Strict-Transport-Security = "max-age=63072000; includeSubDomains; preload"
     Cross-Origin-Opener-Policy = "same-origin-allow-popups"
-    Content-Security-Policy = "default-src 'self'; script-src 'self' https://cloud.umami.is 'inline-speculation-rules' 'sha256-Wmlc/Lumj50wOdax6AEbaQv0zXK/9D0NZCQxPTdXDqM=' 'sha256-eTdZxGpSlYg2xCSKV3aLmdVI8dbjCNlEgcxuVXMx1QY=' 'sha256-gUmq6gOoZ76O8R+C9JLLJzm46Aj4WygKv4n1nBxUfUk='; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://*.behold.so https://*.behold.pictures https://behold.pictures https://*.cdninstagram.com; font-src 'self'; connect-src 'self' https://gateway.umami.is https://app.kit.com https://feeds.behold.so; frame-src 'none'; frame-ancestors 'none'; base-uri 'self'; form-action 'self' https://app.kit.com; object-src 'none'; upgrade-insecure-requests"
+    Reporting-Endpoints = "default=\"/api/client-report\""
+    Content-Security-Policy = "default-src 'self'; script-src 'self' https://cloud.umami.is https://challenges.cloudflare.com 'inline-speculation-rules' 'sha256-Wmlc/Lumj50wOdax6AEbaQv0zXK/9D0NZCQxPTdXDqM=' 'sha256-eTdZxGpSlYg2xCSKV3aLmdVI8dbjCNlEgcxuVXMx1QY=' 'sha256-gUmq6gOoZ76O8R+C9JLLJzm46Aj4WygKv4n1nBxUfUk='; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://*.behold.so https://*.behold.pictures https://behold.pictures https://*.cdninstagram.com; font-src 'self'; connect-src 'self' https://gateway.umami.is https://challenges.cloudflare.com https://app.kit.com https://feeds.behold.so; frame-src https://challenges.cloudflare.com; frame-ancestors 'none'; base-uri 'self'; form-action 'self' https://app.kit.com; object-src 'none'; report-to default; upgrade-insecure-requests"
 
 [[headers]]
   for = "/orders.html"
   [headers.values]
     Referrer-Policy = "no-referrer"
     Cache-Control = "no-store"
+    Cross-Origin-Resource-Policy = "same-origin"
 
 [[headers]]
   for = "/thank-you.html"
   [headers.values]
     Referrer-Policy = "no-referrer"
     Cache-Control = "no-store"
+    Cross-Origin-Resource-Policy = "same-origin"
 
 [[headers]]
   for = "/order-status.html"
   [headers.values]
     Referrer-Policy = "no-referrer"
     Cache-Control = "no-store"
+    Cross-Origin-Resource-Policy = "same-origin"
 
 # Sveltia CMS (product editor, see DEVELOPMENT.md section 20) gets its own
 # CSP here -- more specific paths win over "/*" on Netlify, so this

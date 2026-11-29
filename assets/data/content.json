@@ -44,6 +44,8 @@
     "umamiWebsiteId": "a134e5d8-e8e5-4a8e-90e9-c21e9dba5acb",
     "enableLiveChat": false,
     "enableOrderEmails": true,
+    "stripePublishableKey": "",
+    "turnstileSiteKey": "0x4AAAAAAGXyowaK4IwhuFdn",
     "enableUsageGuideEmails": true,
     "usageGuideDelayDays": 4,
     "enableJournal": true,
@@ -77,9 +79,17 @@
       "lowStockThreshold": 3,
       "orderDigestHour": 7,
       "marketReminderHour": 9,
+      "orderConfirmationIntro": "Your order is officially on the bench! Thank you for supporting queer-owned, small-batch self-care brewed by hand in Landrum, SC.",
+      "shipNoticeIntro": "Packed by hand, taped up, and handed over to the carrier. Your order has left Landrum, SC and is officially somebody else's problem for a few days.",
+      "usageGuideIntro": "Here's how to actually use the thing, before you just smell it and put it on a shelf. (We see you. We do it too.)",
+      "reviewRequestIntro": "You've had it a little while now, so: tell us the truth. Good, bad, or \"it's fine, I guess.\" We can take it, and the next person reading the page genuinely needs to know.",
       "restockEmailIntro": "Good news: the thing you asked us to watch is back on the shelf. Small batches go fast, so here is your heads-up before anyone else's.",
       "marketReminderIntro": "Quick reminder that we'll have a table tomorrow. Come say hey, smell everything, and grab whatever you've had your eye on.",
-      "sizeConfirmationIntro": "Your set is on the bench. One thing before it ships: a couple of the pieces come in more than one size or scent, and we'd rather ask than guess."
+      "sizeConfirmationIntro": "Your set is on the bench. One thing before it ships: a couple of the pieces come in more than one size or scent, and we'd rather ask than guess.",
+      "recoveryEmailIntro": "No judgment — checkout is a whole ordeal sometimes. Everything's still where you left it, and this link picks it right back up.",
+      "birthdayEmailIntro": "Happy birthday, y'all! Here's a little gift on us, because you told us when to celebrate you and we wrote it down.",
+      "giftCardRecipientNote": "",
+      "orderLinkIntro": "Somebody — hopefully you — asked to see the orders placed with this email address. Here is your one-time sign-in link:"
     },
     "enableDispatchCountdown": false,
     "dispatch": {

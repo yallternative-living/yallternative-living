@@ -491,6 +491,57 @@ collections:
               widget: text,
               required: false
             }
+      - name: sizeChart
+        label: "Size Chart (Apparel, optional)"
+        widget: object
+        required: false
+        collapsed: true
+        summary: "{{fields.fitNote}}"
+        hint: "Garment measurements shown on apparel product pages. Leave blank for salves, soaks, and non-apparel items."
+        fields:
+          - {
+              name: fitNote,
+              label: "Fit note",
+              widget: string,
+              required: false,
+              hint: "e.g. Unisex relaxed fit — size up for an oversized look."
+            }
+          - name: rows
+            label: "Size measurements"
+            widget: list
+            label_singular: "Size row"
+            required: false
+            collapsed: true
+            summary: "{{fields.size}} — Chest {{fields.chest}}, Length {{fields.length}}"
+            fields:
+              - {
+                  name: size,
+                  label: "Size",
+                  widget: string,
+                  required: false,
+                  hint: "e.g. S, M, L, XL, 2XL"
+                }
+              - {
+                  name: chest,
+                  label: "Chest",
+                  widget: string,
+                  required: false,
+                  hint: "e.g. 34–37 in"
+                }
+              - {
+                  name: length,
+                  label: "Length",
+                  widget: string,
+                  required: false,
+                  hint: "e.g. 28 in"
+                }
+              - {
+                  name: notes,
+                  label: "Notes",
+                  widget: string,
+                  required: false,
+                  hint: "Optional extra measurement or fit tip."
+                }
       - name: tags
         label: "Sensitivity & allergen tags"
         widget: select
@@ -1820,15 +1871,99 @@ singletons:
               pattern: ["^$|^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$", "Enter one email address, or leave blank."],
               hint: "If something breaks behind the scenes (an order not registering after a payment goes through, sales tax not switching on, an email that couldn't be sent), a short plain-English alert is emailed here so it's not missed. Leave blank and alerts go to the shop's order mailbox. At most one email per problem every six hours."
             }
-          # Hidden on purpose: thresholds and opening lines for the automation emails
-          # above are set once by Steven, not tuned here day to day. Converting the
-          # object's widget from object to hidden drops its six subfields from the
-          # form; the CMS has no per-key view of a hidden object's contents, so it
-          # writes the whole stored object back unchanged rather than field-by-field --
-          # proven empirically (see the risk note in DEVELOPMENT.md section 18b).
-          # Automation settings
+          # Automated Email Messages: lets Savanna customize the opening message
+          # of every customer-facing automatic email while keeping operational
+          # thresholds/cron hours hidden (preserved on save with defaults). Every
+          # key under site.automations.* is scanned by scripts/claims-review.js
+          # and falls back to the Worker's built-in wording when left blank.
           - name: automations
-            widget: hidden
+            label: "Automated Email Messages"
+            widget: object
+            collapsed: true
+            required: false
+            hint: "Customize the opening message customers see in each automatic email. Leave any box blank to use the shop's built-in wording. Order items, totals, tracking links, gift codes, and buttons are always added automatically."
+            fields:
+              - { name: lowStockThreshold, widget: hidden, default: 3 }
+              - { name: orderDigestHour, widget: hidden, default: 7 }
+              - { name: marketReminderHour, widget: hidden, default: 9 }
+              - {
+                  name: orderConfirmationIntro,
+                  label: "Order confirmation email",
+                  widget: text,
+                  required: false,
+                  hint: "Sent right after checkout, above the item list, totals, and order-status button."
+                }
+              - {
+                  name: shipNoticeIntro,
+                  label: "Shipping & tracking email",
+                  widget: text,
+                  required: false,
+                  hint: "Sent when an order is marked shipped, above the tracking button and reference number."
+                }
+              - {
+                  name: usageGuideIntro,
+                  label: "Post-delivery 'how to use it' email",
+                  widget: text,
+                  required: false,
+                  hint: "Opening line above each product's own 'Usage & care' tips (edited on each product page)."
+                }
+              - {
+                  name: reviewRequestIntro,
+                  label: "Review request email",
+                  widget: text,
+                  required: false,
+                  comment: "Keep this honest and un-incentivized: never offer a discount code or freebie in exchange for a review (FTC rule).",
+                  hint: "Sent after delivery with a direct button to review the item they bought."
+                }
+              - {
+                  name: restockEmailIntro,
+                  label: "Back-in-stock alert email",
+                  widget: text,
+                  required: false,
+                  hint: "Sent to shoppers who asked to be notified when a sold-out or Coming Soon item returns."
+                }
+              - {
+                  name: marketReminderIntro,
+                  label: "Day-before market reminder email",
+                  widget: text,
+                  required: false,
+                  hint: "Sent the day before an upcoming market above the date, hours, and location."
+                }
+              - {
+                  name: sizeConfirmationIntro,
+                  label: "Bundle / gift-set size check email",
+                  widget: text,
+                  required: false,
+                  hint: "Sent when someone buys a set that still needs their size or scent pick."
+                }
+              - {
+                  name: recoveryEmailIntro,
+                  label: "Abandoned cart reminder email",
+                  widget: text,
+                  required: false,
+                  hint: "Sent once if a shopper leaves checkout unfinished, above the 'Finish checking out' link."
+                }
+              - {
+                  name: birthdayEmailIntro,
+                  label: "Birthday club email",
+                  widget: text,
+                  required: false,
+                  hint: "Shown above their personal birthday discount code box (the dollar amount and code are always added automatically)."
+                }
+              - {
+                  name: giftCardRecipientNote,
+                  label: "Gift card delivery email — extra note from the shop",
+                  widget: text,
+                  required: false,
+                  hint: "Optional short welcome line shown under who sent the gift card and before the gift code. Leave blank to keep it short."
+                }
+              - {
+                  name: orderLinkIntro,
+                  label: "Order history login link email",
+                  widget: text,
+                  required: false,
+                  hint: "Shown above the one-time 'See my orders' button when a shopper looks up past orders."
+                }
 
           # Hidden on purpose: copy fallback text, set once, not a Savanna control.
           - name: ritualDefaults
@@ -1988,6 +2123,24 @@ singletons:
                 # Sveltia's own URL check (a real <input type=url> behind the
                 # scenes); blank still saves because the field is optional.
                 type: url
+
+          # --- Checkout & spam protection (optional) --------------------
+          - {
+              name: stripePublishableKey,
+              label: "On-site Embedded Checkout key (Stripe publishable key, optional)",
+              widget: string,
+              required: false,
+              default: "",
+              hint: "Leave blank to use Stripe's hosted checkout page. Paste your pk_live_... publishable key from Stripe to keep checkout right inside the storefront."
+            }
+          - {
+              name: turnstileSiteKey,
+              label: "Invisible spam protection key (Cloudflare Turnstile site key, optional)",
+              widget: string,
+              required: false,
+              default: "",
+              hint: "Optional invisible bot check on contact, review, and restock-alert forms. Leave blank to skip Turnstile verification."
+            }
 
           # --- Connection codes (paste once, rarely touched) ------------
           # Hidden on purpose: these are pasted once from another dashboard and

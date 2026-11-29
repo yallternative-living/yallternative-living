@@ -51,7 +51,7 @@
  * answer 404 and the page shows the contact hand-off instead of a form.
  */
 
-import { ClientError, clientIp, json, readJson } from "./http.js";
+import { ClientError, clientIp, escapeHtml, json, readJson } from "./http.js";
 import { checkRateLimit } from "../state/rate-limit.js";
 import { ensureSchema } from "../state/migrations.js";
 import {
@@ -73,6 +73,7 @@ import {
   renderEmailShell
 } from "./email-shell.js";
 import { retentionConfig } from "./retention-emails.js";
+import { TURNSTILE_ACTIONS, verifyTurnstileToken } from "./turnstile.js";
 
 export const ORDERS_LINK_RATE_LIMIT = { limit: 3, period: 600 };
 /** Per address, per day: 3 per 10 minutes alone still allows 432 unasked-for
@@ -104,15 +105,18 @@ async function historyEnabled(env, ctx) {
   return site.enableOrderHistory !== false;
 }
 
+/** Fallback opening line when `site.automations.orderLinkIntro` is unset. */
+export const DEFAULT_ORDER_LINK_INTRO =
+  "Somebody — hopefully you — asked to see the orders placed with this email address. Here is your one-time sign-in link:";
+
 /**
  * The email carrying the link. Plain, transactional, no unsubscribe footer:
  * the customer asked for it thirty seconds ago.
  */
-export function orderLinkEmail(linkUrl) {
+export function orderLinkEmail(linkUrl, intro) {
+  const lead = (typeof intro === "string" && intro.trim()) || DEFAULT_ORDER_LINK_INTRO;
   const bodyHtml =
-    emailP(
-      "Somebody — hopefully you — asked to see the orders placed with this email address. Here is your one-time sign-in link:"
-    ) +
+    emailP(escapeHtml(lead)) +
     renderEmailButton(linkUrl, "See my orders") +
     emailP(
       "This link works once and expires in 24 hours. If you did not ask for it, you can ignore this email — nothing happens unless it is clicked, and it only ever opens for whoever holds this inbox.",
@@ -125,8 +129,7 @@ export function orderLinkEmail(linkUrl) {
   });
   const text =
     "Your orders, one click away.\n\n" +
-    "Somebody — hopefully you — asked to see the orders placed with this address. " +
-    `Here is your one-time link:\n\n${linkUrl}\n\n` +
+    `${lead}\n\n${linkUrl}\n\n` +
     "This link works once and expires in 24 hours. If you did not ask for it, ignore this " +
     "email — nothing happens unless it is clicked, and it only ever opens for whoever holds " +
     "this inbox.";
@@ -139,7 +142,7 @@ export function orderLinkEmail(linkUrl) {
  *
  * @returns {Promise<{sent: boolean, reason?: string}>} for the log and tests
  */
-export async function sendOrderLink(env, email, emailHash, now = Date.now()) {
+export async function sendOrderLink(env, email, emailHash, now = Date.now(), intro = "") {
   const db = env.STATE_DB;
   const config = retentionConfig(env);
   if (!(await hasOrders(db, emailHash))) return { sent: false, reason: "no-orders" };
@@ -154,7 +157,7 @@ export async function sendOrderLink(env, email, emailHash, now = Date.now()) {
     now
   });
   const link = `${config.siteOrigin}/orders.html?token=${encodeURIComponent(minted.token)}`;
-  const body = orderLinkEmail(link);
+  const body = orderLinkEmail(link, intro);
   const delivery = await sendEmail(
     env,
     { from: fromAddress(env), to: email, reply_to: REPLY_TO, ...body },
@@ -182,7 +185,10 @@ export async function handleOrdersRequestLink(request, env, origin, ctx) {
   if (!env.STATE_DB || !config.signingSecret) {
     return unavailable(origin, env, "Order history is temporarily unavailable.");
   }
-  if (!(await historyEnabled(env, ctx))) return switchedOff(origin, env);
+  const site = await loadSiteSettings(env, ctx);
+  if (site.enableOrderHistory === false) return switchedOff(origin, env);
+  const automations =
+    (site && site.automations && typeof site.automations === "object" && site.automations) || {};
 
   const emailHash = await hashEmail(email);
   const perClient = await checkRateLimit(env, `orders-link:${clientIp(request)}`, {
@@ -207,10 +213,38 @@ export async function handleOrdersRequestLink(request, env, origin, ctx) {
     return json({ ok: true, message: NEUTRAL_MESSAGE }, 200, origin, env);
   }
 
+  const turnstileToken =
+    typeof body["cf-turnstile-response"] === "string" ? body["cf-turnstile-response"].trim() : "";
+  const turnstileCheck = await verifyTurnstileToken({
+    request,
+    env,
+    token: turnstileToken,
+    expectedAction: TURNSTILE_ACTIONS.ORDER_LINK
+  });
+  if (!turnstileCheck.ok) {
+    return json(
+      {
+        error:
+          turnstileCheck.reason === "unavailable"
+            ? "Verification is temporarily unavailable. Please try again in a minute."
+            : "Bot check failed. Please try again."
+      },
+      turnstileCheck.reason === "unavailable" ? 503 : 403,
+      origin,
+      env
+    );
+  }
+
   await ensureSchema(env.STATE_DB);
   // Behind waitUntil so the answer takes the same time whether or not an
   // email goes out. A ctx without waitUntil (the unit harness) awaits it.
-  const work = sendOrderLink(env, email, emailHash).catch((err) => {
+  const work = sendOrderLink(
+    env,
+    email,
+    emailHash,
+    Date.now(),
+    automations.orderLinkIntro || ""
+  ).catch((err) => {
     console.error("orders: link send failed:", err && err.message);
     return { sent: false, reason: "threw" };
   });

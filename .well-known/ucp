@@ -1,0 +1,72 @@
+{
+  "ucp": {
+    "version": "2026-01-11",
+    "services": {
+      "dev.ucp.shopping": {
+        "version": "2026-01-11",
+        "spec": "https://ucp.dev/specification/overview",
+        "rest": {
+          "endpoint": "https://yallternativeliving.com/api",
+          "catalog": "https://yallternativeliving.com/api/catalog.json",
+          "merchant_feed": "https://yallternativeliving.com/api/merchant-feed.xml",
+          "checkout": "https://yallternativeliving.com/api/checkout",
+          "order_status": "https://yallternativeliving.com/api/order-status",
+          "health": "https://yallternativeliving.com/api/health"
+        }
+      }
+    },
+    "capabilities": [
+      {
+        "name": "dev.ucp.shopping.catalog",
+        "version": "2026-01-11"
+      },
+      {
+        "name": "dev.ucp.shopping.checkout",
+        "version": "2026-01-11"
+      },
+      {
+        "name": "dev.ucp.shopping.discount",
+        "version": "2026-01-11"
+      },
+      {
+        "name": "dev.ucp.shopping.fulfillment",
+        "version": "2026-01-11"
+      }
+    ]
+  },
+  "merchant": {
+    "name": "Y'allternative Living",
+    "location": "Landrum, SC, US",
+    "currency": "USD",
+    "shipping_countries": [
+      "US"
+    ],
+    "free_shipping_threshold_usd": 40,
+    "url": "https://yallternativeliving.com/",
+    "shop_url": "https://yallternativeliving.com/shop.html",
+    "policies_url": "https://yallternativeliving.com/policies.html",
+    "privacy_url": "https://yallternativeliving.com/privacy.html",
+    "terms_url": "https://yallternativeliving.com/terms.html",
+    "safety_url": "https://yallternativeliving.com/safety.html",
+    "llms_txt": "https://yallternativeliving.com/llms.txt",
+    "llms_full_txt": "https://yallternativeliving.com/llms-full.txt"
+  },
+  "payment": {
+    "handlers": [
+      "stripe_checkout",
+      "apple_pay",
+      "google_pay",
+      "stripe_link"
+    ]
+  },
+  "webmcp": {
+    "declarative_forms": true,
+    "imperative_tools": [
+      "search_catalog",
+      "get_product_details",
+      "get_cart",
+      "add_to_cart",
+      "ask_store_policies"
+    ]
+  }
+}

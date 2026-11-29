@@ -153,16 +153,19 @@ productsData.products.forEach((product) => {
   const selectedCents = Math.round(selectedPriceValue * 100);
   const expectedSelectedPrice =
     selectedCents % 100 === 0 ? String(selectedCents / 100) : (selectedCents / 100).toFixed(2);
-  /* Mirrors rasterImagePath() in scripts/build-site-data.js: og:/twitter:
-     images are never SVG, because no social card renderer draws one. The
-     five coming-soon products' placeholder SVG maps to its 1200x630 JPEG
-     twin; every real photo passes through untouched (audit C, H3). */
+  /* Mirrors renderProductPdpHtml() in scripts/build-site-data.js: prefer the
+     build-generated 1200x630 branded OpenGraph card when present on disk,
+     otherwise fall back to the raster product photo (never SVG). */
+  const ogCardRel = `assets/img/og/${product.id}.jpg`;
+  const hasBrandedOg = fs.existsSync(path.join(ROOT, ogCardRel));
   const expectedOgImage =
     DOMAIN +
     "/" +
-    (/\.svg$/i.test(String(product.image))
-      ? "assets/img/placeholder-coming-soon-og.jpg"
-      : String(product.image).replace(/^\/+/, ""));
+    (hasBrandedOg
+      ? ogCardRel
+      : /\.svg$/i.test(String(product.image))
+        ? "assets/img/placeholder-coming-soon-og.jpg"
+        : String(product.image).replace(/^\/+/, ""));
   const expectedOgUrl = DOMAIN + "/products/" + product.id + ".html";
 
   assert(html.includes(`<title>${expectedTitle}</title>`), `${product.id}: <title> tag matches`);

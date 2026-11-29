@@ -1,0 +1,1155 @@
+/**
+ * @fileoverview Unit tests for storefront JS upgrades:
+ *   - assets/js/telemetry.js (CWV RUM, error reporting, PII scrubbing, Turnstile loader)
+ *   - assets/js/webmcp-tools.js (WebMCP tool registry, AbortSignal, 5 storefront tools)
+ *   - assets/js/main.js (Damerau-Levenshtein fuzzy search, Spanish aliases, medical safety,
+ *     recent searches, lazy search index, PDP ?variant= deep-linking, compare tray, contact ?order=)
+ *   - assets/js/cart.js (Buy Now payload & non-mutating checkout, Stripe Embedded Checkout
+ *     mount & hosted fallback, cart drawer payment trust badges)
+ *
+ * Run: node scripts/storefront-upgrades.test.js
+ */
+"use strict";
+
+const assert = require("assert");
+const fs = require("fs");
+const path = require("path");
+
+const ROOT = path.resolve(__dirname, "..");
+
+let passed = 0;
+let failed = 0;
+
+function check(label, fn) {
+  try {
+    fn();
+    passed++;
+  } catch (err) {
+    failed++;
+    console.error("  ✗ " + label + "\n      " + (err && err.message ? err.message : String(err)));
+  }
+}
+
+async function checkAsync(label, fn) {
+  try {
+    await fn();
+    passed++;
+  } catch (err) {
+    failed++;
+    console.error("  ✗ " + label + "\n      " + (err && err.message ? err.message : String(err)));
+  }
+}
+
+/* ---------------- Mock DOM + Storage harness ---------------- */
+function makeStorage() {
+  const map = new Map();
+  return {
+    getItem: (k) => (map.has(k) ? map.get(k) : null),
+    setItem: (k, v) => map.set(k, String(v)),
+    removeItem: (k) => map.delete(k),
+    clear: () => map.clear()
+  };
+}
+
+function createMockElement(tagName = "div") {
+  const attrs = new Map();
+  const children = [];
+  const listeners = {};
+  const classSet = new Set();
+  const el = {
+    tagName: tagName.toUpperCase(),
+    attributes: attrs,
+    dataset: {},
+    style: {},
+    value: "",
+    checked: false,
+    disabled: false,
+    hidden: false,
+    parentNode: null,
+    id: "",
+    textContent: "",
+    _innerHTML: "",
+    get innerHTML() {
+      return this._innerHTML;
+    },
+    set innerHTML(val) {
+      this._innerHTML = String(val);
+    },
+    classList: {
+      add: (...names) => names.forEach((n) => classSet.add(n)),
+      remove: (...names) => names.forEach((n) => classSet.delete(n)),
+      contains: (n) => classSet.has(n),
+      toggle: (n, force) => {
+        if (force === undefined) {
+          if (classSet.has(n)) classSet.delete(n);
+          else classSet.add(n);
+        } else if (force) {
+          classSet.add(n);
+        } else {
+          classSet.delete(n);
+        }
+      }
+    },
+    get className() {
+      return Array.from(classSet).join(" ");
+    },
+    set className(val) {
+      classSet.clear();
+      String(val || "")
+        .split(/\s+/)
+        .filter(Boolean)
+        .forEach((n) => classSet.add(n));
+    },
+    setAttribute: (name, val) => {
+      attrs.set(name, String(val));
+      if (name === "id") el.id = String(val);
+      if (name === "hidden") el.hidden = true;
+    },
+    getAttribute: (name) => (attrs.has(name) ? attrs.get(name) : null),
+    removeAttribute: (name) => {
+      attrs.delete(name);
+      if (name === "hidden") el.hidden = false;
+    },
+    hasAttribute: (name) => attrs.has(name),
+    addEventListener: (type, fn) => {
+      if (!listeners[type]) listeners[type] = [];
+      listeners[type].push(fn);
+    },
+    removeEventListener: (type, fn) => {
+      if (listeners[type]) listeners[type] = listeners[type].filter((f) => f !== fn);
+    },
+    dispatchEvent: (evt) => {
+      const fns = (listeners[evt.type] || []).slice();
+      fns.forEach((fn) => fn(evt));
+    },
+    appendChild: (child) => {
+      child.parentNode = el;
+      children.push(child);
+      return child;
+    },
+    insertBefore: (node, ref) => {
+      node.parentNode = el;
+      const idx = children.indexOf(ref);
+      if (idx === -1) children.unshift(node);
+      else children.splice(idx, 0, node);
+      return node;
+    },
+    removeChild: (child) => {
+      const idx = children.indexOf(child);
+      if (idx !== -1) children.splice(idx, 1);
+      child.parentNode = null;
+      return child;
+    },
+    get children() {
+      return children;
+    },
+    get firstChild() {
+      return children[0] || null;
+    },
+    querySelector: function (sel) {
+      if (!this._qs) this._qs = {};
+      if (Object.prototype.hasOwnProperty.call(this._qs, sel)) return this._qs[sel];
+      for (const c of children) {
+        if (sel.startsWith("#") && c.id === sel.slice(1)) return c;
+        if (sel.startsWith(".") && c.classList.contains(sel.slice(1))) return c;
+      }
+      if (!this._autoQs) this._autoQs = {};
+      if (!this._autoQs[sel]) {
+        const autoEl = createMockElement("div");
+        if (sel.startsWith("#")) autoEl.id = sel.slice(1);
+        this._autoQs[sel] = autoEl;
+      }
+      return this._autoQs[sel];
+    },
+    querySelectorAll: function (sel) {
+      if (this._qsa && this._qsa[sel]) return this._qsa[sel];
+      return [];
+    },
+    closest: () => null,
+    focus: () => {},
+    showModal: function () {
+      this.setAttribute("open", "");
+      this.open = true;
+    },
+    close: function () {
+      this.removeAttribute("open");
+      this.open = false;
+      this.dispatchEvent({ type: "close" });
+    }
+  };
+  return el;
+}
+
+const mockLocalStorage = makeStorage();
+const mockSessionStorage = makeStorage();
+const headEl = createMockElement("head");
+const bodyEl = createMockElement("body");
+const docListeners = {};
+const winListeners = {};
+let customQueryMap = {};
+let customQueryAllMap = {};
+let customByIdMap = {};
+
+const mockDocument = {
+  documentElement: createMockElement("html"),
+  head: headEl,
+  body: bodyEl,
+  readyState: "complete",
+  visibilityState: "visible",
+  createElement: (tag) => createMockElement(tag),
+  getElementById: (id) => customByIdMap[id] || null,
+  querySelector: (sel) => {
+    if (customQueryMap[sel]) return customQueryMap[sel];
+    if (sel.startsWith("script[")) {
+      return headEl.children.find((c) => c.tagName === "SCRIPT") || null;
+    }
+    return null;
+  },
+  querySelectorAll: (sel) => customQueryAllMap[sel] || [],
+  addEventListener: (type, fn) => {
+    if (!docListeners[type]) docListeners[type] = [];
+    docListeners[type].push(fn);
+  },
+  dispatchEvent: (evt) => {
+    (docListeners[evt.type] || []).slice().forEach((fn) => fn(evt));
+  }
+};
+
+let replacedUrl = null;
+const mockWindow = {
+  document: mockDocument,
+  localStorage: mockLocalStorage,
+  sessionStorage: mockSessionStorage,
+  matchMedia: () => ({ matches: false, addEventListener: () => {}, removeEventListener: () => {} }),
+  location: {
+    href: "https://yallternativeliving.com/shop.html",
+    pathname: "/shop.html",
+    hostname: "yallternativeliving.com",
+    origin: "https://yallternativeliving.com",
+    search: "",
+    hash: ""
+  },
+  history: {
+    state: null,
+    replaceState: (_s, _t, url) => {
+      replacedUrl = url;
+    }
+  },
+  addEventListener: (type, fn) => {
+    if (!winListeners[type]) winListeners[type] = [];
+    winListeners[type].push(fn);
+  },
+  dispatchEvent: (evt) => {
+    (winListeners[evt.type] || []).slice().forEach((fn) => fn(evt));
+  }
+};
+
+global.window = mockWindow;
+global.document = mockDocument;
+global.localStorage = mockLocalStorage;
+global.sessionStorage = mockSessionStorage;
+Object.defineProperty(global, "navigator", {
+  configurable: true,
+  writable: true,
+  value: { userAgent: "node-test", platform: "MacIntel", webdriver: false }
+});
+Object.defineProperty(global, "crypto", {
+  configurable: true,
+  writable: true,
+  value: { randomUUID: () => "uuid-upgrade-test" }
+});
+
+// Load real catalog & search data for accurate assertions
+const productsJson = JSON.parse(
+  fs.readFileSync(path.join(ROOT, "assets/data/products.json"), "utf8")
+);
+const contentJson = JSON.parse(
+  fs.readFileSync(path.join(ROOT, "assets/data/content.json"), "utf8")
+);
+mockWindow.YL_PRODUCTS = JSON.parse(JSON.stringify(productsJson));
+mockWindow.YL_CONTENT = JSON.parse(JSON.stringify(contentJson));
+require(path.join(ROOT, "assets/js/search-data.js"));
+
+const telemetry = require(path.join(ROOT, "assets/js/telemetry.js"));
+const webmcp = require(path.join(ROOT, "assets/js/webmcp-tools.js"));
+const mainJs = require(path.join(ROOT, "assets/js/main.js"));
+const cartExports = require(path.join(ROOT, "assets/js/cart.js"));
+const YLCart = mockWindow.YLCart;
+
+async function run() {
+  console.log("Running storefront-upgrades.test.js...\n");
+
+  // =========================================================================
+  // 1. telemetry.js
+  // =========================================================================
+  console.log("--- 1. telemetry.js (CWV, Error Telemetry, Turnstile) ---");
+
+  check("scrubPii redacts emails, Stripe IDs, Bearer tokens, JWTs, and query strings", () => {
+    const dirty =
+      "Failed for jane.doe@example.com on https://yallternativeliving.com/thank-you.html?session_id=cs_live_1234567890&email=a@b.co with Bearer secretToken123456 and eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.abc12345";
+    const clean = telemetry.scrubPii(dirty);
+    assert(!clean.includes("jane.doe@example.com"), "email redacted");
+    assert(!clean.includes("cs_live_1234567890"), "Stripe session id redacted");
+    assert(!clean.includes("secretToken123456"), "Bearer token redacted");
+    assert(!clean.includes("eyJhbGciOiJIUzI1NiJ9"), "JWT redacted");
+    assert(!clean.includes("?session_id="), "URL query string stripped");
+    assert(clean.includes("[redacted-email]"), "email placeholder present");
+  });
+
+  check("scrubUrl removes query string, hash, and credentials", () => {
+    assert.strictEqual(
+      telemetry.scrubUrl("https://user:pass@yallternativeliving.com/orders.html?token=abc#top"),
+      "https://yallternativeliving.com/orders.html"
+    );
+  });
+
+  check("rateMetric enforces official CWV thresholds (LCP, INP, CLS, FCP, TTFB)", () => {
+    assert.strictEqual(telemetry.rateMetric("LCP", 2500), "good");
+    assert.strictEqual(telemetry.rateMetric("LCP", 3200), "needs-improvement");
+    assert.strictEqual(telemetry.rateMetric("LCP", 4100), "poor");
+    assert.strictEqual(telemetry.rateMetric("INP", 180), "good");
+    assert.strictEqual(telemetry.rateMetric("INP", 350), "needs-improvement");
+    assert.strictEqual(telemetry.rateMetric("INP", 520), "poor");
+    assert.strictEqual(telemetry.rateMetric("CLS", 0.05), "good");
+    assert.strictEqual(telemetry.rateMetric("CLS", 0.2), "needs-improvement");
+    assert.strictEqual(telemetry.rateMetric("CLS", 0.3), "poor");
+    assert.strictEqual(telemetry.overallRating({ lcp: 1200, inp: 100, cls: 0.3 }), "poor");
+  });
+
+  check("computeLcpSubparts splits TTFB, resourceLoadDelay, and elementRenderDelay", () => {
+    const sub = telemetry.computeLcpSubparts(
+      { startTime: 1800, url: "https://yallternativeliving.com/assets/img/hero.avif" },
+      { responseStart: 300 },
+      [
+        {
+          name: "https://yallternativeliving.com/assets/img/hero.avif",
+          startTime: 500,
+          responseEnd: 1400
+        }
+      ]
+    );
+    assert.deepStrictEqual(sub, {
+      ttfb: 300,
+      resourceLoadDelay: 200,
+      elementRenderDelay: 400
+    });
+  });
+
+  check(
+    "error reporter deduplicates by (message+source+line), caps at 5, and blocks localhost",
+    () => {
+      const sent = [];
+      const prodWin = {
+        location: { hostname: "yallternativeliving.com", pathname: "/shop.html" }
+      };
+      const navMock = {
+        webdriver: false,
+        sendBeacon: (url, body) => {
+          sent.push({ url, body });
+          return true;
+        }
+      };
+      const reporter = telemetry.createErrorReporter({ window: prodWin, navigator: navMock });
+
+      assert.strictEqual(
+        reporter.capture({
+          message: "Boom user@test.com",
+          source: "https://yallternativeliving.com/a.js?k=1",
+          line: 10,
+          col: 2
+        }),
+        true
+      );
+      // Exact duplicate must be dropped
+      assert.strictEqual(
+        reporter.capture({
+          message: "Boom user@test.com",
+          source: "https://yallternativeliving.com/a.js?k=2",
+          line: 10,
+          col: 5
+        }),
+        false
+      );
+      // Distinct errors up to cap of 5
+      for (let i = 2; i <= 7; i++) {
+        reporter.capture({ message: "Err #" + i, source: "/main.js", line: i, col: 1 });
+      }
+      assert.strictEqual(sent.length, 5, "capped at exactly 5 reports per session");
+      assert.strictEqual(reporter.getSentCount(), 5);
+      assert.strictEqual(sent[0].url, "/api/client-report");
+
+      // Localhost without __YL_TELEMETRY_TEST__ sends nothing
+      const localSent = [];
+      const localReporter = telemetry.createErrorReporter({
+        window: { location: { hostname: "localhost", pathname: "/" } },
+        navigator: { webdriver: false, sendBeacon: (u) => (localSent.push(u), true) }
+      });
+      assert.strictEqual(
+        localReporter.capture({ message: "Local err", source: "/x.js", line: 1 }),
+        false
+      );
+      assert.strictEqual(localSent.length, 0);
+
+      // Webdriver without __YL_TELEMETRY_TEST__ sends nothing even on prod host
+      const wdReporter = telemetry.createErrorReporter({
+        window: prodWin,
+        navigator: { webdriver: true, sendBeacon: (u) => (localSent.push(u), true) }
+      });
+      assert.strictEqual(
+        wdReporter.capture({ message: "WD err", source: "/x.js", line: 1 }),
+        false
+      );
+      assert.strictEqual(localSent.length, 0);
+    }
+  );
+
+  check("metrics collector is a safe no-op when PerformanceObserver is absent", () => {
+    const collector = telemetry.createMetricsCollector({
+      window: { location: { hostname: "yallternativeliving.com", pathname: "/" } },
+      document: { addEventListener: () => {} },
+      performance: null,
+      PerformanceObserver: undefined
+    });
+    assert.doesNotThrow(() => collector.start());
+    assert.strictEqual(collector.report(), false);
+  });
+
+  check("metrics collector captures LCP/INP/CLS/FCP/TTFB/bfcache and reports once to Umami", () => {
+    const tracked = [];
+    const observerCallbacks = {};
+    class MockPO {
+      constructor(cb) {
+        this.cb = cb;
+      }
+      observe(opts) {
+        observerCallbacks[opts.type] = this.cb;
+      }
+      takeRecords() {
+        return [];
+      }
+      disconnect() {}
+    }
+    MockPO.supportedEntryTypes = [
+      "largest-contentful-paint",
+      "event",
+      "long-animation-frame",
+      "layout-shift",
+      "paint"
+    ];
+
+    const localWinListeners = {};
+    const localDocListeners = {};
+    const testWin = {
+      __YL_TELEMETRY_TEST__: true,
+      location: { hostname: "localhost", pathname: "/products/sleep-salve.html" },
+      umami: { track: (name, payload) => tracked.push({ name, payload }) },
+      addEventListener: (t, fn) => {
+        localWinListeners[t] = fn;
+      }
+    };
+    const testDoc = {
+      visibilityState: "visible",
+      addEventListener: (t, fn) => {
+        localDocListeners[t] = fn;
+      }
+    };
+
+    const collector = telemetry.createMetricsCollector({
+      window: testWin,
+      document: testDoc,
+      performance: {
+        getEntriesByType: (t) =>
+          t === "navigation"
+            ? [{ responseStart: 220 }]
+            : t === "resource"
+              ? [
+                  {
+                    name: "https://yallternativeliving.com/hero.avif",
+                    startTime: 320,
+                    responseEnd: 900
+                  }
+                ]
+              : []
+      },
+      PerformanceObserver: MockPO
+    });
+    collector.start();
+
+    observerCallbacks["largest-contentful-paint"]({
+      getEntries: () => [
+        {
+          startTime: 1450,
+          url: "https://yallternativeliving.com/hero.avif",
+          element: { tagName: "IMG", id: "pdpMainImage" }
+        }
+      ]
+    });
+    observerCallbacks.event({
+      getEntries: () => [{ interactionId: 1, duration: 88 }]
+    });
+    observerCallbacks["long-animation-frame"]({
+      getEntries: () => [
+        {
+          scripts: [
+            { duration: 92, sourceURL: "https://yallternativeliving.com/assets/js/main.js?v=2" }
+          ]
+        }
+      ]
+    });
+    observerCallbacks["layout-shift"]({
+      getEntries: () => [
+        {
+          startTime: 500,
+          value: 0.04,
+          hadRecentInput: false,
+          sources: [{ node: { tagName: "DIV", className: "hero-banner" } }]
+        },
+        { startTime: 800, value: 0.03, hadRecentInput: false, sources: [] },
+        { startTime: 900, value: 0.5, hadRecentInput: true, sources: [] }
+      ]
+    });
+    observerCallbacks.paint({
+      getEntries: () => [{ name: "first-contentful-paint", startTime: 640 }]
+    });
+
+    localWinListeners.pageshow({ persisted: true });
+    testDoc.visibilityState = "hidden";
+    localDocListeners.visibilitychange();
+    // Second pagehide must NOT report twice
+    localWinListeners.pagehide();
+
+    assert.strictEqual(tracked.length, 1, "reports exactly once");
+    assert.strictEqual(tracked[0].name, "Web Vitals");
+    const p = tracked[0].payload;
+    assert.strictEqual(p.lcp, 1450);
+    assert.strictEqual(p.lcpTtfb, 220);
+    assert.strictEqual(p.lcpLoadDelay, 100);
+    assert.strictEqual(p.lcpRenderDelay, 550);
+    assert.strictEqual(p.lcpEl, "img#pdpMainImage");
+    assert.strictEqual(p.inp, 88);
+    assert.strictEqual(p.loafScript, "main.js");
+    assert.strictEqual(p.cls, 70, "CLS scaled by 1000 (0.07 -> 70), ignoring hadRecentInput");
+    assert.strictEqual(p.clsEl, "div.hero-banner");
+    assert.strictEqual(p.fcp, 640);
+    assert.strictEqual(p.ttfb, 220);
+    assert.strictEqual(p.bfcache, true);
+    assert.strictEqual(p.rating, "good");
+    assert.strictEqual(p.path, "/products/sleep-salve.html");
+  });
+
+  await checkAsync(
+    "Turnstile loader is inert when siteKey unset and lazy-loads on focusin when set",
+    async () => {
+      const scriptsInert = [];
+      const inertRes = telemetry.initTurnstileLoader({
+        window: { YL_CONTENT: { site: { turnstileSiteKey: "" } } },
+        document: {
+          addEventListener: () => {
+            throw new Error("should not attach listeners when unset");
+          },
+          createElement: (t) => {
+            scriptsInert.push(t);
+            return createMockElement(t);
+          }
+        }
+      });
+      assert.strictEqual(inertRes.active, false);
+      assert.strictEqual(scriptsInert.length, 0);
+
+      // Configured siteKey: zero scripts until focusin on .contact-form
+      const createdScripts = [];
+      let focusHandler = null;
+      const renderedWidgets = [];
+      const formEl = createMockElement("form");
+      formEl.className = "contact-form";
+      const inputEl = createMockElement("input");
+      inputEl.closest = (sel) => (sel.includes(".contact-form") ? formEl : null);
+      const localHead = createMockElement("head");
+      const tsWin = {
+        YL_CONTENT: { site: { turnstileSiteKey: "0x4AAAAAAA_test_key" } },
+        turnstile: null
+      };
+      const tsDoc = {
+        head: localHead,
+        addEventListener: (t, fn) => {
+          if (t === "focusin") focusHandler = fn;
+        },
+        querySelector: () => null,
+        createElement: (tag) => {
+          const el = createMockElement(tag);
+          if (tag === "script") createdScripts.push(el);
+          return el;
+        }
+      };
+      const activeRes = telemetry.initTurnstileLoader({ window: tsWin, document: tsDoc });
+      assert.strictEqual(activeRes.active, true);
+      assert.strictEqual(createdScripts.length, 0, "no script loaded before focusin");
+
+      focusHandler({ target: inputEl });
+      assert.strictEqual(createdScripts.length, 1, "script injected on first focusin");
+      assert(
+        createdScripts[0].src.includes(
+          "challenges.cloudflare.com/turnstile/v0/api.js?render=explicit"
+        )
+      );
+
+      const resetIds = [];
+      tsWin.turnstile = {
+        render: (slot, opts) => {
+          renderedWidgets.push({ slot, opts });
+          return "wid_contact_1";
+        },
+        getResponse: (id) => (id === "wid_contact_1" ? "tok_from_api" : ""),
+        reset: (id) => resetIds.push(id)
+      };
+      createdScripts[0].dispatchEvent({ type: "load" });
+      await new Promise((r) => setTimeout(r, 0));
+      assert.strictEqual(renderedWidgets.length, 1, "widget rendered once into form");
+      assert.strictEqual(renderedWidgets[0].opts.sitekey, "0x4AAAAAAA_test_key");
+      assert.strictEqual(renderedWidgets[0].opts.action, "contact");
+      assert.strictEqual(renderedWidgets[0].opts.responseFieldName, "cf-turnstile-response");
+      assert.strictEqual(formEl.getAttribute("data-yl-turnstile-widget-id"), "wid_contact_1");
+      assert.strictEqual(telemetry.getTurnstileToken(formEl, tsWin), "tok_from_api");
+      assert.strictEqual(telemetry.resetTurnstile(formEl, tsWin), true);
+      assert.deepStrictEqual(resetIds, ["wid_contact_1"]);
+
+      // Verify action resolution across all 5 protected surfaces (and safety skipped)
+      assert.strictEqual(
+        telemetry.resolveTurnstileAction({ className: "contact-form" }),
+        "contact"
+      );
+      assert.strictEqual(telemetry.resolveTurnstileAction({ className: "review-form" }), "review");
+      assert.strictEqual(
+        telemetry.resolveTurnstileAction({ id: "restockAlertForm" }),
+        "restock_alert"
+      );
+      assert.strictEqual(
+        telemetry.resolveTurnstileAction({ id: "eventsMarketAlertForm" }),
+        "market_alert"
+      );
+      assert.strictEqual(
+        telemetry.resolveTurnstileAction({ id: "ordersRequestForm" }),
+        "order_link"
+      );
+      assert.strictEqual(
+        telemetry.resolveTurnstileAction({ id: "safetyForm", className: "safety-form" }),
+        ""
+      );
+    }
+  );
+
+  // =========================================================================
+  // 2. webmcp-tools.js
+  // =========================================================================
+  console.log("\n--- 2. webmcp-tools.js (WebMCP Storefront Tools) ---");
+
+  check("WebMCP registration is a safe no-op when modelContext is absent", () => {
+    const res = webmcp.registerWebMcpTools({ document: {}, navigator: {}, window: mockWindow });
+    assert.strictEqual(res.registered, false);
+    assert.strictEqual(res.count, 0);
+  });
+
+  await checkAsync(
+    "WebMCP registers 5 tools, aborts cleanly on pagehide/re-register, and validates inputs",
+    async () => {
+      const registrations = [];
+      const localWinEvents = {};
+      const mockMc = {
+        registerTool: (tool, opts) => {
+          registrations.push({ tool, signal: opts && opts.signal });
+        }
+      };
+      const envWin = Object.assign({}, mockWindow, {
+        addEventListener: (t, fn) => {
+          localWinEvents[t] = fn;
+        }
+      });
+
+      const first = webmcp.registerWebMcpTools({
+        document: { modelContext: mockMc },
+        navigator: {},
+        window: envWin
+      });
+      assert.strictEqual(first.registered, true);
+      assert.strictEqual(first.count, 5);
+      assert.strictEqual(first.controller.signal.aborted, false);
+
+      // Re-registering aborts previous controller so tools never duplicate
+      const second = webmcp.registerWebMcpTools({
+        document: { modelContext: mockMc },
+        navigator: {},
+        window: envWin
+      });
+      assert.strictEqual(first.controller.signal.aborted, true, "prior registration aborted");
+      assert.strictEqual(second.controller.signal.aborted, false);
+
+      const byName = {};
+      second.tools.forEach((t) => {
+        byName[t.name] = t;
+      });
+      assert.deepStrictEqual(Object.keys(byName).sort(), [
+        "add_to_cart",
+        "ask_store_policies",
+        "get_cart",
+        "get_product_details",
+        "search_catalog"
+      ]);
+
+      // 1. search_catalog
+      const searchRes = byName.search_catalog.execute({ query: "lavender", maxResults: 3 });
+      assert(searchRes.items.length > 0 && searchRes.items.length <= 3, "bounded search results");
+      assert(searchRes.items[0].id && searchRes.items[0].url.startsWith("/"), "clean item schema");
+      // Medical term routing honored!
+      const medRes = byName.search_catalog.execute({ query: "eczema" });
+      assert.deepStrictEqual(medRes.items, [], "search_catalog returns 0 products for eczema");
+      assert(
+        medRes.notice && medRes.notice.includes("not medicines"),
+        "includes compliance notice"
+      );
+
+      // 2. get_product_details
+      const prodRes = byName.get_product_details.execute({ productId: "frankincense-salve" });
+      assert.strictEqual(prodRes.id, "frankincense-salve");
+      assert(Array.isArray(prodRes.ingredients) && prodRes.ingredients.length > 0);
+      assert(prodRes.variants && prodRes.variants.options.length === 2);
+      assert(typeof prodRes.storage === "string" && prodRes.storage.length > 0);
+      assert.strictEqual(prodRes.inStock, true);
+      const missingProd = byName.get_product_details.execute({ productId: "nope-not-real" });
+      assert(missingProd.error, "missing product returns error");
+
+      // 3. add_to_cart validation & variant enforcement + get_cart
+      YLCart.clear();
+      const missingVar = await byName.add_to_cart.execute({ productId: "frankincense-salve" });
+      assert.strictEqual(missingVar.ok, false, "variant required when product has options");
+      assert(
+        Array.isArray(missingVar.validOptions) && missingVar.validOptions.includes("2 oz"),
+        "lists valid options"
+      );
+
+      const badVar = await byName.add_to_cart.execute({
+        productId: "frankincense-salve",
+        variant: "99 oz"
+      });
+      assert.strictEqual(badVar.ok, false, "invalid variant rejected");
+
+      const soldOutVar = await byName.add_to_cart.execute({
+        productId: "tank-top",
+        variant: "S"
+      });
+      assert.strictEqual(soldOutVar.ok, false, "sold-out variant S rejected");
+
+      const okAdd = await byName.add_to_cart.execute({
+        productId: "frankincense-salve",
+        variant: "2 oz",
+        qty: 2
+      });
+      assert.strictEqual(okAdd.ok, true, "valid variant add succeeds");
+      assert.strictEqual(okAdd.cart.itemCount, 2);
+      assert.strictEqual(okAdd.cart.subtotal, 40);
+      assert.strictEqual(okAdd.cart.freeShippingRemaining, 0);
+
+      // 4. get_cart omits PII
+      const cartSummary = byName.get_cart.execute();
+      assert.strictEqual(cartSummary.itemCount, 2);
+      assert.strictEqual(cartSummary.items[0].variant, "2 oz");
+      assert(!("checkoutUrl" in cartSummary), "no checkout URL leaked");
+
+      // 5. ask_store_policies
+      for (const topic of ["shipping", "returns", "pickup", "ingredients", "loyalty", "contact"]) {
+        const pol = byName.ask_store_policies.execute({ topic });
+        assert.strictEqual(pol.topic, topic);
+        assert(
+          typeof pol.summary === "string" && pol.summary.length > 10,
+          "policy copy for " + topic
+        );
+      }
+      assert(byName.ask_store_policies.execute({ topic: "unknown" }).error);
+
+      // pagehide triggers AbortSignal cleanup
+      localWinEvents.pagehide();
+      assert.strictEqual(
+        second.controller.signal.aborted,
+        true,
+        "pagehide aborts registered tools"
+      );
+    }
+  );
+
+  // =========================================================================
+  // 3. main.js upgrades
+  // =========================================================================
+  console.log("\n--- 3. main.js (Fuzzy Search, Spanish Aliases, Medical Safety, PDP, Compare) ---");
+
+  check("damerauLevenshtein computes bounded edit distance with transpositions", () => {
+    assert.strictEqual(mainJs.damerauLevenshtein("lavender", "lavendar", 2), 1);
+    assert.strictEqual(mainJs.damerauLevenshtein("frankincense", "frankinsense", 2), 1);
+    assert.strictEqual(mainJs.damerauLevenshtein("magnesium", "magnesum", 2), 1);
+    assert.strictEqual(mainJs.damerauLevenshtein("deodorant", "deoderant", 2), 1);
+    assert.strictEqual(mainJs.damerauLevenshtein("salve", "savle", 2), 1, "transposition = 1");
+    assert(mainJs.damerauLevenshtein("salve", "completelydifferent", 2) > 2);
+  });
+
+  check(
+    "searchGlobal finds typos (lavendar, frankinsense, magnesum, deoderant) even without synonym table",
+    () => {
+      // 1. Against real shipped search-data.js
+      const magRes = mainJs.searchGlobal("magnesum");
+      assert(
+        magRes.products.some((p) => p.id === "sleep-salve"),
+        "real index: 'magnesum' finds sleep-salve via fuzzy fallback"
+      );
+      assert(
+        mainJs.searchGlobal("lavendar").products.some((p) => p.id === "lavender-soak"),
+        "real index: 'lavendar' finds lavender-soak"
+      );
+      assert(
+        mainJs.searchGlobal("frankinsense").products.some((p) => p.id === "frankincense-salve"),
+        "real index: 'frankinsense' finds frankincense-salve"
+      );
+      assert(
+        mainJs.searchGlobal("deoderant").products.length > 0,
+        "real index: 'deoderant' finds deodorant"
+      );
+
+      // 2. Against a synonym-free index to prove true algorithmic fuzzy matching
+      const realIndex = mockWindow.YL_SEARCH_INDEX;
+      try {
+        mockWindow.YL_SEARCH_INDEX = {
+          version: "test-fuzzy",
+          products: realIndex.products,
+          journal: [],
+          events: [],
+          faq: [],
+          synonyms: {},
+          medicalQueryTerms: realIndex.medicalQueryTerms
+        };
+        mainJs._resetState();
+        assert(
+          mainJs.searchGlobal("lavendar").products.some((p) => p.id === "lavender-soak"),
+          "synonym-free: 'lavendar' fuzzy matches lavender"
+        );
+        assert(
+          mainJs.searchGlobal("frankinsense").products.some((p) => p.id === "frankincense-salve"),
+          "synonym-free: 'frankinsense' fuzzy matches frankincense"
+        );
+        assert(
+          mainJs.searchGlobal("magnesum").products.some((p) => p.id === "sleep-salve"),
+          "synonym-free: 'magnesum' fuzzy matches magnesium"
+        );
+        assert(
+          mainJs.searchGlobal("deoderant").products.some((p) => p.id.includes("deodorant")),
+          "synonym-free: 'deoderant' fuzzy matches deodorant"
+        );
+        // Medical term STILL strictly blocked!
+        const med = mainJs.searchGlobal("eczema");
+        assert.deepStrictEqual(med.products, [], "'eczema' returns 0 products");
+        assert(
+          med.medical && med.medical.terms.includes("eczema"),
+          "'eczema' returns medical route"
+        );
+      } finally {
+        mockWindow.YL_SEARCH_INDEX = realIndex;
+        mainJs._resetState();
+      }
+    }
+  );
+
+  check(
+    "Bilingual Spanish search queries (dormir, pomada, bálsamo, baño, envío, incienso) resolve accurately",
+    () => {
+      assert(
+        mainJs.searchGlobal("dormir").products.some((p) => p.id === "sleep-salve"),
+        "'dormir' finds sleep-salve"
+      );
+      assert(
+        mainJs.searchGlobal("pomada").products.some((p) => p.id === "frankincense-salve"),
+        "'pomada' finds salves"
+      );
+      assert(
+        mainJs
+          .searchGlobal("bálsamo")
+          .products.some((p) => p.id === "miracle-balm" || p.id === "frankincense-salve"),
+        "accented 'bálsamo' finds balms/salves"
+      );
+      assert(
+        mainJs
+          .searchGlobal("baño")
+          .products.some((p) => p.id === "lavender-soak" || p.id === "bath-tea"),
+        "accented 'baño' finds bath soaks"
+      );
+      assert(
+        mainJs.searchGlobal("incienso").products.some((p) => p.id === "frankincense-salve"),
+        "'incienso' finds frankincense-salve"
+      );
+      assert(mainJs.searchGlobal("envío").faq.length > 0, "accented 'envío' finds shipping FAQs");
+      // Medical term safety STILL holds for 'eczema' and 'mosquitos'
+      assert.deepStrictEqual(mainJs.searchGlobal("eczema").products, [], "'eczema' still blocked");
+      assert.deepStrictEqual(
+        mainJs.searchGlobal("mosquitos").products,
+        [],
+        "'mosquitos' still blocked by medicalQueryRoute"
+      );
+    }
+  );
+
+  check("Recent searches store max 5 non-medical positive queries and can be cleared", () => {
+    mainJs.clearRecentSearches();
+    assert.deepStrictEqual(mainJs.getRecentSearches(), []);
+    mainJs.recordRecentSearch("eczema", { totalCount: 0, medical: { terms: ["eczema"] } });
+    mainJs.recordRecentSearch("nothing", { totalCount: 0, medical: null });
+    assert.deepStrictEqual(mainJs.getRecentSearches(), [], "medical & 0-result queries not stored");
+    ["one", "two", "three", "four", "five", "six"].forEach((q) => {
+      mainJs.recordRecentSearch(q, { totalCount: 2, medical: null });
+    });
+    assert.deepStrictEqual(mainJs.getRecentSearches(), ["six", "five", "four", "three", "two"]);
+    mainJs.clearRecentSearches();
+    assert.deepStrictEqual(mainJs.getRecentSearches(), []);
+  });
+
+  check(
+    "PDP ?variant= matching selects case-insensitive non-disabled option and updates DOM",
+    () => {
+      const r0 = createMockElement("input");
+      r0.type = "radio";
+      r0.value = "2 oz";
+      r0.setAttribute("data-delta", "0");
+      r0.checked = true;
+
+      const r1 = createMockElement("input");
+      r1.type = "radio";
+      r1.value = "1 oz";
+      r1.setAttribute("data-delta", "-6");
+
+      const rSold = createMockElement("input");
+      rSold.type = "radio";
+      rSold.value = "4 oz";
+      rSold.disabled = true;
+
+      assert.strictEqual(mainJs.matchVariantOption([r0, r1, rSold], " 1 OZ "), r1);
+      assert.strictEqual(
+        mainJs.matchVariantOption([r0, r1, rSold], "4 oz"),
+        null,
+        "skips disabled option"
+      );
+
+      const groupEl = createMockElement("fieldset");
+      groupEl.setAttribute("data-base-price", "20.00");
+      groupEl._qsa = { 'input[type="radio"]': [r0, r1, rSold] };
+      const priceValEl = createMockElement("span");
+      priceValEl.textContent = "20";
+      const priceEl = createMockElement("span");
+      priceEl._qs = { ".pdp-price-value": priceValEl };
+      const addBtn = createMockElement("button");
+      const buyNowBtn = createMockElement("button");
+
+      const prevSearch = mockWindow.location.search;
+      mockWindow.location.search = "?variant=1+oz";
+      customQueryMap = {
+        ".pdp-details .pdp-variant-group": groupEl,
+        ".pdp-details .pdp-price": priceEl
+      };
+      customByIdMap = { pdpAddToCart: addBtn };
+      customQueryAllMap = {
+        ".pdp-details .yl-buy-now, .pdp-actions .yl-buy-now": [buyNowBtn]
+      };
+
+      const applied = mainJs.initPdpVariantDeepLink();
+      assert.strictEqual(applied, true);
+      assert.strictEqual(r1.checked, true);
+      assert.strictEqual(priceValEl.textContent, "14");
+      assert.strictEqual(addBtn.getAttribute("data-item-custom1-value"), "1 oz");
+      assert.strictEqual(buyNowBtn.getAttribute("data-item-custom1-value"), "1 oz");
+
+      replacedUrl = null;
+      mainJs.syncPdpVariantUrl("2 oz");
+      assert(replacedUrl && replacedUrl.includes("variant=2+oz"), "replaceState syncs ?variant=");
+
+      mockWindow.location.search = prevSearch;
+      customQueryMap = {};
+      customByIdMap = {};
+      customQueryAllMap = {};
+    }
+  );
+
+  check("Product comparison caps at 3 items and renders accessible comparison table", () => {
+    mainJs.clearCompareIds();
+    assert.strictEqual(mainJs.toggleCompareId("frankincense-salve").added, true);
+    assert.strictEqual(mainJs.toggleCompareId("sleep-salve").added, true);
+    assert.strictEqual(mainJs.toggleCompareId("miracle-balm").added, true);
+    const fourth = mainJs.toggleCompareId("shea-butter");
+    assert.strictEqual(fourth.full, true, "enforces max 3 compare items");
+    assert.strictEqual(mainJs.getCompareIds().length, 3);
+
+    const html = mainJs.renderCompareTableHtml(productsJson.products.slice(2, 5));
+    assert(html.includes('<table class="yl-compare-table">'));
+    assert(html.includes("Scent Profile") && html.includes("Key Botanicals"));
+    mainJs.clearCompareIds();
+  });
+
+  check(
+    "contact.html?order= pre-fills message field when ref is valid and rejects hostile input",
+    () => {
+      assert.strictEqual(mainJs.sanitizeOrderRef("YL-2026_991"), "YL-2026_991");
+      assert.strictEqual(mainJs.sanitizeOrderRef("<script>alert(1)</script>"), "");
+      assert.strictEqual(mainJs.sanitizeOrderRef("ab"), "");
+
+      const msgArea = createMockElement("textarea");
+      msgArea.value = "";
+      const form = createMockElement("form");
+      form._qs = {
+        'input[name="order"], input[name="order_ref"], #order': null,
+        'textarea[name="message"], #message': msgArea
+      };
+      const applied = mainJs.prefillContactOrderRef([form], "?order=ORD_48219");
+      assert.strictEqual(applied, "ORD_48219");
+      assert.strictEqual(msgArea.value, "Order reference: ORD_48219\n\n");
+    }
+  );
+
+  // =========================================================================
+  // 4. cart.js upgrades
+  // =========================================================================
+  console.log("\n--- 4. cart.js (Buy Now, Embedded Checkout, Trust Badges) ---");
+
+  check(
+    "buildBuyNowPayload constructs single-item payload and sets uiMode only when pk_ is configured",
+    () => {
+      delete mockWindow.YL_CONTENT.site.stripePublishableKey;
+      const hostedPayload = cartExports.buildBuyNowPayload({
+        id: "frankincense-salve",
+        variantLabel: "1 oz",
+        qty: 2
+      });
+      assert.deepStrictEqual(hostedPayload.items, [
+        { id: "frankincense-salve", qty: 2, variant: "1 oz" }
+      ]);
+      assert.strictEqual(
+        hostedPayload.uiMode,
+        undefined,
+        "omits uiMode when stripePublishableKey unset"
+      );
+
+      mockWindow.YL_CONTENT.site.stripePublishableKey = "pk_test_1234567890abcdef";
+      const embPayload = cartExports.buildBuyNowPayload({
+        id: "sleep-salve",
+        qty: 1
+      });
+      assert.strictEqual(embPayload.uiMode, "embedded", "sets uiMode='embedded' when pk_ set");
+      delete mockWindow.YL_CONTENT.site.stripePublishableKey;
+    }
+  );
+
+  await checkAsync(
+    "YLCart.buyNow does not mutate saved cart and falls back cleanly from embedded to hosted URL",
+    async () => {
+      YLCart.clear();
+      YLCart.add({
+        id: "miracle-balm",
+        name: "Y'allternative Miracle Balm",
+        price: 8,
+        qty: 1
+      });
+      assert.strictEqual(YLCart.items().length, 1);
+
+      const postedBodies = [];
+      const origFetch = global.fetch;
+      const origLoc = mockWindow.location;
+      let lastLocation = null;
+
+      // Case A: Embedded Checkout mounts cleanly when Stripe global is present
+      let mountedSecret = null;
+      let destroyed = false;
+      mockWindow.YL_CONTENT.site.stripePublishableKey = "pk_test_999999999999";
+      mockWindow.Stripe = (pk) => {
+        assert.strictEqual(pk, "pk_test_999999999999");
+        return {
+          initEmbeddedCheckout: async ({ clientSecret }) => {
+            mountedSecret = clientSecret;
+            return {
+              mount: () => {},
+              destroy: () => {
+                destroyed = true;
+              }
+            };
+          }
+        };
+      };
+      global.fetch = async (_url, opts) => {
+        postedBodies.push(JSON.parse(opts.body));
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            clientSecret: "cs_test_secret_123",
+            url: "https://checkout.stripe.com/c/pay/fallback"
+          })
+        };
+      };
+
+      const embRes = await YLCart.buyNow({ id: "sleep-salve", qty: 1 });
+      assert.strictEqual(embRes.mode, "embedded");
+      assert.strictEqual(mountedSecret, "cs_test_secret_123");
+      assert.strictEqual(postedBodies[0].uiMode, "embedded");
+      assert.deepStrictEqual(postedBodies[0].items, [{ id: "sleep-salve", qty: 1 }]);
+      // Saved cart untouched!
+      assert.strictEqual(YLCart.items().length, 1);
+      assert.strictEqual(YLCart.items()[0].id, "miracle-balm");
+
+      // Closing dialog destroys embedded checkout instance
+      embRes.dialog.close();
+      assert.strictEqual(destroyed, true, "embeddedCheckout.destroy() called on close");
+
+      // Case B: Embedded fails to mount -> seamless fallback to hosted url
+      mockWindow.Stripe = () => ({
+        initEmbeddedCheckout: async () => {
+          throw new Error("Stripe init failure");
+        }
+      });
+      Object.defineProperty(mockWindow, "location", {
+        configurable: true,
+        get: () => lastLocation || origLoc,
+        set: (val) => {
+          lastLocation = val;
+        }
+      });
+      const fbRes = await YLCart.buyNow({ id: "sleep-salve", qty: 1 });
+      assert.strictEqual(fbRes.mode, "hosted-fallback");
+      assert.strictEqual(lastLocation, "https://checkout.stripe.com/c/pay/fallback");
+
+      // Restore globals
+      delete mockWindow.Stripe;
+      delete mockWindow.YL_CONTENT.site.stripePublishableKey;
+      Object.defineProperty(mockWindow, "location", {
+        configurable: true,
+        writable: true,
+        value: origLoc
+      });
+      global.fetch = origFetch;
+    }
+  );
+
+  check("Cart drawer footer dock renders payment method trust badges below Checkout", () => {
+    YLCart.open();
+    const drawer = bodyEl.children.find((el) => el.id === "yl-cart-drawer");
+    assert(drawer, "cart drawer mounted");
+    const foot = drawer.querySelector("#yl-cart-foot");
+    assert(
+      foot && foot.innerHTML.includes("yl-cart-trust-badges"),
+      "renders .yl-cart-trust-badges"
+    );
+    assert(foot.innerHTML.includes("Apple Pay"), "includes Apple Pay badge");
+    assert(foot.innerHTML.includes("Google Pay"), "includes Google Pay badge");
+    assert(foot.innerHTML.includes("Link"), "includes Link badge");
+    assert(foot.innerHTML.includes("Cards"), "includes Cards badge");
+    assert(foot.innerHTML.includes("Secure checkout via Stripe"), "includes Stripe trust copy");
+    YLCart.close();
+  });
+
+  console.log(`\nStorefront upgrades tests: ${passed} passed, ${failed} failed.`);
+  if (failed > 0) process.exit(1);
+}
+
+run().catch((err) => {
+  console.error(err);
+  process.exit(1);
+});

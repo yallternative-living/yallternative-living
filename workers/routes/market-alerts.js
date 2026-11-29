@@ -37,6 +37,7 @@ import { hashEmail, normalizeEmail } from "../state/retention.js";
 import { loadEvents, loadSiteSettings } from "../state/site-data.js";
 import { retentionConfig, sendMarketingEmail, SHOP_TIMEZONE } from "./retention-emails.js";
 import { emailP, renderEmailButton, renderEmailShell } from "./email-shell.js";
+import { TURNSTILE_ACTIONS, verifyTurnstileToken } from "./turnstile.js";
 
 export const MARKET_ALERT_RATE_LIMIT = { limit: 5, period: 60 };
 
@@ -134,6 +135,26 @@ export async function handleMarketAlerts(request, env, origin) {
   });
   if (!limit.success) {
     return done({ error: "Too many requests. Please wait a minute and try again." }, 429);
+  }
+
+  const turnstileToken =
+    typeof data["cf-turnstile-response"] === "string" ? data["cf-turnstile-response"].trim() : "";
+  const turnstileCheck = await verifyTurnstileToken({
+    request,
+    env,
+    token: turnstileToken,
+    expectedAction: TURNSTILE_ACTIONS.MARKET_ALERT
+  });
+  if (!turnstileCheck.ok) {
+    return done(
+      {
+        error:
+          turnstileCheck.reason === "unavailable"
+            ? "Verification is temporarily unavailable. Please try again shortly."
+            : "Bot check failed. Please try again."
+      },
+      turnstileCheck.reason === "unavailable" ? 503 : 403
+    );
   }
 
   if (!env.STATE_DB) {

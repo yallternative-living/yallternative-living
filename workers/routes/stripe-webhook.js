@@ -55,7 +55,8 @@ import {
   emailLink,
   emailP,
   renderEmailButton,
-  renderEmailShell
+  renderEmailShell,
+  renderQuoteWell
 } from "./email-shell.js";
 import { giftCardLedger, LedgerError } from "../state/gift-card-ledger.js";
 import {
@@ -64,7 +65,14 @@ import {
   scheduleRecoveryEmail
 } from "./retention-emails.js";
 import { recordOrder } from "../state/retention.js";
-import { markRefunded, normalizeLineItems, recordOrderRow } from "../state/orders.js";
+import {
+  cancelPendingOrderEmails,
+  findOrderByPaymentIntent,
+  markOrderStatusByPaymentIntent,
+  markRefunded,
+  normalizeLineItems,
+  recordOrderRow
+} from "../state/orders.js";
 import { giftNoteLink, giftNotesOf } from "./gift-note.js";
 import { loadOrderCatalog, productsNeedingChoice, sizeConfirmationEmail } from "./order-digest.js";
 import { emailShipNotice } from "./ship-notice.js";
@@ -307,12 +315,16 @@ async function lineItemsFor(session, env) {
   if (!env.STRIPE_SECRET_KEY || typeof session.id !== "string") {
     return { items: null, truncated: false };
   }
-  // Two steps read the lines of one session (the owner's copy and the order
-  // history); one Stripe call serves both.
+  // Three steps read the lines of one session (the order history, the owner's
+  // copy, and the buyer confirmation); sharing the in-flight promise means one
+  // Stripe call serves all of them even when the emails run concurrently.
   if (lineItemsMemo.has(session)) return lineItemsMemo.get(session);
-  const result = await fetchLineItems(session, env);
-  if (result.items) lineItemsMemo.set(session, result);
-  return result;
+  const pending = fetchLineItems(session, env).then((result) => {
+    if (!result.items) lineItemsMemo.delete(session);
+    return result;
+  });
+  lineItemsMemo.set(session, pending);
+  return pending;
 }
 
 async function fetchLineItems(session, env) {
@@ -764,6 +776,338 @@ export async function emailOwnerOrderNotice(session, env, ctx) {
   return attempt;
 }
 
+/* ------------------------------------------- first-party buyer confirmation */
+
+/** Short human-friendly order reference derived from the Stripe session id. */
+function shortOrderRef(sessionId) {
+  const clean = String(sessionId || "").replace(/[^A-Za-z0-9]/g, "");
+  if (!clean) return "ORDER";
+  return `#${clean.slice(-8).toUpperCase()}`;
+}
+
+/**
+ * Fallback itemized rows derived from session metadata when Stripe line items
+ * could not be read, so the buyer still gets a clear summary of their order.
+ */
+function metadataFallbackLines(session) {
+  const metadata = (session && session.metadata) || {};
+  const fallback = [];
+  for (const row of contentsOf(session)) {
+    fallback.push({ qty: 1, label: row, unitCents: NaN, lineCents: NaN });
+  }
+  const gcUnits = giftCardUnitsFrom(metadata);
+  if (gcUnits.length) {
+    const byAmount = new Map();
+    for (const u of gcUnits) {
+      const cents = Number.isFinite(u.amountCents) ? u.amountCents : 0;
+      byAmount.set(cents, (byAmount.get(cents) || 0) + 1);
+    }
+    for (const [cents, qty] of byAmount) {
+      fallback.push({
+        qty,
+        label:
+          cents > 0 ? `Y'allternative Gift Card (${dollars(cents)})` : "Y'allternative Gift Card",
+        unitCents: cents > 0 ? cents : NaN,
+        lineCents: cents > 0 ? cents * qty : NaN
+      });
+    }
+  }
+  if (!fallback.length && metadata.retention_product_ids) {
+    const ids = String(metadata.retention_product_ids)
+      .split(",")
+      .map((s) => s.trim())
+      .filter(Boolean);
+    for (const id of ids) {
+      const pretty = id
+        .split("-")
+        .map((w) => (w ? w[0].toUpperCase() + w.slice(1) : ""))
+        .join(" ");
+      fallback.push({ qty: 1, label: pretty || id, unitCents: NaN, lineCents: NaN });
+    }
+  }
+  return fallback;
+}
+
+/**
+ * First-party branded confirmation email for the buyer. Uses `renderEmailShell`
+ * (the shared dual light/dark stationery shell) and escapes every user-supplied
+ * string with `escapeHtml`. Pure builder so tests can assert copy, escaping,
+ * links, and branches without network mocks.
+ *
+ * @param {object} session
+ * @param {Array|null} items
+ * @param {{truncated?: boolean, siteOrigin?: string, loyaltyPoints?: number}} [opts]
+ * @returns {{subject: string, text: string, html: string}}
+ */
+export function buyerOrderConfirmationEmail(session, items, opts = {}) {
+  const metadata = (session && session.metadata) || {};
+  const siteOrigin = String(opts.siteOrigin || "https://yallternativeliving.com").replace(
+    /\/+$/,
+    ""
+  );
+  const ref = shortOrderRef(session && session.id);
+  const parsedLines = Array.isArray(items) && items.length ? describeLineItems(items) : null;
+  const fallbackLines = parsedLines ? [] : metadataFallbackLines(session);
+  const displayLines = parsedLines || fallbackLines;
+  const truncated = opts.truncated === true;
+
+  const totals = (session && session.total_details) || {};
+  const totalCents = Number(session && session.amount_total);
+  const giftCardCents = Math.max(0, Number(metadata.gift_card_amount_applied_cents || 0));
+  const discountCents = Math.max(0, Number(totals.amount_discount || 0) - giftCardCents);
+  const shippingCents = Number(totals.amount_shipping || 0);
+  const taxCents = Number(totals.amount_tax || 0);
+  const discountCode = oneLine(metadata.discount_code);
+  const pickupMarket = oneLine(metadata.pickup_market);
+  const shipTo = pickupMarket ? [] : shipToLinesOf(session || {});
+  const isDigital = !pickupMarket && !shipTo.length && !(shippingCents > 0);
+  const notes = giftNoteRowsOf(session || {});
+  const isGift = metadata.is_gift_order === "true" || notes.length > 0;
+  const buyerName = oneLine(session && session.customer_details && session.customer_details.name);
+  const loyaltyPoints = Math.max(0, Math.floor(Number(opts.loyaltyPoints) || 0));
+  const totalDisplay = Number.isFinite(totalCents) ? dollars(totalCents) : "";
+
+  const sessionId = String((session && session.id) || "");
+  const orderStatusUrl = `${siteOrigin}/order-status.html?session_id=${encodeURIComponent(sessionId)}`;
+  const ordersHistoryUrl = `${siteOrigin}/orders.html`;
+  const eventsUrl = `${siteOrigin}/events.html`;
+
+  const subject = oneLine(`Order confirmed (${ref}) — Y'allternative Living`);
+  const greeting = buyerName ? `Hey ${buyerName},` : "Hey y'all,";
+  const customIntro = typeof opts.intro === "string" ? opts.intro.trim() : "";
+
+  const moneyRows = [];
+  if (Number.isFinite(Number(session && session.amount_subtotal))) {
+    moneyRows.push(["Subtotal", dollars(session.amount_subtotal)]);
+  }
+  if (discountCents > 0) {
+    moneyRows.push([
+      "Discount",
+      `-${dollars(discountCents)}${discountCode ? ` (${discountCode})` : ""}`
+    ]);
+  }
+  if (giftCardCents > 0) {
+    moneyRows.push(["Gift card", `-${dollars(giftCardCents)}`]);
+  }
+  if (!pickupMarket && !isDigital) {
+    moneyRows.push(["Shipping", shippingCents > 0 ? dollars(shippingCents) : "Free"]);
+  }
+  if (taxCents > 0) {
+    moneyRows.push(["Tax", dollars(taxCents)]);
+  }
+  if (totalDisplay) {
+    moneyRows.push([
+      "Total paid",
+      totalCents === 0 && giftCardCents > 0 ? "$0 (covered by gift card)" : totalDisplay
+    ]);
+  }
+
+  const fulfillmentText = pickupMarket
+    ? `Local market pick-up: ${pickupMarket}\nWe'll have your order packed and waiting at our table—look for the rainbow-stag banner! Check ${eventsUrl} for market hours and directions.`
+    : isDigital
+      ? "Digital delivery: nothing physical to ship. Your digital items are delivered straight to email."
+      : "Small-batch dispatch from Landrum, SC: we mix, pour, and pack every order by hand. Most orders head out in 1–3 business days, and we'll email you a tracking link the moment your box hits the post office.";
+
+  const fulfillmentHtml = pickupMarket
+    ? emailP(
+        `<strong>Local market pick-up:</strong> ${escapeHtml(pickupMarket)}<br>` +
+          `We&#39;ll have your goods packed and waiting at our booth—look for the rainbow-stag banner. Directions and hours are always up on our ${emailLink(eventsUrl, "events page")}.`
+      )
+    : isDigital
+      ? emailP(
+          "<strong>Digital delivery:</strong> nothing physical to ship—your digital goods land straight in the inbox."
+        )
+      : emailP(
+          "<strong>Hand-packed in Landrum, SC:</strong> every salve, soak, and parcel gets put together in small batches right here in the foothills. Most orders ship within 1–3 business days, and we&#39;ll send your tracking link as soon as it&#39;s on the move."
+        );
+
+  // Plain-text body
+  const textParts = [
+    greeting,
+    "",
+    customIntro ||
+      `Your order (${ref}) is officially on the bench! Thanks for backing queer-owned, small-batch self-care brewed by hand in Landrum, SC.`,
+    ""
+  ];
+  if (displayLines.length) {
+    textParts.push("What you ordered:");
+    for (const line of displayLines) {
+      const priceBit = Number.isFinite(line.lineCents) ? ` — ${dollars(line.lineCents)}` : "";
+      textParts.push(`  ${line.qty}× ${line.label}${priceBit}`);
+    }
+    if (truncated) textParts.push("  ...plus additional items (view full order online).");
+    textParts.push("");
+  }
+  if (moneyRows.length) {
+    for (const [label, value] of moneyRows) {
+      textParts.push(`${`${label}:`.padEnd(13)} ${value}`);
+    }
+    textParts.push("");
+  }
+  textParts.push(fulfillmentText, "");
+
+  if (loyaltyPoints > 0) {
+    textParts.push(
+      `Alt-Points earned: +${loyaltyPoints} ${loyaltyPoints === 1 ? "point" : "points"} credited to your email.`,
+      ""
+    );
+  }
+  if (isGift) {
+    textParts.push("Gift note confirmed: we'll tuck your note right into the parcel.");
+    for (const note of notes) {
+      if (note.message) textParts.push(quoted(note.message));
+    }
+    textParts.push("");
+  }
+  textParts.push(
+    `Track this order: ${orderStatusUrl}`,
+    `See all your orders: ${ordersHistoryUrl}`,
+    "",
+    `Order reference: ${ref} (${sessionId})`,
+    "Questions? Just reply to this email—a real human reads it."
+  );
+  const text = textParts.join("\n") + "\n";
+
+  // HTML body
+  const htmlItems = displayLines.length
+    ? '<ul class="yl-body" style="margin:0 0 16px;padding-left:20px;font-size:15px;line-height:1.65;color:#221a14;">' +
+      displayLines
+        .map(
+          (line) =>
+            `<li style="margin:0 0 6px;">${escapeHtml(`${line.qty}× ${line.label}`)}` +
+            (Number.isFinite(line.lineCents)
+              ? ` <span class="yl-muted" style="color:#5b4d3d;">— ${escapeHtml(dollars(line.lineCents))}</span>`
+              : "") +
+            "</li>"
+        )
+        .join("") +
+      (truncated ? "<li>&hellip;plus additional items (view full order online)</li>" : "") +
+      "</ul>"
+    : "";
+
+  const htmlMoney = moneyRows.length
+    ? '<table role="presentation" class="yl-body" style="margin:0 0 18px;border-collapse:collapse;font-size:14px;color:#221a14;">' +
+      moneyRows
+        .map(
+          ([label, value]) =>
+            `<tr><td class="yl-muted" style="padding:3px 16px 3px 0;color:#5b4d3d;">${escapeHtml(label)}</td>` +
+            `<td style="padding:3px 0;${label === "Total paid" ? "font-weight:700;" : ""}">${escapeHtml(value)}</td></tr>`
+        )
+        .join("") +
+      "</table>"
+    : "";
+
+  const htmlLoyalty =
+    loyaltyPoints > 0
+      ? emailP(
+          `<strong>Alt-Points earned:</strong> You picked up <strong>+${escapeHtml(String(loyaltyPoints))} ${loyaltyPoints === 1 ? "point" : "points"}</strong> on this order.`
+        )
+      : "";
+
+  const htmlGift = isGift
+    ? emailP(
+        "<strong>Gift note confirmed:</strong> we&#39;ll tuck your personal note into the parcel."
+      ) +
+      notes
+        .filter((n) => n.message)
+        .map((n) => renderQuoteWell(n.message))
+        .join("")
+    : "";
+
+  const bodyHtml =
+    emailP(escapeHtml(greeting)) +
+    (customIntro
+      ? emailP(escapeHtml(customIntro))
+      : emailP(
+          `Your order (<strong>${escapeHtml(ref)}</strong>) is officially on the bench! Thank you for supporting queer-owned, small-batch self-care brewed by hand in Landrum, SC.`
+        )) +
+    htmlItems +
+    htmlMoney +
+    fulfillmentHtml +
+    htmlLoyalty +
+    htmlGift +
+    renderEmailButton(orderStatusUrl, "Check your order status") +
+    emailP(
+      `Want to look up past orders anytime? Visit ${emailLink(ordersHistoryUrl, "Your Orders")}—no account or password required.`,
+      { muted: true, margin: "0 0 8px" }
+    ) +
+    emailP("Questions about your order? Just hit reply—a real person reads every email.", {
+      muted: true,
+      margin: "0"
+    });
+
+  const html = renderEmailShell({
+    preheader: `Order ${ref} confirmed${totalDisplay ? ` (${totalDisplay})` : ""} — Y'allternative Living`,
+    heading: `We've got your order, y'all (${ref})`,
+    bodyHtml,
+    footerHtml: `Order ${escapeHtml(ref)} &middot; Ref ${escapeHtml(sessionId)} &middot; Y&#39;allternative Living, Landrum, SC`
+  });
+
+  return { subject, text, html };
+}
+
+/**
+ * Deferred half of `emailBuyerOrderConfirmation`. Never rejects — failures are
+ * logged and swallowed so a Resend blip can never trigger Stripe webhook
+ * retries over the money path.
+ */
+async function sendBuyerOrderConfirmation(session, env, ctx, to, opts) {
+  try {
+    const site = await loadSiteSettings(env, ctx);
+    if (site.enableOrderEmails === false) return { skipped: "disabled" };
+    const automations =
+      (site.automations && typeof site.automations === "object" && site.automations) || {};
+    const { items, truncated } = await lineItemsFor(session, env);
+    const body = buyerOrderConfirmationEmail(session, items, {
+      ...(opts || {}),
+      intro: automations.orderConfirmationIntro,
+      truncated,
+      siteOrigin: (env && env.SITE_ORIGIN) || "https://yallternativeliving.com"
+    });
+    const delivery = await sendEmail(
+      env,
+      { from: fromAddress(env), to, reply_to: REPLY_TO, ...body },
+      `buyer-order-confirm-${session.id}`
+    );
+    if (!delivery.ok) {
+      console.warn(
+        `Non-fatal: Resend refused buyer order confirmation for ${session.id} (${delivery.status})`
+      );
+    }
+    return { emailed: to, ok: delivery.ok, lines: items ? items.length : null };
+  } catch (err) {
+    console.warn("Non-fatal: buyer order confirmation email failed:", err && err.message);
+    return { emailed: to, ok: false };
+  }
+}
+
+/**
+ * Sends a first-party branded confirmation email to the buyer when an order is
+ * paid. Respects `site.enableOrderEmails !== false`, skips cleanly without
+ * `RESEND_API_KEY` or a buyer address, runs behind `ctx.waitUntil` off the
+ * money path, and uses idempotency key `buyer-order-confirm-${session.id}`.
+ */
+export async function emailBuyerOrderConfirmation(session, env, ctx, opts = {}) {
+  if (!isFulfillable(session)) {
+    return { skipped: `payment-status-${session.payment_status || "unknown"}` };
+  }
+  const to = buyerEmailOf(session);
+  if (!to) return { skipped: "no-buyer-email" };
+  if (!env || !env.RESEND_API_KEY) {
+    console.error(
+      "stripe-webhook: RESEND_API_KEY is not configured; no buyer confirmation for",
+      session.id
+    );
+    return { skipped: "no-resend-key" };
+  }
+  const attempt = sendBuyerOrderConfirmation(session, env, ctx, to, opts);
+  if (ctx && typeof ctx.waitUntil === "function") {
+    ctx.waitUntil(attempt);
+    return { queued: true, emailed: to };
+  }
+  return attempt;
+}
+
 /**
  * The card the shopper spent, settled.
  *
@@ -848,6 +1192,10 @@ async function issuePurchasedCards(session, env, ctx) {
   if (!units.length) return [];
 
   const buyer = buyerEmailOf(session);
+  const site = await loadSiteSettings(env, ctx).catch(() => ({}));
+  const automations =
+    (site && site.automations && typeof site.automations === "object" && site.automations) || {};
+  const shopGiftNote = automations.giftCardRecipientNote || "";
   const issued = [];
   for (const unit of units) {
     const recipientEmail = unit.recipientEmail || buyer || "";
@@ -893,7 +1241,8 @@ async function issuePurchasedCards(session, env, ctx) {
       code,
       unit.amountCents,
       unit.senderName,
-      unit.personalMessage
+      unit.personalMessage,
+      shopGiftNote
     );
     const delivery = await sendEmail(
       env,
@@ -1288,6 +1637,228 @@ async function reportRevenue(session, env, ctx) {
   return { sent: true, queued: true, revenue: body.payload.data.revenue };
 }
 
+/* ------------------------------------------- disputes & payment failures */
+
+/** Error types/codes indicating a systemic or integration failure worth alerting. */
+const SYSTEMIC_PAYMENT_ERROR_TYPES = new Set([
+  "invalid_request_error",
+  "api_error",
+  "api_connection_error",
+  "rate_limit_error",
+  "idempotency_error"
+]);
+
+const SYSTEMIC_PAYMENT_ERROR_CODES = new Set([
+  "invalid_request_error",
+  "api_error",
+  "processing_error",
+  "authentication_required"
+]);
+
+function stripeObjectId(value) {
+  if (typeof value === "string") return value.trim();
+  if (value && typeof value === "object" && typeof value.id === "string") return value.id.trim();
+  return "";
+}
+
+function formatIsoTimestamp(epochSeconds) {
+  const sec = Number(epochSeconds);
+  if (!Number.isFinite(sec) || sec <= 0) return "";
+  return new Date(sec * 1000).toISOString();
+}
+
+/**
+ * Handles `charge.dispute.created`:
+ *   - Looks up the matching order in D1 (by PaymentIntent) to attach the
+ *     session id and tracking URL to the owner alert.
+ *   - Marks the order status `"disputed"` in D1 and cancels any pending unsent
+ *     retention emails for that session so we never send a cheerful review ask
+ *     during an open chargeback.
+ *   - Immediately calls `alertOwner` keyed on `dispute:created:${dispute.id}`.
+ */
+export async function handleDisputeCreated(dispute, env, ctx) {
+  const obj = dispute || {};
+  const disputeId = stripeObjectId(obj.id) || "unknown";
+  const reason = oneLine(obj.reason) || "unknown";
+  const amountCents = Number(obj.amount);
+  const currency = String(obj.currency || "usd").toUpperCase();
+  const dueByIso = formatIsoTimestamp(obj.evidence_details && obj.evidence_details.due_by);
+  const chargeId = stripeObjectId(obj.charge);
+  const paymentIntent = stripeObjectId(obj.payment_intent);
+
+  let order = null;
+  let orderMarked = false;
+  let cancelledEmails = 0;
+
+  if (env && env.STATE_DB && paymentIntent) {
+    await ensureSchema(env.STATE_DB);
+    order = await findOrderByPaymentIntent(env.STATE_DB, paymentIntent);
+    orderMarked = await markOrderStatusByPaymentIntent(env.STATE_DB, paymentIntent, "disputed");
+    if (order && order.session_id) {
+      cancelledEmails = await cancelPendingOrderEmails(env.STATE_DB, order.session_id);
+    }
+  }
+
+  const amountDisplay = Number.isFinite(amountCents) ? `${dollars(amountCents)} ${currency}` : "";
+  await alertOwner(env, ctx, {
+    key: `dispute:created:${disputeId}`,
+    subject: `Chargeback opened (${reason}): ${amountDisplay || disputeId}`,
+    details: {
+      dispute: disputeId,
+      reason,
+      amount: amountDisplay || "unknown",
+      "evidence due by": dueByIso || "check Stripe Dashboard",
+      charge: chargeId,
+      "payment intent": paymentIntent,
+      "checkout session": (order && order.session_id) || "(not in local orders table)",
+      "tracking url": (order && order.tracking_url) || "(none on file)",
+      "retention emails cancelled": String(cancelledEmails),
+      dashboard: `https://dashboard.stripe.com/disputes/${encodeURIComponent(disputeId)}`
+    }
+  });
+
+  return {
+    disputeId,
+    reason,
+    amountCents: Number.isFinite(amountCents) ? amountCents : null,
+    currency,
+    evidenceDueBy: dueByIso || null,
+    chargeId: chargeId || null,
+    paymentIntent: paymentIntent || null,
+    sessionId: (order && order.session_id) || null,
+    trackingUrl: (order && order.tracking_url) || null,
+    orderMarked,
+    cancelledEmails
+  };
+}
+
+/**
+ * Handles `charge.dispute.closed`:
+ *   - Updates order status in D1 (`"disputed_lost"` when `dispute.status === "lost"`,
+ *     or restores `"shipped"` when tracking is on file else `"paid"` when `"won"`).
+ *   - Immediately calls `alertOwner` with the final dispute outcome.
+ */
+export async function handleDisputeClosed(dispute, env, ctx) {
+  const obj = dispute || {};
+  const disputeId = stripeObjectId(obj.id) || "unknown";
+  const finalStatus =
+    String(obj.status || "")
+      .trim()
+      .toLowerCase() || "unknown";
+  const reason = oneLine(obj.reason) || "unknown";
+  const amountCents = Number(obj.amount);
+  const currency = String(obj.currency || "usd").toUpperCase();
+  const chargeId = stripeObjectId(obj.charge);
+  const paymentIntent = stripeObjectId(obj.payment_intent);
+
+  let order = null;
+  let nextOrderStatus = null;
+  let orderMarked = false;
+
+  if (env && env.STATE_DB && paymentIntent) {
+    await ensureSchema(env.STATE_DB);
+    order = await findOrderByPaymentIntent(env.STATE_DB, paymentIntent);
+    if (finalStatus === "lost") {
+      nextOrderStatus = "disputed_lost";
+    } else if (finalStatus === "won") {
+      nextOrderStatus = order && order.tracking_url ? "shipped" : "paid";
+    }
+    if (nextOrderStatus) {
+      orderMarked = await markOrderStatusByPaymentIntent(
+        env.STATE_DB,
+        paymentIntent,
+        nextOrderStatus
+      );
+    }
+  }
+
+  const amountDisplay = Number.isFinite(amountCents) ? `${dollars(amountCents)} ${currency}` : "";
+  await alertOwner(env, ctx, {
+    key: `dispute:closed:${disputeId}`,
+    subject: `Dispute closed (${finalStatus}): ${amountDisplay || disputeId}`,
+    details: {
+      dispute: disputeId,
+      outcome: finalStatus,
+      reason,
+      amount: amountDisplay || "unknown",
+      charge: chargeId,
+      "payment intent": paymentIntent,
+      "checkout session": (order && order.session_id) || "(not in local orders table)",
+      "order status": nextOrderStatus || (order && order.status) || "unchanged",
+      dashboard: `https://dashboard.stripe.com/disputes/${encodeURIComponent(disputeId)}`
+    }
+  });
+
+  return {
+    disputeId,
+    status: finalStatus,
+    paymentIntent: paymentIntent || null,
+    nextOrderStatus,
+    orderMarked
+  };
+}
+
+/**
+ * Handles `payment_intent.payment_failed`:
+ *   - Emits a PII-free structured JSON log (payment_intent id, failure code,
+ *     decline code, amount).
+ *   - Calls `alertOwner` ONLY for non-routine/systemic failures (e.g.
+ *     `invalid_request_error`, `api_error`, `processing_error`, or
+ *     `authentication_required`), never for ordinary `card_declined` or
+ *     `insufficient_funds` to avoid alert fatigue.
+ */
+export async function handlePaymentIntentFailed(paymentIntent, env, ctx) {
+  const pi = paymentIntent || {};
+  const piId = stripeObjectId(pi.id) || "unknown";
+  const lastErr =
+    pi.last_payment_error && typeof pi.last_payment_error === "object" ? pi.last_payment_error : {};
+  const errorType = oneLine(lastErr.type).toLowerCase();
+  const code = oneLine(lastErr.code).toLowerCase();
+  const declineCode = oneLine(lastErr.decline_code).toLowerCase();
+  const amount = Number.isFinite(Number(pi.amount)) ? Number(pi.amount) : null;
+
+  // Strictly no PII: only Stripe intent id, error codes, and numeric amount.
+  console.log(
+    JSON.stringify({
+      event: "payment_intent_failed",
+      payment_intent: piId,
+      error_type: errorType || null,
+      code: code || null,
+      decline_code: declineCode || null,
+      amount
+    })
+  );
+
+  const systemic =
+    SYSTEMIC_PAYMENT_ERROR_TYPES.has(errorType) ||
+    SYSTEMIC_PAYMENT_ERROR_CODES.has(code) ||
+    SYSTEMIC_PAYMENT_ERROR_CODES.has(declineCode);
+
+  if (systemic) {
+    const failureTag = code || declineCode || errorType || "systemic";
+    await alertOwner(env, ctx, {
+      key: `payment-failed:${failureTag}`,
+      subject: `Systemic Stripe payment failure (${failureTag})`,
+      details: {
+        "payment intent": piId,
+        "error type": errorType || "unknown",
+        code: code || "none",
+        "decline code": declineCode || "none",
+        amount: amount !== null ? dollars(amount) : "unknown"
+      }
+    });
+  }
+
+  return {
+    paymentIntent: piId,
+    errorType: errorType || null,
+    code: code || null,
+    declineCode: declineCode || null,
+    amount,
+    alerted: systemic
+  };
+}
+
 /**
  * Runs the sub-handlers for one verified event. Each is isolated: a failure is
  * collected, not propagated immediately, so one broken step cannot stop the
@@ -1324,6 +1895,7 @@ export async function processStripeEvent(event, env, ctx) {
       outcome.redemption = null;
       outcome.issued = [];
       outcome.ownerNotice = { skipped: outcome.deferred };
+      outcome.buyerConfirmation = { skipped: outcome.deferred };
       outcome.revenue = { sent: false, reason: outcome.deferred };
       /* The one step that DOES run on an unpaid completion: the units this
          session holds must still be held when the money clears, days from
@@ -1435,6 +2007,20 @@ export async function processStripeEvent(event, env, ctx) {
       console.warn("Non-fatal: owner order email threw (ignored):", err && err.message);
       outcome.ownerNotice = { ok: false, reason: "threw" };
     }
+    /* First-party branded confirmation email to the buyer. Deliberately NOT
+       pushed to `failures` so a Resend hiccup never replays inventory or
+       gift-card commits. Runs after `emailOwnerOrderNotice` and shares the
+       memoized Stripe line-items read. */
+    try {
+      const loyaltyPoints =
+        outcome.loyalty && Number(outcome.loyalty.points) > 0 ? Number(outcome.loyalty.points) : 0;
+      outcome.buyerConfirmation = await emailBuyerOrderConfirmation(session, env, ctx, {
+        loyaltyPoints
+      });
+    } catch (err) {
+      console.warn("Non-fatal: buyer order confirmation threw (ignored):", err && err.message);
+      outcome.buyerConfirmation = { ok: false, reason: "threw" };
+    }
     /* Deliberately NOT pushed to `failures`. Every other step above is part of
        fulfilling the order, so a failure there should make Stripe redeliver.
        This one is a number on a dashboard: it must never be the reason the
@@ -1520,6 +2106,24 @@ export async function processStripeEvent(event, env, ctx) {
       outcome.orderHistory = await markOrderRefunded(event.data.object || {}, env);
     } catch (err) {
       failures.push(`order-history: ${err && err.message}`);
+    }
+  } else if (event.type === "charge.dispute.created") {
+    try {
+      outcome.dispute = await handleDisputeCreated(event.data.object || {}, env, ctx);
+    } catch (err) {
+      failures.push(`dispute-created: ${err && err.message}`);
+    }
+  } else if (event.type === "charge.dispute.closed") {
+    try {
+      outcome.dispute = await handleDisputeClosed(event.data.object || {}, env, ctx);
+    } catch (err) {
+      failures.push(`dispute-closed: ${err && err.message}`);
+    }
+  } else if (event.type === "payment_intent.payment_failed") {
+    try {
+      outcome.paymentFailed = await handlePaymentIntentFailed(event.data.object || {}, env, ctx);
+    } catch (err) {
+      failures.push(`payment-failed: ${err && err.message}`);
     }
   } else {
     outcome.ignored = true;

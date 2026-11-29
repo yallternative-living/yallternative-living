@@ -1472,6 +1472,52 @@
     });
   }
 
+  function getStripePublishableKey() {
+    var content =
+      root.YL_CONTENT ||
+      (typeof globalThis !== "undefined" &&
+        (globalThis.YL_CONTENT || (globalThis.window && globalThis.window.YL_CONTENT))) ||
+      null;
+    var key =
+      content && content.site && typeof content.site.stripePublishableKey === "string"
+        ? content.site.stripePublishableKey.trim()
+        : "";
+    return key.indexOf("pk_") === 0 && key.length >= 10 ? key : "";
+  }
+
+  /**
+   * Builds a single-item Buy Now /api/checkout payload without mutating cart state.
+   * @param {!Object} item Single product line { id, name?, variant?|variantLabel?, qty? }.
+   * @param {Object=} opts Optional { uiMode }.
+   * @return {?Object}
+   */
+  function buildBuyNowPayload(item, opts) {
+    if (!item || !item.id) return null;
+    var qty = clampQty(item.qty || 1, item.maxQty);
+    var line = { id: String(item.id), qty: qty };
+    var variant = item.variantLabel || item.variant || "";
+    if (variant) line.variant = String(variant);
+    if (item.id === "custom-box" && Array.isArray(item.boxProductIds)) {
+      line.boxProductIds = item.boxProductIds.slice();
+    }
+    var bundleChoices = normalizeBundleVariants(item.bundleVariants);
+    if (bundleChoices) line.bundleVariants = bundleChoices;
+    var payload = {
+      items: [line],
+      locale: checkoutLocale()
+    };
+    var uiMode =
+      opts && typeof opts.uiMode === "string"
+        ? opts.uiMode
+        : getStripePublishableKey()
+          ? "embedded"
+          : "";
+    if (uiMode === "embedded") {
+      payload.uiMode = "embedded";
+    }
+    return payload;
+  }
+
   // Expose the pure helpers to Node for testing without touching the DOM layer.
   if (typeof module !== "undefined" && module.exports) {
     module.exports = {
@@ -1493,6 +1539,8 @@
       totalCount: totalCount,
       addToList: addToList,
       toCheckoutPayload: toCheckoutPayload,
+      getStripePublishableKey: getStripePublishableKey,
+      buildBuyNowPayload: buildBuyNowPayload,
       checkoutLocale: checkoutLocale,
       CHECKOUT_LOCALES: CHECKOUT_LOCALES,
       checkGiftCardBalance: checkGiftCardBalance,
@@ -3173,6 +3221,15 @@
        fields were effectively unreachable (red team, 2026-10-09). cart.css
        gives the scroll area a floor, and below 500px of height drops the
        split entirely for one drawer-wide scroller with the dock pinned. */
+    var trustBadgesHTML =
+      '<div class="yl-cart-trust-badges" role="group" aria-label="Accepted payment methods" style="display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:4px;margin-top:4px;font-size:10px;line-height:1.25;color:var(--paper-dim);">' +
+      '  <span class="yl-pay-badge" style="display:inline-flex;align-items:center;padding:1px 5px;border:1px solid var(--hide);border-radius:3px;font-weight:600;color:var(--paper);">Apple Pay</span>' +
+      '  <span class="yl-pay-badge" style="display:inline-flex;align-items:center;padding:1px 5px;border:1px solid var(--hide);border-radius:3px;font-weight:600;color:var(--paper);">Google Pay</span>' +
+      '  <span class="yl-pay-badge" style="display:inline-flex;align-items:center;padding:1px 5px;border:1px solid var(--hide);border-radius:3px;font-weight:600;color:var(--paper);">Link</span>' +
+      '  <span class="yl-pay-badge" style="display:inline-flex;align-items:center;padding:1px 5px;border:1px solid var(--hide);border-radius:3px;font-weight:600;color:var(--paper);">Cards</span>' +
+      '  <span class="yl-pay-trust-copy">Secure checkout via Stripe</span>' +
+      "</div>";
+
     var savedFootScroll = captureFootScroll();
     footEl.innerHTML =
       '<div class="yl-cart-foot-scroll">' +
@@ -3195,6 +3252,7 @@
       ">" +
       (checkoutInFlight ? "Redirecting…" : "Checkout") +
       "</button>" +
+      trustBadgesHTML +
       "</div>";
     restoreFootScroll(savedFootScroll);
 
@@ -3622,6 +3680,136 @@
     return tr("cart.checkoutUnavailable", null, GENERIC_CHECKOUT_ERROR_EN);
   }
 
+  var stripeJsPromise = null;
+  var activeEmbeddedCheckout = null;
+  var embeddedDialogEl = null;
+
+  function loadStripeJs() {
+    if (root && typeof root.Stripe === "function") {
+      return Promise.resolve(root.Stripe);
+    }
+    if (typeof window !== "undefined" && typeof window.Stripe === "function") {
+      return Promise.resolve(window.Stripe);
+    }
+    if (stripeJsPromise) return stripeJsPromise;
+    stripeJsPromise = new Promise(function (resolve, reject) {
+      if (typeof document === "undefined" || typeof document.createElement !== "function") {
+        stripeJsPromise = null;
+        reject(new Error("Stripe.js requires a browser document"));
+        return;
+      }
+      var existing =
+        typeof document.querySelector === "function"
+          ? document.querySelector('script[src="https://js.stripe.com/v3/"]')
+          : null;
+      var onLoaded = function () {
+        var ctor = (root && root.Stripe) || (typeof window !== "undefined" && window.Stripe);
+        if (typeof ctor === "function") {
+          resolve(ctor);
+        } else {
+          stripeJsPromise = null;
+          reject(new Error("Stripe.js loaded without Stripe global"));
+        }
+      };
+      var onFailed = function () {
+        stripeJsPromise = null;
+        reject(new Error("Failed to load Stripe.js"));
+      };
+      if (existing) {
+        existing.addEventListener("load", onLoaded, { once: true });
+        existing.addEventListener("error", onFailed, { once: true });
+        return;
+      }
+      var script = document.createElement("script");
+      script.src = "https://js.stripe.com/v3/";
+      script.async = true;
+      script.addEventListener("load", onLoaded, { once: true });
+      script.addEventListener("error", onFailed, { once: true });
+      (document.head || document.body || document.documentElement).appendChild(script);
+    });
+    return stripeJsPromise;
+  }
+
+  function destroyActiveEmbeddedCheckout() {
+    if (activeEmbeddedCheckout) {
+      try {
+        if (typeof activeEmbeddedCheckout.destroy === "function") {
+          activeEmbeddedCheckout.destroy();
+        }
+      } catch {
+        /* ignore cleanup errors */
+      }
+      activeEmbeddedCheckout = null;
+    }
+  }
+
+  function ensureEmbeddedCheckoutDialog() {
+    if (embeddedDialogEl) return embeddedDialogEl;
+    embeddedDialogEl = document.createElement("dialog");
+    embeddedDialogEl.className = "yl-embedded-checkout-dialog";
+    embeddedDialogEl.id = "ylEmbeddedCheckoutDialog";
+    embeddedDialogEl.setAttribute("aria-label", "Secure checkout");
+    embeddedDialogEl.innerHTML =
+      '<div class="yl-embedded-checkout-head">' +
+      '  <h2 class="yl-embedded-checkout-title">Secure Checkout</h2>' +
+      '  <button type="button" class="yl-embedded-checkout-close" aria-label="Close checkout">&times;</button>' +
+      "</div>" +
+      '<div class="yl-embedded-checkout-mount" id="ylEmbeddedCheckoutMount"></div>';
+    document.body.appendChild(embeddedDialogEl);
+
+    var closeBtn = embeddedDialogEl.querySelector(".yl-embedded-checkout-close");
+    if (closeBtn) {
+      closeBtn.addEventListener("click", function () {
+        destroyActiveEmbeddedCheckout();
+        if (typeof embeddedDialogEl.close === "function") embeddedDialogEl.close();
+        else embeddedDialogEl.removeAttribute("open");
+      });
+    }
+    embeddedDialogEl.addEventListener("close", function () {
+      destroyActiveEmbeddedCheckout();
+    });
+    return embeddedDialogEl;
+  }
+
+  function openEmbeddedCheckout(clientSecret, fallbackUrl) {
+    var pk = getStripePublishableKey();
+    if (!pk || !clientSecret) {
+      if (fallbackUrl) {
+        window.location = fallbackUrl;
+        return Promise.resolve({ mode: "hosted" });
+      }
+      return Promise.reject(new Error("Checkout unavailable"));
+    }
+    return loadStripeJs()
+      .then(function (StripeCtor) {
+        var stripe = StripeCtor(pk);
+        if (!stripe || typeof stripe.initEmbeddedCheckout !== "function") {
+          throw new Error("Stripe initEmbeddedCheckout unavailable");
+        }
+        return stripe.initEmbeddedCheckout({ clientSecret: clientSecret });
+      })
+      .then(function (embeddedCheckout) {
+        destroyActiveEmbeddedCheckout();
+        activeEmbeddedCheckout = embeddedCheckout;
+        var dlg = ensureEmbeddedCheckoutDialog();
+        var mountEl = dlg.querySelector("#ylEmbeddedCheckoutMount");
+        if (mountEl) mountEl.innerHTML = "";
+        closeDrawer();
+        if (typeof dlg.showModal === "function") dlg.showModal();
+        else dlg.setAttribute("open", "");
+        embeddedCheckout.mount(mountEl || "#ylEmbeddedCheckoutMount");
+        return { mode: "embedded", checkout: embeddedCheckout, dialog: dlg };
+      })
+      .catch(function (err) {
+        destroyActiveEmbeddedCheckout();
+        if (fallbackUrl) {
+          window.location = fallbackUrl;
+          return { mode: "hosted-fallback" };
+        }
+        throw err;
+      });
+  }
+
   function checkout() {
     if (!state.items.length) return;
     if (checkoutInFlight) return;
@@ -3640,19 +3828,23 @@
       if (controller) controller.abort();
     }, CHECKOUT_TIMEOUT_MS);
 
+    var stripePk = getStripePublishableKey();
+    var checkoutBody = toCheckoutPayload(
+      state.items,
+      state.isPickup ? state.pickupMarket : null,
+      state.appliedGiftCard ? state.appliedGiftCard.code : null,
+      state.isGiftOrder,
+      state.giftMessage,
+      promoCodeToSend()
+    );
+    if (stripePk) {
+      checkoutBody.uiMode = "embedded";
+    }
+
     var opts = {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(
-        toCheckoutPayload(
-          state.items,
-          state.isPickup ? state.pickupMarket : null,
-          state.appliedGiftCard ? state.appliedGiftCard.code : null,
-          state.isGiftOrder,
-          state.giftMessage,
-          promoCodeToSend()
-        )
-      )
+      body: JSON.stringify(checkoutBody)
     };
     if (controller) opts.signal = controller.signal;
 
@@ -3699,6 +3891,12 @@
           data.promo &&
           data.promo.applied === false &&
           data.promo.reason;
+        var clientSecret = data && (data.clientSecret || data.client_secret);
+        if (res && res.ok && stripePk && clientSecret && !promoSkipped) {
+          settle();
+          render();
+          return openEmbeddedCheckout(clientSecret, data.url || "");
+        }
         if (res && res.ok && data && data.url && !promoSkipped) {
           settle();
           window.location = data.url;
@@ -4541,6 +4739,148 @@
     return true;
   }
 
+  function readBuyNowItemFromButton(btn) {
+    if (!btn) return null;
+    var srcBtn = btn;
+    var d = (srcBtn && srcBtn.dataset) || {};
+    var id = d.itemId || (srcBtn.getAttribute && srcBtn.getAttribute("data-item-id")) || "";
+    if (!id && typeof btn.closest === "function") {
+      var scope = btn.closest(".pdp-details, .pdp-actions, .card") || document;
+      var addPeer =
+        scope && typeof scope.querySelector === "function"
+          ? scope.querySelector("#pdpAddToCart, .yl-add-item")
+          : null;
+      if (addPeer) {
+        srcBtn = addPeer;
+        d = addPeer.dataset || {};
+        id = d.itemId || (addPeer.getAttribute && addPeer.getAttribute("data-item-id")) || "";
+      }
+    }
+    if (!id) return null;
+    var getAttr = function (dataKey, attrName) {
+      if (d && d[dataKey] !== undefined && d[dataKey] !== "") return d[dataKey];
+      return srcBtn.getAttribute ? srcBtn.getAttribute(attrName) || "" : "";
+    };
+    var parsedMax = parseInt(getAttr("itemMaxQuantity", "data-item-max-quantity"), 10);
+    return {
+      id: id,
+      name: getAttr("itemName", "data-item-name") || id,
+      variantLabel: getAttr("itemCustom1Value", "data-item-custom1-value") || "",
+      qty: startQtyFromAttr(getAttr("itemQuantity", "data-item-quantity")),
+      maxQty: !isNaN(parsedMax) && parsedMax > 0 ? parsedMax : null
+    };
+  }
+
+  function showBuyNowError(btn, msg) {
+    announce(tr("tpl.checkoutErrorAnnounce", { message: msg }, "Checkout error: " + msg));
+    var parent = (btn && btn.parentNode) || null;
+    if (parent && typeof parent.querySelector === "function") {
+      var errEl = parent.querySelector(".yl-buy-now-error");
+      if (!errEl) {
+        errEl = document.createElement("p");
+        errEl.className = "yl-buy-now-error yl-cart-error";
+        errEl.setAttribute("role", "alert");
+        parent.appendChild(errEl);
+      }
+      errEl.textContent = msg;
+      return;
+    }
+    showCheckoutError(msg);
+  }
+
+  function buyNow(itemOrBtn, btnEl) {
+    if (checkoutInFlight) return Promise.resolve(false);
+    var isDomBtn =
+      itemOrBtn &&
+      typeof itemOrBtn === "object" &&
+      (itemOrBtn.tagName || typeof itemOrBtn.getAttribute === "function") &&
+      !itemOrBtn.id;
+    var btn = btnEl || (isDomBtn ? itemOrBtn : null);
+    var item = isDomBtn ? readBuyNowItemFromButton(itemOrBtn) : itemOrBtn;
+    var payload = buildBuyNowPayload(item);
+    if (!payload) return Promise.resolve(false);
+
+    checkoutInFlight = true;
+    var origLabel = btn ? btn.textContent : "";
+    if (btn) {
+      btn.disabled = true;
+      btn.textContent = "Redirecting…";
+      var oldErr =
+        btn.parentNode && typeof btn.parentNode.querySelector === "function"
+          ? btn.parentNode.querySelector(".yl-buy-now-error")
+          : null;
+      if (oldErr && oldErr.parentNode) oldErr.parentNode.removeChild(oldErr);
+    }
+
+    var controller = typeof AbortController === "function" ? new AbortController() : null;
+    var timer = setTimeout(function () {
+      if (controller) controller.abort();
+    }, CHECKOUT_TIMEOUT_MS);
+
+    var opts = {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload)
+    };
+    if (controller) opts.signal = controller.signal;
+
+    track("Checkout Start", {
+      itemCount: payload.items[0].qty,
+      isBuyNow: true
+    });
+
+    function restoreBtn() {
+      clearTimeout(timer);
+      checkoutInFlight = false;
+      if (btn) {
+        btn.disabled = false;
+        btn.textContent = origLabel || "Buy Now";
+      }
+    }
+
+    var stripePk = getStripePublishableKey();
+
+    return fetch(CHECKOUT_URL, opts)
+      .then(function (res) {
+        return readJsonSafely(res).then(function (data) {
+          return { res: res, data: data };
+        });
+      })
+      .then(function (out) {
+        var res = out.res;
+        var data = out.data;
+        var clientSecret = data && (data.clientSecret || data.client_secret);
+        if (res && res.ok && stripePk && clientSecret) {
+          restoreBtn();
+          return openEmbeddedCheckout(clientSecret, data.url || "");
+        }
+        if (res && res.ok && data && data.url) {
+          restoreBtn();
+          window.location = data.url;
+          return { mode: "hosted", url: data.url };
+        }
+        var status = res ? res.status : 0;
+        var err = new Error("Checkout unavailable");
+        if (
+          (status === 400 || status === 409 || status === 429) &&
+          data &&
+          typeof data.error === "string" &&
+          data.error.trim()
+        ) {
+          err.shopperMessage = data.error.trim();
+        }
+        err.checkoutStatus = status;
+        throw err;
+      })
+      .catch(function (err) {
+        restoreBtn();
+        var msg = (err && err.shopperMessage) || genericCheckoutError();
+        showBuyNowError(btn, msg);
+        track("Checkout Failed", { reason: checkoutFailureReason(err) });
+        return false;
+      });
+  }
+
   /* ---------------- Init / wiring ---------------- */
 
   var initialized = false;
@@ -4599,6 +4939,12 @@
     // .yl-add-item is a holdover name for "the add-to-cart button class,"
     // not a reference to any particular cart backend).
     document.addEventListener("click", function (e) {
+      var buyNowBtn = e.target.closest(".yl-buy-now");
+      if (buyNowBtn) {
+        e.preventDefault();
+        buyNow(buyNowBtn, buyNowBtn);
+        return;
+      }
       var addBtn = e.target.closest(".yl-add-item, [data-yl-add]");
       if (addBtn) {
         e.preventDefault();
@@ -4678,9 +5024,14 @@
     close: closeDrawer,
     render: render,
     clear: clear,
+    add: addItem,
     addItem: addItem,
     addItems: addItems,
     addCustomBox: addCustomBox,
+    buyNow: buyNow,
+    buildBuyNowPayload: buildBuyNowPayload,
+    openEmbeddedCheckout: openEmbeddedCheckout,
+    getStripePublishableKey: getStripePublishableKey,
     applyGiftCard: applyGiftCard,
     applyPromoCode: applyPromoCode,
     checkAndApplyPromoCode: checkAndApplyPromoCode,

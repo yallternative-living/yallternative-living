@@ -154,6 +154,8 @@ jobs:
       - run: npm run format:check
       - name: Fast Smoke Gate (<3s)
         run: npm run test:smoke
+      - name: Performance & Worker Bundle Budget Gate
+        run: npm run test:perf
       - name: Full Unit & QA Suite
         run: npm test
 

@@ -5,7 +5,7 @@
  */
 
 /** @const {string} Cache name key, updated on assets release. */
-const CACHE_NAME = "yallternative-cache-v9b5edebb61bf";
+const CACHE_NAME = "yallternative-cache-v708a3cc07d1a";
 
 /**
  * The site not-found page is deliberately NOT on this list. A host answers a
@@ -50,6 +50,8 @@ const ASSETS_TO_CACHE = [
   '/assets/css/cart.css',
   '/assets/js/main.js',
   '/assets/js/porch-light.js',
+  '/assets/js/telemetry.js',
+  '/assets/js/webmcp-tools.js',
   '/assets/js/cart.js',
   '/assets/js/thank-you.js',
   '/assets/js/orders.js',
@@ -115,7 +117,9 @@ const ASSETS_TO_CACHE = [
   '/assets/img/logo-144.webp',
   '/assets/img/favicon-32.png',
   '/assets/img/favicon-192.png',
+  '/assets/img/favicon-192-maskable.png',
   '/assets/img/favicon-512.png',
+  '/assets/img/favicon-512-maskable.png',
   '/assets/img/apple-touch-icon.png'
 ];
 

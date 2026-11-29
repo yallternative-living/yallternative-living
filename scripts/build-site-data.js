@@ -2114,28 +2114,18 @@ function buildQuizFlowHtml(quiz) {
     out += "            <!-- Step " + stepNum + " -->\n";
     out +=
       '            <div id="quiz-step-' + stepNum + '" class="quiz-step"' + stepDisplay + ">\n";
-    out +=
-      '              <h3 style="font-size: 1.05rem; margin-bottom: 1rem; color: var(--whiskey);">' +
-      escapeHtml(cleanTitle) +
-      "</h3>\n";
+    out += '              <h3 class="quiz-step-heading">' + escapeHtml(cleanTitle) + "</h3>\n";
     if (q.subtitle) {
-      out +=
-        '              <p style="font-size: 0.85rem; color: var(--paper-muted); margin: -0.5rem 0 1rem;">' +
-        escapeHtml(q.subtitle) +
-        "</p>\n";
+      out += '              <p class="quiz-step-subtitle">' + escapeHtml(q.subtitle) + "</p>\n";
     }
-    out +=
-      '              <div class="grid grid-2 gap-sm" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 0.75rem; margin-bottom: 1.25rem;">\n';
+    out += '              <div class="grid grid-2 gap-sm quiz-options-grid">\n';
     (q.options || []).forEach(function (opt, optIdx) {
       const val = opt.value || slugify(opt.label) || "opt-" + optIdx;
       const optId = escapeHtml(paramName + "-" + val);
       const checked = optIdx === 0 ? " checked" : "";
+      out += '                <label class="quiz-option-card" for="' + optId + '">\n';
       out +=
-        '                <label class="quiz-option-card" for="' +
-        optId +
-        '" style="display: block; padding: 0.85rem; border: 1px solid var(--border-color); border-radius: var(--radius-sm); cursor: pointer; background: var(--ink-3); color: var(--paper); transition: border-color 0.2s;">\n';
-      out +=
-        '                  <input type="radio" id="' +
+        '                  <input type="radio" class="quiz-option-radio" id="' +
         optId +
         '" name="' +
         escapeHtml(paramName) +
@@ -2143,13 +2133,11 @@ function buildQuizFlowHtml(quiz) {
         escapeHtml(val) +
         '"' +
         checked +
-        ' style="margin-right: 0.5rem; accent-color: var(--whiskey);">\n';
+        ">\n";
       out += "                  <strong>" + escapeHtml(opt.label || "") + "</strong>\n";
       if (opt.description) {
         out +=
-          '                  <p style="font-size: 0.8rem; color: var(--paper-muted); margin: 0.25rem 0 0;">' +
-          escapeHtml(opt.description) +
-          "</p>\n";
+          '                  <p class="quiz-option-desc">' + escapeHtml(opt.description) + "</p>\n";
       }
       out += "                </label>\n";
     });
@@ -2158,7 +2146,7 @@ function buildQuizFlowHtml(quiz) {
       out +=
         '              <button type="button" id="quiz-next-btn-1" class="btn btn-primary quiz-next-step" data-next="2">Next Step &rarr;</button>\n';
     } else if (qIdx < total - 1) {
-      out += '              <div style="display: flex; gap: 0.5rem;">\n';
+      out += '              <div class="quiz-step-nav">\n';
       out +=
         '                <button type="button" class="btn btn-outline quiz-prev-step" data-prev="' +
         (stepNum - 1) +
@@ -2169,7 +2157,7 @@ function buildQuizFlowHtml(quiz) {
         '">Next Step &rarr;</button>\n';
       out += "              </div>\n";
     } else {
-      out += '              <div style="display: flex; gap: 0.5rem;">\n';
+      out += '              <div class="quiz-step-nav">\n';
       out +=
         '                <button type="button" class="btn btn-outline quiz-prev-step" data-prev="' +
         (stepNum - 1) +
@@ -4925,6 +4913,29 @@ function buildSiteData() {
         fetchpriority: idx < 4 ? "high" : undefined,
         sizes: "(max-width: 600px) 90vw, (max-width: 980px) 45vw, 30vw"
       });
+      const altImg = Array.isArray(p.images)
+        ? p.images.find(function (im) {
+            return im && im !== p.image;
+          })
+        : null;
+      const altMediaHtml = altImg
+        ? pictureFromManifest(altImg, MANIFEST, {
+            alt: "",
+            width: 600,
+            height: 510,
+            loading: "lazy",
+            className: "card-media-alt",
+            sizes: "(max-width: 600px) 90vw, (max-width: 980px) 45vw, 30vw"
+          })
+        : "";
+      const compareBtnHtml =
+        p.id !== "yallternative-gift-card"
+          ? '                <button type="button" class="card-compare-btn" data-compare-id="' +
+            escapeHtml(p.id) +
+            '" aria-pressed="false" aria-label="' +
+            escapeHtml("Compare " + p.name) +
+            '">Compare</button>\n'
+          : "";
       return (
         '        <article class="card" data-id="' +
         escapeHtml(p.id) +
@@ -4933,6 +4944,7 @@ function buildSiteData() {
         '">\n' +
         '          <div class="card-media">' +
         mediaHtml +
+        altMediaHtml +
         "</div>\n" +
         '          <div class="card-body">\n' +
         '            <span class="card-cat">' +
@@ -4952,6 +4964,7 @@ function buildSiteData() {
         '                <span class="price">' +
         priceText +
         "</span>\n" +
+        compareBtnHtml +
         "              </div>\n" +
         "            </div>\n" +
         "          </div>\n" +
@@ -5786,6 +5799,68 @@ function buildSiteData() {
     "/.well-known/security.txt\n";
   writeFile(".well-known/security.txt", securityTxt);
 
+  /* ---------- 5e) /.well-known/ucp (Universal Commerce Protocol profile) ----
+   Machine-readable storefront discovery manifest following the Universal
+   Commerce Protocol (UCP) specification (https://ucp.dev), advertising live
+   edge catalog/feed endpoints, checkout API, order status, policies, and
+   in-browser WebMCP tools. Deterministic: zero timestamps. */
+  const ucpProfile = {
+    ucp: {
+      version: "2026-01-11",
+      services: {
+        "dev.ucp.shopping": {
+          version: "2026-01-11",
+          spec: "https://ucp.dev/specification/overview",
+          rest: {
+            endpoint: DOMAIN + "/api",
+            catalog: DOMAIN + "/api/catalog.json",
+            merchant_feed: DOMAIN + "/api/merchant-feed.xml",
+            checkout: DOMAIN + "/api/checkout",
+            order_status: DOMAIN + "/api/order-status",
+            health: DOMAIN + "/api/health"
+          }
+        }
+      },
+      capabilities: [
+        { name: "dev.ucp.shopping.catalog", version: "2026-01-11" },
+        { name: "dev.ucp.shopping.checkout", version: "2026-01-11" },
+        { name: "dev.ucp.shopping.discount", version: "2026-01-11" },
+        { name: "dev.ucp.shopping.fulfillment", version: "2026-01-11" }
+      ]
+    },
+    merchant: {
+      name: "Y'allternative Living",
+      location: "Landrum, SC, US",
+      currency: "USD",
+      shipping_countries: ["US"],
+      free_shipping_threshold_usd: Number(
+        (CATALOG.shop && CATALOG.shop.freeShippingThreshold) || 40
+      ),
+      url: DOMAIN + "/",
+      shop_url: DOMAIN + "/shop.html",
+      policies_url: DOMAIN + "/policies.html",
+      privacy_url: DOMAIN + "/privacy.html",
+      terms_url: DOMAIN + "/terms.html",
+      safety_url: DOMAIN + "/safety.html",
+      llms_txt: DOMAIN + "/llms.txt",
+      llms_full_txt: DOMAIN + "/llms-full.txt"
+    },
+    payment: {
+      handlers: ["stripe_checkout", "apple_pay", "google_pay", "stripe_link"]
+    },
+    webmcp: {
+      declarative_forms: true,
+      imperative_tools: [
+        "search_catalog",
+        "get_product_details",
+        "get_cart",
+        "add_to_cart",
+        "ask_store_policies"
+      ]
+    }
+  };
+  writeFile(".well-known/ucp", JSON.stringify(ucpProfile, null, 2) + "\n");
+
   /* ---------- 6) llms.txt ----------
    The community "llms.txt" convention: a plain-Markdown, token-efficient
    summary of the site for LLM/AI-agent crawlers, sitting at the site
@@ -6005,6 +6080,18 @@ function buildSiteData() {
     "- **Machine catalog (source of truth)**: " +
     DOMAIN +
     "/assets/data/products.json\n" +
+    "- **Live stock catalog API**: " +
+    DOMAIN +
+    "/api/catalog.json\n" +
+    "- **Live Google Merchant feed**: " +
+    DOMAIN +
+    "/api/merchant-feed.xml\n" +
+    "- **UCP discovery profile**: " +
+    DOMAIN +
+    "/.well-known/ucp\n" +
+    "- **Per-product Markdown pages**: `" +
+    DOMAIN +
+    "/products/<slug>.md`\n" +
     "- **Email (general)**: hello@yallternativeliving.com\n" +
     "- **Email (orders & exchanges)**: orders@yallternativeliving.com\n" +
     "- **Email (support)**: help@yallternativeliving.com\n" +
@@ -6449,6 +6536,51 @@ function buildSiteData() {
         newsletterAction(SITE_CONFIG.kitFormAction, "YOUR_KIT_FORM_ACTION_URL")
       );
       writeFile("products/" + product.id + ".html", html);
+      // Clean per-product Markdown alternate for AI assistants & answer engines.
+      const mdLines = [
+        "# " + (product.name || product.id),
+        "",
+        "- **Category**: " + categoryLabel,
+        "- **Price**: " + (product.comingSoon ? "Coming Soon" : formatMoney(product.price)),
+        product.size ? "- **Size**: " + product.size : "",
+        product.scent ? "- **Scent**: " + product.scent : "",
+        "- **Availability**: " +
+          (product.comingSoon ? "Coming Soon" : isSoldOut(product) ? "Sold Out" : "In Stock"),
+        "- **Canonical HTML**: " + DOMAIN + "/products/" + product.id + ".html",
+        "- **Live stock API**: " + DOMAIN + "/api/catalog.json",
+        "",
+        "## Description",
+        "",
+        String(product.description || product.blurb || "").trim()
+      ].filter(function (l) {
+        return l !== "";
+      });
+      if (
+        product.variants &&
+        Array.isArray(product.variants.options) &&
+        product.variants.options.length
+      ) {
+        mdLines.push("", "## Options (" + (product.variants.name || "Variant") + ")", "");
+        product.variants.options.forEach(function (opt) {
+          const optPrice = Number(product.price || 0) + (Number(opt.priceDelta) || 0);
+          mdLines.push(
+            "- " + opt.label + ": " + formatMoney(optPrice) + (opt.soldOut ? " (Sold Out)" : "")
+          );
+        });
+      }
+      if (Array.isArray(product.ingredients) && product.ingredients.length) {
+        mdLines.push("", "## " + resolveIngredientsLabel(product), "");
+        product.ingredients.forEach(function (ing) {
+          mdLines.push("- " + ing);
+        });
+      }
+      if (product.howToUse) {
+        mdLines.push("", "## How to Use", "", String(product.howToUse).trim());
+      }
+      if (product.storage) {
+        mdLines.push("", "## Storage & Shelf Life", "", String(product.storage).trim());
+      }
+      writeFile("products/" + product.id + ".md", mdLines.join("\n") + "\n");
     });
   })();
 
@@ -6468,6 +6600,7 @@ function buildSiteData() {
         productsById: PRODUCTS_BY_ID,
         categoryLabelMap: CATEGORY_LABEL,
         enableJournal: true,
+        useBrandedOgCard: true,
         site: SITE_CONFIG,
         search: SEARCH_CONFIG,
         newer: i > 0 ? posts[i - 1] : null,
@@ -6479,11 +6612,29 @@ function buildSiteData() {
         newsletterAction(SITE_CONFIG.kitFormAction, "YOUR_KIT_FORM_ACTION_URL")
       );
       writeFile(journalPostPath(post), html);
+      const mdPost = [
+        "# " + (post.title || post.id),
+        "",
+        "- **Published**: " + String(post.date || "").slice(0, 10),
+        "- **Canonical HTML**: " + journalPostUrl(post, DOMAIN),
+        Array.isArray(post.tags) && post.tags.length ? "- **Tags**: " + post.tags.join(", ") : "",
+        "",
+        String(post.excerpt || "").trim(),
+        "",
+        String(post.content || "").trim()
+      ]
+        .filter(function (l) {
+          return l !== "";
+        })
+        .join("\n");
+      writeFile(JOURNAL_PAGE_DIR + "/" + post.id + ".md", mdPost + "\n");
     });
     if (fs.existsSync(journalDir)) {
       journalPagesToPrune(fs.readdirSync(journalDir), posts, journalPublished).forEach(
         function (f) {
           fs.unlinkSync(path.join(journalDir, f));
+          const mdTwin = path.join(journalDir, f.replace(/\.html$/, ".md"));
+          if (fs.existsSync(mdTwin)) fs.unlinkSync(mdTwin);
           console.log("[build] Removed stale journal page " + JOURNAL_PAGE_DIR + "/" + f);
         }
       );
@@ -7716,7 +7867,7 @@ function renderPdpGalleryHtml(p, manifest) {
     loading: "eager",
     fetchpriority: "high",
     sizes: "(max-width: 820px) 100vw, 50vw",
-    className: "pdp-main-image",
+    className: "pdp-main-image pdp-hero-vt",
     id: "pdpMainImage"
   });
   let thumbs = "";
@@ -7883,6 +8034,9 @@ function renderPdpPurchaseHtml(p, categoryLabel) {
     '          <button type="button" class="btn btn-primary btn-lg pdp-cta-btn yl-add-item" id="pdpAddToCart"' +
     addToCartAttrs(p, categoryLabel) +
     ' data-item-quantity="1">Add to Cart</button>\n' +
+    '          <button type="button" class="btn btn-outline btn-lg pdp-buy-now-btn yl-buy-now" id="pdpBuyNow"' +
+    addToCartAttrs(p, categoryLabel) +
+    ' data-item-quantity="1">Buy Now</button>\n' +
     /* aria-label carries a product name in the middle ("Save Sleep Salve for
        later"), so it needs the tpl mechanism the same as the shop-card
        version of this button (main.js cardHTML) -- see main.js's
@@ -8659,6 +8813,43 @@ function renderGlobalSearchModalHtml(searchConfig) {
   );
 }
 
+function renderPdpSizeChartHtml(product) {
+  const sc = product && product.sizeChart;
+  const rows = sc && Array.isArray(sc.rows) ? sc.rows.filter(Boolean) : [];
+  if (!rows.length) return "";
+  const bodyRows = rows
+    .map(function (r) {
+      return (
+        "            <tr><td>" +
+        escapeHtml(r.size || "") +
+        "</td><td>" +
+        escapeHtml(r.chest || "") +
+        "</td><td>" +
+        escapeHtml(r.length || "") +
+        "</td><td>" +
+        escapeHtml(r.notes || "") +
+        "</td></tr>"
+      );
+    })
+    .join("\n");
+  return (
+    '      <section class="pdp-size-chart" aria-labelledby="pdpSizeChartHeading">\n' +
+    '        <h2 class="pdp-section-title" id="pdpSizeChartHeading">Size &amp; Fit Guide</h2>\n' +
+    (sc.fitNote
+      ? '        <p class="pdp-size-chart-note muted">' + escapeHtml(sc.fitNote) + "</p>\n"
+      : "") +
+    '        <div class="pdp-size-chart-scroll">\n' +
+    '          <table class="pdp-size-chart-table">\n' +
+    "            <thead><tr><th>Size</th><th>Chest</th><th>Length</th><th>Notes</th></tr></thead>\n" +
+    "            <tbody>\n" +
+    bodyRows +
+    "\n            </tbody>\n" +
+    "          </table>\n" +
+    "        </div>\n" +
+    "      </section>\n"
+  );
+}
+
 /**
  * @param {Object} product
  * @param {string} domain
@@ -8686,9 +8877,14 @@ function renderProductPdpHtml(
   const pDesc = escapeHtml(rawDesc);
   const pMetaDesc = escapeHtml(truncateForMeta(rawDesc, 155));
   const pUrl = domain + "/products/" + product.id + ".html";
-  /* og:/twitter: images are raster-only -- see rasterImagePath(). For the 15
-     products with real photos this is the photo, unchanged. */
-  const pImage = escapeHtml(domain + "/" + rasterImagePath(product.image, "social"));
+  /* Prefer the build-generated 1200x630 branded OpenGraph card when present on
+     disk so social previews never awkwardly crop square 800x800 photos; fall
+     back cleanly to the raster product photo when absent (e.g. unit tests). */
+  const ogCardRel = "assets/img/og/" + product.id + ".jpg";
+  const hasBrandedOg = Boolean(product.id && fs.existsSync(path.join(ROOT, ogCardRel)));
+  const pImage = escapeHtml(
+    domain + "/" + (hasBrandedOg ? ogCardRel : rasterImagePath(product.image, "social"))
+  );
   const catLabel = escapeHtml(categoryLabel || product.category || "Apothecary");
   const range = variantPriceRange(product);
   // The headline used to show "$13.99 - $19.99" while the $19.99 size was
@@ -8829,6 +9025,9 @@ function renderProductPdpHtml(
     '  <link rel="canonical" href="' +
     pUrl +
     '">\n' +
+    '  <link rel="alternate" type="text/markdown" href="' +
+    escapeHtml(domain + "/products/" + product.id + ".md") +
+    '">\n' +
     (umamiPreconnectHtml(ctx && ctx.site)
       ? "  " + umamiPreconnectHtml(ctx && ctx.site) + "\n"
       : "") +
@@ -8857,6 +9056,10 @@ function renderProductPdpHtml(
     '  <meta property="og:image" content="' +
     pImage +
     '">\n' +
+    (hasBrandedOg
+      ? '  <meta property="og:image:width" content="1200">\n' +
+        '  <meta property="og:image:height" content="630">\n'
+      : "") +
     '  <meta property="og:url" content="' +
     pUrl +
     '">\n' +
@@ -8955,6 +9158,7 @@ function renderProductPdpHtml(
     freshnessBadgeHtml +
     scentProfileHtml +
     ingredientsHtml +
+    renderPdpSizeChartHtml(product) +
     usageAccordionsHtml +
     renderPdpSafetyHtml(product, ctx && ctx.safetyNotes) +
     "      </div>\n" +
@@ -8987,6 +9191,8 @@ function renderProductPdpHtml(
     '  <script src="/assets/js/site-reviews-data.js?v=2.0" defer></script>\n' +
     '  <script src="/assets/js/main.js?v=2.0" defer></script>\n' +
     '  <script src="/assets/js/cart.js" defer></script>\n' +
+    '  <script src="/assets/js/telemetry.js?v=2.0" defer></script>\n' +
+    '  <script src="/assets/js/webmcp-tools.js?v=2.0" defer></script>\n' +
     /* Live chat, same deferred loader the hand-written pages carry. It was
        missing from all 20 PDPs -- the pages where a shopper actually has a
        question (audit C, finding L3). */
@@ -9402,8 +9608,18 @@ function renderJournalPostHtml(post, journalData, domain, ctx) {
   const pMetaDesc = escapeHtml(truncateForMeta(rawDesc, 155));
   const pUrl = journalPostUrl(post, dom);
   const imagePath = post.image ? String(post.image).replace(/^\/+/, "") : "";
+  const journalOgRel = "assets/img/og/journal-" + post.id + ".jpg";
+  const hasBrandedJournalOg = Boolean(
+    c.useBrandedOgCard && post.id && fs.existsSync(path.join(ROOT, journalOgRel))
+  );
   const pImage = escapeHtml(
-    dom + "/" + (imagePath ? rasterImagePath(imagePath, "social") : SITE_OG_IMAGE)
+    dom +
+      "/" +
+      (hasBrandedJournalOg
+        ? journalOgRel
+        : imagePath
+          ? rasterImagePath(imagePath, "social")
+          : SITE_OG_IMAGE)
   );
   const dateIso = String(post.date || "").slice(0, 10);
   const readTime = journalReadingTime(post);
@@ -9462,6 +9678,9 @@ function renderJournalPostHtml(post, journalData, domain, ctx) {
     '  <link rel="canonical" href="' +
     escapeHtml(pUrl) +
     '">\n' +
+    '  <link rel="alternate" type="text/markdown" href="' +
+    escapeHtml(dom + "/" + JOURNAL_PAGE_DIR + "/" + post.id + ".md") +
+    '">\n' +
     '  <link rel="alternate" type="application/rss+xml" title="Y\'allternative Living Journal RSS Feed" href="' +
     dom +
     '/feed.xml">\n' +
@@ -9482,6 +9701,10 @@ function renderJournalPostHtml(post, journalData, domain, ctx) {
     '  <meta property="og:image" content="' +
     pImage +
     '">\n' +
+    (hasBrandedJournalOg
+      ? '  <meta property="og:image:width" content="1200">\n' +
+        '  <meta property="og:image:height" content="630">\n'
+      : "") +
     '  <meta property="og:url" content="' +
     escapeHtml(pUrl) +
     '">\n' +
@@ -9573,6 +9796,8 @@ function renderJournalPostHtml(post, journalData, domain, ctx) {
     '  <script src="/assets/js/image-manifest.js?v=2.0" defer></script>\n' +
     '  <script src="/assets/js/main.js?v=2.0" defer></script>\n' +
     '  <script src="/assets/js/cart.js" defer></script>\n' +
+    '  <script src="/assets/js/telemetry.js?v=2.0" defer></script>\n' +
+    '  <script src="/assets/js/webmcp-tools.js?v=2.0" defer></script>\n' +
     renderTawkChatHtml(c.site) +
     "</body>\n" +
     "</html>\n"
@@ -9747,12 +9972,12 @@ function generateMerchantFeed(products, categoryLabelMap, domainUrl, shopConfig)
     .filter(function (product) {
       return product && product.id && product.id !== "yallternative-gift-card";
     })
-    .map(function (product) {
+    .flatMap(function (product) {
       const prodId = String(product.id);
       const sku = String(product.sku || prodId);
-      const title = xmlText(product.name || "Y'allternative Living Product");
+      const baseTitle = product.name || "Y'allternative Living Product";
       const desc = xmlText(product.description || product.blurb || product.name || "");
-      const link = xmlText(DOMAIN_URL + "/products/" + encodeURIComponent(prodId) + ".html");
+      const baseLink = DOMAIN_URL + "/products/" + encodeURIComponent(prodId) + ".html";
 
       const images = [];
       if (product.image) {
@@ -9786,26 +10011,13 @@ function generateMerchantFeed(products, categoryLabelMap, domainUrl, shopConfig)
         .join("");
 
       const schemaAvail = schemaAvailability(product);
-      let gAvailability = "in_stock";
+      let baseAvailability = "in_stock";
       if (schemaAvail === "https://schema.org/OutOfStock") {
-        gAvailability = "out_of_stock";
+        baseAvailability = "out_of_stock";
       } else if (schemaAvail === "https://schema.org/PreOrder") {
-        gAvailability = "preorder";
+        baseAvailability = "preorder";
       }
 
-      // Match the default pre-selected variant price displayed on the PDP
-      // so Google Merchant Center never disapproves for landing-page price mismatch.
-      const range = variantPriceRange(product);
-      let displayPrice = range.low;
-      if (product.variants && Array.isArray(product.variants.options)) {
-        const firstOpen = product.variants.options.find(function (o) {
-          return o && !o.soldOut;
-        });
-        if (firstOpen)
-          displayPrice = Number(product.price || 0) + (Number(firstOpen.priceDelta) || 0);
-      }
-      const priceStr = displayPrice.toFixed(2) + " USD";
-      const shippingRateStr = displayPrice >= freeShipFloor ? "0.00 USD" : "10.00 USD";
       const catSlug = String(product.category || "");
       const productType = xmlText(catMap[catSlug] || catSlug || "Apothecary");
       let googleCategoryRaw =
@@ -9818,79 +10030,119 @@ function generateMerchantFeed(products, categoryLabelMap, domainUrl, shopConfig)
           "Health & Beauty > Personal Care > Cosmetics > Bath & Body > Bath Additives";
       }
       const googleCategory = xmlText(googleCategoryRaw);
+      const isApparel = catSlug === "apparel" || catSlug === "wear";
 
-      let apparelTags = "";
-      if (catSlug === "apparel" || catSlug === "wear") {
-        const opts =
-          product.variants && Array.isArray(product.variants.options)
-            ? product.variants.options
-            : [];
-        const inStockSizes = opts
-          .filter(function (o) {
-            return o && !o.soldOut && o.label;
-          })
-          .map(function (o) {
-            return String(o.label).trim();
-          });
-        const allSizes = opts
-          .filter(function (o) {
-            return o && o.label;
-          })
-          .map(function (o) {
-            return String(o.label).trim();
-          });
-        const sizeList = inStockSizes.length ? inStockSizes : allSizes;
-        apparelTags =
-          "      <g:age_group>adult</g:age_group>\n" +
-          "      <g:gender>unisex</g:gender>\n" +
-          "      <g:color>Black</g:color>\n" +
-          (sizeList.length ? "      <g:size>" + xmlText(sizeList.join("/")) + "</g:size>\n" : "");
-      }
+      const opts =
+        product.variants && Array.isArray(product.variants.options)
+          ? product.variants.options.filter(function (o) {
+              return o && o.label;
+            })
+          : [];
 
-      return (
-        "    <item>\n" +
-        "      <g:id>" +
-        xmlText(sku) +
-        "</g:id>\n" +
-        "      <g:title>" +
-        title +
-        "</g:title>\n" +
-        "      <g:description>" +
-        desc +
-        "</g:description>\n" +
-        "      <g:link>" +
-        link +
-        "</g:link>\n" +
-        mainImageXml +
-        additionalImagesXml +
-        "      <g:availability>" +
-        gAvailability +
-        "</g:availability>\n" +
-        "      <g:price>" +
-        priceStr +
-        "</g:price>\n" +
-        "      <g:brand>Y'allternative Living</g:brand>\n" +
-        "      <g:identifier_exists>no</g:identifier_exists>\n" +
-        "      <g:condition>new</g:condition>\n" +
-        "      <g:product_type>" +
-        productType +
-        "</g:product_type>\n" +
-        "      <g:google_product_category>" +
-        googleCategory +
-        "</g:google_product_category>\n" +
-        apparelTags +
-        "      <g:shipping>\n" +
-        "        <g:country>US</g:country>\n" +
-        "        <g:price>" +
-        shippingRateStr +
-        "</g:price>\n" +
-        "        <g:min_handling_time>1</g:min_handling_time>\n" +
-        "        <g:max_handling_time>3</g:max_handling_time>\n" +
-        "        <g:min_transit_time>2</g:min_transit_time>\n" +
-        "        <g:max_transit_time>5</g:max_transit_time>\n" +
-        "      </g:shipping>\n" +
-        "    </item>"
-      );
+      // Spec-compliant Google Merchant Center variant modeling:
+      // Multi-variant products emit one <item> per variant sharing <g:item_group_id>,
+      // with individual <g:size>, exact variant price, and ?variant= deep-link URL.
+      const entries =
+        opts.length > 1
+          ? opts.map(function (opt) {
+              const label = String(opt.label).trim();
+              const varSlug = label
+                .toLowerCase()
+                .replace(/[^a-z0-9]+/g, "-")
+                .replace(/^-|-$/g, "");
+              const unitPrice = Math.max(
+                0,
+                Number(product.price || 0) + (Number(opt.priceDelta) || 0)
+              );
+              const varAvail = opt.soldOut ? "out_of_stock" : baseAvailability;
+              return {
+                id: sku + "-" + (varSlug || "opt"),
+                itemGroupId: prodId,
+                title: baseTitle + " - " + label,
+                link: baseLink + "?variant=" + encodeURIComponent(label),
+                availability: varAvail,
+                price: unitPrice,
+                size: label
+              };
+            })
+          : [
+              {
+                id: sku,
+                itemGroupId: null,
+                title: baseTitle,
+                link: baseLink,
+                availability: baseAvailability,
+                price:
+                  opts.length === 1
+                    ? Math.max(0, Number(product.price || 0) + (Number(opts[0].priceDelta) || 0))
+                    : Number(product.price || 0),
+                size: opts.length === 1 ? String(opts[0].label).trim() : product.size || ""
+              }
+            ];
+
+      return entries.map(function (entry) {
+        const priceStr = entry.price.toFixed(2) + " USD";
+        const shippingRateStr = entry.price >= freeShipFloor ? "0.00 USD" : "10.00 USD";
+        const groupTag = entry.itemGroupId
+          ? "      <g:item_group_id>" + xmlText(entry.itemGroupId) + "</g:item_group_id>\n"
+          : "";
+        let variantTags = "";
+        if (isApparel) {
+          variantTags =
+            "      <g:age_group>adult</g:age_group>\n" +
+            "      <g:gender>unisex</g:gender>\n" +
+            "      <g:color>Black</g:color>\n" +
+            (entry.size ? "      <g:size>" + xmlText(entry.size) + "</g:size>\n" : "");
+        } else if (entry.itemGroupId && entry.size) {
+          variantTags = "      <g:size>" + xmlText(entry.size) + "</g:size>\n";
+        }
+
+        return (
+          "    <item>\n" +
+          "      <g:id>" +
+          xmlText(entry.id) +
+          "</g:id>\n" +
+          groupTag +
+          "      <g:title>" +
+          xmlText(entry.title) +
+          "</g:title>\n" +
+          "      <g:description>" +
+          desc +
+          "</g:description>\n" +
+          "      <g:link>" +
+          xmlText(entry.link) +
+          "</g:link>\n" +
+          mainImageXml +
+          additionalImagesXml +
+          "      <g:availability>" +
+          entry.availability +
+          "</g:availability>\n" +
+          "      <g:price>" +
+          priceStr +
+          "</g:price>\n" +
+          "      <g:brand>Y'allternative Living</g:brand>\n" +
+          "      <g:identifier_exists>no</g:identifier_exists>\n" +
+          "      <g:condition>new</g:condition>\n" +
+          "      <g:product_type>" +
+          productType +
+          "</g:product_type>\n" +
+          "      <g:google_product_category>" +
+          googleCategory +
+          "</g:google_product_category>\n" +
+          variantTags +
+          "      <g:shipping>\n" +
+          "        <g:country>US</g:country>\n" +
+          "        <g:price>" +
+          shippingRateStr +
+          "</g:price>\n" +
+          "        <g:min_handling_time>1</g:min_handling_time>\n" +
+          "        <g:max_handling_time>3</g:max_handling_time>\n" +
+          "        <g:min_transit_time>2</g:min_transit_time>\n" +
+          "        <g:max_transit_time>5</g:max_transit_time>\n" +
+          "      </g:shipping>\n" +
+          "    </item>"
+        );
+      });
     })
     .join("\n");
 
@@ -9960,6 +10212,8 @@ if (typeof module !== "undefined" && module.exports) {
     newsletterAction: newsletterAction,
     setFormAction: setFormAction,
     generateRssFeed: generateRssFeed,
+    generateMerchantFeed: generateMerchantFeed,
+    renderPdpSizeChartHtml: renderPdpSizeChartHtml,
     generateJournalJsonLd: generateJournalJsonLd,
     generateJournalPostJsonLd: generateJournalPostJsonLd,
     generateJournalBreadcrumbJsonLd: generateJournalBreadcrumbJsonLd,

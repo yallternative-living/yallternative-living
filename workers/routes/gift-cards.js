@@ -244,13 +244,15 @@ export async function sendEmail(env, message, idempotencyKey) {
 }
 
 /** The card itself, to the person it was bought for. */
-export function recipientEmailBody(code, amountCents, senderName, personalMessage) {
+export function recipientEmailBody(code, amountCents, senderName, personalMessage, shopNote) {
   const amount = (amountCents / 100).toFixed(2);
   const safeSender = senderName ? escapeHtml(senderName) : "Someone special";
+  const note = typeof shopNote === "string" ? shopNote.trim() : "";
   const bodyHtml =
     emailP(
       `<strong>${safeSender}</strong> sent you a <strong>$${escapeHtml(amount)}</strong> gift card to Y&#39;allternative Living.`
     ) +
+    (note ? emailP(escapeHtml(note)) : "") +
     (personalMessage ? renderQuoteWell(personalMessage) : "") +
     renderCodeWell({
       label: "Your gift code",
@@ -272,6 +274,7 @@ export function recipientEmailBody(code, amountCents, senderName, personalMessag
   });
   const text =
     `${senderName ? senderName : "Someone special"} sent you a $${amount} gift card to Y'allternative Living!\n\n` +
+    (note ? `${note}\n\n` : "") +
     (personalMessage ? `Personal Message:\n"${personalMessage}"\n\n` : "") +
     `Your Gift Code: ${code}\n` +
     `Unused balances carry over automatically across purchases.\n\n` +

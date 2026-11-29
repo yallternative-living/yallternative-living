@@ -1392,3 +1392,316 @@
 body:has(.yl-cart-drawer:popover-open) {
   overflow: hidden;
 }
+
+/* ==========================================================
+   Cart Drawer Payment Trust Badges
+   ========================================================== */
+
+.yl-cart-trust-badges {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  margin-top: var(--space-2, 0.5rem);
+}
+
+.yl-cart-trust-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 8px;
+  border-radius: var(--radius-sm, 6px);
+  background: var(--ink-3);
+  border: 1px solid var(--hide);
+  color: var(--paper);
+  font-size: 0.7rem;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  line-height: 1.25;
+  white-space: nowrap;
+}
+
+.yl-cart-trust-badge svg {
+  width: 13px;
+  height: 13px;
+  color: var(--whiskey);
+  flex-shrink: 0;
+}
+
+.yl-cart-trust-note {
+  margin: 5px 0 0;
+  text-align: center;
+  font-size: 0.72rem;
+  line-height: 1.35;
+  color: var(--paper-dim);
+}
+
+@media (max-height: 500px) {
+  .yl-cart-trust-badges {
+    margin-top: 4px;
+    gap: 4px;
+  }
+
+  .yl-cart-trust-note {
+    margin-top: 3px;
+  }
+}
+
+/* ==========================================================
+   Embedded Stripe Checkout Dialog (<dialog> top-layer)
+   ========================================================== */
+
+.yl-embedded-checkout-dialog {
+  padding: 0;
+  border: 1px solid var(--hide);
+  border-radius: var(--radius-lg, 16px);
+  background: var(--ink-2);
+  color: var(--paper);
+  width: min(680px, 94vw);
+  max-width: 680px;
+  max-height: min(92dvh, 880px);
+  margin: auto;
+  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.65);
+  overflow: hidden;
+}
+
+.yl-embedded-checkout-dialog:not([open]) {
+  display: none;
+}
+
+.yl-embedded-checkout-dialog[open] {
+  display: flex;
+  flex-direction: column;
+}
+
+.yl-embedded-checkout-dialog::backdrop {
+  background: rgba(10, 8, 6, 0.75);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+}
+
+:root[data-theme="light"] .yl-embedded-checkout-dialog {
+  box-shadow: 0 24px 56px rgba(60, 40, 20, 0.25);
+}
+
+:root[data-theme="light"] .yl-embedded-checkout-dialog::backdrop {
+  background: rgba(40, 30, 20, 0.45);
+}
+
+@media (prefers-color-scheme: light) {
+  :root:not([data-theme="dark"]):not([data-theme="light"]) .yl-embedded-checkout-dialog::backdrop {
+    background: rgba(40, 30, 20, 0.45);
+  }
+}
+
+body:has(.yl-embedded-checkout-dialog[open]) {
+  overflow: hidden;
+}
+
+.yl-embedded-checkout-inner {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  max-height: min(92dvh, 880px);
+  min-height: 0;
+  overflow: hidden;
+}
+
+.yl-embedded-checkout-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3, 0.75rem);
+  padding: var(--space-4, 1rem) var(--space-5, 1.5rem);
+  border-bottom: 1px solid var(--hide);
+  background: var(--ink-2);
+  flex: 0 0 auto;
+}
+
+.yl-embedded-checkout-head h2 {
+  margin: 0;
+  font-family: var(--font-display, serif);
+  font-size: var(--font-size-lg, 1.25rem);
+  color: var(--paper);
+}
+
+.yl-embedded-checkout-close {
+  background: transparent;
+  border: 1px solid transparent;
+  color: var(--paper-dim);
+  font-size: 1.75rem;
+  line-height: 1;
+  cursor: pointer;
+  width: 44px;
+  height: 44px;
+  border-radius: var(--radius, 8px);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  transition:
+    color 0.15s ease,
+    background 0.15s ease,
+    border-color 0.15s ease;
+}
+
+.yl-embedded-checkout-close:hover {
+  color: var(--paper);
+  background: var(--ink-3);
+  border-color: var(--hide);
+}
+
+.yl-embedded-checkout-close:focus-visible {
+  outline: 2px solid var(--focus-ring, var(--whiskey));
+  outline-offset: 2px;
+}
+
+.yl-embedded-checkout-mount {
+  flex: 1 1 auto;
+  min-height: 360px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: var(--space-4, 1rem) var(--space-5, 1.5rem);
+  background: var(--ink);
+}
+
+@media (max-width: 600px) {
+  .yl-embedded-checkout-dialog {
+    width: 100vw;
+    max-width: 100vw;
+    height: 100dvh;
+    max-height: 100dvh;
+    border-radius: 0;
+    border: none;
+  }
+
+  .yl-embedded-checkout-inner {
+    height: 100%;
+    max-height: 100dvh;
+  }
+
+  .yl-embedded-checkout-head {
+    padding: var(--space-3, 0.75rem) var(--space-4, 1rem);
+  }
+
+  .yl-embedded-checkout-mount {
+    padding: var(--space-3, 0.75rem) var(--space-4, 1rem);
+  }
+}
+
+/* ==========================================================
+   Accessibility: prefers-contrast: more
+   ========================================================== */
+
+@media (prefers-contrast: more) {
+  .yl-cart-drawer:popover-open,
+  .yl-cart-drawer[data-open="true"] {
+    border-left: 2px solid var(--hide);
+  }
+
+  .yl-cart-head,
+  .yl-cart-foot,
+  .yl-cart-line,
+  .yl-cart-qty-pill,
+  .yl-cart-milestones,
+  .yl-cart-ship,
+  .yl-cart-pickup-wrap,
+  .yl-cart-giftorder-wrap,
+  .yl-cart-giftcard-wrap,
+  .yl-cart-trust-badge,
+  .yl-embedded-checkout-dialog {
+    border-width: 1.5px;
+  }
+
+  .yl-cart-drawer :focus-visible,
+  .yl-embedded-checkout-dialog :focus-visible {
+    outline: 3px solid var(--focus-ring, var(--whiskey));
+    outline-offset: 2px;
+  }
+}
+
+/* ==========================================================
+   Accessibility: Windows High Contrast / Forced Colors
+   ========================================================== */
+
+@media (forced-colors: active) {
+  .yl-cart-drawer:popover-open,
+  .yl-cart-drawer[data-open="true"] {
+    border-left: 2px solid CanvasText;
+    box-shadow: none;
+  }
+
+  .yl-embedded-checkout-dialog {
+    border: 2px solid CanvasText;
+    box-shadow: none;
+  }
+
+  .yl-cart-checkout,
+  .yl-checkout-btn,
+  .yl-cart-close,
+  .yl-cart-remove,
+  .yl-cart-qty-pill button,
+  .yl-cart-redeem-btn,
+  .yl-cart-giftcard-btn,
+  .yl-cart-share-btn,
+  .yl-cart-upsell-item,
+  .yl-embedded-checkout-close {
+    border: 1px solid ButtonText;
+    background: ButtonFace;
+    color: ButtonText;
+    box-shadow: none;
+  }
+
+  .yl-cart-loyalty-card,
+  .yl-cart-milestones,
+  .yl-cart-ship,
+  .yl-cart-pickup-wrap,
+  .yl-cart-giftorder-wrap,
+  .yl-cart-giftcard-wrap,
+  .yl-cart-seasonal-content,
+  .yl-cart-dispatch-badge,
+  .yl-cart-points,
+  .yl-cart-salve-nudge,
+  .yl-cart-storage-notice,
+  .yl-cart-error,
+  .yl-cart-trust-badge,
+  .yl-cart-qty-pill {
+    border: 1px solid CanvasText;
+  }
+
+  .yl-cart-milestones-track,
+  .yl-cart-ship-bar {
+    border: 1px solid CanvasText;
+    background: Canvas;
+  }
+
+  .yl-cart-milestones-fill,
+  .yl-cart-ship-bar > span {
+    forced-color-adjust: none;
+    background: Highlight;
+    box-shadow: none;
+  }
+
+  .yl-cart-pickup-wrap.is-active,
+  .yl-cart-salve-nudge-active {
+    border: 2px solid Highlight;
+  }
+
+  .yl-cart-milestone-pin.is-reached .yl-cart-icon,
+  .yl-cart-drawer [aria-pressed="true"],
+  .yl-cart-drawer [aria-selected="true"],
+  .yl-cart-drawer button.is-active {
+    forced-color-adjust: none;
+    background-color: Highlight;
+    color: HighlightText;
+    border: 2px solid Highlight;
+  }
+
+  .yl-cart-drawer :focus-visible,
+  .yl-embedded-checkout-dialog :focus-visible {
+    outline: 2px solid Highlight !important;
+    outline-offset: 2px !important;
+    box-shadow: none;
+  }
+}

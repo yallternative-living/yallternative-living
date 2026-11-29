@@ -61,6 +61,21 @@ workers_dev = true
 # traffic only ever goes through the proxy above.
 preview_urls = false
 
+# Cloudflare Workers Observability: structured invocation logs and sampled
+# traces in the Cloudflare dashboard (paired with /api/health and
+# /api/client-report for end-to-end storefront + edge visibility).
+[observability]
+enabled = true
+head_sampling_rate = 1
+
+[observability.logs]
+enabled = true
+invocation_logs = true
+
+[observability.traces]
+enabled = true
+head_sampling_rate = 0.2
+
 [vars]
 ORDER_NOTIFY_EMAIL = "orders@yallternativeliving.com"   # where the per-order copy and "gift note to print" emails go (the shop mailbox)
 RESTOCK_NOTIFY_EMAIL = "shop@yallternativeliving.com"   # where restock sign-up alerts go
@@ -72,6 +87,9 @@ SAFETY_REPORT_EMAIL = "safety@yallternativeliving.com"  # where MoCRA adverse-ev
 # rather than the only thing standing between the cart and a wildcard CORS
 # policy.
 SITE_ORIGIN = "https://yallternativeliving.com"
+# Approved frontend hostnames accepted from Turnstile siteverify responses.
+# Never include localhost or 127.0.0.1 in production.
+TURNSTILE_HOSTNAMES = "yallternativeliving.com,www.yallternativeliving.com"
 
 # The Umami website id, so the Stripe webhook can book each paid order's
 # revenue server-side ("Order Paid" -- workers/routes/analytics.js). It is the
@@ -307,6 +325,9 @@ name = "yallternative-checkout-staging"
 workers_dev = true
 preview_urls = false
 
+[env.staging.observability]
+enabled = true
+
 [env.staging.vars]
 ORDER_NOTIFY_EMAIL = "orders@yallternativeliving.com"
 RESTOCK_NOTIFY_EMAIL = "shop@yallternativeliving.com"
@@ -317,6 +338,7 @@ SAFETY_REPORT_EMAIL = "safety@yallternativeliving.com"
 # catalogue, so it must be the origin the preview pages are actually served
 # from -- a Netlify branch deploy or deploy preview URL. Change per preview.
 SITE_ORIGIN = "https://staging--yallternativeliving.netlify.app"
+TURNSTILE_HOSTNAMES = "staging--yallternativeliving.netlify.app"
 UMAMI_WEBSITE_ID = ""
 STRIPE_TAX_ENABLED = "false"
 LOYALTY_REDEEM_THRESHOLD = "100"

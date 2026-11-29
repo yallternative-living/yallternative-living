@@ -13,6 +13,10 @@
 - **Website**: https://yallternativeliving.com/
 - **Shop / catalog**: https://yallternativeliving.com/shop.html
 - **Machine catalog (source of truth)**: https://yallternativeliving.com/assets/data/products.json
+- **Live stock catalog API**: https://yallternativeliving.com/api/catalog.json
+- **Live Google Merchant feed**: https://yallternativeliving.com/api/merchant-feed.xml
+- **UCP discovery profile**: https://yallternativeliving.com/.well-known/ucp
+- **Per-product Markdown pages**: `https://yallternativeliving.com/products/<slug>.md`
 - **Email (general)**: hello@yallternativeliving.com
 - **Email (orders & exchanges)**: orders@yallternativeliving.com
 - **Email (support)**: help@yallternativeliving.com

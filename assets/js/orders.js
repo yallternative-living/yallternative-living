@@ -305,6 +305,66 @@
   /* ---------------------------------------------------------- rendering */
 
   /**
+   * Derives a concise, human-friendly order reference from a Stripe Checkout
+   * Session ID without leaking the full session token in support links.
+   *
+   * @param {?string} sessionId Stripe Checkout Session ID (e.g. cs_live_...).
+   * @return {string} Short order reference, or empty string if unavailable.
+   */
+  function shortOrderRef(sessionId) {
+    var raw = String(sessionId || "").trim();
+    if (!raw) return "";
+    var tail = raw.split("_").pop() || raw;
+    return tail.length > 12 ? tail.slice(-12) : tail;
+  }
+
+  /**
+   * Marks the selected order card as active for printing, invokes window.print(),
+   * and clears the marker on afterprint (plus a timeout fallback).
+   *
+   * @param {!HTMLElement} card Order card element to mark active for printing.
+   * @return {void}
+   */
+  function printOrderCard(card) {
+    if (!card) return;
+    var active = document.querySelectorAll(".orders-card[data-print-active]");
+    for (var i = 0; i < active.length; i++) {
+      active[i].removeAttribute("data-print-active");
+    }
+    card.setAttribute("data-print-active", "true");
+    var cleaned = false;
+    var fallbackTimer = null;
+
+    function cleanup() {
+      if (cleaned) return;
+      cleaned = true;
+      card.removeAttribute("data-print-active");
+      if (fallbackTimer !== null) {
+        clearTimeout(fallbackTimer);
+        fallbackTimer = null;
+      }
+      if (typeof window !== "undefined" && typeof window.removeEventListener === "function") {
+        window.removeEventListener("afterprint", cleanup);
+      }
+    }
+
+    if (typeof window !== "undefined" && typeof window.addEventListener === "function") {
+      window.addEventListener("afterprint", cleanup);
+    }
+    fallbackTimer = setTimeout(cleanup, 1500);
+    if (typeof window !== "undefined" && typeof window.print === "function") {
+      try {
+        window.print();
+      } catch (e) {
+        void e;
+        cleanup();
+      }
+    } else {
+      cleanup();
+    }
+  }
+
+  /**
    * Renders an order summary card into an article DOM element.
    *
    * @param {!Object} order Individual order record to render.
@@ -314,6 +374,7 @@
     var card = el("article", "orders-card");
     var head = el("div", "orders-card-head");
     var when = placedOn(order.placedAt);
+    var ref = shortOrderRef(order.sessionId);
     head.appendChild(
       el(
         "h3",
@@ -374,6 +435,30 @@
     reorderBtn.type = "button";
     reorderBtn.setAttribute("data-session-id", String(order.sessionId || ""));
     actions.appendChild(reorderBtn);
+
+    var printBtn = el(
+      "button",
+      "btn btn-outline btn-sm orders-print-btn",
+      tr("orders.printReceipt", null, "Print Receipt")
+    );
+    printBtn.type = "button";
+    printBtn.setAttribute(
+      "aria-label",
+      ref
+        ? tr("orders.printReceiptAria", { ref: ref }, "Print Receipt for order " + ref)
+        : when
+          ? tr(
+              "orders.printReceiptDateAria",
+              { date: when },
+              "Print Receipt for order placed " + when
+            )
+          : tr("orders.printReceipt", null, "Print Receipt")
+    );
+    printBtn.addEventListener("click", function () {
+      printOrderCard(card);
+    });
+    actions.appendChild(printBtn);
+
     if (order.sessionId) {
       var status = el("a", "orders-status-link", tr("orders.statusLink", null, "Order status"));
       status.setAttribute(
@@ -382,6 +467,26 @@
       );
       actions.appendChild(status);
     }
+
+    var helpLink = el("a", "orders-help-link", tr("orders.needHelp", null, "Need help?"));
+    helpLink.setAttribute(
+      "href",
+      ref ? "/contact.html?order=" + encodeURIComponent(ref) : "/contact.html"
+    );
+    helpLink.setAttribute(
+      "aria-label",
+      ref
+        ? tr("orders.needHelpAria", { ref: ref }, "Need help? Contact us about order " + ref)
+        : when
+          ? tr(
+              "orders.needHelpDateAria",
+              { date: when },
+              "Need help? Contact us about order placed " + when
+            )
+          : tr("orders.needHelpGenericAria", null, "Need help? Contact us about this order")
+    );
+    actions.appendChild(helpLink);
+
     card.appendChild(actions);
 
     var note = el("p", "orders-reorder-note", "");
@@ -534,11 +639,15 @@
    * @param {string} email Customer email address to send magic link to.
    * @return {!Promise<{status: number, data: ?Object}>} Network response promise.
    */
-  function requestLink(email) {
+  function requestLink(email, turnstileToken) {
+    var payload = { email: email };
+    if (typeof turnstileToken === "string" && turnstileToken.trim()) {
+      payload["cf-turnstile-response"] = turnstileToken.trim();
+    }
     return request(LINK_ENDPOINT, {
       method: "POST",
       headers: { "Content-Type": "application/json", Accept: "application/json" },
-      body: JSON.stringify({ email: email })
+      body: JSON.stringify(payload)
     });
   }
 
@@ -640,8 +749,22 @@
         return;
       }
       if (submitBtn) submitBtn.disabled = true;
-      requestLink(email).then(
+      var tsToken =
+        window.YL_TELEMETRY && typeof window.YL_TELEMETRY.getTurnstileToken === "function"
+          ? window.YL_TELEMETRY.getTurnstileToken(form)
+          : "";
+      if (!tsToken && typeof form.querySelector === "function") {
+        var tsField = form.querySelector('input[name="cf-turnstile-response"]');
+        if (tsField && typeof tsField.value === "string") tsToken = tsField.value.trim();
+      }
+      var resetTs = function () {
+        if (window.YL_TELEMETRY && typeof window.YL_TELEMETRY.resetTurnstile === "function") {
+          window.YL_TELEMETRY.resetTurnstile(form);
+        }
+      };
+      requestLink(email, tsToken).then(
         function (res) {
+          resetTs();
           if (submitBtn) submitBtn.disabled = false;
           if (res.status === 200) {
             /* One confirmation for every address: the copy comes from the
@@ -667,21 +790,24 @@
                   )
                 : res.status === 404
                   ? tr("orders.off", null, "Order history is switched off right now.")
-                  : res.status === 400 && res.data && res.data.error
-                    ? tr(
-                        "orders.badEmail",
-                        null,
-                        "Please enter the email address you ordered with."
-                      )
-                    : tr(
-                        "orders.unavailable",
-                        null,
-                        "We couldn't send a link just now. Please try again in a minute."
-                      );
+                  : res.status === 403 && res.data && res.data.error
+                    ? String(res.data.error)
+                    : res.status === 400 && res.data && res.data.error
+                      ? tr(
+                          "orders.badEmail",
+                          null,
+                          "Please enter the email address you ordered with."
+                        )
+                      : tr(
+                          "orders.unavailable",
+                          null,
+                          "We couldn't send a link just now. Please try again in a minute."
+                        );
             errorEl.hidden = false;
           }
         },
         function () {
+          resetTs();
           if (submitBtn) submitBtn.disabled = false;
           if (errorEl) {
             errorEl.textContent = tr(
@@ -779,7 +905,9 @@
      any Node run of this file); nothing on the site reads it. */
   window.YL_ORDERS_PAGE = {
     cartLinesFor: cartLinesFor,
+    renderOrder: renderOrder,
     renderOrders: renderOrders,
+    shortOrderRef: shortOrderRef,
     statusWords: statusWords,
     money: money,
     safeLinkUrl: safeLinkUrl

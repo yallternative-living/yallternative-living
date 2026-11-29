@@ -448,8 +448,13 @@ function stripeStub(body, status) {
       "from the list endpoint, not the ten-line expand"
     );
     assert.strictEqual(calls.stripe[0].url.searchParams.get("limit"), "100");
-    assert.strictEqual(calls.resend.length, 1, "exactly one email, of any kind");
-    const { body } = calls.resend[0];
+    const ownerSent = ownerMails(calls);
+    assert.strictEqual(ownerSent.length, 1, "exactly one owner fulfillment email");
+    const buyerSent = calls.resend.filter((r) =>
+      String((r.headers && r.headers["Idempotency-Key"]) || "").startsWith("buyer-order-confirm-")
+    );
+    assert.strictEqual(buyerSent.length, 1, "and one branded buyer confirmation email");
+    const { body } = ownerSent[0];
     assert.strictEqual(body.to, "savanna@example.com");
     assert.strictEqual(body.reply_to, "orders@yallternativeliving.com");
     assert.strictEqual(body.subject, "New order $30 -- 1× Y'allternative Living Tank Top (M)");
@@ -558,7 +563,13 @@ function stripeStub(body, status) {
       assert.deepStrictEqual(out.ownerNotice, { queued: true, emailed: "savanna@example.com" });
       assert.deepStrictEqual(notice, { emailed: "savanna@example.com", ok: false });
       assert.strictEqual(out.giftNote && out.giftNote.emailed, "savanna@example.com");
-      assert.strictEqual(calls.resend.length, 2, "both sends were attempted");
+      const ownerAndGift = calls.resend.filter(
+        (r) =>
+          !String((r.headers && r.headers["Idempotency-Key"]) || "").startsWith(
+            "buyer-order-confirm-"
+          )
+      );
+      assert.strictEqual(ownerAndGift.length, 2, "both owner and gift-note sends were attempted");
     }
   });
 

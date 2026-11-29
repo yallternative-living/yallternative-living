@@ -67,16 +67,112 @@
             </button>
           </div>
         </header>
+        <div class="fulfillment-tabs" role="tablist" aria-label="Orders and inventory views">
+          <button
+            type="button"
+            id="fulfillment-tab-unfulfilled"
+            class="fulfillment-tab"
+            role="tab"
+            aria-selected="true"
+            aria-controls="app"
+            data-tab="unfulfilled"
+            tabindex="0"
+          >
+            To Ship
+          </button>
+          <button
+            type="button"
+            id="fulfillment-tab-all"
+            class="fulfillment-tab"
+            role="tab"
+            aria-selected="false"
+            aria-controls="app"
+            data-tab="all"
+            tabindex="-1"
+          >
+            All Orders
+          </button>
+          <button
+            type="button"
+            id="fulfillment-tab-inventory"
+            class="fulfillment-tab"
+            role="tab"
+            aria-selected="false"
+            aria-controls="app"
+            data-tab="inventory"
+            tabindex="-1"
+          >
+            Live Inventory
+          </button>
+        </div>
         <div id="fulfillment-filter-bar" class="fulfillment-filter-bar" hidden>
-          <input
-            type="search"
-            id="fulfillment-filter"
-            name="order_filter"
-            class="fulfillment-filter-input"
-            aria-label="Filter waiting orders by email, item, or order ID"
-            placeholder="Filter by customer email, item, or order ref..."
-          />
-          <span id="fulfillment-filter-count" class="fulfillment-filter-count"></span>
+          <div
+            id="fulfillment-status-chips"
+            class="fulfillment-status-chips"
+            role="group"
+            aria-label="Filter orders by status"
+            hidden
+          >
+            <button
+              type="button"
+              class="fulfillment-chip"
+              data-status-filter="all"
+              aria-pressed="true"
+            >
+              All
+            </button>
+            <button
+              type="button"
+              class="fulfillment-chip"
+              data-status-filter="processing"
+              aria-pressed="false"
+            >
+              Processing
+            </button>
+            <button
+              type="button"
+              class="fulfillment-chip"
+              data-status-filter="shipped"
+              aria-pressed="false"
+            >
+              Shipped
+            </button>
+            <button
+              type="button"
+              class="fulfillment-chip"
+              data-status-filter="refunded"
+              aria-pressed="false"
+            >
+              Refunded
+            </button>
+            <button
+              type="button"
+              class="fulfillment-chip"
+              data-status-filter="disputed"
+              aria-pressed="false"
+            >
+              Disputed
+            </button>
+          </div>
+          <div class="fulfillment-filter-controls">
+            <input
+              type="search"
+              id="fulfillment-filter"
+              name="order_filter"
+              class="fulfillment-filter-input"
+              aria-label="Filter waiting orders by email, item, or order ID"
+              placeholder="Filter by customer email, item, or order ref..."
+            />
+            <span id="fulfillment-filter-count" class="fulfillment-filter-count"></span>
+            <button
+              type="button"
+              id="fulfillment-export-csv"
+              class="fulfillment-btn fulfillment-btn--ghost fulfillment-export-btn"
+              hidden
+            >
+              Export CSV
+            </button>
+          </div>
         </div>
         <div
           id="fulfillment-status-live"
@@ -85,11 +181,24 @@
           aria-live="polite"
           hidden
         ></div>
-        <div class="fulfillment-workspace__body" id="app">
+        <div
+          class="fulfillment-workspace__body"
+          id="app"
+          role="tabpanel"
+          aria-labelledby="fulfillment-tab-unfulfilled"
+          tabindex="0"
+        >
           <div class="empty-state">Loading unfulfilled orders...</div>
         </div>
       </div>
     </div>
+
+    <section
+      id="packing-slip-sheet"
+      class="packing-slip-sheet"
+      aria-label="Printable packing slip"
+      hidden
+    ></section>
 
     <!-- Exact snippet from sveltiacms.app/en/docs/start -- deliberately no
          stylesheet <link> (Sveltia bundles its own CSS; a stray stylesheet

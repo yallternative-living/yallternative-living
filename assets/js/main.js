@@ -1004,6 +1004,25 @@
     }
   }
 
+  function getFormTurnstileToken(form) {
+    if (!form) return "";
+    if (window.YL_TELEMETRY && typeof window.YL_TELEMETRY.getTurnstileToken === "function") {
+      return window.YL_TELEMETRY.getTurnstileToken(form);
+    }
+    var field =
+      typeof form.querySelector === "function"
+        ? form.querySelector('input[name="cf-turnstile-response"]')
+        : null;
+    return field && typeof field.value === "string" ? field.value.trim() : "";
+  }
+
+  function resetFormTurnstile(form) {
+    if (!form) return;
+    if (window.YL_TELEMETRY && typeof window.YL_TELEMETRY.resetTurnstile === "function") {
+      window.YL_TELEMETRY.resetTurnstile(form);
+    }
+  }
+
   /* ---------- Review form (shop.html, reviews.html, PDPs): first-party AJAX submit ----------
      Submits to /api/review (workers/routes/contact.js -> Resend -> shop@yallternativeliving.com)
      so every review is delivered directly from our own domain and sends the reviewer an
@@ -1069,8 +1088,10 @@
                   }
                 }
                 form.reset();
+                resetFormTurnstile(form);
                 restoreBtn();
               } else {
+                resetFormTurnstile(form);
                 restoreBtn();
                 showFormFallback(
                   form,
@@ -1082,6 +1103,7 @@
             });
         })
         .catch(function () {
+          resetFormTurnstile(form);
           restoreBtn();
           showFormFallback(
             form,
@@ -1118,6 +1140,45 @@
   }
 
   /* ---------- Contact form submit handler (first-party /api/contact -> Resend) ---------- */
+  var ORDER_REF_RE = /^[A-Za-z0-9_-]{3,40}$/;
+
+  function sanitizeOrderRef(raw) {
+    if (typeof raw !== "string") return "";
+    var trimmed = raw.trim();
+    return ORDER_REF_RE.test(trimmed) ? trimmed : "";
+  }
+
+  function prefillContactOrderRef(forms, searchStr) {
+    if (!forms || !forms.length) return "";
+    var search =
+      searchStr !== undefined
+        ? searchStr
+        : typeof window !== "undefined" && window.location
+          ? window.location.search
+          : "";
+    if (!search) return "";
+    var orderRef = "";
+    try {
+      orderRef = sanitizeOrderRef(new URLSearchParams(search).get("order"));
+    } catch {
+      orderRef = "";
+    }
+    if (!orderRef) return "";
+    Array.prototype.forEach.call(forms, function (form) {
+      if (!form || typeof form.querySelector !== "function") return;
+      var orderInput = form.querySelector('input[name="order"], input[name="order_ref"], #order');
+      if (orderInput && !String(orderInput.value || "").trim()) {
+        orderInput.value = orderRef;
+        return;
+      }
+      var msgField = form.querySelector('textarea[name="message"], #message');
+      if (msgField && !String(msgField.value || "").trim()) {
+        msgField.value = "Order reference: " + orderRef + "\n\n";
+      }
+    });
+    return orderRef;
+  }
+
   var contactForms = document.querySelectorAll(".contact-form");
   if (window.location.search.indexOf("sent=1") !== -1) {
     contactForms.forEach(function (form) {
@@ -1128,6 +1189,7 @@
       window.history.replaceState({}, "", window.location.pathname + window.location.hash);
     }
   }
+  prefillContactOrderRef(contactForms, window.location.search);
   contactForms.forEach(function (form) {
     form.addEventListener("submit", function (e) {
       var col = form.closest(".contact-form-col");
@@ -1175,8 +1237,10 @@
                   }
                 }
                 form.reset();
+                resetFormTurnstile(form);
                 restoreBtn();
               } else {
+                resetFormTurnstile(form);
                 restoreBtn();
                 showFormFallback(
                   form,
@@ -1188,6 +1252,7 @@
             });
         })
         .catch(function () {
+          resetFormTurnstile(form);
           restoreBtn();
           showFormFallback(
             form,
@@ -2737,7 +2802,13 @@
     dialog.setAttribute("aria-label", "Product photo viewer");
     dialog.setAttribute("closedby", "any");
     dialog.innerHTML =
-      '<button type="button" class="lightbox-close" aria-label="Close lightbox">&times;</button>' +
+      '<div class="lightbox-toolbar">' +
+      '  <button type="button" class="pdp-zoom-btn" id="lightboxZoomBtn" aria-pressed="false" aria-label="Zoom image">' +
+      '    <svg class="yl-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/><line x1="11" y1="8" x2="11" y2="14"/><line x1="8" y1="11" x2="14" y2="11"/></svg>' +
+      '    <span class="pdp-zoom-label">Zoom</span>' +
+      "  </button>" +
+      '  <button type="button" class="lightbox-close" aria-label="Close lightbox">&times;</button>' +
+      "</div>" +
       '<div class="lightbox-content">' +
       '  <button type="button" class="lightbox-prev" aria-label="Previous image">&#10094;</button>' +
       '  <div class="lightbox-stage" id="lightboxStage"><img id="lightboxImage" alt="Enlarged product image"></div>' +
@@ -2751,17 +2822,57 @@
     var currentImages = [];
     var currentIndex = 0;
     var currentProduct = null;
+    var isZoomed = false;
+    var lastTapTime = 0;
     var stageEl = dialog.querySelector("#lightboxStage");
     var statusEl = dialog.querySelector("#lightboxStatus");
     var imgEl = dialog.querySelector("#lightboxImage");
+    var zoomBtn = dialog.querySelector("#lightboxZoomBtn");
     var dotsContainer = dialog.querySelector("#lightboxDots");
     var ritualWrap = dialog.querySelector("#lightboxRitualWrap");
+
+    function updateZoomOrigin(clientX, clientY) {
+      if (!isZoomed || !stageEl || !imgEl) return;
+      if (typeof stageEl.getBoundingClientRect !== "function") return;
+      var rect = stageEl.getBoundingClientRect();
+      if (!rect || !rect.width || !rect.height) return;
+      var px = Math.max(0, Math.min(100, ((clientX - rect.left) / rect.width) * 100));
+      var py = Math.max(0, Math.min(100, ((clientY - rect.top) / rect.height) * 100));
+      imgEl.style.transformOrigin = px.toFixed(1) + "% " + py.toFixed(1) + "%";
+    }
+
+    function setZoom(nextZoomed, originX, originY) {
+      isZoomed = !!nextZoomed;
+      if (stageEl) {
+        stageEl.classList.toggle("is-zoomed", isZoomed);
+      }
+      if (imgEl) {
+        imgEl.classList.toggle("is-zoomed", isZoomed);
+        if (isZoomed) {
+          if (typeof originX === "number" && typeof originY === "number") {
+            updateZoomOrigin(originX, originY);
+          } else {
+            imgEl.style.transformOrigin = "50% 50%";
+          }
+          imgEl.style.transform = "scale(2)";
+        } else {
+          imgEl.style.transform = "";
+          imgEl.style.transformOrigin = "";
+        }
+      }
+      if (zoomBtn) {
+        zoomBtn.setAttribute("aria-pressed", isZoomed ? "true" : "false");
+        zoomBtn.setAttribute("aria-label", isZoomed ? "Reset image zoom" : "Zoom image");
+        zoomBtn.classList.toggle("is-active", isZoomed);
+      }
+    }
 
     function showImage(idx) {
       /* With no images the index maths below lands on currentImages[0] ===
          undefined, and `img.src = undefined` stringifies to "undefined" --
          a real request for /undefined (404) behind a broken-image icon. */
       if (!currentImages.length) return;
+      setZoom(false);
       if (idx < 0) idx = currentImages.length - 1;
       if (idx >= currentImages.length) idx = 0;
       currentIndex = idx;
@@ -2817,7 +2928,48 @@
       });
     }
 
+    if (zoomBtn) {
+      zoomBtn.addEventListener("click", function (e) {
+        e.stopPropagation();
+        setZoom(!isZoomed);
+      });
+    }
+
+    if (stageEl) {
+      stageEl.addEventListener("dblclick", function (e) {
+        e.stopPropagation();
+        setZoom(!isZoomed, e.clientX, e.clientY);
+      });
+      stageEl.addEventListener("pointermove", function (e) {
+        if (!isZoomed) return;
+        updateZoomOrigin(e.clientX, e.clientY);
+      });
+      stageEl.addEventListener(
+        "touchend",
+        function (e) {
+          var now = Date.now();
+          if (now - lastTapTime > 0 && now - lastTapTime < 320) {
+            var touch = e.changedTouches && e.changedTouches[0];
+            setZoom(
+              !isZoomed,
+              touch ? touch.clientX : undefined,
+              touch ? touch.clientY : undefined
+            );
+            lastTapTime = 0;
+          } else {
+            lastTapTime = now;
+          }
+        },
+        { passive: true }
+      );
+    }
+
+    dialog.addEventListener("close", function () {
+      setZoom(false);
+    });
+
     dialog.querySelector(".lightbox-close").addEventListener("click", function () {
+      setZoom(false);
       dialog.close();
     });
 
@@ -2948,7 +3100,7 @@
   document.addEventListener("click", function (e) {
     var dot = e.target.closest(".card-gallery-dot");
     if (!dot) {
-      if (e.target.closest(".wish-btn")) return;
+      if (e.target.closest(".wish-btn, .card-compare-btn")) return;
       var slide = e.target.closest(".card-gallery-slide");
       if (slide) {
         var card = slide.closest(".card");
@@ -3407,6 +3559,10 @@
     new FormData(state.form).forEach(function (value, key) {
       restockPayload[key] = typeof value === "string" ? value : "";
     });
+    if (!restockPayload["cf-turnstile-response"]) {
+      var restockTs = getFormTurnstileToken(state.form);
+      if (restockTs) restockPayload["cf-turnstile-response"] = restockTs;
+    }
     fetch(restockEndpoint, {
       method: "POST",
       headers: { "Content-Type": "application/json", Accept: "application/json" },
@@ -3414,6 +3570,7 @@
     })
       .then(function (res) {
         if (!res.ok) throw new Error("Signup failed");
+        resetFormTurnstile(state.form);
         state.form.hidden = true;
         if (state.successMsg) state.successMsg.hidden = false;
         /* Restock Alert: fires only on a real, confirmed Formspree submit --
@@ -3428,6 +3585,7 @@
         }
       })
       .catch(function () {
+        resetFormTurnstile(state.form);
         if (state.submitBtn) {
           state.submitBtn.disabled = false;
           var btnSpan = state.submitBtn.querySelector("span");
@@ -4677,6 +4835,30 @@
       '">' +
       wishHeartSVG +
       "</button>" +
+      (p.id !== "yallternative-gift-card"
+        ? (function () {
+            var comparing = isInCompare(p.id);
+            return (
+              '<button class="card-compare-btn' +
+              (comparing ? " is-comparing" : "") +
+              '" type="button" data-id="' +
+              attrEsc(p.id) +
+              '" data-compare-id="' +
+              attrEsc(p.id) +
+              '" aria-pressed="' +
+              (comparing ? "true" : "false") +
+              '" aria-label="' +
+              (comparing
+                ? "Remove " + attrEsc(p.name) + " from comparison"
+                : "Compare " + attrEsc(p.name)) +
+              '">' +
+              '<svg class="yl-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg>' +
+              "<span>" +
+              (comparing ? "Comparing" : "Compare") +
+              "</span></button>"
+            );
+          })()
+        : "") +
       "</div>" +
       '<div class="card-body">' +
       '<span class="card-cat">' +
@@ -6579,10 +6761,14 @@
         button.textContent = "Saving...";
       }
 
+      var marketPayload = { email: email };
+      var marketTs = getFormTurnstileToken(form);
+      if (marketTs) marketPayload["cf-turnstile-response"] = marketTs;
+
       fetch(form.action, {
         method: "POST",
         headers: { "Content-Type": "application/json", Accept: "application/json" },
-        body: JSON.stringify({ email: email })
+        body: JSON.stringify(marketPayload)
       })
         .then(function (res) {
           return res.json().then(function (body) {
@@ -6590,6 +6776,7 @@
           });
         })
         .then(function (result) {
+          resetFormTurnstile(form);
           if (button) {
             button.disabled = false;
             button.textContent = label;
@@ -6611,6 +6798,7 @@
           }
         })
         .catch(function () {
+          resetFormTurnstile(form);
           if (button) {
             button.disabled = false;
             button.textContent = label;
@@ -7899,6 +8087,88 @@
       });
     });
 
+    /* Bilingual Spanish -> English apothecary aliases (accent-stripped).
+       Kept inside the STOPWORDS..matchesQuery slice so the standalone unit
+       harness in scripts/challenger-search-scoring.test.js executes the exact
+       same closure without extra globals. Runs strictly AFTER medicalQueryRoute. */
+    var SHOP_ES_ALIASES = {
+      dormir: ["sleep"],
+      pomada: ["salve", "balm"],
+      unguento: ["salve", "balm"],
+      balsamo: ["salve", "balm"],
+      bano: ["bath", "soak"],
+      sales: ["bath", "soak"],
+      lavanda: ["lavender"],
+      desodorante: ["deodorant"],
+      exfoliante: ["scrub"],
+      manteca: ["butter"],
+      crema: ["butter"],
+      insectos: ["bug", "spray"],
+      mosquitos: ["bug", "spray"],
+      repelente: ["bug", "spray"],
+      barba: ["beard"],
+      camiseta: ["tshirt", "shirt"],
+      playera: ["tshirt", "shirt"],
+      regalo: ["gift", "card"],
+      tarjeta: ["gift", "card"],
+      eventos: ["events"],
+      mercado: ["events"],
+      envio: ["shipping"],
+      devoluciones: ["returns"],
+      incienso: ["frankincense"],
+      proteccion: ["protection"],
+      botella: ["spell", "bottle"],
+      hechizo: ["spell", "bottle"],
+      aceite: ["shimmer", "oil"],
+      brillo: ["shimmer", "oil"],
+      te: ["tea"],
+      spray: ["spray"],
+      rocio: ["spray"]
+    };
+
+    function shopStripAccents(str) {
+      var s = String(str || "");
+      return typeof s.normalize === "function"
+        ? s.normalize("NFD").replace(/[\u0300-\u036f]/g, "")
+        : s;
+    }
+
+    function shopFuzzyDist(a, b, maxDist) {
+      if (a === b) return 0;
+      var al = a.length;
+      var bl = b.length;
+      if (Math.abs(al - bl) > maxDist) return maxDist + 1;
+      var prev2 = null;
+      var prev = new Array(bl + 1);
+      var curr = new Array(bl + 1);
+      for (var j = 0; j <= bl; j++) prev[j] = j;
+      for (var i = 1; i <= al; i++) {
+        curr[0] = i;
+        var rowMin = i;
+        var ai = a.charCodeAt(i - 1);
+        for (var k = 1; k <= bl; k++) {
+          var cost = ai === b.charCodeAt(k - 1) ? 0 : 1;
+          var v = Math.min(prev[k] + 1, curr[k - 1] + 1, prev[k - 1] + cost);
+          if (
+            prev2 &&
+            i > 1 &&
+            k > 1 &&
+            ai === b.charCodeAt(k - 2) &&
+            a.charCodeAt(i - 2) === b.charCodeAt(k - 1)
+          ) {
+            v = Math.min(v, prev2[k - 2] + 1);
+          }
+          curr[k] = v;
+          if (v < rowMin) rowMin = v;
+        }
+        if (rowMin > maxDist) return maxDist + 1;
+        prev2 = prev;
+        prev = curr;
+        curr = new Array(bl + 1);
+      }
+      return prev[bl];
+    }
+
     /**
      * Tokenise and widen a query -- and route it first.
      *
@@ -7926,7 +8196,9 @@
     function expandQuery(rawQuery) {
       var medical = medicalQueryRoute(rawQuery);
       var routed = medical ? medical.strippedQuery : rawQuery;
-      var q = (typeof routed === "string" ? routed : "").toLowerCase().trim();
+      var q = shopStripAccents(typeof routed === "string" ? routed : "")
+        .toLowerCase()
+        .trim();
       if (!q)
         return {
           exact: "",
@@ -7946,7 +8218,17 @@
       var expandedTokens = new Set(tokens);
       var hypernymTargets = new Set();
 
+      var directAndSpanishTokens = tokens.slice();
       tokens.forEach(function (t) {
+        if (Object.prototype.hasOwnProperty.call(SHOP_ES_ALIASES, t)) {
+          SHOP_ES_ALIASES[t].forEach(function (enTok) {
+            expandedTokens.add(enTok);
+            if (directAndSpanishTokens.indexOf(enTok) === -1) directAndSpanishTokens.push(enTok);
+          });
+        }
+      });
+
+      directAndSpanishTokens.forEach(function (t) {
         if (SYNONYM_MAP.has(t)) {
           SYNONYM_MAP.get(t).forEach(function (syn) {
             syn.split(/\s+/).forEach(function (st) {
@@ -7957,7 +8239,7 @@
       });
 
       Object.keys(CATEGORY_TERMS).forEach(function (cat) {
-        if (q.indexOf(cat) !== -1 || tokens.includes(cat)) {
+        if (q.indexOf(cat) !== -1 || directAndSpanishTokens.includes(cat)) {
           CATEGORY_TERMS[cat].forEach(function (targetId) {
             hypernymTargets.add(targetId);
           });
@@ -8043,6 +8325,43 @@
          places -- i.e. a score of 1.0 or more. */
       var passed =
         isExact || qContext.hypernymTargets.has(p.id) || (matchedTokens > 0 && score >= 1.0);
+
+      // 4. Bounded typo-tolerant fallback (strictly after exact/synonym + medical routing)
+      if (!passed && Array.isArray(qContext.tokens) && qContext.tokens.length) {
+        var ownerFields = (
+          (p.name || "") +
+          " " +
+          (p.scent || "") +
+          " " +
+          (catLabel[p.category] || p.category || "") +
+          " " +
+          (Array.isArray(p.keywords) ? p.keywords.join(" ") : "")
+        )
+          .toLowerCase()
+          .replace(/[^a-z0-9\s]/g, " ")
+          .split(/\s+/)
+          .filter(function (w) {
+            return w.length >= 4 && w.length <= 24;
+          });
+        var fuzzyTokens = qContext.tokens.slice(0, 6);
+        var bestFuzzy = 0;
+        for (var fi = 0; fi < fuzzyTokens.length; fi++) {
+          var qTok = fuzzyTokens[fi];
+          if (qTok.length < 4 || qTok.length > 24) continue;
+          var maxDist = qTok.length <= 6 ? 1 : 2;
+          for (var ci = 0; ci < ownerFields.length; ci++) {
+            var dist = shopFuzzyDist(qTok, ownerFields[ci], maxDist);
+            if (dist <= maxDist) {
+              bestFuzzy = Math.max(bestFuzzy, dist === 1 ? 0.45 : 0.25);
+              break;
+            }
+          }
+        }
+        if (bestFuzzy > 0) {
+          return { matched: true, score: bestFuzzy, isExact: false };
+        }
+      }
+
       return {
         matched: passed && score > 0,
         score: score,
@@ -10985,6 +11304,144 @@
       .replace(/'/g, "&#39;");
   }
 
+  var searchIndexLoadPromise = null;
+
+  function ensureSearchIndexLoaded() {
+    if (typeof window !== "undefined" && window.YL_SEARCH_INDEX) {
+      searchIndexCache = window.YL_SEARCH_INDEX;
+      return Promise.resolve(window.YL_SEARCH_INDEX);
+    }
+    if (typeof document === "undefined" || typeof document.createElement !== "function") {
+      return Promise.resolve(getSearchIndex());
+    }
+    if (searchIndexLoadPromise) return searchIndexLoadPromise;
+    searchIndexLoadPromise = new Promise(function (resolve) {
+      var existing =
+        typeof document.querySelector === "function"
+          ? document.querySelector('script[src*="search-data.js"]')
+          : null;
+      var finish = function () {
+        if (typeof window !== "undefined" && window.YL_SEARCH_INDEX) {
+          searchIndexCache = window.YL_SEARCH_INDEX;
+          if (searchResultCache) searchResultCache.clear();
+          resolve(window.YL_SEARCH_INDEX);
+        } else {
+          resolve(getSearchIndex());
+        }
+      };
+      if (existing) {
+        existing.addEventListener("load", finish, { once: true });
+        existing.addEventListener("error", finish, { once: true });
+        return;
+      }
+      var s = document.createElement("script");
+      s.src = "/assets/js/search-data.js?v=2.0";
+      s.async = true;
+      s.addEventListener("load", finish, { once: true });
+      s.addEventListener(
+        "error",
+        function () {
+          searchIndexLoadPromise = null;
+          resolve(getSearchIndex());
+        },
+        { once: true }
+      );
+      (document.head || document.body || document.documentElement).appendChild(s);
+    });
+    return searchIndexLoadPromise;
+  }
+
+  /* Bilingual Spanish -> English apothecary search aliases (normalized via NFD
+     diacritic stripping in tokenizeQuery). Runs strictly AFTER medicalQueryRoute
+     strips any regulated disease/pest terms. */
+  var SPANISH_SEARCH_ALIASES = {
+    dormir: "sleep",
+    pomada: "salve balm",
+    unguento: "salve balm",
+    balsamo: "salve balm",
+    bano: "bath soak",
+    sales: "bath soak",
+    lavanda: "lavender",
+    desodorante: "deodorant",
+    exfoliante: "scrub",
+    manteca: "butter",
+    crema: "butter",
+    insectos: "bug spray",
+    mosquitos: "bug spray",
+    repelente: "bug spray",
+    barba: "beard",
+    camiseta: "tshirt shirt",
+    playera: "tshirt shirt",
+    regalo: "gift card",
+    tarjeta: "gift card",
+    eventos: "events",
+    mercado: "events",
+    envio: "shipping",
+    devoluciones: "returns",
+    incienso: "frankincense",
+    proteccion: "protection",
+    botella: "spell bottle",
+    hechizo: "spell bottle",
+    aceite: "shimmer oil",
+    brillo: "shimmer oil",
+    te: "tea",
+    spray: "spray",
+    rocio: "spray"
+  };
+
+  function normalizeSearchDiacritics(raw) {
+    var s = String(raw == null ? "" : raw);
+    return typeof s.normalize === "function"
+      ? s.normalize("NFD").replace(/[\u0300-\u036f]/g, "")
+      : s;
+  }
+
+  /**
+   * Bounded Optimal String Alignment / Damerau-Levenshtein distance.
+   * Returns a value > maxDist as soon as the edit distance cannot be <= maxDist.
+   * @param {string} a First normalized string.
+   * @param {string} b Second normalized string.
+   * @param {number=} maxDist Maximum edit distance (default 2).
+   * @return {number}
+   */
+  function damerauLevenshtein(a, b, maxDist) {
+    var limit = typeof maxDist === "number" && maxDist >= 0 ? maxDist : 2;
+    var s1 = String(a || "");
+    var s2 = String(b || "");
+    if (s1 === s2) return 0;
+    var len1 = s1.length;
+    var len2 = s2.length;
+    if (Math.abs(len1 - len2) > limit) return limit + 1;
+    if (!len1) return len2 <= limit ? len2 : limit + 1;
+    if (!len2) return len1 <= limit ? len1 : limit + 1;
+
+    var prev2 = null;
+    var prev = new Array(len2 + 1);
+    var curr = new Array(len2 + 1);
+    for (var j = 0; j <= len2; j++) prev[j] = j;
+
+    for (var i = 1; i <= len1; i++) {
+      curr[0] = i;
+      var rowMin = i;
+      var c1 = s1.charCodeAt(i - 1);
+      for (var k = 1; k <= len2; k++) {
+        var c2 = s2.charCodeAt(k - 1);
+        var cost = c1 === c2 ? 0 : 1;
+        var val = Math.min(prev[k] + 1, curr[k - 1] + 1, prev[k - 1] + cost);
+        if (prev2 && i > 1 && k > 1 && c1 === s2.charCodeAt(k - 2) && s1.charCodeAt(i - 2) === c2) {
+          val = Math.min(val, prev2[k - 2] + 1);
+        }
+        curr[k] = val;
+        if (val < rowMin) rowMin = val;
+      }
+      if (rowMin > limit) return limit + 1;
+      prev2 = prev;
+      prev = curr;
+      curr = new Array(len2 + 1);
+    }
+    return prev[len2];
+  }
+
   function getSearchIndex() {
     if (searchIndexCache) return searchIndexCache;
     if (typeof window !== "undefined" && window.YL_SEARCH_INDEX) {
@@ -11017,7 +11474,7 @@
     if (!rawQuery || typeof rawQuery !== "string") return [];
     var hit = tokenQueryCache.get(rawQuery);
     if (hit !== undefined) return hit;
-    var cleaned = rawQuery
+    var cleaned = normalizeSearchDiacritics(rawQuery)
       .toLowerCase()
       .replace(/[^a-z0-9\s]/g, " ")
       .trim();
@@ -11064,10 +11521,22 @@
       if (hit !== undefined) return hit;
     }
     var expanded = new Set();
+    var seedTokens = [];
 
     tokens.forEach(function (token) {
-      expanded.add(token);
+      var norm = normalizeSearchDiacritics(token).toLowerCase();
+      if (!norm) return;
+      expanded.add(norm);
+      if (seedTokens.indexOf(norm) === -1) seedTokens.push(norm);
+      if (Object.prototype.hasOwnProperty.call(SPANISH_SEARCH_ALIASES, norm)) {
+        tokenizeQuery(SPANISH_SEARCH_ALIASES[norm]).forEach(function (enTok) {
+          expanded.add(enTok);
+          if (seedTokens.indexOf(enTok) === -1) seedTokens.push(enTok);
+        });
+      }
+    });
 
+    seedTokens.forEach(function (token) {
       // 1. Direct key lookup
       if (synMap[token] && Array.isArray(synMap[token])) {
         tokenizeQuery(token.replace(/_/g, " ")).forEach(function (t) {
@@ -11091,7 +11560,7 @@
               isMatch = variant === token || varTokens[0] === token;
             } else if (varTokens.length > 1) {
               isMatch = varTokens.every(function (vt) {
-                return tokens.includes(vt);
+                return seedTokens.includes(vt);
               });
             }
             if (isMatch) {
@@ -11203,93 +11672,151 @@
     var expandedTokens = expandTokensWithSynonyms(queryTokens, index.synonyms);
 
     // 1. Search Products
-    var scoredProducts = (index.products || [])
-      .map(function (prod) {
-        var score = 0;
-        score += scoreTextMatch(prod.name, queryTokens, expandedTokens, {
-          direct: 30,
-          synonym: 12
+    var productEntries = (index.products || []).map(function (prod) {
+      var score = 0;
+      score += scoreTextMatch(prod.name, queryTokens, expandedTokens, {
+        direct: 30,
+        synonym: 12
+      });
+      if (Array.isArray(prod.keywords)) {
+        score += scoreTextMatch(prod.keywords.join(" "), queryTokens, expandedTokens, {
+          direct: 20,
+          synonym: 10
         });
-        if (Array.isArray(prod.keywords)) {
-          score += scoreTextMatch(prod.keywords.join(" "), queryTokens, expandedTokens, {
-            direct: 20,
-            synonym: 10
-          });
-        }
-        if (Array.isArray(prod.concerns)) {
-          score += scoreTextMatch(prod.concerns.join(" "), queryTokens, expandedTokens, {
-            direct: 18,
-            synonym: 9
-          });
-        }
-        if (Array.isArray(prod.tags)) {
-          score += scoreTextMatch(prod.tags.join(" "), queryTokens, expandedTokens, {
-            direct: 15,
-            synonym: 8
-          });
-        }
-        if (prod.scent) {
-          score += scoreTextMatch(prod.scent, queryTokens, expandedTokens, {
-            direct: 14,
-            synonym: 7
-          });
-        }
-        if (Array.isArray(prod.ingredients)) {
-          score += scoreTextMatch(prod.ingredients.join(" "), queryTokens, expandedTokens, {
-            direct: 12,
-            synonym: 6
-          });
-        }
-        score += scoreTextMatch(prod.blurb || prod.description || "", queryTokens, expandedTokens, {
-          direct: 8,
-          synonym: 4
+      }
+      if (Array.isArray(prod.concerns)) {
+        score += scoreTextMatch(prod.concerns.join(" "), queryTokens, expandedTokens, {
+          direct: 18,
+          synonym: 9
         });
-        score += scoreTextMatch(prod.category || "", queryTokens, expandedTokens, {
+      }
+      if (Array.isArray(prod.tags)) {
+        score += scoreTextMatch(prod.tags.join(" "), queryTokens, expandedTokens, {
+          direct: 15,
+          synonym: 8
+        });
+      }
+      if (prod.scent) {
+        score += scoreTextMatch(prod.scent, queryTokens, expandedTokens, {
+          direct: 14,
+          synonym: 7
+        });
+      }
+      if (Array.isArray(prod.ingredients)) {
+        score += scoreTextMatch(prod.ingredients.join(" "), queryTokens, expandedTokens, {
+          direct: 12,
+          synonym: 6
+        });
+      }
+      score += scoreTextMatch(prod.blurb || prod.description || "", queryTokens, expandedTokens, {
+        direct: 8,
+        synonym: 4
+      });
+      score += scoreTextMatch(prod.category || "", queryTokens, expandedTokens, {
+        direct: 6,
+        synonym: 3
+      });
+      if (prod.categoryLabel) {
+        score += scoreTextMatch(prod.categoryLabel, queryTokens, expandedTokens, {
           direct: 6,
           synonym: 3
         });
-        if (prod.categoryLabel) {
-          score += scoreTextMatch(prod.categoryLabel, queryTokens, expandedTokens, {
-            direct: 6,
-            synonym: 3
-          });
-        }
+      }
 
-        /* RECALL ONLY, AND ONLY WHEN NOTHING THE OWNER WROTE MATCHED.
-           The enrichment bot's keywords used to be appended into `keywords`
-           and scored 20 -- the same as a word the owner typed -- and its first
-           successful run re-ranked eleven curated searches: "woodsy" put the
-           deodorant above the frankincense salve, "pride gift" put a body
-           butter above the Pride bundle. Scoring them low was not enough on
-           its own; at any weight above zero they still decide the ties, and
-           "goth" tipped from the tank top to the keychain on 2 points.
-           So they are not a ranking signal at all. Everything above this line
-           is the owner's: name, keywords, concerns, tags, scent, ingredients,
-           blurb, category. If any of it matched, this product is already
-           ranked by her words and the bot has no vote. Only when none of it
-           matched -- the product would score 0 and never be seen -- do the
-           bot's words put it on the page, below everything that matched
-           honestly. That is the job it was given: find the shopper who typed
-           "that bug stuff", never re-order the shop. */
-        if (score === 0 && Array.isArray(prod.autoKeywords)) {
-          score += scoreTextMatch(prod.autoKeywords.join(" "), queryTokens, expandedTokens, {
-            direct: 2,
-            synonym: 1
-          });
-        }
+      /* RECALL ONLY, AND ONLY WHEN NOTHING THE OWNER WROTE MATCHED.
+         The enrichment bot's keywords used to be appended into `keywords`
+         and scored 20 -- the same as a word the owner typed -- and its first
+         successful run re-ranked eleven curated searches: "woodsy" put the
+         deodorant above the frankincense salve, "pride gift" put a body
+         butter above the Pride bundle. Scoring them low was not enough on
+         its own; at any weight above zero they still decide the ties, and
+         "goth" tipped from the tank top to the keychain on 2 points.
+         So they are not a ranking signal at all. Everything above this line
+         is the owner's: name, keywords, concerns, tags, scent, ingredients,
+         blurb, category. If any of it matched, this product is already
+         ranked by her words and the bot has no vote. Only when none of it
+         matched -- the product would score 0 and never be seen -- do the
+         bot's words put it on the page, below everything that matched
+         honestly. That is the job it was given: find the shopper who typed
+         "that bug stuff", never re-order the shop. */
+      if (score === 0 && Array.isArray(prod.autoKeywords)) {
+        score += scoreTextMatch(prod.autoKeywords.join(" "), queryTokens, expandedTokens, {
+          direct: 2,
+          synonym: 1
+        });
+      }
 
-        // "coming soon" / "preorder" / "waitlist" intent: the flag is a boolean, not text,
-        // so give upcoming products a direct hit when the query is about what's next.
-        if (prod.comingSoon && expandedTokens.indexOf("soon") !== -1) {
-          score += 20;
-        }
+      // "coming soon" / "preorder" / "waitlist" intent: the flag is a boolean, not text,
+      // so give upcoming products a direct hit when the query is about what's next.
+      if (prod.comingSoon && expandedTokens.indexOf("soon") !== -1) {
+        score += 20;
+      }
 
-        if (prod.outOfStock || prod.inStock === false || prod.stock === 0) {
-          score = score * 0.7;
-        }
+      if (prod.outOfStock || prod.inStock === false || prod.stock === 0) {
+        score = score * 0.7;
+      }
 
-        return { item: prod, score: score };
-      })
+      return { item: prod, score: score };
+    });
+
+    /* Bounded typo-tolerant fallback (Damerau-Levenshtein). Runs STRICTLY
+       AFTER medicalQueryRoute() has already stripped medical terms, and ONLY
+       when exact/substring/synonym scoring produced zero product matches for
+       tokens of length >= 4 (so curated exact rankings NEVER shift). */
+    var hasExactProductHit = productEntries.some(function (entry) {
+      return entry.score > 0;
+    });
+    if (!hasExactProductHit && queryTokens.length) {
+      var medicalSet = new Set(
+        medicalQueryTerms().map(function (t) {
+          return String(t || "").toLowerCase();
+        })
+      );
+      var fuzzyQueryTokens = queryTokens
+        .filter(function (tok) {
+          return tok.length >= 4 && tok.length <= 24;
+        })
+        .slice(0, 8);
+      if (fuzzyQueryTokens.length) {
+        productEntries.forEach(function (entry) {
+          var prod = entry.item;
+          var candidateFields = [
+            { text: prod.name || "", weight: 1.8 },
+            { text: Array.isArray(prod.keywords) ? prod.keywords.join(" ") : "", weight: 1.4 },
+            { text: prod.scent || "", weight: 1.2 },
+            { text: (prod.category || "") + " " + (prod.categoryLabel || ""), weight: 1.0 }
+          ];
+          var fScore = 0;
+          for (var fi = 0; fi < fuzzyQueryTokens.length; fi++) {
+            var qTok = fuzzyQueryTokens[fi];
+            var maxDist = qTok.length <= 6 ? 1 : 2;
+            for (var cf = 0; cf < candidateFields.length; cf++) {
+              var candTokens = tokenizeQuery(candidateFields[cf].text);
+              var matchedField = false;
+              for (var ct = 0; ct < candTokens.length; ct++) {
+                var cTok = candTokens[ct];
+                if (cTok.length < 4 || cTok.length > 24 || medicalSet.has(cTok)) continue;
+                var dist = damerauLevenshtein(qTok, cTok, maxDist);
+                if (dist <= maxDist) {
+                  fScore += candidateFields[cf].weight / dist;
+                  matchedField = true;
+                  break;
+                }
+              }
+              if (matchedField) break;
+            }
+          }
+          if (fScore > 0) {
+            if (prod.outOfStock || prod.inStock === false || prod.stock === 0) {
+              fScore = fScore * 0.7;
+            }
+            entry.score = fScore;
+          }
+        });
+      }
+    }
+
+    var scoredProducts = productEntries
       .filter(function (res) {
         return res.score > 0;
       })
@@ -11676,6 +12203,110 @@
     );
   }
 
+  var RECENT_SEARCHES_KEY = "yl-recent-searches";
+  var MAX_RECENT_SEARCHES = 5;
+
+  function getRecentSearches() {
+    try {
+      var raw = localStorage.getItem(RECENT_SEARCHES_KEY);
+      if (!raw) return [];
+      var parsed = JSON.parse(raw);
+      if (!Array.isArray(parsed)) return [];
+      return parsed
+        .filter(function (q) {
+          return typeof q === "string" && q.trim().length > 0;
+        })
+        .slice(0, MAX_RECENT_SEARCHES);
+    } catch {
+      return [];
+    }
+  }
+
+  function recordRecentSearch(rawQuery, results) {
+    var clean = String(rawQuery || "")
+      .trim()
+      .slice(0, 60);
+    if (!clean) return getRecentSearches();
+    if (results && (results.medical || results.totalCount <= 0)) return getRecentSearches();
+    if (!results && medicalQueryRoute(clean)) return getRecentSearches();
+    var existing = getRecentSearches();
+    var lower = clean.toLowerCase();
+    var next = [clean].concat(
+      existing.filter(function (q) {
+        return q.toLowerCase() !== lower;
+      })
+    );
+    next = next.slice(0, MAX_RECENT_SEARCHES);
+    try {
+      localStorage.setItem(RECENT_SEARCHES_KEY, JSON.stringify(next));
+    } catch {
+      /* storage unavailable */
+    }
+    return next;
+  }
+
+  function clearRecentSearches() {
+    try {
+      localStorage.removeItem(RECENT_SEARCHES_KEY);
+    } catch {
+      /* storage unavailable */
+    }
+  }
+
+  function renderRecentSearchesInto(chipsSection) {
+    if (!chipsSection) return;
+    var existingGroup =
+      typeof chipsSection.querySelector === "function"
+        ? chipsSection.querySelector(".search-recent-group")
+        : null;
+    var recent = getRecentSearches();
+    if (!recent.length) {
+      if (existingGroup && existingGroup.parentNode) {
+        existingGroup.parentNode.removeChild(existingGroup);
+      }
+      return;
+    }
+    if (!existingGroup) {
+      existingGroup = document.createElement("div");
+      existingGroup.className = "search-recent-group";
+      if (typeof chipsSection.insertBefore === "function" && chipsSection.firstChild) {
+        chipsSection.insertBefore(existingGroup, chipsSection.firstChild);
+      } else if (typeof chipsSection.appendChild === "function") {
+        chipsSection.appendChild(existingGroup);
+      }
+    }
+    existingGroup.innerHTML =
+      '<div class="search-recent-header">' +
+      '  <span class="search-recent-title">Recent Searches</span>' +
+      '  <button type="button" class="search-recent-clear" aria-label="Clear recent searches">Clear</button>' +
+      "</div>" +
+      '<div class="search-recent-chips" role="group" aria-label="Recent searches">' +
+      recent
+        .map(function (q) {
+          return (
+            '<button type="button" class="search-chip search-recent-chip" data-search-query="' +
+            escapeSearchHtml(q) +
+            '">' +
+            escapeSearchHtml(q) +
+            "</button>"
+          );
+        })
+        .join("") +
+      "</div>";
+  }
+
+  if (typeof window !== "undefined") {
+    window.YL_SEARCH = {
+      searchGlobal: searchGlobal,
+      medicalQueryRoute: medicalQueryRoute,
+      damerauLevenshtein: damerauLevenshtein,
+      ensureSearchIndexLoaded: ensureSearchIndexLoaded,
+      getRecentSearches: getRecentSearches,
+      recordRecentSearch: recordRecentSearch,
+      clearRecentSearches: clearRecentSearches
+    };
+  }
+
   function initGlobalSearchModal() {
     var modal = document.getElementById("global-search-modal");
     if (!modal) return;
@@ -11691,6 +12322,7 @@
     var debounceTimer = null;
     var selectedIndex = -1;
     var currentItems = [];
+    var lastSuccessfulSearch = null;
 
     function openModal(initialQuery) {
       lastFocusedElement = document.activeElement;
@@ -11707,11 +12339,19 @@
         btn.setAttribute("aria-expanded", "true");
       });
 
+      var indexMissingAtOpen = !(typeof window !== "undefined" && window.YL_SEARCH_INDEX);
+      ensureSearchIndexLoaded().then(function () {
+        if (indexMissingAtOpen && modal.hasAttribute("open") && input && input.value.trim()) {
+          triggerSearch(input.value);
+        }
+      });
+
       if (input) {
         if (typeof initialQuery === "string") {
           input.value = initialQuery;
           triggerSearch(initialQuery);
         } else if (!input.value) {
+          renderRecentSearchesInto(chipsSection);
           if (chipsSection) chipsSection.hidden = false;
           if (resultsList) resultsList.innerHTML = "";
           setResultsGridRole(false);
@@ -11781,8 +12421,10 @@
     function triggerSearch(query) {
       var trimmed = (query || "").trim();
       if (!trimmed) {
+        lastSuccessfulSearch = null;
         renderMedicalNote(resultsList, null, "globalSearchMedicalNote");
         setMedicalNoindex("search", false);
+        renderRecentSearchesInto(chipsSection);
         if (chipsSection) chipsSection.hidden = false;
         if (resultsList) resultsList.innerHTML = "";
         setResultsGridRole(false);
@@ -11809,6 +12451,8 @@
       var medical = results.medical;
       renderMedicalNote(resultsList, medical, "globalSearchMedicalNote");
       setMedicalNoindex("search", !!medical);
+      lastSuccessfulSearch =
+        !medical && results.totalCount > 0 ? { query: trimmed, results: results } : null;
 
       if (medical && !results.query) {
         /* Only medical words were typed. No rows, and no zero-result panel
@@ -12306,6 +12950,9 @@
          to navigate rather than sanitising into a broken URL. */
       var target = activeItemMeta ? safeLinkUrl(rootAbsLink(activeItemMeta.url)) : "";
       if (target) {
+        if (lastSuccessfulSearch) {
+          recordRecentSearch(lastSuccessfulSearch.query, lastSuccessfulSearch.results);
+        }
         closeModal();
         window.location.href = target;
       }
@@ -12320,6 +12967,14 @@
         return;
       }
 
+      var clearRecent = e.target.closest(".search-recent-clear");
+      if (clearRecent) {
+        e.preventDefault();
+        clearRecentSearches();
+        renderRecentSearchesInto(chipsSection);
+        return;
+      }
+
       // Quick chip clicks (inside modal or empty state)
       var chip = e.target.closest(".search-chip");
       if (chip) {
@@ -12327,6 +12982,9 @@
         if (input) {
           input.value = query;
           triggerSearch(query);
+          if (lastSuccessfulSearch) {
+            recordRecentSearch(lastSuccessfulSearch.query, lastSuccessfulSearch.results);
+          }
           input.focus();
         }
       }
@@ -12559,6 +13217,12 @@
     // Variant Picker and Add to Cart interactions
     if (resultsList) {
       resultsList.addEventListener("click", function (e) {
+        if (
+          lastSuccessfulSearch &&
+          e.target.closest(".search-item-main, .search-add-btn, .search-variant-chip")
+        ) {
+          recordRecentSearch(lastSuccessfulSearch.query, lastSuccessfulSearch.results);
+        }
         // 1. Variant Trigger Button click
         var variantTrigger = e.target.closest(".search-variant-trigger");
         if (variantTrigger) {
@@ -13668,6 +14332,18 @@
         mainAddBtn.setAttribute("data-item-custom1-value", val);
         mainAddBtn.setAttribute("data-item-price", basePrice.toFixed(2));
       }
+      document
+        .querySelectorAll(".pdp-details .yl-buy-now, .pdp-actions .yl-buy-now")
+        .forEach(function (buyBtn) {
+          buyBtn.setAttribute("data-item-custom1-value", val);
+          buyBtn.setAttribute("data-item-price", basePrice.toFixed(2));
+        });
+      var optImg = selectedOpt.getAttribute ? selectedOpt.getAttribute("data-image") : "";
+      if (optImg) {
+        var mainImgEl = document.getElementById("pdpMainImage");
+        if (mainImgEl) mainImgEl.src = optImg;
+      }
+      syncPdpVariantUrl(val);
     }
 
     if (stickySelect) {
@@ -13745,6 +14421,557 @@
     document.addEventListener("keyup", scheduleSync);
   }
 
+  /* ---------- PDP ?variant= deep-linking & URL sync ---------- */
+  function matchVariantOption(options, rawParam) {
+    if (!Array.isArray(options) || !rawParam || typeof rawParam !== "string") return null;
+    var target = rawParam.trim().toLowerCase();
+    if (!target) return null;
+    for (var i = 0; i < options.length; i++) {
+      var opt = options[i];
+      if (!opt || opt.disabled || opt.soldOut) continue;
+      var label =
+        typeof opt.value === "string"
+          ? opt.value
+          : typeof opt.label === "string"
+            ? opt.label
+            : typeof opt.getAttribute === "function"
+              ? opt.getAttribute("data-variant-value") || ""
+              : "";
+      if (label.trim().toLowerCase() === target) {
+        return opt;
+      }
+    }
+    return null;
+  }
+
+  function syncPdpVariantUrl(val) {
+    if (!val || typeof window === "undefined" || !window.history || !window.history.replaceState) {
+      return;
+    }
+    try {
+      var params = new URLSearchParams(window.location.search || "");
+      if (params.get("variant") === val) return;
+      params.set("variant", val);
+      var qs = params.toString();
+      var nextUrl = window.location.pathname + (qs ? "?" + qs : "") + (window.location.hash || "");
+      window.history.replaceState(window.history.state, "", nextUrl);
+    } catch {
+      /* ignore history restriction */
+    }
+  }
+
+  function initPdpVariantDeepLink() {
+    if (typeof document === "undefined" || typeof window === "undefined") return false;
+    var mainGroup = document.querySelector(".pdp-details .pdp-variant-group");
+    var mainSelect = document.querySelector(".pdp-details .variant-select");
+    var variantButtons = Array.prototype.slice.call(
+      document.querySelectorAll(".pdp-details [data-variant-value]")
+    );
+    var mainPrice =
+      document.querySelector(".pdp-details .pdp-price") ||
+      document.querySelector(".pdp-price-row .price");
+    var mainAddBtn =
+      document.getElementById("pdpAddToCart") ||
+      document.querySelector(".pdp-details .yl-add-item");
+    var variantCurrent = document.getElementById("pdpVariantCurrent");
+    var stickySelect = document.querySelector("#pdpStickyBar .pdp-sticky-variant-select");
+    var stickyAddBtn = document.querySelector("#pdpStickyBar .pdp-sticky-add-btn");
+    var stickyPrice = document.querySelector("#pdpStickyBar .pdp-sticky-price");
+
+    function applyChosenVariant(val, delta, basePrice, optImg, updateUrl) {
+      var newPrice = basePrice + delta;
+      var formattedPrice = formatMoney(newPrice);
+      if (variantCurrent) variantCurrent.textContent = ": " + val;
+      if (mainPrice) {
+        var priceVal = mainPrice.querySelector(".pdp-price-value");
+        if (priceVal) priceVal.textContent = formattedPrice.slice(1);
+        else mainPrice.textContent = formattedPrice;
+      }
+      if (stickyPrice) stickyPrice.textContent = formattedPrice;
+      if (stickySelect && stickySelect.value !== val) stickySelect.value = val;
+      if (mainAddBtn) {
+        mainAddBtn.setAttribute("data-item-custom1-value", val);
+        if (basePrice > 0) mainAddBtn.setAttribute("data-item-price", basePrice.toFixed(2));
+      }
+      if (stickyAddBtn) {
+        stickyAddBtn.setAttribute("data-item-custom1-value", val);
+        if (basePrice > 0) stickyAddBtn.setAttribute("data-item-price", basePrice.toFixed(2));
+      }
+      document
+        .querySelectorAll(".pdp-details .yl-buy-now, .pdp-actions .yl-buy-now")
+        .forEach(function (buyBtn) {
+          buyBtn.setAttribute("data-item-custom1-value", val);
+          if (basePrice > 0) buyBtn.setAttribute("data-item-price", basePrice.toFixed(2));
+        });
+      if (optImg) {
+        var mainImgEl = document.getElementById("pdpMainImage");
+        if (mainImgEl) mainImgEl.src = optImg;
+      }
+      if (updateUrl) syncPdpVariantUrl(val);
+    }
+
+    /* Even if a PDP lacks #pdpStickyBar, variant changes still update price, CTA, and ?variant=. */
+    if (!document.getElementById("pdpStickyBar")) {
+      if (mainGroup) {
+        mainGroup.addEventListener("change", function (e) {
+          var r = e.target;
+          if (!r || r.type !== "radio" || !r.checked) return;
+          var base = parseFloat(mainGroup.getAttribute("data-base-price")) || 0;
+          var delta = parseFloat(r.getAttribute("data-delta")) || 0;
+          applyChosenVariant(r.value, delta, base, r.getAttribute("data-image") || "", true);
+        });
+      }
+      if (mainSelect) {
+        mainSelect.addEventListener("change", function () {
+          var opt = mainSelect.options[mainSelect.selectedIndex];
+          if (!opt) return;
+          var base = parseFloat(mainSelect.getAttribute("data-base-price")) || 0;
+          var delta = parseFloat(opt.getAttribute("data-delta")) || 0;
+          applyChosenVariant(opt.value, delta, base, opt.getAttribute("data-image") || "", true);
+        });
+      }
+    }
+
+    var rawParam = "";
+    try {
+      rawParam = new URLSearchParams(window.location.search || "").get("variant") || "";
+    } catch {
+      rawParam = "";
+    }
+    if (!rawParam) return false;
+
+    if (mainGroup) {
+      var radios = Array.prototype.slice.call(mainGroup.querySelectorAll('input[type="radio"]'));
+      var matchedRadio = matchVariantOption(radios, rawParam);
+      if (matchedRadio) {
+        matchedRadio.checked = true;
+        var baseG = parseFloat(mainGroup.getAttribute("data-base-price")) || 0;
+        var deltaG = parseFloat(matchedRadio.getAttribute("data-delta")) || 0;
+        applyChosenVariant(
+          matchedRadio.value,
+          deltaG,
+          baseG,
+          matchedRadio.getAttribute("data-image") || "",
+          false
+        );
+        try {
+          matchedRadio.dispatchEvent(new Event("change", { bubbles: true }));
+        } catch {
+          /* ignore */
+        }
+        return true;
+      }
+    }
+
+    if (mainSelect && mainSelect.options) {
+      var opts = Array.prototype.slice.call(mainSelect.options);
+      var matchedOpt = matchVariantOption(opts, rawParam);
+      if (matchedOpt) {
+        mainSelect.value = matchedOpt.value;
+        var baseS = parseFloat(mainSelect.getAttribute("data-base-price")) || 0;
+        var deltaS = parseFloat(matchedOpt.getAttribute("data-delta")) || 0;
+        applyChosenVariant(
+          matchedOpt.value,
+          deltaS,
+          baseS,
+          matchedOpt.getAttribute("data-image") || "",
+          false
+        );
+        try {
+          mainSelect.dispatchEvent(new Event("change", { bubbles: true }));
+        } catch {
+          /* ignore */
+        }
+        return true;
+      }
+    }
+
+    if (variantButtons.length) {
+      var matchedBtn = matchVariantOption(variantButtons, rawParam);
+      if (matchedBtn && typeof matchedBtn.click === "function") {
+        matchedBtn.click();
+        return true;
+      }
+    }
+
+    return false;
+  }
+
+  /* ---------- Product Comparison Tray & Modal (Shop & PDP) ---------- */
+  var COMPARE_STORAGE_KEY = "yl-compare";
+  var COMPARE_MAX = 3;
+
+  function getCompareIds() {
+    try {
+      var raw =
+        typeof sessionStorage !== "undefined" ? sessionStorage.getItem(COMPARE_STORAGE_KEY) : null;
+      if (!raw) return [];
+      var parsed = JSON.parse(raw);
+      if (!Array.isArray(parsed)) return [];
+      var unique = [];
+      parsed.forEach(function (id) {
+        if (typeof id === "string" && id.trim() && unique.indexOf(id.trim()) === -1) {
+          unique.push(id.trim());
+        }
+      });
+      return unique.slice(0, COMPARE_MAX);
+    } catch {
+      return [];
+    }
+  }
+
+  function saveCompareIds(ids) {
+    var clean = Array.isArray(ids) ? ids.slice(0, COMPARE_MAX) : [];
+    try {
+      if (typeof sessionStorage !== "undefined") {
+        if (clean.length) sessionStorage.setItem(COMPARE_STORAGE_KEY, JSON.stringify(clean));
+        else sessionStorage.removeItem(COMPARE_STORAGE_KEY);
+      }
+    } catch {
+      /* sessionStorage unavailable */
+    }
+    return clean;
+  }
+
+  function isInCompare(id) {
+    return getCompareIds().indexOf(id) !== -1;
+  }
+
+  function toggleCompareId(id) {
+    var cleanId = String(id || "").trim();
+    if (!cleanId) return { ids: getCompareIds(), added: false, full: false };
+    var ids = getCompareIds();
+    var idx = ids.indexOf(cleanId);
+    if (idx !== -1) {
+      ids.splice(idx, 1);
+      saveCompareIds(ids);
+      return { ids: ids, added: false, full: false };
+    }
+    if (ids.length >= COMPARE_MAX) {
+      return { ids: ids, added: false, full: true };
+    }
+    ids.push(cleanId);
+    saveCompareIds(ids);
+    return { ids: ids, added: true, full: false };
+  }
+
+  function clearCompareIds() {
+    saveCompareIds([]);
+  }
+
+  function renderCompareTableHtml(products) {
+    var list = (Array.isArray(products) ? products : []).filter(Boolean).slice(0, COMPARE_MAX);
+    if (!list.length) return "<p>Select at least 2 products to compare.</p>";
+
+    function row(label, cellFn) {
+      return (
+        '<tr><th scope="row">' +
+        attrEsc(label) +
+        "</th>" +
+        list
+          .map(function (p) {
+            return "<td>" + cellFn(p) + "</td>";
+          })
+          .join("") +
+        "</tr>"
+      );
+    }
+
+    var headerCols = list
+      .map(function (p) {
+        var href = rootAbsLink("products/" + p.id + ".html");
+        return (
+          '<th scope="col">' +
+          '  <div class="yl-compare-col-head">' +
+          '    <a href="' +
+          attrEsc(href) +
+          '"><img src="' +
+          attrEsc(rootAbsImage(p.image || "")) +
+          '" alt="' +
+          attrEsc(p.name) +
+          '" width="80" height="80" loading="lazy"></a>' +
+          '    <a class="yl-compare-prod-name" href="' +
+          attrEsc(href) +
+          '">' +
+          attrEsc(p.name) +
+          "</a>" +
+          '    <button type="button" class="yl-compare-remove-btn" data-compare-remove="' +
+          attrEsc(p.id) +
+          '" aria-label="Remove ' +
+          attrEsc(p.name) +
+          ' from comparison">Remove</button>' +
+          "  </div>" +
+          "</th>"
+        );
+      })
+      .join("");
+
+    var bodyRows =
+      row("Price", function (p) {
+        return priceHTML(p);
+      }) +
+      row("Size / Variants", function (p) {
+        if (p.variants && Array.isArray(p.variants.options) && p.variants.options.length) {
+          return attrEsc(
+            p.variants.options
+              .map(function (o) {
+                return o.label + (o.soldOut ? " (Sold out)" : "");
+              })
+              .join(", ")
+          );
+        }
+        return "Standard";
+      }) +
+      row("Scent Profile", function (p) {
+        if (
+          p.scentProfile &&
+          p.scentProfile.intensity &&
+          p.scentProfile.intensity !== "Unscented"
+        ) {
+          var notes = [p.scentProfile.top, p.scentProfile.heart, p.scentProfile.base]
+            .filter(function (n) {
+              return n && n !== "None";
+            })
+            .join(" · ");
+          return (
+            "<strong>" +
+            attrEsc(p.scent || p.scentProfile.intensity) +
+            "</strong>" +
+            (notes ? '<div class="yl-compare-notes">' + attrEsc(notes) + "</div>" : "")
+          );
+        }
+        return attrEsc(p.scent || "Unscented / N/A");
+      }) +
+      row("Key Botanicals & Ingredients", function (p) {
+        if (Array.isArray(p.ingredients) && p.ingredients.length) {
+          return attrEsc(p.ingredients.slice(0, 6).join(", "));
+        }
+        return "See product page";
+      }) +
+      row("Rating", function (p) {
+        if (p.rating && p.rating.count > 0) {
+          return (
+            '<span class="stars" aria-hidden="true">★</span> ' +
+            Number(p.rating.value).toFixed(1) +
+            " (" +
+            p.rating.count +
+            " " +
+            (p.rating.count === 1 ? "review" : "reviews") +
+            ")"
+          );
+        }
+        return "—";
+      }) +
+      row("Action", function (p) {
+        var href = rootAbsLink("products/" + p.id + ".html");
+        var hasVariants =
+          p.variants && Array.isArray(p.variants.options) && p.variants.options.length > 0;
+        var buyable = !p.comingSoon && p.inStock !== false && p.stock !== 0;
+        if (buyable && !hasVariants && p.id !== "yallternative-gift-card") {
+          return (
+            '<div class="yl-compare-actions">' +
+            '<button type="button" class="btn btn-primary btn-sm yl-add-item" data-item-id="' +
+            attrEsc(p.id) +
+            '" data-item-name="' +
+            attrEsc(p.name) +
+            '" data-item-price="' +
+            (Number(p.price) || 0).toFixed(2) +
+            '" data-item-image="' +
+            attrEsc(rootAbsImage(p.image || "")) +
+            '" data-item-categories="' +
+            attrEsc(p.category || "") +
+            '">Add to Cart</button>' +
+            '<a class="btn btn-outline btn-sm" href="' +
+            attrEsc(href) +
+            '">View</a></div>'
+          );
+        }
+        return '<a class="btn btn-outline btn-sm" href="' + attrEsc(href) + '">View Product</a>';
+      });
+
+    return (
+      '<div class="yl-compare-table-wrap">' +
+      '<table class="yl-compare-table">' +
+      '<thead><tr><th scope="col"><span class="sr-only">Feature</span></th>' +
+      headerCols +
+      "</tr></thead>" +
+      "<tbody>" +
+      bodyRows +
+      "</tbody>" +
+      "</table>" +
+      "</div>"
+    );
+  }
+
+  function initProductCompare() {
+    if (typeof document === "undefined" || !document.body) return;
+    var compareBar = null;
+    var compareModal = null;
+
+    function resolveCompareProducts() {
+      var pMap = getProductMap();
+      return getCompareIds()
+        .map(function (id) {
+          return pMap ? pMap.get(id) : null;
+        })
+        .filter(Boolean);
+    }
+
+    function syncCompareButtons() {
+      var ids = getCompareIds();
+      document.querySelectorAll(".card-compare-btn").forEach(function (btn) {
+        var id = btn.getAttribute("data-compare-id") || btn.getAttribute("data-id");
+        var active = ids.indexOf(id) !== -1;
+        btn.classList.toggle("is-comparing", active);
+        btn.setAttribute("aria-pressed", active ? "true" : "false");
+        var span = btn.querySelector("span");
+        if (span) span.textContent = active ? "Comparing" : "Compare";
+      });
+    }
+
+    function ensureCompareBar() {
+      if (compareBar) return compareBar;
+      compareBar = document.createElement("div");
+      compareBar.className = "yl-compare-bar";
+      compareBar.id = "ylCompareBar";
+      compareBar.setAttribute("role", "region");
+      compareBar.setAttribute("aria-label", "Product comparison tray");
+      compareBar.hidden = true;
+      document.body.appendChild(compareBar);
+
+      compareBar.addEventListener("click", function (e) {
+        if (e.target.closest(".yl-compare-open-btn")) {
+          openCompareModal();
+          return;
+        }
+        if (e.target.closest(".yl-compare-clear-btn")) {
+          clearCompareIds();
+          syncCompareUI();
+        }
+      });
+      return compareBar;
+    }
+
+    function ensureCompareModal() {
+      if (compareModal) return compareModal;
+      compareModal = document.createElement("dialog");
+      compareModal.className = "yl-compare-modal";
+      compareModal.id = "ylCompareModal";
+      compareModal.setAttribute("aria-labelledby", "ylCompareModalTitle");
+      compareModal.setAttribute("closedby", "any");
+      compareModal.innerHTML =
+        '<div class="yl-compare-modal-inner">' +
+        '  <div class="yl-compare-modal-head">' +
+        '    <h2 id="ylCompareModalTitle">Compare Products</h2>' +
+        '    <button type="button" class="modal-close yl-compare-close-btn" aria-label="Close comparison">&times;</button>' +
+        "  </div>" +
+        '  <div class="yl-compare-modal-body" id="ylCompareModalBody"></div>' +
+        "</div>";
+      document.body.appendChild(compareModal);
+
+      compareModal.addEventListener("click", function (e) {
+        if (e.target === compareModal || e.target.closest(".yl-compare-close-btn")) {
+          if (typeof compareModal.close === "function") compareModal.close();
+          else compareModal.removeAttribute("open");
+          return;
+        }
+        var removeBtn = e.target.closest("[data-compare-remove]");
+        if (removeBtn) {
+          toggleCompareId(removeBtn.getAttribute("data-compare-remove"));
+          syncCompareUI();
+          var remaining = resolveCompareProducts();
+          if (remaining.length < 2) {
+            if (typeof compareModal.close === "function") compareModal.close();
+            else compareModal.removeAttribute("open");
+          } else {
+            var body = compareModal.querySelector("#ylCompareModalBody");
+            if (body) body.innerHTML = renderCompareTableHtml(remaining);
+          }
+        }
+      });
+      return compareModal;
+    }
+
+    function openCompareModal() {
+      var products = resolveCompareProducts();
+      if (products.length < 2) return;
+      var modal = ensureCompareModal();
+      var body = modal.querySelector("#ylCompareModalBody");
+      if (body) body.innerHTML = renderCompareTableHtml(products);
+      if (typeof modal.showModal === "function") modal.showModal();
+      else modal.setAttribute("open", "");
+    }
+
+    function syncCompareUI() {
+      syncCompareButtons();
+      var ids = getCompareIds();
+      if (ids.length < 2) {
+        if (compareBar) compareBar.hidden = true;
+        return;
+      }
+      var bar = ensureCompareBar();
+      bar.hidden = false;
+      bar.innerHTML =
+        '<span class="yl-compare-bar-summary">Compare (' +
+        ids.length +
+        "/" +
+        COMPARE_MAX +
+        ")</span>" +
+        '<div class="yl-compare-bar-actions">' +
+        '  <button type="button" class="btn btn-primary btn-sm yl-compare-open-btn">Compare (' +
+        ids.length +
+        "/" +
+        COMPARE_MAX +
+        ")</button>" +
+        '  <button type="button" class="btn btn-outline btn-sm yl-compare-clear-btn">Clear</button>' +
+        "</div>";
+    }
+
+    document.addEventListener("click", function (e) {
+      var btn = e.target && e.target.closest ? e.target.closest(".card-compare-btn") : null;
+      if (!btn) return;
+      e.preventDefault();
+      e.stopPropagation();
+      var id = btn.getAttribute("data-compare-id") || btn.getAttribute("data-id");
+      if (!id) return;
+      toggleCompareId(id);
+      syncCompareUI();
+    });
+
+    syncCompareUI();
+  }
+
+  /* ---------- Shared-Element View Transition Trigger ---------- */
+  var activeTransitionImg = null;
+
+  function initViewTransitionTrigger() {
+    if (typeof document === "undefined") return;
+    document.addEventListener("click", function (e) {
+      var link =
+        e.target && e.target.closest ? e.target.closest(".card-title-link, .card-media a") : null;
+      if (!link) return;
+      var card = typeof link.closest === "function" ? link.closest(".card") : null;
+      var cardImg =
+        card && typeof card.querySelector === "function"
+          ? card.querySelector(".card-media img")
+          : null;
+      if (!cardImg || !cardImg.style) return;
+      if (activeTransitionImg && activeTransitionImg !== cardImg && activeTransitionImg.style) {
+        activeTransitionImg.style.viewTransitionName = "";
+      }
+      cardImg.style.viewTransitionName = "yl-product-hero";
+      activeTransitionImg = cardImg;
+    });
+    if (typeof window !== "undefined" && typeof window.addEventListener === "function") {
+      window.addEventListener("pageshow", function () {
+        if (activeTransitionImg && activeTransitionImg.style) {
+          activeTransitionImg.style.viewTransitionName = "";
+          activeTransitionImg = null;
+        }
+      });
+    }
+  }
+
   /* ---------- Product page: quantity, gallery, dispatch promise ---------- */
   function initPdpPage() {
     /* The PDP heart is static markup (aria-pressed="false"); reflect the
@@ -13767,6 +14994,11 @@
       var q = clampQty(n);
       if (qtyInput) qtyInput.value = String(q);
       if (addBtn) addBtn.setAttribute("data-item-quantity", String(q));
+      document
+        .querySelectorAll(".pdp-details .yl-buy-now, .pdp-actions .yl-buy-now")
+        .forEach(function (buyBtn) {
+          buyBtn.setAttribute("data-item-quantity", String(q));
+        });
     }
     if (qtyInput) {
       qtyInput.addEventListener("change", function () {
@@ -13912,6 +15144,9 @@
   initRecentlyViewed();
   initPdpRitualSection();
   initPdpStickyBar();
+  initPdpVariantDeepLink();
+  initProductCompare();
+  initViewTransitionTrigger();
   initLiveChatPlacement();
   initHoverPrefetch();
 
@@ -14074,8 +15309,24 @@
       medicalNoteHtml: medicalNoteHtml,
       MEDICAL_NOTE_LEDE: MEDICAL_NOTE_LEDE,
       tokenizeQuery: tokenizeQuery,
+      normalizeSearchDiacritics: normalizeSearchDiacritics,
+      damerauLevenshtein: damerauLevenshtein,
+      SPANISH_SEARCH_ALIASES: SPANISH_SEARCH_ALIASES,
+      ensureSearchIndexLoaded: ensureSearchIndexLoaded,
+      getRecentSearches: getRecentSearches,
+      recordRecentSearch: recordRecentSearch,
+      clearRecentSearches: clearRecentSearches,
       expandTokensWithSynonyms: expandTokensWithSynonyms,
       getSearchIndex: getSearchIndex,
+      matchVariantOption: matchVariantOption,
+      syncPdpVariantUrl: syncPdpVariantUrl,
+      initPdpVariantDeepLink: initPdpVariantDeepLink,
+      sanitizeOrderRef: sanitizeOrderRef,
+      prefillContactOrderRef: prefillContactOrderRef,
+      getCompareIds: getCompareIds,
+      toggleCompareId: toggleCompareId,
+      clearCompareIds: clearCompareIds,
+      renderCompareTableHtml: renderCompareTableHtml,
       formatVariantChipLabel: formatVariantChipLabel,
       renderVariantChipsHtml: renderVariantChipsHtml,
       renderNoResultsHtml: renderNoResultsHtml,

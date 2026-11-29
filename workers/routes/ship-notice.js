@@ -73,6 +73,10 @@ export function isShippedStatus(value) {
   );
 }
 
+/** Fallback opening line when `site.automations.shipNoticeIntro` is unset. */
+export const DEFAULT_SHIP_NOTICE_INTRO =
+  "Packed by hand, taped up, and handed over to the carrier. Your order has left Landrum, SC and is officially somebody else's problem for a few days.";
+
 /**
  * The buyer's shipping email.
  *
@@ -81,8 +85,9 @@ export function isShippedStatus(value) {
  * `?session_id=` to prefill its lookup form, so the link lands on a page that
  * is one click from answering "where is it".
  */
-export function shipNoticeEmail(reference, trackingUrl, siteOrigin) {
+export function shipNoticeEmail(reference, trackingUrl, siteOrigin, intro) {
   const statusUrl = `${siteOrigin}/order-status.html?session_id=${encodeURIComponent(reference)}`;
+  const lead = (typeof intro === "string" && intro.trim()) || DEFAULT_SHIP_NOTICE_INTRO;
   const track = trackingUrl
     ? renderEmailButton(trackingUrl, "Track this shipment")
     : emailP(
@@ -91,9 +96,7 @@ export function shipNoticeEmail(reference, trackingUrl, siteOrigin) {
       );
 
   const bodyHtml =
-    emailP(
-      "Packed by hand, taped up, and handed over to the carrier. Your order has left Landrum, SC and is officially somebody else&#39;s problem for a few days."
-    ) +
+    emailP(escapeHtml(lead)) +
     track +
     emailP(
       `Your reference is <strong>${escapeHtml(reference)}</strong>. You can check where it stands any time on ${emailLink(statusUrl, "order status")}.`,
@@ -112,8 +115,7 @@ export function shipNoticeEmail(reference, trackingUrl, siteOrigin) {
 
   const text =
     "It's on its way.\n\n" +
-    "Packed by hand, taped up, and handed over to the carrier. Your order has left Landrum, SC " +
-    "and is officially somebody else's problem for a few days.\n\n" +
+    `${lead}\n\n` +
     (trackingUrl
       ? `Track this shipment: ${trackingUrl}\n\n`
       : "No tracking link on this one yet. If it has not turned up in a few days, hit reply and " +
@@ -182,7 +184,10 @@ export async function emailShipNotice(intent, env, ctx, now = Date.now()) {
 
   const trackingUrl = safeUrl(metadata.tracking_url);
   const siteOrigin = env.SITE_ORIGIN || "https://yallternativeliving.com";
-  const body = shipNoticeEmail(session.id, trackingUrl, siteOrigin);
+  const site = await loadSiteSettings(env, ctx).catch(() => ({}));
+  const automations =
+    (site && site.automations && typeof site.automations === "object" && site.automations) || {};
+  const body = shipNoticeEmail(session.id, trackingUrl, siteOrigin, automations.shipNoticeIntro);
 
   const delivery = await sendEmail(
     env,
@@ -211,13 +216,7 @@ export async function emailShipNotice(intent, env, ctx, now = Date.now()) {
      assumed dates, which is not worth replaying a delivered notice for. */
   let reanchored = null;
   try {
-    reanchored = await reanchorOrderSequence(
-      db,
-      session.id,
-      now,
-      now,
-      await loadSiteSettings(env, ctx)
-    );
+    reanchored = await reanchorOrderSequence(db, session.id, now, now, site);
   } catch (err) {
     console.warn("ship-notice: could not re-anchor the sequence:", err && err.message);
   }

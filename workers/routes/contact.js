@@ -27,6 +27,7 @@ import { ClientError, clientIp, escapeHtml, json, stripControlChars } from "./ht
 import { checkRateLimit } from "../state/rate-limit.js";
 import { hashEmail } from "../state/retention.js";
 import { sendEmail } from "./gift-cards.js";
+import { TURNSTILE_ACTIONS, verifyTurnstileToken } from "./turnstile.js";
 import {
   CANONICAL_HELLO_EMAIL,
   CANONICAL_SHOP_EMAIL,
@@ -393,28 +394,15 @@ async function handleSubmission(kind, request, env, origin) {
     if (!byRecipient.success) return tooMany();
   }
 
-  // Optional Turnstile verification if TURNSTILE_SECRET_KEY is ever enabled.
-  if (env.TURNSTILE_SECRET_KEY) {
-    try {
-      const verify = await fetch("https://challenges.cloudflare.com/turnstile/v0/siteverify", {
-        method: "POST",
-        headers: { "Content-Type": "application/x-www-form-urlencoded" },
-        body: new URLSearchParams({
-          secret: env.TURNSTILE_SECRET_KEY,
-          response: turnstileToken || "",
-          remoteip: clientIp(request)
-        })
-      });
-      const outcome = await verify.json();
-      if (!outcome || !outcome.success) {
-        return done(
-          { ok: false, sent: false, error: "Bot check failed. Please try again or email us at " },
-          400,
-          "error"
-        );
-      }
-    } catch (err) {
-      console.error("contact route: Turnstile verification failed:", err && err.message);
+  // Canonical Turnstile verification when TURNSTILE_SECRET_KEY is bound.
+  const turnstileCheck = await verifyTurnstileToken({
+    request,
+    env,
+    token: turnstileToken,
+    expectedAction: kind === "review" ? TURNSTILE_ACTIONS.REVIEW : TURNSTILE_ACTIONS.CONTACT
+  });
+  if (!turnstileCheck.ok) {
+    if (turnstileCheck.reason === "unavailable") {
       return done(
         {
           ok: false,
@@ -425,6 +413,11 @@ async function handleSubmission(kind, request, env, origin) {
         "error"
       );
     }
+    return done(
+      { ok: false, sent: false, error: "Bot check failed. Please try again or email us at " },
+      400,
+      "error"
+    );
   }
 
   const notification = buildNotificationEmail(kind, {

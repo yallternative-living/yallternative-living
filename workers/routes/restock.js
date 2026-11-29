@@ -47,6 +47,7 @@ import { json, readJson, clientIp, escapeHtml, stripControlChars } from "./http.
 import { checkRateLimit } from "../state/rate-limit.js";
 import { loadProductIndex, loadSiteSettings } from "../state/site-data.js";
 import { fromAddress, sendEmail } from "./gift-cards.js";
+import { TURNSTILE_ACTIONS, verifyTurnstileToken } from "./turnstile.js";
 import {
   CANONICAL_SHOP_EMAIL,
   emailP,
@@ -266,6 +267,28 @@ export async function handleRestock(request, env, origin) {
     return json(
       { error: "Too many requests. Please wait a minute and try again." },
       429,
+      origin,
+      env
+    );
+  }
+
+  const turnstileToken =
+    typeof body["cf-turnstile-response"] === "string" ? body["cf-turnstile-response"].trim() : "";
+  const turnstileCheck = await verifyTurnstileToken({
+    request,
+    env,
+    token: turnstileToken,
+    expectedAction: TURNSTILE_ACTIONS.RESTOCK_ALERT
+  });
+  if (!turnstileCheck.ok) {
+    return json(
+      {
+        error:
+          turnstileCheck.reason === "unavailable"
+            ? "Verification is temporarily unavailable. Please try again shortly."
+            : "Bot check failed. Please try again."
+      },
+      turnstileCheck.reason === "unavailable" ? 503 : 403,
       origin,
       env
     );

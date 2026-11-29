@@ -143,6 +143,93 @@ export async function recordOrderRow(db, args, now = Date.now()) {
 }
 
 /**
+ * Looks up a stored order row by Stripe PaymentIntent id (used by dispute
+ * webhooks to include the session id and tracking link in owner alerts and to
+ * restore the prior fulfillment status when a dispute is won).
+ *
+ * @param {object} db D1 binding
+ * @param {string} paymentIntent Stripe PaymentIntent id (`pi_...`)
+ * @returns {Promise<object|null>}
+ */
+export async function findOrderByPaymentIntent(db, paymentIntent) {
+  const intent = text(paymentIntent, 255).trim();
+  if (!db || !intent) return null;
+  return db
+    .prepare(
+      `SELECT session_id, payment_intent, email_hash, created, amount_total, currency, status, tracking_url, updated_at
+         FROM orders
+        WHERE payment_intent = ?
+        LIMIT 1`
+    )
+    .bind(intent)
+    .first();
+}
+
+/**
+ * Updates an order's status by Stripe PaymentIntent id (e.g. `disputed`,
+ * `disputed_lost`, or restoring `shipped`/`paid` when a dispute is won).
+ * Conditional on the status actually changing so redelivered webhooks spend no
+ * redundant write.
+ *
+ * @param {object} db D1 binding
+ * @param {string} paymentIntent Stripe PaymentIntent id (`pi_...`)
+ * @param {string} status new status word (lowercased, max 40 chars)
+ * @param {number} [now]
+ * @returns {Promise<boolean>} true when a row changed
+ */
+export async function markOrderStatusByPaymentIntent(db, paymentIntent, status, now = Date.now()) {
+  const intent = text(paymentIntent, 255).trim();
+  const nextStatus = text(status, 40).trim().toLowerCase();
+  if (!db || !intent || !nextStatus) return false;
+  const res = await db
+    .prepare(
+      `UPDATE orders SET status = ?, updated_at = ?
+        WHERE payment_intent = ? AND status IS NOT ?`
+    )
+    .bind(nextStatus, now, intent, nextStatus)
+    .run();
+  return (res && res.meta && res.meta.changes) >= 1;
+}
+
+/** Retention email kinds cancelled automatically when an order is disputed. */
+const DISPUTE_CANCEL_EMAIL_KINDS = [
+  "usage-guide",
+  "review-request",
+  "usage_guide",
+  "review_ask",
+  "replenishment"
+];
+
+/**
+ * Marks any pending, unsent post-purchase retention emails for a disputed order
+ * as `skipped` so we never email a "how are you loving it?" review ask or
+ * usage/replenishment note to a customer with an open chargeback.
+ *
+ * @param {object} db D1 binding
+ * @param {string} sessionId Stripe Checkout Session id (`cs_...`)
+ * @param {number} [now]
+ * @returns {Promise<number>} count of pending queue rows cancelled
+ */
+export async function cancelPendingOrderEmails(db, sessionId, now = Date.now()) {
+  const sid = text(sessionId, 255).trim();
+  if (!db || !sid) return 0;
+  const exactIds = DISPUTE_CANCEL_EMAIL_KINDS.map((kind) => `${kind}:${sid}`);
+  const kindMarks = DISPUTE_CANCEL_EMAIL_KINDS.map(() => "?").join(", ");
+  const idMarks = exactIds.map(() => "?").join(", ");
+  const res = await db
+    .prepare(
+      `UPDATE email_queue
+          SET status = 'skipped', sent_at = ?
+        WHERE status = 'pending'
+          AND kind IN (${kindMarks})
+          AND (id IN (${idMarks}) OR (json_valid(payload) AND json_extract(payload, '$.orderId') = ?))`
+    )
+    .bind(now, ...DISPUTE_CANCEL_EMAIL_KINDS, ...exactIds, sid)
+    .run();
+  return Number((res && res.meta && res.meta.changes) || 0);
+}
+
+/**
  * A full refund, as the customer's page should show it. Keyed on the
  * PaymentIntent the charge carries, like the ship-notice merge; a partial
  * refund changes nothing here (the amount on the row is what was paid).
@@ -165,9 +252,9 @@ export async function markRefunded(db, paymentIntent, now = Date.now()) {
 /**
  * Folds the owner's fulfilment edit into the row, keyed on the PaymentIntent
  * the edit was made on. Costs a write only when something changed, so the
- * hourly sweep's repeat visits to the same parcel are free. A refunded order
- * stays refunded: the sweep revisits every shipped intent for 45 days and
- * would otherwise flip it back to "shipped" within the hour.
+ * hourly sweep's repeat visits to the same parcel are free. A refunded or
+ * disputed order stays untouched: the sweep revisits every shipped intent for
+ * 45 days and would otherwise flip it back to "shipped" within the hour.
  *
  * @returns {Promise<boolean>} true when a row was updated
  */
@@ -181,7 +268,7 @@ export async function mergeShipment(db, args, now = Date.now()) {
     .prepare(
       `UPDATE orders SET status = ?, tracking_url = ?, updated_at = ?
         WHERE payment_intent = ?
-          AND status IS NOT 'refunded'
+          AND status NOT IN ('refunded', 'disputed', 'disputed_lost')
           AND (status IS NOT ? OR tracking_url IS NOT ?)`
     )
     .bind(status, trackingUrl, now, intent, status, trackingUrl)

@@ -260,15 +260,24 @@ function pointsLineText(pointsUrl) {
   return pointsUrl ? `Check your Alt-Points balance: ${pointsUrl}\n` : "";
 }
 
+/** Fallback intros when the matching `site.automations.*` CMS field is blank. */
+export const DEFAULT_USAGE_GUIDE_INTRO =
+  "Here's how to actually use the thing, before you just smell it and put it on a shelf. (We see you. We do it too.)";
+export const DEFAULT_REVIEW_REQUEST_INTRO =
+  'You\'ve had it a little while now, so: tell us the truth. Good, bad, or "it\'s fine, I guess." We can take it, and the next person reading the page genuinely needs to know.';
+export const DEFAULT_RECOVERY_INTRO =
+  "No judgment — checkout is a whole ordeal sometimes. Everything's still where you left it, and this link picks it right back up.";
+
 /**
  * Day 2-3: how to actually use the thing.
  *
  * The copy comes from `usageGuide` in products.json -- the same object the
  * product page renders -- so the email cannot drift from the label.
  */
-export function usageGuideEmail(products, siteOrigin, pointsUrl) {
+export function usageGuideEmail(products, siteOrigin, pointsUrl, intro) {
   const named = products.filter((p) => p && p.usageGuide);
   const lead = named[0] || products[0] || { name: "order", id: "" };
+  const customIntro = typeof intro === "string" ? intro.trim() : "";
   const sections = named
     .map((p) => {
       const g = p.usageGuide || {};
@@ -292,9 +301,7 @@ export function usageGuideEmail(products, siteOrigin, pointsUrl) {
     .join("");
 
   const bodyHtml =
-    emailP(
-      "Here&#39;s how to actually use the thing, before you just smell it and put it on a shelf. (We see you. We do it too.)"
-    ) +
+    emailP(escapeHtml(customIntro || DEFAULT_USAGE_GUIDE_INTRO)) +
     sections +
     renderEmailButton(`${siteOrigin}/faq.html`, "More answers") +
     pointsLine(pointsUrl) +
@@ -311,7 +318,7 @@ export function usageGuideEmail(products, siteOrigin, pointsUrl) {
 
   const text =
     `Your ${lead.name} made it.\n\n` +
-    "Here's how to actually use the thing:\n\n" +
+    `${customIntro || "Here's how to actually use the thing:"}\n\n` +
     named
       .map((p) => {
         const g = p.usageGuide || {};
@@ -336,16 +343,19 @@ export function usageGuideEmail(products, siteOrigin, pointsUrl) {
  * No incentive, conditional or otherwise -- see the file header. The link goes
  * straight to the product's own review block so nobody has to hunt for it.
  */
-export function reviewRequestEmail(product, siteOrigin) {
+export function reviewRequestEmail(product, siteOrigin, intro) {
   const name = (product && product.name) || "your order";
+  const customIntro = typeof intro === "string" ? intro.trim() : "";
   const url =
     product && product.id
       ? `${siteOrigin}/products/${product.id}.html#pdpReviews`
       : `${siteOrigin}/reviews.html`;
   const bodyHtml =
-    emailP(
-      "You&#39;ve had it a little while now, so: tell us the truth. Good, bad, or &ldquo;it&#39;s fine, I guess.&rdquo; We can take it, and the next person reading the page genuinely needs to know."
-    ) +
+    (customIntro
+      ? emailP(escapeHtml(customIntro))
+      : emailP(
+          "You&#39;ve had it a little while now, so: tell us the truth. Good, bad, or &ldquo;it&#39;s fine, I guess.&rdquo; We can take it, and the next person reading the page genuinely needs to know."
+        )) +
     renderEmailButton(url, "Leave a review") +
     emailP(
       "No code, no bribe, no strings — we just want the honest version. If something went wrong instead, hit reply and we&#39;ll make it right.",
@@ -358,19 +368,21 @@ export function reviewRequestEmail(product, siteOrigin) {
   });
   const text =
     `How's the ${name} treating you?\n\n` +
-    'Tell us the truth — good, bad, or "it\'s fine, I guess." We can take it, and the next ' +
-    "person reading the page needs to know.\n\n" +
+    `${
+      customIntro ||
+      'Tell us the truth — good, bad, or "it\'s fine, I guess." We can take it, and the next ' +
+        "person reading the page needs to know."
+    }\n\n` +
     `${url}\n\n` +
     "No code, no bribe, no strings. If something went wrong instead, hit reply and we'll make it right.";
   return { subject: `Quick one — how's the ${name} treating you?`, html, text };
 }
 
 /** Abandoned checkout: the Stripe-issued recovery URL, sent once. */
-export function recoveryEmail(recoveryUrl) {
+export function recoveryEmail(recoveryUrl, intro) {
+  const lead = (typeof intro === "string" && intro.trim()) || DEFAULT_RECOVERY_INTRO;
   const bodyHtml =
-    emailP(
-      "No judgment — checkout is a whole ordeal sometimes. Everything&#39;s still where you left it, and this link picks it right back up."
-    ) +
+    emailP(escapeHtml(lead)) +
     renderEmailButton(recoveryUrl, "Finish checking out") +
     emailP(
       "This link is good for 30 days. If you changed your mind, that&#39;s allowed too — nothing has been charged.",
@@ -383,23 +395,28 @@ export function recoveryEmail(recoveryUrl) {
   });
   const text =
     "You left something in your cart.\n\n" +
-    "No judgment — checkout is a whole ordeal sometimes. Everything's still where you left it:\n\n" +
+    `${lead}\n\n` +
     `${recoveryUrl}\n\n` +
     "Good for 30 days. Nothing has been charged.";
   return { subject: "You left something in your cart", html, text };
 }
 
 /** Birthday club: a single-use $5 code, on the day. */
-export function birthdayEmail(code, amountCents, siteOrigin) {
+export function birthdayEmail(code, amountCents, siteOrigin, intro) {
   const amount = (amountCents / 100).toFixed(2);
+  const customIntro = typeof intro === "string" ? intro.trim() : "";
   const bodyHtml =
-    emailP(
-      `Here&#39;s <strong>$${escapeHtml(amount)} off</strong>, because you told us when to celebrate you and we wrote it down.`
-    ) +
+    (customIntro
+      ? emailP(escapeHtml(customIntro))
+      : emailP(
+          `Here&#39;s <strong>$${escapeHtml(amount)} off</strong>, because you told us when to celebrate you and we wrote it down.`
+        )) +
     renderCodeWell({
       label: "Your birthday code",
       value: code,
-      subline: "One use, yours only, good for 30 days."
+      subline: customIntro
+        ? `$${amount} off — one use, yours only, good for 30 days.`
+        : "One use, yours only, good for 30 days."
     }) +
     renderEmailButton(`${siteOrigin}/shop.html`, "Go treat yourself") +
     emailP("Enter it at checkout in the box marked &ldquo;Add promotion code&rdquo;.", {
@@ -412,7 +429,9 @@ export function birthdayEmail(code, amountCents, siteOrigin) {
     bodyHtml
   });
   const text =
-    `Happy birthday, y'all.\n\nHere's $${amount} off: ${code}\n` +
+    `Happy birthday, y'all.\n\n` +
+    (customIntro ? `${customIntro}\n\n` : "") +
+    `Here's $${amount} off: ${code}\n` +
     `One use, yours only, good for 30 days. Enter it at checkout.\n\n${siteOrigin}/shop.html`;
   return { subject: `Happy birthday — here's $${amount} on us`, html, text };
 }
@@ -674,6 +693,9 @@ async function renderQueuedEmail(env, ctx, row, productIndex, site) {
     .filter(Boolean);
   const products = ids.map((id) => productIndex.get(id)).filter(Boolean);
 
+  const automations =
+    (site && site.automations && typeof site.automations === "object" && site.automations) || {};
+
   if (row.kind === "usage-guide") {
     // Savanna's switch, read here rather than at enqueue time so turning it off
     // stops the guides already queued behind it.
@@ -683,7 +705,8 @@ async function renderQueuedEmail(env, ctx, row, productIndex, site) {
     return usageGuideEmail(
       products,
       config.siteOrigin,
-      loyaltyOn ? await pointsUrlFor(config, row.email) : null
+      loyaltyOn ? await pointsUrlFor(config, row.email) : null,
+      automations.usageGuideIntro
     );
   }
   if (row.kind === "review-request") {
@@ -691,18 +714,19 @@ async function renderQueuedEmail(env, ctx, row, productIndex, site) {
     // an opinion about none of them.
     const subject = products.find((p) => p && p.id) || null;
     if (!subject) return null;
-    return reviewRequestEmail(subject, config.siteOrigin);
+    return reviewRequestEmail(subject, config.siteOrigin, automations.reviewRequestIntro);
   }
   if (row.kind === "recovery") {
     if (!payload.recoveryUrl || !/^https:\/\//.test(String(payload.recoveryUrl))) return null;
-    return recoveryEmail(String(payload.recoveryUrl));
+    return recoveryEmail(String(payload.recoveryUrl), automations.recoveryEmailIntro);
   }
   if (row.kind === "birthday") {
     if (!payload.code) return null;
     return birthdayEmail(
       String(payload.code),
       Number(payload.amountCents) || 500,
-      config.siteOrigin
+      config.siteOrigin,
+      automations.birthdayEmailIntro
     );
   }
   if (row.kind === "loyalty-reward") {

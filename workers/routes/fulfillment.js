@@ -83,6 +83,9 @@ import { stripePost } from "./stripe.js";
 import { emailsForHashes, mergeShipment, mergeShipmentBySession } from "../state/orders.js";
 import { SHIPPED_STATUSES } from "./ship-notice.js";
 import { safeUrl } from "../state/stripe-orders.js";
+import { ensureSchema } from "../state/migrations.js";
+import { loadProductIndex } from "../state/site-data.js";
+import { inventoryRows, syncFromCatalog, UNTRACKED_SEED } from "../state/inventory.js";
 
 /**
  * GitHub verifications per minute across BOTH admin routes together, all
@@ -168,8 +171,17 @@ const PAYMENT_INTENT_RE = /^pi_[A-Za-z0-9]{1,255}$/;
 /** Stripe Checkout Session ids, for $0 / gift-card-covered orders with no PaymentIntent. */
 const SESSION_ID_RE = /^cs_[A-Za-z0-9_]{1,255}$/;
 
-/** Cap one fulfillment list page so accumulated orders never exhaust Worker budgets. */
+/** Cap one unfulfilled list page (kept exported for compatibility). */
 export const MAX_UNFULFILLED_ORDERS = 100;
+
+/** Cap one admin orders list page across any scope. */
+export const MAX_FULFILLMENT_ORDERS = 200;
+
+/** Allowed `?scope=` filters for GET /api/fulfillment/orders and /api/unfulfilled-orders. */
+export const ORDER_SCOPES = ["unfulfilled", "all", "shipped", "refunded", "disputed"];
+
+/** Maximum owner-set on-hand count allowed via POST /api/fulfillment/inventory. */
+export const MAX_ADMIN_INVENTORY_ON_HAND = 10000;
 
 /** Matches the `tracking_url` column budget in state/orders.js and safeUrl(). */
 const TRACKING_URL_MAX = 500;
@@ -609,28 +621,55 @@ async function gate(request, env, origin) {
 }
 
 /**
- * GET /api/unfulfilled-orders
- * Returns a JSON array of all orders currently marked as 'processing'
- * in the D1 orders table, joined with their original emails.
+ * GET /api/fulfillment/orders (and legacy alias GET /api/unfulfilled-orders)
+ * Supports `?scope=unfulfilled|all|shipped|refunded|disputed` (default:
+ * `unfulfilled`), returning up to MAX_FULFILLMENT_ORDERS (200) matching rows
+ * from the D1 orders table sorted by `created DESC`, joined with emails.
  */
 export async function handleUnfulfilledOrders(request, env, origin) {
   const { refused, login } = await gate(request, env, origin);
   if (refused) return refused;
   if (!env.STATE_DB) return json({ error: "No database available" }, 503, origin, env);
 
+  let scope = "unfulfilled";
+  if (request && typeof request.url === "string" && request.url) {
+    try {
+      const rawScope = new URL(request.url).searchParams.get("scope");
+      if (rawScope !== null && rawScope.trim() !== "") {
+        scope = rawScope.trim().toLowerCase();
+      }
+    } catch {
+      // Synthetic/relative test URL: keep default scope.
+    }
+  }
+  if (!ORDER_SCOPES.includes(scope)) {
+    return json({ error: `scope must be one of: ${ORDER_SCOPES.join(", ")}.` }, 400, origin, env);
+  }
+
+  let whereClause = "";
+  if (scope === "unfulfilled") {
+    whereClause = "WHERE status = 'processing'";
+  } else if (scope === "shipped") {
+    whereClause = "WHERE status IN ('shipped', 'delivered', 'fulfilled')";
+  } else if (scope === "refunded") {
+    whereClause = "WHERE status = 'refunded'";
+  } else if (scope === "disputed") {
+    whereClause = "WHERE status IN ('disputed', 'disputed_lost')";
+  }
+
   const res = await env.STATE_DB.prepare(
-    `SELECT session_id, payment_intent, email_hash, created, amount_total, currency, status, line_items_json
+    `SELECT session_id, payment_intent, email_hash, created, amount_total, currency, status, line_items_json, tracking_url, updated_at
        FROM orders
-      WHERE status = 'processing'
-      ORDER BY created ASC
+      ${whereClause}
+      ORDER BY created DESC
       LIMIT ?`
   )
-    .bind(MAX_UNFULFILLED_ORDERS + 1)
+    .bind(MAX_FULFILLMENT_ORDERS + 1)
     .all();
 
   const rows = res && res.results ? res.results : [];
-  const truncated = rows.length > MAX_UNFULFILLED_ORDERS;
-  const orders = truncated ? rows.slice(0, MAX_UNFULFILLED_ORDERS) : rows;
+  const truncated = rows.length > MAX_FULFILLMENT_ORDERS;
+  const orders = truncated ? rows.slice(0, MAX_FULFILLMENT_ORDERS) : rows;
 
   // Resolve all distinct email hashes in one batched D1 query instead of N+1.
   const emailMap = await emailsForHashes(
@@ -645,9 +684,149 @@ export async function handleUnfulfilledOrders(request, env, origin) {
 
   // Customer emails just left the building: say to whom, in the Worker log.
   console.log(
-    `fulfillment: ${login || "(unknown login)"} listed ${orders.length} unfulfilled order(s)`
+    `fulfillment: ${login || "(unknown login)"} listed ${orders.length} ${scope} order(s)`
   );
-  return json({ orders, truncated }, 200, origin, env);
+  return json({ orders, truncated, scope }, 200, origin, env);
+}
+
+/**
+ * GET /api/fulfillment/inventory
+ * Returns live D1 inventory rows merged with catalog product names, protected
+ * by the same GitHub push-permission auth and rate limit as orders.
+ */
+export async function handleFulfillmentInventoryGet(request, env, origin, ctx) {
+  const { refused, login } = await gate(request, env, origin);
+  if (refused) return refused;
+  if (!env.STATE_DB) return json({ error: "No database available" }, 503, origin, env);
+
+  await ensureSchema(env.STATE_DB);
+  const index = await loadProductIndex(env, ctx);
+  if (index.size > 0 && !index.ticketsUnavailable) {
+    try {
+      await syncFromCatalog(env.STATE_DB, index, Date.now());
+    } catch (err) {
+      console.warn("fulfillment: inventory sync before read failed:", err && err.message);
+    }
+  }
+
+  const rows = await inventoryRows(env.STATE_DB);
+  const byId = new Map();
+  for (const row of rows) {
+    if (!row || !row.product_id) continue;
+    const catEntry = index.get(row.product_id);
+    if (Number(row.seed_stock) === UNTRACKED_SEED && !catEntry) continue;
+    const onHand = Number(row.on_hand) || 0;
+    const reserved = Number(row.reserved) || 0;
+    byId.set(row.product_id, {
+      productId: row.product_id,
+      name: (catEntry && catEntry.name) || row.product_id,
+      onHand,
+      reserved,
+      available: Math.max(0, onHand - reserved),
+      updatedAt: Number(row.updated_at) || 0
+    });
+  }
+
+  // Include tracked catalog entries not yet seeded in D1 (e.g. if events.json was down).
+  for (const [id, entry] of index) {
+    if (byId.has(id)) continue;
+    if (Array.isArray(entry.productIds) && entry.productIds.length > 0) continue;
+    if (typeof entry.stock !== "number" || !Number.isFinite(entry.stock)) continue;
+    const stock = Math.max(0, Math.floor(entry.stock));
+    byId.set(id, {
+      productId: id,
+      name: entry.name || id,
+      onHand: stock,
+      reserved: 0,
+      available: stock,
+      updatedAt: 0
+    });
+  }
+
+  const inventory = [...byId.values()].sort((a, b) => a.productId.localeCompare(b.productId));
+  console.log(
+    `fulfillment: ${login || "(unknown login)"} listed ${inventory.length} inventory item(s)`
+  );
+  return json({ inventory }, 200, origin, env);
+}
+
+/**
+ * POST /api/fulfillment/inventory
+ * Owner override for live inventory count: validates `{ productId, onHand }`
+ * against the canonical catalog and integer bounds `[0, 10000]`, updates D1
+ * without violating active checkout holds (`on_hand >= reserved`), and returns
+ * the updated `{ ok: true, productId, onHand, reserved, available }`.
+ */
+export async function handleFulfillmentInventorySet(request, env, origin, ctx) {
+  const { refused, login } = await gate(request, env, origin);
+  if (refused) return refused;
+  if (!env.STATE_DB) return json({ error: "No database available" }, 503, origin, env);
+
+  const body = await readJson(request, "Invalid JSON");
+  const productId = typeof body.productId === "string" ? body.productId.trim() : "";
+  if (!productId) {
+    throw new ClientError("productId is required.");
+  }
+  const onHand = body.onHand;
+  if (
+    typeof onHand !== "number" ||
+    !Number.isInteger(onHand) ||
+    onHand < 0 ||
+    onHand > MAX_ADMIN_INVENTORY_ON_HAND
+  ) {
+    throw new ClientError(
+      `onHand must be an integer between 0 and ${MAX_ADMIN_INVENTORY_ON_HAND}.`
+    );
+  }
+
+  const index = await loadProductIndex(env, ctx);
+  if (!index.size) {
+    return json({ error: "Catalog unavailable" }, 503, origin, env);
+  }
+  const entry = index.get(productId);
+  const isBundle = Boolean(entry && Array.isArray(entry.productIds) && entry.productIds.length > 0);
+  if (!entry || isBundle) {
+    throw new ClientError(`Unknown catalog product: ${productId}`);
+  }
+
+  await ensureSchema(env.STATE_DB);
+  const now = Date.now();
+  const seedStock =
+    typeof entry.stock === "number" && Number.isFinite(entry.stock)
+      ? Math.max(0, Math.floor(entry.stock))
+      : onHand;
+
+  await env.STATE_DB.prepare(
+    `INSERT INTO inventory (product_id, on_hand, reserved, seed_stock, seed_at, synced_at, updated_at)
+     VALUES (?, ?, 0, ?, ?, ?, ?)
+     ON CONFLICT(product_id) DO UPDATE SET
+       on_hand    = MAX(excluded.on_hand, inventory.reserved),
+       seed_at    = MAX(inventory.seed_at, excluded.seed_at),
+       updated_at = excluded.updated_at`
+  )
+    .bind(productId, onHand, seedStock, now, now, now)
+    .run();
+
+  const row = await env.STATE_DB.prepare(
+    "SELECT on_hand, reserved, updated_at FROM inventory WHERE product_id = ?"
+  )
+    .bind(productId)
+    .first();
+
+  const finalOnHand = row ? Number(row.on_hand) : onHand;
+  const reserved = row ? Number(row.reserved) : 0;
+  const available = Math.max(0, finalOnHand - reserved);
+  const updatedAt = row ? Number(row.updated_at) : now;
+
+  console.log(
+    `fulfillment: ${login || "(unknown login)"} set inventory ${productId} onHand=${finalOnHand} (reserved=${reserved}, available=${available})`
+  );
+  return json(
+    { ok: true, productId, onHand: finalOnHand, reserved, available, updatedAt },
+    200,
+    origin,
+    env
+  );
 }
 
 /**
@@ -757,10 +936,7 @@ export async function handleFulfillOrder(request, env, origin) {
         trackingUrl: trackingUrl || null
       });
     } catch (err) {
-      console.warn(
-        "fulfillment: Stripe updated but immediate D1 sync failed:",
-        err && err.message
-      );
+      console.warn("fulfillment: Stripe updated but immediate D1 sync failed:", err && err.message);
     }
   }
 

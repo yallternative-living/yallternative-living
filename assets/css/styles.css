@@ -10693,3 +10693,1209 @@ section:has(> .container > #upcomingEvents[hidden]) .countdown-card {
   grid-column: 1 / -1;
   max-width: 680px;
 }
+
+/* =====================================================================
+   SPRING EASING & NAMED CROSS-DOCUMENT VIEW TRANSITIONS
+   ===================================================================== */
+
+:root {
+  /* Smooth fallback for browsers without CSS linear() easing */
+  --ease-spring-soft: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@supports (animation-timing-function: linear(0, 1)) {
+  :is(:root) {
+    /* Soft underdamped spring curve (minimal ~1.7% overshoot) */
+    --ease-spring-soft: linear(
+      0,
+      0.006,
+      0.025 2.8%,
+      0.101 6.1%,
+      0.539 18.9%,
+      0.721 25.3%,
+      0.849 31.5%,
+      0.937 38.1%,
+      0.968 41.8%,
+      0.991 45.7%,
+      1.006 50.1%,
+      1.015 55%,
+      1.017 63.9%,
+      1.001 85.6%,
+      1
+    );
+  }
+}
+
+.pdp-hero-vt {
+  view-transition-name: yl-product-hero;
+}
+
+::view-transition-group(yl-product-hero) {
+  animation-duration: 380ms;
+  animation-timing-function: var(--ease-spring-soft);
+}
+
+::view-transition-old(yl-product-hero),
+::view-transition-new(yl-product-hero) {
+  animation-duration: 340ms;
+  animation-timing-function: var(--ease-spring-soft);
+  height: 100%;
+  object-fit: cover;
+  overflow: clip;
+  border-radius: var(--radius-lg);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  ::view-transition-group(yl-product-hero),
+  ::view-transition-old(yl-product-hero),
+  ::view-transition-new(yl-product-hero) {
+    animation: none !important;
+  }
+}
+
+/* =====================================================================
+   RENDERING PERFORMANCE: BELOW-THE-FOLD CONTENT-VISIBILITY
+   Skips the first 3 journal cards so above-the-fold LCP is never
+   delayed, uses block-axis intrinsic sizing only (never overriding inline
+   width on 320px viewports), and lifts containment on focus so keyboard
+   focus outlines are never clipped. Interactive product cards and
+   variable-height review cards with owner replies stay out of
+   content-visibility so off-screen layout geometry never collapses or
+   overlaps for assistive tools.
+   ===================================================================== */
+
+@supports (content-visibility: auto) {
+  .journal-card:nth-child(n + 4) {
+    content-visibility: auto;
+    contain-intrinsic-block-size: auto 380px;
+  }
+
+  .journal-card:nth-child(n + 4):focus-within {
+    content-visibility: visible;
+  }
+}
+
+/* =====================================================================
+   STOREFRONT UX FEATURES (using design-system --space-* / --font-size-*)
+   ===================================================================== */
+
+/* ---- Shop Card Hover Image Rollover ---- */
+.card-media {
+  position: relative;
+}
+
+.card-media-alt {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  opacity: 0;
+  pointer-events: none;
+  z-index: 1;
+  transition: opacity 260ms ease;
+}
+
+.card-media-alt picture,
+.card-media-alt img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.card:hover .card-media-alt,
+.card:focus-within .card-media-alt {
+  opacity: 1;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .card-media-alt {
+    transition: none;
+  }
+
+  .card:hover .card-media-alt,
+  .card:focus-within .card-media-alt {
+    opacity: 0;
+  }
+}
+
+/* ---- PDP Buy Now Button ---- */
+.yl-buy-now {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  min-height: 44px;
+  padding: var(--space-3) var(--space-5);
+  border-radius: var(--radius);
+  border: 1.5px solid var(--whiskey);
+  background: var(--whiskey);
+  color: var(--ink);
+  font-family: var(--font-body);
+  font-size: var(--font-size-base);
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  cursor: pointer;
+  white-space: nowrap;
+  transition:
+    transform 0.25s var(--ease-spring-soft),
+    background 0.25s ease,
+    border-color 0.25s ease,
+    color 0.25s ease,
+    box-shadow 0.25s ease;
+  box-shadow: var(--shadow);
+}
+
+.yl-buy-now::after {
+  display: none;
+}
+
+.yl-buy-now:hover {
+  background: var(--whiskey-dim);
+  border-color: var(--whiskey-dim);
+  color: var(--on-fill);
+  transform: translateY(-2px);
+}
+
+.yl-buy-now:active {
+  transform: translateY(0) scale(0.98);
+}
+
+.yl-buy-now:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
+.yl-buy-now:disabled,
+.yl-buy-now[aria-disabled="true"] {
+  opacity: 0.45;
+  cursor: not-allowed;
+  box-shadow: none;
+  transform: none;
+}
+
+.pdp-actions .yl-buy-now {
+  flex: 1 1 180px;
+}
+
+@media (max-width: 540px) {
+  .pdp-actions .yl-buy-now {
+    flex: 1 1 100%;
+    white-space: normal;
+    text-wrap: balance;
+    text-align: center;
+  }
+}
+
+/* ---- PDP Apparel Size Chart ---- */
+.pdp-size-chart {
+  margin-top: var(--space-4);
+  padding: var(--space-4);
+  background: var(--ink-2);
+  border: 1px solid var(--hide);
+  border-radius: var(--radius-lg);
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+  max-width: 100%;
+}
+
+.pdp-size-chart > summary {
+  cursor: pointer;
+  font-weight: 600;
+  font-size: var(--font-size-sm);
+  color: var(--whiskey);
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  list-style: none;
+}
+
+.pdp-size-chart > summary::-webkit-details-marker {
+  display: none;
+}
+
+.pdp-size-chart > summary::after {
+  content: "+";
+  font-size: var(--font-size-md);
+  line-height: 1;
+  color: var(--whiskey);
+  flex-shrink: 0;
+}
+
+.pdp-size-chart[open] > summary::after {
+  content: "\2212";
+}
+
+.pdp-size-chart-wrap,
+.pdp-size-chart-scroll {
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+  max-width: 100%;
+}
+
+.pdp-size-chart-table {
+  width: 100%;
+  min-width: 320px;
+  border-collapse: collapse;
+  margin-top: var(--space-3);
+  font-size: var(--font-size-sm);
+  font-variant-numeric: tabular-nums;
+  color: var(--paper);
+  text-align: left;
+}
+
+.pdp-size-chart-table thead th {
+  font-size: var(--font-size-xs);
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  font-weight: 700;
+  color: var(--whiskey);
+  background: var(--ink-3);
+  padding: var(--space-2) var(--space-3);
+  border-bottom: 1.5px solid var(--hide);
+  white-space: nowrap;
+}
+
+.pdp-size-chart-table tbody th {
+  font-weight: 700;
+  color: var(--paper);
+  padding: var(--space-2) var(--space-3);
+  border-bottom: 1px solid var(--hide);
+  white-space: nowrap;
+}
+
+.pdp-size-chart-table td {
+  padding: var(--space-2) var(--space-3);
+  border-bottom: 1px solid var(--hide);
+  color: var(--paper);
+  white-space: nowrap;
+}
+
+.pdp-size-chart-table tbody tr:nth-child(even) th,
+.pdp-size-chart-table tbody tr:nth-child(even) td {
+  background: color-mix(in srgb, var(--ink-3) 45%, transparent);
+}
+
+.pdp-size-chart-table tbody tr:last-child th,
+.pdp-size-chart-table tbody tr:last-child td {
+  border-bottom: none;
+}
+
+.pdp-size-chart-note {
+  margin: var(--space-3) 0 0;
+  font-size: var(--font-size-xs);
+  color: var(--paper-dim);
+  line-height: 1.5;
+}
+
+/* ---- PDP Lightbox Zoom ---- */
+.pdp-zoom-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  min-width: 44px;
+  min-height: 44px;
+  padding: var(--space-2) var(--space-3);
+  border-radius: 999px;
+  background: rgba(13, 9, 10, 0.72);
+  border: 1px solid rgba(243, 234, 217, 0.28);
+  color: var(--on-fill);
+  font-family: var(--font-body);
+  font-size: var(--font-size-sm);
+  font-weight: 600;
+  cursor: pointer;
+  z-index: 10;
+  transition:
+    background 0.2s ease,
+    border-color 0.2s ease,
+    transform 0.2s var(--ease-spring-soft);
+}
+
+.lightbox-modal .pdp-zoom-btn {
+  position: absolute;
+  top: 24px;
+  right: 84px;
+}
+
+.pdp-zoom-btn:hover,
+.pdp-zoom-btn:focus-visible {
+  background: var(--rose-dim);
+  border-color: var(--on-fill);
+  transform: scale(1.04);
+}
+
+.pdp-zoom-btn[aria-pressed="true"] {
+  background: var(--whiskey);
+  border-color: var(--whiskey);
+  color: var(--ink);
+}
+
+.lightbox-stage {
+  overflow: hidden;
+}
+
+.lightbox-stage img {
+  cursor: zoom-in;
+  transform-origin: center center;
+  transition: transform 0.28s var(--ease-spring-soft);
+}
+
+.lightbox-stage.is-zoomed {
+  overflow: auto;
+  cursor: zoom-out;
+}
+
+.lightbox-stage.is-zoomed img {
+  transform: scale(2);
+  cursor: zoom-out;
+}
+
+@media (max-width: 768px) {
+  .lightbox-modal .pdp-zoom-btn {
+    top: 16px;
+    right: 76px;
+  }
+}
+
+/* ---- Product Comparison Bar & Modal ---- */
+.card-compare-btn {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-1);
+  min-height: 36px;
+  padding: var(--space-1) var(--space-3);
+  border-radius: 999px;
+  border: 1px solid var(--hide);
+  background: var(--ink-3);
+  color: var(--paper);
+  font-family: var(--font-body);
+  font-size: var(--font-size-xs);
+  font-weight: 600;
+  cursor: pointer;
+  transition:
+    border-color 0.2s ease,
+    background 0.2s ease,
+    color 0.2s ease,
+    transform 0.2s var(--ease-spring-soft);
+}
+
+.card-compare-btn::after {
+  content: "";
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 44px;
+  height: 44px;
+  min-width: 100%;
+  min-height: 100%;
+  transform: translate(-50%, -50%);
+}
+
+.card-compare-btn:hover {
+  border-color: var(--whiskey);
+  color: var(--whiskey);
+}
+
+.card-compare-btn.is-active,
+.card-compare-btn[aria-pressed="true"] {
+  background: var(--whiskey);
+  border-color: var(--whiskey);
+  color: var(--ink);
+}
+
+.yl-compare-bar {
+  position: fixed;
+  bottom: calc(var(--space-4) + env(safe-area-inset-bottom, 0px));
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 95;
+  width: min(780px, calc(100vw - var(--space-5)));
+  background: var(--ink-2);
+  color: var(--paper);
+  border: 1.5px solid var(--whiskey);
+  border-radius: var(--radius-lg);
+  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.45);
+  padding: var(--space-3) var(--space-4);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+}
+
+:root[data-theme="light"] .yl-compare-bar {
+  box-shadow: 0 16px 36px rgba(60, 40, 20, 0.22);
+}
+
+.yl-compare-bar[hidden] {
+  display: none;
+}
+
+/* Never compete with an open cart drawer or wishlist drawer */
+body:has(.yl-cart-drawer:popover-open) .yl-compare-bar,
+body:has(.yl-cart-drawer[data-open="true"]) .yl-compare-bar {
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+}
+
+.yl-compare-bar-items {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  flex: 1 1 240px;
+  min-width: 0;
+}
+
+.yl-compare-bar-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-1) var(--space-3);
+  border-radius: 999px;
+  background: var(--ink-3);
+  border: 1px solid var(--hide);
+  color: var(--paper);
+  font-size: var(--font-size-xs);
+  font-weight: 600;
+  max-width: 200px;
+}
+
+.yl-compare-bar-chip span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.yl-compare-bar-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  flex-shrink: 0;
+}
+
+.yl-compare-modal {
+  padding: 0;
+  border: 1px solid var(--hide);
+  border-radius: var(--radius-lg);
+  background: var(--ink-2);
+  color: var(--paper);
+  width: min(960px, 94vw);
+  max-width: 960px;
+  max-height: min(88dvh, 820px);
+  margin: auto;
+  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.65);
+  overflow: hidden;
+}
+
+dialog.yl-compare-modal:not([open]) {
+  display: none;
+}
+
+dialog.yl-compare-modal[open] {
+  display: flex;
+  flex-direction: column;
+}
+
+dialog.yl-compare-modal::backdrop {
+  background: rgba(10, 8, 6, 0.78);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+}
+
+:root[data-theme="light"] .yl-compare-modal {
+  box-shadow: 0 24px 56px rgba(60, 40, 20, 0.25);
+}
+
+:root[data-theme="light"] dialog.yl-compare-modal::backdrop {
+  background: rgba(40, 30, 20, 0.45);
+}
+
+.yl-compare-modal-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding: var(--space-4) var(--space-5);
+  border-bottom: 1px solid var(--hide);
+  background: var(--ink-2);
+  flex: 0 0 auto;
+}
+
+.yl-compare-modal-head h2 {
+  margin: 0;
+  font-size: var(--font-size-lg);
+  color: var(--paper);
+}
+
+.yl-compare-modal-close {
+  background: transparent;
+  border: 1px solid transparent;
+  color: var(--paper-dim);
+  font-size: 1.75rem;
+  line-height: 1;
+  width: 44px;
+  height: 44px;
+  border-radius: var(--radius);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+
+.yl-compare-modal-close:hover {
+  color: var(--paper);
+  background: var(--ink-3);
+  border-color: var(--hide);
+}
+
+.yl-compare-modal-body,
+.yl-compare-table-wrap {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+  -webkit-overflow-scrolling: touch;
+  padding: var(--space-4) var(--space-5);
+}
+
+.yl-compare-table {
+  width: 100%;
+  min-width: 520px;
+  border-collapse: collapse;
+  font-size: var(--font-size-sm);
+  color: var(--paper);
+  text-align: left;
+}
+
+.yl-compare-table th,
+.yl-compare-table td {
+  padding: var(--space-3) var(--space-4);
+  border-bottom: 1px solid var(--hide);
+  vertical-align: top;
+}
+
+.yl-compare-table thead th {
+  background: var(--ink-3);
+  color: var(--paper);
+  font-family: var(--font-display);
+  font-size: var(--font-size-md);
+  border-bottom: 1.5px solid var(--hide);
+}
+
+.yl-compare-table tbody th {
+  width: 140px;
+  font-size: var(--font-size-xs);
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  font-weight: 700;
+  color: var(--whiskey);
+  background: var(--ink-2);
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  border-right: 1px solid var(--hide);
+}
+
+.yl-compare-table td {
+  color: var(--paper-dim);
+  line-height: 1.5;
+}
+
+.yl-compare-table tbody tr:last-child th,
+.yl-compare-table tbody tr:last-child td {
+  border-bottom: none;
+}
+
+.yl-compare-table img {
+  width: 72px;
+  height: 72px;
+  object-fit: cover;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--hide);
+  margin-bottom: var(--space-2);
+}
+
+@media (max-width: 600px) {
+  .yl-compare-bar {
+    width: calc(100vw - var(--space-4));
+    padding: var(--space-2) var(--space-3);
+  }
+
+  .yl-compare-modal-body,
+  .yl-compare-table-wrap {
+    padding: var(--space-3);
+  }
+
+  .yl-compare-table th,
+  .yl-compare-table td {
+    padding: var(--space-2) var(--space-3);
+  }
+
+  .yl-compare-table tbody th {
+    width: 108px;
+  }
+}
+
+/* ---- Recent Searches in Global Search Modal ---- */
+.search-recent-group {
+  padding: var(--space-3) var(--space-5);
+  border-bottom: 1px solid var(--hide);
+  background: var(--ink-2);
+}
+
+.search-recent-group[hidden] {
+  display: none;
+}
+
+.search-recent-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  margin-bottom: var(--space-2);
+}
+
+.search-recent-head h3,
+.search-recent-head p,
+.search-recent-title {
+  font-family: var(--font-heading, serif);
+  text-transform: uppercase;
+  font-size: var(--font-size-xs);
+  letter-spacing: 1px;
+  color: var(--whiskey);
+  margin: 0;
+  font-weight: 600;
+}
+
+.search-recent-clear {
+  background: transparent;
+  border: none;
+  color: var(--paper-dim);
+  font-family: var(--font-body);
+  font-size: var(--font-size-xs);
+  font-weight: 600;
+  cursor: pointer;
+  padding: var(--space-1) var(--space-2);
+  min-height: 32px;
+  border-radius: var(--radius-sm);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  transition: color 0.15s ease;
+}
+
+.search-recent-clear:hover,
+.search-recent-clear:focus-visible {
+  color: var(--whiskey);
+}
+
+.search-recent-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.search-recent-chips .search-chip {
+  width: auto;
+  padding: 6px 12px;
+  font-size: var(--font-size-sm);
+}
+
+@media (max-width: 480px) {
+  .search-recent-group {
+    padding: var(--space-3);
+  }
+}
+
+/* =====================================================================
+   SEMANTIC CLASSES REPLACING INLINE STYLES (Quiz & Shared Utilities)
+   ===================================================================== */
+
+.apothecary-quiz-banner {
+  background: linear-gradient(
+    135deg,
+    var(--ink-2) 0%,
+    oklch(from var(--whiskey) l c h / 0.12) 100%
+  );
+  border: 1px solid oklch(from var(--whiskey) l c h / 0.3);
+  border-radius: var(--radius-lg);
+  padding: var(--space-4) var(--space-5);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 1.25rem;
+  margin-bottom: var(--space-2);
+  box-shadow: var(--shadow);
+}
+
+.apothecary-quiz-banner-text {
+  flex: 1 1 300px;
+}
+
+.apothecary-quiz-eyebrow {
+  color: var(--whiskey);
+  font-size: var(--font-size-xs);
+  text-transform: uppercase;
+  letter-spacing: 0.12em;
+  font-weight: 700;
+}
+
+.apothecary-quiz-heading {
+  font-family: var(--font-heading);
+  margin: var(--space-1) 0;
+  font-size: 1.5rem;
+}
+
+.apothecary-quiz-sub {
+  margin: 0;
+  font-size: 0.9rem;
+}
+
+.apothecary-quiz-cta {
+  gap: var(--space-2);
+  font-weight: 700;
+}
+
+.quiz-modal-content {
+  max-width: 620px;
+  width: 90%;
+  background: var(--ink-2);
+  border: 1px solid oklch(from var(--whiskey) l c h / 0.3);
+  border-radius: var(--radius-xl);
+  padding: var(--space-6);
+  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.6);
+  position: relative;
+  margin: auto;
+}
+
+.quiz-modal-close {
+  position: absolute;
+  top: var(--space-4);
+  right: var(--space-4);
+  background: none;
+  border: none;
+  font-size: 1.5rem;
+  line-height: 1;
+  color: var(--paper-dim);
+  cursor: pointer;
+  min-width: 44px;
+  min-height: 44px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: var(--radius);
+}
+
+.quiz-modal-close:hover {
+  color: var(--paper);
+}
+
+.quiz-header {
+  text-align: center;
+  margin-bottom: var(--space-5);
+}
+
+.quiz-modal-heading {
+  font-family: var(--font-heading);
+  margin: 0.4rem 0;
+  font-size: 1.6rem;
+}
+
+.quiz-modal-sub {
+  margin: 0;
+  font-size: var(--font-size-sm);
+}
+
+.quiz-reset-btn {
+  margin-top: var(--space-3);
+  font-size: 0.78rem;
+}
+
+.quiz-step-heading {
+  font-size: 1.05rem;
+  margin-bottom: var(--space-4);
+  color: var(--whiskey);
+}
+
+.quiz-options-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: var(--space-3);
+  margin-bottom: 1.25rem;
+}
+
+.quiz-option-card {
+  display: block;
+  padding: 0.85rem;
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-sm);
+  color: var(--paper);
+}
+
+.quiz-option-card input[type="radio"] {
+  margin-right: var(--space-2);
+  accent-color: var(--whiskey);
+}
+
+.quiz-option-card p {
+  font-size: 0.8rem;
+  color: var(--paper-muted);
+  margin: var(--space-1) 0 0;
+}
+
+.quiz-step-actions {
+  display: flex;
+  gap: var(--space-2);
+}
+
+.quiz-results {
+  text-align: center;
+}
+
+.quiz-recommended-card {
+  max-width: 540px;
+  margin: 0 auto;
+  padding: var(--space-5);
+  text-align: center;
+  border: 1px solid var(--whiskey);
+  background: var(--ink-3);
+  color: var(--paper);
+  border-radius: var(--radius-md);
+}
+
+.quiz-recommended-card .card-cat {
+  color: var(--whiskey);
+  font-size: var(--font-size-xs);
+  text-transform: uppercase;
+  letter-spacing: 0.12em;
+  font-weight: 700;
+}
+
+.quiz-recommended-card h3 {
+  font-family: var(--font-heading);
+  margin: var(--space-2) 0;
+}
+
+.quiz-recommended-card img {
+  width: 140px;
+  height: 140px;
+  object-fit: cover;
+  border-radius: var(--radius-sm);
+  margin: var(--space-2) auto var(--space-4);
+  display: block;
+}
+
+.ticker-fallback-link {
+  color: inherit;
+  text-decoration: underline;
+}
+
+.section-cta-center {
+  text-align: center;
+  margin-top: var(--space-8);
+}
+
+.btn-row-center {
+  justify-content: center;
+}
+
+.is-hidden-initially {
+  display: none;
+}
+
+/* =====================================================================
+   ORDERS PRINT RECEIPT (@media print)
+   When a single order card is marked data-print-active="true", hide
+   sibling orders and site chrome so printing outputs a clean receipt.
+   ===================================================================== */
+
+@media print {
+  .yl-compare-bar,
+  dialog.yl-compare-modal {
+    display: none !important;
+  }
+
+  body:has(.order-card[data-print-active="true"]),
+  body:has(.orders-card[data-print-active="true"]) {
+    background: #ffffff !important;
+    color: #000000 !important;
+  }
+
+  body:has(.order-card[data-print-active="true"]) .site-header,
+  body:has(.order-card[data-print-active="true"]) .site-footer,
+  body:has(.order-card[data-print-active="true"]) .announcement-bar,
+  body:has(.order-card[data-print-active="true"]) .order-status-header,
+  body:has(.order-card[data-print-active="true"]) .order-lookup-card,
+  body:has(.order-card[data-print-active="true"]) .orders-list-heading,
+  body:has(.order-card[data-print-active="true"]) .orders-loyalty,
+  body:has(.order-card[data-print-active="true"]) .orders-actions,
+  body:has(.order-card[data-print-active="true"]) .order-actions-group,
+  body:has(.order-card[data-print-active="true"]) .orders-reorder-note,
+  body:has(.order-card[data-print-active="true"]) .order-card:not([data-print-active="true"]),
+  body:has(.order-card[data-print-active="true"]) .orders-card:not([data-print-active="true"]),
+  body:has(.orders-card[data-print-active="true"]) .site-header,
+  body:has(.orders-card[data-print-active="true"]) .site-footer,
+  body:has(.orders-card[data-print-active="true"]) .announcement-bar,
+  body:has(.orders-card[data-print-active="true"]) .order-status-header,
+  body:has(.orders-card[data-print-active="true"]) .order-lookup-card,
+  body:has(.orders-card[data-print-active="true"]) .orders-list-heading,
+  body:has(.orders-card[data-print-active="true"]) .orders-loyalty,
+  body:has(.orders-card[data-print-active="true"]) .orders-actions,
+  body:has(.orders-card[data-print-active="true"]) .order-actions-group,
+  body:has(.orders-card[data-print-active="true"]) .orders-reorder-note,
+  body:has(.orders-card[data-print-active="true"]) .order-card:not([data-print-active="true"]),
+  body:has(.orders-card[data-print-active="true"]) .orders-card:not([data-print-active="true"]) {
+    display: none !important;
+  }
+
+  .order-card[data-print-active="true"],
+  .orders-card[data-print-active="true"] {
+    display: block !important;
+    background: #ffffff !important;
+    color: #000000 !important;
+    border: 1px solid #333333 !important;
+    border-radius: 0 !important;
+    box-shadow: none !important;
+    padding: 20pt !important;
+    margin: 0 !important;
+    page-break-inside: avoid;
+    break-inside: avoid;
+  }
+
+  .order-card[data-print-active="true"] *,
+  .orders-card[data-print-active="true"] * {
+    background: transparent !important;
+    color: #000000 !important;
+    box-shadow: none !important;
+    text-shadow: none !important;
+  }
+
+  .order-card[data-print-active="true"] .orders-item,
+  .orders-card[data-print-active="true"] .orders-item {
+    border-top-color: #cccccc !important;
+  }
+}
+
+/* =====================================================================
+   ACCESSIBILITY: PREFERS-CONTRAST: MORE
+   Uses :is(:root) rather than bare :root so the WCAG token parser in
+   scripts/qa-check.js keeps validating the default theme tokens cleanly.
+   ===================================================================== */
+
+@media (prefers-contrast: more) {
+  :is(:root) {
+    --hide: #7c6655;
+    --paper-dim: #ebe0cc;
+    --whiskey: #e5ae70;
+    --focus-ring: var(--whiskey);
+  }
+
+  :is(:root)[data-theme="light"] {
+    --hide: #7a6042;
+    --paper-dim: #3d3124;
+    --whiskey: #63380c;
+    --focus-ring: var(--whiskey);
+  }
+
+  a:focus-visible,
+  button:focus-visible,
+  input:focus-visible,
+  select:focus-visible,
+  textarea:focus-visible,
+  summary:focus-visible,
+  [tabindex]:focus-visible,
+  .nav-search-btn:focus-visible,
+  .search-chip:focus-visible {
+    outline: 3px solid var(--focus-ring);
+    outline-offset: 2px;
+  }
+
+  .card,
+  .pdp-card,
+  .orders-card,
+  .order-card,
+  .pdp-size-chart,
+  .pdp-trust,
+  .btn-outline,
+  .filter-pill,
+  .concern-pill,
+  .search-chip,
+  .pdp-variant-option,
+  .card-compare-btn {
+    border-width: 1.5px;
+  }
+}
+
+@media (prefers-contrast: more) and (prefers-color-scheme: light) {
+  :is(:root):not([data-theme="dark"]):not([data-theme="light"]) {
+    --hide: #7a6042;
+    --paper-dim: #3d3124;
+    --whiskey: #63380c;
+    --focus-ring: var(--whiskey);
+  }
+}
+
+/* =====================================================================
+   ACCESSIBILITY: WINDOWS HIGH CONTRAST / FORCED COLORS
+   ===================================================================== */
+
+@media (forced-colors: active) {
+  body::before {
+    display: none;
+  }
+
+  .btn,
+  .btn-primary,
+  .btn-whiskey,
+  .btn-outline,
+  .btn-ghost,
+  .cart-toggle,
+  .nav-search-btn,
+  .theme-toggle,
+  .nav-toggle,
+  .wish-toggle,
+  .wish-btn,
+  .pdp-wish-btn,
+  .yl-buy-now,
+  .yl-checkout-btn,
+  .yl-add-item,
+  .card-compare-btn,
+  .pdp-zoom-btn,
+  .shop-mobile-btn,
+  .preset-btn,
+  .search-chip,
+  .filter-pill,
+  .concern-pill,
+  .shop-chip,
+  .pdp-variant-option,
+  .quiz-option-card {
+    border: 1px solid ButtonText;
+    background: ButtonFace;
+    color: ButtonText;
+    box-shadow: none;
+  }
+
+  .btn::after {
+    display: none;
+  }
+
+  .btn:disabled,
+  .btn[aria-disabled="true"],
+  .yl-buy-now:disabled,
+  .yl-buy-now[aria-disabled="true"] {
+    border-color: GrayText;
+    color: GrayText;
+    opacity: 1;
+  }
+
+  .card,
+  .pdp-card,
+  .event-card,
+  .review-card,
+  .quote-card,
+  .journal-card,
+  .orders-card,
+  .order-card,
+  .order-lookup-card,
+  .countdown-card,
+  .review-form-wrap,
+  .apothecary-quiz-banner,
+  .quiz-modal-content,
+  .quiz-recommended-card,
+  .pdp-trust,
+  .pdp-size-chart,
+  .yl-compare-bar,
+  .yl-compare-modal,
+  .global-search-container,
+  dialog.gift-modal,
+  dialog.lightbox-modal,
+  dialog.shop-filter-sheet {
+    border: 1px solid CanvasText;
+    box-shadow: none;
+  }
+
+  .stock-badge,
+  .badge,
+  .badge-verified,
+  .badge-batch-date,
+  .dispatch-badge,
+  .ticker-badge,
+  .journal-tag,
+  .journal-tag-pill,
+  .alt-points-badge,
+  .yl-compare-bar-chip {
+    border: 1px solid CanvasText;
+    background: Canvas;
+    color: CanvasText;
+  }
+
+  a:focus-visible,
+  button:focus-visible,
+  input:focus-visible,
+  select:focus-visible,
+  textarea:focus-visible,
+  summary:focus-visible,
+  [tabindex]:focus-visible,
+  .nav-search-btn:focus-visible,
+  .search-chip:focus-visible,
+  .pdp-variant-option:has(input:focus-visible) {
+    outline: 2px solid Highlight !important;
+    outline-offset: 2px !important;
+    box-shadow: none;
+  }
+
+  .is-active,
+  .filter-pill.active,
+  .concern-pill.active,
+  .preset-btn.active,
+  .nav-links a.active,
+  [aria-pressed="true"],
+  [aria-selected="true"],
+  [aria-current="page"],
+  .pdp-variant-option:has(input:checked),
+  .quiz-option-card:has(input:checked) {
+    forced-color-adjust: none;
+    background-color: Highlight;
+    color: HighlightText;
+    border: 2px solid Highlight;
+  }
+
+  .pdp-thumb.is-active,
+  .pdp-thumb[aria-pressed="true"] {
+    forced-color-adjust: none;
+    border: 2px solid Highlight;
+    outline: 2px solid Highlight;
+    outline-offset: 2px;
+  }
+
+  .review-dist-track {
+    border: 1px solid CanvasText;
+    background: Canvas;
+  }
+
+  .review-dist-fill {
+    forced-color-adjust: none;
+    background: Highlight;
+  }
+
+  .card-gallery-dot::after,
+  .lightbox-dot::after {
+    forced-color-adjust: none;
+    background: CanvasText;
+    border: 1px solid CanvasText;
+  }
+
+  .card-gallery-dot.active::after,
+  .lightbox-dot.active::after {
+    forced-color-adjust: none;
+    background: Highlight;
+    border-color: Highlight;
+  }
+}

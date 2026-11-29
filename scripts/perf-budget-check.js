@@ -1,0 +1,134 @@
+#!/usr/bin/env node
+"use strict";
+
+/**
+ * @fileoverview Performance, bundle-size, and Worker-bundling budget gate.
+ *
+ * Enforces explicit ceilings on minified + gzipped frontend JS/CSS payloads
+ * (matching Netlify's minify-assets.js transform) and verifies that the
+ * Cloudflare Worker entrypoint (`workers/checkout.js`) bundles cleanly with
+ * esbuild so syntax or broken-import regressions fail CI before merging.
+ */
+
+const fs = require("fs");
+const path = require("path");
+const zlib = require("zlib");
+const esbuild = require("esbuild");
+
+const ROOT = path.resolve(__dirname, "..");
+
+// Strict budgets (gzipped bytes after esbuild minification).
+// Set intentionally tight around current baselines so bloat triggers CI immediately.
+const BUDGETS_GZ_KB = {
+  "assets/css/styles.css": 34,
+  "assets/css/cart.css": 7,
+  "assets/js/main.js": 75,
+  "assets/js/cart.js": 28,
+  "assets/js/telemetry.js": 6,
+  "assets/js/webmcp-tools.js": 6,
+  "assets/js/search-data.js": 22,
+  "assets/js/products-data.js": 20
+};
+
+const CORE_INITIAL_JS_CSS_GZ_BUDGET_KB = 185;
+
+async function measureAsset(rel) {
+  const abs = path.join(ROOT, rel);
+  if (!fs.existsSync(abs)) {
+    throw new Error(`Missing budgeted asset: ${rel}`);
+  }
+  const src = fs.readFileSync(abs, "utf8");
+  const loader = rel.endsWith(".css") ? "css" : "js";
+  const res = await esbuild.transform(src, {
+    loader,
+    minify: true,
+    target: loader === "js" ? "es2020" : undefined,
+    charset: "utf8"
+  });
+  const minBytes = Buffer.byteLength(res.code, "utf8");
+  const gzBytes = zlib.gzipSync(res.code, { level: 9 }).length;
+  return {
+    rel,
+    rawKb: Buffer.byteLength(src, "utf8") / 1024,
+    minKb: minBytes / 1024,
+    gzKb: gzBytes / 1024,
+    warnings: res.warnings || []
+  };
+}
+
+async function verifyWorkerBundlesCleanly() {
+  const entry = path.join(ROOT, "workers/checkout.js");
+  const res = await esbuild.build({
+    entryPoints: [entry],
+    bundle: true,
+    write: false,
+    format: "esm",
+    platform: "neutral",
+    target: "es2022",
+    mainFields: ["browser", "module", "main"]
+  });
+  const out = res.outputFiles && res.outputFiles[0];
+  if (!out || !out.contents || out.contents.length === 0) {
+    throw new Error("workers/checkout.js produced empty bundle");
+  }
+  const gzKb = zlib.gzipSync(out.contents, { level: 9 }).length / 1024;
+  return { rawKb: out.contents.length / 1024, gzKb };
+}
+
+async function main() {
+  const failures = [];
+  let coreGzTotal = 0;
+
+  console.log("Performance & Bundle Budget Gate\n");
+  for (const [rel, maxGzKb] of Object.entries(BUDGETS_GZ_KB)) {
+    const m = await measureAsset(rel);
+    coreGzTotal += m.gzKb;
+    const status = m.gzKb <= maxGzKb ? "PASS" : "FAIL";
+    console.log(
+      `  [${status}] ${rel.padEnd(28)} raw=${m.rawKb.toFixed(1)}KB min=${m.minKb.toFixed(1)}KB gz=${m.gzKb.toFixed(1)}KB (limit ${maxGzKb}KB)`
+    );
+    if (m.gzKb > maxGzKb) {
+      failures.push(`${rel}: ${m.gzKb.toFixed(1)}KB gz exceeds ${maxGzKb}KB budget`);
+    }
+  }
+
+  const totalStatus = coreGzTotal <= CORE_INITIAL_JS_CSS_GZ_BUDGET_KB ? "PASS" : "FAIL";
+  console.log(
+    `  [${totalStatus}] ${"CORE TOTAL".padEnd(28)} gz=${coreGzTotal.toFixed(1)}KB (limit ${CORE_INITIAL_JS_CSS_GZ_BUDGET_KB}KB)`
+  );
+  if (coreGzTotal > CORE_INITIAL_JS_CSS_GZ_BUDGET_KB) {
+    failures.push(
+      `Core total ${coreGzTotal.toFixed(1)}KB gz exceeds ${CORE_INITIAL_JS_CSS_GZ_BUDGET_KB}KB budget`
+    );
+  }
+
+  try {
+    const worker = await verifyWorkerBundlesCleanly();
+    // Cloudflare Workers Free tier limit is 3 MB gzipped (1 MB historically); keep well under 250 KB gz.
+    const wStatus = worker.gzKb <= 250 ? "PASS" : "FAIL";
+    console.log(
+      `  [${wStatus}] ${"workers/checkout.js bundle".padEnd(28)} raw=${worker.rawKb.toFixed(1)}KB gz=${worker.gzKb.toFixed(1)}KB (limit 250KB)`
+    );
+    if (worker.gzKb > 250) {
+      failures.push(`Worker bundle ${worker.gzKb.toFixed(1)}KB gz exceeds 250KB budget`);
+    }
+  } catch (err) {
+    failures.push(`Worker bundle check failed: ${err && err.message}`);
+  }
+
+  if (failures.length) {
+    console.error("\nPerformance budget failures:");
+    failures.forEach((f) => console.error("  - " + f));
+    process.exit(1);
+  }
+  console.log("\nAll performance and Worker bundle budgets passed.");
+}
+
+module.exports = { BUDGETS_GZ_KB, measureAsset, verifyWorkerBundlesCleanly };
+
+if (require.main === module) {
+  main().catch((err) => {
+    console.error(err && err.stack ? err.stack : String(err));
+    process.exit(1);
+  });
+}

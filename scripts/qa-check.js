@@ -5913,25 +5913,67 @@ section("Milestone 4: Self-Hosted Localization Suite & Static QA Invariants");
     fail("IndexNow key file", indexNowKey + ".txt not found -- run npm run build-data");
   }
 
-  // 6d. Google Merchant Center XML feed (merchant-feed.xml) exists and lists all physical products.
+  // 6d. Google Merchant Center XML feed (merchant-feed.xml) exists, emits per-variant
+  //     <g:item_group_id> items (never combined S/L/XL sizes), covers all physical products,
+  //     and excludes the digital gift card.
   var merchantFeedPath = path.join(ROOT, "merchant-feed.xml");
   if (fs.existsSync(merchantFeedPath)) {
     var merchantFeedContent = fs.readFileSync(merchantFeedPath, "utf8");
     var itemMatches = merchantFeedContent.match(/<item>/g) || [];
+    var hasCombinedSizes = /<g:size>[^<]*\/[^<]*<\/g:size>/.test(merchantFeedContent);
+    var hasItemGroups = merchantFeedContent.indexOf("<g:item_group_id>") !== -1;
     if (
       merchantFeedContent.indexOf('xmlns:g="http://base.google.com/ns/1.0"') !== -1 &&
-      itemMatches.length === 21 &&
+      itemMatches.length >= 21 &&
+      hasItemGroups &&
+      !hasCombinedSizes &&
       merchantFeedContent.indexOf("yallternative-gift-card") === -1
     ) {
-      ok("merchant-feed.xml lists all 21 physical products and excludes the digital gift card");
+      ok(
+        "merchant-feed.xml emits " +
+          itemMatches.length +
+          " spec-compliant per-variant items with item_group_id and excludes the digital gift card"
+      );
     } else {
       fail(
         "merchant-feed.xml",
-        "unexpected item count (" + itemMatches.length + ") or missing Google Merchant namespace"
+        "failed GMC variant spec check (items=" +
+          itemMatches.length +
+          ", item_group_id=" +
+          hasItemGroups +
+          ", combinedSizes=" +
+          hasCombinedSizes +
+          ")"
       );
     }
   } else {
     fail("merchant-feed.xml", "file not found -- run npm run build-data");
+  }
+
+  // 6e. Universal Commerce Protocol discovery profile (/.well-known/ucp) & Markdown alternates.
+  var ucpPath = path.join(ROOT, ".well-known/ucp");
+  if (fs.existsSync(ucpPath)) {
+    try {
+      var ucpDoc = JSON.parse(fs.readFileSync(ucpPath, "utf8"));
+      if (ucpDoc && ucpDoc.ucp && ucpDoc.ucp.version && ucpDoc.merchant && ucpDoc.webmcp) {
+        ok(".well-known/ucp is valid JSON advertising UCP capabilities and WebMCP tools");
+      } else {
+        fail(".well-known/ucp", "missing required ucp/merchant/webmcp fields");
+      }
+    } catch (e) {
+      fail(".well-known/ucp", "invalid JSON: " + e.message);
+    }
+  } else {
+    fail(".well-known/ucp", "file not found -- run npm run build-data");
+  }
+
+  // 6f. Dedicated maskable PWA icons and branded 1200x630 OG cards exist.
+  var mask192 = fs.existsSync(path.join(ROOT, "assets/img/favicon-192-maskable.png"));
+  var mask512 = fs.existsSync(path.join(ROOT, "assets/img/favicon-512-maskable.png"));
+  if (mask192 && mask512) {
+    ok("Dedicated maskable PWA icons (192x192 and 512x512) exist on disk");
+  } else {
+    fail("PWA maskable icons", "missing favicon-192-maskable.png or favicon-512-maskable.png");
   }
 
   // 7. sw.js includes /assets/js/locales-data.js and /assets/js/translator.js in ASSETS_TO_CACHE
