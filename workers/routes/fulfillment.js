@@ -86,6 +86,7 @@ import { safeUrl } from "../state/stripe-orders.js";
 import { ensureSchema } from "../state/migrations.js";
 import { loadProductIndex } from "../state/site-data.js";
 import { inventoryRows, syncFromCatalog, UNTRACKED_SEED } from "../state/inventory.js";
+import { pendingRestockCounts } from "../state/restock-signups.js";
 
 /**
  * GitHub verifications per minute across BOTH admin routes together, all
@@ -710,6 +711,19 @@ export async function handleFulfillmentInventoryGet(request, env, origin, ctx) {
   }
 
   const rows = await inventoryRows(env.STATE_DB);
+  const waitingById = new Map();
+  let restockCounts = [];
+  try {
+    restockCounts = await pendingRestockCounts(env.STATE_DB);
+    for (const entry of restockCounts) {
+      if (entry && entry.productId && entry.waiting > 0) {
+        waitingById.set(entry.productId, Number(entry.waiting) || 0);
+      }
+    }
+  } catch (err) {
+    console.warn("fulfillment: restock waitlist read failed:", err && err.message);
+  }
+
   const byId = new Map();
   for (const row of rows) {
     if (!row || !row.product_id) continue;
@@ -723,6 +737,7 @@ export async function handleFulfillmentInventoryGet(request, env, origin, ctx) {
       onHand,
       reserved,
       available: Math.max(0, onHand - reserved),
+      restockWaiting: waitingById.get(row.product_id) || 0,
       updatedAt: Number(row.updated_at) || 0
     });
   }
@@ -739,15 +754,30 @@ export async function handleFulfillmentInventoryGet(request, env, origin, ctx) {
       onHand: stock,
       reserved: 0,
       available: stock,
+      restockWaiting: waitingById.get(id) || 0,
       updatedAt: 0
     });
   }
+
+  // Grouped counts ONLY (zero customer email addresses / zero PII) for any
+  // product with pending restock signups, including untracked sold-out items.
+  const restockSummary = restockCounts
+    .filter((entry) => entry && entry.productId && entry.waiting > 0)
+    .map((entry) => {
+      const catEntry = index.get(entry.productId);
+      return {
+        productId: entry.productId,
+        name: (catEntry && catEntry.name) || entry.productId,
+        waiting: Number(entry.waiting) || 0,
+        tracked: byId.has(entry.productId)
+      };
+    });
 
   const inventory = [...byId.values()].sort((a, b) => a.productId.localeCompare(b.productId));
   console.log(
     `fulfillment: ${login || "(unknown login)"} listed ${inventory.length} inventory item(s)`
   );
-  return json({ inventory }, 200, origin, env);
+  return json({ inventory, restockSummary }, 200, origin, env);
 }
 
 /**

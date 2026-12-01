@@ -309,6 +309,118 @@ html[data-theme="light"] .fulfillment-link {
   }
 }
 
+/* Unsaved-changes guard modal (matches Sveltia Light & Dark tokens) */
+.unsaved-guard-dialog {
+  padding: 0;
+  border: 1px solid var(--sui-control-border-color, #4a3f38);
+  border-radius: 12px;
+  background: var(--sui-secondary-background-color, #202429);
+  color: var(--sui-primary-foreground-color, #f4ece1);
+  max-width: min(420px, calc(100vw - 32px));
+  width: 100%;
+  box-shadow: 0 18px 48px rgba(0, 0, 0, 0.55);
+  font-family: var(--sui-font-family-default, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif);
+}
+
+.unsaved-guard-dialog::backdrop {
+  background: rgba(12, 10, 9, 0.65);
+  backdrop-filter: blur(2px);
+}
+
+.unsaved-guard-dialog__body {
+  padding: 20px 22px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.unsaved-guard-dialog__title {
+  margin: 0;
+  font-size: 17px;
+  font-weight: 700;
+  line-height: 1.3;
+}
+
+.unsaved-guard-dialog__desc {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.45;
+  color: var(--sui-secondary-foreground-color, #c4beb6);
+}
+
+.unsaved-guard-dialog__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 6px;
+}
+
+.unsaved-guard-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 40px;
+  padding: 8px 14px;
+  border-radius: 8px;
+  font-family: inherit;
+  font-size: 13.5px;
+  font-weight: 600;
+  cursor: pointer;
+  border: 1px solid transparent;
+  transition: background-color 0.15s ease, border-color 0.15s ease;
+}
+
+.unsaved-guard-btn:focus-visible {
+  outline: 2px solid #d69b5c;
+  outline-offset: 2px;
+}
+
+.unsaved-guard-btn--primary {
+  background: #7a263a;
+  color: #ffffff;
+  border-color: rgba(214, 155, 92, 0.7);
+}
+
+.unsaved-guard-btn--primary:hover {
+  background: #943148;
+}
+
+.unsaved-guard-btn--secondary {
+  background: var(--sui-tertiary-background-color, #2b3038);
+  color: var(--sui-primary-foreground-color, #f4ece1);
+  border-color: var(--sui-control-border-color, #4c5560);
+}
+
+.unsaved-guard-btn--secondary:hover {
+  border-color: #d69b5c;
+}
+
+.unsaved-guard-btn--ghost {
+  background: transparent;
+  color: var(--sui-secondary-foreground-color, #c4beb6);
+  margin-inline-start: auto;
+}
+
+.unsaved-guard-btn--ghost:hover {
+  color: var(--sui-primary-foreground-color, #ffffff);
+  background: rgba(127, 127, 127, 0.14);
+}
+
+@media (max-width: 520px) {
+  .unsaved-guard-dialog__actions {
+    flex-direction: column;
+  }
+
+  .unsaved-guard-btn {
+    width: 100%;
+    min-height: 44px;
+  }
+
+  .unsaved-guard-btn--ghost {
+    margin-inline-start: 0;
+  }
+}
+
 /* ==========================================================================
    Integrated Orders & Fulfillment Workspace (synced to Sveltia Light & Dark)
    ========================================================================== */
@@ -1044,11 +1156,69 @@ html[data-theme="light"] .fulfillment-tab[aria-selected="true"] {
   color: var(--fw-muted);
 }
 
+.fulfillment-workspace .inventory-waitlist-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 2px 9px;
+  border-radius: 999px;
+  font-weight: 700;
+  font-size: 12px;
+  white-space: nowrap;
+  background: rgba(122, 38, 58, 0.25);
+  border: 1px solid rgba(214, 155, 92, 0.55);
+  color: var(--fw-badge-ink);
+}
+
+.fulfillment-workspace .inventory-waitlist-none {
+  color: var(--fw-muted);
+  font-size: 13px;
+}
+
+.fulfillment-workspace .inventory-waitlist-banner {
+  margin: 0 0 12px;
+  padding: 10px 14px;
+  border-radius: 8px;
+  border: 1px solid rgba(214, 155, 92, 0.55);
+  background: var(--fw-badge-bg);
+  color: var(--fw-ink);
+  font-size: 13px;
+  line-height: 1.45;
+}
+
 .fulfillment-workspace .inventory-edit-form {
   display: inline-flex;
   align-items: center;
-  gap: 8px;
-  flex-wrap: nowrap;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.fulfillment-workspace .inventory-step-btn {
+  min-height: 36px;
+  padding: 4px 9px;
+  border: 1px solid var(--fw-border);
+  border-radius: 6px;
+  background: var(--fw-surface-alt);
+  color: var(--fw-ink);
+  font-family: inherit;
+  font-size: 12.5px;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: border-color 0.15s ease, background-color 0.15s ease;
+}
+
+.fulfillment-workspace .inventory-step-btn:hover:not(:disabled),
+.fulfillment-workspace .inventory-step-btn:focus-visible:not(:disabled) {
+  border-color: #d69b5c;
+  background: var(--fw-surface);
+  outline: 2px solid #d69b5c;
+  outline-offset: 1px;
+}
+
+.fulfillment-workspace .inventory-step-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
 }
 
 .fulfillment-workspace .inventory-input {

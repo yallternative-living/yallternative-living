@@ -373,8 +373,13 @@ assert(
     /data-status-filter="shipped"/.test(adminHtml) &&
     /data-status-filter="refunded"/.test(adminHtml) &&
     /data-status-filter="disputed"/.test(adminHtml) &&
-    /id="fulfillment-export-csv"/.test(adminHtml),
-  "admin/index.html includes status filter chips and Export CSV button"
+    /id="fulfillment-export-csv"/.test(adminHtml) &&
+    /id="inventory-filter-chips"/.test(adminHtml) &&
+    /id="inventory-sort-low"/.test(adminHtml) &&
+    /id="inventory-print-prep"/.test(adminHtml) &&
+    /id="fulfillment-copy-markets"/.test(adminHtml) &&
+    /https:\/\/dashboard\.stripe\.com\/coupons/.test(adminHtml),
+  "admin/index.html includes status chips, inventory prep controls, market post copy, and Stripe Coupons shortcut"
 );
 assert(
   /id="packing-slip-sheet"/.test(adminHtml) &&
@@ -383,8 +388,8 @@ assert(
   "admin/index.html and admin/admin.css include #packing-slip-sheet and @media print rules"
 );
 assert(
-  /src="https:\/\/unpkg\.com\/@sveltia\/cms@0\.205\.3\/dist\/sveltia-cms\.js"/.test(adminHtml) &&
-    /integrity="sha384-nJp2Dh7SpuCR2Zy7FKZadG\+wayQb0XSkgx8UcxbVG\+qCWiY52kKZeaz8Uwy4uWSs"/.test(
+  /src="https:\/\/unpkg\.com\/@sveltia\/cms@5\.1\.0\/dist\/sveltia-cms\.js"/.test(adminHtml) &&
+    /integrity="sha384-ABYSjwcPwqnkTLOW7g8zM9\+\+akr2UKjRPbp07\+Mv3\+iEBgWu\+PDdbyfCPr9QPdRx"/.test(
       adminHtml
     ) &&
     /crossorigin="anonymous"/.test(adminHtml),
@@ -402,6 +407,130 @@ assert(
   !/<[^>]*\son[a-z]+\s*=/i.test(adminHtml),
   "admin/index.html contains zero inline on* event handlers"
 );
+
+/* ============================================================================
+   4b. Live Inventory Waitlist, Steppers, Market Prep Sheet & Social Post Copy
+   ============================================================================ */
+console.log("--- 4b. Live Inventory Prep, Steppers & Market Post Red-Team Checks ---");
+
+{
+  const canonical = fulfillment.extractInventoryPayload({
+    inventory: [{ productId: "sleep-salve", name: "Sleep Salve", available: 0, restockWaiting: 3 }],
+    restockSummary: [{ productId: "sleep-salve", name: "Sleep Salve", waiting: 3, tracked: true }]
+  });
+  assert(
+    canonical.items.length === 1 && canonical.restockSummary.length === 1,
+    "extractInventoryPayload reads canonical { inventory, restockSummary } payload"
+  );
+  const legacy = fulfillment.extractInventoryPayload({
+    items: [{ productId: "beard-salve", available: 4 }]
+  });
+  assert(legacy.items.length === 1, "extractInventoryPayload preserves legacy { items } fallback");
+
+  assert(
+    fulfillment.matchesInventoryFilter({ available: 0, restockWaiting: 2 }, "out") &&
+      fulfillment.matchesInventoryFilter({ available: 0, restockWaiting: 2 }, "low") &&
+      fulfillment.matchesInventoryFilter({ available: 0, restockWaiting: 2 }, "waitlist") &&
+      !fulfillment.matchesInventoryFilter({ available: 12, restockWaiting: 0 }, "low") &&
+      !fulfillment.matchesInventoryFilter({ available: 12, restockWaiting: 0 }, "waitlist"),
+    "matchesInventoryFilter classifies all, low, out, and waitlist items accurately"
+  );
+
+  const unsorted = [
+    { productId: "z-item", name: "Z Item", available: 10, restockWaiting: 0 },
+    { productId: "a-item", name: "A Item", available: 0, restockWaiting: 1 },
+    { productId: "b-item", name: "B Item", available: 0, restockWaiting: 5 }
+  ];
+  const lowFirst = fulfillment.sortInventoryItems(unsorted, true);
+  assert(
+    lowFirst[0].productId === "b-item" &&
+      lowFirst[1].productId === "a-item" &&
+      lowFirst[2].productId === "z-item" &&
+      unsorted[0].productId === "z-item",
+    "sortInventoryItems sorts lowest available first, tie-breaks by highest waitlist, without mutating input"
+  );
+
+  assert(
+    fulfillment.clampStockDelta(9998, 10) === 10000 &&
+      fulfillment.clampStockDelta(-5, 5) === 5 &&
+      fulfillment.clampStockDelta("bad", 10) === 10 &&
+      fulfillment.clampStockDelta(2, -10) === 0,
+    "clampStockDelta clamps to [0, 10000] and defends against negative/NaN inputs"
+  );
+
+  const prepHtml = fulfillment.buildMarketPrepSheetHtml(
+    [
+      {
+        productId: "xss-item",
+        name: 'Salve <img src=x onerror="alert(1)">',
+        available: 0,
+        restockWaiting: 4
+      },
+      { productId: "ok-item", name: "Hand Scrub", available: 12, restockWaiting: 0 }
+    ],
+    { dateLabel: "12/01/2026" }
+  );
+  assert(
+    !prepHtml.includes("<img") &&
+      prepHtml.includes("&lt;img src=x onerror=&quot;alert(1)&quot;&gt;") &&
+      prepHtml.includes("4 waiting") &&
+      prepHtml.includes("SOLD OUT") &&
+      prepHtml.indexOf("Salve") < prepHtml.indexOf("Hand Scrub"),
+    "buildMarketPrepSheetHtml escapes HTML payloads, includes waitlist badges, and sorts lowest stock first"
+  );
+
+  const post = fulfillment.buildMarketSocialPost(
+    {
+      upcoming: [
+        {
+          id: "past-1",
+          date: "2026-11-01",
+          name: "Old Market",
+          location: "Landrum, SC"
+        },
+        {
+          id: "dec-5",
+          date: "2026-12-05",
+          endDate: "2026-12-06",
+          dateLabel: "December 5–6, 2026 · 10am–4pm",
+          name: "Uncommon Holiday Market\r\nInjected",
+          venue: "Haywood Park Hotel",
+          address: "46 Haywood St",
+          location: "Asheville, NC",
+          emoji: "🎄"
+        }
+      ],
+      workshops: [
+        {
+          id: "dec-11",
+          date: "2026-12-11",
+          dateLabel: "December 11, 2026 · 6:30pm",
+          name: "Yuletide Gathering",
+          venue: "Half Rooted",
+          location: "Greenville, SC",
+          ticketUrl: "https://checkout.square.site/merchant/123"
+        },
+        {
+          id: "bad-url",
+          date: "2026-12-20",
+          name: "Bad Link Test",
+          ticketUrl: "javascript:alert(1)"
+        }
+      ]
+    },
+    "2026-12-01"
+  );
+  assert(
+    post.count === 3 &&
+      !post.text.includes("Old Market") &&
+      !post.text.includes("javascript:") &&
+      !post.text.includes("\r") &&
+      post.text.includes("https://checkout.square.site/merchant/123") &&
+      post.text.includes("Uncommon Holiday Market Injected") &&
+      post.text.includes("https://yallternativeliving.com/events.html"),
+    "buildMarketSocialPost excludes past events, strips javascript: links and CR/LF, and formats valid ticket links"
+  );
+}
 
 /* ============================================================================
    5. Customer Self-Service on /orders.html (assets/js/orders.js)

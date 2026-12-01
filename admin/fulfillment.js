@@ -408,6 +408,203 @@
     );
   }
 
+  function extractInventoryPayload(data) {
+    var items = [];
+    if (data && Array.isArray(data.inventory)) {
+      items = data.inventory;
+    } else if (data && Array.isArray(data.items)) {
+      items = data.items;
+    }
+    var restockSummary = data && Array.isArray(data.restockSummary) ? data.restockSummary : [];
+    return { items: items, restockSummary: restockSummary };
+  }
+
+  function matchesInventoryFilter(item, filter) {
+    var f = String(filter || "all").toLowerCase();
+    if (f === "all") return true;
+    var available = Number.isFinite(Number(item && item.available))
+      ? Math.max(0, Math.round(Number(item.available)))
+      : 0;
+    var waiting = Number.isFinite(Number(item && item.restockWaiting))
+      ? Math.max(0, Math.round(Number(item.restockWaiting)))
+      : 0;
+    if (f === "out") return available <= 0;
+    if (f === "low") return available <= 5;
+    if (f === "waitlist") return waiting > 0;
+    return true;
+  }
+
+  function sortInventoryItems(items, lowStockFirst) {
+    var copy = Array.isArray(items) ? items.slice() : [];
+    copy.sort(function (a, b) {
+      if (lowStockFirst) {
+        var availA = Number.isFinite(Number(a && a.available)) ? Number(a.available) : 0;
+        var availB = Number.isFinite(Number(b && b.available)) ? Number(b.available) : 0;
+        if (availA !== availB) return availA - availB;
+        var waitA = Number.isFinite(Number(a && a.restockWaiting)) ? Number(a.restockWaiting) : 0;
+        var waitB = Number.isFinite(Number(b && b.restockWaiting)) ? Number(b.restockWaiting) : 0;
+        if (waitA !== waitB) return waitB - waitA;
+      }
+      var nameA = String((a && (a.name || a.productId)) || "").toLowerCase();
+      var nameB = String((b && (b.name || b.productId)) || "").toLowerCase();
+      return nameA.localeCompare(nameB);
+    });
+    return copy;
+  }
+
+  function clampStockDelta(currentValue, delta) {
+    var parsed = Number(currentValue);
+    var base = Number.isFinite(parsed) && parsed >= 0 ? Math.round(parsed) : 0;
+    var step = Number.isFinite(Number(delta)) ? Math.round(Number(delta)) : 0;
+    return Math.min(10000, Math.max(0, base + step));
+  }
+
+  function buildMarketPrepSheetHtml(items, options) {
+    var opts = options || {};
+    var sorted = sortInventoryItems(items, true);
+    var printedDate =
+      typeof opts.dateLabel === "string" && opts.dateLabel
+        ? opts.dateLabel
+        : new Date().toLocaleDateString();
+    var lowCount = 0;
+    var waitlistTotal = 0;
+    for (var i = 0; i < sorted.length; i++) {
+      var av = Number.isFinite(Number(sorted[i] && sorted[i].available))
+        ? Math.max(0, Math.round(Number(sorted[i].available)))
+        : 0;
+      var wt = Number.isFinite(Number(sorted[i] && sorted[i].restockWaiting))
+        ? Math.max(0, Math.round(Number(sorted[i].restockWaiting)))
+        : 0;
+      if (av <= 5) lowCount += 1;
+      waitlistTotal += wt;
+    }
+
+    var rowsHtml = sorted
+      .map(function (item) {
+        var name = String((item && (item.name || item.productId)) || "Product");
+        var available = Number.isFinite(Number(item && item.available))
+          ? Math.max(0, Math.round(Number(item.available)))
+          : 0;
+        var waiting = Number.isFinite(Number(item && item.restockWaiting))
+          ? Math.max(0, Math.round(Number(item.restockWaiting)))
+          : 0;
+        var statusTag = available === 0 ? "SOLD OUT" : available <= 5 ? "LOW" : "OK";
+        return (
+          "<tr>" +
+          "<td><strong>" +
+          escapeHtml(name) +
+          "</strong></td>" +
+          "<td>" +
+          escapeHtml(String(available) + " (" + statusTag + ")") +
+          "</td>" +
+          "<td>" +
+          escapeHtml(waiting > 0 ? waiting + " waiting" : "—") +
+          "</td>" +
+          "<td></td>" +
+          "<td></td>" +
+          "</tr>"
+        );
+      })
+      .join("");
+
+    return (
+      '<header class="slip-header">' +
+      "<div>" +
+      '<h1 class="slip-brand">Y&#039;allternative Living</h1>' +
+      '<p class="slip-tagline">Market-Day Prep &amp; Restock Checklist</p>' +
+      "</div>" +
+      '<div class="slip-doc-label">' +
+      escapeHtml(printedDate) +
+      "</div>" +
+      "</header>" +
+      '<div class="slip-meta">' +
+      '<div class="slip-meta-block">' +
+      "<h2>Summary</h2>" +
+      "<p><strong>Tracked Products:</strong> " +
+      escapeHtml(String(sorted.length)) +
+      "</p>" +
+      "<p><strong>Low / Sold Out (&le;5):</strong> " +
+      escapeHtml(String(lowCount)) +
+      "</p>" +
+      "<p><strong>Waitlisted Shoppers:</strong> " +
+      escapeHtml(String(waitlistTotal)) +
+      "</p>" +
+      "</div>" +
+      "</div>" +
+      '<table class="slip-table">' +
+      "<thead><tr><th>Product</th><th>Available</th><th>Waitlist</th><th>Pack Qty</th><th>Notes</th></tr></thead>" +
+      "<tbody>" +
+      rowsHtml +
+      "</tbody>" +
+      "</table>" +
+      '<footer class="slip-footer">' +
+      "<p>Sorted lowest stock first &middot; Update counts after market in yallternativeliving.com/admin</p>" +
+      "</footer>"
+    );
+  }
+
+  function stripControlChars(value) {
+    var str = String(value == null ? "" : value);
+    // eslint-disable-next-line no-control-regex
+    return str.replace(/[\x00-\x1F\x7F]+/g, " ").trim();
+  }
+
+  function buildMarketSocialPost(eventsData, todayIso) {
+    var today =
+      typeof todayIso === "string" && /^\d{4}-\d{2}-\d{2}$/.test(todayIso)
+        ? todayIso
+        : new Date().toISOString().slice(0, 10);
+    var rawUpcoming = eventsData && Array.isArray(eventsData.upcoming) ? eventsData.upcoming : [];
+    var rawWorkshops =
+      eventsData && Array.isArray(eventsData.workshops) ? eventsData.workshops : [];
+
+    var seen = {};
+    var combined = [];
+    rawUpcoming.concat(rawWorkshops).forEach(function (ev) {
+      if (!ev || typeof ev !== "object") return;
+      var dateStr = String(ev.date || "").slice(0, 10);
+      var endStr = String(ev.endDate || ev.date || "").slice(0, 10);
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(dateStr) || endStr < today) return;
+      var key = String(ev.id || ev.name + "|" + dateStr);
+      if (seen[key]) return;
+      seen[key] = true;
+      combined.push(ev);
+    });
+
+    combined.sort(function (a, b) {
+      return String(a.date || "").localeCompare(String(b.date || ""));
+    });
+
+    if (!combined.length) {
+      return { count: 0, text: "" };
+    }
+
+    var lines = [
+      "Come see Y'allternative Living in person! Here's where you can find our handmade small-batch self-care, salves, soaks & gifts:",
+      ""
+    ];
+
+    combined.forEach(function (ev) {
+      var emoji = stripControlChars(ev.emoji || "✨");
+      var name = stripControlChars(ev.name || "Pop-Up Market");
+      var when = stripControlChars(ev.dateLabel || ev.date || "");
+      var whereParts = [ev.venue, ev.address, ev.location].map(stripControlChars).filter(Boolean);
+      lines.push(emoji + " " + name);
+      if (when) lines.push("📅 " + when);
+      if (whereParts.length) lines.push("📍 " + whereParts.join(" · "));
+      var ticketLink = safeHttpUrl(ev.ticketUrl || ev.url || "");
+      if (ticketLink) {
+        lines.push((ev.ticketUrl ? "🎟️ Tickets: " : "🔗 Info: ") + ticketLink);
+      }
+      lines.push("");
+    });
+
+    lines.push("Full calendar & details: https://yallternativeliving.com/events.html");
+    lines.push("#YallternativeLiving #ShopSmall #SmallBatch #UpstateSC #HandmadeWithLove");
+
+    return { count: combined.length, text: lines.join("\n") };
+  }
+
   var exportedHelpers = {
     CSV_HEADERS: CSV_HEADERS,
     escapeHtml: escapeHtml,
@@ -426,7 +623,13 @@
     formatShippingAddress: formatShippingAddress,
     sanitizeCsvCell: sanitizeCsvCell,
     ordersToCsv: ordersToCsv,
-    buildPackingSlipHtml: buildPackingSlipHtml
+    buildPackingSlipHtml: buildPackingSlipHtml,
+    extractInventoryPayload: extractInventoryPayload,
+    matchesInventoryFilter: matchesInventoryFilter,
+    sortInventoryItems: sortInventoryItems,
+    clampStockDelta: clampStockDelta,
+    buildMarketPrepSheetHtml: buildMarketPrepSheetHtml,
+    buildMarketSocialPost: buildMarketSocialPost
   };
 
   if (typeof module !== "undefined" && module.exports) {
@@ -462,6 +665,10 @@
   var filterInput = document.getElementById("fulfillment-filter");
   var filterCountEl = document.getElementById("fulfillment-filter-count");
   var statusChipsWrap = document.getElementById("fulfillment-status-chips");
+  var inventoryChipsWrap = document.getElementById("inventory-filter-chips");
+  var inventorySortLowBtn = document.getElementById("inventory-sort-low");
+  var inventoryPrintPrepBtn = document.getElementById("inventory-print-prep");
+  var copyMarketsBtn = document.getElementById("fulfillment-copy-markets");
   var exportCsvBtn = document.getElementById("fulfillment-export-csv");
   var packingSlipEl = document.getElementById("packing-slip-sheet");
   var tabButtons = workspace
@@ -469,6 +676,9 @@
     : [];
   var chipButtons = statusChipsWrap
     ? Array.prototype.slice.call(statusChipsWrap.querySelectorAll("[data-status-filter]"))
+    : [];
+  var inventoryChipButtons = inventoryChipsWrap
+    ? Array.prototype.slice.call(inventoryChipsWrap.querySelectorAll("[data-inventory-filter]"))
     : [];
 
   /** Where Sveltia CMS keeps the signed-in user. See readGitHubToken(). */
@@ -520,12 +730,15 @@
   var isOpen = false;
   var activeTab = "unfulfilled";
   var activeStatusFilter = "all";
+  var activeInventoryFilter = "all";
+  var sortInventoryLowFirst = false;
   var pendingCount = null;
   var pendingTruncated = false;
   var lastObservedToken = null;
   var isLoading = false;
   var lastLoadedAt = null;
   var cachedOrders = { unfulfilled: [], all: [] };
+  var cachedInventory = { items: [], restockSummary: [] };
   // Monotonic generation counter + AbortController so stale in-flight fetches
   // or pending card-removal timers can never overwrite a newer Refresh or
   // re-paint customer PII after sign-out.
@@ -628,6 +841,12 @@
     if (statusChipsWrap) {
       statusChipsWrap.hidden = tab !== "all" || validCount === null;
     }
+    if (inventoryChipsWrap) {
+      inventoryChipsWrap.hidden = tab !== "inventory" || validCount === null;
+    }
+    if (inventoryPrintPrepBtn) {
+      inventoryPrintPrepBtn.hidden = tab !== "inventory" || validCount === null || validCount === 0;
+    }
     if (exportCsvBtn) {
       exportCsvBtn.hidden = tab !== "all" || validCount === null;
     }
@@ -644,7 +863,7 @@
     if (filterBar) {
       var showBar = false;
       if (validCount !== null) {
-        if (tab === "all") {
+        if (tab === "all" || tab === "inventory") {
           showBar = validCount >= 1;
         } else {
           showBar = validCount >= 2;
@@ -741,24 +960,34 @@
       for (var r = 0; r < rows.length; r++) {
         var row = rows[r];
         var rowHay = (row.getAttribute("data-search") || "").toLowerCase();
-        var rowMatch = !q || rowHay.indexOf(q) !== -1;
+        var rowAvail = Number(row.getAttribute("data-available") || "0");
+        var rowWait = Number(row.getAttribute("data-waitlist") || "0");
+        var filterOk = matchesInventoryFilter(
+          { available: rowAvail, restockWaiting: rowWait },
+          activeInventoryFilter
+        );
+        var textOkInv = !q || rowHay.indexOf(q) !== -1;
+        var rowMatch = filterOk && textOkInv;
         row.hidden = !rowMatch;
         if (rowMatch) visibleRows += 1;
       }
       var emptyInvEl = container.querySelector(".fulfillment-filter-empty");
-      if (q && rows.length > 0 && visibleRows === 0) {
+      var invFilterActive = Boolean(q || activeInventoryFilter !== "all");
+      if (invFilterActive && rows.length > 0 && visibleRows === 0) {
         if (!emptyInvEl) {
           emptyInvEl = document.createElement("div");
           emptyInvEl.className = "empty-state fulfillment-filter-empty";
           emptyInvEl.innerHTML =
-            "<h3>No matching products</h3><p>Try a different product name or ID.</p>";
+            "<h3>No matching products</h3><p>Try clearing the filter or searching another name.</p>";
           container.appendChild(emptyInvEl);
         }
       } else if (emptyInvEl) {
         emptyInvEl.remove();
       }
       if (filterCountEl) {
-        filterCountEl.textContent = q ? "Showing " + visibleRows + " of " + rows.length : "";
+        filterCountEl.textContent = invFilterActive
+          ? "Showing " + visibleRows + " of " + rows.length
+          : "";
       }
       return;
     }
@@ -1413,9 +1642,38 @@
     return "inventory-count--ok";
   }
 
-  function renderInventoryTable(items) {
-    if (!items.length) {
+  function renderInventoryTable(items, restockSummary) {
+    var summaryList = Array.isArray(restockSummary) ? restockSummary : [];
+    var untrackedWaiters = summaryList.filter(function (s) {
+      return s && !s.tracked && Number(s.waiting) > 0;
+    });
+
+    if (!items.length && !untrackedWaiters.length) {
       container.innerHTML = EMPTY_INVENTORY_STATE;
+      return;
+    }
+
+    var sortedItems = sortInventoryItems(items, sortInventoryLowFirst);
+
+    var fragment = document.createDocumentFragment();
+    if (untrackedWaiters.length) {
+      var banner = document.createElement("div");
+      banner.className = "inventory-waitlist-banner";
+      var labelList = untrackedWaiters
+        .map(function (s) {
+          return String(s.name || s.productId) + " (" + Number(s.waiting) + " waiting)";
+        })
+        .join(", ");
+      banner.textContent = "Restock waitlist on untracked items: " + labelList;
+      fragment.appendChild(banner);
+    }
+
+    if (!sortedItems.length) {
+      var emptyDiv = document.createElement("div");
+      emptyDiv.innerHTML = EMPTY_INVENTORY_STATE;
+      fragment.appendChild(emptyDiv);
+      container.innerHTML = "";
+      container.appendChild(fragment);
       return;
     }
 
@@ -1430,13 +1688,14 @@
       "<th>On Hand</th>" +
       "<th>Reserved</th>" +
       "<th>Available</th>" +
+      "<th>Waitlist</th>" +
       "<th>Updated</th>" +
       "</tr></thead>" +
       "<tbody></tbody>";
 
     var tbody = table.querySelector("tbody");
 
-    items.forEach(function (item) {
+    sortedItems.forEach(function (item) {
       var productId = String((item && item.productId) || "");
       var name = String((item && item.name) || productId || "Product");
       var onHand = Number.isFinite(Number(item && item.onHand))
@@ -1448,11 +1707,16 @@
       var available = Number.isFinite(Number(item && item.available))
         ? Math.max(0, Math.round(Number(item.available)))
         : Math.max(0, onHand - reserved);
+      var restockWaiting = Number.isFinite(Number(item && item.restockWaiting))
+        ? Math.max(0, Math.round(Number(item.restockWaiting)))
+        : 0;
       var updated = item && item.updatedAt ? formatOrderDate(item.updatedAt) : "—";
 
       var tr = document.createElement("tr");
       tr.className = "inventory-row";
       tr.setAttribute("data-search", name + " " + productId);
+      tr.setAttribute("data-available", String(available));
+      tr.setAttribute("data-waitlist", String(restockWaiting));
       tr.innerHTML =
         "<td>" +
         '<span class="inventory-product-name">' +
@@ -1469,6 +1733,12 @@
         '" aria-label="On-hand stock for ' +
         escapeHtml(name) +
         '" />' +
+        '<button type="button" class="inventory-step-btn" data-step="5" aria-label="Add 5 to ' +
+        escapeHtml(name) +
+        '">+5</button>' +
+        '<button type="button" class="inventory-step-btn" data-step="10" aria-label="Add 10 to ' +
+        escapeHtml(name) +
+        '">+10</button>' +
         '<button type="submit" class="fulfillment-btn fulfillment-btn--primary inventory-save-btn">Save</button>' +
         "</form>" +
         '<span class="inventory-row-feedback" role="status" aria-live="polite" hidden></span>' +
@@ -1481,6 +1751,13 @@
         '">' +
         escapeHtml(String(available)) +
         "</span></td>" +
+        "<td>" +
+        (restockWaiting > 0
+          ? '<span class="inventory-waitlist-badge">' +
+            escapeHtml(String(restockWaiting)) +
+            " waiting</span>"
+          : '<span class="inventory-waitlist-none">—</span>') +
+        "</td>" +
         '<td class="inventory-updated">' +
         escapeHtml(updated) +
         "</td>";
@@ -1488,9 +1765,32 @@
       var form = tr.querySelector("form");
       var input = tr.querySelector('input[name="onHand"]');
       var saveBtn = tr.querySelector(".inventory-save-btn");
+      var stepBtns = Array.prototype.slice.call(tr.querySelectorAll(".inventory-step-btn"));
       var feedbackEl = tr.querySelector(".inventory-row-feedback");
       var availableBadge = tr.querySelector(".inventory-available-badge");
       var updatedCell = tr.querySelector(".inventory-updated");
+
+      stepBtns.forEach(function (stepBtn) {
+        stepBtn.addEventListener("click", function () {
+          var delta = Number(stepBtn.getAttribute("data-step") || "0");
+          var baseVal = /^\d+$/.test(String(input.value).trim())
+            ? Number(input.value)
+            : Number(item && item.onHand) || 0;
+          input.value = String(clampStockDelta(baseVal, delta));
+          saveInventoryRow(
+            item,
+            name,
+            productId,
+            input,
+            saveBtn,
+            stepBtns,
+            feedbackEl,
+            availableBadge,
+            updatedCell,
+            tr
+          );
+        });
+      });
 
       form.addEventListener("submit", function (event) {
         event.preventDefault();
@@ -1500,9 +1800,11 @@
           productId,
           input,
           saveBtn,
+          stepBtns,
           feedbackEl,
           availableBadge,
-          updatedCell
+          updatedCell,
+          tr
         );
       });
 
@@ -1510,8 +1812,9 @@
     });
 
     wrap.appendChild(table);
+    fragment.appendChild(wrap);
     container.innerHTML = "";
-    container.appendChild(wrap);
+    container.appendChild(fragment);
   }
 
   function saveInventoryRow(
@@ -1520,9 +1823,11 @@
     productId,
     input,
     saveBtn,
+    stepBtns,
     feedbackEl,
     availableBadge,
-    updatedCell
+    updatedCell,
+    rowEl
   ) {
     var raw = input ? String(input.value).trim() : "";
     if (!/^\d+$/.test(raw)) {
@@ -1545,9 +1850,21 @@
       return;
     }
 
+    var previousAvailable = Number.isFinite(Number(item && item.available))
+      ? Number(item.available)
+      : 0;
+    var restockWaiting = Number.isFinite(Number(item && item.restockWaiting))
+      ? Math.max(0, Math.round(Number(item.restockWaiting)))
+      : 0;
+
     var renderSeq = fetchSeq;
     saveBtn.disabled = true;
     input.disabled = true;
+    if (Array.isArray(stepBtns)) {
+      stepBtns.forEach(function (b) {
+        b.disabled = true;
+      });
+    }
     saveBtn.textContent = "Saving...";
     if (feedbackEl) {
       feedbackEl.textContent = "";
@@ -1580,6 +1897,7 @@
         item.onHand = savedOnHand;
         item.available = savedAvailable;
         input.value = String(savedOnHand);
+        if (rowEl) rowEl.setAttribute("data-available", String(savedAvailable));
 
         if (availableBadge) {
           availableBadge.textContent = String(savedAvailable);
@@ -1591,7 +1909,10 @@
         }
         if (feedbackEl) {
           feedbackEl.className = "inventory-row-feedback inventory-row-feedback--ok";
-          feedbackEl.textContent = "Saved";
+          feedbackEl.textContent =
+            previousAvailable <= 0 && savedAvailable > 0 && restockWaiting > 0
+              ? "Saved — " + restockWaiting + " waitlisted will be emailed automatically"
+              : "Saved";
           feedbackEl.hidden = false;
         }
         setLiveMessage(
@@ -1610,6 +1931,11 @@
         if (renderSeq === fetchSeq) {
           saveBtn.disabled = false;
           input.disabled = false;
+          if (Array.isArray(stepBtns)) {
+            stepBtns.forEach(function (b) {
+              b.disabled = false;
+            });
+          }
           saveBtn.textContent = "Save";
         }
       });
@@ -1712,10 +2038,11 @@
       })
       .then(function (data) {
         if (!data || seq !== fetchSeq || !readGitHubToken()) return;
-        var items = Array.isArray(data.items) ? data.items : [];
+        var payload = extractInventoryPayload(data);
+        cachedInventory = payload;
         lastLoadedAt = new Date();
-        updateToolbarAndSummary("inventory", items.length, false);
-        renderInventoryTable(items);
+        updateToolbarAndSummary("inventory", payload.items.length, false);
+        renderInventoryTable(payload.items, payload.restockSummary);
         applyActiveFilter();
       })
       .catch(function (err) {
@@ -1775,6 +2102,7 @@
       abortActiveFetch();
       lastLoadedAt = null;
       cachedOrders = { unfulfilled: [], all: [] };
+      cachedInventory = { items: [], restockSummary: [] };
       if (packingSlipEl) {
         packingSlipEl.hidden = true;
         packingSlipEl.innerHTML = "";
@@ -1860,6 +2188,93 @@
           applyActiveFilter();
         });
       })(chipButtons[c]);
+    }
+
+    for (var ic = 0; ic < inventoryChipButtons.length; ic++) {
+      (function (chip) {
+        chip.addEventListener("click", function () {
+          activeInventoryFilter = chip.getAttribute("data-inventory-filter") || "all";
+          for (var k = 0; k < inventoryChipButtons.length; k++) {
+            var btn = inventoryChipButtons[k];
+            var active =
+              (btn.getAttribute("data-inventory-filter") || "all") === activeInventoryFilter;
+            btn.setAttribute("aria-pressed", active ? "true" : "false");
+          }
+          applyActiveFilter();
+        });
+      })(inventoryChipButtons[ic]);
+    }
+
+    if (inventorySortLowBtn) {
+      inventorySortLowBtn.addEventListener("click", function () {
+        sortInventoryLowFirst = !sortInventoryLowFirst;
+        inventorySortLowBtn.setAttribute("aria-pressed", sortInventoryLowFirst ? "true" : "false");
+        if (activeTab === "inventory" && cachedInventory.items.length) {
+          renderInventoryTable(cachedInventory.items, cachedInventory.restockSummary);
+          applyActiveFilter();
+        }
+      });
+    }
+
+    if (inventoryPrintPrepBtn) {
+      inventoryPrintPrepBtn.addEventListener("click", function () {
+        if (!packingSlipEl || !cachedInventory.items.length) return;
+        packingSlipEl.innerHTML = buildMarketPrepSheetHtml(cachedInventory.items);
+        packingSlipEl.hidden = false;
+        window.print();
+      });
+    }
+
+    if (copyMarketsBtn) {
+      copyMarketsBtn.addEventListener("click", function () {
+        copyMarketsBtn.disabled = true;
+        fetch("/assets/data/events.json", { cache: "no-store" })
+          .then(function (res) {
+            if (!res.ok) throw new Error("Could not load events.");
+            return res.json();
+          })
+          .then(function (data) {
+            var built = buildMarketSocialPost(data);
+            if (!built.count || !built.text) {
+              setLiveMessage(
+                "No upcoming markets on the calendar yet — add one under Markets & Pop-Ups first."
+              );
+              return;
+            }
+            var copyFallback = function () {
+              var ta = document.createElement("textarea");
+              ta.value = built.text;
+              ta.setAttribute("readonly", "");
+              ta.style.position = "fixed";
+              ta.style.opacity = "0";
+              document.body.appendChild(ta);
+              ta.select();
+              document.execCommand("copy");
+              ta.remove();
+            };
+            var successMsg =
+              "Copied upcoming market schedule (" +
+              built.count +
+              (built.count === 1 ? " event" : " events") +
+              ") to clipboard.";
+            if (navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
+              return navigator.clipboard
+                .writeText(built.text)
+                .catch(copyFallback)
+                .then(function () {
+                  setLiveMessage(successMsg);
+                });
+            }
+            copyFallback();
+            setLiveMessage(successMsg);
+          })
+          .catch(function () {
+            setLiveMessage("Couldn't copy market schedule right now — try again.");
+          })
+          .finally(function () {
+            copyMarketsBtn.disabled = false;
+          });
+      });
     }
 
     document.addEventListener("keydown", function (event) {

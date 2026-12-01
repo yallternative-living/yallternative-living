@@ -1598,6 +1598,106 @@ async function main() {
   );
   assert(fulfillRouted.status !== 404, "the router knows POST /api/fulfill-order");
 
+  // ---------------------------------------------------------------------------
+  // 14. Live Inventory waitlist counts & ZERO-PII guarantee
+  // ---------------------------------------------------------------------------
+  console.log("--- 14. Live Inventory restock waitlist counts & zero-PII check ---");
+  const { makeD1: makeFullD1 } = require("./lib/d1-emulator.js");
+  const { handleFulfillmentInventoryGet } = await import("../workers/routes/fulfillment.js");
+  const { addRestockSignup } = await import("../workers/state/restock-signups.js");
+  const { applyMigrations } = await import("../workers/state/migrations.js");
+  const invDb = makeFullD1(new DatabaseSync(":memory:"));
+  await applyMigrations(invDb);
+  await invDb
+    .prepare(
+      `INSERT INTO inventory (product_id, on_hand, reserved, seed_stock, seed_at, synced_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?)`
+    )
+    .bind("sleep-salve", 0, 0, 10, Date.now(), Date.now(), Date.now())
+    .run();
+  await addRestockSignup(invDb, { productId: "sleep-salve", email: "shopper1@example.com" });
+  await addRestockSignup(invDb, { productId: "sleep-salve", email: "shopper2@example.com" });
+  await addRestockSignup(invDb, {
+    productId: "untracked-spray",
+    email: "secret-waiter@example.com"
+  });
+
+  const invMockFetch = async (url) => {
+    const u = String(url);
+    if (u.endsWith("/user")) {
+      return new Response(JSON.stringify({ login: "savanna" }), {
+        status: 200,
+        headers: { "Content-Type": "application/json", "X-OAuth-Scopes": "public_repo" }
+      });
+    }
+    if (u.includes("/git/refs")) {
+      return new Response(JSON.stringify({ message: "Reference does not exist" }), { status: 422 });
+    }
+    if (u.includes("/repos/") && !u.includes("/contents/")) {
+      return new Response(JSON.stringify({ permissions: { push: true } }), {
+        status: 200,
+        headers: { "Content-Type": "application/json" }
+      });
+    }
+    if (u.includes("/assets/data/products.json")) {
+      return new Response(
+        JSON.stringify({
+          products: [
+            { id: "sleep-salve", name: "Sleep Salve", stock: 0 },
+            { id: "untracked-spray", name: "Untracked Spray", inStock: false }
+          ]
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } }
+      );
+    }
+    if (u.includes("/assets/data/events.json")) {
+      return new Response(JSON.stringify({ upcoming: [], workshops: [], past: [] }), {
+        status: 200,
+        headers: { "Content-Type": "application/json" }
+      });
+    }
+    return new Response("Not Found", { status: 404 });
+  };
+  const savedFetch = globalThis.fetch;
+  globalThis.fetch = invMockFetch;
+  try {
+    const invRes = await handleFulfillmentInventoryGet(
+      new Request("https://yallternativeliving.com/api/fulfillment/inventory", {
+        method: "GET",
+        headers: {
+          Origin: ORIGIN,
+          Authorization: "Bearer gho_invWaitlistTestToken0001"
+        }
+      }),
+      { STATE_DB: invDb, SITE_ORIGIN: ORIGIN },
+      ORIGIN,
+      null
+    );
+    assert(invRes.status === 200, "GET /api/fulfillment/inventory returns 200");
+    const invRaw = await invRes.text();
+    const invJson = JSON.parse(invRaw);
+    const sleepRow = (invJson.inventory || []).find((r) => r.productId === "sleep-salve");
+    const untrackedSum = (invJson.restockSummary || []).find(
+      (r) => r.productId === "untracked-spray"
+    );
+    assert(
+      sleepRow && sleepRow.restockWaiting === 2,
+      "Tracked inventory item includes accurate restockWaiting count (2)"
+    );
+    assert(
+      untrackedSum && untrackedSum.waiting === 1 && untrackedSum.tracked === false,
+      "restockSummary reports untracked waitlisted items with waiting count and tracked=false"
+    );
+    assert(
+      !invRaw.includes("shopper1@example.com") &&
+        !invRaw.includes("shopper2@example.com") &&
+        !invRaw.includes("secret-waiter@example.com"),
+      "Red-team PII check: /api/fulfillment/inventory never exposes shopper email addresses"
+    );
+  } finally {
+    globalThis.fetch = savedFetch;
+  }
+
   if (failed === 0) {
     console.log(`✓ worker-fulfillment.test.js passed (${passed} assertions)`);
   } else {

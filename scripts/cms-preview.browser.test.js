@@ -33,9 +33,40 @@ let browser;
 const apiLog = {
   listCalls: 0,
   fulfillCalls: [],
+  inventorySetCalls: [],
   githubRefCalls: 0,
   githubDispatchCalls: []
 };
+
+let mockInventory = [
+  {
+    productId: "sleep-salve",
+    name: "Sleep Salve",
+    onHand: 0,
+    reserved: 0,
+    available: 0,
+    restockWaiting: 3,
+    updatedAt: 1764200000000
+  },
+  {
+    productId: "hand-scrub",
+    name: "Hand Scrub",
+    onHand: 14,
+    reserved: 1,
+    available: 13,
+    restockWaiting: 0,
+    updatedAt: 1764200000000
+  }
+];
+const mockRestockSummary = [
+  { productId: "sleep-salve", name: "Sleep Salve", waiting: 3, tracked: true },
+  {
+    productId: "untracked-balm",
+    name: "Untracked <img src=x onerror=alert(1)>",
+    waiting: 2,
+    tracked: false
+  }
+];
 
 let mockPendingRefs = [
   { ref: "refs/heads/cms/products/beard-salve" },
@@ -126,6 +157,51 @@ function startServer() {
           );
           res.writeHead(200, { "Content-Type": "application/json" });
           res.end(JSON.stringify({ success: true }));
+        });
+        return true;
+      }
+      if (ctx.pathname === "/api/fulfillment/inventory" && req.method === "GET") {
+        if ((req.headers.authorization || "") !== "Bearer gho_test_valid_token") {
+          res.writeHead(401, { "Content-Type": "application/json" });
+          res.end(JSON.stringify({ error: "Unauthorized" }));
+          return true;
+        }
+        res.writeHead(200, { "Content-Type": "application/json" });
+        res.end(JSON.stringify({ inventory: mockInventory, restockSummary: mockRestockSummary }));
+        return true;
+      }
+      if (ctx.pathname === "/api/fulfillment/inventory" && req.method === "POST") {
+        let raw = "";
+        req.on("data", (chunk) => {
+          raw += chunk;
+        });
+        req.on("end", () => {
+          let body = {};
+          try {
+            body = JSON.parse(raw || "{}");
+          } catch (_) {
+            body = {};
+          }
+          apiLog.inventorySetCalls.push(body);
+          const item = mockInventory.find((x) => x.productId === body.productId);
+          const onHand = Number(body.onHand) || 0;
+          const reserved = item ? item.reserved : 0;
+          const available = Math.max(0, onHand - reserved);
+          if (item) {
+            item.onHand = onHand;
+            item.available = available;
+          }
+          res.writeHead(200, { "Content-Type": "application/json" });
+          res.end(
+            JSON.stringify({
+              ok: true,
+              productId: body.productId,
+              onHand,
+              reserved,
+              available,
+              updatedAt: Date.now()
+            })
+          );
         });
         return true;
       }
@@ -346,6 +422,76 @@ async function run() {
       "  ✓ Publish Now shows live pending count (3), dispatches immediate workflow, and hides inside editors"
     );
 
+    // 3c. Unsaved-changes guard intercepts Back arrow when Save is enabled, lets clean exits through
+    const guardCheck = await page.evaluate(() => {
+      let backFired = 0;
+      let saveFired = 0;
+      const bar = document.createElement("div");
+      bar.id = "mock-sveltia-editor-bar";
+      const backBtn = document.createElement("button");
+      backBtn.type = "button";
+      backBtn.setAttribute("aria-label", "Cancel Editing");
+      backBtn.addEventListener("click", () => {
+        backFired += 1;
+      });
+      const saveBtn = document.createElement("button");
+      saveBtn.type = "button";
+      saveBtn.textContent = "Save";
+      saveBtn.disabled = false;
+      saveBtn.addEventListener("click", () => {
+        saveFired += 1;
+      });
+      bar.appendChild(backBtn);
+      bar.appendChild(saveBtn);
+      document.body.appendChild(bar);
+
+      window.location.hash = "#/collections/products/entries/beard-salve";
+      window.dispatchEvent(new window.HashChangeEvent("hashchange"));
+
+      // Dirty Back click -> blocked, opens dialog
+      backBtn.click();
+      const dlg = document.getElementById("unsaved-guard-dialog");
+      const openedOnDirty = Boolean(dlg && dlg.open);
+      const backBlockedOnDirty = backFired === 0;
+
+      // "Save & Leave" -> closes dialog and clicks real Save button
+      document.getElementById("unsaved-guard-save").click();
+      const savedViaGuard = saveFired === 1 && !dlg.open;
+
+      // Dirty Back click again -> "Leave Without Saving" fires Back handler cleanly
+      backBtn.click();
+      document.getElementById("unsaved-guard-leave").click();
+      const leftViaGuard = backFired === 1 && !dlg.open;
+
+      // Clean editor (Save disabled) -> Back exits immediately with no dialog
+      saveBtn.disabled = true;
+      backBtn.click();
+      const cleanExitedImmediately = backFired === 2 && !dlg.open;
+
+      bar.remove();
+      window.location.hash = "#/collections";
+      window.dispatchEvent(new window.HashChangeEvent("hashchange"));
+      return {
+        openedOnDirty,
+        backBlockedOnDirty,
+        savedViaGuard,
+        leftViaGuard,
+        cleanExitedImmediately
+      };
+    });
+    if (
+      !guardCheck.openedOnDirty ||
+      !guardCheck.backBlockedOnDirty ||
+      !guardCheck.savedViaGuard ||
+      !guardCheck.leftViaGuard ||
+      !guardCheck.cleanExitedImmediately
+    ) {
+      throw new Error(`Unsaved-changes guard check failed: ${JSON.stringify(guardCheck)}`);
+    }
+    console.log(
+      "  ✓ Unsaved-changes guard prompts on Back when dirty, supports Save & Leave / Leave Without Saving, and skips when clean"
+    );
+
     await page.click("#fulfillment-toggle");
     await page.waitForSelector("#app .card", { timeout: 5000 });
 
@@ -458,6 +604,122 @@ async function run() {
       );
     }
     console.log("  ✓ Both PaymentIntent and $0 (session_id) orders fulfill cleanly");
+
+    // 6b. Live Inventory tab: canonical { inventory, restockSummary }, Waitlist badge, +5 stepper,
+    // Low Stock filter, Print Market Prep, and Copy Market Post
+    await page.click("#fulfillment-tab-inventory");
+    await page.waitForSelector(".inventory-row", { timeout: 5000 });
+    const invRender = await page.evaluate(() => {
+      const banner = document.querySelector(".inventory-waitlist-banner");
+      const waitlistBadge = document.querySelector(".inventory-waitlist-badge");
+      return {
+        rowCount: document.querySelectorAll(".inventory-row").length,
+        waitlistText: waitlistBadge ? waitlistBadge.textContent.trim() : "",
+        bannerText: banner ? banner.textContent : "",
+        bannerHasImgTag: Boolean(banner && banner.querySelector("img"))
+      };
+    });
+    if (
+      invRender.rowCount !== 2 ||
+      invRender.waitlistText !== "3 waiting" ||
+      !invRender.bannerText.includes("2 waiting") ||
+      invRender.bannerHasImgTag
+    ) {
+      throw new Error(`Live Inventory render/XSS check failed: ${JSON.stringify(invRender)}`);
+    }
+
+    // Filter to Waitlist only -> 1 row visible
+    await page.click('#inventory-filter-chips [data-inventory-filter="waitlist"]');
+    const visibleWaitlistRows = await page.evaluate(
+      () => Array.from(document.querySelectorAll(".inventory-row")).filter((r) => !r.hidden).length
+    );
+    if (visibleWaitlistRows !== 1) {
+      throw new Error(`Waitlist filter expected 1 visible row, got ${visibleWaitlistRows}`);
+    }
+    await page.click('#inventory-filter-chips [data-inventory-filter="all"]');
+
+    // Toggle Low Stock First -> pushes Sleep Salve (available=0, 3 waiting) to first row
+    await page.click("#inventory-sort-low");
+    const firstRowName = await page.$eval(
+      ".inventory-row:first-child .inventory-product-name",
+      (el) => el.textContent.trim()
+    );
+    if (firstRowName !== "Sleep Salve") {
+      throw new Error(`Low Stock First expected Sleep Salve first, got ${firstRowName}`);
+    }
+
+    // Click +5 stepper on Sleep Salve (0 -> 5) -> saves and announces automatic waitlist emails
+    await page.click('.inventory-row:first-child .inventory-step-btn[data-step="5"]');
+    await page.waitForFunction(
+      () => {
+        const fb = document.querySelector(".inventory-row:first-child .inventory-row-feedback");
+        return fb && !fb.hidden && fb.textContent.includes("waitlisted will be emailed");
+      },
+      { timeout: 5000 }
+    );
+    if (
+      apiLog.inventorySetCalls.length !== 1 ||
+      apiLog.inventorySetCalls[0].productId !== "sleep-salve" ||
+      apiLog.inventorySetCalls[0].onHand !== 5
+    ) {
+      throw new Error(`+5 stepper API call mismatch: ${JSON.stringify(apiLog.inventorySetCalls)}`);
+    }
+
+    // Print Market Prep sheet populates #packing-slip-sheet safely without calling native dialog
+    const printResult = await page.evaluate(() => {
+      let printed = 0;
+      const origPrint = window.print;
+      window.print = () => {
+        printed += 1;
+      };
+      document.getElementById("inventory-print-prep").click();
+      window.print = origPrint;
+      const sheet = document.getElementById("packing-slip-sheet");
+      return {
+        printed,
+        html: sheet ? sheet.innerHTML : ""
+      };
+    });
+    if (
+      printResult.printed !== 1 ||
+      !printResult.html.includes("Market-Day Prep") ||
+      !printResult.html.includes("Sleep Salve")
+    ) {
+      throw new Error(`Print Market Prep failed: printed=${printResult.printed}`);
+    }
+
+    // Copy Market Post copies formatted December events from /assets/data/events.json
+    const copiedMarketPost = await page.evaluate(async () => {
+      let captured = "";
+      Object.defineProperty(window.navigator, "clipboard", {
+        configurable: true,
+        value: {
+          writeText: (t) => {
+            captured = t;
+            return Promise.resolve();
+          }
+        }
+      });
+      document.getElementById("fulfillment-copy-markets").click();
+      await new Promise((r) => setTimeout(r, 250));
+      return {
+        captured,
+        liveText: document.getElementById("fulfillment-status-live").textContent
+      };
+    });
+    if (
+      !copiedMarketPost.captured.includes("Uncommon Holiday Market") ||
+      !copiedMarketPost.captured.includes("https://yallternativeliving.com/events.html") ||
+      !copiedMarketPost.liveText.includes("Copied upcoming market schedule")
+    ) {
+      throw new Error(`Copy Market Post failed: ${JSON.stringify(copiedMarketPost)}`);
+    }
+
+    // Return to To Ship tab for the in-flight sign-out race check next
+    await page.click("#fulfillment-tab-unfulfilled");
+    console.log(
+      "  ✓ Live Inventory (Waitlist badges, +5 stepper, filter chips, Print Market Prep) & Copy Market Post verified"
+    );
 
     // 7. In-flight fetch race on sign-out (red-team P1 #4): late response must NOT re-paint PII!
     mockOrders = [

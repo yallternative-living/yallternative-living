@@ -63,6 +63,23 @@
             <p id="fulfillment-workspace-summary" class="fulfillment-workspace__summary"></p>
           </div>
           <div class="fulfillment-workspace__actions">
+            <button
+              type="button"
+              id="fulfillment-copy-markets"
+              class="fulfillment-btn fulfillment-btn--ghost"
+              title="Copy upcoming markets and workshops as a ready-to-paste Instagram or Facebook post."
+            >
+              Copy Market Post
+            </button>
+            <a
+              href="https://dashboard.stripe.com/coupons"
+              target="_blank"
+              rel="noopener noreferrer"
+              class="fulfillment-btn fulfillment-btn--ghost"
+              title="Create, edit, or archive promo codes in Stripe."
+            >
+              Stripe Coupons &#8599;
+            </a>
             <a
               href="https://yallternativeliving.com"
               target="_blank"
@@ -175,6 +192,55 @@
               Disputed
             </button>
           </div>
+          <div
+            id="inventory-filter-chips"
+            class="fulfillment-status-chips"
+            role="group"
+            aria-label="Filter live inventory"
+            hidden
+          >
+            <button
+              type="button"
+              class="fulfillment-chip"
+              data-inventory-filter="all"
+              aria-pressed="true"
+            >
+              All
+            </button>
+            <button
+              type="button"
+              class="fulfillment-chip"
+              data-inventory-filter="low"
+              aria-pressed="false"
+            >
+              Low Stock (&le;5)
+            </button>
+            <button
+              type="button"
+              class="fulfillment-chip"
+              data-inventory-filter="out"
+              aria-pressed="false"
+            >
+              Sold Out
+            </button>
+            <button
+              type="button"
+              class="fulfillment-chip"
+              data-inventory-filter="waitlist"
+              aria-pressed="false"
+            >
+              Waitlist
+            </button>
+            <button
+              type="button"
+              id="inventory-sort-low"
+              class="fulfillment-chip"
+              aria-pressed="false"
+              title="Sort lowest stock and highest waitlist to the top."
+            >
+              Low Stock First
+            </button>
+          </div>
           <div class="fulfillment-filter-controls">
             <input
               type="search"
@@ -185,6 +251,15 @@
               placeholder="Filter by customer email, item, or order ref..."
             />
             <span id="fulfillment-filter-count" class="fulfillment-filter-count"></span>
+            <button
+              type="button"
+              id="inventory-print-prep"
+              class="fulfillment-btn fulfillment-btn--ghost fulfillment-export-btn"
+              title="Print a low-stock-first checklist for packing market bins and restocking batches."
+              hidden
+            >
+              Print Market Prep
+            </button>
             <button
               type="button"
               id="fulfillment-export-csv"
@@ -221,6 +296,45 @@
       hidden
     ></section>
 
+    <dialog
+      id="unsaved-guard-dialog"
+      class="unsaved-guard-dialog"
+      aria-labelledby="unsaved-guard-title"
+      aria-describedby="unsaved-guard-desc"
+    >
+      <div class="unsaved-guard-dialog__body">
+        <h2 id="unsaved-guard-title" class="unsaved-guard-dialog__title">
+          You have unsaved changes
+        </h2>
+        <p id="unsaved-guard-desc" class="unsaved-guard-dialog__desc">
+          Save your changes before leaving this page?
+        </p>
+        <div class="unsaved-guard-dialog__actions">
+          <button
+            type="button"
+            id="unsaved-guard-save"
+            class="unsaved-guard-btn unsaved-guard-btn--primary"
+          >
+            Save &amp; Leave
+          </button>
+          <button
+            type="button"
+            id="unsaved-guard-stay"
+            class="unsaved-guard-btn unsaved-guard-btn--secondary"
+          >
+            Keep Editing
+          </button>
+          <button
+            type="button"
+            id="unsaved-guard-leave"
+            class="unsaved-guard-btn unsaved-guard-btn--ghost"
+          >
+            Leave Without Saving
+          </button>
+        </div>
+      </div>
+    </dialog>
+
     <!-- Exact snippet from sveltiacms.app/en/docs/start -- deliberately no
          stylesheet <link> (Sveltia bundles its own CSS; a stray stylesheet
          link is a common copy-paste mistake from older Netlify/Decap CMS
@@ -240,14 +354,14 @@
          Access-Control-Allow-Origin: *).
 
          The hash below is sha384 of
-         https://unpkg.com/@sveltia/cms@0.205.3/dist/sveltia-cms.js
-         (2,093,968 bytes), confirmed byte-identical from jsdelivr. Bumped 0.172.4 -> 0.205.3 on 2026-09-04 for upstream #914 (an optional select inside a list froze the browser -- two such fields live in config.yml). WHEN YOU
+         https://unpkg.com/@sveltia/cms@5.1.0/dist/sveltia-cms.js
+         (2,693,448 bytes), confirmed byte-identical from jsdelivr. Bumped 0.205.3 -> 5.1.0 on 2026-12-01 (Sveltia out of beta: 3 security advisories fixed, live-site entry links, unused-asset filter, inline relation editing, folder-scoped image pickers, copyable errors/hints). WHEN YOU
          BUMP THE VERSION YOU MUST RECOMPUTE IT, or /admin will not load:
            curl -sL https://unpkg.com/@sveltia/cms@<version>/dist/sveltia-cms.js \
              | openssl dgst -sha384 -binary | openssl base64 -A -->
     <script
-      src="https://unpkg.com/@sveltia/cms@0.205.3/dist/sveltia-cms.js"
-      integrity="sha384-nJp2Dh7SpuCR2Zy7FKZadG+wayQb0XSkgx8UcxbVG+qCWiY52kKZeaz8Uwy4uWSs"
+      src="https://unpkg.com/@sveltia/cms@5.1.0/dist/sveltia-cms.js"
+      integrity="sha384-ABYSjwcPwqnkTLOW7g8zM9++akr2UKjRPbp07+Mv3+iEBgWu+PDdbyfCPr9QPdRx"
       crossorigin="anonymous"
     ></script>
     <!-- Same-origin live preview templates for Sveltia CMS (CSP script-src 'self') -->

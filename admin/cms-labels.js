@@ -68,7 +68,9 @@
     "View on Live Site": "Open this page on yallternativeliving.com in a new tab.",
     "View on GitHub": "View the raw file on GitHub.",
     "New Product": "Create a new product page.",
-    "New Post": "Write a new Journal post."
+    "New Post": "Write a new Journal post.",
+    Duplicate: "Make a copy of this entry — great for launching a new scent or similar product.",
+    "Cancel Editing": "Go back to the list (asks first if you have unsaved changes)."
   };
 
   var labels = {};
@@ -239,29 +241,56 @@
     var result = { repo: DEFAULT_REPO, branch: DEFAULT_BRANCH };
     if (typeof text !== "string" || !text) return result;
     var repoMatch = text.match(/^\s{2}repo:\s*([A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+)\s*$/m);
-    if (repoMatch && repoMatch[1]) result.repo = repoMatch[1];
+    if (repoMatch && repoMatch[1] && repoMatch[1].indexOf("..") === -1) {
+      result.repo = repoMatch[1];
+    }
     var branchMatch = text.match(/^\s{2}branch:\s*([A-Za-z0-9_./-]+)\s*$/m);
-    if (branchMatch && branchMatch[1]) result.branch = branchMatch[1];
+    if (branchMatch && branchMatch[1] && branchMatch[1].indexOf("..") === -1) {
+      result.branch = branchMatch[1];
+    }
     return result;
+  }
+
+  function isProductionHost(win) {
+    var w = win || (typeof window !== "undefined" ? window : null);
+    var host =
+      w && w.location && typeof w.location.hostname === "string" ? w.location.hostname : "";
+    return PRODUCTION_HOSTS.indexOf(host) !== -1;
+  }
+
+  function isLocalhost(win) {
+    var w = win || (typeof window !== "undefined" ? window : null);
+    var host =
+      w && w.location && typeof w.location.hostname === "string" ? w.location.hostname : "";
+    return host === "localhost" || host === "127.0.0.1" || host === "[::1]";
   }
 
   function canUseGitHubApi(win) {
     var w = win || (typeof window !== "undefined" ? window : null);
     if (!w) return false;
-    if (typeof w.__YL_GITHUB_API_BASE__ === "string" && w.__YL_GITHUB_API_BASE__.trim()) {
+    if (
+      isLocalhost(w) &&
+      typeof w.__YL_GITHUB_API_BASE__ === "string" &&
+      w.__YL_GITHUB_API_BASE__.trim()
+    ) {
       return true;
     }
-    var host = w.location && typeof w.location.hostname === "string" ? w.location.hostname : "";
-    var isProd = PRODUCTION_HOSTS.indexOf(host) !== -1;
     var isAutomated = Boolean(w.navigator && w.navigator.webdriver === true);
-    return isProd && !isAutomated;
+    return isProductionHost(w) && !isAutomated;
   }
 
   function resolveGitHubApiBase(win) {
     var w = win || (typeof window !== "undefined" ? window : null);
-    var override =
-      w && typeof w.__YL_GITHUB_API_BASE__ === "string" ? w.__YL_GITHUB_API_BASE__.trim() : "";
-    return (override || GITHUB_API_DEFAULT).replace(/\/+$/, "");
+    /* Red-team: never allow a global override to redirect GitHub Bearer tokens
+       off api.github.com on production hosts -- only allow loopback test mocks
+       on localhost. */
+    if (w && isLocalhost(w) && typeof w.__YL_GITHUB_API_BASE__ === "string") {
+      var override = w.__YL_GITHUB_API_BASE__.trim();
+      if (/^http:\/\/(?:localhost|127\.0\.0\.1)(?::\d+)?(?:\/|$)/.test(override)) {
+        return override.replace(/\/+$/, "");
+      }
+    }
+    return GITHUB_API_DEFAULT;
   }
 
   function readSveltiaToken(storage) {
@@ -870,6 +899,163 @@
     refreshPublishStatus();
   }
 
+  /* ========================================================================
+     Unsaved-changes navigation guard (Back arrow, Escape, and tab reload/close)
+     ======================================================================== */
+  var bypassUnsavedGuard = false;
+  var pendingBackButton = null;
+
+  function isEntryEditorRoute(hash) {
+    var h =
+      typeof hash === "string"
+        ? hash.trim()
+        : typeof location !== "undefined" && typeof location.hash === "string"
+          ? location.hash.trim()
+          : "";
+    return /^#\/collections\/.+\/(?:entries\/.+|new)(?:$|\?)/.test(h);
+  }
+
+  function findEditorSaveButton(root) {
+    var scope = root || (typeof document !== "undefined" ? document : null);
+    if (!scope || typeof scope.querySelectorAll !== "function") return null;
+    var buttons = scope.querySelectorAll("button");
+    for (var i = 0; i < buttons.length; i++) {
+      var btn = buttons[i];
+      if (btn.id === "unsaved-guard-save" || btn.id === "publish-now-btn") continue;
+      if (btn.closest && btn.closest("#unsaved-guard-dialog, #fulfillment-workspace")) continue;
+      var text = (btn.textContent || "").replace(ISOLATE, "").trim();
+      if (text !== "Save") continue;
+      return btn;
+    }
+    return null;
+  }
+
+  function findEditorBackButton(root) {
+    var scope = root || (typeof document !== "undefined" ? document : null);
+    if (!scope || typeof scope.querySelector !== "function") return null;
+    return scope.querySelector('button[aria-label="Cancel Editing"]');
+  }
+
+  function hasUnsavedEditorChanges(root, hash) {
+    if (!isEntryEditorRoute(hash)) return false;
+    var saveBtn = findEditorSaveButton(root);
+    if (!saveBtn) return false;
+    if (saveBtn.disabled) return false;
+    if (saveBtn.getAttribute && saveBtn.getAttribute("aria-disabled") === "true") return false;
+    return true;
+  }
+
+  function closeUnsavedGuardDialog() {
+    if (typeof document === "undefined") return;
+    var dlg = document.getElementById("unsaved-guard-dialog");
+    if (!dlg) return;
+    if (typeof dlg.close === "function" && dlg.open) {
+      dlg.close();
+    } else {
+      dlg.removeAttribute("open");
+    }
+  }
+
+  function openUnsavedGuardDialog(backBtn) {
+    if (typeof document === "undefined") return false;
+    var dlg = document.getElementById("unsaved-guard-dialog");
+    if (!dlg) return false;
+    pendingBackButton = backBtn || findEditorBackButton();
+    if (!dlg.open) {
+      if (typeof dlg.showModal === "function") {
+        dlg.showModal();
+      } else {
+        dlg.setAttribute("open", "");
+      }
+    }
+    var saveAction = document.getElementById("unsaved-guard-save");
+    if (saveAction && typeof saveAction.focus === "function") saveAction.focus();
+    return true;
+  }
+
+  function initUnsavedGuard() {
+    if (typeof document === "undefined" || typeof window === "undefined") return;
+    var dlg = document.getElementById("unsaved-guard-dialog");
+    var saveAction = document.getElementById("unsaved-guard-save");
+    var stayAction = document.getElementById("unsaved-guard-stay");
+    var leaveAction = document.getElementById("unsaved-guard-leave");
+    if (!dlg || !saveAction || !stayAction || !leaveAction) return;
+
+    saveAction.addEventListener("click", function () {
+      closeUnsavedGuardDialog();
+      pendingBackButton = null;
+      var editorSave = findEditorSaveButton();
+      if (editorSave && !editorSave.disabled) {
+        editorSave.click();
+      }
+    });
+
+    stayAction.addEventListener("click", function () {
+      closeUnsavedGuardDialog();
+      pendingBackButton = null;
+    });
+
+    leaveAction.addEventListener("click", function () {
+      var targetBack = pendingBackButton || findEditorBackButton();
+      pendingBackButton = null;
+      closeUnsavedGuardDialog();
+      if (targetBack) {
+        bypassUnsavedGuard = true;
+        try {
+          targetBack.click();
+        } finally {
+          bypassUnsavedGuard = false;
+        }
+      }
+    });
+
+    /* Capture phase so we intercept Sveltia's Back arrow before its Svelte
+       onclick handler navigates away silently. */
+    document.addEventListener(
+      "click",
+      function (ev) {
+        if (bypassUnsavedGuard) return;
+        var target = ev.target;
+        var backBtn =
+          target && typeof target.closest === "function"
+            ? target.closest('button[aria-label="Cancel Editing"]')
+            : null;
+        if (!backBtn) return;
+        if (!hasUnsavedEditorChanges()) return;
+        ev.preventDefault();
+        ev.stopPropagation();
+        if (typeof ev.stopImmediatePropagation === "function") ev.stopImmediatePropagation();
+        openUnsavedGuardDialog(backBtn);
+      },
+      true
+    );
+
+    /* Capture phase for Escape (which Sveltia binds to Cancel Editing) only
+       when no modal or popup menu is currently open. */
+    document.addEventListener(
+      "keydown",
+      function (ev) {
+        if (bypassUnsavedGuard || ev.key !== "Escape") return;
+        if (!hasUnsavedEditorChanges()) return;
+        var openOverlay = document.querySelector(
+          'dialog[open], [role="dialog"]:not([hidden]), [role="alertdialog"]:not([hidden]), [role="menu"]'
+        );
+        if (openOverlay) return;
+        ev.preventDefault();
+        ev.stopPropagation();
+        if (typeof ev.stopImmediatePropagation === "function") ev.stopImmediatePropagation();
+        openUnsavedGuardDialog(findEditorBackButton());
+      },
+      true
+    );
+
+    window.addEventListener("beforeunload", function (ev) {
+      if (bypassUnsavedGuard || !hasUnsavedEditorChanges()) return;
+      ev.preventDefault();
+      ev.returnValue = "";
+    });
+  }
+
   function rename() {
     dismissSendForReviewDialog();
     syncFulfillmentLink();
@@ -934,6 +1120,7 @@
     Promise.all([loadLabels(), loadJournalSwitch()]).then(function () {
       rename();
       initPublishNow();
+      initUnsavedGuard();
       new MutationObserver(schedule).observe(document.body, {
         childList: true,
         subtree: true,
@@ -953,6 +1140,8 @@
       dismissSendForReviewDialog: dismissSendForReviewDialog,
       resolveCmsViewState: resolveCmsViewState,
       resolvePublishNowViewState: resolvePublishNowViewState,
+      isEntryEditorRoute: isEntryEditorRoute,
+      hasUnsavedEditorChanges: hasUnsavedEditorChanges,
       parseRepoConfig: parseRepoConfig,
       canUseGitHubApi: canUseGitHubApi,
       resolveGitHubApiBase: resolveGitHubApiBase,

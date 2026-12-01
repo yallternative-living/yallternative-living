@@ -339,6 +339,24 @@ assert.strictEqual(
   undefined,
   "events.upcoming must not collapse the entire list with minimize_collapsed so upcoming dates stay visible at a glance"
 );
+assert.deepStrictEqual(
+  config.backend && config.backend.auth_methods,
+  ["oauth"],
+  "backend.auth_methods must be [oauth] for single-button GitHub sign-in"
+);
+assert.deepStrictEqual(
+  config.media_libraries &&
+    config.media_libraries.default &&
+    config.media_libraries.default.config &&
+    config.media_libraries.default.config.folders,
+  ["global"],
+  "Sveltia 5.1.0 default media library must scope folders to [global]"
+);
+assert.strictEqual(
+  upcomingList && upcomingList.add_to_top,
+  true,
+  "events.upcoming must enable add_to_top for mobile-friendly additions"
+);
 
 console.log("✓ admin/config.yml is clean of ingredientsLabel and Etsy hint");
 
@@ -483,6 +501,11 @@ assert.deepStrictEqual(
   { repo: "yallternative-living/yallternative-living", branch: "main" },
   "parseRepoConfig must reject malformed repo/branch values and fall back safely"
 );
+assert.deepStrictEqual(
+  parseRepoConfig("backend:\n  repo: evil..org/repo\n  branch: main/../secret\n"),
+  { repo: "yallternative-living/yallternative-living", branch: "main" },
+  "parseRepoConfig must reject '..' path traversal segments"
+);
 
 assert.strictEqual(
   canUseGitHubApi({
@@ -512,12 +535,31 @@ assert.strictEqual(
     __YL_GITHUB_API_BASE__: "http://localhost:8105/mock-github"
   }),
   true,
-  "canUseGitHubApi must allow explicit __YL_GITHUB_API_BASE__ test override"
+  "canUseGitHubApi must allow explicit __YL_GITHUB_API_BASE__ test override on localhost"
 );
 assert.strictEqual(
-  resolveGitHubApiBase({ __YL_GITHUB_API_BASE__: "http://localhost:8105/mock-github///" }),
+  resolveGitHubApiBase({
+    location: { hostname: "localhost" },
+    __YL_GITHUB_API_BASE__: "http://localhost:8105/mock-github///"
+  }),
   "http://localhost:8105/mock-github",
-  "resolveGitHubApiBase must trim trailing slashes"
+  "resolveGitHubApiBase must trim trailing slashes on localhost loopback mock"
+);
+assert.strictEqual(
+  resolveGitHubApiBase({
+    location: { hostname: "yallternativeliving.com" },
+    __YL_GITHUB_API_BASE__: "https://attacker.example/steal-token"
+  }),
+  "https://api.github.com",
+  "Red-team: resolveGitHubApiBase must never redirect tokens off api.github.com on production hosts"
+);
+assert.strictEqual(
+  resolveGitHubApiBase({
+    location: { hostname: "localhost" },
+    __YL_GITHUB_API_BASE__: "https://attacker.example/steal-token"
+  }),
+  "https://api.github.com",
+  "Red-team: resolveGitHubApiBase must reject non-loopback overrides even on localhost"
 );
 
 assert.strictEqual(
@@ -626,6 +668,84 @@ assert.strictEqual(
 }
 
 console.log("✓ Publish Now helpers and CMS tooltips verified");
+
+// 7. Test unsaved-changes navigation guard helpers & markup
+console.log("--- 7. Testing unsaved-changes navigation guard ---");
+
+const { isEntryEditorRoute, hasUnsavedEditorChanges } = cmsLabels;
+
+assert.strictEqual(
+  isEntryEditorRoute("#/collections/products/entries/beard-salve"),
+  true,
+  "Product editor route must match isEntryEditorRoute"
+);
+assert.strictEqual(
+  isEntryEditorRoute("#/collections/products/new"),
+  true,
+  "New product route must match isEntryEditorRoute"
+);
+assert.strictEqual(
+  isEntryEditorRoute("#/collections/_singletons/entries/events"),
+  true,
+  "Singleton editor route must match isEntryEditorRoute"
+);
+assert.strictEqual(
+  isEntryEditorRoute("#/collections/products"),
+  false,
+  "Collection list route must not match isEntryEditorRoute"
+);
+assert.strictEqual(
+  isEntryEditorRoute("#/workflow"),
+  false,
+  "Workflow board route must not match isEntryEditorRoute"
+);
+
+assert.strictEqual(
+  hasUnsavedEditorChanges(
+    {
+      querySelectorAll: () => [
+        { id: "", textContent: "Save", disabled: false, getAttribute: () => null }
+      ]
+    },
+    "#/collections/products/entries/beard-salve"
+  ),
+  true,
+  "Enabled Save button inside an editor route must report unsaved changes"
+);
+assert.strictEqual(
+  hasUnsavedEditorChanges(
+    {
+      querySelectorAll: () => [
+        { id: "", textContent: "Save", disabled: true, getAttribute: () => "true" }
+      ]
+    },
+    "#/collections/products/entries/beard-salve"
+  ),
+  false,
+  "Disabled Save button inside an editor route must report clean state"
+);
+assert.strictEqual(
+  hasUnsavedEditorChanges(
+    {
+      querySelectorAll: () => [
+        { id: "", textContent: "Save", disabled: false, getAttribute: () => null }
+      ]
+    },
+    "#/collections/products"
+  ),
+  false,
+  "Non-editor route must never report unsaved changes"
+);
+
+assert(
+  adminHtml.includes('id="unsaved-guard-dialog"') &&
+    adminHtml.includes('id="unsaved-guard-save"') &&
+    adminHtml.includes('id="unsaved-guard-stay"') &&
+    adminHtml.includes('id="unsaved-guard-leave"'),
+  "admin/index.html must declare the unsaved-changes guard dialog and all 3 action buttons"
+);
+
+console.log("✓ Unsaved-changes navigation guard verified");
 
 const fulfillmentHtml = fs.readFileSync(path.join(ROOT, "admin/fulfillment.html"), "utf8");
 assert(

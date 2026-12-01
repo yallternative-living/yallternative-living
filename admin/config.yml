@@ -1,4 +1,4 @@
-# yaml-language-server: $schema=https://unpkg.com/@sveltia/cms@0.205.3/schema/sveltia-cms.json
+# yaml-language-server: $schema=https://unpkg.com/@sveltia/cms@5.1.0/schema/sveltia-cms.json
 # ^ pinned to the version in admin/index.html; bump both together.
 #
 # Y'ALLTERNATIVE LIVING -- Sveltia CMS configuration
@@ -57,7 +57,7 @@
 # board in the sidebar, and **Publish** merges the PR and deletes the
 # branch -- one build per body of work, which is the "Batch" rule from
 # AGENTS.md applied to the CMS. Checked against the pinned bundle
-# (@sveltia/cms 0.205.3 ships the Editorial Workflow board and only warns
+# (@sveltia/cms 5.1.0 ships the Editorial Workflow board and only warns
 # for backends other than GitHub/GitLab) and sveltiacms.app/en/docs/
 # workflows/editorial. Two side effects worth knowing: each CMS pull
 # request runs .github/workflows/test.yml like any other PR (free on a
@@ -82,9 +82,10 @@ backend:
   # doesn't exist anymore, which would make every /admin login fail).
   repo: yallternative-living/yallternative-living
   branch: main
-  # Both 1-click GitHub OAuth and Personal Access Token sign-in are enabled.
-  # "Sign In with GitHub" uses the Cloudflare OAuth worker in cms-auth/ (base_url below).
-  auth_methods: [oauth, token]
+  # 1-click GitHub OAuth sign-in via the Cloudflare OAuth worker in cms-auth/.
+  # Restricting auth_methods to [oauth] keeps the login screen to a single
+  # foolproof "Sign In with GitHub" button (no manual PAT button to trip over).
+  auth_methods: [oauth]
   # base_url = the "Sign in with GitHub" login service for /admin.
   # Deployed on Cloudflare Workers (cms-auth/ directory).
   base_url: https://yallternative-cms-auth.y-allternative-living.workers.dev
@@ -140,6 +141,7 @@ public_folder: /assets/img
 media_libraries:
   default:
     config:
+      folders: [global]
       slugify_filename: true
       max_file_size: 26214400 # 25 MB (25 * 1024 * 1024)
 
@@ -151,7 +153,7 @@ collections:
     label: "Products"
     label_singular: Product
     icon: inventory_2
-    description: "Your product catalog. Click any product to edit price, stock, photos or details, or click 'New Product' to add one. Saved edits auto-publish in batches within ~10 minutes, or tap 'Publish Now' in the bottom-right corner to push live immediately."
+    description: "Your product catalog. Click any product to edit price, stock, photos or details, or click 'New Product' to add one. Tip: use the ⋮ menu → Duplicate to copy a product when launching a new scent. Saved edits auto-publish in batches within ~10 minutes, or tap 'Publish Now' in the bottom-right corner to push live immediately."
     folder: assets/data/products
     extension: json
     format: json
@@ -159,6 +161,7 @@ collections:
     delete: true
     slug: "{{id}}"
     identifier_field: name
+    thumbnail: image
     summary: "{{name}} — ${{price}} ({{category}})"
     preview_path: "products/{{fields.id}}.html"
     aliases_field: false
@@ -603,7 +606,8 @@ collections:
         label: "Search & share blurb"
         widget: text
         required: false
-        hint: "Shown in Google results and link previews. Leave blank to use the product description instead."
+        maxlength: 165
+        hint: "Shown in Google results and link previews (aim for under 160 characters). Leave blank to use the product description."
       - name: keywords
         label: "Search keywords"
         widget: list
@@ -684,6 +688,7 @@ collections:
     delete: true
     slug: "{{slug}}"
     identifier_field: title
+    thumbnail: image
     summary: "{{title}} ({{date}})"
     preview_path: "journal/{{slug}}.html"
     aliases_field: false
@@ -730,12 +735,14 @@ collections:
           name: excerpt,
           label: "Short teaser",
           widget: text,
+          maxlength: 220,
           hint: "One or two plain sentences shown on the Journal list. Formatting isn't used here."
         }
       - name: content
         label: "Post text"
         widget: markdown
         modes: [rich_text]
+        use_emoji_autocomplete: true
         buttons:
           [bold, italic, link, heading-two, heading-three, bulleted-list, numbered-list]
         editor_components: []
@@ -789,7 +796,7 @@ singletons:
         widget: object
         collapsed: false
         summary: "Etsy counters, free shipping, cart rewards, Build-Your-Own Box"
-        hint: "Etsy shop link, star rating, free shipping thresholds, cart rewards, and Build-Your-Own Box configuration."
+        hint: "Etsy shop link, star rating, free shipping thresholds, cart rewards, and Build-Your-Own Box configuration. Manage promo codes in [Stripe Coupons](https://dashboard.stripe.com/coupons)."
         fields:
           - { name: name, label: "Shop name", widget: string }
           - { name: etsyShopUrl, label: "Etsy shop link", widget: string, type: url }
@@ -886,10 +893,11 @@ singletons:
                 }
               - {
                   name: discountPercent,
-                  label: "Discount (%)",
+                  label: "Discount",
                   widget: number,
                   value_type: int,
                   default: 10,
+                  after_input: "%",
                   hint: "Percent off the combined price of the chosen items."
                 }
               - name: eligibleCategories
@@ -966,6 +974,7 @@ singletons:
         label: "Category sales"
         widget: list
         label_singular: Sale
+        add_to_top: true
         collapsed: true
         minimize_collapsed: true
         summary: "{{fields.label}} — {{fields.percentOff}}% off"
@@ -985,6 +994,7 @@ singletons:
               label: "Percent off",
               widget: number,
               value_type: int,
+              after_input: "%",
               hint: "e.g. 15"
             }
           - {
@@ -998,6 +1008,7 @@ singletons:
         label: "Gift bundles"
         widget: list
         label_singular: Bundle
+        add_to_top: true
         collapsed: true
         minimize_collapsed: true
         summary: "{{fields.name}} — ${{fields.price}}"
@@ -1040,6 +1051,7 @@ singletons:
               value_type: int,
               min: 0,
               max: 90,
+              after_input: "%",
               hint: "Only used if the set price above is left empty. Leave as is."
             }
           - {
@@ -1072,6 +1084,7 @@ singletons:
         label: "FAQ"
         widget: list
         label_singular: Question
+        add_to_top: true
         collapsed: true
         minimize_collapsed: true
         summary: "{{fields.question}}"
@@ -1110,6 +1123,7 @@ singletons:
               label: "Emoji",
               widget: string,
               required: false,
+              use_emoji_autocomplete: true,
               hint: "Single emoji shown next to the vibe name, e.g. 🌙."
             }
           - {
@@ -1174,6 +1188,7 @@ singletons:
         label: "Upcoming pop-ups"
         widget: list
         label_singular: Event
+        add_to_top: true
         required: false
         collapsed: true
         summary: "{{fields.dateLabel}} — {{fields.name}} ({{fields.location}})"
@@ -1241,6 +1256,7 @@ singletons:
               label: "Emoji",
               widget: string,
               required: false,
+              use_emoji_autocomplete: true,
               pattern: ["^$|^.{1,16}$", "One emoji only (or leave blank)."],
               hint: "One emoji, e.g. 🦇 or 🏳️‍🌈. Shown next to the next upcoming event, in the countdown ticker and banner."
             }
@@ -1291,6 +1307,7 @@ singletons:
         label: "Workshops & classes"
         widget: list
         label_singular: Workshop
+        add_to_top: true
         required: false
         collapsed: true
         summary: "{{fields.dateLabel}} — {{fields.name}}"
@@ -1377,6 +1394,7 @@ singletons:
               label: "Emoji",
               widget: string,
               required: false,
+              use_emoji_autocomplete: true,
               pattern: ["^$|^.{1,16}$", "One emoji only (or leave blank)."],
               hint: "One emoji, e.g. 🔮. Shown in the countdown when this is the next thing on the calendar."
             }
@@ -1492,6 +1510,7 @@ singletons:
         label: "On-site reviews"
         widget: list
         label_singular: Review
+        add_to_top: true
         required: false
         collapsed: true
         minimize_collapsed: true
@@ -1633,8 +1652,9 @@ singletons:
                   name: text,
                   label: "Banner wording",
                   widget: string,
+                  maxlength: 90,
                   default: "Free shipping on orders of $40 or more",
-                  hint: "Storewide announcement (e.g. Free shipping on orders of $40 or more)."
+                  hint: "Storewide announcement (keep short so it stays on one line on phones)."
                 }
               - {
                   name: link,
@@ -2130,7 +2150,7 @@ singletons:
               widget: boolean,
               default: true,
               required: false,
-              hint: "Adds a 'Have a code?' box to the cart that checks the code and shows the discount before checkout. Codes are made in Stripe, not here: Products -> Coupons -> New (a percentage or a dollar amount off), then on that coupon Promotion codes -> New, and type the code customers will enter (letters, numbers and dashes, e.g. YALL10). Coupons limited to specific Stripe products won't work here. A code can't be combined with a gift card, and can't be used to buy one. Off, the box disappears; Stripe's own code box at checkout still works. Step-by-step in the Setup Guide, Step 3E."
+              hint: "Adds a 'Have a code?' box to the cart that checks the code and shows the discount before checkout. Manage codes in [Stripe Coupons](https://dashboard.stripe.com/coupons) (create a Coupon, then add a Promotion code like YALL10; leave product restrictions unticked). Codes can't combine with gift cards or discount gift-card purchases."
             }
           - {
               name: promoCodePrompt,

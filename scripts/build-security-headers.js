@@ -566,11 +566,11 @@ function run() {
   // watch the /admin console for "Refused to load..." and add it here.
   var adminCsp = [
     "default-src 'self'",
-    "script-src 'self' https://unpkg.com/@sveltia/cms@0.205.3/dist/sveltia-cms.js",
+    "script-src 'self' https://unpkg.com/@sveltia/cms@5.1.0/dist/ https://unpkg.com/immutable@5.2.1/ https://unpkg.com/@sindresorhus/transliterate@3.1.0/ https://unpkg.com/exifr@7.1.3/ https://unpkg.com/@discourse/heic@1.0.0/ https://unpkg.com/turndown@7.2.5/ https://unpkg.com/dayjs@1.11.23/",
     "style-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net https://fonts.googleapis.com",
     "img-src 'self' data: blob: https://*.githubusercontent.com",
     "font-src 'self' data: https://cdn.jsdelivr.net https://fonts.gstatic.com",
-    "connect-src 'self' blob: data: https://unpkg.com/@sveltia/cms@0.205.3/ https://unpkg.com/@sveltia/cms/ https://cdn.jsdelivr.net https://api.github.com https://*.githubusercontent.com https://www.githubstatus.com",
+    "connect-src 'self' blob: data: https://unpkg.com/@sveltia/cms@5.1.0/ https://unpkg.com/@sveltia/cms/ https://unpkg.com/immutable@5.2.1/ https://unpkg.com/@sindresorhus/transliterate@3.1.0/ https://unpkg.com/exifr@7.1.3/ https://unpkg.com/@discourse/heic@1.0.0/ https://unpkg.com/turndown@7.2.5/ https://unpkg.com/dayjs@1.11.23/ https://cdn.jsdelivr.net https://api.github.com https://*.githubusercontent.com https://www.githubstatus.com",
     "manifest-src 'self' blob:",
     "media-src blob:",
     "frame-src 'self' blob:",
