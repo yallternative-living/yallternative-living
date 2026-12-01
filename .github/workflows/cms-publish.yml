@@ -16,8 +16,13 @@ name: CMS Auto-Publisher
 #    admin/, storefront JS/CSS, HTML, headers, package files...), shares no history
 #    with main, or conflicts -- has its merge aborted, is SKIPPED and is flagged with
 #    an ::error:: annotation naming it.
-# 5. Every branch that passes is committed into `main` in one batch. One bad branch
-#    does not hold the others hostage: the owner's legitimate saves still go live,
+# 5. Each branch that passes the allow-list is then verified with per-branch
+#    content QA (`stamp-workshop-ids.js`, `build-site-data.js`, `qa-check.js`)
+#    before staying in the batch. A branch that fails content QA (for example,
+#    a product whose variants have no `priceDelta: 0` option) is rolled back,
+#    SKIPPED, and flagged with an ::error:: annotation naming both the branch
+#    and the exact QA failure. One bad branch NEVER holds the owner's other
+#    legitimate saves hostage: valid edits still publish together in one batch,
 #    and the run is failed red at the very end so the rejected branch is noticed.
 # 6. Before anything is pushed the merged result is compiled and put through every gate
 #    that CONTENT can fail: the smoke gate, `npm test` (the unit pool, several suites of
@@ -260,6 +265,10 @@ jobs:
           stale_count=0
           rejected_branches=""
           raw_diff=$(mktemp)
+          prev_events=$(mktemp)
+          qa_log=$(mktemp)
+          trap 'rm -f "$raw_diff" "$prev_events" "$qa_log"' EXIT
+          git show origin/main:assets/data/events.json > "$prev_events"
 
           while IFS= read -r branch; do
             branch_clean=$(printf '%s' "$branch" | tr -d '\r\n ')
@@ -360,11 +369,38 @@ jobs:
             fi
 
             echo "Merging $branch_clean into main..."
+            pre_merge_head=$(git rev-parse HEAD)
             git commit -q -m "content(cms): batch merge $branch_clean into main"
-            merged_count=$((merged_count + 1))
+
+            # Per-branch content QA isolation (credentials were unset above):
+            # verify the compiled site and static QA assertions for this branch
+            # before keeping it in the batch so one invalid save (e.g. a variant
+            # missing priceDelta: 0) never blocks unrelated valid edits.
+            echo "Validating content QA for $branch_clean..."
+            if (node scripts/stamp-workshop-ids.js --previous "$prev_events" &&
+              node scripts/build-site-data.js &&
+              node scripts/qa-check.js) >"$qa_log" 2>&1; then
+              # Keep the clean content-only merge commit; discard uncommitted
+              # generated files (the final compile step builds once for the batch).
+              git checkout -q -- .
+              git clean -q -fd
+              echo "  PASS     content QA passed for $branch_clean"
+              merged_count=$((merged_count + 1))
+            else
+              qa_reasons=$(grep -E '^[[:space:]]*(✗|FAIL|Error:)' "$qa_log" | head -n 5 | tr '\n' ' ' | LC_ALL=C tr -c '[:print:]' '?')
+              if [ -z "$qa_reasons" ]; then
+                qa_reasons=$(tail -n 5 "$qa_log" | tr '\n' ' ' | LC_ALL=C tr -c '[:print:]' '?')
+              fi
+              git reset -q --hard "$pre_merge_head"
+              git clean -q -fd
+              echo "  FAILED   content QA failed for $branch_clean: ${qa_reasons% }"
+              echo "::error title=CMS branch failed content QA::$branch_clean was NOT merged: content QA failed (${qa_reasons% }). Other valid CMS branches still publish; fix this entry in /admin and save again."
+              rejected_branches="${rejected_branches}${branch_clean} "
+            fi
             echo "::endgroup::"
           done <<<"$CMS_BRANCHES"
-          rm -f "$raw_diff"
+          rm -f "$raw_diff" "$prev_events" "$qa_log"
+          trap - EXIT
 
           # Rejected branches are reported, not fatal here: the branches that passed
           # still get built, gated and pushed below so the owner's legitimate saves go
@@ -527,5 +563,5 @@ jobs:
           REJECTED: ${{ steps.merge-cms.outputs.rejected }}
         run: |
           set -euo pipefail
-          echo "::error title=CMS branch(es) rejected::Not merged: ${REJECTED}. Each would change files outside the content allow-list or add a symlink/submodule, conflicts with main, or shares no history with main (see the merge step log). Everything else that passed was published. Review or delete the rejected branch(es); they were left in place."
+          echo "::error title=CMS branch(es) rejected::Not merged: ${REJECTED}. Each failed content QA, touched files outside the content allow-list (or added a symlink/submodule), conflicted with main, or shared no history with main (see the merge step log). Everything else that passed was published. Fix or delete the rejected branch(es); they were left in place."
           exit 1

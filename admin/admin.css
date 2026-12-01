@@ -291,6 +291,45 @@ html[data-theme="light"] .fulfillment-link {
   border-color: rgba(166, 227, 190, 0.55);
 }
 
+.publish-now-status__link {
+  display: inline-block;
+  margin-left: 6px;
+  color: #f0c28a;
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.publish-now-status__link:hover,
+.publish-now-status__link:focus-visible {
+  color: #ffffff;
+  outline: 2px solid #d69b5c;
+  outline-offset: 2px;
+  border-radius: 3px;
+}
+
+.cms-validation-banner {
+  position: fixed;
+  bottom: 14px;
+  right: 14px;
+  z-index: 10001;
+  max-width: min(380px, calc(100vw - 24px));
+  background: #4a1c1c;
+  color: #ffecee;
+  border: 1px solid rgba(255, 173, 173, 0.75);
+  border-left: 4px solid #f0c28a;
+  border-radius: 10px;
+  padding: 10px 14px;
+  font-family: var(--sui-font-family-default, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif);
+  font-size: 12.5px;
+  line-height: 1.45;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.42);
+}
+
+.cms-validation-banner[hidden] {
+  display: none !important;
+}
+
 @keyframes yl-publish-pulse {
   0%,
   100% {

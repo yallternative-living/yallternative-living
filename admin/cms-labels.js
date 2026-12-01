@@ -379,6 +379,14 @@
     return now - ts <= FAILED_RUN_WINDOW_MS;
   }
 
+  function isSafeGitHubRunUrl(url, repo) {
+    if (typeof url !== "string") return false;
+    var cleanRepo = repo || DEFAULT_REPO;
+    var prefix = "https://github.com/" + cleanRepo + "/actions/runs/";
+    if (url.indexOf(prefix) !== 0) return false;
+    return /^\d+$/.test(url.slice(prefix.length));
+  }
+
   /**
    * Builds a `repository_dispatch` request (`POST /repos/{owner}/{repo}/dispatches`).
    * Unlike `workflow_dispatch` (which requires `repo` / `Actions: write`),
@@ -589,6 +597,7 @@
     dispatchedCount: 0,
     statusMessage: "",
     statusTone: "",
+    failedRunUrl: "",
     pollTimer: null,
     successTimer: null,
     autoDispatchTimer: null,
@@ -724,7 +733,21 @@
     }
 
     if (publishState.statusMessage) {
-      statusEl.textContent = publishState.statusMessage;
+      statusEl.textContent = "";
+      statusEl.appendChild(document.createTextNode(publishState.statusMessage));
+      if (
+        publishState.statusTone === "error" &&
+        publishState.failedRunUrl &&
+        isSafeGitHubRunUrl(publishState.failedRunUrl, repoSlug)
+      ) {
+        var link = document.createElement("a");
+        link.className = "publish-now-status__link";
+        link.href = publishState.failedRunUrl;
+        link.target = "_blank";
+        link.rel = "noopener noreferrer";
+        link.textContent = "View details ↗";
+        statusEl.appendChild(link);
+      }
       if (publishState.statusTone) {
         statusEl.setAttribute("data-tone", publishState.statusTone);
       } else {
@@ -927,6 +950,7 @@
         if (activeRun && (summary.count > 0 || publishState.mode === "publishing")) {
           clearAutoDispatchTimer();
           publishState.mode = "publishing";
+          publishState.failedRunUrl = "";
           publishState.statusMessage =
             "Running site checks and publishing all pending edits in one batch…";
           publishState.statusTone = "";
@@ -935,6 +959,7 @@
             publishState.mode = "success";
             publishState.dispatchedAt = 0;
             publishState.dispatchedCount = 0;
+            publishState.failedRunUrl = "";
             publishState.statusMessage =
               "Your edits were merged and are deploying to yallternativeliving.com (~1 min).";
             publishState.statusTone = "success";
@@ -955,6 +980,9 @@
           ) {
             publishState.mode = "error";
             publishState.dispatchedAt = 0;
+            publishState.failedRunUrl = isSafeGitHubRunUrl(recentFinishedRun.html_url, repoSlug)
+              ? recentFinishedRun.html_url
+              : "";
             publishState.statusMessage =
               "Automated site check stopped this publish. Check saved fields (e.g. a Size option with Price difference = 0), then tap Retry Publish.";
             publishState.statusTone = "error";
@@ -964,17 +992,22 @@
           ) {
             publishState.mode = "ready";
             publishState.dispatchedAt = 0;
+            publishState.failedRunUrl = "";
             publishState.statusMessage = "";
             publishState.statusTone = "";
           }
         } else if (summary.count > 0) {
           if (!publishState.saveTriggered && isBlockingFailedRun(latestCompletedRun)) {
             publishState.mode = "error";
+            publishState.failedRunUrl = isSafeGitHubRunUrl(latestCompletedRun.html_url, repoSlug)
+              ? latestCompletedRun.html_url
+              : "";
             publishState.statusMessage =
               "The last auto-publish stopped at a site check. Check your saved edit (e.g. a Size option with Price difference = 0), then tap Retry Publish.";
             publishState.statusTone = "error";
           } else if (publishState.mode !== "error") {
             publishState.mode = "ready";
+            publishState.failedRunUrl = "";
             publishState.statusMessage = "";
             publishState.statusTone = "";
           }
@@ -992,6 +1025,7 @@
           }
         } else if (publishState.mode !== "success") {
           publishState.mode = "idle";
+          publishState.failedRunUrl = "";
           publishState.statusMessage = "";
           publishState.statusTone = "";
         }
@@ -1027,6 +1061,7 @@
     }
 
     publishState.mode = "dispatching";
+    publishState.failedRunUrl = "";
     publishState.dispatchedCount = publishState.pendingCount;
     publishState.statusMessage = "Triggering immediate publish…";
     publishState.statusTone = "";
@@ -1285,9 +1320,117 @@
     });
   }
 
+  function isProductEditorRoute(hash) {
+    var h =
+      typeof hash === "string"
+        ? hash.trim()
+        : typeof location !== "undefined" && typeof location.hash === "string"
+          ? location.hash.trim()
+          : "";
+    return /^#\/collections\/products\/(?:entries\/.+|new)(?:$|\?)/.test(h);
+  }
+
+  /**
+   * Inspects currently rendered product variant inputs for the two QA rules
+   * most likely to stop an automated publish (`qa-check.js` lines 504-527):
+   *   1. At least one variant option must have Price difference = 0.
+   *   2. Variant option names cannot contain `[`, `]`, or `|`.
+   * Returns a plain-English warning string, or `""` when valid / not applicable.
+   */
+  function inspectProductVariantInputs(root, hash) {
+    if (!isProductEditorRoute(hash)) return "";
+    var scope = root || (typeof document !== "undefined" ? document : null);
+    if (!scope || typeof scope.querySelectorAll !== "function") return "";
+
+    var deltaInputs = [];
+    var labelInputs = [];
+    var seenDelta = [];
+    var seenLabel = [];
+
+    function pushUnique(arr, seen, el) {
+      if (!el || seen.indexOf(el) !== -1) return;
+      if (el.closest && el.closest("#fulfillment-workspace, #unsaved-guard-dialog")) return;
+      seen.push(el);
+      arr.push(el);
+    }
+
+    var keyedDeltas = scope.querySelectorAll(
+      '[data-key-path*="variants.options."][data-key-path$=".priceDelta"] input'
+    );
+    for (var i = 0; i < keyedDeltas.length; i++) {
+      pushUnique(deltaInputs, seenDelta, keyedDeltas[i]);
+    }
+    var keyedLabels = scope.querySelectorAll(
+      '[data-key-path*="variants.options."][data-key-path$=".label"] input'
+    );
+    for (var j = 0; j < keyedLabels.length; j++) {
+      pushUnique(labelInputs, seenLabel, keyedLabels[j]);
+    }
+
+    var needFallbackDelta = !deltaInputs.length;
+    var needFallbackLabel = !labelInputs.length;
+    if (needFallbackDelta || needFallbackLabel) {
+      var sections = scope.querySelectorAll('section, [role="group"], .field');
+      for (var s = 0; s < sections.length; s++) {
+        var sec = sections[s];
+        if (!sec || (sec.closest && sec.closest("#fulfillment-workspace, #unsaved-guard-dialog"))) {
+          continue;
+        }
+        var header = sec.querySelector && sec.querySelector("header, h4, label");
+        var labelText = header ? (header.textContent || "").replace(ISOLATE, "").trim() : "";
+        if (needFallbackDelta && labelText === "Price difference") {
+          var numInput = sec.querySelector && sec.querySelector('input[type="number"], input');
+          pushUnique(deltaInputs, seenDelta, numInput);
+        } else if (needFallbackLabel && labelText === "Option name") {
+          var txtInput = sec.querySelector && sec.querySelector('input[type="text"], input');
+          pushUnique(labelInputs, seenLabel, txtInput);
+        }
+      }
+    }
+
+    for (var k = 0; k < labelInputs.length; k++) {
+      var optName = String(labelInputs[k].value || "");
+      if (/[[\]|]/.test(optName)) {
+        return "Variants check: Option names can't contain [ ] or | — those characters break the cart.";
+      }
+    }
+
+    if (deltaInputs.length > 0) {
+      var hasZero = false;
+      for (var d = 0; d < deltaInputs.length; d++) {
+        var raw = String(deltaInputs[d].value == null ? "" : deltaInputs[d].value).trim();
+        var num = raw === "" ? 0 : Number(raw);
+        if (Number.isFinite(num) && num === 0) {
+          hasZero = true;
+          break;
+        }
+      }
+      if (!hasZero) {
+        return "Variants check: One Size/Option needs Price difference = $0 (that's the base price) before this product can publish.";
+      }
+    }
+
+    return "";
+  }
+
+  function syncVariantValidationBanner() {
+    if (typeof document === "undefined") return;
+    var banner = document.getElementById("cms-validation-banner");
+    if (!banner) return;
+    var warning = inspectProductVariantInputs(document);
+    if (warning) {
+      if (banner.textContent !== warning) banner.textContent = warning;
+      banner.hidden = false;
+    } else {
+      banner.textContent = "";
+      banner.hidden = true;
+    }
+  }
+
   function rename() {
     dismissSendForReviewDialog();
     syncFulfillmentLink();
+    syncVariantValidationBanner();
     hideJournalWhenOff();
     renameJargon();
     applyHelpfulTooltips();
@@ -1358,6 +1501,8 @@
         attributeFilter: ["open"]
       });
       window.addEventListener("hashchange", schedule);
+      document.addEventListener("input", syncVariantValidationBanner, true);
+      document.addEventListener("change", syncVariantValidationBanner, true);
     });
   }
 
@@ -1370,6 +1515,8 @@
       resolveCmsViewState: resolveCmsViewState,
       resolvePublishNowViewState: resolvePublishNowViewState,
       isEntryEditorRoute: isEntryEditorRoute,
+      isProductEditorRoute: isProductEditorRoute,
+      inspectProductVariantInputs: inspectProductVariantInputs,
       hasUnsavedEditorChanges: hasUnsavedEditorChanges,
       parseRepoConfig: parseRepoConfig,
       canUseGitHubApi: canUseGitHubApi,
@@ -1379,6 +1526,7 @@
       fingerprintPendingRefs: fingerprintPendingRefs,
       shouldAutoDispatchSave: shouldAutoDispatchSave,
       isBlockingFailedRun: isBlockingFailedRun,
+      isSafeGitHubRunUrl: isSafeGitHubRunUrl,
       buildDispatchRequest: buildDispatchRequest,
       classifyPublishError: classifyPublishError,
       PUBLISH_NOW_EVENT: PUBLISH_NOW_EVENT,

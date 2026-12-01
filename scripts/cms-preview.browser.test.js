@@ -497,6 +497,51 @@ async function run() {
       "  ✓ Unsaved-changes guard prompts on Back when dirty, supports Save & Leave / Leave Without Saving, and skips when clean"
     );
 
+    // 3d. Real-time product variant QA guard flags missing priceDelta=0 live and clears once fixed
+    const variantGuardCheck = await page.evaluate(() => {
+      const form = document.createElement("div");
+      form.id = "mock-variant-editor";
+      const makeField = (keyPath, type, val) => {
+        const wrap = document.createElement("div");
+        wrap.setAttribute("data-key-path", keyPath);
+        const inp = document.createElement("input");
+        inp.type = type;
+        inp.value = val;
+        wrap.appendChild(inp);
+        form.appendChild(wrap);
+        return inp;
+      };
+      const delta1 = makeField("variants.options.0.priceDelta", "number", "3");
+      makeField("variants.options.1.priceDelta", "number", "5");
+      document.body.appendChild(form);
+
+      window.location.hash = "#/collections/products/entries/shea-butter";
+      window.dispatchEvent(new window.HashChangeEvent("hashchange"));
+      delta1.dispatchEvent(new window.Event("input", { bubbles: true }));
+
+      const banner = document.getElementById("cms-validation-banner");
+      const warnedWhenMissingZero = Boolean(
+        banner && !banner.hidden && banner.textContent.includes("$0")
+      );
+
+      delta1.value = "0";
+      delta1.dispatchEvent(new window.Event("input", { bubbles: true }));
+      const clearedWhenZeroRestored = Boolean(banner && banner.hidden);
+
+      form.remove();
+      window.location.hash = "#/collections";
+      window.dispatchEvent(new window.HashChangeEvent("hashchange"));
+      return { warnedWhenMissingZero, clearedWhenZeroRestored };
+    });
+    if (!variantGuardCheck.warnedWhenMissingZero || !variantGuardCheck.clearedWhenZeroRestored) {
+      throw new Error(
+        `Real-time variant QA guard check failed: ${JSON.stringify(variantGuardCheck)}`
+      );
+    }
+    console.log(
+      "  ✓ Real-time variant QA guard warns immediately on missing priceDelta=0 and clears when restored"
+    );
+
     await page.click("#fulfillment-toggle");
     await page.waitForSelector("#app .card", { timeout: 5000 });
 

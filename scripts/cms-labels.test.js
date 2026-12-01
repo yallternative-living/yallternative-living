@@ -755,6 +755,129 @@ assert(
   cmsWorkflow.includes("github.event.action == 'cms-publish-now'"),
   "cms-publish.yml debounce skip must only match cms-publish-now (keeping debounce for cms-edit-saved)"
 );
+assert(
+  cmsWorkflow.includes("pre_merge_head=$(git rev-parse HEAD)") &&
+    cmsWorkflow.includes('git reset -q --hard "$pre_merge_head"') &&
+    cmsWorkflow.includes("node scripts/qa-check.js") &&
+    cmsWorkflow.includes('trap \'rm -f "$raw_diff" "$prev_events" "$qa_log"\' EXIT'),
+  "cms-publish.yml must isolate per-branch content QA failures and roll back only failing branches"
+);
+
+const { isSafeGitHubRunUrl, isProductEditorRoute, inspectProductVariantInputs } = cmsLabels;
+
+assert.strictEqual(
+  isSafeGitHubRunUrl(
+    "https://github.com/yallternative-living/yallternative-living/actions/runs/46567821293",
+    "yallternative-living/yallternative-living"
+  ),
+  true,
+  "isSafeGitHubRunUrl must accept canonical GitHub Actions run URLs for this repo"
+);
+assert.strictEqual(
+  isSafeGitHubRunUrl("javascript:alert(1)", "yallternative-living/yallternative-living"),
+  false,
+  "isSafeGitHubRunUrl must reject javascript: URLs"
+);
+assert.strictEqual(
+  isSafeGitHubRunUrl(
+    "https://github.com/evil/other/actions/runs/123",
+    "yallternative-living/yallternative-living"
+  ),
+  false,
+  "isSafeGitHubRunUrl must reject other repositories"
+);
+assert.strictEqual(
+  isSafeGitHubRunUrl(
+    "https://github.com/yallternative-living/yallternative-living/actions/runs/123?evil=1",
+    "yallternative-living/yallternative-living"
+  ),
+  false,
+  "isSafeGitHubRunUrl must reject trailing query strings"
+);
+
+assert.strictEqual(
+  isProductEditorRoute("#/collections/products/entries/shea-butter"),
+  true,
+  "Product entry editor route must match isProductEditorRoute"
+);
+assert.strictEqual(
+  isProductEditorRoute("#/collections/_singletons/entries/events"),
+  false,
+  "Singleton route must not match isProductEditorRoute"
+);
+
+{
+  // Real-time variant QA guard: flags missing priceDelta=0 (shea-butter regression)
+  const makeMockSection = (label, value) => ({
+    querySelector: (sel) => {
+      if (sel.includes("header")) return { textContent: label };
+      return { value };
+    }
+  });
+  const missingZeroRoot = {
+    querySelectorAll: (sel) =>
+      sel.includes("data-key-path")
+        ? []
+        : [
+            makeMockSection("Option name", "4 oz"),
+            makeMockSection("Price difference", "3"),
+            makeMockSection("Option name", "8 oz"),
+            makeMockSection("Price difference", "5")
+          ]
+  };
+  assert(
+    inspectProductVariantInputs(
+      missingZeroRoot,
+      "#/collections/products/entries/shea-butter"
+    ).includes("$0"),
+    "inspectProductVariantInputs must flag product variants when no option has priceDelta=0"
+  );
+
+  // Fallback section scanner must read ALL options (second option is 0 -> valid!)
+  const secondZeroRoot = {
+    querySelectorAll: (sel) =>
+      sel.includes("data-key-path")
+        ? []
+        : [
+            makeMockSection("Option name", "8 oz"),
+            makeMockSection("Price difference", "5"),
+            makeMockSection("Option name", "4 oz"),
+            makeMockSection("Price difference", "0")
+          ]
+  };
+  assert.strictEqual(
+    inspectProductVariantInputs(secondZeroRoot, "#/collections/products/entries/shea-butter"),
+    "",
+    "inspectProductVariantInputs must pass when any variant option has priceDelta=0"
+  );
+
+  // Forbidden cart delimiter in Option name -> flagged immediately
+  const badOptionLabelRoot = {
+    querySelectorAll: (sel) =>
+      sel.includes("data-key-path")
+        ? []
+        : [makeMockSection("Option name", "4 oz | promo"), makeMockSection("Price difference", "0")]
+  };
+  assert(
+    inspectProductVariantInputs(
+      badOptionLabelRoot,
+      "#/collections/products/entries/shea-butter"
+    ).includes("[ ]"),
+    "inspectProductVariantInputs must flag [ ] or | characters in option names"
+  );
+
+  // Non-product route -> no warning
+  assert.strictEqual(
+    inspectProductVariantInputs(missingZeroRoot, "#/collections/_singletons/entries/events"),
+    "",
+    "inspectProductVariantInputs must stay silent outside product editors"
+  );
+}
+
+assert(
+  adminHtml.includes('id="cms-validation-banner"'),
+  "admin/index.html must declare #cms-validation-banner for real-time variant QA warnings"
+);
 
 assert(
   classifyPublishError(401).includes("expired"),

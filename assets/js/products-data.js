@@ -282,7 +282,8 @@ window.YL_PRODUCTS = {
       "name": "Hush Y'all Magnesium Arnica Sleep Salve",
       "category": "salves",
       "price": 20,
-      "stock": 3,
+      "stock": 15,
+      "inStock": true,
       "image": "assets/img/sleep-salve.jpg",
       "images": [
         "assets/img/sleep-salve-alt1.jpg"
@@ -346,7 +347,7 @@ window.YL_PRODUCTS = {
       "featured": true,
       "category": "body",
       "price": 14,
-      "stock": 188,
+      "inStock": true,
       "image": "assets/img/beard-salve.jpg",
       "images": [
         "assets/img/beard-salve-alt1.jpg"
@@ -546,6 +547,7 @@ window.YL_PRODUCTS = {
       "category": "body",
       "price": 18,
       "stock": 4,
+      "inStock": true,
       "image": "assets/img/shea-butter.jpg",
       "images": [
         "assets/img/shea-butter-alt1.jpg",

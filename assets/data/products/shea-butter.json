@@ -4,6 +4,7 @@
   "category": "body",
   "price": 18,
   "stock": 4,
+  "inStock": true,
   "image": "assets/img/shea-butter.jpg",
   "images": [
     "assets/img/shea-butter-alt1.jpg",
