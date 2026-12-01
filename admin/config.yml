@@ -151,7 +151,7 @@ collections:
     label: "Products"
     label_singular: Product
     icon: inventory_2
-    description: "Your product catalog. Click any product to edit price, stock, photos or details, or click 'New Product' to add one. Saved edits publish automatically within ~10 minutes."
+    description: "Your product catalog. Click any product to edit price, stock, photos or details, or click 'New Product' to add one. Saved edits auto-publish in batches within ~10 minutes, or tap 'Publish Now' in the bottom-right corner to push live immediately."
     folder: assets/data/products
     extension: json
     format: json
@@ -296,6 +296,7 @@ collections:
         required: false
         collapsed: true
         minimize_collapsed: true
+        hint: "Additional photos shown as gallery thumbnails under the main photo. Drag items to reorder."
         field: { name: photo, label: Photo, widget: image, choose_url: false, accept: "image/jpeg,image/png" }
       - name: blurb
         label: "Product description"
@@ -356,7 +357,14 @@ collections:
         summary: "{{fields.label}} — ${{fields.price}}"
         hint: "Puts just this product on sale. To discount a whole category, use 'Category sales' in Shop & Catalog Settings."
         fields:
-          - { name: price, label: "Sale price", widget: number, value_type: float, before_input: "$" }
+          - {
+              name: price,
+              label: "Sale price",
+              widget: number,
+              value_type: float,
+              before_input: "$",
+              hint: "Discounted price customers pay during this sale (must be lower than the regular price above)."
+            }
           - {
               name: label,
               label: "Sale name customers see",
@@ -408,6 +416,7 @@ collections:
         required: false
         collapsed: true
         summary: "{{fields.intensity}}"
+        hint: "Optional scent pyramid (top/heart/base notes) and strength meter shown on the product page."
         fields:
           - {
               name: top,
@@ -448,7 +457,8 @@ collections:
               value_type: int,
               min: 0,
               max: 5,
-              required: false
+              required: false,
+              hint: "Drives the visual scent strength meter on the product page: 0 = unscented, 1 = subtle, 5 = bold."
             }
       - name: ingredients
         label: "Ingredients / materials"
@@ -477,19 +487,22 @@ collections:
               name: howToApply,
               label: "How to apply or wear",
               widget: text,
-              required: false
+              required: false,
+              hint: "Plain step-by-step directions, e.g. 'Warm a pea-sized scoop between your palms and massage into clean skin.'"
             }
           - {
               name: storage,
               label: "Storage, shelf life or garment care",
               widget: text,
-              required: false
+              required: false,
+              hint: "e.g. 'Keep cool and dry, away from direct sun. Best within 12 months.'"
             }
           - {
               name: patchTest,
               label: "Patch test & allergen info",
               widget: text,
-              required: false
+              required: false,
+              hint: "Optional skin-sensitivity or allergen note, e.g. 'Contains sweet almond oil. Patch test before first use.'"
             }
       - name: sizeChart
         label: "Size Chart (Apparel, optional)"
@@ -513,6 +526,7 @@ collections:
             required: false
             collapsed: true
             summary: "{{fields.size}} — Chest {{fields.chest}}, Length {{fields.length}}"
+            hint: "Add one row per size (S, M, L, XL, 2XL) so shoppers can check measurements before ordering."
             fields:
               - {
                   name: size,
@@ -635,13 +649,15 @@ collections:
               name: value,
               label: "Star rating (0–5)",
               widget: number,
-              value_type: float
+              value_type: float,
+              hint: "Average star rating out of 5, e.g. 5 or 4.9."
             }
           - {
               name: count,
               label: "Number of reviews",
               widget: number,
-              value_type: int
+              value_type: int,
+              hint: "How many reviews this specific product has on Etsy."
             }
       - name: id
         label: "Product ID"
@@ -660,7 +676,7 @@ collections:
     label: "Journal"
     label_singular: Post
     icon: article
-    description: "Your blog. Click a post to edit it, or 'New Post' to start one — Save publishes it within a few minutes. Each post gets its own web address, built from its title the first time you save (so 'Why Magnesium & Arnica?' becomes yallternativeliving.com/journal/why-magnesium-arnica.html). That address never changes afterward, even if you retitle the post later, so a shared link keeps working. The blog's on/off switch, page heading and Back/Newer/Older wording live under Site Settings."
+    description: "Your blog. Click a post to edit it, or 'New Post' to start one — saved posts auto-publish within ~10 minutes, or tap 'Publish Now' in the bottom-right corner to push live immediately. Each post gets its own web address, built from its title the first time you save (so 'Why Magnesium & Arnica?' becomes yallternativeliving.com/journal/why-magnesium-arnica.html). That address never changes afterward, even if you retitle the post later, so a shared link keeps working. The blog's on/off switch, page heading and Back/Newer/Older wording live under Site Settings."
     folder: assets/data/journal
     extension: json
     format: json
@@ -694,7 +710,12 @@ collections:
         field: tags
         pattern: Behind the Scenes
     fields:
-      - { name: title, label: "Title", widget: string }
+      - {
+          name: title,
+          label: "Title",
+          widget: string,
+          hint: "Headline shown on the Journal list and top of the post. Also sets the post's URL the first time you save."
+        }
       - {
           name: date,
           label: "Publish date",
@@ -702,7 +723,8 @@ collections:
           default: "{{now}}",
           format: "YYYY-MM-DD",
           date_format: "MM/DD/YYYY",
-          time_format: false
+          time_format: false,
+          hint: "Date shown on the post. Journal posts automatically sort newest-first."
         }
       - {
           name: excerpt,
@@ -718,7 +740,15 @@ collections:
           [bold, italic, link, heading-two, heading-three, bulleted-list, numbered-list]
         editor_components: []
         hint: "The toolbar gives you bold, italic, links, headings and lists — what you see here is how it looks on the site. Leave a blank line between paragraphs."
-      - { name: image, label: "Featured photo", widget: image, choose_url: false, required: false, accept: "image/jpeg,image/png" }
+      - {
+          name: image,
+          label: "Featured photo",
+          widget: image,
+          choose_url: false,
+          required: false,
+          accept: "image/jpeg,image/png",
+          hint: "Optional cover photo shown on the Journal card and social link previews."
+        }
       - name: tags
         label: Topics
         widget: list
@@ -843,14 +873,16 @@ singletons:
                   label: "Minimum items in a box",
                   widget: number,
                   value_type: int,
-                  default: 3
+                  default: 3,
+                  hint: "Fewest items a shopper must pick to unlock the box discount."
                 }
               - {
                   name: maxItems,
                   label: "Maximum items in a box",
                   widget: number,
                   value_type: int,
-                  default: 5
+                  default: 5,
+                  hint: "Most items a shopper can fit into a single custom box."
                 }
               - {
                   name: discountPercent,
@@ -891,6 +923,7 @@ singletons:
             value_field: categories.*.id
             display_fields: ["categories.*.label"]
             search_fields: ["categories.*.label"]
+            hint: "Pick the product category this multi-buy discount applies to."
           - {
               name: qualifyingVariant,
               label: "Qualifying variant",
@@ -946,6 +979,7 @@ singletons:
             value_field: categories.*.id
             display_fields: ["categories.*.label"]
             search_fields: ["categories.*.label"]
+            hint: "Every product in this category will automatically display the sale price."
           - {
               name: percentOff,
               label: "Percent off",
@@ -973,7 +1007,12 @@ singletons:
           price is added up from the products inside. If a customer picks a
           bigger size in the set, that size's extra cost is added on top.
         fields:
-          - { name: name, label: "Bundle name", widget: string }
+          - {
+              name: name,
+              label: "Bundle name",
+              widget: string,
+              hint: "Shown on the gift set card and in the cart, e.g. Discovery Flight."
+            }
           - name: productIds
             label: "Products in this bundle"
             widget: relation
@@ -1003,7 +1042,12 @@ singletons:
               max: 90,
               hint: "Only used if the set price above is left empty. Leave as is."
             }
-          - { name: blurb, label: "Bundle description", widget: text }
+          - {
+              name: blurb,
+              label: "Bundle description",
+              widget: text,
+              hint: "Short description of what comes in the set and who it's great for."
+            }
           - name: concerns
             label: "Bundle vibes"
             widget: relation
@@ -1033,8 +1077,18 @@ singletons:
         summary: "{{fields.question}}"
         hint: "Questions and answers on the FAQ page (the shop page shows the first five and links to the rest)."
         fields:
-          - { name: question, label: Question, widget: string }
-          - { name: answer, label: Answer, widget: text }
+          - {
+              name: question,
+              label: Question,
+              widget: string,
+              hint: "The question shoppers tap to expand on the FAQ page."
+            }
+          - {
+              name: answer,
+              label: Answer,
+              widget: text,
+              hint: "Plain-English answer shown when the question is expanded."
+            }
 
       - name: concerns
         label: "Vibe filters"
@@ -1045,8 +1099,19 @@ singletons:
         summary: "{{fields.icon}} {{fields.name}}"
         hint: "The shop's vibe filters, e.g. Wind-Down & Relaxation, After a Long Day. You rarely need to change these."
         fields:
-          - { name: name, label: "Vibe name", widget: string }
-          - { name: icon, label: "Emoji", widget: string, required: false }
+          - {
+              name: name,
+              label: "Vibe name",
+              widget: string,
+              hint: "Label shown on the shop vibe filter chip."
+            }
+          - {
+              name: icon,
+              label: "Emoji",
+              widget: string,
+              required: false,
+              hint: "Single emoji shown next to the vibe name, e.g. 🌙."
+            }
           - {
               name: id,
               label: "Vibe ID",
@@ -1114,7 +1179,7 @@ singletons:
         summary: "{{fields.dateLabel}} — {{fields.name}} ({{fields.location}})"
         hint: "Confirmed dates only — customers may show up in person."
         # Was `description:` on the section, where Sveltia renders it nowhere.
-        comment: "Your pop-up schedule: markets, fairs and Pride dates. Once a date passes, the event moves itself to 'Where We've Been'. Saving publishes in a few minutes."
+        comment: "Your pop-up schedule: markets, fairs and Pride dates. Once a date passes, the event moves itself to 'Where We've Been'. Saved edits auto-publish within ~10 minutes, or tap 'Publish Now' to push live immediately."
         fields:
           - { name: name, label: "Event name", widget: string, hint: "e.g. Saturday Night Lights" }
           - {
@@ -1187,7 +1252,13 @@ singletons:
               required: false,
               hint: "The event's own page or an info page."
             }
-          - { name: note, label: "Note", widget: text, required: false }
+          - {
+              name: note,
+              label: "Note",
+              widget: text,
+              required: false,
+              hint: "One or two friendly sentences shown on the Events page and calendar invite."
+            }
           - {
               name: image,
               label: "Event image",
@@ -1224,7 +1295,7 @@ singletons:
         collapsed: true
         summary: "{{fields.dateLabel}} — {{fields.name}}"
         hint: "Your own ticketed nights. Fill in a price and the number of spots and people can buy tickets right on the website — no Square link needed."
-        comment: "To sell tickets on the site: fill in the name, date, date & time, price and Tickets available, and leave 'Outside ticket link' blank. Save and it's live in a few minutes with a Buy Tickets button. Tickets go through the shop's checkout with no sales tax and no shipping, and the spots count down on their own. Once the date passes it moves to 'Where We've Been'."
+        comment: "To sell tickets on the site: fill in the name, date, date & time, price and Tickets available, and leave 'Outside ticket link' blank. Save (then auto-publish in ~10 min, or tap 'Publish Now' to go live right away) and a Buy Tickets button appears automatically. Tickets go through the shop's checkout with no sales tax and no shipping, and spots count down on their own. Once the date passes it moves to 'Where We've Been'."
         fields:
           - { name: name, label: "Workshop name", widget: string, hint: "e.g. Potions & Pour Decisions" }
           - {
@@ -1392,7 +1463,13 @@ singletons:
             }
           - { name: type, label: "Type", widget: string, required: false }
           - { name: url, label: "Link", widget: string, type: url, required: false }
-          - { name: note, label: "Note", widget: text, required: false }
+          - {
+              name: note,
+              label: "Note",
+              widget: text,
+              required: false,
+              hint: "One or two friendly sentences shown on the Events page and calendar invite."
+            }
           # readonly: same event id as "Upcoming pop-ups" above -- carried
           # across on archive, and now build-generated if it's ever blank.
           - { name: id, label: "Event ID", widget: string, required: false, readonly: true }
@@ -1435,7 +1512,8 @@ singletons:
               widget: number,
               value_type: int,
               min: 1,
-              max: 5
+              max: 5,
+              hint: "Whole-number star rating from 1 to 5."
             }
           - {
               name: text,
@@ -1460,7 +1538,8 @@ singletons:
               format: "YYYY-MM-DD",
               date_format: "MM/DD/YYYY",
               time_format: false,
-              required: false
+              required: false,
+              hint: "Date the customer left the review (used to sort newest first)."
             }
           - {
               name: featured,
@@ -1533,7 +1612,7 @@ singletons:
         collapsed: true
         summary: "Banners, shop switches, automated emails, logos & social links"
         hint: "Your top announcement bar and seasonal notice come first. Below them: feature on/off switches, logos, newsletter wording, social links, and automated emails."
-        comment: "Wording and photos across your pages (homepage, About, Contact, logos), plus the on/off switches for site features. Click any section below to open it, edit, then Save."
+        comment: "Wording and photos across your pages (homepage, About, Contact, logos), plus the on/off switches for site features. Click any section below to open it, edit, then Save — edits auto-publish in ~10 min, or tap 'Publish Now' to push live immediately."
         fields:
           # --- Banners --------------------------------------------------
           - name: announcement
@@ -1547,7 +1626,8 @@ singletons:
                   name: enabled,
                   label: "Show the banner",
                   widget: boolean,
-                  default: true
+                  default: true,
+                  hint: "Switch off to hide the announcement bar across every page without deleting your wording."
                 }
               - {
                   name: text,
@@ -2016,18 +2096,26 @@ singletons:
             }
 
           # --- Footer, newsletter & birthday club wording ---------------
-          - { name: footerTagline, label: "Footer message", widget: text, required: false }
+          - {
+              name: footerTagline,
+              label: "Footer message",
+              widget: text,
+              required: false,
+              hint: "Short brand sign-off at the bottom of every page."
+            }
           - {
               name: newsletterTitle,
               label: "Newsletter headline",
               widget: string,
-              required: false
+              required: false,
+              hint: "Heading above the email sign-up box in the footer."
             }
           - {
               name: newsletterSubtext,
               label: "Newsletter description",
               widget: text,
-              required: false
+              required: false,
+              hint: "One line telling visitors why to subscribe."
             }
           - {
               name: welcomeCode,
@@ -2065,14 +2153,16 @@ singletons:
               label: "Birthday Club headline",
               widget: string,
               required: false,
-              default: "Join The Birthday Club"
+              default: "Join The Birthday Club",
+              hint: "Heading for the birthday sign-up prompt."
             }
           - {
               name: birthdaySubtext,
               label: "Birthday Club offer",
               widget: text,
               required: false,
-              default: "Get a $5 gift voucher delivered to your inbox on your birthday."
+              default: "Get a $5 gift voucher delivered to your inbox on your birthday.",
+              hint: "Short line describing the birthday perk."
             }
 
           # --- Social profile links ---------------------------------------
@@ -2080,6 +2170,7 @@ singletons:
             label: "Social profile links"
             widget: object
             collapsed: true
+            hint: "Full https:// links for your footer icons. Leave any blank to hide it."
             fields:
               - name: instagram
                 label: "Instagram"

@@ -156,6 +156,159 @@ html[data-theme="light"] .fulfillment-link {
   display: none !important;
 }
 
+/* Floating "Publish Now" button: anchored bottom-right (opposite Orders &
+   Fulfillment) and shown only when saved cms/* edits are waiting to batch-
+   publish (or while an immediate publish is running). Hidden inside entry
+   editors so it never covers form inputs. */
+.publish-now-control {
+  position: fixed;
+  bottom: 14px;
+  right: 14px;
+  z-index: 10000;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 8px;
+  max-width: min(320px, calc(100vw - 24px));
+  font-family: var(--sui-font-family-default, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif);
+}
+
+.publish-now-control[hidden],
+.publish-now-control[data-cms-view="editor"] {
+  display: none !important;
+}
+
+.publish-now-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  background: #7a263a;
+  color: #ffffff;
+  border: 1px solid rgba(214, 155, 92, 0.72);
+  padding: 8px 14px;
+  min-height: 38px;
+  border-radius: 999px;
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0.015em;
+  cursor: pointer;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.35);
+  transition: background-color 0.15s ease, border-color 0.15s ease, transform 0.15s ease, opacity 0.15s ease;
+}
+
+.publish-now-btn:hover:not(:disabled),
+.publish-now-btn:focus-visible:not(:disabled) {
+  background: #943148;
+  border-color: #f0c28a;
+  color: #ffffff;
+  transform: translateY(-1px);
+  outline: 2px solid #d69b5c;
+  outline-offset: 2px;
+}
+
+.publish-now-btn:disabled {
+  cursor: progress;
+  opacity: 0.92;
+}
+
+.publish-now-btn[data-state="success"] {
+  background: #193826;
+  color: #e9f9ef;
+  border-color: rgba(166, 227, 190, 0.55);
+  cursor: default;
+}
+
+.publish-now-btn[data-state="error"] {
+  background: #5b1d24;
+  color: #ffecee;
+  border-color: rgba(255, 173, 173, 0.7);
+}
+
+.publish-now-btn__dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  background: #f0c28a;
+  flex-shrink: 0;
+}
+
+.publish-now-btn[data-state="publishing"] .publish-now-btn__dot {
+  animation: yl-publish-pulse 1.2s ease-in-out infinite;
+}
+
+.publish-now-btn[data-state="success"] .publish-now-btn__dot {
+  background: #6ee7a8;
+}
+
+.publish-now-btn[data-state="error"] .publish-now-btn__dot {
+  background: #ffadad;
+}
+
+.publish-now-btn__badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: #f0c28a;
+  color: #1c1612;
+  font-size: 11.5px;
+  font-weight: 700;
+  line-height: 1;
+}
+
+.publish-now-btn__badge[hidden] {
+  display: none !important;
+}
+
+.publish-now-status {
+  background: #231d19;
+  color: #f4ece1;
+  border: 1px solid rgba(214, 155, 92, 0.55);
+  border-radius: 10px;
+  padding: 8px 12px;
+  font-size: 12px;
+  line-height: 1.4;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.35);
+}
+
+.publish-now-status[hidden] {
+  display: none !important;
+}
+
+.publish-now-status[data-tone="error"] {
+  background: #4a1c1c;
+  color: #ffdede;
+  border-color: rgba(255, 173, 173, 0.65);
+}
+
+.publish-now-status[data-tone="success"] {
+  background: #193826;
+  color: #d6f5e3;
+  border-color: rgba(166, 227, 190, 0.55);
+}
+
+@keyframes yl-publish-pulse {
+  0%,
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.4;
+    transform: scale(0.75);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .publish-now-btn[data-state="publishing"] .publish-now-btn__dot {
+    animation: none;
+  }
+}
+
 /* ==========================================================================
    Integrated Orders & Fulfillment Workspace (synced to Sveltia Light & Dark)
    ========================================================================== */
@@ -1082,10 +1235,25 @@ html[data-theme="light"] .fulfillment-tab[aria-selected="true"] {
   }
 }
 
+@media print {
+  .publish-now-control {
+    display: none !important;
+  }
+}
+
 @media (max-width: 768px) {
   .fulfillment-link {
     bottom: 64px;
     left: 12px;
+  }
+
+  .publish-now-control {
+    bottom: 64px;
+    right: 12px;
+  }
+
+  .publish-now-btn {
+    min-height: 42px;
   }
 
   /* On mobile, opening a folder collection (#/collections/products) replaces

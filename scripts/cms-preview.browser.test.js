@@ -32,8 +32,17 @@ let browser;
 
 const apiLog = {
   listCalls: 0,
-  fulfillCalls: []
+  fulfillCalls: [],
+  githubRefCalls: 0,
+  githubDispatchCalls: []
 };
+
+let mockPendingRefs = [
+  { ref: "refs/heads/cms/products/beard-salve" },
+  { ref: "refs/heads/cms/products/shea-butter" },
+  { ref: "refs/heads/cms/products/sleep-salve" }
+];
+let mockWorkflowRuns = [];
 
 let listDelayMs = 0;
 
@@ -120,6 +129,68 @@ function startServer() {
         });
         return true;
       }
+      if (
+        ctx.pathname ===
+          "/mock-github/repos/yallternative-living/yallternative-living/git/matching-refs/heads/cms/" &&
+        req.method === "GET"
+      ) {
+        apiLog.githubRefCalls += 1;
+        if ((req.headers.authorization || "") !== "Bearer gho_test_valid_token") {
+          res.writeHead(401, { "Content-Type": "application/json" });
+          res.end(JSON.stringify({ message: "Bad credentials" }));
+          return true;
+        }
+        res.writeHead(200, { "Content-Type": "application/json" });
+        res.end(JSON.stringify(mockPendingRefs));
+        return true;
+      }
+      if (
+        ctx.pathname ===
+          "/mock-github/repos/yallternative-living/yallternative-living/actions/workflows/cms-publish.yml/runs" &&
+        req.method === "GET"
+      ) {
+        if ((req.headers.authorization || "") !== "Bearer gho_test_valid_token") {
+          res.writeHead(401, { "Content-Type": "application/json" });
+          res.end(JSON.stringify({ message: "Bad credentials" }));
+          return true;
+        }
+        res.writeHead(200, { "Content-Type": "application/json" });
+        res.end(JSON.stringify({ workflow_runs: mockWorkflowRuns }));
+        return true;
+      }
+      if (
+        ctx.pathname ===
+          "/mock-github/repos/yallternative-living/yallternative-living/actions/workflows/cms-publish.yml/dispatches" &&
+        req.method === "POST"
+      ) {
+        let raw = "";
+        req.on("data", (chunk) => {
+          raw += chunk;
+        });
+        req.on("end", () => {
+          let body = {};
+          try {
+            body = JSON.parse(raw || "{}");
+          } catch (_) {
+            body = {};
+          }
+          apiLog.githubDispatchCalls.push({
+            auth: req.headers.authorization || "",
+            body
+          });
+          if ((req.headers.authorization || "") !== "Bearer gho_test_valid_token") {
+            res.writeHead(401, { "Content-Type": "application/json" });
+            res.end(JSON.stringify({ message: "Bad credentials" }));
+            return;
+          }
+          mockWorkflowRuns = [
+            { status: "in_progress", conclusion: null, created_at: new Date().toISOString() }
+          ];
+          res.writeHead(204);
+          res.end();
+        });
+        return true;
+      }
       return false;
     }
   });
@@ -138,6 +209,9 @@ async function run() {
     });
 
     const page = await browser.newPage();
+    await page.evaluateOnNewDocument((port) => {
+      window.__YL_GITHUB_API_BASE__ = `http://localhost:${port}/mock-github`;
+    }, PORT);
     page.on("console", (msg) => {
       if (msg.type() === "error") {
         errors.push(`Console Error: ${msg.text()}`);
@@ -181,6 +255,15 @@ async function run() {
     if (apiLog.listCalls !== 0) {
       throw new Error(`Signed-out open should make 0 API calls, made ${apiLog.listCalls}`);
     }
+    if (apiLog.githubRefCalls !== 0) {
+      throw new Error(
+        `Signed-out CMS load should make 0 GitHub ref calls, made ${apiLog.githubRefCalls}`
+      );
+    }
+    const publishHiddenSignedOut = await page.$eval("#publish-now-control", (el) => el.hidden);
+    if (!publishHiddenSignedOut) {
+      throw new Error("#publish-now-control must stay hidden when signed out");
+    }
     for (let i = 0; i < 8; i++) await page.keyboard.press("Tab");
     const focusInsideDialog = await page.evaluate(() => {
       const ws = document.getElementById("fulfillment-workspace");
@@ -217,6 +300,50 @@ async function run() {
         return b && !b.hidden && b.textContent.trim() === "2";
       },
       { timeout: 5000 }
+    );
+
+    // 3b. Publish Now button appears with pending count 3, dispatches immediate workflow, and hides in editor
+    await page.waitForFunction(
+      () => {
+        const wrap = document.getElementById("publish-now-control");
+        const badge = document.getElementById("publish-now-badge");
+        return wrap && !wrap.hidden && badge && !badge.hidden && badge.textContent.trim() === "3";
+      },
+      { timeout: 5000 }
+    );
+    await page.click("#publish-now-btn");
+    await page.waitForFunction(
+      () => {
+        const label = document.getElementById("publish-now-label");
+        return label && label.textContent.includes("Publishing 3 edits");
+      },
+      { timeout: 5000 }
+    );
+    if (
+      apiLog.githubDispatchCalls.length !== 1 ||
+      apiLog.githubDispatchCalls[0].auth !== "Bearer gho_test_valid_token" ||
+      apiLog.githubDispatchCalls[0].body.ref !== "main" ||
+      apiLog.githubDispatchCalls[0].body.inputs?.immediate !== "true"
+    ) {
+      throw new Error(
+        `Unexpected Publish Now dispatch payload: ${JSON.stringify(apiLog.githubDispatchCalls)}`
+      );
+    }
+    const editorViewAttr = await page.evaluate(() => {
+      window.location.hash = "#/collections/products/entries/beard-salve";
+      window.dispatchEvent(new window.HashChangeEvent("hashchange"));
+      const attrInEditor = document
+        .getElementById("publish-now-control")
+        .getAttribute("data-cms-view");
+      window.location.hash = "#/collections";
+      window.dispatchEvent(new window.HashChangeEvent("hashchange"));
+      return attrInEditor;
+    });
+    if (editorViewAttr !== "editor") {
+      throw new Error(`Expected Publish Now data-cms-view="editor", got ${editorViewAttr}`);
+    }
+    console.log(
+      "  ✓ Publish Now shows live pending count (3), dispatches immediate workflow, and hides inside editors"
     );
 
     await page.click("#fulfillment-toggle");

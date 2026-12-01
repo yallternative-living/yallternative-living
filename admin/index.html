@@ -18,6 +18,7 @@
       type="button"
       id="fulfillment-toggle"
       class="fulfillment-link"
+      title="View incoming orders, add tracking numbers, print packing slips, and check live stock counts."
       aria-haspopup="dialog"
       aria-controls="fulfillment-workspace"
       aria-expanded="false"
@@ -25,6 +26,26 @@
       <span class="fulfillment-link__label">Orders &amp; Fulfillment</span>
       <span class="fulfillment-link__badge" id="fulfillment-badge" hidden>0</span>
     </button>
+
+    <div id="publish-now-control" class="publish-now-control" hidden>
+      <div
+        id="publish-now-status"
+        class="publish-now-status"
+        role="status"
+        aria-live="polite"
+        hidden
+      ></div>
+      <button
+        type="button"
+        id="publish-now-btn"
+        class="publish-now-btn"
+        aria-describedby="publish-now-status"
+      >
+        <span class="publish-now-btn__dot" aria-hidden="true"></span>
+        <span class="publish-now-btn__label" id="publish-now-label">Publish Now</span>
+        <span class="publish-now-btn__badge" id="publish-now-badge" hidden>0</span>
+      </button>
+    </div>
 
     <div
       id="fulfillment-workspace"

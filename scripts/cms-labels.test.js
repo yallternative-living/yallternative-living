@@ -430,6 +430,7 @@ assert.strictEqual(
 );
 
 const adminCss = fs.readFileSync(path.join(ROOT, "admin/admin.css"), "utf8");
+const adminHtml = fs.readFileSync(path.join(ROOT, "admin/index.html"), "utf8");
 assert(
   adminCss.includes(
     'button[aria-controls][aria-label="Expand"]:not(.combobox button):not(.select button)'
@@ -444,6 +445,187 @@ assert(
   adminCss.includes('.fulfillment-link[data-cms-view="collection-list"]'),
   "admin/admin.css must hide .fulfillment-link on mobile collection lists"
 );
+assert(
+  adminHtml.includes('id="publish-now-control"') &&
+    adminHtml.includes('id="publish-now-btn"') &&
+    adminHtml.includes('id="publish-now-badge"') &&
+    adminHtml.includes('id="publish-now-status"'),
+  "admin/index.html must declare the #publish-now-control button, badge, and status region"
+);
+assert(
+  adminCss.includes('.publish-now-control[data-cms-view="editor"]') &&
+    adminCss.includes(".publish-now-control[hidden]"),
+  "admin/admin.css must hide #publish-now-control when hidden or inside entry editors"
+);
+
+// 6. Test Publish Now helpers & CMS tooltip application
+console.log("--- 6. Testing Publish Now helpers & CMS tooltips ---");
+
+const {
+  applyHelpfulTooltips,
+  parseRepoConfig,
+  canUseGitHubApi,
+  resolveGitHubApiBase,
+  readSveltiaToken,
+  summarizePendingRefs,
+  buildDispatchRequest,
+  classifyPublishError,
+  resolvePublishNowViewState
+} = cmsLabels;
+
+assert.deepStrictEqual(
+  parseRepoConfig(configContent),
+  { repo: "yallternative-living/yallternative-living", branch: "main" },
+  "parseRepoConfig must read backend.repo and backend.branch from admin/config.yml"
+);
+assert.deepStrictEqual(
+  parseRepoConfig("backend:\n  repo: ../bad path\n  branch: bad branch\n"),
+  { repo: "yallternative-living/yallternative-living", branch: "main" },
+  "parseRepoConfig must reject malformed repo/branch values and fall back safely"
+);
+
+assert.strictEqual(
+  canUseGitHubApi({
+    location: { hostname: "yallternativeliving.com" },
+    navigator: { webdriver: false }
+  }),
+  true,
+  "canUseGitHubApi must be true on production host for human sessions"
+);
+assert.strictEqual(
+  canUseGitHubApi({
+    location: { hostname: "yallternativeliving.com" },
+    navigator: { webdriver: true }
+  }),
+  false,
+  "canUseGitHubApi must stay false in automated webdriver sessions without an explicit test base"
+);
+assert.strictEqual(
+  canUseGitHubApi({ location: { hostname: "localhost" }, navigator: { webdriver: false } }),
+  false,
+  "canUseGitHubApi must stay false on localhost without an explicit test base"
+);
+assert.strictEqual(
+  canUseGitHubApi({
+    location: { hostname: "localhost" },
+    navigator: { webdriver: true },
+    __YL_GITHUB_API_BASE__: "http://localhost:8105/mock-github"
+  }),
+  true,
+  "canUseGitHubApi must allow explicit __YL_GITHUB_API_BASE__ test override"
+);
+assert.strictEqual(
+  resolveGitHubApiBase({ __YL_GITHUB_API_BASE__: "http://localhost:8105/mock-github///" }),
+  "http://localhost:8105/mock-github",
+  "resolveGitHubApiBase must trim trailing slashes"
+);
+
+assert.strictEqual(
+  readSveltiaToken({ getItem: () => JSON.stringify({ login: "savanna", token: "gho_abc123" }) }),
+  "gho_abc123",
+  "readSveltiaToken must read token from sveltia-cms.user JSON"
+);
+assert.strictEqual(
+  readSveltiaToken({ getItem: () => "{}" }),
+  null,
+  "readSveltiaToken must return null when signed out"
+);
+
+assert.deepStrictEqual(
+  summarizePendingRefs([
+    { ref: "refs/heads/cms/products/beard-salve" },
+    { ref: "refs/heads/cms/products/sleep-salve" },
+    { ref: "refs/heads/main" }
+  ]),
+  { count: 2, branches: ["cms/products/beard-salve", "cms/products/sleep-salve"] },
+  "summarizePendingRefs must count only refs/heads/cms/* branches"
+);
+
+const dispatchReq = buildDispatchRequest(
+  "https://api.github.com",
+  "yallternative-living/yallternative-living",
+  "main",
+  "gho_tok"
+);
+assert.strictEqual(
+  dispatchReq.url,
+  "https://api.github.com/repos/yallternative-living/yallternative-living/actions/workflows/cms-publish.yml/dispatches",
+  "buildDispatchRequest must target cms-publish.yml workflow_dispatch"
+);
+assert.strictEqual(dispatchReq.init.method, "POST", "Dispatch request must use POST");
+assert.strictEqual(
+  dispatchReq.init.headers.Authorization,
+  "Bearer gho_tok",
+  "Dispatch request must send Bearer token"
+);
+assert.deepStrictEqual(
+  JSON.parse(dispatchReq.init.body),
+  { ref: "main", inputs: { immediate: "true" } },
+  "Dispatch payload must request immediate publish on main"
+);
+
+assert(
+  classifyPublishError(401).includes("expired"),
+  "401 error message must instruct owner to sign in again"
+);
+assert(
+  classifyPublishError(403).includes("Sign In with GitHub"),
+  "403 error message must point fine-grained PAT users to Sign In with GitHub or Actions permission"
+);
+
+assert.strictEqual(
+  resolvePublishNowViewState("#/workflow"),
+  "workflow",
+  "#/workflow must resolve to 'workflow' so Publish Now stays visible on Pending Publishes"
+);
+assert.strictEqual(
+  resolvePublishNowViewState("#/collections/products"),
+  "collection-list",
+  "#/collections/products must keep Publish Now visible after saving a product"
+);
+assert.strictEqual(
+  resolvePublishNowViewState("#/collections/products/entries/beard-salve"),
+  "editor",
+  "Entry editors must resolve to 'editor' so Publish Now stays hidden while typing"
+);
+
+{
+  const attrs1 = {};
+  const saveBtn = {
+    id: "",
+    textContent: "Save",
+    getAttribute: (k) => (Object.prototype.hasOwnProperty.call(attrs1, k) ? attrs1[k] : null),
+    setAttribute: (k, v) => {
+      attrs1[k] = String(v);
+    }
+  };
+  const attrs2 = { title: "Already custom tooltip" };
+  const customBtn = {
+    id: "",
+    textContent: "Save",
+    getAttribute: (k) => (Object.prototype.hasOwnProperty.call(attrs2, k) ? attrs2[k] : null),
+    setAttribute: (k, v) => {
+      attrs2[k] = String(v);
+    }
+  };
+  const applied = applyHelpfulTooltips({ querySelectorAll: () => [saveBtn, customBtn] });
+  assert.strictEqual(
+    applied,
+    1,
+    "applyHelpfulTooltips must populate missing tooltip without overwriting custom ones"
+  );
+  assert(
+    attrs1.title && attrs1.title.includes("Publish Now"),
+    "Save button tooltip must mention Publish Now"
+  );
+  assert.strictEqual(
+    attrs2.title,
+    "Already custom tooltip",
+    "Existing non-generic custom tooltips must stay untouched"
+  );
+}
+
+console.log("✓ Publish Now helpers and CMS tooltips verified");
 
 const fulfillmentHtml = fs.readFileSync(path.join(ROOT, "admin/fulfillment.html"), "utf8");
 assert(
