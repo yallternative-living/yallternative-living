@@ -347,6 +347,7 @@ window.YL_PRODUCTS = {
       "featured": true,
       "category": "body",
       "price": 14,
+      "stock": 188,
       "inStock": true,
       "image": "assets/img/beard-salve.jpg",
       "images": [
