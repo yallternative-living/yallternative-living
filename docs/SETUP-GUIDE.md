@@ -302,14 +302,16 @@ Once the site is live, everything below is yours to edit at
 
 - Fastest, works right now, "Sign in with Token": on GitHub, go to
   **Settings → Developer settings → Personal access tokens →
-  Fine-grained tokens → Generate new token**. Under **Repository
-  access** choose **Only select repositories** → the
-  `yallternative-living/yallternative-living` repo. Under **Repository
-  permissions** set **Contents → Read and write** (leave everything else
-  alone). Pick an expiration, click **Generate token**, and copy it.
-  Then go to `/admin`, click **Sign in with Token**, and paste it. Keep
-  that token private, like a password. (If it ever expires, just make a
-  new one the same way.)
+  Fine-grained tokens → Generate new token**. Set **Resource owner** to
+  `yallternative-living`, and under **Repository access** choose **Only
+  select repositories** → `yallternative-living/yallternative-living`.
+  Under **Repository permissions** set **Contents → Read and write** AND
+  **Pull requests → Read and write** (both are required because `/admin`
+  saves through a batched workflow branch + PR; Metadata stays Read-only
+  automatically). Pick an expiration, click **Generate token**, and copy
+  it. Then go to `/admin`, click **Sign in with Token**, and paste it.
+  Keep that token private, like a password. (If it ever expires, just
+  make a new one the same way.)
 - Permanent one-click "Sign in with GitHub" button: a small one-time
   setup Steven does (a GitHub OAuth App + a Cloudflare login service , 
   see **DEVELOPMENT.md Section 20, Option B**). After that, `/admin` just

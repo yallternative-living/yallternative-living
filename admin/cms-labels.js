@@ -1,4 +1,4 @@
-/* eslint-env browser, node */
+/* eslint-env browser, es6, node */
 /**
  * @fileoverview Friendlier section names and UI labels inside Sveltia CMS.
  *
@@ -40,6 +40,10 @@
 
   var GROUP_LABEL = "Sections";
   var ISOLATE = /[⁨⁩]/g; // Sveltia wraps interpolated names in FSI/PDI marks
+  var REVIEW_PROMPT_TEXT =
+    "Your changes have been saved as a draft. Send the entry for review so someone can look at it and publish it?";
+  var REVIEW_PROMPT_REPLACEMENT =
+    "Saved! Your changes will publish to the live site automatically within ~10 minutes.";
   var labels = {};
   /* site.enableJournal from content.json. While the Journal is switched off
      (section 6 -> Switches & branding), its sidebar entry is hidden so
@@ -99,6 +103,12 @@
     if (clean === "Unpublished Entries") {
       return rawText.replace("Unpublished Entries", "Waiting to Go Live");
     }
+    if (clean === "Send for Review") {
+      return rawText.replace("Send for Review", "Ready to Publish");
+    }
+    if (clean === REVIEW_PROMPT_TEXT) {
+      return rawText.replace(REVIEW_PROMPT_TEXT, REVIEW_PROMPT_REPLACEMENT);
+    }
     if (allowNav && clean === "Assets") {
       return rawText.replace("Assets", "Photos & Media");
     }
@@ -108,6 +118,64 @@
     return rawText;
   }
 
+  /**
+   * Auto-dismiss Sveltia's editorial-workflow "Send for Review" confirmation
+   * dialog after Save. `.github/workflows/cms-publish.yml` automatically
+   * batches and publishes every `cms/*` branch on its own -- nobody else is
+   * reviewing Savanna's edits -- so clicking Sveltia's "Later" button closes
+   * the prompt with zero extra GitHub API calls and lets the editor finish
+   * cleanly while keeping 1-build batching intact.
+   *
+   * Matches only an open dialog carrying Sveltia's exact post-save review
+   * prompt text, so Delete Entry, Discard Changes, and Error dialogs are
+   * never touched.
+   */
+  function dismissSendForReviewDialog(root) {
+    var scope = root || (typeof document !== "undefined" ? document : null);
+    if (!scope || typeof scope.querySelectorAll !== "function") return false;
+    var dialogs = scope.querySelectorAll('dialog, [role="alertdialog"], [role="dialog"]');
+    var dismissed = false;
+    for (var i = 0; i < dialogs.length; i++) {
+      var dlg = dialogs[i];
+      var isNativeDialog = dlg.tagName && dlg.tagName.toUpperCase() === "DIALOG";
+      var isOpen = isNativeDialog
+        ? Boolean(dlg.open || dlg.hasAttribute("open"))
+        : dlg.getAttribute("aria-hidden") !== "true" && dlg.hidden !== true;
+      if (!isOpen) {
+        if (dlg.dataset && dlg.dataset.ylReviewDismissed) {
+          delete dlg.dataset.ylReviewDismissed;
+        }
+        if (dlg.style && dlg.style.visibility === "hidden") {
+          dlg.style.visibility = "";
+        }
+        continue;
+      }
+      var text = (dlg.textContent || "").replace(ISOLATE, "").replace(/\s+/g, " ").trim();
+      if (
+        text.indexOf(REVIEW_PROMPT_TEXT) === -1 &&
+        text.indexOf(REVIEW_PROMPT_REPLACEMENT) === -1
+      ) {
+        continue;
+      }
+      if (dlg.dataset && dlg.dataset.ylReviewDismissed === "1") continue;
+      var buttons = dlg.querySelectorAll("button");
+      var cancelBtn = null;
+      for (var b = 0; b < buttons.length; b++) {
+        var btnText = (buttons[b].textContent || "").replace(ISOLATE, "").trim();
+        if (btnText === "Later") {
+          cancelBtn = buttons[b];
+          break;
+        }
+      }
+      if (!cancelBtn) continue;
+      if (dlg.dataset) dlg.dataset.ylReviewDismissed = "1";
+      if (dlg.style) dlg.style.visibility = "hidden";
+      cancelBtn.click();
+      dismissed = true;
+    }
+    return dismissed;
+  }
+
   function renameJargon() {
     if (typeof document === "undefined") return;
     var targets = document.querySelectorAll(
@@ -115,9 +183,7 @@
     );
     for (var i = 0; i < targets.length; i++) {
       var el = targets[i];
-      var isNavChrome = Boolean(
-        el.closest && el.closest('nav, [role="toolbar"], header, h1, h2')
-      );
+      var isNavChrome = Boolean(el.closest && el.closest('nav, [role="toolbar"], header, h1, h2'));
       var opts = { allowNav: isNavChrome };
       for (var n = el.firstChild; n; n = n.nextSibling) {
         if (n.nodeType === 3 && n.textContent) {
@@ -236,6 +302,7 @@
   }
 
   function rename() {
+    dismissSendForReviewDialog();
     syncFulfillmentLink();
     hideJournalWhenOff();
     renameJargon();
@@ -280,6 +347,9 @@
 
   var scheduled = false;
   function schedule() {
+    /* Dismiss synchronously before the next paint so the review prompt never
+       flashes when Sveltia opens it after Save. */
+    dismissSendForReviewDialog();
     if (scheduled) return;
     scheduled = true;
     requestAnimationFrame(function () {
@@ -296,7 +366,9 @@
       new MutationObserver(schedule).observe(document.body, {
         childList: true,
         subtree: true,
-        characterData: true
+        characterData: true,
+        attributes: true,
+        attributeFilter: ["open"]
       });
       window.addEventListener("hashchange", schedule);
     });
@@ -306,8 +378,11 @@
     module.exports = {
       replaceJargonInText: replaceJargonInText,
       renameJargon: renameJargon,
+      dismissSendForReviewDialog: dismissSendForReviewDialog,
       resolveCmsViewState: resolveCmsViewState,
-      GROUP_LABEL: GROUP_LABEL
+      GROUP_LABEL: GROUP_LABEL,
+      REVIEW_PROMPT_TEXT: REVIEW_PROMPT_TEXT,
+      REVIEW_PROMPT_REPLACEMENT: REVIEW_PROMPT_REPLACEMENT
     };
   }
 })();

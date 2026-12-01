@@ -1467,17 +1467,20 @@ current docs at that time.
      zero infrastructure, use this to log in today.** No OAuth app, no
      Worker, no Netlify dashboard step. On GitHub, go to **Settings →
      Developer settings → Personal access tokens → Fine-grained tokens →
-     Generate new token**, scope it to **only this repository** with
-     **Repository permissions → Contents: Read and write** (that one
-     permission is all Sveltia needs to save edits), pick an expiration,
-     and **Generate token**. Then on the `/admin` login screen click
-     **Sign in with Token** and paste it. Sveltia stores the token in that
-     browser's local storage and reuses it. Downsides: it's a credential to
-     protect like a password (don't share it; revoke it from GitHub's
-     settings if it's ever exposed), it lives per-browser (a new
-     device/browser means pasting it again), and it stops working when it
-     expires (just generate a fresh one). Perfect for getting Savanna
-     editing right now; Option B is the nicer long-term login.
+     Generate new token**, set **Resource owner** to `yallternative-living`,
+     scope it to **only this repository** with **Repository permissions →
+     Contents: Read and write** AND **Pull requests: Read and write**
+     (both are required because `publish_mode: editorial_workflow` commits
+     to a `cms/*` branch and opens a PR; without Pull requests write,
+     GitHub returns `Resource not accessible by personal access token`),
+     pick an expiration, and **Generate token**. Then on the `/admin`
+     login screen click **Sign in with Token** and paste it. Sveltia stores
+     the token in that browser's local storage and reuses it. Downsides:
+     it's a credential to protect like a password (don't share it; revoke
+     it from GitHub's settings if it's ever exposed), it lives per-browser
+     (a new device/browser means pasting it again), and it stops working
+     when it expires (just generate a fresh one). Perfect for getting
+     Savanna editing right now; Option B is the nicer long-term login.
 
    - **Option B, Self-hosted GitHub OAuth on Cloudflare Workers (the
      permanent "Sign in with GitHub" button).** This is the modern
@@ -1508,9 +1511,12 @@ current docs at that time.
         and restricts token issuance to this site.
      4. **Connect the URLs.** The Worker URL is already configured in
         `admin/config.yml` as `backend.base_url: https://yallternative-cms-auth.y-allternative-living.workers.dev`.
-        Set the GitHub OAuth App's **Authorization callback URL** (step 1) to:
-        `https://yallternative-cms-auth.y-allternative-living.workers.dev/callback`.
-        These must match exactly.
+        Set the GitHub OAuth App's **Redirect URI** (formerly "Authorization
+        callback URL", step 1) to:
+        `https://yallternative-cms-auth.y-allternative-living.workers.dev/callback`,
+        and leave **Allow wildcard matching**, **Enable Device Flow**, and
+        **Expire user access tokens** unchecked (`sveltia-auth.js` does not
+        implement refresh-token rotation). These must match exactly.
         After that, `/admin` provides a 1-click **Sign in with GitHub** button and
         nobody has to manually paste tokens. The Worker never touches catalog data, it only
         performs the OAuth handshake and hands the browser an authentication token; the client

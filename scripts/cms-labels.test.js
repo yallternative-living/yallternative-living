@@ -157,6 +157,18 @@ assert.strictEqual(
 );
 
 assert.strictEqual(
+  replaceJargonInText("Send for Review"),
+  "Ready to Publish",
+  "Send for Review must be replaced with Ready to Publish"
+);
+
+assert.strictEqual(
+  replaceJargonInText(cmsLabels.REVIEW_PROMPT_TEXT),
+  cmsLabels.REVIEW_PROMPT_REPLACEMENT,
+  "Post-save Send for Review prompt text must be rewritten to auto-publish wording"
+);
+
+assert.strictEqual(
   replaceJargonInText("Assets"),
   "Photos & Media",
   "Assets must be replaced with Photos & Media"
@@ -187,6 +199,93 @@ assert.strictEqual(
 );
 
 console.log("✓ replaceJargonInText correctly replaces all technical jargon");
+
+// 2b. Test auto-dismissing Sveltia's post-save "Send for Review" dialog
+console.log("--- 2b. Testing dismissSendForReviewDialog ---");
+
+const { dismissSendForReviewDialog } = cmsLabels;
+
+function makeMockDialog({ open, text, buttons }) {
+  const dlg = {
+    tagName: "DIALOG",
+    open: Boolean(open),
+    textContent: text,
+    dataset: {},
+    style: {},
+    hasAttribute: (k) => k === "open" && Boolean(dlg.open),
+    getAttribute: (k) => (k === "open" && dlg.open ? "" : null),
+    querySelectorAll: (sel) => (sel === "button" ? buttons : [])
+  };
+  return dlg;
+}
+
+{
+  let okClicks = 0;
+  let laterClicks = 0;
+  const reviewDlg = makeMockDialog({
+    open: true,
+    text: `Send for Review ${cmsLabels.REVIEW_PROMPT_TEXT} Send for Review Later`,
+    buttons: [
+      { textContent: "Send for Review", click: () => (okClicks += 1) },
+      {
+        textContent: "Later",
+        click: () => {
+          laterClicks += 1;
+          reviewDlg.open = false;
+        }
+      }
+    ]
+  });
+  let deleteClicks = 0;
+  const deleteDlg = makeMockDialog({
+    open: true,
+    text: "Delete Entry Are you sure you want to delete this entry? Delete Cancel",
+    buttons: [
+      { textContent: "Delete", click: () => (deleteClicks += 1) },
+      { textContent: "Cancel", click: () => (deleteClicks += 1) }
+    ]
+  });
+  let closedClicks = 0;
+  const closedReviewDlg = makeMockDialog({
+    open: false,
+    text: `Send for Review ${cmsLabels.REVIEW_PROMPT_TEXT} Send for Review Later`,
+    buttons: [{ textContent: "Later", click: () => (closedClicks += 1) }]
+  });
+
+  const mockRoot = {
+    querySelectorAll: () => [reviewDlg, deleteDlg, closedReviewDlg]
+  };
+
+  assert.strictEqual(
+    dismissSendForReviewDialog(mockRoot),
+    true,
+    "Open Send for Review dialog must be dismissed"
+  );
+  assert.strictEqual(laterClicks, 1, "Later button must be clicked once");
+  assert.strictEqual(okClicks, 0, "Send for Review button must never be clicked");
+  assert.strictEqual(reviewDlg.style.visibility, "hidden", "Dialog must be hidden before dismiss");
+  assert.strictEqual(deleteClicks, 0, "Unrelated Delete dialog must never be touched");
+  assert.strictEqual(closedClicks, 0, "Closed Send for Review dialog must never be clicked");
+
+  // Closing pass resets the dismissal guard automatically so re-opening works
+  assert.strictEqual(
+    dismissSendForReviewDialog({ querySelectorAll: () => [reviewDlg] }),
+    false,
+    "Closed dialog pass must return false and reset guard"
+  );
+  assert.strictEqual(reviewDlg.style.visibility, "", "Closed dialog visibility must be restored");
+
+  // Re-opening the same mounted <dialog> on a subsequent save must dismiss it again
+  reviewDlg.open = true;
+  assert.strictEqual(
+    dismissSendForReviewDialog({ querySelectorAll: () => [reviewDlg] }),
+    true,
+    "Re-opened Send for Review dialog must be dismissed on subsequent saves"
+  );
+  assert.strictEqual(laterClicks, 2, "Later button must be clicked on the second save too");
+}
+
+console.log("✓ dismissSendForReviewDialog dismisses only the open Send for Review modal");
 
 // 3. Test admin/config.yml invariants
 console.log("--- 3. Testing admin/config.yml invariants ---");
