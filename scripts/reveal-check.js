@@ -28,7 +28,7 @@
  * Run: node scripts/reveal-check.js
  */
 
-/* global document, window, navigator, getComputedStyle, scrollY */
+/* global document, window, getComputedStyle, scrollY */
 
 const path = require("path");
 const puppeteer = require("puppeteer");

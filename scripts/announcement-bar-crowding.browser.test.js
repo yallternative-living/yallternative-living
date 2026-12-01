@@ -1,4 +1,3 @@
-/* eslint-env node, browser */
 /**
  * @fileoverview Browser suite for the folded-in announcement bar (rendered
  * audit M3): the free-shipping segment main.js appends to #yl-countdown-ticker

@@ -633,7 +633,7 @@ async function runAllSuites() {
        unable to tell which language was active. */
     assert.strictEqual(
       toggleBtn.getAttribute("aria-label"),
-      "Select language, current language English"
+      "Select language, current language EN, English"
     );
     assert.strictEqual(toggleBtn.getAttribute("aria-expanded"), "false");
     assert.strictEqual(toggleBtn.getAttribute("aria-haspopup"), "listbox");

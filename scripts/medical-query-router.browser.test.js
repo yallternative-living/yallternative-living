@@ -1,4 +1,3 @@
-/* eslint-env node, browser */
 /**
  * @fileoverview The medical-query router, driven in a real browser.
  *

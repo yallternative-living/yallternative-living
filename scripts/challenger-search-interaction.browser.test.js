@@ -1,4 +1,3 @@
-/* eslint-env node, browser */
 /**
  * @fileoverview Empirical Challenger 2 Adversarial Test Harness.
  *

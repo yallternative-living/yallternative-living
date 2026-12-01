@@ -1062,7 +1062,8 @@
    * @return {string} Accessible label describing the button and current language.
    */
   function toggleLabelFor(code) {
-    return "Select language, current language " + languageName(code);
+    var upper = String(code || "en").toUpperCase();
+    return "Select language, current language " + upper + ", " + languageName(code);
   }
 
   /**

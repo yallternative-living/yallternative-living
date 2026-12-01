@@ -1,4 +1,3 @@
-/* eslint-env node, browser */
 /**
  * @fileoverview Browser suite for the gift-set option pickers and the cart
  * drawer's Undo, both found by the 2026-09-02 live production audit.

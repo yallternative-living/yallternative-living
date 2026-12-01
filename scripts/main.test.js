@@ -3714,7 +3714,7 @@ eq(
     "renderUgcFeed: a protocol-relative or foreign-host permalink is dropped"
   );
   eq(
-    hostGrid.innerHTML.split("View Post").length - 1,
+    hostGrid.innerHTML.split('class="ugc-post-link"').length - 1,
     1,
     "renderUgcFeed: only the instagram.com post gets a View Post link"
   );

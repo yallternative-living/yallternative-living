@@ -1,4 +1,3 @@
-/* eslint-env node, browser */
 /**
  * @fileoverview The dictionaries are one file per language, fetched on demand.
  *

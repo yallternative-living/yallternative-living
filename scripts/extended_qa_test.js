@@ -8,7 +8,7 @@
  * - Comprehensive internal link integrity crawling across all static HTML pages
  */
 
-/* global document, window, localStorage */
+/* global document, window */
 
 const path = require("path");
 const puppeteer = require("puppeteer");

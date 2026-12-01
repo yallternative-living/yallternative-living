@@ -1,4 +1,3 @@
-/* eslint-env node, browser */
 /**
  * @fileoverview Empirical Challenger Final Adversarial Test Suite.
  *

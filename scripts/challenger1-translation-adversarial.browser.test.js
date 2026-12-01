@@ -1,4 +1,3 @@
-/* eslint-env node, browser */
 /**
  * @fileoverview Challenger 1 Adversarial Stress Test Suite: Translation Architecture Migration.
  *

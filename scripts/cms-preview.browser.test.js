@@ -1,5 +1,4 @@
-/* eslint-env node */
-/* global window, document, localStorage, StorageEvent */
+/* global window, document, StorageEvent */
 /**
  * @fileoverview Browser integration test for Sveltia CMS live preview template
  * and the integrated Orders & Fulfillment workspace inside /admin/.

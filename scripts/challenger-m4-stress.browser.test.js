@@ -9,7 +9,7 @@
  * Run: node scripts/challenger-m4-stress.browser.test.js
  */
 
-/* global window, document, navigator */
+/* global window, document */
 
 const fs = require("fs");
 const path = require("path");

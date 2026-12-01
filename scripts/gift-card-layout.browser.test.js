@@ -1,4 +1,3 @@
-/* eslint-env node, browser */
 /**
  * @fileoverview Browser suite for the gift-card widget in shop.html
  * (#giftCardModal), covering the 2026-09-03 rendered-audit findings. Every

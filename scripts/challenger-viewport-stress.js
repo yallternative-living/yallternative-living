@@ -1,4 +1,4 @@
-/* global document, window, navigator */
+/* global document, window */
 /**
  * @fileoverview Adversarial Multi-Viewport, Overflow & Target Size Verification
  * Tests responsive layout across Desktop (1200x800), Tablet (768x1024), and Mobile (375x667)

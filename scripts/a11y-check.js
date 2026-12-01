@@ -417,10 +417,14 @@ const INTERACTIVE_INCOMPLETE_BASELINE = {
      where the clipped half would be. Measured 1 or 2 nodes depending on the
      cart's upsell height; same colours as the Subtotal line above it, which
      axe does decide (no violation). Scroll it into view and it measures. */
-  "shop.html [dark] {cart drawer open @390}": 8,
-  "shop.html [light] {cart drawer open @390}": 8,
-  "products/miracle-balm.html [dark] {cart drawer open @390}": 7,
-  "products/miracle-balm.html [light] {cart drawer open @390}": 7
+  /* +2/+4 each, 2026-12-01: axe-core 4.14.1 added `label-content-name-mismatch`
+     incomplete checks on symbol-only buttons (`×`, `−`, `+`) inside the open
+     cart drawer (cannot decide programmatically whether a glyph matches its
+     spoken aria-label; 0 violations). */
+  "shop.html [dark] {cart drawer open @390}": 11,
+  "shop.html [light] {cart drawer open @390}": 10,
+  "products/miracle-balm.html [dark] {cart drawer open @390}": 11,
+  "products/miracle-balm.html [light] {cart drawer open @390}": 11
 };
 const INTERACTIVE_INCOMPLETE_DEFAULT = 0;
 

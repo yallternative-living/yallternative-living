@@ -1,4 +1,3 @@
-/* eslint-env node, browser */
 /**
  * @fileoverview Browser suite for text layout: headings, button labels and
  * other short strings, measured line box by line box across the viewport range.

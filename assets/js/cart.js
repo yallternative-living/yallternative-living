@@ -4145,6 +4145,15 @@
     badges.forEach(function (b) {
       b.textContent = count > 0 ? String(count) : "";
     });
+    var toggles = document.querySelectorAll(".cart-toggle");
+    toggles.forEach(function (t) {
+      var base =
+        t.getAttribute("data-base-aria-label") || t.getAttribute("aria-label") || "View your cart";
+      if (!t.getAttribute("data-base-aria-label")) {
+        t.setAttribute("data-base-aria-label", base);
+      }
+      t.setAttribute("aria-label", count > 0 ? base + ", " + count : base);
+    });
   }
 
   function announce(msg) {

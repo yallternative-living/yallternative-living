@@ -47,7 +47,7 @@
  * Run: node scripts/cross-browser-check.js
  */
 
-/* global document, window, navigator, getComputedStyle, CSS */
+/* global document, window, getComputedStyle, CSS */
 
 const fs = require("fs");
 const path = require("path");

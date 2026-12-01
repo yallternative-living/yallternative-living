@@ -20,7 +20,7 @@
 
 "use strict";
 
-/* global document, navigator, Navigator, PointerEvent */
+/* global document, PointerEvent */
 
 const fs = require("fs");
 const path = require("path");

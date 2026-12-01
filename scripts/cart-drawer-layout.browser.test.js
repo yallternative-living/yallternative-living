@@ -1,4 +1,3 @@
-/* eslint-env node, browser */
 /**
  * @fileoverview Browser suite for the cart drawer's footer layout
  * (assets/js/cart.js render() + assets/css/cart.css): can a shopper actually

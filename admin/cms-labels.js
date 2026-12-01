@@ -1,4 +1,3 @@
-/* eslint-env browser, es6, node */
 /**
  * @fileoverview Friendlier section names and UI labels inside Sveltia CMS.
  *

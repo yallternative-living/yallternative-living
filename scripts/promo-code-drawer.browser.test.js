@@ -1,4 +1,3 @@
-/* eslint-env node, browser */
 /**
  * @fileoverview Browser suite for the promo-code flow in the cart drawer
  * (assets/js/cart.js + workers/routes/promo-preview.js), driven end to end

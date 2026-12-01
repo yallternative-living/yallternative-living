@@ -1,4 +1,3 @@
-/* eslint-env node, browser */
 /**
  * @fileoverview Proves the site still works after scripts/minify-assets.js.
  *

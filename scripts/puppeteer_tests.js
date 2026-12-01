@@ -1516,7 +1516,7 @@ function createStaticServer(port = 8082) {
     }));
 
     if (
-      toggleAria.ariaLabel === "Select language, current language English" &&
+      toggleAria.ariaLabel === "Select language, current language EN, English" &&
       toggleAria.ariaExpanded === "false" &&
       toggleAria.ariaHasPopup === "listbox" &&
       toggleAria.ariaControls === "langDropdown" &&

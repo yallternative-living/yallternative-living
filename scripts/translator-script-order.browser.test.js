@@ -1,4 +1,3 @@
-/* eslint-env node, browser */
 /**
  * @fileoverview Regression gate for the translator script-order race.
  *

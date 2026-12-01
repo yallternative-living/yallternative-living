@@ -9688,7 +9688,7 @@
           var linkHtml = postLink
             ? '<a href="' +
               attrEsc(postLink) +
-              '" target="_blank" rel="noopener noreferrer" class="ugc-post-link" aria-label="View original post by ' +
+              '" target="_blank" rel="noopener noreferrer" class="ugc-post-link" aria-label="View Post by ' +
               attrEsc(post.handle || "@yallternativeliving") +
               ' (opens in new tab)">View Post &#8599;<span class="sr-only"> (opens in new tab)</span></a>'
             : "";

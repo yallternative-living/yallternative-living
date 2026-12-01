@@ -1,4 +1,3 @@
-/* eslint-env node, browser */
 /**
  * @fileoverview Drives orders.html -- the passwordless order history -- in a
  * real browser with the Worker mocked at the network layer.

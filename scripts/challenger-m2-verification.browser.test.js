@@ -1,4 +1,3 @@
-/* eslint-env node, browser */
 /**
  * @fileoverview Empirical Adversarial Challenger Test Suite for Milestone 2.
  *

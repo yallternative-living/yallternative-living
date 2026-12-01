@@ -1,4 +1,3 @@
-/* eslint-env node, browser */
 /**
  * @fileoverview Full Live Production Readiness Audit for https://yallternativeliving.com
  * Executed via Puppeteer across Desktop, Tablet, and Mobile viewports.

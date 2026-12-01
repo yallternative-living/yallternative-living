@@ -3,7 +3,7 @@
  *
  * Tests XSS injection vectors, HTML escaping, deep-link redirection, and CSP violation logging.
  */
-/* global window, document, localStorage */
+/* global window, document */
 
 const fs = require("fs");
 const path = require("path");

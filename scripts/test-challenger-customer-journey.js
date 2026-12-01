@@ -1,4 +1,3 @@
-/* eslint-env node, browser */
 /**
  * @fileoverview Empirical Challenger Customer Journey & Adversarial Verification Harness
  *

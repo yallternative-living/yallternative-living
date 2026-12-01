@@ -1140,7 +1140,7 @@ const netlifyToml = fs.readFileSync(path.join(__dirname, "..", "netlify.toml"), 
   "/AGENTS.md",
   "/PROJECT.md",
   "/TEST_INFRA.md",
-  "/.eslintrc.json",
+  "/eslint.config.mjs",
   "/run-launch-checks.command"
 ].forEach(function (blocked) {
   const idx = netlifyToml.indexOf('from = "' + blocked + '"');

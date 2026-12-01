@@ -1,4 +1,3 @@
-/* eslint-env browser, node */
 /**
  * @fileoverview Sveltia CMS Live Preview Templates for Y'allternative Living.
  *

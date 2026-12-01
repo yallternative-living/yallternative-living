@@ -1,4 +1,3 @@
-/* eslint-env node, browser */
 /**
  * @fileoverview Empirical Challenger 1 Adversarial Test Harness:
  * Milestone M2 (Search Inline Variant Chip Picker in Global Search Modal & Cart Synchronization).

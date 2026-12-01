@@ -117,7 +117,7 @@ var BLOCKED_PATHS = [
   "/AGENTS.md",
   "/PROJECT.md",
   "/TEST_INFRA.md",
-  "/.eslintrc.json",
+  "/eslint.config.mjs",
   "/.gitignore",
   "/.nvmrc",
   "/.prettierignore",

@@ -1,4 +1,3 @@
-/* eslint-env browser, es6, node */
 /**
  * @fileoverview Integrated Orders, Fulfillment & Live Inventory workspace
  * inside /admin/ (admin/index.html), plus compatibility redirect for the
