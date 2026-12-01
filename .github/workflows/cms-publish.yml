@@ -387,9 +387,12 @@ jobs:
               echo "  PASS     content QA passed for $branch_clean"
               merged_count=$((merged_count + 1))
             else
-              qa_reasons=$(grep -E '^[[:space:]]*(✗|FAIL|Error:)' "$qa_log" | head -n 5 | tr '\n' ' ' | LC_ALL=C tr -c '[:print:]' '?')
+              # Avoid `grep | head` under `set -euo pipefail`: no-match returns 1
+              # and >5 matches triggers SIGPIPE (141), which would abort the job
+              # before rolling back or publishing valid sibling branches.
+              qa_reasons=$(awk '/^[[:space:]]*(✗|FAIL|Error:)/{print; if(++n>=5) exit}' "$qa_log" | tr '\n' ' ' | LC_ALL=C tr -c '[:print:]' '?' || true)
               if [ -z "$qa_reasons" ]; then
-                qa_reasons=$(tail -n 5 "$qa_log" | tr '\n' ' ' | LC_ALL=C tr -c '[:print:]' '?')
+                qa_reasons=$(tail -n 5 "$qa_log" | tr '\n' ' ' | LC_ALL=C tr -c '[:print:]' '?' || true)
               fi
               git reset -q --hard "$pre_merge_head"
               git clean -q -fd

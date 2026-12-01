@@ -715,27 +715,35 @@ async function run() {
       throw new Error(`+5 stepper API call mismatch: ${JSON.stringify(apiLog.inventorySetCalls)}`);
     }
 
-    // Print Market Prep sheet populates #packing-slip-sheet safely without calling native dialog
+    // Print Market Prep sheet populates #packing-slip-sheet safely AND cleans up on afterprint
     const printResult = await page.evaluate(() => {
       let printed = 0;
+      let htmlDuringPrint = "";
       const origPrint = window.print;
       window.print = () => {
         printed += 1;
+        const sheet = document.getElementById("packing-slip-sheet");
+        htmlDuringPrint = sheet ? sheet.innerHTML : "";
       };
       document.getElementById("inventory-print-prep").click();
+      window.dispatchEvent(new window.Event("afterprint"));
       window.print = origPrint;
       const sheet = document.getElementById("packing-slip-sheet");
       return {
         printed,
-        html: sheet ? sheet.innerHTML : ""
+        htmlDuringPrint,
+        cleanedHidden: Boolean(sheet && sheet.hidden),
+        cleanedEmpty: Boolean(sheet && sheet.innerHTML === "")
       };
     });
     if (
       printResult.printed !== 1 ||
-      !printResult.html.includes("Market-Day Prep") ||
-      !printResult.html.includes("Sleep Salve")
+      !printResult.htmlDuringPrint.includes("Market-Day Prep") ||
+      !printResult.htmlDuringPrint.includes("Sleep Salve") ||
+      !printResult.cleanedHidden ||
+      !printResult.cleanedEmpty
     ) {
-      throw new Error(`Print Market Prep failed: printed=${printResult.printed}`);
+      throw new Error(`Print Market Prep / cleanup failed: ${JSON.stringify(printResult)}`);
     }
 
     // Copy Market Post copies formatted December events from /assets/data/events.json

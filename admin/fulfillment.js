@@ -549,11 +549,27 @@
     return str.replace(/[\x00-\x1F\x7F]+/g, " ").trim();
   }
 
+  function easternTodayIso(nowMs) {
+    var d = typeof nowMs === "number" && Number.isFinite(nowMs) ? new Date(nowMs) : new Date();
+    try {
+      var formatted = new Intl.DateTimeFormat("en-CA", {
+        timeZone: "America/New_York",
+        year: "numeric",
+        month: "2-digit",
+        day: "2-digit"
+      }).format(d);
+      if (/^\d{4}-\d{2}-\d{2}$/.test(formatted)) return formatted;
+    } catch (e) {
+      /* Fallback to UTC ISO date when Intl timeZone data is unavailable */
+    }
+    return d.toISOString().slice(0, 10);
+  }
+
   function buildMarketSocialPost(eventsData, todayIso) {
     var today =
       typeof todayIso === "string" && /^\d{4}-\d{2}-\d{2}$/.test(todayIso)
         ? todayIso
-        : new Date().toISOString().slice(0, 10);
+        : easternTodayIso();
     var rawUpcoming = eventsData && Array.isArray(eventsData.upcoming) ? eventsData.upcoming : [];
     var rawWorkshops =
       eventsData && Array.isArray(eventsData.workshops) ? eventsData.workshops : [];
@@ -629,6 +645,7 @@
     sortInventoryItems: sortInventoryItems,
     clampStockDelta: clampStockDelta,
     buildMarketPrepSheetHtml: buildMarketPrepSheetHtml,
+    easternTodayIso: easternTodayIso,
     buildMarketSocialPost: buildMarketSocialPost
   };
 
@@ -1298,17 +1315,7 @@
       .join("");
   }
 
-  function copyTextToClipboard(text) {
-    if (navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
-      return navigator.clipboard.writeText(text).then(
-        function () {
-          return true;
-        },
-        function () {
-          return false;
-        }
-      );
-    }
+  function copyTextViaExecCommand(text) {
     try {
       var ta = document.createElement("textarea");
       ta.value = text;
@@ -1319,15 +1326,29 @@
       ta.select();
       var copied = Boolean(document.execCommand && document.execCommand("copy"));
       ta.remove();
-      return Promise.resolve(copied);
+      return copied;
     } catch (e) {
-      return Promise.resolve(false);
+      return false;
     }
   }
 
-  function printPackingSlip(order) {
-    if (!packingSlipEl) return;
-    packingSlipEl.innerHTML = buildPackingSlipHtml(order);
+  function copyTextToClipboard(text) {
+    if (navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
+      return navigator.clipboard.writeText(text).then(
+        function () {
+          return true;
+        },
+        function () {
+          return copyTextViaExecCommand(text);
+        }
+      );
+    }
+    return Promise.resolve(copyTextViaExecCommand(text));
+  }
+
+  function printSheetHtml(html) {
+    if (!packingSlipEl || !html) return;
+    packingSlipEl.innerHTML = html;
     packingSlipEl.hidden = false;
 
     var cleaned = false;
@@ -1355,6 +1376,10 @@
     } else {
       cleanup();
     }
+  }
+
+  function printPackingSlip(order) {
+    printSheetHtml(buildPackingSlipHtml(order));
   }
 
   function triggerCsvDownload() {
@@ -1773,8 +1798,9 @@
       stepBtns.forEach(function (stepBtn) {
         stepBtn.addEventListener("click", function () {
           var delta = Number(stepBtn.getAttribute("data-step") || "0");
-          var baseVal = /^\d+$/.test(String(input.value).trim())
-            ? Number(input.value)
+          var prevVal = String(input.value);
+          var baseVal = /^\d+$/.test(prevVal.trim())
+            ? Number(prevVal)
             : Number(item && item.onHand) || 0;
           input.value = String(clampStockDelta(baseVal, delta));
           saveInventoryRow(
@@ -1787,7 +1813,8 @@
             feedbackEl,
             availableBadge,
             updatedCell,
-            tr
+            tr,
+            prevVal
           );
         });
       });
@@ -1827,7 +1854,8 @@
     feedbackEl,
     availableBadge,
     updatedCell,
-    rowEl
+    rowEl,
+    rollbackValue
   ) {
     var raw = input ? String(input.value).trim() : "";
     if (!/^\d+$/.test(raw)) {
@@ -1921,6 +1949,9 @@
       })
       .catch(function (err) {
         if (renderSeq !== fetchSeq || !readGitHubToken()) return;
+        if (typeof rollbackValue === "string" && input) {
+          input.value = rollbackValue;
+        }
         if (feedbackEl) {
           feedbackEl.className = "inventory-row-feedback inventory-row-feedback--error";
           feedbackEl.textContent = failureMessage(err);
@@ -2219,9 +2250,7 @@
     if (inventoryPrintPrepBtn) {
       inventoryPrintPrepBtn.addEventListener("click", function () {
         if (!packingSlipEl || !cachedInventory.items.length) return;
-        packingSlipEl.innerHTML = buildMarketPrepSheetHtml(cachedInventory.items);
-        packingSlipEl.hidden = false;
-        window.print();
+        printSheetHtml(buildMarketPrepSheetHtml(cachedInventory.items));
       });
     }
 
@@ -2241,32 +2270,20 @@
               );
               return;
             }
-            var copyFallback = function () {
-              var ta = document.createElement("textarea");
-              ta.value = built.text;
-              ta.setAttribute("readonly", "");
-              ta.style.position = "fixed";
-              ta.style.opacity = "0";
-              document.body.appendChild(ta);
-              ta.select();
-              document.execCommand("copy");
-              ta.remove();
-            };
             var successMsg =
               "Copied upcoming market schedule (" +
               built.count +
               (built.count === 1 ? " event" : " events") +
               ") to clipboard.";
-            if (navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
-              return navigator.clipboard
-                .writeText(built.text)
-                .catch(copyFallback)
-                .then(function () {
-                  setLiveMessage(successMsg);
-                });
-            }
-            copyFallback();
-            setLiveMessage(successMsg);
+            return copyTextToClipboard(built.text).then(function (copied) {
+              if (copied) {
+                setLiveMessage(successMsg);
+              } else {
+                setLiveMessage(
+                  "Browser blocked automatic clipboard access — tap Copy Market Post again or copy from yallternativeliving.com/events.html."
+                );
+              }
+            });
           })
           .catch(function () {
             setLiveMessage("Couldn't copy market schedule right now — try again.");

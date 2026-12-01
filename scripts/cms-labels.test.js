@@ -759,8 +759,9 @@ assert(
   cmsWorkflow.includes("pre_merge_head=$(git rev-parse HEAD)") &&
     cmsWorkflow.includes('git reset -q --hard "$pre_merge_head"') &&
     cmsWorkflow.includes("node scripts/qa-check.js") &&
-    cmsWorkflow.includes('trap \'rm -f "$raw_diff" "$prev_events" "$qa_log"\' EXIT'),
-  "cms-publish.yml must isolate per-branch content QA failures and roll back only failing branches"
+    cmsWorkflow.includes('trap \'rm -f "$raw_diff" "$prev_events" "$qa_log"\' EXIT') &&
+    !/grep\b[^\n]*\|\s*head\b/.test(cmsWorkflowCode),
+  "cms-publish.yml must isolate per-branch content QA failures without grep|head SIGPIPE under pipefail"
 );
 
 const { isSafeGitHubRunUrl, isProductEditorRoute, inspectProductVariantInputs } = cmsLabels;
@@ -810,7 +811,7 @@ assert.strictEqual(
   // Real-time variant QA guard: flags missing priceDelta=0 (shea-butter regression)
   const makeMockSection = (label, value) => ({
     querySelector: (sel) => {
-      if (sel.includes("header")) return { textContent: label };
+      if (sel.includes("h4") || sel.includes("header")) return { textContent: label };
       return { value };
     }
   });
@@ -864,6 +865,26 @@ assert.strictEqual(
       "#/collections/products/entries/shea-butter"
     ).includes("[ ]"),
     "inspectProductVariantInputs must flag [ ] or | characters in option names"
+  );
+
+  // Sveltia 5.1.0 renders Required badges inside <header>; title matching must still work
+  const requiredBadgeRoot = {
+    querySelectorAll: (sel) =>
+      sel.includes("data-key-path")
+        ? []
+        : [
+            {
+              querySelector: (q) =>
+                q.includes("h4") ? { textContent: "Price difference *" } : { value: "3" }
+            }
+          ]
+  };
+  assert(
+    inspectProductVariantInputs(
+      requiredBadgeRoot,
+      "#/collections/products/entries/shea-butter"
+    ).includes("$0"),
+    "inspectProductVariantInputs must strip trailing * / Required badges when reading field labels"
   );
 
   // Non-product route -> no warning

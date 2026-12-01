@@ -784,6 +784,9 @@
 
   function schedulePostSaveRefresh() {
     if (typeof window === "undefined" || !canUseGitHubApi(window)) return;
+    /* Reset any pending 10s grace timer so rapid consecutive saves measure
+       their grace window from the LAST save rather than firing mid-commit. */
+    clearAutoDispatchTimer();
     var delays = [1200, 3500, 7500];
     for (var i = 0; i < delays.length; i++) {
       var id = setTimeout(function () {
@@ -997,6 +1000,9 @@
             publishState.statusTone = "";
           }
         } else if (summary.count > 0) {
+          var isFreshSave = Boolean(
+            publishState.saveTriggered && fp && fp !== readLastAutoDispatchedFp()
+          );
           if (!publishState.saveTriggered && isBlockingFailedRun(latestCompletedRun)) {
             publishState.mode = "error";
             publishState.failedRunUrl = isSafeGitHubRunUrl(latestCompletedRun.html_url, repoSlug)
@@ -1005,7 +1011,7 @@
             publishState.statusMessage =
               "The last auto-publish stopped at a site check. Check your saved edit (e.g. a Size option with Price difference = 0), then tap Retry Publish.";
             publishState.statusTone = "error";
-          } else if (publishState.mode !== "error") {
+          } else if (publishState.mode !== "error" || isFreshSave) {
             publishState.mode = "ready";
             publishState.failedRunUrl = "";
             publishState.statusMessage = "";
@@ -1376,8 +1382,14 @@
         if (!sec || (sec.closest && sec.closest("#fulfillment-workspace, #unsaved-guard-dialog"))) {
           continue;
         }
-        var header = sec.querySelector && sec.querySelector("header, h4, label");
-        var labelText = header ? (header.textContent || "").replace(ISOLATE, "").trim() : "";
+        var titleEl =
+          sec.querySelector && (sec.querySelector("h4, label") || sec.querySelector("header"));
+        var labelText = titleEl
+          ? (titleEl.textContent || "")
+              .replace(ISOLATE, "")
+              .replace(/\s*(?:\*|Required)\s*$/i, "")
+              .trim()
+          : "";
         if (needFallbackDelta && labelText === "Price difference") {
           var numInput = sec.querySelector && sec.querySelector('input[type="number"], input');
           pushUnique(deltaInputs, seenDelta, numInput);

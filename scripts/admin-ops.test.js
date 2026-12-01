@@ -530,6 +530,20 @@ console.log("--- 4b. Live Inventory Prep, Steppers & Market Post Red-Team Checks
       post.text.includes("https://yallternativeliving.com/events.html"),
     "buildMarketSocialPost excludes past events, strips javascript: links and CR/LF, and formats valid ticket links"
   );
+
+  // Red-team RT-4: easternTodayIso uses America/New_York (so 2026-12-20T01:00Z = 8pm ET on Dec 19)
+  assert(
+    fulfillment.easternTodayIso(Date.parse("2026-12-20T01:00:00Z")) === "2026-12-19",
+    "easternTodayIso keeps Landrum SC same-day market date in America/New_York after UTC midnight"
+  );
+
+  // Red-team RT-2 & RT-3: Print Market Prep cleans up via printSheetHtml and steppers roll back on failed POST
+  const fulfillmentSrc = fs.readFileSync(path.join(ROOT, "admin/fulfillment.js"), "utf8");
+  assert(
+    fulfillmentSrc.includes("printSheetHtml(buildMarketPrepSheetHtml(") &&
+      fulfillmentSrc.includes('typeof rollbackValue === "string" && input'),
+    "admin/fulfillment.js cleans up Market Prep print sheet via printSheetHtml and rolls back failed steppers"
+  );
 }
 
 /* ============================================================================
