@@ -43,20 +43,25 @@
   var REVIEW_PROMPT_TEXT =
     "Your changes have been saved as a draft. Send the entry for review so someone can look at it and publish it?";
   var REVIEW_PROMPT_REPLACEMENT =
-    "Saved! Your changes will publish to the live site automatically within ~10 minutes, or tap 'Publish Now' to push live right away.";
+    "Saved! Your changes auto-publish after a 3-minute batching window, or tap 'Publish Now' to push live right away.";
   var USER_STORAGE_KEY = "sveltia-cms.user";
+  var AUTO_DISPATCH_FP_KEY = "yl.cms.lastAutoDispatchFp";
   var DEFAULT_REPO = "yallternative-living/yallternative-living";
   var DEFAULT_BRANCH = "main";
   var PUBLISH_WORKFLOW_FILE = "cms-publish.yml";
+  var PUBLISH_NOW_EVENT = "cms-publish-now";
+  var EDIT_SAVED_EVENT = "cms-edit-saved";
   var GITHUB_API_DEFAULT = "https://api.github.com";
   var PRODUCTION_HOSTS = ["yallternativeliving.com", "www.yallternativeliving.com"];
   var IDLE_POLL_MS = 45000;
   var ACTIVE_POLL_MS = 15000;
   var SUCCESS_BANNER_MS = 15000;
+  var AUTO_DISPATCH_DELAY_MS = 10000;
   var DISPATCH_TIMEOUT_MS = 6 * 60 * 1000;
+  var FAILED_RUN_WINDOW_MS = 24 * 60 * 60 * 1000;
 
   var TOOLTIP_BY_LABEL = {
-    Save: "Saves your edit. Changes auto-publish in ~10 min, or tap 'Publish Now' to push live right away.",
+    Save: "Saves your edit. Changes auto-publish in ~3 min (batched), or tap 'Publish Now' to push live right away.",
     "Shop & Pages": "Edit products, journal posts, markets, reviews, and site settings.",
     "Photos & Media": "Upload, browse, or remove product and page photos.",
     "Pending Publishes":
@@ -75,7 +80,6 @@
 
   var labels = {};
   var repoSlug = DEFAULT_REPO;
-  var repoBranch = DEFAULT_BRANCH;
   /* site.enableJournal from content.json. While the Journal is switched off
      (section 6 -> Switches & branding), its sidebar entry is hidden so
      the list shows only what is live; nothing is deleted -- turning the
@@ -205,6 +209,7 @@
       dismissed = true;
     }
     if (dismissed && typeof schedulePostSaveRefresh === "function") {
+      publishState.saveTriggered = true;
       schedulePostSaveRefresh();
     }
     return dismissed;
@@ -332,18 +337,61 @@
     return { count: branches.length, branches: branches };
   }
 
-  function buildDispatchRequest(apiBase, repo, branch, token) {
+  function fingerprintPendingRefs(refs) {
+    if (!Array.isArray(refs)) return "";
+    var entries = [];
+    for (var i = 0; i < refs.length; i++) {
+      var refName = refs[i] && typeof refs[i].ref === "string" ? refs[i].ref : "";
+      if (refName.indexOf("refs/heads/cms/") !== 0) continue;
+      var sha =
+        refs[i].object && typeof refs[i].object.sha === "string" ? refs[i].object.sha.trim() : "";
+      entries.push(refName.slice("refs/heads/".length) + "@" + sha);
+    }
+    if (!entries.length) return "";
+    entries.sort();
+    return entries.join("|");
+  }
+
+  function shouldAutoDispatchSave(opts) {
+    if (!opts || !opts.saveTriggered) return false;
+    if (!opts.count || opts.count <= 0) return false;
+    if (typeof opts.fingerprint !== "string" || !opts.fingerprint) return false;
+    if (opts.fingerprint === opts.lastDispatchedFp) return false;
+    if (opts.activeRun) return false;
+    if (opts.mode === "dispatching" || opts.mode === "publishing") return false;
+    return true;
+  }
+
+  function isBlockingFailedRun(run, nowMs) {
+    if (!run || run.status !== "completed") return false;
+    var conclusion = typeof run.conclusion === "string" ? run.conclusion : "";
+    if (
+      !conclusion ||
+      conclusion === "success" ||
+      conclusion === "cancelled" ||
+      conclusion === "skipped"
+    ) {
+      return false;
+    }
+    var ts = Date.parse(run.updated_at || run.created_at || "");
+    if (!Number.isFinite(ts)) return false;
+    var now = typeof nowMs === "number" && Number.isFinite(nowMs) ? nowMs : Date.now();
+    return now - ts <= FAILED_RUN_WINDOW_MS;
+  }
+
+  /**
+   * Builds a `repository_dispatch` request (`POST /repos/{owner}/{repo}/dispatches`).
+   * Unlike `workflow_dispatch` (which requires `repo` / `Actions: write`),
+   * `repository_dispatch` works with the `public_repo` OAuth scope issued by
+   * `cms-auth/sveltia-auth.js` and with fine-grained PATs having `Contents: write`,
+   * while always running `.github/workflows/cms-publish.yml` from `main`.
+   */
+  function buildDispatchRequest(apiBase, repo, token, eventType) {
     var base = String(apiBase || GITHUB_API_DEFAULT).replace(/\/+$/, "");
     var cleanRepo = repo || DEFAULT_REPO;
-    var cleanBranch = branch || DEFAULT_BRANCH;
+    var cleanEvent = eventType === EDIT_SAVED_EVENT ? EDIT_SAVED_EVENT : PUBLISH_NOW_EVENT;
     return {
-      url:
-        base +
-        "/repos/" +
-        cleanRepo +
-        "/actions/workflows/" +
-        encodeURIComponent(PUBLISH_WORKFLOW_FILE) +
-        "/dispatches",
+      url: base + "/repos/" + cleanRepo + "/dispatches",
       init: {
         method: "POST",
         headers: {
@@ -353,8 +401,7 @@
           "Content-Type": "application/json"
         },
         body: JSON.stringify({
-          ref: cleanBranch,
-          inputs: { immediate: "true" }
+          event_type: cleanEvent
         })
       }
     };
@@ -365,18 +412,18 @@
       return "Your GitHub sign-in expired. Sign in again, then tap Publish Now.";
     }
     if (status === 403) {
-      return "Your token can't trigger immediate publishes. Use 'Sign In with GitHub' (or add Actions: Read & write to your token) — otherwise edits auto-publish within ~10 min.";
+      return "Your GitHub token can't trigger publishes. Use 'Sign In with GitHub' (or ensure your token has Contents: Read & write).";
     }
     if (status === 404) {
-      return "Could not find the publish workflow on GitHub. Your edits will still auto-publish within ~10 min.";
+      return "Could not reach the publish trigger on GitHub. Your edits will still be picked up by the backup schedule.";
     }
     if (status === 422) {
-      return "GitHub could not start the publish right now. Try again in a moment, or wait ~10 min for auto-publish.";
+      return "GitHub could not start the publish right now. Try again in a moment.";
     }
     if (status === 429) {
       return "Too many publish requests at once. Wait a minute and try again.";
     }
-    return "Couldn't reach GitHub right now. Try again in a moment, or wait ~10 min for auto-publish.";
+    return "Couldn't reach GitHub right now. Try again in a moment.";
   }
 
   function resolvePublishNowViewState(hash) {
@@ -438,7 +485,6 @@
         while ((m = re.exec(text))) labels[m[1]] = m[2];
         var parsedRepo = parseRepoConfig(text);
         repoSlug = parsedRepo.repo;
-        repoBranch = parsedRepo.branch;
       })
       .catch(function () {
         /* no labels: the header keeps Sveltia's wording */
@@ -532,21 +578,69 @@
   }
 
   /* ========================================================================
-     Immediate Publish ("Publish Now") controller
+     Immediate Publish ("Publish Now") & Auto-Batch Dispatch controller
      ======================================================================== */
   var publishState = {
     mode: "idle", // "idle" | "ready" | "dispatching" | "publishing" | "success" | "error"
     pendingCount: 0,
+    pendingFingerprint: "",
+    saveTriggered: false,
     dispatchedAt: 0,
     dispatchedCount: 0,
     statusMessage: "",
     statusTone: "",
     pollTimer: null,
     successTimer: null,
+    autoDispatchTimer: null,
     postSaveTimers: [],
     inFlight: false,
     pollSeq: 0
   };
+
+  function readLastAutoDispatchedFp(storage) {
+    var store = storage;
+    if (!store) {
+      try {
+        store = typeof window !== "undefined" ? window.localStorage : null;
+      } catch (e) {
+        return "";
+      }
+    }
+    if (!store || typeof store.getItem !== "function") return "";
+    try {
+      return store.getItem(AUTO_DISPATCH_FP_KEY) || "";
+    } catch (e) {
+      return "";
+    }
+  }
+
+  function writeLastAutoDispatchedFp(fp, storage) {
+    var store = storage;
+    if (!store) {
+      try {
+        store = typeof window !== "undefined" ? window.localStorage : null;
+      } catch (e) {
+        return;
+      }
+    }
+    if (!store) return;
+    try {
+      if (fp && typeof store.setItem === "function") {
+        store.setItem(AUTO_DISPATCH_FP_KEY, fp);
+      } else if (!fp && typeof store.removeItem === "function") {
+        store.removeItem(AUTO_DISPATCH_FP_KEY);
+      }
+    } catch (e) {
+      /* Storage full or unavailable: auto-dispatch still guards in memory */
+    }
+  }
+
+  function clearAutoDispatchTimer() {
+    if (publishState.autoDispatchTimer) {
+      clearTimeout(publishState.autoDispatchTimer);
+      publishState.autoDispatchTimer = null;
+    }
+  }
 
   function clearPublishTimers() {
     if (publishState.pollTimer) {
@@ -557,6 +651,7 @@
       clearTimeout(publishState.successTimer);
       publishState.successTimer = null;
     }
+    clearAutoDispatchTimer();
     for (var i = 0; i < publishState.postSaveTimers.length; i++) {
       clearTimeout(publishState.postSaveTimers[i]);
     }
@@ -624,7 +719,7 @@
         count +
           " " +
           editWord +
-          " waiting — tap to publish to yallternativeliving.com right now instead of waiting ~10 min."
+          " waiting — tap to publish to yallternativeliving.com right now instead of waiting for auto-batch."
       );
     }
 
@@ -666,13 +761,66 @@
 
   function schedulePostSaveRefresh() {
     if (typeof window === "undefined" || !canUseGitHubApi(window)) return;
-    var delays = [900, 2800];
+    var delays = [1200, 3500, 7500];
     for (var i = 0; i < delays.length; i++) {
       var id = setTimeout(function () {
         refreshPublishStatus();
       }, delays[i]);
       publishState.postSaveTimers.push(id);
     }
+  }
+
+  function triggerAutoBatchDispatch(keepalive) {
+    clearAutoDispatchTimer();
+    if (typeof window === "undefined" || !canUseGitHubApi(window)) return Promise.resolve(false);
+    var token = readSveltiaToken();
+    if (!token) return Promise.resolve(false);
+    var fp = publishState.pendingFingerprint;
+    if (
+      !shouldAutoDispatchSave({
+        saveTriggered: publishState.saveTriggered,
+        count: publishState.pendingCount,
+        fingerprint: fp,
+        lastDispatchedFp: readLastAutoDispatchedFp(),
+        activeRun: false,
+        mode: publishState.mode
+      })
+    ) {
+      return Promise.resolve(false);
+    }
+    writeLastAutoDispatchedFp(fp);
+    publishState.saveTriggered = false;
+    var req = buildDispatchRequest(resolveGitHubApiBase(window), repoSlug, token, EDIT_SAVED_EVENT);
+    if (keepalive) {
+      req.init.keepalive = true;
+    }
+    return fetch(req.url, req.init)
+      .then(function (res) {
+        if (res.ok || res.status === 204) {
+          publishState.mode = "publishing";
+          publishState.dispatchedAt = Date.now();
+          publishState.dispatchedCount = publishState.pendingCount;
+          publishState.statusMessage = "Auto-publishing saved edits after a 3-min batching window…";
+          publishState.statusTone = "";
+          renderPublishControl();
+          scheduleNextPublishPoll();
+          return true;
+        }
+        return false;
+      })
+      .catch(function () {
+        /* Network blip: allow a future save/poll to try again */
+        writeLastAutoDispatchedFp("");
+        return false;
+      });
+  }
+
+  function scheduleAutoBatchDispatch() {
+    if (publishState.autoDispatchTimer) return;
+    publishState.autoDispatchTimer = setTimeout(function () {
+      publishState.autoDispatchTimer = null;
+      triggerAutoBatchDispatch(false);
+    }, AUTO_DISPATCH_DELAY_MS);
   }
 
   function githubGetJson(url, token) {
@@ -704,6 +852,8 @@
       clearPublishTimers();
       publishState.mode = "idle";
       publishState.pendingCount = 0;
+      publishState.pendingFingerprint = "";
+      publishState.saveTriggered = false;
       publishState.statusMessage = "";
       publishState.statusTone = "";
       renderPublishControl();
@@ -732,12 +882,21 @@
           if (refsRes.status === 401) {
             publishState.mode = "idle";
             publishState.pendingCount = 0;
+            publishState.pendingFingerprint = "";
             renderPublishControl();
           }
           return;
         }
         var summary = summarizePendingRefs(refsRes.data);
+        var fp = fingerprintPendingRefs(refsRes.data);
         publishState.pendingCount = summary.count;
+        publishState.pendingFingerprint = fp;
+
+        if (summary.count === 0) {
+          clearAutoDispatchTimer();
+          publishState.saveTriggered = false;
+          writeLastAutoDispatchedFp("");
+        }
 
         var runs =
           runsRes.ok && runsRes.data && Array.isArray(runsRes.data.workflow_runs)
@@ -745,11 +904,15 @@
             : [];
         var activeRun = null;
         var recentFinishedRun = null;
+        var latestCompletedRun = null;
         for (var i = 0; i < runs.length; i++) {
           var run = runs[i];
           if (!run) continue;
           if (!activeRun && isActiveRunStatus(run.status)) {
             activeRun = run;
+          }
+          if (!latestCompletedRun && run.status === "completed") {
+            latestCompletedRun = run;
           }
           if (
             !recentFinishedRun &&
@@ -762,6 +925,7 @@
         }
 
         if (activeRun && (summary.count > 0 || publishState.mode === "publishing")) {
+          clearAutoDispatchTimer();
           publishState.mode = "publishing";
           publishState.statusMessage =
             "Running site checks and publishing all pending edits in one batch…";
@@ -792,7 +956,7 @@
             publishState.mode = "error";
             publishState.dispatchedAt = 0;
             publishState.statusMessage =
-              "Automated site check stopped this publish. Review the edit or tap Retry Publish.";
+              "Automated site check stopped this publish. Check saved fields (e.g. a Size option with Price difference = 0), then tap Retry Publish.";
             publishState.statusTone = "error";
           } else if (
             publishState.dispatchedAt > 0 &&
@@ -804,10 +968,27 @@
             publishState.statusTone = "";
           }
         } else if (summary.count > 0) {
-          if (publishState.mode !== "error") {
+          if (!publishState.saveTriggered && isBlockingFailedRun(latestCompletedRun)) {
+            publishState.mode = "error";
+            publishState.statusMessage =
+              "The last auto-publish stopped at a site check. Check your saved edit (e.g. a Size option with Price difference = 0), then tap Retry Publish.";
+            publishState.statusTone = "error";
+          } else if (publishState.mode !== "error") {
             publishState.mode = "ready";
             publishState.statusMessage = "";
             publishState.statusTone = "";
+          }
+          if (
+            shouldAutoDispatchSave({
+              saveTriggered: publishState.saveTriggered,
+              count: summary.count,
+              fingerprint: fp,
+              lastDispatchedFp: readLastAutoDispatchedFp(),
+              activeRun: Boolean(activeRun),
+              mode: publishState.mode
+            })
+          ) {
+            scheduleAutoBatchDispatch();
           }
         } else if (publishState.mode !== "success") {
           publishState.mode = "idle";
@@ -839,13 +1020,24 @@
       return Promise.resolve(false);
     }
 
+    clearAutoDispatchTimer();
+    publishState.saveTriggered = false;
+    if (publishState.pendingFingerprint) {
+      writeLastAutoDispatchedFp(publishState.pendingFingerprint);
+    }
+
     publishState.mode = "dispatching";
     publishState.dispatchedCount = publishState.pendingCount;
     publishState.statusMessage = "Triggering immediate publish…";
     publishState.statusTone = "";
     renderPublishControl();
 
-    var req = buildDispatchRequest(resolveGitHubApiBase(window), repoSlug, repoBranch, token);
+    var req = buildDispatchRequest(
+      resolveGitHubApiBase(window),
+      repoSlug,
+      token,
+      PUBLISH_NOW_EVENT
+    );
     return fetch(req.url, req.init)
       .then(function (res) {
         if (res.ok || res.status === 204) {
@@ -880,6 +1072,34 @@
     btn.addEventListener("click", function () {
       triggerImmediatePublish();
     });
+    document.addEventListener("click", function (ev) {
+      var target = ev.target;
+      var clicked =
+        target && typeof target.closest === "function" ? target.closest("button") : null;
+      if (!clicked || clicked.disabled) return;
+      if (clicked.id === "unsaved-guard-save") {
+        publishState.saveTriggered = true;
+        schedulePostSaveRefresh();
+        return;
+      }
+      if (clicked.id === "publish-now-btn") return;
+      if (clicked.closest && clicked.closest("#unsaved-guard-dialog, #fulfillment-workspace")) {
+        return;
+      }
+      var text = (clicked.textContent || "").replace(ISOLATE, "").trim();
+      if (text === "Save" && isEntryEditorRoute()) {
+        publishState.saveTriggered = true;
+        schedulePostSaveRefresh();
+      }
+    });
+    document.addEventListener("keydown", function (ev) {
+      if ((ev.metaKey || ev.ctrlKey) && !ev.altKey && String(ev.key || "").toLowerCase() === "s") {
+        if (isEntryEditorRoute()) {
+          publishState.saveTriggered = true;
+          schedulePostSaveRefresh();
+        }
+      }
+    });
     window.addEventListener("storage", function (ev) {
       if (!ev || ev.key === USER_STORAGE_KEY || ev.key === null) {
         refreshPublishStatus();
@@ -892,8 +1112,17 @@
       }
     });
     document.addEventListener("visibilitychange", function () {
-      if (document.visibilityState === "visible") {
+      if (document.visibilityState === "hidden") {
+        if (publishState.autoDispatchTimer) {
+          triggerAutoBatchDispatch(true);
+        }
+      } else if (document.visibilityState === "visible") {
         refreshPublishStatus();
+      }
+    });
+    window.addEventListener("pagehide", function () {
+      if (publishState.autoDispatchTimer) {
+        triggerAutoBatchDispatch(true);
       }
     });
     refreshPublishStatus();
@@ -1147,8 +1376,13 @@
       resolveGitHubApiBase: resolveGitHubApiBase,
       readSveltiaToken: readSveltiaToken,
       summarizePendingRefs: summarizePendingRefs,
+      fingerprintPendingRefs: fingerprintPendingRefs,
+      shouldAutoDispatchSave: shouldAutoDispatchSave,
+      isBlockingFailedRun: isBlockingFailedRun,
       buildDispatchRequest: buildDispatchRequest,
       classifyPublishError: classifyPublishError,
+      PUBLISH_NOW_EVENT: PUBLISH_NOW_EVENT,
+      EDIT_SAVED_EVENT: EDIT_SAVED_EVENT,
       GROUP_LABEL: GROUP_LABEL,
       REVIEW_PROMPT_TEXT: REVIEW_PROMPT_TEXT,
       REVIEW_PROMPT_REPLACEMENT: REVIEW_PROMPT_REPLACEMENT,

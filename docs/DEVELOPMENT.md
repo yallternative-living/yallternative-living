@@ -1469,12 +1469,13 @@ current docs at that time.
      Developer settings → Personal access tokens → Fine-grained tokens →
      Generate new token**, set **Resource owner** to `yallternative-living`,
      scope it to **only this repository** with **Repository permissions →
-     Contents: Read and write**, **Pull requests: Read and write**, and
-     **Actions: Read and write** (Contents + Pull requests are required
-     because `publish_mode: editorial_workflow` commits to a `cms/*` branch
-     and opens a PR — without Pull requests write, GitHub returns `Resource
-     not accessible by personal access token`; Actions write lets the
-     **Publish Now** button trigger `cms-publish.yml` immediately),
+     Contents: Read and write** and **Pull requests: Read and write**
+     (Contents + Pull requests are required because `publish_mode:
+     editorial_workflow` commits to a `cms/*` branch and can open a PR —
+     without Pull requests write, GitHub returns `Resource not accessible
+     by personal access token`; `Contents: Read and write` also lets
+     `/admin` fire `repository_dispatch` for both the **Publish Now**
+     button and immediate auto-batching of `cms-publish.yml`),
      pick an expiration, and **Generate token**. Then on the `/admin`
      login screen click **Sign in with Token** and paste it. Sveltia stores
      the token in that browser's local storage and reuses it. Downsides:

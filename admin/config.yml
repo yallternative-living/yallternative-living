@@ -326,7 +326,7 @@ collections:
             label: Options
             widget: list
             label_singular: Option
-            summary: "{{fields.label}} ({{fields.priceDelta}})"
+            summary: "{{fields.label}} (price diff: ${{fields.priceDelta}})"
             hint: >-
               One option must have a price difference of 0 — that's the
               base price above. For the others, enter how much more or
@@ -341,8 +341,9 @@ collections:
                   label: "Price difference",
                   widget: number,
                   value_type: float,
+                  before_input: "$",
                   default: 0,
-                  hint: "0 = same as the base price; use a negative number to charge less."
+                  hint: "Price change vs base price (not stock count). One option must be 0; use a negative number to charge less."
                 }
               - {
                   name: soldOut,

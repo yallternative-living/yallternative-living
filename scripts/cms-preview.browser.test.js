@@ -69,9 +69,9 @@ const mockRestockSummary = [
 ];
 
 let mockPendingRefs = [
-  { ref: "refs/heads/cms/products/beard-salve" },
-  { ref: "refs/heads/cms/products/shea-butter" },
-  { ref: "refs/heads/cms/products/sleep-salve" }
+  { ref: "refs/heads/cms/products/beard-salve", object: { sha: "1111111" } },
+  { ref: "refs/heads/cms/products/shea-butter", object: { sha: "2222222" } },
+  { ref: "refs/heads/cms/products/sleep-salve", object: { sha: "3333333" } }
 ];
 let mockWorkflowRuns = [];
 
@@ -236,7 +236,7 @@ function startServer() {
       }
       if (
         ctx.pathname ===
-          "/mock-github/repos/yallternative-living/yallternative-living/actions/workflows/cms-publish.yml/dispatches" &&
+          "/mock-github/repos/yallternative-living/yallternative-living/dispatches" &&
         req.method === "POST"
       ) {
         let raw = "";
@@ -378,7 +378,8 @@ async function run() {
       { timeout: 5000 }
     );
 
-    // 3b. Publish Now button appears with pending count 3, dispatches immediate workflow, and hides in editor
+    // 3b. Publish Now button appears with pending count 3, does NOT auto-dispatch on load,
+    // dispatches repository_dispatch cms-publish-now on click, and hides in editor
     await page.waitForFunction(
       () => {
         const wrap = document.getElementById("publish-now-control");
@@ -387,6 +388,11 @@ async function run() {
       },
       { timeout: 5000 }
     );
+    if (apiLog.githubDispatchCalls.length !== 0) {
+      throw new Error(
+        `Initial load with existing cms/* branches must not auto-dispatch, got: ${JSON.stringify(apiLog.githubDispatchCalls)}`
+      );
+    }
     await page.click("#publish-now-btn");
     await page.waitForFunction(
       () => {
@@ -398,8 +404,7 @@ async function run() {
     if (
       apiLog.githubDispatchCalls.length !== 1 ||
       apiLog.githubDispatchCalls[0].auth !== "Bearer gho_test_valid_token" ||
-      apiLog.githubDispatchCalls[0].body.ref !== "main" ||
-      apiLog.githubDispatchCalls[0].body.inputs?.immediate !== "true"
+      apiLog.githubDispatchCalls[0].body.event_type !== "cms-publish-now"
     ) {
       throw new Error(
         `Unexpected Publish Now dispatch payload: ${JSON.stringify(apiLog.githubDispatchCalls)}`

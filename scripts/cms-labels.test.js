@@ -486,9 +486,14 @@ const {
   resolveGitHubApiBase,
   readSveltiaToken,
   summarizePendingRefs,
+  fingerprintPendingRefs,
+  shouldAutoDispatchSave,
+  isBlockingFailedRun,
   buildDispatchRequest,
   classifyPublishError,
-  resolvePublishNowViewState
+  resolvePublishNowViewState,
+  PUBLISH_NOW_EVENT,
+  EDIT_SAVED_EVENT
 } = cmsLabels;
 
 assert.deepStrictEqual(
@@ -583,16 +588,105 @@ assert.deepStrictEqual(
   "summarizePendingRefs must count only refs/heads/cms/* branches"
 );
 
+assert.strictEqual(
+  fingerprintPendingRefs([
+    { ref: "refs/heads/cms/products/sleep-salve", object: { sha: "bbb222" } },
+    { ref: "refs/heads/main", object: { sha: "000000" } },
+    { ref: "refs/heads/cms/products/beard-salve", object: { sha: "aaa111" } }
+  ]),
+  "cms/products/beard-salve@aaa111|cms/products/sleep-salve@bbb222",
+  "fingerprintPendingRefs must sort cms/* refs with their commit SHAs deterministically"
+);
+assert.strictEqual(
+  fingerprintPendingRefs([{ ref: "refs/heads/main", object: { sha: "000000" } }]),
+  "",
+  "fingerprintPendingRefs must return empty string when no cms/* branches exist"
+);
+
+assert.strictEqual(
+  shouldAutoDispatchSave({
+    saveTriggered: true,
+    count: 1,
+    fingerprint: "cms/products/sleep-salve@aaa",
+    lastDispatchedFp: "",
+    activeRun: false,
+    mode: "ready"
+  }),
+  true,
+  "shouldAutoDispatchSave must allow auto-dispatch once after a save produces a new fingerprint"
+);
+assert.strictEqual(
+  shouldAutoDispatchSave({
+    saveTriggered: false,
+    count: 2,
+    fingerprint: "cms/products/sleep-salve@aaa",
+    lastDispatchedFp: "",
+    activeRun: false,
+    mode: "ready"
+  }),
+  false,
+  "shouldAutoDispatchSave must NOT fire on initial page load without a save"
+);
+assert.strictEqual(
+  shouldAutoDispatchSave({
+    saveTriggered: true,
+    count: 1,
+    fingerprint: "cms/products/shea-butter@bad",
+    lastDispatchedFp: "cms/products/shea-butter@bad",
+    activeRun: false,
+    mode: "ready"
+  }),
+  false,
+  "shouldAutoDispatchSave must be loop-proof: never re-dispatch the same pending SHA fingerprint"
+);
+assert.strictEqual(
+  shouldAutoDispatchSave({
+    saveTriggered: true,
+    count: 1,
+    fingerprint: "cms/products/sleep-salve@bbb",
+    lastDispatchedFp: "cms/products/sleep-salve@aaa",
+    activeRun: true,
+    mode: "ready"
+  }),
+  false,
+  "shouldAutoDispatchSave must wait while a cms-publish workflow run is already active"
+);
+
+const fixedNow = Date.parse("2026-12-01T20:00:00Z");
+assert.strictEqual(
+  isBlockingFailedRun(
+    { status: "completed", conclusion: "failure", updated_at: "2026-12-01T19:30:00Z" },
+    fixedNow
+  ),
+  true,
+  "isBlockingFailedRun must flag a recent failed cms-publish run"
+);
+assert.strictEqual(
+  isBlockingFailedRun(
+    { status: "completed", conclusion: "success", updated_at: "2026-12-01T19:30:00Z" },
+    fixedNow
+  ),
+  false,
+  "isBlockingFailedRun must ignore successful runs"
+);
+assert.strictEqual(
+  isBlockingFailedRun(
+    { status: "completed", conclusion: "failure", updated_at: "2026-11-29T19:30:00Z" },
+    fixedNow
+  ),
+  false,
+  "isBlockingFailedRun must ignore stale failures older than 24h"
+);
+
 const dispatchReq = buildDispatchRequest(
   "https://api.github.com",
   "yallternative-living/yallternative-living",
-  "main",
   "gho_tok"
 );
 assert.strictEqual(
   dispatchReq.url,
-  "https://api.github.com/repos/yallternative-living/yallternative-living/actions/workflows/cms-publish.yml/dispatches",
-  "buildDispatchRequest must target cms-publish.yml workflow_dispatch"
+  "https://api.github.com/repos/yallternative-living/yallternative-living/dispatches",
+  "buildDispatchRequest must target repository_dispatch so public_repo OAuth tokens work"
 );
 assert.strictEqual(dispatchReq.init.method, "POST", "Dispatch request must use POST");
 assert.strictEqual(
@@ -602,8 +696,64 @@ assert.strictEqual(
 );
 assert.deepStrictEqual(
   JSON.parse(dispatchReq.init.body),
-  { ref: "main", inputs: { immediate: "true" } },
-  "Dispatch payload must request immediate publish on main"
+  { event_type: PUBLISH_NOW_EVENT },
+  "Default dispatch payload must request immediate cms-publish-now event"
+);
+
+const autoDispatchReq = buildDispatchRequest(
+  "https://api.github.com",
+  "yallternative-living/yallternative-living",
+  "gho_tok",
+  EDIT_SAVED_EVENT
+);
+assert.deepStrictEqual(
+  JSON.parse(autoDispatchReq.init.body),
+  { event_type: EDIT_SAVED_EVENT },
+  "Auto-dispatch payload must request debounced cms-edit-saved event"
+);
+
+const coercedDispatchReq = buildDispatchRequest(
+  "https://api.github.com",
+  "yallternative-living/yallternative-living",
+  "gho_tok",
+  "arbitrary-injected-event"
+);
+assert.deepStrictEqual(
+  JSON.parse(coercedDispatchReq.init.body),
+  { event_type: PUBLISH_NOW_EVENT },
+  "buildDispatchRequest must allow-list event_type values"
+);
+
+// Verify .github/workflows/cms-publish.yml preserves branch-replay security with repository_dispatch
+const cmsWorkflow = fs.readFileSync(
+  path.join(__dirname, "..", ".github", "workflows", "cms-publish.yml"),
+  "utf8"
+);
+assert(
+  cmsWorkflow.includes("repository_dispatch:") &&
+    cmsWorkflow.includes("- cms-edit-saved") &&
+    cmsWorkflow.includes("- cms-publish-now"),
+  "cms-publish.yml must listen for cms-edit-saved and cms-publish-now repository_dispatch events"
+);
+assert(
+  !/^\s*push:\s*$/m.test(cmsWorkflow),
+  "cms-publish.yml must NOT trigger on push (would re-open branch-replay bypass)"
+);
+const cmsWorkflowCode = cmsWorkflow
+  .split("\n")
+  .filter((line) => !/^\s*#/.test(line))
+  .join("\n");
+assert(
+  !cmsWorkflowCode.includes("client_payload"),
+  "cms-publish.yml must never interpolate untrusted repository_dispatch client_payload"
+);
+assert(
+  cmsWorkflow.includes("ref: main") && cmsWorkflow.includes("persist-credentials: false"),
+  "cms-publish.yml must check out ref: main with persist-credentials: false"
+);
+assert(
+  cmsWorkflow.includes("github.event.action == 'cms-publish-now'"),
+  "cms-publish.yml debounce skip must only match cms-publish-now (keeping debounce for cms-edit-saved)"
 );
 
 assert(
@@ -611,8 +761,9 @@ assert(
   "401 error message must instruct owner to sign in again"
 );
 assert(
-  classifyPublishError(403).includes("Sign In with GitHub"),
-  "403 error message must point fine-grained PAT users to Sign In with GitHub or Actions permission"
+  classifyPublishError(403).includes("Sign In with GitHub") &&
+    classifyPublishError(403).includes("Contents: Read & write"),
+  "403 error message must point users to Sign In with GitHub or Contents: Read & write"
 );
 
 assert.strictEqual(

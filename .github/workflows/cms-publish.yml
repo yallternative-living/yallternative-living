@@ -49,17 +49,32 @@ name: CMS Auto-Publisher
 #
 # LIMITS OF THE GATE: it only matters while `main` has a ruleset blocking direct
 # pushes (otherwise a token that can push `cms/*` can push `main`). Triggering on
-# `schedule` + `workflow_dispatch` (instead of `on: push: branches: ['cms/**']`)
-# ensures GitHub ALWAYS executes THIS workflow definition from `main`, closing the
-# branch-replay hole where an attacker could cut a `cms/*` branch from an older
-# ungated commit to bypass the content allow-list. For complete defense-in-depth,
-# pair with a ruleset on `main` and a GitHub App token scoped to a `main`-only
-# environment.
+# `repository_dispatch` + `schedule` + `workflow_dispatch` (instead of
+# `on: push: branches: ['cms/**']`) ensures GitHub ALWAYS executes THIS workflow
+# definition from `main`, closing the branch-replay hole where an attacker could
+# cut a `cms/*` branch from an older ungated commit to bypass the content
+# allow-list. `repository_dispatch` also works with the `public_repo` OAuth scope
+# (and fine-grained PATs with `Contents: write`) on this public repo without
+# requiring `repo` or `Actions: write`, and never reads `client_payload`. For
+# complete defense-in-depth, pair with a ruleset on `main` and a GitHub App token
+# scoped to a `main`-only environment.
 
 on:
+  repository_dispatch:
+    # Primary trigger fired by /admin/cms-labels.js using the owner's existing
+    # `public_repo` OAuth token (`POST /repos/{owner}/{repo}/dispatches`).
+    # GitHub always runs `repository_dispatch` from the default branch (`main`).
+    #   - cms-edit-saved:  auto-dispatched once per new cms/* SHA after Save;
+    #                      keeps the 3-minute debounce window so consecutive saves
+    #                      batch into 1 Netlify production build.
+    #   - cms-publish-now: dispatched by the "Publish Now" button; skips debounce.
+    types:
+      - cms-edit-saved
+      - cms-publish-now
   schedule:
-    # Poll every 10 minutes from `main` (never executes untrusted branch YAML).
-    # When no `cms/*` branches exist, the fast pre-check exits in ~3 seconds.
+    # Fallback sweep from `main` in case a browser tab closes before dispatching.
+    # GitHub throttles frequent crons during peak load (sometimes hours), so
+    # repository_dispatch is the primary trigger and this is the safety net.
     - cron: '*/10 * * * *'
   workflow_dispatch:
     inputs:
@@ -111,7 +126,10 @@ jobs:
           fi
 
       - name: Debounce Window (Batching Consecutive Saves)
-        if: steps.check-pending.outputs.pending == 'true' && !inputs.immediate
+        if: >-
+          steps.check-pending.outputs.pending == 'true' &&
+          !inputs.immediate &&
+          !(github.event_name == 'repository_dispatch' && github.event.action == 'cms-publish-now')
         run: |
           set -euo pipefail
           echo "CMS edit detected from Sveltia (/admin)."
