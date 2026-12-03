@@ -2227,7 +2227,6 @@ async function testShipNotice() {
       webhookRequest(
         shipped(
           "evt_ship_4",
-          // eslint-disable-next-line no-script-url
           { fulfillment_status: "shipped", tracking_url: "javascript:alert(1)" },
           "pi_test_xss"
         )

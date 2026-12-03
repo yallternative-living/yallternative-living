@@ -517,7 +517,6 @@ async function testSeriousFlag() {
   // Each serious outcome sets the flag on its own.
   for (const outcome of mod.SERIOUS_OUTCOMES) {
     const env = await makeEnv();
-    // eslint-disable-next-line no-await-in-loop
     await withResend(async (calls) => {
       const res = await worker.fetch(postJson({ ...BASE_REPORT, outcomes: [outcome] }), env, noCtx);
       const body = await res.json();
@@ -827,9 +826,7 @@ async function testLogsCarryNoPii() {
   ];
 
   for (const [label, build] of scenarios) {
-    // eslint-disable-next-line no-await-in-loop
     const { env, options } = await build();
-    // eslint-disable-next-line no-await-in-loop
     const logs = await withResend(
       async () => (await captureLogs(() => worker.fetch(postJson(BASE_REPORT), env, noCtx))).logs,
       options

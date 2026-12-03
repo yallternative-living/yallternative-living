@@ -204,7 +204,6 @@
     if (typeof document === "undefined" || !document.createElement) {
       /* Node: require it straight in. */
       try {
-        // eslint-disable-next-line global-require
         var doc = require("./locales/" + code + ".js");
         if (doc && doc.phrases) {
           nodeRegistry[code] = doc;
@@ -293,7 +292,6 @@
     if (typeof window !== "undefined" && window.YL_BRAND_GLOSSARY) return window.YL_BRAND_GLOSSARY;
     if (typeof global !== "undefined" && global.YL_BRAND_GLOSSARY) return global.YL_BRAND_GLOSSARY;
     try {
-      // eslint-disable-next-line global-require
       var data = require("./locales-data.js");
       return data.BRAND_GLOSSARY || data.YL_BRAND_GLOSSARY || {};
     } catch {

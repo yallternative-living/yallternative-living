@@ -586,8 +586,7 @@ sessions and handle gift cards), but full step-by-step instructions are in
    **Settings → Business settings → Public details** for the name/email
    customers see.
 
-**D. Growth features (optional, but worth doing, see
-`website-gap-analysis.md`)**
+**D. Growth features (optional, but worth doing)**
 
 7. **First-order discount code**, Stripe supports Coupons + Promotion
    Codes directly (the same mechanism the gift-card system uses
