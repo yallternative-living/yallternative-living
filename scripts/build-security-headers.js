@@ -92,10 +92,12 @@ var API_PROXY_TO = CHECKOUT_WORKER_URL + "/:splat";
    404 on its own. See docs/STATE-LAYER.md for the route each one became. */
 var BASELINE_PATH = path.join(__dirname, "inline-script-hashes.json");
 
-/* Paths that must never be served: this repository is the publish root
-   (`publish = "."`), so without these every build script, audit document,
-   Worker source and lockfile in the tree is a public URL on the live
-   domain. Netlify matches redirects in order and the checkout proxy is
+/* Paths that must never be served. The FIRST line of defence is that they
+   are not in the publish directory at all (scripts/prepare-publish.js builds
+   dist/ from what the site serves); these rules are the second, and on
+   their own they were not enough: they match the path as typed, Netlify
+   resolves files case-insensitively, and `/Workers/checkout.js` answered
+   200 while `/workers/checkout.js` was a 404 (live audit 2026-12-09). Netlify matches redirects in order and the checkout proxy is
    emitted after these, which is fine -- none of these patterns match
    /api/checkout. /admin/* is deliberately absent: the CMS is served. */
 var BLOCKED_PATHS = [
@@ -659,7 +661,13 @@ function run() {
     "# drift out of sync with _headers again. Edit the csp/otherHeaders\n" +
     "# arrays in that script instead, then re-run it.\n\n" +
     "[build]\n" +
-    '  publish = "."\n' +
+    // NOT ".": the repository used to be the publish directory, with the
+    // source, docs and Worker held back only by the redirect rules further
+    // down, and Netlify served `/Workers/checkout.js` and `/AGENTS.MD` past
+    // them (it resolves files case-insensitively; the rules match as typed).
+    // scripts/prepare-publish.js, the last build step, copies what the site
+    // serves into dist/ and nothing else.
+    '  publish = "dist"\n' +
     // The unshallow in front is what lets sitemap.xml carry real per-page
     // <lastmod> dates. build-site-data.js asks `git log` when each page's
     // sources last changed, and git does not fail on a shallow clone -- it
@@ -691,11 +699,12 @@ function run() {
     // No quotes in the command: the values cannot contain spaces, so nothing
     // here needs TOML escaping that a later edit could get wrong.
     //
-    // minify-assets.js is LAST, and it is the one step whose output is never
-    // committed. The repository is the deploy artifact (publish = "."), so
-    // the committed assets/js and assets/css stay readable source that every
-    // test runs against; the minified bytes exist only in Netlify's publish
-    // directory. It runs after build-site-data.js because that regenerates
+    // minify-assets.js is the last step that changes a file, and the one
+    // whose output is never committed: the committed assets/js and assets/css
+    // stay readable source that every test runs against, and the minified
+    // bytes exist only on Netlify's build machine. prepare-publish.js then
+    // copies the built tree, minus everything that is not the site, into the
+    // publish directory. It runs after build-site-data.js because that regenerates
     // the *-data.js files it shrinks, and after build-security-headers.js
     // so the headers are written from the source tree the tests know. It
     // never touches sw.js (the live-site deploy check greps its CACHE_NAME
@@ -704,7 +713,7 @@ function run() {
     // stay valid. scripts/minified-build.browser.test.js drives the site
     // from a minified copy of the tree so a breaking minifier upgrade fails
     // CI rather than the next deploy.
-    '  command = "git fetch --unshallow 2>/dev/null || true; echo sitemap-git-shallow=$(git rev-parse --is-shallow-repository 2>/dev/null || echo unknown); node scripts/optimize-images.js && node scripts/generate-maskable-icons.js && node scripts/generate-og-cards.js && node scripts/build-site-data.js && node scripts/build-security-headers.js && node scripts/minify-assets.js"\n' +
+    '  command = "git fetch --unshallow 2>/dev/null || true; echo sitemap-git-shallow=$(git rev-parse --is-shallow-repository 2>/dev/null || echo unknown); node scripts/optimize-images.js && node scripts/generate-maskable-icons.js && node scripts/generate-og-cards.js && node scripts/build-site-data.js && node scripts/build-security-headers.js && node scripts/minify-assets.js && node scripts/prepare-publish.js"\n' +
     // Netlify meters this site in credits -- every build spends them -- and
     // this account's allowance ran out on 2026-09-04; the site could not
     // deploy at all until more were bought. A large share of the commits
@@ -919,17 +928,18 @@ function run() {
         );
       })
       .join("") +
-    // Netlify publishes this whole repository, so without these every build
-    // script, audit document, Worker source and lockfile in the tree is a live
-    // URL on the real domain (audit: Medium, SEO/content -- 1.5 MB of scripts/
-    // alone). Netlify applies the first MATCHING rule, and none of these
+    // Belt to prepare-publish.js's braces: none of these paths is in the
+    // publish directory any more, and these rules keep answering 404 for them
+    // if that ever regresses (audit: Medium, SEO/content -- 1.5 MB of scripts/
+    // alone was once a live URL on the real domain). Netlify applies the first MATCHING rule, and none of these
     // patterns overlap /api/*, so they block just as well after it as before
     // it. /admin/* is deliberately absent: the CMS has to keep being served.
     // /netlify/* still blocks the (now empty) source directory; the retired
     // function URLs under /.netlify/functions/ simply 404 (Netlify reserves
     // that prefix, so no rule can be written for it).
-    "# Source, docs and tooling are in the publish root but must never be\n" +
-    "# served. /admin/ is deliberately not in this list -- the CMS is served.\n" +
+    "# Source, docs and tooling are never copied into the publish directory\n" +
+    "# (scripts/prepare-publish.js); these rules are the second layer.\n" +
+    "# /admin/ is deliberately not in this list -- the CMS is served.\n" +
     BLOCKED_PATHS.map(function (blockedPath) {
       return (
         "[[redirects]]\n" +

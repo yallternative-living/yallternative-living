@@ -51,7 +51,7 @@ Node-only. The naming is the contract the runners glob on, and it is why the CI
   - `scripts/minified-build.browser.test.js` (ephemeral port): the only suite
     that runs the bytes Netlify actually serves. The build command's last
     step, `scripts/minify-assets.js`, minifies `assets/js`, `assets/js/locales`
-    and `assets/css` in place inside the publish directory and nothing it
+    and `assets/css` in place in Netlify's checkout and nothing it
     writes is committed, so every other suite exercises the readable source.
     This one copies the tree to a scratch directory, runs the real minifier
     there (`--root`), pins its contract (every owned file smaller and carrying

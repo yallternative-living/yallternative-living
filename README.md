@@ -49,12 +49,12 @@ Here is a quick checklist of the external accounts you'll need to set up for lau
 
 - **Architecture**: 100% static HTML/CSS/JS frontend with zero runtime framework dependencies. Fast, mobile-first, and offline-capable via `sw.js`.
 - **Checkout & Cart**: On-site drawer cart (`assets/js/cart.js`) backed by server-side Cloudflare Workers (`workers/checkout.js`) for price-tampering security.
-- **Build-time minification, readable source**: the repository is the deploy
-  artifact (Netlify publishes `.`), and what is committed is prettier-formatted
-  source -- `main.js` alone is 483 KB. The last step of the Netlify build
-  command, `node scripts/minify-assets.js` (`npm run minify`), minifies
+- **Build-time minification, readable source**: what is committed is
+  prettier-formatted source -- `main.js` alone is 483 KB. A step of the Netlify
+  build command, `node scripts/minify-assets.js` (`npm run minify`), minifies
   `assets/js/*.js`, `assets/js/locales/*.js` and `assets/css/*.css` in place
-  with esbuild inside the publish directory: roughly half the bytes over the
+  with esbuild in Netlify's checkout, before `scripts/prepare-publish.js` copies
+  the servable files into `dist/`, the published directory: roughly half the bytes over the
   wire on every page (the home page's JS+CSS goes from 284 KB to 139 KB
   gzipped), and none of it is ever committed. File names do not change, so
   `sw.js`'s precache list and every `?v=2.0` reference stay valid; `sw.js`

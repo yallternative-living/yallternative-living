@@ -2,12 +2,15 @@
 # no trailing slash: a symlink named node_modules must be ignored too
 node_modules
 
-# Secrets. Netlify publishes the whole repository (publish = "."), so a
-# committed .env would be downloadable from the live domain. docs/DEVELOPMENT.md
-# has always claimed these were ignored; until now they were not.
+# Secrets. scripts/prepare-publish.js keeps every dot-file out of the publish
+# directory, but a committed .env is still a secret in git history.
 .env
 .env.*
 !.env.example
+
+# The publish directory scripts/prepare-publish.js builds on Netlify. Never
+# committed: it is a copy of what the site serves.
+/dist/
 
 # Deploy-tool local state
 .vercel/
