@@ -900,7 +900,17 @@ async function runAdversarialStressSuite() {
           await page.goto(`http://127.0.0.1:${PORT}/journal.html#post-magnesium-salve-benefits`, {
             waitUntil: "domcontentloaded"
           });
-          await sleep(500);
+          /* main.js redirects this legacy address to the static post page.
+             A fixed sleep raced that navigation on CI WebKit ("Execution
+             context was destroyed"), so wait for the redirect to land and
+             the card to exist before evaluating anything. Both waits throw
+             on timeout, which the catch below reports as a failure. */
+          await page.waitForURL("**/journal/magnesium-salve-benefits.html", { timeout: 10000 });
+          await page.waitForLoadState("load");
+          await page.waitForSelector(".journal-featured-card .yl-add-item", {
+            state: "attached",
+            timeout: 10000
+          });
 
           const cardRendered = await page.evaluate(() => {
             const card = document.querySelector(".journal-featured-card");
