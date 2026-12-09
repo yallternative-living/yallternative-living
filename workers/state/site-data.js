@@ -20,6 +20,7 @@
  */
 
 import { easternToday, ticketEntriesOf } from "./tickets.js";
+import { fetchSiteFile } from "./site-fetch.js";
 
 /** Used when content.json is unreachable or has no value. Matches cart.js. */
 export const DEFAULT_POINTS_PER_DOLLAR = 1;
@@ -31,7 +32,7 @@ async function loadSiteJson(env, ctx, pathname) {
   const cacheKey = typeof Request === "function" ? new Request(url) : url;
   let res = cache ? await cache.match(cacheKey) : null;
   if (!res) {
-    res = await fetch(url, { cf: { cacheTtl: 300, cacheEverything: true } });
+    res = await fetchSiteFile(url);
     if (res && res.ok && ctx && cache) {
       const toCache = new Response(res.clone().body, res);
       toCache.headers.set("Cache-Control", "max-age=300");
@@ -68,7 +69,7 @@ async function loadSiteJsonWithAge(env, ctx, pathname) {
   const cacheKey = typeof Request === "function" ? new Request(url) : url;
   let res = cache ? await cache.match(cacheKey) : null;
   if (!res) {
-    res = await fetch(url, { cf: { cacheTtl: 300, cacheEverything: true } });
+    res = await fetchSiteFile(url);
     if (res && res.ok && ctx && cache) {
       const toCache = new Response(res.clone().body, res);
       toCache.headers.set("Cache-Control", "max-age=300");

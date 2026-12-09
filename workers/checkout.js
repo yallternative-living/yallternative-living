@@ -245,6 +245,7 @@ import {
   uncountedTickets,
   unwindRefusedSession
 } from "./routes/inventory.js";
+import { fetchSiteFile } from "./state/site-fetch.js";
 
 const GIFT_CARD_ID = "yallternative-gift-card";
 const GIFT_CARD_MIN = 10;
@@ -330,7 +331,7 @@ async function loadCatalog(env, ctx) {
   const cacheKey = new Request(url);
   let res = cache ? await cache.match(cacheKey) : null;
   if (!res) {
-    res = await fetch(url, { cf: { cacheTtl: 300, cacheEverything: true } });
+    res = await fetchSiteFile(url);
     if (res.ok && ctx && cache) {
       const toCache = new Response(res.clone().body, res);
       toCache.headers.set("Cache-Control", "max-age=300");
@@ -393,7 +394,7 @@ async function loadEvents(env, ctx) {
   const cacheKey = new Request(url);
   let res = cache ? await cache.match(cacheKey) : null;
   if (!res) {
-    res = await fetch(url, { cf: { cacheTtl: 300, cacheEverything: true } });
+    res = await fetchSiteFile(url);
     if (res.ok && ctx && cache) {
       const toCache = new Response(res.clone().body, res);
       toCache.headers.set("Cache-Control", "max-age=300");
@@ -1023,7 +1024,16 @@ function allocateStock(items, catalog, availability) {
       const ids = Array.isArray(item.boxProductIds) ? item.boxProductIds : [];
       return allocateComposite(ids, wanted);
     }
-    const bundle = bundleMap.get(item.id);
+    // The storefront sends a gift set as "bundle-<id>" (cart.js) while the
+    // catalog keys it by the bare id. Looking the line up by the id as sent
+    // missed every real gift-set line, which then fell through to findEntry,
+    // resolved to the bundle itself (no tracked stock of its own) and held
+    // nothing: sets sold past their members' stock and a paid set never
+    // decremented a member. Resolve it exactly the way findEntry does, a
+    // product id winning over a bundle of the same name.
+    const bundle = productMap.has(item.id)
+      ? null
+      : bundleMap.get(item.id.startsWith("bundle-") ? item.id.slice("bundle-".length) : item.id);
     if (bundle && Array.isArray(bundle.productIds)) {
       return allocateComposite(bundle.productIds, wanted);
     }
@@ -1046,6 +1056,11 @@ function allocateStock(items, catalog, availability) {
     return { qty, exhausted: qty <= 0 && hasTrackedStock(entry) ? entry.id : null, holds };
   });
 }
+
+// The least Stripe will charge in USD. A total of exactly zero is allowed (a
+// card that covers everything); anything between is refused at session
+// creation.
+const STRIPE_MIN_CHARGE_CENTS = 50;
 
 const QUALIFYING_2OZ_SALVE_PRICE_CENTS = 1500;
 
@@ -2270,6 +2285,20 @@ async function handleCheckout(request, env, ctx, origin) {
         // against the discount Stripe actually applied, so this cap is belt
         // and the settle is braces.
         appliedGiftCardDiscountCents = Math.min(totalCents, availableCents);
+        // Stripe will not create a session whose amount due is more than
+        // nothing and less than its minimum charge. A card that nearly covers
+        // a free-shipping or pick-up order ($42.00 of goods, $41.80 on the
+        // card) left $0.20 due: Stripe refused, the shopper saw "Checkout
+        // failed. Please try again." and every retry failed the same way
+        // (2026-12 review). Leave exactly the minimum to pay and the
+        // difference on the card. cart.js giftCardDiscountFor mirrors this.
+        const dueAfterCardCents = totalCents - appliedGiftCardDiscountCents + shippingCents;
+        if (dueAfterCardCents > 0 && dueAfterCardCents < STRIPE_MIN_CHARGE_CENTS) {
+          appliedGiftCardDiscountCents = Math.max(
+            0,
+            totalCents + shippingCents - STRIPE_MIN_CHARGE_CENTS
+          );
+        }
         if (appliedGiftCardDiscountCents > 0) {
           const ephemeralCoupon = await stripePost(env, "/coupons", {
             amount_off: String(appliedGiftCardDiscountCents),

@@ -485,7 +485,10 @@ async function transitionHolds(db, sessionId, from, to, apply, now) {
  * hold and returns `alreadyCommitted`.
  *
  * @returns {Promise<{committed: Array<{productId, qty}>, alreadyCommitted: boolean,
- *   soldOut: string[]}>} `soldOut` names the products this order took to zero.
+ *   soldOut: string[], late: (boolean|undefined),
+ *   short: (Array<{productId, qty}>|undefined)}>} `soldOut` names the products
+ *   this order took to zero. `late` marks a commit made from holds the sweep
+ *   had already released; `short` then lists units that were no longer there.
  */
 export async function commitInventory(db, sessionId, now = Date.now()) {
   const committed = await transitionHolds(
@@ -497,11 +500,60 @@ export async function commitInventory(db, sessionId, now = Date.now()) {
     now
   );
   if (!committed.length) {
+    // PAID, but the hold is no longer active: the webhook came (or was
+    // retried) after the stale-hold sweep had put the units back on sale.
+    // This used to return `committed: []` and say nothing -- a paid order
+    // that took nothing off the shelf, so the same units were sold again
+    // (2026-12 review). The units are owed to this order whatever the sweep
+    // did, so take them from on_hand now. They may already have been sold
+    // to someone else in the meantime: on_hand never drops below what other
+    // sessions hold (the table's own CHECK), and whatever could not be taken
+    // is reported as `short` for the owner to sort out by hand.
+    const session = assertSessionId(sessionId);
+    const releasedRes = await db
+      .prepare(
+        "SELECT product_id, qty FROM inventory_holds WHERE session_id = ? AND state = 'released'"
+      )
+      .bind(session)
+      .all();
+    const released = (releasedRes && releasedRes.results) || [];
+    if (released.length) {
+      const ids = released.map((row) => row.product_id);
+      const before = await readAvailability(db, ids);
+      const late = await transitionHolds(
+        db,
+        session,
+        "released",
+        "committed",
+        "on_hand = MAX(on_hand - ?, reserved)",
+        now
+      );
+      if (late.length) {
+        const afterLate = await readAvailability(db, ids);
+        const short = [];
+        for (const hold of late) {
+          const was = before.get(hold.productId);
+          const is = afterLate.get(hold.productId);
+          const taken = was && is ? Math.max(0, was.onHand - is.onHand) : 0;
+          if (taken < hold.qty) short.push({ productId: hold.productId, qty: hold.qty - taken });
+        }
+        const soldOutLate = late
+          .map((h) => h.productId)
+          .filter((id) => (afterLate.get(id) || { available: 0 }).available <= 0);
+        return {
+          committed: late,
+          alreadyCommitted: false,
+          soldOut: soldOutLate,
+          late: true,
+          short
+        };
+      }
+    }
     const prior = await db
       .prepare(
         "SELECT COUNT(*) AS n FROM inventory_holds WHERE session_id = ? AND state = 'committed'"
       )
-      .bind(assertSessionId(sessionId))
+      .bind(session)
       .first();
     return { committed: [], alreadyCommitted: Number(prior && prior.n) > 0, soldOut: [] };
   }

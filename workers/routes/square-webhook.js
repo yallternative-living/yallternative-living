@@ -82,7 +82,7 @@
 import { json, stripControlChars } from "./http.js";
 import { ensureSchema } from "../state/migrations.js";
 import { loadProductIndex, loadSiteSettings } from "../state/site-data.js";
-import { claimEvent, markEventDone, releaseEvent } from "../state/webhook-events.js";
+import { claimEvent, getEvent, markEventDone, releaseEvent } from "../state/webhook-events.js";
 import { alertOwner } from "./alerts.js";
 import { readAvailability, syncFromCatalog } from "../state/inventory.js";
 import {
@@ -821,7 +821,17 @@ export async function handleSquareWebhook(request, env, origin, ctx) {
   try {
     await ensureSchema(env.STATE_DB);
     claimed = await claimEvent(env.STATE_DB, claimKey, `square:${event.type}`);
-    if (!claimed) return json({ received: true, duplicate: true }, 200, origin, env);
+    if (!claimed) {
+      // Finished: Square can stop. Still open: another delivery is running
+      // it, or died holding the claim -- a 200 there ended Square's retries
+      // with the sale never counted (see stripe-webhook.js for the full
+      // story), so ask for the retry instead.
+      const existing = await getEvent(env.STATE_DB, claimKey);
+      if (existing && existing.status === "done") {
+        return json({ received: true, duplicate: true }, 200, origin, env);
+      }
+      return json({ received: false, error: "in_progress" }, 503, origin, env);
+    }
 
     const outcome = await processSquareEvent(event, env, ctx);
     await markEventDone(env.STATE_DB, claimKey);

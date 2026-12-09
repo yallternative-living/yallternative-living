@@ -349,7 +349,7 @@ export function reviewRequestEmail(product, siteOrigin, intro) {
   const url =
     product && product.id
       ? `${siteOrigin}/products/${product.id}.html#pdpReviews`
-      : `${siteOrigin}/reviews.html`;
+      : `${siteOrigin}/reviews.html#write-a-review`;
   const bodyHtml =
     (customIntro
       ? emailP(escapeHtml(customIntro))

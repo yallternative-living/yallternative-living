@@ -355,6 +355,31 @@ export async function commitInventoryForSession(session, env, ctx) {
   if (!env.STATE_DB || !session || !session.id) return { skipped: "no-state-db" };
   await ensureSchema(env.STATE_DB);
   const out = await commitInventory(env.STATE_DB, session.id);
+  if (out.late) {
+    // The order was paid after its hold had been swept back onto the shelf.
+    // The count is corrected above; if the units had been sold again in the
+    // gap, somebody is owed stock that is not there and only the owner can
+    // settle that.
+    const short = Array.isArray(out.short) ? out.short : [];
+    console.error(
+      `${LOG_MARKER} late commit for ${session.id}: ` +
+        out.committed.map((h) => `${h.productId} x${h.qty}`).join(", ") +
+        (short.length ? `; SHORT ${short.map((h) => `${h.productId} x${h.qty}`).join(", ")}` : "")
+    );
+    if (short.length) {
+      alertOwner(env, ctx || null, {
+        key: `inventory-late-commit:${session.id}`,
+        subject: "A paid order may be short: its stock was sold again before payment was confirmed",
+        details: {
+          session: session.id,
+          short: short.map((h) => `${h.productId} x${h.qty}`).join(", "),
+          "what happened":
+            "The payment confirmation arrived after the checkout hold had expired, and the held units had already been sold to another order",
+          next: "Check the shelf for this order before packing; restock or contact the customer if it cannot be filled"
+        }
+      });
+    }
+  }
   if (out.soldOut.length) announceSoldOut(env, ctx || null, out.soldOut, session.id);
   tellRegister(
     env,

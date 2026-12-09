@@ -364,6 +364,42 @@ async function testWebhookEvents(makeDb) {
   eq(await claimEvent(db, "evt_fail", "charge.refunded"), true, "Stripe's retry can then re-claim");
   eq(await releaseEvent(db, "evt_1"), false, "releaseEvent will not un-finish a done event");
 
+  // A claim nobody finished and nobody released (D1 failed under the release,
+  // or the isolate died): it must not swallow the provider's retries for the
+  // thirty days until the sweep.
+  const { STALE_CLAIM_MS } = await import("../workers/state/webhook-events.js");
+  assert(
+    Number.isFinite(STALE_CLAIM_MS) && STALE_CLAIM_MS >= 60 * 1000,
+    "STALE_CLAIM_MS is a real window, longer than any live handler"
+  );
+  const t0 = 1_800_000_000_000;
+  eq(await claimEvent(db, "evt_stranded", "checkout.session.completed", t0), true, "claimed");
+  eq(
+    await claimEvent(db, "evt_stranded", "checkout.session.completed", t0 + STALE_CLAIM_MS),
+    false,
+    "a redelivery inside the window still loses to the delivery that may be running"
+  );
+  const retries = await Promise.all([
+    claimEvent(db, "evt_stranded", "checkout.session.completed", t0 + STALE_CLAIM_MS + 1),
+    claimEvent(db, "evt_stranded", "checkout.session.completed", t0 + STALE_CLAIM_MS + 1)
+  ]);
+  eq(
+    retries.filter(Boolean).length,
+    1,
+    "past the window exactly one redelivery takes the abandoned claim over"
+  );
+  eq(
+    (await getEvent(db, "evt_stranded")).claimed_at,
+    t0 + STALE_CLAIM_MS + 1,
+    "...and the take-over restarts the window"
+  );
+  eq(await markEventDone(db, "evt_stranded", t0 + STALE_CLAIM_MS + 2), true, "it then finishes");
+  eq(
+    await claimEvent(db, "evt_stranded", "checkout.session.completed", t0 + 10 * STALE_CLAIM_MS),
+    false,
+    "a DONE event is never taken over, however old"
+  );
+
   const now = Date.now();
   await claimEvent(db, "evt_old", "old", now - 40 * 24 * 60 * 60 * 1000);
   eq(await sweepOldEvents(db, 30, now), 1, "the cron sweep drops rows past the retention window");
