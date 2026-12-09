@@ -1,6 +1,26 @@
 {
   "reviews": [
     {
+      "id": "etsy-2026-11-valerie",
+      "productId": "sleep-salve",
+      "name": "Valerie (Etsy)",
+      "rating": 5,
+      "text": "This is a wonderful cream, the scent is pleasant but subtle, so it doesn't overwhelm you. I put some on my chest just to smell it to help go to sleep. What I really love is that it helped diminish my neuropathy pain!",
+      "date": "2026-11-11",
+      "featured": false,
+      "verifiedBuyer": true
+    },
+    {
+      "id": "etsy-2026-11-valerie-2",
+      "productId": "shea-butter",
+      "name": "Valerie (Etsy)",
+      "rating": 5,
+      "text": "This is such a nice cream, it has a very light pleasant scent. The cream goes on smoothly, feels a bit oily at first, then it quickly soaks into the skin and leaves it feeling super soft.",
+      "date": "2026-11-10",
+      "featured": false,
+      "verifiedBuyer": true
+    },
+    {
       "id": "etsy-2026-09-cassie",
       "productId": "frankincense-salve",
       "name": "Cassie (Etsy)",

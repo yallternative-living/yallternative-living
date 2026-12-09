@@ -764,8 +764,31 @@ async function run() {
         liveText: document.getElementById("fulfillment-status-live").textContent
       };
     });
+    // The first market on the calendar today, by the same rule the button
+    // uses (ends on or after today, Eastern; earliest start first). This was
+    // a hard-coded event name, which turned the suite red the day after that
+    // market ended. An empty calendar is a failure, not a pass: with nothing
+    // upcoming the button copies nothing and this check would test nothing.
+    const marketToday = new Intl.DateTimeFormat("en-CA", {
+      timeZone: "America/New_York",
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit"
+    }).format(new Date());
+    const marketEvents = JSON.parse(
+      fs.readFileSync(path.join(__dirname, "..", "assets", "data", "events.json"), "utf8")
+    );
+    const nextMarket = []
+      .concat(marketEvents.upcoming || [], marketEvents.workshops || [])
+      .filter((ev) => ev && String(ev.endDate || ev.date || "").slice(0, 10) >= marketToday)
+      .sort((a, b) => String(a.date || "").localeCompare(String(b.date || "")))[0];
+    if (!nextMarket || !nextMarket.name) {
+      throw new Error(
+        `Copy Market Post: events.json has no market ending on or after ${marketToday}; add one before this check can mean anything`
+      );
+    }
     if (
-      !copiedMarketPost.captured.includes("Uncommon Holiday Market") ||
+      !copiedMarketPost.captured.includes(nextMarket.name) ||
       !copiedMarketPost.captured.includes("https://yallternativeliving.com/events.html") ||
       !copiedMarketPost.liveText.includes("Copied upcoming market schedule")
     ) {
