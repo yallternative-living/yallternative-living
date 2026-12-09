@@ -759,15 +759,19 @@ function testShareCartAndMerging() {
     });
     eq(list[0].qty, 4, "Merged quantity clamped to maxQty 4");
 
-    // Merge different variant (1oz)
-    list = cartEngine.addToList(list, {
+    // Stock is per product, not per size: the 2oz line already holds all 4.
+    const oneOunce = {
       id: "frankincense-salve",
       variantLabel: "1oz",
       qty: 1,
-      maxQty: 4,
       price: 19.99,
       variantDelta: -6.0
-    });
+    };
+    list = cartEngine.addToList(list, Object.assign({ maxQty: 4 }, oneOunce));
+    eq(list.length, 1, "Another size cannot exceed the product's shared stock");
+
+    // Merge different variant (1oz) once stock allows it
+    list = cartEngine.addToList(list, Object.assign({ maxQty: 6 }, oneOunce));
     eq(list.length, 2, "Different variant added as new line");
 
     // Merge Gift Cards (Each gift card must remain separate line)

@@ -1639,21 +1639,6 @@ window.YL_SEARCH_INDEX = {
   ],
   "events": [
     {
-      "id": "uncommon-holiday-market-2026-12-05",
-      "name": "Uncommon Holiday Market",
-      "title": "Uncommon Holiday Market",
-      "date": "2026-12-05",
-      "dateLabel": "December 5–6, 2026 · Sat & Sun, 10am–4pm",
-      "endDate": "2026-12-06",
-      "type": "Holiday Market",
-      "location": "Asheville, NC",
-      "zip": "28801",
-      "note": "Two-day indoor holiday market in downtown Asheville with handmade self-care, magical goodies, and unique gifts. Come find our table.",
-      "description": "Two-day indoor holiday market in downtown Asheville with handmade self-care, magical goodies, and unique gifts. Come find our table.",
-      "isUpcoming": true,
-      "url": "events.html#uncommon-holiday-market-2026-12-05"
-    },
-    {
       "id": "yuletide-gathering-workshop-2026-12-11",
       "name": "Sip, Sparkle & Create: A Yuletide Gathering",
       "title": "Sip, Sparkle & Create: A Yuletide Gathering",
@@ -1697,6 +1682,21 @@ window.YL_SEARCH_INDEX = {
       "description": "Holiday shopping at Trailblazer Park in Travelers Rest with handmade salves, soaks, potions, and unique gifts.",
       "isUpcoming": true,
       "url": "events.html#christmas-market-trailblazer-park-2026-12-19"
+    },
+    {
+      "id": "uncommon-holiday-market-2026-12-05",
+      "name": "Uncommon Holiday Market",
+      "title": "Uncommon Holiday Market",
+      "date": "2026-12-05",
+      "dateLabel": "December 5–6, 2026 · Sat & Sun, 10am–4pm",
+      "endDate": "2026-12-06",
+      "type": "Holiday Market",
+      "location": "Asheville, NC",
+      "zip": "28801",
+      "note": "Two-day indoor holiday market in downtown Asheville with handmade self-care, magical goodies, and unique gifts. Come find our table.",
+      "description": "Two-day indoor holiday market in downtown Asheville with handmade self-care, magical goodies, and unique gifts. Come find our table.",
+      "isUpcoming": false,
+      "url": "events.html#uncommon-holiday-market-2026-12-05"
     },
     {
       "id": "greenville-punk-flea-market-2026-11-27",

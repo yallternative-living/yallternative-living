@@ -2169,6 +2169,7 @@
      the page is opened off disk -- a live number can only ever replace a
      count the CMS already tracks, never invent one. */
   var LIVE_INVENTORY_URL = "/api/inventory";
+  var LIVE_INVENTORY_RETRY_MS = 1500;
 
   /**
    * Patches the live `available` counts over the static `stock` of every
@@ -2206,18 +2207,29 @@
   /** One fetch per page load; `onChanged(ids)` only when a count moved. */
   function fetchLiveInventory(products, onChanged) {
     if (!liveStockEnabled()) return;
-    fetch(LIVE_INVENTORY_URL, { headers: { Accept: "application/json" }, cache: "no-store" })
-      .then(function (res) {
-        return res && res.ok ? res.json() : null;
-      })
-      .then(function (payload) {
-        if (!payload) return;
-        var changed = applyLiveInventory(payload, products);
-        if (changed.length && typeof onChanged === "function") onChanged(changed);
-      })
-      .catch(function () {
-        /* The static catalog stands. */
-      });
+    /* One retry. A single failed read used to leave the page on its
+       build-time counts for the whole visit, which is how a product the
+       ledger had sold out showed "Only 5 left" with a live Add to Cart
+       (live audit 2026-12-09: about one read in fourteen answered 503).
+       A 429 is the rate limiter and is not retried. */
+    var read = function (attempt) {
+      fetch(LIVE_INVENTORY_URL, { headers: { Accept: "application/json" }, cache: "no-store" })
+        .then(function (res) {
+          if (res && res.ok) return res.json();
+          if (attempt === 0 && res && res.status !== 429) throw new Error("retry");
+          return null;
+        })
+        .then(function (payload) {
+          if (!payload) return;
+          var changed = applyLiveInventory(payload, products);
+          if (changed.length && typeof onChanged === "function") onChanged(changed);
+        })
+        .catch(function () {
+          /* Second failure: the static catalog stands. */
+          if (attempt === 0) setTimeout(read, LIVE_INVENTORY_RETRY_MS, 1);
+        });
+    };
+    read(0);
   }
 
   /* Re-renders just the cards whose count moved, in place, so filters,
@@ -2287,6 +2299,20 @@
       Array.prototype.forEach.call(document.querySelectorAll(".pdp-qty-btn"), function (b) {
         b.disabled = true;
       });
+      /* Buy Now was left live beside a disabled "Sold Out": it posts straight
+         to checkout, which refuses the line, so the shopper got an error
+         after "Redirecting..." (live audit 2026-12-09, cream deodorant). A
+         page the BUILD knows is sold out offers the restock list in that
+         spot; a page the LEDGER says is sold out now does the same. */
+      var buyNow = document.getElementById("pdpBuyNow");
+      if (buyNow && buyNow.parentNode && p.id) {
+        var notify = document.createElement("button");
+        notify.type = "button";
+        notify.className = "btn btn-outline btn-lg pdp-buy-now-btn yl-notify-toggle";
+        notify.setAttribute("data-notify-for", String(p.id));
+        notify.textContent = "Notify me when it is back";
+        buyNow.parentNode.replaceChild(notify, buyNow);
+      }
     } else {
       var cap = Math.min(p.stock, 10);
       Array.prototype.forEach.call(buttons, function (btn) {
@@ -2301,8 +2327,23 @@
         if (parseInt(qtyInput.value, 10) > cap) qtyInput.value = String(cap);
       }
     }
+    /* The count baked into the page at build time ("Only 5 left in this
+       batch") stayed on screen next to the live badge, so a sold-out page
+       read "Only 5 left" and "Sold out" at once. The live number replaces
+       it, whatever it says. */
+    Array.prototype.forEach.call(
+      document.querySelectorAll(".pdp-details .stock-badge.low-stock"),
+      function (staticBadge) {
+        if (!staticBadge.closest(".pdp-live-stock") && staticBadge.parentNode) {
+          staticBadge.parentNode.removeChild(staticBadge);
+        }
+      }
+    );
     if (actions) {
-      var badge = actions.querySelector(".pdp-live-stock");
+      /* The live badge is a SIBLING of .pdp-actions (inserted before it
+         below), so looking for it inside .pdp-actions never found it and a
+         second refresh stacked a second badge. */
+      var badge = actions.parentNode.querySelector(".pdp-live-stock");
       var html =
         p.stock <= 0
           ? '<span class="stock-badge sold-out">Sold out</span>'
@@ -5611,6 +5652,13 @@
     function reveal() {
       if (section) section.hidden = false;
       if (container) container.hidden = false;
+      /* The result sits under the form AND a paragraph, so on a 1280x800
+         screen and on every phone it rendered entirely below the fold:
+         pressing "Look up this order" appeared to do nothing. */
+      var shown = section || container;
+      if (shown && typeof shown.scrollIntoView === "function") {
+        shown.scrollIntoView({ block: "nearest" });
+      }
     }
 
     function containerDoc() {

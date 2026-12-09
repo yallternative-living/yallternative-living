@@ -1084,6 +1084,27 @@ assert(
       "A $50 cart clears the default $40 threshold and ships free"
     );
 
+    /* A card that would leave 1-49 cents due: Stripe refuses that amount, so
+       the Worker trims the coupon to leave its 50-cent minimum and the drawer
+       must quote the same (workers/checkout.js STRIPE_MIN_CHARGE_CENTS). */
+    YLCart.applyGiftCard({ code: "YALL-NEAR1", balance: 49.8, valid: true });
+    footHTML = drawerFootHTML();
+    assert(
+      footHTML.includes("-$49.50") && !footHTML.includes("-$49.80"),
+      "A card leaving 20 cents due is trimmed to leave Stripe's 50-cent minimum"
+    );
+    assert(
+      /Estimated total \(before tax\)<\/span><strong>\$0\.50/.test(footHTML),
+      "...and the estimate says 50 cents, which is what checkout will charge"
+    );
+    YLCart.applyGiftCard({ code: "YALL-FULL1", balance: 50, valid: true });
+    footHTML = drawerFootHTML();
+    assert(
+      /Estimated total \(before tax\)<\/span><strong>\$0(\.00)?</.test(footHTML),
+      "A card that covers the goods exactly still brings the total to zero"
+    );
+    YLCart.clear();
+
     storage.set(
       "yl-cart-v1",
       JSON.stringify({

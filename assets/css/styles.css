@@ -376,6 +376,19 @@ a {
   color: inherit;
   text-decoration: none;
 }
+/* Links inside running copy. With the reset above, "see our shipping &
+   returns page" on the FAQ, every mailto on the policy and privacy pages and
+   the Poison Control number on safety.html were the same colour and weight as
+   the sentence around them: invisible as links (WCAG 1.4.1, which axe does
+   not catch). Underline rather than recolour, so contrast is unchanged in
+   both themes. Buttons keep their own look. */
+.policy-prose a:not(.btn),
+.contact-faq a:not(.btn),
+.safety-form-desc a:not(.btn),
+.footer-bottom a {
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
 ul {
   list-style: none;
   margin: 0;
@@ -748,10 +761,9 @@ section {
     @media (max-width: 480px) {
       font-size: 0.95rem;
     }
-    /* Below 420px there is no room for the wordmark beside the six header
-       controls (measured: 36px of overlap on a 375/390px phone). The logo
-       mark carries the brand there. */
-    @media (max-width: 420px) {
+    /* Below 390px there is no room for the whole wordmark beside the header
+       controls (it ellipsises at 375px), so the logo mark carries the brand. */
+    @media (max-width: 389px) {
       display: none;
     }
   }
@@ -2352,6 +2364,20 @@ section {
 }
 .footer-brand .brand {
   margin-bottom: 16px;
+
+  /* The footer carries one logo, not the header's desktop/mobile pair, and has
+     no controls beside it to make room for. Without this the header's phone
+     rules hide both the mark and the wordmark, leaving no brand at all. */
+  & img.logo-desktop {
+    display: block;
+  }
+  & .brand-word {
+    display: block;
+
+    & small {
+      display: inline !important;
+    }
+  }
 }
 
 .social-row {
@@ -6686,6 +6712,12 @@ dialog.restock-alert-modal {
   border-radius: 50%;
   background: currentColor;
   box-shadow: 0 0 8px currentColor;
+}
+/* "Not confirmed yet" is not a success: neutral, not green. */
+.is-unconfirmed .receipt-status-badge {
+  color: var(--paper-dim);
+  background: transparent;
+  border-color: var(--hide);
 }
 .receipt-date-label {
   font-size: 0.82rem;

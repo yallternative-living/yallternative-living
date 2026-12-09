@@ -100,6 +100,33 @@ let mockOrders = [
   }
 ];
 
+// The Copy Market Post step is served this calendar instead of the real
+// events.json. It used to assert on a real market by name ("Uncommon Holiday
+// Market", 5-6 December 2026) and so failed for good the day that market
+// passed. The fixture's date is always a month ahead of the run.
+let eventsFixture = null;
+function futureMarketFixture() {
+  const d = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000);
+  const iso = d.toISOString().slice(0, 10);
+  return {
+    upcoming: [
+      {
+        id: "fixture-night-market-" + iso,
+        date: iso,
+        dateLabel: "Fixture date · Saturday, 5pm–9pm",
+        name: "Fixture Night Market",
+        type: "Night Market",
+        location: "Landrum, SC",
+        venue: "Fixture Hall",
+        address: "1 Fixture St",
+        emoji: "🌙",
+        note: "Test fixture."
+      }
+    ],
+    past: []
+  };
+}
+
 function startServer() {
   const headersFile = fs.readFileSync(path.join(ROOT_DIR, "_headers"), "utf8");
   const match = headersFile.match(/\/admin\/\*\s*\n\s*Content-Security-Policy:\s*(.+)/);
@@ -111,6 +138,11 @@ function startServer() {
     headers: (info) =>
       info.pathname.startsWith("/admin") ? { "Content-Security-Policy": adminCsp } : {},
     onRequest(req, res, ctx) {
+      if (ctx.pathname === "/assets/data/events.json" && eventsFixture) {
+        res.writeHead(200, { "Content-Type": "application/json" });
+        res.end(JSON.stringify(eventsFixture));
+        return true;
+      }
       if (ctx.pathname === "/api/unfulfilled-orders" && req.method === "GET") {
         apiLog.listCalls += 1;
         const auth = req.headers.authorization || "";
@@ -745,7 +777,8 @@ async function run() {
       throw new Error(`Print Market Prep / cleanup failed: ${JSON.stringify(printResult)}`);
     }
 
-    // Copy Market Post copies formatted December events from /assets/data/events.json
+    // Copy Market Post copies the formatted upcoming events from /assets/data/events.json
+    eventsFixture = futureMarketFixture();
     const copiedMarketPost = await page.evaluate(async () => {
       let captured = "";
       Object.defineProperty(window.navigator, "clipboard", {
@@ -764,8 +797,10 @@ async function run() {
         liveText: document.getElementById("fulfillment-status-live").textContent
       };
     });
+    eventsFixture = null;
     if (
-      !copiedMarketPost.captured.includes("Uncommon Holiday Market") ||
+      !copiedMarketPost.captured.includes("Fixture Night Market") ||
+      !copiedMarketPost.captured.includes("Fixture Hall") ||
       !copiedMarketPost.captured.includes("https://yallternativeliving.com/events.html") ||
       !copiedMarketPost.liveText.includes("Copied upcoming market schedule")
     ) {

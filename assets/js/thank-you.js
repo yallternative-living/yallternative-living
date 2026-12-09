@@ -148,7 +148,12 @@
     function showUnconfirmed() {
       if (eyebrowEl) eyebrowEl.textContent = "Order Confirmation";
       if (badgeWrapEl) badgeWrapEl.hidden = true;
-      if (cardEl) cardEl.classList.remove("is-pending");
+      if (cardEl) {
+        cardEl.classList.remove("is-pending");
+        /* The badge is styled for "Payment Received": without this, "Not
+           confirmed yet" was shown in success green. */
+        cardEl.classList.add("is-unconfirmed");
+      }
       if (badgeText) badgeText.textContent = "Not confirmed yet";
       if (securePillEl) securePillEl.hidden = true;
       if (timelineEl) timelineEl.hidden = true;
@@ -222,14 +227,36 @@
       if (typeof fetch !== "function") {
         showUnconfirmed();
       } else {
-        try {
+        /* One failed request used to be the verdict: a 500, a 429 or a
+           dropped connection right after the redirect told someone who had
+           just paid "Not confirmed yet" and left their cart full, one tap
+           from buying it all again. The service being busy or unreachable is
+           retried; an answer about the session (any other 4xx, or a body
+           that says it is not paid) is not. */
+        var RETRY_DELAYS_MS = [1500, 4000, 8000];
+        var askAgain = function (attempt) {
+          if (attempt >= RETRY_DELAYS_MS.length || typeof window.setTimeout !== "function") {
+            return false;
+          }
+          window.setTimeout(function () {
+            askForSummary(attempt + 1);
+          }, RETRY_DELAYS_MS[attempt]);
+          return true;
+        };
+        var askForSummary = function (attempt) {
           fetch("/api/order-summary", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({ sessionId: sessionId })
           })
             .then(function (res) {
-              return res.ok ? res.json() : null;
+              if (res.ok) return res.json();
+              if (res.status === 429 || res.status >= 500) {
+                var busy = new Error("order-summary busy");
+                busy.retryable = true;
+                throw busy;
+              }
+              return null;
             })
             .then(function (summary) {
               if (!summary || summary.found !== true) return showUnconfirmed();
@@ -282,8 +309,14 @@
               }
             })
             .catch(function () {
-              showUnconfirmed();
+              /* A rejected fetch (offline, dropped connection) or a busy
+                 service. The card stays on "Confirming payment..." while
+                 another attempt is scheduled. */
+              if (!askAgain(attempt)) showUnconfirmed();
             });
+        };
+        try {
+          askForSummary(0);
         } catch {
           /* Fallback remains the initial URL amount hint */
         }

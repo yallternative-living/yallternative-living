@@ -3064,7 +3064,10 @@ try {
     fail("thank-you.html missing #post-purchase-review section");
   }
 
-  var hasSiteReviewCta = thankYouHtmlContent.indexOf('href="shop.html#reviews"') !== -1;
+  // The CTA has to land on the form itself, so assert the anchor exists too.
+  var hasSiteReviewCta =
+    thankYouHtmlContent.indexOf('href="reviews.html#write-a-review"') !== -1 &&
+    fs.readFileSync(path.join(ROOT, "reviews.html"), "utf8").indexOf('id="write-a-review"') !== -1;
   var hasEtsyReviewCta = /href="https:\/\/www\.etsy\.com\/shop\/YallternativeLivinCO[^"]*"/.test(
     thankYouHtmlContent
   );
