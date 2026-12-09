@@ -128,6 +128,24 @@ export async function loadProductIndex(env, ctx) {
         stock: entry.stock,
         inStock: entry.inStock,
         comingSoon: entry.comingSoon,
+        // The options and their own counts, where the owner counts sizes
+        // separately (workers/state/stock-units.js reads exactly this shape):
+        // the ledger seeds a row per option from it, and the register's SKUs
+        // resolve to one.
+        variants:
+          entry.variants && Array.isArray(entry.variants.options)
+            ? {
+                options: entry.variants.options
+                  .filter((o) => o && typeof o.label === "string")
+                  .map((o) => ({
+                    label: o.label,
+                    stock: o.stock,
+                    soldOut: o.soldOut === true,
+                    priceDelta: Number(o.priceDelta) || 0,
+                    squareSku: typeof o.squareSku === "string" ? o.squareSku.trim() : ""
+                  }))
+              }
+            : null,
         // The register's names for this entry (workers/state/square-sync.js
         // resolveSku): Square SKUs that mean this product when they are not
         // simply its id. The CMS field "Square SKUs"; empty for most products.

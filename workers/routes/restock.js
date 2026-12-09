@@ -46,6 +46,7 @@
 import { json, readJson, clientIp, escapeHtml, stripControlChars } from "./http.js";
 import { checkRateLimit } from "../state/rate-limit.js";
 import { loadProductIndex, loadSiteSettings } from "../state/site-data.js";
+import { isOptionCounted, productStock } from "../state/stock-units.js";
 import { fromAddress, sendEmail } from "./gift-cards.js";
 import { TURNSTILE_ACTIONS, verifyTurnstileToken } from "./turnstile.js";
 import {
@@ -110,6 +111,8 @@ function automationsOf(site) {
  * that as "0 left" would silence every alert on the shop's best sellers.
  */
 export function stockLevel(entry) {
+  // Sizes counted separately: what the product has left across them.
+  if (isOptionCounted(entry)) return productStock(entry);
   const raw = entry ? entry.stock : undefined;
   if (raw === null || raw === undefined || raw === "") return null;
   const count = Number(raw);

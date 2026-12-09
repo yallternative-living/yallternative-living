@@ -15,6 +15,7 @@
 
 import { ensureSchema } from "../state/migrations.js";
 import { availableCounts, syncFromCatalog, trackedProductsOf } from "../state/inventory.js";
+import { isOptionCounted, productStock, unitFor } from "../state/stock-units.js";
 
 const DEFAULT_ORIGIN = "https://yallternativeliving.com";
 const GIFT_CARD_ID = "yallternative-gift-card";
@@ -104,19 +105,30 @@ async function loadLiveAvailability(env, catalog) {
   }
 }
 
+/**
+ * Is this size/scent unbuyable? Its "Sold out?" switch, or -- where the
+ * product's sizes are counted separately (workers/state/stock-units.js) --
+ * its own count having run out, by the ledger's number when there is one.
+ */
+function optionSoldOut(product, opt, liveMap) {
+  if (!opt || opt.soldOut === true) return true;
+  if (!isOptionCounted(product)) return false;
+  const unit = unitFor(product, opt.label);
+  const left = liveMap && liveMap.has(unit.id) ? Number(liveMap.get(unit.id)) : unit.stock;
+  return !(left > 0);
+}
+
 function resolveProductStock(product, liveMap) {
   const comingSoon = Boolean(product && product.comingSoon);
-  let available = null;
-  if (liveMap && liveMap.has(product.id)) {
-    available = Math.max(0, Math.floor(Number(liveMap.get(product.id)) || 0));
-  } else if (typeof product.stock === "number" && Number.isFinite(product.stock)) {
-    available = Math.max(0, Math.floor(product.stock));
-  }
+  // The product's own count, or what is left across its separately counted
+  // sizes; the ledger's number where it has one, else the catalogue's.
+  const left = productStock(product, liveMap);
+  const available = left === undefined ? null : left;
   const hasVariants = Boolean(
     product.variants && Array.isArray(product.variants.options) && product.variants.options.length
   );
   const allVariantsSoldOut =
-    hasVariants && product.variants.options.every((opt) => opt && opt.soldOut === true);
+    hasVariants && product.variants.options.every((opt) => optionSoldOut(product, opt, liveMap));
   const inStock =
     !comingSoon &&
     product.inStock !== false &&
@@ -160,7 +172,7 @@ export function buildCatalogJson(catalog, liveMap, origin, now = new Date()) {
             .filter((opt) => opt && opt.label)
             .map((opt) => {
               const delta = Number(opt.priceDelta) || 0;
-              const optInStock = stock.inStock && !opt.soldOut;
+              const optInStock = stock.inStock && !optionSoldOut(p, opt, liveMap);
               return {
                 label: String(opt.label),
                 price: roundMoney(basePrice + delta),
@@ -370,7 +382,7 @@ export function buildMerchantFeedXml(catalog, liveMap, origin) {
           availability = "preorder";
         } else if (
           product.inStock === false ||
-          opt.soldOut === true ||
+          optionSoldOut(product, opt, liveMap) ||
           (stock.available !== null && stock.available <= 0)
         ) {
           availability = "out_of_stock";

@@ -1340,6 +1340,7 @@
    * most likely to stop an automated publish (`qa-check.js` lines 504-527):
    *   1. At least one variant option must have Price difference = 0.
    *   2. Variant option names cannot contain `[`, `]`, or `|`.
+   *   3. A per-option Stock count is filled in for every option or for none.
    * Returns a plain-English warning string, or `""` when valid / not applicable.
    */
   function inspectProductVariantInputs(root, hash) {
@@ -1349,8 +1350,10 @@
 
     var deltaInputs = [];
     var labelInputs = [];
+    var stockInputs = [];
     var seenDelta = [];
     var seenLabel = [];
+    var seenStock = [];
 
     function pushUnique(arr, seen, el) {
       if (!el || seen.indexOf(el) !== -1) return;
@@ -1372,9 +1375,17 @@
       pushUnique(labelInputs, seenLabel, keyedLabels[j]);
     }
 
+    var keyedStocks = scope.querySelectorAll(
+      '[data-key-path*="variants.options."][data-key-path$=".stock"] input'
+    );
+    for (var q = 0; q < keyedStocks.length; q++) {
+      pushUnique(stockInputs, seenStock, keyedStocks[q]);
+    }
+
     var needFallbackDelta = !deltaInputs.length;
     var needFallbackLabel = !labelInputs.length;
-    if (needFallbackDelta || needFallbackLabel) {
+    var needFallbackStock = !stockInputs.length;
+    if (needFallbackDelta || needFallbackLabel || needFallbackStock) {
       var sections = scope.querySelectorAll('section, [role="group"], .field');
       for (var s = 0; s < sections.length; s++) {
         var sec = sections[s];
@@ -1395,6 +1406,9 @@
         } else if (needFallbackLabel && labelText === "Option name") {
           var txtInput = sec.querySelector && sec.querySelector('input[type="text"], input');
           pushUnique(labelInputs, seenLabel, txtInput);
+        } else if (needFallbackStock && labelText === "Stock count for this option") {
+          var stockInput = sec.querySelector && sec.querySelector('input[type="number"], input');
+          pushUnique(stockInputs, seenStock, stockInput);
         }
       }
     }
@@ -1418,6 +1432,20 @@
       }
       if (!hasZero) {
         return "Variants check: One Size/Option needs Price difference = $0 (that's the base price) before this product can publish.";
+      }
+    }
+
+    /* Sizes are counted separately only when EVERY option has a count
+       (workers/state/stock-units.js); a count on some of them is refused by
+       qa-check.js, so say so here, while the owner is still typing. */
+    if (stockInputs.length > 1) {
+      var filled = 0;
+      for (var n = 0; n < stockInputs.length; n++) {
+        var stockRaw = stockInputs[n].value;
+        if (String(stockRaw == null ? "" : stockRaw).trim() !== "") filled++;
+      }
+      if (filled > 0 && filled < stockInputs.length) {
+        return "Variants check: Give every option its own Stock count, or leave them all blank. A count on only some options can't publish.";
       }
     }
 

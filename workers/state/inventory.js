@@ -68,6 +68,7 @@
  */
 
 import { TICKET_ID_PREFIX } from "./tickets.js";
+import { productStock, unitsOf } from "./stock-units.js";
 
 /**
  * Checkout Sessions are created with `expires_at` 31 minutes out
@@ -119,23 +120,24 @@ export function isTracked(entry) {
 }
 
 /**
- * `[{id, stock}]` for every tracked product in a list of catalog entries.
+ * `[{id, stock}]` for every stock unit in a list of catalog entries: one per
+ * tracked product, or one per option for a product whose sizes are counted
+ * separately (workers/state/stock-units.js), each under its own unit id.
  * Accepts the raw `catalog.products` array or any iterable of entries with
- * `id` and `stock` (site-data.js's product index, say).
+ * `id`, `stock` and `variants` (site-data.js's product index, say).
  */
 export function trackedProductsOf(entries) {
   const out = [];
   for (const entry of entries || []) {
-    if (!entry || typeof entry.id !== "string" || !isTracked(entry)) continue;
-    const row = {
-      id: entry.id,
-      stock: Math.min(MAX_SEED_STOCK, Math.max(0, Math.floor(entry.stock)))
-    };
-    // An entry read from a different file than the rest of the catalog (a
-    // workshop ticket, from events.json) carries that file's own fetch time;
-    // see syncInventory.
-    if (Number.isFinite(entry.fetchedAt)) row.fetchedAt = entry.fetchedAt;
-    out.push(row);
+    if (!entry || typeof entry.id !== "string") continue;
+    for (const unit of unitsOf(entry)) {
+      const row = { id: unit.id, stock: unit.stock };
+      // An entry read from a different file than the rest of the catalog (a
+      // workshop ticket, from events.json) carries that file's own fetch
+      // time; see syncInventory.
+      if (Number.isFinite(entry.fetchedAt)) row.fetchedAt = entry.fetchedAt;
+      out.push(row);
+    }
   }
   return out;
 }
@@ -814,10 +816,26 @@ export async function inventorySnapshot(db, catalog, now = Date.now()) {
     db,
     tracked.map((p) => p.id)
   );
-  const products = {};
+  const counts = new Map();
   for (const p of tracked) {
     const row = rows.get(p.id);
-    products[p.id] = { available: row ? row.available : p.stock, tracked: true };
+    counts.set(p.id, row ? row.available : p.stock);
+  }
+  /* Keyed by PRODUCT, which is what a page knows. A product whose sizes are
+     counted separately answers with what it has left across them, plus each
+     size's own count under `options` (keyed by the option's label), so the
+     product page can cap and badge the size the shopper has picked. */
+  const products = {};
+  for (const entry of catalogEntries(catalog)) {
+    if (!entry || typeof entry.id !== "string") continue;
+    const units = unitsOf(entry);
+    if (!units.length) continue;
+    const row = { available: productStock(entry, counts), tracked: true };
+    if (units.some((u) => u.label !== null)) {
+      row.options = {};
+      for (const u of units) row.options[u.label] = counts.get(u.id);
+    }
+    products[entry.id] = row;
   }
   return { products };
 }

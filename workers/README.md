@@ -812,14 +812,36 @@ same ledger, and makes the ledger the register's source of truth:
   Square refuse the next push batch.
 - **The map is the SKU.** In the Square Dashboard, an item variation's SKU
   set to a product id (`lavender-soak`) maps it; `lavender-soak/24-oz` maps
-  too (the site counts stock per product, not per size, so every size of an
-  item shares one count and is pushed the same number); any string listed
+  too. Where the product has one count for all its sizes, every size of an
+  item shares it and is pushed the same number. Where its sizes are counted
+  separately (see "Stock counted per size" below), a variation maps to ONE
+  size: by the option's own **Square SKU** in the CMS, else by the SKU's
+  tail (`tank-top/L`), else by the variation's name in Square (`L`); a
+  variation of such a product that names no size is left unmapped and the
+  owner is emailed, because taking it off the wrong size would be worse than
+  not counting it. Any string listed
   under the product's **Square SKUs** field in the CMS maps as an alias; and
   a bundle id maps to the bundle and counts its members. The first time an
   item that does not map sells, the owner is emailed which one
   (`square-unmapped:<variation id>`) and that line is otherwise ignored. The
   map (`square_catalog`) is re-read from Square's catalogue every hour by the
   cron, so a SKU fixed in the Dashboard takes effect within the hour.
+- **Stock counted per size.** A product whose options ALL carry their own
+  `stock` in `products.json` is counted per option: each size is its own
+  ledger row, id `<product id>::<option key>` (the label lower-cased, runs
+  of anything but letters and digits turned into `-`, so `1X` is
+  `tank-top::1x`). The product's own `stock` is then ignored and "what is
+  left" is the sum of the sizes still on sale. A count on only some options
+  is refused by `qa-check.js` and read the old product-wide way by the
+  Worker. The rule is one file, `workers/state/stock-units.js`; the build
+  (`normalizeOptionStock()` in `scripts/build-site-data.js`) and the drawer
+  (`optionCounted()` in `assets/js/cart.js`) carry copies because they
+  cannot import it, and `scripts/stock-units.test.js` drives all three with
+  one catalogue. The unit id is used wherever a product id was (`inventory`,
+  `inventory_holds`, `square_catalog`), so there is no D1 migration; rows
+  are seeded the first time a count is published, like any other. `GET
+  /api/inventory` still answers per product, adding `options: {<label>:
+  count}` for these, and never exposes a unit id.
 - **Shortfall.** A register sale of more than the site had (a miscount, or a
   wrongly mapped item) takes what there is, stops at zero, and never below
   the units an open online checkout is holding, which were promised first --

@@ -504,13 +504,81 @@
     return !!item && item.id !== GIFT_CARD_ID && item.id !== "custom-box";
   }
 
+  /* SIZES COUNTED SEPARATELY. When every option of a product carries its own
+     `stock`, each size is its own shelf: the tee's L and 1X no longer share
+     one number. The rule is workers/state/stock-units.js's (read its header)
+     and scripts/stock-units.test.js holds this copy to it. Such a line gets
+     a `stockKey` naming its size and takes the size's count as its cap, so
+     two sizes of one tee stop sharing a cap while two lines of the SAME size
+     (there are none today, but a key is cheaper than a promise) still do. A
+     line with no stockKey shares by product id, exactly as before. */
+  function stockOptionKey(label) {
+    return String(label === null || label === undefined ? "" : label)
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, "-")
+      .replace(/^-+|-+$/g, "");
+  }
+
+  function optionCounted(product) {
+    var options = product && product.variants && product.variants.options;
+    if (!Array.isArray(options) || !options.length) return false;
+    var seen = {};
+    for (var i = 0; i < options.length; i++) {
+      var o = options[i];
+      if (!o || typeof o.label !== "string") return false;
+      var key = stockOptionKey(o.label);
+      if (!key || seen[key]) return false;
+      seen[key] = true;
+      if (typeof o.stock !== "number" || !isFinite(o.stock)) return false;
+    }
+    return true;
+  }
+
+  function catalogEntry(id) {
+    var data = getCatalog();
+    var list = data && Array.isArray(data.products) ? data.products : [];
+    for (var i = 0; i < list.length; i++) {
+      if (list[i] && list[i].id === id) return list[i];
+    }
+    return null;
+  }
+
+  /* Points a line at the size it draws from: sets `stockKey` and replaces
+     `maxQty` with that size's own count. Leaves every other line (a product
+     counted as a whole, a gift set, a gift card, a box) exactly as it came. */
+  function applyOptionStock(item, product) {
+    if (!sharesStockAcrossLines(item)) return item;
+    var p = product || catalogEntry(item.id);
+    if (!optionCounted(p)) {
+      if (item.stockKey) delete item.stockKey;
+      return item;
+    }
+    var wanted = stockOptionKey(item.variantLabel);
+    var opt = null;
+    for (var i = 0; i < p.variants.options.length; i++) {
+      if (stockOptionKey(p.variants.options[i].label) === wanted) opt = p.variants.options[i];
+    }
+    if (!opt) {
+      if (item.stockKey) delete item.stockKey;
+      return item;
+    }
+    item.stockKey = item.id + "::" + wanted;
+    item.maxQty = opt.stock > 0 ? Math.floor(opt.stock) : null;
+    return item;
+  }
+
+  function stockKeyOf(item) {
+    return (item && item.stockKey) || (item && item.id);
+  }
+
   function roomFor(list, item, cap) {
     if (!(cap > 0)) return null;
     if (!sharesStockAcrossLines(item)) return cap;
     var key = lineKey(item);
+    var shelf = stockKeyOf(item);
     var others = 0;
     for (var i = 0; i < list.length; i++) {
-      if (list[i] && list[i].id === item.id && lineKey(list[i]) !== key) {
+      if (list[i] && stockKeyOf(list[i]) === shelf && lineKey(list[i]) !== key) {
         others += parseInt(list[i].qty, 10) || 0;
       }
     }
@@ -519,6 +587,7 @@
 
   function addToList(items, item) {
     var list = items.slice();
+    applyOptionStock(item);
     var key = lineKey(item);
     var found = null;
     for (var i = 0; i < list.length; i++) {
@@ -535,6 +604,7 @@
       // A later add can supply a fresher maxQty (e.g. stock was updated
       // between page loads); keep whichever is present.
       if (item.maxQty) found.maxQty = item.maxQty;
+      if (item.stockKey) found.stockKey = item.stockKey;
     } else if (room !== 0) {
       item.qty = clampQty(item.qty, room);
       list.push(item);
@@ -1583,6 +1653,9 @@
       physicalSubtotal: physicalSubtotal,
       totalCount: totalCount,
       addToList: addToList,
+      optionCounted: optionCounted,
+      stockOptionKey: stockOptionKey,
+      applyOptionStock: applyOptionStock,
       toCheckoutPayload: toCheckoutPayload,
       getStripePublishableKey: getStripePublishableKey,
       buildBuyNowPayload: buildBuyNowPayload,
@@ -1990,6 +2063,8 @@
             liveOpt && typeof liveOpt.priceDelta === "number" ? liveOpt.priceDelta : 0;
         }
         it.maxQty = typeof live.stock === "number" && live.stock > 0 ? live.stock : null;
+        // ...or the chosen size's own count, where sizes are counted apart.
+        applyOptionStock(it, live);
       }
       it.price = price;
       it.qty = clampQty(it.qty, it.maxQty);
@@ -3658,7 +3733,8 @@
       item.maxQty = 1; // 1 card per line item ensures recipient isolation
     }
     item.requestedQty = item.qty;
-    var unitsBefore = unitsOf(state.items, item.id);
+    applyOptionStock(item);
+    var unitsBefore = unitsOf(state.items, item);
     state.items = addToList(state.items, item);
     var stored = state.items;
     stored.forEach(function (it) {
@@ -4252,19 +4328,23 @@
   function noteStockCap(item, unitsBefore) {
     if (!sharesStockAcrossLines(item) || !(item.maxQty > 0)) return false;
     var asked = item.requestedQty || 1;
-    if (unitsOf(state.items, item.id) - unitsBefore >= asked) return false;
-    if (unitsOf(state.items, item.id) < item.maxQty) return false;
-    var text =
-      "Only " + item.maxQty + " of " + (item.name || "this") + " left, and they're in your cart.";
+    if (unitsOf(state.items, item) - unitsBefore >= asked) return false;
+    if (unitsOf(state.items, item) < item.maxQty) return false;
+    var what = item.name || "this";
+    if (item.stockKey && item.variantLabel) what += " (" + item.variantLabel + ")";
+    var text = "Only " + item.maxQty + " of " + what + " left, and they're in your cart.";
     state.storageNotice = text;
     render();
     announce(text);
     return true;
   }
 
-  function unitsOf(list, id) {
+  /* Units in the cart drawing on the same shelf as `item`: the product's, or
+     the one size's where sizes are counted apart (stockKeyOf). */
+  function unitsOf(list, item) {
+    var shelf = stockKeyOf(item);
     return list.reduce(function (sum, it) {
-      return it && it.id === id ? sum + (parseInt(it.qty, 10) || 0) : sum;
+      return it && stockKeyOf(it) === shelf ? sum + (parseInt(it.qty, 10) || 0) : sum;
     }, 0);
   }
 
@@ -4329,12 +4409,20 @@
     var addBundleChoices = normalizeBundleVariants(item.bundleVariants);
     if (addBundleChoices) line.bundleVariants = addBundleChoices;
     var askedQty = line.qty;
-    var unitsBefore = unitsOf(state.items, line.id);
+    applyOptionStock(line);
+    var unitsBefore = unitsOf(state.items, line);
     state.items = addToList(state.items, line);
     save();
     render();
     openDrawer();
-    var capCheck = { id: line.id, name: line.name, maxQty: line.maxQty, requestedQty: askedQty };
+    var capCheck = {
+      id: line.id,
+      name: line.name,
+      maxQty: line.maxQty,
+      requestedQty: askedQty,
+      stockKey: line.stockKey,
+      variantLabel: line.variantLabel
+    };
     if (!noteStockCap(capCheck, unitsBefore)) announceAdded(item.name);
   }
 

@@ -29,7 +29,9 @@
  *   register sale applied; the owner's hourly correction), the live
  *   `available` count of every mapped product is written to Square as a
  *   PHYSICAL_COUNT for each of its variations, so the register shows the
- *   same "3 left" the site does. Only rows whose count moved are written --
+ *   same "3 left" the site does. A product whose sizes are counted
+ *   separately maps each variation to its own size's count instead
+ *   (workers/state/square-sync.js resolveSku), so L shows L's number. Only rows whose count moved are written --
  *   except on the hourly tick, which also reads Square's own counts and
  *   rewrites any that drifted from the ledger, so a webhook that failed for
  *   a day or a count typed into the Square Dashboard heals within the hour.
@@ -465,7 +467,7 @@ export async function resolveLines(env, db, index, lines) {
     const fetched = await retrieveVariations(env, unknownIds);
     const rows = [];
     for (const v of fetched) {
-      const resolved = resolveSku(v.sku, index);
+      const resolved = resolveSku(v.sku, index, v.variationName);
       rows.push({ ...v, productId: resolved ? resolved.id : null });
     }
     // An id Square itself did not return (deleted from the catalogue between
@@ -521,6 +523,9 @@ function alertUnmapped(env, ctx, unmapped, orderId) {
         next:
           "In the Square Dashboard set this item's SKU to the product's id from the CMS " +
           "(e.g. lavender-soak), or add the SKU under the product's 'Square SKUs' field in /admin. " +
+          "If the product's sizes each have their own Stock count, the register has to say which " +
+          "size this is: name the Square variation exactly like the size (e.g. L), or end its SKU " +
+          "with the size (e.g. tank-top/L). " +
           "Then adjust the Stock count by hand for the units already sold."
       }
     });
@@ -982,7 +987,7 @@ export async function runSquareReconcile(env, ctx, now = Date.now()) {
   if (index.size) {
     const listing = await listVariations(env);
     const rows = listing.rows.map((v) => {
-      const resolved = resolveSku(v.sku, index);
+      const resolved = resolveSku(v.sku, index, v.variationName);
       return { ...v, productId: resolved ? resolved.id : null };
     });
     /* One stamp for the listing, strictly newer than anything already in the

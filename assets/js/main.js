@@ -2188,12 +2188,120 @@
          a broken answer must leave the static stock alone, never stop sales. */
       if (typeof row.available !== "number" || !isFinite(row.available) || row.available < 0)
         return;
+      var moved = applyLiveOptionCounts(p, row.options);
       var n = Math.floor(row.available);
-      if (p.stock === n) return;
-      p.stock = n;
-      changed.push(p.id);
+      if (p.stock !== n) {
+        p.stock = n;
+        moved = true;
+      }
+      if (moved) changed.push(p.id);
     });
     return changed;
+  }
+
+  /* Sizes counted separately (stockByOption, baked by build-site-data.js):
+     the live answer carries each size's own count under `options`, keyed by
+     the size's label. A size that reaches 0 is switched off exactly as the
+     build switches off one the CMS says is at 0 (`countSoldOut` marks that
+     the count did it), and comes back on when its count does; a size the
+     owner switched off by hand is never switched back on from here. Returns
+     true when anything moved. */
+  function applyLiveOptionCounts(p, liveOptions) {
+    if (!p || p.stockByOption !== true || !liveOptions || typeof liveOptions !== "object") {
+      return false;
+    }
+    var options = p.variants && Array.isArray(p.variants.options) ? p.variants.options : [];
+    var moved = false;
+    options.forEach(function (o) {
+      if (!o || typeof o.stock !== "number") return;
+      var v = liveOptions[o.label];
+      if (typeof v !== "number" || !isFinite(v) || v < 0) return;
+      var n = Math.floor(v);
+      if (o.stock !== n) {
+        o.stock = n;
+        moved = true;
+      }
+      if (n <= 0 && !o.soldOut) {
+        o.soldOut = true;
+        o.countSoldOut = true;
+        moved = true;
+      } else if (n > 0 && o.countSoldOut === true) {
+        o.soldOut = false;
+        o.countSoldOut = false;
+        moved = true;
+      }
+    });
+    return moved;
+  }
+
+  /* The product page of a product whose sizes are counted separately: a size
+     the live count has just sold out is greyed out like one the page was
+     built with, and if it was the size selected, the first size still on
+     sale takes its place (firing `change`, so the price, the add buttons and
+     the sticky bar follow as they do for a tap). */
+  function syncPdpSoldOutOptions(p) {
+    var group = document.querySelector(".pdp-details .pdp-variant-group");
+    if (!group || !p || !p.variants || !Array.isArray(p.variants.options)) return;
+    var radios = group.querySelectorAll('input[type="radio"]');
+    var displaced = false;
+    Array.prototype.forEach.call(radios, function (radio) {
+      var opt = null;
+      p.variants.options.forEach(function (o) {
+        if (o && o.label === radio.value) opt = o;
+      });
+      if (!opt || !opt.soldOut || radio.disabled) return;
+      radio.disabled = true;
+      var label = radio.closest ? radio.closest("label") : null;
+      if (label) {
+        label.classList.add("is-sold-out");
+        var small = label.querySelector("small");
+        if (!small) {
+          small = document.createElement("small");
+          var text = label.querySelector("span");
+          if (text) {
+            text.appendChild(document.createTextNode(" "));
+            text.appendChild(small);
+          }
+        }
+        small.className = "";
+        small.textContent = "sold out";
+      }
+      if (radio.checked) {
+        radio.checked = false;
+        displaced = true;
+      }
+    });
+    if (!displaced) return;
+    var next = group.querySelector('input[type="radio"]:not([disabled])');
+    if (!next) return;
+    next.checked = true;
+    var evt;
+    if (typeof Event === "function") {
+      evt = new Event("change", { bubbles: true });
+    } else {
+      evt = document.createEvent("Event");
+      evt.initEvent("change", true, false);
+    }
+    next.dispatchEvent(evt);
+  }
+
+  /* What the page's stock badge and quantity cap count: the size selected
+     where sizes are counted separately, else the product. */
+  function pdpStockLeft(p) {
+    if (!p || p.stockByOption !== true || !p.variants) return p ? p.stock : undefined;
+    var options = Array.isArray(p.variants.options) ? p.variants.options : [];
+    var radio = document.querySelector(
+      '.pdp-details .pdp-variant-group input[type="radio"]:checked'
+    );
+    var chosen = null;
+    var firstOpen = null;
+    options.forEach(function (o) {
+      if (!o) return;
+      if (radio && o.label === radio.value) chosen = o;
+      if (!firstOpen && !o.soldOut) firstOpen = o;
+    });
+    var opt = chosen && !chosen.soldOut ? chosen : firstOpen;
+    return opt && typeof opt.stock === "number" ? opt.stock : 0;
   }
 
   function liveStockEnabled() {
@@ -2274,15 +2382,24 @@
     });
   }
 
+  /* Set on a product page whose sizes are counted separately: re-reads the
+     badge and the quantity cap for the size now selected. */
+  var pdpStockRefresh = null;
+
   /* The PDP is static markup: patch its two Add to Cart buttons and the
      quantity cap from the live count. Sold out swaps the buttons for the
      same inert button build-site-data.js renders when the CMS says 0. */
   function applyLiveStockToPdp(p) {
     if (!p || typeof p.stock !== "number") return;
+    if (p.stockByOption === true && p.stock > 0) syncPdpSoldOutOptions(p);
+    /* `left` is what the badge and the cap count: the whole product's count,
+       or -- sizes counted separately -- the selected size's. The page only
+       goes "Sold Out" when the product as a whole has nothing left. */
+    var left = p.stock <= 0 ? 0 : pdpStockLeft(p);
     var buttons = document.querySelectorAll("#pdpAddToCart, .pdp-sticky-add-btn.yl-add-item");
     var qtyInput = document.getElementById("pdpQty");
     var actions = document.querySelector(".pdp-actions");
-    if (p.stock <= 0) {
+    if (left <= 0) {
       Array.prototype.forEach.call(buttons, function (btn) {
         var inert = document.createElement("button");
         inert.type = "button";
@@ -2314,7 +2431,7 @@
         buyNow.parentNode.replaceChild(notify, buyNow);
       }
     } else {
-      var cap = Math.min(p.stock, 10);
+      var cap = Math.min(left, 10);
       Array.prototype.forEach.call(buttons, function (btn) {
         btn.setAttribute("data-item-max-quantity", String(cap));
         // The button carries its own quantity too; a stale 5 over a cap of 2
@@ -2345,10 +2462,10 @@
          second refresh stacked a second badge. */
       var badge = actions.parentNode.querySelector(".pdp-live-stock");
       var html =
-        p.stock <= 0
+        left <= 0
           ? '<span class="stock-badge sold-out">Sold out</span>'
-          : p.stock <= LOW_STOCK_THRESHOLD
-            ? lowStockBadgeHTML(p.stock)
+          : left <= LOW_STOCK_THRESHOLD
+            ? lowStockBadgeHTML(left)
             : "";
       if (!badge && html) {
         badge = document.createElement("div");
@@ -14416,6 +14533,7 @@
         if (mainImgEl) mainImgEl.src = optImg;
       }
       syncPdpVariantUrl(val);
+      if (pdpStockRefresh) pdpStockRefresh();
     }
 
     if (stickySelect) {
@@ -15211,6 +15329,22 @@
     fetchLiveInventory(products, function () {
       applyLiveStockToPdp(getProductMap().get(pdpId));
     });
+    /* Sizes counted separately: "Only 1 left" and the quantity cap belong to
+       the size on screen, so they are re-read whenever another is picked
+       (a tap, or the sticky bar's select, which checks the radio through
+       syncVariant and reaches here by pdpStockRefresh). */
+    var pdpProduct = getProductMap().get(pdpId);
+    if (pdpProduct && pdpProduct.stockByOption === true) {
+      pdpStockRefresh = function () {
+        applyLiveStockToPdp(getProductMap().get(pdpId));
+      };
+      document.addEventListener("change", function (e) {
+        var t = e && e.target;
+        if (t && t.matches && t.matches('.pdp-variant-group input[type="radio"]')) {
+          pdpStockRefresh();
+        }
+      });
+    }
   })();
 
   initRecentlyViewed();
