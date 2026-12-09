@@ -6027,7 +6027,11 @@ function buildSiteData() {
       "- **Description**: " + (p.description || p.blurb || "").replace(/\s+/g, " ").trim()
     );
     lines.push("- **Product page**: " + DOMAIN + "/products/" + p.id + ".html");
-    if (p.etsyUrl) lines.push("- **Also on Etsy**: " + p.etsyUrl);
+    // Only a real listing is "also on Etsy". Site-only products carry the shop
+    // page as their etsyUrl, and saying they are on Etsy would be untrue.
+    if (/\/listing\/\d+/.test(String(p.etsyUrl || ""))) {
+      lines.push("- **Also on Etsy**: " + p.etsyUrl);
+    }
     return lines.join("\n");
   }).join("\n\n");
 
