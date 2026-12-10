@@ -485,11 +485,17 @@ function setupQuizDOM(questions, selectedValues = {}) {
     dom.resultsContainer.innerHTML.includes("Your Apothecary Match"),
     "Scenario 1: Renders quiz result header"
   );
-  // Shimmer Body Oil scores 10 (treat-myself rec + matchFeatured + hydration category body)
+  /* The Sleep Salve scores 9 (gothic-calm rec 5 + hydration category 4).
+     Shimmer Body Oil used to win with 10 only because "Treat Myself" counted
+     it twice -- once for naming it, once more for it being featured -- so a
+     "Southern Gothic Calm" shopper was sent a citrus shimmer oil. An answer
+     now scores an item once (2026-12 audit); this used to accept either,
+     and the second name it accepted ("Sweet Dreams Sleep Salve") no longer
+     exists in the catalogue. */
   assert(
-    dom.resultsContainer.innerHTML.includes("Shimmer Body Oil") ||
-      dom.resultsContainer.innerHTML.includes("Sweet Dreams Sleep Salve"),
-    "Scenario 1: Recommends top scored product (Shimmer Body Oil / Sleep Salve)"
+    dom.resultsContainer.innerHTML.includes("Sleep Salve") &&
+      !dom.resultsContainer.innerHTML.includes("Shimmer Body Oil"),
+    "Scenario 1: Recommends top scored product (Sleep Salve, not the double-counted Shimmer Body Oil)"
   );
   assert(
     dom.resultsContainer.innerHTML.includes(
@@ -505,7 +511,9 @@ function setupQuizDOM(questions, selectedValues = {}) {
   if (recHtml.includes("Shimmer Body Oil")) {
     assert(
       !recHtml.includes("yl-add-item") &&
-        recHtml.includes('href="/products/shimmer-oil.html">Choose Options &amp; Add'),
+        /href="\/products\/shimmer-oil\.html"[^>]*data-i18n-tpl="tpl\.chooseOptionsAdd"[^>]*>Choose Options &amp; Add/.test(
+          recHtml
+        ),
       "Scenario 1: a match with scents to choose links to its page instead of adding the first one"
     );
   } else {
@@ -599,6 +607,47 @@ function setupQuizDOM(questions, selectedValues = {}) {
       "Picked for your answers: Everyday Softness / Herbal Salve &amp; Armor / Treat Myself."
     ),
     "Scenario 4: Correct rationale formulation"
+  );
+})();
+
+// 1.4b One answer scores an item once; a tie goes to the purpose (2026-12 audit)
+(() => {
+  /* "Gift for a Bestie" listed the keychain and the gift card by id AND
+     matchBundles hard-wired both of them in again, so each scored 8 where a
+     gift set scored 4, and the keychain (which also matches "Apparel &
+     Accessories") took every gift answer it could. With one score per
+     answer, a Southern Gothic Calm + Hydration shopper buying a gift sees
+     the Backwoods Burnout Recovery Kit (gothic pick + a gift set, 9) rather
+     than a lone Sleep Salve that only tied it on catalogue order. */
+  mockWindow.YL_CONTENT = JSON.parse(JSON.stringify(contentJson));
+  mockWindow.YL_PRODUCTS = JSON.parse(JSON.stringify(productsJson));
+  const set = productsJson.bundles.find((b) => b.id === "night-ritual-set");
+  assert(Boolean(set && set.name), "Scenario 4b: the night ritual set exists (subject present)");
+  const dom = setupQuizDOM(contentJson.quiz.questions, {
+    "quiz-vibe": "gothic-calm",
+    "quiz-need": "hydration",
+    "quiz-intent": "gift-bestie"
+  });
+  main.initApothecaryQuiz();
+  dom.section.dispatchEvent({ type: "click", target: dom.submitBtn, bubbles: true });
+  assert(
+    Boolean(set) && dom.resultsContainer.innerHTML.includes(set.name),
+    "Scenario 4b: a gift answer breaks a tie toward the gift set, not the single salve"
+  );
+
+  /* Everyday Softness + Long-Day Soaks + Gift: nothing in the keychain fits
+     the first two answers. It won here on 8 points from the gift answer
+     alone (counted twice) over the Frankincense salve's 5. */
+  const dom2 = setupQuizDOM(contentJson.quiz.questions, {
+    "quiz-vibe": "daily-soothe",
+    "quiz-need": "muscle-soak",
+    "quiz-intent": "gift-bestie"
+  });
+  main.initApothecaryQuiz();
+  dom2.section.dispatchEvent({ type: "click", target: dom2.submitBtn, bubbles: true });
+  assert(
+    !dom2.resultsContainer.innerHTML.includes("Protection Potion Keychain"),
+    "Scenario 4b: the keychain no longer wins a gift answer it only matched by being counted twice"
   );
 })();
 

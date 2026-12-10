@@ -936,7 +936,20 @@
     "auto.warmPeaSizedAmount.9b950c": "Warm a pea-sized amount between clean fingertips and gently massage into cuticles, rough heels, elbows, dry cheeks, or rough skin as needed.",
     "auto.weCouldntSendYour.70e995": "We couldn't send your message through the form right now. Please try again or email",
     "auto.weCouldntSubmitYour.1a1104": "We couldn't submit your review right now. Please try again or email",
-    "auto.yesOurYallternativeMiracle.832511": "Yes! Our Y'allternative Miracle Balm has zero essential oils and zero added fragrance—just calendula-infused oil, sweet almond oil, castor seed oil, beeswax, lanolin, shea butter, and vitamin E for lips, cuticles, and sensitive skin. Most of our other salves, soaks, and sprays use essential oils, and every ingredient is listed right on each product page so you can check before you buy."
+    "auto.yesOurYallternativeMiracle.832511": "Yes! Our Y'allternative Miracle Balm has zero essential oils and zero added fragrance—just calendula-infused oil, sweet almond oil, castor seed oil, beeswax, lanolin, shea butter, and vitamin E for lips, cuticles, and sensitive skin. Most of our other salves, soaks, and sprays use essential oils, and every ingredient is listed right on each product page so you can check before you buy.",
+    "tpl.priceFrom": "From {price}",
+    "tpl.volumeBadge": "{min}+ for {price} ea",
+    "tpl.volumeNote": "{base} each · {min}+ for {price} each (Mix & Match)",
+    "tpl.reviewRatedSr": "Rated {value} out of 5 stars.",
+    "tpl.etsyRatingInline": "{value} out of 5 on Etsy",
+    "tpl.chooseOptionsAdd": "Choose Options & Add ({price})",
+    "home.nextWorkshop": "NEXT WORKSHOP:",
+    "home.happeningNow": "HAPPENING NOW:",
+    "search.pastEvent": "Past event",
+    "thankYou.freeOrderLede": "Your order is in and headed for the workbench in Landrum, SC. Nothing was charged, so Stripe won't send a receipt: your confirmation comes by email from us at Y'allternative Living, and we'll follow up once it ships.",
+    "thankYou.orderConfirmed": "Order Confirmed",
+    "thankYou.coveredInFull": "Covered in full",
+    "home.reviewsEyebrowEtsy": "4.9★ on Etsy"
   }
 };
 

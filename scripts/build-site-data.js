@@ -4642,7 +4642,11 @@ function buildSiteData() {
           const details = resolveEventDetails(ev);
           const venue = details.venue;
           const street = details.street;
-          const note = details.note;
+          /* A past card kept its invitation ("Come find our table.") after
+             the market closed (2026-12 audit); main.js trims it the same way. */
+          const note = String(details.note || "")
+            .replace(/\s*Come find our table\.?\s*$/i, "")
+            .trim();
 
           let venueAddressHtml = "";
           if (venue && street) {
@@ -5226,7 +5230,9 @@ function buildSiteData() {
       cardsHtml +=
         '          <span class="stars" aria-hidden="true">' +
         stars +
-        '</span><span class="sr-only">Rated ' +
+        '</span><span class="sr-only" data-i18n-tpl="tpl.reviewRatedSr" data-i18n-vars="' +
+        escapeHtml(JSON.stringify({ value: String(ratingValue) })) +
+        '">Rated ' +
         escapeHtml(ratingValue) +
         " out of 5 stars.</span>\n";
       cardsHtml += '          <p>"' + escapeHtml(r.text) + '"</p>\n';
@@ -7561,7 +7567,7 @@ function renderStickyBarHtml(product, categoryLabel, imageManifest) {
 
   const maxQtyAttr =
     typeof selectedStock(p) === "number" && selectedStock(p) > 0
-      ? ' data-item-max-quantity="' + Math.min(selectedStock(p), 10) + '"'
+      ? ' data-item-max-quantity="' + selectedStock(p) + '"'
       : "";
 
   let variantWrapHtml = "";
@@ -7880,9 +7886,14 @@ function addToCartAttrs(p, categoryLabel) {
       escapeHtml(available[0].label) +
       '"';
   }
+  /* The line's cap is the shelf, the same number the shop card, a reload
+     (cart.js sanitizeStoredItems) and the Worker use. The quantity stepper's
+     max of 10 is only how many one tap adds; writing that onto the button
+     too capped a line added here at 10 while the same line after a reload
+     went to the full count (2026-12 audit). */
   const maxQty =
     typeof selectedStock(p) === "number" && selectedStock(p) > 0
-      ? ' data-item-max-quantity="' + Math.min(selectedStock(p), 10) + '"'
+      ? ' data-item-max-quantity="' + selectedStock(p) + '"'
       : "";
   return (
     ' data-item-id="' +
@@ -9544,7 +9555,7 @@ function renderJournalFeaturedCardHtml(product, categoryLabel, manifest) {
   }
   const maxQtyAttr =
     typeof selectedStock(product) === "number" && selectedStock(product) > 0
-      ? ' data-item-max-quantity="' + Math.min(selectedStock(product), 10) + '"'
+      ? ' data-item-max-quantity="' + selectedStock(product) + '"'
       : "";
   const actionControl = isGiftCard
     ? '<a class="btn btn-sm btn-primary" href="/shop.html#gift-cards">Configure Card</a>'
@@ -9729,7 +9740,9 @@ function renderJournalPostHtml(post, journalData, domain, ctx) {
   const heroHtml = imagePath
     ? "      " +
       pictureFromManifest(imagePath, manifest, {
-        alt: rawTitle,
+        /* Empty: the <h1> right above says the same words, so a screen
+           reader heard the post title twice (2026-12 audit). */
+        alt: "",
         className: "journal-hero",
         sizes: "(max-width: 820px) 100vw, 800px",
         fetchpriority: "high"

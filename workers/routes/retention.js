@@ -1,9 +1,11 @@
 /**
- * @fileoverview The four public retention endpoints.
+ * @fileoverview The public retention endpoints.
  *
  *   POST /api/unsubscribe     opt out of every marketing send  (token, no PII)
- *   POST /api/welcome-code    mint a single-use welcome discount
+ *   POST /api/welcome-code    email a single-use welcome discount to a subscriber
  *   POST /api/birthday-club   store an MM/DD birthday + consent
+ *   GET|POST /api/birthday-club/confirm
+ *                             apply a member's emailed birthday change (token)
  *   POST /api/loyalty-balance read a points balance (email AND a signed token)
  *
  * SHARED RULES
@@ -22,7 +24,8 @@
 import { ClientError, clientIp, escapeHtml, json, readJson } from "./http.js";
 import { checkRateLimit } from "../state/rate-limit.js";
 import { ensureSchema } from "../state/migrations.js";
-import { verifyToken } from "../state/magic-link.js";
+import { burnToken, signToken, verifyToken } from "../state/magic-link.js";
+import { hasOrders } from "../state/orders.js";
 import { balance } from "../state/loyalty.js";
 import {
   canonicalEmailForDedupe,
@@ -33,11 +36,19 @@ import {
   normalizeMonthDay,
   saveBirthday,
   saveWelcomeCode,
+  updateBirthday,
   suppressEmail,
   verifyUnsubscribeToken
 } from "../state/retention.js";
 import { createPromotionCode } from "./stripe.js";
-import { retentionConfig, WELCOME_CODE_DAYS } from "./retention-emails.js";
+import {
+  birthdayChangeEmail,
+  retentionConfig,
+  sendMarketingEmail,
+  WELCOME_CODE_DAYS,
+  welcomeCodeEmail
+} from "./retention-emails.js";
+import { kitSubscriberStatus } from "./kit.js";
 import { emailP, renderEmailShell } from "./email-shell.js";
 
 export const UNSUBSCRIBE_RATE_LIMIT = { limit: 20, period: 60 };
@@ -225,17 +236,49 @@ export async function handleUnsubscribe(request, env, origin) {
 /* ----------------------------------------------------- POST /api/welcome-code */
 
 /**
- * Mints ONE Stripe Promotion Code for a new subscriber.
+ * What every accepted welcome-code request is told, whoever typed which
+ * address. The code itself is never in the response.
+ */
+export const WELCOME_EMAILED_MESSAGE =
+  "If that address is on our list and hasn't ordered with us before, your code is on its way to its inbox.";
+
+/** Welcome emails one address may be sent per hour, whoever is asking. */
+export const WELCOME_CODE_EMAIL_RATE_LIMIT = { limit: 3, period: 3600 };
+
+/**
+ * Mints ONE Stripe Promotion Code for a new subscriber, and EMAILS it.
  *
  * The old welcome discount was a single string in the CMS shown to every
  * visitor forever -- screenshot-and-share bait, not a discount (research-J §3).
  * This mints a fresh code per address against one shared coupon, with
- * `max_redemptions: 1` and `restrictions[first_time_transaction]: true`, so the
- * string is worthless to anyone it was not minted for and worthless to the
- * subscriber a second time.
+ * `max_redemptions: 1`, so the string is worthless a second time.
  *
- * Idempotent by construction: `welcome_codes` is keyed on the address, so a
- * refresh returns the code already minted rather than making another one.
+ * WHY THE CODE IS NEVER IN THE RESPONSE (2026-12 audit). welcome.html asks
+ * for an address because Kit's confirmation redirect does not carry one, so
+ * the address in the request is whatever somebody typed. Printing the code on
+ * the page therefore handed a 10% code to anyone for any address, and handed
+ * a REAL subscriber's existing code to whoever typed their address. The code
+ * now goes only to the inbox it was minted for, and the response is the same
+ * `{configured: true, emailed: true, message}` for a subscriber, a stranger,
+ * a repeat and an address with a code already: the route cannot be used to
+ * learn whether an address is on the list.
+ *
+ * WHO GETS ONE
+ *   - an address Kit reports as an ACTIVE subscriber (kit.js), when
+ *     `KIT_API_KEY` is set. Without the key the subscription cannot be
+ *     checked; the code still only reaches the typed inbox, and a warning is
+ *     logged so the gap is visible.
+ *   - that has no order on file (orders.email_hash). Stripe's own
+ *     `first_time_transaction` restriction never fires here: checkout never
+ *     passes an existing Customer, and Stripe treats a session without one as
+ *     a first-time transaction every time. checkout.js and the promo preview
+ *     re-check the code's owner at redemption for the same reason
+ *     (promo-preview.js welcomeCodeOwnerHasOrdered).
+ *   - at most WELCOME_CODE_EMAIL_RATE_LIMIT emails an hour per address, so
+ *     the route cannot be used to flood somebody's inbox.
+ *
+ * Idempotent by construction: `welcome_codes` is keyed on the canonical
+ * address, so a repeat sends the code already minted rather than another.
  *
  * When `STRIPE_WELCOME_COUPON_ID` is unset the route answers
  * `{ configured: false }` and welcome.html falls back to the CMS `welcomeCode`
@@ -244,8 +287,10 @@ export async function handleUnsubscribe(request, env, origin) {
 export async function handleWelcomeCode(request, env, origin) {
   const body = await readJson(request);
   let email;
+  let canonical;
   try {
-    email = canonicalEmailForDedupe(body.email);
+    email = normalizeEmail(body.email);
+    canonical = canonicalEmailForDedupe(email);
   } catch {
     throw new ClientError("Please enter the email address you just subscribed with.");
   }
@@ -260,67 +305,163 @@ export async function handleWelcomeCode(request, env, origin) {
     // has a fallback for exactly this.
     return json({ configured: false }, 200, origin, env);
   }
-  if (!env.STATE_DB) {
+  if (!env.STATE_DB || !config.signingSecret || !env.RESEND_API_KEY) {
+    // The code can only be delivered by email now, and an email needs all
+    // three: somewhere to keep the code, a signed unsubscribe link, a sender.
+    if (env.STATE_DB && !config.signingSecret) {
+      console.error("welcome-code: MAGIC_LINK_SECRET is not configured");
+    }
+    if (!env.RESEND_API_KEY) console.error("welcome-code: RESEND_API_KEY is not configured");
     return stateUnavailable(origin, env, "Welcome codes are temporarily unavailable.");
   }
   await ensureSchema(env.STATE_DB);
 
-  const existing = await getWelcomeCode(env.STATE_DB, email);
-  if (existing) {
-    return json(
-      { configured: true, code: existing.code, expiresAt: existing.expiresAt },
-      200,
-      origin,
-      env
-    );
-  }
+  const accepted = () =>
+    json({ configured: true, emailed: true, message: WELCOME_EMAILED_MESSAGE }, 200, origin, env);
 
-  const hash = await hashEmail(email);
-  const expiresAt = Math.floor(Date.now() / 1000) + WELCOME_CODE_DAYS * 86400;
-  const promo = await createPromotionCode(
-    env,
-    {
-      couponId: config.welcomeCouponId,
-      maxRedemptions: 1,
-      expiresAt,
-      firstTimeTransaction: true,
-      metadata: { purpose: "welcome", email_hash: hash }
-    },
-    // Same address, same key, same code -- even if two tabs race.
-    `welcome-${hash}`
-  );
-  if (!promo) {
-    console.error("welcome-code: Stripe refused the promotion code");
-    return json(
-      { error: "We could not make your code just now. Please try again shortly." },
-      502,
-      origin,
-      env
-    );
-  }
-
-  await saveWelcomeCode(env.STATE_DB, {
-    email,
-    code: promo.code,
-    promoId: promo.id,
-    expiresAt: promo.expiresAt || expiresAt
+  const hash = await hashEmail(canonical);
+  const perAddress = await checkRateLimit(env, `welcome-code-mail:${hash}`, {
+    ...WELCOME_CODE_EMAIL_RATE_LIMIT,
+    failOpen: true
   });
-  // Re-read rather than trusting the mint: if two tabs raced, the INSERT OR
-  // IGNORE above kept the first code and this returns that one to both.
-  const stored = await getWelcomeCode(env.STATE_DB, email);
+  if (!perAddress.success) return accepted();
+
+  const kit = await kitSubscriberStatus(env, email);
+  if (kit === null) {
+    console.error("welcome-code: Kit could not be asked whether the address subscribed");
+    return json(
+      { error: "We could not check your subscription just now. Please try again shortly." },
+      503,
+      origin,
+      env
+    );
+  }
+  if (kit === "not-subscribed") return accepted();
+  if (kit === "unconfigured") {
+    console.warn(
+      "welcome-code: KIT_API_KEY is not set -- the code goes only to the typed inbox, but the subscription itself is not verified"
+    );
+  }
+
+  let stored = await getWelcomeCode(env.STATE_DB, canonical);
+  if (!stored) {
+    // First order only, in the Worker's own records: Stripe's restriction
+    // cannot see a returning shopper (see the header).
+    const exact = await hashEmail(email);
+    if ((await hasOrders(env.STATE_DB, exact)) || (await hasOrders(env.STATE_DB, hash))) {
+      return accepted();
+    }
+    const expiresAt = Math.floor(Date.now() / 1000) + WELCOME_CODE_DAYS * 86400;
+    const promo = await createPromotionCode(
+      env,
+      {
+        couponId: config.welcomeCouponId,
+        maxRedemptions: 1,
+        expiresAt,
+        firstTimeTransaction: true,
+        metadata: { purpose: "welcome", email_hash: hash, order_email_hash: exact }
+      },
+      // Same address, same key, same code -- even if two tabs race.
+      `welcome-${hash}`
+    );
+    if (!promo) {
+      console.error("welcome-code: Stripe refused the promotion code");
+      return json(
+        { error: "We could not make your code just now. Please try again shortly." },
+        502,
+        origin,
+        env
+      );
+    }
+    await saveWelcomeCode(env.STATE_DB, {
+      email: canonical,
+      code: promo.code,
+      promoId: promo.id,
+      expiresAt: promo.expiresAt || expiresAt
+    });
+    // Re-read rather than trusting the mint: if two tabs raced, the INSERT OR
+    // IGNORE above kept the first code and this sends that one.
+    stored = (await getWelcomeCode(env.STATE_DB, canonical)) || {
+      code: promo.code,
+      expiresAt: promo.expiresAt || expiresAt
+    };
+  }
+
+  const message = welcomeCodeEmail(stored.code, config.siteOrigin);
+  let sent;
+  try {
+    sent = await sendMarketingEmail(env, env.STATE_DB, {
+      to: email,
+      subject: message.subject,
+      html: message.html,
+      text: message.text,
+      // One send per address per hour at most (the limiter above), and a
+      // Resend retry inside that hour is the same email, not a second one.
+      idempotencyKey: `welcome-code-${hash.slice(0, 24)}-${Math.floor(Date.now() / 3600000)}`
+    });
+  } catch (err) {
+    console.error("welcome-code: the email could not be sent:", err && err.message);
+    sent = { ok: false };
+  }
+  // A suppressed address (unsubscribed or bounced) is told the same thing as
+  // everyone else: it is not a subscriber, and saying so would say who is.
+  if (sent && (sent.ok || sent.reason === "suppressed")) return accepted();
+  console.error(
+    `welcome-code: the welcome email was not sent (${(sent && (sent.reason || sent.status)) || "error"})`
+  );
   return json(
-    {
-      configured: true,
-      code: (stored && stored.code) || promo.code,
-      expiresAt: (stored && stored.expiresAt) || expiresAt
-    },
-    200,
+    { error: "We could not send your code just now. Please try again shortly." },
+    502,
     origin,
     env
   );
 }
 
 /* ---------------------------------------------------- POST /api/birthday-club */
+
+/** Every successful birthday-club answer, new member or not (see below). */
+export const BIRTHDAY_SAVED_MESSAGE =
+  "You're in. We'll send something your way on the day. If this address was already in the club with a different date, we've emailed it a link to confirm the change.";
+
+/** Change-confirmation emails one address may be sent per day. */
+export const BIRTHDAY_CHANGE_EMAIL_RATE_LIMIT = { limit: 3, period: 86400 };
+
+/** How long a birthday-change link works. */
+export const BIRTHDAY_CHANGE_TTL_SECONDS = 24 * 60 * 60;
+
+/** A change token's purpose carries the new date: `bday-MM-DD`. */
+const BIRTHDAY_CHANGE_PURPOSE = /^bday-(\d{2})-(\d{2})$/;
+
+/**
+ * The no-JavaScript answer: a small page of its own, not a 303. The redirect
+ * it replaces landed on thank-you.html?birthday=saved, which only
+ * thank-you.js can read -- so with JavaScript off the visitor saw the static
+ * "Your order is in" copy and no word about their birthday (forms audit).
+ */
+function birthdayPage(ok, message, status, siteOrigin) {
+  const shop = `${siteOrigin}/shop.html`;
+  const retry = `${siteOrigin}/thank-you.html#birthday-club-reward`;
+  const bodyHtml =
+    emailP(escapeHtml(message)) +
+    (ok
+      ? emailP(`<a class="yl-link" href="${escapeHtml(shop)}">Back to the shop</a>`, {
+          margin: "0"
+        })
+      : emailP(
+          `<a class="yl-link" href="${escapeHtml(retry)}">Try again</a> &middot; ` +
+            `<a class="yl-link" href="${escapeHtml(shop)}">Back to the shop</a>`,
+          { margin: "0" }
+        ));
+  return unsubscribeHtmlResponse(
+    renderEmailShell({
+      preheader: ok ? "Birthday saved." : "Your birthday was not saved.",
+      heading: ok ? "You're in the birthday club" : "That didn't save",
+      bodyHtml,
+      footerHtml: "Y&#39;allternative Living &middot; Landrum, SC"
+    }),
+    status
+  );
+}
 
 /**
  * Birthday club membership: an address, MM/DD, and when they said yes.
@@ -330,8 +471,17 @@ export async function handleWelcomeCode(request, env, origin) {
  * question, which is the entire reason the existing form only ever asked for
  * MM/DD (research-J §4).
  *
+ * A DIFFERENT DATE FOR AN ADDRESS ALREADY IN THE CLUB is not written here:
+ * the form is unauthenticated, and letting it overwrite would let anybody
+ * move somebody else's birthday (saveBirthday). It used to be dropped while
+ * the page said "You're in" -- a corrected date silently ignored. Now the
+ * address is emailed a signed link (BIRTHDAY_CHANGE_TTL_SECONDS) that
+ * applies the new date when clicked (handleBirthdayConfirm). The answer on
+ * screen is BIRTHDAY_SAVED_MESSAGE in every case, so it says what happened
+ * without telling a stranger whether the address was already a member.
+ *
  * Accepts a JSON fetch or a plain form post, so the form still works with
- * JavaScript off; a form post gets a 303 back to the page instead of JSON.
+ * JavaScript off; a form post gets a small HTML page back (birthdayPage).
  */
 export async function handleBirthdayClub(request, env, origin) {
   const { data, isForm } = await readBody(request);
@@ -339,20 +489,19 @@ export async function handleBirthdayClub(request, env, origin) {
 
   const done = (payload, status) => {
     if (!isForm) return json(payload, status, origin, env);
-    const state = payload && payload.success ? "saved" : "error";
-    return new Response(null, {
-      status: 303,
-      headers: {
-        Location: `${config.siteOrigin}/thank-you.html?birthday=${state}#birthday-club-reward`,
-        "Cache-Control": "no-store"
-      }
-    });
+    const ok = Boolean(payload && payload.success);
+    const message = ok
+      ? payload.message
+      : status === 503
+        ? "The birthday club is temporarily unavailable. Please try again later."
+        : (payload && payload.error) || "That didn't save. Please try again.";
+    return birthdayPage(ok, message, status, config.siteOrigin);
   };
 
   // Same silent honeypot the restock route uses: a bot that can tell it was
   // caught is a bot that stops filling the field in.
   if (data.website_hp || data.bday_website) {
-    return done({ success: true, message: "Birthday saved." }, 200);
+    return done({ success: true, message: BIRTHDAY_SAVED_MESSAGE }, 200);
   }
 
   let email;
@@ -377,13 +526,171 @@ export async function handleBirthdayClub(request, env, origin) {
       : stateUnavailable(origin, env, "The birthday club is temporarily unavailable.");
   }
   await ensureSchema(env.STATE_DB);
-  await saveBirthday(env.STATE_DB, { email, monthDay, source: "thank-you" });
+  const result = await saveBirthday(env.STATE_DB, { email, monthDay, source: "thank-you" });
 
-  return done(
-    {
-      success: true,
-      message: "You're in. We'll send something your way on the day."
-    },
+  if (result.alreadyRegistered && result.requestedMonthDay !== result.monthDay) {
+    const sent = await sendBirthdayChangeLink(env, email, result.requestedMonthDay);
+    if (!sent) {
+      return done({ error: "That didn't save just now. Please try again in a moment." }, 502);
+    }
+  }
+
+  return done({ success: true, message: BIRTHDAY_SAVED_MESSAGE }, 200);
+}
+
+/**
+ * Emails the change link. Returns false only when a send was attempted and
+ * failed; a limited or suppressed address returns true (nothing to report,
+ * and nothing that would tell a stranger about the address).
+ */
+async function sendBirthdayChangeLink(env, email, monthDay) {
+  const config = retentionConfig(env);
+  if (!config.signingSecret || !env.RESEND_API_KEY) {
+    console.error(
+      "birthday-club: a member asked for a new date but MAGIC_LINK_SECRET or RESEND_API_KEY is unset"
+    );
+    return false;
+  }
+  const hash = await hashEmail(canonicalEmailForDedupe(email));
+  const perAddress = await checkRateLimit(env, `birthday-change:${hash}`, {
+    ...BIRTHDAY_CHANGE_EMAIL_RATE_LIMIT,
+    failOpen: true
+  });
+  if (!perAddress.success) return true;
+  const { token } = await signToken(config.signingSecret, {
+    email,
+    purpose: `bday-${monthDay}`,
+    ttlSeconds: BIRTHDAY_CHANGE_TTL_SECONDS
+  });
+  const confirmUrl = `${config.siteOrigin}/api/birthday-club/confirm?t=${encodeURIComponent(token)}`;
+  const message = birthdayChangeEmail(monthDay, confirmUrl);
+  try {
+    const sent = await sendMarketingEmail(env, env.STATE_DB, {
+      to: email,
+      subject: message.subject,
+      html: message.html,
+      text: message.text,
+      idempotencyKey: `birthday-change-${hash.slice(0, 24)}-${monthDay}-${Math.floor(Date.now() / 3600000)}`
+    });
+    if (sent && (sent.ok || sent.reason === "suppressed")) return true;
+    console.error(
+      `birthday-club: change link not sent (${(sent && (sent.reason || sent.status)) || "error"})`
+    );
+    return false;
+  } catch (err) {
+    console.error("birthday-club: change link not sent:", err && err.message);
+    return false;
+  }
+}
+
+async function readBirthdayChangeToken(env, token) {
+  const config = retentionConfig(env);
+  const check = await verifyToken(config.signingSecret, String(token || ""));
+  const match = check.valid ? BIRTHDAY_CHANGE_PURPOSE.exec(String(check.purpose || "")) : null;
+  if (!match || !check.email) return null;
+  let monthDay;
+  try {
+    monthDay = normalizeMonthDay(`${match[1]}-${match[2]}`);
+  } catch {
+    return null;
+  }
+  return { ...check, monthDay };
+}
+
+function birthdayConfirmPage(heading, bodyHtml, status) {
+  return unsubscribeHtmlResponse(
+    renderEmailShell({
+      preheader: heading,
+      heading,
+      bodyHtml,
+      footerHtml: "Y&#39;allternative Living &middot; Landrum, SC"
+    }),
+    status
+  );
+}
+
+/**
+ * GET /api/birthday-club/confirm?t=<token> -- the link in the change email.
+ *
+ * Renders a button and changes nothing, for the same reason the unsubscribe
+ * link does: mail scanners and link prefetchers fetch every URL in an email,
+ * and a GET that wrote would let them confirm a change nobody asked for.
+ */
+export async function handleBirthdayConfirmGet(request, env) {
+  const config = retentionConfig(env);
+  if (!env.STATE_DB || !config.signingSecret) {
+    return birthdayConfirmPage(
+      "Temporarily unavailable",
+      emailP("We could not process that link right now. Please try again later.", {
+        margin: "0"
+      }),
+      503
+    );
+  }
+  const token = new URL(request.url).searchParams.get("t") || "";
+  const check = await readBirthdayChangeToken(env, token);
+  if (!check) {
+    return birthdayConfirmPage(
+      "This link isn't valid",
+      emailP(
+        "That link has expired or is incomplete. Send the date again from the birthday club form and we will email a fresh one.",
+        { margin: "0" }
+      ),
+      400
+    );
+  }
+  const [mm, dd] = check.monthDay.split("-");
+  const action = `/api/birthday-club/confirm?t=${encodeURIComponent(token)}`;
+  return birthdayConfirmPage(
+    "Confirm your birthday",
+    emailP(`Change the birthday on file to <strong>${escapeHtml(`${mm}/${dd}`)}</strong>?`) +
+      `<form method="POST" action="${escapeHtml(action)}" style="margin:20px 0 0;">` +
+      '<button type="submit" class="yl-btn" style="display:inline-block;padding:12px 24px;border:none;border-radius:6px;background:#7f4a13;color:#ffffff;font-family:-apple-system,BlinkMacSystemFont,Segoe UI,Helvetica,Arial,sans-serif;font-size:14px;font-weight:600;cursor:pointer;">Yes, change it</button>' +
+      "</form>",
+    200
+  );
+}
+
+/**
+ * POST /api/birthday-club/confirm?t=<token> -- applies the change. The token
+ * is single-use (burnToken) and only ever minted into an email to the address
+ * it names, so whoever clicks it can read that inbox.
+ */
+export async function handleBirthdayConfirm(request, env) {
+  const config = retentionConfig(env);
+  if (!env.STATE_DB || !config.signingSecret) {
+    return birthdayConfirmPage(
+      "Temporarily unavailable",
+      emailP("We could not process that link right now. Please try again later.", {
+        margin: "0"
+      }),
+      503
+    );
+  }
+  const token = new URL(request.url).searchParams.get("t") || "";
+  const check = await readBirthdayChangeToken(env, token);
+  await ensureSchema(env.STATE_DB);
+  if (!check || !(await burnToken(env.STATE_DB, check.tokenId, check.expiresAt))) {
+    return birthdayConfirmPage(
+      "This link isn't valid",
+      emailP(
+        "That link has expired or was already used. Send the date again from the birthday club form and we will email a fresh one.",
+        { margin: "0" }
+      ),
+      400
+    );
+  }
+  await updateBirthday(env.STATE_DB, { email: check.email, monthDay: check.monthDay });
+  const [mm, dd] = check.monthDay.split("-");
+  return birthdayConfirmPage(
+    "Birthday updated",
+    emailP(
+      `Done. The birthday on file is now <strong>${escapeHtml(`${mm}/${dd}`)}</strong>, and we'll send something your way on the day.`
+    ) +
+      emailP(
+        `<a class="yl-link" href="${escapeHtml(`${config.siteOrigin}/shop.html`)}">Back to the shop</a>`,
+        { margin: "0" }
+      ),
     200
   );
 }

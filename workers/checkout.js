@@ -165,6 +165,9 @@
  *                                         Unset = /api/welcome-code answers
  *                                         `configured: false` and welcome.html
  *                                         falls back to the CMS welcomeCode.
+ *   - KIT_API_KEY                (secret) optional Kit v4 key: /api/welcome-code
+ *                                         then mints only for an ACTIVE
+ *                                         newsletter subscriber (routes/kit.js).
  *   - STRIPE_BIRTHDAY_COUPON_ID  (var)    shared $5-off Coupon, birthday club.
  *   - STRIPE_LOYALTY_COUPON_ID   (var)    shared $5-off Coupon for points
  *                                         payouts; falls back to the birthday
@@ -202,7 +205,8 @@ import {
   copyFor as promoCopyFor,
   evaluatePromotion,
   findPromotionCode,
-  handlePromoPreview
+  handlePromoPreview,
+  welcomeCodeOwnerHasOrdered
 } from "./routes/promo-preview.js";
 import { handleStripeWebhook } from "./routes/stripe-webhook.js";
 import { handleOrderStatus } from "./routes/order-status.js";
@@ -225,6 +229,8 @@ import { handleClientReport } from "./routes/client-report.js";
 import { handleCatalogJson, handleMerchantFeed } from "./routes/live-feeds.js";
 import {
   handleBirthdayClub,
+  handleBirthdayConfirm,
+  handleBirthdayConfirmGet,
   handleLoyaltyBalance,
   handleUnsubscribe,
   handleUnsubscribeGet,
@@ -824,6 +830,125 @@ function resolveBundleVariantChoices(catalog, bundle, rawChoices, lineId) {
   return resolved;
 }
 
+/**
+ * The members of a build-your-own box that are sold in sizes/scents/blends,
+ * each with the options a box may hold: only the ones that cost the same as
+ * the product's base price, because resolveCustomBoxCents() prices a box from
+ * base prices alone. An upgrade (the 8 oz shea, the 24 oz soak) in a box
+ * would be billed at the small size's price. cart.js's boxChoiceMembers()
+ * holds the identical rule and the two MUST agree.
+ */
+function boxVariantMembers(catalog, productIds) {
+  const productMap = productMapOf(catalog);
+  const seen = new Set();
+  const members = [];
+  for (const rawId of Array.isArray(productIds) ? productIds : []) {
+    const id = String(rawId);
+    if (seen.has(id)) continue;
+    seen.add(id);
+    const p = productMap.get(id);
+    if (!hasVariantOptions(p)) continue;
+    const boxable = p.variants.options.filter(
+      (o) => o && typeof o.label === "string" && o.label && !(Number(o.priceDelta) || 0)
+    );
+    members.push({ productId: id, product: p, boxable, open: boxable.filter((o) => !o.soldOut) });
+  }
+  return members;
+}
+
+/**
+ * Validate the per-member choices a build-your-own box arrived with.
+ *
+ * Until the 2026-12 audit a box checked out as `{id, qty, boxProductIds}` and
+ * nothing else: a box holding the Shimmer Body Oil (three scents) or a tee
+ * was paid for with no scent or size anywhere on the order, and its stock
+ * hold was taken from whichever size the product page happens to pre-select.
+ * Same contract as resolveBundleVariantChoices() above -- an unknown,
+ * sold-out or missing choice is a 400 the drawer surfaces -- with one
+ * difference: a member with exactly ONE option a box may hold needs no
+ * choice, because there is nothing to choose.
+ *
+ * Returns [{productId, productName, variantName, label}] in the catalog's
+ * own spelling.
+ */
+function resolveBoxVariantChoices(catalog, productIds, rawChoices) {
+  const members = boxVariantMembers(catalog, productIds);
+  const choices =
+    rawChoices && typeof rawChoices === "object" && !Array.isArray(rawChoices) ? rawChoices : {};
+  const memberIds = new Set(members.map((m) => m.productId));
+  for (const key of Object.keys(choices)) {
+    if (!memberIds.has(key)) throw new ClientError(`"${key}" is not a choice this box needs.`);
+  }
+  const resolved = [];
+  for (const m of members) {
+    const variantName = (m.product.variants && m.product.variants.name) || "Option";
+    const requested = choices[m.productId];
+    let opt = null;
+    if (requested === undefined || requested === null || requested === "") {
+      if (m.open.length !== 1) {
+        throw new ClientError(
+          m.open.length
+            ? `Please choose a ${variantName.toLowerCase()} for the ${m.product.name} in your box.`
+            : `Sold out: ${m.product.name}`,
+          400,
+          m.open.length
+            ? undefined
+            : unavailableDetails({
+                id: CUSTOM_BOX_ID,
+                reason: "member_unavailable",
+                member: m.productId
+              })
+        );
+      }
+      opt = m.open[0];
+    } else {
+      opt = findVariantOption(m.product, requested);
+      if (!opt || !m.boxable.includes(opt)) {
+        throw new ClientError(
+          `That ${variantName.toLowerCase()} of the ${m.product.name} can't go in a box.`
+        );
+      }
+      if (opt.soldOut) {
+        throw new ClientError(
+          `${m.product.name} (${opt.label}) is sold out, so the box can't be made up that way.`,
+          400,
+          unavailableDetails({
+            id: CUSTOM_BOX_ID,
+            variant: opt.label,
+            reason: "member_unavailable",
+            member: m.productId
+          })
+        );
+      }
+    }
+    resolved.push({
+      productId: m.productId,
+      productName: m.product.name,
+      variantName,
+      label: opt.label
+    });
+  }
+  return resolved;
+}
+
+/**
+ * The same choices as a plain `{memberId: label}` map, WITHOUT refusing
+ * anything: allocateStock() runs before the line is validated and only needs
+ * to know which size's count to draw from. A choice that will be refused a
+ * moment later simply contributes nothing here.
+ */
+function boxChoiceLabels(catalog, productIds, rawChoices) {
+  const choices =
+    rawChoices && typeof rawChoices === "object" && !Array.isArray(rawChoices) ? rawChoices : {};
+  const labels = {};
+  for (const m of boxVariantMembers(catalog, productIds)) {
+    const asked = findVariantOption(m.product, choices[m.productId]);
+    const opt = asked && m.boxable.includes(asked) ? asked : m.open.length === 1 ? m.open[0] : null;
+    if (opt) labels[m.productId] = opt.label;
+  }
+  return labels;
+}
+
 // Bundles in products.json never carry their own `price` field -- like
 // main.js's bundlesHTML() and scripts/build-site-data.js's bundlePricing(),
 // their price is always computed live from their real component products'
@@ -992,9 +1117,9 @@ function allocateStock(items, catalog, availability) {
   };
 
   const bundleMap = bundleMapOf(catalog);
-  // `choices` is a gift set's `{memberId: option label}`; a custom box has
-  // none, and a member with separately counted sizes then draws from the
-  // size its own page pre-selects (stock-units.js unitFor).
+  // `choices` is `{memberId: option label}` for a gift set or a custom box
+  // (boxChoiceLabels); a member nobody chose a size for draws from the size
+  // its own page pre-selects (stock-units.js unitFor).
   const allocateComposite = (memberIds, wanted, choices) => {
     const picked = choices && typeof choices === "object" ? choices : {};
     const perUnit = new Map();
@@ -1030,7 +1155,7 @@ function allocateStock(items, catalog, availability) {
     if (!item || typeof item.id !== "string") return { qty: wanted, exhausted: null, holds: [] };
     if (item.id === CUSTOM_BOX_ID) {
       const ids = Array.isArray(item.boxProductIds) ? item.boxProductIds : [];
-      return allocateComposite(ids, wanted);
+      return allocateComposite(ids, wanted, boxChoiceLabels(catalog, ids, item.bundleVariants));
     }
     // The storefront sends a gift set as "bundle-<id>" (cart.js) while the
     // catalog keys it by the bare id. Looking the line up by the id as sent
@@ -1447,6 +1572,7 @@ function buildLineItems(catalog, items, allocation, env, metadata, availability)
     if (item.id === CUSTOM_BOX_ID) {
       const ids = Array.isArray(item.boxProductIds) ? item.boxProductIds : [];
       const unitAmount = resolveCustomBoxCents(catalog, ids);
+      const boxChoices = resolveBoxVariantChoices(catalog, ids, item.bundleVariants);
       // Boxes are capped by their scarcest tracked content, after the
       // lines before this one took their share (allocateStock). Nothing
       // left for even one box is refused by the member that ran out.
@@ -1474,10 +1600,20 @@ function buildLineItems(catalog, items, allocation, env, metadata, availability)
       // Record the exact contents so the packing slip / fulfilment side
       // knows what actually goes in the box.
       metadata[`custom_box_${boxLineIndex}`] = truncate(contents, MAX_GIFT_TEXT_LEN);
+      /* The scent/size picked for each member, in the gift-set format
+         (`gift_set_N`). A key of its own, not appended to the contents:
+         order-digest.js splits `custom_box_N` on commas into product names,
+         and a "(Lavender)" suffix would stop those names resolving. */
+      const choiceText = boxChoices
+        .map((c) => `${c.productName} — ${c.variantName}: ${c.label}`)
+        .join(" · ");
+      if (choiceText) {
+        metadata[`custom_box_${boxLineIndex}_choices`] = truncate(choiceText, MAX_GIFT_TEXT_LEN);
+      }
       return {
         name: `Build-Your-Own Box (${ids.length} items)`,
         image: null,
-        description: contents || null,
+        description: [contents, choiceText].filter(Boolean).join(" | ") || null,
         unitAmount,
         qty: boxQty,
         isGiftCard: false,
@@ -1806,6 +1942,9 @@ const ROUTES = {
   "/unsubscribe": handleUnsubscribe,
   "/welcome-code": handleWelcomeCode,
   "/birthday-club": handleBirthdayClub,
+  // The link a member's "change my birthday" email carries. GET renders a
+  // button (below); the POST it submits applies the new date.
+  "/birthday-club/confirm": handleBirthdayConfirm,
   "/loyalty-balance": handleLoyaltyBalance,
   // The passwordless order history (routes/orders.js). Same STATE_DB +
   // MAGIC_LINK_SECRET requirement as the retention routes, same 503 without.
@@ -2415,6 +2554,14 @@ async function handleCheckout(request, env, ctx, origin) {
               }
             });
           }
+          // First order only, in the Worker's own records (promo-preview.js
+          // welcomeCodeOwnerHasOrdered): Stripe's restriction cannot see a
+          // returning shopper, because no session here names a Customer.
+          if (await welcomeCodeOwnerHasOrdered(env, found)) {
+            throw new ClientError(PROMO_COPY.first_order_only, 400, {
+              promo: { code: promoCode, applied: false, reason: "rejected" }
+            });
+          }
           appliedPromotionCodeId = String(found.id);
           metadata.discount_code = truncate(verdict.code || promoCode, 100);
           promoOutcome = {
@@ -2826,6 +2973,16 @@ export default {
       } catch (err) {
         console.error("unsubscribe GET failed:", err && err.stack ? err.stack : err);
         return json({ error: "Unsubscribe is temporarily unavailable." }, 500, origin, env);
+      }
+    }
+    // Same shape for the birthday-change link (routes/retention.js): the GET
+    // a mail scanner makes changes nothing; the button's POST does.
+    if (route === "/birthday-club/confirm" && request.method === "GET") {
+      try {
+        return await handleBirthdayConfirmGet(request, env, origin);
+      } catch (err) {
+        console.error("birthday confirm GET failed:", err && err.stack ? err.stack : err);
+        return json({ error: "That link is temporarily unavailable." }, 500, origin, env);
       }
     }
     // GET-only routes must reject POST with 405 rather than falling through.

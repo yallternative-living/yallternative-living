@@ -2030,6 +2030,51 @@ async function runWorkerCheckoutTests() {
       "4229",
       "...priced from the real product prices less the box discount ($46.99 - 10%)"
     );
+
+    /* A box member sold in sizes records the size on the order (2026-12
+       audit: a box used to carry names only). The salve has ONE size a box
+       may hold -- the one at the base price the box is priced from -- so it
+       needs no pick; a pick of a size at another price is refused, because
+       the box would bill it at the base price. */
+    assert(
+      !/[(—]/.test(String(boxFine.sessionParams.get("metadata[custom_box_1]"))) &&
+        String(boxFine.sessionParams.get("metadata[custom_box_1]")).split(", ").length === 3,
+      "the box contents stay a plain list of three names, which order-digest.js splits on commas"
+    );
+    eq(
+      boxFine.sessionParams.get("metadata[custom_box_1_choices]"),
+      "Frankincense Salve — Size: 2oz",
+      "...and the size each sized member ships in is recorded beside it"
+    );
+    assert(
+      String(
+        boxFine.sessionParams.get("line_items[0][price_data][product_data][description]")
+      ).includes("Frankincense Salve — Size: 2oz"),
+      "...and on the Stripe line, so it is on the receipt"
+    );
+    const boxPicked = (bundleVariants) =>
+      executeCheckout({
+        items: [
+          {
+            id: "custom-box",
+            qty: 1,
+            boxProductIds: ["lavender-soak", "frankincense-salve", "last-three-balm"],
+            bundleVariants
+          }
+        ]
+      });
+    const boxSameSize = await boxPicked({ "frankincense-salve": "2oz" });
+    eq(boxSameSize.status, 200, "a box naming the base-price size checks out");
+    const boxUpgrade = await boxPicked({ "frankincense-salve": "1oz" });
+    eq(boxUpgrade.status, 400, "a box naming a size at another price is refused");
+    eq(
+      boxUpgrade.data.error,
+      "That size of the Frankincense Salve can't go in a box.",
+      "...saying which member"
+    );
+    eq(boxUpgrade.sessionParams, null, "...before Stripe is called");
+    const boxStray = await boxPicked({ "lavender-soak": "Large" });
+    eq(boxStray.status, 400, "a pick for a member with no options is a tampered payload");
   }
 
   /* ---- 1b. Every availability refusal also says WHICH line, structurally ---

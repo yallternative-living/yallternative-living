@@ -90,7 +90,10 @@
        the contents. Same shape of problem as gift cards, where two cards for
        different recipients mustn't merge into a quantity of 2. */
     if (item.id === "custom-box") {
-      return item.id + "|" + (item.boxProductIds || []).join(",");
+      /* ...and on the scent/blend picked for each of them: a box of Shimmer
+         Oil in Seduction is not the same box in Y'all Means All. */
+      var boxKey = bundleVariantKey(item.bundleVariants);
+      return item.id + "|" + (item.boxProductIds || []).join(",") + (boxKey ? "|" + boxKey : "");
     }
     /* A gift set whose members carry a size/scent/blend is identified by the
        choices too: "Pride Set / tee M" and "Pride Set / tee L" are two
@@ -163,6 +166,77 @@
       members.push({ productId: id, product: p, options: p.variants.options });
     });
     return members;
+  }
+
+  /* BUILD-YOUR-OWN BOX CHOICES. A box member sold in scents, blends or sizes
+     needs one picked, exactly as a gift-set member does, or fulfilment has to
+     guess which Shimmer Oil goes in (2026-12 rendered audit). Only the options
+     that cost the same as the member's base price are offered: the Worker
+     prices a box from each member's base `price` (resolveCustomBoxCents in
+     workers/checkout.js) and adds no option delta, so offering the 8 oz shea
+     would hand out a $5 upgrade free, and the 1 oz frankincense would bill
+     the 2 oz price. A member left with ONE such option on sale has nothing
+     to choose and takes it; one with none on sale cannot go in a box. */
+  function boxChoiceMembers(productIds, catalog) {
+    var ids = Array.isArray(productIds) ? productIds : [];
+    var cat = catalog || getCatalog() || {};
+    var products = Array.isArray(cat.products) ? cat.products : [];
+    var byId = new Map();
+    products.forEach(function (p) {
+      if (p && p.id) byId.set(p.id, p);
+    });
+    var seen = {};
+    var members = [];
+    ids.forEach(function (rawId) {
+      var id = String(rawId);
+      if (seen[id]) return;
+      seen[id] = true;
+      var p = byId.get(id);
+      if (!p || !p.variants || !Array.isArray(p.variants.options) || !p.variants.options.length) {
+        return;
+      }
+      var boxable = p.variants.options.filter(function (o) {
+        return o && typeof o.label === "string" && o.label && !(Number(o.priceDelta) || 0);
+      });
+      members.push({
+        productId: id,
+        product: p,
+        variantName: p.variants.name || "Option",
+        options: boxable,
+        open: boxable.filter(function (o) {
+          return !o.soldOut;
+        })
+      });
+    });
+    return members;
+  }
+
+  /* The choices a box goes in with: each picked label checked against the
+     member's boxable options still on sale, and a member with a single such
+     option filled in. `missing` lists the members still needing a choice (or
+     whose pick is unknown, sold out or priced differently) -- a box with any
+     is refused, never sent with a guess. */
+  function resolveBoxChoices(productIds, picked, catalog) {
+    var clean = normalizeBundleVariants(picked) || {};
+    var members = boxChoiceMembers(productIds, catalog);
+    var out = {};
+    var missing = [];
+    members.forEach(function (m) {
+      var label = clean[m.productId];
+      var opt = label
+        ? m.open.find(function (o) {
+            return o.label === label;
+          })
+        : m.open.length === 1
+          ? m.open[0]
+          : null;
+      if (!opt) {
+        missing.push(m.productId);
+        return;
+      }
+      out[m.productId] = opt.label;
+    });
+    return { choices: normalizeBundleVariants(out), missing: missing, members: members };
   }
 
   /* The bundle behind a cart line id ("bundle-pride-set" or "pride-set"). */
@@ -563,7 +637,10 @@
       return item;
     }
     item.stockKey = item.id + "::" + wanted;
-    item.maxQty = opt.stock > 0 ? Math.floor(opt.stock) : null;
+    /* 0 is a count, not "untracked": a size whose shelf is empty takes no
+       more (roomFor reads a stockKey'd 0 as no room), the same refusal a
+       sold-out size gets. It used to become null -- no cap at all. */
+    item.maxQty = opt.stock > 0 ? Math.floor(opt.stock) : 0;
     return item;
   }
 
@@ -661,6 +738,8 @@
       }
       return room;
     }
+    // A size counted on its own whose count is 0 has no room at all.
+    if (item && item.stockKey && cap === 0) return 0;
     if (!(cap > 0)) return null;
     if (!sharesStockAcrossLines(item)) return cap;
     return Math.max(0, cap - unitsOnShelf(list, stockKeyOf(item), key));
@@ -677,14 +756,18 @@
         break;
       }
     }
-    var room = roomFor(list, item, item.maxQty || (found && found.maxQty));
+    var room = roomFor(
+      list,
+      item,
+      item.maxQty || item.maxQty === 0 ? item.maxQty : found && found.maxQty
+    );
     if (found) {
       // room 0: the product's other lines already hold every unit, so this
       // line keeps what it has rather than growing.
       if (room !== 0) found.qty = clampQty(found.qty + item.qty, room);
       // A later add can supply a fresher maxQty (e.g. stock was updated
       // between page loads); keep whichever is present.
-      if (item.maxQty) found.maxQty = item.maxQty;
+      if (item.maxQty || item.maxQty === 0) found.maxQty = item.maxQty;
       if (item.stockKey) found.stockKey = item.stockKey;
     } else if (room !== 0) {
       item.qty = clampQty(item.qty, room);
@@ -1722,6 +1805,8 @@
       bundleVariantKey: bundleVariantKey,
       normalizeBundleVariants: normalizeBundleVariants,
       bundleVariantMembersFor: bundleVariantMembersFor,
+      boxChoiceMembers: boxChoiceMembers,
+      resolveBoxChoices: resolveBoxChoices,
       bundleLinePrice: bundleLinePrice,
       deltaForLabel: deltaForLabel,
       clampQty: clampQty,
@@ -2079,6 +2164,18 @@
           dropped++;
           return;
         }
+        /* The scent/blend picked for each member, re-checked like a gift
+           set's: a box saved before the builder asked, or whose pick has
+           since sold out, is dropped rather than packed with a guess. */
+        var boxChoices = resolveBoxChoices(it.boxProductIds, it.bundleVariants);
+        if (boxChoices.missing.length) {
+          dropped++;
+          return;
+        }
+        if (boxChoices.choices) it.bundleVariants = boxChoices.choices;
+        else delete it.bundleVariants;
+        var boxFirst = catalogProduct(it.boxProductIds[0]);
+        if (boxFirst && boxFirst.image) it.image = boxFirst.image;
         var boxCfg =
           typeof window !== "undefined" &&
           window.YL_PRODUCTS &&
@@ -2130,12 +2227,24 @@
       var liveTicket = String(it.id).indexOf(TICKET_ID_PREFIX) === 0 ? calendarTicket(it.id) : null;
       if (liveBundle) {
         price = bundleLinePrice(liveBundle, it.bundleVariants, null) || price;
+        /* Name and picture too, as the set looks today (bundlesHTML shows
+           its first member's photo). */
+        if (typeof liveBundle.name === "string" && liveBundle.name) it.name = liveBundle.name;
+        var setFirst = Array.isArray(liveBundle.productIds)
+          ? catalogProduct(liveBundle.productIds[0])
+          : null;
+        if (setFirst && setFirst.image) it.image = setFirst.image;
       } else if (liveTicket) {
         // A ticket is priced from its workshop on the calendar, as the Worker
         // prices it (workers/state/tickets.js).
         price = Number(liveTicket.price);
       } else if (live && it.id !== GIFT_CARD_ID && typeof live.price === "number") {
         price = live.price;
+        /* The name and photo the line was saved with were left as they
+           were, so a product renamed or re-photographed in the CMS showed
+           its old self in the drawer until the line was re-added. */
+        if (typeof live.name === "string" && live.name) it.name = live.name;
+        if (typeof live.image === "string" && live.image) it.image = live.image;
         if (live.variants && Array.isArray(live.variants.options) && it.variantLabel) {
           var liveOpt = live.variants.options.find(function (o) {
             return o && o.label === it.variantLabel;
@@ -2863,18 +2972,20 @@
            there was no way to check what you had chosen. */
         var lineContents = "";
         var lineBundleChoices = normalizeBundleVariants(it.bundleVariants);
-        if (lineBundleChoices) {
+        if (it.id === "custom-box" && Array.isArray(it.boxProductIds)) {
+          // Each product in the box, with the scent/size picked for it.
+          lineContents = it.boxProductIds
+            .map(function (pid) {
+              var boxed = catalogProduct(pid);
+              var picked = lineBundleChoices ? lineBundleChoices[pid] : "";
+              return (boxed ? boxed.name : pid) + (picked ? " (" + picked + ")" : "");
+            })
+            .join(" · ");
+        } else if (lineBundleChoices) {
           lineContents = Object.keys(lineBundleChoices)
             .map(function (pid) {
               var member = catalogProduct(pid);
               return (member ? member.name : pid) + ": " + lineBundleChoices[pid];
-            })
-            .join(" · ");
-        } else if (it.id === "custom-box" && Array.isArray(it.boxProductIds)) {
-          lineContents = it.boxProductIds
-            .map(function (pid) {
-              var boxed = catalogProduct(pid);
-              return boxed ? boxed.name : pid;
             })
             .join(" · ");
         }
@@ -3419,7 +3530,12 @@
     if (enableShareCart) {
       shareCartHTML =
         '<div class="yl-cart-share-wrap">' +
-        '  <button type="button" class="yl-cart-share-btn" aria-label="Share cart link">' +
+        /* No aria-label: "Share cart link" hid the visible "Share Cart with
+           Friend" (and the "copied" notice that replaces it) from anyone
+           using voice control, which addresses a button by what it shows
+           (WCAG 2.5.3; axe label-content-name-mismatch, surfaced once the
+           footer had room to show this button). */
+        '  <button type="button" class="yl-cart-share-btn">' +
         '    <svg class="yl-cart-icon yl-icon" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8"></path><polyline points="16 6 12 2 8 6"></polyline><line x1="12" y1="2" x2="12" y2="15"></line></svg> ' +
         (state.shareCartNotice || "Share Cart with Friend") +
         "  </button>" +
@@ -4413,7 +4529,18 @@
      it the drawer opens on an unchanged quantity and a screen reader hears
      "added to cart". Returns true when it spoke. */
   function noteStockCap(item, unitsBefore) {
-    if (!sharesStockAcrossLines(item) || !(item.maxQty > 0)) return false;
+    if (!sharesStockAcrossLines(item)) return false;
+    /* A size whose own count is 0 took nothing (applyOptionStock/roomFor);
+       say so rather than announcing an add that did not happen. */
+    if (item.stockKey && item.maxQty === 0) {
+      var gone = (item.name || "This") + (item.variantLabel ? " (" + item.variantLabel + ")" : "");
+      var soldText = gone + " is sold out, so it couldn't go in your cart.";
+      state.storageNotice = soldText;
+      render();
+      announce(soldText);
+      return true;
+    }
+    if (!(item.maxQty > 0)) return false;
     var asked = item.requestedQty || 1;
     if (unitsOf(state.items, item) - unitsBefore >= asked) return false;
     if (unitsOf(state.items, item) < item.maxQty) return false;
@@ -5273,9 +5400,15 @@
      recomputes it from boxProductIds before charging anything, so a tampered
      value here can't change what the customer actually pays. */
   function addCustomBox(box) {
-    if (!box || !Array.isArray(box.productIds) || !box.productIds.length) return;
+    if (!box || !Array.isArray(box.productIds) || !box.productIds.length) return false;
+    /* The scent/blend/size for each member that has one (initCustomBox asks;
+       resolveBoxChoices fills in a member with only one boxable option). A
+       box still missing one is refused here too -- a caller that skipped
+       the picker must not get a box fulfilment has to guess at. */
+    var boxChoices = resolveBoxChoices(box.productIds, box.choices);
+    if (boxChoices.missing.length) return false;
     ensureDrawer();
-    state.items = addToList(state.items, {
+    var boxLine = {
       id: "custom-box",
       name: "Build-Your-Own Box (" + box.productIds.length + " items)",
       price: box.price,
@@ -5287,11 +5420,16 @@
       variantDelta: 0,
       boxProductIds: box.productIds.slice(),
       qty: 1
-    });
+    };
+    // Where compositeMembers() looks, so the box draws on the chosen size's
+    // shelf, and where toCheckoutPayload() sends it from.
+    if (boxChoices.choices) boxLine.bundleVariants = boxChoices.choices;
+    state.items = addToList(state.items, boxLine);
     save();
     render();
     openDrawer();
     announce("Custom box added to cart.");
+    return true;
   }
 
   function checkAndApplyPromoCode(rawCode) {

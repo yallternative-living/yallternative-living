@@ -658,6 +658,50 @@ const onePage = (sessions) => [{ data: sessions, has_more: false }];
       ["Grit & Grace Starter Set"],
       "the metadata-only detector names the bundle the product came in"
     );
+
+    /* A buyer who already chose at checkout is not asked again (2026-12
+       audit): checkout.js records a set member's size in gift_set_N and a
+       box member's in custom_box_N_choices, and both used to be ignored. */
+    const chosenSet = session("cs_test_bundlechosen1", {
+      line_items: { data: [{ description: "Grit & Grace Starter Set", quantity: 1 }] },
+      metadata: {
+        retention_product_ids: "starter-self-care-set",
+        gift_set_1: "Grit & Grace Starter Set: Frankincense Salve — Size: 4 oz"
+      }
+    });
+    eq(
+      digest.productsNeedingChoice(chosenSet, cat),
+      [],
+      "a set whose member's size is recorded asks the buyer nothing"
+    );
+    const chosenSetView = digest.describeOrder(chosenSet, cat);
+    eq(chosenSetView.needsConfirmation, [], "...and the digest flags nothing to confirm");
+    assert(
+      chosenSetView.lines[0].contents.includes("Frankincense Salve (4 oz)"),
+      "...and prints the chosen size beside the member"
+    );
+    const chosenBox = session("cs_test_boxchosen0001", {
+      line_items: { data: [{ description: "Build-Your-Own Box (2 items)", quantity: 1 }] },
+      metadata: {
+        custom_box_1: "Frankincense Salve, Hand Scrub",
+        custom_box_1_choices: "Frankincense Salve — Size: 2 oz"
+      }
+    });
+    eq(
+      digest.productsNeedingChoice(chosenBox, cat),
+      [],
+      "a box whose member's size is recorded asks the buyer nothing"
+    );
+    eq(
+      digest.describeOrder(chosenBox, cat).lines[0].contents,
+      ["Frankincense Salve (2 oz)", "Hand Scrub"],
+      "...and the digest prints the size in the box contents"
+    );
+    eq(
+      digest.productsNeedingChoice(BOX_GIFT_PICKUP_ORDER, cat).map((p) => p.id),
+      ["frankincense-salve"],
+      "an older box order with no recorded size is still asked about"
+    );
   }
 
   console.log(`\nworker-order-digest.test.js: ${passed} passed, ${failed} failed`);

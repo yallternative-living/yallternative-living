@@ -936,7 +936,20 @@
     "auto.warmPeaSizedAmount.9b950c": "Calienta una cantidad del tamaño de un chícharo entre las yemas de los dedos limpias y masajea con suavidad en las cutículas, talones ásperos, codos, mejillas secas o piel áspera según sea necesario.",
     "auto.weCouldntSendYour.70e995": "No pudimos enviar tu mensaje a través del formulario en este momento. Inténtalo de nuevo o escribe a",
     "auto.weCouldntSubmitYour.1a1104": "No pudimos enviar tu reseña en este momento. Inténtalo de nuevo o escribe a",
-    "auto.yesOurYallternativeMiracle.832511": "¡Sí! Nuestro Y'allternative Miracle Balm no contiene aceites esenciales ni fragancias añadidas: solo aceite macerado con caléndula, aceite de almendra dulce, aceite de ricino, cera de abeja, lanolina, manteca de karité y vitamina E para labios, cutículas y piel sensible. La mayoría de nuestros demás ungüentos, sales de baño y brumas llevan aceites esenciales, y cada ingrediente aparece en la página del producto para que puedas revisarlo antes de comprar."
+    "auto.yesOurYallternativeMiracle.832511": "¡Sí! Nuestro Y'allternative Miracle Balm no contiene aceites esenciales ni fragancias añadidas: solo aceite macerado con caléndula, aceite de almendra dulce, aceite de ricino, cera de abeja, lanolina, manteca de karité y vitamina E para labios, cutículas y piel sensible. La mayoría de nuestros demás ungüentos, sales de baño y brumas llevan aceites esenciales, y cada ingrediente aparece en la página del producto para que puedas revisarlo antes de comprar.",
+    "tpl.priceFrom": "Desde {price}",
+    "tpl.volumeBadge": "{min}+ a {price} c/u",
+    "tpl.volumeNote": "{base} c/u · {min}+ a {price} c/u (combínalos)",
+    "tpl.reviewRatedSr": "Calificación de {value} de 5 estrellas.",
+    "tpl.etsyRatingInline": "{value} de 5 en Etsy",
+    "tpl.chooseOptionsAdd": "Elige opciones y agrega ({price})",
+    "home.nextWorkshop": "PRÓXIMO TALLER:",
+    "home.happeningNow": "AHORA MISMO:",
+    "search.pastEvent": "Evento pasado",
+    "thankYou.freeOrderLede": "Tu pedido ya está hecho y va rumbo al taller en Landrum, SC. No se cobró nada, así que Stripe no enviará un recibo: tu confirmación te llega por correo de nuestra parte, de Y'allternative Living, y te avisaremos en cuanto se envíe.",
+    "thankYou.orderConfirmed": "Pedido confirmado",
+    "thankYou.coveredInFull": "Cubierto por completo",
+    "home.reviewsEyebrowEtsy": "4.9★ en Etsy"
   }
 };
 

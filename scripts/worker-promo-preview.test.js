@@ -602,6 +602,95 @@ async function run() {
     );
   }
 
+  /* ------------------------------------------- 4. welcome codes: first order only
+     Stripe's `first_time_transaction` restriction never fires for this shop:
+     no session passes an existing Customer, and Stripe treats a session
+     without one as a first-time transaction every time. So a subscriber who
+     had already ordered could spend the welcome code on a later order. The
+     Worker checks its own order records against the hashes the code was
+     minted with, in the preview AND at checkout. */
+  {
+    const { DatabaseSync } = require("node:sqlite");
+    const { makeD1 } = require("./lib/d1-emulator.js");
+    const { applyMigrations, resetSchemaMemo } = await import("../workers/state/migrations.js");
+    const { recordOrderRow } = await import("../workers/state/orders.js");
+    const { hashEmail } = await import("../workers/state/retention.js");
+    const freshDb = async () => {
+      resetSchemaMemo();
+      const db = makeD1(new DatabaseSync(":memory:"));
+      await applyMigrations(db);
+      return db;
+    };
+    const ownerHash = await hashEmail("returning@example.com");
+    const welcome = (code) => ({
+      ...mockPromo(code, { percent: 10, firstTimeOnly: true }),
+      metadata: { purpose: "welcome", email_hash: ownerHash }
+    });
+
+    const orderedDb = await freshDb();
+    await recordOrderRow(orderedDb, {
+      sessionId: "cs_prior_order",
+      email: "returning@example.com",
+      amountTotal: 2400,
+      items: []
+    });
+    const ordered = await orderedDb
+      .prepare("SELECT COUNT(*) AS n FROM orders WHERE email_hash = ?")
+      .bind(ownerHash)
+      .first();
+    eq(Number(ordered.n), 1, "welcome: the owner's earlier order is on file (the subject exists)");
+
+    const refused = await executePreview(
+      { code: "WELCOMEAB12", items: CART },
+      { promoCodes: { WELCOMEAB12: welcome("WELCOMEAB12") }, env: { STATE_DB: orderedDb } }
+    );
+    eq(refused.status, 200, "welcome: preview of a code whose owner has ordered answers 200");
+    eq(
+      [refused.data.valid, refused.data.reason, refused.data.error],
+      [false, "rejected", promo.PROMO_COPY.first_order_only],
+      "welcome: ...and refuses it as first-order only, with a reason the drawer treats as final"
+    );
+
+    const firstTimer = await executePreview(
+      { code: "WELCOMEAB12", items: CART },
+      { promoCodes: { WELCOMEAB12: welcome("WELCOMEAB12") }, env: { STATE_DB: await freshDb() } }
+    );
+    eq(firstTimer.data.valid, true, "welcome: the same code for an owner with no order is valid");
+
+    const plain = await executePreview(
+      { code: "SPRING10", items: CART },
+      {
+        promoCodes: { SPRING10: mockPromo("SPRING10", { percent: 10 }) },
+        env: { STATE_DB: orderedDb }
+      }
+    );
+    eq(plain.data.valid, true, "welcome: a code that is not a welcome code is never checked");
+
+    const atCheckout = await executeCheckout(
+      { items: CART, discount_code: "WELCOMEAB12" },
+      { promoCodes: { WELCOMEAB12: welcome("WELCOMEAB12") }, env: { STATE_DB: orderedDb } }
+    );
+    eq(atCheckout.status, 400, "welcome: checkout with a code whose owner has ordered is refused");
+    eq(atCheckout.sessionParams, null, "welcome: ...and no session is created");
+    eq(
+      atCheckout.data.promo,
+      { code: "WELCOMEAB12", applied: false, reason: "rejected" },
+      "welcome: ...saying why, structurally"
+    );
+
+    const firstCheckout = await executeCheckout(
+      { items: CART, discount_code: "WELCOMEAB12" },
+      { promoCodes: { WELCOMEAB12: welcome("WELCOMEAB12") }, env: { STATE_DB: await freshDb() } }
+    );
+    eq(firstCheckout.status, 200, "welcome: a genuine first order with the code goes through");
+    eq(
+      firstCheckout.sessionParams &&
+        firstCheckout.sessionParams.get("discounts[0][promotion_code]"),
+      "promo_WELCOMEAB12",
+      "welcome: ...with the code attached"
+    );
+  }
+
   console.log(`\nworker-promo-preview.test.js: ${passed} passed, ${failed} failed`);
   process.exit(failed ? 1 : 0);
 }

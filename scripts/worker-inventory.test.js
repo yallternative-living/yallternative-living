@@ -449,10 +449,17 @@ async function run() {
       { restocked: [] },
       "a second refund event restocks nothing"
     );
+    const walkBefore = (await inv.readAvailability(db, ["single-tee"])).get("single-tee");
     eq(
-      await inv.restockInventory(db, "cs_walk"),
-      { restocked: [] },
+      (await inv.restockInventory(db, "cs_walk")).restocked,
+      [],
       "a released hold cannot be restocked"
+    );
+    const walkAfter = (await inv.readAvailability(db, ["single-tee"])).get("single-tee");
+    eq(
+      [walkAfter.onHand, walkAfter.reserved],
+      [walkBefore.onHand, walkBefore.reserved],
+      "...and refunding it moves no count"
     );
     eq(
       (await inv.holdRows(db, "cs_pay")).map((r) => r.state),
@@ -537,6 +544,85 @@ async function run() {
       [teeAfterRefund.onHand, teeAfterRefund.available],
       [0, 0],
       "...so the empty shelf stays empty"
+    );
+
+    // REFUNDED BEFORE THE COMMIT. Stripe does not promise event order and
+    // retries a failed checkout.session.completed for days, so a full refund
+    // can be processed while the order's hold is still active, or already
+    // swept. Restocking used to do nothing there, and the completion that
+    // followed took the refunded order's units off the shelf for good.
+    const refundFirstDb = await freshDb();
+    await inv.syncInventory(refundFirstDb, tracked);
+    await inv.reserveInventory(
+      refundFirstDb,
+      "cs_refund_first",
+      [{ productId: "last-three-balm", qty: 2 }],
+      t0
+    );
+    const rfBefore = (await inv.readAvailability(refundFirstDb, ["last-three-balm"])).get(
+      "last-three-balm"
+    );
+    eq([rfBefore.onHand, rfBefore.reserved], [3, 2], "refund-first: the order holds 2 of 3");
+    const rf = await inv.restockInventory(refundFirstDb, "cs_refund_first", t0 + 1);
+    eq(rf.restocked, [], "refund-first: nothing was committed, so nothing is restocked");
+    eq(
+      rf.voided,
+      [{ productId: "last-three-balm", qty: 2, was: "active" }],
+      "refund-first: ...but the active hold is closed"
+    );
+    const rfLate = await inv.commitInventory(refundFirstDb, "cs_refund_first", t0 + 2);
+    eq(rfLate.committed, [], "refund-first: the completion that follows takes nothing");
+    eq(rfLate.refunded, true, "refund-first: ...and says the order was refunded");
+    const rfAfter = (await inv.readAvailability(refundFirstDb, ["last-three-balm"])).get(
+      "last-three-balm"
+    );
+    eq(
+      [rfAfter.onHand, rfAfter.reserved, rfAfter.available],
+      [3, 0, 3],
+      "refund-first: all 3 stay on the shelf and on sale"
+    );
+
+    // ...and the same when the sweep had already released the hold.
+    const sweptRefundDb = await freshDb();
+    await inv.syncInventory(sweptRefundDb, tracked);
+    await inv.reserveInventory(
+      sweptRefundDb,
+      "cs_swept_refund",
+      [{ productId: "last-three-balm", qty: 2 }],
+      t0
+    );
+    eq(
+      await inv.sweepStaleHolds(sweptRefundDb, t0 + inv.HOLD_TTL_MS + 1),
+      1,
+      "refund-after-sweep: the hold is swept (the subject exists)"
+    );
+    const sr = await inv.restockInventory(
+      sweptRefundDb,
+      "cs_swept_refund",
+      t0 + inv.HOLD_TTL_MS + 2
+    );
+    eq(
+      sr.voided,
+      [{ productId: "last-three-balm", qty: 2, was: "released" }],
+      "refund-after-sweep: the released hold is closed"
+    );
+    const srLate = await inv.commitInventory(
+      sweptRefundDb,
+      "cs_swept_refund",
+      t0 + inv.HOLD_TTL_MS + 3
+    );
+    eq(
+      [srLate.committed, srLate.late],
+      [[], undefined],
+      "refund-after-sweep: the late completion is not a late commit any more"
+    );
+    const srAfter = (await inv.readAvailability(sweptRefundDb, ["last-three-balm"])).get(
+      "last-three-balm"
+    );
+    eq(
+      [srAfter.onHand, srAfter.available],
+      [3, 3],
+      "refund-after-sweep: the refunded order's units never leave the shelf"
     );
 
     // An unpaid session that expired is not a late commit: nothing calls

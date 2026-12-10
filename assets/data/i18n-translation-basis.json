@@ -924,6 +924,19 @@
     "welcome.sortYouOutSuffix": "50320faab3",
     "welcome.tenPercentPromise": "f4d5f18f91",
     "welcome.title": "eb8e3a2092",
-    "welcome.unsubscribeNote": "420afcc96d"
+    "welcome.unsubscribeNote": "420afcc96d",
+    "tpl.priceFrom": "b54ff093f5",
+    "tpl.volumeBadge": "bc5d8a3385",
+    "tpl.volumeNote": "ec915e95fb",
+    "tpl.reviewRatedSr": "394c397ac6",
+    "tpl.etsyRatingInline": "43c32275d3",
+    "tpl.chooseOptionsAdd": "7ce9211d87",
+    "home.nextWorkshop": "ff1ab78bb1",
+    "home.happeningNow": "95a0c9fce3",
+    "search.pastEvent": "7a39cdfe7a",
+    "thankYou.freeOrderLede": "4f5ff1c01c",
+    "thankYou.orderConfirmed": "b357a2a729",
+    "thankYou.coveredInFull": "2ef6c011d5",
+    "home.reviewsEyebrowEtsy": "36d0d70e62"
   }
 }

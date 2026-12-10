@@ -29,6 +29,7 @@
   var successPanel = document.getElementById("safetySuccess");
   var emailUsPanel = document.getElementById("safetyEmailUs");
   var referenceOut = document.getElementById("safetyReference");
+  var emailedNote = document.getElementById("safetyEmailedNote");
   var formError = document.getElementById("safetyFormError");
   var submitBtn = document.getElementById("safetySubmit");
   var productSelect = document.getElementById("safety-product");
@@ -169,8 +170,19 @@
 
   /* -------------------------------------------------------------- rendering */
 
-  function showSuccess(reference) {
-    if (referenceOut) referenceOut.textContent = reference || "in the email we just sent you";
+  /* `emailed` is the Worker's word that Resend accepted the reporter's own
+     copy. The page used to promise "we've emailed it to you as well" either
+     way (2026-12 audit), so the claim now shows only when that is true, and
+     a missing reference no longer points at an email that may not exist. */
+  function showSuccess(reference, emailed) {
+    if (referenceOut) {
+      referenceOut.textContent =
+        reference ||
+        (emailed
+          ? "in the email we just sent you"
+          : "not shown here, so email us and we will look it up");
+    }
+    if (emailedNote) emailedNote.hidden = emailed !== true;
     showFormError("");
     if (successPanel) {
       successPanel.hidden = false;
@@ -213,7 +225,7 @@
     var state = params.get("report");
     if (!state) return;
     if (state === "received") {
-      showSuccess(params.get("ref") || "");
+      showSuccess(params.get("ref") || "", params.get("emailed") === "1");
     } else if (state === "email-us") {
       showEmailUs();
     } else {
@@ -270,7 +282,7 @@
             showEmailUs();
             return;
           }
-          showSuccess(result.payload.reference);
+          showSuccess(result.payload.reference, result.payload.emailed === true);
           return;
         }
         /* Never print the server's own error string: a shopper filing a

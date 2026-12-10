@@ -452,22 +452,83 @@ async function run() {
       "...and not touching the size it did not choose"
     );
 
-    // A custom box member has no size: it draws from the size on sale.
+    /* A box is priced from base prices, so it may only hold a size that
+       costs the base price. The salve's base-price size is switched off and
+       its other size is $4 cheaper: the box used to hold the cheap size and
+       charge for the dear one (2026-12 audit). It is refused instead. */
     const boxEnv = await makeEnv();
     const box = await checkout(
       boxEnv,
       [{ id: "custom-box", qty: 5, boxProductIds: ["sized-salve", "plain-soak", "plain-body"] }],
       "cs_box"
     );
-    eq(box.status, 200, "a custom box with a sized member checks out");
+    eq(box.status, 400, "a box whose sized member has no base-price size on sale is refused");
+    eq(box.data.error, "Sold out: Sized Salve", "...by the member's name");
     eq(
-      await holdsOf(boxEnv, "cs_box"),
+      box.data.unavailable,
+      [{ id: "custom-box", reason: "member_unavailable", member: "sized-salve" }],
+      "...in the shape the drawer acts on"
+    );
+    eq(await holdsOf(boxEnv, "cs_box"), [], "...holding nothing");
+
+    /* A member in two scents at one price, counted separately (Rose 1,
+       Sage 3): the box must say which, and holds the one it says. */
+    const scentCatalog = JSON.parse(JSON.stringify(catalog));
+    scentCatalog.products.push({
+      id: "scented-body",
+      name: "Scented Body",
+      price: 12,
+      category: "body",
+      variants: {
+        name: "Scent",
+        options: [
+          { label: "Rose", priceDelta: 0, stock: 1 },
+          { label: "Sage", priceDelta: 0, stock: 3 }
+        ]
+      }
+    });
+    const scentIds = ["scented-body", "plain-soak", "plain-body"];
+    const unpickedEnv = await makeEnv();
+    const unpicked = await checkout(
+      unpickedEnv,
+      [{ id: "custom-box", qty: 1, boxProductIds: scentIds }],
+      "cs_box_unpicked",
+      scentCatalog
+    );
+    eq(unpicked.status, 400, "a box member with two scents needs a pick");
+    eq(
+      unpicked.data.error,
+      "Please choose a scent for the Scented Body in your box.",
+      "...and the refusal says which"
+    );
+    const pickedEnv = await makeEnv();
+    const picked = await checkout(
+      pickedEnv,
       [
-        ["plain-body", 2, "active"],
-        ["plain-soak", 2, "active"],
-        ["sized-salve::1-oz", 2, "active"]
+        {
+          id: "custom-box",
+          qty: 5,
+          boxProductIds: scentIds,
+          bundleVariants: { "scented-body": "Sage" }
+        }
       ],
-      "...capped by the 2 the on-sale size has, never drawing on the size switched off"
+      "cs_box_picked",
+      scentCatalog
+    );
+    eq(picked.status, 200, "a box with its scent picked checks out");
+    eq(
+      await holdsOf(pickedEnv, "cs_box_picked"),
+      [
+        ["plain-body", 3, "active"],
+        ["plain-soak", 3, "active"],
+        ["scented-body::sage", 3, "active"]
+      ],
+      "...capped by the 3 the picked scent has, holding that scent"
+    );
+    eq(
+      await available(pickedEnv, "scented-body::rose"),
+      1,
+      "...and not touching the scent it did not pick"
     );
 
     // A half-filled set of counts is read the old way: one product-wide row.
@@ -592,6 +653,59 @@ async function run() {
       ],
       "a set rung up at the register counts a sized member off its on-sale size"
     );
+    // ...unless the register line names the size: a "Tee Set" variation called
+    // "L" (or SKU "tee-set/L") used to take the S tee off the shelf anyway.
+    eq(
+      sync.expandLine({ id: "tee-set", kind: "bundle", sizeHints: ["tee-set/L"] }, 1, index),
+      [
+        { productId: "sized-tee::l", qty: 1 },
+        { productId: "plain-body", qty: 1 }
+      ],
+      "a set whose SKU names a size counts that size of its sized member"
+    );
+    eq(
+      sync.expandLine(
+        { id: "tee-set", kind: "bundle", sizeHints: ["tee-set", "Large / l"] },
+        1,
+        index
+      )[0],
+      { productId: "sized-tee::l", qty: 1 },
+      "...and so does a set whose variation name carries the size among other words"
+    );
+    eq(
+      sync.expandLine(
+        { id: "tee-set", kind: "bundle", sizeHints: ["tee-set", "Regular"] },
+        1,
+        index
+      )[0],
+      { productId: "sized-tee::s", qty: 1 },
+      "...while a line naming no size of that member still takes the pre-selected size"
+    );
+    {
+      const { resolveLines: resolveSetLines } = await import("../workers/routes/square-webhook.js");
+      const setDb = await freshDb();
+      await inv.syncFromCatalog(setDb, catalog);
+      await sync.upsertCatalogRows(setDb, [
+        {
+          variationId: "SQ-SET-L",
+          sku: "tee-set",
+          itemName: "Tee Set",
+          variationName: "L",
+          productId: "tee-set"
+        }
+      ]);
+      const setLines = await resolveSetLines({}, setDb, index, [
+        { variationId: "SQ-SET-L", qty: 1, name: "Tee Set", variationName: "L" }
+      ]);
+      eq(
+        setLines.mapped,
+        [
+          { productId: "sized-tee::l", qty: 1 },
+          { productId: "plain-body", qty: 1 }
+        ],
+        "a register sale of the L Tee Set deducts the L tee, end to end"
+      );
+    }
 
     // A register sale of one variation moves only that size.
     const db = await freshDb();

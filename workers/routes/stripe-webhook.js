@@ -420,11 +420,12 @@ function contentsOf(session) {
     .sort((a, b) => a[1].localeCompare(b[1]) || Number(a[2]) - Number(b[2]))
     .map((m) => ({ kind: m[1], n: m[2], value: oneLine(metadata[m[0]]) }))
     .filter((row) => row.value)
-    .map((row) =>
-      row.kind === "custom_box"
-        ? `Box ${row.n} contents: ${row.value}`
-        : `Set choices: ${row.value}`
-    );
+    .map((row) => {
+      if (row.kind !== "custom_box") return `Set choices: ${row.value}`;
+      // The scent/size picked for a box member (checkout.js, 2026-12).
+      const picked = oneLine(metadata[`custom_box_${row.n}_choices`]);
+      return `Box ${row.n} contents: ${row.value}` + (picked ? ` | choices: ${picked}` : "");
+    });
 }
 
 /**

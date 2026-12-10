@@ -264,7 +264,7 @@ function pointsLineText(pointsUrl) {
 export const DEFAULT_USAGE_GUIDE_INTRO =
   "Here's how to actually use the thing, before you just smell it and put it on a shelf. (We see you. We do it too.)";
 export const DEFAULT_REVIEW_REQUEST_INTRO =
-  'You\'ve had it a little while now, so: tell us the truth. Good, bad, or "it\'s fine, I guess." We can take it, and the next person reading the page genuinely needs to know.';
+  "You've had it a little while now, so: tell us the truth. Good, bad, or \"it's fine, I guess.\" We can take it, and the next person reading the page genuinely needs to know.";
 export const DEFAULT_RECOVERY_INTRO =
   "No judgment — checkout is a whole ordeal sometimes. Everything's still where you left it, and this link picks it right back up.";
 
@@ -434,6 +434,68 @@ export function birthdayEmail(code, amountCents, siteOrigin, intro) {
     `Here's $${amount} off: ${code}\n` +
     `One use, yours only, good for 30 days. Enter it at checkout.\n\n${siteOrigin}/shop.html`;
   return { subject: `Happy birthday — here's $${amount} on us`, html, text };
+}
+
+/**
+ * The welcome code, sent to the address it was minted for. It is emailed and
+ * never shown on welcome.html: a code printed on the page went to whoever
+ * typed an address, which made every subscriber's code anybody's.
+ */
+export function welcomeCodeEmail(code, siteOrigin) {
+  const bodyHtml =
+    emailP(
+      "Thanks for joining the list. Here&#39;s the 10% off we promised for your first order."
+    ) +
+    renderCodeWell({
+      label: "Your welcome code",
+      value: code,
+      subline: `One use, first order only, good for ${WELCOME_CODE_DAYS} days.`
+    }) +
+    renderEmailButton(`${siteOrigin}/shop.html`, "Start shopping") +
+    emailP("Enter it at checkout in the box marked &ldquo;Add promotion code&rdquo;.", {
+      muted: true,
+      margin: "0"
+    });
+  const html = renderEmailShell({
+    preheader: "Your 10% welcome code is inside.",
+    heading: "Welcome to the list, y'all",
+    bodyHtml
+  });
+  const text =
+    "Welcome to the list, y'all.\n\n" +
+    `Here's 10% off your first order: ${code}\n` +
+    `One use, first order only, good for ${WELCOME_CODE_DAYS} days. Enter it at checkout.\n\n` +
+    `${siteOrigin}/shop.html`;
+  return { subject: "Your Y'allternative Living welcome code", html, text };
+}
+
+/**
+ * "Did you mean to change your birthday?" -- the only way a birthday already
+ * on file is changed. The form on thank-you.html is unauthenticated, so the
+ * new date only lands when someone who can read this inbox clicks through.
+ */
+export function birthdayChangeEmail(monthDay, confirmUrl) {
+  const [mm, dd] = String(monthDay).split("-");
+  const pretty = `${mm}/${dd}`;
+  const bodyHtml =
+    emailP(
+      `Someone (hopefully you) asked us to change the birthday on file for this address to <strong>${escapeHtml(pretty)}</strong>.`
+    ) +
+    renderEmailButton(confirmUrl, "Yes, change it") +
+    emailP(
+      "If that wasn&#39;t you, ignore this email and nothing changes. The link stops working in 24 hours.",
+      { muted: true, margin: "0" }
+    );
+  const html = renderEmailShell({
+    preheader: `Confirm your new birthday: ${pretty}.`,
+    heading: "Confirm your birthday",
+    bodyHtml
+  });
+  const text =
+    `Someone (hopefully you) asked us to change the birthday on file for this address to ${pretty}.\n\n` +
+    `Confirm it here: ${confirmUrl}\n\n` +
+    "If that wasn't you, ignore this email and nothing changes. The link stops working in 24 hours.";
+  return { subject: "Confirm your new birthday", html, text };
 }
 
 /** Loyalty payout: the points turned into a code without anyone asking. */

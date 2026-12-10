@@ -445,10 +445,11 @@ export async function restockInventoryForRefund(charge, env, ctx) {
   if (!session || !session.id) return { restocked: [], reason: "no-session" };
   await ensureSchema(env.STATE_DB);
   const out = await restockInventory(env.STATE_DB, session.id);
-  tellRegister(
-    env,
-    ctx,
-    out.restocked.map((h) => h.productId)
-  );
+  // A hold voided while still active gave its reservation back, so its
+  // available count moved too (workers/state/inventory.js restockInventory).
+  tellRegister(env, ctx, [
+    ...out.restocked.map((h) => h.productId),
+    ...(out.voided || []).filter((h) => h.was === "active").map((h) => h.productId)
+  ]);
   return out;
 }

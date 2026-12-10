@@ -50,8 +50,12 @@ name: QA checks
 #     a skipped job reports success to branch protection, so an incomplete
 #     filter is a silent gap rather than a saving.
 #   * fast smoke test (test:smoke): executes in <3s (<0.5s typical) on every run.
-#   * conditional browser job: heavy multi-engine Playwright browser downloads
+#   * conditional browser jobs: heavy multi-engine Playwright browser downloads
 #     and tests are reserved for core file changes or pushes to main.
+#   * sharded integration pool: the browser suites are about 1,100 suite-seconds
+#     and one runner already runs four at a time, so the pool is split across a
+#     matrix of runners instead (see the `integration` job). That is wall-clock
+#     time bought with free minutes: the repo is public.
 #   * PUPPETEER_SKIP_DOWNLOAD on the `qa` job: that job runs lint/format/smoke/qa
 #     only. Every browser-driven suite is named `*.browser.test.js` and belongs
 #     to `npm run test:integration`; `npm test` globs the unit pool with that
@@ -162,17 +166,37 @@ jobs:
   # The browser gates. These were local-only until now, which meant the
   # accessibility gate, the scroll-reveal gate and the Puppeteer suites could
   # all regress and still show a green board -- exactly how a blank about.html
-  # reached production once already. They cost minutes (a Puppeteer Chromium
-  # download plus three Playwright engines), so they run as their own job:
-  # `qa` above stays fast and fails first on the cheap stuff, and the engines
-  # are cached between runs keyed on the lockfile.
-  browser:
+  # reached production once already. They cost minutes, so they run after
+  # `qa`, which stays fast and fails first on the cheap stuff.
+  #
+  # They are three jobs. `integration` is `npm run test:integration` split
+  # across a matrix of runners; `cross-browser` is the Playwright gate on its
+  # own runner; `browser` is the one check that says whether all of them
+  # passed, so there is still a single name to require and to read.
+  #
+  # Shards. One runner took about six minutes over the integration pool with
+  # four suites running at a time, and adding workers to a four-core machine
+  # buys timing flakes, not speed. Each shard runs
+  # `node scripts/run-integration-tests.js --shard=N/3`; the plan is computed
+  # from the full suite list in every shard (scripts/integration-shards.js),
+  # so no suite can fall between them, and a11y-check.js, the longest suite,
+  # scans a third of the pages on each. The matrix list and the "/3" below
+  # have to agree: scripts/integration-shards.test.js reads this file and
+  # fails `npm test` if a shard is listed that is never run or run that is
+  # never listed.
+  integration:
     needs: [changes, qa]
     if: github.ref == 'refs/heads/main' || needs.changes.outputs.core == 'true'
     runs-on: ubuntu-latest
-    # ~6 minutes cold (engine downloads), less on a cache hit. Browser jobs are
-    # the ones that hang -- a wedged page load has no deadline of its own.
-    timeout-minutes: 30
+    # About three minutes. Browser jobs are the ones that hang -- a wedged
+    # page load has no deadline of its own.
+    timeout-minutes: 20
+    strategy:
+      # Let every shard finish: a failure in one says nothing about the suites
+      # in the others, and a cancelled shard is a third of the gate unread.
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -183,7 +207,12 @@ jobs:
           cache: "npm"
       # No PUPPETEER_SKIP_DOWNLOAD here: test:integration needs that Chromium.
       - run: npm ci --no-audit --no-fund
+      # Only shard 1 gets the Playwright engines: the runner pins every suite
+      # that requires "playwright" to it (PLAYWRIGHT_SHARD in
+      # scripts/integration-shards.js), so the other shards skip a download
+      # and an apt install they would never use.
       - name: Cache Playwright engines
+        if: matrix.shard == 1
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/ms-playwright
@@ -195,6 +224,68 @@ jobs:
             playwright-${{ runner.os }}-
       # Left unconditional even on a cache hit: the download is skipped but the
       # system libraries WebKit needs are not part of the cache.
+      - name: Install Playwright engines
+        if: matrix.shard == 1
+        run: npx playwright install --with-deps chromium firefox webkit
+      - run: npm run test:integration -- --shard=${{ matrix.shard }}/3
+
+  cross-browser:
+    needs: [changes, qa]
+    if: github.ref == 'refs/heads/main' || needs.changes.outputs.core == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      # This job drives Playwright only; nothing in it opens Puppeteer's
+      # Chromium, so it does not download one.
+      PUPPETEER_SKIP_DOWNLOAD: "true"
+      PUPPETEER_SKIP_CHROMIUM_DOWNLOAD: "true"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "24"
+          cache: "npm"
+      - run: npm ci --no-audit --no-fund
+      - name: Cache Playwright engines
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
+          restore-keys: |
+            playwright-${{ runner.os }}-
       - run: npx playwright install --with-deps chromium firefox webkit
-      - run: npm run test:integration
       - run: npm run test:cross-browser
+
+  # One check for the whole browser gate. It runs even when a job above
+  # failed or was skipped, because a job that is skipped for a failed
+  # dependency reports nothing, and "nothing" reads as green. The rule: when
+  # the browser gates were due (a push to main, or a core path changed) every
+  # one of them must have succeeded; when they were not due they must have
+  # been skipped, not failed. A cancelled run is left cancelled.
+  browser:
+    needs: [changes, qa, integration, cross-browser]
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Every browser gate passed
+        env:
+          DUE: ${{ github.ref == 'refs/heads/main' || needs.changes.outputs.core == 'true' }}
+          CHANGES: ${{ needs.changes.result }}
+          QA: ${{ needs.qa.result }}
+          INTEGRATION: ${{ needs.integration.result }}
+          CROSS_BROWSER: ${{ needs.cross-browser.result }}
+        run: |
+          echo "changes=$CHANGES qa=$QA integration=$INTEGRATION cross-browser=$CROSS_BROWSER due=$DUE"
+          if [ "$CHANGES" != "success" ] || [ "$QA" != "success" ]; then
+            echo "The browser gates did not run because an earlier job did not pass."
+            exit 1
+          fi
+          if [ "$DUE" = "true" ]; then want=success; else want=skipped; fi
+          if [ "$INTEGRATION" != "$want" ] || [ "$CROSS_BROWSER" != "$want" ]; then
+            echo "Expected integration and cross-browser to be '$want'."
+            exit 1
+          fi
+          echo "Browser gates: $want."

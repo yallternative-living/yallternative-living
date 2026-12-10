@@ -47,6 +47,8 @@ import { stripeGet } from "./stripe.js";
 import { isGiftCardCode } from "./gift-cards.js";
 import { checkRateLimit } from "../state/rate-limit.js";
 import { loadSiteSettings } from "../state/site-data.js";
+import { ensureSchema } from "../state/migrations.js";
+import { hasOrders } from "../state/orders.js";
 
 /** Lookups per client per minute. Fails open: a limiter that cannot count
  *  must not hide a working code. */
@@ -74,7 +76,11 @@ export const PROMO_COPY = {
   gift_card_conflict: "Promo codes and gift cards can't be combined. Remove one to continue.",
   gift_card_purchase:
     "Codes can't be used to buy gift cards. Take the gift card out of the cart to use one.",
-  rejected: "That code couldn't be applied to this order."
+  rejected: "That code couldn't be applied to this order.",
+  // Answered with reason "rejected" (a reason the drawer already treats as
+  // final), carrying this sentence as its `error`.
+  first_order_only:
+    "That welcome code is for a first order, and the address it was made for has already ordered with us."
 };
 
 /**
@@ -148,6 +154,43 @@ export async function findPromotionCode(env, code) {
     if (!coupon) return null;
   }
   return { ...found, coupon: coupon && typeof coupon === "object" ? coupon : null };
+}
+
+/**
+ * Has the subscriber a welcome code was minted for already ordered?
+ *
+ * The welcome code is first-order only, and Stripe's own
+ * `restrictions.first_time_transaction` cannot enforce that here: checkout
+ * never passes an existing Customer, and Stripe counts every session without
+ * one as a first-time transaction. So the Worker checks its own order records
+ * against the hashes the code was minted with (routes/retention.js puts the
+ * canonical address's hash in `email_hash` and the address-as-typed's in
+ * `order_email_hash`). Any other code answers false.
+ *
+ * Fails OPEN on a database error, like every other ledger read on the money
+ * path: an unreadable order table must not refuse a real first order.
+ */
+export async function welcomeCodeOwnerHasOrdered(env, promotionCode) {
+  const md = promotionCode && promotionCode.metadata;
+  if (!md || md.purpose !== "welcome" || !env || !env.STATE_DB) return false;
+  const hashes = [md.email_hash, md.order_email_hash].filter(
+    (h, i, all) => typeof h === "string" && /^[a-f0-9]{64}$/.test(h) && all.indexOf(h) === i
+  );
+  if (!hashes.length) return false;
+  try {
+    await ensureSchema(env.STATE_DB);
+    for (const hash of hashes) {
+      if (await hasOrders(env.STATE_DB, hash)) return true;
+    }
+  } catch (err) {
+    console.error("promo: could not read order history for a welcome code:", err && err.message);
+  }
+  return false;
+}
+
+/** The refusal for a welcome code whose owner has already ordered. */
+export function firstOrderOnlyMiss() {
+  return { valid: false, reason: "rejected", error: PROMO_COPY.first_order_only };
 }
 
 function exhausted(maxRedemptions, timesRedeemed) {
@@ -304,5 +347,9 @@ export async function handlePromoPreview(request, env, origin, ctx, deps) {
   if (found === null) return json(miss("unavailable"), 200, origin, env);
   if (!found) return json(miss("unknown"), 200, origin, env);
 
-  return json(evaluatePromotion(found, priced.subtotalCents), 200, origin, env);
+  const verdict = evaluatePromotion(found, priced.subtotalCents);
+  if (verdict.valid && (await welcomeCodeOwnerHasOrdered(env, found))) {
+    return json(firstOrderOnlyMiss(), 200, origin, env);
+  }
+  return json(verdict, 200, origin, env);
 }

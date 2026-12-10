@@ -124,8 +124,11 @@
       <!-- The code is MINTED PER SUBSCRIBER, not printed from the CMS.
            assets/js/welcome.js (loaded below, before main.js) asks
            POST /api/welcome-code for a Stripe Promotion Code with
-           max_redemptions 1 and first_time_transaction true, so the string on
-           this page is worthless to anyone it was not made for. The old
+           max_redemptions 1, refused at checkout once the address has ordered.
+           The Worker EMAILS that code to the address it was made for and
+           answers every address the same way, so this page never shows a
+           minted code (2026-12 audit); the card below only ever shows the
+           CMS fallback. The old
            behaviour -- one static site.welcomeCode shown to every visitor
            forever -- was screenshot-and-share bait (research-J §3).
 

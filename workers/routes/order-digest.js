@@ -177,6 +177,37 @@ function customBoxContents(session) {
     );
 }
 
+/**
+ * The option checkout.js recorded for a product inside a gift set
+ * (`gift_set_N`) or a build-your-own box (`custom_box_N_choices`), or "".
+ * Both are written as "Product — Variant: Label · Product — Variant: Label".
+ *
+ * Before this existed the size-confirmation email and the digest's
+ * "confirm with the buyer" list both fired for every set or box holding a
+ * product with options, including the ones whose buyer had already chosen
+ * at checkout (2026-12 audit). A value cut short by the metadata length cap
+ * simply finds nothing, and the buyer is asked as before.
+ */
+function recordedChoice(session, entry) {
+  if (!entry || !entry.name) return "";
+  const metadata = (session && session.metadata) || {};
+  const marker = `${entry.name} — `;
+  for (const key of Object.keys(metadata)) {
+    if (!/^(gift_set_\d+|custom_box_\d+_choices)$/.test(key)) continue;
+    for (const part of String(metadata[key] || "").split(" · ")) {
+      const at = part.indexOf(marker);
+      if (at === -1) continue;
+      const rest = part.slice(at + marker.length);
+      const colon = rest.indexOf(": ");
+      const label = (colon === -1 ? "" : rest.slice(colon + 2)).trim();
+      // Not checked against today's options: the size may have sold out
+      // since, and it was still the one this buyer chose.
+      if (label) return label;
+    }
+  }
+  return "";
+}
+
 function metadataList(session, key) {
   return String(((session && session.metadata) || {})[key] || "")
     .split(",")
@@ -191,11 +222,12 @@ function metadataList(session, key) {
  *
  * METADATA ONLY, deliberately: the Stripe webhook is handed a session with no
  * `line_items`, and fetching them would put a second Stripe call on the money
- * path. checkout.js records a chosen option only for a plain product line (it
- * goes in the line name), so by construction a product reached through a bundle
- * or a build-your-own box never has one -- which is exactly the case this
- * finds. `retention_product_ids` carries the bundle's own id; the box carries
- * its contents by name in `custom_box_N`.
+ * path. A plain product line carries its option in the line name; a gift set
+ * or a build-your-own box is one line, so its members' options live in
+ * `gift_set_N` / `custom_box_N_choices` (recordedChoice above). A member with
+ * options and NO recorded choice -- an order from before those keys existed --
+ * is the case this finds. `retention_product_ids` carries the bundle's own
+ * id; the box carries its contents by name in `custom_box_N`.
  *
  * @returns {Array<{id: string, name: string, options: string[], source: string, via: string}>}
  */
@@ -203,6 +235,7 @@ export function productsNeedingChoice(session, catalog) {
   const found = new Map();
   const remember = (entry, source, via) => {
     if (!needsChoice(entry) || found.has(entry.id)) return;
+    if (recordedChoice(session, entry)) return;
     found.set(entry.id, { id: entry.id, name: entry.name, options: entry.options, source, via });
   };
 
@@ -297,14 +330,16 @@ export function describeOrder(session, catalog) {
       boxIndex += 1;
       for (const name of contents) {
         const entry = catalog.byName.get(nameKey(name));
-        line.contents.push(entry ? entry.name : name);
-        flag(entry, "Build-Your-Own Box");
+        const picked = recordedChoice(session, entry);
+        line.contents.push((entry ? entry.name : name) + (picked ? ` (${picked})` : ""));
+        if (!picked) flag(entry, "Build-Your-Own Box");
       }
     } else if (parsed.entry && parsed.entry.isBundle) {
       for (const childId of parsed.entry.productIds) {
         const entry = catalog.byId.get(childId);
-        line.contents.push(entry ? entry.name : childId);
-        flag(entry, parsed.entry.name);
+        const picked = recordedChoice(session, entry);
+        line.contents.push((entry ? entry.name : childId) + (picked ? ` (${picked})` : ""));
+        if (!picked) flag(entry, parsed.entry.name);
       }
     } else if (parsed.entry && !parsed.option) {
       flag(parsed.entry, parsed.entry.name);
