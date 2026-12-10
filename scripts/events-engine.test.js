@@ -263,6 +263,49 @@ assert(
   icsOutput.includes("LOCATION:Summerville Punk Flea Market\\, Ladson\\, SC"),
   "ICS contains escaped location"
 );
+
+// An event with a venue and street address: the calendar entry carries them,
+// so a phone's map can find the place, and the description carries the hours
+// that live only in dateLabel. It used to send "name, city" (2026-12 audit).
+const venueIcs = main
+  .generateIcsContent({
+    id: "yuletide-2026-12-11",
+    date: "2026-12-11",
+    endDate: "2026-12-11",
+    dateLabel: "December 11, 2026 · Friday, 6:30pm–8:30pm",
+    name: "Sip, Sparkle & Create",
+    location: "Greenville, SC",
+    zip: "29609",
+    venue: "Half Rooted Colombian Restaurant",
+    address: "1419 Wade Hampton Blvd",
+    note: "A Yule workshop."
+  })
+  .split("\r\n ")
+  .join("");
+assert(
+  venueIcs.includes(
+    "LOCATION:Half Rooted Colombian Restaurant\\, 1419 Wade Hampton Blvd\\, Greenville\\, SC 29609"
+  ),
+  "ICS location is the venue and street address when events.json has them"
+);
+assert(
+  venueIcs.includes(
+    "DESCRIPTION:When: December 11\\, 2026 · Friday\\, 6:30pm–8:30pm\\n\\nA Yule workshop."
+  ),
+  "...and the description carries the hours from dateLabel"
+);
+const venueGcal = main.generateGoogleCalendarUrl({
+  date: "2026-12-11",
+  name: "Sip, Sparkle & Create",
+  location: "Greenville, SC",
+  venue: "Half Rooted Colombian Restaurant",
+  address: "1419 Wade Hampton Blvd"
+});
+assert(
+  new URL(venueGcal).searchParams.get("location") ===
+    "Half Rooted Colombian Restaurant, 1419 Wade Hampton Blvd, Greenville, SC",
+  "Google Calendar gets the same venue and address"
+);
 assert(icsOutput.includes("STATUS:CONFIRMED"), "ICS contains STATUS:CONFIRMED");
 assert(
   icsOutput.endsWith("END:VEVENT\r\nEND:VCALENDAR"),

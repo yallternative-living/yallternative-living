@@ -770,6 +770,52 @@ function testShareCartAndMerging() {
     list = cartEngine.addToList(list, Object.assign({ maxQty: 4 }, oneOunce));
     eq(list.length, 1, "Another size cannot exceed the product's shared stock");
 
+    // Gift sets and boxes draw on their members' shelves (2026-12 audit: a
+    // kit whose shea butter had 4 on the shelf went to 13 in the drawer
+    // while the Worker sold 4).
+    const priorCatalog = globalThis.YL_PRODUCTS;
+    globalThis.YL_PRODUCTS = {
+      products: [
+        { id: "shea-butter", name: "Shea", price: 18, stock: 4 },
+        { id: "sleep-salve", name: "Sleep", price: 20, stock: 15 }
+      ],
+      bundles: [{ id: "night-ritual-set", productIds: ["sleep-salve", "shea-butter"], price: 34 }]
+    };
+    try {
+      let sets = cartEngine.addToList([], { id: "bundle-night-ritual-set", qty: 13, price: 34 });
+      eq(sets[0].qty, 4, "A gift set is capped by its scarcest member's stock");
+      const afterShea = cartEngine.addToList(sets, {
+        id: "shea-butter",
+        qty: 2,
+        maxQty: 4,
+        price: 18
+      });
+      eq(afterShea.length, 1, "...and a standalone line of that member finds the shelf spoken for");
+      const afterBox = cartEngine.addToList(sets, {
+        id: "custom-box",
+        boxProductIds: ["shea-butter", "sleep-salve", "sleep-salve"],
+        qty: 1,
+        price: 50
+      });
+      eq(afterBox.length, 1, "...and so does a box holding it");
+      sets = cartEngine.addToList([], { id: "bundle-night-ritual-set", qty: 1, price: 34 });
+      const mixed = cartEngine.addToList(sets, { id: "shea-butter", qty: 9, maxQty: 4, price: 18 });
+      eq(
+        mixed.map((l) => l.qty),
+        [1, 3],
+        "A member line takes what the set leaves: 4 on the shelf, 1 in the set, 3 for the jar"
+      );
+      const box = cartEngine.addToList([], {
+        id: "custom-box",
+        boxProductIds: ["sleep-salve", "sleep-salve", "shea-butter"],
+        qty: 20,
+        price: 50
+      });
+      eq(box[0].qty, 4, "A box counts each member it holds (2 sleep per box: 7; 1 shea: 4)");
+    } finally {
+      globalThis.YL_PRODUCTS = priorCatalog;
+    }
+
     // Merge different variant (1oz) once stock allows it
     list = cartEngine.addToList(list, Object.assign({ maxQty: 6 }, oneOunce));
     eq(list.length, 2, "Different variant added as new line");

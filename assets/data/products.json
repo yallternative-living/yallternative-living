@@ -551,7 +551,7 @@
       "blurb": "Deep Shea Rest, whipped thick with raw African shea and a lavender-forward blend underneath. Massage it into damp skin after your shower and let it work on rough heels and winter-dry patches while you sleep. Built as a night ritual, not just a lotion.",
       "etsyUrl": "https://www.etsy.com/listing/4460110222/lavender-shea-body-butter-raw-african",
       "rating": {
-        "value": 4.6,
+        "value": 4.5,
         "count": 2
       },
       "ingredients": [
@@ -1596,7 +1596,7 @@
   "faq": [
     {
       "question": "Where do you ship from?",
-      "answer": "Straight out of Landrum, SC. Most orders ship in 1–3 business days. Anything still waiting on a batch is marked Coming Soon on its product page, with the batch date right there. If we ever can't ship inside that window, we'll email you a new date, and you can take it or cancel for a full refund."
+      "answer": "Straight out of Landrum, SC. Most orders ship in 1–3 business days. Anything still waiting on a batch is marked Coming Soon on its product page, with the batch date right there once we've set it. If we ever can't ship inside that window, we'll email you a new date, and you can take it or cancel for a full refund."
     },
     {
       "question": "Do you offer free shipping?",
@@ -1644,7 +1644,7 @@
     },
     {
       "question": "What do Coming Soon and Sold Out mean?",
-      "answer": "Coming Soon means that batch hasn't been poured yet; the estimated batch date is right on the product page. Sold Out means the last jar walked out the door and a fresh batch is on the list. Either way, hit Notify Me When in Stock and leave your email. Once it's back on the shelf we'll send you a heads-up, and you can unsubscribe any time."
+      "answer": "Coming Soon means that batch hasn't been poured yet; the estimated batch date goes on the product page as soon as we've set one. Sold Out means the last jar walked out the door and a fresh batch is on the list. Either way, hit Notify Me When in Stock and leave your email. Once it's back on the shelf we'll send you a heads-up, and you can unsubscribe any time."
     },
     {
       "question": "Where are the ingredients listed, and what should I know if I have allergies?",
@@ -1756,7 +1756,7 @@
     "name": "Y'allternative Living",
     "etsyShopUrl": "https://www.etsy.com/shop/YallternativeLivinCO",
     "rating": 4.9,
-    "reviewCount": 33,
+    "reviewCount": 35,
     "freeShippingThreshold": 40,
     "shippingMilestones": [
       {

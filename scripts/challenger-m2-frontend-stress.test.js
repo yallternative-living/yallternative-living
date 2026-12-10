@@ -497,10 +497,20 @@ function setupQuizDOM(questions, selectedValues = {}) {
     ),
     "Scenario 1: Generates contextual rationale with human-readable choices"
   );
-  assert(
-    dom.resultsContainer.innerHTML.includes("yl-add-item"),
-    "Scenario 1: Renders add-to-cart button"
-  );
+  /* Shimmer Oil comes in three scents and Sleep Salve in one size; the quiz
+     adds a one-option match straight to the cart, and sends a match with a
+     choice to make to its page rather than picking the first scent for the
+     shopper (2026-12 audit). */
+  const recHtml = dom.resultsContainer.innerHTML;
+  if (recHtml.includes("Shimmer Body Oil")) {
+    assert(
+      !recHtml.includes("yl-add-item") &&
+        recHtml.includes('href="/products/shimmer-oil.html">Choose Options &amp; Add'),
+      "Scenario 1: a match with scents to choose links to its page instead of adding the first one"
+    );
+  } else {
+    assert(recHtml.includes("yl-add-item"), "Scenario 1: Renders add-to-cart button");
+  }
 })();
 
 // 1.2 Test Scenario 2: Ritual rest / muscle soak / gift bestie

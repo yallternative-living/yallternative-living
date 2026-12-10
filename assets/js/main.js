@@ -882,7 +882,10 @@
         .then(function (res) {
           if (!res.ok) throw new Error("Signup rejected: " + res.status);
           var box = form.closest(".footer-signup");
-          if (box) box.classList.add("is-subscribed");
+          if (box) {
+            box.classList.add("is-subscribed");
+            focusConfirmation(box.querySelector(".footer-signup-confirm"));
+          }
         })
         .catch(function () {
           /* Deliberately not falling back to form.submit() here. That fired a
@@ -1004,6 +1007,43 @@
     }
   }
 
+  /* Submit waits for the Turnstile token instead of reading whatever exists
+     at that instant: the widget only starts loading on the first focus in
+     the form, so a quick or autofilled submit went out without one and the
+     Worker answered "Bot check failed" (2026-12 audit). */
+  /* The form that had focus is now display:none, so focus fell to <body>
+     and a screen reader heard nothing (2026-12 audit). Move it onto the
+     confirmation, the way safety.js and orders.js already do. */
+  function focusConfirmation(el) {
+    if (!el || typeof el.focus !== "function") return;
+    if (typeof el.setAttribute === "function") el.setAttribute("tabindex", "-1");
+    try {
+      el.focus({ preventScroll: true });
+    } catch {
+      el.focus();
+    }
+  }
+
+  function waitForFormTurnstile(form) {
+    var t = window.YL_TELEMETRY;
+    if (t && typeof t.waitForTurnstileToken === "function") return t.waitForTurnstileToken(form);
+    return Promise.resolve(getFormTurnstileToken(form));
+  }
+
+  /* No token although this page uses Turnstile: the check never loaded
+     (a blocker, a network that drops challenges.cloudflare.com). Sending
+     anyway can only fail, so say what happened and offer the address. */
+  function turnstileUnavailable(token) {
+    var t = window.YL_TELEMETRY;
+    return !token && !!(t && typeof t.turnstileActive === "function" && t.turnstileActive());
+  }
+
+  var TURNSTILE_UNAVAILABLE_SHORT =
+    "Our spam check didn't load (a content blocker or your network may be stopping it). Please try again in a moment.";
+
+  var TURNSTILE_UNAVAILABLE_MSG =
+    "Our spam check didn't load (a content blocker or your network may be stopping it), so this wasn't sent. Try again in a moment, or email it to ";
+
   function getFormTurnstileToken(form) {
     if (!form) return "";
     if (window.YL_TELEMETRY && typeof window.YL_TELEMETRY.getTurnstileToken === "function") {
@@ -1066,12 +1106,21 @@
         submitBtn.disabled = false;
         submitBtn.textContent = submitLabel;
       };
-      fetch(form.action, {
-        method: "POST",
-        body: new FormData(form),
-        headers: { Accept: "application/json" }
-      })
+      waitForFormTurnstile(form)
+        .then(function (token) {
+          if (turnstileUnavailable(token)) {
+            restoreBtn();
+            showFormFallback(form, TURNSTILE_UNAVAILABLE_MSG, "shop@yallternativeliving.com");
+            return null;
+          }
+          return fetch(form.action, {
+            method: "POST",
+            body: new FormData(form),
+            headers: { Accept: "application/json" }
+          });
+        })
         .then(function (res) {
+          if (!res) return;
           return res
             .json()
             .catch(function () {
@@ -1086,6 +1135,7 @@
                   if (typeof wrap.scrollIntoView === "function") {
                     wrap.scrollIntoView({ behavior: "smooth", block: "nearest" });
                   }
+                  focusConfirmation(wrap.querySelector(".review-form-confirm"));
                 }
                 form.reset();
                 resetFormTurnstile(form);
@@ -1215,12 +1265,21 @@
         submitBtn.disabled = false;
         submitBtn.textContent = submitLabel;
       };
-      fetch(form.action, {
-        method: "POST",
-        body: new FormData(form),
-        headers: { Accept: "application/json" }
-      })
+      waitForFormTurnstile(form)
+        .then(function (token) {
+          if (turnstileUnavailable(token)) {
+            restoreBtn();
+            showFormFallback(form, TURNSTILE_UNAVAILABLE_MSG, "hello@yallternativeliving.com");
+            return null;
+          }
+          return fetch(form.action, {
+            method: "POST",
+            body: new FormData(form),
+            headers: { Accept: "application/json" }
+          });
+        })
         .then(function (res) {
+          if (!res) return;
           return res
             .json()
             .catch(function () {
@@ -1235,6 +1294,7 @@
                   if (typeof col.scrollIntoView === "function") {
                     col.scrollIntoView({ behavior: "smooth", block: "start" });
                   }
+                  focusConfirmation(col.querySelector(".contact-form-confirm"));
                 }
                 form.reset();
                 resetFormTurnstile(form);
@@ -3717,15 +3777,18 @@
     new FormData(state.form).forEach(function (value, key) {
       restockPayload[key] = typeof value === "string" ? value : "";
     });
-    if (!restockPayload["cf-turnstile-response"]) {
-      var restockTs = getFormTurnstileToken(state.form);
-      if (restockTs) restockPayload["cf-turnstile-response"] = restockTs;
-    }
-    fetch(restockEndpoint, {
-      method: "POST",
-      headers: { "Content-Type": "application/json", Accept: "application/json" },
-      body: JSON.stringify(restockPayload)
-    })
+    var restockToken = restockPayload["cf-turnstile-response"]
+      ? Promise.resolve(restockPayload["cf-turnstile-response"])
+      : waitForFormTurnstile(state.form);
+    restockToken
+      .then(function (restockTs) {
+        if (restockTs) restockPayload["cf-turnstile-response"] = restockTs;
+        return fetch(restockEndpoint, {
+          method: "POST",
+          headers: { "Content-Type": "application/json", Accept: "application/json" },
+          body: JSON.stringify(restockPayload)
+        });
+      })
       .then(function (res) {
         if (!res.ok) throw new Error("Signup failed");
         resetFormTurnstile(state.form);
@@ -4367,13 +4430,19 @@
      instead of it. "featured" keeps the catalog's own listed order. */
   function sortProducts(list, mode) {
     var arr = list.slice();
+    // Sort on the price the card shows: a "From $14" card sorted as its $20
+    // base used to land after a $19 one (2026-12 audit).
+    var shown = function (p) {
+      var from = pricePrefixFrom(p);
+      return from === null ? p.price : from;
+    };
     if (mode === "price-asc")
       arr.sort(function (a, b) {
-        return a.price - b.price;
+        return shown(a) - shown(b);
       });
     else if (mode === "price-desc")
       arr.sort(function (a, b) {
-        return b.price - a.price;
+        return shown(b) - shown(a);
       });
     else if (mode === "name-asc")
       arr.sort(function (a, b) {
@@ -6376,6 +6445,36 @@
     return { start: startStr, end: endStr };
   }
 
+  /* Where a calendar entry says the event is: the venue and its street
+     address from events.json, so a phone's map can find it. Both exports
+     used to send the event name plus the city ("Sip, Sparkle & Create,
+     Greenville, SC"), which no map resolves (2026-12 audit). */
+  function calendarLocation(ev) {
+    if (!ev) return "Landrum, SC";
+    var clean = function (p) {
+      return typeof p === "string" ? p.trim() : "";
+    };
+    var venue = clean(ev.venue);
+    var address = clean(ev.address);
+    var city = clean(ev.location);
+    if (!venue && !address) {
+      // No venue on file: the event's own name is the best place name there is.
+      if (!city) return "Landrum, SC";
+      return ev.name ? ev.name + ", " + city : city;
+    }
+    var where = [venue, address, city].filter(Boolean).join(", ");
+    var zip = clean(ev.zip);
+    return zip ? where + " " + zip : where;
+  }
+
+  /* The hours live only in the free-text dateLabel ("Friday, 6:30pm-8:30pm"),
+     so the entry stays all-day and the description carries them. */
+  function calendarHoursLine(ev) {
+    return ev && typeof ev.dateLabel === "string" && ev.dateLabel.trim()
+      ? "When: " + ev.dateLabel.trim() + "\n\n"
+      : "";
+  }
+
   function generateGoogleCalendarUrl(ev) {
     if (!ev) return "";
     var dates = getCalendarDates(ev);
@@ -6383,19 +6482,12 @@
       ev.name && ev.name.indexOf("Y'allternative") !== -1
         ? ev.name
         : "Y'allternative Living at " + (ev.name || "Pop-Up Market");
-    var details = ev.note || "Handmade small-batch apothecary goods & apparel.";
+    var details =
+      calendarHoursLine(ev) + (ev.note || "Handmade small-batch apothecary goods & apparel.");
     if (ev.url) {
       details += "\n\nMore info: " + ev.url;
     }
-    var location = ev.location
-      ? ev.name
-        ? ev.name + ", " + ev.location
-        : ev.location
-      : "Landrum, SC";
-    if (ev.note && ev.zip && ev.note.indexOf(ev.zip) !== -1) {
-      var match = ev.note.match(/^([^.]+?\b\d{5}\b)/);
-      if (match) location = match[1].trim();
-    }
+    var location = calendarLocation(ev);
 
     return (
       "https://calendar.google.com/calendar/render?action=TEMPLATE" +
@@ -6476,22 +6568,16 @@
        byte-identical file, so re-importing updates rather than duplicates),
        but no longer a lie about when it was produced. */
     var dtstamp = (dates.start || "19700101") + "T000000Z";
-    var description = ev.note || "Handmade small-batch apothecary goods & apparel in Landrum, SC.";
+    var description =
+      calendarHoursLine(ev) +
+      (ev.note || "Handmade small-batch apothecary goods & apparel in Landrum, SC.");
     /* events.json is CMS-editable, and this URL is handed to whatever calendar
        client imports the file. Same gate the event card's link uses. */
     var eventUrl = safeUrl(ev.url);
     if (eventUrl) {
       description += " More info: " + eventUrl;
     }
-    var location = ev.location
-      ? ev.name
-        ? ev.name + ", " + ev.location
-        : ev.location
-      : "Landrum, SC";
-    if (ev.note && ev.zip && ev.note.indexOf(ev.zip) !== -1) {
-      var match = ev.note.match(/^([^.]+?\b\d{5}\b)/);
-      if (match) location = match[1].trim();
-    }
+    var location = calendarLocation(ev);
 
     var lines = [
       "BEGIN:VCALENDAR",
@@ -6808,9 +6894,15 @@
     if (typeof document === "undefined" || !document.head) return;
     if (!siteFlagEnabled("enableEventJsonLd")) return;
     var ldObjects = buildEventsJsonLd(events);
-    if (!ldObjects.length) return;
-
     var script = document.getElementById("yl-event-jsonld");
+    if (!ldObjects.length) {
+      // The build writes a static block of the events upcoming at build
+      // time, and a build only runs on a commit. Once every one of them has
+      // ended, leaving that block would tell crawlers past events are still
+      // scheduled (2026-12 audit), so it goes.
+      if (script && script.parentNode) script.parentNode.removeChild(script);
+      return;
+    }
     if (!script) {
       script = document.createElement("script");
       script.id = "yl-event-jsonld";
@@ -6927,17 +7019,20 @@
       }
 
       var marketPayload = { email: email };
-      var marketTs = getFormTurnstileToken(form);
-      if (marketTs) marketPayload["cf-turnstile-response"] = marketTs;
-
-      fetch(form.action, {
-        method: "POST",
-        headers: { "Content-Type": "application/json", Accept: "application/json" },
-        body: JSON.stringify(marketPayload)
-      })
-        .then(function (res) {
-          return res.json().then(function (body) {
-            return { ok: res.ok, body: body || {} };
+      waitForFormTurnstile(form)
+        .then(function (marketTs) {
+          if (turnstileUnavailable(marketTs)) {
+            return { ok: false, body: { error: TURNSTILE_UNAVAILABLE_SHORT } };
+          }
+          if (marketTs) marketPayload["cf-turnstile-response"] = marketTs;
+          return fetch(form.action, {
+            method: "POST",
+            headers: { "Content-Type": "application/json", Accept: "application/json" },
+            body: JSON.stringify(marketPayload)
+          }).then(function (res) {
+            return res.json().then(function (body) {
+              return { ok: res.ok, body: body || {} };
+            });
           });
         })
         .then(function (result) {
@@ -9108,48 +9203,59 @@
       /* Ignore search param parsing failure */
     }
 
-    var hash = window.location.hash.replace("#", "");
-    var hashIsCategory =
-      hash &&
-      categories.some(function (c) {
-        return c.id === hash;
-      });
-    var hashIsConcern =
-      hash &&
-      concerns.some(function (c) {
-        return c.id === hash;
-      });
+    /* Reads #salves / #sleep-and-calm style hashes into the filters. Run on
+       load and again on hashchange: the footer's category links on shop.html
+       itself only change the hash, and with no listener they changed the URL
+       and nothing else (2026-12 audit). */
+    function applyHashFilter() {
+      var hash = window.location.hash.replace("#", "");
+      var hashIsCategory =
+        hash &&
+        categories.some(function (c) {
+          return c.id === hash;
+        });
+      var hashIsConcern =
+        hash &&
+        concerns.some(function (c) {
+          return c.id === hash;
+        });
 
-    if (hashIsCategory) {
-      state.filter = hash;
-      row.querySelectorAll(".filter-pill").forEach(function (b) {
-        var isActive = b.getAttribute("data-filter") === hash;
-        b.classList.toggle("active", isActive);
-        b.setAttribute("aria-pressed", isActive ? "true" : "false");
-      });
-    } else if (hashIsConcern) {
-      state.concern = hash;
-      if (concernRow) {
-        concernRow.querySelectorAll(".concern-pill").forEach(function (b) {
-          var isActive = b.getAttribute("data-concern") === hash;
+      if (hashIsCategory) {
+        state.filter = hash;
+        row.querySelectorAll(".filter-pill").forEach(function (b) {
+          var isActive = b.getAttribute("data-filter") === hash;
           b.classList.toggle("active", isActive);
           b.setAttribute("aria-pressed", isActive ? "true" : "false");
         });
-      }
-    }
-
-    if (hashIsCategory || hashIsConcern) {
-      /* No element carries the category or vibe id, so the browser cannot scroll to
-         it; bring the filtered grid into view ourselves. */
-      var catalogAnchor = document.getElementById("shop-catalog") || row;
-      window.requestAnimationFrame(function () {
-        try {
-          catalogAnchor.scrollIntoView({ block: "start" });
-        } catch {
-          /* older engines: leave the page where it is */
+      } else if (hashIsConcern) {
+        state.concern = hash;
+        if (concernRow) {
+          concernRow.querySelectorAll(".concern-pill").forEach(function (b) {
+            var isActive = b.getAttribute("data-concern") === hash;
+            b.classList.toggle("active", isActive);
+            b.setAttribute("aria-pressed", isActive ? "true" : "false");
+          });
         }
-      });
+      }
+
+      if (hashIsCategory || hashIsConcern) {
+        /* No element carries the category or vibe id, so the browser cannot scroll to
+           it; bring the filtered grid into view ourselves. */
+        var catalogAnchor = document.getElementById("shop-catalog") || row;
+        window.requestAnimationFrame(function () {
+          try {
+            catalogAnchor.scrollIntoView({ block: "start" });
+          } catch {
+            /* older engines: leave the page where it is */
+          }
+        });
+      }
+      return !!(hashIsCategory || hashIsConcern);
     }
+    applyHashFilter();
+    window.addEventListener("hashchange", function () {
+      if (applyHashFilter()) render();
+    });
 
     /* ---------- Phone bottom sheet (<=767px) ----------
        The toolbar above the grid was a 520px wall of pills at 375px wide,
@@ -9835,7 +9941,7 @@
           var altText =
             post.altText ||
             (post.caption
-              ? "Customer community photo: " + post.caption.slice(0, 80)
+              ? "Instagram post: " + post.caption.slice(0, 80)
               : "Y'allternative Living customer post");
           var productTagHtml = "";
           if (post.productId && post.productName) {
@@ -11048,6 +11154,18 @@
        variant or the Worker refuses the whole checkout (verify-B C-1): give
        the add button the product's first available option, the same default
        its own page pre-selects, in the attribute shape cart.js reads. */
+    /* True when a single product has more than one option still on sale:
+       the shopper has to choose, so the quiz sends them to the product page. */
+    function quizNeedsChoice(p) {
+      if (!p || p.isBundle) return false;
+      var opts = p.variants && Array.isArray(p.variants.options) ? p.variants.options : [];
+      return (
+        opts.filter(function (o) {
+          return o && !o.soldOut;
+        }).length > 1
+      );
+    }
+
     function quizVariantAttrs(p) {
       var v = p && p.variants;
       if (!v || !Array.isArray(v.options) || !v.options.length) return "";
@@ -11396,33 +11514,41 @@
               '">Choose Options &amp; Add (' +
               formatMoney(recPrice) +
               ")</a>"
-            : '  <button type="button" class="btn btn-primary btn-block yl-add-item"' +
-              '    data-item-id="' +
-              attrEsc(match.isBundle ? "bundle-" + match.id : match.id) +
-              '"' +
-              '    data-item-name="' +
-              attrEsc(match.name) +
-              '"' +
-              '    data-item-price="' +
-              recPrice.toFixed(2) +
-              '"' +
-              '    data-item-image="' +
-              attrEsc(itemImage) +
-              '"' +
-              '    data-item-description="' +
-              attrEsc(match.blurb || "") +
-              '"' +
-              (typeof match.stock === "number" && match.stock > 0
-                ? '    data-item-max-quantity="' + match.stock + '"'
-                : "") +
-              quizVariantAttrs(match) +
-              ' data-i18n-tpl="tpl.addRecommendation" data-i18n-vars="' +
-              i18nVarsAttr({ price: formatMoney(recPrice) }) +
-              '">' +
-              "    Add Recommendation to Cart (" +
-              formatMoney(recPrice) +
-              ")" +
-              "  </button>";
+            : quizNeedsChoice(match)
+              ? // A size, scent or blend nobody picked used to go in silently
+                // as the first option (a size-S tee for anyone; 2026-12 audit).
+                '  <a class="btn btn-primary btn-block" href="' +
+                attrEsc(rootAbsLink("products/" + match.id + ".html")) +
+                '">Choose Options &amp; Add (' +
+                formatMoney(recPrice) +
+                ")</a>"
+              : '  <button type="button" class="btn btn-primary btn-block yl-add-item"' +
+                '    data-item-id="' +
+                attrEsc(match.isBundle ? "bundle-" + match.id : match.id) +
+                '"' +
+                '    data-item-name="' +
+                attrEsc(match.name) +
+                '"' +
+                '    data-item-price="' +
+                recPrice.toFixed(2) +
+                '"' +
+                '    data-item-image="' +
+                attrEsc(itemImage) +
+                '"' +
+                '    data-item-description="' +
+                attrEsc(match.blurb || "") +
+                '"' +
+                (typeof match.stock === "number" && match.stock > 0
+                  ? '    data-item-max-quantity="' + match.stock + '"'
+                  : "") +
+                quizVariantAttrs(match) +
+                ' data-i18n-tpl="tpl.addRecommendation" data-i18n-vars="' +
+                i18nVarsAttr({ price: formatMoney(recPrice) }) +
+                '">' +
+                "    Add Recommendation to Cart (" +
+                formatMoney(recPrice) +
+                ")" +
+                "  </button>";
 
         results.innerHTML =
           '<div class="card quiz-recommended-card reveal" style="max-width: 540px; margin: 0 auto; padding: 1.5rem; text-align: center; border: 1px solid var(--whiskey); background: var(--ink-3); color: var(--paper); border-radius: var(--radius-md);">' +
@@ -11777,6 +11903,12 @@
     return result;
   }
 
+  /* True once a search-index event's last day is behind us (Eastern). */
+  function searchEventIsPast(ev) {
+    var last = String((ev && (ev.endDate || ev.date)) || "");
+    return /^\d{4}-\d{2}-\d{2}$/.test(last) && last < todayInEastern();
+  }
+
   function scoreTextMatch(targetText, queryTokens, expandedTokens, weights) {
     if (!targetText || typeof targetText !== "string") return 0;
     var lower = targetText.toLowerCase();
@@ -12073,13 +12205,29 @@
           synonym: 4
         });
 
+        /* The generic event words count only when the shopper typed one of
+           them ("market", "fair"). Matched loosely, they gave every event a
+           score, so "deodorant" listed four markets, two of them long over
+           (2026-12 audit). */
         var eventKeywords = "market booth pop-up festival in-person calendar craft show fair pride";
-        score += scoreTextMatch(eventKeywords, queryTokens, expandedTokens, {
-          direct: 8,
-          synonym: 4
+        var keywordHit = queryTokens.some(function (tok) {
+          return eventKeywords.split(" ").indexOf(tok) !== -1;
         });
+        if (keywordHit) score += 16;
+        /* ...and synonyms only rank an event, never qualify one: "deodorant"
+           expands to "aluminum free" and "body odor", whose loose words
+           matched "Free family fun" and "body butters". */
+        var ownWords = [ev.name || ev.title, ev.location, ev.type, ev.note || ev.description]
+          .filter(Boolean)
+          .join(" ");
+        if (!keywordHit && !scoreTextMatch(ownWords, queryTokens, [], { direct: 1, synonym: 1 })) {
+          score = 0;
+        }
 
-        if (ev.isUpcoming) {
+        // isUpcoming is decided at build time; a market that has ended since
+        // the last deploy is past all the same, and ranks below the ones
+        // still to come.
+        if (ev.isUpcoming && !searchEventIsPast(ev)) {
           score = score * 1.25;
         }
         return { item: ev, score: score };
@@ -12994,6 +13142,10 @@
             html +=
               '        <span class="search-tag-pill">' + escapeSearchHtml(ev.type) + "</span>";
           }
+          // A past market used to read exactly like an upcoming one (2026-12 audit).
+          if (searchEventIsPast(ev)) {
+            html += '        <span class="search-tag-pill">Past event</span>';
+          }
           html += "      </div>";
           if (ev.note || ev.description) {
             html +=
@@ -13678,30 +13830,17 @@
       prefetchedUrls.add(url);
 
       try {
-        var supportsSpeculation =
-          typeof HTMLScriptElement !== "undefined" &&
-          typeof HTMLScriptElement.supports === "function" &&
-          HTMLScriptElement.supports("speculationrules");
-
-        if (supportsSpeculation) {
-          var script = document.createElement("script");
-          script.type = "speculationrules";
-          script.textContent = JSON.stringify({
-            prefetch: [
-              {
-                source: "list",
-                urls: [url]
-              }
-            ]
-          });
-          document.head.appendChild(script);
-        } else {
-          var link = document.createElement("link");
-          link.rel = "prefetch";
-          link.href = url;
-          link.as = "document";
-          document.head.appendChild(link);
-        }
+        /* Always <link rel=prefetch>, never a per-URL inline speculationrules
+           script: the hash-based CSP refuses that (Chrome ignores
+           'inline-speculation-rules' once hashes are listed), every refusal
+           posted a CSP report -- one per hovered or focused link -- and the
+           prefetch never happened (2026-12 audit). The page's own hashed
+           document rules still cover speculation-capable browsers. */
+        var link = document.createElement("link");
+        link.rel = "prefetch";
+        link.href = url;
+        link.as = "document";
+        document.head.appendChild(link);
         return true;
       } catch {
         return false;

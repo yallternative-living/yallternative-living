@@ -571,18 +571,99 @@
     return (item && item.stockKey) || (item && item.id);
   }
 
-  function roomFor(list, item, cap) {
-    if (!(cap > 0)) return null;
-    if (!sharesStockAcrossLines(item)) return cap;
-    var key = lineKey(item);
-    var shelf = stockKeyOf(item);
-    var others = 0;
+  /* GIFT SETS AND BOXES draw on their members' shelves: one unit of each
+     member per set, from the size the set names or, failing that, the size
+     the member's own page pre-selects -- workers/checkout.js allocateStock
+     and stock-units.js unitFor, mirrored. They used to carry no cap at all,
+     so the drawer quoted 13 sets of a kit whose shea butter had 4 on the
+     shelf while the Worker quietly sold 4 (2026-12 audit). Returns
+     [{key, stock, per}] for a set or box line, null for any other line. */
+  function compositeMembers(item) {
+    if (!item || item.id === GIFT_CARD_ID) return null;
+    var ids = null;
+    if (item.id === "custom-box") {
+      ids = Array.isArray(item.boxProductIds) ? item.boxProductIds : [];
+    } else if (!catalogEntry(item.id)) {
+      var bundle = catalogBundle(item.id);
+      if (bundle && Array.isArray(bundle.productIds)) ids = bundle.productIds;
+    }
+    if (!ids) return null;
+    var picked =
+      item.bundleVariants && typeof item.bundleVariants === "object" ? item.bundleVariants : {};
+    var byKey = {};
+    var out = [];
+    ids.forEach(function (rawId) {
+      var p = catalogEntry(String(rawId));
+      if (!p) return;
+      var key = null;
+      var stock = null;
+      if (optionCounted(p)) {
+        var opts = p.variants.options;
+        var want = stockOptionKey(picked[p.id]);
+        var opt = null;
+        for (var i = 0; i < opts.length; i++) {
+          if (want && stockOptionKey(opts[i].label) === want) opt = opts[i];
+        }
+        if (!opt) {
+          var open = opts.filter(function (o) {
+            return !o.soldOut;
+          });
+          var flat = function (o) {
+            return !o.priceDelta;
+          };
+          opt = open.filter(flat)[0] || open[0] || opts.filter(flat)[0] || opts[0];
+        }
+        key = p.id + "::" + stockOptionKey(opt.label);
+        stock = Math.max(0, Math.floor(opt.stock));
+      } else if (typeof p.stock === "number" && isFinite(p.stock)) {
+        key = p.id;
+        stock = Math.max(0, Math.floor(p.stock));
+      }
+      if (key === null) return;
+      if (byKey[key]) {
+        byKey[key].per += 1;
+      } else {
+        byKey[key] = { key: key, stock: stock, per: 1 };
+        out.push(byKey[key]);
+      }
+    });
+    return out;
+  }
+
+  /* Units of shelf `shelf` the lines of `list` hold, leaving out line `skip`. */
+  function unitsOnShelf(list, shelf, skip) {
+    var units = 0;
     for (var i = 0; i < list.length; i++) {
-      if (list[i] && stockKeyOf(list[i]) === shelf && lineKey(list[i]) !== key) {
-        others += parseInt(list[i].qty, 10) || 0;
+      var line = list[i];
+      if (!line || lineKey(line) === skip) continue;
+      var qty = parseInt(line.qty, 10) || 0;
+      var members = compositeMembers(line);
+      if (members) {
+        for (var m = 0; m < members.length; m++) {
+          if (members[m].key === shelf) units += qty * members[m].per;
+        }
+      } else if (sharesStockAcrossLines(line) && stockKeyOf(line) === shelf) {
+        units += qty;
       }
     }
-    return Math.max(0, cap - others);
+    return units;
+  }
+
+  function roomFor(list, item, cap) {
+    var key = lineKey(item);
+    var members = compositeMembers(item);
+    if (members) {
+      var room = null;
+      for (var m = 0; m < members.length; m++) {
+        var left = members[m].stock - unitsOnShelf(list, members[m].key, key);
+        var sets = Math.max(0, Math.floor(left / members[m].per));
+        room = room === null ? sets : Math.min(room, sets);
+      }
+      return room;
+    }
+    if (!(cap > 0)) return null;
+    if (!sharesStockAcrossLines(item)) return cap;
+    return Math.max(0, cap - unitsOnShelf(list, stockKeyOf(item), key));
   }
 
   function addToList(items, item) {
@@ -3036,9 +3117,15 @@
            from state.pickupMarket, so defaulting afterwards rendered a list with
            nothing selected while state claimed a market. */
         if (!state.pickupMarket) {
-          state.pickupMarket = upcomingEvts[0]
-            ? pickupLabelFor(upcomingEvts[0])
-            : FALLBACK_PICKUP_LABEL;
+          /* Default to the first open market, not a ticketed workshop: a
+             private, ticket-only evening was the pre-selected pickup spot
+             for anyone who just ticked the box (2026-12 audit). A workshop
+             is still on the list for a ticket holder to pick. */
+          var openMarket =
+            upcomingEvts.filter(function (evt) {
+              return evt && !evt.ticketUrl && typeof evt.price !== "number";
+            })[0] || upcomingEvts[0];
+          state.pickupMarket = openMarket ? pickupLabelFor(openMarket) : FALLBACK_PICKUP_LABEL;
         }
 
         var optionsHTML = upcomingEvts
