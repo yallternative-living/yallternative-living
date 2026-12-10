@@ -1030,20 +1030,6 @@
     return Promise.resolve(getFormTurnstileToken(form));
   }
 
-  /* No token although this page uses Turnstile: the check never loaded
-     (a blocker, a network that drops challenges.cloudflare.com). Sending
-     anyway can only fail, so say what happened and offer the address. */
-  function turnstileUnavailable(token) {
-    var t = window.YL_TELEMETRY;
-    return !token && !!(t && typeof t.turnstileActive === "function" && t.turnstileActive());
-  }
-
-  var TURNSTILE_UNAVAILABLE_SHORT =
-    "Our spam check didn't load (a content blocker or your network may be stopping it). Please try again in a moment.";
-
-  var TURNSTILE_UNAVAILABLE_MSG =
-    "Our spam check didn't load (a content blocker or your network may be stopping it), so this wasn't sent. Try again in a moment, or email it to ";
-
   function getFormTurnstileToken(form) {
     if (!form) return "";
     if (window.YL_TELEMETRY && typeof window.YL_TELEMETRY.getTurnstileToken === "function") {
@@ -1107,12 +1093,7 @@
         submitBtn.textContent = submitLabel;
       };
       waitForFormTurnstile(form)
-        .then(function (token) {
-          if (turnstileUnavailable(token)) {
-            restoreBtn();
-            showFormFallback(form, TURNSTILE_UNAVAILABLE_MSG, "shop@yallternativeliving.com");
-            return null;
-          }
+        .then(function () {
           return fetch(form.action, {
             method: "POST",
             body: new FormData(form),
@@ -1120,7 +1101,6 @@
           });
         })
         .then(function (res) {
-          if (!res) return;
           return res
             .json()
             .catch(function () {
@@ -1266,12 +1246,7 @@
         submitBtn.textContent = submitLabel;
       };
       waitForFormTurnstile(form)
-        .then(function (token) {
-          if (turnstileUnavailable(token)) {
-            restoreBtn();
-            showFormFallback(form, TURNSTILE_UNAVAILABLE_MSG, "hello@yallternativeliving.com");
-            return null;
-          }
+        .then(function () {
           return fetch(form.action, {
             method: "POST",
             body: new FormData(form),
@@ -1279,7 +1254,6 @@
           });
         })
         .then(function (res) {
-          if (!res) return;
           return res
             .json()
             .catch(function () {
@@ -7021,9 +6995,6 @@
       var marketPayload = { email: email };
       waitForFormTurnstile(form)
         .then(function (marketTs) {
-          if (turnstileUnavailable(marketTs)) {
-            return { ok: false, body: { error: TURNSTILE_UNAVAILABLE_SHORT } };
-          }
           if (marketTs) marketPayload["cf-turnstile-response"] = marketTs;
           return fetch(form.action, {
             method: "POST",

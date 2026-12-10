@@ -773,16 +773,6 @@
             var tsField = form.querySelector('input[name="cf-turnstile-response"]');
             if (tsField && typeof tsField.value === "string") tsToken = tsField.value.trim();
           }
-          if (
-            !tsToken &&
-            telemetry &&
-            typeof telemetry.turnstileActive === "function" &&
-            telemetry.turnstileActive()
-          ) {
-            // The check never loaded: say so rather than send a request that
-            // can only come back "Bot check failed".
-            return { status: 0, turnstileUnavailable: true };
-          }
           return requestLink(email, tsToken);
         })
         .then(
@@ -804,13 +794,8 @@
               return;
             }
             if (errorEl) {
-              errorEl.textContent = res.turnstileUnavailable
-                ? tr(
-                    "orders.checkUnavailable",
-                    null,
-                    "Our spam check didn't load (a content blocker or your network may be stopping it). Please try again in a moment."
-                  )
-                : res.status === 429
+              errorEl.textContent =
+                res.status === 429
                   ? tr(
                       "orders.rateLimited",
                       null,
