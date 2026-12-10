@@ -2040,7 +2040,7 @@ section {
 
 /* =============== CUSTOMER REVIEWS (site-submitted, shop.html) ===============
    Site-submitted reviews, kept visually + structurally separate from the
-   Etsy-sourced "4.9 average / 33 Etsy ratings" line up in .shop-trust --
+   Etsy-sourced "4.9 average / 35 Etsy ratings" line up in .shop-trust --
    see assets/js/site-reviews-data.js for why they're never merged into
    one number. Cards reuse .quote-card (same component as the homepage
    testimonials) rather than a near-duplicate style, since visually
