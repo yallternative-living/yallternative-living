@@ -505,7 +505,9 @@ function setupQuizDOM(questions, selectedValues = {}) {
   if (recHtml.includes("Shimmer Body Oil")) {
     assert(
       !recHtml.includes("yl-add-item") &&
-        recHtml.includes('href="/products/shimmer-oil.html">Choose Options &amp; Add'),
+        /href="\/products\/shimmer-oil\.html"[^>]*data-i18n-tpl="tpl\.chooseOptionsAdd"[^>]*>Choose Options &amp; Add/.test(
+          recHtml
+        ),
       "Scenario 1: a match with scents to choose links to its page instead of adding the first one"
     );
   } else {

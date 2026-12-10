@@ -280,6 +280,23 @@
               }
               if (amountGroup) amountGroup.hidden = false;
 
+              /* Nothing charged (a gift card covered it all): Stripe sends no
+                 receipt for $0, and there was no payment to secure. The order
+                 reference comes in our own email (stripe-webhook.js). It used
+                 to promise a Stripe receipt that never came (2026-12 audit). */
+              if (summary.amountTotalCents === 0) {
+                if (badgeText) badgeText.textContent = "Order Confirmed";
+                if (securePillEl) securePillEl.hidden = true;
+                if (timelineStep1SubEl) timelineStep1SubEl.textContent = "Covered in full";
+                if (eyebrowEl) eyebrowEl.textContent = "Order Confirmed";
+                if (ledeEl) {
+                  ledeEl.textContent =
+                    "Your order is in and headed for the workbench in Landrum, SC. Nothing was " +
+                    "charged, so Stripe won't send a receipt: your confirmation comes by email " +
+                    "from us at Y'allternative Living, and we'll follow up once it ships.";
+                }
+              }
+
               /* Stripe folds a redeemed gift card into the same discount
                  figure as a promo code (the Worker applies gift cards as a
                  single-use coupon), so split the two and name each honestly:

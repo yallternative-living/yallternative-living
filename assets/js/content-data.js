@@ -130,7 +130,7 @@ window.YL_CONTENT = {
       "body": "Y'allternative Living started the way most good things do around here: with someone who was tired of choosing between \"self-care\" and \"actually affordable,\" so she made the stuff herself. Every salve, soak and scrub is stirred, poured, and labeled by hand in Landrum, SC.\n\nSouthern-raised, alt-inspired, and unapologetically queer, we make the stuff we wish existed for us."
     },
     "reviews": {
-      "eyebrow": "4.9★ From Real Customers",
+      "eyebrow": "4.9★ on Etsy",
       "title": "What Y'all Are Saying"
     },
     "community": {

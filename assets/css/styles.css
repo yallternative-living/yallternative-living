@@ -4766,6 +4766,18 @@ hr.rule {
   & + .site-header {
     top: var(--announcement-h);
   }
+
+  /* Phones: the countdown, the event name and its town wrapped this sticky
+     bar to three lines (61px of a 667px screen, 2026-12 audit). The town is
+     on the events page one tap away, so it goes, and the tracking tightens;
+     the bar measured two lines at 360-430px with both changes. */
+  @media (max-width: 600px) {
+    letter-spacing: 0.06em;
+
+    & .hero-event-place {
+      display: none;
+    }
+  }
 }
 
 .events-countdown-banner {
@@ -9834,11 +9846,12 @@ a.pdp-ritual-item-name:focus-visible {
    bar exists, main.js (syncAnnouncementHeight) overwrites this on :root with
    the bar's MEASURED height and keeps it current, because the real height
    follows how the copy wraps, not the viewport alone: at 375px the bar is
-   38px on shop.html and 61px on index.html. These literals are what a no-JS
+   38px on shop.html and 46px on index.html (61px before the phone rule
+   that drops the town from the countdown). These literals are what a no-JS
    visitor gets, and what the no-bar strip uses (nothing to measure there);
    they are the bar's usual heights at each breakpoint. */
 :root {
-  --announcement-h: 61px;
+  --announcement-h: 46px;
 }
 @media (min-width: 376px) {
   :root {

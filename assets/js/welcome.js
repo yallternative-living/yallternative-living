@@ -197,10 +197,21 @@
         /* A real refusal. Never invent a code and never silently show the
            shared one as if it were personal -- say what happened, and let them
            try again if they typed the address wrong. */
+        /* A 4xx carries the Worker's own reason ("Please enter the email
+           address you just subscribed with."); show it rather than a generic
+           "couldn't make your code" (2026-12 audit). */
+        var workerSays =
+          result.status >= 400 &&
+          result.status < 500 &&
+          result.status !== 429 &&
+          result.body &&
+          typeof result.body.error === "string"
+            ? result.body.error.trim()
+            : "";
         var message =
           result.status === 429
             ? "A few tries in a row; give it a minute and try again."
-            : "We couldn't make your code just now. Try again in a moment.";
+            : workerSays || "We couldn't make your code just now. Try again in a moment.";
         if (fromForm) {
           say(message, true);
         } else {

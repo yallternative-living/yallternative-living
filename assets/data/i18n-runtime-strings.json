@@ -1377,6 +1377,115 @@
         "Hours until"
       ],
       "note": "countdownHeroHtml runtime label"
+    },
+    {
+      "key": "tpl.priceFrom",
+      "text": "From {price}",
+      "source": "assets/js/main.js",
+      "verify": [
+        "tpl.priceFrom"
+      ],
+      "note": "priceFromHTML(): a card's lowest buyable price (2026-12 audit)"
+    },
+    {
+      "key": "tpl.volumeBadge",
+      "text": "{min}+ for {price} ea",
+      "source": "assets/js/main.js",
+      "verify": [
+        "tpl.volumeBadge"
+      ],
+      "note": "the volume-pricing badge on a product card (2026-12 audit)"
+    },
+    {
+      "key": "tpl.volumeNote",
+      "text": "{base} each · {min}+ for {price} each (Mix & Match)",
+      "source": "assets/js/main.js",
+      "verify": [
+        "tpl.volumeNote"
+      ],
+      "note": "the volume-pricing note under a card's add button (2026-12 audit)"
+    },
+    {
+      "key": "tpl.reviewRatedSr",
+      "text": "Rated {value} out of 5 stars.",
+      "source": "assets/js/main.js",
+      "verify": [
+        "tpl.reviewRatedSr"
+      ],
+      "note": "sr-only star rating on a review card (also built statically by build-site-data.js) (2026-12 audit)"
+    },
+    {
+      "key": "tpl.etsyRatingInline",
+      "text": "{value} out of 5 on Etsy",
+      "source": "index.html",
+      "verify": [
+        "tpl.etsyRatingInline"
+      ],
+      "note": "the hero's shop rating (2026-12 audit)"
+    },
+    {
+      "key": "tpl.chooseOptionsAdd",
+      "text": "Choose Options & Add ({price})",
+      "source": "assets/js/main.js",
+      "verify": [
+        "tpl.chooseOptionsAdd"
+      ],
+      "note": "quiz result that needs a size/scent/blend choice first (2026-12 audit)"
+    },
+    {
+      "key": "home.nextWorkshop",
+      "text": "NEXT WORKSHOP:",
+      "source": "assets/js/main.js",
+      "verify": [
+        "home.nextWorkshop"
+      ],
+      "note": "hero ticker badge when the next event is a workshop (2026-12 audit)"
+    },
+    {
+      "key": "home.happeningNow",
+      "text": "HAPPENING NOW:",
+      "source": "assets/js/main.js",
+      "verify": [
+        "home.happeningNow"
+      ],
+      "note": "hero ticker badge while an event is open (2026-12 audit)"
+    },
+    {
+      "key": "search.pastEvent",
+      "text": "Past event",
+      "source": "assets/js/main.js",
+      "verify": [
+        "Past event"
+      ],
+      "note": "search result pill on an event that has ended (2026-12 audit)"
+    },
+    {
+      "key": "thankYou.freeOrderLede",
+      "text": "Your order is in and headed for the workbench in Landrum, SC. Nothing was charged, so Stripe won't send a receipt: your confirmation comes by email from us at Y'allternative Living, and we'll follow up once it ships.",
+      "source": "assets/js/thank-you.js",
+      "verify": [
+        "Nothing was \" +",
+        "from us at Y'allternative Living"
+      ],
+      "note": "thank-you lede for an order a gift card covered in full ($0) (2026-12 audit)"
+    },
+    {
+      "key": "thankYou.orderConfirmed",
+      "text": "Order Confirmed",
+      "source": "assets/js/thank-you.js",
+      "verify": [
+        "\"Order Confirmed\""
+      ],
+      "note": "badge and eyebrow for a $0 order (2026-12 audit)"
+    },
+    {
+      "key": "thankYou.coveredInFull",
+      "text": "Covered in full",
+      "source": "assets/js/thank-you.js",
+      "verify": [
+        "Covered in full"
+      ],
+      "note": "timeline step for a $0 order (2026-12 audit)"
     }
   ]
 }

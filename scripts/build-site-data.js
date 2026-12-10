@@ -4642,7 +4642,11 @@ function buildSiteData() {
           const details = resolveEventDetails(ev);
           const venue = details.venue;
           const street = details.street;
-          const note = details.note;
+          /* A past card kept its invitation ("Come find our table.") after
+             the market closed (2026-12 audit); main.js trims it the same way. */
+          const note = String(details.note || "")
+            .replace(/\s*Come find our table\.?\s*$/i, "")
+            .trim();
 
           let venueAddressHtml = "";
           if (venue && street) {
@@ -5226,7 +5230,9 @@ function buildSiteData() {
       cardsHtml +=
         '          <span class="stars" aria-hidden="true">' +
         stars +
-        '</span><span class="sr-only">Rated ' +
+        '</span><span class="sr-only" data-i18n-tpl="tpl.reviewRatedSr" data-i18n-vars="' +
+        escapeHtml(JSON.stringify({ value: String(ratingValue) })) +
+        '">Rated ' +
         escapeHtml(ratingValue) +
         " out of 5 stars.</span>\n";
       cardsHtml += '          <p>"' + escapeHtml(r.text) + '"</p>\n';
@@ -9729,7 +9735,9 @@ function renderJournalPostHtml(post, journalData, domain, ctx) {
   const heroHtml = imagePath
     ? "      " +
       pictureFromManifest(imagePath, manifest, {
-        alt: rawTitle,
+        /* Empty: the <h1> right above says the same words, so a screen
+           reader heard the post title twice (2026-12 audit). */
+        alt: "",
         className: "journal-hero",
         sizes: "(max-width: 820px) 100vw, 800px",
         fetchpriority: "high"

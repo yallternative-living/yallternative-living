@@ -802,8 +802,8 @@ eq(
     price: 19.99,
     variants: { name: "Size", options: [{ label: "2oz" }, { label: "1oz", priceDelta: -6 }] }
   }),
-  '<span class="price">From $13.99</span>',
-  "priceHTML says From <floor> when a variant is cheaper than the base price"
+  '<span class="price"><span data-i18n-tpl="tpl.priceFrom" data-i18n-vars="{&quot;price&quot;:&quot;$13.99&quot;}">From $13.99</span></span>',
+  "priceHTML says From <floor> when a variant is cheaper than the base price, as a template the translator can render in Spanish"
 );
 eq(
   main.priceHTML({
@@ -1049,6 +1049,33 @@ eq(
   "pickNextEvent skips an event whose final day has passed"
 );
 
+// Closing time counts on the last day: a 10am-4pm market is not "happening
+// now" at 7pm (2026-12 audit). 7pm Eastern on 21 Aug 2026 = 23:00 UTC.
+const closesAtFour = [
+  {
+    date: "2026-08-20",
+    endDate: "2026-08-21",
+    dateLabel: "August 20–21, 2026 · Sat & Sun, 10am–4pm",
+    name: "Closed For The Day Market"
+  },
+  { date: "2026-08-29", name: "Spartanburg Punk Flea Market" }
+];
+eq(
+  main.pickNextEvent(closesAtFour, TODAY, Date.parse("2026-08-21T23:00:00Z")).event.name,
+  "Spartanburg Punk Flea Market",
+  "pickNextEvent moves on once the last day's closing time has passed"
+);
+eq(
+  main.pickNextEvent(closesAtFour, TODAY, Date.parse("2026-08-21T18:00:00Z")).event.name,
+  "Closed For The Day Market",
+  "...and keeps it while the market is still open (2pm Eastern)"
+);
+eq(
+  main.eventEndMs(closesAtFour[0]),
+  Date.parse("2026-08-21T20:00:00Z"),
+  "eventEndMs is 4pm Eastern on the last day"
+);
+
 const inProgress = main.pickNextEvent(
   [
     { date: "2026-08-20", endDate: "2026-08-21", name: "Two-Day Market" },
@@ -1083,7 +1110,9 @@ eq(
    dateLabel, read as Eastern time whatever zone the visitor is in (absolute
    instants below, so the assertions hold in any TZ the suite runs under). */
 function startOf(evt) {
-  const picked = main.pickNextEvent([evt], TODAY);
+  // Pinned to TODAY's morning: these read opening times, and the real clock
+  // would put every 2026 fixture past its closing time.
+  const picked = main.pickNextEvent([evt], TODAY, Date.parse(TODAY + "T08:00:00-04:00"));
   return picked ? picked.startTime : null;
 }
 eq(
@@ -3997,6 +4026,23 @@ eq(
   assert(
     Boolean(formHpRule && /visibility:\s*hidden/.test(formHpRule[0])),
     ".form-hp hides honeypot inputs with visibility: hidden so autofill skips them"
+  );
+
+  /* Journal list dates read like the static post pages, not raw ISO. */
+  eq(
+    main.formatPostDate("2026-07-01"),
+    "July 1, 2026",
+    "formatPostDate prints a journal date in words"
+  );
+  eq(
+    main.formatPostDate("2026-12-31"),
+    "December 31, 2026",
+    "formatPostDate does not slip to the day before in US time zones"
+  );
+  eq(
+    main.formatPostDate("soon"),
+    "soon",
+    "formatPostDate passes an unparseable date through untouched"
   );
 
   await Promise.all(pendingAsync);

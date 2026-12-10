@@ -1515,6 +1515,24 @@ async function runAllSuites() {
         "a second switch re-renders the template element from the English original"
       );
 
+      /* A real TreeWalker visits the element's NEW text child right after
+         the template wrote it, and the phrase path used to "restore" that
+         child to its seeded English: every card rating ("5.0 · 6 reviews")
+         stayed English on the Spanish site (2026-12 audit). This mock
+         walker collects nodes up front, so make that visit by hand. */
+      const ratingSpan = new MockElement("span");
+      ratingSpan.setAttribute("data-i18n-tpl", "tpl.cardRatingVisibleOther");
+      ratingSpan.setAttribute("data-i18n-vars", JSON.stringify({ value: "5.0", count: 6 }));
+      ratingSpan.textContent = "5.0 · 6 reviews";
+      mockDocument.body.appendChild(ratingSpan);
+      translator.translateNode(ratingSpan, "es");
+      translator.translateNode(ratingSpan.childNodes[0], "es");
+      assert.strictEqual(
+        ratingSpan.textContent,
+        es("tpl.cardRatingVisibleOther").replace("{value}", "5.0").replace("{count}", "6"),
+        "the walk's visit to a template's own text child leaves the translation alone"
+      );
+
       // Switching back to English restores the exact original text.
       await translator.setLanguage("en");
       assert.strictEqual(

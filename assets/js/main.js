@@ -2171,7 +2171,12 @@
       p.sale && p.sale.label
         ? '<span class="stock-badge sale-badge">' + attrEsc(p.sale.label) + "</span>"
         : volumeBadgeText
-          ? '<span class="stock-badge sale-badge volume-badge">' +
+          ? '<span class="stock-badge sale-badge volume-badge" data-i18n-tpl="tpl.volumeBadge" data-i18n-vars="' +
+            i18nVarsAttr({
+              min: String(volumeRule.minQuantity),
+              price: formatMoney(volumeRule.unitPrice)
+            }) +
+            '">' +
             attrEsc(volumeBadgeText) +
             "</span>"
           : "";
@@ -2546,13 +2551,27 @@
     return typeof low === "number" && low < p.price - 0.001 ? low : null;
   }
 
+  /* "From $14" as a template, so the translator can say "Desde $14": a
+     sentence with the price baked in never matched any dictionary phrase,
+     so every "From" price stayed English on the Spanish site (2026-12 audit). */
+  function priceFromHTML(amount) {
+    var price = formatMoney(amount);
+    return (
+      '<span data-i18n-tpl="tpl.priceFrom" data-i18n-vars="' +
+      i18nVarsAttr({ price: price }) +
+      '">From ' +
+      price +
+      "</span>"
+    );
+  }
+
   function priceHTML(p) {
     if (p.id === "yallternative-gift-card") {
-      return '<span class="price">From ' + formatMoney(p.price) + "</span>";
+      return '<span class="price">' + priceFromHTML(p.price) + "</span>";
     }
     var from = pricePrefixFrom(p);
     var html =
-      '<span class="price">' + (from === null ? formatMoney(p.price) : "From " + formatMoney(from));
+      '<span class="price">' + (from === null ? formatMoney(p.price) : priceFromHTML(from));
     if (p.sale && typeof p.originalPrice === "number" && p.originalPrice > p.price) {
       html += ' <s class="original-price">' + formatMoney(p.originalPrice) + "</s>";
     }
@@ -5088,7 +5107,13 @@
         var promoFormatted =
           vRule.label || vRule.minQuantity + "+ for " + formatMoney(vRule.unitPrice) + " each";
         return (
-          '<p class="volume-pricing-note" style="font-size: 0.75rem; color: var(--whiskey); margin: 0 0 6px 0; text-align: center; font-weight: 600;">' +
+          '<p class="volume-pricing-note" style="font-size: 0.75rem; color: var(--whiskey); margin: 0 0 6px 0; text-align: center; font-weight: 600;" data-i18n-tpl="tpl.volumeNote" data-i18n-vars="' +
+          i18nVarsAttr({
+            base: formatMoney(p.price),
+            min: String(vRule.minQuantity),
+            price: formatMoney(vRule.unitPrice)
+          }) +
+          '">' +
           baseFormatted +
           " · " +
           attrEsc(promoFormatted) +
@@ -5240,7 +5265,9 @@
       '<span class="stars" aria-hidden="true">' +
       stars +
       "</span>" +
-      '<span class="sr-only">Rated ' +
+      '<span class="sr-only" data-i18n-tpl="tpl.reviewRatedSr" data-i18n-vars="' +
+      i18nVarsAttr({ value: String(r.rating) }) +
+      '">Rated ' +
       attrEsc(r.rating) +
       " out of 5 stars.</span>" +
       verifiedBadgeHtml +
@@ -5580,6 +5607,20 @@
         message: "Enter the reference from your confirmation page (it starts with cs_)."
       };
     }
+    /* "#A1B2C3D4" is the short number our confirmation email leads with
+       (the last 8 characters of the reference). The lookup needs the whole
+       reference, and the email's own button already carries it, so point
+       there rather than call the shopper's number wrong (2026-12 audit). */
+    if (/^#?[A-Za-z0-9]{8}$/.test(ref)) {
+      return {
+        ok: false,
+        field: "reference",
+        message:
+          "That's the short order number from our email. Use the email's " +
+          "\u201cCheck your order status\u201d button, or enter the full reference " +
+          "(it starts with cs_) from your confirmation page."
+      };
+    }
     if (!isStripeSessionId(ref)) {
       return {
         ok: false,
@@ -5801,6 +5842,10 @@
     var section = opts.resultSection || null;
     var btn = opts.submitBtn || null;
     var btnLabel = opts.submitLabel || (btn && btn.textContent) || "";
+    // The button carries an icon; restoring only its text wiped the SVG
+    // after the first lookup (2026-12 audit).
+    var btnMarkup =
+      !opts.submitLabel && btn && typeof btn.innerHTML === "string" ? btn.innerHTML : "";
 
     function showError(message) {
       if (errorEl) {
@@ -5854,7 +5899,8 @@
     function restoreButton() {
       if (btn) {
         btn.disabled = false;
-        btn.textContent = btnLabel;
+        if (btnMarkup) btn.innerHTML = btnMarkup;
+        else btn.textContent = btnLabel;
       }
     }
 
@@ -5897,6 +5943,12 @@
           }
           return "rate_limited";
         }
+        /* A 400 is the Worker refusing what was typed, and it says why:
+           show that instead of claiming the order system is unreachable. */
+        if (status === 400 && data && typeof data.error === "string" && data.error.trim()) {
+          showError(data.error.trim());
+          return "invalid";
+        }
         /* 500, 503, a proxy that answered HTML, a body that was not JSON:
            the site cannot say anything true about the order, so it says so
            and hands over to a person. */
@@ -5932,8 +5984,9 @@
     return (
       '<div class="order-lookup-help" role="status">' +
       "<h2>Double-check and try again</h2>" +
-      "<p>The reference starts with <code>cs_live_</code> and is in the confirmation email " +
-      "from Stripe. The email address has to be the one typed at checkout &mdash; a different " +
+      "<p>The reference starts with <code>cs_live_</code> and is on your confirmation page; " +
+      "the &ldquo;Check your order status&rdquo; button in our order email fills it in for you. " +
+      "The email address has to be the one typed at checkout &mdash; a different " +
       "address, even your own, comes back as not found.</p>" +
       "<p>Still stuck? " +
       (safeRef ? "Send us <strong>" + safeRef + "</strong> " : "Send us your order reference ") +
@@ -7635,7 +7688,13 @@
     var details = resolveEventDetails(ev);
     var venue = details.venue;
     var street = details.street;
-    var note = details.note;
+    /* A past card no longer invites anyone to "come find our table"
+       (2026-12 audit); build-site-data.js trims the static cards the same way. */
+    var note = isPast
+      ? String(details.note || "")
+          .replace(/\s*Come find our table\.?\s*$/i, "")
+          .trim()
+      : details.note;
 
     var venueAddressHtml = "";
     if (venue && street) {
@@ -10070,6 +10129,21 @@
     return mins + " min read";
   }
 
+  /* "2026-07-15" -> "July 15, 2026", the form the static journal/<slug>.html
+     pages print; the in-page list showed the raw ISO string (2026-12 audit).
+     UTC, because a bare date parses as UTC midnight and a US-local format
+     would print the day before. Anything unparseable passes through. */
+  function formatPostDate(iso) {
+    var d = new Date(String(iso || "") + (/^\d{4}-\d{2}-\d{2}$/.test(iso) ? "T00:00:00Z" : ""));
+    if (isNaN(d.getTime())) return String(iso || "");
+    return d.toLocaleDateString("en-US", {
+      month: "long",
+      day: "numeric",
+      year: "numeric",
+      timeZone: "UTC"
+    });
+  }
+
   function renderClockIconSvg() {
     return '<svg class="journal-clock-icon" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>';
   }
@@ -10320,7 +10394,7 @@
               '<div class="card-body">' +
               '  <div class="journal-card-meta">' +
               '    <span class="card-cat">Published ' +
-              attrEsc(post.date) +
+              attrEsc(formatPostDate(post.date)) +
               "</span>" +
               '    <span class="journal-reading-time">' +
               renderClockIconSvg() +
@@ -10402,7 +10476,7 @@
         "</h2>" +
         '  <div class="meta reveal">' +
         '    <span class="journal-detail-date">Published on ' +
-        attrEsc(post.date) +
+        attrEsc(formatPostDate(post.date)) +
         "</span>" +
         '    <span class="journal-meta-sep">·</span>' +
         '    <span class="journal-reading-time">' +
@@ -10594,7 +10668,7 @@
      -- only as the start of a range. Red team, 2026-10-08 and 2026-10-09.
      No lookbehind: the file still has to parse in older Safari, so group 1
      carries the character before each token instead. */
-  function labelStartClock(label) {
+  function labelClockMinutes(label) {
     var text = String(label || "");
     var TOKEN =
       /(^|[^\d:])(?:\b(?:12\s*)?(noon|midnight)\b|(\d{1,2})(?::([0-5]\d))?(?!\d)(?:\s*([ap])\.?\s?m(?![a-z])\.?|([ap])(?![a-z]))?)/gi;
@@ -10657,12 +10731,41 @@
       if (!next || next.kind === "h24") c.value = c.h * 60 + c.min;
       else c.value = borrow(c, next.endValue !== null ? next.endValue : next.value);
     }
+    var minutes = [];
     for (var n = 0; n < tokens.length; n++) {
-      if (tokens[n].value !== null) {
-        return { hour: Math.floor(tokens[n].value / 60), minute: tokens[n].value % 60 };
-      }
+      if (tokens[n].value !== null) minutes.push(tokens[n].value);
     }
-    return null;
+    return minutes;
+  }
+
+  function labelStartClock(label) {
+    var mins = labelClockMinutes(label);
+    return mins.length ? { hour: Math.floor(mins[0] / 60), minute: mins[0] % 60 } : null;
+  }
+
+  /* The closing time: the last of two or more times in the label
+     ("10am–4pm"). A label with one time names only the start. */
+  function labelEndClock(label) {
+    var mins = labelClockMinutes(label);
+    if (mins.length < 2) return null;
+    var last = mins[mins.length - 1];
+    return { hour: Math.floor(last / 60), minute: last % 60 };
+  }
+
+  /* When the event's last day closes, in ms, or null when the label gives
+     no closing time (then the whole last day counts, as before). */
+  function eventEndMs(evt) {
+    var clock = labelEndClock(evt && evt.dateLabel);
+    var lastDay = String((evt && (evt.endDate || evt.date)) || "");
+    if (!clock || !/^\d{4}-\d{2}-\d{2}$/.test(lastDay)) return null;
+    return eventStartMs({
+      date: lastDay,
+      dateLabel:
+        String(clock.hour % 12 || 12) +
+        ":" +
+        String(clock.minute).padStart(2, "0") +
+        (clock.hour >= 12 ? "pm" : "am")
+    });
   }
 
   function eventStartMs(evt) {
@@ -10692,7 +10795,8 @@
     ).getTime();
   }
 
-  function pickNextEvent(list, todayStr) {
+  function pickNextEvent(list, todayStr, nowMs) {
+    var now = typeof nowMs === "number" ? nowMs : Date.now();
     var best = null;
     (list || []).forEach(function (evt) {
       if (!evt || !evt.date) return;
@@ -10702,6 +10806,10 @@
          the following event while the list right below it still shows the
          market that's open today. */
       if (String(evt.endDate || evt.date).slice(0, 10) < todayStr) return;
+      /* ...but not past its closing time on that last day: the hero said
+         "HAPPENING NOW" all evening after a 4pm close (2026-12 audit). */
+      var endMs = eventEndMs(evt);
+      if (endMs !== null && !isNaN(endMs) && endMs <= now) return;
       var t = eventStartMs(evt);
       if (isNaN(t)) return;
       /* Take the SOONEST event, not merely the first one in the array.
@@ -10759,8 +10867,15 @@
 
   /* The hero ticker's inner HTML: one span per unit, so the digits keep
      their ids (#yl-countdown-days / -hours / -minutes). */
-  function countdownHeroHtml(parts, detailsText) {
-    var details = '<span id="heroEventDetails">' + attrEsc(detailsText) + "</span>";
+  /* `place` is optional and gets its own span so a phone can drop it: the
+     name, the countdown and "(Greenville, SC)" wrapped the sticky bar to
+     three lines (61px, 15% of a 375px-wide screen) in the 2026-12 audit. */
+  function countdownHeroHtml(parts, detailsText, place) {
+    var details =
+      '<span id="heroEventDetails">' +
+      attrEsc(detailsText) +
+      (place ? '<span class="hero-event-place"> (' + attrEsc(place) + ")</span>" : "") +
+      "</span>";
     if (!parts.length) return "Less than a minute until " + details;
     return (
       parts
@@ -10857,7 +10972,8 @@
              Match the events-page banner, which already says "Happening Now". */
           var badgeEl = tickerContainer.querySelector(".ticker-badge");
           if (badgeEl) {
-            badgeEl.innerHTML = iconHtml + "HAPPENING NOW:";
+            badgeEl.innerHTML =
+              iconHtml + '<span data-i18n="home.happeningNow">HAPPENING NOW:</span>';
           }
         }
         if (bannerContainer) {
@@ -10883,7 +10999,11 @@
       if (tickerContainer) {
         var tickerBadgeEl = tickerContainer.querySelector(".ticker-badge");
         if (tickerBadgeEl) {
-          tickerBadgeEl.innerHTML = iconHtml + "NEXT " + nextKindWord.toUpperCase() + ":";
+          tickerBadgeEl.innerHTML =
+            iconHtml +
+            (nextKindWord === "workshop"
+              ? '<span data-i18n="home.nextWorkshop">NEXT WORKSHOP:</span>'
+              : '<span data-i18n="home.nextPopUp">NEXT POP-UP:</span>');
         }
       }
 
@@ -10894,8 +11014,7 @@
       var parts = countdownParts(rem);
 
       if (tickerContainer && timerEl) {
-        var detailsText = nextEvt.name + (nextEvt.location ? " (" + nextEvt.location + ")" : "");
-        timerEl.innerHTML = countdownHeroHtml(parts, detailsText);
+        timerEl.innerHTML = countdownHeroHtml(parts, nextEvt.name, nextEvt.location || "");
       }
 
       if (bannerContainer) {
@@ -11482,6 +11601,8 @@
           : bundleVariantMembers.length
             ? '  <a class="btn btn-primary btn-block" href="' +
               attrEsc(rootAbsLink("shop.html#gift-sets")) +
+              '" data-i18n-tpl="tpl.chooseOptionsAdd" data-i18n-vars="' +
+              i18nVarsAttr({ price: formatMoney(recPrice) }) +
               '">Choose Options &amp; Add (' +
               formatMoney(recPrice) +
               ")</a>"
@@ -11490,6 +11611,8 @@
                 // as the first option (a size-S tee for anyone; 2026-12 audit).
                 '  <a class="btn btn-primary btn-block" href="' +
                 attrEsc(rootAbsLink("products/" + match.id + ".html")) +
+                '" data-i18n-tpl="tpl.chooseOptionsAdd" data-i18n-vars="' +
+                i18nVarsAttr({ price: formatMoney(recPrice) }) +
                 '">Choose Options &amp; Add (' +
                 formatMoney(recPrice) +
                 ")</a>"
@@ -15529,6 +15652,7 @@
   /* ---------- Node.js / Unit Test Export ---------- */
   if (typeof module !== "undefined" && module.exports) {
     module.exports = {
+      formatPostDate,
       bundlePriceFor,
       bundleMembersAvailable,
       getWishlist: getWishlist,
@@ -15557,6 +15681,7 @@
       applyTheme: applyTheme,
       pickFeatured: pickFeatured,
       pickNextEvent: pickNextEvent,
+      eventEndMs: eventEndMs,
       labelStartClock: labelStartClock,
       toggleWish: toggleWish,
       isWished: isWished,

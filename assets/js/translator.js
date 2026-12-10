@@ -680,6 +680,22 @@
     ) {
       if (isInsideSkippedElement(node)) return;
 
+      /* The element above owns this text: a data-i18n / data-i18n-tpl parent
+         has already written its translation into it. The tree walk reaches
+         this child next, and the phrase path below "restored" it from the
+         English it was seeded with, so every template on a card ("5.0 · 6
+         reviews") came out English in the page-wide pass while a direct
+         translateNode() on the span worked (2026-12 audit). */
+      var owner = node.parentNode;
+      if (
+        owner &&
+        owner.nodeType === 1 &&
+        typeof owner.hasAttribute === "function" &&
+        (owner.hasAttribute("data-i18n-tpl") || owner.hasAttribute("data-i18n"))
+      ) {
+        return;
+      }
+
       if (node.__ylOriginalText === undefined) {
         node.__ylOriginalText = node.nodeValue !== null ? node.nodeValue : "";
       }
