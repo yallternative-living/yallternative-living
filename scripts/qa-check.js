@@ -4697,6 +4697,7 @@ section("Milestone 3: CMS Merchandising, Schema Validation & Quiz Integrity");
       /name:\s*questions\b/.test(cmsText) &&
       /name:\s*options\b/.test(cmsText) &&
       /name:\s*recommendedProductIds\b/.test(cmsText) &&
+      /name:\s*recommendedBundleIds\b/.test(cmsText) &&
       /name:\s*categories\b/.test(cmsText) &&
       /name:\s*scoreWeight\b/.test(cmsText);
     if (hasQuizSchema) {

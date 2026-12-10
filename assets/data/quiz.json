@@ -20,7 +20,9 @@
           "recommendedProductIds": [
             "sleep-salve",
             "lavender-soak",
-            "bath-tea",
+            "bath-tea"
+          ],
+          "recommendedBundleIds": [
             "night-ritual-set"
           ],
           "categories": [],
@@ -35,9 +37,14 @@
           "description": "Heavy shea moisture, bath tea & deep unwind",
           "recommendedProductIds": [
             "shea-butter",
+            "backroad-soak",
             "bath-tea",
-            "cleansing-spray",
-            "night-ritual-set"
+            "cleansing-spray"
+          ],
+          "recommendedBundleIds": [
+            "night-ritual-set",
+            "gentle-landing-set",
+            "frost-flannel-reset"
           ],
           "categories": [],
           "matchBundles": false,
@@ -52,8 +59,12 @@
           "recommendedProductIds": [
             "protection-keychain",
             "shimmer-oil",
-            "porch-sweep-spray",
-            "pride-set"
+            "lavender-soak",
+            "porch-sweep-spray"
+          ],
+          "recommendedBundleIds": [
+            "pride-set",
+            "everyday-armor-kit"
           ],
           "categories": [],
           "matchBundles": false,
@@ -69,7 +80,13 @@
             "frankincense-salve",
             "miracle-balm",
             "hand-scrub",
-            "bug-spray"
+            "bug-spray",
+            "backroad-soak"
+          ],
+          "recommendedBundleIds": [
+            "starter-self-care-set",
+            "discovery-flight",
+            "gentle-landing-set"
           ],
           "categories": [],
           "matchBundles": false,
@@ -89,6 +106,10 @@
           "label": "Hydration & Moisture",
           "description": "Shea butter, body butter & balms",
           "recommendedProductIds": [],
+          "recommendedBundleIds": [
+            "gentle-landing-set",
+            "pride-set"
+          ],
           "categories": [
             "salves",
             "body"
@@ -104,6 +125,11 @@
           "recommendedProductIds": [
             "sleep-salve"
           ],
+          "recommendedBundleIds": [
+            "frost-flannel-reset",
+            "everyday-armor-kit",
+            "discovery-flight"
+          ],
           "categories": [
             "soaks"
           ],
@@ -118,6 +144,11 @@
           "recommendedProductIds": [
             "bug-spray"
           ],
+          "recommendedBundleIds": [
+            "starter-self-care-set",
+            "everyday-armor-kit",
+            "frost-flannel-reset"
+          ],
           "categories": [
             "salves"
           ],
@@ -129,7 +160,10 @@
           "value": "apparel-lifestyle",
           "label": "Apparel & Accessories",
           "description": "Soft t-shirts, keychains & witchy sprays",
-          "recommendedProductIds": [],
+          "recommendedProductIds": [
+            "yallternative-gift-card"
+          ],
+          "recommendedBundleIds": [],
           "categories": [
             "apparel",
             "potions",
@@ -137,7 +171,7 @@
           ],
           "matchBundles": false,
           "matchFeatured": false,
-          "scoreWeight": 4
+          "scoreWeight": 6
         }
       ]
     },
@@ -154,6 +188,7 @@
           "recommendedProductIds": [
             "shimmer-oil"
           ],
+          "recommendedBundleIds": [],
           "categories": [],
           "matchBundles": false,
           "matchFeatured": true,
@@ -164,13 +199,13 @@
           "label": "Gift for a Bestie",
           "description": "Thoughtful small-batch gift set or bundle",
           "recommendedProductIds": [
-            "yallternative-gift-card",
-            "protection-keychain"
+            "yallternative-gift-card"
           ],
+          "recommendedBundleIds": [],
           "categories": [],
           "matchBundles": true,
           "matchFeatured": false,
-          "scoreWeight": 4
+          "scoreWeight": 12
         },
         {
           "value": "ritual-bath",
@@ -180,12 +215,13 @@
             "bath-tea",
             "cleansing-spray"
           ],
+          "recommendedBundleIds": [],
           "categories": [
             "soaks"
           ],
           "matchBundles": false,
           "matchFeatured": false,
-          "scoreWeight": 4
+          "scoreWeight": 12
         }
       ]
     }

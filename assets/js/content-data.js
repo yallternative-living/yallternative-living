@@ -320,7 +320,9 @@ window.YL_CONTENT = {
             "recommendedProductIds": [
               "sleep-salve",
               "lavender-soak",
-              "bath-tea",
+              "bath-tea"
+            ],
+            "recommendedBundleIds": [
               "night-ritual-set"
             ],
             "categories": [],
@@ -335,9 +337,14 @@ window.YL_CONTENT = {
             "description": "Heavy shea moisture, bath tea & deep unwind",
             "recommendedProductIds": [
               "shea-butter",
+              "backroad-soak",
               "bath-tea",
-              "cleansing-spray",
-              "night-ritual-set"
+              "cleansing-spray"
+            ],
+            "recommendedBundleIds": [
+              "night-ritual-set",
+              "gentle-landing-set",
+              "frost-flannel-reset"
             ],
             "categories": [],
             "matchBundles": false,
@@ -352,8 +359,12 @@ window.YL_CONTENT = {
             "recommendedProductIds": [
               "protection-keychain",
               "shimmer-oil",
-              "porch-sweep-spray",
-              "pride-set"
+              "lavender-soak",
+              "porch-sweep-spray"
+            ],
+            "recommendedBundleIds": [
+              "pride-set",
+              "everyday-armor-kit"
             ],
             "categories": [],
             "matchBundles": false,
@@ -369,7 +380,13 @@ window.YL_CONTENT = {
               "frankincense-salve",
               "miracle-balm",
               "hand-scrub",
-              "bug-spray"
+              "bug-spray",
+              "backroad-soak"
+            ],
+            "recommendedBundleIds": [
+              "starter-self-care-set",
+              "discovery-flight",
+              "gentle-landing-set"
             ],
             "categories": [],
             "matchBundles": false,
@@ -389,6 +406,10 @@ window.YL_CONTENT = {
             "label": "Hydration & Moisture",
             "description": "Shea butter, body butter & balms",
             "recommendedProductIds": [],
+            "recommendedBundleIds": [
+              "gentle-landing-set",
+              "pride-set"
+            ],
             "categories": [
               "salves",
               "body"
@@ -404,6 +425,11 @@ window.YL_CONTENT = {
             "recommendedProductIds": [
               "sleep-salve"
             ],
+            "recommendedBundleIds": [
+              "frost-flannel-reset",
+              "everyday-armor-kit",
+              "discovery-flight"
+            ],
             "categories": [
               "soaks"
             ],
@@ -418,6 +444,11 @@ window.YL_CONTENT = {
             "recommendedProductIds": [
               "bug-spray"
             ],
+            "recommendedBundleIds": [
+              "starter-self-care-set",
+              "everyday-armor-kit",
+              "frost-flannel-reset"
+            ],
             "categories": [
               "salves"
             ],
@@ -429,7 +460,10 @@ window.YL_CONTENT = {
             "value": "apparel-lifestyle",
             "label": "Apparel & Accessories",
             "description": "Soft t-shirts, keychains & witchy sprays",
-            "recommendedProductIds": [],
+            "recommendedProductIds": [
+              "yallternative-gift-card"
+            ],
+            "recommendedBundleIds": [],
             "categories": [
               "apparel",
               "potions",
@@ -437,7 +471,7 @@ window.YL_CONTENT = {
             ],
             "matchBundles": false,
             "matchFeatured": false,
-            "scoreWeight": 4
+            "scoreWeight": 6
           }
         ]
       },
@@ -454,6 +488,7 @@ window.YL_CONTENT = {
             "recommendedProductIds": [
               "shimmer-oil"
             ],
+            "recommendedBundleIds": [],
             "categories": [],
             "matchBundles": false,
             "matchFeatured": true,
@@ -464,13 +499,13 @@ window.YL_CONTENT = {
             "label": "Gift for a Bestie",
             "description": "Thoughtful small-batch gift set or bundle",
             "recommendedProductIds": [
-              "yallternative-gift-card",
-              "protection-keychain"
+              "yallternative-gift-card"
             ],
+            "recommendedBundleIds": [],
             "categories": [],
             "matchBundles": true,
             "matchFeatured": false,
-            "scoreWeight": 4
+            "scoreWeight": 12
           },
           {
             "value": "ritual-bath",
@@ -480,12 +515,13 @@ window.YL_CONTENT = {
               "bath-tea",
               "cleansing-spray"
             ],
+            "recommendedBundleIds": [],
             "categories": [
               "soaks"
             ],
             "matchBundles": false,
             "matchFeatured": false,
-            "scoreWeight": 4
+            "scoreWeight": 12
           }
         ]
       }

@@ -536,12 +536,14 @@ function setupQuizDOM(questions, selectedValues = {}) {
   dom.section.dispatchEvent({ type: "click", target: dom.submitBtn, bubbles: true });
 
   assert(dom.resultsContainer.style.display === "block", "Scenario 2: Results container displayed");
+  /* One answer, not "any of four": this used to accept the keychain, the gift
+     card, the Burnout kit or a coming-soon bath tea, so it could not tell a
+     gift from a guess. Ritual Rest names this set and so does Long-Day Soaks
+     (it is the one with a soak in it), and a gift answer outweighs both.
+     scripts/quiz-outcomes.test.js holds the rules for all 48 combinations. */
   assert(
-    dom.resultsContainer.innerHTML.includes("Protection Potion Keychain") ||
-      dom.resultsContainer.innerHTML.includes("Digital Gift Card") ||
-      dom.resultsContainer.innerHTML.includes("Backwoods Burnout Recovery Kit") ||
-      dom.resultsContainer.innerHTML.includes("Botanical Bath Tea"),
-    "Scenario 2: Recommends gift/bundle product for Ritual rest + muscle soak + gift bestie"
+    /<h3[^>]*>\s*Frost &amp; Flannel Reset\s*<\/h3>/.test(dom.resultsContainer.innerHTML),
+    "Scenario 2: Ritual rest + muscle soak + gift bestie recommends the Frost & Flannel Reset set"
   );
   assert(
     dom.resultsContainer.innerHTML.includes(

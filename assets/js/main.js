@@ -11445,6 +11445,100 @@
     return (q && q.name) || "quiz-" + ((q && q.id) || "step" + (idx + 1));
   }
 
+  /**
+   * Scores every catalogue item against the shopper's quiz answers and sorts
+   * them best first. Pure: no DOM, so scripts/quiz-outcomes.test.js can walk
+   * every answer combination of the shipped quiz through the code the shop
+   * runs.
+   *
+   * An answer fits an item or it does not, and scores its weight ONCE. Each
+   * rule used to add the weight again, so an item named by two rules of one
+   * answer counted double: Shimmer Oil is both in "Treat Myself"'s list and
+   * featured (+6, beating the Sleep Salve a "Southern Gothic Calm" shopper
+   * picked). 2026-12 rendered audit.
+   *
+   * @param {Array<Object>} questions quiz.questions.
+   * @param {Array<?string>} answers The chosen answer key per question; a
+   *     missing one falls back to that question's first answer.
+   * @param {Array<Object>} items Products, then bundles marked `isBundle`.
+   * @return {Array<{item: Object, score: number, fitsPurpose: number,
+   *     available: number}>}
+   */
+  function rankQuizItems(questions, answers, items) {
+    var chosen = questions.map(function (q, qIdx) {
+      var given = answers ? answers[qIdx] : null;
+      var val =
+        given !== null && given !== undefined
+          ? given
+          : q.options && q.options[0]
+            ? q.options[0].value
+            : null;
+      return (
+        (q.options &&
+          q.options.find(function (o) {
+            return o.value === val;
+          })) ||
+        null
+      );
+    });
+    var scored = items.map(function (item) {
+      var score = 0;
+      var fitsPurpose = 0;
+      chosen.forEach(function (opt, qIdx) {
+        if (!opt) return;
+        var hasWeight = typeof opt.scoreWeight === "number";
+        var weight = hasWeight ? opt.scoreWeight : 5;
+        var fit = 0;
+        /* Products and gift sets an answer names. They are two lists because
+           the CMS picks them from two places (the product catalogue, and the
+           gift bundles under Shop & Catalog Settings); a set id in the
+           products list still counts, as it always has. */
+        if (
+          (Array.isArray(opt.recommendedProductIds) &&
+            opt.recommendedProductIds.indexOf(item.id) !== -1) ||
+          (Array.isArray(opt.recommendedBundleIds) &&
+            opt.recommendedBundleIds.indexOf(item.id) !== -1)
+        ) {
+          fit = Math.max(fit, weight);
+        }
+        if (Array.isArray(opt.categories) && opt.categories.indexOf(item.category) !== -1) {
+          fit = Math.max(fit, weight);
+        }
+        /* "Also suggest gift bundles" (admin/config.yml) means the gift
+           SETS. The gift card and the keychain used to be hard-wired in
+           here too; an answer that wants them lists them by id. */
+        if (opt.matchBundles && item.isBundle) fit = Math.max(fit, hasWeight ? weight : 6);
+        /* `item.featured` alone, never a hardcoded id: the CMS owns which
+           product is featured. A gift card is the one exception. It is
+           featured for the homepage, not as a self-care pick, so "also
+           suggest featured products" never suggests one: nobody treats
+           themself to a gift card. An answer that wants it lists it by id. */
+        if (opt.matchFeatured && item.featured && item.category !== "gift-cards") {
+          fit = Math.max(fit, hasWeight ? weight : 3);
+        }
+        score += fit;
+        // The last question is the shopper's purpose; it breaks a tie.
+        if (fit > 0 && qIdx === chosen.length - 1) fitsPurpose = 1;
+      });
+      return {
+        item: item,
+        score: score,
+        fitsPurpose: fitsPurpose,
+        available: item.comingSoon || item.stock === 0 ? 0 : 1
+      };
+    });
+    /* What cannot be bought today sorts after everything that can, whatever
+       the weights. It used to lose 20 points instead, which only held while
+       no three answers could add up to more than that; the CMS sets the
+       weights. Then equal scores go to the item that fits the purpose
+       answered last; the sort is stable, so what is still tied keeps
+       catalogue order (products before sets). */
+    scored.sort(function (x, y) {
+      return y.available - x.available || y.score - x.score || y.fitsPurpose - x.fitsPurpose;
+    });
+    return scored;
+  }
+
   function initApothecaryQuiz() {
     var quizSection = document.getElementById("apothecary-quiz-section");
     if (!quizSection) return;
@@ -11626,67 +11720,18 @@
 
       if (!allItems.length) return;
 
-      var scored = allItems.map(function (item) {
-        var score = 0;
-        var fitsPurpose = 0;
-
-        if (Array.isArray(quizQuestions) && quizQuestions.length > 0) {
-          quizQuestions.forEach(function (q, qIdx) {
-            var param = quizParamName(q, qIdx);
-            var checked = quizSection.querySelector(
-              'input[name="' + cssAttrEsc(param) + '"]:checked'
-            );
-            var val = checked
-              ? checked.value
-              : q.options && q.options[0]
-                ? q.options[0].value
-                : null;
-            var opt =
-              q.options &&
-              q.options.find(function (o) {
-                return o.value === val;
-              });
-            if (!opt) return;
-
-            var weight = typeof opt.scoreWeight === "number" ? opt.scoreWeight : 5;
-
-            /* An answer fits an item or it does not, and scores its weight
-               ONCE. Each rule used to add the weight again, so an item named
-               by two rules of one answer counted double: Shimmer Oil is both
-               in "Treat Myself"'s list and featured (+6, beating the Sleep
-               Salve a "Southern Gothic Calm" shopper picked), and the keychain
-               and gift card were both listed under "Gift for a Bestie" AND
-               hard-wired into matchBundles (+8 each, so the keychain took
-               every gift answer). The fallback rules below always worked
-               this way (one `if` per answer). 2026-12 rendered audit. */
-            var fit = 0;
-            if (
-              Array.isArray(opt.recommendedProductIds) &&
-              opt.recommendedProductIds.indexOf(item.id) !== -1
-            ) {
-              fit = Math.max(fit, weight);
-            }
-            if (Array.isArray(opt.categories) && opt.categories.indexOf(item.category) !== -1) {
-              fit = Math.max(fit, weight);
-            }
-            /* "Also suggest gift bundles" (admin/config.yml) means the gift
-               SETS. The gift card and the keychain used to be hard-wired in
-               here too; an answer that wants them lists them by id. */
-            if (opt.matchBundles && item.isBundle) {
-              fit = Math.max(fit, typeof opt.scoreWeight === "number" ? opt.scoreWeight : 6);
-            }
-            /* `item.featured` alone, never a hardcoded id: shimmer-oil is
-               already featured in products.json, so naming it here changed
-               nothing except to make un-featuring it in the CMS silently not
-               work. The CMS owns which product is featured. */
-            if (opt.matchFeatured && item.featured) {
-              fit = Math.max(fit, typeof opt.scoreWeight === "number" ? opt.scoreWeight : 3);
-            }
-            score += fit;
-            // The last question is the shopper's purpose; it breaks a tie.
-            if (fit > 0 && qIdx === quizQuestions.length - 1) fitsPurpose = 1;
-          });
-        } else {
+      var scored;
+      if (Array.isArray(quizQuestions) && quizQuestions.length > 0) {
+        var answers = quizQuestions.map(function (q, qIdx) {
+          var checked = quizSection.querySelector(
+            'input[name="' + cssAttrEsc(quizParamName(q, qIdx)) + '"]:checked'
+          );
+          return checked ? checked.value : null;
+        });
+        scored = rankQuizItems(quizQuestions, answers, allItems);
+      } else {
+        scored = allItems.map(function (item) {
+          var score = 0;
           // Backward Compatibility Fallback Sets
           var vibe =
             (quizSection.querySelector('input[name="quiz-vibe"]:checked') || {}).value ||
@@ -11755,20 +11800,15 @@
           )
             score += 5;
           if (intent === "treat-myself" && (item.id === "shimmer-oil" || item.featured)) score += 3;
-        }
 
-        if (item.comingSoon || item.stock === 0) score -= 20;
-
-        return { item: item, score: score, fitsPurpose: fitsPurpose };
-      });
-
-      /* Equal scores go to the item that fits the purpose answered last
-         ("Gift for a Bestie" -> a gift set over a salve that tied with it);
-         the sort is stable, so remaining ties keep catalogue order as before.
-         Catalogue order alone put every product ahead of every set. */
-      scored.sort(function (a, b) {
-        return b.score - a.score || b.fitsPurpose - a.fitsPurpose;
-      });
+          if (item.comingSoon || item.stock === 0) score -= 20;
+          return { item: item, score: score, fitsPurpose: 0 };
+        });
+        // Stable, so equal scores keep catalogue order.
+        scored.sort(function (x, y) {
+          return y.score - x.score;
+        });
+      }
       var match = scored[0] ? scored[0].item : allItems[0];
 
       // Build human-readable rationale from actual option labels (never raw slugs).
@@ -15921,6 +15961,7 @@
       syncVariantSelection: syncVariantSelection,
       quizVibeShopConcern: quizVibeShopConcern,
       quizParamName: quizParamName,
+      rankQuizItems: rankQuizItems,
       formatMoney: formatMoney,
       safeUrl: safeUrl,
       paintIsStale: paintIsStale,

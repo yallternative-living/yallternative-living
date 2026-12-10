@@ -1248,6 +1248,41 @@ try {
 }
 assert(threwUnknownCategory, "validateQuizData throws on unknown category ID");
 
+/* Gift sets an answer names have their own list (the CMS picks them from the
+   gift bundles, not the product catalogue). A set that was deleted or
+   renamed has to stop the build the same way a missing product does, and a
+   PRODUCT id in the gift-set list is a mistake, not a set. */
+assert(
+  buildScript.validateQuizData(
+    {
+      questions: [
+        { id: "vibe", options: [{ value: "ok", recommendedBundleIds: ["night-ritual-set"] }] }
+      ]
+    },
+    testProductsMap,
+    testCategoriesMap,
+    testBundlesMap
+  ) === true,
+  "validateQuizData accepts a gift set an answer names"
+);
+["retired-set", "sleep-salve"].forEach(function (badId) {
+  let message = "";
+  try {
+    buildScript.validateQuizData(
+      { questions: [{ id: "vibe", options: [{ value: "bad", recommendedBundleIds: [badId] }] }] },
+      testProductsMap,
+      testCategoriesMap,
+      testBundlesMap
+    );
+  } catch (e) {
+    message = e.message;
+  }
+  assert(
+    /unknown gift set ID: '/.test(message) && message.indexOf(badId) !== -1,
+    "validateQuizData throws on a gift-set list naming " + badId + ", which is no gift set"
+  );
+});
+
 /* shopConcern names the shop shelf a /shop.html?vibe=<answer> link opens.
    One that names no current vibe filter fails the build, with the answer
    named; blank means "no shelf" and passes. */

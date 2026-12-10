@@ -1,0 +1,392 @@
+#!/usr/bin/env node
+"use strict";
+
+/**
+ * @fileoverview What the shop quiz recommends, for every way of answering it.
+ *
+ * The quiz's weights live in assets/data/quiz.json and are edited in the CMS.
+ * Nothing used to look at what they add up to, so for months:
+ *   - "Gift for a Bestie" listed the gift card, which could not win any of
+ *     the 48 answer combinations;
+ *   - seven of the eight gift sets could not win either;
+ *   - "Gift for a Bestie" handed an Everyday Softness shopper a lone salve;
+ *   - "Ritual Bath & Unwind" recommended Shimmer Oil, a keychain or a salve
+ *     in 9 of its 16 combinations (2026-12 audit).
+ *
+ * This suite walks every combination of the SHIPPED quiz and the BUILT
+ * catalogue through the scorer the shop runs (rankQuizItems in main.js; no
+ * copy of it lives here). A failure names the answers and the result, so a
+ * weight changed in the CMS that brings one of these back says so.
+ *
+ * Run: node scripts/quiz-outcomes.test.js
+ */
+
+const fs = require("fs");
+const path = require("path");
+const vm = require("vm");
+
+const ROOT = path.join(__dirname, "..");
+
+// main.js touches the DOM as it loads; rankQuizItems itself never does.
+function stubElement() {
+  return {
+    style: {},
+    attributes: new Map(),
+    classList: { add() {}, remove() {}, toggle() {}, contains: () => false },
+    setAttribute() {},
+    getAttribute: () => null,
+    removeAttribute() {},
+    hasAttribute: () => false,
+    addEventListener() {},
+    removeEventListener() {},
+    appendChild: (c) => c,
+    insertBefore: (c) => c,
+    querySelector: () => stubElement(),
+    querySelectorAll: () => []
+  };
+}
+const stubDocument = {
+  documentElement: stubElement(),
+  body: stubElement(),
+  getElementById: () => null,
+  querySelector: () => null,
+  querySelectorAll: () => [],
+  createElement: () => stubElement(),
+  addEventListener() {}
+};
+const stubStorage = { getItem: () => null, setItem() {}, removeItem() {}, clear() {} };
+global.window = {
+  document: stubDocument,
+  localStorage: stubStorage,
+  matchMedia: () => ({ matches: false, addEventListener() {}, removeEventListener() {} }),
+  location: {
+    href: "https://yallternativeliving.com/shop.html",
+    hash: "",
+    search: "",
+    pathname: "/shop.html",
+    hostname: "yallternativeliving.com",
+    origin: "https://yallternativeliving.com"
+  },
+  addEventListener() {}
+};
+global.document = stubDocument;
+global.localStorage = stubStorage;
+// Node defines `navigator` with a getter only; strict mode refuses a plain
+// assignment to it.
+Object.defineProperty(global, "navigator", {
+  value: { userAgent: "node" },
+  configurable: true,
+  writable: true
+});
+
+const main = require("../assets/js/main.js");
+
+let passed = 0;
+let failed = 0;
+function assert(condition, label, detail) {
+  if (condition) {
+    passed += 1;
+    console.log(`  ✓ ${label}`);
+  } else {
+    failed += 1;
+    console.log(`  ✗ ${label}${detail ? "\n      " + detail : ""}`);
+  }
+}
+
+/* The catalogue as the shop page gets it: the built products-data.js, in the
+   order the build wrote it, products first and then the sets. */
+function loadCatalogue() {
+  const sandbox = { window: {} };
+  vm.runInNewContext(
+    fs.readFileSync(path.join(ROOT, "assets/js/products-data.js"), "utf8"),
+    sandbox
+  );
+  const data = sandbox.window.YL_PRODUCTS || {};
+  const products = Array.isArray(data.products) ? data.products : [];
+  const bundles = Array.isArray(data.bundles) ? data.bundles : [];
+  return {
+    products,
+    bundles,
+    items: products.concat(bundles.map((b) => Object.assign({}, b, { isBundle: true })))
+  };
+}
+
+const isAvailable = (item) => !(item.comingSoon || item.stock === 0);
+// Everything an answer names by id: its products and its gift sets.
+const namedBy = (opt) => (opt.recommendedProductIds || []).concat(opt.recommendedBundleIds || []);
+
+console.log("\n1. the subject");
+const quiz = JSON.parse(fs.readFileSync(path.join(ROOT, "assets/data/quiz.json"), "utf8"));
+const questions = Array.isArray(quiz.questions) ? quiz.questions : [];
+const catalogue = loadCatalogue();
+assert(typeof main.rankQuizItems === "function", "main.js exports the scorer the shop runs");
+assert(
+  questions.length === 3 &&
+    questions.every((q) => Array.isArray(q.options) && q.options.length > 1),
+  "the shipped quiz asks three questions with answers to choose from",
+  JSON.stringify(questions.map((q) => (q.options || []).length))
+);
+assert(
+  catalogue.products.length > 0 && catalogue.bundles.length > 0,
+  "the built catalogue has products and gift sets",
+  `${catalogue.products.length} products, ${catalogue.bundles.length} sets`
+);
+if (failed || typeof main.rankQuizItems !== "function") {
+  console.log(`\nquiz-outcomes.test.js: ${passed} passed, ${failed} failed`);
+  process.exit(1);
+}
+
+const [vibeQ, needQ, purposeQ] = questions;
+const byId = new Map(catalogue.items.map((i) => [i.id, i]));
+
+/* Every way of answering, with what came first and whether anything shared
+   first place (same score, same purpose fit, both buyable), which is the
+   case catalogue order decides. */
+const outcomes = [];
+for (const vibe of vibeQ.options) {
+  for (const need of needQ.options) {
+    for (const purpose of purposeQ.options) {
+      const ranked = main.rankQuizItems(
+        questions,
+        [vibe.value, need.value, purpose.value],
+        catalogue.items
+      );
+      const top = ranked[0];
+      const tiedWith = ranked
+        .slice(1)
+        .filter(
+          (r) =>
+            r.available === top.available &&
+            r.score === top.score &&
+            r.fitsPurpose === top.fitsPurpose
+        )
+        .map((r) => r.item.id);
+      outcomes.push({
+        answers: `${vibe.label} / ${need.label} / ${purpose.label}`,
+        vibe: vibe.value,
+        need: need.value,
+        purpose: purpose.value,
+        winner: top.item,
+        tiedWith
+      });
+    }
+  }
+}
+const show = (list) =>
+  list.map((o) => `${o.answers} -> ${o.winner.name || o.winner.id}`).join("\n      ");
+const forPurpose = (value) => outcomes.filter((o) => o.purpose === value);
+
+console.log("\n2. every combination of the shipped quiz");
+assert(
+  outcomes.length === vibeQ.options.length * needQ.options.length * purposeQ.options.length &&
+    outcomes.length >= 8,
+  `every combination was scored (${outcomes.length})`
+);
+{
+  const unbuyable = outcomes.filter((o) => !isAvailable(o.winner));
+  assert(!unbuyable.length, "no result is sold out or coming soon", show(unbuyable));
+}
+
+console.log('\n3. "Gift for a Bestie" (answer key gift-bestie)');
+{
+  const gift = forPurpose("gift-bestie");
+  assert(
+    gift.length > 0,
+    "the answer exists (renamed its key? update this suite with it)",
+    purposeQ.options.map((o) => o.value).join(", ")
+  );
+  const notAGift = gift.filter((o) => !(o.winner.isBundle || o.winner.category === "gift-cards"));
+  assert(
+    gift.length > 0 && !notAGift.length,
+    "always recommends a gift set or the gift card, never a lone product",
+    show(notAGift)
+  );
+  const tied = gift.filter((o) => o.tiedWith.length);
+  assert(
+    gift.length > 0 && !tied.length,
+    "no gift result is a tie that catalogue order decides",
+    tied.map((o) => `${o.answers}: ${o.winner.id} = ${o.tiedWith.join(", ")}`).join("\n      ")
+  );
+
+  /* An item an answer names by id, and that can be bought, has to be able
+     to win somewhere. Listing it otherwise is a promise the weights break. */
+  const giftOption = purposeQ.options.find((o) => o.value === "gift-bestie") || {};
+  const named = namedBy(giftOption).filter((id) => byId.has(id) && isAvailable(byId.get(id)));
+  const winners = new Set(outcomes.map((o) => o.winner.id));
+  const dead = named.filter((id) => !winners.has(id));
+  assert(
+    named.length > 0 && !dead.length,
+    `everything the answer names can win (${named.join(", ")})`,
+    dead.join(", ") + " can never be recommended"
+  );
+  const cardElsewhere = outcomes.filter(
+    (o) => o.winner.category === "gift-cards" && o.purpose !== "gift-bestie"
+  );
+  assert(!cardElsewhere.length, "the gift card is only ever a gift answer", show(cardElsewhere));
+}
+
+console.log("\n4. gift sets an answer names");
+{
+  const winners = new Set(outcomes.map((o) => o.winner.id));
+  const namedSets = new Set();
+  for (const q of questions) {
+    for (const opt of q.options) {
+      for (const id of namedBy(opt)) {
+        const item = byId.get(id);
+        if (item && item.isBundle && isAvailable(item)) namedSets.add(id);
+      }
+    }
+  }
+  const dead = [...namedSets].filter((id) => !winners.has(id));
+  assert(
+    namedSets.size > 1 && !dead.length,
+    `each of the ${namedSets.size} sets an answer names can win`,
+    dead.join(", ") + " can never be recommended"
+  );
+}
+
+console.log('\n5. "Ritual Bath & Unwind" (answer key ritual-bath)');
+{
+  const bath = forPurpose("ritual-bath");
+  assert(
+    bath.length > 0,
+    "the answer exists (renamed its key? update this suite with it)",
+    purposeQ.options.map((o) => o.value).join(", ")
+  );
+  const bathOption = purposeQ.options.find((o) => o.value === "ritual-bath") || {};
+  const fitsBath = (item) =>
+    (bathOption.categories || []).includes(item.category) || namedBy(bathOption).includes(item.id);
+  assert(
+    catalogue.items.some((i) => isAvailable(i) && fitsBath(i)),
+    "something for the bath is in stock to recommend"
+  );
+  const notBath = bath.filter((o) => !fitsBath(o.winner));
+  assert(
+    bath.length > 0 && !notBath.length,
+    "always recommends something for the bath",
+    show(notBath)
+  );
+  const shimmer = bath.filter((o) => o.winner.id === "shimmer-oil");
+  assert(!shimmer.length, "Hexing Energy + Ritual Bath is not Shimmer Oil", show(shimmer));
+  const tied = bath.filter((o) => o.tiedWith.length);
+  assert(
+    bath.length > 0 && !tied.length,
+    "no bath result is a tie that catalogue order decides",
+    tied.map((o) => `${o.answers}: ${o.winner.id} = ${o.tiedWith.join(", ")}`).join("\n      ")
+  );
+}
+
+console.log("\n6. the scorer's rules, on fixtures");
+{
+  const rank = (qs, answers, items) =>
+    main.rankQuizItems(qs, answers, items).map((r) => `${r.item.id}:${r.score}`);
+  const salve = { id: "salve", category: "salves" };
+  const soak = { id: "soak", category: "soaks", featured: true };
+  const card = { id: "card", category: "gift-cards", featured: true };
+  const set = { id: "set", isBundle: true };
+
+  const once = [
+    {
+      options: [
+        {
+          value: "a",
+          recommendedProductIds: ["soak"],
+          categories: ["soaks"],
+          matchFeatured: true,
+          scoreWeight: 4
+        }
+      ]
+    }
+  ];
+  assert(
+    rank(once, ["a"], [salve, soak])[0] === "soak:4",
+    "an item three rules of one answer agree on scores that answer once",
+    rank(once, ["a"], [salve, soak]).join(" ")
+  );
+
+  const featured = [{ options: [{ value: "a", matchFeatured: true, scoreWeight: 3 }] }];
+  assert(
+    rank(featured, ["a"], [card, soak]).join(" ") === "soak:3 card:0",
+    '"also suggest featured products" never suggests a gift card',
+    rank(featured, ["a"], [card, soak]).join(" ")
+  );
+  const namedSet = [{ options: [{ value: "a", recommendedBundleIds: ["set"], scoreWeight: 7 }] }];
+  assert(
+    rank(namedSet, ["a"], [salve, set])[0] === "set:7",
+    "a gift set an answer names in its gift-set list counts",
+    rank(namedSet, ["a"], [salve, set]).join(" ")
+  );
+  const listed = [{ options: [{ value: "a", recommendedProductIds: ["card"], scoreWeight: 3 }] }];
+  assert(
+    rank(listed, ["a"], [soak, card])[0] === "card:3",
+    "...but an answer that names the gift card gets it"
+  );
+
+  const defaults = [
+    { options: [{ value: "a", recommendedProductIds: ["salve"] }] },
+    { options: [{ value: "b", matchBundles: true }] },
+    { options: [{ value: "c", matchFeatured: true }] }
+  ];
+  assert(
+    rank(defaults, ["a", "b", "c"], [salve, soak, set]).join(" ") === "set:6 salve:5 soak:3",
+    "an answer with no weight counts 5 for its list, 6 for sets, 3 for featured",
+    rank(defaults, ["a", "b", "c"], [salve, soak, set]).join(" ")
+  );
+
+  const twoAnswers = [
+    {
+      options: [
+        { value: "first", recommendedProductIds: ["salve"], scoreWeight: 5 },
+        { value: "second", recommendedProductIds: ["soak"], scoreWeight: 5 }
+      ]
+    }
+  ];
+  assert(
+    rank(twoAnswers, [null], [soak, salve])[0] === "salve:5" &&
+      rank(twoAnswers, ["second"], [soak, salve])[0] === "soak:5",
+    "an unanswered question counts as its first answer"
+  );
+
+  /* The CMS sets the weights. A sold-out item used to lose a flat 20 points,
+     so answers adding up to more than that recommended something nobody
+     could buy. */
+  const heavy = [
+    { options: [{ value: "a", recommendedProductIds: ["gone", "soon"], scoreWeight: 50 }] },
+    { options: [{ value: "b", categories: ["soaks"], scoreWeight: 2 }] }
+  ];
+  const gone = { id: "gone", category: "salves", stock: 0 };
+  const soon = { id: "soon", category: "salves", comingSoon: true };
+  const heavyRank = rank(heavy, ["a", "b"], [gone, soon, soak]);
+  assert(
+    heavyRank[0] === "soak:2",
+    "what cannot be bought never outranks what can, whatever the weights",
+    heavyRank.join(" ")
+  );
+  assert(
+    rank(heavy, ["a", "b"], [gone, soon])[0] === "gone:50",
+    "...and still ranks by fit when nothing can be bought"
+  );
+
+  const purposeTie = [
+    { options: [{ value: "a", recommendedProductIds: ["salve"], scoreWeight: 4 }] },
+    { options: [{ value: "b", matchBundles: true, scoreWeight: 4 }] }
+  ];
+  assert(
+    rank(purposeTie, ["a", "b"], [salve, set])[0] === "set:4",
+    "equal scores go to the item that fits the last question, the purpose",
+    rank(purposeTie, ["a", "b"], [salve, set]).join(" ")
+  );
+}
+
+if (process.env.QUIZ_TABLE) {
+  console.log("\nEvery outcome:");
+  for (const o of outcomes) {
+    console.log(
+      `  ${o.answers} -> ${o.winner.name || o.winner.id}` +
+        (o.tiedWith.length ? `  (tied with ${o.tiedWith.join(", ")})` : "")
+    );
+  }
+}
+
+console.log(`\nquiz-outcomes.test.js: ${passed} passed, ${failed} failed`);
+process.exit(failed ? 1 : 0);
