@@ -1822,6 +1822,69 @@ async function main() {
       plainSet.status === 200 && plainSet.body.onHand === 4,
       "A plain product's count is set exactly as before"
     );
+
+    // The market register reads the same count, so an owner correction has
+    // to reach it now -- not at the next hourly reconcile (2026-12 audit).
+    const { upsertCatalogRows } = await import("../workers/state/square-sync.js");
+    await upsertCatalogRows(sizedDb, [
+      {
+        variationId: "SQ-SALVE",
+        sku: "plain-salve",
+        itemName: "Plain Salve",
+        variationName: "Regular",
+        productId: "plain-salve"
+      }
+    ]);
+    const squarePushes = [];
+    const withSquare = globalThis.fetch;
+    globalThis.fetch = async (url, opts) => {
+      const u = String(url);
+      if (u.startsWith("https://connect.squareup.com/")) {
+        if (u.includes("/v2/inventory/changes/batch-create")) {
+          squarePushes.push(JSON.parse((opts && opts.body) || "{}"));
+        }
+        return new Response(JSON.stringify({ counts: [] }), { status: 200 });
+      }
+      if (u.includes("/assets/data/content.json")) {
+        return new Response(JSON.stringify({ site: { enableSquareSync: true } }), { status: 200 });
+      }
+      return withSquare(url, opts);
+    };
+    const pending = [];
+    const squareCtx = { waitUntil: (p) => pending.push(p) };
+    const squareEnv = {
+      ...sizedEnv,
+      SQUARE_ACCESS_TOKEN: "EAAA-test-token",
+      SQUARE_LOCATION_ID: "LOC_TEST"
+    };
+    const registerRes = await handleFulfillmentInventorySet(
+      new Request("https://yallternativeliving.com/api/fulfillment/inventory", {
+        method: "POST",
+        headers: {
+          Origin: ORIGIN,
+          Authorization: "Bearer gho_invWaitlistTestToken0001",
+          "Content-Type": "application/json"
+        },
+        body: JSON.stringify({ productId: "plain-salve", onHand: 2 })
+      }),
+      squareEnv,
+      ORIGIN,
+      squareCtx
+    );
+    while (pending.length) await Promise.allSettled(pending.splice(0));
+    globalThis.fetch = withSquare;
+    assert(registerRes.status === 200, "With Square connected, the owner's count still saves");
+    const pushedSalve = squarePushes
+      .flatMap((p) => p.changes || [])
+      .find((c) => c.physical_count && c.physical_count.catalog_object_id === "SQ-SALVE");
+    assert(
+      Boolean(pushedSalve),
+      "An owner's count correction is written to the register's variation at once"
+    );
+    assert(
+      pushedSalve && pushedSalve.physical_count.quantity === "2",
+      "...with the corrected count"
+    );
   } finally {
     globalThis.fetch = savedFetch;
   }
