@@ -592,6 +592,59 @@ async function run() {
       ],
       "a set rung up at the register counts a sized member off its on-sale size"
     );
+    // ...unless the register line names the size: a "Tee Set" variation called
+    // "L" (or SKU "tee-set/L") used to take the S tee off the shelf anyway.
+    eq(
+      sync.expandLine({ id: "tee-set", kind: "bundle", sizeHints: ["tee-set/L"] }, 1, index),
+      [
+        { productId: "sized-tee::l", qty: 1 },
+        { productId: "plain-body", qty: 1 }
+      ],
+      "a set whose SKU names a size counts that size of its sized member"
+    );
+    eq(
+      sync.expandLine(
+        { id: "tee-set", kind: "bundle", sizeHints: ["tee-set", "Large / l"] },
+        1,
+        index
+      )[0],
+      { productId: "sized-tee::l", qty: 1 },
+      "...and so does a set whose variation name carries the size among other words"
+    );
+    eq(
+      sync.expandLine(
+        { id: "tee-set", kind: "bundle", sizeHints: ["tee-set", "Regular"] },
+        1,
+        index
+      )[0],
+      { productId: "sized-tee::s", qty: 1 },
+      "...while a line naming no size of that member still takes the pre-selected size"
+    );
+    {
+      const { resolveLines: resolveSetLines } = await import("../workers/routes/square-webhook.js");
+      const setDb = await freshDb();
+      await inv.syncFromCatalog(setDb, catalog);
+      await sync.upsertCatalogRows(setDb, [
+        {
+          variationId: "SQ-SET-L",
+          sku: "tee-set",
+          itemName: "Tee Set",
+          variationName: "L",
+          productId: "tee-set"
+        }
+      ]);
+      const setLines = await resolveSetLines({}, setDb, index, [
+        { variationId: "SQ-SET-L", qty: 1, name: "Tee Set", variationName: "L" }
+      ]);
+      eq(
+        setLines.mapped,
+        [
+          { productId: "sized-tee::l", qty: 1 },
+          { productId: "plain-body", qty: 1 }
+        ],
+        "a register sale of the L Tee Set deducts the L tee, end to end"
+      );
+    }
 
     // A register sale of one variation moves only that size.
     const db = await freshDb();

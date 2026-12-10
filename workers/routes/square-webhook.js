@@ -525,7 +525,10 @@ export async function resolveLines(env, db, index, lines) {
       const entry = index.get(row.productId);
       const kind =
         entry && Array.isArray(entry.productIds) && entry.productIds.length ? "bundle" : "product";
-      mapped.push(...expandLine({ id: row.productId, kind }, line.qty, index));
+      // A set's line can name the size of its sized member ("L", or SKU
+      // "tee-set/L"); expandLine uses it instead of the member's default size.
+      const sizeHints = kind === "bundle" ? [row.sku, row.variationName, line.variationName] : [];
+      mapped.push(...expandLine({ id: row.productId, kind, sizeHints }, line.qty, index));
     } else {
       unmapped.push({
         variationId: line.variationId,

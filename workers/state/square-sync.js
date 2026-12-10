@@ -148,12 +148,38 @@ export function resolveSku(sku, index, variationName = null) {
 }
 
 /**
+ * The pieces of a register line that might name a size: each hint whole, and
+ * split on the separators a SKU or a variation name uses ("tee-set/L",
+ * "L / Lavender", "tee-set:L"). Never split on spaces or hyphens, which sit
+ * inside real labels ("1 oz", "y-all-means-all").
+ */
+function sizeHintKeys(hints) {
+  const keys = [];
+  for (const hint of Array.isArray(hints) ? hints : []) {
+    if (typeof hint !== "string" || !hint.trim()) continue;
+    for (const piece of [hint, ...hint.split(/[/:|,;\u00b7]/)]) {
+      const key = optionKey(piece);
+      if (key && !keys.includes(key)) keys.push(key);
+    }
+  }
+  return keys;
+}
+
+/**
  * `[{productId, qty}]` for one resolved line: a product is itself; a bundle
  * is each member, `qty` times. Members the catalogue does not know are kept
  * (the ledger skips what it does not track) so the caller's record of what
- * was sold is complete. A member whose sizes are counted separately is
- * counted off the size its own page pre-selects, since a set rung up at the
- * register does not say which size went into it.
+ * was sold is complete.
+ *
+ * WHICH SIZE OF A SET'S MEMBER. A member whose sizes are counted separately
+ * is counted off the size the register line names, when it names one of that
+ * member's sizes: `resolved.sizeHints` carries the line's SKU and variation
+ * names (routes/square-webhook.js resolveLines), so a "Tee Set" variation
+ * called "L", or SKU "tee-set/L", takes the L tee. It used to take the size
+ * the member's own page pre-selects every time, whatever the register said
+ * (2026-12 audit), so an L set sold at the table took an S off the shelf. A
+ * line that names none of the member's sizes still falls back to that
+ * pre-selected size: a set rung up with no size has nothing better to go on.
  */
 export function expandLine(resolved, qty, index) {
   const n = Math.floor(Number(qty));
@@ -161,9 +187,14 @@ export function expandLine(resolved, qty, index) {
   if (resolved.kind === "bundle") {
     const entry = index && index.get(resolved.id);
     const members = entry && Array.isArray(entry.productIds) ? entry.productIds : [];
+    const keys = sizeHintKeys(resolved.sizeHints);
     return members.map((memberId) => {
       const member = index.get(memberId);
-      const unit = member && isOptionCounted(member) ? unitFor(member) : null;
+      if (!member || !isOptionCounted(member)) return { productId: memberId, qty: n };
+      const named = keys.length
+        ? optionsOf(member).find((o) => keys.includes(optionKey(o.label)))
+        : null;
+      const unit = unitFor(member, named ? named.label : undefined);
       return { productId: unit ? unit.id : memberId, qty: n };
     });
   }
@@ -276,7 +307,9 @@ export async function applySquareSale(db, orderId, now = Date.now()) {
     .map((a) => ({ productId: a.productId, qty: Number(a.deducted) }));
   if (out.applied.some((a) => Number(a.short) > 0)) {
     await db
-      .prepare("UPDATE square_sales SET lines_json = ?, updated_at = ? WHERE order_id = ? AND state = 'applied'")
+      .prepare(
+        "UPDATE square_sales SET lines_json = ?, updated_at = ? WHERE order_id = ? AND state = 'applied'"
+      )
       .bind(JSON.stringify(actualLines), now, id)
       .run();
   }

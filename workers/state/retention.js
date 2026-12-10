@@ -431,8 +431,17 @@ export async function saveBirthday(db, args, now = Date.now()) {
     .first();
   if (existing) {
     // Do not let an unauthenticated caller overwrite another shopper's saved
-    // birthday (e.g. changing it to 02-29 to block rewards).
-    return { saved: true, updated: false, alreadyRegistered: true, monthDay: existing.month_day };
+    // birthday (e.g. changing it to 02-29 to block rewards). A different date
+    // is reported back as `requestedMonthDay` so the route can email the
+    // address a link that applies it (updateBirthday) -- the change happens,
+    // but only for someone who can read that inbox.
+    return {
+      saved: true,
+      updated: false,
+      alreadyRegistered: true,
+      monthDay: existing.month_day,
+      requestedMonthDay: monthDay
+    };
   }
   await db
     .prepare(
@@ -441,6 +450,29 @@ export async function saveBirthday(db, args, now = Date.now()) {
     .bind(email, monthDay, now, String(params.source || "thank-you").slice(0, 32))
     .run();
   return { saved: true, updated: false, monthDay };
+}
+
+/**
+ * Applies a birthday change the member confirmed from their inbox (the
+ * signed link POST /api/birthday-club emails when an address already in the
+ * club sends a different date). Upserts, so a confirmation that arrives after
+ * the row was removed by hand re-joins rather than failing.
+ *
+ * @returns {Promise<{saved: boolean, updated: boolean, monthDay: string}>}
+ */
+export async function updateBirthday(db, args, now = Date.now()) {
+  const params = args || {};
+  const email = canonicalEmailForDedupe(params.email);
+  const monthDay = normalizeMonthDay(params.monthDay);
+  await db
+    .prepare(
+      `INSERT INTO birthday_club (email, month_day, consent_at, source) VALUES (?, ?, ?, ?)
+         ON CONFLICT(email) DO UPDATE SET month_day = excluded.month_day,
+                                          consent_at = excluded.consent_at`
+    )
+    .bind(email, monthDay, now, String(params.source || "confirmed-change").slice(0, 32))
+    .run();
+  return { saved: true, updated: true, monthDay };
 }
 
 /** Members whose birthday is `MM-DD`. Served by `birthday_club_month_day`. */

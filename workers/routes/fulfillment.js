@@ -88,6 +88,7 @@ import { loadProductIndex } from "../state/site-data.js";
 import { inventoryRows, syncFromCatalog, UNTRACKED_SEED } from "../state/inventory.js";
 import { pendingRestockCounts } from "../state/restock-signups.js";
 import { isOptionCounted, resolveUnit, splitUnitId, unitsOf } from "../state/stock-units.js";
+import { tellRegister } from "./inventory.js";
 
 /**
  * GitHub verifications per minute across BOTH admin routes together, all
@@ -872,6 +873,11 @@ export async function handleFulfillmentInventorySet(request, env, origin, ctx) {
   console.log(
     `fulfillment: ${login || "(unknown login)"} set inventory ${productId} onHand=${finalOnHand} (reserved=${reserved}, available=${available})`
   );
+  // The market register reads the same count. Every other path that moves
+  // the shelf (a sale, a release, a refund) tells it at once; this one did
+  // not, so the register showed the old number until the hourly reconcile
+  // (2026-12 audit). Fire-and-forget, and a no-op without SQUARE_ACCESS_TOKEN.
+  tellRegister(env, ctx, [productId]);
   return json(
     { ok: true, productId, onHand: finalOnHand, reserved, available, updatedAt },
     200,
