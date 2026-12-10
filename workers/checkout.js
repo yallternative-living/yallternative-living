@@ -165,6 +165,9 @@
  *                                         Unset = /api/welcome-code answers
  *                                         `configured: false` and welcome.html
  *                                         falls back to the CMS welcomeCode.
+ *   - KIT_API_KEY                (secret) optional Kit v4 key: /api/welcome-code
+ *                                         then mints only for an ACTIVE
+ *                                         newsletter subscriber (routes/kit.js).
  *   - STRIPE_BIRTHDAY_COUPON_ID  (var)    shared $5-off Coupon, birthday club.
  *   - STRIPE_LOYALTY_COUPON_ID   (var)    shared $5-off Coupon for points
  *                                         payouts; falls back to the birthday
@@ -202,7 +205,8 @@ import {
   copyFor as promoCopyFor,
   evaluatePromotion,
   findPromotionCode,
-  handlePromoPreview
+  handlePromoPreview,
+  welcomeCodeOwnerHasOrdered
 } from "./routes/promo-preview.js";
 import { handleStripeWebhook } from "./routes/stripe-webhook.js";
 import { handleOrderStatus } from "./routes/order-status.js";
@@ -225,6 +229,8 @@ import { handleClientReport } from "./routes/client-report.js";
 import { handleCatalogJson, handleMerchantFeed } from "./routes/live-feeds.js";
 import {
   handleBirthdayClub,
+  handleBirthdayConfirm,
+  handleBirthdayConfirmGet,
   handleLoyaltyBalance,
   handleUnsubscribe,
   handleUnsubscribeGet,
@@ -1806,6 +1812,9 @@ const ROUTES = {
   "/unsubscribe": handleUnsubscribe,
   "/welcome-code": handleWelcomeCode,
   "/birthday-club": handleBirthdayClub,
+  // The link a member's "change my birthday" email carries. GET renders a
+  // button (below); the POST it submits applies the new date.
+  "/birthday-club/confirm": handleBirthdayConfirm,
   "/loyalty-balance": handleLoyaltyBalance,
   // The passwordless order history (routes/orders.js). Same STATE_DB +
   // MAGIC_LINK_SECRET requirement as the retention routes, same 503 without.
@@ -2415,6 +2424,14 @@ async function handleCheckout(request, env, ctx, origin) {
               }
             });
           }
+          // First order only, in the Worker's own records (promo-preview.js
+          // welcomeCodeOwnerHasOrdered): Stripe's restriction cannot see a
+          // returning shopper, because no session here names a Customer.
+          if (await welcomeCodeOwnerHasOrdered(env, found)) {
+            throw new ClientError(PROMO_COPY.first_order_only, 400, {
+              promo: { code: promoCode, applied: false, reason: "rejected" }
+            });
+          }
           appliedPromotionCodeId = String(found.id);
           metadata.discount_code = truncate(verdict.code || promoCode, 100);
           promoOutcome = {
@@ -2826,6 +2843,16 @@ export default {
       } catch (err) {
         console.error("unsubscribe GET failed:", err && err.stack ? err.stack : err);
         return json({ error: "Unsubscribe is temporarily unavailable." }, 500, origin, env);
+      }
+    }
+    // Same shape for the birthday-change link (routes/retention.js): the GET
+    // a mail scanner makes changes nothing; the button's POST does.
+    if (route === "/birthday-club/confirm" && request.method === "GET") {
+      try {
+        return await handleBirthdayConfirmGet(request, env, origin);
+      } catch (err) {
+        console.error("birthday confirm GET failed:", err && err.stack ? err.stack : err);
+        return json({ error: "That link is temporarily unavailable." }, 500, origin, env);
       }
     }
     // GET-only routes must reject POST with 405 rather than falling through.

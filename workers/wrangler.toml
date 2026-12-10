@@ -229,6 +229,13 @@ crons = ["7 * * * *"]
 # rather than a bug -- an email with no working opt-out link is worse than an
 # unsent one.
 #
+# Optional secret KIT_API_KEY (a Kit v4 API key): with it set,
+# /api/welcome-code only mints a code for an address Kit reports as an ACTIVE
+# newsletter subscriber (routes/kit.js). Without it the code is still emailed
+# only to the typed inbox, never shown on screen, but the subscription itself
+# is not checked. /api/welcome-code also needs RESEND_API_KEY and
+# MAGIC_LINK_SECRET now: the code is delivered by email and nowhere else.
+#
 # The fulfilment dashboard needs NO secret. It used to take a shared
 # ADMIN_PASSWORD; that is deleted, not retired to a fallback, because a shared
 # password on a public endpoint is guessable however carefully it is compared.

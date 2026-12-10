@@ -17,8 +17,9 @@ Netlify Functions) now live behind the same router:
 | `GET /api/gift-note`          | the owner's printable 4x6 gift note for an order (signed link from the order email) |
 | `POST /api/order-summary`     | `{sessionId}` -> the settled totals for the thank-you page                          |
 | `POST /api/unsubscribe`       | `?t=<token>` -> opts an address out of every marketing send                         |
-| `POST /api/welcome-code`      | `{email}` -> a single-use Stripe Promotion Code for a new subscriber                |
+| `POST /api/welcome-code`      | `{email}` -> EMAILS a single-use Stripe Promotion Code to a new subscriber; the code is never in the response |
 | `POST /api/birthday-club`     | `{email, birthday}` (MM/DD, never a year) -> stored with consent time               |
+| `GET/POST /api/birthday-club/confirm` | `?t=<token>` from the emailed link -> applies a member's birthday change (GET renders a button, POST applies) |
 | `POST /api/loyalty-balance`   | `{email, token}` -> Alt-Points balance; the token is REQUIRED                       |
 | `POST /api/orders/request-link` | `{email}` -> emails a one-time order-history link; the SAME 200 for every address  |
 | `GET /api/orders?token=`      | the orders behind that link (newest 25) + points balance; burns the token           |
@@ -417,14 +418,16 @@ it, and **defined** when it is unset: an unset coupon id means the route reports
 `configured: false` and the job logs and does nothing, rather than minting codes
 against something that is not there.
 
-**Routes** (all four in `workers/routes/retention.js`, all `POST`, all
-rate-limited by IP, all 503 without `STATE_DB`):
+**Routes** (all in `workers/routes/retention.js`; all but the confirm link's
+GET are `POST`, all rate-limited by IP or gated by a signed token, all 503
+without `STATE_DB`):
 
 | Route                       | Body                | Notes                                                                                                          |
 | --------------------------- | ------------------- | -------------------------------------------------------------------------------------------------------------- |
 | `POST /api/unsubscribe`     | token in `?t=`      | RFC 8058 one-click. The token is an HMAC of the address, **no PII in the URL**. Also accepts `{token}` JSON. |
-| `POST /api/welcome-code`    | `{email}`           | Mints one Promotion Code per address (`max_redemptions: 1`, first-order only, 45-day expiry).                  |
-| `POST /api/birthday-club`   | `{email, birthday}` | `MM/DD` only. Accepts a plain form post too and answers it with a 303 back to `thank-you.html`.                |
+| `POST /api/welcome-code`    | `{email}`           | Mints one Promotion Code per address (`max_redemptions: 1`, 45-day expiry) and **emails** it; the response is the same `{configured: true, emailed: true, message}` for every address, so it never shows a code and never says who subscribed. Only for an active Kit subscriber (when `KIT_API_KEY` is set) with no order on file; at most 3 emails an hour per address. Needs `RESEND_API_KEY` and `MAGIC_LINK_SECRET` (503 without). |
+| `POST /api/birthday-club`   | `{email, birthday}` | `MM/DD` only. A different date for an address already in the club is NOT written: the address is emailed a 24-hour single-use link that applies it. Accepts a plain form post too and answers it with a small HTML page of its own (no script). |
+| `GET/POST /api/birthday-club/confirm` | `?t=<token>` | The link in that email. GET renders a "Yes, change it" button and changes nothing (mail scanners fetch links); the button's POST applies the date and burns the token. |
 | `POST /api/loyalty-balance` | `{email, token}`    | The signed `points` token from a post-purchase email. A balance is never readable by email alone.              |
 
 ### 2b-ii. The order history (`/orders.html`)
@@ -548,6 +551,28 @@ be signed is an email that must not go out.
 ```bash
 npx wrangler secret put MAGIC_LINK_SECRET   # 32+ random characters
 ```
+
+**Optional secret: `KIT_API_KEY`** (Kit -> Settings -> Developer -> API keys,
+a v4 key). With it set, `/api/welcome-code` asks Kit
+(`GET https://api.kit.com/v4/subscribers?email_address=...`, `routes/kit.js`)
+and only mints a code for an address Kit reports as an **active** subscriber.
+Without it the subscription cannot be checked: the code still goes only to the
+inbox it was minted for (never on screen), and the Worker logs a warning on
+every request. A Kit outage answers 503 rather than "on its way". It can read
+and edit the whole list, so it is a secret, never a var.
+
+```bash
+npx wrangler secret put KIT_API_KEY         # Kit v4 API key
+```
+
+**The welcome code is first-order only in the Worker, not just in Stripe.**
+Stripe's `restrictions.first_time_transaction` never fires for this shop:
+checkout never passes an existing Customer, and Stripe treats a session
+without one as a first-time transaction every time. So `/api/welcome-code`
+mints nothing for an address with an order on file, and
+`/api/promo-preview` and `/api/checkout` refuse a welcome code
+(`promo.reason: "rejected"`) whose owner has ordered since
+(`routes/promo-preview.js` `welcomeCodeOwnerHasOrdered`).
 
 Rotating it invalidates every outstanding unsubscribe and points link. The
 suppression list itself is unaffected, it is keyed on the address, not the

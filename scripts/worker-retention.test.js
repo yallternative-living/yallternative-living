@@ -148,7 +148,8 @@ async function withMocks(fn, options = {}) {
     resend: [],
     promoBodies: [],
     sessionBodies: [],
-    sessionLookups: []
+    sessionLookups: [],
+    kit: []
   };
   let promoSeq = 0;
   global.fetch = async (url, opts) => {
@@ -211,6 +212,18 @@ async function withMocks(fn, options = {}) {
     if (u.includes("api.stripe.com")) {
       calls.stripe.push(u);
       return { ok: true, status: 200, json: async () => ({}) };
+    }
+    if (u.includes("api.kit.com")) {
+      // `options.kit`: {address: state} Kit knows. Absent from the map = not
+      // on the list at all. `options.kitDown`: Kit answers 500.
+      calls.kit.push({ url: u, headers: (opts && opts.headers) || {} });
+      if (options.kitDown) return { ok: false, status: 500, json: async () => ({}) };
+      const wanted = new URL(u).searchParams.get("email_address");
+      const known = options.kit || {};
+      const subscribers = Object.prototype.hasOwnProperty.call(known, wanted)
+        ? [{ id: 1, email_address: wanted, state: known[wanted] }]
+        : [];
+      return { ok: true, status: 200, json: async () => ({ subscribers, pagination: {} }) };
     }
     if (u.includes("api.resend.com")) {
       calls.resend.push({ message: JSON.parse(body), headers: (opts && opts.headers) || {} });
@@ -1158,7 +1171,12 @@ async function testRoutes() {
   console.log("\n7. Routes: /unsubscribe, /welcome-code, /birthday-club, /loyalty-balance");
   const worker = (await import("../workers/checkout.js")).default;
   const state = await import("../workers/state/retention.js");
-  const { handleBirthdayClub } = await import("../workers/routes/retention.js");
+  const {
+    handleBirthdayClub,
+    WELCOME_EMAILED_MESSAGE,
+    WELCOME_CODE_EMAIL_RATE_LIMIT,
+    BIRTHDAY_SAVED_MESSAGE
+  } = await import("../workers/routes/retention.js");
   const { signToken } = await import("../workers/state/magic-link.js");
 
   // --- Direct handleBirthdayClub mock tests ------------------------------
@@ -1183,11 +1201,16 @@ async function testRoutes() {
     body: "email=direct.form%40example.com&birthday=11%2F01"
   });
   const formRes = await handleBirthdayClub(formReq, directEnv, origin);
-  eq(formRes.status, 303, "handleBirthdayClub directly handles FormData with a redirect");
-  assert(
-    formRes.headers.get("Location").includes("thank-you.html?birthday=saved"),
-    "redirects to the thank-you page"
-  );
+  // No-JS: a page of its own. The 303 it replaces landed on thank-you.html,
+  // where only thank-you.js reads ?birthday=saved -- with JavaScript off the
+  // visitor saw "Your order is in" and no word about their birthday.
+  eq(formRes.status, 200, "handleBirthdayClub answers a form post with a page, not a redirect");
+  eq(formRes.headers.get("Location"), null, "...and no Location header");
+  assert(String(formRes.headers.get("Content-Type")).startsWith("text/html"), "...served as HTML");
+  const formHtml = await formRes.text();
+  assert(formHtml.includes("birthday club"), "the page says the birthday was saved");
+  assert(formHtml.includes("/shop.html"), "...and links back to the shop");
+  assert(!/<script/i.test(formHtml), "...with no script at all (the site CSP is hash-based)");
 
   // Missing DB (Form)
   const noDbEnv = await makeEnv({ STATE_DB: undefined });
@@ -1197,49 +1220,209 @@ async function testRoutes() {
     body: "email=direct.nodb%40example.com&birthday=12%2F01"
   });
   const noDbFormRes = await handleBirthdayClub(noDbFormReq, noDbEnv, origin);
-  eq(noDbFormRes.status, 303, "handleBirthdayClub redirects error if STATE_DB missing on form");
+  eq(noDbFormRes.status, 503, "a form post with STATE_DB missing gets a 503 page");
+  const noDbHtml = await noDbFormRes.text();
+  assert(noDbHtml.includes("didn"), "...that says it did not save");
   assert(
-    noDbFormRes.headers.get("Location").includes("thank-you.html?birthday=error"),
-    "redirects to the thank-you page with error state"
+    noDbHtml.includes("thank-you.html#birthday-club-reward"),
+    "...and links back to the form to try again"
   );
 
   // --- /api/welcome-code -------------------------------------------------
-  const env = await makeEnv();
+  // The code is EMAILED, never returned: welcome.html asks for an address
+  // because Kit's redirect does not carry one, so the address in the request
+  // is whatever somebody typed. Every accepted request gets the same answer.
+  const WELCOME_KEY = { KIT_API_KEY: "kit_test_key" };
+  const sameAnswer = (body, label) =>
+    eq(
+      body,
+      { configured: true, emailed: true, message: WELCOME_EMAILED_MESSAGE },
+      `${label}: the one uniform answer, with no code in it`
+    );
+  const env = await makeEnv(WELCOME_KEY);
+  await withMocks(
+    async (calls) => {
+      const res = await worker.fetch(
+        post("/api/welcome-code", { email: "New@Example.com" }),
+        env,
+        noCtx
+      );
+      const body = await res.json();
+      eq(res.status, 200, "a valid welcome-code request is a 200");
+      sameAnswer(body, "a subscriber");
+      assert(!JSON.stringify(body).includes("MINTED1"), "the minted code is NOT in the response");
+      eq(calls.kit.length, 1, "Kit is asked whether the address subscribed");
+      eq(
+        calls.kit[0].headers["X-Kit-Api-Key"],
+        "kit_test_key",
+        "...with the key in a header, never the URL"
+      );
+      eq(calls.promoBodies.length, 1, "one code is minted for the subscriber");
+      eq(calls.resend.length, 1, "and it is emailed");
+      eq(calls.resend[0].message.to, "new@example.com", "...to the address it was minted for");
+      assert(calls.resend[0].message.html.includes("MINTED1"), "...with the code in the email");
+      assert(
+        String(calls.resend[0].message.headers["List-Unsubscribe"] || "").includes(
+          "/api/unsubscribe"
+        ),
+        "...as a marketing email carrying the one-click unsubscribe"
+      );
+      eq(
+        res.headers.get("Cache-Control"),
+        "no-store",
+        "the answer is never stored in a shared cache"
+      );
+      eq(
+        res.headers.get("Access-Control-Allow-Origin"),
+        SITE,
+        "CORS stays locked to the site origin"
+      );
+      eq(
+        calls.promoBodies[0].params.get("restrictions[first_time_transaction]"),
+        "true",
+        "first order only"
+      );
+      eq(
+        calls.promoBodies[0].params.get("metadata[order_email_hash]"),
+        await state.hashEmail("new@example.com"),
+        "the code carries the hash checkout checks order history against"
+      );
+
+      // Someone ELSE types the subscriber's address: same answer, no code on
+      // screen, and the existing code goes to the subscriber's own inbox.
+      const again = await worker.fetch(
+        post("/api/welcome-code", { email: "new@example.com" }),
+        env,
+        noCtx
+      );
+      const againBody = await again.json();
+      sameAnswer(againBody, "a repeat for an address that already has a code");
+      assert(
+        !JSON.stringify(againBody).includes("MINTED1"),
+        "another person's existing code is never revealed on screen"
+      );
+      eq(calls.promoBodies.length, 1, "and nothing more is minted -- one code per subscriber");
+      eq(calls.resend.length, 2, "the existing code is re-sent to its own inbox");
+      eq(calls.resend[1].message.to, "new@example.com", "...and only there");
+    },
+    { kit: { "new@example.com": "active" } }
+  );
+
+  // Not on the list (or unsubscribed from it): nothing minted, nothing sent,
+  // and the answer is identical -- the route is not a "who subscribed" oracle.
+  const strangerEnv = await makeEnv(WELCOME_KEY);
+  await withMocks(
+    async (calls) => {
+      const stranger = await worker.fetch(
+        post("/api/welcome-code", { email: "stranger@example.com" }),
+        strangerEnv,
+        noCtx
+      );
+      eq(stranger.status, 200, "an address Kit does not know is answered 200");
+      sameAnswer(await stranger.json(), "an address that never subscribed");
+      const lapsed = await worker.fetch(
+        post("/api/welcome-code", { email: "lapsed@example.com" }),
+        strangerEnv,
+        noCtx
+      );
+      sameAnswer(await lapsed.json(), "an address Kit reports as cancelled");
+      eq(calls.kit.length, 2, "Kit was asked about both (the subject exists)");
+      eq(calls.promoBodies.length, 0, "no code is minted for an address that did not subscribe");
+      eq(calls.resend.length, 0, "and no email is sent");
+    },
+    { kit: { "lapsed@example.com": "cancelled" } }
+  );
+
+  // Already a customer: the welcome code is for a first order, so none is made.
+  const customerEnv = await makeEnv(WELCOME_KEY);
+  const { recordOrderRow } = await import("../workers/state/orders.js");
+  await recordOrderRow(customerEnv.STATE_DB, {
+    sessionId: "cs_prior_welcome",
+    email: "Regular@Example.com",
+    amountTotal: 1800,
+    items: []
+  });
+  await withMocks(
+    async (calls) => {
+      const res = await worker.fetch(
+        post("/api/welcome-code", { email: "regular@example.com" }),
+        customerEnv,
+        noCtx
+      );
+      sameAnswer(await res.json(), "a subscriber who has already ordered");
+      eq(calls.kit.length, 1, "the subscriber is on Kit (the subject exists)");
+      eq(calls.promoBodies.length, 0, "no first-order code is minted for a returning customer");
+      eq(calls.resend.length, 0, "and nothing is sent");
+    },
+    { kit: { "regular@example.com": "active" } }
+  );
+
+  // Kit unreachable: an honest failure, never "on its way" for a real subscriber.
+  const kitDownEnv = await makeEnv(WELCOME_KEY);
+  await withMocks(
+    async (calls) => {
+      const res = await worker.fetch(
+        post("/api/welcome-code", { email: "new@example.com" }),
+        kitDownEnv,
+        noCtx
+      );
+      eq(res.status, 503, "Kit unreachable answers 503");
+      eq(calls.promoBodies.length + calls.resend.length, 0, "...and mints and sends nothing");
+    },
+    { kitDown: true }
+  );
+
+  // No KIT_API_KEY: the subscription cannot be checked, but the code still
+  // reaches only the inbox it was minted for.
+  const noKitEnv = await makeEnv();
   await withMocks(async (calls) => {
     const res = await worker.fetch(
-      post("/api/welcome-code", { email: "New@Example.com" }),
-      env,
+      post("/api/welcome-code", { email: "nokit@example.com" }),
+      noKitEnv,
       noCtx
     );
     const body = await res.json();
-    eq(res.status, 200, "a valid welcome-code request is a 200");
-    eq(body.configured, true, "the route reports itself configured");
-    eq(body.code, "MINTED1", "and returns the minted code");
-    eq(
-      res.headers.get("Cache-Control"),
-      "no-store",
-      "a minted code is never stored in a shared cache"
-    );
-    eq(
-      res.headers.get("Access-Control-Allow-Origin"),
-      SITE,
-      "CORS stays locked to the site origin"
-    );
-    eq(
-      calls.promoBodies[0].params.get("restrictions[first_time_transaction]"),
-      "true",
-      "first order only"
-    );
-
-    const again = await worker.fetch(
-      post("/api/welcome-code", { email: "new@example.com" }),
-      env,
-      noCtx
-    );
-    const againBody = await again.json();
-    eq(againBody.code, "MINTED1", "a repeat request returns the SAME code");
-    eq(calls.promoBodies.length, 1, "and mints nothing more -- one code per subscriber");
+    sameAnswer(body, "without KIT_API_KEY");
+    eq(calls.kit.length, 0, "Kit is not asked without a key");
+    eq(calls.resend.length, 1, "the code is emailed");
+    eq(calls.resend[0].message.to, "nokit@example.com", "...to the typed inbox only");
+    assert(!JSON.stringify(body).includes("MINTED"), "...and never shown on screen");
   });
+
+  // An inbox cannot be flooded through the route.
+  const floodEnv = await makeEnv(WELCOME_KEY);
+  await withMocks(
+    async (calls) => {
+      for (let i = 0; i < 6; i++) {
+        await worker.fetch(
+          post("/api/welcome-code", { email: "target@example.com" }),
+          floodEnv,
+          noCtx
+        );
+      }
+      eq(
+        calls.resend.length,
+        WELCOME_CODE_EMAIL_RATE_LIMIT.limit,
+        "six requests for one address send at most the per-address hourly limit"
+      );
+    },
+    { kit: { "target@example.com": "active" } }
+  );
+
+  // Resend refusing: an honest error rather than "on its way".
+  const resendDownEnv = await makeEnv(WELCOME_KEY);
+  await withMocks(
+    async () => {
+      const res = await worker.fetch(
+        post("/api/welcome-code", { email: "new@example.com" }),
+        resendDownEnv,
+        noCtx
+      );
+      eq(res.status, 502, "a refused send is reported, not hidden");
+      assert(!("code" in (await res.json())), "...and still carries no code");
+    },
+    { kit: { "new@example.com": "active" }, resendFails: true }
+  );
 
   await withMocks(async () => {
     const bad = await worker.fetch(post("/api/welcome-code", { email: "nope" }), env, noCtx);
@@ -1409,16 +1592,16 @@ async function testRoutes() {
       "but nothing is stored for it"
     );
 
-    // The no-JavaScript path: a plain form post gets a redirect back.
+    // The no-JavaScript path: a plain form post gets a page of its own.
     const formRes = await worker.fetch(
       post("/api/birthday-club", "email=noscript%40example.com&birthday=07%2F04"),
       bdayEnv,
       noCtx
     );
-    eq(formRes.status, 303, "a plain form post is answered with a redirect, not raw JSON");
+    eq(formRes.status, 200, "a plain form post is answered with a page, not raw JSON");
     assert(
-      String(formRes.headers.get("Location")).includes("birthday=saved"),
-      "and lands back on thank-you.html with the result in the URL"
+      (await formRes.text()).includes(BIRTHDAY_SAVED_MESSAGE.replace(/'/g, "&#39;")),
+      "and the page says what happened, in the same words the JSON answer uses"
     );
     const noscriptRow = await bdayEnv.STATE_DB.prepare(
       "SELECT month_day FROM birthday_club WHERE email = ?"
@@ -1427,6 +1610,128 @@ async function testRoutes() {
       .first();
     eq(noscriptRow.month_day, "07-04", "and the form post really stored the birthday");
   });
+
+  // --- a corrected birthday ---------------------------------------------
+  // Re-submitting with a different date used to answer "You're in" and keep
+  // the old date. The form is unauthenticated, so the new date is not
+  // written directly (anybody could move anybody's birthday): the address is
+  // emailed a signed link that applies it.
+  const fixEnv = await makeEnv();
+  await withMocks(async (calls) => {
+    const first = await worker.fetch(
+      post("/api/birthday-club", { email: "Fixer@Example.com", birthday: "06/14" }),
+      fixEnv,
+      noCtx
+    );
+    const firstBody = await first.json();
+    eq(calls.resend.length, 0, "a new member is not emailed a confirmation");
+    const second = await worker.fetch(
+      post("/api/birthday-club", { email: "fixer@example.com", birthday: "06/15" }),
+      fixEnv,
+      noCtx
+    );
+    const secondBody = await second.json();
+    eq(second.status, 200, "a corrected date for an existing member answers 200");
+    eq(
+      secondBody,
+      firstBody,
+      "...with exactly the answer a new member gets (no membership oracle)"
+    );
+    eq(secondBody.message, BIRTHDAY_SAVED_MESSAGE, "...which says a change link is emailed");
+    const readDate = async () =>
+      (
+        await fixEnv.STATE_DB.prepare("SELECT month_day FROM birthday_club WHERE email = ?")
+          .bind("fixer@example.com")
+          .first()
+      ).month_day;
+    eq(await readDate(), "06-14", "the stored date is not changed by the form alone");
+    eq(calls.resend.length, 1, "the member is emailed a link to confirm the new date");
+    eq(calls.resend[0].message.to, "fixer@example.com", "...at their own address");
+    const link = /https:\/\/[^"\s]+\/api\/birthday-club\/confirm\?t=[^"\s<]+/.exec(
+      calls.resend[0].message.text
+    );
+    assert(link, "the email carries the confirm link");
+    assert(calls.resend[0].message.text.includes("06/15"), "...and names the new date");
+    const url = link[0].replace(/&amp;/g, "&");
+
+    const scan = await worker.fetch(
+      new Request(url, { method: "GET", headers: { "X-Forwarded-For": freshIp() } }),
+      fixEnv,
+      noCtx
+    );
+    eq(scan.status, 200, "opening the link renders a confirm page");
+    assert((await scan.text()).includes("06/15"), "...naming the new date");
+    eq(await readDate(), "06-14", "a GET (a mail scanner) changes nothing");
+
+    const confirm = await worker.fetch(
+      new Request(url, {
+        method: "POST",
+        headers: {
+          Origin: SITE,
+          "Content-Type": "application/x-www-form-urlencoded",
+          "X-Forwarded-For": freshIp()
+        },
+        body: ""
+      }),
+      fixEnv,
+      noCtx
+    );
+    eq(confirm.status, 200, "pressing the button applies the change");
+    eq(await readDate(), "06-15", "the birthday on file is now the corrected date");
+    eq(
+      (await state.birthdaysOn(fixEnv.STATE_DB, "06-15")).map((r) => r.email),
+      ["fixer@example.com"],
+      "and the birthday job will find the member on the new date"
+    );
+
+    const replay = await worker.fetch(
+      new Request(url, {
+        method: "POST",
+        headers: { Origin: SITE, "X-Forwarded-For": freshIp() },
+        body: ""
+      }),
+      fixEnv,
+      noCtx
+    );
+    eq(replay.status, 400, "the link works once");
+
+    const forged = await worker.fetch(
+      new Request(`${SITE}/api/birthday-club/confirm?t=v1.e30.AAAA`, {
+        method: "POST",
+        headers: { Origin: SITE, "X-Forwarded-For": freshIp() },
+        body: ""
+      }),
+      fixEnv,
+      noCtx
+    );
+    eq(forged.status, 400, "a forged token changes nothing");
+
+    const same = await worker.fetch(
+      post("/api/birthday-club", { email: "fixer@example.com", birthday: "06/15" }),
+      fixEnv,
+      noCtx
+    );
+    eq(same.status, 200, "re-sending the date already on file answers 200");
+    eq(calls.resend.length, 1, "...and sends nothing: there is nothing to change");
+  });
+
+  // A points token (or any other purpose) cannot be replayed as a change.
+  {
+    const pointsTok = await signToken(SIGNING_SECRET, {
+      email: "fixer@example.com",
+      purpose: "points"
+    });
+    const wrong = await worker.fetch(
+      new Request(`${SITE}/api/birthday-club/confirm?t=${encodeURIComponent(pointsTok.token)}`, {
+        method: "POST",
+        headers: { Origin: SITE, "X-Forwarded-For": freshIp() },
+        body: ""
+      }),
+      fixEnv,
+      noCtx
+    );
+    eq(wrong.status, 400, "a token minted for another purpose is refused");
+  }
 
   // --- /api/loyalty-balance ----------------------------------------------
   const pointsEnv = await makeEnv();
