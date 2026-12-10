@@ -23,13 +23,20 @@
  *
  * Output is buffered per suite so logs remain clean, readable, and non-interleaved.
  *
- * Run: node scripts/run-integration-tests.js
+ * CI splits the pool across runners: `--shard=2/3` (or INTEGRATION_SHARD=2/3)
+ * runs the second of three slices. The plan, and the rules that keep a suite
+ * from falling between slices, live in scripts/integration-shards.js. With no
+ * shard this runs everything, which is what a local run and
+ * `npm run test:integration` do.
+ *
+ * Run: node scripts/run-integration-tests.js [--shard=INDEX/TOTAL]
  */
 
 const fs = require("fs");
 const os = require("os");
 const path = require("path");
 const { spawn } = require("child_process");
+const { SPLIT_SUITE, shardFrom, planShards } = require("./integration-shards.js");
 
 const SCRIPTS_DIR = __dirname;
 const ROOT_DIR = path.resolve(SCRIPTS_DIR, "..");
@@ -66,12 +73,54 @@ if (!browserSuites.length) {
   process.exit(1);
 }
 
-const suites = FIXED_SUITES.concat(browserSuites);
+/* The whole pool, always. A shard takes its slice from this list, never from
+   a list of its own, so the missing-suite guard above runs in every shard and
+   the slices cannot drift apart. */
+const allSuites = FIXED_SUITES.concat(browserSuites);
+
+let shard = null;
+try {
+  shard = shardFrom(process.argv.slice(2), process.env, "INTEGRATION_SHARD");
+} catch (err) {
+  console.error(`Integration test runner: ${err.message}`);
+  process.exit(1);
+}
+
+/* Suites that drive Playwright go to the one shard whose runner installs its
+   engines. Detected from the source, so a new Playwright suite is pinned
+   without anyone remembering to list it. */
+const playwrightSuites = allSuites.filter((f) =>
+  /require\((["'])playwright\1\)/.test(fs.readFileSync(path.join(SCRIPTS_DIR, f), "utf8"))
+);
+
+const suites = shard
+  ? planShards(allSuites, shard.total, playwrightSuites)[shard.index - 1]
+  : allSuites;
+if (!suites.length) {
+  console.error(
+    `Shard ${shard.index}/${shard.total} was planned with no suites: more shards than work. ` +
+      "Lower the shard count rather than reporting a pass for a runner that tested nothing."
+  );
+  process.exit(1);
+}
 
 const maxWorkers = Math.max(1, Math.min(os.cpus() ? os.cpus().length : 4, 4, suites.length));
+if (shard) {
+  console.log(
+    `Shard ${shard.index}/${shard.total}: ${suites.length} of ${allSuites.length} integration test suites ` +
+      `(${SPLIT_SUITE} runs its own slice in every shard).`
+  );
+  suites.forEach((f) => console.log(`  - ${f}`));
+}
 console.log(
   `Running ${suites.length} integration test suites in parallel across ${maxWorkers} workers...\n`
 );
+
+/* A suite that every shard runs a slice of is told which slice. */
+function envFor(file) {
+  if (!shard || file !== SPLIT_SUITE) return process.env;
+  return Object.assign({}, process.env, { A11Y_SHARD: `${shard.index}/${shard.total}` });
+}
 
 function runSuite(file) {
   return new Promise((resolve) => {
@@ -79,7 +128,7 @@ function runSuite(file) {
     const child = spawn(process.execPath, [path.join(SCRIPTS_DIR, file)], {
       cwd: ROOT_DIR,
       stdio: ["ignore", "pipe", "pipe"],
-      env: process.env
+      env: envFor(file)
     });
 
     let stdout = "";
@@ -153,6 +202,7 @@ function runSuite(file) {
   await Promise.all(workers);
 
   console.log("\n" + "=".repeat(50));
+  if (shard) console.log(`Shard ${shard.index}/${shard.total} of the integration pool.`);
   if (failures.length) {
     console.log(
       `Integration test suites: ${suites.length - failures.length}/${suites.length} passed.`

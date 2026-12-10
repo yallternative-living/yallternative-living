@@ -40,7 +40,15 @@
  * Manages its own static server on port 8084, so nothing external needs to be
  * running first.
  *
- * Run: node scripts/a11y-check.js
+ * This is the longest suite in the integration pool (one page at a time), so
+ * CI splits it: with `--shard=2/3` or A11Y_SHARD=2/3 it scans the second of
+ * three slices of the page list and of the interactive states, and
+ * run-integration-tests.js runs one slice on each of its shards. Every slice
+ * is cut from the same full list (scripts/integration-shards.js), so the
+ * slices together are the whole gate. With no shard it scans everything,
+ * which is what a local run and cms-publish.yml do.
+ *
+ * Run: node scripts/a11y-check.js [--shard=INDEX/TOTAL]
  */
 
 /* global document, window */
@@ -49,6 +57,7 @@ const fs = require("fs");
 const path = require("path");
 const puppeteer = require("puppeteer");
 const { createStaticServer: createSiteServer, listenLoopback } = require("./serve.js");
+const { shardFrom, sliceUnits } = require("./integration-shards.js");
 
 const PORT = 8084;
 const ROOT = path.resolve(__dirname, "..");
@@ -516,13 +525,51 @@ async function scanAndRecord(page, label, axeSource, incompleteByPage, pin, skip
     process.exit(1);
   }
 
+  /* Which of the work this process owns. A unit is one page (scanned in every
+     theme) or one interactive state on one page; the units are listed in full
+     first and the shard's slice is cut from that list, so every shard agrees
+     on what the others are scanning. No shard: all of it. */
+  let shard = null;
+  try {
+    shard = shardFrom(process.argv.slice(2), process.env, "A11Y_SHARD");
+  } catch (err) {
+    console.error(`Accessibility gate: ${err.message}`);
+    process.exit(1);
+  }
+  const pageUnit = (pageName) => `page ${pageName}`;
+  const stateUnit = (state, pageName) => `state ${state.name} on ${pageName}`;
+  const allUnits = pages
+    .map(pageUnit)
+    .concat(INTERACTIVE_STATES.flatMap((st) => st.pages.map((p) => stateUnit(st, p))));
+  if (new Set(allUnits).size !== allUnits.length) {
+    console.error("The accessibility gate lists a page or interactive state twice.");
+    process.exit(1);
+  }
+  const mine = new Set(sliceUnits(allUnits, shard));
+  const myPages = pages.filter((p) => mine.has(pageUnit(p)));
+  const myInteractiveCount = INTERACTIVE_STATES.reduce(
+    (n, st) => n + st.pages.filter((p) => mine.has(stateUnit(st, p))).length,
+    0
+  );
+  if (!mine.size) {
+    console.error(
+      `Shard ${shard.index}/${shard.total} of the accessibility gate has nothing to scan -- ` +
+        "aborting rather than reporting a false pass."
+    );
+    process.exit(1);
+  }
+  const plannedScans = (myPages.length + myInteractiveCount) * THEMES.length;
+  const shardNote = shard
+    ? ` [shard ${shard.index}/${shard.total}: ${mine.size} of ${allUnits.length} pages and states]`
+    : "";
+
   const axeSource = fs.readFileSync(require.resolve("axe-core/axe.min.js"), "utf8");
   const server = await createStaticServer(PORT);
   const boundPort = server.address().port;
   console.log(
-    `Starting Accessibility Gate (axe-core, WCAG 2.2 AA) on ${pages.length} pages ` +
-      `x ${THEMES.length} themes (${pages.length * THEMES.length} scans), plus ` +
-      `${interactiveScanCount * THEMES.length} interactive-state scans...`
+    `Starting Accessibility Gate (axe-core, WCAG 2.2 AA) on ${myPages.length} pages ` +
+      `x ${THEMES.length} themes (${myPages.length * THEMES.length} scans), plus ` +
+      `${myInteractiveCount * THEMES.length} interactive-state scans...${shardNote}`
   );
 
   let browser = await puppeteer.launch({
@@ -537,7 +584,7 @@ async function scanAndRecord(page, label, axeSource, incompleteByPage, pin, skip
   const incompleteByPage = {};
 
   try {
-    for (const pageName of pages) {
+    for (const pageName of myPages) {
       for (const theme of THEMES) {
         if (!browser.connected) {
           browser = await puppeteer.launch({
@@ -638,7 +685,7 @@ async function scanAndRecord(page, label, axeSource, incompleteByPage, pin, skip
 
     /* ---- Phase 2: interactive states (see INTERACTIVE_STATES above) ---- */
     console.log(
-      `\nScanning ${interactiveScanCount} interactive-state view(s) at ` +
+      `\nScanning ${myInteractiveCount} interactive-state view(s) at ` +
         `${INTERACTIVE_VIEWPORT.width}x${INTERACTIVE_VIEWPORT.height} ` +
         `(${INTERACTIVE_STATES.length} state(s) x ${THEMES.length} themes)...`
     );
@@ -650,6 +697,7 @@ async function scanAndRecord(page, label, axeSource, incompleteByPage, pin, skip
               "Point it at a page that does rather than letting the state go unscanned."
           );
         }
+        if (!mine.has(stateUnit(state, pageName))) continue;
         for (const theme of THEMES) {
           if (!browser.connected) {
             browser = await puppeteer.launch({
@@ -762,19 +810,29 @@ async function scanAndRecord(page, label, axeSource, incompleteByPage, pin, skip
   }
 
   const scanTotal = Object.keys(incompleteByPage).length;
+  /* Every planned scan has to have happened. Without this a slice that
+     scanned fewer pages than it was given would still print a pass over
+     whatever it did reach. */
+  if (scanTotal !== plannedScans) {
+    console.log(
+      `Accessibility gate FAILED: ${scanTotal} scans were recorded but ${plannedScans} were planned${shardNote}.`
+    );
+    console.log("==================================================");
+    process.exit(1);
+  }
   if (violationCount) {
     console.log(
       `Accessibility gate FAILED: ${violationCount} violation(s) across ${scanTotal} scans ` +
-        `(${pages.length} pages x ${THEMES.length} themes, plus ` +
-        `${interactiveScanCount * THEMES.length} interactive-state scans).`
+        `(${myPages.length} pages x ${THEMES.length} themes, plus ` +
+        `${myInteractiveCount * THEMES.length} interactive-state scans).${shardNote}`
     );
     console.log("==================================================");
     process.exit(1);
   }
   console.log(
     `Accessibility gate PASSED: 0 violations across ${scanTotal} scans ` +
-      `(${pages.length} pages x ${THEMES.length} themes, plus ` +
-      `${interactiveScanCount * THEMES.length} interactive-state scans).`
+      `(${myPages.length} pages x ${THEMES.length} themes, plus ` +
+      `${myInteractiveCount * THEMES.length} interactive-state scans).${shardNote}`
   );
   console.log("==================================================");
   process.exit(0);
