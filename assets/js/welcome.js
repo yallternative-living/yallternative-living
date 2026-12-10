@@ -6,8 +6,12 @@
  * printed on this page for every visitor, forever, with no expiry and no usage
  * cap -- a public 10%-off code behind a signup wall that checked nothing. This
  * asks the Worker for a real Stripe Promotion Code instead: minted per address,
- * `max_redemptions: 1`, `restrictions[first_time_transaction]: true`, expiring
- * in 45 days. See POST /api/welcome-code in workers/routes/retention.js.
+ * `max_redemptions: 1`, expiring in 45 days, and refused at checkout once the
+ * address has ordered. The Worker EMAILS the code to the address it was made
+ * for and never returns it here (2026-12 audit: anyone could type someone
+ * else's address and read their code off this page), and it gives the same
+ * answer for every address so the page can't be used to learn who
+ * subscribed. See POST /api/welcome-code in workers/routes/retention.js.
  *
  * WHY IT LOADS BEFORE main.js
  * main.js has its own block that writes site.welcomeCode into #welcomeCode and
@@ -94,6 +98,26 @@
   }
 
   /**
+   * The Worker accepted the request and, if the address qualifies, emailed
+   * the code. Say exactly what the Worker said: it is deliberately the same
+   * for every address, so this page must not promise more than it does.
+   *
+   * @param {string} message The Worker's answer.
+   * @return {void}
+   */
+  function showEmailed(message) {
+    if (form) {
+      form.hidden = true;
+      form.style.display = "none";
+    }
+    say(
+      message ||
+        "If that address is on our list and hasn't ordered with us before, your code is on its way to its inbox.",
+      false
+    );
+  }
+
+  /**
    * Reveals the email submission form with an optional guidance message.
    *
    * Falls back to static code display if the form element is absent in the DOM.
@@ -176,7 +200,7 @@
       button.disabled = true;
       button.textContent = "Getting it...";
     }
-    say("Making your code...", false);
+    say("Sending your code...", false);
 
     return request(email)
       .then(function (result) {
@@ -190,8 +214,8 @@
           showFallbackOrNothing();
           return;
         }
-        if (result.ok && typeof result.body.code === "string" && result.body.code) {
-          showCode(result.body.code);
+        if (result.ok && result.body.emailed === true) {
+          showEmailed(typeof result.body.message === "string" ? result.body.message.trim() : "");
           return;
         }
         /* A real refusal. Never invent a code and never silently show the
@@ -211,7 +235,7 @@
         var message =
           result.status === 429
             ? "A few tries in a row; give it a minute and try again."
-            : workerSays || "We couldn't make your code just now. Try again in a moment.";
+            : workerSays || "We couldn't send your code just now. Try again in a moment.";
         if (fromForm) {
           say(message, true);
         } else {
