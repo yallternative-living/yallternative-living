@@ -333,14 +333,33 @@ async function runEngine(engine, check, log) {
         await page.evaluate((top) => window.scrollTo(0, top), y);
         await sleep(120);
       }
-      await sleep(900);
-      const stuck = await page.evaluate(
-        () =>
-          [...document.querySelectorAll(".reveal")].filter(
-            (el) => el.getBoundingClientRect().height > 0 && getComputedStyle(el).opacity !== "1"
-          ).length
+      /* A reveal still fading in is not stranded. A fixed 900ms wait read
+         mid-transition opacity as "stuck" on a slow CI WebKit (2 stuck in
+         CI, 0 in three local runs). Poll instead, up to 5s: anything still
+         below full opacity after that is genuinely stranded, and the
+         failure names it. */
+      const listStuck = () =>
+        page.evaluate(() =>
+          [...document.querySelectorAll(".reveal")]
+            .filter(
+              (el) => el.getBoundingClientRect().height > 0 && getComputedStyle(el).opacity !== "1"
+            )
+            .map(
+              (el) =>
+                `${el.tagName.toLowerCase()}${el.id ? "#" + el.id : ""}.${[...el.classList].join(".")} (opacity ${getComputedStyle(el).opacity})`
+            )
+        );
+      let stuck = await listStuck();
+      const settleBy = Date.now() + 5000;
+      while (stuck.length && Date.now() < settleBy) {
+        await sleep(200);
+        stuck = await listStuck();
+      }
+      check(
+        `${engine.name}: every reveal fires once scrolled past`,
+        stuck.length === 0,
+        `${stuck.length} stuck after 5s: ${stuck.join(", ")}`
       );
-      check(`${engine.name}: every reveal fires once scrolled past`, stuck === 0, `${stuck} stuck`);
       await context.close();
     }
 
