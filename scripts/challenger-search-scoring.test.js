@@ -615,6 +615,15 @@ it("Events domain query 'potions pour decisions' ranks the matching event at top
   );
 });
 
+it("A product query is not padded with events that share no words with it", () => {
+  // The generic event words ("market booth pop-up ...") used to match loosely
+  // and gave every event a score: "deodorant" listed four markets (2026-12 audit).
+  const res = mainJs.searchGlobal("deodorant");
+  assert.ok(res.products.length > 0, "the deodorant itself is found");
+  assert.strictEqual(res.events.length, 0, `no events, got: ${res.events.map((e) => e.name)}`);
+  assert.ok(mainJs.searchGlobal("market").events.length > 0, "...while 'market' still finds them");
+});
+
 it("FAQ domain query 'shelf life potency' ranks shelf life FAQ at top", () => {
   const res = mainJs.searchGlobal("shelf life potency");
   assert.ok(res.faq.length > 0, "FAQ results must not be empty");

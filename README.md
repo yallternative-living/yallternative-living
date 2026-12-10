@@ -49,12 +49,12 @@ Here is a quick checklist of the external accounts you'll need to set up for lau
 
 - **Architecture**: 100% static HTML/CSS/JS frontend with zero runtime framework dependencies. Fast, mobile-first, and offline-capable via `sw.js`.
 - **Checkout & Cart**: On-site drawer cart (`assets/js/cart.js`) backed by server-side Cloudflare Workers (`workers/checkout.js`) for price-tampering security.
-- **Build-time minification, readable source**: the repository is the deploy
-  artifact (Netlify publishes `.`), and what is committed is prettier-formatted
-  source -- `main.js` alone is 483 KB. The last step of the Netlify build
-  command, `node scripts/minify-assets.js` (`npm run minify`), minifies
+- **Build-time minification, readable source**: what is committed is
+  prettier-formatted source -- `main.js` alone is 483 KB. A step of the Netlify
+  build command, `node scripts/minify-assets.js` (`npm run minify`), minifies
   `assets/js/*.js`, `assets/js/locales/*.js` and `assets/css/*.css` in place
-  with esbuild inside the publish directory: roughly half the bytes over the
+  with esbuild in Netlify's checkout, before `scripts/prepare-publish.js` copies
+  the servable files into `dist/`, the published directory: roughly half the bytes over the
   wire on every page (the home page's JS+CSS goes from 284 KB to 139 KB
   gzipped), and none of it is ever committed. File names do not change, so
   `sw.js`'s precache list and every `?v=2.0` reference stay valid; `sw.js`
@@ -80,7 +80,7 @@ Here is a quick checklist of the external accounts you'll need to set up for lau
     gates: `verify-pdp-metadata.js` (797 assertions on every product page's
     OpenGraph and microdata) and `verify-build-reproducibility.js` (five
     rebuilds, zero diffs). It then runs the static QA gate,
-    `scripts/qa-check.js`, and its 1242 assertions: links, images, JSON-LD,
+    `scripts/qa-check.js`, and its 1824 assertions: links, images, JSON-LD,
     the per-post journal pages (`journal/<slug>.html`),
     pricing, CSP byte-parity across `_headers` and `netlify.toml`,
     and lockfile hygiene. Both halves always run, and the exit code reflects
@@ -88,7 +88,7 @@ Here is a quick checklist of the external accounts you'll need to set up for lau
   - `npm run test:integration` runs the browser pool: 23
     `scripts/*.browser.test.js` suites (the challengers, the minified-build
     proof, the promo-code drawer and the order-history page) and the Puppeteer
-    integration harnesses (29 total integration suites), an XSS/CSP stress harness that first proves the
+    integration harnesses (32 total integration suites), an XSS/CSP stress harness that first proves the
     policy is being enforced, and an axe-core accessibility gate that allows
     zero WCAG 2.2 AA violations across all 40 pages (18 top-level, 20
     product pages and one page per journal post -- 2 today; 80 scans total).

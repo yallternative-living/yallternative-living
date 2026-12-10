@@ -51,7 +51,7 @@ keep it in sync if you change the design system.
   farmers markets and Pride events (e.g. Upstate Pride).
 - Founder: Savanna
 - Email: y.allternative.living@gmail.com
-- Etsy shop: https://www.etsy.com/shop/YallternativeLivinCO, 4.9★ (33 ratings)
+- Etsy shop: https://www.etsy.com/shop/YallternativeLivinCO, 4.9★ (35 ratings)
 - Facebook: https://www.facebook.com/p/Yallternative-Living-61577943406316/ (308 followers)
 - Instagram: https://www.instagram.com/yallternativeliving
 - TikTok: https://www.tiktok.com/@yallternativeliving
@@ -400,7 +400,7 @@ snippets worth quoting on the homepage:
 > "second purchase, works well. good scent.", Eric, Etsy review
 > "Smells GREAT! Haven't tried it yet, but look forward to using it :)", Leese, Etsy review
 
-Shop stats: **4.9★ average, 33 ratings (22 of them with written text, republished on /reviews.html), 1 year on Etsy.**
+Shop stats: **4.9★ average, 35 ratings (25 of them with written text, republished on /reviews.html), 1 year on Etsy.**
 
 ## 8. The shopping system, explained
 
@@ -865,13 +865,13 @@ not just when a human remembers to run
 command is
 
 ```
-node scripts/optimize-images.js && node scripts/build-site-data.js && node scripts/build-security-headers.js && node scripts/minify-assets.js
+node scripts/optimize-images.js && node scripts/build-site-data.js && node scripts/build-security-headers.js && node scripts/minify-assets.js && node scripts/prepare-publish.js
 ```
 
 and `optimize-images.js` requires **sharp**, a devDependency, while
-`minify-assets.js` requires **esbuild**, another. The minifier is the last
-step on purpose: it shrinks `assets/js/*.js`, `assets/js/locales/*.js` and
-`assets/css/*.css` in place inside Netlify's publish directory and nothing it
+`minify-assets.js` requires **esbuild**, another. The minifier runs after
+everything that writes those files, on purpose: it shrinks `assets/js/*.js`, `assets/js/locales/*.js` and
+`assets/css/*.css` in place in Netlify's checkout and nothing it
 writes is ever committed, the repository stays readable source, which is
 what every test runs against. It never touches `sw.js` or any HTML, and file
 names do not change. `scripts/minified-build.browser.test.js` is the proof
@@ -925,9 +925,12 @@ Also included:
 - **`.gitignore`**, excludes `node_modules/`, OS junk, logs, local
   `.env`/`.env.*` files (with `!.env.example`), `.vercel/`, `.netlify/` and
   `.claude/`. The `.env` entries matter more here than on a normal project:
-  Netlify publishes the repository root (`publish = "."`), so a committed
-  `.env` would be downloadable from the live domain. (This paragraph claimed
-  those entries existed for months before they did, they do now.)
+  a committed secret is a leaked secret whether or not the site serves it.
+  Netlify publishes only `dist/`, which `scripts/prepare-publish.js` fills from
+  an allow-list as the last build step, so a new top-level file or folder is
+  not served until it is added there (`npm test` fails on a tracked entry that
+  is on neither list). It used to publish the repository root behind
+  case-sensitive 404 rules, which `/Workers/checkout.js` walked straight past.
 
 **Whichever host you pick, remember to also:** deploy the checkout Worker
 

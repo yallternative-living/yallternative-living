@@ -29,7 +29,9 @@
  *   register sale applied; the owner's hourly correction), the live
  *   `available` count of every mapped product is written to Square as a
  *   PHYSICAL_COUNT for each of its variations, so the register shows the
- *   same "3 left" the site does. Only rows whose count moved are written --
+ *   same "3 left" the site does. A product whose sizes are counted
+ *   separately maps each variation to its own size's count instead
+ *   (workers/state/square-sync.js resolveSku), so L shows L's number. Only rows whose count moved are written --
  *   except on the hourly tick, which also reads Square's own counts and
  *   rewrites any that drifted from the ledger, so a webhook that failed for
  *   a day or a count typed into the Square Dashboard heals within the hour.
@@ -82,9 +84,10 @@
 import { json, stripControlChars } from "./http.js";
 import { ensureSchema } from "../state/migrations.js";
 import { loadProductIndex, loadSiteSettings } from "../state/site-data.js";
-import { claimEvent, markEventDone, releaseEvent } from "../state/webhook-events.js";
+import { claimEvent, getEvent, markEventDone, releaseEvent } from "../state/webhook-events.js";
 import { alertOwner } from "./alerts.js";
 import { readAvailability, syncFromCatalog } from "../state/inventory.js";
+import { resolveUnit } from "../state/stock-units.js";
 import {
   applySquareSale,
   catalogRows,
@@ -465,7 +468,7 @@ export async function resolveLines(env, db, index, lines) {
     const fetched = await retrieveVariations(env, unknownIds);
     const rows = [];
     for (const v of fetched) {
-      const resolved = resolveSku(v.sku, index);
+      const resolved = resolveSku(v.sku, index, v.variationName);
       rows.push({ ...v, productId: resolved ? resolved.id : null });
     }
     // An id Square itself did not return (deleted from the catalogue between
@@ -486,6 +489,34 @@ export async function resolveLines(env, db, index, lines) {
       known.set(r.variationId, { ...r, lastPushedCount: null, lastPushedAt: null });
     }
   }
+  // A remembered mapping is only as good as the catalogue it was made with.
+  // When a product switches to per-size counts, or an option is renamed, the
+  // stored ledger id stops existing; deducting from it lost the sale for good
+  // until the hourly reconcile remapped the row (2026-12 audit). Re-run the
+  // same SKU rule the reconcile uses -- pure computation, no Square call --
+  // and record any answer that changed. Only for a stored id the catalogue no
+  // longer has, and never on an empty index: products.json being unreachable
+  // yields an empty index, and remapping against that would unmap every row.
+  const remapped = [];
+  const stillExists = (productId) => {
+    const entry = index.get(productId);
+    if (entry && Array.isArray(entry.productIds) && entry.productIds.length) return true;
+    return !!resolveUnit(index, productId);
+  };
+  for (const id of ids) {
+    const row = known.get(id);
+    if (!index.size || !row || !row.productId || unknownIds.includes(id)) continue;
+    if (typeof row.sku !== "string" || stillExists(row.productId)) continue;
+    const resolved = resolveSku(row.sku, index, row.variationName);
+    const current = resolved ? resolved.id : null;
+    if (current !== (row.productId || null)) {
+      const next = { ...row, productId: current, lastPushedCount: null, lastPushedAt: null };
+      known.set(id, next);
+      remapped.push(next);
+    }
+  }
+  if (remapped.length) await upsertCatalogRows(db, remapped);
+
   const mapped = [];
   const unmapped = [];
   for (const line of lines) {
@@ -521,6 +552,9 @@ function alertUnmapped(env, ctx, unmapped, orderId) {
         next:
           "In the Square Dashboard set this item's SKU to the product's id from the CMS " +
           "(e.g. lavender-soak), or add the SKU under the product's 'Square SKUs' field in /admin. " +
+          "If the product's sizes each have their own Stock count, the register has to say which " +
+          "size this is: name the Square variation exactly like the size (e.g. L), or end its SKU " +
+          "with the size (e.g. tank-top/L). " +
           "Then adjust the Stock count by hand for the units already sold."
       }
     });
@@ -821,7 +855,17 @@ export async function handleSquareWebhook(request, env, origin, ctx) {
   try {
     await ensureSchema(env.STATE_DB);
     claimed = await claimEvent(env.STATE_DB, claimKey, `square:${event.type}`);
-    if (!claimed) return json({ received: true, duplicate: true }, 200, origin, env);
+    if (!claimed) {
+      // Finished: Square can stop. Still open: another delivery is running
+      // it, or died holding the claim -- a 200 there ended Square's retries
+      // with the sale never counted (see stripe-webhook.js for the full
+      // story), so ask for the retry instead.
+      const existing = await getEvent(env.STATE_DB, claimKey);
+      if (existing && existing.status === "done") {
+        return json({ received: true, duplicate: true }, 200, origin, env);
+      }
+      return json({ received: false, error: "in_progress" }, 503, origin, env);
+    }
 
     const outcome = await processSquareEvent(event, env, ctx);
     await markEventDone(env.STATE_DB, claimKey);
@@ -972,7 +1016,7 @@ export async function runSquareReconcile(env, ctx, now = Date.now()) {
   if (index.size) {
     const listing = await listVariations(env);
     const rows = listing.rows.map((v) => {
-      const resolved = resolveSku(v.sku, index);
+      const resolved = resolveSku(v.sku, index, v.variationName);
       return { ...v, productId: resolved ? resolved.id : null };
     });
     /* One stamp for the listing, strictly newer than anything already in the

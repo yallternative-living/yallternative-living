@@ -286,7 +286,11 @@ it("blocks prefetch on slow network conditions (2g / 3g / slow-2g)", () => {
 // --- SECTION 4: DOM Injection & Deduplication ---
 console.log("\n--- 4. DOM Injection & Deduplication ---");
 
-it("injects Speculation Rules script when supported by browser", () => {
+it("prefetches with <link rel=prefetch>, never an inline speculationrules script, even where supported", () => {
+  /* The site's CSP lists script hashes, so Chrome ignores
+     'inline-speculation-rules' and refuses a per-URL rules script -- filing a
+     CSP report for every hovered link and prefetching nothing (2026-12 audit).
+     The page's own hashed document rules cover speculation-capable browsers. */
   mockHead.children.length = 0;
   global.HTMLScriptElement.supports = (feat) => feat === "speculationrules";
   const controller = mainJs.initHoverPrefetch();
@@ -296,11 +300,13 @@ it("injects Speculation Rules script when supported by browser", () => {
   assert.strictEqual(success, true);
   assert.strictEqual(controller.isPrefetched("/products/frankincense-salve.html"), true);
 
-  const scriptTag = mockHead.children.find((el) => el.getAttribute("type") === "speculationrules");
-  assert.ok(scriptTag, "Must inject script with type='speculationrules'");
-  const parsed = JSON.parse(scriptTag.textContent);
-  assert.ok(Array.isArray(parsed.prefetch), "speculationrules must include prefetch array");
-  assert.deepStrictEqual(parsed.prefetch[0].urls, ["/products/frankincense-salve.html"]);
+  assert.ok(
+    !mockHead.children.some((el) => el.getAttribute("type") === "speculationrules"),
+    "Must not inject an inline speculationrules script (the CSP refuses it)"
+  );
+  const linkTag = mockHead.children.find((el) => el.getAttribute("rel") === "prefetch");
+  assert.ok(linkTag, "Must inject <link rel='prefetch'>");
+  assert.strictEqual(linkTag.getAttribute("href"), "/products/frankincense-salve.html");
 });
 
 it("falls back to <link rel='prefetch'> when Speculation Rules API is not supported", () => {

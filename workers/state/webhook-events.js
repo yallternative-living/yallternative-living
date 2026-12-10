@@ -20,17 +20,42 @@
  *
  * LIFECYCLE
  *   claimEvent   -> row inserted with status 'processing'  (returns true once)
+ *                   ...or a 'processing' row older than STALE_CLAIM_MS taken
+ *                   over (see below)
  *   markEventDone-> status 'done'
  *   releaseEvent -> row deleted, so Stripe's next retry may re-claim it
  *   sweepOldEvents -> cron housekeeping, keeps the table (and the row-write
  *                     budget) small
  *
- * A handler that throws MUST call releaseEvent, otherwise the failed event is
- * permanently claimed and Stripe's retries all no-op. See README.md.
+ * A handler that throws MUST call releaseEvent, otherwise the failed event
+ * stays claimed until it goes stale. See README.md.
+ *
+ * STALE CLAIMS
+ * releaseEvent is itself a D1 write, and the handler can die without reaching
+ * it at all (the isolate is killed at a CPU or wall-clock limit between the
+ * claim and the finish). Either way the row was left 'processing' for the
+ * thirty days until the sweep, and every one of Stripe's redeliveries was
+ * answered `200 duplicate`: a PAID order whose stock was never committed,
+ * whose order row was never written and whose gift card was never issued,
+ * with the owner alert saying "Stripe retries; nothing more is needed" (2026-12
+ * review, reproduced with D1 failing after the claim insert). So a claim that
+ * has sat in 'processing' longer than any live handler can run is treated as
+ * abandoned and handed to the next delivery. That is safe because every
+ * fulfilment step behind the claim is idempotent on its own; the claim only
+ * exists to stop two deliveries running them at the same moment, and the
+ * take-over is one conditional UPDATE, so exactly one redelivery wins it.
  */
 
 /** Rows older than this are swept by default; Stripe stops retrying after ~3 days. */
 export const DEFAULT_SWEEP_DAYS = 30;
+
+/**
+ * How long a 'processing' claim is honoured before a redelivery may take it
+ * over. A webhook request lives for seconds (Stripe gives up on the response
+ * after 30 s and waitUntil work is cut off 30 s after that); Stripe's and
+ * Square's first retries arrive minutes later. Two minutes sits between.
+ */
+export const STALE_CLAIM_MS = 2 * 60 * 1000;
 
 function assertEventId(eventId) {
   if (typeof eventId !== "string" || !/^[A-Za-z0-9_]{3,255}$/.test(eventId)) {
@@ -46,8 +71,9 @@ function assertEventId(eventId) {
  * @param {string} eventId  Stripe event id, e.g. "evt_1P..."
  * @param {string} type     Stripe event type, e.g. "checkout.session.completed"
  * @param {number} [now]    epoch ms, injectable for tests
- * @returns {Promise<boolean>} true only for the first caller; false for every
- *   redelivery. Callers MUST skip all side effects when this is false.
+ * @returns {Promise<boolean>} true for the first caller, and for the one
+ *   redelivery that takes over an abandoned claim; false otherwise. Callers
+ *   MUST skip all side effects when this is false.
  */
 export async function claimEvent(db, eventId, type, now = Date.now()) {
   assertEventId(eventId);
@@ -58,7 +84,20 @@ export async function claimEvent(db, eventId, type, now = Date.now()) {
     )
     .bind(eventId, typeof type === "string" ? type.slice(0, 120) : null, now)
     .run();
-  return (res && res.meta && res.meta.changes) === 1;
+  if ((res && res.meta && res.meta.changes) === 1) return true;
+  // Already claimed. A finished event stays finished; a claim still inside
+  // its window belongs to a delivery that is running right now. Only an
+  // abandoned one (see STALE CLAIMS above) changes hands, and re-stamping
+  // claimed_at in the same statement is what makes a second concurrent
+  // redelivery lose.
+  const takeover = await db
+    .prepare(
+      `UPDATE webhook_events SET claimed_at = ?
+        WHERE event_id = ? AND status = 'processing' AND claimed_at < ?`
+    )
+    .bind(now, eventId, now - STALE_CLAIM_MS)
+    .run();
+  return (takeover && takeover.meta && takeover.meta.changes) === 1;
 }
 
 /**

@@ -77,7 +77,7 @@ import { giftNoteLink, giftNotesOf } from "./gift-note.js";
 import { loadOrderCatalog, productsNeedingChoice, sizeConfirmationEmail } from "./order-digest.js";
 import { emailShipNotice } from "./ship-notice.js";
 import { loadSiteSettings } from "../state/site-data.js";
-import { claimEvent, markEventDone, releaseEvent } from "../state/webhook-events.js";
+import { claimEvent, getEvent, markEventDone, releaseEvent } from "../state/webhook-events.js";
 import { alertOwner, maskGiftCardCode } from "./alerts.js";
 import { ensureSchema } from "../state/migrations.js";
 import { ASYNC_PAYMENT_HOLD_MS } from "../state/inventory.js";
@@ -2187,10 +2187,18 @@ export async function handleStripeWebhook(request, env, origin, ctx) {
 
       claimed = await claimEvent(env.STATE_DB, event.id, event.type);
       if (!claimed) {
-        // A redelivery. Everything this event was going to do has already
-        // been started or finished; doing it again is exactly what the claim
-        // exists to prevent.
-        return json({ received: true, duplicate: true }, 200, origin, env);
+        // A redelivery. If the event FINISHED, everything it was going to do
+        // is done and Stripe can stop: 200. If the claim is still open,
+        // another delivery is running it right now -- or died holding it
+        // (webhook-events.js, STALE CLAIMS). Answering 200 there told Stripe
+        // the event was delivered when nothing had been fulfilled, and it
+        // never came back. A 503 keeps the retries coming until the event is
+        // either finished (200 above) or its abandoned claim is taken over.
+        const existing = await getEvent(env.STATE_DB, event.id);
+        if (existing && existing.status === "done") {
+          return json({ received: true, duplicate: true }, 200, origin, env);
+        }
+        return json({ received: false, error: "in_progress" }, 503, origin, env);
       }
     }
 

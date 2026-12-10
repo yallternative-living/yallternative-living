@@ -54,6 +54,7 @@
  */
 
 import { addOnHand, deductOnHand } from "./inventory.js";
+import { isOptionCounted, optionKey, optionsOf, unitFor, unitId } from "./stock-units.js";
 
 /** square_sales rows older than this are swept; a refund later than that is a hand adjustment. */
 export const SALES_RETENTION_DAYS = 90;
@@ -74,37 +75,73 @@ export function normalizeSku(sku) {
  *
  *   1. the SKU is an entry's id                       -> that entry
  *   2. the SKU is `<id>/x`, `<id>:x`, `<id>|x`, `<id> x` -> that entry
- *   3. the SKU is listed in some entry's `squareSkus`  -> that entry
- *   4. otherwise                                        -> null
+ *   3. the SKU is an option's own `squareSku`          -> that option
+ *   4. the SKU is listed in some entry's `squareSkus`  -> that entry
+ *   5. otherwise                                        -> null
+ *
+ * WHICH SIZE. A product whose sizes are counted separately
+ * (workers/state/stock-units.js) has no count of its own, so a variation
+ * that reaches it by rule 1, 2 or 4 must also say which size it is, and the
+ * answer is that size's stock unit (`<id>::<size>`), the id the ledger and
+ * the count push both key on. The size is read from, in order: the option's
+ * own `squareSku`, the tail of a rule-2 SKU (`tank-top/L`), then the Square
+ * variation's NAME ("L", "1 oz" -- what the register already calls it). A
+ * variation that names no size is null: unmapped, and the owner is told,
+ * because writing one size's count onto it or deducting its sale from
+ * nothing would both be wrong.
  *
  * `index` is site-data.js's product index (products AND bundles). Comparison
  * is case-insensitive and whitespace-tolerant on both sides, because the
  * Square Dashboard's SKU field is typed by hand at a market table.
  *
- * @returns {{ id: string, kind: "product"|"bundle" } | null}
+ * @param {string} sku
+ * @param {Map} index
+ * @param {string} [variationName] the Square variation's own name
+ * @returns {{ id: string, kind: "product"|"bundle", productId?: string } | null}
+ *   `id` is the ledger id; `productId` is set when that is a size's unit
  */
-export function resolveSku(sku, index) {
+export function resolveSku(sku, index, variationName = null) {
   const wanted = normalizeSku(sku);
   if (!wanted || !index || typeof index.get !== "function") return null;
-  const kindOf = (entry) =>
-    Array.isArray(entry.productIds) && entry.productIds.length ? "bundle" : "product";
+
+  const answer = (id, entry, tail) => {
+    if (Array.isArray(entry.productIds) && entry.productIds.length) return { id, kind: "bundle" };
+    if (!isOptionCounted(entry)) return { id, kind: "product" };
+    const options = optionsOf(entry);
+    const named = (text) => {
+      const key = optionKey(text);
+      return key ? options.find((o) => optionKey(o.label) === key) : null;
+    };
+    const opt =
+      options.find((o) => o.squareSku && normalizeSku(o.squareSku) === wanted) ||
+      named(tail) ||
+      named(variationName);
+    return opt ? { id: unitId(id, opt.label), kind: "product", productId: id } : null;
+  };
 
   const byId = new Map();
   for (const [id, entry] of index) byId.set(normalizeSku(id), { id, entry });
 
   const exact = byId.get(wanted);
-  if (exact) return { id: exact.id, kind: kindOf(exact.entry) };
+  if (exact) return answer(exact.id, exact.entry, "");
 
   const head = wanted.split(/[/:|\s]/, 1)[0];
   if (head && head !== wanted) {
     const prefixed = byId.get(head);
-    if (prefixed) return { id: prefixed.id, kind: kindOf(prefixed.entry) };
+    if (prefixed) {
+      return answer(prefixed.id, prefixed.entry, wanted.slice(head.length + 1));
+    }
   }
 
   for (const [id, entry] of index) {
+    if (optionsOf(entry).some((o) => o.squareSku && normalizeSku(o.squareSku) === wanted)) {
+      return answer(id, entry, "");
+    }
+  }
+  for (const [id, entry] of index) {
     const aliases = Array.isArray(entry.squareSkus) ? entry.squareSkus : [];
     if (aliases.some((alias) => normalizeSku(alias) === wanted)) {
-      return { id, kind: kindOf(entry) };
+      return answer(id, entry, "");
     }
   }
   return null;
@@ -114,7 +151,9 @@ export function resolveSku(sku, index) {
  * `[{productId, qty}]` for one resolved line: a product is itself; a bundle
  * is each member, `qty` times. Members the catalogue does not know are kept
  * (the ledger skips what it does not track) so the caller's record of what
- * was sold is complete.
+ * was sold is complete. A member whose sizes are counted separately is
+ * counted off the size its own page pre-selects, since a set rung up at the
+ * register does not say which size went into it.
  */
 export function expandLine(resolved, qty, index) {
   const n = Math.floor(Number(qty));
@@ -122,7 +161,11 @@ export function expandLine(resolved, qty, index) {
   if (resolved.kind === "bundle") {
     const entry = index && index.get(resolved.id);
     const members = entry && Array.isArray(entry.productIds) ? entry.productIds : [];
-    return members.map((productId) => ({ productId, qty: n }));
+    return members.map((memberId) => {
+      const member = index.get(memberId);
+      const unit = member && isOptionCounted(member) ? unitFor(member) : null;
+      return { productId: unit ? unit.id : memberId, qty: n };
+    });
   }
   return [{ productId: resolved.id, qty: n }];
 }

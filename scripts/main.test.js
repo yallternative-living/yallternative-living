@@ -696,6 +696,85 @@ assert(
     "one badge string for cards and the PDP"
   );
 }
+/* Sizes counted separately: the live answer carries each size's own count,
+   and a size that reaches 0 is switched off the way the build switches off
+   one the CMS says is at 0 -- but a size the owner switched off by hand is
+   never switched back on by a count. */
+{
+  const sized = [
+    {
+      id: "sized-tee",
+      stock: 6,
+      stockByOption: true,
+      variants: {
+        options: [
+          { label: "S", stock: 1 },
+          { label: "L", stock: 3 },
+          { label: "XL", stock: 2, soldOut: true },
+          { label: "2X", stock: 0, soldOut: true, countSoldOut: true }
+        ]
+      }
+    },
+    { id: "shared", stock: 4, variants: { options: [{ label: "A" }, { label: "B" }] } }
+  ];
+  const moved = main.applyLiveInventory(
+    {
+      products: {
+        "sized-tee": { available: 5, tracked: true, options: { S: 0, L: 3, XL: 2, "2X": 2 } },
+        shared: { available: 4, tracked: true, options: { A: 1 } }
+      }
+    },
+    sized
+  );
+  eq(moved, ["sized-tee"], "a product whose sizes moved is reported changed");
+  const [s, l, xl, xxl] = sized[0].variants.options;
+  eq(
+    [s.stock, s.soldOut, s.countSoldOut],
+    [0, true, true],
+    "a size the ledger has none of is switched off"
+  );
+  eq([l.stock, Boolean(l.soldOut)], [3, false], "a size whose count did not move stays on sale");
+  eq(
+    [xl.stock, xl.soldOut, xl.countSoldOut],
+    [2, true, undefined],
+    "a size switched off by hand stays off whatever its count"
+  );
+  eq(
+    [xxl.stock, xxl.soldOut, xxl.countSoldOut],
+    [2, false, false],
+    "a size the count had switched off comes back when its count does"
+  );
+  eq(sized[0].stock, 5, "the product's own number is what is left across its sizes");
+  eq(
+    sized[1].variants.options.map((o) => o.stock),
+    [undefined, undefined],
+    "a product counted as a whole is never given per-size counts"
+  );
+  eq(
+    main.applyLiveInventory(
+      {
+        products: {
+          "sized-tee": { available: 5, tracked: true, options: { S: 0, L: 3, XL: 2, "2X": 2 } }
+        }
+      },
+      sized
+    ),
+    [],
+    "the same answer twice moves nothing"
+  );
+  eq(
+    main.applyLiveInventory(
+      {
+        products: {
+          "sized-tee": { available: 5, tracked: true, options: { S: null, L: "9", XL: -1 } }
+        }
+      },
+      sized
+    ),
+    [],
+    "a size's count that is not a number is ignored, never read as 0"
+  );
+}
 eq(
   main.priceHTML(onSale),
   '<span class="price">$19 <s class="original-price">$20</s></span>',

@@ -173,7 +173,7 @@ export function uncountedTickets(allocation, availability) {
  *
  * @param {Array} items the cart lines as the client sent them
  * @param {Array<{qty: number, holds: Array<{productId: string, name: string, units: number}>}>} allocation
- * @returns {Array<{productId: string, name: string, qty: number, lineId: string, viaBox: boolean}>}
+ * @returns {Array<{productId: string, name: string, qty: number, lineId: string, viaBox: boolean, label: (string|undefined)}>}
  */
 export function holdsFromAllocation(items, allocation, customBoxId) {
   const byProduct = new Map();
@@ -194,6 +194,7 @@ export function holdsFromAllocation(items, allocation, customBoxId) {
           qty,
           lineId,
           viaBox: lineId === customBoxId,
+          ...(hold.label ? { label: hold.label } : {}),
           // Only when true, so a product's hold reads exactly as it did.
           ...(hold.isTicket === true ? { isTicket: true } : {})
         });
@@ -249,7 +250,13 @@ export async function reserveForCheckout(env, sessionId, holds) {
       const hold = holds.find((h) => h.productId === err.productId) || holds[0];
       const refusal = hold.viaBox
         ? { id: hold.lineId, reason: "member_unavailable", member: hold.productId }
-        : { id: hold.lineId, reason: "sold_out" };
+        : {
+            id: hold.lineId,
+            reason: "sold_out",
+            // Without the size, the drawer dropped every size of the product
+            // (2026-12 audit); the static-stock refusal already names it.
+            ...(hold.label ? { variant: hold.label } : {})
+          };
       return { ok: false, refusal, name: hold.name, productId: hold.productId };
     }
     if (ticketIds.length) {
@@ -355,6 +362,31 @@ export async function commitInventoryForSession(session, env, ctx) {
   if (!env.STATE_DB || !session || !session.id) return { skipped: "no-state-db" };
   await ensureSchema(env.STATE_DB);
   const out = await commitInventory(env.STATE_DB, session.id);
+  if (out.late) {
+    // The order was paid after its hold had been swept back onto the shelf.
+    // The count is corrected above; if the units had been sold again in the
+    // gap, somebody is owed stock that is not there and only the owner can
+    // settle that.
+    const short = Array.isArray(out.short) ? out.short : [];
+    console.error(
+      `${LOG_MARKER} late commit for ${session.id}: ` +
+        out.committed.map((h) => `${h.productId} x${h.qty}`).join(", ") +
+        (short.length ? `; SHORT ${short.map((h) => `${h.productId} x${h.qty}`).join(", ")}` : "")
+    );
+    if (short.length) {
+      alertOwner(env, ctx || null, {
+        key: `inventory-late-commit:${session.id}`,
+        subject: "A paid order may be short: its stock was sold again before payment was confirmed",
+        details: {
+          session: session.id,
+          short: short.map((h) => `${h.productId} x${h.qty}`).join(", "),
+          "what happened":
+            "The payment confirmation arrived after the checkout hold had expired, and the held units had already been sold to another order",
+          next: "Check the shelf for this order before packing; restock or contact the customer if it cannot be filled"
+        }
+      });
+    }
+  }
   if (out.soldOut.length) announceSoldOut(env, ctx || null, out.soldOut, session.id);
   tellRegister(
     env,

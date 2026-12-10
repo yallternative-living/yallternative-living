@@ -867,6 +867,39 @@ assert.strictEqual(
     "inspectProductVariantInputs must flag [ ] or | characters in option names"
   );
 
+  // Per-option Stock count: all or none. A count on only some options is
+  // refused by qa-check.js, so the guard says so while the owner is typing.
+  const stockRoot = (stocks) => ({
+    querySelectorAll: (sel) =>
+      sel.includes("data-key-path")
+        ? []
+        : [
+            makeMockSection("Option name", "L"),
+            makeMockSection("Price difference", "0"),
+            makeMockSection("Stock count for this option", stocks[0]),
+            makeMockSection("Option name", "1X"),
+            makeMockSection("Price difference", "0"),
+            makeMockSection("Stock count for this option", stocks[1])
+          ]
+  });
+  assert(
+    inspectProductVariantInputs(
+      stockRoot(["3", ""]),
+      "#/collections/products/entries/tank-top"
+    ).includes("every option"),
+    "inspectProductVariantInputs must flag a Stock count on only some options"
+  );
+  assert.strictEqual(
+    inspectProductVariantInputs(stockRoot(["3", "0"]), "#/collections/products/entries/tank-top"),
+    "",
+    "inspectProductVariantInputs must pass when every option has a Stock count (0 is a count)"
+  );
+  assert.strictEqual(
+    inspectProductVariantInputs(stockRoot(["", ""]), "#/collections/products/entries/tank-top"),
+    "",
+    "inspectProductVariantInputs must pass when no option has a Stock count"
+  );
+
   // Sveltia 5.1.0 renders Required badges inside <header>; title matching must still work
   const requiredBadgeRoot = {
     querySelectorAll: (sel) =>

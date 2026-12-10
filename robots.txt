@@ -1,5 +1,7 @@
 User-agent: *
 Allow: /
+Allow: /api/catalog.json
+Allow: /api/merchant-feed.xml
 Disallow: /admin/
 Disallow: /cms-auth/
 Disallow: /api/
@@ -10,6 +12,8 @@ Disallow: /*?lang=
 # each named group repeats the Disallow rules so nothing bypasses User-agent: *).
 User-agent: GPTBot
 Allow: /
+Allow: /api/catalog.json
+Allow: /api/merchant-feed.xml
 Disallow: /admin/
 Disallow: /cms-auth/
 Disallow: /api/
@@ -18,6 +22,8 @@ Disallow: /*?lang=
 
 User-agent: OAI-SearchBot
 Allow: /
+Allow: /api/catalog.json
+Allow: /api/merchant-feed.xml
 Disallow: /admin/
 Disallow: /cms-auth/
 Disallow: /api/
@@ -26,6 +32,8 @@ Disallow: /*?lang=
 
 User-agent: ChatGPT-User
 Allow: /
+Allow: /api/catalog.json
+Allow: /api/merchant-feed.xml
 Disallow: /admin/
 Disallow: /cms-auth/
 Disallow: /api/
@@ -34,6 +42,8 @@ Disallow: /*?lang=
 
 User-agent: ClaudeBot
 Allow: /
+Allow: /api/catalog.json
+Allow: /api/merchant-feed.xml
 Disallow: /admin/
 Disallow: /cms-auth/
 Disallow: /api/
@@ -42,6 +52,8 @@ Disallow: /*?lang=
 
 User-agent: Claude-SearchBot
 Allow: /
+Allow: /api/catalog.json
+Allow: /api/merchant-feed.xml
 Disallow: /admin/
 Disallow: /cms-auth/
 Disallow: /api/
@@ -50,6 +62,8 @@ Disallow: /*?lang=
 
 User-agent: Claude-User
 Allow: /
+Allow: /api/catalog.json
+Allow: /api/merchant-feed.xml
 Disallow: /admin/
 Disallow: /cms-auth/
 Disallow: /api/
@@ -58,6 +72,8 @@ Disallow: /*?lang=
 
 User-agent: PerplexityBot
 Allow: /
+Allow: /api/catalog.json
+Allow: /api/merchant-feed.xml
 Disallow: /admin/
 Disallow: /cms-auth/
 Disallow: /api/
@@ -66,6 +82,8 @@ Disallow: /*?lang=
 
 User-agent: Perplexity-User
 Allow: /
+Allow: /api/catalog.json
+Allow: /api/merchant-feed.xml
 Disallow: /admin/
 Disallow: /cms-auth/
 Disallow: /api/
@@ -74,6 +92,8 @@ Disallow: /*?lang=
 
 User-agent: Grok
 Allow: /
+Allow: /api/catalog.json
+Allow: /api/merchant-feed.xml
 Disallow: /admin/
 Disallow: /cms-auth/
 Disallow: /api/
@@ -82,6 +102,8 @@ Disallow: /*?lang=
 
 User-agent: GrokBot
 Allow: /
+Allow: /api/catalog.json
+Allow: /api/merchant-feed.xml
 Disallow: /admin/
 Disallow: /cms-auth/
 Disallow: /api/
@@ -90,6 +112,8 @@ Disallow: /*?lang=
 
 User-agent: GrokAgent
 Allow: /
+Allow: /api/catalog.json
+Allow: /api/merchant-feed.xml
 Disallow: /admin/
 Disallow: /cms-auth/
 Disallow: /api/
@@ -98,6 +122,8 @@ Disallow: /*?lang=
 
 User-agent: xAI-Grok
 Allow: /
+Allow: /api/catalog.json
+Allow: /api/merchant-feed.xml
 Disallow: /admin/
 Disallow: /cms-auth/
 Disallow: /api/
@@ -106,6 +132,8 @@ Disallow: /*?lang=
 
 User-agent: xAI-Bot
 Allow: /
+Allow: /api/catalog.json
+Allow: /api/merchant-feed.xml
 Disallow: /admin/
 Disallow: /cms-auth/
 Disallow: /api/
@@ -114,6 +142,8 @@ Disallow: /*?lang=
 
 User-agent: Google-Extended
 Allow: /
+Allow: /api/catalog.json
+Allow: /api/merchant-feed.xml
 Disallow: /admin/
 Disallow: /cms-auth/
 Disallow: /api/
@@ -122,6 +152,8 @@ Disallow: /*?lang=
 
 User-agent: Applebot-Extended
 Allow: /
+Allow: /api/catalog.json
+Allow: /api/merchant-feed.xml
 Disallow: /admin/
 Disallow: /cms-auth/
 Disallow: /api/
@@ -130,6 +162,8 @@ Disallow: /*?lang=
 
 User-agent: Meta-ExternalAgent
 Allow: /
+Allow: /api/catalog.json
+Allow: /api/merchant-feed.xml
 Disallow: /admin/
 Disallow: /cms-auth/
 Disallow: /api/
@@ -138,6 +172,8 @@ Disallow: /*?lang=
 
 User-agent: Meta-ExternalFetcher
 Allow: /
+Allow: /api/catalog.json
+Allow: /api/merchant-feed.xml
 Disallow: /admin/
 Disallow: /cms-auth/
 Disallow: /api/
@@ -146,6 +182,8 @@ Disallow: /*?lang=
 
 User-agent: DuckAssistBot
 Allow: /
+Allow: /api/catalog.json
+Allow: /api/merchant-feed.xml
 Disallow: /admin/
 Disallow: /cms-auth/
 Disallow: /api/
@@ -154,6 +192,8 @@ Disallow: /*?lang=
 
 User-agent: YouBot
 Allow: /
+Allow: /api/catalog.json
+Allow: /api/merchant-feed.xml
 Disallow: /admin/
 Disallow: /cms-auth/
 Disallow: /api/
@@ -162,6 +202,8 @@ Disallow: /*?lang=
 
 User-agent: Amazonbot
 Allow: /
+Allow: /api/catalog.json
+Allow: /api/merchant-feed.xml
 Disallow: /admin/
 Disallow: /cms-auth/
 Disallow: /api/
@@ -170,6 +212,8 @@ Disallow: /*?lang=
 
 User-agent: cohere-ai
 Allow: /
+Allow: /api/catalog.json
+Allow: /api/merchant-feed.xml
 Disallow: /admin/
 Disallow: /cms-auth/
 Disallow: /api/
@@ -178,6 +222,8 @@ Disallow: /*?lang=
 
 User-agent: CCBot
 Allow: /
+Allow: /api/catalog.json
+Allow: /api/merchant-feed.xml
 Disallow: /admin/
 Disallow: /cms-auth/
 Disallow: /api/
@@ -186,6 +232,8 @@ Disallow: /*?lang=
 
 User-agent: Bingbot
 Allow: /
+Allow: /api/catalog.json
+Allow: /api/merchant-feed.xml
 Disallow: /admin/
 Disallow: /cms-auth/
 Disallow: /api/

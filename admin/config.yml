@@ -280,6 +280,9 @@ collections:
           checkout; 1–5 shows an 'Only 3 left' badge. Sales rung up on
           your Square register count this same number down (see Square
           SKUs below). It doesn't sync with Etsy — update Etsy by hand.
+          Selling this in sizes or scents that run out separately? Leave
+          this blank and give each option its own Stock count under
+          Variants instead.
       - name: inStock
         label: "In stock"
         widget: boolean
@@ -353,6 +356,32 @@ collections:
                   default: false,
                   hint: "Shows the option greyed out and unorderable. Flip it back off when you restock — don't delete the option, or customers won't know it exists."
                 }
+              - name: stock
+                label: "Stock count for this option"
+                widget: number
+                value_type: int
+                min: 0
+                required: false
+                hint: >-
+                  How many of THIS size or scent are on the shelf. Fill it
+                  in for every option or for none: once every option has a
+                  number, each one counts down on its own (so L can sell
+                  out while 1X stays on sale) and the product's own Stock
+                  count above is ignored. Leave them all blank to keep one
+                  shared count for the whole product. 0 greys the option
+                  out as sold out. Like the product count, only retype it
+                  after a real recount: saving resets the live number.
+              - name: squareSku
+                label: "Square SKU for this option"
+                widget: string
+                required: false
+                hint: >-
+                  Usually leave this empty. When options have their own
+                  Stock count, the register matches a Square variation to
+                  an option by the variation's name (name it exactly like
+                  the option, e.g. L) or by a SKU ending in the option
+                  (e.g. tank-top/L). Only fill this in if this option's
+                  SKU in Square is something else.
       - name: sale
         label: "Sale"
         widget: object

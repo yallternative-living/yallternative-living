@@ -51,6 +51,7 @@ export default [
       "scripts/m2-search-variant-adversarial.browser.test.js",
       "scripts/medical-query-router.browser.test.js",
       "scripts/minified-build.browser.test.js",
+      "scripts/per-size-stock.browser.test.js",
       "scripts/orders-page.browser.test.js",
       "scripts/promo-code-drawer.browser.test.js",
       "scripts/test-challenger-final-r3.browser.test.js",

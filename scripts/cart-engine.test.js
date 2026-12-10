@@ -102,6 +102,32 @@ cappedList = cart.addToList(cappedList, { id: "frankincense-salve", qty: 2, maxQ
 cappedList = cart.addToList(cappedList, { id: "frankincense-salve", qty: 5, maxQty: 3 });
 eq(cappedList[0].qty, 3, "addToList: merge respects per-product maxQty cap");
 
+// Stock is per PRODUCT: sizes of one product share its shelf. 4 in stock must
+// not become 4 of the 4 oz AND 4 of the 8 oz.
+let sizes = [];
+sizes = cart.addToList(sizes, { id: "shea-butter", variantLabel: "4 oz", qty: 3, maxQty: 4 });
+sizes = cart.addToList(sizes, { id: "shea-butter", variantLabel: "8 oz", qty: 3, maxQty: 4 });
+eq(
+  sizes.map((l) => [l.variantLabel, l.qty]),
+  [
+    ["4 oz", 3],
+    ["8 oz", 1]
+  ],
+  "addToList: a second size only takes what the first left on the shelf"
+);
+sizes = cart.addToList(sizes, { id: "shea-butter", variantLabel: "8 oz", qty: 1, maxQty: 4 });
+eq(cart.totalCount(sizes), 4, "addToList: with every unit in the cart another add changes nothing");
+let none = cart.addToList([], { id: "shea-butter", variantLabel: "4 oz", qty: 4, maxQty: 4 });
+none = cart.addToList(none, { id: "shea-butter", variantLabel: "8 oz", qty: 1, maxQty: 4 });
+eq(none.length, 1, "addToList: no line is created for a size when nothing is left");
+let other = cart.addToList(sizes, { id: "hand-scrub", qty: 2, maxQty: 4 });
+eq(cart.totalCount(other), 6, "addToList: another product has its own shelf");
+// Gift cards cap at 1 per RECIPIENT line, not 1 per cart.
+let cards = [];
+cards = cart.addToList(cards, { id: "yallternative-gift-card", lineId: "a", qty: 1, maxQty: 1 });
+cards = cart.addToList(cards, { id: "yallternative-gift-card", lineId: "b", qty: 1, maxQty: 1 });
+eq(cards.length, 2, "addToList: two gift cards for two people are two lines");
+
 // lineKey distinguishes variants
 eq(cart.lineKey({ id: "tank-top", variantLabel: "M" }), "tank-top|M", "lineKey with variant");
 eq(cart.lineKey({ id: "salve" }), "salve|", "lineKey no variant");
@@ -916,10 +942,32 @@ else global.window.YL_PRODUCTS = savedWindowYlProducts;
       }
     };
     const prevFetch = global.fetch;
-    global.fetch = () =>
-      summary === null
-        ? syncRejected(new Error("network"))
-        : syncResolved({ ok: summary.found !== false, json: () => syncResolved(summary) });
+    /* opts.responses: a script of answers for successive requests, each
+       "network", an HTTP status number, or a summary body. The last repeats. */
+    let requests = 0;
+    const delays = [];
+    global.fetch = () => {
+      requests += 1;
+      let step = summary === null ? "network" : summary;
+      if (opts.responses) {
+        step = opts.responses[Math.min(requests - 1, opts.responses.length - 1)];
+      }
+      if (step === "network") return syncRejected(new Error("network"));
+      if (typeof step === "number") {
+        return syncResolved({ ok: false, status: step, json: () => syncResolved({}) });
+      }
+      return syncResolved({
+        ok: step.found !== false,
+        status: step.found !== false ? 200 : 404,
+        json: () => syncResolved(step)
+      });
+    };
+    if (opts.timers) {
+      global.window.setTimeout = (fn, ms) => {
+        delays.push(ms);
+        fn();
+      };
+    }
     try {
       delete require.cache[require.resolve(thankYouPath)];
       require(thankYouPath);
@@ -928,8 +976,45 @@ else global.window.YL_PRODUCTS = savedWindowYlProducts;
       global.document = prevDocument;
       global.fetch = prevFetch;
     }
-    return { els, lookups, purchases, cleared };
+    return { els, lookups, purchases, cleared: cleared, requests, delays };
   }
+
+  // A busy or unreachable service right after the redirect is retried; it
+  // used to tell a paying customer "Not confirmed yet" and keep their cart.
+  for (const [label, first] of [
+    ["a 500", 500],
+    ["a 429", 429],
+    ["a dropped connection", "network"]
+  ]) {
+    const recovered = runThankYou("?session_id=cs_test_retry1", null, {
+      timers: true,
+      responses: [first, first, PAID_SUMMARY]
+    });
+    eq(recovered.requests, 3, `thank-you: ${label} is retried until the Worker answers`);
+    eq(recovered.cleared, 1, `thank-you: ...and the paid cart is cleared after ${label}`);
+    eq(
+      recovered.els.badgeText.textContent,
+      "Payment Received",
+      `thank-you: ...and the order is shown as paid after ${label}`
+    );
+  }
+  const stillDown = runThankYou("?session_id=cs_test_retry2", null, {
+    timers: true,
+    responses: [503]
+  });
+  eq(stillDown.requests, 4, "thank-you: a service that stays down is asked four times, no more");
+  eq(stillDown.delays, [1500, 4000, 8000], "thank-you: ...backing off between attempts");
+  eq(stillDown.cleared, 0, "thank-you: ...and nothing is cleared");
+  eq(
+    stillDown.els.badgeText.textContent,
+    "Not confirmed yet",
+    "thank-you: ...and it ends by saying so"
+  );
+  const refused = runThankYou("?session_id=cs_test_retry3", null, {
+    timers: true,
+    responses: [404]
+  });
+  eq(refused.requests, 1, "thank-you: an answer about the session (404) is not retried");
 
   // Happy path: a genuine Worker redirect still books revenue and clears.
   const good = runThankYou("?session_id=cs_test_a1B2c3&amount=42.00&currency=usd");
@@ -1295,6 +1380,57 @@ else global.window.YL_PRODUCTS = savedWindowYlProducts;
         rejection && rejection.message,
         "Too many attempts, try again in a minute.",
         "a non-JSON 429 still shows the throttle message"
+      );
+
+      /* The service being down is not a verdict on the card. A 503 used to
+         read "Gift card code not found or exhausted." and a dropped
+         connection printed the browser's "Failed to fetch". */
+      const UNAVAILABLE =
+        "Gift cards can't be checked right now. Your card is fine; try again in a moment.";
+      for (const [label, response] of [
+        ["a 503 with a JSON error", { ok: false, status: 503, json: async () => ({ error: "x" }) }],
+        [
+          "a 502 with an HTML body",
+          {
+            ok: false,
+            status: 502,
+            json: async () => {
+              throw new SyntaxError("Unexpected token <");
+            }
+          }
+        ],
+        [
+          "a 200 that is not the balance JSON (a proxy page)",
+          {
+            ok: true,
+            status: 200,
+            json: async () => {
+              throw new SyntaxError("Unexpected token <");
+            }
+          }
+        ]
+      ]) {
+        stubFetch(response);
+        rejection = null;
+        try {
+          await cart.checkGiftCardBalance("YALL-ABC1-DEF2-GH34");
+        } catch (err) {
+          rejection = err;
+        }
+        eq(rejection && rejection.message, UNAVAILABLE, `${label} says the service is down`);
+      }
+      calls.length = 0;
+      global.fetch = () => Promise.reject(new TypeError("Failed to fetch"));
+      rejection = null;
+      try {
+        await cart.checkGiftCardBalance("YALL-ABC1-DEF2-GH34");
+      } catch (err) {
+        rejection = err;
+      }
+      eq(
+        rejection && rejection.message,
+        UNAVAILABLE,
+        "a network failure says the service is down, never the browser's own error text"
       );
 
       // An empty code never reaches the network at all.

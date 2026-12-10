@@ -613,6 +613,38 @@ async function run() {
       assert.strictEqual(telemetry.resetTurnstile(formEl, tsWin), true);
       assert.deepStrictEqual(resetIds, ["wid_contact_1"]);
 
+      /* Submit waits for the token (2026-12 audit: a quick or autofilled
+         submit read an empty token and the Worker said "Bot check failed"). */
+      const lateField = { value: "" };
+      const lateForm = {
+        getAttribute: (n) => (n === "data-yl-turnstile-rendered" ? "1" : null),
+        querySelector: (sel) => (String(sel).includes("cf-turnstile-response") ? lateField : null)
+      };
+      setTimeout(() => {
+        lateField.value = "tok_late";
+      }, 250);
+      const waitStart = Date.now();
+      const lateToken = await telemetry.waitForTurnstileToken(lateForm, 3000);
+      assert.strictEqual(lateToken, "tok_late", "waits for a token that arrives after submit");
+      assert(Date.now() - waitStart >= 200, "...and really waited for it");
+      const neverToken = await telemetry.waitForTurnstileToken(
+        { getAttribute: () => "1", querySelector: () => ({ value: "" }) },
+        300
+      );
+      assert.strictEqual(neverToken, "", "gives up with an empty token when none ever arrives");
+      // A script that failed to load (a blocker) ends the wait at once, and
+      // the form is sent for the Worker to judge rather than held for 6 s.
+      const failedForm = {
+        _ylTurnstileFailed: true,
+        getAttribute: () => "1",
+        querySelector: () => ({ value: "" })
+      };
+      const failedStart = Date.now();
+      assert.strictEqual(await telemetry.waitForTurnstileToken(failedForm, 5000), "");
+      assert(Date.now() - failedStart < 1000, "a failed script load does not hold the submit");
+      const readyForm = { querySelector: () => ({ value: "tok_now" }) };
+      assert.strictEqual(await telemetry.waitForTurnstileToken(readyForm, 0), "tok_now");
+
       // Verify action resolution across all 5 protected surfaces (and safety skipped)
       assert.strictEqual(
         telemetry.resolveTurnstileAction({ className: "contact-form" }),

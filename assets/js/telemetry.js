@@ -20,6 +20,8 @@
   var TURNSTILE_FORM_SELECTOR =
     ".contact-form, .review-form, #restock-alert-modal, #restockAlertForm, #eventsMarketAlertForm, #ordersRequestForm";
   var MAX_ERROR_REPORTS = 5;
+  /* Set by an active Turnstile loader: mounts the widget into a form. */
+  var mountTurnstileInto = null;
 
   var CWV_THRESHOLDS = {
     LCP: [2500, 4000],
@@ -873,6 +875,8 @@
       }
       loadScript().then(function (api) {
         if (!api || typeof api.render !== "function") {
+          // waitForTurnstileToken stops waiting on a script that never loaded.
+          targetForm._ylTurnstileFailed = true;
           if (targetForm.removeAttribute) {
             targetForm.removeAttribute("data-yl-turnstile-rendered");
           }
@@ -931,6 +935,7 @@
       }
     }
 
+    mountTurnstileInto = mountIntoForm;
     doc.addEventListener("focusin", onFormInteract);
     doc.addEventListener("pointerdown", onFormInteract);
 
@@ -938,6 +943,44 @@
       active: true,
       loadScript: loadScript
     };
+  }
+
+  /**
+   * Resolves with the form's Turnstile token once there is one. Submit used
+   * to read whatever token existed at that instant, and the widget only starts
+   * loading on the first focus in the form, so a quick (or autofilled) submit
+   * went out with none and the Worker answered "Bot check failed" (2026-12
+   * audit). Resolves at once with "" when Turnstile is not configured, as
+   * soon as the script has failed to load (a blocked challenges.cloudflare.com),
+   * and with "" after `timeoutMs` otherwise. The caller sends either way and
+   * lets the Worker decide: whether it enforces the check is its own config.
+   * @param {Element} form
+   * @param {number=} timeoutMs default 6000
+   * @return {!Promise<string>}
+   */
+  function waitForTurnstileToken(form, timeoutMs) {
+    var now = getTurnstileToken(form);
+    if (now || !mountTurnstileInto || !form) return Promise.resolve(now);
+    try {
+      var rendered =
+        typeof form.getAttribute === "function" &&
+        form.getAttribute("data-yl-turnstile-rendered") === "1";
+      if (!rendered) mountTurnstileInto(form);
+    } catch {
+      /* never block a submission on the widget */
+    }
+    var limit = typeof timeoutMs === "number" && timeoutMs >= 0 ? timeoutMs : 6000;
+    var started = Date.now();
+    return new Promise(function (resolve) {
+      (function check() {
+        var token = getTurnstileToken(form);
+        if (token || form._ylTurnstileFailed || Date.now() - started >= limit) {
+          resolve(token);
+          return;
+        }
+        setTimeout(check, 100);
+      })();
+    });
   }
 
   var api = {
@@ -956,6 +999,7 @@
     createErrorReporter: createErrorReporter,
     resolveTurnstileAction: resolveTurnstileAction,
     getTurnstileToken: getTurnstileToken,
+    waitForTurnstileToken: waitForTurnstileToken,
     resetTurnstile: resetTurnstile,
     initTurnstileLoader: initTurnstileLoader
   };

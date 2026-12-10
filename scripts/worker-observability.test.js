@@ -230,7 +230,11 @@ async function testHealthRoute() {
     const body = await res.json();
     eq(body.ok, true, `GET ${pathname} ok: true`);
     eq(body.service, "yallternative-checkout", `GET ${pathname} service name`);
-    eq(body.checks, { d1: "ok", durableObjects: true }, `GET ${pathname} checks`);
+    eq(
+      body.checks,
+      { d1: "ok", durableObjects: true, botCheck: "off" },
+      `GET ${pathname} checks (no Turnstile secret in this env: botCheck off)`
+    );
     assert(
       typeof body.timestamp === "string" && !Number.isNaN(Date.parse(body.timestamp)),
       `GET ${pathname} returns valid ISO timestamp`
@@ -253,9 +257,20 @@ async function testHealthRoute() {
   eq(unboundBody.ok, true, "unbound STATE_DB still reports ok: true");
   eq(
     unboundBody.checks,
-    { d1: "unbound", durableObjects: false },
+    { d1: "unbound", durableObjects: false, botCheck: "off" },
     "reports d1: unbound and durableObjects: false"
   );
+
+  // The Turnstile secret is reported by presence only, never by value.
+  const guardedEnv = await makeEnv({ TURNSTILE_SECRET_KEY: "0x4AAAA-not-a-real-secret" });
+  const guardedRes = await worker.fetch(
+    new Request(`${SITE}/api/health`, { method: "GET" }),
+    guardedEnv,
+    ctx
+  );
+  const guardedText = await guardedRes.text();
+  eq(JSON.parse(guardedText).checks.botCheck, "on", "botCheck is on when the secret is set");
+  assert(!guardedText.includes("0x4AAAA"), "...and the secret itself is not in the response");
 
   // Failing bound D1 -> 503
   const brokenDb = {

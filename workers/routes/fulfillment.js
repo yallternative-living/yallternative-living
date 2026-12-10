@@ -87,6 +87,7 @@ import { ensureSchema } from "../state/migrations.js";
 import { loadProductIndex } from "../state/site-data.js";
 import { inventoryRows, syncFromCatalog, UNTRACKED_SEED } from "../state/inventory.js";
 import { pendingRestockCounts } from "../state/restock-signups.js";
+import { isOptionCounted, resolveUnit, splitUnitId, unitsOf } from "../state/stock-units.js";
 
 /**
  * GitHub verifications per minute across BOTH admin routes together, all
@@ -725,38 +726,51 @@ export async function handleFulfillmentInventoryGet(request, env, origin, ctx) {
   }
 
   const byId = new Map();
+  // Products with at least one counted row, for the waitlist summary below
+  // (the waitlist is per product; the rows may be per size).
+  const trackedProducts = new Set();
   for (const row of rows) {
     if (!row || !row.product_id) continue;
-    const catEntry = index.get(row.product_id);
-    if (Number(row.seed_stock) === UNTRACKED_SEED && !catEntry) continue;
+    // A row is a product's count or one of its sizes' (stock-units.js); a
+    // size is listed under its own name, "Tank Top (L)".
+    const parentId = splitUnitId(row.product_id).productId;
+    const catEntry = index.get(parentId);
+    const hit = resolveUnit(index, row.product_id);
+    // A row nothing counts any more: a product that left the catalogue, a
+    // size that was renamed away, or the product-wide row of a product whose
+    // sizes are now counted one by one.
+    const stale = !catEntry || (!hit && (parentId !== row.product_id || isOptionCounted(catEntry)));
+    if (Number(row.seed_stock) === UNTRACKED_SEED && stale) continue;
     const onHand = Number(row.on_hand) || 0;
     const reserved = Number(row.reserved) || 0;
+    trackedProducts.add(parentId);
     byId.set(row.product_id, {
       productId: row.product_id,
-      name: (catEntry && catEntry.name) || row.product_id,
+      name: hit ? hit.unit.name : (catEntry && catEntry.name) || row.product_id,
       onHand,
       reserved,
       available: Math.max(0, onHand - reserved),
-      restockWaiting: waitingById.get(row.product_id) || 0,
+      restockWaiting: waitingById.get(parentId) || 0,
       updatedAt: Number(row.updated_at) || 0
     });
   }
 
   // Include tracked catalog entries not yet seeded in D1 (e.g. if events.json was down).
   for (const [id, entry] of index) {
-    if (byId.has(id)) continue;
     if (Array.isArray(entry.productIds) && entry.productIds.length > 0) continue;
-    if (typeof entry.stock !== "number" || !Number.isFinite(entry.stock)) continue;
-    const stock = Math.max(0, Math.floor(entry.stock));
-    byId.set(id, {
-      productId: id,
-      name: entry.name || id,
-      onHand: stock,
-      reserved: 0,
-      available: stock,
-      restockWaiting: waitingById.get(id) || 0,
-      updatedAt: 0
-    });
+    for (const unit of unitsOf(entry)) {
+      if (byId.has(unit.id)) continue;
+      trackedProducts.add(id);
+      byId.set(unit.id, {
+        productId: unit.id,
+        name: unit.name,
+        onHand: unit.stock,
+        reserved: 0,
+        available: unit.stock,
+        restockWaiting: waitingById.get(id) || 0,
+        updatedAt: 0
+      });
+    }
   }
 
   // Grouped counts ONLY (zero customer email addresses / zero PII) for any
@@ -769,7 +783,7 @@ export async function handleFulfillmentInventoryGet(request, env, origin, ctx) {
         productId: entry.productId,
         name: (catEntry && catEntry.name) || entry.productId,
         waiting: Number(entry.waiting) || 0,
-        tracked: byId.has(entry.productId)
+        tracked: trackedProducts.has(entry.productId)
       };
     });
 
@@ -813,18 +827,25 @@ export async function handleFulfillmentInventorySet(request, env, origin, ctx) {
   if (!index.size) {
     return json({ error: "Catalog unavailable" }, 503, origin, env);
   }
-  const entry = index.get(productId);
+  // `productId` is a ledger id: a product, or one of its separately counted
+  // sizes as `<product>::<size>` (workers/state/stock-units.js), exactly as
+  // the list above handed it out.
+  const { productId: parentId, optionKey } = splitUnitId(productId);
+  const entry = index.get(parentId);
   const isBundle = Boolean(entry && Array.isArray(entry.productIds) && entry.productIds.length > 0);
-  if (!entry || isBundle) {
+  const hit = resolveUnit(index, productId);
+  if (
+    !entry ||
+    isBundle ||
+    (optionKey !== null && !hit) ||
+    (optionKey === null && isOptionCounted(entry))
+  ) {
     throw new ClientError(`Unknown catalog product: ${productId}`);
   }
 
   await ensureSchema(env.STATE_DB);
   const now = Date.now();
-  const seedStock =
-    typeof entry.stock === "number" && Number.isFinite(entry.stock)
-      ? Math.max(0, Math.floor(entry.stock))
-      : onHand;
+  const seedStock = hit ? hit.unit.stock : onHand;
 
   await env.STATE_DB.prepare(
     `INSERT INTO inventory (product_id, on_hand, reserved, seed_stock, seed_at, synced_at, updated_at)

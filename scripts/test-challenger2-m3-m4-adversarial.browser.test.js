@@ -252,10 +252,17 @@ console.log("===================================================================
   assert(
     mockHead.children.some(
       (el) =>
-        el.getAttribute("type") === "speculationrules" &&
-        el.textContent.includes("/products/sustained-hover-test.html")
+        el.getAttribute("rel") === "prefetch" &&
+        el.getAttribute("href") === "/products/sustained-hover-test.html"
     ),
-    "Speculationrules script injected into head for sustained hover link"
+    "<link rel=prefetch> injected into head for sustained hover link"
+  );
+  /* Even where speculation rules are supported (this mock says they are),
+     no inline speculationrules script is added: the hash-based CSP refuses
+     one and files a report for each (2026-12 audit). */
+  assert(
+    !mockHead.children.some((el) => el.getAttribute("type") === "speculationrules"),
+    "No inline speculationrules script is injected (the CSP would refuse it)"
   );
   dispatchDocEvent("pointerleave", sustainedLink);
 
@@ -440,9 +447,9 @@ console.log("===================================================================
   dispatchDocEvent("pointerleave", dedupLink);
 
   const scriptCountFirst = mockHead.children.filter(
-    (el) => el.getAttribute("type") === "speculationrules"
+    (el) => el.getAttribute("rel") === "prefetch"
   ).length;
-  assert(scriptCountFirst === 1, "First sustained hover injects exactly 1 speculationrules script");
+  assert(scriptCountFirst === 1, "First sustained hover injects exactly 1 prefetch link");
 
   // Second hover on the exact same link
   dispatchDocEvent("pointerenter", dedupLink);
@@ -450,11 +457,11 @@ console.log("===================================================================
   dispatchDocEvent("pointerleave", dedupLink);
 
   const scriptCountSecond = mockHead.children.filter(
-    (el) => el.getAttribute("type") === "speculationrules"
+    (el) => el.getAttribute("rel") === "prefetch"
   ).length;
   assert(
     scriptCountSecond === 1,
-    "Second hover on already prefetched link does NOT inject duplicate speculationrules script"
+    "Second hover on already prefetched link does NOT inject a duplicate prefetch link"
   );
 
   // Third direct prefetchUrl call on same URL

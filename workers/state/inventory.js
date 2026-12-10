@@ -68,6 +68,7 @@
  */
 
 import { TICKET_ID_PREFIX } from "./tickets.js";
+import { productStock, unitsOf } from "./stock-units.js";
 
 /**
  * Checkout Sessions are created with `expires_at` 31 minutes out
@@ -119,23 +120,24 @@ export function isTracked(entry) {
 }
 
 /**
- * `[{id, stock}]` for every tracked product in a list of catalog entries.
+ * `[{id, stock}]` for every stock unit in a list of catalog entries: one per
+ * tracked product, or one per option for a product whose sizes are counted
+ * separately (workers/state/stock-units.js), each under its own unit id.
  * Accepts the raw `catalog.products` array or any iterable of entries with
- * `id` and `stock` (site-data.js's product index, say).
+ * `id`, `stock` and `variants` (site-data.js's product index, say).
  */
 export function trackedProductsOf(entries) {
   const out = [];
   for (const entry of entries || []) {
-    if (!entry || typeof entry.id !== "string" || !isTracked(entry)) continue;
-    const row = {
-      id: entry.id,
-      stock: Math.min(MAX_SEED_STOCK, Math.max(0, Math.floor(entry.stock)))
-    };
-    // An entry read from a different file than the rest of the catalog (a
-    // workshop ticket, from events.json) carries that file's own fetch time;
-    // see syncInventory.
-    if (Number.isFinite(entry.fetchedAt)) row.fetchedAt = entry.fetchedAt;
-    out.push(row);
+    if (!entry || typeof entry.id !== "string") continue;
+    for (const unit of unitsOf(entry)) {
+      const row = { id: unit.id, stock: unit.stock };
+      // An entry read from a different file than the rest of the catalog (a
+      // workshop ticket, from events.json) carries that file's own fetch
+      // time; see syncInventory.
+      if (Number.isFinite(entry.fetchedAt)) row.fetchedAt = entry.fetchedAt;
+      out.push(row);
+    }
   }
   return out;
 }
@@ -485,7 +487,10 @@ async function transitionHolds(db, sessionId, from, to, apply, now) {
  * hold and returns `alreadyCommitted`.
  *
  * @returns {Promise<{committed: Array<{productId, qty}>, alreadyCommitted: boolean,
- *   soldOut: string[]}>} `soldOut` names the products this order took to zero.
+ *   soldOut: string[], late: (boolean|undefined),
+ *   short: (Array<{productId, qty}>|undefined)}>} `soldOut` names the products
+ *   this order took to zero. `late` marks a commit made from holds the sweep
+ *   had already released; `short` then lists units that were no longer there.
  */
 export async function commitInventory(db, sessionId, now = Date.now()) {
   const committed = await transitionHolds(
@@ -497,11 +502,86 @@ export async function commitInventory(db, sessionId, now = Date.now()) {
     now
   );
   if (!committed.length) {
+    // PAID, but the hold is no longer active: the webhook came (or was
+    // retried) after the stale-hold sweep had put the units back on sale.
+    // This used to return `committed: []` and say nothing -- a paid order
+    // that took nothing off the shelf, so the same units were sold again
+    // (2026-12 review). The units are owed to this order whatever the sweep
+    // did, so take them from on_hand now. They may already have been sold
+    // to someone else in the meantime: on_hand never drops below what other
+    // sessions hold (the table's own CHECK), and whatever could not be taken
+    // is reported as `short` for the owner to sort out by hand.
+    const session = assertSessionId(sessionId);
+    const releasedRes = await db
+      .prepare(
+        "SELECT product_id, qty FROM inventory_holds WHERE session_id = ? AND state = 'released'"
+      )
+      .bind(session)
+      .all();
+    const released = (releasedRes && releasedRes.results) || [];
+    if (released.length) {
+      const ids = released.map((row) => row.product_id);
+      const before = await readAvailability(db, ids);
+      const late = await transitionHolds(
+        db,
+        session,
+        "released",
+        "committed",
+        "on_hand = MAX(on_hand - ?, reserved)",
+        now
+      );
+      if (late.length) {
+        const afterLate = await readAvailability(db, ids);
+        const short = [];
+        const took = [];
+        const fixups = [];
+        for (const hold of late) {
+          const was = before.get(hold.productId);
+          const is = afterLate.get(hold.productId);
+          const taken = Math.min(hold.qty, was && is ? Math.max(0, was.onHand - is.onHand) : 0);
+          if (taken < hold.qty) {
+            short.push({ productId: hold.productId, qty: hold.qty - taken });
+            /* The committed hold must say what actually left the shelf: a
+               full refund restocks a committed hold's qty, so recording the
+               whole order here put units that were never taken back on sale
+               (phantom stock, then an oversell). A hold that took nothing
+               goes back to released, which no refund ever restocks. */
+            fixups.push(
+              taken > 0
+                ? db
+                    .prepare(
+                      `UPDATE inventory_holds SET qty = ?, updated_at = ?
+                        WHERE session_id = ? AND product_id = ? AND state = 'committed'`
+                    )
+                    .bind(taken, now, session, hold.productId)
+                : db
+                    .prepare(
+                      `UPDATE inventory_holds SET state = 'released', updated_at = ?
+                        WHERE session_id = ? AND product_id = ? AND state = 'committed'`
+                    )
+                    .bind(now, session, hold.productId)
+            );
+          }
+          if (taken > 0) took.push({ productId: hold.productId, qty: taken });
+        }
+        if (fixups.length) await db.batch(fixups);
+        const soldOutLate = late
+          .map((h) => h.productId)
+          .filter((id) => (afterLate.get(id) || { available: 0 }).available <= 0);
+        return {
+          committed: took,
+          alreadyCommitted: false,
+          soldOut: soldOutLate,
+          late: true,
+          short
+        };
+      }
+    }
     const prior = await db
       .prepare(
         "SELECT COUNT(*) AS n FROM inventory_holds WHERE session_id = ? AND state = 'committed'"
       )
-      .bind(assertSessionId(sessionId))
+      .bind(session)
       .first();
     return { committed: [], alreadyCommitted: Number(prior && prior.n) > 0, soldOut: [] };
   }
@@ -762,10 +842,26 @@ export async function inventorySnapshot(db, catalog, now = Date.now()) {
     db,
     tracked.map((p) => p.id)
   );
-  const products = {};
+  const counts = new Map();
   for (const p of tracked) {
     const row = rows.get(p.id);
-    products[p.id] = { available: row ? row.available : p.stock, tracked: true };
+    counts.set(p.id, row ? row.available : p.stock);
+  }
+  /* Keyed by PRODUCT, which is what a page knows. A product whose sizes are
+     counted separately answers with what it has left across them, plus each
+     size's own count under `options` (keyed by the option's label), so the
+     product page can cap and badge the size the shopper has picked. */
+  const products = {};
+  for (const entry of catalogEntries(catalog)) {
+    if (!entry || typeof entry.id !== "string") continue;
+    const units = unitsOf(entry);
+    if (!units.length) continue;
+    const row = { available: productStock(entry, counts), tracked: true };
+    if (units.some((u) => u.label !== null)) {
+      row.options = {};
+      for (const u of units) row.options[u.label] = counts.get(u.id);
+    }
+    products[entry.id] = row;
   }
   return { products };
 }

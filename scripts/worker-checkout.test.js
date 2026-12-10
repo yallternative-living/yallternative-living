@@ -740,6 +740,59 @@ async function runWorkerCheckoutTests() {
     eq(after.pendingCents, 5000, "Full card balance is held");
   }
 
+  // Test 7d: a card that would leave 1-49 cents due. Stripe refuses a session
+  // for that amount, so the coupon is trimmed to leave exactly the 50-cent
+  // minimum and the difference stays on the card.
+  {
+    // 3x Lavender Soak = $54.00, free shipping. Card holds $53.80.
+    const result = await executeCheckout(
+      {
+        items: [{ id: "lavender-soak", qty: 3 }],
+        gift_card_code: "YALL-NEAR-LYAL-LOFI"
+      },
+      { cards: { "YALL-NEAR-LYAL-LOFI": 5380 } }
+    );
+    eq(result.status, 200, "A card leaving 20 cents due still checks out");
+    eq(
+      result.sessionParams.get("shipping_options[0][shipping_rate_data][fixed_amount][amount]"),
+      "0",
+      "...on a free-shipping order (the only way the remainder can be under 50 cents)"
+    );
+    eq(
+      result.couponParams.get("amount_off"),
+      "5350",
+      "The coupon leaves exactly Stripe's 50-cent minimum to pay, not 20 cents"
+    );
+    const { giftCardLedger } = await import("../workers/state/gift-card-ledger.js");
+    const after = await giftCardLedger(result.env, "YALL-NEAR-LYAL-LOFI").getBalance();
+    eq(after.pendingCents, 5350, "Only the trimmed amount is held");
+    eq(after.balanceCents, 30, "...and the 30 cents not used stays on the card");
+
+    // Exactly covered is still exactly covered: a zero total is allowed.
+    const exact = await executeCheckout(
+      {
+        items: [{ id: "lavender-soak", qty: 3 }],
+        gift_card_code: "YALL-EXAC-TEXA-CTEX"
+      },
+      { cards: { "YALL-EXAC-TEXA-CTEX": 5400 } }
+    );
+    eq(exact.couponParams.get("amount_off"), "5400", "A card that covers it all is not trimmed");
+
+    // 50 cents or more due was never a problem and is left alone.
+    const fifty = await executeCheckout(
+      {
+        items: [{ id: "lavender-soak", qty: 3 }],
+        gift_card_code: "YALL-FIFT-YFIF-TYFI"
+      },
+      { cards: { "YALL-FIFT-YFIF-TYFI": 5350 } }
+    );
+    eq(
+      fifty.couponParams.get("amount_off"),
+      "5350",
+      "A remainder of exactly 50 cents is untouched"
+    );
+  }
+
   // Test 7c: a card SMALLER than the goods is applied in full -- the cap only
   // ever bites on the goods figure, so a $10 card on $18 of goods holds $10.
   {

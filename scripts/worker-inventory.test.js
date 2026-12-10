@@ -481,6 +481,75 @@ async function run() {
       "...its unit is on sale again"
     );
     eq((await inv.holdRows(db, "cs_new"))[0].state, "active", "...and the young hold is untouched");
+
+    // Paid AFTER the sweep (the webhook was late, or retried hours later):
+    // the order still takes its units. It used to commit nothing, silently.
+    const lateDb = await freshDb();
+    await inv.syncInventory(lateDb, tracked);
+    await inv.reserveInventory(lateDb, "cs_late", [{ productId: "last-three-balm", qty: 2 }], t0);
+    eq(await inv.sweepStaleHolds(lateDb, t0 + inv.HOLD_TTL_MS + 1), 1, "the hold is swept");
+    const late = await inv.commitInventory(lateDb, "cs_late", t0 + inv.HOLD_TTL_MS + 2);
+    eq(
+      [late.committed, late.late, late.short, late.alreadyCommitted],
+      [[{ productId: "last-three-balm", qty: 2 }], true, [], false],
+      "a commit after the sweep still takes the paid units, and says it was late"
+    );
+    const lateRow = (await inv.readAvailability(lateDb, ["last-three-balm"])).get(
+      "last-three-balm"
+    );
+    eq([lateRow.onHand, lateRow.reserved], [1, 0], "...on_hand 3 -> 1, nothing left reserved");
+    const lateAgain = await inv.commitInventory(lateDb, "cs_late", t0 + inv.HOLD_TTL_MS + 3);
+    eq(
+      [lateAgain.committed, lateAgain.alreadyCommitted],
+      [[], true],
+      "...exactly once: a redelivery finds it committed"
+    );
+
+    // ...and when the swept units were sold again in the gap, the shortfall
+    // is reported instead of the count going below what others hold.
+    const shortDb = await freshDb();
+    await inv.syncInventory(shortDb, tracked);
+    await inv.reserveInventory(shortDb, "cs_first", [{ productId: "single-tee", qty: 1 }], t0);
+    await inv.sweepStaleHolds(shortDb, t0 + inv.HOLD_TTL_MS + 1);
+    await inv.reserveInventory(
+      shortDb,
+      "cs_rival",
+      [{ productId: "single-tee", qty: 1 }],
+      t0 + inv.HOLD_TTL_MS + 2
+    );
+    await inv.commitInventory(shortDb, "cs_rival", t0 + inv.HOLD_TTL_MS + 3);
+    const short = await inv.commitInventory(shortDb, "cs_first", t0 + inv.HOLD_TTL_MS + 4);
+    eq(
+      [short.late, short.short],
+      [true, [{ productId: "single-tee", qty: 1 }]],
+      "a late commit for a unit already sold again reports it short"
+    );
+    const teeRow = (await inv.readAvailability(shortDb, ["single-tee"])).get("single-tee");
+    eq([teeRow.onHand, teeRow.reserved], [0, 0], "...and the count stays at zero, not below");
+    eq(short.committed, [], "...and it records no units as taken");
+    // A full refund of that short order must not restock the unit it never
+    // took: the committed hold used to keep the whole order's qty, so this
+    // put a phantom tee back on sale (2026-12 audit).
+    const shortRefund = await inv.restockInventory(shortDb, "cs_first", t0 + inv.HOLD_TTL_MS + 5);
+    eq(shortRefund.restocked, [], "refunding the short order restocks nothing");
+    const teeAfterRefund = (await inv.readAvailability(shortDb, ["single-tee"])).get("single-tee");
+    eq(
+      [teeAfterRefund.onHand, teeAfterRefund.available],
+      [0, 0],
+      "...so the empty shelf stays empty"
+    );
+
+    // An unpaid session that expired is not a late commit: nothing calls
+    // commit for it, and release-then-release stays a no-op.
+    const expDb = await freshDb();
+    await inv.syncInventory(expDb, tracked);
+    await inv.reserveInventory(expDb, "cs_exp", [{ productId: "single-tee", qty: 1 }], t0);
+    await inv.releaseInventory(expDb, "cs_exp", t0 + 1);
+    eq(
+      (await inv.releaseInventory(expDb, "cs_exp", t0 + 2)).released,
+      [],
+      "releasing an already-released hold changes nothing"
+    );
   }
 
   console.log("\n5. checkout: capped by the ledger, refused on a lost race, open on a dead ledger");
@@ -647,6 +716,93 @@ async function run() {
       sessionId: "cs_nodb"
     });
     eq(unbound.status, 200, "without a STATE_DB binding checkout runs on products.json alone");
+  }
+
+  console.log("\n5b. gift sets, as the storefront sends them, hold their members");
+  {
+    /* Every other case here runs on the synthetic catalog above, whose
+       `bundles` is empty and whose ids are the server's. That is how a gift
+       set went unheld in production code with this suite green: cart.js
+       sends the line as "bundle-<id>", allocateStock looked it up by that
+       string in a map keyed on the bare id, missed, and held nothing. So
+       this section drives the REAL products.json with the payload cart.js
+       builds (id "bundle-<id>", bundleVariants by member), every real set. */
+    const realCatalog = require("../assets/data/products.json");
+    const realBundles = (realCatalog.bundles || []).filter(
+      (b) => b && Array.isArray(b.productIds) && b.productIds.length
+    );
+    assert(realBundles.length > 0, "products.json has gift sets to test (absent = failure)");
+    const MEMBER_STOCK = 4;
+    for (const bundle of realBundles) {
+      const catalog = JSON.parse(JSON.stringify(realCatalog));
+      const units = new Map();
+      const bundleVariants = {};
+      for (const memberId of bundle.productIds) {
+        units.set(memberId, (units.get(memberId) || 0) + 1);
+        const member = catalog.products.find((p) => p.id === memberId);
+        assert(Boolean(member), `${bundle.id}: member ${memberId} is a real product`);
+        if (!member) continue;
+        member.stock = MEMBER_STOCK;
+        const options = member.variants && member.variants.options;
+        if (Array.isArray(options) && options.length) {
+          const open = options.find((o) => o && !o.soldOut);
+          if (open) bundleVariants[memberId] = open.label;
+        }
+      }
+      const expectedSets = Math.min(
+        ...[...units.values()].map((n) => Math.floor(MEMBER_STOCK / n))
+      );
+      const sessionId = `cs_set_${bundle.id}`;
+      const env = await makeEnv();
+      const line = { id: "bundle-" + bundle.id, qty: 9 };
+      if (Object.keys(bundleVariants).length) line.bundleVariants = bundleVariants;
+      const res = await checkout(env, [line], { sessionId, catalog });
+      eq(res.status, 200, `${bundle.id}: a gift-set line checks out`);
+      const holds = (await inv.holdRows(env.STATE_DB, sessionId))
+        .map((r) => [r.product_id, r.qty, r.state])
+        .sort();
+      const expectedHolds = [...units.entries()]
+        .map(([id, n]) => [id, expectedSets * n, "active"])
+        .sort();
+      eq(
+        holds,
+        expectedHolds,
+        `${bundle.id}: 9 sets asked for, ${expectedSets} held on every member (not 9, not none)`
+      );
+
+      const paid = {
+        id: `evt_set_${bundle.id}`,
+        type: "checkout.session.completed",
+        data: {
+          object: {
+            id: sessionId,
+            payment_status: "paid",
+            customer_details: { email: "buyer@example.com" },
+            metadata: {}
+          }
+        }
+      };
+      const originalFetch = global.fetch;
+      global.fetch = async () => ({
+        ok: false,
+        status: 404,
+        json: async () => ({}),
+        text: async () => ""
+      });
+      try {
+        await capture(async () => {
+          await processStripeEvent(paid, env, noCtx).catch((err) => err.partial);
+        });
+      } finally {
+        global.fetch = originalFetch;
+      }
+      const after = await inv.readAvailability(env.STATE_DB, [...units.keys()]);
+      eq(
+        [...units.entries()].map(([id]) => [id, after.get(id) && after.get(id).onHand]).sort(),
+        [...units.entries()].map(([id, n]) => [id, MEMBER_STOCK - expectedSets * n]).sort(),
+        `${bundle.id}: the paid set takes its members off the shelf`
+      );
+    }
   }
 
   console.log("\n6. the webhook hooks");
@@ -950,6 +1106,102 @@ async function run() {
       { skipped: "no-state-db" },
       "restock without D1 is skipped"
     );
+  }
+
+  console.log("\n6b. a webhook claim left open by a dead delivery does not eat the retries");
+  {
+    /* The delivery that claimed the event died before finishing AND before
+       releasing (D1 down under the release, or the isolate killed). The row
+       sat in 'processing', every redelivery was answered `200 duplicate`,
+       Stripe stopped, and the paid order never left the shelf. */
+    const crypto = require("node:crypto");
+    const { claimEvent, getEvent, STALE_CLAIM_MS } =
+      await import("../workers/state/webhook-events.js");
+    const env = await makeEnv({ STRIPE_WEBHOOK_SECRET: "whsec_inventory_test" });
+    await checkout(env, [{ id: "last-three-balm", qty: 2 }], { sessionId: "cs_stranded" });
+    const body = JSON.stringify({
+      id: "evt_stranded_paid",
+      type: "checkout.session.completed",
+      data: {
+        object: {
+          id: "cs_stranded",
+          payment_status: "paid",
+          customer_details: { email: "buyer@example.com" },
+          metadata: {}
+        }
+      }
+    });
+    const deliver = async () => {
+      const t = Math.floor(Date.now() / 1000);
+      const sig = crypto
+        .createHmac("sha256", env.STRIPE_WEBHOOK_SECRET)
+        .update(`${t}.${body}`)
+        .digest("hex");
+      const originalFetch = global.fetch;
+      global.fetch = async () => ({
+        ok: false,
+        status: 404,
+        headers: { get: () => null },
+        json: async () => ({}),
+        text: async () => ""
+      });
+      let res;
+      try {
+        await capture(async () => {
+          res = await worker.fetch(
+            new Request("https://yallternativeliving.com/api/stripe-webhook", {
+              method: "POST",
+              headers: {
+                "Content-Type": "application/json",
+                "Stripe-Signature": `t=${t},v1=${sig}`
+              },
+              body
+            }),
+            env,
+            noCtx
+          );
+        });
+      } finally {
+        global.fetch = originalFetch;
+      }
+      return { status: res.status, data: await res.json() };
+    };
+    const onHand = async () =>
+      (await inv.readAvailability(env.STATE_DB, ["last-three-balm"])).get("last-three-balm").onHand;
+
+    eq(
+      await claimEvent(env.STATE_DB, "evt_stranded_paid", "checkout.session.completed"),
+      true,
+      "the delivery that died had claimed the event"
+    );
+    const busy = await deliver();
+    eq(
+      [busy.status, busy.data.error],
+      [503, "in_progress"],
+      "a redelivery while the claim is open is asked to retry, not told 200"
+    );
+    eq(await onHand(), 3, "...and nothing was fulfilled twice or at all yet");
+
+    await env.STATE_DB.prepare(
+      "UPDATE webhook_events SET claimed_at = claimed_at - ? WHERE event_id = ?"
+    )
+      .bind(STALE_CLAIM_MS + 1, "evt_stranded_paid")
+      .run();
+    const resumed = await deliver();
+    eq(
+      [resumed.status, resumed.data.received, resumed.data.duplicate],
+      [200, true, undefined],
+      "once the claim is abandoned the next redelivery takes it over and runs"
+    );
+    eq(await onHand(), 1, "...so the paid order comes off the shelf");
+    eq((await getEvent(env.STATE_DB, "evt_stranded_paid")).status, "done", "...and is marked done");
+    const again = await deliver();
+    eq(
+      [again.status, again.data.duplicate],
+      [200, true],
+      "a redelivery of the FINISHED event is the only one answered 200 duplicate"
+    );
+    eq(await onHand(), 1, "...without taking stock a second time");
   }
 
   console.log("\n7. GET /api/inventory");

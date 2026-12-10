@@ -1639,21 +1639,6 @@ window.YL_SEARCH_INDEX = {
   ],
   "events": [
     {
-      "id": "uncommon-holiday-market-2026-12-05",
-      "name": "Uncommon Holiday Market",
-      "title": "Uncommon Holiday Market",
-      "date": "2026-12-05",
-      "dateLabel": "December 5–6, 2026 · Sat & Sun, 10am–4pm",
-      "endDate": "2026-12-06",
-      "type": "Holiday Market",
-      "location": "Asheville, NC",
-      "zip": "28801",
-      "note": "Two-day indoor holiday market in downtown Asheville with handmade self-care, magical goodies, and unique gifts. Come find our table.",
-      "description": "Two-day indoor holiday market in downtown Asheville with handmade self-care, magical goodies, and unique gifts. Come find our table.",
-      "isUpcoming": true,
-      "url": "events.html#uncommon-holiday-market-2026-12-05"
-    },
-    {
       "id": "yuletide-gathering-workshop-2026-12-11",
       "name": "Sip, Sparkle & Create: A Yuletide Gathering",
       "title": "Sip, Sparkle & Create: A Yuletide Gathering",
@@ -1697,6 +1682,21 @@ window.YL_SEARCH_INDEX = {
       "description": "Holiday shopping at Trailblazer Park in Travelers Rest with handmade salves, soaks, potions, and unique gifts.",
       "isUpcoming": true,
       "url": "events.html#christmas-market-trailblazer-park-2026-12-19"
+    },
+    {
+      "id": "uncommon-holiday-market-2026-12-05",
+      "name": "Uncommon Holiday Market",
+      "title": "Uncommon Holiday Market",
+      "date": "2026-12-05",
+      "dateLabel": "December 5–6, 2026 · Sat & Sun, 10am–4pm",
+      "endDate": "2026-12-06",
+      "type": "Holiday Market",
+      "location": "Asheville, NC",
+      "zip": "28801",
+      "note": "Two-day indoor holiday market in downtown Asheville with handmade self-care, magical goodies, and unique gifts. Come find our table.",
+      "description": "Two-day indoor holiday market in downtown Asheville with handmade self-care, magical goodies, and unique gifts. Come find our table.",
+      "isUpcoming": false,
+      "url": "events.html#uncommon-holiday-market-2026-12-05"
     },
     {
       "id": "greenville-punk-flea-market-2026-11-27",
@@ -1988,7 +1988,7 @@ window.YL_SEARCH_INDEX = {
     {
       "id": "faq-0",
       "question": "Where do you ship from?",
-      "answer": "Straight out of Landrum, SC. Most orders ship in 1–3 business days. Anything still waiting on a batch is marked Coming Soon on its product page, with the batch date right there. If we ever can't ship inside that window, we'll email you a new date, and you can take it or cancel for a full refund.",
+      "answer": "Straight out of Landrum, SC. Most orders ship in 1–3 business days. Anything still waiting on a batch is marked Coming Soon on its product page, with the batch date right there once we've set it. If we ever can't ship inside that window, we'll email you a new date, and you can take it or cancel for a full refund.",
       "category": "General",
       "keywords": [],
       "url": "faq.html#faq-0"
@@ -2084,7 +2084,7 @@ window.YL_SEARCH_INDEX = {
     {
       "id": "faq-12",
       "question": "What do Coming Soon and Sold Out mean?",
-      "answer": "Coming Soon means that batch hasn't been poured yet; the estimated batch date is right on the product page. Sold Out means the last jar walked out the door and a fresh batch is on the list. Either way, hit Notify Me When in Stock and leave your email. Once it's back on the shelf we'll send you a heads-up, and you can unsubscribe any time.",
+      "answer": "Coming Soon means that batch hasn't been poured yet; the estimated batch date goes on the product page as soon as we've set one. Sold Out means the last jar walked out the door and a fresh batch is on the list. Either way, hit Notify Me When in Stock and leave your email. Once it's back on the shelf we'll send you a heads-up, and you can unsubscribe any time.",
       "category": "General",
       "keywords": [],
       "url": "faq.html#faq-12"

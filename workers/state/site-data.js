@@ -20,6 +20,7 @@
  */
 
 import { easternToday, ticketEntriesOf } from "./tickets.js";
+import { fetchSiteFile } from "./site-fetch.js";
 
 /** Used when content.json is unreachable or has no value. Matches cart.js. */
 export const DEFAULT_POINTS_PER_DOLLAR = 1;
@@ -31,7 +32,7 @@ async function loadSiteJson(env, ctx, pathname) {
   const cacheKey = typeof Request === "function" ? new Request(url) : url;
   let res = cache ? await cache.match(cacheKey) : null;
   if (!res) {
-    res = await fetch(url, { cf: { cacheTtl: 300, cacheEverything: true } });
+    res = await fetchSiteFile(url);
     if (res && res.ok && ctx && cache) {
       const toCache = new Response(res.clone().body, res);
       toCache.headers.set("Cache-Control", "max-age=300");
@@ -68,7 +69,7 @@ async function loadSiteJsonWithAge(env, ctx, pathname) {
   const cacheKey = typeof Request === "function" ? new Request(url) : url;
   let res = cache ? await cache.match(cacheKey) : null;
   if (!res) {
-    res = await fetch(url, { cf: { cacheTtl: 300, cacheEverything: true } });
+    res = await fetchSiteFile(url);
     if (res && res.ok && ctx && cache) {
       const toCache = new Response(res.clone().body, res);
       toCache.headers.set("Cache-Control", "max-age=300");
@@ -127,6 +128,24 @@ export async function loadProductIndex(env, ctx) {
         stock: entry.stock,
         inStock: entry.inStock,
         comingSoon: entry.comingSoon,
+        // The options and their own counts, where the owner counts sizes
+        // separately (workers/state/stock-units.js reads exactly this shape):
+        // the ledger seeds a row per option from it, and the register's SKUs
+        // resolve to one.
+        variants:
+          entry.variants && Array.isArray(entry.variants.options)
+            ? {
+                options: entry.variants.options
+                  .filter((o) => o && typeof o.label === "string")
+                  .map((o) => ({
+                    label: o.label,
+                    stock: o.stock,
+                    soldOut: o.soldOut === true,
+                    priceDelta: Number(o.priceDelta) || 0,
+                    squareSku: typeof o.squareSku === "string" ? o.squareSku.trim() : ""
+                  }))
+              }
+            : null,
         // The register's names for this entry (workers/state/square-sync.js
         // resolveSku): Square SKUs that mean this product when they are not
         // simply its id. The CMS field "Square SKUs"; empty for most products.

@@ -349,7 +349,10 @@ recounting on Sunday night.
    page's address: `yallternativeliving.com/products/lavender-soak.html` →
    `lavender-soak`.
 3. If an item has sizes, give each size the ID plus the size:
-   `lavender-soak/10-oz`, `lavender-soak/24-oz`. They all count the same shelf.
+   `lavender-soak/10-oz`, `lavender-soak/24-oz`. They all count the same
+   shelf, unless you have given each size its own Stock count in `/admin`
+   (EDITING-GUIDE, "Sizes that run out separately"): then each one counts
+   its own size, which is exactly why the size goes on the end.
 4. Gift sets: use the set's ID (e.g. `starter-self-care-set`). Ringing one up
    counts each product inside it.
 5. Turn **Track inventory** on for the item, so the count the site sends has

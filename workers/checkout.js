@@ -245,6 +245,8 @@ import {
   uncountedTickets,
   unwindRefusedSession
 } from "./routes/inventory.js";
+import { fetchSiteFile } from "./state/site-fetch.js";
+import { productStock, unitFor } from "./state/stock-units.js";
 
 const GIFT_CARD_ID = "yallternative-gift-card";
 const GIFT_CARD_MIN = 10;
@@ -330,7 +332,7 @@ async function loadCatalog(env, ctx) {
   const cacheKey = new Request(url);
   let res = cache ? await cache.match(cacheKey) : null;
   if (!res) {
-    res = await fetch(url, { cf: { cacheTtl: 300, cacheEverything: true } });
+    res = await fetchSiteFile(url);
     if (res.ok && ctx && cache) {
       const toCache = new Response(res.clone().body, res);
       toCache.headers.set("Cache-Control", "max-age=300");
@@ -393,7 +395,7 @@ async function loadEvents(env, ctx) {
   const cacheKey = new Request(url);
   let res = cache ? await cache.match(cacheKey) : null;
   if (!res) {
-    res = await fetch(url, { cf: { cacheTtl: 300, cacheEverything: true } });
+    res = await fetchSiteFile(url);
     if (res.ok && ctx && cache) {
       const toCache = new Response(res.clone().body, res);
       toCache.headers.set("Cache-Control", "max-age=300");
@@ -890,9 +892,10 @@ function unavailableReasonOf(product) {
   if (!product) return "Product not found";
   if (product.comingSoon) return "Not available yet";
   if (product.inStock === false) return "Sold out";
-  if (typeof product.stock === "number" && Number.isFinite(product.stock) && product.stock <= 0) {
-    return "Sold out";
-  }
+  // What the product has left as a whole: its own count, or across its sizes
+  // when they are counted separately (workers/state/stock-units.js).
+  const left = productStock(product);
+  if (left !== undefined && left <= 0) return "Sold out";
   return null;
 }
 
@@ -913,8 +916,9 @@ function assertBundleMembersAvailable(catalog, bundle, lineId, availability) {
   for (const id of bundle.productIds) {
     const p = productMap.get(id);
     let reason = unavailableReasonOf(p);
-    if (!reason && live && live.has(id) && live.get(id) <= 0) {
-      reason = "Sold out";
+    if (!reason && live) {
+      const left = productStock(p, live);
+      if (left !== undefined && left <= 0) reason = "Sold out";
     }
     if (!reason) continue;
     const memberName = (p && p.name) || id;
@@ -950,25 +954,23 @@ function sellableQty(rawQty, entry) {
   return qty;
 }
 
-function hasTrackedStock(entry) {
-  return Boolean(entry) && typeof entry.stock === "number" && Number.isFinite(entry.stock);
-}
-
 /**
  * Sellable quantity of EVERY line, allocated against tracked stock across the
  * whole cart -- one pass, in cart order, so the volume-tier count and the
  * line items below agree with each other AND with the shelf.
  *
- * sellableQty() caps one line. Stock is tracked per PRODUCT, while lines are
- * per product-and-option and a custom box is a line that holds several
- * products at once, so a per-line cap alone oversold (2026-09-09 audit): a
- * tee with `stock: 3` sold as a Small line and a Medium line was capped at 3
- * twice and sold 6, and five boxes each holding a stock-1 salve went through
- * with no stock check on the contents at all. Here each line takes what is
- * left of its product's count after the lines before it, a box takes one
- * unit of each of its contents per box, and a line that finds nothing left
- * gets 0 -- which the line-item mapping refuses by name, so the drawer drops
- * exactly that line.
+ * sellableQty() caps one line. Stock is counted per STOCK UNIT
+ * (workers/state/stock-units.js): the product, or each of its sizes when the
+ * owner counts them separately. Lines are per product-and-option and a
+ * custom box is a line that holds several products at once, so a per-line
+ * cap alone oversold (2026-09-09 audit): a tee with `stock: 3` sold as a
+ * Small line and a Medium line was capped at 3 twice and sold 6, and five
+ * boxes each holding a stock-1 salve went through with no stock check on the
+ * contents at all. Here each line takes what is left of its unit's count
+ * after the lines before it, a box takes one unit of each of its contents
+ * per box, a gift set takes the size chosen for each member, and a line that
+ * finds nothing left gets 0 -- which the line-item mapping refuses by name,
+ * so the drawer drops exactly that line.
  *
  * @returns {Array<{qty: number, exhausted: (string|null)}>} one entry per
  *   cart line; `exhausted` names the product that ran out when qty is 0.
@@ -979,39 +981,46 @@ function allocateStock(items, catalog, availability) {
   // The ledger's live count where it has one (routes/inventory.js), else the
   // catalog's own `stock` -- the pre-ledger behaviour, and the fail-open one.
   const live = availability instanceof Map ? availability : null;
-  const opening = (entry) =>
-    live && live.has(entry.id) ? live.get(entry.id) : Math.max(0, Math.floor(entry.stock));
-  const left = (entry) => (remaining.has(entry.id) ? remaining.get(entry.id) : opening(entry));
-  const take = (entry, wanted) => {
-    if (!hasTrackedStock(entry)) return wanted;
-    const got = Math.min(wanted, left(entry));
-    remaining.set(entry.id, left(entry) - got);
+  const opening = (unit) => (live && live.has(unit.id) ? live.get(unit.id) : unit.stock);
+  const left = (unit) => (remaining.has(unit.id) ? remaining.get(unit.id) : opening(unit));
+  // `unit` is null for anything nothing counts (made to order, a gift card).
+  const take = (unit, wanted) => {
+    if (!unit) return wanted;
+    const got = Math.min(wanted, left(unit));
+    remaining.set(unit.id, left(unit) - got);
     return got;
   };
 
   const bundleMap = bundleMapOf(catalog);
-  const allocateComposite = (memberIds, wanted) => {
+  // `choices` is a gift set's `{memberId: option label}`; a custom box has
+  // none, and a member with separately counted sizes then draws from the
+  // size its own page pre-selects (stock-units.js unitFor).
+  const allocateComposite = (memberIds, wanted, choices) => {
+    const picked = choices && typeof choices === "object" ? choices : {};
     const perUnit = new Map();
     for (const rawId of memberIds) {
       const member = productMap.get(String(rawId));
-      if (!member || !hasTrackedStock(member)) continue;
-      perUnit.set(member.id, { member, units: (perUnit.get(member.id) || { units: 0 }).units + 1 });
+      const unit = member ? unitFor(member, picked[member.id]) : null;
+      if (!unit) continue;
+      const prior = perUnit.get(unit.id);
+      perUnit.set(unit.id, { unit, member, units: (prior ? prior.units : 0) + 1 });
     }
     let qty = wanted;
     let exhausted = null;
-    for (const { member, units } of perUnit.values()) {
-      const sets = Math.floor(left(member) / units);
+    for (const { unit, member, units } of perUnit.values()) {
+      const sets = Math.floor(left(unit) / units);
       if (sets < qty) {
         qty = sets;
         if (qty <= 0) exhausted = member.id;
       }
     }
     qty = Math.max(0, qty);
-    for (const { member, units } of perUnit.values()) take(member, qty * units);
-    const holds = [...perUnit.values()].map(({ member, units }) => ({
-      productId: member.id,
-      name: member.name || member.id,
-      units
+    for (const { unit, units } of perUnit.values()) take(unit, qty * units);
+    const holds = [...perUnit.values()].map(({ unit, units }) => ({
+      productId: unit.id,
+      name: unit.name,
+      units,
+      ...(unit.label ? { label: unit.label } : {})
     }));
     return { qty, exhausted, holds };
   };
@@ -1023,29 +1032,49 @@ function allocateStock(items, catalog, availability) {
       const ids = Array.isArray(item.boxProductIds) ? item.boxProductIds : [];
       return allocateComposite(ids, wanted);
     }
-    const bundle = bundleMap.get(item.id);
+    // The storefront sends a gift set as "bundle-<id>" (cart.js) while the
+    // catalog keys it by the bare id. Looking the line up by the id as sent
+    // missed every real gift-set line, which then fell through to findEntry,
+    // resolved to the bundle itself (no tracked stock of its own) and held
+    // nothing: sets sold past their members' stock and a paid set never
+    // decremented a member. Resolve it exactly the way findEntry does, a
+    // product id winning over a bundle of the same name.
+    const bundle = productMap.has(item.id)
+      ? null
+      : bundleMap.get(item.id.startsWith("bundle-") ? item.id.slice("bundle-".length) : item.id);
     if (bundle && Array.isArray(bundle.productIds)) {
-      return allocateComposite(bundle.productIds, wanted);
+      return allocateComposite(bundle.productIds, wanted, item.bundleVariants);
     }
     const entry = findEntry(catalog, item.id);
     if (!entry) return { qty: wanted, exhausted: null, holds: [] };
-    const qty = take(entry, wanted);
+    // The count this line draws from: the size it names when the product's
+    // sizes are counted separately, else the product's one count.
+    const unit = unitFor(entry, item.variant);
+    const qty = take(unit, wanted);
     // A workshop ticket's hold says so: when the ledger cannot count or hold
     // it, checkout refuses the line instead of selling it on its starting
     // spots (routes/inventory.js uncountedTickets).
-    const holds = hasTrackedStock(entry)
+    const holds = unit
       ? [
           {
-            productId: entry.id,
-            name: entry.name || entry.id,
+            productId: unit.id,
+            name: unit.name,
             units: 1,
+            // The size, where it is counted on its own: a refusal names it
+            // so the drawer drops that size's line and not its siblings.
+            ...(unit.label ? { label: unit.label } : {}),
             ...(entry.isTicket === true ? { isTicket: true } : {})
           }
         ]
       : [];
-    return { qty, exhausted: qty <= 0 && hasTrackedStock(entry) ? entry.id : null, holds };
+    return { qty, exhausted: qty <= 0 && unit ? entry.id : null, holds };
   });
 }
+
+// The least Stripe will charge in USD. A total of exactly zero is allowed (a
+// card that covers everything); anything between is refused at session
+// creation.
+const STRIPE_MIN_CHARGE_CENTS = 50;
 
 const QUALIFYING_2OZ_SALVE_PRICE_CENTS = 1500;
 
@@ -1530,11 +1559,20 @@ function buildLineItems(catalog, items, allocation, env, metadata, availability)
     // nothing to sell at all, and otherwise it caps the quantity --
     // sellableQty() is the same cap the volume-price tiers counted with
     // above, so a tier can never be unlocked by units that will not ship.
-    if (typeof entry.stock === "number" && Number.isFinite(entry.stock) && entry.stock <= 0) {
+    // The count is the chosen size's own where sizes are counted
+    // separately (workers/state/stock-units.js), and the refusal then names
+    // that size so the drawer drops exactly that line.
+    const staticUnit = isGiftCard ? null : unitFor(entry, item.variant);
+    if (staticUnit && staticUnit.stock <= 0) {
       throw new ClientError(
-        `Sold out: ${entry.name || item.id}`,
+        `Sold out: ${staticUnit.name || item.id}`,
         400,
-        unavailableDetails({ id: String(item.id), reason: "sold_out" })
+        unavailableDetails(
+          Object.assign(
+            { id: String(item.id), reason: "sold_out" },
+            staticUnit.label ? { variant: staticUnit.label } : {}
+          )
+        )
       );
     }
     // What is left of a tracked count after the lines before this one:
@@ -2270,6 +2308,20 @@ async function handleCheckout(request, env, ctx, origin) {
         // against the discount Stripe actually applied, so this cap is belt
         // and the settle is braces.
         appliedGiftCardDiscountCents = Math.min(totalCents, availableCents);
+        // Stripe will not create a session whose amount due is more than
+        // nothing and less than its minimum charge. A card that nearly covers
+        // a free-shipping or pick-up order ($42.00 of goods, $41.80 on the
+        // card) left $0.20 due: Stripe refused, the shopper saw "Checkout
+        // failed. Please try again." and every retry failed the same way
+        // (2026-12 review). Leave exactly the minimum to pay and the
+        // difference on the card. cart.js giftCardDiscountFor mirrors this.
+        const dueAfterCardCents = totalCents - appliedGiftCardDiscountCents + shippingCents;
+        if (dueAfterCardCents > 0 && dueAfterCardCents < STRIPE_MIN_CHARGE_CENTS) {
+          appliedGiftCardDiscountCents = Math.max(
+            0,
+            totalCents + shippingCents - STRIPE_MIN_CHARGE_CENTS
+          );
+        }
         if (appliedGiftCardDiscountCents > 0) {
           const ephemeralCoupon = await stripePost(env, "/coupons", {
             amount_off: String(appliedGiftCardDiscountCents),

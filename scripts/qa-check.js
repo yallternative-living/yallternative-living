@@ -506,7 +506,58 @@ PRODUCTS.forEach(function (p) {
       });
       if (!hasZeroDelta)
         fail(p.id + ": no variant option has priceDelta 0 -- base p.price won't match any option");
+      /* Stock counted per size (workers/state/stock-units.js): a count on
+         every option or on none. A count on only some would leave the shop
+         guessing which shelf the uncounted sizes draw from, so it is refused
+         here, before it can be published; the Worker reads such a product
+         the old product-wide way if one ever slips through. */
+      var countedOptions = v.options.filter(function (o) {
+        return o && o.stock !== undefined && o.stock !== null;
+      });
+      countedOptions.forEach(function (o) {
+        if (!Number.isInteger(o.stock) || o.stock < 0)
+          fail(p.id + ": variant option stock must be a whole number, 0 or more", o.label);
+      });
+      if (countedOptions.length && countedOptions.length !== v.options.length) {
+        fail(
+          p.id +
+            ": some options have their own Stock count and others do not -- fill it in for every option, or for none",
+          countedOptions
+            .map(function (o) {
+              return o.label;
+            })
+            .join(", ")
+        );
+      } else if (countedOptions.length) {
+        var optionKeys = v.options.map(function (o) {
+          return String(o.label)
+            .toLowerCase()
+            .replace(/[^a-z0-9]+/g, "-")
+            .replace(/^-+|-+$/g, "");
+        });
+        if (
+          optionKeys.some(function (k, i) {
+            return !k || optionKeys.indexOf(k) !== i;
+          })
+        )
+          fail(
+            p.id + ": two options counted separately would share one stock row",
+            optionKeys.join(", ")
+          );
+        var optionSum = v.options.reduce(function (sum, o) {
+          return o.soldOut ? sum : sum + o.stock;
+        }, 0);
+        if (p.stockByOption === true && p.stock === optionSum)
+          ok(p.id + ": stock is the sum of its separately counted options (" + optionSum + ")");
+        else
+          fail(
+            p.id + ": options are counted separately but the build did not total them",
+            "stock " + p.stock + ", options total " + optionSum
+          );
+      }
       v.options.forEach(function (o) {
+        if (o.squareSku !== undefined && typeof o.squareSku !== "string")
+          fail(p.id + ": variant option squareSku must be text", o.label);
         if (typeof o.label !== "string" || !o.label) fail(p.id + ": variant option missing label");
         if (o.priceDelta !== undefined && typeof o.priceDelta !== "number")
           fail(p.id + ": variant option priceDelta must be numeric", o.label);
@@ -3064,7 +3115,10 @@ try {
     fail("thank-you.html missing #post-purchase-review section");
   }
 
-  var hasSiteReviewCta = thankYouHtmlContent.indexOf('href="shop.html#reviews"') !== -1;
+  // The CTA has to land on the form itself, so assert the anchor exists too.
+  var hasSiteReviewCta =
+    thankYouHtmlContent.indexOf('href="reviews.html#write-a-review"') !== -1 &&
+    fs.readFileSync(path.join(ROOT, "reviews.html"), "utf8").indexOf('id="write-a-review"') !== -1;
   var hasEtsyReviewCta = /href="https:\/\/www\.etsy\.com\/shop\/YallternativeLivinCO[^"]*"/.test(
     thankYouHtmlContent
   );

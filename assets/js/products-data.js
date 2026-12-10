@@ -226,7 +226,7 @@ window.YL_PRODUCTS = {
       "originalPrice": null,
       "image": "assets/img/miracle-balm.jpg",
       "blurb": "No essential oils, no added fragrance. Just a rich little .5 oz balm for lips, cuticles, and anywhere skin needs backup. Gentle enough for family use (supervise young children).",
-      "etsyUrl": "https://www.etsy.com/listing/4466572716/yallternative-miracle-balm-multi-use",
+      "etsyUrl": "https://www.etsy.com/shop/YallternativeLivinCO",
       "stock": 185,
       "ingredients": [
         "Beeswax (Cera alba)",
@@ -292,7 +292,7 @@ window.YL_PRODUCTS = {
       "etsyUrl": "https://www.etsy.com/listing/4398125773/hush-yall-magnesium-arnica-sleep-salve",
       "rating": {
         "value": 5,
-        "count": 1
+        "count": 2
       },
       "ingredients": [
         "Shea Butter",
@@ -475,7 +475,7 @@ window.YL_PRODUCTS = {
         "assets/img/shimmer-oil-alt3.jpg"
       ],
       "blurb": "Cedarwood, sweet orange, and patchouli under a black-gold shimmer that photographs as good as it feels. That's the Seduction blend, one of three scents this comes in. Lightweight, fast-absorbing, and built for festivals, Pride, and anywhere else you plan on shining harder than everyone around you.",
-      "etsyUrl": "https://www.etsy.com/listing/4502740269/shimmer-body-oil-glitter-body-oil-non",
+      "etsyUrl": "https://www.etsy.com/shop/YallternativeLivinCO",
       "ingredients": [
         "Fractionated Coconut Oil",
         "Sweet Almond Oil",
@@ -557,8 +557,8 @@ window.YL_PRODUCTS = {
       "blurb": "Deep Shea Rest, whipped thick with raw African shea and a lavender-forward blend underneath. Massage it into damp skin after your shower and let it work on rough heels and winter-dry patches while you sleep. Built as a night ritual, not just a lotion.",
       "etsyUrl": "https://www.etsy.com/listing/4460110222/lavender-shea-body-butter-raw-african",
       "rating": {
-        "value": 4,
-        "count": 1
+        "value": 4.5,
+        "count": 2
       },
       "ingredients": [
         "Shea Butter (Raw African + Refined)",
@@ -864,7 +864,7 @@ window.YL_PRODUCTS = {
         "assets/img/protection-keychain-alt2.jpg"
       ],
       "blurb": "A mini spell jar, wax-sealed and clipped to a sturdy keyring. Pick your blend below. Five inches of everyday witchy armor for your keys, bag, or backpack.",
-      "etsyUrl": "https://www.etsy.com/listing/4378341348/protection-potion-keychain-black-lava",
+      "etsyUrl": "https://www.etsy.com/shop/YallternativeLivinCO",
       "rating": {
         "value": 5,
         "count": 1
@@ -934,7 +934,7 @@ window.YL_PRODUCTS = {
         "assets/img/bug-spray-alt3.jpg"
       ],
       "blurb": "Tell the mosquitoes to buzz off, naturally. Citronella, lemongrass, and four other essential oils in a 2 oz amber spray, no DEET, no sticky residue, just Southern summer survival.",
-      "etsyUrl": "https://www.etsy.com/listing/4335217388/bug-off-btch-natural-bug-spray",
+      "etsyUrl": "https://www.etsy.com/shop/YallternativeLivinCO",
       "rating": {
         "value": 5,
         "count": 4
@@ -1602,7 +1602,7 @@ window.YL_PRODUCTS = {
   "faq": [
     {
       "question": "Where do you ship from?",
-      "answer": "Straight out of Landrum, SC. Most orders ship in 1–3 business days. Anything still waiting on a batch is marked Coming Soon on its product page, with the batch date right there. If we ever can't ship inside that window, we'll email you a new date, and you can take it or cancel for a full refund."
+      "answer": "Straight out of Landrum, SC. Most orders ship in 1–3 business days. Anything still waiting on a batch is marked Coming Soon on its product page, with the batch date right there once we've set it. If we ever can't ship inside that window, we'll email you a new date, and you can take it or cancel for a full refund."
     },
     {
       "question": "Do you offer free shipping?",
@@ -1650,7 +1650,7 @@ window.YL_PRODUCTS = {
     },
     {
       "question": "What do Coming Soon and Sold Out mean?",
-      "answer": "Coming Soon means that batch hasn't been poured yet; the estimated batch date is right on the product page. Sold Out means the last jar walked out the door and a fresh batch is on the list. Either way, hit Notify Me When in Stock and leave your email. Once it's back on the shelf we'll send you a heads-up, and you can unsubscribe any time."
+      "answer": "Coming Soon means that batch hasn't been poured yet; the estimated batch date goes on the product page as soon as we've set one. Sold Out means the last jar walked out the door and a fresh batch is on the list. Either way, hit Notify Me When in Stock and leave your email. Once it's back on the shelf we'll send you a heads-up, and you can unsubscribe any time."
     },
     {
       "question": "Where are the ingredients listed, and what should I know if I have allergies?",
@@ -1762,7 +1762,7 @@ window.YL_PRODUCTS = {
     "name": "Y'allternative Living",
     "etsyShopUrl": "https://www.etsy.com/shop/YallternativeLivinCO",
     "rating": 4.9,
-    "reviewCount": 33,
+    "reviewCount": 35,
     "freeShippingThreshold": 40,
     "shippingMilestones": [
       {

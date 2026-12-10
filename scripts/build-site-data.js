@@ -216,6 +216,76 @@ function listProductFiles() {
       return PRODUCTS_DATA_DIR + "/" + f;
     });
 }
+/* ---------- Stock counted per size ----------
+   The rule lives in workers/state/stock-units.js (read its header): a product
+   is OPTION-COUNTED when every one of its options carries a whole-number
+   `stock`. This is the build's copy of that rule, and cart.js carries the
+   drawer's; scripts/stock-units.test.js drives all three with one set of
+   fixtures so they cannot drift.
+
+   normalizeOptionStock() runs on the catalogue in memory, AFTER products.json
+   is written (the Worker reads that file raw and applies the rule itself), so
+   everything this script generates -- the pages, the JSON-LD, the feeds, the
+   search index, products-data.js -- sees an option-counted product the way
+   every existing reader already understands a product:
+     - `stock` is what is left across the sizes still on sale, so "Sold out"
+       and "Only 3 left" mean the whole product, as they always did;
+     - a size whose count is 0 is `soldOut`, exactly as if the owner had
+       flipped its switch (`countSoldOut` marks that it came from the count,
+       so a live restock can switch it back on; a switch the owner flipped by
+       hand stays off);
+     - `stockByOption: true` tells the client to cap and badge by the size
+       the shopper picks. */
+function stockOptionKey(label) {
+  return String(label === null || label === undefined ? "" : label)
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "");
+}
+function isOptionCounted(p) {
+  const options = p && p.variants && p.variants.options;
+  if (!Array.isArray(options) || !options.length) return false;
+  const seen = new Set();
+  for (const o of options) {
+    if (!o || typeof o.label !== "string") return false;
+    const key = stockOptionKey(o.label);
+    if (!key || seen.has(key)) return false;
+    seen.add(key);
+    if (typeof o.stock !== "number" || !Number.isFinite(o.stock)) return false;
+  }
+  return true;
+}
+function normalizeOptionStock(products) {
+  (products || []).forEach(function (p) {
+    if (!isOptionCounted(p)) return;
+    let total = 0;
+    p.variants.options.forEach(function (o) {
+      o.stock = Math.max(0, Math.floor(o.stock));
+      if (o.stock === 0 && !o.soldOut) {
+        o.soldOut = true;
+        o.countSoldOut = true;
+      }
+      if (!o.soldOut) total += o.stock;
+    });
+    p.stock = total;
+    p.stockByOption = true;
+  });
+  return products;
+}
+/* The count behind the quantity cap and the "Only N left" line a page is
+   built with: the size it pre-selects (the first one on sale) when sizes are
+   counted separately, else the product's own. main.js re-reads it when the
+   shopper picks another size. */
+function selectedStock(p) {
+  if (p && p.stockByOption === true) {
+    const open = p.variants.options.find(function (o) {
+      return o && !o.soldOut;
+    });
+    return open ? open.stock : 0;
+  }
+  return p ? p.stock : undefined;
+}
+
 function loadCatalog() {
   const productFiles = listProductFiles();
   const catalogConfigPath = path.join(ROOT, "assets/data/catalog-config.json");
@@ -2472,6 +2542,7 @@ function umamiPreconnectHtml() {
 function buildSiteData() {
   PRODUCTS_BY_ID = {};
   const CATALOG = loadCatalog();
+  normalizeOptionStock(CATALOG.products);
   const PRODUCTS = CATALOG.products;
   const BUNDLES = CATALOG.bundles || [];
   const FAQ = CATALOG.faq || [];
@@ -5703,8 +5774,13 @@ function buildSiteData() {
    `User-agent: *`. Every named crawler block therefore carries the same
    Allow + Disallow lines so Bingbot and AI crawlers stay off /admin/,
    /cms-auth/, and /*?lang= duplicates too. */
+  // The two /api/ feeds llms.txt and .well-known/ucp send agents to are
+  // allowed by name (RFC 9309: the longest matching rule wins), so a crawler
+  // that obeys this file can still read what the site advertises to it.
   const ROBOTS_RULES =
     "Allow: /\n" +
+    "Allow: /api/catalog.json\n" +
+    "Allow: /api/merchant-feed.xml\n" +
     "Disallow: /admin/\n" +
     "Disallow: /cms-auth/\n" +
     "Disallow: /api/\n" +
@@ -6027,7 +6103,11 @@ function buildSiteData() {
       "- **Description**: " + (p.description || p.blurb || "").replace(/\s+/g, " ").trim()
     );
     lines.push("- **Product page**: " + DOMAIN + "/products/" + p.id + ".html");
-    if (p.etsyUrl) lines.push("- **Also on Etsy**: " + p.etsyUrl);
+    // Only a real listing is "also on Etsy". Site-only products carry the shop
+    // page as their etsyUrl, and saying they are on Etsy would be untrue.
+    if (/\/listing\/\d+/.test(String(p.etsyUrl || ""))) {
+      lines.push("- **Also on Etsy**: " + p.etsyUrl);
+    }
     return lines.join("\n");
   }).join("\n\n");
 
@@ -7480,8 +7560,8 @@ function renderStickyBarHtml(product, categoryLabel, imageManifest) {
   }
 
   const maxQtyAttr =
-    typeof p.stock === "number" && p.stock > 0
-      ? ' data-item-max-quantity="' + Math.min(p.stock, 10) + '"'
+    typeof selectedStock(p) === "number" && selectedStock(p) > 0
+      ? ' data-item-max-quantity="' + Math.min(selectedStock(p), 10) + '"'
       : "";
 
   let variantWrapHtml = "";
@@ -7801,8 +7881,8 @@ function addToCartAttrs(p, categoryLabel) {
       '"';
   }
   const maxQty =
-    typeof p.stock === "number" && p.stock > 0
-      ? ' data-item-max-quantity="' + Math.min(p.stock, 10) + '"'
+    typeof selectedStock(p) === "number" && selectedStock(p) > 0
+      ? ' data-item-max-quantity="' + Math.min(selectedStock(p), 10) + '"'
       : "";
   return (
     ' data-item-id="' +
@@ -8027,7 +8107,9 @@ function renderPdpPurchaseHtml(p, categoryLabel) {
     '          <div class="pdp-qty" role="group" aria-label="Quantity">\n' +
     '            <button type="button" class="pdp-qty-btn" data-qty-step="-1" aria-label="Decrease quantity">&minus;</button>\n' +
     '            <input type="number" class="pdp-qty-input" id="pdpQty" name="quantity" inputmode="numeric" min="1" max="' +
-    (typeof p.stock === "number" && p.stock > 0 ? Math.min(p.stock, 10) : 10) +
+    (typeof selectedStock(p) === "number" && selectedStock(p) > 0
+      ? Math.min(selectedStock(p), 10)
+      : 10) +
     '" value="1" aria-label="Quantity">\n' +
     '            <button type="button" class="pdp-qty-btn" data-qty-step="1" aria-label="Increase quantity">+</button>\n' +
     "          </div>\n" +
@@ -8940,9 +9022,11 @@ function renderProductPdpHtml(
     ? '        <span class="stock-badge coming-soon">Coming Soon</span>\n'
     : isSoldOut(product)
       ? '        <span class="stock-badge sold-out">Sold Out</span>\n'
-      : typeof product.stock === "number" && product.stock > 0 && product.stock <= 5
+      : typeof selectedStock(product) === "number" &&
+          selectedStock(product) > 0 &&
+          selectedStock(product) <= 5
         ? '        <span class="stock-badge low-stock">Only ' +
-          product.stock +
+          selectedStock(product) +
           " left in this batch</span>\n"
         : "";
 
@@ -9459,8 +9543,8 @@ function renderJournalFeaturedCardHtml(product, categoryLabel, manifest) {
     displayPrice += Number(openOpts[0].priceDelta) || 0;
   }
   const maxQtyAttr =
-    typeof product.stock === "number" && product.stock > 0
-      ? ' data-item-max-quantity="' + Math.min(product.stock, 10) + '"'
+    typeof selectedStock(product) === "number" && selectedStock(product) > 0
+      ? ' data-item-max-quantity="' + Math.min(selectedStock(product), 10) + '"'
       : "";
   const actionControl = isGiftCard
     ? '<a class="btn btn-sm btn-primary" href="/shop.html#gift-cards">Configure Card</a>'
@@ -10163,6 +10247,10 @@ function generateMerchantFeed(products, categoryLabelMap, domainUrl, shopConfig)
 
 if (typeof module !== "undefined" && module.exports) {
   module.exports = {
+    isOptionCounted,
+    normalizeOptionStock,
+    selectedStock,
+    stockOptionKey,
     assertBundlePricesSane,
     formatMoney: formatMoney,
     mergeWorkshopsIntoUpcoming: mergeWorkshopsIntoUpcoming,

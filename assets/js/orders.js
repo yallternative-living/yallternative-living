@@ -749,76 +749,89 @@
         return;
       }
       if (submitBtn) submitBtn.disabled = true;
-      var tsToken =
-        window.YL_TELEMETRY && typeof window.YL_TELEMETRY.getTurnstileToken === "function"
-          ? window.YL_TELEMETRY.getTurnstileToken(form)
-          : "";
-      if (!tsToken && typeof form.querySelector === "function") {
-        var tsField = form.querySelector('input[name="cf-turnstile-response"]');
-        if (tsField && typeof tsField.value === "string") tsToken = tsField.value.trim();
-      }
+      /* Wait for the Turnstile token rather than reading whatever exists at
+         this instant: the widget only loads on the first focus in the form,
+         so a quick or autofilled submit went out with none and the Worker
+         answered 403 (2026-12 audit). */
+      var telemetry = window.YL_TELEMETRY;
+      var tokenReady =
+        telemetry && typeof telemetry.waitForTurnstileToken === "function"
+          ? telemetry.waitForTurnstileToken(form)
+          : Promise.resolve(
+              telemetry && typeof telemetry.getTurnstileToken === "function"
+                ? telemetry.getTurnstileToken(form)
+                : ""
+            );
       var resetTs = function () {
         if (window.YL_TELEMETRY && typeof window.YL_TELEMETRY.resetTurnstile === "function") {
           window.YL_TELEMETRY.resetTurnstile(form);
         }
       };
-      requestLink(email, tsToken).then(
-        function (res) {
-          resetTs();
-          if (submitBtn) submitBtn.disabled = false;
-          if (res.status === 200) {
-            /* One confirmation for every address: the copy comes from the
+      tokenReady
+        .then(function (tsToken) {
+          if (!tsToken && typeof form.querySelector === "function") {
+            var tsField = form.querySelector('input[name="cf-turnstile-response"]');
+            if (tsField && typeof tsField.value === "string") tsToken = tsField.value.trim();
+          }
+          return requestLink(email, tsToken);
+        })
+        .then(
+          function (res) {
+            resetTs();
+            if (submitBtn) submitBtn.disabled = false;
+            if (res.status === 200) {
+              /* One confirmation for every address: the copy comes from the
                page (and so from /admin), not from the Worker. */
-            form.hidden = true;
-            if (confirmEl) {
-              confirmEl.hidden = false;
-              // Move focus to the confirmation so a screen reader announces it.
-              confirmEl.setAttribute("tabindex", "-1");
-              if (typeof confirmEl.focus === "function") confirmEl.focus();
+              form.hidden = true;
+              if (confirmEl) {
+                confirmEl.hidden = false;
+                // Move focus to the confirmation so a screen reader announces it.
+                confirmEl.setAttribute("tabindex", "-1");
+                if (typeof confirmEl.focus === "function") confirmEl.focus();
+              }
+              var tryWrap = document.getElementById("ordersTryAnotherWrap");
+              if (tryWrap) tryWrap.hidden = false;
+              return;
             }
-            var tryWrap = document.getElementById("ordersTryAnotherWrap");
-            if (tryWrap) tryWrap.hidden = false;
-            return;
+            if (errorEl) {
+              errorEl.textContent =
+                res.status === 429
+                  ? tr(
+                      "orders.rateLimited",
+                      null,
+                      "Too many requests. Please try again in ten minutes."
+                    )
+                  : res.status === 404
+                    ? tr("orders.off", null, "Order history is switched off right now.")
+                    : res.status === 403 && res.data && res.data.error
+                      ? String(res.data.error)
+                      : res.status === 400 && res.data && res.data.error
+                        ? tr(
+                            "orders.badEmail",
+                            null,
+                            "Please enter the email address you ordered with."
+                          )
+                        : tr(
+                            "orders.unavailable",
+                            null,
+                            "We couldn't send a link just now. Please try again in a minute."
+                          );
+              errorEl.hidden = false;
+            }
+          },
+          function () {
+            resetTs();
+            if (submitBtn) submitBtn.disabled = false;
+            if (errorEl) {
+              errorEl.textContent = tr(
+                "orders.unavailable",
+                null,
+                "We couldn't send a link just now. Please try again in a minute."
+              );
+              errorEl.hidden = false;
+            }
           }
-          if (errorEl) {
-            errorEl.textContent =
-              res.status === 429
-                ? tr(
-                    "orders.rateLimited",
-                    null,
-                    "Too many requests. Please try again in ten minutes."
-                  )
-                : res.status === 404
-                  ? tr("orders.off", null, "Order history is switched off right now.")
-                  : res.status === 403 && res.data && res.data.error
-                    ? String(res.data.error)
-                    : res.status === 400 && res.data && res.data.error
-                      ? tr(
-                          "orders.badEmail",
-                          null,
-                          "Please enter the email address you ordered with."
-                        )
-                      : tr(
-                          "orders.unavailable",
-                          null,
-                          "We couldn't send a link just now. Please try again in a minute."
-                        );
-            errorEl.hidden = false;
-          }
-        },
-        function () {
-          resetTs();
-          if (submitBtn) submitBtn.disabled = false;
-          if (errorEl) {
-            errorEl.textContent = tr(
-              "orders.unavailable",
-              null,
-              "We couldn't send a link just now. Please try again in a minute."
-            );
-            errorEl.hidden = false;
-          }
-        }
-      );
+        );
     });
 
     var tryAnotherBtn = document.getElementById("ordersTryAnotherBtn");

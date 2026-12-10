@@ -44,6 +44,7 @@ import { giftNoteLink, giftNotesOf } from "./gift-note.js";
 import { STRIPE_API_BASE, STRIPE_API_VERSION } from "./stripe.js";
 import { claimDaily, getJobState, nyClock, setJobState } from "../state/job-state.js";
 import { loadSiteSettings } from "../state/site-data.js";
+import { fetchSiteFile } from "../state/site-fetch.js";
 
 /** `site.automations.orderDigestHour` when the CMS field is empty. */
 export const DEFAULT_DIGEST_HOUR = 7;
@@ -76,7 +77,7 @@ async function fetchSiteJson(env, ctx, pathname) {
   const cacheKey = typeof Request === "function" ? new Request(url) : url;
   let res = cache ? await cache.match(cacheKey) : null;
   if (!res) {
-    res = await fetch(url, { cf: { cacheTtl: 300, cacheEverything: true } });
+    res = await fetchSiteFile(url);
     if (res && res.ok && ctx && cache) {
       const toCache = new Response(res.clone().body, res);
       toCache.headers.set("Cache-Control", "max-age=300");

@@ -21,6 +21,12 @@
      name it any more. */
   var GIFT_CARD_BALANCE_URL = "/api/gift-card-balance";
   var GIFT_CARD_THROTTLED = "Too many attempts, try again in a minute.";
+  /* The balance service is down or unreachable. Never a verdict on the card:
+     a 503 used to read "Gift card code not found or exhausted." and a dropped
+     connection printed the browser's own "Failed to fetch" (2026-12 audit),
+     which tells someone holding a perfectly good card that it is worthless. */
+  var GIFT_CARD_UNAVAILABLE =
+    "Gift cards can't be checked right now. Your card is fine; try again in a moment.";
   /* The Worker's own words when a concurrent spend beat this session to the
      card. Only a fallback: it sends this text with the 409. */
   var GIFT_CARD_CONFLICT = "That gift card balance changed; please re-apply it.";
@@ -485,8 +491,184 @@
    * @param {!Object} item The item to add.
    * @return {!Array<!Object>} New items array containing the merged item.
    */
+  /* Stock is counted per PRODUCT; a line is a product AND a size or scent.
+     Capping each line on its own let a shopper put 4 of the 4 oz and 4 of
+     the 8 oz in the cart for a butter with 4 on the shelf: the drawer quoted
+     8, the Worker (which allocates per product across the whole cart) sold
+     4, and the total at Stripe was not the one in the drawer (2026-12 audit).
+     `roomFor` is what THIS line may hold once the product's other lines are
+     counted: null for no cap, and 0 means the shelf is already spoken for.
+     A gift card's cap of 1 is per recipient, not per shelf, and a custom
+     box is keyed on its contents, so neither is shared across lines. */
+  function sharesStockAcrossLines(item) {
+    return !!item && item.id !== GIFT_CARD_ID && item.id !== "custom-box";
+  }
+
+  /* SIZES COUNTED SEPARATELY. When every option of a product carries its own
+     `stock`, each size is its own shelf: the tee's L and 1X no longer share
+     one number. The rule is workers/state/stock-units.js's (read its header)
+     and scripts/stock-units.test.js holds this copy to it. Such a line gets
+     a `stockKey` naming its size and takes the size's count as its cap, so
+     two sizes of one tee stop sharing a cap while two lines of the SAME size
+     (there are none today, but a key is cheaper than a promise) still do. A
+     line with no stockKey shares by product id, exactly as before. */
+  function stockOptionKey(label) {
+    return String(label === null || label === undefined ? "" : label)
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, "-")
+      .replace(/^-+|-+$/g, "");
+  }
+
+  function optionCounted(product) {
+    var options = product && product.variants && product.variants.options;
+    if (!Array.isArray(options) || !options.length) return false;
+    var seen = {};
+    for (var i = 0; i < options.length; i++) {
+      var o = options[i];
+      if (!o || typeof o.label !== "string") return false;
+      var key = stockOptionKey(o.label);
+      if (!key || seen[key]) return false;
+      seen[key] = true;
+      if (typeof o.stock !== "number" || !isFinite(o.stock)) return false;
+    }
+    return true;
+  }
+
+  function catalogEntry(id) {
+    var data = getCatalog();
+    var list = data && Array.isArray(data.products) ? data.products : [];
+    for (var i = 0; i < list.length; i++) {
+      if (list[i] && list[i].id === id) return list[i];
+    }
+    return null;
+  }
+
+  /* Points a line at the size it draws from: sets `stockKey` and replaces
+     `maxQty` with that size's own count. Leaves every other line (a product
+     counted as a whole, a gift set, a gift card, a box) exactly as it came. */
+  function applyOptionStock(item, product) {
+    if (!sharesStockAcrossLines(item)) return item;
+    var p = product || catalogEntry(item.id);
+    if (!optionCounted(p)) {
+      if (item.stockKey) delete item.stockKey;
+      return item;
+    }
+    var wanted = stockOptionKey(item.variantLabel);
+    var opt = null;
+    for (var i = 0; i < p.variants.options.length; i++) {
+      if (stockOptionKey(p.variants.options[i].label) === wanted) opt = p.variants.options[i];
+    }
+    if (!opt) {
+      if (item.stockKey) delete item.stockKey;
+      return item;
+    }
+    item.stockKey = item.id + "::" + wanted;
+    item.maxQty = opt.stock > 0 ? Math.floor(opt.stock) : null;
+    return item;
+  }
+
+  function stockKeyOf(item) {
+    return (item && item.stockKey) || (item && item.id);
+  }
+
+  /* GIFT SETS AND BOXES draw on their members' shelves: one unit of each
+     member per set, from the size the set names or, failing that, the size
+     the member's own page pre-selects -- workers/checkout.js allocateStock
+     and stock-units.js unitFor, mirrored. They used to carry no cap at all,
+     so the drawer quoted 13 sets of a kit whose shea butter had 4 on the
+     shelf while the Worker quietly sold 4 (2026-12 audit). Returns
+     [{key, stock, per}] for a set or box line, null for any other line. */
+  function compositeMembers(item) {
+    if (!item || item.id === GIFT_CARD_ID) return null;
+    var ids = null;
+    if (item.id === "custom-box") {
+      ids = Array.isArray(item.boxProductIds) ? item.boxProductIds : [];
+    } else if (!catalogEntry(item.id)) {
+      var bundle = catalogBundle(item.id);
+      if (bundle && Array.isArray(bundle.productIds)) ids = bundle.productIds;
+    }
+    if (!ids) return null;
+    var picked =
+      item.bundleVariants && typeof item.bundleVariants === "object" ? item.bundleVariants : {};
+    var byKey = {};
+    var out = [];
+    ids.forEach(function (rawId) {
+      var p = catalogEntry(String(rawId));
+      if (!p) return;
+      var key = null;
+      var stock = null;
+      if (optionCounted(p)) {
+        var opts = p.variants.options;
+        var want = stockOptionKey(picked[p.id]);
+        var opt = null;
+        for (var i = 0; i < opts.length; i++) {
+          if (want && stockOptionKey(opts[i].label) === want) opt = opts[i];
+        }
+        if (!opt) {
+          var open = opts.filter(function (o) {
+            return !o.soldOut;
+          });
+          var flat = function (o) {
+            return !o.priceDelta;
+          };
+          opt = open.filter(flat)[0] || open[0] || opts.filter(flat)[0] || opts[0];
+        }
+        key = p.id + "::" + stockOptionKey(opt.label);
+        stock = Math.max(0, Math.floor(opt.stock));
+      } else if (typeof p.stock === "number" && isFinite(p.stock)) {
+        key = p.id;
+        stock = Math.max(0, Math.floor(p.stock));
+      }
+      if (key === null) return;
+      if (byKey[key]) {
+        byKey[key].per += 1;
+      } else {
+        byKey[key] = { key: key, stock: stock, per: 1 };
+        out.push(byKey[key]);
+      }
+    });
+    return out;
+  }
+
+  /* Units of shelf `shelf` the lines of `list` hold, leaving out line `skip`. */
+  function unitsOnShelf(list, shelf, skip) {
+    var units = 0;
+    for (var i = 0; i < list.length; i++) {
+      var line = list[i];
+      if (!line || lineKey(line) === skip) continue;
+      var qty = parseInt(line.qty, 10) || 0;
+      var members = compositeMembers(line);
+      if (members) {
+        for (var m = 0; m < members.length; m++) {
+          if (members[m].key === shelf) units += qty * members[m].per;
+        }
+      } else if (sharesStockAcrossLines(line) && stockKeyOf(line) === shelf) {
+        units += qty;
+      }
+    }
+    return units;
+  }
+
+  function roomFor(list, item, cap) {
+    var key = lineKey(item);
+    var members = compositeMembers(item);
+    if (members) {
+      var room = null;
+      for (var m = 0; m < members.length; m++) {
+        var left = members[m].stock - unitsOnShelf(list, members[m].key, key);
+        var sets = Math.max(0, Math.floor(left / members[m].per));
+        room = room === null ? sets : Math.min(room, sets);
+      }
+      return room;
+    }
+    if (!(cap > 0)) return null;
+    if (!sharesStockAcrossLines(item)) return cap;
+    return Math.max(0, cap - unitsOnShelf(list, stockKeyOf(item), key));
+  }
+
   function addToList(items, item) {
     var list = items.slice();
+    applyOptionStock(item);
     var key = lineKey(item);
     var found = null;
     for (var i = 0; i < list.length; i++) {
@@ -495,13 +677,17 @@
         break;
       }
     }
+    var room = roomFor(list, item, item.maxQty || (found && found.maxQty));
     if (found) {
-      found.qty = clampQty(found.qty + item.qty, item.maxQty || found.maxQty);
+      // room 0: the product's other lines already hold every unit, so this
+      // line keeps what it has rather than growing.
+      if (room !== 0) found.qty = clampQty(found.qty + item.qty, room);
       // A later add can supply a fresher maxQty (e.g. stock was updated
       // between page loads); keep whichever is present.
       if (item.maxQty) found.maxQty = item.maxQty;
-    } else {
-      item.qty = clampQty(item.qty, item.maxQty);
+      if (item.stockKey) found.stockKey = item.stockKey;
+    } else if (room !== 0) {
+      item.qty = clampQty(item.qty, room);
       list.push(item);
     }
     return list;
@@ -875,26 +1061,36 @@
       method: "POST",
       headers: { "Content-Type": "application/json", Accept: "application/json" },
       body: JSON.stringify({ code: clean })
-    }).then(function (res) {
-      if (!res.ok) {
-        return readJsonSafely(res).then(function (data) {
-          /* 429 is the endpoint's rate limiter, not a verdict on the code.
-             Repeating "not found" here would send the shopper hunting for a
-             second card they do not have, and hammering a throttle that only
-             clears with silence. */
-          if (res.status === 429) throw new Error(GIFT_CARD_THROTTLED);
-          throw new Error((data && data.error) || "Gift card code not found or exhausted.");
-        });
-      }
-      return readJsonSafely(res).then(function (data) {
-        if (!data || typeof data !== "object") {
-          throw new Error("Gift card code not found or exhausted.");
+    }).then(
+      function (res) {
+        if (!res.ok) {
+          return readJsonSafely(res).then(function (data) {
+            /* 429 is the endpoint's rate limiter, not a verdict on the code.
+               Repeating "not found" here would send the shopper hunting for a
+               second card they do not have, and hammering a throttle that only
+               clears with silence. */
+            if (res.status === 429) throw new Error(GIFT_CARD_THROTTLED);
+            /* Only a 4xx is the service's verdict on the code. */
+            if (res.status >= 500) throw new Error(GIFT_CARD_UNAVAILABLE);
+            throw new Error((data && data.error) || "Gift card code not found or exhausted.");
+          });
         }
-        /* Display the canonical form even if the endpoint echoes a bare one. */
-        data.code = normalizeGiftCardCode(data.code) || clean;
-        return data;
-      });
-    });
+        return readJsonSafely(res).then(function (data) {
+          /* A 2xx that is not the balance JSON is a proxy or error page
+             standing in for the service, not an answer about the card. */
+          if (!data || typeof data !== "object") {
+            throw new Error(GIFT_CARD_UNAVAILABLE);
+          }
+          /* Display the canonical form even if the endpoint echoes a bare one. */
+          data.code = normalizeGiftCardCode(data.code) || clean;
+          return data;
+        });
+      },
+      function () {
+        /* fetch itself rejected: offline, DNS, a dropped connection. */
+        throw new Error(GIFT_CARD_UNAVAILABLE);
+      }
+    );
   }
 
   /* A failing endpoint answers with an HTML error page or an empty body at
@@ -1538,6 +1734,9 @@
       physicalSubtotal: physicalSubtotal,
       totalCount: totalCount,
       addToList: addToList,
+      optionCounted: optionCounted,
+      stockOptionKey: stockOptionKey,
+      applyOptionStock: applyOptionStock,
       toCheckoutPayload: toCheckoutPayload,
       getStripePublishableKey: getStripePublishableKey,
       buildBuyNowPayload: buildBuyNowPayload,
@@ -1945,9 +2144,20 @@
             liveOpt && typeof liveOpt.priceDelta === "number" ? liveOpt.priceDelta : 0;
         }
         it.maxQty = typeof live.stock === "number" && live.stock > 0 ? live.stock : null;
+        // ...or the chosen size's own count, where sizes are counted apart.
+        applyOptionStock(it, live);
       }
       it.price = price;
       it.qty = clampQty(it.qty, it.maxQty);
+      /* ...and across the product's other lines already kept: a stored cart
+         holding more sizes than the shelf has is trimmed in cart order, the
+         same order the Worker allocates in. */
+      var room = roomFor(kept, it, it.maxQty);
+      if (room === 0) {
+        dropped += 1;
+        return;
+      }
+      if (room !== null && it.qty > room) it.qty = room;
       kept.push(it);
     });
     return { items: kept, dropped: dropped };
@@ -2760,7 +2970,7 @@
           '<button type="button" data-cart-action="inc" data-key="' +
           escapeAttr(key) +
           '" aria-label="Increase quantity"' +
-          (it.maxQty && it.qty >= it.maxQty ? " disabled" : "") +
+          (atLineCap(it) ? " disabled" : "") +
           ">+</button>" +
           "</div>" +
           '<div class="yl-cart-price-block">' +
@@ -2907,9 +3117,15 @@
            from state.pickupMarket, so defaulting afterwards rendered a list with
            nothing selected while state claimed a market. */
         if (!state.pickupMarket) {
-          state.pickupMarket = upcomingEvts[0]
-            ? pickupLabelFor(upcomingEvts[0])
-            : FALLBACK_PICKUP_LABEL;
+          /* Default to the first open market, not a ticketed workshop: a
+             private, ticket-only evening was the pre-selected pickup spot
+             for anyone who just ticked the box (2026-12 audit). A workshop
+             is still on the list for a ticket holder to pick. */
+          var openMarket =
+            upcomingEvts.filter(function (evt) {
+              return evt && !evt.ticketUrl && typeof evt.price !== "number";
+            })[0] || upcomingEvts[0];
+          state.pickupMarket = openMarket ? pickupLabelFor(openMarket) : FALLBACK_PICKUP_LABEL;
         }
 
         var optionsHTML = upcomingEvts
@@ -3093,6 +3309,14 @@
     if (state.appliedGiftCard && state.appliedGiftCard.balance && !buyingGC) {
       gcDiscount =
         Math.round(Math.min(sub, Number(state.appliedGiftCard.balance) || 0) * 100) / 100;
+      /* Stripe will not take a payment of more than nothing and less than
+         50 cents, so the Worker (workers/checkout.js STRIPE_MIN_CHARGE_CENTS)
+         leaves exactly 50 cents due and the difference on the card. Same
+         arithmetic here, in cents, so the drawer shows what checkout charges. */
+      var dueAfterCardCents = Math.round((sub + shippingCost - gcDiscount) * 100);
+      if (dueAfterCardCents > 0 && dueAfterCardCents < 50) {
+        gcDiscount = Math.max(0, Math.round((sub + shippingCost) * 100) - 50) / 100;
+      }
     }
     /* A promo code counts only while no gift card is applied: Stripe takes
        ONE discount per session and the card holds it (workers/checkout.js).
@@ -3595,11 +3819,26 @@
       item.giftMessage = d.itemCustom4Value || "";
       item.maxQty = 1; // 1 card per line item ensures recipient isolation
     }
+    item.requestedQty = item.qty;
+    applyOptionStock(item);
+    var unitsBefore = unitsOf(state.items, item);
     state.items = addToList(state.items, item);
+    var stored = state.items;
+    stored.forEach(function (it) {
+      delete it.requestedQty;
+    });
     save();
     render();
     openDrawer();
-    announceAdded(item.name);
+    if (!noteStockCap(item, unitsBefore)) announceAdded(item.name);
+    delete item.requestedQty;
+  }
+
+  /* True when "+" can add nothing: the product's stock, counted across all
+     of its lines, is in the cart. */
+  function atLineCap(it) {
+    var room = roomFor(state.items, it, it.maxQty);
+    return room !== null && it.qty >= room;
   }
 
   function changeQty(key, delta) {
@@ -3610,7 +3849,10 @@
           removeLine(key);
           return;
         }
-        state.items[i].qty = clampQty(next, state.items[i].maxQty);
+        var room = roomFor(state.items, state.items[i], state.items[i].maxQty);
+        // room 0 with a line already in the cart (stock dropped since it was
+        // added): the line may shrink but never grow.
+        state.items[i].qty = room === 0 ? Math.min(state.items[i].qty, next) : clampQty(next, room);
         break;
       }
     }
@@ -4167,6 +4409,32 @@
      window.YL_T fills it in for whatever language is active right now, and
      falls back to plain English concatenation when translator.js has not
      loaded (this file's own unit tests run without a DOM at all). */
+  /* Says so when an add was cut short by the shelf (see roomFor): without
+     it the drawer opens on an unchanged quantity and a screen reader hears
+     "added to cart". Returns true when it spoke. */
+  function noteStockCap(item, unitsBefore) {
+    if (!sharesStockAcrossLines(item) || !(item.maxQty > 0)) return false;
+    var asked = item.requestedQty || 1;
+    if (unitsOf(state.items, item) - unitsBefore >= asked) return false;
+    if (unitsOf(state.items, item) < item.maxQty) return false;
+    var what = item.name || "this";
+    if (item.stockKey && item.variantLabel) what += " (" + item.variantLabel + ")";
+    var text = "Only " + item.maxQty + " of " + what + " left, and they're in your cart.";
+    state.storageNotice = text;
+    render();
+    announce(text);
+    return true;
+  }
+
+  /* Units in the cart drawing on the same shelf as `item`: the product's, or
+     the one size's where sizes are counted apart (stockKeyOf). */
+  function unitsOf(list, item) {
+    var shelf = stockKeyOf(item);
+    return list.reduce(function (sum, it) {
+      return it && stockKeyOf(it) === shelf ? sum + (parseInt(it.qty, 10) || 0) : sum;
+    }, 0);
+  }
+
   function announceAdded(name) {
     var label = name || "Item";
     var text =
@@ -4227,11 +4495,22 @@
     };
     var addBundleChoices = normalizeBundleVariants(item.bundleVariants);
     if (addBundleChoices) line.bundleVariants = addBundleChoices;
+    var askedQty = line.qty;
+    applyOptionStock(line);
+    var unitsBefore = unitsOf(state.items, line);
     state.items = addToList(state.items, line);
     save();
     render();
     openDrawer();
-    announceAdded(item.name);
+    var capCheck = {
+      id: line.id,
+      name: line.name,
+      maxQty: line.maxQty,
+      requestedQty: askedQty,
+      stockKey: line.stockKey,
+      variantLabel: line.variantLabel
+    };
+    if (!noteStockCap(capCheck, unitsBefore)) announceAdded(item.name);
   }
 
   function addItems(itemsArray) {

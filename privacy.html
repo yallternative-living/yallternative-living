@@ -226,7 +226,7 @@
             <li>Your &ldquo;Saved For Later&rdquo; wishlist, meaning anything you heart on the shop page.</li>
             <li>Your cart: which goods, which sizes, how many, any gift-order toggle or gift message, any local market pickup selection, and any gift card recipient email you've typed.</li>
             <li>Recently viewed items, so the carousel at the bottom of the shop can show you where you've been (the last eight, by product ID).</li>
-            <li>Any gift card code you've applied to your cart (or promo code), your recent order confirmation session ID on the thank-you page, and any local Alt-Points display value.</li>
+            <li>Any gift card code you've applied to your cart (or promo code), and your recent order confirmation session ID on the thank-you page.</li>
             <li>Your language choice, if you use the translation tool (stored locally in <code>localStorage['yl-lang']</code>, zero cookies).</li>
           </ul>
           <p>None of that is sent anywhere while you're browsing. The cart is the one to know about: it stays on your device right up until you click Checkout, at which point its contents go to our checkout service so it can build your payment page. Clear your browser data, or switch devices or browsers, and all of it resets, because it was never anywhere but your own machine to begin with.</p>
@@ -240,7 +240,7 @@
             <li>Contact form (on the Contact page): your name, email address and message. Sent through our own service on <a href="https://www.cloudflare.com/privacypolicy/" target="_blank" rel="noopener noreferrer">Cloudflare Workers<span class="sr-only"> (opens in new tab)</span></a> and delivered to our inbox (with a short confirmation note back to you) through <a href="https://resend.com/legal/privacy-policy" target="_blank" rel="noopener noreferrer">Resend<span class="sr-only"> (opens in new tab)</span></a>. Nothing is stored in a database once the email is sent.</li>
             <li>Review form (at the bottom of the Shop page, on the Reviews page, and on every product page): your name or handle, an optional email address, which product (or the whole shop), a star rating and your review. Delivered the same way through Cloudflare Workers and Resend. We read them by hand and publish approved ones; the email address is never published.</li>
             <li>Restock &amp; launch alerts (the &ldquo;Notify me when it's back&rdquo; box in the shop): your email address and which item you asked about. That goes to our small service on <a href="https://www.cloudflare.com/privacypolicy/" target="_blank" rel="noopener noreferrer">Cloudflare Workers<span class="sr-only"> (opens in new tab)</span></a>, which notifies us through <a href="https://resend.com/legal/privacy-policy" target="_blank" rel="noopener noreferrer">Resend<span class="sr-only"> (opens in new tab)</span></a> and stores your request in our Cloudflare database just so we can email you once when that product is back in stock (with a one-click unsubscribe link).</li>
-            <li>Market-date reminders (the &ldquo;Email me the next market date&rdquo; box on the Events page): your email address, and nothing else. It is stored by that same small service on Cloudflare Workers, which uses it for exactly one thing: one email the day before each market we're at, sent through Resend. Every one of those emails has an unsubscribe link in it, and unsubscribing from any email we send stops these too.</li>
+            <li>Market-date reminders, if you signed up for them: your email address, and nothing else. It is stored by that same small service on Cloudflare Workers, which uses it for exactly one thing: one email the day before each market we're at, sent through Resend. Every one of those emails has an unsubscribe link in it, and unsubscribing from any email we send stops these too.</li>
             <li>Order lookup (&ldquo;Track Order Status&rdquo; in the shop and on the Order Status page): your order reference and the email you used at checkout. Our Cloudflare service checks them against Stripe and shows you your order's status; it stores neither.</li>
             <li>Passwordless order history (the <a href="/orders.html">Your Orders</a> page): your email address. Our Cloudflare service emails you a one-time sign-in link through Resend and records the used token ID (never a password) so the link works once.</li>
             <li>Gift card balance check (in the shop): the gift card code you type. Looked up by the same Cloudflare service, which holds gift card codes, recipient email addresses, and balances.</li>
@@ -342,7 +342,7 @@
 
         <div class="reveal">
           <h2>Changes To This Policy</h2>
-          <p>If how this site handles data ever changes (a new tool, a new feature, actual analytics down the line), we'll update this page to keep it accurate rather than let it go stale.</p>
+          <p>If how this site handles data ever changes (a new tool or a new feature), we'll update this page to keep it accurate rather than let it go stale.</p>
           <p class="policy-updated">Last updated: <!--YL:privacy.lastUpdated-->November 27, 2026<!--/YL:privacy.lastUpdated--></p>
         </div>
 

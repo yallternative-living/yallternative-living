@@ -7,20 +7,6 @@
 window.YL_EVENTS = {
   "upcoming": [
     {
-      "id": "uncommon-holiday-market-2026-12-05",
-      "date": "2026-12-05",
-      "endDate": "2026-12-06",
-      "dateLabel": "December 5–6, 2026 · Sat & Sun, 10am–4pm",
-      "name": "Uncommon Holiday Market",
-      "type": "Holiday Market",
-      "location": "Asheville, NC",
-      "zip": "28801",
-      "venue": "Haywood Park Hotel",
-      "address": "46 Haywood St",
-      "emoji": "🎄",
-      "note": "Two-day indoor holiday market in downtown Asheville with handmade self-care, magical goodies, and unique gifts. Come find our table."
-    },
-    {
       "id": "yuletide-gathering-workshop-2026-12-11",
       "name": "Sip, Sparkle & Create: A Yuletide Gathering",
       "date": "2026-12-11",
@@ -71,6 +57,20 @@ window.YL_EVENTS = {
     }
   ],
   "past": [
+    {
+      "id": "uncommon-holiday-market-2026-12-05",
+      "date": "2026-12-05",
+      "endDate": "2026-12-06",
+      "dateLabel": "December 5–6, 2026 · Sat & Sun, 10am–4pm",
+      "name": "Uncommon Holiday Market",
+      "type": "Holiday Market",
+      "location": "Asheville, NC",
+      "venue": "Haywood Park Hotel",
+      "address": "46 Haywood St",
+      "zip": "28801",
+      "emoji": "🎄",
+      "note": "Two-day indoor holiday market in downtown Asheville with handmade self-care, magical goodies, and unique gifts. Come find our table."
+    },
     {
       "id": "greenville-punk-flea-market-2026-11-27",
       "date": "2026-11-27",

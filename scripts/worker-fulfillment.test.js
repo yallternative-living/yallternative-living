@@ -1698,6 +1698,134 @@ async function main() {
     globalThis.fetch = savedFetch;
   }
 
+  // ---------------------------------------------------------------------------
+  // 15. Sizes counted separately: one row per size, set by its own id
+  // ---------------------------------------------------------------------------
+  console.log("--- 15. Live Inventory lists and sets a count per size ---");
+  const { handleFulfillmentInventorySet } = await import("../workers/routes/fulfillment.js");
+  const sizedDb = makeFullD1(new DatabaseSync(":memory:"));
+  await applyMigrations(sizedDb);
+  const { resetInventoryMemo } = await import("../workers/state/inventory.js");
+  resetInventoryMemo();
+  await addRestockSignup(sizedDb, { productId: "sized-tee", email: "waiting@example.com" });
+  const sizedCatalog = {
+    products: [
+      {
+        id: "sized-tee",
+        name: "Sized Tee",
+        stock: 99,
+        variants: {
+          name: "Size",
+          options: [
+            { label: "S", priceDelta: 0, stock: 1 },
+            { label: "L", priceDelta: 0, stock: 3 }
+          ]
+        }
+      },
+      { id: "plain-salve", name: "Plain Salve", stock: 6 }
+    ]
+  };
+  globalThis.fetch = async (url) => {
+    const u = String(url);
+    if (u.includes("/assets/data/products.json")) {
+      return new Response(JSON.stringify(sizedCatalog), {
+        status: 200,
+        headers: { "Content-Type": "application/json" }
+      });
+    }
+    return invMockFetch(url);
+  };
+  const sizedEnv = { STATE_DB: sizedDb, SITE_ORIGIN: ORIGIN };
+  const setCount = async (productId, onHand) => {
+    try {
+      const res = await handleFulfillmentInventorySet(
+        new Request("https://yallternativeliving.com/api/fulfillment/inventory", {
+          method: "POST",
+          headers: {
+            Origin: ORIGIN,
+            Authorization: "Bearer gho_invWaitlistTestToken0001",
+            "Content-Type": "application/json"
+          },
+          body: JSON.stringify({ productId, onHand })
+        }),
+        sizedEnv,
+        ORIGIN,
+        null
+      );
+      return { status: res.status, body: await res.json() };
+    } catch (err) {
+      return { status: err.status || 500, error: err.message };
+    }
+  };
+  try {
+    const listRes = await handleFulfillmentInventoryGet(
+      new Request("https://yallternativeliving.com/api/fulfillment/inventory", {
+        method: "GET",
+        headers: { Origin: ORIGIN, Authorization: "Bearer gho_invWaitlistTestToken0001" }
+      }),
+      sizedEnv,
+      ORIGIN,
+      null
+    );
+    const listed = (await listRes.json()) || {};
+    const rowsById = new Map((listed.inventory || []).map((r) => [r.productId, r]));
+    assert(
+      rowsById.has("sized-tee::s") && rowsById.get("sized-tee::s").name === "Sized Tee (S)",
+      "A product counted by size is listed one row per size, named with the size"
+    );
+    assert(
+      rowsById.has("sized-tee::l") && rowsById.get("sized-tee::l").available === 3,
+      "Each size's row carries that size's own count"
+    );
+    assert(
+      !rowsById.has("sized-tee"),
+      "...and there is no product-wide row for it (its stale stock: 99 is ignored)"
+    );
+    assert(
+      rowsById.get("sized-tee::s").restockWaiting === 1,
+      "A size's row shows the product's waitlist count"
+    );
+    const sizedSummary = (listed.restockSummary || []).find((r) => r.productId === "sized-tee");
+    assert(
+      sizedSummary && sizedSummary.tracked === true,
+      "restockSummary reports a product counted by size as tracked"
+    );
+    assert(
+      rowsById.has("plain-salve") && rowsById.get("plain-salve").name === "Plain Salve",
+      "A plain product is still listed under its own id"
+    );
+
+    const setSize = await setCount("sized-tee::l", 7);
+    assert(
+      setSize.status === 200 &&
+        setSize.body.onHand === 7 &&
+        setSize.body.productId === "sized-tee::l",
+      "The owner can set one size's count by its row id"
+    );
+    const sRow = await sizedDb
+      .prepare("SELECT on_hand FROM inventory WHERE product_id = ?")
+      .bind("sized-tee::s")
+      .first();
+    assert(sRow && Number(sRow.on_hand) === 1, "...without moving the other size");
+    const wholeProduct = await setCount("sized-tee", 5);
+    assert(
+      wholeProduct.status === 400 && /Unknown catalog product/.test(wholeProduct.error || ""),
+      "A product-wide count cannot be set on a product counted by size"
+    );
+    const noSuchSize = await setCount("sized-tee::xxl", 5);
+    assert(
+      noSuchSize.status === 400 && /Unknown catalog product/.test(noSuchSize.error || ""),
+      "A size the catalogue does not have is refused"
+    );
+    const plainSet = await setCount("plain-salve", 4);
+    assert(
+      plainSet.status === 200 && plainSet.body.onHand === 4,
+      "A plain product's count is set exactly as before"
+    );
+  } finally {
+    globalThis.fetch = savedFetch;
+  }
+
   if (failed === 0) {
     console.log(`✓ worker-fulfillment.test.js passed (${passed} assertions)`);
   } else {
