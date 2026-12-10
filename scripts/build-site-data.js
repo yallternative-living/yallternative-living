@@ -5774,8 +5774,13 @@ function buildSiteData() {
    `User-agent: *`. Every named crawler block therefore carries the same
    Allow + Disallow lines so Bingbot and AI crawlers stay off /admin/,
    /cms-auth/, and /*?lang= duplicates too. */
+  // The two /api/ feeds llms.txt and .well-known/ucp send agents to are
+  // allowed by name (RFC 9309: the longest matching rule wins), so a crawler
+  // that obeys this file can still read what the site advertises to it.
   const ROBOTS_RULES =
     "Allow: /\n" +
+    "Allow: /api/catalog.json\n" +
+    "Allow: /api/merchant-feed.xml\n" +
     "Disallow: /admin/\n" +
     "Disallow: /cms-auth/\n" +
     "Disallow: /api/\n" +

@@ -173,7 +173,7 @@ export function uncountedTickets(allocation, availability) {
  *
  * @param {Array} items the cart lines as the client sent them
  * @param {Array<{qty: number, holds: Array<{productId: string, name: string, units: number}>}>} allocation
- * @returns {Array<{productId: string, name: string, qty: number, lineId: string, viaBox: boolean}>}
+ * @returns {Array<{productId: string, name: string, qty: number, lineId: string, viaBox: boolean, label: (string|undefined)}>}
  */
 export function holdsFromAllocation(items, allocation, customBoxId) {
   const byProduct = new Map();
@@ -194,6 +194,7 @@ export function holdsFromAllocation(items, allocation, customBoxId) {
           qty,
           lineId,
           viaBox: lineId === customBoxId,
+          ...(hold.label ? { label: hold.label } : {}),
           // Only when true, so a product's hold reads exactly as it did.
           ...(hold.isTicket === true ? { isTicket: true } : {})
         });
@@ -249,7 +250,13 @@ export async function reserveForCheckout(env, sessionId, holds) {
       const hold = holds.find((h) => h.productId === err.productId) || holds[0];
       const refusal = hold.viaBox
         ? { id: hold.lineId, reason: "member_unavailable", member: hold.productId }
-        : { id: hold.lineId, reason: "sold_out" };
+        : {
+            id: hold.lineId,
+            reason: "sold_out",
+            // Without the size, the drawer dropped every size of the product
+            // (2026-12 audit); the static-stock refusal already names it.
+            ...(hold.label ? { variant: hold.label } : {})
+          };
       return { ok: false, refusal, name: hold.name, productId: hold.productId };
     }
     if (ticketIds.length) {

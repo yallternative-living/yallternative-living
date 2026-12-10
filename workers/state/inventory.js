@@ -533,17 +533,43 @@ export async function commitInventory(db, sessionId, now = Date.now()) {
       if (late.length) {
         const afterLate = await readAvailability(db, ids);
         const short = [];
+        const took = [];
+        const fixups = [];
         for (const hold of late) {
           const was = before.get(hold.productId);
           const is = afterLate.get(hold.productId);
-          const taken = was && is ? Math.max(0, was.onHand - is.onHand) : 0;
-          if (taken < hold.qty) short.push({ productId: hold.productId, qty: hold.qty - taken });
+          const taken = Math.min(hold.qty, was && is ? Math.max(0, was.onHand - is.onHand) : 0);
+          if (taken < hold.qty) {
+            short.push({ productId: hold.productId, qty: hold.qty - taken });
+            /* The committed hold must say what actually left the shelf: a
+               full refund restocks a committed hold's qty, so recording the
+               whole order here put units that were never taken back on sale
+               (phantom stock, then an oversell). A hold that took nothing
+               goes back to released, which no refund ever restocks. */
+            fixups.push(
+              taken > 0
+                ? db
+                    .prepare(
+                      `UPDATE inventory_holds SET qty = ?, updated_at = ?
+                        WHERE session_id = ? AND product_id = ? AND state = 'committed'`
+                    )
+                    .bind(taken, now, session, hold.productId)
+                : db
+                    .prepare(
+                      `UPDATE inventory_holds SET state = 'released', updated_at = ?
+                        WHERE session_id = ? AND product_id = ? AND state = 'committed'`
+                    )
+                    .bind(now, session, hold.productId)
+            );
+          }
+          if (taken > 0) took.push({ productId: hold.productId, qty: taken });
         }
+        if (fixups.length) await db.batch(fixups);
         const soldOutLate = late
           .map((h) => h.productId)
           .filter((id) => (afterLate.get(id) || { available: 0 }).available <= 0);
         return {
-          committed: late,
+          committed: took,
           alreadyCommitted: false,
           soldOut: soldOutLate,
           late: true,

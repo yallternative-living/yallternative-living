@@ -87,6 +87,7 @@ import { loadProductIndex, loadSiteSettings } from "../state/site-data.js";
 import { claimEvent, getEvent, markEventDone, releaseEvent } from "../state/webhook-events.js";
 import { alertOwner } from "./alerts.js";
 import { readAvailability, syncFromCatalog } from "../state/inventory.js";
+import { resolveUnit } from "../state/stock-units.js";
 import {
   applySquareSale,
   catalogRows,
@@ -488,6 +489,34 @@ export async function resolveLines(env, db, index, lines) {
       known.set(r.variationId, { ...r, lastPushedCount: null, lastPushedAt: null });
     }
   }
+  // A remembered mapping is only as good as the catalogue it was made with.
+  // When a product switches to per-size counts, or an option is renamed, the
+  // stored ledger id stops existing; deducting from it lost the sale for good
+  // until the hourly reconcile remapped the row (2026-12 audit). Re-run the
+  // same SKU rule the reconcile uses -- pure computation, no Square call --
+  // and record any answer that changed. Only for a stored id the catalogue no
+  // longer has, and never on an empty index: products.json being unreachable
+  // yields an empty index, and remapping against that would unmap every row.
+  const remapped = [];
+  const stillExists = (productId) => {
+    const entry = index.get(productId);
+    if (entry && Array.isArray(entry.productIds) && entry.productIds.length) return true;
+    return !!resolveUnit(index, productId);
+  };
+  for (const id of ids) {
+    const row = known.get(id);
+    if (!index.size || !row || !row.productId || unknownIds.includes(id)) continue;
+    if (typeof row.sku !== "string" || stillExists(row.productId)) continue;
+    const resolved = resolveSku(row.sku, index, row.variationName);
+    const current = resolved ? resolved.id : null;
+    if (current !== (row.productId || null)) {
+      const next = { ...row, productId: current, lastPushedCount: null, lastPushedAt: null };
+      known.set(id, next);
+      remapped.push(next);
+    }
+  }
+  if (remapped.length) await upsertCatalogRows(db, remapped);
+
   const mapped = [];
   const unmapped = [];
   for (const line of lines) {

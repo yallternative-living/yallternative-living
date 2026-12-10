@@ -74,7 +74,7 @@ const ASSETS_TO_CACHE = [
   '/assets/js/translator.js',
   // The translation core (glossary + manifest, no phrase data) and the
   // ENGLISH dictionary, which is the index every lookup starts from. The
-  // other eight languages are one file each under /assets/js/locales/ and are
+  // other languages (Spanish today) are one file each under /assets/js/locales/ and are
   // deliberately NOT precached: each is fetched the first time a shopper
   // actually reads the shop in that language, and the network-first-then-cache
   // handler below stores it, so switching back to a language they have used

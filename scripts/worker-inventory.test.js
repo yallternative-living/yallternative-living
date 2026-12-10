@@ -526,6 +526,18 @@ async function run() {
     );
     const teeRow = (await inv.readAvailability(shortDb, ["single-tee"])).get("single-tee");
     eq([teeRow.onHand, teeRow.reserved], [0, 0], "...and the count stays at zero, not below");
+    eq(short.committed, [], "...and it records no units as taken");
+    // A full refund of that short order must not restock the unit it never
+    // took: the committed hold used to keep the whole order's qty, so this
+    // put a phantom tee back on sale (2026-12 audit).
+    const shortRefund = await inv.restockInventory(shortDb, "cs_first", t0 + inv.HOLD_TTL_MS + 5);
+    eq(shortRefund.restocked, [], "refunding the short order restocks nothing");
+    const teeAfterRefund = (await inv.readAvailability(shortDb, ["single-tee"])).get("single-tee");
+    eq(
+      [teeAfterRefund.onHand, teeAfterRefund.available],
+      [0, 0],
+      "...so the empty shelf stays empty"
+    );
 
     // An unpaid session that expired is not a late commit: nothing calls
     // commit for it, and release-then-release stays a no-op.

@@ -344,6 +344,35 @@ async function run() {
       "...naming the size, so the drawer drops exactly that line"
     );
 
+    // The race: S looked free when availability was read, then another
+    // shopper held it before this session's reserve ran. That refusal comes
+    // from the reserve, not the read, and it too must name the size -- it
+    // did not, and the drawer dropped L along with S (2026-12 audit).
+    const invRoute = await import("../workers/routes/inventory.js");
+    const raceHolds = invRoute.holdsFromAllocation(
+      [
+        { id: "sized-tee", variant: "S", qty: 1 },
+        { id: "sized-tee", variant: "L", qty: 1 }
+      ],
+      [
+        {
+          qty: 1,
+          holds: [{ productId: "sized-tee::s", name: "Sized Tee (S)", units: 1, label: "S" }]
+        },
+        {
+          qty: 1,
+          holds: [{ productId: "sized-tee::l", name: "Sized Tee (L)", units: 1, label: "L" }]
+        }
+      ],
+      "custom-box"
+    );
+    const raced = await invRoute.reserveForCheckout(env, "cs_race", raceHolds);
+    eq(
+      [raced.ok, raced.refusal],
+      [false, { id: "sized-tee", reason: "sold_out", variant: "S" }],
+      "a size lost to a reserve race is refused by size, not the whole product"
+    );
+
     const other = await checkout(env, [{ id: "sized-tee", variant: "L", qty: 2 }], "cs_l");
     eq(other.status, 200, "the other size is still buyable");
     eq(await holdsOf(env, "cs_l"), [["sized-tee::l", 2, "active"]], "...and holds its own row");
@@ -578,6 +607,47 @@ async function run() {
       [after.get("sized-tee::l").available, after.get("sized-tee::s").available],
       [1, 1],
       "...and S keeps its count"
+    );
+
+    // A variation the register learned BEFORE the tee's sizes were counted
+    // separately is remembered against the whole product, a ledger row the
+    // switch retired. Its next sale must land on the size, not on that dead
+    // row (2026-12 audit: it did until the hourly reconcile remapped it).
+    const { resolveLines } = await import("../workers/routes/square-webhook.js");
+    const remapDb = await freshDb();
+    await inv.syncFromCatalog(remapDb, catalog);
+    await sync.upsertCatalogRows(remapDb, [
+      {
+        variationId: "SQ-OLD-L",
+        sku: "sized-tee/L",
+        itemName: "Sized Tee",
+        variationName: "L",
+        productId: "sized-tee"
+      }
+    ]);
+    const lines = await resolveLines({}, remapDb, index, [
+      { variationId: "SQ-OLD-L", qty: 1, name: "Sized Tee", variationName: "L" }
+    ]);
+    eq(
+      [lines.mapped, lines.unmapped.length],
+      [[{ productId: "sized-tee::l", qty: 1 }], 0],
+      "a stale remembered mapping is re-resolved to the size at sale time"
+    );
+    eq(
+      (await sync.catalogRows(remapDb, ["SQ-OLD-L"])).get("SQ-OLD-L").productId,
+      "sized-tee::l",
+      "...and the corrected mapping is stored"
+    );
+    const emptyIndexLines = await resolveLines({}, remapDb, new Map(), [
+      { variationId: "SQ-OLD-L", qty: 1, name: "Sized Tee", variationName: "L" }
+    ]);
+    eq(
+      [
+        emptyIndexLines.mapped,
+        (await sync.catalogRows(remapDb, ["SQ-OLD-L"])).get("SQ-OLD-L").productId
+      ],
+      [[{ productId: "sized-tee::l", qty: 1 }], "sized-tee::l"],
+      "an unreachable catalogue (empty index) never unmaps a remembered row"
     );
   }
 

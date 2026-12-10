@@ -954,7 +954,6 @@ function sellableQty(rawQty, entry) {
   return qty;
 }
 
-
 /**
  * Sellable quantity of EVERY line, allocated against tracked stock across the
  * whole cart -- one pass, in cart order, so the volume-tier count and the
@@ -1020,7 +1019,8 @@ function allocateStock(items, catalog, availability) {
     const holds = [...perUnit.values()].map(({ unit, units }) => ({
       productId: unit.id,
       name: unit.name,
-      units
+      units,
+      ...(unit.label ? { label: unit.label } : {})
     }));
     return { qty, exhausted, holds };
   };
@@ -1060,6 +1060,9 @@ function allocateStock(items, catalog, availability) {
             productId: unit.id,
             name: unit.name,
             units: 1,
+            // The size, where it is counted on its own: a refusal names it
+            // so the drawer drops that size's line and not its siblings.
+            ...(unit.label ? { label: unit.label } : {}),
             ...(entry.isTicket === true ? { isTicket: true } : {})
           }
         ]
