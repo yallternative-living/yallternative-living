@@ -481,6 +481,10 @@ through which a consumer can report an adverse event; this is it.
   gift-card codes use.
 - Accepts a JSON fetch or a plain form post (303 back to `safety.html` with the
   reference in the query), so the page works with JavaScript off.
+- Every success answer carries `emailed: true|false` (and the 303 carries
+  `&emailed=1|0`): whether the reporter's own acknowledgement was accepted by
+  Resend. The page must only say "we've emailed it to you as well" when it is
+  `true`.
 - Rate-limited 5/min per IP; a filled `website_hp` honeypot gets the success
   shape and writes nothing.
 - **The row is the record.** D1 is written first; if that fails the reporter is

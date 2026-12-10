@@ -388,7 +388,10 @@ export async function handleSafetyReport(request, env, origin) {
       query = "report=email-us";
       hash = "safetyEmailUs";
     } else if (payload && payload.ok) {
-      query = `report=received&ref=${payload.reference}`;
+      // `emailed` says whether the reporter's own acknowledgement was
+      // accepted for delivery, so the page only claims "we've emailed it to
+      // you as well" when that is true (see the JSON answer below).
+      query = `report=received&ref=${payload.reference}&emailed=${payload.emailed ? 1 : 0}`;
       hash = "safetySuccess";
     }
     return new Response(null, {
@@ -455,7 +458,9 @@ export async function handleSafetyReport(request, env, origin) {
   });
   if (!recipientLimit.success) {
     return done(
-      { error: "Too many reports for that email address. Please wait an hour or email us directly." },
+      {
+        error: "Too many reports for that email address. Please wait an hour or email us directly."
+      },
       429
     );
   }
@@ -533,9 +538,12 @@ export async function handleSafetyReport(request, env, origin) {
   const from = fromAddress(env);
   const subject = `${row.serious ? "SERIOUS -- " : ""}Reaction report ${reference}`;
 
+  // `emailed` in every success answer: whether the REPORTER's acknowledgement
+  // was accepted by Resend. safety.html used to say "we've emailed it to you
+  // as well" on every success, including the ones where nothing was sent.
   if (!env.RESEND_API_KEY) {
     console.error(`safety-report: ${reference} stored, but RESEND_API_KEY is unset -- not emailed`);
-    return done({ ok: true, reference }, 200);
+    return done({ ok: true, reference, emailed: false }, 200);
   }
 
   const owner = ownerEmailBody(row, reference);
@@ -558,6 +566,7 @@ export async function handleSafetyReport(request, env, origin) {
   }
 
   const ack = reporterEmailBody(reference);
+  let emailed = false;
   try {
     const res = await sendEmail(
       env,
@@ -570,11 +579,12 @@ export async function handleSafetyReport(request, env, origin) {
       },
       `safety-ack-${reference}`
     );
+    emailed = Boolean(res && res.ok);
     if (!res.ok)
       console.error(`safety-report: ${reference} acknowledgement refused (${res.status})`);
   } catch {
     console.error(`safety-report: ${reference} acknowledgement failed to send`);
   }
 
-  return done({ ok: true, reference }, 200);
+  return done({ ok: true, reference, emailed }, 200);
 }

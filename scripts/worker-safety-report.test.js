@@ -738,6 +738,15 @@ async function testEmails() {
     );
   });
 
+  // A delivered acknowledgement is reported as one.
+  env = await makeEnv();
+  await withResend(async (calls) => {
+    const res = await worker.fetch(postJson(BASE_REPORT), env, noCtx);
+    const body = await res.json();
+    eq(calls.resend.length, 2, "owner notice and reporter acknowledgement are both sent");
+    eq(body.emailed, true, "…and the answer says the reporter's copy was emailed");
+  });
+
   // The from-address follows the existing var pattern.
   env = await makeEnv({ GIFT_CARD_FROM_EMAIL: "Y'all <sender@example.com>" });
   await withResend(async (calls) => {
@@ -760,6 +769,11 @@ async function testEmails() {
       const body = await res.json();
       const row = await rowFor(env, body.reference);
       assert(row, "…and the row is there");
+      eq(
+        body.emailed,
+        false,
+        "…and the answer says the acknowledgement was NOT emailed, so the page cannot claim it was"
+      );
       assert(logs.indexOf(body.reference) !== -1, "…and the failure is logged by reference");
     },
     { resendFails: true }
@@ -775,6 +789,7 @@ async function testEmails() {
     const body = await res.json();
     assert(await rowFor(env, body.reference), "…the row is written");
     eq(calls.resend.length, 0, "…no email is attempted");
+    eq(body.emailed, false, "…and the answer says nothing was emailed");
     assert(/RESEND_API_KEY is unset/.test(logs), "…and the gap is logged for the operator");
   });
 }
@@ -865,6 +880,11 @@ async function testFormPost() {
       "…back to safety.html with the reference in the query string"
     );
     const reference = new URL(location).searchParams.get("ref");
+    eq(
+      new URL(location).searchParams.get("emailed"),
+      "1",
+      "…and says the acknowledgement was emailed (the no-JS page can read it)"
+    );
     const row = await rowFor(env, reference);
     assert(row, "…and the report really was stored");
     eq(row.serious, 1, "repeated checkboxes arrive as a list, so the serious one is seen");
