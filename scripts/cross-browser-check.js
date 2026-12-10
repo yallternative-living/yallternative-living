@@ -47,7 +47,7 @@
  * Run: node scripts/cross-browser-check.js
  */
 
-/* global document, window, getComputedStyle, CSS */
+/* global document, window, getComputedStyle, CSS, requestAnimationFrame */
 
 const fs = require("fs");
 const path = require("path");
@@ -328,26 +328,73 @@ async function runEngine(engine, check, log) {
         () => document.querySelectorAll(".reveal-armed:not(.in)").length
       );
       check(`${engine.name}: below-fold content armed to animate`, armed > 0, `${armed} armed`);
-      const height = await page.evaluate(() => document.body.scrollHeight);
-      for (let y = 0; y <= height; y += 400) {
-        await page.evaluate((top) => window.scrollTo(0, top), y);
+      /* Step down the page the way a reader does, but make every step a
+         position the engine has actually rendered. The page sets
+         `scroll-behavior: smooth`, so a bare scrollTo() starts an animation
+         and each later call retargets it: where the viewport is at any
+         instant, and how many frames it paints on the way, is up to the
+         engine and the machine. On CI WebKit the sweep crossed the second
+         story section between two frames, the observer was never asked about
+         it, and the run failed with two reveals "stuck" that were sitting
+         above the viewport, never having been on screen (0 in every local
+         run). That is the sweep outrunning the renderer, not content
+         stranded in front of a reader. So: jump instantly, then wait for two
+         animation frames at that position before moving on. Intersection
+         observations are taken in the rendering update and delivered before
+         the next one, so two frames is exactly "the observer has seen this
+         position". The step count follows the live document height, because
+         a page that grows after the first measurement would otherwise never
+         be swept to its end. */
+      const renderedFrame = () =>
+        page.evaluate(
+          () =>
+            new Promise((resolve) => {
+              const giveUp = setTimeout(() => resolve(false), 3000);
+              requestAnimationFrame(() =>
+                requestAnimationFrame(() => {
+                  clearTimeout(giveUp);
+                  resolve(true);
+                })
+              );
+            })
+        );
+      let framesMissed = 0;
+      let steps = 0;
+      for (let y = 0; ; y += 400) {
+        await page.evaluate((top) => window.scrollTo({ top, behavior: "instant" }), y);
+        if (!(await renderedFrame())) framesMissed++;
         await sleep(120);
+        steps++;
+        const height = await page.evaluate(() => document.documentElement.scrollHeight);
+        if (y >= height || steps > 200) break;
       }
+      check(
+        `${engine.name}: every scroll step was rendered before the next`,
+        framesMissed === 0 && steps > 1,
+        `${framesMissed} of ${steps} steps never produced a frame`
+      );
       /* A reveal still fading in is not stranded. A fixed 900ms wait read
-         mid-transition opacity as "stuck" on a slow CI WebKit (2 stuck in
-         CI, 0 in three local runs). Poll instead, up to 5s: anything still
-         below full opacity after that is genuinely stranded, and the
-         failure names it. */
+         mid-transition opacity as "stuck" on a slow CI WebKit. Poll instead,
+         up to 5s: anything still below full opacity after that is genuinely
+         stranded, and the failure names it and says where it sits relative
+         to the viewport, which is what tells a hidden-in-view bug apart
+         from an element the sweep never showed. */
       const listStuck = () =>
         page.evaluate(() =>
           [...document.querySelectorAll(".reveal")]
             .filter(
               (el) => el.getBoundingClientRect().height > 0 && getComputedStyle(el).opacity !== "1"
             )
-            .map(
-              (el) =>
-                `${el.tagName.toLowerCase()}${el.id ? "#" + el.id : ""}.${[...el.classList].join(".")} (opacity ${getComputedStyle(el).opacity})`
-            )
+            .map((el) => {
+              const r = el.getBoundingClientRect();
+              const where =
+                r.bottom <= 0
+                  ? "above viewport"
+                  : r.top >= window.innerHeight
+                    ? "below viewport"
+                    : "in view";
+              return `${el.tagName.toLowerCase()}${el.id ? "#" + el.id : ""}.${[...el.classList].join(".")} (opacity ${getComputedStyle(el).opacity}, ${where})`;
+            })
         );
       let stuck = await listStuck();
       const settleBy = Date.now() + 5000;
