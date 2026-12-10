@@ -579,11 +579,20 @@ export async function commitInventory(db, sessionId, now = Date.now()) {
     }
     const prior = await db
       .prepare(
-        "SELECT COUNT(*) AS n FROM inventory_holds WHERE session_id = ? AND state = 'committed'"
+        `SELECT SUM(state = 'committed') AS committed, SUM(state = 'restocked') AS refunded
+           FROM inventory_holds WHERE session_id = ?`
       )
       .bind(session)
       .first();
-    return { committed: [], alreadyCommitted: Number(prior && prior.n) > 0, soldOut: [] };
+    const out = {
+      committed: [],
+      alreadyCommitted: Number(prior && prior.committed) > 0,
+      soldOut: []
+    };
+    // Refunded in full before this completion was processed: its holds were
+    // closed by restockInventory and nothing is taken (see there).
+    if (Number(prior && prior.refunded) > 0) out.refunded = true;
+    return out;
   }
   const after = await readAvailability(
     db,
@@ -618,7 +627,23 @@ export async function releaseInventory(db, sessionId, now = Date.now()) {
  * A full refund puts the order's units back on the shelf. Idempotent: only a
  * committed hold can be restocked, and it can be restocked once.
  *
- * @returns {Promise<{restocked: Array<{productId, qty}>}>}
+ * A REFUND THAT ARRIVES BEFORE THE COMMIT. Stripe does not promise event
+ * order, and `checkout.session.completed` is retried for days when its first
+ * delivery fails -- so the refund of an order can be processed while that
+ * order's hold is still `active`, or already `released` by the stale-hold
+ * sweep. Restocking those used to do nothing, and the completion that
+ * followed then committed (or late-committed) the refunded order's units off
+ * the shelf for good: stock gone for an order that will never ship
+ * (2026-12 audit). So a full refund also CLOSES every hold of the session
+ * that never left the shelf -- an active hold gives its reservation back, a
+ * released one changes no count -- by moving it to `restocked`, a state no
+ * commit ever reads. Those holds are reported as `voided`, and only when
+ * there were any, so the common case's answer is unchanged.
+ *
+ * @returns {Promise<{restocked: Array<{productId, qty}>,
+ *   voided?: Array<{productId, qty, was: string}>}>} `voided` holds were
+ *   closed without having been committed; an `active` one's units are on
+ *   sale again.
  */
 export async function restockInventory(db, sessionId, now = Date.now()) {
   const restocked = await transitionHolds(
@@ -629,7 +654,27 @@ export async function restockInventory(db, sessionId, now = Date.now()) {
     "on_hand = on_hand + ?",
     now
   );
-  return { restocked };
+  const unreserved = await transitionHolds(
+    db,
+    sessionId,
+    "active",
+    "restocked",
+    "reserved = reserved - ?",
+    now
+  );
+  const closed = await transitionHolds(
+    db,
+    sessionId,
+    "released",
+    "restocked",
+    "on_hand = on_hand",
+    now
+  );
+  const voided = [
+    ...unreserved.map((h) => ({ ...h, was: "active" })),
+    ...closed.map((h) => ({ ...h, was: "released" }))
+  ];
+  return voided.length ? { restocked, voided } : { restocked };
 }
 
 /**
