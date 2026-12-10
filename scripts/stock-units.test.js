@@ -224,7 +224,9 @@ async function run() {
         );
         eq(
           line.maxQty,
-          unit.stock > 0 ? unit.stock : null,
+          /* 0, not null: a size at 0 used to come back uncapped (null), so
+             the drawer would take any number of a size with none left. */
+          unit.stock > 0 ? unit.stock : 0,
           `${p.id}/${o.label}: the drawer's cap is that size's count`
         );
       } else {

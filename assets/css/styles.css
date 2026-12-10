@@ -2906,6 +2906,23 @@ section {
   }
 }
 
+/* The scent/blend/size picked for each chosen product that has one (2026-12
+   rendered audit: the box used to go in with none). Reuses the gift-set
+   picker's look (.bundle-variants); this only spaces it in the card. */
+.custom-box-choices {
+  margin: 0 0 1.5rem;
+}
+
+.custom-box-choice-fixed {
+  margin: 0;
+  font-size: 0.82rem;
+  color: var(--paper-dim);
+
+  & strong {
+    color: var(--paper);
+  }
+}
+
 .custom-box-foot {
   display: flex;
   flex-wrap: wrap;

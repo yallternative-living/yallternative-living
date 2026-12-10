@@ -233,12 +233,19 @@
 
 /* ---- Line items (scrollable) ---- */
 .yl-cart-items {
-  flex: 1 1 auto;
+  /* Sized to its lines, not stretched to fill: with one item in the cart the
+     list took 228px of a 375px phone's drawer, mostly empty, while the
+     footer below it scrolled and pick-up and both code fields sat below the
+     fold (2026-12 rendered audit). It still shrinks, and scrolls, when the
+     lines outgrow their share, down to the one-line floor below. */
+  flex: 0 1 auto;
   overflow-y: auto;
   /* A flex item's default min-height:auto refuses to shrink below its
      content, so a long cart pushed the footer (and its Checkout button) off
-     the bottom of the drawer instead of scrolling. */
-  min-height: 0;
+     the bottom of the drawer instead of scrolling. The floor is one whole
+     line (a line is ~110px with the 44px steppers below), so however long
+     the cart, the list never shrinks to a sliver. */
+  min-height: min(7.5rem, 30dvh);
   padding: 8px 20px;
 }
 .yl-cart-empty-state {
@@ -305,12 +312,17 @@
   overflow-wrap: break-word;
   word-break: break-word;
 }
+/* 44x44, the site's tap-target size: the trash icon's button was 22x22 on a
+   phone, under WCAG 2.2's 24px minimum (2026-12 rendered audit). The
+   negative margins keep the title row as tall as the 14px icon made it. */
 .yl-cart-remove {
   background: none;
   border: none;
   color: var(--paper-dim);
-  padding: 4px;
-  margin: -4px;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  margin: -13px -12px -13px 0;
   cursor: pointer;
   display: inline-flex;
   align-items: center;
@@ -355,18 +367,20 @@
   gap: 12px;
   margin-top: 6px;
 }
+/* The steppers are 32px (44 on a phone, below): they were 24x24 inside a
+   28px pill, at the WCAG 2.2 minimum with nothing to spare. */
 .yl-cart-qty-pill {
   display: inline-flex;
   align-items: center;
   background: var(--ink-3);
   border: 1px solid var(--hide);
-  border-radius: 20px;
-  padding: 2px 4px;
-  height: 28px;
+  border-radius: 999px;
+  padding: 2px;
+  height: 36px;
 }
 .yl-cart-qty-pill button {
-  width: 24px;
-  height: 24px;
+  width: 32px;
+  height: 32px;
   border: none;
   background: transparent;
   color: var(--paper);
@@ -407,6 +421,15 @@
   color: var(--paper);
   font-variant-numeric: tabular-nums;
 }
+@media (max-width: 600px), (pointer: coarse) {
+  .yl-cart-qty-pill {
+    height: 48px;
+  }
+  .yl-cart-qty-pill button {
+    width: 44px;
+    height: 44px;
+  }
+}
 .yl-cart-price-block {
   text-align: right;
   display: flex;
@@ -434,12 +457,17 @@
    2026-10-09). Docking two lines keeps the dock near 110px, and the scroll
    area has a floor: if the floor and the dock ever outgrow the cap together,
    the footer itself scrolls and the sticky dock rides along at its bottom. */
+/* It takes whatever the lines leave (flex-grow 1) instead of a fixed 62dvh
+   cap, so one line no longer leaves pick-up and the code fields scrolled out
+   of sight under an empty list. With a long cart both shrink in proportion
+   to their content, the lines no further than their one-line floor;
+   scripts/cart-drawer-layout.browser.test.js measures both at eight sizes. */
 .yl-cart-foot {
-  flex: 0 0 auto;
+  flex: 1 1 auto;
+  min-height: 0;
   display: flex;
   flex-direction: column;
   overflow-y: auto;
-  max-height: min(62dvh, 560px);
   --yl-cart-foot-pad-b: calc(14px + env(safe-area-inset-bottom, 0px));
   padding: 0;
   border-top: 1px solid var(--hide);
@@ -593,8 +621,8 @@
   /* A flex item's default `min-width: auto` is its min-content width, which
      for these is the longest word in the product name -- so the basis above
      was silently ignored and the cards sized off their own text (318px for
-     "Miracle Frankincense Salve"). The inner .yl-cart-upsell-name already
-     ellipsises; this is what lets it. */
+     "Miracle Frankincense Salve"). The inner .yl-cart-upsell-name clips
+     at two lines; this is what lets it. */
   min-width: 0;
   scroll-snap-align: start;
   display: flex;
@@ -636,12 +664,18 @@
   flex-direction: column;
   gap: 2px;
 }
+/* Two lines before it clips: on one line every name past ~12 characters
+   ended in an ellipsis ("Y'allternativ…"), which told the shopper nothing
+   about what the button would add (2026-12 rendered audit). */
 .yl-cart-upsell-name {
   font-size: 0.78rem;
   font-weight: 600;
-  white-space: nowrap;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
   overflow: hidden;
-  text-overflow: ellipsis;
+  overflow-wrap: anywhere;
   color: var(--paper);
   line-height: 1.25;
 }
@@ -815,12 +849,13 @@
   margin: 0;
   user-select: none;
 }
+/* 24px, WCAG 2.2's minimum target: these were 16x16 (2026-12 audit). */
 .yl-cart-pickup-label input[type="checkbox"] {
   accent-color: var(--whiskey);
   cursor: pointer;
-  margin-top: 3px;
-  width: 16px;
-  height: 16px;
+  margin: 0;
+  width: 24px;
+  height: 24px;
   flex-shrink: 0;
 }
 .yl-cart-pickup-text {
@@ -1045,8 +1080,9 @@
 .yl-cart-giftorder-label input[type="checkbox"] {
   accent-color: var(--whiskey);
   cursor: pointer;
-  width: 16px;
-  height: 16px;
+  margin: 0;
+  width: 24px;
+  height: 24px;
   flex-shrink: 0;
 }
 .yl-cart-giftorder-custom-check {
