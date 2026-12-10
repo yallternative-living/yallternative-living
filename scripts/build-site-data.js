@@ -7567,7 +7567,7 @@ function renderStickyBarHtml(product, categoryLabel, imageManifest) {
 
   const maxQtyAttr =
     typeof selectedStock(p) === "number" && selectedStock(p) > 0
-      ? ' data-item-max-quantity="' + Math.min(selectedStock(p), 10) + '"'
+      ? ' data-item-max-quantity="' + selectedStock(p) + '"'
       : "";
 
   let variantWrapHtml = "";
@@ -7886,9 +7886,14 @@ function addToCartAttrs(p, categoryLabel) {
       escapeHtml(available[0].label) +
       '"';
   }
+  /* The line's cap is the shelf, the same number the shop card, a reload
+     (cart.js sanitizeStoredItems) and the Worker use. The quantity stepper's
+     max of 10 is only how many one tap adds; writing that onto the button
+     too capped a line added here at 10 while the same line after a reload
+     went to the full count (2026-12 audit). */
   const maxQty =
     typeof selectedStock(p) === "number" && selectedStock(p) > 0
-      ? ' data-item-max-quantity="' + Math.min(selectedStock(p), 10) + '"'
+      ? ' data-item-max-quantity="' + selectedStock(p) + '"'
       : "";
   return (
     ' data-item-id="' +
@@ -9550,7 +9555,7 @@ function renderJournalFeaturedCardHtml(product, categoryLabel, manifest) {
   }
   const maxQtyAttr =
     typeof selectedStock(product) === "number" && selectedStock(product) > 0
-      ? ' data-item-max-quantity="' + Math.min(selectedStock(product), 10) + '"'
+      ? ' data-item-max-quantity="' + selectedStock(product) + '"'
       : "";
   const actionControl = isGiftCard
     ? '<a class="btn btn-sm btn-primary" href="/shop.html#gift-cards">Configure Card</a>'

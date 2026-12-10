@@ -1754,14 +1754,24 @@ assert(
       footRule && /overflow-y:\s*auto/.test(footRule[0]),
       "cart.css: .yl-cart-foot scrolls on its own"
     );
+    /* The footer used to be capped at min(62dvh, 560px) while the item list
+       grew to fill the rest: one line in the cart left 228px of empty list
+       on a phone and pushed pick-up and the code fields below the fold
+       (2026-12 rendered audit). The list now sizes to its lines and the
+       footer takes what is left; scripts/cart-drawer-layout.browser.test.js
+       measures the result. */
     assert(
-      footRule && /max-height:\s*min\(62dvh,\s*560px\)/.test(footRule[0]),
-      "cart.css: .yl-cart-foot is capped at min(62dvh, 560px)"
+      footRule && /flex:\s*1\s+1\s+auto/.test(footRule[0]) && !/max-height/.test(footRule[0]),
+      "cart.css: .yl-cart-foot takes the space the lines leave (flex: 1 1 auto, no fixed cap)"
     );
     const itemsRule = cartCss.match(/\.yl-cart-items\s*\{[^}]*\}/);
     assert(
-      itemsRule && /min-height:\s*0/.test(itemsRule[0]),
-      "cart.css: .yl-cart-items may shrink below its content"
+      itemsRule && /min-height:\s*min\(7\.5rem,\s*30dvh\)/.test(itemsRule[0]),
+      "cart.css: .yl-cart-items may shrink below its content, down to one line's height"
+    );
+    assert(
+      itemsRule && /flex:\s*0\s+1\s+auto/.test(itemsRule[0]),
+      "cart.css: .yl-cart-items sizes to its lines instead of stretching (flex: 0 1 auto)"
     );
     /* Below 500px of height the split gives way to one drawer-wide scroller
        with the dock pinned (red team, 2026-10-09: the footer's own scroller

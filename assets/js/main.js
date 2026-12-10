@@ -2013,8 +2013,11 @@
     // cart.js (which clamps to the lower of this and its own 99-unit hard
     // ceiling) -- unlike a live decrementing counter, it doesn't need a
     // backend to enforce. Only added when a real stock count exists.
+    /* ...the PRESELECTED size's count where sizes are counted separately
+       (syncVariantSelection moves it with the select), else the product's. */
+    var capLeft = sizeStockLeft(p, availableOptions.length ? availableOptions[0].label : null);
     var stockAttrs =
-      typeof p.stock === "number" && p.stock > 0 ? ' data-item-max-quantity="' + p.stock + '"' : "";
+      typeof capLeft === "number" && capLeft > 0 ? ' data-item-max-quantity="' + capLeft + '"' : "";
 
     return (
       '<button type="button" class="btn btn-primary btn-sm yl-add-item' +
@@ -2191,8 +2194,40 @@
     }
     if (typeof p.stock !== "number") return saleBadge;
     if (p.stock === 0) return '<span class="stock-badge sold-out">Sold out</span>';
+    /* Sizes counted separately: "Only N left" is the preselected size's
+       count, not the sum across sizes (the tank top's card said "Only 4
+       left" for an L with 1). The wrapper is always there so
+       syncVariantSelection can redraw it when another size is picked. */
+    if (p.stockByOption === true) {
+      return saleBadge + '<span class="card-size-stock">' + sizeStockBadgeHTML(p, null) + "</span>";
+    }
     if (p.stock <= LOW_STOCK_THRESHOLD) return saleBadge + lowStockBadgeHTML(p.stock);
     return saleBadge;
+  }
+
+  /* What one size has left where sizes are counted separately (`label`, or
+     the first size on sale when `label` is missing or sold out); the
+     product's own count otherwise. The PDP (pdpStockLeft) and the shop card
+     both read it. */
+  function sizeStockLeft(p, label) {
+    if (!p || p.stockByOption !== true || !p.variants) return p ? p.stock : undefined;
+    var options = Array.isArray(p.variants.options) ? p.variants.options : [];
+    var chosen = null;
+    var firstOpen = null;
+    options.forEach(function (o) {
+      if (!o) return;
+      if (label !== null && label !== undefined && o.label === label) chosen = o;
+      if (!firstOpen && !o.soldOut) firstOpen = o;
+    });
+    var opt = chosen && !chosen.soldOut ? chosen : firstOpen;
+    return opt && typeof opt.stock === "number" ? opt.stock : 0;
+  }
+
+  function sizeStockBadgeHTML(p, label) {
+    var left = sizeStockLeft(p, label);
+    return typeof left === "number" && left > 0 && left <= LOW_STOCK_THRESHOLD
+      ? lowStockBadgeHTML(left)
+      : "";
   }
 
   function lowStockBadgeHTML(n) {
@@ -2328,19 +2363,10 @@
      where sizes are counted separately, else the product. */
   function pdpStockLeft(p) {
     if (!p || p.stockByOption !== true || !p.variants) return p ? p.stock : undefined;
-    var options = Array.isArray(p.variants.options) ? p.variants.options : [];
     var radio = document.querySelector(
       '.pdp-details .pdp-variant-group input[type="radio"]:checked'
     );
-    var chosen = null;
-    var firstOpen = null;
-    options.forEach(function (o) {
-      if (!o) return;
-      if (radio && o.label === radio.value) chosen = o;
-      if (!firstOpen && !o.soldOut) firstOpen = o;
-    });
-    var opt = chosen && !chosen.soldOut ? chosen : firstOpen;
-    return opt && typeof opt.stock === "number" ? opt.stock : 0;
+    return sizeStockLeft(p, radio ? radio.value : null);
   }
 
   function liveStockEnabled() {
@@ -2470,9 +2496,15 @@
         buyNow.parentNode.replaceChild(notify, buyNow);
       }
     } else {
+      /* Two numbers, kept apart on purpose. The LINE's cap is the shelf:
+         what the cart may hold of this product (or this size), the same
+         number a shop card, a reload (cart.js sanitizeStoredItems) and the
+         Worker use. The stepper's 10 is only how many one tap adds; it used
+         to be written onto the button as the line cap too, so a line added
+         here stopped at 10 and the same line after a reload went to 173. */
       var cap = Math.min(left, 10);
       Array.prototype.forEach.call(buttons, function (btn) {
-        btn.setAttribute("data-item-max-quantity", String(cap));
+        btn.setAttribute("data-item-max-quantity", String(left));
         // The button carries its own quantity too; a stale 5 over a cap of 2
         // only worked because cart.js re-clamps -- keep them in step anyway.
         var want = parseInt(btn.getAttribute("data-item-quantity"), 10);
@@ -3380,9 +3412,33 @@
     var maxItems = cfg.maxItems || 5;
     var pct = cfg.discountPercent || 0;
     var eligibleCats = cfg.eligibleCategories || [];
+    /* A product sold in scents, blends or sizes goes in a box with one of
+       them picked (2026-12 rendered audit: the box used to take Shimmer Oil
+       with no scent, so fulfilment had to guess). Only the options priced
+       the same as the product itself are offered: workers/checkout.js
+       resolveCustomBoxCents prices a box from each member's base price and
+       adds no option delta, so the 8 oz shea or the 24 oz soak would go in
+       at the small size's price. cart.js resolveBoxChoices applies the same
+       rule and refuses a box that breaks it. */
+    function boxOptions(p) {
+      var opts = p && p.variants && Array.isArray(p.variants.options) ? p.variants.options : [];
+      return opts.filter(function (o) {
+        return o && typeof o.label === "string" && o.label && !(Number(o.priceDelta) || 0);
+      });
+    }
+    function boxOpenOptions(p) {
+      return boxOptions(p).filter(function (o) {
+        return !o.soldOut;
+      });
+    }
+    function hasVariants(p) {
+      return !!(p && p.variants && Array.isArray(p.variants.options) && p.variants.options.length);
+    }
     var eligible = (data.products || []).filter(function (p) {
       if (p.comingSoon || p.inStock === false || p.stock === 0) return false;
       if (p.id === "yallternative-gift-card") return false;
+      // Nothing left on sale at the box price: it cannot go in a box.
+      if (hasVariants(p) && !boxOpenOptions(p).length) return false;
       return !eligibleCats.length || eligibleCats.indexOf(p.category) !== -1;
     });
     if (eligible.length < minItems) {
@@ -3392,6 +3448,8 @@
     section.hidden = false;
 
     var chosen = [];
+    // productId -> the option label picked for it (scent, blend or size).
+    var choices = {};
     var eligibleMap = new Map(
       eligible.map(function (x) {
         return [x.id, x];
@@ -3406,6 +3464,104 @@
     }
     function boxPrice() {
       return Math.round(fullPrice() * (1 - pct / 100) * 100) / 100;
+    }
+
+    /* One field per chosen product that comes in more than one option: a
+       <select> with "Choose scent…" first, like a gift set's picker. A
+       product with a single option at the box price says which one it is,
+       so the shopper knows the box holds the 4 oz shea, not the 8 oz. */
+    function choicesHTML() {
+      var fields = chosen
+        .map(function (id) {
+          var p = eligibleMap.get(id);
+          if (!hasVariants(p)) return "";
+          var variantName = p.variants.name || "Option";
+          var open = boxOpenOptions(p);
+          if (open.length === 1) {
+            return (
+              '<p class="custom-box-choice-fixed">' +
+              attrEsc(p.name) +
+              " \u2014 " +
+              attrEsc(variantName) +
+              ": <strong>" +
+              attrEsc(open[0].label) +
+              "</strong></p>"
+            );
+          }
+          var selectId = "custom-box-choice-" + attrEsc(p.id);
+          var options = boxOptions(p)
+            .map(function (o) {
+              return (
+                '<option value="' +
+                attrEsc(o.label) +
+                '"' +
+                (o.soldOut ? " disabled" : "") +
+                (!o.soldOut && choices[p.id] === o.label ? " selected" : "") +
+                ">" +
+                attrEsc(o.label + (o.soldOut ? " \u2014 sold out" : "")) +
+                "</option>"
+              );
+            })
+            .join("");
+          return (
+            '<div class="bundle-variant-field">' +
+            '<label class="bundle-variant-label" for="' +
+            selectId +
+            '" data-i18n-tpl="tpl.bundleVariantLabel" data-i18n-vars="' +
+            i18nVarsAttr({ product: p.name, variant: variantName }) +
+            '">' +
+            attrEsc(p.name) +
+            " \u2014 " +
+            attrEsc(variantName) +
+            "</label>" +
+            '<select class="bundle-variant-select custom-box-choice-select" id="' +
+            selectId +
+            '" data-product-id="' +
+            attrEsc(p.id) +
+            '" required aria-required="true">' +
+            '<option value="">Choose ' +
+            attrEsc(variantName.toLowerCase()) +
+            "\u2026</option>" +
+            options +
+            "</select>" +
+            "</div>"
+          );
+        })
+        .join("");
+      if (!fields) return "";
+      return (
+        '<div class="bundle-variants custom-box-choices">' +
+        fields +
+        '<p class="bundle-variant-error custom-box-choice-error" role="alert" hidden></p>' +
+        "</div>"
+      );
+    }
+
+    /* The first chosen product still waiting on a pick, or null. */
+    function missingChoice() {
+      for (var i = 0; i < chosen.length; i++) {
+        var p = eligibleMap.get(chosen[i]);
+        if (!hasVariants(p) || boxOpenOptions(p).length === 1) continue;
+        var picked = choices[p.id];
+        var ok = boxOpenOptions(p).some(function (o) {
+          return o.label === picked;
+        });
+        if (!ok) return p;
+      }
+      return null;
+    }
+
+    /* Every pick that goes on the cart line, single-option members included. */
+    function boxChoices() {
+      var out = {};
+      chosen.forEach(function (id) {
+        var p = eligibleMap.get(id);
+        if (!hasVariants(p)) return;
+        var open = boxOpenOptions(p);
+        if (open.length === 1) out[id] = open[0].label;
+        else if (choices[id]) out[id] = choices[id];
+      });
+      return out;
     }
 
     function render() {
@@ -3531,6 +3687,7 @@
           })
           .join("") +
         "</ul>" +
+        choicesHTML() +
         '<div class="custom-box-foot">' +
         '<div class="custom-box-summary-block">' +
         '<p class="custom-box-summary" role="status">' +
@@ -3575,12 +3732,27 @@
     }
 
     card.addEventListener("change", function (e) {
+      var pick = e.target.closest(".custom-box-choice-select");
+      if (pick) {
+        // No re-render: the price does not move, and re-rendering would
+        // take focus off the select the shopper is using.
+        var pid = pick.getAttribute("data-product-id");
+        if (pick.value) choices[pid] = pick.value;
+        else delete choices[pid];
+        var pickErr = card.querySelector(".custom-box-choice-error");
+        if (pickErr && !missingChoice()) {
+          pickErr.textContent = "";
+          pickErr.hidden = true;
+        }
+        return;
+      }
       var cb = e.target.closest('input[type="checkbox"]');
       if (!cb) return;
       var id = cb.value;
       var i = chosen.indexOf(id);
       if (cb.checked && i === -1) chosen.push(id);
       else if (!cb.checked && i !== -1) chosen.splice(i, 1);
+      if (!cb.checked) delete choices[id];
       render();
       // Re-rendering blows away focus; put it back on the control just used.
       var again = card.querySelector('input[value="' + cssAttrEsc(id) + '"]');
@@ -3591,12 +3763,34 @@
       if (!e.target.closest("#customBoxAdd")) return;
       if (chosen.length < minItems || chosen.length > maxItems) return;
       if (!window.YLCart || typeof window.YLCart.addCustomBox !== "function") return;
-      window.YLCart.addCustomBox({
+      var waiting = missingChoice();
+      if (waiting) {
+        /* Refuse and say which pick is outstanding, as Add Set does. */
+        var err = card.querySelector(".custom-box-choice-error");
+        var sel = card.querySelector(
+          '.custom-box-choice-select[data-product-id="' + cssAttrEsc(waiting.id) + '"]'
+        );
+        if (err) {
+          err.textContent =
+            "Choose " +
+            waiting.name +
+            " \u2014 " +
+            (waiting.variants.name || "an option") +
+            " before adding this box.";
+          err.hidden = false;
+        }
+        if (sel) sel.focus();
+        return;
+      }
+      var added = window.YLCart.addCustomBox({
         productIds: chosen.slice(),
         price: boxPrice(),
-        count: chosen.length
+        count: chosen.length,
+        choices: boxChoices()
       });
+      if (added === false) return;
       chosen = [];
+      choices = {};
       render();
     });
 
@@ -3985,6 +4179,19 @@
     var addBtn = card.querySelector(".yl-add-item");
     if (addBtn) {
       addBtn.setAttribute("data-item-custom1-value", opt.value);
+    }
+    /* Sizes counted separately: the badge and the cap follow the size. */
+    var sizedProduct = card.getAttribute("data-id")
+      ? getProductMap().get(card.getAttribute("data-id"))
+      : null;
+    if (sizedProduct && sizedProduct.stockByOption === true) {
+      var sizeLeft = sizeStockLeft(sizedProduct, opt.value);
+      if (addBtn) {
+        if (sizeLeft > 0) addBtn.setAttribute("data-item-max-quantity", String(sizeLeft));
+        else addBtn.removeAttribute("data-item-max-quantity");
+      }
+      var sizeBadge = card.querySelector(".card-size-stock");
+      if (sizeBadge) sizeBadge.innerHTML = sizeStockBadgeHTML(sizedProduct, opt.value);
     }
 
     /* The multi-buy badge is per-variant: the cart only counts a 2oz salve
@@ -4408,7 +4615,11 @@
           renderCards(shopGrid, data.products);
         }
       }
-      renderBundles(data);
+      /* The shop's filters (buildFilters -> render) already drew the sets
+         for the filters in the URL; drawing them again here, unfiltered,
+         put all eight back under ?scent=, ?concern= or ?q= and showed the
+         section under a category that hides it (2026-12 audit). */
+      if (!(shopGrid && filterRow)) renderBundles(data);
       handlePickupMarketDeepLink();
 
       // The static cards are painted; now the live count, once. Only the
@@ -4591,6 +4802,32 @@
       var p = pMap && typeof pMap.get === "function" ? pMap.get(id) : null;
       return !p || !(p.comingSoon === true || p.stock === 0 || p.inStock === false);
     });
+  }
+
+  /* The shop's scent filter, for a gift set: a set has no scent of its own,
+     only its members do. A set matches a scent when ANY member carries it
+     ("a set with something lavender in it"), except "Unscented", which a set
+     only matches when EVERY member that has a scent is unscented -- anyone
+     filtering for unscented is avoiding fragrance, and one lavender salve in
+     the box defeats that. Members with no scent field at all (a tee, a
+     keychain) neither match nor spoil a match. Sets used to ignore the
+     filter entirely: all eight showed under every scent (2026-12 audit). */
+  function bundleMatchesScent(b, scent, pMap) {
+    if (!scent || scent === "all") return true;
+    if (!b || !Array.isArray(b.productIds)) return false;
+    var scents = [];
+    b.productIds.forEach(function (id) {
+      var p = pMap && typeof pMap.get === "function" ? pMap.get(id) : null;
+      var sc = p && typeof p.scent === "string" ? p.scent.trim() : "";
+      if (sc) scents.push(sc);
+    });
+    if (!scents.length) return false;
+    if (scent === "Unscented") {
+      return scents.every(function (sc) {
+        return sc === "Unscented";
+      });
+    }
+    return scents.indexOf(scent) !== -1;
   }
 
   function bundlesHTML(bundles, productsById) {
@@ -4781,7 +5018,7 @@
     });
   });
 
-  function renderBundles(data, query, concern) {
+  function renderBundles(data, query, concern, scent) {
     var bundlesList = document.getElementById("bundlesList");
     var bundlesSection = document.querySelector(".bundles-section");
     if (!bundlesList) return;
@@ -4794,6 +5031,7 @@
     var c = (concern || "all").trim();
     var filteredBundles = data.bundles.filter(function (b) {
       if (!bundleMembersAvailable(b, pMap)) return false;
+      if (!bundleMatchesScent(b, scent, pMap)) return false;
       if (c !== "all") {
         if (!Array.isArray(b.concerns) || !b.concerns.includes(c)) return false;
       }
@@ -8684,6 +8922,7 @@
       if (state.filter === "gift-sets") {
         var filteredBundles = (window.YL_PRODUCTS.bundles || []).filter(function (b) {
           if (!bundleMembersAvailable(b, pMap)) return false;
+          if (!bundleMatchesScent(b, state.scent, pMap)) return false;
           if (state.concern !== "all") {
             if (!Array.isArray(b.concerns) || !b.concerns.includes(state.concern)) return false;
           }
@@ -8735,7 +8974,11 @@
           if (!filteredBundles.length) {
             countEl.textContent =
               "No gift sets match" +
-              (q && !medical ? ' "' + state.query.trim() + '"' : " that search") +
+              (q && !medical
+                ? ' "' + state.query.trim() + '"'
+                : q
+                  ? " that search"
+                  : " those filters") +
               " — try a different filter or clear the search.";
           } else {
             countEl.textContent =
@@ -8803,7 +9046,7 @@
         state.lastResultCount = sortedProducts.length;
 
         if (!medicalOnly && state.filter === "all") {
-          renderBundles(window.YL_PRODUCTS, q, state.concern);
+          renderBundles(window.YL_PRODUCTS, q, state.concern, state.scent);
         } else {
           if (bundlesSection) bundlesSection.style.display = "none";
         }
@@ -11385,6 +11628,7 @@
 
       var scored = allItems.map(function (item) {
         var score = 0;
+        var fitsPurpose = 0;
 
         if (Array.isArray(quizQuestions) && quizQuestions.length > 0) {
           quizQuestions.forEach(function (q, qIdx) {
@@ -11406,30 +11650,41 @@
 
             var weight = typeof opt.scoreWeight === "number" ? opt.scoreWeight : 5;
 
+            /* An answer fits an item or it does not, and scores its weight
+               ONCE. Each rule used to add the weight again, so an item named
+               by two rules of one answer counted double: Shimmer Oil is both
+               in "Treat Myself"'s list and featured (+6, beating the Sleep
+               Salve a "Southern Gothic Calm" shopper picked), and the keychain
+               and gift card were both listed under "Gift for a Bestie" AND
+               hard-wired into matchBundles (+8 each, so the keychain took
+               every gift answer). The fallback rules below always worked
+               this way (one `if` per answer). 2026-12 rendered audit. */
+            var fit = 0;
             if (
               Array.isArray(opt.recommendedProductIds) &&
               opt.recommendedProductIds.indexOf(item.id) !== -1
             ) {
-              score += weight;
+              fit = Math.max(fit, weight);
             }
             if (Array.isArray(opt.categories) && opt.categories.indexOf(item.category) !== -1) {
-              score += weight;
+              fit = Math.max(fit, weight);
             }
-            if (
-              opt.matchBundles &&
-              (item.isBundle ||
-                item.id === "yallternative-gift-card" ||
-                item.id === "protection-keychain")
-            ) {
-              score += typeof opt.scoreWeight === "number" ? opt.scoreWeight : 6;
+            /* "Also suggest gift bundles" (admin/config.yml) means the gift
+               SETS. The gift card and the keychain used to be hard-wired in
+               here too; an answer that wants them lists them by id. */
+            if (opt.matchBundles && item.isBundle) {
+              fit = Math.max(fit, typeof opt.scoreWeight === "number" ? opt.scoreWeight : 6);
             }
             /* `item.featured` alone, never a hardcoded id: shimmer-oil is
                already featured in products.json, so naming it here changed
                nothing except to make un-featuring it in the CMS silently not
                work. The CMS owns which product is featured. */
             if (opt.matchFeatured && item.featured) {
-              score += typeof opt.scoreWeight === "number" ? opt.scoreWeight : 3;
+              fit = Math.max(fit, typeof opt.scoreWeight === "number" ? opt.scoreWeight : 3);
             }
+            score += fit;
+            // The last question is the shopper's purpose; it breaks a tie.
+            if (fit > 0 && qIdx === quizQuestions.length - 1) fitsPurpose = 1;
           });
         } else {
           // Backward Compatibility Fallback Sets
@@ -11504,11 +11759,15 @@
 
         if (item.comingSoon || item.stock === 0) score -= 20;
 
-        return { item: item, score: score };
+        return { item: item, score: score, fitsPurpose: fitsPurpose };
       });
 
+      /* Equal scores go to the item that fits the purpose answered last
+         ("Gift for a Bestie" -> a gift set over a salve that tied with it);
+         the sort is stable, so remaining ties keep catalogue order as before.
+         Catalogue order alone put every product ahead of every set. */
       scored.sort(function (a, b) {
-        return b.score - a.score;
+        return b.score - a.score || b.fitsPurpose - a.fitsPurpose;
       });
       var match = scored[0] ? scored[0].item : allItems[0];
 
