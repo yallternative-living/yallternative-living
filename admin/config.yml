@@ -2954,6 +2954,32 @@ singletons:
                     value_field: "id",
                     display_fields: ["name"]
                   }
+              # Gift sets live under Shop & Catalog Settings, not in the
+              # product catalogue, so the list above cannot offer them. This
+              # one picks from the live bundles the way a product's category
+              # picks from the live categories.
+              - name: recommendedBundleIds
+                label: "Recommended gift sets"
+                widget: list
+                required: false
+                hint: "The gift sets this answer points customers to."
+                field:
+                  {
+                    name: bundleId,
+                    label: "Gift set",
+                    widget: relation,
+                    collection: _singletons,
+                    file: storeConfig,
+                    value_field: "bundles.*.id",
+                    display_fields: ["bundles.*.name"],
+                    search_fields: ["bundles.*.name"]
+                  }
+              # Picks from the live categories under Shop & Catalog Settings.
+              # This used to be a fixed list of six names, three of which
+              # ("body-care", "bath-soaks", "sprays") were not categories at
+              # all: the build refuses them (validateQuizData), and the real
+              # ones the quiz uses ("body", "soaks", "potions", "ritual") were
+              # not on offer.
               - name: categories
                 label: "Recommended categories"
                 widget: list
@@ -2963,21 +2989,13 @@ singletons:
                   {
                     name: category,
                     label: Category,
-                    widget: select,
-                    # Six options: above Sveltia's default threshold of 5 they
-                    # collapse into a dropdown. Raised so they stay a plain
-                    # button choice.
-                    dropdown_threshold: 12,
-                    hint: "Which category this answer counts towards.",
-                    options:
-                      [
-                        "salves",
-                        "body-care",
-                        "bath-soaks",
-                        "sprays",
-                        "apparel",
-                        "gift-cards"
-                      ]
+                    widget: relation,
+                    collection: _singletons,
+                    file: storeConfig,
+                    value_field: "categories.*.id",
+                    display_fields: ["categories.*.label"],
+                    search_fields: ["categories.*.label"],
+                    hint: "Which category this answer counts towards."
                   }
               - {
                   name: matchBundles,
@@ -2999,7 +3017,7 @@ singletons:
                   widget: number,
                   default: 5,
                   value_type: int,
-                  hint: "How strongly this answer counts towards its recommendations, e.g. 5."
+                  hint: "How strongly this answer counts towards its recommendations, e.g. 5. The three answers a customer picks are added up for each product and the highest total wins. To make an answer always decide the result (a gift, a bath), give it more than the biggest weights of the other two questions added together."
                 }
               - { name: value, label: "Answer key", widget: string, hint: "Used behind the scenes to tell answers apart — leave it as is." }
           - { name: id, label: "Question ID", widget: string, hint: "Used behind the scenes — leave it as is." }

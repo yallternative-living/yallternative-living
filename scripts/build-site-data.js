@@ -2100,6 +2100,21 @@ function validateQuizData(quiz, productsMap, categoriesMap, bundlesMap, concerns
           }
         });
       }
+      if (Array.isArray(opt.recommendedBundleIds)) {
+        opt.recommendedBundleIds.forEach(function (id) {
+          if (!bMap[id]) {
+            throw new Error(
+              "Quiz option '" +
+                (opt.value || optIdx) +
+                "' in question '" +
+                (q.id || qIdx) +
+                "' references unknown gift set ID: '" +
+                id +
+                "'"
+            );
+          }
+        });
+      }
       if (Array.isArray(opt.categories)) {
         opt.categories.forEach(function (cat) {
           if (cMap && Object.keys(cMap).length && !cMap[cat]) {
