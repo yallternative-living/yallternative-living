@@ -617,6 +617,120 @@ assert(
   "visible headline price is the pre-selected option's price (2oz at 19.99); the range lives in JSON-LD"
 );
 
+/* The buy box comes before the description, in the SOURCE. The description
+   used to sit between the price and the size pills, which put Add to Cart
+   below the first screen on every phone (0 of 22 pages at 390x844; rendered
+   audit 2026-12-11). Asserted on source order because that is what a screen
+   reader and a keyboard follow; a CSS `order` would pass a screenshot and
+   fail them. */
+(function () {
+  const at = function (needle) {
+    return deltaPdp.indexOf(needle);
+  };
+  const price = at('class="pdp-price-row"');
+  const pills = at('class="pdp-variant-group');
+  const actions = at('class="pdp-actions"');
+  const add = at('id="pdpAddToCart"');
+  const dispatch = at('id="pdpDispatch"');
+  const blurb = at('class="pdp-blurb"');
+  const trust = at('class="pdp-trust"');
+  assert(
+    [price, pills, actions, add, dispatch, blurb, trust].every(function (i) {
+      return i !== -1;
+    }),
+    "PDP has a price row, size pills, the buy buttons, a dispatch slot, a description and a trust list"
+  );
+  assert(
+    price < pills && pills < actions && actions < add && add < blurb && blurb < trust,
+    "PDP source order: price, size pills, Add to Cart, then the description"
+  );
+  assert(
+    add < dispatch,
+    "the script-filled dispatch badge sits below the buy buttons, where filling it cannot move them"
+  );
+  eq(
+    deltaPdp.split('class="pdp-blurb"').length - 1,
+    1,
+    "the description is rendered once (moved, not duplicated)"
+  );
+})();
+
+/* "Size & fit guide" beside an apparel page's size pills. The fit notes live
+   in a closed accordion well below them and nothing said so. */
+(function () {
+  const tee = {
+    id: "fit-tee",
+    name: "Fit Tee",
+    category: "apparel",
+    price: 30,
+    image: "assets/img/x.jpg",
+    blurb: "b",
+    variants: { name: "Size", options: [{ label: "S", soldOut: true }, { label: "M" }] },
+    usageGuide: { howToApply: "Runs true to size.", storage: "Wash cold.", patchTest: "Cotton." }
+  };
+  const teePdp = buildScript.renderProductPdpHtml(
+    tee,
+    "https://yallternativeliving.com",
+    "Apparel"
+  );
+  const link = '<a class="pdp-size-guide-link" href="#pdpFitGuide">Size &amp; fit guide</a>';
+  const group = teePdp.slice(
+    teePdp.indexOf('<fieldset class="pdp-variant-group'),
+    teePdp.indexOf("</fieldset>")
+  );
+  assert(group.indexOf(link) !== -1, "apparel PDP: the size & fit link sits in the size group");
+  assert(
+    group.indexOf(link) > group.lastIndexOf('type="radio"') &&
+      group.indexOf("<legend>") < group.indexOf(link) &&
+      group.slice(group.indexOf("<legend>"), group.indexOf("</legend>")).indexOf("<a ") === -1,
+    "the link comes after the radios and is not inside the legend (it must not be read as the group's name)"
+  );
+  eq(
+    teePdp.split('id="pdpFitGuide"').length - 1,
+    1,
+    "apparel PDP: exactly one element carries the id the link points at"
+  );
+  assert(
+    /<details class="pdp-accordion" id="pdpFitGuide">\s*<summary class="pdp-accordion-summary"><span>How to Wear &amp; Fit<\/span>/.test(
+      teePdp
+    ),
+    "the link's target is the How to Wear & Fit accordion"
+  );
+  assert(
+    /value="S"[^>]* disabled>/.test(group) && /value="M"[^>]* checked>/.test(group),
+    "apparel PDP: a sold-out size is disabled and the first open size is the one preselected"
+  );
+
+  const charted = Object.assign({}, tee, {
+    id: "fit-tee-chart",
+    sizeChart: { rows: [{ size: "M", chest: "40", length: "28" }] }
+  });
+  const chartedPdp = buildScript.renderProductPdpHtml(
+    charted,
+    "https://yallternativeliving.com",
+    "Apparel"
+  );
+  assert(
+    chartedPdp.indexOf('href="#pdpSizeChart">Size &amp; fit guide</a>') !== -1 &&
+      chartedPdp.indexOf('<section class="pdp-size-chart" id="pdpSizeChart"') !== -1 &&
+      chartedPdp.indexOf('id="pdpFitGuide"') === -1,
+    "a product with a size chart links to the chart instead of the accordion"
+  );
+
+  assert(
+    deltaPdp.indexOf("pdp-size-guide-link") === -1 && deltaPdp.indexOf('id="pdpFitGuide"') === -1,
+    "a non-apparel PDP with a Size picker gets no size & fit link and no stray target id"
+  );
+  const bare = Object.assign({}, tee, { id: "fit-tee-bare" });
+  delete bare.usageGuide;
+  assert(
+    buildScript
+      .renderProductPdpHtml(bare, "https://yallternativeliving.com", "Apparel")
+      .indexOf("pdp-size-guide-link") === -1,
+    "apparel with neither fit notes nor a size chart gets no link to nowhere"
+  );
+})();
+
 /* 10. Google Merchant Rich Product JSON-LD & BreadcrumbList (R5) */
 const singlePriceProd = {
   id: "lavender-salve",

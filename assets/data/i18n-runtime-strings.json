@@ -893,15 +893,6 @@
       "note": "global search's live-region result count, zero results"
     },
     {
-      "key": "tpl.addRecommendation",
-      "text": "Add Recommendation to Cart ({price})",
-      "source": "assets/js/main.js",
-      "verify": [
-        "tpl.addRecommendation"
-      ],
-      "note": "apothecary quiz result's primary button"
-    },
-    {
       "key": "tpl.itemAddedToCart",
       "text": "{item} added to cart",
       "source": "assets/js/cart.js",

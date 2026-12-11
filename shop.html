@@ -372,6 +372,13 @@
            they'd otherwise sit directly under the page's h1 -- a skipped
            heading level for anyone navigating by heading via screen reader. -->
       <h2 class="sr-only">All Products</h2>
+      <!-- Way in to the quiz. The quiz's own banner sits below the whole grid
+           (30 phone screens down at 375px; rendered audit 2026-12-11), so
+           nobody choosing what to buy ever met it. One line here; main.js
+           opens the quiz dialog from it, and without JS it is still a link
+           to that banner. Hidden with the quiz when the CMS switch is off
+           (FEATURE_SELECTORS in scripts/build-site-data.js). -->
+      <p class="shop-quiz-entry"><span class="shop-quiz-entry-lead">Not sure where to start?</span> <a class="shop-quiz-entry-link" id="shop-quiz-entry-link" href="#apothecary-quiz-section" aria-haspopup="dialog"><!--YL:quiz.buttonText-->Take the Quiz<!--/YL:quiz.buttonText--></a></p>
       <div id="shopGrid" class="grid grid-3 stagger">
         <!-- SHOP_CATALOG:START -->
         <article class="card" data-id="tank-top" data-category="apparel">
@@ -733,17 +740,16 @@
             <span class="eyebrow apothecary-quiz-eyebrow"><!--YL:quiz.modalEyebrow-->Interactive Apothecary<!--/YL:quiz.modalEyebrow--></span>
             <h2 id="apothecaryModalHeading" class="quiz-modal-heading"><!--YL:quiz.modalTitle-->Your Three Questions<!--/YL:quiz.modalTitle--></h2>
             <p class="muted quiz-modal-sub"><!--YL:quiz.modalSubtitle-->Answer 3 quick questions to discover your personalized salve, soak, or potion match.<!--/YL:quiz.modalSubtitle--></p>
-            <button type="button" id="start-apothecary-quiz-btn" class="btn btn-outline btn-sm quiz-reset-btn">Reset / Start Over</button>
           </div>
 
           <div id="quiz-flow" class="quiz-flow">
             <!--YL:quiz.flow-->
             <!-- Step 1 -->
             <div id="quiz-step-1" class="quiz-step">
-              <h3 class="quiz-step-heading">Step 1 of 3: Choose Your Current Vibe / Mood</h3>
-              <div class="grid grid-2 gap-sm quiz-options-grid">
+              <h3 class="quiz-step-heading" id="quiz-step-1-heading" tabindex="-1">Step 1 of 3: Choose Your Current Vibe / Mood</h3>
+              <div class="grid grid-2 gap-sm quiz-options-grid" role="radiogroup" aria-labelledby="quiz-step-1-heading">
                 <label class="quiz-option-card" for="quiz-vibe-gothic-calm">
-                  <input type="radio" class="quiz-option-radio" id="quiz-vibe-gothic-calm" name="quiz-vibe" value="gothic-calm" checked>
+                  <input type="radio" class="quiz-option-radio" id="quiz-vibe-gothic-calm" name="quiz-vibe" value="gothic-calm">
                   <strong>Southern Gothic Calm</strong>
                   <p class="quiz-option-desc">Quiet dusk, lavender, sleep &amp; dark cedar</p>
                 </label>
@@ -763,14 +769,16 @@
                   <p class="quiz-option-desc">Everyday miracle balms, scrubs &amp; skin armor</p>
                 </label>
               </div>
-              <button type="button" id="quiz-next-btn-1" class="btn btn-primary quiz-next-step" data-next="2">Next Step &rarr;</button>
+              <div class="quiz-step-nav">
+                <button type="button" id="quiz-next-btn-1" class="btn btn-primary quiz-next-step quiz-forward" data-next="2" hidden>Next Step &rarr;</button>
+              </div>
             </div>
             <!-- Step 2 -->
             <div id="quiz-step-2" class="quiz-step" style="display: none;">
-              <h3 class="quiz-step-heading">Step 2 of 3: Primary Skin or Self-Care Need</h3>
-              <div class="grid grid-2 gap-sm quiz-options-grid">
+              <h3 class="quiz-step-heading" id="quiz-step-2-heading" tabindex="-1">Step 2 of 3: Primary Skin or Self-Care Need</h3>
+              <div class="grid grid-2 gap-sm quiz-options-grid" role="radiogroup" aria-labelledby="quiz-step-2-heading">
                 <label class="quiz-option-card" for="quiz-need-hydration">
-                  <input type="radio" class="quiz-option-radio" id="quiz-need-hydration" name="quiz-need" value="hydration" checked>
+                  <input type="radio" class="quiz-option-radio" id="quiz-need-hydration" name="quiz-need" value="hydration">
                   <strong>Hydration &amp; Moisture</strong>
                   <p class="quiz-option-desc">Shea butter, body butter &amp; balms</p>
                 </label>
@@ -792,15 +800,15 @@
               </div>
               <div class="quiz-step-nav">
                 <button type="button" class="btn btn-outline quiz-prev-step" data-prev="1">&larr; Back</button>
-                <button type="button" id="quiz-next-btn" class="btn btn-primary quiz-next-step" data-next="3">Next Step &rarr;</button>
+                <button type="button" id="quiz-next-btn-2" class="btn btn-primary quiz-next-step quiz-forward" data-next="3" hidden>Next Step &rarr;</button>
               </div>
             </div>
             <!-- Step 3 -->
             <div id="quiz-step-3" class="quiz-step" style="display: none;">
-              <h3 class="quiz-step-heading">Step 3 of 3: What is Your Purpose Today?</h3>
-              <div class="grid grid-2 gap-sm quiz-options-grid">
+              <h3 class="quiz-step-heading" id="quiz-step-3-heading" tabindex="-1">Step 3 of 3: What is Your Purpose Today?</h3>
+              <div class="grid grid-2 gap-sm quiz-options-grid" role="radiogroup" aria-labelledby="quiz-step-3-heading">
                 <label class="quiz-option-card" for="quiz-intent-treat-myself">
-                  <input type="radio" class="quiz-option-radio" id="quiz-intent-treat-myself" name="quiz-intent" value="treat-myself" checked>
+                  <input type="radio" class="quiz-option-radio" id="quiz-intent-treat-myself" name="quiz-intent" value="treat-myself">
                   <strong>Treat Myself</strong>
                   <p class="quiz-option-desc">Indulgent personal self-care ritual</p>
                 </label>
@@ -817,7 +825,7 @@
               </div>
               <div class="quiz-step-nav">
                 <button type="button" class="btn btn-outline quiz-prev-step" data-prev="2">&larr; Back</button>
-                <button type="button" id="quiz-submit-btn" class="btn btn-primary">Find My Match &rarr;</button>
+                <button type="button" id="quiz-submit-btn" class="btn btn-primary quiz-forward" hidden>Find My Match &rarr;</button>
               </div>
             </div>
             <!--/YL:quiz.flow-->
@@ -825,6 +833,15 @@
             <!-- Results -->
             <div id="quiz-results-container" class="quiz-results" style="display: none; text-align: center;">
               <!-- Dynamically rendered recommendation card -->
+            </div>
+
+            <!-- Start over. Ships hidden: with no answer given there is
+                 nothing to reset, and it used to sit above the first question
+                 as the most prominent button in the dialog. main.js shows it
+                 once a question has an answer, and hides it again on the
+                 result, where "Take Quiz Again" does the same job. -->
+            <div class="quiz-foot">
+              <button type="button" id="start-apothecary-quiz-btn" class="btn btn-link btn-sm quiz-reset-btn" hidden>Reset / Start Over</button>
             </div>
           </div>
         </div>

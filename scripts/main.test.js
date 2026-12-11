@@ -38,7 +38,16 @@ function createMockElement(tagName = "div") {
       if (name === "hidden") _hidden = false;
     },
     hasAttribute: (name) => attrs.has(name),
-    style: {},
+    /* The three CSSStyleDeclaration methods main.js calls for custom
+       properties; plain `el.style.x = y` assignments still work as before. */
+    style: (function () {
+      const custom = new Map();
+      return {
+        setProperty: (name, val) => custom.set(name, String(val)),
+        removeProperty: (name) => custom.delete(name),
+        getPropertyValue: (name) => custom.get(name) || ""
+      };
+    })(),
     classList: {
       _list: new Set(),
       add: function (...names) {
@@ -1938,9 +1947,16 @@ assert(typeof main.initPdpStickyBar === "function", "main.initPdpStickyBar is a 
 const testStickyBarEl = createMockElement("div");
 testStickyBarEl.setAttribute("id", "pdpStickyBar");
 testStickyBarEl.setAttribute("aria-hidden", "true");
+testStickyBarEl.offsetHeight = 61;
 
-const testPrimaryCtaEl = createMockElement("div");
-testPrimaryCtaEl.classList.add("pdp-actions");
+const testActionsRowEl = createMockElement("div");
+testActionsRowEl.classList.add("pdp-actions");
+/* The page's own buy button. The bar watches THIS, not the row around it. */
+const testPrimaryCtaEl = createMockElement("button");
+testPrimaryCtaEl.classList.add("pdp-cta-btn", "yl-add-item");
+testPrimaryCtaEl.isConnected = true;
+const testSiteHeaderEl = createMockElement("header");
+testSiteHeaderEl.getBoundingClientRect = () => ({ top: 38, bottom: 103, height: 65 });
 
 const testStickyPriceEl = createMockElement("p");
 testStickyPriceEl.classList.add("pdp-sticky-price");
@@ -2019,8 +2035,11 @@ mockDocument.getElementById = (id) => {
   return originalGetElementById(id);
 };
 
+let currentPrimaryCtaEl = testPrimaryCtaEl;
 mockDocument.querySelector = (sel) => {
-  if (sel === ".pdp-actions") return testPrimaryCtaEl;
+  if (sel === ".pdp-actions .pdp-cta-btn") return currentPrimaryCtaEl;
+  if (sel === ".pdp-actions") return testActionsRowEl;
+  if (sel === ".site-header") return testSiteHeaderEl;
   if (sel === ".pdp-details .variant-select") return testMainSelect;
   if (sel === ".pdp-details .pdp-price" || sel === ".pdp-price-row .price") return testMainPriceEl;
   if (sel === ".pdp-details .yl-add-item" || sel === ".pdp-actions .yl-add-item")
@@ -2031,69 +2050,164 @@ mockDocument.querySelector = (sel) => {
 // Mock IntersectionObserver
 let observerCb = null;
 let observedEl = null;
+let observerOptions = null;
+let observerDisconnects = 0;
 global.IntersectionObserver = class {
-  constructor(cb) {
+  constructor(cb, options) {
     observerCb = cb;
+    observerOptions = options;
   }
   observe(el) {
     observedEl = el;
   }
   unobserve() {}
-  disconnect() {}
+  disconnect() {
+    observerDisconnects++;
+  }
 };
 
 // Initialize PDP Sticky Bar
 main.initPdpStickyBar();
 
-assert(observedEl === testPrimaryCtaEl, "initPdpStickyBar observes primary CTA element");
+assert(
+  observedEl === testPrimaryCtaEl,
+  "initPdpStickyBar observes the page's own buy button, not the row around it"
+);
+assert(
+  observerOptions &&
+    Array.isArray(observerOptions.threshold) &&
+    observerOptions.threshold.indexOf(0.6) !== -1,
+  "sticky bar observer reports the 60% line a button has to cross to count as on screen"
+);
+eq(
+  observerOptions && observerOptions.rootMargin,
+  "-103px 0px 0px 0px",
+  "sticky bar observer discounts the sticky header: a button behind it is not on screen"
+);
 
-// Test mobile viewport: primary CTA scrolled past (out of view above)
+/* The bug this replaces: the bar only ever appeared once the buy box had been
+   scrolled PAST (boundingClientRect.top < 0). On a phone the buy box starts
+   below the first screen, so between the first paint and the button there was
+   no Add control at all. A button that is not on screen means the bar is,
+   whichever side of the viewport the button is on. */
 mockWindow.innerWidth = 375;
 observerCb([
   {
+    target: testPrimaryCtaEl,
     isIntersecting: false,
-    boundingClientRect: { top: -120 }
+    intersectionRatio: 0,
+    boundingClientRect: { top: 895 }
   }
 ]);
-
 assert(
   testStickyBarEl.classList.contains("is-visible"),
-  "sticky bar gains .is-visible when primary CTA scrolls past top on mobile"
+  "sticky bar is visible on a phone while the buy button is still BELOW the fold"
 );
 assert(
   testStickyBarEl.getAttribute("aria-hidden") === "false",
   "sticky bar sets aria-hidden='false' when visible"
 );
+eq(
+  mockDocument.documentElement.style.getPropertyValue("--pdp-sticky-h"),
+  "61px",
+  "the bar publishes its measured height for whatever else is pinned to the bottom edge"
+);
 
-// Test primary CTA scrolled back into view
+// A sliver of the button peeking in is not a usable button: the bar stays.
 observerCb([
   {
+    target: testPrimaryCtaEl,
     isIntersecting: true,
-    boundingClientRect: { top: 50 }
+    intersectionRatio: 0.3,
+    boundingClientRect: { top: 829 }
   }
 ]);
+assert(
+  testStickyBarEl.classList.contains("is-visible"),
+  "sticky bar stays while less than 60% of the buy button is on screen"
+);
 
+// The real button is on screen: one Add control, not two.
+observerCb([
+  {
+    target: testPrimaryCtaEl,
+    isIntersecting: true,
+    intersectionRatio: 1,
+    boundingClientRect: { top: 400 }
+  }
+]);
 assert(
   !testStickyBarEl.classList.contains("is-visible"),
-  "sticky bar loses .is-visible when primary CTA is in view"
+  "sticky bar loses .is-visible when the buy button is on screen (never two Add controls)"
 );
 assert(
   testStickyBarEl.getAttribute("aria-hidden") === "true",
   "sticky bar sets aria-hidden='true' when hidden"
 );
 
-// Test desktop viewport: should remain hidden even if scrolled past
-mockWindow.innerWidth = 1024;
+// Scrolled past the buy box: the bar comes back.
 observerCb([
   {
+    target: testPrimaryCtaEl,
     isIntersecting: false,
+    intersectionRatio: 0,
     boundingClientRect: { top: -120 }
   }
 ]);
+assert(
+  testStickyBarEl.classList.contains("is-visible"),
+  "sticky bar gains .is-visible when the buy button scrolls past the top on mobile"
+);
 
+// Desktop: hidden wherever the button is.
+mockWindow.innerWidth = 1024;
+observerCb([
+  {
+    target: testPrimaryCtaEl,
+    isIntersecting: false,
+    intersectionRatio: 0,
+    boundingClientRect: { top: -120 }
+  }
+]);
 assert(
   !testStickyBarEl.classList.contains("is-visible"),
   "sticky bar does not gain .is-visible on desktop (width >= 768)"
+);
+
+/* applyLiveStockToPdp replaces a sold-out page's button with an inert one.
+   The observer is told the old button left the document; it has to pick up
+   the replacement, or it would report "off screen" for ever and pin the bar
+   over a button that is plainly visible. */
+mockWindow.innerWidth = 375;
+const replacementCtaEl = createMockElement("button");
+replacementCtaEl.classList.add("pdp-cta-btn");
+replacementCtaEl.isConnected = true;
+testPrimaryCtaEl.isConnected = false;
+currentPrimaryCtaEl = replacementCtaEl;
+const disconnectsBefore = observerDisconnects;
+observerCb([
+  {
+    target: testPrimaryCtaEl,
+    isIntersecting: false,
+    intersectionRatio: 0,
+    boundingClientRect: { top: 0 }
+  }
+]);
+assert(
+  observedEl === replacementCtaEl && observerDisconnects === disconnectsBefore + 1,
+  "sticky bar re-observes the button that replaced a detached one"
+);
+observerCb([
+  {
+    target: replacementCtaEl,
+    isIntersecting: true,
+    intersectionRatio: 1,
+    boundingClientRect: { top: 400 }
+  }
+]);
+assert(
+  !testStickyBarEl.classList.contains("is-visible"),
+  "sticky bar hides for the replacement button once it is on screen"
 );
 
 // Test Two-way Variant Synchronization: sticky select changes to 4oz (+$6.00)
@@ -3172,14 +3286,241 @@ assert(
   resultsContainer.innerHTML.includes("quiz-recommended-card"),
   "Quiz renders .quiz-recommended-card prescription card"
 );
-assert(
-  resultsContainer.innerHTML.includes("Add Recommendation to Cart ($14)"),
-  "Quiz renders add-to-cart button with price"
-);
+/* The result is a small product card, not a sentence with a price in it:
+   name, price, photo, Add to Cart, a link to the full page. The button used
+   to read "Add Recommendation to Cart ($14)" and the price appeared nowhere
+   else (rendered audit 2026-12-11). */
+{
+  const html = resultsContainer.innerHTML;
+  assert(
+    /<p class="quiz-rec-price">\$14<\/p>/.test(html),
+    "Quiz result shows the price on its own line"
+  );
+  assert(
+    /<div class="quiz-rec-media"><img src="\/assets\/img\/logo\.png" alt=""/.test(html),
+    "Quiz result shows a photo (decorative: the name is right beside it)"
+  );
+  const addBtn = (html.match(/<button[^>]*class="[^"]*quiz-rec-add[^"]*"[^>]*>[^<]*<\/button>/) || [
+    ""
+  ])[0];
+  assert(addBtn !== "", "Quiz result has an Add to Cart button (absent = failure)");
+  assert(
+    /class="[^"]*\byl-add-item\b/.test(addBtn) &&
+      addBtn.includes('data-item-id="sleep-salve"') &&
+      addBtn.includes('data-item-price="14.00"') &&
+      addBtn.includes('data-item-max-quantity="10"') &&
+      />Add to Cart<\/button>$/.test(addBtn),
+    "a one-option match adds straight to the cart through cart.js's .yl-add-item path",
+    addBtn
+  );
+  assert(
+    !addBtn.includes("data-item-custom1") && !html.includes("quiz-rec-variants"),
+    "a product with no options gets no option picker and no variant on the button"
+  );
+  assert(
+    html.includes(
+      '<a class="quiz-rec-details" href="/products/sleep-salve.html">See full details</a>'
+    ),
+    "Quiz result links to the product's full page"
+  );
+  assert(
+    !html.includes("quiz-runners"),
+    "no runner-ups are offered when nothing else fits the answers (bath-tea scored 0)"
+  );
+  assert(!/style="/.test(html), "the result card carries no inline styles");
+}
 assert(
   resultsContainer.innerHTML.includes('Earn <span class="pts-val">14</span> Alt-Points'),
   "Quiz renders loyalty points badge"
 );
+eq(resetBtn.hidden, true, "on the result, Reset steps aside for Take Quiz Again");
+
+/* Runner-ups: the next two down the same ranking, only if an answer pointed
+   at them and they can be bought today. */
+{
+  mockWindow.YL_CONTENT.quiz.questions[0].options[0].recommendedProductIds = [
+    "sleep-salve",
+    "bath-tea",
+    "moon-mist",
+    "night-oil",
+    "day-oil"
+  ];
+  const before = mockWindow.YL_PRODUCTS;
+  mockWindow.YL_PRODUCTS = {
+    products: before.products.concat([
+      { id: "moon-mist", name: "Moon Mist", price: 9, category: "ritual", comingSoon: true },
+      { id: "night-oil", name: "Night Oil", price: 11, category: "body", stock: 0 },
+      { id: "day-oil", name: "Day Oil", price: 13, category: "body", stock: 3 }
+    ]),
+    bundles: []
+  };
+  resultsContainer.innerHTML = "";
+  resultsContainer.style.display = "";
+  quizSection.dispatchEvent({ type: "click", target: submitBtn });
+  const html = resultsContainer.innerHTML;
+  const runners = html.match(/<a class="quiz-runner" href="[^"]*"/g) || [];
+  eq(
+    runners.join(" "),
+    '<a class="quiz-runner" href="/products/bath-tea.html" <a class="quiz-runner" href="/products/day-oil.html"',
+    "runner-ups are the next two that fit, in ranking order"
+  );
+  assert(html.includes("Also a good fit"), "the runner-ups sit under their own heading");
+
+  /* With only one other thing on the shelf, the list is one long. The
+     ranking alone would hand over the Coming Soon mist and the sold-out oil
+     next (they fit the answer just as well); the result must not. */
+  mockWindow.YL_PRODUCTS = {
+    products: mockWindow.YL_PRODUCTS.products.filter((p) => p.id !== "day-oil"),
+    bundles: []
+  };
+  resultsContainer.innerHTML = "";
+  resultsContainer.style.display = "";
+  quizSection.dispatchEvent({ type: "click", target: submitBtn });
+  const sparse = resultsContainer.innerHTML;
+  eq(
+    (sparse.match(/<a class="quiz-runner" href="[^"]*"/g) || []).join(" "),
+    '<a class="quiz-runner" href="/products/bath-tea.html"',
+    "a Coming Soon or sold-out product is never offered as a runner-up, even to fill the list"
+  );
+  assert(
+    sparse.includes("Sweet Dreams Sleep Salve") &&
+      !sparse.includes("Moon Mist") &&
+      !sparse.includes("Night Oil"),
+    "neither unavailable product is named anywhere on the result"
+  );
+  mockWindow.YL_PRODUCTS = before;
+  mockWindow.YL_CONTENT.quiz.questions[0].options[0].recommendedProductIds = ["sleep-salve"];
+}
+
+/* A match with a size to choose: the pills are on the result, nothing is
+   pre-picked, and the button is NOT an add button until one is. The quiz
+   used to send these to the product page; before that it added the first
+   size in the list without asking. */
+{
+  const before = mockWindow.YL_PRODUCTS;
+  mockWindow.YL_PRODUCTS = {
+    products: [
+      {
+        id: "sleep-salve",
+        name: "Sweet Dreams Sleep Salve",
+        price: 20,
+        category: "salves",
+        stock: 10,
+        blurb: "Herbal sleep salve.",
+        variants: {
+          name: "Size",
+          options: [
+            { label: "4 oz", priceDelta: 6, soldOut: true },
+            { label: "2 oz", priceDelta: 0 },
+            { label: "1 oz", priceDelta: -6 }
+          ]
+        }
+      }
+    ],
+    bundles: []
+  };
+  resultsContainer.innerHTML = "";
+  resultsContainer.style.display = "";
+  quizSection.dispatchEvent({ type: "click", target: submitBtn });
+  const html = resultsContainer.innerHTML;
+  const pills = html.match(/<input type="radio" name="quizRecVariant"[^>]*>/g) || [];
+  eq(pills.length, 3, "a match with options renders one radio pill per option");
+  assert(
+    pills.length === 3 &&
+      /value="4 oz" data-delta="6" disabled>$/.test(pills[0]) &&
+      /value="2 oz" data-delta="0">$/.test(pills[1]) &&
+      /value="1 oz" data-delta="-6">$/.test(pills[2]),
+    "the sold-out option is disabled and no option is pre-checked",
+    pills.join(" ")
+  );
+  assert(
+    html.includes('<fieldset class="pdp-variant-group quiz-rec-variants"><legend>Size</legend>') &&
+      html.includes("4 oz <small>sold out</small>") &&
+      html.includes('1 oz <small class="pdp-variant-price">&middot; $14</small>'),
+    "the picker is the product page's pill group: named, priced per option, sold out said in words"
+  );
+  const addBtn = (html.match(/<button[^>]*class="[^"]*quiz-rec-add[^"]*"[^>]*>/) || [""])[0];
+  assert(addBtn !== "", "the variant result still has its Add to Cart button (absent = failure)");
+  assert(
+    !/\byl-add-item\b/.test(addBtn) && !addBtn.includes("data-item-custom1-value"),
+    "until an option is picked the button is not an add button and names no option",
+    addBtn
+  );
+  assert(
+    addBtn.includes('data-item-price="20.00"') &&
+      addBtn.includes('data-item-custom1-name="Size"') &&
+      addBtn.includes('data-item-custom1-options="2 oz[+0.00]|1 oz[-6.00]"') &&
+      addBtn.includes('aria-describedby="quizRecHint"'),
+    "it carries the BASE price and the open options only: cart.js adds the chosen option's difference",
+    addBtn
+  );
+  assert(
+    html.includes('<p class="quiz-rec-hint" id="quizRecHint" role="status"></p>'),
+    "an empty status line waits under the button for the pick-one-first message"
+  );
+  assert(
+    /<p class="quiz-rec-price"><span data-i18n-tpl="tpl\.priceFrom"[^>]*>From \$14<\/span><\/p>/.test(
+      html
+    ),
+    'the price reads "From $14" until a size is picked (the cheapest size still on sale)'
+  );
+  mockWindow.YL_PRODUCTS = before;
+}
+
+/* No answer, no match. Nothing ships pre-checked any more, so a scripted
+   click on the (hidden) Find My Match button with a question unanswered goes
+   back to that question instead of scoring its first option. */
+{
+  const realQuerySelector = quizSection.querySelector;
+  quizSection.querySelector = (sel) =>
+    sel.includes(":checked") ? null : realQuerySelector.call(quizSection, sel);
+  resultsContainer.innerHTML = "";
+  resultsContainer.style.display = "";
+  step1El.style.display = "none";
+  quizSection.dispatchEvent({ type: "click", target: submitBtn });
+  assert(
+    resultsContainer.style.display !== "block" && resultsContainer.innerHTML === "",
+    "Find My Match renders nothing while a question is unanswered"
+  );
+  eq(step1El.style.display, "block", "and shows the first unanswered question instead");
+  quizSection.querySelector = realQuerySelector;
+}
+
+/* Tap an answer to move on; choosing with the keyboard does not. A real tap
+   or mouse click carries detail >= 1. The click an arrow key or Space fires
+   on a radio, and the one a <label> forwards to its input, carry 0. */
+{
+  const step = (el) => ({ closest: (sel) => (sel === ".quiz-step" ? el : null) });
+  const cardIn = (el) => ({ closest: (sel) => (sel === ".quiz-option-card" ? step(el) : null) });
+  const realSetTimeout = global.setTimeout;
+  const scheduled = [];
+  global.setTimeout = (fn, ms) => {
+    scheduled.push({ fn, ms });
+    return scheduled.length;
+  };
+  try {
+    step1El.style.display = "block";
+    step2El.style.display = "none";
+    quizSection.dispatchEvent({ type: "click", detail: 0, target: cardIn(step1El) });
+    eq(scheduled.length, 0, "a keyboard-chosen answer (click with detail 0) schedules no advance");
+
+    quizSection.dispatchEvent({ type: "click", detail: 1, target: cardIn(step1El) });
+    eq(scheduled.length, 1, "a tapped answer schedules the move to the next question");
+    assert(
+      scheduled.length === 1 && scheduled[0].ms > 0 && scheduled[0].ms <= 400,
+      "after a pause short enough to feel immediate and long enough to show the choice"
+    );
+    eq(step2El.style.display, "none", "nothing moves before that pause is up");
+    if (scheduled.length) scheduled[0].fn();
+    eq(step2El.style.display, "block", "then question 2 is shown");
+    eq(step1El.style.display, "none", "and question 1 is hidden");
+  } finally {
+    global.setTimeout = realSetTimeout;
+  }
+  // Leave the fixture the way the suites below expect it.
+  step1El.style.display = "";
+  step2El.style.display = "";
+}
 
 // A question name from content.json is interpolated into a CSS attribute
 // selector. A `"` in it used to throw a SyntaxError out of querySelector()

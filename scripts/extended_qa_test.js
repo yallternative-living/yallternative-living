@@ -603,16 +603,34 @@ function createStaticServer(port = 8083) {
       if (configure) await page.evaluate(configure);
       await page.evaluate(() => document.getElementById("open-apothecary-quiz-btn").click());
       await new Promise((r) => setTimeout(r, 300));
+      /* The keyboard path: choose the first answer of each question (no
+         answer ships pre-checked any more, and Next does nothing until its
+         question has one), then press the button that choosing revealed. A
+         scripted .click() carries detail 0, like an arrow key, so it chooses
+         without auto-advancing. */
+      const chooseFirstAnswer = (stepId) =>
+        page.evaluate((id) => {
+          const radio = document.querySelector("#" + id + ' input[type="radio"]');
+          if (radio) radio.click();
+          return !!radio;
+        }, stepId);
+      await chooseFirstAnswer("quiz-step-1");
       await page.evaluate(() => document.querySelectorAll(".quiz-next-step")[0].click());
       await new Promise((r) => setTimeout(r, 250));
+      await chooseFirstAnswer("quiz-step-2");
       await page.evaluate(() => document.querySelectorAll(".quiz-next-step")[1].click());
       await new Promise((r) => setTimeout(r, 250));
+      await chooseFirstAnswer("quiz-step-3");
       await page.evaluate(() => document.getElementById("quiz-submit-btn").click());
       await new Promise((r) => setTimeout(r, 700));
       return page.evaluate(() => {
         const c = document.getElementById("quiz-results-container");
         const badge = c ? c.querySelector(".alt-points-badge") : null;
-        const priceMatch = c ? c.innerHTML.match(/\$([\d.]+)/) : null;
+        /* The match's own price line. This used to be the first "$" anywhere
+           in the card, which is now whatever the markup happens to put first
+           and would read a runner-up's price the day the layout changed. */
+        const priceEl = c ? c.querySelector(".quiz-rec-price") : null;
+        const priceMatch = priceEl ? priceEl.textContent.match(/\$([\d.]+)/) : null;
         return {
           hasCard: !!(c && c.querySelector(".quiz-recommended-card")),
           badgeText: badge ? badge.textContent.replace(/\s+/g, " ").trim() : null,
