@@ -2697,5 +2697,174 @@ assert(
   );
 })();
 
+/* ---------- "On this page" index, heading ids, about-page links ---------- */
+(function pageIndexTests() {
+  console.log('\n"On this page" index + about-page links');
+  eq(
+    buildScript.headingSlug("3. Health &amp; Allergy Disclaimer"),
+    "health-allergy-disclaimer",
+    "slug drops the section number and the ampersand"
+  );
+  eq(
+    buildScript.headingSlug("Children's Privacy"),
+    "childrens-privacy",
+    "slug drops an apostrophe instead of splitting on it"
+  );
+  eq(
+    buildScript.headingSlug("Questions, Or <em>Want</em> Something Deleted?"),
+    "questions-or-want-something-deleted",
+    "slug ignores tags and punctuation"
+  );
+
+  const page =
+    '<body><div id="top-bar"></div><main id="main-content">\n' +
+    "<!--YL:pageIndex-->stale<!--/YL:pageIndex-->\n" +
+    '<h2 data-no-index id="glance">At A Glance</h2>\n' +
+    "<h2>1. First &amp; Foremost</h2><p>x</p>\n" +
+    '<h2 id="gift-cards">8. Digital Gift Cards</h2>\n' +
+    '<section class="cta-band"><h2>Back To The Good Stuff</h2></section></main></body>';
+  const out = buildScript.applyPageIndex(page, "test.html");
+  assert(
+    out.indexOf('<h2 id="first-foremost">1. First &amp; Foremost</h2>') !== -1,
+    "a heading with no id gets its slug"
+  );
+  assert(
+    out.indexOf('<h2 id="gift-cards">8. Digital Gift Cards</h2>') !== -1,
+    "an existing id is kept exactly"
+  );
+  assert(
+    out.indexOf('<li><a href="#first-foremost">1. First &amp; Foremost</a></li>') !== -1,
+    "the index links the new id with the heading text"
+  );
+  assert(
+    out.indexOf('<li><a href="#gift-cards">8. Digital Gift Cards</a></li>') !== -1,
+    "the index links the existing id"
+  );
+  assert(out.indexOf('href="#glance"') === -1, "a data-no-index heading is left out of the index");
+  assert(out.indexOf("stale") === -1, "the marker's old content is replaced");
+  assert(
+    out.indexOf("<h2>Back To The Good Stuff</h2>") !== -1,
+    "the closing CTA band's heading is not indexed or given an id"
+  );
+  eq((out.match(/<li>/g) || []).length, 2, "exactly the two indexable headings are listed");
+  eq(
+    buildScript.applyPageIndex(out, "test.html"),
+    out,
+    "running it again changes nothing (ids are stable)"
+  );
+
+  const throws = function (html, label) {
+    let threw = false;
+    try {
+      buildScript.applyPageIndex(html, "test.html");
+    } catch {
+      threw = true;
+    }
+    assert(threw, label);
+  };
+  throws(
+    page.split("<!--YL:pageIndex-->stale<!--/YL:pageIndex-->").join(""),
+    "a page with no marker fails the build"
+  );
+  throws(
+    "<main><!--YL:pageIndex--><!--/YL:pageIndex--><p>no headings</p></main>",
+    "a page with no headings fails the build"
+  );
+  throws(
+    '<main><!--YL:pageIndex--><!--/YL:pageIndex--><div id="same"></div><h2>Same</h2></main>',
+    "a slug that collides with an existing id fails the build"
+  );
+
+  /* The real pages: every indexable h2 has an id, every index link resolves,
+     and the one id that was already linked from elsewhere survives. */
+  ["policies.html", "privacy.html", "terms.html", "safety.html"].forEach(function (rel) {
+    const html = fs.readFileSync(path.join(__dirname, "..", rel), "utf8");
+    const nav = /<!--YL:pageIndex-->([\s\S]*?)<!--\/YL:pageIndex-->/.exec(html);
+    const hrefs = nav ? nav[1].match(/href="#([^"]+)"/g) || [] : [];
+    assert(
+      hrefs.length >= 3,
+      rel + " has an index of at least three sections (" + hrefs.length + ")"
+    );
+    const missing = hrefs.filter(function (h) {
+      const id = h.slice(7, -1);
+      return html.split('<h2 id="' + id + '"').length !== 2;
+    });
+    assert(
+      hrefs.length > 0 && missing.length === 0,
+      rel + ": every index link points at exactly one <h2 id> " + missing.join(" ")
+    );
+  });
+  assert(
+    fs
+      .readFileSync(path.join(__dirname, "../terms.html"), "utf8")
+      .indexOf('<h2 id="gift-cards">') !== -1,
+    "terms.html keeps #gift-cards"
+  );
+  const faq = fs.readFileSync(path.join(__dirname, "../faq.html"), "utf8");
+  const faqNav = /<!-- FAQ_INDEX:START -->([\s\S]*?)<!-- FAQ_INDEX:END -->/.exec(faq);
+  const faqLinks = faqNav ? faqNav[1].match(/href="#faq-\d+"/g) || [] : [];
+  const faqBlocks = faq.match(/<div class="reveal" id="faq-\d+">/g) || [];
+  assert(faqBlocks.length > 0, "faq.html has questions to index");
+  eq(faqLinks.length, faqBlocks.length, "faq.html's index lists every question once");
+  eq(
+    faqLinks.map(function (h) {
+      return h.slice(7, -1);
+    }),
+    faqBlocks.map(function (b) {
+      return /id="([^"]+)"/.exec(b)[1];
+    }),
+    "faq.html's index is in the same order, with the same faq-N ids, as the questions"
+  );
+
+  const social = {
+    instagram: "https://www.instagram.com/x",
+    tiktok: "https://www.tiktok.com/@x",
+    facebook: "",
+    youtube: "javascript:alert(1)"
+  };
+  const linked = buildScript.linkSocialMentions(
+    "Follow @x on Instagram and TikTok. Instagram again, Facebook, YouTube.",
+    social
+  );
+  eq(
+    (linked.match(/<a /g) || []).length,
+    2,
+    "only platforms with a usable URL are linked, once each"
+  );
+  assert(
+    linked.indexOf(
+      '<a href="https://www.instagram.com/x" target="_blank" rel="noopener noreferrer">Instagram<span class="sr-only"> (opens in new tab)</span></a> and'
+    ) !== -1,
+    "Instagram is linked to site.social.instagram"
+  );
+  assert(
+    linked.indexOf("Instagram again, Facebook, YouTube.") !== -1,
+    "a second mention, an empty URL and a javascript: URL stay plain text"
+  );
+  eq(
+    buildScript.linkSocialMentions("No platforms here.", social),
+    "No platforms here.",
+    "text with no platform name is returned unchanged"
+  );
+
+  const about = fs.readFileSync(path.join(__dirname, "../about.html"), "utf8");
+  ["bioImage", "secondaryImage"].forEach(function (key) {
+    const m = new RegExp(
+      "<!--YL:about\\." +
+        key +
+        'Link-->(?:<a href="products/([a-z0-9-]+)\\.html">)?<!--/YL:about\\.' +
+        key +
+        "Link-->"
+    ).exec(about);
+    assert(!!m, "about.html carries the " + key + " link marker");
+    if (m && m[1]) {
+      assert(
+        fs.existsSync(path.join(__dirname, "../products", m[1] + ".html")),
+        "about.html's " + key + " link points at a product page that exists (" + m[1] + ")"
+      );
+    }
+  });
+})();
+
 console.log(`\nbuild-site-data.test.js: ${passed} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);

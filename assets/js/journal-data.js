@@ -28,7 +28,12 @@ window.YL_JOURNAL = {
       "featuredProductId": "sleep-salve",
       "content": "We've all been there: staring at the ceiling, mentally sorting through every conversation we've had since 2012, wishing the day would actually feel finished. Modern life is loud, and carving out a quiet ten minutes before lights-out takes intention.\n\nThat's where our magnesium and arnica bedtime salve fits into the ritual. Whipped into rich shea butter, coconut oil, sweet almond oil, and beeswax, it softens dry skin on contact and gives you a reason to slow down and actually take care of yourself at the end of a long day.\n\nTo use it, warm a small dab between clean fingertips and massage it into your temples, the back of your neck, your shoulders, or the soles of your feet before bed. Taking a quiet minute to rub it in while lavender, chamomile, and cedarwood fill the air cues your evening wind-down. Sweet dreams, y'all!",
       "id": "magnesium-salve-benefits",
-      "readTime": "1 min read"
+      "readTime": "1 min read",
+      "cardImage": {
+        "src": "/assets/img/sleep-salve.jpg",
+        "avif": "/assets/img/sleep-salve-480.avif 480w, /assets/img/sleep-salve-800.avif 800w, /assets/img/sleep-salve.avif 1400w",
+        "webp": "/assets/img/sleep-salve-480.webp 480w, /assets/img/sleep-salve-800.webp 800w, /assets/img/sleep-salve.webp 1400w"
+      }
     },
     {
       "title": "What's the Deal with Small Batch Apothecary?",
@@ -44,7 +49,12 @@ window.YL_JOURNAL = {
       "featuredProductId": "shea-butter",
       "content": "If you look at the ingredients of a drugstore lotion, the first five are usually water, mineral oils, and synthetic fillers designed to make it sit on a warehouse shelf for three years.\n\nWhen we say 'small batch,' we mean that Savanna literally measures, stirs, and pours a few dozen jars at a time in her kitchen. Because we make fresh batches regularly instead of storing pallets for years, we keep our ingredient lists short and straightforward: real plant oils, raw shea butter, and botanicals (plus a cosmetic preservative only where water or moisture makes it necessary for safety).\n\nIt means you get fresher self-care, and you're supporting a real person, not a corporate lab. Keep it real, y'all.",
       "id": "small-batch-difference",
-      "readTime": "1 min read"
+      "readTime": "1 min read",
+      "cardImage": {
+        "src": "/assets/img/shea-butter.jpg",
+        "avif": "/assets/img/shea-butter-480.avif 480w, /assets/img/shea-butter-800.avif 800w, /assets/img/shea-butter.avif 1400w",
+        "webp": "/assets/img/shea-butter-480.webp 480w, /assets/img/shea-butter-800.webp 800w, /assets/img/shea-butter.webp 1400w"
+      }
     }
   ]
 };
