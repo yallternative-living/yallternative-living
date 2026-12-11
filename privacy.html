@@ -207,6 +207,7 @@
       <p class="breadcrumb"><a href="index.html">Home</a> / Privacy Policy</p>
       <span class="eyebrow">Privacy Policy</span>
       <h1>Privacy Policy</h1>
+      <p class="legal-updated">Last updated: <!--YL:privacy.lastUpdated-->November 27, 2026<!--/YL:privacy.lastUpdated--></p>
       <p class="lede"><!--YL:privacy.intro-->We don&#39;t like small print any more than you do, so here&#39;s what actually happens with your information when you spend time on this site: no jargon, no funny business.<!--/YL:privacy.intro--></p>
       <p class="muted legal-lang-note">Heads up: we keep this page in English on purpose. If your browser or our language picker shows it another way, the English text is the one that counts.</p>
     </div>
@@ -218,8 +219,27 @@
     <div class="container">
       <div class="policy-prose">
 
+        <!--YL:pageIndex--><nav class="page-index" aria-label="On this page">
+          <p class="page-index-title">On this page</p>
+          <ul>
+            <li><a href="#just-browsing">Just Browsing?</a></li>
+            <li><a href="#what-we-collect-directly">What We Collect Directly</a></li>
+            <li><a href="#reaction-reports">Reaction Reports</a></li>
+            <li><a href="#when-you-buy-something">When You Buy Something</a></li>
+            <li><a href="#our-email-updates">Our Email Updates</a></li>
+            <li><a href="#shopping-on-etsy">Shopping On Etsy</a></li>
+            <li><a href="#fonts">Fonts</a></li>
+            <li><a href="#cookies-analytics">Cookies &amp; Analytics</a></li>
+            <li><a href="#everyone-who-touches-your-data">Everyone Who Touches Your Data</a></li>
+            <li><a href="#childrens-privacy">Children's Privacy</a></li>
+            <li><a href="#your-rights">Your Rights</a></li>
+            <li><a href="#questions-or-want-something-deleted">Questions, Or Want Something Deleted?</a></li>
+            <li><a href="#changes-to-this-policy">Changes To This Policy</a></li>
+          </ul>
+        </nav><!--/YL:pageIndex-->
+
         <div class="reveal">
-          <h2>Just Browsing?</h2>
+          <h2 id="just-browsing">Just Browsing?</h2>
           <p>If you're only here to look around, here's the good news: this site doesn't require an account, and it doesn't create one for you in the background. A handful of things get saved as you poke around, and all of them live in your browser's <code>localStorage</code> on your own device, not on a server:</p>
           <ul>
             <li>Your theme choice (dark or light mode), so the site remembers which one you picked.</li>
@@ -234,7 +254,7 @@
         <hr class="rule">
 
         <div class="reveal">
-          <h2>What We Collect Directly</h2>
+          <h2 id="what-we-collect-directly">What We Collect Directly</h2>
           <p>Every form on this site is listed here, along with where what you type actually goes. Nothing on this list is optional to mention and nothing is left off it:</p>
           <ul>
             <li>Contact form (on the Contact page): your name, email address and message. Sent through our own service on <a href="https://www.cloudflare.com/privacypolicy/" target="_blank" rel="noopener noreferrer">Cloudflare Workers<span class="sr-only"> (opens in new tab)</span></a> and delivered to our inbox (with a short confirmation note back to you) through <a href="https://resend.com/legal/privacy-policy" target="_blank" rel="noopener noreferrer">Resend<span class="sr-only"> (opens in new tab)</span></a>. Nothing is stored in a database once the email is sent.</li>
@@ -256,7 +276,7 @@
         <hr class="rule">
 
         <div class="reveal">
-          <h2>Reaction Reports</h2>
+          <h2 id="reaction-reports">Reaction Reports</h2>
           <p>A reaction report is the one thing on this page we are not free to throw away. The Modernization of Cosmetics Regulation Act requires every body-care label to carry a way for you to report an adverse event (that is what the <a href="/safety.html">Report a Reaction</a> page is) and it requires us to keep what you send. So we do: every reaction report is kept for at least three years from the day it arrives, the period the law sets for a business our size. Nothing deletes them on a timer, so in practice it is longer; a record we still have is never the problem.</p>
           <p>What you type there goes to the same small service of ours on <a href="https://www.cloudflare.com/privacypolicy/" target="_blank" rel="noopener noreferrer">Cloudflare Workers<span class="sr-only"> (opens in new tab)</span></a> that handles checkout, which stores it in a database on Cloudflare and emails a copy to us through <a href="https://resend.com/legal/privacy-policy" target="_blank" rel="noopener noreferrer">Resend<span class="sr-only"> (opens in new tab)</span></a>, along with a monthly CSV compliance backup of that month's reports emailed to our shop inbox. Resend delivers those emails and your acknowledgement; it does not keep a searchable customer profile on our behalf. In the permanent reaction-report table we store only a one-way scramble of your IP address; a short-lived rate-limit counter on Cloudflare briefly keys on your connection IP for up to two minutes to stop automated floods and then clears itself automatically.</p>
           <p>We share reaction reports with the FDA only when the law requires it. That means a serious adverse event (death, a life-threatening reaction, hospitalisation, lasting disability, a birth defect, an infection, significant disfigurement, or a medical or surgical procedure to prevent one of those), which we have to report to the FDA within 15 business days on the MedWatch form. Nothing else goes to them, nothing goes to anyone else, and none of it is ever used for marketing, sold, or fed to any analytics tool. That page fires no analytics events at all. It is counted as a page view like any other page, and nothing about the report, including its reference number, goes with it.</p>
@@ -265,7 +285,7 @@
         <hr class="rule">
 
         <div class="reveal">
-          <h2>When You Buy Something</h2>
+          <h2 id="when-you-buy-something">When You Buy Something</h2>
           <p>Your cart lives right here on this site, and payment itself is handled by <a href="https://stripe.com" target="_blank" rel="noopener noreferrer">Stripe<span class="sr-only"> (opens in new tab)</span></a>, a third-party payment processor. When you check out, you're taken to a payment page hosted by Stripe. Your card details are entered there, not on our site, and never pass through or get stored on our servers. Stripe collects and stores your payment method, billing details, and shipping address.</p>
           <p>Getting you to that Stripe page and fulfilling your order runs through our service on <a href="https://www.cloudflare.com/privacypolicy/" target="_blank" rel="noopener noreferrer">Cloudflare Workers<span class="sr-only"> (opens in new tab)</span></a>, which re-prices your cart against our catalogue and asks Stripe for a payment page. After you pay, Stripe notifies that Cloudflare service, which keeps a compact operational database on Cloudflare (D1 and Durable Objects) holding: your order summary (items, totals, tracking link, and a one-way hash of your email for the passwordless Your Orders page), gift card codes with recipient emails and balances, live inventory counts (kept in sync with our in-person Square market register), and our email-delivery records (your email address for scheduled shipping, usage-guide, review-request, or opted-in cart-recovery notices, plus your permanent unsubscribe preference so we never re-email anyone who opts out). Scheduled email queue entries are pruned after 90 days; order records, gift card balances, welcome/birthday promo records, and unsubscribe records are kept so your history, cards, and opt-outs keep working. All transactional and opted-in shop emails are sent through <a href="https://resend.com/legal/privacy-policy" target="_blank" rel="noopener noreferrer">Resend<span class="sr-only"> (opens in new tab)</span></a>.</p>
           <p>For the full details on how Stripe handles your data, read <a href="https://stripe.com/privacy" target="_blank" rel="noopener noreferrer">Stripe's own privacy policy<span class="sr-only"> (opens in new tab)</span></a>: they're the ones actually storing and processing that information, so they're the most accurate source on it.</p>
@@ -273,25 +293,25 @@
         <hr class="rule">
 
         <div class="reveal">
-          <h2>Our Email Updates</h2>
+          <h2 id="our-email-updates">Our Email Updates</h2>
           <p>If you sign up for our email updates, the email address you provide is stored by <a href="https://kit.com/privacy" target="_blank" rel="noopener noreferrer">Kit<span class="sr-only"> (opens in new tab)</span></a> (the service formerly called ConvertKit), and used only to send you the updates you asked for. The signup form posts straight to Kit, so your address goes to them directly. We don't sell it or share it with anyone outside of running that newsletter, and you can unsubscribe any time using the link included in any email we send.</p>
         </div>
         <hr class="rule">
 
         <div class="reveal">
-          <h2>Shopping On Etsy</h2>
+          <h2 id="shopping-on-etsy">Shopping On Etsy</h2>
           <p>Some of our goods are also listed on our <a href="https://www.etsy.com/shop/YallternativeLivinCO" target="_blank" rel="noopener noreferrer">Etsy shop<span class="sr-only"> (opens in new tab)</span></a>, and this site links out there as another way to buy. Once you click through to Etsy, you're on Etsy's platform and subject to <a href="https://www.etsy.com/legal/privacy/" target="_blank" rel="noopener noreferrer">Etsy's own privacy policy<span class="sr-only"> (opens in new tab)</span></a>, which is separate from this one and out of our hands.</p>
         </div>
         <hr class="rule">
 
         <div class="reveal">
-          <h2>Fonts</h2>
+          <h2 id="fonts">Fonts</h2>
           <p>The typefaces on this site are served from our own domain, so loading a page does not send a font request to Google or to any other font provider. No font-related third parties are involved.</p>
         </div>
         <hr class="rule">
 
         <div class="reveal">
-          <h2>Cookies &amp; Analytics</h2>
+          <h2 id="cookies-analytics">Cookies &amp; Analytics</h2>
           <p>The browser storage this site uses is the functional kind, listed in full under &ldquo;Just Browsing?&rdquo; above: your theme, your wishlist, your cart, your recently viewed items, an applied gift card, and your language choice (in local storage). None of it is used for tracking or advertising, and none of it sets a cookie.</p>
           <p>This site runs <a href="https://umami.is/" target="_blank" rel="noopener noreferrer">Umami<span class="sr-only"> (opens in new tab)</span></a> for analytics. Umami is cookieless, doesn't collect or store personal data, doesn't fingerprint your device, and can't track you across other websites. It counts anonymous, aggregate activity: which pages get looked at, which products get added to a cart or saved to a wishlist, which quiz answer came out, when a checkout is started and whether it went through, and the total of a completed order. Never who.</p>
           <p>Two specifics worth spelling out. We strip the query string off every web address before it is counted, so the order reference in a receipt link, the address in a mailing-list link, and the reference number on a reaction report are never sent. What we add back is a short, fixed list: the campaign tag on a link we published ourselves, so we can tell whether a post or a market QR code brought anyone here; the shop filter you arrived on, like &ldquo;apparel&rdquo; or &ldquo;dry-skin&rdquo;; and the click tag a social network or ad network attaches to its own links. That last one is a random string standing for one click, not for you, and it is never joined to anything else. Also, our search box reports only how long a search was and whether it found anything, never what you typed. Separately, when an order is paid, our Cloudflare webhook reports an anonymous aggregate &ldquo;Order Paid&rdquo; total directly to Umami (no customer name, email, or order ID).</p>
@@ -304,7 +324,7 @@
         <hr class="rule">
 
         <div class="reveal">
-          <h2>Everyone Who Touches Your Data</h2>
+          <h2 id="everyone-who-touches-your-data">Everyone Who Touches Your Data</h2>
           <p>We're one person and a workshop, so almost everything here is somebody else's service doing a job we can't do ourselves. This is the whole list, and what each one is for:</p>
           <ul>
             <li><a href="https://stripe.com/privacy" target="_blank" rel="noopener noreferrer">Stripe<span class="sr-only"> (opens in new tab)</span></a> handles online payments and holds your name, shipping address, email and payment details.</li>
@@ -323,29 +343,29 @@
         <hr class="rule">
 
         <div class="reveal">
-          <h2>Children's Privacy</h2>
+          <h2 id="childrens-privacy">Children's Privacy</h2>
           <p>This site and everything we sell is intended for adults, not for children. It isn't directed at anyone under 13, and we don't knowingly collect information from kids.</p>
         </div>
         <hr class="rule">
 
         <div class="reveal">
-          <h2>Your Rights</h2>
+          <h2 id="your-rights">Your Rights</h2>
           <p>We're a tiny handmade business, not a compliance department, so we won't claim any formal certification here. But if you're in the EU, the UK, California, or anywhere else with specific data rights you'd like to exercise (access, correction, deletion, whatever it may be), email us and we'll do our honest best to help.</p>
         </div>
         <hr class="rule">
 
         <div class="reveal">
-          <h2>Questions, Or Want Something Deleted?</h2>
+          <h2 id="questions-or-want-something-deleted">Questions, Or Want Something Deleted?</h2>
           <p>There's no self-serve portal or automated system here. Just us. If you have questions about this policy, want to know what we have on file, or want your email address (or anything else we hold) deleted, email <a href="mailto:privacy@yallternativeliving.com">privacy@yallternativeliving.com</a> and we'll take care of it by hand.</p>
         </div>
         <hr class="rule">
 
         <div class="reveal">
-          <h2>Changes To This Policy</h2>
+          <h2 id="changes-to-this-policy">Changes To This Policy</h2>
           <p>If how this site handles data ever changes (a new tool or a new feature), we'll update this page to keep it accurate rather than let it go stale.</p>
-          <p class="policy-updated">Last updated: <!--YL:privacy.lastUpdated-->November 27, 2026<!--/YL:privacy.lastUpdated--></p>
         </div>
 
+        <p class="back-to-top"><a href="#top">Back to top</a></p>
       </div>
     </div>
   </section>

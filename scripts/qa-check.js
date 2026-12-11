@@ -1553,6 +1553,56 @@ section("Content integrity: claims the rest of the site contradicts");
     ok("policies.html states the real processing time");
   }
 
+  /* policies.html opens with an at-a-glance box. A summary that drifts from
+     the policy under it is worse than no summary, so every figure in the box
+     (a dollar amount, a number of days) must also appear in the policy text
+     below it, and the free-shipping figure must be the one in products.json. */
+  var glanceMatch = /<section class="policy-glance"[\s\S]*?<\/section>/.exec(policiesText);
+  if (!glanceMatch) {
+    fail("policies.html at-a-glance box", "not found");
+  } else {
+    var normalise = function (html) {
+      return html
+        .replace(/<!--[\s\S]*?-->/g, "")
+        .replace(/&ndash;|\u2013/g, "-")
+        .replace(/<[^>]*>/g, " ");
+    };
+    var glanceText = normalise(glanceMatch[0]);
+    var policyBody = normalise(policiesText.slice(glanceMatch.index + glanceMatch[0].length));
+    var figures = glanceText.match(/\$\d+(?:\.\d+)?|\d+(?:-\d+)?\s+(?:business\s+)?days/g) || [];
+    if (figures.length < 4) {
+      fail(
+        "policies.html at-a-glance box",
+        "expected at least 4 figures to check, found " + figures.length
+      );
+    } else {
+      var absent = figures.filter(function (fig) {
+        return policyBody.indexOf(fig) === -1;
+      });
+      if (absent.length) {
+        fail(
+          "policies.html at-a-glance box states a figure the policy below it does not",
+          absent.join(", ")
+        );
+      } else {
+        ok(
+          "policies.html at-a-glance: all " +
+            figures.length +
+            " figures are repeated from the policy text below"
+        );
+      }
+    }
+    var shopThreshold = "$" + Number(catalog.shop && catalog.shop.freeShippingThreshold);
+    if (glanceText.indexOf(shopThreshold + " ") !== -1) {
+      ok("policies.html at-a-glance free-shipping figure is products.json's " + shopThreshold);
+    } else {
+      fail(
+        "policies.html at-a-glance free-shipping figure",
+        "does not state " + shopThreshold + " from products.json"
+      );
+    }
+  }
+
   /* L11 -- workers/checkout.js waives shipping at >= the threshold, so an
      exactly-$40.00 cart ships free. "over $40" left that case undefined. */
   var overFortyPages = [];

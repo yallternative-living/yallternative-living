@@ -4532,6 +4532,165 @@ body.shop-sheet-open {
   max-width: 76ch;
 }
 
+/* "Last updated" sits under the h1 on privacy.html and terms.html (it used to
+   be the last line of a 23-screen page). The shared .page-hero paragraph rule
+   sets its margin and size; this only mutes it. */
+.page-hero .legal-updated {
+  color: var(--paper-dim);
+  font-size: 1rem;
+  margin-top: 0;
+}
+
+/* "On this page": the section index under the hero of faq.html and the four
+   legal pages, written by scripts/build-site-data.js (renderPageIndexHtml).
+   A plain list of in-page links; two columns once there is room. `nav.` in
+   the selectors is deliberate: each legal page's own <style> block styles
+   `.policy-prose ul` and `.policy-prose li` with the same specificity as a
+   bare class would have here. */
+nav.page-index {
+  margin: 0 0 var(--space-6);
+  padding: var(--space-4) var(--space-5);
+  background: var(--ink-2);
+  border: 1px solid var(--hide);
+  border-radius: var(--radius-lg);
+}
+nav.page-index .page-index-title {
+  margin: 0;
+  font-family: var(--font-body);
+  font-size: 0.8rem;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--whiskey);
+}
+nav.page-index ul {
+  list-style: none;
+  margin: var(--space-2) 0 0;
+  padding: 0;
+
+  @media (min-width: 720px) {
+    columns: 2;
+    column-gap: var(--space-6);
+  }
+}
+nav.page-index li {
+  margin: 0;
+  break-inside: avoid;
+  color: var(--paper);
+}
+/* 44px rows: these are the page's main navigation on a phone. */
+nav.page-index a {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 6px 0;
+  font-size: 1rem;
+  line-height: 1.35;
+  color: var(--paper);
+  text-decoration: underline;
+  text-decoration-color: var(--hide);
+  text-underline-offset: 3px;
+
+  &:hover {
+    color: var(--whiskey);
+    text-decoration-color: currentColor;
+  }
+}
+/* faq.html's index is 24 long questions, so it ships closed. */
+nav.page-index summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 44px;
+  cursor: pointer;
+  list-style: none;
+
+  &::-webkit-details-marker {
+    display: none;
+  }
+  &::after {
+    content: "+";
+    font-size: 1.5rem;
+    font-weight: 300;
+    line-height: 1;
+    letter-spacing: 0;
+    transition: transform 0.2s ease;
+  }
+}
+nav.page-index details[open] > summary::after {
+  transform: rotate(45deg);
+}
+/* A section opened from the index lands below the sticky header, not under
+   it (html already carries scroll-padding-top; this is the same clearance
+   for browsers that apply it to the target instead). */
+.policy-prose h2[id],
+.safety-prose h2[id],
+.safety-form-wrap h2[id],
+.contact-faq > [id] {
+  scroll-margin-top: var(--space-4);
+}
+
+.back-to-top {
+  margin: var(--space-6) 0 0;
+
+  & a {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+    font-size: 1rem;
+    color: var(--paper);
+    text-decoration: underline;
+    text-underline-offset: 3px;
+  }
+  & a:hover {
+    color: var(--whiskey);
+  }
+}
+
+/* policies.html "At a glance": the five figures a shopper came for, above the
+   policy text that states them in full. `section.` so the heading rule
+   outranks the page's own `.policy-prose h2` (1.4rem), which loads later. */
+section.policy-glance {
+  margin: 0 0 var(--space-5);
+  padding: var(--space-5);
+  background: var(--ink-2);
+  border: 1px solid var(--hide);
+  border-radius: var(--radius-lg);
+
+  & h2 {
+    margin: 0 0 var(--space-3);
+    font-family: var(--font-body);
+    font-size: 0.8rem;
+    font-weight: 700;
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+    color: var(--whiskey);
+  }
+  & dl {
+    margin: 0;
+    display: grid;
+    gap: var(--space-3);
+  }
+  & dl > div {
+    display: grid;
+    gap: 2px var(--space-4);
+
+    @media (min-width: 600px) {
+      grid-template-columns: 9.5rem 1fr;
+    }
+  }
+  & dt {
+    font-weight: 700;
+    color: var(--paper);
+  }
+  & dd {
+    margin: 0;
+    font-size: 1rem;
+    line-height: 1.5;
+    color: var(--paper-dim);
+  }
+}
+
 .breadcrumb {
   font-size: 0.78rem;
   color: var(--paper-dim);
@@ -4607,6 +4766,22 @@ hr.rule {
   & picture {
     display: block;
   }
+  /* about.html links each story photo to the product it shows. */
+  & > a {
+    display: block;
+  }
+  & > a:focus-visible {
+    outline-offset: -4px;
+  }
+}
+/* about.html: the platform names in the "follow us" line are links, and the
+   markets paragraph ends in a way to the calendar. */
+.about-community blockquote a {
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.about-community-cta {
+  margin: var(--space-5) 0 0;
 }
 
 /* ── Announcement bar ─────────────────────────────────── */
@@ -7486,6 +7661,33 @@ dialog.restock-alert-modal {
 /* ==========================================================================
    Milestone 4: Apothecary Journal & Content Hub Enhancements
    ========================================================================== */
+
+/* Journal index cards (journal.html). The headline is the card's one link and
+   its ::after is stretched over the whole card, so the photo, the headline
+   and the blank space between them all open the post without a second link
+   (and a second, identical accessible name) wrapped round the image. The
+   topic pills and the Read Post button sit above that layer so they keep
+   their own clicks. */
+.journal-card {
+  position: relative;
+}
+.journal-card-link::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+}
+.journal-card .journal-tags,
+.journal-card .card-foot-row .btn {
+  position: relative;
+  z-index: 1;
+}
+/* A post headline, not a product name: the shared card title is 1.02rem
+   (0.9rem under 600px), which put a 14.4px headline over a 14.08px excerpt
+   on a phone. Two classes, so it also beats the nested max-width rule. */
+.journal-card .card-body h3 {
+  font-size: 1.15rem;
+  line-height: 1.3;
+}
 
 /* Reading Time & Metadata in Journal Cards */
 .journal-card-meta {

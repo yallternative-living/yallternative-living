@@ -10414,6 +10414,89 @@
     );
   }
 
+  /* ---------- journal.html card grid ----------
+     The SAME template as renderJournalCardHtml / renderJournalListHtml in
+     scripts/build-site-data.js, which writes the list into journal.html at
+     build time. The two must return the same string for the same post:
+     scripts/journal-engine.test.js compares them for every post, so change
+     both or `npm test` fails. post.cardImage is resolved by the build from
+     the image manifest and shipped in journal-data.js. */
+  var JOURNAL_CARD_SIZES = "(max-width: 600px) 92vw, (max-width: 980px) 46vw, 400px";
+
+  function renderJournalCardHtml(post, index) {
+    var url = "/journal/" + encodeURIComponent(post.id) + ".html";
+    var image = post.cardImage || (post.image ? { src: rootAbsImage(post.image) } : null);
+    var media = "";
+    if (image && image.src) {
+      var sizesAttr = ' sizes="' + JOURNAL_CARD_SIZES + '"';
+      media =
+        '<div class="card-media"><picture>' +
+        (image.avif
+          ? '<source type="image/avif" srcset="' + attrEsc(image.avif) + '"' + sizesAttr + ">"
+          : "") +
+        (image.webp
+          ? '<source type="image/webp" srcset="' + attrEsc(image.webp) + '"' + sizesAttr + ">"
+          : "") +
+        '<img src="' +
+        attrEsc(image.src) +
+        '" alt="" width="400" height="340"' +
+        (index === 0 ? ' fetchpriority="high"' : ' loading="lazy"') +
+        ' decoding="async">' +
+        "</picture></div>";
+    }
+    return (
+      '<article class="card journal-card reveal">' +
+      media +
+      '<div class="card-body">' +
+      '<div class="journal-card-meta">' +
+      '<span class="card-cat">Published ' +
+      attrEsc(formatPostDate(post.date)) +
+      "</span>" +
+      '<span class="journal-reading-time">' +
+      renderClockIconSvg() +
+      " " +
+      attrEsc(post.readingTime || post.readTime || getReadingTime(post)) +
+      "</span>" +
+      "</div>" +
+      '<h3><a class="journal-card-link" href="' +
+      attrEsc(url) +
+      '">' +
+      attrEsc(post.title) +
+      "</a></h3>" +
+      renderJournalTagsHtml(post.tags) +
+      "<p>" +
+      attrEsc(post.excerpt) +
+      "</p>" +
+      '<div class="card-foot">' +
+      '<div class="card-foot-row">' +
+      '<a href="' +
+      attrEsc(url) +
+      '" class="btn btn-outline btn-sm">Read Post →</a>' +
+      "</div>" +
+      "</div>" +
+      "</div>" +
+      "</article>"
+    );
+  }
+
+  function renderJournalListHtml(posts, published) {
+    var list = (published && Array.isArray(posts) && posts) || [];
+    if (!list.length) {
+      return (
+        '<div class="section-head reveal">' +
+        "  <h2>Journal Coming Soon</h2>" +
+        "  <p>Savanna is stirring up some stories. Check back soon for herbal folklore, batch updates, and behind-the-scenes thoughts.</p>" +
+        "</div>"
+      );
+    }
+    return (
+      '<h2 class="sr-only">Latest Articles</h2>' +
+      '<div class="grid grid-3 stagger">' +
+      list.map(renderJournalCardHtml).join("") +
+      "</div>"
+    );
+  }
+
   function findFeaturedProduct(productId) {
     if (!productId) return null;
     var products = (window.YL_PRODUCTS && window.YL_PRODUCTS.products) || [];
@@ -10575,13 +10658,7 @@
   if (journalApp && window.YL_JOURNAL) {
     var journalPosts = window.YL_JOURNAL.posts || [];
     var currentJournalTagFilter = null;
-
-    /* Each post's own static page (see routeJournal below for the old
-       `#post-<slug>` address). Root-absolute so the same string is right from
-       journal.html and from anywhere the search results render it. */
-    function postPageUrl(post) {
-      return "/journal/" + encodeURIComponent(post.id) + ".html";
-    }
+    var journalListRendered = false;
 
     function renderJournalList() {
       /* Switched off, or on with nothing written yet: both get the same
@@ -10589,11 +10666,8 @@
          sitemap.xml and out of llms.txt while the flag is off and carries a
          noindex tag, so the only way to see this is to already know the URL. */
       if (!enableJournal || journalPosts.length === 0) {
-        journalApp.innerHTML =
-          '<div class="section-head reveal">' +
-          "  <h2>Journal Coming Soon</h2>" +
-          "  <p>Savanna is stirring up some stories. Check back soon for herbal folklore, batch updates, and behind-the-scenes thoughts.</p>" +
-          "</div>";
+        journalListRendered = true;
+        journalApp.innerHTML = renderJournalListHtml([], false);
         wireReveal(journalApp);
         return;
       }
@@ -10613,62 +10687,28 @@
           "</div>"
         : "";
 
-      var listHtml =
-        filterBannerHtml +
-        '<h2 class="sr-only">Latest Articles</h2>' +
-        '<div class="grid grid-3 stagger">' +
-        filteredPosts
-          .map(function (post) {
-            var readTime = getReadingTime(post);
-            var tagsHtml = renderJournalTagsHtml(post.tags);
-            return (
-              '<article class="card reveal">' +
-              (post.image
-                ? '<div class="card-media">' +
-                  "  <picture>" +
-                  '    <img src="' +
-                  attrEsc(post.image) +
-                  '" alt="' +
-                  attrEsc(post.title) +
-                  '" loading="lazy" width="400" height="300" style="object-fit:cover; width:100%; height:100%;">' +
-                  "  </picture>" +
-                  "</div>"
-                : "") +
-              '<div class="card-body">' +
-              '  <div class="journal-card-meta">' +
-              '    <span class="card-cat">Published ' +
-              attrEsc(formatPostDate(post.date)) +
-              "</span>" +
-              '    <span class="journal-reading-time">' +
-              renderClockIconSvg() +
-              " " +
-              attrEsc(readTime) +
-              "</span>" +
-              "  </div>" +
-              '  <h3><a href="' +
-              attrEsc(postPageUrl(post)) +
-              '">' +
-              attrEsc(post.title) +
-              "</a></h3>" +
-              tagsHtml +
-              "  <p>" +
-              attrEsc(post.excerpt) +
-              "</p>" +
-              '  <div class="card-foot">' +
-              '    <div class="card-foot-row">' +
-              '      <a href="' +
-              attrEsc(postPageUrl(post)) +
-              '" class="btn btn-outline btn-sm">Read Post →</a>' +
-              "    </div>" +
-              "  </div>" +
-              "</div>" +
-              "</article>"
-            );
-          })
-          .join("") +
-        "</div>";
-
-      journalApp.innerHTML = listHtml;
+      /* The build already wrote this exact list into the page (see
+         renderJournalListHtml in scripts/build-site-data.js). With no filter
+         on, adopt it: replacing it would re-request the images and is how
+         the footer used to jump. Anything else -- a filter, a list this
+         script has already replaced, the "coming soon" notice still in the
+         page -- is rendered here from the same template. */
+      var staticCards = journalApp.querySelectorAll("article.journal-card");
+      var adoptStatic =
+        !currentJournalTagFilter &&
+        !journalListRendered &&
+        staticCards.length === journalPosts.length;
+      journalListRendered = true;
+      if (!adoptStatic) {
+        /* A topic nobody has written under yet (a hand-typed #tag=) keeps
+           the banner and its Clear button over an empty grid, not the
+           "coming soon" notice an empty Journal gets. */
+        journalApp.innerHTML =
+          filterBannerHtml +
+          (filteredPosts.length
+            ? renderJournalListHtml(filteredPosts, true)
+            : '<h2 class="sr-only">Latest Articles</h2><div class="grid grid-3 stagger"></div>');
+      }
 
       journalApp.querySelectorAll(".journal-tag").forEach(function (btn) {
         btn.addEventListener("click", function (e) {
@@ -16022,6 +16062,8 @@
       getReadingTime: getReadingTime,
       renderClockIconSvg: renderClockIconSvg,
       renderJournalTagsHtml: renderJournalTagsHtml,
+      renderJournalCardHtml: renderJournalCardHtml,
+      renderJournalListHtml: renderJournalListHtml,
       findFeaturedProduct: findFeaturedProduct,
       renderFeaturedProductCardHtml: renderFeaturedProductCardHtml,
       formatReviewDate: formatReviewDate,
