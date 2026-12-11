@@ -430,10 +430,18 @@ const INTERACTIVE_INCOMPLETE_BASELINE = {
      incomplete checks on symbol-only buttons (`×`, `−`, `+`) inside the open
      cart drawer (cannot decide programmatically whether a glyph matches its
      spoken aria-label; 0 violations). */
+  /* Re-measured 2026-12-11, when each of these scans got a browser context
+     of its own. They used to share one profile, so the cart one scan filled
+     was still there for the next and the count depended on the order the
+     scans ran in: shop light read 10 and the product page 11. From an empty
+     cart every time, the two themes of a page agree, as the same DOM should:
+     shop 11 (7 colour-contrast nodes behind a pseudo-element or an overlap,
+     the 3 glyph buttons, and the breadcrumb link over the hero gradient),
+     the product page 10 (it has no breadcrumb over a gradient). */
   "shop.html [dark] {cart drawer open @390}": 11,
-  "shop.html [light] {cart drawer open @390}": 10,
-  "products/miracle-balm.html [dark] {cart drawer open @390}": 11,
-  "products/miracle-balm.html [light] {cart drawer open @390}": 11
+  "shop.html [light] {cart drawer open @390}": 11,
+  "products/miracle-balm.html [dark] {cart drawer open @390}": 10,
+  "products/miracle-balm.html [light] {cart drawer open @390}": 10
 };
 const INTERACTIVE_INCOMPLETE_DEFAULT = 0;
 
@@ -712,7 +720,13 @@ async function scanAndRecord(page, label, axeSource, incompleteByPage, pin, skip
             });
           }
           const label = `${pageName} [${theme}] {${state.name}}`;
-          const page = await browser.newPage();
+          /* A context of its own, so every scan starts with empty storage.
+             These pages used to share one profile, and the cart-drawer state
+             adds an item: the fourth scan was measuring a drawer with the
+             three earlier scans' lines still in it (24 controls where a
+             first visit has 18), so its count depended on the scan order. */
+          const context = await browser.createBrowserContext();
+          const page = await context.newPage();
           try {
             await page.setViewport(INTERACTIVE_VIEWPORT);
             await page.evaluateOnNewDocument((t) => {
@@ -757,6 +771,7 @@ async function scanAndRecord(page, label, axeSource, incompleteByPage, pin, skip
             else console.log(`  ✓ ${label} -- ${note}`);
           } finally {
             await page.close().catch(() => {});
+            await context.close().catch(() => {});
           }
         }
       }

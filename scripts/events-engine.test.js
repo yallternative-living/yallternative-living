@@ -306,6 +306,65 @@ assert(
     "Half Rooted Colombian Restaurant, 1419 Wade Hampton Blvd, Greenville, SC",
   "Google Calendar gets the same venue and address"
 );
+/* A one-day event whose label gives both hours is saved WITH those hours.
+   It used to be all-day: a 6:30pm ticketed workshop the header counted down
+   to the minute landed in the shopper's calendar with no time on it.
+   6:30pm-8:30pm Eastern on 11 December (EST, UTC-5) is 23:30Z-01:30Z. */
+const workshop = {
+  id: "yuletide-2026-12-11",
+  date: "2026-12-11",
+  endDate: "2026-12-11",
+  dateLabel: "December 11, 2026 · Friday, 6:30pm–8:30pm",
+  name: "Sip, Sparkle & Create",
+  location: "Greenville, SC"
+};
+eq(
+  main.getCalendarTimes(workshop),
+  { start: "20261211T233000Z", end: "20261212T013000Z" },
+  "getCalendarTimes: a one-day event with both hours is timed, in UTC"
+);
+assert(
+  venueIcs.includes("DTSTART:20261211T233000Z") && venueIcs.includes("DTEND:20261212T013000Z"),
+  "ICS for that event carries the timed start and end"
+);
+assert(!venueIcs.includes("VALUE=DATE"), "...and is no longer an all-day entry");
+assert(
+  new URL(main.generateGoogleCalendarUrl(workshop)).searchParams.get("dates") ===
+    "20261211T233000Z/20261212T013000Z",
+  "Google Calendar gets the same timed range"
+);
+/* Summer: the offset is EDT (UTC-4), not a constant. */
+eq(
+  main.getCalendarTimes({ date: "2026-08-21", dateLabel: "August 21, 2026 · Friday, 6:30pm–9pm" }),
+  { start: "20260821T223000Z", end: "20260822T010000Z" },
+  "getCalendarTimes: daylight time uses the daylight offset"
+);
+/* An aside in the label is not the event's hours: the last clock in
+   "11am–3pm (rain date Dec 12, 1pm)" used to become the end time. */
+eq(
+  main.getCalendarTimes({
+    date: "2026-12-13",
+    dateLabel: "December 13, 2026 · Sunday, 11am–3pm (rain date Dec 12, 1pm)"
+  }),
+  { start: "20261213T160000Z", end: "20261213T200000Z" },
+  "getCalendarTimes: a parenthetical aside does not move the end time"
+);
+/* Everything else stays all-day rather than guess. */
+eq(
+  main.getCalendarTimes({
+    date: "2026-12-05",
+    endDate: "2026-12-06",
+    dateLabel: "December 5–6, 2026 · Sat & Sun, 10am–4pm"
+  }),
+  null,
+  "getCalendarTimes: a multi-day market stays all-day"
+);
+eq(
+  main.getCalendarTimes({ date: "2026-11-06", dateLabel: "November 6, 2026 · Friday, 6:30pm" }),
+  null,
+  "getCalendarTimes: a start with no end stays all-day (no invented duration)"
+);
+eq(main.getCalendarTimes(singleDayEvent), null, "getCalendarTimes: no label, no times");
 assert(icsOutput.includes("STATUS:CONFIRMED"), "ICS contains STATUS:CONFIRMED");
 assert(
   icsOutput.endsWith("END:VEVENT\r\nEND:VCALENDAR"),

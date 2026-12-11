@@ -34,7 +34,16 @@
   var noCode = document.getElementById("welcomeNoCode");
   var form = document.getElementById("welcomeCodeForm");
   var status = document.getElementById("welcomeCodeStatus");
+  var lede = document.getElementById("welcomeLede");
   if (!card || !codeEl) return;
+
+  /* The page opened with "Here's 10% off your first order, as promised."
+     over nothing but an email box: the code is emailed, never shown here
+     (see the header), so the sentence promised something the page could not
+     do. It now says what is actually about to happen in each state. */
+  function setLede(text) {
+    if (lede) lede.textContent = text;
+  }
 
   /* Claim the card. See the header: this is what stops main.js writing the
      shared CMS code into it a moment later. */
@@ -110,6 +119,7 @@
       form.hidden = true;
       form.style.display = "none";
     }
+    setLede("Check your inbox: that's where your 10% off code lands.");
     say(
       message ||
         "If that address is on our list and hasn't ordered with us before, your code is on its way to its inbox.",
@@ -134,6 +144,9 @@
     }
     form.hidden = false;
     form.style.display = "flex";
+    setLede(
+      "Your 10% off code goes to your inbox, so it only ever reaches you. Tell us which one."
+    );
     if (message) say(message, false);
   }
 
@@ -149,6 +162,9 @@
     var site = (window.YL_CONTENT && window.YL_CONTENT.site) || {};
     var fallback = site.welcomeCode;
     if (fallback && fallback !== "YOUR_WELCOME_CODE") {
+      /* The form's lede ("...goes to your inbox. Tell us which one.") is
+         untrue once the code is on the page instead. */
+      setLede("Here's 10% off your first order, as promised.");
       showCode(fallback);
       return;
     }
@@ -306,7 +322,7 @@
     /* Kit's confirmation redirect does not pass the address along, so we
        genuinely do not have it here -- say so, rather than looking like we
        forgot (live audit nit). */
-    showForm("Enter the email you subscribed with and we'll generate your welcome code.");
+    showForm();
   }
 
   var copyBtn = document.getElementById("welcomeCodeCopyBtn");

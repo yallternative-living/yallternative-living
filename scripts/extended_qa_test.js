@@ -485,14 +485,19 @@ function createStaticServer(port = 8083) {
       resetShop
     );
 
-    /* ---------- 6. Lightbox opens on the full photo list ----------
+    /* ---------- 6. Card photo goes to the product; lightbox photo list ----------
        products.json splits photos into `image` (the primary) and `images`
        (the ALT shots only) -- the primary is NOT a member of `images`. Both
        lightbox entry points passed `images` alone, so the primary photo was
        missing from the lightbox entirely: the dot strip was one short, and
        clicking the default slide "enlarged" the first alt photo instead of
        the photo the shopper was actually looking at. Both paths now pass
-       [p.image].concat(p.images). */
+       [p.image].concat(p.images).
+
+       Since the 2026-12 shop audit only ONE of those entry points is left on
+       shop.html: the #<product-id> deep link (6b). A tap on a card's photo
+       used to be the other, and it now does what a shopper expects of a
+       product photo in a grid: it opens the product page (6a). */
     console.log("\n--- Testing Lightbox Photo List (primary + alts) ---");
 
     // Fresh load: section 5 leaves the grid filtered, and if its reset ever
@@ -534,27 +539,99 @@ function createStaticServer(port = 8083) {
           : null
       });
 
-      // 6a. Card-click path.
-      const slideClicked = await page.evaluate((id) => {
-        const slide = document.querySelector(`.card[data-id="${id}"] .card-gallery-slide`);
-        if (!slide) return false;
-        slide.click();
-        return true;
+      // 6a. Card-click path: the photo is a link to the product page.
+      const photoLink = await page.evaluate((id) => {
+        const card = document.querySelector(`.card[data-id="${id}"]`);
+        const link = card && card.querySelector(".card-media .card-media-link");
+        const title = card && card.querySelector(".card-title-link");
+        if (!link || !title) return null;
+        return {
+          href: link.getAttribute("href"),
+          titleHref: title.getAttribute("href"),
+          slides: link.querySelectorAll(".card-gallery-slide").length,
+          tabindex: link.getAttribute("tabindex"),
+          ariaHidden: link.getAttribute("aria-hidden"),
+          dots: card.querySelectorAll(".card-gallery-dot").length,
+          dotsInsideLink: link.querySelectorAll(".card-gallery-dot").length
+        };
       }, photoFixture.id);
-      check(slideClicked, `Product card ${photoFixture.id} renders a clickable gallery slide`);
-      await new Promise((r) => setTimeout(r, 500));
-
-      const cardLightbox = await page.evaluate(readLightbox);
-      check(cardLightbox.open, "Card click opens the lightbox", cardLightbox);
       check(
-        cardLightbox.dots === expectedDots,
-        `Card-click lightbox shows 1 primary + ${photoFixture.altCount} alt dots (${expectedDots})`,
-        cardLightbox
+        photoLink !== null,
+        `Product card ${photoFixture.id} renders its photo inside a link, next to a title link`
       );
+      if (photoLink) {
+        check(
+          photoLink.href === `products/${photoFixture.id}.html` &&
+            photoLink.titleHref === photoLink.href,
+          "Card photo and card title link to the same product page",
+          photoLink
+        );
+        check(
+          photoLink.slides === expectedDots && photoLink.dots === expectedDots,
+          `Card photo link holds all ${expectedDots} slides (1 primary + ${photoFixture.altCount} alts) and the card has a dot for each`,
+          photoLink
+        );
+        check(
+          photoLink.dotsInsideLink === 0,
+          "The photo dots are not inside the link (a button in a link is invalid and unclickable)",
+          photoLink
+        );
+        check(
+          photoLink.tabindex === "-1" && photoLink.ariaHidden === "true",
+          "The photo link duplicates the title link, so it is out of the tab order and hidden from assistive tech",
+          photoLink
+        );
+      }
+
+      // A dot still changes the photo and does NOT leave the page.
+      const dotResult = await page.evaluate(async (id) => {
+        const card = document.querySelector(`.card[data-id="${id}"]`);
+        const dots = card ? card.querySelectorAll(".card-gallery-dot") : [];
+        if (dots.length < 2) return null;
+        dots[1].click();
+        await new Promise((r) => setTimeout(r, 300));
+        const slides = Array.from(card.querySelectorAll(".card-gallery-slide"));
+        return {
+          active: slides.findIndex((s) => s.classList.contains("active")),
+          pressed: Array.from(dots).map((d) => d.getAttribute("aria-pressed")),
+          path: window.location.pathname,
+          lightboxOpen: !!document.querySelector(".lightbox-modal[open]")
+        };
+      }, photoFixture.id);
+      check(dotResult !== null, "Card has at least two photo dots to click");
+      if (dotResult) {
+        check(
+          dotResult.active === 1 &&
+            dotResult.pressed[1] === "true" &&
+            dotResult.pressed[0] === "false",
+          "Clicking the second dot shows the second photo",
+          dotResult
+        );
+        check(
+          dotResult.path.endsWith("/shop.html") && !dotResult.lightboxOpen,
+          "Clicking a dot neither navigates nor opens the lightbox",
+          dotResult
+        );
+      }
+
+      const slideClicked = await Promise.all([
+        page.waitForNavigation({ waitUntil: "domcontentloaded", timeout: 10000 }).then(
+          () => true,
+          () => false
+        ),
+        page.evaluate((id) => {
+          const slide = document.querySelector(`.card[data-id="${id}"] .card-gallery-slide.active`);
+          if (!slide) return false;
+          slide.click();
+          return true;
+        }, photoFixture.id)
+      ]);
+      check(slideClicked[1], `Product card ${photoFixture.id} renders an active gallery slide`);
+      check(slideClicked[0], "Clicking a card's photo navigates");
       check(
-        cardLightbox.src === photoFixture.image,
-        "Card-click lightbox displays the PRIMARY photo, not the first alt",
-        { got: cardLightbox.src, expected: photoFixture.image }
+        new URL(page.url()).pathname === `/products/${photoFixture.id}.html`,
+        "Card photo click lands on that product's page (it used to open a lightbox)",
+        { got: page.url() }
       );
 
       /* 6b. Deep-link path (#<product-id> on load) -- a separate call site in
@@ -603,16 +680,34 @@ function createStaticServer(port = 8083) {
       if (configure) await page.evaluate(configure);
       await page.evaluate(() => document.getElementById("open-apothecary-quiz-btn").click());
       await new Promise((r) => setTimeout(r, 300));
+      /* The keyboard path: choose the first answer of each question (no
+         answer ships pre-checked any more, and Next does nothing until its
+         question has one), then press the button that choosing revealed. A
+         scripted .click() carries detail 0, like an arrow key, so it chooses
+         without auto-advancing. */
+      const chooseFirstAnswer = (stepId) =>
+        page.evaluate((id) => {
+          const radio = document.querySelector("#" + id + ' input[type="radio"]');
+          if (radio) radio.click();
+          return !!radio;
+        }, stepId);
+      await chooseFirstAnswer("quiz-step-1");
       await page.evaluate(() => document.querySelectorAll(".quiz-next-step")[0].click());
       await new Promise((r) => setTimeout(r, 250));
+      await chooseFirstAnswer("quiz-step-2");
       await page.evaluate(() => document.querySelectorAll(".quiz-next-step")[1].click());
       await new Promise((r) => setTimeout(r, 250));
+      await chooseFirstAnswer("quiz-step-3");
       await page.evaluate(() => document.getElementById("quiz-submit-btn").click());
       await new Promise((r) => setTimeout(r, 700));
       return page.evaluate(() => {
         const c = document.getElementById("quiz-results-container");
         const badge = c ? c.querySelector(".alt-points-badge") : null;
-        const priceMatch = c ? c.innerHTML.match(/\$([\d.]+)/) : null;
+        /* The match's own price line. This used to be the first "$" anywhere
+           in the card, which is now whatever the markup happens to put first
+           and would read a runner-up's price the day the layout changed. */
+        const priceEl = c ? c.querySelector(".quiz-rec-price") : null;
+        const priceMatch = priceEl ? priceEl.textContent.match(/\$([\d.]+)/) : null;
         return {
           hasCard: !!(c && c.querySelector(".quiz-recommended-card")),
           badgeText: badge ? badge.textContent.replace(/\s+/g, " ").trim() : null,

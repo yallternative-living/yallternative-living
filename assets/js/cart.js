@@ -908,6 +908,54 @@
     return payload;
   }
 
+  /* The Stripe sessions this browser was sent to in the last half hour. A
+     gift card's money is held by the session it was applied to until that
+     session is paid or expires, so a shopper who presses Back from Stripe
+     and checks out again needs the Worker to let the first one go. It only
+     does that for a caller who can name the session, which is what this
+     list is for: knowing the card's code is not enough. */
+  var CHECKOUT_SESSIONS_KEY = "yl-checkout-sessions";
+  var CHECKOUT_SESSION_TTL_MS = 35 * 60 * 1000;
+  function recentCheckoutSessions(now) {
+    var at = typeof now === "number" ? now : Date.now();
+    try {
+      var list = JSON.parse(root.localStorage.getItem(CHECKOUT_SESSIONS_KEY) || "[]");
+      if (!Array.isArray(list)) return [];
+      return list
+        .filter(function (e) {
+          return (
+            e &&
+            typeof e.id === "string" &&
+            /^cs_[A-Za-z0-9_]{6,200}$/.test(e.id) &&
+            typeof e.at === "number" &&
+            at - e.at < CHECKOUT_SESSION_TTL_MS
+          );
+        })
+        .slice(-3);
+    } catch {
+      return [];
+    }
+  }
+  function rememberCheckoutSession(data) {
+    /* The embedded answer carries the id; the hosted one is { url } and the
+       id is in Stripe's URL (.../c/pay/cs_live_...). */
+    var id = data && (data.sessionId || data.id);
+    if (typeof id !== "string") {
+      var m = /(cs_(?:test|live)_[A-Za-z0-9]+)/.exec((data && data.url) || "");
+      id = m ? m[1] : "";
+    }
+    if (!/^cs_[A-Za-z0-9_]{6,200}$/.test(id)) return;
+    try {
+      var list = recentCheckoutSessions().filter(function (e) {
+        return e.id !== id;
+      });
+      list.push({ id: id, at: Date.now() });
+      root.localStorage.setItem(CHECKOUT_SESSIONS_KEY, JSON.stringify(list.slice(-3)));
+    } catch {
+      /* private mode: the second checkout is refused, as it always was */
+    }
+  }
+
   /* ---------------- Dispatch Status calculation (Landrum, SC 2 PM ET cutoff) ---------------- */
 
   function getPostalHolidays(year) {
@@ -1481,6 +1529,40 @@
     return [{ threshold: defThreshold, reward: "Free Tracked Shipping", icon: "truck" }];
   }
 
+  /* The free pocket salve. workers/checkout.js adds it to the order as a $0
+     line once the PHYSICAL subtotal reaches the gift milestone
+     (resolveFreeGiftThresholdCents: the first milestone, in CMS order, whose
+     icon is "gift" or whose reward names a salve or a gift; $60 when there
+     is none) -- on pick-up orders too. The drawer only ever mentioned it in
+     the meter's sentence, so the one free thing in the order was the one
+     thing missing from its list of lines. Same rule here, in cents like the
+     Worker, so the line can be shown the moment it is earned. Returns
+     {name, threshold} or null. */
+  var DEFAULT_FREE_GIFT_THRESHOLD = 60;
+  var DEFAULT_FREE_GIFT_NAME = "Free Handcrafted Pocket Salve";
+  function freeGiftFor(physSub) {
+    var shop =
+      (root.YL_PRODUCTS && root.YL_PRODUCTS.shop) ||
+      (typeof window !== "undefined" && window.YL_PRODUCTS && window.YL_PRODUCTS.shop) ||
+      {};
+    var raw = Array.isArray(shop.shippingMilestones) ? shop.shippingMilestones : [];
+    var threshold = DEFAULT_FREE_GIFT_THRESHOLD;
+    var name = DEFAULT_FREE_GIFT_NAME;
+    for (var i = 0; i < raw.length; i++) {
+      var m = raw[i];
+      if (!m) continue;
+      var reward = String(m.reward || "").trim();
+      var dollars = Number(m.threshold);
+      if ((m.icon === "gift" || /salve|gift/i.test(reward)) && isFinite(dollars) && dollars > 0) {
+        threshold = dollars;
+        if (reward) name = reward.toLowerCase().indexOf("free ") === 0 ? reward : "Free " + reward;
+        break;
+      }
+    }
+    var subCents = Math.round((Number(physSub) || 0) * 100);
+    return subCents >= Math.round(threshold * 100) ? { name: name, threshold: threshold } : null;
+  }
+
   function calculateMilestoneStatus(physSub, milestones, isPickup) {
     var list =
       Array.isArray(milestones) && milestones.length > 0 ? milestones : getShippingMilestones();
@@ -1724,31 +1806,49 @@
      rejects only when there is no verdict (network, throttle, non-JSON), with
      `reason` set so the caller can still say something true. POSTed, like the
      gift-card lookup: a code in a query string ends up in logs. */
+  var PROMO_CHECK_TIMEOUT_MS = 15000;
   function checkPromoCode(code, items) {
     var clean = normalizePromoCode(code);
     if (!clean) {
       return Promise.resolve({ valid: false, reason: "malformed" });
     }
     var payload = { code: clean, items: toCheckoutPayload(items).items };
-    return fetch(PROMO_PREVIEW_URL, {
+    /* Without a deadline a hung Worker left Apply reading "Checking…" and
+       disabled for good. */
+    var controller = typeof AbortController === "function" ? new AbortController() : null;
+    var deadline = setTimeout(function () {
+      if (controller) controller.abort();
+    }, PROMO_CHECK_TIMEOUT_MS);
+    var request = {
       method: "POST",
       headers: { "Content-Type": "application/json", Accept: "application/json" },
       body: JSON.stringify(payload)
-    }).then(function (res) {
-      return readJsonSafely(res).then(function (data) {
-        if (res && res.status === 429) {
-          var throttled = new Error(GIFT_CARD_THROTTLED);
-          throttled.reason = "rate_limited";
-          throw throttled;
-        }
-        if (!res || !res.ok || !data || typeof data !== "object") {
-          var down = new Error("Codes can't be checked right now.");
-          down.reason = "unavailable";
-          throw down;
-        }
-        return data;
-      });
-    });
+    };
+    if (controller) request.signal = controller.signal;
+    return fetch(PROMO_PREVIEW_URL, request).then(
+      function (res) {
+        clearTimeout(deadline);
+        return readJsonSafely(res).then(function (data) {
+          if (res && res.status === 429) {
+            var throttled = new Error(GIFT_CARD_THROTTLED);
+            throttled.reason = "rate_limited";
+            throw throttled;
+          }
+          if (!res || !res.ok || !data || typeof data !== "object") {
+            var down = new Error("Codes can't be checked right now.");
+            down.reason = "unavailable";
+            throw down;
+          }
+          return data;
+        });
+      },
+      function (err) {
+        clearTimeout(deadline);
+        var gone = new Error("Codes can't be checked right now.");
+        gone.reason = err && err.name === "AbortError" ? "unavailable" : "network";
+        throw gone;
+      }
+    );
   }
 
   function getStripePublishableKey() {
@@ -1843,6 +1943,10 @@
       freeShipThreshold: freeShipThreshold,
       getShippingMilestones: getShippingMilestones,
       calculateMilestoneStatus: calculateMilestoneStatus,
+      freeGiftFor: freeGiftFor,
+      pickupLabelFor: pickupLabelFor,
+      pickupOptionText: pickupOptionText,
+      pickupDetailFor: pickupDetailFor,
       money: money,
       getVolumePricingRules: getVolumePricingRules,
       itemMatchesRule: itemMatchesRule,
@@ -1879,6 +1983,13 @@
        without this a refused code vanished from the box the moment its
        error appeared, and the shopper had to retype it to fix a typo. */
     promoDraft: "",
+    /* The same for the gift card box, which had no such memory: a refused
+       card code was wiped from the field along with the focus (2026-12
+       rendered audit). */
+    giftCardDraft: "",
+    /* While an upsell card says "Added" the row is frozen on the cards it
+       was showing: {ids: [...], added: {id: true}}. See addUpsell(). */
+    upsellHold: null,
     isGiftOrder: false,
     giftMessage: "",
     isPickup: false,
@@ -1886,6 +1997,13 @@
     storageNotice: "",
     shareCartNotice: ""
   };
+
+  /* The gift card box's own controls (see the note where they are bound). */
+  var GC_WRAP = ".yl-cart-giftcard-wrap:not(.yl-cart-promo-wrap)";
+  var GC_TOGGLE = ".yl-cart-giftcard-toggle:not(.yl-cart-promo-toggle)";
+  var GC_INPUT = "#yl-cart-giftcard-input";
+  var GC_APPLY = ".yl-cart-giftcard-btn:not(.yl-cart-promo-btn)";
+  var GC_REMOVE = ".yl-cart-giftcard-remove:not(.yl-cart-promo-remove)";
 
   var GC_STORAGE_KEY = "yl_applied_gift_card";
   var PROMO_STORAGE_KEY = "yl_applied_promo";
@@ -1921,6 +2039,42 @@
       (evt.location || "Landrum, SC") +
       ")"
     );
+  }
+
+  /* What the pick-up <select> SHOWS for a market. The option's value stays
+     the canonical label above -- it is what state, the deep link in main.js
+     and the Worker's findPickupEvent all match on -- but as the option's
+     text that label was cut off at "Merry Little Market — December 13, 2026
+     · S" on a phone, hiding the day, the hours and the town (2026-12
+     rendered audit). The option names the market and its date; the rest is
+     spelled out under the select by pickupDetailFor(). */
+  function pickupOptionText(evt) {
+    if (!evt) return "";
+    var name = evt.name || "Pop-up Market";
+    var day = "";
+    var iso = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(evt.date || ""));
+    if (iso) {
+      try {
+        day = new Intl.DateTimeFormat(checkoutLocale(), {
+          month: "short",
+          day: "numeric",
+          timeZone: "UTC"
+        }).format(new Date(Date.UTC(Number(iso[1]), Number(iso[2]) - 1, Number(iso[3]))));
+      } catch {
+        day = "";
+      }
+    }
+    return day ? name + ", " + day : name;
+  }
+
+  /* The two facts the short option leaves out: when (the CMS's own date
+     line, which carries the weekday and the hours) and where. */
+  function pickupDetailFor(evt) {
+    if (!evt) return { when: "", where: "" };
+    var place = [];
+    if (evt.venue) place.push(String(evt.venue));
+    place.push(String(evt.location || "Landrum, SC"));
+    return { when: String(evt.dateLabel || ""), where: place.join(", ") };
   }
 
   function todayInEasternCart() {
@@ -2557,15 +2711,50 @@
        stayed on screen, and the shopper had no signal it had failed (live
        audit H1). The drawer root contains both regions. */
     drawer.addEventListener("click", function (e) {
+      /* Upsell cards are handled here rather than by a listener on the row,
+         because the row is replaced on its own when an "Added" card gives
+         way to the next suggestion (see releaseUpsellHold). */
+      var upsellBtn = e.target.closest("[data-upsell-add]");
+      if (upsellBtn) {
+        addUpsell(upsellBtn.getAttribute("data-upsell-add"));
+        return;
+      }
       var btn = e.target.closest("[data-cart-action]");
       if (!btn) return;
       var key = btn.getAttribute("data-key");
       var action = btn.getAttribute("data-cart-action");
-      if (action === "inc") changeQty(key, 1);
-      else if (action === "dec") changeQty(key, -1);
+      if (action === "inc") {
+        if (btn.getAttribute("aria-disabled") === "true") {
+          announce(tr("cart.maxReached", null, "That's all we have of this one."));
+          return;
+        }
+        changeQty(key, 1);
+      } else if (action === "dec") changeQty(key, -1);
       else if (action === "remove") removeLine(key);
       else if (action === "undo") undoRemove();
       else if (action === "close") closeDrawer();
+    });
+
+    /* A finger on the Undo notice is someone about to use it: start its
+       clock again rather than pull it out from under them. */
+    drawer.addEventListener("pointerdown", function (e) {
+      var onTarget = e.target && typeof e.target.closest === "function";
+      /* A second tap on a card that already says "Added" is the double tap
+         that card absorbs, not the shopper moving on. */
+      if (!onTarget || !e.target.closest(".yl-cart-upsell-item.is-added")) {
+        drawerTouchedAt = Date.now();
+      }
+      if (!state.undoItem || !onTarget) return;
+      if (e.target.closest(".yl-cart-undo-notice")) armUndoTimer(UNDO_MS);
+    });
+    ["keydown", "wheel", "touchmove"].forEach(function (type) {
+      drawer.addEventListener(
+        type,
+        function () {
+          drawerTouchedAt = Date.now();
+        },
+        { passive: true }
+      );
     });
 
     // aria-live region for screen-reader cart announcements.
@@ -2605,12 +2794,138 @@
      reader went silent. Put focus back on the control that was just used. */
   function restoreFooterFocus(selector) {
     if (!footEl) return;
-    var el = footEl.querySelector(selector);
-    if (!el || typeof el.focus !== "function") return;
+    focusQuietly(footEl.querySelector(selector));
+  }
+
+  /* focus() without the browser scrolling the control to wherever it likes:
+     every caller is handing focus BACK to something the shopper was already
+     looking at, or to a control in the always-visible dock. */
+  function focusQuietly(el) {
+    if (!el || typeof el.focus !== "function") return false;
     try {
       el.focus({ preventScroll: true });
     } catch {
       el.focus();
+    }
+    return true;
+  }
+
+  /* The line list is rebuilt with innerHTML too, and nothing put focus back:
+     pressing "+" on a line dropped a keyboard user to <body> after every
+     single step, so raising a quantity from 1 to 4 meant tabbing back into
+     the drawer three times (2026-12 rendered audit). A line's controls are
+     found by its key and action rather than by a selector built from the
+     key, which can hold anything a variant label can. */
+  function lineControl(key, action) {
+    if (!itemsEl || typeof itemsEl.querySelectorAll !== "function") return null;
+    var nodes = itemsEl.querySelectorAll("[data-cart-action]");
+    for (var i = 0; i < nodes.length; i++) {
+      var node = nodes[i];
+      if (
+        node &&
+        typeof node.getAttribute === "function" &&
+        node.getAttribute("data-key") === key &&
+        node.getAttribute("data-cart-action") === action
+      ) {
+        return node;
+      }
+    }
+    return null;
+  }
+
+  /* Back on the control that was used; when that one cannot take focus any
+     more ("+" disables itself at the stock cap) the nearest one on the same
+     line, so focus never leaves the line the shopper is editing. */
+  function restoreLineFocus(key, action) {
+    var order =
+      action === "inc"
+        ? ["inc", "dec", "remove"]
+        : action === "dec"
+          ? ["dec", "inc", "remove"]
+          : ["remove", "inc", "dec"];
+    for (var i = 0; i < order.length; i++) {
+      var el = lineControl(key, order[i]);
+      if (el && isFocusable(el)) return focusQuietly(el);
+    }
+    return false;
+  }
+
+  /* The .yl-cart-line a key belongs to. */
+  function lineElement(key) {
+    var control = lineControl(key, "remove");
+    return control && typeof control.closest === "function"
+      ? control.closest(".yl-cart-line")
+      : null;
+  }
+
+  /* True when keyboard focus is inside `selector` (or is nowhere at all,
+     which is where a re-render leaves it). Used by the async code-check
+     paths, which must not pull focus back from wherever the shopper has
+     moved on to while the request was out. */
+  function focusIsIn(selector) {
+    var active = typeof document !== "undefined" ? document.activeElement : null;
+    if (!active || active === document.body) return true;
+    return typeof active.closest === "function" && !!active.closest(selector);
+  }
+
+  function prefersReducedMotion() {
+    try {
+      return !!(
+        typeof root.matchMedia === "function" &&
+        root.matchMedia("(prefers-reduced-motion: reduce)").matches
+      );
+    } catch {
+      return false;
+    }
+  }
+
+  /* Bring a control into view inside whichever box scrolls it, honouring
+     prefers-reduced-motion (a smooth scroll is motion). */
+  function revealInDrawer(el) {
+    if (!el || typeof el.scrollIntoView !== "function") return;
+    try {
+      el.scrollIntoView({ block: "nearest", behavior: prefersReducedMotion() ? "auto" : "smooth" });
+    } catch {
+      el.scrollIntoView();
+    }
+  }
+
+  /* On a phone the whole drawer is ONE scroller and the dock is pinned over
+     its bottom edge (cart.css). The dock's height is not a constant -- a
+     discount row, the Undo notice or a checkout error each add to it -- so
+     the scroller's bottom scroll-padding is measured after every render
+     instead of guessed. Without it, focus and scrollIntoView() park a
+     control underneath the dock. */
+  /* The dock's height also changes without a render: the translator swaps
+     its words after the fact, and Spanish runs longer (193px measured, 217px
+     real, so focused controls sat 11px under it). Watch the footer and
+     re-measure whenever its box changes. */
+  var DOCK_MAX_SHARE = 0.6;
+  var dockObserver = null;
+  function watchDockHeight() {
+    if (dockObserver || !footEl || typeof ResizeObserver !== "function") return;
+    dockObserver = new ResizeObserver(function () {
+      syncDockHeight();
+    });
+    dockObserver.observe(footEl);
+  }
+
+  function syncDockHeight() {
+    watchDockHeight();
+    if (!drawer || !footEl || !drawer.style) return;
+    if (typeof drawer.style.setProperty !== "function") return;
+    var dock = footEl.querySelector(".yl-cart-foot-dock");
+    var h = dock && typeof dock.offsetHeight === "number" ? dock.offsetHeight : 0;
+    if (h > 0) drawer.style.setProperty("--yl-cart-dock-h", h + "px");
+    else drawer.style.removeProperty("--yl-cart-dock-h");
+    /* A dock that has grown past most of the drawer (a long refusal plus the
+       Undo notice on a landscape phone: 239 of 375px; text at 200% on a
+       small one: taller than the screen) is no longer a dock, it is a wall.
+       cart.css stops pinning it and it scrolls with everything else. */
+    var room = typeof drawer.clientHeight === "number" ? drawer.clientHeight : 0;
+    var tall = h > 0 && room > 0 && h > room * DOCK_MAX_SHARE;
+    if (typeof drawer.toggleAttribute === "function") {
+      drawer.toggleAttribute("data-yl-dock-tall", tall);
     }
   }
 
@@ -2810,10 +3125,39 @@
      every real path (the cart button, an Add to Cart button). YLCart.open is
      exported as this function, so an accidental Event argument is rejected by
      the typeof-focus test rather than stored. */
+  /* cart.css locks page scroll while the drawer is open by hiding <html>'s
+     overflow. Where the page has a classic scrollbar -- one that takes up
+     width -- hiding it widens the page and everything jumps sideways, so the
+     gutter is kept (scrollbar-gutter: stable) for as long as the lock holds.
+     Only CSS can keep it, but only a measurement can say whether there was
+     a scrollbar to keep: reserving a gutter on a phone, or on a page too
+     short to scroll, would be a jump of its own. Measured before the lock
+     goes on, never during (the scrollbar is already gone by then). */
+  function markScrollGutter() {
+    if (drawerIsOpen || typeof document === "undefined") return;
+    var html = document.documentElement;
+    if (!html || typeof html.setAttribute !== "function") return;
+    var viewportWidth = typeof root.innerWidth === "number" ? root.innerWidth : 0;
+    var contentWidth = typeof html.clientWidth === "number" ? html.clientWidth : 0;
+    if (viewportWidth > 0 && contentWidth > 0 && viewportWidth - contentWidth > 0) {
+      html.setAttribute("data-yl-scroll-gutter", "");
+    } else if (typeof html.removeAttribute === "function") {
+      html.removeAttribute("data-yl-scroll-gutter");
+    }
+  }
+
   function openDrawer(opener) {
     ensureDrawer();
     render();
+    /* A modal <dialog> makes everything outside it inert, a popover shown
+       over it included. Opened there the drawer looked ready and was dead:
+       on a phone, where search is a full-screen sheet, a tap on Checkout
+       went through to the search result underneath and navigated away. The
+       add has happened and the badge says so; the drawer waits for the
+       shopper to close the dialog and reach for it. */
+    if (modalDialogOpen()) return;
     rememberOpener(opener);
+    markScrollGutter();
     if (typeof drawer.showPopover === "function") {
       try {
         drawer.showPopover();
@@ -2856,6 +3200,69 @@
       return sum + unitPrice(it, items) * it.qty;
     }, 0);
     return Math.round(raw * 100) / 100;
+  }
+
+  /* The drawer's arithmetic, in one place. It lived inside render(), so
+     nothing else could say what the total was -- and a quantity change has
+     to announce the new total to someone who cannot see it. */
+  function cartTotals() {
+    var sub = subtotal(state.items);
+    var physSub = physicalSubtotal(state.items);
+    /* The drawer quoted a subtotal and nothing else, so a $28 order read as
+       $28 right up until Stripe added $10 of shipping on the next screen.
+       Same rule as workers/checkout.js: free at or above the threshold, free
+       on pick-up, free when there is nothing physical to ship (gift cards are
+       emailed), $10 otherwise. A threshold of 0 means the promise is switched
+       off, so nothing qualifies. */
+    var shipThreshold = freeShipThreshold();
+    var shippingCost =
+      physSub > 0 && !state.isPickup && !(shipThreshold > 0 && physSub >= shipThreshold)
+        ? FLAT_SHIPPING
+        : 0;
+
+    /* The Worker caps the gift-card coupon at the goods subtotal, so cap it
+       against the same number here. Stripe applies the coupon to line items
+       only -- shipping is never discounted -- so a card can cover the goods
+       in full and the shopper still pays postage; the drawer says so rather
+       than promising a total checkout cannot honour. */
+    var gcDiscount = 0;
+    var buyingGC = buyingGiftCard();
+    if (state.appliedGiftCard && state.appliedGiftCard.balance && !buyingGC) {
+      gcDiscount =
+        Math.round(Math.min(sub, Number(state.appliedGiftCard.balance) || 0) * 100) / 100;
+      /* Stripe will not take a payment of more than nothing and less than
+         50 cents, so the Worker (workers/checkout.js STRIPE_MIN_CHARGE_CENTS)
+         leaves exactly 50 cents due and the difference on the card. Same
+         arithmetic here, in cents, so the drawer shows what checkout charges. */
+      var dueAfterCardCents = Math.round((sub + shippingCost - gcDiscount) * 100);
+      if (dueAfterCardCents > 0 && dueAfterCardCents < 50) {
+        gcDiscount = Math.max(0, Math.round((sub + shippingCost) * 100) - 50) / 100;
+      }
+    }
+    /* A promo code counts only while no gift card is applied: Stripe takes
+       ONE discount per session and the card holds it (workers/checkout.js).
+       The code is kept -- remove the card and it is back -- and the promo
+       section says so instead of quietly showing a smaller number than
+       checkout can honour. The CMS switch (site.enablePromoCodes) hides the
+       whole thing and sends nothing. */
+    var siteCfg = (root.YL_CONTENT && root.YL_CONTENT.site) || {};
+    var promoEnabled = siteCfg.enablePromoCodes !== false;
+    var promoActive = promoEnabled && !!state.appliedPromo && !state.appliedGiftCard && !buyingGC;
+    var promoDiscount = promoActive ? promoDiscountFor(state.appliedPromo, sub) : 0;
+    return {
+      subtotal: sub,
+      physicalSubtotal: physSub,
+      shippingCost: shippingCost,
+      gcDiscount: gcDiscount,
+      buyingGiftCard: buyingGC,
+      promoEnabled: promoEnabled,
+      promoActive: promoActive,
+      promoDiscount: promoDiscount,
+      estimatedTotal: Math.max(
+        0,
+        Math.round((sub + shippingCost - gcDiscount - promoDiscount) * 100) / 100
+      )
+    };
   }
 
   function getLoyaltyConfig() {
@@ -2949,22 +3356,25 @@
          live 2026-09-02 after the H1 fix shipped: two-line carts could undo,
          one-line carts could not). */
       footEl.innerHTML = state.undoItem
-        ? '<div class="yl-cart-foot-scroll">' +
-          '<p class="yl-cart-storage-notice yl-cart-undo-notice">Removed ' +
-          escapeHtml(state.undoItem.item.name || "item") +
-          '. <button type="button" class="yl-cart-undo-btn" data-cart-action="undo">Undo</button></p>' +
-          "</div>"
+        ? '<div class="yl-cart-foot-scroll">' + undoNoticeHTML() + "</div>"
         : "";
+      syncDockHeight();
       updateBadges();
       return;
     }
 
-    itemsEl.innerHTML = state.items
+    var linesHTML = state.items
       .map(function (it) {
         var key = lineKey(it);
         var uPrice = unitPrice(it, state.items);
         var line = uPrice * it.qty;
         var variantText = it.variantLabel ? escapeHtml(it.variantLabel) : "";
+        /* A gift card's "variant" is the Worker's price token ("Preset $42",
+           see addItemFromButton), and the line printed it raw: "Variant:
+           Preset $42". Say what it is. */
+        var isGiftCardAmount =
+          String(it.id) === GIFT_CARD_ID &&
+          /^Preset \$\d+(?:\.\d{1,2})?$/.test(String(it.variantLabel || "").trim());
         /* What is actually IN this line. A gift set lists the size/scent
            picked for each member (live audit C1) and a build-your-own box
            lists its contents (live audit M9) -- the box used to read only
@@ -3056,7 +3466,15 @@
           "</div>" +
           (variantText
             ? '<span class="yl-cart-variant">' +
-              tr("tpl.cartVariant", { variant: variantText }, "Variant: " + variantText) +
+              (isGiftCardAmount
+                ? escapeHtml(
+                    tr(
+                      "tpl.cartGiftCardAmount",
+                      { amount: money(uPrice) },
+                      "Amount: " + money(uPrice)
+                    )
+                  )
+                : tr("tpl.cartVariant", { variant: variantText }, "Variant: " + variantText)) +
               "</span>"
             : "") +
           (lineContents
@@ -3081,7 +3499,10 @@
           '<button type="button" data-cart-action="inc" data-key="' +
           escapeAttr(key) +
           '" aria-label="Increase quantity"' +
-          (atLineCap(it) ? " disabled" : "") +
+          /* aria-disabled, not disabled: a disabled button cannot hold the
+             focus it was just pressed with, which sent a keyboard user's
+             next Enter to "-" and walked the quantity back down. */
+          (atLineCap(it) ? ' aria-disabled="true"' : "") +
           ">+</button>" +
           "</div>" +
           '<div class="yl-cart-price-block">' +
@@ -3110,6 +3531,32 @@
     var hasPhysical = state.items.some(function (it) {
       return !shipsNothing(it);
     });
+    /* The free pocket salve the Worker adds at checkout, as the last line of
+       the order it belongs to. Deliberately NOT a .yl-cart-line: it has no
+       quantity, no remove button and no key, and nothing that counts or
+       walks the shopper's own lines should ever see it. */
+    var freeGift = hasPhysical ? freeGiftFor(physSub) : null;
+    var freeGiftHTML = "";
+    if (freeGift) {
+      freeGiftHTML =
+        '<div class="yl-cart-gift-line">' +
+        '<span class="yl-cart-thumb yl-cart-gift-thumb" aria-hidden="true">' +
+        '<svg class="yl-cart-icon" width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="8" width="18" height="4" rx="1"></rect><path d="M12 8v13"></path><path d="M19 12v7a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2v-7"></path><path d="M7.5 8a2.5 2.5 0 0 1 0-5A4.8 4.8 0 0 1 12 8a4.8 4.8 0 0 1 4.5-5 2.5 2.5 0 0 1 0 5Z"></path></svg>' +
+        "</span>" +
+        '<div class="yl-cart-details">' +
+        '<span class="yl-cart-name">' +
+        escapeHtml(freeGift.name) +
+        "</span>" +
+        '<span class="yl-cart-variant">' +
+        escapeHtml(tr("cart.freeGiftNote", null, "Added to your order at checkout.")) +
+        "</span>" +
+        "</div>" +
+        '<span class="yl-cart-line-total yl-cart-gift-price">' +
+        escapeHtml(tr("cart.shippingFree", null, "Free")) +
+        "</span>" +
+        "</div>";
+    }
+    itemsEl.innerHTML = linesHTML + freeGiftHTML;
     var milestoneStatus = calculateMilestoneStatus(
       physSub,
       getShippingMilestones(),
@@ -3239,20 +3686,28 @@
           state.pickupMarket = openMarket ? pickupLabelFor(openMarket) : FALLBACK_PICKUP_LABEL;
         }
 
+        /* Value: the canonical label. Text: the market and its date (see
+           pickupOptionText). The day, hours and town of whichever market is
+           selected go in the detail line under the select. */
+        var selectedPickupEvt = null;
         var optionsHTML = upcomingEvts
           .map(function (evt) {
             var label = pickupLabelFor(evt);
+            if (state.pickupMarket === label) selectedPickupEvt = evt;
             return (
               '<option value="' +
               escapeAttr(label) +
               '"' +
               (state.pickupMarket === label ? " selected" : "") +
               ">" +
-              escapeHtml(label) +
+              escapeHtml(pickupOptionText(evt)) +
               "</option>"
             );
           })
           .join("");
+        /* With nothing chosen yet the browser shows the first option, so
+           that is the market the detail line describes. */
+        var pickupDetail = pickupDetailFor(selectedPickupEvt || upcomingEvts[0] || null);
 
         if (!optionsHTML) {
           optionsHTML =
@@ -3282,10 +3737,18 @@
           "  >" +
           '    <label for="yl-cart-pickup-select" class="yl-cart-pickup-select-label">Choose Upcoming Market Location:</label>' +
           '    <div class="yl-cart-select-wrap">' +
-          '      <select id="yl-cart-pickup-select" name="pickup_location" class="yl-cart-pickup-select">' +
+          '      <select id="yl-cart-pickup-select" name="pickup_location" class="yl-cart-pickup-select" aria-describedby="yl-cart-pickup-detail">' +
           optionsHTML +
           "      </select>" +
           "    </div>" +
+          '    <p class="yl-cart-pickup-detail" id="yl-cart-pickup-detail">' +
+          '<span class="yl-cart-pickup-when">' +
+          escapeHtml(pickupDetail.when) +
+          "</span> " +
+          '<span class="yl-cart-pickup-where">' +
+          escapeHtml(pickupDetail.where) +
+          "</span>" +
+          "</p>" +
           "  </div>" +
           "</div>";
       }
@@ -3377,8 +3840,12 @@
     }
     volumeNudgesHTML = nudgeMessages.join("");
 
+    /* The note is "for the packing slip", and a cart of gift cards or
+       workshop tickets has no parcel to put one in. (A gift card carries its
+       own message to its recipient.) The tick itself is kept in state, so
+       adding something that ships brings it back as the shopper left it. */
     var giftOrderHTML = "";
-    if (enableGiftOrders) {
+    if (enableGiftOrders && hasPhysical) {
       giftOrderHTML =
         '<div class="yl-cart-giftorder-wrap">' +
         '  <label class="yl-cart-giftorder-label" for="yl-cart-giftorder-checkbox">' +
@@ -3398,52 +3865,14 @@
         "</div>";
     }
 
-    /* The drawer quoted a subtotal and nothing else, so a $28 order read as
-       $28 right up until Stripe added $10 of shipping on the next screen.
-       Same rule as workers/checkout.js: free at or above the threshold, free
-       on pick-up, free when there is nothing physical to ship (gift cards are
-       emailed), $10 otherwise. A threshold of 0 means the promise is switched
-       off, so nothing qualifies. */
-    var shipThreshold = freeShipThreshold();
-    var shippingCost =
-      physSub > 0 && !state.isPickup && !(shipThreshold > 0 && physSub >= shipThreshold)
-        ? FLAT_SHIPPING
-        : 0;
-
-    /* The Worker caps the gift-card coupon at the goods subtotal, so cap it
-       against the same number here. Stripe applies the coupon to line items
-       only -- shipping is never discounted -- so a card can cover the goods
-       in full and the shopper still pays postage; the drawer says so rather
-       than promising a total checkout cannot honour. */
-    var gcDiscount = 0;
-    var buyingGC = buyingGiftCard();
-    if (state.appliedGiftCard && state.appliedGiftCard.balance && !buyingGC) {
-      gcDiscount =
-        Math.round(Math.min(sub, Number(state.appliedGiftCard.balance) || 0) * 100) / 100;
-      /* Stripe will not take a payment of more than nothing and less than
-         50 cents, so the Worker (workers/checkout.js STRIPE_MIN_CHARGE_CENTS)
-         leaves exactly 50 cents due and the difference on the card. Same
-         arithmetic here, in cents, so the drawer shows what checkout charges. */
-      var dueAfterCardCents = Math.round((sub + shippingCost - gcDiscount) * 100);
-      if (dueAfterCardCents > 0 && dueAfterCardCents < 50) {
-        gcDiscount = Math.max(0, Math.round((sub + shippingCost) * 100) - 50) / 100;
-      }
-    }
-    /* A promo code counts only while no gift card is applied: Stripe takes
-       ONE discount per session and the card holds it (workers/checkout.js).
-       The code is kept -- remove the card and it is back -- and the promo
-       section below says so instead of quietly showing a smaller number
-       than checkout can honour. The CMS switch (site.enablePromoCodes)
-       hides the whole thing and sends nothing. */
-    var enablePromoCodes = siteCfg.enablePromoCodes !== false;
-    var promoActive =
-      enablePromoCodes && !!state.appliedPromo && !state.appliedGiftCard && !buyingGiftCard();
-    var promoDiscount = promoActive ? promoDiscountFor(state.appliedPromo, sub) : 0;
-    var estimatedTotal = Math.max(
-      0,
-      Math.round((sub + shippingCost - gcDiscount - promoDiscount) * 100) / 100
-    );
-    if (promoActive) schedulePromoRevalidate();
+    var totals = cartTotals();
+    var shippingCost = totals.shippingCost;
+    var gcDiscount = totals.gcDiscount;
+    var buyingGC = totals.buyingGiftCard;
+    var enablePromoCodes = totals.promoEnabled;
+    var promoDiscount = totals.promoDiscount;
+    var estimatedTotal = totals.estimatedTotal;
+    if (totals.promoActive) schedulePromoRevalidate();
 
     var giftCardHTML =
       '<div class="yl-cart-giftcard-wrap">' +
@@ -3472,7 +3901,13 @@
           '  <div class="yl-cart-giftcard-input-row">' +
           /* maxlength allows for a pasted code carrying its own spacing --
              normalizeGiftCardCode strips it before the lookup. */
-          '    <input type="text" id="yl-cart-giftcard-input" name="gift_card_code" class="yl-cart-giftcard-input" placeholder="YALL-XXXX-XXXX-XXXX" maxlength="24" aria-label="Gift card code">' +
+          '    <input type="text" id="yl-cart-giftcard-input" name="gift_card_code" class="yl-cart-giftcard-input" placeholder="YALL-XXXX-XXXX-XXXX" maxlength="24" autocomplete="off" autocapitalize="characters" spellcheck="false" aria-label="Gift card code" value="' +
+          escapeHtml(state.giftCardDraft || "") +
+          '"' +
+          (state.giftCardError
+            ? ' aria-invalid="true" aria-describedby="yl-cart-giftcard-msg"'
+            : "") +
+          ">" +
           '    <button type="button" class="yl-cart-giftcard-btn"' +
           (state.giftCardLoading ? " disabled" : "") +
           ">" +
@@ -3480,7 +3915,9 @@
           "</button>" +
           "  </div>" +
           (state.giftCardError
-            ? '  <div class="yl-cart-giftcard-msg">' + escapeHtml(state.giftCardError) + "</div>"
+            ? '  <div class="yl-cart-giftcard-msg" id="yl-cart-giftcard-msg" role="alert">' +
+              escapeHtml(state.giftCardError) +
+              "</div>"
             : "") +
           "</div>") +
       "</div>";
@@ -3488,8 +3925,11 @@
     var promoHTML = enablePromoCodes ? promoSectionHTML(siteCfg, promoDiscount) : "";
     var codesHTML = '<div class="yl-cart-codes">' + giftCardHTML + promoHTML + "</div>";
 
-    /* The line-by-line breakdown scrolls with the rest of the footer; only
-       the estimated total and Checkout are docked (see footEl below). */
+    /* Subtotal, Shipping and any discount sit in the dock, directly above
+       the total they add up to. They used to scroll with the rest of the
+       footer, so the only number in view was "Estimated total $28" over an
+       $18 line with nothing on screen saying the other $10 was shipping
+       (2026-12 rendered audit). The rows are one compact line each. */
     var breakdownHTML =
       '<div class="yl-cart-breakdown">' +
       '<div class="yl-cart-subtotal"><span>Subtotal</span><strong>' +
@@ -3545,21 +3985,22 @@
     var storageNoticeHTML = state.storageNotice
       ? '<p class="yl-cart-storage-notice">' + escapeHtml(state.storageNotice) + "</p>"
       : state.undoItem
-        ? '<p class="yl-cart-storage-notice yl-cart-undo-notice">Removed ' +
-          escapeHtml(state.undoItem.item.name || "item") +
-          '. <button type="button" class="yl-cart-undo-btn" data-cart-action="undo">Undo</button></p>'
+        ? undoNoticeHTML()
         : "";
 
     /* Two regions. `.yl-cart-foot-scroll` holds everything a shopper scrolls
-       to -- upsells, gift note, pick-up, shipping meter, codes, the line
-       breakdown, Share Cart, the fine print. `.yl-cart-foot-dock` holds only
-       what must never scroll away: the estimated total and Checkout (plus a
-       transient storage/undo notice). The dock used to carry the whole
-       breakdown, Share Cart and the note too -- ~289px pinned inside a footer
+       to, in the order a shopper decides things: what changes the price
+       (codes, pick-up), then the gift note, then what is on offer (the
+       shipping meter, upsells, rewards), then Share Cart and the fine print.
+       `.yl-cart-foot-dock` holds only what must never scroll away: the money
+       (Subtotal, Shipping, discounts, the estimated total) and Checkout, plus
+       a transient storage/undo notice and a checkout error. The dock once
+       carried Share Cart and the note too -- ~289px pinned inside a footer
        capped at 62dvh -- which left the scroll area 12px tall on a landscape
        phone and 49px on an iPhone SE, so pick-up, the gift note and both code
-       fields were effectively unreachable (red team, 2026-10-09). cart.css
-       gives the scroll area a floor, and below 500px of height drops the
+       fields were effectively unreachable (red team, 2026-10-09). Nothing
+       interactive belongs in it except Checkout and Undo. cart.css gives the
+       scroll area a floor on a desktop-sized drawer; on a phone it drops the
        split entirely for one drawer-wide scroller with the dock pinned. */
     var trustBadgesHTML =
       '<div class="yl-cart-trust-badges" role="group" aria-label="Accepted payment methods" style="display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:4px;margin-top:4px;font-size:10px;line-height:1.25;color:var(--paper-dim);">' +
@@ -3573,28 +4014,33 @@
     var savedFootScroll = captureFootScroll();
     footEl.innerHTML =
       '<div class="yl-cart-foot-scroll">' +
-      shipHTML +
-      upsellHTML() +
-      volumeNudgesHTML +
-      loyaltyHTML +
-      giftOrderHTML +
-      (hasPhysical ? pickupHTML : "") +
       codesHTML +
-      breakdownHTML +
+      (hasPhysical ? pickupHTML : "") +
+      giftOrderHTML +
+      shipHTML +
+      volumeNudgesHTML +
+      upsellHTML() +
+      loyaltyHTML +
       shareCartHTML +
       '<p class="yl-cart-note">Shipping &amp; sales tax finalized at checkout.</p>' +
       "</div>" +
       '<div class="yl-cart-foot-dock">' +
       storageNoticeHTML +
+      breakdownHTML +
       estimatedTotalHTML +
+      /* A checkout error goes HERE, above the button. It used to be appended
+         after it, which grew the dock upward and moved Checkout 69px out
+         from under the finger that had just pressed it. */
+      '<div class="yl-cart-error-slot"></div>' +
       '<button type="button" class="btn btn-primary btn-block yl-cart-checkout"' +
-      (checkoutInFlight ? " disabled" : "") +
+      (checkoutInFlight || checkoutPhase === "redirecting" ? " disabled" : "") +
       ">" +
-      (checkoutInFlight ? "Redirecting…" : "Checkout") +
+      escapeHtml(checkoutButtonLabel()) +
       "</button>" +
       trustBadgesHTML +
       "</div>";
     restoreFootScroll(savedFootScroll);
+    syncDockHeight();
 
     var checkoutBtn = footEl.querySelector(".yl-cart-checkout");
     if (checkoutBtn) {
@@ -3603,54 +4049,68 @@
          enabled Checkout button -- a second click then opened a second Stripe
          session for the same cart. The disabled state belongs to the request,
          so re-apply it on every render, not just at click time. */
-      if (checkoutInFlight) {
-        checkoutBtn.disabled = true;
-        checkoutBtn.textContent = "Redirecting…";
-      } else {
-        checkoutBtn.disabled = false;
-        checkoutBtn.textContent = "Checkout";
-      }
+      syncCheckoutButton();
       checkoutBtn.addEventListener("click", checkout);
     }
 
-    var gcToggleBtn = footEl.querySelector(".yl-cart-giftcard-toggle");
+    /* The promo box borrows the gift card box's classes for its looks, so
+       ".yl-cart-giftcard-btn" alone matches BOTH Apply buttons -- and once a
+       gift card was applied (its own form gone) it matched only the promo
+       one, which then ran a gift-card lookup on the promo code as well. The
+       GC_* selectors name the gift card's own controls and nothing else. */
+    var gcToggleBtn = footEl.querySelector(GC_TOGGLE);
     if (gcToggleBtn) {
       gcToggleBtn.addEventListener("click", function () {
         state.giftCardOpen = !state.giftCardOpen;
         state.giftCardError = "";
         render();
-        if (state.giftCardOpen) {
-          var inp = footEl.querySelector(".yl-cart-giftcard-input");
-          if (inp) inp.focus();
-        }
+        /* Open: into the box. Closed: back on the toggle that was pressed,
+           which the render replaced. */
+        restoreFooterFocus(state.giftCardOpen ? GC_INPUT : GC_TOGGLE);
       });
     }
 
-    var gcApplyBtn = footEl.querySelector(".yl-cart-giftcard-btn");
-    var gcInput = footEl.querySelector(".yl-cart-giftcard-input");
+    var gcApplyBtn = footEl.querySelector(GC_APPLY);
+    var gcInput = footEl.querySelector(GC_INPUT);
+    /* Every path through here re-renders, and every render replaces the
+       field. A refused or mistyped code therefore came back as an EMPTY box
+       with focus on <body>: retype all nineteen characters, after finding
+       the field again. The draft keeps what was typed and focus goes back to
+       the box on each error (and stays in the form while the card is being
+       checked, when Apply is disabled and cannot hold it). */
     function doApplyGC() {
       if (!gcInput) return;
-      var code = gcInput.value.trim().toUpperCase();
+      state.giftCardDraft = String(gcInput.value || "");
+      var code = state.giftCardDraft.trim().toUpperCase();
       if (!code) {
         state.giftCardError = "Please enter a gift card code.";
         render();
+        restoreFooterFocus(GC_INPUT);
         return;
       }
       state.giftCardLoading = true;
       state.giftCardError = "";
       render();
+      restoreFooterFocus(GC_INPUT);
       checkGiftCardBalance(code)
         .then(function (data) {
           state.giftCardLoading = false;
-          if (!applyGiftCard(data)) {
+          var hadFocus = focusIsIn(GC_WRAP);
+          if (applyGiftCard(data)) {
+            state.giftCardDraft = "";
+            if (hadFocus) restoreFooterFocus(GC_REMOVE);
+          } else {
             state.giftCardError = (data && data.error) || "Gift card code not found or exhausted.";
             render();
+            if (hadFocus) restoreFooterFocus(GC_INPUT);
           }
         })
         .catch(function (err) {
           state.giftCardLoading = false;
+          var hadFocus = focusIsIn(GC_WRAP);
           state.giftCardError = err.message || "Could not check gift card balance.";
           render();
+          if (hadFocus) restoreFooterFocus(GC_INPUT);
         });
     }
 
@@ -3658,6 +4118,9 @@
       gcApplyBtn.addEventListener("click", doApplyGC);
     }
     if (gcInput) {
+      gcInput.addEventListener("input", function () {
+        state.giftCardDraft = gcInput.value || "";
+      });
       gcInput.addEventListener("keydown", function (e) {
         if (e.key === "Enter") {
           e.preventDefault();
@@ -3666,12 +4129,15 @@
       });
     }
 
-    var gcRemoveBtn = footEl.querySelector(".yl-cart-giftcard-remove");
+    var gcRemoveBtn = footEl.querySelector(GC_REMOVE);
     if (gcRemoveBtn) {
       gcRemoveBtn.addEventListener("click", function () {
         state.appliedGiftCard = null;
         save();
         render();
+        /* Remove is replaced by the "Have a gift card?" toggle in the same
+           spot; focus follows it instead of falling to <body>. */
+        restoreFooterFocus(GC_TOGGLE);
         announce("Gift card removed");
       });
     }
@@ -3761,18 +4227,21 @@
       pickupSelect.addEventListener("change", function () {
         state.pickupMarket = pickupSelect.value;
         save();
+        /* The detail line follows the selection without a re-render, which
+           would close the picker's own focus ring on a keyboard user. */
+        var chosen = null;
+        upcomingPickupEvents().forEach(function (evt) {
+          if (pickupLabelFor(evt) === state.pickupMarket) chosen = evt;
+        });
+        var detail = pickupDetailFor(chosen);
+        var whenEl = footEl.querySelector(".yl-cart-pickup-when");
+        var whereEl = footEl.querySelector(".yl-cart-pickup-where");
+        if (whenEl) whenEl.textContent = detail.when;
+        if (whereEl) whereEl.textContent = detail.where;
         announce("Pick-up market set to " + state.pickupMarket + ".");
       });
     }
 
-    var upsellRow = footEl.querySelector(".yl-cart-upsell");
-    if (upsellRow) {
-      upsellRow.addEventListener("click", function (e) {
-        var b = e.target.closest("[data-upsell-add]");
-        if (!b) return;
-        addUpsell(b.getAttribute("data-upsell-add"));
-      });
-    }
     updateBadges();
   }
 
@@ -3781,31 +4250,111 @@
      suggestions typically add 5-10% to AOV. We only ever suggest real,
      in-stock products (from window.YL_PRODUCTS) that have no variant to
      pick (so "add" is truly one click) and aren't already in the cart. */
+  var UPSELL_SLOTS = 3;
+  /* How long a tapped card says "Added" before the next suggestion takes its
+     place. Long enough to read, and longer than any double tap. */
+  var UPSELL_HOLD_MS = 1800;
+  /* Longer than a double tap, shorter than a thought. */
+  var UPSELL_REVEAL_MS = 600;
+  /* When the shopper last pressed, typed or scrolled in the drawer. */
+  var drawerTouchedAt = 0;
+
+  /* Everything a line already brings with it: its own product, and for a
+     Build-a-Box or a gift set the products inside. The drawer used to offer
+     "You Might Also Like: Miracle Balm" to someone whose box already held
+     one (2026-12 rendered audit). */
+  function productIdsInCart() {
+    var held = {};
+    state.items.forEach(function (it) {
+      if (!it) return;
+      held[it.id] = true;
+      var members = null;
+      if (it.id === "custom-box") {
+        members = it.boxProductIds;
+      } else {
+        var bundle = catalogBundle(it.id);
+        if (bundle) members = bundle.productIds;
+      }
+      if (Array.isArray(members)) {
+        members.forEach(function (id) {
+          held[String(id)] = true;
+        });
+      }
+    });
+    return held;
+  }
+
+  /* Every product that could be suggested, in catalog order. */
   function upsellCandidates() {
     var catalog =
       root.YL_PRODUCTS && Array.isArray(root.YL_PRODUCTS.products) ? root.YL_PRODUCTS.products : [];
-    var inCart = {};
-    state.items.forEach(function (it) {
-      inCart[it.id] = true;
+    var inCart = productIdsInCart();
+    return catalog.filter(function (p) {
+      var hasVariant = p.variants && p.variants.options && p.variants.options.length;
+      var soldOut = p.stock === 0 || p.comingSoon;
+      return !hasVariant && !soldOut && !inCart[p.id] && p.id !== "yallternative-gift-card";
     });
-    return catalog
-      .filter(function (p) {
-        var hasVariant = p.variants && p.variants.options && p.variants.options.length;
-        var soldOut = p.stock === 0 || p.comingSoon;
-        return !hasVariant && !soldOut && !inCart[p.id] && p.id !== "yallternative-gift-card";
+  }
+
+  /* The (up to three) cards on show, as [{product, added}]. A card keeps its
+     PLACE for as long as it is on offer: the row was recomputed from scratch
+     on every render, so adding the first suggestion slid the second one
+     under the same finger, and a double tap bought both. Now a card that was
+     just added stays put saying "Added" (state.upsellHold) and only its own
+     slot is refilled afterwards; the others never move. */
+  function upsellSlots() {
+    var candidates = upsellCandidates();
+    var byId = {};
+    candidates.forEach(function (p) {
+      byId[p.id] = p;
+    });
+    var hold = state.upsellHold || {};
+    var used = {};
+    var slots = (state.upsellSlots || []).map(function (id) {
+      if (!byId[id] && !hold[id]) return null;
+      used[id] = true;
+      return id;
+    });
+    var pool = candidates.filter(function (p) {
+      return !used[p.id];
+    });
+    for (var i = 0; i < UPSELL_SLOTS; i++) {
+      if (i >= slots.length) slots.push(null);
+      if (slots[i] === null && pool.length) slots[i] = pool.shift().id;
+    }
+    slots = slots
+      .filter(function (id) {
+        return id !== null;
       })
-      .slice(0, 3);
+      .slice(0, UPSELL_SLOTS);
+    state.upsellSlots = slots;
+    var pMap = getCartProductMap();
+    return slots
+      .map(function (id) {
+        return { product: byId[id] || pMap.get(id), added: !!hold[id] };
+      })
+      .filter(function (slot) {
+        return !!slot.product;
+      });
   }
 
   function upsellHTML() {
-    var picks = upsellCandidates();
+    var picks = upsellSlots();
     if (!picks.length) return "";
     var cards = picks
-      .map(function (p) {
+      .map(function (slot) {
+        var p = slot.product;
         return (
-          '<button type="button" class="yl-cart-upsell-item" data-upsell-add="' +
+          '<button type="button" class="yl-cart-upsell-item' +
+          (slot.added ? " is-added" : "") +
+          '" data-upsell-add="' +
           escapeAttr(p.id) +
-          '">' +
+          '"' +
+          /* aria-disabled, not disabled: a disabled button cannot keep the
+             focus it was given, and this one was just pressed. addUpsell()
+             ignores it while it reads "Added". */
+          (slot.added ? ' aria-disabled="true"' : "") +
+          ">" +
           '<img src="' +
           escapeAttr(rootRelativeImage(p.image || "")) +
           '" alt="" width="40" height="40" loading="lazy">' +
@@ -3814,13 +4363,16 @@
           escapeHtml(p.name) +
           "</span>" +
           '<span class="yl-cart-upsell-add">' +
-          escapeHtml(
-            tr(
-              "tpl.upsellAdd",
-              { price: money(Number(p.price) || 0) },
-              "+ Add " + money(Number(p.price) || 0)
-            )
-          ) +
+          (slot.added
+            ? '<svg class="yl-cart-icon" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"></polyline></svg> ' +
+              escapeHtml(tr("cart.upsellAdded", null, "Added"))
+            : escapeHtml(
+                tr(
+                  "tpl.upsellAdd",
+                  { price: money(Number(p.price) || 0) },
+                  "+ Add " + money(Number(p.price) || 0)
+                )
+              )) +
           "</span>" +
           "</div>" +
           "</button>"
@@ -3860,7 +4412,69 @@
     return cartProductMapCache;
   }
 
+  function upsellCard(id) {
+    if (!footEl || typeof footEl.querySelectorAll !== "function") return null;
+    var cards = footEl.querySelectorAll("[data-upsell-add]");
+    for (var i = 0; i < cards.length; i++) {
+      if (
+        cards[i] &&
+        typeof cards[i].getAttribute === "function" &&
+        cards[i].getAttribute("data-upsell-add") === id
+      ) {
+        return cards[i];
+      }
+    }
+    return null;
+  }
+
+  /* The "Added" cards give way to the next suggestions. Only the upsell row
+     is replaced -- a full render() here, two seconds after the tap, would
+     wipe whatever the shopper had started typing in a code box or the gift
+     note in the meantime. */
+  function releaseUpsellHold() {
+    var held = state.upsellHold || {};
+    state.upsellHold = null;
+    if (state.upsellHoldTimer) clearTimeout(state.upsellHoldTimer);
+    state.upsellHoldTimer = null;
+    if (!footEl || !state.items.length) return;
+    var row = footEl.querySelector(".yl-cart-upsell");
+    if (!row || !row.parentNode || typeof document.createElement !== "function") return;
+    /* If focus is still on a card that is about to be replaced, it moves to
+       whatever takes that card's place, or failing that to the line the tap
+       created -- never to <body>. */
+    var active = document.activeElement;
+    var focusedId =
+      active && typeof active.getAttribute === "function"
+        ? active.getAttribute("data-upsell-add")
+        : null;
+    var focusedSlot =
+      focusedId && held[focusedId] ? (state.upsellSlots || []).indexOf(focusedId) : -1;
+    var html = upsellHTML();
+    if (html) {
+      var holder = document.createElement("div");
+      holder.innerHTML = html;
+      var fresh = holder.firstChild;
+      if (fresh && typeof row.parentNode.replaceChild === "function") {
+        row.parentNode.replaceChild(fresh, row);
+      }
+    } else if (typeof row.parentNode.removeChild === "function") {
+      row.parentNode.removeChild(row);
+    }
+    state.upsellSwapAt = Date.now();
+    if (focusedSlot !== -1) {
+      var nextId = (state.upsellSlots || [])[focusedSlot];
+      if (!focusQuietly(nextId ? upsellCard(nextId) : null)) {
+        restoreLineFocus(lineKey({ id: focusedId, variantLabel: "" }), "inc");
+      }
+    }
+  }
+
   function addUpsell(id) {
+    /* Taps on a card that already says "Added" do nothing, and neither does
+       a tap in the instant after a card has been swapped for a different
+       product: that finger was aimed at what used to be there. */
+    if (state.upsellHold && state.upsellHold[id]) return;
+    if (state.upsellSwapAt && Date.now() - state.upsellSwapAt < 400) return;
     var pMap = getCartProductMap();
     var p = pMap.get(id);
     if (!p) {
@@ -3885,8 +4499,28 @@
       maxQty: typeof p.stock === "number" && p.stock > 0 ? p.stock : null,
       qty: 1
     });
+    state.upsellHold = state.upsellHold || {};
+    state.upsellHold[p.id] = true;
+    if (state.upsellHoldTimer) clearTimeout(state.upsellHoldTimer);
+    state.upsellHoldTimer = setTimeout(releaseUpsellHold, UPSELL_HOLD_MS);
     save();
     render();
+    /* Focus stays on the card that was pressed (now reading "Added"), and
+       the line it created is brought into view: on a phone the list is above
+       the suggestions, so the add used to happen off screen. Not at once,
+       though. Scrolling in the same instant would put some OTHER control
+       under a finger that is already coming down for a second tap, which is
+       the very thing the held card exists to prevent; so the view moves a
+       beat later, and not at all if the shopper has touched the drawer
+       again in the meantime. */
+    var newKey = lineKey({ id: p.id, variantLabel: "" });
+    focusQuietly(upsellCard(p.id));
+    var tappedAt = Date.now();
+    drawerTouchedAt = 0;
+    setTimeout(function () {
+      if (drawerTouchedAt > tappedAt) return;
+      revealInDrawer(lineElement(newKey));
+    }, UPSELL_REVEAL_MS);
     announceAdded(p.name);
   }
 
@@ -3958,6 +4592,7 @@
   }
 
   function changeQty(key, delta) {
+    var changed = null;
     for (var i = 0; i < state.items.length; i++) {
       if (lineKey(state.items[i]) === key) {
         var next = state.items[i].qty + delta;
@@ -3969,11 +4604,79 @@
         // room 0 with a line already in the cart (stock dropped since it was
         // added): the line may shrink but never grow.
         state.items[i].qty = room === 0 ? Math.min(state.items[i].qty, next) : clampQty(next, room);
+        changed = state.items[i];
         break;
       }
     }
     save();
     render();
+    if (!changed) return;
+    /* The list was just rebuilt: put focus back on the button that was
+       pressed and say what it did. Before this, "+" answered a screen reader
+       with silence and a keyboard with focus on <body>. */
+    restoreLineFocus(key, delta > 0 ? "inc" : "dec");
+    var total = money(cartTotals().estimatedTotal);
+    announce(
+      tr(
+        "tpl.cartQtyAnnounce",
+        { qty: changed.qty, total: total },
+        "Quantity " + changed.qty + ", estimated total " + total
+      )
+    );
+  }
+
+  /* How long a removed line can be brought back. The notice's clock is
+     restarted, not run out, while someone is on it (see armUndoTimer). */
+  var UNDO_MS = 8000;
+  var UNDO_RECHECK_MS = 3000;
+
+  function undoNoticeHTML() {
+    var name = (state.undoItem && state.undoItem.item && state.undoItem.item.name) || "item";
+    /* role="status": the notice is a message, and without a role it was a
+       bare paragraph assistive tech had no reason to mention. The button is
+       a real 44px control (cart.css); it was the browser's default grey
+       48x21 chip. */
+    return (
+      '<p class="yl-cart-storage-notice yl-cart-undo-notice" role="status">' +
+      '<span class="yl-cart-undo-text">' +
+      escapeHtml(tr("tpl.cartRemoved", { item: name }, "Removed " + name + ".")) +
+      "</span> " +
+      '<button type="button" class="yl-cart-undo-btn" data-cart-action="undo">' +
+      escapeHtml(tr("cart.undo", null, "Undo")) +
+      "</button></p>"
+    );
+  }
+
+  /* The Undo notice used to vanish eight seconds after the removal no matter
+     what: a keyboard user who had tabbed to Undo, or a thumb hovering over
+     it, watched it disappear mid-reach. It now leaves only when nobody is on
+     it -- not focused, not hovered -- and checks again shortly if someone is. */
+  function armUndoTimer(ms) {
+    if (state.undoTimer) clearTimeout(state.undoTimer);
+    state.undoTimer = setTimeout(function () {
+      var notice = footEl ? footEl.querySelector(".yl-cart-undo-notice") : null;
+      var active = typeof document !== "undefined" ? document.activeElement : null;
+      var inUse = false;
+      if (notice) {
+        try {
+          inUse =
+            (!!active && typeof notice.contains === "function" && notice.contains(active)) ||
+            (typeof notice.matches === "function" && notice.matches(":hover"));
+        } catch {
+          inUse = false;
+        }
+      }
+      if (inUse) {
+        armUndoTimer(UNDO_RECHECK_MS);
+        return;
+      }
+      state.undoItem = null;
+      state.undoTimer = null;
+      // Remove only the undo banner instead of re-rendering footEl so
+      // in-progress gift note / promo / gift-card typing is never wiped.
+      if (notice && notice.parentNode) notice.parentNode.removeChild(notice);
+      syncDockHeight();
+    }, ms);
   }
 
   function removeLine(key) {
@@ -3981,25 +4684,24 @@
     state.items.forEach(function (it, i) {
       if (idx === -1 && lineKey(it) === key) idx = i;
     });
-    if (idx !== -1) {
+    var removed = idx !== -1 ? state.items[idx] : null;
+    if (removed) {
       /* Removal used to be instant and final; keep the line for one Undo. */
-      state.undoItem = { item: state.items[idx], index: idx };
-      if (state.undoTimer) clearTimeout(state.undoTimer);
-      state.undoTimer = setTimeout(function () {
-        state.undoItem = null;
-        // Remove only the undo banner instead of re-rendering footEl so
-        // in-progress gift note / promo / gift-card typing is never wiped.
-        if (footEl) {
-          var notice = footEl.querySelector(".yl-cart-undo-notice");
-          if (notice && notice.parentNode) notice.parentNode.removeChild(notice);
-        }
-      }, 8000);
+      state.undoItem = { item: removed, index: idx };
+      armUndoTimer(UNDO_MS);
     }
     state.items = state.items.filter(function (it) {
       return lineKey(it) !== key;
     });
     save();
     render();
+    if (!removed) return;
+    /* The button that was pressed no longer exists. Undo is the one control
+       that is about the thing just done, so focus goes there (it is in the
+       dock, always on screen) and the removal is spoken. */
+    restoreFooterFocus(".yl-cart-undo-btn");
+    var name = removed.name || "Item";
+    announce(tr("tpl.cartRemovedAnnounce", { item: name }, "Removed " + name + ". Undo available"));
   }
 
   function undoRemove() {
@@ -4007,6 +4709,7 @@
     var entry = state.undoItem;
     state.undoItem = null;
     if (state.undoTimer) clearTimeout(state.undoTimer);
+    state.undoTimer = null;
     var entryKey = lineKey(entry.item);
     var exists = state.items.some(function (it) {
       return lineKey(it) === entryKey;
@@ -4018,6 +4721,9 @@
     }
     save();
     render();
+    /* Undo has gone with its notice; focus lands on the line it restored. */
+    restoreLineFocus(entryKey, "remove");
+    revealInDrawer(lineElement(entryKey));
     announce(entry.item.name + " put back in your cart");
   }
 
@@ -4028,14 +4734,82 @@
      order emails). The flag lives out here instead, where nothing can
      re-render it away, and render() reads it back. */
   var checkoutInFlight = false;
+  /* What the Checkout button is waiting on. "starting": the Worker has been
+     asked for a session and has not answered -- the button said
+     "Redirecting…" for all of that, including the twenty seconds a hung
+     Worker takes to time out, when nothing was being redirected anywhere.
+     "redirecting": a Stripe URL exists and the browser has been sent to it. */
+  var checkoutPhase = "";
+  var redirectGuardTimer = null;
+  /* If the page is somehow still here this long after being sent to Stripe
+     (the navigation was stopped, or blocked), give the button back. */
+  var REDIRECT_GUARD_MS = 10000;
   var CHECKOUT_TIMEOUT_MS = 20000;
   var GENERIC_CHECKOUT_ERROR_EN =
     "Sorry, checkout isn't available right now. Please try again in a moment.";
+  var OFFLINE_CHECKOUT_ERROR_EN =
+    "Looks like you're offline. Check your connection, then try Checkout again.";
   /* Read at the moment of failure, not at load: the shopper may have switched
      language since cart.js ran, and this is the last thing they see when
      payment does not go through -- in a role="alert" (audit 2026-09-04). */
   function genericCheckoutError() {
     return tr("cart.checkoutUnavailable", null, GENERIC_CHECKOUT_ERROR_EN);
+  }
+
+  /* "Try again in a moment" is the wrong advice for a phone with no signal:
+     the moment will not help, the connection will. navigator.onLine is only
+     trustworthy when it says false, and only that case is used -- for a
+     request that never got an answer, never for a refusal the Worker made. */
+  function networkCheckoutError(err) {
+    var unanswered = !err || typeof err.checkoutStatus !== "number" || err.checkoutStatus === 0;
+    var offline = typeof navigator !== "undefined" && navigator && navigator.onLine === false;
+    return unanswered && offline
+      ? tr("cart.checkoutOffline", null, OFFLINE_CHECKOUT_ERROR_EN)
+      : genericCheckoutError();
+  }
+
+  function checkoutButtonLabel() {
+    if (checkoutPhase === "redirecting") return tr("cart.redirecting", null, "Redirecting…");
+    if (checkoutInFlight) return tr("cart.startingCheckout", null, "Starting checkout…");
+    return "Checkout";
+  }
+
+  /* The button's state belongs to the request, not to whichever render last
+     drew it; this is the one place that writes it. */
+  function syncCheckoutButton() {
+    var btn = footEl ? footEl.querySelector(".yl-cart-checkout") : null;
+    if (!btn) return;
+    btn.disabled = checkoutInFlight || checkoutPhase === "redirecting";
+    btn.textContent = checkoutButtonLabel();
+  }
+
+  function clearRedirectGuard() {
+    if (redirectGuardTimer) clearTimeout(redirectGuardTimer);
+    redirectGuardTimer = null;
+  }
+
+  /* The browser has been pointed at Stripe. The button stays disabled and
+     says so until the page is gone -- or comes back: see resetCheckoutUi(). */
+  function markRedirecting() {
+    checkoutPhase = "redirecting";
+    syncCheckoutButton();
+    clearRedirectGuard();
+    redirectGuardTimer = setTimeout(resetCheckoutUi, REDIRECT_GUARD_MS);
+    /* Not a reason to keep a Node test process alive. */
+    if (redirectGuardTimer && typeof redirectGuardTimer.unref === "function") {
+      redirectGuardTimer.unref();
+    }
+  }
+
+  /* Back from Stripe. A page restored from the back/forward cache is the
+     SAME document, frozen as it was left: Checkout disabled, reading
+     "Redirecting…", with no request left to ever re-enable it. A shopper who
+     pressed Back to change one thing had a cart they could not check out
+     (P0, 2026-12 rendered audit). */
+  function resetCheckoutUi() {
+    clearRedirectGuard();
+    checkoutPhase = "";
+    syncCheckoutButton();
   }
 
   var stripeJsPromise = null;
@@ -4172,31 +4946,52 @@
     if (!state.items.length) return;
     if (checkoutInFlight) return;
     checkoutInFlight = true;
+    checkoutPhase = "starting";
+    clearRedirectGuard();
+    syncCheckoutButton();
+    /* The last attempt's refusal is about the last attempt. Left in place it
+       sat above a button saying "Starting checkout…", reading as the answer
+       to a request that had not been answered yet. */
+    clearCheckoutError();
 
-    var btn = footEl.querySelector(".yl-cart-checkout");
-    if (btn) {
-      btn.disabled = true;
-      btn.textContent = "Redirecting…";
-    }
-
-    /* Without a deadline a hung Worker left the button on "Redirecting…"
-       forever with no way back. */
+    /* Without a deadline a hung Worker left the button waiting forever with
+       no way back. */
     var controller = typeof AbortController === "function" ? new AbortController() : null;
     var timer = setTimeout(function () {
       if (controller) controller.abort();
     }, CHECKOUT_TIMEOUT_MS);
 
     var stripePk = getStripePublishableKey();
+    /* The gift note is printed on a packing slip, and a cart of gift cards
+       has no parcel to put one in: the drawer does not offer the tick box
+       there (render), so a tick left over from an earlier cart must not
+       ride along to the Worker either. */
+    var shipsSomething = state.items.some(function (it) {
+      return !shipsNothing(it);
+    });
     var checkoutBody = toCheckoutPayload(
       state.items,
-      state.isPickup ? state.pickupMarket : null,
-      state.appliedGiftCard ? state.appliedGiftCard.code : null,
-      state.isGiftOrder,
+      /* Same reasoning for a pick-up ticked on an earlier cart: a gift card
+         is delivered by email, and sending the market along had the
+         confirmation page telling its buyer to collect it at a table. */
+      state.isPickup && shipsSomething ? state.pickupMarket : null,
+      /* The drawer shows the card as paused while a gift card is in the
+         cart; sending it anyway got a 400 from the Worker on every tap. */
+      state.appliedGiftCard && !buyingGiftCard() ? state.appliedGiftCard.code : null,
+      state.isGiftOrder && shipsSomething,
       state.giftMessage,
       promoCodeToSend()
     );
     if (stripePk) {
       checkoutBody.uiMode = "embedded";
+    }
+    /* Only with a gift card: that is the one thing an earlier session of
+       this browser's can be holding. */
+    if (checkoutBody.giftCardCode) {
+      var earlier = recentCheckoutSessions().map(function (e) {
+        return e.id;
+      });
+      if (earlier.length) checkoutBody.priorSessions = earlier;
     }
 
     var opts = {
@@ -4228,6 +5023,7 @@
     function settle() {
       clearTimeout(timer);
       checkoutInFlight = false;
+      checkoutPhase = "";
     }
 
     fetch(CHECKOUT_URL, opts)
@@ -4250,6 +5046,7 @@
           data.promo.applied === false &&
           data.promo.reason;
         var clientSecret = data && (data.clientSecret || data.client_secret);
+        if (res && res.ok) rememberCheckoutSession(data);
         if (res && res.ok && stripePk && clientSecret && !promoSkipped) {
           settle();
           render();
@@ -4257,6 +5054,7 @@
         }
         if (res && res.ok && data && data.url && !promoSkipped) {
           settle();
+          markRedirecting();
           window.location = data.url;
           return;
         }
@@ -4342,7 +5140,7 @@
            recovers even if this render replaced the node the click came
            from. */
         render();
-        var msg = removedNotice || (err && err.shopperMessage) || genericCheckoutError();
+        var msg = removedNotice || (err && err.shopperMessage) || networkCheckoutError(err);
         announce(tr("tpl.checkoutErrorAnnounce", { message: msg }, "Checkout error: " + msg));
         showCheckoutError(msg);
         /* Checkout Failed closes the funnel's worst blind spot: Checkout Start
@@ -4578,16 +5376,41 @@
       existing = document.createElement("p");
       existing.className = "yl-cart-error";
       existing.setAttribute("role", "alert");
-      /* In the dock, under Checkout: the refusal belongs where the click
-         was, and the dock is the one part of the footer always on screen. */
+      /* In the dock, directly ABOVE Checkout: the refusal belongs where the
+         click was, and the dock is the one part of the footer always on
+         screen. Above, not below -- the dock is anchored to the bottom of
+         the drawer, so anything added under the button pushed the button up
+         and out from under the finger; a slot above it grows into the
+         scrolling area instead and Checkout stays exactly where it was. */
+      var slot = footEl.querySelector(".yl-cart-error-slot");
       var dock = footEl.querySelector(".yl-cart-foot-dock");
-      if (dock && typeof dock.appendChild === "function") dock.appendChild(existing);
+      if (slot && typeof slot.appendChild === "function") slot.appendChild(existing);
+      else if (dock && typeof dock.appendChild === "function") dock.appendChild(existing);
       else footEl.appendChild(existing);
     }
     existing.textContent = msg;
-    if (typeof existing.scrollIntoView === "function") {
-      existing.scrollIntoView({ block: "nearest", behavior: "smooth" });
+    syncDockHeight();
+    /* Unpinned (see syncDockHeight), the dock can be below the fold: bring
+       the refusal to the shopper rather than leave the tap unanswered. */
+    if (
+      drawer &&
+      typeof drawer.hasAttribute === "function" &&
+      drawer.hasAttribute("data-yl-dock-tall") &&
+      typeof existing.scrollIntoView === "function"
+    ) {
+      existing.scrollIntoView({ block: "nearest" });
     }
+  }
+
+  function clearCheckoutError() {
+    if (!footEl) return;
+    var existing = footEl.querySelector(".yl-cart-error");
+    if (!existing) return;
+    existing.textContent = "";
+    if (existing.parentNode && typeof existing.parentNode.removeChild === "function") {
+      existing.parentNode.removeChild(existing);
+    }
+    syncDockHeight();
   }
 
   function escapeHtml(s) {
@@ -4859,7 +5682,9 @@
         escapeHtml(tr("cart.promoPlaceholder", null, "Promo code")) +
         '" value="' +
         escapeHtml(state.promoDraft || "") +
-        '">' +
+        '"' +
+        (state.promoError ? ' aria-invalid="true" aria-describedby="yl-cart-promo-msg"' : "") +
+        ">" +
         '    <button type="button" class="yl-cart-giftcard-btn yl-cart-promo-btn"' +
         (state.promoLoading ? " disabled" : "") +
         ">" +
@@ -4876,7 +5701,7 @@
               "</div>"
             : "") +
         (state.promoError
-          ? '  <div class="yl-cart-giftcard-msg yl-cart-promo-msg" role="alert">' +
+          ? '  <div class="yl-cart-giftcard-msg yl-cart-promo-msg" id="yl-cart-promo-msg" role="alert">' +
             escapeHtml(state.promoError) +
             "</div>"
           : "") +
@@ -4893,10 +5718,7 @@
         state.promoOpen = !state.promoOpen;
         state.promoError = "";
         render();
-        if (state.promoOpen) {
-          var inp = footEl.querySelector(".yl-cart-promo-input");
-          if (inp) inp.focus();
-        }
+        restoreFooterFocus(state.promoOpen ? ".yl-cart-promo-input" : ".yl-cart-promo-toggle");
       });
     }
     var applyBtn = footEl.querySelector(".yl-cart-promo-btn");
@@ -4904,9 +5726,14 @@
     function doApplyPromo() {
       if (!input) return;
       var raw = input.value;
+      /* Whatever was typed stays in the box, and focus stays on the box, on
+         EVERY way this can fail. The empty and malformed paths re-rendered
+         and left focus on <body>; only the Worker's refusals put it back. */
+      state.promoDraft = String(raw || "");
       if (!String(raw || "").trim()) {
         state.promoError = tr("cart.promoEnterCode", null, "Please enter a promo code.");
         render();
+        restorePromoFocus();
         return;
       }
       var code = normalizePromoCode(raw);
@@ -4914,29 +5741,41 @@
         state.promoError = promoCopy("malformed");
         track("Promo Code Rejected", { reason: "malformed" });
         render();
+        restorePromoFocus();
         return;
       }
       state.promoLoading = true;
       state.promoError = "";
       render();
+      /* Apply is disabled while the code is checked and cannot hold focus;
+         the box can. */
+      restorePromoFocus();
       checkPromoCode(code, state.items)
         .then(function (data) {
           state.promoLoading = false;
-          if (!applyPromoCode(data)) {
+          var hadFocus = focusIsIn(".yl-cart-promo-wrap");
+          if (applyPromoCode(data)) {
+            if (hadFocus) restoreFooterFocus(".yl-cart-promo-remove");
+          } else {
             var reason = promoReasonClass(data && data.reason);
             state.promoError = promoCopy(reason, data);
             track("Promo Code Rejected", { reason: reason });
+            var elsewhere = hadFocus ? "" : focusedFooterId();
             render();
-            restorePromoFocus();
+            if (hadFocus) restorePromoFocus();
+            else if (elsewhere) restoreFooterFocus("#" + elsewhere);
           }
         })
         .catch(function (err) {
           state.promoLoading = false;
+          var hadFocus = focusIsIn(".yl-cart-promo-wrap");
           var reason = promoReasonClass(err && err.reason ? err.reason : "network");
           state.promoError = promoCopy(reason);
           track("Promo Code Rejected", { reason: reason });
+          var elsewhere = hadFocus ? "" : focusedFooterId();
           render();
-          restorePromoFocus();
+          if (hadFocus) restorePromoFocus();
+          else if (elsewhere) restoreFooterFocus("#" + elsewhere);
         });
     }
     if (applyBtn) applyBtn.addEventListener("click", doApplyPromo);
@@ -4961,15 +5800,23 @@
         promoCartSig = null;
         save();
         render();
+        restoreFooterFocus(".yl-cart-promo-toggle");
         announce(tr("cart.promoRemoved", null, "Promo code removed"));
       });
     }
   }
 
   function restorePromoFocus() {
-    if (!footEl) return;
-    var inp = footEl.querySelector(".yl-cart-promo-input");
-    if (inp && typeof inp.focus === "function") inp.focus();
+    restoreFooterFocus(".yl-cart-promo-input");
+  }
+
+  /* The id of the footer control that has focus, when it has one. A late
+     answer re-renders the footer; the shopper may be typing in another box
+     by then, and the re-render must hand that box its focus back. */
+  function focusedFooterId() {
+    var active = typeof document !== "undefined" ? document.activeElement : null;
+    if (!active || !footEl || typeof footEl.contains !== "function") return "";
+    return footEl.contains(active) && /^[A-Za-z][\w-]*$/.test(active.id || "") ? active.id : "";
   }
 
   /* Attach a Worker verdict to the cart. False (nothing changes) unless the
@@ -5205,11 +6052,16 @@
 
   function buyNow(itemOrBtn, btnEl) {
     if (checkoutInFlight) return Promise.resolve(false);
+    /* An element, whatever attributes it has. This used to add "and has no
+       id", to tell a button from an item object -- and every product page's
+       Buy Now button has one (id="pdpBuyNow"), so the button itself was sent
+       as the item and the Worker answered "Product not found: pdpBuyNow". */
     var isDomBtn =
-      itemOrBtn &&
+      !!itemOrBtn &&
       typeof itemOrBtn === "object" &&
-      (itemOrBtn.tagName || typeof itemOrBtn.getAttribute === "function") &&
-      !itemOrBtn.id;
+      (itemOrBtn.nodeType === 1 ||
+        !!itemOrBtn.tagName ||
+        typeof itemOrBtn.getAttribute === "function");
     var btn = btnEl || (isDomBtn ? itemOrBtn : null);
     var item = isDomBtn ? readBuyNowItemFromButton(itemOrBtn) : itemOrBtn;
     var payload = buildBuyNowPayload(item);
@@ -5219,7 +6071,8 @@
     var origLabel = btn ? btn.textContent : "";
     if (btn) {
       btn.disabled = true;
-      btn.textContent = "Redirecting…";
+      /* Nothing is being redirected until the Worker answers with a URL. */
+      btn.textContent = tr("cart.startingCheckout", null, "Starting checkout…");
       var oldErr =
         btn.parentNode && typeof btn.parentNode.querySelector === "function"
           ? btn.parentNode.querySelector(".yl-buy-now-error")
@@ -5289,7 +6142,7 @@
       })
       .catch(function (err) {
         restoreBtn();
-        var msg = (err && err.shopperMessage) || genericCheckoutError();
+        var msg = (err && err.shopperMessage) || networkCheckoutError(err);
         showBuyNowError(btn, msg);
         track("Checkout Failed", { reason: checkoutFailureReason(err) });
         return false;
@@ -5392,6 +6245,22 @@
         render();
         updateBadges();
       }
+    });
+
+    /* Back from Stripe (or from anywhere) through the back/forward cache:
+       the document is revived exactly as it was frozen. Give Checkout back
+       (resetCheckoutUi), and re-read the cart -- no `storage` event reaches
+       a frozen page, so it may be stale by a whole purchase. */
+    window.addEventListener("pageshow", function (e) {
+      if (!e || !e.persisted) return;
+      resetCheckoutUi();
+      load();
+      render();
+      updateBadges();
+      /* The page came back with the drawer still open, and the re-render
+         above replaced whatever had focus: the keyboard was left on <body>
+         behind a modal drawer. */
+      if (drawerIsOpen && drawerClaimedPage) focusDrawer();
     });
   }
 

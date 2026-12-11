@@ -644,9 +644,12 @@ section {
   position: sticky;
   top: 0;
   z-index: 100;
-  background: color-mix(in oklch, var(--nav-bg) 75%, transparent);
+  /* `in srgb`, not `in oklch`: mixing a near-white with `transparent` in
+     oklch drifts the hue, and the light-theme header rendered pink over the
+     cream page. srgb keeps the colour and only lowers its alpha. */
+  background: color-mix(in srgb, var(--nav-bg) 75%, transparent);
   backdrop-filter: blur(16px);
-  border-bottom: 1px solid color-mix(in oklch, var(--hide) 40%, transparent);
+  border-bottom: 1px solid color-mix(in srgb, var(--hide) 40%, transparent);
   transition:
     background 0.3s ease,
     backdrop-filter 0.3s ease,
@@ -753,17 +756,48 @@ section {
       @media (max-width: 600px) {
         display: none !important;
       }
+      /* Just above the drawer breakpoint the full bar and the full wordmark
+         do not both fit: "Y'allternative Living" was cut to "Y'allterna..."
+         from 1025px to 1139px (117px for a 216px name at 1025). "Living"
+         steps aside there, as it already does on phones. */
+      @media (min-width: 1025px) and (max-width: 1139px) {
+        display: none !important;
+      }
+      /* The translated bars are longer ("Nuestra historia", "Veranstaltungen"),
+         so the squeeze lasts further up: in Spanish the name was 40px wide
+         ("Y'...") at 1025px and still cut at 1140px. */
+      html:is([lang="de"], [lang="es"], [lang="fr"], [data-yl-lang]:not([data-yl-lang="en"])) & {
+        @media (min-width: 1025px) and (max-width: 1319px) {
+          display: none !important;
+        }
+      }
     }
 
+    @media (min-width: 1025px) and (max-width: 1139px) {
+      font-size: 1.25rem;
+    }
+    html:is([lang="de"], [lang="es"], [lang="fr"], [data-yl-lang]:not([data-yl-lang="en"])) & {
+      @media (min-width: 1025px) and (max-width: 1319px) {
+        font-size: 1.25rem;
+      }
+    }
     @media (max-width: 768px) {
       font-size: 1.15rem;
     }
     @media (max-width: 480px) {
       font-size: 0.95rem;
     }
-    /* Below 390px there is no room for the whole wordmark beside the header
-       controls (it ellipsises at 375px), so the logo mark carries the brand. */
+    /* 366-389px (iPhone SE, 12/13 mini, most small Androids): the name fits
+       beside the four header controls at 14px, with 13px to spare at 375.
+       It used to be hidden below 390px, leaving a 32px deer as the only
+       brand on the most common small phones. */
     @media (max-width: 389px) {
+      font-size: 0.875rem;
+    }
+    /* Below 370px there is no room for it at any legible size, so the logo
+       mark carries the brand. (365 left it clipped to "Y'allternati…" from
+       366 to 369px.) */
+    @media (max-width: 369px) {
       display: none;
     }
   }
@@ -777,13 +811,27 @@ section {
     gap: 20px;
   }
 
-  html[lang="de"] &,
-  html[lang="es"] &,
-  html[lang="fr"] & {
-    gap: 20px;
+  /* See .brand-word: between the drawer breakpoint and 1139px the bar and
+     the name compete for the same pixels. */
+  @media (min-width: 1025px) and (max-width: 1139px) {
+    gap: 14px;
+  }
 
-    @media (max-width: 1200px) {
+  /* The bar only. Without the min-width these gaps reached the phone drawer,
+     which is this same element: its rows sat 12px apart in Spanish against
+     2px in English and the menu grew from 809 to 981px. */
+  html:is([lang="de"], [lang="es"], [lang="fr"], [data-yl-lang]:not([data-yl-lang="en"])) & {
+    @media (min-width: 1201px) {
+      gap: 20px;
+    }
+    @media (min-width: 1025px) and (max-width: 1200px) {
       gap: 12px;
+    }
+    @media (min-width: 1025px) and (max-width: 1139px) {
+      & a {
+        font-size: 0.78rem;
+        letter-spacing: 0.02em;
+      }
     }
   }
 
@@ -847,10 +895,16 @@ section {
     background: var(--ink);
     flex-direction: column;
     justify-content: flex-start;
-    padding: 24px 24px calc(48px + env(safe-area-inset-bottom, 0px));
-    gap: 18px;
+    padding: 12px 24px calc(48px + env(safe-area-inset-bottom, 0px));
+    /* Rows are 48px tall now (see `& > li > a` below), so the spacing that
+       used to come from an 18px gap between text-sized links comes from the
+       rows themselves. */
+    gap: 2px;
     overflow-y: auto;
     -webkit-overflow-scrolling: touch;
+    /* A swipe that reaches the end of the drawer must not carry on into the
+       page behind it. */
+    overscroll-behavior: contain;
     transform: translateY(-12px);
     opacity: 0;
     /* `visibility: hidden` keeps the closed drawer's links out of the tab
@@ -877,6 +931,65 @@ section {
     }
     & a {
       font-size: 1.1rem;
+    }
+    /* The whole row is the target. Each link's hit area used to be its text
+       (HOME 58x34, FAQ 38x35) with dead space either side of it on a 375px
+       row: a thumb that landed beside the word did nothing. */
+    & > li {
+      width: 100%;
+    }
+    & > li:not(.nav-shop-cats) > a {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      min-height: 48px;
+      padding: 6px 0;
+
+      /* The hover underline spans the link, which is now the full row. */
+      &::after {
+        display: none;
+      }
+    }
+  }
+}
+
+/* The page behind the open drawer does not scroll (main.js syncNavSheet).
+   `html`, not `body`: html carries overflow-x, so body's overflow never
+   reaches the viewport. */
+@media (max-width: 1024px) {
+  html.nav-open {
+    overflow: hidden;
+  }
+}
+
+/* Category shortcuts under "Shop" in the open drawer (main.js
+   addSecondaryNavLinks). Hidden on the desktop bar with .nav-secondary. */
+@media (max-width: 1024px) {
+  .nav-links .nav-secondary.nav-shop-cats {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 8px;
+    padding: 2px 0 12px;
+
+    & a {
+      display: inline-flex;
+      align-items: center;
+      min-height: 44px;
+      padding: 0 16px;
+      border: 1px solid var(--hide);
+      border-radius: 999px;
+      font-size: 0.86rem;
+      letter-spacing: 0.03em;
+      text-transform: none;
+
+      &::after {
+        display: none;
+      }
+      &:hover,
+      &:focus-visible {
+        border-color: var(--whiskey);
+      }
     }
   }
 }
@@ -939,6 +1052,8 @@ section {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  /* "Language" used to touch its select with 0px between them. */
+  gap: 12px;
   width: 100%;
   margin-bottom: 12px;
 }
@@ -1436,6 +1551,90 @@ section {
   }
 }
 
+/* The two PRODUCT grids (shop.html, the home page's featured picks) keep two
+   columns on a phone. One column made the catalogue fifty phone screens: at
+   390x844 the first card started at y=971 and every card after it was a
+   screen of its own (2026-12 shop audit). The compact card that makes two
+   columns workable is under ".card: compact" below. minmax(0, ...) because a
+   card's <select> and its nowrap chips must shrink with the column, never
+   set its width. Gift sets (a long "includes" list and up to three pickers)
+   stay one to a row. */
+@container (max-width: 600px) {
+  #shopGrid,
+  #featuredGrid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 16px 12px;
+  }
+  #shopGrid:has(> .bundle-card) {
+    grid-template-columns: 1fr;
+    gap: 28px;
+  }
+}
+
+/* A featured pick left alone on the last row (seven picks in three columns
+   left the gift card by itself beside two empty cells) takes the whole row
+   as a banner: photo in the first column's width, copy beside it. Written
+   for "last and alone", not for the gift card, so it holds for whichever
+   products the owner features. */
+#featuredGrid > .card[data-id]:last-child:nth-child(3n + 1) {
+  grid-column: 1 / -1;
+  flex-direction: row;
+
+  & .card-media {
+    flex: 0 0 calc((100% - 56px) / 3);
+    aspect-ratio: auto;
+    min-height: 240px;
+  }
+  & .card-body {
+    justify-content: center;
+    min-width: 0;
+  }
+  & .card-foot {
+    margin-top: 0;
+  }
+}
+@container (max-width: 980px) {
+  #featuredGrid > .card[data-id]:last-child:nth-child(3n + 1) {
+    grid-column: auto;
+    flex-direction: column;
+
+    & .card-media {
+      flex: 0 0 auto;
+      aspect-ratio: 4 / 3.4;
+      min-height: 0;
+    }
+    & .card-body {
+      justify-content: flex-start;
+    }
+    & .card-foot {
+      margin-top: auto;
+    }
+  }
+  #featuredGrid > .card[data-id]:last-child:nth-child(2n + 1) {
+    grid-column: 1 / -1;
+    flex-direction: row;
+
+    & .card-media {
+      flex: 0 0 calc((100% - 28px) / 2);
+      aspect-ratio: auto;
+      min-height: 200px;
+    }
+    & .card-body {
+      justify-content: center;
+      min-width: 0;
+    }
+    & .card-foot {
+      margin-top: 0;
+    }
+  }
+}
+@container (max-width: 600px) {
+  #featuredGrid > .card[data-id]:last-child:nth-child(2n + 1) .card-media {
+    flex-basis: calc((100% - 12px) / 2);
+    min-height: 150px;
+  }
+}
+
 .card {
   background: var(--ink-2);
   border: 1px solid var(--hide);
@@ -1502,6 +1701,53 @@ section {
   object-position: 50% 12%;
 }
 
+/* The photo is a link to the product page (cardGalleryHTML in main.js): the
+   same destination as the title under it, so it carries tabindex="-1" and
+   aria-hidden and the title stays the one link a keyboard or screen reader
+   meets. It fills the media box; the heart, the flag and the dots sit above
+   it. */
+.card-media-link {
+  display: block;
+  width: 100%;
+  height: 100%;
+  color: inherit;
+}
+
+/* The one badge a card wears on its photo (cardFlagHTML): Coming Soon, Sold
+   out, a sale label or Bestseller. Opaque fills with fixed colours, like the
+   heart opposite: it sits on a photograph in both themes, and a translucent
+   chip over an image is a contrast nobody can vouch for. Not a control, so
+   it lets the tap through to the photo link. */
+.card-flag {
+  position: absolute;
+  top: 10px;
+  left: 10px;
+  z-index: 2;
+  max-width: calc(100% - 74px);
+  padding: 4px 9px;
+  border-radius: 20px;
+  background: #14100e;
+  color: #fff;
+  font-size: 0.68rem;
+  font-weight: 700;
+  line-height: 1.25;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  pointer-events: none;
+}
+/* Coming Soon and Sold out share the neutral chip; a sale is the wine of
+   the Add to Cart button; Bestseller is the neutral chip in gold type. White
+   on #7d3140 is 8.8:1, #f0c48a on #14100e is 11.7:1. */
+.card-flag-sale {
+  background: #7d3140;
+}
+.card-flag-bestseller {
+  color: #f0c48a;
+}
+
 /* Product photo gallery -- most products now carry a few extra real
    Etsy listing photos alongside the hero shot (see cardGalleryHTML()
    in main.js). Slides stack absolutely and only the active one shows;
@@ -1531,17 +1777,17 @@ section {
     position: absolute;
     left: 0;
     right: 0;
-    bottom: 6px;
+    bottom: 2px;
     display: flex;
     justify-content: center;
-    gap: 2px;
+    gap: 0;
     z-index: 2;
   }
 
   & .card-gallery-dot {
     position: relative;
-    width: 38px;
-    height: 38px; /* WCAG 2.5.8 target-size floor; visible dot stays small */
+    width: 44px;
+    height: 44px; /* the tap target; the visible dot stays 6px */
     display: flex;
     align-items: center;
     justify-content: center;
@@ -1631,6 +1877,15 @@ section {
   font-weight: 700;
 }
 
+/* Category on the left, Compare on the right: the card's first line. */
+.card-topline {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 28px;
+}
+
 /* Real per-product Etsy review data (see products-data.js/apply-etsy-
    snapshot.js) -- only rendered for products that actually have >=1 real
    review, so this never appears next to an empty/fabricated rating. */
@@ -1691,6 +1946,22 @@ section {
   :root:not([data-theme="dark"]):not([data-theme="light"]) .stock-badge.low-stock {
     color: var(--whiskey-dim);
   }
+}
+
+/* On a product card the stock line is small text under the price, not a
+   bar: "ONLY 4 LEFT" as a full-width pill read as a button (2026-12 shop
+   audit). The text keeps the colours above (and their light-theme pins). */
+.card-price-block .stock-badge,
+.card-price-block .stock-badge.low-stock {
+  display: block;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  font-size: 0.74rem;
+  letter-spacing: 0.01em;
+  text-transform: none;
 }
 
 /* Bundle cards reuse .card entirely; these only cover what's actually
@@ -1884,14 +2155,67 @@ section {
   }
 }
 
+/* Price, with the stock line under it when there is one. */
+.card-price-block {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.card-size-stock:empty {
+  display: none;
+}
+.card-price-block .badge-batch-date {
+  color: var(--paper-dim);
+}
+
+/* On a card that cannot be bought this is the row's one action (the inert
+   "Coming Soon" / "Sold Out" button it used to sit under is the flag on the
+   photo now), so it shares the row with the price like Add to Cart does. */
 .card-foot-row .yl-notify-toggle {
-  flex: 1 1 100%;
+  flex: 0 1 auto;
+  min-height: 44px;
   justify-content: center;
   text-align: center;
   background: var(--ink-3);
   color: var(--paper);
   border: 1px solid var(--whiskey);
   padding: 9px 14px;
+}
+
+/* Every action in a card's price row is a 44px target at every width. */
+.card-foot-row > .btn {
+  min-height: 44px;
+}
+
+/* Dispatch promise and loyalty points: one quiet line above the price row
+   instead of two centred rows with their own margins. */
+.card-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+
+  & .dispatch-badge-wrap {
+    min-height: 0;
+    margin: 0;
+    justify-content: flex-start;
+  }
+  & .alt-points-badge {
+    margin-top: 0;
+  }
+}
+
+/* The multi-buy deal, once, as a line of text (cardHTML). */
+.card-foot .volume-pricing-note {
+  margin: 0;
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: var(--whiskey);
+
+  &[hidden] {
+    display: none;
+  }
 }
 .card-foot-row .yl-notify-toggle:hover {
   background: var(--whiskey);
@@ -1905,13 +2229,120 @@ section {
   color: var(--paper);
 }
 
+/* ---------- .card: compact (two columns on a phone) ----------
+   What a 165px-wide card can carry and still be bought from: photo, flag,
+   heart, name, rating, one attribute tag, the option picker, price, stock
+   and one full-width action. The category line, the description, the
+   ingredients accordion, the dispatch and points line and Compare are on the
+   product page, a tap away; display:none also takes the accordion and
+   Compare out of the tab order. Same breakpoint as the two-column grid
+   above, by construction: both are this container query. */
+@container (max-width: 600px) {
+  :is(#shopGrid, #featuredGrid) > .card[data-id] {
+    border-radius: var(--radius);
+
+    & .card-body {
+      padding: 10px 10px 12px;
+      gap: 6px;
+    }
+    & .card-topline,
+    & .card-cat,
+    & .card-compare-btn,
+    & .card-blurb,
+    & .card-ingredients,
+    & .card-meta,
+    & .tag-pill:nth-child(n + 2) {
+      display: none;
+    }
+    & .card-body h3 {
+      font-size: 0.86rem;
+      line-height: 1.3;
+    }
+    /* Straight under the photo here, where the dots' own tap targets end:
+       the title's 44px has to be its real box, not a margin reaching up
+       into theirs. */
+    & .card-title-link {
+      display: flex;
+      align-items: center;
+      min-height: 44px;
+    }
+    & .card-title-link::after {
+      content: none;
+    }
+    & .card-rating {
+      flex-wrap: wrap;
+      margin: 0;
+      font-size: 0.74rem;
+    }
+    & .card-rating-count {
+      font-size: 0.7rem;
+    }
+    & .tag-pills {
+      margin-top: 0;
+    }
+    & .card-foot {
+      padding-top: 8px;
+      gap: 6px;
+    }
+    & .card-foot-row {
+      gap: 8px;
+      padding-top: 0;
+    }
+    & .card-foot-row > .btn {
+      flex: 1 1 100%;
+      min-height: 44px;
+      padding: 10px 8px;
+    }
+    & .price {
+      font-size: 1.05rem;
+    }
+    & .wish-btn {
+      top: 6px;
+      right: 6px;
+    }
+    /* Two lines rather than an ellipsis: "Coming Soon" was cut to "COMING
+       S…" on all seven cards at 320px, and "Próximamente" up to 375px. The
+       heart's 44px target ends 50px from the right edge; the flag stops
+       2px short of it. */
+    & .card-flag {
+      top: 8px;
+      left: 8px;
+      max-width: calc(100% - 60px);
+      padding: 4px 7px;
+      border-radius: 12px;
+      font-size: 0.62rem;
+      letter-spacing: 0.02em;
+      white-space: normal;
+      overflow-wrap: anywhere;
+      text-overflow: clip;
+    }
+    /* Three 44px dots are what a 138px photo (a 320px phone) can hold; a
+       fourth photo is on the product page. */
+    & .card-gallery-dot:nth-child(n + 4) {
+      display: none;
+    }
+  }
+}
+
 /* Size/scent/blend picker -- only rendered for products whose real Etsy
    listing actually sells more than one option (see variantSelectHTML()
    in main.js). Same visual language as .shop-sort select, just smaller
    and full-width so it sits naturally above the price/Add to Cart row. */
 .variant-select-wrap {
   display: block;
-  margin-bottom: 8px;
+  margin-bottom: 2px;
+}
+
+/* The chosen option spelled out, for options too long for a closed select
+   (variantSelectHTML): the keychain's blend read "Black Lava & Pink Himalayan
+   Sa" at 375px. */
+.variant-selected-full {
+  display: block;
+  margin-top: 4px;
+  font-size: 0.74rem;
+  line-height: 1.35;
+  color: var(--paper-dim);
+  overflow-wrap: anywhere;
 }
 
 .variant-select-label {
@@ -1935,10 +2366,12 @@ section {
   background-size: 10px 6px;
   border: 1px solid var(--hide);
   color: var(--paper);
+  min-height: 44px;
   padding: 8px 30px 8px 12px;
   border-radius: var(--radius);
   font-family: var(--font-body);
   font-size: 0.8rem;
+  text-overflow: ellipsis;
   cursor: pointer;
 
   &:focus-visible {
@@ -2065,6 +2498,9 @@ section {
 
 .reviews-list {
   margin-bottom: 8px;
+  /* Each card is as tall as its own review. Stretched to the row, a
+     two-line review sat in a 481px card with 244px of nothing under it. */
+  align-items: start;
 
   /* No JS needed to toggle this: an unpopulated (or genuinely empty)
      .reviews-list has zero children, so :empty matches automatically --
@@ -2072,6 +2508,45 @@ section {
   &:empty + .reviews-empty {
     display: block;
   }
+}
+
+/* The product named in a review's byline (main.js renderReviewCardHtml). */
+.review-product-link {
+  color: inherit;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+
+  &:hover,
+  &:focus-visible {
+    color: var(--paper);
+  }
+}
+@media (pointer: coarse) {
+  .review-product-link {
+    display: inline-block;
+    padding-block: 12px;
+    margin-block: -12px;
+  }
+}
+
+/* "Write a review", beside the filters. The form it jumps to starts twelve
+   phone screens down, under every review, and nothing above it said so. */
+.reviews-write-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  font-weight: 600;
+  color: var(--whiskey);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+
+  &:hover,
+  &:focus-visible {
+    color: var(--paper);
+  }
+}
+:root[data-theme="light"] .reviews-write-link {
+  color: var(--whiskey-dim);
 }
 
 .reviews-empty {
@@ -2459,6 +2934,35 @@ section {
   }
 }
 
+/* Touch: every footer link is a 44px row. They were 20px of text on a 30px
+   pitch (the legal row 16px), twenty of them, at the bottom of the page
+   where a thumb is least precise (rendered-page audit, 2026-12-11). A mouse
+   keeps the tighter list. */
+@media (pointer: coarse) {
+  .footer-grid li {
+    margin-bottom: 0;
+  }
+  .footer-grid li > a {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+  }
+  /* The legal links sit inside a sentence, so the sentence's lines are
+     spaced to the target size and each link fills its line's height. */
+  .footer-bottom > span:has(a) {
+    line-height: 44px;
+  }
+  .footer-bottom a {
+    padding-block: 14px;
+    /* "Terms of / Service" across two 44px lines was two targets for one
+       link; a link moves to the next line whole. */
+    white-space: nowrap;
+  }
+  .footer-signup-form .btn {
+    min-height: 44px;
+  }
+}
+
 /* =============== NEWSLETTER SIGNUP (footer strip) ===============
    Plain <form method="post"> straight to the email provider -- no
    fetch(), no preventDefault() on the real subscribe submit, so it
@@ -2633,6 +3137,63 @@ section {
   &:has(input:focus, textarea:focus, select:focus) label {
     color: var(--whiskey);
   }
+}
+
+/* The one-line sign-ups a shopper meets right after buying or subscribing
+   (the birthday form on thank-you.html, the welcome-code form on
+   welcome.html). Both were styled with inline attributes: 13.33px Arial in a
+   33px box, which iOS zooms into on focus and which looked like a different
+   site from the 16px / 49px fields everywhere else. Same tokens as .field. */
+.inline-signup {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 10px;
+  margin: 1rem 0;
+
+  & input:not([type="hidden"]) {
+    flex: 1 1 220px;
+    max-width: 320px;
+    min-height: 48px;
+    padding: 12px 14px;
+    background: var(--ink);
+    border: 1px solid var(--hide);
+    border-radius: var(--radius);
+    color: var(--paper);
+    font-family: var(--font-body);
+    font-size: 1rem;
+
+    &:focus-visible {
+      outline: 2px solid var(--whiskey);
+      outline-offset: 1px;
+      border-color: var(--whiskey);
+    }
+    &[aria-invalid="true"] {
+      border-color: var(--error);
+    }
+  }
+  & #bday_date {
+    flex: 0 1 170px;
+  }
+  & .btn {
+    min-height: 48px;
+  }
+  /* On a phone, one tidy column instead of three different widths. */
+  @media (max-width: 480px) {
+    & input:not([type="hidden"]),
+    & #bday_date,
+    & .btn {
+      flex: 1 1 100%;
+      max-width: none;
+    }
+  }
+}
+/* A failure in either sign-up is announced with role="alert"; make it look
+   like one too (it shared the muted body colour with the success line). */
+#birthdayClubStatus[role="alert"],
+#welcomeCodeStatus[role="alert"] {
+  color: var(--error);
+  font-weight: 600;
 }
 
 /* ── Build-Your-Own Box ───────────────────────────────── */
@@ -3471,12 +4032,17 @@ section {
 .shop-count {
   font-size: 0.82rem;
   color: var(--paper-dim);
-  margin: 0 0 8px;
+  margin: 0 0 16px;
 }
+/* The empty state's one control (renderCards in main.js). */
+#resetFiltersBtn {
+  min-height: 44px;
+}
+/* Sits under the grid (shop.html), so the space goes above it. */
 .shop-policy-note {
   font-size: 0.82rem;
   color: var(--paper-dim);
-  margin: 0 0 24px;
+  margin: 28px 0 0;
   max-width: 1040px;
   & a {
     color: var(--whiskey);
@@ -3566,7 +4132,7 @@ section {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  min-height: 36px;
+  min-height: 44px;
   padding: 0 12px;
   border: 1px solid var(--whiskey);
   border-radius: 20px;
@@ -3763,10 +4329,17 @@ dialog.shop-filter-sheet[open]::backdrop {
   flex: 0 0 auto;
   & .btn {
     flex: 1 1 0;
+    min-height: 44px;
   }
 }
 body.shop-sheet-open {
   overflow: hidden;
+}
+/* "Apply (5 results)": the CMS word, then what closing the sheet shows
+   (syncSheetApplyCount in main.js). */
+.shop-sheet-apply-count {
+  font-weight: 500;
+  white-space: nowrap;
 }
 
 @media (max-width: 767px) {
@@ -3853,7 +4426,6 @@ body.shop-sheet-open {
 }
 
 .wish-btn {
-  position: absolute;
   top: 10px;
   right: 10px;
   z-index: 2;
@@ -3888,6 +4460,20 @@ body.shop-sheet-open {
       fill: currentColor;
     }
   }
+}
+/* On a product card the heart is pinned to the photo's top-right corner. The
+   rule above declared `position: absolute` and then `position: relative`
+   four lines later, and the second one won: every card's heart sat in normal
+   flow UNDER the photo, inside .card-media's overflow:hidden box, where it
+   was neither visible nor tappable from September to December 2026, and
+   tabbing to it scrolled the photo out of its own frame. (Relative is still
+   what the product page's in-flow heart, .wish-btn.pdp-wish-btn, gets.)
+   A full 44px circle here, not 38px plus an invisible margin: it is the
+   only control on a photo that is itself a link. */
+.card-media > .wish-btn {
+  position: absolute;
+  width: 44px;
+  height: 44px;
 }
 
 .wish-toggle {
@@ -4513,8 +5099,13 @@ body.shop-sheet-open {
   & .container > * {
     max-width: 960px;
   }
+  /* 56rem, down from 1040px: at 1280px a lede ran 132 characters to the
+     line (counted from the rendered line boxes, 2026-12-11). 46rem was
+     tried first and cost too much height: the shop's lede went from four
+     lines to six. At 56rem a line is about 105 characters and the longest
+     lede gains one line. */
   & p:not(.breadcrumb) {
-    max-width: 1040px;
+    max-width: 56rem;
     margin: 14px 0 0;
     font-size: 1.05rem;
   }
@@ -4528,8 +5119,202 @@ body.shop-sheet-open {
   }
 }
 
-.policy-prose {
-  max-width: 76ch;
+/* One reading measure for long-form copy. In rem, not ch: `ch` is the width
+   of a zero, and DM Sans sets about 1.3 real characters per zero, so the old
+   `76ch` here was a 100-character line and the FAQ's 960px column was 133
+   (counted from rendered line boxes at 1280px, 2026-12-11). 40rem is about
+   85 characters of 16px body copy and 80 of the journal's 17.6px. Phones
+   are narrower than this anyway (40-51 characters) and are unaffected. */
+:root {
+  --measure: 40rem;
+}
+/* The policy pages set 760px, and faq.html 960px, in their own inline
+   <style>; `main` outranks both without touching four pages' CSP hashes. */
+.policy-prose,
+main .policy-prose,
+main .contact-faq {
+  max-width: var(--measure);
+}
+/* A journal post is one column: title, photo, words, product card and pager
+   share the measure and one left edge (the pages' inline <style> says 800px,
+   a 98-character line at the post's 17.6px). */
+main .journal-detail,
+main .journal-pager {
+  max-width: var(--measure);
+}
+
+/* "Last updated" sits under the h1 on privacy.html and terms.html (it used to
+   be the last line of a 23-screen page). The shared .page-hero paragraph rule
+   sets its margin and size; this only mutes it. */
+.page-hero .legal-updated {
+  color: var(--paper-dim);
+  font-size: 1rem;
+  margin-top: 0;
+}
+
+/* "On this page": the section index under the hero of faq.html and the four
+   legal pages, written by scripts/build-site-data.js (renderPageIndexHtml).
+   A plain list of in-page links; two columns once there is room. `nav.` in
+   the selectors is deliberate: each legal page's own <style> block styles
+   `.policy-prose ul` and `.policy-prose li` with the same specificity as a
+   bare class would have here. */
+nav.page-index {
+  margin: 0 0 var(--space-6);
+  padding: var(--space-4) var(--space-5);
+  background: var(--ink-2);
+  border: 1px solid var(--hide);
+  border-radius: var(--radius-lg);
+}
+nav.page-index .page-index-title {
+  margin: 0;
+  font-family: var(--font-body);
+  font-size: 0.8rem;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--whiskey);
+}
+nav.page-index ul {
+  list-style: none;
+  margin: var(--space-2) 0 0;
+  padding: 0;
+
+  /* Two columns only for a list long enough to fill them (three links
+     split two and one), and never for the FAQ's questions, which are
+     sentences: in two 280px columns 15 of the 24 wrapped. */
+  @media (min-width: 720px) {
+    &:has(> li:nth-child(6)) {
+      columns: 2;
+      column-gap: var(--space-6);
+    }
+  }
+}
+nav.page-index details ul {
+  columns: auto;
+}
+nav.page-index li {
+  margin: 0;
+  break-inside: avoid;
+  color: var(--paper);
+}
+/* 44px rows: these are the page's main navigation on a phone. */
+nav.page-index a {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 6px 0;
+  font-size: 1rem;
+  line-height: 1.35;
+  color: var(--paper);
+  text-decoration: underline;
+  text-decoration-color: var(--hide);
+  text-underline-offset: 3px;
+
+  &:hover {
+    color: var(--whiskey);
+    text-decoration-color: currentColor;
+  }
+}
+/* faq.html's index is 24 long questions, so it ships closed. */
+nav.page-index summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 44px;
+  cursor: pointer;
+  list-style: none;
+
+  &::-webkit-details-marker {
+    display: none;
+  }
+  /* The second value is the glyph's text alternative: none. Without it
+     the summary was announced as "On this page plus". */
+  &::after {
+    content: "+";
+    content: "+" / "";
+    font-size: 1.5rem;
+    font-weight: 300;
+    line-height: 1;
+    letter-spacing: 0;
+    transition: transform 0.2s ease;
+  }
+}
+nav.page-index details[open] > summary::after {
+  transform: rotate(45deg);
+}
+/* A section opened from the index lands below the sticky header, not under
+   it (html already carries scroll-padding-top; this is the same clearance
+   for browsers that apply it to the target instead). */
+/* The banner's link to a card: clear of the header with a little air. */
+.event-card[id] {
+  scroll-margin-top: var(--space-4);
+}
+.policy-prose h2[id],
+.safety-prose h2[id],
+.safety-form-wrap h2[id],
+.contact-faq > [id] {
+  scroll-margin-top: var(--space-4);
+}
+
+.back-to-top {
+  margin: var(--space-6) 0 0;
+
+  & a {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+    font-size: 1rem;
+    color: var(--paper);
+    text-decoration: underline;
+    text-underline-offset: 3px;
+  }
+  & a:hover {
+    color: var(--whiskey);
+  }
+}
+
+/* policies.html "At a glance": the five figures a shopper came for, above the
+   policy text that states them in full. `section.` so the heading rule
+   outranks the page's own `.policy-prose h2` (1.4rem), which loads later. */
+section.policy-glance {
+  margin: 0 0 var(--space-5);
+  padding: var(--space-5);
+  background: var(--ink-2);
+  border: 1px solid var(--hide);
+  border-radius: var(--radius-lg);
+
+  & h2 {
+    margin: 0 0 var(--space-3);
+    font-family: var(--font-body);
+    font-size: 0.8rem;
+    font-weight: 700;
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+    color: var(--whiskey);
+  }
+  & dl {
+    margin: 0;
+    display: grid;
+    gap: var(--space-3);
+  }
+  & dl > div {
+    display: grid;
+    gap: 2px var(--space-4);
+
+    @media (min-width: 600px) {
+      grid-template-columns: 9.5rem 1fr;
+    }
+  }
+  & dt {
+    font-weight: 700;
+    color: var(--paper);
+  }
+  & dd {
+    margin: 0;
+    font-size: 1rem;
+    line-height: 1.5;
+    color: var(--paper-dim);
+  }
 }
 
 .breadcrumb {
@@ -4579,8 +5364,10 @@ body.shop-sheet-open {
   }
 }
 
+/* Capped: the eighth card in a row waited 490ms before it even began to
+   fade, so a quick scroll showed a card 251px into view and still invisible. */
 .stagger > * {
-  transition-delay: calc(var(--i, 0) * 70ms);
+  transition-delay: calc(min(var(--i, 0), 3) * 70ms);
 }
 hr.rule {
   border: none;
@@ -4607,6 +5394,22 @@ hr.rule {
   & picture {
     display: block;
   }
+  /* about.html links each story photo to the product it shows. */
+  & > a {
+    display: block;
+  }
+  & > a:focus-visible {
+    outline-offset: -4px;
+  }
+}
+/* about.html: the platform names in the "follow us" line are links, and the
+   markets paragraph ends in a way to the calendar. */
+.about-community blockquote a {
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.about-community-cta {
+  margin: var(--space-5) 0 0;
 }
 
 /* ── Announcement bar ─────────────────────────────────── */
@@ -4795,6 +5598,61 @@ hr.rule {
       display: none;
     }
   }
+
+  /* Phones: the bar leads the page and then scrolls away with it; only the
+     header stays pinned. Both used to stick, so 112px of a 667px screen (17%)
+     was permanent chrome on every page, before the shop's own sticky filter
+     row (rendered-page audit, 2026-12-11). The message is still the first
+     thing on every page, and it is one flick up from anywhere. */
+  /* A landscape phone is in the same position for height: bar, header and
+     the shop's filter row were 175px of a 375px-tall screen. The compound
+     selector outranks .is-alternating's own `position: sticky`. */
+  @media (max-width: 600px), (max-height: 500px) {
+    &,
+    &.is-alternating {
+      position: static;
+    }
+
+    & + .site-header {
+      top: 0;
+    }
+  }
+}
+
+/* The countdown bar is 38px as shipped (one line of fallback copy) and 46px
+   once main.js writes the countdown, which wraps to two lines on a phone:
+   everything under it moved 8px on load (CLS 0.068 on a throttled phone).
+   Reserve the two-line height where the countdown wraps: it still wraps on
+   a tablet (46.4px measured from 601 to 768px, CLS 0.171 at 768), and on the
+   narrowest phones it takes three lines (60.8px at 320, CLS 0.214). */
+@media (max-width: 800px) {
+  #yl-countdown-ticker {
+    min-height: 46px;
+  }
+}
+@media (max-width: 340px) {
+  #yl-countdown-ticker {
+    min-height: 61px;
+  }
+}
+
+/* The site's focus ring is whiskey, and so is this bar: the ring was drawn
+   in the bar's own colour and could not be seen in either theme. */
+.announcement-bar a:focus-visible {
+  outline-color: currentColor;
+}
+
+/* The whole countdown is one link to the events page. No underline at rest:
+   it is the entire bar, and 80 underlined capitals read as an error state. */
+.announcement-bar a.ticker-link {
+  text-decoration: none;
+  display: inline;
+  margin-block: 0;
+
+  &:hover,
+  &:focus-visible {
+    text-decoration: underline;
+  }
 }
 
 .events-countdown-banner {
@@ -4806,6 +5664,20 @@ hr.rule {
    heading but is a <p>, so the same event name no longer appears twice in
    the document outline (audit C, nit N5). Values copied from the h3 rule
    near the top of this file plus the inline font-family the card used. */
+.countdown-card-link {
+  color: inherit;
+  text-decoration: underline;
+  text-decoration-color: var(--whiskey);
+  text-underline-offset: 4px;
+  display: inline-block;
+  padding-block: 8px;
+  margin-block: -8px;
+
+  &:hover,
+  &:focus-visible {
+    color: var(--whiskey);
+  }
+}
 .countdown-card-title {
   margin: 0.4rem 0 0.6rem;
   font-family: var(--font-heading, var(--font-display));
@@ -5075,6 +5947,66 @@ hr.rule {
   max-width: 1040px;
   margin: 0 0 22px;
   font-size: 1.05rem;
+}
+/* Phones: the intro is two lines until "More" is tapped, the hero and the
+   catalogue section give back their padding, and with the policy note moved
+   under the grid the first row of products is on the first screen (it began
+   at y=971 of an 844px screen; 2026-12 shop audit). The copy is the owner's
+   and all of it stays in the page: clamped, never cut. */
+.shop-lede-more {
+  display: none;
+}
+@media (max-width: 600px) {
+  .shop-page-hero {
+    padding: 24px 0 12px;
+  }
+  .shop-page-hero .breadcrumb {
+    margin-bottom: 10px;
+  }
+  .shop-page-hero .shop-hero-header {
+    margin-bottom: 10px;
+  }
+  .shop-lede {
+    margin-bottom: 0;
+    font-size: 0.98rem;
+  }
+  .shop-lede:not(.is-expanded) {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+    overflow: hidden;
+  }
+  .shop-lede:focus {
+    outline: none;
+  }
+  .shop-lede-more {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+    padding: 0 12px 0 0;
+    border: 0;
+    background: none;
+    color: var(--whiskey);
+    font-family: var(--font-body);
+    font-size: 0.88rem;
+    font-weight: 600;
+    text-decoration: underline;
+    text-underline-offset: 3px;
+    cursor: pointer;
+
+    &[hidden] {
+      display: none;
+    }
+    &:focus-visible {
+      outline: 2px solid var(--whiskey);
+      outline-offset: 2px;
+      border-radius: 4px;
+    }
+  }
+  #shop-catalog {
+    padding-top: 8px;
+  }
 }
 .shop-cta-actions {
   display: flex;
@@ -5650,6 +6582,14 @@ dialog.gift-modal::backdrop {
 .event-directions-links .event-map-link:focus-visible {
   color: var(--paper);
 }
+/* Phones: what the event is and what a ticket includes are the reason to
+   come; 14px and 13.8px were the smallest body copy on the site. */
+@media (max-width: 600px) {
+  .event-card .event-desc,
+  .event-card .event-includes {
+    font-size: 0.95rem;
+  }
+}
 .event-desc {
   font-size: 0.88rem;
   line-height: 1.55;
@@ -5699,6 +6639,36 @@ dialog.gift-modal::backdrop {
   cursor: pointer;
   transition: all 0.18s cubic-bezier(0.16, 1, 0.3, 1);
 }
+/* Touch targets on the page people use one-handed, standing at a market
+   (measured at 375px, 2026-12-11): the two map links were 85x23 and 77x23
+   side by side, the calendar buttons 34px tall, the share button 36x36, the
+   journal tags 23px, the star filters 32px. Each gets a 44px hit area on
+   touch; a mouse keeps the tighter layout. */
+.event-share-btn::after {
+  content: "";
+  position: absolute;
+  inset: -4px;
+}
+@media (pointer: coarse) {
+  .event-directions-links .event-map-link {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+    padding-inline: 4px;
+  }
+  .event-cal-btn {
+    min-height: 44px;
+  }
+  .journal-tag,
+  .journal-detail .back-link {
+    min-height: 44px;
+    display: inline-flex;
+    align-items: center;
+  }
+  .review-rating-chips .filter-pill {
+    min-height: 44px;
+  }
+}
 .event-share-btn:hover,
 .event-share-btn:focus-visible {
   background: var(--ink-3);
@@ -5707,8 +6677,10 @@ dialog.gift-modal::backdrop {
 .event-share-btn.is-copied::after {
   content: "Link copied!";
   position: absolute;
-  top: calc(100% + 6px);
-  right: 0;
+  /* left/bottom are named because the button's enlarged touch area
+     (::after { inset: -4px }) shares this pseudo-element: left over, they
+     pinned all four sides and crushed the tip to a sliver. */
+  inset: calc(100% + 6px) 0 auto auto;
   padding: 4px 8px;
   border-radius: 6px;
   background: var(--paper);
@@ -6033,13 +7005,15 @@ dialog.gift-modal::backdrop {
   z-index: 5;
 }
 /* Same WCAG 2.5.8 target-size pattern the shop-card gallery dots already use
-   (see .card-gallery-dot): the button itself is a 38px tap target and the
+   (see .card-gallery-dot): the button itself is the tap target and the
    visible dot is drawn small inside it. These used to be bare 10px buttons
    12px apart -- half the 24px floor, and the one control a phone user reaches
-   for most while flipping through a product's photos. */
+   for most while flipping through a product's photos. 44px since 2026-12-11
+   (it was 38px): a row of four, the most any product has today, is 182px,
+   and six would still fit a 320px phone. */
 .lightbox-dot {
-  width: 38px;
-  height: 38px;
+  width: 44px;
+  height: 44px;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -6845,9 +7819,38 @@ dialog.restock-alert-modal {
   white-space: nowrap;
   max-width: 360px;
 }
+/* The short number the email leads with, large enough to read to someone
+   over the phone; the long reference sits under it as small print. */
+.order-number {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 1.15rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  color: var(--paper);
+}
+.session-label-ref {
+  margin-top: 8px;
+}
+.thank-you-retry {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  margin: 14px auto 24px;
+  max-width: 46ch;
+  color: var(--paper-dim);
+}
+.thank-you-retry[hidden] {
+  display: none;
+}
+.thank-you-retry .btn {
+  min-height: 44px;
+}
 .btn-copy-ref {
   display: inline-flex;
   align-items: center;
+  justify-content: center;
+  min-height: 44px;
   gap: 6px;
   padding: 6px 12px;
   border-radius: 6px;
@@ -7053,7 +8056,9 @@ dialog.restock-alert-modal {
   border: 1px solid var(--hide);
   border-radius: var(--radius, 8px);
   color: var(--paper);
-  font-size: 0.92rem;
+  /* 1rem, not 0.92rem: under 16px iOS Safari zooms the page on focus, and
+     the same two fields on order-status.html are already 16px. */
+  font-size: 1rem;
 }
 .order-status-form input:focus {
   outline: none;
@@ -7119,13 +8124,49 @@ dialog.restock-alert-modal {
 }
 
 .pdp-container {
-  padding: 2rem 1.5rem 4rem;
+  padding: 1.25rem 1.5rem 4rem;
   max-width: 1100px;
   margin: 0 auto;
 }
 
 .breadcrumb-nav {
   margin-bottom: 1.5rem;
+}
+
+/* The product-page breadcrumb is one line at every width, and each link in it
+   is a 44px target. It used to wrap to two lines on a phone (45px of the
+   first screen) with links 17px tall: 43x17, 40x17 and 92x17 (rendered audit
+   2026-12-11). The row is the links' own height, so their hit areas reach
+   nothing above or below; the current page's name, which the <h1> repeats a
+   few lines down, is what gives way when the line runs out. */
+.pdp-container .breadcrumb-nav {
+  margin-bottom: 0.25rem;
+}
+
+.pdp-container .breadcrumb-nav .breadcrumb {
+  display: flex;
+  align-items: center;
+  gap: 0.4em;
+  margin: 0;
+  white-space: nowrap;
+  overflow-x: clip;
+}
+
+.pdp-container .breadcrumb-nav .breadcrumb a {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+  min-width: 44px;
+  min-height: 44px;
+  outline-offset: -2px;
+}
+
+.pdp-container .breadcrumb-nav .breadcrumb [aria-current="page"] {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .breadcrumb-nav .breadcrumb {
@@ -7159,6 +8200,73 @@ dialog.restock-alert-modal {
     grid-template-columns: minmax(0, 1fr);
     gap: 1.5rem;
     padding: 1.25rem;
+  }
+}
+
+/* Phones: the first screen is the photo, the name and the price, and the buy
+   box follows as soon as it honestly can. Before this the product card sat
+   inside two sets of padding, so a 390px screen showed a 300px photo, the
+   <h1> began at y=667 on a 375x667 phone on 15 of 22 pages, and Add to Cart
+   was above the fold on none (rendered audit 2026-12-11).
+
+   The card goes edge to edge and loses its side borders; the photo fills the
+   width and takes its height from the viewport (42% of the SMALL viewport
+   height, so it never resizes as the browser's toolbar slides away), which
+   leaves room under it for the name and price on a 667px-tall phone and
+   grows to a near-square on a tall one. It is a centred crop of the same
+   photo the lightbox shows whole on a tap. */
+@media (max-width: 640px) {
+  .pdp-container {
+    padding: 0 1rem 3rem;
+  }
+  .pdp-container .breadcrumb-nav {
+    margin-bottom: 0;
+  }
+  .pdp-layout {
+    margin-inline: -1rem;
+    padding: 0 0 1.25rem;
+    gap: 0.75rem;
+    border-width: 0 0 1px;
+    border-radius: 0;
+    box-shadow: none;
+  }
+  .pdp-layout .pdp-gallery-main {
+    border-radius: 0;
+  }
+  .pdp-layout .pdp-main-image {
+    aspect-ratio: auto;
+    height: 42vh;
+    height: clamp(220px, 42svh, 100vw);
+    border-width: 0;
+    border-radius: 0;
+    box-shadow: none;
+  }
+  .pdp-layout .pdp-thumbs {
+    gap: 8px;
+    margin-top: 8px;
+    padding: 0 1rem 2px;
+  }
+  .pdp-layout .pdp-thumb {
+    width: 48px;
+    height: 48px;
+  }
+  .pdp-layout .pdp-details {
+    padding-inline: 1rem;
+    gap: 0.6rem;
+  }
+  .pdp-layout .pdp-eyebrow,
+  .pdp-layout .pdp-rating-summary {
+    margin-bottom: 0;
+  }
+  .pdp-layout .pdp-title {
+    font-size: 1.5rem;
+    line-height: 1.15;
+  }
+  .pdp-layout .pdp-variant-group {
+    margin: 4px 0 0;
+  }
+  .pdp-layout .pdp-actions {
+    margin-top: 6px;
   }
 }
 
@@ -7487,6 +8595,33 @@ dialog.restock-alert-modal {
    Milestone 4: Apothecary Journal & Content Hub Enhancements
    ========================================================================== */
 
+/* Journal index cards (journal.html). The headline is the card's one link and
+   its ::after is stretched over the whole card, so the photo, the headline
+   and the blank space between them all open the post without a second link
+   (and a second, identical accessible name) wrapped round the image. The
+   topic pills and the Read Post button sit above that layer so they keep
+   their own clicks. */
+.journal-card {
+  position: relative;
+}
+.journal-card-link::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+}
+.journal-card .journal-tags,
+.journal-card .card-foot-row .btn {
+  position: relative;
+  z-index: 1;
+}
+/* A post headline, not a product name: the shared card title is 1.02rem
+   (0.9rem under 600px), which put a 14.4px headline over a 14.08px excerpt
+   on a phone. Two classes, so it also beats the nested max-width rule. */
+.journal-card .card-body h3 {
+  font-size: 1.15rem;
+  line-height: 1.3;
+}
+
 /* Reading Time & Metadata in Journal Cards */
 .journal-card-meta {
   display: flex;
@@ -7646,8 +8781,15 @@ dialog.restock-alert-modal {
   color: var(--whiskey-dim);
 }
 
-.journal-featured-header h4 {
+/* :is(h2, h3, h4): the built post pages emit this label as an <h2> (the
+   in-page fallback in main.js emits <h4>), so on every real post page the
+   rule missed and the generic label "Small-Batch Botanical Care" rendered
+   as a 38px display headline over a 20px product name. */
+.journal-featured-header :is(h2, h3, h4) {
   margin: 0;
+  font-family: var(--font-body);
+  letter-spacing: normal;
+  line-height: 1.4;
   font-size: 0.85rem;
   color: var(--paper-dim);
   font-weight: 500;
@@ -7786,6 +8928,44 @@ dialog.restock-alert-modal {
   gap: 28px;
   margin-top: 16px;
 }
+.order-status-next {
+  margin: 0;
+  color: var(--paper-dim);
+}
+
+/* orders.js lifts the result above the email card when the page was opened
+   from the emailed link, so the answer is the first thing on screen. */
+.order-status-result-section.is-first {
+  margin: 0 0 24px;
+}
+.order-status-result-section :is(h2, p)[tabindex="-1"]:focus {
+  outline: none;
+}
+
+/* The message under a lookup or sign-up field. The class was on four
+   elements (order status, orders, restock, the thank-you modal) with no
+   rule behind it, so a validation error rendered as ordinary body copy in
+   the ordinary text colour: nothing said "this is the problem" but its
+   position. Same treatment as .safety-error; the colour is the third
+   signal after the words and aria-invalid, never the only one. */
+.field-error {
+  color: var(--error);
+  font-size: 0.92rem;
+  font-weight: 600;
+  line-height: 1.45;
+}
+.field-error a {
+  color: inherit;
+  text-decoration: underline;
+}
+.order-status-page-form [aria-invalid="true"],
+.order-status-page-form .search-input-wrap input[aria-invalid="true"],
+.order-status-form [aria-invalid="true"],
+.order-status-form .search-input-wrap input[aria-invalid="true"],
+.bday-signup-form [aria-invalid="true"],
+.restock-alert-form [aria-invalid="true"] {
+  border-color: var(--error);
+}
 
 /* ---- orders.html: the passwordless order history (assets/js/orders.js) ---- */
 .orders-confirm {
@@ -7843,6 +9023,13 @@ dialog.restock-alert-modal {
   font-size: 1.15rem;
 }
 
+.orders-card-ref {
+  margin: -6px 0 12px;
+  font-size: 0.85rem;
+  color: var(--paper-dim);
+  font-variant-numeric: tabular-nums;
+}
+
 .orders-status {
   font-size: 0.85rem;
   font-weight: 700;
@@ -7881,6 +9068,18 @@ dialog.restock-alert-modal {
   flex-wrap: wrap;
   align-items: center;
   gap: 10px 14px;
+}
+/* "Order status" and "Need help?" were 26px-tall text links, and Reorder /
+   Print Receipt 39px, side by side on a phone: every one now gives a thumb
+   44px without changing how it looks. */
+.orders-actions > a:not(.btn) {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+}
+.orders-actions .btn,
+#ordersTryAnotherBtn {
+  min-height: 44px;
 }
 
 .orders-reorder-note,
@@ -9340,7 +10539,10 @@ a.pdp-ritual-item-name:focus-visible {
 
 @media (max-width: 420px) {
   .pdp-sticky-bar {
-    padding: 8px 10px;
+    /* Bottom padding keeps the safe-area inset: the shorthand that used to
+       sit here (8px 10px) threw it away on exactly the phones that have a
+       home indicator. */
+    padding: 8px 10px max(8px, env(safe-area-inset-bottom, 8px));
   }
   .pdp-sticky-inner {
     gap: 6px;
@@ -9366,6 +10568,16 @@ a.pdp-ritual-item-name:focus-visible {
 @media (max-width: 767px) {
   body.pdp-page {
     padding-bottom: 72px;
+  }
+  /* The compare tray and the "new version" toast are pinned to the same
+     bottom edge. The bar is on screen from the first paint now, so they sit
+     on top of it instead of over it; main.js publishes the bar's measured
+     height as --pdp-sticky-h. */
+  body.pdp-page:has(.pdp-sticky-bar.is-visible) .yl-compare-bar {
+    bottom: calc(var(--pdp-sticky-h, 61px) + var(--space-2));
+  }
+  body.pdp-page:has(.pdp-sticky-bar.is-visible) .sw-update-toast {
+    bottom: calc(var(--pdp-sticky-h, 61px) + 12px);
   }
 }
 
@@ -9571,6 +10783,23 @@ a.pdp-ritual-item-name:focus-visible {
   cursor: not-allowed;
   text-decoration: line-through;
 }
+/* "Size & fit guide", on the row of the size pills it explains (apparel). */
+.pdp-size-guide-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 0 4px;
+  font-size: 0.88rem;
+  color: var(--whiskey);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+:root[data-theme="light"] .pdp-size-guide-link {
+  color: var(--whiskey-dim);
+}
+.pdp-size-guide-link:hover {
+  color: var(--paper);
+}
 .pdp-actions {
   display: flex;
   flex-wrap: wrap;
@@ -9623,6 +10852,11 @@ a.pdp-ritual-item-name:focus-visible {
   margin: 0;
 }
 .pdp-wish-btn {
+  /* .wish-btn is written for a shop card's photo corner (top/right 10px on a
+     relatively positioned button), which on this page nudged the heart 10px
+     down and 10px out of the column it sits in. */
+  top: auto;
+  right: auto;
   width: 48px;
   min-height: 48px;
   border: 1.5px solid var(--hide);
@@ -9648,6 +10882,22 @@ a.pdp-ritual-item-name:focus-visible {
 .pdp-express {
   font-size: 0.82rem;
   margin: 10px 0 0;
+}
+/* Phones: two rows, not four. Quantity and Add to Cart share the first; Buy
+   Now and the save-for-later heart share the second. The heart used to wrap
+   onto a row of its own under Buy Now, a 48px circle alone on 72px of page.
+   Source order is the visual order (quantity, add, buy, save). */
+@media (max-width: 640px) {
+  .pdp-actions {
+    gap: 10px;
+  }
+  .pdp-actions .pdp-cta-btn {
+    flex: 1 1 150px;
+    min-width: 0;
+  }
+  .pdp-actions .pdp-wish-btn {
+    flex: 0 0 48px;
+  }
 }
 .pdp-trust {
   list-style: none;
@@ -9758,6 +11008,23 @@ a.pdp-ritual-item-name:focus-visible {
     grid-template-columns: 1fr;
   }
 }
+/* Two across on a phone. .grid-4 drops to one column at 480px, which made
+   "You might also like" four full-width cards stacked for 1,869px at the
+   bottom of a page that is already long (rendered audit 2026-12-11). */
+@media (max-width: 480px) {
+  .pdp-related .related-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+  }
+  .pdp-related .related-card .card-body {
+    padding: 10px 12px 12px;
+  }
+  .pdp-related .related-card h3 {
+    font-size: 0.98rem;
+    line-height: 1.25;
+    overflow-wrap: anywhere;
+  }
+}
 .related-card-link {
   display: block;
   color: inherit;
@@ -9778,9 +11045,24 @@ a.pdp-ritual-item-name:focus-visible {
   outline-offset: 4px;
   border-radius: var(--radius-lg, 16px);
 }
+/* A title is one 18px line; its tap target is 44px (the same invisible
+   ::after the heart, the pills and the nav buttons use), so the card is no
+   taller for it. A block, so the target spans a title that wraps. */
 .card-title-link {
+  display: block;
+  position: relative;
   color: inherit;
   text-decoration: none;
+}
+.card-title-link::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 50%;
+  height: 100%;
+  min-height: 44px;
+  transform: translateY(-50%);
 }
 .card-title-link:hover {
   color: var(--whiskey);
@@ -9911,6 +11193,13 @@ html {
 }
 html:has(.announcement-bar) {
   scroll-padding-top: calc(var(--announcement-h) + 80px);
+}
+/* On phones the bar is not pinned (see .announcement-bar), so a jump only
+   has the header to clear. */
+@media (max-width: 600px), (max-height: 500px) {
+  html:has(.announcement-bar) {
+    scroll-padding-top: 80px;
+  }
 }
 
 /* --- 2. shop.html toolbar -------------------------------------------
@@ -10252,13 +11541,23 @@ html:has(.announcement-bar) {
    docs/AUDIT-2026-09-01.md.
 
    Metric-matched fallbacks: the size-adjust / ascent-override /
-   descent-override numbers below are measured, not guessed. At 100px,
-   "Handgloves Wq 0123" advances 958.60px in DM Sans against 956.15px in
-   Arial (=> 100.26%) and 919.90px in Gloock against 940.19px in Georgia
-   (=> 97.84%); fontBoundingBoxAscent/Descent give 99%/31% for DM Sans and
-   98%/23% for Gloock. Re-derive with scratchpad/perf/font-metrics.js if the
-   families ever change. local() means the fallback face simply drops out on
-   a machine without Arial/Georgia -- the stack behind it still applies.
+   descent-override numbers below are measured, not guessed.
+   fontBoundingBoxAscent/Descent give 99%/31% for DM Sans and 98%/23% for
+   Gloock. The widths were first taken from one test string ("Handgloves Wq
+   0123": 100.26% and 97.84%), which is not what the site sets: it has no
+   spaces to speak of, and DM Sans's space and lower case run wider against
+   Arial's than its capitals and digits do. On the site's own copy the
+   fallbacks came out about 4% NARROWER than the real fonts, so a paragraph
+   that just fitted a line in the fallback wrapped once DM Sans arrived --
+   terms.html's hero lede went from one line to two at 1280px and pushed the
+   page down 28px (CLS 0.013-0.030, 2026-12-11). Re-measured 2026-12-11 on the
+   rendered text of seven pages (terms, privacy, faq, about, index, shop and a
+   product page; all <p>/<li> text for the body face, all h1/h2 text for the
+   display face, 16px, Chrome on macOS): DM Sans / Arial = 1.035-1.043, mean
+   1.038; Gloock / Georgia = 1.001-1.020, mean 1.015. Re-derive the same way
+   (measure real copy, not a pangram) if the families ever change. local()
+   means the fallback face simply drops out on a machine without
+   Arial/Georgia -- the stack behind it still applies.
    ===================================================================== */
 @font-face {
   font-family: "Gloock";
@@ -10291,7 +11590,7 @@ html:has(.announcement-bar) {
 @font-face {
   font-family: "DM Sans Fallback";
   src: local("Arial"), local("Helvetica Neue"), local("Liberation Sans");
-  size-adjust: 100.26%;
+  size-adjust: 103.8%;
   ascent-override: 99%;
   descent-override: 31%;
   line-gap-override: 0%;
@@ -10299,7 +11598,7 @@ html:has(.announcement-bar) {
 @font-face {
   font-family: "Gloock Fallback";
   src: local("Georgia"), local("Times New Roman"), local("Liberation Serif");
-  size-adjust: 97.84%;
+  size-adjust: 101.5%;
   ascent-override: 98%;
   descent-override: 23%;
   line-gap-override: 0%;
@@ -10630,6 +11929,77 @@ hr.rule.safety-rule-tight + #reaction-report {
   height: 15px;
 }
 
+/* Search on a phone is a sheet pinned to the top of the screen, not a card
+   centred in it. Centred, the field sat at y=217 of 667 with nothing typed
+   and jumped to y=115 the moment results arrived, and the on-screen keyboard
+   covers the lower half of a centred card anyway. Pinned, the field is where
+   the thumb left it and the results get every pixel under it.
+   (Rendered-page audit, 2026-12-11.) */
+@media (max-width: 600px) {
+  dialog.global-search-modal {
+    inset: 0;
+    margin: 0;
+    width: 100%;
+    max-width: none;
+    height: 100%;
+    max-height: none;
+  }
+  dialog.global-search-modal[open] {
+    /* No scale: a full-bleed sheet that grows from 98% shows a 4px frame of
+       the page for the length of the animation. And an explicit `none`: the
+       element also carries .gift-modal, whose translate(-50%, -50%) the
+       desktop animation's end state happens to override. */
+    animation-name: searchSheetFadeIn;
+    transform: none;
+  }
+  .global-search-container {
+    flex: 1 1 auto;
+    min-height: 0;
+    border: none;
+    border-radius: 0;
+    box-shadow: none;
+    padding-top: env(safe-area-inset-top, 0px);
+  }
+  .global-search-results-wrapper {
+    flex: 1 1 auto;
+    min-height: 0;
+    max-height: none;
+    padding-bottom: env(safe-area-inset-bottom, 0px);
+  }
+  /* 34x36 and 26x26, side by side: the two controls that dismiss things. */
+  .global-search-close-btn {
+    min-width: 44px;
+    min-height: 44px;
+    margin-right: -6px;
+  }
+  .global-search-clear-btn {
+    position: relative;
+  }
+  .global-search-clear-btn::after {
+    content: "";
+    position: absolute;
+    inset: -9px;
+  }
+  /* A 353px row cut every product name off mid-word ("Y'all Heal Now
+     Miracle Frankin..."), and the names are how a shopper tells three
+     salves apart. Two lines. */
+  .search-item-title {
+    white-space: normal;
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+  }
+}
+@keyframes searchSheetFadeIn {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
 /* thank-you.html: the receipt card and badge ship [hidden] but keep their
    box until thank-you.js decides (a real redirect reveals them, a session-
    less visit adds .is-gone), so the common path paints without a shift on
@@ -10679,14 +12049,19 @@ hr.rule.safety-rule-tight + #reaction-report {
   max-width: 132px;
 }
 @media (max-width: 360px) {
-  /* .pdp-sticky-inner is the flex container (see above); this rule sat on
-     the bar itself and wrapped nothing, so the variant select stayed
-     squeezed on the narrowest phones. */
-  .pdp-sticky-inner {
-    flex-wrap: wrap;
+  /* One row. This used to wrap the select onto a row of its own, which made
+     the bar 152px tall (27% of a 568px screen) on every product with
+     options -- and the bar is now up from the first paint. The product's
+     name is the page's own heading; the price, the option and Add stay. */
+  .pdp-sticky-title {
+    display: none;
+  }
+  .pdp-sticky-info {
+    flex: 0 0 auto;
+    min-width: 0;
   }
   .pdp-sticky-variant-wrap {
-    flex: 1 1 100%;
+    flex: 1 1 0;
   }
   .pdp-sticky-variant-select {
     width: 100%;
@@ -10951,7 +12326,11 @@ section:has(> .container > #upcomingEvents[hidden]) .countdown-card {
 
 @media (max-width: 540px) {
   .pdp-actions .yl-buy-now {
-    flex: 1 1 100%;
+    /* Shares its row with the save-for-later heart (flex-basis was 100%,
+       which pushed the heart onto a row of its own). 150px is the width at
+       which it gives the row up instead: beside the heart on any phone,
+       never squeezed next to the quantity stepper. */
+    flex: 1 1 150px;
     white-space: normal;
     text-wrap: balance;
     text-align: center;
@@ -11132,14 +12511,19 @@ section:has(> .container > #upcomingEvents[hidden]) .countdown-card {
 }
 
 /* ---- Product Comparison Bar & Modal ---- */
+/* Lives on the card's first line, opposite the category (cardHTML in
+   main.js); the ::after below is its 44px tap target. Hidden on a phone's
+   two-column card (see ".card: compact"). */
 .card-compare-btn {
   position: relative;
+  z-index: 1; /* above the title link's tap target, which reaches up to it */
+  flex: 0 0 auto;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: var(--space-1);
-  min-height: 36px;
-  padding: var(--space-1) var(--space-3);
+  min-height: 28px;
+  padding: 2px var(--space-3);
   border-radius: 999px;
   border: 1px solid var(--hide);
   background: var(--ink-3);
@@ -11533,6 +12917,55 @@ dialog.yl-compare-modal::backdrop {
   font-weight: 700;
 }
 
+/* The way in to the quiz from the top of the catalogue (shop.html, directly
+   above #shopGrid). One quiet line; the link is a full 44px target. */
+.shop-count-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0 var(--space-3);
+  margin: 0 0 var(--space-3);
+
+  & .shop-count,
+  & .shop-quiz-entry {
+    margin: 0;
+  }
+}
+.shop-quiz-entry {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 var(--space-2);
+  margin: 0 0 var(--space-3);
+  font-size: 0.9rem;
+  color: var(--paper-dim);
+}
+/* A phone has room for the count and the link on one line, not for the
+   question that introduces it. */
+@media (max-width: 600px) {
+  .shop-count-row {
+    margin-bottom: var(--space-2);
+  }
+  .shop-quiz-entry-lead {
+    display: none;
+  }
+}
+
+.shop-quiz-entry-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  color: var(--whiskey);
+  font-weight: 700;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.shop-quiz-entry-link:hover {
+  color: var(--paper);
+}
+
 .quiz-modal-content {
   max-width: 620px;
   width: 90%;
@@ -11583,15 +13016,65 @@ dialog.yl-compare-modal::backdrop {
   font-size: var(--font-size-sm);
 }
 
-.quiz-reset-btn {
-  margin-top: var(--space-3);
-  font-size: 0.78rem;
+/* Start over (under the questions) and Take Quiz Again (under the result):
+   the same job, so the same quiet text button. `.btn` sets display, so the
+   `hidden` attribute needs saying out loud here. */
+.quiz-foot {
+  display: flex;
+  justify-content: center;
+}
+
+.quiz-reset-btn,
+.quiz-retake-btn {
+  min-height: 44px;
+  padding: 0 var(--space-3);
+  font-size: 0.82rem;
+  color: var(--paper-muted);
+  background: none;
+  border-color: transparent;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  box-shadow: none;
+}
+
+.quiz-reset-btn:hover,
+.quiz-retake-btn:hover {
+  color: var(--paper);
+  transform: none;
+}
+
+.quiz-reset-btn[hidden],
+.quiz-forward[hidden] {
+  display: none;
 }
 
 .quiz-step-heading {
   font-size: 1.05rem;
   margin-bottom: var(--space-4);
   color: var(--whiskey);
+}
+
+/* The heading takes focus when its question appears (that is what reads
+   "Step 2 of 3" to a screen reader). It is not a control, so no ring on a
+   tap; a keyboard user still gets one. */
+.quiz-step-heading:focus:not(:focus-visible),
+.quiz-rec-name:focus:not(:focus-visible) {
+  outline: none;
+}
+
+/* One row under every question: Back on the left from the second question
+   on, Next / Find My Match on the right once the question has an answer.
+   The row keeps its height while empty so nothing moves when they appear. */
+.quiz-step-nav {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  min-height: 48px;
+}
+
+.quiz-step-nav .quiz-forward {
+  margin-left: auto;
 }
 
 .quiz-options-grid {
@@ -11648,18 +13131,253 @@ dialog.yl-compare-modal::backdrop {
   font-weight: 700;
 }
 
-.quiz-recommended-card h3 {
-  font-family: var(--font-heading);
-  margin: var(--space-2) 0;
+/* Photo beside the name and price: what it is and what it costs read
+   together, and the options and Add to Cart follow without a scroll. */
+.quiz-rec-main {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  margin: var(--space-3) 0;
+  text-align: left;
 }
 
-.quiz-recommended-card img {
-  width: 140px;
-  height: 140px;
+.quiz-rec-media {
+  flex: 0 0 auto;
+}
+
+.quiz-rec-media img {
+  width: 112px;
+  height: 112px;
   object-fit: cover;
   border-radius: var(--radius-sm);
-  margin: var(--space-2) auto var(--space-4);
   display: block;
+}
+
+.quiz-rec-info {
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+.quiz-recommended-card h3 {
+  font-family: var(--font-heading);
+  margin: 0 0 var(--space-1);
+  font-size: 1.25rem;
+  line-height: 1.2;
+  overflow-wrap: anywhere;
+}
+
+.quiz-rec-price {
+  margin: 0;
+  font-size: 1.15rem;
+  font-weight: 700;
+  color: var(--whiskey);
+}
+
+/* The page's own description, cut to three lines here: the full text is one
+   tap away on the product page this card links to. */
+.quiz-rec-blurb {
+  font-size: 0.9rem;
+  margin: 0 0 var(--space-2);
+  text-align: left;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  line-clamp: 3;
+  overflow: hidden;
+}
+
+.quiz-rec-rationale {
+  font-size: 0.82rem;
+  color: var(--whiskey);
+  font-style: italic;
+  margin: 0 0 var(--space-3);
+  text-align: left;
+}
+
+/* The product page's size / scent / blend pills, reused as they are. */
+.quiz-rec-variants {
+  margin: 0 0 var(--space-3);
+  text-align: left;
+}
+
+.quiz-rec-variants .pdp-variant-option {
+  background: var(--ink-2);
+}
+
+/* Add to Cart was pressed with nothing picked. Not colour alone: the hint
+   under the button says it in words. */
+.quiz-rec-variants.is-missing .pdp-variant-option:not(.is-sold-out) {
+  border-color: var(--whiskey);
+}
+
+.quiz-rec-points {
+  text-align: center;
+  margin-bottom: var(--space-3);
+}
+
+.quiz-rec-hint {
+  margin: var(--space-2) 0 0;
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: var(--whiskey);
+}
+
+.quiz-rec-hint:empty {
+  display: none;
+}
+
+.quiz-rec-details {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  margin-top: var(--space-1);
+  padding: 0 var(--space-2);
+  font-size: 0.9rem;
+  color: var(--whiskey);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.quiz-runners {
+  margin-top: var(--space-3);
+  padding-top: var(--space-3);
+  border-top: 1px solid var(--hide);
+  text-align: left;
+}
+
+.quiz-runners-title {
+  margin: 0 0 var(--space-2);
+  font-family: var(--font-body);
+  font-size: 0.75rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.1em;
+  color: var(--paper-dim);
+}
+
+.quiz-runners-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: var(--space-2);
+}
+
+.quiz-runner {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-height: 56px;
+  padding: 6px 10px 6px 6px;
+  border: 1px solid var(--hide);
+  border-radius: var(--radius-sm);
+  background: var(--ink-2);
+  color: var(--paper);
+  text-decoration: none;
+}
+
+.quiz-runner:hover {
+  border-color: var(--whiskey);
+}
+
+.quiz-runner img {
+  width: 44px;
+  height: 44px;
+  object-fit: cover;
+  border-radius: 6px;
+  display: block;
+  flex: 0 0 auto;
+}
+
+.quiz-runner-name {
+  flex: 1 1 0;
+  min-width: 0;
+  font-size: 0.9rem;
+  font-weight: 600;
+  line-height: 1.25;
+}
+
+.quiz-runner-price {
+  flex: 0 0 auto;
+  font-size: 0.9rem;
+  font-weight: 700;
+  color: var(--whiskey);
+}
+
+/* Phones. The dialog used to spend its first 330px on a centred title block
+   and a Reset button, so at 375x667 the fourth answer and every Back / Next
+   button sat below the fold of a dialog that did not look scrollable
+   (rendered audit 2026-12-11: Next at y=861 of 667). One compact title line,
+   answers as tight rows, and the whole question fits one screen. */
+@media (max-width: 640px) {
+  .apothecary-quiz-modal[open] {
+    padding: 12px 12px calc(12px + env(safe-area-inset-bottom, 0px));
+    gap: 0;
+  }
+
+  .quiz-modal-content {
+    width: 100%;
+    padding: 14px 16px 12px;
+  }
+
+  .quiz-modal-close {
+    top: 4px;
+    right: 4px;
+  }
+
+  .quiz-header {
+    text-align: left;
+    margin-bottom: var(--space-2);
+    padding-right: 40px;
+  }
+
+  .quiz-header .apothecary-quiz-eyebrow,
+  .quiz-modal-sub {
+    display: none;
+  }
+
+  .quiz-modal-heading {
+    margin: 0;
+    font-size: 1.2rem;
+    line-height: 1.25;
+  }
+
+  .quiz-step-heading {
+    margin-bottom: var(--space-2);
+  }
+
+  .quiz-options-grid {
+    grid-template-columns: 1fr;
+    gap: var(--space-2);
+    margin-bottom: var(--space-2);
+  }
+
+  .quiz-option-card {
+    padding: 0.6rem 0.75rem;
+  }
+
+  .quiz-option-card p {
+    margin-top: 2px;
+    line-height: 1.35;
+  }
+
+  .quiz-recommended-card {
+    padding: var(--space-4) var(--space-3);
+  }
+
+  .quiz-rec-main {
+    gap: var(--space-3);
+    margin: var(--space-2) 0;
+  }
+
+  .quiz-rec-media img {
+    width: 88px;
+    height: 88px;
+  }
+
+  .quiz-recommended-card h3 {
+    font-size: 1.1rem;
+  }
 }
 
 .ticker-fallback-link {
@@ -11672,6 +13390,14 @@ dialog.yl-compare-modal::backdrop {
   margin-top: var(--space-8);
 }
 
+/* .btn-row was used in the markup and defined nowhere: index.html's two
+   closing buttons sat flush against each other. */
+.btn-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+}
 .btn-row-center {
   justify-content: center;
 }

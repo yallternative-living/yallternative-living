@@ -105,6 +105,7 @@ const RPC_METHODS = new Set([
   "commit",
   "release",
   "restore",
+  "activeHolds",
   "history",
   "audit"
 ]);
@@ -202,6 +203,23 @@ export class GiftCardLedger {
   /** @returns {Promise<object>} spendable balance plus the pending/spent split. */
   async getBalance() {
     return this.#snapshot();
+  }
+
+  /**
+   * The holds that are still open against this card: one per unpaid Checkout
+   * Session, oldest first. Checkout reads this to find a hold left behind by
+   * the same shopper's earlier, abandoned attempt (see reclaimUnpaidHolds in
+   * checkout.js).
+   *
+   * @returns {Promise<Array<{sessionId: string, cents: number}>>}
+   */
+  async activeHolds() {
+    return this.sql
+      .exec(
+        "SELECT session_id, cents FROM reservations WHERE state = 'active' ORDER BY created_at ASC"
+      )
+      .toArray()
+      .map((row) => ({ sessionId: row.session_id, cents: row.cents }));
   }
 
   /** @returns {Promise<object>} the card row, its reservations and the full ledger. */
@@ -725,6 +743,7 @@ export function giftCardLedger(env, code, bindingName = "GIFT_CARD_LEDGER") {
     commit: (args) => call("commit", args),
     release: (args) => call("release", args),
     restore: (args) => call("restore", args),
+    activeHolds: () => call("activeHolds", {}),
     history: () => call("history", {}),
     audit: () => call("audit", {})
   };

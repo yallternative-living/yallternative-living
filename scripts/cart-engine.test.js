@@ -900,6 +900,11 @@ else global.window.YL_PRODUCTS = savedWindowYlProducts;
         els[id] = {
           id,
           textContent: "",
+          /* Every id resolves to an element here, the birthday field
+             (#bday_date) included, and thank-you.js reads that field's
+             value the moment it loads: an empty input's value is "", not
+             undefined. */
+          value: "",
           hidden: true,
           addEventListener: () => {},
           setAttribute: () => {},
@@ -1580,6 +1585,172 @@ else global.window.YL_PRODUCTS = savedWindowYlProducts;
       html: els.giftCardBalanceResult.innerHTML,
       btn: els.checkBalanceSubmitBtn
     }));
+  }
+
+  /* ---- The recipient's address: one rule, the Worker's ----
+     The purchase form used to ask the browser (checkValidity on
+     type="email"), and a browser accepts "mama@gmail". The Worker does not,
+     so the card went into the cart and the refusal came at Checkout, about a
+     field on a dialog that had already closed (2026-12 rendered audit). The
+     form's "Add to Cart" handler is run for real here, once per address,
+     and its verdict is compared with validateGiftRecipientEmail()'s own. */
+  {
+    const { validateGiftRecipientEmail } = require("../workers/checkout.js");
+    eq(
+      typeof validateGiftRecipientEmail,
+      "function",
+      "the Worker exports validateGiftRecipientEmail to compare against"
+    );
+
+    /* What a browser's type="email" check lets through: anything@anything,
+       dot or no dot. Stands in for the input's own checkValidity(). */
+    const browserAccepts = (value) => /^[^\s@]+@[^\s@]+$/.test(String(value).trim());
+
+    function makeField(id) {
+      const el = makeEl(id);
+      el._attrs = {};
+      el._calls = { focus: 0, reportValidity: 0 };
+      el.setAttribute = (k, v) => {
+        el._attrs[k] = String(v);
+      };
+      el.getAttribute = (k) => (k in el._attrs ? el._attrs[k] : null);
+      el.removeAttribute = (k) => {
+        delete el._attrs[k];
+      };
+      el.focus = () => {
+        el._calls.focus += 1;
+      };
+      el.checkValidity = () => true;
+      el.reportValidity = () => {
+        el._calls.reportValidity += 1;
+        return el.checkValidity();
+      };
+      return el;
+    }
+
+    /* Type `address` into the recipient field and press Add to Cart. */
+    function pressAdd(address) {
+      const preset = makeField("preset");
+      preset.setAttribute("data-amount", "25");
+      const els = {
+        addGiftCardBtn: makeField("addGiftCardBtn"),
+        giftRecipientEmail: makeField("giftRecipientEmail"),
+        giftRecipientEmailError: makeField("giftRecipientEmailError")
+      };
+      els.giftRecipientEmail.checkValidity = () => browserAccepts(els.giftRecipientEmail.value);
+      const sandbox = {
+        window: {},
+        document: {
+          querySelectorAll: (sel) => (sel === ".preset-btn" ? [preset] : []),
+          querySelector: () => null,
+          getElementById: (id) => els[id] || null
+        },
+        setTimeout: () => 0,
+        Promise,
+        JSON,
+        Number,
+        String,
+        console
+      };
+      sandbox.window.document = sandbox.document;
+      vm.createContext(sandbox);
+      vm.runInContext(giftCardSrc, sandbox, { filename: "gift-card.js" });
+
+      const click = els.addGiftCardBtn._listeners.click;
+      if (!click || !click.length) {
+        throw new Error("gift-card.js registered no click handler on Add to Cart");
+      }
+      els.giftRecipientEmail.value = address;
+      const event = {
+        stopped: false,
+        prevented: false,
+        stopPropagation() {
+          this.stopped = true;
+        },
+        preventDefault() {
+          this.prevented = true;
+        }
+      };
+      click.forEach((fn) => fn(event));
+      return {
+        /* The cart's own listener sits further up the tree: a click the
+           form stops never reaches it, so nothing is added. */
+        added: !event.stopped,
+        prevented: event.prevented,
+        sent: els.addGiftCardBtn.getAttribute("data-item-custom2-value"),
+        errorShown: els.giftRecipientEmailError.hidden === false,
+        errorText: els.giftRecipientEmailError.textContent,
+        invalid: els.giftRecipientEmail.getAttribute("aria-invalid"),
+        focused: els.giftRecipientEmail._calls.focus,
+        bubbles: els.giftRecipientEmail._calls.reportValidity
+      };
+    }
+
+    const workerAccepts = (address) => {
+      try {
+        validateGiftRecipientEmail(address);
+        return true;
+      } catch {
+        return false;
+      }
+    };
+
+    const ADDRESSES = [
+      ["mama@gmail.com", true],
+      ["  mama@gmail.com  ", true],
+      ["first.last+tag@sub.example.co.uk", true],
+      ["mama@gmail", false],
+      ["mama@localhost", false],
+      ["mama@gmail.", false],
+      ["mama@.com", false],
+      ["mama@gmail..com", false],
+      ["mama", false],
+      ["@gmail.com", false],
+      ["mama@@gmail.com", false],
+      ["mama@gmail.com, papa@gmail.com", false],
+      ["Mama <mama@gmail.com>", false],
+      ["mama@gmail.com;", false],
+      ["", false],
+      ["a".repeat(243) + "@example.com", false],
+      ["a".repeat(242) + "@example.com", true]
+    ];
+    ADDRESSES.forEach(([address, expected]) => {
+      const shown = JSON.stringify(address.length > 40 ? address.length + " characters" : address);
+      const worker = workerAccepts(address);
+      const page = pressAdd(address);
+      eq(worker, expected, `the Worker ${expected ? "accepts" : "refuses"} ${shown}`);
+      eq(page.added, worker, `the gift card form agrees with the Worker about ${shown}`);
+      if (!expected) {
+        eq(page.prevented, true, `${shown}: the refused click is cancelled`);
+        eq(page.errorShown, true, `${shown}: the message under the field is shown`);
+        eq(page.invalid, "true", `${shown}: the field is marked invalid`);
+        eq(page.focused, 1, `${shown}: focus goes back to the field`);
+      } else {
+        eq(page.errorShown, false, `${shown}: no error is shown`);
+        eq(page.sent, address.trim(), `${shown}: the address is handed to the cart`);
+      }
+    });
+
+    /* The case the audit hit: the browser is happy, the Worker is not. */
+    const dotless = pressAdd("mama@gmail");
+    eq(browserAccepts("mama@gmail"), true, 'a browser calls "mama@gmail" a valid address');
+    eq(dotless.added, false, '"mama@gmail" no longer reaches the cart');
+    eq(
+      dotless.errorText,
+      "That doesn't look like an email address.",
+      '"mama@gmail" gets the form\'s own message'
+    );
+    eq(
+      dotless.bubbles,
+      0,
+      '"mama@gmail": the browser has nothing to say, so its bubble is not asked for'
+    );
+    eq(pressAdd("mama").bubbles, 1, '"mama": the browser agrees, and its bubble is shown too');
+    eq(
+      pressAdd("").errorText,
+      "Add the recipient's email so we know where to send the card.",
+      "an empty field is asked for an address, not told it looks wrong"
+    );
   }
 
   const okResponse = () => ({

@@ -272,6 +272,32 @@ assert.ok(verifiedHtml.indexOf("&lt;product&gt;") !== -1, "Escapes angle bracket
 assert.ok(verifiedHtml.indexOf("&quot;special&quot;") !== -1, "Escapes quotes");
 console.log("  ✓ renderReviewCardHtml renders verified buyer badge and safely escapes HTML");
 
+// 9b. The product a review names links to its page; an id that is not a
+// plain slug is shown as text and never becomes an href.
+var linkedHtml = main.renderReviewCardHtml(verifiedReview, {
+  id: "miracle-balm",
+  name: "Miracle Balm"
+});
+assert.ok(
+  /<a class="review-product-link" href="[^"]*products\/miracle-balm\.html">Miracle Balm<\/a>/.test(
+    linkedHtml
+  ),
+  "Byline links the product to its page: " + linkedHtml
+);
+assert.ok(
+  verifiedHtml.indexOf("review-product-link") === -1 && verifiedHtml.indexOf("Test Salve") !== -1,
+  "A product without an id is named but not linked"
+);
+var hostileHtml = main.renderReviewCardHtml(verifiedReview, {
+  id: '"><script>x</script>',
+  name: "Odd One"
+});
+assert.ok(
+  hostileHtml.indexOf("review-product-link") === -1 && hostileHtml.indexOf("<script>") === -1,
+  "An id that is not a slug never reaches an href"
+);
+console.log("  ✓ renderReviewCardHtml links the reviewed product, slugs only");
+
 // 10. renderReviewCardHtml - Unverified review
 var unverifiedReview = {
   id: "test-2",

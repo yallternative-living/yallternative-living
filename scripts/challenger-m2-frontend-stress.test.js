@@ -372,6 +372,20 @@ console.log("===================================================================
 /* ========================================================================== */
 console.log("--- Category 1: Apothecary Quiz Scoring Engine ---");
 
+/* The name in the result card's heading: THE match. The card also lists two
+   runner-ups, so "does the HTML mention X" no longer says what was picked. */
+function quizMatchName(html) {
+  const m = /<h3 class="quiz-rec-name">(?:<a [^>]*>)?([^<]*)/.exec(html);
+  return m ? m[1] : null;
+}
+function quizRunnerNames(html) {
+  const out = [];
+  const re = /<span class="quiz-runner-name">([^<]*)<\/span>/g;
+  let m;
+  while ((m = re.exec(html))) out.push(m[1]);
+  return out;
+}
+
 function resetBody() {
   const drawer = mockDocument.getElementById("yl-cart-drawer");
   while (mockDocument.body.children.length > 0) {
@@ -430,9 +444,11 @@ function setupQuizDOM(questions, selectedValues = {}) {
         radio.setAttribute("type", "radio");
         radio.setAttribute("name", param);
         radio.value = opt.value;
+        /* Only what the scenario answers is checked. This fixture used to
+           check the first option of every question it was not told about,
+           mirroring the pre-checked radios the page shipped; the page ships
+           none now (buildQuizFlowHtml), so neither does this. */
         if (selectedVal && opt.value === selectedVal) {
-          radio.checked = true;
-        } else if (!selectedVal && opt === q.options[0]) {
           radio.checked = true;
         }
         stepDiv.appendChild(radio);
@@ -492,10 +508,13 @@ function setupQuizDOM(questions, selectedValues = {}) {
      now scores an item once (2026-12 audit); this used to accept either,
      and the second name it accepted ("Sweet Dreams Sleep Salve") no longer
      exists in the catalogue. */
+  const scenario1Match = quizMatchName(dom.resultsContainer.innerHTML);
   assert(
-    dom.resultsContainer.innerHTML.includes("Sleep Salve") &&
-      !dom.resultsContainer.innerHTML.includes("Shimmer Body Oil"),
-    "Scenario 1: Recommends top scored product (Sleep Salve, not the double-counted Shimmer Body Oil)"
+    scenario1Match !== null &&
+      scenario1Match.includes("Sleep Salve") &&
+      !scenario1Match.includes("Shimmer Body Oil"),
+    "Scenario 1: Recommends top scored product (Sleep Salve, not the double-counted Shimmer Body Oil)",
+    "match=" + scenario1Match
   );
   assert(
     dom.resultsContainer.innerHTML.includes(
@@ -503,22 +522,25 @@ function setupQuizDOM(questions, selectedValues = {}) {
     ),
     "Scenario 1: Generates contextual rationale with human-readable choices"
   );
-  /* Shimmer Oil comes in three scents and Sleep Salve in one size; the quiz
-     adds a one-option match straight to the cart, and sends a match with a
-     choice to make to its page rather than picking the first scent for the
-     shopper (2026-12 audit). */
+  /* Sleep Salve comes in one size, so it adds straight to the cart. (A match
+     with a size or scent to choose is scenario 4b.) */
   const recHtml = dom.resultsContainer.innerHTML;
-  if (recHtml.includes("Shimmer Body Oil")) {
-    assert(
-      !recHtml.includes("yl-add-item") &&
-        /href="\/products\/shimmer-oil\.html"[^>]*data-i18n-tpl="tpl\.chooseOptionsAdd"[^>]*>Choose Options &amp; Add/.test(
-          recHtml
-        ),
-      "Scenario 1: a match with scents to choose links to its page instead of adding the first one"
-    );
-  } else {
-    assert(recHtml.includes("yl-add-item"), "Scenario 1: Renders add-to-cart button");
-  }
+  assert(
+    /<button[^>]*class="[^"]*quiz-rec-add yl-add-item"[^>]*data-item-id="sleep-salve"[^>]*>Add to Cart<\/button>/.test(
+      recHtml
+    ) && !recHtml.includes("quiz-rec-variants"),
+    "Scenario 1: a one-size match renders a working Add to Cart and no option picker"
+  );
+  assert(
+    recHtml.includes('<a class="quiz-rec-details" href="/products/sleep-salve.html">'),
+    "Scenario 1: the result links to the match's full page"
+  );
+  const scenario1Runners = quizRunnerNames(recHtml);
+  assert(
+    scenario1Runners.length === 2 && scenario1Runners.indexOf(scenario1Match) === -1,
+    "Scenario 1: two runner-ups, neither of them the match itself",
+    JSON.stringify(scenario1Runners)
+  );
 })();
 
 // 1.2 Test Scenario 2: Ritual rest / muscle soak / gift bestie
@@ -598,17 +620,66 @@ function setupQuizDOM(questions, selectedValues = {}) {
   dom.section.dispatchEvent({ type: "click", target: dom.submitBtn, bubbles: true });
 
   assert(dom.resultsContainer.style.display === "block", "Scenario 4: Results container displayed");
+  const scenario4Match = quizMatchName(dom.resultsContainer.innerHTML) || "";
   assert(
-    dom.resultsContainer.innerHTML.includes("Frankincense") ||
-      dom.resultsContainer.innerHTML.includes("Miracle Balm") ||
-      dom.resultsContainer.innerHTML.includes("Bug Off"),
-    "Scenario 4: Recommends herbal salve for daily soothe + herbal salve + treat myself"
+    scenario4Match.includes("Frankincense") ||
+      scenario4Match.includes("Miracle Balm") ||
+      scenario4Match.includes("Bug Off"),
+    "Scenario 4: Recommends herbal salve for daily soothe + herbal salve + treat myself",
+    "match=" + scenario4Match
   );
   assert(
     dom.resultsContainer.innerHTML.includes(
       "Picked for your answers: Everyday Softness / Herbal Salve &amp; Armor / Treat Myself."
     ),
     "Scenario 4: Correct rationale formulation"
+  );
+})();
+
+// 1.4a A match with a size to choose: picked on the result, never for the shopper
+(() => {
+  mockWindow.YL_CONTENT = JSON.parse(JSON.stringify(contentJson));
+  mockWindow.YL_PRODUCTS = JSON.parse(JSON.stringify(productsJson));
+  const frank = productsJson.products.find((p) => p.id === "frankincense-salve");
+  const openSizes = ((frank && frank.variants && frank.variants.options) || []).filter(
+    (o) => !o.soldOut
+  );
+  assert(
+    openSizes.length > 1,
+    "Scenario 4a: the catalogue still sells the Frankincense Salve in more than one size (the subject of this scenario)"
+  );
+
+  const dom = setupQuizDOM(contentJson.quiz.questions, {
+    "quiz-vibe": "daily-soothe",
+    "quiz-need": "hydration",
+    "quiz-intent": "treat-myself"
+  });
+  main.initApothecaryQuiz();
+  dom.section.dispatchEvent({ type: "click", target: dom.submitBtn, bubbles: true });
+  const html = dom.resultsContainer.innerHTML;
+  assert(
+    (quizMatchName(html) || "").includes("Frankincense"),
+    "Scenario 4a: Everyday Softness + Hydration + Treat Myself matches the Frankincense Salve",
+    "match=" + quizMatchName(html)
+  );
+  const radios = html.match(/<input type="radio" name="quizRecVariant"[^>]*>/g) || [];
+  assert(
+    radios.length === frank.variants.options.length && radios.every((r) => !/\bchecked\b/.test(r)),
+    "Scenario 4a: every size is offered as a pill on the result and none is pre-picked",
+    radios.join(" ")
+  );
+  const addBtn = (html.match(/<button[^>]*class="[^"]*quiz-rec-add[^"]*"[^>]*>/) || [""])[0];
+  assert(
+    addBtn !== "" &&
+      !/\byl-add-item\b/.test(addBtn) &&
+      !addBtn.includes("data-item-custom1-value") &&
+      addBtn.includes('data-item-custom1-name="Size"'),
+    "Scenario 4a: Add to Cart is inert until a size is picked (no silent first size in the cart)",
+    addBtn
+  );
+  assert(
+    !html.includes("tpl.chooseOptionsAdd"),
+    "Scenario 4a: the shopper is no longer sent to the product page to choose"
   );
 })();
 
@@ -763,6 +834,7 @@ function setupQuizDOM(questions, selectedValues = {}) {
 
   let combinationsTested = 0;
   let allValid = true;
+  const failures = [];
 
   vibes.forEach((vibe) => {
     needs.forEach((need) => {
@@ -778,13 +850,24 @@ function setupQuizDOM(questions, selectedValues = {}) {
 
         const html = dom.resultsContainer.innerHTML;
         const hasCard = html.includes("quiz-recommended-card");
-        const hasSafeCta =
-          (html.includes("yl-add-item") && html.includes("Add Recommendation to Cart ($")) ||
-          html.includes("Choose Gift Card Amount") ||
-          html.includes("Choose Options &amp; Add ($");
+        /* Exactly one way to act on the match: add it (armed, or waiting on
+           a size / scent / blend picked from the pills beside it), choose a
+           gift card amount, or choose a gift set's options. */
+        const addBtn = (html.match(/<button[^>]*class="[^"]*quiz-rec-add[^"]*"[^>]*>/) || [""])[0];
+        const armed = /\byl-add-item\b/.test(addBtn);
+        const hasPills = html.includes('name="quizRecVariant"');
+        const ctas = [
+          addBtn !== "" && html.includes(">Add to Cart</button>") && armed !== hasPills,
+          html.includes("Choose Gift Card Amount"),
+          html.includes("Choose Options &amp; Add ($")
+        ].filter(Boolean).length;
+        const hasPriceAndPage =
+          /<p class="quiz-rec-price">[^<]*(?:<span[^>]*>)?(?:From )?\$\d/.test(html) &&
+          html.includes('<a class="quiz-rec-details" href="/');
 
-        if (!hasCard || !hasSafeCta) {
+        if (!hasCard || ctas !== 1 || !hasPriceAndPage) {
           allValid = false;
+          failures.push([vibe, need, intent].join("/"));
         }
         combinationsTested++;
       });
@@ -793,7 +876,8 @@ function setupQuizDOM(questions, selectedValues = {}) {
 
   assert(
     combinationsTested === 48 && allValid,
-    `Combinatorial Matrix: Successfully scored and rendered all ${combinationsTested} combinations without error`
+    `Combinatorial Matrix: Successfully scored and rendered all ${combinationsTested} combinations without error`,
+    failures.join(", ")
   );
 })();
 
@@ -832,9 +916,51 @@ function setupQuizDOM(questions, selectedValues = {}) {
     "Quiz Step Nav: Prev button transitions back to Step 1"
   );
 
+  /* Only the first question is answered so far. Find My Match is hidden on
+     the page until its question has an answer; a scripted click on it must
+     not produce a match out of answers nobody gave (the first option of
+     every question used to ship pre-checked, so it always did). */
+  dom.section.dispatchEvent({ type: "click", target: dom.submitBtn, bubbles: true });
+  assert(
+    dom.resultsContainer.style.display !== "block" && dom.resultsContainer.innerHTML === "",
+    "Quiz Guard: no match is rendered while a question is unanswered"
+  );
+  assert(
+    step2 && step2.style.display === "block" && step1.style.display === "none",
+    "Quiz Guard: the first unanswered question (2) is shown instead"
+  );
+
+  /* Next, from inside a question nobody answered, goes nowhere. */
+  const innerNext = createMockElement("button");
+  innerNext.className = "quiz-next-step";
+  innerNext.setAttribute("data-next", "3");
+  step2.appendChild(innerNext);
+  dom.section.dispatchEvent({ type: "click", target: innerNext, bubbles: true });
+  const step3 = mockDocument.getElementById("quiz-step-3");
+  assert(
+    step3 && step3.style.display !== "block" && step2.style.display === "block",
+    "Quiz Guard: Next does not leave a question with no answer"
+  );
+
+  // Answer the other two, as a shopper would, then ask for the match.
+  ["quiz-need", "quiz-intent"].forEach((name) => {
+    const first = dom.section.querySelectorAll('[name="' + name + '"]')[0];
+    assert(!!first, "Quiz fixture has a radio for " + name + " (absent = failure)");
+    if (first) first.checked = true;
+  });
+  dom.section.dispatchEvent({ type: "click", target: innerNext, bubbles: true });
+  assert(
+    step3 && step3.style.display === "block",
+    "Quiz Step Nav: Next moves on once the question is answered"
+  );
+
   // Test Retake / Reset Button
   dom.section.dispatchEvent({ type: "click", target: dom.submitBtn, bubbles: true });
   assert(dom.resultsContainer.style.display === "block", "Quiz Results shown before reset");
+  assert(
+    dom.resetBtn.hidden === true,
+    "Quiz Reset: hidden on the result (Take Quiz Again is there)"
+  );
 
   dom.resetBtn.dispatchEvent({ type: "click", target: dom.resetBtn, bubbles: true });
   assert(

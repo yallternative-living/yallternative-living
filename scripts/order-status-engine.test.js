@@ -492,8 +492,135 @@ console.log("  ✓ Both the reference and the email are required and shape-check
         fulfillment: { status: "processing" }
       },
       "Paid, being packed"
+    ],
+    [
+      {
+        status: "complete",
+        paymentStatus: "paid",
+        fulfillment: { status: "delivered" }
+      },
+      "Delivered"
+    ],
+    [
+      {
+        status: "complete",
+        paymentStatus: "paid",
+        fulfillment: { status: "shipped" },
+        refund: "full"
+      },
+      "Refunded"
+    ],
+    [
+      {
+        status: "complete",
+        paymentStatus: "paid",
+        fulfillment: { status: "processing" },
+        delivery: "pickup"
+      },
+      "Paid, market pick-up"
+    ],
+    [
+      {
+        status: "complete",
+        paymentStatus: "paid",
+        fulfillment: { status: "processing" },
+        disputed: true
+      },
+      "On hold"
+    ],
+    [
+      {
+        status: "complete",
+        paymentStatus: "paid",
+        fulfillment: { status: "shipped" },
+        disputed: true
+      },
+      "Shipped"
+    ],
+    [
+      {
+        status: "complete",
+        paymentStatus: "paid",
+        fulfillment: { status: "processing" },
+        delivery: "digital"
+      },
+      "Paid, delivered by email"
     ]
   ];
+  assert.strictEqual(cases.length, 10, "the status-words table has its ten rows");
+  /* A part refund is said in every state. It used to be a last-resort
+     sentence, so an order still being packed never mentioned it. */
+  [
+    [{}, /1\u20133 business days/],
+    [{ delivery: "pickup", pickupMarket: "Merry Little Market" }, /waiting at our table/],
+    [{ delivery: "digital" }, /delivered by email/]
+  ].forEach(([extra, alsoSays]) => {
+    const said = main.orderStatusNextStep(
+      Object.assign(
+        {
+          status: "complete",
+          paymentStatus: "paid",
+          fulfillment: { status: "processing" },
+          refund: "partial"
+        },
+        extra
+      )
+    );
+    assert.ok(
+      /Part of this order was refunded\./.test(said),
+      "a part refund is mentioned: " + said
+    );
+    assert.ok(alsoSays.test(said), "...alongside what happens next: " + said);
+  });
+  assert.strictEqual(
+    main.orderStatusNextStep({
+      status: "complete",
+      paymentStatus: "paid",
+      fulfillment: { status: "shipped" },
+      refund: "partial"
+    }),
+    "Part of this order was refunded.",
+    "a shipped, part-refunded order says only that"
+  );
+  const held = main.orderStatusNextStep({
+    status: "complete",
+    paymentStatus: "paid",
+    fulfillment: { status: "processing" },
+    disputed: true
+  });
+  assert.ok(/on hold/.test(held), "a disputed order says it is on hold");
+  assert.ok(!/ship in|business days/.test(held), "...and is promised no ship date");
+  assert.ok(
+    /1\u20133 business days/.test(
+      main.orderStatusNextStep({
+        status: "complete",
+        paymentStatus: "paid",
+        fulfillment: { status: "processing" }
+      })
+    ),
+    "a packed parcel says when it ships"
+  );
+  assert.ok(
+    main
+      .orderStatusNextStep({
+        status: "complete",
+        paymentStatus: "paid",
+        fulfillment: { status: "processing" },
+        delivery: "pickup",
+        pickupMarket: "Merry Little Market (Taylors, SC)"
+      })
+      .indexOf("Pick-up at Merry Little Market (Taylors, SC).") === 0,
+    "a pick-up names its market"
+  );
+  assert.strictEqual(
+    main.orderStatusNextStep({
+      status: "complete",
+      paymentStatus: "paid",
+      fulfillment: { status: "shipped" }
+    }),
+    "",
+    "a shipped parcel adds nothing it cannot back up"
+  );
   cases.forEach(([order, expected]) => {
     assert.strictEqual(
       main.orderStatusPlainWords(order),

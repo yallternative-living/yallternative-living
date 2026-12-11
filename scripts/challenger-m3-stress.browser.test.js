@@ -273,7 +273,9 @@ async function runAdversarialStressTests() {
       html.includes('<div class="pdp-accordions-group"'),
       `products/${p.id}.html contains pdp-accordions-group container`
     );
-    const accordionCount = (html.match(/<details class="pdp-accordion">/g) || []).length;
+    /* With or without attributes after the class: the apparel fit guide is
+       `<details class="pdp-accordion" id="pdpFitGuide">`, a link target. */
+    const accordionCount = (html.match(/<details class="pdp-accordion"[\s>]/g) || []).length;
     assert(
       accordionCount === EXPECTED_ACCORDIONS_PER_PDP,
       `products/${p.id}.html contains exactly ${EXPECTED_ACCORDIONS_PER_PDP} <details class="pdp-accordion"> elements (found: ${accordionCount})`

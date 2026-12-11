@@ -1985,6 +1985,81 @@ export const CHECKOUT_RATE_LIMIT = { limit: 12, period: 60 };
 /** How long an unpaid Checkout Session stays payable. Stripe's minimum is 30 minutes. */
 export const SESSION_EXPIRES_SECONDS = 31 * 60;
 
+/* How many earlier sessions one checkout will expire to get a card's money
+   back. One is the real case (Back from Stripe, then Checkout again); the
+   cap keeps a card with many abandoned tabs from turning one request into a
+   long run of Stripe calls. */
+const MAX_HOLDS_RECLAIMED = 3;
+
+/**
+ * The Checkout Session ids a request says its own browser started earlier
+ * (`priorSessions`). Shape-checked and capped; anything else is dropped.
+ * @param {*} body
+ * @return {!Set<string>}
+ */
+function priorSessionIds(body) {
+  const raw = body && (body.priorSessions || body.prior_sessions);
+  const ids = new Set();
+  if (!Array.isArray(raw)) return ids;
+  for (const id of raw.slice(0, MAX_HOLDS_RECLAIMED)) {
+    if (typeof id === "string" && /^cs_[A-Za-z0-9_]{6,200}$/.test(id)) ids.add(id);
+  }
+  return ids;
+}
+
+/**
+ * Give a gift card back the money its earlier, UNPAID checkouts are holding.
+ *
+ * The order is what keeps this from being a double spend: the earlier
+ * session is expired at Stripe FIRST, and its hold is released only when
+ * Stripe confirms the expiry. An expired session cannot be paid, so the money
+ * it held is free. A session Stripe refuses to expire -- it has been paid, or
+ * Stripe cannot be reached -- keeps its hold, and this checkout gets whatever
+ * is left, exactly as before.
+ *
+ * Holding the code is NOT enough. Only a session this same browser started
+ * is touched: the caller has to present that session's id, which Stripe
+ * mints and only the browser that was sent to it knows. Without that, anyone
+ * who had the code could end another shopper's checkout mid-payment and take
+ * the balance from under them. The `checkout.session.expired` webhook that
+ * follows finds the hold already released (a no-op) and releases that
+ * session's inventory holds as usual.
+ *
+ * @param {!Set<string>} ownSessionIds session ids the caller proved it knows
+ * @returns {Promise<number>} the card's spendable balance afterwards
+ */
+async function reclaimUnpaidHolds(env, ledger, availableCents, ownSessionIds) {
+  if (!ownSessionIds || ownSessionIds.size === 0) return availableCents;
+  let holds;
+  try {
+    holds = (await ledger.activeHolds()).filter((hold) => ownSessionIds.has(hold.sessionId));
+  } catch (err) {
+    console.error("checkout: could not list a gift card's open holds:", err);
+    return availableCents;
+  }
+  let reclaimed = false;
+  for (const hold of holds.slice(0, MAX_HOLDS_RECLAIMED)) {
+    let expired = false;
+    try {
+      expired = await expireSession(env, hold.sessionId);
+    } catch (err) {
+      console.error(`checkout: expiring superseded session ${hold.sessionId} threw:`, err);
+    }
+    if (!expired) continue;
+    try {
+      const result = await ledger.release({ sessionId: hold.sessionId, reason: "superseded" });
+      if (result && result.released) reclaimed = true;
+    } catch (err) {
+      // The session is expired, so the webhook (or the ledger's own alarm)
+      // still lets the money go; this checkout just does not get it.
+      console.error(`checkout: releasing superseded hold ${hold.sessionId} threw:`, err);
+    }
+  }
+  if (!reclaimed) return availableCents;
+  const after = await ledger.getBalance();
+  return after && after.issued ? after.balanceCents : availableCents;
+}
+
 async function handleCheckout(request, env, ctx, origin) {
   {
     // `failOpen` covers a missing backend; a backend that THROWS (a Durable
@@ -2153,6 +2228,10 @@ async function handleCheckout(request, env, ctx, origin) {
         .filter((li) => !li.isGiftCard && !li.isTicket)
         .reduce((sum, li) => sum + li.unitAmount * li.qty, 0);
       const hasPhysicalItems = physicalSubtotalCents > 0;
+      // A pick-up needs something to hand over. Left on a cart of gift cards
+      // or tickets, the market made the order read as "packed and waiting at
+      // our table" on the confirmation and status pages.
+      if (!hasPhysicalItems) delete metadata.pickup_market;
       const freeShippingThresholdCents = resolveFreeShippingThresholdCents(catalog);
       const flatShippingRateCents = 1000; // $10.00
       // A threshold of 0 means the promise is off entirely, so nothing ever
@@ -2434,7 +2513,24 @@ async function handleCheckout(request, env, ctx, origin) {
           if (err instanceof LedgerError) snapshot = null;
           else throw err;
         }
-        const availableCents = snapshot && snapshot.issued ? snapshot.balanceCents : 0;
+        let availableCents = snapshot && snapshot.issued ? snapshot.balanceCents : 0;
+        // Money held by this card's own earlier, unpaid checkout. A shopper
+        // who pressed Back from Stripe and checked out again was told "That
+        // gift card has no balance left" for the next 31 minutes: the first
+        // session still held the whole card (2026-12 review).
+        if (
+          snapshot &&
+          snapshot.issued &&
+          snapshot.pendingCents > 0 &&
+          availableCents < totalCents
+        ) {
+          availableCents = await reclaimUnpaidHolds(
+            env,
+            ledger,
+            availableCents,
+            priorSessionIds(body)
+          );
+        }
         if (!(availableCents > 0)) {
           throw new ClientError("That gift card has no balance left.");
         }

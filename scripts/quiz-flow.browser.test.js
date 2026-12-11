@@ -1,0 +1,851 @@
+/**
+ * @fileoverview Browser suite for the apothecary quiz on shop.html, driven
+ * the way a shopper drives it: by touch on a phone, and by keyboard.
+ *
+ * Why this exists (rendered audit, 2026-12-11): the quiz's only entrance was
+ * a banner 30 phone screens below the product grid; inside it, the first
+ * answer of every question shipped pre-checked, the Back / Next buttons sat
+ * below the fold of a dialog that did not look scrollable (Next at y=861 on
+ * a 667px screen), and the result was a sentence with a price in its button
+ * that sent anyone whose match came in sizes away to another page. The unit
+ * suites score the quiz and read the result's HTML; none of them can say
+ * whether a question fits a phone, where focus goes, or whether tapping an
+ * answer does anything.
+ *
+ *   1. a way in from the top of the catalogue
+ *   2. touch, 375x667: one question to a screen, nothing pre-checked, nothing
+ *      below the fold, tap an answer to move on, Back keeps the answer,
+ *      Reset only once there is something to reset
+ *   3. keyboard: arrows choose without moving on, Enter moves on, focus
+ *      lands on each new question
+ *   4. the result: name, price, photo, option pills, an Add to Cart that
+ *      adds the chosen option through cart.js, the full page, two runner-ups
+ *   5. every answer combination: never a Coming Soon product, as the match
+ *      or as a runner-up
+ *
+ * Run: node scripts/quiz-flow.browser.test.js
+ */
+
+const fs = require("fs");
+const path = require("path");
+const puppeteer = require("puppeteer");
+const { createStaticServer, listenLoopback } = require("./serve.js");
+
+const ROOT = path.resolve(__dirname, "..");
+const PHONE = { width: 375, height: 667, isMobile: true, hasTouch: true, deviceScaleFactor: 1 };
+const DESKTOP = { width: 1280, height: 800, deviceScaleFactor: 1 };
+
+let passed = 0;
+let failed = 0;
+const errors = [];
+
+function check(desc, ok, extra = "") {
+  if (ok) {
+    passed++;
+    console.log(`  ✓ ${desc}`);
+  } else {
+    failed++;
+    const msg = `  ✗ ${desc}${extra ? " -- " + extra : ""}`;
+    console.error(msg);
+    errors.push(msg);
+  }
+}
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+async function openShop(browser, base, viewport) {
+  const context = await browser.createBrowserContext();
+  const page = await context.newPage();
+  await page.setViewport(viewport);
+  await page.setCacheEnabled(false);
+  await page.evaluateOnNewDocument(() => {
+    Object.defineProperty(Navigator.prototype, "webdriver", { get: () => false });
+    try {
+      localStorage.clear();
+    } catch {
+      /* ignore */
+    }
+  });
+  const pageErrors = [];
+  page.on("pageerror", (e) => pageErrors.push(String(e)));
+  await page.setRequestInterception(true);
+  page.on("request", (req) => {
+    const url = req.url();
+    if (url === base + "/sw.js") return void req.abort("blockedbyclient").catch(() => {});
+    if (url.startsWith(base + "/api/")) {
+      return void req
+        .respond({ status: 200, contentType: "application/json", body: "{}" })
+        .catch(() => {});
+    }
+    const local = url.startsWith(base) || url.startsWith("data:");
+    (local ? req.continue() : req.abort("blockedbyclient")).catch(() => {});
+  });
+  await page.goto(base + "/shop.html", { waitUntil: "networkidle2", timeout: 45000 });
+  await page.waitForFunction(() => window.YLCart && window.YL_CONTENT && window.YL_CONTENT.quiz, {
+    timeout: 10000
+  });
+  page.__errors = pageErrors;
+  return page;
+}
+
+/* How long a shopper looks at a new question before answering it. The quiz
+   ignores a tap on an answer for 350ms after a screen changes (a double tap
+   used to answer the next question unseen, see section 9), so a test that
+   answers faster than a person can read is testing that guard, not the quiz. */
+const READ_MS = 450;
+
+/** A finger on the middle of an element, scrolled into view first. */
+async function tap(page, selector) {
+  const point = await page.evaluate(async (sel) => {
+    const el = document.querySelector(sel);
+    if (!el) return null;
+    const first = el.getBoundingClientRect();
+    if (first.top < 0 || first.bottom > window.innerHeight) {
+      el.scrollIntoView({ block: "center", behavior: "instant" });
+      await new Promise((r) => setTimeout(r, 250));
+    }
+    const r = el.getBoundingClientRect();
+    return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+  }, selector);
+  if (!point) throw new Error("nothing to tap at " + selector);
+  await page.touchscreen.tap(point.x, point.y);
+}
+
+/** What the open dialog is showing right now. */
+function readQuiz(page) {
+  return page.evaluate(() => {
+    const dialog = document.getElementById("apothecary-quiz-modal");
+    const shown = (el) =>
+      !!el && el.getClientRects().length > 0 && getComputedStyle(el).visibility !== "hidden";
+    const onScreen = (el) => {
+      const r = el.getBoundingClientRect();
+      return (
+        r.top >= 0 && r.bottom <= window.innerHeight && r.left >= 0 && r.right <= window.innerWidth
+      );
+    };
+    const step = [...dialog.querySelectorAll(".quiz-step")].find(shown) || null;
+    const group = step ? step.querySelector(".quiz-options-grid") : null;
+    const labelledBy = group
+      ? document.getElementById(group.getAttribute("aria-labelledby"))
+      : null;
+    const reset = document.getElementById("start-apothecary-quiz-btn");
+    const active = document.activeElement;
+    const buttons = step
+      ? [...step.querySelectorAll("button")].map((b) => ({
+          text: b.textContent.trim(),
+          shown: shown(b),
+          onScreen: shown(b) && onScreen(b),
+          height: Math.round(b.getBoundingClientRect().height)
+        }))
+      : [];
+    return {
+      open: dialog.open,
+      step: step ? step.id : null,
+      heading: step ? step.querySelector(".quiz-step-heading").textContent.trim() : null,
+      options: step ? step.querySelectorAll(".quiz-option-card").length : 0,
+      optionsOnScreen: step
+        ? [...step.querySelectorAll(".quiz-option-card")].filter(onScreen).length
+        : 0,
+      optionHeights: step
+        ? [...step.querySelectorAll(".quiz-option-card")].map((c) =>
+            Math.round(c.getBoundingClientRect().height)
+          )
+        : [],
+      checked: step ? (step.querySelector("input:checked") || {}).value || null : null,
+      checkedAnywhere: dialog.querySelectorAll(".quiz-step input:checked").length,
+      buttons,
+      resetShown: shown(reset),
+      resetOnScreen: shown(reset) && onScreen(reset),
+      dialogScrolls: dialog.scrollHeight > dialog.clientHeight + 1,
+      groupRole: group ? group.getAttribute("role") : null,
+      groupName: labelledBy ? labelledBy.textContent.trim() : null,
+      focusId: active ? active.id : null,
+      focusInDialog: dialog.contains(active),
+      resultShown: shown(document.getElementById("quiz-results-container"))
+    };
+  });
+}
+
+/** True when a question and all its controls fit the screen with no scroll. */
+function fitsOneScreen(s) {
+  return (
+    s.options > 0 &&
+    s.optionsOnScreen === s.options &&
+    s.buttons.every((b) => !b.shown || b.onScreen) &&
+    (!s.resetShown || s.resetOnScreen) &&
+    !s.dialogScrolls
+  );
+}
+
+const waitForStep = (page, id) =>
+  page.waitForFunction(
+    (stepId) => {
+      const el = document.getElementById(stepId);
+      return !!el && el.getClientRects().length > 0;
+    },
+    { timeout: 4000 },
+    id
+  );
+
+const waitForResult = (page) =>
+  page.waitForFunction(
+    () => !!document.querySelector("#quiz-results-container .quiz-recommended-card"),
+    { timeout: 4000 }
+  );
+
+function readResult(page) {
+  return page.evaluate(() => {
+    const root = document.getElementById("quiz-results-container");
+    const q = (sel) => root.querySelector(sel);
+    const add = q(".quiz-rec-add");
+    const img = q(".quiz-rec-media img");
+    const hint = q(".quiz-rec-hint");
+    const details = q(".quiz-rec-details");
+    const active = document.activeElement;
+    const reset = document.getElementById("start-apothecary-quiz-btn");
+    return {
+      name: q(".quiz-rec-name") ? q(".quiz-rec-name").textContent.trim() : null,
+      price: q(".quiz-rec-price") ? q(".quiz-rec-price").textContent.trim() : null,
+      photoLoaded: !!img && img.complete && img.naturalWidth > 0,
+      pills: [...root.querySelectorAll(".quiz-rec-variants input[type='radio']")].map((r) => ({
+        value: r.value,
+        disabled: r.disabled,
+        checked: r.checked,
+        height: Math.round(r.closest("label").getBoundingClientRect().height)
+      })),
+      legend: q(".quiz-rec-variants legend")
+        ? q(".quiz-rec-variants legend").textContent.trim()
+        : null,
+      hasAdd: !!add,
+      addText: add ? add.textContent.trim() : null,
+      addArmed: add ? add.classList.contains("yl-add-item") : false,
+      addValue: add ? add.getAttribute("data-item-custom1-value") : null,
+      addId: add ? add.getAttribute("data-item-id") : null,
+      addBottom: add ? Math.round(add.getBoundingClientRect().bottom) : null,
+      viewportHeight: window.innerHeight,
+      hint: hint ? hint.textContent.trim() : null,
+      hintShown: !!hint && hint.getClientRects().length > 0,
+      detailsHref: details ? details.getAttribute("href") : null,
+      detailsHeight: details ? Math.round(details.getBoundingClientRect().height) : 0,
+      runners: [...root.querySelectorAll(".quiz-runner")].map((a) => ({
+        href: a.getAttribute("href"),
+        name: a.querySelector(".quiz-runner-name").textContent.trim(),
+        price: a.querySelector(".quiz-runner-price").textContent.trim(),
+        height: Math.round(a.getBoundingClientRect().height)
+      })),
+      focusOnName: !!active && active === q(".quiz-rec-name"),
+      focusId: active ? active.id : null,
+      resetShown: reset.getClientRects().length > 0,
+      retake: !!q("#quizRetakeBtn"),
+      questionsShown: [...document.querySelectorAll("#apothecary-quiz-modal .quiz-step")].filter(
+        (s) => s.getClientRects().length > 0
+      ).length,
+      overflowing: [...root.querySelectorAll("*")].filter(
+        (el) => el.getBoundingClientRect().right > window.innerWidth + 1
+      ).length,
+      quizOpen: document.getElementById("apothecary-quiz-modal").open
+    };
+  });
+}
+
+async function run() {
+  const quiz = JSON.parse(fs.readFileSync(path.join(ROOT, "assets/data/quiz.json"), "utf8"));
+  const catalogue = JSON.parse(
+    fs.readFileSync(path.join(ROOT, "assets/data/products.json"), "utf8")
+  ).products;
+  const questions = quiz.questions || [];
+  console.log("\n0. the subject exists");
+  check(
+    `quiz.json has questions to ask (${questions.length}), each with answers`,
+    questions.length >= 2 &&
+      questions.every((q) => Array.isArray(q.options) && q.options.length >= 2)
+  );
+  if (questions.length < 2) {
+    console.error("No quiz to drive -- refusing to report a pass.");
+    process.exit(1);
+  }
+  const groupName = (i) => questions[i].name || "quiz-" + (questions[i].id || "step" + (i + 1));
+  const answerLabel = (i, n) => `label[for="${groupName(i)}-${questions[i].options[n].value}"]`;
+  const lastStep = questions.length;
+
+  const server = await listenLoopback(createStaticServer(ROOT), 0);
+  const base = `http://127.0.0.1:${server.address().port}`;
+  let browser;
+  try {
+    browser = await puppeteer.launch({ headless: true, args: ["--no-sandbox"] });
+
+    /* ---- 1 + 2: touch on a phone ---- */
+    console.log(`\n1. the way in, ${PHONE.width}x${PHONE.height}`);
+    const page = await openShop(browser, base, PHONE);
+    const entry = await page.evaluate(() => {
+      const link = document.getElementById("shop-quiz-entry-link");
+      const grid = document.getElementById("shopGrid");
+      const banner = document.getElementById("open-apothecary-quiz-btn");
+      if (!link || !grid || !banner) return null;
+      const r = link.getBoundingClientRect();
+      return {
+        width: Math.round(r.width),
+        height: Math.round(r.height),
+        beforeGrid: !!(link.compareDocumentPosition(grid) & Node.DOCUMENT_POSITION_FOLLOWING),
+        linkY: Math.round(r.top + window.scrollY),
+        bannerY: Math.round(banner.getBoundingClientRect().top + window.scrollY),
+        href: link.getAttribute("href"),
+        targetExists: !!document.querySelector(link.getAttribute("href")),
+        text: link.textContent.trim(),
+        docWidth: document.documentElement.scrollWidth
+      };
+    });
+    check(
+      "shop.html has the quiz link, the product grid and the quiz banner (absent = failure)",
+      !!entry
+    );
+    if (entry) {
+      check(
+        `the link sits above the product grid (y=${entry.linkY}; the banner is at y=${entry.bannerY})`,
+        entry.beforeGrid && entry.linkY < entry.bannerY
+      );
+      check(
+        `it is a ${entry.width}x${entry.height} target that reads "${entry.text}"`,
+        entry.width >= 44 && entry.height >= 44 && entry.text.length > 0
+      );
+      check(
+        "without JavaScript it is still a link to the quiz banner",
+        entry.href === "#apothecary-quiz-section" && entry.targetExists
+      );
+      check(
+        "the page does not scroll sideways",
+        entry.docWidth <= PHONE.width,
+        `${entry.docWidth}px`
+      );
+    }
+
+    await tap(page, "#shop-quiz-entry-link");
+    await page.waitForFunction(() => document.getElementById("apothecary-quiz-modal").open, {
+      timeout: 4000
+    });
+    await sleep(300);
+
+    console.log(`\n2. the questions by touch, ${PHONE.width}x${PHONE.height}`);
+    let s = await readQuiz(page);
+    check("tapping the link opens the quiz, with focus inside it", s.open && s.focusInDialog);
+    check(
+      "question 1 is showing and NO answer is pre-checked, on any question",
+      s.step === "quiz-step-1" && s.checkedAnywhere === 0,
+      JSON.stringify({ step: s.step, checked: s.checkedAnywhere })
+    );
+    check(
+      "its answers are a radiogroup named by the question",
+      s.groupRole === "radiogroup" &&
+        s.groupName === s.heading &&
+        /^Step 1 of \d+: /.test(s.heading || ""),
+      JSON.stringify({ role: s.groupRole, name: s.groupName })
+    );
+    check("Reset is not shown: there is nothing to reset yet", s.resetShown === false);
+    check(
+      "Next is not shown until the question has an answer",
+      s.buttons.length === 1 && s.buttons[0].shown === false,
+      JSON.stringify(s.buttons)
+    );
+    check(
+      `all ${s.options} answers fit the screen with nothing below the fold`,
+      fitsOneScreen(s) && s.optionHeights.every((h) => h >= 44),
+      JSON.stringify(s)
+    );
+
+    await tap(page, answerLabel(0, 1));
+    await waitForStep(page, "quiz-step-2");
+    await sleep(150);
+    s = await readQuiz(page);
+    check("tapping an answer moves to question 2", s.step === "quiz-step-2");
+    check("question 2 starts with no answer of its own", s.checked === null);
+    check(
+      "focus is on the new question's heading, which says where the shopper is",
+      s.focusId === "quiz-step-2-heading" && /^Step 2 of \d+: /.test(s.heading || ""),
+      JSON.stringify({ focus: s.focusId, heading: s.heading })
+    );
+    check(
+      "Back is on screen and at least 44px tall",
+      s.buttons.some((b) => /Back/.test(b.text) && b.onScreen && b.height >= 44),
+      JSON.stringify(s.buttons)
+    );
+    check(
+      "Reset has appeared, on screen, now there is an answer to reset",
+      s.resetShown && s.resetOnScreen
+    );
+    check("question 2 fits the screen too", fitsOneScreen(s), JSON.stringify(s));
+
+    await tap(page, "#quiz-step-2 .quiz-prev-step");
+    await waitForStep(page, "quiz-step-1");
+    await sleep(150);
+    s = await readQuiz(page);
+    check(
+      "Back returns to question 1 with the answer still chosen",
+      s.step === "quiz-step-1" && s.checked === questions[0].options[1].value,
+      JSON.stringify({ step: s.step, checked: s.checked })
+    );
+    check(
+      "an answered question shows Next, on screen, and still fits",
+      s.buttons.some((b) => /Next/.test(b.text) && b.onScreen && b.height >= 44) &&
+        fitsOneScreen(s),
+      JSON.stringify(s.buttons)
+    );
+    await tap(page, "#quiz-next-btn-1");
+    await waitForStep(page, "quiz-step-2");
+    check("Next goes forward again", true);
+
+    // Through the middle questions to the last one.
+    for (let i = 1; i < lastStep - 1; i++) {
+      await sleep(READ_MS);
+      await tap(page, answerLabel(i, 0));
+      await waitForStep(page, "quiz-step-" + (i + 2));
+      await sleep(150);
+    }
+    s = await readQuiz(page);
+    check(
+      `the last question (${lastStep}) fits the screen, Find My Match hidden until it is answered`,
+      s.step === "quiz-step-" + lastStep &&
+        fitsOneScreen(s) &&
+        s.buttons.some((b) => /Find My Match/.test(b.text) && !b.shown),
+      JSON.stringify(s)
+    );
+    await page.evaluate(() => document.getElementById("quiz-submit-btn").click());
+    await sleep(200);
+    s = await readQuiz(page);
+    check(
+      "a scripted press of the hidden Find My Match does nothing: no answer, no match",
+      s.step === "quiz-step-" + lastStep && !s.resultShown
+    );
+
+    // Reset: answers gone, back to question 1.
+    await tap(page, "#start-apothecary-quiz-btn");
+    await waitForStep(page, "quiz-step-1");
+    await sleep(150);
+    s = await readQuiz(page);
+    check(
+      "Reset returns to question 1, clears every answer, and hides itself again",
+      s.step === "quiz-step-1" && s.checkedAnywhere === 0 && !s.resetShown,
+      JSON.stringify({ step: s.step, checked: s.checkedAnywhere, reset: s.resetShown })
+    );
+    await page.evaluate(() => document.getElementById("close-apothecary-quiz-modal").click());
+
+    /* ---- 5: every combination, through the page's own controls ---- */
+    console.log("\n5. every answer combination");
+    const sweep = await page.evaluate(() => {
+      const qs = window.YL_CONTENT.quiz.questions;
+      const products = window.YL_PRODUCTS.products;
+      const nameOf = (q, i) => q.name || "quiz-" + (q.id || "step" + (i + 1));
+      const combos = (i) =>
+        i === qs.length
+          ? [[]]
+          : qs[i].options.flatMap((o) => combos(i + 1).map((rest) => [o.value].concat(rest)));
+      const unavailable = (href) => {
+        const m = /products\/(.+)\.html/.exec(href || "");
+        const p = m && products.find((x) => x.id === m[1]);
+        return !!p && (p.comingSoon === true || p.stock === 0);
+      };
+      const rows = [];
+      document.getElementById("open-apothecary-quiz-btn").click();
+      for (const combo of combos(0)) {
+        document.getElementById("start-apothecary-quiz-btn").click();
+        combo.forEach((value, i) => {
+          const radio = [...document.querySelectorAll(".quiz-step input[type='radio']")].find(
+            (r) => r.name === nameOf(qs[i], i) && r.value === value
+          );
+          radio.checked = true;
+          radio.dispatchEvent(new Event("change", { bubbles: true }));
+        });
+        document.getElementById("quiz-submit-btn").click();
+        const root = document.getElementById("quiz-results-container");
+        const card = root.querySelector(".quiz-recommended-card");
+        const add = root.querySelector(".quiz-rec-add");
+        const details = root.querySelector(".quiz-rec-details");
+        rows.push({
+          combo: combo.join("/"),
+          card: !!card,
+          matchUnavailable: unavailable(details && details.getAttribute("href")),
+          runnerUnavailable: [...root.querySelectorAll(".quiz-runner")].filter((a) =>
+            unavailable(a.getAttribute("href"))
+          ).length,
+          runners: root.querySelectorAll(".quiz-runner").length,
+          pills: root.querySelectorAll(".quiz-rec-variants input").length,
+          prePicked: root.querySelectorAll(".quiz-rec-variants input:checked").length,
+          armed: add ? add.classList.contains("yl-add-item") : null,
+          ways: (add ? 1 : 0) + root.querySelectorAll("a.btn").length,
+          price: (root.querySelector(".quiz-rec-price") || {}).textContent || ""
+        });
+      }
+      document.getElementById("start-apothecary-quiz-btn").click();
+      document.getElementById("close-apothecary-quiz-modal").click();
+      return rows;
+    });
+    const expected = questions.reduce((n, q) => n * q.options.length, 1);
+    const bad = (fn) => sweep.filter(fn).map((r) => r.combo);
+    check(
+      `all ${expected} combinations produced a result card`,
+      sweep.length === expected && sweep.every((r) => r.card),
+      `${sweep.length} rows; ${bad((r) => !r.card).join(", ")}`
+    );
+    check(
+      "the catalogue has a Coming Soon product for this check to mean something",
+      catalogue.some((p) => p.comingSoon === true)
+    );
+    check(
+      "no combination matches a product that cannot be bought today",
+      bad((r) => r.matchUnavailable).length === 0,
+      bad((r) => r.matchUnavailable).join(", ")
+    );
+    check(
+      "no combination offers one as a runner-up either",
+      bad((r) => r.runnerUnavailable > 0).length === 0,
+      bad((r) => r.runnerUnavailable > 0).join(", ")
+    );
+    check(
+      "every result has a price and exactly one primary way to act on it",
+      bad((r) => r.ways !== 1 || !/\$\d/.test(r.price)).length === 0,
+      bad((r) => r.ways !== 1 || !/\$\d/.test(r.price)).join(", ")
+    );
+    check(
+      "no result ever arrives with an option already picked",
+      bad((r) => r.prePicked > 0).length === 0,
+      bad((r) => r.prePicked > 0).join(", ")
+    );
+    check(
+      "a result with options to choose is not yet an add button; one without is",
+      bad((r) => r.armed !== null && r.armed === r.pills > 0).length === 0,
+      bad((r) => r.armed !== null && r.armed === r.pills > 0).join(", ")
+    );
+    const withPills = sweep.find((r) => r.pills > 1 && r.armed === false);
+    check(
+      "at least one combination leads to a product with options (the subject of section 4)",
+      !!withPills
+    );
+
+    /* ---- 4: the result, by touch ---- */
+    console.log(`\n4. a result with a size to choose, ${PHONE.width}x${PHONE.height}`);
+    if (withPills) {
+      const answers = withPills.combo.split("/");
+      await tap(page, "#shop-quiz-entry-link");
+      await page.waitForFunction(() => document.getElementById("apothecary-quiz-modal").open, {
+        timeout: 4000
+      });
+      for (let i = 0; i < answers.length; i++) {
+        await sleep(READ_MS);
+        await tap(page, `label[for="${groupName(i)}-${answers[i]}"]`);
+        if (i < answers.length - 1) await waitForStep(page, "quiz-step-" + (i + 2));
+      }
+      await waitForResult(page);
+      await sleep(400);
+      let r = await readResult(page);
+      check(
+        "tapping the last answer shows the result; the questions are gone",
+        r.questionsShown === 0 && !!r.name
+      );
+      check(
+        `it shows a name ("${r.name}"), a price ("${r.price}") and a loaded photo`,
+        !!r.name && /\$\d/.test(r.price || "") && r.photoLoaded
+      );
+      check("focus is on the match's name", r.focusOnName);
+      check(
+        `its options are pills named "${r.legend}", 44px tall, none picked`,
+        r.pills.length > 1 && !!r.legend && r.pills.every((p) => !p.checked && p.height >= 44),
+        JSON.stringify(r.pills)
+      );
+      check(
+        "Add to Cart is on the first screen of the result and carries no option yet",
+        r.hasAdd &&
+          r.addText === "Add to Cart" &&
+          !r.addArmed &&
+          r.addValue === null &&
+          r.addBottom <= r.viewportHeight,
+        JSON.stringify({ armed: r.addArmed, value: r.addValue, bottom: r.addBottom })
+      );
+      check(
+        "the full page is one 44px link away",
+        /^\/products\/[a-z0-9-]+\.html$/.test(r.detailsHref || "") && r.detailsHeight >= 44,
+        r.detailsHref
+      );
+      check(
+        "two runner-ups, each a 44px link with a name and a price, neither the match",
+        r.runners.length === 2 &&
+          r.runners.every(
+            (x) => x.height >= 44 && x.name && /\$\d/.test(x.price) && x.name !== r.name
+          ),
+        JSON.stringify(r.runners)
+      );
+      check("on the result Reset steps aside for Take Quiz Again", !r.resetShown && r.retake);
+      check("nothing in the result runs off the side of the screen", r.overflowing === 0);
+
+      await tap(page, ".quiz-rec-add");
+      await sleep(300);
+      r = await readResult(page);
+      const cartAfterEarly = await page.evaluate(() => localStorage.getItem("yl-cart-v1"));
+      check(
+        "Add to Cart with nothing picked adds nothing and says what is missing",
+        !cartAfterEarly &&
+          r.quizOpen &&
+          r.hintShown &&
+          r.hint.length > 0 &&
+          /^quizRecVariant\d+$/.test(r.focusId || ""),
+        JSON.stringify({ cart: cartAfterEarly, hint: r.hint, focus: r.focusId })
+      );
+
+      const choice = r.pills.findIndex((p, i) => i > 0 && !p.disabled);
+      check("there is a second open option to pick (absent = failure)", choice > 0);
+      await tap(page, `label[for="quizRecVariant${choice}"]`);
+      await sleep(250);
+      r = await readResult(page);
+      const chosen = r.pills[choice].value;
+      check(
+        `picking "${chosen}" arms the button with it and clears the message`,
+        r.pills[choice].checked && r.addArmed && r.addValue === chosen && r.hint === "",
+        JSON.stringify({ armed: r.addArmed, value: r.addValue, hint: r.hint })
+      );
+      const product = catalogue.find((p) => p.id === r.addId);
+      const option = product && product.variants.options.find((o) => o.label === chosen);
+      const expectedPrice =
+        product && option ? product.price + (Number(option.priceDelta) || 0) : null;
+      check(
+        `the price line now reads that option's price ($${expectedPrice})`,
+        expectedPrice !== null && r.price === "$" + expectedPrice,
+        r.price
+      );
+
+      await tap(page, ".quiz-rec-add");
+      await sleep(900);
+      const after = await page.evaluate(() => {
+        const drawer = document.getElementById("yl-cart-drawer");
+        let items = null;
+        try {
+          items = (JSON.parse(localStorage.getItem("yl-cart-v1")) || {}).items || [];
+        } catch {
+          /* leave null */
+        }
+        return {
+          items,
+          quizOpen: document.getElementById("apothecary-quiz-modal").open,
+          drawerOpen:
+            !!drawer &&
+            (drawer.matches(":popover-open") || drawer.getAttribute("data-open") === "true"),
+          focusInDrawer: !!drawer && drawer.contains(document.activeElement)
+        };
+      });
+      check(
+        "Add to Cart puts exactly that option in the cart, at its price",
+        Array.isArray(after.items) &&
+          after.items.length === 1 &&
+          after.items[0].id === r.addId &&
+          after.items[0].variantLabel === chosen &&
+          after.items[0].price + after.items[0].variantDelta === expectedPrice &&
+          after.items[0].qty === 1,
+        JSON.stringify(after.items)
+      );
+      check(
+        "the quiz closes, the cart opens, and focus is in the cart (not behind it)",
+        !after.quizOpen && after.drawerOpen && after.focusInDrawer,
+        JSON.stringify({
+          quizOpen: after.quizOpen,
+          drawerOpen: after.drawerOpen,
+          focusInDrawer: after.focusInDrawer
+        })
+      );
+    }
+    check(
+      "no script error on the phone page",
+      page.__errors.length === 0,
+      page.__errors.join(" | ")
+    );
+    await page.browserContext().close();
+
+    /* ---- 3: keyboard ---- */
+    console.log(`\n3. the questions by keyboard, ${DESKTOP.width}x${DESKTOP.height}`);
+    {
+      const kb = await openShop(browser, base, DESKTOP);
+      await kb.focus("#shop-quiz-entry-link");
+      await kb.keyboard.press("Enter");
+      await kb.waitForFunction(() => document.getElementById("apothecary-quiz-modal").open, {
+        timeout: 4000
+      });
+      let k = await readQuiz(kb);
+      check("Enter on the link opens the quiz with focus inside it", k.open && k.focusInDialog);
+
+      // Tab to the first answer of question 1.
+      let reached = false;
+      for (let i = 0; i < 6 && !reached; i++) {
+        await kb.keyboard.press("Tab");
+        reached = await kb.evaluate(
+          () =>
+            !!document.activeElement &&
+            document.activeElement.matches("#quiz-step-1 .quiz-option-radio")
+        );
+      }
+      check("Tab reaches the first answer", reached);
+      await kb.keyboard.press("ArrowDown");
+      await sleep(450);
+      k = await readQuiz(kb);
+      check(
+        "an arrow key chooses an answer and stays on the question",
+        k.step === "quiz-step-1" && k.checked !== null,
+        JSON.stringify({ step: k.step, checked: k.checked })
+      );
+      await kb.keyboard.press("ArrowDown");
+      await sleep(450);
+      const second = await readQuiz(kb);
+      check(
+        "a second arrow key changes the answer, still without moving on",
+        second.step === "quiz-step-1" && second.checked !== null && second.checked !== k.checked
+      );
+      check(
+        "choosing revealed the Next button",
+        second.buttons.some((b) => /Next/.test(b.text) && b.shown),
+        JSON.stringify(second.buttons)
+      );
+      await kb.keyboard.press("Enter");
+      await waitForStep(kb, "quiz-step-2");
+      k = await readQuiz(kb);
+      check(
+        "Enter on the chosen answer moves to question 2 and focuses its heading",
+        k.step === "quiz-step-2" && k.focusId === "quiz-step-2-heading"
+      );
+
+      // Space to choose, then Tab to Next / Find My Match and press it.
+      for (let stepNo = 2; stepNo <= lastStep; stepNo++) {
+        await kb.keyboard.press("Tab");
+        await kb.keyboard.press("Space");
+        await sleep(350);
+        const here = await readQuiz(kb);
+        if (stepNo === 2) {
+          check(
+            "Space chooses the focused answer and stays on the question",
+            here.step === "quiz-step-2" && here.checked !== null,
+            JSON.stringify({ step: here.step, checked: here.checked })
+          );
+        }
+        // Past Back, onto the forward button.
+        let onForward = false;
+        for (let i = 0; i < 4 && !onForward; i++) {
+          await kb.keyboard.press("Tab");
+          onForward = await kb.evaluate(
+            () =>
+              !!document.activeElement && document.activeElement.classList.contains("quiz-forward")
+          );
+        }
+        if (stepNo === 2) check("Tab reaches the forward button", onForward);
+        await kb.keyboard.press("Enter");
+        if (stepNo < lastStep) await waitForStep(kb, "quiz-step-" + (stepNo + 1));
+      }
+      await waitForResult(kb);
+      await sleep(300);
+      const kr = await readResult(kb);
+      check(
+        "the keyboard path ends on a result, with focus on the match's name",
+        !!kr.name && kr.focusOnName && kr.questionsShown === 0,
+        JSON.stringify({ name: kr.name, focusOnName: kr.focusOnName })
+      );
+      check(
+        "no script error on the desktop page",
+        kb.__errors.length === 0,
+        kb.__errors.join(" | ")
+      );
+      await kb.browserContext().close();
+    }
+
+    /* A double tap. The quiz moves on 220ms after an answer and the next
+       screen arrives under the same finger: the second tap used to answer a
+       question the shopper had never seen, and after the last question it
+       landed on the result and chose a size for them (red team 2026-12-11). */
+    console.log(`\n9. a double tap answers one question, ${PHONE.width}x${PHONE.height}`);
+    {
+      const page = await openShop(browser, base, PHONE);
+      await tap(page, "#shop-quiz-entry-link");
+      await page.waitForFunction(() => document.getElementById("apothecary-quiz-modal").open, {
+        timeout: 4000
+      });
+      await sleep(600);
+      const centre = (sel) =>
+        page.evaluate((selector) => {
+          const el = document.querySelector(selector);
+          if (!el) return null;
+          const r = el.getBoundingClientRect();
+          return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+        }, sel);
+      const doubleTap = async (sel, gapMs) => {
+        const at = await centre(sel);
+        if (!at) throw new Error("nothing to tap at " + sel);
+        await page.touchscreen.tap(at.x, at.y);
+        await sleep(gapMs);
+        await page.touchscreen.tap(at.x, at.y);
+      };
+      const steps = await page.evaluate(
+        () => document.querySelectorAll("#apothecary-quiz-modal .quiz-step").length
+      );
+      await doubleTap("#quiz-step-1 .quiz-option-card", 300);
+      await waitForStep(page, "quiz-step-2");
+      await sleep(500);
+      const q2 = await readQuiz(page);
+      check(
+        "the second tap of a double tap on question 1 does not answer question 2",
+        steps >= 2 && q2.step === "quiz-step-2" && q2.checked === null && q2.checkedAnywhere === 1,
+        JSON.stringify({ step: q2.step, checked: q2.checked, anywhere: q2.checkedAnywhere })
+      );
+      for (let n = 2; n < steps; n++) {
+        await tap(page, `#quiz-step-${n} .quiz-option-card`);
+        await waitForStep(page, "quiz-step-" + (n + 1));
+        await sleep(500);
+      }
+      /* The last question, third answer: the result's size choices arrive
+         where that card was. */
+      const lastCards = await page.evaluate(
+        (n) => document.querySelectorAll(`#quiz-step-${n} .quiz-option-card`).length,
+        steps
+      );
+      const lastSel = `#quiz-step-${steps} .quiz-option-card:nth-of-type(${Math.min(3, lastCards)})`;
+      const lastPoint = await centre(lastSel);
+      await doubleTap(lastSel, 300);
+      await waitForResult(page);
+      await sleep(600);
+      const result = await page.evaluate((pt) => {
+        const root = document.getElementById("quiz-results-container");
+        const under = pt ? document.elementFromPoint(pt.x, pt.y) : null;
+        const badge = document.querySelector(".cart-count");
+        return {
+          controls: root.querySelectorAll("input, button, a[href]").length,
+          picked: root.querySelectorAll("input:checked").length,
+          underTapInResult: !!under && root.contains(under),
+          cart: badge ? parseInt(badge.textContent.trim() || "0", 10) || 0 : 0
+        };
+      }, lastPoint);
+      check(
+        "the result has landed under the finger (so the second tap had something to hit)",
+        !!lastPoint && result.controls > 0 && result.underTapInResult,
+        JSON.stringify(result)
+      );
+      check(
+        "the second tap of a double tap on the last question picks nothing and adds nothing",
+        result.picked === 0 && result.cart === 0,
+        JSON.stringify(result)
+      );
+      await page.browserContext().close();
+    }
+  } finally {
+    if (browser) await browser.close();
+    await new Promise((resolve) => server.close(resolve));
+  }
+
+  console.log("\n================================================================");
+  console.log(`quiz-flow.browser.test.js: ${passed} passed, ${failed} failed`);
+  console.log("================================================================");
+  if (passed === 0) {
+    console.error("No assertions ran -- refusing to report a pass.");
+    process.exit(1);
+  }
+  if (failed > 0) {
+    console.error("\nFAILURES:");
+    errors.forEach((e) => console.error(e));
+    process.exit(1);
+  }
+}
+
+run().catch((err) => {
+  console.error("FATAL ERROR IN quiz-flow.browser.test.js:", err);
+  process.exit(1);
+});

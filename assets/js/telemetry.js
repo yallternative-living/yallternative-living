@@ -908,7 +908,25 @@
             sitekey: siteKey,
             appearance: "interaction-only",
             responseField: true,
-            responseFieldName: "cf-turnstile-response"
+            responseFieldName: "cf-turnstile-response",
+            /* A widget that errors or times out used to leave the submit
+               waiting out the full 6s in waitForTurnstileToken with a
+               disabled button, because only a failed SCRIPT load set the
+               flag it watches. Now the widget's own failure sets it too, so
+               the form sends at once and the Worker decides; a later
+               successful challenge clears it again. */
+            callback: function () {
+              targetForm._ylTurnstileFailed = false;
+            },
+            "error-callback": function () {
+              targetForm._ylTurnstileFailed = true;
+              targetForm._ylTurnstileFailedAt = Date.now();
+              return true;
+            },
+            "timeout-callback": function () {
+              targetForm._ylTurnstileFailed = true;
+              targetForm._ylTurnstileFailedAt = Date.now();
+            }
           };
           if (action) renderOpts.action = action;
           var widgetId = api.render(slot, renderOpts);
@@ -958,6 +976,7 @@
    * @param {number=} timeoutMs default 6000
    * @return {!Promise<string>}
    */
+  var TURNSTILE_RETRY_GRACE_MS = 2500;
   function waitForTurnstileToken(form, timeoutMs) {
     var now = getTurnstileToken(form);
     if (now || !mountTurnstileInto || !form) return Promise.resolve(now);
@@ -974,7 +993,16 @@
     return new Promise(function (resolve) {
       (function check() {
         var token = getTurnstileToken(form);
-        if (token || form._ylTurnstileFailed || Date.now() - started >= limit) {
+        /* A script that never loaded has no retry coming, so it ends the wait
+           at once. A widget that errored retries by itself: a submit in the
+           first moments after the error waits out that retry instead of
+           going to the Worker with no token and coming back "Bot check
+           failed". */
+        var failed =
+          form._ylTurnstileFailed &&
+          (typeof form._ylTurnstileFailedAt !== "number" ||
+            Date.now() - form._ylTurnstileFailedAt >= TURNSTILE_RETRY_GRACE_MS);
+        if (token || failed || Date.now() - started >= limit) {
           resolve(token);
           return;
         }

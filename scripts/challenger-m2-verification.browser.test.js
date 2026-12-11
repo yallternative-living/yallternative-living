@@ -534,8 +534,26 @@ async function runAdversarialSuite() {
 
       // 2.2 Date values & RFC 5545 exclusive end date
       const dates = mainJs.getCalendarDates(ev);
-      check(`ICS for "${ev.name}" has valid 8-digit DTSTART`, /DTSTART;VALUE=DATE:\d{8}/.test(ics));
-      check(`ICS for "${ev.name}" has valid 8-digit DTEND`, /DTEND;VALUE=DATE:\d{8}/.test(ics));
+      /* A one-day event with both hours in its label is a timed entry (UTC
+         stamps); anything else is all-day. Which one this event must be is
+         decided by getCalendarTimes, and both shapes are checked strictly. */
+      const times = mainJs.getCalendarTimes(ev);
+      if (times) {
+        check(
+          `ICS for "${ev.name}" has a timed UTC DTSTART`,
+          ics.includes(`DTSTART:${times.start}`) && /^\d{8}T\d{6}Z$/.test(times.start)
+        );
+        check(
+          `ICS for "${ev.name}" has a timed UTC DTEND after its start`,
+          ics.includes(`DTEND:${times.end}`) && times.end > times.start
+        );
+      } else {
+        check(
+          `ICS for "${ev.name}" has valid 8-digit DTSTART`,
+          /DTSTART;VALUE=DATE:\d{8}/.test(ics)
+        );
+        check(`ICS for "${ev.name}" has valid 8-digit DTEND`, /DTEND;VALUE=DATE:\d{8}/.test(ics));
+      }
       check(
         `ICS for "${ev.name}" DTEND is strictly greater than DTSTART (exclusive end date)`,
         parseInt(dates.end, 10) > parseInt(dates.start, 10)
@@ -558,10 +576,11 @@ async function runAdversarialSuite() {
       );
       // The dates value is URL-encoded like every other query value, so the
       // separator arrives as %2F; Google accepts either form.
+      const wantDates = times ? [times.start, times.end] : [dates.start, dates.end];
       check(
         `Google Calendar URL for "${ev.name}" contains valid dates param`,
-        gcalUrl.includes(`dates=${dates.start}/${dates.end}`) ||
-          gcalUrl.includes(`dates=${dates.start}%2F${dates.end}`)
+        gcalUrl.includes(`dates=${wantDates[0]}/${wantDates[1]}`) ||
+          gcalUrl.includes(`dates=${wantDates[0]}%2F${wantDates[1]}`)
       );
       check(
         `Google Calendar URL for "${ev.name}" encodes title and location`,

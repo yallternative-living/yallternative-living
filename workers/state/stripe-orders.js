@@ -26,10 +26,12 @@
  * WHAT COMES BACK
  * Only what the customer already knows or is entitled to: status, total, line
  * item names and quantities, the shipping CITY and STATE (enough to confirm the
- * right address without reprinting the street), and the three fulfilment keys
- * the merchant writes on the PaymentIntent. Never the street address, never the
- * phone, never customer or payment-method ids, never gift-card codes, never raw
- * metadata.
+ * right address without reprinting the street), the three fulfilment keys
+ * the merchant writes on the PaymentIntent, how the order reaches its buyer
+ * (a parcel, a market pick-up and which market, or an emailed digital order)
+ * and whether the charge has been refunded. Never the street address, never
+ * the phone, never customer or payment-method ids, never gift-card codes,
+ * never raw metadata.
  */
 
 const STRIPE_API_VERSION = "2026-06-24.dahlia";
@@ -84,6 +86,51 @@ function readShipping(session) {
   };
 }
 
+/**
+ * How the order reaches its buyer, by the same three tests the confirmation
+ * email applies (routes/stripe-webhook.js): a pick-up market recorded on the
+ * session; otherwise nothing collected for shipping and nothing charged for
+ * it (a digital order); otherwise a parcel. Keep them in step, or the status
+ * page, the confirmation page and the email will promise different things
+ * about one order.
+ *
+ * Needs nothing expanded, so routes/order-summary.js calls it on a bare
+ * session too.
+ *
+ * @param {object} session A Stripe Checkout Session.
+ * @returns {"pickup"|"digital"|"ship"}
+ */
+export function deliveryKindOf(session) {
+  const s = session || {};
+  const metadata = s.metadata || {};
+  if (String(metadata.pickup_market || "").trim()) return "pickup";
+  const shippingCents = Number((s.total_details || {}).amount_shipping || 0);
+  return !readShipping(s) && !(shippingCents > 0) ? "digital" : "ship";
+}
+
+/**
+ * "full", "partial" or "" from the PaymentIntent's latest charge. Without
+ * this the status page told a customer whose order had been refunded that it
+ * was "Paid, being packed".
+ */
+function readRefund(session) {
+  const intent = session.payment_intent;
+  const charge = intent && typeof intent === "object" ? intent.latest_charge : null;
+  if (!charge || typeof charge !== "object") return "";
+  if (charge.refunded === true) return "full";
+  return Number(charge.amount_refunded) > 0 ? "partial" : "";
+}
+
+/**
+ * True when the card issuer has opened a dispute on the latest charge. The
+ * status page used to promise such an order "ships in 1-3 business days".
+ */
+function readDisputed(session) {
+  const intent = session.payment_intent;
+  const charge = intent && typeof intent === "object" ? intent.latest_charge : null;
+  return Boolean(charge && typeof charge === "object" && charge.disputed === true);
+}
+
 function readFulfilment(session) {
   const intent = session.payment_intent;
   const metadata = (intent && typeof intent === "object" && intent.metadata) || {};
@@ -112,7 +159,8 @@ function readItems(session) {
  * @returns {Promise<object>} `{found: false, error: "not_found"}` for an unknown
  *   session OR an email mismatch (deliberately indistinguishable), or
  *   `{found: true, sessionId, status, paymentStatus, amountTotalCents, currency,
- *     placedAt, items, shipTo, fulfilment}`.
+ *     placedAt, items, shipTo, fulfilment, delivery, pickupMarket, refund,
+ *     disputed}`.
  */
 export async function lookupOrder(env, args) {
   const params = args || {};
@@ -126,7 +174,9 @@ export async function lookupOrder(env, args) {
 
   const url =
     `${STRIPE_API_BASE}/checkout/sessions/${encodeURIComponent(sessionId)}` +
-    "?expand[]=line_items&expand[]=payment_intent";
+    // The charge rides along for its refund state; expanding it expands the
+    // PaymentIntent it hangs off as well.
+    "?expand[]=line_items&expand[]=payment_intent.latest_charge";
   const res = await doFetch(url, {
     method: "GET",
     headers: { Authorization: `Bearer ${key}`, "Stripe-Version": STRIPE_API_VERSION }
@@ -155,6 +205,15 @@ export async function lookupOrder(env, args) {
     placedAt: Number(session.created) || null,
     items: readItems(session),
     shipTo: readShipping(session),
-    fulfilment: readFulfilment(session)
+    fulfilment: readFulfilment(session),
+    delivery: deliveryKindOf(session),
+    // The buyer's own choice, shown back to the buyer (the email check above
+    // has passed by this point).
+    pickupMarket:
+      deliveryKindOf(session) === "pickup"
+        ? trimText(String((session.metadata || {}).pickup_market).trim(), 160)
+        : null,
+    refund: readRefund(session),
+    disputed: readDisputed(session)
   };
 }

@@ -63,6 +63,8 @@ async function executeWorkerCheckout(body, mockStripe = {}) {
   let capturedSessionParams = null;
   let capturedCouponParams = null;
   let promoCodeRequests = 0;
+  /* Session ids this checkout asked Stripe to expire, in order. */
+  const expireRequests = [];
   if (!mockStripe.env) mockStripe.env = await makeAdversarialEnv(mockStripe.cards);
 
   const originalFetch = global.fetch;
@@ -112,12 +114,20 @@ async function executeWorkerCheckout(body, mockStripe = {}) {
         })
       };
     }
+    const expireMatch = /\/v1\/checkout\/sessions\/([^/?]+)\/expire/.exec(u);
+    if (expireMatch) {
+      /* Stripe expires an open session and refuses a paid one. A test that
+         says nothing gets the open-session answer, as before. */
+      expireRequests.push(decodeURIComponent(expireMatch[1]));
+      const ok = mockStripe.expireOk !== false;
+      return { ok, status: ok ? 200 : 400, json: async () => ({}) };
+    }
     if (u.includes("/v1/checkout/sessions")) {
       capturedSessionParams = new URLSearchParams(opts.body);
       return {
         ok: true,
         json: async () => ({
-          id: "cs_test_session_adv_123",
+          id: mockStripe.sessionId || "cs_test_session_adv_123",
           url: "https://checkout.stripe.com/c/test_session_adv"
         })
       };
@@ -142,7 +152,8 @@ async function executeWorkerCheckout(body, mockStripe = {}) {
       body: resJson,
       sessionParams: capturedSessionParams,
       couponParams: capturedCouponParams,
-      promoCodeRequests: promoCodeRequests
+      promoCodeRequests: promoCodeRequests,
+      expireRequests
     };
   } finally {
     global.fetch = originalFetch;
@@ -723,32 +734,69 @@ async function runMilestone1AdversarialSuite() {
   // 3.4.2: The double-spend the audit found (C-2). Two checkouts against one
   // card cannot both get the money -- the ledger serialises them and the loser
   // is refused rather than silently discounted.
+  //
+  // Since 2026-12-11 the SAME browser may take its own earlier hold back (a
+  // shopper who pressed Back from Stripe was otherwise told their own card
+  // was empty for half an hour). Two conditions, both pinned here: the caller
+  // must name the earlier session (the code alone is refused, so one holder
+  // of a code cannot end another's checkout), and Stripe must confirm that
+  // session expired before its hold is released. An expired session cannot
+  // be paid, so the ledger holds the money exactly once on every path.
   await runAsyncTest(
     "3.4.2: two concurrent checkouts on one card cannot both spend it",
     async () => {
-      const env = await makeAdversarialEnv({ "YALL-ONCE-ONCE-ONCE": 1000 });
-      const first = await executeWorkerCheckout(
-        {
-          items: [{ id: "lavender-soak", qty: 1, variant: "10 oz" }],
-          gift_card_code: "YALL-ONCE-ONCE-ONCE"
-        },
-        { env }
-      );
-      assert.strictEqual(first.status, 200, "the first checkout gets the balance");
-
-      const second = await executeWorkerCheckout(
-        {
-          items: [{ id: "lavender-soak", qty: 1, variant: "10 oz" }],
-          gift_card_code: "YALL-ONCE-ONCE-ONCE"
-        },
-        { env }
-      );
-      assert.strictEqual(second.status, 400, "the second is refused: nothing spendable is left");
-
+      const CODE = "YALL-ONCE-ONCE-ONCE";
+      const order = {
+        items: [{ id: "lavender-soak", qty: 1, variant: "10 oz" }],
+        gift_card_code: CODE
+      };
       const { giftCardLedger } = await import("../workers/state/gift-card-ledger.js");
-      const after = await giftCardLedger(env, "YALL-ONCE-ONCE-ONCE").getBalance();
+      const env = await makeAdversarialEnv({ [CODE]: 1000 });
+      const first = await executeWorkerCheckout(order, { env, sessionId: "cs_test_first" });
+      assert.strictEqual(first.status, 200, "the first checkout gets the balance");
+      assert.deepStrictEqual(first.expireRequests, [], "with nothing held, nothing is expired");
+
+      // Somebody else with the code: they cannot name the first session.
+      const stranger = await executeWorkerCheckout(order, { env, sessionId: "cs_test_stranger" });
+      assert.strictEqual(stranger.status, 400, "the code alone is refused");
+      assert.deepStrictEqual(stranger.expireRequests, [], "and ends nobody's checkout");
+
+      // The same browser, but the first session can still be paid (Stripe
+      // refuses to expire it).
+      const own = { ...order, priorSessions: ["cs_test_first"] };
+      const second = await executeWorkerCheckout(own, {
+        env,
+        sessionId: "cs_test_second",
+        expireOk: false
+      });
+      assert.strictEqual(second.status, 400, "the second is refused: nothing spendable is left");
+      assert.deepStrictEqual(
+        second.expireRequests,
+        ["cs_test_first"],
+        "it asked Stripe about the session holding the money, and no other"
+      );
+      let after = await giftCardLedger(env, CODE).getBalance();
       assert.strictEqual(after.pendingCents, 1000, "only one hold exists");
       assert.strictEqual(after.balanceCents, 0, "and the card was debited exactly once");
+      assert.deepStrictEqual(
+        await giftCardLedger(env, CODE).activeHolds(),
+        [{ sessionId: "cs_test_first", cents: 1000 }],
+        "the hold is still the first session's"
+      );
+
+      // Stripe confirms the first session is expired: it can never be paid.
+      const third = await executeWorkerCheckout(own, { env, sessionId: "cs_test_third" });
+      assert.strictEqual(third.status, 200, "a checkout that supersedes an UNPAYABLE one goes on");
+      assert.deepStrictEqual(third.expireRequests, ["cs_test_first"]);
+      assert.strictEqual(third.couponParams.get("amount_off"), "1000");
+      after = await giftCardLedger(env, CODE).getBalance();
+      assert.strictEqual(after.pendingCents, 1000, "the money is held once, not twice");
+      assert.strictEqual(after.balanceCents, 0, "and nothing was minted by the hand-over");
+      assert.deepStrictEqual(
+        await giftCardLedger(env, CODE).activeHolds(),
+        [{ sessionId: "cs_test_third", cents: 1000 }],
+        "the only hold left belongs to the session that can still be paid"
+      );
     }
   );
 

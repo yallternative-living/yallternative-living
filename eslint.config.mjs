@@ -43,6 +43,7 @@ export default [
     files: [
       "scripts/announcement-bar-crowding.browser.test.js",
       "scripts/cart-drawer-layout.browser.test.js",
+      "scripts/cart-entry-points.browser.test.js",
       "scripts/challenger-m2-verification.browser.test.js",
       "scripts/challenger-search-interaction.browser.test.js",
       "scripts/challenger1-translation-adversarial.browser.test.js",
@@ -52,11 +53,14 @@ export default [
       "scripts/medical-query-router.browser.test.js",
       "scripts/minified-build.browser.test.js",
       "scripts/per-size-stock.browser.test.js",
+      "scripts/pdp-buy-box.browser.test.js",
+      "scripts/quiz-flow.browser.test.js",
       "scripts/orders-page.browser.test.js",
       "scripts/promo-code-drawer.browser.test.js",
       "scripts/test-challenger-final-r3.browser.test.js",
       "scripts/test-challenger2-adversarial.browser.test.js",
       "scripts/text-layout.browser.test.js",
+      "scripts/thank-you-page.browser.test.js",
       "scripts/translation-privacy-flow.browser.test.js",
       "scripts/translator-lazy-locales.browser.test.js",
       "scripts/translator-script-order.browser.test.js"

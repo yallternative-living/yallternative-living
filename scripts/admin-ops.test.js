@@ -685,7 +685,7 @@ const printBtns = findAll(
 eq(printBtns.length, 1, "renderOrder renders one Print Receipt button");
 eq(printBtns[0].textContent, "Print Receipt", "Print Receipt button has expected label");
 assert(
-  (printBtns[0].getAttribute("aria-label") || "").includes("efgh12345678"),
+  (printBtns[0].getAttribute("aria-label") || "").includes("12345678"),
   "Print Receipt button aria-label names the short order ref"
 );
 
@@ -716,11 +716,11 @@ eq(helpLinks.length, 1, "renderOrder renders one Need help? link");
 eq(helpLinks[0].textContent, "Need help?", "Need help? link has expected label");
 eq(
   helpLinks[0].getAttribute("href"),
-  "/contact.html?order=efgh12345678",
+  "/contact.html?order=12345678",
   "Need help? link points to /contact.html?order=<shortOrderRef>"
 );
 assert(
-  (helpLinks[0].getAttribute("aria-label") || "").includes("efgh12345678"),
+  (helpLinks[0].getAttribute("aria-label") || "").includes("12345678"),
   "Need help? link aria-label names the order"
 );
 assert(
@@ -741,8 +741,8 @@ const specialHelp = findAll(
 )[0];
 eq(
   specialHelp.getAttribute("href"),
-  "/contact.html?order=a%26b%3Dc%20d",
-  "Need help? link safely URL-encodes special characters in order ref"
+  "/contact.html?order=TESTABCD",
+  "Need help? link carries only letters and digits from a hostile session id"
 );
 
 const noSessionCard = ordersApi.renderOrder({

@@ -1,0 +1,1553 @@
+/**
+ * @fileoverview Browser suite for the 2026-12 shop GRID audit: the product
+ * card and the shop's filter / sort / search controller, on the real
+ * shop.html and index.html driven through the shipped main.js and CSS.
+ *
+ *   1. Re-anchor. A filter, search or sort the SHOPPER applies from deep in
+ *      the grid brings the results to them (at least one card on screen, the
+ *      count just under the sticky bar). It does not move the page on first
+ *      load, when the grid's top is already on screen, or on Back.
+ *   2. Heart and Compare are where a pointer can reach them: the element at
+ *      each button's centre IS the button, and focusing one never scrolls
+ *      the photo inside its own frame. shop.html and the home page's
+ *      featured picks, phone and desktop.
+ *   3. Phone grid: two columns, the first row on the first screen, no
+ *      sideways scroll, the policy note under the grid, the intro clamped
+ *      with a way to read the rest.
+ *   4. The photo and the title both go to the product page; the photo is not
+ *      a second tab stop; the dots still change the photo.
+ *   5. Price: a card with a picker shows the selected option's price, the
+ *      option labels carry each option's price, the cart is charged the
+ *      number on the card, and a multi-buy deal is stated once.
+ *   6. Buyable first, coming soon last, under every sort.
+ *   7. One flag per photo, the one main.js's own priority picks.
+ *   8. Tap targets (44px) and tab stops per card.
+ *   9. No layout shift from the grid's first render.
+ *
+ * navigator.webdriver is forced false: main.js skips its reveal observer
+ * when it is true, and these checks are about what a shopper's browser does.
+ * Every subject is asserted present before anything is asserted about it.
+ * Screenshots go to $YL_SHOT_DIR when it is set.
+ *
+ * Run: node scripts/shop-grid-ux.browser.test.js
+ */
+
+/* global window, document, getComputedStyle, location, requestAnimationFrame */
+// (inside page.evaluate callbacks, which run in the browser)
+
+const fs = require("fs");
+const path = require("path");
+const puppeteer = require("puppeteer");
+const { createStaticServer, listenLoopback } = require("./serve.js");
+
+const ROOT = path.resolve(__dirname, "..");
+const SHOT_DIR = process.env.YL_SHOT_DIR || "";
+
+const PHONE = { name: "phone 390x844", width: 390, height: 844, isMobile: true, hasTouch: true };
+const SMALL_PHONE = {
+  name: "phone 375x667",
+  width: 375,
+  height: 667,
+  isMobile: true,
+  hasTouch: true
+};
+const DESKTOP = { name: "desktop 1280x800", width: 1280, height: 800 };
+
+let passed = 0;
+let failed = 0;
+const errors = [];
+function check(desc, ok, extra = "") {
+  if (ok) {
+    passed++;
+    console.log(`  ✓ ${desc}`);
+  } else {
+    failed++;
+    const msg = `  ✗ ${desc}${extra ? " -- " + extra : ""}`;
+    console.error(msg);
+    errors.push(msg);
+  }
+}
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+async function shot(page, name) {
+  if (!SHOT_DIR) return;
+  fs.mkdirSync(SHOT_DIR, { recursive: true });
+  await page.screenshot({ path: path.join(SHOT_DIR, name + ".png") });
+}
+
+async function openPage(browser, base, vp, pagePath, theme) {
+  /* A context of its own: no cart, no wishlist, no service worker and no
+     back/forward entry left over from the section before. */
+  const context = await browser.createBrowserContext();
+  const page = await context.newPage();
+  await page.setViewport({
+    width: vp.width,
+    height: vp.height,
+    deviceScaleFactor: 1,
+    isMobile: !!vp.isMobile,
+    hasTouch: !!vp.hasTouch
+  });
+  await page.evaluateOnNewDocument((wantTheme) => {
+    Object.defineProperty(Navigator.prototype, "webdriver", { get: () => false });
+    try {
+      if (wantTheme) localStorage.setItem("yl-theme", wantTheme);
+    } catch {
+      /* ignore */
+    }
+    window.__ylShifts = [];
+    try {
+      new PerformanceObserver((list) => {
+        list.getEntries().forEach((e) => {
+          if (e.hadRecentInput) return;
+          window.__ylShifts.push({
+            value: e.value,
+            inGrid: (e.sources || []).some(
+              (s) =>
+                s.node &&
+                s.node.nodeType === 1 &&
+                s.node.closest &&
+                !!s.node.closest("#shopGrid, #featuredGrid")
+            )
+          });
+        });
+      }).observe({ type: "layout-shift", buffered: true });
+    } catch {
+      window.__ylShifts = null;
+    }
+  }, theme || "");
+  await page.setRequestInterception(true);
+  page.on("request", (req) => {
+    const url = req.url();
+    if (url.startsWith(base + "/sw.js")) {
+      req.abort("blockedbyclient").catch(() => {});
+      return;
+    }
+    if (url.startsWith(base + "/api/")) {
+      req.respond({ status: 200, contentType: "application/json", body: "{}" }).catch(() => {});
+      return;
+    }
+    const local = url.startsWith(base) || url.startsWith("data:");
+    (local ? req.continue() : req.abort("blockedbyclient")).catch(() => {});
+  });
+  await page.goto(base + pagePath, { waitUntil: "networkidle2", timeout: 45000 });
+  const gridSel = pagePath.indexOf("index") !== -1 ? "#featuredGrid" : "#shopGrid";
+  await page.waitForFunction(
+    (sel) => document.querySelectorAll(sel + " > .card[data-id]").length > 0,
+    { timeout: 15000 },
+    gridSel
+  );
+  const spoofed = await page.evaluate(() => navigator.webdriver === false);
+  if (!spoofed)
+    throw new Error(
+      "navigator.webdriver spoof did not take: the suite would test a different code path"
+    );
+  await sleep(400);
+  return page;
+}
+
+/* Where the shopper's eyes are relative to the grid. */
+function readAnchorState(page) {
+  return page.evaluate(() => {
+    const grid = document.getElementById("shopGrid");
+    const header = document.querySelector(".site-header");
+    const controls = document.getElementById("shopControls");
+    const count = document.getElementById("shopCount");
+    if (!grid || !header || !controls || !count) return null;
+    const headerBottom = Math.max(0, Math.round(header.getBoundingClientRect().bottom));
+    const sticky = getComputedStyle(controls).position === "sticky";
+    const stack = headerBottom + (sticky ? Math.round(controls.getBoundingClientRect().height) : 0);
+    const cards = Array.from(grid.querySelectorAll(":scope > .card"));
+    const onScreen = cards.filter((c) => {
+      const r = c.getBoundingClientRect();
+      return r.height > 0 && r.bottom > stack && r.top < window.innerHeight;
+    });
+    return {
+      scrollY: Math.round(window.scrollY),
+      sticky: sticky,
+      stack: stack,
+      cards: cards.length,
+      onScreen: onScreen.length,
+      gridTop: Math.round(grid.getBoundingClientRect().top),
+      countTop: Math.round(count.getBoundingClientRect().top),
+      countText: count.textContent.trim()
+    };
+  });
+}
+
+function scrollDeepIntoGrid(page, px) {
+  return page.evaluate((deep) => {
+    const grid = document.getElementById("shopGrid");
+    window.scrollTo({
+      top: grid.getBoundingClientRect().top + window.scrollY + deep,
+      left: 0,
+      behavior: "instant"
+    });
+  }, px);
+}
+
+async function typeSearch(page, text) {
+  await page.focus("#shopSearch");
+  await page.keyboard.type(text, { delay: 15 });
+  await sleep(600); // 150ms debounce + render
+}
+
+async function clearSearch(page) {
+  await page.focus("#shopSearch");
+  await page.keyboard.down("Control");
+  await page.keyboard.press("KeyA");
+  await page.keyboard.up("Control");
+  await page.evaluate(() => {
+    const input = document.getElementById("shopSearch");
+    input.select();
+  });
+  await page.keyboard.press("Backspace");
+  await sleep(600);
+}
+
+/* Per-card hit test for one control. `probe` also samples 20px above and
+   below the centre: a 44px target answers at all three.
+
+   The order inside the loop is the point. The hit test comes FIRST and
+   brings the PHOTO to the middle of the screen, never the control itself:
+   scrollIntoView() or focus() on a control that sits below the photo inside
+   .card-media's overflow box scrolls that box and lifts the control into
+   view, which is exactly how the September-to-December bug passed every
+   check that looked for the button by asking the browser to show it. */
+function hitTest(page, gridSel, controlSel, probe) {
+  return page.evaluate(
+    async (grid, sel, wide) => {
+      const cards = Array.from(document.querySelectorAll(grid + " > .card[data-id]"));
+      const out = {
+        cards: cards.length,
+        present: 0,
+        visible: 0,
+        hit: 0,
+        minW: Infinity,
+        minH: Infinity,
+        focusable: 0,
+        mediaScrolled: 0,
+        misses: []
+      };
+      for (const card of cards) {
+        const el = card.querySelector(sel);
+        if (!el) continue;
+        out.present++;
+        const shown = el.offsetParent !== null && getComputedStyle(el).visibility !== "hidden";
+        const media = card.querySelector(".card-media");
+        if (!media) continue;
+        if (shown) {
+          out.visible++;
+          media.scrollIntoView({ block: "center", behavior: "instant" });
+          await new Promise((r) => requestAnimationFrame(() => r()));
+          const r = el.getBoundingClientRect();
+          out.minW = Math.min(out.minW, r.width);
+          out.minH = Math.min(out.minH, r.height);
+          const cx = r.left + r.width / 2;
+          const cy = r.top + r.height / 2;
+          const points = wide
+            ? [
+                [cx, cy],
+                [cx, cy - 20],
+                [cx, cy + 20]
+              ]
+            : [[cx, cy]];
+          const allHit = points.every((pt) => {
+            const top = document.elementFromPoint(pt[0], pt[1]);
+            return !!top && (top === el || el.contains(top));
+          });
+          if (allHit) out.hit++;
+          else out.misses.push(card.getAttribute("data-id"));
+        }
+        el.focus({ preventScroll: true });
+        if (document.activeElement === el) out.focusable++;
+        /* Focus WITHOUT preventScroll is what Tab does: the browser scrolls
+           whatever box clips the control, which used to be the photo. */
+        if (el.blur) el.blur();
+        el.focus();
+        if (media.scrollTop !== 0 || media.scrollLeft !== 0) out.mediaScrolled++;
+        if (el.blur) el.blur();
+      }
+      if (out.minW === Infinity) out.minW = 0;
+      if (out.minH === Infinity) out.minH = 0;
+      out.minW = Math.round(out.minW);
+      out.minH = Math.round(out.minH);
+      out.misses = out.misses.slice(0, 5);
+      return out;
+    },
+    gridSel,
+    controlSel,
+    !!probe
+  );
+}
+
+async function run() {
+  const server = await listenLoopback(createStaticServer(ROOT), 0);
+  const base = `http://127.0.0.1:${server.address().port}`;
+  let browser;
+  try {
+    browser = await puppeteer.launch({ headless: true, args: ["--no-sandbox"] });
+
+    /* ============================================================ 1 */
+    for (const vp of [PHONE, SMALL_PHONE]) {
+      console.log(`\n1. A filter applied from deep in the grid brings the results [${vp.name}]`);
+      const page = await openPage(browser, base, vp, "/shop.html");
+      const initial = await readAnchorState(page);
+      check("the shop grid, its sticky toolbar and its count are on the page", initial !== null);
+      if (!initial) {
+        await page.browserContext().close();
+        continue;
+      }
+      check(
+        "the catalogue rendered (more than ten cards)",
+        initial.cards > 10,
+        `cards=${initial.cards}`
+      );
+      check("the toolbar is sticky at this width", initial.sticky === true);
+      check(
+        "the first render does not move the page",
+        initial.scrollY === 0,
+        `scrollY=${initial.scrollY}`
+      );
+
+      await scrollDeepIntoGrid(page, 3000);
+      await sleep(300);
+      const deep = await readAnchorState(page);
+      check(
+        "the test scrolled deep into the grid (its top is above the sticky bar)",
+        deep.gridTop < deep.stack && deep.scrollY > 2000,
+        JSON.stringify(deep)
+      );
+
+      await typeSearch(page, "deodorant");
+      const searched = await readAnchorState(page);
+      await shot(page, `grid-reanchor-search-${vp.width}`);
+      check(
+        "the search narrowed the grid",
+        searched.cards >= 1 && searched.cards < initial.cards,
+        JSON.stringify(searched)
+      );
+      check(
+        "after searching from deep scroll at least one result is on screen",
+        searched.onScreen >= 1,
+        JSON.stringify(searched)
+      );
+      check(
+        "...and the result count sits just under the sticky bar",
+        searched.countTop >= searched.stack && searched.countTop <= searched.stack + 120,
+        `countTop=${searched.countTop} stack=${searched.stack}`
+      );
+
+      /* Sort from deep scroll, through the sheet (the phone's only way to
+         it): nothing moves while the sheet is open, the jump happens when it
+         closes. */
+      await clearSearch(page);
+      await scrollDeepIntoGrid(page, 2600);
+      await sleep(300);
+      const beforeSheet = await readAnchorState(page);
+      const sheetBtn = await page.$("#shopFilterOpenBtn");
+      check("the phone Filter button exists", sheetBtn !== null);
+      if (sheetBtn) {
+        await sheetBtn.click();
+        await sleep(400);
+        const pill = await page.evaluate(() => {
+          const pills = Array.from(document.querySelectorAll("#filterRow .filter-pill"));
+          const target = pills.find((p) => p.getAttribute("data-filter") === "salves");
+          if (!target) return null;
+          target.click();
+          return target.textContent.trim();
+        });
+        check("the sheet holds a Salves category pill", pill !== null);
+        await sleep(400);
+        const apply = await page.evaluate(() => {
+          const btn = document.getElementById("shopSheetApplyBtn");
+          const count = document.getElementById("shopSheetApplyCount");
+          if (!btn || !count) return null;
+          const r = btn.getBoundingClientRect();
+          return {
+            text: btn.textContent.replace(/\s+/g, " ").trim(),
+            count: count.textContent.trim(),
+            cards: document.querySelectorAll("#shopGrid > .card").length,
+            h: Math.round(r.height),
+            visible: btn.offsetParent !== null
+          };
+        });
+        check("the sheet's Apply button and its count exist", apply !== null);
+        if (apply) {
+          const m = /^\((\d+) results?\)$/.exec(apply.count);
+          check(
+            "Apply says how many results it will show",
+            !!m && Number(m[1]) === apply.cards && apply.cards > 0,
+            JSON.stringify(apply)
+          );
+          check(
+            "...after the owner's own button word, which is still there",
+            /^\S.* \(\d+ results?\)$/.test(apply.text),
+            apply.text
+          );
+          check("Apply is a 44px target", apply.visible && apply.h >= 44, `h=${apply.h}`);
+        }
+        await shot(page, `grid-sheet-apply-${vp.width}`);
+        await page.click("#shopSheetApplyBtn");
+        await sleep(600);
+        const afterSheet = await readAnchorState(page);
+        await shot(page, `grid-reanchor-sheet-${vp.width}`);
+        check(
+          "after filtering in the sheet from deep scroll at least one result is on screen",
+          afterSheet.onScreen >= 1 && afterSheet.cards >= 1 && afterSheet.cards < beforeSheet.cards,
+          JSON.stringify(afterSheet)
+        );
+        check(
+          "...with the count under the sticky bar, not under the header",
+          afterSheet.countTop >= afterSheet.stack && afterSheet.countTop <= afterSheet.stack + 120,
+          `countTop=${afterSheet.countTop} stack=${afterSheet.stack}`
+        );
+        const chips = await page.evaluate(() =>
+          Array.from(document.querySelectorAll("#shopActiveFilters button"))
+            .filter((b) => b.offsetParent !== null)
+            .map((b) => Math.round(b.getBoundingClientRect().height))
+        );
+        check("the active-filter chips are showing", chips.length >= 1, `chips=${chips.length}`);
+        check(
+          "every active-filter chip is a 44px target",
+          chips.length >= 1 && chips.every((h) => h >= 44),
+          JSON.stringify(chips)
+        );
+      }
+
+      /* Already looking at the top of the grid: a filter must not move it. */
+      await page.evaluate(() => {
+        const clear = document.getElementById("shopClearFiltersBtn");
+        if (clear && clear.offsetParent !== null) clear.click();
+      });
+      await sleep(400);
+      await page.evaluate(() => window.scrollTo({ top: 0, left: 0, behavior: "instant" }));
+      await sleep(200);
+      const atTop = await readAnchorState(page);
+      check(
+        "back at the top with every card showing",
+        atTop.scrollY === 0 && atTop.cards === initial.cards && atTop.gridTop >= atTop.stack,
+        JSON.stringify(atTop)
+      );
+      await typeSearch(page, "salve");
+      const topFiltered = await readAnchorState(page);
+      check(
+        "a search made with the grid's top on screen does not scroll the page",
+        topFiltered.scrollY === 0 && topFiltered.cards < initial.cards && topFiltered.cards >= 1,
+        JSON.stringify(topFiltered)
+      );
+
+      /* The empty state's one control. */
+      await clearSearch(page);
+      await typeSearch(page, "zzzzqqqq");
+      const reset = await page.evaluate(() => {
+        const btn = document.getElementById("resetFiltersBtn");
+        if (!btn) return null;
+        const r = btn.getBoundingClientRect();
+        return { w: Math.round(r.width), h: Math.round(r.height) };
+      });
+      check("a search with no results offers Reset Filters & Search", reset !== null);
+      if (reset) {
+        check(
+          "Reset Filters & Search is a 44px target",
+          reset.h >= 44 && reset.w >= 44,
+          JSON.stringify(reset)
+        );
+        await page.click("#resetFiltersBtn");
+        await sleep(500);
+      }
+
+      /* Back: the browser's own scroll restoration is exact and stays so. */
+      /* A title well down the grid, brought to the middle of the screen so
+         the click lands on it and not on the sticky bar. */
+      const link = await page.evaluateHandle(() => {
+        const links = Array.from(document.querySelectorAll("#shopGrid .card-title-link"));
+        const a = links[Math.min(12, links.length - 1)] || null;
+        if (a) a.scrollIntoView({ block: "center", behavior: "instant" });
+        return a;
+      });
+      await sleep(400);
+      const beforeNav = await page.evaluate(() => Math.round(window.scrollY));
+      const linkEl = link.asElement();
+      check("a product title link is on screen to follow", linkEl !== null);
+      if (linkEl) {
+        await Promise.all([page.waitForNavigation({ waitUntil: "load" }), linkEl.click()]);
+        check(
+          "the title link opened a product page",
+          /\/products\/[a-z0-9-]+\.html$/.test(new URL(page.url()).pathname),
+          page.url()
+        );
+        await Promise.all([
+          page.waitForNavigation({ waitUntil: "load" }).catch(() => {}),
+          page.goBack()
+        ]);
+        await page
+          .waitForFunction(() => document.querySelectorAll("#shopGrid > .card").length > 10, {
+            timeout: 10000
+          })
+          .catch(() => {});
+        await sleep(900);
+        const afterBack = await page.evaluate(() => Math.round(window.scrollY));
+        check(
+          "Back returns to the scroll position the shopper left (no re-anchor on restore)",
+          beforeNav > 2000 && Math.abs(afterBack - beforeNav) <= 4,
+          `before=${beforeNav} after=${afterBack}`
+        );
+      }
+      await page.browserContext().close();
+    }
+
+    {
+      console.log(`\n1b. Desktop: the grid's top is on screen, so a filter moves nothing`);
+      const page = await openPage(browser, base, DESKTOP, "/shop.html");
+      const before = await readAnchorState(page);
+      check("the shop grid and toolbar are on the page", before !== null && before.cards > 10);
+      const clicked = await page.evaluate(() => {
+        const pill = document.querySelector('#filterRow .filter-pill[data-filter="salves"]');
+        if (!pill || pill.offsetParent === null) return false;
+        pill.scrollIntoView({ block: "center", behavior: "instant" });
+        return true;
+      });
+      check("the Salves pill is visible in the desktop toolbar", clicked);
+      if (clicked) {
+        await sleep(200);
+        const y0 = await page.evaluate(() => Math.round(window.scrollY));
+        await page.click('#filterRow .filter-pill[data-filter="salves"]');
+        await sleep(500);
+        const after = await readAnchorState(page);
+        check(
+          "the filter applied and the page stayed where it was",
+          after.cards >= 1 && after.cards < before.cards && after.scrollY === y0,
+          `y0=${y0} ${JSON.stringify(after)}`
+        );
+      }
+      await page.browserContext().close();
+    }
+
+    /* ============================================================ 2 */
+    for (const target of [
+      { vp: DESKTOP, path: "/shop.html", grid: "#shopGrid", theme: "dark" },
+      { vp: DESKTOP, path: "/shop.html", grid: "#shopGrid", theme: "light" },
+      { vp: PHONE, path: "/shop.html", grid: "#shopGrid", theme: "dark" },
+      { vp: DESKTOP, path: "/index.html", grid: "#featuredGrid", theme: "dark" },
+      { vp: PHONE, path: "/index.html", grid: "#featuredGrid", theme: "light" }
+    ]) {
+      const phone = !!target.vp.isMobile;
+      console.log(
+        `\n2. Heart and Compare can be reached [${target.path} ${target.vp.name} ${target.theme}]`
+      );
+      const page = await openPage(browser, base, target.vp, target.path, target.theme);
+      const heart = await hitTest(page, target.grid, ".card-media > .wish-btn", true);
+      check("the grid has product cards", heart.cards > 0, `cards=${heart.cards}`);
+      check(
+        "every card has a heart on its photo",
+        heart.cards > 0 && heart.present === heart.cards && heart.visible === heart.cards,
+        JSON.stringify(heart)
+      );
+      check(
+        "the element at every heart's centre, and 20px above and below it, is the heart",
+        heart.visible > 0 && heart.hit === heart.visible,
+        JSON.stringify(heart)
+      );
+      check(
+        "every heart is a 44x44 control",
+        heart.visible > 0 && heart.minW >= 44 && heart.minH >= 44,
+        `${heart.minW}x${heart.minH}`
+      );
+      check(
+        "focusing a heart never scrolls the photo inside its frame",
+        heart.present > 0 && heart.mediaScrolled === 0,
+        `scrolled=${heart.mediaScrolled}`
+      );
+      const corner = await page.evaluate((grid) => {
+        const card = document.querySelector(grid + " > .card[data-id]");
+        const btn = card.querySelector(".wish-btn");
+        const media = card.querySelector(".card-media");
+        media.scrollIntoView({ block: "center", behavior: "instant" });
+        const b = btn.getBoundingClientRect();
+        const m = media.getBoundingClientRect();
+        return {
+          fromTop: Math.round(b.top - m.top),
+          fromRight: Math.round(m.right - b.right),
+          opacity: getComputedStyle(btn).opacity
+        };
+      }, target.grid);
+      check(
+        "the heart sits in the photo's top-right corner and is opaque",
+        corner.fromTop >= 0 &&
+          corner.fromTop <= 16 &&
+          corner.fromRight >= 0 &&
+          corner.fromRight <= 16 &&
+          corner.opacity === "1",
+        JSON.stringify(corner)
+      );
+
+      const compare = await hitTest(page, target.grid, ".card-compare-btn", true);
+      check(
+        "cards carry a Compare button in the markup",
+        compare.present > 0,
+        JSON.stringify(compare)
+      );
+      if (phone) {
+        check(
+          "on a phone's two-column card Compare is not shown",
+          compare.present > 0 && compare.visible === 0,
+          JSON.stringify(compare)
+        );
+        check(
+          "...and is out of the tab order with it (it cannot take focus)",
+          compare.present > 0 && compare.focusable === 0,
+          JSON.stringify(compare)
+        );
+      } else {
+        check(
+          "every Compare button is visible",
+          compare.visible === compare.present,
+          JSON.stringify(compare)
+        );
+        check(
+          "the element at every Compare button's centre, and 20px above and below it, is the button",
+          compare.visible > 0 && compare.hit === compare.visible,
+          JSON.stringify(compare)
+        );
+        check(
+          "focusing Compare never scrolls the photo inside its frame",
+          compare.mediaScrolled === 0,
+          `scrolled=${compare.mediaScrolled}`
+        );
+        const outside = await page.evaluate(
+          (grid) =>
+            Array.from(document.querySelectorAll(grid + " .card-compare-btn")).filter((b) =>
+              b.closest(".card-media")
+            ).length,
+          target.grid
+        );
+        check("Compare lives in the card body, not on the photo", outside === 0, `n=${outside}`);
+      }
+      await shot(
+        page,
+        `grid-controls-${target.path.replace(/\W/g, "")}-${target.vp.width}-${target.theme}`
+      );
+      await page.browserContext().close();
+    }
+
+    /* ============================================================ 3 */
+    for (const target of [
+      { vp: PHONE, path: "/shop.html", grid: "#shopGrid" },
+      { vp: SMALL_PHONE, path: "/shop.html", grid: "#shopGrid" },
+      { vp: SMALL_PHONE, path: "/index.html", grid: "#featuredGrid" }
+    ]) {
+      console.log(`\n3. Two compact columns on a phone [${target.path} ${target.vp.name}]`);
+      const page = await openPage(browser, base, target.vp, target.path);
+      const layout = await page.evaluate((grid) => {
+        const g = document.querySelector(grid);
+        const cards = Array.from(g.querySelectorAll(":scope > .card[data-id]"));
+        if (cards.length < 2) return null;
+        const a = cards[0].getBoundingClientRect();
+        const b = cards[1].getBoundingClientRect();
+        const shown = (el) => !!el && el.offsetParent !== null;
+        const heights = cards.map((c) => Math.round(c.getBoundingClientRect().height));
+        return {
+          cards: cards.length,
+          sameRow: Math.abs(a.top - b.top) < 2,
+          sideBySide: b.left >= a.right - 1,
+          firstTop: Math.round(a.top + window.scrollY),
+          firstPhotoBottom: Math.round(
+            cards[0].querySelector(".card-media").getBoundingClientRect().bottom + window.scrollY
+          ),
+          viewport: window.innerHeight,
+          hscroll: document.documentElement.scrollWidth > window.innerWidth,
+          maxCardH: Math.max.apply(null, heights),
+          blurbs: cards.filter((c) => c.querySelector(".card-blurb")).length,
+          blurbsShown: cards.filter((c) => shown(c.querySelector(".card-blurb"))).length,
+          accordionsShown: cards.filter((c) => shown(c.querySelector(".card-ingredients"))).length,
+          names: cards.filter((c) => shown(c.querySelector(".card-title-link"))).length,
+          prices: cards.filter((c) => shown(c.querySelector(".price"))).length,
+          actions: cards.filter((c) =>
+            Array.from(c.querySelectorAll(".card-foot-row .btn")).some(shown)
+          ).length,
+          overflowing: cards.filter((c) => c.scrollWidth > c.clientWidth + 1).length,
+          tagRows: cards.filter(
+            (c) => Array.from(c.querySelectorAll(".tag-pill")).filter(shown).length > 1
+          ).length
+        };
+      }, target.grid);
+      check("the grid has at least two cards", layout !== null);
+      if (layout) {
+        check(
+          "the first two cards share a row",
+          layout.sameRow && layout.sideBySide,
+          JSON.stringify(layout)
+        );
+        if (target.path === "/shop.html") {
+          check(
+            "the first row's photos are on the first screen",
+            layout.firstTop < layout.viewport && layout.firstPhotoBottom <= layout.viewport,
+            `top=${layout.firstTop} photoBottom=${layout.firstPhotoBottom} viewport=${layout.viewport}`
+          );
+        }
+        check("the page does not scroll sideways", layout.hscroll === false);
+        check(
+          "no card's content is wider than the card",
+          layout.overflowing === 0,
+          `n=${layout.overflowing}`
+        );
+        check(
+          "every card shows a name, a price and an action",
+          layout.names === layout.cards &&
+            layout.prices === layout.cards &&
+            layout.actions === layout.cards,
+          JSON.stringify(layout)
+        );
+        check(
+          "the description is in the markup and not shown on the compact card",
+          layout.blurbs === layout.cards && layout.blurbsShown === 0,
+          `blurbs=${layout.blurbs} shown=${layout.blurbsShown}`
+        );
+        check(
+          "the ingredients accordion is not shown on the compact card",
+          layout.accordionsShown === 0,
+          `n=${layout.accordionsShown}`
+        );
+        check("a compact card shows at most one tag", layout.tagRows === 0, `n=${layout.tagRows}`);
+        check(
+          "no card is taller than a phone screen",
+          layout.maxCardH <= target.vp.height,
+          `max=${layout.maxCardH}`
+        );
+      }
+      if (target.path === "/shop.html") {
+        const page2 = await page.evaluate(() => {
+          const note = document.querySelector(".shop-policy-note");
+          const grid = document.getElementById("shopGrid");
+          const lede = document.getElementById("shopLede");
+          const more = document.getElementById("shopLedeMoreBtn");
+          if (!note || !grid || !lede || !more) return null;
+          const m = more.getBoundingClientRect();
+          return {
+            noteBelowGrid:
+              note.getBoundingClientRect().top >= grid.getBoundingClientRect().bottom - 1,
+            noteShown: note.offsetParent !== null && note.textContent.trim().length > 40,
+            ledeH: Math.round(lede.getBoundingClientRect().height),
+            ledeFull: lede.scrollHeight,
+            ledeText: lede.textContent.trim().length,
+            moreShown: more.offsetParent !== null,
+            moreH: Math.round(m.height),
+            moreW: Math.round(m.width)
+          };
+        });
+        check("the policy note, the intro and its More button exist", page2 !== null);
+        if (page2) {
+          check(
+            "the policy note is under the grid, and still on the page",
+            page2.noteBelowGrid && page2.noteShown,
+            JSON.stringify(page2)
+          );
+          check(
+            "the intro is clamped (shorter than its full text) with all of its copy in the page",
+            page2.ledeH < page2.ledeFull && page2.ledeText > 80,
+            JSON.stringify(page2)
+          );
+          check(
+            "More is shown and is a 44px target",
+            page2.moreShown && page2.moreH >= 44 && page2.moreW >= 44,
+            JSON.stringify(page2)
+          );
+          await page.click("#shopLedeMoreBtn");
+          await sleep(250);
+          const open = await page.evaluate(() => {
+            const lede = document.getElementById("shopLede");
+            const more = document.getElementById("shopLedeMoreBtn");
+            return {
+              h: Math.round(lede.getBoundingClientRect().height),
+              full: lede.scrollHeight,
+              moreShown: more.offsetParent !== null,
+              focus: document.activeElement === lede
+            };
+          });
+          check(
+            "More opens the whole intro, retires itself and hands focus to the text",
+            open.h >= open.full - 1 && !open.moreShown && open.focus,
+            JSON.stringify(open)
+          );
+        }
+      }
+      await shot(page, `grid-phone-${target.path.replace(/\W/g, "")}-${target.vp.width}`);
+      await page.browserContext().close();
+    }
+
+    /* ============================================================ 4, 5 */
+    for (const vp of [PHONE, DESKTOP]) {
+      console.log(`\n4. Photo and title go to the product page [${vp.name}]`);
+      const page = await openPage(browser, base, vp, "/shop.html");
+      const links = await page.evaluate(() => {
+        const cards = Array.from(document.querySelectorAll("#shopGrid > .card[data-id]"));
+        let photoOk = 0;
+        let titleOk = 0;
+        let photoTabbable = 0;
+        let buttonsInLinks = 0;
+        cards.forEach((c) => {
+          const id = c.getAttribute("data-id");
+          const want = "products/" + id + ".html";
+          const photo = c.querySelector(".card-media .card-media-link");
+          const title = c.querySelector(".card-title-link");
+          if (photo && photo.getAttribute("href") === want && photo.querySelector("img")) photoOk++;
+          if (title && title.getAttribute("href") === want && title.textContent.trim()) titleOk++;
+          if (photo && photo.tabIndex >= 0) photoTabbable++;
+          buttonsInLinks += c.querySelectorAll("a button, a select").length;
+        });
+        return { cards: cards.length, photoOk, titleOk, photoTabbable, buttonsInLinks };
+      });
+      check("the grid has product cards", links.cards > 10, `cards=${links.cards}`);
+      check(
+        "every card's photo is a link to its product page",
+        links.photoOk === links.cards,
+        JSON.stringify(links)
+      );
+      check(
+        "every card's title is a link to the same page, named by the product",
+        links.titleOk === links.cards,
+        JSON.stringify(links)
+      );
+      check(
+        "the photo link is not a second tab stop",
+        links.photoTabbable === 0,
+        `n=${links.photoTabbable}`
+      );
+      check(
+        "no button or select is nested inside a link",
+        links.buttonsInLinks === 0,
+        `n=${links.buttonsInLinks}`
+      );
+
+      /* The title's tap target: 44px tall around one 18px line. */
+      const title = await page.evaluate(async () => {
+        const cards = Array.from(document.querySelectorAll("#shopGrid > .card[data-id]"));
+        let tested = 0;
+        let ok = 0;
+        const misses = [];
+        for (const c of cards) {
+          const a = c.querySelector(".card-title-link");
+          if (!a) continue;
+          tested++;
+          a.scrollIntoView({ block: "center", behavior: "instant" });
+          await new Promise((r) => requestAnimationFrame(() => r()));
+          const r = a.getBoundingClientRect();
+          const x = r.left + Math.min(40, r.width / 2);
+          const cy = r.top + r.height / 2;
+          const hits = [cy - 21, cy, cy + 21].every((y) => {
+            const top = document.elementFromPoint(x, y);
+            return !!top && (top === a || a.contains(top));
+          });
+          if (hits) ok++;
+          else misses.push(c.getAttribute("data-id"));
+        }
+        return { tested, ok, misses: misses.slice(0, 5) };
+      });
+      check(
+        "every title link answers across a 44px-tall band",
+        title.tested > 10 && title.ok === title.tested,
+        JSON.stringify(title)
+      );
+
+      /* Dots: one tab stop, they change the photo, they do not navigate. */
+      const dots = await page.evaluate(async () => {
+        const card = Array.from(document.querySelectorAll("#shopGrid > .card[data-id]")).find(
+          (c) => c.querySelectorAll(".card-gallery-dot").length >= 2
+        );
+        if (!card) return null;
+        card.scrollIntoView({ block: "center", behavior: "instant" });
+        await new Promise((r) => requestAnimationFrame(() => r()));
+        const all = Array.from(card.querySelectorAll(".card-gallery-dot"));
+        const shown = all.filter((d) => d.offsetParent !== null);
+        const r = shown[1].getBoundingClientRect();
+        const top = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+        const sizes = shown.map((d) => {
+          const b = d.getBoundingClientRect();
+          return Math.min(b.width, b.height);
+        });
+        const stripW = card.querySelector(".card-gallery-dots").scrollWidth;
+        const mediaW = card.querySelector(".card-media").clientWidth;
+        shown[1].click();
+        await new Promise((res) => setTimeout(res, 350));
+        const slides = Array.from(card.querySelectorAll(".card-gallery-slide"));
+        return {
+          id: card.getAttribute("data-id"),
+          total: all.length,
+          shown: shown.length,
+          minSize: Math.round(Math.min.apply(null, sizes)),
+          fits: stripW <= mediaW,
+          hit: top === shown[1],
+          active: slides.findIndex((s) => s.classList.contains("active")),
+          tabStops: all.filter((d) => d.tabIndex === 0).length,
+          pressed: all.filter((d) => d.getAttribute("aria-pressed") === "true").length,
+          path: location.pathname
+        };
+      });
+      check("a card with at least two photos exists", dots !== null);
+      if (dots) {
+        check(
+          "every visible photo dot is a 44px target and the strip fits the photo",
+          dots.shown >= 2 && dots.minSize >= 44 && dots.fits,
+          JSON.stringify(dots)
+        );
+        check("the element at a dot's centre is the dot", dots.hit, JSON.stringify(dots));
+        check(
+          "clicking the second dot shows the second photo and stays on the shop",
+          dots.active === 1 && dots.path.endsWith("/shop.html"),
+          JSON.stringify(dots)
+        );
+        check(
+          "the dots are one tab stop with one pressed",
+          dots.tabStops === 1 && dots.pressed === 1,
+          JSON.stringify(dots)
+        );
+        await page.focus(`.card[data-id="${dots.id}"] .card-gallery-dot[tabindex="0"]`);
+        await page.keyboard.press("ArrowLeft");
+        await sleep(300);
+        const arrow = await page.evaluate((id) => {
+          const card = document.querySelector(`.card[data-id="${id}"]`);
+          const all = Array.from(card.querySelectorAll(".card-gallery-dot"));
+          const slides = Array.from(card.querySelectorAll(".card-gallery-slide"));
+          return {
+            active: slides.findIndex((s) => s.classList.contains("active")),
+            focusIdx: all.indexOf(document.activeElement),
+            tabStops: all.filter((d) => d.tabIndex === 0).length,
+            mediaScroll: card.querySelector(".card-media").scrollTop
+          };
+        }, dots.id);
+        check(
+          "Left arrow on the dots goes back to the first photo and keeps focus on the strip",
+          arrow.active === 0 && arrow.focusIdx === 0 && arrow.tabStops === 1,
+          JSON.stringify(arrow)
+        );
+        check("...without scrolling the photo in its frame", arrow.mediaScroll === 0);
+      }
+
+      /* ---------------------------------------------------------- 5 */
+      console.log(`\n5. The price on the card is the price charged [${vp.name}]`);
+      const prices = await page.evaluate(() => {
+        const money = (t) => {
+          const m = /\$(\d+(?:\.\d+)?)/.exec(t);
+          return m ? Number(m[1]) : null;
+        };
+        const cards = Array.from(document.querySelectorAll("#shopGrid > .card[data-id]"));
+        const out = {
+          withPicker: 0,
+          agree: 0,
+          from: [],
+          mismatch: [],
+          pricedLabels: 0,
+          labelMismatch: [],
+          volumeCards: 0,
+          volumeOnce: 0,
+          volumeBadges: document.querySelectorAll("#shopGrid .volume-badge").length,
+          pickerOnUnbuyable: 0
+        };
+        cards.forEach((c) => {
+          const id = c.getAttribute("data-id");
+          const sel = c.querySelector(".variant-select");
+          const price = c.querySelector(".card-foot .price");
+          const mentions = (c.textContent.match(/\d\+ for \$/g) || []).length;
+          if (mentions > 0) {
+            out.volumeCards++;
+            if (mentions === 1) out.volumeOnce++;
+          }
+          if (!sel) return;
+          if (!c.querySelector(".yl-add-item")) out.pickerOnUnbuyable++;
+          out.withPicker++;
+          if (!price) {
+            out.mismatch.push(id + ": no price");
+            return;
+          }
+          const base = Number(sel.getAttribute("data-base-price"));
+          const opt = sel.options[sel.selectedIndex];
+          const charged = base + (Number(opt.getAttribute("data-delta")) || 0);
+          const shown = money(price.textContent);
+          if (/from/i.test(price.textContent)) out.from.push(id);
+          if (shown !== null && Math.abs(shown - charged) < 0.005) out.agree++;
+          else
+            out.mismatch.push(id + ": shows " + price.textContent.trim() + ", charges " + charged);
+          const deltas = Array.from(sel.options).map(
+            (o) => Number(o.getAttribute("data-delta")) || 0
+          );
+          const differ = deltas.some((d) => d !== 0);
+          Array.from(sel.options).forEach((o, i) => {
+            if (o.disabled) return;
+            const labelPrice = money(o.textContent);
+            if (differ) {
+              out.pricedLabels++;
+              if (labelPrice === null || Math.abs(labelPrice - (base + deltas[i])) > 0.005) {
+                out.labelMismatch.push(id + ": " + o.textContent);
+              }
+            } else if (labelPrice !== null && !/\$/.test(o.value)) {
+              out.labelMismatch.push(
+                id + ": priced though all options cost the same: " + o.textContent
+              );
+            }
+          });
+        });
+        return out;
+      });
+      check("cards with an option picker exist", prices.withPicker > 3, `n=${prices.withPicker}`);
+      check(
+        "every card with a picker shows the selected option's price",
+        prices.agree === prices.withPicker && prices.mismatch.length === 0,
+        prices.mismatch.join("; ")
+      );
+      check('no card with a picker says "From"', prices.from.length === 0, prices.from.join(", "));
+      check(
+        "options that differ in price each carry their own price in the label",
+        prices.pricedLabels >= 2 && prices.labelMismatch.length === 0,
+        `priced=${prices.pricedLabels} ${prices.labelMismatch.join("; ")}`
+      );
+      check(
+        "a card that cannot be bought has no picker",
+        prices.pickerOnUnbuyable === 0,
+        `n=${prices.pickerOnUnbuyable}`
+      );
+      check(
+        "a multi-buy deal is stated once per card, with no second badge",
+        prices.volumeCards > 0 &&
+          prices.volumeOnce === prices.volumeCards &&
+          prices.volumeBadges === 0,
+        JSON.stringify({
+          cards: prices.volumeCards,
+          once: prices.volumeOnce,
+          badges: prices.volumeBadges
+        })
+      );
+
+      /* A product whose options differ in price, through to the cart. */
+      const priced = await page.evaluate(() => {
+        const card = Array.from(document.querySelectorAll("#shopGrid > .card[data-id]")).find(
+          (c) => {
+            const sel = c.querySelector(".variant-select");
+            return (
+              sel &&
+              c.querySelector(".yl-add-item") &&
+              Array.from(sel.options).filter(
+                (o) => !o.disabled && Number(o.getAttribute("data-delta"))
+              ).length > 0
+            );
+          }
+        );
+        if (!card) return null;
+        const sel = card.querySelector(".variant-select");
+        const other = Array.from(sel.options).find(
+          (o) => !o.disabled && Number(o.getAttribute("data-delta"))
+        );
+        return {
+          id: card.getAttribute("data-id"),
+          value: other.value,
+          expect:
+            Number(sel.getAttribute("data-base-price")) + Number(other.getAttribute("data-delta"))
+        };
+      });
+      check("a product whose options differ in price is on sale", priced !== null);
+      if (priced) {
+        const cardSel = `#shopGrid > .card[data-id="${priced.id}"]`;
+        await page.evaluate(
+          (s) => document.querySelector(s).scrollIntoView({ block: "center", behavior: "instant" }),
+          cardSel
+        );
+        await page.select(cardSel + " .variant-select", priced.value);
+        await sleep(300);
+        const shown = await page.evaluate((s) => {
+          const m = /\$(\d+(?:\.\d+)?)/.exec(
+            document.querySelector(s + " .card-foot .price").textContent
+          );
+          return m ? Number(m[1]) : null;
+        }, cardSel);
+        check(
+          `picking "${priced.value}" on ${priced.id} changes the card's price to that option's`,
+          shown !== null && Math.abs(shown - priced.expect) < 0.005,
+          `shown=${shown} expected=${priced.expect}`
+        );
+        await page.waitForFunction(
+          () => window.YLCart && typeof window.YLCart.items === "function",
+          {
+            timeout: 10000
+          }
+        );
+        await page.evaluate((s) => document.querySelector(s + " .yl-add-item").click(), cardSel);
+        await page
+          .waitForFunction(() => window.YLCart.items().length === 1, { timeout: 5000 })
+          .catch(() => {});
+        const line = await page.evaluate(() => {
+          const items = window.YLCart.items();
+          /* A cart line is its base price plus the chosen option's delta
+             (cart.js unitPrice). */
+          return items.length
+            ? {
+                price: Number(items[0].price) + (Number(items[0].variantDelta) || 0),
+                n: items.length
+              }
+            : null;
+        });
+        check("Add to Cart put one line in the cart", line !== null && line.n === 1);
+        if (line) {
+          check(
+            "the cart line costs what the card said",
+            Math.abs(line.price - shown) < 0.005,
+            `cart=${line.price} card=${shown}`
+          );
+        }
+      }
+      await page.browserContext().close();
+    }
+
+    /* ============================================================ 6, 7, 8 */
+    for (const vp of [PHONE, DESKTOP]) {
+      console.log(`\n6. Buyable first under every sort [${vp.name}]`);
+      const page = await openPage(browser, base, vp, "/shop.html");
+      const modes = await page.evaluate(() => {
+        const sel = document.getElementById("sortSelect");
+        return sel ? Array.from(sel.options).map((o) => o.value) : null;
+      });
+      check("the sort control offers at least three orders", !!modes && modes.length >= 3);
+      for (const mode of modes || []) {
+        await page.select("#sortSelect", mode);
+        await sleep(350);
+        const order = await page.evaluate(() => {
+          const products = (window.YL_PRODUCTS && window.YL_PRODUCTS.products) || [];
+          const soon = {};
+          products.forEach((p) => {
+            if (p.comingSoon) soon[p.id] = true;
+          });
+          const ids = Array.from(document.querySelectorAll("#shopGrid > .card[data-id]")).map((c) =>
+            c.getAttribute("data-id")
+          );
+          const flags = ids.map((id) => !!soon[id]);
+          const firstSoon = flags.indexOf(true);
+          const lastBuyable = flags.lastIndexOf(false);
+          return {
+            cards: ids.length,
+            soon: flags.filter(Boolean).length,
+            buyable: flags.filter((f) => !f).length,
+            firstSoon: firstSoon,
+            lastBuyable: lastBuyable
+          };
+        });
+        check(
+          `[${mode}] the grid holds both buyable and coming-soon products`,
+          order.soon > 0 && order.buyable > 0,
+          JSON.stringify(order)
+        );
+        check(
+          `[${mode}] every buyable product comes before every coming-soon one`,
+          order.soon > 0 && order.buyable > 0 && order.lastBuyable < order.firstSoon,
+          JSON.stringify(order)
+        );
+      }
+      await page.select("#sortSelect", (modes && modes[0]) || "featured");
+      await sleep(350);
+
+      const soonCards = await page.evaluate(() => {
+        const products = (window.YL_PRODUCTS && window.YL_PRODUCTS.products) || [];
+        const soon = {};
+        products.forEach((p) => {
+          if (p.comingSoon) soon[p.id] = true;
+        });
+        const cards = Array.from(document.querySelectorAll("#shopGrid > .card[data-id]"));
+        const h = (c) => Math.round(c.getBoundingClientRect().height);
+        const soonList = cards.filter((c) => soon[c.getAttribute("data-id")]);
+        const buyList = cards.filter(
+          (c) => !soon[c.getAttribute("data-id")] && c.querySelector(".yl-add-item")
+        );
+        const notifyH = soonList.map((c) => {
+          const b = c.querySelector(".yl-notify-toggle");
+          return b && b.offsetParent !== null ? Math.round(b.getBoundingClientRect().height) : 0;
+        });
+        return {
+          soon: soonList.length,
+          buyable: buyList.length,
+          maxSoon: Math.max.apply(null, soonList.map(h)),
+          maxBuyable: Math.max.apply(null, buyList.map(h)),
+          notifyH: notifyH,
+          inert: soonList.filter((c) => c.querySelector("button[disabled]")).length,
+          priced: soonList.filter((c) => {
+            const p = c.querySelector(".price");
+            return p && p.offsetParent !== null;
+          }).length
+        };
+      });
+      check(
+        "coming-soon and buyable cards are both rendered",
+        soonCards.soon > 0 && soonCards.buyable > 0,
+        JSON.stringify(soonCards)
+      );
+      check(
+        "no coming-soon card is taller than the tallest buyable card",
+        soonCards.maxSoon <= soonCards.maxBuyable,
+        `soon=${soonCards.maxSoon} buyable=${soonCards.maxBuyable}`
+      );
+      check(
+        "every coming-soon card keeps its price and a 44px Notify Me button",
+        soonCards.priced === soonCards.soon &&
+          soonCards.notifyH.length === soonCards.soon &&
+          soonCards.notifyH.every((n) => n >= 44),
+        JSON.stringify(soonCards)
+      );
+      check(
+        "...and no inert button repeating what the flag says",
+        soonCards.inert === 0,
+        `n=${soonCards.inert}`
+      );
+
+      /* ---------------------------------------------------------- 7 */
+      console.log(`\n7. One flag per photo [${vp.name}]`);
+      const flags = await page.evaluate(() => {
+        const products = (window.YL_PRODUCTS && window.YL_PRODUCTS.products) || [];
+        const byId = {};
+        products.forEach((p) => {
+          byId[p.id] = p;
+        });
+        const expected = (p) => {
+          if (p.comingSoon) return "Coming Soon";
+          const opts = p.variants && Array.isArray(p.variants.options) ? p.variants.options : [];
+          const allGone = opts.length > 0 && opts.every((o) => o && o.soldOut);
+          if ((typeof p.stock === "number" && p.stock <= 0) || allGone) return "Sold out";
+          if (p.sale && p.sale.label) return p.sale.label;
+          if (Array.isArray(p.tags) && p.tags.indexOf("bestseller") !== -1) return "Bestseller";
+          return "";
+        };
+        const cards = Array.from(document.querySelectorAll("#shopGrid > .card[data-id]"));
+        const out = {
+          cards: cards.length,
+          many: 0,
+          wrong: [],
+          flagged: 0,
+          kinds: {},
+          barsOnPhoto: 0,
+          clipped: 0
+        };
+        cards.forEach((c) => {
+          const p = byId[c.getAttribute("data-id")];
+          const found = Array.from(c.querySelectorAll(".card-flag"));
+          if (found.length > 1) out.many++;
+          const text = found.length ? found[0].textContent.trim() : "";
+          if (text) {
+            out.flagged++;
+            out.kinds[text] = (out.kinds[text] || 0) + 1;
+            const media = c.querySelector(".card-media").getBoundingClientRect();
+            const f = found[0].getBoundingClientRect();
+            const heart = c.querySelector(".wish-btn").getBoundingClientRect();
+            if (
+              f.left < media.left ||
+              f.right > heart.left ||
+              found[0].scrollWidth > found[0].clientWidth + 1
+            )
+              out.clipped++;
+          }
+          if (!p || text !== expected(p)) out.wrong.push(c.getAttribute("data-id") + "=" + text);
+          out.barsOnPhoto += c.querySelectorAll(".card-media .stock-badge").length;
+          out.barsOnPhoto += c.querySelectorAll(
+            ".stock-badge.sale-badge, .stock-badge.coming-soon"
+          ).length;
+        });
+        return out;
+      });
+      check("cards are rendered", flags.cards > 10, `cards=${flags.cards}`);
+      check("no photo carries more than one flag", flags.many === 0, `n=${flags.many}`);
+      check(
+        "some cards are flagged (the catalogue has coming-soon products)",
+        flags.flagged > 0 && (flags.kinds["Coming Soon"] || 0) > 0,
+        JSON.stringify(flags.kinds)
+      );
+      check(
+        "every card's flag is the one the priority picks: coming soon, sold out, sale, bestseller",
+        flags.wrong.length === 0,
+        flags.wrong.join(", ")
+      );
+      check(
+        "a flag fits between the photo's edge and the heart, unclipped",
+        flags.clipped === 0,
+        `n=${flags.clipped}`
+      );
+      check(
+        "the old stacked badge bars are gone from the card",
+        flags.barsOnPhoto === 0,
+        `n=${flags.barsOnPhoto}`
+      );
+
+      /* ---------------------------------------------------------- 8 */
+      console.log(`\n8. Tap targets and tab stops [${vp.name}]`);
+      const targets = await page.evaluate(() => {
+        const cards = Array.from(document.querySelectorAll("#shopGrid > .card[data-id]"));
+        const shown = (el) =>
+          el.offsetParent !== null && getComputedStyle(el).visibility !== "hidden";
+        const out = { selects: [], adds: [], notifies: [], small: [], tabStops: [], seen: 0 };
+        cards.forEach((c) => {
+          const id = c.getAttribute("data-id");
+          const size = (el) => {
+            const r = el.getBoundingClientRect();
+            return [Math.round(r.width), Math.round(r.height)];
+          };
+          Array.from(c.querySelectorAll(".variant-select"))
+            .filter(shown)
+            .forEach((el) => out.selects.push(size(el)));
+          Array.from(c.querySelectorAll(".card-foot-row .btn:not(.yl-notify-toggle)"))
+            .filter(shown)
+            .forEach((el) => out.adds.push(size(el)));
+          Array.from(c.querySelectorAll(".yl-notify-toggle"))
+            .filter(shown)
+            .forEach((el) => out.notifies.push(size(el)));
+          Array.from(
+            c.querySelectorAll(".variant-select, .card-foot-row .btn, .card-gallery-dot, .wish-btn")
+          )
+            .filter(shown)
+            .forEach((el) => {
+              out.seen++;
+              const s = size(el);
+              if (s[0] < 44 || s[1] < 44)
+                out.small.push(id + " " + el.className.split(" ")[0] + " " + s.join("x"));
+            });
+          out.tabStops.push(
+            Array.from(c.querySelectorAll("a[href], button, select, summary, [tabindex]")).filter(
+              (el) => el.tabIndex >= 0 && !el.disabled && shown(el)
+            ).length
+          );
+        });
+        out.small = out.small.slice(0, 8);
+        return out;
+      });
+      check(
+        "option pickers, add buttons and Notify Me buttons are all present to measure",
+        targets.selects.length > 3 && targets.adds.length > 3 && targets.notifies.length > 0,
+        `selects=${targets.selects.length} adds=${targets.adds.length} notifies=${targets.notifies.length}`
+      );
+      check(
+        "every picker, action button, photo dot and heart on a card is at least 44x44",
+        targets.seen > 40 && targets.small.length === 0,
+        targets.small.join("; ")
+      );
+      const maxStops = Math.max.apply(null, targets.tabStops);
+      const limit = vp.isMobile ? 5 : 7;
+      check(
+        `no card takes more than ${limit} tab stops (it was up to 11)`,
+        targets.tabStops.length > 10 && maxStops <= limit,
+        `max=${maxStops}`
+      );
+      await page.browserContext().close();
+    }
+
+    /* ============================================================ 9 */
+    for (const target of [
+      { vp: PHONE, path: "/shop.html" },
+      { vp: PHONE, path: "/index.html" }
+    ]) {
+      console.log(`\n9. The grid's first render shifts nothing [${target.path} ${target.vp.name}]`);
+      /* A layout-shift entry is a frame race under a loaded machine: one
+         clean load in two is the bar, the same best-of-N the perf budgets
+         use, and both numbers are printed. */
+      const readings = [];
+      for (let attempt = 0; attempt < 2; attempt++) {
+        const page = await openPage(browser, base, target.vp, target.path);
+        await sleep(800);
+        const shifts = await page.evaluate(() => window.__ylShifts);
+        await page.browserContext().close();
+        if (shifts === null) {
+          readings.push(null);
+          break;
+        }
+        const inGrid = shifts.filter((s) => s.inGrid).reduce((a, s) => a + s.value, 0);
+        readings.push(Number(inGrid.toFixed(4)));
+        if (inGrid <= 0.01) break;
+      }
+      check(
+        "the browser reports layout shifts (the observer is supported)",
+        readings.length > 0 && readings[0] !== null
+      );
+      check(
+        "cards were not shifted after they were painted (CLS from the grid <= 0.01)",
+        readings.some((r) => r !== null && r <= 0.01),
+        `readings=${JSON.stringify(readings)}`
+      );
+    }
+
+    /* ---- 10: found by a hostile review of this work, 2026-12-11 ---- */
+    {
+      console.log(`\n10a. A filter put back before Apply moves nothing [${PHONE.name}]`);
+      const page = await openPage(browser, base, PHONE, "/shop.html");
+      const tapPill = (which) =>
+        page.evaluate((want) => {
+          const pills = Array.from(
+            document.querySelectorAll("#shopFilterSheet .filter-pill[data-filter]")
+          );
+          const pill =
+            want === "all"
+              ? pills.find((b) => b.getAttribute("data-filter") === "all")
+              : pills.find((b) => b.getAttribute("data-filter") !== "all");
+          if (!pill) return null;
+          pill.click();
+          return pill.getAttribute("data-filter");
+        }, which);
+      const applyFrom = async (y, taps) => {
+        await page.evaluate((top) => window.scrollTo({ top, behavior: "instant" }), y);
+        await sleep(300);
+        const before = await page.evaluate(() => Math.round(window.scrollY));
+        await page.evaluate(() => document.getElementById("shopFilterOpenBtn").click());
+        await page.waitForSelector("#shopFilterSheet[open]", { timeout: 4000 });
+        const tapped = [];
+        for (const t of taps) {
+          tapped.push(await tapPill(t));
+          await sleep(150);
+        }
+        await page.evaluate(() => document.getElementById("shopSheetApplyBtn").click());
+        await sleep(500);
+        const after = await page.evaluate(() => ({
+          y: Math.round(window.scrollY),
+          sheetOpen: document.getElementById("shopFilterSheet").open
+        }));
+        return { before, after, tapped };
+      };
+      const same = await applyFrom(2500, ["one", "all"]);
+      check(
+        "the sheet has category pills to tap, and Apply closes it",
+        same.tapped.length === 2 && same.tapped.every(Boolean) && !same.after.sheetOpen,
+        JSON.stringify(same)
+      );
+      check(
+        `a category chosen and then put back to All leaves the page where it was (${same.before} -> ${same.after.y})`,
+        same.before > 2000 && Math.abs(same.after.y - same.before) <= 2,
+        JSON.stringify(same)
+      );
+      const changed = await applyFrom(same.after.y, ["one"]);
+      check(
+        `control: a category that IS applied brings the results up (${changed.before} -> ${changed.after.y})`,
+        changed.after.y < changed.before - 500,
+        JSON.stringify(changed)
+      );
+      await page.browserContext().close();
+    }
+
+    {
+      console.log(`\n10b. Saved For Later shows the price its button adds [${SMALL_PHONE.name}]`);
+      const page = await openPage(browser, base, SMALL_PHONE, "/shop.html");
+      /* A product whose cheapest option is not the one Add to Cart adds. */
+      const subject = await page.evaluate(() => {
+        const products = (window.YL_PRODUCTS && window.YL_PRODUCTS.products) || [];
+        for (const p of products) {
+          const opts = p.variants && Array.isArray(p.variants.options) ? p.variants.options : [];
+          const cheaper = opts.some((o) => Number(o.priceDelta) < 0);
+          const card = document.querySelector(`#shopGrid > .card[data-id="${p.id}"]`);
+          if (!cheaper || p.comingSoon || !card || !card.querySelector(".yl-add-item")) continue;
+          const price = card.querySelector(".price");
+          return { id: p.id, cardPrice: price ? price.textContent.trim() : null };
+        }
+        return null;
+      });
+      check(
+        "the catalogue has a product with a cheaper option than the one its card adds",
+        !!subject && !!subject.cardPrice,
+        JSON.stringify(subject)
+      );
+      if (subject) {
+        await page.evaluate((id) => {
+          document.querySelector(`#shopGrid > .card[data-id="${id}"] .wish-btn`).click();
+        }, subject.id);
+        await sleep(200);
+        await page.evaluate(() => document.getElementById("wishToggle").click());
+        await sleep(500);
+        const row = await page.evaluate(() => {
+          const item = document.querySelector("#wishBody .wish-item");
+          if (!item) return null;
+          const price = item.querySelector(".price");
+          const add = item.querySelector(".yl-add-item");
+          return { price: price ? price.textContent.trim() : null, hasAdd: !!add };
+        });
+        check(
+          "the saved item is listed with a price and an Add to Cart",
+          !!row && !!row.price && row.hasAdd,
+          JSON.stringify(row)
+        );
+        if (row && row.hasAdd) {
+          await page.evaluate(() =>
+            document.querySelector("#wishBody .wish-item .yl-add-item").click()
+          );
+          await sleep(400);
+          const line = await page.evaluate(() => {
+            try {
+              const cart = JSON.parse(localStorage.getItem("yl-cart-v1") || "null");
+              const it = cart && cart.items && cart.items[0];
+              return it ? (Number(it.price) || 0) + (Number(it.variantDelta) || 0) : null;
+            } catch {
+              return null;
+            }
+          });
+          const shown = parseFloat(String(row.price).replace(/[^0-9.]/g, ""));
+          check(
+            `its price (${row.price}) is the card's (${subject.cardPrice}) and what the cart line costs ($${line})`,
+            line !== null &&
+              !/from/i.test(row.price) &&
+              row.price === subject.cardPrice &&
+              Math.abs(shown - line) < 0.005,
+            JSON.stringify({ row, subject, line })
+          );
+        }
+      }
+      await page.browserContext().close();
+    }
+
+    {
+      const NARROW = {
+        name: "phone 320x568",
+        width: 320,
+        height: 568,
+        isMobile: true,
+        hasTouch: true
+      };
+      console.log(`\n10c. Card flags are whole, clear of the heart [${NARROW.name}]`);
+      const page = await openPage(browser, base, NARROW, "/shop.html");
+      const flags = await page.evaluate(() =>
+        Array.from(document.querySelectorAll("#shopGrid > .card[data-id]"))
+          .map((card) => {
+            const flag = card.querySelector(".card-flag");
+            const heart = card.querySelector(".wish-btn");
+            if (!flag) return null;
+            const f = flag.getBoundingClientRect();
+            const h = heart ? heart.getBoundingClientRect() : null;
+            const heartLeft = h ? h.left + h.width / 2 - 22 : Infinity;
+            return {
+              id: card.getAttribute("data-id"),
+              text: flag.textContent.trim(),
+              clippedX: flag.scrollWidth > flag.clientWidth + 1,
+              clippedY: flag.scrollHeight > flag.clientHeight + 1,
+              underHeart: !!h && f.right > heartLeft && f.bottom > h.top
+            };
+          })
+          .filter(Boolean)
+      );
+      const cut = flags.filter((f) => f.clippedX || f.clippedY);
+      check(
+        `none of the ${flags.length} flags is cut off`,
+        flags.length >= 3 && cut.length === 0,
+        JSON.stringify(cut.slice(0, 4))
+      );
+      check(
+        "no flag runs under the heart's 44px target",
+        flags.length >= 3 && flags.every((f) => !f.underHeart),
+        JSON.stringify(flags.filter((f) => f.underHeart).slice(0, 4))
+      );
+      await page.browserContext().close();
+    }
+  } finally {
+    if (browser) await browser.close();
+    await new Promise((resolve) => server.close(resolve));
+  }
+
+  console.log("\n================================================================");
+  console.log(`shop-grid-ux.browser.test.js: ${passed} passed, ${failed} failed`);
+  console.log("================================================================");
+  if (failed > 0 || passed === 0) {
+    console.error("\nFAILURES:");
+    errors.forEach((e) => console.error(e));
+    process.exit(1);
+  }
+}
+
+run().catch((err) => {
+  console.error("FATAL ERROR IN shop-grid-ux.browser.test.js:", err);
+  process.exit(1);
+});

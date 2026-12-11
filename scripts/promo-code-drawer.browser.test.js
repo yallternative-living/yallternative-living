@@ -79,6 +79,7 @@ function mockApi(state) {
         body: JSON.stringify(body)
       });
     if (url.pathname === "/api/promo-preview") {
+      if (state.promoAnswer) return reply(state.promoAnswer.status, state.promoAnswer.body);
       const code = record.body && record.body.code;
       const subtotalCents = state.subtotalFor(record.body && record.body.items);
       const promo = state.promos[code];
@@ -109,6 +110,9 @@ function mockApi(state) {
       });
     }
     if (url.pathname === "/api/gift-card-balance") {
+      if (state.giftCardAnswer) {
+        return reply(state.giftCardAnswer.status, state.giftCardAnswer.body);
+      }
       return reply(200, {
         valid: true,
         code: "YALL-TEST-TEST-TEST",
@@ -551,6 +555,190 @@ async function run() {
         `7: at ${width}px both code boxes open without horizontal overflow`,
         overflow.bad.length === 0 && overflow.scroll <= overflow.client,
         JSON.stringify(overflow)
+      );
+      await page.close();
+    }
+
+    // ---- 8. a refused code keeps what was typed, and keeps focus ----
+    /* Every path through either Apply re-renders the footer, and a render
+       replaces the field. A mistyped or refused code used to come back as an
+       empty box with focus on <body>: find the field again, then retype it
+       (2026-12 rendered audit). On a phone, where it costs the most. */
+    {
+      const page = await newPage(browser, base, state, 375);
+      await page.goto(base + "/shop.html", { waitUntil: "networkidle2", timeout: 45000 });
+      await addFirstItem(page);
+      const PROMO = "#yl-cart-foot .yl-cart-promo-input";
+      const CARD = "#yl-cart-foot #yl-cart-giftcard-input";
+      /* One box as the shopper finds it once the request has settled. */
+      const box = async (inputSel, msgSel) => {
+        await page.waitForFunction(
+          () => !document.querySelector("#yl-cart-foot .yl-cart-giftcard-btn[disabled]"),
+          { timeout: 5000 }
+        );
+        return page.evaluate(
+          (iSel, mSel) => {
+            const input = document.querySelector(iSel);
+            const msg = document.querySelector(mSel);
+            const active = document.activeElement;
+            return {
+              exists: !!input,
+              value: input ? input.value : null,
+              focused: !!input && active === input,
+              active: active ? active.tagName + "." + String(active.className) : "",
+              error: msg ? msg.textContent.trim() : null,
+              role: msg ? msg.getAttribute("role") : null
+            };
+          },
+          inputSel,
+          msgSel
+        );
+      };
+      const kept = (b, value) =>
+        b.exists && b.value === value && b.focused && !!b.error && b.role === "alert";
+      const retype = async (sel, text) => {
+        await page.focus(sel);
+        await page.$eval(sel, (el) => el.select());
+        await page.keyboard.press("Backspace");
+        if (text) await page.keyboard.type(text);
+      };
+
+      await page.click("#yl-cart-foot .yl-cart-promo-toggle");
+      await page.waitForSelector(PROMO, { visible: true });
+      const opened = await box(PROMO, "#yl-cart-foot .yl-cart-promo-msg");
+      check("8: opening the promo box puts focus in it", opened.focused, opened.active);
+
+      await page.click("#yl-cart-foot .yl-cart-promo-btn");
+      let b = await box(PROMO, "#yl-cart-foot .yl-cart-promo-msg");
+      check(
+        "8: promo, nothing typed: asked for a code, focus back in the box",
+        kept(b, ""),
+        JSON.stringify(b)
+      );
+
+      await retype(PROMO, "sum mer!");
+      await page.click("#yl-cart-foot .yl-cart-promo-btn");
+      b = await box(PROMO, "#yl-cart-foot .yl-cart-promo-msg");
+      check(
+        "8: promo, not a code at all: what was typed stays, focus stays",
+        kept(b, "sum mer!"),
+        JSON.stringify(b)
+      );
+
+      await retype(PROMO, "nope");
+      await page.keyboard.press("Enter");
+      b = await box(PROMO, "#yl-cart-foot .yl-cart-promo-msg");
+      check(
+        "8: promo, refused by the Worker: what was typed stays, focus stays",
+        kept(b, "nope"),
+        JSON.stringify(b)
+      );
+
+      state.promoAnswer = { status: 500, body: { error: "boom" } };
+      await page.click("#yl-cart-foot .yl-cart-promo-btn");
+      b = await box(PROMO, "#yl-cart-foot .yl-cart-promo-msg");
+      check(
+        "8: promo, Worker down: what was typed stays, focus stays",
+        kept(b, "nope"),
+        JSON.stringify(b)
+      );
+      check(
+        "8: ...and the Worker's own error text is not shown",
+        !/boom/.test(b.error || ""),
+        b.error
+      );
+      state.promoAnswer = null;
+
+      await page.click("#yl-cart-foot .yl-cart-giftcard-toggle:not(.yl-cart-promo-toggle)");
+      await page.waitForSelector(CARD, { visible: true });
+      const cardOpened = await box(
+        CARD,
+        "#yl-cart-foot .yl-cart-giftcard-msg:not(.yl-cart-promo-msg)"
+      );
+      check("8: opening the gift card box puts focus in it", cardOpened.focused, cardOpened.active);
+      check(
+        "8: ...and leaves the promo box's draft alone",
+        (await page.$eval(PROMO, (el) => el.value)) === "nope"
+      );
+      const CARD_MSG = "#yl-cart-foot .yl-cart-giftcard-msg:not(.yl-cart-promo-msg)";
+      const CARD_APPLY = "#yl-cart-foot .yl-cart-giftcard-btn:not(.yl-cart-promo-btn)";
+
+      await page.click(CARD_APPLY);
+      b = await box(CARD, CARD_MSG);
+      check(
+        "8: gift card, nothing typed: asked for a code, focus back in the box",
+        kept(b, ""),
+        JSON.stringify(b)
+      );
+
+      state.giftCardAnswer = {
+        status: 404,
+        body: { valid: false, error: "We couldn't find that card." }
+      };
+      const before = state.requests.filter((r) => r.path === "/api/gift-card-balance").length;
+      await retype(CARD, "yall-1234-5678-90ab");
+      await page.keyboard.press("Enter");
+      b = await box(CARD, CARD_MSG);
+      check(
+        "8: gift card, refused by the Worker: all nineteen characters stay, focus stays",
+        kept(b, "yall-1234-5678-90ab") && /couldn't find/.test(b.error),
+        JSON.stringify(b)
+      );
+      const lookups = state.requests.filter((r) => r.path === "/api/gift-card-balance");
+      check(
+        "8: ...after exactly one balance lookup, and no promo lookup for the card's code",
+        lookups.length === before + 1 &&
+          !state.requests.some(
+            (r) => r.path === "/api/promo-preview" && /YALL/.test(String(r.body && r.body.code))
+          ),
+        String(lookups.length - before)
+      );
+
+      state.giftCardAnswer = { status: 503, body: { error: "down" } };
+      await page.click(CARD_APPLY);
+      b = await box(CARD, CARD_MSG);
+      check(
+        "8: gift card, service down: the code stays, focus stays",
+        kept(b, "yall-1234-5678-90ab"),
+        JSON.stringify(b)
+      );
+
+      state.giftCardAnswer = null;
+      await page.click(CARD_APPLY);
+      await page.waitForSelector(
+        "#yl-cart-foot .yl-cart-giftcard-remove:not(.yl-cart-promo-remove)",
+        {
+          visible: true
+        }
+      );
+      const applied = await page.evaluate(() => {
+        const a = document.activeElement;
+        return {
+          cls: a ? String(a.className) : "",
+          inDrawer: !!a && !!a.closest && !!a.closest("#yl-cart-drawer"),
+          boxGone: !document.querySelector("#yl-cart-foot #yl-cart-giftcard-input")
+        };
+      });
+      check(
+        "8: gift card accepted: the box gives way to the applied card, focus on its Remove (not <body>)",
+        applied.boxGone && applied.inDrawer && /yl-cart-giftcard-remove/.test(applied.cls),
+        JSON.stringify(applied)
+      );
+      await page.keyboard.press("Enter");
+      await page.waitForSelector(CARD, { timeout: 5000 });
+      const removed = await page.evaluate(() => {
+        const a = document.activeElement;
+        const input = document.querySelector("#yl-cart-foot #yl-cart-giftcard-input");
+        return {
+          inDrawer: !!a && !!a.closest && !!a.closest("#yl-cart-drawer"),
+          active: a ? a.tagName + "." + String(a.className) : "",
+          value: input ? input.value : null
+        };
+      });
+      check(
+        "8: removing the card keeps focus in the drawer and starts from an empty box",
+        removed.inDrawer && removed.value === "",
+        JSON.stringify(removed)
       );
       await page.close();
     }

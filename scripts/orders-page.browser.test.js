@@ -516,6 +516,29 @@ async function main() {
       "and the cart is unchanged",
       (await list.page.evaluate(() => window.YLCart.items().length)) === 2
     );
+    /* A refresh after the list: the token is spent and gone from the URL,
+       so the page is the bare form again. It has to say why (orders.js's
+       header has promised this note since the page was written; nothing
+       rendered it). */
+    await list.page.reload({ waitUntil: "networkidle2" });
+    const spentText = await waitFor(list.page, () => {
+      const n = document.querySelector(".orders-notice");
+      return n && n.textContent;
+    });
+    check(
+      "a refresh after the list explains the link was single-use",
+      /one use|opened your orders once/i.test(spentText || ""),
+      spentText
+    );
+    check(
+      "and offers the form to ask for a fresh link",
+      !(await formSnapshot(list.page)).cardHidden
+    );
+    check(
+      "without asking the Worker for the list again",
+      list.seen.list.length === 1,
+      String(list.seen.list.length)
+    );
     await list.context.close();
 
     /* ---------------------------------------------------------------- 5 */
@@ -523,6 +546,9 @@ async function main() {
     const used = await pageWith(browser, base, {
       list: { status: 403, body: { error: "That link is not valid any more." } }
     });
+    /* A phone-sized viewport, set before the load (changing isMobile
+       afterwards reloads the page, and the token is single-use). */
+    await used.page.setViewport({ width: 375, height: 667, isMobile: true, hasTouch: true });
     await used.page.goto(`${base}/orders.html?token=v1.old.old`, { waitUntil: "networkidle2" });
     const usedText = await waitFor(used.page, () => {
       const n = document.querySelector(".orders-notice");
@@ -534,6 +560,36 @@ async function main() {
       usedText
     );
     check("and the form is still there to ask again", !(await formSnapshot(used.page)).cardHidden);
+    /* The notice used to render UNDER the email card: at 375x667 it sat at
+       y=728, off the screen, while its own words said "ask for a fresh one
+       below". Measured on a phone-sized viewport, because that is where it
+       was invisible. */
+    const usedLayout = await used.page.evaluate(() => {
+      const notice = document.querySelector(".orders-notice");
+      const card = document.getElementById("ordersRequestCard");
+      if (!notice || !card) return null;
+      window.scrollTo(0, 0);
+      const n = notice.getBoundingClientRect();
+      return {
+        noticeTop: n.top,
+        noticeBottom: n.bottom,
+        cardTop: card.getBoundingClientRect().top,
+        viewport: window.innerHeight,
+        focused: document.activeElement === notice
+      };
+    });
+    check("the notice and the card were both found to measure", !!usedLayout);
+    check(
+      "the used-link notice sits ABOVE the email card",
+      !!usedLayout && usedLayout.noticeBottom <= usedLayout.cardTop,
+      JSON.stringify(usedLayout)
+    );
+    check(
+      "and is on the first screen of a 375x667 phone",
+      !!usedLayout && usedLayout.noticeTop >= 0 && usedLayout.noticeBottom <= usedLayout.viewport,
+      JSON.stringify(usedLayout)
+    );
+    check("and holds focus, so the form is the next stop", !!usedLayout && usedLayout.focused);
     check(
       "the token was still scrubbed",
       (await used.page.evaluate(() => window.location.search)) === ""

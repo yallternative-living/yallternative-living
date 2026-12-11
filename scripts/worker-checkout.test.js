@@ -296,6 +296,13 @@ async function executeCheckout(body, options = {}) {
     ? { ...(await makeLedgerEnv(options.cards)), ...options.env }
     : await makeLedgerEnv(options.cards);
 
+  /* `priorHolds`: {code: [{sessionId, cents}]} -- holds already open against a
+     card when this checkout arrives (an earlier, unfinished attempt). */
+  for (const [code, holds] of Object.entries(options.priorHolds || {})) {
+    const { giftCardLedger } = await import("../workers/state/gift-card-ledger.js");
+    for (const hold of holds) await giftCardLedger(env, code).reserve(hold);
+  }
+
   const originalFetch = global.fetch;
   global.fetch = async (url, opts) => {
     const u = String(url);
@@ -625,6 +632,29 @@ async function runWorkerCheckoutTests() {
     );
   }
 
+  // Test 5b: a pick-up needs something to hand over. A market ticked on an
+  // earlier cart used to ride along with a gift card, and the confirmation
+  // page then told its buyer to collect an emailed code at a market table.
+  {
+    const result = await executeCheckout({
+      items: [
+        {
+          id: "yallternative-gift-card",
+          qty: 1,
+          variant: "Preset $25",
+          giftRecipientEmail: "friend@example.com"
+        }
+      ],
+      pickup_market: PICKUP_LABEL
+    });
+    eq(result.status, 200, "A gift card with a leftover pick-up market still checks out");
+    eq(
+      result.sessionParams.get("metadata[pickup_market]"),
+      null,
+      "A cart with nothing to hand over records no pick-up market"
+    );
+  }
+
   // Test 6 (C-2): a card applied from the drawer is capped at its LEDGER
   // balance and the amount is actually held against the card.
   {
@@ -845,6 +875,134 @@ async function runWorkerCheckoutTests() {
     const after = await giftCardLedger(result.env, "YALL-RACE-RACE-RACE").getBalance();
     eq(after.pendingCents, 500, "Only the winning session holds the money");
     eq(after.balanceCents, 0, "The card was not debited twice");
+  }
+
+  // Test 7b-2: Back from Stripe, then Checkout again. The first session still
+  // holds the whole card; it is unpaid, so it is expired at Stripe and its
+  // hold released, and the second checkout gets the card.
+  {
+    const { giftCardLedger } = await import("../workers/state/gift-card-ledger.js");
+    const again = await executeCheckout(
+      {
+        items: [{ id: "lavender-soak", qty: 1 }],
+        gift_card_code: "YALL-BACK-BACK-BACK",
+        priorSessions: ["cs_first_attempt"]
+      },
+      {
+        cards: { "YALL-BACK-BACK-BACK": 500 },
+        priorHolds: { "YALL-BACK-BACK-BACK": [{ sessionId: "cs_first_attempt", cents: 500 }] }
+      }
+    );
+    eq(again.status, 200, "a second checkout after Back from Stripe is not refused");
+    assert(
+      again.expiredSessions.length === 1 &&
+        again.expiredSessions[0].includes("cs_first_attempt/expire"),
+      "...the first, unpaid session is expired at Stripe so it can never be paid"
+    );
+    eq(
+      again.couponParams && again.couponParams.get("amount_off"),
+      "500",
+      "...and the card's money goes to the new session"
+    );
+    const after = await giftCardLedger(again.env, "YALL-BACK-BACK-BACK").getBalance();
+    eq(after.pendingCents, 500, "...held once, by the new session");
+    eq(after.balanceCents, 0, "...with nothing counted twice");
+    const audit = await giftCardLedger(again.env, "YALL-BACK-BACK-BACK").audit();
+    eq(audit.ok, true, "...and the ledger still balances");
+    eq(
+      (await giftCardLedger(again.env, "YALL-BACK-BACK-BACK").activeHolds()).map(
+        (h) => h.sessionId
+      ),
+      ["cs_test_mock_session"],
+      "...the only open hold is the new session's"
+    );
+
+    /* The earlier session was PAID (Stripe refuses to expire it): its hold
+       stands and the money is not handed out twice. */
+    const paid = await executeCheckout(
+      {
+        items: [{ id: "lavender-soak", qty: 1 }],
+        gift_card_code: "YALL-PAID-PAID-PAID",
+        priorSessions: ["cs_already_paid"]
+      },
+      {
+        cards: { "YALL-PAID-PAID-PAID": 500 },
+        priorHolds: { "YALL-PAID-PAID-PAID": [{ sessionId: "cs_already_paid", cents: 500 }] },
+        expireResults: [false]
+      }
+    );
+    eq(paid.status, 400, "a card held by a session Stripe will not expire is still refused");
+    eq(paid.data.error, "That gift card has no balance left.", "...in the same words as before");
+    eq(paid.couponParams, null, "...with no coupon minted");
+    const paidAfter = await giftCardLedger(paid.env, "YALL-PAID-PAID-PAID").getBalance();
+    eq(paidAfter.pendingCents, 500, "...and the earlier hold untouched");
+
+    /* Stripe unreachable: same answer, nothing released on a guess. */
+    const down = await executeCheckout(
+      {
+        items: [{ id: "lavender-soak", qty: 1 }],
+        gift_card_code: "YALL-DOWN-DOWN-DOWN",
+        priorSessions: ["cs_unknown_state"]
+      },
+      {
+        cards: { "YALL-DOWN-DOWN-DOWN": 500 },
+        priorHolds: { "YALL-DOWN-DOWN-DOWN": [{ sessionId: "cs_unknown_state", cents: 500 }] },
+        expireResults: ["throw"]
+      }
+    );
+    eq(down.status, 400, "an expiry that never reached Stripe releases nothing");
+    eq(
+      (await giftCardLedger(down.env, "YALL-DOWN-DOWN-DOWN").getBalance()).pendingCents,
+      500,
+      "...the earlier hold stands"
+    );
+
+    /* Someone ELSE with the code: they cannot name the session that holds
+       the money (or they name a wrong one, or send junk), so nobody's
+       checkout is ended and they are refused, exactly as before the reclaim
+       existed. The code alone must never be enough to do this. */
+    for (const [why, prior] of [
+      ["no session id at all", undefined],
+      ["a session id that is not the holder's", ["cs_somebody_elses"]],
+      ["junk in place of ids", ["../expire", 7, null, "cs_"]],
+      ["a string where the list belongs", "cs_another_shopper"]
+    ]) {
+      const stranger = await executeCheckout(
+        {
+          items: [{ id: "lavender-soak", qty: 1 }],
+          gift_card_code: "YALL-THEM-THEM-THEM",
+          ...(prior === undefined ? {} : { priorSessions: prior })
+        },
+        {
+          cards: { "YALL-THEM-THEM-THEM": 500 },
+          priorHolds: { "YALL-THEM-THEM-THEM": [{ sessionId: "cs_another_shopper", cents: 500 }] }
+        }
+      );
+      eq(stranger.status, 400, `the code with ${why} is refused`);
+      eq(stranger.expiredSessions.length, 0, `...and with ${why} no session is expired`);
+      eq(
+        (await giftCardLedger(stranger.env, "YALL-THEM-THEM-THEM").activeHolds()).map(
+          (h) => h.sessionId
+        ),
+        ["cs_another_shopper"],
+        `...and with ${why} the other shopper keeps their hold`
+      );
+    }
+
+    /* A card with enough left for this cart leaves other sessions alone. */
+    const roomy = await executeCheckout(
+      {
+        items: [{ id: "lavender-soak", qty: 1 }],
+        gift_card_code: "YALL-ROOM-ROOM-ROOM",
+        priorSessions: ["cs_other_cart"]
+      },
+      {
+        cards: { "YALL-ROOM-ROOM-ROOM": 10000 },
+        priorHolds: { "YALL-ROOM-ROOM-ROOM": [{ sessionId: "cs_other_cart", cents: 500 }] }
+      }
+    );
+    eq(roomy.status, 200, "a card that still covers the cart checks out");
+    eq(roomy.expiredSessions.length, 0, "...without expiring anybody else's session");
   }
 
   // Test 7c: a card with nothing on it, and a card that does not exist, are
@@ -1466,6 +1624,30 @@ async function runWorkerCheckoutTests() {
         },
         ...SENSITIVE
       },
+      // Market pick-up: the Worker recorded the market, nothing ships.
+      cs_test_pickup00001: {
+        id: "cs_test_pickup00001",
+        amount_total: 2800,
+        amount_subtotal: 2800,
+        total_details: { amount_discount: 0, amount_shipping: 0 },
+        currency: "usd",
+        payment_status: "paid",
+        status: "complete",
+        metadata: { pickup_market: "Merry Little Market (Taylors, SC)" },
+        customer_details: { email: "shopper@example.com", name: "Pat Shopper" }
+      },
+      // A gift card on its own: no address collected, no shipping charged.
+      cs_test_digital0001: {
+        id: "cs_test_digital0001",
+        amount_total: 2500,
+        amount_subtotal: 2500,
+        total_details: { amount_discount: 0, amount_shipping: 0 },
+        currency: "usd",
+        payment_status: "paid",
+        status: "complete",
+        metadata: {},
+        customer_details: { email: "shopper@example.com", name: "Pat Shopper" }
+      },
       // Abandoned on the Stripe page: exists, but no money was taken.
       cs_test_unpaid00001: {
         id: "cs_test_unpaid00001",
@@ -1515,6 +1697,31 @@ async function runWorkerCheckoutTests() {
         body: JSON.stringify(body)
       });
 
+    // How the order reaches its buyer: one word, and never the market's name.
+    {
+      const env = await makeEnv();
+      const pickup = await worker.fetch(post({ sessionId: "cs_test_pickup00001" }), env, {
+        waitUntil: () => {}
+      });
+      eq(pickup.status, 200, "order-summary: pick-up session answers 200");
+      const pickupData = await pickup.json();
+      eq(pickupData.fulfillment, "pickup", "order-summary: a pick-up order says pickup");
+      eq(
+        JSON.stringify(pickupData).includes("Merry Little Market"),
+        false,
+        "order-summary: the market's name stays out of the payload"
+      );
+      const digital = await worker.fetch(post({ sessionId: "cs_test_digital0001" }), env, {
+        waitUntil: () => {}
+      });
+      eq(digital.status, 200, "order-summary: digital session answers 200");
+      eq(
+        (await digital.json()).fulfillment,
+        "digital",
+        "order-summary: no address and no shipping charge is a digital order"
+      );
+    }
+
     // Happy path: promo code.
     {
       const env = await makeEnv();
@@ -1530,6 +1737,7 @@ async function runWorkerCheckoutTests() {
       eq(data.giftCardAppliedCents, 0, "order-summary: no gift-card portion on a promo order");
       eq(data.paymentStatus, "paid", "order-summary: paymentStatus passed through, not defaulted");
       eq(data.status, "complete", "order-summary: status passed through, not defaulted");
+      eq(data.fulfillment, "ship", "order-summary: an order with a shipping address ships");
       const text = JSON.stringify(data);
       for (const needle of [
         "shopper@example.com",

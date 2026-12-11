@@ -1042,26 +1042,33 @@ function recordFail(msg) {
       recordFail(`Cart state variant mismatch: ${JSON.stringify(cartStateAfter1oz)}`);
     }
 
-    // Verify cart drawer is opened
-    const isCartDrawerOpen = await page.evaluate(() => {
+    /* This used to require the cart drawer to open here. It did, and it was
+       dead: a modal <dialog> makes everything outside it inert, a popover
+       shown over it included, so on a phone a tap on Checkout went through
+       to the search result underneath (red team, 2026-12-11). The add is
+       counted on the cart badge, search stays open for the next one, and the
+       drawer waits for the shopper to reach for it. cart-entry-points
+       .browser.test.js takes it from there: toggle, drawer, Checkout. */
+    const afterAdd = await page.evaluate(() => {
       const drawer = document.getElementById("yl-cart-drawer");
-      return (
-        drawer &&
-        (drawer.matches(":popover-open") ||
-          drawer.classList.contains("open") ||
-          drawer.hasAttribute("open") ||
-          drawer.getAttribute("data-open") === "true")
-      );
+      const modal = document.getElementById("global-search-modal");
+      const badge = document.querySelector(".cart-count");
+      return {
+        drawerOpen:
+          !!drawer &&
+          (drawer.matches(":popover-open") ||
+            drawer.classList.contains("open") ||
+            drawer.hasAttribute("open") ||
+            drawer.getAttribute("data-open") === "true"),
+        searchOpen: !!modal && modal.open === true,
+        badge: badge ? parseInt(badge.textContent.trim(), 10) || 0 : -1
+      };
     });
-    if (isCartDrawerOpen) {
-      recordPass("Selecting variant opens cart drawer");
+    if (afterAdd.badge >= 1 && afterAdd.searchOpen && !afterAdd.drawerOpen) {
+      recordPass("Selecting a variant is counted on the badge, with no drawer under the dialog");
     } else {
-      recordFail("Cart drawer did not open on variant selection");
+      recordFail(`Add from search: ${JSON.stringify(afterAdd)}`);
     }
-
-    // Close drawer via Escape
-    await page.keyboard.press("Escape");
-    await sleep(150);
 
     // Test sold-out chip handling on Tank Top
     await page.click("#globalSearchInput");

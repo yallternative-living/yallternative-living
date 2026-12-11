@@ -454,15 +454,47 @@ function createStaticServer(port = 8089) {
           waitUntil: "networkidle0"
         });
 
-        // Check initial state at top of page
+        /* The bar stands in for the page's own Add button whenever that
+           button is off screen, ABOVE the fold as well as below it: at
+           375x667 the button starts under the fold, and a page with no way
+           to buy on its first screen was the finding (pdp-buy-box.browser
+           .test.js holds "exactly one Add control on screen" at every scroll
+           position). So the bar is hidden while the button is in view, which
+           is what "at page top" used to stand for here. */
+        const showButton = async () => {
+          await page.evaluate(() => {
+            const cta = document.querySelector(".pdp-actions .pdp-cta-btn");
+            const r = cta.getBoundingClientRect();
+            window.scrollTo({
+              top: window.scrollY + r.top - (window.innerHeight - r.height) / 2,
+              behavior: "instant"
+            });
+          });
+          await page
+            .waitForFunction(
+              () => !document.getElementById("pdpStickyBar").classList.contains("is-visible"),
+              { timeout: 3000 }
+            )
+            .catch(() => {});
+        };
+        await showButton();
+        const buttonInView = await page.evaluate(() => {
+          const r = document.querySelector(".pdp-actions .pdp-cta-btn").getBoundingClientRect();
+          return r.top >= 0 && r.bottom <= window.innerHeight;
+        });
+        assert.strictEqual(buttonInView, true, "the page's own Add button is on screen");
         const initialVisible = await page.$eval("#pdpStickyBar", (el) =>
           el.classList.contains("is-visible")
         );
         const initialAria = await page.$eval("#pdpStickyBar", (el) =>
           el.getAttribute("aria-hidden")
         );
-        assert.strictEqual(initialVisible, false, "Sticky bar must not be visible at page top");
-        assert.strictEqual(initialAria, "true", "Sticky bar aria-hidden must be true at page top");
+        assert.strictEqual(
+          initialVisible,
+          false,
+          "Sticky bar must not be visible while the page's button is"
+        );
+        assert.strictEqual(initialAria, "true", "Sticky bar aria-hidden must be true then");
 
         // Calculate CTA position and scroll past it
         const ctaBottom = await page.evaluate(() => {
@@ -503,16 +535,8 @@ function createStaticServer(port = 8089) {
           "Sticky bar aria-hidden must be false when visible"
         );
 
-        // Scroll back to the top
-        await page.evaluate(() => {
-          window.scrollTo(0, 0);
-        });
-        await page
-          .waitForFunction(
-            () => !document.getElementById("pdpStickyBar").classList.contains("is-visible"),
-            { timeout: 3000 }
-          )
-          .catch(() => {});
+        // Scroll back to the page's own button
+        await showButton();
 
         const backTopVisible = await page.$eval("#pdpStickyBar", (el) =>
           el.classList.contains("is-visible")
@@ -520,8 +544,12 @@ function createStaticServer(port = 8089) {
         const backTopAria = await page.$eval("#pdpStickyBar", (el) =>
           el.getAttribute("aria-hidden")
         );
-        assert.strictEqual(backTopVisible, false, "Sticky bar must hide when scrolled back to top");
-        assert.strictEqual(backTopAria, "true", "Sticky bar aria-hidden must be true at top");
+        assert.strictEqual(
+          backTopVisible,
+          false,
+          "Sticky bar must hide when the page's button is back in view"
+        );
+        assert.strictEqual(backTopAria, "true", "Sticky bar aria-hidden must be true then");
 
         await page.close();
       }

@@ -755,6 +755,67 @@ async function testStripeOrders() {
   eq(found.fulfilment.status, "shipped", "fulfillment_status is read from PaymentIntent metadata");
   eq(found.fulfilment.shippedAt, "2026-08-28", "shipped_at is read from PaymentIntent metadata");
   assert(found.fulfilment.trackingUrl.startsWith("https://"), "the tracking URL is passed through");
+  assert(
+    requested.includes("expand[]=payment_intent.latest_charge"),
+    "the charge is expanded for its refund state"
+  );
+  eq(found.delivery, "ship", "an order with a shipping address is a parcel");
+  eq(found.pickupMarket, null, "a parcel names no pick-up market");
+  eq(found.refund, "", "an order with no charge on file reports no refund");
+
+  /* How the order reaches its buyer, and whether the money went back: the
+     status page's words depend on both (it used to tell a refunded customer
+     and a market pick-up alike "Paid, being packed"). */
+  const variant = async (changes) =>
+    lookupOrder(env, {
+      sessionId: "cs_test_realorder",
+      email: "buyer@example.com",
+      fetchImpl: async () => ({
+        ok: true,
+        status: 200,
+        json: async () => ({ ...session, ...changes })
+      })
+    });
+  const pickup = await variant({
+    metadata: { pickup_market: "  Merry Little Market (Taylors, SC)  " },
+    collected_information: null,
+    shipping_details: null
+  });
+  eq(pickup.found, true, "the pick-up variant is found");
+  eq(pickup.delivery, "pickup", "a recorded pick-up market makes it a pick-up");
+  eq(pickup.pickupMarket, "Merry Little Market (Taylors, SC)", "the market is named, trimmed");
+  const digital = await variant({
+    metadata: {},
+    collected_information: null,
+    shipping_details: null,
+    total_details: { amount_shipping: 0 }
+  });
+  eq(digital.delivery, "digital", "no address and no shipping charge is a digital order");
+  eq(digital.pickupMarket, null, "a digital order names no market");
+  const refunded = await variant({
+    payment_intent: { id: "pi_123", metadata: {}, latest_charge: { refunded: true } }
+  });
+  eq(refunded.refund, "full", "a fully refunded charge reads full");
+  const partial = await variant({
+    payment_intent: {
+      id: "pi_123",
+      metadata: {},
+      latest_charge: { refunded: false, amount_refunded: 500 }
+    }
+  });
+  eq(partial.refund, "partial", "a part-refunded charge reads partial");
+  const unexpanded = await variant({ payment_intent: { id: "pi_123", latest_charge: "ch_1" } });
+  eq(unexpanded.refund, "", "an unexpanded charge id is not mistaken for a refund");
+  eq(unexpanded.disputed, false, "...nor for a dispute");
+  eq(found.disputed, false, "an order with no charge on file is not disputed");
+  const disputed = await variant({
+    payment_intent: {
+      id: "pi_123",
+      metadata: {},
+      latest_charge: { refunded: false, disputed: true }
+    }
+  });
+  eq(disputed.disputed, true, "a charge the card issuer is disputing reads disputed");
 
   const serialised = JSON.stringify(found);
   assert(!serialised.includes("Secret Ln"), "the street address is never returned");
@@ -2119,6 +2180,39 @@ async function testOrderStatusRoute() {
       shippedAt: "2026-09-01"
     },
     "the merchant's fulfilment keys are passed through"
+  );
+  eq(body.delivery, "ship", "the route says how the order reaches its buyer");
+  eq(body.pickupMarket, null, "a parcel names no market");
+  eq(body.refund, "", "no refund is reported for an untouched charge");
+  eq(body.disputed, false, "no dispute is reported for an untouched charge");
+  /* The same route for a pick-up that was part refunded and then disputed:
+     every word the status page chooses from has to survive the trip. */
+  const pickupSession = {
+    ...session,
+    metadata: { pickup_market: "Merry Little Market (Taylors, SC)" },
+    payment_intent: {
+      ...session.payment_intent,
+      latest_charge: { refunded: false, amount_refunded: 500, disputed: true }
+    }
+  };
+  await withFetch(
+    async (url) =>
+      url.includes("/checkout/sessions/cs_order_00000001")
+        ? { ok: true, status: 200, json: async () => pickupSession }
+        : { ok: false, status: 404, json: async () => ({ error: {} }) },
+    async () => {
+      const res = await worker.fetch(
+        post("/api/order-status", { sessionId: "cs_order_00000001", email: "shopper@example.com" }),
+        env,
+        noCtx
+      );
+      eq(res.status, 200, "the pick-up variant is found through the route");
+      const pickupBody = await res.json();
+      eq(pickupBody.delivery, "pickup", "the route reports a pick-up");
+      eq(pickupBody.pickupMarket, "Merry Little Market (Taylors, SC)", "...and its market");
+      eq(pickupBody.refund, "partial", "...and a part refund");
+      eq(pickupBody.disputed, true, "...and an open dispute");
+    }
   );
   const serialised = JSON.stringify(body);
   assert(!serialised.includes("12 Private Street"), "the street address is never returned");

@@ -16,7 +16,10 @@
  *      quantities and unit prices, total, status, a tracking link when
  *      the parcel has one, a Reorder button, and the points balance when
  *      the loyalty switch is on. The token works once; a refresh shows
- *      the form again with a note saying why.
+ *      the form again with a note saying why (OPENED_FLAG below).
+ *      While the list loads, and when the link turns out to be spent, the
+ *      answer sits ABOVE the email card with the card hidden or under it:
+ *      it used to render below the card, off the bottom of every phone.
  *
  * NOTHING HERE MAY USE innerHTML WITH A SERVER STRING. Line names come
  * from Stripe by way of the catalog and tracking links from metadata a
@@ -32,6 +35,9 @@
   var LINK_ENDPOINT = "/api/orders/request-link";
   var LIST_ENDPOINT = "/api/orders";
   var CONTACT_EMAIL = "orders@yallternativeliving.com";
+  /* sessionStorage, this tab only, holding the single character "1": that a
+     link was opened here. Never the token, never an address. */
+  var OPENED_FLAG = "yl_orders_link_opened";
 
   /**
    * Translates a dictionary key with variable substitution or fallback.
@@ -131,6 +137,11 @@
     if (s === "delivered") return tr("orders.delivered", null, "Delivered");
     if (s === "refunded") return tr("orders.refunded", null, "Refunded");
     if (s === "cancelled" || s === "canceled") return tr("orders.cancelled", null, "Cancelled");
+    /* A disputed order fell through to "Paid, being packed". */
+    if (s === "disputed") return tr("orders.disputed", null, "Under review");
+    /* The webhook writes this once the card issuer sides with the buyer:
+       the money went back, and "Paid, being packed" was untrue twice over. */
+    if (s === "disputed_lost") return tr("orders.refunded", null, "Refunded");
     return tr("orders.processing", null, "Paid, being packed");
   }
 
@@ -289,7 +300,8 @@
             "orders.reorderedSome",
             { count: plan.items.length, skipped: plan.skipped },
             plan.items.length +
-              " line(s) added to your cart. " +
+              (plan.items.length === 1 ? " item" : " items") +
+              " added to your cart. " +
               plan.skipped +
               " could not be re-added (sold out, changed, or picked fresh from the shop)."
           )
@@ -305,17 +317,23 @@
   /* ---------------------------------------------------------- rendering */
 
   /**
-   * Derives a concise, human-friendly order reference from a Stripe Checkout
-   * Session ID without leaking the full session token in support links.
+   * The short order number: the last 8 letters and digits of the Stripe
+   * Checkout Session ID, upper-cased.
+   *
+   * This is the SAME number the confirmation email leads with
+   * (workers/routes/stripe-webhook.js shortOrderRef, which prints it as
+   * "#A1B2C3D4") and the one thank-you.html shows. It used to be a
+   * 12-character mixed-case tail here, so one order carried three different
+   * "order numbers" depending on where the shopper looked (rendered-page
+   * audit, 2026-12-11). Keep the three in step.
    *
    * @param {?string} sessionId Stripe Checkout Session ID (e.g. cs_live_...).
-   * @return {string} Short order reference, or empty string if unavailable.
+   * @return {string} Short order number without the "#", or "" if unavailable.
    */
   function shortOrderRef(sessionId) {
-    var raw = String(sessionId || "").trim();
-    if (!raw) return "";
-    var tail = raw.split("_").pop() || raw;
-    return tail.length > 12 ? tail.slice(-12) : tail;
+    var clean = String(sessionId || "").replace(/[^A-Za-z0-9]/g, "");
+    if (!clean) return "";
+    return clean.slice(-8).toUpperCase();
   }
 
   /**
@@ -384,6 +402,13 @@
     );
     head.appendChild(el("span", "orders-status", statusWords(order.status)));
     card.appendChild(head);
+    /* The number the confirmation email calls this order, so a shopper with
+       three cards and one email can tell which is which. */
+    if (ref) {
+      card.appendChild(
+        el("p", "orders-card-ref", tr("orders.orderNumber", { ref: ref }, "Order #" + ref))
+      );
+    }
 
     var items = Array.isArray(order.items) ? order.items : [];
     if (items.length) {
@@ -729,26 +754,83 @@
        the shopper's email in the URL. */
     if (submitBtn) submitBtn.disabled = false;
 
-    form.addEventListener("submit", function (e) {
-      e.preventDefault();
-      var email = emailInput ? String(emailInput.value || "").trim() : "";
+    /* The message alone was not tied to the field: no aria-invalid, no
+       aria-describedby, so a screen reader heard the alert once and then
+       found an ordinary email box. `aboutField` is false for a failure that
+       is not the address's fault (the Worker is down, too many requests). */
+    function showRequestError(text, aboutField) {
+      if (errorEl) {
+        errorEl.textContent = text;
+        errorEl.hidden = false;
+      }
+      if (emailInput && aboutField) {
+        emailInput.setAttribute("aria-invalid", "true");
+        emailInput.setAttribute("aria-describedby", "ordersRequestError ordersEmailHint");
+      }
+    }
+    function clearRequestError() {
       if (errorEl) {
         errorEl.hidden = true;
         errorEl.textContent = "";
       }
+      if (emailInput) {
+        emailInput.removeAttribute("aria-invalid");
+        emailInput.setAttribute("aria-describedby", "ordersEmailHint");
+      }
+    }
+    /* "Try again in a minute" on its own was a dead end when a minute did
+       not fix it: the failure now carries the address a person answers. */
+    function showSendFailure() {
+      showRequestError(
+        tr(
+          "orders.sendFailed",
+          null,
+          "We couldn't send a link just now. Try again in a minute, or"
+        ),
+        false
+      );
+      if (!errorEl) return;
+      errorEl.appendChild(document.createTextNode(" "));
+      var a = el("a", "", tr("orders.emailUsLower", null, "email us"));
+      a.setAttribute("href", mailtoHref());
+      errorEl.appendChild(a);
+      errorEl.appendChild(
+        document.createTextNode(
+          tr("orders.sendFailedTail", null, " from the address you ordered with.")
+        )
+      );
+    }
+
+    /* The bot check can take several seconds before the request even
+       leaves; a disabled button with its label unchanged read as a dead
+       page. The label lives in a <span> beside the icon. */
+    var btnLabelEl =
+      submitBtn && typeof submitBtn.querySelector === "function"
+        ? submitBtn.querySelector("span")
+        : null;
+    var btnLabelText = btnLabelEl ? btnLabelEl.textContent : "";
+    function setSending(on) {
+      if (submitBtn) submitBtn.disabled = on;
+      if (btnLabelEl) {
+        btnLabelEl.textContent = on
+          ? tr("orders.sending", null, "Sending your link…")
+          : btnLabelText;
+      }
+    }
+
+    form.addEventListener("submit", function (e) {
+      e.preventDefault();
+      var email = emailInput ? String(emailInput.value || "").trim() : "";
+      clearRequestError();
       if (!email || email.indexOf("@") === -1 || !/^[^\s@]+@[^\s@.]+\.[^\s@]+$/.test(email)) {
-        if (errorEl) {
-          errorEl.textContent = tr(
-            "orders.badEmail",
-            null,
-            "Please enter the email address you ordered with."
-          );
-          errorEl.hidden = false;
-        }
+        showRequestError(
+          tr("orders.badEmail", null, "Please enter the email address you ordered with."),
+          true
+        );
         if (emailInput) emailInput.focus();
         return;
       }
-      if (submitBtn) submitBtn.disabled = true;
+      setSending(true);
       /* Wait for the Turnstile token rather than reading whatever exists at
          this instant: the widget only loads on the first focus in the form,
          so a quick or autofilled submit went out with none and the Worker
@@ -778,11 +860,21 @@
         .then(
           function (res) {
             resetTs();
-            if (submitBtn) submitBtn.disabled = false;
-            if (res.status === 200) {
+            setSending(false);
+            /* The Worker's own { ok: true }, not just a 200 (which any proxy
+               page can produce): see the same rule in main.js. */
+            if (res.status === 200 && res.data && res.data.ok === true) {
               /* One confirmation for every address: the copy comes from the
                page (and so from /admin), not from the Worker. */
               form.hidden = true;
+              /* "Ask for a fresh one below" has just been done: left in
+                 place it sat above "a link is on its way". */
+              var spent =
+                listEl && listEl.querySelector ? listEl.querySelector(".orders-notice") : null;
+              if (spent && resultSection) {
+                while (listEl.firstChild) listEl.removeChild(listEl.firstChild);
+                resultSection.hidden = true;
+              }
               if (confirmEl) {
                 confirmEl.hidden = false;
                 // Move focus to the confirmation so a screen reader announces it.
@@ -793,43 +885,38 @@
               if (tryWrap) tryWrap.hidden = false;
               return;
             }
-            if (errorEl) {
-              errorEl.textContent =
-                res.status === 429
-                  ? tr(
-                      "orders.rateLimited",
-                      null,
-                      "Too many requests. Please try again in ten minutes."
-                    )
-                  : res.status === 404
-                    ? tr("orders.off", null, "Order history is switched off right now.")
-                    : res.status === 403 && res.data && res.data.error
-                      ? String(res.data.error)
-                      : res.status === 400 && res.data && res.data.error
-                        ? tr(
-                            "orders.badEmail",
-                            null,
-                            "Please enter the email address you ordered with."
-                          )
-                        : tr(
-                            "orders.unavailable",
-                            null,
-                            "We couldn't send a link just now. Please try again in a minute."
-                          );
-              errorEl.hidden = false;
+            if (res.status === 400 && res.data && res.data.error) {
+              showRequestError(
+                tr("orders.badEmail", null, "Please enter the email address you ordered with."),
+                true
+              );
+              if (emailInput) emailInput.focus();
+              return;
+            }
+            if (res.status === 429) {
+              showRequestError(
+                tr(
+                  "orders.rateLimited",
+                  null,
+                  "Too many requests. Please try again in ten minutes."
+                ),
+                false
+              );
+            } else if (res.status === 404) {
+              showRequestError(
+                tr("orders.off", null, "Order history is switched off right now."),
+                false
+              );
+            } else if (res.status === 403 && res.data && res.data.error) {
+              showRequestError(String(res.data.error), false);
+            } else {
+              showSendFailure();
             }
           },
           function () {
             resetTs();
-            if (submitBtn) submitBtn.disabled = false;
-            if (errorEl) {
-              errorEl.textContent = tr(
-                "orders.unavailable",
-                null,
-                "We couldn't send a link just now. Please try again in a minute."
-              );
-              errorEl.hidden = false;
-            }
+            setSending(false);
+            showSendFailure();
           }
         );
     });
@@ -852,66 +939,126 @@
       });
     }
 
-    var token = takeTokenFromUrl();
-    if (!token) return;
+    /* Everything the emailed link produces goes ABOVE the email card. It
+       used to render under it: at 375x667 the loading line, the "link
+       already used" notice and the failure notice all sat at y=728, below
+       the fold, so the shopper who had just tapped the link in their inbox
+       saw only a form asking for their email again (rendered-page audit,
+       2026-12-11). */
+    function resultFirst() {
+      if (
+        resultSection &&
+        card &&
+        card.parentNode &&
+        resultSection.parentNode === card.parentNode
+      ) {
+        card.parentNode.insertBefore(resultSection, card);
+        if (resultSection.classList) resultSection.classList.add("is-first");
+      }
+      showList();
+    }
+    /* A notice the shopper has to act on (ask for a fresh link, write to
+       us) takes focus, so the keyboard and the reading position are both on
+       it and the form is the next stop. */
+    function focusNotice() {
+      var p = typeof listEl.querySelector === "function" ? listEl.querySelector("p") : null;
+      if (!p || typeof p.focus !== "function") return;
+      p.setAttribute("tabindex", "-1");
+      p.focus();
+    }
+    function storeFlag(op) {
+      try {
+        var store = window.sessionStorage;
+        if (!store) return "";
+        if (op === "set") store.setItem(OPENED_FLAG, "1");
+        return store.getItem(OPENED_FLAG) || "";
+      } catch (e) {
+        void e;
+        return "";
+      }
+    }
 
-    showList();
-    renderNotice(listEl, tr("orders.loading", null, "Opening your orders…"), false);
-    loadOrders(token).then(
-      function (res) {
-        if (res.status === 200 && res.data && Array.isArray(res.data.orders)) {
-          if (card) card.hidden = true;
-          renderOrders(listEl, res.data);
-          var h = listEl.querySelector("h2");
-          if (h) {
-            h.setAttribute("tabindex", "-1");
-            h.focus();
-          }
-          return;
-        }
-        if (res.status === 403) {
-          renderNotice(
-            listEl,
-            tr(
-              "orders.linkUsed",
-              null,
-              "That link has expired or was already used. Ask for a fresh one below; each link opens once."
-            ),
-            false
-          );
-          return;
-        }
-        if (res.status === 404) {
-          if (card) card.hidden = true;
-          renderNotice(
-            listEl,
-            tr("orders.off", null, "Order history is switched off right now."),
-            true
-          );
-          return;
-        }
+    var token = takeTokenFromUrl();
+    if (!token) {
+      /* A refresh (or Back) after the list was shown: the token is gone
+         from the URL and spent on the server, so the page is the bare form
+         again. Say why, rather than look like the orders vanished. */
+      if (storeFlag("get") === "1") {
+        resultFirst();
         renderNotice(
           listEl,
           tr(
-            "orders.unavailable",
+            "orders.linkSpent",
             null,
-            "We couldn't open your orders just now. Please try the link again in a minute."
+            "Your link opened your orders once, and that was its one use. Ask for a fresh one below to see them again."
           ),
-          true
-        );
-      },
-      function () {
-        renderNotice(
-          listEl,
-          tr(
-            "orders.unavailable",
-            null,
-            "We couldn't open your orders just now. Please try the link again in a minute."
-          ),
-          true
+          false
         );
       }
-    );
+      return;
+    }
+
+    /* The card comes back only if the link turns out not to work. */
+    if (card) card.hidden = true;
+    resultFirst();
+    renderNotice(listEl, tr("orders.loading", null, "Opening your orders…"), false);
+    loadOrders(token).then(function (res) {
+      if (res.status === 200 && res.data && Array.isArray(res.data.orders)) {
+        storeFlag("set");
+        /* "Type the email you ordered with..." above "Your 4 orders" was
+             an instruction for a step already done. */
+        var lede = document.querySelector(".order-status-header .lede");
+        if (lede) lede.hidden = true;
+        renderOrders(listEl, res.data);
+        var h = listEl.querySelector("h2");
+        if (h) {
+          h.setAttribute("tabindex", "-1");
+          h.focus();
+        }
+        return;
+      }
+      if (res.status === 403) {
+        if (card) card.hidden = false;
+        renderNotice(
+          listEl,
+          tr(
+            "orders.linkUsed",
+            null,
+            "That link has expired or was already used. Ask for a fresh one below; each link opens once."
+          ),
+          false
+        );
+        focusNotice();
+        return;
+      }
+      if (res.status === 404) {
+        if (card) card.hidden = true;
+        renderNotice(
+          listEl,
+          tr("orders.off", null, "Order history is switched off right now."),
+          true
+        );
+        return;
+      }
+      openFailed();
+    }, openFailed);
+
+    /* The Worker did not answer, or answered something unreadable. The link
+       may or may not have been spent, so both ways forward are offered:
+       the mail link in the notice and the form underneath it. */
+    function openFailed() {
+      if (card) card.hidden = false;
+      renderNotice(
+        listEl,
+        tr(
+          "orders.openFailed",
+          null,
+          "We couldn't open your orders just now. Try the link from your email again in a minute, or ask for a fresh one below."
+        ),
+        true
+      );
+      focusNotice();
+    }
   }
 
   /* Exposed for the test harnesses (scripts/orders-page.browser.test.js and

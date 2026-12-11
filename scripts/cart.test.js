@@ -109,10 +109,15 @@ const mockDocument = {
   }
 };
 
+/* Listeners cart.js puts on window, kept so a test can fire one: `pageshow`
+   is how a page restored from the back/forward cache finds out. */
+const windowListeners = {};
 const mockWindow = {
   document: mockDocument,
   localStorage: mockLocalStorage,
-  addEventListener: () => {},
+  addEventListener: (type, fn) => {
+    (windowListeners[type] = windowListeners[type] || []).push(fn);
+  },
   YL_CONTENT: { site: { loyaltyPointsPerDollar: 1 } }
 };
 
@@ -276,7 +281,9 @@ if (drawer) {
     "gift order checkbox": 'id="yl-cart-giftorder-checkbox"',
     "gift card prompt": 'class="yl-cart-giftcard-toggle"',
     "promo code prompt": "yl-cart-promo-toggle",
-    "subtotal breakdown": "yl-cart-breakdown",
+    "subtotal breakdown": 'class="yl-cart-breakdown"',
+    "shipping row": "yl-cart-total-shipping",
+    "checkout error slot": 'class="yl-cart-error-slot"',
     "Share Cart": "yl-cart-share-btn",
     "fine print": "yl-cart-note"
   };
@@ -286,22 +293,60 @@ if (drawer) {
       "footer renders the " + name + " exactly once"
     );
   });
-  ["checkout", "estimated total"].forEach((name) => {
+  /* The dock is the money and the button: Subtotal, Shipping and the total
+     they add up to, then the slot a checkout error is written into, then
+     Checkout. The breakdown used to scroll, which left "Estimated total $28"
+     docked over an $18 line with the $10 of shipping out of sight (2026-12
+     rendered audit). */
+  [
+    "subtotal breakdown",
+    "shipping row",
+    "estimated total",
+    "checkout error slot",
+    "checkout"
+  ].forEach((name) => {
     assert(dockRegion.includes(footerParts[name]), name + " is in the dock");
     assert(!scrollRegion.includes(footerParts[name]), name + " is not in the scroll area");
   });
+  /* Nothing a shopper types into or toggles belongs in the dock: that is
+     what once grew it to 289px and squeezed the scroll area to 12px. */
   [
     "pick-up checkbox",
     "gift order checkbox",
     "gift card prompt",
     "promo code prompt",
-    "subtotal breakdown",
     "Share Cart",
     "fine print"
   ].forEach((name) => {
     assert(scrollRegion.includes(footerParts[name]), name + " is in the scroll area");
     assert(!dockRegion.includes(footerParts[name]), name + " is not in the dock");
   });
+  const inOrder = (html, names) =>
+    names.every((name, i) => {
+      const at = html.indexOf(footerParts[name]);
+      return at !== -1 && (i === 0 || at > html.indexOf(footerParts[names[i - 1]]));
+    });
+  assert(
+    inOrder(dockRegion, [
+      "subtotal breakdown",
+      "estimated total",
+      "checkout error slot",
+      "checkout"
+    ]),
+    "dock reads breakdown, total, error slot, Checkout: an error lands ABOVE the button"
+  );
+  assert(
+    inOrder(scrollRegion, [
+      "gift card prompt",
+      "promo code prompt",
+      "pick-up checkbox",
+      "gift order checkbox",
+      "Share Cart",
+      "fine print"
+    ]),
+    "scroll area leads with what changes the price: codes, pick-up, then the gift note"
+  );
+  assert(!/<(input|select|textarea)\b/.test(dockRegion), "dock holds no form field");
 
   // Test drawer state
   YLCart.open();
@@ -804,6 +849,167 @@ assert(
   footHTML.includes("Add $15 more to unlock a Free Handcrafted Pocket Salve!"),
   "The milestone banner itself also names the real next reward, not 'free shipping'"
 );
+
+/* ==========================================================
+   2026-12 rendered audit: the free pocket salve is a line in the order,
+   and the pick-up picker says when and where
+   ----------------------------------------------------------
+   The meter promised "Free Handcrafted Pocket Salve unlocked" and then the
+   order summary showed nothing of the kind: the Worker adds the line at
+   checkout, so the drawer never listed it. freeGiftFor() applies the
+   Worker's own rule (resolveFreeGiftThresholdCents in workers/checkout.js:
+   the first milestone with the gift icon or "salve"/"gift" in its reward,
+   else $60, against the PHYSICAL subtotal).
+   ========================================================== */
+{
+  const internals = require("../assets/js/cart.js");
+  const { resolveFreeGiftThresholdCents } = require("../workers/checkout.js");
+  eq(typeof internals.freeGiftFor, "function", "cart.js exports freeGiftFor");
+  eq(
+    typeof resolveFreeGiftThresholdCents,
+    "function",
+    "the Worker exports its free gift threshold to compare against"
+  );
+
+  const SHOPS = [
+    ["no shop settings at all", undefined],
+    [
+      "the shipped milestones",
+      {
+        shippingMilestones: [
+          { threshold: 40, reward: "Free Tracked Shipping", icon: "truck" },
+          { threshold: 60, reward: "Free Handcrafted Pocket Salve", icon: "gift" }
+        ]
+      }
+    ],
+    [
+      "a raised gift milestone",
+      {
+        shippingMilestones: [
+          { threshold: 50, reward: "Free Tracked Shipping", icon: "truck" },
+          { threshold: 75, reward: "Handcrafted Pocket Salve", icon: "gift" }
+        ]
+      }
+    ],
+    [
+      "a gift milestone named only by its reward",
+      { shippingMilestones: [{ threshold: 45.5, reward: "A little gift from us" }] }
+    ],
+    [
+      "a malformed gift milestone",
+      { shippingMilestones: [{ threshold: "soon", reward: "Free Pocket Salve", icon: "gift" }] }
+    ]
+  ];
+  SHOPS.forEach(([label, shop]) => {
+    mockWindow.YL_PRODUCTS = shop ? { products: [], shop } : null;
+    const cents = resolveFreeGiftThresholdCents(shop ? { shop } : null);
+    const dollars = cents / 100;
+    eq(
+      internals.freeGiftFor(dollars - 0.01),
+      null,
+      `free gift, ${label}: a cent under the Worker's $${dollars} earns nothing`
+    );
+    const earned = internals.freeGiftFor(dollars);
+    eq(
+      earned && earned.threshold,
+      dollars,
+      `free gift, ${label}: exactly the Worker's $${dollars} earns it`
+    );
+    assert(
+      earned && /^Free /.test(earned.name) && !/^Free Free/.test(earned.name),
+      `free gift, ${label}: the line is named "Free ..." once (${earned && earned.name})`
+    );
+  });
+
+  /* In the drawer: a line of its own once earned, never before, never for
+     a cart with nothing to ship, and never one of the shopper's lines. */
+  mockWindow.YL_PRODUCTS = null;
+  const giftCart = (items) => {
+    storage.set("yl-cart-v1", JSON.stringify(items));
+    YLCart.init({ force: true });
+    return drawerItemsHTML();
+  };
+  const under = giftCart([{ id: "physical-item", qty: 2, price: 29.99, name: "Physical Item" }]);
+  assert(under.includes("yl-cart-line"), "free gift fixture: the $59.98 cart renders its line");
+  assert(!under.includes("yl-cart-gift-line"), "at $59.98 no free gift line is shown");
+  const over = giftCart([{ id: "physical-item", qty: 2, price: 30, name: "Physical Item" }]);
+  const overTop = topLevelElements(over);
+  const giftLines = overTop.filter((el) => /\byl-cart-gift-line\b/.test(el.className));
+  eq(giftLines.length, 1, "at $60 the free gift is one line in the order");
+  if (giftLines.length === 1) {
+    const html = giftLines[0].html;
+    assert(html.includes("Free Handcrafted Pocket Salve"), "...named for what it is");
+    assert(/yl-cart-gift-price">Free</.test(html), '...priced "Free"');
+    assert(
+      !/<button|<input|<a\b|data-key|data-cart-action/.test(html),
+      "...with nothing to press: no quantity, no remove, no key"
+    );
+    assert(
+      !giftLines[0].className.split(/\s+/).includes("yl-cart-line"),
+      "...and not a .yl-cart-line, so nothing that counts the shopper's lines sees it"
+    );
+    eq(overTop.indexOf(giftLines[0]), overTop.length - 1, "...after the shopper's own lines");
+  }
+  eq(YLCart.items().length, 1, "...and the cart itself still holds one line");
+  const cardsOnly = giftCart([
+    {
+      id: "yallternative-gift-card",
+      qty: 1,
+      price: 100,
+      name: "Gift Card",
+      variantName: "Amount",
+      variantLabel: "Preset $100"
+    }
+  ]);
+  assert(cardsOnly.includes("yl-cart-line"), "free gift fixture: the $100 gift card renders");
+  assert(
+    !cardsOnly.includes("yl-cart-gift-line"),
+    "a $100 gift card earns no pocket salve: nothing ships, as at the Worker"
+  );
+
+  /* The pick-up picker. */
+  eq(typeof internals.pickupOptionText, "function", "cart.js exports pickupOptionText");
+  eq(typeof internals.pickupDetailFor, "function", "cart.js exports pickupDetailFor");
+  const market = {
+    id: "merry-little-market",
+    name: "Merry Little Market",
+    date: "2026-12-13",
+    dateLabel: "December 13, 2026 · Sunday, 11am to 4pm",
+    venue: "The Depot",
+    location: "Landrum, SC"
+  };
+  eq(
+    internals.pickupOptionText(market),
+    "Merry Little Market, Dec 13",
+    "the option shows the market and its date, short enough for a phone"
+  );
+  eq(
+    internals.pickupLabelFor(market),
+    "Merry Little Market — December 13, 2026 · Sunday, 11am to 4pm (Landrum, SC)",
+    "the label checkout matches on is unchanged"
+  );
+  eq(
+    internals.pickupDetailFor(market),
+    { when: "December 13, 2026 · Sunday, 11am to 4pm", where: "The Depot, Landrum, SC" },
+    "the detail line carries the weekday, the hours, the venue and the town"
+  );
+  eq(
+    internals.pickupOptionText({ name: "Mystery Market", dateLabel: "Sometime soon" }),
+    "Mystery Market",
+    "a market with no ISO date is named without one"
+  );
+  eq(
+    internals.pickupOptionText({ name: "Late Market", date: "2026-12-31T23:30:00-05:00" }),
+    "Late Market, Dec 31",
+    "the day is the calendar day in the date, not shifted by a time zone"
+  );
+  eq(
+    internals.pickupDetailFor({ name: "Bare Market" }),
+    { when: "", where: "Landrum, SC" },
+    "a market with no venue or town falls back to Landrum, as the label does"
+  );
+  eq(internals.pickupDetailFor(null), { when: "", where: "" }, "no market, no detail");
+}
 
 mockWindow.YL_PRODUCTS = null;
 
@@ -1738,6 +1944,205 @@ assert(
     );
     YLCart.init({ force: true });
 
+    /* ==========================================================
+       2026-12 rendered audit: what Checkout says while it waits, where a
+       refusal goes, and getting the button back after Back from Stripe
+       ========================================================== */
+    {
+      const tick = () => new Promise((r) => setTimeout(r, 0));
+      const GENERIC = "Sorry, checkout isn't available right now. Please try again in a moment.";
+      const OFFLINE = "Looks like you're offline. Check your connection, then try Checkout again.";
+
+      /* A 500, then a retry that never answers. */
+      global.fetch = async () => ({ ok: false, status: 500, json: async () => ({}) });
+      checkoutButton()._listeners = {};
+      YLCart.open();
+      eq(checkoutButton().textContent, "Checkout", "idle, the button reads Checkout");
+      checkoutButton()._fire("click");
+      eq(
+        checkoutButton().textContent,
+        "Starting checkout…",
+        'while the Worker is asked the button reads "Starting checkout…", not "Redirecting…"'
+      );
+      eq(checkoutButton().disabled, true, "...and is disabled");
+      await tick();
+      await tick();
+      eq(errorText(), GENERIC, "a 500 shows the house sentence");
+      assert(!/--|—/.test(errorText()), "...which carries no double hyphen or dash");
+      eq(checkoutButton().textContent, "Checkout", "...and the button reads Checkout again");
+      eq(checkoutButton().disabled, false, "...and is enabled again");
+
+      let answer = null;
+      global.fetch = () =>
+        new Promise((resolve) => {
+          answer = resolve;
+        });
+      checkoutButton()._listeners = {};
+      YLCart.open();
+      checkoutButton()._fire("click");
+      eq(
+        errorText(),
+        "",
+        "a retry clears the last attempt's error before the new answer comes back"
+      );
+      eq(
+        checkoutButton().textContent,
+        "Starting checkout…",
+        "...while the button says it is trying"
+      );
+      assert(typeof answer === "function", "the retry reached the Worker");
+
+      /* The Worker answers with a URL: only now is it "Redirecting…". */
+      answer({
+        ok: true,
+        status: 200,
+        json: async () => ({ url: "https://checkout.stripe.com/pay/cs_test_back" })
+      });
+      await tick();
+      await tick();
+      eq(
+        checkoutButton().textContent,
+        "Redirecting…",
+        'once the Worker has answered with a URL the button reads "Redirecting…"'
+      );
+      eq(checkoutButton().disabled, true, "...and stays disabled while the page leaves");
+
+      /* Back from Stripe: the page comes out of the back/forward cache
+         exactly as it was frozen, and only `pageshow` says so. */
+      const pageshow = windowListeners.pageshow || [];
+      assert(pageshow.length > 0, "cart.js listens for pageshow on window");
+      pageshow.forEach((fn) => fn({ type: "pageshow", persisted: false }));
+      eq(
+        checkoutButton().disabled,
+        true,
+        "an ordinary pageshow (a first load, not a restore) leaves the redirect alone"
+      );
+      /* The purchase went through in the meantime, in another tab. */
+      storage.set(
+        "yl-cart-v1",
+        JSON.stringify({
+          version: 1,
+          items: [{ id: "physical-item", qty: 3, price: 20, name: "Physical Item" }]
+        })
+      );
+      eq(YLCart.count(), 1, "(the frozen page still holds the cart it was left with)");
+      pageshow.forEach((fn) => fn({ type: "pageshow", persisted: true }));
+      eq(
+        checkoutButton().disabled,
+        false,
+        "a page restored from the back/forward cache gets an enabled Checkout back"
+      );
+      eq(checkoutButton().textContent, "Checkout", "...reading Checkout, not Redirecting…");
+      eq(YLCart.count(), 3, "...and re-reads the cart, which no storage event reached");
+
+      /* Offline says so. navigator.onLine is believed only when it is false,
+         and only for a request that got no answer at all. */
+      const navDescriptor = Object.getOwnPropertyDescriptor(globalThis, "navigator");
+      const setOnline = (onLine) =>
+        Object.defineProperty(globalThis, "navigator", {
+          value: { onLine },
+          configurable: true,
+          writable: true
+        });
+      const attempt = async (fetchImpl) => {
+        global.fetch = fetchImpl;
+        checkoutButton()._listeners = {};
+        YLCart.open();
+        checkoutButton()._fire("click");
+        await tick();
+        await tick();
+        return errorText();
+      };
+      const dropped = () => Promise.reject(new TypeError("Failed to fetch"));
+      const refused = async () => ({ ok: false, status: 503, json: async () => ({}) });
+      try {
+        setOnline(false);
+        eq(await attempt(dropped), OFFLINE, "offline and unanswered: the error says so");
+        eq(
+          await attempt(refused),
+          GENERIC,
+          "offline flag but the Worker DID answer: its refusal is not blamed on the connection"
+        );
+        setOnline(true);
+        eq(await attempt(dropped), GENERIC, "online and unanswered: the house sentence");
+      } finally {
+        if (navDescriptor) Object.defineProperty(globalThis, "navigator", navDescriptor);
+        else delete globalThis.navigator;
+      }
+      eq(checkoutButton().disabled, false, "every one of those leaves Checkout usable");
+
+      /* ---- A gift note belongs to a parcel ----
+         The tick box is not offered on a cart of gift cards, so a tick left
+         over from an earlier cart must not reach the Worker either. */
+      const savedContent = mockWindow.YL_CONTENT;
+      mockWindow.YL_CONTENT = { site: { enableGiftOrders: true } };
+      const sendCart = async (items) => {
+        storage.clear();
+        storage.set("yl-cart-v1", JSON.stringify({ version: 1, items }));
+        storage.set("yl_is_gift_order", "true");
+        storage.set("yl_gift_message", "Happy birthday, Mama");
+        YLCart.init({ force: true });
+        let body = null;
+        global.fetch = (url, opts) => {
+          body = JSON.parse(opts.body);
+          return Promise.resolve({ ok: false, status: 400, json: async () => ({ error: "stop" }) });
+        };
+        checkoutButton()._listeners = {};
+        const foot = drawerFootHTML();
+        YLCart.open();
+        checkoutButton()._fire("click");
+        await tick();
+        await tick();
+        return { body, foot, lines: drawerItemsHTML() };
+      };
+      const CARD = {
+        id: "yallternative-gift-card",
+        qty: 1,
+        price: 42,
+        name: "Gift Card",
+        variantName: "Amount",
+        variantLabel: "Preset $42"
+      };
+      const SOAP = { id: "physical-item", qty: 1, price: 20, name: "Physical Item" };
+
+      const cardOnly = await sendCart([CARD]);
+      eq(YLCart.items().length, 1, "gift-card-only fixture: the card is the cart's one line");
+      assert(cardOnly.body, "gift-card-only cart: checkout reached the Worker");
+      eq(
+        cardOnly.body &&
+          ["isGiftOrder", "is_gift_order", "giftMessage", "gift_message"].filter(
+            (k) => k in cardOnly.body
+          ),
+        [],
+        "gift-card-only cart: no gift flag and no packing-slip note are sent"
+      );
+      assert(
+        !cardOnly.foot.includes("yl-cart-giftorder-wrap"),
+        "gift-card-only cart: the gift note is not offered"
+      );
+      assert(cardOnly.lines.includes("Amount: $42"), 'the gift card line reads "Amount: $42"');
+      assert(!/Variant:|Preset \$42</.test(cardOnly.lines), '...not "Variant: Preset $42"');
+
+      const withParcel = await sendCart([CARD, SOAP]);
+      eq(YLCart.items().length, 2, "mixed fixture: both lines survive");
+      eq(
+        withParcel.body && [withParcel.body.isGiftOrder, withParcel.body.gift_message],
+        [true, "Happy birthday, Mama"],
+        "with something to pack, the gift flag and the note are sent as before"
+      );
+      assert(withParcel.foot.includes("yl-cart-giftorder-wrap"), "...and the gift note is offered");
+      mockWindow.YL_CONTENT = savedContent;
+      storage.clear();
+      storage.set(
+        "yl-cart-v1",
+        JSON.stringify({
+          version: 1,
+          items: [{ id: "physical-item", qty: 1, price: 20, name: "Physical Item" }]
+        })
+      );
+      YLCart.init({ force: true });
+    }
+
     global.fetch = originalFetch;
 
     /* ==========================================================
@@ -1773,23 +2178,52 @@ assert(
       itemsRule && /flex:\s*0\s+1\s+auto/.test(itemsRule[0]),
       "cart.css: .yl-cart-items sizes to its lines instead of stretching (flex: 0 1 auto)"
     );
-    /* Below 500px of height the split gives way to one drawer-wide scroller
-       with the dock pinned (red team, 2026-10-09: the footer's own scroller
-       was 12px tall at 667x375). scripts/cart-drawer-layout.browser.test.js
-       measures the result; this pins the three rules it depends on. */
-    const shortQuery = cartCss.match(/@media\s*\(max-height:\s*500px\)\s*\{([\s\S]*?)\n\}/);
+    /* On a phone (600px wide or less) or a short window (500px tall or
+       less) the split gives way to one drawer-wide scroller with the dock
+       pinned. First for height alone (red team, 2026-10-09: the footer's own
+       scroller was 12px tall at 667x375), then for every phone (2026-12
+       rendered audit: three nested scrollers at 375x667).
+       scripts/cart-drawer-layout.browser.test.js measures the result; this
+       pins the rules it depends on, and that BOTH conditions select them. */
+    const shortQuery = cartCss.match(
+      /@media\s*\(max-width:\s*600px\),\s*\(max-height:\s*500px\)\s*\{([\s\S]*?)\n\}/
+    );
     const shortBody = shortQuery ? shortQuery[1] : "";
     assert(
+      shortBody.length > 0,
+      "cart.css: one block covers phones (max-width: 600px) and short windows (max-height: 500px)"
+    );
+    assert(
       /\.yl-cart-drawer\s*\{[^}]*overflow-y:\s*auto/.test(shortBody),
-      "cart.css: on a short screen the whole drawer is the scroller"
+      "cart.css: on a phone or a short screen the whole drawer is the scroller"
     );
     assert(
       /\.yl-cart-foot\s*\{[^}]*display:\s*contents/.test(shortBody),
-      "cart.css: on a short screen the footer's regions join the drawer's own column"
+      "cart.css: on a phone or a short screen the footer's regions join the drawer's own column"
     );
     assert(
       /\.yl-cart-head\s*\{[^}]*position:\s*sticky/.test(shortBody),
-      "cart.css: on a short screen the header stays pinned"
+      "cart.css: on a phone or a short screen the header stays pinned"
+    );
+    assert(
+      /\.yl-cart-items\s*\{[^}]*overflow:\s*visible/.test(shortBody),
+      "cart.css: on a phone or a short screen the line list is not a scroller of its own"
+    );
+    assert(
+      /\.yl-cart-drawer\s*\{[^}]*scroll-padding-bottom:\s*calc\(var\(--yl-cart-dock-h/.test(
+        shortBody
+      ),
+      "cart.css: the single scroller keeps focus clear of the dock by the dock's measured height"
+    );
+    /* The scroll lock has to be on <html>: styles.css gives <html> an
+       overflow of its own, so the viewport never consults <body>. */
+    assert(
+      /html:has\(\.yl-cart-drawer:popover-open\)[^{]*\{[^}]*overflow:\s*hidden/.test(cartCss),
+      "cart.css: the open drawer locks scroll on <html>"
+    );
+    assert(
+      !/body:has\([^)]*\)\s*\{[^}]*overflow:\s*hidden/.test(cartCss),
+      "cart.css: no scroll lock is left on <body>, where it does nothing"
     );
     const dockRule = cartCss.match(/\.yl-cart-foot-dock\s*\{[^}]*\}/);
     assert(
@@ -2188,7 +2622,11 @@ assert(
         JSON.parse(mockLocalStorage.getItem("yl_applied_promo")).code === "WELCOME10",
         "...the code stays stored for when the card is removed"
       );
-      const gcRemove = drawerFoot().querySelector(".yl-cart-giftcard-remove");
+      /* The gift card's own Remove, by the selector cart.js binds it with:
+         the promo box shares the bare class (see GC_REMOVE in cart.js). */
+      const gcRemove = drawerFoot().querySelector(
+        ".yl-cart-giftcard-remove:not(.yl-cart-promo-remove)"
+      );
       gcRemove._listeners = {};
       YLCart.open();
       gcRemove._fire("click");
