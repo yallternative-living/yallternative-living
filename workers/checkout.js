@@ -1992,6 +1992,22 @@ export const SESSION_EXPIRES_SECONDS = 31 * 60;
 const MAX_HOLDS_RECLAIMED = 3;
 
 /**
+ * The Checkout Session ids a request says its own browser started earlier
+ * (`priorSessions`). Shape-checked and capped; anything else is dropped.
+ * @param {*} body
+ * @return {!Set<string>}
+ */
+function priorSessionIds(body) {
+  const raw = body && (body.priorSessions || body.prior_sessions);
+  const ids = new Set();
+  if (!Array.isArray(raw)) return ids;
+  for (const id of raw.slice(0, MAX_HOLDS_RECLAIMED)) {
+    if (typeof id === "string" && /^cs_[A-Za-z0-9_]{6,200}$/.test(id)) ids.add(id);
+  }
+  return ids;
+}
+
+/**
  * Give a gift card back the money its earlier, UNPAID checkouts are holding.
  *
  * The order is what keeps this from being a double spend: the earlier
@@ -2001,16 +2017,22 @@ const MAX_HOLDS_RECLAIMED = 3;
  * Stripe cannot be reached -- keeps its hold, and this checkout gets whatever
  * is left, exactly as before.
  *
- * Whoever holds the code may do this; the code is the credential. The
- * `checkout.session.expired` webhook that follows finds the hold already
- * released (a no-op) and releases that session's inventory holds as usual.
+ * Holding the code is NOT enough. Only a session this same browser started
+ * is touched: the caller has to present that session's id, which Stripe
+ * mints and only the browser that was sent to it knows. Without that, anyone
+ * who had the code could end another shopper's checkout mid-payment and take
+ * the balance from under them. The `checkout.session.expired` webhook that
+ * follows finds the hold already released (a no-op) and releases that
+ * session's inventory holds as usual.
  *
+ * @param {!Set<string>} ownSessionIds session ids the caller proved it knows
  * @returns {Promise<number>} the card's spendable balance afterwards
  */
-async function reclaimUnpaidHolds(env, ledger, availableCents) {
+async function reclaimUnpaidHolds(env, ledger, availableCents, ownSessionIds) {
+  if (!ownSessionIds || ownSessionIds.size === 0) return availableCents;
   let holds;
   try {
-    holds = await ledger.activeHolds();
+    holds = (await ledger.activeHolds()).filter((hold) => ownSessionIds.has(hold.sessionId));
   } catch (err) {
     console.error("checkout: could not list a gift card's open holds:", err);
     return availableCents;
@@ -2502,7 +2524,12 @@ async function handleCheckout(request, env, ctx, origin) {
           snapshot.pendingCents > 0 &&
           availableCents < totalCents
         ) {
-          availableCents = await reclaimUnpaidHolds(env, ledger, availableCents);
+          availableCents = await reclaimUnpaidHolds(
+            env,
+            ledger,
+            availableCents,
+            priorSessionIds(body)
+          );
         }
         if (!(availableCents > 0)) {
           throw new ClientError("That gift card has no balance left.");

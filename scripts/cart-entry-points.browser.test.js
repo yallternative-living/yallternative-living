@@ -144,11 +144,17 @@ async function openPage(browser, base, urlPath, viewport, opts = {}) {
         body = null;
       }
       posts.push(body);
+      /* `checkoutOk`: answer the way the Worker does for a hosted checkout,
+         { url } and nothing else, with the session id in the URL as Stripe
+         puts it. The "Stripe" page is this site's own shop page. */
+      const answer = opts.checkoutOk
+        ? { status: 200, json: { url: base + "/shop.html?stripe=1&pay=" + opts.checkoutOk } }
+        : { status: 500, json: { error: "Refused by the test." } };
       return void req
         .respond({
-          status: 500,
+          status: answer.status,
           contentType: "application/json",
-          body: JSON.stringify({ error: "Refused by the test." })
+          body: JSON.stringify(answer.json)
         })
         .catch(() => {});
     }
@@ -497,6 +503,111 @@ async function run() {
         "the height the drawer scrolls clear of is the dock's real height",
         dock.real > 0 && Math.abs(dock.real - dock.measured) <= 1,
         JSON.stringify(dock)
+      );
+      await close();
+    }
+
+    /* ---- 7: a gift card after Back from Stripe ---- */
+    console.log("\n7. the checkout says which earlier sessions were this browser's");
+    {
+      const CARD = JSON.stringify({ code: "YALL-AAAA-BBBB-CCCC", balance: 25, valid: true });
+      const SESSION = "cs_test_firstAttempt0001";
+      const { page, posts, close } = await openPage(browser, base, "/shop.html", PHONE, {
+        checkoutOk: SESSION,
+        storage: { "yl-cart-v1": cartOf(plain, 1), yl_applied_gift_card: CARD }
+      });
+      await page.click(".cart-toggle");
+      await sleep(400);
+      await page.click("#yl-cart-drawer .yl-cart-checkout");
+      await waitForPosts(posts, 1);
+      const first = posts[0] || {};
+      check(
+        "the first checkout carries the gift card and names no earlier session",
+        posts.length === 1 && !!first.giftCardCode && !("priorSessions" in first),
+        JSON.stringify(posts)
+      );
+      /* The shopper is sent to "Stripe" and comes back. */
+      await page
+        .waitForFunction(() => location.search.indexOf("stripe=1") !== -1, { timeout: 8000 })
+        .catch(() => {});
+      await sleep(600);
+      const stored = await page.evaluate(() => {
+        try {
+          return JSON.parse(localStorage.getItem("yl-checkout-sessions") || "null");
+        } catch {
+          return "unreadable";
+        }
+      });
+      check(
+        "the session the shopper was sent to is remembered, with when",
+        Array.isArray(stored) &&
+          stored.length === 1 &&
+          stored[0].id === SESSION &&
+          typeof stored[0].at === "number",
+        JSON.stringify(stored)
+      );
+      await page.click(".cart-toggle");
+      await sleep(400);
+      await page.click("#yl-cart-drawer .yl-cart-checkout");
+      await waitForPosts(posts, 2);
+      const second = posts[1] || {};
+      check(
+        "checking out again names that session, so the Worker can let its hold go",
+        posts.length === 2 &&
+          !!second.giftCardCode &&
+          JSON.stringify(second.priorSessions) === JSON.stringify([SESSION]),
+        JSON.stringify(second)
+      );
+      await close();
+    }
+    {
+      const now = Date.now();
+      const { page, posts, close } = await openPage(browser, base, "/shop.html", PHONE, {
+        storage: {
+          "yl-cart-v1": cartOf(plain, 1),
+          "yl-checkout-sessions": JSON.stringify([
+            { id: "cs_test_fortyMinutesOld1", at: now - 40 * 60 * 1000 },
+            { id: "cs_test_fiveMinutesOld01", at: now - 5 * 60 * 1000 }
+          ])
+        }
+      });
+      await page.click(".cart-toggle");
+      await sleep(400);
+      await page.click("#yl-cart-drawer .yl-cart-checkout");
+      await waitForPosts(posts, 1);
+      check(
+        "a cart with no gift card sends no session ids at all",
+        posts.length === 1 && !("priorSessions" in (posts[0] || {})),
+        JSON.stringify(posts)
+      );
+      await close();
+    }
+    {
+      const now = Date.now();
+      const { page, posts, close } = await openPage(browser, base, "/shop.html", PHONE, {
+        storage: {
+          "yl-cart-v1": cartOf(plain, 1),
+          yl_applied_gift_card: JSON.stringify({
+            code: "YALL-AAAA-BBBB-CCCC",
+            balance: 25,
+            valid: true
+          }),
+          "yl-checkout-sessions": JSON.stringify([
+            { id: "cs_test_fortyMinutesOld1", at: now - 40 * 60 * 1000 },
+            { id: "cs_test_fiveMinutesOld01", at: now - 5 * 60 * 1000 }
+          ])
+        }
+      });
+      await page.click(".cart-toggle");
+      await sleep(400);
+      await page.click("#yl-cart-drawer .yl-cart-checkout");
+      await waitForPosts(posts, 1);
+      check(
+        "a session older than Stripe keeps one payable is not sent",
+        posts.length === 1 &&
+          JSON.stringify((posts[0] || {}).priorSessions) ===
+            JSON.stringify(["cs_test_fiveMinutesOld01"]),
+        JSON.stringify(posts)
       );
       await close();
     }

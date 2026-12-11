@@ -908,6 +908,54 @@
     return payload;
   }
 
+  /* The Stripe sessions this browser was sent to in the last half hour. A
+     gift card's money is held by the session it was applied to until that
+     session is paid or expires, so a shopper who presses Back from Stripe
+     and checks out again needs the Worker to let the first one go. It only
+     does that for a caller who can name the session, which is what this
+     list is for: knowing the card's code is not enough. */
+  var CHECKOUT_SESSIONS_KEY = "yl-checkout-sessions";
+  var CHECKOUT_SESSION_TTL_MS = 35 * 60 * 1000;
+  function recentCheckoutSessions(now) {
+    var at = typeof now === "number" ? now : Date.now();
+    try {
+      var list = JSON.parse(root.localStorage.getItem(CHECKOUT_SESSIONS_KEY) || "[]");
+      if (!Array.isArray(list)) return [];
+      return list
+        .filter(function (e) {
+          return (
+            e &&
+            typeof e.id === "string" &&
+            /^cs_[A-Za-z0-9_]{6,200}$/.test(e.id) &&
+            typeof e.at === "number" &&
+            at - e.at < CHECKOUT_SESSION_TTL_MS
+          );
+        })
+        .slice(-3);
+    } catch {
+      return [];
+    }
+  }
+  function rememberCheckoutSession(data) {
+    /* The embedded answer carries the id; the hosted one is { url } and the
+       id is in Stripe's URL (.../c/pay/cs_live_...). */
+    var id = data && (data.sessionId || data.id);
+    if (typeof id !== "string") {
+      var m = /(cs_(?:test|live)_[A-Za-z0-9]+)/.exec((data && data.url) || "");
+      id = m ? m[1] : "";
+    }
+    if (!/^cs_[A-Za-z0-9_]{6,200}$/.test(id)) return;
+    try {
+      var list = recentCheckoutSessions().filter(function (e) {
+        return e.id !== id;
+      });
+      list.push({ id: id, at: Date.now() });
+      root.localStorage.setItem(CHECKOUT_SESSIONS_KEY, JSON.stringify(list.slice(-3)));
+    } catch {
+      /* private mode: the second checkout is refused, as it always was */
+    }
+  }
+
   /* ---------------- Dispatch Status calculation (Landrum, SC 2 PM ET cutoff) ---------------- */
 
   function getPostalHolidays(year) {
@@ -4937,6 +4985,14 @@
     if (stripePk) {
       checkoutBody.uiMode = "embedded";
     }
+    /* Only with a gift card: that is the one thing an earlier session of
+       this browser's can be holding. */
+    if (checkoutBody.giftCardCode) {
+      var earlier = recentCheckoutSessions().map(function (e) {
+        return e.id;
+      });
+      if (earlier.length) checkoutBody.priorSessions = earlier;
+    }
 
     var opts = {
       method: "POST",
@@ -4990,6 +5046,7 @@
           data.promo.applied === false &&
           data.promo.reason;
         var clientSecret = data && (data.clientSecret || data.client_secret);
+        if (res && res.ok) rememberCheckoutSession(data);
         if (res && res.ok && stripePk && clientSecret && !promoSkipped) {
           settle();
           render();

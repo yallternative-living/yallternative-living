@@ -883,7 +883,11 @@ async function runWorkerCheckoutTests() {
   {
     const { giftCardLedger } = await import("../workers/state/gift-card-ledger.js");
     const again = await executeCheckout(
-      { items: [{ id: "lavender-soak", qty: 1 }], gift_card_code: "YALL-BACK-BACK-BACK" },
+      {
+        items: [{ id: "lavender-soak", qty: 1 }],
+        gift_card_code: "YALL-BACK-BACK-BACK",
+        priorSessions: ["cs_first_attempt"]
+      },
       {
         cards: { "YALL-BACK-BACK-BACK": 500 },
         priorHolds: { "YALL-BACK-BACK-BACK": [{ sessionId: "cs_first_attempt", cents: 500 }] }
@@ -916,7 +920,11 @@ async function runWorkerCheckoutTests() {
     /* The earlier session was PAID (Stripe refuses to expire it): its hold
        stands and the money is not handed out twice. */
     const paid = await executeCheckout(
-      { items: [{ id: "lavender-soak", qty: 1 }], gift_card_code: "YALL-PAID-PAID-PAID" },
+      {
+        items: [{ id: "lavender-soak", qty: 1 }],
+        gift_card_code: "YALL-PAID-PAID-PAID",
+        priorSessions: ["cs_already_paid"]
+      },
       {
         cards: { "YALL-PAID-PAID-PAID": 500 },
         priorHolds: { "YALL-PAID-PAID-PAID": [{ sessionId: "cs_already_paid", cents: 500 }] },
@@ -931,7 +939,11 @@ async function runWorkerCheckoutTests() {
 
     /* Stripe unreachable: same answer, nothing released on a guess. */
     const down = await executeCheckout(
-      { items: [{ id: "lavender-soak", qty: 1 }], gift_card_code: "YALL-DOWN-DOWN-DOWN" },
+      {
+        items: [{ id: "lavender-soak", qty: 1 }],
+        gift_card_code: "YALL-DOWN-DOWN-DOWN",
+        priorSessions: ["cs_unknown_state"]
+      },
       {
         cards: { "YALL-DOWN-DOWN-DOWN": 500 },
         priorHolds: { "YALL-DOWN-DOWN-DOWN": [{ sessionId: "cs_unknown_state", cents: 500 }] },
@@ -945,9 +957,45 @@ async function runWorkerCheckoutTests() {
       "...the earlier hold stands"
     );
 
+    /* Someone ELSE with the code: they cannot name the session that holds
+       the money (or they name a wrong one, or send junk), so nobody's
+       checkout is ended and they are refused, exactly as before the reclaim
+       existed. The code alone must never be enough to do this. */
+    for (const [why, prior] of [
+      ["no session id at all", undefined],
+      ["a session id that is not the holder's", ["cs_somebody_elses"]],
+      ["junk in place of ids", ["../expire", 7, null, "cs_"]],
+      ["a string where the list belongs", "cs_another_shopper"]
+    ]) {
+      const stranger = await executeCheckout(
+        {
+          items: [{ id: "lavender-soak", qty: 1 }],
+          gift_card_code: "YALL-THEM-THEM-THEM",
+          ...(prior === undefined ? {} : { priorSessions: prior })
+        },
+        {
+          cards: { "YALL-THEM-THEM-THEM": 500 },
+          priorHolds: { "YALL-THEM-THEM-THEM": [{ sessionId: "cs_another_shopper", cents: 500 }] }
+        }
+      );
+      eq(stranger.status, 400, `the code with ${why} is refused`);
+      eq(stranger.expiredSessions.length, 0, `...and with ${why} no session is expired`);
+      eq(
+        (await giftCardLedger(stranger.env, "YALL-THEM-THEM-THEM").activeHolds()).map(
+          (h) => h.sessionId
+        ),
+        ["cs_another_shopper"],
+        `...and with ${why} the other shopper keeps their hold`
+      );
+    }
+
     /* A card with enough left for this cart leaves other sessions alone. */
     const roomy = await executeCheckout(
-      { items: [{ id: "lavender-soak", qty: 1 }], gift_card_code: "YALL-ROOM-ROOM-ROOM" },
+      {
+        items: [{ id: "lavender-soak", qty: 1 }],
+        gift_card_code: "YALL-ROOM-ROOM-ROOM",
+        priorSessions: ["cs_other_cart"]
+      },
       {
         cards: { "YALL-ROOM-ROOM-ROOM": 10000 },
         priorHolds: { "YALL-ROOM-ROOM-ROOM": [{ sessionId: "cs_other_cart", cents: 500 }] }

@@ -735,13 +735,13 @@ async function runMilestone1AdversarialSuite() {
   // card cannot both get the money -- the ledger serialises them and the loser
   // is refused rather than silently discounted.
   //
-  // Since 2026-12-11 a later checkout may take an earlier one's hold, and ONLY
-  // by first having Stripe expire the earlier session (a shopper who pressed
-  // Back from Stripe was otherwise told their own card was empty for half an
-  // hour). An expired session cannot be paid, so the money still exists once.
-  // Both halves are pinned here: a session Stripe will not expire keeps its
-  // hold and the newcomer is refused; a session Stripe did expire gives its
-  // hold up, and the ledger holds the money exactly once either way.
+  // Since 2026-12-11 the SAME browser may take its own earlier hold back (a
+  // shopper who pressed Back from Stripe was otherwise told their own card
+  // was empty for half an hour). Two conditions, both pinned here: the caller
+  // must name the earlier session (the code alone is refused, so one holder
+  // of a code cannot end another's checkout), and Stripe must confirm that
+  // session expired before its hold is released. An expired session cannot
+  // be paid, so the ledger holds the money exactly once on every path.
   await runAsyncTest(
     "3.4.2: two concurrent checkouts on one card cannot both spend it",
     async () => {
@@ -756,8 +756,15 @@ async function runMilestone1AdversarialSuite() {
       assert.strictEqual(first.status, 200, "the first checkout gets the balance");
       assert.deepStrictEqual(first.expireRequests, [], "with nothing held, nothing is expired");
 
-      // The first session can still be paid (Stripe refuses to expire it).
-      const second = await executeWorkerCheckout(order, {
+      // Somebody else with the code: they cannot name the first session.
+      const stranger = await executeWorkerCheckout(order, { env, sessionId: "cs_test_stranger" });
+      assert.strictEqual(stranger.status, 400, "the code alone is refused");
+      assert.deepStrictEqual(stranger.expireRequests, [], "and ends nobody's checkout");
+
+      // The same browser, but the first session can still be paid (Stripe
+      // refuses to expire it).
+      const own = { ...order, priorSessions: ["cs_test_first"] };
+      const second = await executeWorkerCheckout(own, {
         env,
         sessionId: "cs_test_second",
         expireOk: false
@@ -778,7 +785,7 @@ async function runMilestone1AdversarialSuite() {
       );
 
       // Stripe confirms the first session is expired: it can never be paid.
-      const third = await executeWorkerCheckout(order, { env, sessionId: "cs_test_third" });
+      const third = await executeWorkerCheckout(own, { env, sessionId: "cs_test_third" });
       assert.strictEqual(third.status, 200, "a checkout that supersedes an UNPAYABLE one goes on");
       assert.deepStrictEqual(third.expireRequests, ["cs_test_first"]);
       assert.strictEqual(third.couponParams.get("amount_off"), "1000");
