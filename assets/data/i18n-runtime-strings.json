@@ -724,11 +724,11 @@
     {
       "key": "tpl.enlargePhoto",
       "text": "Enlarge photo of {product}",
-      "source": "assets/js/main.js",
+      "source": "scripts/build-site-data.js",
       "verify": [
         "tpl.enlargePhoto"
       ],
-      "note": "shop-card photo gallery's active-slide button (cardGalleryHTML)"
+      "note": "the product page gallery's main-photo button (a shop card's photo is a link to that page now, not a lightbox trigger)"
     },
     {
       "key": "tpl.viewPhotoOf",
@@ -1388,13 +1388,22 @@
       "note": "priceFromHTML(): a card's lowest buyable price (2026-12 audit)"
     },
     {
-      "key": "tpl.volumeBadge",
-      "text": "{min}+ for {price} ea",
+      "key": "tpl.sheetResultsOne",
+      "text": "({count} result)",
       "source": "assets/js/main.js",
       "verify": [
-        "tpl.volumeBadge"
+        "tpl.sheetResultsOne"
       ],
-      "note": "the volume-pricing badge on a product card (2026-12 audit)"
+      "note": "the phone filter sheet's Apply button, after the CMS word: how many results closing it shows (syncSheetApplyCount)"
+    },
+    {
+      "key": "tpl.sheetResultsOther",
+      "text": "({count} results)",
+      "source": "assets/js/main.js",
+      "verify": [
+        "tpl.sheetResultsOther"
+      ],
+      "note": "plural of tpl.sheetResultsOne"
     },
     {
       "key": "tpl.volumeNote",
@@ -1403,7 +1412,7 @@
       "verify": [
         "tpl.volumeNote"
       ],
-      "note": "the volume-pricing note under a card's add button (2026-12 audit)"
+      "note": "the one multi-buy line on a product card, above its price (cardHTML)"
     },
     {
       "key": "tpl.reviewRatedSr",

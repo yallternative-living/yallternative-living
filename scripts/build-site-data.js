@@ -5045,7 +5045,10 @@ function buildSiteData() {
         '.html">' +
         escapeHtml(p.name) +
         "</a></h3>\n" +
-        "            <p>" +
+        /* .card-blurb, like main.js's cardHTML: the phone's two-column card
+           hides the description, and this pre-render is what paints until
+           main.js replaces it, so it has to answer to the same rule. */
+        '            <p class="card-blurb">' +
         escapeHtml(p.blurb || "") +
         "</p>\n" +
         (badge ? "            " + badge + "\n" : "") +
