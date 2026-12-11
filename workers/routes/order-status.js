@@ -87,7 +87,9 @@ export async function handleOrderStatus(request, env, origin) {
       // depend on all three (see orderStatusPlainWords in main.js).
       delivery: order.delivery,
       pickupMarket: order.pickupMarket,
-      refund: order.refund
+      refund: order.refund,
+      // true while the card issuer has a dispute open on the charge
+      disputed: order.disputed === true
     },
     200,
     origin,

@@ -256,11 +256,16 @@
         mail.href =
           "mailto:orders@yallternativeliving.com?subject=" +
           encodeURIComponent("Order check: " + sessionId);
-        mail.textContent = "email orders@yallternativeliving.com";
+        mail.textContent = "Email orders@yallternativeliving.com";
+        /* Each piece is a whole text node on purpose: the translator matches
+           whole nodes, and "Check again or email..." came out half Spanish. */
+        var stuck = document.createElement("span");
+        stuck.className = "thank-you-retry-note";
+        stuck.appendChild(document.createTextNode("Still not showing? "));
+        stuck.appendChild(mail);
+        stuck.appendChild(document.createTextNode(" and a person will look."));
         retryWrap.appendChild(again);
-        retryWrap.appendChild(document.createTextNode(" or "));
-        retryWrap.appendChild(mail);
-        retryWrap.appendChild(document.createTextNode(" and a person will look."));
+        retryWrap.appendChild(stuck);
         ledeEl.parentNode.insertBefore(retryWrap, ledeEl.nextSibling);
       }
       retryWrap.hidden = false;
@@ -279,7 +284,12 @@
       if (badgeWrapEl) badgeWrapEl.hidden = false;
       if (securePillEl) securePillEl.hidden = true;
       if (timelineEl) timelineEl.hidden = true;
-      if (retryWrap) retryWrap.hidden = true;
+      /* Hidden only when focus is elsewhere: hiding the button someone just
+         pressed dropped keyboard focus to <body>. */
+      if (retryWrap) {
+        var pressed = retryWrap.querySelector ? retryWrap.querySelector("button") : null;
+        if (!pressed || document.activeElement !== pressed) retryWrap.hidden = true;
+      }
       if (ledeEl) {
         ledeEl.textContent =
           "One moment while we confirm your payment with Stripe. This usually takes a " +
@@ -398,7 +408,19 @@
               if (securePillEl) securePillEl.hidden = false;
               if (timelineEl) timelineEl.hidden = false;
               if (timelineStep1SubEl) timelineStep1SubEl.textContent = "Payment confirmed";
-              if (retryWrap) retryWrap.hidden = true;
+              if (retryWrap) {
+                /* Confirmed after "Check again": the button goes, and the
+                   focus it held goes to the heading rather than to <body>. */
+                var heldFocus =
+                  typeof retryWrap.contains === "function" &&
+                  retryWrap.contains(document.activeElement);
+                retryWrap.hidden = true;
+                var heading = document.getElementById("thankYouTitle");
+                if (heldFocus && heading && typeof heading.focus === "function") {
+                  heading.setAttribute("tabindex", "-1");
+                  heading.focus();
+                }
+              }
               /* An older Worker sends no `fulfillment`; that reads as a
                  parcel, which is what the page always assumed. */
               var kind =
@@ -618,61 +640,77 @@
   var DAYS_IN_MONTH = [31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
 
   /**
-   * "614", "0614", "6/14", "06-14" and "06/14" all mean June 14.
+   * "0614", "6/14", "06-14" and "06/14" all mean June 14, and so does "614".
+   * Exactly one separator, or none: "06//1" used to be read as June 1, which
+   * is how a birthday typed with its slash was saved on the wrong day.
+   * Three bare digits are taken only when one reading is a real date
+   * ("614"); "115" could be January 15 or November 5, so it is asked for
+   * again instead of guessed.
    * @param {string} raw What was typed.
-   * @return {string} "MM/DD", or "" when it is not a real month and day.
+   * @return {string} "MM/DD", or "" when it is not one real month and day.
    */
   function normalizeBirthday(raw) {
     var text = String(raw || "").trim();
-    var parts = text.split(/[^0-9]+/).filter(Boolean);
-    var month;
-    var day;
-    if (parts.length === 2) {
-      month = parts[0];
-      day = parts[1];
-    } else if (parts.length === 1 && parts[0].length === 4) {
-      month = parts[0].slice(0, 2);
-      day = parts[0].slice(2);
-    } else if (parts.length === 1 && parts[0].length === 3) {
-      /* "614" is June 14; "101" is taken as October 1, the only reading
-         that is a real date when the first digit is 1 and the next is 0. */
-      var two = Number(parts[0].slice(0, 2));
-      if (parts[0].charAt(0) === "1" && two >= 10 && two <= 12) {
-        month = parts[0].slice(0, 2);
-        day = parts[0].slice(2);
-      } else {
-        month = parts[0].slice(0, 1);
-        day = parts[0].slice(1);
-      }
-    } else {
-      return "";
+    function real(month, day) {
+      var m = Number(month);
+      var d = Number(day);
+      if (!(m >= 1 && m <= 12) || !(d >= 1 && d <= DAYS_IN_MONTH[m - 1])) return "";
+      return (m < 10 ? "0" : "") + m + "/" + (d < 10 ? "0" : "") + d;
     }
-    var m = Number(month);
-    var d = Number(day);
-    if (!(m >= 1 && m <= 12) || !(d >= 1 && d <= DAYS_IN_MONTH[m - 1])) return "";
-    return (m < 10 ? "0" : "") + m + "/" + (d < 10 ? "0" : "") + d;
+    var split = /^([0-9]{1,2})[/.\- ]([0-9]{1,2})$/.exec(text);
+    if (split) return real(split[1], split[2]);
+    if (/^[0-9]{4}$/.test(text)) return real(text.slice(0, 2), text.slice(2));
+    if (/^[0-9]{3}$/.test(text)) {
+      var oneDigitMonth = real(text.slice(0, 1), text.slice(1));
+      var twoDigitMonth = real(text.slice(0, 2), text.slice(2));
+      if (oneDigitMonth && twoDigitMonth) return "";
+      return oneDigitMonth || twoDigitMonth;
+    }
+    return "";
   }
 
-  /* Puts the slash in as the digits arrive, so a numeric keypad (which has
-     no "/") is all a phone needs. Only while typing forward: deleting is
-     never fought. */
+  /**
+   * What the birthday field should hold after a keystroke that made it
+   * longer. Puts the slash in as the digits arrive, so a numeric keypad
+   * (which has no "/") is all a phone needs, and swallows a slash typed
+   * straight after the one it added: "06" becomes "06/", and the "/" a
+   * desktop typist then presses must not make "06//".
+   * @param {string} value The field's value after the keystroke.
+   * @return {string} The value to show.
+   */
+  function birthdayAsTyped(value) {
+    var text = String(value || "");
+    var typedSeparator = /^([0-9]{1,2})[^0-9]+$/.exec(text);
+    if (typedSeparator) {
+      var monthTyped = Number(typedSeparator[1]);
+      if (monthTyped >= 1 && monthTyped <= 12) {
+        return (monthTyped < 10 ? "0" : "") + monthTyped + "/";
+      }
+      return text;
+    }
+    if (/^[0-9]{1,2}[^0-9]{2,}[0-9]{0,2}$/.test(text)) {
+      return text.replace(/[^0-9]+/, "/");
+    }
+    if (/^[0-9]{1,2}$/.test(text)) {
+      if (text.length === 2 && Number(text) >= 1 && Number(text) <= 12) return text + "/";
+      if (text.length === 1 && Number(text) > 1) return "0" + text + "/";
+      /* "13".."19": the 1 was January, the second digit starts the day */
+      if (text.length === 2 && text.charAt(0) === "1") return "01/" + text.charAt(1);
+    }
+    return text;
+  }
+
+  /* Only while typing forward: deleting is never fought. */
   var birthdayField = document.getElementById("bday_date");
   if (birthdayField && typeof birthdayField.addEventListener === "function") {
     var lastLength = String(birthdayField.value || "").length;
     birthdayField.addEventListener("input", function () {
       var value = String(birthdayField.value || "");
-      var grew = value.length > lastLength;
-      if (grew && /^[0-9]{1,2}$/.test(value)) {
-        if (value.length === 2 && Number(value) >= 1 && Number(value) <= 12) {
-          birthdayField.value = value + "/";
-        } else if (value.length === 1 && Number(value) > 1) {
-          birthdayField.value = "0" + value + "/";
-        } else if (value.length === 2 && value.charAt(0) === "1") {
-          /* "13".."19": the 1 was January, the second digit starts the day */
-          birthdayField.value = "01/" + value.charAt(1);
-        }
+      if (value.length > lastLength) {
+        var shown = birthdayAsTyped(value);
+        if (shown !== value) birthdayField.value = shown;
       }
-      lastLength = birthdayField.value.length;
+      lastLength = String(birthdayField.value || "").length;
       birthdayField.removeAttribute("aria-invalid");
     });
   }
@@ -681,6 +719,7 @@
     say(message, true);
     if (input) {
       input.setAttribute("aria-invalid", "true");
+      if (status.id) input.setAttribute("aria-describedby", status.id);
       if (typeof input.focus === "function") input.focus();
     }
   }
@@ -692,8 +731,11 @@
     var honeypot = form.querySelector('input[name="website_hp"]');
     if (honeypot && honeypot.value) return; /* silent, same as the restock form */
 
-    if (emailInput) emailInput.removeAttribute("aria-invalid");
-    if (dateInput) dateInput.removeAttribute("aria-invalid");
+    [emailInput, dateInput].forEach(function (input) {
+      if (!input) return;
+      input.removeAttribute("aria-invalid");
+      input.removeAttribute("aria-describedby");
+    });
     var email = emailInput ? emailInput.value.trim() : "";
     if (!/^[^\s@]+@[^\s@.]+\.[^\s@]+$/.test(email)) {
       flag(emailInput, "Enter the email address to send your birthday treat to.");

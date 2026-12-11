@@ -6137,13 +6137,24 @@
     if (payment !== "paid" && payment !== "no_payment_required") return "Payment pending";
     /* The money going back outranks where the parcel is. */
     if (String(o.refund || "").toLowerCase() === "full") return "Refunded";
+    /* A payment the card issuer is reviewing is not "being packed", and
+       promising it a ship date was wrong. Once it has shipped, where the
+       parcel is remains the useful answer. */
+    if (
+      o.disputed === true &&
+      fulfilment !== "delivered" &&
+      fulfilment !== "shipped" &&
+      fulfilment !== "fulfilled"
+    ) {
+      return "On hold";
+    }
     /* orders.html says "Delivered" for this status; this page said "Shipped"
        for the same order. */
     if (fulfilment === "delivered") return "Delivered";
     if (fulfilment === "shipped" || fulfilment === "fulfilled") {
       return delivery === "pickup" ? "Picked up" : delivery === "digital" ? "Sent" : "Shipped";
     }
-    if (delivery === "pickup") return "Paid, packed for market pick-up";
+    if (delivery === "pickup") return "Paid, market pick-up";
     if (delivery === "digital") return "Paid, delivered by email";
     return "Paid, being packed";
   }
@@ -6162,22 +6173,27 @@
     if (words === "Refunded") {
       return "This order was refunded. Refunds usually land back on the way you paid within 5\u201310 business days.";
     }
-    if (words === "Paid, packed for market pick-up") {
-      return (
+    if (words === "On hold") {
+      return "This payment is under review with the card issuer, so the order is on hold. Email orders@yallternativeliving.com and a person will sort it out.";
+    }
+    var next = "";
+    if (words === "Paid, market pick-up") {
+      next =
         (market ? "Pick-up at " + market + ". " : "") +
-        "We'll have it packed and waiting at our table, no shipping needed."
-      );
+        "We'll have it packed and waiting at our table, no shipping needed.";
+    } else if (words === "Paid, delivered by email") {
+      next =
+        "Nothing to ship: this order is delivered by email. Check the inbox, and the spam folder if it is hiding.";
+    } else if (words === "Paid, being packed") {
+      next =
+        "Most orders ship in 1\u20133 business days. We'll email tracking the moment it leaves Landrum.";
     }
-    if (words === "Paid, delivered by email") {
-      return "Nothing to ship: this order is delivered by email. Check the inbox, and the spam folder if it is hiding.";
-    }
-    if (words === "Paid, being packed") {
-      return "Most orders ship in 1\u20133 business days. We'll email tracking the moment it leaves Landrum.";
-    }
+    /* Said in every state, not only when nothing else is: a part refund on
+       an order still being packed went unmentioned. */
     if (String(o.refund || "").toLowerCase() === "partial") {
-      return "Part of this order was refunded.";
+      next = (next ? next + " " : "") + "Part of this order was refunded.";
     }
-    return "";
+    return next;
   }
 
   /** Cents + ISO currency -> "$42" / "$42.50" for USD (formatMoney, like every other
@@ -6386,12 +6402,30 @@
       }
       if (field && typeof field.setAttribute === "function") {
         field.setAttribute("aria-invalid", "true");
+        /* ...and the message becomes part of the field's description, so it
+           is read with the field and not only once as an alert. */
+        if (errorEl && errorEl.id && typeof field.getAttribute === "function") {
+          var described = String(field.getAttribute("aria-describedby") || "");
+          if ((" " + described + " ").indexOf(" " + errorEl.id + " ") === -1) {
+            field.setAttribute("aria-describedby", (described + " " + errorEl.id).trim());
+          }
+        }
       }
     }
     function clearInvalid() {
       [referenceInput, emailInput].forEach(function (input) {
         if (input && typeof input.removeAttribute === "function") {
           input.removeAttribute("aria-invalid");
+          if (errorEl && errorEl.id && typeof input.getAttribute === "function") {
+            var kept = String(input.getAttribute("aria-describedby") || "")
+              .split(/\s+/)
+              .filter(function (id) {
+                return id && id !== errorEl.id;
+              })
+              .join(" ");
+            if (kept) input.setAttribute("aria-describedby", kept);
+            else input.removeAttribute("aria-describedby");
+          }
         }
       });
     }

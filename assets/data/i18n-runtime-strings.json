@@ -1695,6 +1695,69 @@
         "\"Check the inbox\""
       ],
       "note": "timeline step 3 sub, digital"
+    },
+    {
+      "key": "thankYou.stillNotShowing",
+      "text": "Still not showing?",
+      "source": "assets/js/thank-you.js",
+      "verify": [
+        "\"Still not showing? \""
+      ],
+      "note": "showRetry(): lead-in to the email link"
+    },
+    {
+      "key": "thankYou.emailOrders",
+      "text": "Email orders@yallternativeliving.com",
+      "source": "assets/js/thank-you.js",
+      "verify": [
+        "\"Email orders@yallternativeliving.com\""
+      ],
+      "note": "showRetry(): mailto link text"
+    },
+    {
+      "key": "thankYou.personWillLook",
+      "text": "and a person will look.",
+      "source": "assets/js/thank-you.js",
+      "verify": [
+        "\" and a person will look.\""
+      ],
+      "note": "showRetry(): tail after the email link"
+    },
+    {
+      "key": "thankYou.birthdayBadEmail",
+      "text": "Enter the email address to send your birthday treat to.",
+      "source": "assets/js/thank-you.js",
+      "verify": [
+        "\"Enter the email address to send your birthday treat to.\""
+      ],
+      "note": "birthday form validation"
+    },
+    {
+      "key": "thankYou.birthdayBadDate",
+      "text": "Enter your birthday as month and day, like 06/14.",
+      "source": "assets/js/thank-you.js",
+      "verify": [
+        "\"Enter your birthday as month and day, like 06/14.\""
+      ],
+      "note": "birthday form validation"
+    },
+    {
+      "key": "welcome.checkInbox",
+      "text": "Check your inbox: that's where your 10% off code lands.",
+      "source": "assets/js/welcome.js",
+      "verify": [
+        "Check your inbox: that's where your 10% off code lands."
+      ],
+      "note": "showEmailed() lede"
+    },
+    {
+      "key": "welcome.codeGoesToInbox",
+      "text": "Your 10% off code goes to your inbox, so it only ever reaches you. Tell us which one.",
+      "source": "assets/js/welcome.js",
+      "verify": [
+        "Your 10% off code goes to your inbox, so it only ever reaches you. Tell us which one."
+      ],
+      "note": "showForm() lede"
     }
   ]
 }

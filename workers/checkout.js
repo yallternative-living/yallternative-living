@@ -2153,6 +2153,10 @@ async function handleCheckout(request, env, ctx, origin) {
         .filter((li) => !li.isGiftCard && !li.isTicket)
         .reduce((sum, li) => sum + li.unitAmount * li.qty, 0);
       const hasPhysicalItems = physicalSubtotalCents > 0;
+      // A pick-up needs something to hand over. Left on a cart of gift cards
+      // or tickets, the market made the order read as "packed and waiting at
+      // our table" on the confirmation and status pages.
+      if (!hasPhysicalItems) delete metadata.pickup_market;
       const freeShippingThresholdCents = resolveFreeShippingThresholdCents(catalog);
       const flatShippingRateCents = 1000; // $10.00
       // A threshold of 0 means the promise is off entirely, so nothing ever

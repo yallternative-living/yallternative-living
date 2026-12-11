@@ -625,6 +625,29 @@ async function runWorkerCheckoutTests() {
     );
   }
 
+  // Test 5b: a pick-up needs something to hand over. A market ticked on an
+  // earlier cart used to ride along with a gift card, and the confirmation
+  // page then told its buyer to collect an emailed code at a market table.
+  {
+    const result = await executeCheckout({
+      items: [
+        {
+          id: "yallternative-gift-card",
+          qty: 1,
+          variant: "Preset $25",
+          giftRecipientEmail: "friend@example.com"
+        }
+      ],
+      pickup_market: PICKUP_LABEL
+    });
+    eq(result.status, 200, "A gift card with a leftover pick-up market still checks out");
+    eq(
+      result.sessionParams.get("metadata[pickup_market]"),
+      null,
+      "A cart with nothing to hand over records no pick-up market"
+    );
+  }
+
   // Test 6 (C-2): a card applied from the drawer is capped at its LEDGER
   // balance and the amount is actually held against the card.
   {

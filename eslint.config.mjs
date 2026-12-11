@@ -59,6 +59,7 @@ export default [
       "scripts/test-challenger-final-r3.browser.test.js",
       "scripts/test-challenger2-adversarial.browser.test.js",
       "scripts/text-layout.browser.test.js",
+      "scripts/thank-you-page.browser.test.js",
       "scripts/translation-privacy-flow.browser.test.js",
       "scripts/translator-lazy-locales.browser.test.js",
       "scripts/translator-script-order.browser.test.js"

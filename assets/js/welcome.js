@@ -162,6 +162,9 @@
     var site = (window.YL_CONTENT && window.YL_CONTENT.site) || {};
     var fallback = site.welcomeCode;
     if (fallback && fallback !== "YOUR_WELCOME_CODE") {
+      /* The form's lede ("...goes to your inbox. Tell us which one.") is
+         untrue once the code is on the page instead. */
+      setLede("Here's 10% off your first order, as promised.");
       showCode(fallback);
       return;
     }

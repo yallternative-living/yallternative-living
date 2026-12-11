@@ -4862,7 +4862,10 @@
     });
     var checkoutBody = toCheckoutPayload(
       state.items,
-      state.isPickup ? state.pickupMarket : null,
+      /* Same reasoning for a pick-up ticked on an earlier cart: a gift card
+         is delivered by email, and sending the market along had the
+         confirmation page telling its buyer to collect it at a table. */
+      state.isPickup && shipsSomething ? state.pickupMarket : null,
       state.appliedGiftCard ? state.appliedGiftCard.code : null,
       state.isGiftOrder && shipsSomething,
       state.giftMessage,

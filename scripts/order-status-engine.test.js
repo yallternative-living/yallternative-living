@@ -517,7 +517,25 @@ console.log("  ✓ Both the reference and the email are required and shape-check
         fulfillment: { status: "processing" },
         delivery: "pickup"
       },
-      "Paid, packed for market pick-up"
+      "Paid, market pick-up"
+    ],
+    [
+      {
+        status: "complete",
+        paymentStatus: "paid",
+        fulfillment: { status: "processing" },
+        disputed: true
+      },
+      "On hold"
+    ],
+    [
+      {
+        status: "complete",
+        paymentStatus: "paid",
+        fulfillment: { status: "shipped" },
+        disputed: true
+      },
+      "Shipped"
     ],
     [
       {
@@ -529,7 +547,49 @@ console.log("  ✓ Both the reference and the email are required and shape-check
       "Paid, delivered by email"
     ]
   ];
-  assert.strictEqual(cases.length, 8, "the status-words table has its eight rows");
+  assert.strictEqual(cases.length, 10, "the status-words table has its ten rows");
+  /* A part refund is said in every state. It used to be a last-resort
+     sentence, so an order still being packed never mentioned it. */
+  [
+    [{}, /1\u20133 business days/],
+    [{ delivery: "pickup", pickupMarket: "Merry Little Market" }, /waiting at our table/],
+    [{ delivery: "digital" }, /delivered by email/]
+  ].forEach(([extra, alsoSays]) => {
+    const said = main.orderStatusNextStep(
+      Object.assign(
+        {
+          status: "complete",
+          paymentStatus: "paid",
+          fulfillment: { status: "processing" },
+          refund: "partial"
+        },
+        extra
+      )
+    );
+    assert.ok(
+      /Part of this order was refunded\./.test(said),
+      "a part refund is mentioned: " + said
+    );
+    assert.ok(alsoSays.test(said), "...alongside what happens next: " + said);
+  });
+  assert.strictEqual(
+    main.orderStatusNextStep({
+      status: "complete",
+      paymentStatus: "paid",
+      fulfillment: { status: "shipped" },
+      refund: "partial"
+    }),
+    "Part of this order was refunded.",
+    "a shipped, part-refunded order says only that"
+  );
+  const held = main.orderStatusNextStep({
+    status: "complete",
+    paymentStatus: "paid",
+    fulfillment: { status: "processing" },
+    disputed: true
+  });
+  assert.ok(/on hold/.test(held), "a disputed order says it is on hold");
+  assert.ok(!/ship in|business days/.test(held), "...and is promised no ship date");
   assert.ok(
     /1\u20133 business days/.test(
       main.orderStatusNextStep({

@@ -7777,13 +7777,19 @@ dialog.restock-alert-modal {
   margin-top: 8px;
 }
 .thank-you-retry {
-  margin: 14px auto 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  margin: 14px auto 24px;
   max-width: 46ch;
   color: var(--paper-dim);
 }
+.thank-you-retry[hidden] {
+  display: none;
+}
 .thank-you-retry .btn {
   min-height: 44px;
-  margin-right: 4px;
 }
 .btn-copy-ref {
   display: inline-flex;
@@ -8898,6 +8904,10 @@ dialog.restock-alert-modal {
   text-decoration: underline;
 }
 .order-status-page-form [aria-invalid="true"],
+.order-status-page-form .search-input-wrap input[aria-invalid="true"],
+.order-status-form [aria-invalid="true"],
+.order-status-form .search-input-wrap input[aria-invalid="true"],
+.bday-signup-form [aria-invalid="true"],
 .restock-alert-form [aria-invalid="true"] {
   border-color: var(--error);
 }

@@ -1,0 +1,436 @@
+/**
+ * @fileoverview Drives thank-you.html in a real browser with the Worker
+ * mocked at the network layer.
+ *
+ * Before this suite the only thing that executed assets/js/thank-you.js was
+ * a Node harness in cart-engine.test.js whose elements have no behaviour, so
+ * the page's words could be forced to the wrong order type, the "Check
+ * again" button could be dead and the birthday field could save the wrong
+ * day with every suite green (red team, 2026-12-11: typing "06/14" with its
+ * slash saved June 1).
+ *
+ *   1. The six confirmations: ship / market pick-up / emailed, each paid and
+ *      covered in full, say the right thing, and each sentence is exactly
+ *      the English the Spanish dictionary is keyed on.
+ *   2. The cart is emptied on a confirmed order and on nothing else.
+ *   3. An unconfirmed order offers "Check again", which asks again, keeps
+ *      keyboard focus and confirms when the Worker then answers.
+ *   4. The birthday field, typed key by key the ways people type a date,
+ *      POSTs the day that was typed; an ambiguous or impossible one is
+ *      refused before any request.
+ *   5. Spanish: the labels and sentences this page adds are translated.
+ *
+ * Run: node scripts/thank-you-page.browser.test.js
+ */
+
+const fs = require("fs");
+const path = require("path");
+const puppeteer = require("puppeteer");
+const { createStaticServer: createSiteServer, listenLoopback } = require("./serve.js");
+
+const ROOT = path.resolve(__dirname, "..");
+const SESSION = "cs_test_a1B2c3D4e5F6g7H8i9J0";
+
+let passed = 0;
+let failed = 0;
+const errors = [];
+
+function check(desc, ok, extra = "") {
+  if (ok) {
+    passed++;
+    console.log(`  ✓ ${desc}`);
+  } else {
+    failed++;
+    const msg = `  ✗ FAIL: ${desc}${extra ? " — " + extra : ""}`;
+    console.error(msg);
+    errors.push(msg);
+  }
+}
+
+const EN = JSON.parse(
+  fs.readFileSync(path.join(ROOT, "assets/data/locales/en.json"), "utf8")
+).phrases;
+const ES = JSON.parse(
+  fs.readFileSync(path.join(ROOT, "assets/data/locales/es.json"), "utf8")
+).phrases;
+
+/* A real, plain, in-stock product: cart.js drops a stored line it cannot
+   find in the catalogue, and a cart that was never there proves nothing
+   about whether the page emptied it. */
+const catalog = JSON.parse(fs.readFileSync(path.join(ROOT, "assets/data/products.json"), "utf8"));
+const plainProduct = catalog.products.find(
+  (p) =>
+    p.inStock !== false &&
+    !p.comingSoon &&
+    p.id !== "gift-card" &&
+    typeof p.price === "number" &&
+    !(p.variants && Array.isArray(p.variants.options) && p.variants.options.length)
+);
+const CART_LINE = plainProduct
+  ? { id: plainProduct.id, name: plainProduct.name, price: plainProduct.price, qty: 1 }
+  : null;
+
+function summary(extra) {
+  return Object.assign(
+    {
+      found: true,
+      status: "complete",
+      paymentStatus: "paid",
+      amountTotalCents: 4200,
+      currency: "usd"
+    },
+    extra || {}
+  );
+}
+
+/**
+ * Opens thank-you.html with every /api/* request answered by `respond`.
+ * @param {!Object} browser
+ * @param {string} base
+ * @param {{query: (string|undefined), lang: (string|undefined), respond: function(!Object): ?Object}} opts
+ */
+async function openPage(browser, base, opts) {
+  /* A context of its own: the page remembers the order it has already
+     confirmed in localStorage, and one page's memory must not become the
+     next page's. Closing the page closes the context. */
+  const context = await browser.createBrowserContext();
+  const page = await context.newPage();
+  const closePage = page.close.bind(page);
+  page.close = async () => {
+    await closePage();
+    await context.close();
+  };
+  await page.setViewport({ width: 1280, height: 900 });
+  const calls = [];
+  await page.setRequestInterception(true);
+  page.on("request", (req) => {
+    const url = new URL(req.url());
+    if (url.pathname === "/sw.js") return req.abort();
+    if (url.origin !== base) return req.abort();
+    if (url.pathname.startsWith("/api/")) {
+      const call = { path: url.pathname, method: req.method(), body: req.postData() || "" };
+      calls.push(call);
+      const answer = opts.respond(call, calls) || { status: 404, body: { found: false } };
+      return req.respond({
+        status: answer.status,
+        contentType: "application/json",
+        body: JSON.stringify(answer.body)
+      });
+    }
+    return req.continue();
+  });
+  await page.evaluateOnNewDocument(
+    (lang, line) => {
+      try {
+        if (lang) localStorage.setItem("yl-lang", lang);
+        if (!localStorage.getItem("yl-test-cart-seeded")) {
+          localStorage.setItem("yl-test-cart-seeded", "1");
+          localStorage.setItem("yl-cart-v1", JSON.stringify({ version: 1, items: [line] }));
+        }
+      } catch (e) {
+        void e;
+      }
+    },
+    opts.lang || "",
+    CART_LINE
+  );
+  const query = opts.query === undefined ? "?session_id=" + SESSION : opts.query;
+  await page.goto(base + "/thank-you.html" + query, { waitUntil: "networkidle0" });
+  return { page, calls };
+}
+
+/** Lines in the stored cart, read the way cart.js stores them. */
+const cartLines = (page) =>
+  page.evaluate(() => {
+    try {
+      const stored = JSON.parse(localStorage.getItem("yl-cart-v1") || "{}");
+      return Array.isArray(stored.items) ? stored.items.length : 0;
+    } catch (e) {
+      void e;
+      return -1;
+    }
+  });
+
+const text = (page, sel) =>
+  page.$eval(sel, (el) => (el.hidden ? "" : el.textContent.replace(/\s+/g, " ").trim()));
+
+async function testConfirmations(browser, base) {
+  console.log("\n1. The six confirmations");
+  const rows = [
+    ["ship", 4200, "thankYou.ledeShip", "On Its Way", "Ships in 1–3 business days"],
+    ["ship", 0, "thankYou.freeOrderLede", "On Its Way", "Ships in 1–3 business days"],
+    ["pickup", 4200, "thankYou.ledePickup", "Market Pick-Up", "Packed and waiting at our table"],
+    [
+      "pickup",
+      0,
+      "thankYou.ledePickupCovered",
+      "Market Pick-Up",
+      "Packed and waiting at our table"
+    ],
+    ["digital", 4200, "thankYou.ledeDigital", "Delivered By Email", "Check the inbox"],
+    ["digital", 0, "thankYou.ledeDigitalCovered", "Delivered By Email", "Check the inbox"]
+  ];
+  for (const [kind, cents, key, stepTitle, stepSub] of rows) {
+    const label = kind + (cents ? ", paid" : ", covered in full");
+    check(
+      `${label}: the dictionary has ${key}`,
+      typeof EN[key] === "string" && EN[key].length > 40
+    );
+    const { page, calls } = await openPage(browser, base, {
+      respond: () => ({
+        status: 200,
+        body: summary({ fulfillment: kind, amountTotalCents: cents })
+      })
+    });
+    await page.waitForFunction(
+      () =>
+        document.getElementById("thankYouTimeline") &&
+        !document.getElementById("thankYouTimeline").hidden
+    );
+    check(`${label}: one request to the Worker`, calls.length === 1, JSON.stringify(calls));
+    const lede = await text(page, "#thankYouLede");
+    check(`${label}: the lede is the ${kind} sentence, word for word`, lede === EN[key], lede);
+    check(
+      `${label}: step three reads "${stepTitle}"`,
+      (await text(page, "#thankYouTimelineStep3Title")) === stepTitle
+    );
+    check(
+      `${label}: ...with "${stepSub}"`,
+      (await text(page, "#thankYouTimelineStep3Sub")) === stepSub
+    );
+    const step2Hidden = await page.$eval("#thankYouTimelineStep2", (el) => el.hidden);
+    check(
+      `${label}: the workbench step is ${kind === "digital" ? "hidden" : "shown"}`,
+      step2Hidden === (kind === "digital")
+    );
+    const number = await text(page, "#thankYouOrderNumber");
+    check(
+      `${label}: the order number is the reference's last eight characters`,
+      number.replace(/^#/, "").toUpperCase() === SESSION.slice(-8).toUpperCase(),
+      number
+    );
+    check(
+      `${label}: the full reference is on the page for Order Status`,
+      (await text(page, "#thankYouSessionCode")) === SESSION
+    );
+    check(`${label}: the cart is emptied`, (await cartLines(page)) === 0);
+    await page.close();
+  }
+}
+
+async function testUnconfirmedAndRetry(browser, base) {
+  console.log("\n2. Unconfirmed, then Check again");
+  let answerFound = false;
+  const { page, calls } = await openPage(browser, base, {
+    respond: () =>
+      answerFound
+        ? { status: 200, body: summary({ fulfillment: "pickup" }) }
+        : { status: 404, body: { found: false } }
+  });
+  await page.waitForSelector("#thankYouCheckAgain", { visible: true });
+  const before = calls.length;
+  check("a 404 asks the Worker and gives up without a confirmation", before >= 1);
+  check(
+    "the lede says no finished payment was found",
+    (await text(page, "#thankYouLede")) === EN["thankYou.notFoundLede"]
+  );
+  check("the cart is NOT emptied on an unconfirmed order", (await cartLines(page)) === 1);
+  const mail = await page.$eval(".thank-you-retry a", (a) => a.getAttribute("href"));
+  check(
+    "the email link carries the reference in its subject",
+    mail.indexOf("mailto:orders@yallternativeliving.com?subject=") === 0 &&
+      decodeURIComponent(mail).indexOf(SESSION) !== -1,
+    mail
+  );
+
+  answerFound = true;
+  await page.focus("#thankYouCheckAgain");
+  await page.keyboard.press("Enter");
+  await page.waitForFunction(
+    () =>
+      document.getElementById("thankYouTimeline") &&
+      !document.getElementById("thankYouTimeline").hidden
+  );
+  check("Check again sends another request", calls.length > before, `${before} -> ${calls.length}`);
+  check(
+    "...and the page then confirms the order it was given",
+    (await text(page, "#thankYouLede")) === EN["thankYou.ledePickup"]
+  );
+  check(
+    "keyboard focus is not dropped to <body> by pressing it",
+    await page.evaluate(() => document.activeElement && document.activeElement !== document.body)
+  );
+  check("the cart is emptied once the order is confirmed", (await cartLines(page)) === 0);
+  await page.close();
+
+  const unreachable = await openPage(browser, base, {
+    respond: () => ({ status: 500, body: { error: "boom" } })
+  });
+  await unreachable.page.waitForSelector("#thankYouCheckAgain", { visible: true, timeout: 30000 });
+  check(
+    "a Worker that cannot answer says so, and says it proves nothing about the payment",
+    (await text(unreachable.page, "#thankYouLede")) === EN["thankYou.unconfirmedLede"]
+  );
+  check("...with the cart left alone", (await cartLines(unreachable.page)) === 1);
+  await unreachable.page.close();
+
+  const bare = await openPage(browser, base, { query: "", respond: () => null });
+  check("with no session id the page asks the Worker nothing", bare.calls.length === 0);
+  check("...and leaves the cart alone", (await cartLines(bare.page)) === 1);
+  await bare.page.close();
+}
+
+async function testBirthday(browser, base) {
+  console.log("\n3. The birthday field, typed key by key");
+  const { page, calls } = await openPage(browser, base, {
+    respond: (call) =>
+      call.path === "/api/birthday-club"
+        ? { status: 200, body: { success: true, message: "You're in." } }
+        : { status: 200, body: summary({ fulfillment: "ship" }) }
+  });
+  await page.waitForSelector("#bday_date", { visible: true });
+
+  async function typeBirthday(keys) {
+    await page.$eval("#bday_email", (el) => (el.value = "shopper@example.com"));
+    await page.click("#bday_date", { clickCount: 3 });
+    await page.keyboard.press("Backspace");
+    await page.type("#bday_date", keys, { delay: 15 });
+    const shown = await page.$eval("#bday_date", (el) => el.value);
+    const before = calls.filter((c) => c.path === "/api/birthday-club").length;
+    await page.keyboard.press("Enter");
+    await new Promise((r) => setTimeout(r, 250));
+    const posts = calls.filter((c) => c.path === "/api/birthday-club");
+    const sent = posts.length > before ? JSON.parse(posts[posts.length - 1].body).birthday : null;
+    const invalid = await page.$eval("#bday_date", (el) => el.getAttribute("aria-invalid"));
+    return { shown, sent, invalid };
+  }
+
+  const accepted = [
+    ["06/14", "06/14"],
+    ["12/25", "12/25"],
+    ["10/31", "10/31"],
+    ["03/09", "03/09"],
+    ["6/14", "06/14"],
+    ["1/5", "01/05"],
+    ["0614", "06/14"],
+    ["614", "06/14"],
+    ["0115", "01/15"],
+    ["1225", "12/25"],
+    ["06-14", "06/14"]
+  ];
+  for (const [keys, want] of accepted) {
+    const got = await typeBirthday(keys);
+    check(
+      `typing "${keys}" saves ${want}`,
+      got.sent === want,
+      `field showed "${got.shown}", POSTed ${JSON.stringify(got.sent)}`
+    );
+  }
+  check("every accepted date above reached the Worker", accepted.length === 11);
+
+  for (const keys of ["02/30", "13/01", "00/10", "9"]) {
+    const got = await typeBirthday(keys);
+    check(
+      `typing "${keys}" is refused before any request`,
+      got.sent === null && got.invalid === "true",
+      `field showed "${got.shown}", POSTed ${JSON.stringify(got.sent)}`
+    );
+  }
+  const described = await page.$eval("#bday_date", (el) => el.getAttribute("aria-describedby"));
+  check(
+    "a refused birthday is described by the message under the form",
+    described === "birthdayClubStatus",
+    String(described)
+  );
+  check(
+    "...which says how to write it",
+    (await text(page, "#birthdayClubStatus")) === EN["thankYou.birthdayBadDate"]
+  );
+
+  /* Pasted or autofilled, so no keystroke ever formatted it: three bare
+     digits that could be two different days are asked for again. */
+  await page.$eval("#bday_email", (el) => (el.value = "shopper@example.com"));
+  await page.$eval("#bday_date", (el) => (el.value = "115"));
+  const beforePaste = calls.filter((c) => c.path === "/api/birthday-club").length;
+  await page.$eval("#birthdayClubForm", (f) => f.requestSubmit());
+  await new Promise((r) => setTimeout(r, 250));
+  check(
+    'a pasted "115" (January 15 or November 5) is not guessed at',
+    calls.filter((c) => c.path === "/api/birthday-club").length === beforePaste
+  );
+  await page.close();
+}
+
+async function testSpanish(browser, base) {
+  console.log("\n4. Spanish");
+  const confirmed = await openPage(browser, base, {
+    lang: "es",
+    respond: () => ({ status: 200, body: summary({ fulfillment: "pickup" }) })
+  });
+  await confirmed.page.waitForFunction(
+    (want) => document.getElementById("thankYouLede").textContent.trim() === want,
+    { timeout: 30000 },
+    ES["thankYou.ledePickup"]
+  );
+  check("the pick-up lede is shown in Spanish", true);
+  const labels = await confirmed.page.$$eval(".thank-you-session-row .session-label", (els) =>
+    els.map((el) => el.textContent.trim())
+  );
+  check(
+    "the order number and full reference labels are translated",
+    labels.length === 2 &&
+      labels[0] === ES["thankYou.orderNumber"] &&
+      labels[1] === ES["thankYou.fullReference"],
+    JSON.stringify(labels)
+  );
+  await confirmed.page.close();
+
+  const stuck = await openPage(browser, base, {
+    lang: "es",
+    respond: () => ({ status: 404, body: { found: false } })
+  });
+  await stuck.page.waitForSelector("#thankYouCheckAgain", { visible: true });
+  await stuck.page.waitForFunction(
+    (want) => document.getElementById("thankYouCheckAgain").textContent.trim() === want,
+    { timeout: 30000 },
+    ES["thankYou.checkAgain"]
+  );
+  const retry = await text(stuck.page, ".thank-you-retry");
+  check(
+    "the retry line is Spanish from end to end",
+    retry.indexOf(ES["thankYou.stillNotShowing"]) !== -1 &&
+      retry.indexOf(ES["thankYou.emailOrders"]) !== -1 &&
+      retry.indexOf(ES["thankYou.personWillLook"]) !== -1 &&
+      !/\b(or|and a person|Still not)\b/.test(retry),
+    retry
+  );
+  await stuck.page.close();
+}
+
+(async () => {
+  if (!CART_LINE) {
+    console.error("thank-you-page: no plain in-stock product to put in the cart");
+    process.exit(1);
+  }
+  const server = await listenLoopback(createSiteServer(ROOT), 0);
+  const base = "http://127.0.0.1:" + server.address().port;
+  const browser = await puppeteer.launch({ headless: true, args: ["--no-sandbox"] });
+  try {
+    await testConfirmations(browser, base);
+    await testUnconfirmedAndRetry(browser, base);
+    await testBirthday(browser, base);
+    await testSpanish(browser, base);
+  } catch (err) {
+    failed++;
+    errors.push("  ✗ suite crashed: " + (err && err.stack ? err.stack : err));
+    console.error(err);
+  } finally {
+    await browser.close();
+    await new Promise((resolve) => server.close(resolve));
+  }
+  console.log(`\nthank-you-page.browser.test.js: ${passed} passed, ${failed} failed`);
+  if (failed || passed === 0) {
+    errors.forEach((e) => console.error(e));
+    process.exit(1);
+  }
+})();

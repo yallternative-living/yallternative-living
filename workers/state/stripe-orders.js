@@ -121,6 +121,16 @@ function readRefund(session) {
   return Number(charge.amount_refunded) > 0 ? "partial" : "";
 }
 
+/**
+ * True when the card issuer has opened a dispute on the latest charge. The
+ * status page used to promise such an order "ships in 1-3 business days".
+ */
+function readDisputed(session) {
+  const intent = session.payment_intent;
+  const charge = intent && typeof intent === "object" ? intent.latest_charge : null;
+  return Boolean(charge && typeof charge === "object" && charge.disputed === true);
+}
+
 function readFulfilment(session) {
   const intent = session.payment_intent;
   const metadata = (intent && typeof intent === "object" && intent.metadata) || {};
@@ -149,7 +159,8 @@ function readItems(session) {
  * @returns {Promise<object>} `{found: false, error: "not_found"}` for an unknown
  *   session OR an email mismatch (deliberately indistinguishable), or
  *   `{found: true, sessionId, status, paymentStatus, amountTotalCents, currency,
- *     placedAt, items, shipTo, fulfilment, delivery, pickupMarket, refund}`.
+ *     placedAt, items, shipTo, fulfilment, delivery, pickupMarket, refund,
+ *     disputed}`.
  */
 export async function lookupOrder(env, args) {
   const params = args || {};
@@ -202,6 +213,7 @@ export async function lookupOrder(env, args) {
       deliveryKindOf(session) === "pickup"
         ? trimText(String((session.metadata || {}).pickup_market).trim(), 160)
         : null,
-    refund: readRefund(session)
+    refund: readRefund(session),
+    disputed: readDisputed(session)
   };
 }

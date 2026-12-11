@@ -642,6 +642,36 @@ async function run() {
       const failedStart = Date.now();
       assert.strictEqual(await telemetry.waitForTurnstileToken(failedForm, 5000), "");
       assert(Date.now() - failedStart < 1000, "a failed script load does not hold the submit");
+      // A widget that errored a moment ago retries by itself: the submit
+      // waits out that retry and uses the token it produces, instead of
+      // going to the Worker empty-handed.
+      const retryField = { value: "" };
+      const retryingForm = {
+        _ylTurnstileFailed: true,
+        _ylTurnstileFailedAt: Date.now(),
+        getAttribute: () => "1",
+        querySelector: () => retryField
+      };
+      setTimeout(() => {
+        retryField.value = "tok_after_retry";
+      }, 400);
+      assert.strictEqual(
+        await telemetry.waitForTurnstileToken(retryingForm, 5000),
+        "tok_after_retry",
+        "a submit just after a widget error waits for the widget's own retry"
+      );
+      const staleFailure = {
+        _ylTurnstileFailed: true,
+        _ylTurnstileFailedAt: Date.now() - 60000,
+        getAttribute: () => "1",
+        querySelector: () => ({ value: "" })
+      };
+      const staleStart = Date.now();
+      assert.strictEqual(await telemetry.waitForTurnstileToken(staleFailure, 5000), "");
+      assert(
+        Date.now() - staleStart < 1000,
+        "a widget that failed long ago does not hold the submit"
+      );
       const readyForm = { querySelector: () => ({ value: "tok_now" }) };
       assert.strictEqual(await telemetry.waitForTurnstileToken(readyForm, 0), "tok_now");
 

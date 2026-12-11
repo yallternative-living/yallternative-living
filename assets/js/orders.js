@@ -139,6 +139,9 @@
     if (s === "cancelled" || s === "canceled") return tr("orders.cancelled", null, "Cancelled");
     /* A disputed order fell through to "Paid, being packed". */
     if (s === "disputed") return tr("orders.disputed", null, "Under review");
+    /* The webhook writes this once the card issuer sides with the buyer:
+       the money went back, and "Paid, being packed" was untrue twice over. */
+    if (s === "disputed_lost") return tr("orders.refunded", null, "Refunded");
     return tr("orders.processing", null, "Paid, being packed");
   }
 
@@ -864,6 +867,14 @@
               /* One confirmation for every address: the copy comes from the
                page (and so from /admin), not from the Worker. */
               form.hidden = true;
+              /* "Ask for a fresh one below" has just been done: left in
+                 place it sat above "a link is on its way". */
+              var spent =
+                listEl && listEl.querySelector ? listEl.querySelector(".orders-notice") : null;
+              if (spent && resultSection) {
+                while (listEl.firstChild) listEl.removeChild(listEl.firstChild);
+                resultSection.hidden = true;
+              }
               if (confirmEl) {
                 confirmEl.hidden = false;
                 // Move focus to the confirmation so a screen reader announces it.
