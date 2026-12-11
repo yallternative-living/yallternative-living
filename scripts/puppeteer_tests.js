@@ -734,12 +734,20 @@ function createStaticServer(port = 8082) {
         );
         exitCode = 1;
       }
+      /* A shopper reads a question before answering it; the quiz ignores a
+         tap on an answer for 350ms after a screen changes, so that the second
+         tap of a double tap is not an answer to a question nobody has seen
+         (quiz-flow.browser.test.js section 9 holds that). */
+      const readQuestion = () => new Promise((r) => setTimeout(r, 450));
+      await readQuestion();
       await page.click('#quiz-step-1 input[type="radio"]');
       await page.waitForSelector("#quiz-step-2", { visible: true, timeout: 5000 });
 
+      await readQuestion();
       await page.click('#quiz-step-2 input[type="radio"]');
       await page.waitForSelector("#quiz-step-3", { visible: true, timeout: 5000 });
 
+      await readQuestion();
       await page.click('#quiz-step-3 input[type="radio"]');
       await page.waitForSelector("#quiz-results-container .quiz-recommended-card", {
         visible: true,

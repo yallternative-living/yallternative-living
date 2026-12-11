@@ -438,7 +438,9 @@
        bottom edge instead; the calc stays as the no-measurement fallback. */
     function syncNavSheet(isOpen, header) {
       var root = document.documentElement;
-      if (root && root.classList) root.classList.toggle("nav-open", !!isOpen);
+      if (root && root.classList && typeof root.classList.toggle === "function") {
+        root.classList.toggle("nav-open", !!isOpen);
+      }
       if (!navLinks.style) return;
       if (!isOpen || !header || typeof header.getBoundingClientRect !== "function") {
         navLinks.style.minHeight = "";
