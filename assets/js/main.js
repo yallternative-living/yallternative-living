@@ -11873,23 +11873,33 @@
     var openBtn = document.getElementById("open-apothecary-quiz-btn");
     var closeBtn = document.getElementById("close-apothecary-quiz-modal");
 
+    function openQuizModal() {
+      if (typeof modal.showModal === "function") {
+        modal.showModal();
+      } else {
+        modal.setAttribute("open", "true");
+      }
+    }
+    function closeQuizModal() {
+      if (!modal) return;
+      if (typeof modal.close === "function") modal.close();
+      else modal.removeAttribute("open");
+    }
     if (openBtn && modal) {
-      openBtn.addEventListener("click", function () {
-        if (typeof modal.showModal === "function") {
-          modal.showModal();
-        } else {
-          modal.setAttribute("open", "true");
-        }
+      openBtn.addEventListener("click", openQuizModal);
+    }
+    /* The link above the product grid. It is a real link to the quiz banner
+       (30 phone screens down), which is what it stays without this script;
+       with it, the quiz opens where the shopper already is. */
+    var entryLink = document.getElementById("shop-quiz-entry-link");
+    if (entryLink && modal) {
+      entryLink.addEventListener("click", function (e) {
+        if (e && typeof e.preventDefault === "function") e.preventDefault();
+        openQuizModal();
       });
     }
     if (closeBtn && modal) {
-      closeBtn.addEventListener("click", function () {
-        if (typeof modal.close === "function") {
-          modal.close();
-        } else {
-          modal.removeAttribute("open");
-        }
-      });
+      closeBtn.addEventListener("click", closeQuizModal);
     }
     if (modal) {
       modal.addEventListener("click", function (e) {
@@ -11908,7 +11918,8 @@
        the add button the product's first available option, the same default
        its own page pre-selects, in the attribute shape cart.js reads. */
     /* True when a single product has more than one option still on sale:
-       the shopper has to choose, so the quiz sends them to the product page. */
+       the shopper has to choose, and does so on the result itself (see
+       quizVariantPickerHTML). */
     function quizNeedsChoice(p) {
       if (!p || p.isBundle) return false;
       var opts = p.variants && Array.isArray(p.variants.options) ? p.variants.options : [];
@@ -11945,96 +11956,273 @@
     var results = document.getElementById("quiz-results-container");
     var resetBtn = document.getElementById("start-apothecary-quiz-btn");
 
-    if (results) {
-      results.addEventListener("click", function (e) {
-        if (e.target.closest(".yl-add-item")) {
-          if (modal) {
-            setTimeout(function () {
-              if (typeof modal.close === "function") modal.close();
-              else modal.removeAttribute("open");
-            }, 50);
-          }
-        }
-      });
+    /* One radio-group name per question, in screen order: screen N holds
+       question N. With no questions in the CMS the three shipped names stand
+       in, the same fallback the scorer below has. */
+    var quizGroupNames =
+      Array.isArray(quizQuestions) && quizQuestions.length
+        ? quizQuestions.map(quizParamName)
+        : ["quiz-vibe", "quiz-need", "quiz-intent"];
+
+    function quizStepEls() {
+      return Array.prototype.slice.call(quizSection.querySelectorAll(".quiz-step"));
     }
 
-    function resetQuiz() {
-      var allSteps = quizSection.querySelectorAll(".quiz-step");
-      for (var s = 0; s < allSteps.length; s++) {
-        allSteps[s].style.display = s === 0 ? "block" : "none";
-      }
-      if (results) {
-        results.style.display = "none";
-        results.innerHTML = "";
-      }
-      var firstInput = quizSection.querySelector(".quiz-step input[type='radio']");
-      if (firstInput) {
+    /* The answer given to question `idx`, or null. No answer ships checked,
+       so null really does mean "not answered yet". */
+    function quizAnswer(idx) {
+      var name = quizGroupNames[idx];
+      if (!name) return null;
+      var checked = quizSection.querySelector('input[name="' + cssAttrEsc(name) + '"]:checked');
+      return checked ? checked.value : null;
+    }
+
+    function quizResultsShown() {
+      return !!(results && results.style.display === "block");
+    }
+
+    /* Next / Find My Match appear once their question has an answer: they are
+       the keyboard path, and the way forward for someone who came Back. Reset
+       appears once there is an answer to throw away, and steps aside on the
+       result, where "Take Quiz Again" is the same button. */
+    function syncQuizControls() {
+      var anyAnswer = false;
+      quizStepEls().forEach(function (stepEl, idx) {
+        var answered = quizAnswer(idx) !== null;
+        if (answered) anyAnswer = true;
+        var forward = stepEl.querySelector(".quiz-forward");
+        if (forward) forward.hidden = !answered;
+      });
+      if (resetBtn) resetBtn.hidden = !anyAnswer || quizResultsShown();
+    }
+
+    /* Shows one question and moves focus to its heading, which is what tells
+       a screen reader "Step 2 of 3: ..." (the options below are a radiogroup
+       named by that same heading). */
+    function showQuizStep(stepEl) {
+      if (!stepEl) return;
+      quizStepEls().forEach(function (el) {
+        el.style.display = el === stepEl ? "block" : "none";
+      });
+      var targetFocus = stepEl.querySelector("h3, legend, input[type='radio']");
+      if (targetFocus) {
+        if (targetFocus.tagName !== "INPUT") targetFocus.setAttribute("tabindex", "-1");
         try {
-          firstInput.focus();
+          targetFocus.focus();
         } catch {
           /* focus fallback */
         }
       }
+      syncQuizControls();
+    }
+
+    /* On from an answered question: the next one, or the result after the
+       last. Does nothing for a question with no answer. */
+    function advanceQuizFrom(stepEl) {
+      var steps = quizStepEls();
+      var idx = steps.indexOf(stepEl);
+      if (idx === -1 || quizAnswer(idx) === null) return;
+      if (idx >= steps.length - 1) showQuizResults();
+      else showQuizStep(steps[idx + 1]);
+    }
+
+    if (results) {
+      results.addEventListener("click", function (e) {
+        /* Added to the cart, or a link out of the result (the full page, a
+           runner-up, a gift set further down this same page): the dialog must
+           not stay sitting on top of where that leads. Closed here and now,
+           before cart.js's document-level listener opens the drawer: a closing
+           dialog hands focus back to whatever opened it, and when this waited
+           50ms that happened AFTER the drawer had taken focus, leaving a
+           keyboard user behind the open cart. */
+        if (e.target.closest(".yl-add-item") || e.target.closest("a[href]")) {
+          closeQuizModal();
+          return;
+        }
+        /* Add to Cart before a size / scent / blend is chosen. The button is
+           not a `.yl-add-item` yet (see quizVariantPickerHTML), so cart.js has
+           ignored this click; say what is missing and go to it. */
+        var pendingAdd = e.target.closest(".quiz-rec-add");
+        if (pendingAdd) {
+          var hint = results.querySelector(".quiz-rec-hint");
+          var group = results.querySelector(".quiz-rec-variants");
+          if (hint) hint.textContent = "Pick one above to add it to your cart.";
+          if (group) {
+            group.classList.add("is-missing");
+            var firstOpen = group.querySelector("input[type='radio']:not(:disabled)");
+            if (firstOpen) firstOpen.focus();
+          }
+        }
+      });
+
+      /* A size / scent / blend picked on the result. From here the button is
+         the same `.yl-add-item` a product page's Add to Cart is: base price on
+         the button, the chosen label beside it, and cart.js adds that option's
+         price difference itself (writing base+delta here would apply it
+         twice). */
+      results.addEventListener("change", function (e) {
+        var radio = e.target;
+        if (!radio || !radio.matches || !radio.matches(".quiz-rec-variants input[type='radio']")) {
+          return;
+        }
+        var addBtn = results.querySelector(".quiz-rec-add");
+        if (!addBtn) return;
+        addBtn.setAttribute("data-item-custom1-value", radio.value);
+        addBtn.classList.add("yl-add-item");
+        var price =
+          (parseFloat(addBtn.getAttribute("data-item-price")) || 0) +
+          (parseFloat(radio.getAttribute("data-delta")) || 0);
+        var priceEl = results.querySelector(".quiz-rec-price");
+        if (priceEl) priceEl.textContent = formatMoney(price);
+        var pointsEl = results.querySelector(".pts-val");
+        if (pointsEl) pointsEl.textContent = String(Math.floor(price * getLoyaltyConfig().rate));
+        var hint = results.querySelector(".quiz-rec-hint");
+        if (hint) hint.textContent = "";
+        var group = results.querySelector(".quiz-rec-variants");
+        if (group) group.classList.remove("is-missing");
+      });
+    }
+
+    function resetQuiz() {
+      clearTimeout(quizAdvanceTimer);
+      /* Start over means the answers go too. They used to survive a reset,
+         because "no answer" did not exist: the first option was always
+         checked. */
+      var radios = quizSection.querySelectorAll(".quiz-step input[type='radio']");
+      for (var r = 0; r < radios.length; r++) radios[r].checked = false;
+      if (results) {
+        results.style.display = "none";
+        results.innerHTML = "";
+      }
+      var steps = quizStepEls();
+      if (steps.length) showQuizStep(steps[0]);
+      else syncQuizControls();
     }
 
     if (resetBtn) {
       resetBtn.addEventListener("click", resetQuiz);
     }
 
+    /* Tap an answer to move on. Only a real tap or mouse click does it
+       (`detail` counts the presses, so it is 1 or more): the arrow keys and
+       Space also fire `click` on a radio, as does the click a <label> passes
+       on to its input, all with detail 0. Those choose an answer; moving
+       through the options with the arrow keys must not throw a keyboard user
+       onto the next question. The short wait lets the chosen card show its
+       selected state before the screen changes. */
+    var QUIZ_ADVANCE_MS = 220;
+    var quizAdvanceTimer = null;
+    quizSection.addEventListener("click", function (e) {
+      if (!(e.detail > 0)) return;
+      var card = e.target.closest(".quiz-option-card");
+      if (!card) return;
+      var stepEl = card.closest(".quiz-step");
+      clearTimeout(quizAdvanceTimer);
+      quizAdvanceTimer = setTimeout(function () {
+        advanceQuizFrom(stepEl);
+      }, QUIZ_ADVANCE_MS);
+    });
+
+    /* Keyboard: arrows and Space choose (native radio behaviour) and reveal
+       the Next button; Enter on an option chooses it and moves on. */
+    quizSection.addEventListener("change", function (e) {
+      if (e.target && e.target.matches && e.target.matches(".quiz-option-radio")) {
+        syncQuizControls();
+      }
+    });
+    quizSection.addEventListener("keydown", function (e) {
+      if (e.key !== "Enter") return;
+      var radio = e.target;
+      if (!radio || !radio.matches || !radio.matches(".quiz-option-radio")) return;
+      e.preventDefault();
+      radio.checked = true;
+      syncQuizControls();
+      advanceQuizFrom(radio.closest(".quiz-step"));
+    });
+
     // Dynamic Step Navigation (works for any number of steps)
     quizSection.addEventListener("click", function (e) {
-      var allSteps;
       var nextBtn = e.target.closest(".quiz-next-step");
       if (nextBtn) {
-        var targetStep = nextBtn.getAttribute("data-next");
-        allSteps = quizSection.querySelectorAll(".quiz-step");
-        for (var i = 0; i < allSteps.length; i++) {
-          allSteps[i].style.display = "none";
-        }
-        var nextStepEl = document.getElementById("quiz-step-" + targetStep);
-        if (nextStepEl) {
-          nextStepEl.style.display = "block";
-          var targetFocus = nextStepEl.querySelector("h3, legend, input[type='radio']");
-          if (targetFocus) {
-            if (targetFocus.tagName !== "INPUT") targetFocus.setAttribute("tabindex", "-1");
-            try {
-              targetFocus.focus();
-            } catch {
-              /* focus fallback */
-            }
-          }
-        }
+        /* Not past a question nobody answered: the button is hidden until
+           then, and this holds for a scripted click on it too. */
+        var fromStep = nextBtn.closest(".quiz-step");
+        var fromIdx = fromStep ? quizStepEls().indexOf(fromStep) : -1;
+        if (fromIdx !== -1 && quizAnswer(fromIdx) === null) return;
+        showQuizStep(document.getElementById("quiz-step-" + nextBtn.getAttribute("data-next")));
         return;
       }
 
       var prevBtn = e.target.closest(".quiz-prev-step");
       if (prevBtn) {
-        var prevStep = prevBtn.getAttribute("data-prev");
-        allSteps = quizSection.querySelectorAll(".quiz-step");
-        for (var j = 0; j < allSteps.length; j++) {
-          allSteps[j].style.display = "none";
-        }
-        var prevStepEl = document.getElementById("quiz-step-" + prevStep);
-        if (prevStepEl) {
-          prevStepEl.style.display = "block";
-          var prevFocus = prevStepEl.querySelector("h3, legend, input[type='radio']");
-          if (prevFocus) {
-            if (prevFocus.tagName !== "INPUT") prevFocus.setAttribute("tabindex", "-1");
-            try {
-              prevFocus.focus();
-            } catch {
-              /* focus fallback */
-            }
-          }
-        }
+        // Back keeps every answer: the radios are the only state there is.
+        showQuizStep(document.getElementById("quiz-step-" + prevBtn.getAttribute("data-prev")));
         return;
       }
     });
 
+    /* The inline size / scent / blend picker of a result that has a choice to
+       make: the product page's own radio pills, so it looks and behaves like
+       the one the shopper will meet there. Sold-out options are shown and
+       disabled, and NOTHING is pre-picked -- a size nobody chose used to go
+       into the cart as the first one in the list (2026-12 audit) -- so the
+       button beside it only becomes an add button once one is. */
+    function quizVariantPickerHTML(p) {
+      var v = p.variants;
+      var hasPriceSpread = v.options.some(function (o) {
+        return (Number(o && o.priceDelta) || 0) !== 0;
+      });
+      var pills = v.options
+        .map(function (o, i) {
+          var delta = Number(o.priceDelta) || 0;
+          var id = "quizRecVariant" + i;
+          return (
+            '<label class="pdp-variant-option' +
+            (o.soldOut ? " is-sold-out" : "") +
+            '" for="' +
+            id +
+            '"><input type="radio" name="quizRecVariant" id="' +
+            id +
+            '" value="' +
+            attrEsc(o.label) +
+            '" data-delta="' +
+            delta +
+            '"' +
+            (o.soldOut ? " disabled" : "") +
+            "><span>" +
+            attrEsc(o.label) +
+            (o.soldOut
+              ? " <small>sold out</small>"
+              : hasPriceSpread
+                ? ' <small class="pdp-variant-price">&middot; ' +
+                  formatMoney(p.price + delta) +
+                  "</small>"
+                : "") +
+            "</span></label>"
+          );
+        })
+        .join("");
+      return (
+        '<fieldset class="pdp-variant-group quiz-rec-variants"><legend>' +
+        attrEsc(v.name || "Option") +
+        "</legend>" +
+        pills +
+        "</fieldset>"
+      );
+    }
+
     // Quiz Submission & Recommendation Calculation
-    quizSection.addEventListener("click", function (e) {
-      var submitBtn = e.target.closest("#quiz-submit-btn");
-      if (!submitBtn) return;
+    function showQuizResults() {
+      /* Every question answered, or back to the first one that is not. The
+         scorer's "missing answer means the first option" fallback is for
+         callers without a form; the shopper is never matched on an answer
+         they did not give. */
+      for (var u = 0; u < quizGroupNames.length; u++) {
+        if (quizAnswer(u) === null) {
+          showQuizStep(quizStepEls()[u]);
+          return;
+        }
+      }
 
       var catalog = (window.YL_PRODUCTS && window.YL_PRODUCTS.products) || [];
       var bundles = (window.YL_PRODUCTS && window.YL_PRODUCTS.bundles) || [];
@@ -12162,13 +12350,22 @@
           : "Picked based on your answers.";
 
       var pMap = getProductMap();
-      var firstBundleProduct =
-        match.isBundle && Array.isArray(match.productIds) && pMap.get(match.productIds[0]);
-      var itemImage =
-        match.image ||
-        (match.images && match.images[0]) ||
-        (firstBundleProduct && firstBundleProduct.image) ||
-        "assets/img/logo.png";
+      var quizItemImage = function (item) {
+        var firstBundleProduct =
+          item.isBundle && Array.isArray(item.productIds) && pMap.get(item.productIds[0]);
+        return (
+          item.image ||
+          (item.images && item.images[0]) ||
+          (firstBundleProduct && firstBundleProduct.image) ||
+          "assets/img/logo.png"
+        );
+      };
+      var itemImage = quizItemImage(match);
+      /* A product has a page; a gift set lives in the sets section of this
+         one. */
+      var quizItemHref = function (item) {
+        return rootAbsLink(item.isBundle ? "shop.html#gift-sets" : "products/" + item.id + ".html");
+      };
 
       var getRecPrice = function (item) {
         if (typeof item.price === "number") return item.price;
@@ -12191,7 +12388,7 @@
 
       var loyalty = getLoyaltyConfig();
       var quizPointsBadgeHTML = loyalty.enabled
-        ? '  <div style="text-align: center; margin-bottom: 12px;"><span class="alt-points-badge">' +
+        ? '  <div class="quiz-rec-points"><span class="alt-points-badge">' +
           attrEsc(loyalty.emoji) +
           ' Earn <span class="pts-val">' +
           Math.floor(recPrice * loyalty.rate) +
@@ -12200,10 +12397,9 @@
           "</span></div>"
         : "";
 
-      var allSteps = quizSection.querySelectorAll(".quiz-step");
-      for (var k = 0; k < allSteps.length; k++) {
-        allSteps[k].style.display = "none";
-      }
+      quizStepEls().forEach(function (el) {
+        el.style.display = "none";
+      });
 
       if (results) {
         var isGiftCardMatch = match.id === "yallternative-gift-card";
@@ -12219,6 +12415,25 @@
                 );
               })
             : [];
+        /* A product with more than one option still on sale: the shopper
+           picks it here, on the result, instead of being sent away to the
+           product page to do it. */
+        var needsChoice = !isGiftCardMatch && quizNeedsChoice(match);
+        var addAttrs =
+          ' data-item-id="' +
+          attrEsc(match.isBundle ? "bundle-" + match.id : match.id) +
+          '" data-item-name="' +
+          attrEsc(match.name) +
+          '" data-item-price="' +
+          recPrice.toFixed(2) +
+          '" data-item-image="' +
+          attrEsc(itemImage) +
+          '" data-item-description="' +
+          attrEsc(match.blurb || "") +
+          '"' +
+          (typeof match.stock === "number" && match.stock > 0
+            ? ' data-item-max-quantity="' + match.stock + '"'
+            : "");
         var recCtaHtml = isGiftCardMatch
           ? '  <a class="btn btn-primary btn-block" href="' +
             attrEsc(rootAbsLink("shop.html#gift-cards")) +
@@ -12231,75 +12446,126 @@
               '">Choose Options &amp; Add (' +
               formatMoney(recPrice) +
               ")</a>"
-            : quizNeedsChoice(match)
-              ? // A size, scent or blend nobody picked used to go in silently
-                // as the first option (a size-S tee for anyone; 2026-12 audit).
-                '  <a class="btn btn-primary btn-block" href="' +
-                attrEsc(rootAbsLink("products/" + match.id + ".html")) +
-                '" data-i18n-tpl="tpl.chooseOptionsAdd" data-i18n-vars="' +
-                i18nVarsAttr({ price: formatMoney(recPrice) }) +
-                '">Choose Options &amp; Add (' +
-                formatMoney(recPrice) +
-                ")</a>"
-              : '  <button type="button" class="btn btn-primary btn-block yl-add-item"' +
-                '    data-item-id="' +
-                attrEsc(match.isBundle ? "bundle-" + match.id : match.id) +
-                '"' +
-                '    data-item-name="' +
-                attrEsc(match.name) +
-                '"' +
-                '    data-item-price="' +
-                recPrice.toFixed(2) +
-                '"' +
-                '    data-item-image="' +
-                attrEsc(itemImage) +
-                '"' +
-                '    data-item-description="' +
-                attrEsc(match.blurb || "") +
-                '"' +
-                (typeof match.stock === "number" && match.stock > 0
-                  ? '    data-item-max-quantity="' + match.stock + '"'
-                  : "") +
+            : needsChoice
+              ? /* Not a `.yl-add-item` until an option is picked: the name and
+                   the option list are on it, the chosen value is not. The
+                   `change` listener on the results container completes it. */
+                '  <button type="button" class="btn btn-primary btn-block quiz-rec-add"' +
+                addAttrs +
+                ' data-item-custom1-name="' +
+                attrEsc(match.variants.name || "Option") +
+                '" data-item-custom1-options="' +
+                attrEsc(
+                  match.variants.options
+                    .filter(function (o) {
+                      return o && !o.soldOut;
+                    })
+                    .map(function (o) {
+                      var d = Number(o.priceDelta) || 0;
+                      return o.label + "[" + (d >= 0 ? "+" : "-") + Math.abs(d).toFixed(2) + "]";
+                    })
+                    .join("|")
+                ) +
+                '" aria-describedby="quizRecHint">Add to Cart</button>' +
+                '  <p class="quiz-rec-hint" id="quizRecHint" role="status"></p>'
+              : '  <button type="button" class="btn btn-primary btn-block quiz-rec-add yl-add-item"' +
+                addAttrs +
                 quizVariantAttrs(match) +
-                ' data-i18n-tpl="tpl.addRecommendation" data-i18n-vars="' +
-                i18nVarsAttr({ price: formatMoney(recPrice) }) +
-                '">' +
-                "    Add Recommendation to Cart (" +
-                formatMoney(recPrice) +
-                ")" +
-                "  </button>";
+                ">Add to Cart</button>";
+
+        /* What the price line says before an option is picked: "From $14"
+           when a cheaper size exists, the plain price otherwise. Picking one
+           replaces it with that option's price. */
+        var recFloor = match.isBundle || isGiftCardMatch ? null : pricePrefixFrom(match);
+        var recPriceHtml =
+          isGiftCardMatch || recFloor !== null
+            ? priceFromHTML(recFloor !== null ? recFloor : recPrice)
+            : formatMoney(recPrice);
+
+        /* Two more that fit the same answers, for the shopper the first pick
+           is not right for. Same ranking, next two down; never something that
+           cannot be bought today, and never something no answer pointed at. */
+        var runnersHtml = scored
+          .filter(function (row) {
+            return (
+              row.item !== match && row.score > 0 && !row.item.comingSoon && row.item.stock !== 0
+            );
+          })
+          .slice(0, 2)
+          .map(function (row) {
+            var it = row.item;
+            var isCard = it.id === "yallternative-gift-card";
+            var floor = it.isBundle || isCard ? null : pricePrefixFrom(it);
+            return (
+              '<li><a class="quiz-runner" href="' +
+              attrEsc(quizItemHref(it)) +
+              '">' +
+              pictureHTML(
+                { name: it.name, image: quizItemImage(it) },
+                { single: true, alt: "", width: 56, height: 56 }
+              ) +
+              '<span class="quiz-runner-name">' +
+              attrEsc(it.name) +
+              '</span><span class="quiz-runner-price">' +
+              (isCard || floor !== null
+                ? priceFromHTML(floor !== null ? floor : getRecPrice(it))
+                : formatMoney(getRecPrice(it))) +
+              "</span></a></li>"
+            );
+          })
+          .join("");
 
         results.innerHTML =
-          '<div class="card quiz-recommended-card reveal" style="max-width: 540px; margin: 0 auto; padding: 1.5rem; text-align: center; border: 1px solid var(--whiskey); background: var(--ink-3); color: var(--paper); border-radius: var(--radius-md);">' +
-          '  <span class="card-cat" style="color: var(--whiskey); font-size: 0.75rem; text-transform: uppercase; letter-spacing: 0.12em; font-weight: 700;">Your Apothecary Match</span>' +
-          '  <h3 style="font-family: var(--font-heading); margin: 0.5rem 0;">' +
+          '<div class="card quiz-recommended-card reveal">' +
+          '  <span class="card-cat">Your Apothecary Match</span>' +
+          '  <div class="quiz-rec-main">' +
+          '    <div class="quiz-rec-media">' +
+          pictureHTML(
+            { name: match.name, image: itemImage },
+            { single: true, alt: "", width: 160, height: 160, loading: "eager" }
+          ) +
+          "</div>" +
+          '    <div class="quiz-rec-info">' +
+          '      <h3 class="quiz-rec-name">' +
           (match.isBundle
             ? attrEsc(match.name)
-            : '<a href="' +
-              attrEsc(rootAbsLink("products/" + match.id + ".html")) +
-              '">' +
-              attrEsc(match.name) +
-              "</a>") +
+            : '<a href="' + attrEsc(quizItemHref(match)) + '">' + attrEsc(match.name) + "</a>") +
           "</h3>" +
-          '  <img src="' +
-          attrEsc(itemImage) +
-          '" alt="' +
-          attrEsc(match.name) +
-          '" style="width: 140px; height: 140px; object-fit: cover; border-radius: var(--radius-sm); margin: 0.5rem auto 1rem; display: block;">' +
-          '  <p style="font-size: 0.9rem; margin-bottom: 0.75rem;">' +
+          '      <p class="quiz-rec-price">' +
+          recPriceHtml +
+          "</p>" +
+          "    </div>" +
+          "  </div>" +
+          '  <p class="quiz-rec-blurb">' +
           attrEsc(match.blurb || "") +
           "</p>" +
-          '  <p style="font-size: 0.82rem; color: var(--whiskey); font-style: italic; margin-bottom: 0.75rem;">' +
+          '  <p class="quiz-rec-rationale">' +
           attrEsc(rationale) +
           "</p>" +
+          (needsChoice ? quizVariantPickerHTML(match) : "") +
           quizPointsBadgeHTML +
           recCtaHtml +
-          '  <button type="button" class="btn btn-link btn-sm" id="quizRetakeBtn" style="margin-top: 1rem; color: var(--paper-muted);">Take Quiz Again</button>' +
+          '  <a class="quiz-rec-details" href="' +
+          attrEsc(quizItemHref(match)) +
+          '">' +
+          "See full details" +
+          "</a>" +
+          (runnersHtml
+            ? '  <div class="quiz-runners"><h4 class="quiz-runners-title">' +
+              "Also a good fit" +
+              '</h4><ul class="quiz-runners-list">' +
+              runnersHtml +
+              "</ul></div>"
+            : "") +
+          '  <button type="button" class="btn btn-link btn-sm quiz-retake-btn" id="quizRetakeBtn">Take Quiz Again</button>' +
           "</div>";
 
         results.style.display = "block";
+        syncQuizControls();
         wireReveal(results);
-        var resHeading = results.querySelector("h3, .card-cat");
+        /* The match's name, not the "Your Apothecary Match" label above it
+           (which "h3, .card-cat" found first, being first in the document). */
+        var resHeading = results.querySelector("h3") || results.querySelector(".card-cat");
         if (resHeading) {
           resHeading.setAttribute("tabindex", "-1");
           try {
@@ -12322,7 +12588,15 @@
         var retakeBtn = document.getElementById("quizRetakeBtn");
         if (retakeBtn) retakeBtn.addEventListener("click", resetQuiz);
       }
+    }
+
+    quizSection.addEventListener("click", function (e) {
+      if (e.target.closest("#quiz-submit-btn")) showQuizResults();
     });
+
+    /* A reload can bring a checked radio back with it (form restoration);
+       start the buttons from what is actually checked. */
+    syncQuizControls();
   }
   if (siteFlagEnabled("enableApothecaryQuiz")) initApothecaryQuiz();
   /* ==================== GLOBAL SEARCH SUITE ==================== */
@@ -15287,38 +15561,103 @@
       if (!h) {
         document.body.style.paddingBottom = "";
         document.documentElement.style.scrollPaddingBottom = "";
+        document.documentElement.style.removeProperty("--pdp-sticky-h");
         return;
       }
       document.body.style.paddingBottom = h + 12 + "px";
       document.documentElement.style.scrollPaddingBottom = h + 24 + "px";
+      /* For whatever else is pinned to the bottom edge (styles.css lifts the
+         compare tray and the update toast by this much while the bar shows). */
+      document.documentElement.style.setProperty("--pdp-sticky-h", h + "px");
     }
-    window.addEventListener("resize", syncStickyReserve, { passive: true });
 
-    var primaryCta =
-      document.querySelector(".pdp-actions") ||
-      document.querySelector(".pdp-cta-btn") ||
-      document.querySelector(".pdp-details");
+    /* The bar is on screen whenever the page's own buy button is not: below
+       the fold as well as above it. It used to wait until the shopper had
+       scrolled PAST the buy box (`boundingClientRect.top < 0`), and the buy
+       box starts below the first screen on every phone, so from the first
+       paint down to the button there was no way to add the thing on screen
+       at all (first .is-visible at scrollY 1550 on frankincense-salve;
+       rendered audit 2026-12-11).
 
-    if (primaryCta && typeof IntersectionObserver !== "undefined") {
-      var observer = new IntersectionObserver(
-        function (entries) {
-          entries.forEach(function (entry) {
-            var isMobile = typeof window !== "undefined" ? window.innerWidth < 768 : true;
-            var hasScrolledPast = !entry.isIntersecting && entry.boundingClientRect.top < 0;
-            if (hasScrolledPast && isMobile) {
-              stickyBar.classList.add("is-visible");
-              syncStickyReserve();
-              stickyBar.setAttribute("aria-hidden", "false");
-            } else {
-              stickyBar.classList.remove("is-visible");
-              stickyBar.setAttribute("aria-hidden", "true");
-            }
-          });
-        },
-        { threshold: 0 }
+       What is watched is the button, not the .pdp-actions row around it: a
+       sliver of that row (the wishlist heart, say) can be in view while the
+       button itself is not. "On screen" means at least 60% of the button,
+       measured below the sticky header that would otherwise count a button
+       hidden behind it as visible. One state for the two never to double up:
+       the real button showing means no bar, anything else means the bar. */
+    function findPrimaryCta() {
+      return (
+        document.querySelector(".pdp-actions .pdp-cta-btn") ||
+        document.querySelector(".pdp-actions") ||
+        document.querySelector(".pdp-cta-btn") ||
+        document.querySelector(".pdp-details")
       );
-      observer.observe(primaryCta);
     }
+    var primaryCta = findPrimaryCta();
+    var ctaObserver = null;
+    var observedHeaderBottom = -1;
+
+    function setStickyVisible(show) {
+      if (show) {
+        stickyBar.classList.add("is-visible");
+        syncStickyReserve();
+        stickyBar.setAttribute("aria-hidden", "false");
+      } else {
+        stickyBar.classList.remove("is-visible");
+        stickyBar.setAttribute("aria-hidden", "true");
+      }
+    }
+
+    function stickyHeaderBottom() {
+      var header = document.querySelector(".site-header");
+      if (!header || !header.getBoundingClientRect) return 0;
+      var cs = typeof getComputedStyle === "function" ? getComputedStyle(header) : null;
+      if (cs && cs.position !== "sticky" && cs.position !== "fixed") return 0;
+      return Math.max(0, Math.round(header.getBoundingClientRect().bottom));
+    }
+
+    function observePrimaryCta() {
+      if (!primaryCta || typeof IntersectionObserver === "undefined") return;
+      var headerBottom = stickyHeaderBottom();
+      if (ctaObserver && headerBottom === observedHeaderBottom) return;
+      if (ctaObserver) ctaObserver.disconnect();
+      observedHeaderBottom = headerBottom;
+      ctaObserver = new IntersectionObserver(
+        function (entries) {
+          var replaced = false;
+          entries.forEach(function (entry) {
+            /* applyLiveStockToPdp swaps a sold-out page's button for an inert
+               one. The observer would go on reporting the detached button as
+               off screen for ever, so pick up the one that replaced it. */
+            if (entry.target && entry.target.isConnected === false) {
+              replaced = true;
+              return;
+            }
+            var isMobile = typeof window !== "undefined" ? window.innerWidth < 768 : true;
+            var ctaOnScreen = entry.isIntersecting && entry.intersectionRatio >= 0.6;
+            setStickyVisible(isMobile && !ctaOnScreen);
+          });
+          if (replaced) {
+            primaryCta = findPrimaryCta();
+            observedHeaderBottom = -1;
+            observePrimaryCta();
+          }
+        },
+        { threshold: [0, 0.6], rootMargin: "-" + headerBottom + "px 0px 0px 0px" }
+      );
+      ctaObserver.observe(primaryCta);
+    }
+    observePrimaryCta();
+
+    window.addEventListener(
+      "resize",
+      function () {
+        syncStickyReserve();
+        /* The header is a different height either side of its breakpoint. */
+        observePrimaryCta();
+      },
+      { passive: true }
+    );
 
     var stickySelect = stickyBar.querySelector(".pdp-sticky-variant-select");
     /* The page's own picker is a radio group (buttons beat a <select> for
@@ -15426,13 +15765,21 @@
   function initLiveChatPlacement() {
     if (typeof window === "undefined" || typeof document === "undefined") return;
     window.Tawk_API = window.Tawk_API || {};
-    var hasStickyPdpBar = Boolean(document.getElementById("pdpStickyBar"));
+    var stickyPdpBar = document.getElementById("pdpStickyBar");
+    var hasStickyPdpBar = Boolean(stickyPdpBar);
     var prevStyle = window.Tawk_API.customStyle || {};
     var prevVis = prevStyle.visibility || {};
     window.Tawk_API.customStyle = Object.assign({}, prevStyle, {
       visibility: Object.assign({}, prevVis, {
         desktop: { position: "br", xOffset: 20, yOffset: 20 },
-        mobile: { position: "br", xOffset: 14, yOffset: hasStickyPdpBar ? 82 : 16 }
+        /* Clear of the bar, which is on screen from the first paint now and
+           is taller than its usual 61px where it wraps or the phone reports a
+           bottom safe-area inset. */
+        mobile: {
+          position: "br",
+          xOffset: 14,
+          yOffset: hasStickyPdpBar ? Math.max(82, (stickyPdpBar.offsetHeight || 0) + 16) : 16
+        }
       })
     });
 
@@ -16058,6 +16405,39 @@
             (parseInt(qtyInput.value, 10) || 1) + parseInt(btn.getAttribute("data-qty-step"), 10)
           );
         });
+      });
+    }
+
+    /* "Size & fit guide" beside an apparel page's size pills. The link is a
+       real in-page anchor, so it lands on the fit notes with no script at
+       all; this opens the accordion it lands on (it ships closed) and moves
+       focus there, so a keyboard or screen-reader user arrives at the notes
+       and not at the top of a collapsed widget. */
+    var sizeGuideLink = document.querySelector(".pdp-size-guide-link");
+    if (sizeGuideLink) {
+      sizeGuideLink.addEventListener("click", function (e) {
+        var targetId = (sizeGuideLink.getAttribute("href") || "").replace(/^#/, "");
+        var target = targetId ? document.getElementById(targetId) : null;
+        if (!target) return;
+        e.preventDefault();
+        if (target.tagName === "DETAILS") target.open = true;
+        var reduce =
+          typeof window.matchMedia === "function" &&
+          window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+        if (typeof target.scrollIntoView === "function") {
+          target.scrollIntoView({ behavior: reduce ? "auto" : "smooth", block: "start" });
+        }
+        var focusEl = target.tagName === "DETAILS" ? target.querySelector("summary") : target;
+        if (focusEl && typeof focusEl.focus === "function") {
+          if (focusEl.tagName !== "SUMMARY" && !focusEl.hasAttribute("tabindex")) {
+            focusEl.setAttribute("tabindex", "-1");
+          }
+          try {
+            focusEl.focus({ preventScroll: true });
+          } catch {
+            /* focus fallback */
+          }
+        }
       });
     }
 

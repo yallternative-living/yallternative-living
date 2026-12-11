@@ -2185,6 +2185,23 @@ function quizParamName(q, idx) {
   return (q && q.name) || "quiz-" + ((q && q.id) || "step" + (idx + 1));
 }
 
+/* The quiz's question screens, written between the YL:quiz.flow markers in
+   shop.html. One question to a screen, and main.js moves on when an answer is
+   tapped, so (rendered audit 2026-12-11):
+
+   - NO answer is pre-checked. The first option of every question used to be,
+     which let a shopper press Next three times and be "matched" on answers
+     they never gave.
+   - Each question's options are a radiogroup named by its heading, and the
+     heading takes focus when its screen appears (tabindex="-1"): that is what
+     reads "Step 2 of 3: ..." to a screen reader.
+   - Every screen ends in one nav row. Back is always there from the second
+     question on; Next / Find My Match ship `hidden` and main.js reveals them
+     once that question has an answer. They are the keyboard path, and the way
+     forward again for someone who came Back.
+   - Every forward button has its own id. The middle ones used to share
+     "quiz-next-btn", so a fourth question added in /admin shipped a duplicate
+     id. */
 function buildQuizFlowHtml(quiz) {
   if (!quiz || !Array.isArray(quiz.questions) || !quiz.questions.length) return "";
   const questions = quiz.questions;
@@ -2192,22 +2209,39 @@ function buildQuizFlowHtml(quiz) {
   let out = "";
   questions.forEach(function (q, qIdx) {
     const stepNum = qIdx + 1;
+    const isLast = qIdx === total - 1;
     const paramName = quizParamName(q, qIdx);
     const rawTitle = (q.title || "").replace(/^Step\s+\d+\s+of\s+\d+:\s*/i, "");
     const cleanTitle = "Step " + stepNum + " of " + total + ": " + rawTitle;
     const stepDisplay = qIdx === 0 ? "" : ' style="display: none;"';
+    const headingId = "quiz-step-" + stepNum + "-heading";
+    const subtitleId = "quiz-step-" + stepNum + "-subtitle";
     out += "            <!-- Step " + stepNum + " -->\n";
     out +=
       '            <div id="quiz-step-' + stepNum + '" class="quiz-step"' + stepDisplay + ">\n";
-    out += '              <h3 class="quiz-step-heading">' + escapeHtml(cleanTitle) + "</h3>\n";
+    out +=
+      '              <h3 class="quiz-step-heading" id="' +
+      headingId +
+      '" tabindex="-1">' +
+      escapeHtml(cleanTitle) +
+      "</h3>\n";
     if (q.subtitle) {
-      out += '              <p class="quiz-step-subtitle">' + escapeHtml(q.subtitle) + "</p>\n";
+      out +=
+        '              <p class="quiz-step-subtitle" id="' +
+        subtitleId +
+        '">' +
+        escapeHtml(q.subtitle) +
+        "</p>\n";
     }
-    out += '              <div class="grid grid-2 gap-sm quiz-options-grid">\n';
+    out +=
+      '              <div class="grid grid-2 gap-sm quiz-options-grid" role="radiogroup" aria-labelledby="' +
+      headingId +
+      '"' +
+      (q.subtitle ? ' aria-describedby="' + subtitleId + '"' : "") +
+      ">\n";
     (q.options || []).forEach(function (opt, optIdx) {
       const val = opt.value || slugify(opt.label) || "opt-" + optIdx;
       const optId = escapeHtml(paramName + "-" + val);
-      const checked = optIdx === 0 ? " checked" : "";
       out += '                <label class="quiz-option-card" for="' + optId + '">\n';
       out +=
         '                  <input type="radio" class="quiz-option-radio" id="' +
@@ -2216,9 +2250,7 @@ function buildQuizFlowHtml(quiz) {
         escapeHtml(paramName) +
         '" value="' +
         escapeHtml(val) +
-        '"' +
-        checked +
-        ">\n";
+        '">\n';
       out += "                  <strong>" + escapeHtml(opt.label || "") + "</strong>\n";
       if (opt.description) {
         out +=
@@ -2227,30 +2259,25 @@ function buildQuizFlowHtml(quiz) {
       out += "                </label>\n";
     });
     out += "              </div>\n";
-    if (qIdx === 0) {
-      out +=
-        '              <button type="button" id="quiz-next-btn-1" class="btn btn-primary quiz-next-step" data-next="2">Next Step &rarr;</button>\n';
-    } else if (qIdx < total - 1) {
-      out += '              <div class="quiz-step-nav">\n';
+    out += '              <div class="quiz-step-nav">\n';
+    if (qIdx > 0) {
       out +=
         '                <button type="button" class="btn btn-outline quiz-prev-step" data-prev="' +
         (stepNum - 1) +
         '">&larr; Back</button>\n';
-      out +=
-        '                <button type="button" id="quiz-next-btn" class="btn btn-primary quiz-next-step" data-next="' +
-        (stepNum + 1) +
-        '">Next Step &rarr;</button>\n';
-      out += "              </div>\n";
-    } else {
-      out += '              <div class="quiz-step-nav">\n';
-      out +=
-        '                <button type="button" class="btn btn-outline quiz-prev-step" data-prev="' +
-        (stepNum - 1) +
-        '">&larr; Back</button>\n';
-      out +=
-        '                <button type="button" id="quiz-submit-btn" class="btn btn-primary">Find My Match &rarr;</button>\n';
-      out += "              </div>\n";
     }
+    if (isLast) {
+      out +=
+        '                <button type="button" id="quiz-submit-btn" class="btn btn-primary quiz-forward" hidden>Find My Match &rarr;</button>\n';
+    } else {
+      out +=
+        '                <button type="button" id="quiz-next-btn-' +
+        stepNum +
+        '" class="btn btn-primary quiz-next-step quiz-forward" data-next="' +
+        (stepNum + 1) +
+        '" hidden>Next Step &rarr;</button>\n';
+    }
+    out += "              </div>\n";
     out += "            </div>\n";
   });
   return out;
@@ -6439,7 +6466,8 @@ function buildSiteData() {
        of the accessibility tree, so it's genuinely hidden, not just invisible,
        and the rule lands in <head> so nothing flashes before it applies. */
       const FEATURE_SELECTORS = {
-        enableApothecaryQuiz: "#apothecary-quiz-section",
+        // The section, and the link to it above the product grid.
+        enableApothecaryQuiz: "#apothecary-quiz-section, .shop-quiz-entry",
         enableCountdownTicker: "#yl-countdown-ticker",
         enableOrderStatusLookup: "#order-status-modal, #openOrderStatusBtn",
         // The links TO orders.html (footer, thank-you, order-status). The
@@ -7405,7 +7433,11 @@ function renderUsageAccordionsHtml(product) {
     /* role="group": the aria-label on a bare <div> is prohibited on the
        generic role and was being dropped (audit C, finding M7). */
     '      <div class="pdp-accordions-group" role="group" aria-label="Product usage, care, and safety guidelines">\n' +
-    '        <details class="pdp-accordion">\n' +
+    /* The id is the target of the "Size & fit guide" link beside an apparel
+       page's size pills (renderVariantControlHtml). */
+    '        <details class="pdp-accordion"' +
+    (pdpFitGuideTarget(product) === "pdpFitGuide" ? ' id="pdpFitGuide"' : "") +
+    ">\n" +
     '          <summary class="pdp-accordion-summary"><span>' +
     howToLabel +
     "</span></summary>\n" +
@@ -8187,6 +8219,19 @@ function renderVariantControlHtml(p) {
       );
     })
     .join("\n");
+  /* Apparel only: the fit notes live in a closed accordion (or, when the
+     product carries a sizeChart, in a table) a long scroll below the pills,
+     and nothing beside the pills said so. A plain in-page link: it works
+     with no script, and main.js opens the accordion it lands on. Last in the
+     group, after the radios, so it is never read as part of the group's
+     name. */
+  const fitTarget = pdpFitGuideTarget(p);
+  const fitLink =
+    fitTarget && name === "Size"
+      ? '\n          <a class="pdp-size-guide-link" href="#' +
+        fitTarget +
+        '">Size &amp; fit guide</a>'
+      : "";
   return (
     '        <fieldset class="pdp-variant-group variant-group" data-base-price="' +
     price +
@@ -8195,8 +8240,20 @@ function renderVariantControlHtml(p) {
     escapeHtml(name) +
     '<span class="pdp-variant-current" id="pdpVariantCurrent" aria-hidden="true"></span></legend>\n' +
     items +
+    fitLink +
     "\n        </fieldset>\n"
   );
+}
+
+/** Where an apparel page's "Size & fit guide" link lands: the size chart when
+    the product has one, otherwise the "How to Wear & Fit" accordion. "" when
+    the page has neither (or is not apparel), and then there is no link. */
+function pdpFitGuideTarget(p) {
+  if (!p || p.category !== "apparel") return "";
+  const sc = p.sizeChart;
+  if (sc && Array.isArray(sc.rows) && sc.rows.filter(Boolean).length) return "pdpSizeChart";
+  if (p.usageGuide) return "pdpFitGuide";
+  return "";
 }
 
 function renderPdpPurchaseHtml(p, categoryLabel) {
@@ -8609,7 +8666,9 @@ function renderRelatedProductsHtml(p, products, categoryLabelMap, manifest) {
           width: 600,
           height: 510,
           loading: "lazy",
-          sizes: "(max-width: 600px) 90vw, 25vw"
+          /* Two across on a phone (see .pdp-related .related-grid), two
+             across up to 1024px, four across above that. */
+          sizes: "(max-width: 1024px) 45vw, 25vw"
         }) +
         "</div>\n" +
         '            <div class="card-body">\n' +
@@ -9041,7 +9100,7 @@ function renderPdpSizeChartHtml(product) {
     })
     .join("\n");
   return (
-    '      <section class="pdp-size-chart" aria-labelledby="pdpSizeChartHeading">\n' +
+    '      <section class="pdp-size-chart" id="pdpSizeChart" aria-labelledby="pdpSizeChartHeading">\n' +
     '        <h2 class="pdp-section-title" id="pdpSizeChartHeading">Size &amp; Fit Guide</h2>\n' +
     (sc.fitNote
       ? '        <p class="pdp-size-chart-note muted">' + escapeHtml(sc.fitNote) + "</p>\n"
@@ -9353,12 +9412,21 @@ function renderProductPdpHtml(
     volumeDealHtml +
     stockBadge +
     batchDateHtml +
+    /* The buy box comes straight after the price, and the description after
+       the buy box. The description used to sit between them: 125-201px of
+       prose on a phone that pushed the size pills and Add to Cart a full
+       screen down (Add to Cart was above the fold on 0 of 22 pages at
+       390x844 and cut by it at 1280x800 on the longest one; rendered audit
+       2026-12-11). Real source order, not a CSS `order`, so a screen reader
+       and a keyboard meet the page in the order it is drawn. The dispatch
+       badge is filled in by main.js, so it also sits below the buttons:
+       nothing a script adds can move the control a thumb is heading for. */
+    (product.comingSoon ? "" : renderVariantControlHtml(product)) +
+    renderPdpPurchaseHtml(product, categoryLabel) +
     '        <div class="pdp-dispatch" id="pdpDispatch"></div>\n' +
     '        <p class="pdp-blurb">' +
     pDesc +
     "</p>\n" +
-    (product.comingSoon ? "" : renderVariantControlHtml(product)) +
-    renderPdpPurchaseHtml(product, categoryLabel) +
     renderPdpTrustHtml(product, shop) +
     renderEtsyProofHtml(shop) +
     "      </div>\n" +
