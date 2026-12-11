@@ -644,9 +644,12 @@ section {
   position: sticky;
   top: 0;
   z-index: 100;
-  background: color-mix(in oklch, var(--nav-bg) 75%, transparent);
+  /* `in srgb`, not `in oklch`: mixing a near-white with `transparent` in
+     oklch drifts the hue, and the light-theme header rendered pink over the
+     cream page. srgb keeps the colour and only lowers its alpha. */
+  background: color-mix(in srgb, var(--nav-bg) 75%, transparent);
   backdrop-filter: blur(16px);
-  border-bottom: 1px solid color-mix(in oklch, var(--hide) 40%, transparent);
+  border-bottom: 1px solid color-mix(in srgb, var(--hide) 40%, transparent);
   transition:
     background 0.3s ease,
     backdrop-filter 0.3s ease,
@@ -753,17 +756,47 @@ section {
       @media (max-width: 600px) {
         display: none !important;
       }
+      /* Just above the drawer breakpoint the full bar and the full wordmark
+         do not both fit: "Y'allternative Living" was cut to "Y'allterna..."
+         from 1025px to 1139px (117px for a 216px name at 1025). "Living"
+         steps aside there, as it already does on phones. */
+      @media (min-width: 1025px) and (max-width: 1139px) {
+        display: none !important;
+      }
+      /* The translated bars are longer ("Nuestra historia", "Veranstaltungen"),
+         so the squeeze lasts further up: in Spanish the name was 40px wide
+         ("Y'...") at 1025px and still cut at 1140px. */
+      html:is([lang="de"], [lang="es"], [lang="fr"], [data-yl-lang]:not([data-yl-lang="en"])) & {
+        @media (min-width: 1025px) and (max-width: 1319px) {
+          display: none !important;
+        }
+      }
     }
 
+    @media (min-width: 1025px) and (max-width: 1139px) {
+      font-size: 1.25rem;
+    }
+    html:is([lang="de"], [lang="es"], [lang="fr"], [data-yl-lang]:not([data-yl-lang="en"])) & {
+      @media (min-width: 1025px) and (max-width: 1319px) {
+        font-size: 1.25rem;
+      }
+    }
     @media (max-width: 768px) {
       font-size: 1.15rem;
     }
     @media (max-width: 480px) {
       font-size: 0.95rem;
     }
-    /* Below 390px there is no room for the whole wordmark beside the header
-       controls (it ellipsises at 375px), so the logo mark carries the brand. */
+    /* 366-389px (iPhone SE, 12/13 mini, most small Androids): the name fits
+       beside the four header controls at 14px, with 13px to spare at 375.
+       It used to be hidden below 390px, leaving a 32px deer as the only
+       brand on the most common small phones. */
     @media (max-width: 389px) {
+      font-size: 0.875rem;
+    }
+    /* Below 366px there is no room for it at any legible size, so the logo
+       mark carries the brand. */
+    @media (max-width: 365px) {
       display: none;
     }
   }
@@ -777,13 +810,23 @@ section {
     gap: 20px;
   }
 
-  html[lang="de"] &,
-  html[lang="es"] &,
-  html[lang="fr"] & {
+  /* See .brand-word: between the drawer breakpoint and 1139px the bar and
+     the name compete for the same pixels. */
+  @media (min-width: 1025px) and (max-width: 1139px) {
+    gap: 14px;
+  }
+
+  html:is([lang="de"], [lang="es"], [lang="fr"], [data-yl-lang]:not([data-yl-lang="en"])) & {
     gap: 20px;
 
     @media (max-width: 1200px) {
       gap: 12px;
+    }
+    @media (min-width: 1025px) and (max-width: 1139px) {
+      & a {
+        font-size: 0.78rem;
+        letter-spacing: 0.02em;
+      }
     }
   }
 
@@ -847,10 +890,16 @@ section {
     background: var(--ink);
     flex-direction: column;
     justify-content: flex-start;
-    padding: 24px 24px calc(48px + env(safe-area-inset-bottom, 0px));
-    gap: 18px;
+    padding: 12px 24px calc(48px + env(safe-area-inset-bottom, 0px));
+    /* Rows are 48px tall now (see `& > li > a` below), so the spacing that
+       used to come from an 18px gap between text-sized links comes from the
+       rows themselves. */
+    gap: 2px;
     overflow-y: auto;
     -webkit-overflow-scrolling: touch;
+    /* A swipe that reaches the end of the drawer must not carry on into the
+       page behind it. */
+    overscroll-behavior: contain;
     transform: translateY(-12px);
     opacity: 0;
     /* `visibility: hidden` keeps the closed drawer's links out of the tab
@@ -877,6 +926,65 @@ section {
     }
     & a {
       font-size: 1.1rem;
+    }
+    /* The whole row is the target. Each link's hit area used to be its text
+       (HOME 58x34, FAQ 38x35) with dead space either side of it on a 375px
+       row: a thumb that landed beside the word did nothing. */
+    & > li {
+      width: 100%;
+    }
+    & > li:not(.nav-shop-cats) > a {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      min-height: 48px;
+      padding: 6px 0;
+
+      /* The hover underline spans the link, which is now the full row. */
+      &::after {
+        display: none;
+      }
+    }
+  }
+}
+
+/* The page behind the open drawer does not scroll (main.js syncNavSheet).
+   `html`, not `body`: html carries overflow-x, so body's overflow never
+   reaches the viewport. */
+@media (max-width: 1024px) {
+  html.nav-open {
+    overflow: hidden;
+  }
+}
+
+/* Category shortcuts under "Shop" in the open drawer (main.js
+   addSecondaryNavLinks). Hidden on the desktop bar with .nav-secondary. */
+@media (max-width: 1024px) {
+  .nav-links .nav-secondary.nav-shop-cats {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 8px;
+    padding: 2px 0 12px;
+
+    & a {
+      display: inline-flex;
+      align-items: center;
+      min-height: 44px;
+      padding: 0 16px;
+      border: 1px solid var(--hide);
+      border-radius: 999px;
+      font-size: 0.86rem;
+      letter-spacing: 0.03em;
+      text-transform: none;
+
+      &::after {
+        display: none;
+      }
+      &:hover,
+      &:focus-visible {
+        border-color: var(--whiskey);
+      }
     }
   }
 }
@@ -939,6 +1047,8 @@ section {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  /* "Language" used to touch its select with 0px between them. */
+  gap: 12px;
   width: 100%;
   margin-bottom: 12px;
 }
@@ -2065,6 +2175,9 @@ section {
 
 .reviews-list {
   margin-bottom: 8px;
+  /* Each card is as tall as its own review. Stretched to the row, a
+     two-line review sat in a 481px card with 244px of nothing under it. */
+  align-items: start;
 
   /* No JS needed to toggle this: an unpopulated (or genuinely empty)
      .reviews-list has zero children, so :empty matches automatically --
@@ -2072,6 +2185,45 @@ section {
   &:empty + .reviews-empty {
     display: block;
   }
+}
+
+/* The product named in a review's byline (main.js renderReviewCardHtml). */
+.review-product-link {
+  color: inherit;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+
+  &:hover,
+  &:focus-visible {
+    color: var(--paper);
+  }
+}
+@media (pointer: coarse) {
+  .review-product-link {
+    display: inline-block;
+    padding-block: 12px;
+    margin-block: -12px;
+  }
+}
+
+/* "Write a review", beside the filters. The form it jumps to starts twelve
+   phone screens down, under every review, and nothing above it said so. */
+.reviews-write-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  font-weight: 600;
+  color: var(--whiskey);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+
+  &:hover,
+  &:focus-visible {
+    color: var(--paper);
+  }
+}
+:root[data-theme="light"] .reviews-write-link {
+  color: var(--whiskey-dim);
 }
 
 .reviews-empty {
@@ -2456,6 +2608,32 @@ section {
   .footer-bottom {
     padding-right: 76px;
     padding-bottom: 12px;
+  }
+}
+
+/* Touch: every footer link is a 44px row. They were 20px of text on a 30px
+   pitch (the legal row 16px), twenty of them, at the bottom of the page
+   where a thumb is least precise (rendered-page audit, 2026-12-11). A mouse
+   keeps the tighter list. */
+@media (pointer: coarse) {
+  .footer-grid li {
+    margin-bottom: 0;
+  }
+  .footer-grid li > a {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+  }
+  /* The legal links sit inside a sentence, so the sentence's lines are
+     spaced to the target size and each link fills its line's height. */
+  .footer-bottom > span:has(a) {
+    line-height: 44px;
+  }
+  .footer-bottom a {
+    padding-block: 14px;
+  }
+  .footer-signup-form .btn {
+    min-height: 44px;
   }
 }
 
@@ -4570,8 +4748,13 @@ body.shop-sheet-open {
   & .container > * {
     max-width: 960px;
   }
+  /* 46rem, down from 1040px: at 1280px a lede ran 132 characters to the
+     line (counted from the rendered line boxes, 2026-12-11), which is two
+     lines' worth of reading in one. The earlier worry, a short lede
+     wrapping to three ragged lines at 62ch, does not come back at this
+     width: every current lede is one or two lines. */
   & p:not(.breadcrumb) {
-    max-width: 1040px;
+    max-width: 46rem;
     margin: 14px 0 0;
     font-size: 1.05rem;
   }
@@ -4585,8 +4768,28 @@ body.shop-sheet-open {
   }
 }
 
-.policy-prose {
-  max-width: 76ch;
+/* One reading measure for long-form copy. In rem, not ch: `ch` is the width
+   of a zero, and DM Sans sets about 1.3 real characters per zero, so the old
+   `76ch` here was a 100-character line and the FAQ's 960px column was 133
+   (counted from rendered line boxes at 1280px, 2026-12-11). 40rem is about
+   85 characters of 16px body copy and 80 of the journal's 17.6px. Phones
+   are narrower than this anyway (40-51 characters) and are unaffected. */
+:root {
+  --measure: 40rem;
+}
+/* The policy pages set 760px, and faq.html 960px, in their own inline
+   <style>; `main` outranks both without touching four pages' CSP hashes. */
+.policy-prose,
+main .policy-prose,
+main .contact-faq {
+  max-width: var(--measure);
+}
+/* A journal post is one column: title, photo, words, product card and pager
+   share the measure and one left edge (the pages' inline <style> says 800px,
+   a 98-character line at the post's 17.6px). */
+main .journal-detail,
+main .journal-pager {
+  max-width: var(--measure);
 }
 
 .breadcrumb {
@@ -4852,6 +5055,42 @@ hr.rule {
       display: none;
     }
   }
+
+  /* Phones: the bar leads the page and then scrolls away with it; only the
+     header stays pinned. Both used to stick, so 112px of a 667px screen (17%)
+     was permanent chrome on every page, before the shop's own sticky filter
+     row (rendered-page audit, 2026-12-11). The message is still the first
+     thing on every page, and it is one flick up from anywhere. */
+  @media (max-width: 600px) {
+    position: static;
+
+    & + .site-header {
+      top: 0;
+    }
+  }
+}
+
+/* The countdown bar is 38px as shipped (one line of fallback copy) and 46px
+   once main.js writes the countdown, which wraps to two lines on a phone:
+   everything under it moved 8px on load (CLS 0.068 on a throttled phone).
+   Reserve the two-line height where the countdown wraps. */
+@media (max-width: 600px) {
+  #yl-countdown-ticker {
+    min-height: 46px;
+  }
+}
+
+/* The whole countdown is one link to the events page. No underline at rest:
+   it is the entire bar, and 80 underlined capitals read as an error state. */
+.announcement-bar a.ticker-link {
+  text-decoration: none;
+  display: inline;
+  margin-block: 0;
+
+  &:hover,
+  &:focus-visible {
+    text-decoration: underline;
+  }
 }
 
 .events-countdown-banner {
@@ -4863,6 +5102,20 @@ hr.rule {
    heading but is a <p>, so the same event name no longer appears twice in
    the document outline (audit C, nit N5). Values copied from the h3 rule
    near the top of this file plus the inline font-family the card used. */
+.countdown-card-link {
+  color: inherit;
+  text-decoration: underline;
+  text-decoration-color: var(--whiskey);
+  text-underline-offset: 4px;
+  display: inline-block;
+  padding-block: 8px;
+  margin-block: -8px;
+
+  &:hover,
+  &:focus-visible {
+    color: var(--whiskey);
+  }
+}
 .countdown-card-title {
   margin: 0.4rem 0 0.6rem;
   font-family: var(--font-heading, var(--font-display));
@@ -5707,6 +5960,14 @@ dialog.gift-modal::backdrop {
 .event-directions-links .event-map-link:focus-visible {
   color: var(--paper);
 }
+/* Phones: what the event is and what a ticket includes are the reason to
+   come; 14px and 13.8px were the smallest body copy on the site. */
+@media (max-width: 600px) {
+  .event-card .event-desc,
+  .event-card .event-includes {
+    font-size: 0.95rem;
+  }
+}
 .event-desc {
   font-size: 0.88rem;
   line-height: 1.55;
@@ -5755,6 +6016,36 @@ dialog.gift-modal::backdrop {
   color: var(--whiskey);
   cursor: pointer;
   transition: all 0.18s cubic-bezier(0.16, 1, 0.3, 1);
+}
+/* Touch targets on the page people use one-handed, standing at a market
+   (measured at 375px, 2026-12-11): the two map links were 85x23 and 77x23
+   side by side, the calendar buttons 34px tall, the share button 36x36, the
+   journal tags 23px, the star filters 32px. Each gets a 44px hit area on
+   touch; a mouse keeps the tighter layout. */
+.event-share-btn::after {
+  content: "";
+  position: absolute;
+  inset: -4px;
+}
+@media (pointer: coarse) {
+  .event-directions-links .event-map-link {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+    padding-inline: 4px;
+  }
+  .event-cal-btn {
+    min-height: 44px;
+  }
+  .journal-tag,
+  .journal-detail .back-link {
+    min-height: 44px;
+    display: inline-flex;
+    align-items: center;
+  }
+  .review-rating-chips .filter-pill {
+    min-height: 44px;
+  }
 }
 .event-share-btn:hover,
 .event-share-btn:focus-visible {
@@ -7728,8 +8019,15 @@ dialog.restock-alert-modal {
   color: var(--whiskey-dim);
 }
 
-.journal-featured-header h4 {
+/* :is(h2, h3, h4): the built post pages emit this label as an <h2> (the
+   in-page fallback in main.js emits <h4>), so on every real post page the
+   rule missed and the generic label "Small-Batch Botanical Care" rendered
+   as a 38px display headline over a 20px product name. */
+.journal-featured-header :is(h2, h3, h4) {
   margin: 0;
+  font-family: var(--font-body);
+  letter-spacing: normal;
+  line-height: 1.4;
   font-size: 0.85rem;
   color: var(--paper-dim);
   font-weight: 500;
@@ -10047,6 +10345,13 @@ html {
 html:has(.announcement-bar) {
   scroll-padding-top: calc(var(--announcement-h) + 80px);
 }
+/* On phones the bar is not pinned (see .announcement-bar), so a jump only
+   has the header to clear. */
+@media (max-width: 600px) {
+  html:has(.announcement-bar) {
+    scroll-padding-top: 80px;
+  }
+}
 
 /* --- 2. shop.html toolbar -------------------------------------------
    #filterRow, #concernFilterRow and #scentFieldWrap all ship empty and are
@@ -10763,6 +11068,77 @@ hr.rule.safety-rule-tight + #reaction-report {
 .global-search-clear-btn svg {
   width: 15px;
   height: 15px;
+}
+
+/* Search on a phone is a sheet pinned to the top of the screen, not a card
+   centred in it. Centred, the field sat at y=217 of 667 with nothing typed
+   and jumped to y=115 the moment results arrived, and the on-screen keyboard
+   covers the lower half of a centred card anyway. Pinned, the field is where
+   the thumb left it and the results get every pixel under it.
+   (Rendered-page audit, 2026-12-11.) */
+@media (max-width: 600px) {
+  dialog.global-search-modal {
+    inset: 0;
+    margin: 0;
+    width: 100%;
+    max-width: none;
+    height: 100%;
+    max-height: none;
+  }
+  dialog.global-search-modal[open] {
+    /* No scale: a full-bleed sheet that grows from 98% shows a 4px frame of
+       the page for the length of the animation. And an explicit `none`: the
+       element also carries .gift-modal, whose translate(-50%, -50%) the
+       desktop animation's end state happens to override. */
+    animation-name: searchSheetFadeIn;
+    transform: none;
+  }
+  .global-search-container {
+    flex: 1 1 auto;
+    min-height: 0;
+    border: none;
+    border-radius: 0;
+    box-shadow: none;
+    padding-top: env(safe-area-inset-top, 0px);
+  }
+  .global-search-results-wrapper {
+    flex: 1 1 auto;
+    min-height: 0;
+    max-height: none;
+    padding-bottom: env(safe-area-inset-bottom, 0px);
+  }
+  /* 34x36 and 26x26, side by side: the two controls that dismiss things. */
+  .global-search-close-btn {
+    min-width: 44px;
+    min-height: 44px;
+    margin-right: -6px;
+  }
+  .global-search-clear-btn {
+    position: relative;
+  }
+  .global-search-clear-btn::after {
+    content: "";
+    position: absolute;
+    inset: -9px;
+  }
+  /* A 353px row cut every product name off mid-word ("Y'all Heal Now
+     Miracle Frankin..."), and the names are how a shopper tells three
+     salves apart. Two lines. */
+  .search-item-title {
+    white-space: normal;
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+  }
+}
+@keyframes searchSheetFadeIn {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
 }
 
 /* thank-you.html: the receipt card and badge ship [hidden] but keep their
@@ -11807,6 +12183,14 @@ dialog.yl-compare-modal::backdrop {
   margin-top: var(--space-8);
 }
 
+/* .btn-row was used in the markup and defined nowhere: index.html's two
+   closing buttons sat flush against each other. */
+.btn-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+}
 .btn-row-center {
   justify-content: center;
 }

@@ -1174,6 +1174,12 @@
        locale is added, it needs the same per-element treatment lang has. */
     if (typeof document !== "undefined" && document.documentElement) {
       document.documentElement.setAttribute("dir", "ltr");
+      /* Which language the INTERFACE is in, for layout only. html[lang]
+         cannot be the hook: it stays "en" while coverage is partial (above),
+         so every `html[lang="es"]` rule in styles.css was dead and the
+         Spanish header, whose links are longer, cut the brand name to
+         "Y'..." at 1025px. Nothing reads this attribute for pronunciation. */
+      document.documentElement.setAttribute("data-yl-lang", target);
     }
 
     /* Update the stored preference -- unless this language was DETECTED

@@ -423,6 +423,43 @@
           el.removeAttribute("data-nav-inert");
         }
       });
+      syncNavSheet(navMQ.matches && open, header);
+    }
+
+    /* The comment above has always said "scroll-locked page", and nothing
+       locked it: two swipes on the open drawer moved the page behind it from
+       scrollY 895 to 1491 (rendered-page audit, 2026-12-11), with the hero
+       sliding past under the translucent header. `html.nav-open` (styles.css)
+       is the lock.
+
+       The drawer's height was a calc from a 66px header literal, which left
+       it 2px short of the bottom at 375px and wrong wherever the header is
+       not 66px tall. While it is open it is sized from the header's real
+       bottom edge instead; the calc stays as the no-measurement fallback. */
+    function syncNavSheet(isOpen, header) {
+      var root = document.documentElement;
+      if (root && root.classList) root.classList.toggle("nav-open", !!isOpen);
+      if (!navLinks.style) return;
+      if (!isOpen || !header || typeof header.getBoundingClientRect !== "function") {
+        navLinks.style.minHeight = "";
+        navLinks.style.maxHeight = "";
+        return;
+      }
+      var viewportH = window.innerHeight || (root && root.clientHeight) || 0;
+      var room = Math.round(viewportH - header.getBoundingClientRect().bottom);
+      if (room > 120) {
+        navLinks.style.minHeight = room + "px";
+        navLinks.style.maxHeight = room + "px";
+      }
+    }
+    if (typeof window.addEventListener === "function") {
+      window.addEventListener(
+        "resize",
+        function () {
+          if (navLinks.classList.contains("open")) syncNavInert();
+        },
+        { passive: true }
+      );
     }
     syncNavInert();
     var menuIconSVG =
@@ -469,6 +506,29 @@
         { href: "/reviews.html", label: "Reviews" },
         { href: "/policies.html", label: "Policies" }
       ];
+      /* The drawer's only way into the catalogue was "Shop", which lands on
+         all 22 goods. These are the same category names shop.html's own
+         filter pills use, as one-tap shortcuts under it. */
+      var shopLink = navLinks.querySelector('a[href$="shop.html"]');
+      var shopLi = shopLink && shopLink.parentNode;
+      if (shopLi && shopLi.parentNode === navLinks) {
+        var catsLi = document.createElement("li");
+        catsLi.className = "nav-secondary nav-shop-cats";
+        [
+          { hash: "salves", label: "Salves & Balms" },
+          { hash: "body", label: "Body & Skin" },
+          { hash: "soaks", label: "Soaks" },
+          { hash: "gift-sets", label: "Gift Sets" },
+          { hash: "apparel", label: "Apparel" }
+        ].forEach(function (cat) {
+          var chip = document.createElement("a");
+          chip.href = rootAbsLink("shop.html#" + cat.hash);
+          chip.textContent = cat.label;
+          catsLi.appendChild(chip);
+        });
+        navLinks.insertBefore(catsLi, shopLi.nextSibling);
+      }
+
       var heading = document.createElement("li");
       heading.className = "nav-secondary nav-secondary-heading";
       heading.setAttribute("aria-hidden", "true");
@@ -675,7 +735,7 @@
       sharedRevealIO = new IntersectionObserver(
         function (entries) {
           entries.forEach(function (entry) {
-            if (entry.isIntersecting) {
+            if (entry.isIntersecting && revealIsDue(entry)) {
               /* Drop the armed class rather than relying on `.in` winning the
                  cascade. Both selectors have equal specificity, so today `.in`
                  wins only because it is written second -- reordering those two
@@ -689,10 +749,26 @@
             }
           });
         },
-        { threshold: 0.15, rootMargin: "0px 0px -40px 0px" }
+        { threshold: [0, 0.15], rootMargin: "0px 0px -40px 0px" }
       );
     }
     return sharedRevealIO;
+  }
+
+  /* "15% of the element is in view" is a fine trigger for a card and a bad
+     one for a wall of prose. privacy.html's first block is 2,865px tall, so
+     15% of it is 430px: on a 667px phone the block could fill two thirds of
+     the screen and still be invisible (rendered-page audit, 2026-12-11).
+     An element too tall for the 15% rule to mean "just arrived" is revealed
+     the moment it crosses the observer's 40px margin instead. 533px is the
+     height at which 15% reaches 80px. An entry without a ratio (an older
+     engine, a test double) keeps the old meaning of isIntersecting. */
+  var REVEAL_TALL_PX = 533;
+  function revealIsDue(entry) {
+    if (typeof entry.intersectionRatio !== "number") return true;
+    if (entry.intersectionRatio >= 0.15) return true;
+    var box = entry.boundingClientRect;
+    return !!box && box.height > REVEAL_TALL_PX;
   }
 
   /* How old does a paint have to be before hiding what it put on screen
@@ -5509,9 +5585,24 @@
         " Verified buyer</span>"
       : "";
 
+    /* The product a review is about is one tap away. All 25 cards on
+       reviews.html named a product and none of them linked to it
+       (rendered-page audit, 2026-12-11). Linked only when the id is a plain
+       slug, which is what every generated products/<id>.html is named. */
+    var productLabel = "";
+    if (product) {
+      productLabel =
+        typeof product.id === "string" && /^[a-z0-9][a-z0-9-]*$/.test(product.id)
+          ? '<a class="review-product-link" href="' +
+            attrEsc(rootAbsLink("products/" + product.id + ".html")) +
+            '">' +
+            attrEsc(product.name) +
+            "</a>"
+          : attrEsc(product.name);
+    }
     var byline =
       attrEsc(r.name || "A customer") +
-      (product ? " · " + attrEsc(product.name) : "") +
+      (productLabel ? " · " + productLabel : "") +
       (r.date ? " · " + formatReviewDate(r.date) : "");
 
     /* Owner replies are optional, CMS-authored copy (admin/config.yml's
@@ -6846,8 +6937,37 @@
     return zip ? where + " " + zip : where;
   }
 
-  /* The hours live only in the free-text dateLabel ("Friday, 6:30pm-8:30pm"),
-     so the entry stays all-day and the description carries them. */
+  /* The start and end of a one-day event as UTC calendar stamps
+     ("20261211T233000Z"), or null when the entry has to stay all-day.
+
+     Both exports used to be all-day for every event, on the grounds that the
+     hours live only in the free-text dateLabel. But eventStartMs/eventEndMs
+     already read that label, to the minute and in Eastern time, for the
+     countdown: so a ticketed 6:30pm workshop was counted down to the minute
+     in the header and then saved to the shopper's calendar as "all day",
+     with no reminder at a useful time (rendered-page audit, 2026-12-11).
+
+     Timed only when the label gives BOTH ends of ONE day. A multi-day market
+     ("Sat & Sun, 10am-4pm") stays all-day across its days: one timed block
+     from Saturday 10am to Sunday 4pm would be wrong, and a start with no end
+     would mean inventing a duration. UTC stamps rather than TZID, which
+     needs a VTIMEZONE block that not every client forgives the absence of. */
+  function getCalendarTimes(ev) {
+    if (!ev || !/^\d{4}-\d{2}-\d{2}$/.test(String(ev.date || ""))) return null;
+    if (ev.endDate && String(ev.endDate).slice(0, 10) !== String(ev.date)) return null;
+    if (!labelStartClock(ev.dateLabel) || !labelEndClock(ev.dateLabel)) return null;
+    var startMs = eventStartMs(ev);
+    var endMs = eventEndMs(ev);
+    if (endMs === null || isNaN(startMs) || isNaN(endMs) || endMs <= startMs) return null;
+    var stamp = function (ms) {
+      return new Date(ms).toISOString().slice(0, 19).split("-").join("").split(":").join("") + "Z";
+    };
+    return { start: stamp(startMs), end: stamp(endMs) };
+  }
+
+  /* The hours as the organiser wrote them, for the description: a timed
+     entry shows them in the reader's own zone, and this line keeps the
+     local wording beside it (and is all an all-day entry has). */
   function calendarHoursLine(ev) {
     return ev && typeof ev.dateLabel === "string" && ev.dateLabel.trim()
       ? "When: " + ev.dateLabel.trim() + "\n\n"
@@ -6857,6 +6977,7 @@
   function generateGoogleCalendarUrl(ev) {
     if (!ev) return "";
     var dates = getCalendarDates(ev);
+    var times = getCalendarTimes(ev);
     var title =
       ev.name && ev.name.indexOf("Y'allternative") !== -1
         ? ev.name
@@ -6873,7 +6994,7 @@
       "&text=" +
       encodeURIComponent(title) +
       "&dates=" +
-      encodeURIComponent(dates.start + "/" + dates.end) +
+      encodeURIComponent(times ? times.start + "/" + times.end : dates.start + "/" + dates.end) +
       "&details=" +
       encodeURIComponent(details) +
       "&location=" +
@@ -6957,6 +7078,7 @@
       description += " More info: " + eventUrl;
     }
     var location = calendarLocation(ev);
+    var icsTimes = getCalendarTimes(ev);
 
     var lines = [
       "BEGIN:VCALENDAR",
@@ -6967,8 +7089,8 @@
       "BEGIN:VEVENT",
       "UID:" + uid,
       "DTSTAMP:" + dtstamp,
-      "DTSTART;VALUE=DATE:" + dates.start,
-      "DTEND;VALUE=DATE:" + dates.end,
+      icsTimes ? "DTSTART:" + icsTimes.start : "DTSTART;VALUE=DATE:" + dates.start,
+      icsTimes ? "DTEND:" + icsTimes.end : "DTEND;VALUE=DATE:" + dates.end,
       "SUMMARY:" + escapeIcsText(title),
       "DESCRIPTION:" + escapeIcsText(description),
       "LOCATION:" + escapeIcsText(location),
@@ -9711,8 +9833,17 @@
       function syncBarTop() {
         var header = document.querySelector(".site-header");
         if (!header) return;
-        var rect = header.getBoundingClientRect();
-        var bottom = Math.max(0, Math.round(rect.bottom));
+        /* Where the header's bottom edge sits once it is STUCK, which is not
+           where it is now: on a phone the announcement bar scrolls away, so
+           at load the header is 46px lower than it will be when this row
+           sticks under it. Its sticky inset plus its height is the same
+           number in both states. */
+        var stuckTop = 0;
+        if (typeof window.getComputedStyle === "function") {
+          stuckTop = parseFloat(window.getComputedStyle(header).top) || 0;
+        }
+        var height = header.offsetHeight || header.getBoundingClientRect().height || 0;
+        var bottom = Math.max(0, Math.round(stuckTop + height));
         if (bottom > 0 && bottom < 200) controls.style.setProperty("--shop-bar-top", bottom + "px");
       }
 
@@ -11227,6 +11358,19 @@
   /* `place` is optional and gets its own span so a phone can drop it: the
      name, the countdown and "(Greenville, SC)" wrapped the sticky bar to
      three lines (61px, 15% of a 375px-wide screen) in the 2026-12 audit. */
+  /* The events-page banner names the next event; this makes that name a
+     link to the event's own card further down the page, which is where the
+     tickets, directions and calendar buttons are. The banner used to be a
+     dead end: on a workshop night it counted down to an event whose card
+     sat three phone screens below it, under two markets a week away
+     (rendered-page audit, 2026-12-11). Cards carry id="<event id>". */
+  function countdownCardName(evt) {
+    var name = attrEsc((evt && evt.name) || "");
+    var id = evt && typeof evt.id === "string" ? evt.id : "";
+    if (!/^[A-Za-z0-9][A-Za-z0-9_-]*$/.test(id)) return name;
+    return '<a class="countdown-card-link" href="#' + attrEsc(id) + '">' + name + "</a>";
+  }
+
   function countdownHeroHtml(parts, detailsText, place) {
     var details =
       '<span id="heroEventDetails">' +
@@ -11343,7 +11487,7 @@
             countdownCardStyle +
             '"><span class="card-cat" style="color: var(--whiskey); font-size: 0.75rem; text-transform: uppercase; letter-spacing: 0.1em; font-weight: 700;">Happening Now</span>' +
             '<p class="countdown-card-title" style="margin: 0.4rem 0 0.6rem; font-family: var(--font-heading);">' +
-            attrEsc(nextEvt.name) +
+            countdownCardName(nextEvt) +
             "</p>" +
             '<p style="margin: 0;">' +
             attrEsc(liveSub) +
@@ -11371,7 +11515,15 @@
       var parts = countdownParts(rem);
 
       if (tickerContainer && timerEl) {
-        timerEl.innerHTML = countdownHeroHtml(parts, nextEvt.name, nextEvt.location || "");
+        /* One link, the whole countdown: the bar shipped as a link to the
+           events page and stopped being one the moment this line replaced
+           its contents. */
+        timerEl.innerHTML =
+          '<a class="ticker-link" href="' +
+          attrEsc(rootAbsLink("events.html")) +
+          '">' +
+          countdownHeroHtml(parts, nextEvt.name, nextEvt.location || "") +
+          "</a>";
       }
 
       if (bannerContainer) {
@@ -11395,7 +11547,7 @@
              section, so it is styled text now -- .countdown-card-title in
              styles.css matches the h3 typography exactly. */
           '  <p class="countdown-card-title">' +
-          attrEsc(nextEvt.name) +
+          countdownCardName(nextEvt) +
           "</p>" +
           '  <p class="event-timer-clock" style="font-size: 1.1rem; margin: 0.2rem 0 0.4rem;"><svg class="yl-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"></circle><polyline points="12 6 12 12 14 14"></polyline></svg> <strong>' +
           timeStr +
@@ -11403,8 +11555,15 @@
           nextKindWord +
           "</p>" +
           '  <p class="event-location" style="font-size: 0.85rem; color: var(--paper-dim); margin: 0;"><svg class="yl-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z"></path><circle cx="12" cy="10" r="3"></circle></svg> ' +
-          attrEsc(nextEvt.location || "Upstate, SC") +
+          attrEsc([nextEvt.venue, nextEvt.location].filter(Boolean).join(", ") || "Upstate, SC") +
           "</p>" +
+          /* The day and hours, as the card below words them. The banner
+             said "3 Hours, 11 Mins until workshop" and never said when. */
+          (nextEvt.dateLabel
+            ? '  <p class="event-when" style="font-size: 0.85rem; color: var(--paper-dim); margin: 0.3rem 0 0;">' +
+              attrEsc(nextEvt.dateLabel) +
+              "</p>"
+            : "") +
           "</div>";
       }
       updateAnnouncementCrowding();
@@ -16104,6 +16263,7 @@
       getEventDateParts: getEventDateParts,
       getNextDayStr: getNextDayStr,
       getCalendarDates: getCalendarDates,
+      getCalendarTimes: getCalendarTimes,
       generateGoogleCalendarUrl: generateGoogleCalendarUrl,
       escapeIcsText: escapeIcsText,
       foldIcsLine: foldIcsLine,
