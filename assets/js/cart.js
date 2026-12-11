@@ -10,7 +10,7 @@
  * Reads existing `data-item-*` button attributes (the legacy Snipcart attribute schema;
  * see `docs/STRIPE-MIGRATION.md`), so static HTML markup requires no modifications.
  */
-/* global module */
+/* global module, require */
 (function (root) {
   "use strict";
 
@@ -1285,155 +1285,36 @@
     return (origin ? origin : "") + "/shop.html?cart=" + encodeURIComponent(compact);
   }
 
-  /* Parse a compact shared cart query parameter string and validate against catalog. */
+  /* The ?cart= parser is in assets/js/shop-tools.js: a share link always
+     opens /shop.html (generateShareCartUrl), the one page that loads it.
+     Null on any other page. */
   function parseSharedCartParam(cartStr, catalog) {
-    if (!cartStr || typeof cartStr !== "string") return [];
-    var cat = catalog || getCatalog() || {};
-    var products = Array.isArray(cat.products) ? cat.products : [];
-    var bundles = Array.isArray(cat.bundles) ? cat.bundles : [];
-    var pMap = new Map();
-    products.forEach(function (p) {
-      if (p && p.id) pMap.set(p.id, p);
-    });
-    bundles.forEach(function (b) {
-      if (b && b.id) {
-        pMap.set(b.id, b);
-        pMap.set("bundle-" + b.id, b);
-      }
-    });
-
-    var tokens = cartStr.split(",");
-    var items = [];
-    tokens.forEach(function (t) {
-      var token = t.trim();
-      if (!token) return;
-      var parts = token.split(":");
-      var id = parts[0];
-      if (!id) return;
-      var rawQty = parseInt(parts[1], 10);
-      var variantLabel = parts.slice(2).join(":") || "";
-      var product = pMap.get(id);
-      if (!product) return;
-
-      /* Gift set: the third field is "~pid=Label|pid=Label" (see
-         generateShareCartUrl). Every pair is re-checked against the real
-         catalog options here -- an unknown or sold-out label drops the whole
-         line rather than rebuilding a set nobody can pack. A set that needs
-         choices and arrives without them is dropped for the same reason. */
-      var sharedBundle = Array.isArray(product.productIds) && !product.variants ? product : null;
-      if (sharedBundle) {
-        var members = bundleVariantMembersFor(sharedBundle, cat);
-        var picked = {};
-        if (variantLabel.charAt(0) === "~") {
-          variantLabel
-            .slice(1)
-            .split("|")
-            .forEach(function (pair) {
-              var eq = pair.indexOf("=");
-              if (eq === -1) return;
-              var pid, label;
-              try {
-                pid = decodeURIComponent(pair.slice(0, eq));
-                label = decodeURIComponent(pair.slice(eq + 1));
-              } catch {
-                return;
-              }
-              if (pid && label) picked[pid] = label;
-            });
-        }
-        var ok = true;
-        members.forEach(function (m) {
-          var chosen = picked[m.productId];
-          var opt = chosen
-            ? m.options.find(function (o) {
-                return o && o.label === chosen;
-              })
-            : null;
-          if (!opt || opt.soldOut) ok = false;
-        });
-        if (!ok) return;
-        var bundleChoices = members.length ? normalizeBundleVariants(picked) : null;
-        var bundleFirst = pMap.get(sharedBundle.productIds[0]);
-        items.push({
-          id: "bundle-" + sharedBundle.id,
-          name: sharedBundle.name,
-          price: bundleLinePrice(sharedBundle, bundleChoices, cat),
-          image: (bundleFirst && bundleFirst.image) || sharedBundle.image || "",
-          category: "bundle",
-          variantName: "",
-          variantLabel: "",
-          variantDelta: 0,
-          bundleVariants: bundleChoices,
-          maxQty: null,
-          qty: clampQty(isNaN(rawQty) ? 1 : rawQty, null)
-        });
-        return;
-      }
-
-      if (isUnavailableProduct(product)) {
-        return;
-      }
-      // Gift cards require a recipient email collected via #giftCardModal and
-      // cannot be safely reconstructed from a ?cart= share link.
-      if (product.id === GIFT_CARD_ID) {
-        return;
-      }
-      var maxQty = product.stock && product.stock > 0 ? product.stock : null;
-      var qty = clampQty(isNaN(rawQty) ? 1 : rawQty, maxQty);
-      var basePrice = Number(product.price) || 0;
-      var variantDelta = 0;
-      if (product.variants && Array.isArray(product.variants.options)) {
-        var opt = variantLabel
-          ? product.variants.options.find(function (o) {
-              return (
-                (o && o.name === variantLabel) ||
-                (o && o.label === variantLabel) ||
-                (o && o.id === variantLabel)
-              );
-            })
-          : product.variants.options.find(function (o) {
-              return o && !o.soldOut;
-            });
-        if (!opt || opt.soldOut) {
-          return;
-        }
-        variantLabel = opt.label || opt.name || "";
-        if (typeof opt.priceDelta === "number") {
-          variantDelta = opt.priceDelta;
-        }
-      } else {
-        // Ignore arbitrary spoofed variant strings for single-variant items.
-        variantLabel = "";
-      }
-
-      items.push({
-        id: product.id,
-        name: product.name,
-        price: basePrice,
-        image: product.image || "",
-        category: product.category || "",
-        variantName: variantLabel ? (product.variants && product.variants.name) || "Option" : "",
-        variantLabel: variantLabel,
-        variantDelta: variantDelta,
-        maxQty: maxQty,
-        qty: qty
-      });
-    });
-    return items;
+    var make = root.YL_SHARED_CART;
+    if (!make && typeof module !== "undefined" && module.exports && typeof require === "function") {
+      make = require("./shop-tools.js").sharedCart;
+    }
+    if (typeof make !== "function") return null;
+    return make({
+      GIFT_CARD_ID: GIFT_CARD_ID,
+      normalizeBundleVariants: normalizeBundleVariants,
+      bundleVariantMembersFor: bundleVariantMembersFor,
+      bundleLinePrice: bundleLinePrice,
+      clampQty: clampQty,
+      isUnavailableProduct: isUnavailableProduct
+    })(cartStr, catalog || getCatalog() || {});
   }
 
   var LOYALTY_STORAGE_KEY = "yl_loyalty_points";
 
+  /* Reading the global throws where storage is blocked; both callers catch. */
+  function pointsStorage() {
+    if (typeof localStorage !== "undefined") return localStorage;
+    return (root && root.localStorage) || null;
+  }
+
   function getWalletPoints() {
     try {
-      var storage =
-        typeof localStorage !== "undefined"
-          ? localStorage
-          : typeof window !== "undefined" && window.localStorage
-            ? window.localStorage
-            : typeof globalThis !== "undefined" && globalThis.localStorage
-              ? globalThis.localStorage
-              : null;
+      var storage = pointsStorage();
       if (!storage) return 0;
       var raw = storage.getItem(LOYALTY_STORAGE_KEY);
       if (raw === null || raw === undefined) return 0;
@@ -1448,14 +1329,7 @@
     var n = parseInt(pts, 10);
     var clean = isNaN(n) || n < 0 ? 0 : n;
     try {
-      var storage =
-        typeof localStorage !== "undefined"
-          ? localStorage
-          : typeof window !== "undefined" && window.localStorage
-            ? window.localStorage
-            : typeof globalThis !== "undefined" && globalThis.localStorage
-              ? globalThis.localStorage
-              : null;
+      var storage = pointsStorage();
       if (storage) {
         storage.setItem(LOYALTY_STORAGE_KEY, String(clean));
       }
@@ -1463,6 +1337,16 @@
       /* storage unavailable */
     }
     return clean;
+  }
+
+  /* products.json's `shop` block. `root` is the window in a browser; the
+     second look is for the Node tests, whose window arrives later. */
+  function shopConfig() {
+    return (
+      (root.YL_PRODUCTS && root.YL_PRODUCTS.shop) ||
+      (typeof window !== "undefined" && window.YL_PRODUCTS && window.YL_PRODUCTS.shop) ||
+      {}
+    );
   }
 
   /* Free-shipping threshold in dollars, from products.json
@@ -1474,10 +1358,7 @@
      from the banner. Only a missing/non-numeric value falls back to the
      default. */
   function freeShipThreshold() {
-    var shop =
-      (root.YL_PRODUCTS && root.YL_PRODUCTS.shop) ||
-      (typeof window !== "undefined" && window.YL_PRODUCTS && window.YL_PRODUCTS.shop) ||
-      {};
+    var shop = shopConfig();
     var raw = shop.freeShippingThreshold;
     if (raw === null || raw === undefined || raw === "") return DEFAULT_FREE_SHIP;
     var dollars = Number(raw);
@@ -1498,10 +1379,7 @@
      shop.shippingMilestones. Fall back to single-tier free shipping threshold
      if missing or invalid. */
   function getShippingMilestones() {
-    var shop =
-      (root.YL_PRODUCTS && root.YL_PRODUCTS.shop) ||
-      (typeof window !== "undefined" && window.YL_PRODUCTS && window.YL_PRODUCTS.shop) ||
-      {};
+    var shop = shopConfig();
     var raw = shop.shippingMilestones;
     if (Array.isArray(raw) && raw.length > 0) {
       var valid = [];
@@ -1541,10 +1419,7 @@
   var DEFAULT_FREE_GIFT_THRESHOLD = 60;
   var DEFAULT_FREE_GIFT_NAME = "Free Handcrafted Pocket Salve";
   function freeGiftFor(physSub) {
-    var shop =
-      (root.YL_PRODUCTS && root.YL_PRODUCTS.shop) ||
-      (typeof window !== "undefined" && window.YL_PRODUCTS && window.YL_PRODUCTS.shop) ||
-      {};
+    var shop = shopConfig();
     var raw = Array.isArray(shop.shippingMilestones) ? shop.shippingMilestones : [];
     var threshold = DEFAULT_FREE_GIFT_THRESHOLD;
     var name = DEFAULT_FREE_GIFT_NAME;
@@ -2179,11 +2054,7 @@
        tickets here its cart id. A page without the calendar keeps a ticket
        line rather than guessing it is gone -- the Worker refuses one whose
        workshop is over or off sale, and the drawer drops it then. */
-    var events =
-      (typeof root !== "undefined" && root && root.YL_EVENTS) ||
-      (typeof window !== "undefined" && window && window.YL_EVENTS) ||
-      null;
-    var upcoming = events && Array.isArray(events.upcoming) ? events.upcoming : null;
+    var upcoming = calendarUpcoming();
     if (upcoming) {
       upcoming.forEach(function (ev) {
         if (ev && typeof ev.ticketId === "string" && ev.ticketId) ids[ev.ticketId] = true;
@@ -2200,13 +2071,15 @@
     return !!known[ANY_TICKET] && String(id).indexOf(TICKET_ID_PREFIX) === 0;
   }
 
+  /* The calendar's upcoming list, or null on a page that has no calendar. */
+  function calendarUpcoming() {
+    var events = root.YL_EVENTS || (typeof window !== "undefined" && window.YL_EVENTS) || null;
+    return events && Array.isArray(events.upcoming) ? events.upcoming : null;
+  }
+
   /* The upcoming workshop selling this ticket id on the site, or null. */
   function calendarTicket(id) {
-    var events =
-      (typeof root !== "undefined" && root && root.YL_EVENTS) ||
-      (typeof window !== "undefined" && window && window.YL_EVENTS) ||
-      null;
-    var upcoming = events && Array.isArray(events.upcoming) ? events.upcoming : [];
+    var upcoming = calendarUpcoming() || [];
     for (var i = 0; i < upcoming.length; i++) {
       var ev = upcoming[i];
       if (ev && ev.ticketId === id && Number(ev.price) > 0) return ev;
@@ -4812,95 +4685,23 @@
     syncCheckoutButton();
   }
 
-  var stripeJsPromise = null;
-  var activeEmbeddedCheckout = null;
-  var embeddedDialogEl = null;
-
-  function loadStripeJs() {
-    if (root && typeof root.Stripe === "function") {
-      return Promise.resolve(root.Stripe);
+  /* Stripe's embedded form (assets/js/embedded-checkout.js) is fetched only
+     when a publishable key is set; see that file. */
+  function loadEmbeddedCheckout() {
+    if (root.YL_EMBEDDED_CHECKOUT) return Promise.resolve(root.YL_EMBEDDED_CHECKOUT);
+    if (typeof module !== "undefined" && module.exports && typeof require === "function") {
+      return Promise.resolve(require("./embedded-checkout.js"));
     }
-    if (typeof window !== "undefined" && typeof window.Stripe === "function") {
-      return Promise.resolve(window.Stripe);
-    }
-    if (stripeJsPromise) return stripeJsPromise;
-    stripeJsPromise = new Promise(function (resolve, reject) {
-      if (typeof document === "undefined" || typeof document.createElement !== "function") {
-        stripeJsPromise = null;
-        reject(new Error("Stripe.js requires a browser document"));
-        return;
-      }
-      var existing =
-        typeof document.querySelector === "function"
-          ? document.querySelector('script[src="https://js.stripe.com/v3/"]')
-          : null;
-      var onLoaded = function () {
-        var ctor = (root && root.Stripe) || (typeof window !== "undefined" && window.Stripe);
-        if (typeof ctor === "function") {
-          resolve(ctor);
-        } else {
-          stripeJsPromise = null;
-          reject(new Error("Stripe.js loaded without Stripe global"));
-        }
-      };
-      var onFailed = function () {
-        stripeJsPromise = null;
-        reject(new Error("Failed to load Stripe.js"));
-      };
-      if (existing) {
-        existing.addEventListener("load", onLoaded, { once: true });
-        existing.addEventListener("error", onFailed, { once: true });
-        return;
-      }
+    return new Promise(function (resolve, reject) {
       var script = document.createElement("script");
-      script.src = "https://js.stripe.com/v3/";
-      script.async = true;
-      script.addEventListener("load", onLoaded, { once: true });
-      script.addEventListener("error", onFailed, { once: true });
-      (document.head || document.body || document.documentElement).appendChild(script);
+      script.src = "/assets/js/embedded-checkout.js";
+      script.onload = function () {
+        if (root.YL_EMBEDDED_CHECKOUT) resolve(root.YL_EMBEDDED_CHECKOUT);
+        else reject(new Error("Checkout unavailable"));
+      };
+      script.onerror = reject;
+      document.head.appendChild(script);
     });
-    return stripeJsPromise;
-  }
-
-  function destroyActiveEmbeddedCheckout() {
-    if (activeEmbeddedCheckout) {
-      try {
-        if (typeof activeEmbeddedCheckout.destroy === "function") {
-          activeEmbeddedCheckout.destroy();
-        }
-      } catch {
-        /* ignore cleanup errors */
-      }
-      activeEmbeddedCheckout = null;
-    }
-  }
-
-  function ensureEmbeddedCheckoutDialog() {
-    if (embeddedDialogEl) return embeddedDialogEl;
-    embeddedDialogEl = document.createElement("dialog");
-    embeddedDialogEl.className = "yl-embedded-checkout-dialog";
-    embeddedDialogEl.id = "ylEmbeddedCheckoutDialog";
-    embeddedDialogEl.setAttribute("aria-label", "Secure checkout");
-    embeddedDialogEl.innerHTML =
-      '<div class="yl-embedded-checkout-head">' +
-      '  <h2 class="yl-embedded-checkout-title">Secure Checkout</h2>' +
-      '  <button type="button" class="yl-embedded-checkout-close" aria-label="Close checkout">&times;</button>' +
-      "</div>" +
-      '<div class="yl-embedded-checkout-mount" id="ylEmbeddedCheckoutMount"></div>';
-    document.body.appendChild(embeddedDialogEl);
-
-    var closeBtn = embeddedDialogEl.querySelector(".yl-embedded-checkout-close");
-    if (closeBtn) {
-      closeBtn.addEventListener("click", function () {
-        destroyActiveEmbeddedCheckout();
-        if (typeof embeddedDialogEl.close === "function") embeddedDialogEl.close();
-        else embeddedDialogEl.removeAttribute("open");
-      });
-    }
-    embeddedDialogEl.addEventListener("close", function () {
-      destroyActiveEmbeddedCheckout();
-    });
-    return embeddedDialogEl;
   }
 
   function openEmbeddedCheckout(clientSecret, fallbackUrl) {
@@ -4912,34 +4713,64 @@
       }
       return Promise.reject(new Error("Checkout unavailable"));
     }
-    return loadStripeJs()
-      .then(function (StripeCtor) {
-        var stripe = StripeCtor(pk);
-        if (!stripe || typeof stripe.initEmbeddedCheckout !== "function") {
-          throw new Error("Stripe initEmbeddedCheckout unavailable");
-        }
-        return stripe.initEmbeddedCheckout({ clientSecret: clientSecret });
-      })
-      .then(function (embeddedCheckout) {
-        destroyActiveEmbeddedCheckout();
-        activeEmbeddedCheckout = embeddedCheckout;
-        var dlg = ensureEmbeddedCheckoutDialog();
-        var mountEl = dlg.querySelector("#ylEmbeddedCheckoutMount");
-        if (mountEl) mountEl.innerHTML = "";
-        closeDrawer();
-        if (typeof dlg.showModal === "function") dlg.showModal();
-        else dlg.setAttribute("open", "");
-        embeddedCheckout.mount(mountEl || "#ylEmbeddedCheckoutMount");
-        return { mode: "embedded", checkout: embeddedCheckout, dialog: dlg };
+    return loadEmbeddedCheckout()
+      .then(function (embedded) {
+        return embedded.open({ pk: pk, clientSecret: clientSecret, onReady: closeDrawer });
       })
       .catch(function (err) {
-        destroyActiveEmbeddedCheckout();
         if (fallbackUrl) {
           window.location = fallbackUrl;
           return { mode: "hosted-fallback" };
         }
         throw err;
       });
+  }
+
+  /* The one request both Checkout and Buy Now make. With a deadline: a hung
+     Worker left the button waiting forever with no way back. */
+  function postCheckout(body) {
+    var controller = typeof AbortController === "function" ? new AbortController() : null;
+    var timer = setTimeout(function () {
+      if (controller) controller.abort();
+    }, CHECKOUT_TIMEOUT_MS);
+    var opts = {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body)
+    };
+    if (controller) opts.signal = controller.signal;
+    return fetch(CHECKOUT_URL, opts)
+      .then(function (res) {
+        return readJsonSafely(res).then(function (data) {
+          clearTimeout(timer);
+          return { res: res, data: data };
+        });
+      })
+      .catch(function (err) {
+        clearTimeout(timer);
+        throw err;
+      });
+  }
+
+  /* What a refused checkout throws. `shopperMessage` is the Worker's own
+     text, taken only from the statuses that carry curated, shopper-safe
+     words. `checkoutStatus` lets the .catch tell an infrastructure failure
+     from a refusal the shopper caused; the server's message is never
+     reported, because it can quote what the shopper typed (a gift card code,
+     a promo code) and none of that belongs in a dashboard. */
+  function checkoutRefusal(res, data) {
+    var status = res ? res.status : 0;
+    var err = new Error("Checkout unavailable");
+    if (
+      (status === 400 || status === 409 || status === 429) &&
+      data &&
+      typeof data.error === "string" &&
+      data.error.trim()
+    ) {
+      err.shopperMessage = data.error.trim();
+    }
+    err.checkoutStatus = status;
+    return err;
   }
 
   function checkout() {
@@ -4953,13 +4784,6 @@
        sat above a button saying "Starting checkout…", reading as the answer
        to a request that had not been answered yet. */
     clearCheckoutError();
-
-    /* Without a deadline a hung Worker left the button waiting forever with
-       no way back. */
-    var controller = typeof AbortController === "function" ? new AbortController() : null;
-    var timer = setTimeout(function () {
-      if (controller) controller.abort();
-    }, CHECKOUT_TIMEOUT_MS);
 
     var stripePk = getStripePublishableKey();
     /* The gift note is printed on a packing slip, and a cart of gift cards
@@ -4994,13 +4818,6 @@
       if (earlier.length) checkoutBody.priorSessions = earlier;
     }
 
-    var opts = {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(checkoutBody)
-    };
-    if (controller) opts.signal = controller.signal;
-
     /* Checkout Start: fired at the moment the checkout POST actually goes
        out (not on an earlier click that got swallowed by the in-flight
        guard above), so a real dashboard can build the Add to Cart ->
@@ -5010,28 +4827,18 @@
        of the page; guarded the same way every other call site in this
        codebase is (absent under file://, or with an ad/tracker blocker),
        so a missing adapter can never throw or block checkout itself. */
-    if (typeof window !== "undefined" && typeof window.plausible === "function") {
-      window.plausible("Checkout Start", {
-        props: {
-          itemCount: totalCount(state.items),
-          subtotalCents: Math.round(subtotal(state.items) * 100),
-          isPickup: !!state.isPickup
-        }
-      });
-    }
+    track("Checkout Start", {
+      itemCount: totalCount(state.items),
+      subtotalCents: Math.round(subtotal(state.items) * 100),
+      isPickup: !!state.isPickup
+    });
 
     function settle() {
-      clearTimeout(timer);
       checkoutInFlight = false;
       checkoutPhase = "";
     }
 
-    fetch(CHECKOUT_URL, opts)
-      .then(function (res) {
-        return readJsonSafely(res).then(function (data) {
-          return { res: res, data: data };
-        });
-      })
+    postCheckout(checkoutBody)
       .then(function (out) {
         var res = out.res;
         var data = out.data;
@@ -5072,16 +4879,8 @@
 
            Any other status is an infrastructure problem whose message is not
            ours to show. */
-        var status = res ? res.status : 0;
-        var err = new Error("Checkout unavailable");
-        if (
-          (status === 400 || status === 409 || status === 429) &&
-          data &&
-          typeof data.error === "string" &&
-          data.error.trim()
-        ) {
-          err.shopperMessage = data.error.trim();
-        }
+        var err = checkoutRefusal(res, data);
+        var status = err.checkoutStatus;
         if (status === 409) {
           err.clearGiftCard = true;
           if (!err.shopperMessage) err.shopperMessage = GIFT_CARD_CONFLICT;
@@ -5102,11 +4901,6 @@
         if (status === 400 && data && Array.isArray(data.unavailable) && data.unavailable.length) {
           err.unavailable = data.unavailable;
         }
-        /* Carried so the single .catch below can tell an infrastructure
-           failure from a refusal the shopper caused. The server's own message
-           is NOT reported: it can quote what the shopper typed (a gift card
-           code, a promo code), and none of that belongs in a dashboard. */
-        err.checkoutStatus = status;
         throw err;
       })
       .catch(function (err) {
@@ -5362,11 +5156,7 @@
 
   function announceAdded(name) {
     var label = name || "Item";
-    var text =
-      typeof window !== "undefined" && typeof window.YL_T === "function"
-        ? window.YL_T("tpl.itemAddedToCart", { item: label })
-        : label + " added to cart";
-    announce(text);
+    announce(tr("tpl.itemAddedToCart", { item: label }, label + " added to cart"));
   }
 
   function showCheckoutError(msg) {
@@ -5961,6 +5751,10 @@
 
     var catalog = getCatalog();
     var parsedItems = parseSharedCartParam(cartParam, catalog);
+    if (!parsedItems) {
+      window.location.replace("/shop.html" + search);
+      return false;
+    }
     /* The other half of "Cart Shared": that event says a basket was sent, this
        one says somebody opened it. Without the pair, a shared cart looks like
        a dead end in the funnel even when it is the shop's best channel.
@@ -6080,25 +5874,12 @@
       if (oldErr && oldErr.parentNode) oldErr.parentNode.removeChild(oldErr);
     }
 
-    var controller = typeof AbortController === "function" ? new AbortController() : null;
-    var timer = setTimeout(function () {
-      if (controller) controller.abort();
-    }, CHECKOUT_TIMEOUT_MS);
-
-    var opts = {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(payload)
-    };
-    if (controller) opts.signal = controller.signal;
-
     track("Checkout Start", {
       itemCount: payload.items[0].qty,
       isBuyNow: true
     });
 
     function restoreBtn() {
-      clearTimeout(timer);
       checkoutInFlight = false;
       if (btn) {
         btn.disabled = false;
@@ -6108,12 +5889,7 @@
 
     var stripePk = getStripePublishableKey();
 
-    return fetch(CHECKOUT_URL, opts)
-      .then(function (res) {
-        return readJsonSafely(res).then(function (data) {
-          return { res: res, data: data };
-        });
-      })
+    return postCheckout(payload)
       .then(function (out) {
         var res = out.res;
         var data = out.data;
@@ -6127,18 +5903,7 @@
           window.location = data.url;
           return { mode: "hosted", url: data.url };
         }
-        var status = res ? res.status : 0;
-        var err = new Error("Checkout unavailable");
-        if (
-          (status === 400 || status === 409 || status === 429) &&
-          data &&
-          typeof data.error === "string" &&
-          data.error.trim()
-        ) {
-          err.shopperMessage = data.error.trim();
-        }
-        err.checkoutStatus = status;
-        throw err;
+        throw checkoutRefusal(res, data);
       })
       .catch(function (err) {
         restoreBtn();

@@ -13,7 +13,7 @@
     {
       "key": "box.addToCart",
       "text": "Add Box to Cart",
-      "source": "assets/js/main.js",
+      "source": "assets/js/shop-tools.js",
       "verify": [
         "Add Box to Cart"
       ]
@@ -57,7 +57,7 @@
     {
       "key": "box.eyebrow",
       "text": "Build Your Own Box",
-      "source": "assets/js/main.js",
+      "source": "assets/js/shop-tools.js",
       "verify": [
         "Build Your Own Box"
       ]
@@ -65,7 +65,7 @@
     {
       "key": "box.item1",
       "text": "+ Item 1",
-      "source": "assets/js/main.js",
+      "source": "assets/js/shop-tools.js",
       "verify": [
         "\"+ Item \""
       ],
@@ -74,7 +74,7 @@
     {
       "key": "box.item2",
       "text": "+ Item 2",
-      "source": "assets/js/main.js",
+      "source": "assets/js/shop-tools.js",
       "verify": [
         "\"+ Item \""
       ],
@@ -83,7 +83,7 @@
     {
       "key": "box.item3",
       "text": "+ Item 3",
-      "source": "assets/js/main.js",
+      "source": "assets/js/shop-tools.js",
       "verify": [
         "\"+ Item \""
       ],
@@ -108,7 +108,7 @@
     {
       "key": "box.nothingPicked",
       "text": "Nothing picked yet. Select at least 3 items to unlock discount.",
-      "source": "assets/js/main.js",
+      "source": "assets/js/shop-tools.js",
       "verify": [
         "Nothing picked yet. Select at least "
       ],
@@ -117,7 +117,7 @@
     {
       "key": "box.optional",
       "text": "+ Optional",
-      "source": "assets/js/main.js",
+      "source": "assets/js/shop-tools.js",
       "verify": [
         "+ Optional"
       ]
@@ -125,7 +125,7 @@
     {
       "key": "box.progress",
       "text": "Box progress",
-      "source": "assets/js/main.js",
+      "source": "assets/js/shop-tools.js",
       "verify": [
         "Box progress"
       ]
@@ -133,7 +133,7 @@
     {
       "key": "box.text",
       "text": "Choose any 3–5 handcrafted goods and unlock 10% off your entire custom bundle.",
-      "source": "assets/js/main.js",
+      "source": "assets/js/shop-tools.js",
       "verify": [
         "<p class=\"muted\">Choose any ",
         " handcrafted goods and unlock "
@@ -143,7 +143,7 @@
     {
       "key": "box.title",
       "text": "Pick & Mix Your Box",
-      "source": "assets/js/main.js",
+      "source": "assets/js/shop-tools.js",
       "verify": [
         "Pick & Mix Your Box"
       ]
@@ -413,7 +413,7 @@
     {
       "key": "quiz.resultsTitle",
       "text": "Your Apothecary Match",
-      "source": "assets/js/main.js",
+      "source": "assets/js/shop-tools.js",
       "verify": [
         "Your Apothecary Match"
       ]
@@ -421,7 +421,7 @@
     {
       "key": "quiz.retake",
       "text": "Take Quiz Again",
-      "source": "assets/js/main.js",
+      "source": "assets/js/shop-tools.js",
       "verify": [
         "Take Quiz Again"
       ]
@@ -1515,7 +1515,7 @@
     {
       "key": "tpl.chooseOptionsAdd",
       "text": "Choose Options & Add ({price})",
-      "source": "assets/js/main.js",
+      "source": "assets/js/shop-tools.js",
       "verify": [
         "tpl.chooseOptionsAdd"
       ],
