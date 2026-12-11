@@ -1048,7 +1048,20 @@
           var first =
             giftModal.querySelector("[data-amount]") ||
             document.getElementById("closeGiftModalBtn");
-          if (first) first.focus();
+          /* preventScroll, then back to the top: the presets sit under a
+             tall preview on a 667px phone, so focusing one still scrolled
+             the dialog past its own title (audit, 2026-12-11). The focus
+             ring is on screen the moment the shopper scrolls to it. */
+          if (first) {
+            try {
+              first.focus({ preventScroll: true });
+            } catch {
+              first.focus();
+            }
+          }
+          giftModal.scrollTop = 0;
+          var scroller = giftModal.querySelector(".gift-modal-content, .gift-modal-body");
+          if (scroller) scroller.scrollTop = 0;
         }, 50);
       }
     });
