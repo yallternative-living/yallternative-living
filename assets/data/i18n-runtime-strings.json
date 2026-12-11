@@ -957,7 +957,7 @@
     },
     {
       "key": "cart.checkoutUnavailable",
-      "text": "Sorry -- checkout isn't available right now. Please try again in a moment.",
+      "text": "Sorry, checkout isn't available right now. Please try again in a moment.",
       "source": "assets/js/cart.js",
       "verify": [
         "cart.checkoutUnavailable"
@@ -999,6 +999,96 @@
         "tpl.cartRecipient"
       ],
       "note": "a gift-card line's recipient; {email} is what the shopper typed"
+    },
+    {
+      "key": "cart.startingCheckout",
+      "text": "Starting checkout…",
+      "source": "assets/js/cart.js",
+      "verify": [
+        "cart.startingCheckout"
+      ],
+      "note": "the Checkout (and Buy Now) button while the Worker is being asked for a session, before any Stripe URL exists"
+    },
+    {
+      "key": "cart.redirecting",
+      "text": "Redirecting…",
+      "source": "assets/js/cart.js",
+      "verify": [
+        "cart.redirecting"
+      ],
+      "note": "the Checkout button once a Stripe URL exists and the browser has been sent to it"
+    },
+    {
+      "key": "cart.checkoutOffline",
+      "text": "Looks like you're offline. Check your connection, then try Checkout again.",
+      "source": "assets/js/cart.js",
+      "verify": [
+        "cart.checkoutOffline"
+      ],
+      "note": "the checkout failure message when the request got no answer and navigator.onLine is false"
+    },
+    {
+      "key": "cart.undo",
+      "text": "Undo",
+      "source": "assets/js/cart.js",
+      "verify": [
+        "cart.undo"
+      ],
+      "note": "the button on the removed-line notice"
+    },
+    {
+      "key": "tpl.cartRemoved",
+      "text": "Removed {item}.",
+      "source": "assets/js/cart.js",
+      "verify": [
+        "tpl.cartRemoved"
+      ],
+      "note": "the removed-line notice beside Undo; {item} is the product name"
+    },
+    {
+      "key": "tpl.cartRemovedAnnounce",
+      "text": "Removed {item}. Undo available",
+      "source": "assets/js/cart.js",
+      "verify": [
+        "tpl.cartRemovedAnnounce"
+      ],
+      "note": "the live-region announcement after a line is removed"
+    },
+    {
+      "key": "tpl.cartQtyAnnounce",
+      "text": "Quantity {qty}, estimated total {total}",
+      "source": "assets/js/cart.js",
+      "verify": [
+        "tpl.cartQtyAnnounce"
+      ],
+      "note": "the live-region announcement after a quantity change; {total} is formatted money"
+    },
+    {
+      "key": "cart.upsellAdded",
+      "text": "Added",
+      "source": "assets/js/cart.js",
+      "verify": [
+        "cart.upsellAdded"
+      ],
+      "note": "a 'you might also like' card for the moment after it was tapped"
+    },
+    {
+      "key": "tpl.cartGiftCardAmount",
+      "text": "Amount: {amount}",
+      "source": "assets/js/cart.js",
+      "verify": [
+        "tpl.cartGiftCardAmount"
+      ],
+      "note": "a gift-card line's amount, in place of the raw 'Preset $NN' price token; {amount} is formatted money"
+    },
+    {
+      "key": "cart.freeGiftNote",
+      "text": "Added to your order at checkout.",
+      "source": "assets/js/cart.js",
+      "verify": [
+        "cart.freeGiftNote"
+      ],
+      "note": "under the free pocket salve line the drawer shows once the order has earned it"
     },
     {
       "key": "cart.shippingFree",

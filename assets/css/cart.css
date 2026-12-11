@@ -34,6 +34,9 @@
   display: flex;
   flex-direction: column;
   overflow: hidden;
+  /* A scroll that reaches the end of anything in here stops here, instead of
+     carrying on into the page behind the drawer. */
+  overscroll-behavior: contain;
 
   /* Slide-in transition (allow-discrete so it animates on show/hide). */
   translate: 100% 0;
@@ -240,6 +243,7 @@
      lines outgrow their share, down to the one-line floor below. */
   flex: 0 1 auto;
   overflow-y: auto;
+  overscroll-behavior: contain;
   /* A flex item's default min-height:auto refuses to shrink below its
      content, so a long cart pushed the footer (and its Checkout button) off
      the bottom of the drawer instead of scrolling. The floor is one whole
@@ -271,6 +275,29 @@
   padding: 16px 0;
   border-bottom: 1px solid var(--hide);
   position: relative;
+}
+/* The free pocket salve, once the order has earned it: a line with nothing
+   to press. Not a .yl-cart-line -- see render() in cart.js. */
+.yl-cart-gift-line {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 12px 0;
+}
+.yl-cart-gift-line .yl-cart-gift-thumb {
+  width: 44px;
+  height: 44px;
+  margin: 0 8px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--whiskey);
+  border-color: oklch(from var(--whiskey) l c h / 0.4);
+  background: oklch(from var(--whiskey) l c h / 0.1);
+}
+.yl-cart-gift-price {
+  color: var(--whiskey);
+  white-space: nowrap;
 }
 .yl-cart-thumb {
   width: 60px;
@@ -449,14 +476,19 @@
 
 /* ---- Footer (upsell + shipping meter + checkout) ---- */
 /* Two regions (cart.js render()): `.yl-cart-foot-scroll` carries everything
-   a shopper scrolls to, `.yl-cart-foot-dock` only the estimated total and
-   Checkout. The dock once held the whole breakdown, Share Cart and the fine
-   print as well -- ~289px pinned inside this 62dvh cap -- and the scroll area
-   came out 12px tall on a landscape phone, 49px on an iPhone SE, so pick-up,
-   the gift note and both code fields could not be reached (red team,
-   2026-10-09). Docking two lines keeps the dock near 110px, and the scroll
-   area has a floor: if the floor and the dock ever outgrow the cap together,
-   the footer itself scrolls and the sticky dock rides along at its bottom. */
+   a shopper scrolls to, `.yl-cart-foot-dock` the money and the button: one
+   compact row each for Subtotal, Shipping and any discount, the estimated
+   total they add up to, and Checkout. The dock once held Share Cart and the
+   fine print as well, with every row at display size -- ~289px pinned inside
+   a 62dvh cap -- and the scroll area came out 12px tall on a landscape
+   phone, 49px on an iPhone SE, so pick-up, the gift note and both code
+   fields could not be reached (red team, 2026-10-09). Then it held only the
+   total, which hid the shipping charge the total already included (2026-12
+   rendered audit). The rows are small on purpose, nothing interactive but
+   Checkout and Undo goes in, and the scroll area has a floor: if the floor
+   and the dock ever outgrow the drawer together, the footer itself scrolls
+   and the sticky dock rides along at its bottom. A phone does not split at
+   all: see the single-scroller block below. */
 /* It takes whatever the lines leave (flex-grow 1) instead of a fixed 62dvh
    cap, so one line no longer leaves pick-up and the code fields scrolled out
    of sight under an empty list. With a long cart both shrink in proportion
@@ -464,7 +496,12 @@
    scripts/cart-drawer-layout.browser.test.js measures both at eight sizes. */
 .yl-cart-foot {
   flex: 1 1 auto;
-  min-height: 0;
+  /* Room for the dock and the scroll area's floor, so a long cart shrinks
+     the LIST rather than squeezing this until it has to scroll as a third
+     box. cart.js measures the dock (--yl-cart-dock-h); the second term stops
+     the two floors (this and the list's) from ever adding up to more than a
+     short window has, in which case this still scrolls, as before. */
+  min-height: min(calc(var(--yl-cart-dock-h, 190px) + min(9rem, 40dvh)), calc(100dvh - 300px));
   display: flex;
   flex-direction: column;
   overflow-y: auto;
@@ -499,31 +536,63 @@
 .yl-cart-foot-dock .yl-cart-total-due {
   margin: 0 0 8px;
 }
+/* Subtotal, Shipping, discounts: the working-out above the total, at body
+   size so three rows cost ~60px of dock rather than ~100. */
 .yl-cart-breakdown {
-  margin-top: 14px;
-  padding-top: 10px;
-  border-top: 1px solid var(--hide);
+  margin: 0 0 4px;
+}
+.yl-cart-breakdown .yl-cart-subtotal,
+.yl-cart-breakdown .yl-cart-discount-line {
+  margin: 0 0 2px;
+  font-size: 0.86rem;
+  line-height: 1.35;
+  gap: 12px;
+}
+.yl-cart-breakdown .yl-cart-subtotal strong,
+.yl-cart-breakdown .yl-cart-discount-line strong {
+  font-family: inherit;
+  font-size: 0.9rem;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.yl-cart-breakdown .yl-cart-discount-line span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+/* Where a checkout error is written: above the button, so the dock grows
+   upward into the scroll area and Checkout does not move. */
+.yl-cart-error-slot:empty {
+  display: none;
+}
+.yl-cart-error-slot .yl-cart-error {
+  margin: 0 0 8px;
 }
 .yl-cart-foot::after {
   display: none;
 }
 
-/* Landscape phones and short windows: no split at all. Two scrollers plus a
-   dock cannot share 375px -- the item list got 32px and the footer 12px --
-   so the whole drawer becomes ONE scroller: the header pins to the top, the
-   dock (estimated total + Checkout) pins to the bottom, and the lines and
-   every footer control scroll between them. `display: contents` lifts the
+/* Phones (and short windows): no split at all. Two scrollers plus a dock
+   cannot share a phone screen -- on a landscape phone the item list got 32px
+   and the footer 12px, and on a portrait iPhone SE three boxes scrolled
+   inside one another: 211px of list showing 455px of lines, a 144px window
+   on 708px of footer, and a gift-card line clipped at the bottom with no
+   sign there was more (2026-12 rendered audit). So the whole drawer is ONE
+   scroller: a slim header pins to the top, the dock (the money and Checkout)
+   pins to the bottom, and the lines and every footer control scroll between
+   them in a single column, top to bottom. `display: contents` lifts the
    footer's two regions into the drawer's own flex column, which is what lets
    the dock stick to the drawer's scrollport at any scroll position rather
    than only once the footer itself has scrolled into view. */
-@media (max-height: 500px) {
+@media (max-width: 600px), (max-height: 500px) {
   /* The scroll padding keeps keyboard focus and scrollIntoView() from parking
-     a control underneath the pinned header or dock. */
+     a control underneath the pinned header or dock. The dock's height is not
+     a constant (a discount row, the Undo notice, a checkout error), so
+     cart.js measures it into --yl-cart-dock-h after every render. */
   .yl-cart-drawer {
     overflow-y: auto;
     overscroll-behavior: contain;
     scroll-padding-top: 64px;
-    scroll-padding-bottom: 128px;
+    scroll-padding-bottom: calc(var(--yl-cart-dock-h, 200px) + 12px);
   }
   .yl-cart-head {
     position: sticky;
@@ -554,10 +623,61 @@
   }
   .yl-cart-foot-dock {
     margin-top: auto;
-    padding: 6px 16px var(--yl-cart-foot-pad-b);
+    padding: 8px 16px var(--yl-cart-foot-pad-b);
   }
   .yl-cart-foot-dock .yl-cart-total-due {
     margin-bottom: 6px;
+  }
+}
+/* A landscape phone has ~375px of height for all of the above, so the dock
+   goes wide instead of tall: the breakdown on one line, then the total and
+   Checkout side by side. Named areas, so a checkout error (its own row,
+   above) never pushes the total and the button onto different rows. */
+@media (max-height: 500px) {
+  .yl-cart-foot-dock {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    grid-template-areas:
+      "notice notice"
+      "breakdown breakdown"
+      "error error"
+      "total checkout"
+      "badges badges";
+    column-gap: 14px;
+    align-items: center;
+    padding-top: 6px;
+  }
+  .yl-cart-foot-dock > .yl-cart-storage-notice {
+    grid-area: notice;
+  }
+  .yl-cart-foot-dock > .yl-cart-breakdown {
+    grid-area: breakdown;
+    display: flex;
+    flex-wrap: wrap;
+    column-gap: 18px;
+    margin-bottom: 2px;
+  }
+  .yl-cart-breakdown .yl-cart-subtotal,
+  .yl-cart-breakdown .yl-cart-discount-line {
+    justify-content: flex-start;
+    gap: 6px;
+  }
+  .yl-cart-foot-dock > .yl-cart-error-slot {
+    grid-area: error;
+  }
+  .yl-cart-foot-dock > .yl-cart-total-due {
+    grid-area: total;
+    margin: 0;
+    font-size: 0.86rem;
+    line-height: 1.25;
+    gap: 8px;
+  }
+  .yl-cart-foot-dock > .yl-cart-checkout {
+    grid-area: checkout;
+    min-height: 48px;
+  }
+  .yl-cart-foot-dock > .yl-cart-trust-badges {
+    grid-area: badges;
   }
 }
 .yl-cart-upsell {
@@ -694,6 +814,23 @@
     background 0.15s ease;
 }
 .yl-cart-upsell-item:hover .yl-cart-upsell-add {
+  background: var(--whiskey);
+  color: var(--ink);
+}
+/* Just added: the card holds its place and says so for a moment (cart.js
+   addUpsell) rather than handing its spot to a different product. */
+.yl-cart-upsell-item.is-added,
+.yl-cart-upsell-item.is-added:hover {
+  cursor: default;
+  border-color: var(--whiskey);
+  background: var(--ink-3);
+  transform: none;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.2);
+}
+.yl-cart-upsell-item.is-added .yl-cart-upsell-add {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
   background: var(--whiskey);
   color: var(--ink);
 }
@@ -841,8 +978,10 @@
 }
 .yl-cart-pickup-label {
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   gap: 10px;
+  /* The whole label is the tap target for its 24px box. */
+  min-height: 44px;
   font-weight: 600;
   cursor: pointer;
   color: var(--whiskey);
@@ -888,10 +1027,17 @@
 .yl-cart-select-wrap {
   position: relative;
 }
+/* 16px and 44px, here and on every field below: under 16px iOS Safari zooms
+   the page when the field takes focus and does not zoom back, and these were
+   13px text in 30-35px boxes (2026-12 rendered audit). */
 .yl-cart-pickup-select {
   width: 100%;
+  min-height: 44px;
   padding: 8px 12px;
-  font-size: 0.82rem;
+  /* A <select> does not inherit the page's typeface on its own; at 13px the
+     system font went unnoticed, at 16px it does not. */
+  font-family: inherit;
+  font-size: 1rem;
   background: var(--ink-2);
   color: var(--paper);
   border: 1px solid var(--hide);
@@ -902,6 +1048,24 @@
 .yl-cart-pickup-select:focus {
   outline: none;
   border-color: var(--whiskey);
+}
+/* When and where, for the market chosen above. The option itself is only
+   "Market, Dec 13": a full label was cut off mid-date on a phone. */
+.yl-cart-pickup-detail {
+  margin: 6px 0 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  font-size: 0.8rem;
+  line-height: 1.35;
+  color: var(--paper-dim);
+}
+.yl-cart-pickup-detail span:empty {
+  display: none;
+}
+.yl-cart-pickup-when {
+  color: var(--paper);
+  font-weight: 600;
 }
 
 /* Multi-Tier Shipping & Reward Milestones Progress Meter */
@@ -1070,6 +1234,7 @@
   display: flex;
   align-items: center;
   gap: 10px;
+  min-height: 44px;
   font-weight: 600;
   cursor: pointer;
   color: var(--whiskey);
@@ -1113,14 +1278,14 @@
 .yl-cart-giftmessage-input {
   width: 100%;
   padding: 8px 10px;
-  font-size: 0.82rem;
+  font-size: 1rem;
   font-family: inherit;
   background: var(--ink-2);
   color: var(--paper);
   border: 1px solid var(--hide);
   border-radius: 6px;
   resize: vertical;
-  min-height: 52px;
+  min-height: 62px;
   line-height: 1.4;
   transition:
     border-color 0.2s ease,
@@ -1148,10 +1313,12 @@
   background: none;
   border: none;
   color: var(--whiskey);
-  font-size: 0.82rem;
+  font-size: 0.875rem;
   font-weight: 600;
+  line-height: 1.3;
   cursor: pointer;
   padding: 0;
+  min-height: 44px;
   display: flex;
   align-items: center;
   gap: 6px;
@@ -1174,8 +1341,9 @@
 .yl-cart-giftcard-input {
   flex: 1 1 auto;
   min-width: 0;
-  padding: 6px 10px;
-  font-size: 0.85rem;
+  min-height: 44px;
+  padding: 8px 10px;
+  font-size: 1rem;
   font-family: monospace;
   letter-spacing: 0.05em;
   text-transform: uppercase;
@@ -1189,8 +1357,11 @@
   border-color: var(--whiskey);
 }
 .yl-cart-giftcard-btn {
-  padding: 6px 12px;
-  font-size: 0.82rem;
+  flex: 0 0 auto;
+  min-height: 44px;
+  min-width: 64px;
+  padding: 8px 14px;
+  font-size: 0.9rem;
   font-weight: 600;
   background: var(--whiskey);
   color: var(--ink);
@@ -1231,19 +1402,25 @@
   color: var(--paper-dim);
 }
 .yl-cart-giftcard-remove {
+  flex: 0 0 auto;
   background: none;
   border: none;
   color: var(--paper-dim);
-  font-size: 0.75rem;
+  font-size: 0.875rem;
   cursor: pointer;
-  padding: 4px;
+  min-height: 44px;
+  min-width: 44px;
+  padding: 4px 8px;
+  /* Pull the taller hit area back into the panel's own padding so the
+     applied row is no taller than its text needs. */
+  margin: -6px -6px -6px 0;
   text-decoration: underline;
 }
 .yl-cart-giftcard-remove:hover {
   color: var(--error);
 }
 .yl-cart-giftcard-msg {
-  font-size: 0.76rem;
+  font-size: 0.8rem;
   color: var(--error);
   margin-top: 4px;
   line-height: 1.3;
@@ -1268,11 +1445,9 @@
 }
 .yl-cart-codes .yl-cart-giftcard-toggle {
   white-space: normal;
-  align-items: flex-start;
 }
 .yl-cart-codes .yl-cart-giftcard-toggle .yl-cart-icon {
   flex: 0 0 auto;
-  margin-top: 2px;
 }
 .yl-cart-codes > .yl-cart-giftcard-wrap:has(.yl-cart-giftcard-applied),
 .yl-cart-codes > .yl-cart-giftcard-wrap:has(.yl-cart-giftcard-form[style*="flex"]) {
@@ -1357,8 +1532,9 @@
   background: transparent;
   border: 1px dashed oklch(from var(--whiskey) l c h / 0.4);
   color: var(--whiskey);
+  min-height: 44px;
   padding: 8px 14px;
-  font-size: 0.8rem;
+  font-size: 0.875rem;
   font-weight: 600;
   border-radius: 6px;
   cursor: pointer;
@@ -1409,6 +1585,48 @@
   text-align: center;
 }
 
+/* "Removed X." with its Undo. The button was the browser's default grey
+   48x21 chip in the middle of a centred sentence; it is a 44px control now,
+   on the right where a thumb is. */
+.yl-cart-undo-notice {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 4px 4px 4px 12px;
+  text-align: left;
+  font-size: 0.82rem;
+  color: var(--paper);
+}
+.yl-cart-undo-text {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.yl-cart-undo-btn {
+  flex: 0 0 auto;
+  min-height: 44px;
+  min-width: 72px;
+  padding: 0 16px;
+  border: 1px solid var(--whiskey);
+  border-radius: var(--radius-sm, 8px);
+  background: transparent;
+  color: var(--whiskey);
+  font: inherit;
+  font-size: 0.9rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition:
+    background 0.15s ease,
+    color 0.15s ease;
+}
+.yl-cart-undo-btn:hover {
+  background: oklch(from var(--whiskey) l c h / 0.14);
+}
+.yl-cart-undo-btn:focus-visible {
+  outline: 2px solid var(--focus-ring, var(--whiskey));
+  outline-offset: 2px;
+}
+
 /* Inline checkout failure notice -- replaces the old blocking window.alert().
    See showCheckoutError() in assets/js/cart.js. */
 .yl-cart-error {
@@ -1423,10 +1641,26 @@
   text-align: center;
 }
 
-/* Lock body scroll behind the drawer (belt-and-suspenders; the popover
-   top layer already blocks interaction, but this stops background scroll). */
-body:has(.yl-cart-drawer:popover-open) {
+/* Lock the page behind the drawer. This rule used to be on <body>, where it
+   did nothing: styles.css gives <html> `overflow-x: hidden`, and once the
+   root element has a non-visible overflow of its own the viewport takes its
+   scrolling from <html> and ignores <body>. With the drawer open a phone
+   could drag the page from scrollY 600 to 2103, and a desktop wheel to 3000
+   (2026-12 rendered audit). The lock goes on the element the viewport
+   actually listens to. */
+html:has(.yl-cart-drawer:popover-open),
+html:has(.yl-cart-drawer[data-open="true"]) {
   overflow: hidden;
+}
+/* Taking the scrollbar away widens the page by its width and everything
+   jumps sideways. Where the page had a classic (space-taking) scrollbar,
+   cart.js marks <html> before opening and its gutter is kept; where it had
+   none (phones, overlay scrollbars, a page too short to scroll) nothing is
+   reserved, because a gutter that was never there would be its own jump. */
+html[data-yl-scroll-gutter]:has(.yl-cart-drawer:popover-open),
+html[data-yl-scroll-gutter]:has(.yl-cart-drawer[data-open="true"]),
+html[data-yl-scroll-gutter]:has(.yl-embedded-checkout-dialog[open]) {
+  scrollbar-gutter: stable;
 }
 
 /* ==========================================================
@@ -1531,7 +1765,8 @@ body:has(.yl-cart-drawer:popover-open) {
   }
 }
 
-body:has(.yl-embedded-checkout-dialog[open]) {
+/* On <html>, for the same reason as the drawer's lock above. */
+html:has(.yl-embedded-checkout-dialog[open]) {
   overflow: hidden;
 }
 
@@ -1681,6 +1916,7 @@ body:has(.yl-embedded-checkout-dialog[open]) {
   .yl-cart-redeem-btn,
   .yl-cart-giftcard-btn,
   .yl-cart-share-btn,
+  .yl-cart-undo-btn,
   .yl-cart-upsell-item,
   .yl-embedded-checkout-close {
     border: 1px solid ButtonText;

@@ -16,11 +16,12 @@
  *   1. every subject exists (the lines, the scroll region, the dock, Checkout,
  *      pick-up, the gift note, the promo and gift card prompts) -- an absent
  *      control is a failure, never a skip;
- *   2. the dock fits on screen and holds only the estimated total and
- *      Checkout -- none of the controls above;
- *   3. the footer's scroll area (or, below 500px of height, the drawer-wide
- *      scroller) shows at least FLOOR_PX of content, and the item list shows
- *      at least one whole line;
+ *   2. the dock fits on screen and holds the money and the button -- the
+ *      Subtotal/Shipping breakdown, the estimated total, Checkout -- and none
+ *      of the controls above, in no more than 35% of the screen;
+ *   3. the footer's scroll area (or, on a phone or a short window, the
+ *      drawer-wide scroller) shows at least FLOOR_PX of content, and the item
+ *      list shows at least one whole line;
  *   4. each line and each footer control, scrolled into view the way a
  *      browser does for keyboard focus, lands inside the viewport and is the
  *      element actually hit at its own centre -- not covered by the dock.
@@ -29,6 +30,14 @@
  * pick-up or "this is a gift" re-renders the footer, which used to restart
  * its scroller at 0 and throw the control the shopper had just scrolled to
  * -- and the picker or gift note it revealed -- out of view.
+ *
+ * Then what the 2026-12 rendered audit found, each one measured here the way
+ * it was found (the list is in run(), below the viewport loop): one scroller
+ * on a phone with 1, 3 and 8 lines; the shipping charge visible beside the
+ * total; 16px / 44px fields; a page that stays put behind the open drawer;
+ * focus and a spoken result after "+", "-" and remove; an Undo that can be
+ * reached; a checkout error that does not move Checkout; a Checkout that
+ * works again after Back from Stripe; and upsell cards that hold still.
  *
  * Run: node scripts/cart-drawer-layout.browser.test.js
  */
@@ -152,8 +161,7 @@ async function measure(page) {
       gift: "#yl-cart-giftorder-checkbox",
       promo: ".yl-cart-promo-toggle",
       giftcard: ".yl-cart-giftcard-toggle",
-      share: ".yl-cart-share-btn",
-      subtotal: ".yl-cart-breakdown"
+      share: ".yl-cart-share-btn"
     };
     const out = { vh: innerHeight, subjects, controls: {}, inDock: [], reach: {} };
     if (!drawer || !region || !dock) return out;
@@ -163,6 +171,32 @@ async function measure(page) {
       out.controls[k] = !!el;
       if (el && dock.contains(el)) out.inDock.push(k);
     });
+    /* The money rows belong to the dock, and have to be readable there
+       without scrolling: on screen, and the element hit at their own centre. */
+    const shown = (el) => {
+      if (!el) return false;
+      const b = el.getBoundingClientRect();
+      if (!b.width || !b.height || b.top < -0.5 || b.bottom > innerHeight + 0.5) return false;
+      const hit = document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2);
+      return !!hit && (el === hit || el.contains(hit));
+    };
+    const rowText = (el) => (el ? el.textContent.replace(/\s+/g, " ").trim() : "");
+    const breakdown = foot.querySelector(".yl-cart-breakdown");
+    const subtotalRow = breakdown && breakdown.querySelector(".yl-cart-subtotal");
+    const shippingRow = breakdown && breakdown.querySelector(".yl-cart-total-shipping");
+    out.money = {
+      breakdownInDock: !!breakdown && dock.contains(breakdown),
+      subtotal: rowText(subtotalRow),
+      subtotalShown: shown(subtotalRow),
+      shipping: rowText(shippingRow),
+      shippingShown: shown(shippingRow),
+      totalShown: shown(dock.querySelector(".yl-cart-total-due"))
+    };
+    /* Nothing to type into, tick or toggle may live in the dock: only
+       Checkout (and, after a removal, Undo). */
+    out.dockControls = Array.from(dock.querySelectorAll("button, a[href], input, select, textarea"))
+      .filter((el) => el.getBoundingClientRect().height > 0)
+      .map((el) => el.className || el.tagName);
 
     const d = dock.getBoundingClientRect();
     out.dock = { top: Math.round(d.top), bottom: Math.round(d.bottom), h: Math.round(d.height) };
@@ -206,10 +240,1439 @@ async function measure(page) {
   });
 }
 
+/* ==================================================================
+   2026-12 rendered audit. Each section below reproduces a finding the way
+   it was found -- real gestures, real focus, a real back/forward cache --
+   and asserts its subject exists before asserting anything about it.
+   ================================================================== */
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+/* The stand-in for Stripe's hosted page (see the fake Worker in run()). */
+const MOCK_STRIPE = "/faq.html?mock-stripe=1";
+
+/* Two markets a long way off, so the pick-up picker always has a choice to
+   make whatever the calendar in events.json holds on the day this runs. */
+const FIXTURE_MARKETS = [
+  {
+    id: "fixture-market-one",
+    name: "Fixture Night Market",
+    date: "2099-03-07",
+    dateLabel: "March 7, 2099 · Saturday, 5pm to 9pm",
+    venue: "The Old Depot",
+    location: "Landrum, SC"
+  },
+  {
+    id: "fixture-market-two",
+    name: "Second Fixture Fair",
+    date: "2099-04-11",
+    dateLabel: "April 11, 2099 · Saturday, 10am to 4pm",
+    venue: "Rail Yard",
+    location: "Tryon, NC"
+  }
+];
+
+/* A page with the cart open on `count` real catalogue lines, in catalogue
+   order. `pick` says which products: "plain" (nothing to choose: the ones
+   the drawer may suggest), "options" (a size or scent to choose, first one
+   in stock: never suggested, so a cart of these leaves every plain product
+   free to be) or "any". `api(url)` may answer an /api/ request: {status,
+   body, delay}, "hang" or "abort"; anything else falls through to the
+   empty-stock reply. */
+async function openCatalogueCart(browser, base, width, height, options = {}) {
+  const page = await browser.newPage();
+  await page.setViewport({
+    width,
+    height,
+    deviceScaleFactor: 1,
+    isMobile: width < 800,
+    hasTouch: width < 800
+  });
+  if (options.reducedMotion) {
+    await page.emulateMediaFeatures([{ name: "prefers-reduced-motion", value: "reduce" }]);
+  }
+  await page.evaluateOnNewDocument((offline) => {
+    try {
+      if (!sessionStorage.getItem("__cart_layout_seeded")) {
+        localStorage.clear();
+        sessionStorage.setItem("__cart_layout_seeded", "1");
+      }
+    } catch {
+      /* ignore */
+    }
+    if (offline) {
+      Object.defineProperty(Navigator.prototype, "onLine", { get: () => false });
+    }
+  }, !!options.offline);
+  await page.setRequestInterception(true);
+  page.on("request", (req) => {
+    const url = req.url();
+    if (url.startsWith(base + "/api/")) {
+      const answer = options.api ? options.api(url) : null;
+      if (answer === "hang") return;
+      if (answer === "abort") {
+        req.abort("internetdisconnected").catch(() => {});
+        return;
+      }
+      const reply = () =>
+        req
+          .respond({
+            status: (answer && answer.status) || 200,
+            contentType: "application/json",
+            body: JSON.stringify((answer && answer.body) || { stock: {} })
+          })
+          .catch(() => {});
+      if (answer && answer.delay) setTimeout(reply, answer.delay);
+      else reply();
+      return;
+    }
+    const local = url.startsWith(base) || url.startsWith("data:");
+    (local ? req.continue() : req.abort("blockedbyclient")).catch(() => {});
+  });
+  await page.goto(base + (options.path || "/index.html"), {
+    waitUntil: "networkidle2",
+    timeout: 45000
+  });
+  await page.waitForFunction(() => window.YLCart && typeof window.YLCart.addItem === "function", {
+    timeout: 10000
+  });
+  const added = await page.evaluate(
+    (count, pick, markets) => {
+      const content = (window.YL_CONTENT = window.YL_CONTENT || {});
+      content.site = content.site || {};
+      content.site.enableLocalPickup = true;
+      content.site.enableGiftOrders = true;
+      content.site.enablePromoCodes = true;
+      window.YL_EVENTS = window.YL_EVENTS || {};
+      window.YL_EVENTS.upcoming = markets;
+      const options = (p) => (p.variants && p.variants.options) || [];
+      const onSale = window.YL_PRODUCTS.products.filter(
+        (p) => p.stock !== 0 && !p.comingSoon && p.id !== "yallternative-gift-card"
+      );
+      const plain = onSale.filter((p) => options(p).length === 0);
+      const lineFor = (p) => {
+        const line = { id: p.id, name: p.name, price: p.price, image: p.image, qty: 1 };
+        if (!options(p).length) return line;
+        const opt = options(p).find((o) => !o.soldOut && o.stock !== 0);
+        if (!opt) return null;
+        line.variantName = p.variants.name;
+        line.variantLabel = opt.label;
+        line.variantDelta = opt.priceDelta || 0;
+        line.price = p.price + (opt.priceDelta || 0);
+        return line;
+      };
+      const pool = (
+        pick === "any"
+          ? onSale
+          : onSale.filter((p) => options(p).length > 0 === (pick === "options"))
+      )
+        .map(lineFor)
+        .filter(Boolean);
+      const lines = pool.slice(0, count);
+      lines.forEach((line) => window.YLCart.addItem(line));
+      window.YLCart.open();
+      return { ids: lines.map((l) => l.id), plain: plain.map((p) => p.id) };
+    },
+    options.count === undefined ? 2 : options.count,
+    options.pick || "plain",
+    FIXTURE_MARKETS
+  );
+  await page.waitForSelector("#yl-cart-drawer .yl-cart-foot-dock .yl-cart-checkout", {
+    visible: true,
+    timeout: 10000
+  });
+  await sleep(700);
+  page.cartFixture = added;
+  return page;
+}
+
+/* The Checkout button as the shopper finds it. */
+function checkoutState(page) {
+  return page.evaluate(() => {
+    const btn = document.querySelector("#yl-cart-foot .yl-cart-checkout");
+    if (!btn) return null;
+    const b = btn.getBoundingClientRect();
+    const err = document.querySelector("#yl-cart-foot .yl-cart-error");
+    const eb = err ? err.getBoundingClientRect() : null;
+    const hit = eb
+      ? document.elementFromPoint(eb.left + eb.width / 2, eb.top + eb.height / 2)
+      : null;
+    return {
+      label: btn.textContent.trim(),
+      disabled: btn.disabled,
+      top: Math.round(b.top),
+      bottom: Math.round(b.bottom),
+      vh: innerHeight,
+      error: err ? err.textContent.trim() : null,
+      errorRole: err ? err.getAttribute("role") : null,
+      errorInSlot: !!(err && err.closest(".yl-cart-error-slot")),
+      errorAboveButton: !!eb && eb.bottom <= b.top + 0.5,
+      errorOnScreen: !!eb && eb.top >= 0 && !!hit && (hit === err || err.contains(hit))
+    };
+  });
+}
+
+/* F5: a phone gets ONE scroller. 375x667 used to show three boxes scrolling
+   inside one another, and a 155px gift-card line in a 135px list. */
+async function testPhoneSingleScroller(browser, base) {
+  for (const [w, h] of [
+    [375, 667],
+    [390, 844]
+  ]) {
+    for (const count of [1, 3, 8]) {
+      const tag = `${w}x${h}, ${count} line${count === 1 ? "" : "s"}`;
+      const page = await openCatalogueCart(browser, base, w, h, { count, pick: "any" });
+      const m = await page.evaluate(async () => {
+        const pause = (ms) => new Promise((r) => setTimeout(r, ms));
+        const drawer = document.getElementById("yl-cart-drawer");
+        const head = drawer && drawer.querySelector(".yl-cart-head");
+        const items = document.getElementById("yl-cart-items");
+        const region = document.querySelector("#yl-cart-foot .yl-cart-foot-scroll");
+        const dock = document.querySelector("#yl-cart-foot .yl-cart-foot-dock");
+        const checkout = dock && dock.querySelector(".yl-cart-checkout");
+        const note = region && region.querySelector(".yl-cart-note");
+        if (!drawer || !head || !items || !region || !dock || !checkout || !note) {
+          return { missing: true };
+        }
+        const name = (el) => el.id || String(el.className).split(" ")[0] || el.tagName;
+        const scrollsDown = (el) =>
+          /(auto|scroll)/.test(getComputedStyle(el).overflowY) &&
+          el.scrollHeight > el.clientHeight + 1;
+        const scrollers = [drawer]
+          .concat(Array.from(drawer.querySelectorAll("*")))
+          .filter(scrollsDown)
+          .map(name);
+        const lines = Array.from(items.querySelectorAll(".yl-cart-line"));
+        const headBottom = head.getBoundingClientRect().bottom;
+        const cb = checkout.getBoundingClientRect();
+        const hit = document.elementFromPoint(cb.left + cb.width / 2, cb.top + cb.height / 2);
+        const shipping = dock.querySelector(".yl-cart-total-shipping");
+        const sb = shipping ? shipping.getBoundingClientRect() : null;
+        const clipped = [];
+        for (let i = 0; i < lines.length; i++) {
+          lines[i].scrollIntoView({ block: "nearest" });
+          await pause(40);
+          const b = lines[i].getBoundingClientRect();
+          const dockTop = dock.getBoundingClientRect().top;
+          if (b.top < headBottom - 0.5 || b.bottom > dockTop + 0.5) {
+            clipped.push(`line ${i + 1}: ${Math.round(b.top)}..${Math.round(b.bottom)}`);
+          }
+        }
+        drawer.scrollTop = drawer.scrollHeight;
+        await pause(80);
+        const nb = note.getBoundingClientRect();
+        const lastReachable = nb.bottom <= dock.getBoundingClientRect().top + 0.5;
+        drawer.scrollTop = 0;
+        await pause(80);
+        const top = (sel) => {
+          const el = drawer.querySelector(sel);
+          return el ? Math.round(el.getBoundingClientRect().top) : null;
+        };
+        return {
+          vh: innerHeight,
+          headH: Math.round(head.getBoundingClientRect().height),
+          itemsOverflow: getComputedStyle(items).overflowY,
+          regionOverflow: getComputedStyle(region).overflowY,
+          scrollers,
+          lines: lines.length,
+          checkoutVisible:
+            cb.top >= 0 &&
+            cb.bottom <= innerHeight + 0.5 &&
+            (hit === checkout || checkout.contains(hit)),
+          dockBottom: Math.round(dock.getBoundingClientRect().bottom),
+          shippingVisible: !!sb && sb.top >= headBottom && sb.bottom <= innerHeight,
+          clipped,
+          lastReachable,
+          sideways:
+            drawer.scrollWidth > drawer.clientWidth + 1 ||
+            document.documentElement.scrollWidth > innerWidth + 1,
+          order: [
+            [
+              "last line",
+              lines.length ? Math.round(lines[lines.length - 1].getBoundingClientRect().top) : null
+            ],
+            ["codes", top(".yl-cart-codes")],
+            ["pick-up", top(".yl-cart-pickup-wrap")],
+            ["gift note", top(".yl-cart-giftorder-wrap")],
+            ["shipping meter", top(".yl-cart-ship, .yl-cart-milestones")],
+            ["upsells", top(".yl-cart-upsell")],
+            ["fine print", top(".yl-cart-note")]
+          ]
+        };
+      });
+      if (m.missing) {
+        check(
+          `${tag}: drawer, header, list, scroll region, dock, Checkout and fine print exist`,
+          false
+        );
+        await page.close();
+        continue;
+      }
+      check(`${tag}: the cart renders ${count} line(s)`, m.lines === count, `lines=${m.lines}`);
+      check(
+        `${tag}: the list and the footer are not scrollers of their own`,
+        m.itemsOverflow === "visible" && m.regionOverflow === "visible",
+        `items=${m.itemsOverflow} region=${m.regionOverflow}`
+      );
+      check(
+        `${tag}: exactly one box scrolls, and it is the drawer`,
+        m.scrollers.length === 1 && m.scrollers[0] === "yl-cart-drawer",
+        "scrollers: " + m.scrollers.join(", ")
+      );
+      check(`${tag}: the header is slim (${m.headH}px, at most 60)`, m.headH > 0 && m.headH <= 60);
+      check(
+        `${tag}: Checkout is docked and fully visible (dock bottom ${m.dockBottom} of ${m.vh})`,
+        m.checkoutVisible && m.dockBottom <= m.vh + 0.5
+      );
+      check(`${tag}: the shipping row is visible beside the total`, m.shippingVisible);
+      check(
+        `${tag}: every line can be shown whole between the header and the dock`,
+        m.clipped.length === 0,
+        m.clipped.join("; ")
+      );
+      check(`${tag}: the last thing in the drawer scrolls clear of the dock`, m.lastReachable);
+      check(`${tag}: nothing scrolls sideways`, m.sideways === false);
+      if (count === 1) {
+        const absent = m.order.filter((o) => o[1] === null).map((o) => o[0]);
+        const tops = m.order.map((o) => o[1]);
+        check(
+          `${tag}: lines, then codes, pick-up, the gift note, then the shipping meter and upsells`,
+          absent.length === 0 && tops.every((t, i) => i === 0 || t > tops[i - 1]),
+          absent.length ? "absent: " + absent.join(", ") : JSON.stringify(m.order)
+        );
+      }
+      await page.close();
+    }
+  }
+}
+
+/* F8 + F12: 16px text and 44px of height on every field, 44px on every
+   button, and a pick-up picker that says when and where. */
+async function testControlsAndPickup(browser, base) {
+  for (const [w, h] of [
+    [375, 667],
+    [1200, 800]
+  ]) {
+    const tag = `${w}x${h}`;
+    const page = await openCatalogueCart(browser, base, w, h, { count: 2 });
+    for (const sel of [
+      "#yl-cart-foot .yl-cart-giftcard-toggle:not(.yl-cart-promo-toggle)",
+      "#yl-cart-foot .yl-cart-promo-toggle"
+    ]) {
+      await page.evaluate((s) => {
+        const el = document.querySelector(s);
+        if (el) el.click();
+      }, sel);
+      await sleep(120);
+    }
+    for (const sel of ["#yl-cart-pickup-checkbox", "#yl-cart-giftorder-checkbox"]) {
+      await page.evaluate((s) => {
+        const el = document.querySelector(s);
+        if (el && !el.checked) el.click();
+      }, sel);
+      await sleep(120);
+    }
+    const m = await page.evaluate(() => {
+      const drawer = document.getElementById("yl-cart-drawer");
+      const visible = (el) => {
+        const b = el.getBoundingClientRect();
+        return b.width > 0 && b.height > 0;
+      };
+      const label = (el) =>
+        el.id || String(el.className).split(" ").slice(0, 2).join(".") || el.tagName;
+      const fields = Array.from(
+        drawer.querySelectorAll('input:not([type="checkbox"]), select, textarea')
+      )
+        .filter(visible)
+        .map((el) => ({
+          name: label(el),
+          font: parseFloat(getComputedStyle(el).fontSize),
+          h: Math.round(el.getBoundingClientRect().height)
+        }));
+      /* A button's target is its own box, or the invisible ::after pad the
+         stepper and bin buttons carry on a desktop. */
+      const buttons = Array.from(drawer.querySelectorAll("button"))
+        .filter(visible)
+        .map((el) => {
+          const b = el.getBoundingClientRect();
+          const pad = getComputedStyle(el, "::after");
+          const padded = pad && pad.content !== "none" && pad.position === "absolute";
+          return {
+            name: label(el),
+            w: Math.round(Math.max(b.width, padded ? parseFloat(pad.width) || 0 : 0)),
+            h: Math.round(Math.max(b.height, padded ? parseFloat(pad.height) || 0 : 0))
+          };
+        });
+      const boxes = Array.from(drawer.querySelectorAll('input[type="checkbox"]'))
+        .filter(visible)
+        .map((el) => {
+          const lab = el.closest("label");
+          return { name: label(el), h: lab ? Math.round(lab.getBoundingClientRect().height) : 0 };
+        });
+      const select = document.getElementById("yl-cart-pickup-select");
+      const detail = document.getElementById("yl-cart-pickup-detail");
+      const option = select ? select.options[select.selectedIndex] : null;
+      const part = (cls) => {
+        const el = detail ? detail.querySelector(cls) : null;
+        return el ? el.textContent : null;
+      };
+      /* A <select> does not report overflow, so "does the chosen option
+         fit" is measured: the text in the select's own font against the
+         room inside its padding (the padding is where the arrow lives). */
+      let textWidth = null;
+      let room = null;
+      if (select && option) {
+        const cs = getComputedStyle(select);
+        const ctx = document.createElement("canvas").getContext("2d");
+        ctx.font = `${cs.fontStyle} ${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`;
+        textWidth = Math.ceil(ctx.measureText(option.textContent).width);
+        room = Math.floor(
+          select.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight)
+        );
+      }
+      return {
+        fields,
+        buttons,
+        boxes,
+        pickup: select
+          ? {
+              options: select.options.length,
+              text: option ? option.textContent : "",
+              value: select.value,
+              textWidth,
+              room,
+              describedBy: select.getAttribute("aria-describedby"),
+              when: part(".yl-cart-pickup-when"),
+              where: part(".yl-cart-pickup-where"),
+              detailShown: !!detail && detail.getBoundingClientRect().height > 0
+            }
+          : null
+      };
+    });
+    const wanted = [
+      "yl-cart-giftcard-input",
+      "yl-cart-promo-input",
+      "yl-cart-pickup-select",
+      "yl-cart-giftmessage-input"
+    ];
+    const fieldNames = m.fields.map((f) => f.name);
+    check(
+      `${tag}: both code boxes, the market picker and the gift note are on show`,
+      wanted.every((n) => fieldNames.includes(n)),
+      "fields: " + fieldNames.join(", ")
+    );
+    const smallFields = m.fields.filter((f) => f.font < 16 || f.h < 44);
+    check(
+      `${tag}: all ${m.fields.length} fields are 16px text in a box at least 44px tall`,
+      m.fields.length >= 4 && smallFields.length === 0,
+      smallFields.map((f) => `${f.name} ${f.font}px/${f.h}px`).join("; ")
+    );
+    const smallButtons = m.buttons.filter((b) => b.h < 44 || b.w < 44);
+    check(
+      `${tag}: all ${m.buttons.length} buttons are at least 44x44`,
+      m.buttons.length >= 8 && smallButtons.length === 0,
+      smallButtons.map((b) => `${b.name} ${b.w}x${b.h}`).join("; ")
+    );
+    check(
+      `${tag}: both tick boxes sit in a label at least 44px tall`,
+      m.boxes.length === 2 && m.boxes.every((b) => b.h >= 44),
+      JSON.stringify(m.boxes)
+    );
+    const p = m.pickup;
+    check(`${tag}: the market picker offers both fixture markets`, !!p && p.options === 2);
+    if (p) {
+      check(
+        `${tag}: the option names the market and its date, and fits (${p.textWidth}px of text in ${p.room}px)`,
+        p.text === "Fixture Night Market, Mar 7" && p.textWidth > 0 && p.textWidth <= p.room,
+        p.text
+      );
+      check(
+        `${tag}: the option's value is still the label checkout matches on`,
+        p.value === "Fixture Night Market — March 7, 2099 · Saturday, 5pm to 9pm (Landrum, SC)",
+        p.value
+      );
+      check(
+        `${tag}: day, hours and town are spelled out under the picker, and tied to it`,
+        p.detailShown &&
+          p.when === "March 7, 2099 · Saturday, 5pm to 9pm" &&
+          p.where === "The Old Depot, Landrum, SC" &&
+          p.describedBy === "yl-cart-pickup-detail",
+        JSON.stringify(p)
+      );
+      await page.select(
+        "#yl-cart-pickup-select",
+        FIXTURE_MARKETS[1].name +
+          " — " +
+          FIXTURE_MARKETS[1].dateLabel +
+          " (" +
+          FIXTURE_MARKETS[1].location +
+          ")"
+      );
+      await sleep(150);
+      const after = await page.evaluate(() => {
+        const part = (cls) => {
+          const el = document.querySelector("#yl-cart-pickup-detail " + cls);
+          return el ? el.textContent : null;
+        };
+        return {
+          when: part(".yl-cart-pickup-when"),
+          where: part(".yl-cart-pickup-where"),
+          stored: localStorage.getItem("yl_cart_pickup_market")
+        };
+      });
+      check(
+        `${tag}: choosing the other market rewrites the detail line and stores its label`,
+        after.when === "April 11, 2099 · Saturday, 10am to 4pm" &&
+          after.where === "Rail Yard, Tryon, NC" &&
+          /Second Fixture Fair/.test(after.stored || ""),
+        JSON.stringify(after)
+      );
+    }
+    await page.close();
+  }
+}
+
+/* F2: the page behind the open drawer does not move. Real input, through the
+   compositor: a synthesized touch drag on the phone, a wheel on the desktop.
+   scrollTo() from script would prove nothing, it ignores overflow:hidden. */
+async function testScrollLock(browser, base) {
+  for (const [w, h, source] of [
+    [375, 667, "touch"],
+    [1200, 800, "mouse"]
+  ]) {
+    const tag = `${w}x${h}`;
+    const page = await openCatalogueCart(browser, base, w, h, { count: 2 });
+    const cdp = await page.createCDPSession();
+    const state = () =>
+      page.evaluate(() => ({
+        y: Math.round(window.scrollY),
+        max: document.documentElement.scrollHeight - innerHeight,
+        open: document.getElementById("yl-cart-drawer").matches(":popover-open")
+      }));
+    const drag = (x, y) =>
+      cdp.send("Input.synthesizeScrollGesture", {
+        x,
+        y,
+        yDistance: -500,
+        speed: 1600,
+        gestureSourceType: source
+      });
+    /* Positive control first: with the drawer shut the same gesture must
+       move the page, or the assertions below would pass on a dead gesture. */
+    await page.evaluate(() => window.YLCart.close());
+    await sleep(500);
+    await page.evaluate(() => window.scrollTo(0, 600));
+    await sleep(200);
+    const start = await state();
+    await drag(Math.round(w / 3), Math.round(h / 2));
+    await sleep(300);
+    const moved = await state();
+    check(
+      `${tag}: control: the page is long enough to scroll and the gesture moves it (${start.y} -> ${moved.y})`,
+      start.max > 1500 && start.y === 600 && moved.y > start.y + 200
+    );
+    await page.evaluate(() => {
+      window.scrollTo(0, 600);
+      window.YLCart.open();
+    });
+    await sleep(800);
+    const opened = await state();
+    const spots =
+      source === "touch"
+        ? [
+            ["the header", Math.round(w / 2), 30],
+            ["the dock", Math.round(w / 2), h - 150],
+            ["the lines", Math.round(w / 2), Math.round(h / 3)]
+          ]
+        : [
+            ["the backdrop", 300, Math.round(h / 2)],
+            ["the header", w - 200, 40],
+            ["the lines", w - 200, 160]
+          ];
+    const after = [];
+    for (const [name, x, y] of spots) {
+      await drag(x, y);
+      await sleep(250);
+      /* Twice over the scrolling parts: the second gesture starts with that
+         box already at its end, which is when a scroll chains outward. */
+      await drag(x, y);
+      await sleep(250);
+      after.push([name, (await state()).y]);
+    }
+    const closing = await state();
+    check(`${tag}: the drawer is open for the gestures`, opened.open && closing.open);
+    check(
+      `${tag}: the page stays at ${opened.y} under a ${source} scroll on ${spots.map((s) => s[0]).join(", ")}`,
+      opened.y === 600 && after.every((a) => a[1] === 600),
+      JSON.stringify(after)
+    );
+    await page.evaluate(() => window.YLCart.close());
+    await sleep(500);
+    await drag(Math.round(w / 3), Math.round(h / 2));
+    await sleep(300);
+    const released = await state();
+    check(
+      `${tag}: closing the drawer gives the page its scroll back (${closing.y} -> ${released.y})`,
+      released.y > closing.y + 200
+    );
+    await page.close();
+  }
+}
+
+/* F2, the other half: locking the page must not shove it sideways. A
+   scrollbar that takes up width is forced here (headless Chromium hides
+   scrollbars by default, and macOS overlays them), so the measurement means
+   the same thing on every machine. */
+async function testScrollbarGutter(base) {
+  const browser = await puppeteer.launch({
+    headless: true,
+    args: ["--no-sandbox"],
+    ignoreDefaultArgs: ["--hide-scrollbars"]
+  });
+  try {
+    for (const classic of [true, false]) {
+      const tag = classic ? "1200x800, classic scrollbar" : "1200x800, no scrollbar";
+      const page = await openCatalogueCart(browser, base, 1200, 800, { count: 2 });
+      await page.evaluate(() => window.YLCart.close());
+      await sleep(500);
+      await page.addStyleTag({
+        content: classic
+          ? "html::-webkit-scrollbar{width:16px;background:#888}html::-webkit-scrollbar-thumb{background:#444}"
+          : "html::-webkit-scrollbar{display:none}"
+      });
+      await sleep(150);
+      /* Where the page's own boxes sit: the body, the header and the main
+         column, by their left and right edges. (documentElement.clientWidth
+         is no use here: it reports the full window once the scrollbar is
+         hidden, whether or not its gutter is still reserved.) */
+      const read = () =>
+        page.evaluate(() => {
+          const edges = {};
+          ["body", "header", "main"].forEach((sel) => {
+            const el = document.querySelector(sel);
+            if (!el) return;
+            const b = el.getBoundingClientRect();
+            edges[sel] = [Math.round(b.left * 10) / 10, Math.round(b.right * 10) / 10];
+          });
+          return {
+            gutter: innerWidth - document.documentElement.clientWidth,
+            edges,
+            flagged: document.documentElement.hasAttribute("data-yl-scroll-gutter"),
+            overflow: getComputedStyle(document.documentElement).overflowY
+          };
+        });
+      const same = (a, b) => JSON.stringify(a.edges) === JSON.stringify(b.edges);
+      const before = await read();
+      check(
+        `${tag}: body, header and main are there to measure`,
+        Object.keys(before.edges).length === 3,
+        JSON.stringify(before.edges)
+      );
+      check(
+        `${tag}: the page ${classic ? "has a 16px scrollbar" : "has no scrollbar width"} before the drawer opens`,
+        classic ? before.gutter === 16 : before.gutter === 0,
+        JSON.stringify(before)
+      );
+      await page.evaluate(() => window.YLCart.open());
+      await sleep(800);
+      const open = await read();
+      check(
+        `${tag}: the open drawer locks <html> (overflow ${open.overflow})`,
+        open.overflow === "hidden"
+      );
+      check(
+        `${tag}: opening the drawer does not move the page sideways (body ${before.edges.body} -> ${open.edges.body})`,
+        same(before, open),
+        JSON.stringify({ before: before.edges, open: open.edges })
+      );
+      check(
+        `${tag}: the gutter is kept only where there was a scrollbar to keep`,
+        open.flagged === classic
+      );
+      await page.evaluate(() => window.YLCart.close());
+      await sleep(500);
+      const closed = await read();
+      check(
+        `${tag}: closing puts the page back exactly`,
+        same(before, closed) && closed.gutter === before.gutter && closed.overflow !== "hidden",
+        JSON.stringify(closed)
+      );
+      if (classic) {
+        /* Control: switch the kept gutter off and the same measurement must
+           see the page jump, or the "does not move" above proves nothing. */
+        await page.addStyleTag({
+          content: "html[data-yl-scroll-gutter]{scrollbar-gutter:auto !important}"
+        });
+        await page.evaluate(() => window.YLCart.open());
+        await sleep(800);
+        const unkept = await read();
+        check(
+          `${tag}: control: without the kept gutter the page would widen by the scrollbar (body right ${before.edges.body[1]} -> ${unkept.edges.body[1]})`,
+          unkept.overflow === "hidden" && unkept.edges.body[1] === before.edges.body[1] + 16,
+          JSON.stringify(unkept.edges)
+        );
+      }
+      await page.close();
+    }
+  } finally {
+    await browser.close();
+  }
+}
+
+/* F6 + F7: "+", "-" and remove keep focus in the drawer and say what they
+   did; Undo is a real control that waits for whoever is on it. */
+async function testFocusAndUndo(browser, base) {
+  const page = await openCatalogueCart(browser, base, 1200, 800, { count: 2 });
+  const tag = "1200x800";
+  const where = () =>
+    page.evaluate(() => {
+      const a = document.activeElement;
+      const lives = Array.from(document.querySelectorAll('.sr-only[aria-live="polite"]')).map(
+        (el) => el.textContent
+      );
+      return {
+        tag: a ? a.tagName : "",
+        action: a && a.getAttribute ? a.getAttribute("data-cart-action") : null,
+        key: a && a.getAttribute ? a.getAttribute("data-key") : null,
+        cls: a ? String(a.className) : "",
+        lives,
+        qty: Array.from(document.querySelectorAll("#yl-cart-items .yl-cart-qty-val")).map((el) =>
+          el.textContent.trim()
+        )
+      };
+    });
+  const firstKey = await page.evaluate(() => {
+    const inc = document.querySelector('#yl-cart-items [data-cart-action="inc"]');
+    if (!inc) return null;
+    inc.focus();
+    return inc.getAttribute("data-key");
+  });
+  check(
+    `${tag}: the first line has a "+" to focus`,
+    typeof firstKey === "string" && firstKey.length > 0
+  );
+  await page.keyboard.press("Enter");
+  await sleep(200);
+  let s = await where();
+  check(
+    `${tag}: after "+" focus is on the same line's "+" (was <body>)`,
+    s.action === "inc" && s.key === firstKey && s.qty[0] === "2",
+    JSON.stringify({ tag: s.tag, action: s.action, key: s.key, qty: s.qty })
+  );
+  check(
+    `${tag}: "+" is announced with the new quantity and total`,
+    s.lives.some((t) => /^Quantity 2, estimated total \$\d/.test(t)),
+    JSON.stringify(s.lives)
+  );
+  await page.evaluate((key) => {
+    const dec = Array.from(
+      document.querySelectorAll('#yl-cart-items [data-cart-action="dec"]')
+    ).find((el) => el.getAttribute("data-key") === key);
+    if (dec) dec.focus();
+  }, firstKey);
+  await page.keyboard.press("Enter");
+  await sleep(200);
+  s = await where();
+  check(
+    `${tag}: after "-" focus is on the same line's "-"`,
+    s.action === "dec" && s.key === firstKey && s.qty[0] === "1",
+    JSON.stringify({ tag: s.tag, action: s.action, key: s.key, qty: s.qty })
+  );
+  check(
+    `${tag}: "-" is announced with the new quantity and total`,
+    s.lives.some((t) => /^Quantity 1, estimated total \$\d/.test(t)),
+    JSON.stringify(s.lives)
+  );
+  const removedName = await page.evaluate((key) => {
+    const rm = Array.from(
+      document.querySelectorAll('#yl-cart-items [data-cart-action="remove"]')
+    ).find((el) => el.getAttribute("data-key") === key);
+    if (!rm) return null;
+    rm.focus();
+    return rm.closest(".yl-cart-line").querySelector(".yl-cart-name").textContent.trim();
+  }, firstKey);
+  check(`${tag}: the first line has a remove button to focus`, !!removedName);
+  await page.keyboard.press("Enter");
+  await sleep(250);
+  s = await where();
+  check(
+    `${tag}: after remove focus is on Undo (was <body>)`,
+    s.action === "undo" && /yl-cart-undo-btn/.test(s.cls),
+    JSON.stringify({ tag: s.tag, action: s.action, cls: s.cls })
+  );
+  check(
+    `${tag}: the removal is announced, with the way back`,
+    s.lives.includes("Removed " + removedName + ". Undo available"),
+    JSON.stringify(s.lives)
+  );
+  const undo = () =>
+    page.evaluate(() => {
+      const notice = document.querySelector("#yl-cart-foot .yl-cart-undo-notice");
+      const btn = notice && notice.querySelector(".yl-cart-undo-btn");
+      if (!notice || !btn) return null;
+      const b = btn.getBoundingClientRect();
+      const cs = getComputedStyle(btn);
+      const hit = document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2);
+      return {
+        role: notice.getAttribute("role"),
+        inDock: !!notice.closest(".yl-cart-foot-dock"),
+        w: Math.round(b.width),
+        h: Math.round(b.height),
+        borderStyle: cs.borderTopStyle,
+        transparent: cs.backgroundColor === "rgba(0, 0, 0, 0)",
+        onScreen: b.top >= 0 && b.bottom <= innerHeight && (hit === btn || btn.contains(hit)),
+        x: b.left + b.width / 2,
+        y: b.top + b.height / 2
+      };
+    });
+  const u = await undo();
+  check(`${tag}: the Undo notice is rendered`, !!u);
+  if (u) {
+    check(
+      `${tag}: the notice is a status, docked and on screen`,
+      u.role === "status" && u.inDock && u.onScreen,
+      JSON.stringify(u)
+    );
+    check(
+      `${tag}: Undo is a styled ${u.w}x${u.h} control (was the browser's 48x21 default)`,
+      u.w >= 44 && u.h >= 44 && u.borderStyle === "solid" && u.transparent
+    );
+    /* The notice's clock is 8s. Focus is on Undo for all of it. */
+    await sleep(8600);
+    check(`${tag}: Undo is still there after 8.6s with focus on it`, !!(await undo()));
+    /* Focus leaves, the pointer arrives: still someone on it. */
+    await page.mouse.move(u.x, u.y);
+    await page.evaluate(() => document.querySelector("#yl-cart-foot .yl-cart-checkout").focus());
+    await sleep(3600);
+    check(
+      `${tag}: ...and still there with the pointer over it and focus elsewhere`,
+      !!(await undo())
+    );
+    await page.mouse.move(40, 40);
+    await sleep(3600);
+    check(`${tag}: ...and gone once nobody is on it`, (await undo()) === null);
+  }
+  /* Undo itself: the line comes back and focus lands on it. */
+  const secondKey = await page.evaluate(() => {
+    const rm = document.querySelector('#yl-cart-items [data-cart-action="remove"]');
+    if (!rm) return null;
+    rm.focus();
+    return rm.getAttribute("data-key");
+  });
+  check(`${tag}: a line is left to remove and bring back`, !!secondKey);
+  await page.keyboard.press("Enter");
+  await sleep(250);
+  await page.keyboard.press("Enter");
+  await sleep(300);
+  s = await where();
+  check(
+    `${tag}: Undo restores the line and puts focus on it`,
+    s.key === secondKey && s.action === "remove" && s.qty.length === 1,
+    JSON.stringify({ action: s.action, key: s.key, qty: s.qty })
+  );
+  await page.close();
+}
+
+/* F9 (+ F1's synthetic half): what Checkout says while it waits, where a
+   refusal is shown, and that neither moves the button. */
+async function testCheckoutFailure(browser, base) {
+  const tag = "375x667";
+  let mode = "500";
+  const page = await openCatalogueCart(browser, base, 375, 667, {
+    count: 2,
+    api: (url) => {
+      if (!/\/api\/checkout$/.test(url)) return null;
+      if (mode === "hang") return "hang";
+      return { status: 500, body: { error: "internal" }, delay: 500 };
+    }
+  });
+  const idle = await checkoutState(page);
+  check(
+    `${tag}: Checkout is there, enabled, reading "Checkout"`,
+    !!idle && idle.label === "Checkout" && !idle.disabled
+  );
+  if (!idle) {
+    await page.close();
+    return;
+  }
+  await page.tap("#yl-cart-foot .yl-cart-checkout");
+  await sleep(200);
+  const waiting = await checkoutState(page);
+  check(
+    `${tag}: while the Worker is asked, the button says "Starting checkout…", not "Redirecting…"`,
+    waiting.label === "Starting checkout…" && waiting.disabled === true,
+    JSON.stringify(waiting)
+  );
+  await sleep(900);
+  const failed = await checkoutState(page);
+  check(
+    `${tag}: a 500 gives the button back`,
+    failed.label === "Checkout" && failed.disabled === false,
+    JSON.stringify(failed)
+  );
+  check(
+    `${tag}: the refusal is an alert in the slot above the button, on screen`,
+    failed.errorRole === "alert" &&
+      failed.errorInSlot &&
+      failed.errorAboveButton &&
+      failed.errorOnScreen,
+    JSON.stringify(failed)
+  );
+  check(
+    `${tag}: the error did not move Checkout (top ${idle.top} -> ${failed.top}; it used to jump 69px)`,
+    failed.top === idle.top && failed.bottom === idle.bottom && failed.bottom <= failed.vh
+  );
+  check(
+    `${tag}: the sentence carries no double hyphen`,
+    failed.error === "Sorry, checkout isn't available right now. Please try again in a moment.",
+    String(failed.error)
+  );
+  /* Retry against a Worker that never answers: the old refusal must not sit
+     above a button that says it is trying again. */
+  mode = "hang";
+  await page.tap("#yl-cart-foot .yl-cart-checkout");
+  await sleep(300);
+  const retry = await checkoutState(page);
+  check(
+    `${tag}: a retry clears the last attempt's error while it waits`,
+    retry.label === "Starting checkout…" && retry.disabled === true && retry.error === null,
+    JSON.stringify(retry)
+  );
+  check(`${tag}: ...and still has not moved the button`, retry.top === idle.top);
+  await page.close();
+
+  /* Offline: say so, instead of "try again in a moment". */
+  const offline = await openCatalogueCart(browser, base, 375, 667, {
+    count: 2,
+    offline: true,
+    api: (url) => (/\/api\/checkout$/.test(url) ? "abort" : null)
+  });
+  const off0 = await checkoutState(offline);
+  await offline.tap("#yl-cart-foot .yl-cart-checkout");
+  await sleep(700);
+  const off = await checkoutState(offline);
+  check(
+    `${tag}: offline, the error says so and names the fix`,
+    !!off &&
+      off.error === "Looks like you're offline. Check your connection, then try Checkout again." &&
+      off.errorAboveButton &&
+      off.label === "Checkout" &&
+      off.disabled === false &&
+      off.top === off0.top,
+    JSON.stringify(off)
+  );
+  await offline.close();
+
+  /* A URL exists: now it is "Redirecting…". The "URL" is a fragment, so the
+     page stays put and the label can be read. Then the page-restore handler
+     is fired by hand -- the real back/forward cache is testBackFromStripe's
+     job -- to prove that it, and only a restore, gives the button back. */
+  const going = await openCatalogueCart(browser, base, 375, 667, {
+    count: 2,
+    api: (url) =>
+      /\/api\/checkout$/.test(url) ? { status: 200, body: { url: "#stay-here" }, delay: 300 } : null
+  });
+  await going.tap("#yl-cart-foot .yl-cart-checkout");
+  await sleep(150);
+  const asked = await checkoutState(going);
+  await sleep(500);
+  const sent = await checkoutState(going);
+  check(
+    `${tag}: "Starting checkout…" becomes "Redirecting…" only once the Worker has answered with a URL`,
+    !!asked &&
+      asked.label === "Starting checkout…" &&
+      !!sent &&
+      sent.label === "Redirecting…" &&
+      sent.disabled === true,
+    JSON.stringify({ asked, sent })
+  );
+  const hash = await going.evaluate(() => location.hash);
+  check(`${tag}: the browser was sent where the Worker said (${hash})`, hash === "#stay-here");
+  await going.evaluate(() => {
+    window.dispatchEvent(new PageTransitionEvent("pageshow", { persisted: false }));
+  });
+  await sleep(100);
+  const fresh = await checkoutState(going);
+  check(
+    `${tag}: an ordinary pageshow (not a restore) leaves the redirect alone`,
+    fresh.label === "Redirecting…" && fresh.disabled === true
+  );
+  await going.evaluate(() => {
+    window.dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true }));
+  });
+  await sleep(150);
+  const back = await checkoutState(going);
+  check(
+    `${tag}: a page restored from the back/forward cache gets Checkout back`,
+    back.label === "Checkout" && back.disabled === false,
+    JSON.stringify(back)
+  );
+  await going.close();
+}
+
+/* F1, for real: check out, land on "Stripe", press Back. The page comes out
+   of the back/forward cache frozen as it was left, and Checkout has to work.
+   No request interception here (it switches the cache off): the fake Worker
+   is the static server's own /api/checkout, and outside hosts are made
+   unresolvable instead of blocked. */
+async function testBackFromStripe(base) {
+  const tag = "375x667 back/forward cache";
+  const browser = await puppeteer.launch({
+    headless: true,
+    args: [
+      "--no-sandbox",
+      "--enable-features=BackForwardCache",
+      "--host-resolver-rules=MAP * ~NOTFOUND , EXCLUDE 127.0.0.1"
+    ]
+  });
+  try {
+    const page = await browser.newPage();
+    await page.setViewport({
+      width: 375,
+      height: 667,
+      deviceScaleFactor: 1,
+      isMobile: true,
+      hasTouch: true
+    });
+    await page.evaluateOnNewDocument(() => {
+      window.addEventListener("pageshow", (e) => {
+        window.__lastPageshowPersisted = e.persisted;
+      });
+    });
+    await page.goto(base + "/index.html", { waitUntil: "load", timeout: 45000 });
+    await page.waitForFunction(() => window.YLCart && typeof window.YLCart.addItem === "function", {
+      timeout: 10000
+    });
+    await page.evaluate(() => {
+      window.YLCart.clear();
+      window.YLCart.addItem({ id: "miracle-balm", name: "Miracle Balm", price: 14, qty: 1 });
+      window.YLCart.open();
+    });
+    await page.waitForSelector("#yl-cart-foot .yl-cart-checkout", {
+      visible: true,
+      timeout: 10000
+    });
+    await sleep(700);
+    /* What the button says on the way out is written down by the page
+       itself, into sessionStorage, and read back on the far side: the
+       service worker can answer the next page faster than any sleep here. */
+    await page.evaluate(() => {
+      const seen = [];
+      const note = () => {
+        const btn = document.querySelector("#yl-cart-foot .yl-cart-checkout");
+        if (!btn) return;
+        const entry = btn.textContent.trim() + (btn.disabled ? " (disabled)" : " (enabled)");
+        if (seen[seen.length - 1] === entry) return;
+        seen.push(entry);
+        sessionStorage.setItem("__checkout_labels", JSON.stringify(seen));
+      };
+      note();
+      new MutationObserver(note).observe(document.getElementById("yl-cart-foot"), {
+        subtree: true,
+        childList: true,
+        characterData: true,
+        attributes: true
+      });
+    });
+    const landed = page.waitForNavigation({ waitUntil: "load", timeout: 20000 });
+    await page.tap("#yl-cart-foot .yl-cart-checkout");
+    await landed;
+    const labels = await page.evaluate(() => sessionStorage.getItem("__checkout_labels"));
+    check(
+      `${tag}: on the way out the button said "Starting checkout…", then "Redirecting…", disabled throughout`,
+      labels ===
+        JSON.stringify([
+          "Checkout (enabled)",
+          "Starting checkout… (disabled)",
+          "Redirecting… (disabled)"
+        ]),
+      String(labels)
+    );
+    check(
+      `${tag}: checkout landed on the stand-in Stripe page`,
+      page.url() === base + MOCK_STRIPE,
+      page.url()
+    );
+    await sleep(400);
+    await page.goBack({ waitUntil: "load", timeout: 20000 }).catch(() => {});
+    await sleep(900);
+    const restored = await page.evaluate(() => {
+      const drawer = document.getElementById("yl-cart-drawer");
+      return {
+        url: location.pathname,
+        persisted: window.__lastPageshowPersisted,
+        drawerOpen: !!drawer && drawer.matches(":popover-open"),
+        count: window.YLCart ? window.YLCart.count() : null
+      };
+    });
+    check(
+      `${tag}: Back restored the SAME document from the cache, drawer still open (the subject of this test)`,
+      restored.url === "/index.html" &&
+        restored.persisted === true &&
+        restored.drawerOpen &&
+        restored.count === 1,
+      JSON.stringify(restored)
+    );
+    const back = await checkoutState(page);
+    check(
+      `${tag}: Checkout is enabled and reads "Checkout" again (it stayed dead on "Redirecting…")`,
+      !!back && back.label === "Checkout" && back.disabled === false,
+      JSON.stringify(back)
+    );
+    const again = page.waitForNavigation({ waitUntil: "load", timeout: 20000 });
+    await page.tap("#yl-cart-foot .yl-cart-checkout");
+    await again.catch(() => {});
+    check(
+      `${tag}: and a second tap checks out again`,
+      page.url() === base + MOCK_STRIPE,
+      page.url()
+    );
+    await page.close();
+  } finally {
+    await browser.close();
+  }
+}
+
+/* F11: an upsell card holds still when tapped, the new line comes into
+   view, and nothing already in a box or a set is suggested. */
+async function testUpsells(browser, base) {
+  const tag = "375x667";
+  /* Two lines with a size or scent to them, so every plain product is free
+     to be suggested. */
+  const page = await openCatalogueCart(browser, base, 375, 667, { count: 2, pick: "options" });
+  await page.evaluate(() => {
+    const seen = (window.__scrollBehaviors = []);
+    const native = Element.prototype.scrollIntoView;
+    Element.prototype.scrollIntoView = function (opts) {
+      if (this.classList && this.classList.contains("yl-cart-line")) {
+        seen.push(opts && opts.behavior ? opts.behavior : "default");
+      }
+      return native.apply(this, arguments);
+    };
+    const first = document.querySelector("#yl-cart-foot .yl-cart-upsell-item");
+    if (first) first.scrollIntoView({ block: "center" });
+  });
+  await sleep(250);
+  const cards = () =>
+    page.evaluate(() =>
+      Array.from(document.querySelectorAll("#yl-cart-foot .yl-cart-upsell-item")).map((el) => ({
+        id: el.getAttribute("data-upsell-add"),
+        added: el.classList.contains("is-added"),
+        inert: el.getAttribute("aria-disabled") === "true",
+        text: el.querySelector(".yl-cart-upsell-add").textContent.trim()
+      }))
+    );
+  const under = (x, y) =>
+    page.evaluate(
+      (px, py) => {
+        const hit = document.elementFromPoint(px, py);
+        const card = hit && hit.closest ? hit.closest("[data-upsell-add]") : null;
+        const a = document.activeElement;
+        return {
+          card: card ? card.getAttribute("data-upsell-add") : null,
+          focus: a && a.getAttribute ? a.getAttribute("data-upsell-add") : null,
+          focusTag: a ? a.tagName : "",
+          ids: window.YLCart.items().map((i) => i.id)
+        };
+      },
+      x,
+      y
+    );
+  const before = await cards();
+  check(
+    `${tag}: three suggestions are on offer, none of them already in the cart`,
+    before.length === 3 &&
+      before.every((c) => !page.cartFixture.ids.includes(c.id) && /^\+ Add \$/.test(c.text)),
+    JSON.stringify(before)
+  );
+  if (before.length !== 3) {
+    await page.close();
+    return;
+  }
+  const point = await page.evaluate(() => {
+    const b = document.querySelector("#yl-cart-foot .yl-cart-upsell-item").getBoundingClientRect();
+    return { x: Math.round(b.left + b.width / 2), y: Math.round(b.top + b.height / 2) };
+  });
+  const target = before[0].id;
+  await page.touchscreen.tap(point.x, point.y);
+  await sleep(120);
+  const held = await cards();
+  const h1 = await under(point.x, point.y);
+  check(
+    `${tag}: the tapped card stays where it is and says "Added"`,
+    held[0].id === target &&
+      held[0].added &&
+      held[0].inert &&
+      held[0].text === "Added" &&
+      h1.card === target,
+    JSON.stringify({ held, under: h1.card })
+  );
+  check(
+    `${tag}: the other two cards have not moved`,
+    held.length === 3 && held[1].id === before[1].id && held[2].id === before[2].id
+  );
+  check(`${tag}: focus is on the tapped card (was <body>)`, h1.focus === target, h1.focusTag);
+  check(
+    `${tag}: the product was added once`,
+    h1.ids.filter((id) => id === target).length === 1 && h1.ids.length === 3
+  );
+  /* The second half of a double tap, same spot. */
+  await page.touchscreen.tap(point.x, point.y);
+  await sleep(120);
+  const h2 = await under(point.x, point.y);
+  check(
+    `${tag}: a second tap on the same spot adds nothing (it used to buy the next product)`,
+    h2.ids.length === 3 && JSON.stringify(h2.ids) === JSON.stringify(h1.ids),
+    JSON.stringify(h2.ids)
+  );
+  await sleep(1100);
+  const shown = await page.evaluate((id) => {
+    const rm = Array.from(
+      document.querySelectorAll('#yl-cart-items [data-cart-action="remove"]')
+    ).find((el) => el.getAttribute("data-key").split("|")[0] === id);
+    const line = rm && rm.closest(".yl-cart-line");
+    if (!line) return null;
+    const b = line.getBoundingClientRect();
+    const head = document.querySelector("#yl-cart-drawer .yl-cart-head").getBoundingClientRect();
+    const dock = document.querySelector("#yl-cart-foot .yl-cart-foot-dock").getBoundingClientRect();
+    return {
+      whole: b.top >= head.bottom - 0.5 && b.bottom <= dock.top + 0.5,
+      top: Math.round(b.top),
+      bottom: Math.round(b.bottom),
+      behaviors: window.__scrollBehaviors.slice()
+    };
+  }, target);
+  check(
+    `${tag}: the new line is brought into view, whole, between the header and the dock`,
+    !!shown && shown.whole,
+    JSON.stringify(shown)
+  );
+  check(
+    `${tag}: ...with a smooth scroll (reduced motion is the next case)`,
+    !!shown && shown.behaviors.length === 1 && shown.behaviors[0] === "smooth",
+    JSON.stringify(shown && shown.behaviors)
+  );
+  await sleep(1000);
+  const released = await cards();
+  const focusAfter = await page.evaluate(() => {
+    const a = document.activeElement;
+    return {
+      tag: a ? a.tagName : "",
+      upsell: a && a.getAttribute ? a.getAttribute("data-upsell-add") : null
+    };
+  });
+  check(
+    `${tag}: after the pause the Added card gives way to a NEW suggestion in the same slot`,
+    released.length === 3 &&
+      released[0].id !== target &&
+      !released[0].added &&
+      !before.map((c) => c.id).includes(released[0].id) &&
+      released[1].id === before[1].id &&
+      released[2].id === before[2].id,
+    JSON.stringify(released)
+  );
+  check(
+    `${tag}: focus moves to what replaced it, not to <body>`,
+    focusAfter.upsell === released[0].id,
+    JSON.stringify(focusAfter)
+  );
+  await page.close();
+
+  const calm = await openCatalogueCart(browser, base, 375, 667, {
+    count: 2,
+    pick: "options",
+    reducedMotion: true
+  });
+  await calm.evaluate(() => {
+    const seen = (window.__scrollBehaviors = []);
+    const native = Element.prototype.scrollIntoView;
+    Element.prototype.scrollIntoView = function (opts) {
+      if (this.classList && this.classList.contains("yl-cart-line")) {
+        seen.push(opts && opts.behavior ? opts.behavior : "default");
+      }
+      return native.apply(this, arguments);
+    };
+    const first = document.querySelector("#yl-cart-foot .yl-cart-upsell-item");
+    if (first) first.click();
+  });
+  await sleep(1000);
+  const calmSeen = await calm.evaluate(() => window.__scrollBehaviors.slice());
+  check(
+    `${tag}: with prefers-reduced-motion the reveal does not animate`,
+    calmSeen.length === 1 && calmSeen[0] === "auto",
+    JSON.stringify(calmSeen)
+  );
+  await calm.close();
+
+  /* A box, and a gift set, already hold their members. */
+  const boxed = await openCatalogueCart(browser, base, 375, 667, { count: 1, pick: "options" });
+  const r = await boxed.evaluate(() => {
+    const ids = () =>
+      Array.from(document.querySelectorAll("#yl-cart-foot .yl-cart-upsell-item")).map((el) =>
+        el.getAttribute("data-upsell-add")
+      );
+    const plain = window.YL_PRODUCTS.products.filter(
+      (p) =>
+        !(p.variants && p.variants.options && p.variants.options.length) &&
+        p.stock !== 0 &&
+        !p.comingSoon &&
+        p.id !== "yallternative-gift-card"
+    );
+    const plainIds = plain.map((p) => p.id);
+    const members = plainIds.slice(0, 3);
+    window.YLCart.clear();
+    const boxAdded = window.YLCart.addCustomBox({ productIds: members, price: 30 });
+    const withBox = ids();
+    window.YLCart.clear();
+    const bundle = (window.YL_PRODUCTS.bundles || []).find(
+      (b) =>
+        Array.isArray(b.productIds) && b.productIds.some((id) => plainIds.slice(0, 3).includes(id))
+    );
+    let withSet = null;
+    let setMembers = [];
+    if (bundle) {
+      setMembers = bundle.productIds.slice();
+      window.YLCart.addItem({
+        id: "bundle-" + bundle.id,
+        name: bundle.name,
+        price: bundle.price || 30,
+        qty: 1
+      });
+      withSet = ids();
+    }
+    return {
+      plainCount: plainIds.length,
+      members,
+      boxAdded,
+      withBox,
+      bundleId: bundle ? bundle.id : null,
+      setMembers,
+      withSet,
+      lines: window.YLCart.items().map((i) => i.id)
+    };
+  });
+  check(
+    `${tag}: a Build-a-Box of the first three suggestions went into the cart`,
+    r.boxAdded !== false && r.plainCount > 3,
+    JSON.stringify({ boxAdded: r.boxAdded, plain: r.plainCount })
+  );
+  check(
+    `${tag}: with that box in the cart, suggestions exist and none is a product inside it`,
+    r.withBox.length > 0 && r.withBox.every((id) => !r.members.includes(id)),
+    JSON.stringify({ members: r.members, suggested: r.withBox })
+  );
+  check(
+    `${tag}: the catalogue has a gift set holding a suggestible product, and it went into the cart`,
+    !!r.bundleId && r.lines.length === 1 && r.lines[0] === "bundle-" + r.bundleId,
+    JSON.stringify({ bundle: r.bundleId, lines: r.lines })
+  );
+  if (r.withSet) {
+    check(
+      `${tag}: with that set in the cart, suggestions exist and none is a product inside it`,
+      r.withSet.length > 0 && r.withSet.every((id) => !r.setMembers.includes(id)),
+      JSON.stringify({ members: r.setMembers, suggested: r.withSet })
+    );
+  }
+  await boxed.close();
+}
+
+/* F3: the free pocket salve is a line in the order once it is earned. */
+async function testFreeGiftLine(browser, base) {
+  const tag = "375x667";
+  const page = await openCatalogueCart(browser, base, 375, 667, { count: 1 });
+  const read = () =>
+    page.evaluate(() => {
+      const gift = document.querySelector("#yl-cart-items .yl-cart-gift-line");
+      const shop = (window.YL_PRODUCTS && window.YL_PRODUCTS.shop) || {};
+      const milestone = (shop.shippingMilestones || []).find(
+        (m) => m && (m.icon === "gift" || /salve|gift/i.test(m.reward || ""))
+      );
+      const row = document.querySelector("#yl-cart-foot .yl-cart-breakdown .yl-cart-subtotal");
+      const shownSub = row ? /\$([\d.,]+)\s*$/.exec(row.textContent.trim()) : null;
+      const sub = shownSub ? Number(shownSub[1].split(",").join("")) : NaN;
+      return {
+        threshold: milestone ? Number(milestone.threshold) : 60,
+        reward: milestone ? milestone.reward : null,
+        subtotal: sub,
+        lines: document.querySelectorAll("#yl-cart-items .yl-cart-line").length,
+        cartLines: window.YLCart.items().length,
+        gift: gift
+          ? {
+              name: gift.querySelector(".yl-cart-name").textContent.trim(),
+              price: gift.querySelector(".yl-cart-gift-price").textContent.trim(),
+              controls: gift.querySelectorAll("button, input, a").length,
+              isLine: gift.classList.contains("yl-cart-line")
+            }
+          : null
+      };
+    });
+  const below = await read();
+  check(
+    `${tag}: under the gift milestone ($${below.subtotal} of $${below.threshold}) no free line is shown`,
+    below.subtotal > 0 &&
+      below.subtotal < below.threshold &&
+      below.gift === null &&
+      below.lines === 1,
+    JSON.stringify(below)
+  );
+  /* Raise the one line's quantity until the physical subtotal clears it. */
+  const steps = await page.evaluate(async () => {
+    let n = 0;
+    while (n < 40 && !document.querySelector("#yl-cart-items .yl-cart-gift-line")) {
+      const inc = document.querySelector('#yl-cart-items [data-cart-action="inc"]');
+      if (!inc || inc.disabled) break;
+      inc.click();
+      n++;
+      await new Promise((r) => setTimeout(r, 30));
+    }
+    return n;
+  });
+  const above = await read();
+  check(
+    `${tag}: ${steps} more of it reaches the milestone ($${above.subtotal} of $${above.threshold})`,
+    steps > 0 && above.subtotal >= above.threshold,
+    JSON.stringify(above)
+  );
+  check(
+    `${tag}: the free gift is now a visible line priced "Free"`,
+    !!above.gift && /^Free /.test(above.gift.name) && above.gift.price === "Free",
+    JSON.stringify(above.gift)
+  );
+  check(
+    `${tag}: it has nothing to press and is not counted as one of the shopper's lines`,
+    !!above.gift &&
+      above.gift.controls === 0 &&
+      above.gift.isLine === false &&
+      above.lines === 1 &&
+      above.cartLines === 1,
+    JSON.stringify(above)
+  );
+  await page.close();
+}
+
 async function run() {
   // serve.listenLoopback binds 127.0.0.1 on an ephemeral port (serve.test.js
   // asserts no harness calls listen() itself).
-  const server = await listenLoopback(createStaticServer(ROOT), 0);
+  /* The server doubles as a fake checkout Worker for testBackFromStripe, the
+     one test that cannot use Puppeteer's request interception (intercepting
+     switches the back/forward cache off). Every other test answers /api/
+     itself, in the browser, and never reaches this route. */
+  const server = await listenLoopback(
+    createStaticServer(ROOT, {
+      onRequest(req, res, ctx) {
+        if (ctx.pathname === "/api/checkout" && req.method === "POST") {
+          req.resume();
+          setTimeout(() => {
+            res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-cache" });
+            res.end(JSON.stringify({ url: "http://" + req.headers.host + MOCK_STRIPE }));
+          }, 300);
+          return true;
+        }
+        return false;
+      }
+    }),
+    0
+  );
   const base = `http://127.0.0.1:${server.address().port}`;
   let browser;
   try {
@@ -228,8 +1691,8 @@ async function run() {
       check(`${tag}: the cart renders both lines`, s.lines === 2, `lines=${s.lines}`);
       const missing = Object.keys(m.controls).filter((k) => !m.controls[k]);
       check(
-        `${tag}: pick-up, gift note, promo, gift card, Share Cart and the breakdown are rendered`,
-        Object.keys(m.controls).length === 6 && missing.length === 0,
+        `${tag}: pick-up, gift note, promo, gift card and Share Cart are rendered`,
+        Object.keys(m.controls).length === 5 && missing.length === 0,
         "missing: " + missing.join(", ")
       );
       if (!m.dock) {
@@ -241,9 +1704,29 @@ async function run() {
         m.dock.top >= 0 && m.dock.bottom <= m.vh + 0.5
       );
       check(
-        `${tag}: the dock is the estimated total and Checkout only (${m.dock.h}px, at most 35% of ${m.vh}px)`,
-        m.inDock.length === 0 && m.dock.h <= m.vh * 0.35,
-        "docked controls: " + m.inDock.join(", ")
+        `${tag}: the dock is the money and Checkout only (${m.dock.h}px, at most 35% of ${m.vh}px)`,
+        m.inDock.length === 0 &&
+          m.dockControls.length === 1 &&
+          /yl-cart-checkout/.test(m.dockControls[0]) &&
+          m.dock.h <= m.vh * 0.35,
+        "docked controls: " + m.inDock.concat(m.dockControls).join(", ")
+      );
+      /* The total used to sit alone in the dock: "$28" over a $18 line with
+         the $10 of shipping scrolled out of sight. $28 of goods ships for
+         $10 here (free shipping starts at $40), so the row must say so. */
+      check(
+        `${tag}: Subtotal and Shipping are docked above the total, on screen without scrolling`,
+        m.money &&
+          m.money.breakdownInDock &&
+          m.money.subtotalShown &&
+          m.money.shippingShown &&
+          m.money.totalShown,
+        JSON.stringify(m.money)
+      );
+      check(
+        `${tag}: the docked rows read "Subtotal $28" and "Shipping $10"`,
+        m.money && m.money.subtotal === "Subtotal$28" && m.money.shipping === "Shipping$10",
+        JSON.stringify(m.money)
       );
       check(
         `${tag}: the footer's scroller shows at least ${FLOOR_PX}px of content (${m.mode}: ${m.band}px)`,
@@ -257,15 +1740,18 @@ async function run() {
       const unreachable = reachKeys.filter((k) => m.reach[k] !== "ok");
       check(
         `${tag}: all ${reachKeys.length} lines and controls scroll into view uncovered`,
-        reachKeys.length >= 9 && unreachable.length === 0,
+        reachKeys.length >= 8 && unreachable.length === 0,
         unreachable.map((k) => `${k} (${m.reach[k]})`).join("; ")
       );
       await page.close();
     }
 
-    /* Scroll position across a re-render. 375x667 exercises the split
-       layout's own scroller, 667x375 the drawer-wide one. */
+    /* Scroll position across a re-render. 1200x640 exercises the split
+       layout's own scroller (a short desktop window, so the region is small
+       enough that pick-up has to be scrolled to), 375x667 and 667x375 the
+       drawer-wide one. */
     for (const [w, h] of [
+      [1200, 640],
       [375, 667],
       [667, 375]
     ]) {
@@ -344,6 +1830,17 @@ async function run() {
         await page.close();
       }
     }
+
+    await testPhoneSingleScroller(browser, base);
+    await testControlsAndPickup(browser, base);
+    await testScrollLock(browser, base);
+    await testFocusAndUndo(browser, base);
+    await testCheckoutFailure(browser, base);
+    await testUpsells(browser, base);
+    await testFreeGiftLine(browser, base);
+    /* These two launch browsers of their own (different flags). */
+    await testScrollbarGutter(base);
+    await testBackFromStripe(base);
   } finally {
     if (browser) await browser.close();
     await new Promise((resolve) => server.close(resolve));

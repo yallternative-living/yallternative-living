@@ -298,6 +298,32 @@
       .replace(/'/g, "&#39;");
   }
 
+  /**
+   * Whether the Worker will accept this as a gift card recipient's address.
+   *
+   * The same rule as validateGiftRecipientEmail() in workers/checkout.js,
+   * character for character: control bytes and all whitespace removed, at
+   * most 254 characters, and a domain with at least one dot. The form used
+   * to ask the browser instead (checkValidity on type="email"), and a
+   * browser calls "mama@gmail" a valid address -- so the card went into the
+   * cart, and the shopper was only told at Checkout, by the Worker, about a
+   * field on a form that had already closed (2026-12 rendered audit).
+   * scripts/cart-engine.test.js runs both against the same addresses.
+   *
+   * @param {?string} raw The address as typed.
+   * @return {boolean} True when checkout will take it.
+   */
+  function recipientEmailOk(raw) {
+    var clean = String(raw === null || raw === undefined ? "" : raw)
+      // eslint-disable-next-line no-control-regex
+      .replace(/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/g, "")
+      .trim()
+      .replace(/\s+/g, "");
+    return (
+      !!clean && clean.length <= 254 && /^[^\s@,;<>]+@[^\s@,;<>.]+(?:\.[^\s@,;<>.]+)+$/.test(clean)
+    );
+  }
+
   // --- Purchase Flow Logic ---
   if (!presetBtns.length || !addGiftCardBtn) return;
 
@@ -497,7 +523,7 @@
     }
 
     var emailError = document.getElementById("giftRecipientEmailError");
-    if (giftRecipientEmail && !giftRecipientEmail.checkValidity()) {
+    if (giftRecipientEmail && !recipientEmailOk(giftRecipientEmail.value)) {
       if (emailError) {
         emailError.textContent = giftRecipientEmail.value.trim()
           ? "That doesn't look like an email address."
@@ -506,7 +532,18 @@
       }
       giftRecipientEmail.setAttribute("aria-invalid", "true");
       giftRecipientEmail.focus();
-      giftRecipientEmail.reportValidity();
+      /* The browser's own bubble only when the browser agrees there is a
+         problem; for an address it accepts and the Worker does not
+         ("mama@gmail") reportValidity() would say nothing, and the message
+         above (role="alert", tied to the field by aria-describedby) is the
+         whole explanation. */
+      if (
+        typeof giftRecipientEmail.checkValidity === "function" &&
+        !giftRecipientEmail.checkValidity() &&
+        typeof giftRecipientEmail.reportValidity === "function"
+      ) {
+        giftRecipientEmail.reportValidity();
+      }
       e.stopPropagation();
       e.preventDefault();
       return;
