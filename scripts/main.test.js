@@ -628,29 +628,71 @@ const onSale = {
   image: "i.jpg",
   category: "salves"
 };
-assert(
-  main.stockBadgeHTML(onSale).includes('class="stock-badge sale-badge"') &&
-    main.stockBadgeHTML(onSale).includes("Healing Sale"),
-  "stockBadgeHTML renders the sale badge with its label"
+/* A card wears ONE badge on its photo (cardFlagHTML), by priority: coming
+   soon, sold out, sale, bestseller. The stock line by the price
+   (stockBadgeHTML) is the only other place availability is said, and it
+   never repeats what the flag says. They used to be up to three stacked
+   bars out of one function (2026-12 shop audit). */
+eq(
+  main.cardFlagHTML(onSale),
+  '<span class="card-flag card-flag-sale">Healing Sale</span>',
+  "cardFlagHTML renders the sale label as the card's flag"
 );
+eq(main.stockBadgeHTML(onSale), "", "stockBadgeHTML no longer repeats the sale label");
 eq(
   main.stockBadgeHTML({ id: "x", price: 20 }),
   "",
-  "stockBadgeHTML renders nothing without a sale or tracked stock"
+  "stockBadgeHTML renders nothing without tracked stock"
 );
-assert(
-  !main.stockBadgeHTML({ ...onSale, comingSoon: true }).includes("sale-badge"),
-  "stockBadgeHTML suppresses the sale badge on coming-soon products"
+eq(
+  main.cardFlagHTML({ id: "x", price: 20 }),
+  "",
+  "cardFlagHTML renders nothing for a plain product"
 );
-assert(
-  !main.stockBadgeHTML({ ...onSale, stock: 0 }).includes("sale-badge"),
-  "stockBadgeHTML suppresses the sale badge on sold-out products"
+eq(
+  main.cardFlagHTML({ ...onSale, comingSoon: true, tags: ["bestseller"] }),
+  '<span class="card-flag card-flag-soon">Coming Soon</span>',
+  "cardFlagHTML: coming soon outranks a sale and a bestseller tag"
 );
-assert(
-  main.stockBadgeHTML({ ...onSale, stock: 3 }).includes("sale-badge") &&
-    main.stockBadgeHTML({ ...onSale, stock: 3 }).includes("Only 3 left"),
-  "stockBadgeHTML shows sale badge alongside a low-stock badge"
+eq(
+  main.cardFlagHTML({ ...onSale, stock: 0, tags: ["bestseller"] }),
+  '<span class="card-flag card-flag-sold-out">Sold out</span>',
+  "cardFlagHTML: sold out outranks a sale and a bestseller tag"
 );
+eq(
+  main.cardFlagHTML({ ...onSale, tags: ["bestseller"] }),
+  '<span class="card-flag card-flag-sale">Healing Sale</span>',
+  "cardFlagHTML: a sale outranks the bestseller tag"
+);
+eq(
+  main.cardFlagHTML({ id: "x", price: 20, tags: ["vegan", "bestseller"] }),
+  '<span class="card-flag card-flag-bestseller">Bestseller</span>',
+  "cardFlagHTML renders the bestseller tag as the flag"
+);
+eq(
+  main.cardFlagHTML({ ...onSale, sale: { label: '<img src=x onerror="1">' } }),
+  '<span class="card-flag card-flag-sale">&lt;img src=x onerror=&quot;1&quot;&gt;</span>',
+  "cardFlagHTML escapes a CMS-authored sale label"
+);
+eq(
+  main.stockBadgeHTML({ ...onSale, stock: 3 }),
+  '<span class="stock-badge low-stock">Only 3 left</span>',
+  "stockBadgeHTML is the low-stock line alone on a product that is on sale"
+);
+eq(
+  main.cardFlagHTML({ ...onSale, stock: 3 }),
+  '<span class="card-flag card-flag-sale">Healing Sale</span>',
+  "...while the flag keeps the sale label: low stock never takes the photo"
+);
+{
+  /* Exactly one flag element per card, whatever is true of the product. */
+  const everything = { ...onSale, comingSoon: true, stock: 0, tags: ["bestseller"] };
+  eq(
+    (main.cardFlagHTML(everything).match(/class="card-flag /g) || []).length,
+    1,
+    "cardFlagHTML never returns more than one flag"
+  );
+}
 
 /* Live stock (GET /api/inventory): the Worker's live count replaces the
    static `stock` of tracked products only, in place, and never invents a
@@ -678,11 +720,21 @@ assert(
   );
   eq(changed, ["tee", "balm"], "applyLiveInventory returns only the ids whose count moved");
   eq(liveProducts[0].stock, 7, "a live count replaces the static one in place");
-  eq(liveProducts[1].stock, 0, "...down to zero, which stockBadgeHTML renders as Sold out");
+  eq(liveProducts[1].stock, 0, "...down to zero, which the card's flag renders as Sold out");
+  eq(
+    main.cardFlagHTML(liveProducts[1]),
+    '<span class="card-flag card-flag-sold-out">Sold out</span>',
+    "a live count of zero puts Sold out on the card's photo"
+  );
   eq(
     main.stockBadgeHTML(liveProducts[1]),
-    '<span class="stock-badge sold-out">Sold out</span>',
-    "..."
+    "",
+    "...and the stock line by the price does not say it a second time"
+  );
+  eq(
+    main.stockBadgeHTML(liveProducts[0]),
+    "",
+    "a live count above the low-stock threshold prints no stock line"
   );
   eq(liveProducts[2].stock, null, "an untracked product (stock null) is never given a count");
   assert(!("stock" in liveProducts[3]), "...nor one with no stock field at all");
@@ -835,6 +887,244 @@ eq(
   '<span class="price">$19.99</span>',
   "priceHTML ignores a sold-out cheaper variant -- it is not buyable"
 );
+
+/* 1b-ii. The shop CARD's price (2026-12 shop audit). A card with a picker
+   shows the price of the option the picker opens on, the same number its
+   Add to Cart button charges: frankincense-salve's card said "From $14"
+   over a picker preselected on the $20 size. "From" is only for a card with
+   no picker to say which option the number belongs to. */
+{
+  const frank = {
+    id: "frankincense-salve",
+    name: "Frankincense Salve",
+    price: 20,
+    blurb: "b",
+    image: "assets/img/frankincense-salve.jpg",
+    images: ["assets/img/frankincense-salve-2.jpg"],
+    category: "salves",
+    tags: ["bestseller"],
+    variants: {
+      name: "Size",
+      options: [
+        { label: "2 oz", priceDelta: 0 },
+        { label: "1 oz", priceDelta: -6 }
+      ]
+    },
+    volumePricing: { minQty: 2, price: 15, label: "2+ for $15 each" }
+  };
+  eq(main.cardDisplayPrice(frank), 20, "cardDisplayPrice is the preselected option's price");
+  eq(
+    main.cardPriceHTML(frank),
+    '<span class="price">$20</span>',
+    "cardPriceHTML prints the preselected option's price, with no From"
+  );
+  eq(
+    main.priceHTML(frank).includes("From $14"),
+    true,
+    "(priceHTML, which the picker-less surfaces use, still says From <floor>)"
+  );
+  const firstGone = {
+    ...frank,
+    variants: {
+      name: "Size",
+      options: [
+        { label: "2 oz", priceDelta: 0, soldOut: true },
+        { label: "1 oz", priceDelta: -6 }
+      ]
+    }
+  };
+  eq(
+    main.cardPriceHTML(firstGone),
+    '<span class="price">$14</span>',
+    "cardPriceHTML follows the picker to the first option that is not sold out"
+  );
+  eq(main.cardDisplayPrice(firstGone), 14, "...and cardDisplayPrice with it");
+  const soon = { ...frank, comingSoon: true };
+  eq(
+    main.cardPriceHTML(soon),
+    main.priceHTML(soon),
+    "a coming-soon card has no picker, so its price is priceHTML's From <floor>"
+  );
+  eq(main.cardDisplayPrice(soon), 14, "...and it sorts on that floor");
+  eq(
+    main.cardPriceHTML({ id: "plain", price: 8 }),
+    '<span class="price">$8</span>',
+    "cardPriceHTML renders a plain price for a product with no options"
+  );
+  eq(
+    main.cardPriceHTML({
+      ...onSale,
+      variants: { name: "Size", options: [{ label: "2 oz" }, { label: "4 oz", priceDelta: 4 }] }
+    }),
+    '<span class="price">$19 <s class="original-price">$20</s></span>',
+    "cardPriceHTML keeps the struck-through pre-sale price on the base option"
+  );
+
+  /* Option labels carry each option's own price, never the delta. */
+  const frankSelect = main.variantSelectHTML(frank);
+  assert(
+    frankSelect.includes(">2 oz \u00b7 $20</option>") &&
+      frankSelect.includes(">1 oz \u00b7 $14</option>"),
+    "variantSelectHTML prints each option's own price where the options differ in price"
+  );
+  assert(
+    /<option value="2 oz" data-delta="0" selected>/.test(frankSelect) &&
+      /<option value="1 oz" data-delta="-6">/.test(frankSelect),
+    "...and leaves value and data-delta as the cart contract has them"
+  );
+  assert(
+    main
+      .variantSelectHTML(partialSoldOut)
+      .includes(
+        '<option value="S" data-delta="0" disabled aria-disabled="true">S — sold out</option>'
+      ),
+    "a sold-out option keeps its sold-out label and takes no price"
+  );
+  assert(
+    main.variantSelectHTML(partialSoldOut).includes(">M \u00b7 $30</option>") &&
+      main.variantSelectHTML(partialSoldOut).includes(">L \u00b7 $32</option>"),
+    "...while the options still on sale each say what they cost"
+  );
+  const samePrice = main.variantSelectHTML({
+    id: "tee",
+    name: "Tee",
+    price: 31,
+    variants: { name: "Size", options: [{ label: "S" }, { label: "M" }] }
+  });
+  assert(
+    samePrice.includes(">S</option>") && samePrice.includes(">M</option>"),
+    "options that all cost the same are not given a price each"
+  );
+  assert(
+    !samePrice.includes("variant-selected-full"),
+    "short option labels get no spelled-out copy under the picker"
+  );
+  const longLabel = "Black Lava & Pink Himalayan Salt (Protection + Self Love)";
+  const longSelect = main.variantSelectHTML({
+    id: "keychain",
+    name: "Keychain",
+    price: 8,
+    variants: { name: "Blend", options: [{ label: longLabel }, { label: "Short" }] }
+  });
+  assert(
+    longSelect.includes(
+      '<span class="variant-selected-full" aria-hidden="true">Black Lava &amp; Pink Himalayan Salt (Protection + Self Love)</span>'
+    ),
+    "an option too long for a closed select is spelled out under it, escaped"
+  );
+
+  /* The card itself. */
+  const card = main.cardHTML(frank);
+  eq(
+    (card.match(/class="card-flag /g) || []).length,
+    1,
+    "cardHTML puts exactly one flag on the photo"
+  );
+  assert(
+    card.includes('<span class="card-flag card-flag-bestseller">Bestseller</span>'),
+    "...and for a bestseller with nothing else to say it is Bestseller"
+  );
+  assert(
+    !/tag-pill[^>]*>[^<]*bestseller/i.test(card),
+    "the raw lower-case bestseller tag is no longer printed as a pill as well"
+  );
+  eq(
+    (card.match(/2\+ for/g) || []).length,
+    1,
+    "cardHTML states the multi-buy deal once (it was a badge AND a note)"
+  );
+  assert(
+    card.includes('class="volume-pricing-note"') && !card.includes("volume-badge"),
+    "...as the note, with no volume badge"
+  );
+  assert(!card.includes("From $"), "cardHTML prints no From on a card that has a picker");
+  assert(
+    card.includes('<span class="price">$20</span>'),
+    "cardHTML shows the preselected option's price"
+  );
+  const mediaLinks = card.match(/<a class="card-media-link"[^>]*>/g) || [];
+  eq(mediaLinks.length, 1, "cardHTML wraps the photo in one link");
+  eq(
+    mediaLinks[0],
+    '<a class="card-media-link" href="products/frankincense-salve.html" tabindex="-1" aria-hidden="true">',
+    "the photo link goes to the product page and stays out of the tab order: the title is the announced link"
+  );
+  assert(
+    card.includes('<a class="card-title-link" href="products/frankincense-salve.html">'),
+    "the title links to the same page"
+  );
+  assert(
+    !card.includes('role="button"') && !card.includes("tpl.enlargePhoto"),
+    "no slide is a lightbox button any more"
+  );
+  const dotTabs = (card.match(/class="card-gallery-dot[^>]*tabindex="(-?\d)"/g) || []).map(
+    function (m) {
+      return m.slice(m.lastIndexOf('tabindex="') + 10, -1);
+    }
+  );
+  eq(dotTabs, ["0", "-1"], "the photo dots are one tab stop: a roving tabindex");
+  assert(
+    card.indexOf('class="card-compare-btn"') > card.indexOf('class="card-topline"') &&
+      card.indexOf('class="card-compare-btn"') < card.indexOf("<h3"),
+    "Compare has a slot of its own on the card's first line, not on the photo"
+  );
+  assert(
+    card.indexOf('class="wish-btn') > card.indexOf('class="card-media"') &&
+      card.indexOf('class="wish-btn') < card.indexOf('class="card-body"'),
+    "the heart is a child of the photo box"
+  );
+
+  /* A card that cannot be bought: flag, price, the one action. */
+  const soonCard = main.cardHTML(soon);
+  assert(
+    soonCard.includes("card-unavailable") &&
+      soonCard.includes('<span class="card-flag card-flag-soon">Coming Soon</span>'),
+    "a coming-soon card is marked and flagged"
+  );
+  assert(
+    !soonCard.includes("variant-select") && !soonCard.includes("yl-add-item"),
+    "a coming-soon card carries no picker and no Add to Cart"
+  );
+  assert(!/<button[^>]*disabled/.test(soonCard), "...and no inert button repeating the flag");
+}
+
+/* 1b-iii. Buyable first, under every sort (2026-12 shop audit: "Price: Low
+   to High" put two Coming Soon placeholders at positions 3 and 4). */
+{
+  const list = [
+    { id: "soon-cheap", name: "Aa Soon", price: 5, comingSoon: true },
+    { id: "mid", name: "Mm Mid", price: 12 },
+    { id: "soon-dear", name: "Zz Soon", price: 40, comingSoon: true },
+    { id: "cheap", name: "Zz Cheap", price: 8 },
+    { id: "dear", name: "Bb Dear", price: 30 }
+  ];
+  const ids = function (mode) {
+    return main.sortProducts(list, mode).map(function (p) {
+      return p.id;
+    });
+  };
+  eq(
+    ids("featured"),
+    ["mid", "cheap", "dear", "soon-cheap", "soon-dear"],
+    "sortProducts(featured) keeps catalogue order within buyable-first"
+  );
+  eq(
+    ids("price-asc"),
+    ["cheap", "mid", "dear", "soon-cheap", "soon-dear"],
+    "sortProducts(price-asc) sorts each half and keeps coming-soon last"
+  );
+  eq(
+    ids("price-desc"),
+    ["dear", "mid", "cheap", "soon-dear", "soon-cheap"],
+    "sortProducts(price-desc) sorts each half and keeps coming-soon last"
+  );
+  eq(
+    ids("name-asc"),
+    ["dear", "mid", "cheap", "soon-cheap", "soon-dear"],
+    "sortProducts(name-asc) sorts each half and keeps coming-soon last"
+  );
+  eq(list[0].id, "soon-cheap", "sortProducts does not reorder the list it was given");
+}
 
 /* 1c. ratingHTML -- shows from 1 real review now, not 3+ (docs/research-
    2026-09-01/research-K-reviews-ugc.md §3/§5). */
@@ -3100,15 +3390,15 @@ const comingSoonWithBatch = {
   estimatedBatchDate: "October 15, 2026"
 };
 const badgeWithBatchHtml = main.stockBadgeHTML(comingSoonWithBatch);
-assert(
-  badgeWithBatchHtml.includes('class="stock-badge low-stock">Coming Soon</span>'),
-  "stockBadgeHTML renders Coming Soon badge"
+eq(
+  main.cardFlagHTML(comingSoonWithBatch),
+  '<span class="card-flag card-flag-soon">Coming Soon</span>',
+  "cardFlagHTML renders Coming Soon as the photo flag"
 );
-assert(
-  badgeWithBatchHtml.includes(
-    'class="stock-badge badge-batch-date">Batch: October 15, 2026</span>'
-  ),
-  "stockBadgeHTML renders badge-batch-date with estimatedBatchDate"
+eq(
+  badgeWithBatchHtml,
+  '<span class="stock-badge badge-batch-date">Batch: October 15, 2026</span>',
+  "stockBadgeHTML renders badge-batch-date with estimatedBatchDate, and only that"
 );
 
 const comingSoonWithoutBatch = {
@@ -3118,9 +3408,14 @@ const comingSoonWithoutBatch = {
 };
 const badgeWithoutBatchHtml = main.stockBadgeHTML(comingSoonWithoutBatch);
 eq(
+  main.cardFlagHTML(comingSoonWithoutBatch),
+  '<span class="card-flag card-flag-soon">Coming Soon</span>',
+  "cardFlagHTML renders Coming Soon when estimatedBatchDate is absent"
+);
+eq(
   badgeWithoutBatchHtml,
-  '<span class="stock-badge low-stock">Coming Soon</span>',
-  "stockBadgeHTML renders only Coming Soon when estimatedBatchDate is absent"
+  "",
+  "stockBadgeHTML renders nothing for a coming-soon product with no batch date"
 );
 
 /* 3. Modal Ritual Fallback */

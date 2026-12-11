@@ -250,7 +250,7 @@
 </header>
 <main id="main-content">
 
-  <div class="page-hero">
+  <div class="page-hero shop-page-hero">
     <div class="container">
       <p class="breadcrumb"><a href="index.html">Home</a> / Shop</p>
       <div class="shop-hero-header">
@@ -262,7 +262,11 @@
         </div>
       </div>
       <h1><!--YL:shop.heroTitle-->The Full Collection, Y&#39;all<!--/YL:shop.heroTitle--></h1>
-      <p class="lede shop-lede"><!--YL:shop.heroIntro-->All the goods, all the moods. Soft apparel for showing up exactly as yourself, salves &amp; balms for rough heels and tougher days, body &amp; skin stuff that smells like a good decision, soaks that turn a bathtub into a religious experience, and a potions &amp; spellwork corner for the witchy little accessories you didn&#39;t know you needed. The apparel is our own original artwork; every salve, soak, and scrub is mixed, poured, and stirred by hand in small batches right here in Landrum, SC.<!--/YL:shop.heroIntro--></p>
+      <p class="lede shop-lede" id="shopLede"><!--YL:shop.heroIntro-->All the goods, all the moods. Soft apparel for showing up exactly as yourself, salves &amp; balms for rough heels and tougher days, body &amp; skin stuff that smells like a good decision, soaks that turn a bathtub into a religious experience, and a potions &amp; spellwork corner for the witchy little accessories you didn&#39;t know you needed. The apparel is our own original artwork; every salve, soak, and scrub is mixed, poured, and stirred by hand in small batches right here in Landrum, SC.<!--/YL:shop.heroIntro--></p>
+      <!-- Phones only (styles.css): the intro above is clamped to two lines
+           there so the first products make the first screen, and this opens
+           the rest of it. Wired in main.js (buildFilters). -->
+      <button type="button" class="shop-lede-more" id="shopLedeMoreBtn" aria-controls="shopLede">More</button>
     </div>
   </div>
 
@@ -279,7 +283,7 @@
       <form id="shopSearchForm" class="shop-search" toolname="search-products" tooldescription="Search the shop catalog for products, apparel, or salves" toolautosubmit>
         <label for="shopSearch" class="sr-only">Search products</label>
         <svg class="shop-search-icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3"/></svg>
-        <input type="search" id="shopSearch" name="q" placeholder="Search goods…" autocomplete="off">
+        <input type="search" id="shopSearch" name="q" placeholder="Search" autocomplete="off">
       </form>
       <div class="shop-mobile-bar" id="shopMobileBar">
         <button type="button" class="shop-mobile-btn" id="shopFilterOpenBtn" aria-haspopup="dialog" aria-controls="shopFilterSheet" aria-expanded="false">
@@ -339,7 +343,6 @@
         <button type="button" class="shop-chip shop-chip-clear" id="shopClearFiltersBtn"><!--YL:shop.filterUi.clearAll-->Clear all<!--/YL:shop.filterUi.clearAll--></button>
       </div>
       <p class="shop-count" id="shopCount" aria-live="polite"></p>
-      <p class="shop-policy-note">Ships from Landrum, SC (US only for now). Opened salves, scrubs, and soaks are final sale for hygiene reasons. Unworn apparel and sealed items can be exchanged. Anything arrive wrong or damaged? <a href="contact.html">Email us</a> and we'll make it right.</p>
       <!-- Phone bottom sheet. Empty on disk: on <=767px main.js moves
            #filterRow, #concernFilterWrap and .shop-sort into the slots below.
            Never opened on wider viewports. -->
@@ -364,7 +367,7 @@
           <!-- Wording mirrors #shopClearFiltersBtn (one CMS field, copied by
                main.js at init); the literal here is the no-JS fallback. -->
           <button type="button" class="btn btn-outline btn-sm" id="shopSheetClearBtn">Clear all</button>
-          <button type="button" class="btn btn-primary btn-sm" id="shopSheetApplyBtn"><!--YL:shop.filterUi.applyButton-->Apply<!--/YL:shop.filterUi.applyButton--></button>
+          <button type="button" class="btn btn-primary btn-sm" id="shopSheetApplyBtn"><span><!--YL:shop.filterUi.applyButton-->Apply<!--/YL:shop.filterUi.applyButton--></span> <span class="shop-sheet-apply-count" id="shopSheetApplyCount"></span></button>
         </div>
       </dialog>
       <!-- Visually-hidden: the product cards below render as h3 (see
@@ -386,7 +389,7 @@
           <div class="card-body">
             <span class="card-cat">Apparel</span>
             <h3><a class="card-title-link" href="products/tank-top.html">Y&#39;allternative Living Tank Top</a></h3>
-            <p>Same rainbow stag, same crescent moon, cut for the hottest days of the year. Soft triblend racerback built to be worn hard and washed easy. Original artwork, not something pulled off a mass-print catalog.</p>
+            <p class="card-blurb">Same rainbow stag, same crescent moon, cut for the hottest days of the year. Soft triblend racerback built to be worn hard and washed easy. Original artwork, not something pulled off a mass-print catalog.</p>
             <div class="card-foot">
               <div class="card-foot-row">
                 <span class="price">$30</span>
@@ -400,7 +403,7 @@
           <div class="card-body">
             <span class="card-cat">Apparel</span>
             <h3><a class="card-title-link" href="products/unisex-tshirt.html">Y&#39;allternative Living Unisex T-Shirt</a></h3>
-            <p>The shirt that started the whole shop: a rainbow stag under a crescent moon, screen-printed on soft cotton cut to actually fit everybody. Original artwork, zero mass-production. Wear it to the market, wear it to Pride, wear it everywhere in between.</p>
+            <p class="card-blurb">The shirt that started the whole shop: a rainbow stag under a crescent moon, screen-printed on soft cotton cut to actually fit everybody. Original artwork, zero mass-production. Wear it to the market, wear it to Pride, wear it everywhere in between.</p>
             <div class="card-foot">
               <div class="card-foot-row">
                 <span class="price">$31</span>
@@ -414,7 +417,7 @@
           <div class="card-body">
             <span class="card-cat">Salves &amp; Balms</span>
             <h3><a class="card-title-link" href="products/frankincense-salve.html">Y&#39;all Heal Now Miracle Frankincense Salve</a></h3>
-            <p>One little tin, a whole lot of jobs: dry cuticles, rough heels, wind-chapped patches, post-shave dryness. Whatever&#39;s rough, this goes on it. Calendula, arnica, and five essential oils in a beeswax-shea base, mixed by hand in a 2 oz tin in Landrum, SC.</p>
+            <p class="card-blurb">One little tin, a whole lot of jobs: dry cuticles, rough heels, wind-chapped patches, post-shave dryness. Whatever&#39;s rough, this goes on it. Calendula, arnica, and five essential oils in a beeswax-shea base, mixed by hand in a 2 oz tin in Landrum, SC.</p>
             <div class="card-foot">
               <div class="card-foot-row">
                 <span class="price">$14 &ndash; $20</span>
@@ -428,7 +431,7 @@
           <div class="card-body">
             <span class="card-cat">Salves &amp; Balms</span>
             <h3><a class="card-title-link" href="products/miracle-balm.html">Y&#39;allternative Miracle Balm</a></h3>
-            <p>No essential oils, no added fragrance. Just a rich little .5 oz balm for lips, cuticles, and anywhere skin needs backup. Gentle enough for family use (supervise young children).</p>
+            <p class="card-blurb">No essential oils, no added fragrance. Just a rich little .5 oz balm for lips, cuticles, and anywhere skin needs backup. Gentle enough for family use (supervise young children).</p>
             <div class="card-foot">
               <div class="card-foot-row">
                 <span class="price">$8</span>
@@ -442,7 +445,7 @@
           <div class="card-body">
             <span class="card-cat">Salves &amp; Balms</span>
             <h3><a class="card-title-link" href="products/sleep-salve.html">Hush Y&#39;all Magnesium Arnica Sleep Salve</a></h3>
-            <p>Rub a little onto your feet or shoulders before bed and let lavender, chamomile, and cedarwood take it from there. Magnesium and arnica in a 2 oz tin, built for overthinkers and night owls who need the day to actually end.</p>
+            <p class="card-blurb">Rub a little onto your feet or shoulders before bed and let lavender, chamomile, and cedarwood take it from there. Magnesium and arnica in a 2 oz tin, built for overthinkers and night owls who need the day to actually end.</p>
             <div class="card-foot">
               <div class="card-foot-row">
                 <span class="price">$20</span>
@@ -456,7 +459,7 @@
           <div class="card-body">
             <span class="card-cat">Body &amp; Skin</span>
             <h3><a class="card-title-link" href="products/beard-salve.html">Bourbon Beard Salve</a></h3>
-            <p>A 2 oz tin that softens coarse facial hair, softens the dry skin underneath, and smells like a stiff drink and cedarwood instead of a drugstore aisle. Light hold, zero grease, genuinely good gift material.</p>
+            <p class="card-blurb">A 2 oz tin that softens coarse facial hair, softens the dry skin underneath, and smells like a stiff drink and cedarwood instead of a drugstore aisle. Light hold, zero grease, genuinely good gift material.</p>
             <div class="card-foot">
               <div class="card-foot-row">
                 <span class="price">$14</span>
@@ -470,7 +473,7 @@
           <div class="card-body">
             <span class="card-cat">Body &amp; Skin</span>
             <h3><a class="card-title-link" href="products/cream-deodorant.html">Feral but FRESH Cream Deodorant</a></h3>
-            <p>A rich, scoopable cream deodorant handmade for long-lasting freshness and odor control without aluminum. This buttery formula melts into the skin, spreads easily, and dries down with a smooth, non-greasy feel. Scented with a fresh, earthy blend of lavender, cedarwood, orange, and tea tree. 2 oz amber glass jar.</p>
+            <p class="card-blurb">A rich, scoopable cream deodorant handmade for long-lasting freshness and odor control without aluminum. This buttery formula melts into the skin, spreads easily, and dries down with a smooth, non-greasy feel. Scented with a fresh, earthy blend of lavender, cedarwood, orange, and tea tree. 2 oz amber glass jar.</p>
             <div class="card-foot">
               <div class="card-foot-row">
                 <span class="price">$15</span>
@@ -484,7 +487,7 @@
           <div class="card-body">
             <span class="card-cat">Body &amp; Skin</span>
             <h3><a class="card-title-link" href="products/shimmer-oil.html">Shimmer Body Oil</a></h3>
-            <p>Cedarwood, sweet orange, and patchouli under a black-gold shimmer that photographs as good as it feels. That&#39;s the Seduction blend, one of three scents this comes in. Lightweight, fast-absorbing, and built for festivals, Pride, and anywhere else you plan on shining harder than everyone around you.</p>
+            <p class="card-blurb">Cedarwood, sweet orange, and patchouli under a black-gold shimmer that photographs as good as it feels. That&#39;s the Seduction blend, one of three scents this comes in. Lightweight, fast-absorbing, and built for festivals, Pride, and anywhere else you plan on shining harder than everyone around you.</p>
             <div class="card-foot">
               <div class="card-foot-row">
                 <span class="price">$19</span>
@@ -498,7 +501,7 @@
           <div class="card-body">
             <span class="card-cat">Body &amp; Skin</span>
             <h3><a class="card-title-link" href="products/shea-butter.html">Lavender Shea Body Butter</a></h3>
-            <p>Deep Shea Rest, whipped thick with raw African shea and a lavender-forward blend underneath. Massage it into damp skin after your shower and let it work on rough heels and winter-dry patches while you sleep. Built as a night ritual, not just a lotion.</p>
+            <p class="card-blurb">Deep Shea Rest, whipped thick with raw African shea and a lavender-forward blend underneath. Massage it into damp skin after your shower and let it work on rough heels and winter-dry patches while you sleep. Built as a night ritual, not just a lotion.</p>
             <div class="card-foot">
               <div class="card-foot-row">
                 <span class="price">$18 &ndash; $23</span>
@@ -512,7 +515,7 @@
           <div class="card-body">
             <span class="card-cat">Body &amp; Skin</span>
             <h3><a class="card-title-link" href="products/hand-scrub.html">Bourbon Vanilla Hand Scrub</a></h3>
-            <p>Pumice, pink salt, and sugar for the grease and grime; coconut and olive oil so your hands don&#39;t pay for it. It lathers, so there is a sudsing surfactant base in the mix too, listed in full on the label. A 2 oz tin built for hands that work for a living.</p>
+            <p class="card-blurb">Pumice, pink salt, and sugar for the grease and grime; coconut and olive oil so your hands don&#39;t pay for it. It lathers, so there is a sudsing surfactant base in the mix too, listed in full on the label. A 2 oz tin built for hands that work for a living.</p>
             <div class="card-foot">
               <div class="card-foot-row">
                 <span class="price">$12 &ndash; $16</span>
@@ -526,7 +529,7 @@
           <div class="card-body">
             <span class="card-cat">Soaks</span>
             <h3><a class="card-title-link" href="products/lavender-soak.html">Lavender Epsom Salt Soak</a></h3>
-            <p>Relaxation with a side of rebellion: lavender, black pepper, cedarwood, and bergamot dissolved into a 10 oz bag of Epsom salt and baking soda. Run the bath, toss in a scoop, take up all the space you want.</p>
+            <p class="card-blurb">Relaxation with a side of rebellion: lavender, black pepper, cedarwood, and bergamot dissolved into a 10 oz bag of Epsom salt and baking soda. Run the bath, toss in a scoop, take up all the space you want.</p>
             <div class="card-foot">
               <div class="card-foot-row">
                 <span class="price">$10 &ndash; $18</span>
@@ -540,7 +543,7 @@
           <div class="card-body">
             <span class="card-cat">Soaks</span>
             <h3><a class="card-title-link" href="products/backroad-soak.html">Backroad Recovery Epsom Salt Soak</a></h3>
-            <p>Peppermint, lavender, black pepper, and ylang ylang for whatever the backroads (or the day) put you through. Stir a scoop into a warm bath, soak 20 to 30 minutes, come out looser than you went in.</p>
+            <p class="card-blurb">Peppermint, lavender, black pepper, and ylang ylang for whatever the backroads (or the day) put you through. Stir a scoop into a warm bath, soak 20 to 30 minutes, come out looser than you went in.</p>
             <div class="card-foot">
               <div class="card-foot-row">
                 <span class="price">$10 &ndash; $18</span>
@@ -554,7 +557,7 @@
           <div class="card-body">
             <span class="card-cat">Potions &amp; Spellwork</span>
             <h3><a class="card-title-link" href="products/protection-keychain.html">Protection Potion Keychain</a></h3>
-            <p>A mini spell jar, wax-sealed and clipped to a sturdy keyring. Pick your blend below. Five inches of everyday witchy armor for your keys, bag, or backpack.</p>
+            <p class="card-blurb">A mini spell jar, wax-sealed and clipped to a sturdy keyring. Pick your blend below. Five inches of everyday witchy armor for your keys, bag, or backpack.</p>
             <div class="card-foot">
               <div class="card-foot-row">
                 <span class="price">$8</span>
@@ -568,7 +571,7 @@
           <div class="card-body">
             <span class="card-cat">Body &amp; Skin</span>
             <h3><a class="card-title-link" href="products/bug-spray.html">Bug Off B*tch Natural Bug Spray</a></h3>
-            <p>Tell the mosquitoes to buzz off, naturally. Citronella, lemongrass, and four other essential oils in a 2 oz amber spray, no DEET, no sticky residue, just Southern summer survival.</p>
+            <p class="card-blurb">Tell the mosquitoes to buzz off, naturally. Citronella, lemongrass, and four other essential oils in a 2 oz amber spray, no DEET, no sticky residue, just Southern summer survival.</p>
             <div class="card-foot">
               <div class="card-foot-row">
                 <span class="price">$12</span>
@@ -582,7 +585,7 @@
           <div class="card-body">
             <span class="card-cat">Body &amp; Skin</span>
             <h3><a class="card-title-link" href="products/sugar-scrub.html">Y&#39;all Means All Sugar Scrub</a></h3>
-            <p>Rainbow layers of sweet exfoliant that slough off the rough, leave skin soft, and look like a Pride parade in a jar. Glitter-and-grit self-care that means exactly what it says: everybody&#39;s welcome.</p>
+            <p class="card-blurb">Rainbow layers of sweet exfoliant that slough off the rough, leave skin soft, and look like a Pride parade in a jar. Glitter-and-grit self-care that means exactly what it says: everybody&#39;s welcome.</p>
             <span class="stock-badge coming-soon">Coming Soon</span>
             <div class="card-foot">
               <div class="card-foot-row">
@@ -597,7 +600,7 @@
           <div class="card-body">
             <span class="card-cat">Body &amp; Skin</span>
             <h3><a class="card-title-link" href="products/whipped-body-butter.html">Y&#39;all Means All Rainbow Whipped Body Butter</a></h3>
-            <p>Whipped light and fluffy in a citrus-peach blend, with rainbow swirls that mean all of it: every color, every one of us. Melts in without the grease and keeps skin soft all day. Everybody&#39;s welcome, moisturized.</p>
+            <p class="card-blurb">Whipped light and fluffy in a citrus-peach blend, with rainbow swirls that mean all of it: every color, every one of us. Melts in without the grease and keeps skin soft all day. Everybody&#39;s welcome, moisturized.</p>
             <span class="stock-badge coming-soon">Coming Soon</span>
             <div class="card-foot">
               <div class="card-foot-row">
@@ -612,7 +615,7 @@
           <div class="card-body">
             <span class="card-cat">Ritual &amp; Home</span>
             <h3><a class="card-title-link" href="products/cleansing-spray.html">Appalachian Rain Clearing Mist</a></h3>
-            <p>White sage, cedar, and sweetgrass in a fine mist: two pumps at the doorway after a hard conversation, a house guest who overstayed, or just a Monday that won&#39;t quit. Inspired by Appalachian folk tradition, no smoke, no residue, no landlord complaints. Amber glass, small-batch blended in Landrum, SC.</p>
+            <p class="card-blurb">White sage, cedar, and sweetgrass in a fine mist: two pumps at the doorway after a hard conversation, a house guest who overstayed, or just a Monday that won&#39;t quit. Inspired by Appalachian folk tradition, no smoke, no residue, no landlord complaints. Amber glass, small-batch blended in Landrum, SC.</p>
             <span class="stock-badge coming-soon">Coming Soon</span>
             <div class="card-foot">
               <div class="card-foot-row">
@@ -627,7 +630,7 @@
           <div class="card-body">
             <span class="card-cat">Ritual &amp; Home</span>
             <h3><a class="card-title-link" href="products/bath-tea.html">Moonlit Meadow Bath Tea</a></h3>
-            <p>Dried lavender, chamomile, rose petals, and oat straw in a reusable muslin bag. Drop it in a warm bath, let it steep five minutes, soak until the day stops mattering. Gentler on your tub than loose herbs, and the bag&#39;s good for two or three rounds before you compost the whole thing.</p>
+            <p class="card-blurb">Dried lavender, chamomile, rose petals, and oat straw in a reusable muslin bag. Drop it in a warm bath, let it steep five minutes, soak until the day stops mattering. Gentler on your tub than loose herbs, and the bag&#39;s good for two or three rounds before you compost the whole thing.</p>
             <span class="stock-badge coming-soon">Coming Soon</span>
             <div class="card-foot">
               <div class="card-foot-row">
@@ -642,7 +645,7 @@
           <div class="card-body">
             <span class="card-cat">Ritual &amp; Home</span>
             <h3><a class="card-title-link" href="products/porch-sweep-spray.html">Porch Sweep Clearing Mist</a></h3>
-            <p>Named for the old Southern habit of sweeping the porch at dusk to clear out the day&#39;s trouble. Lemongrass, palo santo, and black tourmaline-infused water in a 4 oz amber bottle. Mist your space after an argument, a bad day, or just because the vibes are off.</p>
+            <p class="card-blurb">Named for the old Southern habit of sweeping the porch at dusk to clear out the day&#39;s trouble. Lemongrass, palo santo, and black tourmaline-infused water in a 4 oz amber bottle. Mist your space after an argument, a bad day, or just because the vibes are off.</p>
             <span class="stock-badge coming-soon">Coming Soon</span>
             <div class="card-foot">
               <div class="card-foot-row">
@@ -657,7 +660,7 @@
           <div class="card-body">
             <span class="card-cat">Potions &amp; Spellwork</span>
             <h3><a class="card-title-link" href="products/not-today-satan-spell-bottle.html">Not Today, Satan Spell Bottle</a></h3>
-            <p>Protection, banishing, boundaries. A mini intention bottle for protecting your peace, keeping bad vibes away, and telling unwanted energy to kindly f*ck off—&quot;My energy is mine. My boundaries stand strong. Negativity has no place in my space.&quot; Corked, wax-sealed, and packaged with both keyring and necklace cord hardware.</p>
+            <p class="card-blurb">Protection, banishing, boundaries. A mini intention bottle for protecting your peace, keeping bad vibes away, and telling unwanted energy to kindly f*ck off—&quot;My energy is mine. My boundaries stand strong. Negativity has no place in my space.&quot; Corked, wax-sealed, and packaged with both keyring and necklace cord hardware.</p>
             <span class="stock-badge coming-soon">Coming Soon</span>
             <div class="card-foot">
               <div class="card-foot-row">
@@ -672,7 +675,7 @@
           <div class="card-body">
             <span class="card-cat">Potions &amp; Spellwork</span>
             <h3><a class="card-title-link" href="products/hot-unbothered-spell-bottle.html">Hot &amp; Unbothered Spell Bottle</a></h3>
-            <p>Attraction, sensuality, lust. A mini intention bottle for embracing your sensuality and radiating magnetic energy—&quot;I am divine. I am temptation. I am magnetic. I embrace my sensuality, own my pleasure, and attract the passion without chasing it.&quot; Corked, wax-sealed, and packaged with both keyring and necklace cord hardware.</p>
+            <p class="card-blurb">Attraction, sensuality, lust. A mini intention bottle for embracing your sensuality and radiating magnetic energy—&quot;I am divine. I am temptation. I am magnetic. I embrace my sensuality, own my pleasure, and attract the passion without chasing it.&quot; Corked, wax-sealed, and packaged with both keyring and necklace cord hardware.</p>
             <span class="stock-badge coming-soon">Coming Soon</span>
             <div class="card-foot">
               <div class="card-foot-row">
@@ -687,7 +690,7 @@
           <div class="card-body">
             <span class="card-cat">Gift Cards</span>
             <h3><a class="card-title-link" href="products/yallternative-gift-card.html">Digital Gift Card</a></h3>
-            <p>Can&#39;t decide what they&#39;d love? Let them pick. Delivered by email, ready to use on merchandise across the shop (cannot be used to buy another gift card or combined with promo codes).</p>
+            <p class="card-blurb">Can&#39;t decide what they&#39;d love? Let them pick. Delivered by email, ready to use on merchandise across the shop (cannot be used to buy another gift card or combined with promo codes).</p>
             <div class="card-foot">
               <div class="card-foot-row">
                 <span class="price">$10 &ndash; $500</span>
@@ -697,6 +700,9 @@
         </article>
         <!-- SHOP_CATALOG:END -->
       </div>
+      <!-- Under the grid, not over it: at 390px this note was 108px of small
+           print between the search row and the first product. -->
+      <p class="shop-policy-note">Ships from Landrum, SC (US only for now). Opened salves, scrubs, and soaks are final sale for hygiene reasons. Unworn apparel and sealed items can be exchanged. Anything arrive wrong or damaged? <a href="contact.html">Email us</a> and we'll make it right.</p>
       <!-- Phone-only home for #openOrderStatusBtn: on <=767px main.js moves
            the button here, under the grid, so it is not part of the wall
            above the first product; it moves back into .shop-sort when the

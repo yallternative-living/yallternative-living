@@ -1546,6 +1546,90 @@ section {
   }
 }
 
+/* The two PRODUCT grids (shop.html, the home page's featured picks) keep two
+   columns on a phone. One column made the catalogue fifty phone screens: at
+   390x844 the first card started at y=971 and every card after it was a
+   screen of its own (2026-12 shop audit). The compact card that makes two
+   columns workable is under ".card: compact" below. minmax(0, ...) because a
+   card's <select> and its nowrap chips must shrink with the column, never
+   set its width. Gift sets (a long "includes" list and up to three pickers)
+   stay one to a row. */
+@container (max-width: 600px) {
+  #shopGrid,
+  #featuredGrid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 16px 12px;
+  }
+  #shopGrid:has(> .bundle-card) {
+    grid-template-columns: 1fr;
+    gap: 28px;
+  }
+}
+
+/* A featured pick left alone on the last row (seven picks in three columns
+   left the gift card by itself beside two empty cells) takes the whole row
+   as a banner: photo in the first column's width, copy beside it. Written
+   for "last and alone", not for the gift card, so it holds for whichever
+   products the owner features. */
+#featuredGrid > .card[data-id]:last-child:nth-child(3n + 1) {
+  grid-column: 1 / -1;
+  flex-direction: row;
+
+  & .card-media {
+    flex: 0 0 calc((100% - 56px) / 3);
+    aspect-ratio: auto;
+    min-height: 240px;
+  }
+  & .card-body {
+    justify-content: center;
+    min-width: 0;
+  }
+  & .card-foot {
+    margin-top: 0;
+  }
+}
+@container (max-width: 980px) {
+  #featuredGrid > .card[data-id]:last-child:nth-child(3n + 1) {
+    grid-column: auto;
+    flex-direction: column;
+
+    & .card-media {
+      flex: 0 0 auto;
+      aspect-ratio: 4 / 3.4;
+      min-height: 0;
+    }
+    & .card-body {
+      justify-content: flex-start;
+    }
+    & .card-foot {
+      margin-top: auto;
+    }
+  }
+  #featuredGrid > .card[data-id]:last-child:nth-child(2n + 1) {
+    grid-column: 1 / -1;
+    flex-direction: row;
+
+    & .card-media {
+      flex: 0 0 calc((100% - 28px) / 2);
+      aspect-ratio: auto;
+      min-height: 200px;
+    }
+    & .card-body {
+      justify-content: center;
+      min-width: 0;
+    }
+    & .card-foot {
+      margin-top: 0;
+    }
+  }
+}
+@container (max-width: 600px) {
+  #featuredGrid > .card[data-id]:last-child:nth-child(2n + 1) .card-media {
+    flex-basis: calc((100% - 12px) / 2);
+    min-height: 150px;
+  }
+}
+
 .card {
   background: var(--ink-2);
   border: 1px solid var(--hide);
@@ -1612,6 +1696,53 @@ section {
   object-position: 50% 12%;
 }
 
+/* The photo is a link to the product page (cardGalleryHTML in main.js): the
+   same destination as the title under it, so it carries tabindex="-1" and
+   aria-hidden and the title stays the one link a keyboard or screen reader
+   meets. It fills the media box; the heart, the flag and the dots sit above
+   it. */
+.card-media-link {
+  display: block;
+  width: 100%;
+  height: 100%;
+  color: inherit;
+}
+
+/* The one badge a card wears on its photo (cardFlagHTML): Coming Soon, Sold
+   out, a sale label or Bestseller. Opaque fills with fixed colours, like the
+   heart opposite: it sits on a photograph in both themes, and a translucent
+   chip over an image is a contrast nobody can vouch for. Not a control, so
+   it lets the tap through to the photo link. */
+.card-flag {
+  position: absolute;
+  top: 10px;
+  left: 10px;
+  z-index: 2;
+  max-width: calc(100% - 74px);
+  padding: 4px 9px;
+  border-radius: 20px;
+  background: #14100e;
+  color: #fff;
+  font-size: 0.68rem;
+  font-weight: 700;
+  line-height: 1.25;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  pointer-events: none;
+}
+/* Coming Soon and Sold out share the neutral chip; a sale is the wine of
+   the Add to Cart button; Bestseller is the neutral chip in gold type. White
+   on #7d3140 is 8.8:1, #f0c48a on #14100e is 11.7:1. */
+.card-flag-sale {
+  background: #7d3140;
+}
+.card-flag-bestseller {
+  color: #f0c48a;
+}
+
 /* Product photo gallery -- most products now carry a few extra real
    Etsy listing photos alongside the hero shot (see cardGalleryHTML()
    in main.js). Slides stack absolutely and only the active one shows;
@@ -1641,17 +1772,17 @@ section {
     position: absolute;
     left: 0;
     right: 0;
-    bottom: 6px;
+    bottom: 2px;
     display: flex;
     justify-content: center;
-    gap: 2px;
+    gap: 0;
     z-index: 2;
   }
 
   & .card-gallery-dot {
     position: relative;
-    width: 38px;
-    height: 38px; /* WCAG 2.5.8 target-size floor; visible dot stays small */
+    width: 44px;
+    height: 44px; /* the tap target; the visible dot stays 6px */
     display: flex;
     align-items: center;
     justify-content: center;
@@ -1741,6 +1872,15 @@ section {
   font-weight: 700;
 }
 
+/* Category on the left, Compare on the right: the card's first line. */
+.card-topline {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 28px;
+}
+
 /* Real per-product Etsy review data (see products-data.js/apply-etsy-
    snapshot.js) -- only rendered for products that actually have >=1 real
    review, so this never appears next to an empty/fabricated rating. */
@@ -1801,6 +1941,22 @@ section {
   :root:not([data-theme="dark"]):not([data-theme="light"]) .stock-badge.low-stock {
     color: var(--whiskey-dim);
   }
+}
+
+/* On a product card the stock line is small text under the price, not a
+   bar: "ONLY 4 LEFT" as a full-width pill read as a button (2026-12 shop
+   audit). The text keeps the colours above (and their light-theme pins). */
+.card-price-block .stock-badge,
+.card-price-block .stock-badge.low-stock {
+  display: block;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  font-size: 0.74rem;
+  letter-spacing: 0.01em;
+  text-transform: none;
 }
 
 /* Bundle cards reuse .card entirely; these only cover what's actually
@@ -1994,14 +2150,67 @@ section {
   }
 }
 
+/* Price, with the stock line under it when there is one. */
+.card-price-block {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.card-size-stock:empty {
+  display: none;
+}
+.card-price-block .badge-batch-date {
+  color: var(--paper-dim);
+}
+
+/* On a card that cannot be bought this is the row's one action (the inert
+   "Coming Soon" / "Sold Out" button it used to sit under is the flag on the
+   photo now), so it shares the row with the price like Add to Cart does. */
 .card-foot-row .yl-notify-toggle {
-  flex: 1 1 100%;
+  flex: 0 1 auto;
+  min-height: 44px;
   justify-content: center;
   text-align: center;
   background: var(--ink-3);
   color: var(--paper);
   border: 1px solid var(--whiskey);
   padding: 9px 14px;
+}
+
+/* Every action in a card's price row is a 44px target at every width. */
+.card-foot-row > .btn {
+  min-height: 44px;
+}
+
+/* Dispatch promise and loyalty points: one quiet line above the price row
+   instead of two centred rows with their own margins. */
+.card-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+
+  & .dispatch-badge-wrap {
+    min-height: 0;
+    margin: 0;
+    justify-content: flex-start;
+  }
+  & .alt-points-badge {
+    margin-top: 0;
+  }
+}
+
+/* The multi-buy deal, once, as a line of text (cardHTML). */
+.card-foot .volume-pricing-note {
+  margin: 0;
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: var(--whiskey);
+
+  &[hidden] {
+    display: none;
+  }
 }
 .card-foot-row .yl-notify-toggle:hover {
   background: var(--whiskey);
@@ -2015,13 +2224,111 @@ section {
   color: var(--paper);
 }
 
+/* ---------- .card: compact (two columns on a phone) ----------
+   What a 165px-wide card can carry and still be bought from: photo, flag,
+   heart, name, rating, one attribute tag, the option picker, price, stock
+   and one full-width action. The category line, the description, the
+   ingredients accordion, the dispatch and points line and Compare are on the
+   product page, a tap away; display:none also takes the accordion and
+   Compare out of the tab order. Same breakpoint as the two-column grid
+   above, by construction: both are this container query. */
+@container (max-width: 600px) {
+  :is(#shopGrid, #featuredGrid) > .card[data-id] {
+    border-radius: var(--radius);
+
+    & .card-body {
+      padding: 10px 10px 12px;
+      gap: 6px;
+    }
+    & .card-topline,
+    & .card-cat,
+    & .card-compare-btn,
+    & .card-blurb,
+    & .card-ingredients,
+    & .card-meta,
+    & .tag-pill:nth-child(n + 2) {
+      display: none;
+    }
+    & .card-body h3 {
+      font-size: 0.86rem;
+      line-height: 1.3;
+    }
+    /* Straight under the photo here, where the dots' own tap targets end:
+       the title's 44px has to be its real box, not a margin reaching up
+       into theirs. */
+    & .card-title-link {
+      display: flex;
+      align-items: center;
+      min-height: 44px;
+    }
+    & .card-title-link::after {
+      content: none;
+    }
+    & .card-rating {
+      flex-wrap: wrap;
+      margin: 0;
+      font-size: 0.74rem;
+    }
+    & .card-rating-count {
+      font-size: 0.7rem;
+    }
+    & .tag-pills {
+      margin-top: 0;
+    }
+    & .card-foot {
+      padding-top: 8px;
+      gap: 6px;
+    }
+    & .card-foot-row {
+      gap: 8px;
+      padding-top: 0;
+    }
+    & .card-foot-row > .btn {
+      flex: 1 1 100%;
+      min-height: 44px;
+      padding: 10px 8px;
+    }
+    & .price {
+      font-size: 1.05rem;
+    }
+    & .wish-btn {
+      top: 6px;
+      right: 6px;
+    }
+    & .card-flag {
+      top: 8px;
+      left: 8px;
+      max-width: calc(100% - 64px);
+      font-size: 0.62rem;
+      letter-spacing: 0.04em;
+    }
+    /* Three 44px dots are what a 138px photo (a 320px phone) can hold; a
+       fourth photo is on the product page. */
+    & .card-gallery-dot:nth-child(n + 4) {
+      display: none;
+    }
+  }
+}
+
 /* Size/scent/blend picker -- only rendered for products whose real Etsy
    listing actually sells more than one option (see variantSelectHTML()
    in main.js). Same visual language as .shop-sort select, just smaller
    and full-width so it sits naturally above the price/Add to Cart row. */
 .variant-select-wrap {
   display: block;
-  margin-bottom: 8px;
+  margin-bottom: 2px;
+}
+
+/* The chosen option spelled out, for options too long for a closed select
+   (variantSelectHTML): the keychain's blend read "Black Lava & Pink Himalayan
+   Sa" at 375px. */
+.variant-selected-full {
+  display: block;
+  margin-top: 4px;
+  font-size: 0.74rem;
+  line-height: 1.35;
+  color: var(--paper-dim);
+  overflow-wrap: anywhere;
 }
 
 .variant-select-label {
@@ -2045,10 +2352,12 @@ section {
   background-size: 10px 6px;
   border: 1px solid var(--hide);
   color: var(--paper);
+  min-height: 44px;
   padding: 8px 30px 8px 12px;
   border-radius: var(--radius);
   font-family: var(--font-body);
   font-size: 0.8rem;
+  text-overflow: ellipsis;
   cursor: pointer;
 
   &:focus-visible {
@@ -3706,12 +4015,17 @@ section {
 .shop-count {
   font-size: 0.82rem;
   color: var(--paper-dim);
-  margin: 0 0 8px;
+  margin: 0 0 16px;
 }
+/* The empty state's one control (renderCards in main.js). */
+#resetFiltersBtn {
+  min-height: 44px;
+}
+/* Sits under the grid (shop.html), so the space goes above it. */
 .shop-policy-note {
   font-size: 0.82rem;
   color: var(--paper-dim);
-  margin: 0 0 24px;
+  margin: 28px 0 0;
   max-width: 1040px;
   & a {
     color: var(--whiskey);
@@ -3801,7 +4115,7 @@ section {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  min-height: 36px;
+  min-height: 44px;
   padding: 0 12px;
   border: 1px solid var(--whiskey);
   border-radius: 20px;
@@ -3998,10 +4312,17 @@ dialog.shop-filter-sheet[open]::backdrop {
   flex: 0 0 auto;
   & .btn {
     flex: 1 1 0;
+    min-height: 44px;
   }
 }
 body.shop-sheet-open {
   overflow: hidden;
+}
+/* "Apply (5 results)": the CMS word, then what closing the sheet shows
+   (syncSheetApplyCount in main.js). */
+.shop-sheet-apply-count {
+  font-weight: 500;
+  white-space: nowrap;
 }
 
 @media (max-width: 767px) {
@@ -4088,7 +4409,6 @@ body.shop-sheet-open {
 }
 
 .wish-btn {
-  position: absolute;
   top: 10px;
   right: 10px;
   z-index: 2;
@@ -4123,6 +4443,20 @@ body.shop-sheet-open {
       fill: currentColor;
     }
   }
+}
+/* On a product card the heart is pinned to the photo's top-right corner. The
+   rule above declared `position: absolute` and then `position: relative`
+   four lines later, and the second one won: every card's heart sat in normal
+   flow UNDER the photo, inside .card-media's overflow:hidden box, where it
+   was neither visible nor tappable from September to December 2026, and
+   tabbing to it scrolled the photo out of its own frame. (Relative is still
+   what the product page's in-flow heart, .wish-btn.pdp-wish-btn, gets.)
+   A full 44px circle here, not 38px plus an invisible margin: it is the
+   only control on a photo that is itself a link. */
+.card-media > .wish-btn {
+  position: absolute;
+  width: 44px;
+  height: 44px;
 }
 
 .wish-toggle {
@@ -5560,6 +5894,66 @@ hr.rule {
   max-width: 1040px;
   margin: 0 0 22px;
   font-size: 1.05rem;
+}
+/* Phones: the intro is two lines until "More" is tapped, the hero and the
+   catalogue section give back their padding, and with the policy note moved
+   under the grid the first row of products is on the first screen (it began
+   at y=971 of an 844px screen; 2026-12 shop audit). The copy is the owner's
+   and all of it stays in the page: clamped, never cut. */
+.shop-lede-more {
+  display: none;
+}
+@media (max-width: 600px) {
+  .shop-page-hero {
+    padding: 24px 0 12px;
+  }
+  .shop-page-hero .breadcrumb {
+    margin-bottom: 10px;
+  }
+  .shop-page-hero .shop-hero-header {
+    margin-bottom: 10px;
+  }
+  .shop-lede {
+    margin-bottom: 0;
+    font-size: 0.98rem;
+  }
+  .shop-lede:not(.is-expanded) {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+    overflow: hidden;
+  }
+  .shop-lede:focus {
+    outline: none;
+  }
+  .shop-lede-more {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+    padding: 0 12px 0 0;
+    border: 0;
+    background: none;
+    color: var(--whiskey);
+    font-family: var(--font-body);
+    font-size: 0.88rem;
+    font-weight: 600;
+    text-decoration: underline;
+    text-underline-offset: 3px;
+    cursor: pointer;
+
+    &[hidden] {
+      display: none;
+    }
+    &:focus-visible {
+      outline: 2px solid var(--whiskey);
+      outline-offset: 2px;
+      border-radius: 4px;
+    }
+  }
+  #shop-catalog {
+    padding-top: 8px;
+  }
 }
 .shop-cta-actions {
   display: flex;
@@ -10586,9 +10980,24 @@ a.pdp-ritual-item-name:focus-visible {
   outline-offset: 4px;
   border-radius: var(--radius-lg, 16px);
 }
+/* A title is one 18px line; its tap target is 44px (the same invisible
+   ::after the heart, the pills and the nav buttons use), so the card is no
+   taller for it. A block, so the target spans a title that wraps. */
 .card-title-link {
+  display: block;
+  position: relative;
   color: inherit;
   text-decoration: none;
+}
+.card-title-link::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 50%;
+  height: 100%;
+  min-height: 44px;
+  transform: translateY(-50%);
 }
 .card-title-link:hover {
   color: var(--whiskey);
@@ -12032,14 +12441,19 @@ section:has(> .container > #upcomingEvents[hidden]) .countdown-card {
 }
 
 /* ---- Product Comparison Bar & Modal ---- */
+/* Lives on the card's first line, opposite the category (cardHTML in
+   main.js); the ::after below is its 44px tap target. Hidden on a phone's
+   two-column card (see ".card: compact"). */
 .card-compare-btn {
   position: relative;
+  z-index: 1; /* above the title link's tap target, which reaches up to it */
+  flex: 0 0 auto;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: var(--space-1);
-  min-height: 36px;
-  padding: var(--space-1) var(--space-3);
+  min-height: 28px;
+  padding: 2px var(--space-3);
   border-radius: 999px;
   border: 1px solid var(--hide);
   background: var(--ink-3);

@@ -1887,6 +1887,10 @@
      silently download 3-4x the bytes for every featured card the
      moment the homepage loads, even though most visitors never click
      a dot. */
+  /* How wide a card's photo really is: two columns on a phone since the
+     2026-12 shop audit (it was one, at 100vw), two on a tablet, three above. */
+  var CARD_IMAGE_SIZES = "(max-width: 980px) 50vw, 33vw";
+
   /**
    * Generates the multi-image gallery HTML markup for a product card.
    * @param {!Object} p Product data object.
@@ -1903,54 +1907,44 @@
     var firstSlideOpts = opts.eager
       ? { width: 600, height: 510, loading: "eager", fetchpriority: "high" }
       : { width: 600, height: 510 };
+    firstSlideOpts.sizes = CARD_IMAGE_SIZES;
     var extra = Array.isArray(p.images) ? p.images : [];
     var allImages = [p.image].concat(extra);
+    /* The photo is a link to the product's own page (2026-12 shop audit:
+       a tap on the photo opened a lightbox, and the only way to the product
+       was an 18px-tall title). It is the SAME destination as the title link
+       right below it, so it is kept out of the tab order and hidden from
+       assistive tech: one tab stop and one announced link per product, the
+       title, whose text is the product's name. A mouse or a finger gets the
+       whole photo; the lightbox lives on the product page's own gallery. */
+    var linkOpen =
+      '<a class="card-media-link" href="products/' +
+      attrEsc(p.id) +
+      '.html" tabindex="-1" aria-hidden="true">';
     if (allImages.length <= 1) {
-      return pictureHTML(p, firstSlideOpts);
+      return linkOpen + pictureHTML(p, firstSlideOpts) + "</a>";
     }
-    /* The active slide opens the full-size lightbox on click. It used to be a
-       bare <div> with a pointer cursor and nothing else, which made enlarging
-       a product photo mouse-only -- not reachable by Tab, not operable by
-       Enter/Space, invisible to screen readers. That's a WCAG 2.1.1 (Keyboard)
-       failure on the main shopping surface. Exposing it as a real button
-       (role + tabindex + name; key handling lives in the delegated listener
-       further down) makes the gallery operable without a mouse.
-       Only the active slide is in the tab order -- the inactive ones are
-       visually stacked behind it and are reached via the dot buttons, so
-       putting all four in the tab order would just add dead stops. */
-    /* aria-label carries the product name in the middle, so no single
-       English phrase can match every product's version of it -- data-i18n-tpl
-       points translator.js at tpl.enlargePhoto instead (see its file
-       header). */
-    var slideA11y =
-      ' role="button" data-i18n-tpl-aria-label="tpl.enlargePhoto" data-i18n-vars="' +
-      i18nVarsAttr({ product: p.name || "product" }) +
-      '" aria-label="' +
-      attrEsc("Enlarge photo of " + (p.name || "product")) +
-      '"';
     var slides = allImages
       .map(function (imgPath, i) {
         if (i === 0) {
           var o = Object.assign({}, firstSlideOpts, { imagePath: imgPath });
           return (
-            '<div class="card-gallery-slide active" data-idx="0" tabindex="0"' +
-            slideA11y +
-            ">" +
-            pictureHTML(p, o) +
-            "</div>"
+            '<div class="card-gallery-slide active" data-idx="0">' + pictureHTML(p, o) + "</div>"
           );
         }
         return (
           '<div class="card-gallery-slide" data-idx="' +
           i +
-          '" tabindex="-1"' +
-          slideA11y +
-          ' data-image="' +
+          '" data-image="' +
           attrEsc(imgPath) +
           '"></div>'
         );
       })
       .join("");
+    /* One tab stop for the whole strip (roving tabindex: the pressed dot is
+       the one in the tab order, Left/Right move between them -- see the
+       keydown listener by the dot click handler). Four dots per card used to
+       be four stops on every one of 22 cards. */
     var dots = allImages
       .map(function (_, i) {
         return (
@@ -1959,6 +1953,9 @@
           '"' +
           ' data-idx="' +
           i +
+          '"' +
+          ' tabindex="' +
+          (i === 0 ? "0" : "-1") +
           '"' +
           ' data-i18n-tpl-aria-label="tpl.viewPhotoOf" data-i18n-vars="' +
           i18nVarsAttr({ n: i + 1, total: allImages.length, product: p.name }) +
@@ -1982,7 +1979,9 @@
       '" data-product-id="' +
       attrEsc(p.id) +
       '">' +
+      linkOpen +
       slides +
+      "</a>" +
       '<div class="card-gallery-dots">' +
       dots +
       "</div>" +
@@ -2003,7 +2002,14 @@
    * @param {string=} extraClass Optional additional CSS class names for the button.
    * @return {string} HTML markup string for the button or link.
    */
-  function addToCartHTML(p, extraClass) {
+  function addToCartHTML(p, extraClass, opts) {
+    /* opts.notifyOnly (product cards): when the product cannot be bought and
+       restock alerts are on, the alert signup IS the action -- the inert
+       "Coming Soon" / "Sold Out" button above it said what the flag on the
+       photo already says and made the unbuyable cards the tallest in the
+       grid (2026-12 shop audit). With alerts off the inert button stays, so
+       the row is never empty. */
+    var notifyOnly = !!(opts && opts.notifyOnly);
     if (p.id === "yallternative-gift-card") {
       return (
         /* btn-outline, not btn-secondary: there is no .btn-secondary rule in
@@ -2087,6 +2093,7 @@
           attrEsc(p.id) +
           '" aria-expanded="false">Notify Me When in Stock</button>'
         : "";
+      if (notifyOnly && notifyBtn) return notifyBtn;
       return (
         '<button type="button" class="btn btn-outline btn-sm' +
         (extraClass ? " " + extraClass : "") +
@@ -2111,6 +2118,7 @@
           attrEsc(p.id) +
           '" aria-expanded="false">Notify Me When in Stock</button>'
         : "";
+      if (notifyOnly && notifyBtn) return notifyBtn;
       return (
         '<button type="button" class="btn btn-outline btn-sm' +
         (extraClass ? " " + extraClass : "") +
@@ -2264,55 +2272,65 @@
   }
 
   var LOW_STOCK_THRESHOLD = 5;
-  function stockBadgeHTML(p) {
-    // Sale badge: build-site-data.js bakes `sale: {label}` onto every product
-    // in a discounted category (see its "Process Products" step) -- this is
-    // what finally renders it. Styling already existed (.stock-badge.sale-badge
-    // in styles.css) but was never emitted by any JS until now. Suppressed on
-    // coming-soon and sold-out cards: "on sale" on something you can't buy
-    // reads as a mistake.
-    var volumeRule = getMatchingVolumeRule(p);
-    var volumeBadgeText = "";
-    if (volumeRule) {
-      var rawLabel =
-        volumeRule.label ||
-        volumeRule.minQuantity + "+ for " + formatMoney(volumeRule.unitPrice) + " ea";
-      volumeBadgeText = rawLabel.replace(/\s*each$/i, " ea");
-    }
 
-    var saleBadge =
-      p.sale && p.sale.label
-        ? '<span class="stock-badge sale-badge">' + attrEsc(p.sale.label) + "</span>"
-        : volumeBadgeText
-          ? '<span class="stock-badge sale-badge volume-badge" data-i18n-tpl="tpl.volumeBadge" data-i18n-vars="' +
-            i18nVarsAttr({
-              min: String(volumeRule.minQuantity),
-              price: formatMoney(volumeRule.unitPrice)
-            }) +
-            '">' +
-            attrEsc(volumeBadgeText) +
-            "</span>"
-          : "";
+  /* Nothing of this product can be ordered right now: the count is zero, the
+     CMS switched it off, or every size is sold out. The same three tests
+     addToCartHTML() runs for its inert button, so the flag on the photo and
+     the button under it cannot disagree. */
+  function isSoldOutProduct(p) {
+    if (!p) return false;
+    var options = p.variants && Array.isArray(p.variants.options) ? p.variants.options : [];
+    var everyVariantSoldOut =
+      options.length > 0 &&
+      !options.some(function (o) {
+        return o && !o.soldOut;
+      });
+    return p.stock === 0 || p.inStock === false || everyVariantSoldOut;
+  }
+
+  /* The ONE badge a card wears on its photo, by priority: not for sale yet,
+     sold out, on sale, bestseller. A card used to stack up to three full-width
+     bars in its body (stock, multi-buy, sale) in the same fills as its
+     buttons, and they read as buttons (2026-12 shop audit). The sale label is
+     build-site-data.js's `sale: {label}`; "bestseller" is the product tag of
+     that name in products.json, which the card used to print as a raw
+     lower-case pill. Low stock is not here on purpose: it follows the size the
+     shopper has picked, so it sits by the price (stockBadgeHTML below). */
+  function cardFlagHTML(p) {
+    if (!p) return "";
+    if (p.comingSoon) return '<span class="card-flag card-flag-soon">Coming Soon</span>';
+    if (isSoldOutProduct(p)) return '<span class="card-flag card-flag-sold-out">Sold out</span>';
+    if (p.sale && p.sale.label) {
+      return '<span class="card-flag card-flag-sale">' + attrEsc(p.sale.label) + "</span>";
+    }
+    if (Array.isArray(p.tags) && p.tags.indexOf("bestseller") !== -1) {
+      return '<span class="card-flag card-flag-bestseller">Bestseller</span>';
+    }
+    return "";
+  }
+
+  /* The stock line beside a card's price: "Only N left" when a tracked count
+     is low, and a coming-soon product's batch date when it has one. Small
+     inline text, not a bar. Sold out and coming soon themselves are the photo
+     flag's job (cardFlagHTML). */
+  function stockBadgeHTML(p) {
     if (p.comingSoon) {
-      var batchBadge =
-        p.estimatedBatchDate && typeof p.estimatedBatchDate === "string"
-          ? ' <span class="stock-badge badge-batch-date">Batch: ' +
+      return p.estimatedBatchDate && typeof p.estimatedBatchDate === "string"
+        ? '<span class="stock-badge badge-batch-date">Batch: ' +
             attrEsc(p.estimatedBatchDate) +
             "</span>"
-          : "";
-      return '<span class="stock-badge low-stock">Coming Soon</span>' + batchBadge;
+        : "";
     }
-    if (typeof p.stock !== "number") return saleBadge;
-    if (p.stock === 0) return '<span class="stock-badge sold-out">Sold out</span>';
+    if (typeof p.stock !== "number" || isSoldOutProduct(p)) return "";
     /* Sizes counted separately: "Only N left" is the preselected size's
        count, not the sum across sizes (the tank top's card said "Only 4
        left" for an L with 1). The wrapper is always there so
        syncVariantSelection can redraw it when another size is picked. */
     if (p.stockByOption === true) {
-      return saleBadge + '<span class="card-size-stock">' + sizeStockBadgeHTML(p, null) + "</span>";
+      return '<span class="card-size-stock">' + sizeStockBadgeHTML(p, null) + "</span>";
     }
-    if (p.stock <= LOW_STOCK_THRESHOLD) return saleBadge + lowStockBadgeHTML(p.stock);
-    return saleBadge;
+    if (p.stock <= LOW_STOCK_THRESHOLD) return lowStockBadgeHTML(p.stock);
+    return "";
   }
 
   /* What one size has left where sizes are counted separately (`label`, or
@@ -2720,6 +2738,49 @@
     return html + "</span>";
   }
 
+  /* ---------- What a product CARD shows as its price ----------
+     A card with an option picker shows the price of the option it has
+     selected, from first paint: the frankincense card opened on "2 oz" with
+     "From $14" beside a button that added $20 (2026-12 shop audit). "From"
+     is for cards with nothing to pick on them: the gift card, and a product
+     that cannot be bought yet, whose card carries no picker. */
+  function cardHasPicker(p) {
+    if (!p || p.id === "yallternative-gift-card") return false;
+    if (p.comingSoon || isSoldOutProduct(p)) return false;
+    return !!(p.variants && Array.isArray(p.variants.options) && p.variants.options.length);
+  }
+
+  /* The option a card's picker opens on: the first one that is not sold out
+     (the same one variantSelectHTML marks `selected` and addToCartHTML puts
+     in data-item-custom1-value). */
+  function cardDefaultOption(p) {
+    if (!cardHasPicker(p)) return null;
+    for (var i = 0; i < p.variants.options.length; i++) {
+      var o = p.variants.options[i];
+      if (o && !o.soldOut) return o;
+    }
+    return null;
+  }
+
+  /* The number a card prints, which is also the number the shop sorts on. */
+  function cardDisplayPrice(p) {
+    var opt = cardDefaultOption(p);
+    if (opt) return p.price + (Number(opt.priceDelta) || 0);
+    var from = pricePrefixFrom(p);
+    return from === null ? p.price : from;
+  }
+
+  function cardPriceHTML(p) {
+    var opt = cardDefaultOption(p);
+    if (!opt) return priceHTML(p);
+    var delta = Number(opt.priceDelta) || 0;
+    var html = '<span class="price">' + formatMoney(p.price + delta);
+    if (!delta && p.sale && typeof p.originalPrice === "number" && p.originalPrice > p.price) {
+      html += ' <s class="original-price">' + formatMoney(p.originalPrice) + "</s>";
+    }
+    return html + "</span>";
+  }
+
   /* ---------- Size/scent/blend picker (only for products that have one) ----------
      The <option> value doubles as the exact label the button's
      data-item-custom1-value must match (see addToCartHTML() and cart.js's
@@ -2736,19 +2797,33 @@
        but being explicit keeps that guaranteed when the first option in the
        list is the sold-out one. */
     var firstAvailableSelected = false;
+    var selectedLabel = "";
+    var longestLabel = 0;
+    /* The option's own PRICE in its label ("2 oz · $20"), as the product
+       page's size pills have it -- never the delta: "1oz (-$6.00)" read as a
+       mystery discount. Only where the options differ in price; four tee
+       sizes at one price say it once, under the picker. */
+    var pricesDiffer = p.variants.options.some(function (o) {
+      return o && Number(o.priceDelta);
+    });
     var options = p.variants.options
       .map(function (o) {
         var delta = o.priceDelta || 0;
-        /* No price in the label: the card's price updates on change, and
-           "1oz (-$6.00)" read as a mystery discount. */
         var priceSuffix = "";
         var stateAttrs = "";
+        longestLabel = Math.max(longestLabel, String(o.label || "").length);
         if (o.soldOut) {
           stateAttrs = ' disabled aria-disabled="true"';
           priceSuffix = " — sold out";
-        } else if (!firstAvailableSelected) {
-          firstAvailableSelected = true;
-          stateAttrs = " selected";
+        } else {
+          if (pricesDiffer && typeof p.price === "number") {
+            priceSuffix = " \u00b7 " + formatMoney(p.price + (Number(delta) || 0));
+          }
+          if (!firstAvailableSelected) {
+            firstAvailableSelected = true;
+            selectedLabel = String(o.label || "");
+            stateAttrs = " selected";
+          }
         }
         return (
           '<option value="' +
@@ -2795,9 +2870,20 @@
       '">' +
       options +
       "</select>" +
+      /* A closed <select> shows one line and clips the rest: the keychain's
+         "Black Lava & Pink Himalayan Salt (Protection + Self Love)" read
+         "Black Lava & Pink Himalayan Sa" on a phone. Options that long get
+         the chosen one spelled out under the control (syncVariantSelection
+         keeps it current). aria-hidden: the select already announces it. */
+      (longestLabel > VARIANT_LABEL_MIRROR_CHARS
+        ? '<span class="variant-selected-full" aria-hidden="true">' +
+          attrEsc(selectedLabel) +
+          "</span>"
+        : "") +
       "</label>"
     );
   }
+  var VARIANT_LABEL_MIRROR_CHARS = 20;
 
   /* ---------- Global Product Map Index (O(1) lookups) ---------- */
   var productMapCache = null;
@@ -3140,7 +3226,13 @@
     var idx = parseInt(slide.getAttribute("data-idx"), 10);
     var total = parseInt(gallery.getAttribute("data-count"), 10);
     var alt = idx > 0 && total > 1 ? p.name + ", photo " + (idx + 1) + " of " + total : p.name;
-    slide.innerHTML = pictureHTML(p, { width: 600, height: 510, imagePath: imgPath, alt: alt });
+    slide.innerHTML = pictureHTML(p, {
+      width: 600,
+      height: 510,
+      imagePath: imgPath,
+      alt: alt,
+      sizes: CARD_IMAGE_SIZES
+    });
     slide.removeAttribute("data-image");
   }
 
@@ -3451,50 +3543,25 @@
      re-sorted), or added by any future page -- no per-card listener
      bookkeeping needed. */
   document.addEventListener("click", function (e) {
+    /* Dots only. A click on the photo itself is a real link to the product
+       page now (.card-media-link, see cardGalleryHTML); the lightbox it used
+       to open belongs to the product page's gallery. */
     var dot = e.target.closest(".card-gallery-dot");
-    if (!dot) {
-      if (e.target.closest(".wish-btn, .card-compare-btn")) return;
-      var slide = e.target.closest(".card-gallery-slide");
-      if (slide) {
-        var card = slide.closest(".card");
-        if (card) {
-          var prodId = card.getAttribute("data-id");
-          if (prodId === "yallternative-gift-card") {
-            return;
-          }
-          var item = getProductMap().get(prodId);
-          if (item && item.images && item.images.length) {
-            /* p.images holds only the ALT photos -- the primary p.image is
-               not in it (see cardGalleryHTML, which renders
-               [p.image].concat(p.images)). Passing item.images alone left
-               the primary photo out of the lightbox entirely, so clicking
-               the default slide "enlarged" the first alt photo instead. */
-            var allPhotos = [item.image].concat(item.images).filter(Boolean);
-            var activeImg = slide.querySelector("img");
-            var src = activeImg ? activeImg.getAttribute("src") : allPhotos[0];
-            window.openLightbox(allPhotos, src, prodId);
-          }
-        }
-      }
-      return;
-    }
+    if (!dot) return;
     var gallery = dot.closest(".card-gallery");
     if (!gallery) return;
     var idx = dot.getAttribute("data-idx");
     var targetSlide = gallery.querySelector('.card-gallery-slide[data-idx="' + idx + '"]');
     hydrateGallerySlide(gallery, targetSlide);
     gallery.querySelectorAll(".card-gallery-slide").forEach(function (slide) {
-      var isActive = slide.getAttribute("data-idx") === idx;
-      slide.classList.toggle("active", isActive);
-      /* Keep exactly one slide per gallery in the tab order -- the visible
-         one. The others sit stacked behind it, so a tab stop on them would
-         focus something nobody can see. */
-      slide.setAttribute("tabindex", isActive ? "0" : "-1");
+      slide.classList.toggle("active", slide.getAttribute("data-idx") === idx);
     });
     gallery.querySelectorAll(".card-gallery-dot").forEach(function (d) {
       var active = d === dot;
       d.classList.toggle("active", active);
       d.setAttribute("aria-pressed", active ? "true" : "false");
+      /* Roving tabindex: the pressed dot is the strip's one tab stop. */
+      d.setAttribute("tabindex", active ? "0" : "-1");
     });
   });
 
@@ -4177,17 +4244,27 @@
   }
   initRestockAlertModal();
 
-  /* Keyboard activation for the gallery slides exposed as role="button"
-     above. Native buttons fire click on Enter and Space for free; an element
-     with role="button" has to do it by hand, and Space additionally needs its
-     default page-scroll suppressed. Delegated to match the click handler, so
-     it covers cards rendered now or re-rendered after a filter/sort. */
+  /* Left/Right on a gallery dot moves to its neighbour and shows that photo.
+     The strip is one tab stop (roving tabindex, see cardGalleryHTML), so the
+     arrows are how a keyboard reaches the other photos. Dots a narrow card
+     hides (styles.css shows three on a phone) are skipped. Delegated to match
+     the click handler, so it covers cards re-rendered after a filter/sort. */
   document.addEventListener("keydown", function (e) {
-    if (e.key !== "Enter" && e.key !== " " && e.key !== "Spacebar") return;
-    var slide = e.target.closest && e.target.closest(".card-gallery-slide");
-    if (!slide) return;
+    if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
+    var dot = e.target && e.target.closest ? e.target.closest(".card-gallery-dot") : null;
+    if (!dot || !dot.parentNode) return;
+    var dots = Array.prototype.filter.call(
+      dot.parentNode.querySelectorAll(".card-gallery-dot"),
+      function (d) {
+        return d === dot || d.offsetParent !== null;
+      }
+    );
+    var at = dots.indexOf(dot);
+    if (at === -1 || dots.length < 2) return;
+    var next = dots[(at + (e.key === "ArrowRight" ? 1 : dots.length - 1)) % dots.length];
     e.preventDefault();
-    slide.click();
+    next.click();
+    next.focus();
   });
 
   /* Pre-hydrate on hover/keyboard-focus (before the click/Enter actually
@@ -4295,6 +4372,8 @@
     if (addBtn) {
       addBtn.setAttribute("data-item-custom1-value", opt.value);
     }
+    var fullLabel = card.querySelector(".variant-selected-full");
+    if (fullLabel) fullLabel.textContent = opt.value;
     /* Sizes counted separately: the badge and the cap follow the size. */
     var sizedProduct = card.getAttribute("data-id")
       ? getProductMap().get(card.getAttribute("data-id"))
@@ -4309,14 +4388,12 @@
       if (sizeBadge) sizeBadge.innerHTML = sizeStockBadgeHTML(sizedProduct, opt.value);
     }
 
-    /* The multi-buy badge is per-variant: the cart only counts a 2oz salve
-       toward the 2oz tier, so leaving "2+ for $14.99 ea" on screen after the
-       shopper picks 1oz promises a price the cart will not give them. */
+    /* The multi-buy note is per-variant: the cart only counts a 2oz salve
+       toward the 2oz tier, so leaving "2+ for $14.99 each" on screen after
+       the shopper picks 1oz promises a price the cart will not give them. */
     var cardId = card.getAttribute("data-id");
     var volumeProduct = cardId ? getProductMap().get(cardId) : null;
     var stillQualifies = volumeProduct ? !!getMatchingVolumeRule(volumeProduct, opt.value) : false;
-    var volumeBadge = card.querySelector(".volume-badge");
-    if (volumeBadge) volumeBadge.hidden = !stillQualifies;
     var volumeNote = card.querySelector(".volume-pricing-note");
     if (volumeNote) volumeNote.hidden = !stillQualifies;
 
@@ -4438,8 +4515,12 @@
       '<svg class="yl-icon" viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>Instant delivery'
   };
   function tagPillsHTML(p) {
-    var tags = p.tags;
-    if (!tags || !tags.length) return "";
+    /* "bestseller" is worn as the flag on the photo (cardFlagHTML); as a pill
+       it printed the raw tag, lower-case, among the attribute pills. */
+    var tags = (p.tags || []).filter(function (t) {
+      return t !== "bestseller";
+    });
+    if (!tags.length) return "";
     return (
       '<div class="tag-pills">' +
       tags
@@ -4751,10 +4832,7 @@
     var arr = list.slice();
     // Sort on the price the card shows: a "From $14" card sorted as its $20
     // base used to land after a $19 one (2026-12 audit).
-    var shown = function (p) {
-      var from = pricePrefixFrom(p);
-      return from === null ? p.price : from;
-    };
+    var shown = cardDisplayPrice;
     if (mode === "price-asc")
       arr.sort(function (a, b) {
         return shown(a) - shown(b);
@@ -4767,7 +4845,17 @@
       arr.sort(function (a, b) {
         return a.name.localeCompare(b.name);
       });
-    return arr;
+    /* Whatever the order, what can be bought comes before what cannot be
+       bought yet: "Price: Low to High" put two Coming Soon placeholders at
+       positions 3 and 4 of 22 (2026-12 shop audit). A stable partition, so
+       each half keeps the order the sort above gave it -- and the catalogue's
+       own order under "featured". */
+    var buyable = [];
+    var later = [];
+    arr.forEach(function (p) {
+      (p && p.comingSoon ? later : buyable).push(p);
+    });
+    return buyable.concat(later);
   }
 
   function pickFeatured(products) {
@@ -5359,15 +5447,19 @@
   function cardHTML(p, opts) {
     opts = opts || {};
     var loyalty = getLoyaltyConfig();
+    var shownPrice = cardDisplayPrice(p);
+    var defaultOpt = cardDefaultOption(p);
+    var unavailable = !!p.comingSoon || isSoldOutProduct(p);
     var pointsBadgeHTML = loyalty.enabled
-      ? '<div style="text-align: center; margin-bottom: 8px;"><span class="alt-points-badge">' +
+      ? '<span class="alt-points-badge">' +
         attrEsc(loyalty.emoji) +
         ' Earn <span class="pts-val">' +
-        Math.floor(p.price * loyalty.rate) +
+        Math.floor(shownPrice * loyalty.rate) +
         "</span> " +
         attrEsc(loyalty.name) +
-        "</span></div>"
+        "</span>"
       : "";
+    var dispatchHTML = getDispatchBadgeHTML(p);
     var catLabel =
       {
         apparel: "Apparel",
@@ -5379,14 +5471,68 @@
         "gift-cards": "Gift Cards"
       }[p.category] || p.category;
     var wished = isWished(p.id);
+    /* Compare sits on the category line, in the card's body. It used to be
+       emitted inside .card-media with no slot there at all, so it landed
+       below the photo's overflow:hidden box: on every card, invisible and
+       untappable, and tabbing to it scrolled the photo out of its own frame
+       (2026-12 shop audit). styles.css hides it on a phone's two-column
+       card, where three products side by side do not fit a screen anyway. */
+    var compareHTML = "";
+    if (p.id !== "yallternative-gift-card") {
+      var comparing = isInCompare(p.id);
+      compareHTML =
+        '<button class="card-compare-btn' +
+        (comparing ? " is-comparing" : "") +
+        '" type="button" data-id="' +
+        attrEsc(p.id) +
+        '" data-compare-id="' +
+        attrEsc(p.id) +
+        '" aria-pressed="' +
+        (comparing ? "true" : "false") +
+        '" aria-label="' +
+        (comparing
+          ? "Remove " + attrEsc(p.name) + " from comparison"
+          : "Compare " + attrEsc(p.name)) +
+        '">' +
+        '<svg class="yl-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg>' +
+        "<span>" +
+        (comparing ? "Comparing" : "Compare") +
+        "</span></button>";
+    }
+    /* The multi-buy deal, said once (it used to be a full-width bar in the
+       Add to Cart fill AND this sentence). Asked of the option the picker
+       opens on, so it is true of the price printed beside it. */
+    var vRule = unavailable
+      ? null
+      : getMatchingVolumeRule(p, defaultOpt ? defaultOpt.label : undefined);
+    var volumeNoteHTML = "";
+    if (vRule) {
+      var promoFormatted =
+        vRule.label || vRule.minQuantity + "+ for " + formatMoney(vRule.unitPrice) + " each";
+      volumeNoteHTML =
+        '<p class="volume-pricing-note" data-i18n-tpl="tpl.volumeNote" data-i18n-vars="' +
+        i18nVarsAttr({
+          base: formatMoney(shownPrice),
+          min: String(vRule.minQuantity),
+          price: formatMoney(vRule.unitPrice)
+        }) +
+        '">' +
+        formatMoney(shownPrice) +
+        " each · " +
+        attrEsc(promoFormatted) +
+        " (Mix &amp; Match)</p>";
+    }
     return (
-      '<article class="card reveal" data-id="' +
+      '<article class="card reveal' +
+      (unavailable ? " card-unavailable" : "") +
+      '" data-id="' +
       attrEsc(p.id) +
       '" data-category="' +
       attrEsc(p.category) +
       '">' +
       '<div class="card-media">' +
       cardGalleryHTML(p, { eager: !!opts.eager }) +
+      cardFlagHTML(p) +
       /* aria-label carries the product name in the middle, so it needs the
          tpl mechanism (see translator.js's file header); syncWishButtons()
          above keeps these two attributes in sync every time the button
@@ -5408,76 +5554,41 @@
       '">' +
       wishHeartSVG +
       "</button>" +
-      (p.id !== "yallternative-gift-card"
-        ? (function () {
-            var comparing = isInCompare(p.id);
-            return (
-              '<button class="card-compare-btn' +
-              (comparing ? " is-comparing" : "") +
-              '" type="button" data-id="' +
-              attrEsc(p.id) +
-              '" data-compare-id="' +
-              attrEsc(p.id) +
-              '" aria-pressed="' +
-              (comparing ? "true" : "false") +
-              '" aria-label="' +
-              (comparing
-                ? "Remove " + attrEsc(p.name) + " from comparison"
-                : "Compare " + attrEsc(p.name)) +
-              '">' +
-              '<svg class="yl-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg>' +
-              "<span>" +
-              (comparing ? "Comparing" : "Compare") +
-              "</span></button>"
-            );
-          })()
-        : "") +
       "</div>" +
       '<div class="card-body">' +
+      '<div class="card-topline">' +
       '<span class="card-cat">' +
       attrEsc(catLabel) +
       "</span>" +
-      tagPillsHTML(p) +
+      compareHTML +
+      "</div>" +
       /* The name links to the product's own page: every product has a real,
-         indexable page now and the card is how shoppers and crawlers reach it. */
+         indexable page now and the card is how shoppers and crawlers reach
+         it. The photo above links to the same page (cardGalleryHTML); this
+         is the one of the two a keyboard and a screen reader meet. */
       '<h3><a class="card-title-link" href="products/' +
       attrEsc(p.id) +
       '.html">' +
       attrEsc(p.name) +
       "</a></h3>" +
       ratingHTML(p) +
-      "<p>" +
+      '<p class="card-blurb">' +
       attrEsc(p.blurb) +
       "</p>" +
+      tagPillsHTML(p) +
       ingredientsHTML(p) +
-      stockBadgeHTML(p) +
       '<div class="card-foot">' +
-      variantSelectHTML(p) +
-      (function () {
-        var vRule = getMatchingVolumeRule(p);
-        if (!vRule) return "";
-        var baseFormatted = formatMoney(p.price) + " each";
-        var promoFormatted =
-          vRule.label || vRule.minQuantity + "+ for " + formatMoney(vRule.unitPrice) + " each";
-        return (
-          '<p class="volume-pricing-note" style="font-size: 0.75rem; color: var(--whiskey); margin: 0 0 6px 0; text-align: center; font-weight: 600;" data-i18n-tpl="tpl.volumeNote" data-i18n-vars="' +
-          i18nVarsAttr({
-            base: formatMoney(p.price),
-            min: String(vRule.minQuantity),
-            price: formatMoney(vRule.unitPrice)
-          }) +
-          '">' +
-          baseFormatted +
-          " · " +
-          attrEsc(promoFormatted) +
-          " (Mix &amp; Match)</p>"
-        );
-      })() +
-      getDispatchBadgeHTML(p) +
-      pointsBadgeHTML +
+      (cardHasPicker(p) ? variantSelectHTML(p) : "") +
+      volumeNoteHTML +
+      (dispatchHTML || pointsBadgeHTML
+        ? '<div class="card-meta">' + dispatchHTML + pointsBadgeHTML + "</div>"
+        : "") +
       '<div class="card-foot-row">' +
-      priceHTML(p) +
-      addToCartHTML(p) +
+      '<div class="card-price-block">' +
+      cardPriceHTML(p) +
+      stockBadgeHTML(p) +
+      "</div>" +
+      addToCartHTML(p, "", { notifyOnly: true }) +
       "</div>" +
       "</div>" +
       "</div>" +
@@ -8436,7 +8547,7 @@
 
         scentSelect.addEventListener("change", function () {
           state.scent = scentSelect.value;
-          render();
+          renderFromUser();
         });
       }
     }
@@ -9216,6 +9327,7 @@
 
         grid.innerHTML = bundlesHTML(filteredBundles, pMap);
         wireReveal(grid);
+        state.lastResultCount = filteredBundles.length;
 
         if (bundlesSection) bundlesSection.style.display = "none";
 
@@ -9356,6 +9468,90 @@
         eyebrowProductCount.textContent = activeHandmade;
       }
       renderActiveFilters();
+      syncSheetApplyCount();
+    }
+
+    /* ---------- Re-anchor after a filter the SHOPPER applied ----------
+       The phone's search / Filter / Sort row is sticky, so it can be used
+       from anywhere in the grid. Typing "deodorant" at scrollY 9000 left the
+       count reading "Showing 1 of 22 goods" with the one result 8,000px above
+       the screen and the reviews section on it (2026-12 shop audit). After a
+       render the shopper asked for, when the top of the grid is above the
+       sticky stack, jump (instantly: a smooth scroll across 8,000px is its
+       own bug, and reduced-motion shoppers must not get one) so the result
+       count sits just under that stack.
+       NOT called for the first render, for a hashchange (applyHashFilter
+       scrolls on its own) or on a Back / bfcache restore, none of which come
+       through these handlers: the browser's own scroll restoration there is
+       exact and must stay that way. And a no-op whenever the grid's top is
+       already on screen, which is every desktop case, where the toolbar is
+       not sticky and sits right above the grid. */
+    function stickyStackBottom() {
+      var bottom = 0;
+      var header = document.querySelector(".site-header");
+      if (header) {
+        var hRect = header.getBoundingClientRect();
+        if (hRect.bottom > 0) bottom = hRect.bottom;
+      }
+      var controls = document.getElementById("shopControls");
+      if (controls && window.getComputedStyle(controls).position === "sticky") {
+        bottom += controls.getBoundingClientRect().height;
+      }
+      return Math.round(bottom);
+    }
+
+    function anchorResults() {
+      if (!grid || typeof grid.getBoundingClientRect !== "function") return;
+      var stack = stickyStackBottom();
+      if (grid.getBoundingClientRect().top >= stack) return;
+      var chips = document.getElementById("shopActiveFilters");
+      var anchor = chips && !chips.hidden && chips.offsetParent !== null ? chips : countEl || grid;
+      var y = window.pageYOffset + anchor.getBoundingClientRect().top - stack - 8;
+      try {
+        window.scrollTo({ top: Math.max(0, y), left: 0, behavior: "instant" });
+      } catch {
+        window.scrollTo(0, Math.max(0, y));
+      }
+    }
+
+    /* While the phone's filter sheet is open the page behind it is not
+       where the shopper is looking, and body.shop-sheet-open un-sticks the
+       header and the toolbar (measured: the sticky stack read 62px instead
+       of 172px and the results landed under the header). The jump waits for
+       the sheet to close, however it is closed. */
+    var anchorWhenSheetCloses = false;
+    function renderFromUser() {
+      render();
+      if (document.body.classList.contains("shop-sheet-open")) {
+        anchorWhenSheetCloses = true;
+        return;
+      }
+      anchorResults();
+    }
+
+    /* The sheet's primary button says what closing it will show: filters
+       apply live, so a bare "Apply" promised a step that does not exist. The
+       CMS word stays (shop.filterUi.applyButton) and the count follows it:
+       "Apply (5 results)". */
+    var sheetApplyCount = document.getElementById("shopSheetApplyCount");
+    function syncSheetApplyCount() {
+      if (!sheetApplyCount) return;
+      var n = Number(state.lastResultCount) || 0;
+      sheetApplyCount.textContent = "(" + n + (n === 1 ? " result)" : " results)");
+      sheetApplyCount.setAttribute(
+        "data-i18n-tpl",
+        n === 1 ? "tpl.sheetResultsOne" : "tpl.sheetResultsOther"
+      );
+      sheetApplyCount.setAttribute("data-i18n-vars", JSON.stringify({ count: String(n) }));
+      /* Fresh English every render: clear the translator's cached original
+         so it re-reads this text before translating (see syncWishButtons). */
+      sheetApplyCount.__ylOriginalText = undefined;
+      if (window.YL_TRANSLATOR && typeof window.YL_TRANSLATOR.translateNode === "function") {
+        window.YL_TRANSLATOR.translateNode(
+          sheetApplyCount,
+          window.YL_TRANSLATOR.getCurrentLanguage()
+        );
+      }
     }
 
     /* ---------- Active-filter chips + phone Filter badge ----------
@@ -9442,7 +9638,7 @@
       } else if (kind === "q") {
         if (searchInput) searchInput.value = "";
         state.query = "";
-        render();
+        renderFromUser();
       }
     }
 
@@ -9467,7 +9663,7 @@
         b.setAttribute("aria-pressed", isActive ? "true" : "false");
       });
       state.filter = btn.getAttribute("data-filter");
-      render();
+      renderFromUser();
     });
 
     if (concernRow) {
@@ -9480,7 +9676,7 @@
           b.setAttribute("aria-pressed", isActive ? "true" : "false");
         });
         state.concern = btn.getAttribute("data-concern");
-        render();
+        renderFromUser();
       });
     }
 
@@ -9556,7 +9752,7 @@
           b.setAttribute("aria-pressed", isActive ? "true" : "false");
         });
       }
-      render();
+      renderFromUser();
     }
 
     if (grid) {
@@ -9576,7 +9772,7 @@
     if (sortSelect) {
       sortSelect.addEventListener("change", function () {
         state.sort = sortSelect.value;
-        render();
+        renderFromUser();
       });
     }
 
@@ -9595,7 +9791,7 @@
         // Fast debounce for UI updates
         debounceTimer = setTimeout(function () {
           state.query = value;
-          render();
+          renderFromUser();
         }, 150);
 
         // Slow debounce for analytics (wait until they finish typing)
@@ -9623,7 +9819,7 @@
       searchInput.addEventListener("search", function () {
         clearTimeout(debounceTimer);
         state.query = searchInput.value;
-        render();
+        renderFromUser();
       });
       /* The FORM, not the input. This used to look up "shopSearch" -- the
          <input> -- and listen for `submit` on it; inputs never receive
@@ -9637,7 +9833,7 @@
           // Enter filters now rather than waiting out the input debounce.
           clearTimeout(debounceTimer);
           state.query = searchInput.value;
-          render();
+          renderFromUser();
           // For WebMCP agents: respond immediately with the filtered state
           if (e.agentInvoked && typeof e.respondWith === "function") {
             e.respondWith(
@@ -9930,6 +10126,10 @@
           if (landing && typeof landing.focus === "function")
             landing.focus({ preventScroll: true });
         }
+        if (anchorWhenSheetCloses) {
+          anchorWhenSheetCloses = false;
+          anchorResults();
+        }
       }
 
       function closeSheet() {
@@ -9989,6 +10189,27 @@
       });
     }
     initShopFilterSheet();
+
+    /* On a phone the hero intro is clamped to two lines (styles.css) so the
+       first products make the first screen; this is the way to the rest of
+       it. One-way: once open it stays open, and focus moves to the text so
+       the button's disappearance does not drop the keyboard on <body>. The
+       full text is in the DOM either way, so a screen reader and a crawler
+       always get all of it. */
+    var ledeMoreBtn = document.getElementById("shopLedeMoreBtn");
+    var ledeEl = document.getElementById("shopLede");
+    if (ledeMoreBtn && ledeEl) {
+      ledeMoreBtn.addEventListener("click", function () {
+        ledeEl.classList.add("is-expanded");
+        ledeMoreBtn.hidden = true;
+        ledeEl.setAttribute("tabindex", "-1");
+        try {
+          ledeEl.focus({ preventScroll: true });
+        } catch {
+          ledeEl.focus();
+        }
+      });
+    }
 
     render();
     /* Armed only now: the first render must not rewrite the URL the shopper
@@ -16679,6 +16900,12 @@
       addToCartHTML: addToCartHTML,
       variantSelectHTML: variantSelectHTML,
       stockBadgeHTML: stockBadgeHTML,
+      cardFlagHTML: cardFlagHTML,
+      cardDisplayPrice: cardDisplayPrice,
+      cardPriceHTML: cardPriceHTML,
+      cardGalleryHTML: cardGalleryHTML,
+      cardHTML: cardHTML,
+      sortProducts: sortProducts,
       lowStockBadgeHTML: lowStockBadgeHTML,
       applyLiveInventory: applyLiveInventory,
       LIVE_INVENTORY_URL: LIVE_INVENTORY_URL,
