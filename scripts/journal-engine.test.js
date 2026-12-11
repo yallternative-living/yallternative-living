@@ -417,6 +417,90 @@ assert(
   "journal.html contains RSS alternate link in <head>"
 );
 
+// ============================================================================
+// 7. journal.html card grid: one template, two runtimes
+// ============================================================================
+// The build writes the card grid into journal.html (so the page is not an
+// empty shell without JavaScript) and main.js carries the same template for
+// the topic filter. If the two ever disagree the list changes shape the
+// moment the filter re-renders it, so they are compared byte for byte here.
+console.log("\n--- 7. journal.html card grid parity (build vs main.js) ---");
+{
+  const manifest = buildSiteDataModule.readImageManifest();
+  assert(Object.keys(manifest).length > 0, "image manifest parses to a non-empty object");
+  const posts = journalData.posts.map(function (p) {
+    const copy = Object.assign({}, p);
+    const cardImage = buildSiteDataModule.journalCardImage(copy, manifest);
+    if (cardImage) copy.cardImage = cardImage;
+    return copy;
+  });
+  assert(posts.length > 0, "there is at least one journal post to compare");
+  posts.forEach(function (post, i) {
+    eq(
+      main.renderJournalCardHtml(post, i),
+      buildSiteDataModule.renderJournalCardHtml(post, i),
+      "card for '" + post.id + "' is identical from main.js and the build"
+    );
+  });
+  /* Hostile text and a post with no image, no tags and no reading time go
+     through both escapers and both fallbacks. */
+  const odd = {
+    id: "odd-post",
+    title: 'A "quoted" <b>title</b> & it\'s `odd`',
+    date: "2026-02-03",
+    excerpt: 'Less < more & "so on"',
+    content: "word ".repeat(450)
+  };
+  eq(
+    main.renderJournalCardHtml(odd, 3),
+    buildSiteDataModule.renderJournalCardHtml(odd, 3),
+    "a post with hostile text and no image renders identically on both sides"
+  );
+  const full = buildSiteDataModule.renderJournalListHtml(posts, true);
+  eq(main.renderJournalListHtml(posts, true), full, "the whole list is identical");
+  eq(
+    main.renderJournalListHtml(posts, false),
+    buildSiteDataModule.renderJournalListHtml(posts, false),
+    "the 'coming soon' notice is identical"
+  );
+  assert(
+    buildSiteDataModule.renderJournalListHtml(posts, false).includes("Journal Coming Soon"),
+    "a switched-off Journal renders the notice, not the posts"
+  );
+
+  const first = buildSiteDataModule.renderJournalCardHtml(posts[0], 0);
+  const second = buildSiteDataModule.renderJournalCardHtml(posts[0], 1);
+  assert(posts[0].cardImage && posts[0].cardImage.avif, "the first post's image has AVIF variants");
+  assert(
+    /<source type="image\/avif" srcset="[^"]*-480\.avif 480w/.test(first),
+    "a card offers the 480px AVIF, not only the original JPEG"
+  );
+  assert(
+    first.includes('fetchpriority="high"') && !first.includes('loading="lazy"'),
+    "the first card's image is eager"
+  );
+  assert(second.includes('loading="lazy"'), "later cards' images are lazy");
+  assert(
+    (first.match(/<a /g) || []).length === 2 &&
+      first.includes('<h3><a class="journal-card-link" href="/journal/' + posts[0].id + '.html">'),
+    "the headline is the card's stretched link"
+  );
+
+  /* The page itself: the static grid is what the build wrote, and it is the
+     list of exactly the published posts. */
+  const between = /<!--YL:journal\.list-->([\s\S]*?)<!--\/YL:journal\.list-->/.exec(journalHtml);
+  assert(!!between, "journal.html carries the YL:journal.list markers");
+  const contentJson = JSON.parse(
+    fs.readFileSync(path.join(__dirname, "../assets/data/content.json"), "utf8")
+  );
+  const published = !!(contentJson.site && contentJson.site.enableJournal);
+  eq(
+    between ? between[1] : null,
+    buildSiteDataModule.renderJournalListHtml(posts, published),
+    "journal.html's static list is the build's list for the current posts (run npm run build-data)"
+  );
+}
+
 console.log("\n==================================================");
 if (failed > 0) {
   console.error(`Journal Engine Tests: ${passed} passed, ${failed} failed.`);

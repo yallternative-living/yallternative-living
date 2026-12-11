@@ -2185,6 +2185,23 @@ function quizParamName(q, idx) {
   return (q && q.name) || "quiz-" + ((q && q.id) || "step" + (idx + 1));
 }
 
+/* The quiz's question screens, written between the YL:quiz.flow markers in
+   shop.html. One question to a screen, and main.js moves on when an answer is
+   tapped, so (rendered audit 2026-12-11):
+
+   - NO answer is pre-checked. The first option of every question used to be,
+     which let a shopper press Next three times and be "matched" on answers
+     they never gave.
+   - Each question's options are a radiogroup named by its heading, and the
+     heading takes focus when its screen appears (tabindex="-1"): that is what
+     reads "Step 2 of 3: ..." to a screen reader.
+   - Every screen ends in one nav row. Back is always there from the second
+     question on; Next / Find My Match ship `hidden` and main.js reveals them
+     once that question has an answer. They are the keyboard path, and the way
+     forward again for someone who came Back.
+   - Every forward button has its own id. The middle ones used to share
+     "quiz-next-btn", so a fourth question added in /admin shipped a duplicate
+     id. */
 function buildQuizFlowHtml(quiz) {
   if (!quiz || !Array.isArray(quiz.questions) || !quiz.questions.length) return "";
   const questions = quiz.questions;
@@ -2192,22 +2209,39 @@ function buildQuizFlowHtml(quiz) {
   let out = "";
   questions.forEach(function (q, qIdx) {
     const stepNum = qIdx + 1;
+    const isLast = qIdx === total - 1;
     const paramName = quizParamName(q, qIdx);
     const rawTitle = (q.title || "").replace(/^Step\s+\d+\s+of\s+\d+:\s*/i, "");
     const cleanTitle = "Step " + stepNum + " of " + total + ": " + rawTitle;
     const stepDisplay = qIdx === 0 ? "" : ' style="display: none;"';
+    const headingId = "quiz-step-" + stepNum + "-heading";
+    const subtitleId = "quiz-step-" + stepNum + "-subtitle";
     out += "            <!-- Step " + stepNum + " -->\n";
     out +=
       '            <div id="quiz-step-' + stepNum + '" class="quiz-step"' + stepDisplay + ">\n";
-    out += '              <h3 class="quiz-step-heading">' + escapeHtml(cleanTitle) + "</h3>\n";
+    out +=
+      '              <h3 class="quiz-step-heading" id="' +
+      headingId +
+      '" tabindex="-1">' +
+      escapeHtml(cleanTitle) +
+      "</h3>\n";
     if (q.subtitle) {
-      out += '              <p class="quiz-step-subtitle">' + escapeHtml(q.subtitle) + "</p>\n";
+      out +=
+        '              <p class="quiz-step-subtitle" id="' +
+        subtitleId +
+        '">' +
+        escapeHtml(q.subtitle) +
+        "</p>\n";
     }
-    out += '              <div class="grid grid-2 gap-sm quiz-options-grid">\n';
+    out +=
+      '              <div class="grid grid-2 gap-sm quiz-options-grid" role="radiogroup" aria-labelledby="' +
+      headingId +
+      '"' +
+      (q.subtitle ? ' aria-describedby="' + subtitleId + '"' : "") +
+      ">\n";
     (q.options || []).forEach(function (opt, optIdx) {
       const val = opt.value || slugify(opt.label) || "opt-" + optIdx;
       const optId = escapeHtml(paramName + "-" + val);
-      const checked = optIdx === 0 ? " checked" : "";
       out += '                <label class="quiz-option-card" for="' + optId + '">\n';
       out +=
         '                  <input type="radio" class="quiz-option-radio" id="' +
@@ -2216,9 +2250,7 @@ function buildQuizFlowHtml(quiz) {
         escapeHtml(paramName) +
         '" value="' +
         escapeHtml(val) +
-        '"' +
-        checked +
-        ">\n";
+        '">\n';
       out += "                  <strong>" + escapeHtml(opt.label || "") + "</strong>\n";
       if (opt.description) {
         out +=
@@ -2227,30 +2259,25 @@ function buildQuizFlowHtml(quiz) {
       out += "                </label>\n";
     });
     out += "              </div>\n";
-    if (qIdx === 0) {
-      out +=
-        '              <button type="button" id="quiz-next-btn-1" class="btn btn-primary quiz-next-step" data-next="2">Next Step &rarr;</button>\n';
-    } else if (qIdx < total - 1) {
-      out += '              <div class="quiz-step-nav">\n';
+    out += '              <div class="quiz-step-nav">\n';
+    if (qIdx > 0) {
       out +=
         '                <button type="button" class="btn btn-outline quiz-prev-step" data-prev="' +
         (stepNum - 1) +
         '">&larr; Back</button>\n';
-      out +=
-        '                <button type="button" id="quiz-next-btn" class="btn btn-primary quiz-next-step" data-next="' +
-        (stepNum + 1) +
-        '">Next Step &rarr;</button>\n';
-      out += "              </div>\n";
-    } else {
-      out += '              <div class="quiz-step-nav">\n';
-      out +=
-        '                <button type="button" class="btn btn-outline quiz-prev-step" data-prev="' +
-        (stepNum - 1) +
-        '">&larr; Back</button>\n';
-      out +=
-        '                <button type="button" id="quiz-submit-btn" class="btn btn-primary">Find My Match &rarr;</button>\n';
-      out += "              </div>\n";
     }
+    if (isLast) {
+      out +=
+        '                <button type="button" id="quiz-submit-btn" class="btn btn-primary quiz-forward" hidden>Find My Match &rarr;</button>\n';
+    } else {
+      out +=
+        '                <button type="button" id="quiz-next-btn-' +
+        stepNum +
+        '" class="btn btn-primary quiz-next-step quiz-forward" data-next="' +
+        (stepNum + 1) +
+        '" hidden>Next Step &rarr;</button>\n';
+    }
+    out += "              </div>\n";
     out += "            </div>\n";
   });
   return out;
@@ -3008,6 +3035,18 @@ function buildSiteData() {
         const mins = Math.max(1, Math.ceil(wordCount / 200));
         post.readTime = mins + " min read";
       }
+    });
+  }
+
+  /* 8b. The card image each post shows on journal.html, resolved against the
+     image manifest here so the static cards (written into journal.html
+     below) and main.js's renderJournalCardHtml() build the same <picture>
+     from the same strings. See journalCardImage(). */
+  const IMAGE_MANIFEST = readImageManifest();
+  if (JOURNAL && Array.isArray(JOURNAL.posts)) {
+    JOURNAL.posts.forEach(function (post) {
+      const cardImage = journalCardImage(post, IMAGE_MANIFEST);
+      if (cardImage) post.cardImage = cardImage;
     });
   }
 
@@ -4458,6 +4497,24 @@ function buildSiteData() {
     return start + "\n" + faqVisibleHtml + "\n        " + end;
   });
 
+  /* The question index under the hero: the same questions, in the same
+     order, linking to the same faq-N ids the search index uses. */
+  const faqIndexRe = /(<!-- FAQ_INDEX:START -->)[\s\S]*?(<!-- FAQ_INDEX:END -->)/;
+  if (!faqIndexRe.test(faqHtml)) {
+    throw new Error(
+      "Could not find the FAQ_INDEX:START/FAQ_INDEX:END markers in faq.html -- aborting so the question index is not silently dropped."
+    );
+  }
+  const faqIndexHtml = renderPageIndexHtml(
+    FAQ.map(function (item, i) {
+      return { id: "faq-" + i, html: escapeHtml(item.question) };
+    }),
+    { collapsible: true, indent: "      " }
+  );
+  faqHtml = faqHtml.replace(faqIndexRe, function (m, start, end) {
+    return start + "\n      " + faqIndexHtml + "\n      " + end;
+  });
+
   writeFile("faq.html", faqHtml);
 
   /* ---------- Event structured data (events.html) ----------
@@ -4938,36 +4995,7 @@ function buildSiteData() {
    in those pages and filled in here from assets/data/content.json.
    If the key is an image, we resolve its AVIF/WebP responsive sources using the
    manifest generated by scripts/optimize-images.js. */
-  let MANIFEST = {};
-  try {
-    const manifestText = fs.readFileSync(path.join(ROOT, "assets/js/image-manifest.js"), "utf8");
-    const startMarker = "window.YL_IMAGES =";
-    const markerIdx = manifestText.indexOf(startMarker);
-    if (markerIdx !== -1) {
-      let jsonText = manifestText.substring(
-        manifestText.indexOf("{", markerIdx),
-        manifestText.lastIndexOf("}") + 1
-      );
-      // image-manifest.js is a JS object literal with UNQUOTED keys
-      // (key:, width:, variants:, ...), which is not valid JSON. The old
-      // JSON.parse here always threw and was swallowed by the catch below,
-      // leaving MANIFEST empty -- so every content.json page-copy image
-      // (homepage hero/feature, About bio/secondary, Contact photo, gift
-      // card bg) was emitted with NO <picture> sources and served the full
-      // raw JPEG. Quote the bare identifier keys first so it parses.
-      jsonText = jsonText.replace(/([{,]\s*)([A-Za-z_][A-Za-z0-9_]*)\s*:/g, '$1"$2":');
-      MANIFEST = JSON.parse(jsonText);
-    }
-  } catch (e) {
-    // Surface a real parse failure instead of silently shipping unoptimized
-    // page-copy images; a genuinely missing manifest still leaves MANIFEST {}.
-    if (fs.existsSync(path.join(ROOT, "assets/js/image-manifest.js"))) {
-      console.warn(
-        "[build] WARNING: could not parse image-manifest.js -- page-copy images will not get responsive sources:",
-        e.message
-      );
-    }
-  }
+  const MANIFEST = IMAGE_MANIFEST;
 
   /* ---------- 4d) shop.html static product grid pre-render ----------
      Ensures Wave-1 crawlers (Googlebot initial HTML fetch, Bing, AI search
@@ -5045,7 +5073,10 @@ function buildSiteData() {
         '.html">' +
         escapeHtml(p.name) +
         "</a></h3>\n" +
-        "            <p>" +
+        /* .card-blurb, like main.js's cardHTML: the phone's two-column card
+           hides the description, and this pre-render is what paints until
+           main.js replaces it, so it has to answer to the same rule. */
+        '            <p class="card-blurb">' +
         escapeHtml(p.blurb || "") +
         "</p>\n" +
         (badge ? "            " + badge + "\n" : "") +
@@ -5278,6 +5309,91 @@ function buildSiteData() {
   injectPageCopy("policies.html", "policies");
   injectPageCopy("orders.html", "orders");
 
+  /* Section ids + the "On this page" index on the four hand-written legal
+     pages (see applyPageIndex). After injectPageCopy, which rewrites the same
+     files. */
+  ["policies.html", "privacy.html", "terms.html", "safety.html"].forEach(function (page) {
+    const before = readText(page, page + " page");
+    const after = applyPageIndex(before, page);
+    if (after !== before) writeFile(page, after);
+  });
+
+  /* policies.html states the free-shipping threshold in its at-a-glance box
+     and again in the Shipping Policy paragraph. Both are filled from
+     products.json's shop.freeShippingThreshold -- the number the cart and the
+     Worker use -- so the page cannot promise a different one. */
+  (function injectPolicyFigures() {
+    const threshold = Number(CATALOG.shop && CATALOG.shop.freeShippingThreshold);
+    if (!(threshold > 0)) {
+      throw new Error(
+        "products.json shop.freeShippingThreshold must be a positive number: policies.html prints it."
+      );
+    }
+    const re =
+      /(<!--YL:shop\.freeShippingThreshold-->)[\s\S]*?(<!--\/YL:shop\.freeShippingThreshold-->)/g;
+    const before = readText("policies.html", "policies.html page");
+    if (!re.test(before)) {
+      throw new Error(
+        "policies.html has no <!--YL:shop.freeShippingThreshold--> marker -- its free-shipping figure would be hand-typed."
+      );
+    }
+    re.lastIndex = 0;
+    const after = before.replace(re, function (m, open, close) {
+      return open + escapeHtml(String(threshold)) + close;
+    });
+    if (after !== before) writeFile("policies.html", after);
+  })();
+
+  /* about.html: the two story photos link to the product they show, and the
+     platform names in the "follow us" line link to the accounts. Both are
+     derived, because the photos and the line are CMS fields: a photo is
+     linked only while it is some product's own main photo and that product
+     has a page, and a platform only while site.social has its URL. */
+  (function linkAboutPage() {
+    const before = readText("about.html", "about.html page");
+    let html = before;
+    const about = pageCopy("about") || {};
+    ["bioImage", "secondaryImage"].forEach(function (key) {
+      const open = new RegExp(
+        "(<!--YL:about\\." + key + "Link-->)[\\s\\S]*?(<!--/YL:about\\." + key + "Link-->)"
+      );
+      const close = new RegExp(
+        "(<!--YL:about\\." + key + "LinkEnd-->)[\\s\\S]*?(<!--/YL:about\\." + key + "LinkEnd-->)"
+      );
+      if (!open.test(html) || !close.test(html)) {
+        throw new Error(
+          "about.html is missing the YL:about." +
+            key +
+            "Link / " +
+            key +
+            "LinkEnd markers around its photo."
+        );
+      }
+      const imgPath = String(about[key] || "").replace(/^\/+/, "");
+      const matches = imgPath
+        ? PRODUCTS.filter(function (p) {
+            return String(p.image || "").replace(/^\/+/, "") === imgPath;
+          })
+        : [];
+      const product =
+        matches.length === 1 && fs.existsSync(path.join(ROOT, "products", matches[0].id + ".html"))
+          ? matches[0]
+          : null;
+      html = html.replace(open, function (m, a, b) {
+        return a + (product ? '<a href="products/' + escapeHtml(product.id) + '.html">' : "") + b;
+      });
+      html = html.replace(close, function (m, a, b) {
+        return a + (product ? "</a>" : "") + b;
+      });
+    });
+    const quoteRe =
+      /(<!--YL:about\.community\.quote-->)([\s\S]*?)(<!--\/YL:about\.community\.quote-->)/;
+    html = html.replace(quoteRe, function (m, a, text, b) {
+      return a + linkSocialMentions(text, SITE_CONFIG.social) + b;
+    });
+    if (html !== before) writeFile("about.html", html);
+  })();
+
   // Inject the Journal title/subheading (content.json's `journal` key)
   function injectJournalCopy() {
     const journal = JOURNAL;
@@ -5352,6 +5468,20 @@ function buildSiteData() {
         return p1 + ldTag + p2;
       });
     }
+
+    /* The card grid itself (see renderJournalListHtml). A missing marker is
+       a build failure, not a skip: without it the page silently goes back to
+       an empty shell that only JavaScript can fill. */
+    const reList = /(<!--YL:journal\.list-->)[\s\S]*?(<!--\/YL:journal\.list-->)/;
+    if (!reList.test(updated)) {
+      throw new Error(
+        "Could not find the YL:journal.list markers inside #journalApp in journal.html -- aborting so the page is not shipped as an empty shell."
+      );
+    }
+    const listHtml = renderJournalListHtml(journal.posts, journalPublished);
+    updated = updated.replace(reList, function (m, p1, p2) {
+      return p1 + listHtml + p2;
+    });
 
     if (updated !== html) {
       writeFile("journal.html", updated);
@@ -6339,7 +6469,8 @@ function buildSiteData() {
        of the accessibility tree, so it's genuinely hidden, not just invisible,
        and the rule lands in <head> so nothing flashes before it applies. */
       const FEATURE_SELECTORS = {
-        enableApothecaryQuiz: "#apothecary-quiz-section",
+        // The section, and the link to it above the product grid.
+        enableApothecaryQuiz: "#apothecary-quiz-section, .shop-quiz-entry",
         enableCountdownTicker: "#yl-countdown-ticker",
         enableOrderStatusLookup: "#order-status-modal, #openOrderStatusBtn",
         // The links TO orders.html (footer, thank-you, order-status). The
@@ -7305,7 +7436,11 @@ function renderUsageAccordionsHtml(product) {
     /* role="group": the aria-label on a bare <div> is prohibited on the
        generic role and was being dropped (audit C, finding M7). */
     '      <div class="pdp-accordions-group" role="group" aria-label="Product usage, care, and safety guidelines">\n' +
-    '        <details class="pdp-accordion">\n' +
+    /* The id is the target of the "Size & fit guide" link beside an apparel
+       page's size pills (renderVariantControlHtml). */
+    '        <details class="pdp-accordion"' +
+    (pdpFitGuideTarget(product) === "pdpFitGuide" ? ' id="pdpFitGuide"' : "") +
+    ">\n" +
     '          <summary class="pdp-accordion-summary"><span>' +
     howToLabel +
     "</span></summary>\n" +
@@ -8087,6 +8222,19 @@ function renderVariantControlHtml(p) {
       );
     })
     .join("\n");
+  /* Apparel only: the fit notes live in a closed accordion (or, when the
+     product carries a sizeChart, in a table) a long scroll below the pills,
+     and nothing beside the pills said so. A plain in-page link: it works
+     with no script, and main.js opens the accordion it lands on. Last in the
+     group, after the radios, so it is never read as part of the group's
+     name. */
+  const fitTarget = pdpFitGuideTarget(p);
+  const fitLink =
+    fitTarget && name === "Size"
+      ? '\n          <a class="pdp-size-guide-link" href="#' +
+        fitTarget +
+        '">Size &amp; fit guide</a>'
+      : "";
   return (
     '        <fieldset class="pdp-variant-group variant-group" data-base-price="' +
     price +
@@ -8095,8 +8243,20 @@ function renderVariantControlHtml(p) {
     escapeHtml(name) +
     '<span class="pdp-variant-current" id="pdpVariantCurrent" aria-hidden="true"></span></legend>\n' +
     items +
+    fitLink +
     "\n        </fieldset>\n"
   );
+}
+
+/** Where an apparel page's "Size & fit guide" link lands: the size chart when
+    the product has one, otherwise the "How to Wear & Fit" accordion. "" when
+    the page has neither (or is not apparel), and then there is no link. */
+function pdpFitGuideTarget(p) {
+  if (!p || p.category !== "apparel") return "";
+  const sc = p.sizeChart;
+  if (sc && Array.isArray(sc.rows) && sc.rows.filter(Boolean).length) return "pdpSizeChart";
+  if (p.usageGuide) return "pdpFitGuide";
+  return "";
 }
 
 function renderPdpPurchaseHtml(p, categoryLabel) {
@@ -8509,7 +8669,9 @@ function renderRelatedProductsHtml(p, products, categoryLabelMap, manifest) {
           width: 600,
           height: 510,
           loading: "lazy",
-          sizes: "(max-width: 600px) 90vw, 25vw"
+          /* Two across on a phone (see .pdp-related .related-grid), two
+             across up to 1024px, four across above that. */
+          sizes: "(max-width: 1024px) 45vw, 25vw"
         }) +
         "</div>\n" +
         '            <div class="card-body">\n' +
@@ -8941,7 +9103,7 @@ function renderPdpSizeChartHtml(product) {
     })
     .join("\n");
   return (
-    '      <section class="pdp-size-chart" aria-labelledby="pdpSizeChartHeading">\n' +
+    '      <section class="pdp-size-chart" id="pdpSizeChart" aria-labelledby="pdpSizeChartHeading">\n' +
     '        <h2 class="pdp-section-title" id="pdpSizeChartHeading">Size &amp; Fit Guide</h2>\n' +
     (sc.fitNote
       ? '        <p class="pdp-size-chart-note muted">' + escapeHtml(sc.fitNote) + "</p>\n"
@@ -9253,12 +9415,21 @@ function renderProductPdpHtml(
     volumeDealHtml +
     stockBadge +
     batchDateHtml +
+    /* The buy box comes straight after the price, and the description after
+       the buy box. The description used to sit between them: 125-201px of
+       prose on a phone that pushed the size pills and Add to Cart a full
+       screen down (Add to Cart was above the fold on 0 of 22 pages at
+       390x844 and cut by it at 1280x800 on the longest one; rendered audit
+       2026-12-11). Real source order, not a CSS `order`, so a screen reader
+       and a keyboard meet the page in the order it is drawn. The dispatch
+       badge is filled in by main.js, so it also sits below the buttons:
+       nothing a script adds can move the control a thumb is heading for. */
+    (product.comingSoon ? "" : renderVariantControlHtml(product)) +
+    renderPdpPurchaseHtml(product, categoryLabel) +
     '        <div class="pdp-dispatch" id="pdpDispatch"></div>\n' +
     '        <p class="pdp-blurb">' +
     pDesc +
     "</p>\n" +
-    (product.comingSoon ? "" : renderVariantControlHtml(product)) +
-    renderPdpPurchaseHtml(product, categoryLabel) +
     renderPdpTrustHtml(product, shop) +
     renderEtsyProofHtml(shop) +
     "      </div>\n" +
@@ -9331,6 +9502,200 @@ function xmlText(value) {
 /* options.includeItems -- false while the Journal is switched off in /admin,
    so unpublished posts are not syndicated from a page that is noindexed and
    unlinked. The channel itself keeps existing so subscribers do not 404. */
+/* ---------- "On this page" index (faq.html and the four legal pages) ----------
+   privacy.html is 23 phone screens of 14 sections and faq.html is 24
+   questions in one list; neither had a way to jump to a section, and only
+   one heading across the legal pages had an id to link to (rendered audit,
+   2026-12-11). The legal pages are hand-written HTML, so the index cannot
+   come from data: it is built from the page's own <h2>s, which also get a
+   stable id here the first time they are seen.
+
+   An id, once written into the page, is never changed (it is somebody's
+   bookmark, and terms.html#gift-cards is linked from the gift-card flow), so
+   renaming a heading keeps its old anchor. A heading marked data-no-index is
+   left out (the at-a-glance box on policies.html). */
+function headingSlug(innerHtml) {
+  return decodeHtmlEntities(String(innerHtml || "").replace(/<[^>]*>/g, ""))
+    .toLowerCase()
+    .replace(/^\s*\d+\.\s*/, "") // "3. Health & Allergy Disclaimer": the number can change
+    .replace(/['\u2019]/g, "")
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "");
+}
+
+/* items: [{ id, html }] where html is already-escaped inline HTML.
+   options.collapsible wraps the list in <details> (closed), for faq.html's
+   24 long questions: open, that list is two phone screens on its own. */
+function renderPageIndexHtml(items, options) {
+  const o = options || {};
+  const indent = o.indent || "        ";
+  const list =
+    indent +
+    (o.collapsible ? "    " : "  ") +
+    "<ul>\n" +
+    items
+      .map(function (item) {
+        return (
+          indent +
+          (o.collapsible ? "      " : "    ") +
+          '<li><a href="#' +
+          escapeHtml(item.id) +
+          '">' +
+          item.html +
+          "</a></li>\n"
+        );
+      })
+      .join("") +
+    indent +
+    (o.collapsible ? "    " : "  ") +
+    "</ul>\n";
+  return (
+    '<nav class="page-index" aria-label="On this page">\n' +
+    (o.collapsible
+      ? indent +
+        "  <details>\n" +
+        indent +
+        '    <summary class="page-index-title">On this page</summary>\n' +
+        list +
+        indent +
+        "  </details>\n"
+      : indent + '  <p class="page-index-title">On this page</p>\n' + list) +
+    indent +
+    "</nav>"
+  );
+}
+
+const PAGE_INDEX_MARKER_RE = /(<!--YL:pageIndex-->)[\s\S]*?(<!--\/YL:pageIndex-->)/;
+
+/* Pure: page HTML in, page HTML out. Every indexable <h2> between <main> and
+   the closing CTA band gets an id if it has none, and the YL:pageIndex marker
+   is filled with links to all of them. Throws rather than skip: a page with
+   no marker, no headings or two headings that slug to the same id would
+   otherwise ship an index that silently points nowhere. */
+function applyPageIndex(html, page) {
+  const mainStart = html.indexOf("<main");
+  if (mainStart === -1) throw new Error(page + ": no <main> to index");
+  const ctaStart = html.indexOf('<section class="cta-band"', mainStart);
+  const mainEnd = html.indexOf("</main>", mainStart);
+  const regionEnd = ctaStart !== -1 ? ctaStart : mainEnd;
+  if (regionEnd === -1) throw new Error(page + ": <main> is never closed");
+  if (!PAGE_INDEX_MARKER_RE.test(html)) {
+    throw new Error(
+      page + ": the <!--YL:pageIndex--> marker is missing, so its section index cannot be written."
+    );
+  }
+  const region = html.slice(mainStart, regionEnd);
+  const taken = {};
+  const idRe = /\sid="([^"]*)"/g;
+  let idMatch;
+  while ((idMatch = idRe.exec(html))) taken[idMatch[1]] = true;
+
+  const items = [];
+  const newRegion = region.replace(
+    /<h2(\s[^>]*)?>([\s\S]*?)<\/h2>/g,
+    function (whole, attrs, inner) {
+      const a = attrs || "";
+      if (/\sdata-no-index\b/.test(a)) return whole;
+      const existing = /\sid="([^"]*)"/.exec(a);
+      let id = existing ? existing[1] : "";
+      if (!id) {
+        id = headingSlug(inner);
+        if (!id) throw new Error(page + ": cannot make an id for heading " + whole);
+        if (taken[id]) {
+          throw new Error(
+            page +
+              ': two elements would share id="' +
+              id +
+              '" -- give the heading ' +
+              whole +
+              " its own id by hand."
+          );
+        }
+        taken[id] = true;
+      }
+      items.push({ id: id, html: inner.trim() });
+      return existing ? whole : '<h2 id="' + id + '"' + a + ">" + inner + "</h2>";
+    }
+  );
+  if (!items.length) throw new Error(page + ": found no <h2> to index");
+  const out = html.slice(0, mainStart) + newRegion + html.slice(regionEnd);
+  return out.replace(PAGE_INDEX_MARKER_RE, function (m, open, close) {
+    return open + renderPageIndexHtml(items, { indent: "        " }) + close;
+  });
+}
+
+/* about.html's "Follow @... on Instagram and TikTok" line is CMS text, so the
+   platform names cannot be links in the source. This links the first mention
+   of each platform that has a URL in content.json's site.social; the copy
+   itself is untouched. `escaped` is already HTML-escaped. */
+const SOCIAL_PLATFORM_NAMES = {
+  instagram: "Instagram",
+  tiktok: "TikTok",
+  facebook: "Facebook",
+  pinterest: "Pinterest",
+  youtube: "YouTube",
+  etsy: "Etsy"
+};
+function linkSocialMentions(escaped, social) {
+  let out = String(escaped || "");
+  Object.keys(SOCIAL_PLATFORM_NAMES).forEach(function (key) {
+    const raw = social && typeof social[key] === "string" ? social[key].trim() : "";
+    const url = raw ? safeUrl(raw) : "";
+    if (!url) return;
+    const name = SOCIAL_PLATFORM_NAMES[key];
+    const re = new RegExp("(^|[^A-Za-z0-9>/])(" + name + ")(?![A-Za-z0-9])");
+    out = out.replace(re, function (m, before, word) {
+      return (
+        before +
+        '<a href="' +
+        escapeHtml(url) +
+        '" target="_blank" rel="noopener noreferrer">' +
+        word +
+        '<span class="sr-only"> (opens in new tab)</span></a>'
+      );
+    });
+  });
+  return out;
+}
+
+/* The responsive image manifest (assets/js/image-manifest.js, written by
+   scripts/optimize-images.js), parsed once. It used to be read halfway down
+   buildSiteData(), after journal-data.js had already been written; the
+   journal cards need it before that, so it is a function now. */
+function readImageManifest() {
+  let MANIFEST = {};
+  try {
+    const manifestText = fs.readFileSync(path.join(ROOT, "assets/js/image-manifest.js"), "utf8");
+    const startMarker = "window.YL_IMAGES =";
+    const markerIdx = manifestText.indexOf(startMarker);
+    if (markerIdx !== -1) {
+      let jsonText = manifestText.substring(
+        manifestText.indexOf("{", markerIdx),
+        manifestText.lastIndexOf("}") + 1
+      );
+      // image-manifest.js is a JS object literal with UNQUOTED keys
+      // (key:, width:, variants:, ...), which is not valid JSON. The old
+      // JSON.parse here always threw and was swallowed by the catch below,
+      // leaving MANIFEST empty -- so every content.json page-copy image
+      // (homepage hero/feature, About bio/secondary, Contact photo, gift
+      // card bg) was emitted with NO <picture> sources and served the full
+      // raw JPEG. Quote the bare identifier keys first so it parses.
+      jsonText = jsonText.replace(/([{,]\s*)([A-Za-z_][A-Za-z0-9_]*)\s*:/g, '$1"$2":');
+      MANIFEST = JSON.parse(jsonText);
+    }
+  } catch (e) {
+    // Surface a real parse failure instead of silently shipping unoptimized
+    // page-copy images; a genuinely missing manifest still leaves MANIFEST {}.
+    if (fs.existsSync(path.join(ROOT, "assets/js/image-manifest.js"))) {
+      console.warn(
+        "[build] WARNING: could not parse image-manifest.js -- page-copy images will not get responsive sources:",
+        e.message
+      );
+    }
+  }
+  return MANIFEST;
+}
+
 /* ---------- Journal post pages: /journal/<slug>.html ----------
    A post used to live only at journal.html#post-<slug>, rendered by main.js
    from journal-data.js -- one URL for a crawler, however many posts were
@@ -9399,6 +9764,150 @@ function journalReadingTime(post) {
     .split(/\s+/)
     .filter(Boolean).length;
   return Math.max(1, Math.ceil(words / 200)) + " min read";
+}
+
+/* ---------- journal.html card grid ----------
+   journal.html used to ship an empty #journalApp that main.js filled in: no
+   posts without JavaScript, a footer that jumped once the cards arrived (CLS
+   0.22-0.36 at 768-1440px, measured 2026-12-11) and the original JPEG for a
+   ~340px slot. The grid is now written into the page at build time, between
+   the YL:journal.list markers, and main.js adopts it instead of re-rendering.
+
+   main.js still owns the topic filter, so it carries the same card template
+   (renderJournalCardHtml / renderJournalListHtml there). The two MUST return
+   the same string for the same post: scripts/journal-engine.test.js compares
+   them for every post, so a change to one without the other fails `npm test`.
+
+   Both read post.cardImage, which the build resolves once from the image
+   manifest (below) and ships in journal-data.js, so neither side needs the
+   41KB manifest on the page. */
+const JOURNAL_CARD_SIZES = "(max-width: 600px) 92vw, (max-width: 980px) 46vw, 400px";
+const JOURNAL_CLOCK_ICON_SVG =
+  '<svg class="journal-clock-icon" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>';
+const JOURNAL_COMING_SOON_HTML =
+  '<div class="section-head reveal">' +
+  "  <h2>Journal Coming Soon</h2>" +
+  "  <p>Savanna is stirring up some stories. Check back soon for herbal folklore, batch updates, and behind-the-scenes thoughts.</p>" +
+  "</div>";
+
+function journalCardImage(post, manifest) {
+  const key = String((post && post.image) || "")
+    .trim()
+    .replace(/^\/+/, "");
+  if (!key) return null;
+  /* An absolute URL (a CMS editor pasting a hosted image) is used as written
+     and has no variants; a media-folder path is made root-absolute. */
+  const external = /^(?:[a-z][a-z0-9+.-]*:)?\/\//i.test(String(post.image).trim());
+  const out = { src: external ? String(post.image).trim() : rootImage(key) };
+  const entry = !external && manifest && manifest[key];
+  if (entry && entry.variants) {
+    const srcset = function (list) {
+      return (list || [])
+        .map(function (v) {
+          return rootImage(v.file) + " " + v.width + "w";
+        })
+        .join(", ");
+    };
+    const avif = srcset(entry.variants.avif);
+    const webp = srcset(entry.variants.webp);
+    if (avif) out.avif = avif;
+    if (webp) out.webp = webp;
+  }
+  return out;
+}
+
+function renderJournalTagButtonsHtml(tags) {
+  if (!Array.isArray(tags) || !tags.length) return "";
+  return (
+    '<div class="journal-tags" role="group" aria-label="Article topics">' +
+    tags
+      .map(function (t) {
+        return (
+          '<button type="button" class="journal-tag journal-tag-pill" data-tag="' +
+          escapeHtml(t) +
+          '">' +
+          escapeHtml(t) +
+          "</button>"
+        );
+      })
+      .join("") +
+    "</div>"
+  );
+}
+
+/* One card. The photo is decorative next to the headline (alt=""), and the
+   headline's link is stretched over the whole card in CSS
+   (.journal-card-link::after), so the photo and the title are one link with
+   one accessible name. Only the first card's image is eager: it is above the
+   fold at every width, the rest are not on a phone. */
+function renderJournalCardHtml(post, index) {
+  const url = "/" + JOURNAL_PAGE_DIR + "/" + encodeURIComponent(post.id) + ".html";
+  const image = post.cardImage;
+  let media = "";
+  if (image && image.src) {
+    const sizesAttr = ' sizes="' + JOURNAL_CARD_SIZES + '"';
+    media =
+      '<div class="card-media"><picture>' +
+      (image.avif
+        ? '<source type="image/avif" srcset="' + escapeHtml(image.avif) + '"' + sizesAttr + ">"
+        : "") +
+      (image.webp
+        ? '<source type="image/webp" srcset="' + escapeHtml(image.webp) + '"' + sizesAttr + ">"
+        : "") +
+      '<img src="' +
+      escapeHtml(image.src) +
+      '" alt="" width="400" height="340"' +
+      (index === 0 ? ' fetchpriority="high"' : ' loading="lazy"') +
+      ' decoding="async">' +
+      "</picture></div>";
+  }
+  return (
+    '<article class="card journal-card reveal">' +
+    media +
+    '<div class="card-body">' +
+    '<div class="journal-card-meta">' +
+    '<span class="card-cat">Published ' +
+    escapeHtml(formatJournalDate(post.date)) +
+    "</span>" +
+    '<span class="journal-reading-time">' +
+    JOURNAL_CLOCK_ICON_SVG +
+    " " +
+    escapeHtml(journalReadingTime(post)) +
+    "</span>" +
+    "</div>" +
+    '<h3><a class="journal-card-link" href="' +
+    escapeHtml(url) +
+    '">' +
+    escapeHtml(post.title) +
+    "</a></h3>" +
+    renderJournalTagButtonsHtml(post.tags) +
+    "<p>" +
+    escapeHtml(post.excerpt) +
+    "</p>" +
+    '<div class="card-foot">' +
+    '<div class="card-foot-row">' +
+    '<a href="' +
+    escapeHtml(url) +
+    '" class="btn btn-outline btn-sm">Read Post →</a>' +
+    "</div>" +
+    "</div>" +
+    "</div>" +
+    "</article>"
+  );
+}
+
+/* The whole list as journal.html shows it with no topic filter. `published`
+   is site.enableJournal; off, or on with nothing written, is the same
+   "coming soon" notice main.js prints. */
+function renderJournalListHtml(posts, published) {
+  const list = (published && Array.isArray(posts) && posts) || [];
+  if (!list.length) return JOURNAL_COMING_SOON_HTML;
+  return (
+    '<h2 class="sr-only">Latest Articles</h2>' +
+    '<div class="grid grid-3 stagger">' +
+    list.map(renderJournalCardHtml).join("") +
+    "</div>"
+  );
 }
 
 function journalWording(journalData) {
@@ -10335,6 +10844,14 @@ if (typeof module !== "undefined" && module.exports) {
     generateJournalBreadcrumbJsonLd: generateJournalBreadcrumbJsonLd,
     renderJournalPostHtml: renderJournalPostHtml,
     renderJournalTagLinksHtml: renderJournalTagLinksHtml,
+    renderJournalCardHtml: renderJournalCardHtml,
+    headingSlug: headingSlug,
+    renderPageIndexHtml: renderPageIndexHtml,
+    applyPageIndex: applyPageIndex,
+    linkSocialMentions: linkSocialMentions,
+    renderJournalListHtml: renderJournalListHtml,
+    journalCardImage: journalCardImage,
+    readImageManifest: readImageManifest,
     renderJournalFeaturedCardHtml: renderJournalFeaturedCardHtml,
     journalPostUrl: journalPostUrl,
     journalPostPath: journalPostPath,

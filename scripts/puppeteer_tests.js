@@ -719,16 +719,28 @@ function createStaticServer(port = 8082) {
         console.log("❌ #open-apothecary-quiz-btn not found inside #apothecary-quiz-section.");
         exitCode = 1;
       }
+      /* One question to a screen, and a click on an answer moves on (there
+         is no Next to press on the way through; scripts/quiz-flow.browser
+         .test.js covers Back, the keyboard path and the result). Each wait
+         is for the NEXT screen, so a quiz that stopped advancing fails here
+         by timing out rather than by clicking a hidden radio. */
+      const preChecked = await page.$$eval(
+        '#apothecary-quiz-modal .quiz-step input[type="radio"]',
+        (radios) => ({ total: radios.length, checked: radios.filter((r) => r.checked).length })
+      );
+      if (preChecked.total === 0 || preChecked.checked !== 0) {
+        console.log(
+          `❌ Apothecary Quiz should open with answers to choose and none pre-checked (found ${preChecked.checked} of ${preChecked.total} checked).`
+        );
+        exitCode = 1;
+      }
       await page.click('#quiz-step-1 input[type="radio"]');
-      await page.click("#quiz-next-btn-1");
-      await new Promise((r) => setTimeout(r, 300));
+      await page.waitForSelector("#quiz-step-2", { visible: true, timeout: 5000 });
 
       await page.click('#quiz-step-2 input[type="radio"]');
-      await page.click("#quiz-next-btn");
-      await new Promise((r) => setTimeout(r, 300));
+      await page.waitForSelector("#quiz-step-3", { visible: true, timeout: 5000 });
 
       await page.click('#quiz-step-3 input[type="radio"]');
-      await page.click("#quiz-submit-btn");
       await page.waitForSelector("#quiz-results-container .quiz-recommended-card", {
         visible: true,
         timeout: 5000

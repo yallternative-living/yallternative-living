@@ -657,10 +657,10 @@
      no "/") is all a phone needs. Only while typing forward: deleting is
      never fought. */
   var birthdayField = document.getElementById("bday_date");
-  if (birthdayField) {
-    var lastLength = birthdayField.value.length;
+  if (birthdayField && typeof birthdayField.addEventListener === "function") {
+    var lastLength = String(birthdayField.value || "").length;
     birthdayField.addEventListener("input", function () {
-      var value = birthdayField.value;
+      var value = String(birthdayField.value || "");
       var grew = value.length > lastLength;
       if (grew && /^[0-9]{1,2}$/.test(value)) {
         if (value.length === 2 && Number(value) >= 1 && Number(value) <= 12) {

@@ -52,6 +52,8 @@ export default [
       "scripts/medical-query-router.browser.test.js",
       "scripts/minified-build.browser.test.js",
       "scripts/per-size-stock.browser.test.js",
+      "scripts/pdp-buy-box.browser.test.js",
+      "scripts/quiz-flow.browser.test.js",
       "scripts/orders-page.browser.test.js",
       "scripts/promo-code-drawer.browser.test.js",
       "scripts/test-challenger-final-r3.browser.test.js",

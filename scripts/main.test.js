@@ -38,7 +38,16 @@ function createMockElement(tagName = "div") {
       if (name === "hidden") _hidden = false;
     },
     hasAttribute: (name) => attrs.has(name),
-    style: {},
+    /* The three CSSStyleDeclaration methods main.js calls for custom
+       properties; plain `el.style.x = y` assignments still work as before. */
+    style: (function () {
+      const custom = new Map();
+      return {
+        setProperty: (name, val) => custom.set(name, String(val)),
+        removeProperty: (name) => custom.delete(name),
+        getPropertyValue: (name) => custom.get(name) || ""
+      };
+    })(),
     classList: {
       _list: new Set(),
       add: function (...names) {
@@ -619,29 +628,71 @@ const onSale = {
   image: "i.jpg",
   category: "salves"
 };
-assert(
-  main.stockBadgeHTML(onSale).includes('class="stock-badge sale-badge"') &&
-    main.stockBadgeHTML(onSale).includes("Healing Sale"),
-  "stockBadgeHTML renders the sale badge with its label"
+/* A card wears ONE badge on its photo (cardFlagHTML), by priority: coming
+   soon, sold out, sale, bestseller. The stock line by the price
+   (stockBadgeHTML) is the only other place availability is said, and it
+   never repeats what the flag says. They used to be up to three stacked
+   bars out of one function (2026-12 shop audit). */
+eq(
+  main.cardFlagHTML(onSale),
+  '<span class="card-flag card-flag-sale">Healing Sale</span>',
+  "cardFlagHTML renders the sale label as the card's flag"
 );
+eq(main.stockBadgeHTML(onSale), "", "stockBadgeHTML no longer repeats the sale label");
 eq(
   main.stockBadgeHTML({ id: "x", price: 20 }),
   "",
-  "stockBadgeHTML renders nothing without a sale or tracked stock"
+  "stockBadgeHTML renders nothing without tracked stock"
 );
-assert(
-  !main.stockBadgeHTML({ ...onSale, comingSoon: true }).includes("sale-badge"),
-  "stockBadgeHTML suppresses the sale badge on coming-soon products"
+eq(
+  main.cardFlagHTML({ id: "x", price: 20 }),
+  "",
+  "cardFlagHTML renders nothing for a plain product"
 );
-assert(
-  !main.stockBadgeHTML({ ...onSale, stock: 0 }).includes("sale-badge"),
-  "stockBadgeHTML suppresses the sale badge on sold-out products"
+eq(
+  main.cardFlagHTML({ ...onSale, comingSoon: true, tags: ["bestseller"] }),
+  '<span class="card-flag card-flag-soon">Coming Soon</span>',
+  "cardFlagHTML: coming soon outranks a sale and a bestseller tag"
 );
-assert(
-  main.stockBadgeHTML({ ...onSale, stock: 3 }).includes("sale-badge") &&
-    main.stockBadgeHTML({ ...onSale, stock: 3 }).includes("Only 3 left"),
-  "stockBadgeHTML shows sale badge alongside a low-stock badge"
+eq(
+  main.cardFlagHTML({ ...onSale, stock: 0, tags: ["bestseller"] }),
+  '<span class="card-flag card-flag-sold-out">Sold out</span>',
+  "cardFlagHTML: sold out outranks a sale and a bestseller tag"
 );
+eq(
+  main.cardFlagHTML({ ...onSale, tags: ["bestseller"] }),
+  '<span class="card-flag card-flag-sale">Healing Sale</span>',
+  "cardFlagHTML: a sale outranks the bestseller tag"
+);
+eq(
+  main.cardFlagHTML({ id: "x", price: 20, tags: ["vegan", "bestseller"] }),
+  '<span class="card-flag card-flag-bestseller">Bestseller</span>',
+  "cardFlagHTML renders the bestseller tag as the flag"
+);
+eq(
+  main.cardFlagHTML({ ...onSale, sale: { label: '<img src=x onerror="1">' } }),
+  '<span class="card-flag card-flag-sale">&lt;img src=x onerror=&quot;1&quot;&gt;</span>',
+  "cardFlagHTML escapes a CMS-authored sale label"
+);
+eq(
+  main.stockBadgeHTML({ ...onSale, stock: 3 }),
+  '<span class="stock-badge low-stock">Only 3 left</span>',
+  "stockBadgeHTML is the low-stock line alone on a product that is on sale"
+);
+eq(
+  main.cardFlagHTML({ ...onSale, stock: 3 }),
+  '<span class="card-flag card-flag-sale">Healing Sale</span>',
+  "...while the flag keeps the sale label: low stock never takes the photo"
+);
+{
+  /* Exactly one flag element per card, whatever is true of the product. */
+  const everything = { ...onSale, comingSoon: true, stock: 0, tags: ["bestseller"] };
+  eq(
+    (main.cardFlagHTML(everything).match(/class="card-flag /g) || []).length,
+    1,
+    "cardFlagHTML never returns more than one flag"
+  );
+}
 
 /* Live stock (GET /api/inventory): the Worker's live count replaces the
    static `stock` of tracked products only, in place, and never invents a
@@ -669,11 +720,21 @@ assert(
   );
   eq(changed, ["tee", "balm"], "applyLiveInventory returns only the ids whose count moved");
   eq(liveProducts[0].stock, 7, "a live count replaces the static one in place");
-  eq(liveProducts[1].stock, 0, "...down to zero, which stockBadgeHTML renders as Sold out");
+  eq(liveProducts[1].stock, 0, "...down to zero, which the card's flag renders as Sold out");
+  eq(
+    main.cardFlagHTML(liveProducts[1]),
+    '<span class="card-flag card-flag-sold-out">Sold out</span>',
+    "a live count of zero puts Sold out on the card's photo"
+  );
   eq(
     main.stockBadgeHTML(liveProducts[1]),
-    '<span class="stock-badge sold-out">Sold out</span>',
-    "..."
+    "",
+    "...and the stock line by the price does not say it a second time"
+  );
+  eq(
+    main.stockBadgeHTML(liveProducts[0]),
+    "",
+    "a live count above the low-stock threshold prints no stock line"
   );
   eq(liveProducts[2].stock, null, "an untracked product (stock null) is never given a count");
   assert(!("stock" in liveProducts[3]), "...nor one with no stock field at all");
@@ -826,6 +887,244 @@ eq(
   '<span class="price">$19.99</span>',
   "priceHTML ignores a sold-out cheaper variant -- it is not buyable"
 );
+
+/* 1b-ii. The shop CARD's price (2026-12 shop audit). A card with a picker
+   shows the price of the option the picker opens on, the same number its
+   Add to Cart button charges: frankincense-salve's card said "From $14"
+   over a picker preselected on the $20 size. "From" is only for a card with
+   no picker to say which option the number belongs to. */
+{
+  const frank = {
+    id: "frankincense-salve",
+    name: "Frankincense Salve",
+    price: 20,
+    blurb: "b",
+    image: "assets/img/frankincense-salve.jpg",
+    images: ["assets/img/frankincense-salve-2.jpg"],
+    category: "salves",
+    tags: ["bestseller"],
+    variants: {
+      name: "Size",
+      options: [
+        { label: "2 oz", priceDelta: 0 },
+        { label: "1 oz", priceDelta: -6 }
+      ]
+    },
+    volumePricing: { minQty: 2, price: 15, label: "2+ for $15 each" }
+  };
+  eq(main.cardDisplayPrice(frank), 20, "cardDisplayPrice is the preselected option's price");
+  eq(
+    main.cardPriceHTML(frank),
+    '<span class="price">$20</span>',
+    "cardPriceHTML prints the preselected option's price, with no From"
+  );
+  eq(
+    main.priceHTML(frank).includes("From $14"),
+    true,
+    "(priceHTML, which the picker-less surfaces use, still says From <floor>)"
+  );
+  const firstGone = {
+    ...frank,
+    variants: {
+      name: "Size",
+      options: [
+        { label: "2 oz", priceDelta: 0, soldOut: true },
+        { label: "1 oz", priceDelta: -6 }
+      ]
+    }
+  };
+  eq(
+    main.cardPriceHTML(firstGone),
+    '<span class="price">$14</span>',
+    "cardPriceHTML follows the picker to the first option that is not sold out"
+  );
+  eq(main.cardDisplayPrice(firstGone), 14, "...and cardDisplayPrice with it");
+  const soon = { ...frank, comingSoon: true };
+  eq(
+    main.cardPriceHTML(soon),
+    main.priceHTML(soon),
+    "a coming-soon card has no picker, so its price is priceHTML's From <floor>"
+  );
+  eq(main.cardDisplayPrice(soon), 14, "...and it sorts on that floor");
+  eq(
+    main.cardPriceHTML({ id: "plain", price: 8 }),
+    '<span class="price">$8</span>',
+    "cardPriceHTML renders a plain price for a product with no options"
+  );
+  eq(
+    main.cardPriceHTML({
+      ...onSale,
+      variants: { name: "Size", options: [{ label: "2 oz" }, { label: "4 oz", priceDelta: 4 }] }
+    }),
+    '<span class="price">$19 <s class="original-price">$20</s></span>',
+    "cardPriceHTML keeps the struck-through pre-sale price on the base option"
+  );
+
+  /* Option labels carry each option's own price, never the delta. */
+  const frankSelect = main.variantSelectHTML(frank);
+  assert(
+    frankSelect.includes(">2 oz \u00b7 $20</option>") &&
+      frankSelect.includes(">1 oz \u00b7 $14</option>"),
+    "variantSelectHTML prints each option's own price where the options differ in price"
+  );
+  assert(
+    /<option value="2 oz" data-delta="0" selected>/.test(frankSelect) &&
+      /<option value="1 oz" data-delta="-6">/.test(frankSelect),
+    "...and leaves value and data-delta as the cart contract has them"
+  );
+  assert(
+    main
+      .variantSelectHTML(partialSoldOut)
+      .includes(
+        '<option value="S" data-delta="0" disabled aria-disabled="true">S — sold out</option>'
+      ),
+    "a sold-out option keeps its sold-out label and takes no price"
+  );
+  assert(
+    main.variantSelectHTML(partialSoldOut).includes(">M \u00b7 $30</option>") &&
+      main.variantSelectHTML(partialSoldOut).includes(">L \u00b7 $32</option>"),
+    "...while the options still on sale each say what they cost"
+  );
+  const samePrice = main.variantSelectHTML({
+    id: "tee",
+    name: "Tee",
+    price: 31,
+    variants: { name: "Size", options: [{ label: "S" }, { label: "M" }] }
+  });
+  assert(
+    samePrice.includes(">S</option>") && samePrice.includes(">M</option>"),
+    "options that all cost the same are not given a price each"
+  );
+  assert(
+    !samePrice.includes("variant-selected-full"),
+    "short option labels get no spelled-out copy under the picker"
+  );
+  const longLabel = "Black Lava & Pink Himalayan Salt (Protection + Self Love)";
+  const longSelect = main.variantSelectHTML({
+    id: "keychain",
+    name: "Keychain",
+    price: 8,
+    variants: { name: "Blend", options: [{ label: longLabel }, { label: "Short" }] }
+  });
+  assert(
+    longSelect.includes(
+      '<span class="variant-selected-full" aria-hidden="true">Black Lava &amp; Pink Himalayan Salt (Protection + Self Love)</span>'
+    ),
+    "an option too long for a closed select is spelled out under it, escaped"
+  );
+
+  /* The card itself. */
+  const card = main.cardHTML(frank);
+  eq(
+    (card.match(/class="card-flag /g) || []).length,
+    1,
+    "cardHTML puts exactly one flag on the photo"
+  );
+  assert(
+    card.includes('<span class="card-flag card-flag-bestseller">Bestseller</span>'),
+    "...and for a bestseller with nothing else to say it is Bestseller"
+  );
+  assert(
+    !/tag-pill[^>]*>[^<]*bestseller/i.test(card),
+    "the raw lower-case bestseller tag is no longer printed as a pill as well"
+  );
+  eq(
+    (card.match(/2\+ for/g) || []).length,
+    1,
+    "cardHTML states the multi-buy deal once (it was a badge AND a note)"
+  );
+  assert(
+    card.includes('class="volume-pricing-note"') && !card.includes("volume-badge"),
+    "...as the note, with no volume badge"
+  );
+  assert(!card.includes("From $"), "cardHTML prints no From on a card that has a picker");
+  assert(
+    card.includes('<span class="price">$20</span>'),
+    "cardHTML shows the preselected option's price"
+  );
+  const mediaLinks = card.match(/<a class="card-media-link"[^>]*>/g) || [];
+  eq(mediaLinks.length, 1, "cardHTML wraps the photo in one link");
+  eq(
+    mediaLinks[0],
+    '<a class="card-media-link" href="products/frankincense-salve.html" tabindex="-1" aria-hidden="true">',
+    "the photo link goes to the product page and stays out of the tab order: the title is the announced link"
+  );
+  assert(
+    card.includes('<a class="card-title-link" href="products/frankincense-salve.html">'),
+    "the title links to the same page"
+  );
+  assert(
+    !card.includes('role="button"') && !card.includes("tpl.enlargePhoto"),
+    "no slide is a lightbox button any more"
+  );
+  const dotTabs = (card.match(/class="card-gallery-dot[^>]*tabindex="(-?\d)"/g) || []).map(
+    function (m) {
+      return m.slice(m.lastIndexOf('tabindex="') + 10, -1);
+    }
+  );
+  eq(dotTabs, ["0", "-1"], "the photo dots are one tab stop: a roving tabindex");
+  assert(
+    card.indexOf('class="card-compare-btn"') > card.indexOf('class="card-topline"') &&
+      card.indexOf('class="card-compare-btn"') < card.indexOf("<h3"),
+    "Compare has a slot of its own on the card's first line, not on the photo"
+  );
+  assert(
+    card.indexOf('class="wish-btn') > card.indexOf('class="card-media"') &&
+      card.indexOf('class="wish-btn') < card.indexOf('class="card-body"'),
+    "the heart is a child of the photo box"
+  );
+
+  /* A card that cannot be bought: flag, price, the one action. */
+  const soonCard = main.cardHTML(soon);
+  assert(
+    soonCard.includes("card-unavailable") &&
+      soonCard.includes('<span class="card-flag card-flag-soon">Coming Soon</span>'),
+    "a coming-soon card is marked and flagged"
+  );
+  assert(
+    !soonCard.includes("variant-select") && !soonCard.includes("yl-add-item"),
+    "a coming-soon card carries no picker and no Add to Cart"
+  );
+  assert(!/<button[^>]*disabled/.test(soonCard), "...and no inert button repeating the flag");
+}
+
+/* 1b-iii. Buyable first, under every sort (2026-12 shop audit: "Price: Low
+   to High" put two Coming Soon placeholders at positions 3 and 4). */
+{
+  const list = [
+    { id: "soon-cheap", name: "Aa Soon", price: 5, comingSoon: true },
+    { id: "mid", name: "Mm Mid", price: 12 },
+    { id: "soon-dear", name: "Zz Soon", price: 40, comingSoon: true },
+    { id: "cheap", name: "Zz Cheap", price: 8 },
+    { id: "dear", name: "Bb Dear", price: 30 }
+  ];
+  const ids = function (mode) {
+    return main.sortProducts(list, mode).map(function (p) {
+      return p.id;
+    });
+  };
+  eq(
+    ids("featured"),
+    ["mid", "cheap", "dear", "soon-cheap", "soon-dear"],
+    "sortProducts(featured) keeps catalogue order within buyable-first"
+  );
+  eq(
+    ids("price-asc"),
+    ["cheap", "mid", "dear", "soon-cheap", "soon-dear"],
+    "sortProducts(price-asc) sorts each half and keeps coming-soon last"
+  );
+  eq(
+    ids("price-desc"),
+    ["dear", "mid", "cheap", "soon-dear", "soon-cheap"],
+    "sortProducts(price-desc) sorts each half and keeps coming-soon last"
+  );
+  eq(
+    ids("name-asc"),
+    ["dear", "mid", "cheap", "soon-cheap", "soon-dear"],
+    "sortProducts(name-asc) sorts each half and keeps coming-soon last"
+  );
+  eq(list[0].id, "soon-cheap", "sortProducts does not reorder the list it was given");
+}
 
 /* 1c. ratingHTML -- shows from 1 real review now, not 3+ (docs/research-
    2026-09-01/research-K-reviews-ugc.md §3/§5). */
@@ -1938,9 +2237,16 @@ assert(typeof main.initPdpStickyBar === "function", "main.initPdpStickyBar is a 
 const testStickyBarEl = createMockElement("div");
 testStickyBarEl.setAttribute("id", "pdpStickyBar");
 testStickyBarEl.setAttribute("aria-hidden", "true");
+testStickyBarEl.offsetHeight = 61;
 
-const testPrimaryCtaEl = createMockElement("div");
-testPrimaryCtaEl.classList.add("pdp-actions");
+const testActionsRowEl = createMockElement("div");
+testActionsRowEl.classList.add("pdp-actions");
+/* The page's own buy button. The bar watches THIS, not the row around it. */
+const testPrimaryCtaEl = createMockElement("button");
+testPrimaryCtaEl.classList.add("pdp-cta-btn", "yl-add-item");
+testPrimaryCtaEl.isConnected = true;
+const testSiteHeaderEl = createMockElement("header");
+testSiteHeaderEl.getBoundingClientRect = () => ({ top: 38, bottom: 103, height: 65 });
 
 const testStickyPriceEl = createMockElement("p");
 testStickyPriceEl.classList.add("pdp-sticky-price");
@@ -2019,8 +2325,11 @@ mockDocument.getElementById = (id) => {
   return originalGetElementById(id);
 };
 
+let currentPrimaryCtaEl = testPrimaryCtaEl;
 mockDocument.querySelector = (sel) => {
-  if (sel === ".pdp-actions") return testPrimaryCtaEl;
+  if (sel === ".pdp-actions .pdp-cta-btn") return currentPrimaryCtaEl;
+  if (sel === ".pdp-actions") return testActionsRowEl;
+  if (sel === ".site-header") return testSiteHeaderEl;
   if (sel === ".pdp-details .variant-select") return testMainSelect;
   if (sel === ".pdp-details .pdp-price" || sel === ".pdp-price-row .price") return testMainPriceEl;
   if (sel === ".pdp-details .yl-add-item" || sel === ".pdp-actions .yl-add-item")
@@ -2031,69 +2340,164 @@ mockDocument.querySelector = (sel) => {
 // Mock IntersectionObserver
 let observerCb = null;
 let observedEl = null;
+let observerOptions = null;
+let observerDisconnects = 0;
 global.IntersectionObserver = class {
-  constructor(cb) {
+  constructor(cb, options) {
     observerCb = cb;
+    observerOptions = options;
   }
   observe(el) {
     observedEl = el;
   }
   unobserve() {}
-  disconnect() {}
+  disconnect() {
+    observerDisconnects++;
+  }
 };
 
 // Initialize PDP Sticky Bar
 main.initPdpStickyBar();
 
-assert(observedEl === testPrimaryCtaEl, "initPdpStickyBar observes primary CTA element");
+assert(
+  observedEl === testPrimaryCtaEl,
+  "initPdpStickyBar observes the page's own buy button, not the row around it"
+);
+assert(
+  observerOptions &&
+    Array.isArray(observerOptions.threshold) &&
+    observerOptions.threshold.indexOf(0.6) !== -1,
+  "sticky bar observer reports the 60% line a button has to cross to count as on screen"
+);
+eq(
+  observerOptions && observerOptions.rootMargin,
+  "-103px 0px 0px 0px",
+  "sticky bar observer discounts the sticky header: a button behind it is not on screen"
+);
 
-// Test mobile viewport: primary CTA scrolled past (out of view above)
+/* The bug this replaces: the bar only ever appeared once the buy box had been
+   scrolled PAST (boundingClientRect.top < 0). On a phone the buy box starts
+   below the first screen, so between the first paint and the button there was
+   no Add control at all. A button that is not on screen means the bar is,
+   whichever side of the viewport the button is on. */
 mockWindow.innerWidth = 375;
 observerCb([
   {
+    target: testPrimaryCtaEl,
     isIntersecting: false,
-    boundingClientRect: { top: -120 }
+    intersectionRatio: 0,
+    boundingClientRect: { top: 895 }
   }
 ]);
-
 assert(
   testStickyBarEl.classList.contains("is-visible"),
-  "sticky bar gains .is-visible when primary CTA scrolls past top on mobile"
+  "sticky bar is visible on a phone while the buy button is still BELOW the fold"
 );
 assert(
   testStickyBarEl.getAttribute("aria-hidden") === "false",
   "sticky bar sets aria-hidden='false' when visible"
 );
+eq(
+  mockDocument.documentElement.style.getPropertyValue("--pdp-sticky-h"),
+  "61px",
+  "the bar publishes its measured height for whatever else is pinned to the bottom edge"
+);
 
-// Test primary CTA scrolled back into view
+// A sliver of the button peeking in is not a usable button: the bar stays.
 observerCb([
   {
+    target: testPrimaryCtaEl,
     isIntersecting: true,
-    boundingClientRect: { top: 50 }
+    intersectionRatio: 0.3,
+    boundingClientRect: { top: 829 }
   }
 ]);
+assert(
+  testStickyBarEl.classList.contains("is-visible"),
+  "sticky bar stays while less than 60% of the buy button is on screen"
+);
 
+// The real button is on screen: one Add control, not two.
+observerCb([
+  {
+    target: testPrimaryCtaEl,
+    isIntersecting: true,
+    intersectionRatio: 1,
+    boundingClientRect: { top: 400 }
+  }
+]);
 assert(
   !testStickyBarEl.classList.contains("is-visible"),
-  "sticky bar loses .is-visible when primary CTA is in view"
+  "sticky bar loses .is-visible when the buy button is on screen (never two Add controls)"
 );
 assert(
   testStickyBarEl.getAttribute("aria-hidden") === "true",
   "sticky bar sets aria-hidden='true' when hidden"
 );
 
-// Test desktop viewport: should remain hidden even if scrolled past
-mockWindow.innerWidth = 1024;
+// Scrolled past the buy box: the bar comes back.
 observerCb([
   {
+    target: testPrimaryCtaEl,
     isIntersecting: false,
+    intersectionRatio: 0,
     boundingClientRect: { top: -120 }
   }
 ]);
+assert(
+  testStickyBarEl.classList.contains("is-visible"),
+  "sticky bar gains .is-visible when the buy button scrolls past the top on mobile"
+);
 
+// Desktop: hidden wherever the button is.
+mockWindow.innerWidth = 1024;
+observerCb([
+  {
+    target: testPrimaryCtaEl,
+    isIntersecting: false,
+    intersectionRatio: 0,
+    boundingClientRect: { top: -120 }
+  }
+]);
 assert(
   !testStickyBarEl.classList.contains("is-visible"),
   "sticky bar does not gain .is-visible on desktop (width >= 768)"
+);
+
+/* applyLiveStockToPdp replaces a sold-out page's button with an inert one.
+   The observer is told the old button left the document; it has to pick up
+   the replacement, or it would report "off screen" for ever and pin the bar
+   over a button that is plainly visible. */
+mockWindow.innerWidth = 375;
+const replacementCtaEl = createMockElement("button");
+replacementCtaEl.classList.add("pdp-cta-btn");
+replacementCtaEl.isConnected = true;
+testPrimaryCtaEl.isConnected = false;
+currentPrimaryCtaEl = replacementCtaEl;
+const disconnectsBefore = observerDisconnects;
+observerCb([
+  {
+    target: testPrimaryCtaEl,
+    isIntersecting: false,
+    intersectionRatio: 0,
+    boundingClientRect: { top: 0 }
+  }
+]);
+assert(
+  observedEl === replacementCtaEl && observerDisconnects === disconnectsBefore + 1,
+  "sticky bar re-observes the button that replaced a detached one"
+);
+observerCb([
+  {
+    target: replacementCtaEl,
+    isIntersecting: true,
+    intersectionRatio: 1,
+    boundingClientRect: { top: 400 }
+  }
+]);
+assert(
+  !testStickyBarEl.classList.contains("is-visible"),
+  "sticky bar hides for the replacement button once it is on screen"
 );
 
 // Test Two-way Variant Synchronization: sticky select changes to 4oz (+$6.00)
@@ -2986,15 +3390,15 @@ const comingSoonWithBatch = {
   estimatedBatchDate: "October 15, 2026"
 };
 const badgeWithBatchHtml = main.stockBadgeHTML(comingSoonWithBatch);
-assert(
-  badgeWithBatchHtml.includes('class="stock-badge low-stock">Coming Soon</span>'),
-  "stockBadgeHTML renders Coming Soon badge"
+eq(
+  main.cardFlagHTML(comingSoonWithBatch),
+  '<span class="card-flag card-flag-soon">Coming Soon</span>',
+  "cardFlagHTML renders Coming Soon as the photo flag"
 );
-assert(
-  badgeWithBatchHtml.includes(
-    'class="stock-badge badge-batch-date">Batch: October 15, 2026</span>'
-  ),
-  "stockBadgeHTML renders badge-batch-date with estimatedBatchDate"
+eq(
+  badgeWithBatchHtml,
+  '<span class="stock-badge badge-batch-date">Batch: October 15, 2026</span>',
+  "stockBadgeHTML renders badge-batch-date with estimatedBatchDate, and only that"
 );
 
 const comingSoonWithoutBatch = {
@@ -3004,9 +3408,14 @@ const comingSoonWithoutBatch = {
 };
 const badgeWithoutBatchHtml = main.stockBadgeHTML(comingSoonWithoutBatch);
 eq(
+  main.cardFlagHTML(comingSoonWithoutBatch),
+  '<span class="card-flag card-flag-soon">Coming Soon</span>',
+  "cardFlagHTML renders Coming Soon when estimatedBatchDate is absent"
+);
+eq(
   badgeWithoutBatchHtml,
-  '<span class="stock-badge low-stock">Coming Soon</span>',
-  "stockBadgeHTML renders only Coming Soon when estimatedBatchDate is absent"
+  "",
+  "stockBadgeHTML renders nothing for a coming-soon product with no batch date"
 );
 
 /* 3. Modal Ritual Fallback */
@@ -3172,14 +3581,241 @@ assert(
   resultsContainer.innerHTML.includes("quiz-recommended-card"),
   "Quiz renders .quiz-recommended-card prescription card"
 );
-assert(
-  resultsContainer.innerHTML.includes("Add Recommendation to Cart ($14)"),
-  "Quiz renders add-to-cart button with price"
-);
+/* The result is a small product card, not a sentence with a price in it:
+   name, price, photo, Add to Cart, a link to the full page. The button used
+   to read "Add Recommendation to Cart ($14)" and the price appeared nowhere
+   else (rendered audit 2026-12-11). */
+{
+  const html = resultsContainer.innerHTML;
+  assert(
+    /<p class="quiz-rec-price">\$14<\/p>/.test(html),
+    "Quiz result shows the price on its own line"
+  );
+  assert(
+    /<div class="quiz-rec-media"><img src="\/assets\/img\/logo\.png" alt=""/.test(html),
+    "Quiz result shows a photo (decorative: the name is right beside it)"
+  );
+  const addBtn = (html.match(/<button[^>]*class="[^"]*quiz-rec-add[^"]*"[^>]*>[^<]*<\/button>/) || [
+    ""
+  ])[0];
+  assert(addBtn !== "", "Quiz result has an Add to Cart button (absent = failure)");
+  assert(
+    /class="[^"]*\byl-add-item\b/.test(addBtn) &&
+      addBtn.includes('data-item-id="sleep-salve"') &&
+      addBtn.includes('data-item-price="14.00"') &&
+      addBtn.includes('data-item-max-quantity="10"') &&
+      />Add to Cart<\/button>$/.test(addBtn),
+    "a one-option match adds straight to the cart through cart.js's .yl-add-item path",
+    addBtn
+  );
+  assert(
+    !addBtn.includes("data-item-custom1") && !html.includes("quiz-rec-variants"),
+    "a product with no options gets no option picker and no variant on the button"
+  );
+  assert(
+    html.includes(
+      '<a class="quiz-rec-details" href="/products/sleep-salve.html">See full details</a>'
+    ),
+    "Quiz result links to the product's full page"
+  );
+  assert(
+    !html.includes("quiz-runners"),
+    "no runner-ups are offered when nothing else fits the answers (bath-tea scored 0)"
+  );
+  assert(!/style="/.test(html), "the result card carries no inline styles");
+}
 assert(
   resultsContainer.innerHTML.includes('Earn <span class="pts-val">14</span> Alt-Points'),
   "Quiz renders loyalty points badge"
 );
+eq(resetBtn.hidden, true, "on the result, Reset steps aside for Take Quiz Again");
+
+/* Runner-ups: the next two down the same ranking, only if an answer pointed
+   at them and they can be bought today. */
+{
+  mockWindow.YL_CONTENT.quiz.questions[0].options[0].recommendedProductIds = [
+    "sleep-salve",
+    "bath-tea",
+    "moon-mist",
+    "night-oil",
+    "day-oil"
+  ];
+  const before = mockWindow.YL_PRODUCTS;
+  mockWindow.YL_PRODUCTS = {
+    products: before.products.concat([
+      { id: "moon-mist", name: "Moon Mist", price: 9, category: "ritual", comingSoon: true },
+      { id: "night-oil", name: "Night Oil", price: 11, category: "body", stock: 0 },
+      { id: "day-oil", name: "Day Oil", price: 13, category: "body", stock: 3 }
+    ]),
+    bundles: []
+  };
+  resultsContainer.innerHTML = "";
+  resultsContainer.style.display = "";
+  quizSection.dispatchEvent({ type: "click", target: submitBtn });
+  const html = resultsContainer.innerHTML;
+  const runners = html.match(/<a class="quiz-runner" href="[^"]*"/g) || [];
+  eq(
+    runners.join(" "),
+    '<a class="quiz-runner" href="/products/bath-tea.html" <a class="quiz-runner" href="/products/day-oil.html"',
+    "runner-ups are the next two that fit, in ranking order"
+  );
+  assert(html.includes("Also a good fit"), "the runner-ups sit under their own heading");
+
+  /* With only one other thing on the shelf, the list is one long. The
+     ranking alone would hand over the Coming Soon mist and the sold-out oil
+     next (they fit the answer just as well); the result must not. */
+  mockWindow.YL_PRODUCTS = {
+    products: mockWindow.YL_PRODUCTS.products.filter((p) => p.id !== "day-oil"),
+    bundles: []
+  };
+  resultsContainer.innerHTML = "";
+  resultsContainer.style.display = "";
+  quizSection.dispatchEvent({ type: "click", target: submitBtn });
+  const sparse = resultsContainer.innerHTML;
+  eq(
+    (sparse.match(/<a class="quiz-runner" href="[^"]*"/g) || []).join(" "),
+    '<a class="quiz-runner" href="/products/bath-tea.html"',
+    "a Coming Soon or sold-out product is never offered as a runner-up, even to fill the list"
+  );
+  assert(
+    sparse.includes("Sweet Dreams Sleep Salve") &&
+      !sparse.includes("Moon Mist") &&
+      !sparse.includes("Night Oil"),
+    "neither unavailable product is named anywhere on the result"
+  );
+  mockWindow.YL_PRODUCTS = before;
+  mockWindow.YL_CONTENT.quiz.questions[0].options[0].recommendedProductIds = ["sleep-salve"];
+}
+
+/* A match with a size to choose: the pills are on the result, nothing is
+   pre-picked, and the button is NOT an add button until one is. The quiz
+   used to send these to the product page; before that it added the first
+   size in the list without asking. */
+{
+  const before = mockWindow.YL_PRODUCTS;
+  mockWindow.YL_PRODUCTS = {
+    products: [
+      {
+        id: "sleep-salve",
+        name: "Sweet Dreams Sleep Salve",
+        price: 20,
+        category: "salves",
+        stock: 10,
+        blurb: "Herbal sleep salve.",
+        variants: {
+          name: "Size",
+          options: [
+            { label: "4 oz", priceDelta: 6, soldOut: true },
+            { label: "2 oz", priceDelta: 0 },
+            { label: "1 oz", priceDelta: -6 }
+          ]
+        }
+      }
+    ],
+    bundles: []
+  };
+  resultsContainer.innerHTML = "";
+  resultsContainer.style.display = "";
+  quizSection.dispatchEvent({ type: "click", target: submitBtn });
+  const html = resultsContainer.innerHTML;
+  const pills = html.match(/<input type="radio" name="quizRecVariant"[^>]*>/g) || [];
+  eq(pills.length, 3, "a match with options renders one radio pill per option");
+  assert(
+    pills.length === 3 &&
+      /value="4 oz" data-delta="6" disabled>$/.test(pills[0]) &&
+      /value="2 oz" data-delta="0">$/.test(pills[1]) &&
+      /value="1 oz" data-delta="-6">$/.test(pills[2]),
+    "the sold-out option is disabled and no option is pre-checked",
+    pills.join(" ")
+  );
+  assert(
+    html.includes('<fieldset class="pdp-variant-group quiz-rec-variants"><legend>Size</legend>') &&
+      html.includes("4 oz <small>sold out</small>") &&
+      html.includes('1 oz <small class="pdp-variant-price">&middot; $14</small>'),
+    "the picker is the product page's pill group: named, priced per option, sold out said in words"
+  );
+  const addBtn = (html.match(/<button[^>]*class="[^"]*quiz-rec-add[^"]*"[^>]*>/) || [""])[0];
+  assert(addBtn !== "", "the variant result still has its Add to Cart button (absent = failure)");
+  assert(
+    !/\byl-add-item\b/.test(addBtn) && !addBtn.includes("data-item-custom1-value"),
+    "until an option is picked the button is not an add button and names no option",
+    addBtn
+  );
+  assert(
+    addBtn.includes('data-item-price="20.00"') &&
+      addBtn.includes('data-item-custom1-name="Size"') &&
+      addBtn.includes('data-item-custom1-options="2 oz[+0.00]|1 oz[-6.00]"') &&
+      addBtn.includes('aria-describedby="quizRecHint"'),
+    "it carries the BASE price and the open options only: cart.js adds the chosen option's difference",
+    addBtn
+  );
+  assert(
+    html.includes('<p class="quiz-rec-hint" id="quizRecHint" role="status"></p>'),
+    "an empty status line waits under the button for the pick-one-first message"
+  );
+  assert(
+    /<p class="quiz-rec-price"><span data-i18n-tpl="tpl\.priceFrom"[^>]*>From \$14<\/span><\/p>/.test(
+      html
+    ),
+    'the price reads "From $14" until a size is picked (the cheapest size still on sale)'
+  );
+  mockWindow.YL_PRODUCTS = before;
+}
+
+/* No answer, no match. Nothing ships pre-checked any more, so a scripted
+   click on the (hidden) Find My Match button with a question unanswered goes
+   back to that question instead of scoring its first option. */
+{
+  const realQuerySelector = quizSection.querySelector;
+  quizSection.querySelector = (sel) =>
+    sel.includes(":checked") ? null : realQuerySelector.call(quizSection, sel);
+  resultsContainer.innerHTML = "";
+  resultsContainer.style.display = "";
+  step1El.style.display = "none";
+  quizSection.dispatchEvent({ type: "click", target: submitBtn });
+  assert(
+    resultsContainer.style.display !== "block" && resultsContainer.innerHTML === "",
+    "Find My Match renders nothing while a question is unanswered"
+  );
+  eq(step1El.style.display, "block", "and shows the first unanswered question instead");
+  quizSection.querySelector = realQuerySelector;
+}
+
+/* Tap an answer to move on; choosing with the keyboard does not. A real tap
+   or mouse click carries detail >= 1. The click an arrow key or Space fires
+   on a radio, and the one a <label> forwards to its input, carry 0. */
+{
+  const step = (el) => ({ closest: (sel) => (sel === ".quiz-step" ? el : null) });
+  const cardIn = (el) => ({ closest: (sel) => (sel === ".quiz-option-card" ? step(el) : null) });
+  const realSetTimeout = global.setTimeout;
+  const scheduled = [];
+  global.setTimeout = (fn, ms) => {
+    scheduled.push({ fn, ms });
+    return scheduled.length;
+  };
+  try {
+    step1El.style.display = "block";
+    step2El.style.display = "none";
+    quizSection.dispatchEvent({ type: "click", detail: 0, target: cardIn(step1El) });
+    eq(scheduled.length, 0, "a keyboard-chosen answer (click with detail 0) schedules no advance");
+
+    quizSection.dispatchEvent({ type: "click", detail: 1, target: cardIn(step1El) });
+    eq(scheduled.length, 1, "a tapped answer schedules the move to the next question");
+    assert(
+      scheduled.length === 1 && scheduled[0].ms > 0 && scheduled[0].ms <= 400,
+      "after a pause short enough to feel immediate and long enough to show the choice"
+    );
+    eq(step2El.style.display, "none", "nothing moves before that pause is up");
+    if (scheduled.length) scheduled[0].fn();
+    eq(step2El.style.display, "block", "then question 2 is shown");
+    eq(step1El.style.display, "none", "and question 1 is hidden");
+  } finally {
+    global.setTimeout = realSetTimeout;
+  }
+  // Leave the fixture the way the suites below expect it.
+  step1El.style.display = "";
+  step2El.style.display = "";
+}
 
 // A question name from content.json is interpolated into a CSS attribute
 // selector. A `"` in it used to throw a SyntaxError out of querySelector()
