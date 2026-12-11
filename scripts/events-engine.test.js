@@ -339,6 +339,16 @@ eq(
   { start: "20260821T223000Z", end: "20260822T010000Z" },
   "getCalendarTimes: daylight time uses the daylight offset"
 );
+/* An aside in the label is not the event's hours: the last clock in
+   "11am–3pm (rain date Dec 12, 1pm)" used to become the end time. */
+eq(
+  main.getCalendarTimes({
+    date: "2026-12-13",
+    dateLabel: "December 13, 2026 · Sunday, 11am–3pm (rain date Dec 12, 1pm)"
+  }),
+  { start: "20261213T160000Z", end: "20261213T200000Z" },
+  "getCalendarTimes: a parenthetical aside does not move the end time"
+);
 /* Everything else stays all-day rather than guess. */
 eq(
   main.getCalendarTimes({

@@ -5323,23 +5323,51 @@ function buildSiteData() {
      products.json's shop.freeShippingThreshold -- the number the cart and the
      Worker use -- so the page cannot promise a different one. */
   (function injectPolicyFigures() {
-    const threshold = Number(CATALOG.shop && CATALOG.shop.freeShippingThreshold);
-    if (!(threshold > 0)) {
-      throw new Error(
-        "products.json shop.freeShippingThreshold must be a positive number: policies.html prints it."
-      );
-    }
-    const re =
-      /(<!--YL:shop\.freeShippingThreshold-->)[\s\S]*?(<!--\/YL:shop\.freeShippingThreshold-->)/g;
+    /* The Worker's own reading of the setting (resolveFreeShippingThresholdCents
+       in workers/checkout.js): blank or unreadable means the $40 default, and
+       0 or less means free shipping is switched off, which /admin offers in
+       so many words ("Set to 0 to turn free shipping off"). This used to
+       throw on 0, so that documented choice failed the build. */
+    const raw = CATALOG.shop ? CATALOG.shop.freeShippingThreshold : undefined;
+    const asNumber = raw === null || raw === undefined || raw === "" ? NaN : Number(raw);
+    const threshold = Number.isFinite(asNumber) ? Math.max(asNumber, 0) : 40;
+    const dollars = "$" + (Number.isInteger(threshold) ? String(threshold) : threshold.toFixed(2));
+    const sentences = {
+      "shop.shippingGlance":
+        threshold > 0
+          ? "Free within the United States on orders of " +
+            dollars +
+            " or more (before tax). Under that, a flat $10."
+          : "A flat $10 on every order shipped within the United States.",
+      "shop.shippingPolicy":
+        threshold > 0
+          ? "Orders of " +
+            dollars +
+            " or more (before tax) ship free within the United States. Under " +
+            dollars +
+            ", a flat $10 shipping charge is added at checkout."
+          : "A flat $10 shipping charge is added at checkout to every order shipped within the United States."
+    };
     const before = readText("policies.html", "policies.html page");
-    if (!re.test(before)) {
-      throw new Error(
-        "policies.html has no <!--YL:shop.freeShippingThreshold--> marker -- its free-shipping figure would be hand-typed."
+    let after = before;
+    Object.keys(sentences).forEach(function (key) {
+      const re = new RegExp(
+        "(<!--YL:" +
+          key.replace(".", "\\.") +
+          "-->)[\\s\\S]*?(<!--/YL:" +
+          key.replace(".", "\\.") +
+          "-->)"
       );
-    }
-    re.lastIndex = 0;
-    const after = before.replace(re, function (m, open, close) {
-      return open + escapeHtml(String(threshold)) + close;
+      if (!re.test(after)) {
+        throw new Error(
+          "policies.html has no <!--YL:" +
+            key +
+            "--> marker -- its shipping figures would be hand-typed."
+        );
+      }
+      after = after.replace(re, function (m, open, close) {
+        return open + escapeHtml(sentences[key]) + close;
+      });
     });
     if (after !== before) writeFile("policies.html", after);
   })();
@@ -9888,7 +9916,7 @@ function renderJournalCardHtml(post, index) {
     '<div class="card-foot-row">' +
     '<a href="' +
     escapeHtml(url) +
-    '" class="btn btn-outline btn-sm">Read Post →</a>' +
+    '" class="btn btn-outline btn-sm" tabindex="-1" aria-hidden="true">Read Post →</a>' +
     "</div>" +
     "</div>" +
     "</div>" +

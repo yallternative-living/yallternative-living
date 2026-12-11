@@ -1576,8 +1576,23 @@ section("Content integrity: claims the rest of the site contradicts");
         "expected at least 4 figures to check, found " + figures.length
       );
     } else {
+      /* Whole figures only: "$1" is not found inside "$10", nor "4 days"
+         inside "14 days". With indexOf a box saying "a flat $1" and "within
+         4 days" passed this check (red team, 2026-12-11). */
+      var statesFigure = function (text, fig) {
+        var from = 0;
+        for (;;) {
+          var at = text.indexOf(fig, from);
+          if (at === -1) return false;
+          var prev = at > 0 ? text.charAt(at - 1) : "";
+          var next = text.charAt(at + fig.length);
+          var nextTwo = text.substr(at + fig.length, 2);
+          if (!/[0-9.]/.test(prev) && !/[0-9]/.test(next) && !/^\.[0-9]/.test(nextTwo)) return true;
+          from = at + 1;
+        }
+      };
       var absent = figures.filter(function (fig) {
-        return policyBody.indexOf(fig) === -1;
+        return !statesFigure(policyBody, fig);
       });
       if (absent.length) {
         fail(
@@ -1592,13 +1607,54 @@ section("Content integrity: claims the rest of the site contradicts");
         );
       }
     }
-    var shopThreshold = "$" + Number(catalog.shop && catalog.shop.freeShippingThreshold);
-    if (glanceText.indexOf(shopThreshold + " ") !== -1) {
-      ok("policies.html at-a-glance free-shipping figure is products.json's " + shopThreshold);
-    } else {
+    /* The free-shipping figure, wherever the site states it in a sentence,
+       is the one in products.json. policies.html is written by the build;
+       the FAQ answer and the announcement bar are CMS copy, so a threshold
+       changed in /admin without them would publish two different promises. */
+    var rawThreshold = catalog.shop ? catalog.shop.freeShippingThreshold : undefined;
+    var thresholdNumber =
+      rawThreshold === null || rawThreshold === undefined || rawThreshold === ""
+        ? NaN
+        : Number(rawThreshold);
+    var thresholdDollars = isFinite(thresholdNumber) ? Math.max(thresholdNumber, 0) : 40;
+    var promised = [];
+    var contentJson = fs.readFileSync(path.join(ROOT, "assets/data/content.json"), "utf8");
+    [
+      ["policies.html at-a-glance", glanceText],
+      ["policies.html", policyBody],
+      ["faq.html", normalise(fs.readFileSync(path.join(ROOT, "faq.html"), "utf8"))],
+      ["content.json", contentJson]
+    ].forEach(function (source) {
+      var re = /orders of \$(\d+(?:\.\d+)?) or more/gi;
+      var m;
+      while ((m = re.exec(source[1]))) promised.push([source[0], Number(m[1])]);
+    });
+    var wrong = promised.filter(function (p) {
+      return !(thresholdDollars > 0) || p[1] !== thresholdDollars;
+    });
+    if (thresholdDollars > 0 && promised.length < 3) {
       fail(
-        "policies.html at-a-glance free-shipping figure",
-        "does not state " + shopThreshold + " from products.json"
+        "free-shipping figure",
+        "expected the policy, the FAQ and the announcement to state it; found " +
+          promised.length +
+          " statement(s)"
+      );
+    } else if (wrong.length) {
+      fail(
+        "free-shipping figure disagrees with products.json ($" + thresholdDollars + ")",
+        wrong
+          .map(function (p) {
+            return p[0] + " says $" + p[1];
+          })
+          .join("; ") + " -- edit the FAQ answer and the announcement in /admin to match"
+      );
+    } else {
+      ok(
+        "free-shipping figure: all " +
+          promised.length +
+          " statements match products.json ($" +
+          thresholdDollars +
+          ")"
       );
     }
   }

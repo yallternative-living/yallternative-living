@@ -567,7 +567,6 @@
     "auto.farmersMarketsPrideEvents.377246": "Farmers markets, Pride events, and everywhere else folks need a little glitter and grit. We keep our folding table moving through the season. Follow along on Instagram and TikTok @yallternativeliving for the schedule so you can shop in person.",
     "auto.filterReviewsByStar.aa14fc": "Filter reviews by star rating",
     "auto.findUsInThe.fab1d4": "Find Us In The Wild",
-    "auto.followYallternativelivingOnInstagram.e11f8f": "Follow @yallternativeliving on Instagram and TikTok for the real-time pop-up schedule. That's where we post exactly where the table's landing next.",
     "auto.followYallternativelivingOnSocials.6c540c": "Follow @yallternativeliving on socials to see where we're heading next.",
     "auto.followAlongForThe.28d8d0": "Follow Along For The Live Schedule",
     "auto.getGiftVoucherDelivered.08afcb": "Get a $5 gift voucher delivered to your inbox on your birthday.",
@@ -986,7 +985,16 @@
     "thankYou.birthdayBadDate": "Enter your birthday as month and day, like 06/14.",
     "welcome.emailMyCode": "Email my code",
     "welcome.checkInbox": "Check your inbox: that's where your 10% off code lands.",
-    "welcome.codeGoesToInbox": "Your 10% off code goes to your inbox, so it only ever reaches you. Tell us which one."
+    "welcome.codeGoesToInbox": "Your 10% off code goes to your inbox, so it only ever reaches you. Tell us which one.",
+    "faq.onThisPage": "On this page",
+    "faq.backToTop": "Back to top",
+    "faq.stillGotQuestion": "Still Got A Question?",
+    "faq.stillGotQuestionBody": "If your answer isn't up there, send it our way and we'll sort it out. Otherwise, the shelves are right this way.",
+    "reviews.writeReview": "Write a review",
+    "auto.followYallternativelivingOn.6cccb8": "Follow @yallternativeliving on",
+    "auto.and.cffa50": "and",
+    "auto.forTheRealTime.748bd0": "for the real-time pop-up schedule. That's where we post exactly where the table's landing next.",
+    "faq.contactUs": "Contact Us"
   }
 };
 

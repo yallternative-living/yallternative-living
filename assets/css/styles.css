@@ -5082,13 +5082,13 @@ body.shop-sheet-open {
   & .container > * {
     max-width: 960px;
   }
-  /* 46rem, down from 1040px: at 1280px a lede ran 132 characters to the
-     line (counted from the rendered line boxes, 2026-12-11), which is two
-     lines' worth of reading in one. The earlier worry, a short lede
-     wrapping to three ragged lines at 62ch, does not come back at this
-     width: every current lede is one or two lines. */
+  /* 56rem, down from 1040px: at 1280px a lede ran 132 characters to the
+     line (counted from the rendered line boxes, 2026-12-11). 46rem was
+     tried first and cost too much height: the shop's lede went from four
+     lines to six. At 56rem a line is about 105 characters and the longest
+     lede gains one line. */
   & p:not(.breadcrumb) {
-    max-width: 46rem;
+    max-width: 56rem;
     margin: 14px 0 0;
     font-size: 1.05rem;
   }
@@ -5162,10 +5162,18 @@ nav.page-index ul {
   margin: var(--space-2) 0 0;
   padding: 0;
 
+  /* Two columns only for a list long enough to fill them (three links
+     split two and one), and never for the FAQ's questions, which are
+     sentences: in two 280px columns 15 of the 24 wrapped. */
   @media (min-width: 720px) {
-    columns: 2;
-    column-gap: var(--space-6);
+    &:has(> li:nth-child(6)) {
+      columns: 2;
+      column-gap: var(--space-6);
+    }
   }
+}
+nav.page-index details ul {
+  columns: auto;
 }
 nav.page-index li {
   margin: 0;
@@ -5202,8 +5210,11 @@ nav.page-index summary {
   &::-webkit-details-marker {
     display: none;
   }
+  /* The second value is the glyph's text alternative: none. Without it
+     the summary was announced as "On this page plus". */
   &::after {
     content: "+";
+    content: "+" / "";
     font-size: 1.5rem;
     font-weight: 300;
     line-height: 1;
@@ -5217,6 +5228,10 @@ nav.page-index details[open] > summary::after {
 /* A section opened from the index lands below the sticky header, not under
    it (html already carries scroll-padding-top; this is the same clearance
    for browsers that apply it to the target instead). */
+/* The banner's link to a card: clear of the header with a little air. */
+.event-card[id] {
+  scroll-margin-top: var(--space-4);
+}
 .policy-prose h2[id],
 .safety-prose h2[id],
 .safety-form-wrap h2[id],
@@ -6624,8 +6639,10 @@ dialog.gift-modal::backdrop {
 .event-share-btn.is-copied::after {
   content: "Link copied!";
   position: absolute;
-  top: calc(100% + 6px);
-  right: 0;
+  /* left/bottom are named because the button's enlarged touch area
+     (::after { inset: -4px }) shares this pseudo-element: left over, they
+     pinned all four sides and crushed the tip to a sliver. */
+  inset: calc(100% + 6px) 0 auto auto;
   padding: 4px 8px;
   border-radius: 6px;
   background: var(--paper);

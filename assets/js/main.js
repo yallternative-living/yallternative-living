@@ -7113,9 +7113,16 @@
   function getCalendarTimes(ev) {
     if (!ev || !/^\d{4}-\d{2}-\d{2}$/.test(String(ev.date || ""))) return null;
     if (ev.endDate && String(ev.endDate).slice(0, 10) !== String(ev.date)) return null;
-    if (!labelStartClock(ev.dateLabel) || !labelEndClock(ev.dateLabel)) return null;
-    var startMs = eventStartMs(ev);
-    var endMs = eventEndMs(ev);
+    /* An aside is not the event's hours: "11am-3pm (rain date Dec 12, 1pm)"
+       used to export an entry ending at 1pm, the last clock in the label. */
+    var plain = {};
+    Object.keys(ev).forEach(function (k) {
+      plain[k] = ev[k];
+    });
+    plain.dateLabel = String(ev.dateLabel || "").replace(/\([^)]*\)/g, " ");
+    if (!labelStartClock(plain.dateLabel) || !labelEndClock(plain.dateLabel)) return null;
+    var startMs = eventStartMs(plain);
+    var endMs = eventEndMs(plain);
     if (endMs === null || isNaN(startMs) || isNaN(endMs) || endMs <= startMs) return null;
     var stamp = function (ms) {
       return new Date(ms).toISOString().slice(0, 19).split("-").join("").split(":").join("") + "Z";
@@ -10984,7 +10991,7 @@
       '<div class="card-foot-row">' +
       '<a href="' +
       attrEsc(url) +
-      '" class="btn btn-outline btn-sm">Read Post →</a>' +
+      '" class="btn btn-outline btn-sm" tabindex="-1" aria-hidden="true">Read Post →</a>' +
       "</div>" +
       "</div>" +
       "</div>" +
@@ -11892,7 +11899,28 @@
         clearInterval(countdownIntervalId);
         return;
       }
+      /* update() rewrites both regions, which destroyed the link someone
+         had tabbed to and dropped their focus to <body> every 30 seconds. */
+      var holder = [tickerContainer, bannerContainer].filter(function (region) {
+        return (
+          region &&
+          document.activeElement &&
+          document.activeElement !== region &&
+          region.contains(document.activeElement)
+        );
+      })[0];
       update();
+      if (holder && !holder.contains(document.activeElement)) {
+        var again = holder.querySelector("a[href]");
+        if (again) {
+          try {
+            again.focus({ preventScroll: true });
+          } catch (e) {
+            void e;
+            again.focus();
+          }
+        }
+      }
     }, 30000);
   }
   if (siteFlagEnabled("enableCountdownTicker")) initCountdownTicker();
