@@ -351,6 +351,32 @@ async function run() {
         steps > 10 && bad.length === 0,
         bad.slice(0, 5).join("; ")
       );
+      /* The edge the 90px steps can walk straight over: the button whole and
+         just under the stuck header. The bar's observer used to discount the
+         header's position at LOAD, 38px lower than where it sticks on a
+         phone (the announcement bar above it scrolls away), and showed the
+         bar here over a button in full view. */
+      const stuck = await page.evaluate(() => {
+        const header = document.querySelector(".site-header");
+        const cta = document.querySelector(".pdp-actions .pdp-cta-btn");
+        if (!header || !cta) return null;
+        const bottom = (parseFloat(getComputedStyle(header).top) || 0) + header.offsetHeight;
+        window.scrollTo({
+          top: Math.max(0, window.scrollY + cta.getBoundingClientRect().top - bottom - 14),
+          behavior: "instant"
+        });
+        return bottom;
+      });
+      await sleep(400);
+      const under = await readFirstScreen(page, ON_SCREEN);
+      check(
+        "with the button whole and 14px under the stuck header, the bar stays away",
+        stuck !== null &&
+          under.ctaOnScreen &&
+          !under.barShown &&
+          Math.abs(under.ctaTop - (stuck + 14)) <= 2,
+        JSON.stringify({ stuck, ctaTop: under.ctaTop, bar: under.barShown, on: under.ctaOnScreen })
+      );
       check("the bar steps aside while the page's own button is on screen", sawButtonAlone);
       check("and comes back once the button has scrolled away above", sawBarAfter);
       const end = await readFirstScreen(page, ON_SCREEN);
@@ -593,6 +619,103 @@ async function run() {
         dots.length >= 2 && dots.every((d) => d.w >= 44 && d.h >= 44 && d.inView),
         JSON.stringify(dots)
       );
+      await page.browserContext().close();
+    }
+
+    /* ---- 8: found by a hostile review of this work, 2026-12-11 ---- */
+    for (const vp of [
+      { width: 320, height: 568, isMobile: true, hasTouch: true, deviceScaleFactor: 1 },
+      { width: 360, height: 640, isMobile: true, hasTouch: true, deviceScaleFactor: 1 }
+    ]) {
+      console.log(`\n8. the sticky bar on a small phone, tank-top at ${vp.width}x${vp.height}`);
+      const page = await openPage(browser, base, "/products/tank-top.html", vp);
+      /* Two of them, chosen on the page's own stepper before scrolling. */
+      const stepped = await page.evaluate(() => {
+        const plus = document.querySelector('.pdp-qty-btn[data-qty-step="1"]');
+        const input = document.getElementById("pdpQty");
+        if (!plus || !input) return null;
+        plus.click();
+        return input.value;
+      });
+      check("the page's quantity stepper went to 2", stepped === "2", String(stepped));
+      await page.evaluate(() =>
+        window.scrollTo({ top: document.documentElement.scrollHeight, behavior: "instant" })
+      );
+      await sleep(600);
+      const bar = await page.evaluate(() => {
+        const el = document.getElementById("pdpStickyBar");
+        if (!el) return null;
+        const r = el.getBoundingClientRect();
+        const add = el.querySelector(".pdp-sticky-add-btn");
+        const select = el.querySelector("select");
+        const a = add ? add.getBoundingClientRect() : null;
+        const sel = select ? select.getBoundingClientRect() : null;
+        return {
+          shown: el.classList.contains("is-visible") && r.height > 0 && r.top < window.innerHeight,
+          height: Math.round(r.height),
+          share: Number((r.height / window.innerHeight).toFixed(3)),
+          addW: a ? Math.round(a.width) : 0,
+          addH: a ? Math.round(a.height) : 0,
+          addInside: !!a && a.left >= 0 && a.right <= window.innerWidth,
+          selectW: sel ? Math.round(sel.width) : 0,
+          selectH: sel ? Math.round(sel.height) : 0,
+          sameRow: !!a && !!sel && Math.abs(a.top + a.height / 2 - (sel.top + sel.height / 2)) < 8,
+          qty: add ? add.getAttribute("data-item-quantity") : null,
+          docWidth: document.documentElement.scrollWidth
+        };
+      });
+      check(
+        "the bar is showing at the foot of the page, with a size select and an Add button",
+        !!bar && bar.shown && bar.addW > 0 && bar.selectW > 0,
+        JSON.stringify(bar)
+      );
+      if (bar && bar.shown) {
+        check(
+          `the bar is one row, ${bar.height}px (it was 152px, over a quarter of the screen)`,
+          bar.height <= 76 && bar.sameRow,
+          JSON.stringify(bar)
+        );
+        check(
+          `its select (${bar.selectW}x${bar.selectH}) and Add (${bar.addW}x${bar.addH}) are 44px targets inside the screen`,
+          bar.selectH >= 44 &&
+            bar.addH >= 44 &&
+            bar.selectW >= 88 &&
+            bar.addInside &&
+            bar.docWidth <= vp.width,
+          JSON.stringify(bar)
+        );
+        check(
+          "the bar's Add carries the quantity chosen on the page",
+          bar.qty === "2",
+          String(bar.qty)
+        );
+        /* The first open size, then the bar's own button. */
+        await page.evaluate(() => {
+          const select = document.getElementById("pdpStickyVariantSelect");
+          const open = Array.from(select.options).find((o) => o.value && !o.disabled);
+          select.value = open.value;
+          select.dispatchEvent(new Event("change", { bubbles: true }));
+        });
+        await sleep(200);
+        await page.evaluate(() =>
+          document.querySelector("#pdpStickyBar .pdp-sticky-add-btn").click()
+        );
+        await sleep(500);
+        const line = await page.evaluate(() => {
+          try {
+            const cart = JSON.parse(localStorage.getItem("yl-cart-v1") || "null");
+            const items = (cart && cart.items) || [];
+            return { lines: items.length, qty: items[0] ? items[0].qty : null };
+          } catch {
+            return null;
+          }
+        });
+        check(
+          "pressing it puts 2 in the cart, not 1",
+          !!line && line.lines === 1 && line.qty === 2,
+          JSON.stringify(line)
+        );
+      }
       await page.browserContext().close();
     }
   } finally {

@@ -994,7 +994,8 @@
     "auto.followYallternativelivingOn.6cccb8": "Follow @yallternativeliving on",
     "auto.and.cffa50": "and",
     "auto.forTheRealTime.748bd0": "for the real-time pop-up schedule. That's where we post exactly where the table's landing next.",
-    "faq.contactUs": "Contact Us"
+    "faq.contactUs": "Contact Us",
+    "cart.maxReached": "That's all we have of this one."
   }
 };
 

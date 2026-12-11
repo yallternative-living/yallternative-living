@@ -432,11 +432,12 @@
   height: 44px;
   transform: translate(-50%, -50%);
 }
-.yl-cart-qty-pill button:hover:not(:disabled) {
+.yl-cart-qty-pill button:hover:not(:disabled, [aria-disabled="true"]) {
   background: oklch(from var(--whiskey) l c h / 0.2);
   color: var(--whiskey);
 }
-.yl-cart-qty-pill button:disabled {
+.yl-cart-qty-pill button:disabled,
+.yl-cart-qty-pill button[aria-disabled="true"] {
   opacity: 0.35;
   cursor: not-allowed;
 }
@@ -627,6 +628,20 @@
   }
   .yl-cart-foot-dock .yl-cart-total-due {
     margin-bottom: 6px;
+  }
+  /* When the dock has something to say (a refusal, the Undo notice) the
+     payment-method badges give up their row to it. */
+  .yl-cart-foot-dock:has(.yl-cart-error, .yl-cart-undo-notice) > .yl-cart-trust-badges {
+    display: none;
+  }
+  /* cart.js marks a dock that has outgrown the drawer; it then scrolls with
+     the rest instead of covering it. */
+  .yl-cart-drawer[data-yl-dock-tall] {
+    scroll-padding-bottom: 12px;
+  }
+  .yl-cart-drawer[data-yl-dock-tall] .yl-cart-foot-dock {
+    position: static;
+    box-shadow: none;
   }
 }
 /* A landscape phone has ~375px of height for all of the above, so the dock
@@ -1635,8 +1650,11 @@
   border: 1px solid var(--error);
   border-radius: var(--radius, 8px);
   background: oklch(from var(--error) l c h / 0.12);
-  color: var(--error);
+  /* Body colour on the tint, not the error red: red on its own tint was
+     4.37:1 in the dark theme. The border and role="alert" carry "error". */
+  color: var(--paper);
   font-size: 0.8rem;
+  font-weight: 600;
   line-height: 1.45;
   text-align: center;
 }

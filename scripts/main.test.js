@@ -3793,6 +3793,11 @@ eq(resetBtn.hidden, true, "on the result, Reset steps aside for Take Quiz Again"
     scheduled.push({ fn, ms });
     return scheduled.length;
   };
+  /* The clock is the test's: a quiz screen ignores taps for a moment after
+     it appears, and the block above has only just shown one. */
+  const realNow = Date.now;
+  let clock = realNow() + 60000;
+  Date.now = () => clock;
   try {
     step1El.style.display = "block";
     step2El.style.display = "none";
@@ -3809,8 +3814,19 @@ eq(resetBtn.hidden, true, "on the result, Reset steps aside for Take Quiz Again"
     if (scheduled.length) scheduled[0].fn();
     eq(step2El.style.display, "block", "then question 2 is shown");
     eq(step1El.style.display, "none", "and question 1 is hidden");
+
+    /* The double tap: the second tap lands on question 2 a moment after it
+       appeared, under the same finger. It answered a question the shopper
+       had never read. */
+    clock += 80;
+    quizSection.dispatchEvent({ type: "click", detail: 1, target: cardIn(step2El) });
+    eq(scheduled.length, 1, "a tap 80ms after a question appears is not an answer to it");
+    clock += 400;
+    quizSection.dispatchEvent({ type: "click", detail: 1, target: cardIn(step2El) });
+    eq(scheduled.length, 2, "a tap once the question has been on screen is");
   } finally {
     global.setTimeout = realSetTimeout;
+    Date.now = realNow;
   }
   // Leave the fixture the way the suites below expect it.
   step1El.style.display = "";

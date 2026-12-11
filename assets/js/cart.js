@@ -1758,31 +1758,49 @@
      rejects only when there is no verdict (network, throttle, non-JSON), with
      `reason` set so the caller can still say something true. POSTed, like the
      gift-card lookup: a code in a query string ends up in logs. */
+  var PROMO_CHECK_TIMEOUT_MS = 15000;
   function checkPromoCode(code, items) {
     var clean = normalizePromoCode(code);
     if (!clean) {
       return Promise.resolve({ valid: false, reason: "malformed" });
     }
     var payload = { code: clean, items: toCheckoutPayload(items).items };
-    return fetch(PROMO_PREVIEW_URL, {
+    /* Without a deadline a hung Worker left Apply reading "Checking…" and
+       disabled for good. */
+    var controller = typeof AbortController === "function" ? new AbortController() : null;
+    var deadline = setTimeout(function () {
+      if (controller) controller.abort();
+    }, PROMO_CHECK_TIMEOUT_MS);
+    var request = {
       method: "POST",
       headers: { "Content-Type": "application/json", Accept: "application/json" },
       body: JSON.stringify(payload)
-    }).then(function (res) {
-      return readJsonSafely(res).then(function (data) {
-        if (res && res.status === 429) {
-          var throttled = new Error(GIFT_CARD_THROTTLED);
-          throttled.reason = "rate_limited";
-          throw throttled;
-        }
-        if (!res || !res.ok || !data || typeof data !== "object") {
-          var down = new Error("Codes can't be checked right now.");
-          down.reason = "unavailable";
-          throw down;
-        }
-        return data;
-      });
-    });
+    };
+    if (controller) request.signal = controller.signal;
+    return fetch(PROMO_PREVIEW_URL, request).then(
+      function (res) {
+        clearTimeout(deadline);
+        return readJsonSafely(res).then(function (data) {
+          if (res && res.status === 429) {
+            var throttled = new Error(GIFT_CARD_THROTTLED);
+            throttled.reason = "rate_limited";
+            throw throttled;
+          }
+          if (!res || !res.ok || !data || typeof data !== "object") {
+            var down = new Error("Codes can't be checked right now.");
+            down.reason = "unavailable";
+            throw down;
+          }
+          return data;
+        });
+      },
+      function (err) {
+        clearTimeout(deadline);
+        var gone = new Error("Codes can't be checked right now.");
+        gone.reason = err && err.name === "AbortError" ? "unavailable" : "network";
+        throw gone;
+      }
+    );
   }
 
   function getStripePublishableKey() {
@@ -2657,8 +2675,13 @@
       if (!btn) return;
       var key = btn.getAttribute("data-key");
       var action = btn.getAttribute("data-cart-action");
-      if (action === "inc") changeQty(key, 1);
-      else if (action === "dec") changeQty(key, -1);
+      if (action === "inc") {
+        if (btn.getAttribute("aria-disabled") === "true") {
+          announce(tr("cart.maxReached", null, "That's all we have of this one."));
+          return;
+        }
+        changeQty(key, 1);
+      } else if (action === "dec") changeQty(key, -1);
       else if (action === "remove") removeLine(key);
       else if (action === "undo") undoRemove();
       else if (action === "close") closeDrawer();
@@ -2825,13 +2848,37 @@
      the scroller's bottom scroll-padding is measured after every render
      instead of guessed. Without it, focus and scrollIntoView() park a
      control underneath the dock. */
+  /* The dock's height also changes without a render: the translator swaps
+     its words after the fact, and Spanish runs longer (193px measured, 217px
+     real, so focused controls sat 11px under it). Watch the footer and
+     re-measure whenever its box changes. */
+  var DOCK_MAX_SHARE = 0.6;
+  var dockObserver = null;
+  function watchDockHeight() {
+    if (dockObserver || !footEl || typeof ResizeObserver !== "function") return;
+    dockObserver = new ResizeObserver(function () {
+      syncDockHeight();
+    });
+    dockObserver.observe(footEl);
+  }
+
   function syncDockHeight() {
+    watchDockHeight();
     if (!drawer || !footEl || !drawer.style) return;
     if (typeof drawer.style.setProperty !== "function") return;
     var dock = footEl.querySelector(".yl-cart-foot-dock");
     var h = dock && typeof dock.offsetHeight === "number" ? dock.offsetHeight : 0;
     if (h > 0) drawer.style.setProperty("--yl-cart-dock-h", h + "px");
     else drawer.style.removeProperty("--yl-cart-dock-h");
+    /* A dock that has grown past most of the drawer (a long refusal plus the
+       Undo notice on a landscape phone: 239 of 375px; text at 200% on a
+       small one: taller than the screen) is no longer a dock, it is a wall.
+       cart.css stops pinning it and it scrolls with everything else. */
+    var room = typeof drawer.clientHeight === "number" ? drawer.clientHeight : 0;
+    var tall = h > 0 && room > 0 && h > room * DOCK_MAX_SHARE;
+    if (typeof drawer.toggleAttribute === "function") {
+      drawer.toggleAttribute("data-yl-dock-tall", tall);
+    }
   }
 
   /* render() rebuilds the footer with innerHTML, and the element that
@@ -3054,6 +3101,13 @@
   function openDrawer(opener) {
     ensureDrawer();
     render();
+    /* A modal <dialog> makes everything outside it inert, a popover shown
+       over it included. Opened there the drawer looked ready and was dead:
+       on a phone, where search is a full-screen sheet, a tap on Checkout
+       went through to the search result underneath and navigated away. The
+       add has happened and the badge says so; the drawer waits for the
+       shopper to close the dialog and reach for it. */
+    if (modalDialogOpen()) return;
     rememberOpener(opener);
     markScrollGutter();
     if (typeof drawer.showPopover === "function") {
@@ -3397,7 +3451,10 @@
           '<button type="button" data-cart-action="inc" data-key="' +
           escapeAttr(key) +
           '" aria-label="Increase quantity"' +
-          (atLineCap(it) ? " disabled" : "") +
+          /* aria-disabled, not disabled: a disabled button cannot hold the
+             focus it was just pressed with, which sent a keyboard user's
+             next Enter to "-" and walked the quantity back down. */
+          (atLineCap(it) ? ' aria-disabled="true"' : "") +
           ">+</button>" +
           "</div>" +
           '<div class="yl-cart-price-block">' +
@@ -3798,7 +3855,11 @@
              normalizeGiftCardCode strips it before the lookup. */
           '    <input type="text" id="yl-cart-giftcard-input" name="gift_card_code" class="yl-cart-giftcard-input" placeholder="YALL-XXXX-XXXX-XXXX" maxlength="24" autocomplete="off" autocapitalize="characters" spellcheck="false" aria-label="Gift card code" value="' +
           escapeHtml(state.giftCardDraft || "") +
-          '">' +
+          '"' +
+          (state.giftCardError
+            ? ' aria-invalid="true" aria-describedby="yl-cart-giftcard-msg"'
+            : "") +
+          ">" +
           '    <button type="button" class="yl-cart-giftcard-btn"' +
           (state.giftCardLoading ? " disabled" : "") +
           ">" +
@@ -3806,7 +3867,7 @@
           "</button>" +
           "  </div>" +
           (state.giftCardError
-            ? '  <div class="yl-cart-giftcard-msg" role="alert">' +
+            ? '  <div class="yl-cart-giftcard-msg" id="yl-cart-giftcard-msg" role="alert">' +
               escapeHtml(state.giftCardError) +
               "</div>"
             : "") +
@@ -4866,7 +4927,9 @@
          is delivered by email, and sending the market along had the
          confirmation page telling its buyer to collect it at a table. */
       state.isPickup && shipsSomething ? state.pickupMarket : null,
-      state.appliedGiftCard ? state.appliedGiftCard.code : null,
+      /* The drawer shows the card as paused while a gift card is in the
+         cart; sending it anyway got a 400 from the Worker on every tap. */
+      state.appliedGiftCard && !buyingGiftCard() ? state.appliedGiftCard.code : null,
       state.isGiftOrder && shipsSomething,
       state.giftMessage,
       promoCodeToSend()
@@ -5270,6 +5333,16 @@
     }
     existing.textContent = msg;
     syncDockHeight();
+    /* Unpinned (see syncDockHeight), the dock can be below the fold: bring
+       the refusal to the shopper rather than leave the tap unanswered. */
+    if (
+      drawer &&
+      typeof drawer.hasAttribute === "function" &&
+      drawer.hasAttribute("data-yl-dock-tall") &&
+      typeof existing.scrollIntoView === "function"
+    ) {
+      existing.scrollIntoView({ block: "nearest" });
+    }
   }
 
   function clearCheckoutError() {
@@ -5552,7 +5625,9 @@
         escapeHtml(tr("cart.promoPlaceholder", null, "Promo code")) +
         '" value="' +
         escapeHtml(state.promoDraft || "") +
-        '">' +
+        '"' +
+        (state.promoError ? ' aria-invalid="true" aria-describedby="yl-cart-promo-msg"' : "") +
+        ">" +
         '    <button type="button" class="yl-cart-giftcard-btn yl-cart-promo-btn"' +
         (state.promoLoading ? " disabled" : "") +
         ">" +
@@ -5569,7 +5644,7 @@
               "</div>"
             : "") +
         (state.promoError
-          ? '  <div class="yl-cart-giftcard-msg yl-cart-promo-msg" role="alert">' +
+          ? '  <div class="yl-cart-giftcard-msg yl-cart-promo-msg" id="yl-cart-promo-msg" role="alert">' +
             escapeHtml(state.promoError) +
             "</div>"
           : "") +
@@ -5628,8 +5703,10 @@
             var reason = promoReasonClass(data && data.reason);
             state.promoError = promoCopy(reason, data);
             track("Promo Code Rejected", { reason: reason });
+            var elsewhere = hadFocus ? "" : focusedFooterId();
             render();
             if (hadFocus) restorePromoFocus();
+            else if (elsewhere) restoreFooterFocus("#" + elsewhere);
           }
         })
         .catch(function (err) {
@@ -5638,8 +5715,10 @@
           var reason = promoReasonClass(err && err.reason ? err.reason : "network");
           state.promoError = promoCopy(reason);
           track("Promo Code Rejected", { reason: reason });
+          var elsewhere = hadFocus ? "" : focusedFooterId();
           render();
           if (hadFocus) restorePromoFocus();
+          else if (elsewhere) restoreFooterFocus("#" + elsewhere);
         });
     }
     if (applyBtn) applyBtn.addEventListener("click", doApplyPromo);
@@ -5672,6 +5751,15 @@
 
   function restorePromoFocus() {
     restoreFooterFocus(".yl-cart-promo-input");
+  }
+
+  /* The id of the footer control that has focus, when it has one. A late
+     answer re-renders the footer; the shopper may be typing in another box
+     by then, and the re-render must hand that box its focus back. */
+  function focusedFooterId() {
+    var active = typeof document !== "undefined" ? document.activeElement : null;
+    if (!active || !footEl || typeof footEl.contains !== "function") return "";
+    return footEl.contains(active) && /^[A-Za-z][\w-]*$/.test(active.id || "") ? active.id : "";
   }
 
   /* Attach a Worker verdict to the cart. False (nothing changes) unless the
@@ -5907,11 +5995,16 @@
 
   function buyNow(itemOrBtn, btnEl) {
     if (checkoutInFlight) return Promise.resolve(false);
+    /* An element, whatever attributes it has. This used to add "and has no
+       id", to tell a button from an item object -- and every product page's
+       Buy Now button has one (id="pdpBuyNow"), so the button itself was sent
+       as the item and the Worker answered "Product not found: pdpBuyNow". */
     var isDomBtn =
-      itemOrBtn &&
+      !!itemOrBtn &&
       typeof itemOrBtn === "object" &&
-      (itemOrBtn.tagName || typeof itemOrBtn.getAttribute === "function") &&
-      !itemOrBtn.id;
+      (itemOrBtn.nodeType === 1 ||
+        !!itemOrBtn.tagName ||
+        typeof itemOrBtn.getAttribute === "function");
     var btn = btnEl || (isDomBtn ? itemOrBtn : null);
     var item = isDomBtn ? readBuyNowItemFromButton(itemOrBtn) : itemOrBtn;
     var payload = buildBuyNowPayload(item);
@@ -6107,6 +6200,10 @@
       load();
       render();
       updateBadges();
+      /* The page came back with the drawer still open, and the re-render
+         above replaced whatever had focus: the keyboard was left on <body>
+         behind a modal drawer. */
+      if (drawerIsOpen && drawerClaimedPage) focusDrawer();
     });
   }
 

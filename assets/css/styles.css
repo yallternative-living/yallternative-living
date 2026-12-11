@@ -794,9 +794,10 @@ section {
     @media (max-width: 389px) {
       font-size: 0.875rem;
     }
-    /* Below 366px there is no room for it at any legible size, so the logo
-       mark carries the brand. */
-    @media (max-width: 365px) {
+    /* Below 370px there is no room for it at any legible size, so the logo
+       mark carries the brand. (365 left it clipped to "Y'allternati…" from
+       366 to 369px.) */
+    @media (max-width: 369px) {
       display: none;
     }
   }
@@ -816,10 +817,14 @@ section {
     gap: 14px;
   }
 
+  /* The bar only. Without the min-width these gaps reached the phone drawer,
+     which is this same element: its rows sat 12px apart in Spanish against
+     2px in English and the menu grew from 809 to 981px. */
   html:is([lang="de"], [lang="es"], [lang="fr"], [data-yl-lang]:not([data-yl-lang="en"])) & {
-    gap: 20px;
-
-    @media (max-width: 1200px) {
+    @media (min-width: 1201px) {
+      gap: 20px;
+    }
+    @media (min-width: 1025px) and (max-width: 1200px) {
       gap: 12px;
     }
     @media (min-width: 1025px) and (max-width: 1139px) {
@@ -2295,12 +2300,21 @@ section {
       top: 6px;
       right: 6px;
     }
+    /* Two lines rather than an ellipsis: "Coming Soon" was cut to "COMING
+       S…" on all seven cards at 320px, and "Próximamente" up to 375px. The
+       heart's 44px target ends 50px from the right edge; the flag stops
+       2px short of it. */
     & .card-flag {
       top: 8px;
       left: 8px;
-      max-width: calc(100% - 64px);
+      max-width: calc(100% - 60px);
+      padding: 4px 7px;
+      border-radius: 12px;
       font-size: 0.62rem;
-      letter-spacing: 0.04em;
+      letter-spacing: 0.02em;
+      white-space: normal;
+      overflow-wrap: anywhere;
+      text-overflow: clip;
     }
     /* Three 44px dots are what a 138px photo (a 320px phone) can hold; a
        fourth photo is on the product page. */
@@ -2940,6 +2954,9 @@ section {
   }
   .footer-bottom a {
     padding-block: 14px;
+    /* "Terms of / Service" across two 44px lines was two targets for one
+       link; a link moves to the next line whole. */
+    white-space: nowrap;
   }
   .footer-signup-form .btn {
     min-height: 44px;
@@ -5347,8 +5364,10 @@ section.policy-glance {
   }
 }
 
+/* Capped: the eighth card in a row waited 490ms before it even began to
+   fade, so a quick scroll showed a card 251px into view and still invisible. */
 .stagger > * {
-  transition-delay: calc(var(--i, 0) * 70ms);
+  transition-delay: calc(min(var(--i, 0), 3) * 70ms);
 }
 hr.rule {
   border: none;
@@ -5585,8 +5604,14 @@ hr.rule {
      was permanent chrome on every page, before the shop's own sticky filter
      row (rendered-page audit, 2026-12-11). The message is still the first
      thing on every page, and it is one flick up from anywhere. */
-  @media (max-width: 600px) {
-    position: static;
+  /* A landscape phone is in the same position for height: bar, header and
+     the shop's filter row were 175px of a 375px-tall screen. The compound
+     selector outranks .is-alternating's own `position: sticky`. */
+  @media (max-width: 600px), (max-height: 500px) {
+    &,
+    &.is-alternating {
+      position: static;
+    }
 
     & + .site-header {
       top: 0;
@@ -5597,11 +5622,24 @@ hr.rule {
 /* The countdown bar is 38px as shipped (one line of fallback copy) and 46px
    once main.js writes the countdown, which wraps to two lines on a phone:
    everything under it moved 8px on load (CLS 0.068 on a throttled phone).
-   Reserve the two-line height where the countdown wraps. */
-@media (max-width: 600px) {
+   Reserve the two-line height where the countdown wraps: it still wraps on
+   a tablet (46.4px measured from 601 to 768px, CLS 0.171 at 768), and on the
+   narrowest phones it takes three lines (60.8px at 320, CLS 0.214). */
+@media (max-width: 800px) {
   #yl-countdown-ticker {
     min-height: 46px;
   }
+}
+@media (max-width: 340px) {
+  #yl-countdown-ticker {
+    min-height: 61px;
+  }
+}
+
+/* The site's focus ring is whiskey, and so is this bar: the ring was drawn
+   in the bar's own colour and could not be seen in either theme. */
+.announcement-bar a:focus-visible {
+  outline-color: currentColor;
 }
 
 /* The whole countdown is one link to the events page. No underline at rest:
@@ -11158,7 +11196,7 @@ html:has(.announcement-bar) {
 }
 /* On phones the bar is not pinned (see .announcement-bar), so a jump only
    has the header to clear. */
-@media (max-width: 600px) {
+@media (max-width: 600px), (max-height: 500px) {
   html:has(.announcement-bar) {
     scroll-padding-top: 80px;
   }
@@ -12011,14 +12049,19 @@ hr.rule.safety-rule-tight + #reaction-report {
   max-width: 132px;
 }
 @media (max-width: 360px) {
-  /* .pdp-sticky-inner is the flex container (see above); this rule sat on
-     the bar itself and wrapped nothing, so the variant select stayed
-     squeezed on the narrowest phones. */
-  .pdp-sticky-inner {
-    flex-wrap: wrap;
+  /* One row. This used to wrap the select onto a row of its own, which made
+     the bar 152px tall (27% of a 568px screen) on every product with
+     options -- and the bar is now up from the first paint. The product's
+     name is the page's own heading; the price, the option and Add stay. */
+  .pdp-sticky-title {
+    display: none;
+  }
+  .pdp-sticky-info {
+    flex: 0 0 auto;
+    min-width: 0;
   }
   .pdp-sticky-variant-wrap {
-    flex: 1 1 100%;
+    flex: 1 1 0;
   }
   .pdp-sticky-variant-select {
     width: 100%;
@@ -12876,6 +12919,19 @@ dialog.yl-compare-modal::backdrop {
 
 /* The way in to the quiz from the top of the catalogue (shop.html, directly
    above #shopGrid). One quiet line; the link is a full 44px target. */
+.shop-count-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0 var(--space-3);
+  margin: 0 0 var(--space-3);
+
+  & .shop-count,
+  & .shop-quiz-entry {
+    margin: 0;
+  }
+}
 .shop-quiz-entry {
   display: flex;
   flex-wrap: wrap;
@@ -12884,6 +12940,16 @@ dialog.yl-compare-modal::backdrop {
   margin: 0 0 var(--space-3);
   font-size: 0.9rem;
   color: var(--paper-dim);
+}
+/* A phone has room for the count and the link on one line, not for the
+   question that introduces it. */
+@media (max-width: 600px) {
+  .shop-count-row {
+    margin-bottom: var(--space-2);
+  }
+  .shop-quiz-entry-lead {
+    display: none;
+  }
 }
 
 .shop-quiz-entry-link {

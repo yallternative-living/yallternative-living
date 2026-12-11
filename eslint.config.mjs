@@ -43,6 +43,7 @@ export default [
     files: [
       "scripts/announcement-bar-crowding.browser.test.js",
       "scripts/cart-drawer-layout.browser.test.js",
+      "scripts/cart-entry-points.browser.test.js",
       "scripts/challenger-m2-verification.browser.test.js",
       "scripts/challenger-search-interaction.browser.test.js",
       "scripts/challenger1-translation-adversarial.browser.test.js",

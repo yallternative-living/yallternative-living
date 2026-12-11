@@ -1758,6 +1758,15 @@
         "Your 10% off code goes to your inbox, so it only ever reaches you. Tell us which one."
       ],
       "note": "showForm() lede"
+    },
+    {
+      "key": "cart.maxReached",
+      "text": "That's all we have of this one.",
+      "source": "assets/js/cart.js",
+      "verify": [
+        "That's all we have of this one."
+      ],
+      "note": "Announced when + is pressed at the stock limit."
     }
   ]
 }

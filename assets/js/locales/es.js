@@ -994,7 +994,8 @@
     "auto.followYallternativelivingOn.6cccb8": "Sigue a @yallternativeliving en",
     "auto.and.cffa50": "y",
     "auto.forTheRealTime.748bd0": "para ver el calendario de pop-ups en tiempo real. Ahí publicamos exactamente dónde aterrizará la mesa la próxima vez.",
-    "faq.contactUs": "Contáctanos"
+    "faq.contactUs": "Contáctanos",
+    "cart.maxReached": "Eso es todo lo que tenemos de este."
   }
 };
 

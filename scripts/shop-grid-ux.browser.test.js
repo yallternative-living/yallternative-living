@@ -1365,6 +1365,173 @@ async function run() {
         `readings=${JSON.stringify(readings)}`
       );
     }
+
+    /* ---- 10: found by a hostile review of this work, 2026-12-11 ---- */
+    {
+      console.log(`\n10a. A filter put back before Apply moves nothing [${PHONE.name}]`);
+      const page = await openPage(browser, base, PHONE, "/shop.html");
+      const tapPill = (which) =>
+        page.evaluate((want) => {
+          const pills = Array.from(
+            document.querySelectorAll("#shopFilterSheet .filter-pill[data-filter]")
+          );
+          const pill =
+            want === "all"
+              ? pills.find((b) => b.getAttribute("data-filter") === "all")
+              : pills.find((b) => b.getAttribute("data-filter") !== "all");
+          if (!pill) return null;
+          pill.click();
+          return pill.getAttribute("data-filter");
+        }, which);
+      const applyFrom = async (y, taps) => {
+        await page.evaluate((top) => window.scrollTo({ top, behavior: "instant" }), y);
+        await sleep(300);
+        const before = await page.evaluate(() => Math.round(window.scrollY));
+        await page.evaluate(() => document.getElementById("shopFilterOpenBtn").click());
+        await page.waitForSelector("#shopFilterSheet[open]", { timeout: 4000 });
+        const tapped = [];
+        for (const t of taps) {
+          tapped.push(await tapPill(t));
+          await sleep(150);
+        }
+        await page.evaluate(() => document.getElementById("shopSheetApplyBtn").click());
+        await sleep(500);
+        const after = await page.evaluate(() => ({
+          y: Math.round(window.scrollY),
+          sheetOpen: document.getElementById("shopFilterSheet").open
+        }));
+        return { before, after, tapped };
+      };
+      const same = await applyFrom(2500, ["one", "all"]);
+      check(
+        "the sheet has category pills to tap, and Apply closes it",
+        same.tapped.length === 2 && same.tapped.every(Boolean) && !same.after.sheetOpen,
+        JSON.stringify(same)
+      );
+      check(
+        `a category chosen and then put back to All leaves the page where it was (${same.before} -> ${same.after.y})`,
+        same.before > 2000 && Math.abs(same.after.y - same.before) <= 2,
+        JSON.stringify(same)
+      );
+      const changed = await applyFrom(same.after.y, ["one"]);
+      check(
+        `control: a category that IS applied brings the results up (${changed.before} -> ${changed.after.y})`,
+        changed.after.y < changed.before - 500,
+        JSON.stringify(changed)
+      );
+      await page.browserContext().close();
+    }
+
+    {
+      console.log(`\n10b. Saved For Later shows the price its button adds [${SMALL_PHONE.name}]`);
+      const page = await openPage(browser, base, SMALL_PHONE, "/shop.html");
+      /* A product whose cheapest option is not the one Add to Cart adds. */
+      const subject = await page.evaluate(() => {
+        const products = (window.YL_PRODUCTS && window.YL_PRODUCTS.products) || [];
+        for (const p of products) {
+          const opts = p.variants && Array.isArray(p.variants.options) ? p.variants.options : [];
+          const cheaper = opts.some((o) => Number(o.priceDelta) < 0);
+          const card = document.querySelector(`#shopGrid > .card[data-id="${p.id}"]`);
+          if (!cheaper || p.comingSoon || !card || !card.querySelector(".yl-add-item")) continue;
+          const price = card.querySelector(".price");
+          return { id: p.id, cardPrice: price ? price.textContent.trim() : null };
+        }
+        return null;
+      });
+      check(
+        "the catalogue has a product with a cheaper option than the one its card adds",
+        !!subject && !!subject.cardPrice,
+        JSON.stringify(subject)
+      );
+      if (subject) {
+        await page.evaluate((id) => {
+          document.querySelector(`#shopGrid > .card[data-id="${id}"] .wish-btn`).click();
+        }, subject.id);
+        await sleep(200);
+        await page.evaluate(() => document.getElementById("wishToggle").click());
+        await sleep(500);
+        const row = await page.evaluate(() => {
+          const item = document.querySelector("#wishBody .wish-item");
+          if (!item) return null;
+          const price = item.querySelector(".price");
+          const add = item.querySelector(".yl-add-item");
+          return { price: price ? price.textContent.trim() : null, hasAdd: !!add };
+        });
+        check(
+          "the saved item is listed with a price and an Add to Cart",
+          !!row && !!row.price && row.hasAdd,
+          JSON.stringify(row)
+        );
+        if (row && row.hasAdd) {
+          await page.evaluate(() =>
+            document.querySelector("#wishBody .wish-item .yl-add-item").click()
+          );
+          await sleep(400);
+          const line = await page.evaluate(() => {
+            try {
+              const cart = JSON.parse(localStorage.getItem("yl-cart-v1") || "null");
+              const it = cart && cart.items && cart.items[0];
+              return it ? (Number(it.price) || 0) + (Number(it.variantDelta) || 0) : null;
+            } catch {
+              return null;
+            }
+          });
+          const shown = parseFloat(String(row.price).replace(/[^0-9.]/g, ""));
+          check(
+            `its price (${row.price}) is the card's (${subject.cardPrice}) and what the cart line costs ($${line})`,
+            line !== null &&
+              !/from/i.test(row.price) &&
+              row.price === subject.cardPrice &&
+              Math.abs(shown - line) < 0.005,
+            JSON.stringify({ row, subject, line })
+          );
+        }
+      }
+      await page.browserContext().close();
+    }
+
+    {
+      const NARROW = {
+        name: "phone 320x568",
+        width: 320,
+        height: 568,
+        isMobile: true,
+        hasTouch: true
+      };
+      console.log(`\n10c. Card flags are whole, clear of the heart [${NARROW.name}]`);
+      const page = await openPage(browser, base, NARROW, "/shop.html");
+      const flags = await page.evaluate(() =>
+        Array.from(document.querySelectorAll("#shopGrid > .card[data-id]"))
+          .map((card) => {
+            const flag = card.querySelector(".card-flag");
+            const heart = card.querySelector(".wish-btn");
+            if (!flag) return null;
+            const f = flag.getBoundingClientRect();
+            const h = heart ? heart.getBoundingClientRect() : null;
+            const heartLeft = h ? h.left + h.width / 2 - 22 : Infinity;
+            return {
+              id: card.getAttribute("data-id"),
+              text: flag.textContent.trim(),
+              clippedX: flag.scrollWidth > flag.clientWidth + 1,
+              clippedY: flag.scrollHeight > flag.clientHeight + 1,
+              underHeart: !!h && f.right > heartLeft && f.bottom > h.top
+            };
+          })
+          .filter(Boolean)
+      );
+      const cut = flags.filter((f) => f.clippedX || f.clippedY);
+      check(
+        `none of the ${flags.length} flags is cut off`,
+        flags.length >= 3 && cut.length === 0,
+        JSON.stringify(cut.slice(0, 4))
+      );
+      check(
+        "no flag runs under the heart's 44px target",
+        flags.length >= 3 && flags.every((f) => !f.underHeart),
+        JSON.stringify(flags.filter((f) => f.underHeart).slice(0, 4))
+      );
+      await page.browserContext().close();
+    }
   } finally {
     if (browser) await browser.close();
     await new Promise((resolve) => server.close(resolve));

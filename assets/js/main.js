@@ -446,7 +446,14 @@
         return;
       }
       var viewportH = window.innerHeight || (root && root.clientHeight) || 0;
-      var room = Math.round(viewportH - header.getBoundingClientRect().bottom);
+      /* The drawer hangs from the header's padding box (top: 100%), which
+         ends above its 1px bottom border; measuring to the border box left
+         the drawer 1px short of the screen's bottom edge. */
+      var headerBorder = 0;
+      if (typeof window.getComputedStyle === "function") {
+        headerBorder = parseFloat(window.getComputedStyle(header).borderBottomWidth) || 0;
+      }
+      var room = Math.round(viewportH - header.getBoundingClientRect().bottom + headerBorder);
       if (room > 120) {
         navLinks.style.minHeight = room + "px";
         navLinks.style.maxHeight = room + "px";
@@ -489,7 +496,15 @@
          whole DOM-order problem instead of fighting it. */
       if (open) {
         var firstLink = navLinks.querySelector("a");
-        if (firstLink) firstLink.focus();
+        /* preventScroll: focus() honours scroll-padding-top, and each open
+           walked the page behind the menu up by 16px (900, 884, 868...). */
+        if (firstLink) {
+          try {
+            firstLink.focus({ preventScroll: true });
+          } catch {
+            firstLink.focus();
+          }
+        }
       }
     });
     /* The drawer was five links and then roughly 900px of nothing, and it
@@ -3180,7 +3195,9 @@
           "<h4>" +
           attrEsc(p.name) +
           "</h4>" +
-          priceHTML(p) +
+          /* The price of the option Add to Cart adds, as on the card: this
+             row said "From $14" beside a button that added the $20 jar. */
+          cardPriceHTML(p) +
           '<div class="wish-item-actions">' +
           addToCartHTML(p) +
           '<button class="wish-remove" type="button" aria-label="Remove ' +
@@ -8242,6 +8259,54 @@
     }
   }
 
+  /* page.html#section in Spanish: the browser scrolls to the anchor, THEN the
+     translator swaps the words, the page above the target changes height and
+     the section the link was for ends up hundreds of pixels away (faq.html
+     #faq-12 landed 981px down a 667px screen). Put it back -- but only while
+     the visitor has not touched the page, so choosing a language by hand
+     never moves them. */
+  (function keepLinkedSectionAfterTranslation() {
+    if (
+      typeof document === "undefined" ||
+      typeof document.addEventListener !== "function" ||
+      typeof window.addEventListener !== "function"
+    ) {
+      return;
+    }
+    var touched = false;
+    ["wheel", "touchstart", "pointerdown", "keydown"].forEach(function (type) {
+      window.addEventListener(
+        type,
+        function () {
+          touched = true;
+        },
+        { passive: true }
+      );
+    });
+    document.addEventListener("yl-language-changed", function () {
+      if (touched) return;
+      var hash = window.location && window.location.hash ? window.location.hash.slice(1) : "";
+      if (!hash) return;
+      var id;
+      try {
+        id = decodeURIComponent(hash);
+      } catch {
+        return;
+      }
+      var target = document.getElementById(id);
+      if (!target || typeof target.scrollIntoView !== "function") return;
+      var settle =
+        typeof window.requestAnimationFrame === "function"
+          ? window.requestAnimationFrame
+          : function (fn) {
+              return setTimeout(fn, 0);
+            };
+      settle(function () {
+        if (!touched) target.scrollIntoView({ block: "start" });
+      });
+    });
+  })();
+
   function renderWorkshops(container, list) {
     var section = document.getElementById("workshopsSection");
     function draw() {
@@ -9561,10 +9626,26 @@
        of 172px and the results landed under the header). The jump waits for
        the sheet to close, however it is closed. */
     var anchorWhenSheetCloses = false;
+    /* What the grid holds, in order. Tapping Soaks and then All in the sheet
+       ends where it began; the page jumped 2,100px anyway because any render
+       armed the anchor. The jump is for a result that changed. */
+    function gridSignature() {
+      if (!grid || typeof grid.querySelectorAll !== "function") return "";
+      return Array.prototype.map
+        .call(grid.querySelectorAll("article.card[data-id]"), function (card) {
+          return card.getAttribute("data-id");
+        })
+        .join("|");
+    }
+    var gridWhenSheetOpened = null;
+    function noteSheetOpened() {
+      gridWhenSheetOpened = gridSignature();
+      anchorWhenSheetCloses = false;
+    }
     function renderFromUser() {
       render();
       if (document.body.classList.contains("shop-sheet-open")) {
-        anchorWhenSheetCloses = true;
+        anchorWhenSheetCloses = gridSignature() !== gridWhenSheetOpened;
         return;
       }
       anchorResults();
@@ -10124,6 +10205,7 @@
           sheet.setAttribute("open", "");
         }
         isOpen = true;
+        noteSheetOpened();
         document.body.classList.add("shop-sheet-open");
         setExpanded(true);
         var target = focusTarget && !focusTarget.hidden ? focusTarget : closeBtn;
@@ -10161,7 +10243,14 @@
           document.contains(back) &&
           back.offsetParent !== null
         ) {
-          back.focus();
+          /* preventScroll: handing focus back to the sticky Filter button
+             walked the page 6px (scroll-padding) every time the sheet
+             closed, changed or not. */
+          try {
+            back.focus({ preventScroll: true });
+          } catch {
+            back.focus();
+          }
         } else {
           var landing = document.getElementById("shopSearch");
           if (landing && typeof landing.focus === "function")
@@ -12282,8 +12371,35 @@
     /* Shows one question and moves focus to its heading, which is what tells
        a screen reader "Step 2 of 3: ..." (the options below are a radiogroup
        named by that same heading). */
+    /* A tap on an answer moves the quiz on 220ms later, and the next screen
+       arrives under the same finger: a double tap answered a question the
+       shopper had never seen, and on the last question it landed on the
+       result's "24 oz · $18" size and chose it for them. For a moment after
+       a screen changes, pointer taps on an answer or on the result do
+       nothing. Back, Next, Reset and Close are never held back, and neither
+       is the keyboard (detail 0). */
+    var QUIZ_SETTLE_MS = 350;
+    var quizScreenShownAt = 0;
+    function quizSettling() {
+      return Date.now() - quizScreenShownAt < QUIZ_SETTLE_MS;
+    }
+    /* Capture phase: stops the tap before the size pill is checked and
+       before the cart's own document listener sees an Add to Cart. */
+    quizSection.addEventListener(
+      "click",
+      function (e) {
+        if (!(e.detail > 0) || !quizSettling()) return;
+        var hit = e.target && typeof e.target.closest === "function" ? e.target : null;
+        if (!hit || !hit.closest(".quiz-option-card, #quiz-results-container")) return;
+        if (typeof e.preventDefault === "function") e.preventDefault();
+        if (typeof e.stopPropagation === "function") e.stopPropagation();
+      },
+      true
+    );
+
     function showQuizStep(stepEl) {
       if (!stepEl) return;
+      quizScreenShownAt = Date.now();
       quizStepEls().forEach(function (el) {
         el.style.display = el === stepEl ? "block" : "none";
       });
@@ -12396,7 +12512,7 @@
     var QUIZ_ADVANCE_MS = 220;
     var quizAdvanceTimer = null;
     quizSection.addEventListener("click", function (e) {
-      if (!(e.detail > 0)) return;
+      if (!(e.detail > 0) || quizSettling()) return;
       var card = e.target.closest(".quiz-option-card");
       if (!card) return;
       var stepEl = card.closest(".quiz-step");
@@ -12496,6 +12612,7 @@
 
     // Quiz Submission & Recommendation Calculation
     function showQuizResults() {
+      quizScreenShownAt = Date.now();
       /* Every question answered, or back to the first one that is not. The
          scorer's "missing answer means the first option" fallback is for
          callers without a form; the shopper is never matched on an answer
@@ -14262,9 +14379,9 @@
                 attrEsc(prod.id) +
                 '" data-has-variants="true" aria-expanded="false" aria-controls="' +
                 bundlePickerId +
-                '" aria-label="Choose options for ' +
+                '" aria-label="Add ' +
                 attrEsc(prod.name) +
-                '">' +
+                ': choose options">' +
                 "+ Add</button>";
               html += renderBundleVariantChipsHtml(prod, bundleMembers);
             } else if (hasVariants) {
@@ -14276,10 +14393,10 @@
                 attrEsc(prod.id) +
                 '" data-has-variants="true" aria-expanded="false" aria-controls="' +
                 pickerId +
-                '" aria-label="Select ' +
-                attrEsc(variantName) +
-                " for " +
+                '" aria-label="Add ' +
                 attrEsc(prod.name) +
+                ": choose " +
+                attrEsc(variantName) +
                 '">' +
                 "+ Add</button>";
               html += renderVariantChipsHtml(prod);
@@ -15896,7 +16013,15 @@
       if (!header || !header.getBoundingClientRect) return 0;
       var cs = typeof getComputedStyle === "function" ? getComputedStyle(header) : null;
       if (cs && cs.position !== "sticky" && cs.position !== "fixed") return 0;
-      return Math.max(0, Math.round(header.getBoundingClientRect().bottom));
+      /* Its bottom edge once STUCK, not where it is at load: on a phone the
+         announcement bar above it scrolls away, so the rect at load is 38px
+         lower and the sticky bar came in while the real button was still in
+         full view. Sticky inset plus height is the same in both states (see
+         syncBarTop on the shop). */
+      if (!cs) return Math.max(0, Math.round(header.getBoundingClientRect().bottom));
+      var stuckTop = parseFloat(cs.top) || 0;
+      var height = header.offsetHeight || header.getBoundingClientRect().height || 0;
+      return Math.max(0, Math.round(stuckTop + height));
     }
 
     function observePrimaryCta() {
@@ -16672,6 +16797,13 @@
       var q = clampQty(n);
       if (qtyInput) qtyInput.value = String(q);
       if (addBtn) addBtn.setAttribute("data-item-quantity", String(q));
+      /* The sticky bar's Add is the same purchase: with the stepper at 2 it
+         added 1. */
+      document
+        .querySelectorAll("#pdpStickyBar .pdp-sticky-add-btn.yl-add-item")
+        .forEach(function (stickyBtn) {
+          stickyBtn.setAttribute("data-item-quantity", String(q));
+        });
       document
         .querySelectorAll(".pdp-details .yl-buy-now, .pdp-actions .yl-buy-now")
         .forEach(function (buyBtn) {

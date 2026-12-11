@@ -88,6 +88,12 @@ async function openShop(browser, base, viewport) {
   return page;
 }
 
+/* How long a shopper looks at a new question before answering it. The quiz
+   ignores a tap on an answer for 350ms after a screen changes (a double tap
+   used to answer the next question unseen, see section 9), so a test that
+   answers faster than a person can read is testing that guard, not the quiz. */
+const READ_MS = 450;
+
 /** A finger on the middle of an element, scrolled into view first. */
 async function tap(page, selector) {
   const point = await page.evaluate(async (sel) => {
@@ -389,6 +395,7 @@ async function run() {
 
     // Through the middle questions to the last one.
     for (let i = 1; i < lastStep - 1; i++) {
+      await sleep(READ_MS);
       await tap(page, answerLabel(i, 0));
       await waitForStep(page, "quiz-step-" + (i + 2));
       await sleep(150);
@@ -522,7 +529,7 @@ async function run() {
         timeout: 4000
       });
       for (let i = 0; i < answers.length; i++) {
-        await sleep(150);
+        await sleep(READ_MS);
         await tap(page, `label[for="${groupName(i)}-${answers[i]}"]`);
         if (i < answers.length - 1) await waitForStep(page, "quiz-step-" + (i + 2));
       }
@@ -740,6 +747,84 @@ async function run() {
         kb.__errors.join(" | ")
       );
       await kb.browserContext().close();
+    }
+
+    /* A double tap. The quiz moves on 220ms after an answer and the next
+       screen arrives under the same finger: the second tap used to answer a
+       question the shopper had never seen, and after the last question it
+       landed on the result and chose a size for them (red team 2026-12-11). */
+    console.log(`\n9. a double tap answers one question, ${PHONE.width}x${PHONE.height}`);
+    {
+      const page = await openShop(browser, base, PHONE);
+      await tap(page, "#shop-quiz-entry-link");
+      await page.waitForFunction(() => document.getElementById("apothecary-quiz-modal").open, {
+        timeout: 4000
+      });
+      await sleep(600);
+      const centre = (sel) =>
+        page.evaluate((selector) => {
+          const el = document.querySelector(selector);
+          if (!el) return null;
+          const r = el.getBoundingClientRect();
+          return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+        }, sel);
+      const doubleTap = async (sel, gapMs) => {
+        const at = await centre(sel);
+        if (!at) throw new Error("nothing to tap at " + sel);
+        await page.touchscreen.tap(at.x, at.y);
+        await sleep(gapMs);
+        await page.touchscreen.tap(at.x, at.y);
+      };
+      const steps = await page.evaluate(
+        () => document.querySelectorAll("#apothecary-quiz-modal .quiz-step").length
+      );
+      await doubleTap("#quiz-step-1 .quiz-option-card", 300);
+      await waitForStep(page, "quiz-step-2");
+      await sleep(500);
+      const q2 = await readQuiz(page);
+      check(
+        "the second tap of a double tap on question 1 does not answer question 2",
+        steps >= 2 && q2.step === "quiz-step-2" && q2.checked === null && q2.checkedAnywhere === 1,
+        JSON.stringify({ step: q2.step, checked: q2.checked, anywhere: q2.checkedAnywhere })
+      );
+      for (let n = 2; n < steps; n++) {
+        await tap(page, `#quiz-step-${n} .quiz-option-card`);
+        await waitForStep(page, "quiz-step-" + (n + 1));
+        await sleep(500);
+      }
+      /* The last question, third answer: the result's size choices arrive
+         where that card was. */
+      const lastCards = await page.evaluate(
+        (n) => document.querySelectorAll(`#quiz-step-${n} .quiz-option-card`).length,
+        steps
+      );
+      const lastSel = `#quiz-step-${steps} .quiz-option-card:nth-of-type(${Math.min(3, lastCards)})`;
+      const lastPoint = await centre(lastSel);
+      await doubleTap(lastSel, 300);
+      await waitForResult(page);
+      await sleep(600);
+      const result = await page.evaluate((pt) => {
+        const root = document.getElementById("quiz-results-container");
+        const under = pt ? document.elementFromPoint(pt.x, pt.y) : null;
+        const badge = document.querySelector(".cart-count");
+        return {
+          controls: root.querySelectorAll("input, button, a[href]").length,
+          picked: root.querySelectorAll("input:checked").length,
+          underTapInResult: !!under && root.contains(under),
+          cart: badge ? parseInt(badge.textContent.trim() || "0", 10) || 0 : 0
+        };
+      }, lastPoint);
+      check(
+        "the result has landed under the finger (so the second tap had something to hit)",
+        !!lastPoint && result.controls > 0 && result.underTapInResult,
+        JSON.stringify(result)
+      );
+      check(
+        "the second tap of a double tap on the last question picks nothing and adds nothing",
+        result.picked === 0 && result.cart === 0,
+        JSON.stringify(result)
+      );
+      await page.browserContext().close();
     }
   } finally {
     if (browser) await browser.close();

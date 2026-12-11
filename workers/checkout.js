@@ -1985,6 +1985,59 @@ export const CHECKOUT_RATE_LIMIT = { limit: 12, period: 60 };
 /** How long an unpaid Checkout Session stays payable. Stripe's minimum is 30 minutes. */
 export const SESSION_EXPIRES_SECONDS = 31 * 60;
 
+/* How many earlier sessions one checkout will expire to get a card's money
+   back. One is the real case (Back from Stripe, then Checkout again); the
+   cap keeps a card with many abandoned tabs from turning one request into a
+   long run of Stripe calls. */
+const MAX_HOLDS_RECLAIMED = 3;
+
+/**
+ * Give a gift card back the money its earlier, UNPAID checkouts are holding.
+ *
+ * The order is what keeps this from being a double spend: the earlier
+ * session is expired at Stripe FIRST, and its hold is released only when
+ * Stripe confirms the expiry. An expired session cannot be paid, so the money
+ * it held is free. A session Stripe refuses to expire -- it has been paid, or
+ * Stripe cannot be reached -- keeps its hold, and this checkout gets whatever
+ * is left, exactly as before.
+ *
+ * Whoever holds the code may do this; the code is the credential. The
+ * `checkout.session.expired` webhook that follows finds the hold already
+ * released (a no-op) and releases that session's inventory holds as usual.
+ *
+ * @returns {Promise<number>} the card's spendable balance afterwards
+ */
+async function reclaimUnpaidHolds(env, ledger, availableCents) {
+  let holds;
+  try {
+    holds = await ledger.activeHolds();
+  } catch (err) {
+    console.error("checkout: could not list a gift card's open holds:", err);
+    return availableCents;
+  }
+  let reclaimed = false;
+  for (const hold of holds.slice(0, MAX_HOLDS_RECLAIMED)) {
+    let expired = false;
+    try {
+      expired = await expireSession(env, hold.sessionId);
+    } catch (err) {
+      console.error(`checkout: expiring superseded session ${hold.sessionId} threw:`, err);
+    }
+    if (!expired) continue;
+    try {
+      const result = await ledger.release({ sessionId: hold.sessionId, reason: "superseded" });
+      if (result && result.released) reclaimed = true;
+    } catch (err) {
+      // The session is expired, so the webhook (or the ledger's own alarm)
+      // still lets the money go; this checkout just does not get it.
+      console.error(`checkout: releasing superseded hold ${hold.sessionId} threw:`, err);
+    }
+  }
+  if (!reclaimed) return availableCents;
+  const after = await ledger.getBalance();
+  return after && after.issued ? after.balanceCents : availableCents;
+}
+
 async function handleCheckout(request, env, ctx, origin) {
   {
     // `failOpen` covers a missing backend; a backend that THROWS (a Durable
@@ -2438,7 +2491,19 @@ async function handleCheckout(request, env, ctx, origin) {
           if (err instanceof LedgerError) snapshot = null;
           else throw err;
         }
-        const availableCents = snapshot && snapshot.issued ? snapshot.balanceCents : 0;
+        let availableCents = snapshot && snapshot.issued ? snapshot.balanceCents : 0;
+        // Money held by this card's own earlier, unpaid checkout. A shopper
+        // who pressed Back from Stripe and checked out again was told "That
+        // gift card has no balance left" for the next 31 minutes: the first
+        // session still held the whole card (2026-12 review).
+        if (
+          snapshot &&
+          snapshot.issued &&
+          snapshot.pendingCents > 0 &&
+          availableCents < totalCents
+        ) {
+          availableCents = await reclaimUnpaidHolds(env, ledger, availableCents);
+        }
         if (!(availableCents > 0)) {
           throw new ClientError("That gift card has no balance left.");
         }

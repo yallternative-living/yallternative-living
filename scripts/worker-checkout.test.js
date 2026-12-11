@@ -296,6 +296,13 @@ async function executeCheckout(body, options = {}) {
     ? { ...(await makeLedgerEnv(options.cards)), ...options.env }
     : await makeLedgerEnv(options.cards);
 
+  /* `priorHolds`: {code: [{sessionId, cents}]} -- holds already open against a
+     card when this checkout arrives (an earlier, unfinished attempt). */
+  for (const [code, holds] of Object.entries(options.priorHolds || {})) {
+    const { giftCardLedger } = await import("../workers/state/gift-card-ledger.js");
+    for (const hold of holds) await giftCardLedger(env, code).reserve(hold);
+  }
+
   const originalFetch = global.fetch;
   global.fetch = async (url, opts) => {
     const u = String(url);
@@ -868,6 +875,86 @@ async function runWorkerCheckoutTests() {
     const after = await giftCardLedger(result.env, "YALL-RACE-RACE-RACE").getBalance();
     eq(after.pendingCents, 500, "Only the winning session holds the money");
     eq(after.balanceCents, 0, "The card was not debited twice");
+  }
+
+  // Test 7b-2: Back from Stripe, then Checkout again. The first session still
+  // holds the whole card; it is unpaid, so it is expired at Stripe and its
+  // hold released, and the second checkout gets the card.
+  {
+    const { giftCardLedger } = await import("../workers/state/gift-card-ledger.js");
+    const again = await executeCheckout(
+      { items: [{ id: "lavender-soak", qty: 1 }], gift_card_code: "YALL-BACK-BACK-BACK" },
+      {
+        cards: { "YALL-BACK-BACK-BACK": 500 },
+        priorHolds: { "YALL-BACK-BACK-BACK": [{ sessionId: "cs_first_attempt", cents: 500 }] }
+      }
+    );
+    eq(again.status, 200, "a second checkout after Back from Stripe is not refused");
+    assert(
+      again.expiredSessions.length === 1 &&
+        again.expiredSessions[0].includes("cs_first_attempt/expire"),
+      "...the first, unpaid session is expired at Stripe so it can never be paid"
+    );
+    eq(
+      again.couponParams && again.couponParams.get("amount_off"),
+      "500",
+      "...and the card's money goes to the new session"
+    );
+    const after = await giftCardLedger(again.env, "YALL-BACK-BACK-BACK").getBalance();
+    eq(after.pendingCents, 500, "...held once, by the new session");
+    eq(after.balanceCents, 0, "...with nothing counted twice");
+    const audit = await giftCardLedger(again.env, "YALL-BACK-BACK-BACK").audit();
+    eq(audit.ok, true, "...and the ledger still balances");
+    eq(
+      (await giftCardLedger(again.env, "YALL-BACK-BACK-BACK").activeHolds()).map(
+        (h) => h.sessionId
+      ),
+      ["cs_test_mock_session"],
+      "...the only open hold is the new session's"
+    );
+
+    /* The earlier session was PAID (Stripe refuses to expire it): its hold
+       stands and the money is not handed out twice. */
+    const paid = await executeCheckout(
+      { items: [{ id: "lavender-soak", qty: 1 }], gift_card_code: "YALL-PAID-PAID-PAID" },
+      {
+        cards: { "YALL-PAID-PAID-PAID": 500 },
+        priorHolds: { "YALL-PAID-PAID-PAID": [{ sessionId: "cs_already_paid", cents: 500 }] },
+        expireResults: [false]
+      }
+    );
+    eq(paid.status, 400, "a card held by a session Stripe will not expire is still refused");
+    eq(paid.data.error, "That gift card has no balance left.", "...in the same words as before");
+    eq(paid.couponParams, null, "...with no coupon minted");
+    const paidAfter = await giftCardLedger(paid.env, "YALL-PAID-PAID-PAID").getBalance();
+    eq(paidAfter.pendingCents, 500, "...and the earlier hold untouched");
+
+    /* Stripe unreachable: same answer, nothing released on a guess. */
+    const down = await executeCheckout(
+      { items: [{ id: "lavender-soak", qty: 1 }], gift_card_code: "YALL-DOWN-DOWN-DOWN" },
+      {
+        cards: { "YALL-DOWN-DOWN-DOWN": 500 },
+        priorHolds: { "YALL-DOWN-DOWN-DOWN": [{ sessionId: "cs_unknown_state", cents: 500 }] },
+        expireResults: ["throw"]
+      }
+    );
+    eq(down.status, 400, "an expiry that never reached Stripe releases nothing");
+    eq(
+      (await giftCardLedger(down.env, "YALL-DOWN-DOWN-DOWN").getBalance()).pendingCents,
+      500,
+      "...the earlier hold stands"
+    );
+
+    /* A card with enough left for this cart leaves other sessions alone. */
+    const roomy = await executeCheckout(
+      { items: [{ id: "lavender-soak", qty: 1 }], gift_card_code: "YALL-ROOM-ROOM-ROOM" },
+      {
+        cards: { "YALL-ROOM-ROOM-ROOM": 10000 },
+        priorHolds: { "YALL-ROOM-ROOM-ROOM": [{ sessionId: "cs_other_cart", cents: 500 }] }
+      }
+    );
+    eq(roomy.status, 200, "a card that still covers the cart checks out");
+    eq(roomy.expiredSessions.length, 0, "...without expiring anybody else's session");
   }
 
   // Test 7c: a card with nothing on it, and a card that does not exist, are

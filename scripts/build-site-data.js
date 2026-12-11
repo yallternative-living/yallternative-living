@@ -5011,87 +5011,106 @@ function buildSiteData() {
     }
     const shopCatalogRe = /(<!-- SHOP_CATALOG:START -->)[\s\S]*?(<!-- SHOP_CATALOG:END -->)/;
     if (!shopCatalogRe.test(shopHtmlForGrid)) return;
-    const cardsHtml = PRODUCTS.map(function (p, idx) {
-      const range = variantPriceRange(p);
-      const priceText =
-        range.low === range.high
-          ? formatMoney(range.low)
-          : formatMoney(range.low) + " &ndash; " + formatMoney(range.high);
-      const catLabel = CATEGORY_LABEL[p.category] || p.category || "";
-      const badge = p.comingSoon
-        ? '<span class="stock-badge coming-soon">Coming Soon</span>'
-        : isSoldOut(p)
-          ? '<span class="stock-badge sold-out">Sold Out</span>'
+    /* The order main.js's "featured" sort gives (sortProducts): what can be
+       bought first, Coming Soon after, each half in catalogue order. The
+       pre-render used plain catalogue order, so the gift card was 22nd here
+       and 15th once the script ran, and the grid a crawler or a no-JS
+       visitor saw opened with different cards from everyone else's. */
+    const shopOrder = PRODUCTS.filter(function (p) {
+      return !p.comingSoon;
+    }).concat(
+      PRODUCTS.filter(function (p) {
+        return p.comingSoon;
+      })
+    );
+    const cardsHtml = shopOrder
+      .map(function (p, idx) {
+        const range = variantPriceRange(p);
+        const priceText =
+          range.low === range.high
+            ? formatMoney(range.low)
+            : formatMoney(range.low) + " &ndash; " + formatMoney(range.high);
+        const catLabel = CATEGORY_LABEL[p.category] || p.category || "";
+        const badge = p.comingSoon
+          ? '<span class="stock-badge coming-soon">Coming Soon</span>'
+          : isSoldOut(p)
+            ? '<span class="stock-badge sold-out">Sold Out</span>'
+            : "";
+        const mediaHtml = pictureFromManifest(p.image, MANIFEST, {
+          alt: p.name,
+          width: 600,
+          height: 510,
+          loading: idx < 4 ? "eager" : "lazy",
+          fetchpriority: idx < 4 ? "high" : undefined,
+          sizes: "(max-width: 600px) 90vw, (max-width: 980px) 45vw, 30vw"
+        });
+        const altImg = Array.isArray(p.images)
+          ? p.images.find(function (im) {
+              return im && im !== p.image;
+            })
+          : null;
+        const altMediaHtml = altImg
+          ? pictureFromManifest(altImg, MANIFEST, {
+              alt: "",
+              width: 600,
+              height: 510,
+              loading: "lazy",
+              className: "card-media-alt",
+              sizes: "(max-width: 600px) 90vw, (max-width: 980px) 45vw, 30vw"
+            })
           : "";
-      const mediaHtml = pictureFromManifest(p.image, MANIFEST, {
-        alt: p.name,
-        width: 600,
-        height: 510,
-        loading: idx < 4 ? "eager" : "lazy",
-        fetchpriority: idx < 4 ? "high" : undefined,
-        sizes: "(max-width: 600px) 90vw, (max-width: 980px) 45vw, 30vw"
-      });
-      const altImg = Array.isArray(p.images)
-        ? p.images.find(function (im) {
-            return im && im !== p.image;
-          })
-        : null;
-      const altMediaHtml = altImg
-        ? pictureFromManifest(altImg, MANIFEST, {
-            alt: "",
-            width: 600,
-            height: 510,
-            loading: "lazy",
-            className: "card-media-alt",
-            sizes: "(max-width: 600px) 90vw, (max-width: 980px) 45vw, 30vw"
-          })
-        : "";
-      const compareBtnHtml =
-        p.id !== "yallternative-gift-card"
-          ? '                <button type="button" class="card-compare-btn" data-compare-id="' +
-            escapeHtml(p.id) +
-            '" aria-pressed="false" aria-label="' +
-            escapeHtml("Compare " + p.name) +
-            '">Compare</button>\n'
-          : "";
-      return (
-        '        <article class="card" data-id="' +
-        escapeHtml(p.id) +
-        '" data-category="' +
-        escapeHtml(p.category || "") +
-        '">\n' +
-        '          <div class="card-media">' +
-        mediaHtml +
-        altMediaHtml +
-        "</div>\n" +
-        '          <div class="card-body">\n' +
-        '            <span class="card-cat">' +
-        escapeHtml(catLabel) +
-        "</span>\n" +
-        '            <h3><a class="card-title-link" href="products/' +
-        escapeHtml(p.id) +
-        '.html">' +
-        escapeHtml(p.name) +
-        "</a></h3>\n" +
-        /* .card-blurb, like main.js's cardHTML: the phone's two-column card
+        const compareBtnHtml =
+          p.id !== "yallternative-gift-card"
+            ? '                <button type="button" class="card-compare-btn" data-compare-id="' +
+              escapeHtml(p.id) +
+              '" aria-pressed="false" aria-label="' +
+              escapeHtml("Compare " + p.name) +
+              '">Compare</button>\n'
+            : "";
+        return (
+          '        <article class="card" data-id="' +
+          escapeHtml(p.id) +
+          '" data-category="' +
+          escapeHtml(p.category || "") +
+          '">\n' +
+          /* The photo is a link here too, as in main.js's cardHTML: without
+           JS not one of the 22 photos led anywhere. Same destination as the
+           title link, so it is out of the tab order and unannounced. */
+          '          <div class="card-media"><a class="card-media-link" href="products/' +
+          escapeHtml(p.id) +
+          '.html" tabindex="-1" aria-hidden="true">' +
+          mediaHtml +
+          altMediaHtml +
+          "</a></div>\n" +
+          '          <div class="card-body">\n' +
+          '            <span class="card-cat">' +
+          escapeHtml(catLabel) +
+          "</span>\n" +
+          '            <h3><a class="card-title-link" href="products/' +
+          escapeHtml(p.id) +
+          '.html">' +
+          escapeHtml(p.name) +
+          "</a></h3>\n" +
+          /* .card-blurb, like main.js's cardHTML: the phone's two-column card
            hides the description, and this pre-render is what paints until
            main.js replaces it, so it has to answer to the same rule. */
-        '            <p class="card-blurb">' +
-        escapeHtml(p.blurb || "") +
-        "</p>\n" +
-        (badge ? "            " + badge + "\n" : "") +
-        '            <div class="card-foot">\n' +
-        '              <div class="card-foot-row">\n' +
-        '                <span class="price">' +
-        priceText +
-        "</span>\n" +
-        compareBtnHtml +
-        "              </div>\n" +
-        "            </div>\n" +
-        "          </div>\n" +
-        "        </article>"
-      );
-    }).join("\n");
+          '            <p class="card-blurb">' +
+          escapeHtml(p.blurb || "") +
+          "</p>\n" +
+          (badge ? "            " + badge + "\n" : "") +
+          '            <div class="card-foot">\n' +
+          '              <div class="card-foot-row">\n' +
+          '                <span class="price">' +
+          priceText +
+          "</span>\n" +
+          compareBtnHtml +
+          "              </div>\n" +
+          "            </div>\n" +
+          "          </div>\n" +
+          "        </article>"
+        );
+      })
+      .join("\n");
     const updatedShopGrid = shopHtmlForGrid.replace(shopCatalogRe, function (m, start, end) {
       return start + "\n" + cardsHtml + "\n        " + end;
     });
