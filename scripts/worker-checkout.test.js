@@ -1466,6 +1466,30 @@ async function runWorkerCheckoutTests() {
         },
         ...SENSITIVE
       },
+      // Market pick-up: the Worker recorded the market, nothing ships.
+      cs_test_pickup00001: {
+        id: "cs_test_pickup00001",
+        amount_total: 2800,
+        amount_subtotal: 2800,
+        total_details: { amount_discount: 0, amount_shipping: 0 },
+        currency: "usd",
+        payment_status: "paid",
+        status: "complete",
+        metadata: { pickup_market: "Merry Little Market (Taylors, SC)" },
+        customer_details: { email: "shopper@example.com", name: "Pat Shopper" }
+      },
+      // A gift card on its own: no address collected, no shipping charged.
+      cs_test_digital0001: {
+        id: "cs_test_digital0001",
+        amount_total: 2500,
+        amount_subtotal: 2500,
+        total_details: { amount_discount: 0, amount_shipping: 0 },
+        currency: "usd",
+        payment_status: "paid",
+        status: "complete",
+        metadata: {},
+        customer_details: { email: "shopper@example.com", name: "Pat Shopper" }
+      },
       // Abandoned on the Stripe page: exists, but no money was taken.
       cs_test_unpaid00001: {
         id: "cs_test_unpaid00001",
@@ -1515,6 +1539,31 @@ async function runWorkerCheckoutTests() {
         body: JSON.stringify(body)
       });
 
+    // How the order reaches its buyer: one word, and never the market's name.
+    {
+      const env = await makeEnv();
+      const pickup = await worker.fetch(post({ sessionId: "cs_test_pickup00001" }), env, {
+        waitUntil: () => {}
+      });
+      eq(pickup.status, 200, "order-summary: pick-up session answers 200");
+      const pickupData = await pickup.json();
+      eq(pickupData.fulfillment, "pickup", "order-summary: a pick-up order says pickup");
+      eq(
+        JSON.stringify(pickupData).includes("Merry Little Market"),
+        false,
+        "order-summary: the market's name stays out of the payload"
+      );
+      const digital = await worker.fetch(post({ sessionId: "cs_test_digital0001" }), env, {
+        waitUntil: () => {}
+      });
+      eq(digital.status, 200, "order-summary: digital session answers 200");
+      eq(
+        (await digital.json()).fulfillment,
+        "digital",
+        "order-summary: no address and no shipping charge is a digital order"
+      );
+    }
+
     // Happy path: promo code.
     {
       const env = await makeEnv();
@@ -1530,6 +1579,7 @@ async function runWorkerCheckoutTests() {
       eq(data.giftCardAppliedCents, 0, "order-summary: no gift-card portion on a promo order");
       eq(data.paymentStatus, "paid", "order-summary: paymentStatus passed through, not defaulted");
       eq(data.status, "complete", "order-summary: status passed through, not defaulted");
+      eq(data.fulfillment, "ship", "order-summary: an order with a shipping address ships");
       const text = JSON.stringify(data);
       for (const needle of [
         "shopper@example.com",

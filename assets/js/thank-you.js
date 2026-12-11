@@ -142,10 +142,68 @@
     var securePillEl = document.getElementById("thankYouSecurePill");
     var timelineEl = document.getElementById("thankYouTimeline");
     var timelineStep1SubEl = document.getElementById("thankYouTimelineStep1Sub");
+    var timelineLine1El = document.getElementById("thankYouTimelineLine1");
+    var timelineStep2El = document.getElementById("thankYouTimelineStep2");
+    var timelineStep3TitleEl = document.getElementById("thankYouTimelineStep3Title");
+    var timelineStep3SubEl = document.getElementById("thankYouTimelineStep3Sub");
+
+    /* What happens next depends on how the order reaches its buyer, and the
+       page used to tell every one of them the same thing: "headed for the
+       workbench ... we'll follow up once it ships", over a timeline ending
+       "On Its Way - Tracking sent" -- to someone collecting at a market on
+       Saturday, and to someone who had just bought an emailed gift card.
+       The Worker's /api/order-summary now says which of three it is (one
+       word, see its header), and these are the words for each. The ship
+       sentence carries the same "1-3 business days" the FAQ, the shipping
+       policy and the confirmation email state. `covered` is a $0 order a
+       gift card paid for in full: Stripe sends no receipt for that, so the
+       sentence must not promise one. */
+    function nextStepsLede(kind, covered) {
+      var receipt = covered
+        ? "Nothing was charged, so Stripe won't send a receipt: your confirmation comes by " +
+          "email from us at Y'allternative Living"
+        : "Your receipt is on its way by email from Stripe";
+      if (kind === "pickup") {
+        return (
+          "Your order is in. We'll have it packed and waiting at our table at the market you " +
+          "picked, no shipping needed. " +
+          receipt +
+          ", and the market, date and hours are in your confirmation from us."
+        );
+      }
+      if (kind === "digital") {
+        return (
+          "Your order is in, and there's nothing to ship: it's delivered by email. " + receipt + "."
+        );
+      }
+      return (
+        "Your order is in and headed for the workbench in Landrum, SC. Most orders ship in " +
+        "1\u20133 business days. " +
+        receipt +
+        ", and we'll send tracking the moment it ships."
+      );
+    }
+    function showTimelineFor(kind) {
+      var digital = kind === "digital";
+      if (timelineStep2El) timelineStep2El.hidden = digital;
+      if (timelineLine1El) timelineLine1El.hidden = digital;
+      if (timelineStep3TitleEl) {
+        timelineStep3TitleEl.textContent =
+          kind === "pickup" ? "Market Pick-Up" : digital ? "Delivered By Email" : "On Its Way";
+      }
+      if (timelineStep3SubEl) {
+        timelineStep3SubEl.textContent =
+          kind === "pickup"
+            ? "Packed and waiting at our table"
+            : digital
+              ? "Check the inbox"
+              : "Ships in 1\u20133 business days";
+      }
+    }
 
     /* Reached when the Worker cannot vouch for the session: no total, no
        "paid" wording, and a pointer at the two records that do exist. */
-    function showUnconfirmed() {
+    function showUnconfirmed(unreachable) {
       if (eyebrowEl) eyebrowEl.textContent = "Order Confirmation";
       if (badgeWrapEl) badgeWrapEl.hidden = true;
       if (cardEl) {
@@ -158,11 +216,74 @@
       if (securePillEl) securePillEl.hidden = true;
       if (timelineEl) timelineEl.hidden = true;
       if (timelineStep1SubEl) timelineStep1SubEl.textContent = "Awaiting confirmation";
+      /* Two different facts, and they used to share one sentence. The
+         Worker never answering says nothing about the payment; the Worker
+         answering "no paid order under this reference" does (an abandoned
+         or expired checkout reads the same as a wrong id, by design). The
+         cart is only emptied on a confirmed order, so in both cases it is
+         still there. */
+      if (ledeEl) {
+        ledeEl.textContent = unreachable
+          ? "We couldn't reach our order system to confirm this one just now. That says " +
+            "nothing about your payment: if Stripe emailed you a receipt, your order is in."
+          : "We couldn't find a finished payment for this checkout. If Stripe emailed you a " +
+            "receipt, your order is in and this page is just behind; if not, nothing was " +
+            "charged and your cart is still saved.";
+      }
+      showRetry();
+    }
+
+    /* "Not confirmed yet" used to be the end of the road: no way to ask
+       again, and the one suggestion (the lookup) talks to the same Worker
+       that had just failed. Now there is a button that asks again and a
+       person's address, right under the sentence. Built once, with DOM
+       calls only. */
+    var retryWrap = null;
+    function showRetry() {
+      if (!ledeEl || !ledeEl.parentNode || typeof document.createElement !== "function") return;
+      if (!retryWrap) {
+        retryWrap = document.createElement("p");
+        retryWrap.className = "thank-you-retry";
+        var again = document.createElement("button");
+        again.type = "button";
+        again.className = "btn btn-outline btn-sm";
+        again.id = "thankYouCheckAgain";
+        again.textContent = "Check again";
+        again.addEventListener("click", function () {
+          if (typeof retryOrderSummary === "function") retryOrderSummary();
+        });
+        var mail = document.createElement("a");
+        mail.href =
+          "mailto:orders@yallternativeliving.com?subject=" +
+          encodeURIComponent("Order check: " + sessionId);
+        mail.textContent = "email orders@yallternativeliving.com";
+        retryWrap.appendChild(again);
+        retryWrap.appendChild(document.createTextNode(" or "));
+        retryWrap.appendChild(mail);
+        retryWrap.appendChild(document.createTextNode(" and a person will look."));
+        ledeEl.parentNode.insertBefore(retryWrap, ledeEl.nextSibling);
+      }
+      retryWrap.hidden = false;
+    }
+    var retryOrderSummary = null;
+    /* While the Worker has not answered, the page must not say "your order
+       is in" above a card that says "Confirming payment...". */
+    function showPending() {
+      if (eyebrowEl) eyebrowEl.textContent = "Order Received";
+      if (badgeText) badgeText.textContent = "Confirming payment\u2026";
+      if (cardEl) {
+        cardEl.classList.remove("is-unconfirmed");
+        cardEl.classList.add("is-pending");
+        cardEl.hidden = false;
+      }
+      if (badgeWrapEl) badgeWrapEl.hidden = false;
+      if (securePillEl) securePillEl.hidden = true;
+      if (timelineEl) timelineEl.hidden = true;
+      if (retryWrap) retryWrap.hidden = true;
       if (ledeEl) {
         ledeEl.textContent =
-          "We couldn't confirm this order from here just now. If you just checked out, " +
-          "your receipt is in the confirmation email from Stripe, and you can look " +
-          "the order up below with the reference on this page.";
+          "One moment while we confirm your payment with Stripe. This usually takes a " +
+          "second or two; your order details will appear right here.";
       }
     }
 
@@ -194,25 +315,28 @@
       }
     } else {
       /* A real-looking redirect: show the card with the reference, but call
-         it what it is until the Worker answers. */
-      if (eyebrowEl) eyebrowEl.textContent = "Order Received";
-      if (badgeText) badgeText.textContent = "Confirming payment\u2026";
-      if (cardEl) {
-        cardEl.classList.add("is-pending");
-        cardEl.hidden = false;
-      }
-      if (badgeWrapEl) badgeWrapEl.hidden = false;
-      /* Still unconfirmed at this point too -- the fetch below hasn't
-         answered yet -- so the "paid" pill and timeline stay hidden until
-         the confirmed branch earns them back. */
-      if (securePillEl) securePillEl.hidden = true;
-      if (timelineEl) timelineEl.hidden = true;
+         it what it is until the Worker answers. Still unconfirmed at this
+         point -- the fetch below hasn't answered yet -- so the "paid" pill
+         and timeline stay hidden until the confirmed branch earns them. */
+      showPending();
     }
 
     var sessionRow = document.getElementById("thankYouSessionRow");
     var sessionCode = document.getElementById("thankYouSessionCode");
     if (isValidSession && sessionRow && sessionCode) {
       sessionCode.textContent = sessionId;
+      /* The short number, derived exactly as the confirmation email derives
+         it (workers/routes/stripe-webhook.js shortOrderRef) and as
+         orders.html shows it: the last 8 letters and digits, upper-cased. */
+      var orderNumberEl = document.getElementById("thankYouOrderNumber");
+      if (orderNumberEl) {
+        orderNumberEl.textContent =
+          "#" +
+          sessionId
+            .replace(/[^A-Za-z0-9]/g, "")
+            .slice(-8)
+            .toUpperCase();
+      }
       sessionRow.hidden = false;
 
       /* The `amount` in the URL was computed when the Worker CREATED the
@@ -225,7 +349,7 @@
          never put a "verified" total on screen for money that was not
          taken. */
       if (typeof fetch !== "function") {
-        showUnconfirmed();
+        showUnconfirmed(true);
       } else {
         /* One failed request used to be the verdict: a 500, a 429 or a
            dropped connection right after the redirect told someone who had
@@ -274,6 +398,16 @@
               if (securePillEl) securePillEl.hidden = false;
               if (timelineEl) timelineEl.hidden = false;
               if (timelineStep1SubEl) timelineStep1SubEl.textContent = "Payment confirmed";
+              if (retryWrap) retryWrap.hidden = true;
+              /* An older Worker sends no `fulfillment`; that reads as a
+                 parcel, which is what the page always assumed. */
+              var kind =
+                summary.fulfillment === "pickup" || summary.fulfillment === "digital"
+                  ? summary.fulfillment
+                  : "ship";
+              var covered = summary.amountTotalCents === 0;
+              showTimelineFor(kind);
+              if (ledeEl) ledeEl.textContent = nextStepsLede(kind, covered);
               confirmOrder();
               if (amountDisplay) {
                 amountDisplay.textContent = money(summary.amountTotalCents / 100);
@@ -289,12 +423,6 @@
                 if (securePillEl) securePillEl.hidden = true;
                 if (timelineStep1SubEl) timelineStep1SubEl.textContent = "Covered in full";
                 if (eyebrowEl) eyebrowEl.textContent = "Order Confirmed";
-                if (ledeEl) {
-                  ledeEl.textContent =
-                    "Your order is in and headed for the workbench in Landrum, SC. Nothing was " +
-                    "charged, so Stripe won't send a receipt: your confirmation comes by email " +
-                    "from us at Y'allternative Living, and we'll follow up once it ships.";
-                }
               }
 
               /* Stripe folds a redeemed gift card into the same discount
@@ -329,8 +457,12 @@
               /* A rejected fetch (offline, dropped connection) or a busy
                  service. The card stays on "Confirming payment..." while
                  another attempt is scheduled. */
-              if (!askAgain(attempt)) showUnconfirmed();
+              if (!askAgain(attempt)) showUnconfirmed(true);
             });
+        };
+        retryOrderSummary = function () {
+          showPending();
+          askForSummary(0);
         };
         try {
           askForSummary(0);
@@ -476,6 +608,83 @@
 
   if (!form || typeof fetch !== "function") return;
 
+  /* From here the form is handled in script, so its messages are ours. With
+     native validation left on, typing "0614" got the browser's own bubble
+     ("Please match the requested format.") and this file's clearer message
+     never ran. The attribute is set here and not in the markup so the no-JS
+     round trip keeps the browser's checks. */
+  form.noValidate = true;
+
+  var DAYS_IN_MONTH = [31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+
+  /**
+   * "614", "0614", "6/14", "06-14" and "06/14" all mean June 14.
+   * @param {string} raw What was typed.
+   * @return {string} "MM/DD", or "" when it is not a real month and day.
+   */
+  function normalizeBirthday(raw) {
+    var text = String(raw || "").trim();
+    var parts = text.split(/[^0-9]+/).filter(Boolean);
+    var month;
+    var day;
+    if (parts.length === 2) {
+      month = parts[0];
+      day = parts[1];
+    } else if (parts.length === 1 && parts[0].length === 4) {
+      month = parts[0].slice(0, 2);
+      day = parts[0].slice(2);
+    } else if (parts.length === 1 && parts[0].length === 3) {
+      /* "614" is June 14; "101" is taken as October 1, the only reading
+         that is a real date when the first digit is 1 and the next is 0. */
+      var two = Number(parts[0].slice(0, 2));
+      if (parts[0].charAt(0) === "1" && two >= 10 && two <= 12) {
+        month = parts[0].slice(0, 2);
+        day = parts[0].slice(2);
+      } else {
+        month = parts[0].slice(0, 1);
+        day = parts[0].slice(1);
+      }
+    } else {
+      return "";
+    }
+    var m = Number(month);
+    var d = Number(day);
+    if (!(m >= 1 && m <= 12) || !(d >= 1 && d <= DAYS_IN_MONTH[m - 1])) return "";
+    return (m < 10 ? "0" : "") + m + "/" + (d < 10 ? "0" : "") + d;
+  }
+
+  /* Puts the slash in as the digits arrive, so a numeric keypad (which has
+     no "/") is all a phone needs. Only while typing forward: deleting is
+     never fought. */
+  var birthdayField = document.getElementById("bday_date");
+  if (birthdayField) {
+    var lastLength = birthdayField.value.length;
+    birthdayField.addEventListener("input", function () {
+      var value = birthdayField.value;
+      var grew = value.length > lastLength;
+      if (grew && /^[0-9]{1,2}$/.test(value)) {
+        if (value.length === 2 && Number(value) >= 1 && Number(value) <= 12) {
+          birthdayField.value = value + "/";
+        } else if (value.length === 1 && Number(value) > 1) {
+          birthdayField.value = "0" + value + "/";
+        } else if (value.length === 2 && value.charAt(0) === "1") {
+          /* "13".."19": the 1 was January, the second digit starts the day */
+          birthdayField.value = "01/" + value.charAt(1);
+        }
+      }
+      lastLength = birthdayField.value.length;
+      birthdayField.removeAttribute("aria-invalid");
+    });
+  }
+
+  function flag(input, message) {
+    say(message, true);
+    if (input) {
+      input.setAttribute("aria-invalid", "true");
+      if (typeof input.focus === "function") input.focus();
+    }
+  }
+
   form.addEventListener("submit", function (e) {
     e.preventDefault();
     var emailInput = document.getElementById("bday_email");
@@ -483,12 +692,19 @@
     var honeypot = form.querySelector('input[name="website_hp"]');
     if (honeypot && honeypot.value) return; /* silent, same as the restock form */
 
+    if (emailInput) emailInput.removeAttribute("aria-invalid");
+    if (dateInput) dateInput.removeAttribute("aria-invalid");
     var email = emailInput ? emailInput.value.trim() : "";
-    var birthday = dateInput ? dateInput.value.trim() : "";
-    if (!email || !birthday) {
-      say("We need both the email and the MM/DD date.", true);
+    if (!/^[^\s@]+@[^\s@.]+\.[^\s@]+$/.test(email)) {
+      flag(emailInput, "Enter the email address to send your birthday treat to.");
       return;
     }
+    var birthday = normalizeBirthday(dateInput ? dateInput.value : "");
+    if (!birthday) {
+      flag(dateInput, "Enter your birthday as month and day, like 06/14.");
+      return;
+    }
+    if (dateInput) dateInput.value = birthday;
 
     var button = form.querySelector('button[type="submit"]');
     var label = button ? button.textContent : "";

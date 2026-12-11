@@ -124,7 +124,7 @@
       <!-- Order Receipt & Next Steps Card -->
       <div class="thank-you-card" id="thankYouCard" hidden>
         <div class="thank-you-card-header">
-          <div class="receipt-status-badge">
+          <div class="receipt-status-badge" role="status">
             <span class="status-pulse" aria-hidden="true"></span>
             <span>Payment Received</span>
           </div>
@@ -144,10 +144,15 @@
 
         <div class="thank-you-session-row" id="thankYouSessionRow" hidden>
           <div class="session-label-group">
-            <span class="session-label">Order Reference</span>
+            <!-- The short number is the one the confirmation email leads
+                 with; the long reference under it is what Order Status asks
+                 for, and what the Copy button copies. -->
+            <span class="session-label">Order Number</span>
+            <span class="order-number" id="thankYouOrderNumber"></span>
+            <span class="session-label session-label-ref">Full reference</span>
             <code class="session-code" id="thankYouSessionCode"></code>
           </div>
-          <button type="button" class="btn-copy-ref" id="copyRefBtn" aria-label="Copy order reference ID" title="Copy Reference ID">
+          <button type="button" class="btn-copy-ref" id="copyRefBtn" aria-label="Copy the full order reference" title="Copy the full reference">
             <svg class="yl-icon" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path></svg>
             <span class="copy-text">Copy</span>
           </button>
@@ -165,8 +170,8 @@
               <span class="timeline-sub" id="thankYouTimelineStep1Sub">Payment confirmed</span>
             </div>
           </div>
-          <div class="timeline-line complete"></div>
-          <div class="timeline-step step-current">
+          <div class="timeline-line complete" id="thankYouTimelineLine1"></div>
+          <div class="timeline-step step-current" id="thankYouTimelineStep2">
             <div class="timeline-marker">
               <svg class="yl-icon" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 20A7 7 0 0 1 9.8 6.1C15.5 5 17 4.48 19 2c1 2 2 4.18 2 8 0 5.5-4.78 10-10 10Z"></path><path d="M2 21c0-3 1.85-5.36 5.08-6C9.5 14.52 12 13 13 12"></path></svg>
             </div>
@@ -181,8 +186,8 @@
               <svg class="yl-icon" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"></path><polyline points="3.27 6.96 12 12.01 20.73 6.96"></polyline><line x1="12" y1="22.08" x2="12" y2="12"></line></svg>
             </div>
             <div class="timeline-text">
-              <span class="timeline-title">On Its Way</span>
-              <span class="timeline-sub">Tracking sent</span>
+              <span class="timeline-title" id="thankYouTimelineStep3Title">On Its Way</span>
+              <span class="timeline-sub" id="thankYouTimelineStep3Sub">Ships in 1&ndash;3 business days</span>
             </div>
           </div>
         </div>
@@ -261,12 +266,12 @@
              thank-you.js upgrades this to a fetch; with JavaScript off the plain
              form post still works and the Worker answers with a 303 back to
              this page. -->
-        <form class="bday-signup-form" id="birthdayClubForm" action="/api/birthday-club" method="post" style="display: flex; gap: 8px; justify-content: center; flex-wrap: wrap; margin-top: 1rem;">
+        <form class="bday-signup-form inline-signup" id="birthdayClubForm" action="/api/birthday-club" method="post">
           <label for="bday_email" class="sr-only">Email Address</label>
-          <input type="email" id="bday_email" name="email" aria-label="Email address" placeholder="your@email.com" required autocomplete="email" style="padding: 8px 12px; border-radius: 6px; border: 1px solid var(--hide); background: var(--ink); color: var(--paper); min-width: 220px;">
+          <input type="email" id="bday_email" name="email" aria-label="Email address" placeholder="your@email.com" required autocomplete="email">
           <label for="bday_date" class="sr-only">Birthday (MM/DD)</label>
-          <input type="text" id="bday_date" name="birthday" aria-label="Birthday in MM/DD format" placeholder="Birthday: MM/DD" pattern="(0[1-9]|1[0-2])\/(0[1-9]|[12][0-9]|3[01])" maxlength="5" title="MM/DD format (e.g. 06/14)" required style="padding: 8px 12px; border-radius: 6px; border: 1px solid var(--hide); background: var(--ink); color: var(--paper); width: 140px;">
-          <button type="submit" class="btn btn-primary btn-sm">Save Birthday</button>
+          <input type="text" id="bday_date" name="birthday" aria-label="Birthday in MM/DD format" placeholder="Birthday: MM/DD" inputmode="numeric" autocomplete="off" pattern="(0[1-9]|1[0-2])\/(0[1-9]|[12][0-9]|3[01])" maxlength="5" title="MM/DD format (e.g. 06/14)" required>
+          <button type="submit" class="btn btn-primary">Save Birthday</button>
           <div class="form-hp" aria-hidden="true" inert>
             <label for="bday_website">Leave this field blank</label>
             <input type="text" id="bday_website" name="website_hp" tabindex="-1" autocomplete="section-hp off" data-lpignore="true" data-1p-ignore="true" data-bwignore="true" data-form-type="other" aria-hidden="true">

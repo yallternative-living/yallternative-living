@@ -110,7 +110,7 @@
     <div class="container center">
       <span class="eyebrow">You're In</span>
       <h1>Welcome To The List</h1>
-      <p class="lede welcome-lede">Here's 10% off your first order, as promised.</p>
+      <p class="lede welcome-lede" id="welcomeLede">Here's 10% off your first order, as promised.</p>
 
       <!-- The h1 above is followed by the footer's h3s, so without a level-2
            here the document jumps h1 -> h3 and fails axe's heading-order rule
@@ -156,10 +156,10 @@
            address, so when it is absent from the query string this asks for it
            rather than guessing. It stays hidden until welcome.js decides it is
            needed, so nobody is shown a form they do not have to fill in. -->
-      <form class="welcome-code-form" id="welcomeCodeForm" method="post" action="/api/welcome-code" novalidate hidden style="display: none; gap: 8px; justify-content: center; flex-wrap: wrap; margin: 1rem 0;">
+      <form class="welcome-code-form inline-signup" id="welcomeCodeForm" method="post" action="/api/welcome-code" novalidate hidden style="display: none;">
         <label for="welcome_email" class="sr-only">The email address you just subscribed with</label>
-        <input type="email" id="welcome_email" name="email" placeholder="you@email.com" required autocomplete="email" style="padding: 8px 12px; border-radius: 6px; border: 1px solid var(--hide); background: var(--ink); color: var(--paper); min-width: 220px;">
-        <button class="btn btn-primary btn-sm" type="submit">Get my code</button>
+        <input type="email" id="welcome_email" name="email" placeholder="you@email.com" required autocomplete="email">
+        <button class="btn btn-primary" type="submit">Email my code</button>
       </form>
       <p class="muted" id="welcomeCodeStatus" role="status" aria-live="polite" hidden></p>
 

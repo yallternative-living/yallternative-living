@@ -103,6 +103,20 @@
     formError.textContent = message;
     formError.hidden = !message;
     if (!message) return;
+    /* Every failure message here ends by naming the safety address. It was
+       plain text: on a phone, the one moment someone needs to reach us was a
+       string to memorise and retype. Make it a link (DOM calls only; the
+       message itself may carry the Worker's words). */
+    var SAFETY_ADDRESS = "safety@yallternativeliving.com";
+    var at = message.indexOf(SAFETY_ADDRESS);
+    if (at !== -1 && typeof document.createElement === "function") {
+      formError.textContent = message.slice(0, at);
+      var mail = document.createElement("a");
+      mail.href = "mailto:" + SAFETY_ADDRESS + "?subject=" + encodeURIComponent("Safety report");
+      mail.textContent = SAFETY_ADDRESS;
+      formError.appendChild(mail);
+      formError.appendChild(document.createTextNode(message.slice(at + SAFETY_ADDRESS.length)));
+    }
     /* The message used to land 2,000px above the button with no scroll and
        no focus, so a refused report looked like nothing happened (verify-D
        M-3). Bring it into view and give it focus, as the success panel does. */

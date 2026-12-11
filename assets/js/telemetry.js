@@ -908,7 +908,23 @@
             sitekey: siteKey,
             appearance: "interaction-only",
             responseField: true,
-            responseFieldName: "cf-turnstile-response"
+            responseFieldName: "cf-turnstile-response",
+            /* A widget that errors or times out used to leave the submit
+               waiting out the full 6s in waitForTurnstileToken with a
+               disabled button, because only a failed SCRIPT load set the
+               flag it watches. Now the widget's own failure sets it too, so
+               the form sends at once and the Worker decides; a later
+               successful challenge clears it again. */
+            callback: function () {
+              targetForm._ylTurnstileFailed = false;
+            },
+            "error-callback": function () {
+              targetForm._ylTurnstileFailed = true;
+              return true;
+            },
+            "timeout-callback": function () {
+              targetForm._ylTurnstileFailed = true;
+            }
           };
           if (action) renderOpts.action = action;
           var widgetId = api.render(slot, renderOpts);

@@ -492,8 +492,75 @@ console.log("  ✓ Both the reference and the email are required and shape-check
         fulfillment: { status: "processing" }
       },
       "Paid, being packed"
+    ],
+    [
+      {
+        status: "complete",
+        paymentStatus: "paid",
+        fulfillment: { status: "delivered" }
+      },
+      "Delivered"
+    ],
+    [
+      {
+        status: "complete",
+        paymentStatus: "paid",
+        fulfillment: { status: "shipped" },
+        refund: "full"
+      },
+      "Refunded"
+    ],
+    [
+      {
+        status: "complete",
+        paymentStatus: "paid",
+        fulfillment: { status: "processing" },
+        delivery: "pickup"
+      },
+      "Paid, packed for market pick-up"
+    ],
+    [
+      {
+        status: "complete",
+        paymentStatus: "paid",
+        fulfillment: { status: "processing" },
+        delivery: "digital"
+      },
+      "Paid, delivered by email"
     ]
   ];
+  assert.strictEqual(cases.length, 8, "the status-words table has its eight rows");
+  assert.ok(
+    /1\u20133 business days/.test(
+      main.orderStatusNextStep({
+        status: "complete",
+        paymentStatus: "paid",
+        fulfillment: { status: "processing" }
+      })
+    ),
+    "a packed parcel says when it ships"
+  );
+  assert.ok(
+    main
+      .orderStatusNextStep({
+        status: "complete",
+        paymentStatus: "paid",
+        fulfillment: { status: "processing" },
+        delivery: "pickup",
+        pickupMarket: "Merry Little Market (Taylors, SC)"
+      })
+      .indexOf("Pick-up at Merry Little Market (Taylors, SC).") === 0,
+    "a pick-up names its market"
+  );
+  assert.strictEqual(
+    main.orderStatusNextStep({
+      status: "complete",
+      paymentStatus: "paid",
+      fulfillment: { status: "shipped" }
+    }),
+    "",
+    "a shipped parcel adds nothing it cannot back up"
+  );
   cases.forEach(([order, expected]) => {
     assert.strictEqual(
       main.orderStatusPlainWords(order),

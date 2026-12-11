@@ -1107,7 +1107,11 @@
               return null;
             })
             .then(function (body) {
-              if (res.ok && (!body || body.sent !== false)) {
+              /* Success is the Worker SAYING so ({ ok: true, sent: true }), not
+                 merely a 200: a proxy or edge page that answers 200 with
+                 HTML used to wipe the form and thank the shopper for a
+                 message that went nowhere. */
+              if (res.ok && body && body.sent === true) {
                 var oldFallback = form.querySelector(".form-fallback-note");
                 if (oldFallback) oldFallback.remove();
                 if (wrap) {
@@ -1166,6 +1170,19 @@
       a.href = "mailto:" + email;
       a.textContent = email;
       existing.appendChild(a);
+    }
+    /* The submit button was disabled while the request ran, which drops
+       focus to <body>; a keyboard user then had to Tab from the top of the
+       page to try again. role="alert" reads the message either way. */
+    var retryBtn = form.querySelector('button[type="submit"]');
+    var active = document.activeElement;
+    if (
+      retryBtn &&
+      !retryBtn.disabled &&
+      typeof retryBtn.focus === "function" &&
+      (!active || active === document.body)
+    ) {
+      retryBtn.focus({ preventScroll: true });
     }
   }
 
@@ -1260,7 +1277,11 @@
               return null;
             })
             .then(function (body) {
-              if (res.ok && (!body || body.sent !== false)) {
+              /* Success is the Worker SAYING so ({ ok: true, sent: true }), not
+                 merely a 200: a proxy or edge page that answers 200 with
+                 HTML used to wipe the form and thank the shopper for a
+                 message that went nowhere. */
+              if (res.ok && body && body.sent === true) {
                 var oldFallback = form.querySelector(".form-fallback-note");
                 if (oldFallback) oldFallback.remove();
                 if (col) {
@@ -3934,10 +3955,15 @@
         state.errorSpan.textContent = "Please enter a valid email address.";
         state.errorSpan.hidden = false;
       }
-      if (state.emailInput) state.emailInput.focus();
+      if (state.emailInput) {
+        state.emailInput.setAttribute("aria-invalid", "true");
+        state.emailInput.setAttribute("aria-describedby", "restockEmailError");
+        state.emailInput.focus();
+      }
       return;
     }
     if (state.errorSpan) state.errorSpan.hidden = true;
+    if (state.emailInput) state.emailInput.removeAttribute("aria-invalid");
 
     /* The signup goes to the shop's own Worker (POST /api/restock): it tells
        the owner and stores the address so the hourly job can email the
@@ -5891,12 +5917,52 @@
     var session = String(o.status || "").toLowerCase();
     var payment = String(o.paymentStatus || "").toLowerCase();
     var fulfilment = String((o.fulfillment || {}).status || "").toLowerCase();
+    var delivery = String(o.delivery || "").toLowerCase();
     if (session === "expired") return "Expired / not completed";
     if (payment !== "paid" && payment !== "no_payment_required") return "Payment pending";
-    if (fulfilment === "shipped" || fulfilment === "delivered" || fulfilment === "fulfilled") {
-      return "Shipped";
+    /* The money going back outranks where the parcel is. */
+    if (String(o.refund || "").toLowerCase() === "full") return "Refunded";
+    /* orders.html says "Delivered" for this status; this page said "Shipped"
+       for the same order. */
+    if (fulfilment === "delivered") return "Delivered";
+    if (fulfilment === "shipped" || fulfilment === "fulfilled") {
+      return delivery === "pickup" ? "Picked up" : delivery === "digital" ? "Sent" : "Shipped";
     }
+    if (delivery === "pickup") return "Paid, packed for market pick-up";
+    if (delivery === "digital") return "Paid, delivered by email";
     return "Paid, being packed";
+  }
+
+  /**
+   * The sentence under the status heading: what happens next, in the terms
+   * the rest of the site already promises (the FAQ and shipping policy's
+   * "1-3 business days", the refund policy's "5-10 business days"). "" when
+   * there is nothing true to add. The heading alone ("Paid, being packed")
+   * left a shopper to guess whether that meant today or next week.
+   */
+  function orderStatusNextStep(order) {
+    var o = order || {};
+    var words = orderStatusPlainWords(o);
+    var market = typeof o.pickupMarket === "string" ? o.pickupMarket.trim() : "";
+    if (words === "Refunded") {
+      return "This order was refunded. Refunds usually land back on the way you paid within 5\u201310 business days.";
+    }
+    if (words === "Paid, packed for market pick-up") {
+      return (
+        (market ? "Pick-up at " + market + ". " : "") +
+        "We'll have it packed and waiting at our table, no shipping needed."
+      );
+    }
+    if (words === "Paid, delivered by email") {
+      return "Nothing to ship: this order is delivered by email. Check the inbox, and the spam folder if it is hiding.";
+    }
+    if (words === "Paid, being packed") {
+      return "Most orders ship in 1\u20133 business days. We'll email tracking the moment it leaves Landrum.";
+    }
+    if (String(o.refund || "").toLowerCase() === "partial") {
+      return "Part of this order was refunded.";
+    }
+    return "";
   }
 
   /** Cents + ISO currency -> "$42" / "$42.50" for USD (formatMoney, like every other
@@ -5959,6 +6025,14 @@
     heading.className = "order-status-result-heading";
     heading.textContent = orderStatusPlainWords(order);
     card.appendChild(heading);
+
+    var nextStep = orderStatusNextStep(order);
+    if (nextStep) {
+      var nextP = doc.createElement("p");
+      nextP.className = "order-status-next";
+      nextP.textContent = nextStep;
+      card.appendChild(nextP);
+    }
 
     var rawTracking = (order && order.fulfillment && order.fulfillment.trackingUrl) || "";
     var trackingUrl = safeLinkUrl(rawTracking);
@@ -6082,25 +6156,60 @@
     var btnLabel = opts.submitLabel || (btn && btn.textContent) || "";
     // The button carries an icon; restoring only its text wiped the SVG
     // after the first lookup (2026-12 audit).
-    var btnMarkup =
-      !opts.submitLabel && btn && typeof btn.innerHTML === "string" ? btn.innerHTML : "";
+    /* The page's own caller passes submitLabel, which used to switch this
+       off and so wiped the icon anyway; the label is now only the fallback
+       for a button with no markup to keep (or one caught mid-lookup). */
+    var btnMarkup = btn && !btn.disabled && typeof btn.innerHTML === "string" ? btn.innerHTML : "";
 
-    function showError(message) {
+    /* `field` is the input the message is about, when it is about one: it
+       gets aria-invalid so the red border and the screen reader agree with
+       the words. A Worker's 400 names no field, so none is marked. */
+    function showError(message, field) {
       if (errorEl) {
         errorEl.textContent = message;
         errorEl.hidden = false;
       }
+      if (field && typeof field.setAttribute === "function") {
+        field.setAttribute("aria-invalid", "true");
+      }
+    }
+    function clearInvalid() {
+      [referenceInput, emailInput].forEach(function (input) {
+        if (input && typeof input.removeAttribute === "function") {
+          input.removeAttribute("aria-invalid");
+        }
+      });
     }
 
     function reveal() {
       if (section) section.hidden = false;
       if (container) container.hidden = false;
-      /* The result sits under the form AND a paragraph, so on a 1280x800
-         screen and on every phone it rendered entirely below the fold:
-         pressing "Look up this order" appeared to do nothing. */
+    }
+
+    /* The result sits under the form AND a paragraph, so on a 1280x800
+       screen and on every phone it rendered entirely below the fold:
+       pressing "Look up this order" appeared to do nothing. The first fix
+       scrolled the section into view with block:"nearest" BEFORE anything
+       was rendered into it, which brought an empty box's top edge to the
+       bottom of the screen -- one pixel of the answer (rendered-page audit,
+       2026-12-11). So: render first, then bring the answer's TOP to the top
+       (html's scroll-padding keeps it clear of the sticky header) and put
+       focus on its first line, which is also what gets it read out. */
+    function land() {
       var shown = section || container;
-      if (shown && typeof shown.scrollIntoView === "function") {
-        shown.scrollIntoView({ block: "nearest" });
+      if (!shown) return;
+      if (typeof shown.scrollIntoView === "function") shown.scrollIntoView({ block: "start" });
+      var first =
+        container && typeof container.querySelector === "function"
+          ? container.querySelector("h2, p")
+          : null;
+      if (first && typeof first.focus === "function") {
+        if (typeof first.setAttribute === "function") first.setAttribute("tabindex", "-1");
+        try {
+          first.focus({ preventScroll: true });
+        } catch (_e) {
+          /* focus is a courtesy here; the answer is on screen either way */
+        }
       }
     }
 
@@ -6114,6 +6223,7 @@
     function handOff(reference) {
       reveal();
       if (container) container.innerHTML = orderStatusFallbackHTML(reference || "");
+      land();
     }
 
     var typedReference = referenceInput ? String(referenceInput.value || "").trim() : "";
@@ -6122,9 +6232,10 @@
       referenceInput ? referenceInput.value : "",
       emailInput ? emailInput.value : ""
     );
+    clearInvalid();
     if (!check.ok) {
-      showError(check.message);
       var focusTarget = check.field === "email" ? emailInput : referenceInput;
+      showError(check.message, focusTarget);
       if (focusTarget && typeof focusTarget.focus === "function") focusTarget.focus();
       return Promise.resolve("invalid");
     }
@@ -6151,6 +6262,7 @@
         if (status === 200 && data && data.found === true) {
           reveal();
           renderOrderStatusResult(container, data);
+          land();
           return "found";
         }
         if (status === 404) {
@@ -6166,6 +6278,7 @@
             container.appendChild(wrap);
             wrap.innerHTML = orderStatusNotFoundHelpHTML(typedReference);
           }
+          land();
           return "not_found";
         }
         if (status === 429) {
@@ -6179,6 +6292,7 @@
             rateP.textContent = "Too many lookups; try again in a minute.";
             container.appendChild(rateP);
           }
+          land();
           return "rate_limited";
         }
         /* A 400 is the Worker refusing what was typed, and it says why:
@@ -16039,6 +16153,7 @@
       isLookupEmail: isLookupEmail,
       validateOrderLookup: validateOrderLookup,
       orderStatusPlainWords: orderStatusPlainWords,
+      orderStatusNextStep: orderStatusNextStep,
       formatOrderAmount: formatOrderAmount,
       formatOrderPlacedAt: formatOrderPlacedAt,
       renderOrderStatusResult: renderOrderStatusResult,

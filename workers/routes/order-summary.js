@@ -13,8 +13,13 @@
  * so anyone holding a `cs_...` id can call this. The id already sits in the
  * thank-you URL, browser history and proxy logs, so it is treated as a
  * low-value bearer token: this route answers with MONEY FIGURES ONLY --
- * subtotal, total, discount, gift-card portion, currency, status. Never the
- * shopper's email, name, address, line items, card details or gift-card code.
+ * subtotal, total, discount, gift-card portion, currency, status -- plus ONE
+ * word about how the order reaches its buyer (`fulfillment`: "ship", "pickup"
+ * or "digital"). Never the shopper's email, name, address, line items, card
+ * details or gift-card code, and never WHICH market a pick-up is at: the
+ * word tells the confirmation page what to say happens next ("ships in 1-3
+ * business days" is wrong for a market pick-up and for an emailed gift
+ * card), and the buyer's own email carries the specifics.
  * Anything richer needs the email check that /api/order-status does
  * (state/stripe-orders.js), which is why that route exists separately.
  *
@@ -34,6 +39,7 @@
 
 import { json, readJson, clientIp } from "./http.js";
 import { checkRateLimit } from "../state/rate-limit.js";
+import { deliveryKindOf } from "../state/stripe-orders.js";
 import { STRIPE_API_BASE, STRIPE_API_VERSION } from "./stripe.js";
 
 export const ORDER_SUMMARY_RATE_LIMIT = { limit: 10, period: 60 };
@@ -114,7 +120,8 @@ export async function handleOrderSummary(request, env, origin) {
       amountDiscountCents: centsOrNull(totalDetails.amount_discount) || 0,
       giftCardAppliedCents:
         Number.isFinite(giftCardApplied) && giftCardApplied > 0 ? giftCardApplied : 0,
-      currency: typeof session.currency === "string" ? session.currency.slice(0, 8) : "usd"
+      currency: typeof session.currency === "string" ? session.currency.slice(0, 8) : "usd",
+      fulfillment: deliveryKindOf(session)
     },
     200,
     origin,

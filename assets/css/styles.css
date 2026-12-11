@@ -2635,6 +2635,63 @@ section {
   }
 }
 
+/* The one-line sign-ups a shopper meets right after buying or subscribing
+   (the birthday form on thank-you.html, the welcome-code form on
+   welcome.html). Both were styled with inline attributes: 13.33px Arial in a
+   33px box, which iOS zooms into on focus and which looked like a different
+   site from the 16px / 49px fields everywhere else. Same tokens as .field. */
+.inline-signup {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 10px;
+  margin: 1rem 0;
+
+  & input:not([type="hidden"]) {
+    flex: 1 1 220px;
+    max-width: 320px;
+    min-height: 48px;
+    padding: 12px 14px;
+    background: var(--ink);
+    border: 1px solid var(--hide);
+    border-radius: var(--radius);
+    color: var(--paper);
+    font-family: var(--font-body);
+    font-size: 1rem;
+
+    &:focus-visible {
+      outline: 2px solid var(--whiskey);
+      outline-offset: 1px;
+      border-color: var(--whiskey);
+    }
+    &[aria-invalid="true"] {
+      border-color: var(--error);
+    }
+  }
+  & #bday_date {
+    flex: 0 1 170px;
+  }
+  & .btn {
+    min-height: 48px;
+  }
+  /* On a phone, one tidy column instead of three different widths. */
+  @media (max-width: 480px) {
+    & input:not([type="hidden"]),
+    & #bday_date,
+    & .btn {
+      flex: 1 1 100%;
+      max-width: none;
+    }
+  }
+}
+/* A failure in either sign-up is announced with role="alert"; make it look
+   like one too (it shared the muted body colour with the success line). */
+#birthdayClubStatus[role="alert"],
+#welcomeCodeStatus[role="alert"] {
+  color: var(--error);
+  font-weight: 600;
+}
+
 /* ── Build-Your-Own Box ───────────────────────────────── */
 .custom-box-card {
   background: linear-gradient(
@@ -6845,9 +6902,32 @@ dialog.restock-alert-modal {
   white-space: nowrap;
   max-width: 360px;
 }
+/* The short number the email leads with, large enough to read to someone
+   over the phone; the long reference sits under it as small print. */
+.order-number {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 1.15rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  color: var(--paper);
+}
+.session-label-ref {
+  margin-top: 8px;
+}
+.thank-you-retry {
+  margin: 14px auto 0;
+  max-width: 46ch;
+  color: var(--paper-dim);
+}
+.thank-you-retry .btn {
+  min-height: 44px;
+  margin-right: 4px;
+}
 .btn-copy-ref {
   display: inline-flex;
   align-items: center;
+  justify-content: center;
+  min-height: 44px;
   gap: 6px;
   padding: 6px 12px;
   border-radius: 6px;
@@ -7053,7 +7133,9 @@ dialog.restock-alert-modal {
   border: 1px solid var(--hide);
   border-radius: var(--radius, 8px);
   color: var(--paper);
-  font-size: 0.92rem;
+  /* 1rem, not 0.92rem: under 16px iOS Safari zooms the page on focus, and
+     the same two fields on order-status.html are already 16px. */
+  font-size: 1rem;
 }
 .order-status-form input:focus {
   outline: none;
@@ -7786,6 +7868,40 @@ dialog.restock-alert-modal {
   gap: 28px;
   margin-top: 16px;
 }
+.order-status-next {
+  margin: 0;
+  color: var(--paper-dim);
+}
+
+/* orders.js lifts the result above the email card when the page was opened
+   from the emailed link, so the answer is the first thing on screen. */
+.order-status-result-section.is-first {
+  margin: 0 0 24px;
+}
+.order-status-result-section :is(h2, p)[tabindex="-1"]:focus {
+  outline: none;
+}
+
+/* The message under a lookup or sign-up field. The class was on four
+   elements (order status, orders, restock, the thank-you modal) with no
+   rule behind it, so a validation error rendered as ordinary body copy in
+   the ordinary text colour: nothing said "this is the problem" but its
+   position. Same treatment as .safety-error; the colour is the third
+   signal after the words and aria-invalid, never the only one. */
+.field-error {
+  color: var(--error);
+  font-size: 0.92rem;
+  font-weight: 600;
+  line-height: 1.45;
+}
+.field-error a {
+  color: inherit;
+  text-decoration: underline;
+}
+.order-status-page-form [aria-invalid="true"],
+.restock-alert-form [aria-invalid="true"] {
+  border-color: var(--error);
+}
 
 /* ---- orders.html: the passwordless order history (assets/js/orders.js) ---- */
 .orders-confirm {
@@ -7843,6 +7959,13 @@ dialog.restock-alert-modal {
   font-size: 1.15rem;
 }
 
+.orders-card-ref {
+  margin: -6px 0 12px;
+  font-size: 0.85rem;
+  color: var(--paper-dim);
+  font-variant-numeric: tabular-nums;
+}
+
 .orders-status {
   font-size: 0.85rem;
   font-weight: 700;
@@ -7881,6 +8004,18 @@ dialog.restock-alert-modal {
   flex-wrap: wrap;
   align-items: center;
   gap: 10px 14px;
+}
+/* "Order status" and "Need help?" were 26px-tall text links, and Reorder /
+   Print Receipt 39px, side by side on a phone: every one now gives a thumb
+   44px without changing how it looks. */
+.orders-actions > a:not(.btn) {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+}
+.orders-actions .btn,
+#ordersTryAnotherBtn {
+  min-height: 44px;
 }
 
 .orders-reorder-note,

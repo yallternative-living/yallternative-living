@@ -81,7 +81,13 @@ export async function handleOrderStatus(request, env, origin) {
         status: order.fulfilment.status,
         trackingUrl: order.fulfilment.trackingUrl,
         shippedAt: order.fulfilment.shippedAt
-      }
+      },
+      // "ship" | "pickup" | "digital", the market for a pick-up, and
+      // "full" | "partial" | "" for a refund: the page's words for an order
+      // depend on all three (see orderStatusPlainWords in main.js).
+      delivery: order.delivery,
+      pickupMarket: order.pickupMarket,
+      refund: order.refund
     },
     200,
     origin,
