@@ -110,7 +110,9 @@ const isAvailable = (item) => !(item.comingSoon || item.stock === 0);
 const namedBy = (opt) => (opt.recommendedProductIds || []).concat(opt.recommendedBundleIds || []);
 
 console.log("\n1. the subject");
-const quiz = JSON.parse(fs.readFileSync(path.join(ROOT, "assets/data/quiz.json"), "utf8"));
+const quiz = JSON.parse(
+  fs.readFileSync(path.join(ROOT, "scripts/fixtures/catalog/quiz.json"), "utf8")
+);
 const questions = Array.isArray(quiz.questions) ? quiz.questions : [];
 const catalogue = loadCatalogue();
 assert(typeof main.rankQuizItems === "function", "main.js exports the scorer the shop runs");

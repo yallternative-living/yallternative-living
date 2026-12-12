@@ -355,8 +355,40 @@ function dropRemovedProducts(source) {
   bundles.forEach(function (b) {
     sets[b.id] = true;
   });
+  /* Categories and vibes can be deleted too, and a quiz answer may point at
+     one. The answer stays and stops pointing. Skipped when the caller has no
+     such list to judge by. */
+  const idsOf = function (list) {
+    return Array.isArray(list) && list.length
+      ? new Set(
+          list.map(function (entry) {
+            return entry && entry.id;
+          })
+        )
+      : null;
+  };
+  const categoryIds = idsOf(source.categories);
+  const concernIds = idsOf(source.concerns);
   ((source.quiz && source.quiz.questions) || []).forEach(function (q) {
     ((q && q.options) || []).forEach(function (opt) {
+      if (!opt) return;
+      const answer = "quiz answer '" + (opt.label || opt.value) + "'";
+      [
+        ["categories", categoryIds, "category"],
+        ["concerns", concernIds, "vibe"]
+      ].forEach(function (rule) {
+        if (!rule[1] || !Array.isArray(opt[rule[0]])) return;
+        const kept = opt[rule[0]].filter(function (id) {
+          return rule[1].has(id);
+        });
+        if (kept.length === opt[rule[0]].length) return;
+        notes.push(answer + " skips a removed " + rule[2]);
+        opt[rule[0]] = kept;
+      });
+      if (concernIds && opt.shopConcern && !concernIds.has(opt.shopConcern)) {
+        notes.push(answer + " opens the whole shop: its vibe was removed");
+        opt.shopConcern = "";
+      }
       [
         ["recommendedProductIds", Object.assign({}, live, sets)],
         ["recommendedBundleIds", sets]
@@ -391,6 +423,108 @@ function warnRemovedProducts(notes) {
   });
 }
 
+/* The free-shipping amount, read the way the Worker reads it
+   (resolveFreeShippingThresholdCents): blank means $40, 0 means switched off. */
+function freeShippingDollars(shop) {
+  const raw = shop ? shop.freeShippingThreshold : undefined;
+  const n = raw === null || raw === undefined || raw === "" ? NaN : Number(raw);
+  return Number.isFinite(n) ? Math.max(n, 0) : 40;
+}
+
+/* "orders of $40 or more", "shipping at $40+", and the same in Spanish. */
+const FREE_SHIPPING_FIGURE =
+  /((?:orders of|shipping at|[oó]rdenes de|pedidos de|a partir de) )\$\d+(?:\.\d{1,2})?(?= or more| o más|\+)/gi;
+
+/** `text` with its free-shipping figure set to `dollars`. */
+function withFreeShippingFigure(text, dollars) {
+  return String(text || "").replace(FREE_SHIPPING_FIGURE, function (m, lead) {
+    return lead + formatMoney(dollars);
+  });
+}
+
+/**
+ * The owner sets one number. The cart's shipping tier and the FAQ repeat it, and
+ * a copy left behind advertises free shipping the checkout then charges for. So
+ * both follow the number; when it is 0, the tier and the free-shipping question
+ * come off the site.
+ */
+function applyFreeShippingToCatalog(catalog) {
+  const dollars = freeShippingDollars(catalog.shop);
+  const tiers = catalog.shop && catalog.shop.shippingMilestones;
+  const isShippingTier = function (t) {
+    return Boolean(t) && /shipping|postage/i.test(String(t.reward || ""));
+  };
+  if (Array.isArray(tiers)) {
+    catalog.shop.shippingMilestones = tiers
+      .filter(function (t) {
+        return dollars > 0 || !isShippingTier(t);
+      })
+      .map(function (t) {
+        return isShippingTier(t) ? Object.assign({}, t, { threshold: dollars }) : t;
+      });
+  }
+  catalog.faq = (catalog.faq || [])
+    .filter(function (f) {
+      return dollars > 0 || !/free shipping/i.test(String((f && f.question) || ""));
+    })
+    .map(function (f) {
+      return dollars > 0 && f
+        ? Object.assign({}, f, { answer: withFreeShippingFigure(f.answer, dollars) })
+        : f;
+    });
+  return catalog;
+}
+
+/** The announcement bar, likewise: 0 clears a free-shipping promise from it. */
+function applyFreeShippingToAnnouncement(announcement, dollars) {
+  if (!announcement || !announcement.text) return;
+  const promises = announcement.text.search(FREE_SHIPPING_FIGURE) !== -1;
+  if (!promises) return;
+  announcement.text = dollars > 0 ? withFreeShippingFigure(announcement.text, dollars) : "";
+}
+
+/** Etsy listing ids in scripts/etsy-snapshot.json, or null when it is unreadable. */
+function etsyListingIds() {
+  const snapPath = path.join(__dirname, "etsy-snapshot.json");
+  if (!fs.existsSync(snapPath)) return null;
+  try {
+    return new Set(
+      (JSON.parse(fs.readFileSync(snapPath, "utf8")).listings || [])
+        .filter((l) => l && l.listingId)
+        .map((l) => String(l.listingId))
+    );
+  } catch (e) {
+    console.warn("[build] Warning: could not read scripts/etsy-snapshot.json: " + e.message);
+    return null;
+  }
+}
+
+/**
+ * A product's aggregateRating goes to Google. It is legitimate when the product
+ * has a live Etsy listing in the snapshot, or at least one review on the site.
+ * Anything else is a figure nobody can check.
+ */
+function ratingIsBacked(product, reviews, listingIds) {
+  const listing = /\/listing\/(\d+)(?:\/|$)/.exec(String(product.etsyUrl || ""));
+  if (listing && (listingIds === null || listingIds.has(listing[1]))) return true;
+  return (reviews || []).some((r) => r && r.productId === product.id);
+}
+
+/**
+ * Takes unbacked ratings off. Deleting a product's last review used to stop the
+ * build, and with it the owner's publish; the page now goes without stars.
+ */
+function dropUnbackedRatings(products, reviews, listingIds) {
+  return products.filter(function (p) {
+    if (!p.rating || ratingIsBacked(p, reviews, listingIds)) return false;
+    delete p.rating;
+    console.warn(
+      "[build] WARNING " + p.id + ": its rating is left off; no Etsy listing or review backs it."
+    );
+    return true;
+  });
+}
+
 function loadCatalog() {
   const productFiles = listProductFiles();
   const catalogConfigPath = path.join(ROOT, "assets/data/catalog-config.json");
@@ -420,7 +554,9 @@ function loadCatalog() {
     return p;
   });
   if (fs.existsSync(path.join(ROOT, "assets/data/site-reviews.json"))) {
-    refreshOutgrownRatings(products, readJson("assets/data/site-reviews.json").reviews);
+    const reviews = readJson("assets/data/site-reviews.json").reviews;
+    refreshOutgrownRatings(products, reviews);
+    dropUnbackedRatings(products, reviews, etsyListingIds());
   }
   const order = Array.isArray(config.productOrder) ? config.productOrder : [];
   if (order.length) {
@@ -445,6 +581,7 @@ function loadCatalog() {
     categories: config.categories || [],
     shop: config.shop || {}
   };
+  applyFreeShippingToCatalog(catalog);
   const compiledJson = JSON.stringify(catalog, null, 2) + "\n";
   const existing = fs.existsSync(path.join(ROOT, "assets/data/products.json"))
     ? fs.readFileSync(path.join(ROOT, "assets/data/products.json"), "utf8")
@@ -1229,7 +1366,7 @@ function syncCmsOwnedKeys(enPhrases) {
   return new Set(keys);
 }
 
-function validateDictionaryCoverage(locales, runtimeManifest, basisDoc, cmsKeys) {
+function validateDictionaryCoverage(locales, runtimeManifest, basisDoc, cmsKeys, translatedFrom) {
   const followsCms = function (key) {
     return isBotManagedKey(key) || Boolean(cmsKeys && cmsKeys.has(key));
   };
@@ -1320,6 +1457,7 @@ function validateDictionaryCoverage(locales, runtimeManifest, basisDoc, cmsKeys)
      launches", with nothing left to launch) is on no page today and still in
      the template that writes it. */
   const template = fs.readFileSync(path.join(ROOT, "scripts/build-site-data.js"), "utf8");
+  const templateText = decodeHtmlEntities(template);
   const unreachable = [];
   const unreachableBotKeys = [];
   keys.forEach(function (key) {
@@ -1328,7 +1466,7 @@ function validateDictionaryCoverage(locales, runtimeManifest, basisDoc, cmsKeys)
     const found = pages.some(function (page) {
       return page.text.indexOf(value) !== -1;
     });
-    if (found || template.indexOf(value) !== -1) return;
+    if (found || template.indexOf(value) !== -1 || templateText.indexOf(value) !== -1) return;
     if (followsCms(key)) unreachableBotKeys.push(key + " = " + JSON.stringify(value));
     else unreachable.push(key + " = " + JSON.stringify(value));
   });
@@ -1433,7 +1571,7 @@ function validateDictionaryCoverage(locales, runtimeManifest, basisDoc, cmsKeys)
   const staleBotKeys = [];
   keys.forEach(function (key) {
     const recorded = basis[key];
-    const actual = digestEnglish(enPhrases[key]);
+    const actual = digestEnglish((translatedFrom || enPhrases)[key]);
     let detail = null;
     if (recorded === undefined) detail = key + " (no recorded basis)";
     else if (recorded !== actual) detail = key + " -> " + JSON.stringify(enPhrases[key]);
@@ -2830,6 +2968,8 @@ function buildSiteData() {
       products: PRODUCTS,
       bundles: BUNDLES,
       quiz: CONTENT.quiz,
+      categories: CATALOG.categories,
+      concerns: CATALOG.concerns,
       reviews: SITE_REVIEWS,
       posts: JOURNAL.posts
     }).notes
@@ -2840,6 +2980,18 @@ function buildSiteData() {
     LOCALES[lang] = readJson("assets/data/locales/" + lang + ".json");
   });
   validateLocalesAndGlossary(LOCALES, BRAND_GLOSSARY);
+  /* Translations are checked against the English they were written from, so
+     that copy is taken before the owner's number goes into both languages. */
+  const TRANSLATED_FROM = Object.assign({}, LOCALES.en.phrases);
+  const FREE_SHIPPING = freeShippingDollars(CATALOG.shop);
+  applyFreeShippingToAnnouncement(CONTENT.site && CONTENT.site.announcement, FREE_SHIPPING);
+  if (FREE_SHIPPING > 0) {
+    Object.values(LOCALES).forEach(function (doc) {
+      Object.keys(doc.phrases || {}).forEach(function (key) {
+        doc.phrases[key] = withFreeShippingFigure(doc.phrases[key], FREE_SHIPPING);
+      });
+    });
+  }
   const I18N_RUNTIME_STRINGS = readJson("assets/data/i18n-runtime-strings.json");
   const I18N_TRANSLATION_BASIS = readJson("assets/data/i18n-translation-basis.json");
 
@@ -3028,36 +3180,11 @@ function buildSiteData() {
    reviews are real reviews and keep arriving. Anything else is a fabricated
    rating and a structured-data manual-action risk (audit, data integrity,
    High), so the build stops. */
-  const REVIEWED_PRODUCT_IDS = {};
-  SITE_REVIEWS.forEach(function (r) {
-    if (r && r.productId) REVIEWED_PRODUCT_IDS[r.productId] = true;
-  });
-  let ETSY_LISTING_IDS = null;
-  try {
-    const snapPath = path.join(__dirname, "etsy-snapshot.json");
-    if (fs.existsSync(snapPath)) {
-      const snap = JSON.parse(fs.readFileSync(snapPath, "utf8"));
-      ETSY_LISTING_IDS = {};
-      (snap.listings || []).forEach(function (l) {
-        if (l && l.listingId) ETSY_LISTING_IDS[String(l.listingId)] = true;
-      });
-    }
-  } catch (e) {
-    console.warn("[build] Warning: could not read scripts/etsy-snapshot.json: " + e.message);
-    ETSY_LISTING_IDS = null;
-  }
-  const unbackedRatings = [];
-  PRODUCTS.forEach(function (p) {
-    if (!p.rating) return;
-    const listingMatch = /\/listing\/(\d+)(?:\/|$)/.exec(String(p.etsyUrl || ""));
-    const hasEtsyListing =
-      ETSY_LISTING_IDS === null
-        ? !!listingMatch // no snapshot to check against -- don't fail on it
-        : !!(listingMatch && ETSY_LISTING_IDS[listingMatch[1]]);
-    const hasSiteReview = !!REVIEWED_PRODUCT_IDS[p.id];
-    if (!hasEtsyListing && !hasSiteReview) {
-      unbackedRatings.push(p.id + " (" + p.name + ")");
-    }
+  const ETSY_LISTING_IDS = etsyListingIds();
+  const unbackedRatings = PRODUCTS.filter(function (p) {
+    return p.rating && !ratingIsBacked(p, SITE_REVIEWS, ETSY_LISTING_IDS);
+  }).map(function (p) {
+    return p.id + " (" + p.name + ")";
   });
   if (unbackedRatings.length) {
     console.error(
@@ -4335,11 +4462,9 @@ function buildSiteData() {
             itemCondition: "https://schema.org/NewCondition",
             merchantReturnLink: DOMAIN + "/policies.html"
           };
-    const freeShipFloor =
-      CATALOG.shop && Number(CATALOG.shop.freeShippingThreshold) > 0
-        ? Number(CATALOG.shop.freeShippingThreshold)
-        : 40;
-    const qualifiesFreeShip = p.id === "yallternative-gift-card" || range.low >= freeShipFloor;
+    const freeShipFloor = freeShippingDollars(CATALOG.shop);
+    const qualifiesFreeShip =
+      p.id === "yallternative-gift-card" || (freeShipFloor > 0 && range.low >= freeShipFloor);
     const itemShippingDetails = [
       {
         "@type": "OfferShippingDetails",
@@ -5561,9 +5686,7 @@ function buildSiteData() {
        0 or less means free shipping is switched off, which /admin offers in
        so many words ("Set to 0 to turn free shipping off"). This used to
        throw on 0, so that documented choice failed the build. */
-    const raw = CATALOG.shop ? CATALOG.shop.freeShippingThreshold : undefined;
-    const asNumber = raw === null || raw === undefined || raw === "" ? NaN : Number(raw);
-    const threshold = Number.isFinite(asNumber) ? Math.max(asNumber, 0) : 40;
+    const threshold = freeShippingDollars(CATALOG.shop);
     const dollars = "$" + (Number.isInteger(threshold) ? String(threshold) : threshold.toFixed(2));
     const sentences = {
       "shop.shippingGlance":
@@ -5578,7 +5701,8 @@ function buildSiteData() {
             dollars +
             " or more (before tax) ship free within the United States. Under " +
             dollars +
-            ", a flat $10 shipping charge is added at checkout."
+            ", a flat $10 shipping charge is added at checkout. The free-shipping line in the " +
+            "cart tracks your subtotal so there are no surprises on the final screen."
           : "A flat $10 shipping charge is added at checkout to every order shipped within the United States."
     };
     const before = readText("policies.html", "policies.html page");
@@ -6321,9 +6445,8 @@ function buildSiteData() {
       location: "Landrum, SC, US",
       currency: "USD",
       shipping_countries: ["US"],
-      free_shipping_threshold_usd: Number(
-        (CATALOG.shop && CATALOG.shop.freeShippingThreshold) || 40
-      ),
+      /* Left out of the file when free shipping is off. */
+      free_shipping_threshold_usd: freeShippingDollars(CATALOG.shop) || undefined,
       url: DOMAIN + "/",
       shop_url: DOMAIN + "/shop.html",
       policies_url: DOMAIN + "/policies.html",
@@ -7268,7 +7391,8 @@ function buildSiteData() {
     LOCALES,
     I18N_RUNTIME_STRINGS,
     I18N_TRANSLATION_BASIS,
-    syncCmsOwnedKeys(LOCALES.en.phrases)
+    syncCmsOwnedKeys(TRANSLATED_FROM),
+    TRANSLATED_FROM
   );
 
   console.log(
@@ -8644,7 +8768,7 @@ function renderPdpVolumeDealHtml(p, volumePricing) {
 }
 
 function renderPdpTrustHtml(p, shop) {
-  const threshold = shop && shop.freeShippingThreshold ? shop.freeShippingThreshold : 40;
+  const threshold = freeShippingDollars(shop);
   const isDigital = p.id === "yallternative-gift-card";
   /* A coming-soon product has no checkout, no dispatch clock and no return
      window running -- but the physical strip below was rendering anyway, so
@@ -8683,9 +8807,10 @@ function renderPdpTrustHtml(p, shop) {
       : [
           [
             "truck",
-            "Free tracked shipping at " +
-              formatMoney(threshold) +
-              "+ · ships from Landrum, SC in 1&ndash;3 business days"
+            (threshold > 0
+              ? "Free tracked shipping at " + formatMoney(threshold) + "+"
+              : "Flat $10 tracked shipping") +
+              " · ships from Landrum, SC in 1&ndash;3 business days"
           ],
           [
             "refresh",
@@ -10862,10 +10987,7 @@ function generateMerchantFeed(products, categoryLabelMap, domainUrl, shopConfig)
   const DOMAIN_URL = (domainUrl || "https://yallternativeliving.com").replace(/\/+$/, "");
   const catMap = categoryLabelMap || {};
   const list = Array.isArray(products) ? products : [];
-  const freeShipFloor =
-    shopConfig && Number(shopConfig.freeShippingThreshold) > 0
-      ? Number(shopConfig.freeShippingThreshold)
-      : 40;
+  const freeShipFloor = freeShippingDollars(shopConfig);
 
   const GOOGLE_CATEGORY_BY_SLUG = {
     apparel: "Apparel & Accessories > Clothing > Shirts & Tops",
@@ -10992,7 +11114,8 @@ function generateMerchantFeed(products, categoryLabelMap, domainUrl, shopConfig)
 
       return entries.map(function (entry) {
         const priceStr = entry.price.toFixed(2) + " USD";
-        const shippingRateStr = entry.price >= freeShipFloor ? "0.00 USD" : "10.00 USD";
+        const shippingRateStr =
+          freeShipFloor > 0 && entry.price >= freeShipFloor ? "0.00 USD" : "10.00 USD";
         const groupTag = entry.itemGroupId
           ? "      <g:item_group_id>" + xmlText(entry.itemGroupId) + "</g:item_group_id>\n"
           : "";
@@ -11075,6 +11198,11 @@ if (typeof module !== "undefined" && module.exports) {
   module.exports = {
     refreshOutgrownRatings,
     dropRemovedProducts,
+    dropUnbackedRatings,
+    freeShippingDollars,
+    withFreeShippingFigure,
+    applyFreeShippingToCatalog,
+    applyFreeShippingToAnnouncement,
     isOptionCounted,
     normalizeOptionStock,
     selectedStock,

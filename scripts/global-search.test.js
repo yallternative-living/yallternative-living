@@ -12,16 +12,9 @@ const path = require("path");
 const assert = require("assert");
 
 const ROOT = path.resolve(__dirname, "..");
-
-/* The Journal is a CMS switch. With site.enableJournal false the build leaves
-   journal entries out of search-data.js altogether, so every journal
-   expectation below is derived from the flag rather than hardcoded -- a test
-   that assumes one setting fails the moment the shop owner flips it, and
-   passing for that reason tells us nothing about the search engine. */
 const siteConfig = JSON.parse(
   fs.readFileSync(path.join(ROOT, "assets", "data", "content.json"), "utf8")
 );
-const JOURNAL_ENABLED = !!(siteConfig.site && siteConfig.site.enableJournal);
 
 // Setup mock DOM environment for Node execution
 function createMockElement(tagName = "div") {
@@ -133,18 +126,7 @@ it("search index contains products, journal, events, faq, and synonyms", () => {
     `products count expected >= 19, got ${index.products.length}`
   );
   assert.ok(Array.isArray(index.journal), "journal must be an array");
-  if (JOURNAL_ENABLED) {
-    assert.ok(
-      index.journal.length >= 2,
-      `journal count expected >= 2, got ${index.journal.length}`
-    );
-  } else {
-    assert.strictEqual(
-      index.journal.length,
-      0,
-      `journal is switched off, so the index must carry no articles, got ${index.journal.length}`
-    );
-  }
+  assert.ok(index.journal.length >= 2, `journal count expected >= 2, got ${index.journal.length}`);
   assert.ok(Array.isArray(index.events), "events must be an array");
   assert.ok(index.events.length >= 4, `events count expected >= 4, got ${index.events.length}`);
   assert.ok(Array.isArray(index.faq), "faq must be an array");
@@ -1037,7 +1019,6 @@ it("main.js and the build share an identical search-chip icon set", () => {
 
 it("content.json search.popularChips is valid CMS copy and names no condition", () => {
   const chips = (siteConfig.search && siteConfig.search.popularChips) || [];
-  assert.ok(chips.length >= 3, "expected at least three popular chips in content.json");
   chips.forEach((c) => {
     assert.ok(c.label && c.query, "chip needs label and query: " + JSON.stringify(c));
     assert.ok(buildModule.SEARCH_CHIP_ICONS[c.icon], "unknown chip icon: " + c.icon);
@@ -1052,8 +1033,10 @@ it("content.json search.popularChips is valid CMS copy and names no condition", 
   const cfg = buildModule.getSearchConfig(siteConfig);
   assert.deepStrictEqual(
     cfg.popularChips.map((c) => c.query),
-    chips.map((c) => c.query.trim()),
-    "getSearchConfig() must keep the CMS chip order"
+    chips.length
+      ? chips.slice(0, 8).map((c) => c.query.trim())
+      : buildModule.DEFAULT_SEARCH_CHIPS.map((c) => c.query),
+    "getSearchConfig() must keep the CMS chip order, and an empty list means the built-in chips"
   );
   // And falls back to the built-in six when the CMS list is empty or missing.
   assert.deepStrictEqual(

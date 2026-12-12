@@ -271,7 +271,8 @@ const TAX_CODE_NONTAXABLE = "txcd_00000000"; // Nontaxable
 
 const MAX_QTY_PER_ITEM = 99;
 const MAX_LINE_ITEMS = 50;
-// The nine languages assets/js/translator.js offers. This Worker's own JSON
+// The site offers English and Spanish, and cart.js sends only those two. The rest
+// were offered until October 2026 and are still valid Stripe locales. This Worker's own JSON
 // error strings stay English on purpose -- cart.js renders them, and
 // translating them here would put shop copy in two places at once.
 const CHECKOUT_LOCALES = new Set(["en", "es", "de", "fr", "ja", "zh", "vi", "ko", "pt"]);

@@ -12,6 +12,8 @@ const path = require("path");
 const ROOT = path.resolve(__dirname, "..");
 const productsJsonPath = path.join(ROOT, "assets/data/products.json");
 const productsData = JSON.parse(fs.readFileSync(productsJsonPath, "utf8"));
+// A size whose own count is 0 is sold out, as the build reads it.
+require("./build-site-data.js").normalizeOptionStock(productsData.products);
 const DOMAIN = "https://yallternativeliving.com";
 
 console.log("===================================================================");

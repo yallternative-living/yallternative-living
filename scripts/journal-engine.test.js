@@ -101,9 +101,22 @@ global.navigator = { userAgent: "node" };
 const productsData = JSON.parse(
   fs.readFileSync(path.join(__dirname, "fixtures/catalog/products.json"), "utf8")
 );
-const journalData = require("./build-site-data.js").loadJournal(
+/* Fixed posts for the rendering checks; section 7 ends on the live page. */
+const liveJournal = require("./build-site-data.js").loadJournal(
   JSON.parse(fs.readFileSync(path.join(__dirname, "../assets/data/content.json"), "utf8"))
 );
+const POSTS_DIR = path.join(__dirname, "fixtures/catalog/journal");
+const journalData = Object.assign({}, liveJournal, {
+  posts: fs
+    .readdirSync(POSTS_DIR)
+    .filter((f) => f.endsWith(".json"))
+    .map((f) =>
+      Object.assign(JSON.parse(fs.readFileSync(path.join(POSTS_DIR, f), "utf8")), {
+        id: path.basename(f, ".json")
+      })
+    )
+    .sort((a, b) => String(b.date).localeCompare(String(a.date)))
+});
 const configYml = fs.readFileSync(path.join(__dirname, "../admin/config.yml"), "utf8");
 
 global.window.YL_PRODUCTS = productsData;
@@ -332,9 +345,12 @@ assert(
 );
 assert(rssFeed.includes("<channel>"), "RSS feed contains <channel> element");
 assert(
-  rssFeed.includes("<title>Root &amp; Ritual | Y'allternative Living</title>") ||
-    rssFeed.includes("<title>Apothecary Journal | Y'allternative Living</title>") ||
-    rssFeed.includes("<title>Y'allternative Living Journal RSS Feed</title>"),
+  buildSiteDataModule
+    .generateRssFeed(
+      Object.assign({}, journalData, { title: "Root & Ritual" }),
+      "https://yallternativeliving.com"
+    )
+    .includes("<title>Root &amp; Ritual | Y'allternative Living</title>"),
   "RSS feed contains valid channel title"
 );
 assert(
@@ -428,12 +444,13 @@ console.log("\n--- 7. journal.html card grid parity (build vs main.js) ---");
 {
   const manifest = buildSiteDataModule.readImageManifest();
   assert(Object.keys(manifest).length > 0, "image manifest parses to a non-empty object");
-  const posts = journalData.posts.map(function (p) {
+  const withCardImage = function (p) {
     const copy = Object.assign({}, p);
     const cardImage = buildSiteDataModule.journalCardImage(copy, manifest);
     if (cardImage) copy.cardImage = cardImage;
     return copy;
-  });
+  };
+  const posts = journalData.posts.map(withCardImage);
   assert(posts.length > 0, "there is at least one journal post to compare");
   posts.forEach(function (post, i) {
     eq(
@@ -496,7 +513,7 @@ console.log("\n--- 7. journal.html card grid parity (build vs main.js) ---");
   const published = !!(contentJson.site && contentJson.site.enableJournal);
   eq(
     between ? between[1] : null,
-    buildSiteDataModule.renderJournalListHtml(posts, published),
+    buildSiteDataModule.renderJournalListHtml(liveJournal.posts.map(withCardImage), published),
     "journal.html's static list is the build's list for the current posts (run npm run build-data)"
   );
 }

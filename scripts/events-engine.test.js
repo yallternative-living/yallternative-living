@@ -541,8 +541,21 @@ assert(
   Array.isArray(shippedEventsData.upcoming) && Array.isArray(shippedEventsData.past),
   "events.json exposes upcoming and past arrays"
 );
-shippedEventsData.upcoming.concat(shippedEventsData.past).forEach(function (ev) {
-  assert(!!ev.id && !!ev.date && !!ev.name, "every event in events.json has an id, date and name");
+/* What the pages load, not the file the editor saves: "Event ID" is blank on a
+   market the owner has just added, and the build fills it in. A past
+   appearance's date is optional in the editor. */
+const builtEvents = JSON.parse(
+  fs
+    .readFileSync(path.join(__dirname, "../assets/js/events-data.js"), "utf8")
+    .split("window.YL_EVENTS = ")[1]
+    .trim()
+    .replace(/;$/, "")
+);
+builtEvents.upcoming.forEach(function (ev) {
+  assert(!!ev.id && !!ev.date && !!ev.name, "every upcoming event has an id, date and name");
+});
+builtEvents.past.forEach(function (ev) {
+  assert(!!ev.id && !!ev.name, "every past event has an id and name");
 });
 
 const sampleEvent = eventsData.upcoming[0];

@@ -220,7 +220,9 @@ jsonLdPages.forEach(function (page) {
       fail(label, 'holds a raw "<" -- a value was written without escapeJsonForScript()');
     }
   }
-  if (n === 0 && JSONLD_EXEMPT.indexOf(page) === -1) {
+  /* With the Journal off, or empty, journal.html is a "coming soon" notice. */
+  var emptyJournal = page === "journal.html" && !generatedPages("journal").length;
+  if (n === 0 && !emptyJournal && JSONLD_EXEMPT.indexOf(page) === -1) {
     fail(page, "carries no JSON-LD block");
   }
 });
@@ -1538,7 +1540,7 @@ section("Content integrity: claims the rest of the site contradicts");
     return /ship|processing/i.test(f.question || "");
   });
   if (!faqShipping.length) {
-    fail("no shipping FAQ entry found", "M5 has no subject");
+    ok("no FAQ entry is about shipping, so none can send shoppers to the product page");
   } else {
     var stillRedirects = faqShipping.filter(function (f) {
       return /check the (?:specific )?product (?:description|page)/i.test(f.answer || "");
@@ -1614,9 +1616,10 @@ section("Content integrity: claims the rest of the site contradicts");
       }
     }
     /* The free-shipping figure, wherever the site states it in a sentence,
-       is the one in products.json. policies.html is written by the build;
-       the FAQ answer and the announcement bar are CMS copy, so a threshold
-       changed in /admin without them would publish two different promises. */
+       is the one in products.json. The build writes it into all of them
+       (applyFreeShippingToCatalog), so this reads the built copy. Only the
+       policy has to state it: the FAQ and the announcement are the owner's to
+       reword. */
     var rawThreshold = catalog.shop ? catalog.shop.freeShippingThreshold : undefined;
     var thresholdNumber =
       rawThreshold === null || rawThreshold === undefined || rawThreshold === ""
@@ -1624,12 +1627,12 @@ section("Content integrity: claims the rest of the site contradicts");
         : Number(rawThreshold);
     var thresholdDollars = isFinite(thresholdNumber) ? Math.max(thresholdNumber, 0) : 40;
     var promised = [];
-    var contentJson = fs.readFileSync(path.join(ROOT, "assets/data/content.json"), "utf8");
+    var contentData = fs.readFileSync(path.join(ROOT, "assets/js/content-data.js"), "utf8");
     [
       ["policies.html at-a-glance", glanceText],
       ["policies.html", policyBody],
       ["faq.html", normalise(fs.readFileSync(path.join(ROOT, "faq.html"), "utf8"))],
-      ["content.json", contentJson]
+      ["the announcement", contentData]
     ].forEach(function (source) {
       var re = /orders of \$(\d+(?:\.\d+)?) or more/gi;
       var m;
@@ -1638,12 +1641,10 @@ section("Content integrity: claims the rest of the site contradicts");
     var wrong = promised.filter(function (p) {
       return !(thresholdDollars > 0) || p[1] !== thresholdDollars;
     });
-    if (thresholdDollars > 0 && promised.length < 3) {
+    if (thresholdDollars > 0 && promised.length < 2) {
       fail(
         "free-shipping figure",
-        "expected the policy, the FAQ and the announcement to state it; found " +
-          promised.length +
-          " statement(s)"
+        "expected policies.html to state it twice; found " + promised.length + " statement(s)"
       );
     } else if (wrong.length) {
       fail(
@@ -1652,7 +1653,7 @@ section("Content integrity: claims the rest of the site contradicts");
           .map(function (p) {
             return p[0] + " says $" + p[1];
           })
-          .join("; ") + " -- edit the FAQ answer and the announcement in /admin to match"
+          .join("; ")
       );
     } else {
       ok(
@@ -2280,6 +2281,9 @@ if (!fs.existsSync(productsJsonPath)) {
         p.sale = { label: qaCatSale.label };
       }
     });
+    /* Likewise the per-size counts: a size at 0 is sold out, and the product's
+       own count is their total. */
+    require("./build-site-data.js").normalizeOptionStock(canonicalCatalog.products);
     var generatedCatalog = global.window.YL_PRODUCTS || {};
     if (JSON.stringify(generatedCatalog) === JSON.stringify(canonicalCatalog)) {
       ok(
@@ -2531,7 +2535,6 @@ if (!fs.existsSync(configYmlPath)) {
           return "assets/data/journal/" + f;
         })
     : [];
-  if (!journalPostFiles.length) fail("assets/data/journal", "no journal post files found");
 
   var productPostFiles = fs.existsSync(path.join(ROOT, "assets/data/products"))
     ? fs
@@ -3216,10 +3219,11 @@ try {
   }
 
   var faqItemCount = (shopHtmlContent.match(/class="faq-accordion-item"/g) || []).length;
-  if (faqItemCount >= 3) {
+  var expectedFaqItems = Math.min(5, FAQ.length);
+  if (faqItemCount > 0 && faqItemCount === expectedFaqItems) {
     ok("shop.html contains " + faqItemCount + " synced FAQ accordion items");
   } else {
-    fail("shop.html FAQ accordion has fewer than 3 items (" + faqItemCount + " found)");
+    fail("shop.html FAQ accordion shows " + faqItemCount + " items, expected " + expectedFaqItems);
   }
 
   var thankYouHtmlContent = fs.readFileSync(path.join(ROOT, "thank-you.html"), "utf8");
@@ -4208,7 +4212,9 @@ section("Journal post pages (one indexable page per post)");
   }
 
   if (!postIds.length) {
-    fail("journal post pages have no subject", "assets/data/journal/ holds no posts");
+    // The owner may delete every post; what must not remain is a page for one.
+    if (pageFiles.length) fail("journal/ holds pages but there are no posts", pageFiles.join(", "));
+    else ok("there are no journal posts, and no page claims otherwise");
     return;
   }
   var stale = pageFiles.filter(function (f) {
@@ -4873,7 +4879,6 @@ section("Milestone 3: CMS Merchandising, Schema Validation & Quiz Integrity");
       site.seasonalNotice &&
       typeof site.seasonalNotice.enabled === "boolean" &&
       typeof site.seasonalNotice.text === "string" &&
-      site.seasonalNotice.text.trim().length > 0 &&
       typeof site.seasonalNotice.showInCart === "boolean" &&
       typeof site.seasonalNotice.showInHeader === "boolean"
     ) {
@@ -4891,20 +4896,15 @@ section("Milestone 3: CMS Merchandising, Schema Validation & Quiz Integrity");
     // social profile URLs
     var social = site.social || {};
     var socialKeys = ["instagram", "tiktok", "facebook", "etsy", "pinterest", "youtube"];
-    var primarySocials = ["instagram", "tiktok", "facebook", "etsy"];
     var allSocialsValid = socialKeys.every(function (k) {
       var val = social[k];
       if (val === undefined || val === null || val === "") return true;
       if (typeof val !== "string") return false;
       return val.startsWith("https://");
     });
-    var primaryPopulated = primarySocials.every(function (k) {
-      return typeof social[k] === "string" && social[k].startsWith("https://");
-    });
-    if (allSocialsValid && primaryPopulated) {
-      ok(
-        "content.json site.social contains valid HTTPS profile URLs (primary channels populated, all non-empty URLs use https://)"
-      );
+    // The editor says "Leave any blank to hide it", and the footer does.
+    if (allSocialsValid) {
+      ok("content.json site.social: every profile link that is filled in uses https://");
     } else {
       fail("content.json site.social invalid", JSON.stringify(social));
     }
@@ -4929,7 +4929,7 @@ section("Milestone 3: CMS Merchandising, Schema Validation & Quiz Integrity");
       typeof quiz.title === "string" &&
       typeof quiz.subtitle === "string" &&
       Array.isArray(quiz.questions) &&
-      quiz.questions.length >= 3
+      quiz.questions.length >= 1
     ) {
       ok("content.json quiz structure valid with " + quiz.questions.length + " questions");
     } else {

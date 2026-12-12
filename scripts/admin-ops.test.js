@@ -270,7 +270,9 @@ const turnstileField = siteFields.find((f) => f && f.name === "turnstileSiteKey"
 assert(
   Boolean(turnstileField) &&
     turnstileField.widget === "string" &&
-    turnstileField.required === false &&
+    /* Blank is not "off": with the Worker's secret set, a form with no token
+       is refused, so clearing this box would switch every form off. */
+    turnstileField.required === true &&
     turnstileField.default === "" &&
     typeof turnstileField.label === "string" &&
     turnstileField.label.includes("Turnstile") &&

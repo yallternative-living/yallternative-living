@@ -412,7 +412,7 @@ assert(
   const mdModule = require("../assets/js/markdown.js");
   const fsParity = require("fs");
   const pathParity = require("path");
-  const postsDir = pathParity.join(__dirname, "../assets/data/journal");
+  const postsDir = pathParity.join(__dirname, "fixtures/catalog/journal");
   const posts = fsParity
     .readdirSync(postsDir)
     .filter((f) => f.endsWith(".json"))
@@ -2021,7 +2021,10 @@ eq(main.cssAttrEsc(null), "", "cssAttrEsc maps null to an empty string");
   eq(main.quizVibeShopConcern("gothic-calm", null), "", "no quiz data maps to nothing");
   eq(main.quizVibeShopConcern("", vibeQuiz), "", "an empty vibe maps to nothing");
   const shippedQuiz = JSON.parse(
-    require("fs").readFileSync(require("path").join(__dirname, "../assets/data/quiz.json"), "utf8")
+    require("fs").readFileSync(
+      require("path").join(__dirname, "fixtures/catalog/quiz.json"),
+      "utf8"
+    )
   );
   eq(
     main.quizVibeShopConcern("gothic-calm", shippedQuiz),
@@ -4038,7 +4041,9 @@ elementsById.set("apothecary-quiz-section", quizSection);
 /* quizParamName: one rule, shared with the build. The shipped quiz keeps
    exactly the names its inputs already carry. */
 eq(
-  JSON.parse(fs404.readFileSync(path404.join(repoRoot, "assets/data/quiz.json"), "utf8"))
+  JSON.parse(
+    fs404.readFileSync(path404.join(repoRoot, "scripts/fixtures/catalog/quiz.json"), "utf8")
+  )
     .questions.map((q, i) => main.quizParamName(q, i))
     .join(","),
   "quiz-vibe,quiz-need,quiz-intent",

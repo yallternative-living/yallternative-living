@@ -1456,9 +1456,12 @@ assert(
     fs.readFileSync(path.join(__dirname, "../assets/data/quiz.json"), "utf8")
   );
   const shippedConcerns = {};
-  JSON.parse(
-    fs.readFileSync(path.join(__dirname, "../assets/data/catalog-config.json"), "utf8")
-  ).concerns.forEach(function (c) {
+  const shippedCatalog = JSON.parse(
+    fs.readFileSync(path.join(__dirname, "../assets/data/products.json"), "utf8")
+  );
+  // As the build does it: an answer whose vibe was deleted lets go of it first.
+  buildScript.dropRemovedProducts(Object.assign({ quiz: shippedQuiz }, shippedCatalog));
+  shippedCatalog.concerns.forEach(function (c) {
     shippedConcerns[c.id] = c;
   });
   assert(
@@ -3076,6 +3079,72 @@ assert(
     { id: "r1", productId: "gone", text: "Loved it" },
     { id: "r2", productId: "a" }
   ];
+  /* One free-shipping number drives the cart tier, the FAQ and the bar. */
+  const shopWith = (amount) =>
+    buildScript.applyFreeShippingToCatalog({
+      shop: {
+        freeShippingThreshold: amount,
+        shippingMilestones: [
+          { threshold: 40, reward: "Free Tracked Shipping", icon: "truck" },
+          { threshold: 60, reward: "Free Pocket Salve", icon: "gift" }
+        ]
+      },
+      faq: [
+        {
+          question: "Do you offer free shipping?",
+          answer: "Yes! Orders of $40 or more ship free."
+        },
+        { question: "Gift cards?", answer: "From $10 to $500." }
+      ]
+    });
+  const at50 = shopWith(50);
+  eq(
+    at50.shop.shippingMilestones.map((m) => m.threshold),
+    [50, 60],
+    "the cart's free-shipping tier follows the threshold; the gift tier does not"
+  );
+  eq(
+    at50.faq.map((f) => f.answer),
+    ["Yes! Orders of $50 or more ship free.", "From $10 to $500."],
+    "the FAQ states the threshold, and other amounts are left alone"
+  );
+  const off = shopWith(0);
+  eq(
+    [off.shop.shippingMilestones.map((m) => m.reward), off.faq.map((f) => f.question)],
+    [["Free Pocket Salve"], ["Gift cards?"]],
+    "free shipping off: its tier and its question leave the site"
+  );
+  eq(buildScript.freeShippingDollars({ freeShippingThreshold: "" }), 40, "a blank amount is $40");
+  [
+    ["Free shipping on orders of $40 or more", 50, "Free shipping on orders of $50 or more"],
+    ["Free shipping on orders of $40 or more", 0, ""],
+    ["Holiday orders ship through December 20!", 0, "Holiday orders ship through December 20!"]
+  ].forEach(([text, amount, want]) => {
+    const bar = { text };
+    buildScript.applyFreeShippingToAnnouncement(bar, amount);
+    eq(bar.text, want, `announcement "${text}" at ${amount}`);
+  });
+  eq(
+    ["en pedidos de $40 o más", "Las órdenes de $40 o más", "a partir de $40+"].map((es) =>
+      buildScript.withFreeShippingFigure(es, 50)
+    ),
+    ["en pedidos de $50 o más", "Las órdenes de $50 o más", "a partir de $50+"],
+    "the Spanish sentences follow the threshold"
+  );
+
+  /* A rating stays only while a listing or a review backs it. */
+  const rated = [
+    { id: "listed", rating: { value: 5 }, etsyUrl: "https://www.etsy.com/listing/111/x" },
+    { id: "reviewed", rating: { value: 5 } },
+    { id: "bare", rating: { value: 5 } }
+  ];
+  buildScript.dropUnbackedRatings(rated, [{ productId: "reviewed" }], new Set(["111"]));
+  eq(
+    rated.filter((p) => p.rating).map((p) => p.id),
+    ["listed", "reviewed"],
+    "a rating nothing backs comes off the product instead of stopping the build"
+  );
+
   const result = buildScript.dropRemovedProducts({
     reviews,
     products,
@@ -3105,6 +3174,26 @@ assert(
     "a review of it is kept, as one about the shop"
   );
   eq(posts.map((x) => x.featuredProductId).join(), ",a", "a journal post stops featuring it");
+  const shelved = {
+    questions: [
+      {
+        options: [
+          { label: "Calm", categories: ["soak", "gone"], concerns: ["gone"], shopConcern: "gone" }
+        ]
+      }
+    ]
+  };
+  buildScript.dropRemovedProducts({
+    products,
+    quiz: shelved,
+    categories: [{ id: "soak" }],
+    concerns: [{ id: "sleep" }]
+  });
+  eq(
+    JSON.stringify(shelved.questions[0].options[0]),
+    '{"label":"Calm","categories":["soak"],"concerns":[],"shopConcern":""}',
+    "a quiz answer stops pointing at a removed category or vibe"
+  );
   assert(
     result.notes.some((n) => /Broken Set/.test(n) && /OFF the shop/.test(n)),
     "the build log names the gift set that went",
