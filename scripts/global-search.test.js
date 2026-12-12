@@ -88,7 +88,7 @@ global.localStorage = mockWindow.localStorage;
 global.navigator = { userAgent: "node" };
 
 // Load search index data
-require(path.join(ROOT, "assets", "js", "search-data.js"));
+require(path.join(ROOT, "scripts", "fixtures", "catalog", "search-data.js"));
 
 const mainJs = require(path.join(ROOT, "assets", "js", "main.js"));
 /* Surface 4's word list, read rather than re-typed: the compliance section

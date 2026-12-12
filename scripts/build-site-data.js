@@ -286,6 +286,111 @@ function selectedStock(p) {
   return p ? p.stock : undefined;
 }
 
+/* A product's own rating is typed in /admin (from Etsy); the reviews beside it
+   are added one at a time. Once the site holds more reviews of a product than
+   the typed count, the typed pair is out of date and the page would claim "2
+   reviews" over three of them, so both figures come from the reviews. */
+function refreshOutgrownRatings(products, reviews) {
+  products.forEach(function (p) {
+    if (!p.rating || typeof p.rating !== "object") return;
+    const mine = (reviews || []).filter(function (r) {
+      return r && r.productId === p.id && Number(r.rating) >= 1;
+    });
+    if (mine.length <= Number(p.rating.count)) return;
+    const total = mine.reduce(function (sum, r) {
+      return sum + Number(r.rating);
+    }, 0);
+    p.rating = Object.assign({}, p.rating, {
+      value: Math.round((total / mine.length) * 10) / 10,
+      count: mine.length
+    });
+  });
+  return products;
+}
+
+/* Deleting a product in /admin leaves its id behind wherever it was picked:
+   other products' "Pairs well with", the gift sets, the quiz answers, a
+   journal post's featured product. The build used to stop there, so the delete
+   never published and nothing in the editor said why. Every one of those
+   fields is a picker, so an id with no product is a removed product:
+     - a pairing, a quiz pick or a featured product just goes, and a review
+       of it stays up as a review of the shop;
+     - a gift set comes off the shop whole. Its name, price and description
+       were written for what was in it, and selling it one item short would be
+       a different set at the old price. It returns when it is edited.
+   Changes what the site is built from, never the files /admin holds, and
+   returns one line per change for the build log. */
+function dropRemovedProducts(source) {
+  const notes = [];
+  const products = source.products || [];
+  const live = {};
+  products.forEach(function (p) {
+    live[p.id] = true;
+  });
+  products.forEach(function (p) {
+    if (!Array.isArray(p.pairsWith)) return;
+    const kept = p.pairsWith.filter(function (id) {
+      return live[id];
+    });
+    if (kept.length === p.pairsWith.length) return;
+    notes.push("'" + p.id + "' no longer pairs with a removed product");
+    if (kept.length) p.pairsWith = kept;
+    else delete p.pairsWith;
+  });
+  const bundles = (source.bundles || []).filter(function (b) {
+    const gone = (Array.isArray(b.productIds) ? b.productIds : []).filter(function (id) {
+      return !live[id];
+    });
+    if (!gone.length) return true;
+    notes.push(
+      "gift set '" +
+        (b.name || b.id) +
+        "' is OFF the shop: it contains " +
+        gone.join(", ") +
+        ", which was removed. Choose its products again under Gift bundles to bring it back"
+    );
+    return false;
+  });
+  const sets = {};
+  bundles.forEach(function (b) {
+    sets[b.id] = true;
+  });
+  ((source.quiz && source.quiz.questions) || []).forEach(function (q) {
+    ((q && q.options) || []).forEach(function (opt) {
+      [
+        ["recommendedProductIds", Object.assign({}, live, sets)],
+        ["recommendedBundleIds", sets]
+      ].forEach(function (pair) {
+        if (!opt || !Array.isArray(opt[pair[0]])) return;
+        const kept = opt[pair[0]].filter(function (id) {
+          return pair[1][id];
+        });
+        if (kept.length === opt[pair[0]].length) return;
+        notes.push("quiz answer '" + (opt.label || opt.value) + "' skips a removed product or set");
+        opt[pair[0]] = kept;
+      });
+    });
+  });
+  /* The review stays, word for word, as one about the shop. */
+  (source.reviews || []).forEach(function (r) {
+    if (!r || !r.productId || live[r.productId]) return;
+    notes.push("the review '" + r.id + "' is shown without its product");
+    delete r.productId;
+  });
+  (source.posts || []).forEach(function (post) {
+    if (!post.featuredProductId || live[post.featuredProductId]) return;
+    notes.push("journal post '" + (post.title || post.id) + "' features no product now");
+    post.featuredProductId = "";
+  });
+  return { bundles: bundles, notes: notes };
+}
+
+function warnRemovedProducts(notes) {
+  notes.forEach(function (note) {
+    console.warn("[build] WARNING removed product: " + note + ".");
+  });
+}
+
 function loadCatalog() {
   const productFiles = listProductFiles();
   const catalogConfigPath = path.join(ROOT, "assets/data/catalog-config.json");
@@ -314,6 +419,9 @@ function loadCatalog() {
     }
     return p;
   });
+  if (fs.existsSync(path.join(ROOT, "assets/data/site-reviews.json"))) {
+    refreshOutgrownRatings(products, readJson("assets/data/site-reviews.json").reviews);
+  }
   const order = Array.isArray(config.productOrder) ? config.productOrder : [];
   if (order.length) {
     products.sort(function (a, b) {
@@ -325,11 +433,13 @@ function loadCatalog() {
       return a.id.localeCompare(b.id);
     });
   }
+  const cleaned = dropRemovedProducts({ products: products, bundles: config.bundles });
+  warnRemovedProducts(cleaned.notes);
   const catalog = {
     products: products,
     volumePricing: config.volumePricing || [],
     sales: config.sales || [],
-    bundles: config.bundles || [],
+    bundles: cleaned.bundles,
     faq: config.faq || [],
     concerns: config.concerns || [],
     categories: config.categories || [],
@@ -1048,7 +1158,81 @@ function isBotManagedKey(key) {
   return String(key).indexOf("auto.") === 0;
 }
 
-function validateDictionaryCoverage(locales, runtimeManifest, basisDoc) {
+/* The same holds for a hand-written key whose English is text the owner types
+   in /admin: the homepage headline, the quiz, the category names. Rewording
+   any of them failed this gate, so the save never published (found by making
+   the edits, 2026-12-11: 127 keys). They cannot be recognised afterwards --
+   the old wording is gone by then -- so each good build records which keys
+   those are in CMS_KEYS_PATH, and the next one knows. A key leaves the list
+   only when it leaves the dictionary. */
+const CMS_KEYS_PATH = "assets/data/i18n-cms-keys.json";
+
+/* Sentences this build writes around a number the owner sets (the free
+   shipping amount): in no CMS file word for word, and hers all the same. */
+const CMS_NUMBER_KEYS = ["pdp.shippingNote"];
+
+/** Every string the CMS can edit, from the files admin/config.yml writes. */
+function cmsAuthoredStrings() {
+  const out = [];
+  const walk = function (value) {
+    if (typeof value === "string") out.push(value);
+    else if (value && typeof value === "object") Object.values(value).forEach(walk);
+  };
+  const files = ["content", "catalog-config", "events", "quiz", "site-reviews"].map(function (n) {
+    return "assets/data/" + n + ".json";
+  });
+  ["products", "journal"].forEach(function (dir) {
+    const abs = path.join(ROOT, "assets/data", dir);
+    if (!fs.existsSync(abs)) return;
+    fs.readdirSync(abs).forEach(function (f) {
+      if (f.endsWith(".json")) files.push("assets/data/" + dir + "/" + f);
+    });
+  });
+  files.forEach(function (rel) {
+    const abs = path.join(ROOT, rel);
+    if (fs.existsSync(abs)) walk(JSON.parse(fs.readFileSync(abs, "utf8")));
+  });
+  return out;
+}
+
+/** The recorded keys still in the dictionary, plus those CMS text matches now. */
+function cmsOwnedKeys(enPhrases, recorded, authored) {
+  const whole = new Set(authored);
+  const known = new Set(recorded.concat(CMS_NUMBER_KEYS));
+  return Object.keys(enPhrases)
+    .filter(function (key) {
+      if (isBotManagedKey(key)) return false;
+      if (known.has(key)) return true;
+      /* The page adds "Note: " to the ingredients note the CMS holds. */
+      const value = enPhrases[key].replace(/^Note: /, "");
+      if (whole.has(value)) return true;
+      /* Part of a longer answer; short words would match by accident. */
+      return (
+        value.length > 14 &&
+        authored.some(function (text) {
+          return text.indexOf(value) !== -1;
+        })
+      );
+    })
+    .sort();
+}
+
+/** Reads the record, brings it up to date on disk, and returns it as a Set. */
+function syncCmsOwnedKeys(enPhrases) {
+  const abs = path.join(ROOT, CMS_KEYS_PATH);
+  const doc = JSON.parse(fs.readFileSync(abs, "utf8"));
+  const keys = cmsOwnedKeys(enPhrases, doc.keys, cmsAuthoredStrings());
+  if (JSON.stringify(keys) !== JSON.stringify(doc.keys)) {
+    doc.keys = keys;
+    fs.writeFileSync(abs, JSON.stringify(doc, null, 2) + "\n", "utf8");
+  }
+  return new Set(keys);
+}
+
+function validateDictionaryCoverage(locales, runtimeManifest, basisDoc, cmsKeys) {
+  const followsCms = function (key) {
+    return isBotManagedKey(key) || Boolean(cmsKeys && cmsKeys.has(key));
+  };
   const problems = [];
   const warnings = [];
   const enPhrases = locales.en.phrases;
@@ -1111,7 +1295,10 @@ function validateDictionaryCoverage(locales, runtimeManifest, basisDoc) {
       return src.indexOf(frag) === -1 && decoded.indexOf(frag) === -1;
     });
     if (missing.length) {
-      problems.push(
+      /* A manifest entry that reads its wording out of the CMS's own files is
+         the owner's to change. */
+      const owned = cmsKeys && entry.source.indexOf("assets/data/") === 0;
+      (owned ? warnings : problems).push(
         "runtime manifest entry '" +
           entry.key +
           "' no longer matches " +
@@ -1129,6 +1316,10 @@ function validateDictionaryCoverage(locales, runtimeManifest, basisDoc) {
   }
   const scripts = collectShippedScripts();
   const pages = htmlPages.concat(scripts);
+  /* Copy a page shows only in some state of the catalogue ("Notify me when it
+     launches", with nothing left to launch) is on no page today and still in
+     the template that writes it. */
+  const template = fs.readFileSync(path.join(ROOT, "scripts/build-site-data.js"), "utf8");
   const unreachable = [];
   const unreachableBotKeys = [];
   keys.forEach(function (key) {
@@ -1137,8 +1328,8 @@ function validateDictionaryCoverage(locales, runtimeManifest, basisDoc) {
     const found = pages.some(function (page) {
       return page.text.indexOf(value) !== -1;
     });
-    if (found) return;
-    if (isBotManagedKey(key)) unreachableBotKeys.push(key + " = " + JSON.stringify(value));
+    if (found || template.indexOf(value) !== -1) return;
+    if (followsCms(key)) unreachableBotKeys.push(key + " = " + JSON.stringify(value));
     else unreachable.push(key + " = " + JSON.stringify(value));
   });
   if (unreachable.length) {
@@ -1152,9 +1343,10 @@ function validateDictionaryCoverage(locales, runtimeManifest, basisDoc) {
   if (unreachableBotKeys.length) {
     warnings.push(
       unreachableBotKeys.length +
-        " auto.* value(s) appear nowhere in the built site -- the CMS copy they were " +
-        "minted from was edited or removed. `npm run i18n:new -- --write` prunes them and " +
-        "mints the new copy for translation:\n    " +
+        " value(s) appear nowhere in the built site -- the CMS copy they translate was " +
+        "edited or removed, so the new wording shows in English until somebody translates " +
+        "it. `npm run i18n:new -- --write` prunes the auto.* ones and mints the new copy; " +
+        "re-word the others in locales/en.json and es.json:\n    " +
         unreachableBotKeys.join("\n    ")
     );
   }
@@ -2586,6 +2778,19 @@ function buildSiteData() {
   const CATALOG = loadCatalog();
   normalizeOptionStock(CATALOG.products);
   const PRODUCTS = CATALOG.products;
+  /* The one product the shop's code names: gift card balances, checkout and
+     the market register all rest on it, so it can be switched off, not deleted. */
+  if (
+    !PRODUCTS.some(function (p) {
+      return p.id === "yallternative-gift-card";
+    })
+  ) {
+    throw new Error(
+      "[build] The gift card was deleted. Gift cards already sold depend on it, so it has " +
+        "to stay: restore assets/data/products/yallternative-gift-card.json and untick " +
+        "'In stock' to stop selling it."
+    );
+  }
   const BUNDLES = CATALOG.bundles || [];
   const FAQ = CATALOG.faq || [];
   // Markets/Pride dates: assets/data/events.json is now the canonical, CMS-edited
@@ -2620,6 +2825,15 @@ function buildSiteData() {
   CONTENT.shop = CONTENT.shop || {};
   CONTENT.shop.filterUi = resolveShopFilterUi(CONTENT.shop.filterUi);
   const JOURNAL = loadJournal(CONTENT);
+  warnRemovedProducts(
+    dropRemovedProducts({
+      products: PRODUCTS,
+      bundles: BUNDLES,
+      quiz: CONTENT.quiz,
+      reviews: SITE_REVIEWS,
+      posts: JOURNAL.posts
+    }).notes
+  );
   const BRAND_GLOSSARY = readJson("assets/data/brand-glossary.json");
   const LOCALES = {};
   SUPPORTED_LOCALES.forEach(function (lang) {
@@ -6861,6 +7075,16 @@ function buildSiteData() {
       }
       writeFile("products/" + product.id + ".md", mdLines.join("\n") + "\n");
     });
+    /* A removed product's page goes with it. Left behind it stayed live, with
+       an Add to Cart button for something checkout refuses; its old address
+       now lands on the shop (netlify.toml, "/products/*"). */
+    const productsDir = path.join(ROOT, "products");
+    journalPagesToPrune(fs.readdirSync(productsDir), PRODUCTS, true).forEach(function (f) {
+      fs.unlinkSync(path.join(productsDir, f));
+      const mdTwin = path.join(productsDir, f.replace(/\.html$/, ".md"));
+      if (fs.existsSync(mdTwin)) fs.unlinkSync(mdTwin);
+      console.log("[build] Removed the page of a removed product: products/" + f);
+    });
   })();
 
   /* ---------- journal/<slug>.html: one static page per published post ----
@@ -7040,7 +7264,12 @@ function buildSiteData() {
   /* Runs LAST, against the HTML this build just wrote -- a dictionary entry is
      only "reachable" with respect to the pages that actually shipped, so
      checking it against the previous build's output would prove nothing. */
-  validateDictionaryCoverage(LOCALES, I18N_RUNTIME_STRINGS, I18N_TRANSLATION_BASIS);
+  validateDictionaryCoverage(
+    LOCALES,
+    I18N_RUNTIME_STRINGS,
+    I18N_TRANSLATION_BASIS,
+    syncCmsOwnedKeys(LOCALES.en.phrases)
+  );
 
   console.log(
     "\nDone. Regenerated derived files + page copy from the JSON sources in assets/data/."
@@ -8841,7 +9070,7 @@ function renderPdpSafetyHtml(p, safetyOverrides) {
   // Always visible (not an accordion): safety copy should never be a click away.
   return (
     '      <section class="pdp-safety" aria-labelledby="pdpSafetyHeading">\n' +
-    '        <h3 id="pdpSafetyHeading" class="pdp-safety-title">Safety &amp; sensitivities</h3>\n' +
+    '        <h2 id="pdpSafetyHeading" class="pdp-safety-title">Safety &amp; sensitivities</h2>\n' +
     '        <ul class="pdp-safety-list">\n' +
     notes
       .map(function (n) {
@@ -10844,6 +11073,8 @@ function generateMerchantFeed(products, categoryLabelMap, domainUrl, shopConfig)
 
 if (typeof module !== "undefined" && module.exports) {
   module.exports = {
+    refreshOutgrownRatings,
+    dropRemovedProducts,
     isOptionCounted,
     normalizeOptionStock,
     selectedStock,
@@ -10938,6 +11169,7 @@ if (typeof module !== "undefined" && module.exports) {
     SUPPORTED_LOCALES: SUPPORTED_LOCALES,
     validateLocalesAndGlossary: validateLocalesAndGlossary,
     validateDictionaryCoverage: validateDictionaryCoverage,
+    cmsOwnedKeys: cmsOwnedKeys,
     isBotManagedKey: isBotManagedKey,
     IDENTICAL_BY_DESIGN: IDENTICAL_BY_DESIGN,
     decodeHtmlEntities: decodeHtmlEntities,

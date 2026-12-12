@@ -871,6 +871,9 @@
         }
         return o;
       }),
+      /* Say so when there is less on the shelf than the cart asks for,
+         rather than selling a smaller order without a word. */
+      exactQuantities: true,
       locale: checkoutLocale()
     };
     if (pickupMarket) {
@@ -1574,6 +1577,7 @@
     if (bundleChoices) line.bundleVariants = bundleChoices;
     var payload = {
       items: [line],
+      exactQuantities: true,
       locale: checkoutLocale()
     };
     var uiMode =
@@ -1765,7 +1769,13 @@
     var place = [];
     if (evt.venue) place.push(String(evt.venue));
     place.push(String(evt.location || "Landrum, SC"));
-    return { when: String(evt.dateLabel || ""), where: place.join(", ") };
+    var where = place.join(", ");
+    /* A workshop stays on the list for the people going to it; anyone else
+       would be turned away at the door. */
+    if (evt.ticketUrl || typeof evt.price === "number") {
+      where = tr("tpl.ticketHolders", { place: where }, where + ". Ticket holders only.");
+    }
+    return { when: String(evt.dateLabel || ""), where: where };
   }
 
   function todayInEasternCart() {
@@ -4803,6 +4813,9 @@
         if (status === 400 && data && Array.isArray(data.unavailable) && data.unavailable.length) {
           err.unavailable = data.unavailable;
         }
+        if (status === 400 && data && Array.isArray(data.shortened) && data.shortened.length) {
+          err.shortened = lowerQuantities(data.shortened, checkoutBody.items);
+        }
         throw err;
       })
       .catch(function (err) {
@@ -4836,7 +4849,11 @@
            recovers even if this render replaced the node the click came
            from. */
         render();
-        var msg = removedNotice || (err && err.shopperMessage) || networkCheckoutError(err);
+        var msg =
+          removedNotice ||
+          (err && err.shortened) ||
+          (err && err.shopperMessage) ||
+          networkCheckoutError(err);
         announce(tr("tpl.checkoutErrorAnnounce", { message: msg }, "Checkout error: " + msg));
         showCheckoutError(msg);
         /* Checkout was disabled while it waited, which drops keyboard focus. */
@@ -4944,13 +4961,50 @@
     return notices.join(" ");
   }
 
+  /**
+   * Bring each line the Worker could only part-fill down to what is left, and
+   * return the notice to show ("" when none of them is in the cart any more).
+   * `sent` is the list the Worker's line numbers count from.
+   */
+  function lowerQuantities(list, sent) {
+    var notices = [];
+    list.forEach(function (short) {
+      var asked = short && sent[short.line];
+      if (!asked || asked.id !== short.id || !(short.qty > 0) || short.qty >= asked.qty) return;
+      state.items.forEach(function (it) {
+        if (it.id !== asked.id || it.qty !== asked.qty) return;
+        if (String(it.variantLabel || "") !== String(asked.variant || "")) return;
+        it.qty = short.qty;
+        var name = it.name || it.id;
+        if (it.variantLabel) name += " (" + it.variantLabel + ")";
+        notices.push(
+          tr(
+            "tpl.quantityLowered",
+            { count: short.qty, product: name, asked: asked.qty },
+            "Only " +
+              short.qty +
+              " left of " +
+              name +
+              ", so your cart now has " +
+              short.qty +
+              " instead of " +
+              asked.qty +
+              ". Check your total, then tap Checkout again."
+          )
+        );
+      });
+    });
+    if (notices.length) save();
+    return notices.join(" ");
+  }
+
   /** Maps a checkout rejection onto a small, fixed set of reason labels. */
   function checkoutFailureReason(err) {
     if (!err) return "unknown";
     if (err.name === "AbortError") return "timeout";
     if (err.clearGiftCard) return "gift-card";
     if (err.promoReason) return "promo-code";
-    if (err.unavailable) return "unavailable";
+    if (err.unavailable || err.shortened) return "unavailable";
     var status = err.checkoutStatus;
     if (typeof status !== "number" || status === 0) return "network";
     if (status === 200) return "no-session-url";

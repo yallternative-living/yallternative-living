@@ -84,7 +84,7 @@ global.localStorage = mockWindow.localStorage;
 global.navigator = { userAgent: "node", platform: "MacIntel" };
 
 // Load search index data & main.js
-require(path.join(ROOT, "assets", "js", "search-data.js"));
+require(path.join(ROOT, "scripts", "fixtures", "catalog", "search-data.js"));
 const mainJs = require(path.join(ROOT, "assets", "js", "main.js"));
 
 let passed = 0;
@@ -839,7 +839,7 @@ function loadShopGridSearchEngine() {
   const snippet = src.slice(startIdx, endIdx);
 
   const productData = JSON.parse(
-    fs.readFileSync(path.join(ROOT, "assets", "data", "products.json"), "utf8")
+    fs.readFileSync(path.join(ROOT, "scripts", "fixtures", "catalog", "products.json"), "utf8")
   );
   const catLabel = {};
   (productData.categories || []).forEach((c) => {

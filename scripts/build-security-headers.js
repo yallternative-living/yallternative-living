@@ -287,15 +287,14 @@ var PAGES = [
   // inline scripts are never checked, which is exactly the gap this list was
   // widened to close for faq/journal/reviews/order-status.
   "safety.html",
-  "offline.html",
-  "products/backroad-soak.html"
+  "offline.html"
 ];
 
 /* Every page whose inline scripts the CSP has to cover. The static list
-   above is the top-level site; the 19 generated product pages are globbed
-   because they are created by build-site-data.js from products.json -- a CMS
-   commit can add one, and only backroad-soak.html used to be checked, so an
-   inline script on any of the other 18 was hashed by nobody.
+   above is the top-level site; the generated product pages are globbed
+   because they are created by build-site-data.js from products.json, and a CMS
+   commit can add or delete any of them. Naming one here (backroad-soak.html,
+   until 2026-12-11) meant deleting that product stopped the publish.
 
    SECURITY_HEADERS_EXTRA_PAGES (env, path.delimiter-separated) appends pages
    that live OUTSIDE the site tree -- absolute paths are fine. It can only
@@ -1016,6 +1015,15 @@ function run() {
         );
       })
       .join("") +
+    // Unforced and last of the page rules: Netlify serves a page that exists
+    // before it looks at this one, so only an address with no product behind
+    // it any more (a deleted one in a bookmark, a search result, a printed QR
+    // code) gets here. 302, because a product can come back.
+    "# A product page that is gone sends the shopper to the shop, not a 404.\n" +
+    "[[redirects]]\n" +
+    '  from = "/products/*"\n' +
+    '  to = "/shop.html"\n' +
+    "  status = 302\n\n" +
     "# Long-lived caching for hashed/never-changing assets. Pages themselves\n" +
     "# (index.html, shop.html, etc.) intentionally aren't cached long here --\n" +
     "# Netlify already serves them with an ETag + must-revalidate by default,\n" +

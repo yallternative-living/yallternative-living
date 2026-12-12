@@ -811,9 +811,10 @@ async function run() {
        set went unheld in production code with this suite green: cart.js
        sends the line as "bundle-<id>", allocateStock looked it up by that
        string in a map keyed on the bare id, missed, and held nothing. So
-       this section drives the REAL products.json with the payload cart.js
-       builds (id "bundle-<id>", bundleVariants by member), every real set. */
-    const realCatalog = require("../assets/data/products.json");
+       this section drives a copy of the shop's own products.json with the
+       payload cart.js builds (id "bundle-<id>", bundleVariants by member),
+       every set in it. */
+    const realCatalog = require("./fixtures/catalog/products.json");
     const realBundles = (realCatalog.bundles || []).filter(
       (b) => b && Array.isArray(b.productIds) && b.productIds.length
     );

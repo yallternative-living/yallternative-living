@@ -986,7 +986,7 @@
               ? recentFinishedRun.html_url
               : "";
             publishState.statusMessage =
-              "Automated site check stopped this publish. Check saved fields (e.g. a Size option with Price difference = 0), then tap Retry Publish.";
+              "Automated site check stopped this publish. Check your last edit: a new product needs its Ingredients, and one size needs Price difference = 0. Then tap Retry Publish.";
             publishState.statusTone = "error";
           } else if (
             publishState.dispatchedAt > 0 &&
@@ -1008,7 +1008,7 @@
               ? latestCompletedRun.html_url
               : "";
             publishState.statusMessage =
-              "The last auto-publish stopped at a site check. Check your saved edit (e.g. a Size option with Price difference = 0), then tap Retry Publish.";
+              "The last auto-publish stopped at a site check. Check your last edit: a new product needs its Ingredients, and one size needs Price difference = 0. Then tap Retry Publish.";
             publishState.statusTone = "error";
           } else if (publishState.mode !== "error" || isFreshSave) {
             publishState.mode = "ready";

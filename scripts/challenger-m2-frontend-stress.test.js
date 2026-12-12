@@ -36,9 +36,8 @@ const contentJson = JSON.parse(
 contentJson.quiz = JSON.parse(
   fs.readFileSync(path.join(__dirname, "../assets/data/quiz.json"), "utf8")
 );
-const productsJson = JSON.parse(
-  fs.readFileSync(path.join(ROOT, "assets/data/products.json"), "utf8")
-);
+// A fixed copy: see scripts/fixtures/catalog/README.md.
+const productsJson = require("./fixtures/catalog/products.json");
 
 let passed = 0;
 let failed = 0;

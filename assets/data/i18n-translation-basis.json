@@ -1138,6 +1138,8 @@
     "tpl.goToSlide": "8f8f41c3e5",
     "contact.messageHint": "09f85242d5",
     "faq.whenShip": "9072c20522",
-    "faq.comingSoon": "ce9b03c312"
+    "faq.comingSoon": "ce9b03c312",
+    "tpl.quantityLowered": "ebd1f6920c",
+    "tpl.ticketHolders": "66f5d2b269"
   }
 }

@@ -2755,6 +2755,26 @@
     var buttons = document.querySelectorAll("#pdpAddToCart, .pdp-sticky-add-btn.yl-add-item");
     var qtyInput = document.getElementById("pdpQty");
     var actions = document.querySelector(".pdp-actions");
+    if (!buttons.length) {
+      /* Built as sold out, so there are only "Notify me" buttons. Restocked
+         since in /admin's Live Inventory, they become Add to Cart. With sizes
+         nothing is wired to the choice: that page waits for a publish. */
+      var asks = document.querySelectorAll(
+        ".pdp-cta-btn.yl-notify-toggle, .pdp-sticky-add-btn.yl-notify-toggle"
+      );
+      if (left <= 0 || p.variants || p.inStock === false || !asks.length) return;
+      asks.forEach(function (ask) {
+        ask.outerHTML = addToCartHTML(
+          p,
+          ask.classList.contains("pdp-cta-btn") ? "btn-lg pdp-cta-btn" : "pdp-sticky-add-btn"
+        );
+      });
+      document
+        .querySelectorAll(".pdp-express, .pdp-details .stock-badge.sold-out")
+        .forEach(function (el) {
+          el.remove();
+        });
+    }
     if (left <= 0) {
       Array.prototype.forEach.call(buttons, function (btn) {
         var inert = document.createElement("button");
@@ -15863,7 +15883,10 @@
   (function () {
     if (typeof document === "undefined" || !document.querySelector(".pdp-layout")) return;
     var addBtn = document.getElementById("pdpAddToCart");
-    var pdpId = addBtn && addBtn.getAttribute("data-item-id");
+    var notifyBtn = document.querySelector(".pdp-cta-btn[data-notify-for]");
+    var pdpId = addBtn
+      ? addBtn.getAttribute("data-item-id")
+      : notifyBtn && notifyBtn.getAttribute("data-notify-for");
     var products = (window.YL_PRODUCTS && window.YL_PRODUCTS.products) || [];
     if (!pdpId || !products.length) return;
     fetchLiveInventory(products, function () {

@@ -83,7 +83,9 @@ global.localStorage = mockWindow.localStorage;
 global.navigator = { userAgent: "node", platform: "MacIntel" };
 
 // Load the generated search index and the real engine.
-require(path.join(ROOT, "assets", "js", "search-data.js"));
+// A fixed copy of the generated index: launching a product reorders the live
+// one, and that must not stop a publish (scripts/fixtures/catalog/README.md).
+require("./fixtures/catalog/search-data.js");
 const mainJs = require(path.join(ROOT, "assets", "js", "main.js"));
 
 console.log("===============================================================");
@@ -118,7 +120,7 @@ check("Engine is loaded from assets/js/main.js, not re-implemented here", () => 
   });
 });
 
-check("Search runs against the generated index in assets/js/search-data.js", () => {
+check("Search runs against a copy of the generated index", () => {
   const index = mainJs.getSearchIndex();
   assert.strictEqual(
     index,
@@ -383,9 +385,7 @@ function loadShopGridSearchEngine() {
   assert.ok(endIdx !== -1, "could not find the end of matchesQuery() in main.js");
   const snippet = src.slice(startIdx, endIdx);
 
-  const productData = JSON.parse(
-    require("fs").readFileSync(path.join(ROOT, "assets", "data", "products.json"), "utf8")
-  );
+  const productData = require("./fixtures/catalog/products.json");
   const catLabel = {};
   (productData.categories || []).forEach((c) => {
     catLabel[c.id] = c.label;
@@ -477,7 +477,7 @@ function assertTop3Includes(query, expectedId) {
 }
 
 // --- Every CATEGORY_TERMS id is a real, current catalogue id ---------------
-check("Every CATEGORY_TERMS product id exists in assets/data/products.json", () => {
+check("Every CATEGORY_TERMS product id exists in the catalogue", () => {
   const bad = [];
   Object.entries(shopGrid.engine.CATEGORY_TERMS).forEach(([term, ids]) => {
     ids.forEach((id) => {

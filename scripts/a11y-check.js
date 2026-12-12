@@ -112,6 +112,23 @@ function collectPages() {
    to any page not named. Raising a number here is a claim that a new piece of
    the UI cannot be machine-checked -- make it deliberately, with a reason. */
 const INCOMPLETE_BASELINE_DEFAULT = 0;
+/* Read off two full runs on 2026-12-11: this catalogue, and one with every
+   coming-soon product launched, one sold out, one on sale and a new one added
+   with only its required fields. The base is the header and footer, 1 or 2
+   nodes on all 23 pages of both. */
+const PRODUCT_PAGE_PIN = {
+  base: 2,
+  perElement: [
+    { selector: ".stars", allowance: 1 },
+    // Add to Cart itself, and the stepper beside it (one contrast node, and a
+    // label-content-name-mismatch node for each of its two glyph buttons).
+    { selector: "#pdpAddToCart", allowance: 4 },
+    // The ritual button's label and its price.
+    { selector: "#pdpRitualAddBtn", allowance: 2 },
+    { selector: ".btn-primary.btn-lg:not(#pdpAddToCart)", allowance: 1 },
+    { selector: "a.btn-outline.btn-sm", allowance: 1 }
+  ]
+};
 /* 2026-09-02: every scan carrying the language picker rose by exactly one
    node: the toggle gained aria-controls="langDropdown" (audit fix 14), and
    axe reports "unable to determine if aria-controls referenced ID exists
@@ -199,51 +216,13 @@ const INCOMPLETE_BASELINE = {
   "policies.html [light]": 19,
   "privacy.html [dark]": 19,
   "privacy.html [light]": 19,
-  "products/backroad-soak.html [dark]": 18,
-  "products/backroad-soak.html [light]": 18,
-  "products/bath-tea.html [dark]": 9,
-  "products/bath-tea.html [light]": 9,
-  "products/beard-salve.html [dark]": 15,
-  "products/beard-salve.html [light]": 15,
-  "products/bug-spray.html [dark]": 21,
-  "products/bug-spray.html [light]": 21,
-  "products/cleansing-spray.html [dark]": 13,
-  "products/cleansing-spray.html [light]": 13,
-  "products/cream-deodorant.html [dark]": 18,
-  "products/cream-deodorant.html [light]": 18,
-  "products/frankincense-salve.html [dark]": 27,
-  "products/frankincense-salve.html [light]": 27,
-  "products/hand-scrub.html [dark]": 24,
-  "products/hand-scrub.html [light]": 24,
-  /* Coming-soon PDP: same template and the same 16 nodes as porch-sweep-spray. */
-  "products/hot-unbothered-spell-bottle.html [dark]": 16,
-  "products/hot-unbothered-spell-bottle.html [light]": 16,
-  "products/lavender-soak.html [dark]": 19,
-  "products/lavender-soak.html [light]": 19,
-  "products/miracle-balm.html [dark]": 19,
-  "products/miracle-balm.html [light]": 19,
-  "products/not-today-satan-spell-bottle.html [dark]": 16,
-  "products/not-today-satan-spell-bottle.html [light]": 16,
-  "products/porch-sweep-spray.html [dark]": 16,
-  "products/porch-sweep-spray.html [light]": 16,
-  "products/protection-keychain.html [dark]": 22,
-  "products/protection-keychain.html [light]": 22,
-  "products/shea-butter.html [dark]": 22,
-  "products/shea-butter.html [light]": 22,
-  "products/shimmer-oil.html [dark]": 17,
-  "products/shimmer-oil.html [light]": 17,
-  "products/sleep-salve.html [dark]": 22,
-  "products/sleep-salve.html [light]": 22,
-  "products/sugar-scrub.html [dark]": 21,
-  "products/sugar-scrub.html [light]": 21,
-  "products/tank-top.html [dark]": 17,
-  "products/tank-top.html [light]": 17,
-  "products/unisex-tshirt.html [dark]": 17,
-  "products/unisex-tshirt.html [light]": 17,
-  "products/whipped-body-butter.html [dark]": 20,
-  "products/whipped-body-butter.html [light]": 20,
-  "products/yallternative-gift-card.html [dark]": 16,
-  "products/yallternative-gift-card.html [light]": 16,
+  /* The product pages are one entry per THEME, like the journal posts, plus
+     an allowance for each control axe cannot decide. One flat number per
+     product failed the publish when a coming-soon product launched (its page
+     gains the stepper and Add to Cart), when a review was added (one more row
+     of stars) and for every new product, whose default was 0. */
+  "products/*.html [dark]": PRODUCT_PAGE_PIN,
+  "products/*.html [light]": PRODUCT_PAGE_PIN,
   "reviews.html [dark]": 40,
   "reviews.html [light]": 40,
   "safety.html [dark]": 13,
@@ -291,6 +270,19 @@ const INCOMPLETE_BASELINE = {
    checking (AGENTS.md). `assertPresent` below is the only way to reach an
    element here. */
 const INTERACTIVE_VIEWPORT = { width: 390, height: 844 };
+
+/* The product page whose cart drawer is opened: any one that can be bought
+   today. It was miracle-balm by name, so deleting it or selling out of it in
+   /admin failed the publish. */
+const BUYABLE_PRODUCT_PAGE = (() => {
+  const catalog = JSON.parse(fs.readFileSync(path.join(ROOT, "assets/data/products.json"), "utf8"));
+  const buyable = catalog.products.filter(
+    (p) => p.category !== "gift-cards" && !p.comingSoon && p.inStock !== false && p.stock !== 0
+  );
+  const pick = buyable.find((p) => p.id === "miracle-balm") || buyable[0];
+  if (!pick) throw new Error("No product can be bought, so no cart drawer can be scanned.");
+  return `products/${pick.id}.html`;
+})();
 
 const OPEN_HELPERS = `
   function assertPresent(selector, what) {
@@ -358,7 +350,7 @@ const INTERACTIVE_STATES = [
   },
   {
     name: "cart drawer open @390",
-    pages: ["shop.html", "products/miracle-balm.html"],
+    pages: ["shop.html", BUYABLE_PRODUCT_PAGE],
     settle: 700,
     open: `
       ${OPEN_HELPERS}
@@ -440,14 +432,18 @@ const INTERACTIVE_INCOMPLETE_BASELINE = {
      the product page 10 (it has no breadcrumb over a gradient). */
   "shop.html [dark] {cart drawer open @390}": 11,
   "shop.html [light] {cart drawer open @390}": 11,
-  "products/miracle-balm.html [dark] {cart drawer open @390}": 10,
-  "products/miracle-balm.html [light] {cart drawer open @390}": 10
+  "products/*.html [dark] {cart drawer open @390}": 10,
+  "products/*.html [light] {cart drawer open @390}": 10
 };
 const INTERACTIVE_INCOMPLETE_DEFAULT = 0;
 
 function interactiveBaselineFor(label) {
   if (Object.prototype.hasOwnProperty.call(INTERACTIVE_INCOMPLETE_BASELINE, label)) {
     return INTERACTIVE_INCOMPLETE_BASELINE[label];
+  }
+  const wildcard = label.replace(/^products\/[^ ]+\.html /, "products/*.html ");
+  if (Object.prototype.hasOwnProperty.call(INTERACTIVE_INCOMPLETE_BASELINE, wildcard)) {
+    return INTERACTIVE_INCOMPLETE_BASELINE[wildcard];
   }
   return INTERACTIVE_INCOMPLETE_DEFAULT;
 }

@@ -153,7 +153,7 @@ collections:
     label: "Products"
     label_singular: Product
     icon: inventory_2
-    description: "Your product catalog. Click any product to edit price, stock, photos or details, or click 'New Product' to add one. Tip: use the ⋮ menu → Duplicate to copy a product when launching a new scent. Saved edits auto-publish in batches within ~10 minutes, or tap 'Publish Now' in the bottom-right corner to push live immediately."
+    description: "Your product catalog. Click any product to edit price, stock, photos or details, or click 'New Product' to add one. Tip: use the ⋮ menu → Duplicate to copy a product when launching a new scent. Deleting a product also takes its page, and any gift set it's in, off the shop. Saved edits auto-publish in batches within ~10 minutes, or tap 'Publish Now' in the bottom-right corner to push live immediately."
     folder: assets/data/products
     extension: json
     format: json
@@ -271,18 +271,16 @@ collections:
         min: 0
         required: false
         hint: >-
-          Blank means unlimited or made to order. This is where you SET
-          the count — the site quietly counts it down as orders are
-          paid, so entering 10 today that sells 3 tomorrow shows 7
-          without you touching it. Because of that, only retype this
-          number after an actual recount: saving resets the live count
-          to whatever you enter. 0 shows 'Sold Out' and blocks
-          checkout; 1–5 shows an 'Only 3 left' badge. Sales rung up on
-          your Square register count this same number down (see Square
-          SKUs below). It doesn't sync with Etsy — update Etsy by hand.
-          Selling this in sizes or scents that run out separately? Leave
-          this blank and give each option its own Stock count under
-          Variants instead.
+          This box holds the number you last typed, not what is left now.
+          Restocking? If it says 0, type the new count here and save. If
+          it says anything else, use Orders & Fulfillment → Live
+          Inventory, which shows what is really left and has +5 and +10
+          buttons: typing the same number here again changes nothing.
+          Blank = unlimited or made to order. 0 = Sold Out. 1–5 shows an
+          'Only 3 left' badge. Site and Square sales count down on their own; Etsy
+          doesn't, so update Etsy by hand. Sizes or scents that run out
+          separately? Leave this blank and fill in each option's own
+          count under Variants.
       - name: inStock
         label: "In stock"
         widget: boolean
@@ -500,6 +498,9 @@ collections:
         collapsed: true
         minimize_collapsed: true
         required: false
+        hint: >-
+          Needed for everything except apparel and gift cards: people with
+          allergies check it. The site won't publish a product without it.
       - name: ingredientsNote
         label: "Ingredients note"
         widget: string
@@ -1063,7 +1064,7 @@ singletons:
             value_field: id
             display_fields: ["name"]
             search_fields: ["name"]
-            hint: "Pick 2 or more — start typing a product name."
+            hint: "Pick 2 or more — start typing a product name. If you delete one of these products, the set comes off the shop until you choose its products again here."
           - {
               name: price,
               label: "Set price",

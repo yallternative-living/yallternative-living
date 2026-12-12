@@ -711,6 +711,11 @@ section {
     flex-shrink: 0;
   }
 
+  /* At 200% text the links squeezed the deer to a sliver. */
+  @media (min-width: 1201px) {
+    min-width: 44px;
+  }
+
   & img.logo-mobile {
     display: none;
     width: auto;
@@ -808,7 +813,8 @@ section {
 .nav-links {
   display: flex;
   align-items: center;
-  gap: 34px;
+  /* 34px at normal text size, closing up as the reader's text grows. */
+  gap: calc(50px - 1rem);
 
   @media (max-width: 1200px) {
     gap: 20px;
@@ -11255,6 +11261,35 @@ html:has(.announcement-bar) {
 @media (min-width: 1168px) {
   .shop-toolbar:has(#filterRow:empty) {
     min-height: 135px;
+  }
+}
+
+/* Spanish, whose labels wrap to more lines (shop.html's head script sets the
+   attribute before first paint). */
+html[data-yl-lang="es"] {
+  @media (min-width: 768px) and (max-width: 1111px) {
+    & .shop-sort {
+      min-height: 87px;
+      align-content: flex-start;
+    }
+  }
+  @media (min-width: 984px) {
+    & #filterRow {
+      min-height: 62px;
+      align-content: flex-start;
+    }
+    & .shop-toolbar:has(#filterRow:empty) {
+      min-height: 169px;
+    }
+  }
+  @media (min-width: 984px) and (max-width: 1167px) {
+    & .shop-toolbar:has(#filterRow:empty) {
+      min-height: 212px;
+    }
+    & #concernFilterRow {
+      min-height: 66px;
+      align-content: flex-start;
+    }
   }
 }
 

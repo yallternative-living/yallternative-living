@@ -1142,6 +1142,8 @@
     "tpl.goToSlide": "Ir a la diapositiva {n}",
     "contact.messageHint": "¿Tienes en mente una mezcla de bálsamo a tu medida, necesitas 50 recuerdos para tu boda gay o quieres saber qué llevaremos al mercado del sábado?",
     "faq.whenShip": "Directo desde Landrum, SC. La mayoría de los pedidos se envían en 1–3 días hábiles. Cualquier producto que todavía esté esperando un lote está marcado como Próximamente en su página de producto, con la fecha del lote ahí mismo en cuanto la tengamos. Si en algún momento no podemos enviar dentro de ese plazo, te enviaremos por correo electrónico una nueva fecha, y puedes aceptarla o cancelar para recibir un reembolso completo.",
-    "faq.comingSoon": "«Próximamente» significa que ese lote todavía no se ha envasado; la fecha estimada del lote aparece en la página del producto en cuanto la tengamos. «Agotado» significa que el último frasco salió por la puerta y ya tenemos un lote nuevo en lista. De cualquier manera, presiona «Avisarme cuando haya existencias» y déjanos tu correo electrónico. En cuanto esté disponible, te avisaremos, y te puedes dar de baja en cualquier momento."
+    "faq.comingSoon": "«Próximamente» significa que ese lote todavía no se ha envasado; la fecha estimada del lote aparece en la página del producto en cuanto la tengamos. «Agotado» significa que el último frasco salió por la puerta y ya tenemos un lote nuevo en lista. De cualquier manera, presiona «Avisarme cuando haya existencias» y déjanos tu correo electrónico. En cuanto esté disponible, te avisaremos, y te puedes dar de baja en cualquier momento.",
+    "tpl.quantityLowered": "Solo quedan {count} de {product}, así que tu carrito ahora tiene {count} en lugar de {asked}. Revisa el total y vuelve a tocar Finalizar compra.",
+    "tpl.ticketHolders": "{place}. Solo para quienes tienen boleto."
   }
 }

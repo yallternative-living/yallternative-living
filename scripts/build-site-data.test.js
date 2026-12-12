@@ -2093,6 +2093,52 @@ assert(
   assert(clean.error === null, "a clean dictionary passes the gate");
   assert(clean.warned === "", "and produces no warning");
 
+  /* Text the owner edits in /admin. Rewording the homepage headline used to
+     fail this gate, so her save never published (2026-12-11). */
+  (function cmsOwnedText() {
+    const owned = buildScript.cmsOwnedKeys(
+      { "home.title": "New words", "home.old": "Gone", "nav.x": "Menu", "auto.a.b": "New words" },
+      ["home.old", "left.the.dictionary"],
+      ["New words", "The Menu is long"]
+    );
+    assert(
+      JSON.stringify(owned) === JSON.stringify(["home.old", "home.title"]),
+      "cmsOwnedKeys keeps a recorded key whose wording is gone, adds one the CMS holds, and " +
+        "claims neither a short word found inside other text nor a deleted key"
+    );
+    const phrases = { "announcement.shipping": REACHABLE, "home.title": UNREACHABLE };
+    const gate = function (cmsKeys) {
+      const realWarn = console.warn;
+      const realLog = console.log;
+      console.warn = console.log = function () {};
+      try {
+        buildScript.validateDictionaryCoverage(
+          localesWith(phrases),
+          manifest,
+          basisFor(phrases),
+          cmsKeys
+        );
+        return true;
+      } catch {
+        return false;
+      } finally {
+        console.warn = realWarn;
+        console.log = realLog;
+      }
+    };
+    assert(gate(new Set(["home.title"])), "reworded CMS text does not stop the build");
+    assert(!gate(new Set(["home.other"])), "...and any other unreachable key still does");
+    const recorded = require("../assets/data/i18n-cms-keys.json").keys;
+    assert(
+      ["home.heroTitle", "quiz.title", "announcement.shipping", "faq.whenShip"].every(
+        function (key) {
+          return recorded.includes(key);
+        }
+      ),
+      "the committed record holds the headline, the quiz, the announcement and the FAQ"
+    );
+  })();
+
   // Rule 1, hand-authored: unreachable is still a hard failure.
   const handUnreachable = run({
     "announcement.shipping": REACHABLE,
@@ -2978,6 +3024,98 @@ assert(
       );
     }
   });
+})();
+
+/* A review added in /admin outgrows the typed rating beside it (2026-12-11:
+   the page claimed 2 reviews over three of them, and the publish was refused). */
+(function () {
+  const review = (productId, rating) => ({ productId, rating });
+  const rated = () => [{ id: "a", rating: { value: 5, count: 2 } }, { id: "b" }];
+  const grown = buildScript.refreshOutgrownRatings(rated(), [
+    review("a", 5),
+    review("a", 5),
+    review("a", 4),
+    review("b", 1)
+  ]);
+  eq(grown[0].rating.count, 3, "a third review makes a typed count of 2 read 3");
+  eq(grown[0].rating.value, 4.7, "and the average is the three reviews' own");
+  assert(grown[1].rating === undefined, "a product with no typed rating is given none");
+  const kept = buildScript.refreshOutgrownRatings(rated(), [review("a", 1)]);
+  eq(
+    JSON.stringify(kept[0].rating),
+    JSON.stringify({ value: 5, count: 2 }),
+    "a typed Etsy rating with more reviews than the site holds is left alone"
+  );
+})();
+
+/* Deleting a product in /admin (2026-12-11): every place that picked it has to
+   let go, and a gift set that held it must not be sold short. */
+(function () {
+  const products = [
+    { id: "a", pairsWith: ["gone", "b"] },
+    { id: "b", pairsWith: ["gone"] }
+  ];
+  const quiz = {
+    questions: [
+      {
+        options: [
+          {
+            value: "gift",
+            recommendedProductIds: ["gone", "a", "whole"],
+            recommendedBundleIds: ["broken", "whole"]
+          }
+        ]
+      }
+    ]
+  };
+  const posts = [
+    { id: "p", featuredProductId: "gone" },
+    { id: "q", featuredProductId: "a" }
+  ];
+  const reviews = [
+    { id: "r1", productId: "gone", text: "Loved it" },
+    { id: "r2", productId: "a" }
+  ];
+  const result = buildScript.dropRemovedProducts({
+    reviews,
+    products,
+    bundles: [
+      { id: "whole", name: "Whole", productIds: ["a", "b"] },
+      { id: "broken", name: "Broken Set", productIds: ["a", "b", "gone"] }
+    ],
+    quiz,
+    posts
+  });
+  eq(JSON.stringify(products[0].pairsWith), '["b"]', "a removed product leaves the pairings");
+  assert(
+    !("pairsWith" in products[1]),
+    "a product left with no pairing has none, not an empty one"
+  );
+  eq(
+    result.bundles.map((b) => b.id).join(),
+    "whole",
+    "a gift set that held a removed product comes off the shop whole"
+  );
+  const option = quiz.questions[0].options[0];
+  eq(option.recommendedProductIds.join(), "a,whole", "the quiz stops recommending it");
+  eq(option.recommendedBundleIds.join(), "whole", "and stops recommending that gift set");
+  eq(
+    JSON.stringify(reviews),
+    '[{"id":"r1","text":"Loved it"},{"id":"r2","productId":"a"}]',
+    "a review of it is kept, as one about the shop"
+  );
+  eq(posts.map((x) => x.featuredProductId).join(), ",a", "a journal post stops featuring it");
+  assert(
+    result.notes.some((n) => /Broken Set/.test(n) && /OFF the shop/.test(n)),
+    "the build log names the gift set that went",
+    result.notes.join(" | ")
+  );
+  eq(
+    buildScript.dropRemovedProducts({ products, bundles: result.bundles, quiz, posts }).notes
+      .length,
+    0,
+    "with nothing removed, nothing changes and nothing is reported"
+  );
 })();
 
 console.log(`\nbuild-site-data.test.js: ${passed} passed, ${failed} failed`);

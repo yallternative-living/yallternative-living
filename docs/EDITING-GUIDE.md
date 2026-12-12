@@ -13,7 +13,7 @@ Whenever you want to make changes to the live site, open **yourdomain.com/admin*
 Your dashboard is organized into clean, partitioned sections in the left sidebar:
 
 ### Content & Catalog (Collections)
-- **Products (Top Priority)**: Manage your catalog items (20 products), edit prices, set size/scent variants, upload photos, add ingredients, and update stock levels. Features 1-click filter chips (*In Stock*, *Out of Stock*, *Coming Soon*, *Salves & Balms*, *Bath Soaks*), collapsible category accordion groups, fast search, and live preview links.
+- **Products (Top Priority)**: Manage your catalog items, edit prices, set size/scent variants, upload photos, add ingredients, and update stock levels. Features 1-click filter chips (*In Stock*, *Out of Stock*, *Coming Soon*, *Salves & Balms*, *Bath Soaks*), collapsible category accordion groups, fast search, and live preview links.
 - **Journal**: Each post is its own entry with a **New Post** button. Write kitchen updates, herbal deep-dives, and community announcements with a visual formatting toolbar and live preview links.
 
 ### Store Operations (Sections)
@@ -166,7 +166,7 @@ Manage stock with complete transparency and urgency without artificial hype.
 - **Saving a new Stock count resets the live count to that number.** Only retype it when you have actually recounted the shelf; re-saving the product with the *same* number leaves the live count alone.
 - **Site settings → Shop → Show live stock counts** (on by default) is the switch for the shop showing the live number. Off, product cards show the count as it was at the last publish; checkout still uses the live one so it can never sell what has already gone.
 
-The "Stock count" field is the only place a count is entered — there is nothing to update elsewhere.
+**Restocking? Use Orders & Fulfillment → Live Inventory.** It shows what is really left right now, has **+5** and **+10** buttons, and takes effect at once with nothing to publish. The "Stock count" field on a product shows the number you last typed, not what is left: if you typed 5 in spring and sold all 5, typing 5 again changes nothing, because to the site nothing changed. The one exception: if the product's Stock count says **0**, type the new number there and save, so the product page is rebuilt for sale as well.
 
 **Sizes that run out separately.** A tee with 1 L and 3 1X on the shelf should not say "Only 4 left" on L. Open **Variants → Options** and give **every** option its own **Stock count for this option**. Once every option has a number, each size counts down on its own, the product page shows the count for the size being looked at, a size that reaches 0 greys out by itself, and the product-level Stock count is ignored. It is all or none: fill in every option, or leave them all blank to keep one shared count. The editor warns you, and the publish checks refuse, if only some are filled in.
 
@@ -180,6 +180,8 @@ The "Stock count" field is the only place a count is entered — there is nothin
 | **3. Entire Product Sold Out** | "Sold Out" badge; buy button replaced with "Email Me When Restocked" signup | Enter `0` in **Stock count** OR uncheck **In stock** — or let the last unit sell; the live count reaching 0 does the same. |
 | **4. Single Variant Sold Out** | Size dropdown displays option greyed out (e.g. "1 oz — sold out"; unclickable) | Expand **Variants → Options**, find that option, and switch **Sold out?** to `ON` — or, if the options have their own Stock counts, let that size's count reach `0`. *Never delete the option, so customers know you make it and it will return!* |
 | **5. Coming Soon / Launch Signup** | "Coming Soon" badge; buy button replaced with "Email Me When It Launches" signup | Switch **Coming soon** to `ON` (checked). |
+
+**Deleting a product for good.** Open it, choose ⋮ → Delete. The site tidies up after it: its page goes (old links and QR codes land on the shop), it leaves every other product's "Pairs well with" and the quiz, and its reviews stay up as reviews of the shop. **Any gift set that contained it comes off the shop too**, because the set's name, price and description were written for what was in it. To bring the set back, open **Shop & Catalog Settings → Gift bundles**, swap the missing product for another and check the price. If you might make the product again, mark it sold out instead. The one product you can't delete is the gift card, because cards already sold depend on it; untick **In stock** to stop selling it.
 
 ---
 
@@ -565,7 +567,7 @@ The dashboard gives you control over your entire catalog, promotions, pricing, m
 | **Mark one size sold out** | `1. Products` → `Variants` → Switch `Sold out?` to ON | Size shows as greyed-out "(Sold out)" in picker |
 | **Mark whole item sold out** | `1. Products` → Set `Stock count` to 0 or uncheck `In stock` | Shows "Sold Out" badge & Restock Email signup |
 | **Show low stock urgency** | `1. Products` → Set `Stock count` to 1, 2, 3, 4, or 5 | Shows "Only X left! — order soon" badge |
-| **Restock a sold-out item** | `1. Products` → Set `Stock count` to the new number | The live count resets to it; badge and buy button follow at once |
+| **Restock a sold-out item** | `Orders & Fulfillment` → `Live Inventory` → `+5`, `+10` or type the number → `Save` | The shop shows it at once; nothing to publish |
 | **Hide live counts on the shop** | `Site settings` → `Shop` → untick `Show live stock counts` | Cards show the last-published count; checkout still uses the live one |
 | **Match a Square register item to a product** | Square Dashboard → the item → `SKU` = the product's ID (or list it under `1. Products` → `Square SKUs`) | Register sales count the Stock count down; the register shows the site's live count |
 | **Pause the Square sync** | `Site settings` → `Shop` → untick `Sync stock with Square` | Register sales stop counting down and nothing is sent to Square until it's back on |

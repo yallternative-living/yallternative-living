@@ -2287,6 +2287,49 @@ async function runWorkerCheckoutTests() {
     eq(boxStray.status, 400, "a pick for a member with no options is a tampered payload");
   }
 
+  /* ---- 1a. Never a smaller order than the cart showed (2026-12-11) ---- */
+  {
+    const items = [
+      { id: "lavender-soak", qty: 1 },
+      { id: "last-three-balm", qty: 5 }
+    ];
+    const told = await executeCheckout({ items, exactQuantities: true });
+    eq(told.status, 400, "asking for 5 of the last 3 is refused, not quietly cut to 3");
+    eq(told.sessionParams, null, "...before Stripe is called");
+    eq(
+      told.data.shortened,
+      [{ line: 1, id: "last-three-balm", qty: 3 }],
+      "...naming the line in the cart and what is left"
+    );
+    assert(/^Only 3 left of /.test(told.data.error), "...and saying so in words");
+    const split = await executeCheckout({
+      items: [
+        { id: "last-three-balm", qty: 2 },
+        { id: "last-three-balm", qty: 2 }
+      ],
+      exactQuantities: true
+    });
+    eq(
+      split.data.shortened,
+      [{ line: 1, id: "last-three-balm", qty: 1 }],
+      "two lines of one product share what is left; only the short one is named"
+    );
+    const fits = await executeCheckout({
+      items: [{ id: "last-three-balm", qty: 3 }],
+      exactQuantities: true
+    });
+    eq(fits.status, 200, "exactly what is left still sells");
+    const older = await executeCheckout({ items });
+    eq(older.status, 200, "a drawer cached before the flag still checks out");
+    eq(older.sessionParams.get("line_items[1][quantity]"), "3", "...with the 3 there are");
+    const gone = await executeCheckout({
+      items: [{ id: "stock-zero-salve", qty: 2 }],
+      exactQuantities: true
+    });
+    eq(gone.data.shortened, undefined, "a sold-out line is not 'shortened'");
+    eq(gone.data.unavailable[0].reason, "sold_out", "...it is still named for removal");
+  }
+
   /* ---- 1b. Every availability refusal also says WHICH line, structurally ---
      The human `error` stays exactly as it was; `unavailable` rides beside it
      so the cart drawer can remove the line it names and let the shopper
@@ -2823,6 +2866,18 @@ async function runWorkerCheckoutTests() {
       "...with the line named so the drawer drops it"
     );
     eq(gone.sessionParams, null, "...before any Stripe session is created");
+
+    /* The other way round: the CMS says 0 and /admin's Live Inventory has
+       since put some back. The shop offered it and checkout refused it. */
+    await db
+      .prepare("UPDATE inventory SET on_hand = 5 WHERE product_id = 'stock-zero-salve'")
+      .run();
+    const back = await executeCheckout(
+      { items: [{ id: "stock-zero-salve", qty: 2 }], exactQuantities: true },
+      { env: { STATE_DB: db } }
+    );
+    eq(back.status, 200, "restocked on the ledger while products.json still says 0: it sells");
+    eq(back.sessionParams.get("line_items[0][quantity]"), "2", "...both of them");
   }
 
   /* ======================================================================

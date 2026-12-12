@@ -305,10 +305,13 @@ assert.strictEqual(
 
 const ingredientsField = productsCollection.fields.find((f) => f.name === "ingredients");
 assert(ingredientsField, "ingredients field must exist in admin/config.yml");
-assert.strictEqual(
-  ingredientsField.hint,
-  undefined,
+assert(
+  !/etsy/i.test(ingredientsField.hint || ""),
   "ingredients field must NOT contain the legacy Etsy migration hint"
+);
+assert(
+  /won't publish a product without it/.test(ingredientsField.hint || ""),
+  "the ingredients hint says a product cannot publish without them (qa-check refuses it)"
 );
 assert.strictEqual(
   ingredientsField.collapsed,
@@ -368,33 +371,28 @@ const searchDataMatch = searchDataContent.match(/window\.YL_SEARCH_INDEX\s*=\s*(
 assert(searchDataMatch, "window.YL_SEARCH_INDEX must be found in search-data.js");
 const searchData = JSON.parse(searchDataMatch[1]);
 
-const keychainItem = searchData.products.find((p) => p.id === "protection-keychain");
-assert(keychainItem, "protection-keychain must exist in search-data.js");
-assert.strictEqual(
-  keychainItem.ingredientsLabel,
-  "Materials",
-  "protection-keychain must have ingredientsLabel: 'Materials' in search-data.js"
-);
+/* The heading follows the product's category, whichever products there are. */
+const fixedProducts = require("./fixtures/catalog/products.json").products;
+const fixedLabel = (id) => resolveIngredientsLabel(fixedProducts.find((p) => p.id === id));
+assert.strictEqual(fixedLabel("protection-keychain"), "Materials", "a keychain has Materials");
+assert.strictEqual(fixedLabel("frankincense-salve"), "Ingredients", "a salve has Ingredients");
 
-const salveItem = searchData.products.find((p) => p.id === "frankincense-salve");
-assert(salveItem, "frankincense-salve must exist in search-data.js");
-assert.strictEqual(
-  salveItem.ingredientsLabel,
-  "Ingredients",
-  "frankincense-salve must have ingredientsLabel: 'Ingredients' in search-data.js"
-);
-
-const keychainPdp = fs.readFileSync(path.join(ROOT, "products/protection-keychain.html"), "utf8");
-assert(
-  keychainPdp.includes('<h2 class="pdp-section-title">Materials</h2>'),
-  "protection-keychain PDP must contain '<h2 class=\"pdp-section-title\">Materials</h2>'"
-);
-
-const salvePdp = fs.readFileSync(path.join(ROOT, "products/frankincense-salve.html"), "utf8");
-assert(
-  salvePdp.includes('<h2 class="pdp-section-title">Ingredients</h2>'),
-  "frankincense-salve PDP must contain '<h2 class=\"pdp-section-title\">Ingredients</h2>'"
-);
+const liveProducts = JSON.parse(
+  fs.readFileSync(path.join(ROOT, "assets/data/products.json"), "utf8")
+).products;
+const listed = liveProducts.filter((p) => p.ingredients && p.ingredients.length);
+assert(listed.length >= 10, `${listed.length} products list ingredients or materials to check`);
+listed.forEach((p) => {
+  const label = resolveIngredientsLabel(p);
+  const item = searchData.products.find((x) => x.id === p.id);
+  assert(item, `${p.id} must exist in search-data.js`);
+  assert.strictEqual(item.ingredientsLabel, label, `${p.id} must be labelled ${label} in search`);
+  const html = fs.readFileSync(path.join(ROOT, `products/${p.id}.html`), "utf8");
+  assert(
+    html.includes(`<h2 class="pdp-section-title">${label}</h2>`),
+    `${p.id} PDP must contain the ${label} heading`
+  );
+});
 
 console.log("✓ Built PDPs and search data reflect automatic category headings");
 

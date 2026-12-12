@@ -4579,11 +4579,10 @@ eq(
   const pathTest = require("path");
   const projectRoot = pathTest.resolve(__dirname, "..");
 
-  const productsData = JSON.parse(
-    fsTest.readFileSync(pathTest.join(projectRoot, "assets/data/products.json"), "utf8")
-  );
+  // A fixed copy: see scripts/fixtures/catalog/README.md.
+  const productsData = require("./fixtures/catalog/products.json");
   const autumnBundle = (productsData.bundles || []).find((b) => b.id === "frost-flannel-reset");
-  assert(!!autumnBundle, "Frost & Flannel Reset bundle exists in products.json");
+  assert(!!autumnBundle, "Frost & Flannel Reset bundle exists in the catalogue");
   eq(autumnBundle.name, "Frost & Flannel Reset", "Bundle name is Frost & Flannel Reset");
   eq(autumnBundle.price, 43, "Autumn bundle price is $43 (exceeding $40 free shipping)");
   eq(autumnBundle.discountPercent, 10, "Autumn bundle discountPercent is 10");

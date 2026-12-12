@@ -407,7 +407,7 @@ window.YL_PRODUCTS = {
       "name": "Feral but FRESH Cream Deodorant",
       "category": "body",
       "price": 15,
-      "stock": 5,
+      "stock": 0,
       "image": "assets/img/cream-deodorant.jpg",
       "images": [
         "assets/img/cream-deodorant-alt1.jpg"
