@@ -609,6 +609,7 @@ assert(
 /* --------------------------------------------------------------- 4. events */
 
 const mainJs = read("assets/js/main.js");
+const shopToolsJs = read("assets/js/shop-tools.js");
 const cartJs = read("assets/js/cart.js");
 const thankYouJs = read("assets/js/thank-you.js");
 
@@ -620,7 +621,7 @@ const EVENTS = {
   "Variant Selected": [mainJs, ["product", "variant"]],
   "Wishlist Add": [mainJs, ["product"]],
   "Site Search": [mainJs, ["length", "hasResults"]],
-  "Quiz Completed": [mainJs, ["result"]],
+  "Quiz Completed": [shopToolsJs, ["result"]],
   "Newsletter Signup": [mainJs, []],
   "Restock Alert": [mainJs, ["product"]],
   "Market Alert Signup": [mainJs, []],
@@ -682,6 +683,7 @@ const FORBIDDEN_IN_CALLS =
   /\b(email|emailInput|typed|giftMessage|giftNote|recipient|sender|sessionId|session_id|normalized\.code|state\.giftMessage|searchInput\.value|value\.trim\(\)(?!\.length))\b/;
 [
   ["assets/js/main.js", mainJs],
+  ["assets/js/shop-tools.js", shopToolsJs],
   ["assets/js/cart.js", cartJs],
   ["assets/js/thank-you.js", thankYouJs]
 ].forEach(([label, src]) => {

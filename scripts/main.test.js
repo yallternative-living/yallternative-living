@@ -676,7 +676,7 @@ eq(
 );
 eq(
   main.stockBadgeHTML({ ...onSale, stock: 3 }),
-  '<span class="stock-badge low-stock">Only 3 left</span>',
+  '<span class="stock-badge low-stock" data-i18n-tpl="tpl.onlyLeft" data-i18n-vars="{&quot;count&quot;:3}">Only 3 left</span>',
   "stockBadgeHTML is the low-stock line alone on a product that is on sale"
 );
 eq(
@@ -753,7 +753,7 @@ eq(
   eq(main.LIVE_INVENTORY_URL, "/api/inventory", "the shop reads the Worker's /api/inventory");
   eq(
     main.lowStockBadgeHTML(2),
-    '<span class="stock-badge low-stock">Only 2 left</span>',
+    '<span class="stock-badge low-stock" data-i18n-tpl="tpl.onlyLeft" data-i18n-vars="{&quot;count&quot;:2}">Only 2 left</span>',
     "one badge string for cards and the PDP"
   );
 }

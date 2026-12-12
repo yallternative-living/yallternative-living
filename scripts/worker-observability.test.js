@@ -783,8 +783,8 @@ async function testLiveFeeds() {
 
     const mist = itemBlocks.find((b) => b.includes("<g:id>coming-soon-mist</g:id>"));
     assert(
-      mist && mist.includes("<g:availability>preorder</g:availability>"),
-      "comingSoon product emits preorder availability"
+      mist && mist.includes("<g:availability>out_of_stock</g:availability>"),
+      "a comingSoon product is out of stock, as its page says: it cannot be ordered yet"
     );
 
     // POST rejected with 405

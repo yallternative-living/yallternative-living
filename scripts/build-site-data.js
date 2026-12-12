@@ -8141,8 +8141,10 @@ function productSizeLabel(p) {
   return "";
 }
 
+/* A half rounds DOWN: 4.5 drawn as five full stars claims more than the
+   number beside it. */
 function starsHtml(value) {
-  const full = Math.max(0, Math.min(5, Math.round(Number(value) || 0)));
+  const full = Math.max(0, Math.min(5, Math.ceil((Number(value) || 0) - 0.5)));
   let s = "";
   for (let i = 0; i < 5; i++) s += i < full ? "★" : "☆";
   return s;
@@ -8517,7 +8519,9 @@ function renderEtsyProofHtml(shop) {
     '<span class="stars" aria-hidden="true">' +
     starsHtml(shop.rating) +
     "</span> " +
-    "<strong>" +
+    '<strong data-i18n-tpl="tpl.avgOutOf5" data-i18n-vars="' +
+    i18nVarsAttr({ avg: Number(shop.rating).toFixed(1) }) +
+    '">' +
     Number(shop.rating).toFixed(1) +
     ' out of 5</strong> &middot; <a href="' +
     escapeHtml(url) +
@@ -8814,7 +8818,7 @@ function renderPdpSafetyHtml(p, safetyOverrides) {
     (Array.isArray(p.ingredients) ? p.ingredients.join(" ") : "") + " " + (p.ingredientsNote || "");
   const nameAndCat = p.name + " " + p.category;
   const isTopical =
-    /salve|balm|butter|scrub|oil|soak|tea|spray|salt/i.test(nameAndCat) &&
+    /salve|balm|butter|scrub|oil|soak|tea|spray|salt|deodorant|mist/i.test(nameAndCat) &&
     !/keychain|talisman|apparel|shirt|tank|gift/i.test(nameAndCat) &&
     resolveIngredientsLabel(p) !== "Materials";
   if (!isTopical) return "";
@@ -9263,7 +9267,9 @@ function renderProductPdpHtml(
       : typeof selectedStock(product) === "number" &&
           selectedStock(product) > 0 &&
           selectedStock(product) <= 5
-        ? '        <span class="stock-badge low-stock">Only ' +
+        ? '        <span class="stock-badge low-stock" data-i18n-tpl="tpl.onlyLeftBatch" data-i18n-vars="' +
+          i18nVarsAttr({ count: selectedStock(product) }) +
+          '">Only ' +
           selectedStock(product) +
           " left in this batch</span>\n"
         : "";
@@ -9271,12 +9277,16 @@ function renderProductPdpHtml(
   const ratingSummary = reviewCount
     ? '        <a class="pdp-rating-summary" href="#pdpReviews"><span class="stars" aria-hidden="true">' +
       starsHtml(reviewAvg) +
-      "</span> " +
+      '</span> <span data-i18n-tpl="tpl.cardRatingVisible' +
+      (reviewCount === 1 ? "One" : "Other") +
+      '" data-i18n-vars="' +
+      i18nVarsAttr({ value: reviewAvg.toFixed(1), count: reviewCount }) +
+      '">' +
       reviewAvg.toFixed(1) +
       " &middot; " +
       reviewCount +
       (reviewCount === 1 ? " review" : " reviews") +
-      "</a>\n"
+      "</span></a>\n"
     : "";
 
   const freshnessBadgeHtml = renderFreshnessBadgeHtml(product);
@@ -9520,6 +9530,7 @@ function renderProductPdpHtml(
     '  <script src="/assets/js/search-data.js?v=2.0" defer></script>\n' +
     '  <script src="/assets/js/image-manifest.js?v=2.0" defer></script>\n' +
     '  <script src="/assets/js/site-reviews-data.js?v=2.0" defer></script>\n' +
+    '  <script src="/assets/js/dispatch.js?v=2.0" defer></script>\n' +
     '  <script src="/assets/js/main.js?v=2.0" defer></script>\n' +
     '  <script src="/assets/js/cart.js" defer></script>\n' +
     '  <script src="/assets/js/telemetry.js?v=2.0" defer></script>\n' +
@@ -10465,6 +10476,7 @@ function renderJournalPostHtml(post, journalData, domain, ctx) {
     '  <script src="/assets/js/events-data.js?v=2.0" defer></script>\n' +
     '  <script src="/assets/js/search-data.js?v=2.0" defer></script>\n' +
     '  <script src="/assets/js/image-manifest.js?v=2.0" defer></script>\n' +
+    '  <script src="/assets/js/dispatch.js?v=2.0" defer></script>\n' +
     '  <script src="/assets/js/main.js?v=2.0" defer></script>\n' +
     '  <script src="/assets/js/cart.js" defer></script>\n' +
     '  <script src="/assets/js/telemetry.js?v=2.0" defer></script>\n' +
@@ -10727,7 +10739,8 @@ function generateMerchantFeed(products, categoryLabelMap, domainUrl, shopConfig)
               );
               const varAvail = opt.soldOut ? "out_of_stock" : baseAvailability;
               return {
-                id: sku + "-" + (varSlug || "opt"),
+                // Google's limit is 50; workers/routes/live-feeds.js cuts the same way.
+                id: (sku + "-" + (varSlug || "opt")).slice(0, 50),
                 itemGroupId: prodId,
                 title: baseTitle + " - " + label,
                 link: baseLink + "?variant=" + encodeURIComponent(label),

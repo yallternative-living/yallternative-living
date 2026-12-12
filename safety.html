@@ -224,11 +224,13 @@
           <div class="safety-field-row">
             <div class="field">
               <label for="safety-first-use">Date you first used it <span class="safety-optional">(optional)</span></label>
-              <input type="date" id="safety-first-use" name="first_use_date">
+              <input type="date" id="safety-first-use" name="first_use_date" aria-describedby="safety-first-use-error">
+              <p class="safety-error" id="safety-first-use-error" hidden></p>
             </div>
             <div class="field">
               <label for="safety-reaction-date">Date the reaction started <span class="safety-optional">(optional)</span></label>
-              <input type="date" id="safety-reaction-date" name="reaction_date">
+              <input type="date" id="safety-reaction-date" name="reaction_date" aria-describedby="safety-reaction-date-error">
+              <p class="safety-error" id="safety-reaction-date-error" hidden></p>
             </div>
           </div>
 
@@ -503,6 +505,7 @@
 <script src="assets/js/products-data.js?v=2.0" defer></script>
 <script src="assets/js/events-data.js?v=2.0" defer></script>
 <script src="assets/js/search-data.js?v=2.0" defer></script>
+<script src="assets/js/dispatch.js?v=2.0" defer></script>
 <script src="assets/js/main.js?v=2.0" defer></script>
 <script src="assets/js/cart.js" defer></script>
 <script src="assets/js/telemetry.js?v=2.0" defer></script>

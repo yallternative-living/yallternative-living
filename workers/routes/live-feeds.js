@@ -292,6 +292,9 @@ export function buildMerchantFeedXml(catalog, liveMap, origin) {
         }
       }
     }
+    // An SVG placeholder is no use to Google; the build renders a JPEG card
+    // for every product.
+    if (!images.length) images.push(`${base}/assets/img/og/${encodeURIComponent(prodId)}.jpg`);
     const mainImageXml = images.length
       ? `      <g:image_link>${xmlText(images[0])}</g:image_link>\n`
       : "";
@@ -378,9 +381,8 @@ export function buildMerchantFeedXml(catalog, liveMap, origin) {
         );
         const itemSalePrice = originalBasePrice !== null ? roundMoney(basePrice + delta) : null;
         let availability = "in_stock";
-        if (stock.comingSoon) {
-          availability = "preorder";
-        } else if (
+        if (
+          stock.comingSoon ||
           product.inStock === false ||
           optionSoldOut(product, opt, liveMap) ||
           (stock.available !== null && stock.available <= 0)
@@ -401,9 +403,14 @@ export function buildMerchantFeedXml(catalog, liveMap, origin) {
       }
     } else {
       let availability = "in_stock";
-      if (stock.comingSoon) {
-        availability = "preorder";
-      } else if (product.inStock === false || (stock.available !== null && stock.available <= 0)) {
+      /* Not "preorder": nothing coming soon can be ordered yet, and Google
+         wants a ship date with that word. The pages' JSON-LD and the static
+         feed say the same (schemaAvailability in build-site-data.js). */
+      if (
+        stock.comingSoon ||
+        product.inStock === false ||
+        (stock.available !== null && stock.available <= 0)
+      ) {
         availability = "out_of_stock";
       }
       emitItem({
