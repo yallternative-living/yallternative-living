@@ -228,7 +228,8 @@ async function testSpanish(browser, base) {
         orders: [
           {
             sessionId: "cs_test_newest",
-            placedAt: 1757400000,
+            /* Noon UTC: the same day on a US laptop and a UTC runner. */
+            placedAt: Date.UTC(2025, 8, 9, 12) / 1000,
             amountTotalCents: 6250,
             currency: "usd",
             status: "delivered",
@@ -243,7 +244,7 @@ async function testSpanish(browser, base) {
     ES["orders.delivered"],
     ES["orders.total"].replace("{total}", "$62.50"),
     ES["orders.printReceipt"],
-    ES["orders.placedOn"].replace("{date}", "8 de septiembre de 2025")
+    ES["orders.placedOn"].replace("{date}", "9 de septiembre de 2025")
   ];
   const inSpanish = await orders.page
     .waitForFunction(

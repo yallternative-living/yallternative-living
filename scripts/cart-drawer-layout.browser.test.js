@@ -733,7 +733,9 @@ async function testControlsAndPickup(browser, base) {
 }
 
 /* F2: the page behind the open drawer does not move. Real input, through the
-   compositor: a synthesized touch drag on the phone, a wheel on the desktop.
+   compositor: a finger's touch events on the phone, a wheel on the desktop.
+   (CDP's synthesized TOUCH gesture resolves without moving anything on the
+   Linux runners, 2026-12-11; touch events are what a finger sends anyway.)
    scrollTo() from script would prove nothing, it ignores overflow:hidden. */
 async function testScrollLock(browser, base) {
   for (const [w, h, source] of [
@@ -749,14 +751,29 @@ async function testScrollLock(browser, base) {
         max: document.documentElement.scrollHeight - innerHeight,
         open: document.getElementById("yl-cart-drawer").matches(":popover-open")
       }));
+    const swipe = async (x, y) => {
+      const send = (type, at) =>
+        cdp.send("Input.dispatchTouchEvent", {
+          type,
+          touchPoints: at === undefined ? [] : [{ x, y: at }]
+        });
+      await send("touchStart", y);
+      for (let moved = 20; moved <= 500; moved += 20) {
+        await send("touchMove", y - moved);
+        await sleep(12);
+      }
+      await send("touchEnd");
+    };
     const drag = (x, y) =>
-      cdp.send("Input.synthesizeScrollGesture", {
-        x,
-        y,
-        yDistance: -500,
-        speed: 1600,
-        gestureSourceType: source
-      });
+      source === "touch"
+        ? swipe(x, y)
+        : cdp.send("Input.synthesizeScrollGesture", {
+            x,
+            y,
+            yDistance: -500,
+            speed: 1600,
+            gestureSourceType: source
+          });
     /* Positive control first: with the drawer shut the same gesture must
        move the page, or the assertions below would pass on a dead gesture. */
     await page.evaluate(() => window.YLCart.close());
