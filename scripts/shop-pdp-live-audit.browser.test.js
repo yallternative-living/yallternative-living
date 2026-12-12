@@ -183,11 +183,13 @@ async function run() {
     await page.browserContext().close();
 
     console.log("\nThe ritual quotes the size on screen");
-    const scrub = CATALOG.products.find((p) => p.id === "hand-scrub");
+    /* Any in-stock product with a ritual and a dearer second size will do; the
+       hand scrub was this subject until it went down to one size (2026-12-11). */
+    const scrub = CATALOG.products.find((p) => p.id === "backroad-soak");
     const bigger = scrub.variants.options.find((o) => o.priceDelta > 0);
     const want = "$" + (scrub.price + bigger.priceDelta);
     page = await newPage(browser, base, { width: 390, height: 844 });
-    await page.visit("/products/hand-scrub.html");
+    await page.visit("/products/backroad-soak.html");
     const before = await ritual(page, "#pdpRitualSection");
     check("subject: it opens at the base price", before.first === "$" + scrub.price, before);
     await page.select(".pdp-sticky-variant-select", bigger.label);

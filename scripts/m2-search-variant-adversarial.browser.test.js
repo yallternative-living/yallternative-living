@@ -82,10 +82,10 @@ function recordFail(msg) {
     );
 
     console.log(`Loaded catalog: found ${multiVariantProducts.length} multi-variant products.\n`);
-    if (multiVariantProducts.length !== 10) {
-      recordFail(`Expected 10 buyable multi-variant products, got ${multiVariantProducts.length}`);
+    if (multiVariantProducts.length !== 9) {
+      recordFail(`Expected 9 buyable multi-variant products, got ${multiVariantProducts.length}`);
     } else {
-      recordPass(`Identified exact 12 multi-variant catalog products for comprehensive testing`);
+      recordPass(`Identified exact 9 multi-variant catalog products for comprehensive testing`);
     }
 
     const { server, port } = await createTestServer();
