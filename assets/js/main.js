@@ -9,6 +9,64 @@
 (function () {
   "use strict";
 
+  /* First-4-cards-eager applies only when the grid is showing its default,
+     unfiltered order (state.filter === "all" in buildFilters, or the plain
+     renderCards(shopGrid, data.products) call with no filter UI at all) --
+     that's the only time "first N cards" reliably means "the ones actually
+     above the fold on initial load." A filtered/sorted re-render already
+     happened after a deliberate user interaction, well after LCP, so it
+     always renders lazy. */
+  var EAGER_CARD_COUNT = 4;
+
+  /* Bilingual Spanish -> English apothecary search aliases (normalized via NFD
+     diacritic stripping in tokenizeQuery). Runs strictly AFTER medicalQueryRoute
+     strips any regulated disease/pest terms. Up here because a ?q= link
+     searches while this file is still running: declared any lower, the map
+     is undefined then and the shop page stops. */
+  var SPANISH_SEARCH_ALIASES = {
+    dormir: "sleep",
+    pomada: "salve balm",
+    unguento: "salve balm",
+    balsamo: "salve balm",
+    bano: "bath soak",
+    sales: "bath soak",
+    lavanda: "lavender",
+    desodorante: "deodorant",
+    exfoliante: "scrub",
+    manteca: "butter",
+    crema: "butter",
+    insectos: "bug spray",
+    mosquitos: "bug spray",
+    repelente: "bug",
+    barba: "beard",
+    camiseta: "tshirt shirt",
+    playera: "tshirt shirt",
+    regalo: "gift card",
+    tarjeta: "gift card",
+    eventos: "events",
+    mercado: "events",
+    envio: "shipping",
+    devoluciones: "returns",
+    incienso: "frankincense",
+    proteccion: "protection",
+    botella: "spell bottle",
+    hechizo: "spell bottle",
+    aceite: "shimmer oil",
+    brillo: "shimmer oil",
+    te: "tea",
+    spray: "spray",
+    rocio: "spray",
+    piel: "skin",
+    seca: "dry",
+    sueno: "sleep",
+    pies: "feet salve",
+    labios: "lips balm",
+    manos: "hand",
+    hidratacion: "moisturizer",
+    hidratante: "moisturizer",
+    jabon: "scrub"
+  };
+
   /* ---------- Analytics: the URL/property scrubber ----------
      Umami reports the FULL page URL, query string included, and this shop puts
      things in query strings that must never reach a third-party dashboard:
@@ -2376,7 +2434,31 @@
   }
 
   function lowStockBadgeHTML(n) {
-    return '<span class="stock-badge low-stock">Only ' + n + " left</span>";
+    return (
+      '<span class="stock-badge low-stock" data-i18n-tpl="tpl.onlyLeft" data-i18n-vars="' +
+      i18nVarsAttr({ count: n }) +
+      '">Only ' +
+      n +
+      " left</span>"
+    );
+  }
+
+  /* English into an element that outlives the write, with the template that
+     says it in the shopper's language. The translator's cached original is
+     cleared so it re-reads this text rather than restoring the last. */
+  function setTpl(el, english, key, vars) {
+    el.textContent = english;
+    if (key) {
+      el.setAttribute("data-i18n-tpl", key);
+      el.setAttribute("data-i18n-vars", JSON.stringify(vars));
+    } else {
+      el.removeAttribute("data-i18n-tpl");
+    }
+    el.__ylOriginalText = undefined;
+    var tx = window.YL_TRANSLATOR;
+    if (key && tx && typeof tx.translateNode === "function") {
+      tx.translateNode(el, tx.getCurrentLanguage());
+    }
   }
 
   /* ---------- Live stock (GET /api/inventory) ----------
@@ -2522,9 +2604,69 @@
     return true;
   }
 
+  /* The last live answer, kept for the next page. Only the shop, home and
+     product pages read /api/inventory on load; everywhere else the cart and
+     search fell back to the build's counts, so a sold-out deodorant was on
+     offer again one click away, and a line capped at 3 went to 4 (live audit
+     2026-12-11). Applied here, before anything on the page is drawn. */
+  var LIVE_SNAPSHOT_KEY = "yl_live_stock";
+  var LIVE_SNAPSHOT_MS = 10 * 60 * 1000;
+  var LIVE_RECHECK_MS = 60 * 1000;
+
+  function readLiveSnapshot() {
+    try {
+      var snap = JSON.parse(localStorage.getItem(LIVE_SNAPSHOT_KEY));
+      var age = Date.now() - snap.at;
+      return age >= 0 && age < LIVE_SNAPSHOT_MS ? snap : null;
+    } catch {
+      return null;
+    }
+  }
+
+  function writeLiveSnapshot(payload) {
+    try {
+      localStorage.setItem(
+        LIVE_SNAPSHOT_KEY,
+        JSON.stringify({ at: Date.now(), products: payload.products })
+      );
+    } catch {
+      /* storage blocked: this page still has the live counts */
+    }
+  }
+
+  var catalogProducts = (window.YL_PRODUCTS && window.YL_PRODUCTS.products) || [];
+  var rememberedStock = liveStockEnabled()
+    ? applyLiveInventory(readLiveSnapshot(), catalogProducts)
+    : [];
+  var stockListeners = [];
+  var liveReadPending = false;
+
+  function tellStockChanged(ids) {
+    stockListeners.forEach(function (listener) {
+      listener(ids);
+    });
+    if (window.YLCart && typeof window.YLCart.refreshStock === "function") {
+      window.YLCart.refreshStock();
+    }
+  }
+
+  /* The cart drawer and search ask for this as they open: a fresh count,
+     unless one was read in the last minute. */
+  window.YL_REFRESH_STOCK = function () {
+    var snap = readLiveSnapshot();
+    if (liveReadPending || (snap && Date.now() - snap.at < LIVE_RECHECK_MS)) return;
+    fetchLiveInventory(catalogProducts);
+  };
+
   /** One fetch per page load; `onChanged(ids)` only when a count moved. */
   function fetchLiveInventory(products, onChanged) {
     if (!liveStockEnabled()) return;
+    if (typeof onChanged === "function") {
+      stockListeners.push(onChanged);
+      /* A product page's markup still shows the build's count. */
+      if (rememberedStock.length) setTimeout(onChanged, 0, rememberedStock);
+    }
+    liveReadPending = true;
     /* One retry. A single failed read used to leave the page on its
        build-time counts for the whole visit, which is how a product the
        ledger had sold out showed "Only 5 left" with a live Add to Cart
@@ -2538,13 +2680,16 @@
           return null;
         })
         .then(function (payload) {
+          liveReadPending = false;
           if (!payload) return;
           var changed = applyLiveInventory(payload, products);
-          if (changed.length && typeof onChanged === "function") onChanged(changed);
+          if (payload.products) writeLiveSnapshot(payload);
+          if (changed.length) tellStockChanged(changed);
         })
         .catch(function () {
           /* Second failure: the static catalog stands. */
           if (attempt === 0) setTimeout(read, LIVE_INVENTORY_RETRY_MS, 1);
+          else liveReadPending = false;
         });
     };
     read(0);
@@ -2595,6 +2740,7 @@
   /* Set on a product page whose sizes are counted separately: re-reads the
      badge and the quantity cap for the size now selected. */
   var pdpStockRefresh = null;
+  var pdpCtaRewatch = null;
 
   /* The PDP is static markup: patch its two Add to Cart buttons and the
      quantity cap from the live count. Sold out swaps the buttons for the
@@ -3584,13 +3730,6 @@
     });
   });
 
-  /* ---------- Build-Your-Own Box ----------
-     Shopper picks their own mix of eligible goods for a configured discount.
-     Everything here is display only: the authoritative price is recomputed
-     server-side in workers/checkout.js (resolveCustomBoxCents) from the same
-     products.json and the same shop.customBox rules, so a tampered client
-     can't invent a cheap box. Sizes, discount and eligible categories all
-     come from the CMS. */
   /* The box builder and the quiz are in assets/js/shop-tools.js, which only
      shop.html loads (before this file): no other page has their markup. */
   var shopTools = (function () {
@@ -3612,7 +3751,10 @@
       getProductMap: getProductMap,
       bundlePriceFor: bundlePriceFor,
       getLoyaltyConfig: getLoyaltyConfig,
-      quizParamName: quizParamName
+      quizParamName: quizParamName,
+      onStockChange: function (listener) {
+        stockListeners.push(listener);
+      }
     });
   })();
   if (shopTools) shopTools.initCustomBox();
@@ -4317,6 +4459,17 @@
     if (!list.length) return null;
     var tokens = medicalTokens(rawQuery);
     if (!tokens.length) return null;
+    /* Two or more words of a product's own name ("Y'all Heal Now") ask for
+       that product, not for a treatment. One word alone still routes. */
+    var asName = " " + tokens.join(" ") + " ";
+    if (
+      tokens.length > 1 &&
+      ((window.YL_PRODUCTS && window.YL_PRODUCTS.products) || []).some(function (p) {
+        return p && (" " + medicalTokens(p.name).join(" ") + " ").indexOf(asName) !== -1;
+      })
+    ) {
+      return null;
+    }
 
     var covered = new Array(tokens.length);
     var found = [];
@@ -5022,58 +5175,21 @@
     if (site.enableDispatchCountdown === false) return "";
     if (p.id === "yallternative-gift-card" || p.comingSoon) return "";
 
-    var now = new Date();
-    var formatter = new Intl.DateTimeFormat("en-US", {
-      timeZone: "America/New_York",
-      hour12: false,
-      hour: "numeric",
-      minute: "numeric",
-      weekday: "short"
-    });
-    var parts = formatter.formatToParts(now);
-    var partMap = {};
-    parts.forEach(function (pt) {
-      partMap[pt.type] = pt.value;
-    });
-
-    var hour = parseInt(partMap.hour, 10) % 24;
-    var minute = parseInt(partMap.minute, 10);
-    var weekdayIndex = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].indexOf(
-      String(partMap.weekday || "").slice(0, 3)
-    );
-    var isBusinessDay = weekdayIndex >= 1 && weekdayIndex <= 5;
-
-    /* Landrum, SC 2:00 PM (14:00) ET cutoff -- the same promise cart.js
-       makes (calculateDispatchStatus). This badge used to say "for dispatch
-       tomorrow" at the very moment the cart drawer beside it said "to ship
-       today", and counted down to a Saturday cutoff that does not exist. */
+    /* The same answer the cart drawer gives (assets/js/dispatch.js). */
+    var dispatch = window.YL_DISPATCH;
+    if (!dispatch && typeof module !== "undefined" && module.exports) {
+      dispatch = require("./dispatch.js");
+    }
+    if (!dispatch) return "";
+    var status = dispatch.status();
     var zapIcon =
       '<svg class="yl-icon" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"></polygon></svg>';
-    /* The cutoff is editable in /admin (site.dispatch.cutoffHour / cutoffMinute,
-       Eastern); 2:00 PM when unset, matching cart.js dispatchCutoff(). */
-    var dispatchCfg = site.dispatch || {};
-    var cutoffHour = Number(dispatchCfg.cutoffHour);
-    var cutoffMinute = Number(dispatchCfg.cutoffMinute);
-    if (!isFinite(cutoffHour) || cutoffHour < 0 || cutoffHour > 23) cutoffHour = 14;
-    if (!isFinite(cutoffMinute) || cutoffMinute < 0 || cutoffMinute > 59) cutoffMinute = 0;
-    var cutoffMinutes = cutoffHour * 60 + cutoffMinute;
-    var cutoffLabel =
-      (cutoffHour % 12 === 0 ? 12 : cutoffHour % 12) +
-      (cutoffMinute ? ":" + (cutoffMinute < 10 ? "0" : "") + cutoffMinute : "") +
-      " " +
-      (cutoffHour >= 12 ? "PM" : "AM") +
-      " ET";
-    var text;
-    if (isBusinessDay && hour * 60 + minute < cutoffMinutes) {
-      var diffMins = cutoffMinutes - (hour * 60 + minute);
-      var h = Math.floor(diffMins / 60);
-      var m = diffMins % 60;
-      text = "Order within " + h + "h " + m + "m to ship today";
-    } else {
-      var nextDay =
-        weekdayIndex === 5 || weekdayIndex === 6 || weekdayIndex === 0 ? "Monday" : "tomorrow";
-      text = "Ships " + nextDay + " · Order by " + cutoffLabel;
-    }
+    var text = status.shipsToday
+      ? "Order within " + status.hoursRemaining + "h " + status.minutesRemaining + "m to ship today"
+      : "Ships " +
+        status.nextDispatchDayLabel.replace("Tomorrow", "tomorrow") +
+        " · Order by " +
+        status.cutoffLabel;
 
     return (
       '<div class="dispatch-badge-wrap">' +
@@ -5238,14 +5354,6 @@
     );
   }
 
-  /* First-4-cards-eager applies only when the grid is showing its default,
-     unfiltered order (state.filter === "all" in buildFilters, or the plain
-     renderCards(shopGrid, data.products) call with no filter UI at all) --
-     that's the only time "first N cards" reliably means "the ones actually
-     above the fold on initial load." A filtered/sorted re-render already
-     happened after a deliberate user interaction, well after LCP, so it
-     always renders lazy. */
-  var EAGER_CARD_COUNT = 4;
   function renderCards(container, products, opts) {
     opts = opts || {};
     var eagerFirst = opts.eagerFirst !== false;
@@ -5499,7 +5607,9 @@
         if (v >= 1 && v <= 5) starCounts[v - 1]++;
       });
       var chipHtml =
-        '<button class="filter-pill active" type="button" data-rating="all" aria-pressed="true">All ratings (' +
+        '<button class="filter-pill active" type="button" data-rating="all" aria-pressed="true" data-i18n-tpl="tpl.reviewsAll" data-i18n-vars="' +
+        i18nVarsAttr({ count: allReviews.length }) +
+        '">All ratings (' +
         allReviews.length +
         ")</button>";
       for (var star = 5; star >= 1; star--) {
@@ -5556,7 +5666,7 @@
         if (currentRating !== "all") {
           countText += " (" + currentRating + "★ only)";
         }
-        countBanner.textContent = countText;
+        setTpl(countBanner, countText, "tpl.reviewsShowing", { count: filtered.length });
       }
 
       if (filtered.length === 0) {
@@ -5863,7 +5973,7 @@
     var date = new Date(seconds * 1000);
     if (isNaN(date.getTime())) return "";
     try {
-      return date.toLocaleDateString(undefined, {
+      return date.toLocaleDateString(localStorage.getItem("yl-lang") === "es" ? "es" : undefined, {
         year: "numeric",
         month: "long",
         day: "numeric"
@@ -5903,7 +6013,9 @@
     if (nextStep) {
       var nextP = doc.createElement("p");
       nextP.className = "order-status-next";
-      nextP.textContent = nextStep;
+      var market = /^Pick-up at (.+)\. We'll have it/.exec(nextStep);
+      if (market) setTpl(nextP, nextStep, "tpl.statusPickup", { market: market[1] });
+      else nextP.textContent = nextStep;
       card.appendChild(nextP);
     }
 
@@ -5925,7 +6037,7 @@
     if (placed) {
       var placedP = doc.createElement("p");
       placedP.className = "order-status-placed";
-      placedP.textContent = "Placed " + placed;
+      setTpl(placedP, "Placed " + placed, "orders.placedOn", { date: placed });
       card.appendChild(placedP);
     }
 
@@ -5956,7 +6068,7 @@
     if (total) {
       var totalP = doc.createElement("p");
       totalP.className = "order-status-total";
-      totalP.textContent = "Order total: " + total;
+      setTpl(totalP, "Order total: " + total, "tpl.orderTotal", { total: total });
       card.appendChild(totalP);
     }
 
@@ -5971,7 +6083,7 @@
         .join(", ");
       var shipP = doc.createElement("p");
       shipP.className = "order-status-shipping";
-      shipP.textContent = "Shipping to " + where;
+      setTpl(shipP, "Shipping to " + where, "tpl.shippingTo", { place: where });
       card.appendChild(shipP);
     }
 
@@ -6341,7 +6453,7 @@
       // Multi-day events stay listed through their final day (endDate); the
       // countdown still targets the start date so it counts down to opening.
       var evCutoff = ev.endDate || ev.date;
-      if (evCutoff && evCutoff < todayStr) {
+      if ((evCutoff && evCutoff < todayStr) || eventIsOver(ev)) {
         past.push(ev);
       } else {
         upcoming.push(ev);
@@ -6470,7 +6582,9 @@
                   (i === 0 ? " active" : "") +
                   '" aria-label="Go to slide ' +
                   (i + 1) +
-                  '" data-index="' +
+                  '" data-i18n-tpl-aria-label="tpl.goToSlide"' +
+                  i18nVarsAttr({ n: i + 1 }) +
+                  ' data-index="' +
                   i +
                   '"></button>'
                 );
@@ -6484,7 +6598,9 @@
             btnContainer.style.textAlign = "center";
             btnContainer.style.marginTop = "32px";
             btnContainer.innerHTML =
-              '<button class="btn btn-outline btn-sm" id="toggleAllPastEvents">See All Past Pop-ups (' +
+              '<button class="btn btn-outline btn-sm" id="toggleAllPastEvents" data-i18n-tpl="tpl.allPastPopups"' +
+              i18nVarsAttr({ count: sortedPast.length }) +
+              ">See All Past Pop-ups (" +
               sortedPast.length +
               ")</button>";
             pastEl.appendChild(btnContainer);
@@ -7759,6 +7875,9 @@
           attrEsc(ev.image || TICKET_IMAGE) +
           '" data-item-categories="workshops"' +
           (maxQty !== null ? ' data-item-max-quantity="' + maxQty + '"' : "") +
+          (priceText
+            ? ' data-i18n-tpl="tpl.buyTickets"' + i18nVarsAttr({ price: priceText })
+            : "") +
           ">Buy Tickets — " +
           priceText +
           "</button>"
@@ -7771,8 +7890,14 @@
         cta:
           '<a class="btn btn-primary btn-sm btn-block" href="' +
           attrEsc(outside) +
-          '" target="_blank" rel="noopener noreferrer">Get Tickets' +
-          (priceText ? " — " + priceText : "") +
+          '" target="_blank" rel="noopener noreferrer">' +
+          (priceText
+            ? '<span data-i18n-tpl="tpl.getTickets"' +
+              i18nVarsAttr({ price: priceText }) +
+              ">Get Tickets — " +
+              priceText +
+              "</span>"
+            : "Get Tickets") +
           '<span class="sr-only"> (opens in new tab)</span></a>'
       };
     }
@@ -8136,11 +8261,15 @@
           attrEsc(gMapsUrl) +
           '" target="_blank" rel="noopener noreferrer" aria-label="Get directions to ' +
           attrEsc(ev.name) +
-          ' on Google Maps">Google Maps<span class="sr-only"> directions (opens in new tab)</span></a> · <a class="event-map-link" href="' +
+          ' on Google Maps" data-i18n-tpl-aria-label="tpl.directionsGoogle"' +
+          i18nVarsAttr({ event: ev.name }) +
+          '>Google Maps<span class="sr-only"> directions (opens in new tab)</span></a> · <a class="event-map-link" href="' +
           attrEsc(appleMapsUrl) +
           '" target="_blank" rel="noopener noreferrer" aria-label="Get directions to ' +
           attrEsc(ev.name) +
-          ' on Apple Maps">Apple Maps<span class="sr-only"> directions (opens in new tab)</span></a></p>') +
+          ' on Apple Maps" data-i18n-tpl-aria-label="tpl.directionsApple"' +
+          i18nVarsAttr({ event: ev.name }) +
+          '>Apple Maps<span class="sr-only"> directions (opens in new tab)</span></a></p>') +
       (note ? '<p class="event-desc">' + attrEsc(note) + "</p>" : "") +
       (isWorkshop && !isPast ? workshopDetailsHTML(ev) : "") +
       ticket.info +
@@ -8710,84 +8839,6 @@
        Kept inside the STOPWORDS..matchesQuery slice so the standalone unit
        harness in scripts/challenger-search-scoring.test.js executes the exact
        same closure without extra globals. Runs strictly AFTER medicalQueryRoute. */
-    var SHOP_ES_ALIASES = {
-      dormir: ["sleep"],
-      pomada: ["salve", "balm"],
-      unguento: ["salve", "balm"],
-      balsamo: ["salve", "balm"],
-      bano: ["bath", "soak"],
-      sales: ["bath", "soak"],
-      lavanda: ["lavender"],
-      desodorante: ["deodorant"],
-      exfoliante: ["scrub"],
-      manteca: ["butter"],
-      crema: ["butter"],
-      insectos: ["bug", "spray"],
-      mosquitos: ["bug", "spray"],
-      repelente: ["bug", "spray"],
-      barba: ["beard"],
-      camiseta: ["tshirt", "shirt"],
-      playera: ["tshirt", "shirt"],
-      regalo: ["gift", "card"],
-      tarjeta: ["gift", "card"],
-      eventos: ["events"],
-      mercado: ["events"],
-      envio: ["shipping"],
-      devoluciones: ["returns"],
-      incienso: ["frankincense"],
-      proteccion: ["protection"],
-      botella: ["spell", "bottle"],
-      hechizo: ["spell", "bottle"],
-      aceite: ["shimmer", "oil"],
-      brillo: ["shimmer", "oil"],
-      te: ["tea"],
-      spray: ["spray"],
-      rocio: ["spray"]
-    };
-
-    function shopStripAccents(str) {
-      var s = String(str || "");
-      return typeof s.normalize === "function"
-        ? s.normalize("NFD").replace(/[\u0300-\u036f]/g, "")
-        : s;
-    }
-
-    function shopFuzzyDist(a, b, maxDist) {
-      if (a === b) return 0;
-      var al = a.length;
-      var bl = b.length;
-      if (Math.abs(al - bl) > maxDist) return maxDist + 1;
-      var prev2 = null;
-      var prev = new Array(bl + 1);
-      var curr = new Array(bl + 1);
-      for (var j = 0; j <= bl; j++) prev[j] = j;
-      for (var i = 1; i <= al; i++) {
-        curr[0] = i;
-        var rowMin = i;
-        var ai = a.charCodeAt(i - 1);
-        for (var k = 1; k <= bl; k++) {
-          var cost = ai === b.charCodeAt(k - 1) ? 0 : 1;
-          var v = Math.min(prev[k] + 1, curr[k - 1] + 1, prev[k - 1] + cost);
-          if (
-            prev2 &&
-            i > 1 &&
-            k > 1 &&
-            ai === b.charCodeAt(k - 2) &&
-            a.charCodeAt(i - 2) === b.charCodeAt(k - 1)
-          ) {
-            v = Math.min(v, prev2[k - 2] + 1);
-          }
-          curr[k] = v;
-          if (v < rowMin) rowMin = v;
-        }
-        if (rowMin > maxDist) return maxDist + 1;
-        prev2 = prev;
-        prev = curr;
-        curr = new Array(bl + 1);
-      }
-      return prev[bl];
-    }
-
     /**
      * Tokenise and widen a query -- and route it first.
      *
@@ -8815,7 +8866,7 @@
     function expandQuery(rawQuery) {
       var medical = medicalQueryRoute(rawQuery);
       var routed = medical ? medical.strippedQuery : rawQuery;
-      var q = shopStripAccents(typeof routed === "string" ? routed : "")
+      var q = normalizeSearchDiacritics(typeof routed === "string" ? routed : "")
         .toLowerCase()
         .trim();
       if (!q)
@@ -8839,8 +8890,8 @@
 
       var directAndSpanishTokens = tokens.slice();
       tokens.forEach(function (t) {
-        if (Object.prototype.hasOwnProperty.call(SHOP_ES_ALIASES, t)) {
-          SHOP_ES_ALIASES[t].forEach(function (enTok) {
+        if (Object.prototype.hasOwnProperty.call(SPANISH_SEARCH_ALIASES, t)) {
+          SPANISH_SEARCH_ALIASES[t].split(" ").forEach(function (enTok) {
             expandedTokens.add(enTok);
             if (directAndSpanishTokens.indexOf(enTok) === -1) directAndSpanishTokens.push(enTok);
           });
@@ -8913,12 +8964,19 @@
 
       var score = 0;
       var isExact = false;
+      var onSale = !(p.comingSoon || p.stock === 0);
 
       // 1. Exact Substring Match Guarantee (Floored >= 2.0, Ranked Top)
       if (haystack.indexOf(q) !== -1) {
         isExact = true;
         score += 2.0;
-        if (p.name && p.name.toLowerCase().indexOf(q) !== -1) score += 3.0;
+        /* More than any pile of synonyms can add: typing a product's own
+           name put another product first (live audit 2026-12-11). One word
+           of it only does that for something on sale today, so "spell" still
+           leads with the one that can be bought. */
+        if (p.name && p.name.toLowerCase().indexOf(q) !== -1) {
+          score += onSale || q.indexOf(" ") !== -1 ? 20 : 3;
+        }
       }
 
       // 2. Tier 2 Hypernym Target
@@ -8969,7 +9027,7 @@
           if (qTok.length < 4 || qTok.length > 24) continue;
           var maxDist = qTok.length <= 6 ? 1 : 2;
           for (var ci = 0; ci < ownerFields.length; ci++) {
-            var dist = shopFuzzyDist(qTok, ownerFields[ci], maxDist);
+            var dist = damerauLevenshtein(qTok, ownerFields[ci], maxDist);
             if (dist <= maxDist) {
               bestFuzzy = Math.max(bestFuzzy, dist === 1 ? 0.45 : 0.25);
               break;
@@ -9056,29 +9114,32 @@
            would mean "every set". */
         if (medicalOnly) filteredBundles = [];
 
-        grid.innerHTML = bundlesHTML(filteredBundles, pMap);
-        wireReveal(grid);
+        if (filteredBundles.length || medicalOnly) {
+          grid.innerHTML = bundlesHTML(filteredBundles, pMap);
+          wireReveal(grid);
+        } else {
+          /* Nothing was drawn here, so the empty grid went on shimmering
+             like a page still loading (live audit 2026-12-11). */
+          renderCards(grid, []);
+        }
         state.lastResultCount = filteredBundles.length;
 
         if (bundlesSection) bundlesSection.style.display = "none";
 
         if (countEl) {
           if (!filteredBundles.length) {
-            countEl.textContent =
-              "No gift sets match" +
-              (q && !medical
-                ? ' "' + state.query.trim() + '"'
-                : q
-                  ? " that search"
-                  : " those filters") +
-              " — try a different filter or clear the search.";
+            sayNoMatch(countEl, "No gift sets match", q && !medical);
           } else {
-            countEl.textContent =
+            setTpl(
+              countEl,
               "Showing " +
-              filteredBundles.length +
-              " of " +
-              window.YL_PRODUCTS.bundles.length +
-              " gift sets";
+                filteredBundles.length +
+                " of " +
+                window.YL_PRODUCTS.bundles.length +
+                " gift sets",
+              "tpl.shopSetCount",
+              { shown: filteredBundles.length, total: window.YL_PRODUCTS.bundles.length }
+            );
           }
         }
       } else {
@@ -9150,7 +9211,7 @@
                render is the disease word she typed -- a rendered label is what
                FDA and the CJEU actually cite. The note above the grid is a
                live region of its own, so nothing is lost to a screen reader. */
-            countEl.textContent = "";
+            setTpl(countEl, "");
           } else if (!sortedProducts.length) {
             /* "that criteria" is one criterion, "--" is not a dash the rest
                of the site uses, and the copy told the shopper to reset with
@@ -9159,10 +9220,7 @@
                empty grid immediately below this line -- so say where it is
                (live audit L3). The query is quoted back only when the router
                did not recognise a medical word in it. */
-            countEl.textContent =
-              "No goods match" +
-              (q && !medical ? ' "' + state.query.trim() + '"' : " those filters") +
-              " \u2014 try resetting your filters with the button below.";
+            sayNoMatch(countEl, "No goods match", q && !medical);
           } else {
             var label = state.filter === "all" ? "goods" : catLabel[state.filter] || "goods";
             var concernNote =
@@ -9180,14 +9238,18 @@
                 : allProducts.filter(function (p) {
                     return p && p.category === state.filter;
                   }).length;
-            countEl.textContent =
+            setTpl(
+              countEl,
               "Showing " +
-              sortedProducts.length +
-              " of " +
-              categoryTotal +
-              " " +
-              label.toLowerCase() +
-              concernNote;
+                sortedProducts.length +
+                " of " +
+                categoryTotal +
+                " " +
+                label.toLowerCase() +
+                concernNote,
+              "tpl.shopCount",
+              { shown: sortedProducts.length, total: categoryTotal }
+            );
           }
         }
       }
@@ -9280,25 +9342,24 @@
        apply live, so a bare "Apply" promised a step that does not exist. The
        CMS word stays (shop.filterUi.applyButton) and the count follows it:
        "Apply (5 results)". */
+    function sayNoMatch(el, lead, quoteIt) {
+      var tail = " \u2014 try resetting your filters with the button below.";
+      var typed = state.query.trim();
+      if (quoteIt)
+        setTpl(el, lead + ' "' + typed + '"' + tail, "tpl.shopNoMatch", { query: typed });
+      else setTpl(el, lead + " those filters" + tail, "tpl.shopNoMatchFilters", {});
+    }
+
     var sheetApplyCount = document.getElementById("shopSheetApplyCount");
     function syncSheetApplyCount() {
       if (!sheetApplyCount) return;
       var n = Number(state.lastResultCount) || 0;
-      sheetApplyCount.textContent = "(" + n + (n === 1 ? " result)" : " results)");
-      sheetApplyCount.setAttribute(
-        "data-i18n-tpl",
-        n === 1 ? "tpl.sheetResultsOne" : "tpl.sheetResultsOther"
+      setTpl(
+        sheetApplyCount,
+        "(" + n + (n === 1 ? " result)" : " results)"),
+        n === 1 ? "tpl.sheetResultsOne" : "tpl.sheetResultsOther",
+        { count: n }
       );
-      sheetApplyCount.setAttribute("data-i18n-vars", JSON.stringify({ count: String(n) }));
-      /* Fresh English every render: clear the translator's cached original
-         so it re-reads this text before translating (see syncWishButtons). */
-      sheetApplyCount.__ylOriginalText = undefined;
-      if (window.YL_TRANSLATOR && typeof window.YL_TRANSLATOR.translateNode === "function") {
-        window.YL_TRANSLATOR.translateNode(
-          sheetApplyCount,
-          window.YL_TRANSLATOR.getCurrentLanguage()
-        );
-      }
     }
 
     /* ---------- Active-filter chips + phone Filter badge ----------
@@ -9476,6 +9537,11 @@
     }
 
     function handleResetFilters() {
+      clearFilters();
+      renderFromUser();
+    }
+
+    function clearFilters() {
       state.filter = "all";
       state.concern = "all";
       state.scent = "all";
@@ -9499,7 +9565,6 @@
           b.setAttribute("aria-pressed", isActive ? "true" : "false");
         });
       }
-      renderFromUser();
     }
 
     if (grid) {
@@ -9594,9 +9659,10 @@
     }
 
     // Deep-linking: URL search params (?vibe=... / ?concern=... / ?category=...) and hash #apparel / #sore-muscles
-    try {
-      var searchParams = new URLSearchParams(window.location.search);
-      /* `vibe` means two different things. The shop's own filter uses the
+    function readUrlFilters() {
+      try {
+        var searchParams = new URLSearchParams(window.location.search);
+        /* `vibe` means two different things. The shop's own filter uses the
          catalog's concern ids (sleep-relaxation, dry-skin, ...), but the
          apothecary quiz's FIRST QUESTION is also called `vibe`, with its own
          vocabulary (gothic-calm, ritual-rest, ...). A link built from a quiz
@@ -9609,64 +9675,66 @@
          remapped -- `?concern=` is always a shelf id -- and an unknown or
          misspelled value simply falls through to the old no-op rather than
          filtering to the wrong shelf. */
-      var urlVibe = searchParams.get("vibe");
-      var urlConcern =
-        quizVibeShopConcern(urlVibe, window.YL_CONTENT && window.YL_CONTENT.quiz) ||
-        urlVibe ||
-        searchParams.get("concern");
-      if (
-        urlConcern &&
-        concerns.some(function (c) {
-          return c.id === urlConcern;
-        })
-      ) {
-        state.concern = urlConcern;
-        if (concernRow) {
-          concernRow.querySelectorAll(".concern-pill").forEach(function (b) {
-            var isActive = b.getAttribute("data-concern") === urlConcern;
+        var urlVibe = searchParams.get("vibe");
+        var urlConcern =
+          quizVibeShopConcern(urlVibe, window.YL_CONTENT && window.YL_CONTENT.quiz) ||
+          urlVibe ||
+          searchParams.get("concern");
+        if (
+          urlConcern &&
+          concerns.some(function (c) {
+            return c.id === urlConcern;
+          })
+        ) {
+          state.concern = urlConcern;
+          if (concernRow) {
+            concernRow.querySelectorAll(".concern-pill").forEach(function (b) {
+              var isActive = b.getAttribute("data-concern") === urlConcern;
+              b.classList.toggle("active", isActive);
+              b.setAttribute("aria-pressed", isActive ? "true" : "false");
+            });
+          }
+        }
+
+        var urlCat = searchParams.get("category") || searchParams.get("filter");
+        if (
+          urlCat &&
+          categories.some(function (c) {
+            return c.id === urlCat;
+          })
+        ) {
+          state.filter = urlCat;
+          row.querySelectorAll(".filter-pill").forEach(function (b) {
+            var isActive = b.getAttribute("data-filter") === urlCat;
             b.classList.toggle("active", isActive);
             b.setAttribute("aria-pressed", isActive ? "true" : "false");
           });
         }
-      }
-
-      var urlCat = searchParams.get("category") || searchParams.get("filter");
-      if (
-        urlCat &&
-        categories.some(function (c) {
-          return c.id === urlCat;
-        })
-      ) {
-        state.filter = urlCat;
-        row.querySelectorAll(".filter-pill").forEach(function (b) {
-          var isActive = b.getAttribute("data-filter") === urlCat;
-          b.classList.toggle("active", isActive);
-          b.setAttribute("aria-pressed", isActive ? "true" : "false");
-        });
-      }
-      /* The rest of the toolbar state, so a filtered view survives a share,
+        /* The rest of the toolbar state, so a filtered view survives a share,
          a bookmark and the back button (syncShopUrl below writes these).
          Each value is validated against the control's own options. */
-      var urlSort = searchParams.get("sort");
-      if (urlSort && sortSelect && selectHasOption(sortSelect, urlSort)) {
-        sortSelect.value = urlSort;
-        state.sort = urlSort;
-      }
-      var urlScent = searchParams.get("scent");
-      if (urlScent && scentSelect && selectHasOption(scentSelect, urlScent)) {
-        scentSelect.value = urlScent;
-        state.scent = urlScent;
-      }
-      /* ?q= is also the SearchAction target index.html's WebSite JSON-LD
+        var urlSort = searchParams.get("sort");
+        if (urlSort && sortSelect && selectHasOption(sortSelect, urlSort)) {
+          sortSelect.value = urlSort;
+          state.sort = urlSort;
+        }
+        var urlScent = searchParams.get("scent");
+        if (urlScent && scentSelect && selectHasOption(scentSelect, urlScent)) {
+          scentSelect.value = urlScent;
+          state.scent = urlScent;
+        }
+        /* ?q= is also the SearchAction target index.html's WebSite JSON-LD
          advertises to search engines. */
-      var urlQuery = searchParams.get("q");
-      if (urlQuery && searchInput) {
-        searchInput.value = String(urlQuery).slice(0, 120);
-        state.query = searchInput.value;
+        var urlQuery = searchParams.get("q");
+        if (urlQuery && searchInput) {
+          searchInput.value = String(urlQuery).slice(0, 120);
+          state.query = searchInput.value;
+        }
+      } catch {
+        /* Ignore search param parsing failure */
       }
-    } catch {
-      /* Ignore search param parsing failure */
     }
+    readUrlFilters();
 
     /* Reads #salves / #sleep-and-calm style hashes into the filters. Run on
        load and again on hashchange: the footer's category links on shop.html
@@ -9720,7 +9788,48 @@
     applyHashFilter();
     window.addEventListener("hashchange", function () {
       if (applyHashFilter()) render();
+      showSetFromHash();
     });
+    /* Back and Forward change the query, not the hash (syncShopUrl turns
+       #soaks into ?category=soaks), so the URL went back and the products
+       stayed where they were (live audit 2026-12-11). */
+    window.addEventListener("popstate", function () {
+      clearFilters();
+      if (sortSelect) {
+        sortSelect.selectedIndex = 0;
+        state.sort = sortSelect.value;
+      }
+      readUrlFilters();
+      applyHashFilter();
+      render();
+    });
+
+    /* #set-<id>: one gift set, from a quiz match. The link used to open the
+       whole list of sets and leave the shopper to find theirs. */
+    function showSetFromHash() {
+      var wanted = /^#set-([a-z0-9-]+)$/.exec(window.location.hash);
+      if (!wanted) return;
+      var find = function () {
+        return Array.prototype.filter.call(
+          document.querySelectorAll('[data-bundle-id="' + wanted[1] + '"]'),
+          function (el) {
+            return el.offsetParent !== null;
+          }
+        )[0];
+      };
+      var card = find();
+      if (!card) {
+        clearFilters();
+        state.filter = "gift-sets";
+        render();
+        card = find();
+      }
+      if (!card) return;
+      card.setAttribute("tabindex", "-1");
+      card.focus({ preventScroll: true });
+      card.scrollIntoView({ block: "center" });
+    }
+    window.addEventListener("load", showSetFromHash);
 
     /* ---------- Phone bottom sheet (<=767px) ----------
        The toolbar above the grid was a 520px wall of pills at 375px wide,
@@ -11285,6 +11394,12 @@
     });
   }
 
+  function eventIsOver(evt) {
+    var end = eventEndMs(evt);
+    return end !== null && end < Date.now();
+  }
+  if (typeof window !== "undefined") window.YL_EVENT_OVER = eventIsOver;
+
   function eventStartMs(evt) {
     var date = String(evt.date);
     var day = /^(\d{4})-(\d{2})-(\d{2})$/.exec(date);
@@ -11828,44 +11943,6 @@
     });
     return searchIndexLoadPromise;
   }
-
-  /* Bilingual Spanish -> English apothecary search aliases (normalized via NFD
-     diacritic stripping in tokenizeQuery). Runs strictly AFTER medicalQueryRoute
-     strips any regulated disease/pest terms. */
-  var SPANISH_SEARCH_ALIASES = {
-    dormir: "sleep",
-    pomada: "salve balm",
-    unguento: "salve balm",
-    balsamo: "salve balm",
-    bano: "bath soak",
-    sales: "bath soak",
-    lavanda: "lavender",
-    desodorante: "deodorant",
-    exfoliante: "scrub",
-    manteca: "butter",
-    crema: "butter",
-    insectos: "bug spray",
-    mosquitos: "bug spray",
-    repelente: "bug spray",
-    barba: "beard",
-    camiseta: "tshirt shirt",
-    playera: "tshirt shirt",
-    regalo: "gift card",
-    tarjeta: "gift card",
-    eventos: "events",
-    mercado: "events",
-    envio: "shipping",
-    devoluciones: "returns",
-    incienso: "frankincense",
-    proteccion: "protection",
-    botella: "spell bottle",
-    hechizo: "spell bottle",
-    aceite: "shimmer oil",
-    brillo: "shimmer oil",
-    te: "tea",
-    spray: "spray",
-    rocio: "spray"
-  };
 
   function normalizeSearchDiacritics(raw) {
     var s = String(raw == null ? "" : raw);
@@ -12824,8 +12901,17 @@
     var currentItems = [];
     var lastSuccessfulSearch = null;
 
+    /* A count that moved while results are up redraws them, unless the
+       shopper is already on a row. */
+    stockListeners.push(function () {
+      if (modal.hasAttribute("open") && input && input.value.trim() && selectedIndex === -1) {
+        if (!modal.querySelector(".search-item-action.is-expanded")) triggerSearch(input.value);
+      }
+    });
+
     function openModal(initialQuery) {
       lastFocusedElement = document.activeElement;
+      window.YL_REFRESH_STOCK();
       if (typeof modal.showModal === "function") {
         modal.showModal();
       } else {
@@ -13068,7 +13154,19 @@
           /* The index carries inStock (false when sold out) and comingSoon;
              a product that is not on sale yet must never offer "+ Add" or
              claim to be in stock -- the PDP's notify-me button is the CTA. */
-          var soldOut = prod.outOfStock === true || prod.inStock === false || prod.stock === 0;
+          var liveSearchProd = getProductMap().get(prod.id) || null;
+          /* The index is as old as the build; the catalog carries the live
+             count. The badge used to read the index alone, so a sold-out row
+             said "In Stock" and had no button at all. */
+          var soldOut =
+            prod.outOfStock === true ||
+            prod.inStock === false ||
+            prod.stock === 0 ||
+            (!!liveSearchProd &&
+              (liveSearchProd.inStock === false ||
+                liveSearchProd.stock === 0 ||
+                (Array.isArray(liveSearchProd.productIds) &&
+                  !bundleMembersAvailable(liveSearchProd, getProductMap()))));
           var comingSoon = !!prod.comingSoon;
           var stockBadge = comingSoon
             ? '<span class="stock-badge coming-soon">Coming Soon</span>'
@@ -13115,20 +13213,13 @@
             '  <div class="search-item-action" role="gridcell" data-product-id="' +
             attrEsc(prod.id) +
             '">';
-          var liveSearchProd = (function () {
-            var pm = getProductMap();
-            return pm ? pm.get(prod.id) : null;
-          })();
-          var liveSoldOut =
-            soldOut ||
-            (liveSearchProd && (liveSearchProd.inStock === false || liveSearchProd.stock === 0));
           var liveStockCap =
             liveSearchProd && typeof liveSearchProd.stock === "number" && liveSearchProd.stock > 0
               ? liveSearchProd.stock
               : typeof prod.stock === "number" && prod.stock > 0
                 ? prod.stock
                 : null;
-          if (comingSoon) {
+          if (comingSoon || (soldOut && !(liveSearchProd && liveSearchProd.productIds))) {
             html +=
               '    <a class="btn btn-outline btn-sm search-add-btn search-notify-link" href="' +
               attrEsc(rootAbsLink(prod.url)) +
@@ -13139,7 +13230,7 @@
                checkout will refuse. */
             html +=
               '    <a class="btn btn-outline btn-sm search-notify-link" href="/shop.html#gift-cards">Configure Card</a>';
-          } else if (!liveSoldOut) {
+          } else if (!soldOut) {
             var bundleMembers = searchBundleMembers(prod);
             if (bundleMembers.length) {
               var bundlePickerId = "search-variant-picker-" + attrEsc(prod.id);
@@ -14547,6 +14638,8 @@
     return line;
   }
 
+  var pdpRitualRefresh = null;
+
   function initPdpRitualSection(containerEl) {
     if (typeof document === "undefined") return;
     var section = containerEl || document.getElementById("pdpRitualSection");
@@ -14563,9 +14656,41 @@
       section.querySelector("#pdpRitualShippingBadge") ||
       section.querySelector(".pdp-ritual-shipping-badge");
 
+    /* Prices come from the line Add All would put in the cart, so the size on
+       screen is the size in the total: the block quoted $30 and added $38
+       after a size picked in the sticky bar, and the photo viewer always
+       quoted the default size (live audit 2026-12-11). A partner that has
+       sold out leaves the block; if this product has, the block goes. */
+    function priceItems() {
+      var pMap = getProductMap();
+      checkboxes = Array.prototype.filter.call(checkboxes, function (cb) {
+        var row = cb.closest(".pdp-ritual-item");
+        var product = row && pMap ? pMap.get(row.getAttribute("data-product-id")) : null;
+        if (!product) return true;
+        if (product.comingSoon || product.inStock === false || product.stock === 0) {
+          if (cb.disabled) {
+            section.hidden = true;
+            return true;
+          }
+          var plus = row.previousElementSibling;
+          if (plus && plus.classList.contains("pdp-ritual-plus")) plus.remove();
+          row.remove();
+          return false;
+        }
+        var line = ritualCartLine(product, section);
+        var price = Math.max(0, (Number(line.price) || 0) + (Number(line.variantDelta) || 0));
+        var priceEl = row.querySelector(".pdp-ritual-item-price");
+        cb.setAttribute("data-price", price.toFixed(2));
+        if (priceEl) priceEl.textContent = formatMoney(price);
+        return true;
+      });
+      if (checkboxes.length < 2) section.hidden = true;
+    }
+
     function updateTotals() {
       var sum = 0;
       var count = 0;
+      priceItems();
       var totalAvailable = checkboxes.length;
       checkboxes.forEach(function (cb) {
         if (cb.checked) {
@@ -14637,29 +14762,14 @@
       cb.addEventListener("change", updateTotals);
     });
 
-    /* Keep "This Item" in sync when the shopper switches PDP variant size so
-       the ritual total & free-shipping badge match what Add All puts in cart. */
-    var pdpVariantRadios = document.querySelectorAll('.pdp-variant-group input[type="radio"]');
-    var thisCb = section.querySelector(".pdp-ritual-checkbox[disabled]");
-    var thisRowEl = thisCb && thisCb.closest ? thisCb.closest(".pdp-ritual-item") : null;
-    if (pdpVariantRadios.length && thisCb && thisRowEl) {
-      var thisProdId = thisRowEl.getAttribute("data-product-id");
-      var thisPriceEl = thisRowEl.querySelector(".pdp-ritual-item-price");
-      pdpVariantRadios.forEach(function (r) {
-        r.addEventListener("change", function () {
-          if (!r.checked) return;
-          var pMap = getProductMap();
-          var liveP = pMap ? pMap.get(thisProdId) : null;
-          if (!liveP || !liveP.variants || !Array.isArray(liveP.variants.options)) return;
-          var opt = liveP.variants.options.find(function (o) {
-            return o && o.label === r.value;
-          });
-          if (!opt) return;
-          var nextPrice = Math.max(0, (Number(liveP.price) || 0) + (Number(opt.priceDelta) || 0));
-          thisCb.setAttribute("data-price", nextPrice.toFixed(2));
-          if (thisPriceEl) thisPriceEl.textContent = formatMoney(nextPrice);
-          updateTotals();
-        });
+    /* The page's own block follows the size picker, the sticky bar's picker
+       (syncVariant, which fires no event) and the live count. The photo
+       viewer's is built fresh each time it opens. */
+    if (!containerEl) {
+      pdpRitualRefresh = updateTotals;
+      stockListeners.push(updateTotals);
+      document.querySelectorAll('.pdp-variant-group input[type="radio"]').forEach(function (radio) {
+        radio.addEventListener("change", updateTotals);
       });
     }
 
@@ -14826,6 +14936,15 @@
       ctaObserver.observe(primaryCta);
     }
     observePrimaryCta();
+    /* Selling out swaps the page's button. If the old one was off screen the
+       observer had nothing more to report, and the bar stayed up over the new
+       one: two "Sold Out" at once (live audit 2026-12-11). */
+    pdpCtaRewatch = function () {
+      if (primaryCta && primaryCta.isConnected) return;
+      primaryCta = findPrimaryCta();
+      observedHeaderBottom = -1;
+      observePrimaryCta();
+    };
 
     window.addEventListener(
       "resize",
@@ -14909,6 +15028,7 @@
       }
       syncPdpVariantUrl(val);
       if (pdpStockRefresh) pdpStockRefresh();
+      if (pdpRitualRefresh) pdpRitualRefresh();
     }
 
     if (stickySelect) {
@@ -15268,7 +15388,7 @@
           '">' +
           attrEsc(p.name) +
           "</a>" +
-          '    <button type="button" class="yl-compare-remove-btn" data-compare-remove="' +
+          '    <button type="button" class="btn btn-outline btn-sm yl-compare-remove-btn" data-compare-remove="' +
           attrEsc(p.id) +
           '" aria-label="Remove ' +
           attrEsc(p.name) +
@@ -15436,7 +15556,7 @@
         '<div class="yl-compare-modal-inner">' +
         '  <div class="yl-compare-modal-head">' +
         '    <h2 id="ylCompareModalTitle">Compare Products</h2>' +
-        '    <button type="button" class="modal-close yl-compare-close-btn" aria-label="Close comparison">&times;</button>' +
+        '    <button type="button" class="yl-compare-modal-close yl-compare-close-btn" aria-label="Close comparison">&times;</button>' +
         "  </div>" +
         '  <div class="yl-compare-modal-body" id="ylCompareModalBody"></div>' +
         "</div>";
@@ -15475,7 +15595,7 @@
       else modal.setAttribute("open", "");
     }
 
-    function syncCompareUI() {
+    function syncCompareUI(full) {
       syncCompareButtons();
       var ids = getCompareIds();
       if (ids.length < 2) {
@@ -15485,11 +15605,9 @@
       var bar = ensureCompareBar();
       bar.hidden = false;
       bar.innerHTML =
-        '<span class="yl-compare-bar-summary">Compare (' +
-        ids.length +
-        "/" +
-        COMPARE_MAX +
-        ")</span>" +
+        '<span class="yl-compare-bar-summary" role="status">' +
+        (full ? "3 is the most you can compare. Take one out first." : ids.length + " picked") +
+        "</span>" +
         '<div class="yl-compare-bar-actions">' +
         '  <button type="button" class="btn btn-primary btn-sm yl-compare-open-btn">Compare (' +
         ids.length +
@@ -15507,8 +15625,7 @@
       e.stopPropagation();
       var id = btn.getAttribute("data-compare-id") || btn.getAttribute("data-id");
       if (!id) return;
-      toggleCompareId(id);
-      syncCompareUI();
+      syncCompareUI(toggleCompareId(id).full);
     });
 
     syncCompareUI();
@@ -15751,6 +15868,14 @@
     if (!pdpId || !products.length) return;
     fetchLiveInventory(products, function () {
       applyLiveStockToPdp(getProductMap().get(pdpId));
+      if (pdpCtaRewatch) pdpCtaRewatch();
+      // "You might also like" is built with the page: mark what has since gone.
+      document.querySelectorAll(".related-card").forEach(function (card) {
+        var p = getProductMap().get(card.getAttribute("data-id"));
+        var body = card.querySelector(".card-body");
+        if (!p || p.stock !== 0 || !body || card.querySelector(".stock-badge")) return;
+        body.insertAdjacentHTML("beforeend", '<span class="stock-badge sold-out">Sold Out</span>');
+      });
     });
     /* Sizes counted separately: "Only 1 left" and the quantity cap belong to
        the size on screen, so they are re-read whenever another is picked

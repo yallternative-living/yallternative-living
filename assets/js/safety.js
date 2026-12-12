@@ -64,7 +64,33 @@
 
   /* ------------------------------------------------------------- validation */
 
+  /* Today where the reporter is, as the date field writes it. */
+  function today() {
+    var d = new Date();
+    return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+  }
+
+  /* Both dates are optional. A typo in one ("2027", or a reaction before the
+     first use) used to be filed as it stood, in a record kept for years. */
   var FIELDS = [
+    {
+      input: "safety-first-use",
+      error: "safety-first-use-error",
+      message: "That date hasn't happened yet. Check it, or leave it blank.",
+      valid: function (value) {
+        return !value || value <= today();
+      }
+    },
+    {
+      input: "safety-reaction-date",
+      error: "safety-reaction-date-error",
+      message:
+        "That date is in the future or before the first use. Check both, or leave them blank.",
+      valid: function (value) {
+        var first = (document.getElementById("safety-first-use") || {}).value || "";
+        return !value || (value <= today() && (!first || first > today() || value >= first));
+      }
+    },
     {
       input: "safety-description",
       error: "safety-description-error",

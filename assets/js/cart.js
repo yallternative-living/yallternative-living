@@ -956,201 +956,13 @@
     }
   }
 
-  /* ---------------- Dispatch Status calculation (Landrum, SC 2 PM ET cutoff) ---------------- */
-
-  function getPostalHolidays(year) {
-    var holidays = {};
-    function add(y, m, d) {
-      var mm = m < 10 ? "0" + m : "" + m;
-      var dd = d < 10 ? "0" + d : "" + d;
-      holidays[y + "-" + mm + "-" + dd] = true;
-    }
-    function addObserved(y, m, d) {
-      var dt = new Date(Date.UTC(y, m - 1, d));
-      var day = dt.getUTCDay();
-      if (day === 0) {
-        var next = new Date(Date.UTC(y, m - 1, d + 1));
-        add(next.getUTCFullYear(), next.getUTCMonth() + 1, next.getUTCDate());
-      } else if (day === 6) {
-        var prev = new Date(Date.UTC(y, m - 1, d - 1));
-        add(prev.getUTCFullYear(), prev.getUTCMonth() + 1, prev.getUTCDate());
-      } else {
-        add(y, m, d);
-      }
-    }
-    function getNthWeekdayOfMonth(y, m, weekday, n) {
-      var count = 0;
-      for (var d = 1; d <= 31; d++) {
-        var dt = new Date(Date.UTC(y, m - 1, d));
-        if (dt.getUTCMonth() !== m - 1) break;
-        if (dt.getUTCDay() === weekday) {
-          count++;
-          if (count === n) return d;
-        }
-      }
-      return 1;
-    }
-    function getLastWeekdayOfMonth(y, m, weekday) {
-      var last = 1;
-      for (var d = 1; d <= 31; d++) {
-        var dt = new Date(Date.UTC(y, m - 1, d));
-        if (dt.getUTCMonth() !== m - 1) break;
-        if (dt.getUTCDay() === weekday) last = d;
-      }
-      return last;
-    }
-
-    addObserved(year, 1, 1);
-    add(year, 1, getNthWeekdayOfMonth(year, 1, 1, 3));
-    add(year, 2, getNthWeekdayOfMonth(year, 2, 1, 3));
-    add(year, 5, getLastWeekdayOfMonth(year, 5, 1));
-    addObserved(year, 6, 19);
-    addObserved(year, 7, 4);
-    add(year, 9, getNthWeekdayOfMonth(year, 9, 1, 1));
-    add(year, 10, getNthWeekdayOfMonth(year, 10, 1, 2));
-    addObserved(year, 11, 11);
-    add(year, 11, getNthWeekdayOfMonth(year, 11, 4, 4));
-    addObserved(year, 12, 25);
-
-    return holidays;
-  }
-
-  function isPostalHoliday(year, month, day) {
-    var holidays = getPostalHolidays(year);
-    var mm = month < 10 ? "0" + month : "" + month;
-    var dd = day < 10 ? "0" + day : "" + day;
-    return !!holidays[year + "-" + mm + "-" + dd];
-  }
-
-  function isDispatchBusinessDay(year, month, day, weekday) {
-    if (weekday === 0 || weekday === 6) return false;
-    return !isPostalHoliday(year, month, day);
-  }
-
-  function getNyDateTime(dateObj) {
-    var d = dateObj instanceof Date ? dateObj : new Date(dateObj || Date.now());
-    if (typeof Intl !== "undefined" && Intl.DateTimeFormat) {
-      try {
-        var formatter = new Intl.DateTimeFormat("en-US", {
-          timeZone: "America/New_York",
-          year: "numeric",
-          month: "numeric",
-          day: "numeric",
-          weekday: "short",
-          hour: "numeric",
-          minute: "numeric",
-          second: "numeric",
-          hour12: false
-        });
-        var parts = formatter.formatToParts(d);
-        var p = {};
-        for (var i = 0; i < parts.length; i++) {
-          p[parts[i].type] = parts[i].value;
-        }
-        var hour = parseInt(p.hour, 10);
-        if (hour === 24) hour = 0;
-        var weekdayMap = { Sun: 0, Mon: 1, Tue: 2, Wed: 3, Thu: 4, Fri: 5, Sat: 6 };
-        var weekday = weekdayMap[p.weekday] !== undefined ? weekdayMap[p.weekday] : d.getDay();
-        return {
-          year: parseInt(p.year, 10),
-          month: parseInt(p.month, 10),
-          day: parseInt(p.day, 10),
-          weekday: weekday,
-          hour: hour,
-          minute: parseInt(p.minute, 10),
-          second: parseInt(p.second, 10)
-        };
-      } catch {
-        /* fallback below */
-      }
-    }
-    var utc = d.getTime() + d.getTimezoneOffset() * 60000;
-    var etDate = new Date(utc - 3600000 * 4);
-    return {
-      year: etDate.getFullYear(),
-      month: etDate.getMonth() + 1,
-      day: etDate.getDate(),
-      weekday: etDate.getDay(),
-      hour: etDate.getHours(),
-      minute: etDate.getMinutes(),
-      second: etDate.getSeconds()
-    };
-  }
-
-  /* The same-day cutoff is editable in /admin (content.json site.dispatch:
-     cutoffHour / cutoffMinute, Eastern). 2:00 PM when unset or nonsense. */
-  function dispatchCutoff() {
-    var content =
-      root.YL_CONTENT ||
-      (typeof globalThis !== "undefined" &&
-        (globalThis.YL_CONTENT || (globalThis.window && globalThis.window.YL_CONTENT))) ||
-      null;
-    var site = (content && content.site) || {};
-    var d = site.dispatch || {};
-    var h = Number(d.cutoffHour);
-    var m = Number(d.cutoffMinute);
-    if (!isFinite(h) || h < 0 || h > 23) h = 14;
-    if (!isFinite(m) || m < 0 || m > 59) m = 0;
-    var hh = h % 12 === 0 ? 12 : h % 12;
-    var label =
-      hh + (m ? ":" + (m < 10 ? "0" : "") + m : "") + " " + (h >= 12 ? "PM" : "AM") + " ET";
-    return { hour: h, minute: m, label: label };
-  }
-
-  function calculateDispatchStatus(now) {
-    var ny = getNyDateTime(now);
-    var isTodayBusiness = isDispatchBusinessDay(ny.year, ny.month, ny.day, ny.weekday);
-    var cutoff = dispatchCutoff();
-    var cutoffHour = cutoff.hour;
-    var cutoffMinutes = cutoff.hour * 60 + cutoff.minute;
-    var nowMinutes = ny.hour * 60 + ny.minute;
-
-    if (isTodayBusiness && nowMinutes < cutoffMinutes) {
-      var remaining = cutoffMinutes - nowMinutes - 1;
-      var hoursRemaining = Math.floor(remaining / 60);
-      var minutesRemaining = remaining % 60;
-      var secondsRemaining = 59 - ny.second;
-      var timeStr =
-        hoursRemaining > 0
-          ? hoursRemaining + "h " + (minutesRemaining < 10 ? "0" : "") + minutesRemaining + "m"
-          : minutesRemaining + "m";
-      return {
-        shipsToday: true,
-        cutoffHour: cutoffHour,
-        hoursRemaining: hoursRemaining,
-        minutesRemaining: minutesRemaining,
-        secondsRemaining: secondsRemaining,
-        nextDispatchDayLabel: "Today",
-        message: "Order in next " + timeStr + " to ship today from Landrum, SC!"
-      };
-    }
-
-    var curDate = new Date(Date.UTC(ny.year, ny.month - 1, ny.day + 1));
-    var daysAhead = 1;
-    while (daysAhead < 14) {
-      var y = curDate.getUTCFullYear();
-      var m = curDate.getUTCMonth() + 1;
-      var d = curDate.getUTCDate();
-      var wd = curDate.getUTCDay();
-      if (isDispatchBusinessDay(y, m, d, wd)) {
-        break;
-      }
-      curDate.setUTCDate(curDate.getUTCDate() + 1);
-      daysAhead++;
-    }
-
-    var dayNames = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
-    var nextDayLabel = daysAhead === 1 ? "Tomorrow" : dayNames[curDate.getUTCDay()];
-    return {
-      shipsToday: false,
-      cutoffHour: cutoffHour,
-      hoursRemaining: 0,
-      minutesRemaining: 0,
-      secondsRemaining: 0,
-      nextDispatchDayLabel: nextDayLabel,
-      message: "Ships " + nextDayLabel + " from Landrum, SC · Order by " + cutoff.label
-    };
-  }
+  /* assets/js/dispatch.js, shared with the product cards. */
+  var dispatch =
+    root.YL_DISPATCH ||
+    (typeof module !== "undefined" && module.exports && typeof require === "function"
+      ? require("./dispatch.js")
+      : {});
+  var calculateDispatchStatus = dispatch.status;
 
   /* Gift cards are issued as YALL-XXXX-XXXX-XXXX: twelve characters over an
      A-Z2-9 alphabet with the ambiguous letters removed. Shoppers type them in
@@ -1202,7 +1014,8 @@
                clears with silence. */
             if (res.status === 429) throw new Error(GIFT_CARD_THROTTLED);
             /* Only a 4xx is the service's verdict on the code. */
-            if (res.status >= 500) throw new Error(GIFT_CARD_UNAVAILABLE);
+            if (res.status >= 500)
+              throw new Error(tr("cart.giftCardDown", null, GIFT_CARD_UNAVAILABLE));
             throw new Error((data && data.error) || "Gift card code not found or exhausted.");
           });
         }
@@ -1210,7 +1023,7 @@
           /* A 2xx that is not the balance JSON is a proxy or error page
              standing in for the service, not an answer about the card. */
           if (!data || typeof data !== "object") {
-            throw new Error(GIFT_CARD_UNAVAILABLE);
+            throw new Error(tr("cart.giftCardDown", null, GIFT_CARD_UNAVAILABLE));
           }
           /* Display the canonical form even if the endpoint echoes a bare one. */
           data.code = normalizeGiftCardCode(data.code) || clean;
@@ -1219,7 +1032,7 @@
       },
       function () {
         /* fetch itself rejected: offline, DNS, a dropped connection. */
-        throw new Error(GIFT_CARD_UNAVAILABLE);
+        throw new Error(tr("cart.giftCardDown", null, GIFT_CARD_UNAVAILABLE));
       }
     );
   }
@@ -1266,12 +1079,14 @@
            round trip -- parseSharedCartParam decodes and then re-validates
            every pair against the catalog. */
         var bundleChoices = normalizeBundleVariants(it.bundleVariants);
-        if (bundleChoices) {
+        // A box names everything in it, picked scent or not.
+        if (bundleChoices || it.boxProductIds) {
           parts.push(
             "~" +
-              Object.keys(bundleChoices)
+              (it.boxProductIds || Object.keys(bundleChoices))
                 .map(function (pid) {
-                  return encodeURIComponent(pid) + "=" + encodeURIComponent(bundleChoices[pid]);
+                  var label = (bundleChoices && bundleChoices[pid]) || "";
+                  return encodeURIComponent(pid) + "=" + encodeURIComponent(label);
                 })
                 .join("|")
           );
@@ -1300,7 +1115,8 @@
       bundleVariantMembersFor: bundleVariantMembersFor,
       bundleLinePrice: bundleLinePrice,
       clampQty: clampQty,
-      isUnavailableProduct: isUnavailableProduct
+      isUnavailableProduct: isUnavailableProduct,
+      resolveBoxChoices: resolveBoxChoices
     })(cartStr, catalog || getCatalog() || {});
   }
 
@@ -1445,7 +1261,7 @@
 
     if (isPickup) {
       return {
-        message: "Local Market Pick-up Selected ($0 Shipping)",
+        message: tr("cart.pickupSelected", null, "Local Market Pick-up Selected ($0 Shipping)"),
         progressPercent: 100,
         nextMilestone: null,
         remaining: 0,
@@ -1829,8 +1645,8 @@
       getActiveRuleForItem: getActiveRuleForItem,
       DEFAULT_VOLUME_PRICING: DEFAULT_VOLUME_PRICING,
       calculateDispatchStatus: calculateDispatchStatus,
-      getPostalHolidays: getPostalHolidays,
-      isDispatchBusinessDay: isDispatchBusinessDay
+      getPostalHolidays: dispatch.getPostalHolidays,
+      isDispatchBusinessDay: dispatch.isBusinessDay
     };
   }
 
@@ -1978,6 +1794,8 @@
     var today = todayInEasternCart();
     return list.filter(function (evt) {
       if (!evt) return false;
+      // Over once its own hours say so, not at midnight (main.js reads them).
+      if (typeof root.YL_EVENT_OVER === "function" && root.YL_EVENT_OVER(evt)) return false;
       var lastDay = String(evt.endDate || evt.date || "").slice(0, 10);
       if (!/^\d{4}-\d{2}-\d{2}$/.test(lastDay)) return true;
       return lastDay >= today;
@@ -2299,12 +2117,63 @@
     return { items: kept, dropped: dropped };
   }
 
+  /* Re-checks lines against today's catalog and says, by name, what that took
+     out or lowered. A shopper used to find a line gone, or 20 turned into 8,
+     with nothing on screen saying so (live audit 2026-12-11). */
+  function recheckLines(raw) {
+    var list = Array.isArray(raw) ? raw : [];
+    var asked = list.map(function (it) {
+      return it ? Number(it.qty) : 0;
+    });
+    var out = sanitizeStoredItems(list);
+    var gone = [];
+    var fewer = [];
+    list.forEach(function (it, i) {
+      if (!it || !it.name) return;
+      var what = it.name + (it.variantLabel ? " (" + it.variantLabel + ")" : "");
+      if (out.items.indexOf(it) === -1) gone.push(what);
+      else if (it.qty < asked[i]) fewer.push(it.qty + " × " + what);
+    });
+    out.notice = [
+      gone.length &&
+        tr(
+          "tpl.cartGone",
+          { items: gone.join(", ") },
+          "No longer available, so it left your cart: " + gone.join(", ") + "."
+        ),
+      fewer.length &&
+        tr(
+          "tpl.cartFewer",
+          { items: fewer.join(", ") },
+          "That's all there is, so your cart now has: " + fewer.join(", ") + "."
+        )
+    ]
+      .filter(Boolean)
+      .join(" ");
+    return out;
+  }
+
+  /* main.js calls this when a live count moved. */
+  function refreshStock() {
+    if (checkoutInFlight) return;
+    var out = recheckLines(state.items);
+    state.items = out.items;
+    if (out.notice) {
+      save();
+      state.storageNotice = out.notice;
+      announce(out.notice);
+    }
+    if (drawerIsOpen) render();
+  }
+
   function load() {
     var dropped = 0;
+    state.loadNotice = "";
     try {
-      var cleaned = sanitizeStoredItems(parseStoredCart(localStorage.getItem(STORAGE_KEY)));
+      var cleaned = recheckLines(parseStoredCart(localStorage.getItem(STORAGE_KEY)));
       state.items = cleaned.items;
       dropped = cleaned.dropped;
+      state.loadNotice = cleaned.notice;
     } catch {
       state.items = [];
     }
@@ -2354,12 +2223,7 @@
       }
     }
 
-    if (dropped > 0) {
-      state.loadNotice = "Removed " + dropped + " unavailable item(s) from your cart";
-      save();
-    } else {
-      state.loadNotice = "";
-    }
+    if (dropped > 0 || state.loadNotice) save();
   }
 
   function isQuotaError(err) {
@@ -3022,6 +2886,7 @@
   function openDrawer(opener) {
     ensureDrawer();
     render();
+    if (state.items.length && typeof root.YL_REFRESH_STOCK === "function") root.YL_REFRESH_STOCK();
     /* A modal <dialog> makes everything outside it inert, a popover shown
        over it included. Opened there the drawer looked ready and was dead:
        on a phone, where search is a full-screen sheet, a tap on Checkout
@@ -3149,7 +3014,27 @@
     };
   }
 
+  /* A re-render rebuilds the drawer's markup. One that lands while a shopper
+     is typing (a promo re-check, the share notice timing out, a live count)
+     must leave the field, its text and the caret where they were: the rest
+     of a gift note went nowhere (live audit 2026-12-11). */
   function render() {
+    var el = typeof document !== "undefined" ? document.activeElement : null;
+    var typing =
+      el && el.id && footEl && footEl.contains(el) && /^(text|textarea|email)$/.test(el.type);
+    var value = typing && el.value;
+    var from = typing && el.selectionStart;
+    var to = typing && el.selectionEnd;
+    renderDrawer();
+    if (!typing) return;
+    var again = document.getElementById(el.id);
+    if (!again || again === el) return;
+    again.value = value;
+    focusQuietly(again);
+    if (from !== null && again.setSelectionRange) again.setSelectionRange(from, to);
+  }
+
+  function renderDrawer() {
     ensureDrawer();
     if (seasonalNoticeEl) {
       var seasonalCfg =
@@ -3184,7 +3069,7 @@
       var dispatchHasPhysical = state.items.some(function (it) {
         return !shipsNothing(it);
       });
-      if (dispatchEnabled && dispatchHasPhysical) {
+      if (dispatchEnabled && dispatchHasPhysical && calculateDispatchStatus) {
         var status = calculateDispatchStatus();
         dispatchEl.innerHTML =
           '<div class="yl-cart-dispatch-badge">' +
@@ -3220,6 +3105,9 @@
         : '<a class="btn btn-outline btn-sm yl-cart-empty-cta" href="/shop.html">Keep browsing</a>';
       itemsEl.innerHTML =
         '<div class="yl-cart-empty-state">' +
+        (state.storageNotice
+          ? '<p class="yl-cart-storage-notice">' + escapeHtml(state.storageNotice) + "</p>"
+          : "") +
         '<p class="yl-cart-empty">Your cart is empty.</p>' +
         emptyCta +
         "</div>";
@@ -3283,10 +3171,13 @@
           var rawLabel =
             activeRule.label ||
             activeRule.minQuantity + "+ for " + money(activeRule.unitPrice) + " applied";
-          badgeLabel = rawLabel.replace(/\s*(each|ea)$/i, "") + " applied";
-          if (rawLabel.indexOf("applied") !== -1) {
-            badgeLabel = rawLabel;
-          }
+          badgeLabel = tr(
+            "tpl.cartTier",
+            { min: activeRule.minQuantity, price: money(activeRule.unitPrice) },
+            rawLabel.indexOf("applied") !== -1
+              ? rawLabel
+              : rawLabel.replace(/\s*(each|ea)$/i, "") + " applied"
+          );
         }
 
         /* --hide is a border/divider token; as text colour it rendered these
@@ -3387,7 +3278,9 @@
               "</span></div>"
             : '<span class="yl-cart-line-total">' + money(line) + "</span>") +
           (it.qty > 1 || isDiscounted
-            ? '<span class="yl-cart-unit-price">' + money(uPrice) + " ea</span>"
+            ? '<span class="yl-cart-unit-price">' +
+              tr("tpl.cartEach", { price: money(uPrice) }, money(uPrice) + " ea") +
+              "</span>"
             : "") +
           "</div>" +
           "</div>" +
@@ -3757,8 +3650,16 @@
           "</span>" +
           '    <span class="yl-cart-giftcard-applied-bal">' +
           (buyingGC
-            ? "Paused — gift cards cannot be used to buy another gift card."
-            : money(state.appliedGiftCard.balance) + " available") +
+            ? tr(
+                "cart.giftCardPaused",
+                null,
+                "Paused — gift cards cannot be used to buy another gift card."
+              )
+            : tr(
+                "tpl.cartCardLeft",
+                { amount: money(state.appliedGiftCard.balance) },
+                money(state.appliedGiftCard.balance) + " available"
+              )) +
           "</span>" +
           "  </div>" +
           '  <button type="button" class="yl-cart-giftcard-remove" aria-label="Remove gift card">Remove</button>' +
@@ -3812,7 +3713,9 @@
       (shippingCost > 0 ? money(shippingCost) : escapeHtml(tr("cart.shippingFree", null, "Free"))) +
       "</strong></div>" +
       (gcDiscount > 0
-        ? '<div class="yl-cart-discount-line"><span>Gift Card Discount (' +
+        ? '<div class="yl-cart-discount-line"><span>' +
+          tr("cart.giftCardDiscount", null, "Gift Card Discount") +
+          " (" +
           escapeHtml(state.appliedGiftCard.code) +
           ")</span><strong>-" +
           money(gcDiscount) +
@@ -4088,10 +3991,9 @@
         restoreFooterFocus("#yl-cart-pickup-checkbox");
         announce(
           state.isPickup
-            ? "Local market pick-up selected. Shipping is free" +
-                (state.pickupMarket ? ": " + state.pickupMarket : "") +
-                "."
-            : "Local market pick-up deselected. Shipping applies."
+            ? tr("cart.pickupOn", null, "Local market pick-up selected. Shipping is free.") +
+                (state.pickupMarket ? " " + state.pickupMarket : "")
+            : tr("cart.pickupOff", null, "Local market pick-up deselected. Shipping applies.")
         );
       });
     }
@@ -4442,19 +4344,13 @@
       item.giftMessage = d.itemCustom4Value || "";
       item.maxQty = 1; // 1 card per line item ensures recipient isolation
     }
-    item.requestedQty = item.qty;
     applyOptionStock(item);
-    var unitsBefore = unitsOf(state.items, item);
+    var before = lineQty(item);
     state.items = addToList(state.items, item);
-    var stored = state.items;
-    stored.forEach(function (it) {
-      delete it.requestedQty;
-    });
     save();
     render();
     openDrawer();
-    if (!noteStockCap(item, unitsBefore)) announceAdded(item.name);
-    delete item.requestedQty;
+    if (!noteStockCap(item, startQty, before)) announceAdded(item.name);
   }
 
   /* True when "+" can add nothing: the product's stock, counted across all
@@ -4587,13 +4483,19 @@
     var exists = state.items.some(function (it) {
       return lineKey(it) === entryKey;
     });
+    /* Another size added since may hold the units this line had. */
+    var asked = entry.item.qty;
+    var before = lineQty(entry.item);
+    var room = roomFor(state.items, entry.item, entry.item.maxQty);
     if (exists) {
       state.items = addToList(state.items, entry.item);
-    } else {
+    } else if (room !== 0) {
+      entry.item.qty = clampQty(asked, room);
       state.items.splice(Math.min(entry.index, state.items.length), 0, entry.item);
     }
     save();
     render();
+    if (noteStockCap(entry.item, asked, before)) return;
     /* Undo has gone with its notice; focus lands on the line it restored. */
     restoreLineFocus(entryKey, "remove");
     revealInDrawer(lineElement(entryKey));
@@ -4937,6 +4839,10 @@
         var msg = removedNotice || (err && err.shopperMessage) || networkCheckoutError(err);
         announce(tr("tpl.checkoutErrorAnnounce", { message: msg }, "Checkout error: " + msg));
         showCheckoutError(msg);
+        /* Checkout was disabled while it waited, which drops keyboard focus. */
+        if (drawerIsOpen && document.activeElement === document.body) {
+          restoreFooterFocus(".yl-cart-checkout");
+        }
         /* Checkout Failed closes the funnel's worst blind spot: Checkout Start
            fires, Purchase never does, and until now nothing said whether the
            shopper changed their mind or the Worker turned them away. The reason
@@ -5071,6 +4977,10 @@
 
   function clear() {
     state.items = [];
+    /* Pick-up belonged to that order: left on, it quietly sent the next one
+       to a market the shopper never chose (live audit 2026-12-11). */
+    state.isPickup = false;
+    state.pickupMarket = "";
     state.isGiftOrder = false;
     state.giftMessage = "";
     /* An emptied cart used to keep its applied gift card, so the next order
@@ -5120,29 +5030,58 @@
   /* Says so when an add was cut short by the shelf (see roomFor): without
      it the drawer opens on an unchanged quantity and a screen reader hears
      "added to cart". Returns true when it spoke. */
-  function noteStockCap(item, unitsBefore) {
-    if (!sharesStockAcrossLines(item)) return false;
-    /* A size whose own count is 0 took nothing (applyOptionStock/roomFor);
-       say so rather than announcing an add that did not happen. */
-    if (item.stockKey && item.maxQty === 0) {
-      var gone = (item.name || "This") + (item.variantLabel ? " (" + item.variantLabel + ")" : "");
-      var soldText = gone + " is sold out, so it couldn't go in your cart.";
-      state.storageNotice = soldText;
-      render();
-      announce(soldText);
-      return true;
-    }
-    if (!(item.maxQty > 0)) return false;
-    var asked = item.requestedQty || 1;
-    if (unitsOf(state.items, item) - unitsBefore >= asked) return false;
-    if (unitsOf(state.items, item) < item.maxQty) return false;
-    var what = item.name || "this";
-    if (item.stockKey && item.variantLabel) what += " (" + item.variantLabel + ")";
-    var text = "Only " + item.maxQty + " of " + what + " left, and they're in your cart.";
+  function noteStockCap(line, asked, before) {
+    var text = stockCapText(line, asked, before);
+    if (text) showNotice(text);
+    return !!text;
+  }
+
+  /* On screen and to a screen reader, until the cart next changes. */
+  function showNotice(text) {
     state.storageNotice = text;
     render();
     announce(text);
-    return true;
+  }
+
+  /* How many of exactly this line the cart holds. */
+  function lineQty(line) {
+    var key = lineKey(line);
+    var found = state.items.filter(function (it) {
+      return lineKey(it) === key;
+    })[0];
+    return found ? found.qty : 0;
+  }
+
+  /* Why `line` went up by less than `asked` from `before`, or "" if it did
+     not. Stock can be held by the line itself, by the product's other sizes,
+     or inside a gift set or box. */
+  function stockCapText(line, asked, before) {
+    if (line.id === GIFT_CARD_ID) return "";
+    var now = lineQty(line);
+    if (now - before >= asked) return "";
+    var room = roomFor(state.items, line, line.maxQty);
+    if (room === null || now < room) return "";
+    var what = line.name || "this";
+    if (line.stockKey && line.variantLabel) what += " (" + line.variantLabel + ")";
+    if (line.stockKey && line.maxQty === 0) {
+      return tr(
+        "tpl.cartSoldOut",
+        { item: what },
+        what + " is sold out, so it couldn't go in your cart."
+      );
+    }
+    if (line.maxQty > 0 && unitsOf(state.items, line) >= line.maxQty) {
+      return tr(
+        "tpl.cartAllInCart",
+        { count: line.maxQty, item: what },
+        "Only " + line.maxQty + " of " + what + " left, and they're in your cart."
+      );
+    }
+    return tr(
+      "tpl.cartNoRoom",
+      { item: what },
+      "There isn't enough left to add more of " + what + " to this cart."
+    );
   }
 
   /* Units in the cart drawing on the same shelf as `item`: the product's, or
@@ -5237,28 +5176,21 @@
     if (addBundleChoices) line.bundleVariants = addBundleChoices;
     var askedQty = line.qty;
     applyOptionStock(line);
-    var unitsBefore = unitsOf(state.items, line);
+    var before = lineQty(line);
     state.items = addToList(state.items, line);
     save();
     render();
     openDrawer();
-    var capCheck = {
-      id: line.id,
-      name: line.name,
-      maxQty: line.maxQty,
-      requestedQty: askedQty,
-      stockKey: line.stockKey,
-      variantLabel: line.variantLabel
-    };
-    if (!noteStockCap(capCheck, unitsBefore)) announceAdded(item.name);
+    if (!noteStockCap(line, askedQty, before)) announceAdded(item.name);
   }
 
   function addItems(itemsArray) {
     if (!Array.isArray(itemsArray) || !itemsArray.length) return;
     ensureDrawer();
+    var capped = [];
     itemsArray.forEach(function (item) {
       if (!item || !item.id) return;
-      state.items = addToList(state.items, {
+      var line = {
         id: item.id,
         name: item.name || item.id,
         price: Number(item.price) || 0,
@@ -5269,12 +5201,18 @@
         variantDelta: Number(item.variantDelta) || 0,
         maxQty: item.maxQty || null,
         qty: Number(item.qty) > 0 ? Number(item.qty) : 1
-      });
+      };
+      var asked = line.qty;
+      var before = lineQty(line);
+      state.items = addToList(state.items, line);
+      var short = stockCapText(line, asked, before);
+      if (short) capped.push(short);
     });
     save();
     render();
     openDrawer();
-    announce(itemsArray.length + " items added to cart");
+    if (capped.length) showNotice(capped.join(" "));
+    else announce(itemsArray.length + " items added to cart");
   }
 
   /* ---------------- Promo codes (drawer) ---------------- */
@@ -5764,7 +5702,20 @@
        never leaves the browser: ?cart= is not on ANALYTICS_ALLOWED_PARAMS, so
        the URL scrubber in main.js drops it from the page view too. */
     track("Shared Cart Opened", { itemCount: parsedItems.length });
-    if (!parsedItems.length) return false;
+    var lost = parsedItems.lost
+      ? tr(
+          "tpl.cartShareLost",
+          { count: parsedItems.lost },
+          "Items in this link we couldn't add (sold out, or a gift card): " + parsedItems.lost + "."
+        )
+      : "";
+    if (!parsedItems.length) {
+      if (lost) {
+        openDrawer();
+        showNotice(lost);
+      }
+      return false;
+    }
 
     parsedItems.forEach(function (item) {
       state.items = addToList(state.items, item);
@@ -5785,12 +5736,14 @@
       }
     }
     openDrawer();
+    if (lost) showNotice(lost);
     announce(
       "Shared cart loaded with " +
         parsedItems.length +
         " item" +
         (parsedItems.length === 1 ? "" : "s") +
-        "!"
+        "! " +
+        lost
     );
     return true;
   }
@@ -6058,10 +6011,12 @@
     // Where compositeMembers() looks, so the box draws on the chosen size's
     // shelf, and where toCheckoutPayload() sends it from.
     if (boxChoices.choices) boxLine.bundleVariants = boxChoices.choices;
+    var before = lineQty(boxLine);
     state.items = addToList(state.items, boxLine);
     save();
     render();
     openDrawer();
+    if (noteStockCap(boxLine, 1, before)) return false;
     announce("Custom box added to cart.");
     return true;
   }
@@ -6088,6 +6043,7 @@
     addItem: addItem,
     addItems: addItems,
     addCustomBox: addCustomBox,
+    refreshStock: refreshStock,
     buyNow: buyNow,
     buildBuyNowPayload: buildBuyNowPayload,
     openEmbeddedCheckout: openEmbeddedCheckout,

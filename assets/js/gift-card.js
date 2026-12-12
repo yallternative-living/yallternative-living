@@ -142,6 +142,11 @@
             // Rate-limited, not rejected. "Not found" here would send the
             // shopper hunting for a card that is sitting in their hand.
             balanceResult.innerHTML = errorBox("Too many attempts, try again in a minute.");
+          } else if (!data || out.status >= 500) {
+            // Our failure, not a missing card.
+            balanceResult.innerHTML = errorBox(
+              "We couldn't check the balance just now. Your card is fine; please try again in a moment."
+            );
           } else if (data && data.valid && data.balance > 0) {
             // Server-supplied text, interpolated into innerHTML: escape it.
             // Server-supplied text, interpolated into innerHTML: escape it.
@@ -452,17 +457,43 @@
      * @param {number} clamped Value clamped to allowed limits ($10 to $500).
      * @return {void}
      */
+    function say(key, vars, english) {
+      var out = typeof window.YL_T === "function" ? window.YL_T(key, vars || {}) : "";
+      return out && out !== key ? out : english;
+    }
     function noteAmount(raw, clamped) {
       if (!amountNote) return;
       var typed = Number(raw);
       if (raw === "" || isNaN(typed))
-        amountNote.textContent = "Any whole-dollar amount from $10 to $500.";
-      else if (typed < 10) amountNote.textContent = "The minimum is $10, so we've set it to $10.";
+        amountNote.textContent = say(
+          "gift.wholeDollar",
+          null,
+          "Any whole-dollar amount from $10 to $500."
+        );
+      else if (typed < 10)
+        amountNote.textContent = say(
+          "gift.amountMin",
+          null,
+          "The minimum is $10, so we've set it to $10."
+        );
       else if (typed > 500)
-        amountNote.textContent = "The maximum is $500, so we've set it to $500.";
+        amountNote.textContent = say(
+          "gift.amountMax",
+          null,
+          "The maximum is $500, so we've set it to $500."
+        );
       else if (typed !== clamped)
-        amountNote.textContent = "Whole dollars only: rounded to $" + clamped + ".";
-      else amountNote.textContent = "Any whole-dollar amount from $10 to $500.";
+        amountNote.textContent = say(
+          "tpl.gcRounded",
+          { amount: "$" + clamped },
+          "Whole dollars only: rounded to $" + clamped + "."
+        );
+      else
+        amountNote.textContent = say(
+          "gift.wholeDollar",
+          null,
+          "Any whole-dollar amount from $10 to $500."
+        );
     }
     customGiftAmount.addEventListener("input", function () {
       var val = parseInt(customGiftAmount.value, 10);

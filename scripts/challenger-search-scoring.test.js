@@ -862,10 +862,24 @@ function loadShopGridSearchEngine() {
     "catLabel",
     "concernLabel",
     "medicalQueryRoute",
+    /* Shared with the search modal, so declared outside the slice too. */
+    "normalizeSearchDiacritics",
+    "damerauLevenshtein",
+    "SPANISH_SEARCH_ALIASES",
     snippet +
       "\nreturn { expandQuery: expandQuery, matchesQuery: matchesQuery, SYNONYM_GROUPS: SYNONYM_GROUPS, CATEGORY_TERMS: CATEGORY_TERMS };"
   );
-  return { engine: factory(catLabel, concernLabel, mainJs.medicalQueryRoute), productData };
+  return {
+    engine: factory(
+      catLabel,
+      concernLabel,
+      mainJs.medicalQueryRoute,
+      mainJs.normalizeSearchDiacritics,
+      mainJs.damerauLevenshtein,
+      mainJs.SPANISH_SEARCH_ALIASES
+    ),
+    productData
+  };
 }
 
 const fs = require("fs");

@@ -27,6 +27,7 @@
     var bundlePriceFor = shared.bundlePriceFor;
     var getLoyaltyConfig = shared.getLoyaltyConfig;
     var quizParamName = shared.quizParamName;
+    var onStockChange = shared.onStockChange;
 
     function initCustomBox() {
       var section = document.getElementById("custom-box-section");
@@ -72,13 +73,16 @@
           p.variants.options.length
         );
       }
-      var eligible = (data.products || []).filter(function (p) {
-        if (p.comingSoon || p.inStock === false || p.stock === 0) return false;
-        if (p.id === "yallternative-gift-card") return false;
-        // Nothing left on sale at the box price: it cannot go in a box.
-        if (hasVariants(p) && !boxOpenOptions(p).length) return false;
-        return !eligibleCats.length || eligibleCats.indexOf(p.category) !== -1;
-      });
+      function eligibleNow() {
+        return (data.products || []).filter(function (p) {
+          if (p.comingSoon || p.inStock === false || p.stock === 0) return false;
+          if (p.id === "yallternative-gift-card") return false;
+          // Nothing left on sale at the box price: it cannot go in a box.
+          if (hasVariants(p) && !boxOpenOptions(p).length) return false;
+          return !eligibleCats.length || eligibleCats.indexOf(p.category) !== -1;
+        });
+      }
+      var eligible = eligibleNow();
       if (eligible.length < minItems) {
         section.hidden = true;
         return;
@@ -431,6 +435,26 @@
         chosen = [];
         choices = {};
         render();
+      });
+
+      /* The live count lands after the list is drawn. A product that has just
+         sold out used to stay tickable, and a box holding it vanished on its
+         way to the cart (live audit 2026-12-11). */
+      onStockChange(function () {
+        eligible = eligibleNow();
+        section.hidden = eligible.length < minItems;
+        eligibleMap = new Map(
+          eligible.map(function (x) {
+            return [x.id, x];
+          })
+        );
+        chosen = chosen.filter(function (id) {
+          return eligibleMap.has(id);
+        });
+        var focused = card.contains(document.activeElement) ? document.activeElement.id : "";
+        render();
+        var again = focused && document.getElementById(focused);
+        if (again) again.focus({ preventScroll: true });
       });
 
       render();
@@ -925,7 +949,13 @@
         var bundles = (window.YL_PRODUCTS && window.YL_PRODUCTS.bundles) || [];
         var allItems = catalog.concat(
           bundles.map(function (b) {
-            return Object.assign({}, b, { isBundle: true });
+            /* A set is on sale while everything in it is (the Worker refuses
+               it otherwise), so it ranks like any sold-out product. */
+            var short = (b.productIds || []).some(function (id) {
+              var p = getProductMap().get(id);
+              return p && (p.comingSoon || p.stock === 0);
+            });
+            return Object.assign({}, b, { isBundle: true, stock: short ? 0 : undefined });
           })
         );
 
@@ -1046,9 +1076,10 @@
             }
           });
         }
+        var picks = selectedLabels.join(" / ");
         var rationale =
           selectedLabels.length > 0
-            ? "Picked for your answers: " + selectedLabels.join(" / ") + "."
+            ? "Picked for your answers: " + picks + "."
             : "Picked based on your answers.";
 
         var pMap = getProductMap();
@@ -1067,7 +1098,7 @@
            one. */
         var quizItemHref = function (item) {
           return rootAbsLink(
-            item.isBundle ? "shop.html#gift-sets" : "products/" + item.id + ".html"
+            item.isBundle ? "shop.html#set-" + item.id : "products/" + item.id + ".html"
           );
         };
 
@@ -1144,7 +1175,7 @@
               '">Choose Gift Card Amount</a>'
             : bundleVariantMembers.length
               ? '  <a class="btn btn-primary btn-block" href="' +
-                attrEsc(rootAbsLink("shop.html#gift-sets")) +
+                attrEsc(quizItemHref(match)) +
                 '" data-i18n-tpl="tpl.chooseOptionsAdd" data-i18n-vars="' +
                 i18nVarsAttr({ price: formatMoney(recPrice) }) +
                 '">Choose Options &amp; Add (' +
@@ -1243,7 +1274,7 @@
             '  <p class="quiz-rec-blurb">' +
             attrEsc(match.blurb || "") +
             "</p>" +
-            '  <p class="quiz-rec-rationale">' +
+            '  <p class="quiz-rec-rationale" data-i18n-tpl="tpl.quizPicked" data-i18n-vars="{}">' +
             attrEsc(rationale) +
             "</p>" +
             (needsChoice ? quizVariantPickerHTML(match) : "") +
@@ -1318,6 +1349,7 @@
     var bundleLinePrice = shared.bundleLinePrice;
     var clampQty = shared.clampQty;
     var isUnavailableProduct = shared.isUnavailableProduct;
+    var resolveBoxChoices = shared.resolveBoxChoices;
 
     /* Parse a compact shared cart query parameter string and validate against catalog. */
     function parseSharedCartParam(cartStr, catalog) {
@@ -1346,6 +1378,11 @@
         if (!id) return;
         var rawQty = parseInt(parts[1], 10);
         var variantLabel = parts.slice(2).join(":") || "";
+        if (id === "custom-box") {
+          var box = sharedBox(variantLabel, rawQty, cat);
+          if (box) items.push(box);
+          return;
+        }
         var product = pMap.get(id);
         if (!product) return;
 
@@ -1453,7 +1490,60 @@
           qty: qty
         });
       });
+      items.lost =
+        tokens.filter(function (t) {
+          return t.trim();
+        }).length - items.length;
       return items;
+    }
+
+    /* A build-your-own box: "~id=Scent|id=" in the order it was packed, held
+       to the rules the builder and the Worker keep. Null if it cannot be
+       rebuilt exactly. */
+    function sharedBox(field, rawQty, cat) {
+      var cfg = cat.shop && cat.shop.customBox;
+      if (!cfg || field.charAt(0) !== "~") return null;
+      var ids = [];
+      var picked = {};
+      try {
+        field
+          .slice(1)
+          .split("|")
+          .forEach(function (pair) {
+            var halves = pair.split("=").map(decodeURIComponent);
+            ids.push(halves[0]);
+            if (halves[1]) picked[halves[0]] = halves[1];
+          });
+      } catch {
+        return null;
+      }
+      if (new Set(ids).size !== ids.length) return null;
+      if (ids.length < (cfg.minItems || 3) || ids.length > (cfg.maxItems || 5)) return null;
+      var sum = 0;
+      var cats = cfg.eligibleCategories || [];
+      var members = ids.map(function (id) {
+        var p = cat.products.find(function (x) {
+          return x && x.id === id;
+        });
+        if (!p || id === GIFT_CARD_ID || isUnavailableProduct(p)) return null;
+        if (cats.length && cats.indexOf(p.category) === -1) return null;
+        sum += Number(p.price) || 0;
+        return p;
+      });
+      var choices = resolveBoxChoices(ids, picked, cat);
+      if (members.indexOf(null) !== -1 || choices.missing.length) return null;
+      var line = {
+        id: "custom-box",
+        name: "Build-Your-Own Box (" + ids.length + " items)",
+        price: Math.round(sum * (1 - (Number(cfg.discountPercent) || 0) / 100) * 100) / 100,
+        image: members[0].image || "",
+        variantLabel: "",
+        variantDelta: 0,
+        boxProductIds: ids,
+        qty: clampQty(isNaN(rawQty) ? 1 : rawQty, null)
+      };
+      if (choices.choices) line.bundleVariants = choices.choices;
+      return line;
     }
     return parseSharedCartParam;
   }

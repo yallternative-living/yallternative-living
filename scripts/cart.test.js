@@ -1409,8 +1409,8 @@ assert(
     );
     eq(
       liveRegion && liveRegion.textContent,
-      "Removed 5 unavailable item(s) from your cart",
-      "load() announces how many lines it dropped"
+      "No longer available, so it left your cart: Discontinued, Broken Price, No Id.",
+      "load() names the lines it dropped"
     );
 
     storage.set(

@@ -216,7 +216,7 @@
             $<span class="pdp-price-value">15</span>
           </span>
         </div>
-        <span class="stock-badge low-stock">Only 5 left in this batch</span>
+        <span class="stock-badge low-stock" data-i18n-tpl="tpl.onlyLeftBatch" data-i18n-vars="{&quot;count&quot;:5}">Only 5 left in this batch</span>
         <div class="pdp-actions">
           <div class="pdp-qty" role="group" aria-label="Quantity">
             <button type="button" class="pdp-qty-btn" data-qty-step="-1" aria-label="Decrease quantity">&minus;</button>
@@ -237,7 +237,7 @@
           <li><svg class="yl-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"/></svg><span>Handmade in small batches by one person in Landrum, SC</span></li>
         </ul>
         <p class="pdp-policy-link"><a href="../policies.html">Full shipping &amp; returns policy</a></p>
-        <p class="pdp-etsy-proof"><span class="stars" aria-hidden="true">★★★★★</span> <strong>4.9 out of 5</strong> &middot; <a href="https://www.etsy.com/shop/YallternativeLivinCO" target="_blank" rel="noopener noreferrer">our Etsy shop<span class="sr-only"> (opens in new tab)</span></a></p>
+        <p class="pdp-etsy-proof"><span class="stars" aria-hidden="true">★★★★★</span> <strong data-i18n-tpl="tpl.avgOutOf5" data-i18n-vars="{&quot;avg&quot;:&quot;4.9&quot;}">4.9 out of 5</strong> &middot; <a href="https://www.etsy.com/shop/YallternativeLivinCO" target="_blank" rel="noopener noreferrer">our Etsy shop<span class="sr-only"> (opens in new tab)</span></a></p>
       </div>
     </article>
     <section class="pdp-info" aria-label="Product details">
@@ -308,6 +308,17 @@
           </div>
         </details>
       </div>
+      <section class="pdp-safety" aria-labelledby="pdpSafetyHeading">
+        <h3 id="pdpSafetyHeading" class="pdp-safety-title">Safety &amp; sensitivities</h3>
+        <ul class="pdp-safety-list">
+          <li>For external use only. Keep away from eyes and broken skin, and keep out of reach of children.</li>
+          <li>New to it? Dab a little on your inner forearm and wait 24 hours before using it properly.</li>
+          <li>Contains essential oils. If you are pregnant, nursing, or using it on a child, check with your doctor first.</li>
+          <li>Made with plant butters and oils that can include tree-nut-derived ingredients (see the full ingredient list above). Skip it if you have a nut allergy.</li>
+          <li>Stop using it if irritation or a rash develops.</li>
+        </ul>
+        <p class="muted pdp-safety-foot"><small><a href="../safety.html">Had a reaction? Tell us and we will log it and make it right.</a> Handmade self-care, not medicine: nothing here is meant to diagnose, treat, cure or prevent any condition.</small></p>
+      </section>
       </div>
       <aside class="pdp-info-side" aria-label="Product facts at a glance">
       <dl class="pdp-facts">
@@ -647,6 +658,7 @@
   <script src="/assets/js/search-data.js?v=2.0" defer></script>
   <script src="/assets/js/image-manifest.js?v=2.0" defer></script>
   <script src="/assets/js/site-reviews-data.js?v=2.0" defer></script>
+  <script src="/assets/js/dispatch.js?v=2.0" defer></script>
   <script src="/assets/js/main.js?v=2.0" defer></script>
   <script src="/assets/js/cart.js" defer></script>
   <script src="/assets/js/telemetry.js?v=2.0" defer></script>
