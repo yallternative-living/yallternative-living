@@ -71,7 +71,20 @@ const NEVER_TOUCH = new Set(["sw.js"]);
    it is skipped, which is what makes a second run a no-op. Exported for the
    browser suite, which asserts the served bytes carry it. */
 const MARKER = "/*! minified by scripts/minify-assets.js */";
-module.exports = { MARKER };
+/* `module` is how the unit tests reach inside these files: each one ends in
+   `if (typeof module !== "undefined" && module.exports) module.exports = {...}`.
+   A browser has no `module`, so defining it as undefined changes nothing a
+   shopper's browser does and lets esbuild drop those blocks (2.3 KB gzip on
+   main.js and cart.js together, 2026-12-11). perf-budget-check.js measures
+   with these same options, so the gate weighs the bytes that ship. */
+const JS_OPTIONS = {
+  loader: "js",
+  minify: true,
+  target: JS_TARGET,
+  charset: "utf8",
+  define: { module: "undefined" }
+};
+module.exports = { MARKER, JS_OPTIONS };
 
 function listFiles(dir, ext) {
   const full = path.join(ROOT, dir);
@@ -98,9 +111,7 @@ async function minifyOne(rel) {
   const abs = path.join(ROOT, rel);
   const before = fs.readFileSync(abs);
   const isCss = rel.endsWith(".css");
-  const options = isCss
-    ? { loader: "css", minify: true }
-    : { loader: "js", minify: true, target: JS_TARGET, charset: "utf8" };
+  const options = isCss ? { loader: "css", minify: true } : JS_OPTIONS;
   /* Already minified by an earlier run (a Netlify retry, a second local pass
      over the same copy): leave the bytes exactly as they are. esbuild's output
      is NOT its own fixed point -- re-minifying main.js or cart.js flips between

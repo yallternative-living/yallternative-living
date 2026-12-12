@@ -120,6 +120,7 @@ export async function handleOrderSummary(request, env, origin) {
       amountDiscountCents: centsOrNull(totalDetails.amount_discount) || 0,
       giftCardAppliedCents:
         Number.isFinite(giftCardApplied) && giftCardApplied > 0 ? giftCardApplied : 0,
+      createdAt: Number.isFinite(session.created) ? session.created : null,
       currency: typeof session.currency === "string" ? session.currency.slice(0, 8) : "usd",
       fulfillment: deliveryKindOf(session)
     },

@@ -51,15 +51,37 @@
    * @return {string} Translated string or fallback text.
    */
   function tr(key, vars, fallbackEn) {
+    if (vars) templates[fallbackEn] = { key: key, vars: vars };
     var t = typeof window !== "undefined" ? window.YL_T : null;
-    if (typeof t !== "function") return fallbackEn;
+    /* English is written here, with its plurals; the dictionary's English
+       ("Your orders (1)") is only what a translation is made from. */
+    if (typeof t !== "function" || !inSpanish()) return fallbackEn;
     var out;
     try {
       out = t(key, vars || {});
     } catch (e) {
       return fallbackEn;
     }
-    return typeof out === "string" && out && out !== key ? out : fallbackEn;
+    if (typeof out !== "string" || !out || out === key) return fallbackEn;
+    /* Until the Spanish has loaded, t() answers with the dictionary's English. */
+    if (vars) templates[out] = { key: key, vars: vars };
+    return out;
+  }
+
+  /* English line -> the template that says it in another language. The page
+     is often drawn before the dictionary has loaded, and the translator can
+     only match whole phrases, so a line with a date or a total in it needs
+     its template on the element (see el()) to be translated later. */
+  var templates = {};
+
+  /** @return {boolean} Whether the shopper reads the site in Spanish. */
+  function inSpanish() {
+    try {
+      return localStorage.getItem("yl-lang") === "es";
+    } catch (e) {
+      void e;
+      return false;
+    }
   }
 
   /**
@@ -113,7 +135,11 @@
     var date = new Date(n * 1000);
     if (isNaN(date.getTime())) return "";
     try {
-      return date.toLocaleDateString(undefined, { year: "numeric", month: "long", day: "numeric" });
+      return date.toLocaleDateString(inSpanish() ? "es" : undefined, {
+        year: "numeric",
+        month: "long",
+        day: "numeric"
+      });
     } catch (e) {
       void e;
       return date.toISOString().slice(0, 10);
@@ -177,7 +203,21 @@
     var node = document.createElement(tag);
     if (className) node.className = className;
     if (text != null) node.textContent = text;
+    var tpl = templates[text];
+    if (tpl && typeof node.setAttribute === "function") {
+      node.setAttribute("data-i18n-tpl", tpl.key);
+      node.setAttribute("data-i18n-vars", JSON.stringify(tpl.vars));
+    }
     return node;
+  }
+
+  /** An aria-label, with the template that translates it when it has one. */
+  function label(node, text) {
+    node.setAttribute("aria-label", text);
+    var tpl = templates[text];
+    if (!tpl) return;
+    node.setAttribute("data-i18n-tpl-aria-label", tpl.key);
+    node.setAttribute("data-i18n-vars", JSON.stringify(tpl.vars));
   }
 
   /**
@@ -467,8 +507,8 @@
       tr("orders.printReceipt", null, "Print Receipt")
     );
     printBtn.type = "button";
-    printBtn.setAttribute(
-      "aria-label",
+    label(
+      printBtn,
       ref
         ? tr("orders.printReceiptAria", { ref: ref }, "Print Receipt for order " + ref)
         : when
@@ -498,8 +538,8 @@
       "href",
       ref ? "/contact.html?order=" + encodeURIComponent(ref) : "/contact.html"
     );
-    helpLink.setAttribute(
-      "aria-label",
+    label(
+      helpLink,
       ref
         ? tr("orders.needHelpAria", { ref: ref }, "Need help? Contact us about order " + ref)
         : when
@@ -768,6 +808,13 @@
         emailInput.setAttribute("aria-describedby", "ordersRequestError ordersEmailHint");
       }
     }
+    /* The button was disabled while it sent, which dropped keyboard focus to
+       <body>: leave it on the answer. */
+    function focusError() {
+      if (!errorEl || typeof errorEl.focus !== "function") return;
+      errorEl.setAttribute("tabindex", "-1");
+      errorEl.focus();
+    }
     function clearRequestError() {
       if (errorEl) {
         errorEl.hidden = true;
@@ -912,11 +959,13 @@
             } else {
               showSendFailure();
             }
+            focusError();
           },
           function () {
             resetTs();
             setSending(false);
             showSendFailure();
+            focusError();
           }
         );
     });

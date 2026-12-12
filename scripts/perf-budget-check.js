@@ -14,6 +14,7 @@ const fs = require("fs");
 const path = require("path");
 const zlib = require("zlib");
 const esbuild = require("esbuild");
+const { JS_OPTIONS } = require("./minify-assets.js");
 
 const ROOT = path.resolve(__dirname, "..");
 
@@ -22,6 +23,7 @@ const ROOT = path.resolve(__dirname, "..");
 const BUDGETS_GZ_KB = {
   "assets/css/styles.css": 34,
   "assets/css/cart.css": 7,
+  "assets/js/dispatch.js": 2,
   "assets/js/main.js": 75,
   "assets/js/cart.js": 28,
   "assets/js/telemetry.js": 6,
@@ -32,6 +34,13 @@ const BUDGETS_GZ_KB = {
 
 const CORE_INITIAL_JS_CSS_GZ_BUDGET_KB = 185;
 
+/* Loaded by one page, or only on demand: held to a ceiling of their own and
+   left out of the core total, which is what EVERY page downloads. */
+const PAGE_BUDGETS_GZ_KB = {
+  "assets/js/shop-tools.js": 8.5,
+  "assets/js/embedded-checkout.js": 2
+};
+
 async function measureAsset(rel) {
   const abs = path.join(ROOT, rel);
   if (!fs.existsSync(abs)) {
@@ -39,12 +48,10 @@ async function measureAsset(rel) {
   }
   const src = fs.readFileSync(abs, "utf8");
   const loader = rel.endsWith(".css") ? "css" : "js";
-  const res = await esbuild.transform(src, {
-    loader,
-    minify: true,
-    target: loader === "js" ? "es2020" : undefined,
-    charset: "utf8"
-  });
+  const res = await esbuild.transform(
+    src,
+    loader === "js" ? JS_OPTIONS : { loader, minify: true, charset: "utf8" }
+  );
   const minBytes = Buffer.byteLength(res.code, "utf8");
   const gzBytes = zlib.gzipSync(res.code, { level: 9 }).length;
   return {
@@ -90,6 +97,15 @@ async function main() {
     if (m.gzKb > maxGzKb) {
       failures.push(`${rel}: ${m.gzKb.toFixed(1)}KB gz exceeds ${maxGzKb}KB budget`);
     }
+  }
+
+  for (const [rel, maxGzKb] of Object.entries(PAGE_BUDGETS_GZ_KB)) {
+    const m = await measureAsset(rel);
+    const ok = m.gzKb <= maxGzKb;
+    console.log(
+      `  [${ok ? "PASS" : "FAIL"}] ${rel.padEnd(28)} gz=${m.gzKb.toFixed(1)}KB (limit ${maxGzKb}KB, not in the core total)`
+    );
+    if (!ok) failures.push(`${rel}: ${m.gzKb.toFixed(1)}KB gz exceeds ${maxGzKb}KB budget`);
   }
 
   const totalStatus = coreGzTotal <= CORE_INITIAL_JS_CSS_GZ_BUDGET_KB ? "PASS" : "FAIL";

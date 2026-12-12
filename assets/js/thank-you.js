@@ -310,8 +310,7 @@
       if (ledeEl) {
         ledeEl.textContent =
           "This page fills in right after a checkout finishes. If you just placed an order, " +
-          "your receipt is in the confirmation email from Stripe, and you can look the " +
-          "order up below with the reference from that email.";
+          "look it up below with the reference from our order confirmation email.";
       }
       /* .is-gone collapses the space the hidden card reserves (see the
          thank-you CSS): this path is the rare one, so it takes the shift. */
@@ -378,8 +377,15 @@
           return true;
         };
         var askForSummary = function (attempt) {
+          /* An answer that never comes is a failure too: without this the
+             page said "One moment" for as long as it was open. */
+          var limit =
+            typeof AbortSignal !== "undefined" && typeof AbortSignal.timeout === "function"
+              ? AbortSignal.timeout(10000)
+              : undefined;
           fetch("/api/order-summary", {
             method: "POST",
+            signal: limit,
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({ sessionId: sessionId })
           })
@@ -429,6 +435,18 @@
                   : "ship";
               var covered = summary.amountTotalCents === 0;
               showTimelineFor(kind);
+              var reviewPrompt = document.getElementById("post-purchase-review");
+              if (reviewPrompt && kind !== "ship") {
+                // "Once Your Box Arrives": neither of these has a box.
+                if (kind === "digital") reviewPrompt.hidden = true;
+                else if (typeof reviewPrompt.querySelector === "function") {
+                  var promptTitle = reviewPrompt.querySelector("h2");
+                  if (promptTitle) promptTitle.textContent = "Once You Get It Home";
+                }
+              }
+              if (dateEl && Number(summary.createdAt) > 0) {
+                dateEl.textContent = dayOf(new Date(summary.createdAt * 1000));
+              }
               if (ledeEl) ledeEl.textContent = nextStepsLede(kind, covered);
               confirmOrder();
               if (amountDisplay) {
@@ -456,7 +474,9 @@
               if (giftCents > discountCents) giftCents = discountCents;
               var promoCents = discountCents - giftCents;
 
-              function note(id, text) {
+              /* Words and amount are two text nodes: the translator matches
+                 whole nodes, and no phrase holds every amount. */
+              function note(id, words, amount) {
                 if (!amountGroup) return;
                 var el = document.getElementById(id);
                 if (!el) {
@@ -465,21 +485,26 @@
                   el.className = "receipt-discount-note";
                   amountGroup.appendChild(el);
                 }
-                el.textContent = text;
+                el.textContent = words;
+                if (typeof document.createTextNode === "function" && el.appendChild) {
+                  el.appendChild(document.createTextNode(amount));
+                } else el.textContent = words + amount;
                 el.hidden = false;
               }
               if (giftCents > 0) {
-                note("thankYouGiftCardNote", "Gift card applied: -" + money(giftCents / 100));
+                note("thankYouGiftCardNote", "Gift card applied: -", money(giftCents / 100));
               }
               if (promoCents > 0) {
-                note("thankYouDiscountNote", "Promo code applied: -" + money(promoCents / 100));
+                note("thankYouDiscountNote", "Promo code applied: -", money(promoCents / 100));
               }
             })
             .catch(function () {
               /* A rejected fetch (offline, dropped connection) or a busy
                  service. The card stays on "Confirming payment..." while
-                 another attempt is scheduled. */
-              if (!askAgain(attempt)) showUnconfirmed(true);
+                 another attempt is scheduled. One that timed out has used up
+                 its patience: it gets one more try, not three. */
+              var timedOut = !!limit && limit.aborted;
+              if (!askAgain(timedOut ? attempt + 2 : attempt)) showUnconfirmed(true);
             });
         };
         retryOrderSummary = function () {
@@ -564,15 +589,21 @@
       }
     }
 
+    /* Today until the order itself says when it was placed. */
     var dateEl = document.getElementById("thankYouDate");
-    if (dateEl) {
-      var d = new Date();
-      var formattedDate = d.toLocaleDateString("en-US", {
+    if (dateEl) dateEl.textContent = dayOf(new Date());
+    function dayOf(d) {
+      var spanish = false;
+      try {
+        spanish = localStorage.getItem("yl-lang") === "es";
+      } catch {
+        /* Storage refused: English, like the rest of the page. */
+      }
+      return d.toLocaleDateString(spanish ? "es" : "en-US", {
         month: "short",
         day: "numeric",
         year: "numeric"
       });
-      dateEl.textContent = formattedDate;
     }
 
     /* The digital gift-certificate renderer that used to live here read a
@@ -614,6 +645,13 @@
     /* A failure has to be announced as one, not just coloured differently:
        role="status" is polite and does not imply severity. */
     status.setAttribute("role", isError ? "alert" : "status");
+  }
+  /* The button that was pressed was disabled while it worked, which drops
+     keyboard focus to <body>: leave it on the answer. */
+  function sayAndFocus(message, isError) {
+    say(message, isError);
+    status.setAttribute("tabindex", "-1");
+    if (typeof status.focus === "function") status.focus();
   }
 
   /* The no-JS round trip lands back here with its result in the URL. */
@@ -777,15 +815,15 @@
            including refusals, which is how someone ends up believing they
            signed up for something they did not. */
         if (result.ok && result.body.success) {
-          say(result.body.message || "You're in. We'll send something on the day.", false);
+          sayAndFocus(result.body.message || "You're in. We'll send something on the day.", false);
           form.reset();
         } else {
-          say(result.body.error || "That didn't save. Please try again in a moment.", true);
+          sayAndFocus(result.body.error || "That didn't save. Please try again in a moment.", true);
         }
       })
       .catch(function () {
         restore();
-        say("We couldn't reach the server. Please try again in a moment.", true);
+        sayAndFocus("We couldn't reach the server. Please try again in a moment.", true);
       });
   });
 })();

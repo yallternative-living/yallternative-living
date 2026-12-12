@@ -407,10 +407,21 @@ function loadShopGridSearchEngine() {
     "catLabel",
     "concernLabel",
     "medicalQueryRoute",
+    /* Shared with the search modal, so declared outside the slice too. */
+    "normalizeSearchDiacritics",
+    "damerauLevenshtein",
+    "SPANISH_SEARCH_ALIASES",
     snippet +
       "\nreturn { expandQuery: expandQuery, matchesQuery: matchesQuery, SYNONYM_GROUPS: SYNONYM_GROUPS, CATEGORY_TERMS: CATEGORY_TERMS };"
   );
-  const engine = factory(catLabel, concernLabel, mainJs.medicalQueryRoute);
+  const engine = factory(
+    catLabel,
+    concernLabel,
+    mainJs.medicalQueryRoute,
+    mainJs.normalizeSearchDiacritics,
+    mainJs.damerauLevenshtein,
+    mainJs.SPANISH_SEARCH_ALIASES
+  );
 
   function rank(query) {
     const qCtx = engine.expandQuery(query);
@@ -670,7 +681,9 @@ assertTop1("hydration", "shea-butter");
 
 // --- Exfoliation intent ---
 assertTop1("exfoliate", "sugar-scrub");
-assertTop1("scrub", "sugar-scrub");
+// Both scrubs carry the word; the one on sale today leads, as it does for
+// "spell". (Sugar Scrub is Coming Soon.)
+assertTop1("scrub", "hand-scrub");
 
 // --- Bug / outdoor-defense intent (real Etsy/Amazon vocabulary: camping,
 //     hiking, chiggers -- the very Southern cousin of gnats).

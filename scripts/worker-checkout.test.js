@@ -1599,6 +1599,7 @@ async function runWorkerCheckoutTests() {
       // Promo code typed on the Stripe page: $62 -> $55.80.
       cs_test_promo00001: {
         id: "cs_test_promo00001",
+        created: 1767632400,
         amount_total: 5580,
         amount_subtotal: 6200,
         total_details: { amount_discount: 620 },
@@ -1733,6 +1734,7 @@ async function runWorkerCheckoutTests() {
       const data = await res.json();
       eq(data.found, true, "order-summary: found: true");
       eq(data.amountTotalCents, 5580, "order-summary: settled total reflects the promo code");
+      eq(data.createdAt, 1767632400, "order-summary: says when the order was placed");
       eq(data.amountDiscountCents, 620, "order-summary: discount amount reported");
       eq(data.giftCardAppliedCents, 0, "order-summary: no gift-card portion on a promo order");
       eq(data.paymentStatus, "paid", "order-summary: paymentStatus passed through, not defaulted");

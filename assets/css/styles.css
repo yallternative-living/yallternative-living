@@ -385,6 +385,8 @@ a {
 .policy-prose a:not(.btn),
 .contact-faq a:not(.btn),
 .safety-form-desc a:not(.btn),
+main p:not(.breadcrumb) > a:not([class]),
+.safety-next a,
 .footer-bottom a {
   text-decoration: underline;
   text-underline-offset: 2px;
@@ -623,6 +625,7 @@ section {
   }
 
   &.btn-ghost {
+    background: transparent;
     color: var(--whiskey);
     padding: 14px 6px;
     &:hover {
@@ -2785,7 +2788,9 @@ section {
   gap: 40px;
   margin-bottom: 48px;
 
-  @container (max-width:820px) {
+  /* 920: between 820 and there the email address ran off a phone held
+     sideways. */
+  @container (max-width:920px) {
     grid-template-columns: repeat(2, 1fr);
   }
 
@@ -4408,7 +4413,7 @@ body.shop-sheet-open {
     gap: 4px;
   }
   .shop-controls .shop-search input {
-    padding-left: 34px;
+    padding-inline: 34px 2px;
   }
 }
 
@@ -6822,9 +6827,8 @@ dialog.gift-modal::backdrop {
   transition: all 0.18s cubic-bezier(0.16, 1, 0.3, 1);
 }
 .event-calendar-pills a .cal-btn-visible {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  text-align: center;
+  white-space: normal;
 }
 .event-calendar-pills a svg {
   flex-shrink: 0;
@@ -8380,6 +8384,9 @@ dialog.restock-alert-modal {
 }
 
 /* Scent Profile & Notes */
+.pdp-info-main > :is(.pdp-scent-profile, .pdp-ingredients-block) {
+  margin-top: 12px;
+}
 .pdp-scent-profile {
   background: var(--ink-3);
   border: 1px solid var(--hide);
@@ -10393,6 +10400,10 @@ a.pdp-ritual-item-name:focus-visible {
     flex-direction: column;
     align-items: stretch;
   }
+  /* The 200px basis is a width; in a column it was every tile's height. */
+  .pdp-ritual-item {
+    flex-basis: auto;
+  }
   .pdp-ritual-plus {
     text-align: center;
     padding: 2px 0;
@@ -10920,6 +10931,9 @@ a.pdp-ritual-item-name:focus-visible {
   flex-shrink: 0;
   color: var(--whiskey);
   margin-top: 2px;
+}
+.pdp-safety-foot a {
+  text-decoration: underline;
 }
 .pdp-policy-link {
   font-size: 0.82rem;
@@ -12504,8 +12518,12 @@ section:has(> .container > #upcomingEvents[hidden]) .countdown-card {
 }
 
 @media (max-width: 768px) {
+  .lightbox-close,
   .lightbox-modal .pdp-zoom-btn {
     top: 16px;
+    right: 16px;
+  }
+  .lightbox-modal .pdp-zoom-btn {
     right: 76px;
   }
 }

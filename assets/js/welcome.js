@@ -210,6 +210,17 @@
    * @return {!Promise<void>} Async task completion promise.
    */
   function claim(email, fromForm) {
+    /* The button is disabled while it works, which drops keyboard focus to
+       <body>: leave it on the answer. Not on a page that claimed by itself. */
+    return attemptClaim(email, fromForm).then(function () {
+      var target = card.hidden ? status : codeEl;
+      if (!fromForm || !target || target.hidden) return;
+      target.setAttribute("tabindex", "-1");
+      if (typeof target.focus === "function") target.focus();
+    });
+  }
+
+  function attemptClaim(email, fromForm) {
     var button = form ? form.querySelector('button[type="submit"]') : null;
     var label = button ? button.textContent : "";
     if (button) {
@@ -276,8 +287,14 @@
       var typed = input ? input.value.trim() : "";
       if (!EMAIL_RE.test(typed)) {
         say("That doesn't look like an email address.", true);
+        if (input) {
+          input.setAttribute("aria-invalid", "true");
+          if (status && status.id) input.setAttribute("aria-describedby", status.id);
+          if (typeof input.focus === "function") input.focus();
+        }
         return;
       }
+      input.removeAttribute("aria-invalid");
       claim(typed, true);
     });
   }
