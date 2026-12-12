@@ -568,13 +568,14 @@
 
   function syncFulfillmentLink() {
     if (typeof document === "undefined" || typeof location === "undefined") return;
-    var link = document.querySelector(".fulfillment-link");
-    if (link) {
+    [".fulfillment-link", ".admin-help-link"].forEach(function (selector) {
+      var link = document.querySelector(selector);
+      if (!link) return;
       var state = resolveCmsViewState(location.hash);
       if (link.getAttribute("data-cms-view") !== state) {
         link.setAttribute("data-cms-view", state);
       }
-    }
+    });
     var publishControl = document.getElementById("publish-now-control");
     if (publishControl) {
       var publishView = resolvePublishNowViewState(location.hash);

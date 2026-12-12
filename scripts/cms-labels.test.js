@@ -453,6 +453,51 @@ assert(
   ),
   "admin/admin.css must scope Expand button styling to [aria-controls] and exclude .combobox/.select"
 );
+/* The Help page names buttons and fields in <b>. One the editor no longer has
+   sends the owner looking for something that is not there, which is how the long
+   guide went wrong. */
+const helpHtml = fs.readFileSync(path.join(ROOT, "admin/help.html"), "utf8");
+assert(
+  /id="admin-help-link"[^>]*href="help\.html"[^>]*target="_blank"/.test(adminHtml),
+  "the editor links to its help page, in a new tab so an unsaved edit survives"
+);
+assert(
+  adminCss.includes('.admin-help-link[data-cms-view="editor"]'),
+  "admin/admin.css must hide the Help link inside entry editors"
+);
+const screenText = (html) =>
+  html
+    .replace(/&amp;/g, "&")
+    .replace(/&\w+;|&#\d+;/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+const onScreen = new Set(["Save", "New", "Delete"]); // Sveltia's own buttons
+(function collect(node) {
+  if (Array.isArray(node)) node.forEach(collect);
+  else if (node && typeof node === "object") {
+    if (typeof node.label === "string") onScreen.add(screenText(node.label));
+    Object.values(node).forEach(collect);
+  }
+})(config);
+const adminScreens = screenText(
+  (adminHtml + fs.readFileSync(path.join(ROOT, "admin/fulfillment.js"), "utf8")).replace(
+    /<[^>]*>/g,
+    "|"
+  )
+);
+const helpNames = [...helpHtml.matchAll(/<b>([\s\S]*?)<\/b>/g)].map((m) => screenText(m[1]));
+assert(helpNames.length >= 40, `the help page names ${helpNames.length} things on screen`);
+const unknownNames = helpNames.filter(
+  (name) =>
+    !onScreen.has(name) &&
+    !adminScreens.includes(name) &&
+    !fs.readFileSync(path.join(ROOT, "admin/cms-labels.js"), "utf8").includes(`"${name}"`)
+);
+assert.deepStrictEqual(unknownNames, [], "every name on the help page is one the editor shows");
+[...helpHtml.matchAll(/href="#([\w-]+)"/g)].forEach((m) => {
+  assert(helpHtml.includes(`id="${m[1]}"`), `the help page's #${m[1]} link goes somewhere`);
+});
+
 assert(
   adminCss.includes('.fulfillment-link[data-cms-view="editor"]'),
   "admin/admin.css must hide .fulfillment-link inside entry editors"
