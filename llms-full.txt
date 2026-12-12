@@ -138,11 +138,10 @@ yourself.
 
 ### Bourbon Vanilla Hand Scrub
 - **ID / slug**: `hand-scrub`
-- **Price**: $12 - $16 USD
+- **Price**: $12 USD
 - **Category**: Body & Skin
 - **Availability**: In stock
-- **Size**: 2 oz, 8 oz
-- **Description**: Pumice, pink salt, and sugar for the grease and grime; coconut and olive oil so your hands don't pay for it. It lathers, so there is a sudsing surfactant base in the mix too, listed in full on the label. Comes in a 2 oz travel tin or an 8 oz glass jar, built for hands that work for a living.
+- **Description**: Pumice, pink salt, and sugar for the grease and grime; coconut and olive oil so your hands don't pay for it. It lathers, so there is a sudsing surfactant base in the mix too, listed in full on the label. A 4 oz scrub built for hands that work for a living.
 - **Product page**: https://yallternativeliving.com/products/hand-scrub.html
 - **Also on Etsy**: https://www.etsy.com/listing/4342208406/bourbon-vanilla-hand-scrub-exfoliating
 

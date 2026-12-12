@@ -77,7 +77,6 @@
     "auto.emailUsOrSlide.82b950": "82b950931c",
     "auto.english.649df0": "649df08a44",
     "auto.enterYourUniqueDigital.80cb9c": "80cb9ccb85",
-    "auto.essentialOilFreeBut.d2a0fa": "d2a0facd29",
     "auto.events.a26238": "a26238b3ad",
     "auto.everyIngredientIsOn.fd43d9": "fd43d9fc69",
     "auto.everyProductPageHas.b51bfa": "b51bfaeb10",
@@ -653,7 +652,6 @@
     "pdp.noteBathTeaBag": "00de731ec4",
     "pdp.noteCleansingSpray": "efecdc1c7c",
     "pdp.noteFrankincenseAlmond": "ea06a3d8fa",
-    "pdp.noteHandScrubIngredients": "958f6ab262",
     "pdp.noteKeychainBlend": "6d11d27d7c",
     "pdp.noteMiracleBalmNoEO": "2b64373892",
     "pdp.nutAllergyNote": "6083e781d3",
@@ -1011,16 +1009,17 @@
     "auto.holidayMarket.99d9f8": "99d9f8144b",
     "auto.holidayMarketAtAurora.b86a8e": "b86a8ecc18",
     "auto.holidayShoppingAtTrailblazer.2537f5": "2537f50990",
-    "auto.keepLidClosedBetween.18a468": "18a468eb7d",
     "auto.link.d05170": "d0517071aa",
-    "auto.pumicePinkSaltAnd.ec0d08": "ec0d083bd1",
     "auto.secureCheckoutViaStripe.e69a6b": "e69a6b68a8",
-    "auto.sizesOzOz.2f7202": "2f72026e35",
     "auto.soakYourTroublesAway.95a0b7": "95a0b7b22b",
     "auto.straightOutOfLandrum.9072c2": "9072c20522",
     "auto.threeDayPunkFlea.bdc973": "bdc973099e",
     "auto.twoDayIndoorHoliday.b504cb": "b504cb18de",
     "auto.zoom.9b3cbe": "9b3cbed5c4",
-    "auto.zoomImage.30144a": "30144a242f"
+    "auto.zoomImage.30144a": "30144a242f",
+    "auto.essentialOilFreeBut.bf19ea": "bf19ea8c6f",
+    "auto.keepLidClosedBetween.9b5897": "9b58976ff9",
+    "auto.noteEssentialOilFree.29c2fe": "29c2fecf49",
+    "auto.pumicePinkSaltAnd.7dfcff": "7dfcffe795"
   }
 }

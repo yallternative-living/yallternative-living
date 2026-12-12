@@ -251,7 +251,6 @@
     "pdp.noteBathTeaBag": "Nota: Viene con una bolsa reutilizable de muselina de algodón orgánico. Cada bolsa rinde para 2–3 baños. Compóstala cuando ya no dé más.",
     "pdp.noteCleansingSpray": "Nota: Agita suavemente antes de cada uso. Rocía entradas, esquinas o a ti mismo: dondequiera que la energía se sienta estancada. Mantén a las mascotas fuera de la habitación mientras rocías y lejos de las superficies o telas rociadas hasta que estén completamente secas. Este no es para una casa con gatos.",
     "pdp.noteFrankincenseAlmond": "Nota: Ahora elaborado con aceite de almendras (un fruto seco). No se recomienda si tienes alergia a los frutos secos.",
-    "pdp.noteHandScrubIngredients": "Nota: Sin aceites esenciales, pero no es una fórmula suave: la base espumosa trae consigo laurilsulfato de sodio, alcohol desnaturalizado y metilisotiazolinona. Si tu piel es reactiva o ya sabes que la MI te cae mal, esta lata no es para ti.",
     "pdp.noteMiracleBalmNoEO": "Nota: Sin aceites esenciales, sin fragancia añadida. Contiene aceite de almendra dulce (fruto seco de árbol) y lanolina (derivada de la lana).",
     "pdp.noteKeychainBlend": "Nota: La mezcla exacta de sal y hierbas varía según la opción que elijas arriba.",
     "pdp.completeTheRitualEyebrow": "Completa el Ritual",
@@ -561,7 +560,6 @@
     "auto.digitalCertificateDeliveredInstantly.35af5e": "Certificado digital entregado al instante por correo electrónico. Guarda o imprime tu código de cupón para tenerlo en un lugar seguro.",
     "auto.directSocials.628467": "Contacto directo y redes sociales",
     "auto.driedLavenderChamomileRose.6d0046": "Lavanda seca, manzanilla, pétalos de rosa y paja de avena en una bolsita de muselina reutilizable. Ponla en una tina con agua tibia, déjala reposar cinco minutos y quédate en el agua hasta que el día deje de importar. Es más suave con tu tina que las hierbas sueltas, y la bolsita rinde para dos o tres rondas antes de compostarlo todo.",
-    "auto.essentialOilFreeBut.d2a0fa": "Sin aceites esenciales, pero no es una fórmula suave: la base espumosa contiene lauril sulfato de sodio, alcohol desnaturalizado y metilisotiazolinona. Si tu piel es reactiva o ya sabes que no toleras la MI, esta lata no es para ti.",
     "auto.exactSaltHerbBlend.111b07": "La mezcla exacta de sal y hierbas varía según la opción que elijas arriba.",
     "auto.exfoliatingScrubWithPumice.4500d1": "Exfoliante con piedra pómez y sal rosada en una base surfactante espumosa que contiene metilisotiazolinona, una sustancia conocida por provocar reacciones de contacto. Prueba una pequeña cantidad en las manos antes del primer uso intenso, evítalo por completo si sabes que reaccionas a la MI, y evita cortadas abiertas.",
     "auto.farmersMarketsPrideEvents.377246": "Mercados de agricultores, eventos de Pride y cualquier otro lugar donde la gente necesite un poco de brillo y agallas. Nuestra mesa plegable no para en toda la temporada. Síguenos en Instagram y TikTok @yallternativeliving para ver el calendario y comprar en persona.",
@@ -1023,17 +1021,18 @@
     "auto.holidayMarket.99d9f8": "Mercado navideño",
     "auto.holidayMarketAtAurora.b86a8e": "Mercado navideño en Aurora Farms con artesanos locales, cuidado personal hecho a mano, sales de baño, ungüentos y regalos.",
     "auto.holidayShoppingAtTrailblazer.2537f5": "Compras navideñas en Trailblazer Park, en Travelers Rest, con ungüentos, sales de baño y pociones hechos a mano y regalos únicos.",
-    "auto.keepLidClosedBetween.18a468": "Mantén la tapa cerrada entre usos para que no entre agua en la lata o el frasco. La vida útil es de 6–12 meses.",
     "auto.link.d05170": "Link",
-    "auto.pumicePinkSaltAnd.ec0d08": "Piedra pómez, sal rosa y azúcar para la grasa y la mugre; aceite de coco y de oliva para que tus manos no lo paguen. Hace espuma, así que también lleva una base surfactante espumante en la mezcla, detallada por completo en la etiqueta. Viene en lata de viaje de 2 oz o en frasco de vidrio de 8 oz, hecha para manos que trabajan para ganarse la vida.",
     "auto.secureCheckoutViaStripe.e69a6b": "Pago seguro con Stripe",
-    "auto.sizesOzOz.2f7202": "Tamaños: 2 oz · 8 oz",
     "auto.soakYourTroublesAway.95a0b7": "Remoja tus penas. Sal de Epsom pura, menta, lavanda y pimienta negra para relajarte después de un día largo.",
     "auto.straightOutOfLandrum.9072c2": "Directo desde Landrum, SC. La mayoría de los pedidos se envían en 1–3 días hábiles. Cualquier producto que todavía esté esperando un lote está marcado como Próximamente en su página de producto, con la fecha del lote ahí mismo en cuanto la tengamos. Si en algún momento no podemos enviar dentro de ese plazo, te enviaremos por correo electrónico una nueva fecha, y puedes aceptarla o cancelar para recibir un reembolso completo.",
     "auto.threeDayPunkFlea.bdc973": "Mercadillo punk de tres días en el Hejaz Event Center.",
     "auto.twoDayIndoorHoliday.b504cb": "Mercado navideño bajo techo de dos días en el centro de Asheville, con cuidado personal hecho a mano, cositas mágicas y regalos únicos.",
     "auto.zoom.9b3cbe": "Ampliar",
-    "auto.zoomImage.30144a": "Ampliar imagen"
+    "auto.zoomImage.30144a": "Ampliar imagen",
+    "auto.essentialOilFreeBut.bf19ea": "Sin aceites esenciales, pero no es una fórmula suave: la base espumosa contiene lauril sulfato de sodio, alcohol desnaturalizado y metilisotiazolinona. Si tu piel es reactiva o ya sabes que no toleras la MI, este exfoliante no es para ti.",
+    "auto.noteEssentialOilFree.29c2fe": "Nota: Sin aceites esenciales, pero no es una fórmula suave: la base espumosa contiene lauril sulfato de sodio, alcohol desnaturalizado y metilisotiazolinona. Si tu piel es reactiva o ya sabes que no toleras la MI, este exfoliante no es para ti.",
+    "auto.keepLidClosedBetween.9b5897": "Mantén la tapa cerrada entre usos para que no entre agua. La vida útil es de 6–12 meses.",
+    "auto.pumicePinkSaltAnd.7dfcff": "Piedra pómez, sal rosa y azúcar para la grasa y la mugre; aceite de coco y de oliva para que tus manos no lo paguen. Hace espuma, así que también lleva una base surfactante espumante en la mezcla, detallada por completo en la etiqueta. Un exfoliante de 4 oz hecho para manos que trabajan para ganarse la vida."
   }
 };
 

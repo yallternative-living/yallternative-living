@@ -560,7 +560,7 @@ window.YL_SEARCH_INDEX = {
       "comingSoon": false,
       "estimatedBatchDate": null,
       "featured": false,
-      "blurb": "Pumice, pink salt, and sugar for the grease and grime; coconut and olive oil so your hands don't pay for it. It lathers, so there is a sudsing surfactant base in the mix too, listed in full on the label. Comes in a 2 oz travel tin or an 8 oz glass jar, built for hands that work for a living.",
+      "blurb": "Pumice, pink salt, and sugar for the grease and grime; coconut and olive oil so your hands don't pay for it. It lathers, so there is a sudsing surfactant base in the mix too, listed in full on the label. A 4 oz scrub built for hands that work for a living.",
       "ingredients": [
         "Pumice",
         "Himalayan Pink Salt",
@@ -596,19 +596,7 @@ window.YL_SEARCH_INDEX = {
         "smoothing"
       ],
       "autoKeywords": [],
-      "variants": {
-        "name": "Size",
-        "options": [
-          {
-            "label": "2 oz",
-            "priceDelta": 0
-          },
-          {
-            "label": "8 oz",
-            "priceDelta": 4
-          }
-        ]
-      },
+      "variants": null,
       "pairsWith": [
         "frankincense-salve",
         "beard-salve"
