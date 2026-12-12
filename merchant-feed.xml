@@ -523,11 +523,10 @@
       </g:shipping>
     </item>
     <item>
-      <g:id>hand-scrub-2-oz</g:id>
-      <g:item_group_id>hand-scrub</g:item_group_id>
-      <g:title>Bourbon Vanilla Hand Scrub - 2 oz</g:title>
-      <g:description>Pumice, pink salt, and sugar for the grease and grime; coconut and olive oil so your hands don&#39;t pay for it. It lathers, so there is a sudsing surfactant base in the mix too, listed in full on the label. A 2 oz tin built for hands that work for a living.</g:description>
-      <g:link>https://yallternativeliving.com/products/hand-scrub.html?variant=2%20oz</g:link>
+      <g:id>hand-scrub</g:id>
+      <g:title>Bourbon Vanilla Hand Scrub</g:title>
+      <g:description>Pumice, pink salt, and sugar for the grease and grime; coconut and olive oil so your hands don&#39;t pay for it. It lathers, so there is a sudsing surfactant base in the mix too, listed in full on the label. A 4 oz scrub built for hands that work for a living.</g:description>
+      <g:link>https://yallternativeliving.com/products/hand-scrub.html</g:link>
       <g:image_link>https://yallternativeliving.com/assets/img/hand-scrub.jpg</g:image_link>
       <g:additional_image_link>https://yallternativeliving.com/assets/img/hand-scrub-alt1.jpg</g:additional_image_link>
       <g:additional_image_link>https://yallternativeliving.com/assets/img/hand-scrub-alt2.jpg</g:additional_image_link>
@@ -539,34 +538,6 @@
       <g:condition>new</g:condition>
       <g:product_type>Body &amp; Skin</g:product_type>
       <g:google_product_category>Health &amp; Beauty &gt; Personal Care &gt; Cosmetics &gt; Skin Care</g:google_product_category>
-      <g:size>2 oz</g:size>
-      <g:shipping>
-        <g:country>US</g:country>
-        <g:price>10.00 USD</g:price>
-        <g:min_handling_time>1</g:min_handling_time>
-        <g:max_handling_time>3</g:max_handling_time>
-        <g:min_transit_time>2</g:min_transit_time>
-        <g:max_transit_time>5</g:max_transit_time>
-      </g:shipping>
-    </item>
-    <item>
-      <g:id>hand-scrub-4-oz</g:id>
-      <g:item_group_id>hand-scrub</g:item_group_id>
-      <g:title>Bourbon Vanilla Hand Scrub - 4 oz</g:title>
-      <g:description>Pumice, pink salt, and sugar for the grease and grime; coconut and olive oil so your hands don&#39;t pay for it. It lathers, so there is a sudsing surfactant base in the mix too, listed in full on the label. A 2 oz tin built for hands that work for a living.</g:description>
-      <g:link>https://yallternativeliving.com/products/hand-scrub.html?variant=4%20oz</g:link>
-      <g:image_link>https://yallternativeliving.com/assets/img/hand-scrub.jpg</g:image_link>
-      <g:additional_image_link>https://yallternativeliving.com/assets/img/hand-scrub-alt1.jpg</g:additional_image_link>
-      <g:additional_image_link>https://yallternativeliving.com/assets/img/hand-scrub-alt2.jpg</g:additional_image_link>
-      <g:additional_image_link>https://yallternativeliving.com/assets/img/hand-scrub-alt3.jpg</g:additional_image_link>
-      <g:availability>in_stock</g:availability>
-      <g:price>16.00 USD</g:price>
-      <g:brand>Y'allternative Living</g:brand>
-      <g:identifier_exists>no</g:identifier_exists>
-      <g:condition>new</g:condition>
-      <g:product_type>Body &amp; Skin</g:product_type>
-      <g:google_product_category>Health &amp; Beauty &gt; Personal Care &gt; Cosmetics &gt; Skin Care</g:google_product_category>
-      <g:size>4 oz</g:size>
       <g:shipping>
         <g:country>US</g:country>
         <g:price>10.00 USD</g:price>

@@ -7,29 +7,6 @@
 window.YL_EVENTS = {
   "upcoming": [
     {
-      "id": "yuletide-gathering-workshop-2026-12-11",
-      "name": "Sip, Sparkle & Create: A Yuletide Gathering",
-      "date": "2026-12-11",
-      "endDate": "2026-12-11",
-      "dateLabel": "December 11, 2026 · Friday, 6:30pm–8:30pm",
-      "location": "Greenville, SC",
-      "zip": "29609",
-      "venue": "Half Rooted Colombian Restaurant",
-      "address": "1419 Wade Hampton Blvd",
-      "emoji": "🌲",
-      "price": 60,
-      "ticketUrl": "https://checkout.square.site/merchant/MLYMJ0HRNBHFH/checkout/6AI2CF34TCTVWX4BHX36MG5S",
-      "note": "A Y'allternative After Dark Yuletide Gathering & Workshop with Sip & Sparkle celebrating the Winter Solstice, Yule traditions, and the season of renewal, protection, and new beginnings.",
-      "includes": [
-        "Make your own Yule witch ball ornament with herbs & botanicals",
-        "Hands-on Yule mocktail magic with Sip & Sparkle (alcohol-free potion)",
-        "Delicious food from Half Rooted Colombian Restaurant",
-        "All herbs, botanicals, supplies & instruction"
-      ],
-      "goodToKnow": "Private ticketed event. Advance tickets required. Whether you're a practicing witch, curious about Yule traditions, or just looking for a unique holiday experience, Y'all means ALL and everyone is welcome.",
-      "kind": "workshop"
-    },
-    {
       "id": "merry-little-market-2026-12-13",
       "date": "2026-12-13",
       "dateLabel": "December 13, 2026 · Sunday, 11am–3pm",
@@ -57,6 +34,20 @@ window.YL_EVENTS = {
     }
   ],
   "past": [
+    {
+      "id": "yuletide-gathering-workshop-2026-12-11",
+      "date": "2026-12-11",
+      "endDate": "2026-12-11",
+      "dateLabel": "December 11, 2026 · Friday, 6:30pm–8:30pm",
+      "name": "Sip, Sparkle & Create: A Yuletide Gathering",
+      "location": "Greenville, SC",
+      "venue": "Half Rooted Colombian Restaurant",
+      "address": "1419 Wade Hampton Blvd",
+      "zip": "29609",
+      "emoji": "🌲",
+      "note": "A Y'allternative After Dark Yuletide Gathering & Workshop with Sip & Sparkle celebrating the Winter Solstice, Yule traditions, and the season of renewal, protection, and new beginnings.",
+      "kind": "workshop"
+    },
     {
       "id": "uncommon-holiday-market-2026-12-05",
       "date": "2026-12-05",

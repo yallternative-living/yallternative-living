@@ -560,7 +560,7 @@ window.YL_SEARCH_INDEX = {
       "comingSoon": false,
       "estimatedBatchDate": null,
       "featured": false,
-      "blurb": "Pumice, pink salt, and sugar for the grease and grime; coconut and olive oil so your hands don't pay for it. It lathers, so there is a sudsing surfactant base in the mix too, listed in full on the label. A 2 oz tin built for hands that work for a living.",
+      "blurb": "Pumice, pink salt, and sugar for the grease and grime; coconut and olive oil so your hands don't pay for it. It lathers, so there is a sudsing surfactant base in the mix too, listed in full on the label. A 4 oz scrub built for hands that work for a living.",
       "ingredients": [
         "Pumice",
         "Himalayan Pink Salt",
@@ -596,19 +596,7 @@ window.YL_SEARCH_INDEX = {
         "smoothing"
       ],
       "autoKeywords": [],
-      "variants": {
-        "name": "Size",
-        "options": [
-          {
-            "label": "2 oz",
-            "priceDelta": 0
-          },
-          {
-            "label": "4 oz",
-            "priceDelta": 4
-          }
-        ]
-      },
+      "variants": null,
       "pairsWith": [
         "frankincense-salve",
         "beard-salve"
@@ -1639,21 +1627,6 @@ window.YL_SEARCH_INDEX = {
   ],
   "events": [
     {
-      "id": "yuletide-gathering-workshop-2026-12-11",
-      "name": "Sip, Sparkle & Create: A Yuletide Gathering",
-      "title": "Sip, Sparkle & Create: A Yuletide Gathering",
-      "date": "2026-12-11",
-      "dateLabel": "December 11, 2026 · Friday, 6:30pm–8:30pm",
-      "endDate": "2026-12-11",
-      "type": "Market",
-      "location": "Greenville, SC",
-      "zip": "29609",
-      "note": "A Y'allternative After Dark Yuletide Gathering & Workshop with Sip & Sparkle celebrating the Winter Solstice, Yule traditions, and the season of renewal, protection, and new beginnings.",
-      "description": "A Y'allternative After Dark Yuletide Gathering & Workshop with Sip & Sparkle celebrating the Winter Solstice, Yule traditions, and the season of renewal, protection, and new beginnings.",
-      "isUpcoming": true,
-      "url": "events.html#yuletide-gathering-workshop-2026-12-11"
-    },
-    {
       "id": "merry-little-market-2026-12-13",
       "name": "Merry Little Market",
       "title": "Merry Little Market",
@@ -1682,6 +1655,21 @@ window.YL_SEARCH_INDEX = {
       "description": "Holiday shopping at Trailblazer Park in Travelers Rest with handmade salves, soaks, potions, and unique gifts.",
       "isUpcoming": true,
       "url": "events.html#christmas-market-trailblazer-park-2026-12-19"
+    },
+    {
+      "id": "yuletide-gathering-workshop-2026-12-11",
+      "name": "Sip, Sparkle & Create: A Yuletide Gathering",
+      "title": "Sip, Sparkle & Create: A Yuletide Gathering",
+      "date": "2026-12-11",
+      "dateLabel": "December 11, 2026 · Friday, 6:30pm–8:30pm",
+      "endDate": "2026-12-11",
+      "type": "Market",
+      "location": "Greenville, SC",
+      "zip": "29609",
+      "note": "A Y'allternative After Dark Yuletide Gathering & Workshop with Sip & Sparkle celebrating the Winter Solstice, Yule traditions, and the season of renewal, protection, and new beginnings.",
+      "description": "A Y'allternative After Dark Yuletide Gathering & Workshop with Sip & Sparkle celebrating the Winter Solstice, Yule traditions, and the season of renewal, protection, and new beginnings.",
+      "isUpcoming": false,
+      "url": "events.html#yuletide-gathering-workshop-2026-12-11"
     },
     {
       "id": "uncommon-holiday-market-2026-12-05",

@@ -894,7 +894,10 @@ const IDENTICAL_BY_DESIGN = {
   "auto.festival.9f8f3e": { es: "Festival is the ordinary Spanish word" },
   "tpl.bundleVariantLabel": {
     es: "just an em-dash joining two already-translated vars, same as in English"
-  }
+  },
+  "auto.applePay.3a7a99": { es: "Apple Pay is a product name" },
+  "auto.googlePay.18fa48": { es: "Google Pay is a product name" },
+  "auto.link.d05170": { es: "Link is Stripe's product name for its saved-payment wallet" }
 };
 
 /* Every named entity the built pages actually use, plus the structural four.

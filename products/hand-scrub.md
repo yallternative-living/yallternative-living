@@ -6,12 +6,7 @@
 - **Canonical HTML**: https://yallternativeliving.com/products/hand-scrub.html
 - **Live stock API**: https://yallternativeliving.com/api/catalog.json
 ## Description
-Pumice, pink salt, and sugar for the grease and grime; coconut and olive oil so your hands don't pay for it. It lathers, so there is a sudsing surfactant base in the mix too, listed in full on the label. A 2 oz tin built for hands that work for a living.
-
-## Options (Size)
-
-- 2 oz: $12
-- 4 oz: $16
+Pumice, pink salt, and sugar for the grease and grime; coconut and olive oil so your hands don't pay for it. It lathers, so there is a sudsing surfactant base in the mix too, listed in full on the label. A 4 oz scrub built for hands that work for a living.
 
 ## Ingredients
 
