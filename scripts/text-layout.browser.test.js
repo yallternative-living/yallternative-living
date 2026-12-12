@@ -31,6 +31,7 @@
  * Run: node scripts/text-layout.browser.test.js
  */
 
+const fs = require("fs");
 const path = require("path");
 const puppeteer = require("puppeteer");
 const { createStaticServer: createSiteServer, listenLoopback } = require("./serve.js");
@@ -64,11 +65,26 @@ const PAGES = [
   "/thank-you.html",
   "/welcome.html",
   "/404.html",
-  "/products/bug-spray.html",
-  "/products/whipped-body-butter.html",
-  "/products/yallternative-gift-card.html",
-  "/products/unisex-tshirt.html"
+  ...productPages()
 ];
+
+/* The four product pages measured by name when this was written, less any that
+   has been deleted in /admin since, and never fewer than four. */
+function productPages() {
+  const live = fs
+    .readdirSync(path.join(ROOT, "products"))
+    .filter((f) => f.endsWith(".html"))
+    .sort();
+  const named = [
+    "bug-spray.html",
+    "whipped-body-butter.html",
+    "yallternative-gift-card.html",
+    "unisex-tshirt.html"
+  ].filter((f) => live.includes(f));
+  const pages = [...new Set(named.concat(live))].slice(0, 4);
+  if (pages.length < 4) throw new Error("products/ holds fewer than four pages to measure");
+  return pages.map((f) => `/products/${f}`);
+}
 
 /* 320 and 375 are where labels run out of button; 1024 is where the product
    grid columns are at their narrowest relative to the type; 1440 is the widest

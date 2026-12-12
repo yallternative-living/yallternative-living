@@ -1,4 +1,6 @@
-# Editing Y'allternative Living — A Plain-English Guide for Savanna
+# Editing Y'allternative Living — the long reference
+
+> **Looking for how to do something?** Press **Help** at the bottom left of `/admin`. That page (`admin/help.html`) is the short, everyday guide. This one is the detail behind it, for the odd question it doesn't answer.
 
 Hey Savanna! Welcome to your shop's management guide. You do **not** need to be a coder or web developer to run Y'allternative Living. This guide is written specifically for you to manage products, adjust prices, run multi-buy volume deals, launch sales, update market schedules, and share stories easily.
 
@@ -13,7 +15,7 @@ Whenever you want to make changes to the live site, open **yourdomain.com/admin*
 Your dashboard is organized into clean, partitioned sections in the left sidebar:
 
 ### Content & Catalog (Collections)
-- **Products (Top Priority)**: Manage your catalog items (20 products), edit prices, set size/scent variants, upload photos, add ingredients, and update stock levels. Features 1-click filter chips (*In Stock*, *Out of Stock*, *Coming Soon*, *Salves & Balms*, *Bath Soaks*), collapsible category accordion groups, fast search, and live preview links.
+- **Products (Top Priority)**: Manage your catalog items, edit prices, set size/scent variants, upload photos, add ingredients, and update stock levels. Features 1-click filter chips (*In Stock*, *Out of Stock*, *Coming Soon*, *Salves & Balms*, *Bath Soaks*), collapsible category accordion groups, fast search, and live preview links.
 - **Journal**: Each post is its own entry with a **New Post** button. Write kitchen updates, herbal deep-dives, and community announcements with a visual formatting toolbar and live preview links.
 
 ### Store Operations (Sections)
@@ -21,7 +23,7 @@ Your dashboard is organized into clean, partitioned sections in the left sidebar
    - **Shop details & shipping** (first thing in the form): Etsy sync counters, free shipping threshold, cart reward tiers, and Build-Your-Own Box settings.
    - **Multi-buy deals**: Set up mix-and-match multi-buy category tiers (like *Any 2+ 2 oz Salves for $15 each*).
    - **Category sales**: Put whole categories on sale at once with percentage discounts (e.g. *15% off Body & Skin*).
-   - **Gift bundles**: Create curated gift sets (*Discovery Flight*, *Everyday Armor Kit*) with auto-calculated bundle pricing.
+   - **Gift bundles**: Create curated gift sets (*Discovery Flight*, *Everyday Armor Kit*) at a price you set.
    - **FAQ**: Update questions and answers on shipping, returns, paying, gift cards, promo codes, ingredients, shelf life, and custom orders.
 2. **Markets & Pop-Ups** — Add upcoming pop-up markets, craft fairs, and Pride events. Upcoming dates display chronologically, and past appearances automatically archive themselves under "Where We've Been."
 3. **Customer Reviews** — Publish customer reviews and choose which glowing testimonials feature on the homepage carousel.
@@ -37,16 +39,7 @@ Your dashboard is organized into clean, partitioned sections in the left sidebar
 
 ## 2. How to Log In
 
-Your login does **not** rely on Netlify's deprecated Identity service. You can log in using either of these two straightforward methods:
-
-### Option A: Sign In with Personal Access Token (Works Right Now!)
-1. Generate a GitHub Personal Access Token (classic) with `repo` permissions (takes 60 seconds — full click-by-click walkthrough in `docs/SETUP-GUIDE.md` Step 9).
-2. Go to `yourdomain.com/admin`.
-3. Paste your token into the login box and click **Sign In**.
-4. You're in! Your browser will remember your session.
-
-### Option B: Sign In with GitHub Button (Permanent One-Click Login)
-Once Steven completes the one-time OAuth app setup (`docs/DEVELOPMENT.md` Section 20, Option B), `/admin` displays a friendly **Sign in with GitHub** button. Click it, authorize your account, and you're immediately inside your dashboard.
+Go to `yallternativeliving.com/admin` and press **Sign in with GitHub**. The browser remembers you after that.
 
 ---
 
@@ -166,7 +159,7 @@ Manage stock with complete transparency and urgency without artificial hype.
 - **Saving a new Stock count resets the live count to that number.** Only retype it when you have actually recounted the shelf; re-saving the product with the *same* number leaves the live count alone.
 - **Site settings → Shop → Show live stock counts** (on by default) is the switch for the shop showing the live number. Off, product cards show the count as it was at the last publish; checkout still uses the live one so it can never sell what has already gone.
 
-The "Stock count" field is the only place a count is entered — there is nothing to update elsewhere.
+**Restocking? Use Orders & Fulfillment → Live Inventory.** It shows what is really left right now, has **+5** and **+10** buttons, and takes effect at once with nothing to publish. The "Stock count" field on a product shows the number you last typed, not what is left: if you typed 5 in spring and sold all 5, typing 5 again changes nothing, because to the site nothing changed. The one exception: if the product's Stock count says **0**, type the new number there and save, so the product page is rebuilt for sale as well.
 
 **Sizes that run out separately.** A tee with 1 L and 3 1X on the shelf should not say "Only 4 left" on L. Open **Variants → Options** and give **every** option its own **Stock count for this option**. Once every option has a number, each size counts down on its own, the product page shows the count for the size being looked at, a size that reaches 0 greys out by itself, and the product-level Stock count is ignored. It is all or none: fill in every option, or leave them all blank to keep one shared count. The editor warns you, and the publish checks refuse, if only some are filled in.
 
@@ -180,6 +173,8 @@ The "Stock count" field is the only place a count is entered — there is nothin
 | **3. Entire Product Sold Out** | "Sold Out" badge; buy button replaced with "Email Me When Restocked" signup | Enter `0` in **Stock count** OR uncheck **In stock** — or let the last unit sell; the live count reaching 0 does the same. |
 | **4. Single Variant Sold Out** | Size dropdown displays option greyed out (e.g. "1 oz — sold out"; unclickable) | Expand **Variants → Options**, find that option, and switch **Sold out?** to `ON` — or, if the options have their own Stock counts, let that size's count reach `0`. *Never delete the option, so customers know you make it and it will return!* |
 | **5. Coming Soon / Launch Signup** | "Coming Soon" badge; buy button replaced with "Email Me When It Launches" signup | Switch **Coming soon** to `ON` (checked). |
+
+**Deleting a product for good.** In **Products**, tick it in the list and press **Delete**. The site tidies up after it: its page goes (old links and QR codes land on the shop), it leaves every other product's "Pairs well with" and the quiz, and its reviews stay up as reviews of the shop. **Any gift set that contained it comes off the shop too**, because the set's name, price and description were written for what was in it. To bring the set back, open **Shop & Catalog Settings → Gift bundles**, swap the missing product for another and check the price. If you might make the product again, mark it sold out instead. The one product you can't delete is the gift card, because cards already sold depend on it; untick **In stock** to stop selling it.
 
 ---
 
@@ -226,7 +221,7 @@ Put just one item on flash sale:
 1. In **Products**, open the item.
 2. Expand the **Sale** box.
 3. Enter the **Sale price ($)** (e.g. `15.00`) and the **Sale name customers see** (e.g. `Flash Sale`).
-4. In **Original price**, enter the regular price (e.g. `20`) so the crossed-out comparison price appears.
+4. Leave **Original price** blank: the crossed-out price fills itself in.
 5. Click **Save**.
 
 ---
@@ -235,13 +230,13 @@ Put just one item on flash sale:
 
 Bundles are pre-curated collections (like the *Grit & Grace Starter Set* or *Discovery Flight*).
 
-- **Dynamic Math (No Price to Type!)**: Bundle prices calculate automatically from the live prices of whatever items are inside, minus your discount percentage. If you update a salve's price, every bundle containing that salve recalculates its price automatically.
+- **You type the set's price.** The crossed-out "was" price is added up from the products inside. If you change a product's price, check the sets it's in. **Discount percent (backup)** is only used when the set price is empty.
 - **How to Create or Edit a Bundle**:
   1. In `/admin` → **Shop & Catalog Settings**, open **Gift bundles**.
   2. Click **Add Bundle** or click an existing bundle to edit.
   3. **Bundle name**: Give your gift set a warm name (e.g. `Backwoods Burnout Recovery Kit`).
   4. **Products in this bundle**: Select 2 or more products by typing and clicking their real product names from the searchable dropdown list.
-  5. **Discount percent**: Enter the discount percentage (e.g. `10` for 10% off, or `15` for 15% off).
+  5. **Set price**: What the whole set costs, a few dollars under its products' own prices added up.
   6. **Bundle description**: Write a vivid description of who it's for and what's inside.
   7. Click **Save**.
 
@@ -257,7 +252,7 @@ At the top of **Shop & Catalog Settings**:
 | **Etsy Live Counters** | `Shop details & shipping` | Update your live Etsy star rating (e.g. `4.9`), review count (e.g. `32`), and total sales (e.g. `105`) to keep your site trust badges synced. |
 | **Build-Your-Own Box** | `Shop details & shipping` | Set minimum items (e.g. `3`), maximum items (e.g. `5`), discount percent (e.g. `10%`), and select eligible categories for custom boxes. |
 | **Product categories** | `Product categories` | Add or rename category buttons across the top of `/shop.html`. |
-| **Shop FAQ** | `FAQ` | Add or edit question & answer pairs shown on the FAQ page (the shop page links to it). An answer can carry a link, written like `[events page](events.html)`. New or changed answers are translated into the other eight languages automatically after they publish. |
+| **Shop FAQ** | `FAQ` | Add or edit question & answer pairs shown on the FAQ page (the shop page links to it). An answer can carry a link, written like `[events page](events.html)`. New or changed answers show in English on the Spanish site until they are translated. |
 
 #### The phone filter bar
 
@@ -285,8 +280,8 @@ yours too: **Site Settings → Shop page → Phone filter bar wording**.
 | **Active filters label** / **Remove-chip word** | Read aloud by screen readers only (the chip row's name, and the word before a chip's name, e.g. "Remove Salves & Balms"). Never shown on screen. | `Active filters` / `Remove` |
 
 Leave any field blank to keep the standard wording. Like the rest of the
-site's copy, new wording is picked up by the translation run described in
-"A note on the other five languages" above -- write it in English only.
+site's copy, new wording shows in English until it is translated (see "A note
+on Spanish" above).
 
 ---
 
@@ -347,7 +342,7 @@ days after the box does instead of a few days after they paid. So if you mark
 something shipped at 2:05 and the customer has nothing by 2:10, that is normal;
 by 3:10 it should be there.
 
-> **💡 The Easy Way:** Instead of logging into Stripe, you can use the **Fulfillment Dashboard** built right into your CMS! Sign in at `/admin` with GitHub exactly the way you already do to edit the site, then click the blue "Fulfillment Dashboard" button in the top right. That is the whole sign-in — there is no password to remember any more, and nothing extra to type: if you can edit the site, you can ship orders. The dashboard lists every unshipped order; paste your tracking links in and click "Mark Shipped" to push the update to Stripe automatically. If it ever tells you that you are signed out, click its **Sign in to the CMS** link, sign in there, come back to the dashboard and press **Check again** — no harm done. The page as a whole accepts thirty requests a minute (about one page load plus a click per order), after which it asks you to wait a minute. A tracking link has to be a real `http://` or `https://` address; anything else is refused with a message rather than saved.
+> **💡 The Easy Way:** Instead of logging into Stripe, use **Orders & Fulfillment**, the button at the bottom left of `/admin`. The dashboard lists every unshipped order; paste your tracking links in and click "Mark Shipped" to push the update to Stripe automatically. If it ever tells you that you are signed out, click its **Sign in to the CMS** link, sign in there, come back to the dashboard and press **Check again** — no harm done. The page as a whole accepts thirty requests a minute (about one page load plus a click per order), after which it asks you to wait a minute. A tracking link has to be a real `http://` or `https://` address; anything else is refused with a message rather than saved.
 
 **Put the status and the tracking link in the same save.** The email only sends
 once per order — on purpose, so fixing a typo later cannot mail somebody twice —
@@ -499,18 +494,18 @@ Whenever you post photos or reels on Instagram, they automatically appear on the
 When traveling between pop-up markets, taking time off for the holidays, or experiencing weather shipping delays, you can display an announcement banner across the site and inside the shopping cart:
 1. Open **Site Settings** (`⚙️ Site Settings`).
 2. Scroll down to **Seasonal Hiatus & Shipping Delay Notice (Turn on/off)**.
-3. Check **Turn on notice** to make it visible.
+3. Check **Turn on seasonal notice** to make it visible.
 4. Configure where it appears:
    - **Show in top header bar**: Puts the announcement directly in the top bar on every page (on the homepage it loops with the countdown ticker; on other pages it forms a prominent top banner).
    - **Show in shopping cart drawer**: Displays an amber warning banner at the top of the slide-out cart so shoppers see it before checking out.
 5. Customize the wording:
    - **Headline** (e.g. *Holiday Break & Shipping Notice*)
    - **Message** (e.g. *Orders placed after Dec 18 will ship Jan 5...*)
-6. **When you return:** Simply uncheck **Turn on notice** and click **Save**. The notice disappears completely from both the header and cart drawer, while your message stays saved in the form so you don't have to retype it next time!
+6. **When you return:** Uncheck **Turn on seasonal notice** and click **Save**. The notice disappears completely from both the header and cart drawer, while your message stays saved in the form so you don't have to retype it next time!
 
 #### G. Interactive Apothecary Product Quiz
 Shoppers on the Shop page can take a 3-step quiz to find their personalized product match.
-1. Open **Interactive Apothecary Quiz** in the CMS sidebar.
+1. Open **Quiz** in the sidebar.
 2. Edit quiz headers:
    - **Quiz eyebrow**, **Quiz headline**, and **Quiz subtitle**.
 3. Edit questions & options:
@@ -526,10 +521,6 @@ Shoppers on the Shop page can take a 3-step quiz to find their personalized prod
 
 - **Uploading Photos via `/admin`:** Whenever you upload a product photo or gallery image in `/admin`, the build system automatically converts it into modern, blazing-fast responsive formats (AVIF and WebP) during deploy.
 - **Local / Direct Image Addition:** If you or Steven add images directly to `assets/img/`, name them cleanly (e.g. `sleep-salve.jpg`, `sleep-salve-alt1.jpg`), then run `npm run optimize-images`.
-- **Replacing Placeholder Photos:** Five products currently have temporary placeholder badges (`Y'all Means All Sugar Scrub`, `Y'all Means All Rainbow Whipped Body Butter`, `Appalachian Rain Clearing Mist`, `Moonlit Meadow Bath Tea`, and `Porch Sweep Clearing Mist`). To launch them:
-  1. Upload the real product photo in `/admin`.
-  2. Switch **Coming soon** to `OFF`.
-  3. Hit **Save**. The product is immediately live and buyable!
 
 ---
 
@@ -560,28 +551,28 @@ The dashboard gives you control over your entire catalog, promotions, pricing, m
 
 | What You Want to Do | Where in `/admin` | Result |
 |---|---|---|
-| **Change product price** | `1. Products` → Click product → `Price` | Instant price update on card, modal & checkout |
-| **Add size/scent option** | `1. Products` → `Variants` → Add option with `priceDelta` | Dropdown picker appears on product page |
-| **Mark one size sold out** | `1. Products` → `Variants` → Switch `Sold out?` to ON | Size shows as greyed-out "(Sold out)" in picker |
-| **Mark whole item sold out** | `1. Products` → Set `Stock count` to 0 or uncheck `In stock` | Shows "Sold Out" badge & Restock Email signup |
-| **Show low stock urgency** | `1. Products` → Set `Stock count` to 1, 2, 3, 4, or 5 | Shows "Only X left! — order soon" badge |
-| **Restock a sold-out item** | `1. Products` → Set `Stock count` to the new number | The live count resets to it; badge and buy button follow at once |
+| **Change product price** | `Products` → Click product → `Price` | Instant price update on card, modal & checkout |
+| **Add size/scent option** | `Products` → `Variants` → Add option with `priceDelta` | Dropdown picker appears on product page |
+| **Mark one size sold out** | `Products` → `Variants` → Switch `Sold out?` to ON | Size shows as greyed-out "(Sold out)" in picker |
+| **Mark whole item sold out** | `Products` → Set `Stock count` to 0 or uncheck `In stock` | Shows "Sold Out" badge & Restock Email signup |
+| **Show low stock urgency** | `Products` → Set `Stock count` to 1, 2, 3, 4, or 5 | Shows "Only X left! — order soon" badge |
+| **Restock a sold-out item** | `Orders & Fulfillment` → `Live Inventory` → `+5`, `+10` or type the number → `Save` | The shop shows it at once; nothing to publish |
 | **Hide live counts on the shop** | `Site settings` → `Shop` → untick `Show live stock counts` | Cards show the last-published count; checkout still uses the live one |
-| **Match a Square register item to a product** | Square Dashboard → the item → `SKU` = the product's ID (or list it under `1. Products` → `Square SKUs`) | Register sales count the Stock count down; the register shows the site's live count |
+| **Match a Square register item to a product** | Square Dashboard → the item → `SKU` = the product's ID (or list it under `Products` → `Square SKUs`) | Register sales count the Stock count down; the register shows the site's live count |
 | **Pause the Square sync** | `Site settings` → `Shop` → untick `Sync stock with Square` | Register sales stop counting down and nothing is sent to Square until it's back on |
-| **Set up 2+ Multi-Buy Deal** | `1. Products` → `Multi-buy deals` | Customers mixing qualifying items get auto unit discounts |
-| **Run category % off sale** | `1. Products` → `Category sales` | Sale banner, strikethrough prices & cart discounts |
-| **Create gift bundle** | `1. Products` → `Bundles` → Pick products & discount % | Pre-made set with auto-calculated price |
-| **Change free shipping minimum** | `1. Products` → `Shop details & shipping` → `Free shipping threshold` | Progress bar & checkout threshold update |
-| **Add market / pop-up date** | `2. Markets` → Add event (include ZIP code!) | Shows on event list & calculates pickup tax |
-| **Sell tickets to a workshop** | `2. Markets` → `Workshops & classes` → Add workshop (price + tickets available, no outside link) | Buy Tickets button on the Events page; spots count down as they sell |
+| **Set up 2+ Multi-Buy Deal** | `Shop & Catalog Settings` → `Multi-buy deals` | Customers mixing qualifying items get auto unit discounts |
+| **Run category % off sale** | `Shop & Catalog Settings` → `Category sales` | Sale banner, strikethrough prices & cart discounts |
+| **Create gift bundle** | `Shop & Catalog Settings` → `Gift bundles` → Pick products & set the price | Pre-made set at the price you typed |
+| **Change free shipping minimum** | `Shop & Catalog Settings` → `Shop details & shipping` → `Free shipping threshold` | Progress bar & checkout threshold update |
+| **Add market / pop-up date** | `Markets & Pop-Ups` → Add event (include ZIP code!) | Shows on event list & calculates pickup tax |
+| **Sell tickets to a workshop** | `Markets & Pop-Ups` → `Workshops & classes` → Add workshop (price + tickets available, no outside link) | Buy Tickets button on the Events page; spots count down as they sell |
 | **Feature customer review** | `Customer Reviews` → Check "Feature on homepage?" | Displays in homepage testimonials carousel |
-| **Publish blog post** | `4. Apothecary Journal` → Add post with visual editor | Live blog article with calculated read time |
+| **Publish blog post** | `Journal` → Add post with visual editor | Live blog article with calculated read time |
 | **Update hero / About story** | `Site Settings` | Text and photos update across homepage & About |
 | **Toggle site features** | `Site Settings` → `⚙️ Site Settings` | Turn quiz, rewards, ticker, or pickup on/off |
 | **Make a promo code** | Stripe → `Products` → `Coupons` → `New` → then `Promotion codes` → `New` (see SETUP-GUIDE Step 3E) | Customers can type it in the cart's "Have a code?" box and see the discount before checkout |
 | **Turn the cart's code box off** | `Site Settings` → `⚙️ Site Settings` → untick `Shop · Accept promo codes in the cart` | The box disappears; Stripe's own code field at checkout still works |
-| **Edit the "how to use it" email** | `1. Products` → Click product → `Usage & care` | Same copy the product page shows and the after-delivery email sends |
+| **Edit the "how to use it" email** | `Products` → Click product → `Usage & care` | Same copy the product page shows and the after-delivery email sends |
 | **Turn that email off, or move it** | `Site Settings` → `⚙️ Site Settings` → `Emails to customers · …` | Switch it off entirely, or change how many days after shipping it goes |
 | **Tell a customer it shipped** | Stripe → the payment → `Metadata` | Sends the tracking email and updates their order status page and their Your Orders page (see below) |
 | **Change the wording on the Your Orders page** | `Site Settings` → `Your Orders page` | Headline, intro, labels, button, confirmation (Walkthrough 5c) |

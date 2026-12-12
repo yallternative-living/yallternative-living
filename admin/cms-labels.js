@@ -568,13 +568,14 @@
 
   function syncFulfillmentLink() {
     if (typeof document === "undefined" || typeof location === "undefined") return;
-    var link = document.querySelector(".fulfillment-link");
-    if (link) {
+    [".fulfillment-link", ".admin-help-link"].forEach(function (selector) {
+      var link = document.querySelector(selector);
+      if (!link) return;
       var state = resolveCmsViewState(location.hash);
       if (link.getAttribute("data-cms-view") !== state) {
         link.setAttribute("data-cms-view", state);
       }
-    }
+    });
     var publishControl = document.getElementById("publish-now-control");
     if (publishControl) {
       var publishView = resolvePublishNowViewState(location.hash);
@@ -986,7 +987,7 @@
               ? recentFinishedRun.html_url
               : "";
             publishState.statusMessage =
-              "Automated site check stopped this publish. Check saved fields (e.g. a Size option with Price difference = 0), then tap Retry Publish.";
+              "Automated site check stopped this publish. Check your last edit: a new product needs its Ingredients, and one size needs Price difference = 0. Then tap Retry Publish.";
             publishState.statusTone = "error";
           } else if (
             publishState.dispatchedAt > 0 &&
@@ -1008,7 +1009,7 @@
               ? latestCompletedRun.html_url
               : "";
             publishState.statusMessage =
-              "The last auto-publish stopped at a site check. Check your saved edit (e.g. a Size option with Price difference = 0), then tap Retry Publish.";
+              "The last auto-publish stopped at a site check. Check your last edit: a new product needs its Ingredients, and one size needs Price difference = 0. Then tap Retry Publish.";
             publishState.statusTone = "error";
           } else if (publishState.mode !== "error" || isFreshSave) {
             publishState.mode = "ready";

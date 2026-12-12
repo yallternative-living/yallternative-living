@@ -117,12 +117,13 @@ var main = require("../assets/js/main.js");
 
 console.log("Running Reviews Engine Unit Tests (Milestone 5: Reviews Search & Filter)...\n");
 
-var reviewsData = JSON.parse(
+var liveReviews = JSON.parse(
   fs.readFileSync(path.join(__dirname, "../assets/data/site-reviews.json"), "utf8")
-);
-var reviews = reviewsData.reviews;
+).reviews;
+// A fixed copy: see scripts/fixtures/catalog/README.md.
+var reviews = require("./fixtures/catalog/site-reviews.json").reviews;
 
-/* The live file now holds only the reviews actually left on Etsy, so the
+/* The copy holds only the reviews actually left on Etsy, so the
    filter behaviour is exercised on those plus a fixed set of synthetic
    reviews (every star value, a keyword, a product-name hit) that no data
    edit can remove. Schema assertions below still run on the live file. */
@@ -418,8 +419,16 @@ assert.strictEqual(
 );
 console.log("  ✓ reviewDistributionHTML computes a 5-to-1 star breakdown from the visible pool");
 
-// 11. site-reviews.json Schema Assertions
-reviews.forEach(function (r, idx) {
+// 11. Review schema, as the pages load it: the editor leaves a new review's id
+// blank and the build fills it in.
+const builtReviewsJs = fs
+  .readFileSync(path.join(__dirname, "../assets/js/site-reviews-data.js"), "utf8")
+  .split("window.YL_SITE_REVIEWS = ")[1]
+  .trim()
+  .replace(/;$/, "");
+const builtReviews = [].concat(JSON.parse(builtReviewsJs).reviews || JSON.parse(builtReviewsJs));
+assert.strictEqual(builtReviews.length, liveReviews.length, "every review reaches the pages");
+builtReviews.forEach(function (r, idx) {
   assert.ok(r.id && typeof r.id === "string", "Review " + idx + " must have a string id");
   assert.ok(r.name && typeof r.name === "string", "Review " + idx + " must have a string name");
   assert.ok(
@@ -428,14 +437,12 @@ reviews.forEach(function (r, idx) {
   );
   assert.ok(r.text && typeof r.text === "string", "Review " + idx + " must have non-empty text");
   assert.ok(
-    typeof r.verifiedBuyer === "boolean",
-    "Review " + idx + " must declare verifiedBuyer boolean"
+    r.verifiedBuyer === undefined || typeof r.verifiedBuyer === "boolean",
+    "Review " + idx + ": verifiedBuyer is a switch, or left alone (which means no badge)"
   );
 });
 console.log(
-  "  ✓ site-reviews.json passes schema assertions (all " +
-    reviews.length +
-    " reviews declare verifiedBuyer boolean)"
+  "  ✓ site-reviews.json passes schema assertions (all " + liveReviews.length + " reviews)"
 );
 
 console.log("\nAll reviews-engine unit tests passed successfully!");

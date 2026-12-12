@@ -34,11 +34,10 @@ const contentJson = JSON.parse(
 );
 // The quiz lives in its own file; the build merges it back as YL_CONTENT.quiz.
 contentJson.quiz = JSON.parse(
-  fs.readFileSync(path.join(__dirname, "../assets/data/quiz.json"), "utf8")
+  fs.readFileSync(path.join(__dirname, "fixtures/catalog/quiz.json"), "utf8")
 );
-const productsJson = JSON.parse(
-  fs.readFileSync(path.join(ROOT, "assets/data/products.json"), "utf8")
-);
+// A fixed copy: see scripts/fixtures/catalog/README.md.
+const productsJson = require("./fixtures/catalog/products.json");
 
 let passed = 0;
 let failed = 0;

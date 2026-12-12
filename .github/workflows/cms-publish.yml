@@ -379,6 +379,7 @@ jobs:
             echo "Validating content QA for $branch_clean..."
             if (node scripts/stamp-workshop-ids.js --previous "$prev_events" &&
               node scripts/build-site-data.js &&
+              node scripts/build-security-headers.js &&
               node scripts/qa-check.js) >"$qa_log" 2>&1; then
               # Keep the clean content-only merge commit; discard uncommitted
               # generated files (the final compile step builds once for the batch).
@@ -451,6 +452,9 @@ jobs:
 
           echo "Rebuilding site data and product pages..."
           node scripts/build-site-data.js
+          # A new journal post or product needs its redirect in netlify.toml;
+          # without this, qa-check refused every one of them (2026-12-11).
+          node scripts/build-security-headers.js
 
           if [ -n "$(git status --porcelain)" ]; then
             echo "Adding regenerated data files to commit..."

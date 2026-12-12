@@ -40,29 +40,36 @@ const productsJsonPath = path.join(ROOT, "assets/data/products.json");
 assert(fs.existsSync(productsJsonPath), "products.json exists");
 const productsData = JSON.parse(fs.readFileSync(productsJsonPath, "utf8"));
 assert(
-  Array.isArray(productsData.products) && productsData.products.length === 22,
-  "products.json contains exactly 22 products"
+  Array.isArray(productsData.products) && productsData.products.length >= 10,
+  `products.json has a catalogue to check (${(productsData.products || []).length} products)`
 );
 
 const VALID_INTENSITIES = new Set(["Subtle", "Medium", "Strong", "Bold", "Unscented"]);
 
-productsData.products.forEach((p) => {
-  // Every product must have a usageGuide
-  assert(
-    p.usageGuide &&
-      typeof p.usageGuide.howToApply === "string" &&
-      p.usageGuide.howToApply.trim().length > 0 &&
-      typeof p.usageGuide.storage === "string" &&
-      p.usageGuide.storage.trim().length > 0 &&
-      typeof p.usageGuide.patchTest === "string" &&
-      p.usageGuide.patchTest.trim().length > 0,
-    `Product '${p.id}' contains complete usageGuide (howToApply, storage, patchTest)`
-  );
+/* Usage & care and Scent notes are optional in /admin, and a save that leaves
+   them blank has to publish (2026-12-11: a new product could not). These check
+   what IS filled in; the counts keep them from examining nothing. */
+const guided = productsData.products.filter((p) => p.usageGuide);
+const scented = productsData.products.filter((p) => p.scentProfile);
+assert(guided.length >= 10, `${guided.length} products have a usageGuide to check`);
+assert(scented.length >= 10, `${scented.length} products have a scentProfile to check`);
 
-  // Apothecary categories must have structured scentProfile
+productsData.products.forEach((p) => {
+  if (p.usageGuide) {
+    const filled = ["howToApply", "storage", "patchTest"].filter(
+      (field) => p.usageGuide[field] !== undefined
+    );
+    assert(
+      filled.length > 0 &&
+        filled.every(
+          (field) => typeof p.usageGuide[field] === "string" && p.usageGuide[field].trim()
+        ),
+      `Product '${p.id}' usageGuide holds only filled-in text (${filled.join(", ")})`
+    );
+  }
+
   const isApothecary = ["salves", "body", "soaks", "potions", "ritual"].includes(p.category);
   if (isApothecary) {
-    assert(p.scentProfile !== undefined, `Apothecary product '${p.id}' has scentProfile defined`);
     if (p.scentProfile) {
       assert(
         VALID_INTENSITIES.has(p.scentProfile.intensity),
@@ -82,7 +89,7 @@ productsData.products.forEach((p) => {
       );
     }
   } else {
-    assert(p.scentProfile === null, `Non-apothecary product '${p.id}' has null scentProfile`);
+    assert(!p.scentProfile, `Non-apothecary product '${p.id}' has no scentProfile`);
   }
 });
 
@@ -203,14 +210,19 @@ productsData.products.forEach((p) => {
     html.includes("Poured in Landrum, SC · Small-Batch Promise") === poured,
     `products/${p.id}.html ${poured ? "contains" : "omits"} small-batch trust badge text`
   );
-  assert(
-    html.includes('class="pdp-accordion"'),
-    `products/${p.id}.html contains pdp-accordion elements`
-  );
-  assert(
-    html.includes(buildScript.escapeHtml(p.usageGuide.howToApply)),
-    `products/${p.id}.html contains howToApply text`
-  );
+  if (p.usageGuide) {
+    assert(
+      html.includes('class="pdp-accordion"'),
+      `products/${p.id}.html contains pdp-accordion elements`
+    );
+    Object.keys(p.usageGuide).forEach((field) => {
+      if (typeof p.usageGuide[field] !== "string") return;
+      assert(
+        html.includes(buildScript.escapeHtml(p.usageGuide[field])),
+        `products/${p.id}.html contains its ${field} text`
+      );
+    });
+  }
   assert(
     !html.includes("window.location.replace"),
     `products/${p.id}.html is a real page (no redirect to shop.html)`
@@ -283,20 +295,26 @@ const botanicalProds = productsData.products.filter((p) =>
   ["salves", "body", "soaks", "potions", "ritual"].includes(p.category)
 );
 assert(
-  botanicalProds.length >= 16,
+  botanicalProds.length >= 10,
   `Catalog contains ${botanicalProds.length} botanical/apothecary products`
 );
 
 const allProductIds = new Set(productsData.products.map((p) => p.id));
 
-botanicalProds.forEach((p) => {
+/* Both fields are optional in /admin, so a new product may have neither (it
+   used to be refused, 2026-12-11). What is filled in has to be usable. */
+const paired = botanicalProds.filter((p) => p.pairsWith || p.ritualTitle);
+assert(paired.length >= 10, `${paired.length} products carry ritual pairings`);
+
+paired.forEach((p) => {
   assert(
-    Array.isArray(p.pairsWith) && p.pairsWith.length >= 1,
-    `Product '${p.id}' has pairsWith array`
+    p.pairsWith === undefined || (Array.isArray(p.pairsWith) && p.pairsWith.length >= 1),
+    `Product '${p.id}' pairsWith, if set, is a filled-in list`
   );
   assert(
-    typeof p.ritualTitle === "string" && p.ritualTitle.trim().length > 0,
-    `Product '${p.id}' has non-empty ritualTitle '${p.ritualTitle}'`
+    p.ritualTitle === undefined ||
+      (typeof p.ritualTitle === "string" && p.ritualTitle.trim().length > 0),
+    `Product '${p.id}' ritualTitle, if set, is not blank`
   );
   if (Array.isArray(p.pairsWith)) {
     p.pairsWith.forEach((pairedId) => {
@@ -364,8 +382,13 @@ try {
 assert(caughtUnknownId, "validatePairsWith throws on unknown paired product ID");
 
 // renderRitualSectionHtml tests
-const frankincenseProd = validMap["frankincense-salve"];
-const ritualHtml = buildScript.renderRitualSectionHtml(frankincenseProd, validMap, {
+// on a fixed copy of the catalogue (scripts/fixtures/catalog/README.md)
+const fixedMap = {};
+require("./fixtures/catalog/products.json").products.forEach((p) => {
+  fixedMap[p.id] = p;
+});
+const frankincenseProd = fixedMap["frankincense-salve"];
+const ritualHtml = buildScript.renderRitualSectionHtml(frankincenseProd, fixedMap, {
   salves: "Salves & Balms",
   body: "Body & Skin"
 });
@@ -553,7 +576,7 @@ assert(
 );
 
 const modalRitualHtml = mainJs.renderModalRitualHtml(frankincenseProd, {
-  get: (id) => validMap[id]
+  get: (id) => fixedMap[id]
 });
 assert(
   modalRitualHtml.includes('class="pdp-ritual-section pdp-ritual-compact"'),
@@ -580,7 +603,7 @@ const customRitualProd = {
   pairsWith: ["lavender-soak"]
 };
 const ritualFallbackHtml = mainJs.renderModalRitualHtml(customRitualProd, {
-  get: (id) => validMap[id] || { id: "lavender-soak", name: "Lavender Soak", price: 16, stock: 5 }
+  get: (id) => fixedMap[id] || { id: "lavender-soak", name: "Lavender Soak", price: 16, stock: 5 }
 });
 assert(
   ritualFallbackHtml.includes("Complete the Ritual: Botanical Pairing"),

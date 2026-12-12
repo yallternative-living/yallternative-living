@@ -3161,6 +3161,24 @@
         "tpl.goToSlide"
       ],
       "note": "live audit 2026-12-11"
+    },
+    {
+      "key": "tpl.quantityLowered",
+      "text": "Only {count} left of {product}, so your cart now has {count} instead of {asked}. Check your total, then tap Checkout again.",
+      "source": "assets/js/cart.js",
+      "verify": [
+        "tpl.quantityLowered"
+      ],
+      "note": "live audit 2026-12-11"
+    },
+    {
+      "key": "tpl.ticketHolders",
+      "text": "{place}. Ticket holders only.",
+      "source": "assets/js/cart.js",
+      "verify": [
+        "tpl.ticketHolders"
+      ],
+      "note": "live audit 2026-12-11"
     }
   ]
 }

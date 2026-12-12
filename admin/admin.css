@@ -156,6 +156,50 @@ html[data-theme="light"] .fulfillment-link {
   display: none !important;
 }
 
+/* Help: the same pill, stacked above Orders & Fulfillment, shown and hidden
+   with it. */
+.admin-help-link {
+  position: fixed;
+  bottom: 60px;
+  left: 14px;
+  z-index: 10000;
+  display: inline-flex;
+  align-items: center;
+  box-sizing: border-box;
+  min-height: 38px;
+  padding: 8px 16px;
+  background: #231d19;
+  color: #f4ece1;
+  border: 1px solid rgba(214, 155, 92, 0.55);
+  border-radius: 999px;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.35);
+  font-family: var(--sui-font-family-default, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif);
+  font-size: 13px;
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.admin-help-link:hover,
+.admin-help-link:focus-visible {
+  background: #352922;
+  border-color: #d69b5c;
+  outline: 2px solid #d69b5c;
+  outline-offset: 2px;
+}
+
+.admin-help-link__note {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.admin-help-link[data-cms-view="editor"] {
+  display: none !important;
+}
+
 /* Floating "Publish Now" button: anchored bottom-right (opposite Orders &
    Fulfillment) and shown only when saved cms/* edits are waiting to batch-
    publish (or while an immediate publish is running). Hidden inside entry
@@ -1445,6 +1489,7 @@ html[data-theme="light"] .fulfillment-tab[aria-selected="true"] {
 }
 
 @media print {
+  .admin-help-link,
   .publish-now-control {
     display: none !important;
   }
@@ -1454,6 +1499,15 @@ html[data-theme="light"] .fulfillment-tab[aria-selected="true"] {
   .fulfillment-link {
     bottom: 64px;
     left: 12px;
+  }
+
+  .admin-help-link {
+    bottom: 110px;
+    left: 12px;
+  }
+
+  .admin-help-link[data-cms-view="collection-list"] {
+    display: none !important;
   }
 
   .publish-now-control {

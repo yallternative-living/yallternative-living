@@ -1150,7 +1150,9 @@
     "tpl.goToSlide": "Go to slide {n}",
     "contact.messageHint": "Got a custom salve blend in mind, need 50 favors for your gay wedding, or checking market stock before Saturday?",
     "faq.whenShip": "Straight out of Landrum, SC. Most orders ship in 1–3 business days. Anything still waiting on a batch is marked Coming Soon on its product page, with the batch date right there once we've set it. If we ever can't ship inside that window, we'll email you a new date, and you can take it or cancel for a full refund.",
-    "faq.comingSoon": "Coming Soon means that batch hasn't been poured yet; the estimated batch date goes on the product page as soon as we've set one. Sold Out means the last jar walked out the door and a fresh batch is on the list. Either way, hit Notify Me When in Stock and leave your email. Once it's back on the shelf we'll send you a heads-up, and you can unsubscribe any time."
+    "faq.comingSoon": "Coming Soon means that batch hasn't been poured yet; the estimated batch date goes on the product page as soon as we've set one. Sold Out means the last jar walked out the door and a fresh batch is on the list. Either way, hit Notify Me When in Stock and leave your email. Once it's back on the shelf we'll send you a heads-up, and you can unsubscribe any time.",
+    "tpl.quantityLowered": "Only {count} left of {product}, so your cart now has {count} instead of {asked}. Check your total, then tap Checkout again.",
+    "tpl.ticketHolders": "{place}. Ticket holders only."
   }
 };
 

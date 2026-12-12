@@ -12,6 +12,8 @@ const path = require("path");
 const ROOT = path.resolve(__dirname, "..");
 const productsJsonPath = path.join(ROOT, "assets/data/products.json");
 const productsData = JSON.parse(fs.readFileSync(productsJsonPath, "utf8"));
+// A size whose own count is 0 is sold out, as the build reads it.
+require("./build-site-data.js").normalizeOptionStock(productsData.products);
 const DOMAIN = "https://yallternativeliving.com";
 
 console.log("===================================================================");
@@ -121,7 +123,14 @@ function escapeHtml(s) {
 
 console.log(`Auditing metadata across all ${productsData.products.length} products...\n`);
 
-productsData.products.forEach((product) => {
+productsData.products.forEach((entry) => {
+  /* On sale -- its own Sale box in /admin, or its category's -- an item
+     sells and is advertised at the sale price, as buildSiteData() bakes it. */
+  const categorySale = (productsData.sales || []).find((sale) => sale.category === entry.category);
+  let price = entry.price;
+  if (entry.sale && entry.sale.price) price = entry.sale.price;
+  else if (categorySale) price = Math.round(price * (100 - categorySale.percentOff)) / 100;
+  const product = Object.assign({}, entry, { price });
   const pdpPath = path.join(ROOT, "products", `${product.id}.html`);
   console.log(`--- Checking Metadata for: ${product.id} ---`);
 

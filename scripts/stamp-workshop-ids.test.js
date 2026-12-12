@@ -12,7 +12,7 @@
 const fs = require("fs");
 const path = require("path");
 const { execFileSync } = require("child_process");
-const { stampWorkshopIds, stampEventIds } = require("./stamp-workshop-ids.js");
+const { stampWorkshopIds, stampEventIds, stampListIds } = require("./stamp-workshop-ids.js");
 const build = require("./build-site-data.js");
 
 let passed = 0;
@@ -564,6 +564,32 @@ async function run() {
     });
     assert(/already has an id/.test(out), "--previous=<the same file> is a no-op");
     assert(fs.readFileSync(eventsPath, "utf8") === bytes, "...and leaves events.json untouched");
+  }
+
+  /* ---- Gift sets, categories, vibes, reviews: blank and copied ids ---- */
+  {
+    const bundles = [
+      { id: "porch-set", name: "Porch Set" },
+      { name: "Yule Box" },
+      { id: "porch-set", name: "Porch Set (copy)" },
+      { id: "", name: "Yule Box" },
+      { name: "" }
+    ];
+    const written = stampListIds([
+      { list: bundles, nameKey: "name", prefix: "bundle" },
+      { list: undefined, nameKey: "name", prefix: "review" }
+    ]);
+    eq(
+      bundles.map((b) => b.id),
+      ["porch-set", "yule-box", "porch-set-copy", "yule-box-2", undefined],
+      "a blank id comes from the name, a copied one is replaced, a stored one never moves"
+    );
+    eq(written, ["yule-box", "porch-set-copy", "yule-box-2"], "it reports only what it wrote");
+    eq(
+      stampListIds([{ list: bundles, nameKey: "name", prefix: "bundle" }]),
+      [],
+      "a second run writes nothing"
+    );
   }
 
   console.log(`\nstamp-workshop-ids.test.js: ${passed} passed, ${failed} failed`);

@@ -153,7 +153,7 @@ collections:
     label: "Products"
     label_singular: Product
     icon: inventory_2
-    description: "Your product catalog. Click any product to edit price, stock, photos or details, or click 'New Product' to add one. Tip: use the ⋮ menu → Duplicate to copy a product when launching a new scent. Saved edits auto-publish in batches within ~10 minutes, or tap 'Publish Now' in the bottom-right corner to push live immediately."
+    description: "Your product catalog. Click any product to edit price, stock, photos or details, or click 'New Product' to add one. Tip: use the ⋮ menu → Duplicate to copy a product when launching a new scent. Deleting a product also takes its page, and any gift set it's in, off the shop. Saved edits auto-publish in batches within ~10 minutes, or tap 'Publish Now' in the bottom-right corner to push live immediately."
     folder: assets/data/products
     extension: json
     format: json
@@ -271,18 +271,16 @@ collections:
         min: 0
         required: false
         hint: >-
-          Blank means unlimited or made to order. This is where you SET
-          the count — the site quietly counts it down as orders are
-          paid, so entering 10 today that sells 3 tomorrow shows 7
-          without you touching it. Because of that, only retype this
-          number after an actual recount: saving resets the live count
-          to whatever you enter. 0 shows 'Sold Out' and blocks
-          checkout; 1–5 shows an 'Only 3 left' badge. Sales rung up on
-          your Square register count this same number down (see Square
-          SKUs below). It doesn't sync with Etsy — update Etsy by hand.
-          Selling this in sizes or scents that run out separately? Leave
-          this blank and give each option its own Stock count under
-          Variants instead.
+          This box holds the number you last typed, not what is left now.
+          Restocking? If it says 0, type the new count here and save. If
+          it says anything else, use Orders & Fulfillment → Live
+          Inventory, which shows what is really left and has +5 and +10
+          buttons: typing the same number here again changes nothing.
+          Blank = unlimited or made to order. 0 = Sold Out. 1–5 shows an
+          'Only 3 left' badge. Site and Square sales count down on their own; Etsy
+          doesn't, so update Etsy by hand. Sizes or scents that run out
+          separately? Leave this blank and fill in each option's own
+          count under Variants.
       - name: inStock
         label: "In stock"
         widget: boolean
@@ -500,6 +498,9 @@ collections:
         collapsed: true
         minimize_collapsed: true
         required: false
+        hint: >-
+          Needed for everything except apparel and gift cards: people with
+          allergies check it. The site won't publish a product without it.
       - name: ingredientsNote
         label: "Ingredients note"
         widget: string
@@ -859,7 +860,7 @@ singletons:
               widget: number,
               value_type: int,
               before_input: "$",
-              hint: "Orders at or above this amount ship free, e.g. 40. Set to 0 to turn free shipping off."
+              hint: "Orders at or above this amount ship free, e.g. 40. The cart, the FAQ, the policy page and the announcement bar follow this number. Set to 0 to turn free shipping off."
             }
           - name: shippingMilestones
             label: "Cart reward tiers"
@@ -876,7 +877,7 @@ singletons:
                   widget: number,
                   value_type: int,
                   min: 1,
-                  hint: "Order value that unlocks this perk, e.g. 40."
+                  hint: "Order value that unlocks this perk, e.g. 60. A free shipping tier always uses the Free shipping threshold above."
                 }
               - {
                   name: reward,
@@ -1063,7 +1064,7 @@ singletons:
             value_field: id
             display_fields: ["name"]
             search_fields: ["name"]
-            hint: "Pick 2 or more — start typing a product name."
+            hint: "Pick 2 or more — start typing a product name. If you delete one of these products, the set comes off the shop until you choose its products again here."
           - {
               name: price,
               label: "Set price",
@@ -1118,7 +1119,8 @@ singletons:
         collapsed: true
         minimize_collapsed: true
         summary: "{{fields.question}}"
-        hint: "Questions and answers on the FAQ page (the shop page shows the first five and links to the rest)."
+        hint: "Questions and answers on the FAQ page (the shop page shows the first five and links to the rest). Keep at least one."
+        min: 1
         fields:
           - {
               name: question,
@@ -2202,7 +2204,7 @@ singletons:
               name: birthdayTitle,
               label: "Birthday Club headline",
               widget: string,
-              required: false,
+              required: true,
               default: "Join The Birthday Club",
               hint: "Heading for the birthday sign-up prompt."
             }
@@ -2276,11 +2278,11 @@ singletons:
             }
           - {
               name: turnstileSiteKey,
-              label: "Invisible spam protection key (Cloudflare Turnstile site key, optional)",
+              label: "Invisible spam protection key (Cloudflare Turnstile site key)",
               widget: string,
-              required: false,
+              required: true,
               default: "",
-              hint: "Optional invisible bot check on contact, review, and restock-alert forms. Leave blank to skip Turnstile verification."
+              hint: "Keeps bots out of the contact, review and restock-alert forms. Leave it as it is: if this key is blank or wrong, those forms stop accepting messages."
             }
 
           # --- Connection codes (paste once, rarely touched) ------------
@@ -2508,7 +2510,7 @@ singletons:
         collapsed: true
         summary: "shop page heading and intro"
         fields:
-          - { name: heroTitle, label: "Shop headline", widget: string, required: false }
+          - { name: heroTitle, label: "Shop headline", widget: string, required: true }
           - { name: heroIntro, label: "Shop subheading", widget: text, required: false }
           - {
               name: giftCardImage,
@@ -2595,7 +2597,7 @@ singletons:
         collapsed: true
         summary: "events page heading and intro"
         fields:
-          - { name: heroTitle, label: "Events headline", widget: string, required: false }
+          - { name: heroTitle, label: "Events headline", widget: string, required: true }
           - { name: heroIntro, label: "Events subheading", widget: text, required: false }
           - name: sections
             label: "Section headings"
@@ -2607,7 +2609,7 @@ singletons:
                   name: workshopsTitle,
                   label: "“Workshops & Classes” heading",
                   widget: string,
-                  required: false
+                  required: true
                 }
               - {
                   name: workshopsIntro,
@@ -2641,21 +2643,21 @@ singletons:
               name: headline,
               label: "Headline",
               widget: string,
-              required: false,
+              required: true,
               hint: "The big title. Keep it short -- it is also read out by screen readers as the page name."
             }
           - {
               name: lede,
               label: "Intro paragraph",
               widget: text,
-              required: false,
+              required: true,
               hint: "One or two sentences under the headline explaining the page: no account, just a link by email."
             }
           - {
               name: emailLabel,
               label: "Email box label",
               widget: string,
-              required: false,
+              required: true,
               hint: "Sits above the email box."
             }
           - {
@@ -2669,14 +2671,14 @@ singletons:
               name: buttonText,
               label: "Button text",
               widget: string,
-              required: false,
+              required: true,
               hint: "The button that sends the link, e.g. 'Email me a link'."
             }
           - {
               name: confirmation,
               label: "Confirmation shown after the button is pressed",
               widget: text,
-              required: false,
+              required: true,
               hint: "Shown for EVERY address, whether or not it has orders -- keep it neutral ('if we have orders for that address...'). Saying 'we found your orders' would let anyone check whether an email has shopped here."
             }
 
@@ -2686,7 +2688,7 @@ singletons:
         collapsed: true
         summary: "contact page wording"
         fields:
-          - { name: heroTitle, label: "Contact headline", widget: string, required: false }
+          - { name: heroTitle, label: "Contact headline", widget: string, required: true }
           - { name: heroIntro, label: "Contact subheading", widget: text, required: false }
           - {
               name: image,
@@ -2696,7 +2698,7 @@ singletons:
               accept: "image/jpeg,image/png",
               hint: "Shown alongside the contact form."
             }
-          - { name: email, label: "Email address", widget: string, type: email, required: false }
+          - { name: email, label: "Email address", widget: string, type: email, required: true }
           - {
               name: namePlaceholder,
               label: "Name box — faint example text",
@@ -2722,7 +2724,7 @@ singletons:
             collapsed: true
             fields:
               - { name: formTitle, label: "“Send a Message” heading", widget: string }
-              - { name: formDesc, label: "Form helper text", widget: text, required: false }
+              - { name: formDesc, label: "Form helper text", widget: text, required: false, hint: "The automatic reply email also promises an answer within two business days. If you change the response time here, ask for the email to be changed too." }
               - { name: directTitle, label: "“Direct & Socials” heading", widget: string }
               - { name: findTitle, label: "“Find Us In Person” heading", widget: string }
               - {
@@ -2751,7 +2753,7 @@ singletons:
         collapsed: true
         summary: "FAQ page heading and intro"
         fields:
-          - { name: heroTitle, label: "FAQ headline", widget: string, required: false }
+          - { name: heroTitle, label: "FAQ headline", widget: string, required: true }
           - { name: heroIntro, label: "FAQ subheading", widget: text, required: false }
 
       - name: journal
@@ -2901,6 +2903,7 @@ singletons:
       - name: questions
         label: Questions
         widget: list
+        min: 1
         label_singular: Question
         collapsed: true
         summary: "{{fields.step}}. {{fields.title}}"
@@ -2911,6 +2914,7 @@ singletons:
           - name: options
             label: Answers
             widget: list
+            min: 2
             label_singular: Answer
             collapsed: true
             summary: "{{fields.icon}} {{fields.label}}"

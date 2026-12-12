@@ -51,15 +51,20 @@
  * ids are assigned by the build (ensureEventId) where a "-2" suffix is
  * allowed. A market's id is only ever rewritten to undo a duplicate.
  *
+ * It also fills blank or copied ids on gift sets, categories, vibes and
+ * reviews (stampListIds).
+ *
  * Run: node scripts/stamp-workshop-ids.js [--previous <events.json before the merge>]
  *      (exit 0, printing what it wrote; exit 1 on an ambiguous match)
  */
 
 const fs = require("fs");
 const path = require("path");
-const { slugify } = require("./build-site-data.js");
+const { slugify, generateUniqueId } = require("./build-site-data.js");
 
 const EVENTS_PATH = path.join(__dirname, "../assets/data/events.json");
+const CATALOG_CONFIG_PATH = path.join(__dirname, "../assets/data/catalog-config.json");
+const REVIEWS_PATH = path.join(__dirname, "../assets/data/site-reviews.json");
 
 /** Today in America/New_York, YYYY-MM-DD -- the calendar's own day. */
 function easternToday(now = Date.now()) {
@@ -362,6 +367,62 @@ function stampWorkshopIds(events, options) {
   return stampEventIds(events, options).written;
 }
 
+/**
+ * Gives gift sets, categories, vibes and reviews their ids. The editor shows
+ * the field read-only and blank on a new one, and these have to be stored, not
+ * just worked out by the build: the checkout prices a gift set by the id in
+ * products.json, and a product can only be filed under a category that has one.
+ * A copied entry brings its original's id with it, so of two the first keeps it.
+ *
+ * @param {Array<{list: Array, nameKey: string, prefix: string}>} groups
+ * @return {string[]} The ids written.
+ */
+function stampListIds(groups) {
+  const written = [];
+  groups.forEach(({ list, nameKey, prefix }) => {
+    if (!Array.isArray(list)) return;
+    const used = new Set(list.map(storedId).filter(Boolean));
+    const kept = new Set();
+    list.forEach((entry, i) => {
+      if (!isEntry(entry)) return;
+      const id = storedId(entry);
+      if (id && !kept.has(id)) {
+        kept.add(id);
+        return;
+      }
+      if (!entry[nameKey]) return; // the build refuses this entry with a clear message
+      const next = generateUniqueId(used, entry[nameKey], prefix, i);
+      kept.add(next);
+      writeId(list, i, next);
+      written.push(next);
+    });
+  });
+  return written;
+}
+
+/** Runs stampListIds over the files the editor saves. */
+function stampCatalogFiles() {
+  const written = [];
+  [
+    [
+      CATALOG_CONFIG_PATH,
+      (doc) => [
+        { list: doc.bundles, nameKey: "name", prefix: "bundle" },
+        { list: doc.categories, nameKey: "label", prefix: "category" },
+        { list: doc.concerns, nameKey: "name", prefix: "concern" }
+      ]
+    ],
+    [REVIEWS_PATH, (doc) => [{ list: doc.reviews, nameKey: "name", prefix: "review" }]]
+  ].forEach(([file, groupsOf]) => {
+    const doc = JSON.parse(fs.readFileSync(file, "utf8"));
+    const ids = stampListIds(groupsOf(doc));
+    if (!ids.length) return;
+    fs.writeFileSync(file, JSON.stringify(doc, null, 2) + "\n", "utf8");
+    written.push(...ids);
+  });
+  return written;
+}
+
 /** `--previous <path>` or `--previous=<path>`, else null. */
 function previousPathFrom(argv) {
   for (let i = 0; i < argv.length; i++) {
@@ -401,10 +462,12 @@ if (require.main === module) {
       console.log(`Gave the copy "${r.name}" its own id "${r.to}" (it shared "${r.from}").`);
     }
     if (!report.written.length) console.log("Every workshop already has an id.");
+    const listIds = stampCatalogFiles();
+    if (listIds.length) console.log("Stamped id(s): " + listIds.join(", "));
   } catch (err) {
     console.error(err && err.name === "StampError" ? err.message : err);
     process.exit(1);
   }
 }
 
-module.exports = { stampWorkshopIds, stampEventIds, StampError };
+module.exports = { stampWorkshopIds, stampEventIds, stampListIds, StampError };

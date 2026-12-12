@@ -491,6 +491,12 @@
   status = 301
   force = true
 
+# A product page that is gone sends the shopper to the shop, not a 404.
+[[redirects]]
+  from = "/products/*"
+  to = "/shop.html"
+  status = 302
+
 # Long-lived caching for hashed/never-changing assets. Pages themselves
 # (index.html, shop.html, etc.) intentionally aren't cached long here --
 # Netlify already serves them with an ETag + must-revalidate by default,
@@ -532,7 +538,7 @@
     Strict-Transport-Security = "max-age=63072000; includeSubDomains; preload"
     Cross-Origin-Opener-Policy = "same-origin-allow-popups"
     Reporting-Endpoints = "default=\"/api/client-report\""
-    Content-Security-Policy = "default-src 'self'; script-src 'self' https://cloud.umami.is https://challenges.cloudflare.com 'inline-speculation-rules' 'sha256-Wmlc/Lumj50wOdax6AEbaQv0zXK/9D0NZCQxPTdXDqM=' 'sha256-eTdZxGpSlYg2xCSKV3aLmdVI8dbjCNlEgcxuVXMx1QY=' 'sha256-gUmq6gOoZ76O8R+C9JLLJzm46Aj4WygKv4n1nBxUfUk='; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://*.behold.so https://*.behold.pictures https://behold.pictures https://*.cdninstagram.com; font-src 'self'; connect-src 'self' https://gateway.umami.is https://challenges.cloudflare.com https://app.kit.com https://feeds.behold.so; frame-src https://challenges.cloudflare.com; frame-ancestors 'none'; base-uri 'self'; form-action 'self' https://app.kit.com; object-src 'none'; report-to default; upgrade-insecure-requests"
+    Content-Security-Policy = "default-src 'self'; script-src 'self' https://cloud.umami.is https://challenges.cloudflare.com 'inline-speculation-rules' 'sha256-Wmlc/Lumj50wOdax6AEbaQv0zXK/9D0NZCQxPTdXDqM=' 'sha256-eTdZxGpSlYg2xCSKV3aLmdVI8dbjCNlEgcxuVXMx1QY=' 'sha256-gUmq6gOoZ76O8R+C9JLLJzm46Aj4WygKv4n1nBxUfUk=' 'sha256-i3ftpuYAuCqCAVTHXzv53g7/wbBcptpZtNzZtitgjec='; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://*.behold.so https://*.behold.pictures https://behold.pictures https://*.cdninstagram.com; font-src 'self'; connect-src 'self' https://gateway.umami.is https://challenges.cloudflare.com https://app.kit.com https://feeds.behold.so; frame-src https://challenges.cloudflare.com; frame-ancestors 'none'; base-uri 'self'; form-action 'self' https://app.kit.com; object-src 'none'; report-to default; upgrade-insecure-requests"
 
 [[headers]]
   for = "/orders.html"

@@ -200,7 +200,7 @@ eq(
    assert the wiring on both sides for every post on disk, so a re-implemented
    copy on either side would fail here the day it appeared. */
 (function parity() {
-  const postsDir = path.join(ROOT, "assets/data/journal");
+  const postsDir = path.join(ROOT, "scripts/fixtures/catalog/journal");
   const posts = fs.existsSync(postsDir)
     ? fs
         .readdirSync(postsDir)
@@ -208,7 +208,10 @@ eq(
         .sort()
         .map((f) => JSON.parse(fs.readFileSync(path.join(postsDir, f), "utf8")))
     : [];
-  assert(posts.length > 0, "parity check has posts to compare (assets/data/journal/*.json)");
+  assert(
+    posts.length > 0,
+    "parity check has posts to compare (scripts/fixtures/catalog/journal/*.json)"
+  );
 
   const build = require("./build-site-data.js");
   assert(

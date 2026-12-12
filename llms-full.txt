@@ -112,7 +112,7 @@ yourself.
 - **ID / slug**: `cream-deodorant`
 - **Price**: $15 USD
 - **Category**: Body & Skin
-- **Availability**: In stock
+- **Availability**: Out of stock / coming soon (notify-me only)
 - **Description**: A rich, scoopable cream deodorant handmade for long-lasting freshness and odor control without aluminum. This buttery formula melts into the skin, spreads easily, and dries down with a smooth, non-greasy feel. Scented with a fresh, earthy blend of lavender, cedarwood, orange, and tea tree. 2 oz amber glass jar.
 - **Product page**: https://yallternativeliving.com/products/cream-deodorant.html
 - **Also on Etsy**: https://www.etsy.com/listing/4563048393/feral-but-fresh-cream-deodorant-natural

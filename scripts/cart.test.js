@@ -1008,6 +1008,13 @@ assert(
     { when: "", where: "Landrum, SC" },
     "a market with no venue or town falls back to Landrum, as the label does"
   );
+  eq(
+    ["ticketUrl", "price"].map(
+      (k) => internals.pickupDetailFor(Object.assign({ [k]: 35 }, market)).where
+    ),
+    Array(2).fill("The Depot, Landrum, SC. Ticket holders only."),
+    "a ticketed workshop says who can collect there"
+  );
   eq(internals.pickupDetailFor(null), { when: "", where: "" }, "no market, no detail");
 }
 
@@ -1890,6 +1897,39 @@ assert(
       errorText(),
       "Sold out: Frankincense Salve (2oz) was removed from your cart.",
       "...and the notice carries the option label"
+    );
+
+    /* Fewer left than the cart holds: the line comes down to what there is
+       and the drawer says so. The Worker used to sell the smaller order
+       without a word (2026-12-11). */
+    YLCart.add({ id: "keep-soak", name: "Keep Soak", price: 10, qty: 2 });
+    let sentBody = null;
+    const refuseShort = (shortened) => async (url, opts) => {
+      sentBody = JSON.parse(opts.body);
+      return {
+        ok: false,
+        status: 400,
+        json: async () => ({ error: "Only 2 left of Keep Soak.", shortened })
+      };
+    };
+    for (const [shortened, qty, why] of [
+      [[null, { line: 7, id: "keep-soak", qty: 1 }], 3, "a line number that is not in the cart"],
+      [[{ line: 0, id: "other", qty: 1 }], 3, "an id that does not match its line"],
+      [[{ line: 0, id: "keep-soak", qty: 9 }], 3, "a larger number than was asked for"],
+      [[{ line: 0, id: "keep-soak", qty: 2 }], 2, "what is left"]
+    ]) {
+      global.fetch = refuseShort(shortened);
+      checkoutButton()._listeners = {};
+      YLCart.open();
+      checkoutButton()._fire("click");
+      await new Promise((r) => setTimeout(r, 0));
+      await new Promise((r) => setTimeout(r, 0));
+      eq(YLCart.items()[0].qty, qty, "shortened by " + why + ": the cart holds " + qty);
+    }
+    eq(sentBody.exactQuantities, true, "checkout asks to be told, not cut short");
+    assert(
+      /^Only 2 left of .*your cart now has 2 instead of 3/.test(errorText()),
+      "the drawer says what changed and why -- got " + errorText()
     );
 
     /* A hostile body is data, never markup or a crash: an entry with no id,

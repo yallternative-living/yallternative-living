@@ -1456,9 +1456,12 @@ assert(
     fs.readFileSync(path.join(__dirname, "../assets/data/quiz.json"), "utf8")
   );
   const shippedConcerns = {};
-  JSON.parse(
-    fs.readFileSync(path.join(__dirname, "../assets/data/catalog-config.json"), "utf8")
-  ).concerns.forEach(function (c) {
+  const shippedCatalog = JSON.parse(
+    fs.readFileSync(path.join(__dirname, "../assets/data/products.json"), "utf8")
+  );
+  // As the build does it: an answer whose vibe was deleted lets go of it first.
+  buildScript.dropRemovedProducts(Object.assign({ quiz: shippedQuiz }, shippedCatalog));
+  shippedCatalog.concerns.forEach(function (c) {
     shippedConcerns[c.id] = c;
   });
   assert(
@@ -2092,6 +2095,52 @@ assert(
   const clean = run({ "announcement.shipping": REACHABLE });
   assert(clean.error === null, "a clean dictionary passes the gate");
   assert(clean.warned === "", "and produces no warning");
+
+  /* Text the owner edits in /admin. Rewording the homepage headline used to
+     fail this gate, so her save never published (2026-12-11). */
+  (function cmsOwnedText() {
+    const owned = buildScript.cmsOwnedKeys(
+      { "home.title": "New words", "home.old": "Gone", "nav.x": "Menu", "auto.a.b": "New words" },
+      ["home.old", "left.the.dictionary"],
+      ["New words", "The Menu is long"]
+    );
+    assert(
+      JSON.stringify(owned) === JSON.stringify(["home.old", "home.title"]),
+      "cmsOwnedKeys keeps a recorded key whose wording is gone, adds one the CMS holds, and " +
+        "claims neither a short word found inside other text nor a deleted key"
+    );
+    const phrases = { "announcement.shipping": REACHABLE, "home.title": UNREACHABLE };
+    const gate = function (cmsKeys) {
+      const realWarn = console.warn;
+      const realLog = console.log;
+      console.warn = console.log = function () {};
+      try {
+        buildScript.validateDictionaryCoverage(
+          localesWith(phrases),
+          manifest,
+          basisFor(phrases),
+          cmsKeys
+        );
+        return true;
+      } catch {
+        return false;
+      } finally {
+        console.warn = realWarn;
+        console.log = realLog;
+      }
+    };
+    assert(gate(new Set(["home.title"])), "reworded CMS text does not stop the build");
+    assert(!gate(new Set(["home.other"])), "...and any other unreachable key still does");
+    const recorded = require("../assets/data/i18n-cms-keys.json").keys;
+    assert(
+      ["home.heroTitle", "quiz.title", "announcement.shipping", "faq.whenShip"].every(
+        function (key) {
+          return recorded.includes(key);
+        }
+      ),
+      "the committed record holds the headline, the quiz, the announcement and the FAQ"
+    );
+  })();
 
   // Rule 1, hand-authored: unreachable is still a hard failure.
   const handUnreachable = run({
@@ -2978,6 +3027,184 @@ assert(
       );
     }
   });
+})();
+
+/* A review added in /admin outgrows the typed rating beside it (2026-12-11:
+   the page claimed 2 reviews over three of them, and the publish was refused). */
+(function () {
+  const review = (productId, rating) => ({ productId, rating });
+  const rated = () => [{ id: "a", rating: { value: 5, count: 2 } }, { id: "b" }];
+  const grown = buildScript.refreshOutgrownRatings(rated(), [
+    review("a", 5),
+    review("a", 5),
+    review("a", 4),
+    review("b", 1)
+  ]);
+  eq(grown[0].rating.count, 3, "a third review makes a typed count of 2 read 3");
+  eq(grown[0].rating.value, 4.7, "and the average is the three reviews' own");
+  assert(grown[1].rating === undefined, "a product with no typed rating is given none");
+  const kept = buildScript.refreshOutgrownRatings(rated(), [review("a", 1)]);
+  eq(
+    JSON.stringify(kept[0].rating),
+    JSON.stringify({ value: 5, count: 2 }),
+    "a typed Etsy rating with more reviews than the site holds is left alone"
+  );
+})();
+
+/* Deleting a product in /admin (2026-12-11): every place that picked it has to
+   let go, and a gift set that held it must not be sold short. */
+(function () {
+  const products = [
+    { id: "a", pairsWith: ["gone", "b"] },
+    { id: "b", pairsWith: ["gone"] }
+  ];
+  const quiz = {
+    questions: [
+      {
+        options: [
+          {
+            value: "gift",
+            recommendedProductIds: ["gone", "a", "whole"],
+            recommendedBundleIds: ["broken", "whole"]
+          }
+        ]
+      }
+    ]
+  };
+  const posts = [
+    { id: "p", featuredProductId: "gone" },
+    { id: "q", featuredProductId: "a" }
+  ];
+  const reviews = [
+    { id: "r1", productId: "gone", text: "Loved it" },
+    { id: "r2", productId: "a" }
+  ];
+  /* One free-shipping number drives the cart tier, the FAQ and the bar. */
+  const shopWith = (amount) =>
+    buildScript.applyFreeShippingToCatalog({
+      shop: {
+        freeShippingThreshold: amount,
+        shippingMilestones: [
+          { threshold: 40, reward: "Free Tracked Shipping", icon: "truck" },
+          { threshold: 60, reward: "Free Pocket Salve", icon: "gift" }
+        ]
+      },
+      faq: [
+        {
+          question: "Do you offer free shipping?",
+          answer: "Yes! Orders of $40 or more ship free."
+        },
+        { question: "Gift cards?", answer: "From $10 to $500." }
+      ]
+    });
+  const at50 = shopWith(50);
+  eq(
+    at50.shop.shippingMilestones.map((m) => m.threshold),
+    [50, 60],
+    "the cart's free-shipping tier follows the threshold; the gift tier does not"
+  );
+  eq(
+    at50.faq.map((f) => f.answer),
+    ["Yes! Orders of $50 or more ship free.", "From $10 to $500."],
+    "the FAQ states the threshold, and other amounts are left alone"
+  );
+  const off = shopWith(0);
+  eq(
+    [off.shop.shippingMilestones.map((m) => m.reward), off.faq.map((f) => f.question)],
+    [["Free Pocket Salve"], ["Gift cards?"]],
+    "free shipping off: its tier and its question leave the site"
+  );
+  eq(buildScript.freeShippingDollars({ freeShippingThreshold: "" }), 40, "a blank amount is $40");
+  [
+    ["Free shipping on orders of $40 or more", 50, "Free shipping on orders of $50 or more"],
+    ["Free shipping on orders of $40 or more", 0, ""],
+    ["Holiday orders ship through December 20!", 0, "Holiday orders ship through December 20!"]
+  ].forEach(([text, amount, want]) => {
+    const bar = { text };
+    buildScript.applyFreeShippingToAnnouncement(bar, amount);
+    eq(bar.text, want, `announcement "${text}" at ${amount}`);
+  });
+  eq(
+    ["en pedidos de $40 o más", "Las órdenes de $40 o más", "a partir de $40+"].map((es) =>
+      buildScript.withFreeShippingFigure(es, 50)
+    ),
+    ["en pedidos de $50 o más", "Las órdenes de $50 o más", "a partir de $50+"],
+    "the Spanish sentences follow the threshold"
+  );
+
+  /* A rating stays only while a listing or a review backs it. */
+  const rated = [
+    { id: "listed", rating: { value: 5 }, etsyUrl: "https://www.etsy.com/listing/111/x" },
+    { id: "reviewed", rating: { value: 5 } },
+    { id: "bare", rating: { value: 5 } }
+  ];
+  buildScript.dropUnbackedRatings(rated, [{ productId: "reviewed" }], new Set(["111"]));
+  eq(
+    rated.filter((p) => p.rating).map((p) => p.id),
+    ["listed", "reviewed"],
+    "a rating nothing backs comes off the product instead of stopping the build"
+  );
+
+  const result = buildScript.dropRemovedProducts({
+    reviews,
+    products,
+    bundles: [
+      { id: "whole", name: "Whole", productIds: ["a", "b"] },
+      { id: "broken", name: "Broken Set", productIds: ["a", "b", "gone"] }
+    ],
+    quiz,
+    posts
+  });
+  eq(JSON.stringify(products[0].pairsWith), '["b"]', "a removed product leaves the pairings");
+  assert(
+    !("pairsWith" in products[1]),
+    "a product left with no pairing has none, not an empty one"
+  );
+  eq(
+    result.bundles.map((b) => b.id).join(),
+    "whole",
+    "a gift set that held a removed product comes off the shop whole"
+  );
+  const option = quiz.questions[0].options[0];
+  eq(option.recommendedProductIds.join(), "a,whole", "the quiz stops recommending it");
+  eq(option.recommendedBundleIds.join(), "whole", "and stops recommending that gift set");
+  eq(
+    JSON.stringify(reviews),
+    '[{"id":"r1","text":"Loved it"},{"id":"r2","productId":"a"}]',
+    "a review of it is kept, as one about the shop"
+  );
+  eq(posts.map((x) => x.featuredProductId).join(), ",a", "a journal post stops featuring it");
+  const shelved = {
+    questions: [
+      {
+        options: [
+          { label: "Calm", categories: ["soak", "gone"], concerns: ["gone"], shopConcern: "gone" }
+        ]
+      }
+    ]
+  };
+  buildScript.dropRemovedProducts({
+    products,
+    quiz: shelved,
+    categories: [{ id: "soak" }],
+    concerns: [{ id: "sleep" }]
+  });
+  eq(
+    JSON.stringify(shelved.questions[0].options[0]),
+    '{"label":"Calm","categories":["soak"],"concerns":[],"shopConcern":""}',
+    "a quiz answer stops pointing at a removed category or vibe"
+  );
+  assert(
+    result.notes.some((n) => /Broken Set/.test(n) && /OFF the shop/.test(n)),
+    "the build log names the gift set that went",
+    result.notes.join(" | ")
+  );
+  eq(
+    buildScript.dropRemovedProducts({ products, bundles: result.bundles, quiz, posts }).notes
+      .length,
+    0,
+    "with nothing removed, nothing changes and nothing is reported"
+  );
 })();
 
 console.log(`\nbuild-site-data.test.js: ${passed} passed, ${failed} failed`);
