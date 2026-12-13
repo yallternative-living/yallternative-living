@@ -287,7 +287,7 @@
     "cart.marketPickup": "Recogida local en el mercado (Gratis)",
     "cart.skipShipping": "Sáltate el envío y recoge en nuestro próximo puesto del mercado",
     "cart.chooseMarket": "Elige la ubicación del próximo mercado:",
-    "cart.haveGiftCard": "¿Tienes una tarjeta de regalo o código de cupón?",
+    "cart.haveGiftCard": "Tarjeta de regalo o vale",
     "cart.giftCardCode": "Código de tarjeta de regalo",
     "cart.apply": "Aplicar",
     "cart.subtotal": "Subtotal",
@@ -713,7 +713,7 @@
     "tpl.mixMatchApplied": "¡Nivel por volumen de {price} c/u en {item} aplicado!",
     "tpl.mixMatchNext": "¡Agrega {amount} para obtener {perk}!",
     "auto.moreInfoRsvp.b097db": "Más información / RSVP",
-    "cart.havePromoCode": "¿Tienes un código?",
+    "cart.havePromoCode": "Añadir código promocional",
     "cart.promoGiftCardNotice": "Los códigos promocionales y las tarjetas de regalo no se pueden combinar. Quita la tarjeta de regalo para usar un código.",
     "cart.promoPlaceholder": "Código promocional",
     "cart.remove": "Quitar",
@@ -796,10 +796,10 @@
     "auto.containsSweetAlmondOil.1f2b34": "Contiene aceite de almendras dulces (fruto seco de árbol). Aplica una cantidad del tamaño de una moneda de diez centavos en la parte interna del antebrazo y espera 24 horas. Suspende su uso si se presenta enrojecimiento o irritación.",
     "auto.dropYourEmailIn.e710c1": "Deja tu correo electrónico en la casilla «Únete a la lista» al final de cualquier página y confírmalo desde el correo que te enviamos; llegarás a una página de bienvenida con 10% de descuento en tu primer pedido, además de fechas de mercados y novedades sobre nuevos lotes (nada de spam, cancela tu suscripción cuando quieras). El Club de Cumpleaños es aparte: después de hacer un pedido, la página de confirmación tiene una casilla «Únete al Club de Cumpleaños». Danos el mes y el día y te enviaremos por correo electrónico un código de $5 en tu cumpleaños.",
     "auto.ifWeHaveOrders.203320": "Si tenemos pedidos asociados a esa dirección, un enlace va en camino. Funciona una sola vez y vence en 24 horas. ¿No hay nada en tu bandeja de entrada? Revisa la carpeta de correo no deseado y luego vuelve a intentarlo en diez minutos.",
-    "auto.inYourCartTap.cce3c9": "En tu carrito, toca \"¿Tienes una tarjeta de regalo o un código de cupón?\" e ingresa el código (se ve como YALL-XXXX-XXXX-XXXX). Cubre todo lo que pueda del pedido, y lo que sobre se queda en el código para la próxima vez; el titular de la tarjeta recibe un correo electrónico con el saldo restante después de cada pedido. Consulta el saldo en cualquier momento con la pestaña Consultar saldo en la",
+    "auto.inYourCartTap.cce3c9": "En tu carrito, toca \"Tarjeta de regalo o vale\" e ingresa el código (se ve como YALL-XXXX-XXXX-XXXX). Cubre todo lo que pueda del pedido, y lo que sobre se queda en el código para la próxima vez; el titular de la tarjeta recibe un correo electrónico con el saldo restante después de cada pedido. Consulta el saldo en cualquier momento con la pestaña Consultar saldo en la",
     "auto.keepPouchTightlySealed.1716a6": "Mantén la bolsa bien sellada en un ambiente seco para evitar que se formen grumos. La vida útil es de 12 meses.",
     "auto.keepTheJarIn.f0cec0": "Mantén el frasco en un lugar fresco; las mantecas se ablandan con el calor del verano y se vuelven a endurecer al enfriarse. La vida útil es de 12 meses.",
-    "auto.openYourCartTap.65b3e3": "Abre tu carrito, toca \"¿Tienes un código?\" y escríbelo. Tu carrito mostrará el descuento y Stripe lo aplicará al pagar. Un código por pedido, nunca aplica descuento al envío y no se puede combinar con una tarjeta de regalo ni usarse para comprar una. Suscribirte a nuestro boletín te da un código de bienvenida del 10% para tu primer pedido, y el Club de Cumpleaños te envía un código de $5 en tu día.",
+    "auto.openYourCartTap.65b3e3": "Abre tu carrito, toca \"Añadir código promocional\" y escríbelo. Tu carrito mostrará el descuento y Stripe lo aplicará al pagar. Un código por pedido, nunca aplica descuento al envío y no se puede combinar con una tarjeta de regalo ni usarse para comprar una. Suscribirte a nuestro boletín te da un código de bienvenida del 10% para tu primer pedido, y el Club de Cumpleaños te envía un código de $5 en tu día.",
     "auto.openedOrUsedSalves.53aef8": "Los ungüentos, exfoliantes, bálsamos y sales de baño abiertos o usados son venta final por razones de higiene; una vez roto el sello, es tuyo. La ropa sin usar y los artículos que aún conserven el sello se pueden cambiar dentro de los 14 días posteriores a la entrega: envíanos un correo electrónico con tu número de pedido y comenzaremos el trámite (tú cubres el envío del cambio a menos que nos hayamos equivocado). ¿Llegó roto o equivocado? Corre por nuestra cuenta: envíanos un correo electrónico dentro de los 7 días con una foto del artículo y del paquete, y lo resolveremos con un reemplazo o un reembolso. El texto completo está en nuestra",
     "auto.pageOnlyYourEmail.f3bf64": ". Solo se requieren tu correo electrónico y lo que pasó, una persona real lee cada mensaje y recibes un número de referencia por correo electrónico para que puedas darle seguimiento.",
     "auto.pickAnyWholeDollar.32a83c": "Elige cualquier monto en dólares enteros de $10 a $500 en la",
@@ -910,7 +910,7 @@
     "home.days": "Días,",
     "home.hoursUntil": "Horas para",
     "auto.ozTinThatSoftens.6e60fb": "Una lata de 2 oz que suaviza el vello facial áspero, suaviza la piel seca debajo y huele a un trago fuerte y madera de cedro en vez de al pasillo de una farmacia. Fijación ligera, cero grasa, auténtico material para regalo.",
-    "auto.allTheGoodsAll.c87cf8": "Todo lo bueno para todos los estados de ánimo. Ropa suave para mostrarte tal como eres, ungüentos y bálsamos para talones ásperos y días difíciles, productos para el cuerpo y la piel que huelen a una buena decisión, baños que convierten la tina en una experiencia religiosa, y un rincón de pociones y hechizos para esos pequeños accesorios brujiles que no sabías que necesitabas. La ropa tiene nuestro propio arte original; cada ungüento, baño y exfoliante se mezcla, se vierte y se revuelve a mano en lotes pequeños aquí mismo en Landrum, SC.",
+    "auto.allTheGoodsAll.c87cf8": "Ungüentos para manos ásperas. Sales de baño para días largos. Savanna prepara cada ungüento, mezcla de sales y exfoliante en pequeños lotes en Landrum, SC. También encontrarás camisetas con diseños propios y un toque de brujería.",
     "auto.aromatherapyAndSpaceClearing.ecef55": "Bruma de aromaterapia y limpieza de espacios. Para uso en habitaciones y umbrales; evita rociar directamente en los ojos. Mantén fuera del alcance de las mascotas, en especial gatos, al rociar.",
     "auto.builtForWhenThe.09ee4f": "Pensado para cuando el aire de Blue Ridge se pone fresco y buscas un momento acogedor al final del día: prepara una tina tibia con sales backroad de menta y pimienta negra, acondiciona cutículas secas y manos ásperas con nuestra lata de incienso y termina con manteca de karité batida con lavanda antes de acostarte. Confort de temporada fría en tres pasos sencillos.",
     "auto.containsSweetAlmondOil.0f2403": "Contiene aceite de almendra dulce (fruto seco de árbol). Aplica una pequeña cantidad en la parte interna del antebrazo 24 horas antes del primer uso para verificar compatibilidad con los aceites esenciales.",
@@ -1190,7 +1190,7 @@
     "auto.essentialOilFreeBut.bf19ea": "Sin aceites esenciales, pero no es una fórmula suave: la base espumosa contiene lauril sulfato de sodio, alcohol desnaturalizado y metilisotiazolinona. Si tu piel es reactiva o ya sabes que no toleras la MI, este exfoliante no es para ti.",
     "auto.noteEssentialOilFree.29c2fe": "Nota: Sin aceites esenciales, pero no es una fórmula suave: la base espumosa contiene lauril sulfato de sodio, alcohol desnaturalizado y metilisotiazolinona. Si tu piel es reactiva o ya sabes que no toleras la MI, este exfoliante no es para ti.",
     "auto.keepLidClosedBetween.9b5897": "Mantén la tapa cerrada entre usos para que no entre agua. La vida útil es de 6–12 meses.",
-    "auto.pumicePinkSaltAnd.7dfcff": "Piedra pómez, sal rosa y azúcar para la grasa y la mugre; aceite de coco y de oliva para que tus manos no lo paguen. Hace espuma, así que también lleva una base surfactante espumante en la mezcla, detallada por completo en la etiqueta. Un exfoliante de 4 oz hecho para manos que trabajan para ganarse la vida."
+    "auto.pumicePinkSaltAnd.7dfcff": "Bourbon & Grit Backroad Degreaser es nuestro exfoliante de manos de 4 oz con un cálido aroma a bourbon y vainilla. La piedra pómez, la sal rosa y el azúcar eliminan la suciedad, y los aceites de coco y oliva miman esas manos trabajadoras."
   }
 };
 

@@ -5,6 +5,114 @@
     <link>https://yallternativeliving.com/shop.html</link>
     <description>Handmade small-batch salves, bath soaks, body care, and apparel from Y'allternative Living in Landrum, SC.</description>
     <item>
+      <g:id>frankincense-salve-2-oz</g:id>
+      <g:item_group_id>frankincense-salve</g:item_group_id>
+      <g:title>Y&#39;all Heal Now Miracle Frankincense Salve - 2 oz</g:title>
+      <g:description>One little tin, a whole lot of jobs: dry cuticles, rough heels, wind-chapped patches, post-shave dryness. Whatever&#39;s rough, this goes on it. Calendula, arnica, and five essential oils in a beeswax-shea base, mixed by hand in a 2 oz tin in Landrum, SC.</g:description>
+      <g:link>https://yallternativeliving.com/products/frankincense-salve.html?variant=2%20oz</g:link>
+      <g:image_link>https://yallternativeliving.com/assets/img/frankincense-salve.jpg</g:image_link>
+      <g:additional_image_link>https://yallternativeliving.com/assets/img/frankincense-salve-alt1.jpg</g:additional_image_link>
+      <g:additional_image_link>https://yallternativeliving.com/assets/img/frankincense-salve-alt2.jpg</g:additional_image_link>
+      <g:additional_image_link>https://yallternativeliving.com/assets/img/frankincense-salve-alt3.jpg</g:additional_image_link>
+      <g:availability>in_stock</g:availability>
+      <g:price>20.00 USD</g:price>
+      <g:brand>Y'allternative Living</g:brand>
+      <g:identifier_exists>no</g:identifier_exists>
+      <g:condition>new</g:condition>
+      <g:product_type>Salves &amp; Balms</g:product_type>
+      <g:google_product_category>Health &amp; Beauty &gt; Personal Care &gt; Cosmetics &gt; Skin Care</g:google_product_category>
+      <g:size>2 oz</g:size>
+      <g:shipping>
+        <g:country>US</g:country>
+        <g:price>10.00 USD</g:price>
+        <g:min_handling_time>1</g:min_handling_time>
+        <g:max_handling_time>3</g:max_handling_time>
+        <g:min_transit_time>2</g:min_transit_time>
+        <g:max_transit_time>5</g:max_transit_time>
+      </g:shipping>
+    </item>
+    <item>
+      <g:id>frankincense-salve-1-oz</g:id>
+      <g:item_group_id>frankincense-salve</g:item_group_id>
+      <g:title>Y&#39;all Heal Now Miracle Frankincense Salve - 1 oz</g:title>
+      <g:description>One little tin, a whole lot of jobs: dry cuticles, rough heels, wind-chapped patches, post-shave dryness. Whatever&#39;s rough, this goes on it. Calendula, arnica, and five essential oils in a beeswax-shea base, mixed by hand in a 2 oz tin in Landrum, SC.</g:description>
+      <g:link>https://yallternativeliving.com/products/frankincense-salve.html?variant=1%20oz</g:link>
+      <g:image_link>https://yallternativeliving.com/assets/img/frankincense-salve.jpg</g:image_link>
+      <g:additional_image_link>https://yallternativeliving.com/assets/img/frankincense-salve-alt1.jpg</g:additional_image_link>
+      <g:additional_image_link>https://yallternativeliving.com/assets/img/frankincense-salve-alt2.jpg</g:additional_image_link>
+      <g:additional_image_link>https://yallternativeliving.com/assets/img/frankincense-salve-alt3.jpg</g:additional_image_link>
+      <g:availability>in_stock</g:availability>
+      <g:price>14.00 USD</g:price>
+      <g:brand>Y'allternative Living</g:brand>
+      <g:identifier_exists>no</g:identifier_exists>
+      <g:condition>new</g:condition>
+      <g:product_type>Salves &amp; Balms</g:product_type>
+      <g:google_product_category>Health &amp; Beauty &gt; Personal Care &gt; Cosmetics &gt; Skin Care</g:google_product_category>
+      <g:size>1 oz</g:size>
+      <g:shipping>
+        <g:country>US</g:country>
+        <g:price>10.00 USD</g:price>
+        <g:min_handling_time>1</g:min_handling_time>
+        <g:max_handling_time>3</g:max_handling_time>
+        <g:min_transit_time>2</g:min_transit_time>
+        <g:max_transit_time>5</g:max_transit_time>
+      </g:shipping>
+    </item>
+    <item>
+      <g:id>backroad-soak-10-oz</g:id>
+      <g:item_group_id>backroad-soak</g:item_group_id>
+      <g:title>Backroad Recovery Epsom Salt Soak - 10 oz</g:title>
+      <g:description>Peppermint, lavender, black pepper, and ylang ylang for whatever the backroads (or the day) put you through. Stir a scoop into a warm bath, soak 20 to 30 minutes, come out looser than you went in.</g:description>
+      <g:link>https://yallternativeliving.com/products/backroad-soak.html?variant=10%20oz</g:link>
+      <g:image_link>https://yallternativeliving.com/assets/img/backroad-soak.jpg</g:image_link>
+      <g:additional_image_link>https://yallternativeliving.com/assets/img/backroad-soak-alt1.jpg</g:additional_image_link>
+      <g:additional_image_link>https://yallternativeliving.com/assets/img/backroad-soak-alt2.jpg</g:additional_image_link>
+      <g:additional_image_link>https://yallternativeliving.com/assets/img/backroad-soak-alt3.jpg</g:additional_image_link>
+      <g:availability>in_stock</g:availability>
+      <g:price>10.00 USD</g:price>
+      <g:brand>Y'allternative Living</g:brand>
+      <g:identifier_exists>no</g:identifier_exists>
+      <g:condition>new</g:condition>
+      <g:product_type>Soaks</g:product_type>
+      <g:google_product_category>Health &amp; Beauty &gt; Personal Care &gt; Cosmetics &gt; Bath &amp; Body &gt; Bath Salts &amp; Soaks</g:google_product_category>
+      <g:size>10 oz</g:size>
+      <g:shipping>
+        <g:country>US</g:country>
+        <g:price>10.00 USD</g:price>
+        <g:min_handling_time>1</g:min_handling_time>
+        <g:max_handling_time>3</g:max_handling_time>
+        <g:min_transit_time>2</g:min_transit_time>
+        <g:max_transit_time>5</g:max_transit_time>
+      </g:shipping>
+    </item>
+    <item>
+      <g:id>backroad-soak-24-oz</g:id>
+      <g:item_group_id>backroad-soak</g:item_group_id>
+      <g:title>Backroad Recovery Epsom Salt Soak - 24 oz</g:title>
+      <g:description>Peppermint, lavender, black pepper, and ylang ylang for whatever the backroads (or the day) put you through. Stir a scoop into a warm bath, soak 20 to 30 minutes, come out looser than you went in.</g:description>
+      <g:link>https://yallternativeliving.com/products/backroad-soak.html?variant=24%20oz</g:link>
+      <g:image_link>https://yallternativeliving.com/assets/img/backroad-soak.jpg</g:image_link>
+      <g:additional_image_link>https://yallternativeliving.com/assets/img/backroad-soak-alt1.jpg</g:additional_image_link>
+      <g:additional_image_link>https://yallternativeliving.com/assets/img/backroad-soak-alt2.jpg</g:additional_image_link>
+      <g:additional_image_link>https://yallternativeliving.com/assets/img/backroad-soak-alt3.jpg</g:additional_image_link>
+      <g:availability>in_stock</g:availability>
+      <g:price>18.00 USD</g:price>
+      <g:brand>Y'allternative Living</g:brand>
+      <g:identifier_exists>no</g:identifier_exists>
+      <g:condition>new</g:condition>
+      <g:product_type>Soaks</g:product_type>
+      <g:google_product_category>Health &amp; Beauty &gt; Personal Care &gt; Cosmetics &gt; Bath &amp; Body &gt; Bath Salts &amp; Soaks</g:google_product_category>
+      <g:size>24 oz</g:size>
+      <g:shipping>
+        <g:country>US</g:country>
+        <g:price>10.00 USD</g:price>
+        <g:min_handling_time>1</g:min_handling_time>
+        <g:max_handling_time>3</g:max_handling_time>
+        <g:min_transit_time>2</g:min_transit_time>
+        <g:max_transit_time>5</g:max_transit_time>
+      </g:shipping>
+    </item>
+    <item>
       <g:id>tank-top-s</g:id>
       <g:item_group_id>tank-top</g:item_group_id>
       <g:title>Y&#39;allternative Living Tank Top - S</g:title>
@@ -245,60 +353,6 @@
       </g:shipping>
     </item>
     <item>
-      <g:id>frankincense-salve-2-oz</g:id>
-      <g:item_group_id>frankincense-salve</g:item_group_id>
-      <g:title>Y&#39;all Heal Now Miracle Frankincense Salve - 2 oz</g:title>
-      <g:description>One little tin, a whole lot of jobs: dry cuticles, rough heels, wind-chapped patches, post-shave dryness. Whatever&#39;s rough, this goes on it. Calendula, arnica, and five essential oils in a beeswax-shea base, mixed by hand in a 2 oz tin in Landrum, SC.</g:description>
-      <g:link>https://yallternativeliving.com/products/frankincense-salve.html?variant=2%20oz</g:link>
-      <g:image_link>https://yallternativeliving.com/assets/img/frankincense-salve.jpg</g:image_link>
-      <g:additional_image_link>https://yallternativeliving.com/assets/img/frankincense-salve-alt1.jpg</g:additional_image_link>
-      <g:additional_image_link>https://yallternativeliving.com/assets/img/frankincense-salve-alt2.jpg</g:additional_image_link>
-      <g:additional_image_link>https://yallternativeliving.com/assets/img/frankincense-salve-alt3.jpg</g:additional_image_link>
-      <g:availability>in_stock</g:availability>
-      <g:price>20.00 USD</g:price>
-      <g:brand>Y'allternative Living</g:brand>
-      <g:identifier_exists>no</g:identifier_exists>
-      <g:condition>new</g:condition>
-      <g:product_type>Salves &amp; Balms</g:product_type>
-      <g:google_product_category>Health &amp; Beauty &gt; Personal Care &gt; Cosmetics &gt; Skin Care</g:google_product_category>
-      <g:size>2 oz</g:size>
-      <g:shipping>
-        <g:country>US</g:country>
-        <g:price>10.00 USD</g:price>
-        <g:min_handling_time>1</g:min_handling_time>
-        <g:max_handling_time>3</g:max_handling_time>
-        <g:min_transit_time>2</g:min_transit_time>
-        <g:max_transit_time>5</g:max_transit_time>
-      </g:shipping>
-    </item>
-    <item>
-      <g:id>frankincense-salve-1-oz</g:id>
-      <g:item_group_id>frankincense-salve</g:item_group_id>
-      <g:title>Y&#39;all Heal Now Miracle Frankincense Salve - 1 oz</g:title>
-      <g:description>One little tin, a whole lot of jobs: dry cuticles, rough heels, wind-chapped patches, post-shave dryness. Whatever&#39;s rough, this goes on it. Calendula, arnica, and five essential oils in a beeswax-shea base, mixed by hand in a 2 oz tin in Landrum, SC.</g:description>
-      <g:link>https://yallternativeliving.com/products/frankincense-salve.html?variant=1%20oz</g:link>
-      <g:image_link>https://yallternativeliving.com/assets/img/frankincense-salve.jpg</g:image_link>
-      <g:additional_image_link>https://yallternativeliving.com/assets/img/frankincense-salve-alt1.jpg</g:additional_image_link>
-      <g:additional_image_link>https://yallternativeliving.com/assets/img/frankincense-salve-alt2.jpg</g:additional_image_link>
-      <g:additional_image_link>https://yallternativeliving.com/assets/img/frankincense-salve-alt3.jpg</g:additional_image_link>
-      <g:availability>in_stock</g:availability>
-      <g:price>14.00 USD</g:price>
-      <g:brand>Y'allternative Living</g:brand>
-      <g:identifier_exists>no</g:identifier_exists>
-      <g:condition>new</g:condition>
-      <g:product_type>Salves &amp; Balms</g:product_type>
-      <g:google_product_category>Health &amp; Beauty &gt; Personal Care &gt; Cosmetics &gt; Skin Care</g:google_product_category>
-      <g:size>1 oz</g:size>
-      <g:shipping>
-        <g:country>US</g:country>
-        <g:price>10.00 USD</g:price>
-        <g:min_handling_time>1</g:min_handling_time>
-        <g:max_handling_time>3</g:max_handling_time>
-        <g:min_transit_time>2</g:min_transit_time>
-        <g:max_transit_time>5</g:max_transit_time>
-      </g:shipping>
-    </item>
-    <item>
       <g:id>miracle-balm</g:id>
       <g:title>Y&#39;allternative Miracle Balm</g:title>
       <g:description>No essential oils, no added fragrance. Just a rich little .5 oz balm for lips, cuticles, and anywhere skin needs backup. Gentle enough for family use (supervise young children).</g:description>
@@ -525,7 +579,7 @@
     <item>
       <g:id>hand-scrub</g:id>
       <g:title>Bourbon Vanilla Hand Scrub</g:title>
-      <g:description>Pumice, pink salt, and sugar for the grease and grime; coconut and olive oil so your hands don&#39;t pay for it. It lathers, so there is a sudsing surfactant base in the mix too, listed in full on the label. A 4 oz scrub built for hands that work for a living.</g:description>
+      <g:description>Bourbon &amp; Grit Backroad Degreaser is our 4 oz hand scrub with a warm bourbon vanilla scent. Pumice, pink salt, and sugar tackle the grime, while coconut and olive oils give hard-working hands a little love.</g:description>
       <g:link>https://yallternativeliving.com/products/hand-scrub.html</g:link>
       <g:image_link>https://yallternativeliving.com/assets/img/hand-scrub.jpg</g:image_link>
       <g:additional_image_link>https://yallternativeliving.com/assets/img/hand-scrub-alt1.jpg</g:additional_image_link>
@@ -582,60 +636,6 @@
       <g:image_link>https://yallternativeliving.com/assets/img/lavender-soak.jpg</g:image_link>
       <g:additional_image_link>https://yallternativeliving.com/assets/img/lavender-soak-alt1.jpg</g:additional_image_link>
       <g:additional_image_link>https://yallternativeliving.com/assets/img/lavender-soak-alt2.jpg</g:additional_image_link>
-      <g:availability>in_stock</g:availability>
-      <g:price>18.00 USD</g:price>
-      <g:brand>Y'allternative Living</g:brand>
-      <g:identifier_exists>no</g:identifier_exists>
-      <g:condition>new</g:condition>
-      <g:product_type>Soaks</g:product_type>
-      <g:google_product_category>Health &amp; Beauty &gt; Personal Care &gt; Cosmetics &gt; Bath &amp; Body &gt; Bath Salts &amp; Soaks</g:google_product_category>
-      <g:size>24 oz</g:size>
-      <g:shipping>
-        <g:country>US</g:country>
-        <g:price>10.00 USD</g:price>
-        <g:min_handling_time>1</g:min_handling_time>
-        <g:max_handling_time>3</g:max_handling_time>
-        <g:min_transit_time>2</g:min_transit_time>
-        <g:max_transit_time>5</g:max_transit_time>
-      </g:shipping>
-    </item>
-    <item>
-      <g:id>backroad-soak-10-oz</g:id>
-      <g:item_group_id>backroad-soak</g:item_group_id>
-      <g:title>Backroad Recovery Epsom Salt Soak - 10 oz</g:title>
-      <g:description>Peppermint, lavender, black pepper, and ylang ylang for whatever the backroads (or the day) put you through. Stir a scoop into a warm bath, soak 20 to 30 minutes, come out looser than you went in.</g:description>
-      <g:link>https://yallternativeliving.com/products/backroad-soak.html?variant=10%20oz</g:link>
-      <g:image_link>https://yallternativeliving.com/assets/img/backroad-soak.jpg</g:image_link>
-      <g:additional_image_link>https://yallternativeliving.com/assets/img/backroad-soak-alt1.jpg</g:additional_image_link>
-      <g:additional_image_link>https://yallternativeliving.com/assets/img/backroad-soak-alt2.jpg</g:additional_image_link>
-      <g:additional_image_link>https://yallternativeliving.com/assets/img/backroad-soak-alt3.jpg</g:additional_image_link>
-      <g:availability>in_stock</g:availability>
-      <g:price>10.00 USD</g:price>
-      <g:brand>Y'allternative Living</g:brand>
-      <g:identifier_exists>no</g:identifier_exists>
-      <g:condition>new</g:condition>
-      <g:product_type>Soaks</g:product_type>
-      <g:google_product_category>Health &amp; Beauty &gt; Personal Care &gt; Cosmetics &gt; Bath &amp; Body &gt; Bath Salts &amp; Soaks</g:google_product_category>
-      <g:size>10 oz</g:size>
-      <g:shipping>
-        <g:country>US</g:country>
-        <g:price>10.00 USD</g:price>
-        <g:min_handling_time>1</g:min_handling_time>
-        <g:max_handling_time>3</g:max_handling_time>
-        <g:min_transit_time>2</g:min_transit_time>
-        <g:max_transit_time>5</g:max_transit_time>
-      </g:shipping>
-    </item>
-    <item>
-      <g:id>backroad-soak-24-oz</g:id>
-      <g:item_group_id>backroad-soak</g:item_group_id>
-      <g:title>Backroad Recovery Epsom Salt Soak - 24 oz</g:title>
-      <g:description>Peppermint, lavender, black pepper, and ylang ylang for whatever the backroads (or the day) put you through. Stir a scoop into a warm bath, soak 20 to 30 minutes, come out looser than you went in.</g:description>
-      <g:link>https://yallternativeliving.com/products/backroad-soak.html?variant=24%20oz</g:link>
-      <g:image_link>https://yallternativeliving.com/assets/img/backroad-soak.jpg</g:image_link>
-      <g:additional_image_link>https://yallternativeliving.com/assets/img/backroad-soak-alt1.jpg</g:additional_image_link>
-      <g:additional_image_link>https://yallternativeliving.com/assets/img/backroad-soak-alt2.jpg</g:additional_image_link>
-      <g:additional_image_link>https://yallternativeliving.com/assets/img/backroad-soak-alt3.jpg</g:additional_image_link>
       <g:availability>in_stock</g:availability>
       <g:price>18.00 USD</g:price>
       <g:brand>Y'allternative Living</g:brand>

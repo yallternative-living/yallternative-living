@@ -3667,7 +3667,7 @@
         : '<button type="button" class="yl-cart-giftcard-toggle" aria-expanded="' +
           (state.giftCardOpen ? "true" : "false") +
           '">' +
-          '  <svg class="yl-cart-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 12 20 22 4 22 4 12"></polyline><rect x="2" y="7" width="20" height="5"></rect><line x1="12" y1="22" x2="12" y2="7"></line><path d="M12 7H7.5a2.5 2.5 0 0 1 0-5C11 2 12 7 12 7z"></path><path d="M12 7h4.5a2.5 2.5 0 0 0 0-5C13 2 12 7 12 7z"></path></svg> Have a gift card or voucher code?' +
+          '  <svg class="yl-cart-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 12 20 22 4 22 4 12"></polyline><rect x="2" y="7" width="20" height="5"></rect><line x1="12" y1="22" x2="12" y2="7"></line><path d="M12 7H7.5a2.5 2.5 0 0 1 0-5C11 2 12 7 12 7z"></path><path d="M12 7h4.5a2.5 2.5 0 0 0 0-5C13 2 12 7 12 7z"></path></svg> Gift card or voucher' +
           "</button>" +
           '<div class="yl-cart-giftcard-form"' +
           (state.giftCardOpen ? ' style="display: flex;"' : ' style="display: none;"') +
@@ -5327,7 +5327,7 @@
     var prompt =
       typeof siteCfg.promoCodePrompt === "string" && siteCfg.promoCodePrompt.trim()
         ? siteCfg.promoCodePrompt.trim()
-        : "Have a code?";
+        : "Add promo code";
     var tagIcon =
       '<svg class="yl-cart-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20.59 13.41l-7.17 7.17a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82z"></path><line x1="7" y1="7" x2="7.01" y2="7"></line></svg>';
     var promo = state.appliedPromo;

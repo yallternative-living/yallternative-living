@@ -1458,6 +1458,11 @@
   min-width: 0;
   margin: 0;
 }
+.yl-cart-codes > .yl-cart-giftcard-wrap:has(> button[aria-expanded="false"]) {
+  background: none;
+  border: 0;
+  padding: 0;
+}
 .yl-cart-codes .yl-cart-giftcard-toggle {
   white-space: normal;
 }

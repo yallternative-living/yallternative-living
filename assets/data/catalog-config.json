@@ -1,8 +1,9 @@
 {
   "productOrder": [
+    "frankincense-salve",
+    "backroad-soak",
     "tank-top",
     "unisex-tshirt",
-    "frankincense-salve",
     "miracle-balm",
     "sleep-salve",
     "beard-salve",
@@ -11,7 +12,6 @@
     "shea-butter",
     "hand-scrub",
     "lavender-soak",
-    "backroad-soak",
     "protection-keychain",
     "bug-spray",
     "sugar-scrub",
@@ -205,7 +205,7 @@
     },
     {
       "question": "How do I use a promo code?",
-      "answer": "Open your cart, tap \"Have a code?\" and type it in. Your cart shows the discount, and Stripe applies it at checkout. One code per order, it never discounts shipping, and it can't be combined with a gift card or used to buy one. Joining our newsletter gets you a 10% welcome code for your first order, and the Birthday Club sends a $5 code on your day."
+      "answer": "Open your cart, tap \"Add promo code\" and type it in. Your cart shows the discount, and Stripe applies it at checkout. One code per order, it never discounts shipping, and it can't be combined with a gift card or used to buy one. Joining our newsletter gets you a 10% welcome code for your first order, and the Birthday Club sends a $5 code on your day."
     },
     {
       "question": "How do I send someone a gift card?",
@@ -213,7 +213,7 @@
     },
     {
       "question": "How do I use a gift card, or check what's left on it?",
-      "answer": "In your cart, tap \"Have a gift card or voucher code?\" and enter the code (it looks like YALL-XXXX-XXXX-XXXX). It covers as much of the order as it can, and whatever's left stays on the code for next time; the card's owner gets an email with the remaining balance after each order. Check a balance any time with the Check Balance tab on the [shop page](shop.html#gift-cards). A gift card takes the order's one discount slot, so a promo code can't stack on top, and a gift card can't buy another gift card."
+      "answer": "In your cart, tap \"Gift card or voucher\" and enter the code (it looks like YALL-XXXX-XXXX-XXXX). It covers as much of the order as it can, and whatever's left stays on the code for next time; the card's owner gets an email with the remaining balance after each order. Check a balance any time with the Check Balance tab on the [shop page](shop.html#gift-cards). A gift card takes the order's one discount slot, so a promo code can't stack on top, and a gift card can't buy another gift card."
     },
     {
       "question": "How long does checkout hold my items?",

@@ -279,7 +279,7 @@
     "cart.marketPickup": "Local Market Pick-up (Free)",
     "cart.skipShipping": "Skip shipping & collect at our next market booth",
     "cart.chooseMarket": "Choose Upcoming Market Location:",
-    "cart.haveGiftCard": "Have a gift card or voucher code?",
+    "cart.haveGiftCard": "Gift card or voucher",
     "cart.giftCardCode": "Gift card code",
     "cart.apply": "Apply",
     "cart.subtotal": "Subtotal",
@@ -705,7 +705,7 @@
     "tpl.mixMatchApplied": "{price}/ea {item} volume tier applied!",
     "tpl.mixMatchNext": "Add {amount} for {perk}!",
     "auto.moreInfoRsvp.b097db": "More Info / RSVP",
-    "cart.havePromoCode": "Have a code?",
+    "cart.havePromoCode": "Add promo code",
     "cart.promoGiftCardNotice": "Promo codes and gift cards can't be combined. Remove the gift card to use a code.",
     "cart.promoPlaceholder": "Promo code",
     "cart.remove": "Remove",
@@ -788,10 +788,10 @@
     "auto.containsSweetAlmondOil.1f2b34": "Contains sweet almond oil (tree nut). Apply a dime-sized amount to the inner forearm and wait 24 hours. Discontinue use if redness or irritation occurs.",
     "auto.dropYourEmailIn.e710c1": "Drop your email in the Join The List box at the bottom of any page and confirm it from the email we send; you'll land on a welcome page with 10% off your first order, plus market dates and new-batch news (no spam, unsubscribe whenever). The Birthday Club is separate: after you place an order, the confirmation page has a Join The Birthday Club box. Give us the month and day and we'll email you a $5 code on your birthday.",
     "auto.ifWeHaveOrders.203320": "If we have orders for that address, a link is on its way. It works once and expires in 24 hours. Nothing in your inbox? Check spam, then try again in ten minutes.",
-    "auto.inYourCartTap.cce3c9": "In your cart, tap \"Have a gift card or voucher code?\" and enter the code (it looks like YALL-XXXX-XXXX-XXXX). It covers as much of the order as it can, and whatever's left stays on the code for next time; the card's owner gets an email with the remaining balance after each order. Check a balance any time with the Check Balance tab on the",
+    "auto.inYourCartTap.cce3c9": "In your cart, tap \"Gift card or voucher\" and enter the code (it looks like YALL-XXXX-XXXX-XXXX). It covers as much of the order as it can, and whatever's left stays on the code for next time; the card's owner gets an email with the remaining balance after each order. Check a balance any time with the Check Balance tab on the",
     "auto.keepPouchTightlySealed.1716a6": "Keep pouch tightly sealed in a dry environment to prevent clumping. Shelf life is 12 months.",
     "auto.keepTheJarIn.f0cec0": "Keep the jar in a cool spot; the butters soften in summer heat and firm back up when cool. Shelf life is 12 months.",
-    "auto.openYourCartTap.65b3e3": "Open your cart, tap \"Have a code?\" and type it in. Your cart shows the discount, and Stripe applies it at checkout. One code per order, it never discounts shipping, and it can't be combined with a gift card or used to buy one. Joining our newsletter gets you a 10% welcome code for your first order, and the Birthday Club sends a $5 code on your day.",
+    "auto.openYourCartTap.65b3e3": "Open your cart, tap \"Add promo code\" and type it in. Your cart shows the discount, and Stripe applies it at checkout. One code per order, it never discounts shipping, and it can't be combined with a gift card or used to buy one. Joining our newsletter gets you a 10% welcome code for your first order, and the Birthday Club sends a $5 code on your day.",
     "auto.openedOrUsedSalves.53aef8": "Opened or used salves, scrubs, balms, and soaks are final sale for hygiene reasons; once the seal's broken, it's yours. Unworn apparel and still-sealed items can be exchanged within 14 days of delivery: email us your order number and we'll get it started (you cover the exchange postage unless we goofed). Arrived broken or wrong? That's on us: email us within 7 days with a photo of the item and the packaging and we'll make it right with a replacement or a refund. The full wording is on our",
     "auto.pageOnlyYourEmail.f3bf64": "page. Only your email and what happened are required, a real person reads every one, and you get a reference number by email so you can follow up.",
     "auto.pickAnyWholeDollar.32a83c": "Pick any whole-dollar amount from $10 to $500 on the",
@@ -902,7 +902,7 @@
     "home.days": "Days,",
     "home.hoursUntil": "Hours until",
     "auto.ozTinThatSoftens.6e60fb": "A 2 oz tin that softens coarse facial hair, softens the dry skin underneath, and smells like a stiff drink and cedarwood instead of a drugstore aisle. Light hold, zero grease, genuinely good gift material.",
-    "auto.allTheGoodsAll.c87cf8": "All the goods, all the moods. Soft apparel for showing up exactly as yourself, salves & balms for rough heels and tougher days, body & skin stuff that smells like a good decision, soaks that turn a bathtub into a religious experience, and a potions & spellwork corner for the witchy little accessories you didn't know you needed. The apparel is our own original artwork; every salve, soak, and scrub is mixed, poured, and stirred by hand in small batches right here in Landrum, SC.",
+    "auto.allTheGoodsAll.c87cf8": "Salves for rough hands. Soaks for long days. Savanna makes every salve, soak, and scrub in small batches in Landrum, SC. You'll also find tees with our own artwork and a little something for the witchy folks.",
     "auto.aromatherapyAndSpaceClearing.ecef55": "Aromatherapy and space-clearing mist. For room and threshold use; avoid spraying directly into eyes. Keep out of reach of pets, especially cats, when misting.",
     "auto.builtForWhenThe.09ee4f": "Built for when the Blue Ridge air turns crisp and you want a cozy evening wind-down: draw a warm tub with peppermint and black pepper backroad salts, condition dry cuticles and rough hands with our frankincense tin, and finish with thick whipped lavender shea before bed. Cold-weather comfort in three easy steps.",
     "auto.containsSweetAlmondOil.0f2403": "Contains sweet almond oil (tree nut). Apply a small dab to inner forearm 24 hours before first use to ensure compatibility with essential oils.",
@@ -1182,6 +1182,6 @@
     "auto.essentialOilFreeBut.bf19ea": "Essential-oil free, but not a mild formula: the sudsing base brings sodium lauryl sulfate, denatured alcohol and methylisothiazolinone with it. If your skin is reactive, or you already know MI is one of yours, this is not the scrub for you.",
     "auto.keepLidClosedBetween.9b5897": "Keep lid closed between uses to keep water out. Shelf life is 6–12 months.",
     "auto.noteEssentialOilFree.29c2fe": "Note: Essential-oil free, but not a mild formula: the sudsing base brings sodium lauryl sulfate, denatured alcohol and methylisothiazolinone with it. If your skin is reactive, or you already know MI is one of yours, this is not the scrub for you.",
-    "auto.pumicePinkSaltAnd.7dfcff": "Pumice, pink salt, and sugar for the grease and grime; coconut and olive oil so your hands don't pay for it. It lathers, so there is a sudsing surfactant base in the mix too, listed in full on the label. A 4 oz scrub built for hands that work for a living."
+    "auto.pumicePinkSaltAnd.7dfcff": "Bourbon & Grit Backroad Degreaser is our 4 oz hand scrub with a warm bourbon vanilla scent. Pumice, pink salt, and sugar tackle the grime, while coconut and olive oils give hard-working hands a little love."
   }
 }

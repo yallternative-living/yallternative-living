@@ -46,7 +46,7 @@ window.YL_CONTENT = {
     "formspreeRestockId": "",
     "welcomeCode": "YALL10",
     "enablePromoCodes": true,
-    "promoCodePrompt": "Have a code?",
+    "promoCodePrompt": "Add promo code",
     "promoCodeGiftCardNotice": "Promo codes and gift cards can't be combined. Remove the gift card to use a code.",
     "umamiWebsiteId": "a134e5d8-e8e5-4a8e-90e9-c21e9dba5acb",
     "enableLiveChat": false,
@@ -163,7 +163,7 @@ window.YL_CONTENT = {
   },
   "shop": {
     "heroTitle": "The Full Collection, Y'all",
-    "heroIntro": "All the goods, all the moods. Soft apparel for showing up exactly as yourself, salves & balms for rough heels and tougher days, body & skin stuff that smells like a good decision, soaks that turn a bathtub into a religious experience, and a potions & spellwork corner for the witchy little accessories you didn't know you needed. The apparel is our own original artwork; every salve, soak, and scrub is mixed, poured, and stirred by hand in small batches right here in Landrum, SC.",
+    "heroIntro": "Salves for rough hands. Soaks for long days. Savanna makes every salve, soak, and scrub in small batches in Landrum, SC. You'll also find tees with our own artwork and a little something for the witchy folks.",
     "giftCardImage": "assets/img/gift-card.png",
     "filterUi": {
       "filterButton": "Filter",

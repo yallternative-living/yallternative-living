@@ -2180,14 +2180,14 @@ singletons:
               widget: boolean,
               default: true,
               required: false,
-              hint: "Adds a 'Have a code?' box to the cart that checks the code and shows the discount before checkout. Manage codes in [Stripe Coupons](https://dashboard.stripe.com/coupons) (create a Coupon, then add a Promotion code like YALL10; leave product restrictions unticked). Codes can't combine with gift cards or discount gift-card purchases."
+              hint: "Adds a 'Add promo code' box to the cart that checks the code and shows the discount before checkout. Manage codes in [Stripe Coupons](https://dashboard.stripe.com/coupons) (create a Coupon, then add a Promotion code like YALL10; leave product restrictions unticked). Codes can't combine with gift cards or discount gift-card purchases."
             }
           - {
               name: promoCodePrompt,
               label: "Shop · Promo code prompt",
               widget: string,
               required: false,
-              default: "Have a code?",
+              default: "Add promo code",
               hint: "The short link in the cart that opens the promo code box. Keep it short; it sits beside the gift card link."
             }
           - {

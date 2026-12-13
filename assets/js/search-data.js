@@ -7,6 +7,134 @@ window.YL_SEARCH_INDEX = {
   "version": "2026.09.04",
   "products": [
     {
+      "id": "frankincense-salve",
+      "name": "Y'all Heal Now Miracle Frankincense Salve",
+      "category": "salves",
+      "categoryLabel": "Salves & Balms",
+      "price": 20,
+      "originalPrice": null,
+      "formattedPrice": "$20",
+      "image": "assets/img/frankincense-salve.jpg",
+      "inStock": true,
+      "comingSoon": false,
+      "estimatedBatchDate": null,
+      "featured": true,
+      "blurb": "One little tin, a whole lot of jobs: dry cuticles, rough heels, wind-chapped patches, post-shave dryness. Whatever's rough, this goes on it. Calendula, arnica, and five essential oils in a beeswax-shea base, mixed by hand in a 2 oz tin in Landrum, SC.",
+      "ingredients": [
+        "Beeswax",
+        "Shea Butter",
+        "Coconut Oil",
+        "Almond Oil",
+        "Arnica",
+        "Calendula",
+        "Vitamin E",
+        "Essential Oils (Lavender, Tea Tree, Frankincense, Rosemary, Chamomile)"
+      ],
+      "ingredientsLabel": "Ingredients",
+      "scent": "Herbal & Woodsy",
+      "tags": [
+        "bestseller"
+      ],
+      "concerns": [
+        "dry-skin",
+        "sore-muscles"
+      ],
+      "keywords": [
+        "dry skin",
+        "chapped hands",
+        "wind-chapped",
+        "herbal balm",
+        "cuticles",
+        "frankincense",
+        "rosemary",
+        "woodsy"
+      ],
+      "autoKeywords": [],
+      "variants": {
+        "name": "Size",
+        "options": [
+          {
+            "label": "2 oz",
+            "priceDelta": 0
+          },
+          {
+            "label": "1 oz",
+            "priceDelta": -6
+          }
+        ]
+      },
+      "pairsWith": [
+        "hand-scrub",
+        "miracle-balm"
+      ],
+      "ritualTitle": "The Heavy Working Hands & Skin Revival",
+      "url": "products/frankincense-salve.html",
+      "shopUrl": "shop.html#frankincense-salve"
+    },
+    {
+      "id": "backroad-soak",
+      "name": "Backroad Recovery Epsom Salt Soak",
+      "category": "soaks",
+      "categoryLabel": "Soaks",
+      "price": 10,
+      "originalPrice": null,
+      "formattedPrice": "$10",
+      "image": "assets/img/backroad-soak.jpg",
+      "inStock": true,
+      "comingSoon": false,
+      "estimatedBatchDate": null,
+      "featured": true,
+      "blurb": "Peppermint, lavender, black pepper, and ylang ylang for whatever the backroads (or the day) put you through. Stir a scoop into a warm bath, soak 20 to 30 minutes, come out looser than you went in.",
+      "ingredients": [
+        "Epsom Salt",
+        "Baking Soda",
+        "Cornstarch",
+        "Coconut Oil",
+        "Polysorbate 80",
+        "Essential Oils (Peppermint, Lavender, Black Pepper, Ylang Ylang, Cedar, Rosemary)"
+      ],
+      "ingredientsLabel": "Ingredients",
+      "scent": "Herbal & Woodsy",
+      "tags": [
+        "vegan"
+      ],
+      "concerns": [
+        "sore-muscles",
+        "sleep-relaxation"
+      ],
+      "keywords": [
+        "post-hike",
+        "tired legs",
+        "post workout",
+        "after the gym",
+        "epsom salts",
+        "rosemary",
+        "peppermint",
+        "tension bath"
+      ],
+      "autoKeywords": [],
+      "variants": {
+        "name": "Size",
+        "options": [
+          {
+            "label": "10 oz",
+            "priceDelta": 0
+          },
+          {
+            "label": "24 oz",
+            "priceDelta": 8
+          }
+        ]
+      },
+      "pairsWith": [
+        "frankincense-salve",
+        "hand-scrub"
+      ],
+      "ritualTitle": "The Trailhead Wind-Down Ritual",
+      "url": "products/backroad-soak.html",
+      "shopUrl": "shop.html#backroad-soak"
+    },
+    {
       "id": "tank-top",
       "name": "Y'allternative Living Tank Top",
       "category": "apparel",
@@ -127,71 +255,6 @@ window.YL_SEARCH_INDEX = {
       "ritualTitle": "",
       "url": "products/unisex-tshirt.html",
       "shopUrl": "shop.html#unisex-tshirt"
-    },
-    {
-      "id": "frankincense-salve",
-      "name": "Y'all Heal Now Miracle Frankincense Salve",
-      "category": "salves",
-      "categoryLabel": "Salves & Balms",
-      "price": 20,
-      "originalPrice": null,
-      "formattedPrice": "$20",
-      "image": "assets/img/frankincense-salve.jpg",
-      "inStock": true,
-      "comingSoon": false,
-      "estimatedBatchDate": null,
-      "featured": true,
-      "blurb": "One little tin, a whole lot of jobs: dry cuticles, rough heels, wind-chapped patches, post-shave dryness. Whatever's rough, this goes on it. Calendula, arnica, and five essential oils in a beeswax-shea base, mixed by hand in a 2 oz tin in Landrum, SC.",
-      "ingredients": [
-        "Beeswax",
-        "Shea Butter",
-        "Coconut Oil",
-        "Almond Oil",
-        "Arnica",
-        "Calendula",
-        "Vitamin E",
-        "Essential Oils (Lavender, Tea Tree, Frankincense, Rosemary, Chamomile)"
-      ],
-      "ingredientsLabel": "Ingredients",
-      "scent": "Herbal & Woodsy",
-      "tags": [
-        "bestseller"
-      ],
-      "concerns": [
-        "dry-skin",
-        "sore-muscles"
-      ],
-      "keywords": [
-        "dry skin",
-        "chapped hands",
-        "wind-chapped",
-        "herbal balm",
-        "cuticles",
-        "frankincense",
-        "rosemary",
-        "woodsy"
-      ],
-      "autoKeywords": [],
-      "variants": {
-        "name": "Size",
-        "options": [
-          {
-            "label": "2 oz",
-            "priceDelta": 0
-          },
-          {
-            "label": "1 oz",
-            "priceDelta": -6
-          }
-        ]
-      },
-      "pairsWith": [
-        "hand-scrub",
-        "miracle-balm"
-      ],
-      "ritualTitle": "The Heavy Working Hands & Skin Revival",
-      "url": "products/frankincense-salve.html",
-      "shopUrl": "shop.html#frankincense-salve"
     },
     {
       "id": "miracle-balm",
@@ -560,7 +623,7 @@ window.YL_SEARCH_INDEX = {
       "comingSoon": false,
       "estimatedBatchDate": null,
       "featured": false,
-      "blurb": "Pumice, pink salt, and sugar for the grease and grime; coconut and olive oil so your hands don't pay for it. It lathers, so there is a sudsing surfactant base in the mix too, listed in full on the label. A 4 oz scrub built for hands that work for a living.",
+      "blurb": "Bourbon & Grit Backroad Degreaser is our 4 oz hand scrub with a warm bourbon vanilla scent. Pumice, pink salt, and sugar tackle the grime, while coconut and olive oils give hard-working hands a little love.",
       "ingredients": [
         "Pumice",
         "Himalayan Pink Salt",
@@ -669,69 +732,6 @@ window.YL_SEARCH_INDEX = {
       "ritualTitle": "The Evening Bath & Unwind Ritual",
       "url": "products/lavender-soak.html",
       "shopUrl": "shop.html#lavender-soak"
-    },
-    {
-      "id": "backroad-soak",
-      "name": "Backroad Recovery Epsom Salt Soak",
-      "category": "soaks",
-      "categoryLabel": "Soaks",
-      "price": 10,
-      "originalPrice": null,
-      "formattedPrice": "$10",
-      "image": "assets/img/backroad-soak.jpg",
-      "inStock": true,
-      "comingSoon": false,
-      "estimatedBatchDate": null,
-      "featured": true,
-      "blurb": "Peppermint, lavender, black pepper, and ylang ylang for whatever the backroads (or the day) put you through. Stir a scoop into a warm bath, soak 20 to 30 minutes, come out looser than you went in.",
-      "ingredients": [
-        "Epsom Salt",
-        "Baking Soda",
-        "Cornstarch",
-        "Coconut Oil",
-        "Polysorbate 80",
-        "Essential Oils (Peppermint, Lavender, Black Pepper, Ylang Ylang, Cedar, Rosemary)"
-      ],
-      "ingredientsLabel": "Ingredients",
-      "scent": "Herbal & Woodsy",
-      "tags": [
-        "vegan"
-      ],
-      "concerns": [
-        "sore-muscles",
-        "sleep-relaxation"
-      ],
-      "keywords": [
-        "post-hike",
-        "tired legs",
-        "post workout",
-        "after the gym",
-        "epsom salts",
-        "rosemary",
-        "peppermint",
-        "tension bath"
-      ],
-      "autoKeywords": [],
-      "variants": {
-        "name": "Size",
-        "options": [
-          {
-            "label": "10 oz",
-            "priceDelta": 0
-          },
-          {
-            "label": "24 oz",
-            "priceDelta": 8
-          }
-        ]
-      },
-      "pairsWith": [
-        "frankincense-salve",
-        "hand-scrub"
-      ],
-      "ritualTitle": "The Trailhead Wind-Down Ritual",
-      "url": "products/backroad-soak.html",
-      "shopUrl": "shop.html#backroad-soak"
     },
     {
       "id": "protection-keychain",
@@ -2040,7 +2040,7 @@ window.YL_SEARCH_INDEX = {
     {
       "id": "faq-8",
       "question": "How do I use a promo code?",
-      "answer": "Open your cart, tap \"Have a code?\" and type it in. Your cart shows the discount, and Stripe applies it at checkout. One code per order, it never discounts shipping, and it can't be combined with a gift card or used to buy one. Joining our newsletter gets you a 10% welcome code for your first order, and the Birthday Club sends a $5 code on your day.",
+      "answer": "Open your cart, tap \"Add promo code\" and type it in. Your cart shows the discount, and Stripe applies it at checkout. One code per order, it never discounts shipping, and it can't be combined with a gift card or used to buy one. Joining our newsletter gets you a 10% welcome code for your first order, and the Birthday Club sends a $5 code on your day.",
       "category": "General",
       "keywords": [],
       "url": "faq.html#faq-8"
@@ -2056,7 +2056,7 @@ window.YL_SEARCH_INDEX = {
     {
       "id": "faq-10",
       "question": "How do I use a gift card, or check what's left on it?",
-      "answer": "In your cart, tap \"Have a gift card or voucher code?\" and enter the code (it looks like YALL-XXXX-XXXX-XXXX). It covers as much of the order as it can, and whatever's left stays on the code for next time; the card's owner gets an email with the remaining balance after each order. Check a balance any time with the Check Balance tab on the [shop page](shop.html#gift-cards). A gift card takes the order's one discount slot, so a promo code can't stack on top, and a gift card can't buy another gift card.",
+      "answer": "In your cart, tap \"Gift card or voucher\" and enter the code (it looks like YALL-XXXX-XXXX-XXXX). It covers as much of the order as it can, and whatever's left stays on the code for next time; the card's owner gets an email with the remaining balance after each order. Check a balance any time with the Check Balance tab on the [shop page](shop.html#gift-cards). A gift card takes the order's one discount slot, so a promo code can't stack on top, and a gift card can't buy another gift card.",
       "category": "General",
       "keywords": [],
       "url": "faq.html#faq-10"

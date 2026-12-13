@@ -6,7 +6,7 @@
     "announcement.shipping": "cc79d550d5",
     "auto.activeFilters.15363e": "15363eb576",
     "auto.addTheirEmailYour.222fb2": "222fb20e56",
-    "auto.allTheGoodsAll.c87cf8": "c87cf81ac9",
+    "auto.allTheGoodsAll.c87cf8": "4915848eff",
     "auto.allYourOrders.57869d": "57869d2f9b",
     "auto.altMarket.aeb058": "aeb058fa43",
     "auto.alternativeMakersOdditiesSmall.496e96": "e1715fd45b",
@@ -130,7 +130,7 @@
     "auto.howWillKnowWhen.7c6ba9": "7c6ba93474",
     "auto.ifWeHaveOrders.203320": "203320112f",
     "auto.imTheHandsThe.734fa9": "734fa985c8",
-    "auto.inYourCartTap.cce3c9": "cce3c94545",
+    "auto.inYourCartTap.cce3c9": "df11d80a14",
     "auto.includeBackroadRecoveryEpsom.0e267b": "0e267bc052",
     "auto.includeBackroadRecoveryEpsom.14fb41": "14fb41d50c",
     "auto.includeBourbonBeardSalve.a850e0": "a850e00409",
@@ -191,7 +191,7 @@
     "auto.nowMadeWithAlmond.535404": "535404acbc",
     "auto.onceYourBoxArrives.cb7881": "cb788193e1",
     "auto.oneLittleTinWhole.5ccb2c": "5ccb2c6935",
-    "auto.openYourCartTap.65b3e3": "65b3e3aa84",
+    "auto.openYourCartTap.65b3e3": "059736fcef",
     "auto.openedOrUsedSalves.24ee97": "24ee97f3c8",
     "auto.openedOrUsedSalves.53aef8": "53aef8f9c0",
     "auto.orOnAnyProduct.ad0ece": "ad0ece6649",
@@ -391,8 +391,8 @@
     "cart.giftCardCode": "7a252d9cfe",
     "cart.giftNoteLabel": "8a7fcb6a62",
     "cart.giftNotePlaceholder": "15c7f6fb8c",
-    "cart.haveGiftCard": "3318dd9805",
-    "cart.havePromoCode": "740c0cbac1",
+    "cart.haveGiftCard": "64dcceee0a",
+    "cart.havePromoCode": "ae7b6a2112",
     "cart.increaseQty": "062e79bd33",
     "cart.isGift": "b4171d0dd0",
     "cart.keepBrowsing": "07d18c380e",
@@ -1178,6 +1178,6 @@
     "auto.essentialOilFreeBut.bf19ea": "bf19ea8c6f",
     "auto.keepLidClosedBetween.9b5897": "9b58976ff9",
     "auto.noteEssentialOilFree.29c2fe": "29c2fecf49",
-    "auto.pumicePinkSaltAnd.7dfcff": "7dfcffe795"
+    "auto.pumicePinkSaltAnd.7dfcff": "2fbc7db4a1"
   }
 }
