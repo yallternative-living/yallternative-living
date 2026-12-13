@@ -215,10 +215,10 @@
     },
     {
       "key": "cart.haveGiftCard",
-      "text": "Have a gift card or voucher code?",
+      "text": "Gift card or voucher",
       "source": "assets/js/cart.js",
       "verify": [
-        "Have a gift card or voucher code?"
+        "Gift card or voucher"
       ]
     },
     {
@@ -1162,10 +1162,10 @@
     },
     {
       "key": "cart.havePromoCode",
-      "text": "Have a code?",
+      "text": "Add promo code",
       "source": "assets/data/content.json",
       "verify": [
-        "Have a code?"
+        "Add promo code"
       ],
       "note": "site.promoCodePrompt, the promo-code disclosure in the cart drawer (cart.js falls back to the same text)"
     },

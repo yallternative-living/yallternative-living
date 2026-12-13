@@ -2546,8 +2546,8 @@ assert(
 
       let foot = drawerFootHTML();
       assert(
-        foot.includes("yl-cart-promo-toggle") && foot.includes("Have a code?"),
-        "the drawer offers 'Have a code?' beside the gift card prompt"
+        foot.includes("yl-cart-promo-toggle") && foot.includes("Add promo code"),
+        "the drawer offers 'Add promo code' beside the gift card prompt"
       );
       assert(foot.includes('class="yl-cart-codes"'), "...in the shared codes row");
       assert(!foot.includes("yl-cart-promo-line"), "no discount line before a code is applied");

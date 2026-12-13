@@ -6,7 +6,7 @@
 - **Canonical HTML**: https://yallternativeliving.com/products/hand-scrub.html
 - **Live stock API**: https://yallternativeliving.com/api/catalog.json
 ## Description
-Pumice, pink salt, and sugar for the grease and grime; coconut and olive oil so your hands don't pay for it. It lathers, so there is a sudsing surfactant base in the mix too, listed in full on the label. A 4 oz scrub built for hands that work for a living.
+Bourbon & Grit Backroad Degreaser is our 4 oz hand scrub with a warm bourbon vanilla scent. Pumice, pink salt, and sugar tackle the grime, while coconut and olive oils give hard-working hands a little love.
 
 ## Ingredients
 

@@ -7,6 +7,164 @@
 window.YL_PRODUCTS = {
   "products": [
     {
+      "id": "frankincense-salve",
+      "name": "Y'all Heal Now Miracle Frankincense Salve",
+      "description": "",
+      "featured": true,
+      "category": "salves",
+      "price": 20,
+      "originalPrice": null,
+      "image": "assets/img/frankincense-salve.jpg",
+      "images": [
+        "assets/img/frankincense-salve-alt1.jpg",
+        "assets/img/frankincense-salve-alt2.jpg",
+        "assets/img/frankincense-salve-alt3.jpg"
+      ],
+      "blurb": "One little tin, a whole lot of jobs: dry cuticles, rough heels, wind-chapped patches, post-shave dryness. Whatever's rough, this goes on it. Calendula, arnica, and five essential oils in a beeswax-shea base, mixed by hand in a 2 oz tin in Landrum, SC.",
+      "etsyUrl": "https://www.etsy.com/listing/4398130795/yall-heal-now-miracle-frankincense-salve",
+      "rating": {
+        "value": 5,
+        "count": 6
+      },
+      "stock": 173,
+      "ingredients": [
+        "Beeswax",
+        "Shea Butter",
+        "Coconut Oil",
+        "Almond Oil",
+        "Arnica",
+        "Calendula",
+        "Vitamin E",
+        "Essential Oils (Lavender, Tea Tree, Frankincense, Rosemary, Chamomile)"
+      ],
+      "ingredientsNote": "Now made with almond oil (a tree nut). Not recommended if you have a nut allergy.",
+      "scent": "Herbal & Woodsy",
+      "variants": {
+        "name": "Size",
+        "options": [
+          {
+            "label": "2 oz",
+            "priceDelta": 0
+          },
+          {
+            "label": "1 oz",
+            "priceDelta": -6
+          }
+        ]
+      },
+      "tags": [
+        "bestseller"
+      ],
+      "concerns": [
+        "dry-skin",
+        "sore-muscles"
+      ],
+      "inStock": true,
+      "scentProfile": {
+        "top": "Lavender, Rosemary",
+        "heart": "Chamomile, Tea Tree",
+        "base": "Frankincense, Earthy Beeswax",
+        "intensity": "Medium",
+        "intensityScore": 3
+      },
+      "usageGuide": {
+        "howToApply": "Warm a pea-sized amount between clean fingertips and gently massage into cuticles, rough heels, elbows, dry cheeks, or rough skin as needed.",
+        "storage": "Store in a cool, dry place away from direct sunlight and heat. Shelf life is 6–12 months.",
+        "patchTest": "Contains sweet almond oil (tree nut). Apply a dime-sized amount to the inner forearm and wait 24 hours. Discontinue use if redness or irritation occurs."
+      },
+      "keywords": [
+        "dry skin",
+        "chapped hands",
+        "wind-chapped",
+        "herbal balm",
+        "cuticles",
+        "frankincense",
+        "rosemary",
+        "woodsy"
+      ],
+      "ritualTitle": "The Heavy Working Hands & Skin Revival",
+      "pairsWith": [
+        "hand-scrub",
+        "miracle-balm"
+      ]
+    },
+    {
+      "id": "backroad-soak",
+      "name": "Backroad Recovery Epsom Salt Soak",
+      "featured": true,
+      "category": "soaks",
+      "price": 10,
+      "stock": 16,
+      "image": "assets/img/backroad-soak.jpg",
+      "images": [
+        "assets/img/backroad-soak-alt1.jpg",
+        "assets/img/backroad-soak-alt2.jpg",
+        "assets/img/backroad-soak-alt3.jpg"
+      ],
+      "blurb": "Peppermint, lavender, black pepper, and ylang ylang for whatever the backroads (or the day) put you through. Stir a scoop into a warm bath, soak 20 to 30 minutes, come out looser than you went in.",
+      "etsyUrl": "https://www.etsy.com/listing/4333988264/backroad-recovery-epsom-salt-soak",
+      "rating": {
+        "value": 5,
+        "count": 3
+      },
+      "ingredients": [
+        "Epsom Salt",
+        "Baking Soda",
+        "Cornstarch",
+        "Coconut Oil",
+        "Polysorbate 80",
+        "Essential Oils (Peppermint, Lavender, Black Pepper, Ylang Ylang, Cedar, Rosemary)"
+      ],
+      "scent": "Herbal & Woodsy",
+      "variants": {
+        "name": "Size",
+        "options": [
+          {
+            "label": "10 oz",
+            "priceDelta": 0
+          },
+          {
+            "label": "24 oz",
+            "priceDelta": 8
+          }
+        ]
+      },
+      "tags": [
+        "vegan"
+      ],
+      "concerns": [
+        "sore-muscles",
+        "sleep-relaxation"
+      ],
+      "scentProfile": {
+        "top": "Peppermint, Rosemary",
+        "heart": "Lavender, Ylang Ylang",
+        "base": "Black Pepper, Cedarwood",
+        "intensity": "Strong",
+        "intensityScore": 4
+      },
+      "usageGuide": {
+        "howToApply": "Add 1/2 cup into hot bathwater, breathe in the clearing herbal steam, and soak for 20–30 minutes while the day's work washes off.",
+        "storage": "Store in a cool, dry location with bag sealed tight. Shelf life is 12 months.",
+        "patchTest": "Contains peppermint, black pepper, and rosemary essential oils. Test on forearm before first full soak; avoid eye contact."
+      },
+      "keywords": [
+        "post-hike",
+        "tired legs",
+        "post workout",
+        "after the gym",
+        "epsom salts",
+        "rosemary",
+        "peppermint",
+        "tension bath"
+      ],
+      "ritualTitle": "The Trailhead Wind-Down Ritual",
+      "pairsWith": [
+        "frankincense-salve",
+        "hand-scrub"
+      ]
+    },
+    {
       "id": "tank-top",
       "name": "Y'allternative Living Tank Top",
       "description": "",
@@ -133,88 +291,6 @@ window.YL_PRODUCTS = {
         "rainbow",
         "stag",
         "wear"
-      ]
-    },
-    {
-      "id": "frankincense-salve",
-      "name": "Y'all Heal Now Miracle Frankincense Salve",
-      "description": "",
-      "featured": true,
-      "category": "salves",
-      "price": 20,
-      "originalPrice": null,
-      "image": "assets/img/frankincense-salve.jpg",
-      "images": [
-        "assets/img/frankincense-salve-alt1.jpg",
-        "assets/img/frankincense-salve-alt2.jpg",
-        "assets/img/frankincense-salve-alt3.jpg"
-      ],
-      "blurb": "One little tin, a whole lot of jobs: dry cuticles, rough heels, wind-chapped patches, post-shave dryness. Whatever's rough, this goes on it. Calendula, arnica, and five essential oils in a beeswax-shea base, mixed by hand in a 2 oz tin in Landrum, SC.",
-      "etsyUrl": "https://www.etsy.com/listing/4398130795/yall-heal-now-miracle-frankincense-salve",
-      "rating": {
-        "value": 5,
-        "count": 6
-      },
-      "stock": 173,
-      "ingredients": [
-        "Beeswax",
-        "Shea Butter",
-        "Coconut Oil",
-        "Almond Oil",
-        "Arnica",
-        "Calendula",
-        "Vitamin E",
-        "Essential Oils (Lavender, Tea Tree, Frankincense, Rosemary, Chamomile)"
-      ],
-      "ingredientsNote": "Now made with almond oil (a tree nut). Not recommended if you have a nut allergy.",
-      "scent": "Herbal & Woodsy",
-      "variants": {
-        "name": "Size",
-        "options": [
-          {
-            "label": "2 oz",
-            "priceDelta": 0
-          },
-          {
-            "label": "1 oz",
-            "priceDelta": -6
-          }
-        ]
-      },
-      "tags": [
-        "bestseller"
-      ],
-      "concerns": [
-        "dry-skin",
-        "sore-muscles"
-      ],
-      "inStock": true,
-      "scentProfile": {
-        "top": "Lavender, Rosemary",
-        "heart": "Chamomile, Tea Tree",
-        "base": "Frankincense, Earthy Beeswax",
-        "intensity": "Medium",
-        "intensityScore": 3
-      },
-      "usageGuide": {
-        "howToApply": "Warm a pea-sized amount between clean fingertips and gently massage into cuticles, rough heels, elbows, dry cheeks, or rough skin as needed.",
-        "storage": "Store in a cool, dry place away from direct sunlight and heat. Shelf life is 6–12 months.",
-        "patchTest": "Contains sweet almond oil (tree nut). Apply a dime-sized amount to the inner forearm and wait 24 hours. Discontinue use if redness or irritation occurs."
-      },
-      "keywords": [
-        "dry skin",
-        "chapped hands",
-        "wind-chapped",
-        "herbal balm",
-        "cuticles",
-        "frankincense",
-        "rosemary",
-        "woodsy"
-      ],
-      "ritualTitle": "The Heavy Working Hands & Skin Revival",
-      "pairsWith": [
-        "hand-scrub",
-        "miracle-balm"
       ]
     },
     {
@@ -632,7 +708,7 @@ window.YL_PRODUCTS = {
         "assets/img/hand-scrub-alt2.jpg",
         "assets/img/hand-scrub-alt3.jpg"
       ],
-      "blurb": "Pumice, pink salt, and sugar for the grease and grime; coconut and olive oil so your hands don't pay for it. It lathers, so there is a sudsing surfactant base in the mix too, listed in full on the label. A 4 oz scrub built for hands that work for a living.",
+      "blurb": "Bourbon & Grit Backroad Degreaser is our 4 oz hand scrub with a warm bourbon vanilla scent. Pumice, pink salt, and sugar tackle the grime, while coconut and olive oils give hard-working hands a little love.",
       "etsyUrl": "https://www.etsy.com/listing/4342208406/bourbon-vanilla-hand-scrub-exfoliating",
       "rating": {
         "value": 5,
@@ -760,82 +836,6 @@ window.YL_PRODUCTS = {
       "pairsWith": [
         "sleep-salve",
         "bath-tea"
-      ]
-    },
-    {
-      "id": "backroad-soak",
-      "name": "Backroad Recovery Epsom Salt Soak",
-      "featured": true,
-      "category": "soaks",
-      "price": 10,
-      "stock": 16,
-      "image": "assets/img/backroad-soak.jpg",
-      "images": [
-        "assets/img/backroad-soak-alt1.jpg",
-        "assets/img/backroad-soak-alt2.jpg",
-        "assets/img/backroad-soak-alt3.jpg"
-      ],
-      "blurb": "Peppermint, lavender, black pepper, and ylang ylang for whatever the backroads (or the day) put you through. Stir a scoop into a warm bath, soak 20 to 30 minutes, come out looser than you went in.",
-      "etsyUrl": "https://www.etsy.com/listing/4333988264/backroad-recovery-epsom-salt-soak",
-      "rating": {
-        "value": 5,
-        "count": 3
-      },
-      "ingredients": [
-        "Epsom Salt",
-        "Baking Soda",
-        "Cornstarch",
-        "Coconut Oil",
-        "Polysorbate 80",
-        "Essential Oils (Peppermint, Lavender, Black Pepper, Ylang Ylang, Cedar, Rosemary)"
-      ],
-      "scent": "Herbal & Woodsy",
-      "variants": {
-        "name": "Size",
-        "options": [
-          {
-            "label": "10 oz",
-            "priceDelta": 0
-          },
-          {
-            "label": "24 oz",
-            "priceDelta": 8
-          }
-        ]
-      },
-      "tags": [
-        "vegan"
-      ],
-      "concerns": [
-        "sore-muscles",
-        "sleep-relaxation"
-      ],
-      "scentProfile": {
-        "top": "Peppermint, Rosemary",
-        "heart": "Lavender, Ylang Ylang",
-        "base": "Black Pepper, Cedarwood",
-        "intensity": "Strong",
-        "intensityScore": 4
-      },
-      "usageGuide": {
-        "howToApply": "Add 1/2 cup into hot bathwater, breathe in the clearing herbal steam, and soak for 20–30 minutes while the day's work washes off.",
-        "storage": "Store in a cool, dry location with bag sealed tight. Shelf life is 12 months.",
-        "patchTest": "Contains peppermint, black pepper, and rosemary essential oils. Test on forearm before first full soak; avoid eye contact."
-      },
-      "keywords": [
-        "post-hike",
-        "tired legs",
-        "post workout",
-        "after the gym",
-        "epsom salts",
-        "rosemary",
-        "peppermint",
-        "tension bath"
-      ],
-      "ritualTitle": "The Trailhead Wind-Down Ritual",
-      "pairsWith": [
-        "frankincense-salve",
-        "hand-scrub"
       ]
     },
     {
@@ -1621,7 +1621,7 @@ window.YL_PRODUCTS = {
     },
     {
       "question": "How do I use a promo code?",
-      "answer": "Open your cart, tap \"Have a code?\" and type it in. Your cart shows the discount, and Stripe applies it at checkout. One code per order, it never discounts shipping, and it can't be combined with a gift card or used to buy one. Joining our newsletter gets you a 10% welcome code for your first order, and the Birthday Club sends a $5 code on your day."
+      "answer": "Open your cart, tap \"Add promo code\" and type it in. Your cart shows the discount, and Stripe applies it at checkout. One code per order, it never discounts shipping, and it can't be combined with a gift card or used to buy one. Joining our newsletter gets you a 10% welcome code for your first order, and the Birthday Club sends a $5 code on your day."
     },
     {
       "question": "How do I send someone a gift card?",
@@ -1629,7 +1629,7 @@ window.YL_PRODUCTS = {
     },
     {
       "question": "How do I use a gift card, or check what's left on it?",
-      "answer": "In your cart, tap \"Have a gift card or voucher code?\" and enter the code (it looks like YALL-XXXX-XXXX-XXXX). It covers as much of the order as it can, and whatever's left stays on the code for next time; the card's owner gets an email with the remaining balance after each order. Check a balance any time with the Check Balance tab on the [shop page](shop.html#gift-cards). A gift card takes the order's one discount slot, so a promo code can't stack on top, and a gift card can't buy another gift card."
+      "answer": "In your cart, tap \"Gift card or voucher\" and enter the code (it looks like YALL-XXXX-XXXX-XXXX). It covers as much of the order as it can, and whatever's left stays on the code for next time; the card's owner gets an email with the remaining balance after each order. Check a balance any time with the Check Balance tab on the [shop page](shop.html#gift-cards). A gift card takes the order's one discount slot, so a promo code can't stack on top, and a gift card can't buy another gift card."
     },
     {
       "question": "How long does checkout hold my items?",

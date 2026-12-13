@@ -9,7 +9,7 @@
  * is the only place the two meet -- a real click on a real button, a real
  * localStorage, a real reload, and the request the drawer actually sends.
  *
- *   1. "Have a code?" sits beside the gift card prompt; an unknown code is
+ *   1. "Add promo code" sits beside the gift card prompt; an unknown code is
  *      refused with the curated sentence and nothing is stored
  *   2. a valid code shows the estimated discount line and the adjusted
  *      total, persists as yl_applied_promo, and survives a reload
@@ -266,9 +266,11 @@ async function run() {
       await page.goto(base + "/shop.html", { waitUntil: "networkidle2", timeout: 45000 });
       await addFirstItem(page);
       check(
-        "1: 'Have a code?' is offered in the codes row beside the gift card prompt",
-        (await footHas(page, ".yl-cart-codes .yl-cart-promo-toggle")) &&
-          (await footHas(page, ".yl-cart-codes .yl-cart-giftcard-toggle"))
+        "1: 'Add promo code' is offered in the codes row beside the gift card prompt",
+        await page.$$eval("#yl-cart-foot .yl-cart-codes button", (buttons) => {
+          const labels = buttons.map((button) => button.textContent.trim());
+          return labels.includes("Gift card or voucher") && labels.includes("Add promo code");
+        })
       );
       const sideBySide = await page.$eval("#yl-cart-foot .yl-cart-codes", (row) => {
         const [a, b] = row.children;

@@ -52,6 +52,26 @@ yourself.
 
 ## Products (22)
 
+### Y'all Heal Now Miracle Frankincense Salve
+- **ID / slug**: `frankincense-salve`
+- **Price**: $14 - $20 USD
+- **Category**: Salves & Balms
+- **Availability**: In stock
+- **Size**: 2 oz, 1 oz
+- **Description**: One little tin, a whole lot of jobs: dry cuticles, rough heels, wind-chapped patches, post-shave dryness. Whatever's rough, this goes on it. Calendula, arnica, and five essential oils in a beeswax-shea base, mixed by hand in a 2 oz tin in Landrum, SC.
+- **Product page**: https://yallternativeliving.com/products/frankincense-salve.html
+- **Also on Etsy**: https://www.etsy.com/listing/4398130795/yall-heal-now-miracle-frankincense-salve
+
+### Backroad Recovery Epsom Salt Soak
+- **ID / slug**: `backroad-soak`
+- **Price**: $10 - $18 USD
+- **Category**: Soaks
+- **Availability**: In stock
+- **Size**: 10 oz, 24 oz
+- **Description**: Peppermint, lavender, black pepper, and ylang ylang for whatever the backroads (or the day) put you through. Stir a scoop into a warm bath, soak 20 to 30 minutes, come out looser than you went in.
+- **Product page**: https://yallternativeliving.com/products/backroad-soak.html
+- **Also on Etsy**: https://www.etsy.com/listing/4333988264/backroad-recovery-epsom-salt-soak
+
 ### Y'allternative Living Tank Top
 - **ID / slug**: `tank-top`
 - **Price**: $30 USD
@@ -71,16 +91,6 @@ yourself.
 - **Description**: The shirt that started the whole shop: a rainbow stag under a crescent moon, screen-printed on soft cotton cut to actually fit everybody. Original artwork, zero mass-production. Wear it to the market, wear it to Pride, wear it everywhere in between.
 - **Product page**: https://yallternativeliving.com/products/unisex-tshirt.html
 - **Also on Etsy**: https://www.etsy.com/listing/4341518675/yallternative-living-unisex-t-shirt
-
-### Y'all Heal Now Miracle Frankincense Salve
-- **ID / slug**: `frankincense-salve`
-- **Price**: $14 - $20 USD
-- **Category**: Salves & Balms
-- **Availability**: In stock
-- **Size**: 2 oz, 1 oz
-- **Description**: One little tin, a whole lot of jobs: dry cuticles, rough heels, wind-chapped patches, post-shave dryness. Whatever's rough, this goes on it. Calendula, arnica, and five essential oils in a beeswax-shea base, mixed by hand in a 2 oz tin in Landrum, SC.
-- **Product page**: https://yallternativeliving.com/products/frankincense-salve.html
-- **Also on Etsy**: https://www.etsy.com/listing/4398130795/yall-heal-now-miracle-frankincense-salve
 
 ### Y'allternative Miracle Balm
 - **ID / slug**: `miracle-balm`
@@ -141,7 +151,7 @@ yourself.
 - **Price**: $12 USD
 - **Category**: Body & Skin
 - **Availability**: In stock
-- **Description**: Pumice, pink salt, and sugar for the grease and grime; coconut and olive oil so your hands don't pay for it. It lathers, so there is a sudsing surfactant base in the mix too, listed in full on the label. A 4 oz scrub built for hands that work for a living.
+- **Description**: Bourbon & Grit Backroad Degreaser is our 4 oz hand scrub with a warm bourbon vanilla scent. Pumice, pink salt, and sugar tackle the grime, while coconut and olive oils give hard-working hands a little love.
 - **Product page**: https://yallternativeliving.com/products/hand-scrub.html
 - **Also on Etsy**: https://www.etsy.com/listing/4342208406/bourbon-vanilla-hand-scrub-exfoliating
 
@@ -154,16 +164,6 @@ yourself.
 - **Description**: Relaxation with a side of rebellion: lavender, black pepper, cedarwood, and bergamot dissolved into a 10 oz bag of Epsom salt and baking soda. Run the bath, toss in a scoop, take up all the space you want.
 - **Product page**: https://yallternativeliving.com/products/lavender-soak.html
 - **Also on Etsy**: https://www.etsy.com/listing/4345557444/lavender-epsom-salt-soak-muscle-relief
-
-### Backroad Recovery Epsom Salt Soak
-- **ID / slug**: `backroad-soak`
-- **Price**: $10 - $18 USD
-- **Category**: Soaks
-- **Availability**: In stock
-- **Size**: 10 oz, 24 oz
-- **Description**: Peppermint, lavender, black pepper, and ylang ylang for whatever the backroads (or the day) put you through. Stir a scoop into a warm bath, soak 20 to 30 minutes, come out looser than you went in.
-- **Product page**: https://yallternativeliving.com/products/backroad-soak.html
-- **Also on Etsy**: https://www.etsy.com/listing/4333988264/backroad-recovery-epsom-salt-soak
 
 ### Protection Potion Keychain
 - **ID / slug**: `protection-keychain`
