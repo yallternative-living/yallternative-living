@@ -614,7 +614,8 @@
        orders and reachable by anyone who could hand a shopper a link: a
        code plus a recipient in the query string rendered an official-looking
        certificate for a gift card that does not exist. Gift cards are
-       delivered by the fulfilment email instead (see netlify/functions), so
+       delivered by the fulfilment email instead (see
+       workers/routes/stripe-webhook.js), so
        the parser and its markup are gone rather than merely hidden. */
   } catch {
     /* Never let a query-param hiccup break this page's "thanks!" message. */

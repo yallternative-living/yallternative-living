@@ -167,10 +167,10 @@ LOYALTY_REWARD_CENTS = "500"
 #                                      (STRIPE_LOYALTY_COUPON_ID falls back to
 #                                       it, so one $5 coupon can serve both)
 #
-# LEFT UNSET ON PURPOSE until those coupons exist. Unset is a defined state:
-# /api/welcome-code answers `{"configured": false}` and welcome.html shows the
-# CMS welcomeCode instead, and the birthday/loyalty jobs log and do nothing
-# rather than minting codes against a coupon id that is not there.
+# Both coupons are now provisioned and configured below. If either is ever
+# unset, /api/welcome-code answers `{"configured": false}` and welcome.html
+# shows the CMS welcomeCode instead, and the birthday/loyalty jobs log and do
+# nothing rather than minting codes against a missing coupon id.
 STRIPE_WELCOME_COUPON_ID = "bp6jmXLh"    # "Welcome 10%", 10% off once (created 2026-09-02)
 STRIPE_BIRTHDAY_COUPON_ID = "xOE7mT0X"   # "Birthday $5", $5.00 off once (created 2026-09-02)
 # STRIPE_LOYALTY_COUPON_ID = "promo_coupon_id_here"
@@ -183,8 +183,9 @@ STRIPE_BIRTHDAY_COUPON_ID = "xOE7mT0X"   # "Birthday $5", $5.00 off once (create
 # CRON
 #
 # One hourly trigger runs every scheduled job in checkout.js's `scheduled`
-# handler: the webhook-claim and burned-token sweeps, the email-queue sweep,
-# the birthday club and the email-queue drain.
+# handler: retention sweeps, Square sync, ship-notice sweep, birthday club,
+# restock/low-stock checks, order digest, market reminders, reaction export,
+# and the email-queue drain (see `steps` in workers/checkout.js).
 #
 # HOURLY, NOT DAILY, and that is deliberate:
 #   - the abandoned-checkout recovery mail wants to go out within the hour;
@@ -262,9 +263,9 @@ crons = ["7 * * * *"]
 name = "GIFT_CARD_LEDGER"
 class_name = "GiftCardLedger"
 
-# Exact fixed-window rate limiting, one object per key. Used by
-# /api/gift-card-balance, /api/order-status and /api/restock; each check costs
-# one DO request against the free plan's 100k/day.
+# Exact fixed-window rate limiting, one object per key. Shared across public
+# and admin rate-limited routes; each check costs one DO request against the
+# free plan's 100k/day.
 [[durable_objects.bindings]]
 name = "RATE_LIMIT_COUNTER"
 class_name = "RateLimitCounter"
@@ -277,8 +278,10 @@ class_name = "RateLimitCounter"
 tag = "v1"
 new_sqlite_classes = ["GiftCardLedger", "RateLimitCounter"]
 
-# Webhook event claims (exactly-once processing), the loyalty points ledger and
-# burned magic-link tokens. Created once per environment with
+# Persistent Worker state (webhook event claims, loyalty points ledger, burned
+# magic-link tokens, retention, adverse events, restock, market alerts, job
+# state, analytics sends, order emails, inventory, orders, and Square sync; see
+# workers/schema.sql). Created once per environment with
 #   npx wrangler d1 create yallternative-state
 # (this one: 2026-09-02, region WNAM). workers/schema.sql is applied lazily by
 # workers/state/migrations.js at the first webhook request, or up front with

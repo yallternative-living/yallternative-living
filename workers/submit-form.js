@@ -1,10 +1,10 @@
 /**
- * @fileoverview OPTIONAL Cloudflare Worker: contact/review form handler.
+ * @fileoverview Legacy standalone Cloudflare Worker scaffold for contact/review forms.
  *
- * This is a SCAFFOLD, not wired into the live site. The live site currently
- * posts forms to Formspree. Deploy this only if you want to move form handling
- * off Formspree onto your own domain (Resend for delivery, Turnstile for bot
- * defense -- both have free tiers; see workers/README.md).
+ * Not wired into the live site: contact.html and reviews.html now post directly
+ * to /api/contact and /api/review on the checkout Worker
+ * (workers/routes/contact.js, using Resend for delivery and Turnstile for bot
+ * defense; see workers/README.md).
  *
  * Corrections applied vs. the original SOTA-report draft:
  *   - User input is HTML-escaped before being placed in the email body

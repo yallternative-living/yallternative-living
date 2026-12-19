@@ -60,7 +60,7 @@ function readSiteCsp() {
   return csp;
 }
 
-function createStaticServer(port = 8083) {
+function createStaticServer(port = 8086) {
   const cspHeader = readSiteCsp();
   // serve.js's server, not a copy of path.join(ROOT, req.url): the copy that
   // lived here served /../../etc/passwd, /.git and node_modules and had no

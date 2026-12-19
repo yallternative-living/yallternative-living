@@ -214,10 +214,12 @@ export async function emailGiftNoteLink(session, env) {
 
 /**
  * A bundle or a build-your-own box can contain something that comes in more
- * than one size or scent, and neither line lets the shopper pick one: the
- * option is only ever recorded for a plain product line (see checkout.js's
- * findVariantOption). Left alone that becomes a guess at the bench, or a DM
- * days later. This asks, once, while the order is fresh.
+ * than one size or scent. Plain products, gift sets, and build-your-own boxes
+ * can all record variant choices in checkout.js (via findVariantOption,
+ * resolveBundleVariantChoices, and resolveBoxVariantChoices), so this only
+ * asks when a line still lacks a recorded choice. Left alone that becomes a
+ * guess at the bench, or a DM days later. This asks, once, while the order is
+ * fresh.
  *
  * Transactional -- a question about an order already paid for -- so there is
  * deliberately no unsubscribe link and no suppression check: it is not
@@ -837,7 +839,7 @@ function metadataFallbackLines(session) {
  *
  * @param {object} session
  * @param {Array|null} items
- * @param {{truncated?: boolean, siteOrigin?: string, loyaltyPoints?: number}} [opts]
+ * @param {{truncated?: boolean, siteOrigin?: string, loyaltyPoints?: number, intro?: string}} [opts]
  * @returns {{subject: string, text: string, html: string}}
  */
 export function buyerOrderConfirmationEmail(session, items, opts = {}) {
@@ -1112,9 +1114,9 @@ export async function emailBuyerOrderConfirmation(session, env, ctx, opts = {}) 
 /**
  * The card the shopper spent, settled.
  *
- * The reservation was taken when the session was created (see
- * applyGiftCard in workers/checkout.js); paying turns it into a permanent
- * debit. `commit` is idempotent, so a redelivery moves no money.
+ * The reservation was taken when the session was created (see gift-card
+ * redemption in handleCheckout() in workers/checkout.js); paying turns it into
+ * a permanent debit. `commit` is idempotent, so a redelivery moves no money.
  *
  * A missing reservation is logged and NOT retried. It means the money was
  * discounted without a hold -- which this code path cannot produce, since a
@@ -1804,7 +1806,8 @@ export async function handleDisputeClosed(dispute, env, ctx) {
  *   - Emits a PII-free structured JSON log (payment_intent id, failure code,
  *     decline code, amount).
  *   - Calls `alertOwner` ONLY for non-routine/systemic failures (e.g.
- *     `invalid_request_error`, `api_error`, `processing_error`, or
+ *     `invalid_request_error`, `api_error`, `api_connection_error`,
+ *     `rate_limit_error`, `idempotency_error`, `processing_error`, or
  *     `authentication_required`), never for ordinary `card_declined` or
  *     `insufficient_funds` to avoid alert fatigue.
  */

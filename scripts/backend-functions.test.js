@@ -778,7 +778,7 @@ async function testWorkerModules() {
   // discount to the subtotal first and then rates the reduced amount (see
   // https://docs.stripe.com/tax/calculating -- "Stripe Tax calculates tax
   // after applying discounts"), so this combination is well-defined; see
-  // DEVELOPMENT.md section 18 for what that means for gift cards.
+  // docs/DEVELOPMENT.md section 18 for what that means for gift cards.
   eq(p.get("allow_promotion_codes"), "true", "tax on: promotion codes still allowed");
 
   /* ==========================================================

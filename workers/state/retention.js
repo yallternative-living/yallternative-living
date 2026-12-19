@@ -316,11 +316,6 @@ export async function suppressEmail(db, email, reason = "unsubscribe", now = Dat
 }
 
 /**
- * The check every marketing send makes, immediately before the Resend call --
- * never at enqueue time, because someone who unsubscribes on day 3 must not get
- * the review request that was queued on day 0.
- */
-/**
  * Why an address is on the suppression list, or null when it is not. A
  * transactional message the person just asked for (the order-history link)
  * still goes to someone who unsubscribed from marketing, but never to an
@@ -343,6 +338,11 @@ export async function suppressionReason(db, email) {
   return typeof row.reason === "string" && row.reason ? row.reason : "manual";
 }
 
+/**
+ * The check every marketing send makes, immediately before the Resend call --
+ * never at enqueue time, because someone who unsubscribes on day 3 must not get
+ * the review request that was queued on day 0.
+ */
 export async function isSuppressed(db, email) {
   let key;
   try {
@@ -393,15 +393,6 @@ export function normalizeMonthDay(value) {
 }
 
 /**
- * Stores a birthday-club membership. MM-DD only -- there is no column for a
- * year and nothing here accepts one.
- *
- * Idempotent per email: a second submission for the same address updates the
- * date and the consent timestamp rather than creating a second membership.
- *
- * @returns {Promise<{saved: boolean, updated: boolean, monthDay: string}>}
- */
-/**
  * Canonical address key for anti-farming deduplication: strips `+tag`
  * subaddresses and Gmail/Googlemail local-part dots while keeping valid
  * addresses distinct across domains.
@@ -421,6 +412,16 @@ export function canonicalEmailForDedupe(raw) {
   return `${local}@${domain}`;
 }
 
+/**
+ * Stores a birthday-club membership. MM-DD only -- there is no column for a
+ * year and nothing here accepts one.
+ *
+ * Idempotent per email: a second submission for the same address does NOT
+ * overwrite the stored date; it returns
+ * `{ saved: true, updated: false, alreadyRegistered: true, monthDay, requestedMonthDay }`.
+ *
+ * @returns {Promise<{saved: boolean, updated: boolean, monthDay: string, alreadyRegistered?: boolean, requestedMonthDay?: string}>}
+ */
 export async function saveBirthday(db, args, now = Date.now()) {
   const params = args || {};
   const email = canonicalEmailForDedupe(params.email);

@@ -22,14 +22,15 @@
  * and a sentence written here; Stripe's own text and the coupon/promotion ids
  * never reach the browser. The reasons are a closed set the drawer maps to
  * its dictionary and reports to analytics as a class, so nothing the shopper
- * typed rides along. The one status that is not 200 is the limiter's 429,
- * which -- as on /gift-card-balance -- is not a verdict on the code.
+ * typed rides along. The statuses that are not 200 are 400 (malformed JSON
+ * body) and the limiter's 429, which -- as on /gift-card-balance -- is not a
+ * verdict on the code.
  *
  * ONE DISCOUNT PER SESSION. Stripe Checkout takes a single `discounts` entry,
  * and a redeemed gift card already occupies it (an ephemeral amount_off
  * coupon, see checkout.js). A promo code and a gift card are therefore one
- * or the other; the drawer says so, and checkout.js answers a structured
- * `promo.reason: "gift_card_conflict"` if a client sends both anyway.
+ * or the other; the drawer says so, and checkout.js rejects the combination
+ * with HTTP 400 (`gift_card_conflict`) if a client sends both anyway.
  *
  * NEVER ON A GIFT CARD. A code is refused (`gift_card_purchase`) when the
  * cart holds the shop's own gift card: Stripe would discount that line too,

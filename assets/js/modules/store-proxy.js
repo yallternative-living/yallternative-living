@@ -1,5 +1,5 @@
 /**
- * @fileoverview 2026 SOTA Proxy-based State Store.
+ * @fileoverview Proxy-based reactive state store.
  * Provides lightweight, zero-dependency reactive state management
  * using native JavaScript Proxy and CustomEvents.
  */

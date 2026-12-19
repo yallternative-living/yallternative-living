@@ -899,7 +899,7 @@ function createStaticServer(port = 8082) {
       exitCode = 1;
     }
 
-    // 9. Test Global Search Suite (2026 SOTA Spotlight Modal, Multi-Domain, Chips, Shortcuts, 1-Click Cart, ARIA Traversal)
+    // 9. Test Global Search Suite (Spotlight Modal, Multi-Domain, Chips, Shortcuts, 1-Click Cart, ARIA Traversal)
     console.log("--- Testing Global Search Suite (2026 SOTA) ---");
 
     // 9.1 Multi-Viewport Header Search Trigger & Dialog Lifecycle

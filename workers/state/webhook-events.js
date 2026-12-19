@@ -2,9 +2,10 @@
  * @fileoverview Exactly-once claiming of Stripe webhook events, in D1.
  *
  * WHY
- * Audit H-9 and H-5: `fulfill-gift-card.js` re-derives idempotency from ad-hoc
- * keys (a hash of the session id in one place, the charge id in another) and
- * 500s the whole webhook when any sub-step fails, so Stripe retries forever and
+ * Audit H-9 and H-5: the retired `netlify/functions/fulfill-gift-card.js`
+ * re-derived idempotency from ad-hoc keys (a hash of the session id in one
+ * place, the charge id in another) and 500'd the whole webhook when any
+ * sub-step failed, so Stripe retried forever and
  * the retry re-runs the steps that already succeeded. Stripe guarantees
  * at-least-once delivery and will redeliver for up to three days; the only
  * correct defence is a durable, atomic "have I already started this event id?"
@@ -28,7 +29,7 @@
  *                     budget) small
  *
  * A handler that throws MUST call releaseEvent, otherwise the failed event
- * stays claimed until it goes stale. See README.md.
+ * stays claimed until it goes stale. See workers/README.md.
  *
  * STALE CLAIMS
  * releaseEvent is itself a D1 write, and the handler can die without reaching

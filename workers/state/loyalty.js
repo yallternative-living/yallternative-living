@@ -2,12 +2,12 @@
  * @fileoverview Alt-Points loyalty ledger, in D1, append-only, keyed by email.
  *
  * WHY
- * Audit finding C-1: `redeem-points.js` mints a real, unlimited-use $25 Stripe
- * coupon for anyone who POSTs `{"points":500}`. There is no ledger anywhere --
- * the only "balance" is `localStorage["yl_loyalty_points"]`, which the shopper
- * owns, and nothing in the codebase ever credits it. Store credit cannot be
- * minted from a client-side number. This module is the server-side balance the
- * fix needs.
+ * Audit finding C-1: the retired `redeem-points.js` minted a real, unlimited-use
+ * $25 Stripe coupon for anyone who POSTed `{"points":500}`. There was no ledger
+ * anywhere -- the only "balance" was `localStorage["yl_loyalty_points"]`, which
+ * the shopper owns, and nothing in the codebase ever credited it. Store credit
+ * cannot be minted from a client-side number. This module is the server-side
+ * balance the fix needs.
  *
  * SHAPE
  * One append-only table. A credit is a positive row, a debit is a negative row,
@@ -31,7 +31,7 @@
  *   a TOCTOU race across two concurrent Worker invocations; this cannot be.
  */
 
-/** Points-to-value tiers, mirroring netlify/functions/redeem-points.js. */
+/** Points-to-value tiers, originally carried over from the retired netlify/functions/redeem-points.js. */
 export const REDEMPTION_TIERS = {
   100: 500,
   200: 1000,

@@ -18,8 +18,9 @@
  * their ids (`lavender-soak`). The join the owner can actually maintain is
  * the SKU field in the Square Dashboard, which is free text: set an item's
  * SKU to the product id and it is mapped. `resolveSku` also accepts
- * `<product id>/<anything>` (one SKU per size, all counting the same
- * product -- the site tracks stock per product, not per variant) and any
+ * `<product id>/<option>` (per-option stock tracking via
+ * workers/state/stock-units.js, falling back to the product-level count when
+ * options are not tracked individually) and any
  * string listed under a product's `squareSkus` in the CMS, for a register
  * whose SKUs already exist and should not be retyped. Bundle ids resolve
  * too, and expand to their members like an online bundle does.

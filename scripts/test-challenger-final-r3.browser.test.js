@@ -3,7 +3,7 @@
  *
  * Exhaustively stress-tests:
  * 1. Multi-facet filtering on shop.html (category + concern + scent + search query + sort combinations,
- *    deep linking ?concern=..., ?category=..., clicking #resetFiltersBtn to verify 19 products restoration & 0 layout shift).
+ *    deep linking ?concern=..., ?category=..., clicking #resetFiltersBtn to verify all products restoration & 0 layout shift).
  * 2. The URL-parameter gift certificate on thank-you.html stays deleted (audit H-7),
  *    with no element of that UI reachable from query parameters alone).
  * 3. Order status modal reorder flow (DOM rendering, order lookup, item breakdown, 1-click reorder button click,
@@ -207,7 +207,7 @@ async function runEmpiricalChallengerTests() {
     );
     pass(`Zero-match empty state accurately renders with #resetFiltersBtn.`);
 
-    // 1.6 Click #resetFiltersBtn and verify 19 products restored with layout stability
+    // 1.6 Click #resetFiltersBtn and verify all products restored with layout stability
     const resetResult = await page.evaluate(async () => {
       const resetBtn = document.getElementById("resetFiltersBtn");
       if (resetBtn) resetBtn.click();

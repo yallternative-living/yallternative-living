@@ -2,17 +2,17 @@
  * @fileoverview Real order lookup against Stripe, sanitised for public display.
  *
  * WHY
- * Audit H-6: `order-status.html` makes no request at all. Any email, any `cs_…`
- * string, any `YL-…` string renders "Order Confirmed, payment processed via
- * Stripe" over a hardcoded two-item order, complete with a printable packing
- * slip and a reorder button that puts the fabricated items in the real cart.
- * This module is the real lookup that page needs.
+ * Audit H-6: `order-status.html` previously made no request at all. Any email,
+ * any `cs_…` string, any `YL-…` string rendered "Order Confirmed, payment
+ * processed via Stripe" over a hardcoded two-item order, complete with a
+ * printable packing slip and a reorder button that put the fabricated items in
+ * the real cart. This module is the real lookup that page needs.
  *
- * NO LOCAL ORDER STORE
- * Stripe is the system of record for orders and stays that way. Copying orders
- * into D1 would double the number of places that can be wrong, and there is
- * nothing to reconcile against. The state layer only owns what Stripe cannot
- * hold for us: balances, event claims, points.
+ * STRIPE AS SOURCE OF TRUTH
+ * This module reads Stripe directly for order-status lookups, keeping Stripe
+ * authoritative for payment/fulfillment state. (D1 now also maintains an
+ * `orders` mirror/projection for order-history queries in
+ * workers/state/orders.js.)
  *
  * AUTHORISATION
  * Knowing a session id is not authorisation -- ids appear in browser history,

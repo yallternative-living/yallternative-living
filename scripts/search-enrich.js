@@ -89,7 +89,8 @@ const ENRICHMENT_PATH = "assets/data/search-enrichment.json";
 const SEARCH_DATA_PATH = "assets/js/search-data.js";
 const BUILD_SCRIPT = path.join(__dirname, "build-site-data.js");
 
-/* One call covers the whole catalogue today (20 products). The chunking exists
+/* One call covered the whole catalogue when DEFAULT_BATCH_SIZE was picked
+   (now 22 products, so it takes 2 batches). The chunking exists
    so that stays true at 200: a model asked to think about 200 products in one
    response starts writing the same eight words for all of them. */
 const DEFAULT_BATCH_SIZE = 20;

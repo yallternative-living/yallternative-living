@@ -143,7 +143,7 @@ export function shipNoticeEmail(reference, trackingUrl, siteOrigin, intro) {
  * @param {object} intent the PaymentIntent, from the sweep's list
  * @param {object} env    needs STRIPE_SECRET_KEY, RESEND_API_KEY; STATE_DB optional
  * @param {object} [ctx]  the Worker execution context, for the settings fetch
- * @returns {Promise<object>} an outcome for the webhook's own log
+ * @returns {Promise<object>} an outcome for the sweep log
  */
 export async function emailShipNotice(intent, env, ctx, now = Date.now()) {
   const metadata = (intent && intent.metadata) || {};
@@ -195,7 +195,7 @@ export async function emailShipNotice(intent, env, ctx, now = Date.now()) {
     `ship-notice-${intentId}`
   );
   if (!delivery.ok) {
-    // Nothing recorded, so Stripe's redelivery gets a clean run at it.
+    // Nothing recorded, so the next hourly sweep gets a clean run at it.
     throw new Error(`Resend refused the ship notice for ${intentId}`);
   }
 

@@ -3,25 +3,38 @@
  *
  * This file is the Worker's entrypoint. It creates Stripe Checkout Sessions
  * (its original job, backing the on-site cart in assets/js/cart.js -- see
- * docs/STRIPE-MIGRATION.md) and it now ROUTES the four endpoints that used to
- * be Netlify Functions:
+ * docs/STRIPE-MIGRATION.md) and now routes the shop's full API surface
+ * (including the four endpoints that used to be Netlify Functions):
  *
- *   POST /api/checkout           create a Checkout Session   (this file)
- *   POST /api/gift-card-balance  what is left on a card      (routes/gift-card-balance.js)
- *   POST /api/stripe-webhook     Stripe events               (routes/stripe-webhook.js)
- *   POST /api/order-status       look up a real order        (routes/order-status.js)
- *   POST /api/restock            "tell me when it's back"    (routes/restock.js)
- *   POST /api/contact            contact page inquiry        (routes/contact.js)
- *   POST /api/review             customer review submission  (routes/contact.js)
- *   POST /api/safety-report      report a reaction (MoCRA)     (routes/safety-report.js)
- *   GET  /api/gift-note          printable gift note (owner, signed link) (routes/gift-note.js)
- *   POST /api/market-alerts      "email me the next market date" (routes/market-alerts.js)
- *   POST /api/unsubscribe        opt out of marketing email  (routes/retention.js)
- *   POST /api/welcome-code       mint a single-use welcome code
- *   POST /api/birthday-club      store an MM/DD birthday
- *   POST /api/loyalty-balance    read a points balance (token required)
- *   POST /api/orders/request-link email a one-time order-history link (routes/orders.js)
- *   GET  /api/orders?token=      the orders behind that link, once
+ *   POST /api/checkout               create a Checkout Session   (this file)
+ *   POST /api/gift-card-balance      what is left on a card      (routes/gift-card-balance.js)
+ *   POST /api/promo-preview          preview a promo code        (routes/promo-preview.js)
+ *   POST /api/stripe-webhook         Stripe events               (routes/stripe-webhook.js)
+ *   POST /api/square-webhook         Square POS events           (routes/square-webhook.js)
+ *   POST /api/order-status           look up a real order        (routes/order-status.js)
+ *   POST /api/order-summary          thank-you page summary      (routes/order-summary.js)
+ *   POST /api/restock                "tell me when it's back"    (routes/restock.js)
+ *   POST /api/contact                contact page inquiry        (routes/contact.js)
+ *   POST /api/review                 customer review submission  (routes/contact.js)
+ *   POST /api/safety-report          report a reaction (MoCRA)     (routes/safety-report.js)
+ *   GET  /api/gift-note              printable gift note (owner, signed link) (routes/gift-note.js)
+ *   GET  /api/inventory              live stock counts           (routes/inventory.js)
+ *   POST /api/market-alerts          "email me the next market date" (routes/market-alerts.js)
+ *   GET/POST /api/unsubscribe        opt out of marketing email  (routes/retention.js)
+ *   POST /api/welcome-code           mint a single-use welcome code
+ *   POST /api/birthday-club          store an MM/DD birthday
+ *   GET/POST /api/birthday-club/confirm  confirm a birthday change
+ *   POST /api/loyalty-balance        read a points balance (token required)
+ *   POST /api/orders/request-link    email a one-time order-history link (routes/orders.js)
+ *   GET  /api/orders?token=          the orders behind that link, once
+ *   GET  /api/unfulfilled-orders     admin fulfillment order list (routes/fulfillment.js)
+ *   GET  /api/fulfillment/orders     admin fulfillment order list (routes/fulfillment.js)
+ *   GET/POST /api/fulfillment/inventory  admin live inventory read/update (routes/fulfillment.js)
+ *   POST /api/fulfill-order          mark an order fulfilled     (routes/fulfillment.js)
+ *   GET  /api/health                 service health check        (routes/health.js)
+ *   POST /api/client-report          client error reports        (routes/client-report.js)
+ *   GET  /api/catalog.json           live catalog JSON feed      (routes/live-feeds.js)
+ *   GET  /api/merchant-feed.xml      live Merchant Center feed   (routes/live-feeds.js)
  *
  * WHY ONE WORKER. The state those endpoints need -- the gift-card ledger, the
  * exactly-once webhook claim, the rate-limit counters -- lives in Cloudflare
@@ -49,12 +62,11 @@
  *   - Both `products` and `bundles` arrays are searched. Bundle line items
  *     arrive as "bundle-<id>" (see main.js's bundlesHTML()) but a bundle's
  *     own `id` in products.json never carries that prefix -- findEntry()
- *     strips it before searching. Bundles also never carry their own
- *     `price` field (it's always computed from their component products,
- *     see resolveBundlePriceDollars()), so they need their own resolution
- *     path through resolveUnitAmountCents() instead of a plain price
- *     lookup -- get either of these wrong and every bundle checkout 404s
- *     or throws "not purchasable" (this was in fact broken until it was
+ *     strips it before searching. Bundles resolve their price through
+ *     resolveBundlePriceDollars() (using explicit `price` when set, or
+ *     computing from their component products and `discountPercent`
+ *     otherwise) instead of a plain product price lookup -- get either of
+ *     these wrong and every bundle checkout 404s or throws "not purchasable" (this was in fact broken until it was
  *     tested end-to-end against the real catalog while writing this file).
  *   - products.json is fetched from the deployed site and cached, so this
  *     Worker never drifts from the single source of truth in assets/data/.
@@ -733,13 +745,6 @@ function findVariantOption(entry, variantLabel) {
   return opt || null;
 }
 
-// Bundles in products.json never carry their own `price` field -- like
-// main.js's bundlesHTML() and scripts/build-site-data.js's bundlePricing(),
-// their price is always computed live from their real component products'
-// prices, so it can't drift out of sync after a product's price changes.
-// (Previously this was baked into a generated snipcart-products.json
-// manifest at build time; there's no equivalent static artifact anymore,
-// so it's recomputed here, server-side, on every checkout instead.)
 /**
  * Which members of a gift set are sold in sizes/scents/blends, and therefore
  * need a choice from the shopper before the set can be packed.
@@ -949,14 +954,6 @@ function boxChoiceLabels(catalog, productIds, rawChoices) {
   return labels;
 }
 
-// Bundles in products.json never carry their own `price` field -- like
-// main.js's bundlesHTML() and scripts/build-site-data.js's bundlePricing(),
-// their price is always computed live from their real component products'
-// prices, so it can't drift out of sync after a product's price changes.
-// (Previously this was baked into a generated snipcart-products.json
-// manifest at build time; there's no equivalent static artifact anymore,
-// so it's recomputed here, server-side, on every checkout instead.)
-//
 // A bundle's price is either set outright (`price`) or worked out as a
 // percentage off the sum of its parts (`discountPercent`, the older form
 // and still the fallback). A chosen member option that costs more (the
@@ -994,12 +991,6 @@ function resolveBundlePriceDollars(catalog, bundle, variantChoices) {
 }
 
 /**
- * Is this catalog product on sale at all right now? The same three fields the
- * shop pages render from: `comingSoon` has no working buy button, `inStock ===
- * false` is not offered, and a tracked `stock` of 0 means nothing is on hand.
- * Returns the reason a product cannot be sold, or null when it can.
- */
-/**
  * The structured half of an availability refusal. It rides on the ClientError
  * as `details` and reaches the browser as a top-level `unavailable` array next
  * to the human `error`, so the cart drawer can drop the line it names instead
@@ -1013,6 +1004,12 @@ function unavailableDetails(entry) {
   return { unavailable: [entry] };
 }
 
+/**
+ * Is this catalog product on sale at all right now? The same three fields the
+ * shop pages render from: `comingSoon` has no working buy button, `inStock ===
+ * false` is not offered, and a tracked `stock` of 0 means nothing is on hand.
+ * Returns the reason a product cannot be sold, or null when it can.
+ */
 function unavailableReasonOf(product) {
   if (!product) return "Product not found";
   if (product.comingSoon) return "Not available yet";
@@ -1380,7 +1377,7 @@ function truncate(s, max) {
  * a real email carrying real money.
  *
  * This is the one client-supplied string this Worker hands to an outbound
- * mailer: fulfill-gift-card.js sends the redeemable code to whatever address
+ * mailer: routes/stripe-webhook.js sends the redeemable code to whatever address
  * lands in session metadata. An unvalidated value meant a typo silently
  * burned the card (the code exists, nobody can receive it), and a value
  * carrying a CR/LF or a control byte is header-injection material on the way
@@ -1693,8 +1690,9 @@ function buildLineItems(catalog, items, allocation, env, metadata, availability)
     // `stock` is the on-hand count the CMS tracks (null/absent = not
     // tracked, e.g. made to order). Where it IS tracked, 0 means there is
     // nothing to sell at all, and otherwise it caps the quantity --
-    // sellableQty() is the same cap the volume-price tiers counted with
-    // above, so a tier can never be unlocked by units that will not ship.
+    // allocateStock() / allocation[idx].qty is the same cap the volume-price
+    // tiers counted with above, so a tier can never be unlocked by units that
+    // will not ship.
     // The count is the chosen size's own where sizes are counted
     // separately (workers/state/stock-units.js), and the refusal then names
     // that size so the drawer drops exactly that line.
@@ -1772,7 +1770,7 @@ function buildLineItems(catalog, items, allocation, env, metadata, availability)
     // so the old per-unit expansion meant a 10-card order silently lost
     // the cards past the cap: keys were dropped, the webhook never saw
     // them, and the buyer paid for codes that were never minted. The
-    // webhook (fulfill-gift-card.js) now expands `_qty` itself when it
+    // webhook (routes/stripe-webhook.js) now expands `_qty` itself when it
     // derives codes. A single card still writes exactly the keys it
     // always did, so nothing about the one-card case changes.
     if (isGiftCard) {
@@ -1950,8 +1948,9 @@ const ROUTES = {
   // MAGIC_LINK_SECRET requirement as the retention routes, same 503 without.
   "/orders/request-link": handleOrdersRequestLink,
   "/orders": handleOrdersList,
-  // Both fulfilment routes are listed here even though this one is GET-only
-  // and is answered by its own branch below. The router's `known` check is
+  // All fulfilment routes are listed here even though several are GET-only
+  // (and /fulfillment/inventory handles both GET and POST) and are dispatched
+  // by their own branches below. The router's `known` check is
   // `hasOwnProperty(ROUTES, route)`, so a route missing from this table 404s
   // before any method branch runs -- which is exactly what happened to
   // /unfulfilled-orders between 2026-09-15 and 2026-09-16: the handler
@@ -2219,8 +2218,7 @@ async function handleCheckout(request, env, ctx, origin) {
       // see resolveFreeShippingThresholdCents). $10 is a starting default
       // carried over from what the Etsy listings charge for apparel shipped
       // from Landrum, SC -- that one genuinely is a business constant, not
-      // CMS-editable. Gift cards are emailed, not shipped, so an order
-      // that's ALL gift cards gets no shipping line at all.
+      // CMS-editable.
       // Gift cards and workshop tickets ship nothing: they never count toward
       // shipping, free shipping or the free-salve milestone, and a cart of
       // nothing else gets no address form and no shipping line.
@@ -2322,12 +2320,6 @@ async function handleCheckout(request, env, ctx, origin) {
         params.append("after_expiration[recovery][allow_promotion_codes]", "true");
       }
 
-      // ---- Consent -------------------------------------------------------
-      // "auto" shows the marketing opt-in checkbox when Stripe has an address
-      // to attach it to, and reports the answer as session.consent.promotions.
-      // The recovery email is ONLY sent when that reads "opt_in": abandoning a
-      // cart is not consent to be marketed at, and this is the field that keeps
-      // the difference honest.
       // Render Checkout in the language the shopper was already reading.
       // Omitted entirely when the client sent nothing recognisable, which
       // leaves Stripe on its default "use the browser's locale" behaviour.
@@ -2335,6 +2327,12 @@ async function handleCheckout(request, env, ctx, origin) {
         params.append("locale", checkoutLocale);
       }
 
+      // ---- Consent -------------------------------------------------------
+      // "auto" shows the marketing opt-in checkbox when Stripe has an address
+      // to attach it to, and reports the answer as session.consent.promotions.
+      // The recovery email is ONLY sent when that reads "opt_in": abandoning a
+      // cart is not consent to be marketed at, and this is the field that keeps
+      // the difference honest.
       params.append("consent_collection[promotions]", "auto");
       // A ticked terms box is the standard "product as described" evidence in a
       // dispute, and it costs one parameter (audit R5 / research-I M3).
@@ -2592,9 +2590,9 @@ async function handleCheckout(request, env, ctx, origin) {
       // AGAIN here, never trusted from the client, and attached to the
       // session itself so Stripe's page opens at the total the drawer showed.
       // Stripe Checkout takes ONE `discounts` entry and a redeemed gift card
-      // already holds it, so with a card applied the code is not attached:
-      // the response says so structurally (`promo.reason`) and the drawer
-      // explains the one-or-the-other rule before it ever gets this far. A
+      // already holds it, so combining a promo code with a gift card is
+      // rejected with HTTP 400 (`gift_card_conflict`) and the drawer explains
+      // the one-or-the-other rule before it ever gets this far. A
       // code that no longer works is a refusal with the reason named, not a
       // silent full-price session -- the shopper watched the drawer take
       // money off, and charging them without it is worse than a retry.
@@ -2949,9 +2947,10 @@ async function handleCheckout(request, env, ctx, origin) {
 
 /**
  * The Worker entrypoint: one router in front of every endpoint on the money
- * path. Same CORS allowlist and the same `Cache-Control: no-store` envelope for
- * all of them (routes/http.js), because the difference between these endpoints
- * is what they do, not who may call them.
+ * path. JSON API routes share the CORS allowlist and `Cache-Control: no-store`
+ * envelope (routes/http.js); public feeds (/catalog.json, /merchant-feed.xml)
+ * send public cache headers and HTML routes (/gift-note, /unsubscribe,
+ * /birthday-club/confirm) return rendered HTML.
  */
 export default {
   async fetch(request, env, ctx) {
@@ -2968,9 +2967,8 @@ export default {
     if (!known) {
       return json({ error: "Not Found" }, 404, origin, env);
     }
-    // The one GET on the Worker: the owner's printable gift note, opened from
-    // a signed link in the order email (routes/gift-note.js). It carries its
-    // own token check; everything else stays POST-only.
+    // GET /gift-note: the owner's printable gift note, opened from a signed link
+    // in the order email (routes/gift-note.js). Carries its own token check.
     if (route === "/gift-note" && request.method === "GET") {
       try {
         return await handleGiftNote(request, env);
@@ -2979,7 +2977,7 @@ export default {
         return json({ error: "Something went wrong." }, 500, origin, env);
       }
     }
-    // The other GET: live stock counts (routes/inventory.js). Public and
+    // GET /inventory: live stock counts (routes/inventory.js). Public and
     // read-only, so the origin check below is not needed for it either.
     if (route === "/inventory" && request.method === "GET") {
       try {
@@ -2989,7 +2987,7 @@ export default {
         return json({ error: "Live stock is unavailable." }, 503, origin, env);
       }
     }
-    // The third GET: the order history behind a one-time link
+    // GET /orders: the order history behind a one-time link
     // (routes/orders.js). The token is the credential; the origin check
     // below is for POSTs from a browser, which this is not.
     if (route === "/orders" && request.method === "GET") {
@@ -3000,8 +2998,8 @@ export default {
         return json({ error: "Something went wrong. Please try again." }, 500, origin, env);
       }
     }
-    // The fourth GET: listing orders for admin fulfillment (routes/fulfillment.js).
-    // Supports both legacy /unfulfilled-orders and /fulfillment/orders?scope=...
+    // GET /unfulfilled-orders and /fulfillment/orders: listing orders for admin
+    // fulfillment (routes/fulfillment.js), supporting ?scope=...
     // Enforce the Origin allowlist here too so untrusted sites cannot burn the
     // global admin-auth rate-limit bucket or trigger GitHub API round trips.
     if (
@@ -3116,19 +3114,22 @@ export default {
   },
 
   /**
-   * Cron (wrangler.toml `[triggers]`, hourly). Four jobs, in this order:
+   * Cron (wrangler.toml `[triggers]`, hourly). Runs each maintenance, sync,
+   * notification, and queue-drain step in order (see `steps` below):
    *
-   *   1. Sweep settled webhook claims and burned magic-link tokens.
-   *   2. Sweep settled rows out of the email queue.
-   *   3. Run the birthday club -- mint today's codes and queue them. Guarded to
-   *      9am America/New_York and idempotent per member per year, so running it
-   *      every hour sends exactly one code per birthday.
-   *   4. Drain the email queue: everything whose `send_after` has passed.
+   *   - Retention sweeps for webhook events, burned magic-link tokens,
+   *     analytics sends, known admin tokens, order emails, email queue,
+   *     stale inventory holds, and Square sales.
+   *   - Square POS reconciliation and ship-notice metadata sweep.
+   *   - Scheduled customer/owner jobs: birthday club (9am ET, idempotent per
+   *     member per year), restock alerts, low-stock check, order digest,
+   *     market reminders, and reaction export.
+   *   - Email queue drain for everything whose `send_after` has passed.
    *
    * Everything here is idempotent, so a missed tick costs a delay and nothing
    * else, and a doubled tick sends nothing twice. Failures are logged and do
    * not stop the later steps -- a birthday that cannot be minted must not also
-   * stop the day-2 emails from going out.
+   * stop the queued emails from going out.
    */
   async scheduled(event, env, ctx) {
     if (!env.STATE_DB) return;

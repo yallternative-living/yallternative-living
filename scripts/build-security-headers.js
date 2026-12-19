@@ -23,8 +23,8 @@
  * just copy it into whatever your host calls its headers config.
  *
  * Why a script instead of hand-written files: the CSP's script-src
- * allows the site's inline <script> blocks (currently just the
- * no-flash theme-init snippet) by SHA-256 hash rather than the much
+ * allows the site's inline <script> blocks (see
+ * scripts/inline-script-hashes.json for the approved set) by SHA-256 hash rather than the much
  * looser 'unsafe-inline' -- because 'unsafe-inline' defeats most of
  * what CSP is actually for. That means every time an inline script's
  * *exact text* changes, its hash changes too, and this needs to be
@@ -33,7 +33,8 @@
  *   node scripts/build-security-headers.js
  *
  * It reads every inline <script> out of every page this site ships --
- * all the top-level HTML files plus every generated products/*.html --
+ * all the top-level HTML files plus every generated products/*.html and
+ * journal/*.html --
  * hashes them, and rewrites _headers + netlify.toml to
  * match. Safe to run any time; it doesn't touch products, images, or
  * anything else.
@@ -66,9 +67,10 @@ var ROOT = path.join(__dirname, "..");
 /* The Cloudflare Worker that answers the whole money path, and the same-origin
    prefix the browser actually calls.
 
-   This used to be a single rule for /api/checkout. The Worker now also answers
-   /api/gift-card-balance, /api/stripe-webhook, /api/order-status and
-   /api/restock (workers/checkout.js routes them), so the proxy is a wildcard
+   This used to be a single rule for /api/checkout. The Worker now answers the
+   full API surface (e.g., /api/gift-card-balance, /api/stripe-webhook,
+   /api/order-status, /api/restock, /api/orders, /api/contact, /api/review;
+   workers/checkout.js routes them), so the proxy is a wildcard
    and forwards the matched remainder with Netlify's `:splat`.
 
    NOTE FOR THE WORKER: `:splat` is the part that matched `*`, so
@@ -548,7 +550,7 @@ function run() {
   // client-side widget with no way to fetch its per-backend output
   // statically) -- so treat this the same as the Tawk.to caveat
   // elsewhere in this project: once a real GitHub
-  // repo + OAuth setup exists (see DEVELOPMENT.md section 20), open the browser
+  // repo + OAuth setup exists (see docs/DEVELOPMENT.md section 20), open the browser
   // console while using /admin and watch for "Refused to connect/load..."
   // CSP errors, then add whatever origin they name here and re-run this
   // script.
@@ -650,9 +652,9 @@ function run() {
   var netlifyToml =
     "# Netlify config for this static site. A real build command now runs\n" +
     "# before every deploy (see [build] below) -- it used to be truly zero-\n" +
-    "# build, but the Sveltia CMS at /admin (DEVELOPMENT.md section 20) commits\n" +
+    "# build, but the Sveltia CMS at /admin (docs/DEVELOPMENT.md section 20) commits\n" +
     "# straight to assets/data/products.json, and that needs to be turned\n" +
-    "# back into products-data.js/shop.html/contact.html/sitemap.xml/\n" +
+    "# back into products-data.js/shop.html/faq.html/products/*.html/sitemap.xml/\n" +
     "# llms.txt on every deploy, not just when a human remembers to run\n" +
     "# scripts/build-site-data.js by hand.\n" +
     "#\n" +
@@ -1066,7 +1068,7 @@ function run() {
         '    Cross-Origin-Resource-Policy = "same-origin"\n\n'
       );
     }).join("") +
-    "# Sveltia CMS (product editor, see DEVELOPMENT.md section 20) gets its own\n" +
+    "# Sveltia CMS (product editor, see docs/DEVELOPMENT.md section 20) gets its own\n" +
     '# CSP here -- more specific paths win over "/*" on Netlify, so this\n' +
     "# replaces (not adds to) the baseline CSP above for anything under\n" +
     "# /admin/. See the adminCsp comment in this script for what's in it\n" +

@@ -60,7 +60,7 @@ export function formatGiftCardCode(body) {
  * lookup, so a malformed guess costs no Durable Object request and cannot be
  * used to measure how long a real lookup takes.
  *
- * The legacy `YALL-[A-Z0-9]{6,16}` shape is still accepted because
+ * The legacy `YALL-(?:PTS-)?[A-Z0-9]{6,16}` shape is still accepted because
  * workers/state/gift-card-ledger.js's `normalizeCode` accepts it and the two
  * must not disagree about what a code is. No code in that shape was ever
  * issued -- the ledger ships with an empty world -- so this is only about the

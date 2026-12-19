@@ -15,7 +15,7 @@
  * - Deterministic exit code 1 on stage failure simulations
  * - CI workflow (.github/workflows/test.yml) path filtering and smoke gate verification
  *
- * Run: node scripts/test-challenger2-m3-m4-adversarial.js
+ * Run: node scripts/test-challenger2-m3-m4-adversarial.browser.test.js
  */
 
 "use strict";

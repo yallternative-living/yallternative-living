@@ -1,14 +1,15 @@
 /* global module */
 /**
  * @fileoverview The tools only the shop page has: the build-your-own box, the
- * quiz, and the reader for shared cart links. They lived in main.js and cart.js, which every page downloads, until that
- * file outgrew its budget (scripts/perf-budget-check.js); no other page has
- * the markup they need.
+ * quiz, and the reader for shared cart links. They lived in main.js and cart.js,
+ * which every page downloads, until those files outgrew their budgets
+ * (scripts/perf-budget-check.js); no other page has the markup they need.
  *
  * shop.html loads this as a plain deferred <script> BEFORE main.js. It
- * publishes window.YL_SHOP_TOOLS, a function main.js calls once with the
- * helpers it shares and gets the two initialisers back from. In Node (the
- * unit tests) main.js require()s it, the same arrangement as markdown.js.
+ * publishes window.YL_SHOP_TOOLS (called once by main.js to initialise the
+ * custom box and quiz) and window.YL_SHARED_CART (used by cart.js to read
+ * shared cart links). In Node (the unit tests) both are imported from this
+ * module (`require()` / `.sharedCart`), the same arrangement as markdown.js.
  */
 (function (root) {
   "use strict";

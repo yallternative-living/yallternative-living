@@ -1,6 +1,6 @@
 /**
  * @fileoverview Unit tests for the confirmation email in workers/submit-form.js
- * (the optional contact/review form Worker that would replace Formspree).
+ * (the legacy standalone contact/review form Worker scaffold).
  *
  * Same harness as scripts/worker-restock.test.js: no network, no wrangler. Only
  * Resend and Turnstile are mocked; the rate limiter is the real RateLimitCounter

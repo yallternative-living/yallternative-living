@@ -30,10 +30,10 @@
  * overlap free of duplicates.
  *
  * WHY IT LOADS THE CATALOGUE ITSELF
- * `state/site-data.js`'s `loadProductIndex` drops the two fields this job is
- * entirely about -- a bundle's `productIds` and a product's `variants` -- so it
- * would have to be widened for every consumer to serve one. Same fetch-and-
- * cache shape, different projection.
+ * Originally `state/site-data.js`'s `loadProductIndex` dropped bundle
+ * `productIds` and product `variants` (it now retains both). This module
+ * still keeps its own fetch-and-cache helper to build `{ byId, byName }` with
+ * pre-filtered option labels.
  */
 
 import { TICKET_NAME_PREFIX } from "../state/tickets.js";

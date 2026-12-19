@@ -8,7 +8,7 @@
  * retention layer, which needs two things checkout does not:
  *
  *   - `assets/data/products.json` for a product's display name, category and
- *     `usageGuide`, so the day-2 "how to use your …" email is written from the
+ *     `usageGuide`, so the day-4 "how to use your …" email is written from the
  *     same single source of truth the product page renders from (AGENTS.md §2).
  *   - `assets/data/content.json` for `site.loyaltyPointsPerDollar`, so the
  *     points a customer earns are the number the CMS shows them on the product

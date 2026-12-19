@@ -143,27 +143,6 @@ function serialize(value) {
   return JSON.stringify(value).replaceAll("<", "\\u003c");
 }
 
-/**
- * Builds the HTML response page that executes the client-side OAuth handshake with the opener window.
- *
- * Its script performs the Sveltia/Decap popup handshake:
- *   1. On load it posts "authorizing:<provider>" to its opener (the /admin
- *      window) with target "*", announcing the popup is ready.
- *   2. When the opener echoes "authorizing:<provider>" back, the popup learns
- *      the opener's real origin from the message event, and -- only if that
- *      origin is trusted -- posts the result to it and closes.
- * The result string is `authorization:<provider>:<status>:<json>` where
- * `<status>` is "success" or "error".
- *
- * @param {!{
- *   provider: string,
- *   status: string,
- *   content: (!Object|undefined),
- *   allowedDomains: (?string|undefined),
- *   clearCsrfCookie: (boolean|undefined)
- * }} options Configuration options for rendering the HTML callback response.
- * @return {!Response} HTML response containing the inline script and appropriate cache/cookie headers.
- */
 const REVOKE_TICKET_TTL_MS = 2 * 60 * 1000;
 
 async function sha256Base64(text) {
@@ -218,6 +197,28 @@ async function verifyRevokeTicket(secret, provider, token, ticket) {
   );
 }
 
+/**
+ * Builds the HTML response page that executes the client-side OAuth handshake with the opener window.
+ *
+ * Its script performs the Sveltia/Decap popup handshake:
+ *   1. On load it posts "authorizing:<provider>" to its opener (the /admin
+ *      window) with target "*", announcing the popup is ready.
+ *   2. When the opener echoes "authorizing:<provider>" back, the popup learns
+ *      the opener's real origin from the message event, and -- only if that
+ *      origin is trusted -- posts the result to it and closes.
+ * The result string is `authorization:<provider>:<status>:<json>` where
+ * `<status>` is "success" or "error".
+ *
+ * @param {!{
+ *   provider: string,
+ *   status: string,
+ *   content: (!Object|undefined),
+ *   allowedDomains: (?string|undefined),
+ *   clearCsrfCookie: (boolean|undefined),
+ *   revokeTicket: (string|undefined)
+ * }} options Configuration options for rendering the HTML callback response.
+ * @return {!Promise<!Response>} HTML response containing the inline script and appropriate cache/cookie headers.
+ */
 async function outputHTML({ provider, status, content, allowedDomains, clearCsrfCookie, revokeTicket }) {
   const script = `
     (() => {
@@ -334,7 +335,7 @@ async function outputHTML({ provider, status, content, allowedDomains, clearCsrf
  *
  * @param {!Request} request Incoming HTTP request containing optional provider query parameters.
  * @param {!Object<string, string>} env Worker environment bindings containing client credentials and allowed domains.
- * @return {!Response} HTTP 302 redirect response with Set-Cookie header, or HTML error page.
+ * @return {!Response|!Promise<!Response>} HTTP 302 redirect response with Set-Cookie header, or HTML error page.
  */
 function handleAuth(request, env) {
   const { searchParams } = new URL(request.url);
@@ -485,11 +486,11 @@ async function handleCallback(request, env) {
  * own client_id:client_secret) and logs the outcome so the attempt is visible
  * in the Worker's logs.
  *
- * It takes only a token that this Worker just issued; a caller who supplies
- * someone else's token can at worst have that token revoked, which is not a
- * capability worth protecting.
+ * Requires a short-lived HMAC-signed `revokeTicket` minted alongside the
+ * OAuth callback payload, so a caller cannot revoke an arbitrary token by
+ * guessing or replaying someone else's credential.
  *
- * @param {!Request} request Incoming HTTP POST request containing provider, token, and revocation reason.
+ * @param {!Request} request Incoming HTTP POST request containing provider, token, revocation reason, and ticket.
  * @param {!Object<string, string>} env Worker environment bindings containing client credentials and allowed domains.
  * @return {!Promise<!Response>} Response indicating whether token revocation succeeded with GitHub.
  */

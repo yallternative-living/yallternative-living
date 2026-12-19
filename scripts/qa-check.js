@@ -418,7 +418,7 @@ PRODUCTS.forEach(function (p) {
 
   // These optional fields use a truthy/non-empty check rather than a
   // strict `!== undefined` -- the Sveltia CMS admin (see admin/config.yml,
-  // DEVELOPMENT.md section 20) writes an untouched optional object field as
+  // docs/DEVELOPMENT.md section 20) writes an untouched optional object field as
   // `null` and an untouched optional list field as `[]`, not as an
   // omitted key, once a product has been saved through the CMS even
   // once. Treat "present but empty/null" the same as "omitted" so a
@@ -1753,8 +1753,8 @@ if (!shopLdMatch) {
 }
 
 /* ---------- 12) Site-submitted reviews (site-reviews-data.js) ----------
-   These are hand-added by Savanna after reading a Formspree submission
-   email (see that file's header comment + DEVELOPMENT.md section 16) -- nothing
+   These are hand-added by Savanna after reading a review submission
+   email (see that file's header comment + docs/DEVELOPMENT.md section 16) -- nothing
    here auto-publishes, but a typo'd entry could still ship broken markup
    or a bogus rating to the live "Customer Reviews" section, so it gets
    the same shape validation as everything else that reaches the page. */
@@ -2087,16 +2087,16 @@ else
     "doesn't reference #shopSearch -- search box would be inert markup with no listener"
   );
 
-/* ---------- 18) The site's ONE FAQ: schema well-formed, generated
-   content matches it, and shop.html doesn't keep its own copy ----------
-   There used to be three hand-typed copies of most of this (contact.html's
-   FAQPage JSON-LD, contact.html's visible prose, and a separate shop.html
-   accordion) -- collapsed down to a single "faq" array in products-data.js
-   that build-site-data.js generates contact.html's JSON-LD + visible Q&A
-   from. This checks the source data is well-formed, that both generated
-   parts of contact.html are actually fresh (not edited by hand since the
-   last build-data run), and that shop.html doesn't quietly grow its own
-   duplicate again. */
+/* ---------- 18) The site's FAQ: schema well-formed, generated
+   content matches it, and shop.html preview stays in sync ----------
+   There used to be three hand-typed copies of most of this (FAQ JSON-LD,
+   visible prose, and a separate shop.html accordion) -- collapsed down to a
+   single "faq" array in assets/data/products.json that build-site-data.js
+   generates faq.html's JSON-LD + visible Q&A and shop.html's synced
+   .faq-accordion preview from. This checks the source data is well-formed,
+   that both generated parts of faq.html are actually fresh (not edited by
+   hand since the last build-data run), and that shop.html's accordion stays
+   in sync with it. */
 section("Site FAQ (single source, no duplication)");
 (function () {
   if (!FAQ.length) {
@@ -3201,7 +3201,7 @@ section("HTML container-tag balance (no unclosed/mismatched elements)");
   });
 })();
 
-/* ---------- 13) Milestone 3: FAQ Accordion & Post-Purchase Review Prompt ---------- */
+/* ---------- Milestone 3: FAQ Accordion & Post-Purchase Review Prompt ---------- */
 section("Milestone 3: FAQ Accordion & Post-Purchase Review Prompt");
 try {
   var shopHtmlContent = fs.readFileSync(path.join(ROOT, "shop.html"), "utf8");
@@ -3271,7 +3271,7 @@ try {
   fail("Milestone 3 verification", e.message);
 }
 
-/* ---------- 2026 SOTA Architecture Verification ---------- */
+/* ---------- Modular Architecture & Serverless Endpoint Checks ---------- */
 section("2026 SOTA Modules & Serverless Endpoints");
 try {
   var hasStoreProxy = fs.existsSync(path.join(ROOT, "assets/js/modules/store-proxy.js"));
@@ -3301,7 +3301,7 @@ try {
   fail("2026 SOTA architecture verification", e.message);
 }
 
-/* ---------- 20) Lockfile hygiene ----------
+/* ---------- Minified output is not committed / Lockfile hygiene ----------
    Netlify picks the package manager by which lockfile it finds, and it
    installs dependencies with --frozen-lockfile. A second, unmaintained
    lockfile therefore quietly becomes the one that decides production
@@ -3394,7 +3394,7 @@ try {
   fail("lockfile hygiene", e.message);
 }
 
-/* ---------- 21) Checkout proxy actually points at the Worker ----------
+/* ---------- Deploy build needs devDependencies / Checkout proxy ----------
    The cart POSTs to a same-origin path; Netlify proxies that path to the
    Cloudflare Worker that answers it. Three files have to agree on it --
    assets/js/cart.js (the path it calls), build-security-headers.js (the
@@ -3452,7 +3452,7 @@ try {
   var cartMatch = cartSrc.match(/CHECKOUT_URL\s*=\s*"([^"]+)"/);
   var netlifySrc = fs.readFileSync(path.join(ROOT, "netlify.toml"), "utf8");
   // The Worker answers every /api/* route, so the proxy is a wildcard rule.
-  // Find THAT block (the retired-function 410 rules come first in the file).
+  // Find the /api/* wildcard proxy block (the BLOCKED_PATHS 404 rules come first).
   var redirectMatch = netlifySrc.match(
     /\[\[redirects\]\]\s*\n\s*from\s*=\s*"(\/api\/\*)"[\s\S]*?to\s*=\s*"([^"]+)"[\s\S]*?status\s*=\s*(\d+)/
   );

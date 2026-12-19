@@ -97,11 +97,11 @@
        utm_* .......... the five campaign tags. Umami's UTM and Attribution
                         reports parse these straight off the landing URL.
        category ....... which shop filter someone landed on (?category=apparel).
-       concern ........ which skin concern they landed on (?concern=eczema).
+       concern ........ which shop concern they landed on (?concern=dry-skin).
                         Both are a fixed vocabulary from the shop's own nav, so
                         they cannot carry anything a shopper typed, and they are
                         the difference between "a lot of people land on /shop"
-                        and "a lot of people land on /shop looking for eczema".
+                        and "a lot of people land on /shop looking for dry skin".
        *clid / li_fat_id  the six ad-click ids Umami's Attribution report reads
                         automatically (confirmed in umami-software/umami
                         src/app/api/send/route.ts, which stores gclid and fbclid
@@ -986,10 +986,8 @@
         return;
       }
 
-      /* Kit/ConvertKit isn't wired up yet. Same reasoning as the contact form
-         above: showing the subscribed-confirmation state here would tell the
-         visitor they're on the list when no request was ever made, so they'd
-         never think to sign up again. Be honest instead. */
+      /* Guard for an unconfigured placeholder action URL: never show the
+         subscribed-confirmation state when no request was actually sent. */
       if (form.action.indexOf("YOUR_KIT_FORM_ACTION_URL") !== -1) {
         e.preventDefault();
         showFormFallback(
@@ -1081,13 +1079,9 @@
   }
 
   /* ---------- Newsletter signup: post-redirect confirmation ----------
-     The actual subscribe is a real, un-intercepted POST straight to
-     the email provider (see the form's real action URL once it's set
-     up -- README has the steps). Its dashboard's "redirect after
-     subscribing" setting is configured to send visitors back here
-     with ?subscribed=1 in the URL. This just swaps the footer signup
-     box over to a thank-you state if that flag shows up on load, then
-     cleans the flag out of the address bar. */
+     Fallback for the no-JS / native-POST path when Kit's "redirect after
+     subscribing" setting returns a visitor with ?subscribed=1. Swaps the
+     footer signup box to a thank-you state, then cleans the URL. */
   if (window.location.search.indexOf("subscribed=1") !== -1) {
     var signupBoxes = document.querySelectorAll(".footer-signup");
     signupBoxes.forEach(function (box) {
@@ -1608,13 +1602,12 @@
     return String(str == null ? "" : str).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   }
 
-  /* Serializes vars for a data-i18n-vars attribute (see the "TEMPLATES"
-     section of translator.js's file header): JSON.stringify, then attrEsc so
-     the quotes JSON needs -- and anything in a product name, like the
-     apostrophe in "Y'all Means All" -- can't break out of the attribute. */
-
   /**
-   * Serializes variables for a data-i18n-vars attribute as escaped JSON.
+   * Serializes variables for a data-i18n-vars attribute (see the "TEMPLATES"
+   * section of translator.js's file header): JSON.stringify, then attrEsc so
+   * the quotes JSON needs -- and anything in a product name, like the
+   * apostrophe in "Y'all Means All" -- can't break out of the attribute.
+   *
    * @param {!Object} vars Key-value substitutions for the translation template.
    * @return {string} HTML-escaped JSON string.
    */
@@ -2075,6 +2068,7 @@
    * Generates the "Add to Cart" button markup with data-item-* attributes.
    * @param {!Object} p Product catalog item object.
    * @param {string=} extraClass Optional additional CSS class names for the button.
+   * @param {{notifyOnly: (boolean|undefined)}=} opts Optional rendering flags (e.g. notifyOnly for unbuyable cards).
    * @return {string} HTML markup string for the button or link.
    */
   function addToCartHTML(p, extraClass, opts) {
@@ -3947,9 +3941,9 @@
         resetFormTurnstile(state.form);
         state.form.hidden = true;
         if (state.successMsg) state.successMsg.hidden = false;
-        /* Restock Alert: fires only on a real, confirmed Formspree submit --
+        /* Restock Alert: fires only on a real, confirmed /api/restock submit --
            never on the honeypot's fake-success branch above, and never when
-           the form isn't connected yet (handled by the early return above
+           the endpoint isn't configured (handled by the early return above
            this fetch). */
         if (typeof window.plausible === "function") {
           var prodIdInput = document.getElementById("restockProductId");
@@ -4273,11 +4267,11 @@
   }
 
   /* The one event that actually matters more than "added to cart" is
-     "paid". That fires from thank-you.html (the Stripe success redirect
-     target, see workers/checkout.js's success_url) rather than from here --
+     "Purchase". That fires from assets/js/thank-you.js (loaded by
+     thank-you.html, Stripe's success_url) rather than from here --
      unlike Snipcart's in-page cart.confirmed event, Stripe Checkout is a
      full-page navigation away and back, so there's no in-page event to
-     listen for. See thank-you.html's own inline script. */
+     listen for. */
 
   /* ---------- Tag pills HTML ---------- */
   var TAG_LABELS = {
@@ -4664,9 +4658,9 @@
      Real component products at a computed discount -- see products-data.js
      "bundles" array for the full rationale. Each bundle checks out as its
      own single cart line item (id "bundle-<id>"), priced by
-     scripts/build-site-data.js from the same real product prices this
-     function reads, so the on-page math and the checkout price can never
-     disagree. */
+     scripts/build-site-data.js from the same real product prices the
+     bundle renderer reads, so the on-page math and the checkout price can
+     never disagree. */
   /* ---------- Gift-set option pickers (live audit C1) ----------
      A gift set is a single cart line, but its members are real products and
      some of them are sold in sizes, scents or blends. The set used to check
@@ -4939,10 +4933,10 @@
     return { chosen: chosen, missing: missing, deltaSum: deltaSum, total: selects.length };
   }
 
-  /* Upgrading a member (the 4 oz hand scrub, the 24 oz soak) genuinely costs
-     more, so the set's price moves with the choice instead of selling an $8
-     upgrade for nothing. resolveBundlePriceDollars() in workers/checkout.js
-     does the identical arithmetic and is what actually charges. */
+  /* Upgrading a member (e.g., the 24 oz soak) genuinely costs more, so the
+     set's price moves with the choice instead of selling an $8 upgrade for
+     nothing. resolveBundlePriceDollars() in workers/checkout.js does the
+     identical arithmetic and is what actually charges. */
   function refreshBundleCardPrice(card) {
     var btn = card.querySelector(".bundle-add-btn");
     if (!btn) return null;
@@ -5446,7 +5440,7 @@
     for (var i = 0; i < 5; i++) stars += i < full ? "★" : "☆";
 
     /* "Verified buyer" only ever renders when there's real evidence behind
-       it: either a matched order reference (orderRef, set once a Formspree
+       it: either a matched order reference (orderRef, set once a /api/review
        submission's email is checked against a real D1 order) or an
        explicit verifiedBuyer: true set after that same check. A review
        with neither gets no badge at all -- never a badge asserted on
@@ -9590,7 +9584,7 @@
 
     if (searchInput) {
       // Light debounce -- purely a courtesy against re-rendering on every
-      // keystroke of a fast typist; at 13 products it's imperceptible
+      // keystroke of a fast typist; even with ~20 products it's imperceptible
       // either way, but it's free and it's the right habit.
       var debounceTimer;
       var analyticsTimer;
@@ -10351,7 +10345,7 @@
      a MutationObserver on window.Snipcart.store) used to live here.
      Removed as part of the Stripe migration: assets/js/cart.js now owns
      the entire drawer and implements both of these natively (see its
-     buildProgressHTML-equivalent shipping meter and upsellHTML()), so
+     its milestone shipping meter (getShippingMilestones / calculateMilestoneStatus) and upsellHTML()), so
      there's no external cart DOM left to observe or inject into. */
   if ("serviceWorker" in navigator) {
     // Show a non-disruptive toast when a new SW version is ready,
@@ -12182,6 +12176,8 @@
     return score;
   }
 
+  var searchResultCache = new Map();
+
   /**
    * The global search engine, for the modal and for anything that calls in.
    *
@@ -12197,8 +12193,6 @@
    * @return {{query: string, totalCount: number, products: !Array,
    *           journal: !Array, events: !Array, faq: !Array, medical: ?Object}}
    */
-  var searchResultCache = new Map();
-
   function searchGlobal(rawQuery) {
     function emptyResult(medical) {
       return {
@@ -15917,8 +15911,8 @@
      ever re-ran.
 
      locales-data.js is now the small core -- glossary and manifest, no phrase
-     data -- and the eight NON-English dictionaries are fetched on demand by
-     translator.js itself (assets/js/locales/<code>.js). That removes most of
+     data -- and non-English dictionaries (Spanish today) are fetched on demand
+     by translator.js itself (assets/js/locales/<code>.js). That removes most of
      the size half of the race, but the ordering still matters: the core
      creates window.YL_LOCALES and carries the protected terms, and
      translator.js reads both.
@@ -15928,11 +15922,11 @@
      `tpl.*` TEMPLATES live, and cart.js and main.js render those on an
      English page: t("tpl.milestoneFirst", ...) with no dictionary loaded
      returns the KEY, so an English shopper saw the literal text
-     "tpl.milestoneFirst" in the cart drawer. Caught by
-     challenger-m2-cart-ux.browser.test.js on 2026-09-04, before it shipped.
-     So en.js loads here, in order, always. Three files at ~41KB total against
-     the 234KB single bundle this replaced -- and 8 dictionaries that a
-     visitor only pays for in the language they actually read.
+     "tpl.milestoneFirst" in the cart drawer (caught during the 2026-09-04
+     browser audit before it shipped). So en.js loads here, in order, always.
+     The core plus en.js load up front (against the old single all-locales
+     bundle), and non-English dictionaries only load for visitors who actually
+     read the shop in that language.
 
      Setting .async = false is the documented way to opt a dynamically inserted
      script back into ordered execution: the two are appended in dependency

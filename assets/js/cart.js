@@ -17,7 +17,7 @@
   var STORAGE_KEY = "yl-cart-v1";
   var CHECKOUT_URL = "/api/checkout"; // Cloudflare Worker route (workers/checkout.js)
   /* Same Worker, same-origin through the Netlify proxy. The legacy Netlify
-     function path this replaced answers 410 now, so nothing on the site may
+     function path this replaced is deleted (404), so nothing on the site may
      name it any more. */
   var GIFT_CARD_BALANCE_URL = "/api/gift-card-balance";
   var GIFT_CARD_THROTTLED = "Too many attempts, try again in a minute.";
@@ -250,10 +250,10 @@
     return null;
   }
 
-  /* A gift set is its members at a discount, so a member upgrade (the 4 oz
-     hand scrub, the 24 oz soak) moves the set's price. Same arithmetic as
-     bundlesHTML() in main.js and resolveBundlePriceDollars() in
-     workers/checkout.js -- the Worker is the one that actually charges. */
+  /* A gift set is its members at a discount, so a member upgrade (e.g., the
+     24 oz soak) moves the set's price. Same arithmetic as bundlesHTML() in
+     main.js and resolveBundlePriceDollars() in workers/checkout.js -- the
+     Worker is the one that actually charges. */
   function bundleLinePrice(bundle, bundleVariants, catalog) {
     if (!bundle || !Array.isArray(bundle.productIds)) return 0;
     var cat = catalog || getCatalog() || {};
@@ -302,9 +302,6 @@
     return Math.round((baseSum + deltas) * (1 - pct / 100) * 100) / 100;
   }
 
-  // Parse Snipcart-style custom-field options ("M[+0.00]|L[+2.00]") and return
-  // the price delta for a chosen label. Keeps the cart reading the exact same
-  // attribute the buttons already emit.
   /* Gift-card amount bounds, the same numbers gift-card.js clamps to and
      workers/checkout.js enforces (GIFT_CARD_MIN / GIFT_CARD_MAX). */
   var GIFT_CARD_MIN_DOLLARS = 10;
@@ -321,6 +318,9 @@
     return "/" + s.replace(/^(?:\.\.\/)+/, "").replace(/^\.\//, "");
   }
 
+  // Parse Snipcart-style custom-field options ("M[+0.00]|L[+2.00]") and return
+  // the price delta for a chosen label. Keeps the cart reading the exact same
+  // attribute the buttons already emit.
   function deltaForLabel(optionsStr, label) {
     if (!optionsStr || !label) return 0;
     var parts = optionsStr.split("|");
@@ -558,13 +558,6 @@
     }, 0);
   }
 
-  /**
-   * Merges a new item into an items array, combining quantities if the line key matches.
-   *
-   * @param {!Array<!Object>} items Current cart items list.
-   * @param {!Object} item The item to add.
-   * @return {!Array<!Object>} New items array containing the merged item.
-   */
   /* Stock is counted per PRODUCT; a line is a product AND a size or scent.
      Capping each line on its own let a shopper put 4 of the 4 oz and 4 of
      the 8 oz in the cart for a butter with 4 on the shelf: the drawer quoted
@@ -745,6 +738,13 @@
     return Math.max(0, cap - unitsOnShelf(list, stockKeyOf(item), key));
   }
 
+  /**
+   * Merges a new item into an items array, combining quantities if the line key matches.
+   *
+   * @param {!Array<!Object>} items Current cart items list.
+   * @param {!Object} item The item to add.
+   * @return {!Array<!Object>} New items array containing the merged item.
+   */
   function addToList(items, item) {
     var list = items.slice();
     applyOptionStock(item);
@@ -1059,7 +1059,7 @@
   }
 
   /* Alt-Points redemption is switched off end to end. The old redeem-points
-     endpoint is gone (it answers 410 and mints nothing), so there is no
+     endpoint is gone (it is deleted and mints nothing), so there is no
      voucher to hand back and nothing left to call: the whole helper went with
      it. All that survives is the redeemLoyaltyPoints stub on the public
      surface, so a cached page or an old inline handler gets a clean rejection
@@ -3400,7 +3400,7 @@
 
     /* Nothing credits Alt-Points and nothing redeems them: the earn promise
        ("You'll earn 36 Alt-Points with this order!") was never kept, and the
-       redeem buttons called an endpoint that now answers 410. Both are gone.
+       redeem buttons called an endpoint that has been deleted. Both are gone.
        The wallet balance stays visible so anyone holding points can still see
        them, and the helpers stay exported. */
     var loyalty = getLoyaltyConfig();
@@ -5665,7 +5665,7 @@
 
   /* Kept on the public surface so an old inline handler or a cached page
      gets a rejected promise rather than a TypeError. It never touches the
-     network: redeem-points answers 410 and mints nothing, and deducting the
+     network: redeem-points is deleted and mints nothing, and deducting the
      wallet balance for a voucher that will never exist is worse than doing
      nothing at all. */
   function redeemLoyaltyPoints() {

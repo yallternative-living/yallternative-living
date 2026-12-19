@@ -116,7 +116,7 @@ export async function handleMarketAlerts(request, env, origin) {
     });
   };
 
-  // Silent honeypot, same shape as the restock, birthday and safety routes: a
+  // Silent honeypot, same shape as the restock and birthday routes: a
   // bot that can tell it was caught is a bot that stops filling the field in.
   if (data.website_hp || data.events_alert_website) {
     return done({ ok: true, message: "You're on the list." }, 200);

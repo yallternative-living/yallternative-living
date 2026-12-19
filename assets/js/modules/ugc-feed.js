@@ -1,5 +1,5 @@
 /**
- * @fileoverview 2026 SOTA UGC Social Proof Feed Module.
+ * @fileoverview UGC social proof feed module.
  * Decouples social proof card rendering and path safety.
  */
 (function (global) {

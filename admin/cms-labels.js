@@ -6,7 +6,7 @@
  * group: the sidebar heading and the editor header both say "Files", so the
  * owner opens "3. Customer Reviews" and lands on a page titled
  * "Editing Files". Decap's registerLocale() override is on Sveltia's
- * unsupported list, so this script renames those two spots from the outside:
+ * unsupported list, so this script renames those three spots from the outside:
  *   - the sidebar group heading "Files" becomes "Sections";
  *   - the editor header "Editing Files" / "Creating Files" uses the section's
  *     own label from config.yml, found via the #/collections/_singletons/...
@@ -1336,8 +1336,8 @@
   }
 
   /**
-   * Inspects currently rendered product variant inputs for the two QA rules
-   * most likely to stop an automated publish (`qa-check.js` lines 504-527):
+   * Inspects currently rendered product variant inputs for the three QA rules
+   * most likely to stop an automated publish (`qa-check.js` lines 505-576):
    *   1. At least one variant option must have Price difference = 0.
    *   2. Variant option names cannot contain `[`, `]`, or `|`.
    *   3. A per-option Stock count is filled in for every option or for none.

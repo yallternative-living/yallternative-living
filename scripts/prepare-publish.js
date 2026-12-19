@@ -69,8 +69,9 @@ const PUBLISHED_ENTRIES = [
    (robots.txt, llms.txt, the IndexNow key file). */
 const PUBLISHED_PATTERNS = [/^[^.][^/]*\.html$/, /^[^.][^/]*\.xml$/, /^[^.][^/]*\.txt$/];
 
-/* Tracked in git and deliberately NOT served. netlify.toml is read by
-   Netlify from the base directory, not the publish directory. */
+/* Tracked in git (or withheld defensively if re-added, e.g. netlify/) and
+   deliberately NOT served. netlify.toml is read by Netlify from the base
+   directory, not the publish directory. */
 const WITHHELD_ENTRIES = [
   "cms-auth",
   "docs",
