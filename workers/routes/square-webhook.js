@@ -64,7 +64,7 @@
  *   ones (order line items, payment status and money, refund status and
  *   money, catalog variation SKUs, inventory physical counts).
  *
- * CONFIGURATION -- three secrets and one var, all optional
+ * CONFIGURATION -- two secrets and three vars, all optional
  *   SQUARE_WEBHOOK_SIGNATURE_KEY  secret; without it the route answers 404 and
  *                                 the Worker has no Square surface at all
  *   SQUARE_ACCESS_TOKEN           secret; reads orders, payments and the
@@ -76,6 +76,8 @@
  *                                 Without it inbound works and outbound is off
  *   SQUARE_ENVIRONMENT            var; "sandbox" for the Square sandbox, else
  *                                 production
+ *   SQUARE_WEBHOOK_NOTIFICATION_URL  var; overrides `${SITE_ORIGIN}/api/square-webhook`
+ *                                 for signature verification
  *   Plus the CMS kill switch `site.enableSquareSync` (Site settings -> Shop ->
  *   "Sync stock with Square"): off, verified events are acknowledged and
  *   ignored, and nothing is pushed.
@@ -816,7 +818,8 @@ export async function processSquareEvent(event, env, ctx) {
  * POST /api/square-webhook.
  *
  *   404  no SQUARE_WEBHOOK_SIGNATURE_KEY -- the Worker has no Square surface
- *   503  no STATE_DB -- nowhere to record a claim, so nothing can be applied
+ *   503  no STATE_DB (nowhere to record a claim), or claim already in progress
+ *        (`in_progress`, asking Square to retry)
  *   400  "Invalid signature", one fixed string for every refusal
  *   200  {received:true} / {received:true, duplicate:true} / {received:true,
  *        disabled:true} when the CMS switch is off

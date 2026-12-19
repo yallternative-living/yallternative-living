@@ -1091,10 +1091,11 @@ variables the retired functions used: `STRIPE_SECRET_KEY`,
 Netlify build reads them any more, and a live Stripe key sitting in a second
 provider's dashboard is a second place it can leak from.
 
-Delete the old Stripe webhook endpoint
-(`…/.netlify/functions/fulfill-gift-card`) **after** the Worker has processed
-real events, not before. Both can run at once for observation only: `claimEvent`
-makes double processing impossible _within_ one deployment, not across two.
+Delete the old Stripe webhook endpoint (if any legacy endpoint remains; the
+live webhook is `/api/stripe-webhook` in `workers/routes/stripe-webhook.js`)
+**after** the Worker has processed real events, not before. Both can run at
+once for observation only: `claimEvent` makes double processing impossible
+_within_ one deployment, not across two.
 
 ### 6. Optional: the Rate Limiting binding
 

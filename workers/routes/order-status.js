@@ -14,11 +14,11 @@
  * whether a `cs_…` is real. Rate-limited at 5/minute per IP on top, because a
  * shared-secret check still allows guessing at speed.
  *
- * WHAT IT WILL NOT SAY. Status, payment status, total, line names and
- * quantities, the shipping CITY and STATE, and the three fulfilment keys the
- * merchant writes on the PaymentIntent. Never the street address, never the
- * phone, never the email back, never customer or payment-method ids, never
- * gift-card codes, never raw metadata -- everything here is something the
+ * WHAT IT RETURNS / WILL NOT SAY. Returns status, payment status, total, line
+ * names and quantities, the shipping CITY and STATE, and the three fulfilment
+ * keys the merchant writes on the PaymentIntent. Never the street address,
+ * never the phone, never the email back, never customer or payment-method ids,
+ * never gift-card codes, never raw metadata -- everything here is something the
  * person who placed the order already knows.
  */
 

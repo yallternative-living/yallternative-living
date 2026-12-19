@@ -6,8 +6,9 @@
  * Netlify functions each pinned `2026-06-24.dahlia` in their own const, and
  * they read and wrote the SAME Stripe objects. A version bumped in one file and
  * not the others meant one side sent a shape the other could not parse. The
- * Netlify functions are retired and every caller now imports from here, so the
- * value is pinned once and cannot drift.
+ * Netlify functions are retired and callers import from here (note:
+ * workers/state/stripe-orders.js still declares its own copy of the constant),
+ * so the version stays explicit and pinned.
  *
  * Pinned explicitly rather than left to the account's dashboard default, so a
  * change made in the Stripe Dashboard can never silently alter these requests.

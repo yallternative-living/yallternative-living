@@ -1627,21 +1627,6 @@ window.YL_SEARCH_INDEX = {
   ],
   "events": [
     {
-      "id": "merry-little-market-2026-12-13",
-      "name": "Merry Little Market",
-      "title": "Merry Little Market",
-      "date": "2026-12-13",
-      "dateLabel": "December 13, 2026 · Sunday, 11am–3pm",
-      "endDate": null,
-      "type": "Holiday Market",
-      "location": "Taylors, SC",
-      "zip": "29687",
-      "note": "Holiday market at Aurora Farms with local makers, handmade self-care, bath soaks, salves, and gifts.",
-      "description": "Holiday market at Aurora Farms with local makers, handmade self-care, bath soaks, salves, and gifts.",
-      "isUpcoming": true,
-      "url": "events.html#merry-little-market-2026-12-13"
-    },
-    {
       "id": "christmas-market-trailblazer-park-2026-12-19",
       "name": "Christmas Market",
       "title": "Christmas Market",
@@ -1670,6 +1655,21 @@ window.YL_SEARCH_INDEX = {
       "description": "A Y'allternative After Dark Yuletide Gathering & Workshop with Sip & Sparkle celebrating the Winter Solstice, Yule traditions, and the season of renewal, protection, and new beginnings.",
       "isUpcoming": false,
       "url": "events.html#yuletide-gathering-workshop-2026-12-11"
+    },
+    {
+      "id": "merry-little-market-2026-12-13",
+      "name": "Merry Little Market",
+      "title": "Merry Little Market",
+      "date": "2026-12-13",
+      "dateLabel": "December 13, 2026 · Sunday, 11am–3pm",
+      "endDate": null,
+      "type": "Holiday Market",
+      "location": "Taylors, SC",
+      "zip": "29687",
+      "note": "Holiday market at Aurora Farms with local makers, handmade self-care, bath soaks, salves, and gifts.",
+      "description": "Holiday market at Aurora Farms with local makers, handmade self-care, bath soaks, salves, and gifts.",
+      "isUpcoming": false,
+      "url": "events.html#merry-little-market-2026-12-13"
     },
     {
       "id": "uncommon-holiday-market-2026-12-05",

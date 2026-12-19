@@ -18,7 +18,8 @@
  * bypassed (two isolates racing on a cold deploy) the result is identical.
  *
  * BUDGET
- * Cold start costs 1 read + up to 24 writes, once per deploy per isolate,
+ * Cold start costs 1 read + up to (SCHEMA_STATEMENTS.length + SCHEMA_ALTERS.length + 1)
+ * writes (currently 41 on a fresh schema), once per deploy per isolate,
  * against a free-plan allowance of 100k row writes a day. The steady state is
  * zero queries.
  */

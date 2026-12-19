@@ -963,6 +963,8 @@
     };
   }
 
+  var TURNSTILE_RETRY_GRACE_MS = 2500;
+
   /**
    * Resolves with the form's Turnstile token once there is one. Submit used
    * to read whatever token existed at that instant, and the widget only starts
@@ -976,7 +978,6 @@
    * @param {number=} timeoutMs default 6000
    * @return {!Promise<string>}
    */
-  var TURNSTILE_RETRY_GRACE_MS = 2500;
   function waitForTurnstileToken(form, timeoutMs) {
     var now = getTurnstileToken(form);
     if (now || !mountTurnstileInto || !form) return Promise.resolve(now);

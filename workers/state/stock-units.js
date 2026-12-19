@@ -125,7 +125,8 @@ function unitOfOption(entry, opt) {
 /**
  * The option a line with no (or an unknown) choice draws from: the first
  * option on sale at the base price, the one the product page pre-selects.
- * Only reached for a custom-box member, which is picked without a size.
+ * Reached as a fallback (e.g., `expandLine` in workers/state/square-sync.js)
+ * when a set or box member is rung up without a chosen size.
  */
 function defaultOption(entry) {
   const options = optionsOf(entry);

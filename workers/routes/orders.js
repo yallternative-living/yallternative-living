@@ -16,7 +16,8 @@
  * change with the answer either. This endpoint must not become a way to test
  * whether an address has shopped here. The only non-200 answers are a
  * malformed address (400 -- the caller typed it and can see it), a rate
- * limit (429, the same for every address) and a missing binding (503).
+ * limit (429, the same for every address), feature disabled (404), Turnstile
+ * failure or unavailability (403/503), and a missing binding (503).
  *
  * RATE LIMITS. 3 requests per 10 minutes per client AND per address hash,
  * plus 10 per day per address, so neither one caller cycling addresses nor

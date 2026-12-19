@@ -93,7 +93,7 @@ export function normalizeLineItems(items) {
  * @param {{sessionId: string, email: string, paymentIntent?: string,
  *   created?: number, amountTotal: number, currency?: string, status?: string,
  *   items: Array, trackingUrl?: string}} args `created` in epoch MILLISECONDS
- * @returns {Promise<{recorded: boolean, emailHash: string}>}
+ * @returns {Promise<{recorded: boolean, emailHash: string, repaired?: boolean}>}
  */
 export async function recordOrderRow(db, args, now = Date.now()) {
   const params = args || {};

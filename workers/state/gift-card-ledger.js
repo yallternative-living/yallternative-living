@@ -304,7 +304,7 @@ export class GiftCardLedger {
    * reservation -- a second tab therefore cannot stack a second hold.
    *
    * @param {{sessionId: string, cents: number}} args
-   * @returns {Promise<{reservationId: string, reservedCents: number, remainingCents: number}>}
+   * @returns {Promise<{reservationId: string, reservedCents: number, remainingCents: number, expiresAt: number}>}
    */
   async reserve(args) {
     const params = args || {};
@@ -384,7 +384,7 @@ export class GiftCardLedger {
    * MORE than the hold -- the hold is the most the card agreed to pay.
    *
    * @param {{sessionId: string, cents?: number}} args
-   * @returns {Promise<{committed: true, alreadyCommitted: boolean, cents: number, releasedCents: number}>}
+   * @returns {Promise<{committed: boolean, alreadyCommitted: boolean, cents: number, releasedCents: number}>}
    */
   async commit(args) {
     const params = args || {};

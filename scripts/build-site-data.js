@@ -11,7 +11,7 @@
 
    assets/data/products.json is plain JSON on purpose: it's the file
    Savanna's product editor (Sveltia CMS, see admin/config.yml and
-   DEVELOPMENT.md section 20) commits to directly, and a CMS can't write into
+   docs/DEVELOPMENT.md section 20) commits to directly, and a CMS can't write into
    a hand-rolled JS file with a `window.YL_PRODUCTS = ...` wrapper
    around it. (Until mid-2026 this direction was reversed -- products-
    data.js was upstream and this script generated products.json FROM
@@ -26,43 +26,45 @@
    - add/edit a page and want it in the sitemap
    This ALSO now runs automatically as part of every real deploy (see
    netlify.toml) --
-   see DEVELOPMENT.md section 20 for why that became necessary once a CMS
+   see docs/DEVELOPMENT.md section 20 for why that became necessary once a CMS
    commit could update products.json without a human remembering to
    run this script by hand first.
 
-   Usage (from inside the site/ folder):
+   Usage (from the repository root):
      node scripts/build-site-data.js
 
    What it regenerates:
-   1. assets/js/products-data.js, events-data.js, site-reviews-data.js
-      (`window.YL_* = ...` wrappers around the exact same JSON, for
-      pages that load them as plain <script> tags with zero build
-      step -- see the note at each file's own top; never hand-edit
-      these, they're 100% generated now)
+   1. assets/js/products-data.js, events-data.js, site-reviews-data.js,
+      content-data.js, journal-data.js, social-feed-data.js, search-data.js,
+      and locales-data.js / locales/*.js (`window.YL_* = ...` wrappers around
+      the canonical JSON, for pages that load them as plain <script> tags with
+      zero build step -- see the note at each file's own top; never hand-edit
+      these, they're 100% generated)
    2. Bundle referential-integrity check (every bundle's productIds must
       resolve to a real product -- fails the build loudly if not)
-   3. shop.html's Product/ItemList JSON-LD block
-   4. contact.html's FAQPage JSON-LD + visible FAQ prose (the site's ONE
-      FAQ, generated from products.json's "faq" array -- shop.html
-      just links to it instead of keeping its own copy)
+   3. shop.html's Product/ItemList JSON-LD block, plus generated
+      products/*.html and journal/*.html pages
+   4. faq.html's FAQPage JSON-LD + visible FAQ prose, and shop.html's
+      5-question FAQ accordion + matching FAQPage JSON-LD (both generated from
+      products.json's "faq" array)
    5. index.html/about.html's page copy (hero headline/text, About's
       story) -- generated from content.json, filled into the
       <!--YL:page.key-->...<!--/YL:page.key--> markers in each page
    5b. every page's <footer> -- one canonical copy in
-      assets/data/footer.html, replaced into all 7 pages so the footer
-      is edit-once instead of duplicated 7 times
+      assets/data/footer.html, replaced into every page so the footer
+      is edit-once instead of duplicated across every HTML file
    6. sitemap.xml
    7. robots.txt (its Sitemap: line always matches DOMAIN below)
-   8. llms.txt (AI-agent-facing summary + auto-generated product list)
+   8. llms.txt, llms-full.txt, feed.xml, and merchant-feed.xml
    9. Once a real DOMAIN is set below (see step 7 in the script itself):
       turns on every page's canonical link + og:url tag, and updates
       every JSON-LD @id/url/image/
-      breadcrumb entry, across all 7 pages in one pass -- no more
+      breadcrumb entry, across every page in one pass -- no more
       manual find-and-replace across the whole site to go live.
 
    It never touches product PHOTOS -- those still need to be uploaded
    separately (the CMS's Image field handles this for CMS-added
-   products; see DEVELOPMENT.md section 20). Safe to run as many times as you
+   products; see docs/DEVELOPMENT.md section 20). Safe to run as many times as you
    want.
    ========================================================== */
 "use strict";
@@ -4442,7 +4444,7 @@ function buildSiteData() {
   writeFile("shop.html", shopHtml);
 
   /* ---------- 4) faq.html FAQ (JSON-LD + visible prose) ----------
-   The site's ONE FAQ. products-data.js's "faq" array is the only place
+   The site's ONE FAQ. assets/data/products.json's "faq" array is the only place
    to add/edit/reorder a question -- this generates both the FAQPage
    JSON-LD and the visible Q&A prose in faq.html's .contact-faq block from
    it, so the two can never drift out of sync with each other again. */
@@ -5602,7 +5604,7 @@ function buildSiteData() {
    page, so it lives in ONE file now: assets/data/footer.html. Editing
    the footer once there (a new social link, the real Kit newsletter
    URL, a policy tweak, an added tracking snippet) and rebuilding
-   propagates it to all 7 pages -- no more hand-editing 7 files in sync
+   propagates it to every page -- no more hand-editing every HTML file in sync
    and hoping you didn't fatfinger one. The whole existing footer block
    on each page is replaced wholesale, so no per-page marker comments
    are needed; the regex anchors on the class so the small <footer> tags

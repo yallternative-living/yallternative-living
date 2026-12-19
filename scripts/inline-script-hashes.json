@@ -3,7 +3,7 @@
     "Approved inline <script> blocks for this site's Content-Security-Policy.",
     "",
     "scripts/build-security-headers.js hashes every inline script on every page",
-    "(all the top-level HTML files plus every generated products/*.html) and",
+    "(all the top-level HTML files plus every generated products/*.html and journal/*.html) and",
     "refuses to build if it finds one that is not listed here. Without that",
     "check the generator re-hashed whatever it found on each deploy, so any",
     "script that reached a page -- including text typed into the CMS at /admin",
@@ -25,12 +25,12 @@
     "sha256-Wmlc/Lumj50wOdax6AEbaQv0zXK/9D0NZCQxPTdXDqM=": {
       "what": "No-flash theme init: reads the yl-theme preference and sets data-theme before first paint.",
       "emittedBy": "hand-written in each page's <head>",
-      "pages": "all 15 top-level pages"
+      "pages": "all 17 top-level pages (offline.html does not load theme-init)"
     },
     "sha256-X8kUvpVWVbaRRvoM1l6EpaLEU/5DbGswOGSfQfOEV4g=": {
       "what": "Tawk.to live-chat loader, deferred. Loads the widget SDK on the visitor's first pointerdown/keydown/scroll/touchstart, never on a timer: an idle-timeout fallback made the widget iframe land with no user input and register as a 0.047 layout shift on every page (2026-09-02). The two IDs still come from content.json via scripts/build-site-data.js, so this hash still changes whenever they change in /admin. Rehashed 2026-09-02 (live audit M-1): the loader used to call s1.setAttribute(\"crossorigin\", \"*\") -- not a value the enumerated attribute accepts, so the browser fell back to the anonymous state and made a CORS-mode fetch out of a request that needs no CORS, with no integrity hash to justify it. The diff was reviewed line by line before this hash was written down: it is that one line deleted and nothing else, so the snippet stays byte-identical everywhere it is emitted and one hash keeps covering every page that carries it.",
-      "emittedBy": "scripts/build-site-data.js (site.tawkToPropertyId / site.tawkToWidgetId markers on the 16 top-level pages; renderTawkChatHtml() on the 20 generated products/*.html)",
-      "pages": "all 16 top-level pages and all 20 generated products/*.html"
+      "emittedBy": "scripts/build-site-data.js (site.tawkToPropertyId / site.tawkToWidgetId markers on the 17 top-level pages; renderTawkChatHtml() on the 22 generated products/*.html and 2 journal/*.html)",
+      "pages": "all 17 top-level pages, all 22 generated products/*.html, and all 2 journal/*.html"
     },
     "sha256-gUmq6gOoZ76O8R+C9JLLJzm46Aj4WygKv4n1nBxUfUk=": {
       "what": "Speculation-rules JSON that main.js builds at runtime (JSON.stringify of its prerender/prefetch rules object) and appends as <script type=\"speculationrules\">. It is never present in the static HTML, so the page scan cannot see it; 'runtime: true' keeps it in the emitted CSP as belt-and-braces beside the 'inline-speculation-rules' keyword. If the rules object in main.js changes, recompute this hash from JSON.stringify(rules).",

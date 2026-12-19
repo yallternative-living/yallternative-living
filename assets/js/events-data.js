@@ -7,19 +7,6 @@
 window.YL_EVENTS = {
   "upcoming": [
     {
-      "id": "merry-little-market-2026-12-13",
-      "date": "2026-12-13",
-      "dateLabel": "December 13, 2026 · Sunday, 11am–3pm",
-      "name": "Merry Little Market",
-      "type": "Holiday Market",
-      "location": "Taylors, SC",
-      "zip": "29687",
-      "venue": "Aurora Farms",
-      "address": "1045 Milford Church Rd",
-      "emoji": "✨",
-      "note": "Holiday market at Aurora Farms with local makers, handmade self-care, bath soaks, salves, and gifts."
-    },
-    {
       "id": "christmas-market-trailblazer-park-2026-12-19",
       "date": "2026-12-19",
       "dateLabel": "December 19, 2026 · Saturday, 11am–3pm",
@@ -47,6 +34,19 @@ window.YL_EVENTS = {
       "emoji": "🌲",
       "note": "A Y'allternative After Dark Yuletide Gathering & Workshop with Sip & Sparkle celebrating the Winter Solstice, Yule traditions, and the season of renewal, protection, and new beginnings.",
       "kind": "workshop"
+    },
+    {
+      "id": "merry-little-market-2026-12-13",
+      "date": "2026-12-13",
+      "dateLabel": "December 13, 2026 · Sunday, 11am–3pm",
+      "name": "Merry Little Market",
+      "type": "Holiday Market",
+      "location": "Taylors, SC",
+      "venue": "Aurora Farms",
+      "address": "1045 Milford Church Rd",
+      "zip": "29687",
+      "emoji": "✨",
+      "note": "Holiday market at Aurora Farms with local makers, handmade self-care, bath soaks, salves, and gifts."
     },
     {
       "id": "uncommon-holiday-market-2026-12-05",

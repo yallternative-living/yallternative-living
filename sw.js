@@ -5,7 +5,7 @@
  */
 
 /** @const {string} Cache name key, updated on assets release. */
-const CACHE_NAME = "yallternative-cache-vca5e062fc260";
+const CACHE_NAME = "yallternative-cache-v26d4814b0733";
 
 /**
  * The site not-found page is deliberately NOT on this list. A host answers a
@@ -75,14 +75,15 @@ const ASSETS_TO_CACHE = [
   '/assets/js/image-manifest.js',
   '/assets/js/translator.js',
   // The translation core (glossary + manifest, no phrase data) and the
-  // ENGLISH dictionary, which is the index every lookup starts from. The
-  // other languages (Spanish today) are one file each under /assets/js/locales/ and are
+  // ENGLISH dictionary, which is the index every lookup starts from.
+  // The other languages (Spanish today: assets/js/locales/es.js, ~117KB) are
   // deliberately NOT precached: each is fetched the first time a shopper
   // actually reads the shop in that language, and the network-first-then-cache
   // handler below stores it, so switching back to a language they have used
-  // works offline. Precaching all nine would put ~490KB of dictionaries on
-  // every visitor -- most of whom read the shop in English -- and re-download
-  // them on every deploy, because CACHE_NAME rotates per build.
+  // works offline. Keeping non-English dictionaries out of the precache avoids
+  // making every English-only visitor download them whenever a precached asset
+  // changes and CACHE_NAME updates (this used to avoid ~490KB when nine
+  // languages shipped).
   //
   // The trade, stated plainly: going offline and switching to a language this
   // browser has never displayed cannot work. translator.js fails closed there
@@ -245,8 +246,10 @@ self.addEventListener('activate', event => {
 
 /**
  * Event listener for service worker 'fetch' phase.
- * Implements a stale-while-revalidate strategy for same-origin requests.
- * Strips query parameters from the cache key to avoid mismatching.
+ * Leaves API, admin, and analytics-proxy paths to the network, uses
+ * network-first for HTML/JS/CSS, and uses stale-while-revalidate for other
+ * same-origin static assets (images, fonts, etc.). Strips query parameters
+ * from the cache key to avoid mismatching.
  *
  * @param {!FetchEvent} event The fetch event object.
  */
@@ -256,7 +259,7 @@ self.addEventListener('fetch', event => {
   const url = new URL(event.request.url);
 
   // Dynamic endpoints are never cached and never intercepted. /.netlify/
-  // (serverless functions: gift-card balance, order status, refunds) and
+  // (legacy serverless function paths, now retired) and
   // /api/ (the Cloudflare Worker checkout proxy, see netlify.toml) return
   // per-request, often personalised, sometimes single-use payloads. Serving
   // one of those from the cache -- or writing one into it -- hands the next

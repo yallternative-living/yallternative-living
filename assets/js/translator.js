@@ -263,6 +263,10 @@
     return localeLoads[code];
   }
 
+  /* The unit suite substitutes a loader it can hold back, to prove the
+     switch race below is handled. Null means "use the real one". */
+  var ensureLocaleOverride = null;
+
   /**
    * Loads both the English index and the target language dictionary in parallel.
    *
@@ -272,9 +276,6 @@
    * @param {string} code The target ISO language code.
    * @return {!Promise<boolean>} Promise resolving to true if both dictionaries loaded.
    */
-  /* The unit suite substitutes a loader it can hold back, to prove the
-     switch race below is handled. Null means "use the real one". */
-  var ensureLocaleOverride = null;
   function ensureLocalesFor(code) {
     if (code === "en") return Promise.resolve(true);
     var load = ensureLocaleOverride || ensureLocale;
@@ -1535,7 +1536,7 @@
   }
 
   /* How often, and for how long, to keep looking for late dictionaries. 50ms x
-     100 = 5s, which covers a slow 3G fetch of the 71KB locales-data.js with
+     100 = 5s, which covers a slow 3G fetch of locales-data.js with
      room to spare; after that we stop rather than spin forever. */
   var LOCALES_WATCH_INTERVAL_MS = 50;
   var LOCALES_WATCH_MAX_ATTEMPTS = 100;

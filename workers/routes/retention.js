@@ -85,22 +85,8 @@ function stateUnavailable(origin, env, message) {
   return json({ error: message }, 503, origin, env);
 }
 
-/* ------------------------------------------------------ POST /api/unsubscribe */
+/* -------------------------------------------------- GET|POST /api/unsubscribe */
 
-/**
- * One-click unsubscribe, RFC 8058 style.
- *
- * The URL in every marketing email's `List-Unsubscribe` header points here and
- * carries `?t=<unsub_id>.<signature>` -- an HMAC of the address, never the
- * address. Mail clients POST that URL with a `List-Unsubscribe=One-Click` body,
- * which this handler ignores entirely: the token in the query is the whole
- * request.
- *
- * A token that does not verify is refused before any database read, so this is
- * not a way to enumerate `email_contacts`. A token that verifies but names an
- * address we have never written to reports success anyway -- there is nothing
- * to unsubscribe from, and saying so would confirm the address is unknown.
- */
 function unsubscribeHtmlResponse(html, status = 200) {
   return new Response(html, {
     status,
@@ -174,6 +160,20 @@ export async function handleUnsubscribeGet(request, env) {
   );
 }
 
+/**
+ * One-click unsubscribe, RFC 8058 style.
+ *
+ * The URL in every marketing email's `List-Unsubscribe` header points here and
+ * carries `?t=<unsub_id>.<signature>` -- an HMAC of the address, never the
+ * address. Mail clients POST that URL with a `List-Unsubscribe=One-Click` body,
+ * which this handler ignores entirely: the token in the query is the whole
+ * request.
+ *
+ * A token that does not verify is refused before any database read, so this is
+ * not a way to enumerate `email_contacts`. A token that verifies but names an
+ * address we have never written to reports success anyway -- there is nothing
+ * to unsubscribe from, and saying so would confirm the address is unknown.
+ */
 export async function handleUnsubscribe(request, env, origin) {
   if (!env.STATE_DB) {
     return stateUnavailable(origin, env, "Unsubscribe is temporarily unavailable.");
@@ -539,7 +539,8 @@ export async function handleBirthdayClub(request, env, origin) {
 }
 
 /**
- * Emails the change link. Returns false only when a send was attempted and
+ * Emails the change link. Returns false when unconfigured (no
+ * MAGIC_LINK_SECRET or RESEND_API_KEY) or when a send was attempted and
  * failed; a limited or suppressed address returns true (nothing to report,
  * and nothing that would tell a stranger about the address).
  */

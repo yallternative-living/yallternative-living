@@ -65,7 +65,7 @@ export async function claimAnalyticsSend(db, kind, id, now = Date.now()) {
 
 /**
  * Gives a claim back. Called ONLY when the send provably never happened --
- * i.e. the request was never made because analytics is not configured. A send
+ * i.e. `outcome.reason === "no-fetch"` (no `fetch` implementation available). A send
  * that was made and then failed is NOT released: Umami may well have recorded
  * it, and an over-count is worse than an under-count in a revenue report.
  *

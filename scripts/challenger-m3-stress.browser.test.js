@@ -1,7 +1,7 @@
 /**
  * @fileoverview Adversarial Stress Test Suite for Milestone 3 (PDP & Merchandising)
  * Challenger empirical test harness verifying:
- * 1. 19 products/*.html HTML validity, tag balance, schema.org Product microdata, and rendering.
+ * 1. All products/*.html HTML validity, tag balance, schema.org Product microdata, and rendering.
  * 2. Scent profile edge cases, apparel/unscented null handling, multi-word notes, fuzzing & XSS escaping.
  * 3. Accordion DOM state transitions, rapid clicking, keyboard Enter/Space expansion, 320px viewport overflow.
  * 4. Axe-core accessibility and cross-viewport visual layout integrity.

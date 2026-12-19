@@ -10,7 +10,7 @@
   "use strict";
 
   /* Same-origin through the Netlify proxy to the Cloudflare Worker. The
-     Netlify function that used to serve this answers 410 now. */
+     Netlify function that used to serve this is deleted (404). */
   var BALANCE_URL = "/api/gift-card-balance";
 
   /**
@@ -148,7 +148,6 @@
               "We couldn't check the balance just now. Your card is fine; please try again in a moment."
             );
           } else if (data && data.valid && data.balance > 0) {
-            // Server-supplied text, interpolated into innerHTML: escape it.
             // Server-supplied text, interpolated into innerHTML: escape it.
             var formatted = escapeHtml(data.formattedBalance || money(data.balance));
             var initial = data.initialAmount
@@ -450,6 +449,11 @@
   if (customGiftAmount) {
     var amountNote = document.getElementById("customGiftAmountNote");
 
+    function say(key, vars, english) {
+      var out = typeof window.YL_T === "function" ? window.YL_T(key, vars || {}) : "";
+      return out && out !== key ? out : english;
+    }
+
     /**
      * Updates helper text describing custom gift card denomination constraints.
      *
@@ -457,10 +461,6 @@
      * @param {number} clamped Value clamped to allowed limits ($10 to $500).
      * @return {void}
      */
-    function say(key, vars, english) {
-      var out = typeof window.YL_T === "function" ? window.YL_T(key, vars || {}) : "";
-      return out && out !== key ? out : english;
-    }
     function noteAmount(raw, clamped) {
       if (!amountNote) return;
       var typed = Number(raw);

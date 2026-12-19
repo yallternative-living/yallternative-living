@@ -91,7 +91,7 @@ import { isOptionCounted, resolveUnit, splitUnitId, unitsOf } from "../state/sto
 import { tellRegister } from "./inventory.js";
 
 /**
- * GitHub verifications per minute across BOTH admin routes together, all
+ * GitHub verifications per minute across all admin fulfilment routes together, all
  * callers in one bucket. Only a request that reaches GitHub is counted (see
  * gate()), so the owner's cached session never spends it. The key is a
  * constant on purpose: on the workers.dev hostname a caller picks its own

@@ -1,8 +1,8 @@
 # Netlify config for this static site. A real build command now runs
 # before every deploy (see [build] below) -- it used to be truly zero-
-# build, but the Sveltia CMS at /admin (DEVELOPMENT.md section 20) commits
+# build, but the Sveltia CMS at /admin (docs/DEVELOPMENT.md section 20) commits
 # straight to assets/data/products.json, and that needs to be turned
-# back into products-data.js/shop.html/contact.html/sitemap.xml/
+# back into products-data.js/shop.html/faq.html/products/*.html/sitemap.xml/
 # llms.txt on every deploy, not just when a human remembers to run
 # scripts/build-site-data.js by hand.
 #
@@ -555,7 +555,7 @@
     Cache-Control = "no-store"
     Cross-Origin-Resource-Policy = "same-origin"
 
-# Sveltia CMS (product editor, see DEVELOPMENT.md section 20) gets its own
+# Sveltia CMS (product editor, see docs/DEVELOPMENT.md section 20) gets its own
 # CSP here -- more specific paths win over "/*" on Netlify, so this
 # replaces (not adds to) the baseline CSP above for anything under
 # /admin/. See the adminCsp comment in this script for what's in it

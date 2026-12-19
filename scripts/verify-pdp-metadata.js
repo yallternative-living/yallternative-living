@@ -41,6 +41,8 @@ function assert(condition, label, detail = "") {
   }
 }
 
+const PDP_TITLE_MAX = 60;
+
 /**
  * Formats a product detail page title within search engine length constraints (~60 characters).
  *
@@ -50,7 +52,6 @@ function assert(condition, label, detail = "") {
  * @param {?string} name Product name to format.
  * @return {string} Formatted title string with appropriate branding suffix.
  */
-const PDP_TITLE_MAX = 60;
 function pdpPageTitle(name) {
   const clean = String(name == null ? "" : name).trim();
   if (/y'?allternative/i.test(clean)) return clean;

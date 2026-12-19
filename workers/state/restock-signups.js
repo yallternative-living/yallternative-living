@@ -78,7 +78,7 @@ export async function addRestockSignup(db, args, now = Date.now()) {
 /**
  * Every product with at least one un-notified signup, and how many are waiting.
  * One grouped query per tick, so the job knows which products to look up in the
- * catalogue instead of asking about all nineteen.
+ * catalogue instead of asking about the entire catalog.
  *
  * @returns {Promise<Array<{productId: string, waiting: number}>>}
  */

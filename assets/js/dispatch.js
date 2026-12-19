@@ -11,7 +11,7 @@
 (function (root) {
   "use strict";
 
-  /* ---------------- Dispatch Status calculation (Landrum, SC 2 PM ET cutoff) ---------------- */
+  /* ---------------- Dispatch Status calculation (Landrum, SC; default 2 PM ET cutoff) ---------------- */
 
   function getPostalHolidays(year) {
     var holidays = {};

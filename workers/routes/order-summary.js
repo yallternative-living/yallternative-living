@@ -28,8 +28,7 @@
  * -- indistinguishable from a bad id -- so the page can never paint a
  * "Verified Stripe Payment" total for money that was not taken.
  *
- * POST with `{sessionId}`, like every other route on this Worker: the id
- * travels in the body rather than a query string, so it does not depend on
+ * POST with `{sessionId}`: the id travels in the body rather than a query string, so it does not depend on
  * the Netlify proxy forwarding query strings and does not land in the
  * proxy's URL log field.
  *

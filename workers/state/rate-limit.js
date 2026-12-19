@@ -49,7 +49,7 @@ const COUNTER_SCHEMA = `CREATE TABLE IF NOT EXISTS windows (
  * @param {object} env Worker bindings
  * @param {string} key what to limit on -- an IP, an email, an IP+route pair
  * @param {{limit: number, period: number, failOpen?: boolean, binding?: string,
- *          namespace?: string, now?: number}} options
+ *          namespace?: string}} options
  *   `period` is in seconds and applies to the Durable Object path only.
  * @returns {Promise<{success: boolean, source: 'binding'|'durable-object'|'none'|'error',
  *   remaining?: number, resetAt?: number}>}

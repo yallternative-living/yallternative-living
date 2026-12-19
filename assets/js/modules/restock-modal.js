@@ -1,6 +1,6 @@
 /**
- * @fileoverview 2026 SOTA Restock Alert Modal Module.
- * Manages native <dialog> lifecycle and honeypot validation.
+ * @fileoverview Restock alert modal module.
+ * Manages native <dialog> lifecycle and preview state.
  */
 (function (global) {
   'use strict';

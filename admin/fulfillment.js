@@ -184,9 +184,10 @@
   }
 
   /**
-   * Parses line items from either the newer `/api/fulfillment/orders` shape
-   * (`order.items` array) or the legacy `/api/unfulfilled-orders` shape
-   * (`order.line_items_json` JSON string).
+   * Parses line items from an order returned by `/api/fulfillment/orders` or
+   * `/api/unfulfilled-orders` (both route to `handleUnfulfilledOrders` and
+   * return `order.line_items_json`). Also accepts a pre-parsed `order.items`
+   * array when supplied by callers or test fixtures.
    *
    * @param {?Object} order
    * @return {{ ok: boolean, items: Array<!Object> }}

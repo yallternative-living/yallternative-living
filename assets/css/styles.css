@@ -4,7 +4,8 @@
    with a rainbow that only shows up when it means something.
    ========================================================= */
 
-/* Fonts are loaded from Google Fonts (see the <link>s in each page <head>).
+/* Fonts are self-hosted from assets/fonts/ (see the @font-face rules later
+   in this file and docs/SELF-HOSTING-FONTS.md).
    Heading: Gloock          -- var(--font-display) / var(--font-heading)
    Body:    DM Sans         -- var(--font-body)
    Neither Cormorant Garamond nor Outfit (what this comment used to name)
@@ -3138,7 +3139,7 @@ section {
     }
   }
 
-  /* Style label when child form controls are focused using SOTA CSS :has() */
+  /* Style label when child form controls are focused via :has() */
   &:has(input:focus, textarea:focus, select:focus) label {
     color: var(--whiskey);
   }
@@ -6032,7 +6033,7 @@ hr.rule {
   color: var(--paper);
 }
 
-/* ── Gift Card Modal (SOTA 2026 Native Dialog Styling) ── */
+/* ── Gift Card Modal (Native Dialog Styling) ── */
 @keyframes giftModalIn {
   from {
     transform: translate(-50%, -50%) scale(0.98);
@@ -6136,7 +6137,7 @@ dialog.gift-modal::backdrop {
   color: var(--paper-dim);
   opacity: 1;
 }
-/* ── Gift Card Widget (SOTA 2026) ─────────────────── */
+/* ── Gift Card Widget ─────────────────── */
 /* The widget is a two-column grid with THREE children, and auto-placement
    gave the terms note the whole right column (84px tall, ~400px of dead
    space beneath it) while the controls were pushed onto row 2 inside the
@@ -7644,7 +7645,7 @@ dialog.restock-alert-modal {
   border: 1px solid var(--whiskey-glow, rgba(212, 143, 56, 0.2));
 }
 
-/* ── Thank You / Order Confirmation Page (SOTA 2026) ── */
+/* ── Thank You / Order Confirmation Page ── */
 .thank-you-hero {
   padding: 48px 0 56px;
 }
@@ -8044,7 +8045,7 @@ dialog.restock-alert-modal {
   }
 }
 
-/* ── Order Status Modal & Timeline (SOTA 2026) ────── */
+/* ── Order Status Modal & Timeline ────── */
 .order-status-modal {
   max-width: 620px;
 }
@@ -9142,7 +9143,7 @@ dialog.restock-alert-modal {
   }
 }
 
-/* ==================== GLOBAL SEARCH SUITE (2026 SOTA) ==================== */
+/* ==================== GLOBAL SEARCH SUITE ==================== */
 .nav-search-btn {
   position: relative;
   background: none;
@@ -11541,18 +11542,12 @@ html:has(.announcement-bar) {
    That removes two cross-origin DNS+TLS handshakes -- fonts.googleapis.com
    for the CSS and fonts.gstatic.com for the files -- from the critical path.
 
-   These rules live in styles.css, which EVERY page loads, and styles.css is
-   linked after the Google Fonts stylesheet on the pages that still carry
-   one. Later @font-face rules win for the same family/weight/style, so the
-   self-hosted files are the ones actually used site-wide, and gstatic is
-   never asked for a file even on a page whose <head> still references it.
-   The 19 generated products/*.html pages plus welcome.html and
-   thank-you.html still carry the old <head> block: their heads are emitted
-   by scripts/build-site-data.js:4824-4831 (regenerating them needs a
-   build-data run) or owned elsewhere. Until those are converted the CSP
-   keeps https://fonts.googleapis.com in style-src and
-   https://fonts.gstatic.com in font-src -- see the performance-pass note in
-   docs/AUDIT-2026-09-01.md.
+   These rules live in styles.css, which every page loads. No HTML page
+   requests Google Fonts anymore (all top-level pages, products/*.html, and
+   journal/*.html use these self-hosted files). The CSP in _headers and
+   netlify.toml still retains https://fonts.googleapis.com in style-src and
+   https://fonts.gstatic.com in font-src for /admin and legacy compatibility
+   -- see scripts/build-security-headers.js and docs/AUDIT-2026-09-01.md.
 
    Metric-matched fallbacks: the size-adjust / ascent-override /
    descent-override numbers below are measured, not guessed.

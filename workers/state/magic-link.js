@@ -25,8 +25,8 @@
  * early return would leak the correct signature one byte at a time to an
  * attacker who can measure response latency.
  *
- * `purpose` binds a token to one use ("points", "order-status"). A token minted
- * to read an order cannot be replayed to spend points.
+ * `purpose` binds a token to one use (e.g., "points", "orders", "bday-MM-DD").
+ * A token minted for one flow cannot be replayed for another.
  *
  * The secret is a Worker Secret (MAGIC_LINK_SECRET), never a var, never in
  * wrangler.toml. Rotating it invalidates every outstanding link, which is the
@@ -36,16 +36,17 @@
 const PREFIX = "v1";
 const DEFAULT_TTL_SECONDS = 15 * 60;
 /**
- * Default ceiling on a token's life. Deliberately short: an order-status or
+ * Default ceiling on a token's life. Deliberately short: an order-history or
  * points link that works for a day is plenty, and a stolen one stops working.
  */
 const MAX_TTL_SECONDS = 24 * 60 * 60;
 /**
  * A caller may raise its OWN ceiling up to this, and must say so explicitly
  * (`maxTtlSeconds`). The retention emails do -- a "check your points" link at
- * the foot of a day-2 email has to still work when someone digs the email out
- * three weeks later, and a balance read is not a money-moving operation. Nothing
- * on the money path passes it, so order-status keeps its 24h cap.
+ * the foot of a day-4 usage-guide email has to still work when someone digs
+ * the email out three weeks later, and a balance read is not a money-moving
+ * operation. Nothing on the money path passes it, so other links keep their
+ * 24h cap.
  */
 const ABSOLUTE_MAX_TTL_SECONDS = 180 * 24 * 60 * 60;
 const MAX_TOKEN_LENGTH = 1024;

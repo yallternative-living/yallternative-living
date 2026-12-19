@@ -92,11 +92,11 @@ function keyFor(englishText) {
 // 1. No claim vocabulary anywhere the English does not have it.
 // ---------------------------------------------------------------------------
 /* The table itself is scripts/lib/i18n-claims-rules.js. It moved out of this
-   file when scripts/i18n-translate.js started needing it: the translator has
-   to refuse a bad string BEFORE it is written, and generates the model's
-   negative constraints from the same array, so a second copy here could put
-   the prompt, the pre-write check and this gate out of step with each other
-   while all three reported green.
+   file when the retired scripts/i18n-translate.js (removed 2026-10-23) started
+   needing it: the translator had to refuse a bad string BEFORE it was written,
+   and generated the model's negative constraints from the same array, so a
+   second copy here could have put the prompt, the pre-write check and this
+   gate out of step with each other while all three reported green.
    That module also adds SOURCE PARITY -- a banned word is permitted when the
    key's own English contains one of its licensed triggers, e.g. "calms the
    itch" licenses apaise/beruhigt/舒缓 and "buzz off, naturally" licenses 天然.
@@ -418,13 +418,13 @@ assert(botanicals.length > 0, "the glossary lists INCI botanicals to check again
 // ---------------------------------------------------------------------------
 {
   /* The rule itself lives in scripts/lib/i18n-claims-rules.js, and the
-     per-key gate in scripts/i18n-translate.js calls the same function before
-     anything is written. That is the point of it being there rather than
-     here: this pin used to be the only place the rule existed, so a key that
-     broke it was promoted with the batch and only failed the post-write
-     `npm test`, taking every good key in the run down with it. Now the gate
-     drops the one key and this stays the backstop over the whole
-     dictionary. */
+     per-key gate in the retired scripts/i18n-translate.js (removed 2026-10-23)
+     called the same function before anything was written. That is the point of
+     it being there rather than here: this pin used to be the only place the
+     rule existed, so a key that broke it was promoted with the batch and only
+     failed the post-write `npm test`, taking every good key in the run down
+     with it. The per-key gate dropped bad keys before write, and this stays
+     the backstop over the whole dictionary. */
   const brandish = claimRules.brandTerms(glossary);
   assert(brandish.length > 0, "the glossary lists brand terms to check against");
   const offenders = [];

@@ -164,8 +164,9 @@ export function escapeHtml(str) {
  * from text. CR (\x0D), LF (\x0A), and Tab (\x09) are preserved on purpose so
  * multi-line text blocks (such as gift notes) maintain their formatting.
  *
- * NOTE: Because CR and LF are kept, single-line email headers (Subject, From)
- * must use oneLine() or clean() to protect against header injection.
+ * NOTE: Because CR and LF are kept, callers writing single-line email headers
+ * (Subject, From) must strip CR/LF themselves (e.g. local oneLine()/clean()
+ * helpers) to protect against header injection.
  */
 export function stripControlChars(s) {
   return (

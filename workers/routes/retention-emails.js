@@ -269,7 +269,7 @@ export const DEFAULT_RECOVERY_INTRO =
   "No judgment — checkout is a whole ordeal sometimes. Everything's still where you left it, and this link picks it right back up.";
 
 /**
- * Day 2-3: how to actually use the thing.
+ * Day 4 after dispatch (USAGE_GUIDE_AFTER_DISPATCH_MS): how to actually use the thing.
  *
  * The copy comes from `usageGuide` in products.json -- the same object the
  * product page renders -- so the email cannot drift from the label.

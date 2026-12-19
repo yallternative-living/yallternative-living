@@ -702,6 +702,7 @@
    * Requests an order lookup magic link email for the given address.
    *
    * @param {string} email Customer email address to send magic link to.
+   * @param {string=} turnstileToken Optional Cloudflare Turnstile response token.
    * @return {!Promise<{status: number, data: ?Object}>} Network response promise.
    */
   function requestLink(email, turnstileToken) {

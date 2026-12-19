@@ -44,9 +44,9 @@
  * not go through (503) rather than being thanked for a record that does not
  * exist -- the failure mode the restock route's header describes. If the row
  * lands and Resend then refuses, the caller still gets `{ ok: true }` and the
- * reference: the regulatory record exists and `email_status` on the row says
- * the owner has not been told yet, which is a thing to fix operationally, not
- * a reason to make the reporter type it all again.
+ * reference: the regulatory record exists, and the owner-email failure is
+ * logged operationally (and surfaced via alert), not a reason to make the
+ * reporter type it all again.
  *
  * LOGGING
  * The description, the reporter's name, address and phone NEVER reach a log
