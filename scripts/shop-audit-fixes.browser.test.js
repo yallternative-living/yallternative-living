@@ -402,6 +402,23 @@ async function run() {
       console.log(`\n4. cart drawer at ${w}x${h}`);
       const page = await openShop(browser, base, { width: w, height: h, deviceScaleFactor: 1 });
       await page.evaluate(() => {
+        /* Pin the footer switches and a future market so this check measures
+           both checkboxes whatever events.json holds on the day it runs. */
+        const content = (window.YL_CONTENT = window.YL_CONTENT || {});
+        content.site = content.site || {};
+        content.site.enableLocalPickup = true;
+        content.site.enableGiftOrders = true;
+        window.YL_EVENTS = window.YL_EVENTS || {};
+        window.YL_EVENTS.upcoming = [
+          {
+            id: "fixture-market-2099-03-07",
+            name: "Fixture Night Market",
+            date: "2099-03-07",
+            dateLabel: "March 7, 2099 · Saturday, 5pm to 9pm",
+            venue: "The Old Depot",
+            location: "Landrum, SC"
+          }
+        ];
         window.YLCart.addItem({
           id: "sleep-salve",
           name: "Sleep Salve",

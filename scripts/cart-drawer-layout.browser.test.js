@@ -115,18 +115,22 @@ async function openCartPage(browser, base, width, height) {
   await page.waitForFunction(() => window.YLCart && typeof window.YLCart.addItem === "function", {
     timeout: 10000
   });
-  await page.evaluate(() => {
+  await page.evaluate((markets) => {
     /* The three footer features under test are CMS switches; pin them on so
-       a content edit cannot quietly turn this suite into a no-op. */
+       a content edit cannot quietly turn this suite into a no-op. Also pin
+       future fixture markets so the pick-up checkbox renders whatever
+       events.json holds on the day this runs. */
     const site = (window.YL_CONTENT = window.YL_CONTENT || {});
     site.site = site.site || {};
     site.site.enableLocalPickup = true;
     site.site.enableGiftOrders = true;
     site.site.enablePromoCodes = true;
+    window.YL_EVENTS = window.YL_EVENTS || {};
+    window.YL_EVENTS.upcoming = markets;
     window.YLCart.addItem({ id: "miracle-balm", name: "Miracle Balm", price: 14, qty: 1 });
     window.YLCart.addItem({ id: "sleep-salve", name: "Sleep Salve", price: 14, qty: 1 });
     window.YLCart.open();
-  });
+  }, FIXTURE_MARKETS);
   await page.waitForSelector("#yl-cart-drawer .yl-cart-foot-dock .yl-cart-checkout", {
     visible: true,
     timeout: 10000
