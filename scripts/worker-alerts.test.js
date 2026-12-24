@@ -237,8 +237,41 @@ async function testRecipient() {
     "o@x.com",
     "ORDER_NOTIFY_EMAIL wins over it"
   );
+  eq(
+    envAlertRecipient({
+      ALERT_NOTIFY_EMAIL: " dev@example.com \n",
+      ORDER_NOTIFY_EMAIL: "o@x.com",
+      RESTOCK_NOTIFY_EMAIL: "r@x.com"
+    }),
+    "dev@example.com",
+    "ALERT_NOTIFY_EMAIL wins over ORDER_NOTIFY_EMAIL and is trimmed"
+  );
+  eq(
+    envAlertRecipient({ ALERT_NOTIFY_EMAIL: "not an email", ORDER_NOTIFY_EMAIL: "o@x.com" }),
+    "o@x.com",
+    "an invalid ALERT_NOTIFY_EMAIL falls back to ORDER_NOTIFY_EMAIL"
+  );
 
   const env = await makeEnv();
+  const withSecret = await makeEnv({ ALERT_NOTIFY_EMAIL: "dev@example.com" });
+  const fromSecret = await withMocks(() => alertRecipient(withSecret, null), {
+    content: { site: { alertEmail: "" } }
+  });
+  eq(fromSecret, "dev@example.com", "ALERT_NOTIFY_EMAIL is used when CMS site.alertEmail is blank");
+
+  const secretOverridden = await withMocks(() => alertRecipient(withSecret, null), {
+    content: { site: { alertEmail: "savanna@example.com" } }
+  });
+  eq(secretOverridden, "savanna@example.com", "an explicit CMS site.alertEmail still overrides");
+
+  const secretWhenDown = await withMocks(() => alertRecipient(withSecret, null), {
+    content: "down"
+  });
+  eq(
+    secretWhenDown,
+    "dev@example.com",
+    "ALERT_NOTIFY_EMAIL is still used when content.json is unreachable"
+  );
   const fromCms = await withMocks(() => alertRecipient(env, null), {
     content: { site: { alertEmail: " savanna@example.com " } }
   });

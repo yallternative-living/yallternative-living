@@ -30,8 +30,10 @@
  *
  * The recipient is `site.alertEmail` from content.json when the shop has set
  * one in the CMS (admin/config.yml, "Emails to me · Where shop alerts go"),
- * otherwise the same ladder the order digest walks: ORDER_NOTIFY_EMAIL ->
- * RESTOCK_NOTIFY_EMAIL -> the contact address.
+ * otherwise `ALERT_NOTIFY_EMAIL` (optional private Worker secret so a personal
+ * technical-contact address stays out of the public repo), otherwise the same
+ * ladder the order digest walks: ORDER_NOTIFY_EMAIL -> RESTOCK_NOTIFY_EMAIL ->
+ * the contact address.
  */
 
 import { fromAddress, sendEmail } from "./gift-cards.js";
@@ -106,6 +108,8 @@ function isEmail(value) {
 
 /** The env-only ladder, for callers that must not fetch anything. */
 export function envAlertRecipient(env) {
+  const dedicated = env && env.ALERT_NOTIFY_EMAIL;
+  if (isEmail(dedicated)) return dedicated.trim();
   return (env && (env.ORDER_NOTIFY_EMAIL || env.RESTOCK_NOTIFY_EMAIL)) || DEFAULT_RECIPIENT;
 }
 

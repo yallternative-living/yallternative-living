@@ -790,10 +790,11 @@ Design points, all enforced by `scripts/worker-alerts.test.js`:
 - **Masked.** Any gift-card code in the subject or body is reduced to its last
   four characters.
 - Recipient: `site.alertEmail` in content.json (the CMS field "Emails to
-  me · Where shop alerts go"), falling back to `ORDER_NOTIFY_EMAIL` ->
-  `RESTOCK_NOTIFY_EMAIL` -> `hello@yallternativeliving.com`. The site read
-  uses `state/site-data.js`, so an unreachable content.json falls back to the
-  env ladder rather than dropping the alert.
+  me · Where shop alerts go"), falling back to `ALERT_NOTIFY_EMAIL` (optional
+  private Worker secret) -> `ORDER_NOTIFY_EMAIL` -> `RESTOCK_NOTIFY_EMAIL` ->
+  `hello@yallternativeliving.com`. The site read uses `state/site-data.js`, so
+  an unreachable content.json falls back to the env ladder rather than dropping
+  the alert.
 
 Add a site: `alertOwner(env, ctx, { key, subject, details })` with a `key` that
 names the PROBLEM, not the occurrence (that is the dedupe unit), and a flat
