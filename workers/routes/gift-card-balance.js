@@ -28,7 +28,7 @@ import { giftCardLedger, LedgerError } from "../state/gift-card-ledger.js";
 import { checkRateLimit } from "../state/rate-limit.js";
 
 export const GENERIC_NOT_FOUND = "Gift card code not found, inactive, or fully redeemed.";
-const BAD_FORMAT = "Invalid code format. Format must be YALL-XXXX-XXXX-XXXX.";
+const BAD_FORMAT = "Invalid code format — expected YALL-XXXX-XXXX-XXXX (or YALL-XXXXXXXXXXXX).";
 
 export const BALANCE_RATE_LIMIT = { limit: 10, period: 60 };
 

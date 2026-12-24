@@ -1084,6 +1084,96 @@ assert(
 
 console.log("✓ resolveCmsViewState and mobile CMS CSS invariants verified");
 
+console.log("--- Testing CMS preSave leading-zero decimal normalization ---");
+const {
+  normalizeLeadingZeroDecimals,
+  normalizeDecimalsInValue,
+  handlePreSaveNormalizeDecimals,
+  registerDecimalNormalizer
+} = cmsLabels;
+
+assert.strictEqual(
+  normalizeLeadingZeroDecimals("Just a rich little .5 oz balm."),
+  "Just a rich little 0.5 oz balm.",
+  "Adds leading 0 before .5 oz"
+);
+assert.strictEqual(
+  normalizeLeadingZeroDecimals("(.25 fl oz), .5oz, .75 ml, .5 g, .5 in., .5%"),
+  "(0.25 fl oz), 0.5oz, 0.75 ml, 0.5 g, 0.5 in., 0.5%",
+  "Handles parentheses, compact units, metric, inches, and percentages"
+);
+assert.strictEqual(
+  normalizeLeadingZeroDecimals(".5 oz sample — .25 oz travel tin"),
+  "0.5 oz sample — 0.25 oz travel tin",
+  "Handles start-of-string and multiple decimals in one sentence"
+);
+assert.strictEqual(
+  normalizeLeadingZeroDecimals("1.5 oz, 0.5 oz, ...5 oz, https://example.com/.5oz, file.5g"),
+  "1.5 oz, 0.5 oz, ...5 oz, https://example.com/.5oz, file.5g",
+  "Leaves prefixed decimals, ellipses, URLs, and dotted tokens untouched"
+);
+
+// Plain JS object skipping URL/ID/slug/image fields
+const samplePlain = {
+  id: "balm-.5oz",
+  slug: ".5oz",
+  etsyUrl: "https://example.com/.5oz",
+  image: "assets/img/.5oz.jpg",
+  blurb: "A .5 oz tin",
+  variants: [{ label: ".5 oz tin" }]
+};
+const normalizedPlain = normalizeDecimalsInValue(samplePlain, "");
+assert.strictEqual(normalizedPlain.id, "balm-.5oz", "Skips id field");
+assert.strictEqual(normalizedPlain.slug, ".5oz", "Skips slug field");
+assert.strictEqual(normalizedPlain.etsyUrl, "https://example.com/.5oz", "Skips etsyUrl field");
+assert.strictEqual(normalizedPlain.image, "assets/img/.5oz.jpg", "Skips image field");
+assert.strictEqual(normalizedPlain.blurb, "A 0.5 oz tin", "Normalizes blurb");
+assert.strictEqual(normalizedPlain.variants[0].label, "0.5 oz tin", "Normalizes nested arrays");
+assert.strictEqual(
+  normalizeDecimalsInValue(normalizedPlain, ""),
+  normalizedPlain,
+  "Preserves reference when already normalized"
+);
+
+// Immutable-like Map/List payload as Sveltia CMS passes in preSave
+function makeImmMap(obj) {
+  const m = Object.assign({}, obj);
+  return {
+    get: (k) => m[k],
+    set: (k, v) => makeImmMap(Object.assign({}, m, { [k]: v })),
+    forEach: (cb) => Object.keys(m).forEach((k) => cb(m[k], k))
+  };
+}
+const immData = makeImmMap({ blurb: "Pocket .5 oz salve", etsyUrl: "https://etsy.com/.5oz" });
+const immEntry = { get: (k) => (k === "data" ? immData : undefined) };
+const preSaveResult = handlePreSaveNormalizeDecimals({ entry: immEntry });
+assert.strictEqual(preSaveResult.get("blurb"), "Pocket 0.5 oz salve", "Normalizes Immutable data");
+assert.strictEqual(
+  preSaveResult.get("etsyUrl"),
+  "https://etsy.com/.5oz",
+  "Preserves URL field in Immutable data"
+);
+assert.strictEqual(
+  handlePreSaveNormalizeDecimals({ entry: { get: () => preSaveResult } }),
+  undefined,
+  "Returns undefined when nothing changed"
+);
+
+let registered = null;
+assert.strictEqual(registerDecimalNormalizer({}), false, "No-ops when CMS API lacks listener");
+assert.strictEqual(
+  registerDecimalNormalizer({
+    registerEventListener(cfg) {
+      registered = cfg;
+    }
+  }),
+  true,
+  "Registers preSave listener when available"
+);
+assert.strictEqual(registered.name, "preSave", "Registers on preSave");
+assert.strictEqual(registered.handler, handlePreSaveNormalizeDecimals, "Binds decimal normalizer");
+console.log("✓ CMS preSave leading-zero decimal normalization verified");
+
 console.log("==================================================");
 console.log("CMS Labels & Category Resolution: All tests passed.");
 console.log("==================================================");

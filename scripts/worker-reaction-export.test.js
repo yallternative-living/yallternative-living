@@ -809,6 +809,42 @@ function parseCsvRow(line) {
     assert.notEqual(await state.getJobState(env.STATE_DB, REACTION_EXPORT_JOB), THIS_MONTH);
   });
 
+  await it("a D1 error reading adverse_events rolls back the monthly marker", async () => {
+    const env = await makeEnv();
+    const realDb = env.STATE_DB;
+    let thrown = false;
+    env.STATE_DB = {
+      prepare(sql) {
+        const stmt = realDb.prepare(sql);
+        if (/FROM adverse_events/.test(sql)) {
+          return {
+            bind() {
+              return {
+                async all() {
+                  thrown = true;
+                  throw new Error("boom: non-transient read error");
+                }
+              };
+            }
+          };
+        }
+        return stmt;
+      }
+    };
+    let caught = null;
+    try {
+      await mod.runReactionExport(env, noCtx, FIRST_OF_SEPT);
+    } catch (err) {
+      caught = err;
+    }
+    assert.ok(thrown && caught, "the read error propagates so cron alerts/logs it");
+    assert.notEqual(
+      await state.getJobState(realDb, REACTION_EXPORT_JOB),
+      THIS_MONTH,
+      "the monthly marker is reopened instead of burning the whole month"
+    );
+  });
+
   console.log(`\nworker-reaction-export.test.js: ${passed} passed, ${failed} failed`);
   if (failed) {
     console.log("FAILED:\n  " + failures.join("\n  "));

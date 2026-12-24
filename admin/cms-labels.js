@@ -1525,7 +1525,104 @@
     });
   }
 
+  var SKIP_DECIMAL_KEYS_RE =
+    /(?:^|[_-])(?:id|slug|url|href|image|images|photo|photos|video|email|src|path|icon|file|handle|sku|code|color|hex|date|time|month|year|key|hash|checksum)$|(?:Id|Slug|Url|URL|Href|Image|Images|Photo|Photos|Video|Email|Src|Path|Icon|File|Handle|Sku|SKU|Code|Color|Hex|Hash|Checksum)$/;
+  var LEADING_ZERO_DECIMAL_RE =
+    /(^|[^A-Za-z0-9._/@-])\.(\d+)(?=\s*(?:fl\.?\s*oz\.?|oz\.?|ounces?|ml|grams?|g|kg|mg|lbs?|pounds?|inches?|in|cm|mm|%|°)(?:$|[\s),.;:!?"'’”]))/gi;
+
+  /**
+   * Adds a leading zero to bare decimal measurements (e.g. ".5 oz" -> "0.5 oz",
+   * "(.25 fl oz)" -> "(0.25 fl oz)") while leaving URLs, ellipses, and
+   * already-prefixed decimals ("1.5 oz", "0.5 oz") untouched.
+   */
+  function normalizeLeadingZeroDecimals(text) {
+    if (!text || typeof text !== "string" || text.indexOf(".") === -1) return text;
+    return text.replace(LEADING_ZERO_DECIMAL_RE, "$10.$2");
+  }
+
+  function shouldSkipDecimalField(keyName, value) {
+    if (keyName && SKIP_DECIMAL_KEYS_RE.test(keyName)) return true;
+    var trimmed = value.trim();
+    return /^(?:https?:\/\/|mailto:|\/|assets\/|data:)/i.test(trimmed);
+  }
+
+  /**
+   * Recursively normalizes leading-zero decimals inside Immutable.js Maps/Lists
+   * (Sveltia CMS preSave payloads) and plain JS objects/arrays. Preserves the
+   * original reference when nothing changes.
+   */
+  function normalizeDecimalsInValue(value, keyName) {
+    if (typeof value === "string") {
+      return shouldSkipDecimalField(keyName, value)
+        ? value
+        : normalizeLeadingZeroDecimals(value);
+    }
+    if (!value || typeof value !== "object") return value;
+    if (Array.isArray(value)) {
+      var nextArr = null;
+      for (var i = 0; i < value.length; i++) {
+        var nextItem = normalizeDecimalsInValue(value[i], keyName);
+        if (nextItem !== value[i]) {
+          if (!nextArr) nextArr = value.slice();
+          nextArr[i] = nextItem;
+        }
+      }
+      return nextArr || value;
+    }
+    // Immutable.js Map, OrderedMap, or List
+    if (typeof value.forEach === "function" && typeof value.set === "function") {
+      var out = value;
+      var changed = false;
+      value.forEach(function (v, k) {
+        var nextVal = normalizeDecimalsInValue(v, typeof k === "string" ? k : keyName);
+        if (nextVal !== v) {
+          out = out.set(k, nextVal);
+          changed = true;
+        }
+      });
+      return changed ? out : value;
+    }
+    if (Object.prototype.toString.call(value) !== "[object Object]") return value;
+    var keys = Object.keys(value);
+    var nextObj = null;
+    for (var j = 0; j < keys.length; j++) {
+      var key = keys[j];
+      var nextProp = normalizeDecimalsInValue(value[key], key);
+      if (nextProp !== value[key]) {
+        if (!nextObj) nextObj = Object.assign({}, value);
+        nextObj[key] = nextProp;
+      }
+    }
+    return nextObj || value;
+  }
+
+  function handlePreSaveNormalizeDecimals(event) {
+    try {
+      var entry = event && event.entry;
+      if (!entry) return;
+      var data = typeof entry.get === "function" ? entry.get("data") : entry.data;
+      if (!data) return;
+      var nextData = normalizeDecimalsInValue(data, "");
+      if (nextData !== data) return nextData;
+    } catch (err) {
+      if (typeof console !== "undefined" && console.warn) {
+        console.warn("cms: decimal normalization skipped:", err && err.message);
+      }
+    }
+  }
+
+  function registerDecimalNormalizer(cms) {
+    var api = cms || (typeof window !== "undefined" ? window.CMS : null);
+    if (!api || typeof api.registerEventListener !== "function") return false;
+    api.registerEventListener({
+      name: "preSave",
+      handler: handlePreSaveNormalizeDecimals
+    });
+    return true;
+  }
+
   if (typeof document !== "undefined") {
+    registerDecimalNormalizer();
     syncFulfillmentLink();
     window.addEventListener("hashchange", syncFulfillmentLink);
     Promise.all([loadLabels(), loadJournalSwitch()]).then(function () {
@@ -1556,6 +1653,10 @@
       isEntryEditorRoute: isEntryEditorRoute,
       isProductEditorRoute: isProductEditorRoute,
       inspectProductVariantInputs: inspectProductVariantInputs,
+      normalizeLeadingZeroDecimals: normalizeLeadingZeroDecimals,
+      normalizeDecimalsInValue: normalizeDecimalsInValue,
+      handlePreSaveNormalizeDecimals: handlePreSaveNormalizeDecimals,
+      registerDecimalNormalizer: registerDecimalNormalizer,
       hasUnsavedEditorChanges: hasUnsavedEditorChanges,
       parseRepoConfig: parseRepoConfig,
       canUseGitHubApi: canUseGitHubApi,

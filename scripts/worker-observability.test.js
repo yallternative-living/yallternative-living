@@ -293,6 +293,16 @@ async function testHealthRoute() {
   eq(brokenBody.ok, false, "failing D1 sets ok: false");
   eq(brokenBody.checks.d1, "error", "failing D1 reports checks.d1: error");
 
+  // HEAD supported for standard uptime probes with empty body and identical headers
+  const headRes = await worker.fetch(
+    new Request(`${SITE}/api/health`, { method: "HEAD" }),
+    env,
+    ctx
+  );
+  eq(headRes.status, 200, "HEAD /api/health returns 200");
+  eq(headRes.headers.get("Cache-Control"), "no-store", "HEAD /api/health preserves no-store");
+  eq(await headRes.text(), "", "HEAD /api/health returns an empty body");
+
   // POST rejected with 405
   const postRes = await worker.fetch(
     new Request(`${SITE}/api/health`, {

@@ -38,7 +38,7 @@
 
 import { escapeHtml } from "./http.js";
 import { ensureSchema } from "../state/migrations.js";
-import { claimMonthly, nyClock, setJobState } from "../state/job-state.js";
+import { claimMonthly, nyClock, setJobState, withD1Retry } from "../state/job-state.js";
 import { loadSiteSettings } from "../state/site-data.js";
 import { fromAddress, sendEmail } from "./gift-cards.js";
 import { CANONICAL_SAFETY_EMAIL, emailP, renderEmailShell } from "./email-shell.js";
@@ -328,15 +328,34 @@ export async function runReactionExport(env, ctx, now = Date.now()) {
   // Bounded query so an abusive intake burst cannot OOM the Worker or blow
   // past Resend's attachment ceiling; if the cap is hit, log a loud warning.
   const MAX_EXPORT_ROWS = 5000;
-  const query = await db
-    .prepare(
-      `SELECT ${EXPORT_COLUMNS.join(", ")} FROM adverse_events
-        WHERE created_at >= ? AND created_at < ?
-        ORDER BY created_at
-        LIMIT ${MAX_EXPORT_ROWS}`
-    )
-    .bind(start, end)
-    .all();
+  let query;
+  try {
+    query = await withD1Retry(
+      () =>
+        db
+          .prepare(
+            `SELECT ${EXPORT_COLUMNS.join(", ")} FROM adverse_events
+              WHERE created_at >= ? AND created_at < ?
+              ORDER BY created_at
+              LIMIT ${MAX_EXPORT_ROWS}`
+          )
+          .bind(start, end)
+          .all(),
+      { label: "reaction-export:select" }
+    );
+  } catch (err) {
+    // Re-open the month before rethrowing so a transient D1 outage cannot
+    // silently burn the monthly MoCRA record-keeping export.
+    try {
+      await setJobState(db, REACTION_EXPORT_JOB, `${clock.month}:retry`, now, { attempts: 1 });
+    } catch (rollbackErr) {
+      console.warn(
+        "reaction-export: could not roll back monthly marker:",
+        rollbackErr && rollbackErr.message
+      );
+    }
+    throw err;
+  }
   const rows = (query && query.results) || [];
   if (rows.length >= MAX_EXPORT_ROWS) {
     console.warn(`reaction-export: ${month} hit ${MAX_EXPORT_ROWS}-row export cap; export directly from D1`);

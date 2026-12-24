@@ -32,7 +32,7 @@
 import { clientIp, escapeHtml, json, readJson } from "./http.js";
 import { checkRateLimit } from "../state/rate-limit.js";
 import { ensureSchema } from "../state/migrations.js";
-import { claimDaily, nyClock, setJobState } from "../state/job-state.js";
+import { claimDaily, nyClock, setJobState, withD1Retry } from "../state/job-state.js";
 import { hashEmail, normalizeEmail } from "../state/retention.js";
 import { loadEvents, loadSiteSettings } from "../state/site-data.js";
 import { retentionConfig, sendMarketingEmail, SHOP_TIMEZONE } from "./retention-emails.js";
@@ -318,78 +318,102 @@ export async function runMarketReminders(env, ctx, now = Date.now()) {
   if (!claimed) return { reason: "already-ran", day: clock.day };
 
   const tomorrow = addDays(clock.day, 1);
-  const events = eventsStartingOn(await loadEvents(env, ctx), tomorrow);
-  const result = {
-    reason: "ran",
-    day: clock.day,
-    events: events.length,
-    sent: 0,
-    skipped: 0,
-    failed: 0,
-    truncated: false
-  };
-  if (!events.length) return { ...result, reason: "no-market-tomorrow" };
+  let result;
+  try {
+    const events = eventsStartingOn(await loadEvents(env, ctx), tomorrow);
+    result = {
+      reason: "ran",
+      day: clock.day,
+      events: events.length,
+      sent: 0,
+      skipped: 0,
+      failed: 0,
+      truncated: false
+    };
+    if (!events.length) return { ...result, reason: "no-market-tomorrow" };
 
-  const config = retentionConfig(env);
-  const intro = String(automations.marketReminderIntro || DEFAULT_REMINDER_INTRO).trim();
-  let budget = MARKET_REMINDER_BATCH;
+    const config = retentionConfig(env);
+    const intro = String(automations.marketReminderIntro || DEFAULT_REMINDER_INTRO).trim();
+    let budget = MARKET_REMINDER_BATCH;
 
-  for (const event of events) {
-    if (budget <= 0) {
-      // An event this run never reached at all.
-      result.truncated = true;
-      break;
-    }
-    const pending = await db
-      .prepare(
-        `SELECT email FROM market_alert_subscribers
-          WHERE last_event_id IS NULL OR last_event_id <> ?
-          ORDER BY created_at
-          LIMIT ?`
-      )
-      // One row past the budget: enough to know there is more without counting
-      // a list this job has no reason to count.
-      .bind(event.id, budget + 1)
-      .all();
-    const rows = (pending && pending.results) || [];
-    if (rows.length > budget) result.truncated = true;
-
-    const message = marketReminderEmail(event, intro, config.siteOrigin);
-    for (const row of rows.slice(0, budget)) {
-      const hash = await hashEmail(row.email);
-      let outcome;
-      try {
-        outcome = await sendMarketingEmail(env, db, {
-          to: row.email,
-          subject: message.subject,
-          html: message.html,
-          text: message.text,
-          // The pair that makes a resumed batch safe: Resend refuses a second
-          // send under the same key, so at worst a repeat is a no-op.
-          idempotencyKey: `market-${event.id}-${hash}`
-        });
-      } catch (err) {
-        outcome = { ok: false, reason: err && err.message };
+    for (const event of events) {
+      if (budget <= 0) {
+        // An event this run never reached at all.
+        result.truncated = true;
+        break;
       }
-      budget--;
-      if (outcome.ok) result.sent++;
-      else if (outcome.skipped) result.skipped++;
-      else {
-        // A refusal from Resend is transient. The row is NOT marked, so the
-        // next tick (or tomorrow morning's) tries again -- and the idempotency
-        // key means a send that actually landed is not repeated.
-        result.failed++;
-        console.error(`market-reminders: send refused for ${hash} (${outcome.reason || "error"})`);
-        continue;
+      const pending = await withD1Retry(
+        () =>
+          db
+            .prepare(
+              `SELECT email FROM market_alert_subscribers
+                WHERE last_event_id IS NULL OR last_event_id <> ?
+                ORDER BY created_at
+                LIMIT ?`
+            )
+            // One row past the budget: enough to know there is more without counting
+            // a list this job has no reason to count.
+            .bind(event.id, budget + 1)
+            .all(),
+        { label: "market-reminders:select" }
+      );
+      const rows = (pending && pending.results) || [];
+      if (rows.length > budget) result.truncated = true;
+
+      const message = marketReminderEmail(event, intro, config.siteOrigin);
+      for (const row of rows.slice(0, budget)) {
+        const hash = await hashEmail(row.email);
+        let outcome;
+        try {
+          outcome = await sendMarketingEmail(env, db, {
+            to: row.email,
+            subject: message.subject,
+            html: message.html,
+            text: message.text,
+            // The pair that makes a resumed batch safe: Resend refuses a second
+            // send under the same key, so at worst a repeat is a no-op.
+            idempotencyKey: `market-${event.id}-${hash}`
+          });
+        } catch (err) {
+          outcome = { ok: false, reason: err && err.message };
+        }
+        budget--;
+        if (outcome.ok) result.sent++;
+        else if (outcome.skipped) result.skipped++;
+        else {
+          // A refusal from Resend is transient. The row is NOT marked, so the
+          // next tick (or tomorrow morning's) tries again -- and the idempotency
+          // key means a send that actually landed is not repeated.
+          result.failed++;
+          console.error(`market-reminders: send refused for ${hash} (${outcome.reason || "error"})`);
+          continue;
+        }
+        await withD1Retry(
+          () =>
+            db
+              .prepare(
+                "UPDATE market_alert_subscribers SET last_event_id = ?, last_sent_at = ? WHERE email = ?"
+              )
+              .bind(event.id, now, row.email)
+              .run(),
+          { label: "market-reminders:mark-sent" }
+        );
+        if (budget <= 0) break;
       }
-      await db
-        .prepare(
-          "UPDATE market_alert_subscribers SET last_event_id = ?, last_sent_at = ? WHERE email = ?"
-        )
-        .bind(event.id, now, row.email)
-        .run();
-      if (budget <= 0) break;
     }
+  } catch (err) {
+    // Re-open the day so the next hourly tick resumes cleanly. Subscribers
+    // already sent have `last_event_id` set (and Resend's idempotency key
+    // blocks duplicates if the throw happened right before the update).
+    try {
+      await setJobState(db, MARKET_REMINDER_JOB, `${clock.day}:partial`, now, { attempts: 1 });
+    } catch (rollbackErr) {
+      console.warn(
+        "market-reminders: could not roll back daily marker:",
+        rollbackErr && rollbackErr.message
+      );
+    }
+    throw err;
   }
 
   if (result.truncated || result.failed) {

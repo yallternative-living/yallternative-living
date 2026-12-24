@@ -618,44 +618,75 @@ export async function runOrderDigest(env, ctx, now = Date.now()) {
   // already been claimed -- from here they are the same answer: not today.
   if (!(await claimDaily(env.STATE_DB, DIGEST_JOB, hour, now))) return { skipped: "not-claimed" };
 
-  const lastSeenId = await getJobState(env.STATE_DB, DIGEST_CURSOR_JOB);
-  const createdGte = Math.floor((now - DIGEST_WINDOW_HOURS * 3600 * 1000) / 1000);
-  const { orders: sessions, newestId } = await collectSessions(env, createdGte, lastSeenId);
-
-  // The cursor moves even when nothing is sent: the point of it is "everything
-  // up to here has been considered", not "has been emailed".
-  if (newestId) await setJobState(env.STATE_DB, DIGEST_CURSOR_JOB, newestId, now);
-
-  const sendWhenEmpty = String(env.ORDER_DIGEST_WHEN_EMPTY || "") === "true";
-  if (!sessions.length && !sendWhenEmpty) return { sent: false, orders: 0 };
-
-  const catalog = await loadOrderCatalog(env, ctx);
-  const orders = [];
-  for (const session of sessions) {
-    const order = describeOrder(session, catalog);
-    if (order.giftNoteCount && env.MAGIC_LINK_SECRET) {
-      try {
-        order.giftNoteLink = await giftNoteLink(
-          env.MAGIC_LINK_SECRET,
-          order.id,
-          env.SITE_ORIGIN || "https://yallternativeliving.com",
-          { now }
-        );
-      } catch (err) {
-        // A note that cannot be signed is still readable on the order in
-        // Stripe; losing the link must not lose the whole digest.
-        console.warn("order-digest: could not mint a gift-note link:", err && err.message);
-      }
+  const day = nyClock(now).day;
+  const rollbackClaim = async () => {
+    try {
+      await setJobState(env.STATE_DB, DIGEST_JOB, `${day}:retry`, now, { attempts: 1 });
+    } catch (rollbackErr) {
+      console.warn(
+        "order-digest: could not roll back daily marker:",
+        rollbackErr && rollbackErr.message
+      );
     }
-    orders.push(order);
+  };
+
+  let sessions;
+  let newestId;
+  let orders = [];
+  let delivery;
+  try {
+    const lastSeenId = await getJobState(env.STATE_DB, DIGEST_CURSOR_JOB);
+    const createdGte = Math.floor((now - DIGEST_WINDOW_HOURS * 3600 * 1000) / 1000);
+    ({ orders: sessions, newestId } = await collectSessions(env, createdGte, lastSeenId));
+
+    const sendWhenEmpty = String(env.ORDER_DIGEST_WHEN_EMPTY || "") === "true";
+    if (!sessions.length && !sendWhenEmpty) {
+      // The cursor moves even when nothing is sent: the point of it is
+      // "everything up to here has been considered", not "has been emailed".
+      if (newestId) await setJobState(env.STATE_DB, DIGEST_CURSOR_JOB, newestId, now);
+      return { sent: false, orders: 0 };
+    }
+
+    const catalog = await loadOrderCatalog(env, ctx);
+    for (const session of sessions) {
+      const order = describeOrder(session, catalog);
+      if (order.giftNoteCount && env.MAGIC_LINK_SECRET) {
+        try {
+          order.giftNoteLink = await giftNoteLink(
+            env.MAGIC_LINK_SECRET,
+            order.id,
+            env.SITE_ORIGIN || "https://yallternativeliving.com",
+            { now }
+          );
+        } catch (err) {
+          // A note that cannot be signed is still readable on the order in
+          // Stripe; losing the link must not lose the whole digest.
+          console.warn("order-digest: could not mint a gift-note link:", err && err.message);
+        }
+      }
+      orders.push(order);
+    }
+
+    const body = digestEmail(orders, day);
+    delivery = await sendEmail(
+      env,
+      { from: fromAddress(env), to: digestRecipient(env), reply_to: REPLY_TO, ...body },
+      `order-digest-${day}`
+    );
+  } catch (err) {
+    // Re-open the day before rethrowing (without moving the cursor) so the
+    // next hourly tick picks up these same orders. The per-day Resend
+    // idempotency key blocks duplicates if sendEmail landed before throwing.
+    await rollbackClaim();
+    throw err;
   }
 
-  const day = nyClock(now).day;
-  const body = digestEmail(orders, day);
-  const delivery = await sendEmail(
-    env,
-    { from: fromAddress(env), to: digestRecipient(env), reply_to: REPLY_TO, ...body },
-    `order-digest-${day}`
-  );
+  if (delivery.ok) {
+    if (newestId) await setJobState(env.STATE_DB, DIGEST_CURSOR_JOB, newestId, now);
+  } else {
+    // Do not advance the cursor or burn the day on a refused send; the next
+    // hourly tick retries with the same `order-digest-${day}` idempotency key.
+    await rollbackClaim();
+  }
   return { sent: delivery.ok, status: delivery.status, orders: orders.length, day };
 }

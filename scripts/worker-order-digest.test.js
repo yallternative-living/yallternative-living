@@ -704,6 +704,31 @@ const onePage = (sessions) => [{ data: sessions, has_more: false }];
     );
   }
 
+  console.log("\n--- failed Stripe fetch rolls back the daily claim ---");
+  {
+    const env = await makeEnv();
+    const state = await import("../workers/state/job-state.js");
+    await withMocks({ stripeFails: true }, async () => {
+      let caught = null;
+      try {
+        await digest.runOrderDigest(env, null, NOON_NY);
+      } catch (err) {
+        caught = err;
+      }
+      assert(caught, "a Stripe 500 throws so cron retries/alerts");
+      const marker = await state.getJobState(env.STATE_DB, digest.DIGEST_JOB);
+      assert(
+        marker !== state.nyClock(NOON_NY).day,
+        "daily claim is rolled back on Stripe failure instead of skipping today's digest"
+      );
+      eq(
+        await state.getJobState(env.STATE_DB, digest.DIGEST_CURSOR_JOB),
+        null,
+        "cursor does not advance on failure"
+      );
+    });
+  }
+
   console.log(`\nworker-order-digest.test.js: ${passed} passed, ${failed} failed`);
   if (failed) {
     console.log("FAILED:\n  " + failures.join("\n  "));

@@ -3037,13 +3037,19 @@ export default {
         return json({ error: "Failed to load inventory." }, 500, origin, env);
       }
     }
-    // Lightweight readiness check (routes/health.js): public GET, no-store.
-    if (route === "/health" && request.method === "GET") {
+    // Lightweight readiness check (routes/health.js): public GET/HEAD, no-store.
+    if (route === "/health" && (request.method === "GET" || request.method === "HEAD")) {
       try {
-        return await handleHealth(request, env, origin);
+        const res = await handleHealth(request, env, origin);
+        return request.method === "HEAD"
+          ? new Response(null, { status: res.status, headers: res.headers })
+          : res;
       } catch (err) {
         console.error("health failed:", err && err.stack ? err.stack : err);
-        return json({ ok: false, service: "yallternative-checkout" }, 503, origin, env);
+        const failRes = json({ ok: false, service: "yallternative-checkout" }, 503, origin, env);
+        return request.method === "HEAD"
+          ? new Response(null, { status: failRes.status, headers: failRes.headers })
+          : failRes;
       }
     }
     // Live edge catalog JSON & Google Merchant Center RSS feed (routes/live-feeds.js).

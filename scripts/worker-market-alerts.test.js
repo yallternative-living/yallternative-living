@@ -941,6 +941,45 @@ function subscribe(env, email, createdAt, consentText) {
     assert.ok(!logs.includes("logged@example.com"), "the route logs no address");
   });
 
+  await it("a D1 error reading subscribers rolls back the daily marker", async () => {
+    const env = await makeEnv();
+    subscribe(env, "rollback@example.com", 1, CONSENT_TEXT);
+    const realDb = env.STATE_DB;
+    let thrown = false;
+    env.STATE_DB = {
+      prepare(sql) {
+        const stmt = realDb.prepare(sql);
+        if (/FROM market_alert_subscribers/.test(sql)) {
+          return {
+            bind() {
+              return {
+                async all() {
+                  thrown = true;
+                  throw new Error("boom: non-transient subscriber read error");
+                }
+              };
+            }
+          };
+        }
+        return stmt;
+      }
+    };
+    let caught = null;
+    await withMocks(async () => {
+      try {
+        await mod.runMarketReminders(env, noCtx, NOON_NY);
+      } catch (err) {
+        caught = err;
+      }
+    });
+    assert.ok(thrown && caught, "the subscriber read error propagates");
+    assert.equal(
+      await state.getJobState(realDb, MARKET_REMINDER_JOB),
+      `${TODAY}:partial`,
+      "daily marker is reopened to :partial so the next tick retries"
+    );
+  });
+
   console.log(`\nworker-market-alerts.test.js: ${passed} passed, ${failed} failed`);
   if (failed) {
     console.log("FAILED:\n  " + failures.join("\n  "));
