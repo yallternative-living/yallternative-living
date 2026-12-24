@@ -1001,6 +1001,47 @@ async function testCronWiring() {
   );
 }
 
+async function testLowStockUsesLiveInventory() {
+  const mod = await import("../workers/routes/restock.js");
+  // Static products.json still says 5 and 4, while live D1 inventory sold down to 0 and 3.
+  await withMocks(
+    async (calls) => {
+      const env = await makeEnv();
+      await env.STATE_DB.prepare(
+        "INSERT INTO inventory (product_id, on_hand, reserved, seed_stock, seed_at, synced_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)"
+      )
+        .bind("cream-deodorant", 0, 0, 5, 1, 1, 1)
+        .run();
+      await env.STATE_DB.prepare(
+        "INSERT INTO inventory (product_id, on_hand, reserved, seed_stock, seed_at, synced_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)"
+      )
+        .bind("shea-butter", 4, 1, 4, 1, 1, 1)
+        .run();
+      const { value: summary, lines } = await withConsole(() =>
+        mod.runLowStockCheck(env, noCtx, NINE_AM_NY)
+      );
+      allLogLines.push(...lines);
+      eq(summary.sent, 1, "live D1 low stock sends the daily owner note");
+      eq(summary.low, 2, "sees both sold-down products even when products.json is still >= 4");
+      assert(calls.resend[0].message.text.includes("Cream Deodorant: 0 left"), "flags 0 on hand");
+      assert(
+        calls.resend[0].message.text.includes("Shea Butter: 3 left"),
+        "subtracts active reserved holds (4 - 1 = 3)"
+      );
+    },
+    {
+      catalog: {
+        products: [
+          { id: "cream-deodorant", name: "Cream Deodorant", stock: 5 },
+          { id: "shea-butter", name: "Shea Butter", stock: 4 },
+          { id: "sleep-salve", name: "Sleep Salve", stock: 20 }
+        ],
+        bundles: []
+      }
+    }
+  );
+}
+
 /* ==========================================================================
    Runner
    ========================================================================== */
@@ -1011,6 +1052,7 @@ async function testCronWiring() {
   await testTemplatesAndStock();
   await testRestockAlerts();
   await testLowStockCheck();
+  await testLowStockUsesLiveInventory();
   testNoPiiInLogs();
   await testCronWiring();
 

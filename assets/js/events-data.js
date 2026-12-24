@@ -5,21 +5,7 @@
  * @const {!Object}
  */
 window.YL_EVENTS = {
-  "upcoming": [
-    {
-      "id": "christmas-market-trailblazer-park-2026-12-19",
-      "date": "2026-12-19",
-      "dateLabel": "December 19, 2026 · Saturday, 11am–3pm",
-      "name": "Christmas Market",
-      "type": "Holiday Market",
-      "location": "Travelers Rest, SC",
-      "zip": "29690",
-      "venue": "Trailblazer Park",
-      "address": "235 Trailblazer Dr",
-      "emoji": "🎁",
-      "note": "Holiday shopping at Trailblazer Park in Travelers Rest with handmade salves, soaks, potions, and unique gifts."
-    }
-  ],
+  "upcoming": [],
   "past": [
     {
       "id": "yuletide-gathering-workshop-2026-12-11",
@@ -36,15 +22,28 @@ window.YL_EVENTS = {
       "kind": "workshop"
     },
     {
+      "id": "christmas-market-trailblazer-park-2026-12-19",
+      "date": "2026-12-19",
+      "dateLabel": "December 19, 2026 · Saturday, 11am–3pm",
+      "name": "Christmas Market",
+      "type": "Holiday Market",
+      "location": "Travelers Rest, SC",
+      "zip": "29690",
+      "venue": "Trailblazer Park",
+      "address": "235 Trailblazer Dr",
+      "emoji": "🎁",
+      "note": "Holiday shopping at Trailblazer Park in Travelers Rest with handmade salves, soaks, potions, and unique gifts."
+    },
+    {
       "id": "merry-little-market-2026-12-13",
       "date": "2026-12-13",
       "dateLabel": "December 13, 2026 · Sunday, 11am–3pm",
       "name": "Merry Little Market",
       "type": "Holiday Market",
       "location": "Taylors, SC",
+      "zip": "29687",
       "venue": "Aurora Farms",
       "address": "1045 Milford Church Rd",
-      "zip": "29687",
       "emoji": "✨",
       "note": "Holiday market at Aurora Farms with local makers, handmade self-care, bath soaks, salves, and gifts."
     },
@@ -56,9 +55,9 @@ window.YL_EVENTS = {
       "name": "Uncommon Holiday Market",
       "type": "Holiday Market",
       "location": "Asheville, NC",
+      "zip": "28801",
       "venue": "Haywood Park Hotel",
       "address": "46 Haywood St",
-      "zip": "28801",
       "emoji": "🎄",
       "note": "Two-day indoor holiday market in downtown Asheville with handmade self-care, magical goodies, and unique gifts. Come find our table."
     },

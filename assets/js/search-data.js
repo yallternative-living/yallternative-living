@@ -1627,21 +1627,6 @@ window.YL_SEARCH_INDEX = {
   ],
   "events": [
     {
-      "id": "christmas-market-trailblazer-park-2026-12-19",
-      "name": "Christmas Market",
-      "title": "Christmas Market",
-      "date": "2026-12-19",
-      "dateLabel": "December 19, 2026 · Saturday, 11am–3pm",
-      "endDate": null,
-      "type": "Holiday Market",
-      "location": "Travelers Rest, SC",
-      "zip": "29690",
-      "note": "Holiday shopping at Trailblazer Park in Travelers Rest with handmade salves, soaks, potions, and unique gifts.",
-      "description": "Holiday shopping at Trailblazer Park in Travelers Rest with handmade salves, soaks, potions, and unique gifts.",
-      "isUpcoming": true,
-      "url": "events.html#christmas-market-trailblazer-park-2026-12-19"
-    },
-    {
       "id": "yuletide-gathering-workshop-2026-12-11",
       "name": "Sip, Sparkle & Create: A Yuletide Gathering",
       "title": "Sip, Sparkle & Create: A Yuletide Gathering",
@@ -1655,6 +1640,21 @@ window.YL_SEARCH_INDEX = {
       "description": "A Y'allternative After Dark Yuletide Gathering & Workshop with Sip & Sparkle celebrating the Winter Solstice, Yule traditions, and the season of renewal, protection, and new beginnings.",
       "isUpcoming": false,
       "url": "events.html#yuletide-gathering-workshop-2026-12-11"
+    },
+    {
+      "id": "christmas-market-trailblazer-park-2026-12-19",
+      "name": "Christmas Market",
+      "title": "Christmas Market",
+      "date": "2026-12-19",
+      "dateLabel": "December 19, 2026 · Saturday, 11am–3pm",
+      "endDate": null,
+      "type": "Holiday Market",
+      "location": "Travelers Rest, SC",
+      "zip": "29690",
+      "note": "Holiday shopping at Trailblazer Park in Travelers Rest with handmade salves, soaks, potions, and unique gifts.",
+      "description": "Holiday shopping at Trailblazer Park in Travelers Rest with handmade salves, soaks, potions, and unique gifts.",
+      "isUpcoming": false,
+      "url": "events.html#christmas-market-trailblazer-park-2026-12-19"
     },
     {
       "id": "merry-little-market-2026-12-13",

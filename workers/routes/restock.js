@@ -47,6 +47,7 @@ import { json, readJson, clientIp, escapeHtml, stripControlChars } from "./http.
 import { checkRateLimit } from "../state/rate-limit.js";
 import { loadProductIndex, loadSiteSettings } from "../state/site-data.js";
 import { isOptionCounted, productStock } from "../state/stock-units.js";
+import { availableCounts, trackedProductsOf } from "../state/inventory.js";
 import { fromAddress, sendEmail } from "./gift-cards.js";
 import { TURNSTILE_ACTIONS, verifyTurnstileToken } from "./turnstile.js";
 import {
@@ -111,9 +112,12 @@ function automationsOf(site) {
  * salve with no `stock` field is made to order and always available; reading
  * that as "0 left" would silence every alert on the shop's best sellers.
  */
-export function stockLevel(entry) {
+export function stockLevel(entry, liveCounts) {
   // Sizes counted separately: what the product has left across them.
-  if (isOptionCounted(entry)) return productStock(entry);
+  if (isOptionCounted(entry)) return productStock(entry, liveCounts);
+  if (liveCounts instanceof Map && entry && liveCounts.has(entry.id)) {
+    return Math.max(0, Math.floor(Number(liveCounts.get(entry.id)) || 0));
+  }
   const raw = entry ? entry.stock : undefined;
   if (raw === null || raw === undefined || raw === "") return null;
   const count = Number(raw);
@@ -587,6 +591,25 @@ export async function runLowStockCheck(env, ctx, now = Date.now()) {
     return { skipped: "no-catalog" };
   }
 
+  // Overlay live D1 inventory counts so items sold down below the CMS seed
+  // (e.g. cream-deodorant: seed 5, live 0) are caught by the daily alert.
+  const trackedIds = trackedProductsOf([...index.values()]).map((p) => p.id);
+  let liveCounts = null;
+  if (trackedIds.length) {
+    try {
+      liveCounts = await withD1Retry(() => availableCounts(db, trackedIds), {
+        label: "low-stock:availableCounts"
+      });
+    } catch (err) {
+      try {
+        await setJobState(db, LOW_STOCK_JOB, "", now, { attempts: 1 });
+      } catch {
+        // Never mask the original D1 failure with a rollback error.
+      }
+      throw err;
+    }
+  }
+
   const configured = Number(automationsOf(site).lowStockThreshold);
   const threshold =
     Number.isFinite(configured) && configured >= 0 ? configured : DEFAULT_LOW_STOCK_THRESHOLD;
@@ -594,7 +617,7 @@ export async function runLowStockCheck(env, ctx, now = Date.now()) {
   const low = [];
   for (const entry of index.values()) {
     if (entry.comingSoon) continue;
-    const count = stockLevel(entry);
+    const count = stockLevel(entry, liveCounts);
     if (count === null || count > threshold) continue;
     low.push({ id: entry.id, name: entry.name, stock: count, waiting: 0 });
   }
