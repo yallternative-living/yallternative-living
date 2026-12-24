@@ -202,7 +202,8 @@ jobs:
           #   - Products folder collection  -> assets/data/products/<id>.json
           #   - Journal folder collection   -> assets/data/journal/<slug>.json
           #   - Singletons                  -> assets/data/catalog-config.json, events.json,
-          #                                    site-reviews.json, content.json, quiz.json
+          #                                    site-reviews.json, content.json, quiz.json,
+          #                                    social-feed.json
           #   - media_folder                -> assets/img/<name> (photo uploads, slugified
           #                                    lower-case names). Every `widget: image`
           #                                    carries `accept: "image/jpeg,image/png"`,
@@ -212,7 +213,7 @@ jobs:
           # None of these folders nests, so each folder rule matches ONE level only (the
           # path's dirname must BE the folder: a bash `case` `*` also matches `/`). Other
           # JSON under assets/data/ (locales/, the i18n basis, the brand glossary,
-          # search-enrichment, social-feed, the compiled products.json) is not written by
+          # search-enrichment, the compiled products.json) is not written by
           # the CMS. Anything else must go through a reviewed pull request, never this bot.
           # ------------------------------------------------------------------
           is_allowed_path() {
@@ -222,7 +223,7 @@ jobs:
                 case "$1" in
                   assets/data/catalog-config.json | assets/data/events.json | \
                     assets/data/site-reviews.json | assets/data/content.json | \
-                    assets/data/quiz.json) return 0 ;;
+                    assets/data/quiz.json | assets/data/social-feed.json) return 0 ;;
                 esac
                 ;;
               assets/data/products | assets/data/journal)

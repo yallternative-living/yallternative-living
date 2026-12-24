@@ -132,7 +132,13 @@ productsData.products.forEach((product) => {
   const html = fs.readFileSync(pdpPath, "utf8");
 
   // 1. Title & Meta Description
-  const expectedTitle = escapeHtml(pdpPageTitle(product.name));
+  const expectedTitle = escapeHtml(
+    product.seoTitle && String(product.seoTitle).trim()
+      ? String(product.seoTitle).trim().includes("|")
+        ? String(product.seoTitle).trim()
+        : pdpPageTitle(String(product.seoTitle).trim())
+      : pdpPageTitle(product.name)
+  );
   const rawDesc = product.description || product.blurb || "";
   const expectedDesc = escapeHtml(rawDesc);
   const expectedMetaDesc = escapeHtml(truncateForMeta(rawDesc, 155));

@@ -2551,7 +2551,8 @@ if (!fs.existsSync(configYmlPath)) {
     "assets/data/events.json",
     "assets/data/site-reviews.json",
     "assets/data/content.json",
-    "assets/data/quiz.json"
+    "assets/data/quiz.json",
+    "assets/data/social-feed.json"
   ]
     .concat(journalPostFiles)
     .concat(productPostFiles)

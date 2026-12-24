@@ -295,6 +295,11 @@ collections:
         choose_url: false
         accept: "image/jpeg,image/png"
         hint: "Shown on the product card and first in the gallery. Upload JPG or PNG — if an iPhone .HEIC photo is greyed out, save or export it as JPG first."
+      - name: imageAlt
+        label: "Main photo description (optional)"
+        widget: string
+        required: false
+        hint: "Short description for screen readers & Google Images, e.g. '2 oz amber tin of Bourbon Beard Salve.' Leave blank to use the product name."
       - name: images
         label: "Extra gallery photos"
         widget: list
@@ -632,6 +637,12 @@ collections:
         widget: string
         required: false
         hint: "e.g. The Deep Rest & Nighttime Ritual. Leave blank to use the default under Site Settings."
+      - name: seoTitle
+        label: "Google / tab title (optional)"
+        widget: string
+        required: false
+        maxlength: 70
+        hint: "Custom title for browser tabs and Google results (aim for under 60 characters). Leave blank to use the product name."
       - name: description
         label: "Search & share blurb"
         widget: text
@@ -665,6 +676,11 @@ collections:
           not retype. When a sale at the register can't be matched, you
           get an email saying which item.
         field: { name: sku, label: "Square SKU", widget: string }
+      - name: mpn
+        label: "Catalog / MPN code (optional)"
+        widget: string
+        required: false
+        hint: "Optional code for Google Shopping. Leave blank to use the product ID automatically."
       - name: etsyUrl
         label: "Etsy listing link"
         widget: string
@@ -786,6 +802,11 @@ collections:
           accept: "image/jpeg,image/png",
           hint: "Optional cover photo shown on the Journal card and social link previews. Upload JPG or PNG (not iPhone .HEIC)."
         }
+      - name: imageAlt
+        label: "Featured photo description (optional)"
+        widget: string
+        required: false
+        hint: "Short description for screen readers & Google Images. Leave blank to keep it decorative (so screen readers don't repeat the title)."
       - name: tags
         label: Topics
         widget: list
@@ -809,6 +830,18 @@ collections:
         widget: string
         required: false
         hint: "e.g. 4 min read. Leave blank and it's worked out from the word count."
+      - name: seoTitle
+        label: "Google / tab title (optional)"
+        widget: string
+        required: false
+        maxlength: 70
+        hint: "Custom browser tab & Google title (aim for under 60 characters). Leave blank to use the post title."
+      - name: seoDescription
+        label: "Search & share blurb (optional)"
+        widget: text
+        required: false
+        maxlength: 165
+        hint: "Shown in Google results and link previews (aim for under 160 characters). Leave blank to use the short teaser."
 
 singletons:
   - divider: true
@@ -1487,7 +1520,24 @@ singletons:
               required: false,
               hint: "Used for sorting."
             }
+          - {
+              name: endDate,
+              label: "End date (multi-day only)",
+              widget: datetime,
+              format: "YYYY-MM-DD",
+              date_format: "MM/DD/YYYY",
+              time_format: false,
+              required: false,
+              hint: "Optional final day for weekend events."
+            }
           - { name: dateLabel, label: "Date as shown", widget: string, hint: "e.g. June 2026" }
+          - {
+              name: emoji,
+              label: "Event icon (optional)",
+              widget: string,
+              required: false,
+              hint: "Optional single emoji shown beside the event, e.g. 🌲."
+            }
           - { name: location, label: "Location", widget: string, required: false }
           - {
               name: venue,
@@ -1828,34 +1878,48 @@ singletons:
               required: false,
               hint: "Shows earned points on price tags and in the cart."
             }
-          # Hidden on purpose: naming/rate constants for the rewards program, set once
-          # and not part of Savanna's everyday editing (enableLoyaltyPoints above is
-          # her on/off switch). widget: hidden keeps default seeding a first deploy but
-          # drops the UI control; the current value still round-trips on every save.
-          # Shop · Rewards points name (plural)
-          - {
-              name: loyaltyPointsName,
-              widget: hidden,
-              default: "Alt-Points"
-            }
-          # Shop · Rewards points name (singular)
-          - {
-              name: loyaltyPointsSingular,
-              widget: hidden,
-              default: "Alt-Point"
-            }
-          # Shop · Points per $1 spent
-          - {
-              name: loyaltyPointsPerDollar,
-              widget: hidden,
-              default: 1
-            }
-          # Shop · Rewards badge symbol
-          - {
-              name: loyaltyBadgeEmoji,
-              widget: hidden,
-              default: "★"
-            }
+          # Rewards naming/rate constants appear only when Customer Rewards Points
+          # above is toggled ON (native Sveltia CMS `condition` keeps Site Settings
+          # clean while letting Savanna customize them whenever rewards are active).
+          - name: loyaltyPointsName
+            label: "Rewards · Points name (plural)"
+            widget: string
+            required: false
+            default: "Alt-Points"
+            hint: "Shown on price tags and in the cart, e.g. Alt-Points or Porch Points."
+            condition:
+              field: enableLoyaltyPoints
+              eq: true
+          - name: loyaltyPointsSingular
+            label: "Rewards · Points name (singular)"
+            widget: string
+            required: false
+            default: "Alt-Point"
+            hint: "Used when someone earns 1 point, e.g. Alt-Point."
+            condition:
+              field: enableLoyaltyPoints
+              eq: true
+          - name: loyaltyPointsPerDollar
+            label: "Rewards · Points earned per $1 spent"
+            widget: number
+            value_type: float
+            min: 0.1
+            step: 0.5
+            required: false
+            default: 1
+            hint: "e.g. 1 = 1 point per dollar spent."
+            condition:
+              field: enableLoyaltyPoints
+              eq: true
+          - name: loyaltyBadgeEmoji
+            label: "Rewards · Badge symbol"
+            widget: string
+            required: false
+            default: "★"
+            hint: "Short icon shown beside points, e.g. ★ or ✨."
+            condition:
+              field: enableLoyaltyPoints
+              eq: true
 
 
           - {
@@ -1898,6 +1962,14 @@ singletons:
               required: false,
               hint: "The Instagram photo strip on the homepage and shop pages."
             }
+          - name: instagramFeedId
+            label: "Site · Behold Instagram Feed ID"
+            widget: string
+            required: false
+            hint: "Usually leave alone unless connecting a new Behold feed. Leave blank to show your Social Feed Backup photos instead."
+            condition:
+              field: enableSocialFeed
+              eq: true
           - {
               name: enableCountdownTicker,
               label: "Site · Show event countdown ticker",
@@ -1914,16 +1986,35 @@ singletons:
               required: false,
               hint: "Shows 'Order within 2h 10m to ship today' on cards, product pages and the cart, counting down to your shipping cutoff time. Turn it on only if you can keep that promise every business day."
             }
-          # Hidden on purpose: a set-once pair Steven configures, not something Savanna
-          # tunes day to day (the "order by" countdown switch above is her control).
-          # widget: hidden drops the object's own UI but keeps cutoffHour/cutoffMinute
-          # in content.json untouched on every save -- proven against the pinned CMS
-          # build (0.172.4) with a source read of Sveltia's save/serialize.js plus a
-          # scripted save against a scratch copy of this config; see DEVELOPMENT.md
-          # section 18b.
-          # Site · Shipping cutoff
+          # Shipping cutoff time (Eastern Time) used by assets/js/dispatch.js.
+          # Collapsed so it stays tidy, and always editable so Savanna can adjust
+          # the cutoff before toggling the public countdown on.
           - name: dispatch
-            widget: hidden
+            label: "Site · Shipping cutoff time (Eastern Time)"
+            widget: object
+            collapsed: true
+            required: false
+            summary: "{{fields.cutoffHour}}:{{fields.cutoffMinute}} ET (24-hour)"
+            hint: "Daily same-day shipping cutoff in Eastern Time, used by the 'order by' countdown above."
+            fields:
+              - name: cutoffHour
+                label: "Cutoff hour (0–23, Eastern Time)"
+                widget: number
+                value_type: int
+                min: 0
+                max: 23
+                default: 14
+                required: false
+                hint: "24-hour clock: 12 = noon, 14 = 2:00 PM ET, 16 = 4:00 PM ET."
+              - name: cutoffMinute
+                label: "Cutoff minute (0–59)"
+                widget: number
+                value_type: int
+                min: 0
+                max: 59
+                default: 0
+                required: false
+                hint: "Minutes past the hour, e.g. 0 or 30."
           - {
               name: enableEventJsonLd,
               label: "Site · List markets in Google event search",
@@ -3022,3 +3113,47 @@ singletons:
               - { name: value, label: "Answer key", widget: string, hint: "Used behind the scenes to tell answers apart — leave it as is." }
           - { name: id, label: "Question ID", widget: string, hint: "Used behind the scenes — leave it as is." }
           - { name: name, label: "Question key", widget: string, hint: "Used behind the scenes — leave it as is." }
+
+  # ==================================================================
+  # 8. SOCIAL FEED BACKUP (shown if Behold feed is blank or unreachable)
+  # ==================================================================
+  - name: socialFeed
+    label: "Social Feed Backup"
+    preview_path: "index.html"
+    icon: photo_library
+    file: assets/data/social-feed.json
+    format: json
+    editor:
+      preview: false
+    description: "Backup Instagram posts shown in the photo strip if the live Behold feed is off, blank, or temporarily unreachable."
+    fields:
+      - name: posts
+        label: "Backup posts"
+        widget: list
+        label_singular: Post
+        required: false
+        collapsed: true
+        summary: "{{fields.productName}} — {{fields.caption}}"
+        hint: "Keep 3–6 recent posts with square photos. Drag to reorder."
+        fields:
+          - { name: id, label: "Post ID", widget: string, hint: "Short unique slug, e.g. ugc-4." }
+          - name: image
+            label: "Photo"
+            widget: image
+            choose_url: false
+            accept: "image/jpeg,image/png"
+            hint: "Upload JPG or PNG (not iPhone .HEIC)."
+          - { name: caption, label: "Caption", widget: text, hint: "Short caption shown below the photo." }
+          - { name: author, label: "Author name", widget: string, required: false, default: "Savanna" }
+          - { name: handle, label: "Handle", widget: string, required: false, default: "@yallternativeliving" }
+          - name: productId
+            label: "Tagged product"
+            widget: relation
+            required: false
+            collection: products
+            value_field: id
+            display_fields: ["name"]
+            search_fields: ["name"]
+            hint: "Optional product linked from this post."
+          - { name: productName, label: "Product display name", widget: string, required: false, hint: "Text shown on the tag badge." }
+          - { name: url, label: "Instagram post link", widget: string, type: url, required: false, default: "https://www.instagram.com/yallternativeliving" }

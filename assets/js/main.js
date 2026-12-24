@@ -1859,7 +1859,7 @@
        thumbnails sit right next to the product name, so the image is
        decorative there. `opts.alt || p.name` swallowed that and printed the
        name twice to a screen reader. */
-    var alt = attrEsc(opts.alt !== undefined ? opts.alt : p.name);
+    var alt = attrEsc(opts.alt !== undefined ? opts.alt : p.imageAlt || p.name);
     var imgAttrs =
       ' alt="' +
       alt +

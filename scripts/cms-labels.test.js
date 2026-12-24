@@ -1240,6 +1240,77 @@ assert(
 );
 console.log("✓ Live CMS claims heads-up and config UX hints verified");
 
+console.log("--- Testing newly exposed CMS fields & auto-publish allow-list ---");
+const siteFields = siteObject && siteObject.fields ? siteObject.fields : [];
+const byName = (arr, name) => (arr || []).find((f) => f && f.name === name);
+
+for (const rewardKey of [
+  "loyaltyPointsName",
+  "loyaltyPointsSingular",
+  "loyaltyPointsPerDollar",
+  "loyaltyBadgeEmoji"
+]) {
+  const f = byName(siteFields, rewardKey);
+  assert(f && f.widget !== "hidden", `${rewardKey} must be editable when rewards are enabled`);
+  assert.deepStrictEqual(
+    f.condition,
+    { field: "enableLoyaltyPoints", eq: true },
+    `${rewardKey} must show conditionally only when enableLoyaltyPoints is true`
+  );
+}
+
+const igField = byName(siteFields, "instagramFeedId");
+assert(igField && igField.widget === "string", "site.instagramFeedId must be declared in schema");
+assert.deepStrictEqual(
+  igField.condition,
+  { field: "enableSocialFeed", eq: true },
+  "site.instagramFeedId must show conditionally only when enableSocialFeed is true"
+);
+
+const dispatchField = byName(siteFields, "dispatch");
+assert(
+  dispatchField &&
+    dispatchField.widget === "object" &&
+    dispatchField.collapsed === true &&
+    byName(dispatchField.fields, "cutoffHour") &&
+    byName(dispatchField.fields, "cutoffMinute"),
+  "site.dispatch must be a collapsed editable object with cutoffHour and cutoffMinute"
+);
+
+const pastList = eventsSingleton && eventsSingleton.fields.find((f) => f.name === "past");
+assert(
+  byName(pastList && pastList.fields, "emoji") && byName(pastList && pastList.fields, "endDate"),
+  "events.past must expose optional emoji and endDate fields"
+);
+
+for (const prodKey of ["imageAlt", "seoTitle", "mpn"]) {
+  assert(byName(productsCollection.fields, prodKey), `products must declare ${prodKey}`);
+}
+
+const journalCollection = config.collections.find((c) => c && c.name === "journal");
+for (const jKey of ["imageAlt", "seoTitle", "seoDescription"]) {
+  assert(byName(journalCollection.fields, jKey), `journal must declare ${jKey}`);
+}
+
+const socialSingleton = config.singletons.find((s) => s && s.name === "socialFeed");
+assert(
+  socialSingleton && socialSingleton.file === "assets/data/social-feed.json",
+  "socialFeed singleton must point to assets/data/social-feed.json"
+);
+const socialPosts = byName(socialSingleton.fields, "posts");
+const socialImg = byName(socialPosts && socialPosts.fields, "image");
+assert(
+  socialImg && socialImg.accept === "image/jpeg,image/png" && socialImg.choose_url === false,
+  "socialFeed.posts.image must enforce accept: image/jpeg,image/png and choose_url: false"
+);
+
+const cmsPublishYml = fs.readFileSync(path.join(ROOT, ".github/workflows/cms-publish.yml"), "utf8");
+assert(
+  cmsPublishYml.includes("assets/data/social-feed.json"),
+  ".github/workflows/cms-publish.yml must allow assets/data/social-feed.json"
+);
+console.log("✓ Newly exposed CMS fields and auto-publish allow-list verified");
+
 console.log("==================================================");
 console.log("CMS Labels & Category Resolution: All tests passed.");
 console.log("==================================================");

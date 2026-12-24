@@ -2418,7 +2418,11 @@ function schemaAvailability(product) {
    saying it twice. scripts/qa-check.js enforces the 60-character ceiling on
    every page so this cannot quietly regress. */
 const PDP_TITLE_MAX = 60;
-function pdpPageTitle(name) {
+function pdpPageTitle(name, seoTitle) {
+  const override = String(seoTitle == null ? "" : seoTitle).trim();
+  if (override) {
+    return override.includes("|") ? override : pdpPageTitle(override);
+  }
   const clean = String(name == null ? "" : name).trim();
   if (/y'?allternative/i.test(clean)) return clean;
   const full = clean + " | Y'allternative Living";
@@ -5042,7 +5046,7 @@ function buildSiteData() {
             ? '<span class="stock-badge sold-out">Sold Out</span>'
             : "";
         const mediaHtml = pictureFromManifest(p.image, MANIFEST, {
-          alt: p.name,
+          alt: (p.imageAlt && String(p.imageAlt).trim()) || p.name,
           width: 600,
           height: 510,
           loading: idx < 4 ? "eager" : "lazy",
@@ -8154,7 +8158,7 @@ function starsHtml(value) {
 
 function renderPdpGalleryHtml(p, manifest) {
   const images = [p.image].concat(Array.isArray(p.images) ? p.images : []).filter(Boolean);
-  const mainAlt = p.name;
+  const mainAlt = (p.imageAlt && String(p.imageAlt).trim()) || p.name;
   const main = pictureFromManifest(images[0], manifest, {
     alt: mainAlt,
     width: 800,
@@ -9198,7 +9202,7 @@ function renderProductPdpHtml(
   const c = ctx || {};
   const manifest = c.manifest || {};
   const shop = c.shop || {};
-  const pTitle = escapeHtml(pdpPageTitle(product.name));
+  const pTitle = escapeHtml(pdpPageTitle(product.name, product.seoTitle));
   const rawDesc = product.description || product.blurb || "";
   const pDesc = escapeHtml(rawDesc);
   const pMetaDesc = escapeHtml(truncateForMeta(rawDesc, 155));
@@ -10285,8 +10289,12 @@ function renderJournalPostHtml(post, journalData, domain, ctx) {
   const wording = journalWording(journalData);
   const journalTitle = (journalData && journalData.title) || "Root & Ritual";
   const rawTitle = String(post.title || "Journal Entry");
-  const pTitle = escapeHtml(pdpPageTitle(rawTitle));
-  const rawDesc = post.excerpt || post.summary || "";
+  const pTitle = escapeHtml(pdpPageTitle(rawTitle, post.seoTitle));
+  const rawDesc =
+    (post.seoDescription && String(post.seoDescription).trim()) ||
+    post.excerpt ||
+    post.summary ||
+    "";
   const pMetaDesc = escapeHtml(truncateForMeta(rawDesc, 155));
   const pUrl = journalPostUrl(post, dom);
   const imagePath = post.image ? String(post.image).replace(/^\/+/, "") : "";
@@ -10329,7 +10337,7 @@ function renderJournalPostHtml(post, journalData, domain, ctx) {
       pictureFromManifest(imagePath, manifest, {
         /* Empty: the <h1> right above says the same words, so a screen
            reader heard the post title twice (2026-12 audit). */
-        alt: "",
+        alt: (post.imageAlt && String(post.imageAlt).trim()) || "",
         className: "journal-hero",
         sizes: "(max-width: 820px) 100vw, 800px",
         fetchpriority: "high"
