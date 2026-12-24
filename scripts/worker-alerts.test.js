@@ -1238,6 +1238,55 @@ async function testEnsureSchemaRetryAndLowStockRollback() {
       .bind("low-stock")
       .first();
     eq(marker && marker.value, "", "and cleared today's day marker so the next hour retries");
+
+    // 3. Maintenance DELETE sweeps retry transient D1 errors 3x and debounce tick 1.
+    const env3 = await makeEnv();
+    const realDb3 = env3.STATE_DB;
+    resetSchemaMemo();
+    resetAlertMemo();
+    let sweepAttempts = 0;
+    env3.STATE_DB = {
+      prepare(sql) {
+        const stmt = realDb3.prepare(sql);
+        if (/DELETE FROM webhook_events WHERE claimed_at/.test(sql)) {
+          return {
+            bind() {
+              return {
+                async run() {
+                  sweepAttempts++;
+                  throw new Error("D1_ERROR: internal error; reference = e_sweep");
+                }
+              };
+            }
+          };
+        }
+        return stmt;
+      },
+      batch: realDb3.batch ? (...args) => realDb3.batch(...args) : undefined
+    };
+    const originalCaches = global.caches;
+    global.caches = makeMockCaches();
+    try {
+      await withMocks(async (calls) => {
+        const ctx1 = collectingCtx();
+        await worker.scheduled({ scheduledTime: t0 }, env3, ctx1);
+        await ctx1.settle();
+        eq(sweepAttempts, 3, "webhook-events sweep retried transient D1 write 3 times");
+        eq(alertsOnly(calls).length, 0, "single transient sweep blip does not alert");
+
+        resetAlertMemo();
+        const ctx2 = collectingCtx();
+        await worker.scheduled({ scheduledTime: t0 + HOUR }, env3, ctx2);
+        await ctx2.settle();
+        eq(alertsOnly(calls).length, 1, "two consecutive transient sweep ticks alert once");
+        assert(
+          alertsOnly(calls)[0].message.text.includes("every 24 hours"),
+          "transient maintenance sweep alert uses the 24h cap"
+        );
+      });
+    } finally {
+      global.caches = originalCaches;
+    }
   } finally {
     global.fetch = originalFetch;
     console.error = quietErr;

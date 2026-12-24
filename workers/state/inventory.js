@@ -69,6 +69,11 @@
 
 import { TICKET_ID_PREFIX } from "./tickets.js";
 import { productStock, unitsOf } from "./stock-units.js";
+import { withD1Retry } from "./job-state.js";
+
+/** Max tracked ids to bind inside `product_id NOT IN (...)` (D1 caps bound
+ *  params per statement at 100; leave headroom for the 5 fixed params). */
+const MAX_INLINE_UNTRACK_IDS = 80;
 
 /**
  * Checkout Sessions are created with `expires_at` 31 minutes out
@@ -192,6 +197,7 @@ export async function syncInventory(db, tracked, now = Date.now(), catalogFetche
      between (red team, 2026-09-09). Without a fetch time the sync stamps
      `now`, which keeps the guard strictly forward-moving. */
   const catalogSeenAt = Number.isFinite(catalogFetchedAt) ? Math.floor(catalogFetchedAt) : now;
+  const useInlineUntrack = list.length <= MAX_INLINE_UNTRACK_IDS;
   const statements = [];
   for (const p of list) {
     /* Each row is guarded by the fetch time of the file ITS count came from.
@@ -210,15 +216,21 @@ export async function syncInventory(db, tracked, now = Date.now(), catalogFetche
              on_hand    = MAX(excluded.on_hand, inventory.reserved),
              seed_stock = excluded.seed_stock,
              seed_at    = excluded.seed_at,
+             synced_at  = excluded.synced_at,
              updated_at = excluded.updated_at
            WHERE inventory.seed_stock <> excluded.seed_stock
              AND inventory.seed_at < excluded.seed_at`
         )
         .bind(p.id, p.stock, p.stock, seenAt, now, now)
     );
-    statements.push(
-      db.prepare(`UPDATE inventory SET synced_at = ? WHERE product_id = ?`).bind(now, p.id)
-    );
+    // Only stamp synced_at per row when the catalog exceeds D1's inline NOT IN
+    // parameter budget; for normal catalogs (<= 80 tracked SKUs), omitting
+    // this eliminates 100% of steady-state cold-start row writes.
+    if (!useInlineUntrack) {
+      statements.push(
+        db.prepare(`UPDATE inventory SET synced_at = ? WHERE product_id = ?`).bind(now, p.id)
+      );
+    }
   }
   /* Rows this sync did not touch belong to products the catalog no longer
      tracks. Mark them so that tracking the product again -- even at the
@@ -238,20 +250,58 @@ export async function syncInventory(db, tracked, now = Date.now(), catalogFetche
      count while it is off the list and resumes it when it is back. The
      owner's correction still goes through the seed_stock/seed_at guard
      above: a new "Tickets available" number reseeds as it always did. */
-  statements.push(
-    db
-      .prepare(
-        `UPDATE inventory SET seed_stock = ?, seed_at = 0, updated_at = ?
-         WHERE synced_at < ? AND seed_stock <> ?
-           AND substr(product_id, 1, ?) <> ?`
-      )
-      .bind(UNTRACKED_SEED, now, now, UNTRACKED_SEED, TICKET_ID_PREFIX.length, TICKET_ID_PREFIX)
-  );
-  const results = await db.batch(statements);
-  // Count seeds/reseeds only (every other statement in the batch is a stamp).
+  if (useInlineUntrack) {
+    if (list.length > 0) {
+      const placeholders = list.map(() => "?").join(", ");
+      statements.push(
+        db
+          .prepare(
+            `UPDATE inventory SET seed_stock = ?, seed_at = 0, updated_at = ?
+             WHERE seed_stock <> ?
+               AND substr(product_id, 1, ?) <> ?
+               AND product_id NOT IN (${placeholders})`
+          )
+          .bind(
+            UNTRACKED_SEED,
+            now,
+            UNTRACKED_SEED,
+            TICKET_ID_PREFIX.length,
+            TICKET_ID_PREFIX,
+            ...list.map((p) => p.id)
+          )
+      );
+    } else {
+      statements.push(
+        db
+          .prepare(
+            `UPDATE inventory SET seed_stock = ?, seed_at = 0, updated_at = ?
+             WHERE seed_stock <> ?
+               AND substr(product_id, 1, ?) <> ?`
+          )
+          .bind(UNTRACKED_SEED, now, UNTRACKED_SEED, TICKET_ID_PREFIX.length, TICKET_ID_PREFIX)
+      );
+    }
+  } else {
+    statements.push(
+      db
+        .prepare(
+          `UPDATE inventory SET seed_stock = ?, seed_at = 0, updated_at = ?
+           WHERE synced_at < ? AND seed_stock <> ?
+             AND substr(product_id, 1, ?) <> ?`
+        )
+        .bind(UNTRACKED_SEED, now, now, UNTRACKED_SEED, TICKET_ID_PREFIX.length, TICKET_ID_PREFIX)
+    );
+  }
+  const results = await withD1Retry(() => db.batch(statements), {
+    attempts: 2,
+    baseDelayMs: 100,
+    label: "inventory:sync"
+  });
+  // Count seeds/reseeds only (skip synced_at stamps on the large-catalog path).
+  const stride = useInlineUntrack ? 1 : 2;
   let changed = 0;
   for (let i = 0; i < list.length; i++) {
-    const r = results[i * 2];
+    const r = results[i * stride];
     changed += (r && r.meta && r.meta.changes) || 0;
   }
   syncedSignature = signature;

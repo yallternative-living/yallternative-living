@@ -286,6 +286,10 @@ function isDuplicateColumn(err) {
   return /duplicate column/i.test(String((err && err.message) || err));
 }
 
+function isNoSuchTable(err) {
+  return /no such table/i.test(String((err && err.message) || err));
+}
+
 /** Per-isolate memo of the in-flight or completed migration. */
 let pending = null;
 
@@ -293,11 +297,25 @@ let pending = null;
  * Applies the schema if this database has not reached SCHEMA_VERSION yet.
  * Always safe to call; runs every statement at most once per version.
  *
+ * Reads `schema_version` FIRST so steady-state cold starts execute a single
+ * read-only query (auto-retried by D1) instead of running DDL on every cold
+ * isolate. Only creates `schema_version` when the table does not exist yet or
+ * needs an upgrade.
+ *
  * @param {object} db D1 binding
  * @returns {Promise<{applied: boolean, version: number}>}
  */
 export async function applyMigrations(db, now = Date.now()) {
-  // The version table has to exist before it can be read.
+  try {
+    const row = await db.prepare("SELECT version FROM schema_version WHERE id = 1").first();
+    if (row && Number(row.version) >= SCHEMA_VERSION) {
+      return { applied: false, version: Number(row.version) };
+    }
+  } catch (err) {
+    if (!isNoSuchTable(err)) throw err;
+  }
+
+  // Fresh database or older schema version: ensure the version table exists.
   await db.prepare(SCHEMA_STATEMENTS[0]).run();
   const row = await db.prepare("SELECT version FROM schema_version WHERE id = 1").first();
   if (row && Number(row.version) >= SCHEMA_VERSION) {

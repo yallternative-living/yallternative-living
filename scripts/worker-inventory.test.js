@@ -1784,6 +1784,40 @@ async function run() {
     Object.defineProperty(back, "fetchedAt", { value: 5000 });
     const resumed = await inv.syncFromCatalog(db, back, 5000);
     eq([resumed.synced, resumed.changed], [true, 1], "the calendar back, the correction applies");
+
+    // Steady-state cold start: zero row writes (no synced_at churn) and
+    // transient D1 batch errors are retried transparently.
+    inv.resetInventoryMemo();
+    let batchStatements = 0;
+    let totalRowWrites = 0;
+    let transientFails = 1;
+    const quietWarn = console.warn;
+    console.warn = () => {};
+    try {
+      const spyDb = {
+        prepare: (sql) => db.prepare(sql),
+        async batch(stmts) {
+          if (transientFails-- > 0) {
+            throw new Error("D1_ERROR: internal error; reference = e_inv_sync");
+          }
+          batchStatements = stmts.length;
+          const res = await db.batch(stmts);
+          for (const r of res) totalRowWrites += (r && r.meta && r.meta.changes) || 0;
+          return res;
+        }
+      };
+      const steady = await inv.syncFromCatalog(spyDb, back, 6000);
+      eq(transientFails, -1, "syncInventory retried the transient D1 batch error");
+      eq([steady.synced, steady.changed], [true, 0], "steady-state cold sync changed nothing");
+      eq(
+        batchStatements,
+        3,
+        "batch carries only N upserts + 1 untrack statement (no per-row synced_at UPDATEs)"
+      );
+      eq(totalRowWrites, 0, "steady-state cold sync wrote zero rows in D1");
+    } finally {
+      console.warn = quietWarn;
+    }
   }
 
   console.log(`\nworker-inventory.test.js: ${passed} passed, ${failed} failed`);

@@ -3181,7 +3181,10 @@ export default {
 
         // Daily/monthly jobs self-retry on the next hourly tick, so a single
         // transient D1 blip is logged instead of paging immediately, and a
-        // persistent failure emails at most once every 24 hours.
+        // persistent failure emails at most once every 24 hours. The 7 90-day
+        // maintenance DELETE sweeps also debounce transient D1 errors so a
+        // brief D1 reset cannot fire up to seven emails in one tick; non-
+        // transient errors on hourly sweeps still alert immediately.
         const cronCadence = {
           "birthday club": "daily",
           "low-stock check": "daily",
@@ -3189,34 +3192,58 @@ export default {
           "market reminders": "daily",
           "reaction export": "monthly"
         };
+        const maintenanceSweeps = new Set([
+          "webhook-events sweep",
+          "burned-token sweep",
+          "analytics-send sweep",
+          "known-token sweep",
+          "order-email sweep",
+          "email-queue sweep",
+          "square-sales sweep"
+        ]);
+        const retrySweep = (label, fn) => () => withD1Retry(fn, { label: `cron:${label}` });
 
         const steps = [
-          ["webhook-events sweep", () => sweepOldEvents(env.STATE_DB)],
-          ["burned-token sweep", () => sweepBurnedTokens(env.STATE_DB)],
+          [
+            "webhook-events sweep",
+            retrySweep("webhook-events sweep", () => sweepOldEvents(env.STATE_DB))
+          ],
+          [
+            "burned-token sweep",
+            retrySweep("burned-token sweep", () => sweepBurnedTokens(env.STATE_DB))
+          ],
           /* One row per paid order, kept 90 days so a very late Stripe
              redelivery still cannot double-book revenue in Umami. Without a
              sweeper this table would be the only one in the schema that grows
              forever. */
           [
             "analytics-send sweep",
-            async () =>
+            retrySweep("analytics-send sweep", async () =>
               (await import("./state/analytics-sends.js")).sweepAnalyticsSends(env.STATE_DB)
+            )
           ],
           /* The fulfilment dashboard's remembered GitHub sign-ins, by digest
              (routes/fulfillment.js): a row older than 90 days grants nothing,
              and without this sweep every token ever used stayed forever. */
           [
             "known-token sweep",
-            async () => (await import("./routes/fulfillment.js")).sweepKnownTokens(env.STATE_DB)
+            retrySweep("known-token sweep", async () =>
+              (await import("./routes/fulfillment.js")).sweepKnownTokens(env.STATE_DB)
+            )
           ],
           /* One row per order that has been told it shipped, kept 90 days so a
              late edit to the fulfilment metadata cannot send the notice twice.
              Same reason as the row above: without a sweeper it grows forever. */
           [
             "order-email sweep",
-            async () => (await import("./state/order-emails.js")).sweepOrderEmails(env.STATE_DB)
+            retrySweep("order-email sweep", async () =>
+              (await import("./state/order-emails.js")).sweepOrderEmails(env.STATE_DB)
+            )
           ],
-          ["email-queue sweep", () => retention.sweepEmailQueue(env.STATE_DB)],
+          [
+            "email-queue sweep",
+            retrySweep("email-queue sweep", () => retention.sweepEmailQueue(env.STATE_DB))
+          ],
           /* Inventory holds whose Stripe session died without the expiry
              webhook arriving: released 35 minutes after they were taken (14
              days for a delayed payment still clearing) so a lost event
@@ -3224,7 +3251,9 @@ export default {
              (workers/state/inventory.js). */
           [
             "inventory hold sweep",
-            async () => (await import("./state/inventory.js")).sweepStaleHolds(env.STATE_DB)
+            retrySweep("inventory hold sweep", async () =>
+              (await import("./state/inventory.js")).sweepStaleHolds(env.STATE_DB)
+            )
           ],
           /* The market register (routes/square-webhook.js): re-read Square's
              item list so a SKU fixed in the Square Dashboard maps within the
@@ -3239,7 +3268,9 @@ export default {
              reason as the rows above: without it the table grows forever. */
           [
             "square-sales sweep",
-            async () => (await import("./state/square-sync.js")).sweepSquareSales(env.STATE_DB)
+            retrySweep("square-sales sweep", async () =>
+              (await import("./state/square-sync.js")).sweepSquareSales(env.STATE_DB)
+            )
           ],
           /* The ship notice's real trigger: Stripe fires no event for a
              metadata edit on a PaymentIntent, so the hourly tick looks for
@@ -3273,14 +3304,16 @@ export default {
         ];
         for (const [label, run] of steps) {
           const cadence = cronCadence[label] || "hourly";
+          const debounceTransient = cadence !== "hourly" || maintenanceSweeps.has(label);
           const alertKey = `cron:${label}`.replace(/\s+/g, "-");
           try {
             await run();
-            if (cadence !== "hourly") await clearTransientFailure(alertKey);
+            if (debounceTransient) await clearTransientFailure(alertKey);
           } catch (err) {
             const errorText = d1ErrorMessage(err);
             console.error(`cron: ${label} failed:`, (err && err.stack) || errorText);
-            if (cadence !== "hourly" && isTransientD1Error(err)) {
+            const transient = isTransientD1Error(err);
+            if (debounceTransient && transient) {
               const streak = await recordTransientFailure(alertKey, { now });
               if (!streak.shouldAlert) {
                 console.warn(
@@ -3289,11 +3322,15 @@ export default {
                 continue;
               }
             }
+            const windowMs =
+              cadence !== "hourly" || (maintenanceSweeps.has(label) && transient)
+                ? DAILY_ALERT_WINDOW_MS
+                : ALERT_WINDOW_MS;
             alertOwner(env, ctx, {
               key: alertKey,
               subject: `The ${cadence} "${label}" job failed`,
               now,
-              windowMs: cadence === "hourly" ? ALERT_WINDOW_MS : DAILY_ALERT_WINDOW_MS,
+              windowMs,
               details: {
                 job: label,
                 error: errorText,

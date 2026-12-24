@@ -991,6 +991,46 @@ async function testMigrations() {
     SCHEMA_STATEMENTS.every((s) => /IF NOT EXISTS/i.test(s)),
     "every migration statement is IF NOT EXISTS, so re-running is always safe"
   );
+
+  // Steady-state cold start: an already-current database runs ONLY a single
+  // read-only SELECT against schema_version (zero DDL statements).
+  const seenSql = [];
+  const spyDb = {
+    prepare(sql) {
+      seenSql.push(sql);
+      return db.prepare(sql);
+    }
+  };
+  eq(
+    await applyMigrations(spyDb),
+    { applied: false, version: SCHEMA_VERSION },
+    "steady-state applyMigrations is still a no-op"
+  );
+  eq(seenSql.length, 1, "cold start on a current database runs exactly one D1 query");
+  assert(
+    /^SELECT version FROM schema_version/i.test(seenSql[0]),
+    "and that single query is read-only (no CREATE TABLE DDL)"
+  );
+
+  // Non-'no such table' errors on the version check must propagate, not run DDL.
+  let propagated = false;
+  try {
+    await applyMigrations({
+      prepare() {
+        return {
+          async first() {
+            throw new Error("D1_ERROR: internal error; reference = e_schema_read");
+          },
+          async run() {
+            throw new Error("should not reach DDL on transient error");
+          }
+        };
+      }
+    });
+  } catch (err) {
+    propagated = /internal error/.test(err.message);
+  }
+  assert(propagated, "transient errors on schema_version read propagate without running DDL");
 }
 
 /* ==========================================================================
