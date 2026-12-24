@@ -1174,6 +1174,72 @@ assert.strictEqual(registered.name, "preSave", "Registers on preSave");
 assert.strictEqual(registered.handler, handlePreSaveNormalizeDecimals, "Binds decimal normalizer");
 console.log("✓ CMS preSave leading-zero decimal normalization verified");
 
+console.log("--- Testing live CMS claims heads-up & config UX hints ---");
+const { findClaimTermsInText, inspectProductClaimInputs } = cmsLabels;
+
+assert.deepStrictEqual(
+  findClaimTermsInText("Y'all Heal Now Salve for pain relief and mosquitoes"),
+  ["heal", "relief", "pain", "mosquitoes"],
+  "Detects drug and pesticide terms from copy-claims-rules.js"
+);
+assert.deepStrictEqual(
+  findClaimTermsInText("Rich cedarwood balm that calms dry skin. Safe to gift."),
+  [],
+  "Does not nag on sensory copy or bare 'safe'"
+);
+assert.strictEqual(
+  findClaimTermsInText("healing").includes("healing"),
+  true,
+  "Matches standalone 'healing' without substring false positives"
+);
+assert.deepStrictEqual(
+  findClaimTermsInText("A great treat, healthy-looking glow, sticky notes"),
+  ["treat"],
+  "Matches whole words ('treat'), not substrings ('healthy', 'sticky')"
+);
+
+const mockClaimRoot = {
+  querySelectorAll(sel) {
+    if (sel.includes('data-key-path="name"')) {
+      return [
+        { value: "Bug Off B*tch Porch Mist" },
+        { value: "Rich balm with all natural relief" }
+      ];
+    }
+    return [];
+  }
+};
+const claimMsg = inspectProductClaimInputs(mockClaimRoot, "#/collections/products/entries/foo");
+assert(
+  claimMsg.includes("Claims heads-up (still lets you save):") &&
+    claimMsg.includes('"relief"') &&
+    claimMsg.includes('"all natural"'),
+  "Builds non-blocking heads-up message for product editor route"
+);
+assert.strictEqual(
+  inspectProductClaimInputs(mockClaimRoot, "#/collections/products"),
+  "",
+  "Stays quiet outside product editor routes"
+);
+assert(
+  adminHtml.includes('id="cms-claims-banner"') && adminHtml.includes('class="cms-banner-stack"'),
+  "admin/index.html mounts the non-blocking claims banner inside .cms-banner-stack"
+);
+
+const configYmlText = fs.readFileSync(path.join(ROOT, "admin/config.yml"), "utf8");
+assert(
+  configYmlText.includes(".HEIC") &&
+    configYmlText.includes("Renaming keeps the product's web link safe") &&
+    configYmlText.includes("wait 3 min to batch together, then take ~5–10 min to go live"),
+  "admin/config.yml carries JPG/PNG/HEIC, rename checklist, and unified publish-time hints"
+);
+assert(
+  !configYmlText.includes("auto-publish in batches within ~10 minutes") &&
+    !configYmlText.includes("auto-publish within ~10 minutes"),
+  "No conflicting legacy publish-time wording left in admin/config.yml"
+);
+console.log("✓ Live CMS claims heads-up and config UX hints verified");
+
 console.log("==================================================");
 console.log("CMS Labels & Category Resolution: All tests passed.");
 console.log("==================================================");

@@ -296,13 +296,22 @@
       hidden
     ></section>
 
-    <div
-      id="cms-validation-banner"
-      class="cms-validation-banner"
-      role="alert"
-      aria-live="assertive"
-      hidden
-    ></div>
+    <div class="cms-banner-stack">
+      <div
+        id="cms-claims-banner"
+        class="cms-validation-banner cms-validation-banner--warn"
+        role="status"
+        aria-live="polite"
+        hidden
+      ></div>
+      <div
+        id="cms-validation-banner"
+        class="cms-validation-banner"
+        role="alert"
+        aria-live="assertive"
+        hidden
+      ></div>
+    </div>
 
     <dialog
       id="unsaved-guard-dialog"

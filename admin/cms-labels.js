@@ -42,7 +42,7 @@
   var REVIEW_PROMPT_TEXT =
     "Your changes have been saved as a draft. Send the entry for review so someone can look at it and publish it?";
   var REVIEW_PROMPT_REPLACEMENT =
-    "Saved! Your changes auto-publish after a 3-minute batching window, or tap 'Publish Now' to push live right away.";
+    "Saved! Changes wait 3 min to batch together, then take ~5–10 min to go live — or tap 'Publish Now' to push live right away.";
   var USER_STORAGE_KEY = "sveltia-cms.user";
   var AUTO_DISPATCH_FP_KEY = "yl.cms.lastAutoDispatchFp";
   var DEFAULT_REPO = "yallternative-living/yallternative-living";
@@ -60,7 +60,7 @@
   var FAILED_RUN_WINDOW_MS = 24 * 60 * 60 * 1000;
 
   var TOOLTIP_BY_LABEL = {
-    Save: "Saves your edit. Changes auto-publish in ~3 min (batched), or tap 'Publish Now' to push live right away.",
+    Save: "Saves your edit. Waits 3 min to batch together, then takes ~5–10 min to go live — or tap 'Publish Now' to push live right away.",
     "Shop & Pages": "Edit products, journal posts, markets, reviews, and site settings.",
     "Photos & Media": "Upload, browse, or remove product and page photos.",
     "Pending Publishes":
@@ -1452,6 +1452,170 @@
     return "";
   }
 
+  // Mirrors the unambiguous drug, pesticide, agency, and FTC phrases in
+  // scripts/lib/copy-claims-rules.js (omitting bare "safe"/"natural"/"organic"
+  // here so routine care notes don't trigger alert fatigue while typing).
+  var LIVE_CLAIM_TERMS = [
+    "heal",
+    "heals",
+    "healing",
+    "cure",
+    "cures",
+    "treat",
+    "treats",
+    "treatment",
+    "relief",
+    "relieve",
+    "relieves",
+    "anti-inflammatory",
+    "antibacterial",
+    "anti-bacterial",
+    "antiseptic",
+    "antifungal",
+    "anti-fungal",
+    "antimicrobial",
+    "anti-microbial",
+    "pain",
+    "inflammation",
+    "eczema",
+    "psoriasis",
+    "dermatitis",
+    "rosacea",
+    "acne",
+    "wound",
+    "infection",
+    "arthritis",
+    "migraine",
+    "insomnia",
+    "anxiety",
+    "helps you sleep",
+    "repel",
+    "repels",
+    "repellent",
+    "mosquito",
+    "mosquitoes",
+    "tick",
+    "ticks",
+    "bug spray",
+    "buzz off",
+    "all natural",
+    "chemical-free",
+    "non-toxic",
+    "preservative-free",
+    "hypoallergenic",
+    "dermatologist tested",
+    "dermatologist-tested",
+    "dermatologically tested",
+    "mocra-compliant",
+    "mocra compliant",
+    "fda-registered",
+    "fda registered",
+    "fda safety-substantiated",
+    "fda safety substantiated"
+  ];
+  var LIVE_CLAIM_PATTERNS = LIVE_CLAIM_TERMS.map(function (term) {
+    var escaped = term.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    return {
+      term: term,
+      re: new RegExp("(?:^|[^A-Za-z0-9])(" + escaped + ")(?:$|[^A-Za-z0-9])", "i")
+    };
+  });
+
+  function findClaimTermsInText(text) {
+    if (!text || typeof text !== "string") return [];
+    var found = [];
+    for (var i = 0; i < LIVE_CLAIM_PATTERNS.length; i++) {
+      var entry = LIVE_CLAIM_PATTERNS[i];
+      if (entry.re.test(text) && found.indexOf(entry.term) === -1) {
+        found.push(entry.term);
+      }
+    }
+    return found;
+  }
+
+  /**
+   * Non-blocking heads-up for Savanna while editing Product name / description:
+   * mirrors the core terms `claims-review.js` checks after saving, so risky
+   * wording stands out immediately instead of later on GitHub. Never alters
+   * text or stops Save.
+   */
+  function inspectProductClaimInputs(root, hash) {
+    if (!isProductEditorRoute(hash)) return "";
+    var scope = root || (typeof document !== "undefined" ? document : null);
+    if (!scope || typeof scope.querySelectorAll !== "function") return "";
+
+    var fields = [];
+    var seen = [];
+    function pushField(el) {
+      if (!el || seen.indexOf(el) !== -1) return;
+      if (el.closest && el.closest("#fulfillment-workspace, #unsaved-guard-dialog")) return;
+      seen.push(el);
+      fields.push(el);
+    }
+
+    var keyed = scope.querySelectorAll(
+      '[data-key-path="name"] input, [data-key-path="blurb"] textarea, [data-key-path="blurb"] input'
+    );
+    for (var i = 0; i < keyed.length; i++) pushField(keyed[i]);
+
+    if (!fields.length) {
+      var sections = scope.querySelectorAll('section, [role="group"], .field');
+      for (var s = 0; s < sections.length; s++) {
+        var sec = sections[s];
+        if (!sec || (sec.closest && sec.closest("#fulfillment-workspace, #unsaved-guard-dialog"))) {
+          continue;
+        }
+        var titleEl =
+          sec.querySelector && (sec.querySelector("h4, label") || sec.querySelector("header"));
+        var labelText = titleEl
+          ? (titleEl.textContent || "")
+              .replace(ISOLATE, "")
+              .replace(/\s*(?:\*|Required)\s*$/i, "")
+              .trim()
+          : "";
+        if (labelText === "Product name" || labelText === "Product description") {
+          var control =
+            sec.querySelector && sec.querySelector('textarea, input[type="text"], input');
+          pushField(control);
+        }
+      }
+    }
+
+    var hits = [];
+    for (var f = 0; f < fields.length; f++) {
+      var val = String(fields[f].value || "");
+      var matched = findClaimTermsInText(val);
+      for (var m = 0; m < matched.length; m++) {
+        if (hits.indexOf(matched[m]) === -1) hits.push(matched[m]);
+      }
+    }
+    if (!hits.length) return "";
+    var shown = hits.slice(0, 4).map(function (t) {
+      return '"' + t + '"';
+    });
+    var more = hits.length > 4 ? " (+ " + (hits.length - 4) + " more)" : "";
+    return (
+      "Claims heads-up (still lets you save): " +
+      shown.join(", ") +
+      more +
+      " can read as a health or bug-repellent claim. Describe what it is, how it smells, or how it feels instead."
+    );
+  }
+
+  function syncClaimsWarningBanner() {
+    if (typeof document === "undefined") return;
+    var banner = document.getElementById("cms-claims-banner");
+    if (!banner) return;
+    var warning = inspectProductClaimInputs(document);
+    if (warning) {
+      if (banner.textContent !== warning) banner.textContent = warning;
+      banner.hidden = false;
+    } else {
+      banner.textContent = "";
+      banner.hidden = true;
+    }
+  }
+
   function syncVariantValidationBanner() {
     if (typeof document === "undefined") return;
     var banner = document.getElementById("cms-validation-banner");
@@ -1470,6 +1634,7 @@
     dismissSendForReviewDialog();
     syncFulfillmentLink();
     syncVariantValidationBanner();
+    syncClaimsWarningBanner();
     hideJournalWhenOff();
     renameJargon();
     applyHelpfulTooltips();
@@ -1639,6 +1804,8 @@
       window.addEventListener("hashchange", schedule);
       document.addEventListener("input", syncVariantValidationBanner, true);
       document.addEventListener("change", syncVariantValidationBanner, true);
+      document.addEventListener("input", syncClaimsWarningBanner, true);
+      document.addEventListener("change", syncClaimsWarningBanner, true);
     });
   }
 
@@ -1653,6 +1820,8 @@
       isEntryEditorRoute: isEntryEditorRoute,
       isProductEditorRoute: isProductEditorRoute,
       inspectProductVariantInputs: inspectProductVariantInputs,
+      findClaimTermsInText: findClaimTermsInText,
+      inspectProductClaimInputs: inspectProductClaimInputs,
       normalizeLeadingZeroDecimals: normalizeLeadingZeroDecimals,
       normalizeDecimalsInValue: normalizeDecimalsInValue,
       handlePreSaveNormalizeDecimals: handlePreSaveNormalizeDecimals,

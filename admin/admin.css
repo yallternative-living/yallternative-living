@@ -308,12 +308,27 @@ html[data-theme="light"] .fulfillment-link {
   border-radius: 3px;
 }
 
-.cms-validation-banner {
+.cms-banner-stack {
   position: fixed;
   bottom: 14px;
   right: 14px;
   z-index: 10001;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 8px;
   max-width: min(380px, calc(100vw - 24px));
+  pointer-events: none;
+}
+
+body:has(#publish-now-control:not([hidden])) .cms-banner-stack {
+  bottom: 68px;
+}
+
+.cms-validation-banner {
+  pointer-events: auto;
+  width: 100%;
+  box-sizing: border-box;
   background: #4a1c1c;
   color: #ffecee;
   border: 1px solid rgba(255, 173, 173, 0.75);
@@ -324,6 +339,13 @@ html[data-theme="light"] .fulfillment-link {
   font-size: 12.5px;
   line-height: 1.45;
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.42);
+}
+
+.cms-validation-banner--warn {
+  background: #3d2c14;
+  color: #fff3dd;
+  border-color: rgba(240, 194, 138, 0.7);
+  border-left-color: #f0b84c;
 }
 
 .cms-validation-banner[hidden] {
