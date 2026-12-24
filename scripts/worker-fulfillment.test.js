@@ -1070,9 +1070,14 @@ async function main() {
         Object.assign(console, quiet);
       }
       assert(pending.length > 0, "the hourly cron ran");
+      const afterCron = await jobs();
       assert(
-        JSON.stringify(await jobs()) === kept,
+        JSON.stringify(afterCron.filter((j) => j !== "retention-sweeps")) === kept,
         "...and its known-token sweep deleted the expired remembered row"
+      );
+      assert(
+        afterCron.includes("retention-sweeps"),
+        "...and recorded the daily retention-sweeps gate marker"
       );
     }
   }

@@ -1483,6 +1483,72 @@ async function testMultiStepD1OutageCollapse() {
   }
 }
 
+async function testRetentionSweepsDailyGate() {
+  console.log("\n7f. 90-day retention sweeps run once per NY day; inventory holds stay hourly");
+  const worker = (await import("../workers/checkout.js")).default;
+  const { resetSchemaMemo } = await import("../workers/state/migrations.js");
+  const { resetAlertMemo } = await import("../workers/routes/alerts.js");
+  const quietErr = console.error;
+  const quietWarn = console.warn;
+  console.error = () => {};
+  console.warn = () => {};
+  try {
+    const t0 = Date.UTC(2026, 11, 24, 15, 7, 0); // 2026-12-24 10:07 EST
+    const env = await makeEnv();
+    resetSchemaMemo();
+    resetAlertMemo();
+    const realDb = env.STATE_DB;
+    let webhookDeletes = 0;
+    let holdSelects = 0;
+    env.STATE_DB = {
+      prepare(sql) {
+        const stmt = realDb.prepare(sql);
+        if (/DELETE FROM webhook_events WHERE claimed_at/.test(sql)) {
+          return {
+            bind(...args) {
+              webhookDeletes++;
+              return stmt.bind(...args);
+            }
+          };
+        }
+        if (/FROM inventory_holds WHERE state = 'active'/.test(sql)) {
+          return {
+            bind(...args) {
+              holdSelects++;
+              return stmt.bind(...args);
+            }
+          };
+        }
+        return stmt;
+      },
+      batch: realDb.batch ? (...args) => realDb.batch(...args) : undefined
+    };
+
+    await withMocks(async () => {
+      const ctx1 = collectingCtx();
+      await worker.scheduled({ scheduledTime: t0 }, env, ctx1);
+      await ctx1.settle();
+      eq(webhookDeletes, 1, "first tick of the day runs the 90-day sweeps");
+      eq(holdSelects, 1, "and runs the inventory hold sweep");
+
+      const ctx2 = collectingCtx();
+      await worker.scheduled({ scheduledTime: t0 + HOUR }, env, ctx2);
+      await ctx2.settle();
+      eq(webhookDeletes, 1, "second tick the same NY day skips the 90-day sweeps");
+      eq(holdSelects, 2, "but still runs the 35-min inventory hold sweep hourly");
+
+      const ctx3 = collectingCtx();
+      await worker.scheduled({ scheduledTime: t0 + 24 * HOUR }, env, ctx3);
+      await ctx3.settle();
+      eq(webhookDeletes, 2, "next NY day runs the 90-day sweeps again");
+      eq(holdSelects, 3, "and continues running inventory holds hourly");
+    });
+  } finally {
+    console.error = quietErr;
+    console.warn = quietWarn;
+  }
+}
+
 /* ==========================================================================
    Run
    ========================================================================== */
@@ -1502,6 +1568,7 @@ async function testMultiStepD1OutageCollapse() {
   await testDailyCronTransientDebounce();
   await testEnsureSchemaRetryAndLowStockRollback();
   await testMultiStepD1OutageCollapse();
+  await testRetentionSweepsDailyGate();
   console.log(`\nworker-alerts.test.js: ${passed} passed, ${failed} failed`);
   process.exit(failed ? 1 : 0);
 })().catch((err) => {

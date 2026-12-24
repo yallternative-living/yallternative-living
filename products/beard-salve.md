@@ -6,7 +6,7 @@
 - **Canonical HTML**: https://yallternativeliving.com/products/beard-salve.html
 - **Live stock API**: https://yallternativeliving.com/api/catalog.json
 ## Description
-A 2 oz tin that softens coarse facial hair, softens the dry skin underneath, and smells like a stiff drink and cedarwood instead of a drugstore aisle. Light hold, zero grease, genuinely good gift material.
+A 2 oz tin that softens coarse facial hair, calms the dry skin underneath, and smells like a stiff drink and cedarwood instead of a drugstore aisle. Light hold, zero grease, genuinely good gift material.
 
 ## Ingredients
 

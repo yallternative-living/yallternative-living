@@ -3147,7 +3147,7 @@ export default {
           { sweepOldEvents },
           { sweepBurnedTokens },
           { ensureSchema },
-          { d1ErrorMessage, isTransientD1Error, withD1Retry },
+          { d1ErrorMessage, getJobState, isTransientD1Error, nyClock, setJobState, withD1Retry },
           retention,
           jobs
         ] = await Promise.all([
@@ -3203,47 +3203,81 @@ export default {
         ]);
         const retrySweep = (label, fn) => () => withD1Retry(fn, { label: `cron:${label}` });
 
+        // Run the 7 90-day retention DELETE sweeps once per NY calendar day
+        // instead of every hour (~160 fewer D1 range scans/day). The marker is
+        // written only after all 7 succeed so a failure retries next hour.
+        // `inventory hold sweep` (35-minute hold TTL) ALWAYS runs hourly.
+        const RETENTION_SWEEPS_JOB = "retention-sweeps";
+        const todayNy = nyClock(now).day;
+        let runRetentionSweeps = true;
+        let retentionGateFailed = false;
+        try {
+          runRetentionSweeps = (await getJobState(env.STATE_DB, RETENTION_SWEEPS_JOB)) !== todayNy;
+        } catch (err) {
+          retentionGateFailed = true;
+          runRetentionSweeps = false;
+          console.warn(
+            "cron: retention-sweeps gate read failed; skipping 90-day sweeps this hour:",
+            d1ErrorMessage(err)
+          );
+        }
+        const retentionSweepLabels = [];
+        const failedSteps = new Set();
+
         const steps = [
-          [
-            "webhook-events sweep",
-            retrySweep("webhook-events sweep", () => sweepOldEvents(env.STATE_DB))
-          ],
-          [
-            "burned-token sweep",
-            retrySweep("burned-token sweep", () => sweepBurnedTokens(env.STATE_DB))
-          ],
-          /* One row per paid order, kept 90 days so a very late Stripe
-             redelivery still cannot double-book revenue in Umami. Without a
-             sweeper this table would be the only one in the schema that grows
-             forever. */
-          [
-            "analytics-send sweep",
-            retrySweep("analytics-send sweep", async () =>
-              (await import("./state/analytics-sends.js")).sweepAnalyticsSends(env.STATE_DB)
-            )
-          ],
-          /* The fulfilment dashboard's remembered GitHub sign-ins, by digest
-             (routes/fulfillment.js): a row older than 90 days grants nothing,
-             and without this sweep every token ever used stayed forever. */
-          [
-            "known-token sweep",
-            retrySweep("known-token sweep", async () =>
-              (await import("./routes/fulfillment.js")).sweepKnownTokens(env.STATE_DB)
-            )
-          ],
-          /* One row per order that has been told it shipped, kept 90 days so a
-             late edit to the fulfilment metadata cannot send the notice twice.
-             Same reason as the row above: without a sweeper it grows forever. */
-          [
-            "order-email sweep",
-            retrySweep("order-email sweep", async () =>
-              (await import("./state/order-emails.js")).sweepOrderEmails(env.STATE_DB)
-            )
-          ],
-          [
-            "email-queue sweep",
-            retrySweep("email-queue sweep", () => retention.sweepEmailQueue(env.STATE_DB))
-          ],
+          ...(runRetentionSweeps
+            ? [
+                [
+                  "webhook-events sweep",
+                  retrySweep("webhook-events sweep", () => sweepOldEvents(env.STATE_DB))
+                ],
+                [
+                  "burned-token sweep",
+                  retrySweep("burned-token sweep", () => sweepBurnedTokens(env.STATE_DB))
+                ],
+                /* One row per paid order, kept 90 days so a very late Stripe
+                   redelivery still cannot double-book revenue in Umami. Without a
+                   sweeper this table would be the only one in the schema that grows
+                   forever. */
+                [
+                  "analytics-send sweep",
+                  retrySweep("analytics-send sweep", async () =>
+                    (await import("./state/analytics-sends.js")).sweepAnalyticsSends(env.STATE_DB)
+                  )
+                ],
+                /* The fulfilment dashboard's remembered GitHub sign-ins, by digest
+                   (routes/fulfillment.js): a row older than 90 days grants nothing,
+                   and without this sweep every token ever used stayed forever. */
+                [
+                  "known-token sweep",
+                  retrySweep("known-token sweep", async () =>
+                    (await import("./routes/fulfillment.js")).sweepKnownTokens(env.STATE_DB)
+                  )
+                ],
+                /* One row per order that has been told it shipped, kept 90 days so a
+                   late edit to the fulfilment metadata cannot send the notice twice.
+                   Same reason as the row above: without a sweeper it grows forever. */
+                [
+                  "order-email sweep",
+                  retrySweep("order-email sweep", async () =>
+                    (await import("./state/order-emails.js")).sweepOrderEmails(env.STATE_DB)
+                  )
+                ],
+                [
+                  "email-queue sweep",
+                  retrySweep("email-queue sweep", () => retention.sweepEmailQueue(env.STATE_DB))
+                ],
+                /* One row per Square order counted off the shelf, kept 90 days so a
+                   late full refund can put back what was taken. Swept for the same
+                   reason as the rows above: without it the table grows forever. */
+                [
+                  "square-sales sweep",
+                  retrySweep("square-sales sweep", async () =>
+                    (await import("./state/square-sync.js")).sweepSquareSales(env.STATE_DB)
+                  )
+                ]
+              ]
+            : []),
           /* Inventory holds whose Stripe session died without the expiry
              webhook arriving: released 35 minutes after they were taken (14
              days for a delayed payment still clearing) so a lost event
@@ -3262,15 +3296,6 @@ export default {
           [
             "square sync",
             async () => (await import("./routes/square-webhook.js")).runSquareReconcile(env, ctx)
-          ],
-          /* One row per Square order counted off the shelf, kept 90 days so a
-             late full refund can put back what was taken. Swept for the same
-             reason as the rows above: without it the table grows forever. */
-          [
-            "square-sales sweep",
-            retrySweep("square-sales sweep", async () =>
-              (await import("./state/square-sync.js")).sweepSquareSales(env.STATE_DB)
-            )
           ],
           /* The ship notice's real trigger: Stripe fires no event for a
              metadata edit on a PaymentIntent, so the hourly tick looks for
@@ -3306,11 +3331,13 @@ export default {
         for (const [label, run] of steps) {
           const cadence = cronCadence[label] || "hourly";
           const debounceTransient = cadence !== "hourly" || maintenanceSweeps.has(label);
+          if (maintenanceSweeps.has(label)) retentionSweepLabels.push(label);
           const alertKey = `cron:${label}`.replace(/\s+/g, "-");
           try {
             await run();
             if (debounceTransient) await clearTransientFailure(alertKey);
           } catch (err) {
+            failedSteps.add(label);
             const errorText = d1ErrorMessage(err);
             console.error(`cron: ${label} failed:`, (err && err.stack) || errorText);
             if (isTransientD1Error(err)) {
@@ -3334,6 +3361,18 @@ export default {
                 "what happens": "the other hourly jobs still ran; this one is retried next hour"
               }
             });
+          }
+        }
+        if (
+          runRetentionSweeps &&
+          !retentionGateFailed &&
+          retentionSweepLabels.length > 0 &&
+          retentionSweepLabels.every((label) => !failedSteps.has(label))
+        ) {
+          try {
+            await setJobState(env.STATE_DB, RETENTION_SWEEPS_JOB, todayNy, now);
+          } catch (err) {
+            console.warn("cron: could not record retention-sweeps marker:", d1ErrorMessage(err));
           }
         }
         if (transientD1Failures.length === 0) {

@@ -269,7 +269,7 @@ window.YL_SEARCH_INDEX = {
       "comingSoon": false,
       "estimatedBatchDate": null,
       "featured": false,
-      "blurb": "No essential oils, no added fragrance. Just a rich little .5 oz balm for lips, cuticles, and anywhere skin needs backup. Gentle enough for family use (supervise young children).",
+      "blurb": "No essential oils, no added fragrance. Just a rich little 0.5 oz balm for lips, cuticles, and anywhere skin needs backup. Gentle enough for family use (supervise young children).",
       "ingredients": [
         "Beeswax (Cera alba)",
         "Shea Butter (Butyrospermum parkii)",
@@ -377,7 +377,7 @@ window.YL_SEARCH_INDEX = {
       "comingSoon": false,
       "estimatedBatchDate": null,
       "featured": true,
-      "blurb": "A 2 oz tin that softens coarse facial hair, softens the dry skin underneath, and smells like a stiff drink and cedarwood instead of a drugstore aisle. Light hold, zero grease, genuinely good gift material.",
+      "blurb": "A 2 oz tin that softens coarse facial hair, calms the dry skin underneath, and smells like a stiff drink and cedarwood instead of a drugstore aisle. Light hold, zero grease, genuinely good gift material.",
       "ingredients": [
         "Shea Butter",
         "Coconut Oil",

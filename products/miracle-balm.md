@@ -6,7 +6,7 @@
 - **Canonical HTML**: https://yallternativeliving.com/products/miracle-balm.html
 - **Live stock API**: https://yallternativeliving.com/api/catalog.json
 ## Description
-No essential oils, no added fragrance. Just a rich little .5 oz balm for lips, cuticles, and anywhere skin needs backup. Gentle enough for family use (supervise young children).
+No essential oils, no added fragrance. Just a rich little 0.5 oz balm for lips, cuticles, and anywhere skin needs backup. Gentle enough for family use (supervise young children).
 
 ## Ingredients
 
