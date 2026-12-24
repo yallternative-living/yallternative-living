@@ -77,7 +77,7 @@ window.YL_CONTENT = {
     "enableApothecaryQuiz": true,
     "birthdayTitle": "Join The Birthday Club",
     "birthdaySubtext": "Get a $5 gift voucher delivered to your inbox on your birthday.",
-    "enableLowStockAlerts": true,
+    "enableLowStockAlerts": false,
     "enableOrderDigest": true,
     "enableMarketReminders": true,
     "enableReactionExport": true,
