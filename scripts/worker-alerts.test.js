@@ -27,13 +27,14 @@ const ROOT = path.join(__dirname, "..");
 
 let passed = 0;
 let failed = 0;
+const origConsoleError = console.error;
 
 function assert(condition, label) {
   if (condition) {
     passed++;
   } else {
     failed++;
-    console.error(`  ✗ ${label}`);
+    origConsoleError(`  ✗ ${label}`);
   }
 }
 
@@ -44,7 +45,7 @@ function eq(actual, expected, label) {
     passed++;
   } else {
     failed++;
-    console.error(`  ✗ ${label}\n      expected ${e}\n      got      ${a}`);
+    origConsoleError(`  ✗ ${label}\n      expected ${e}\n      got      ${a}`);
   }
 }
 
@@ -150,7 +151,10 @@ function collectingCtx() {
       promises.push(p);
     },
     async settle() {
-      await Promise.all(promises);
+      while (promises.length) {
+        const batch = promises.splice(0, promises.length);
+        await Promise.all(batch);
+      }
     }
   };
 }
@@ -714,6 +718,534 @@ async function testOwnerField() {
 }
 
 /* ==========================================================================
+   7. Transient D1 retries, cache dedupe fallback, and daily cron debounce
+   ========================================================================== */
+function makeMockCaches() {
+  const store = new Map();
+  return {
+    store,
+    default: {
+      async match(req) {
+        const key = typeof req === "string" ? req : req.url;
+        const entry = store.get(key);
+        return entry ? entry.clone() : undefined;
+      },
+      async put(req, res) {
+        const key = typeof req === "string" ? req : req.url;
+        store.set(key, res.clone());
+      },
+      async delete(req) {
+        const key = typeof req === "string" ? req : req.url;
+        return store.delete(key);
+      }
+    }
+  };
+}
+
+async function testTransientD1Retry() {
+  console.log("\n7a. transient D1 errors are retried with cause capture");
+  const { d1ErrorMessage, isTransientD1Error, withD1Retry, getJobState, setJobState } =
+    await import("../workers/state/job-state.js");
+
+  const refErr = new Error(
+    "D1_ERROR: internal error; reference = e_fPYqxG_8df6dceac8254d30905e7fc967a4ae2d"
+  );
+  assert(isTransientD1Error(refErr), "matches D1 internal error reference");
+  assert(
+    isTransientD1Error(new Error("D1_ERROR: error", { cause: new Error("object to be reset") })),
+    "matches transient cause message"
+  );
+  assert(
+    isTransientD1Error(Object.assign(new Error("boom"), { code: 7500 })),
+    "matches Cloudflare D1 code 7500"
+  );
+  assert(
+    isTransientD1Error(
+      new Error("outer", { cause: Object.assign(new Error("inner"), { code: 7500 }) })
+    ),
+    "matches nested cause with code 7500"
+  );
+  assert(isTransientD1Error(new Error("D1_ERROR: request timed out")), "matches D1 timeout errors");
+  const cyclic = new Error("cyclic outer");
+  cyclic.cause = cyclic;
+  eq(d1ErrorMessage(cyclic), "cyclic outer", "d1ErrorMessage handles cyclic cause safely");
+  assert(
+    !isTransientD1Error(new Error("D1_ERROR: no such table: job_state")),
+    "does not retry missing-table errors"
+  );
+  assert(
+    !isTransientD1Error(new Error("D1_ERROR: SQLITE_CONSTRAINT: UNIQUE")),
+    "does not retry constraint errors"
+  );
+  assert(!isTransientD1Error(new Error("D1 is down")), "does not retry generic errors");
+  eq(
+    d1ErrorMessage(new Error("outer", { cause: new Error("inner detail") })),
+    "outer (cause: inner detail)",
+    "d1ErrorMessage appends cause message"
+  );
+
+  const quiet = console.warn;
+  console.warn = () => {};
+  try {
+    let calls = 0;
+    const ok = await withD1Retry(
+      async () => {
+        calls++;
+        if (calls < 3) throw refErr;
+        return "recovered";
+      },
+      { baseDelayMs: 0, label: "test-retry" }
+    );
+    eq(ok, "recovered", "withD1Retry succeeds on attempt 3");
+    eq(calls, 3, "retried twice before succeeding");
+
+    let nonTransientCalls = 0;
+    let threw = false;
+    try {
+      await withD1Retry(
+        async () => {
+          nonTransientCalls++;
+          throw new Error("syntax error");
+        },
+        { baseDelayMs: 0 }
+      );
+    } catch {
+      threw = true;
+    }
+    assert(threw, "non-transient error rethrows");
+    eq(nonTransientCalls, 1, "without retrying");
+
+    const env = await makeEnv();
+    const realDb = env.STATE_DB;
+    let getFails = 1;
+    let setFails = 1;
+    const flakyDb = {
+      prepare(sql) {
+        const stmt = realDb.prepare(sql);
+        return {
+          bind(...args) {
+            const bound = stmt.bind(...args);
+            return {
+              async first() {
+                if (/SELECT value FROM job_state/.test(sql) && getFails-- > 0) throw refErr;
+                return bound.first();
+              },
+              async run() {
+                if (/INSERT INTO job_state/.test(sql) && setFails-- > 0) throw refErr;
+                return bound.run();
+              }
+            };
+          }
+        };
+      }
+    };
+    await setJobState(flakyDb, "low-stock", "2026-12-23", 1000, { baseDelayMs: 0 });
+    eq(
+      await getJobState(flakyDb, "low-stock", { baseDelayMs: 0 }),
+      "2026-12-23",
+      "getJobState and setJobState both recover from a transient D1 error"
+    );
+  } finally {
+    console.warn = quiet;
+  }
+}
+
+async function testClaimRetryAndCacheFallback() {
+  console.log("\n7b. alert dedupe survives ambiguous retries and falls back to Cache API");
+  const { claimAlertSlot, resetAlertMemo, formatAlertBody, DAILY_ALERT_WINDOW_MS } =
+    await import("../workers/routes/alerts.js");
+
+  const t0 = Date.UTC(2026, 11, 24, 2, 7, 0);
+  const dailyBody = formatAlertBody({
+    key: "cron:low-stock-check",
+    subject: 'The daily "low-stock check" job failed',
+    now: t0,
+    windowMs: DAILY_ALERT_WINDOW_MS
+  });
+  assert(dailyBody.includes("every 24 hours"), "24h window is stated accurately in the email body");
+
+  // Ambiguous commit: attempt 1 writes the row then throws a transient D1 error.
+  // Attempt 2 sees changes === 0, checks its own claimValue, and still returns true.
+  const quietErr = console.error;
+  const quietWarn = console.warn;
+  console.error = () => {};
+  console.warn = () => {};
+  const originalCaches = global.caches;
+  try {
+    const env = await makeEnv();
+    const realDb = env.STATE_DB;
+    let ambigThrows = 1;
+    const ambigDb = {
+      prepare(sql) {
+        const stmt = realDb.prepare(sql);
+        return {
+          run: () => stmt.run(),
+          first: () => stmt.first(),
+          bind(...args) {
+            const bound = stmt.bind(...args);
+            return {
+              first: () => bound.first(),
+              async run() {
+                const res = await bound.run();
+                if (/INSERT INTO job_state/.test(sql) && ambigThrows-- > 0) {
+                  throw new Error("D1_ERROR: internal error; reference = e_ambig");
+                }
+                return res;
+              }
+            };
+          }
+        };
+      }
+    };
+    resetAlertMemo();
+    eq(
+      await claimAlertSlot(ambigDb, "cron:low-stock-check", t0, DAILY_ALERT_WINDOW_MS),
+      true,
+      "an ambiguous commit retry does not swallow the alert"
+    );
+    eq(ambigThrows, -1, "the mocked transient error actually fired on the upsert");
+    const saved = await realDb
+      .prepare("SELECT updated_at FROM job_state WHERE job = ?")
+      .bind("alert:cron:low-stock-check")
+      .first();
+    eq(saved && saved.updated_at, t0, "and the claim row was committed in D1");
+    resetAlertMemo();
+    eq(
+      await claimAlertSlot(ambigDb, "cron:low-stock-check", t0 + HOUR, DAILY_ALERT_WINDOW_MS),
+      false,
+      "and a fresh isolate sees the committed row and stays quiet"
+    );
+
+    // Total D1 failure with Cache API available (no DO env): fresh isolates still dedupe.
+    const mockCaches = makeMockCaches();
+    global.caches = mockCaches;
+    const downDb = {
+      prepare: () => ({
+        bind: () => ({
+          run: async () => {
+            throw new Error("D1_ERROR: internal error; reference = e_down");
+          },
+          first: async () => {
+            throw new Error("D1_ERROR: internal error; reference = e_down");
+          }
+        })
+      })
+    };
+    resetAlertMemo();
+    eq(
+      await claimAlertSlot(downDb, "cron:low-stock-check", t0, DAILY_ALERT_WINDOW_MS),
+      true,
+      "first failure with D1 down still sends and populates the fallback cache"
+    );
+    resetAlertMemo();
+    eq(
+      await claimAlertSlot(downDb, "cron:low-stock-check", t0 + 23 * HOUR, DAILY_ALERT_WINDOW_MS),
+      false,
+      "a fresh isolate hits the fallback cache instead of spamming every hour"
+    );
+    // Warm isolate MUST remember sentAt = t0 (NOT t0 + 23h), so at t0 + 24h it sends again.
+    mockCaches.store.clear();
+    eq(
+      await claimAlertSlot(downDb, "cron:low-stock-check", t0 + 24 * HOUR, DAILY_ALERT_WINDOW_MS),
+      true,
+      "fallback cache hit does not slide the isolate memo past the real window"
+    );
+
+    // D1 rejection on a warm isolate MUST also remember updated_at, not now.
+    resetAlertMemo();
+    const slideEnv = await makeEnv();
+    eq(
+      await claimAlertSlot(slideEnv.STATE_DB, "slide-test", t0, DAILY_ALERT_WINDOW_MS),
+      true,
+      "initial D1 claim succeeds"
+    );
+    resetAlertMemo();
+    eq(
+      await claimAlertSlot(slideEnv.STATE_DB, "slide-test", t0 + 23 * HOUR, DAILY_ALERT_WINDOW_MS),
+      false,
+      "rejected at 23h inside 24h window"
+    );
+    eq(
+      await claimAlertSlot(slideEnv.STATE_DB, "slide-test", t0 + 24 * HOUR, DAILY_ALERT_WINDOW_MS),
+      true,
+      "D1 rejection at 23h does not slide the warm isolate memo past 24h"
+    );
+
+    // Global Durable Object fallback works even when caches.default is absent AND D1 is down.
+    global.caches = undefined;
+    const doEnv = await makeEnv();
+    resetAlertMemo();
+    eq(
+      await claimAlertSlot(downDb, "cron:do-fallback", t0, DAILY_ALERT_WINDOW_MS, doEnv),
+      true,
+      "DO fallback allows the first alert when D1 is down"
+    );
+    resetAlertMemo();
+    eq(
+      await claimAlertSlot(downDb, "cron:do-fallback", t0 + HOUR, DAILY_ALERT_WINDOW_MS, doEnv),
+      false,
+      "DO fallback dedupes fresh isolates globally without caches.default"
+    );
+  } finally {
+    global.caches = originalCaches;
+    console.error = quietErr;
+    console.warn = quietWarn;
+  }
+}
+
+async function testDailyCronTransientDebounce() {
+  console.log("\n7c. daily cron transient D1 errors debounce and alert at most once per 24h");
+  const worker = (await import("../workers/checkout.js")).default;
+  const { resetAlertMemo } = await import("../workers/routes/alerts.js");
+  const quietErr = console.error;
+  const quietWarn = console.warn;
+  console.error = () => {};
+  console.warn = () => {};
+  const originalCaches = global.caches;
+  const mockCaches = makeMockCaches();
+  global.caches = mockCaches;
+  try {
+    const t0 = Date.UTC(2026, 11, 23, 15, 7, 34); // 2026-12-23 10:07 EST (>= 08:00)
+    const env = await makeEnv();
+    const realDb = env.STATE_DB;
+    let shouldFailLowStock = true;
+    let attemptsSeen = 0;
+
+    env.STATE_DB = {
+      prepare(sql) {
+        const stmt = realDb.prepare(sql);
+        return {
+          bind(...args) {
+            const bound = stmt.bind(...args);
+            if (/SELECT value FROM job_state WHERE job = \?/.test(sql) && args[0] === "low-stock") {
+              return {
+                first: async () => {
+                  if (shouldFailLowStock) {
+                    attemptsSeen++;
+                    throw new Error(
+                      "D1_ERROR: internal error; reference = e_fPYqxG_8df6dceac8254d30905e7fc967a4ae2d"
+                    );
+                  }
+                  return bound.first();
+                }
+              };
+            }
+            return bound;
+          },
+          run: stmt.run ? () => stmt.run() : undefined,
+          first: stmt.first ? () => stmt.first() : undefined,
+          all: stmt.all ? () => stmt.all() : undefined
+        };
+      },
+      batch: realDb.batch ? (...args) => realDb.batch(...args) : undefined
+    };
+
+    await withMocks(async (calls) => {
+      // Tick 1 fails transiently -> retried 3 times, held (no email yet).
+      const ctx1 = collectingCtx();
+      await worker.scheduled({ scheduledTime: t0 }, env, ctx1);
+      await ctx1.settle();
+      eq(attemptsSeen, 3, "low-stock check retried transient D1 read 3 times");
+      eq(alertsOnly(calls).length, 0, "first transient failure does not email");
+
+      // Duplicate delivery of the same cron tick (0s and +5m) must NOT trip the streak.
+      resetAlertMemo();
+      const ctxDup = collectingCtx();
+      await worker.scheduled({ scheduledTime: t0 + 5 * 60 * 1000 }, env, ctxDup);
+      await ctxDup.settle();
+      eq(alertsOnly(calls).length, 0, "duplicate delivery within 15m does not trigger an alert");
+
+      // Healthy tick clears the streak; next transient failure is held again.
+      shouldFailLowStock = false;
+      const ctxOk = collectingCtx();
+      await worker.scheduled({ scheduledTime: t0 + HOUR }, env, ctxOk);
+      await ctxOk.settle();
+      shouldFailLowStock = true;
+      const ctxReset = collectingCtx();
+      await worker.scheduled({ scheduledTime: t0 + 2 * HOUR }, env, ctxReset);
+      await ctxReset.settle();
+      eq(alertsOnly(calls).length, 0, "a healthy tick resets the streak");
+
+      // Next consecutive hourly tick also fails -> alerts once with 24h window.
+      resetAlertMemo();
+      const ctx2 = collectingCtx();
+      await worker.scheduled({ scheduledTime: t0 + 3 * HOUR }, env, ctx2);
+      await ctx2.settle();
+      const alerts = alertsOnly(calls);
+      eq(alerts.length, 1, "two consecutive transient ticks send one alert");
+      assert(
+        alerts[0].message.subject.includes('The daily "low-stock check" job failed'),
+        "subject names the daily low-stock check job"
+      );
+      assert(alerts[0].message.text.includes("every 24 hours"), "body states the 24h cap");
+      assert(
+        alerts[0].message.text.includes("owner-alert cron:low-stock-check"),
+        "body includes the log marker"
+      );
+
+      // Tick 6 hours later (still >= 08:00 EST, fresh isolate) is suppressed by the 24h window.
+      resetAlertMemo();
+      const ctx3 = collectingCtx();
+      await worker.scheduled({ scheduledTime: t0 + 9 * HOUR }, env, ctx3);
+      await ctx3.settle();
+      eq(alertsOnly(calls).length, 1, "still suppressed inside the 24-hour window");
+    });
+
+    // Non-transient failure on a daily job still alerts immediately on tick 1.
+    const env2 = await makeEnv();
+    const realDb2 = env2.STATE_DB;
+    env2.STATE_DB = {
+      prepare(sql) {
+        const stmt = realDb2.prepare(sql);
+        return {
+          bind(...args) {
+            if (/SELECT value FROM job_state WHERE job = \?/.test(sql) && args[0] === "low-stock") {
+              return {
+                first: async () => {
+                  throw new Error("D1_ERROR: no such table: job_state");
+                }
+              };
+            }
+            return stmt.bind(...args);
+          },
+          run: stmt.run ? () => stmt.run() : undefined,
+          first: stmt.first ? () => stmt.first() : undefined,
+          all: stmt.all ? () => stmt.all() : undefined
+        };
+      },
+      batch: realDb2.batch ? (...args) => realDb2.batch(...args) : undefined
+    };
+    resetAlertMemo();
+    await withMocks(async (calls) => {
+      const ctx = collectingCtx();
+      await worker.scheduled({ scheduledTime: t0 }, env2, ctx);
+      await ctx.settle();
+      eq(alertsOnly(calls).length, 1, "non-transient daily failure still alerts immediately");
+    });
+  } finally {
+    global.caches = originalCaches;
+    console.error = quietErr;
+    console.warn = quietWarn;
+  }
+}
+
+async function testEnsureSchemaRetryAndLowStockRollback() {
+  console.log("\n7d. ensureSchema retries in cron and low-stock rolls back day marker on error");
+  const worker = (await import("../workers/checkout.js")).default;
+  const { resetSchemaMemo } = await import("../workers/state/migrations.js");
+  const { resetAlertMemo } = await import("../workers/routes/alerts.js");
+  const { runLowStockCheck } = await import("../workers/routes/restock.js");
+  const quietErr = console.error;
+  const quietWarn = console.warn;
+  console.error = () => {};
+  console.warn = () => {};
+  const originalFetch = global.fetch;
+  try {
+    // 1. ensureSchema transient D1 error on first attempt retries and recovers.
+    const env = await makeEnv();
+    resetSchemaMemo();
+    resetAlertMemo();
+    const realDb = env.STATE_DB;
+    let schemaFails = 1;
+    env.STATE_DB = {
+      prepare(sql) {
+        const stmt = realDb.prepare(sql);
+        if (/SELECT version FROM schema_version/.test(sql)) {
+          return {
+            first: async () => {
+              if (schemaFails-- > 0) {
+                throw new Error("D1_ERROR: internal error; reference = e_schema");
+              }
+              return stmt.first();
+            },
+            run: () => stmt.run(),
+            bind: (...args) => stmt.bind(...args)
+          };
+        }
+        return stmt;
+      },
+      batch: realDb.batch ? (...args) => realDb.batch(...args) : undefined
+    };
+    const t0 = Date.UTC(2026, 11, 23, 15, 7, 34);
+    await withMocks(async (calls) => {
+      const ctx = collectingCtx();
+      await worker.scheduled({ scheduledTime: t0 }, env, ctx);
+      await ctx.settle();
+      eq(schemaFails, -1, "ensureSchema hit the transient error and retried");
+      eq(alertsOnly(calls).length, 0, "recovered ensureSchema sends no alert");
+    });
+
+    // 2. low-stock rolls back today's day marker when pendingRestockCountsFor fails.
+    const env2 = await makeEnv();
+    const realDb2 = env2.STATE_DB;
+    let restockQueryFails = true;
+    env2.STATE_DB = {
+      prepare(sql) {
+        const stmt = realDb2.prepare(sql);
+        return {
+          run: () => stmt.run(),
+          first: () => stmt.first(),
+          bind(...args) {
+            const bound = stmt.bind(...args);
+            if (/FROM restock_signups/.test(sql)) {
+              return {
+                all: async () => {
+                  if (restockQueryFails) {
+                    throw new Error("D1_ERROR: internal error; reference = e_restock");
+                  }
+                  return bound.all();
+                }
+              };
+            }
+            return bound;
+          }
+        };
+      }
+    };
+    global.fetch = async (url) => {
+      const u = String(url);
+      if (u.includes("products.json")) {
+        return {
+          ok: true,
+          clone: () => ({ body: null }),
+          json: async () => ({
+            products: [{ id: "sleep-salve", name: "Sleep Salve", stock: 2 }],
+            bundles: []
+          })
+        };
+      }
+      if (u.includes("content.json")) {
+        return {
+          ok: true,
+          clone: () => ({ body: null }),
+          json: async () => ({ site: { enableLowStockAlerts: true } })
+        };
+      }
+      if (u.includes("events.json")) {
+        return { ok: true, clone: () => ({ body: null }), json: async () => ({ upcoming: [] }) };
+      }
+      return { ok: false, status: 404, json: async () => ({}), text: async () => "" };
+    };
+    let threw = false;
+    try {
+      await runLowStockCheck(env2, null, t0);
+    } catch {
+      threw = true;
+    }
+    assert(threw, "runLowStockCheck rethrows when pendingRestockCountsFor keeps failing");
+    const marker = await realDb2
+      .prepare("SELECT value FROM job_state WHERE job = ?")
+      .bind("low-stock")
+      .first();
+    eq(marker && marker.value, "", "and cleared today's day marker so the next hour retries");
+  } finally {
+    global.fetch = originalFetch;
+    console.error = quietErr;
+    console.warn = quietWarn;
+  }
+}
+
+/* ==========================================================================
    Run
    ========================================================================== */
 (async () => {
@@ -727,6 +1259,10 @@ async function testOwnerField() {
   await testWiredRetention();
   await testUnwindPinnedAtSource();
   await testOwnerField();
+  await testTransientD1Retry();
+  await testClaimRetryAndCacheFallback();
+  await testDailyCronTransientDebounce();
+  await testEnsureSchemaRetryAndLowStockRollback();
   console.log(`\nworker-alerts.test.js: ${passed} passed, ${failed} failed`);
   process.exit(failed ? 1 : 0);
 })().catch((err) => {

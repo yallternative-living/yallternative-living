@@ -63,6 +63,7 @@ import {
   pendingRestockCountsFor,
   pendingRestockSignups
 } from "../state/restock-signups.js";
+import { withD1Retry } from "../state/job-state.js";
 
 export const RESTOCK_RATE_LIMIT = { limit: 5, period: 60 };
 export const DEFAULT_NOTIFY_EMAIL = CANONICAL_SHOP_EMAIL;
@@ -471,7 +472,9 @@ export async function runRestockAlerts(env, ctx, now = Date.now()) {
     return { skipped: "unconfigured" };
   }
 
-  const pending = await pendingRestockCounts(db);
+  const pending = await withD1Retry(() => pendingRestockCounts(db), {
+    label: "restock-alerts:pendingRestockCounts"
+  });
   if (!pending.length) return { sent: 0, skipped: 0, failed: 0, products: 0 };
 
   const index = await loadProductIndex(env, ctx);
@@ -558,7 +561,7 @@ export async function runLowStockCheck(env, ctx, now = Date.now()) {
     return { skipped: "no-state-db" };
   }
 
-  const { claimDaily, nyClock } = await import("../state/job-state.js");
+  const { claimDaily, nyClock, setJobState } = await import("../state/job-state.js");
   const clock = nyClock(now);
   // The hour gate first, so 23 of the 24 daily ticks cost nothing at all -- no
   // catalogue fetch, no D1 read.
@@ -601,10 +604,26 @@ export async function runLowStockCheck(env, ctx, now = Date.now()) {
   }
   low.sort((a, b) => a.stock - b.stock || a.id.localeCompare(b.id));
 
-  const pending = await pendingRestockCountsFor(
-    db,
-    low.map((r) => r.id)
-  );
+  let pending;
+  try {
+    pending = await withD1Retry(
+      () =>
+        pendingRestockCountsFor(
+          db,
+          low.map((r) => r.id)
+        ),
+      { label: "low-stock:pendingRestockCountsFor" }
+    );
+  } catch (err) {
+    // Release today's marker so the next hourly tick retries instead of
+    // silently losing today's low-stock note.
+    try {
+      await setJobState(db, LOW_STOCK_JOB, "", now, { attempts: 1 });
+    } catch {
+      // Never mask the original D1 failure with a rollback error.
+    }
+    throw err;
+  }
   const pendingMap = new Map(pending.map((p) => [p.productId, p.waiting]));
   for (const row of low) {
     row.waiting = pendingMap.get(row.id) || 0;

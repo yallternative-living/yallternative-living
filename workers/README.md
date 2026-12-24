@@ -765,7 +765,7 @@ logged only.
 | `checkout.js` `isTaxEnabled`         | `tax-probe`                     | The Stripe Tax probe failed (non-2xx or network) and checkout is failing open to no tax. |
 | `checkout.js` gift-card unwind       | `gift-card-unwind:<session id>` | A session could not be expired or its coupon deleted after a ledger race; needs a hand.  |
 | `routes/stripe-webhook.js` top-level | `webhook:<event type>`          | A handler threw after the D1 claim; the claim was released and Stripe will retry.        |
-| `checkout.js` `scheduled`            | `cron:<step label>`             | One hourly step threw; the rest still ran.                                               |
+| `checkout.js` `scheduled`            | `cron:<step label>`             | One scheduled step threw; the rest still ran (daily/monthly jobs hold a single transient D1 blip until two consecutive ticks fail and dedupe for 24 hours). |
 | `routes/retention-emails.js` drain   | `retention:<kind>`              | A queued customer email hit `MAX_SEND_ATTEMPTS` and was given up on.                     |
 | `routes/square-webhook.js` top-level | `square-webhook:<event type>`   | A Square handler threw after the D1 claim; the claim was released and Square will retry. |
 | `routes/square-webhook.js` sale      | `square-unmapped:<variation id>` | An item sold at the register has no SKU the site recognises; that line was not counted.  |
@@ -783,7 +783,9 @@ Design points, all enforced by `scripts/worker-alerts.test.js`:
   the row be taken when the previous send is older than the window, so two
   isolates racing on the same failure cannot both win; an in-memory memo in
   front of it stops the repeats within an isolate from touching D1 at all.
-  With no D1 the memo is the only cap, per isolate. No schema change: `job_state`
+  With no D1 the memo is the only cap, per isolate; if D1 is bound but fails,
+  the dedupe falls back to the global `RATE_LIMIT_COUNTER` Durable Object (then
+  the colo Cache API, then the isolate memo). No schema change: `job_state`
   is v4.
 - **Masked.** Any gift-card code in the subject or body is reduced to its last
   four characters.

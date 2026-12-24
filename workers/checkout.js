@@ -210,7 +210,15 @@ import { checkRateLimit } from "./state/rate-limit.js";
 // version is pinned once, in routes/stripe.js.
 import { STRIPE_API_VERSION, deleteCoupon, expireSession, stripePost } from "./routes/stripe.js";
 import { isGiftCardCode } from "./routes/gift-cards.js";
-import { alertOwner, maskGiftCardCode } from "./routes/alerts.js";
+import {
+  ALERT_WINDOW_MS,
+  DAILY_ALERT_WINDOW_MS,
+  TRANSIENT_ALERT_MIN_FAILURES,
+  alertOwner,
+  clearTransientFailure,
+  maskGiftCardCode,
+  recordTransientFailure
+} from "./routes/alerts.js";
 import { handleGiftCardBalance } from "./routes/gift-card-balance.js";
 import {
   PROMO_COPY,
@@ -3135,15 +3143,52 @@ export default {
     if (!env.STATE_DB) return;
     ctx.waitUntil(
       (async () => {
-        const [{ sweepOldEvents }, { sweepBurnedTokens }, { ensureSchema }, retention, jobs] =
-          await Promise.all([
-            import("./state/webhook-events.js"),
-            import("./state/magic-link.js"),
-            import("./state/migrations.js"),
-            import("./state/retention.js"),
-            import("./routes/retention-emails.js")
-          ]);
-        await ensureSchema(env.STATE_DB);
+        const [
+          { sweepOldEvents },
+          { sweepBurnedTokens },
+          { ensureSchema },
+          { d1ErrorMessage, isTransientD1Error, withD1Retry },
+          retention,
+          jobs
+        ] = await Promise.all([
+          import("./state/webhook-events.js"),
+          import("./state/magic-link.js"),
+          import("./state/migrations.js"),
+          import("./state/job-state.js"),
+          import("./state/retention.js"),
+          import("./routes/retention-emails.js")
+        ]);
+        const now =
+          event && Number.isFinite(event.scheduledTime) ? event.scheduledTime : Date.now();
+        try {
+          await withD1Retry(() => ensureSchema(env.STATE_DB), { label: "cron:ensureSchema" });
+        } catch (err) {
+          const errorText = d1ErrorMessage(err);
+          console.error("cron: ensureSchema failed:", (err && err.stack) || errorText);
+          alertOwner(env, ctx, {
+            key: "cron:ensure-schema",
+            subject: "The hourly cron could not initialize the database schema",
+            now,
+            windowMs: ALERT_WINDOW_MS,
+            details: {
+              job: "ensureSchema",
+              error: errorText,
+              "what happens": "all hourly steps were skipped; retried next hour"
+            }
+          });
+          return;
+        }
+
+        // Daily/monthly jobs self-retry on the next hourly tick, so a single
+        // transient D1 blip is logged instead of paging immediately, and a
+        // persistent failure emails at most once every 24 hours.
+        const cronCadence = {
+          "birthday club": "daily",
+          "low-stock check": "daily",
+          "order digest": "daily",
+          "market reminders": "daily",
+          "reaction export": "monthly"
+        };
 
         const steps = [
           ["webhook-events sweep", () => sweepOldEvents(env.STATE_DB)],
@@ -3210,7 +3255,7 @@ export default {
           ],
           [
             "low-stock check",
-            async () => (await import("./routes/restock.js")).runLowStockCheck(env, ctx)
+            async () => (await import("./routes/restock.js")).runLowStockCheck(env, ctx, now)
           ],
           [
             "order digest",
@@ -3227,16 +3272,31 @@ export default {
           ["email queue drain", () => jobs.drainEmailQueue(env, ctx)]
         ];
         for (const [label, run] of steps) {
+          const cadence = cronCadence[label] || "hourly";
+          const alertKey = `cron:${label}`.replace(/\s+/g, "-");
           try {
             await run();
+            if (cadence !== "hourly") await clearTransientFailure(alertKey);
           } catch (err) {
-            console.error(`cron: ${label} failed:`, err && (err.stack || err.message));
+            const errorText = d1ErrorMessage(err);
+            console.error(`cron: ${label} failed:`, (err && err.stack) || errorText);
+            if (cadence !== "hourly" && isTransientD1Error(err)) {
+              const streak = await recordTransientFailure(alertKey, { now });
+              if (!streak.shouldAlert) {
+                console.warn(
+                  `cron: ${label} hit transient D1 error (${streak.count}/${TRANSIENT_ALERT_MIN_FAILURES}); holding alert until next consecutive failure`
+                );
+                continue;
+              }
+            }
             alertOwner(env, ctx, {
-              key: `cron:${label}`,
-              subject: `The hourly "${label}" job failed`,
+              key: alertKey,
+              subject: `The ${cadence} "${label}" job failed`,
+              now,
+              windowMs: cadence === "hourly" ? ALERT_WINDOW_MS : DAILY_ALERT_WINDOW_MS,
               details: {
                 job: label,
-                error: err && err.message,
+                error: errorText,
                 "what happens": "the other hourly jobs still ran; this one is retried next hour"
               }
             });

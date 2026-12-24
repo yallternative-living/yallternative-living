@@ -988,7 +988,7 @@ async function testCronWiring() {
     "the scheduled handler in checkout.js calls runRestockAlerts"
   );
   assert(
-    source.includes("runLowStockCheck(env, ctx)"),
+    /runLowStockCheck\(env, ctx(?:, now)?\)/.test(source),
     "and runLowStockCheck -- neither job is orphaned"
   );
   const mod = await import("../workers/routes/restock.js");
