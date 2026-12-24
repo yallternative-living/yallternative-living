@@ -2211,7 +2211,7 @@ singletons:
               label: "Birthday Club offer",
               widget: text,
               required: false,
-              default: "Get a $5 gift voucher delivered to your inbox on your birthday.",
+              default: "Give us the month and day and we'll email you a $5 off code on your birthday (orders $20+, good for 30 days).",
               hint: "Short line describing the birthday perk."
             }
 

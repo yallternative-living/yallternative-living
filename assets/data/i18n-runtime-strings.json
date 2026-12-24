@@ -215,10 +215,10 @@
     },
     {
       "key": "cart.haveGiftCard",
-      "text": "Gift card or voucher",
+      "text": "Add gift card",
       "source": "assets/js/cart.js",
       "verify": [
-        "Gift card or voucher"
+        "Add gift card"
       ]
     },
     {

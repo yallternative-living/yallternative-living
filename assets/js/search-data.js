@@ -1247,7 +1247,7 @@ window.YL_SEARCH_INDEX = {
       "comingSoon": false,
       "estimatedBatchDate": null,
       "featured": true,
-      "blurb": "Can't decide what they'd love? Let them pick. Delivered by email, ready to use on merchandise across the shop (cannot be used to buy another gift card or combined with promo codes).",
+      "blurb": "Can't decide what they'd love? Let them pick. Emailed straight to them and good on anything in the shop except other gift cards (can't be stacked with promo codes).",
       "ingredients": [],
       "ingredientsLabel": "Ingredients",
       "scent": "",
@@ -2056,7 +2056,7 @@ window.YL_SEARCH_INDEX = {
     {
       "id": "faq-10",
       "question": "How do I use a gift card, or check what's left on it?",
-      "answer": "In your cart, tap \"Gift card or voucher\" and enter the code (it looks like YALL-XXXX-XXXX-XXXX). It covers as much of the order as it can, and whatever's left stays on the code for next time; the card's owner gets an email with the remaining balance after each order. Check a balance any time with the Check Balance tab on the [shop page](shop.html#gift-cards). A gift card takes the order's one discount slot, so a promo code can't stack on top, and a gift card can't buy another gift card.",
+      "answer": "In your cart, tap \"Add gift card\" and enter the code (it looks like YALL-XXXX-XXXX-XXXX). It covers as much of the order as it can, and whatever's left stays on the code for next time; the card's owner gets an email with the remaining balance after each order. Check a balance any time with the Check Balance tab on the [shop page](shop.html#gift-cards). A gift card takes the order's one discount slot, so a promo code can't stack on top, and a gift card can't buy another gift card.",
       "category": "General",
       "keywords": [],
       "url": "faq.html#faq-10"

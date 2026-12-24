@@ -269,7 +269,7 @@ async function run() {
         "1: 'Add promo code' is offered in the codes row beside the gift card prompt",
         await page.$$eval("#yl-cart-foot .yl-cart-codes button", (buttons) => {
           const labels = buttons.map((button) => button.textContent.trim());
-          return labels.includes("Gift card or voucher") && labels.includes("Add promo code");
+          return labels.includes("Add gift card") && labels.includes("Add promo code");
         })
       );
       const sideBySide = await page.$eval("#yl-cart-foot .yl-cart-codes", (row) => {
