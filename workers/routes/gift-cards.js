@@ -316,7 +316,7 @@ export function buyerEmailBody(code, amountCents, recipient, personalMessage, is
     `Thank you for your gift card purchase from Y'allternative Living!\n\n` +
     (isSelfGift ? `Your gift card is ready to use.` : `We've sent the gift card to ${recipient}.`) +
     `\n\n` +
-    `Gift Voucher Code (Backup Copy): ${code}\n` +
+    `Gift card code (backup copy): ${code}\n` +
     `Value: $${amount} USD\n\n` +
     (personalMessage ? `Personal Message:\n"${personalMessage}"\n\n` : "") +
     `Keep this code for your records or forward it to your recipient if needed.\n` +

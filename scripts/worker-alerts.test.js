@@ -793,6 +793,16 @@ async function testTransientD1Retry() {
     "matches Cloudflare D1 code 7500"
   );
   assert(
+    !isTransientD1Error(Object.assign(new Error("not authorized: SQLITE_AUTH"), { code: 7500 })),
+    "rejects non-transient SQLITE_AUTH even when code is 7500"
+  );
+  assert(
+    !isTransientD1Error(
+      Object.assign(new Error("D1_ERROR: no such table: job_state"), { code: 7500 })
+    ),
+    "rejects missing-table errors even when code is 7500"
+  );
+  assert(
     isTransientD1Error(
       new Error("outer", { cause: Object.assign(new Error("inner"), { code: 7500 }) })
     ),
@@ -896,6 +906,21 @@ async function testClaimRetryAndCacheFallback() {
     windowMs: DAILY_ALERT_WINDOW_MS
   });
   assert(dailyBody.includes("every 24 hours"), "24h window is stated accurately in the email body");
+  assert(
+    dailyBody.includes("forward this email to Steven"),
+    "default recipient body includes forwarding hint"
+  );
+  const dedicatedBody = formatAlertBody({
+    key: "cron:low-stock-check",
+    subject: 'The daily "low-stock check" job failed',
+    now: t0,
+    windowMs: DAILY_ALERT_WINDOW_MS,
+    dedicatedRecipient: true
+  });
+  assert(
+    !dedicatedBody.includes("forward this email to Steven"),
+    "dedicated recipient body omits self-forwarding hint"
+  );
 
   // Ambiguous commit: attempt 1 writes the row then throws a transient D1 error.
   // Attempt 2 sees changes === 0, checks its own claimValue, and still returns true.
@@ -1018,6 +1043,30 @@ async function testClaimRetryAndCacheFallback() {
       await claimAlertSlot(downDb, "cron:do-fallback", t0 + HOUR, DAILY_ALERT_WINDOW_MS, doEnv),
       false,
       "DO fallback dedupes fresh isolates globally without caches.default"
+    );
+
+    // Non-2xx DO response falls through cleanly to caches.default instead of failing open.
+    const mockCaches2 = makeMockCaches();
+    global.caches = mockCaches2;
+    const brokenDoEnv = {
+      RATE_LIMIT_COUNTER: {
+        idFromName: (n) => n,
+        get: () => ({
+          fetch: async () => new Response("{}", { status: 500 })
+        })
+      }
+    };
+    resetAlertMemo();
+    eq(
+      await claimAlertSlot(downDb, "cron:do-500", t0, DAILY_ALERT_WINDOW_MS, brokenDoEnv),
+      true,
+      "DO 500 falls through to cache and sends once"
+    );
+    resetAlertMemo();
+    eq(
+      await claimAlertSlot(downDb, "cron:do-500", t0 + HOUR, DAILY_ALERT_WINDOW_MS, brokenDoEnv),
+      false,
+      "DO 500 falls through to cache so fresh isolates still dedupe"
     );
   } finally {
     global.caches = originalCaches;

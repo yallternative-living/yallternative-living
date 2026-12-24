@@ -415,8 +415,8 @@ export function birthdayEmail(code, amountCents, siteOrigin, intro) {
       label: "Your birthday code",
       value: code,
       subline: customIntro
-        ? `$${amount} off — one use, yours only, good for 30 days.`
-        : "One use, yours only, good for 30 days."
+        ? `$${amount} off on orders $20+ — one use, yours only, good for 30 days.`
+        : "One use, yours only, good for 30 days on orders $20+."
     }) +
     renderEmailButton(`${siteOrigin}/shop.html`, "Go treat yourself") +
     emailP("Enter it at checkout in the box marked &ldquo;Add promotion code&rdquo;.", {
@@ -432,7 +432,7 @@ export function birthdayEmail(code, amountCents, siteOrigin, intro) {
     `Happy birthday, y'all.\n\n` +
     (customIntro ? `${customIntro}\n\n` : "") +
     `Here's $${amount} off: ${code}\n` +
-    `One use, yours only, good for 30 days. Enter it at checkout.\n\n${siteOrigin}/shop.html`;
+    `One use, yours only, good for 30 days on orders $20+. Enter it at checkout.\n\n${siteOrigin}/shop.html`;
   return { subject: `Happy birthday — here's $${amount} on us`, html, text };
 }
 

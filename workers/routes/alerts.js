@@ -178,8 +178,14 @@ async function checkGlobalFallbackCounter(env, key, now, windowMs) {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ limit: 1, period, now })
     });
+    if (!res || !res.ok) {
+      throw new Error(`DO answered HTTP ${res ? res.status : "unknown"}`);
+    }
     const body = await res.json();
-    return { checked: true, deduped: Boolean(body && body.success === false) };
+    if (!body || typeof body.success !== "boolean") {
+      throw new Error("DO returned an invalid response payload");
+    }
+    return { checked: true, deduped: body.success === false };
   } catch (err) {
     console.error(`${LOG_MARKER}: global fallback dedupe failed:`, d1ErrorMessage(err));
     return { checked: false, deduped: false };
@@ -407,7 +413,8 @@ export function formatAlertBody({
   details,
   now = Date.now(),
   workerName,
-  windowMs = ALERT_WINDOW_MS
+  windowMs = ALERT_WINDOW_MS,
+  dedicatedRecipient = false
 }) {
   const worker = workerName || "yallternative-checkout";
   const effectiveWindowMs = Number.isFinite(windowMs) && windowMs > 0 ? windowMs : ALERT_WINDOW_MS;
@@ -430,8 +437,8 @@ export function formatAlertBody({
       `and search for "${LOG_MARKER} ${key}".`,
     "",
     `This alert goes out at most once every ${windowDescription(effectiveWindowMs)} per problem, so the same ` +
-      "failure may have happened more than once since. If you are not sure what " +
-      "to do, forward this email to Steven."
+      "failure may have happened more than once since." +
+      (dedicatedRecipient ? "" : " If you are not sure what to do, forward this email to Steven.")
   );
   return maskGiftCardCode(lines.join("\n"));
 }
@@ -447,13 +454,15 @@ async function deliver(env, ctx, { key, subject, details, now, windowMs }) {
   }
 
   const to = await alertRecipient(env, ctx);
+  const dedicated = env && isEmail(env.ALERT_NOTIFY_EMAIL) ? env.ALERT_NOTIFY_EMAIL.trim() : "";
   const text = formatAlertBody({
     key,
     subject,
     details,
     now,
     workerName: undefined,
-    windowMs: effectiveWindowMs
+    windowMs: effectiveWindowMs,
+    dedicatedRecipient: Boolean(dedicated && to === dedicated)
   });
   const result = await sendEmail(env, {
     from: fromAddress(env),

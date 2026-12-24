@@ -659,6 +659,8 @@ async function testTemplates() {
   const birthday = mod.birthdayEmail("BDAY1", 500, SITE);
   assert(birthday.html.includes("BDAY1"), "the birthday email shows the code");
   assert(birthday.subject.includes("5.00"), "the birthday subject names the amount");
+  assert(birthday.html.includes("$20+"), "the birthday HTML states the $20 minimum");
+  assert(birthday.text.includes("$20+"), "the birthday text states the $20 minimum");
 
   const reward = mod.loyaltyRewardEmail("LOYAL1", 500, 100, SITE, "");
   assert(reward.html.includes("LOYAL1"), "the loyalty email shows the code");

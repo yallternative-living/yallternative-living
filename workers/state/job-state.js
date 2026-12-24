@@ -41,9 +41,19 @@ export function d1ErrorMessage(err) {
   return parts.length === 1 ? parts[0] : `${parts[0]} (cause: ${parts.slice(1).join(" -> ")})`;
 }
 
+/**
+ * Cloudflare D1 uses code 7500 for multiple SQL/auth errors as well as internal
+ * errors (e.g. `not authorized: SQLITE_AUTH [code: 7500]`). Match deterministic
+ * SQLite/auth failures FIRST so they never retry or debounce as transient.
+ */
+const NON_TRANSIENT_SQLITE_RE =
+  /no such (?:table|column|index)|syntax error|SQLITE_CONSTRAINT|UNIQUE constraint|CHECK constraint|NOT NULL constraint|FOREIGN KEY constraint|SQLITE_AUTH|not authorized/i;
+
 /** True when `err` (or a nested `cause`) looks like a transient Cloudflare D1 failure. */
 export function isTransientD1Error(err) {
   if (!err) return false;
+  const msg = d1ErrorMessage(err);
+  if (NON_TRANSIENT_SQLITE_RE.test(msg)) return false;
   const seen = new Set();
   let cur = err;
   for (let depth = 0; cur && depth < 4 && !seen.has(cur); depth++) {
@@ -51,7 +61,7 @@ export function isTransientD1Error(err) {
     if (Number(cur.code) === 7500) return true;
     cur = cur.cause;
   }
-  return TRANSIENT_D1_RE.test(d1ErrorMessage(err));
+  return TRANSIENT_D1_RE.test(msg);
 }
 
 function pause(ms) {
