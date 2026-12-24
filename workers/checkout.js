@@ -3302,6 +3302,7 @@ export default {
           ],
           ["email queue drain", () => jobs.drainEmailQueue(env, ctx)]
         ];
+        const transientD1Failures = [];
         for (const [label, run] of steps) {
           const cadence = cronCadence[label] || "hourly";
           const debounceTransient = cadence !== "hourly" || maintenanceSweeps.has(label);
@@ -3312,29 +3313,81 @@ export default {
           } catch (err) {
             const errorText = d1ErrorMessage(err);
             console.error(`cron: ${label} failed:`, (err && err.stack) || errorText);
-            const transient = isTransientD1Error(err);
-            if (debounceTransient && transient) {
-              const streak = await recordTransientFailure(alertKey, { now });
-              if (!streak.shouldAlert) {
-                console.warn(
-                  `cron: ${label} hit transient D1 error (${streak.count}/${TRANSIENT_ALERT_MIN_FAILURES}); holding alert until next consecutive failure`
-                );
-                continue;
-              }
+            if (isTransientD1Error(err)) {
+              transientD1Failures.push({
+                label,
+                alertKey,
+                cadence,
+                debounced: debounceTransient,
+                errorText
+              });
+              continue;
             }
-            const windowMs =
-              cadence !== "hourly" || (maintenanceSweeps.has(label) && transient)
-                ? DAILY_ALERT_WINDOW_MS
-                : ALERT_WINDOW_MS;
             alertOwner(env, ctx, {
               key: alertKey,
               subject: `The ${cadence} "${label}" job failed`,
               now,
-              windowMs,
+              windowMs: cadence !== "hourly" ? DAILY_ALERT_WINDOW_MS : ALERT_WINDOW_MS,
               details: {
                 job: label,
                 error: errorText,
                 "what happens": "the other hourly jobs still ran; this one is retried next hour"
+              }
+            });
+          }
+        }
+        if (transientD1Failures.length === 0) {
+          await clearTransientFailure("cron:d1-outage");
+        } else if (transientD1Failures.length === 1) {
+          const failure = transientD1Failures[0];
+          let shouldAlert = true;
+          if (failure.debounced) {
+            const streak = await recordTransientFailure(failure.alertKey, { now });
+            if (!streak.shouldAlert) {
+              console.warn(
+                `cron: ${failure.label} hit transient D1 error (${streak.count}/${TRANSIENT_ALERT_MIN_FAILURES}); holding alert until next consecutive failure`
+              );
+              shouldAlert = false;
+            }
+          }
+          if (shouldAlert) {
+            alertOwner(env, ctx, {
+              key: failure.alertKey,
+              subject: `The ${failure.cadence} "${failure.label}" job failed`,
+              now,
+              windowMs: failure.debounced ? DAILY_ALERT_WINDOW_MS : ALERT_WINDOW_MS,
+              details: {
+                job: failure.label,
+                error: failure.errorText,
+                "what happens": "the other hourly jobs still ran; this one is retried next hour"
+              }
+            });
+          }
+        } else {
+          // Collapse multi-step transient D1 failures into a single outage alert
+          // instead of sending one email per cron step.
+          const allDebounced = transientD1Failures.every((f) => f.debounced);
+          let shouldAlert = true;
+          if (allDebounced) {
+            const streak = await recordTransientFailure("cron:d1-outage", { now });
+            if (!streak.shouldAlert) {
+              console.warn(
+                `cron: D1 outage hit ${transientD1Failures.length} jobs (${streak.count}/${TRANSIENT_ALERT_MIN_FAILURES}); holding alert until next consecutive failure`
+              );
+              shouldAlert = false;
+            }
+          }
+          if (shouldAlert) {
+            alertOwner(env, ctx, {
+              key: "cron:d1-outage",
+              subject: `D1 outage affected ${transientD1Failures.length} scheduled jobs`,
+              now,
+              windowMs: allDebounced ? DAILY_ALERT_WINDOW_MS : ALERT_WINDOW_MS,
+              details: {
+                jobs: transientD1Failures.map((f) => f.label).join(", "),
+                count: transientD1Failures.length,
+                error: transientD1Failures[0].errorText,
+                "what happens": "non-D1 jobs still ran; failing jobs retry next hour"
               }
             });
           }

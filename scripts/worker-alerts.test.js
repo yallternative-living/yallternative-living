@@ -1327,6 +1327,113 @@ async function testEnsureSchemaRetryAndLowStockRollback() {
   }
 }
 
+async function testMultiStepD1OutageCollapse() {
+  console.log("\n7e. multi-step transient D1 outages collapse into one alert");
+  const worker = (await import("../workers/checkout.js")).default;
+  const { resetSchemaMemo } = await import("../workers/state/migrations.js");
+  const { resetAlertMemo } = await import("../workers/routes/alerts.js");
+  const quietErr = console.error;
+  const quietWarn = console.warn;
+  console.error = () => {};
+  console.warn = () => {};
+  const originalCaches = global.caches;
+  global.caches = makeMockCaches();
+  try {
+    const t0 = Date.UTC(2026, 11, 23, 15, 7, 34);
+
+    // 1. Three maintenance sweeps fail transiently -> held on tick 1, 1 collapsed alert on tick 2.
+    const env = await makeEnv();
+    resetSchemaMemo();
+    resetAlertMemo();
+    const realDb = env.STATE_DB;
+    env.STATE_DB = {
+      prepare(sql) {
+        const stmt = realDb.prepare(sql);
+        if (/DELETE FROM (webhook_events|burned_tokens|analytics_sends)/.test(sql)) {
+          return {
+            bind() {
+              return {
+                async run() {
+                  throw new Error("D1_ERROR: internal error; reference = e_multi");
+                }
+              };
+            }
+          };
+        }
+        return stmt;
+      },
+      batch: realDb.batch ? (...args) => realDb.batch(...args) : undefined
+    };
+    await withMocks(async (calls) => {
+      const ctx1 = collectingCtx();
+      await worker.scheduled({ scheduledTime: t0 }, env, ctx1);
+      await ctx1.settle();
+      eq(alertsOnly(calls).length, 0, "multi-sweep transient D1 blip holds on tick 1");
+
+      resetAlertMemo();
+      const ctx2 = collectingCtx();
+      await worker.scheduled({ scheduledTime: t0 + HOUR }, env, ctx2);
+      await ctx2.settle();
+      const alerts = alertsOnly(calls);
+      eq(alerts.length, 1, "two consecutive ticks send ONE collapsed outage alert, not 3");
+      assert(
+        alerts[0].message.subject.includes("D1 outage affected 3 scheduled jobs"),
+        "subject reports affected job count"
+      );
+      assert(
+        alerts[0].message.text.includes("owner-alert cron:d1-outage"),
+        "uses cron:d1-outage key"
+      );
+      assert(
+        alerts[0].message.text.includes("every 24 hours"),
+        "all-debounced outage uses 24h cap"
+      );
+    });
+
+    // 2. When a critical hourly job (email queue drain) also hits transient D1,
+    // alert immediately on tick 1 as a single collapsed alert (6h cap).
+    const env2 = await makeEnv();
+    resetSchemaMemo();
+    resetAlertMemo();
+    global.caches = makeMockCaches();
+    const realDb2 = env2.STATE_DB;
+    env2.STATE_DB = {
+      prepare(sql) {
+        const stmt = realDb2.prepare(sql);
+        if (/DELETE FROM webhook_events|FROM email_queue/.test(sql)) {
+          return {
+            bind() {
+              return {
+                async run() {
+                  throw new Error("D1_ERROR: internal error; reference = e_total");
+                },
+                async all() {
+                  throw new Error("D1_ERROR: internal error; reference = e_total");
+                }
+              };
+            }
+          };
+        }
+        return stmt;
+      },
+      batch: realDb2.batch ? (...args) => realDb2.batch(...args) : undefined
+    };
+    await withMocks(async (calls) => {
+      const ctx = collectingCtx();
+      await worker.scheduled({ scheduledTime: t0 }, env2, ctx);
+      await ctx.settle();
+      const alerts = alertsOnly(calls);
+      eq(alerts.length, 1, "critical + sweep outage alerts immediately as one collapsed email");
+      assert(alerts[0].message.text.includes("every six hours"), "critical outage uses 6h cap");
+      assert(alerts[0].message.text.includes("email queue drain"), "lists the critical hourly job");
+    });
+  } finally {
+    global.caches = originalCaches;
+    console.error = quietErr;
+    console.warn = quietWarn;
+  }
+}
+
 /* ==========================================================================
    Run
    ========================================================================== */
@@ -1345,6 +1452,7 @@ async function testEnsureSchemaRetryAndLowStockRollback() {
   await testClaimRetryAndCacheFallback();
   await testDailyCronTransientDebounce();
   await testEnsureSchemaRetryAndLowStockRollback();
+  await testMultiStepD1OutageCollapse();
   console.log(`\nworker-alerts.test.js: ${passed} passed, ${failed} failed`);
   process.exit(failed ? 1 : 0);
 })().catch((err) => {

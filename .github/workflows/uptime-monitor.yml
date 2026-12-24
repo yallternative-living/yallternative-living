@@ -1,0 +1,74 @@
+name: Uptime Monitor
+
+# Independent external check of the storefront (Netlify) and checkout Worker
+# (/api/health -> D1, Durable Objects, Turnstile). Runs outside Cloudflare and
+# Resend so a complete Worker or email outage still raises a GitHub failure.
+# Retries once after 10s so a single transient edge blip does not page.
+
+on:
+  schedule:
+    - cron: "*/30 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    name: Probe Storefront & Checkout Worker
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Check storefront and /api/health
+        run: |
+          set -euo pipefail
+          check_once() {
+            local home_code
+            home_code=$(curl -sS --max-time 15 -o /dev/null -w "%{http_code}" https://yallternativeliving.com/)
+            if [ "$home_code" != "200" ]; then
+              echo "::warning::Storefront returned HTTP $home_code"
+              return 1
+            fi
+
+            local body code
+            body=$(mktemp)
+            code=$(curl -sS --max-time 15 -o "$body" -w "%{http_code}" https://yallternativeliving.com/api/health)
+            if [ "$code" != "200" ]; then
+              echo "::warning::/api/health returned HTTP $code"
+              cat "$body" || true
+              rm -f "$body"
+              return 1
+            fi
+
+            if ! node -e '
+              const fs = require("fs");
+              const data = JSON.parse(fs.readFileSync(process.argv[1], "utf8"));
+              const checks = data && data.checks || {};
+              const problems = [];
+              if (data.ok !== true) problems.push("ok=" + JSON.stringify(data.ok));
+              if (checks.d1 !== "ok") problems.push("d1=" + JSON.stringify(checks.d1));
+              if (checks.durableObjects !== true) problems.push("durableObjects=" + JSON.stringify(checks.durableObjects));
+              if (checks.botCheck !== "on") problems.push("botCheck=" + JSON.stringify(checks.botCheck));
+              if (problems.length) {
+                console.error("Health check degraded:", problems.join(", "));
+                process.exit(1);
+              }
+              console.log("Healthy:", JSON.stringify(data));
+            ' "$body"; then
+              rm -f "$body"
+              return 1
+            fi
+            rm -f "$body"
+            return 0
+          }
+
+          if check_once; then
+            exit 0
+          fi
+          echo "First probe failed; retrying once in 10s..."
+          sleep 10
+          if check_once; then
+            exit 0
+          fi
+          echo "::error title=Production health check failed::Storefront or checkout Worker failed two consecutive probes."
+          exit 1
