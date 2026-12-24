@@ -1309,6 +1309,22 @@ assert(
   cmsPublishYml.includes("assets/data/social-feed.json"),
   ".github/workflows/cms-publish.yml must allow assets/data/social-feed.json"
 );
+const lpRate = byName(siteFields, "loyaltyPointsPerDollar");
+const lpSteps = (lpRate.default - lpRate.min) / lpRate.step;
+assert(
+  lpRate.default >= lpRate.min && Math.abs(lpSteps - Math.round(lpSteps)) < 1e-9,
+  "loyaltyPointsPerDollar default must land cleanly on an HTML5 min/step boundary"
+);
+assert(
+  byName(productsCollection.fields, "seoTitle").maxlength <= 60 &&
+    byName(journalCollection.fields, "seoTitle").maxlength <= 60,
+  "seoTitle maxlength must not exceed the 60-character PDP_TITLE_MAX ceiling"
+);
+const adminCssText = fs.readFileSync(path.join(ROOT, "admin/admin.css"), "utf8");
+assert(
+  adminCssText.includes("#publish-now-status:not([hidden])"),
+  "admin/admin.css must clear #publish-now-status when stacking validation/claims banners"
+);
 console.log("✓ Newly exposed CMS fields and auto-publish allow-list verified");
 
 console.log("==================================================");

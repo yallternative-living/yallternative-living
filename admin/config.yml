@@ -641,8 +641,8 @@ collections:
         label: "Google / tab title (optional)"
         widget: string
         required: false
-        maxlength: 70
-        hint: "Custom title for browser tabs and Google results (aim for under 60 characters). Leave blank to use the product name."
+        maxlength: 60
+        hint: "Custom title for browser tabs and Google results (max 60 characters). Leave blank to use the product name."
       - name: description
         label: "Search & share blurb"
         widget: text
@@ -834,8 +834,8 @@ collections:
         label: "Google / tab title (optional)"
         widget: string
         required: false
-        maxlength: 70
-        hint: "Custom browser tab & Google title (aim for under 60 characters). Leave blank to use the post title."
+        maxlength: 60
+        hint: "Custom browser tab & Google title (max 60 characters). Leave blank to use the post title."
       - name: seoDescription
         label: "Search & share blurb (optional)"
         widget: text
@@ -1903,11 +1903,11 @@ singletons:
             label: "Rewards · Points earned per $1 spent"
             widget: number
             value_type: float
-            min: 0.1
+            min: 0.5
             step: 0.5
             required: false
             default: 1
-            hint: "e.g. 1 = 1 point per dollar spent."
+            hint: "e.g. 0.5, 1, 1.5, or 2 points per dollar spent."
             condition:
               field: enableLoyaltyPoints
               eq: true
@@ -1994,7 +1994,7 @@ singletons:
             widget: object
             collapsed: true
             required: false
-            summary: "{{fields.cutoffHour}}:{{fields.cutoffMinute}} ET (24-hour)"
+            summary: "Hour {{fields.cutoffHour}}, min {{fields.cutoffMinute}} (ET)"
             hint: "Daily same-day shipping cutoff in Eastern Time, used by the 'order by' countdown above."
             fields:
               - name: cutoffHour

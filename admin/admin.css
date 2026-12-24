@@ -325,6 +325,11 @@ body:has(#publish-now-control:not([hidden])) .cms-banner-stack {
   bottom: 68px;
 }
 
+body:has(#publish-now-control:not([hidden])):has(#publish-now-status:not([hidden]))
+  .cms-banner-stack {
+  bottom: 150px;
+}
+
 .cms-validation-banner {
   pointer-events: auto;
   width: 100%;
