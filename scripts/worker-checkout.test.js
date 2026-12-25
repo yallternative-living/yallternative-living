@@ -701,8 +701,8 @@ async function runWorkerCheckoutTests() {
     eq(after.pendingCents, 500, "...and is held pending payment, not spent");
   }
 
-  // Test 7: a card worth more than the order is capped at line-item subtotal,
-  // excluding shipping, and only that much is held -- the rest stays spendable.
+  // Test 7: a card worth more than the order covers goods AND shipping, and
+  // only that combined amount is held -- the rest stays spendable.
   {
     // Lavender Soak $18.00 + $10.00 shipping = 2800 cents. Gift card has 5000 cents.
     const result = await executeCheckout(
@@ -716,13 +716,18 @@ async function runWorkerCheckoutTests() {
     eq(
       result.couponParams.get("amount_off"),
       "1800",
-      "Discount is capped at the line-item subtotal, excluding shipping"
+      "Coupon amount_off covers the line-item subtotal"
     );
-    eq(result.appliedDiscount, 1800, "Applied discount matches line-item subtotal");
+    eq(
+      result.sessionParams.get("shipping_options[0][shipping_rate_data][fixed_amount][amount]"),
+      "0",
+      "Shipping rate is reduced to $0 by the gift card shipping share"
+    );
+    eq(result.appliedDiscount, 1800, "Applied coupon discount matches line-item subtotal");
     eq(
       result.sessionParams.get("metadata[gift_card_amount_applied_cents]"),
-      "1800",
-      "Session metadata reflects the subtotal discount"
+      "2800",
+      "Session metadata reflects the combined goods + shipping gift card total"
     );
     eq(
       result.sessionParams.get("metadata[gift_card_original_balance_cents]"),
@@ -732,8 +737,8 @@ async function runWorkerCheckoutTests() {
 
     const { giftCardLedger } = await import("../workers/state/gift-card-ledger.js");
     const after = await giftCardLedger(result.env, "YALL-BIGB-IGBI-GBIG").getBalance();
-    eq(after.balanceCents, 3200, "The unspent remainder is still spendable");
-    eq(after.pendingCents, 1800, "Only the applied subtotal amount is held");
+    eq(after.balanceCents, 2200, "The unspent remainder is still spendable");
+    eq(after.pendingCents, 2800, "The combined goods + shipping amount is held");
   }
 
   // Test 7a: when free shipping applies, the hold is also Math.min(totalCents, availableCents).
@@ -2418,8 +2423,8 @@ async function runWorkerCheckoutTests() {
     );
     eq(
       Object.keys(gone.data).sort(),
-      ["error", "unavailable"],
-      "the refusal body is exactly error + unavailable, nothing else leaks"
+      ["error", "errorCode", "errorParams", "unavailable"],
+      "the refusal body is exactly error + errorCode + errorParams + unavailable, nothing else leaks"
     );
   }
 
@@ -3216,6 +3221,306 @@ async function runWorkerCheckoutTests() {
         reserveDies.expiredSessions.every((u) => u.includes("cs_test_mock_session/expire")),
       true,
       "...and the session Stripe already made is expired so it cannot be paid"
+    );
+  }
+
+  // =========================================================================
+  // Stacking: promo code + multiple gift cards + shipping coverage
+  // =========================================================================
+
+  // AC1: Promo (10% off) + gift card + shipping -> $0 due, single ephemeral coupon,
+  // shipping_options[0] = 0 with gift-card label, after_expiration.recovery disabled.
+  {
+    // 1x Lavender Soak ($18.00) + $10.00 shipping.
+    // YALL10 (10%) -> $1.80 promo on goods; remaining goods = $16.20; shipping = $10.00.
+    // Gift card ($50.00) covers $16.20 goods + $10.00 shipping = $26.20 total -> $0 due.
+    const result = await executeCheckout(
+      {
+        items: [{ id: "lavender-soak", qty: 1 }],
+        discount_code: "YALL10",
+        gift_card_codes: ["YALL-STCK-0001-AAAA"]
+      },
+      {
+        promoCodes: { YALL10: mockPromo("YALL10", { percent: 10 }) },
+        cards: { "YALL-STCK-0001-AAAA": 5000 }
+      }
+    );
+    eq(result.status, 200, "AC1: promo + gift card + shipping succeeds");
+    eq(
+      result.sessionParams.get("discounts[0][coupon]"),
+      "ephemeral_coupon_123",
+      "AC1: attaches one combined ephemeral coupon"
+    );
+    eq(
+      result.sessionParams.get("discounts[0][promotion_code]"),
+      null,
+      "AC1: does not attach promotion_code alongside ephemeral coupon"
+    );
+    eq(
+      result.couponParams.get("amount_off"),
+      "1800",
+      "AC1: coupon covers promo ($1.80) + gift card goods ($16.20) = $18.00"
+    );
+    assert(
+      (result.couponParams.get("name") || "").length <= 40,
+      "AC1: combined coupon name respects Stripe 40-char limit"
+    );
+    eq(
+      result.sessionParams.get("shipping_options[0][shipping_rate_data][fixed_amount][amount]"),
+      "0",
+      "AC1: shipping reduced to $0 by gift card shipping share"
+    );
+    assert(
+      (result.sessionParams.get("shipping_options[0][shipping_rate_data][display_name]") || "")
+        .toLowerCase()
+        .includes("gift card"),
+      "AC1: shipping label reflects gift card coverage"
+    );
+    eq(
+      result.sessionParams.get("after_expiration[recovery][enabled]"),
+      null,
+      "AC1: after_expiration.recovery stays disabled when gift card is applied"
+    );
+    const { giftCardLedger } = await import("../workers/state/gift-card-ledger.js");
+    const bal = await giftCardLedger(result.env, "YALL-STCK-0001-AAAA").getBalance();
+    eq(bal.pendingCents, 2620, "AC1: ledger holds exact $16.20 goods + $10.00 shipping = 2620c");
+    eq(bal.balanceCents, 2380, "AC1: remaining balance on card is $23.80");
+  }
+
+  // AC2: Two gift cards ($15 + $25) on $36 goods + $10 shipping -> $6 due.
+  // Card 1 ($15) -> $15 goods, $0 shipping.
+  // Card 2 ($25) -> $21 goods, $4 shipping -> shipping reduced from $10 to $6.
+  {
+    const result = await executeCheckout(
+      {
+        items: [{ id: "lavender-soak", qty: 2 }], // $36.00 goods, under $40 threshold -> $10 shipping
+        gift_card_codes: ["YALL-CARD-0001-AAAA", "YALL-CARD-0002-BBBB"]
+      },
+      {
+        cards: {
+          "YALL-CARD-0001-AAAA": 1500,
+          "YALL-CARD-0002-BBBB": 2500
+        }
+      }
+    );
+    eq(result.status, 200, "AC2: two gift cards succeed");
+    eq(result.couponParams.get("amount_off"), "3600", "AC2: coupon covers full $36 goods");
+    eq(
+      result.sessionParams.get("shipping_options[0][shipping_rate_data][fixed_amount][amount]"),
+      "600",
+      "AC2: $4 shipping covered by card 2 leaves $6 shipping due"
+    );
+    const redemptions = JSON.parse(
+      result.sessionParams.get("metadata[gift_card_redemptions]") || "[]"
+    );
+    eq(redemptions.length, 2, "AC2: compact metadata lists both cards");
+    eq(redemptions[0], { c: "YALL-CARD-0001-AAAA", a: 1500, g: 1500, s: 0 }, "AC2: card 1 split");
+    eq(redemptions[1], { c: "YALL-CARD-0002-BBBB", a: 2500, g: 2100, s: 400 }, "AC2: card 2 split");
+    const { giftCardLedger } = await import("../workers/state/gift-card-ledger.js");
+    eq(
+      (await giftCardLedger(result.env, "YALL-CARD-0001-AAAA").getBalance()).pendingCents,
+      1500,
+      "AC2: card 1 holds 1500c"
+    );
+    eq(
+      (await giftCardLedger(result.env, "YALL-CARD-0002-BBBB").getBalance()).pendingCents,
+      2500,
+      "AC2: card 2 holds 2500c"
+    );
+  }
+
+  // >5 gift cards rejected with 400
+  {
+    const result = await executeCheckout(
+      {
+        items: [{ id: "lavender-soak", qty: 1 }],
+        gift_card_codes: [
+          "YALL-1111-1111-1111",
+          "YALL-2222-2222-2222",
+          "YALL-3333-3333-3333",
+          "YALL-4444-4444-4444",
+          "YALL-5555-5555-5555",
+          "YALL-6666-6666-6666"
+        ]
+      },
+      {}
+    );
+    eq(result.status, 400, "More than 5 gift cards are refused with 400");
+  }
+
+  // STRIPE_MIN_CHARGE_CENTS (50c) floor across combined post-promo goods + shipping:
+  // $18 goods + $10 shipping = $28 total. Gift card has $27.75 (2775c) -> would leave 25c (<50c).
+  // Trimmed by 25c to 2750c so remaining charge is 50c!
+  {
+    const result = await executeCheckout(
+      {
+        items: [{ id: "lavender-soak", qty: 1 }],
+        gift_card_codes: ["YALL-MINC-0001-AAAA"]
+      },
+      { cards: { "YALL-MINC-0001-AAAA": 2775 } }
+    );
+    eq(result.status, 200, "50c floor: checkout succeeds with trimmed gift card allocation");
+    eq(result.couponParams.get("amount_off"), "1800", "50c floor: goods fully covered ($18)");
+    eq(
+      result.sessionParams.get("shipping_options[0][shipping_rate_data][fixed_amount][amount]"),
+      "50",
+      "50c floor: shipping remainder is exactly 50c (not 25c)"
+    );
+    const { giftCardLedger } = await import("../workers/state/gift-card-ledger.js");
+    const bal = await giftCardLedger(result.env, "YALL-MINC-0001-AAAA").getBalance();
+    eq(bal.pendingCents, 2750, "50c floor: card holds 2750c leaving 25c spendable");
+    eq(bal.balanceCents, 25, "50c floor: unspent 25c stays on card");
+  }
+
+  // AC3: Multi-card reservation failure on 2nd card unwinds 1st card hold, D1 promo hold,
+  // coupon, and session, returning HTTP 409 naming the changed card.
+  {
+    const { DatabaseSync } = require("node:sqlite");
+    const { makeD1 } = require("./lib/d1-emulator.js");
+    const { applyMigrations, resetSchemaMemo } = await import("../workers/state/migrations.js");
+    resetSchemaMemo();
+    const db = makeD1(new DatabaseSync(":memory:"));
+    await applyMigrations(db);
+
+    const result = await executeCheckout(
+      {
+        items: [{ id: "lavender-soak", qty: 2 }], // $36 goods + $10 shipping = $46
+        discount_code: "ONEUSE10",
+        gift_card_codes: ["YALL-ZZZZ-0002-RACE", "YALL-AAAA-0001-GOOD"]
+      },
+      {
+        env: { STATE_DB: db },
+        promoCodes: { ONEUSE10: mockPromo("ONEUSE10", { percent: 10, maxRedemptions: 1 }) },
+        cards: {
+          "YALL-AAAA-0001-GOOD": 1500,
+          "YALL-ZZZZ-0002-RACE": 2000
+        },
+        beforeReserve: async (e) => {
+          // Drain the second card (sorted alphabetically: AAAA reserves first, ZZZZ fails!)
+          const { giftCardLedger } = await import("../workers/state/gift-card-ledger.js");
+          await giftCardLedger(e, "YALL-ZZZZ-0002-RACE").reserve({
+            cents: 1500,
+            sessionId: "cs_other_buyer"
+          });
+        }
+      }
+    );
+    eq(result.status, 409, "AC3: 2nd card race returns HTTP 409");
+    eq(
+      result.data.giftCardCode,
+      "YALL-ZZZZ-0002-RACE",
+      "AC3: 409 response names the specific card whose balance changed"
+    );
+    const { giftCardLedger } = await import("../workers/state/gift-card-ledger.js");
+    const card1 = await giftCardLedger(result.env, "YALL-AAAA-0001-GOOD").getBalance();
+    eq(card1.pendingCents, 0, "AC3: 1st card hold was released on unwind");
+    eq(card1.balanceCents, 1500, "AC3: 1st card full balance restored");
+    assert(
+      result.deletedCoupons.some((u) => u.includes("ephemeral_coupon_123")),
+      "AC3: ephemeral coupon deleted on unwind"
+    );
+    assert(
+      result.expiredSessions.some((u) => u.includes("cs_test_mock_session/expire")),
+      "AC3: Stripe session expired on unwind"
+    );
+    const { countPromoRedemptions } = await import("../workers/state/promo-redemptions.js");
+    const counts = await countPromoRedemptions(db, "promo_ONEUSE10");
+    eq(counts.promoCount, 0, "AC3: D1 promo redemption hold was released on unwind");
+  }
+
+  // AC5: Single-use promo stacked with gift card cannot be reused on a 2nd order (D1 cap).
+  {
+    const { DatabaseSync } = require("node:sqlite");
+    const { makeD1 } = require("./lib/d1-emulator.js");
+    const { applyMigrations, resetSchemaMemo } = await import("../workers/state/migrations.js");
+    resetSchemaMemo();
+    const db = makeD1(new DatabaseSync(":memory:"));
+    await applyMigrations(db);
+
+    const singleUse = { WELCOME1: mockPromo("WELCOME1", { percent: 10, maxRedemptions: 1 }) };
+    const first = await executeCheckout(
+      {
+        items: [{ id: "lavender-soak", qty: 1 }],
+        discount_code: "WELCOME1",
+        gift_card_codes: ["YALL-CAP1-0001-AAAA"]
+      },
+      {
+        env: { STATE_DB: db },
+        promoCodes: singleUse,
+        cards: { "YALL-CAP1-0001-AAAA": 500, "YALL-CAP2-0002-BBBB": 500 }
+      }
+    );
+    eq(first.status, 200, "AC5: first order with single-use promo + gift card succeeds");
+    const { countPromoRedemptions } = await import("../workers/state/promo-redemptions.js");
+    eq(
+      (await countPromoRedemptions(db, "promo_WELCOME1")).promoCount,
+      1,
+      "AC5: D1 records the pending promo redemption"
+    );
+
+    // Second order reusing the same STATE_DB must be rejected as exhausted even though
+    // Stripe's mock promotion_code.times_redeemed is still 0.
+    const second = await executeCheckout(
+      {
+        items: [{ id: "lavender-soak", qty: 1 }],
+        discount_code: "WELCOME1",
+        gift_card_codes: ["YALL-CAP2-0002-BBBB"]
+      },
+      {
+        env: first.env,
+        promoCodes: singleUse
+      }
+    );
+    eq(second.status, 400, "AC5: second order reusing single-use promo is refused with 400");
+    eq(
+      second.data.promo && second.data.promo.reason,
+      "expired",
+      "AC5: refused with expired/exhausted reason from D1 promo_redemptions"
+    );
+  }
+
+  /* ==========================================================================
+     Structured errorCode + errorParams on shopper-visible refusals while
+     preserving the existing `error` field for backward compatibility.
+     ========================================================================== */
+  {
+    const empty = await executeCheckout({ items: [] });
+    eq(empty.status, 400, "empty cart returns 400");
+    eq(empty.data.errorCode, "cart_empty", "empty cart carries errorCode cart_empty");
+    assert(
+      typeof empty.data.error === "string" && empty.data.error.length > 0,
+      "empty cart preserves legacy error text"
+    );
+
+    const soldOut = await executeCheckout({ items: [{ id: "stock-zero-salve", qty: 1 }] });
+    eq(soldOut.status, 400, "sold-out item returns 400");
+    eq(soldOut.data.errorCode, "item_sold_out", "sold-out item carries errorCode item_sold_out");
+    eq(
+      soldOut.data.errorParams,
+      { item: "Stock Zero Salve" },
+      "sold-out item carries errorParams.item"
+    );
+    eq(soldOut.data.error, "Sold out: Stock Zero Salve", "sold-out item preserves legacy error");
+
+    const badBox = await executeCheckout({
+      items: [
+        {
+          id: "custom-box",
+          qty: 1,
+          boxProductIds: ["frankincense-salve"]
+        }
+      ]
+    });
+    eq(badBox.status, 400, "custom box with wrong count returns 400");
+    eq(
+      badBox.data.errorCode,
+      "custom_box_count",
+      "custom box wrong count carries errorCode custom_box_count"
+    );
+    eq(
+      badBox.data.errorParams,
+      { min: "3", max: "5" },
+      "custom box wrong count carries errorParams.min and errorParams.max"
     );
   }
 

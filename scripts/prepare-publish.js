@@ -156,7 +156,7 @@ function verifyPublishDir(outDir) {
     if (size < 0) problems.push("missing from the publish directory: " + rel);
     else if (size === 0) problems.push("empty in the publish directory: " + rel);
   }
-  let entries = [];
+  let entries;
   try {
     entries = fs.readdirSync(outDir);
   } catch (e) {

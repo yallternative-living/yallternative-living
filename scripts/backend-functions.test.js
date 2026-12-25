@@ -1478,8 +1478,8 @@ async function testCartAndWorkerGiftCardRedemption() {
   );
   eq(
     capturedSessionParams.get("metadata[gift_card_amount_applied_cents]"),
-    "1600",
-    "Worker attaches gift_card_amount_applied_cents (1600) to metadata"
+    "2600",
+    "Worker attaches gift_card_amount_applied_cents (2600: $16 goods + $10 shipping) to metadata"
   );
   eq(
     capturedSessionParams.get("metadata[gift_card_ephemeral_coupon_id]"),
@@ -1489,8 +1489,8 @@ async function testCartAndWorkerGiftCardRedemption() {
 
   // 3. The money is HELD, not merely discounted. This is the whole of C-2.
   const snapshot = await giftCardLedger(env, "YALL-GIFT-5000-0000").getBalance();
-  eq(snapshot.pendingCents, 1600, "the applied amount is held against the card");
-  eq(snapshot.balanceCents, 3400, "and is no longer spendable by a second checkout");
+  eq(snapshot.pendingCents, 2600, "the applied amount is held against the card");
+  eq(snapshot.balanceCents, 2400, "and is no longer spendable by a second checkout");
 
   global.fetch = globalFetch;
 }

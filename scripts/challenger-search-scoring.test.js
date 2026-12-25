@@ -173,7 +173,7 @@ const controlBytePayloads = [
 ];
 
 controlBytePayloads.forEach((payload, idx) => {
-  it(`Control Bytes Payload #${idx + 1}: "${escape(payload).slice(0, 30)}" handled safely`, () => {
+  it(`Control Bytes Payload #${idx + 1}: "${JSON.stringify(payload).slice(0, 30)}" handled safely`, () => {
     const tokens = mainJs.tokenizeQuery(payload);
     assert.ok(Array.isArray(tokens));
     const res = mainJs.searchGlobal(payload);
@@ -330,7 +330,11 @@ it("Pure whitespace queries return totalCount: 0", () => {
 
   whitespaceSamples.forEach((ws) => {
     const res = mainJs.searchGlobal(ws);
-    assert.strictEqual(res.totalCount, 0, `Whitespace '${escape(ws)}' should have totalCount 0`);
+    assert.strictEqual(
+      res.totalCount,
+      0,
+      `Whitespace '${JSON.stringify(ws)}' should have totalCount 0`
+    );
   });
 });
 
@@ -866,6 +870,7 @@ function loadShopGridSearchEngine() {
     "normalizeSearchDiacritics",
     "damerauLevenshtein",
     "SPANISH_SEARCH_ALIASES",
+    "replaceSpanishSearchPhrases",
     snippet +
       "\nreturn { expandQuery: expandQuery, matchesQuery: matchesQuery, SYNONYM_GROUPS: SYNONYM_GROUPS, CATEGORY_TERMS: CATEGORY_TERMS };"
   );
@@ -876,7 +881,8 @@ function loadShopGridSearchEngine() {
       mainJs.medicalQueryRoute,
       mainJs.normalizeSearchDiacritics,
       mainJs.damerauLevenshtein,
-      mainJs.SPANISH_SEARCH_ALIASES
+      mainJs.SPANISH_SEARCH_ALIASES,
+      mainJs.replaceSpanishSearchPhrases
     ),
     productData
   };

@@ -122,7 +122,7 @@ async function runChallenger2Tests() {
       "/terms.html",
       "/privacy.html",
       "/reviews.html",
-      "/order-status.html",
+      "/orders.html",
       "/thank-you.html",
       "/welcome.html",
       "/products/miracle-balm.html",

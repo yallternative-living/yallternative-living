@@ -40,6 +40,7 @@
   <!-- Gloock + DM Sans are self-hosted from /assets/fonts/ via the @font-face rules at the end of styles.css; no font <link> or preload here (see index.html). -->
   <link rel="stylesheet" href="/assets/css/styles.css?v=2.0">
   <link rel="stylesheet" href="/assets/css/cart.css">
+  <link rel="stylesheet" href="/assets/css/pdp.css">
   <script>
   // No-flash theme init: runs before paint, before main.js.
   (function(){
@@ -164,7 +165,7 @@
     <nav class="breadcrumb-nav" aria-label="Breadcrumb">
       <p class="breadcrumb"><a href="../index.html">Home</a> / <a href="../shop.html">Shop</a> / <a href="../shop.html#gift-cards">Gift Cards</a> / <span aria-current="page">Digital Gift Card</span></p>
     </nav>
-    <article class="pdp-layout">
+    <article class="pdp-layout pdp-layout-gc">
       <div class="pdp-gallery" data-product-id="yallternative-gift-card" data-images="/assets/img/gift-card.png">
         <button type="button" class="pdp-gallery-main" id="pdpGalleryOpen" aria-label="Enlarge photo of Digital Gift Card" data-i18n-tpl-aria-label="tpl.enlargePhoto" data-i18n-vars="{&quot;product&quot;:&quot;Digital Gift Card&quot;}">
           <picture><source type="image/avif" srcset="/assets/img/gift-card-480.avif 480w, /assets/img/gift-card-800.avif 800w, /assets/img/gift-card.avif 1024w" sizes="(max-width: 820px) 100vw, 50vw"><source type="image/webp" srcset="/assets/img/gift-card-480.webp 480w, /assets/img/gift-card-800.webp 800w, /assets/img/gift-card.webp 1024w" sizes="(max-width: 820px) 100vw, 50vw"><img src="/assets/img/gift-card.png" alt="Digital Gift Card" width="800" height="800" loading="eager" decoding="async" fetchpriority="high" class="pdp-main-image pdp-hero-vt" id="pdpMainImage"></picture>
@@ -175,11 +176,70 @@
         <h1 class="pdp-title">Digital Gift Card</h1>
         <div class="pdp-price-row">
           <span class="price pdp-price">
-            $<span class="pdp-price-value">10 &ndash; $500</span>
+            <span id="giftCardAmountDisplay" aria-live="polite">$<span class="pdp-price-value">25</span></span>
           </span>
         </div>
-        <div class="pdp-actions">
-          <a href="../shop.html#gift-cards" class="btn btn-primary btn-lg pdp-cta-btn">Choose an amount &amp; add to cart</a>
+        <div class="gift-card-controls pdp-gc" id="giftCardConfigurator">
+          <div class="gift-amount-section">
+            <span class="gift-section-label" id="giftAmountLabel">Select Card Amount</span>
+            <div class="preset-grid" role="group" aria-labelledby="giftAmountLabel">
+              <button type="button" class="preset-btn active" aria-pressed="true" aria-label="Select $25 gift card amount" data-amount="25">$25</button>
+              <button type="button" class="preset-btn" aria-pressed="false" aria-label="Select $50 gift card amount" data-amount="50">$50</button>
+              <button type="button" class="preset-btn" aria-pressed="false" aria-label="Select $100 gift card amount" data-amount="100">$100</button>
+              <button type="button" class="preset-btn" aria-pressed="false" aria-label="Select $200 gift card amount" data-amount="200">$200</button>
+              <button type="button" class="preset-btn" aria-pressed="false" aria-label="Enter custom gift card amount" id="customPresetBtn">Custom</button>
+            </div>
+            <div class="custom-input-wrap" id="customAmountGroup" style="display: none;">
+              <label for="customGiftAmount">Custom Amount ($10 - $500)</label>
+              <div class="custom-amount-row">
+                <div class="custom-amount-input-wrap">
+                  <span class="currency-prefix">$</span>
+                  <input type="number" id="customGiftAmount" name="customGiftAmount" aria-label="Custom Gift Card Amount" min="10" max="500" value="25" step="1" aria-describedby="customGiftAmountNote">
+                </div>
+                <p class="muted" id="customGiftAmountNote">Any whole-dollar amount from $10 to $500.</p>
+              </div>
+            </div>
+          </div>
+          <div class="gift-fields-grid">
+            <div class="field">
+              <label for="giftRecipientEmail">Recipient Email <span class="required-star" aria-hidden="true">*</span></label>
+              <input type="email" id="giftRecipientEmail" name="recipient_email" aria-label="Recipient Email" placeholder="friend@example.com" required autocomplete="off" aria-describedby="giftRecipientEmailError">
+              <p class="field-error pdp-gift-field-error" id="giftRecipientEmailError" role="alert" hidden></p>
+            </div>
+            <div class="field">
+              <label for="giftSenderName">Your Name <span class="required-star" aria-hidden="true">*</span></label>
+              <input type="text" id="giftSenderName" name="sender_name" aria-label="Your Name" placeholder="Your Name" required autocomplete="name">
+            </div>
+          </div>
+          <div class="field">
+            <label for="giftMessage">Personal Message <span class="optional-tag">(Optional)</span></label>
+            <textarea id="giftMessage" name="gift_message" rows="2" placeholder="Write a warm note for the recipient..."></textarea>
+          </div>
+        </div>
+        <div class="pdp-actions gift-card-actions">
+          <button type="button" class="btn btn-primary btn-lg pdp-cta-btn yl-add-item"
+            id="addGiftCardBtn"
+            data-item-id="yallternative-gift-card"
+            data-item-name="Digital Gift Card"
+            data-item-price="10.00"
+            data-item-image="/assets/img/gift-card.png"
+            data-item-description="Digital Gift Card"
+            data-item-max-quantity="1"
+            data-item-custom1-name="Amount"
+            data-item-custom1-options="Preset $10[+0.00]|Preset $25[+15.00]|Preset $50[+40.00]|Preset $100[+90.00]|Preset $200[+190.00]|Preset $500[+490.00]"
+            data-item-custom1-value="Preset $25"
+            data-item-custom2-name="Recipient Email"
+            data-item-custom2-required="true"
+            data-item-custom2-value=""
+            data-item-custom3-name="Sender Name"
+            data-item-custom3-required="true"
+            data-item-custom3-value=""
+            data-item-custom4-name="Message"
+            data-item-custom4-required="false"
+            data-item-custom4-value="">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" class="pdp-gift-btn-icon"><rect x="3" y="8" width="18" height="13" rx="2"/><path d="M12 8v13"/><path d="M19 12v7a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2v-7"/><path d="M7.5 8a2.5 2.5 0 0 1 0-5A4.8 8 0 0 1 12 8a4.8 8 0 0 1 4.5-5 2.5 2.5 0 0 1 0 5"/></svg>
+            <span id="addGiftCardBtnText">Add $25 Gift Card to Cart</span>
+          </button>
         </div>
         <p class="pdp-express muted">Delivered by email within minutes of checkout. Never expires.</p>
         <div class="pdp-dispatch" id="pdpDispatch"></div>
@@ -191,6 +251,16 @@
         </ul>
         <p class="pdp-etsy-proof"><span class="stars" aria-hidden="true">★★★★★</span> <strong data-i18n-tpl="tpl.avgOutOf5" data-i18n-vars="{&quot;avg&quot;:&quot;4.9&quot;}">4.9 out of 5</strong> &middot; <a href="https://www.etsy.com/shop/YallternativeLivinCO" target="_blank" rel="noopener noreferrer">our Etsy shop<span class="sr-only"> (opens in new tab)</span></a></p>
       </div>
+      <section class="pdp-gc-bal gift-card-controls" id="giftCardBalancePanel" aria-labelledby="pdpBalanceHeading">
+        <h2 id="pdpBalanceHeading">Check Gift Card Balance</h2>
+        <p class="muted">Enter your code to view remaining balance.</p>
+        <form class="field" id="giftCardBalanceForm">
+          <label for="giftCardBalanceInput" class="sr-only">Gift card code</label>
+          <input type="text" id="giftCardBalanceInput" name="gift_card_code" placeholder="YALL-XXXX-XXXX-XXXX" required autocomplete="off">
+          <button type="submit" id="checkBalanceSubmitBtn" class="btn btn-outline">Check Balance</button>
+        </form>
+        <div id="giftCardBalanceResult" aria-live="polite" hidden></div>
+      </section>
     </article>
     <section class="pdp-info" aria-label="Product details">
       <div class="pdp-info-main">
@@ -307,7 +377,7 @@
           <p class="pdp-sticky-title">Digital Gift Card</p>
           <p class="pdp-sticky-price">$10 &ndash; $500</p>
         </div>
-        <a href="../shop.html#gift-cards" class="btn btn-outline btn-sm pdp-sticky-add-btn">Configure Card</a>
+        <a href="#giftCardConfigurator" class="btn btn-primary btn-sm pdp-sticky-add-btn">Configure Card</a>
       </div>
     </div>
   </main>
@@ -362,6 +432,7 @@
     <form id="restockAlertForm" class="restock-alert-form" novalidate>
       <input type="hidden" id="restockProductId" name="product_id" value="">
       <input type="hidden" id="restockProductNameInput" name="product_name" value="">
+      <input type="hidden" id="restockVariantInput" name="variant" value="">
       <div class="field">
         <label for="restock-email-input">Email address <span class="req">*</span></label>
         <input type="email" id="restock-email-input" name="email" placeholder="you@example.com" autocomplete="email" required>
@@ -402,7 +473,6 @@
           <li><a href="/faq.html">FAQ</a></li>
           <li><a href="/reviews.html">Customer Reviews</a></li>
           <li><a href="/orders.html" class="orders-history-link">Your Orders</a></li>
-          <li><a href="/order-status.html">Order Status</a></li>
           <li><a href="/contact.html">Contact</a></li>
         </ul>
       </div>
@@ -491,9 +561,12 @@
   <script src="/assets/js/events-data.js?v=2.0" defer></script>
   <script src="/assets/js/image-manifest.js?v=2.0" defer></script>
   <script src="/assets/js/site-reviews-data.js?v=2.0" defer></script>
+  <script src="/assets/js/storefront-utils.js?v=2.0" defer></script>
   <script src="/assets/js/dispatch.js?v=2.0" defer></script>
   <script src="/assets/js/main.js?v=2.0" defer></script>
   <script src="/assets/js/cart.js" defer></script>
+  <script src="/assets/js/buy-now.js" defer></script>
+  <script src="/assets/js/gift-card.js" defer></script>
   <script src="/assets/js/telemetry.js?v=2.0" defer></script>
 <!-- Live chat (Tawk.to) -- placeholder, inert until real IDs are set.
      Free live-chat widget: https://www.tawk.to -- see DEVELOPMENT.md section 19.

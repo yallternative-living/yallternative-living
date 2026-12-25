@@ -203,15 +203,20 @@ async function testConfirmations(browser, base) {
       `${label}: the workbench step is ${kind === "digital" ? "hidden" : "shown"}`,
       step2Hidden === (kind === "digital")
     );
-    const number = await text(page, "#thankYouOrderNumber");
     check(
-      `${label}: the order number is the reference's last eight characters`,
-      number.replace(/^#/, "").toUpperCase() === SESSION.slice(-8).toUpperCase(),
-      number
+      `${label}: the confirmation code is on the page`,
+      (await text(page, "#thankYouSessionCode")) === SESSION
+    );
+    const ordersHref = await page.$eval("#thankYouOrdersLink", (a) => a.getAttribute("href"));
+    check(
+      `${label}: Your Orders link carries the session_id`,
+      ordersHref === `orders.html?session_id=${encodeURIComponent(SESSION)}`,
+      ordersHref
     );
     check(
-      `${label}: the full reference is on the page for Order Status`,
-      (await text(page, "#thankYouSessionCode")) === SESSION
+      `${label}: duplicate order-status modal is removed`,
+      (await page.$("#order-status-modal")) === null &&
+        (await page.$("#openOrderStatusBtn")) === null
     );
     check(`${label}: the cart is emptied`, (await cartLines(page)) === 0);
     await page.close();
@@ -377,10 +382,8 @@ async function testSpanish(browser, base) {
     els.map((el) => el.textContent.trim())
   );
   check(
-    "the order number and full reference labels are translated",
-    labels.length === 2 &&
-      labels[0] === ES["thankYou.orderNumber"] &&
-      labels[1] === ES["thankYou.fullReference"],
+    "the confirmation code label is translated",
+    labels.length === 1 && labels[0] === ES["thankYou.confirmationCode"],
     JSON.stringify(labels)
   );
   await confirmed.page.close();

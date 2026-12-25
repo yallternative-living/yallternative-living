@@ -541,6 +541,13 @@ function createStaticServer(root, options) {
       res.end(NO_WORKER_HTML);
       return;
     }
+    if (pathname === "/order-status" || pathname === "/order-status.html") {
+      const qIdx = (req.url || "").indexOf("?");
+      const qs = qIdx !== -1 ? req.url.slice(qIdx) : "";
+      res.writeHead(301, Object.assign({ Location: "/orders.html" + qs }, CACHE_HEADERS));
+      res.end();
+      return;
+    }
     serveStatic(res, pathname);
   });
   server.on("listening", () => {

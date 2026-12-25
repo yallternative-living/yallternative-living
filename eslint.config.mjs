@@ -22,15 +22,11 @@ export default [
     },
     rules: {
       "no-unused-vars": ["warn", { caughtErrors: "none" }],
-      "no-inner-declarations": "off",
-      // New in ESLint 10 recommended; kept off to preserve the repo's
-      // established lint baseline without rewriting unrelated files.
-      "no-useless-assignment": "off",
-      "preserve-caught-error": "off"
+      "no-inner-declarations": "off"
     }
   },
   {
-    files: ["scripts/**/*.js", "netlify/functions/**/*.js"],
+    files: ["scripts/**/*.js"],
     languageOptions: {
       sourceType: "commonjs",
       globals: {

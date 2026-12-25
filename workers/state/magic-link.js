@@ -33,7 +33,18 @@
  * intended emergency behaviour.
  */
 
+import {
+  MIN_SECRET_LENGTH,
+  bytesToBase64Url,
+  bytesToHex,
+  hexToBytes,
+  hmacSha256,
+  isUsableSecret,
+  timingSafeEqualBytes
+} from "./crypto.js";
+
 const PREFIX = "v1";
+const MAGIC_LINK_SECRET_ERROR = `magic-link: secret must be a string of at least ${MIN_SECRET_LENGTH} characters.`;
 const DEFAULT_TTL_SECONDS = 15 * 60;
 /**
  * Default ceiling on a token's life. Deliberately short: an order-history or
@@ -54,12 +65,6 @@ const MAX_TOKEN_LENGTH = 1024;
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
 
-function bytesToBase64Url(bytes) {
-  let binary = "";
-  for (let i = 0; i < bytes.length; i++) binary += String.fromCharCode(bytes[i]);
-  return btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
-}
-
 function base64UrlToBytes(value) {
   const padded = value.replace(/-/g, "+").replace(/_/g, "/");
   const binary = atob(padded + "=".repeat((4 - (padded.length % 4)) % 4));
@@ -68,36 +73,10 @@ function base64UrlToBytes(value) {
   return out;
 }
 
-/** Compares two byte arrays in time that does not depend on where they differ. */
-function timingSafeEqual(a, b) {
-  if (a.length !== b.length) return false;
-  let diff = 0;
-  for (let i = 0; i < a.length; i++) diff |= a[i] ^ b[i];
-  return diff === 0;
-}
-
-async function hmacKey(secret) {
-  if (typeof secret !== "string" || secret.length < 16) {
-    throw new TypeError("magic-link: secret must be a string of at least 16 characters.");
-  }
-  return crypto.subtle.importKey(
-    "raw",
-    encoder.encode(secret),
-    { name: "HMAC", hash: "SHA-256" },
-    false,
-    ["sign"]
-  );
-}
-
-async function sign(secret, message) {
-  const key = await hmacKey(secret);
-  return new Uint8Array(await crypto.subtle.sign("HMAC", key, encoder.encode(message)));
-}
-
 function randomId() {
   const bytes = new Uint8Array(16);
   crypto.getRandomValues(bytes);
-  return Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
+  return bytesToHex(bytes);
 }
 
 /**
@@ -127,7 +106,7 @@ export async function signToken(secret, claims) {
   } else if (typeof params.email !== "string" || !params.email.includes("@")) {
     throw new TypeError("magic-link: email is required.");
   }
-  if (typeof params.purpose !== "string" || !/^[a-z0-9-]{3,32}$/.test(params.purpose)) {
+  if (typeof params.purpose !== "string" || !/^[a-z0-9_-]{3,32}$/.test(params.purpose)) {
     throw new TypeError("magic-link: purpose must be a short lowercase slug.");
   }
   const ceiling = Math.min(
@@ -145,7 +124,7 @@ export async function signToken(secret, claims) {
     jti: randomId()
   };
   const body = `${PREFIX}.${bytesToBase64Url(encoder.encode(JSON.stringify(payload)))}`;
-  const signature = await sign(secret, body);
+  const signature = await hmacSha256(secret, body, MAGIC_LINK_SECRET_ERROR);
   return {
     token: `${body}.${bytesToBase64Url(signature)}`,
     tokenId: payload.jti,
@@ -177,12 +156,12 @@ export async function verifyToken(secret, token, options = {}) {
   let expected;
   let provided;
   try {
-    expected = await sign(secret, `${parts[0]}.${parts[1]}`);
+    expected = await hmacSha256(secret, `${parts[0]}.${parts[1]}`, MAGIC_LINK_SECRET_ERROR);
     provided = base64UrlToBytes(parts[2]);
   } catch {
     return { valid: false, reason: "malformed" };
   }
-  if (!timingSafeEqual(expected, provided)) return { valid: false, reason: "bad_signature" };
+  if (!timingSafeEqualBytes(expected, provided)) return { valid: false, reason: "bad_signature" };
 
   let payload;
   try {
@@ -252,6 +231,7 @@ export async function openSubject(secret, sealed) {
   try {
     const key = await sealingKey(secret);
     const bytes = hexToBytes(sealed);
+    if (!bytes) return null;
     const plain = await crypto.subtle.decrypt(
       { name: "AES-GCM", iv: bytes.slice(0, 12) },
       key,
@@ -265,23 +245,13 @@ export async function openSubject(secret, sealed) {
 }
 
 async function sealingKey(secret) {
-  if (typeof secret !== "string" || secret.length < 16) {
-    throw new TypeError("magic-link: secret must be at least 16 characters.");
+  if (!isUsableSecret(secret)) {
+    throw new TypeError(`magic-link: secret must be at least ${MIN_SECRET_LENGTH} characters.`);
   }
   // A key of its own, derived from the signing secret: the same secret never
   // does two jobs directly, and rotating it rotates both.
   const raw = await crypto.subtle.digest("SHA-256", encoder.encode(`${secret}\u0000subject-seal`));
   return crypto.subtle.importKey("raw", raw, { name: "AES-GCM" }, false, ["encrypt", "decrypt"]);
-}
-
-function bytesToHex(bytes) {
-  return Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
-}
-
-function hexToBytes(hex) {
-  const out = new Uint8Array(hex.length / 2);
-  for (let i = 0; i < out.length; i++) out[i] = parseInt(hex.slice(i * 2, i * 2 + 2), 16);
-  return out;
 }
 
 /**

@@ -137,7 +137,7 @@ async function openPage(browser, base, urlPath, viewport, opts = {}) {
     const url = req.url();
     if (url === base + "/sw.js") return void req.abort("blockedbyclient").catch(() => {});
     if (url.startsWith(base + "/api/checkout") && req.method() === "POST") {
-      let body = null;
+      let body;
       try {
         body = JSON.parse(req.postData() || "null");
       } catch {

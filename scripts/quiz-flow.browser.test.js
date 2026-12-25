@@ -277,6 +277,11 @@ async function run() {
     /* ---- 1 + 2: touch on a phone ---- */
     console.log(`\n1. the way in, ${PHONE.width}x${PHONE.height}`);
     const page = await openShop(browser, base, PHONE);
+    await tap(page, "#shopFilterOpenBtn");
+    await page.waitForFunction(() => document.getElementById("shopFilterSheet").open, {
+      timeout: 4000
+    });
+    await sleep(200);
     const entry = await page.evaluate(() => {
       const link = document.getElementById("shop-quiz-entry-link");
       const grid = document.getElementById("shopGrid");
@@ -524,6 +529,11 @@ async function run() {
     console.log(`\n4. a result with a size to choose, ${PHONE.width}x${PHONE.height}`);
     if (withPills) {
       const answers = withPills.combo.split("/");
+      await tap(page, "#shopFilterOpenBtn");
+      await page.waitForFunction(() => document.getElementById("shopFilterSheet").open, {
+        timeout: 4000
+      });
+      await sleep(200);
       await tap(page, "#shop-quiz-entry-link");
       await page.waitForFunction(() => document.getElementById("apothecary-quiz-modal").open, {
         timeout: 4000
@@ -660,6 +670,11 @@ async function run() {
     console.log(`\n3. the questions by keyboard, ${DESKTOP.width}x${DESKTOP.height}`);
     {
       const kb = await openShop(browser, base, DESKTOP);
+      await kb.click("#shopFilterOpenBtn");
+      await kb.waitForFunction(() => document.getElementById("shopFilterSheet").open, {
+        timeout: 4000
+      });
+      await sleep(200);
       await kb.focus("#shop-quiz-entry-link");
       await kb.keyboard.press("Enter");
       await kb.waitForFunction(() => document.getElementById("apothecary-quiz-modal").open, {
@@ -756,6 +771,11 @@ async function run() {
     console.log(`\n9. a double tap answers one question, ${PHONE.width}x${PHONE.height}`);
     {
       const page = await openShop(browser, base, PHONE);
+      await tap(page, "#shopFilterOpenBtn");
+      await page.waitForFunction(() => document.getElementById("shopFilterSheet").open, {
+        timeout: 4000
+      });
+      await sleep(200);
       await tap(page, "#shop-quiz-entry-link");
       await page.waitForFunction(() => document.getElementById("apothecary-quiz-modal").open, {
         timeout: 4000

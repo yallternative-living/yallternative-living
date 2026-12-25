@@ -917,7 +917,7 @@ async function run() {
   );
 
   check(
-    "Bilingual Spanish search queries (dormir, pomada, bálsamo, baño, envío, incienso) resolve accurately",
+    "Bilingual Spanish search queries (dormir, pomada, bálsamo, baño, envío, incienso, sin aroma, vegano, devolución, llavero, dolor muscular) resolve accurately",
     () => {
       assert(
         mainJs.searchGlobal("dormir").products.some((p) => p.id === "sleep-salve"),
@@ -944,15 +944,141 @@ async function run() {
         "'incienso' finds frankincense-salve"
       );
       assert(mainJs.searchGlobal("envío").faq.length > 0, "accented 'envío' finds shipping FAQs");
-      // Medical term safety STILL holds for 'eczema' and 'mosquitos'
-      assert.deepStrictEqual(mainJs.searchGlobal("eczema").products, [], "'eczema' still blocked");
+
+      // Expanded single-word Spanish aliases
+      const veganoRes = mainJs.searchGlobal("vegano");
+      assert(
+        veganoRes.products.length > 0 &&
+          veganoRes.products.some((p) => Array.isArray(p.tags) && p.tags.includes("vegan")),
+        "'vegano' finds vegan products"
+      );
+      const veganaRes = mainJs.searchGlobal("vegana");
+      assert(
+        veganaRes.products.length > 0 &&
+          veganaRes.products.some((p) => Array.isArray(p.tags) && p.tags.includes("vegan")),
+        "'vegana' finds vegan products"
+      );
+      assert(
+        mainJs.searchGlobal("devolución").faq.length > 0,
+        "accented 'devolución' finds return FAQs"
+      );
+      assert(
+        mainJs.searchGlobal("llavero").products.some((p) => p.id === "protection-keychain"),
+        "'llavero' finds protection-keychain"
+      );
+      assert(
+        mainJs.searchGlobal("llaveros").products.some((p) => p.id === "protection-keychain"),
+        "'llaveros' finds protection-keychain"
+      );
+
+      // Multi-word Spanish phrases
+      const sinAromaRes = mainJs.searchGlobal("sin aroma");
+      const unscentedRes = mainJs.searchGlobal("unscented");
+      assert(
+        sinAromaRes.products.length > 0 && sinAromaRes.products[0].id === "miracle-balm",
+        "'sin aroma' ranks unscented miracle-balm first"
+      );
       assert.deepStrictEqual(
-        mainJs.searchGlobal("mosquitos").products,
+        sinAromaRes.products.map((p) => p.id),
+        unscentedRes.products.map((p) => p.id),
+        "'sin aroma' returns the exact same unscented product set as 'unscented'"
+      );
+      assert(
+        !sinAromaRes.products.some(
+          (p) => p.id === "cleansing-spray" || p.id === "porch-sweep-spray"
+        ),
+        "'sin aroma' does not let 'aroma' match scented aromatherapy sprays"
+      );
+      assert(
+        mainJs.expandTokensWithSynonyms(["sin", "aroma"]).indexOf("aroma") === -1,
+        "expandTokensWithSynonyms replaces 'sin aroma' without leaking 'aroma'"
+      );
+      assert(
+        mainJs.expandTokensWithSynonyms(["aroma"]).includes("aroma") &&
+          !mainJs.expandTokensWithSynonyms(["aroma"]).includes("unscented"),
+        "standalone 'aroma' stays intact and does not trigger 'sin aroma' phrase replacement"
+      );
+      assert(
+        mainJs.searchGlobal("dolor muscular").products.some((p) => p.id === "backroad-soak"),
+        "'dolor muscular' finds sore-muscle products"
+      );
+
+      // Unreachable mosquitos alias removed; medical term safety STILL holds for 'eczema' and 'mosquitos'
+      assert(
+        !Object.prototype.hasOwnProperty.call(mainJs.SPANISH_SEARCH_ALIASES, "mosquitos"),
+        "'mosquitos' removed from SPANISH_SEARCH_ALIASES"
+      );
+      assert.deepStrictEqual(mainJs.searchGlobal("eczema").products, [], "'eczema' still blocked");
+      const mosqRes = mainJs.searchGlobal("mosquitos");
+      assert.deepStrictEqual(
+        mosqRes.products,
         [],
         "'mosquitos' still blocked by medicalQueryRoute"
       );
+      assert(
+        mosqRes.medical && mosqRes.medical.concern === "outdoor-defense",
+        "'mosquitos' routes to outdoor-defense medical banner"
+      );
     }
   );
+
+  check(
+    "medicalNoteHtml emits data-i18n attributes while preserving verbatim English compliance copy",
+    () => {
+      const mosqRoute = mainJs.medicalQueryRoute("mosquitos");
+      assert(mosqRoute, "mosquitos triggers medicalQueryRoute");
+      const mosqHtml = mainJs.medicalNoteHtml(mosqRoute);
+      assert(
+        mosqHtml.includes('data-i18n="search.medicalNoteLede"'),
+        "medicalNoteHtml includes data-i18n for lede"
+      );
+      assert(
+        mosqHtml.includes('data-i18n="search.medicalInviteOutdoor"'),
+        "medicalNoteHtml includes data-i18n for outdoor-defense shelf invitation"
+      );
+      assert(
+        mosqHtml.includes('data-i18n="search.medicalStartHere"'),
+        "medicalNoteHtml includes data-i18n for start here link"
+      );
+      const plainText = mosqHtml.replace(/<[^>]+>/g, "");
+      assert.strictEqual(
+        plainText,
+        "We make comfort products, not medicines — nothing here is meant to diagnose, treat, cure or prevent anything. If you're looking for something kind to porch nights and trail days, start here.",
+        "English compliance text stays verbatim"
+      );
+
+      const eczemaRoute = mainJs.medicalQueryRoute("eczema");
+      assert(
+        mainJs.medicalNoteHtml(eczemaRoute).includes('data-i18n="search.medicalInviteDrySkin"'),
+        "dry-skin shelf emits search.medicalInviteDrySkin"
+      );
+      const insomniaRoute = mainJs.medicalQueryRoute("insomnia");
+      assert(
+        mainJs.medicalNoteHtml(insomniaRoute).includes('data-i18n="search.medicalInviteSleep"'),
+        "sleep shelf emits search.medicalInviteSleep"
+      );
+      const painRoute = mainJs.medicalQueryRoute("arthritis");
+      assert(
+        mainJs.medicalNoteHtml(painRoute).includes('data-i18n="search.medicalInviteSoreMuscles"'),
+        "sore-muscles shelf emits search.medicalInviteSoreMuscles"
+      );
+    }
+  );
+
+  check('Global Search renderResults emits data-i18n-tpl="tpl.priceFrom" via priceFromHTML', () => {
+    const mainSrc = fs.readFileSync(path.join(ROOT, "assets/js/main.js"), "utf8");
+    const renderIdx = mainSrc.indexOf("var searchFrom = pricePrefixFrom(prod);");
+    assert(renderIdx !== -1, "Global Search renderResults calls pricePrefixFrom(prod)");
+    const snippet = mainSrc.slice(renderIdx, renderIdx + 200);
+    assert(
+      snippet.includes("priceFromHTML(searchFrom)"),
+      "Global Search renderResults uses priceFromHTML(searchFrom)"
+    );
+    assert(
+      !snippet.includes('"From " + formatMoney(searchFrom)'),
+      "Global Search renderResults does not hardcode '\"From \" + formatMoney(searchFrom)'"
+    );
+  });
 
   check("Recent searches store max 5 non-medical positive queries and can be cleared", () => {
     mainJs.clearRecentSearches();
