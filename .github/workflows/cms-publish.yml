@@ -174,7 +174,7 @@ jobs:
           persist-credentials: false
 
       - name: Set Up Node.js
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "24"
           cache: "npm"
@@ -399,6 +399,7 @@ jobs:
               node scripts/stamp-workshop-ids.js --previous "$prev_events" &&
               node scripts/stamp-product-ids.js &&
               node scripts/build-site-data.js &&
+              node scripts/build-security-headers.js &&
               node scripts/qa-check.js) >"$qa_log" 2>&1; then
               # Keep the clean content-only merge commit; discard uncommitted
               # generated files (the final compile step builds once for the batch).
@@ -477,6 +478,9 @@ jobs:
 
           echo "Rebuilding site data and product pages..."
           node scripts/build-site-data.js
+          # A new journal post or product needs its redirect in netlify.toml;
+          # without this, qa-check refused every one of them (2026-12-11).
+          node scripts/build-security-headers.js
 
           if [ -n "$(git status --porcelain)" ]; then
             echo "Adding regenerated data files to commit..."
