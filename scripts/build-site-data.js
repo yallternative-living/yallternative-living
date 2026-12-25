@@ -9581,6 +9581,7 @@ function renderProductPdpHtml(
     "  <!-- Gloock + DM Sans are self-hosted from /assets/fonts/ via the @font-face rules at the end of styles.css; no font <link> or preload here (see index.html). -->\n" +
     '  <link rel="stylesheet" href="/assets/css/styles.css?v=2.0">\n' +
     '  <link rel="stylesheet" href="/assets/css/cart.css">\n' +
+    '  <link rel="stylesheet" href="/assets/css/pdp.css">\n' +
     "  <script>\n" +
     "  // No-flash theme init: runs before paint, before main.js.\n" +
     "  (function(){\n" +
@@ -9699,6 +9700,7 @@ function renderProductPdpHtml(
     '  <script src="/assets/js/dispatch.js?v=2.0" defer></script>\n' +
     '  <script src="/assets/js/main.js?v=2.0" defer></script>\n' +
     '  <script src="/assets/js/cart.js" defer></script>\n' +
+    '  <script src="/assets/js/buy-now.js" defer></script>\n' +
     (product.id === "yallternative-gift-card"
       ? '  <script src="/assets/js/gift-card.js" defer></script>\n'
       : "") +
@@ -10587,6 +10589,7 @@ function renderJournalPostHtml(post, journalData, domain, ctx) {
     "  <!-- Gloock + DM Sans are self-hosted from /assets/fonts/ via the @font-face rules at the end of styles.css; no font <link> or preload here (see index.html). -->\n" +
     '  <link rel="stylesheet" href="/assets/css/styles.css?v=2.0">\n' +
     '  <link rel="stylesheet" href="/assets/css/cart.css">\n' +
+    '  <link rel="stylesheet" href="/assets/css/journal.css">\n' +
     "  <script>\n" +
     "  // No-flash theme init: runs before paint, before main.js.\n" +
     "  (function(){\n" +

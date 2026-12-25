@@ -4512,8 +4512,8 @@ try {
     fail("admin/config.yml missing pairsWith or ritualTitle declarations");
   }
 
-  // Verify CSS styles exist
-  var ritualCss = fs.readFileSync(path.join(ROOT, "assets/css/styles.css"), "utf8");
+  // Verify CSS styles exist in pdp.css and PDPs link it
+  var ritualCss = fs.readFileSync(path.join(ROOT, "assets/css/pdp.css"), "utf8");
   if (
     ritualCss.indexOf(".pdp-ritual-section") !== -1 &&
     ritualCss.indexOf(".pdp-ritual-card") !== -1 &&
@@ -4521,9 +4521,22 @@ try {
     ritualCss.indexOf(".pdp-ritual-checkbox") !== -1 &&
     ritualCss.indexOf(".pdp-ritual-add-btn") !== -1
   ) {
-    ok("assets/css/styles.css contains required .pdp-ritual-* style rules");
+    ok("assets/css/pdp.css contains required .pdp-ritual-* style rules");
   } else {
-    fail("assets/css/styles.css missing .pdp-ritual-* style rules");
+    fail("assets/css/pdp.css missing .pdp-ritual-* style rules");
+  }
+  var pdpFilesRitual = fs.readdirSync(path.join(ROOT, "products")).filter(function (f) {
+    return f.endsWith(".html");
+  });
+  var unlinkedPdpRitual = pdpFilesRitual.filter(function (f) {
+    return (
+      fs.readFileSync(path.join(ROOT, "products", f), "utf8").indexOf("/assets/css/pdp.css") === -1
+    );
+  });
+  if (pdpFilesRitual.length > 0 && unlinkedPdpRitual.length === 0) {
+    ok("all " + pdpFilesRitual.length + " generated products/*.html link /assets/css/pdp.css");
+  } else {
+    fail("products/*.html missing /assets/css/pdp.css link", unlinkedPdpRitual.join(", "));
   }
 } catch (e) {
   fail("Complete the Ritual QA check failed", e.message);
@@ -4685,18 +4698,18 @@ try {
     }
   });
 
-  // Verify CSS in styles.css
-  var stylesCss = fs.readFileSync(path.join(ROOT, "assets/css/styles.css"), "utf8");
+  // Verify CSS in pdp.css
+  var pdpStickyCss = fs.readFileSync(path.join(ROOT, "assets/css/pdp.css"), "utf8");
   if (
-    stylesCss.indexOf(".pdp-sticky-bar") !== -1 &&
-    stylesCss.indexOf(".pdp-sticky-bar.is-visible") !== -1 &&
-    stylesCss.indexOf("@media (min-width: 768px)") !== -1 &&
-    stylesCss.indexOf(".pdp-sticky-thumb") !== -1 &&
-    stylesCss.indexOf(".pdp-sticky-add-btn") !== -1
+    pdpStickyCss.indexOf(".pdp-sticky-bar") !== -1 &&
+    pdpStickyCss.indexOf(".pdp-sticky-bar.is-visible") !== -1 &&
+    pdpStickyCss.indexOf("@media (min-width: 768px)") !== -1 &&
+    pdpStickyCss.indexOf(".pdp-sticky-thumb") !== -1 &&
+    pdpStickyCss.indexOf(".pdp-sticky-add-btn") !== -1
   ) {
-    ok("assets/css/styles.css contains required .pdp-sticky-bar style rules");
+    ok("assets/css/pdp.css contains required .pdp-sticky-bar style rules");
   } else {
-    fail("assets/css/styles.css missing .pdp-sticky-bar style rules");
+    fail("assets/css/pdp.css missing .pdp-sticky-bar style rules");
   }
 } catch (e) {
   fail("Mobile Sticky Add-to-Cart Bottom Bar QA check failed", e.message);

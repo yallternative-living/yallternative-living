@@ -24,7 +24,6 @@
   var DEFAULT_VOLUME_PRICING = utils.DEFAULT_VOLUME_PRICING;
   var getVolumePricingRules = utils.getVolumePricingRules;
   var normalizeGiftCardCode = utils.normalizeGiftCardCode;
-  var readJsonSafely = utils.readJsonSafely;
   var money = utils.money;
   var todayInEasternCart = utils.todayInEastern;
   var bundleMembersAvailable = utils.bundleMembersAvailable;
@@ -976,67 +975,43 @@
         new Error(tr("cart.giftCardEnterCode", null, "Please enter a gift card code."))
       );
     }
-    var req =
-      fetchJsonHelper && typeof fetchJsonHelper.fetchWithTimeoutJson === "function"
-        ? fetchJsonHelper.fetchWithTimeoutJson(GIFT_CARD_BALANCE_URL, {
-            method: "POST",
-            headers: { "Content-Type": "application/json", Accept: "application/json" },
-            body: JSON.stringify({ code: clean })
-          })
-        : fetch(GIFT_CARD_BALANCE_URL, {
-            method: "POST",
-            headers: { "Content-Type": "application/json", Accept: "application/json" },
-            body: JSON.stringify({ code: clean })
-          }).then(function (res) {
-            return readJsonSafely(res).then(function (data) {
-              return {
-                res: res,
-                ok: !!res.ok,
-                status: res.status,
-                data: data,
-                isJson: data !== null
-              };
-            });
-          });
-    return req.then(
-      function (result) {
-        var res = result.res;
-        var data = result.data;
-        if (!result.ok) {
-          /* 429 is the endpoint's rate limiter, not a verdict on the code.
-             Repeating "not found" here would send the shopper hunting for a
-             second card they do not have, and hammering a throttle that only
-             clears with silence. */
-          if (result.status === 429) {
-            throw new Error(tr("cart.giftCardThrottled", null, GIFT_CARD_THROTTLED));
+    return fetchJsonHelper
+      .fetchWithTimeoutJson(GIFT_CARD_BALANCE_URL, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Accept: "application/json" },
+        body: JSON.stringify({ code: clean })
+      })
+      .then(
+        function (result) {
+          var res = result.res;
+          var data = result.data;
+          if (!result.ok) {
+            if (result.status === 429) {
+              throw new Error(tr("cart.giftCardThrottled", null, GIFT_CARD_THROTTLED));
+            }
+            if (result.status >= 500 || !res) {
+              throw new Error(tr("cart.giftCardDown", null, GIFT_CARD_UNAVAILABLE));
+            }
+            throw new Error(
+              serverErrorCopy(
+                data && data.errorCode,
+                data && data.errorParams,
+                (data && data.error) ||
+                  tr("cart.giftCardNotFoundShort", null, "Gift card code not found or exhausted.")
+              )
+            );
           }
-          /* Only a 4xx is the service's verdict on the code. */
-          if (result.status >= 500 || !res) {
+          if (!result.isJson || !data || typeof data !== "object") {
             throw new Error(tr("cart.giftCardDown", null, GIFT_CARD_UNAVAILABLE));
           }
-          throw new Error(
-            serverErrorCopy(
-              data && data.errorCode,
-              data && data.errorParams,
-              (data && data.error) ||
-                tr("cart.giftCardNotFoundShort", null, "Gift card code not found or exhausted.")
-            )
-          );
-        }
-        /* A 2xx that is not the balance JSON is a proxy or error page
-           standing in for the service, not an answer about the card. */
-        if (!result.isJson || !data || typeof data !== "object") {
+          data.code = normalizeGiftCardCode(data.code) || clean;
+          return data;
+        },
+        function () {
+          /* fetch itself rejected: offline, DNS, a dropped connection, or timeout. */
           throw new Error(tr("cart.giftCardDown", null, GIFT_CARD_UNAVAILABLE));
         }
-        /* Display the canonical form even if the endpoint echoes a bare one. */
-        data.code = normalizeGiftCardCode(data.code) || clean;
-        return data;
-      },
-      function () {
-        /* fetch itself rejected: offline, DNS, a dropped connection, or timeout. */
-        throw new Error(tr("cart.giftCardDown", null, GIFT_CARD_UNAVAILABLE));
-      }
-    );
+      );
   }
 
   /* Alt-Points redemption is switched off end to end. The old redeem-points
@@ -1471,46 +1446,37 @@
   var PROMO_CHECK_TIMEOUT_MS = 15000;
   function checkPromoCode(code, items) {
     var clean = normalizePromoCode(code);
-    if (!clean) {
-      return Promise.resolve({ valid: false, reason: "malformed" });
-    }
-    var payload = { code: clean, items: toCheckoutPayload(items).items };
-    /* Without a deadline a hung Worker left Apply reading "Checking…" and
-       disabled for good. */
-    var controller = typeof AbortController === "function" ? new AbortController() : null;
-    var deadline = setTimeout(function () {
-      if (controller) controller.abort();
-    }, PROMO_CHECK_TIMEOUT_MS);
-    var request = {
-      method: "POST",
-      headers: { "Content-Type": "application/json", Accept: "application/json" },
-      body: JSON.stringify(payload)
-    };
-    if (controller) request.signal = controller.signal;
-    return fetch(PROMO_PREVIEW_URL, request).then(
-      function (res) {
-        clearTimeout(deadline);
-        return readJsonSafely(res).then(function (data) {
-          if (res && res.status === 429) {
+    if (!clean) return Promise.resolve({ valid: false, reason: "malformed" });
+    return fetchJsonHelper
+      .fetchWithTimeoutJson(
+        PROMO_PREVIEW_URL,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json", Accept: "application/json" },
+          body: JSON.stringify({ code: clean, items: toCheckoutPayload(items).items })
+        },
+        PROMO_CHECK_TIMEOUT_MS
+      )
+      .then(
+        function (r) {
+          if (r.status === 429) {
             var throttled = new Error(GIFT_CARD_THROTTLED);
             throttled.reason = "rate_limited";
             throw throttled;
           }
-          if (!res || !res.ok || !data || typeof data !== "object") {
+          if (!r.ok || !r.data || typeof r.data !== "object") {
             var down = new Error("Codes can't be checked right now.");
             down.reason = "unavailable";
             throw down;
           }
-          return data;
-        });
-      },
-      function (err) {
-        clearTimeout(deadline);
-        var gone = new Error("Codes can't be checked right now.");
-        gone.reason = err && err.name === "AbortError" ? "unavailable" : "network";
-        throw gone;
-      }
-    );
+          return r.data;
+        },
+        function (err) {
+          var gone = new Error("Codes can't be checked right now.");
+          gone.reason = err && err.name === "AbortError" ? "unavailable" : "network";
+          throw gone;
+        }
+      );
   }
 
   function getStripePublishableKey() {
@@ -4701,127 +4667,134 @@
     syncCheckoutButton();
   }
 
-  /* Stripe's embedded form (assets/js/embedded-checkout.js) is fetched only
-     when a publishable key is set; see that file. */
-  function loadEmbeddedCheckout() {
-    if (root.YL_EMBEDDED_CHECKOUT) return Promise.resolve(root.YL_EMBEDDED_CHECKOUT);
+  function loadModule(name, globalName) {
+    if (root[globalName]) return Promise.resolve(root[globalName]);
     if (typeof module !== "undefined" && module.exports && typeof require === "function") {
-      return Promise.resolve(require("./embedded-checkout.js"));
-    }
-    return new Promise(function (resolve, reject) {
-      var script = document.createElement("script");
-      script.src = "/assets/js/embedded-checkout.js";
-      script.onload = function () {
-        if (root.YL_EMBEDDED_CHECKOUT) resolve(root.YL_EMBEDDED_CHECKOUT);
-        else reject(new Error("Checkout unavailable"));
-      };
-      script.onerror = reject;
-      document.head.appendChild(script);
-    });
-  }
-
-  var lastExpressCtx = null;
-
-  function loadExpressCheckout() {
-    if (root.YL_EXPRESS_CHECKOUT) return Promise.resolve(root.YL_EXPRESS_CHECKOUT);
-    if (typeof module !== "undefined" && module.exports && typeof require === "function") {
-      return Promise.resolve(require("./express-checkout.js"));
+      return Promise.resolve(require("./" + name + ".js"));
     }
     return new Promise(function (resolve, reject) {
       var s = document.createElement("script");
-      s.src = "/assets/js/express-checkout.js";
+      s.src = "/assets/js/" + name + ".js";
       s.onload = function () {
-        if (root.YL_EXPRESS_CHECKOUT) resolve(root.YL_EXPRESS_CHECKOUT);
-        else reject(new Error("Express checkout unavailable"));
+        if (root[globalName]) resolve(root[globalName]);
+        else reject(new Error("Unavailable"));
       };
       s.onerror = reject;
       document.head.appendChild(s);
     });
   }
 
+  var lastExpressCtx = null;
+
+  function buildCartCheckoutBody(includePickup) {
+    var ships = state.items.some(function (it) {
+      return !shipsNothing(it);
+    });
+    var body = toCheckoutPayload(
+      state.items,
+      includePickup && state.isPickup && ships ? state.pickupMarket : null,
+      state.appliedGiftCards.length && !buyingGiftCard()
+        ? state.appliedGiftCards.map(function (c) {
+            return c.code;
+          })
+        : null,
+      state.isGiftOrder && ships,
+      state.giftMessage,
+      promoCodeToSend()
+    );
+    if (body.giftCardCode) {
+      var earlier = recentCheckoutSessions().map(function (e) {
+        return e.id;
+      });
+      if (earlier.length) body.priorSessions = earlier;
+    }
+    return body;
+  }
+
+  function buyNowCtx() {
+    return {
+      setInFlight: function (v) {
+        checkoutInFlight = !!v;
+      },
+      clearRedirectGuard: clearRedirectGuard,
+      markRedirecting: markRedirecting,
+      clearRestore: function (fn) {
+        if (activeBuyNowRestore === fn) activeBuyNowRestore = null;
+      },
+      startQtyFromAttr: startQtyFromAttr,
+      buildBuyNowPayload: buildBuyNowPayload,
+      getStripePublishableKey: getStripePublishableKey,
+      postCheckout: postCheckout,
+      openEmbeddedCheckout: openEmbeddedCheckout,
+      checkoutRefusal: checkoutRefusal,
+      networkCheckoutError: networkCheckoutError,
+      checkoutFailureReason: checkoutFailureReason,
+      showCheckoutError: showCheckoutError,
+      announce: announce,
+      tr: tr,
+      track: track
+    };
+  }
+
   function syncCartExpressCheckout() {
     var ctx = lastExpressCtx;
     if (!ctx) return;
     var pk = getStripePublishableKey();
-    var mountEl = ctx.footEl && ctx.footEl.querySelector(".yl-cart-express-slot");
-    var badgesEl = ctx.footEl && ctx.footEl.querySelector(".yl-cart-trust-badges");
-    var amountCents = Math.round((Number(ctx.totalDue) || 0) * 100);
-    if (
-      !pk ||
-      !drawerIsOpen ||
-      !mountEl ||
-      !state.items.length ||
-      (state.isPickup && ctx.hasPhysical) ||
-      amountCents < 50
-    ) {
-      if (root.YL_EXPRESS_CHECKOUT) root.YL_EXPRESS_CHECKOUT.unmount("cart");
-      if (mountEl) mountEl.hidden = true;
-      if (badgesEl) badgesEl.hidden = false;
+    if (!pk && !root.YL_EXPRESS_CHECKOUT) return;
+    var call = function (ex) {
+      ex.syncCart({
+        pk: pk,
+        open: drawerIsOpen,
+        footEl: ctx.footEl,
+        hasItems: state.items.length > 0,
+        isPickup: state.isPickup && ctx.hasPhysical,
+        totalDue: ctx.totalDue,
+        subtotalCents: Math.round(physicalSubtotal(state.items) * 100),
+        freeShippingThresholdCents: Math.round(freeShipThreshold() * 100),
+        hasPhysicalItems: ctx.hasPhysical,
+        getPayload: function () {
+          return buildCartCheckoutBody(false);
+        },
+        onError: showCheckoutError,
+        onReady: syncDockHeight
+      });
+    };
+    if (!pk || !drawerIsOpen || Math.round((Number(ctx.totalDue) || 0) * 100) < 50) {
+      if (root.YL_EXPRESS_CHECKOUT) call(root.YL_EXPRESS_CHECKOUT);
       return;
     }
-    loadExpressCheckout()
-      .then(function (ex) {
-        return ex.mount({
-          surface: "cart",
-          pk: pk,
-          mountEl: mountEl,
-          fallbackEl: badgesEl,
-          amountCents: amountCents,
-          subtotalCents: Math.round(physicalSubtotal(state.items) * 100),
-          freeShippingThresholdCents: Math.round(freeShipThreshold() * 100),
-          hasPhysicalItems: ctx.hasPhysical,
-          getPayload: function () {
-            var ships = state.items.some(function (it) {
-              return !shipsNothing(it);
-            });
-            var payload = toCheckoutPayload(
-              state.items,
-              null,
-              state.appliedGiftCards.length && !buyingGiftCard()
-                ? state.appliedGiftCards.map(function (c) {
-                    return c.code;
-                  })
-                : null,
-              state.isGiftOrder && ships,
-              state.giftMessage,
-              promoCodeToSend()
-            );
-            if (payload.giftCardCode || (payload.giftCardCodes && payload.giftCardCodes.length)) {
-              var earlier = recentCheckoutSessions().map(function (e) {
-                return e.id;
-              });
-              if (earlier.length) payload.priorSessions = earlier;
-            }
-            return payload;
-          },
-          onError: showCheckoutError,
-          onReady: syncDockHeight
-        });
-      })
+    loadModule("express-checkout", "YL_EXPRESS_CHECKOUT")
+      .then(call)
       .catch(function () {});
   }
 
   function initPdpExpressCheckout() {
     var pk = getStripePublishableKey();
-    if (!pk || typeof document === "undefined" || typeof document.getElementById !== "function") {
+    if (
+      !pk ||
+      typeof document === "undefined" ||
+      !document.getElementById ||
+      !document.getElementById("pdpExpressCheckout")
+    ) {
       return;
     }
-    var mountEl = document.getElementById("pdpExpressCheckout");
-    var buyBtn = document.getElementById("pdpBuyNow");
-    if (!mountEl || !buyBtn) return;
-    loadExpressCheckout()
-      .then(function (ex) {
-        ex.watchPdp({
+    Promise.all([
+      loadModule("express-checkout", "YL_EXPRESS_CHECKOUT"),
+      loadModule("buy-now", "YL_BUY_NOW")
+    ])
+      .then(function (mods) {
+        var ctx = buyNowCtx();
+        mods[0].initPdp({
           pk: pk,
-          mountEl: mountEl,
-          buyNowBtn: buyBtn,
           freeShippingThresholdCents: Math.round(freeShipThreshold() * 100),
-          readBuyNowItem: readBuyNowItemFromButton,
+          readBuyNowItem: function (btn) {
+            return mods[1].readItem(btn, startQtyFromAttr);
+          },
           buildBuyNowPayload: function (item) {
             return buildBuyNowPayload(item, { uiMode: "" });
           },
-          onError: function (msg) {
-            showBuyNowError(document.getElementById("pdpBuyNow") || buyBtn, msg);
+          onError: function (btn, msg) {
+            mods[1].showError(btn, msg, ctx);
           }
         });
       })
@@ -4837,7 +4810,7 @@
       }
       return Promise.reject(new Error("Checkout unavailable"));
     }
-    return loadEmbeddedCheckout()
+    return loadModule("embedded-checkout", "YL_EMBEDDED_CHECKOUT")
       .then(function (embedded) {
         return embedded.open({ pk: pk, clientSecret: clientSecret, onReady: closeDrawer });
       })
@@ -4850,29 +4823,19 @@
       });
   }
 
-  /* The one request both Checkout and Buy Now make. With a deadline: a hung
-     Worker left the button waiting forever with no way back. */
   function postCheckout(body) {
-    var controller = typeof AbortController === "function" ? new AbortController() : null;
-    var timer = setTimeout(function () {
-      if (controller) controller.abort();
-    }, CHECKOUT_TIMEOUT_MS);
-    var opts = {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(body)
-    };
-    if (controller) opts.signal = controller.signal;
-    return fetch(CHECKOUT_URL, opts)
-      .then(function (res) {
-        return readJsonSafely(res).then(function (data) {
-          clearTimeout(timer);
-          return { res: res, data: data };
-        });
-      })
-      .catch(function (err) {
-        clearTimeout(timer);
-        throw err;
+    return fetchJsonHelper
+      .fetchWithTimeoutJson(
+        CHECKOUT_URL,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(body)
+        },
+        CHECKOUT_TIMEOUT_MS
+      )
+      .then(function (r) {
+        return { res: r.res, data: r.data };
       });
   }
 
@@ -4910,40 +4873,9 @@
     clearCheckoutError();
 
     var stripePk = getStripePublishableKey();
-    /* The gift note is printed on a packing slip, and a cart of gift cards
-       has no parcel to put one in: the drawer does not offer the tick box
-       there (render), so a tick left over from an earlier cart must not
-       ride along to the Worker either. */
-    var shipsSomething = state.items.some(function (it) {
-      return !shipsNothing(it);
-    });
-    var checkoutBody = toCheckoutPayload(
-      state.items,
-      /* Same reasoning for a pick-up ticked on an earlier cart: a gift card
-         is delivered by email, and sending the market along had the
-         confirmation page telling its buyer to collect it at a table. */
-      state.isPickup && shipsSomething ? state.pickupMarket : null,
-      /* The drawer shows the card as paused while a gift card is in the
-         cart; sending it anyway got a 400 from the Worker on every tap. */
-      state.appliedGiftCards.length && !buyingGiftCard()
-        ? state.appliedGiftCards.map(function (c) {
-            return c.code;
-          })
-        : null,
-      state.isGiftOrder && shipsSomething,
-      state.giftMessage,
-      promoCodeToSend()
-    );
+    var checkoutBody = buildCartCheckoutBody(true);
     if (stripePk) {
       checkoutBody.uiMode = "embedded";
-    }
-    /* Only with a gift card: that is the one thing an earlier session of
-       this browser's can be holding. */
-    if (checkoutBody.giftCardCode) {
-      var earlier = recentCheckoutSessions().map(function (e) {
-        return e.id;
-      });
-      if (earlier.length) checkoutBody.priorSessions = earlier;
     }
 
     /* Checkout Start: fired at the moment the checkout POST actually goes
@@ -5996,139 +5928,22 @@
     return true;
   }
 
-  function readBuyNowItemFromButton(btn) {
-    if (!btn) return null;
-    var srcBtn = btn;
-    var d = (srcBtn && srcBtn.dataset) || {};
-    var id = d.itemId || (srcBtn.getAttribute && srcBtn.getAttribute("data-item-id")) || "";
-    if (!id && typeof btn.closest === "function") {
-      var scope = btn.closest(".pdp-details, .pdp-actions, .card") || document;
-      var addPeer =
-        scope && typeof scope.querySelector === "function"
-          ? scope.querySelector("#pdpAddToCart, .yl-add-item")
-          : null;
-      if (addPeer) {
-        srcBtn = addPeer;
-        d = addPeer.dataset || {};
-        id = d.itemId || (addPeer.getAttribute && addPeer.getAttribute("data-item-id")) || "";
-      }
-    }
-    if (!id) return null;
-    var getAttr = function (dataKey, attrName) {
-      if (d && d[dataKey] !== undefined && d[dataKey] !== "") return d[dataKey];
-      return srcBtn.getAttribute ? srcBtn.getAttribute(attrName) || "" : "";
-    };
-    var parsedMax = parseInt(getAttr("itemMaxQuantity", "data-item-max-quantity"), 10);
-    return {
-      id: id,
-      name: getAttr("itemName", "data-item-name") || id,
-      variantLabel: getAttr("itemCustom1Value", "data-item-custom1-value") || "",
-      qty: startQtyFromAttr(getAttr("itemQuantity", "data-item-quantity")),
-      maxQty: !isNaN(parsedMax) && parsedMax > 0 ? parsedMax : null
-    };
-  }
-
-  function showBuyNowError(btn, msg) {
-    announce(tr("tpl.checkoutErrorAnnounce", { message: msg }, "Checkout error: " + msg));
-    var parent = (btn && btn.parentNode) || null;
-    if (parent && typeof parent.querySelector === "function") {
-      var errEl = parent.querySelector(".yl-buy-now-error");
-      if (!errEl) {
-        errEl = document.createElement("p");
-        errEl.className = "yl-buy-now-error yl-cart-error";
-        errEl.setAttribute("role", "alert");
-        parent.appendChild(errEl);
-      }
-      errEl.textContent = msg;
-      return;
-    }
-    showCheckoutError(msg);
-  }
-
   function buyNow(itemOrBtn, btnEl) {
     if (checkoutInFlight || checkoutPhase === "redirecting") return Promise.resolve(false);
-    /* An element, whatever attributes it has. This used to add "and has no
-       id", to tell a button from an item object -- and every product page's
-       Buy Now button has one (id="pdpBuyNow"), so the button itself was sent
-       as the item and the Worker answered "Product not found: pdpBuyNow". */
-    var isDomBtn =
-      !!itemOrBtn &&
-      typeof itemOrBtn === "object" &&
-      (itemOrBtn.nodeType === 1 ||
-        !!itemOrBtn.tagName ||
-        typeof itemOrBtn.getAttribute === "function");
-    var btn = btnEl || (isDomBtn ? itemOrBtn : null);
-    var item = isDomBtn ? readBuyNowItemFromButton(itemOrBtn) : itemOrBtn;
-    var payload = buildBuyNowPayload(item);
-    if (!payload) return Promise.resolve(false);
-
+    var ctx = buyNowCtx();
+    if (root.YL_BUY_NOW) return root.YL_BUY_NOW.run(itemOrBtn, btnEl, ctx);
     checkoutInFlight = true;
-    clearRedirectGuard();
-    var origLabel = btn ? btn.textContent : "";
-    if (btn) {
-      btn.disabled = true;
-      /* Nothing is being redirected until the Worker answers with a URL. */
-      btn.textContent = tr("cart.startingCheckout", null, "Starting checkout…");
-      var oldErr =
-        btn.parentNode && typeof btn.parentNode.querySelector === "function"
-          ? btn.parentNode.querySelector(".yl-buy-now-error")
-          : null;
-      if (oldErr && oldErr.parentNode) oldErr.parentNode.removeChild(oldErr);
-    }
-
-    track("Checkout Start", {
-      itemCount: payload.items[0].qty,
-      isBuyNow: true
-    });
-
-    function restoreBtn() {
-      if (activeBuyNowRestore === restoreBtn) activeBuyNowRestore = null;
-      checkoutInFlight = false;
-      if (btn) {
-        btn.disabled = false;
-        btn.textContent = origLabel || "Buy Now";
-      }
-    }
-
-    function startBuyNowRedirect() {
-      if (btn) {
-        btn.disabled = true;
-        btn.textContent = tr("cart.redirecting", null, "Redirecting…");
-      }
-      markRedirecting(restoreBtn);
-    }
-
-    var stripePk = getStripePublishableKey();
-
-    return postCheckout(payload)
-      .then(function (out) {
-        var res = out.res;
-        var data = out.data;
-        var clientSecret = data && (data.clientSecret || data.client_secret);
-        if (res && res.ok && stripePk && clientSecret) {
-          return openEmbeddedCheckout(clientSecret, data.url || "").then(function (result) {
-            if (result && (result.mode === "hosted" || result.mode === "hosted-fallback")) {
-              startBuyNowRedirect();
-            } else {
-              restoreBtn();
-            }
-            return result;
-          });
-        }
-        if (res && res.ok && data && data.url) {
-          startBuyNowRedirect();
-          window.location = data.url;
-          return { mode: "hosted", url: data.url };
-        }
-        throw checkoutRefusal(res, data);
-      })
-      .catch(function (err) {
-        restoreBtn();
-        var msg = (err && err.shopperMessage) || networkCheckoutError(err);
-        showBuyNowError(btn, msg);
-        track("Checkout Failed", { reason: checkoutFailureReason(err) });
+    return loadModule("buy-now", "YL_BUY_NOW").then(
+      function (bn) {
+        checkoutInFlight = false;
+        return bn.run(itemOrBtn, btnEl, ctx);
+      },
+      function (err) {
+        checkoutInFlight = false;
+        showCheckoutError(networkCheckoutError(err));
         return false;
-      });
+      }
+    );
   }
 
   /* ---------------- Init / wiring ---------------- */

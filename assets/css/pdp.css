@@ -1,0 +1,487 @@
+/* ==========================================================================
+   Milestone 4 / R2: "Complete the Ritual" Smart Cross-Sells
+   ========================================================================== */
+.pdp-ritual-section {
+  margin-top: 3.5rem;
+  padding-top: 2.5rem;
+  border-top: 1px solid var(--hide);
+}
+
+.pdp-ritual-header {
+  margin-bottom: 1.25rem;
+}
+
+.pdp-ritual-header .eyebrow {
+  color: var(--whiskey);
+  font-size: 0.78rem;
+  text-transform: uppercase;
+  letter-spacing: 0.12em;
+  font-weight: 700;
+  display: inline-block;
+  margin-bottom: 0.25rem;
+}
+
+.pdp-ritual-title {
+  font-family: var(--font-heading, serif);
+  font-size: 1.55rem;
+  margin: 0.25rem 0 0.4rem 0;
+  color: var(--paper);
+  line-height: 1.25;
+}
+
+.pdp-ritual-sub {
+  color: var(--paper-dim);
+  margin: 0;
+  font-size: 0.92rem;
+  line-height: 1.4;
+}
+
+.pdp-ritual-card {
+  background: var(--ink-2);
+  border: 1px solid oklch(from var(--whiskey) l c h / 0.3);
+  border-radius: var(--radius-lg, 12px);
+  padding: 1.5rem;
+  box-shadow: var(--shadow);
+}
+
+.pdp-ritual-items-grid {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-bottom: 1.5rem;
+}
+
+.pdp-ritual-plus {
+  font-size: 1.4rem;
+  font-weight: 400;
+  color: var(--whiskey);
+  padding: 0 4px;
+  user-select: none;
+}
+
+.pdp-ritual-item {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  background: var(--ink-3, rgba(255, 255, 255, 0.04));
+  border: 1px solid var(--border-color, var(--hide));
+  border-radius: var(--radius-md, 8px);
+  padding: 10px 14px;
+  cursor: pointer;
+  flex: 1 1 200px;
+  min-width: 180px;
+  min-height: 48px;
+  transition:
+    border-color 0.2s ease,
+    background-color 0.2s ease,
+    opacity 0.2s ease;
+  user-select: none;
+}
+
+.pdp-ritual-item:hover {
+  border-color: var(--whiskey);
+}
+
+.pdp-ritual-item.is-checked {
+  border-color: oklch(from var(--whiskey) l c h / 0.6);
+  background: var(--ink-2);
+}
+
+.pdp-ritual-checkbox {
+  accent-color: var(--whiskey);
+  width: 24px;
+  height: 24px;
+  min-width: 24px;
+  min-height: 24px;
+  cursor: pointer;
+}
+
+.pdp-ritual-item-thumb {
+  flex-shrink: 0;
+}
+
+/* The ritual and sticky-bar thumbnails are <picture> elements now (they used
+   to be bare <img> tags pointing at the full-size product JPEG -- live audit
+   2026-09-02, H-2). `display: contents` keeps the <img> itself as the box the
+   rules below and the flex parent see, so nothing about the layout moved. */
+.pdp-ritual-item-thumb picture,
+.pdp-sticky-inner picture {
+  display: contents;
+}
+
+.pdp-ritual-item-thumb img {
+  width: 54px;
+  height: 54px;
+  object-fit: cover;
+  border-radius: var(--radius-sm, 6px);
+  border: 1px solid var(--hide);
+  display: block;
+}
+
+.pdp-ritual-item-details {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.pdp-ritual-item-tag {
+  font-size: 0.68rem;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--whiskey);
+  font-weight: 700;
+  margin-bottom: 2px;
+}
+
+.pdp-ritual-item-name {
+  font-size: 0.88rem;
+  font-weight: 600;
+  color: var(--paper);
+  line-height: 1.25;
+  text-decoration: none;
+}
+
+a.pdp-ritual-item-name:hover,
+a.pdp-ritual-item-name:focus-visible {
+  color: var(--whiskey);
+  text-decoration: underline;
+}
+
+.pdp-ritual-item-price {
+  font-size: 0.88rem;
+  font-weight: 700;
+  color: var(--paper-dim);
+  margin-top: 2px;
+}
+
+.pdp-ritual-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 16px;
+  padding-top: 1.25rem;
+  border-top: 1px solid var(--hide);
+}
+
+.pdp-ritual-total-wrap {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.pdp-ritual-total-label {
+  font-size: 0.95rem;
+  color: var(--paper-dim);
+  font-weight: 600;
+}
+
+.pdp-ritual-total-price {
+  font-size: 1.4rem;
+  font-weight: 700;
+  color: var(--whiskey);
+}
+
+/* main.js toggles the `hidden` attribute; the display rule below would
+   otherwise beat it and the "Unlocks Free Tracked Shipping!" badge stayed
+   on screen for ritual totals under the threshold. */
+/* A product card's Add to Cart is a primary touch target on a phone. */
+@media (max-width: 768px) {
+  .card .yl-add-item {
+    min-height: 44px;
+  }
+}
+/* Landing on shop.html#<product-id> (every generated product page
+   redirects there) scrolls the card into view and marks it for a moment. */
+.card.is-deep-linked {
+  outline: 2px solid var(--whiskey);
+  outline-offset: 4px;
+  transition: outline-color 0.6s ease;
+}
+.pdp-ritual-shipping-badge[hidden] {
+  display: none !important;
+}
+.pdp-ritual-shipping-badge {
+  font-size: 0.82rem;
+  color: var(--success);
+  font-weight: 600;
+  background: oklch(from var(--success) l c h / 0.12);
+  border: 1px solid oklch(from var(--success) l c h / 0.3);
+  padding: 3px 8px;
+  border-radius: var(--radius-sm, 6px);
+  display: inline-flex;
+  align-items: center;
+}
+
+:root[data-theme="light"] .pdp-ritual-shipping-badge {
+  color: var(--success);
+  background: oklch(from var(--success) l c h / 0.1);
+  border-color: oklch(from var(--success) l c h / 0.28);
+}
+
+.pdp-ritual-add-btn {
+  min-height: 48px;
+  padding: 0 22px;
+  font-size: 0.96rem;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  cursor: pointer;
+}
+
+.pdp-ritual-add-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+/* Compact Modal Ritual Variant — sits on the dark lightbox scrim in both
+   Dark and Light modes, so header text above the card box stays warm-ivory. */
+.lightbox-ritual-wrap {
+  margin-top: 1.25rem;
+  width: 100%;
+  max-width: 600px;
+}
+
+.lightbox-ritual-wrap .pdp-ritual-header .eyebrow {
+  color: #e8b878;
+}
+
+.lightbox-ritual-wrap .pdp-ritual-title {
+  color: var(--on-fill);
+}
+
+.lightbox-ritual-wrap .pdp-ritual-sub {
+  font-size: 0.82rem;
+  margin: 0.2rem 0 0.5rem;
+  color: rgba(243, 234, 217, 0.82);
+}
+
+.pdp-ritual-compact {
+  margin-top: 0;
+  padding-top: 0;
+  border-top: none;
+}
+
+.pdp-ritual-compact .pdp-ritual-card {
+  padding: 1rem;
+}
+
+.pdp-ritual-compact .pdp-ritual-title {
+  font-size: 1.15rem;
+}
+
+.pdp-ritual-compact .pdp-ritual-item {
+  padding: 8px 10px;
+  min-width: 140px;
+}
+
+.pdp-ritual-compact .pdp-ritual-item-thumb img {
+  width: 44px;
+  height: 44px;
+}
+
+.pdp-ritual-compact .pdp-ritual-total-price {
+  font-size: 1.15rem;
+}
+
+@media (max-width: 600px) {
+  .pdp-ritual-items-grid {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  /* The 200px basis is a width; in a column it was every tile's height. */
+  .pdp-ritual-item {
+    flex-basis: auto;
+  }
+  .pdp-ritual-plus {
+    text-align: center;
+    padding: 2px 0;
+  }
+  .pdp-ritual-footer {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .pdp-ritual-add-btn {
+    width: 100%;
+  }
+}
+
+/* ==========================================================================
+   R1: Mobile Sticky Add-to-Cart Bottom Bar on PDPs
+   ========================================================================== */
+.pdp-sticky-bar {
+  position: fixed;
+  bottom: 0;
+  left: 0;
+  right: 0;
+  width: 100%;
+  /* Page chrome, not an overlay -- see the Z-INDEX BANDS block at the top of
+     this file. At 950 this bar painted OVER every overlay that is supposed to
+     cover the page: the mobile nav drawer (99), the wishlist backdrop and
+     drawer (198/199) and the skip link (200). On a phone -- the only width
+     where this bar shows at all -- opening the nav or the wishlist left a
+     full-width Add-to-Cart bar floating on top of the panel. 90 puts it below
+     every one of them and still above all in-flow content. */
+  z-index: 90;
+  background: var(--ink-2, #181513);
+  border-top: 1px solid var(--hide, #3a322d);
+  box-shadow: 0 -4px 20px rgba(0, 0, 0, 0.45);
+  padding: 10px 14px max(10px, env(safe-area-inset-bottom, 10px));
+  transform: translateY(100%);
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transition:
+    transform 0.3s cubic-bezier(0.16, 1, 0.3, 1),
+    opacity 0.25s ease,
+    visibility 0.3s;
+}
+
+.pdp-sticky-bar.is-visible {
+  transform: translateY(0);
+  opacity: 1;
+  visibility: visible;
+  pointer-events: auto;
+}
+
+@media (min-width: 768px) {
+  .pdp-sticky-bar {
+    display: none !important;
+  }
+}
+
+.pdp-sticky-inner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  max-width: 600px;
+  margin: 0 auto;
+}
+
+.pdp-sticky-thumb {
+  width: 44px;
+  height: 44px;
+  min-width: 44px;
+  border-radius: var(--radius-sm, 6px);
+  object-fit: cover;
+  border: 1px solid var(--hide, #3a322d);
+  flex-shrink: 0;
+}
+
+.pdp-sticky-info {
+  display: flex;
+  flex-direction: column;
+  min-width: 64px;
+  flex: 1 1 0;
+  overflow: hidden;
+}
+
+.pdp-sticky-title {
+  font-size: 0.82rem;
+  font-weight: 600;
+  color: var(--paper, #f5efe6);
+  margin: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  line-height: 1.25;
+}
+
+.pdp-sticky-price {
+  font-size: 0.88rem;
+  font-weight: 700;
+  color: var(--whiskey, #e08a3c);
+  margin: 2px 0 0;
+  line-height: 1.2;
+}
+
+:root[data-theme="light"] .pdp-sticky-price {
+  color: var(--whiskey-dim, #b8651b);
+}
+
+.pdp-sticky-variant-wrap {
+  flex: 0 0 auto;
+}
+
+.pdp-sticky-variant-select {
+  width: auto;
+  min-width: 72px;
+  max-width: 132px;
+  min-height: 44px;
+  padding: 0 26px 0 10px;
+  font-size: 0.82rem;
+  white-space: nowrap;
+  -webkit-appearance: none;
+  -moz-appearance: none;
+  appearance: none;
+  background-color: var(--ink-3, #24201c);
+  background-position: right 8px center;
+  color: var(--paper, #f5efe6);
+  border: 1px solid var(--border-color, #4a4039);
+  border-radius: var(--radius-sm, 6px);
+  cursor: pointer;
+}
+
+.pdp-sticky-add-btn {
+  min-height: 44px;
+  min-width: 44px;
+  padding: 0 14px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-weight: 700;
+  font-size: 0.88rem;
+  white-space: nowrap;
+  flex-shrink: 0;
+  cursor: pointer;
+}
+
+@media (max-width: 420px) {
+  .pdp-sticky-bar {
+    /* Bottom padding keeps the safe-area inset: the shorthand that used to
+       sit here (8px 10px) threw it away on exactly the phones that have a
+       home indicator. */
+    padding: 8px 10px max(8px, env(safe-area-inset-bottom, 8px));
+  }
+  .pdp-sticky-inner {
+    gap: 6px;
+  }
+  .pdp-sticky-thumb {
+    display: none;
+  }
+  .pdp-sticky-info {
+    min-width: 0;
+  }
+  .pdp-sticky-variant-select {
+    min-width: 56px;
+    max-width: 96px;
+    padding: 0 22px 0 8px;
+    font-size: 0.78rem;
+  }
+  .pdp-sticky-add-btn {
+    padding: 0 10px;
+    font-size: 0.82rem;
+  }
+}
+
+@media (max-width: 767px) {
+  body.pdp-page {
+    padding-bottom: 72px;
+  }
+  /* The compare tray and the "new version" toast are pinned to the same
+     bottom edge. The bar is on screen from the first paint now, so they sit
+     on top of it instead of over it; main.js publishes the bar's measured
+     height as --pdp-sticky-h. */
+  body.pdp-page:has(.pdp-sticky-bar.is-visible) .yl-compare-bar {
+    bottom: calc(var(--pdp-sticky-h, 61px) + var(--space-2));
+  }
+  body.pdp-page:has(.pdp-sticky-bar.is-visible) .sw-update-toast {
+    bottom: calc(var(--pdp-sticky-h, 61px) + 12px);
+  }
+}
+

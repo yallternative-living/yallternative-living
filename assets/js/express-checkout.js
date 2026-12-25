@@ -584,9 +584,63 @@
     }
   }
 
+  function syncCart(cfg) {
+    cfg = cfg || {};
+    var mountEl = cfg.footEl && cfg.footEl.querySelector(".yl-cart-express-slot");
+    var badgesEl = cfg.footEl && cfg.footEl.querySelector(".yl-cart-trust-badges");
+    var amountCents = Math.round((Number(cfg.totalDue) || 0) * 100);
+    if (!cfg.pk || !cfg.open || !mountEl || !cfg.hasItems || cfg.isPickup || amountCents < 50) {
+      unmount("cart");
+      setFallbackState(mountEl, badgesEl, false);
+      return Promise.resolve({ mounted: false });
+    }
+    return mount({
+      surface: "cart",
+      pk: cfg.pk,
+      mountEl: mountEl,
+      fallbackEl: badgesEl,
+      amountCents: amountCents,
+      subtotalCents: cfg.subtotalCents,
+      freeShippingThresholdCents: cfg.freeShippingThresholdCents,
+      hasPhysicalItems: cfg.hasPhysicalItems,
+      getPayload: cfg.getPayload,
+      onError: cfg.onError,
+      onReady: cfg.onReady
+    });
+  }
+
+  function initPdp(cfg) {
+    cfg = cfg || {};
+    if (
+      !cfg.pk ||
+      typeof document === "undefined" ||
+      typeof document.getElementById !== "function"
+    ) {
+      return;
+    }
+    var mountEl = document.getElementById("pdpExpressCheckout");
+    var buyBtn = document.getElementById("pdpBuyNow");
+    if (!mountEl || !buyBtn) return;
+    watchPdp({
+      pk: cfg.pk,
+      mountEl: mountEl,
+      buyNowBtn: buyBtn,
+      freeShippingThresholdCents: cfg.freeShippingThresholdCents,
+      readBuyNowItem: cfg.readBuyNowItem,
+      buildBuyNowPayload: cfg.buildBuyNowPayload,
+      onError: function (msg) {
+        if (typeof cfg.onError === "function") {
+          cfg.onError(document.getElementById("pdpBuyNow") || buyBtn, msg);
+        }
+      }
+    });
+  }
+
   var api = {
     mount: mount,
     unmount: unmount,
+    syncCart: syncCart,
+    initPdp: initPdp,
     syncPdp: syncPdp,
     watchPdp: watchPdp,
     loadStripeJs: loadStripeJs
