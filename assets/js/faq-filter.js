@@ -64,8 +64,23 @@
       }
       if (countEl) {
         var total = items.length;
-        countEl.textContent =
+        var tplKey = total === 1 ? "tpl.faqShowingOne" : "tpl.faqShowing";
+        var vars = { visible: visible.length, total: total };
+        var fallbackEn =
           "Showing " + visible.length + " of " + total + (total === 1 ? " question" : " questions");
+        countEl.textContent = fallbackEn;
+        countEl.setAttribute("data-i18n-tpl", tplKey);
+        countEl.setAttribute("data-i18n-vars", JSON.stringify(vars));
+        countEl.__ylOriginalText = undefined;
+        var tx = typeof window !== "undefined" ? window.YL_TRANSLATOR : null;
+        if (tx && typeof tx.translateNode === "function") {
+          tx.translateNode(countEl, tx.getCurrentLanguage());
+        } else if (typeof window !== "undefined" && typeof window.YL_T === "function") {
+          var rendered = window.YL_T(tplKey, vars);
+          if (typeof rendered === "string" && rendered && rendered !== tplKey) {
+            countEl.textContent = rendered;
+          }
+        }
       }
       if (emptyEl) {
         emptyEl.hidden = visible.length > 0;
@@ -135,7 +150,7 @@
     }
 
     document.addEventListener("yl-language-changed", function () {
-      if (query.trim()) applyFilter();
+      applyFilter();
     });
 
     toolbar.hidden = false;

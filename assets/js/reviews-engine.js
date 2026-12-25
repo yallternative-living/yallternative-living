@@ -20,16 +20,46 @@
     var rootAbsLink = shared.rootAbsLink;
     var i18nVarsAttr = shared.i18nVarsAttr;
     var setTpl = shared.setTpl;
+    var tr =
+      typeof shared.tr === "function"
+        ? shared.tr
+        : function (key, vars, fallbackEn) {
+            var t = typeof window !== "undefined" ? window.YL_T : null;
+            if (typeof t !== "function") return fallbackEn;
+            var out;
+            try {
+              out = t(key, vars || {});
+            } catch {
+              return fallbackEn;
+            }
+            return typeof out === "string" && out && out !== key ? out : fallbackEn;
+          };
     var wireReveal = shared.wireReveal;
     var focusElementFallback = shared.focusElementFallback;
     var MAX_REVIEW_PHOTOS = shared.MAX_REVIEW_PHOTOS || 3;
+
+    function activeDateLocale() {
+      try {
+        if (
+          typeof window !== "undefined" &&
+          window.YL_TRANSLATOR &&
+          typeof window.YL_TRANSLATOR.getCurrentLanguage === "function"
+        ) {
+          var lang = window.YL_TRANSLATOR.getCurrentLanguage();
+          if (lang === "es") return "es-ES";
+        }
+      } catch {
+        /* ignore */
+      }
+      return "en-US";
+    }
 
     function formatReviewDate(iso) {
       if (!/^\d{4}-\d{2}-\d{2}$/.test(iso || "")) return "";
       var d = new Date(iso + "T00:00:00");
       return isNaN(d.getTime())
         ? ""
-        : d.toLocaleDateString("en-US", { month: "short", year: "numeric" });
+        : d.toLocaleDateString(activeDateLocale(), { month: "short", year: "numeric" });
     }
 
     function filterReviews(reviews, query, rating, productsById) {
@@ -76,14 +106,26 @@
         raw.push({ src: src, customAlt: customAlt });
       }
       var total = raw.length;
-      var who = String(reviewerName || "a customer").trim();
+      var who = String(reviewerName || tr("reviews.aCustomer", null, "a customer")).trim();
       var prod = String(productName || "").trim();
       return raw.map(function (entry, idx) {
-        var fallbackAlt =
+        var fallbackEn =
           "Customer photo by " +
           who +
           (prod ? " of " + prod : "") +
           (total > 1 ? " (" + (idx + 1) + " of " + total + ")" : "");
+        var altKey = prod
+          ? total > 1
+            ? "tpl.reviewPhotoAltProdMulti"
+            : "tpl.reviewPhotoAltProd"
+          : total > 1
+            ? "tpl.reviewPhotoAltMulti"
+            : "tpl.reviewPhotoAlt";
+        var fallbackAlt = tr(
+          altKey,
+          { who: who, product: prod, index: idx + 1, total: total },
+          fallbackEn
+        );
         return { src: entry.src, alt: entry.customAlt || fallbackAlt };
       });
     }
@@ -94,11 +136,16 @@
       var total = photos.length;
       var buttons = photos
         .map(function (photo, idx) {
-          var label =
+          var labelEn =
             "View customer photo" +
             (total > 1 ? " " + (idx + 1) + " of " + total : "") +
             ": " +
             photo.alt;
+          var label = tr(
+            total > 1 ? "tpl.reviewViewPhotoMulti" : "tpl.reviewViewPhoto",
+            { index: idx + 1, total: total, alt: photo.alt },
+            labelEn
+          );
           return (
             '<button type="button" class="review-photo-btn" data-photo-src="' +
             attrEsc(photo.src) +
@@ -114,8 +161,13 @@
           );
         })
         .join("");
+      var groupLabel = tr("reviews.customerPhotos", null, "Customer photos");
       return (
-        '<div class="review-photos" role="group" aria-label="Customer photos">' + buttons + "</div>"
+        '<div class="review-photos" role="group" aria-label="' +
+        attrEsc(groupLabel) +
+        '" data-i18n-aria-label="reviews.customerPhotos">' +
+        buttons +
+        "</div>"
       );
     }
 
@@ -305,16 +357,36 @@
         var filtered = filterReviews(allReviews, currentQuery, currentRating, productsById);
 
         if (countBanner) {
-          var countText =
-            "Showing " + filtered.length + (filtered.length === 1 ? " review" : " reviews");
+          var isOne = filtered.length === 1;
+          var countText = "Showing " + filtered.length + (isOne ? " review" : " reviews");
           var q = currentQuery.trim();
+          var hasRating = currentRating !== "all";
           if (q) {
             countText += ' matching "' + q + '"';
           }
-          if (currentRating !== "all") {
+          if (hasRating) {
             countText += " (" + currentRating + "★ only)";
           }
-          setTpl(countBanner, countText, "tpl.reviewsShowing", { count: filtered.length });
+          var countTplKey =
+            q && hasRating
+              ? isOne
+                ? "tpl.reviewsShowingQueryRatingOne"
+                : "tpl.reviewsShowingQueryRating"
+              : q
+                ? isOne
+                  ? "tpl.reviewsShowingQueryOne"
+                  : "tpl.reviewsShowingQuery"
+                : hasRating
+                  ? isOne
+                    ? "tpl.reviewsShowingRatingOne"
+                    : "tpl.reviewsShowingRating"
+                  : isOne
+                    ? "tpl.reviewsShowingOne"
+                    : "tpl.reviewsShowing";
+          var countVars = { count: filtered.length };
+          if (q) countVars.query = q;
+          if (hasRating) countVars.rating = currentRating;
+          setTpl(countBanner, countText, countTplKey, countVars);
         }
 
         if (filtered.length === 0) {
@@ -328,6 +400,10 @@
               return renderReviewCardHtml(r, product);
             })
             .join("");
+          var tx = typeof window !== "undefined" ? window.YL_TRANSLATOR : null;
+          if (tx && typeof tx.translateTree === "function" && tx.getCurrentLanguage() !== "en") {
+            tx.translateTree(reviewsGrid, tx.getCurrentLanguage());
+          }
           wireReveal(reviewsGrid);
         }
 
@@ -377,6 +453,12 @@
       }
 
       updateView();
+
+      if (typeof document !== "undefined" && typeof document.addEventListener === "function") {
+        document.addEventListener("yl-language-changed", function () {
+          updateView();
+        });
+      }
 
       var reviewProductSelect = byId("review_product");
       if (reviewProductSelect && window.YL_PRODUCTS && window.YL_PRODUCTS.products) {

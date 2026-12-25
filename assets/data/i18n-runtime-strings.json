@@ -11,6 +11,60 @@
       "note": "site.announcement.text, rendered into the announcement bar by main.js"
     },
     {
+      "key": "auto.moreInfoRsvp.b097db",
+      "text": "More Info / RSVP",
+      "source": "assets/js/main.js",
+      "verify": [
+        "More Info / RSVP"
+      ],
+      "note": "upcoming event card RSVP link text rendered by main.js"
+    },
+    {
+      "key": "bday.down",
+      "text": "We couldn't reach the server. Please try again in a moment.",
+      "source": "assets/js/thank-you.js",
+      "verify": [
+        "We couldn't reach the server. Please try again in a moment."
+      ],
+      "note": "live audit 2026-12-11"
+    },
+    {
+      "key": "bday.error",
+      "text": "That didn't save. Please try again in a moment.",
+      "source": "assets/js/thank-you.js",
+      "verify": [
+        "That didn't save. Please try again in a moment."
+      ],
+      "note": "live audit 2026-12-11"
+    },
+    {
+      "key": "bday.errorUrl",
+      "text": "That didn't save. Check the email and the MM/DD date and try again.",
+      "source": "assets/js/thank-you.js",
+      "verify": [
+        "That didn't save. Check the email and the MM/DD date and try again."
+      ],
+      "note": "live audit 2026-12-11"
+    },
+    {
+      "key": "bday.saved",
+      "text": "You're in. We'll send something on the day.",
+      "source": "assets/js/thank-you.js",
+      "verify": [
+        "You're in. We'll send something on the day."
+      ],
+      "note": "live audit 2026-12-11"
+    },
+    {
+      "key": "bday.savedUrl",
+      "text": "You're in. We'll send something your way on the day.",
+      "source": "assets/js/thank-you.js",
+      "verify": [
+        "You're in. We'll send something your way on the day."
+      ],
+      "note": "live audit 2026-12-11"
+    },
+    {
       "key": "box.addToCart",
       "text": "Add Box to Cart",
       "source": "assets/js/shop-tools.js",
@@ -149,6 +203,57 @@
       ]
     },
     {
+      "key": "cart.both",
+      "text": "both",
+      "source": "assets/js/cart.js",
+      "verify": [
+        "cart.both"
+      ],
+      "note": "the count word in the nudge when the tier is 2"
+    },
+    {
+      "key": "cart.catSalve",
+      "text": "salve",
+      "source": "assets/js/cart.js",
+      "verify": [
+        "cart.catSalve"
+      ]
+    },
+    {
+      "key": "cart.catSoak",
+      "text": "soak",
+      "source": "assets/js/cart.js",
+      "verify": [
+        "cart.catSoak"
+      ]
+    },
+    {
+      "key": "cart.checking",
+      "text": "Checking…",
+      "source": "assets/js/cart.js",
+      "verify": [
+        "Checking…"
+      ]
+    },
+    {
+      "key": "cart.checkoutOffline",
+      "text": "Looks like you're offline. Check your connection, then try Checkout again.",
+      "source": "assets/js/buy-now.js",
+      "verify": [
+        "cart.checkoutOffline"
+      ],
+      "note": "the checkout failure message when the request got no answer and navigator.onLine is false"
+    },
+    {
+      "key": "cart.checkoutUnavailable",
+      "text": "Sorry, checkout isn't available right now. Please try again in a moment.",
+      "source": "assets/js/cart.js",
+      "verify": [
+        "cart.checkoutUnavailable"
+      ],
+      "note": "the checkout() failure message when the Worker gives no shopperMessage; rendered in a role=alert"
+    },
+    {
       "key": "cart.chooseMarket",
       "text": "Choose Upcoming Market Location:",
       "source": "assets/js/cart.js",
@@ -173,12 +278,181 @@
       ]
     },
     {
+      "key": "cart.err_cart_empty",
+      "text": "Cart is empty or invalid.",
+      "source": "workers/checkout.js",
+      "verify": [
+        "cart_empty"
+      ]
+    },
+    {
+      "key": "cart.err_cart_too_many_items",
+      "text": "Too many line items.",
+      "source": "workers/checkout.js",
+      "verify": [
+        "cart_too_many_items"
+      ]
+    },
+    {
+      "key": "cart.err_checkout_failed",
+      "text": "Checkout failed. Please try again.",
+      "source": "workers/checkout.js",
+      "verify": [
+        "checkout_failed"
+      ]
+    },
+    {
+      "key": "cart.err_checkout_invalid_mode",
+      "text": "Checkout mode is unavailable. Please try again.",
+      "source": "workers/checkout.js",
+      "verify": [
+        "checkout_invalid_mode"
+      ]
+    },
+    {
+      "key": "cart.err_checkout_rate_limited",
+      "text": "Too many checkout attempts. Please wait a minute and try again.",
+      "source": "workers/checkout.js",
+      "verify": [
+        "checkout_rate_limited"
+      ]
+    },
+    {
+      "key": "cart.err_custom_box_disabled",
+      "text": "Custom boxes are not enabled.",
+      "source": "workers/checkout.js",
+      "verify": [
+        "custom_box_disabled"
+      ]
+    },
+    {
+      "key": "cart.err_custom_box_empty",
+      "text": "Custom box is empty.",
+      "source": "workers/checkout.js",
+      "verify": [
+        "custom_box_empty"
+      ]
+    },
+    {
+      "key": "cart.err_gift_card_bad_format",
+      "text": "Invalid code format — expected YALL-XXXX-XXXX-XXXX (or YALL-XXXXXXXXXXXX).",
+      "source": "workers/routes/gift-card-balance.js",
+      "verify": [
+        "gift_card_bad_format"
+      ]
+    },
+    {
+      "key": "cart.err_gift_card_conflict",
+      "text": "That gift card balance changed; please re-apply it.",
+      "source": "workers/checkout.js",
+      "verify": [
+        "gift_card_conflict"
+      ]
+    },
+    {
+      "key": "cart.err_gift_card_empty",
+      "text": "That gift card has no balance left.",
+      "source": "workers/checkout.js",
+      "verify": [
+        "gift_card_empty"
+      ]
+    },
+    {
+      "key": "cart.err_gift_card_enter_code",
+      "text": "Please enter a gift card code.",
+      "source": "workers/routes/gift-card-balance.js",
+      "verify": [
+        "gift_card_enter_code"
+      ]
+    },
+    {
+      "key": "cart.err_gift_card_invalid_email",
+      "text": "Please enter a valid email address for your gift card recipient.",
+      "source": "workers/checkout.js",
+      "verify": [
+        "gift_card_invalid_email"
+      ]
+    },
+    {
+      "key": "cart.err_gift_card_invalid_format",
+      "text": "That gift card code doesn't look right. Please check it.",
+      "source": "workers/checkout.js",
+      "verify": [
+        "gift_card_invalid_format"
+      ]
+    },
+    {
+      "key": "cart.err_gift_card_not_found",
+      "text": "Gift card code not found, inactive, or fully redeemed.",
+      "source": "workers/routes/gift-card-balance.js",
+      "verify": [
+        "gift_card_not_found"
+      ]
+    },
+    {
+      "key": "cart.err_gift_card_purchase_conflict",
+      "text": "Gift cards cannot be used to buy another gift card. Remove the gift card code or check out separately.",
+      "source": "workers/checkout.js",
+      "verify": [
+        "gift_card_purchase_conflict"
+      ]
+    },
+    {
+      "key": "cart.err_gift_card_rate_limited",
+      "text": "Too many balance checks. Please wait a minute and try again.",
+      "source": "workers/routes/gift-card-balance.js",
+      "verify": [
+        "gift_card_rate_limited"
+      ]
+    },
+    {
+      "key": "cart.err_gift_card_unavailable",
+      "text": "Gift cards are temporarily unavailable. Please try again shortly.",
+      "source": "workers/checkout.js",
+      "verify": [
+        "gift_card_unavailable"
+      ]
+    },
+    {
+      "key": "cart.err_invalid_cart_item",
+      "text": "Invalid cart item.",
+      "source": "workers/checkout.js",
+      "verify": [
+        "invalid_cart_item"
+      ]
+    },
+    {
+      "key": "cart.err_tickets_uncounted",
+      "text": "Workshop ticket availability cannot be checked right now. Please try again in a moment.",
+      "source": "workers/checkout.js",
+      "verify": [
+        "tickets_uncounted"
+      ]
+    },
+    {
+      "key": "cart.err_too_many_gift_cards",
+      "text": "Please split orders of more than 12 gift cards into separate checkouts.",
+      "source": "workers/checkout.js",
+      "verify": [
+        "too_many_gift_cards"
+      ]
+    },
+    {
       "key": "cart.estimatedTotal",
       "text": "Estimated total (before tax)",
       "source": "assets/js/cart.js",
       "verify": [
         "Estimated total (before tax)"
       ]
+    },
+    {
+      "key": "cart.freeGiftNote",
+      "text": "Added to your order at checkout.",
+      "source": "assets/js/cart.js",
+      "verify": [
+        "cart.freeGiftNote"
+      ],
+      "note": "under the free pocket salve line the drawer shows once the order has earned it"
     },
     {
       "key": "cart.freePocketSalve",
@@ -190,11 +464,86 @@
       "note": "the reward label on the cart's gift milestone"
     },
     {
+      "key": "cart.freeShippingLower",
+      "text": "free shipping",
+      "source": "assets/js/cart.js",
+      "verify": [
+        "cart.freeShippingLower"
+      ]
+    },
+    {
+      "key": "cart.giftCardCheckFailed",
+      "text": "Could not check gift card balance.",
+      "source": "assets/js/cart.js",
+      "verify": [
+        "Could not check gift card balance."
+      ]
+    },
+    {
       "key": "cart.giftCardCode",
       "text": "Gift card code",
       "source": "assets/js/cart.js",
       "verify": [
         "Gift card code"
+      ]
+    },
+    {
+      "key": "cart.giftCardConflict",
+      "text": "That gift card balance changed; please re-apply it.",
+      "source": "assets/js/cart.js",
+      "verify": [
+        "That gift card balance changed; please re-apply it."
+      ]
+    },
+    {
+      "key": "cart.giftCardDiscount",
+      "text": "Gift Card Discount",
+      "source": "assets/js/cart.js",
+      "verify": [
+        "cart.giftCardDiscount"
+      ],
+      "note": "live audit 2026-12-11"
+    },
+    {
+      "key": "cart.giftCardDown",
+      "text": "Gift cards can't be checked right now. Your card is fine; try again in a moment.",
+      "source": "assets/js/cart.js",
+      "verify": [
+        "cart.giftCardDown"
+      ],
+      "note": "live audit 2026-12-11"
+    },
+    {
+      "key": "cart.giftCardEnterCode",
+      "text": "Please enter a gift card code.",
+      "source": "assets/js/cart.js",
+      "verify": [
+        "Please enter a gift card code."
+      ]
+    },
+    {
+      "key": "cart.giftCardNotFoundShort",
+      "text": "Gift card code not found or exhausted.",
+      "source": "assets/js/cart.js",
+      "verify": [
+        "Gift card code not found or exhausted."
+      ]
+    },
+    {
+      "key": "cart.giftCardPaused",
+      "text": "Paused — gift cards cannot be used to buy another gift card.",
+      "source": "assets/js/cart.js",
+      "verify": [
+        "cart.giftCardPaused"
+      ],
+      "note": "live audit 2026-12-11"
+    },
+    {
+      "key": "cart.giftCardThrottled",
+      "text": "Too many attempts, try again in a minute.",
+      "source": "assets/js/cart.js",
+      "verify": [
+        "Too many attempts, try again in a minute."
       ]
     },
     {
@@ -222,6 +571,15 @@
       ]
     },
     {
+      "key": "cart.havePromoCode",
+      "text": "Add promo code",
+      "source": "assets/data/content.json",
+      "verify": [
+        "Add promo code"
+      ],
+      "note": "site.promoCodePrompt, the promo-code disclosure in the cart drawer (cart.js falls back to the same text)"
+    },
+    {
       "key": "cart.isGift",
       "text": "This order is a gift",
       "source": "assets/js/cart.js",
@@ -247,11 +605,293 @@
       ]
     },
     {
+      "key": "cart.maxReached",
+      "text": "That's all we have of this one.",
+      "source": "assets/js/cart.js",
+      "verify": [
+        "That's all we have of this one."
+      ],
+      "note": "Announced when + is pressed at the stock limit."
+    },
+    {
+      "key": "cart.milestoneAllUnlockedShipping",
+      "text": "🎉 All perks unlocked! Free Shipping!",
+      "source": "assets/js/cart.js",
+      "verify": [
+        "cart.milestoneAllUnlockedShipping"
+      ],
+      "note": "calculateMilestoneStatus() at the top tier when shipping is the only perk"
+    },
+    {
+      "key": "cart.milestoneFreePocketSalve",
+      "text": "Free Pocket Salve",
+      "source": "assets/js/cart.js",
+      "verify": [
+        "cart.milestoneFreePocketSalve",
+        "Free Pocket Salve"
+      ]
+    },
+    {
+      "key": "cart.milestoneFreeShipping",
+      "text": "Free shipping",
+      "source": "assets/js/cart.js",
+      "verify": [
+        "cart.milestoneFreeShipping",
+        "Free shipping"
+      ]
+    },
+    {
       "key": "cart.milestones",
       "text": "Shipping and reward milestones",
       "source": "assets/js/cart.js",
       "verify": [
         "Shipping and reward milestones"
+      ]
+    },
+    {
+      "key": "cart.mixMatchLabel",
+      "text": "Mix & Match:",
+      "source": "assets/js/cart.js",
+      "verify": [
+        "cart.mixMatchLabel"
+      ],
+      "note": "the bold label on the volume-tier nudge"
+    },
+    {
+      "key": "cart.oneOfItsItems",
+      "text": "one of its items",
+      "source": "assets/js/buy-now.js",
+      "verify": [
+        "one of its items"
+      ]
+    },
+    {
+      "key": "cart.optGift",
+      "text": "Gift",
+      "source": "assets/js/cart.js",
+      "verify": [
+        "cart.optGift",
+        "Gift"
+      ]
+    },
+    {
+      "key": "cart.optGiftCard",
+      "text": "Gift card",
+      "source": "assets/js/cart.js",
+      "verify": [
+        "cart.optGiftCard",
+        "Gift card"
+      ]
+    },
+    {
+      "key": "cart.optionsSub",
+      "text": "Gift card, promo, gift note, pickup, share",
+      "source": "assets/js/cart.js",
+      "verify": [
+        "cart.optionsSub",
+        "Gift card, promo, gift note, pickup, share"
+      ]
+    },
+    {
+      "key": "cart.optionsTitle",
+      "text": "Order options & codes",
+      "source": "assets/js/cart.js",
+      "verify": [
+        "cart.optionsTitle",
+        "Order options & codes"
+      ]
+    },
+    {
+      "key": "cart.optPickup",
+      "text": "Pickup",
+      "source": "assets/js/cart.js",
+      "verify": [
+        "cart.optPickup",
+        "Pickup"
+      ]
+    },
+    {
+      "key": "cart.optPromo",
+      "text": "Promo",
+      "source": "assets/js/cart.js",
+      "verify": [
+        "cart.optPromo",
+        "Promo"
+      ]
+    },
+    {
+      "key": "cart.payCards",
+      "text": "Cards",
+      "source": "assets/js/cart.js",
+      "verify": [
+        "Cards"
+      ],
+      "note": "live audit 2026-12-11"
+    },
+    {
+      "key": "cart.pickupOff",
+      "text": "Local market pick-up deselected. Shipping applies.",
+      "source": "assets/js/cart.js",
+      "verify": [
+        "cart.pickupOff"
+      ],
+      "note": "live audit 2026-12-11"
+    },
+    {
+      "key": "cart.pickupOn",
+      "text": "Local market pick-up selected. Shipping is free.",
+      "source": "assets/js/cart.js",
+      "verify": [
+        "cart.pickupOn"
+      ],
+      "note": "live audit 2026-12-11"
+    },
+    {
+      "key": "cart.pickupSelected",
+      "text": "Local Market Pick-up Selected ($0 Shipping)",
+      "source": "assets/js/cart.js",
+      "verify": [
+        "cart.pickupSelected"
+      ],
+      "note": "live audit 2026-12-11"
+    },
+    {
+      "key": "cart.promoDisabled",
+      "text": "Promo codes aren't available right now.",
+      "source": "assets/js/cart.js",
+      "verify": [
+        "Promo codes aren't available right now."
+      ]
+    },
+    {
+      "key": "cart.promoEnterCode",
+      "text": "Please enter a promo code.",
+      "source": "assets/js/cart.js",
+      "verify": [
+        "Please enter a promo code."
+      ]
+    },
+    {
+      "key": "cart.promoExpired",
+      "text": "That code has expired or has already been used.",
+      "source": "assets/js/cart.js",
+      "verify": [
+        "That code has expired or has already been used."
+      ]
+    },
+    {
+      "key": "cart.promoFirstOrder",
+      "text": "first order only",
+      "source": "assets/js/cart.js",
+      "verify": [
+        "first order only"
+      ]
+    },
+    {
+      "key": "cart.promoGiftCardPurchase",
+      "text": "Codes can't be used to buy gift cards. Take the gift card out of the cart to use one.",
+      "source": "assets/js/cart.js",
+      "verify": [
+        "Codes can't be used to buy gift cards. Take the gift card out of the cart to use one."
+      ],
+      "note": "promo box while the cart holds the shop's own gift card (promoGiftCardPurchaseNotice)"
+    },
+    {
+      "key": "cart.promoLooksLikeGiftCard",
+      "text": "That looks like a gift card. Enter it in the gift card box instead.",
+      "source": "assets/js/cart.js",
+      "verify": [
+        "That looks like a gift card. Enter it in the gift card box instead."
+      ]
+    },
+    {
+      "key": "cart.promoMalformed",
+      "text": "Codes are letters and numbers only, up to 40 characters.",
+      "source": "assets/js/cart.js",
+      "verify": [
+        "Codes are letters and numbers only, up to 40 characters."
+      ]
+    },
+    {
+      "key": "cart.promoNotApplicable",
+      "text": "That code doesn't apply to anything in this cart.",
+      "source": "assets/js/cart.js",
+      "verify": [
+        "That code doesn't apply to anything in this cart."
+      ]
+    },
+    {
+      "key": "cart.promoPlaceholder",
+      "text": "Promo code",
+      "source": "assets/js/cart.js",
+      "verify": [
+        "Promo code"
+      ]
+    },
+    {
+      "key": "cart.promoRejected",
+      "text": "That code couldn't be applied to this order.",
+      "source": "assets/js/cart.js",
+      "verify": [
+        "That code couldn't be applied to this order."
+      ]
+    },
+    {
+      "key": "cart.promoRemove",
+      "text": "Remove promo code",
+      "source": "assets/js/cart.js",
+      "verify": [
+        "Remove promo code"
+      ]
+    },
+    {
+      "key": "cart.promoRemoved",
+      "text": "Promo code removed",
+      "source": "assets/js/cart.js",
+      "verify": [
+        "Promo code removed"
+      ]
+    },
+    {
+      "key": "cart.promoThrottled",
+      "text": "Too many attempts, try again in a minute.",
+      "source": "assets/js/cart.js",
+      "verify": [
+        "Too many attempts, try again in a minute."
+      ],
+      "note": "the Worker's 5-a-minute limiter on /api/promo-preview (and the gift-card lookup's, which sends the same sentence)"
+    },
+    {
+      "key": "cart.promoUnavailable",
+      "text": "Codes can't be checked right now. Try again in a moment.",
+      "source": "assets/js/cart.js",
+      "verify": [
+        "Codes can't be checked right now. Try again in a moment."
+      ]
+    },
+    {
+      "key": "cart.promoUnknown",
+      "text": "That code isn't valid.",
+      "source": "assets/js/cart.js",
+      "verify": [
+        "That code isn't valid."
+      ]
+    },
+    {
+      "key": "cart.redirecting",
+      "text": "Redirecting…",
+      "source": "assets/js/cart.js",
+      "verify": [
+        "cart.redirecting"
+      ],
+      "note": "the Checkout button once a Stripe URL exists and the browser has been sent to it"
+    },
+    {
+      "key": "cart.remove",
+      "text": "Remove",
+      "source": "assets/js/cart.js",
+      "verify": [
+        "Remove"
       ]
     },
     {
@@ -263,12 +903,30 @@
       ]
     },
     {
+      "key": "cart.saveForLater",
+      "text": "Save for later",
+      "source": "assets/js/cart.js",
+      "verify": [
+        "cart.saveForLater"
+      ],
+      "note": "the secondary Save for later button on eligible cart drawer lines"
+    },
+    {
       "key": "cart.seasonalNotice",
       "text": "Seasonal announcement",
       "source": "assets/js/cart.js",
       "verify": [
         "Seasonal announcement"
       ]
+    },
+    {
+      "key": "cart.secureStripe",
+      "text": "Secure checkout via Stripe",
+      "source": "assets/js/cart.js",
+      "verify": [
+        "Secure checkout via Stripe"
+      ],
+      "note": "live audit 2026-12-11"
     },
     {
       "key": "cart.shareCart",
@@ -287,12 +945,30 @@
       ]
     },
     {
+      "key": "cart.shippingFree",
+      "text": "Free",
+      "source": "assets/js/cart.js",
+      "verify": [
+        "cart.shippingFree"
+      ],
+      "note": "the shipping value in the totals row when shipping is free"
+    },
+    {
       "key": "cart.skipShipping",
       "text": "Skip shipping & collect at our next market booth",
       "source": "assets/js/cart.js",
       "verify": [
         "Skip shipping & collect at our next market booth"
       ]
+    },
+    {
+      "key": "cart.startingCheckout",
+      "text": "Starting checkout…",
+      "source": "assets/js/cart.js",
+      "verify": [
+        "cart.startingCheckout"
+      ],
+      "note": "the Checkout (and Buy Now) button while the Worker is being asked for a session, before any Stripe URL exists"
     },
     {
       "key": "cart.subtotal",
@@ -317,6 +993,409 @@
       "verify": [
         "Your Cart"
       ]
+    },
+    {
+      "key": "cart.undo",
+      "text": "Undo",
+      "source": "assets/js/cart.js",
+      "verify": [
+        "cart.undo"
+      ],
+      "note": "the button on the removed-line notice"
+    },
+    {
+      "key": "cart.upsellAdded",
+      "text": "Added",
+      "source": "assets/js/cart.js",
+      "verify": [
+        "cart.upsellAdded"
+      ],
+      "note": "a 'you might also like' card for the moment after it was tapped"
+    },
+    {
+      "key": "compare.action",
+      "text": "Action",
+      "source": "assets/js/main.js",
+      "verify": [
+        "Action"
+      ],
+      "note": "live audit 2026-12-11"
+    },
+    {
+      "key": "compare.compare",
+      "text": "Compare",
+      "source": "assets/js/main.js",
+      "verify": [
+        "Compare"
+      ],
+      "note": "live audit 2026-12-11"
+    },
+    {
+      "key": "compare.comparing",
+      "text": "Comparing",
+      "source": "assets/js/main.js",
+      "verify": [
+        "Comparing"
+      ],
+      "note": "live audit 2026-12-11"
+    },
+    {
+      "key": "compare.feature",
+      "text": "Feature",
+      "source": "assets/js/main.js",
+      "verify": [
+        "Feature"
+      ],
+      "note": "live audit 2026-12-11"
+    },
+    {
+      "key": "compare.full",
+      "text": "3 is the most you can compare. Take one out first.",
+      "source": "assets/js/main.js",
+      "verify": [
+        "3 is the most you can compare. Take one out first."
+      ],
+      "note": "live audit 2026-12-11"
+    },
+    {
+      "key": "compare.ingredients",
+      "text": "Key Botanicals & Ingredients",
+      "source": "assets/js/main.js",
+      "verify": [
+        "Key Botanicals & Ingredients"
+      ],
+      "note": "live audit 2026-12-11"
+    },
+    {
+      "key": "compare.price",
+      "text": "Price",
+      "source": "assets/js/main.js",
+      "verify": [
+        "Price"
+      ],
+      "note": "live audit 2026-12-11"
+    },
+    {
+      "key": "compare.seePage",
+      "text": "See product page",
+      "source": "assets/js/main.js",
+      "verify": [
+        "See product page"
+      ],
+      "note": "live audit 2026-12-11"
+    },
+    {
+      "key": "compare.sizes",
+      "text": "Size / Variants",
+      "source": "assets/js/main.js",
+      "verify": [
+        "Size / Variants"
+      ],
+      "note": "live audit 2026-12-11"
+    },
+    {
+      "key": "compare.title",
+      "text": "Compare Products",
+      "source": "assets/js/main.js",
+      "verify": [
+        "Compare Products"
+      ],
+      "note": "live audit 2026-12-11"
+    },
+    {
+      "key": "compare.view",
+      "text": "View Product",
+      "source": "assets/js/main.js",
+      "verify": [
+        "View Product"
+      ],
+      "note": "live audit 2026-12-11"
+    },
+    {
+      "key": "events.addToGoogleCalendar",
+      "text": "Add to Google Calendar",
+      "source": "assets/js/main.js",
+      "verify": [
+        "Add to Google Calendar<span class=\"sr-only\">"
+      ],
+      "note": "eventCardHTML()'s per-event actions row"
+    },
+    {
+      "key": "events.directionsLabel",
+      "text": "directions (opens in new tab)",
+      "source": "assets/js/main.js",
+      "verify": [
+        "directions (opens in new tab)"
+      ],
+      "note": "sr-only suffix on the Google/Apple Maps links in eventCardHTML()"
+    },
+    {
+      "key": "events.emailForMarketDates",
+      "text": "Email address for market dates",
+      "source": "assets/js/main.js",
+      "verify": [
+        "Email address for market dates"
+      ],
+      "note": "eventEmailCaptureHTML()'s sr-only label for the market-alert email field"
+    },
+    {
+      "key": "events.emailMeNextMarketDate",
+      "text": "Email Me the Next Market Date",
+      "source": "assets/js/main.js",
+      "verify": [
+        "Email Me the Next Market Date"
+      ],
+      "note": "eventEmailCaptureHTML()'s market-alert submit button"
+    },
+    {
+      "key": "events.hostEventCta",
+      "text": "Run a market, fair, or Pride event and want us at your table?",
+      "source": "assets/js/main.js",
+      "verify": [
+        "Run a market, fair, or Pride event and want us at ",
+        "your table? <a href="
+      ],
+      "note": "eventInviteOrganizerHTML(), rendered under the upcoming events list"
+    },
+    {
+      "key": "events.icalAppleCalendar",
+      "text": "iCal / Apple Calendar (.ics)",
+      "source": "assets/js/main.js",
+      "verify": [
+        "iCal / Apple Calendar (.ics)"
+      ],
+      "note": "eventCardHTML()'s per-event actions row"
+    },
+    {
+      "key": "events.reserveBooth",
+      "text": "Reserve / Pick Up at This Booth",
+      "source": "assets/js/main.js",
+      "verify": [
+        "Reserve / Pick Up at This Booth"
+      ],
+      "note": "eventCardHTML()'s per-event actions row, built as an HTML string"
+    },
+    {
+      "key": "events.wantNextMarketDate",
+      "text": "Want the next market date in your inbox?",
+      "source": "assets/js/main.js",
+      "verify": [
+        "Want the next market date in your inbox?"
+      ],
+      "note": "eventEmailCaptureHTML()'s market-alert form title"
+    },
+    {
+      "key": "form.badEmail",
+      "text": "Please enter a valid email address.",
+      "source": "assets/js/main.js",
+      "verify": [
+        "Please enter a valid email address."
+      ],
+      "note": "live audit 2026-12-11"
+    },
+    {
+      "key": "form.emailInstead",
+      "text": "That didn't go through. Please email us instead:",
+      "source": "assets/js/main.js",
+      "verify": [
+        "That didn't go through. Please email us instead:"
+      ],
+      "note": "live audit 2026-12-11"
+    },
+    {
+      "key": "form.messageFailed",
+      "text": "Could not send your message right now. Please email us directly at",
+      "source": "assets/js/main.js",
+      "verify": [
+        "Could not send your message right now. Please email us directly at"
+      ],
+      "note": "live audit 2026-12-11"
+    },
+    {
+      "key": "form.notSubscribed",
+      "text": "That didn't go through, so you haven't been subscribed. Email us and we'll add you:",
+      "source": "assets/js/main.js",
+      "verify": [
+        "That didn't go through, so you haven't been subscribed. Email us and we'll add you:"
+      ],
+      "note": "live audit 2026-12-11"
+    },
+    {
+      "key": "form.reviewFailed",
+      "text": "Could not send your review right now. Please email it directly to",
+      "source": "assets/js/main.js",
+      "verify": [
+        "Could not send your review right now. Please email it directly to"
+      ],
+      "note": "live audit 2026-12-11"
+    },
+    {
+      "key": "gift.amountMax",
+      "text": "The maximum is $500, so we've set it to $500.",
+      "source": "assets/js/gift-card.js",
+      "verify": [
+        "gift.amountMax"
+      ],
+      "note": "live audit 2026-12-11"
+    },
+    {
+      "key": "gift.amountMin",
+      "text": "The minimum is $10, so we've set it to $10.",
+      "source": "assets/js/gift-card.js",
+      "verify": [
+        "gift.amountMin"
+      ],
+      "note": "live audit 2026-12-11"
+    },
+    {
+      "key": "home.day",
+      "text": "Day,",
+      "source": "assets/js/main.js",
+      "verify": [
+        "\"Day\"",
+        "\", \""
+      ],
+      "note": "countdown ticker unit word, assembled by countdownParts()/countdownHeroHtml() in main.js from the quoted literals"
+    },
+    {
+      "key": "home.days",
+      "text": "Days,",
+      "source": "assets/js/main.js",
+      "verify": [
+        "Days,"
+      ],
+      "note": "countdownHeroHtml runtime label"
+    },
+    {
+      "key": "home.happeningNow",
+      "text": "HAPPENING NOW:",
+      "source": "assets/js/main.js",
+      "verify": [
+        "home.happeningNow"
+      ],
+      "note": "hero ticker badge while an event is open (2026-12 audit)"
+    },
+    {
+      "key": "home.hour",
+      "text": "Hour,",
+      "source": "assets/js/main.js",
+      "verify": [
+        "\"Hour\"",
+        "\", \""
+      ],
+      "note": "countdown ticker unit word, assembled by countdownParts()/countdownHeroHtml() in main.js from the quoted literals"
+    },
+    {
+      "key": "home.hours",
+      "text": "Hours,",
+      "source": "assets/js/main.js",
+      "verify": [
+        "\"Hours\"",
+        "\", \""
+      ],
+      "note": "countdown ticker hours suffix rendered dynamically when event is under 24 hours away"
+    },
+    {
+      "key": "home.hoursUntil",
+      "text": "Hours until",
+      "source": "assets/js/main.js",
+      "verify": [
+        "Hours until"
+      ],
+      "note": "countdownHeroHtml runtime label"
+    },
+    {
+      "key": "home.hourUntil",
+      "text": "Hour until",
+      "source": "assets/js/main.js",
+      "verify": [
+        "\"Hour\"",
+        "\" until \""
+      ],
+      "note": "countdown ticker unit word, assembled by countdownParts()/countdownHeroHtml() in main.js from the quoted literals"
+    },
+    {
+      "key": "home.lessThanAMinuteUntil",
+      "text": "Less than a minute until",
+      "source": "assets/js/main.js",
+      "verify": [
+        "Less than a minute until "
+      ],
+      "note": "countdown ticker unit word, assembled by countdownParts()/countdownHeroHtml() in main.js from the quoted literals"
+    },
+    {
+      "key": "home.minsUntil",
+      "text": "Mins until",
+      "source": "assets/js/main.js",
+      "verify": [
+        "\"Mins\"",
+        "\" until \""
+      ],
+      "note": "countdown ticker suffix rendered dynamically when event is under 24 hours away"
+    },
+    {
+      "key": "home.minUntil",
+      "text": "Min until",
+      "source": "assets/js/main.js",
+      "verify": [
+        "\"Min\"",
+        "\" until \""
+      ],
+      "note": "countdown ticker unit word, assembled by countdownParts()/countdownHeroHtml() in main.js from the quoted literals"
+    },
+    {
+      "key": "home.nextWorkshop",
+      "text": "NEXT WORKSHOP:",
+      "source": "assets/js/main.js",
+      "verify": [
+        "home.nextWorkshop"
+      ],
+      "note": "hero ticker badge when the next event is a workshop (2026-12 audit)"
+    },
+    {
+      "key": "journal.comingSoon",
+      "text": "Savanna is stirring up some stories. Check back soon for herbal folklore, batch updates, and behind-the-scenes thoughts.",
+      "source": "assets/js/main.js",
+      "verify": [
+        "Savanna is stirring up some stories. Check back soon for herbal folklore, batch updates, and behind-the-scenes thoughts."
+      ],
+      "note": "the journal page's coming-soon placeholder, shown while the journal feature flag is off or has no posts"
+    },
+    {
+      "key": "market.check",
+      "text": "That didn't save. Check the email address and try again.",
+      "source": "assets/js/main.js",
+      "verify": [
+        "That didn't save. Check the email address and try again."
+      ],
+      "note": "live audit 2026-12-11"
+    },
+    {
+      "key": "market.conn",
+      "text": "That didn't save. Please check your connection and try again.",
+      "source": "assets/js/main.js",
+      "verify": [
+        "That didn't save. Please check your connection and try again."
+      ],
+      "note": "live audit 2026-12-11"
+    },
+    {
+      "key": "market.need",
+      "text": "We need an email address to send the reminder to.",
+      "source": "assets/js/main.js",
+      "verify": [
+        "We need an email address to send the reminder to."
+      ],
+      "note": "live audit 2026-12-11"
+    },
+    {
+      "key": "market.saved",
+      "text": "You're on the list. We'll write the day before each market.",
+      "source": "assets/js/main.js",
+      "verify": [
+        "You're on the list. We'll write the day before each market."
+      ],
+      "note": "live audit 2026-12-11"
     },
     {
       "key": "nav.appearance",
@@ -363,12 +1442,399 @@
       "note": "aria-label of the language select in the mobile drawer"
     },
     {
+      "key": "orders.badEmail",
+      "text": "Please enter the email address you ordered with.",
+      "source": "assets/js/orders.js",
+      "verify": [
+        "Please enter the email address you ordered with."
+      ],
+      "note": "live audit 2026-12-11"
+    },
+    {
+      "key": "orders.cancelled",
+      "text": "Cancelled",
+      "source": "assets/js/orders.js",
+      "verify": [
+        "Cancelled"
+      ],
+      "note": "live audit 2026-12-11"
+    },
+    {
+      "key": "orders.delivered",
+      "text": "Delivered",
+      "source": "assets/js/orders.js",
+      "verify": [
+        "Delivered"
+      ],
+      "note": "live audit 2026-12-11"
+    },
+    {
+      "key": "orders.disputed",
+      "text": "Under review",
+      "source": "assets/js/orders.js",
+      "verify": [
+        "Under review"
+      ],
+      "note": "live audit 2026-12-11"
+    },
+    {
+      "key": "orders.emailUs",
+      "text": "Email us",
+      "source": "assets/js/orders.js",
+      "verify": [
+        "Email us"
+      ],
+      "note": "live audit 2026-12-11"
+    },
+    {
+      "key": "orders.emailUsLower",
+      "text": "email us",
+      "source": "assets/js/orders.js",
+      "verify": [
+        "email us"
+      ],
+      "note": "live audit 2026-12-11"
+    },
+    {
+      "key": "orders.emailUsTail",
+      "text": " and we'll look it up by hand.",
+      "source": "assets/js/orders.js",
+      "verify": [
+        " and we'll look it up by hand."
+      ],
+      "note": "live audit 2026-12-11"
+    },
+    {
+      "key": "orders.heading",
+      "text": "Your orders ({count})",
+      "source": "assets/js/orders.js",
+      "verify": [
+        "orders.heading"
+      ],
+      "note": "live audit 2026-12-11"
+    },
+    {
+      "key": "orders.linkSpent",
+      "text": "Your link opened your orders once, and that was its one use. Ask for a fresh one below to see them again.",
+      "source": "assets/js/orders.js",
+      "verify": [
+        "Your link opened your orders once, and that was its one use. Ask for a fresh one below to see them again."
+      ],
+      "note": "live audit 2026-12-11"
+    },
+    {
+      "key": "orders.linkUsed",
+      "text": "That link has expired or was already used. Ask for a fresh one below; each link opens once.",
+      "source": "assets/js/orders.js",
+      "verify": [
+        "That link has expired or was already used. Ask for a fresh one below; each link opens once."
+      ],
+      "note": "live audit 2026-12-11"
+    },
+    {
+      "key": "orders.loading",
+      "text": "Opening your orders…",
+      "source": "assets/js/orders.js",
+      "verify": [
+        "Opening your orders…"
+      ],
+      "note": "live audit 2026-12-11"
+    },
+    {
+      "key": "orders.needHelp",
+      "text": "Need help?",
+      "source": "assets/js/orders.js",
+      "verify": [
+        "Need help?"
+      ],
+      "note": "live audit 2026-12-11"
+    },
+    {
+      "key": "orders.needHelpAria",
+      "text": "Need help? Contact us about order {ref}",
+      "source": "assets/js/orders.js",
+      "verify": [
+        "orders.needHelpAria"
+      ],
+      "note": "live audit 2026-12-11"
+    },
+    {
+      "key": "orders.needHelpDateAria",
+      "text": "Need help? Contact us about order placed {date}",
+      "source": "assets/js/orders.js",
+      "verify": [
+        "orders.needHelpDateAria"
+      ],
+      "note": "live audit 2026-12-11"
+    },
+    {
+      "key": "orders.needHelpGenericAria",
+      "text": "Need help? Contact us about this order",
+      "source": "assets/js/orders.js",
+      "verify": [
+        "Need help? Contact us about this order"
+      ],
+      "note": "live audit 2026-12-11"
+    },
+    {
+      "key": "orders.noLines",
+      "text": "The line items for this order are on its status page.",
+      "source": "assets/js/orders.js",
+      "verify": [
+        "The line items for this order are on its status page."
+      ],
+      "note": "live audit 2026-12-11"
+    },
+    {
+      "key": "orders.none",
+      "text": "No orders yet",
+      "source": "assets/js/orders.js",
+      "verify": [
+        "No orders yet"
+      ],
+      "note": "live audit 2026-12-11"
+    },
+    {
+      "key": "orders.noneText",
+      "text": "Nothing has been placed with this address on the site yet.",
+      "source": "assets/js/orders.js",
+      "verify": [
+        "Nothing has been placed with this address on the site yet."
+      ],
+      "note": "live audit 2026-12-11"
+    },
+    {
+      "key": "orders.nothingToReorder",
+      "text": "Nothing from this order can go straight back in the cart. Gift cards, boxes, and gift sets are picked fresh from the shop.",
+      "source": "assets/js/orders.js",
+      "verify": [
+        "orders.nothingToReorder"
+      ],
+      "note": "live audit 2026-12-11"
+    },
+    {
+      "key": "orders.off",
+      "text": "Order history is switched off right now.",
+      "source": "assets/js/orders.js",
+      "verify": [
+        "Order history is switched off right now."
+      ],
+      "note": "live audit 2026-12-11"
+    },
+    {
+      "key": "orders.openFailed",
+      "text": "We couldn't open your orders just now. Try the link from your email again in a minute, or ask for a fresh one below.",
+      "source": "assets/js/orders.js",
+      "verify": [
+        "We couldn't open your orders just now. Try the link from your email again in a minute, or ask for a fresh one below."
+      ],
+      "note": "live audit 2026-12-11"
+    },
+    {
+      "key": "orders.orderNumber",
+      "text": "Order #{ref}",
+      "source": "assets/js/orders.js",
+      "verify": [
+        "orders.orderNumber"
+      ],
+      "note": "live audit 2026-12-11"
+    },
+    {
+      "key": "orders.placedOn",
+      "text": "Placed {date}",
+      "source": "assets/js/orders.js",
+      "verify": [
+        "orders.placedOn"
+      ],
+      "note": "live audit 2026-12-11"
+    },
+    {
+      "key": "orders.points",
+      "text": "Alt-Points balance: {points}",
+      "source": "assets/js/orders.js",
+      "verify": [
+        "orders.points"
+      ],
+      "note": "live audit 2026-12-11"
+    },
+    {
+      "key": "orders.pointsReady",
+      "text": "Your next reward code is on its way, or already in your inbox.",
+      "source": "assets/js/orders.js",
+      "verify": [
+        "Your next reward code is on its way, or already in your inbox."
+      ],
+      "note": "live audit 2026-12-11"
+    },
+    {
+      "key": "orders.pointsToGo",
+      "text": "{points} more and a {reward} code lands in your inbox on its own.",
+      "source": "assets/js/orders.js",
+      "verify": [
+        "orders.pointsToGo"
+      ],
+      "note": "live audit 2026-12-11"
+    },
+    {
+      "key": "orders.printReceipt",
+      "text": "Print Receipt",
+      "source": "assets/js/orders.js",
+      "verify": [
+        "Print Receipt"
+      ],
+      "note": "live audit 2026-12-11"
+    },
+    {
+      "key": "orders.printReceiptAria",
+      "text": "Print Receipt for order {ref}",
+      "source": "assets/js/orders.js",
+      "verify": [
+        "orders.printReceiptAria"
+      ],
+      "note": "live audit 2026-12-11"
+    },
+    {
+      "key": "orders.printReceiptDateAria",
+      "text": "Print Receipt for order placed {date}",
+      "source": "assets/js/orders.js",
+      "verify": [
+        "orders.printReceiptDateAria"
+      ],
+      "note": "live audit 2026-12-11"
+    },
+    {
+      "key": "orders.processing",
+      "text": "Paid, being packed",
+      "source": "assets/js/orders.js",
+      "verify": [
+        "Paid, being packed"
+      ],
+      "note": "live audit 2026-12-11"
+    },
+    {
+      "key": "orders.rateLimited",
+      "text": "Too many requests. Please try again in ten minutes.",
+      "source": "assets/js/orders.js",
+      "verify": [
+        "Too many requests. Please try again in ten minutes."
+      ],
+      "note": "live audit 2026-12-11"
+    },
+    {
+      "key": "orders.refunded",
+      "text": "Refunded",
+      "source": "assets/js/orders.js",
+      "verify": [
+        "Refunded"
+      ],
+      "note": "live audit 2026-12-11"
+    },
+    {
+      "key": "orders.reorder",
+      "text": "Reorder",
+      "source": "assets/js/orders.js",
+      "verify": [
+        "Reorder"
+      ],
+      "note": "live audit 2026-12-11"
+    },
+    {
+      "key": "orders.reorderedAll",
+      "text": "Added to your cart. Same order, same good stuff.",
+      "source": "assets/js/orders.js",
+      "verify": [
+        "Added to your cart. Same order, same good stuff."
+      ],
+      "note": "live audit 2026-12-11"
+    },
+    {
+      "key": "orders.reorderedSome",
+      "text": "Added to your cart: {count}. Couldn't be added: {skipped}.",
+      "source": "assets/js/orders.js",
+      "verify": [
+        "orders.reorderedSome"
+      ],
+      "note": "live audit 2026-12-11"
+    },
+    {
+      "key": "orders.sendFailed",
+      "text": "We couldn't send a link just now. Try again in a minute, or",
+      "source": "assets/js/orders.js",
+      "verify": [
+        "We couldn't send a link just now. Try again in a minute, or"
+      ],
+      "note": "live audit 2026-12-11"
+    },
+    {
+      "key": "orders.sendFailedTail",
+      "text": " from the address you ordered with.",
+      "source": "assets/js/orders.js",
+      "verify": [
+        " from the address you ordered with."
+      ],
+      "note": "live audit 2026-12-11"
+    },
+    {
+      "key": "orders.sending",
+      "text": "Sending your link…",
+      "source": "assets/js/orders.js",
+      "verify": [
+        "Sending your link…"
+      ],
+      "note": "live audit 2026-12-11"
+    },
+    {
+      "key": "orders.shipped",
+      "text": "Shipped",
+      "source": "assets/js/orders.js",
+      "verify": [
+        "Shipped"
+      ],
+      "note": "live audit 2026-12-11"
+    },
+    {
+      "key": "orders.statusLink",
+      "text": "Order status",
+      "source": "assets/js/orders.js",
+      "verify": [
+        "Order status"
+      ],
+      "note": "live audit 2026-12-11"
+    },
+    {
+      "key": "orders.total",
+      "text": "Total: {total}",
+      "source": "assets/js/orders.js",
+      "verify": [
+        "orders.total"
+      ],
+      "note": "live audit 2026-12-11"
+    },
+    {
+      "key": "orders.track",
+      "text": "Track this shipment",
+      "source": "assets/js/orders.js",
+      "verify": [
+        "Track this shipment"
+      ],
+      "note": "live audit 2026-12-11"
+    },
+    {
       "key": "pdp.allergyNote",
       "text": "Have a sensitivity or allergy? Double-check this list before use, and message us with any questions.",
       "source": "assets/js/main.js",
       "verify": [
         "Have a sensitivity or allergy? Double-check this list before use, and message us with any questions."
       ]
+    },
+    {
+      "key": "pdp.buyNow",
+      "text": "Buy Now",
+      "source": "scripts/build-site-data.js",
+      "verify": [
+        "Buy Now"
+      ],
+      "note": "live audit 2026-12-11"
     },
     {
       "key": "pdp.closeLightbox",
@@ -379,12 +1845,39 @@
       ]
     },
     {
+      "key": "pdp.intensityMedium",
+      "text": "Medium",
+      "source": "scripts/build-site-data.js",
+      "verify": [
+        "Medium"
+      ],
+      "note": "live audit 2026-12-11"
+    },
+    {
+      "key": "pdp.intensityStrong",
+      "text": "Strong",
+      "source": "assets/data/products.json",
+      "verify": [
+        "\"intensity\": \"Strong\""
+      ],
+      "note": "live audit 2026-12-11"
+    },
+    {
       "key": "pdp.nextImage",
       "text": "Next image",
       "source": "assets/js/main.js",
       "verify": [
         "Next image"
       ]
+    },
+    {
+      "key": "pdp.notifyBack",
+      "text": "Notify me when it is back",
+      "source": "scripts/build-site-data.js",
+      "verify": [
+        "Notify me when it is back"
+      ],
+      "note": "live audit 2026-12-11"
     },
     {
       "key": "pdp.photoViewer",
@@ -412,6 +1905,15 @@
       "note": "rendered beside size pills on apparel PDPs when sizeChart.rows has entries"
     },
     {
+      "key": "pdp.soldOut",
+      "text": "Sold Out",
+      "source": "scripts/build-site-data.js",
+      "verify": [
+        "Sold Out"
+      ],
+      "note": "live audit 2026-12-11"
+    },
+    {
       "key": "pdp.youMightAlsoLike",
       "text": "You Might Also Like",
       "source": "assets/js/cart.js",
@@ -433,6 +1935,172 @@
       "source": "assets/js/shop-tools.js",
       "verify": [
         "Take Quiz Again"
+      ]
+    },
+    {
+      "key": "reviews.aCustomer",
+      "text": "a customer",
+      "source": "assets/js/reviews-engine.js",
+      "verify": [
+        "reviews.aCustomer",
+        "a customer"
+      ]
+    },
+    {
+      "key": "reviews.customerPhotos",
+      "text": "Customer photos",
+      "source": "assets/js/reviews-engine.js",
+      "verify": [
+        "reviews.customerPhotos",
+        "Customer photos"
+      ]
+    },
+    {
+      "key": "reviews.photoEmpty",
+      "text": "One of the selected photos is empty.",
+      "source": "assets/js/main.js",
+      "verify": [
+        "reviews.photoEmpty",
+        "One of the selected photos is empty."
+      ]
+    },
+    {
+      "key": "reviews.photoInvalidType",
+      "text": "Photos must be JPEG, PNG, or WebP images.",
+      "source": "assets/js/main.js",
+      "verify": [
+        "reviews.photoInvalidType",
+        "Photos must be JPEG, PNG, or WebP images."
+      ]
+    },
+    {
+      "key": "reviews.photoTooLarge",
+      "text": "Each photo must be 4 MB or smaller.",
+      "source": "assets/js/main.js",
+      "verify": [
+        "reviews.photoTooLarge",
+        "Each photo must be 4 MB or smaller."
+      ]
+    },
+    {
+      "key": "reviews.photoTotalTooLarge",
+      "text": "Total photo size must be 10 MB or smaller.",
+      "source": "assets/js/main.js",
+      "verify": [
+        "reviews.photoTotalTooLarge",
+        "Total photo size must be 10 MB or smaller."
+      ]
+    },
+    {
+      "key": "safety.errCouldNotFile",
+      "text": "We could not file that report. Please try again, or email safety@yallternativeliving.com so it does not get lost.",
+      "source": "assets/js/safety.js",
+      "verify": [
+        "We could not file that report. Please try again, or email "
+      ]
+    },
+    {
+      "key": "safety.errDescription",
+      "text": "Please tell us what happened, in your own words.",
+      "source": "assets/js/safety.js",
+      "verify": [
+        "Please tell us what happened, in your own words."
+      ]
+    },
+    {
+      "key": "safety.errEmail",
+      "text": "Please give an email address we can reach you at.",
+      "source": "assets/js/safety.js",
+      "verify": [
+        "Please give an email address we can reach you at."
+      ]
+    },
+    {
+      "key": "safety.errFirstUseFuture",
+      "text": "That date hasn't happened yet. Check it, or leave it blank.",
+      "source": "assets/js/safety.js",
+      "verify": [
+        "That date hasn't happened yet. Check it, or leave it blank."
+      ]
+    },
+    {
+      "key": "safety.errMissingFields",
+      "text": "There's a bit still missing. Check the highlighted fields below.",
+      "source": "assets/js/safety.js",
+      "verify": [
+        "There's a bit still missing. Check the highlighted fields below."
+      ]
+    },
+    {
+      "key": "safety.errNetwork",
+      "text": "We could not reach the server. Check your connection and try again, or email safety@yallternativeliving.com so it does not get lost.",
+      "source": "assets/js/safety.js",
+      "verify": [
+        "We could not reach the server. Check your connection and try again, or email "
+      ]
+    },
+    {
+      "key": "safety.errNotSaved",
+      "text": "We could not file that report and nothing was saved. Please email safety@yallternativeliving.com and tell us what happened.",
+      "source": "assets/js/safety.js",
+      "verify": [
+        "We could not file that report and nothing was saved. Please email "
+      ]
+    },
+    {
+      "key": "safety.errRateLimited",
+      "text": "That is a few tries in a row; give it a minute and send it again. If it still will not go through, email safety@yallternativeliving.com so it does not get lost.",
+      "source": "assets/js/safety.js",
+      "verify": [
+        "That is a few tries in a row; give it a minute and send it again. "
+      ]
+    },
+    {
+      "key": "safety.errReactionDate",
+      "text": "That date is in the future or before the first use. Check both, or leave them blank.",
+      "source": "assets/js/safety.js",
+      "verify": [
+        "That date is in the future or before the first use. Check both, or leave them blank."
+      ]
+    },
+    {
+      "key": "safety.errSubmitFailed",
+      "text": "We could not file that report just now. Please try again in a moment. If it still will not go through, email safety@yallternativeliving.com so it does not get lost.",
+      "source": "assets/js/safety.js",
+      "verify": [
+        "We could not file that report just now. Please try again in a moment. "
+      ]
+    },
+    {
+      "key": "safety.refEmailed",
+      "text": "in the email we just sent you",
+      "source": "assets/js/safety.js",
+      "verify": [
+        "in the email we just sent you"
+      ]
+    },
+    {
+      "key": "safety.refNotShown",
+      "text": "not shown here, so email us and we will look it up",
+      "source": "assets/js/safety.js",
+      "verify": [
+        "not shown here, so email us and we will look it up"
+      ]
+    },
+    {
+      "key": "safety.sending",
+      "text": "Sending…",
+      "source": "assets/js/safety.js",
+      "verify": [
+        "Sending…"
+      ]
+    },
+    {
+      "key": "safety.sendReport",
+      "text": "Send Report",
+      "source": "assets/js/safety.js",
+      "verify": [
+        "Send Report"
       ]
     },
     {
@@ -476,17 +2144,6 @@
       ]
     },
     {
-      "key": "search.medicalNoteLede",
-      "text": "We make comfort products, not medicines — nothing here is meant to diagnose, treat, cure or prevent anything.",
-      "source": "assets/js/main.js",
-      "verify": [
-        "We make comfort products, not medicines",
-        "nothing here is meant to diagnose, treat, cure or prevent anything.",
-        "data-i18n=\"search.medicalNoteLede\""
-      ],
-      "note": "non-claim lede of the medical-query router note rendered by medicalNoteHtml() above the shop grid and search modal results"
-    },
-    {
       "key": "search.medicalInviteDrySkin",
       "text": "If you're looking for something kind to dry, rough skin,",
       "source": "assets/js/main.js",
@@ -495,6 +2152,16 @@
         "search.medicalInviteDrySkin"
       ],
       "note": "dry-skin and default shelf invitation in the medical-query router note"
+    },
+    {
+      "key": "search.medicalInviteOutdoor",
+      "text": "If you're looking for something kind to porch nights and trail days,",
+      "source": "assets/js/main.js",
+      "verify": [
+        "If you're looking for something kind to porch nights and trail days, ",
+        "search.medicalInviteOutdoor"
+      ],
+      "note": "outdoor-defense shelf invitation in the medical-query router note"
     },
     {
       "key": "search.medicalInviteSleep",
@@ -517,14 +2184,15 @@
       "note": "sore-muscles shelf invitation in the medical-query router note"
     },
     {
-      "key": "search.medicalInviteOutdoor",
-      "text": "If you're looking for something kind to porch nights and trail days,",
+      "key": "search.medicalNoteLede",
+      "text": "We make comfort products, not medicines — nothing here is meant to diagnose, treat, cure or prevent anything.",
       "source": "assets/js/main.js",
       "verify": [
-        "If you're looking for something kind to porch nights and trail days, ",
-        "search.medicalInviteOutdoor"
+        "We make comfort products, not medicines",
+        "nothing here is meant to diagnose, treat, cure or prevent anything.",
+        "data-i18n=\"search.medicalNoteLede\""
       ],
-      "note": "outdoor-defense shelf invitation in the medical-query router note"
+      "note": "non-claim lede of the medical-query router note rendered by medicalNoteHtml() above the shop grid and search modal results"
     },
     {
       "key": "search.medicalStartHere",
@@ -535,6 +2203,15 @@
         ">start here</a>"
       ],
       "note": "cosmetic shelf link text in the medical-query router note"
+    },
+    {
+      "key": "search.pastEvent",
+      "text": "Past event",
+      "source": "assets/js/main.js",
+      "verify": [
+        "Past event"
+      ],
+      "note": "search result pill on an event that has ended (2026-12 audit)"
     },
     {
       "key": "search.results",
@@ -559,6 +2236,15 @@
       "verify": [
         "+ Add"
       ]
+    },
+    {
+      "key": "shop.batchTba",
+      "text": "Batch: To be announced",
+      "source": "assets/js/main.js",
+      "verify": [
+        "Batch: "
+      ],
+      "note": "live audit 2026-12-11; the rest is the product's estimatedBatchDate"
     },
     {
       "key": "shop.bestseller",
@@ -613,6 +2299,42 @@
       ]
     },
     {
+      "key": "shop.inStockOnly",
+      "text": "In-Stock Only",
+      "source": "assets/js/main.js",
+      "verify": [
+        "In-Stock Only"
+      ],
+      "note": "shop in-stock filter toggle & active chip label"
+    },
+    {
+      "key": "shop.noItemsBody",
+      "text": "We couldn't find any salves, soaks, or goods matching your search or active filter.",
+      "source": "assets/js/main.js",
+      "verify": [
+        "matching your search or active filter."
+      ],
+      "note": "live audit 2026-12-11"
+    },
+    {
+      "key": "shop.noItemsTitle",
+      "text": "No Apothecary Items Found",
+      "source": "assets/js/main.js",
+      "verify": [
+        "No Apothecary Items Found"
+      ],
+      "note": "live audit 2026-12-11"
+    },
+    {
+      "key": "shop.resetFilters",
+      "text": "Reset Filters & Search",
+      "source": "assets/js/main.js",
+      "verify": [
+        "Reset Filters & Search"
+      ],
+      "note": "live audit 2026-12-11"
+    },
+    {
       "key": "shop.sensitiveSafe",
       "text": "Sensitive Safe",
       "source": "assets/js/main.js",
@@ -621,86 +2343,330 @@
       ]
     },
     {
-      "key": "events.reserveBooth",
-      "text": "Reserve / Pick Up at This Booth",
-      "source": "assets/js/main.js",
+      "key": "status.badEmail",
+      "text": "Enter the email address you used at checkout.",
+      "source": "assets/js/order-status.js",
       "verify": [
-        "Reserve / Pick Up at This Booth"
+        "Enter the email address you used at checkout."
       ],
-      "note": "eventCardHTML()'s per-event actions row, built as an HTML string"
+      "note": "live audit 2026-12-11"
     },
     {
-      "key": "events.addToGoogleCalendar",
-      "text": "Add to Google Calendar",
-      "source": "assets/js/main.js",
+      "key": "status.badRef",
+      "text": "That doesn't look like an order number or receipt code. Enter the 8-character #XXXXXXXX order number or full code from your confirmation page or email.",
+      "source": "assets/js/order-status.js",
       "verify": [
-        "Add to Google Calendar<span class=\"sr-only\">"
+        "That doesn't look like an order number or receipt code."
       ],
-      "note": "eventCardHTML()'s per-event actions row"
+      "note": "consolidated order lookup + short order numbers"
     },
     {
-      "key": "events.icalAppleCalendar",
-      "text": "iCal / Apple Calendar (.ics)",
-      "source": "assets/js/main.js",
+      "key": "status.byHand",
+      "text": "We look this one up by hand",
+      "source": "assets/js/order-status.js",
       "verify": [
-        "iCal / Apple Calendar (.ics)"
+        "We look this one up by hand"
       ],
-      "note": "eventCardHTML()'s per-event actions row"
+      "note": "live audit 2026-12-11"
     },
     {
-      "key": "events.directionsLabel",
-      "text": "directions (opens in new tab)",
-      "source": "assets/js/main.js",
+      "key": "status.digitalNext",
+      "text": "Nothing to ship: this order is delivered by email. Check the inbox, and the spam folder if it is hiding.",
+      "source": "assets/js/order-status.js",
       "verify": [
-        "directions (opens in new tab)"
+        "Nothing to ship: this order is delivered by email. Check the inbox, and the spam folder if it is hiding."
       ],
-      "note": "sr-only suffix on the Google/Apple Maps links in eventCardHTML()"
+      "note": "live audit 2026-12-11"
     },
     {
-      "key": "events.hostEventCta",
-      "text": "Run a market, fair, or Pride event and want us at your table?",
-      "source": "assets/js/main.js",
+      "key": "status.doubleCheck",
+      "text": "Double-check and try again",
+      "source": "assets/js/order-status.js",
       "verify": [
-        "Run a market, fair, or Pride event and want us at ",
-        "your table? <a href="
+        "Double-check and try again"
       ],
-      "note": "eventInviteOrganizerHTML(), rendered under the upcoming events list"
+      "note": "live audit 2026-12-11"
     },
     {
-      "key": "events.wantNextMarketDate",
-      "text": "Want the next market date in your inbox?",
-      "source": "assets/js/main.js",
+      "key": "status.downSend",
+      "text": "We couldn’t reach the order system just now — every batch is made and boxed by one person, and that same person can check on it directly. Send us",
+      "source": "assets/js/order-status.js",
       "verify": [
-        "Want the next market date in your inbox?"
+        "and that same person can check on it directly."
       ],
-      "note": "eventEmailCaptureHTML()'s market-alert form title"
+      "note": "live audit 2026-12-11"
     },
     {
-      "key": "events.emailForMarketDates",
-      "text": "Email address for market dates",
-      "source": "assets/js/main.js",
+      "key": "status.downTail",
+      "text": "and we’ll check where it stands and write back",
+      "source": "assets/js/order-status.js",
       "verify": [
-        "Email address for market dates"
+        "ll check where it stands and write back"
       ],
-      "note": "eventEmailCaptureHTML()'s sr-only label for the market-alert email field"
+      "note": "live audit 2026-12-11"
     },
     {
-      "key": "events.emailMeNextMarketDate",
-      "text": "Email Me the Next Market Date",
-      "source": "assets/js/main.js",
+      "key": "status.emailAbout",
+      "text": "Email us about this order",
+      "source": "assets/js/order-status.js",
       "verify": [
-        "Email Me the Next Market Date"
+        "Email us about this order"
       ],
-      "note": "eventEmailCaptureHTML()'s market-alert submit button"
+      "note": "live audit 2026-12-11"
     },
     {
-      "key": "thankYou.noOrder",
-      "text": "No order to show here",
+      "key": "status.expired",
+      "text": "Expired / not completed",
+      "source": "assets/js/order-status.js",
+      "verify": [
+        "Expired / not completed"
+      ],
+      "note": "live audit 2026-12-11"
+    },
+    {
+      "key": "status.hold",
+      "text": "On hold",
+      "source": "assets/js/order-status.js",
+      "verify": [
+        "On hold"
+      ],
+      "note": "live audit 2026-12-11"
+    },
+    {
+      "key": "status.holdNext",
+      "text": "This payment is under review with the card issuer, so the order is on hold. Email orders@yallternativeliving.com and a person will sort it out.",
+      "source": "assets/js/order-status.js",
+      "verify": [
+        "This payment is under review with the card issuer, so the order is on hold. Email orders@yallternativeliving.com and a person will sort it out."
+      ],
+      "note": "live audit 2026-12-11"
+    },
+    {
+      "key": "status.needBoth",
+      "text": "Enter the 8-character order number or receipt code from your confirmation email and the email you ordered with.",
+      "source": "assets/js/order-status.js",
+      "verify": [
+        "Enter the 8-character order number or receipt code from your confirmation email and the email you ordered with."
+      ],
+      "note": "consolidated order lookup + short order numbers"
+    },
+    {
+      "key": "status.needEmail",
+      "text": "Enter the email you used at checkout.",
+      "source": "assets/js/order-status.js",
+      "verify": [
+        "Enter the email you used at checkout."
+      ],
+      "note": "live audit 2026-12-11"
+    },
+    {
+      "key": "status.needRef",
+      "text": "Enter your 8-character order number (like #A1B2C3D4) or full receipt code from your confirmation email.",
+      "source": "assets/js/order-status.js",
+      "verify": [
+        "Enter your 8-character order number (like #A1B2C3D4) or full receipt code from your confirmation email."
+      ],
+      "note": "consolidated order lookup + short order numbers"
+    },
+    {
+      "key": "status.notFound",
+      "text": "We couldn't find an order with that reference and email.",
+      "source": "assets/js/order-status.js",
+      "verify": [
+        "We couldn't find an order with that reference and email."
+      ],
+      "note": "live audit 2026-12-11"
+    },
+    {
+      "key": "status.packedNext",
+      "text": "Most orders ship in 1–3 business days. We'll email tracking the moment it leaves Landrum.",
+      "source": "assets/js/order-status.js",
+      "verify": [
+        "We'll email tracking the moment it leaves Landrum."
+      ],
+      "note": "live audit 2026-12-11"
+    },
+    {
+      "key": "status.paidDigital",
+      "text": "Paid, delivered by email",
+      "source": "assets/js/order-status.js",
+      "verify": [
+        "Paid, delivered by email"
+      ],
+      "note": "live audit 2026-12-11"
+    },
+    {
+      "key": "status.paidPickup",
+      "text": "Paid, market pick-up",
+      "source": "assets/js/order-status.js",
+      "verify": [
+        "Paid, market pick-up"
+      ],
+      "note": "live audit 2026-12-11"
+    },
+    {
+      "key": "status.pending",
+      "text": "Payment pending",
+      "source": "assets/js/order-status.js",
+      "verify": [
+        "Payment pending"
+      ],
+      "note": "live audit 2026-12-11"
+    },
+    {
+      "key": "status.pickedUp",
+      "text": "Picked up",
+      "source": "assets/js/order-status.js",
+      "verify": [
+        "Picked up"
+      ],
+      "note": "live audit 2026-12-11"
+    },
+    {
+      "key": "status.pickupNext",
+      "text": "We'll have it packed and waiting at our table, no shipping needed.",
+      "source": "assets/js/order-status.js",
+      "verify": [
+        "We'll have it packed and waiting at our table, no shipping needed."
+      ],
+      "note": "live audit 2026-12-11"
+    },
+    {
+      "key": "status.refHelp",
+      "text": "Use either the 8-character order number (like #A1B2C3D4) from your confirmation email or the full receipt code from your confirmation page (if you just checked out moments ago, try the full receipt code). The email address has to be the one typed at checkout — a different address, even your own, comes back as not found.",
+      "source": "assets/js/order-status.js",
+      "verify": [
+        "Use either the 8-character order number",
+        "full receipt code from your confirmation page",
+        "comes back as not found."
+      ],
+      "note": "consolidated order lookup + short order numbers"
+    },
+    {
+      "key": "status.refundNext",
+      "text": "This order was refunded. Refunds usually land back on the way you paid within 5–10 business days.",
+      "source": "assets/js/order-status.js",
+      "verify": [
+        "This order was refunded."
+      ],
+      "note": "live audit 2026-12-11"
+    },
+    {
+      "key": "status.sent",
+      "text": "Sent",
+      "source": "assets/js/order-status.js",
+      "verify": [
+        "Sent"
+      ],
+      "note": "live audit 2026-12-11"
+    },
+    {
+      "key": "status.stuckSend",
+      "text": "Still stuck? Send us",
+      "source": "assets/js/order-status.js",
+      "verify": [
+        "Still stuck? "
+      ],
+      "note": "live audit 2026-12-11"
+    },
+    {
+      "key": "status.stuckTail",
+      "text": "and the email you paid with, and a real person will check where it stands",
+      "source": "assets/js/order-status.js",
+      "verify": [
+        "and the email you paid with, and a real person will check where it stands"
+      ],
+      "note": "live audit 2026-12-11"
+    },
+    {
+      "key": "status.tooMany",
+      "text": "Too many lookups; try again in a minute.",
+      "source": "assets/js/order-status.js",
+      "verify": [
+        "Too many lookups; try again in a minute."
+      ],
+      "note": "live audit 2026-12-11"
+    },
+    {
+      "key": "status.twoDays",
+      "text": "within two business days",
+      "source": "assets/js/order-status.js",
+      "verify": [
+        "within two business days"
+      ],
+      "note": "live audit 2026-12-11"
+    },
+    {
+      "key": "status.whatsInIt",
+      "text": "What's in it",
+      "source": "assets/js/order-status.js",
+      "verify": [
+        "What's in it"
+      ],
+      "note": "live audit 2026-12-11"
+    },
+    {
+      "key": "status.writeYourself",
+      "text": "Prefer to write it yourself? We're at",
+      "source": "assets/js/order-status.js",
+      "verify": [
+        "Prefer to write it yourself?"
+      ],
+      "note": "live audit 2026-12-11"
+    },
+    {
+      "key": "thanks.awaiting",
+      "text": "Awaiting confirmation",
       "source": "assets/js/thank-you.js",
       "verify": [
-        "No order to show here"
+        "Awaiting confirmation"
       ],
-      "note": "shown when the page loads without a valid checkout session id"
+      "note": "live audit 2026-12-11"
+    },
+    {
+      "key": "thanks.gcApplied",
+      "text": "Gift card applied: -",
+      "source": "assets/js/thank-you.js",
+      "verify": [
+        "Gift card applied: -"
+      ],
+      "note": "live audit 2026-12-11"
+    },
+    {
+      "key": "thanks.home",
+      "text": "Once You Get It Home",
+      "source": "assets/js/thank-you.js",
+      "verify": [
+        "Once You Get It Home"
+      ],
+      "note": "live audit 2026-12-11"
+    },
+    {
+      "key": "thanks.promoApplied",
+      "text": "Promo code applied: -",
+      "source": "assets/js/thank-you.js",
+      "verify": [
+        "Promo code applied: -"
+      ],
+      "note": "live audit 2026-12-11"
+    },
+    {
+      "key": "thankYou.birthdayBadDate",
+      "text": "Enter your birthday as month and day, like 06/14.",
+      "source": "assets/js/thank-you.js",
+      "verify": [
+        "\"Enter your birthday as month and day, like 06/14.\""
+      ],
+      "note": "birthday form validation"
+    },
+    {
+      "key": "thankYou.birthdayBadEmail",
+      "text": "Enter the email address to send your birthday treat to.",
+      "source": "assets/js/thank-you.js",
+      "verify": [
+        "\"Enter the email address to send your birthday treat to.\""
+      ],
+      "note": "birthday form validation"
     },
     {
       "key": "thankYou.body",
@@ -712,22 +2678,22 @@
       "note": "shown alongside thankYou.noOrder for the no-session case"
     },
     {
-      "key": "thankYou.orderConfirmationEyebrow",
-      "text": "Order Confirmation",
+      "key": "thankYou.checkAgain",
+      "text": "Check again",
       "source": "assets/js/thank-you.js",
       "verify": [
-        "eyebrowEl.textContent = \"Order Confirmation\""
+        "\"Check again\""
       ],
-      "note": "eyebrow text for both the no-session case and showUnconfirmed()"
+      "note": "showRetry() button"
     },
     {
-      "key": "thankYou.notConfirmedYet",
-      "text": "Not confirmed yet",
+      "key": "thankYou.checkInbox",
+      "text": "Check the inbox",
       "source": "assets/js/thank-you.js",
       "verify": [
-        "Not confirmed yet"
+        "\"Check the inbox\""
       ],
-      "note": "showUnconfirmed()'s status-badge text"
+      "note": "timeline step 3 sub, digital"
     },
     {
       "key": "thankYou.confirmingPayment",
@@ -739,6 +2705,190 @@
       "note": "status-badge text shown while /api/order-summary is in flight"
     },
     {
+      "key": "thankYou.coveredInFull",
+      "text": "Covered in full",
+      "source": "assets/js/thank-you.js",
+      "verify": [
+        "Covered in full"
+      ],
+      "note": "timeline step for a $0 order (2026-12 audit)"
+    },
+    {
+      "key": "thankYou.deliveredByEmail",
+      "text": "Delivered By Email",
+      "source": "assets/js/thank-you.js",
+      "verify": [
+        "\"Delivered By Email\""
+      ],
+      "note": "timeline step 3, digital order"
+    },
+    {
+      "key": "thankYou.emailOrders",
+      "text": "Email orders@yallternativeliving.com",
+      "source": "assets/js/thank-you.js",
+      "verify": [
+        "\"Email orders@yallternativeliving.com\""
+      ],
+      "note": "showRetry(): mailto link text"
+    },
+    {
+      "key": "thankYou.freeOrderLede",
+      "text": "Your order is in and headed for the workbench in Landrum, SC. Most orders ship in 1–3 business days. Nothing was charged, so Stripe won't send a receipt: your confirmation comes by email from us at Y'allternative Living, and we'll send tracking the moment it ships.",
+      "source": "assets/js/thank-you.js",
+      "verify": [
+        "Nothing was charged, so Stripe won't send a receipt: your confirmation comes by ",
+        "headed for the workbench in Landrum, SC. Most orders ship in "
+      ],
+      "note": "nextStepsLede(): a $0 order that ships"
+    },
+    {
+      "key": "thankYou.ledeDigital",
+      "text": "Your order is in, and there's nothing to ship: it's delivered by email. Your receipt is on its way by email from Stripe.",
+      "source": "assets/js/thank-you.js",
+      "verify": [
+        "Your order is in, and there's nothing to ship: it's delivered by email. "
+      ],
+      "note": "nextStepsLede(): paid, gift card only"
+    },
+    {
+      "key": "thankYou.ledeDigitalCovered",
+      "text": "Your order is in, and there's nothing to ship: it's delivered by email. Nothing was charged, so Stripe won't send a receipt: your confirmation comes by email from us at Y'allternative Living.",
+      "source": "assets/js/thank-you.js",
+      "verify": [
+        "Your order is in, and there's nothing to ship: it's delivered by email. ",
+        "Nothing was charged, so Stripe won't send a receipt: your confirmation comes by "
+      ],
+      "note": "nextStepsLede(): $0, gift card only"
+    },
+    {
+      "key": "thankYou.ledePickup",
+      "text": "Your order is in. We'll have it packed and waiting at our table at the market you picked, no shipping needed. Your receipt is on its way by email from Stripe, and the market, date and hours are in your confirmation from us.",
+      "source": "assets/js/thank-you.js",
+      "verify": [
+        "packed and waiting at our table at the market you "
+      ],
+      "note": "nextStepsLede(): paid, market pick-up"
+    },
+    {
+      "key": "thankYou.ledePickupCovered",
+      "text": "Your order is in. We'll have it packed and waiting at our table at the market you picked, no shipping needed. Nothing was charged, so Stripe won't send a receipt: your confirmation comes by email from us at Y'allternative Living, and the market, date and hours are in your confirmation from us.",
+      "source": "assets/js/thank-you.js",
+      "verify": [
+        "packed and waiting at our table at the market you ",
+        "Nothing was charged, so Stripe won't send a receipt: your confirmation comes by "
+      ],
+      "note": "nextStepsLede(): $0, market pick-up"
+    },
+    {
+      "key": "thankYou.ledeShip",
+      "text": "Your order is in and headed for the workbench in Landrum, SC. Most orders ship in 1–3 business days. Your receipt is on its way by email from Stripe, and we'll send tracking the moment it ships.",
+      "source": "assets/js/thank-you.js",
+      "verify": [
+        "headed for the workbench in Landrum, SC. Most orders ship in ",
+        "Your receipt is on its way by email from Stripe"
+      ],
+      "note": "nextStepsLede(): a paid order that ships"
+    },
+    {
+      "key": "thankYou.marketPickUp",
+      "text": "Market Pick-Up",
+      "source": "assets/js/thank-you.js",
+      "verify": [
+        "\"Market Pick-Up\""
+      ],
+      "note": "timeline step 3, pick-up order"
+    },
+    {
+      "key": "thankYou.noOrder",
+      "text": "No order to show here",
+      "source": "assets/js/thank-you.js",
+      "verify": [
+        "No order to show here"
+      ],
+      "note": "shown when the page loads without a valid checkout session id"
+    },
+    {
+      "key": "thankYou.notConfirmedYet",
+      "text": "Not confirmed yet",
+      "source": "assets/js/thank-you.js",
+      "verify": [
+        "Not confirmed yet"
+      ],
+      "note": "showUnconfirmed()'s status-badge text"
+    },
+    {
+      "key": "thankYou.notFoundLede",
+      "text": "We couldn't find a finished payment for this checkout. If Stripe emailed you a receipt, your order is in and this page is just behind; if not, nothing was charged and your cart is still saved.",
+      "source": "assets/js/thank-you.js",
+      "verify": [
+        "We couldn't find a finished payment for this checkout. If Stripe emailed you a "
+      ],
+      "note": "showUnconfirmed(false): no paid order under this reference"
+    },
+    {
+      "key": "thankYou.orderConfirmationEyebrow",
+      "text": "Order Confirmation",
+      "source": "assets/js/thank-you.js",
+      "verify": [
+        "eyebrowEl.textContent = \"Order Confirmation\""
+      ],
+      "note": "eyebrow text for both the no-session case and showUnconfirmed()"
+    },
+    {
+      "key": "thankYou.orderConfirmed",
+      "text": "Order Confirmed",
+      "source": "assets/js/thank-you.js",
+      "verify": [
+        "\"Order Confirmed\""
+      ],
+      "note": "badge and eyebrow for a $0 order (2026-12 audit)"
+    },
+    {
+      "key": "thankYou.orderReceived",
+      "text": "Order Received",
+      "source": "assets/js/thank-you.js",
+      "verify": [
+        "\"Order Received\""
+      ],
+      "note": "eyebrow while confirming"
+    },
+    {
+      "key": "thankYou.packedWaiting",
+      "text": "Packed and waiting at our table",
+      "source": "assets/js/thank-you.js",
+      "verify": [
+        "\"Packed and waiting at our table\""
+      ],
+      "note": "timeline step 3 sub, pick-up"
+    },
+    {
+      "key": "thankYou.pendingLede",
+      "text": "One moment while we confirm your payment with Stripe. This usually takes a second or two; your order details will appear right here.",
+      "source": "assets/js/thank-you.js",
+      "verify": [
+        "One moment while we confirm your payment with Stripe. This usually takes a "
+      ],
+      "note": "showPending()"
+    },
+    {
+      "key": "thankYou.personWillLook",
+      "text": "and a person will look.",
+      "source": "assets/js/thank-you.js",
+      "verify": [
+        "\" and a person will look.\""
+      ],
+      "note": "showRetry(): tail after the email link"
+    },
+    {
+      "key": "thankYou.stillNotShowing",
+      "text": "Still not showing?",
+      "source": "assets/js/thank-you.js",
+      "verify": [
+        "\"Still not showing? \""
+      ],
+      "note": "showRetry(): lead-in to the email link"
+    },
+    {
       "key": "thankYou.unconfirmedLede",
       "text": "We couldn't reach our order system to confirm this one just now. That says nothing about your payment: if Stripe emailed you a receipt, your order is in.",
       "source": "assets/js/thank-you.js",
@@ -746,15 +2896,6 @@
         "We couldn't reach our order system to confirm this one just now. That says "
       ],
       "note": "showUnconfirmed(true): the Worker did not answer"
-    },
-    {
-      "key": "journal.comingSoon",
-      "text": "Savanna is stirring up some stories. Check back soon for herbal folklore, batch updates, and behind-the-scenes thoughts.",
-      "source": "assets/js/main.js",
-      "verify": [
-        "Savanna is stirring up some stories. Check back soon for herbal folklore, batch updates, and behind-the-scenes thoughts."
-      ],
-      "note": "the journal page's coming-soon placeholder, shown while the journal feature flag is off or has no posts"
     },
     {
       "key": "tpl.addGiftCard",
@@ -766,58 +2907,49 @@
       "note": "gift dialog's primary button; amount comes from the preset/custom picker (live audit LOW-1)"
     },
     {
-      "key": "tpl.writeReviewOf",
-      "text": "Write a review of {product}",
+      "key": "tpl.allN",
+      "text": "all {n}",
+      "source": "assets/js/cart.js",
+      "verify": [
+        "tpl.allN"
+      ],
+      "note": "the count phrase in the nudge when the tier is more than 2"
+    },
+    {
+      "key": "tpl.allPastPopups",
+      "text": "See All Past Pop-ups ({count})",
+      "source": "assets/js/main.js",
+      "verify": [
+        "tpl.allPastPopups"
+      ],
+      "note": "live audit 2026-12-11"
+    },
+    {
+      "key": "tpl.avgOutOf5",
+      "text": "{avg} out of 5",
       "source": "scripts/build-site-data.js",
       "verify": [
-        "tpl.writeReviewOf"
+        "tpl.avgOutOf5"
       ],
-      "note": "PDP review-form heading, one per product page"
+      "note": "the <strong> average inside the PDP reviews summary paragraph"
     },
     {
-      "key": "tpl.enlargePhoto",
-      "text": "Enlarge photo of {product}",
-      "source": "scripts/build-site-data.js",
-      "verify": [
-        "tpl.enlargePhoto"
-      ],
-      "note": "the product page gallery's main-photo button (a shop card's photo is a link to that page now, not a lightbox trigger)"
-    },
-    {
-      "key": "tpl.viewPhotoOf",
-      "text": "View photo {n} of {total} for {product}",
+      "key": "tpl.bundleVariantLabel",
+      "text": "{product} — {variant}",
       "source": "assets/js/main.js",
       "verify": [
-        "tpl.viewPhotoOf"
+        "tpl.bundleVariantLabel"
       ],
-      "note": "shop-card photo gallery's dot buttons (cardGalleryHTML)"
+      "note": "gift-set bundle variant picker's field label"
     },
     {
-      "key": "tpl.variantFor",
-      "text": "{variant} for {product}",
+      "key": "tpl.buyTickets",
+      "text": "Buy Tickets — {price}",
       "source": "assets/js/main.js",
       "verify": [
-        "tpl.variantFor"
+        "tpl.buyTickets"
       ],
-      "note": "size/scent/blend <select> aria-label; {variant} is itself an ordinary dictionary phrase (tpl.variantSize etc.)"
-    },
-    {
-      "key": "tpl.saveForLater",
-      "text": "Save {product} for later",
-      "source": "assets/js/main.js",
-      "verify": [
-        "tpl.saveForLater"
-      ],
-      "note": "wish-btn aria-label, not-yet-saved state; kept in sync by syncWishButtons()"
-    },
-    {
-      "key": "tpl.removeFromSaved",
-      "text": "Remove {product} from saved items",
-      "source": "assets/js/main.js",
-      "verify": [
-        "tpl.removeFromSaved"
-      ],
-      "note": "wish-btn aria-label, saved state; kept in sync by syncWishButtons()"
+      "note": "live audit 2026-12-11"
     },
     {
       "key": "tpl.cardRatingSrOne",
@@ -856,184 +2988,92 @@
       "note": "ratingHTML()'s visible (aria-hidden) count span, multi-review case"
     },
     {
-      "key": "tpl.avgOutOf5",
-      "text": "{avg} out of 5",
-      "source": "scripts/build-site-data.js",
-      "verify": [
-        "tpl.avgOutOf5"
-      ],
-      "note": "the <strong> average inside the PDP reviews summary paragraph"
-    },
-    {
-      "key": "tpl.pdpReviewsSummaryOne",
-      "text": "from {count} review of this product",
-      "source": "scripts/build-site-data.js",
-      "verify": [
-        "tpl.pdpReviewsSummary"
-      ],
-      "note": "PDP reviews summary trailing span, 1-review case"
-    },
-    {
-      "key": "tpl.pdpReviewsSummaryOther",
-      "text": "from {count} reviews of this product",
-      "source": "scripts/build-site-data.js",
-      "verify": [
-        "tpl.pdpReviewsSummary"
-      ],
-      "note": "PDP reviews summary trailing span, multi-review case"
-    },
-    {
-      "key": "tpl.bundleVariantLabel",
-      "text": "{product} — {variant}",
-      "source": "assets/js/main.js",
-      "verify": [
-        "tpl.bundleVariantLabel"
-      ],
-      "note": "gift-set bundle variant picker's field label"
-    },
-    {
-      "key": "tpl.notForSaleBatchDate",
-      "text": "Not for sale yet · estimated batch date {date}",
-      "source": "scripts/build-site-data.js",
-      "verify": [
-        "tpl.notForSaleBatchDate"
-      ],
-      "note": "coming-soon PDP trust strip; only the dated branch needs a template"
-    },
-    {
-      "key": "tpl.completeTheRitual",
-      "text": "Complete the Ritual: {ritual}",
-      "source": "scripts/build-site-data.js",
-      "verify": [
-        "tpl.completeTheRitual"
-      ],
-      "note": "PDP ritual-pairing section heading; also used verbatim by the quiz-result modal's compact ritual card in assets/js/main.js"
-    },
-    {
-      "key": "tpl.ritualStepTag",
-      "text": "Step {n}: {category}",
-      "source": "scripts/build-site-data.js",
-      "verify": [
-        "tpl.ritualStepTag"
-      ],
-      "note": "\"Step 2: Body & Skin\" tag on each paired product in the PDP ritual section; {category} is itself an ordinary dictionary phrase"
-    },
-    {
-      "key": "tpl.searchResultsFound",
-      "text": "Found {products} products, {events} events, and {faqs} FAQs for {query}",
-      "source": "assets/js/main.js",
-      "verify": [
-        "tpl.searchResultsFound"
-      ],
-      "note": "global search's live-region result count, no journal posts indexed"
-    },
-    {
-      "key": "tpl.searchResultsFoundWithJournal",
-      "text": "Found {products} products, {journal} articles, {events} events, and {faqs} FAQs for {query}",
-      "source": "assets/js/main.js",
-      "verify": [
-        "tpl.searchResultsFoundWithJournal"
-      ],
-      "note": "global search's live-region result count, journal posts indexed"
-    },
-    {
-      "key": "tpl.searchNoResults",
-      "text": "No results found for {query}",
-      "source": "assets/js/main.js",
-      "verify": [
-        "tpl.searchNoResults"
-      ],
-      "note": "global search's live-region result count, zero results"
-    },
-    {
-      "key": "tpl.itemAddedToCart",
-      "text": "{item} added to cart",
+      "key": "tpl.cartAllInCart",
+      "text": "Only {count} of {item} left, and they're in your cart.",
       "source": "assets/js/cart.js",
       "verify": [
-        "tpl.itemAddedToCart"
+        "tpl.cartAllInCart"
       ],
-      "note": "announceAdded()'s live-region text, used by every add-to-cart path"
+      "note": "live audit 2026-12-11"
     },
     {
-      "key": "tpl.milestoneFirst",
-      "text": "Add {amount} for {reward}!",
+      "key": "tpl.cartCardLeft",
+      "text": "{amount} available",
       "source": "assets/js/cart.js",
       "verify": [
-        "tpl.milestoneFirst"
+        "tpl.cartCardLeft"
       ],
-      "note": "calculateMilestoneStatus()'s shipping-progress message, first (only) milestone; {reward} is CMS copy (shop.shippingMilestones), substituted verbatim like a product name"
+      "note": "live audit 2026-12-11"
     },
     {
-      "key": "tpl.milestoneNext",
-      "text": "Add {amount} more to unlock a {reward}!",
+      "key": "tpl.cartEach",
+      "text": "{price} ea",
       "source": "assets/js/cart.js",
       "verify": [
-        "tpl.milestoneNext"
+        "tpl.cartEach"
       ],
-      "note": "calculateMilestoneStatus()'s shipping-progress message, a later milestone"
+      "note": "live audit 2026-12-11"
     },
     {
-      "key": "tpl.milestoneAllUnlocked",
-      "text": "🎉 All perks unlocked! Free Shipping + {rewards}!",
+      "key": "tpl.cartFewer",
+      "text": "That's all there is, so your cart now has: {items}.",
       "source": "assets/js/cart.js",
       "verify": [
-        "tpl.milestoneAllUnlocked"
+        "tpl.cartFewer"
       ],
-      "note": "calculateMilestoneStatus() at the top tier, two or more milestones; {rewards} is the CMS reward names joined with ' + ', substituted verbatim"
+      "note": "live audit 2026-12-11"
     },
     {
-      "key": "cart.milestoneAllUnlockedShipping",
-      "text": "🎉 All perks unlocked! Free Shipping!",
+      "key": "tpl.cartGiftCardAmount",
+      "text": "Amount: {amount}",
       "source": "assets/js/cart.js",
       "verify": [
-        "cart.milestoneAllUnlockedShipping"
+        "tpl.cartGiftCardAmount"
       ],
-      "note": "calculateMilestoneStatus() at the top tier when shipping is the only perk"
+      "note": "a gift-card line's amount, in place of the raw 'Preset $NN' price token; {amount} is formatted money"
     },
     {
-      "key": "tpl.milestoneSingleUnlocked",
-      "text": "🎉 You've unlocked {reward}!",
+      "key": "tpl.cartGone",
+      "text": "No longer available, so it left your cart: {items}.",
       "source": "assets/js/cart.js",
       "verify": [
-        "tpl.milestoneSingleUnlocked"
+        "tpl.cartGone"
       ],
-      "note": "calculateMilestoneStatus() when there is exactly one milestone; {reward} is CMS copy"
+      "note": "live audit 2026-12-11"
     },
     {
-      "key": "cart.checkoutUnavailable",
-      "text": "Sorry, checkout isn't available right now. Please try again in a moment.",
+      "key": "tpl.cartMilestoneFreeItem",
+      "text": "Free {item}",
       "source": "assets/js/cart.js",
       "verify": [
-        "cart.checkoutUnavailable"
-      ],
-      "note": "the checkout() failure message when the Worker gives no shopperMessage; rendered in a role=alert"
+        "tpl.cartMilestoneFreeItem"
+      ]
     },
     {
-      "key": "tpl.checkoutErrorAnnounce",
-      "text": "Checkout error: {message}",
-      "source": "assets/js/buy-now.js",
-      "verify": [
-        "tpl.checkoutErrorAnnounce"
-      ],
-      "note": "the live-region announcement wrapping that message"
-    },
-    {
-      "key": "tpl.upsellAdd",
-      "text": "+ Add {price}",
+      "key": "tpl.cartNoRoom",
+      "text": "There isn't enough left to add more of {item} to this cart.",
       "source": "assets/js/cart.js",
       "verify": [
-        "tpl.upsellAdd"
+        "tpl.cartNoRoom"
       ],
-      "note": "the 'you might also like' add button; {price} is formatted money"
+      "note": "live audit 2026-12-11"
     },
     {
-      "key": "tpl.cartVariant",
-      "text": "Variant: {variant}",
+      "key": "tpl.cartOptGiftCards",
+      "text": "Gift cards ({count})",
       "source": "assets/js/cart.js",
       "verify": [
-        "tpl.cartVariant"
+        "tpl.cartOptGiftCards"
+      ]
+    },
+    {
+      "key": "tpl.cartQtyAnnounce",
+      "text": "Quantity {qty}, estimated total {total}",
+      "source": "assets/js/cart.js",
+      "verify": [
+        "tpl.cartQtyAnnounce"
       ],
-      "note": "a line item's variant label; {variant} is the CMS option label"
+      "note": "the live-region announcement after a quantity change; {total} is formatted money"
     },
     {
       "key": "tpl.cartRecipient",
@@ -1043,42 +3083,6 @@
         "tpl.cartRecipient"
       ],
       "note": "a gift-card line's recipient; {email} is what the shopper typed"
-    },
-    {
-      "key": "cart.startingCheckout",
-      "text": "Starting checkout…",
-      "source": "assets/js/cart.js",
-      "verify": [
-        "cart.startingCheckout"
-      ],
-      "note": "the Checkout (and Buy Now) button while the Worker is being asked for a session, before any Stripe URL exists"
-    },
-    {
-      "key": "cart.redirecting",
-      "text": "Redirecting…",
-      "source": "assets/js/cart.js",
-      "verify": [
-        "cart.redirecting"
-      ],
-      "note": "the Checkout button once a Stripe URL exists and the browser has been sent to it"
-    },
-    {
-      "key": "cart.checkoutOffline",
-      "text": "Looks like you're offline. Check your connection, then try Checkout again.",
-      "source": "assets/js/buy-now.js",
-      "verify": [
-        "cart.checkoutOffline"
-      ],
-      "note": "the checkout failure message when the request got no answer and navigator.onLine is false"
-    },
-    {
-      "key": "cart.undo",
-      "text": "Undo",
-      "source": "assets/js/cart.js",
-      "verify": [
-        "cart.undo"
-      ],
-      "note": "the button on the removed-line notice"
     },
     {
       "key": "tpl.cartRemoved",
@@ -1097,2338 +3101,6 @@
         "tpl.cartRemovedAnnounce"
       ],
       "note": "the live-region announcement after a line is removed"
-    },
-    {
-      "key": "cart.saveForLater",
-      "text": "Save for later",
-      "source": "assets/js/cart.js",
-      "verify": [
-        "cart.saveForLater"
-      ],
-      "note": "the secondary Save for later button on eligible cart drawer lines"
-    },
-    {
-      "key": "tpl.cartSaved",
-      "text": "Saved {item} for later.",
-      "source": "assets/js/cart.js",
-      "verify": [
-        "tpl.cartSaved"
-      ],
-      "note": "the saved-for-later notice beside Undo; {item} is the product name"
-    },
-    {
-      "key": "tpl.cartSavedAnnounce",
-      "text": "Saved {item} for later. Undo available",
-      "source": "assets/js/cart.js",
-      "verify": [
-        "tpl.cartSavedAnnounce"
-      ],
-      "note": "the live-region announcement after a line is saved for later"
-    },
-    {
-      "key": "tpl.cartVariantAnnounce",
-      "text": "{item} updated to {variant}, estimated total {total}",
-      "source": "assets/js/cart.js",
-      "verify": [
-        "tpl.cartVariantAnnounce"
-      ],
-      "note": "the live-region announcement after switching a line item's variant inside the cart drawer"
-    },
-    {
-      "key": "tpl.cartQtyAnnounce",
-      "text": "Quantity {qty}, estimated total {total}",
-      "source": "assets/js/cart.js",
-      "verify": [
-        "tpl.cartQtyAnnounce"
-      ],
-      "note": "the live-region announcement after a quantity change; {total} is formatted money"
-    },
-    {
-      "key": "cart.upsellAdded",
-      "text": "Added",
-      "source": "assets/js/cart.js",
-      "verify": [
-        "cart.upsellAdded"
-      ],
-      "note": "a 'you might also like' card for the moment after it was tapped"
-    },
-    {
-      "key": "tpl.cartGiftCardAmount",
-      "text": "Amount: {amount}",
-      "source": "assets/js/cart.js",
-      "verify": [
-        "tpl.cartGiftCardAmount"
-      ],
-      "note": "a gift-card line's amount, in place of the raw 'Preset $NN' price token; {amount} is formatted money"
-    },
-    {
-      "key": "cart.freeGiftNote",
-      "text": "Added to your order at checkout.",
-      "source": "assets/js/cart.js",
-      "verify": [
-        "cart.freeGiftNote"
-      ],
-      "note": "under the free pocket salve line the drawer shows once the order has earned it"
-    },
-    {
-      "key": "cart.shippingFree",
-      "text": "Free",
-      "source": "assets/js/cart.js",
-      "verify": [
-        "cart.shippingFree"
-      ],
-      "note": "the shipping value in the totals row when shipping is free"
-    },
-    {
-      "key": "cart.mixMatchLabel",
-      "text": "Mix & Match:",
-      "source": "assets/js/cart.js",
-      "verify": [
-        "cart.mixMatchLabel"
-      ],
-      "note": "the bold label on the volume-tier nudge"
-    },
-    {
-      "key": "cart.both",
-      "text": "both",
-      "source": "assets/js/cart.js",
-      "verify": [
-        "cart.both"
-      ],
-      "note": "the count word in the nudge when the tier is 2"
-    },
-    {
-      "key": "tpl.allN",
-      "text": "all {n}",
-      "source": "assets/js/cart.js",
-      "verify": [
-        "tpl.allN"
-      ],
-      "note": "the count phrase in the nudge when the tier is more than 2"
-    },
-    {
-      "key": "tpl.mixMatchNeed",
-      "text": "Add {needed} more {item} to get {all} for {price} each!",
-      "source": "assets/js/cart.js",
-      "verify": [
-        "tpl.mixMatchNeed"
-      ],
-      "note": "the nudge before the tier is reached; {item} is '2 oz salve'-style CMS text, {all} is cart.both or tpl.allN, {price} is money"
-    },
-    {
-      "key": "tpl.mixMatchApplied",
-      "text": "{price}/ea {item} volume tier applied!",
-      "source": "assets/js/cart.js",
-      "verify": [
-        "tpl.mixMatchApplied"
-      ],
-      "note": "the nudge once the tier is reached"
-    },
-    {
-      "key": "tpl.mixMatchNext",
-      "text": "Add {amount} for {perk}!",
-      "source": "assets/js/cart.js",
-      "verify": [
-        "tpl.mixMatchNext"
-      ],
-      "note": "appended to the applied nudge when a further milestone is still ahead; {perk} is CMS copy"
-    },
-    {
-      "key": "tpl.photoNofM",
-      "text": "Photo {n} of {total}",
-      "source": "assets/js/main.js",
-      "verify": [
-        "tpl.photoNofM"
-      ],
-      "note": "lightbox live region announcing the current photo (showImage)"
-    },
-    {
-      "key": "tpl.photo",
-      "text": "Photo",
-      "source": "assets/js/main.js",
-      "verify": [
-        "tpl.photo"
-      ],
-      "note": "lightbox live region when a product has a single photo"
-    },
-    {
-      "key": "cart.havePromoCode",
-      "text": "Add promo code",
-      "source": "assets/data/content.json",
-      "verify": [
-        "Add promo code"
-      ],
-      "note": "site.promoCodePrompt, the promo-code disclosure in the cart drawer (cart.js falls back to the same text)"
-    },
-    {
-      "key": "cart.promoGiftCardPurchase",
-      "text": "Codes can't be used to buy gift cards. Take the gift card out of the cart to use one.",
-      "source": "assets/js/cart.js",
-      "verify": [
-        "Codes can't be used to buy gift cards. Take the gift card out of the cart to use one."
-      ],
-      "note": "promo box while the cart holds the shop's own gift card (promoGiftCardPurchaseNotice)"
-    },
-    {
-      "key": "cart.promoPlaceholder",
-      "text": "Promo code",
-      "source": "assets/js/cart.js",
-      "verify": [
-        "Promo code"
-      ]
-    },
-    {
-      "key": "cart.remove",
-      "text": "Remove",
-      "source": "assets/js/cart.js",
-      "verify": [
-        "Remove"
-      ]
-    },
-    {
-      "key": "cart.checking",
-      "text": "Checking…",
-      "source": "assets/js/cart.js",
-      "verify": [
-        "Checking…"
-      ]
-    },
-    {
-      "key": "cart.promoRemove",
-      "text": "Remove promo code",
-      "source": "assets/js/cart.js",
-      "verify": [
-        "Remove promo code"
-      ]
-    },
-    {
-      "key": "cart.promoRemoved",
-      "text": "Promo code removed",
-      "source": "assets/js/cart.js",
-      "verify": [
-        "Promo code removed"
-      ]
-    },
-    {
-      "key": "cart.promoEnterCode",
-      "text": "Please enter a promo code.",
-      "source": "assets/js/cart.js",
-      "verify": [
-        "Please enter a promo code."
-      ]
-    },
-    {
-      "key": "cart.promoUnknown",
-      "text": "That code isn't valid.",
-      "source": "assets/js/cart.js",
-      "verify": [
-        "That code isn't valid."
-      ]
-    },
-    {
-      "key": "cart.promoExpired",
-      "text": "That code has expired or has already been used.",
-      "source": "assets/js/cart.js",
-      "verify": [
-        "That code has expired or has already been used."
-      ]
-    },
-    {
-      "key": "tpl.promoMinimum",
-      "text": "This code needs a subtotal of at least {amount}.",
-      "source": "assets/js/cart.js",
-      "verify": [
-        "tpl.promoMinimum"
-      ],
-      "note": "the minimum-amount restriction on a Stripe promotion code; {amount} is formatted money"
-    },
-    {
-      "key": "cart.promoNotApplicable",
-      "text": "That code doesn't apply to anything in this cart.",
-      "source": "assets/js/cart.js",
-      "verify": [
-        "That code doesn't apply to anything in this cart."
-      ]
-    },
-    {
-      "key": "cart.promoMalformed",
-      "text": "Codes are letters and numbers only, up to 40 characters.",
-      "source": "assets/js/cart.js",
-      "verify": [
-        "Codes are letters and numbers only, up to 40 characters."
-      ]
-    },
-    {
-      "key": "cart.promoLooksLikeGiftCard",
-      "text": "That looks like a gift card. Enter it in the gift card box instead.",
-      "source": "assets/js/cart.js",
-      "verify": [
-        "That looks like a gift card. Enter it in the gift card box instead."
-      ]
-    },
-    {
-      "key": "cart.promoDisabled",
-      "text": "Promo codes aren't available right now.",
-      "source": "assets/js/cart.js",
-      "verify": [
-        "Promo codes aren't available right now."
-      ]
-    },
-    {
-      "key": "cart.promoThrottled",
-      "text": "Too many attempts, try again in a minute.",
-      "source": "assets/js/cart.js",
-      "verify": [
-        "Too many attempts, try again in a minute."
-      ],
-      "note": "the Worker's 5-a-minute limiter on /api/promo-preview (and the gift-card lookup's, which sends the same sentence)"
-    },
-    {
-      "key": "cart.promoUnavailable",
-      "text": "Codes can't be checked right now. Try again in a moment.",
-      "source": "assets/js/cart.js",
-      "verify": [
-        "Codes can't be checked right now. Try again in a moment."
-      ]
-    },
-    {
-      "key": "cart.promoRejected",
-      "text": "That code couldn't be applied to this order.",
-      "source": "assets/js/cart.js",
-      "verify": [
-        "That code couldn't be applied to this order."
-      ]
-    },
-    {
-      "key": "cart.promoFirstOrder",
-      "text": "first order only",
-      "source": "assets/js/cart.js",
-      "verify": [
-        "first order only"
-      ]
-    },
-    {
-      "key": "tpl.promoDiscountLine",
-      "text": "Promo code ({code})",
-      "source": "assets/js/cart.js",
-      "verify": [
-        "tpl.promoDiscountLine"
-      ],
-      "note": "the discount line in the cart totals"
-    },
-    {
-      "key": "tpl.promoApplied",
-      "text": "Promo code {code} applied ({amount} off)",
-      "source": "assets/js/cart.js",
-      "verify": [
-        "tpl.promoApplied"
-      ],
-      "note": "the live-region announcement when a code is applied"
-    },
-    {
-      "key": "tpl.promoPercentOff",
-      "text": "{percent}% off",
-      "source": "assets/js/cart.js",
-      "verify": [
-        "tpl.promoPercentOff"
-      ],
-      "note": "the terms line under an applied percent-off code"
-    },
-    {
-      "key": "tpl.promoAmountOff",
-      "text": "{amount} off",
-      "source": "assets/js/cart.js",
-      "verify": [
-        "tpl.promoAmountOff"
-      ],
-      "note": "the terms line under an applied amount-off code; {amount} is formatted money"
-    },
-    {
-      "key": "auto.moreInfoRsvp.b097db",
-      "text": "More Info / RSVP",
-      "source": "assets/js/main.js",
-      "verify": [
-        "More Info / RSVP"
-      ],
-      "note": "upcoming event card RSVP link text rendered by main.js"
-    },
-    {
-      "key": "home.hours",
-      "text": "Hours,",
-      "source": "assets/js/main.js",
-      "verify": [
-        "\"Hours\"",
-        "\", \""
-      ],
-      "note": "countdown ticker hours suffix rendered dynamically when event is under 24 hours away"
-    },
-    {
-      "key": "home.minsUntil",
-      "text": "Mins until",
-      "source": "assets/js/main.js",
-      "verify": [
-        "\"Mins\"",
-        "\" until \""
-      ],
-      "note": "countdown ticker suffix rendered dynamically when event is under 24 hours away"
-    },
-    {
-      "key": "home.day",
-      "text": "Day,",
-      "source": "assets/js/main.js",
-      "verify": [
-        "\"Day\"",
-        "\", \""
-      ],
-      "note": "countdown ticker unit word, assembled by countdownParts()/countdownHeroHtml() in main.js from the quoted literals"
-    },
-    {
-      "key": "home.hour",
-      "text": "Hour,",
-      "source": "assets/js/main.js",
-      "verify": [
-        "\"Hour\"",
-        "\", \""
-      ],
-      "note": "countdown ticker unit word, assembled by countdownParts()/countdownHeroHtml() in main.js from the quoted literals"
-    },
-    {
-      "key": "home.hourUntil",
-      "text": "Hour until",
-      "source": "assets/js/main.js",
-      "verify": [
-        "\"Hour\"",
-        "\" until \""
-      ],
-      "note": "countdown ticker unit word, assembled by countdownParts()/countdownHeroHtml() in main.js from the quoted literals"
-    },
-    {
-      "key": "home.minUntil",
-      "text": "Min until",
-      "source": "assets/js/main.js",
-      "verify": [
-        "\"Min\"",
-        "\" until \""
-      ],
-      "note": "countdown ticker unit word, assembled by countdownParts()/countdownHeroHtml() in main.js from the quoted literals"
-    },
-    {
-      "key": "home.lessThanAMinuteUntil",
-      "text": "Less than a minute until",
-      "source": "assets/js/main.js",
-      "verify": [
-        "Less than a minute until "
-      ],
-      "note": "countdown ticker unit word, assembled by countdownParts()/countdownHeroHtml() in main.js from the quoted literals"
-    },
-    {
-      "key": "home.days",
-      "text": "Days,",
-      "source": "assets/js/main.js",
-      "verify": [
-        "Days,"
-      ],
-      "note": "countdownHeroHtml runtime label"
-    },
-    {
-      "key": "home.hoursUntil",
-      "text": "Hours until",
-      "source": "assets/js/main.js",
-      "verify": [
-        "Hours until"
-      ],
-      "note": "countdownHeroHtml runtime label"
-    },
-    {
-      "key": "tpl.priceFrom",
-      "text": "From {price}",
-      "source": "assets/js/main.js",
-      "verify": [
-        "tpl.priceFrom"
-      ],
-      "note": "priceFromHTML(): a card's lowest buyable price (2026-12 audit)"
-    },
-    {
-      "key": "tpl.sheetResultsOne",
-      "text": "({count} result)",
-      "source": "assets/js/main.js",
-      "verify": [
-        "tpl.sheetResultsOne"
-      ],
-      "note": "the phone filter sheet's Apply button, after the CMS word: how many results closing it shows (syncSheetApplyCount)"
-    },
-    {
-      "key": "tpl.sheetResultsOther",
-      "text": "({count} results)",
-      "source": "assets/js/main.js",
-      "verify": [
-        "tpl.sheetResultsOther"
-      ],
-      "note": "plural of tpl.sheetResultsOne"
-    },
-    {
-      "key": "tpl.volumeNote",
-      "text": "{base} each · {min}+ for {price} each (Mix & Match)",
-      "source": "assets/js/main.js",
-      "verify": [
-        "tpl.volumeNote"
-      ],
-      "note": "the one multi-buy line on a product card, above its price (cardHTML)"
-    },
-    {
-      "key": "tpl.reviewRatedSr",
-      "text": "Rated {value} out of 5 stars.",
-      "source": "assets/js/reviews-engine.js",
-      "verify": [
-        "tpl.reviewRatedSr"
-      ],
-      "note": "sr-only star rating on a review card (also built statically by build-site-data.js) (2026-12 audit)"
-    },
-    {
-      "key": "tpl.etsyRatingInline",
-      "text": "{value} out of 5 on Etsy",
-      "source": "index.html",
-      "verify": [
-        "tpl.etsyRatingInline"
-      ],
-      "note": "the hero's shop rating (2026-12 audit)"
-    },
-    {
-      "key": "tpl.chooseOptionsAdd",
-      "text": "Choose Options & Add ({price})",
-      "source": "assets/js/shop-tools.js",
-      "verify": [
-        "tpl.chooseOptionsAdd"
-      ],
-      "note": "quiz result that needs a size/scent/blend choice first (2026-12 audit)"
-    },
-    {
-      "key": "home.nextWorkshop",
-      "text": "NEXT WORKSHOP:",
-      "source": "assets/js/main.js",
-      "verify": [
-        "home.nextWorkshop"
-      ],
-      "note": "hero ticker badge when the next event is a workshop (2026-12 audit)"
-    },
-    {
-      "key": "home.happeningNow",
-      "text": "HAPPENING NOW:",
-      "source": "assets/js/main.js",
-      "verify": [
-        "home.happeningNow"
-      ],
-      "note": "hero ticker badge while an event is open (2026-12 audit)"
-    },
-    {
-      "key": "search.pastEvent",
-      "text": "Past event",
-      "source": "assets/js/main.js",
-      "verify": [
-        "Past event"
-      ],
-      "note": "search result pill on an event that has ended (2026-12 audit)"
-    },
-    {
-      "key": "thankYou.freeOrderLede",
-      "text": "Your order is in and headed for the workbench in Landrum, SC. Most orders ship in 1–3 business days. Nothing was charged, so Stripe won't send a receipt: your confirmation comes by email from us at Y'allternative Living, and we'll send tracking the moment it ships.",
-      "source": "assets/js/thank-you.js",
-      "verify": [
-        "Nothing was charged, so Stripe won't send a receipt: your confirmation comes by ",
-        "headed for the workbench in Landrum, SC. Most orders ship in "
-      ],
-      "note": "nextStepsLede(): a $0 order that ships"
-    },
-    {
-      "key": "thankYou.orderConfirmed",
-      "text": "Order Confirmed",
-      "source": "assets/js/thank-you.js",
-      "verify": [
-        "\"Order Confirmed\""
-      ],
-      "note": "badge and eyebrow for a $0 order (2026-12 audit)"
-    },
-    {
-      "key": "thankYou.coveredInFull",
-      "text": "Covered in full",
-      "source": "assets/js/thank-you.js",
-      "verify": [
-        "Covered in full"
-      ],
-      "note": "timeline step for a $0 order (2026-12 audit)"
-    },
-    {
-      "key": "thankYou.ledeShip",
-      "text": "Your order is in and headed for the workbench in Landrum, SC. Most orders ship in 1–3 business days. Your receipt is on its way by email from Stripe, and we'll send tracking the moment it ships.",
-      "source": "assets/js/thank-you.js",
-      "verify": [
-        "headed for the workbench in Landrum, SC. Most orders ship in ",
-        "Your receipt is on its way by email from Stripe"
-      ],
-      "note": "nextStepsLede(): a paid order that ships"
-    },
-    {
-      "key": "thankYou.ledePickup",
-      "text": "Your order is in. We'll have it packed and waiting at our table at the market you picked, no shipping needed. Your receipt is on its way by email from Stripe, and the market, date and hours are in your confirmation from us.",
-      "source": "assets/js/thank-you.js",
-      "verify": [
-        "packed and waiting at our table at the market you "
-      ],
-      "note": "nextStepsLede(): paid, market pick-up"
-    },
-    {
-      "key": "thankYou.ledePickupCovered",
-      "text": "Your order is in. We'll have it packed and waiting at our table at the market you picked, no shipping needed. Nothing was charged, so Stripe won't send a receipt: your confirmation comes by email from us at Y'allternative Living, and the market, date and hours are in your confirmation from us.",
-      "source": "assets/js/thank-you.js",
-      "verify": [
-        "packed and waiting at our table at the market you ",
-        "Nothing was charged, so Stripe won't send a receipt: your confirmation comes by "
-      ],
-      "note": "nextStepsLede(): $0, market pick-up"
-    },
-    {
-      "key": "thankYou.ledeDigital",
-      "text": "Your order is in, and there's nothing to ship: it's delivered by email. Your receipt is on its way by email from Stripe.",
-      "source": "assets/js/thank-you.js",
-      "verify": [
-        "Your order is in, and there's nothing to ship: it's delivered by email. "
-      ],
-      "note": "nextStepsLede(): paid, gift card only"
-    },
-    {
-      "key": "thankYou.ledeDigitalCovered",
-      "text": "Your order is in, and there's nothing to ship: it's delivered by email. Nothing was charged, so Stripe won't send a receipt: your confirmation comes by email from us at Y'allternative Living.",
-      "source": "assets/js/thank-you.js",
-      "verify": [
-        "Your order is in, and there's nothing to ship: it's delivered by email. ",
-        "Nothing was charged, so Stripe won't send a receipt: your confirmation comes by "
-      ],
-      "note": "nextStepsLede(): $0, gift card only"
-    },
-    {
-      "key": "thankYou.notFoundLede",
-      "text": "We couldn't find a finished payment for this checkout. If Stripe emailed you a receipt, your order is in and this page is just behind; if not, nothing was charged and your cart is still saved.",
-      "source": "assets/js/thank-you.js",
-      "verify": [
-        "We couldn't find a finished payment for this checkout. If Stripe emailed you a "
-      ],
-      "note": "showUnconfirmed(false): no paid order under this reference"
-    },
-    {
-      "key": "thankYou.pendingLede",
-      "text": "One moment while we confirm your payment with Stripe. This usually takes a second or two; your order details will appear right here.",
-      "source": "assets/js/thank-you.js",
-      "verify": [
-        "One moment while we confirm your payment with Stripe. This usually takes a "
-      ],
-      "note": "showPending()"
-    },
-    {
-      "key": "thankYou.orderReceived",
-      "text": "Order Received",
-      "source": "assets/js/thank-you.js",
-      "verify": [
-        "\"Order Received\""
-      ],
-      "note": "eyebrow while confirming"
-    },
-    {
-      "key": "thankYou.checkAgain",
-      "text": "Check again",
-      "source": "assets/js/thank-you.js",
-      "verify": [
-        "\"Check again\""
-      ],
-      "note": "showRetry() button"
-    },
-    {
-      "key": "thankYou.marketPickUp",
-      "text": "Market Pick-Up",
-      "source": "assets/js/thank-you.js",
-      "verify": [
-        "\"Market Pick-Up\""
-      ],
-      "note": "timeline step 3, pick-up order"
-    },
-    {
-      "key": "thankYou.deliveredByEmail",
-      "text": "Delivered By Email",
-      "source": "assets/js/thank-you.js",
-      "verify": [
-        "\"Delivered By Email\""
-      ],
-      "note": "timeline step 3, digital order"
-    },
-    {
-      "key": "thankYou.packedWaiting",
-      "text": "Packed and waiting at our table",
-      "source": "assets/js/thank-you.js",
-      "verify": [
-        "\"Packed and waiting at our table\""
-      ],
-      "note": "timeline step 3 sub, pick-up"
-    },
-    {
-      "key": "thankYou.checkInbox",
-      "text": "Check the inbox",
-      "source": "assets/js/thank-you.js",
-      "verify": [
-        "\"Check the inbox\""
-      ],
-      "note": "timeline step 3 sub, digital"
-    },
-    {
-      "key": "thankYou.stillNotShowing",
-      "text": "Still not showing?",
-      "source": "assets/js/thank-you.js",
-      "verify": [
-        "\"Still not showing? \""
-      ],
-      "note": "showRetry(): lead-in to the email link"
-    },
-    {
-      "key": "thankYou.emailOrders",
-      "text": "Email orders@yallternativeliving.com",
-      "source": "assets/js/thank-you.js",
-      "verify": [
-        "\"Email orders@yallternativeliving.com\""
-      ],
-      "note": "showRetry(): mailto link text"
-    },
-    {
-      "key": "thankYou.personWillLook",
-      "text": "and a person will look.",
-      "source": "assets/js/thank-you.js",
-      "verify": [
-        "\" and a person will look.\""
-      ],
-      "note": "showRetry(): tail after the email link"
-    },
-    {
-      "key": "thankYou.birthdayBadEmail",
-      "text": "Enter the email address to send your birthday treat to.",
-      "source": "assets/js/thank-you.js",
-      "verify": [
-        "\"Enter the email address to send your birthday treat to.\""
-      ],
-      "note": "birthday form validation"
-    },
-    {
-      "key": "thankYou.birthdayBadDate",
-      "text": "Enter your birthday as month and day, like 06/14.",
-      "source": "assets/js/thank-you.js",
-      "verify": [
-        "\"Enter your birthday as month and day, like 06/14.\""
-      ],
-      "note": "birthday form validation"
-    },
-    {
-      "key": "welcome.checkInbox",
-      "text": "Check your inbox: that's where your 10% off code lands.",
-      "source": "assets/js/welcome.js",
-      "verify": [
-        "Check your inbox: that's where your 10% off code lands."
-      ],
-      "note": "showEmailed() lede"
-    },
-    {
-      "key": "welcome.codeGoesToInbox",
-      "text": "Your 10% off code goes to your inbox, so it only ever reaches you. Tell us which one.",
-      "source": "assets/js/welcome.js",
-      "verify": [
-        "Your 10% off code goes to your inbox, so it only ever reaches you. Tell us which one."
-      ],
-      "note": "showForm() lede"
-    },
-    {
-      "key": "cart.maxReached",
-      "text": "That's all we have of this one.",
-      "source": "assets/js/cart.js",
-      "verify": [
-        "That's all we have of this one."
-      ],
-      "note": "Announced when + is pressed at the stock limit."
-    },
-    {
-      "key": "tpl.cartGone",
-      "text": "No longer available, so it left your cart: {items}.",
-      "source": "assets/js/cart.js",
-      "verify": [
-        "tpl.cartGone"
-      ],
-      "note": "live audit 2026-12-11"
-    },
-    {
-      "key": "tpl.cartFewer",
-      "text": "That's all there is, so your cart now has: {items}.",
-      "source": "assets/js/cart.js",
-      "verify": [
-        "tpl.cartFewer"
-      ],
-      "note": "live audit 2026-12-11"
-    },
-    {
-      "key": "tpl.cartNoRoom",
-      "text": "There isn't enough left to add more of {item} to this cart.",
-      "source": "assets/js/cart.js",
-      "verify": [
-        "tpl.cartNoRoom"
-      ],
-      "note": "live audit 2026-12-11"
-    },
-    {
-      "key": "tpl.cartShareLost",
-      "text": "Items in this link we couldn't add (sold out, or a gift card): {count}.",
-      "source": "assets/js/cart.js",
-      "verify": [
-        "tpl.cartShareLost"
-      ],
-      "note": "live audit 2026-12-11"
-    },
-    {
-      "key": "tpl.cartSoldOut",
-      "text": "{item} is sold out, so it couldn't go in your cart.",
-      "source": "assets/js/cart.js",
-      "verify": [
-        "tpl.cartSoldOut"
-      ],
-      "note": "live audit 2026-12-11"
-    },
-    {
-      "key": "tpl.cartAllInCart",
-      "text": "Only {count} of {item} left, and they're in your cart.",
-      "source": "assets/js/cart.js",
-      "verify": [
-        "tpl.cartAllInCart"
-      ],
-      "note": "live audit 2026-12-11"
-    },
-    {
-      "key": "tpl.cartTier",
-      "text": "{min}+ for {price} applied",
-      "source": "assets/js/cart.js",
-      "verify": [
-        "tpl.cartTier"
-      ],
-      "note": "live audit 2026-12-11"
-    },
-    {
-      "key": "tpl.cartEach",
-      "text": "{price} ea",
-      "source": "assets/js/cart.js",
-      "verify": [
-        "tpl.cartEach"
-      ],
-      "note": "live audit 2026-12-11"
-    },
-    {
-      "key": "tpl.cartCardLeft",
-      "text": "{amount} available",
-      "source": "assets/js/cart.js",
-      "verify": [
-        "tpl.cartCardLeft"
-      ],
-      "note": "live audit 2026-12-11"
-    },
-    {
-      "key": "cart.giftCardDown",
-      "text": "Gift cards can't be checked right now. Your card is fine; try again in a moment.",
-      "source": "assets/js/cart.js",
-      "verify": [
-        "cart.giftCardDown"
-      ],
-      "note": "live audit 2026-12-11"
-    },
-    {
-      "key": "cart.pickupSelected",
-      "text": "Local Market Pick-up Selected ($0 Shipping)",
-      "source": "assets/js/cart.js",
-      "verify": [
-        "cart.pickupSelected"
-      ],
-      "note": "live audit 2026-12-11"
-    },
-    {
-      "key": "cart.pickupOn",
-      "text": "Local market pick-up selected. Shipping is free.",
-      "source": "assets/js/cart.js",
-      "verify": [
-        "cart.pickupOn"
-      ],
-      "note": "live audit 2026-12-11"
-    },
-    {
-      "key": "cart.pickupOff",
-      "text": "Local market pick-up deselected. Shipping applies.",
-      "source": "assets/js/cart.js",
-      "verify": [
-        "cart.pickupOff"
-      ],
-      "note": "live audit 2026-12-11"
-    },
-    {
-      "key": "cart.giftCardPaused",
-      "text": "Paused — gift cards cannot be used to buy another gift card.",
-      "source": "assets/js/cart.js",
-      "verify": [
-        "cart.giftCardPaused"
-      ],
-      "note": "live audit 2026-12-11"
-    },
-    {
-      "key": "cart.giftCardDiscount",
-      "text": "Gift Card Discount",
-      "source": "assets/js/cart.js",
-      "verify": [
-        "cart.giftCardDiscount"
-      ],
-      "note": "live audit 2026-12-11"
-    },
-    {
-      "key": "cart.secureStripe",
-      "text": "Secure checkout via Stripe",
-      "source": "assets/js/cart.js",
-      "verify": [
-        "Secure checkout via Stripe"
-      ],
-      "note": "live audit 2026-12-11"
-    },
-    {
-      "key": "cart.payCards",
-      "text": "Cards",
-      "source": "assets/js/cart.js",
-      "verify": [
-        "Cards"
-      ],
-      "note": "live audit 2026-12-11"
-    },
-    {
-      "key": "tpl.gcRounded",
-      "text": "Whole dollars only: rounded to {amount}.",
-      "source": "assets/js/gift-card.js",
-      "verify": [
-        "tpl.gcRounded"
-      ],
-      "note": "live audit 2026-12-11"
-    },
-    {
-      "key": "gift.amountMin",
-      "text": "The minimum is $10, so we've set it to $10.",
-      "source": "assets/js/gift-card.js",
-      "verify": [
-        "gift.amountMin"
-      ],
-      "note": "live audit 2026-12-11"
-    },
-    {
-      "key": "gift.amountMax",
-      "text": "The maximum is $500, so we've set it to $500.",
-      "source": "assets/js/gift-card.js",
-      "verify": [
-        "gift.amountMax"
-      ],
-      "note": "live audit 2026-12-11"
-    },
-    {
-      "key": "tpl.onlyLeft",
-      "text": "Only {count} left",
-      "source": "assets/js/main.js",
-      "verify": [
-        "tpl.onlyLeft"
-      ],
-      "note": "live audit 2026-12-11"
-    },
-    {
-      "key": "tpl.onlyLeftBatch",
-      "text": "Only {count} left in this batch",
-      "source": "scripts/build-site-data.js",
-      "verify": [
-        "tpl.onlyLeftBatch"
-      ],
-      "note": "live audit 2026-12-11"
-    },
-    {
-      "key": "tpl.shopCount",
-      "text": "Showing {shown} of {total} goods",
-      "source": "assets/js/main.js",
-      "verify": [
-        "tpl.shopCount"
-      ],
-      "note": "live audit 2026-12-11"
-    },
-    {
-      "key": "tpl.shopSetCount",
-      "text": "Showing {shown} of {total} gift sets",
-      "source": "assets/js/main.js",
-      "verify": [
-        "tpl.shopSetCount"
-      ],
-      "note": "live audit 2026-12-11"
-    },
-    {
-      "key": "tpl.shopNoMatch",
-      "text": "Nothing matches \"{query}\" — try resetting your filters with the button below.",
-      "source": "assets/js/main.js",
-      "verify": [
-        "tpl.shopNoMatch"
-      ],
-      "note": "live audit 2026-12-11"
-    },
-    {
-      "key": "tpl.shopNoMatchFilters",
-      "text": "Nothing matches those filters — try resetting your filters with the button below.",
-      "source": "assets/js/main.js",
-      "verify": [
-        "tpl.shopNoMatchFilters"
-      ],
-      "note": "live audit 2026-12-11"
-    },
-    {
-      "key": "tpl.reviewsAll",
-      "text": "All ratings ({count})",
-      "source": "assets/js/reviews-engine.js",
-      "verify": [
-        "tpl.reviewsAll"
-      ],
-      "note": "live audit 2026-12-11"
-    },
-    {
-      "key": "tpl.reviewsShowing",
-      "text": "Showing {count} reviews",
-      "source": "assets/js/reviews-engine.js",
-      "verify": [
-        "tpl.reviewsShowing"
-      ],
-      "note": "live audit 2026-12-11"
-    },
-    {
-      "key": "tpl.quizPicked",
-      "text": "Picked based on your answers.",
-      "source": "assets/js/shop-tools.js",
-      "verify": [
-        "tpl.quizPicked"
-      ],
-      "note": "live audit 2026-12-11"
-    },
-    {
-      "key": "shop.noItemsTitle",
-      "text": "No Apothecary Items Found",
-      "source": "assets/js/main.js",
-      "verify": [
-        "No Apothecary Items Found"
-      ],
-      "note": "live audit 2026-12-11"
-    },
-    {
-      "key": "shop.noItemsBody",
-      "text": "We couldn't find any salves, soaks, or goods matching your search or active filter.",
-      "source": "assets/js/main.js",
-      "verify": [
-        "matching your search or active filter."
-      ],
-      "note": "live audit 2026-12-11"
-    },
-    {
-      "key": "shop.resetFilters",
-      "text": "Reset Filters & Search",
-      "source": "assets/js/main.js",
-      "verify": [
-        "Reset Filters & Search"
-      ],
-      "note": "live audit 2026-12-11"
-    },
-    {
-      "key": "shop.batchTba",
-      "text": "Batch: To be announced",
-      "source": "assets/js/main.js",
-      "verify": [
-        "Batch: "
-      ],
-      "note": "live audit 2026-12-11; the rest is the product's estimatedBatchDate"
-    },
-    {
-      "key": "compare.compare",
-      "text": "Compare",
-      "source": "assets/js/main.js",
-      "verify": [
-        "Compare"
-      ],
-      "note": "live audit 2026-12-11"
-    },
-    {
-      "key": "compare.comparing",
-      "text": "Comparing",
-      "source": "assets/js/main.js",
-      "verify": [
-        "Comparing"
-      ],
-      "note": "live audit 2026-12-11"
-    },
-    {
-      "key": "compare.full",
-      "text": "3 is the most you can compare. Take one out first.",
-      "source": "assets/js/main.js",
-      "verify": [
-        "3 is the most you can compare. Take one out first."
-      ],
-      "note": "live audit 2026-12-11"
-    },
-    {
-      "key": "compare.title",
-      "text": "Compare Products",
-      "source": "assets/js/main.js",
-      "verify": [
-        "Compare Products"
-      ],
-      "note": "live audit 2026-12-11"
-    },
-    {
-      "key": "compare.feature",
-      "text": "Feature",
-      "source": "assets/js/main.js",
-      "verify": [
-        "Feature"
-      ],
-      "note": "live audit 2026-12-11"
-    },
-    {
-      "key": "compare.price",
-      "text": "Price",
-      "source": "assets/js/main.js",
-      "verify": [
-        "Price"
-      ],
-      "note": "live audit 2026-12-11"
-    },
-    {
-      "key": "compare.sizes",
-      "text": "Size / Variants",
-      "source": "assets/js/main.js",
-      "verify": [
-        "Size / Variants"
-      ],
-      "note": "live audit 2026-12-11"
-    },
-    {
-      "key": "compare.ingredients",
-      "text": "Key Botanicals & Ingredients",
-      "source": "assets/js/main.js",
-      "verify": [
-        "Key Botanicals & Ingredients"
-      ],
-      "note": "live audit 2026-12-11"
-    },
-    {
-      "key": "compare.seePage",
-      "text": "See product page",
-      "source": "assets/js/main.js",
-      "verify": [
-        "See product page"
-      ],
-      "note": "live audit 2026-12-11"
-    },
-    {
-      "key": "compare.action",
-      "text": "Action",
-      "source": "assets/js/main.js",
-      "verify": [
-        "Action"
-      ],
-      "note": "live audit 2026-12-11"
-    },
-    {
-      "key": "compare.view",
-      "text": "View Product",
-      "source": "assets/js/main.js",
-      "verify": [
-        "View Product"
-      ],
-      "note": "live audit 2026-12-11"
-    },
-    {
-      "key": "pdp.buyNow",
-      "text": "Buy Now",
-      "source": "scripts/build-site-data.js",
-      "verify": [
-        "Buy Now"
-      ],
-      "note": "live audit 2026-12-11"
-    },
-    {
-      "key": "pdp.soldOut",
-      "text": "Sold Out",
-      "source": "scripts/build-site-data.js",
-      "verify": [
-        "Sold Out"
-      ],
-      "note": "live audit 2026-12-11"
-    },
-    {
-      "key": "pdp.notifyBack",
-      "text": "Notify me when it is back",
-      "source": "scripts/build-site-data.js",
-      "verify": [
-        "Notify me when it is back"
-      ],
-      "note": "live audit 2026-12-11"
-    },
-    {
-      "key": "pdp.intensityMedium",
-      "text": "Medium",
-      "source": "scripts/build-site-data.js",
-      "verify": [
-        "Medium"
-      ],
-      "note": "live audit 2026-12-11"
-    },
-    {
-      "key": "pdp.intensityStrong",
-      "text": "Strong",
-      "source": "assets/data/products.json",
-      "verify": [
-        "\"intensity\": \"Strong\""
-      ],
-      "note": "live audit 2026-12-11"
-    },
-    {
-      "key": "orders.shipped",
-      "text": "Shipped",
-      "source": "assets/js/orders.js",
-      "verify": [
-        "Shipped"
-      ],
-      "note": "live audit 2026-12-11"
-    },
-    {
-      "key": "orders.delivered",
-      "text": "Delivered",
-      "source": "assets/js/orders.js",
-      "verify": [
-        "Delivered"
-      ],
-      "note": "live audit 2026-12-11"
-    },
-    {
-      "key": "orders.refunded",
-      "text": "Refunded",
-      "source": "assets/js/orders.js",
-      "verify": [
-        "Refunded"
-      ],
-      "note": "live audit 2026-12-11"
-    },
-    {
-      "key": "orders.cancelled",
-      "text": "Cancelled",
-      "source": "assets/js/orders.js",
-      "verify": [
-        "Cancelled"
-      ],
-      "note": "live audit 2026-12-11"
-    },
-    {
-      "key": "orders.disputed",
-      "text": "Under review",
-      "source": "assets/js/orders.js",
-      "verify": [
-        "Under review"
-      ],
-      "note": "live audit 2026-12-11"
-    },
-    {
-      "key": "orders.processing",
-      "text": "Paid, being packed",
-      "source": "assets/js/orders.js",
-      "verify": [
-        "Paid, being packed"
-      ],
-      "note": "live audit 2026-12-11"
-    },
-    {
-      "key": "orders.nothingToReorder",
-      "text": "Nothing from this order can go straight back in the cart. Gift cards, boxes, and gift sets are picked fresh from the shop.",
-      "source": "assets/js/orders.js",
-      "verify": [
-        "orders.nothingToReorder"
-      ],
-      "note": "live audit 2026-12-11"
-    },
-    {
-      "key": "orders.reorderedSome",
-      "text": "Added to your cart: {count}. Couldn't be added: {skipped}.",
-      "source": "assets/js/orders.js",
-      "verify": [
-        "orders.reorderedSome"
-      ],
-      "note": "live audit 2026-12-11"
-    },
-    {
-      "key": "orders.reorderedAll",
-      "text": "Added to your cart. Same order, same good stuff.",
-      "source": "assets/js/orders.js",
-      "verify": [
-        "Added to your cart. Same order, same good stuff."
-      ],
-      "note": "live audit 2026-12-11"
-    },
-    {
-      "key": "orders.placedOn",
-      "text": "Placed {date}",
-      "source": "assets/js/orders.js",
-      "verify": [
-        "orders.placedOn"
-      ],
-      "note": "live audit 2026-12-11"
-    },
-    {
-      "key": "orders.orderNumber",
-      "text": "Order #{ref}",
-      "source": "assets/js/orders.js",
-      "verify": [
-        "orders.orderNumber"
-      ],
-      "note": "live audit 2026-12-11"
-    },
-    {
-      "key": "orders.noLines",
-      "text": "The line items for this order are on its status page.",
-      "source": "assets/js/orders.js",
-      "verify": [
-        "The line items for this order are on its status page."
-      ],
-      "note": "live audit 2026-12-11"
-    },
-    {
-      "key": "orders.total",
-      "text": "Total: {total}",
-      "source": "assets/js/orders.js",
-      "verify": [
-        "orders.total"
-      ],
-      "note": "live audit 2026-12-11"
-    },
-    {
-      "key": "orders.track",
-      "text": "Track this shipment",
-      "source": "assets/js/orders.js",
-      "verify": [
-        "Track this shipment"
-      ],
-      "note": "live audit 2026-12-11"
-    },
-    {
-      "key": "orders.reorder",
-      "text": "Reorder",
-      "source": "assets/js/orders.js",
-      "verify": [
-        "Reorder"
-      ],
-      "note": "live audit 2026-12-11"
-    },
-    {
-      "key": "orders.printReceipt",
-      "text": "Print Receipt",
-      "source": "assets/js/orders.js",
-      "verify": [
-        "Print Receipt"
-      ],
-      "note": "live audit 2026-12-11"
-    },
-    {
-      "key": "orders.printReceiptAria",
-      "text": "Print Receipt for order {ref}",
-      "source": "assets/js/orders.js",
-      "verify": [
-        "orders.printReceiptAria"
-      ],
-      "note": "live audit 2026-12-11"
-    },
-    {
-      "key": "orders.printReceiptDateAria",
-      "text": "Print Receipt for order placed {date}",
-      "source": "assets/js/orders.js",
-      "verify": [
-        "orders.printReceiptDateAria"
-      ],
-      "note": "live audit 2026-12-11"
-    },
-    {
-      "key": "orders.statusLink",
-      "text": "Order status",
-      "source": "assets/js/orders.js",
-      "verify": [
-        "Order status"
-      ],
-      "note": "live audit 2026-12-11"
-    },
-    {
-      "key": "orders.needHelp",
-      "text": "Need help?",
-      "source": "assets/js/orders.js",
-      "verify": [
-        "Need help?"
-      ],
-      "note": "live audit 2026-12-11"
-    },
-    {
-      "key": "orders.needHelpAria",
-      "text": "Need help? Contact us about order {ref}",
-      "source": "assets/js/orders.js",
-      "verify": [
-        "orders.needHelpAria"
-      ],
-      "note": "live audit 2026-12-11"
-    },
-    {
-      "key": "orders.needHelpDateAria",
-      "text": "Need help? Contact us about order placed {date}",
-      "source": "assets/js/orders.js",
-      "verify": [
-        "orders.needHelpDateAria"
-      ],
-      "note": "live audit 2026-12-11"
-    },
-    {
-      "key": "orders.needHelpGenericAria",
-      "text": "Need help? Contact us about this order",
-      "source": "assets/js/orders.js",
-      "verify": [
-        "Need help? Contact us about this order"
-      ],
-      "note": "live audit 2026-12-11"
-    },
-    {
-      "key": "orders.points",
-      "text": "Alt-Points balance: {points}",
-      "source": "assets/js/orders.js",
-      "verify": [
-        "orders.points"
-      ],
-      "note": "live audit 2026-12-11"
-    },
-    {
-      "key": "orders.pointsToGo",
-      "text": "{points} more and a {reward} code lands in your inbox on its own.",
-      "source": "assets/js/orders.js",
-      "verify": [
-        "orders.pointsToGo"
-      ],
-      "note": "live audit 2026-12-11"
-    },
-    {
-      "key": "orders.pointsReady",
-      "text": "Your next reward code is on its way, or already in your inbox.",
-      "source": "assets/js/orders.js",
-      "verify": [
-        "Your next reward code is on its way, or already in your inbox."
-      ],
-      "note": "live audit 2026-12-11"
-    },
-    {
-      "key": "orders.heading",
-      "text": "Your orders ({count})",
-      "source": "assets/js/orders.js",
-      "verify": [
-        "orders.heading"
-      ],
-      "note": "live audit 2026-12-11"
-    },
-    {
-      "key": "orders.none",
-      "text": "No orders yet",
-      "source": "assets/js/orders.js",
-      "verify": [
-        "No orders yet"
-      ],
-      "note": "live audit 2026-12-11"
-    },
-    {
-      "key": "orders.noneText",
-      "text": "Nothing has been placed with this address on the site yet.",
-      "source": "assets/js/orders.js",
-      "verify": [
-        "Nothing has been placed with this address on the site yet."
-      ],
-      "note": "live audit 2026-12-11"
-    },
-    {
-      "key": "orders.emailUs",
-      "text": "Email us",
-      "source": "assets/js/orders.js",
-      "verify": [
-        "Email us"
-      ],
-      "note": "live audit 2026-12-11"
-    },
-    {
-      "key": "orders.emailUsTail",
-      "text": " and we'll look it up by hand.",
-      "source": "assets/js/orders.js",
-      "verify": [
-        " and we'll look it up by hand."
-      ],
-      "note": "live audit 2026-12-11"
-    },
-    {
-      "key": "orders.off",
-      "text": "Order history is switched off right now.",
-      "source": "assets/js/orders.js",
-      "verify": [
-        "Order history is switched off right now."
-      ],
-      "note": "live audit 2026-12-11"
-    },
-    {
-      "key": "orders.sendFailed",
-      "text": "We couldn't send a link just now. Try again in a minute, or",
-      "source": "assets/js/orders.js",
-      "verify": [
-        "We couldn't send a link just now. Try again in a minute, or"
-      ],
-      "note": "live audit 2026-12-11"
-    },
-    {
-      "key": "orders.emailUsLower",
-      "text": "email us",
-      "source": "assets/js/orders.js",
-      "verify": [
-        "email us"
-      ],
-      "note": "live audit 2026-12-11"
-    },
-    {
-      "key": "orders.sendFailedTail",
-      "text": " from the address you ordered with.",
-      "source": "assets/js/orders.js",
-      "verify": [
-        " from the address you ordered with."
-      ],
-      "note": "live audit 2026-12-11"
-    },
-    {
-      "key": "orders.sending",
-      "text": "Sending your link…",
-      "source": "assets/js/orders.js",
-      "verify": [
-        "Sending your link…"
-      ],
-      "note": "live audit 2026-12-11"
-    },
-    {
-      "key": "orders.badEmail",
-      "text": "Please enter the email address you ordered with.",
-      "source": "assets/js/orders.js",
-      "verify": [
-        "Please enter the email address you ordered with."
-      ],
-      "note": "live audit 2026-12-11"
-    },
-    {
-      "key": "orders.rateLimited",
-      "text": "Too many requests. Please try again in ten minutes.",
-      "source": "assets/js/orders.js",
-      "verify": [
-        "Too many requests. Please try again in ten minutes."
-      ],
-      "note": "live audit 2026-12-11"
-    },
-    {
-      "key": "orders.linkSpent",
-      "text": "Your link opened your orders once, and that was its one use. Ask for a fresh one below to see them again.",
-      "source": "assets/js/orders.js",
-      "verify": [
-        "Your link opened your orders once, and that was its one use. Ask for a fresh one below to see them again."
-      ],
-      "note": "live audit 2026-12-11"
-    },
-    {
-      "key": "orders.loading",
-      "text": "Opening your orders…",
-      "source": "assets/js/orders.js",
-      "verify": [
-        "Opening your orders…"
-      ],
-      "note": "live audit 2026-12-11"
-    },
-    {
-      "key": "orders.linkUsed",
-      "text": "That link has expired or was already used. Ask for a fresh one below; each link opens once.",
-      "source": "assets/js/orders.js",
-      "verify": [
-        "That link has expired or was already used. Ask for a fresh one below; each link opens once."
-      ],
-      "note": "live audit 2026-12-11"
-    },
-    {
-      "key": "orders.openFailed",
-      "text": "We couldn't open your orders just now. Try the link from your email again in a minute, or ask for a fresh one below.",
-      "source": "assets/js/orders.js",
-      "verify": [
-        "We couldn't open your orders just now. Try the link from your email again in a minute, or ask for a fresh one below."
-      ],
-      "note": "live audit 2026-12-11"
-    },
-    {
-      "key": "tpl.statusPickup",
-      "text": "Pick-up at {market}. We'll have it packed and waiting at our table, no shipping needed.",
-      "source": "assets/js/order-status.js",
-      "verify": [
-        "tpl.statusPickup"
-      ],
-      "note": "live audit 2026-12-11"
-    },
-    {
-      "key": "tpl.orderTotal",
-      "text": "Order total: {total}",
-      "source": "assets/js/order-status.js",
-      "verify": [
-        "tpl.orderTotal"
-      ],
-      "note": "live audit 2026-12-11"
-    },
-    {
-      "key": "tpl.shippingTo",
-      "text": "Shipping to {place}",
-      "source": "assets/js/order-status.js",
-      "verify": [
-        "tpl.shippingTo"
-      ],
-      "note": "live audit 2026-12-11"
-    },
-    {
-      "key": "status.expired",
-      "text": "Expired / not completed",
-      "source": "assets/js/order-status.js",
-      "verify": [
-        "Expired / not completed"
-      ],
-      "note": "live audit 2026-12-11"
-    },
-    {
-      "key": "status.pending",
-      "text": "Payment pending",
-      "source": "assets/js/order-status.js",
-      "verify": [
-        "Payment pending"
-      ],
-      "note": "live audit 2026-12-11"
-    },
-    {
-      "key": "status.hold",
-      "text": "On hold",
-      "source": "assets/js/order-status.js",
-      "verify": [
-        "On hold"
-      ],
-      "note": "live audit 2026-12-11"
-    },
-    {
-      "key": "status.pickedUp",
-      "text": "Picked up",
-      "source": "assets/js/order-status.js",
-      "verify": [
-        "Picked up"
-      ],
-      "note": "live audit 2026-12-11"
-    },
-    {
-      "key": "status.sent",
-      "text": "Sent",
-      "source": "assets/js/order-status.js",
-      "verify": [
-        "Sent"
-      ],
-      "note": "live audit 2026-12-11"
-    },
-    {
-      "key": "status.paidPickup",
-      "text": "Paid, market pick-up",
-      "source": "assets/js/order-status.js",
-      "verify": [
-        "Paid, market pick-up"
-      ],
-      "note": "live audit 2026-12-11"
-    },
-    {
-      "key": "status.paidDigital",
-      "text": "Paid, delivered by email",
-      "source": "assets/js/order-status.js",
-      "verify": [
-        "Paid, delivered by email"
-      ],
-      "note": "live audit 2026-12-11"
-    },
-    {
-      "key": "status.refundNext",
-      "text": "This order was refunded. Refunds usually land back on the way you paid within 5–10 business days.",
-      "source": "assets/js/order-status.js",
-      "verify": [
-        "This order was refunded."
-      ],
-      "note": "live audit 2026-12-11"
-    },
-    {
-      "key": "status.holdNext",
-      "text": "This payment is under review with the card issuer, so the order is on hold. Email orders@yallternativeliving.com and a person will sort it out.",
-      "source": "assets/js/order-status.js",
-      "verify": [
-        "This payment is under review with the card issuer, so the order is on hold. Email orders@yallternativeliving.com and a person will sort it out."
-      ],
-      "note": "live audit 2026-12-11"
-    },
-    {
-      "key": "status.pickupNext",
-      "text": "We'll have it packed and waiting at our table, no shipping needed.",
-      "source": "assets/js/order-status.js",
-      "verify": [
-        "We'll have it packed and waiting at our table, no shipping needed."
-      ],
-      "note": "live audit 2026-12-11"
-    },
-    {
-      "key": "status.digitalNext",
-      "text": "Nothing to ship: this order is delivered by email. Check the inbox, and the spam folder if it is hiding.",
-      "source": "assets/js/order-status.js",
-      "verify": [
-        "Nothing to ship: this order is delivered by email. Check the inbox, and the spam folder if it is hiding."
-      ],
-      "note": "live audit 2026-12-11"
-    },
-    {
-      "key": "status.packedNext",
-      "text": "Most orders ship in 1–3 business days. We'll email tracking the moment it leaves Landrum.",
-      "source": "assets/js/order-status.js",
-      "verify": [
-        "We'll email tracking the moment it leaves Landrum."
-      ],
-      "note": "live audit 2026-12-11"
-    },
-    {
-      "key": "status.whatsInIt",
-      "text": "What's in it",
-      "source": "assets/js/order-status.js",
-      "verify": [
-        "What's in it"
-      ],
-      "note": "live audit 2026-12-11"
-    },
-    {
-      "key": "status.notFound",
-      "text": "We couldn't find an order with that reference and email.",
-      "source": "assets/js/order-status.js",
-      "verify": [
-        "We couldn't find an order with that reference and email."
-      ],
-      "note": "live audit 2026-12-11"
-    },
-    {
-      "key": "status.tooMany",
-      "text": "Too many lookups; try again in a minute.",
-      "source": "assets/js/order-status.js",
-      "verify": [
-        "Too many lookups; try again in a minute."
-      ],
-      "note": "live audit 2026-12-11"
-    },
-    {
-      "key": "status.needBoth",
-      "text": "Enter the 8-character order number or receipt code from your confirmation email and the email you ordered with.",
-      "source": "assets/js/order-status.js",
-      "verify": [
-        "Enter the 8-character order number or receipt code from your confirmation email and the email you ordered with."
-      ],
-      "note": "consolidated order lookup + short order numbers"
-    },
-    {
-      "key": "status.needRef",
-      "text": "Enter your 8-character order number (like #A1B2C3D4) or full receipt code from your confirmation email.",
-      "source": "assets/js/order-status.js",
-      "verify": [
-        "Enter your 8-character order number (like #A1B2C3D4) or full receipt code from your confirmation email."
-      ],
-      "note": "consolidated order lookup + short order numbers"
-    },
-    {
-      "key": "status.badRef",
-      "text": "That doesn't look like an order number or receipt code. Enter the 8-character #XXXXXXXX order number or full code from your confirmation page or email.",
-      "source": "assets/js/order-status.js",
-      "verify": [
-        "That doesn't look like an order number or receipt code."
-      ],
-      "note": "consolidated order lookup + short order numbers"
-    },
-    {
-      "key": "status.needEmail",
-      "text": "Enter the email you used at checkout.",
-      "source": "assets/js/order-status.js",
-      "verify": [
-        "Enter the email you used at checkout."
-      ],
-      "note": "live audit 2026-12-11"
-    },
-    {
-      "key": "status.badEmail",
-      "text": "Enter the email address you used at checkout.",
-      "source": "assets/js/order-status.js",
-      "verify": [
-        "Enter the email address you used at checkout."
-      ],
-      "note": "live audit 2026-12-11"
-    },
-    {
-      "key": "status.doubleCheck",
-      "text": "Double-check and try again",
-      "source": "assets/js/order-status.js",
-      "verify": [
-        "Double-check and try again"
-      ],
-      "note": "live audit 2026-12-11"
-    },
-    {
-      "key": "status.byHand",
-      "text": "We look this one up by hand",
-      "source": "assets/js/order-status.js",
-      "verify": [
-        "We look this one up by hand"
-      ],
-      "note": "live audit 2026-12-11"
-    },
-    {
-      "key": "status.emailAbout",
-      "text": "Email us about this order",
-      "source": "assets/js/order-status.js",
-      "verify": [
-        "Email us about this order"
-      ],
-      "note": "live audit 2026-12-11"
-    },
-    {
-      "key": "status.refHelp",
-      "text": "Use either the 8-character order number (like #A1B2C3D4) from your confirmation email or the full receipt code from your confirmation page (if you just checked out moments ago, try the full receipt code). The email address has to be the one typed at checkout — a different address, even your own, comes back as not found.",
-      "source": "assets/js/order-status.js",
-      "verify": [
-        "Use either the 8-character order number",
-        "full receipt code from your confirmation page",
-        "comes back as not found."
-      ],
-      "note": "consolidated order lookup + short order numbers"
-    },
-    {
-      "key": "status.stuckSend",
-      "text": "Still stuck? Send us",
-      "source": "assets/js/order-status.js",
-      "verify": [
-        "Still stuck? "
-      ],
-      "note": "live audit 2026-12-11"
-    },
-    {
-      "key": "status.stuckTail",
-      "text": "and the email you paid with, and a real person will check where it stands",
-      "source": "assets/js/order-status.js",
-      "verify": [
-        "and the email you paid with, and a real person will check where it stands"
-      ],
-      "note": "live audit 2026-12-11"
-    },
-    {
-      "key": "status.twoDays",
-      "text": "within two business days",
-      "source": "assets/js/order-status.js",
-      "verify": [
-        "within two business days"
-      ],
-      "note": "live audit 2026-12-11"
-    },
-    {
-      "key": "status.downSend",
-      "text": "We couldn’t reach the order system just now — every batch is made and boxed by one person, and that same person can check on it directly. Send us",
-      "source": "assets/js/order-status.js",
-      "verify": [
-        "and that same person can check on it directly."
-      ],
-      "note": "live audit 2026-12-11"
-    },
-    {
-      "key": "status.downTail",
-      "text": "and we’ll check where it stands and write back",
-      "source": "assets/js/order-status.js",
-      "verify": [
-        "ll check where it stands and write back"
-      ],
-      "note": "live audit 2026-12-11"
-    },
-    {
-      "key": "status.writeYourself",
-      "text": "Prefer to write it yourself? We're at",
-      "source": "assets/js/order-status.js",
-      "verify": [
-        "Prefer to write it yourself?"
-      ],
-      "note": "live audit 2026-12-11"
-    },
-    {
-      "key": "thanks.awaiting",
-      "text": "Awaiting confirmation",
-      "source": "assets/js/thank-you.js",
-      "verify": [
-        "Awaiting confirmation"
-      ],
-      "note": "live audit 2026-12-11"
-    },
-    {
-      "key": "thanks.home",
-      "text": "Once You Get It Home",
-      "source": "assets/js/thank-you.js",
-      "verify": [
-        "Once You Get It Home"
-      ],
-      "note": "live audit 2026-12-11"
-    },
-    {
-      "key": "thanks.gcApplied",
-      "text": "Gift card applied: -",
-      "source": "assets/js/thank-you.js",
-      "verify": [
-        "Gift card applied: -"
-      ],
-      "note": "live audit 2026-12-11"
-    },
-    {
-      "key": "thanks.promoApplied",
-      "text": "Promo code applied: -",
-      "source": "assets/js/thank-you.js",
-      "verify": [
-        "Promo code applied: -"
-      ],
-      "note": "live audit 2026-12-11"
-    },
-    {
-      "key": "bday.saved",
-      "text": "You're in. We'll send something on the day.",
-      "source": "assets/js/thank-you.js",
-      "verify": [
-        "You're in. We'll send something on the day."
-      ],
-      "note": "live audit 2026-12-11"
-    },
-    {
-      "key": "bday.savedUrl",
-      "text": "You're in. We'll send something your way on the day.",
-      "source": "assets/js/thank-you.js",
-      "verify": [
-        "You're in. We'll send something your way on the day."
-      ],
-      "note": "live audit 2026-12-11"
-    },
-    {
-      "key": "bday.errorUrl",
-      "text": "That didn't save. Check the email and the MM/DD date and try again.",
-      "source": "assets/js/thank-you.js",
-      "verify": [
-        "That didn't save. Check the email and the MM/DD date and try again."
-      ],
-      "note": "live audit 2026-12-11"
-    },
-    {
-      "key": "bday.error",
-      "text": "That didn't save. Please try again in a moment.",
-      "source": "assets/js/thank-you.js",
-      "verify": [
-        "That didn't save. Please try again in a moment."
-      ],
-      "note": "live audit 2026-12-11"
-    },
-    {
-      "key": "bday.down",
-      "text": "We couldn't reach the server. Please try again in a moment.",
-      "source": "assets/js/thank-you.js",
-      "verify": [
-        "We couldn't reach the server. Please try again in a moment."
-      ],
-      "note": "live audit 2026-12-11"
-    },
-    {
-      "key": "welcome.maybeSent",
-      "text": "If that address is on our list and hasn't ordered with us before, your code is on its way to its inbox.",
-      "source": "assets/js/welcome.js",
-      "verify": [
-        "If that address is on our list and hasn't ordered with us before, your code is on its way to its inbox."
-      ],
-      "note": "live audit 2026-12-11"
-    },
-    {
-      "key": "welcome.sending",
-      "text": "Sending your code...",
-      "source": "assets/js/welcome.js",
-      "verify": [
-        "Sending your code..."
-      ],
-      "note": "live audit 2026-12-11"
-    },
-    {
-      "key": "welcome.failed",
-      "text": "We couldn't send your code just now. Try again in a moment.",
-      "source": "assets/js/welcome.js",
-      "verify": [
-        "We couldn't send your code just now. Try again in a moment."
-      ],
-      "note": "live audit 2026-12-11"
-    },
-    {
-      "key": "welcome.down",
-      "text": "We couldn't reach the server. Try again in a moment.",
-      "source": "assets/js/welcome.js",
-      "verify": [
-        "We couldn't reach the server. Try again in a moment."
-      ],
-      "note": "live audit 2026-12-11"
-    },
-    {
-      "key": "welcome.badEmail",
-      "text": "That doesn't look like an email address.",
-      "source": "assets/js/welcome.js",
-      "verify": [
-        "That doesn't look like an email address."
-      ],
-      "note": "live audit 2026-12-11"
-    },
-    {
-      "key": "welcome.slow",
-      "text": "A few tries in a row; give it a minute and try again.",
-      "source": "assets/js/welcome.js",
-      "verify": [
-        "A few tries in a row; give it a minute and try again."
-      ],
-      "note": "live audit 2026-12-11"
-    },
-    {
-      "key": "form.reviewFailed",
-      "text": "Could not send your review right now. Please email it directly to",
-      "source": "assets/js/main.js",
-      "verify": [
-        "Could not send your review right now. Please email it directly to"
-      ],
-      "note": "live audit 2026-12-11"
-    },
-    {
-      "key": "form.messageFailed",
-      "text": "Could not send your message right now. Please email us directly at",
-      "source": "assets/js/main.js",
-      "verify": [
-        "Could not send your message right now. Please email us directly at"
-      ],
-      "note": "live audit 2026-12-11"
-    },
-    {
-      "key": "form.badEmail",
-      "text": "Please enter a valid email address.",
-      "source": "assets/js/main.js",
-      "verify": [
-        "Please enter a valid email address."
-      ],
-      "note": "live audit 2026-12-11"
-    },
-    {
-      "key": "form.notSubscribed",
-      "text": "That didn't go through, so you haven't been subscribed. Email us and we'll add you:",
-      "source": "assets/js/main.js",
-      "verify": [
-        "That didn't go through, so you haven't been subscribed. Email us and we'll add you:"
-      ],
-      "note": "live audit 2026-12-11"
-    },
-    {
-      "key": "form.emailInstead",
-      "text": "That didn't go through. Please email us instead:",
-      "source": "assets/js/main.js",
-      "verify": [
-        "That didn't go through. Please email us instead:"
-      ],
-      "note": "live audit 2026-12-11"
-    },
-    {
-      "key": "market.saved",
-      "text": "You're on the list. We'll write the day before each market.",
-      "source": "assets/js/main.js",
-      "verify": [
-        "You're on the list. We'll write the day before each market."
-      ],
-      "note": "live audit 2026-12-11"
-    },
-    {
-      "key": "market.check",
-      "text": "That didn't save. Check the email address and try again.",
-      "source": "assets/js/main.js",
-      "verify": [
-        "That didn't save. Check the email address and try again."
-      ],
-      "note": "live audit 2026-12-11"
-    },
-    {
-      "key": "market.need",
-      "text": "We need an email address to send the reminder to.",
-      "source": "assets/js/main.js",
-      "verify": [
-        "We need an email address to send the reminder to."
-      ],
-      "note": "live audit 2026-12-11"
-    },
-    {
-      "key": "market.conn",
-      "text": "That didn't save. Please check your connection and try again.",
-      "source": "assets/js/main.js",
-      "verify": [
-        "That didn't save. Please check your connection and try again."
-      ],
-      "note": "live audit 2026-12-11"
-    },
-    {
-      "key": "tpl.allPastPopups",
-      "text": "See All Past Pop-ups ({count})",
-      "source": "assets/js/main.js",
-      "verify": [
-        "tpl.allPastPopups"
-      ],
-      "note": "live audit 2026-12-11"
-    },
-    {
-      "key": "tpl.buyTickets",
-      "text": "Buy Tickets — {price}",
-      "source": "assets/js/main.js",
-      "verify": [
-        "tpl.buyTickets"
-      ],
-      "note": "live audit 2026-12-11"
-    },
-    {
-      "key": "tpl.getTickets",
-      "text": "Get Tickets — {price}",
-      "source": "assets/js/main.js",
-      "verify": [
-        "tpl.getTickets"
-      ],
-      "note": "live audit 2026-12-11"
-    },
-    {
-      "key": "tpl.directionsGoogle",
-      "text": "Get directions to {event} on Google Maps",
-      "source": "assets/js/main.js",
-      "verify": [
-        "tpl.directionsGoogle"
-      ],
-      "note": "live audit 2026-12-11"
-    },
-    {
-      "key": "tpl.directionsApple",
-      "text": "Get directions to {event} on Apple Maps",
-      "source": "assets/js/main.js",
-      "verify": [
-        "tpl.directionsApple"
-      ],
-      "note": "live audit 2026-12-11"
-    },
-    {
-      "key": "tpl.goToSlide",
-      "text": "Go to slide {n}",
-      "source": "assets/js/main.js",
-      "verify": [
-        "tpl.goToSlide"
-      ],
-      "note": "live audit 2026-12-11"
-    },
-    {
-      "key": "shop.inStockOnly",
-      "text": "In-Stock Only",
-      "source": "assets/js/main.js",
-      "verify": [
-        "In-Stock Only"
-      ],
-      "note": "shop in-stock filter toggle & active chip label"
-    },
-    {
-      "key": "safety.errFirstUseFuture",
-      "text": "That date hasn't happened yet. Check it, or leave it blank.",
-      "source": "assets/js/safety.js",
-      "verify": [
-        "That date hasn't happened yet. Check it, or leave it blank."
-      ]
-    },
-    {
-      "key": "safety.errReactionDate",
-      "text": "That date is in the future or before the first use. Check both, or leave them blank.",
-      "source": "assets/js/safety.js",
-      "verify": [
-        "That date is in the future or before the first use. Check both, or leave them blank."
-      ]
-    },
-    {
-      "key": "safety.errDescription",
-      "text": "Please tell us what happened, in your own words.",
-      "source": "assets/js/safety.js",
-      "verify": [
-        "Please tell us what happened, in your own words."
-      ]
-    },
-    {
-      "key": "safety.errEmail",
-      "text": "Please give an email address we can reach you at.",
-      "source": "assets/js/safety.js",
-      "verify": [
-        "Please give an email address we can reach you at."
-      ]
-    },
-    {
-      "key": "safety.errMissingFields",
-      "text": "There's a bit still missing. Check the highlighted fields below.",
-      "source": "assets/js/safety.js",
-      "verify": [
-        "There's a bit still missing. Check the highlighted fields below."
-      ]
-    },
-    {
-      "key": "safety.sending",
-      "text": "Sending…",
-      "source": "assets/js/safety.js",
-      "verify": [
-        "Sending…"
-      ]
-    },
-    {
-      "key": "safety.sendReport",
-      "text": "Send Report",
-      "source": "assets/js/safety.js",
-      "verify": [
-        "Send Report"
-      ]
-    },
-    {
-      "key": "safety.refEmailed",
-      "text": "in the email we just sent you",
-      "source": "assets/js/safety.js",
-      "verify": [
-        "in the email we just sent you"
-      ]
-    },
-    {
-      "key": "safety.refNotShown",
-      "text": "not shown here, so email us and we will look it up",
-      "source": "assets/js/safety.js",
-      "verify": [
-        "not shown here, so email us and we will look it up"
-      ]
-    },
-    {
-      "key": "safety.errNotSaved",
-      "text": "We could not file that report and nothing was saved. Please email safety@yallternativeliving.com and tell us what happened.",
-      "source": "assets/js/safety.js",
-      "verify": [
-        "We could not file that report and nothing was saved. Please email "
-      ]
-    },
-    {
-      "key": "safety.errCouldNotFile",
-      "text": "We could not file that report. Please try again, or email safety@yallternativeliving.com so it does not get lost.",
-      "source": "assets/js/safety.js",
-      "verify": [
-        "We could not file that report. Please try again, or email "
-      ]
-    },
-    {
-      "key": "safety.errRateLimited",
-      "text": "That is a few tries in a row; give it a minute and send it again. If it still will not go through, email safety@yallternativeliving.com so it does not get lost.",
-      "source": "assets/js/safety.js",
-      "verify": [
-        "That is a few tries in a row; give it a minute and send it again. "
-      ]
-    },
-    {
-      "key": "safety.errSubmitFailed",
-      "text": "We could not file that report just now. Please try again in a moment. If it still will not go through, email safety@yallternativeliving.com so it does not get lost.",
-      "source": "assets/js/safety.js",
-      "verify": [
-        "We could not file that report just now. Please try again in a moment. "
-      ]
-    },
-    {
-      "key": "safety.errNetwork",
-      "text": "We could not reach the server. Check your connection and try again, or email safety@yallternativeliving.com so it does not get lost.",
-      "source": "assets/js/safety.js",
-      "verify": [
-        "We could not reach the server. Check your connection and try again, or email "
-      ]
-    },
-    {
-      "key": "cart.catSalve",
-      "text": "salve",
-      "source": "assets/js/cart.js",
-      "verify": [
-        "cart.catSalve"
-      ]
-    },
-    {
-      "key": "cart.catSoak",
-      "text": "soak",
-      "source": "assets/js/cart.js",
-      "verify": [
-        "cart.catSoak"
-      ]
-    },
-    {
-      "key": "cart.freeShippingLower",
-      "text": "free shipping",
-      "source": "assets/js/cart.js",
-      "verify": [
-        "cart.freeShippingLower"
-      ]
-    },
-    {
-      "key": "cart.giftCardEnterCode",
-      "text": "Please enter a gift card code.",
-      "source": "assets/js/cart.js",
-      "verify": [
-        "Please enter a gift card code."
-      ]
-    },
-    {
-      "key": "cart.giftCardThrottled",
-      "text": "Too many attempts, try again in a minute.",
-      "source": "assets/js/cart.js",
-      "verify": [
-        "Too many attempts, try again in a minute."
-      ]
-    },
-    {
-      "key": "cart.giftCardConflict",
-      "text": "That gift card balance changed; please re-apply it.",
-      "source": "assets/js/cart.js",
-      "verify": [
-        "That gift card balance changed; please re-apply it."
-      ]
-    },
-    {
-      "key": "cart.giftCardNotFoundShort",
-      "text": "Gift card code not found or exhausted.",
-      "source": "assets/js/cart.js",
-      "verify": [
-        "Gift card code not found or exhausted."
-      ]
-    },
-    {
-      "key": "cart.giftCardCheckFailed",
-      "text": "Could not check gift card balance.",
-      "source": "assets/js/cart.js",
-      "verify": [
-        "Could not check gift card balance."
-      ]
-    },
-    {
-      "key": "cart.oneOfItsItems",
-      "text": "one of its items",
-      "source": "assets/js/buy-now.js",
-      "verify": [
-        "one of its items"
-      ]
     },
     {
       "key": "tpl.cartRemovedComingSoon",
@@ -3455,260 +3127,121 @@
       ]
     },
     {
-      "key": "cart.err_gift_card_enter_code",
-      "text": "Please enter a gift card code.",
-      "source": "workers/routes/gift-card-balance.js",
+      "key": "tpl.cartSaved",
+      "text": "Saved {item} for later.",
+      "source": "assets/js/cart.js",
       "verify": [
-        "gift_card_enter_code"
-      ]
+        "tpl.cartSaved"
+      ],
+      "note": "the saved-for-later notice beside Undo; {item} is the product name"
     },
     {
-      "key": "cart.err_gift_card_bad_format",
-      "text": "Invalid code format — expected YALL-XXXX-XXXX-XXXX (or YALL-XXXXXXXXXXXX).",
-      "source": "workers/routes/gift-card-balance.js",
+      "key": "tpl.cartSavedAnnounce",
+      "text": "Saved {item} for later. Undo available",
+      "source": "assets/js/cart.js",
       "verify": [
-        "gift_card_bad_format"
-      ]
+        "tpl.cartSavedAnnounce"
+      ],
+      "note": "the live-region announcement after a line is saved for later"
     },
     {
-      "key": "cart.err_gift_card_rate_limited",
-      "text": "Too many balance checks. Please wait a minute and try again.",
-      "source": "workers/routes/gift-card-balance.js",
+      "key": "tpl.cartShareLost",
+      "text": "Items in this link we couldn't add (sold out, or a gift card): {count}.",
+      "source": "assets/js/cart.js",
       "verify": [
-        "gift_card_rate_limited"
-      ]
+        "tpl.cartShareLost"
+      ],
+      "note": "live audit 2026-12-11"
     },
     {
-      "key": "cart.err_gift_card_not_found",
-      "text": "Gift card code not found, inactive, or fully redeemed.",
-      "source": "workers/routes/gift-card-balance.js",
+      "key": "tpl.cartSoldOut",
+      "text": "{item} is sold out, so it couldn't go in your cart.",
+      "source": "assets/js/cart.js",
       "verify": [
-        "gift_card_not_found"
-      ]
+        "tpl.cartSoldOut"
+      ],
+      "note": "live audit 2026-12-11"
     },
     {
-      "key": "cart.err_gift_card_unavailable",
-      "text": "Gift cards are temporarily unavailable. Please try again shortly.",
-      "source": "workers/checkout.js",
+      "key": "tpl.cartTier",
+      "text": "{min}+ for {price} applied",
+      "source": "assets/js/cart.js",
       "verify": [
-        "gift_card_unavailable"
-      ]
+        "tpl.cartTier"
+      ],
+      "note": "live audit 2026-12-11"
     },
     {
-      "key": "cart.err_gift_card_conflict",
-      "text": "That gift card balance changed; please re-apply it.",
-      "source": "workers/checkout.js",
+      "key": "tpl.cartVariant",
+      "text": "Variant: {variant}",
+      "source": "assets/js/cart.js",
       "verify": [
-        "gift_card_conflict"
-      ]
+        "tpl.cartVariant"
+      ],
+      "note": "a line item's variant label; {variant} is the CMS option label"
     },
     {
-      "key": "cart.err_gift_card_purchase_conflict",
-      "text": "Gift cards cannot be used to buy another gift card. Remove the gift card code or check out separately.",
-      "source": "workers/checkout.js",
+      "key": "tpl.cartVariantAnnounce",
+      "text": "{item} updated to {variant}, estimated total {total}",
+      "source": "assets/js/cart.js",
       "verify": [
-        "gift_card_purchase_conflict"
-      ]
+        "tpl.cartVariantAnnounce"
+      ],
+      "note": "the live-region announcement after switching a line item's variant inside the cart drawer"
     },
     {
-      "key": "cart.err_gift_card_invalid_format",
-      "text": "That gift card code doesn't look right. Please check it.",
-      "source": "workers/checkout.js",
+      "key": "tpl.checkoutErrorAnnounce",
+      "text": "Checkout error: {message}",
+      "source": "assets/js/buy-now.js",
       "verify": [
-        "gift_card_invalid_format"
-      ]
+        "tpl.checkoutErrorAnnounce"
+      ],
+      "note": "the live-region announcement wrapping that message"
     },
     {
-      "key": "cart.err_gift_card_empty",
-      "text": "That gift card has no balance left.",
-      "source": "workers/checkout.js",
+      "key": "tpl.chooseOptionsAdd",
+      "text": "Choose Options & Add ({price})",
+      "source": "assets/js/shop-tools.js",
       "verify": [
-        "gift_card_empty"
-      ]
+        "tpl.chooseOptionsAdd"
+      ],
+      "note": "quiz result that needs a size/scent/blend choice first (2026-12 audit)"
     },
     {
-      "key": "cart.err_gift_card_invalid_email",
-      "text": "Please enter a valid email address for your gift card recipient.",
-      "source": "workers/checkout.js",
+      "key": "tpl.completeTheRitual",
+      "text": "Complete the Ritual: {ritual}",
+      "source": "scripts/build-site-data.js",
       "verify": [
-        "gift_card_invalid_email"
-      ]
+        "tpl.completeTheRitual"
+      ],
+      "note": "PDP ritual-pairing section heading; also used verbatim by the quiz-result modal's compact ritual card in assets/js/main.js"
     },
     {
-      "key": "cart.err_too_many_gift_cards",
-      "text": "Please split orders of more than 12 gift cards into separate checkouts.",
-      "source": "workers/checkout.js",
+      "key": "tpl.directionsApple",
+      "text": "Get directions to {event} on Apple Maps",
+      "source": "assets/js/main.js",
       "verify": [
-        "too_many_gift_cards"
-      ]
+        "tpl.directionsApple"
+      ],
+      "note": "live audit 2026-12-11"
     },
     {
-      "key": "cart.err_checkout_rate_limited",
-      "text": "Too many checkout attempts. Please wait a minute and try again.",
-      "source": "workers/checkout.js",
+      "key": "tpl.directionsGoogle",
+      "text": "Get directions to {event} on Google Maps",
+      "source": "assets/js/main.js",
       "verify": [
-        "checkout_rate_limited"
-      ]
+        "tpl.directionsGoogle"
+      ],
+      "note": "live audit 2026-12-11"
     },
     {
-      "key": "cart.err_cart_empty",
-      "text": "Cart is empty or invalid.",
-      "source": "workers/checkout.js",
+      "key": "tpl.enlargePhoto",
+      "text": "Enlarge photo of {product}",
+      "source": "scripts/build-site-data.js",
       "verify": [
-        "cart_empty"
-      ]
-    },
-    {
-      "key": "cart.err_cart_too_many_items",
-      "text": "Too many line items.",
-      "source": "workers/checkout.js",
-      "verify": [
-        "cart_too_many_items"
-      ]
-    },
-    {
-      "key": "cart.err_checkout_invalid_mode",
-      "text": "Checkout mode is unavailable. Please try again.",
-      "source": "workers/checkout.js",
-      "verify": [
-        "checkout_invalid_mode"
-      ]
-    },
-    {
-      "key": "cart.err_checkout_failed",
-      "text": "Checkout failed. Please try again.",
-      "source": "workers/checkout.js",
-      "verify": [
-        "checkout_failed"
-      ]
-    },
-    {
-      "key": "cart.err_tickets_uncounted",
-      "text": "Workshop ticket availability cannot be checked right now. Please try again in a moment.",
-      "source": "workers/checkout.js",
-      "verify": [
-        "tickets_uncounted"
-      ]
-    },
-    {
-      "key": "cart.err_custom_box_disabled",
-      "text": "Custom boxes are not enabled.",
-      "source": "workers/checkout.js",
-      "verify": [
-        "custom_box_disabled"
-      ]
-    },
-    {
-      "key": "cart.err_custom_box_empty",
-      "text": "Custom box is empty.",
-      "source": "workers/checkout.js",
-      "verify": [
-        "custom_box_empty"
-      ]
-    },
-    {
-      "key": "cart.err_invalid_cart_item",
-      "text": "Invalid cart item.",
-      "source": "workers/checkout.js",
-      "verify": [
-        "invalid_cart_item"
-      ]
-    },
-    {
-      "key": "tpl.err_custom_box_count",
-      "text": "A custom box must contain between {min} and {max} items.",
-      "source": "workers/checkout.js",
-      "verify": [
-        "custom_box_count"
-      ]
-    },
-    {
-      "key": "tpl.err_custom_box_product_not_found",
-      "text": "Product not found in box: {item}",
-      "source": "workers/checkout.js",
-      "verify": [
-        "custom_box_product_not_found"
-      ]
-    },
-    {
-      "key": "tpl.err_custom_box_not_eligible",
-      "text": "Not eligible for a custom box: {item}",
-      "source": "workers/checkout.js",
-      "verify": [
-        "custom_box_not_eligible"
-      ]
-    },
-    {
-      "key": "tpl.err_product_not_found",
-      "text": "Product not found: {item}",
-      "source": "workers/checkout.js",
-      "verify": [
-        "product_not_found"
-      ]
-    },
-    {
-      "key": "tpl.err_product_not_purchasable",
-      "text": "Product not purchasable: {item}",
-      "source": "workers/checkout.js",
-      "verify": [
-        "product_not_purchasable"
-      ]
-    },
-    {
-      "key": "tpl.err_item_sold_out",
-      "text": "Sold out: {item}",
-      "source": "workers/checkout.js",
-      "verify": [
-        "item_sold_out"
-      ]
-    },
-    {
-      "key": "tpl.err_item_coming_soon",
-      "text": "Not available yet: {item}",
-      "source": "workers/checkout.js",
-      "verify": [
-        "item_coming_soon"
-      ]
-    },
-    {
-      "key": "tpl.err_bundle_invalid_choice",
-      "text": "\"{key}\" is not part of the {set}.",
-      "source": "workers/checkout.js",
-      "verify": [
-        "bundle_invalid_choice"
-      ]
-    },
-    {
-      "key": "tpl.err_bundle_missing_choice",
-      "text": "Please choose a {variant} for the {product} in the {set}.",
-      "source": "workers/checkout.js",
-      "verify": [
-        "bundle_missing_choice"
-      ]
-    },
-    {
-      "key": "tpl.err_bundle_unavailable_choice",
-      "text": "That {variant} isn't available for the {product} in the {set}.",
-      "source": "workers/checkout.js",
-      "verify": [
-        "bundle_unavailable_choice"
-      ]
-    },
-    {
-      "key": "tpl.err_bundle_member_sold_out",
-      "text": "{product} ({variant}) is sold out, so the {set} can't be made up that way.",
-      "source": "workers/checkout.js",
-      "verify": [
-        "bundle_member_sold_out"
-      ]
-    },
-    {
-      "key": "tpl.err_bundle_member_unavailable",
-      "text": "{product} is unavailable, so the {set} can't be made up right now.",
-      "source": "workers/checkout.js",
-      "verify": [
-        "bundle_member_unavailable"
-      ]
+        "tpl.enlargePhoto"
+      ],
+      "note": "the product page gallery's main-photo button (a shop card's photo is a link to that page now, not a lightbox trigger)"
     },
     {
       "key": "tpl.err_box_invalid_choice",
@@ -3716,6 +3249,14 @@
       "source": "workers/checkout.js",
       "verify": [
         "box_invalid_choice"
+      ]
+    },
+    {
+      "key": "tpl.err_box_member_sold_out",
+      "text": "{product} ({variant}) is sold out, so the box can't be made up that way.",
+      "source": "workers/checkout.js",
+      "verify": [
+        "box_member_sold_out"
       ]
     },
     {
@@ -3735,30 +3276,350 @@
       ]
     },
     {
-      "key": "tpl.err_box_member_sold_out",
-      "text": "{product} ({variant}) is sold out, so the box can't be made up that way.",
+      "key": "tpl.err_bundle_invalid_choice",
+      "text": "\"{key}\" is not part of the {set}.",
       "source": "workers/checkout.js",
       "verify": [
-        "box_member_sold_out"
+        "bundle_invalid_choice"
       ]
     },
     {
-      "key": "tpl.ugcPostContext",
-      "text": " by {handle} (opens in new tab)",
-      "source": "assets/js/main.js",
+      "key": "tpl.err_bundle_member_sold_out",
+      "text": "{product} ({variant}) is sold out, so the {set} can't be made up that way.",
+      "source": "workers/checkout.js",
       "verify": [
-        "tpl.ugcPostContext"
-      ],
-      "note": "UGC social post link sr-only context suffix"
+        "bundle_member_sold_out"
+      ]
     },
     {
-      "key": "tpl.selectLanguageCurrent",
-      "text": "Select language, current language {code}, {name}",
-      "source": "assets/js/translator.js",
+      "key": "tpl.err_bundle_member_unavailable",
+      "text": "{product} is unavailable, so the {set} can't be made up right now.",
+      "source": "workers/checkout.js",
       "verify": [
-        "tpl.selectLanguageCurrent"
+        "bundle_member_unavailable"
+      ]
+    },
+    {
+      "key": "tpl.err_bundle_missing_choice",
+      "text": "Please choose a {variant} for the {product} in the {set}.",
+      "source": "workers/checkout.js",
+      "verify": [
+        "bundle_missing_choice"
+      ]
+    },
+    {
+      "key": "tpl.err_bundle_unavailable_choice",
+      "text": "That {variant} isn't available for the {product} in the {set}.",
+      "source": "workers/checkout.js",
+      "verify": [
+        "bundle_unavailable_choice"
+      ]
+    },
+    {
+      "key": "tpl.err_custom_box_count",
+      "text": "A custom box must contain between {min} and {max} items.",
+      "source": "workers/checkout.js",
+      "verify": [
+        "custom_box_count"
+      ]
+    },
+    {
+      "key": "tpl.err_custom_box_not_eligible",
+      "text": "Not eligible for a custom box: {item}",
+      "source": "workers/checkout.js",
+      "verify": [
+        "custom_box_not_eligible"
+      ]
+    },
+    {
+      "key": "tpl.err_custom_box_product_not_found",
+      "text": "Product not found in box: {item}",
+      "source": "workers/checkout.js",
+      "verify": [
+        "custom_box_product_not_found"
+      ]
+    },
+    {
+      "key": "tpl.err_item_coming_soon",
+      "text": "Not available yet: {item}",
+      "source": "workers/checkout.js",
+      "verify": [
+        "item_coming_soon"
+      ]
+    },
+    {
+      "key": "tpl.err_item_sold_out",
+      "text": "Sold out: {item}",
+      "source": "workers/checkout.js",
+      "verify": [
+        "item_sold_out"
+      ]
+    },
+    {
+      "key": "tpl.err_product_not_found",
+      "text": "Product not found: {item}",
+      "source": "workers/checkout.js",
+      "verify": [
+        "product_not_found"
+      ]
+    },
+    {
+      "key": "tpl.err_product_not_purchasable",
+      "text": "Product not purchasable: {item}",
+      "source": "workers/checkout.js",
+      "verify": [
+        "product_not_purchasable"
+      ]
+    },
+    {
+      "key": "tpl.etsyRatingInline",
+      "text": "{value} out of 5 on Etsy",
+      "source": "index.html",
+      "verify": [
+        "tpl.etsyRatingInline"
       ],
-      "note": "aria-label for .lang-toggle button in the header language switcher"
+      "note": "the hero's shop rating (2026-12 audit)"
+    },
+    {
+      "key": "tpl.faqShowing",
+      "text": "Showing {visible} of {total} questions",
+      "source": "assets/js/faq-filter.js",
+      "verify": [
+        "tpl.faqShowing"
+      ]
+    },
+    {
+      "key": "tpl.faqShowingOne",
+      "text": "Showing {visible} of {total} question",
+      "source": "assets/js/faq-filter.js",
+      "verify": [
+        "tpl.faqShowingOne"
+      ]
+    },
+    {
+      "key": "tpl.gcRounded",
+      "text": "Whole dollars only: rounded to {amount}.",
+      "source": "assets/js/gift-card.js",
+      "verify": [
+        "tpl.gcRounded"
+      ],
+      "note": "live audit 2026-12-11"
+    },
+    {
+      "key": "tpl.getTickets",
+      "text": "Get Tickets — {price}",
+      "source": "assets/js/main.js",
+      "verify": [
+        "tpl.getTickets"
+      ],
+      "note": "live audit 2026-12-11"
+    },
+    {
+      "key": "tpl.goToSlide",
+      "text": "Go to slide {n}",
+      "source": "assets/js/main.js",
+      "verify": [
+        "tpl.goToSlide"
+      ],
+      "note": "live audit 2026-12-11"
+    },
+    {
+      "key": "tpl.itemAddedToCart",
+      "text": "{item} added to cart",
+      "source": "assets/js/cart.js",
+      "verify": [
+        "tpl.itemAddedToCart"
+      ],
+      "note": "announceAdded()'s live-region text, used by every add-to-cart path"
+    },
+    {
+      "key": "tpl.milestoneAllUnlocked",
+      "text": "🎉 All perks unlocked! Free Shipping + {rewards}!",
+      "source": "assets/js/cart.js",
+      "verify": [
+        "tpl.milestoneAllUnlocked"
+      ],
+      "note": "calculateMilestoneStatus() at the top tier, two or more milestones; {rewards} is the CMS reward names joined with ' + ', substituted verbatim"
+    },
+    {
+      "key": "tpl.milestoneFirst",
+      "text": "Add {amount} for {reward}!",
+      "source": "assets/js/cart.js",
+      "verify": [
+        "tpl.milestoneFirst"
+      ],
+      "note": "calculateMilestoneStatus()'s shipping-progress message, first (only) milestone; {reward} is CMS copy (shop.shippingMilestones), substituted verbatim like a product name"
+    },
+    {
+      "key": "tpl.milestoneNext",
+      "text": "Add {amount} more to unlock a {reward}!",
+      "source": "assets/js/cart.js",
+      "verify": [
+        "tpl.milestoneNext"
+      ],
+      "note": "calculateMilestoneStatus()'s shipping-progress message, a later milestone"
+    },
+    {
+      "key": "tpl.milestoneSingleUnlocked",
+      "text": "🎉 You've unlocked {reward}!",
+      "source": "assets/js/cart.js",
+      "verify": [
+        "tpl.milestoneSingleUnlocked"
+      ],
+      "note": "calculateMilestoneStatus() when there is exactly one milestone; {reward} is CMS copy"
+    },
+    {
+      "key": "tpl.mixMatchApplied",
+      "text": "{price}/ea {item} volume tier applied!",
+      "source": "assets/js/cart.js",
+      "verify": [
+        "tpl.mixMatchApplied"
+      ],
+      "note": "the nudge once the tier is reached"
+    },
+    {
+      "key": "tpl.mixMatchNeed",
+      "text": "Add {needed} more {item} to get {all} for {price} each!",
+      "source": "assets/js/cart.js",
+      "verify": [
+        "tpl.mixMatchNeed"
+      ],
+      "note": "the nudge before the tier is reached; {item} is '2 oz salve'-style CMS text, {all} is cart.both or tpl.allN, {price} is money"
+    },
+    {
+      "key": "tpl.mixMatchNext",
+      "text": "Add {amount} for {perk}!",
+      "source": "assets/js/cart.js",
+      "verify": [
+        "tpl.mixMatchNext"
+      ],
+      "note": "appended to the applied nudge when a further milestone is still ahead; {perk} is CMS copy"
+    },
+    {
+      "key": "tpl.notForSaleBatchDate",
+      "text": "Not for sale yet · estimated batch date {date}",
+      "source": "scripts/build-site-data.js",
+      "verify": [
+        "tpl.notForSaleBatchDate"
+      ],
+      "note": "coming-soon PDP trust strip; only the dated branch needs a template"
+    },
+    {
+      "key": "tpl.onlyLeft",
+      "text": "Only {count} left",
+      "source": "assets/js/main.js",
+      "verify": [
+        "tpl.onlyLeft"
+      ],
+      "note": "live audit 2026-12-11"
+    },
+    {
+      "key": "tpl.onlyLeftBatch",
+      "text": "Only {count} left in this batch",
+      "source": "scripts/build-site-data.js",
+      "verify": [
+        "tpl.onlyLeftBatch"
+      ],
+      "note": "live audit 2026-12-11"
+    },
+    {
+      "key": "tpl.orderTotal",
+      "text": "Order total: {total}",
+      "source": "assets/js/order-status.js",
+      "verify": [
+        "tpl.orderTotal"
+      ],
+      "note": "live audit 2026-12-11"
+    },
+    {
+      "key": "tpl.pdpReviewsSummaryOne",
+      "text": "from {count} review of this product",
+      "source": "scripts/build-site-data.js",
+      "verify": [
+        "tpl.pdpReviewsSummary"
+      ],
+      "note": "PDP reviews summary trailing span, 1-review case"
+    },
+    {
+      "key": "tpl.pdpReviewsSummaryOther",
+      "text": "from {count} reviews of this product",
+      "source": "scripts/build-site-data.js",
+      "verify": [
+        "tpl.pdpReviewsSummary"
+      ],
+      "note": "PDP reviews summary trailing span, multi-review case"
+    },
+    {
+      "key": "tpl.photo",
+      "text": "Photo",
+      "source": "assets/js/main.js",
+      "verify": [
+        "tpl.photo"
+      ],
+      "note": "lightbox live region when a product has a single photo"
+    },
+    {
+      "key": "tpl.photoNofM",
+      "text": "Photo {n} of {total}",
+      "source": "assets/js/main.js",
+      "verify": [
+        "tpl.photoNofM"
+      ],
+      "note": "lightbox live region announcing the current photo (showImage)"
+    },
+    {
+      "key": "tpl.priceFrom",
+      "text": "From {price}",
+      "source": "assets/js/main.js",
+      "verify": [
+        "tpl.priceFrom"
+      ],
+      "note": "priceFromHTML(): a card's lowest buyable price (2026-12 audit)"
+    },
+    {
+      "key": "tpl.promoAmountOff",
+      "text": "{amount} off",
+      "source": "assets/js/cart.js",
+      "verify": [
+        "tpl.promoAmountOff"
+      ],
+      "note": "the terms line under an applied amount-off code; {amount} is formatted money"
+    },
+    {
+      "key": "tpl.promoApplied",
+      "text": "Promo code {code} applied ({amount} off)",
+      "source": "assets/js/cart.js",
+      "verify": [
+        "tpl.promoApplied"
+      ],
+      "note": "the live-region announcement when a code is applied"
+    },
+    {
+      "key": "tpl.promoDiscountLine",
+      "text": "Promo code ({code})",
+      "source": "assets/js/cart.js",
+      "verify": [
+        "tpl.promoDiscountLine"
+      ],
+      "note": "the discount line in the cart totals"
+    },
+    {
+      "key": "tpl.promoMinimum",
+      "text": "This code needs a subtotal of at least {amount}.",
+      "source": "assets/js/cart.js",
+      "verify": [
+        "tpl.promoMinimum"
+      ],
+      "note": "the minimum-amount restriction on a Stripe promotion code; {amount} is formatted money"
+    },
+    {
+      "key": "tpl.promoPercentOff",
+      "text": "{percent}% off",
+      "source": "assets/js/cart.js",
+      "verify": [
+        "tpl.promoPercentOff"
+      ],
+      "note": "the terms line under an applied percent-off code"
     },
     {
       "key": "tpl.quantityLowered",
@@ -3770,6 +3631,289 @@
       "note": "live audit 2026-12-11"
     },
     {
+      "key": "tpl.quizPicked",
+      "text": "Picked based on your answers.",
+      "source": "assets/js/shop-tools.js",
+      "verify": [
+        "tpl.quizPicked"
+      ],
+      "note": "live audit 2026-12-11"
+    },
+    {
+      "key": "tpl.removeFromSaved",
+      "text": "Remove {product} from saved items",
+      "source": "assets/js/main.js",
+      "verify": [
+        "tpl.removeFromSaved"
+      ],
+      "note": "wish-btn aria-label, saved state; kept in sync by syncWishButtons()"
+    },
+    {
+      "key": "tpl.reviewPhotoAlt",
+      "text": "Customer photo by {who}",
+      "source": "assets/js/reviews-engine.js",
+      "verify": [
+        "tpl.reviewPhotoAlt"
+      ]
+    },
+    {
+      "key": "tpl.reviewPhotoAltMulti",
+      "text": "Customer photo by {who} ({index} of {total})",
+      "source": "assets/js/reviews-engine.js",
+      "verify": [
+        "tpl.reviewPhotoAltMulti"
+      ]
+    },
+    {
+      "key": "tpl.reviewPhotoAltProd",
+      "text": "Customer photo by {who} of {product}",
+      "source": "assets/js/reviews-engine.js",
+      "verify": [
+        "tpl.reviewPhotoAltProd"
+      ]
+    },
+    {
+      "key": "tpl.reviewPhotoAltProdMulti",
+      "text": "Customer photo by {who} of {product} ({index} of {total})",
+      "source": "assets/js/reviews-engine.js",
+      "verify": [
+        "tpl.reviewPhotoAltProdMulti"
+      ]
+    },
+    {
+      "key": "tpl.reviewPhotoMaxCount",
+      "text": "You can attach up to {max} photos per review.",
+      "source": "assets/js/main.js",
+      "verify": [
+        "tpl.reviewPhotoMaxCount"
+      ]
+    },
+    {
+      "key": "tpl.reviewRatedSr",
+      "text": "Rated {value} out of 5 stars.",
+      "source": "assets/js/reviews-engine.js",
+      "verify": [
+        "tpl.reviewRatedSr"
+      ],
+      "note": "sr-only star rating on a review card (also built statically by build-site-data.js) (2026-12 audit)"
+    },
+    {
+      "key": "tpl.reviewsAll",
+      "text": "All ratings ({count})",
+      "source": "assets/js/reviews-engine.js",
+      "verify": [
+        "tpl.reviewsAll"
+      ],
+      "note": "live audit 2026-12-11"
+    },
+    {
+      "key": "tpl.reviewsShowing",
+      "text": "Showing {count} reviews",
+      "source": "assets/js/reviews-engine.js",
+      "verify": [
+        "tpl.reviewsShowing"
+      ],
+      "note": "live audit 2026-12-11"
+    },
+    {
+      "key": "tpl.reviewsShowingOne",
+      "text": "Showing {count} review",
+      "source": "assets/js/reviews-engine.js",
+      "verify": [
+        "tpl.reviewsShowingOne"
+      ]
+    },
+    {
+      "key": "tpl.reviewsShowingQuery",
+      "text": "Showing {count} reviews matching \"{query}\"",
+      "source": "assets/js/reviews-engine.js",
+      "verify": [
+        "tpl.reviewsShowingQuery"
+      ]
+    },
+    {
+      "key": "tpl.reviewsShowingQueryOne",
+      "text": "Showing {count} review matching \"{query}\"",
+      "source": "assets/js/reviews-engine.js",
+      "verify": [
+        "tpl.reviewsShowingQueryOne"
+      ]
+    },
+    {
+      "key": "tpl.reviewsShowingQueryRating",
+      "text": "Showing {count} reviews matching \"{query}\" ({rating}★ only)",
+      "source": "assets/js/reviews-engine.js",
+      "verify": [
+        "tpl.reviewsShowingQueryRating"
+      ]
+    },
+    {
+      "key": "tpl.reviewsShowingQueryRatingOne",
+      "text": "Showing {count} review matching \"{query}\" ({rating}★ only)",
+      "source": "assets/js/reviews-engine.js",
+      "verify": [
+        "tpl.reviewsShowingQueryRatingOne"
+      ]
+    },
+    {
+      "key": "tpl.reviewsShowingRating",
+      "text": "Showing {count} reviews ({rating}★ only)",
+      "source": "assets/js/reviews-engine.js",
+      "verify": [
+        "tpl.reviewsShowingRating"
+      ]
+    },
+    {
+      "key": "tpl.reviewsShowingRatingOne",
+      "text": "Showing {count} review ({rating}★ only)",
+      "source": "assets/js/reviews-engine.js",
+      "verify": [
+        "tpl.reviewsShowingRatingOne"
+      ]
+    },
+    {
+      "key": "tpl.reviewViewPhoto",
+      "text": "View customer photo: {alt}",
+      "source": "assets/js/reviews-engine.js",
+      "verify": [
+        "tpl.reviewViewPhoto"
+      ]
+    },
+    {
+      "key": "tpl.reviewViewPhotoMulti",
+      "text": "View customer photo {index} of {total}: {alt}",
+      "source": "assets/js/reviews-engine.js",
+      "verify": [
+        "tpl.reviewViewPhotoMulti"
+      ]
+    },
+    {
+      "key": "tpl.ritualStepTag",
+      "text": "Step {n}: {category}",
+      "source": "scripts/build-site-data.js",
+      "verify": [
+        "tpl.ritualStepTag"
+      ],
+      "note": "\"Step 2: Body & Skin\" tag on each paired product in the PDP ritual section; {category} is itself an ordinary dictionary phrase"
+    },
+    {
+      "key": "tpl.saveForLater",
+      "text": "Save {product} for later",
+      "source": "assets/js/main.js",
+      "verify": [
+        "tpl.saveForLater"
+      ],
+      "note": "wish-btn aria-label, not-yet-saved state; kept in sync by syncWishButtons()"
+    },
+    {
+      "key": "tpl.searchNoResults",
+      "text": "No results found for {query}",
+      "source": "assets/js/main.js",
+      "verify": [
+        "tpl.searchNoResults"
+      ],
+      "note": "global search's live-region result count, zero results"
+    },
+    {
+      "key": "tpl.searchResultsFound",
+      "text": "Found {products} products, {events} events, and {faqs} FAQs for {query}",
+      "source": "assets/js/main.js",
+      "verify": [
+        "tpl.searchResultsFound"
+      ],
+      "note": "global search's live-region result count, no journal posts indexed"
+    },
+    {
+      "key": "tpl.searchResultsFoundWithJournal",
+      "text": "Found {products} products, {journal} articles, {events} events, and {faqs} FAQs for {query}",
+      "source": "assets/js/main.js",
+      "verify": [
+        "tpl.searchResultsFoundWithJournal"
+      ],
+      "note": "global search's live-region result count, journal posts indexed"
+    },
+    {
+      "key": "tpl.selectLanguageCurrent",
+      "text": "Select language, current language {code}, {name}",
+      "source": "assets/js/translator.js",
+      "verify": [
+        "tpl.selectLanguageCurrent"
+      ],
+      "note": "aria-label for .lang-toggle button in the header language switcher"
+    },
+    {
+      "key": "tpl.sheetResultsOne",
+      "text": "({count} result)",
+      "source": "assets/js/main.js",
+      "verify": [
+        "tpl.sheetResultsOne"
+      ],
+      "note": "the phone filter sheet's Apply button, after the CMS word: how many results closing it shows (syncSheetApplyCount)"
+    },
+    {
+      "key": "tpl.sheetResultsOther",
+      "text": "({count} results)",
+      "source": "assets/js/main.js",
+      "verify": [
+        "tpl.sheetResultsOther"
+      ],
+      "note": "plural of tpl.sheetResultsOne"
+    },
+    {
+      "key": "tpl.shippingTo",
+      "text": "Shipping to {place}",
+      "source": "assets/js/order-status.js",
+      "verify": [
+        "tpl.shippingTo"
+      ],
+      "note": "live audit 2026-12-11"
+    },
+    {
+      "key": "tpl.shopCount",
+      "text": "Showing {shown} of {total} goods",
+      "source": "assets/js/main.js",
+      "verify": [
+        "tpl.shopCount"
+      ],
+      "note": "live audit 2026-12-11"
+    },
+    {
+      "key": "tpl.shopNoMatch",
+      "text": "Nothing matches \"{query}\" — try resetting your filters with the button below.",
+      "source": "assets/js/main.js",
+      "verify": [
+        "tpl.shopNoMatch"
+      ],
+      "note": "live audit 2026-12-11"
+    },
+    {
+      "key": "tpl.shopNoMatchFilters",
+      "text": "Nothing matches those filters — try resetting your filters with the button below.",
+      "source": "assets/js/main.js",
+      "verify": [
+        "tpl.shopNoMatchFilters"
+      ],
+      "note": "live audit 2026-12-11"
+    },
+    {
+      "key": "tpl.shopSetCount",
+      "text": "Showing {shown} of {total} gift sets",
+      "source": "assets/js/main.js",
+      "verify": [
+        "tpl.shopSetCount"
+      ],
+      "note": "live audit 2026-12-11"
+    },
+    {
+      "key": "tpl.statusPickup",
+      "text": "Pick-up at {market}. We'll have it packed and waiting at our table, no shipping needed.",
+      "source": "assets/js/order-status.js",
+      "verify": [
+        "tpl.statusPickup"
+      ],
+      "note": "live audit 2026-12-11"
+    },
+    {
       "key": "tpl.ticketHolders",
       "text": "{place}. Ticket holders only.",
       "source": "assets/js/cart.js",
@@ -3777,6 +3921,195 @@
         "tpl.ticketHolders"
       ],
       "note": "live audit 2026-12-11"
+    },
+    {
+      "key": "tpl.ugcPostContext",
+      "text": " by {handle} (opens in new tab)",
+      "source": "assets/js/main.js",
+      "verify": [
+        "tpl.ugcPostContext"
+      ],
+      "note": "UGC social post link sr-only context suffix"
+    },
+    {
+      "key": "tpl.upsellAdd",
+      "text": "+ Add {price}",
+      "source": "assets/js/cart.js",
+      "verify": [
+        "tpl.upsellAdd"
+      ],
+      "note": "the 'you might also like' add button; {price} is formatted money"
+    },
+    {
+      "key": "tpl.variantFor",
+      "text": "{variant} for {product}",
+      "source": "assets/js/main.js",
+      "verify": [
+        "tpl.variantFor"
+      ],
+      "note": "size/scent/blend <select> aria-label; {variant} is itself an ordinary dictionary phrase (tpl.variantSize etc.)"
+    },
+    {
+      "key": "tpl.viewPhotoOf",
+      "text": "View photo {n} of {total} for {product}",
+      "source": "assets/js/main.js",
+      "verify": [
+        "tpl.viewPhotoOf"
+      ],
+      "note": "shop-card photo gallery's dot buttons (cardGalleryHTML)"
+    },
+    {
+      "key": "tpl.volumeNote",
+      "text": "{base} each · {min}+ for {price} each (Mix & Match)",
+      "source": "assets/js/main.js",
+      "verify": [
+        "tpl.volumeNote"
+      ],
+      "note": "the one multi-buy line on a product card, above its price (cardHTML)"
+    },
+    {
+      "key": "tpl.writeReviewOf",
+      "text": "Write a review of {product}",
+      "source": "scripts/build-site-data.js",
+      "verify": [
+        "tpl.writeReviewOf"
+      ],
+      "note": "PDP review-form heading, one per product page"
+    },
+    {
+      "key": "welcome.badEmail",
+      "text": "That doesn't look like an email address.",
+      "source": "assets/js/welcome.js",
+      "verify": [
+        "That doesn't look like an email address."
+      ],
+      "note": "live audit 2026-12-11"
+    },
+    {
+      "key": "welcome.checkInbox",
+      "text": "Check your inbox: that's where your 10% off code lands.",
+      "source": "assets/js/welcome.js",
+      "verify": [
+        "Check your inbox: that's where your 10% off code lands."
+      ],
+      "note": "showEmailed() lede"
+    },
+    {
+      "key": "welcome.codeGoesToInbox",
+      "text": "Your 10% off code goes to your inbox, so it only ever reaches you. Tell us which one.",
+      "source": "assets/js/welcome.js",
+      "verify": [
+        "Your 10% off code goes to your inbox, so it only ever reaches you. Tell us which one."
+      ],
+      "note": "showForm() lede"
+    },
+    {
+      "key": "welcome.down",
+      "text": "We couldn't reach the server. Try again in a moment.",
+      "source": "assets/js/welcome.js",
+      "verify": [
+        "We couldn't reach the server. Try again in a moment."
+      ],
+      "note": "live audit 2026-12-11"
+    },
+    {
+      "key": "welcome.failed",
+      "text": "We couldn't send your code just now. Try again in a moment.",
+      "source": "assets/js/welcome.js",
+      "verify": [
+        "We couldn't send your code just now. Try again in a moment."
+      ],
+      "note": "live audit 2026-12-11"
+    },
+    {
+      "key": "welcome.maybeSent",
+      "text": "If that address is on our list and hasn't ordered with us before, your code is on its way to its inbox.",
+      "source": "assets/js/welcome.js",
+      "verify": [
+        "If that address is on our list and hasn't ordered with us before, your code is on its way to its inbox."
+      ],
+      "note": "live audit 2026-12-11"
+    },
+    {
+      "key": "welcome.sending",
+      "text": "Sending your code...",
+      "source": "assets/js/welcome.js",
+      "verify": [
+        "Sending your code..."
+      ],
+      "note": "live audit 2026-12-11"
+    },
+    {
+      "key": "welcome.slow",
+      "text": "A few tries in a row; give it a minute and try again.",
+      "source": "assets/js/welcome.js",
+      "verify": [
+        "A few tries in a row; give it a minute and try again."
+      ],
+      "note": "live audit 2026-12-11"
+    },
+    {
+      "key": "wish.close",
+      "text": "Close saved items",
+      "source": "assets/js/main.js",
+      "verify": [
+        "wish.close",
+        "Close saved items"
+      ]
+    },
+    {
+      "key": "wish.copyPrompt",
+      "text": "Copy your wishlist share link:",
+      "source": "assets/js/main.js",
+      "verify": [
+        "wish.copyPrompt",
+        "Copy your wishlist share link:"
+      ]
+    },
+    {
+      "key": "wish.linkCopied",
+      "text": "Link Copied to Clipboard!",
+      "source": "assets/js/main.js",
+      "verify": [
+        "wish.linkCopied",
+        "Link Copied to Clipboard!"
+      ]
+    },
+    {
+      "key": "wish.share",
+      "text": "Share Wishlist",
+      "source": "assets/js/main.js",
+      "verify": [
+        "wish.share",
+        "Share Wishlist"
+      ]
+    },
+    {
+      "key": "wish.storageNote",
+      "text": "Saved items live in this browser only. Tap \"Add to Cart\" on anything above, then check out securely right here.",
+      "source": "assets/js/main.js",
+      "verify": [
+        "wish.storageNote",
+        "Saved items live in this browser only."
+      ]
+    },
+    {
+      "key": "wish.title",
+      "text": "Saved For Later",
+      "source": "assets/js/main.js",
+      "verify": [
+        "wish.title",
+        "Saved For Later"
+      ]
+    },
+    {
+      "key": "wish.viewCartCheckout",
+      "text": "View Cart & Checkout",
+      "source": "assets/js/main.js",
+      "verify": [
+        "wish.viewCartCheckout",
+        "View Cart & Checkout"
+      ]
     }
   ]
 }

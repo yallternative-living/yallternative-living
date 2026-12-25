@@ -1372,11 +1372,27 @@
   var MAX_REVIEW_TOTAL_PHOTO_BYTES = 10 * 1024 * 1024;
   var ALLOWED_REVIEW_PHOTO_TYPES = ["image/jpeg", "image/png", "image/webp"];
 
+  function tr(key, vars, fallbackEn) {
+    var t = typeof window !== "undefined" ? window.YL_T : null;
+    if (typeof t !== "function") return fallbackEn;
+    var out;
+    try {
+      out = t(key, vars || {});
+    } catch {
+      return fallbackEn;
+    }
+    return typeof out === "string" && out && out !== key ? out : fallbackEn;
+  }
+
   function validateReviewPhotos(files) {
     var list = files && typeof files.length === "number" ? Array.prototype.slice.call(files) : [];
     if (list.length === 0) return "";
     if (list.length > MAX_REVIEW_PHOTOS) {
-      return "You can attach up to " + MAX_REVIEW_PHOTOS + " photos per review.";
+      return tr(
+        "tpl.reviewPhotoMaxCount",
+        { max: MAX_REVIEW_PHOTOS },
+        "You can attach up to " + MAX_REVIEW_PHOTOS + " photos per review."
+      );
     }
     var total = 0;
     for (var i = 0; i < list.length; i++) {
@@ -1385,18 +1401,18 @@
         .trim()
         .toLowerCase();
       if (ALLOWED_REVIEW_PHOTO_TYPES.indexOf(mime) === -1) {
-        return "Photos must be JPEG, PNG, or WebP images.";
+        return tr("reviews.photoInvalidType", null, "Photos must be JPEG, PNG, or WebP images.");
       }
       var size = Number(f && f.size) || 0;
       if (size <= 0) {
-        return "One of the selected photos is empty.";
+        return tr("reviews.photoEmpty", null, "One of the selected photos is empty.");
       }
       if (size > MAX_REVIEW_PHOTO_BYTES) {
-        return "Each photo must be 4 MB or smaller.";
+        return tr("reviews.photoTooLarge", null, "Each photo must be 4 MB or smaller.");
       }
       total += size;
       if (total > MAX_REVIEW_TOTAL_PHOTO_BYTES) {
-        return "Total photo size must be 10 MB or smaller.";
+        return tr("reviews.photoTotalTooLarge", null, "Total photo size must be 10 MB or smaller.");
       }
     }
     return "";
@@ -3723,13 +3739,29 @@
        visible unless explicitly made inert while closed. */
     drawer.setAttribute("inert", "");
     drawer.innerHTML =
-      '<div class="wish-drawer-head"><h3 id="wishDrawerTitle">Saved For Later</h3>' +
-      '<button class="wish-drawer-close" id="wishClose" type="button" aria-label="Close saved items">&times;</button></div>' +
+      '<div class="wish-drawer-head"><h3 id="wishDrawerTitle" data-i18n="wish.title">' +
+      attrEsc(tr("wish.title", null, "Saved For Later")) +
+      "</h3>" +
+      '<button class="wish-drawer-close" id="wishClose" type="button" aria-label="' +
+      attrEsc(tr("wish.close", null, "Close saved items")) +
+      '" data-i18n-aria-label="wish.close">&times;</button></div>' +
       '<div class="wish-drawer-body" id="wishBody"></div>' +
       '<div class="wish-drawer-foot">' +
-      '<button class="btn btn-primary btn-block" type="button" data-yl-cart-open>View Cart &amp; Checkout</button>' +
-      '<button class="btn btn-outline btn-block wish-share-btn" id="wishShareBtn" type="button">Share Wishlist</button>' +
-      '<p class="muted">Saved items live in this browser only. Tap "Add to Cart" on anything above, then check out securely right here.</p>' +
+      '<button class="btn btn-primary btn-block" type="button" data-yl-cart-open data-i18n="wish.viewCartCheckout">' +
+      attrEsc(tr("wish.viewCartCheckout", null, "View Cart & Checkout")) +
+      "</button>" +
+      '<button class="btn btn-outline btn-block wish-share-btn" id="wishShareBtn" type="button" data-i18n="wish.share">' +
+      attrEsc(tr("wish.share", null, "Share Wishlist")) +
+      "</button>" +
+      '<p class="muted" data-i18n="wish.storageNote">' +
+      attrEsc(
+        tr(
+          "wish.storageNote",
+          null,
+          'Saved items live in this browser only. Tap "Add to Cart" on anything above, then check out securely right here.'
+        )
+      ) +
+      "</p>" +
       "</div>";
     document.body.appendChild(backdrop);
     document.body.appendChild(drawer);
@@ -3737,27 +3769,70 @@
     byId("wishClose").addEventListener("click", closeWishDrawer);
     var wishShareBtn = byId("wishShareBtn");
     var wishShareTimer = null;
+    function syncWishShareLabel() {
+      if (!wishShareBtn) return;
+      var copied = wishShareTimer !== null;
+      var key = copied ? "wish.linkCopied" : "wish.share";
+      var en = copied ? "Link Copied to Clipboard!" : "Share Wishlist";
+      wishShareBtn.setAttribute("data-i18n", key);
+      wishShareBtn.textContent = tr(key, null, en);
+      wishShareBtn.__ylOriginalText = en;
+    }
+    function syncWishDrawerChrome() {
+      var titleEl = byId("wishDrawerTitle");
+      if (titleEl) {
+        titleEl.textContent = tr("wish.title", null, "Saved For Later");
+        titleEl.__ylOriginalText = "Saved For Later";
+      }
+      var closeEl = byId("wishClose");
+      if (closeEl) {
+        closeEl.setAttribute("aria-label", tr("wish.close", null, "Close saved items"));
+        closeEl.__ylOriginalAriaLabel = "Close saved items";
+      }
+      var checkoutEl =
+        typeof drawer.querySelector === "function"
+          ? drawer.querySelector("[data-yl-cart-open]")
+          : null;
+      if (checkoutEl) {
+        checkoutEl.textContent = tr("wish.viewCartCheckout", null, "View Cart & Checkout");
+        checkoutEl.__ylOriginalText = "View Cart & Checkout";
+      }
+      var noteEl =
+        typeof drawer.querySelector === "function"
+          ? drawer.querySelector(".wish-drawer-foot .muted")
+          : null;
+      if (noteEl) {
+        var noteEn =
+          'Saved items live in this browser only. Tap "Add to Cart" on anything above, then check out securely right here.';
+        noteEl.textContent = tr("wish.storageNote", null, noteEn);
+        noteEl.__ylOriginalText = noteEn;
+      }
+      syncWishShareLabel();
+    }
+    syncWishDrawerChrome();
+    document.addEventListener("yl-language-changed", syncWishDrawerChrome);
     if (wishShareBtn) {
       wishShareBtn.addEventListener("click", function () {
         var url = generateShareWishlistUrl(getWishlist());
         if (!url) return;
         var showCopied = function () {
-          wishShareBtn.textContent = "Link Copied to Clipboard!";
           if (wishShareTimer) clearTimeout(wishShareTimer);
           wishShareTimer = setTimeout(function () {
-            wishShareBtn.textContent = "Share Wishlist";
             wishShareTimer = null;
+            syncWishShareLabel();
           }, 3000);
+          syncWishShareLabel();
         };
+        var promptMsg = tr("wish.copyPrompt", null, "Copy your wishlist share link:");
         if (navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
           navigator.clipboard
             .writeText(url)
             .then(showCopied)
             .catch(function () {
-              prompt("Copy your wishlist share link:", url);
+              prompt(promptMsg, url);
             });
         } else {
-          prompt("Copy your wishlist share link:", url);
+          prompt(promptMsg, url);
         }
       });
     }
@@ -6265,6 +6340,7 @@
       rootAbsLink: rootAbsLink,
       i18nVarsAttr: i18nVarsAttr,
       setTpl: setTpl,
+      tr: tr,
       wireReveal: wireReveal,
       focusElementFallback: focusElementFallback,
       MAX_REVIEW_PHOTOS: MAX_REVIEW_PHOTOS
