@@ -1786,8 +1786,89 @@
     return true;
   }
 
+  var PRODUCT_ID_RE = /^[a-z0-9][a-z0-9-]{0,80}$/;
+
+  function getEntryProp(obj, key) {
+    if (!obj || typeof obj !== "object") return undefined;
+    return typeof obj.get === "function" ? obj.get(key) : obj[key];
+  }
+
+  /**
+   * Derives a valid lowercase product ID slug from a product name, matching
+   * PRODUCT_ID_RE in scripts/build-site-data.js.
+   */
+  function slugifyProductId(name) {
+    if (!name || typeof name !== "string") return "";
+    var normalized = typeof name.normalize === "function" ? name.normalize("NFKD") : name;
+    var slug = normalized
+      .replace(/[\u0300-\u036f]/g, "")
+      .toLowerCase()
+      .trim()
+      .replace(/['’]/g, "")
+      .replace(/[^a-z0-9]+/g, "-")
+      .replace(/^-+|-+$/g, "")
+      .slice(0, 81)
+      .replace(/-+$/g, "");
+    return PRODUCT_ID_RE.test(slug) ? slug : "";
+  }
+
+  function isNewProductEntry(entry) {
+    if (!entry) return false;
+    var collection = getEntryProp(entry, "collection");
+    if (collection !== "products") return false;
+    var newRecord = getEntryProp(entry, "newRecord");
+    if (newRecord === true) return true;
+    if (newRecord === false) return false;
+    var slug = getEntryProp(entry, "slug");
+    var entryPath = getEntryProp(entry, "path");
+    return (
+      (!slug || (typeof slug === "string" && !slug.trim())) &&
+      (!entryPath || (typeof entryPath === "string" && !entryPath.trim()))
+    );
+  }
+
+  /**
+   * Syncs `id` from `name` when saving a new or duplicated product entry so
+   * Sveltia's `slug: "{{id}}"` writes a matching filename and ID. Existing
+   * published entries are left untouched to protect live URLs, bundles, and reviews.
+   */
+  function handlePreSaveSyncProductId(event) {
+    try {
+      var entry = event && event.entry;
+      if (!isNewProductEntry(entry)) return;
+      var data = getEntryProp(entry, "data");
+      if (!data) return;
+      var name = getEntryProp(data, "name");
+      var derivedId = slugifyProductId(name);
+      if (!derivedId) return;
+      var currentId = getEntryProp(data, "id");
+      if (currentId === derivedId) return;
+      if (typeof data.set === "function") {
+        return data.set("id", derivedId);
+      }
+      if (Object.prototype.toString.call(data) === "[object Object]") {
+        return Object.assign({}, data, { id: derivedId });
+      }
+    } catch (err) {
+      if (typeof console !== "undefined" && console.warn) {
+        console.warn("cms: product id sync skipped:", err && err.message);
+      }
+    }
+  }
+
+  function registerProductIdSync(cms) {
+    var api = cms || (typeof window !== "undefined" ? window.CMS : null);
+    if (!api || typeof api.registerEventListener !== "function") return false;
+    api.registerEventListener({
+      name: "preSave",
+      handler: handlePreSaveSyncProductId
+    });
+    return true;
+  }
+
   if (typeof document !== "undefined") {
     registerDecimalNormalizer();
+    registerProductIdSync();
     syncFulfillmentLink();
     window.addEventListener("hashchange", syncFulfillmentLink);
     Promise.all([loadLabels(), loadJournalSwitch()]).then(function () {
@@ -1826,6 +1907,9 @@
       normalizeDecimalsInValue: normalizeDecimalsInValue,
       handlePreSaveNormalizeDecimals: handlePreSaveNormalizeDecimals,
       registerDecimalNormalizer: registerDecimalNormalizer,
+      slugifyProductId: slugifyProductId,
+      handlePreSaveSyncProductId: handlePreSaveSyncProductId,
+      registerProductIdSync: registerProductIdSync,
       hasUnsavedEditorChanges: hasUnsavedEditorChanges,
       parseRepoConfig: parseRepoConfig,
       canUseGitHubApi: canUseGitHubApi,
