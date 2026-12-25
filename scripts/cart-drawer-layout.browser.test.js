@@ -1098,7 +1098,8 @@ async function testScrollbarGutter(base) {
         /* Control: switch the kept gutter off and the same measurement must
            see the page jump, or the "does not move" above proves nothing. */
         await page.addStyleTag({
-          content: "html[data-yl-scroll-gutter]{scrollbar-gutter:auto !important}"
+          content:
+            "html[data-yl-scroll-gutter]{scrollbar-gutter:auto !important;padding-right:0 !important}"
         });
         await page.evaluate(() => window.YLCart.open());
         await sleep(800);
