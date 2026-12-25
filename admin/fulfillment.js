@@ -102,12 +102,10 @@
         ? currency.trim().toUpperCase()
         : "USD";
     try {
-      if (typeof Intl !== "undefined" && Intl.NumberFormat) {
-        return new Intl.NumberFormat("en-US", {
-          style: "currency",
-          currency: code
-        }).format(cents / 100);
-      }
+      return new Intl.NumberFormat("en-US", {
+        style: "currency",
+        currency: code
+      }).format(cents / 100);
     } catch (e) {
       /* fall back to USD prefix below */
     }
@@ -1963,11 +1961,8 @@
     isLoading = true;
     if (refreshBtn) refreshBtn.disabled = true;
 
-    var fetchOpts = { headers: getAuthHeaders() };
-    if (typeof AbortController === "function") {
-      activeController = new AbortController();
-      fetchOpts.signal = activeController.signal;
-    }
+    activeController = new AbortController();
+    var fetchOpts = { headers: getAuthHeaders(), signal: activeController.signal };
 
     var primaryUrl =
       scope === "unfulfilled"
@@ -2034,11 +2029,8 @@
     isLoading = true;
     if (refreshBtn) refreshBtn.disabled = true;
 
-    var fetchOpts = { headers: getAuthHeaders() };
-    if (typeof AbortController === "function") {
-      activeController = new AbortController();
-      fetchOpts.signal = activeController.signal;
-    }
+    activeController = new AbortController();
+    var fetchOpts = { headers: getAuthHeaders(), signal: activeController.signal };
 
     fetch("/api/fulfillment/inventory", fetchOpts)
       .then(function (res) {

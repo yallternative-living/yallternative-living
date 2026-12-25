@@ -326,10 +326,8 @@ async function lineItemsFor(session, env) {
 }
 
 async function fetchLineItems(session, env) {
-  const controller = typeof AbortController === "function" ? new AbortController() : null;
-  const timer = controller
-    ? setTimeout(() => controller.abort(), OWNER_EMAIL_STRIPE_TIMEOUT_MS)
-    : null;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), OWNER_EMAIL_STRIPE_TIMEOUT_MS);
   const items = [];
   // `transient`: Stripe could not be asked (network, timeout, 5xx, 429) as
   // opposed to Stripe answering that there is nothing to read (a 4xx). Only
@@ -354,7 +352,7 @@ async function fetchLineItems(session, env) {
             Authorization: `Bearer ${env.STRIPE_SECRET_KEY}`,
             "Stripe-Version": STRIPE_API_VERSION
           },
-          signal: controller ? controller.signal : undefined
+          signal: controller.signal
         }
       );
       if (!res || !res.ok) {
@@ -377,7 +375,7 @@ async function fetchLineItems(session, env) {
     transient = true;
     return partial();
   } finally {
-    if (timer) clearTimeout(timer);
+    clearTimeout(timer);
   }
 }
 

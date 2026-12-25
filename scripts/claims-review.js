@@ -1000,8 +1000,7 @@ function sendBlockedReason(env) {
 async function sendEmail(payload, options) {
   const opts = options || {};
   const env = opts.env || process.env;
-  const doFetch = opts.fetchImpl || (typeof fetch === "function" ? fetch : null);
-  if (!doFetch) return { sent: false, reason: "no fetch available", status: null };
+  const doFetch = opts.fetchImpl || fetch;
   try {
     const res = await doFetch(RESEND_ENDPOINT, {
       method: "POST",

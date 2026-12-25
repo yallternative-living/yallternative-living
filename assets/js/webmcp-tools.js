@@ -694,18 +694,14 @@
       return { registered: false, count: 0, controller: null, tools: [] };
     }
     unregisterWebMcpTools();
-    var controller = typeof AbortController === "function" ? new AbortController() : null;
+    var controller = new AbortController();
     activeController = controller;
     var tools = createWebMcpTools(env);
     var count = 0;
 
     for (var i = 0; i < tools.length; i++) {
       try {
-        if (controller) {
-          mc.registerTool(tools[i], { signal: controller.signal });
-        } else {
-          mc.registerTool(tools[i]);
-        }
+        mc.registerTool(tools[i], { signal: controller.signal });
         count += 1;
       } catch {
         /* continue registering remaining tools */
@@ -714,7 +710,7 @@
 
     var win = (env && env.window) || root;
     if (win && typeof win.addEventListener === "function") {
-      var cleanupOpts = controller ? { once: true, signal: controller.signal } : { once: true };
+      var cleanupOpts = { once: true, signal: controller.signal };
       try {
         win.addEventListener("pagehide", unregisterWebMcpTools, cleanupOpts);
       } catch {

@@ -950,8 +950,8 @@
     /* Per-call bookkeeping for applyLangMarks(). The MutationObserver calls
        this once per added subtree, so it has to be scoped to the call, not to
        the language switch. */
-    langHits = typeof Map === "function" ? new Map() : null;
-    langMisses = typeof Map === "function" ? new Map() : null;
+    langHits = new Map();
+    langMisses = new Map();
 
     // Check if translating root document.
     if (
