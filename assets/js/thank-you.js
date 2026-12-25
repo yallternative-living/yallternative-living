@@ -48,6 +48,7 @@
      parameter is a hand-typed or shared URL rather than a completed order,
      and must not book revenue in analytics or empty a shopper's cart. */
   var SESSION_ID_RE = /^cs_(live|test)_[A-Za-z0-9]+$/;
+  var PAYMENT_INTENT_ID_RE = /^pi_[A-Za-z0-9_]{8,255}$/;
 
   function claimSession(sessionId) {
     if (!sessionId) return false;
@@ -65,7 +66,11 @@
   try {
     var params = new URLSearchParams(window.location.search);
     var sessionId = (params.get("session_id") || "").trim();
-    var isValidSession = SESSION_ID_RE.test(sessionId);
+    var paymentIntentId = (params.get("payment_intent") || "").trim();
+    if (!sessionId && PAYMENT_INTENT_ID_RE.test(paymentIntentId)) {
+      sessionId = paymentIntentId;
+    }
+    var isValidSession = SESSION_ID_RE.test(sessionId) || PAYMENT_INTENT_ID_RE.test(sessionId);
 
     /* ?amount= and ?currency= are still on the redirect URL (the Worker puts
        them there when it creates the session) and are deliberately NOT read

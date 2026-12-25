@@ -895,7 +895,7 @@
           return (
             e &&
             typeof e.id === "string" &&
-            /^cs_[A-Za-z0-9_]{6,200}$/.test(e.id) &&
+            /^(cs|pi)_[A-Za-z0-9_]{6,255}$/.test(e.id) &&
             typeof e.at === "number" &&
             at - e.at < CHECKOUT_SESSION_TTL_MS
           );
@@ -907,13 +907,14 @@
   }
   function rememberCheckoutSession(data) {
     /* The embedded answer carries the id; the hosted one is { url } and the
-       id is in Stripe's URL (.../c/pay/cs_live_...). */
-    var id = data && (data.sessionId || data.id);
+       id is in Stripe's URL (.../c/pay/cs_live_...). Express Checkout returns
+       { paymentIntentId }. */
+    var id = data && (data.sessionId || data.paymentIntentId || data.id);
     if (typeof id !== "string") {
       var m = /(cs_(?:test|live)_[A-Za-z0-9]+)/.exec((data && data.url) || "");
       id = m ? m[1] : "";
     }
-    if (!/^cs_[A-Za-z0-9_]{6,200}$/.test(id)) return;
+    if (!/^(cs|pi)_[A-Za-z0-9_]{6,255}$/.test(id)) return;
     try {
       var list = recentCheckoutSessions().filter(function (e) {
         return e.id !== id;
@@ -2803,6 +2804,7 @@
     drawerClaimedPage = true;
     setBackgroundInert(true);
     focusDrawer();
+    syncCartExpressCheckout();
   }
 
   function handleDrawerClosed() {
@@ -3891,10 +3893,13 @@
       ">" +
       escapeHtml(checkoutButtonLabel()) +
       "</button>" +
+      '<div class="yl-cart-express-slot" hidden></div>' +
       trustBadgesHTML +
       "</div>";
     restoreFootScroll(savedFootScroll);
     syncDockHeight();
+    lastExpressCtx = { footEl: footEl, hasPhysical: hasPhysical, totalDue: estimatedTotal };
+    syncCartExpressCheckout();
 
     var optionsToggleBtn = footEl.querySelector(".yl-cart-options-toggle");
     if (optionsToggleBtn) {
@@ -4713,6 +4718,114 @@
       script.onerror = reject;
       document.head.appendChild(script);
     });
+  }
+
+  var lastExpressCtx = null;
+
+  function loadExpressCheckout() {
+    if (root.YL_EXPRESS_CHECKOUT) return Promise.resolve(root.YL_EXPRESS_CHECKOUT);
+    if (typeof module !== "undefined" && module.exports && typeof require === "function") {
+      return Promise.resolve(require("./express-checkout.js"));
+    }
+    return new Promise(function (resolve, reject) {
+      var s = document.createElement("script");
+      s.src = "/assets/js/express-checkout.js";
+      s.onload = function () {
+        if (root.YL_EXPRESS_CHECKOUT) resolve(root.YL_EXPRESS_CHECKOUT);
+        else reject(new Error("Express checkout unavailable"));
+      };
+      s.onerror = reject;
+      document.head.appendChild(s);
+    });
+  }
+
+  function syncCartExpressCheckout() {
+    var ctx = lastExpressCtx;
+    if (!ctx) return;
+    var pk = getStripePublishableKey();
+    var mountEl = ctx.footEl && ctx.footEl.querySelector(".yl-cart-express-slot");
+    var badgesEl = ctx.footEl && ctx.footEl.querySelector(".yl-cart-trust-badges");
+    var amountCents = Math.round((Number(ctx.totalDue) || 0) * 100);
+    if (
+      !pk ||
+      !drawerIsOpen ||
+      !mountEl ||
+      !state.items.length ||
+      (state.isPickup && ctx.hasPhysical) ||
+      amountCents < 50
+    ) {
+      if (root.YL_EXPRESS_CHECKOUT) root.YL_EXPRESS_CHECKOUT.unmount("cart");
+      if (mountEl) mountEl.hidden = true;
+      if (badgesEl) badgesEl.hidden = false;
+      return;
+    }
+    loadExpressCheckout()
+      .then(function (ex) {
+        return ex.mount({
+          surface: "cart",
+          pk: pk,
+          mountEl: mountEl,
+          fallbackEl: badgesEl,
+          amountCents: amountCents,
+          subtotalCents: Math.round(physicalSubtotal(state.items) * 100),
+          freeShippingThresholdCents: Math.round(freeShipThreshold() * 100),
+          hasPhysicalItems: ctx.hasPhysical,
+          getPayload: function () {
+            var ships = state.items.some(function (it) {
+              return !shipsNothing(it);
+            });
+            var payload = toCheckoutPayload(
+              state.items,
+              null,
+              state.appliedGiftCards.length && !buyingGiftCard()
+                ? state.appliedGiftCards.map(function (c) {
+                    return c.code;
+                  })
+                : null,
+              state.isGiftOrder && ships,
+              state.giftMessage,
+              promoCodeToSend()
+            );
+            if (payload.giftCardCode || (payload.giftCardCodes && payload.giftCardCodes.length)) {
+              var earlier = recentCheckoutSessions().map(function (e) {
+                return e.id;
+              });
+              if (earlier.length) payload.priorSessions = earlier;
+            }
+            return payload;
+          },
+          onError: showCheckoutError,
+          onReady: syncDockHeight
+        });
+      })
+      .catch(function () {});
+  }
+
+  function initPdpExpressCheckout() {
+    var pk = getStripePublishableKey();
+    if (!pk || typeof document === "undefined" || typeof document.getElementById !== "function") {
+      return;
+    }
+    var mountEl = document.getElementById("pdpExpressCheckout");
+    var buyBtn = document.getElementById("pdpBuyNow");
+    if (!mountEl || !buyBtn) return;
+    loadExpressCheckout()
+      .then(function (ex) {
+        ex.watchPdp({
+          pk: pk,
+          mountEl: mountEl,
+          buyNowBtn: buyBtn,
+          freeShippingThresholdCents: Math.round(freeShipThreshold() * 100),
+          readBuyNowItem: readBuyNowItemFromButton,
+          buildBuyNowPayload: function (item) {
+            return buildBuyNowPayload(item, { uiMode: "" });
+          },
+          onError: function (msg) {
+            showBuyNowError(document.getElementById("pdpBuyNow") || buyBtn, msg);
+          }
+        });
+      })
+      .catch(function () {});
   }
 
   function openEmbeddedCheckout(clientSecret, fallbackUrl) {
@@ -6131,6 +6244,7 @@
          behind a modal drawer. */
       if (drawerIsOpen && drawerClaimedPage) focusDrawer();
     });
+    initPdpExpressCheckout();
   }
 
   /* Add a build-your-own box built by main.js's initCustomBox(). The price
