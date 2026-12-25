@@ -3514,6 +3514,19 @@ async function handleExpressCheckout(request, env, ctx, origin) {
     if (hasPhysicalItems && shippingAddress && shippingAddress.country && shippingAddress.country !== "US") {
       throw new ClientError("We currently ship physical orders within the United States only.", 400);
     }
+    if (
+      action === "create" &&
+      hasPhysicalItems &&
+      (!shippingAddress ||
+        shippingAddress.country !== "US" ||
+        !shippingAddress.state ||
+        !shippingAddress.postal_code)
+    ) {
+      throw new ClientError(
+        "A complete US shipping address (state and ZIP code) is required for express checkout.",
+        400
+      );
+    }
 
     const freeShippingThresholdCents = resolveFreeShippingThresholdCents(catalog);
     const flatShippingRateCents = 1000;
@@ -3781,17 +3794,32 @@ async function handleExpressCheckout(request, env, ctx, origin) {
     let taxCents = 0;
     let taxCalculationId = null;
     const taxAddress = hasPhysicalItems ? shippingAddress : billingAddress || shippingAddress;
-    if (taxEnabled && taxAddress && taxAddress.country) {
-      const taxCalc = await calculateExpressTax(
-        env,
-        lineItems,
-        totalGoodsDiscountCents,
-        chargeShippingCents,
-        taxAddress,
-        hasPhysicalItems ? "shipping" : "billing"
+    if (taxEnabled) {
+      const hasRequiredTaxAddress = Boolean(
+        taxAddress &&
+          taxAddress.country &&
+          (taxAddress.country !== "US" || taxAddress.postal_code)
       );
-      taxCents = taxCalc.taxCents;
-      taxCalculationId = taxCalc.calculationId;
+      if (action === "create" && !hasRequiredTaxAddress) {
+        throw new ClientError(
+          hasPhysicalItems
+            ? "A valid US shipping address with ZIP code is required to calculate sales tax."
+            : "A valid billing address is required to calculate sales tax.",
+          400
+        );
+      }
+      if (taxAddress && taxAddress.country) {
+        const taxCalc = await calculateExpressTax(
+          env,
+          lineItems,
+          totalGoodsDiscountCents,
+          chargeShippingCents,
+          taxAddress,
+          hasPhysicalItems ? "shipping" : "billing"
+        );
+        taxCents = taxCalc.taxCents;
+        taxCalculationId = taxCalc.calculationId;
+      }
     }
 
     const amountCents =

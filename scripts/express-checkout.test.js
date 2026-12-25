@@ -372,12 +372,305 @@ async function run() {
           headers: { "Content-Type": "application/json", Origin: SITE },
           body: JSON.stringify({
             items: [{ id: sampleProduct.id, qty: 1 }],
-            giftCardCode: "YALL-ABCD-EFGH-2345"
+            giftCardCode: "YALL-ABCD-EFGH-2345",
+            shippingAddress: { country: "US", state: "SC", postal_code: "29356" }
           })
         });
         const res = await worker.fetch(req, env, { waitUntil() {} });
         assert.strictEqual(res.status, 409, "returns 409 on gift-card ledger conflict");
         assert.strictEqual(canceledPi, true, "cancels created PaymentIntent on unwind");
+      } finally {
+        global.fetch = origFetch;
+      }
+    }
+  );
+
+  await checkAsync(
+    "POST /api/express-checkout create rejects omitted or incomplete US shippingAddress for physical orders without calling Stripe",
+    async () => {
+      const origFetch = global.fetch;
+      let stripePiCalled = false;
+      try {
+        global.fetch = makeFetchMock(async (url) => {
+          if (url.includes("/v1/payment_intents")) {
+            stripePiCalled = true;
+            return new Response(
+              JSON.stringify({ id: "pi_should_never_create", client_secret: "secret" }),
+              { status: 200 }
+            );
+          }
+          return null;
+        });
+
+        const invalidCases = [
+          {
+            label: "omitted shippingAddress",
+            body: { action: "create", items: [{ id: "miracle-balm", qty: 1 }] }
+          },
+          {
+            label: "empty object {}",
+            body: {
+              action: "create",
+              items: [{ id: sampleProduct.id, qty: 1 }],
+              shippingAddress: {}
+            }
+          },
+          {
+            label: "whitespace-only fields",
+            body: {
+              action: "create",
+              items: [{ id: sampleProduct.id, qty: 1 }],
+              shippingAddress: { country: "  ", state: " ", postal_code: "   " }
+            }
+          },
+          {
+            label: "missing postal_code",
+            body: {
+              action: "create",
+              items: [{ id: sampleProduct.id, qty: 1 }],
+              shippingAddress: { country: "US", state: "SC" }
+            }
+          },
+          {
+            label: "missing state",
+            body: {
+              action: "create",
+              items: [{ id: sampleProduct.id, qty: 1 }],
+              shippingAddress: { country: "US", postal_code: "29356" }
+            }
+          },
+          {
+            label: "missing country",
+            body: {
+              action: "create",
+              items: [{ id: sampleProduct.id, qty: 1 }],
+              shippingAddress: { state: "SC", postal_code: "29356" }
+            }
+          },
+          {
+            label: "non-US country",
+            body: {
+              action: "create",
+              items: [{ id: sampleProduct.id, qty: 1 }],
+              shippingAddress: { country: "CA", state: "ON", postal_code: "M5V" }
+            }
+          }
+        ];
+
+        for (const taxFlag of ["true", "false"]) {
+          const env = {
+            SITE_ORIGIN: SITE,
+            STRIPE_SECRET_KEY: "sk_test_express",
+            STRIPE_TAX_ENABLED: taxFlag
+          };
+          for (const tc of invalidCases) {
+            const req = new Request(`${SITE}/api/express-checkout`, {
+              method: "POST",
+              headers: { "Content-Type": "application/json", Origin: SITE },
+              body: JSON.stringify(tc.body)
+            });
+            const res = await worker.fetch(req, env, { waitUntil() {} });
+            const data = await res.json();
+            assert.strictEqual(
+              res.status,
+              400,
+              `expected 400 for ${tc.label} (tax=${taxFlag}), got ${res.status}: ${JSON.stringify(data)}`
+            );
+            assert(
+              typeof data.error === "string" && data.error.length > 0,
+              `expected shopper error message for ${tc.label}`
+            );
+          }
+        }
+        assert.strictEqual(stripePiCalled, false, "/v1/payment_intents must never be called");
+      } finally {
+        global.fetch = origFetch;
+      }
+    }
+  );
+
+  await checkAsync(
+    "POST /api/express-checkout quote allows omitted or partial US shippingAddress without street lines",
+    async () => {
+      const origFetch = global.fetch;
+      try {
+        global.fetch = makeFetchMock();
+        const env = {
+          SITE_ORIGIN: SITE,
+          STRIPE_SECRET_KEY: "sk_test_express",
+          STRIPE_TAX_ENABLED: "false"
+        };
+
+        const reqNoAddr = new Request(`${SITE}/api/express-checkout`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json", Origin: SITE },
+          body: JSON.stringify({
+            action: "quote",
+            items: [{ id: sampleProduct.id, qty: 1 }]
+          })
+        });
+        const resNoAddr = await worker.fetch(reqNoAddr, env, { waitUntil() {} });
+        const dataNoAddr = await resNoAddr.json();
+        assert.strictEqual(resNoAddr.status, 200, JSON.stringify(dataNoAddr));
+        assert.strictEqual(dataNoAddr.ok, true);
+
+        const reqPartial = new Request(`${SITE}/api/express-checkout`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json", Origin: SITE },
+          body: JSON.stringify({
+            action: "quote",
+            items: [{ id: sampleProduct.id, qty: 1 }],
+            shippingAddress: { country: "US", state: "SC" }
+          })
+        });
+        const resPartial = await worker.fetch(reqPartial, env, { waitUntil() {} });
+        const dataPartial = await resPartial.json();
+        assert.strictEqual(resPartial.status, 200, JSON.stringify(dataPartial));
+        assert.strictEqual(dataPartial.ok, true);
+      } finally {
+        global.fetch = origFetch;
+      }
+    }
+  );
+
+  await checkAsync(
+    "POST /api/express-checkout digital-only create does not require shippingAddress, but fails closed on missing billingAddress when Stripe Tax is enabled",
+    async () => {
+      const origFetch = global.fetch;
+      let taxCalls = 0;
+      let lastTaxSource = null;
+      let piCalls = 0;
+      try {
+        global.fetch = makeFetchMock(async (url, opts) => {
+          if (url.includes("/v1/tax/calculations")) {
+            taxCalls++;
+            const p = new URLSearchParams(opts.body);
+            lastTaxSource = p.get("customer_details[address_source]");
+            return new Response(
+              JSON.stringify({ id: "taxcalc_digital_1", tax_amount_exclusive: 0 }),
+              { status: 200 }
+            );
+          }
+          if (url.includes("/v1/payment_intents")) {
+            piCalls++;
+            return new Response(
+              JSON.stringify({
+                id: `pi_digital_${piCalls}`,
+                client_secret: `pi_digital_${piCalls}_secret`
+              }),
+              { status: 200 }
+            );
+          }
+          return null;
+        });
+
+        const giftCardItem = {
+          id: "yallternative-gift-card",
+          qty: 1,
+          variant: "Preset $25",
+          giftRecipientEmail: "friend@example.com"
+        };
+
+        // 1. Tax disabled: digital-only succeeds without shippingAddress or billingAddress
+        const resTaxOff = await worker.fetch(
+          new Request(`${SITE}/api/express-checkout`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json", Origin: SITE },
+            body: JSON.stringify({ action: "create", items: [giftCardItem] })
+          }),
+          {
+            SITE_ORIGIN: SITE,
+            STRIPE_SECRET_KEY: "sk_test_express",
+            STRIPE_TAX_ENABLED: "false"
+          },
+          { waitUntil() {} }
+        );
+        assert.strictEqual(resTaxOff.status, 200, "digital-only create succeeds with tax disabled");
+        assert.strictEqual(piCalls, 1);
+
+        // 2. Tax enabled, missing billingAddress -> 400 and no PaymentIntent
+        const taxOnEnv = {
+          SITE_ORIGIN: SITE,
+          STRIPE_SECRET_KEY: "sk_test_express",
+          STRIPE_TAX_ENABLED: "true"
+        };
+        const resMissingTaxAddr = await worker.fetch(
+          new Request(`${SITE}/api/express-checkout`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json", Origin: SITE },
+            body: JSON.stringify({ action: "create", items: [giftCardItem] })
+          }),
+          taxOnEnv,
+          { waitUntil() {} }
+        );
+        assert.strictEqual(
+          resMissingTaxAddr.status,
+          400,
+          "rejects missing billingAddress when tax enabled"
+        );
+        assert.strictEqual(piCalls, 1, "does not create PaymentIntent when tax address is missing");
+
+        // 3. Tax enabled, US billingAddress missing postal_code -> 400 and no PaymentIntent
+        const resMissingZip = await worker.fetch(
+          new Request(`${SITE}/api/express-checkout`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json", Origin: SITE },
+            body: JSON.stringify({
+              action: "create",
+              items: [giftCardItem],
+              billingAddress: { country: "US", state: "SC" }
+            })
+          }),
+          taxOnEnv,
+          { waitUntil() {} }
+        );
+        assert.strictEqual(
+          resMissingZip.status,
+          400,
+          "rejects US billingAddress without postal_code"
+        );
+        assert.strictEqual(piCalls, 1);
+
+        // 4. Tax enabled, complete US billingAddress -> 200 and calculates tax with billing source
+        const resUsBilling = await worker.fetch(
+          new Request(`${SITE}/api/express-checkout`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json", Origin: SITE },
+            body: JSON.stringify({
+              action: "create",
+              items: [giftCardItem],
+              billingAddress: { country: "US", state: "SC", postal_code: "29356" }
+            })
+          }),
+          taxOnEnv,
+          { waitUntil() {} }
+        );
+        assert.strictEqual(resUsBilling.status, 200, "succeeds with complete US billingAddress");
+        assert.strictEqual(taxCalls, 1);
+        assert.strictEqual(lastTaxSource, "billing");
+        assert.strictEqual(piCalls, 2);
+
+        // 5. Tax enabled, non-US billingAddress (country only) -> 200 for digital-only
+        const resCaBilling = await worker.fetch(
+          new Request(`${SITE}/api/express-checkout`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json", Origin: SITE },
+            body: JSON.stringify({
+              action: "create",
+              items: [giftCardItem],
+              billingAddress: { country: "CA" }
+            })
+          }),
+          taxOnEnv,
+          { waitUntil() {} }
+        );
+        assert.strictEqual(
+          resCaBilling.status,
+          200,
+          "allows non-US billingAddress for digital-only"
+        );
+        assert.strictEqual(taxCalls, 2);
+        assert.strictEqual(piCalls, 3);
       } finally {
         global.fetch = origFetch;
       }
@@ -811,6 +1104,7 @@ async function run() {
         };
 
         // 1. First create reserves D1 promo redemption
+        const validUsShipping = { country: "US", state: "SC", postal_code: "29356" };
         const r1 = await worker.fetch(
           new Request(`${SITE}/api/express-checkout`, {
             method: "POST",
@@ -818,7 +1112,8 @@ async function run() {
             body: JSON.stringify({
               action: "create",
               items: [{ id: sampleProduct.id, qty: 1 }],
-              discountCode: "EXPONE"
+              discountCode: "EXPONE",
+              shippingAddress: validUsShipping
             })
           }),
           env,
@@ -859,7 +1154,8 @@ async function run() {
             body: JSON.stringify({
               action: "create",
               items: [{ id: sampleProduct.id, qty: 1 }],
-              discountCode: "EXPONE"
+              discountCode: "EXPONE",
+              shippingAddress: validUsShipping
             })
           }),
           env,
@@ -896,7 +1192,8 @@ async function run() {
             body: JSON.stringify({
               action: "create",
               items: [{ id: sampleProduct.id, qty: 1 }],
-              discountCode: "EXPONE"
+              discountCode: "EXPONE",
+              shippingAddress: validUsShipping
             })
           }),
           env,
@@ -1177,7 +1474,8 @@ async function run() {
               action: "create",
               items: [{ id: sampleProduct.id, qty: 1 }],
               giftCardCodes: [codeC],
-              priorSessions: ["pi_prior_abandoned"]
+              priorSessions: ["pi_prior_abandoned"],
+              shippingAddress: { country: "US", state: "SC", postal_code: "29356" }
             })
           }),
           { ...env, STRIPE_TAX_ENABLED: "false" },
@@ -1367,7 +1665,8 @@ async function run() {
             body: JSON.stringify({
               action: "create",
               items: [{ id: sampleProduct.id, qty: 1 }],
-              giftCardCodes: [cardFull]
+              giftCardCodes: [cardFull],
+              shippingAddress: { country: "US", state: "SC", postal_code: "29356" }
             })
           }),
           { ...env, STRIPE_TAX_ENABLED: "false" },
@@ -1428,7 +1727,8 @@ async function run() {
               action: "create",
               items: [{ id: sampleProduct.id, qty: 1 }],
               discountCode: "RACE10",
-              giftCardCodes: [card2, card1]
+              giftCardCodes: [card2, card1],
+              shippingAddress: { country: "US", state: "SC", postal_code: "29356" }
             })
           }),
           { ...env, STATE_DB: db2, STRIPE_TAX_ENABLED: "false" },
