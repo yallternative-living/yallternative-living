@@ -3787,19 +3787,21 @@ try {
       var routerWords = searchRules.medicalQueryTermList();
       var indexSandbox = { window: {} };
       new Function("window", searchDataSrc)(indexSandbox.window);
-      var shippedSynonyms = (indexSandbox.window.YL_SEARCH_INDEX || {}).synonyms || {};
+      var shippedIdx = indexSandbox.window.YL_SEARCH_INDEX || {};
       var synonymOffenders = [];
-      Object.keys(shippedSynonyms).forEach(function (key) {
-        var subjects = [{ label: "key " + key, text: key.replace(/_/g, " ") }].concat(
-          (shippedSynonyms[key] || []).map(function (t) {
-            return { label: key + ' term "' + t + '"', text: String(t) };
-          })
-        );
-        subjects.forEach(function (subject) {
-          routerWords.forEach(function (word) {
-            if (searchRules.containsPhrase(subject.text, word)) {
-              synonymOffenders.push(subject.label + ' <- "' + word + '"');
-            }
+      [shippedIdx.synonyms || {}, shippedIdx.autoSynonyms || {}].forEach(function (synTable) {
+        Object.keys(synTable).forEach(function (key) {
+          var subjects = [{ label: "key " + key, text: key.replace(/_/g, " ") }].concat(
+            (synTable[key] || []).map(function (t) {
+              return { label: key + ' term "' + t + '"', text: String(t) };
+            })
+          );
+          subjects.forEach(function (subject) {
+            routerWords.forEach(function (word) {
+              if (searchRules.containsPhrase(subject.text, word)) {
+                synonymOffenders.push(subject.label + ' <- "' + word + '"');
+              }
+            });
           });
         });
       });

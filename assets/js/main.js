@@ -12397,10 +12397,12 @@
      and "butter" for shea-butter to rank first. */
   var expandCache = new Map();
 
-  function expandTokensWithSynonyms(tokens, synonymsMap) {
+  function expandTokensWithSynonyms(tokens, synonymsMap, autoSynonymsMap) {
     if (!tokens || !tokens.length) return [];
-    var synMap = synonymsMap || getSearchIndex().synonyms || {};
-    var canCache = !synonymsMap;
+    var idx = !synonymsMap ? getSearchIndex() : null;
+    var synMap = synonymsMap || (idx && idx.synonyms) || {};
+    var autoMap = autoSynonymsMap || (idx && idx.autoSynonyms) || null;
+    var canCache = !synonymsMap && !autoSynonymsMap;
     var cacheKey = canCache ? tokens.join("\0") : null;
     if (canCache) {
       var hit = expandCache.get(cacheKey);
@@ -12429,8 +12431,41 @@
       }
     });
 
+    function matchReverse(map, token) {
+      if (!map) return;
+      Object.keys(map).forEach(function (key) {
+        if (!Array.isArray(map[key])) return;
+        var keyTokens = tokenizeQuery(key.replace(/_/g, " "));
+        map[key].forEach(function (variant) {
+          var varTokens = tokenizeQuery(variant);
+          var isMatch =
+            varTokens.length === 1
+              ? variant === token || varTokens[0] === token
+              : varTokens.length > 1 &&
+                varTokens.every(function (vt) {
+                  return seedTokens.includes(vt);
+                });
+          if (isMatch) {
+            keyTokens.forEach(function (t) {
+              expanded.add(t);
+            });
+            varTokens.forEach(function (t) {
+              expanded.add(t);
+            });
+            if (Array.isArray(synMap[key])) {
+              synMap[key].forEach(function (sibling) {
+                tokenizeQuery(sibling).forEach(function (st) {
+                  expanded.add(st);
+                });
+              });
+            }
+          }
+        });
+      });
+    }
+
     seedTokens.forEach(function (token) {
-      // 1. Direct key lookup
+      // 1. Direct key lookup (curated owner synonyms only)
       if (synMap[token] && Array.isArray(synMap[token])) {
         tokenizeQuery(token.replace(/_/g, " ")).forEach(function (t) {
           expanded.add(t);
@@ -12442,36 +12477,9 @@
         });
       }
 
-      // 2. Reverse variant match with whole-word boundary check & snake_case normalization
-      Object.keys(synMap).forEach(function (key) {
-        if (Array.isArray(synMap[key])) {
-          var keyTokens = tokenizeQuery(key.replace(/_/g, " "));
-          synMap[key].forEach(function (variant) {
-            var varTokens = tokenizeQuery(variant);
-            var isMatch = false;
-            if (varTokens.length === 1) {
-              isMatch = variant === token || varTokens[0] === token;
-            } else if (varTokens.length > 1) {
-              isMatch = varTokens.every(function (vt) {
-                return seedTokens.includes(vt);
-              });
-            }
-            if (isMatch) {
-              keyTokens.forEach(function (t) {
-                expanded.add(t);
-              });
-              varTokens.forEach(function (t) {
-                expanded.add(t);
-              });
-              synMap[key].forEach(function (sibling) {
-                tokenizeQuery(sibling).forEach(function (st) {
-                  expanded.add(st);
-                });
-              });
-            }
-          });
-        }
-      });
+      // 2. Reverse variant match (owner synonyms + recall-only bot autoSynonyms)
+      matchReverse(synMap, token);
+      matchReverse(autoMap, token);
     });
 
     var result = Array.from(expanded);
@@ -12568,7 +12576,7 @@
 
     var index = getSearchIndex();
     var queryTokens = replaceSpanishSearchPhrases(tokenizeQuery(query)).tokens;
-    var expandedTokens = expandTokensWithSynonyms(queryTokens, index.synonyms);
+    var expandedTokens = expandTokensWithSynonyms(queryTokens, index.synonyms, index.autoSynonyms);
 
     // 1. Search Products
     var productEntries = (index.products || []).map(function (prod) {

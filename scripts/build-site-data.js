@@ -4442,18 +4442,20 @@ function buildSiteData() {
   };
 
   /* ==== BEGIN search-enrichment merge ====
-     Two passes of the SAME function, owner first so her terms lead every key
-     and the bot only ever appends. The second pass is what makes the banned-word
-     guard apply to the bot exactly as it applies to the CMS; the try/catch only
-     renames the file in the message, and rethrows. */
+     Owner synonyms stay in `index.synonyms` (bidirectional curated ranking).
+     Bot querySynonyms go through the SAME buildSearchSynonyms() and
+     assertQuerySideClean() checks so banned/medical words still throw and
+     veto, then ship separately in `index.autoSynonyms` so the client uses
+     them for reverse recall only and never lets bot phrases pollute forward
+     expansion of curated queries like "sleep" or "goth". */
   const ownerSynonyms = buildSearchSynonyms(
     searchSynonymDefaults,
     (CONTENT.search || {}).extraSynonyms
   );
-  let searchSynonyms;
+  const autoSynonyms = {};
   try {
-    searchSynonyms = buildSearchSynonyms(
-      ownerSynonyms,
+    const botSynonyms = buildSearchSynonyms(
+      {},
       enrichedQuerySynonyms(
         SEARCH_ENRICHMENT,
         PRODUCTS.map(function (p) {
@@ -4461,6 +4463,13 @@ function buildSiteData() {
         })
       )
     );
+    Object.keys(botSynonyms).forEach(function (key) {
+      const owned = new Set(ownerSynonyms[key] || []);
+      const extras = botSynonyms[key].filter(function (term) {
+        return !owned.has(term);
+      });
+      if (extras.length) autoSynonyms[key] = extras;
+    });
   } catch (e) {
     throw new Error(
       SEARCH_ENRICHMENT_PATH +
@@ -4471,6 +4480,7 @@ function buildSiteData() {
       { cause: e }
     );
   }
+  const searchSynonyms = ownerSynonyms;
   /* ==== END search-enrichment merge ==== */
 
   /* ==== BEGIN medical-query router (surface 4) ====
@@ -4542,6 +4552,9 @@ function buildSiteData() {
   Object.keys(searchSynonyms).forEach(function (key) {
     searchRules.assertQuerySideClean(key, searchSynonyms[key]);
   });
+  Object.keys(autoSynonyms).forEach(function (key) {
+    searchRules.assertQuerySideClean(key, autoSynonyms[key]);
+  });
   /* ==== END medical-query router ==== */
 
   const searchIndex = {
@@ -4551,6 +4564,7 @@ function buildSiteData() {
     events: searchEvents,
     faq: searchFaq,
     synonyms: searchSynonyms,
+    autoSynonyms: autoSynonyms,
     medicalQueryTerms: medicalQueryTerms
   };
 
