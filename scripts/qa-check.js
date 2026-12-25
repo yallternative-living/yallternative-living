@@ -3721,7 +3721,8 @@ try {
 
   var missingTriggers = [];
   var missingModals = [];
-  var missingScripts = [];
+  var eagerSearchScripts = [];
+  var eagerWebMcpScripts = [];
   var emojiViolations = [];
   var emojiRegex = /[\u{1F300}-\u{1F9FF}\u{2600}-\u{26FF}\u{2700}-\u{27BF}]/u;
 
@@ -3745,8 +3746,12 @@ try {
       missingModals.push(relPath);
     }
 
-    if (htmlContent.indexOf("search-data.js") === -1) {
-      missingScripts.push(relPath);
+    if (/<script[^>]+src="[^"]*search-data\.js[^"]*"/i.test(htmlContent)) {
+      eagerSearchScripts.push(relPath);
+    }
+
+    if (/<script[^>]+src="[^"]*webmcp-tools\.js[^"]*"/i.test(htmlContent)) {
+      eagerWebMcpScripts.push(relPath);
     }
 
     var modalStart = htmlContent.indexOf('id="global-search-modal"');
@@ -3789,13 +3794,58 @@ try {
     );
   }
 
-  if (missingScripts.length === 0) {
-    ok("All " + allPagesToVerify.length + " pages include search-data.js script tag");
+  if (eagerSearchScripts.length === 0) {
+    ok(
+      "Zero of " +
+        allPagesToVerify.length +
+        " pages eagerly load search-data.js (loaded on demand via ensureSearchIndexLoaded)"
+    );
   } else {
     fail(
-      "Pages missing search-data.js script",
-      missingScripts.slice(0, 5).join(", ") +
-        (missingScripts.length > 5 ? " and " + (missingScripts.length - 5) + " more" : "")
+      "Pages eagerly loading search-data.js",
+      eagerSearchScripts.slice(0, 5).join(", ") +
+        (eagerSearchScripts.length > 5 ? " and " + (eagerSearchScripts.length - 5) + " more" : "")
+    );
+  }
+
+  if (eagerWebMcpScripts.length === 0) {
+    ok(
+      "Zero of " +
+        allPagesToVerify.length +
+        " pages eagerly load webmcp-tools.js (feature-gated via ensureWebMcpLoaded)"
+    );
+  } else {
+    fail(
+      "Pages eagerly loading webmcp-tools.js",
+      eagerWebMcpScripts.slice(0, 5).join(", ") +
+        (eagerWebMcpScripts.length > 5 ? " and " + (eagerWebMcpScripts.length - 5) + " more" : "")
+    );
+  }
+
+  var mainJsForLazyLoad = fs.readFileSync(path.join(ROOT, "assets/js/main.js"), "utf8");
+  if (
+    mainJsForLazyLoad.indexOf("function ensureSearchIndexLoaded") !== -1 &&
+    mainJsForLazyLoad.indexOf("/assets/js/search-data.js?v=2.0") !== -1
+  ) {
+    ok(
+      "assets/js/main.js lazy-loads /assets/js/search-data.js?v=2.0 via ensureSearchIndexLoaded()"
+    );
+  } else {
+    fail(
+      "assets/js/main.js search lazy-loader",
+      "missing ensureSearchIndexLoaded() for /assets/js/search-data.js?v=2.0"
+    );
+  }
+
+  if (
+    mainJsForLazyLoad.indexOf("function ensureWebMcpLoaded") !== -1 &&
+    mainJsForLazyLoad.indexOf("/assets/js/webmcp-tools.js?v=2.0") !== -1
+  ) {
+    ok("assets/js/main.js feature-gates /assets/js/webmcp-tools.js?v=2.0 via ensureWebMcpLoaded()");
+  } else {
+    fail(
+      "assets/js/main.js WebMCP loader",
+      "missing ensureWebMcpLoaded() for /assets/js/webmcp-tools.js?v=2.0"
     );
   }
 

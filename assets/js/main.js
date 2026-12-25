@@ -9582,6 +9582,13 @@
       });
     }
 
+    function warmShopSearch() {
+      if (window.YL_SEARCH_INDEX) return;
+      ensureSearchIndexLoaded().then(function () {
+        if (window.YL_SEARCH_INDEX && state.query.trim()) render();
+      });
+    }
+
     if (searchInput) {
       // Light debounce -- purely a courtesy against re-rendering on every
       // keystroke of a fast typist; even with ~20 products it's imperceptible
@@ -9589,7 +9596,9 @@
       var debounceTimer;
       var analyticsTimer;
       var lastTrackedQuery = "";
+      searchInput.addEventListener("focus", warmShopSearch);
       searchInput.addEventListener("input", function () {
+        warmShopSearch();
         clearTimeout(debounceTimer);
         clearTimeout(analyticsTimer);
         var value = searchInput.value;
@@ -9623,6 +9632,7 @@
         }, 1500);
       });
       searchInput.addEventListener("search", function () {
+        warmShopSearch();
         clearTimeout(debounceTimer);
         state.query = searchInput.value;
         renderFromUser();
@@ -9636,6 +9646,7 @@
       if (searchForm) {
         searchForm.addEventListener("submit", function (e) {
           e.preventDefault();
+          warmShopSearch();
           // Enter filters now rather than waiting out the input debounce.
           clearTimeout(debounceTimer);
           state.query = searchInput.value;
@@ -9723,6 +9734,7 @@
         if (urlQuery && searchInput) {
           searchInput.value = String(urlQuery).slice(0, 120);
           state.query = searchInput.value;
+          if (state.query.trim()) warmShopSearch();
         }
       } catch {
         /* Ignore search param parsing failure */
@@ -13022,6 +13034,14 @@
       if (chipsSection) chipsSection.hidden = true;
       if (clearBtn) clearBtn.hidden = false;
 
+      if (!window.YL_SEARCH_INDEX && !searchIndexLoadPromise) {
+        ensureSearchIndexLoaded().then(function () {
+          if (window.YL_SEARCH_INDEX && modal.hasAttribute("open") && input && input.value.trim()) {
+            triggerSearch(input.value);
+          }
+        });
+      }
+
       /* searchGlobal() routes the query itself and reports what it found, so
          the modal reads the answer instead of deriving it a second time from
          the same list. The note is still rendered here, before anything else
@@ -15958,6 +15978,34 @@
     }
   })();
 
+  /* ---------- Feature-gated WebMCP loader ----------
+     Only WebMCP-enabled agent browsers expose modelContext.registerTool on
+     document or navigator (matching getModelContext() in webmcp-tools.js).
+     Standard browsers skip downloading webmcp-tools.js entirely. */
+  function ensureWebMcpLoaded(env) {
+    var doc = (env && env.document) || (typeof document !== "undefined" ? document : null);
+    var nav = (env && env.navigator) || (typeof navigator !== "undefined" ? navigator : null);
+    var win = (env && env.window) || (typeof window !== "undefined" ? window : null);
+    var mc = (doc && doc.modelContext) || (nav && nav.modelContext);
+    if (!mc || typeof mc.registerTool !== "function" || (win && win.YL_WEBMCP)) return false;
+    if (
+      !doc ||
+      typeof doc.createElement !== "function" ||
+      (typeof doc.querySelector === "function" &&
+        doc.querySelector('script[src*="webmcp-tools.js"]'))
+    ) {
+      return false;
+    }
+    var parent = doc.head || doc.body || doc.documentElement;
+    if (!parent || typeof parent.appendChild !== "function") return false;
+    var s = doc.createElement("script");
+    s.src = "/assets/js/webmcp-tools.js?v=2.0";
+    s.async = true;
+    parent.appendChild(s);
+    return true;
+  }
+  ensureWebMcpLoaded();
+
   /* ---------- Node.js / Unit Test Export ---------- */
   if (typeof module !== "undefined" && module.exports) {
     module.exports = {
@@ -16074,6 +16122,7 @@
       damerauLevenshtein: damerauLevenshtein,
       SPANISH_SEARCH_ALIASES: SPANISH_SEARCH_ALIASES,
       ensureSearchIndexLoaded: ensureSearchIndexLoaded,
+      ensureWebMcpLoaded: ensureWebMcpLoaded,
       getRecentSearches: getRecentSearches,
       recordRecentSearch: recordRecentSearch,
       clearRecentSearches: clearRecentSearches,

@@ -27,8 +27,6 @@ const BUDGETS_GZ_KB = {
   "assets/js/main.js": 75,
   "assets/js/cart.js": 28,
   "assets/js/telemetry.js": 6,
-  "assets/js/webmcp-tools.js": 6,
-  "assets/js/search-data.js": 22,
   "assets/js/products-data.js": 20
 };
 
@@ -37,6 +35,8 @@ const CORE_INITIAL_JS_CSS_GZ_BUDGET_KB = 185;
 /* Loaded by one page, or only on demand: held to a ceiling of their own and
    left out of the core total, which is what EVERY page downloads. */
 const PAGE_BUDGETS_GZ_KB = {
+  "assets/js/search-data.js": 22,
+  "assets/js/webmcp-tools.js": 6,
   "assets/js/shop-tools.js": 8.5,
   "assets/js/embedded-checkout.js": 2
 };
