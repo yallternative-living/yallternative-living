@@ -1183,6 +1183,7 @@ const CMS_OWNED_KEYS = new Set([
   "pdp.intensityStrong",
   "pdp.nutAllergyNote",
   "pdp.patchTestNote",
+  "pdp.shippingNote",
   "pdp.stopIfIrritation",
   "quiz.eyebrow",
   "quiz.modalEyebrow",
