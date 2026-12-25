@@ -3069,7 +3069,7 @@
       var dispatchHasPhysical = state.items.some(function (it) {
         return !shipsNothing(it);
       });
-      if (dispatchEnabled && dispatchHasPhysical && calculateDispatchStatus) {
+      if (dispatchEnabled && dispatchHasPhysical && !state.isPickup && calculateDispatchStatus) {
         var status = calculateDispatchStatus();
         dispatchEl.innerHTML =
           '<div class="yl-cart-dispatch-badge">' +
@@ -3704,14 +3704,51 @@
        footer, so the only number in view was "Estimated total $28" over an
        $18 line with nothing on screen saying the other $10 was shipping
        (2026-12 rendered audit). The rows are one compact line each. */
+    var shipCfg = siteCfg.shipping || {};
+    var stdMin =
+      Number(shipCfg.standardMinDays) > 0 ? Math.round(Number(shipCfg.standardMinDays)) : 3;
+    var stdMax =
+      Number(shipCfg.standardMaxDays) >= stdMin
+        ? Math.round(Number(shipCfg.standardMaxDays))
+        : Math.max(stdMin, 8);
+    var expMin =
+      Number(shipCfg.expeditedMinDays) > 0 ? Math.round(Number(shipCfg.expeditedMinDays)) : 2;
+    var expMax =
+      Number(shipCfg.expeditedMaxDays) >= expMin
+        ? Math.round(Number(shipCfg.expeditedMaxDays))
+        : Math.max(expMin, 4);
+    var expLabel =
+      typeof shipCfg.expeditedLabel === "string" && shipCfg.expeditedLabel.trim()
+        ? shipCfg.expeditedLabel.trim()
+        : "USPS Priority";
+    var showShippingEta = hasPhysical && !state.isPickup;
+    var shippingLabelHTML = showShippingEta
+      ? 'Shipping <span class="yl-cart-shipping-eta">(' +
+        stdMin +
+        "\u2013" +
+        stdMax +
+        " business days)</span>"
+      : "Shipping";
+    var expeditedNoteHTML = showShippingEta
+      ? '<div class="yl-cart-shipping-expedited">' +
+        escapeHtml(expLabel) +
+        " (" +
+        expMin +
+        "\u2013" +
+        expMax +
+        " business days) at checkout</div>"
+      : "";
     var breakdownHTML =
       '<div class="yl-cart-breakdown">' +
       '<div class="yl-cart-subtotal"><span>Subtotal</span><strong>' +
       money(sub) +
       "</strong></div>" +
-      '<div class="yl-cart-subtotal yl-cart-total-shipping"><span>Shipping</span><strong>' +
+      '<div class="yl-cart-subtotal yl-cart-total-shipping"><span>' +
+      shippingLabelHTML +
+      "</span><strong>" +
       (shippingCost > 0 ? money(shippingCost) : escapeHtml(tr("cart.shippingFree", null, "Free"))) +
       "</strong></div>" +
+      expeditedNoteHTML +
       (gcDiscount > 0
         ? '<div class="yl-cart-discount-line"><span>' +
           tr("cart.giftCardDiscount", null, "Gift Card Discount") +

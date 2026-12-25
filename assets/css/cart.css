@@ -560,6 +560,16 @@
   min-width: 0;
   overflow-wrap: anywhere;
 }
+.yl-cart-shipping-eta {
+  font-size: 0.76rem;
+  color: var(--paper-dim);
+}
+.yl-cart-shipping-expedited {
+  margin: -1px 0 2px;
+  font-size: 0.72rem;
+  line-height: 1.2;
+  color: var(--paper-dim);
+}
 /* Where a checkout error is written: above the button, so the dock grows
    upward into the scroll area and Checkout does not move. */
 .yl-cart-error-slot:empty {
@@ -624,10 +634,22 @@
   }
   .yl-cart-foot-dock {
     margin-top: auto;
-    padding: 8px 16px var(--yl-cart-foot-pad-b);
+    padding: 6px 16px var(--yl-cart-foot-pad-b);
+  }
+  .yl-cart-foot-dock .yl-cart-breakdown {
+    margin-bottom: 2px;
+  }
+  .yl-cart-foot-dock .yl-cart-breakdown .yl-cart-subtotal {
+    font-size: 0.82rem;
+    line-height: 1.25;
+    margin-bottom: 1px;
+  }
+  .yl-cart-shipping-eta,
+  .yl-cart-shipping-expedited {
+    font-size: 0.7rem;
   }
   .yl-cart-foot-dock .yl-cart-total-due {
-    margin-bottom: 6px;
+    margin-bottom: 5px;
   }
   /* When the dock has something to say (a refusal, the Undo notice) the
      payment-method badges give up their row to it. */
@@ -676,6 +698,10 @@
   .yl-cart-breakdown .yl-cart-discount-line {
     justify-content: flex-start;
     gap: 6px;
+  }
+  .yl-cart-shipping-expedited {
+    flex-basis: 100%;
+    margin: 0;
   }
   .yl-cart-foot-dock > .yl-cart-error-slot {
     grid-area: error;

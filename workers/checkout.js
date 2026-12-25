@@ -284,6 +284,13 @@ const TAX_CODE_GIFT_CARD = "txcd_10502000"; // Gift Card (multi-purpose)
 const TAX_CODE_APPAREL = "txcd_30011000"; // Clothing & Footwear
 const TAX_CODE_GOODS = "txcd_99999999"; // General - Tangible Goods
 const TAX_CODE_SHIPPING = "txcd_92010001"; // Shipping
+// Standard handling (1-3 business days) + transit (2-5 business days) = 3-8 business days.
+const STANDARD_DELIVERY_MIN_BUSINESS_DAYS = 3;
+const STANDARD_DELIVERY_MAX_BUSINESS_DAYS = 8;
+// Expedited USPS Priority Mail tier offered alongside standard/free shipping.
+const PRIORITY_SHIPPING_RATE_CENTS = 1800; // $18.00
+const PRIORITY_DELIVERY_MIN_BUSINESS_DAYS = 2;
+const PRIORITY_DELIVERY_MAX_BUSINESS_DAYS = 4;
 // Workshop tickets are sold tax-free (the owner's call, 2026-10-08). The
 // code has to be sent explicitly: a line with NO tax code falls back to the
 // account's preset code in Stripe Tax, which is a taxable one.
@@ -2419,9 +2426,58 @@ async function handleCheckout(request, env, ctx, origin) {
           "shipping_options[0][shipping_rate_data][display_name]",
           shippingCents === 0 ? "Free shipping" : "Standard shipping"
         );
+        params.append(
+          "shipping_options[0][shipping_rate_data][delivery_estimate][minimum][unit]",
+          "business_day"
+        );
+        params.append(
+          "shipping_options[0][shipping_rate_data][delivery_estimate][minimum][value]",
+          String(STANDARD_DELIVERY_MIN_BUSINESS_DAYS)
+        );
+        params.append(
+          "shipping_options[0][shipping_rate_data][delivery_estimate][maximum][unit]",
+          "business_day"
+        );
+        params.append(
+          "shipping_options[0][shipping_rate_data][delivery_estimate][maximum][value]",
+          String(STANDARD_DELIVERY_MAX_BUSINESS_DAYS)
+        );
         if (taxEnabled) {
           params.append("shipping_options[0][shipping_rate_data][tax_behavior]", "exclusive");
           params.append("shipping_options[0][shipping_rate_data][tax_code]", TAX_CODE_SHIPPING);
+        }
+
+        // Expedited USPS Priority tier stays second so shipping_options[0]
+        // remains the default rate for free-shipping and gift-card math.
+        params.append("shipping_options[1][shipping_rate_data][type]", "fixed_amount");
+        params.append(
+          "shipping_options[1][shipping_rate_data][fixed_amount][amount]",
+          String(PRIORITY_SHIPPING_RATE_CENTS)
+        );
+        params.append("shipping_options[1][shipping_rate_data][fixed_amount][currency]", "usd");
+        params.append(
+          "shipping_options[1][shipping_rate_data][display_name]",
+          "USPS Priority shipping"
+        );
+        params.append(
+          "shipping_options[1][shipping_rate_data][delivery_estimate][minimum][unit]",
+          "business_day"
+        );
+        params.append(
+          "shipping_options[1][shipping_rate_data][delivery_estimate][minimum][value]",
+          String(PRIORITY_DELIVERY_MIN_BUSINESS_DAYS)
+        );
+        params.append(
+          "shipping_options[1][shipping_rate_data][delivery_estimate][maximum][unit]",
+          "business_day"
+        );
+        params.append(
+          "shipping_options[1][shipping_rate_data][delivery_estimate][maximum][value]",
+          String(PRIORITY_DELIVERY_MAX_BUSINESS_DAYS)
+        );
+        if (taxEnabled) {
+          params.append("shipping_options[1][shipping_rate_data][tax_behavior]", "exclusive");
+          params.append("shipping_options[1][shipping_rate_data][tax_code]", TAX_CODE_SHIPPING);
         }
       }
       const isGift = Boolean(

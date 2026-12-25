@@ -91,10 +91,17 @@
       "giftCardRecipientNote": "",
       "orderLinkIntro": "Somebody — hopefully you — asked to see the orders placed with this email address. Here is your one-time sign-in link:"
     },
-    "enableDispatchCountdown": false,
+    "enableDispatchCountdown": true,
     "dispatch": {
       "cutoffHour": 14,
       "cutoffMinute": 0
+    },
+    "shipping": {
+      "standardMinDays": 3,
+      "standardMaxDays": 8,
+      "expeditedLabel": "USPS Priority",
+      "expeditedMinDays": 2,
+      "expeditedMaxDays": 4
     }
   },
   "home": {

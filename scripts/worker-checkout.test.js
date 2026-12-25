@@ -3219,6 +3219,446 @@ async function runWorkerCheckoutTests() {
     );
   }
 
+  // Test 17: Stripe delivery_estimate fields and USPS Priority shipping tier
+  {
+    const standardOrder = await executeCheckout(
+      { items: [{ id: "lavender-soak", qty: 1 }] },
+      { env: { STRIPE_TAX_ENABLED: "false" } }
+    );
+    const sp = standardOrder.sessionParams;
+    eq(standardOrder.status, 200, "shipping tiers: standard physical order succeeds");
+    eq(
+      sp.get("shipping_options[0][shipping_rate_data][display_name]"),
+      "Standard shipping",
+      "shipping_options[0] keeps Standard shipping below free-shipping threshold"
+    );
+    eq(
+      sp.get("shipping_options[0][shipping_rate_data][fixed_amount][amount]"),
+      "1000",
+      "shipping_options[0] charges $10.00 below threshold"
+    );
+    eq(
+      sp.get("shipping_options[0][shipping_rate_data][delivery_estimate][minimum][unit]"),
+      "business_day",
+      "shipping_options[0] min delivery_estimate unit is business_day"
+    );
+    eq(
+      sp.get("shipping_options[0][shipping_rate_data][delivery_estimate][minimum][value]"),
+      "3",
+      "shipping_options[0] min delivery_estimate value is 3 business days"
+    );
+    eq(
+      sp.get("shipping_options[0][shipping_rate_data][delivery_estimate][maximum][unit]"),
+      "business_day",
+      "shipping_options[0] max delivery_estimate unit is business_day"
+    );
+    eq(
+      sp.get("shipping_options[0][shipping_rate_data][delivery_estimate][maximum][value]"),
+      "8",
+      "shipping_options[0] max delivery_estimate value is 8 business days"
+    );
+    eq(
+      sp.get("shipping_options[0][shipping_rate_data][tax_behavior]"),
+      null,
+      "shipping_options[0] omits tax_behavior when tax is off"
+    );
+    eq(
+      sp.get("shipping_options[1][shipping_rate_data][type]"),
+      "fixed_amount",
+      "shipping_options[1] uses fixed_amount"
+    );
+    eq(
+      sp.get("shipping_options[1][shipping_rate_data][display_name]"),
+      "USPS Priority shipping",
+      "shipping_options[1] display_name is USPS Priority shipping"
+    );
+    eq(
+      sp.get("shipping_options[1][shipping_rate_data][fixed_amount][amount]"),
+      "1800",
+      "shipping_options[1] charges $18.00"
+    );
+    eq(
+      sp.get("shipping_options[1][shipping_rate_data][fixed_amount][currency]"),
+      "usd",
+      "shipping_options[1] currency is usd"
+    );
+    eq(
+      sp.get("shipping_options[1][shipping_rate_data][delivery_estimate][minimum][unit]"),
+      "business_day",
+      "shipping_options[1] min delivery_estimate unit is business_day"
+    );
+    eq(
+      sp.get("shipping_options[1][shipping_rate_data][delivery_estimate][minimum][value]"),
+      "2",
+      "shipping_options[1] min delivery_estimate value is 2 business days"
+    );
+    eq(
+      sp.get("shipping_options[1][shipping_rate_data][delivery_estimate][maximum][unit]"),
+      "business_day",
+      "shipping_options[1] max delivery_estimate unit is business_day"
+    );
+    eq(
+      sp.get("shipping_options[1][shipping_rate_data][delivery_estimate][maximum][value]"),
+      "4",
+      "shipping_options[1] max delivery_estimate value is 4 business days"
+    );
+    eq(
+      sp.get("shipping_options[1][shipping_rate_data][tax_behavior]"),
+      null,
+      "shipping_options[1] omits tax_behavior when tax is off"
+    );
+
+    // Free shipping threshold keeps shipping_options[0] at $0 while offering USPS Priority second
+    const freeOrder = await executeCheckout({
+      items: [{ id: "lavender-soak", qty: 3 }]
+    });
+    const fp = freeOrder.sessionParams;
+    eq(
+      fp.get("shipping_options[0][shipping_rate_data][display_name]"),
+      "Free shipping",
+      "free order keeps Free shipping as shipping_options[0]"
+    );
+    eq(
+      fp.get("shipping_options[0][shipping_rate_data][fixed_amount][amount]"),
+      "0",
+      "free order keeps $0 on shipping_options[0]"
+    );
+    eq(
+      fp.get("shipping_options[0][shipping_rate_data][delivery_estimate][minimum][value]"),
+      "3",
+      "free order includes standard delivery_estimate min"
+    );
+    eq(
+      fp.get("shipping_options[1][shipping_rate_data][display_name]"),
+      "USPS Priority shipping",
+      "free order still offers USPS Priority shipping as shipping_options[1]"
+    );
+    eq(
+      fp.get("shipping_options[1][shipping_rate_data][fixed_amount][amount]"),
+      "1800",
+      "free order USPS Priority shipping stays $18.00"
+    );
+
+    // Tax enabled: both shipping_options[0] and shipping_options[1] include tax attributes
+    const taxedOrder = await executeCheckout(
+      { items: [{ id: "lavender-soak", qty: 1 }] },
+      { env: { STRIPE_TAX_ENABLED: "true" } }
+    );
+    const tp = taxedOrder.sessionParams;
+    eq(
+      tp.get("shipping_options[0][shipping_rate_data][tax_behavior]"),
+      "exclusive",
+      "tax on: shipping_options[0] sets tax_behavior exclusive"
+    );
+    eq(
+      tp.get("shipping_options[0][shipping_rate_data][tax_code]"),
+      "txcd_92010001",
+      "tax on: shipping_options[0] sets shipping tax_code"
+    );
+    eq(
+      tp.get("shipping_options[1][shipping_rate_data][tax_behavior]"),
+      "exclusive",
+      "tax on: shipping_options[1] sets tax_behavior exclusive"
+    );
+    eq(
+      tp.get("shipping_options[1][shipping_rate_data][tax_code]"),
+      "txcd_92010001",
+      "tax on: shipping_options[1] sets shipping tax_code"
+    );
+
+    // Omission on pickup, digital gift card, and workshop ticket orders
+    const pickupOrder = await executeCheckout({
+      items: [{ id: "lavender-soak", qty: 1 }],
+      pickup_market: PICKUP_LABEL
+    });
+    eq(
+      pickupOrder.sessionParams.get("shipping_options[0][shipping_rate_data][display_name]"),
+      null,
+      "pickup order omits shipping_options[0]"
+    );
+    eq(
+      pickupOrder.sessionParams.get("shipping_options[1][shipping_rate_data][display_name]"),
+      null,
+      "pickup order omits shipping_options[1]"
+    );
+
+    const giftCardOrder = await executeCheckout({
+      items: [
+        {
+          id: "yallternative-gift-card",
+          qty: 1,
+          variant: "Preset $25",
+          giftRecipientEmail: "friend@example.com"
+        }
+      ]
+    });
+    eq(
+      giftCardOrder.sessionParams.get("shipping_options[0][shipping_rate_data][display_name]"),
+      null,
+      "digital gift card order omits shipping_options[0]"
+    );
+    eq(
+      giftCardOrder.sessionParams.get("shipping_options[1][shipping_rate_data][display_name]"),
+      null,
+      "digital gift card order omits shipping_options[1]"
+    );
+
+    const { DatabaseSync } = require("node:sqlite");
+    const { makeD1 } = require("./lib/d1-emulator.js");
+    const { applyMigrations, resetSchemaMemo } = await import("../workers/state/migrations.js");
+    const { resetInventoryMemo } = await import("../workers/state/inventory.js");
+    resetSchemaMemo();
+    resetInventoryMemo();
+    const ticketDb = makeD1(new DatabaseSync(":memory:"));
+    await applyMigrations(ticketDb);
+    const ticketOrder = await executeCheckout(
+      { items: [{ id: POTIONS_TICKET, qty: 1 }] },
+      { env: { STATE_DB: ticketDb } }
+    );
+    eq(
+      ticketOrder.sessionParams.get("shipping_options[0][shipping_rate_data][display_name]"),
+      null,
+      "workshop ticket order omits shipping_options[0]"
+    );
+    eq(
+      ticketOrder.sessionParams.get("shipping_options[1][shipping_rate_data][display_name]"),
+      null,
+      "workshop ticket order omits shipping_options[1]"
+    );
+  }
+
+  // Test 18: Cart drawer shipping ETA, expedited note, and dispatch banner rendering
+  {
+    const fs = require("fs");
+    const path = require("path");
+    const vm = require("vm");
+    const contentJson = JSON.parse(
+      fs.readFileSync(path.join(__dirname, "..", "assets", "data", "content.json"), "utf8")
+    );
+    eq(
+      contentJson.site.enableDispatchCountdown,
+      true,
+      "content.json enables site.enableDispatchCountdown"
+    );
+    assert(
+      contentJson.site.shipping &&
+        contentJson.site.shipping.standardMinDays > 0 &&
+        contentJson.site.shipping.standardMaxDays >= contentJson.site.shipping.standardMinDays &&
+        contentJson.site.shipping.expeditedMinDays > 0 &&
+        contentJson.site.shipping.expeditedMaxDays >= contentJson.site.shipping.expeditedMinDays,
+      "content.json defines valid site.shipping standard and expedited ranges"
+    );
+
+    function renderCartScenario({ items, isPickup, content }) {
+      const store = new Map();
+      store.set("yl-cart-v1", JSON.stringify(items));
+      if (isPickup) {
+        store.set("yl_cart_is_pickup", "true");
+        store.set("yl_cart_pickup_market", PICKUP_LABEL);
+      }
+      function mkEl(tag = "div") {
+        const attrs = new Map();
+        const children = [];
+        return {
+          tagName: tag.toUpperCase(),
+          style: {},
+          dataset: {},
+          classList: {
+            _s: new Set(),
+            add(...n) {
+              n.forEach((x) => this._s.add(x));
+            },
+            remove(...n) {
+              n.forEach((x) => this._s.delete(x));
+            },
+            contains(n) {
+              return this._s.has(n);
+            },
+            toggle(n, f) {
+              if (f === undefined) {
+                if (this._s.has(n)) this._s.delete(n);
+                else this._s.add(n);
+              } else if (f) this._s.add(n);
+              else this._s.delete(n);
+            }
+          },
+          setAttribute(k, v) {
+            attrs.set(k, String(v));
+          },
+          getAttribute(k) {
+            return attrs.get(k) || null;
+          },
+          removeAttribute(k) {
+            attrs.delete(k);
+          },
+          hasAttribute(k) {
+            return attrs.has(k);
+          },
+          innerHTML: "",
+          textContent: "",
+          addEventListener() {},
+          removeEventListener() {},
+          appendChild(c) {
+            children.push(c);
+            return c;
+          },
+          insertBefore(c) {
+            children.push(c);
+            return c;
+          },
+          children,
+          querySelector(sel) {
+            this._qs = this._qs || {};
+            if (!this._qs[sel]) this._qs[sel] = mkEl("div");
+            return this._qs[sel];
+          },
+          querySelectorAll(sel) {
+            return [this.querySelector(sel)];
+          },
+          closest() {
+            return null;
+          },
+          focus() {}
+        };
+      }
+      const body = mkEl("body");
+      const doc = {
+        documentElement: mkEl("html"),
+        body,
+        readyState: "complete",
+        createElement: (t) => mkEl(t),
+        addEventListener() {},
+        querySelector: () => null,
+        querySelectorAll: () => [mkEl("div")]
+      };
+      const win = {
+        document: doc,
+        localStorage: {
+          getItem: (k) => (store.has(k) ? store.get(k) : null),
+          setItem: (k, v) => store.set(k, String(v)),
+          removeItem: (k) => store.delete(k),
+          clear: () => store.clear()
+        },
+        addEventListener() {},
+        removeEventListener() {},
+        location: { pathname: "/shop.html", search: "", hash: "", origin: "https://example.com" },
+        YL_PRODUCTS: mockCatalog,
+        YL_CONTENT: content,
+        YL_EVENTS: mockEvents,
+        Intl
+      };
+      win.window = win;
+      win.globalThis = win;
+      const ctx = vm.createContext(win);
+      vm.runInContext(
+        fs.readFileSync(path.join(__dirname, "..", "assets", "js", "dispatch.js"), "utf8"),
+        ctx
+      );
+      vm.runInContext(
+        fs.readFileSync(path.join(__dirname, "..", "assets", "js", "cart.js"), "utf8"),
+        ctx
+      );
+      win.YLCart.open();
+      const drawer =
+        body.children.find((c) => c.getAttribute("id") === "yl-cart-drawer") || body.children[0];
+      return {
+        dispatchEl: drawer.querySelector("#yl-cart-dispatch-banner"),
+        footEl: drawer.querySelector("#yl-cart-foot")
+      };
+    }
+
+    const physicalCart = renderCartScenario({
+      items: [{ id: "lavender-soak", name: "Lavender Soak", price: 18, qty: 1 }],
+      isPickup: false,
+      content: contentJson
+    });
+    assert(
+      physicalCart.footEl.innerHTML.includes("3\u20138 business days"),
+      "physical cart renders standard shipping ETA window"
+    );
+    assert(
+      physicalCart.footEl.innerHTML.includes("USPS Priority (2\u20134 business days) at checkout"),
+      "physical cart renders USPS Priority expedited shipping note"
+    );
+    eq(
+      physicalCart.dispatchEl.style.display,
+      "block",
+      "physical cart displays dispatch countdown banner"
+    );
+    assert(
+      physicalCart.dispatchEl.innerHTML.includes("Landrum, SC"),
+      "physical cart dispatch banner mentions Landrum, SC"
+    );
+
+    const digitalCart = renderCartScenario({
+      items: [
+        {
+          id: "yallternative-gift-card",
+          name: "Y'allternative Living Gift Card",
+          price: 25,
+          qty: 1,
+          variant: "Preset $25",
+          isGiftCard: true
+        }
+      ],
+      isPickup: false,
+      content: contentJson
+    });
+    assert(
+      digitalCart.footEl.innerHTML.includes("yl-cart-total-shipping") &&
+        !digitalCart.footEl.innerHTML.includes("yl-cart-shipping-eta"),
+      "digital-only cart renders Shipping row without shipping ETA"
+    );
+    assert(
+      !digitalCart.footEl.innerHTML.includes("yl-cart-shipping-expedited"),
+      "digital-only cart omits expedited shipping note"
+    );
+    eq(
+      digitalCart.dispatchEl.style.display,
+      "none",
+      "digital-only cart hides dispatch countdown banner"
+    );
+
+    const pickupCart = renderCartScenario({
+      items: [{ id: "lavender-soak", name: "Lavender Soak", price: 18, qty: 1 }],
+      isPickup: true,
+      content: contentJson
+    });
+    assert(
+      pickupCart.footEl.innerHTML.includes("yl-cart-total-shipping") &&
+        !pickupCart.footEl.innerHTML.includes("yl-cart-shipping-eta"),
+      "local market pickup cart renders Shipping row without shipping ETA"
+    );
+    assert(
+      !pickupCart.footEl.innerHTML.includes("yl-cart-shipping-expedited"),
+      "local market pickup cart omits expedited shipping note"
+    );
+    eq(
+      pickupCart.dispatchEl.style.display,
+      "none",
+      "local market pickup cart hides dispatch countdown banner"
+    );
+
+    const fallbackContent = {
+      site: {
+        enableDispatchCountdown: true,
+        dispatch: { cutoffHour: 14, cutoffMinute: 0 }
+      }
+    };
+    const fallbackCart = renderCartScenario({
+      items: [{ id: "lavender-soak", name: "Lavender Soak", price: 18, qty: 1 }],
+      isPickup: false,
+      content: fallbackContent
+    });
+    assert(
+      fallbackCart.footEl.innerHTML.includes("3\u20138 business days") &&
+        fallbackCart.footEl.innerHTML.includes(
+          "USPS Priority (2\u20134 business days) at checkout"
+        ),
+      "cart falls back to default business-day strings when site.shipping is absent"
+    );
+  }
+
   console.log(`\nworker-checkout.test.js: ${passed} passed, ${failed} failed`);
   if (require.main === module) {
     process.exit(failed ? 1 : 0);

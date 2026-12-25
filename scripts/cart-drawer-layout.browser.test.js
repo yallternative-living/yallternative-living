@@ -1745,8 +1745,8 @@ async function run() {
         JSON.stringify(m.money)
       );
       check(
-        `${tag}: the docked rows read "Subtotal $28" and "Shipping $10"`,
-        m.money && m.money.subtotal === "Subtotal$28" && m.money.shipping === "Shipping$10",
+        `${tag}: the docked rows read "Subtotal $28" and "Shipping ... $10"`,
+        m.money && m.money.subtotal === "Subtotal$28" && /^Shipping.*\$10$/.test(m.money.shipping),
         JSON.stringify(m.money)
       );
       check(
