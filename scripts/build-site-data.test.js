@@ -535,8 +535,12 @@ assert(
     JSON.parse(b.replace(/^<script[^>]*>/, "").replace(/<\/script>$/, ""))
   );
   assert(
-    parsed.some((ld) => ld["@type"] === "Product" && ld.offers),
-    "PDP carries Product JSON-LD with offers"
+    parsed.some(
+      (ld) =>
+        (ld["@type"] === "Product" && ld.offers) ||
+        (ld["@type"] === "ProductGroup" && Array.isArray(ld.hasVariant) && ld.hasVariant.length > 1)
+    ),
+    "PDP carries Product or ProductGroup JSON-LD with offers"
   );
   assert(
     parsed.some((ld) => ld["@type"] === "BreadcrumbList"),
@@ -873,18 +877,20 @@ eq(
   "generateProductJsonLd derives aggregateRating from productReviews when product.rating is unset"
 );
 
-// Variant-price product JSON-LD
+// Multi-variant product JSON-LD -> ProductGroup with hasVariant
 const variantProd = {
   id: "potion-var",
   name: "Magic Potion",
   category: "potions",
   price: 20.0,
+  blurb: "Hand-poured in a 2 oz bottle.",
   image: "assets/img/potion.jpg",
   variants: {
+    name: "Size",
     options: [
-      { label: "1oz", priceDelta: -5.0 },
-      { label: "2oz", priceDelta: 0 },
-      { label: "4oz", priceDelta: 10.0 }
+      { label: "1 oz", priceDelta: -5.0 },
+      { label: "2 oz", priceDelta: 0 },
+      { label: "4 oz", priceDelta: 10.0, soldOut: true }
     ]
   },
   rating: {
@@ -898,10 +904,36 @@ const variantLd = buildScript.generateProductJsonLd(
   "https://yallternativeliving.com",
   "Potions & Mists"
 );
-eq(variantLd.offers["@type"], "AggregateOffer", "Variant product generates AggregateOffer schema");
-eq(variantLd.offers.lowPrice, "15.00", "AggregateOffer lowPrice matches min variant");
-eq(variantLd.offers.highPrice, "30.00", "AggregateOffer highPrice matches max variant");
-eq(variantLd.offers.offerCount, 3, "AggregateOffer offerCount matches option count");
+eq(variantLd["@type"], "ProductGroup", "Multi-variant product generates ProductGroup schema");
+eq(variantLd.productGroupID, "potion-var", "ProductGroup productGroupID matches product id");
+eq(
+  variantLd.variesBy,
+  ["https://schema.org/size"],
+  "Size variant maps variesBy to https://schema.org/size"
+);
+eq(variantLd.hasVariant.length, 3, "ProductGroup hasVariant matches option count");
+eq(variantLd.hasVariant[0]["@type"], "Product", "hasVariant entries have @type Product");
+eq(variantLd.hasVariant[0].sku, "potion-var-1-oz", "hasVariant sku matches feed g:id format");
+eq(
+  variantLd.hasVariant[0].url,
+  "https://yallternativeliving.com/products/potion-var.html?variant=1%20oz",
+  "hasVariant url includes encoded ?variant= parameter"
+);
+eq(variantLd.hasVariant[0].size, "1 oz", "Size variant attaches size property on hasVariant");
+eq(
+  variantLd.hasVariant[0].description,
+  "Hand-poured in a 1 oz bottle.",
+  "Size variant substitutes active size in hasVariant description"
+);
+eq(variantLd.hasVariant[0].offers["@type"], "Offer", "hasVariant carries individual Offer");
+eq(variantLd.hasVariant[0].offers.price, "15.00", "hasVariant Offer price matches min variant");
+eq(variantLd.hasVariant[1].offers.price, "20.00", "hasVariant Offer price matches base variant");
+eq(variantLd.hasVariant[2].offers.price, "30.00", "hasVariant Offer price matches max variant");
+eq(
+  variantLd.hasVariant[2].offers.availability,
+  "https://schema.org/OutOfStock",
+  "soldOut variant Offer reports OutOfStock"
+);
 eq(
   variantLd.aggregateRating,
   {
@@ -911,7 +943,36 @@ eq(
     bestRating: "5",
     worstRating: "1"
   },
-  "generateProductJsonLd attaches AggregateRating when rating data exists"
+  "generateProductJsonLd attaches AggregateRating at the ProductGroup level"
+);
+
+// Non-Size multi-variant (e.g., Gift Card with Amount) omits variesBy, size, shippingDetails, and returnPolicy
+const giftCardGroupLd = buildScript.generateProductJsonLd(
+  {
+    id: "yallternative-gift-card",
+    name: "Digital Gift Card",
+    category: "gift-cards",
+    price: 10,
+    image: "assets/img/gift-card.png",
+    variants: {
+      name: "Amount",
+      options: [
+        { label: "Preset $10", priceDelta: 0 },
+        { label: "Preset $50", priceDelta: 40 }
+      ]
+    }
+  },
+  "https://yallternativeliving.com",
+  "Gift Cards"
+);
+eq(giftCardGroupLd["@type"], "ProductGroup", "Gift card with multiple amounts emits ProductGroup");
+eq(giftCardGroupLd.variesBy, undefined, "Amount variant omits unsupported variesBy property");
+eq(giftCardGroupLd.hasVariant[0].size, undefined, "Amount variant omits size property");
+assert(
+  giftCardGroupLd.hasVariant.every(
+    (v) => !v.offers.shippingDetails && !v.offers.hasMerchantReturnPolicy
+  ),
+  "Gift card omits shippingDetails and hasMerchantReturnPolicy on every variant Offer"
 );
 
 // Out of stock product

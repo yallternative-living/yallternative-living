@@ -52,7 +52,7 @@
   <script type="application/ld+json">
 {
   "@context": "https://schema.org",
-  "@type": "Product",
+  "@type": "ProductGroup",
   "name": "Lavender Shea Body Butter",
   "description": "Deep Shea Rest, whipped thick with raw African shea and a lavender-forward blend underneath. Massage it into damp skin after your shower and let it work on rough heels and winter-dry patches while you sleep. Built as a night ritual, not just a lotion.",
   "image": [
@@ -61,74 +61,173 @@
     "https://yallternativeliving.com/assets/img/shea-butter-alt2.jpg"
   ],
   "url": "https://yallternativeliving.com/products/shea-butter.html",
-  "sku": "shea-butter",
-  "mpn": "shea-butter",
+  "productGroupID": "shea-butter",
   "category": "Body \u0026 Skin",
   "brand": {
     "@type": "Brand",
     "name": "Y'allternative Living"
   },
-  "offers": {
-    "@type": "AggregateOffer",
-    "lowPrice": "18.00",
-    "highPrice": "23.00",
-    "priceCurrency": "USD",
-    "offerCount": 2,
-    "validFrom": "2026-01-01",
-    "priceValidUntil": "2027-12-31",
-    "itemCondition": "https://schema.org/NewCondition",
-    "availability": "https://schema.org/InStock",
-    "url": "https://yallternativeliving.com/products/shea-butter.html",
-    "seller": {
-      "@type": "Organization",
-      "@id": "https://yallternativeliving.com/#business",
-      "name": "Y'allternative Living",
-      "url": "https://yallternativeliving.com/",
-      "alternateName": [
-        "Yallternative Living",
-        "YallternativeLiving",
-        "Y'allternativeLiving",
-        "Y'allternative Livin'",
-        "Yallternative Livin",
-        "YallternativeLivinCO"
-      ]
-    },
-    "hasMerchantReturnPolicy": {
-      "@type": "MerchantReturnPolicy",
-      "applicableCountry": "US",
-      "returnPolicyCategory": "https://schema.org/MerchantReturnNotPermitted",
-      "merchantReturnLink": "https://yallternativeliving.com/policies.html"
-    },
-    "shippingDetails": [
-      {
-        "@type": "OfferShippingDetails",
-        "shippingRate": {
-          "@type": "MonetaryAmount",
-          "value": "10.00",
-          "currency": "USD"
+  "variesBy": [
+    "https://schema.org/size"
+  ],
+  "hasVariant": [
+    {
+      "@type": "Product",
+      "name": "Lavender Shea Body Butter - 4 oz",
+      "description": "Deep Shea Rest, whipped thick with raw African shea and a lavender-forward blend underneath. Massage it into damp skin after your shower and let it work on rough heels and winter-dry patches while you sleep. Built as a night ritual, not just a lotion.",
+      "image": [
+        "https://yallternativeliving.com/assets/img/shea-butter.jpg",
+        "https://yallternativeliving.com/assets/img/shea-butter-alt1.jpg",
+        "https://yallternativeliving.com/assets/img/shea-butter-alt2.jpg"
+      ],
+      "url": "https://yallternativeliving.com/products/shea-butter.html?variant=4%20oz",
+      "sku": "shea-butter-4-oz",
+      "mpn": "shea-butter-4-oz",
+      "category": "Body \u0026 Skin",
+      "brand": {
+        "@type": "Brand",
+        "name": "Y'allternative Living"
+      },
+      "size": "4 oz",
+      "offers": {
+        "@type": "Offer",
+        "price": "18.00",
+        "priceCurrency": "USD",
+        "validFrom": "2026-01-01",
+        "priceValidUntil": "2027-12-31",
+        "itemCondition": "https://schema.org/NewCondition",
+        "availability": "https://schema.org/InStock",
+        "url": "https://yallternativeliving.com/products/shea-butter.html?variant=4%20oz",
+        "seller": {
+          "@type": "Organization",
+          "@id": "https://yallternativeliving.com/#business",
+          "name": "Y'allternative Living",
+          "url": "https://yallternativeliving.com/",
+          "alternateName": [
+            "Yallternative Living",
+            "YallternativeLiving",
+            "Y'allternativeLiving",
+            "Y'allternative Livin'",
+            "Yallternative Livin",
+            "YallternativeLivinCO"
+          ]
         },
-        "shippingDestination": {
-          "@type": "DefinedRegion",
-          "addressCountry": "US"
+        "hasMerchantReturnPolicy": {
+          "@type": "MerchantReturnPolicy",
+          "applicableCountry": "US",
+          "returnPolicyCategory": "https://schema.org/MerchantReturnNotPermitted",
+          "merchantReturnLink": "https://yallternativeliving.com/policies.html"
         },
-        "deliveryTime": {
-          "@type": "ShippingDeliveryTime",
-          "handlingTime": {
-            "@type": "QuantitativeValue",
-            "minValue": 1,
-            "maxValue": 3,
-            "unitCode": "DAY"
-          },
-          "transitTime": {
-            "@type": "QuantitativeValue",
-            "minValue": 2,
-            "maxValue": 5,
-            "unitCode": "DAY"
+        "shippingDetails": [
+          {
+            "@type": "OfferShippingDetails",
+            "shippingRate": {
+              "@type": "MonetaryAmount",
+              "value": "10.00",
+              "currency": "USD"
+            },
+            "shippingDestination": {
+              "@type": "DefinedRegion",
+              "addressCountry": "US"
+            },
+            "deliveryTime": {
+              "@type": "ShippingDeliveryTime",
+              "handlingTime": {
+                "@type": "QuantitativeValue",
+                "minValue": 1,
+                "maxValue": 3,
+                "unitCode": "DAY"
+              },
+              "transitTime": {
+                "@type": "QuantitativeValue",
+                "minValue": 2,
+                "maxValue": 5,
+                "unitCode": "DAY"
+              }
+            }
           }
-        }
+        ]
       }
-    ]
-  },
+    },
+    {
+      "@type": "Product",
+      "name": "Lavender Shea Body Butter - 8 oz",
+      "description": "Deep Shea Rest, whipped thick with raw African shea and a lavender-forward blend underneath. Massage it into damp skin after your shower and let it work on rough heels and winter-dry patches while you sleep. Built as a night ritual, not just a lotion.",
+      "image": [
+        "https://yallternativeliving.com/assets/img/shea-butter.jpg",
+        "https://yallternativeliving.com/assets/img/shea-butter-alt1.jpg",
+        "https://yallternativeliving.com/assets/img/shea-butter-alt2.jpg"
+      ],
+      "url": "https://yallternativeliving.com/products/shea-butter.html?variant=8%20oz",
+      "sku": "shea-butter-8-oz",
+      "mpn": "shea-butter-8-oz",
+      "category": "Body \u0026 Skin",
+      "brand": {
+        "@type": "Brand",
+        "name": "Y'allternative Living"
+      },
+      "size": "8 oz",
+      "offers": {
+        "@type": "Offer",
+        "price": "23.00",
+        "priceCurrency": "USD",
+        "validFrom": "2026-01-01",
+        "priceValidUntil": "2027-12-31",
+        "itemCondition": "https://schema.org/NewCondition",
+        "availability": "https://schema.org/InStock",
+        "url": "https://yallternativeliving.com/products/shea-butter.html?variant=8%20oz",
+        "seller": {
+          "@type": "Organization",
+          "@id": "https://yallternativeliving.com/#business",
+          "name": "Y'allternative Living",
+          "url": "https://yallternativeliving.com/",
+          "alternateName": [
+            "Yallternative Living",
+            "YallternativeLiving",
+            "Y'allternativeLiving",
+            "Y'allternative Livin'",
+            "Yallternative Livin",
+            "YallternativeLivinCO"
+          ]
+        },
+        "hasMerchantReturnPolicy": {
+          "@type": "MerchantReturnPolicy",
+          "applicableCountry": "US",
+          "returnPolicyCategory": "https://schema.org/MerchantReturnNotPermitted",
+          "merchantReturnLink": "https://yallternativeliving.com/policies.html"
+        },
+        "shippingDetails": [
+          {
+            "@type": "OfferShippingDetails",
+            "shippingRate": {
+              "@type": "MonetaryAmount",
+              "value": "10.00",
+              "currency": "USD"
+            },
+            "shippingDestination": {
+              "@type": "DefinedRegion",
+              "addressCountry": "US"
+            },
+            "deliveryTime": {
+              "@type": "ShippingDeliveryTime",
+              "handlingTime": {
+                "@type": "QuantitativeValue",
+                "minValue": 1,
+                "maxValue": 3,
+                "unitCode": "DAY"
+              },
+              "transitTime": {
+                "@type": "QuantitativeValue",
+                "minValue": 2,
+                "maxValue": 5,
+                "unitCode": "DAY"
+              }
+            }
+          }
+        ]
+      }
+    }
+  ],
   "aggregateRating": {
     "@type": "AggregateRating",
     "ratingValue": 4.5,
