@@ -745,7 +745,11 @@ async function testScheduleAndDrain() {
     },
     now
   );
-  eq(queued, { usageGuide: true, reviewRequest: true }, "an order queues both post-purchase sends");
+  eq(
+    queued,
+    { usageGuide: true, reviewRequest: true, replenishment: true },
+    "a consumable order queues usage-guide, review-request, and replenishment sends"
+  );
   const slowRow = await state.getQueuedEmail(db, "review-request:cs_test_slow");
   assert(slowRow !== null, "the review row exists");
   const slowDue = await db
@@ -2206,8 +2210,8 @@ async function testWebhookWiring() {
   const kinds = queued.results.map((r) => r.kind).sort();
   eq(
     kinds,
-    ["loyalty-reward", "review-request", "usage-guide"],
-    "both post-purchase sends are queued -- plus the payout, because this order crossed the threshold"
+    ["loyalty-reward", "replenishment", "review-request", "usage-guide"],
+    "all post-purchase sends are queued -- plus the payout, because this order crossed the threshold"
   );
   // $50 x 2 points/dollar = 100 points, which IS the threshold, so the Worker
   // spends them on the customer's behalf in the same webhook.
@@ -2770,7 +2774,11 @@ async function testShipNotice() {
   const before = await db
     .prepare("SELECT id, send_after FROM email_queue WHERE id LIKE '%:cs_test_shipped' ORDER BY id")
     .all();
-  eq(before.results.length, 2, "the order starts with both post-purchase rows queued");
+  eq(
+    before.results.length,
+    3,
+    "the consumable order starts with usage-guide, review-request, and replenishment rows queued"
+  );
 
   await withMocks(async (calls) => {
     const res = await worker.fetch(
@@ -2850,6 +2858,10 @@ async function testShipNotice() {
   assert(
     dueById["review-request:cs_test_shipped"] > beforeById["review-request:cs_test_shipped"],
     "and its review request with it"
+  );
+  assert(
+    dueById["replenishment:cs_test_shipped"] > beforeById["replenishment:cs_test_shipped"],
+    "and its replenishment reminder with it"
   );
   assert(
     dueById["usage-guide:cs_test_shipped"] - Date.now() >=
@@ -3029,7 +3041,7 @@ async function testUsageGuideControls() {
   await withMocks(
     async (calls) => {
       const summary = await mod.drainEmailQueue(offEnv, noCtx, now + 400 * 86400000);
-      eq(summary.sent, 1, "only the review request goes out");
+      eq(summary.sent, 2, "the review request and replenishment reminder go out");
       eq(summary.skipped, 1, "the how-to-use email is skipped");
       assert(
         calls.resend.every((c) => !/how to/i.test(c.message.subject)),
@@ -3045,6 +3057,400 @@ async function testUsageGuideControls() {
     skipped.status,
     "skipped",
     "and the row is terminal, not left pending to be retried every hour"
+  );
+}
+
+/* ==========================================================================
+   15. Automated replenishment reminders with reorder links
+   ========================================================================== */
+
+async function testReplenishmentFlow() {
+  console.log("\n15. Automated replenishment reminders with reorder links");
+  const mod = await import("../workers/routes/retention-emails.js");
+  const state = await import("../workers/state/retention.js");
+  const ordersState = await import("../workers/state/orders.js");
+  const DAY = 86400000;
+
+  // --- category identification & delay rules ------------------------------
+  eq(mod.hasConsumableCategory("salves"), true, "salves is consumable");
+  eq(mod.hasConsumableCategory("soaks"), true, "soaks is consumable");
+  eq(mod.hasConsumableCategory("body"), true, "body is consumable");
+  eq(mod.hasConsumableCategory("ritual"), true, "ritual is consumable");
+  eq(mod.hasConsumableCategory("apparel"), false, "apparel is not consumable");
+  eq(mod.hasConsumableCategory("potions"), false, "potions is not consumable");
+  eq(mod.hasConsumableCategory("gift-cards"), false, "gift-cards is not consumable");
+  eq(
+    mod.hasConsumableCategory("apparel,salves"),
+    true,
+    "mixed order with apparel and salves is consumable"
+  );
+
+  eq(mod.replenishmentCategoryDelayDays("salves"), 40, "2 oz salves default to 40 days");
+  eq(mod.replenishmentCategoryDelayDays("soaks"), 30, "soaks default to 30 days");
+  eq(mod.replenishmentCategoryDelayDays("body"), 45, "body care defaults to 45 days");
+  eq(mod.replenishmentCategoryDelayDays("ritual"), 45, "ritual defaults to 45 days");
+  eq(
+    mod.replenishmentCategoryDelayDays("soaks,body"),
+    30,
+    "mixed consumable order uses earliest expected run-out"
+  );
+
+  eq(mod.replenishmentEnabled({}), true, "absent enableReplenishmentEmails means on");
+  eq(mod.replenishmentEnabled({ enableReplenishmentEmails: true }), true, "true is on");
+  eq(mod.replenishmentEnabled({ enableReplenishmentEmails: false }), false, "false is off");
+
+  eq(
+    mod.replenishmentDelayMs("salves", {}),
+    40 * DAY,
+    "unset CMS delay falls back to category default"
+  );
+  eq(
+    mod.replenishmentDelayMs("soaks", { replenishmentDelayDays: "" }),
+    30 * DAY,
+    "blank CMS delay falls back to category default"
+  );
+  eq(
+    mod.replenishmentDelayMs("salves", { replenishmentDelayDays: -5 }),
+    40 * DAY,
+    "negative CMS delay falls back to category default"
+  );
+  eq(
+    mod.replenishmentDelayMs("salves", { replenishmentDelayDays: 35 }),
+    35 * DAY,
+    "explicit CMS delay overrides default"
+  );
+  eq(
+    mod.replenishmentDelayMs("salves", { replenishmentDelayDays: 999 }),
+    mod.REPLENISHMENT_DELAY_MAX_DAYS * DAY,
+    "absurd CMS delay is clamped to max"
+  );
+  eq(
+    mod.replenishmentDelayMs("salves", { replenishmentDelayDays: 2 }),
+    mod.REPLENISHMENT_DELAY_MIN_DAYS * DAY,
+    "too-short CMS delay is clamped to min"
+  );
+
+  // --- enqueueing: consumables vs non-consumables -------------------------
+  const env = await makeEnv();
+  const db = env.STATE_DB;
+  const now = Date.UTC(2026, 8, 1, 12, 0, 0);
+
+  const nonConsumable = await mod.scheduleOrderSequence(
+    db,
+    {
+      order_id: "cs_rep_nonconsumable",
+      email: "tee@example.com",
+      placed_at: now,
+      product_ids: "tank-top,yallternative-gift-card",
+      categories: "apparel,gift-cards"
+    },
+    now
+  );
+  eq(nonConsumable.replenishment, false, "non-consumable order enqueues no replenishment row");
+  eq(
+    await state.getQueuedEmail(db, "replenishment:cs_rep_nonconsumable"),
+    null,
+    "no replenishment row exists in email_queue for non-consumable order"
+  );
+
+  // Mixed order: apparel + consumable salve with variant/qty persisted in orders
+  await state.recordOrder(
+    db,
+    {
+      orderId: "cs_rep_mixed",
+      email: "mixed@example.com",
+      productIds: ["tank-top", "sleep-salve"],
+      categories: ["apparel", "salves"]
+    },
+    now
+  );
+  await ordersState.recordOrderRow(
+    db,
+    {
+      sessionId: "cs_rep_mixed",
+      email: "mixed@example.com",
+      created: now,
+      amountTotal: 5000,
+      items: [
+        {
+          name: "Y'allternative Living Tank Top",
+          quantity: 1,
+          unitCents: 3000,
+          productId: "tank-top",
+          variant: "L",
+          kind: "product"
+        },
+        {
+          name: "Hush Y'all Magnesium Arnica Sleep Salve",
+          quantity: 2,
+          unitCents: 2000,
+          productId: "sleep-salve",
+          variant: "",
+          kind: "product"
+        }
+      ]
+    },
+    now
+  );
+  const mixedQueued = await mod.scheduleOrderSequence(
+    db,
+    {
+      order_id: "cs_rep_mixed",
+      email: "mixed@example.com",
+      placed_at: now,
+      product_ids: "tank-top,sleep-salve",
+      categories: "apparel,salves"
+    },
+    now
+  );
+  eq(mixedQueued.replenishment, true, "mixed order enqueues replenishment row");
+  const mixedRow = await db
+    .prepare("SELECT id, kind, send_after FROM email_queue WHERE id = ?")
+    .bind("replenishment:cs_rep_mixed")
+    .first();
+  eq(mixedRow.kind, "replenishment", "row uses reserved replenishment kind");
+  eq(
+    mixedRow.send_after,
+    now + mod.ASSUMED_DISPATCH_MS + 40 * DAY,
+    "scheduled at assumed dispatch + 40 days for salves"
+  );
+
+  // Re-anchoring moves pending replenishment row to real dispatch
+  const realDispatch = now + 5 * DAY;
+  const reanchored = await mod.reanchorOrderSequence(
+    db,
+    "cs_rep_mixed",
+    realDispatch,
+    realDispatch
+  );
+  eq(reanchored.replenishment, true, "reanchorOrderSequence moves pending replenishment row");
+  const movedRow = await db
+    .prepare("SELECT send_after FROM email_queue WHERE id = ?")
+    .bind("replenishment:cs_rep_mixed")
+    .first();
+  eq(
+    movedRow.send_after,
+    realDispatch + 40 * DAY,
+    "replenishment send_after re-anchors to real dispatch + 40 days"
+  );
+
+  // Drain sends mixed replenishment email with ONLY consumable SKU & reorder link
+  const catalogWithStock = {
+    products: [
+      {
+        id: "sleep-salve",
+        name: "Hush Y'all Magnesium Arnica Sleep Salve",
+        category: "salves",
+        inStock: true,
+        stock: 10
+      },
+      {
+        id: "tank-top",
+        name: "Y'allternative Living Tank Top",
+        category: "apparel",
+        inStock: true,
+        stock: 5
+      },
+      {
+        id: "cream-deodorant",
+        name: "Feral but FRESH Cream Deodorant",
+        category: "body",
+        inStock: true,
+        stock: 0
+      },
+      {
+        id: "backroad-soak",
+        name: "Backroad Recovery Epsom Salt Soak",
+        category: "soaks",
+        inStock: true,
+        stock: 8
+      }
+    ],
+    bundles: []
+  };
+
+  // Mark usage-guide & review-request as already sent (and drop non-consumable order rows)
+  // so this drain checks only the mixed order's replenishment send.
+  await db.prepare("DELETE FROM email_queue WHERE id LIKE '%:cs_rep_nonconsumable'").run();
+  await state.markEmailSent(db, "usage-guide:cs_rep_mixed", now + 10 * DAY);
+  await state.markEmailSent(db, "review-request:cs_rep_mixed", now + 20 * DAY);
+
+  await withMocks(
+    async (calls) => {
+      const summary = await mod.drainEmailQueue(env, noCtx, realDispatch + 41 * DAY);
+      eq(summary.sent, 1, "replenishment email sent for mixed order");
+      eq(calls.resend.length, 1, "exactly one Resend call made");
+      const msg = calls.resend[0].message;
+      assert(
+        msg.html.includes("Sleep Salve") && !msg.html.includes("Tank Top"),
+        "HTML lists only the consumable SKU, not apparel"
+      );
+      assert(
+        msg.text.includes("Sleep Salve") && !msg.text.includes("Tank Top"),
+        "plain text lists only the consumable SKU, not apparel"
+      );
+      const expectedUrl = `${SITE}/shop.html?cart=${encodeURIComponent("sleep-salve:2")}&replenish=1`;
+      assert(
+        msg.text.includes(expectedUrl),
+        "reorder link uses compact cart format with replenish=1 and preserved quantity"
+      );
+      assert(
+        msg.html.includes("Custom restock intro line"),
+        "honours site.automations.replenishmentEmailIntro"
+      );
+      assert(!/promo|coupon|discount|% off/i.test(msg.text), "no automatic discount code attached");
+      assert(
+        typeof msg.headers["List-Unsubscribe"] === "string" &&
+          msg.headers["List-Unsubscribe-Post"] === "List-Unsubscribe=One-Click",
+        "sent through sendMarketingEmail with RFC 8058 unsubscribe headers"
+      );
+    },
+    {
+      catalog: catalogWithStock,
+      content: {
+        site: {
+          enableReplenishmentEmails: true,
+          automations: { replenishmentEmailIntro: "Custom restock intro line" }
+        }
+      }
+    }
+  );
+
+  // --- chargeback cancels pending replenishment row -----------------------
+  const disputeEnv = await makeEnv();
+  await mod.scheduleOrderSequence(
+    disputeEnv.STATE_DB,
+    {
+      order_id: "cs_rep_disputed",
+      email: "disputed@example.com",
+      placed_at: now,
+      product_ids: "sleep-salve",
+      categories: "salves"
+    },
+    now
+  );
+  const cancelled = await ordersState.cancelPendingOrderEmails(
+    disputeEnv.STATE_DB,
+    "cs_rep_disputed",
+    now + DAY
+  );
+  eq(cancelled, 3, "chargeback cancels usage-guide, review-request, and replenishment");
+  const disputedRow = await state.getQueuedEmail(
+    disputeEnv.STATE_DB,
+    "replenishment:cs_rep_disputed"
+  );
+  eq(disputedRow.status, "skipped", "disputed replenishment row is marked skipped");
+
+  // --- skip when enableReplenishmentEmails is false -----------------------
+  const offEnv = await makeEnv();
+  await state.enqueueEmail(
+    offEnv.STATE_DB,
+    {
+      id: "replenishment:cs_rep_off",
+      kind: "replenishment",
+      email: "off@example.com",
+      payload: { orderId: "cs_rep_off", productIds: "sleep-salve", placedAt: now },
+      sendAfter: now + 40 * DAY
+    },
+    now
+  );
+  await withMocks(
+    async (calls) => {
+      const summary = await mod.drainEmailQueue(offEnv, noCtx, now + 50 * DAY);
+      eq(summary.skipped, 1, "disabled feature switch skips pending replenishment");
+      eq(calls.resend.length, 0, "no email sent when switch is off");
+    },
+    {
+      catalog: catalogWithStock,
+      content: { site: { enableReplenishmentEmails: false } }
+    }
+  );
+
+  // --- skip when all referenced consumables are out of stock --------------
+  const oosEnv = await makeEnv();
+  await state.enqueueEmail(
+    oosEnv.STATE_DB,
+    {
+      id: "replenishment:cs_rep_oos",
+      kind: "replenishment",
+      email: "oos@example.com",
+      payload: { orderId: "cs_rep_oos", productIds: "cream-deodorant", placedAt: now },
+      sendAfter: now + 45 * DAY
+    },
+    now
+  );
+  await withMocks(
+    async (calls) => {
+      const summary = await mod.drainEmailQueue(oosEnv, noCtx, now + 50 * DAY);
+      eq(summary.skipped, 1, "all out-of-stock consumables cause replenishment to skip");
+      eq(calls.resend.length, 0, "no email sent when all consumables are out of stock");
+    },
+    { catalog: catalogWithStock }
+  );
+
+  // --- skip when customer already reordered the same SKU ------------------
+  const reorderEnv = await makeEnv();
+  await state.recordOrder(
+    reorderEnv.STATE_DB,
+    {
+      orderId: "cs_rep_orig",
+      email: "repeat@example.com",
+      productIds: ["sleep-salve"],
+      categories: ["salves"]
+    },
+    now
+  );
+  await state.recordOrder(
+    reorderEnv.STATE_DB,
+    {
+      orderId: "cs_rep_early_repeat",
+      email: "repeat@example.com",
+      productIds: ["sleep-salve"],
+      categories: ["salves"]
+    },
+    now + 20 * DAY
+  );
+  await state.enqueueEmail(
+    reorderEnv.STATE_DB,
+    {
+      id: "replenishment:cs_rep_orig",
+      kind: "replenishment",
+      email: "repeat@example.com",
+      payload: { orderId: "cs_rep_orig", productIds: "sleep-salve", placedAt: now },
+      sendAfter: now + 40 * DAY
+    },
+    now
+  );
+  await withMocks(
+    async (calls) => {
+      const summary = await mod.drainEmailQueue(reorderEnv, noCtx, now + 50 * DAY);
+      eq(summary.skipped, 1, "early repeat order causes pending replenishment to skip");
+      eq(calls.resend.length, 0, "no email sent when customer already reordered the SKU");
+    },
+    { catalog: catalogWithStock }
+  );
+
+  // --- skip when recipient is suppressed ----------------------------------
+  const suppEnv = await makeEnv();
+  await state.suppressEmail(suppEnv.STATE_DB, "unsub@example.com", "unsubscribe", now + DAY);
+  await state.enqueueEmail(
+    suppEnv.STATE_DB,
+    {
+      id: "replenishment:cs_rep_supp",
+      kind: "replenishment",
+      email: "unsub@example.com",
+      payload: { orderId: "cs_rep_supp", productIds: "sleep-salve", placedAt: now },
+      sendAfter: now + 40 * DAY
+    },
+    now
+  );
+  await withMocks(
+    async (calls) => {
+      const summary = await mod.drainEmailQueue(suppEnv, noCtx, now + 50 * DAY);
+      eq(summary.skipped, 1, "suppressed address skips replenishment");
+      eq(calls.resend.length, 0, "no email sent to suppressed address");
+    },
+    { catalog: catalogWithStock }
   );
 }
 
@@ -3065,6 +3471,7 @@ async function testUsageGuideControls() {
   await testCron();
   await testShipNotice();
   await testUsageGuideControls();
+  await testReplenishmentFlow();
   testConfig();
   testFrontEnd();
 
