@@ -4093,7 +4093,12 @@ section {
   font-size: 0.78rem;
   text-decoration: underline;
   cursor: pointer;
-  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 8px 10px;
   &:hover {
     color: var(--rose-text);
   }

@@ -3252,12 +3252,24 @@
   }
 
   /**
-   * Updates the text content of the header wishlist count badge.
+   * Updates the text content of the header wishlist count badge and keeps
+   * #wishToggle's aria-label aligned with the visible badge text (WCAG 2.5.3).
    */
   function updateWishBadge() {
     var badge = byId("wishCount");
     var count = getWishlist().length;
     if (badge) badge.textContent = count > 0 ? String(count) : "";
+    var toggle = document.getElementById("wishToggle");
+    if (toggle) {
+      var base =
+        toggle.getAttribute("data-base-aria-label") ||
+        toggle.getAttribute("aria-label") ||
+        "Open your saved items";
+      if (!toggle.getAttribute("data-base-aria-label")) {
+        toggle.setAttribute("data-base-aria-label", base);
+      }
+      toggle.setAttribute("aria-label", count > 0 ? base + ", " + count : base);
+    }
   }
 
   /* Cross-tab state synchronization for Wishlist, Recently Viewed & Theme */
@@ -3285,6 +3297,7 @@
     btn.id = "wishToggle";
     btn.type = "button";
     btn.setAttribute("aria-label", "Open your saved items");
+    btn.setAttribute("data-base-aria-label", "Open your saved items");
     btn.setAttribute("aria-expanded", "false");
     btn.setAttribute("aria-controls", "wishDrawer");
     btn.innerHTML = wishHeartSVG + '<span class="badge" id="wishCount" aria-live="polite"></span>';
@@ -3297,17 +3310,19 @@
     var backdrop = document.createElement("div");
     backdrop.className = "wish-backdrop";
     backdrop.id = "wishBackdrop";
-    var drawer = document.createElement("aside");
+    var drawer = document.createElement("div");
     drawer.className = "wish-drawer";
     drawer.id = "wishDrawer";
-    drawer.setAttribute("aria-label", "Saved items");
+    drawer.setAttribute("role", "dialog");
+    drawer.setAttribute("aria-modal", "true");
+    drawer.setAttribute("aria-labelledby", "wishDrawerTitle");
     /* Same off-canvas-but-still-in-the-DOM issue as the mobile nav below:
        closed just moves the drawer off-screen via transform, so its
        close/checkout/remove buttons stay tabbable and screen-reader-
        visible unless explicitly made inert while closed. */
     drawer.setAttribute("inert", "");
     drawer.innerHTML =
-      '<div class="wish-drawer-head"><h3>Saved For Later</h3>' +
+      '<div class="wish-drawer-head"><h3 id="wishDrawerTitle">Saved For Later</h3>' +
       '<button class="wish-drawer-close" id="wishClose" type="button" aria-label="Close saved items">&times;</button></div>' +
       '<div class="wish-drawer-body" id="wishBody"></div>' +
       '<div class="wish-drawer-foot">' +
@@ -3318,6 +3333,17 @@
     document.body.appendChild(drawer);
     backdrop.addEventListener("click", closeWishDrawer);
     byId("wishClose").addEventListener("click", closeWishDrawer);
+    /* Close and release background inert before cart.js's document-level click
+       handler opens #yl-cart-drawer, so the cart drawer is never left inert. */
+    drawer.addEventListener("click", function (e) {
+      if (
+        e.target &&
+        typeof e.target.closest === "function" &&
+        e.target.closest("[data-yl-cart-open], .yl-add-item, [data-yl-add]")
+      ) {
+        closeWishDrawer();
+      }
+    });
   }
 
   var DIALOG_FOCUSABLE_SELECTOR =
@@ -3402,6 +3428,28 @@
       trapDialogTabFocus(e, drawer);
     }
   });
+  function setWishBackgroundInert(on) {
+    var body = document.body;
+    var kids = body && body.children ? body.children : null;
+    if (!kids || typeof kids.length !== "number") return;
+    var drawer = document.getElementById("wishDrawer");
+    var backdrop = document.getElementById("wishBackdrop");
+    Array.prototype.forEach.call(kids, function (el) {
+      if (!el || typeof el.setAttribute !== "function") return;
+      if (el === drawer || el === backdrop) return;
+      var tag = el.tagName;
+      if (tag === "SCRIPT" || tag === "STYLE" || tag === "LINK" || tag === "TEMPLATE") return;
+      if (on) {
+        if (!el.hasAttribute("inert")) {
+          el.setAttribute("inert", "");
+          el.setAttribute("data-wish-inert", "1");
+        }
+      } else if (el.getAttribute("data-wish-inert") === "1") {
+        el.removeAttribute("inert");
+        el.removeAttribute("data-wish-inert");
+      }
+    });
+  }
   function openWishDrawer() {
     ensureWishDrawer();
     renderWishDrawer();
@@ -3410,6 +3458,7 @@
     var d = byId("wishDrawer");
     d.classList.add("open");
     d.removeAttribute("inert");
+    setWishBackgroundInert(true);
     var wishToggle = byId("wishToggle");
     if (wishToggle) wishToggle.setAttribute("aria-expanded", "true");
     var closeBtn = byId("wishClose");
@@ -3424,6 +3473,7 @@
       d.classList.remove("open");
       d.setAttribute("inert", "");
     }
+    setWishBackgroundInert(false);
     var wishToggle = byId("wishToggle");
     if (wishToggle) wishToggle.setAttribute("aria-expanded", "false");
     // Setting `inert` blurs focus out from under a keyboard user if it was
@@ -3499,7 +3549,25 @@
       e.preventDefault();
       toggleWish(btn.getAttribute("data-id"));
     } else if (removeBtn) {
+      var drawer = document.getElementById("wishDrawer");
+      var drawerOpen = !!(drawer && drawer.classList.contains("open"));
+      var body = document.getElementById("wishBody");
+      var removeIdx = -1;
+      if (drawerOpen && body) {
+        var beforeBtns = Array.prototype.slice.call(body.querySelectorAll(".wish-remove"));
+        removeIdx = beforeBtns.indexOf(removeBtn);
+      }
       toggleWish(removeBtn.getAttribute("data-id"));
+      if (drawerOpen && body) {
+        var afterBtns = body.querySelectorAll(".wish-remove");
+        if (afterBtns.length) {
+          var nextIdx = removeIdx >= 0 ? Math.min(removeIdx, afterBtns.length - 1) : 0;
+          afterBtns[nextIdx].focus();
+        } else {
+          var closeBtn = document.getElementById("wishClose");
+          if (closeBtn) closeBtn.focus();
+        }
+      }
     }
   });
   initWishNavButton();
