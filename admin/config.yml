@@ -259,7 +259,8 @@ collections:
           label: "Price",
           widget: number,
           value_type: float,
-          min: 0,
+          min: 0.01,
+          max: 10000,
           step: 0.01,
           before_input: "$",
           hint: "e.g. 16 or 16.50"
@@ -343,6 +344,9 @@ collections:
               - name: label
                 label: "Option name"
                 widget: string
+                pattern:
+                  - "^(?!.*\\d(?! oz\\b)\\s*[oO][zZ]\\b)[^\\[\\]|]+$"
+                  - "Do not use [ ] or |, and write ounce sizes with one space and lowercase oz (e.g. 2 oz)."
                 hint: "e.g. 8 oz or Lavender. Don't use [ ] or | — they break the cart."
               - {
                   name: priceDelta,
@@ -400,6 +404,9 @@ collections:
               label: "Sale price",
               widget: number,
               value_type: float,
+              min: 0.01,
+              max: 10000,
+              step: 0.01,
               before_input: "$",
               hint: "Discounted price customers pay during this sale (must be lower than the regular price above)."
             }
@@ -414,6 +421,9 @@ collections:
           label: "Original price (optional)",
           widget: number,
           value_type: float,
+          min: 0.01,
+          max: 10000,
+          step: 0.01,
           required: false,
           before_input: "$",
           hint: "The crossed-out 'was' price. Usually leave blank — filled in automatically when Sale above is set."
@@ -714,6 +724,9 @@ collections:
               label: "Star rating (0–5)",
               widget: number,
               value_type: float,
+              min: 0,
+              max: 5,
+              step: 0.01,
               hint: "Average star rating out of 5, e.g. 5 or 4.9."
             }
           - {
@@ -721,6 +734,8 @@ collections:
               label: "Number of reviews",
               widget: number,
               value_type: int,
+              min: 1,
+              max: 100000,
               hint: "How many reviews this specific product has on Etsy."
             }
       - name: id
@@ -893,6 +908,9 @@ singletons:
               label: "Etsy star rating",
               widget: number,
               value_type: float,
+              min: 0,
+              max: 5,
+              step: 0.01,
               before_input: "★",
               hint: "Your shop's real Etsy rating, 0–5, e.g. 4.9."
             }
@@ -901,6 +919,8 @@ singletons:
               label: "Etsy review count",
               widget: number,
               value_type: int,
+              min: 0,
+              max: 100000,
               hint: "Your real Etsy review count, e.g. 33."
             }
           - {
@@ -908,6 +928,8 @@ singletons:
               label: "Etsy sales count (optional)",
               widget: number,
               value_type: int,
+              min: 0,
+              max: 1000000,
               required: false,
               hint: "Optional. Leave blank to hide order count on product pages (recommended since most sales happen in person at markets)."
             }
@@ -916,6 +938,8 @@ singletons:
               label: "Free shipping threshold",
               widget: number,
               value_type: int,
+              min: 0,
+              max: 1000,
               before_input: "$",
               hint: "Orders at or above this amount ship free, e.g. 40. Set to 0 to turn free shipping off."
             }
@@ -968,6 +992,8 @@ singletons:
                   label: "Minimum items in a box",
                   widget: number,
                   value_type: int,
+                  min: 2,
+                  max: 20,
                   default: 3,
                   hint: "Fewest items a shopper must pick to unlock the box discount."
                 }
@@ -976,6 +1002,8 @@ singletons:
                   label: "Maximum items in a box",
                   widget: number,
                   value_type: int,
+                  min: 2,
+                  max: 20,
                   default: 5,
                   hint: "Most items a shopper can fit into a single custom box."
                 }
@@ -984,6 +1012,8 @@ singletons:
                   label: "Discount",
                   widget: number,
                   value_type: int,
+                  min: 0,
+                  max: 90,
                   default: 10,
                   after_input: "%",
                   hint: "Percent off the combined price of the chosen items."
@@ -1025,6 +1055,7 @@ singletons:
               label: "Qualifying variant",
               widget: string,
               required: false,
+              pattern: ["^$|^(?!.*\\d(?! oz\\b)\\s*[oO][zZ]\\b)[^\\[\\]|]+$", "Write ounce sizes with one space and lowercase oz (e.g. 2 oz), without [ ] or |, or leave blank."],
               hint: "e.g. 2 oz. Leave blank to count every size in the category."
             }
           - {
@@ -1032,6 +1063,8 @@ singletons:
               label: "Minimum quantity",
               widget: number,
               value_type: int,
+              min: 2,
+              max: 100,
               default: 2,
               hint: "e.g. 2"
             }
@@ -1040,6 +1073,8 @@ singletons:
               label: "Discounted unit price",
               widget: number,
               value_type: float,
+              min: 0.01,
+              max: 10000,
               step: 0.01,
               before_input: "$",
               hint: "e.g. 15"
@@ -1084,6 +1119,8 @@ singletons:
               label: "Percent off",
               widget: number,
               value_type: int,
+              min: 1,
+              max: 99,
               after_input: "%",
               hint: "e.g. 15"
             }
@@ -3027,7 +3064,7 @@ singletons:
         fields:
           - { name: title, label: "Question", widget: string }
           - { name: subtitle, label: "Question subtitle", widget: string, required: false }
-          - { name: step, label: "Step number", widget: number, value_type: int, hint: "The order the questions are asked in, starting at 1." }
+          - { name: step, label: "Step number", widget: number, value_type: int, min: 1, max: 20, hint: "The order the questions are asked in, starting at 1." }
           - name: options
             label: Answers
             widget: list
@@ -3137,6 +3174,8 @@ singletons:
                   widget: number,
                   default: 5,
                   value_type: int,
+                  min: 0,
+                  max: 100,
                   hint: "How strongly this answer counts towards its recommendations, e.g. 5. The three answers a customer picks are added up for each product and the highest total wins. To make an answer always decide the result (a gift, a bath), give it more than the biggest weights of the other two questions added together."
                 }
               # Internal quiz keys: hidden so editors cannot accidentally break

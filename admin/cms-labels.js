@@ -1876,17 +1876,345 @@
     }
   }
 
+  var preSaveBannerState = {
+    active: false,
+    route: ""
+  };
+
+  function getValidationRules() {
+    if (typeof window !== "undefined" && window.CmsValidationRules) {
+      return window.CmsValidationRules;
+    }
+    if (typeof require === "function") {
+      try {
+        return require("./cms-validation-rules.js");
+      } catch (e) {
+        return null;
+      }
+    }
+    return null;
+  }
+
+  /**
+   * Converts Immutable.js Maps/Lists (Sveltia CMS preSave payloads) into plain
+   * JS objects/arrays so shared pure validators can inspect them cleanly.
+   */
+  function toPlainValue(value) {
+    if (value === null || value === undefined || typeof value !== "object") return value;
+    if (typeof value.toJS === "function") {
+      try {
+        return value.toJS();
+      } catch (e) {
+        // Fall through to manual traversal
+      }
+    }
+    if (Array.isArray(value)) {
+      return value.map(toPlainValue);
+    }
+    if (typeof value.forEach === "function" && typeof value.get === "function") {
+      var isIndexed = typeof value.size === "number" && typeof value.push === "function";
+      if (isIndexed) {
+        var list = [];
+        value.forEach(function (v) {
+          list.push(toPlainValue(v));
+        });
+        return list;
+      }
+      var obj = {};
+      value.forEach(function (v, k) {
+        obj[k] = toPlainValue(v);
+      });
+      return obj;
+    }
+    if (Object.prototype.toString.call(value) !== "[object Object]") return value;
+    var out = {};
+    var keys = Object.keys(value);
+    for (var i = 0; i < keys.length; i++) {
+      out[keys[i]] = toPlainValue(value[keys[i]]);
+    }
+    return out;
+  }
+
+  function resolvePreSaveTarget(event, hash) {
+    var entry = event && event.entry;
+    var collection = "";
+    var slug = "";
+    if (entry) {
+      collection = String(
+        typeof entry.get === "function" ? entry.get("collection") || "" : entry.collection || ""
+      ).trim();
+      slug = String(
+        typeof entry.get === "function" ? entry.get("slug") || "" : entry.slug || ""
+      ).trim();
+    }
+    if (collection === "products") return "products";
+    if (collection === "journal") return "journal";
+    if (collection === "_singletons" || collection === "singletons") {
+      if (
+        slug === "storeConfig" ||
+        slug === "events" ||
+        slug === "content" ||
+        slug === "quiz"
+      ) {
+        return slug;
+      }
+    }
+    if (
+      collection === "storeConfig" ||
+      collection === "events" ||
+      collection === "content" ||
+      collection === "quiz"
+    ) {
+      return collection;
+    }
+    var h =
+      typeof hash === "string"
+        ? hash.trim()
+        : typeof location !== "undefined" && typeof location.hash === "string"
+          ? location.hash.trim()
+          : "";
+    if (/^#\/collections\/products\/(?:entries\/.+|new)(?:$|\?)/.test(h)) return "products";
+    if (/^#\/collections\/journal\/(?:entries\/.+|new)(?:$|\?)/.test(h)) return "journal";
+    var sngMatch = /^#\/collections\/_singletons\/entries\/([A-Za-z0-9_-]+)/.exec(h);
+    if (sngMatch) return sngMatch[1];
+    return "";
+  }
+
+  var cachedValidationContext = null;
+  var validationContextPromise = null;
+
+  function buildValidationContextFromPayloads(productsJson, configJson, reviewsJson, offline) {
+    var products = (productsJson && Array.isArray(productsJson.products) ? productsJson.products : []);
+    var productsById = {};
+    for (var i = 0; i < products.length; i++) {
+      if (products[i] && products[i].id) productsById[products[i].id] = products[i];
+    }
+    var bundles =
+      (configJson && Array.isArray(configJson.bundles) ? configJson.bundles : null) ||
+      (productsJson && Array.isArray(productsJson.bundles) ? productsJson.bundles : []);
+    var bundlesById = {};
+    for (var b = 0; b < bundles.length; b++) {
+      if (bundles[b] && bundles[b].id) bundlesById[bundles[b].id] = bundles[b];
+    }
+    var categories =
+      (configJson && Array.isArray(configJson.categories) ? configJson.categories : null) ||
+      (productsJson && Array.isArray(productsJson.categories) ? productsJson.categories : []);
+    var categoriesById = {};
+    var categoryIds = [];
+    for (var c = 0; c < categories.length; c++) {
+      if (categories[c] && categories[c].id) {
+        categoriesById[categories[c].id] = categories[c];
+        categoryIds.push(categories[c].id);
+      }
+    }
+    var concerns =
+      (configJson && Array.isArray(configJson.concerns) ? configJson.concerns : null) ||
+      (productsJson && Array.isArray(productsJson.concerns) ? productsJson.concerns : []);
+    var concernsById = {};
+    for (var v = 0; v < concerns.length; v++) {
+      if (concerns[v] && concerns[v].id) concernsById[concerns[v].id] = concerns[v];
+    }
+    var siteReviews =
+      reviewsJson && Array.isArray(reviewsJson.reviews)
+        ? reviewsJson.reviews
+        : Array.isArray(reviewsJson)
+          ? reviewsJson
+          : [];
+    var reviewedProductIds = {};
+    for (var r = 0; r < siteReviews.length; r++) {
+      if (siteReviews[r] && siteReviews[r].productId) {
+        reviewedProductIds[siteReviews[r].productId] = true;
+      }
+    }
+    return {
+      products: products,
+      productsById: productsById,
+      bundles: bundles,
+      bundlesById: bundlesById,
+      categoriesById: categoriesById,
+      categoryIds: categoryIds,
+      concernsById: concernsById,
+      siteReviews: siteReviews,
+      reviewedProductIds: reviewedProductIds,
+      etsyListingIds: null,
+      liveDataUnavailable: Boolean(offline)
+    };
+  }
+
+  function loadValidationContext() {
+    if (cachedValidationContext) return Promise.resolve(cachedValidationContext);
+    if (validationContextPromise) return validationContextPromise;
+    if (typeof fetch !== "function") {
+      cachedValidationContext = buildValidationContextFromPayloads(null, null, null, true);
+      return Promise.resolve(cachedValidationContext);
+    }
+    var anyFailed = false;
+    function fetchJsonSafe(url) {
+      return fetch(url, { cache: "no-store" })
+        .then(function (res) {
+          if (!res || !res.ok) {
+            anyFailed = true;
+            return null;
+          }
+          return res.json();
+        })
+        .catch(function () {
+          anyFailed = true;
+          return null;
+        });
+    }
+    validationContextPromise = Promise.all([
+      fetchJsonSafe("/assets/data/products.json"),
+      fetchJsonSafe("/assets/data/catalog-config.json"),
+      fetchJsonSafe("/assets/data/site-reviews.json")
+    ]).then(function (results) {
+      cachedValidationContext = buildValidationContextFromPayloads(
+        results[0],
+        results[1],
+        results[2],
+        anyFailed
+      );
+      return cachedValidationContext;
+    });
+    return validationContextPromise;
+  }
+
+  /**
+   * Renders plain-language error or warning cards into #cms-validation-banner
+   * using safe DOM APIs (zero innerHTML, strict CSP compliance).
+   */
+  function renderValidationBanner(banner, issues, options) {
+    if (!banner) return;
+    var opts = options || {};
+    var list = Array.isArray(issues) ? issues : [];
+    var doc = banner.ownerDocument || (typeof document !== "undefined" ? document : null);
+
+    while (banner.firstChild) banner.removeChild(banner.firstChild);
+
+    if (!list.length) {
+      banner.hidden = true;
+      if (banner.classList) banner.classList.remove("cms-validation-banner--warn");
+      return;
+    }
+
+    var isWarningOnly = list.every(function (item) {
+      return item && item.severity !== "error";
+    });
+    if (banner.classList) {
+      if (isWarningOnly) banner.classList.add("cms-validation-banner--warn");
+      else banner.classList.remove("cms-validation-banner--warn");
+    }
+
+    if (!doc || typeof doc.createElement !== "function") {
+      banner.textContent = list
+        .map(function (item) {
+          return item.field + ": " + item.message + (item.fix ? " " + item.fix : "");
+        })
+        .join(" ");
+      banner.hidden = false;
+      return;
+    }
+
+    var header = doc.createElement("div");
+    header.className = "cms-error-card__header";
+
+    var title = doc.createElement("p");
+    title.className = "cms-error-card__title";
+    if (opts.title) {
+      title.textContent = opts.title;
+    } else if (isWarningOnly) {
+      title.textContent =
+        list.length === 1
+          ? "Heads-up (still lets you save):"
+          : list.length + " heads-up notes (still lets you save):";
+    } else {
+      title.textContent =
+        list.length === 1
+          ? "Save blocked — fix 1 issue before saving:"
+          : "Save blocked — fix " + list.length + " issues before saving:";
+    }
+    header.appendChild(title);
+
+    if (opts.dismissible) {
+      var dismissBtn = doc.createElement("button");
+      dismissBtn.type = "button";
+      dismissBtn.className = "cms-error-card__dismiss";
+      dismissBtn.textContent = "Dismiss";
+      dismissBtn.setAttribute("aria-label", "Dismiss validation message");
+      dismissBtn.addEventListener("click", function () {
+        preSaveBannerState.active = false;
+        renderValidationBanner(banner, []);
+      });
+      header.appendChild(dismissBtn);
+    }
+    banner.appendChild(header);
+
+    var ul = doc.createElement("ul");
+    ul.className = "cms-error-card__list";
+
+    for (var i = 0; i < list.length; i++) {
+      var issue = list[i] || {};
+      var li = doc.createElement("li");
+      li.className = "cms-error-card__item";
+
+      if (issue.field) {
+        var fieldBadge = doc.createElement("span");
+        fieldBadge.className = "cms-error-card__field";
+        fieldBadge.textContent = issue.field;
+        li.appendChild(fieldBadge);
+      }
+
+      var msg = doc.createElement("p");
+      msg.className = "cms-error-card__msg";
+      msg.textContent = issue.message || "";
+      li.appendChild(msg);
+
+      if (issue.fix) {
+        var fix = doc.createElement("p");
+        fix.className = "cms-error-card__fix";
+        fix.textContent = "How to fix: " + issue.fix;
+        li.appendChild(fix);
+      }
+
+      ul.appendChild(li);
+    }
+
+    banner.appendChild(ul);
+    banner.hidden = false;
+  }
+
+  function clearPreSaveBannerOnEdit() {
+    if (!preSaveBannerState.active) return;
+    preSaveBannerState.active = false;
+    syncVariantValidationBanner();
+  }
+
   function syncVariantValidationBanner() {
     if (typeof document === "undefined") return;
     var banner = document.getElementById("cms-validation-banner");
     if (!banner) return;
+    var currentHash = typeof location !== "undefined" ? String(location.hash || "") : "";
+    if (preSaveBannerState.active) {
+      if (preSaveBannerState.route === currentHash) return;
+      preSaveBannerState.active = false;
+    }
     var warning = inspectProductVariantInputs(document);
     if (warning) {
-      if (banner.textContent !== warning) banner.textContent = warning;
-      banner.hidden = false;
+      renderValidationBanner(
+        banner,
+        [
+          {
+            ruleId: "live-variant-check",
+            severity: "error",
+            field: "Variants (Sizes / Scents)",
+            message: warning,
+            fix: "Update the variant fields above before clicking Save."
+          }
+        ],
+        { title: "Variant issue detected:" }
+      );
     } else {
-      banner.textContent = "";
-      banner.hidden = true;
+      renderValidationBanner(banner, []);
     }
   }
 
@@ -2240,6 +2568,90 @@
     }
   }
 
+  function runPreSaveValidation(target, plainData, ctx, bannerEl, routeHash) {
+    var rules = getValidationRules();
+    if (!rules || typeof rules.validateEntry !== "function") return;
+    var result = rules.validateEntry(target, plainData, ctx);
+    var banner =
+      bannerEl || (typeof document !== "undefined" ? document.getElementById("cms-validation-banner") : null);
+    var route =
+      typeof routeHash === "string"
+        ? routeHash
+        : typeof location !== "undefined"
+          ? String(location.hash || "")
+          : "";
+
+    if (result.errors && result.errors.length > 0) {
+      if (banner) {
+        preSaveBannerState.active = true;
+        preSaveBannerState.route = route;
+        renderValidationBanner(banner, result.errors, { dismissible: true });
+      }
+      var summary = result.errors
+        .map(function (err) {
+          return (err.field ? err.field + ": " : "") + err.message;
+        })
+        .join(" | ");
+      var error = new Error("Save blocked — " + summary);
+      error.validationIssues = result.errors;
+      throw error;
+    }
+
+    if (result.warnings && result.warnings.length > 0) {
+      if (banner) {
+        preSaveBannerState.active = true;
+        preSaveBannerState.route = route;
+        renderValidationBanner(banner, result.warnings, { dismissible: true });
+      }
+      return;
+    }
+
+    if (banner) {
+      preSaveBannerState.active = false;
+      renderValidationBanner(banner, []);
+    }
+  }
+
+  /**
+   * Blocking preSave listener registered after handlePreSaveNormalizeDecimals.
+   * Normalizes leading-zero decimals before running the shared validation rules
+   * so both sync and chained preSave pipelines validate normalized data.
+   */
+  function handlePreSaveValidate(event, options) {
+    var opts = options || {};
+    var entry = event && event.entry;
+    if (!entry) return;
+    var target = resolvePreSaveTarget(event, opts.hash);
+    if (!target) return;
+
+    var rawData = typeof entry.get === "function" ? entry.get("data") : entry.data;
+    if (!rawData) return;
+
+    var plainData = normalizeDecimalsInValue(toPlainValue(rawData), "");
+    if (target === "products" && plainData && typeof plainData === "object" && !plainData.id) {
+      var slug = typeof entry.get === "function" ? entry.get("slug") : entry.slug;
+      if (slug && typeof slug === "string") {
+        plainData = Object.assign({}, plainData, { id: slug });
+      }
+    }
+
+    if (opts.context) {
+      return runPreSaveValidation(target, plainData, opts.context, opts.banner, opts.hash);
+    }
+    if (cachedValidationContext) {
+      return runPreSaveValidation(
+        target,
+        plainData,
+        cachedValidationContext,
+        opts.banner,
+        opts.hash
+      );
+    }
+    return loadValidationContext().then(function (ctx) {
+      return runPreSaveValidation(target, plainData, ctx, opts.banner, opts.hash);
+    });
+  }
+
   function registerDecimalNormalizer(cms) {
     var api = cms || (typeof window !== "undefined" ? window.CMS : null);
     if (!api || typeof api.registerEventListener !== "function") return false;
@@ -2330,9 +2742,21 @@
     return true;
   }
 
+  function registerPreSaveValidator(cms) {
+    var api = cms || (typeof window !== "undefined" ? window.CMS : null);
+    if (!api || typeof api.registerEventListener !== "function") return false;
+    api.registerEventListener({
+      name: "preSave",
+      handler: handlePreSaveValidate
+    });
+    return true;
+  }
+
   if (typeof document !== "undefined") {
     registerDecimalNormalizer();
     registerProductIdSync();
+    registerPreSaveValidator();
+    loadValidationContext();
     syncFulfillmentLink();
     window.addEventListener("hashchange", syncFulfillmentLink);
     Promise.all([loadLabels(), loadJournalSwitch()]).then(function () {
@@ -2347,6 +2771,8 @@
         attributeFilter: ["open"]
       });
       window.addEventListener("hashchange", schedule);
+      document.addEventListener("input", clearPreSaveBannerOnEdit, true);
+      document.addEventListener("change", clearPreSaveBannerOnEdit, true);
       document.addEventListener("input", syncVariantValidationBanner, true);
       document.addEventListener("change", syncVariantValidationBanner, true);
       document.addEventListener("input", syncClaimsWarningBanner, true);
@@ -2367,14 +2793,20 @@
       inspectProductVariantInputs: inspectProductVariantInputs,
       findClaimTermsInText: findClaimTermsInText,
       inspectProductClaimInputs: inspectProductClaimInputs,
+      toPlainValue: toPlainValue,
+      resolvePreSaveTarget: resolvePreSaveTarget,
+      buildValidationContextFromPayloads: buildValidationContextFromPayloads,
+      renderValidationBanner: renderValidationBanner,
       normalizeLeadingZeroDecimals: normalizeLeadingZeroDecimals,
       normalizeDecimalsInValue: normalizeDecimalsInValue,
       ensureAutoIdsInValue: ensureAutoIdsInValue,
       handlePreSaveNormalizeDecimals: handlePreSaveNormalizeDecimals,
+      handlePreSaveValidate: handlePreSaveValidate,
       registerDecimalNormalizer: registerDecimalNormalizer,
       slugifyProductId: slugifyProductId,
       handlePreSaveSyncProductId: handlePreSaveSyncProductId,
       registerProductIdSync: registerProductIdSync,
+      registerPreSaveValidator: registerPreSaveValidator,
       hasUnsavedEditorChanges: hasUnsavedEditorChanges,
       parseRepoConfig: parseRepoConfig,
       canUseGitHubApi: canUseGitHubApi,

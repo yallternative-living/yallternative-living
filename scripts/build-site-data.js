@@ -83,6 +83,7 @@ const renderMarkdown = require("../assets/js/markdown.js").renderMarkdown;
    still agree. */
 const { ANALYTICS_LOADER_PATH } = require("./lib/analytics-proxy");
 const { extractJsLiterals } = require("./lib/js-literals");
+const cmsRules = require("../admin/cms-validation-rules.js");
 const ROOT = path.join(__dirname, "..");
 
 /* Read + parse one of the canonical assets/data/*.json source files.
@@ -684,19 +685,7 @@ function renderSearchChipsHtml(chips, indent) {
    is why symptom words are acceptable here and not in product keywords --
    but the build still refuses the handful of words that would read as a
    treatment claim anywhere. */
-const SEARCH_SYNONYM_BANNED = [
-  "wound",
-  "infection",
-  "psoriasis",
-  "cure",
-  "cures",
-  "treats",
-  "treatment",
-  "diagnose",
-  "prescription",
-  "medicine",
-  "medical"
-];
+const SEARCH_SYNONYM_BANNED = cmsRules.SEARCH_SYNONYM_BANNED;
 
 function buildSearchSynonyms(defaults, extra) {
   const out = {};
@@ -704,19 +693,14 @@ function buildSearchSynonyms(defaults, extra) {
     out[k] = defaults[k].slice();
   });
   if (extra === undefined || extra === null) return out;
-  if (!Array.isArray(extra)) {
-    throw new Error("content.json search.extraSynonyms must be a list of { key, terms } entries");
+  const synIssues = cmsRules.validateSearchExtraSynonyms(extra).filter(function (issue) {
+    return issue.severity === "error";
+  });
+  if (synIssues.length) {
+    throw new Error(synIssues[0].message);
   }
-  extra.forEach(function (entry, i) {
-    if (!entry || typeof entry.key !== "string") {
-      throw new Error("search.extraSynonyms[" + i + "] needs a key");
-    }
-    const key = entry.key
-      .trim()
-      .toLowerCase()
-      .replace(/[^a-z0-9\s_]/g, "")
-      .replace(/\s+/g, "_");
-    if (!key) throw new Error("search.extraSynonyms[" + i + "] has an empty key");
+  extra.forEach(function (entry) {
+    const key = cmsRules.normalizeSynonymKey(entry.key);
     const terms = (Array.isArray(entry.terms) ? entry.terms : [])
       .filter(function (t) {
         return typeof t === "string" && t.trim();
@@ -724,21 +708,6 @@ function buildSearchSynonyms(defaults, extra) {
       .map(function (t) {
         return t.trim().toLowerCase().slice(0, 60);
       });
-    if (!terms.length)
-      throw new Error("search.extraSynonyms[" + i + "] (" + key + ") has no words");
-    [key.replace(/_/g, " ")].concat(terms).forEach(function (t) {
-      t.split(/\s+/).forEach(function (w) {
-        if (SEARCH_SYNONYM_BANNED.indexOf(w) !== -1) {
-          throw new Error(
-            'search.extraSynonyms: "' +
-              t +
-              '" (' +
-              key +
-              ") reads as a treatment claim and is refused"
-          );
-        }
-      });
-    });
     out[key] = (out[key] || []).concat(
       terms.filter(function (t) {
         return (out[key] || []).indexOf(t) === -1;
@@ -1920,32 +1889,12 @@ function workshopSellsOnSite(w) {
    that format below, and a market's free-form dates are not this check's
    business. Past entries are a record and are left alone. */
 function assertEventDateRanges(events) {
-  const check = function (evt, kind) {
-    if (!evt || typeof evt !== "object") return;
-    const start = String(evt.date || "");
-    const end = String(evt.endDate || "");
-    if (!ISO_DAY_RE.test(start) || !ISO_DAY_RE.test(end) || end >= start) return;
-    throw new Error(
-      "The " +
-        kind +
-        ' "' +
-        (evt.name || evt.id || "(no name)") +
-        '" in assets/data/events.json ends before it starts: its End date (' +
-        end +
-        ") is earlier than its Date (" +
-        start +
-        "). Fix the End date in the CMS (Markets & Pop-Ups) -- the same day as the Date " +
-        "for a one-day " +
-        kind +
-        ", or a later one -- or clear it."
-    );
-  };
-  (Array.isArray(events.upcoming) ? events.upcoming : []).forEach(function (evt) {
-    check(evt, evt && evt.kind === "workshop" ? "workshop" : "event");
+  const issues = cmsRules.validateEventDateRanges(events).filter(function (issue) {
+    return issue.severity === "error";
   });
-  (Array.isArray(events.workshops) ? events.workshops : []).forEach(function (w) {
-    check(w, "workshop");
-  });
+  if (issues.length) {
+    throw new Error(issues[0].message + " " + issues[0].fix);
+  }
 }
 
 function mergeWorkshopsIntoUpcoming(events) {
@@ -2068,21 +2017,7 @@ function mergeWorkshopsIntoUpcoming(events) {
    being a saving. Returns null (and lets the caller fail loudly) if a
    bundle references a product ID that doesn't exist. */
 function bundlePricing(b, productsMap) {
-  const map = productsMap || PRODUCTS_BY_ID || {};
-  const missing = b.productIds.filter(function (id) {
-    return !map[id];
-  });
-  if (missing.length) return null;
-  const fullPrice = b.productIds.reduce(function (sum, id) {
-    const original = map[id].originalPrice || map[id].price;
-    return sum + original;
-  }, 0);
-  const fixed = b.price;
-  const bundlePrice =
-    typeof fixed === "number" && Number.isFinite(fixed) && fixed > 0
-      ? Math.round(fixed * 100) / 100
-      : Math.round(fullPrice * (1 - (b.discountPercent || 0) / 100) * 100) / 100;
-  return { fullPrice: fullPrice, bundlePrice: bundlePrice };
+  return cmsRules.bundlePricing(b, productsMap || PRODUCTS_BY_ID || {});
 }
 
 /* A hand-set bundle price is a number somebody typed, so it can quietly stop
@@ -2091,42 +2026,19 @@ function bundlePricing(b, productsMap) {
    and one that has drifted to a huge discount is usually a typo. Fail the
    build on the first, warn on the second. MIN/MAX bracket the 5-20% the
    handmade market actually runs at. */
-const BUNDLE_DISCOUNT_MIN_PCT = 5;
-const BUNDLE_DISCOUNT_MAX_PCT = 20;
+const BUNDLE_DISCOUNT_MIN_PCT = cmsRules.BUNDLE_DISCOUNT_MIN_PCT;
+const BUNDLE_DISCOUNT_MAX_PCT = cmsRules.BUNDLE_DISCOUNT_MAX_PCT;
 function assertBundlePricesSane(bundles, productsMap) {
-  (bundles || []).forEach(function (b) {
-    const pricing = bundlePricing(b, productsMap);
-    if (!pricing) return; // referential integrity is reported separately
-    const { fullPrice, bundlePrice } = pricing;
-    if (!(bundlePrice < fullPrice)) {
-      throw new Error(
-        'Bundle "' +
-          b.id +
-          '" costs $' +
-          bundlePrice.toFixed(2) +
-          " but its parts add up to $" +
-          fullPrice.toFixed(2) +
-          " -- a gift set must be cheaper than buying the pieces separately.\n" +
-          "        Lower the bundle's price in products.json (or /admin) and rebuild."
-      );
+  const issues = cmsRules.validateBundles(bundles || [], {
+    productsById: productsMap || PRODUCTS_BY_ID || {},
+    includeBundleDiscountWarnings: true
+  });
+  issues.forEach(function (issue) {
+    if (issue.ruleId === "bundle-price-inversion") {
+      throw new Error(issue.message + "\n        " + issue.fix);
     }
-    const pct = ((fullPrice - bundlePrice) / fullPrice) * 100;
-    if (pct < BUNDLE_DISCOUNT_MIN_PCT || pct > BUNDLE_DISCOUNT_MAX_PCT) {
-      console.warn(
-        '[build] Bundle "' +
-          b.id +
-          '" now saves ' +
-          pct.toFixed(1) +
-          "% ($" +
-          bundlePrice.toFixed(2) +
-          " of $" +
-          fullPrice.toFixed(2) +
-          "), outside the usual " +
-          BUNDLE_DISCOUNT_MIN_PCT +
-          "-" +
-          BUNDLE_DISCOUNT_MAX_PCT +
-          "%. Check the price is still what you meant."
-      );
+    if (issue.ruleId === "bundle-discount-range") {
+      console.warn("[build] " + issue.message);
     }
   });
 }
@@ -2280,25 +2192,13 @@ function generateAppleMapsDirUrl(ev) {
 function validatePairsWith(products, productsMap) {
   const map = productsMap || PRODUCTS_BY_ID || {};
   (products || []).forEach(function (p) {
-    if (p.pairsWith !== undefined && p.pairsWith !== null) {
-      if (!Array.isArray(p.pairsWith)) {
-        throw new Error("Product '" + (p.id || "unknown") + "' pairsWith must be an array");
-      }
-      p.pairsWith.forEach(function (pairedId) {
-        if (pairedId === p.id) {
-          throw new Error("Product '" + p.id + "' cannot pair with itself in pairsWith");
-        }
-        if (!map[pairedId]) {
-          throw new Error(
-            "Product '" + p.id + "' pairsWith references unknown product ID: '" + pairedId + "'"
-          );
-        }
+    const issues = cmsRules
+      .validatePairsWithProduct(p, { productsById: map })
+      .filter(function (issue) {
+        return issue.severity === "error";
       });
-      if (p.ritualTitle !== undefined && p.ritualTitle !== null) {
-        if (typeof p.ritualTitle !== "string" || !p.ritualTitle.trim()) {
-          throw new Error("Product '" + p.id + "' ritualTitle must be a non-empty string");
-        }
-      }
+    if (issues.length) {
+      throw new Error(issues[0].message);
     }
   });
   return true;
@@ -2419,114 +2319,20 @@ function getActiveSocialUrls(social) {
 
 function validateQuizData(quiz, productsMap, categoriesMap, bundlesMap, concernsMap) {
   if (!quiz) return true;
-  const questions = quiz.questions || quiz.steps || [];
-  if (!Array.isArray(questions)) {
-    throw new Error("Quiz questions must be an array");
-  }
-
-  const pMap = productsMap || {};
-  const cMap = categoriesMap || {};
-  const bMap = bundlesMap || {};
-  const vMap = concernsMap || {};
-
-  questions.forEach(function (q, qIdx) {
-    if (!q || typeof q !== "object") {
-      throw new Error("Quiz question at index " + qIdx + " must be an object");
-    }
-    const options = q.options || [];
-    if (!Array.isArray(options)) {
-      throw new Error("Quiz question '" + (q.id || qIdx) + "' options must be an array");
-    }
-    options.forEach(function (opt, optIdx) {
-      if (!opt || typeof opt !== "object") {
-        throw new Error(
-          "Quiz question '" + (q.id || qIdx) + "' option at index " + optIdx + " must be an object"
-        );
-      }
-      if (Array.isArray(opt.recommendedProductIds)) {
-        opt.recommendedProductIds.forEach(function (id) {
-          if (!pMap[id] && !bMap[id]) {
-            throw new Error(
-              "Quiz option '" +
-                (opt.value || optIdx) +
-                "' in question '" +
-                (q.id || qIdx) +
-                "' references unknown product/bundle ID: '" +
-                id +
-                "'"
-            );
-          }
-        });
-      }
-      if (Array.isArray(opt.recommendedBundleIds)) {
-        opt.recommendedBundleIds.forEach(function (id) {
-          if (!bMap[id]) {
-            throw new Error(
-              "Quiz option '" +
-                (opt.value || optIdx) +
-                "' in question '" +
-                (q.id || qIdx) +
-                "' references unknown gift set ID: '" +
-                id +
-                "'"
-            );
-          }
-        });
-      }
-      if (Array.isArray(opt.categories)) {
-        opt.categories.forEach(function (cat) {
-          if (cMap && Object.keys(cMap).length && !cMap[cat]) {
-            throw new Error(
-              "Quiz option '" +
-                (opt.value || optIdx) +
-                "' in question '" +
-                (q.id || qIdx) +
-                "' references unknown category ID: '" +
-                cat +
-                "'"
-            );
-          }
-        });
-      }
-      if (Array.isArray(opt.concerns)) {
-        opt.concerns.forEach(function (con) {
-          if (vMap && Object.keys(vMap).length && !vMap[con]) {
-            throw new Error(
-              "Quiz option '" +
-                (opt.value || optIdx) +
-                "' in question '" +
-                (q.id || qIdx) +
-                "' references unknown concern/vibe ID: '" +
-                con +
-                "'"
-            );
-          }
-        });
-      }
-      /* `shopConcern` is the shop shelf a /shop.html?vibe=<answer> link opens
-         (main.js quizVibeShopConcern). A shelf id that no longer exists -- a
-         vibe filter renamed or removed under Shop & Catalog Settings -- would
-         make that link silently show the whole shop, so it fails here with
-         the answer named instead. Blank means "no shelf" and is fine. */
-      const shopConcern = opt.shopConcern;
-      if (shopConcern != null && shopConcern !== "") {
-        if (
-          typeof shopConcern !== "string" ||
-          (vMap && Object.keys(vMap).length && !vMap[shopConcern])
-        ) {
-          throw new Error(
-            "Quiz option '" +
-              (opt.value || optIdx) +
-              "' in question '" +
-              (q.id || qIdx) +
-              "' opens unknown shop shelf (shopConcern): '" +
-              shopConcern +
-              "'"
-          );
-        }
-      }
+  const issues = cmsRules
+    .validateQuizReferences(quiz, {
+      productsById: productsMap || {},
+      categoriesById: categoriesMap || {},
+      bundlesById: bundlesMap || {},
+      concernsById: concernsMap || {},
+      strictRefs: true
+    })
+    .filter(function (issue) {
+      return issue.severity === "error";
     });
-  });
+  if (issues.length) {
+    throw new Error(issues[0].message);
+  }
   return true;
 }
 
@@ -3155,15 +2961,13 @@ function buildSiteData() {
    ("magnesium-body-butter", "pine-tar-salve"), so journal.html rendered a
    featured-product card for nothing at all. */
   ((JOURNAL && JOURNAL.posts) || []).forEach(function (post) {
-    if (post.featuredProductId && !PRODUCTS_BY_ID[post.featuredProductId]) {
-      console.error(
-        "\n[build] Journal post '" +
-          (post.id || post.title) +
-          "' has featuredProductId '" +
-          post.featuredProductId +
-          "', which is not a product in products.json.\n" +
-          "        Set it to a real product id (or clear the field) and rebuild.\n"
-      );
+    const jIssues = cmsRules
+      .validateJournalPost(post, { productsById: PRODUCTS_BY_ID })
+      .filter(function (issue) {
+        return issue.severity === "error";
+      });
+    if (jIssues.length) {
+      console.error("\n[build] " + jIssues[0].message + "\n        " + jIssues[0].fix + "\n");
       process.exit(1);
     }
   });
@@ -3197,13 +3001,15 @@ function buildSiteData() {
   const unbackedRatings = [];
   PRODUCTS.forEach(function (p) {
     if (!p.rating) return;
-    const listingMatch = /\/listing\/(\d+)(?:\/|$)/.exec(String(p.etsyUrl || ""));
-    const hasEtsyListing =
-      ETSY_LISTING_IDS === null
-        ? !!listingMatch // no snapshot to check against -- don't fail on it
-        : !!(listingMatch && ETSY_LISTING_IDS[listingMatch[1]]);
-    const hasSiteReview = !!REVIEWED_PRODUCT_IDS[p.id];
-    if (!hasEtsyListing && !hasSiteReview) {
+    const rIssues = cmsRules
+      .validateProductRating(p, {
+        reviewedProductIds: REVIEWED_PRODUCT_IDS,
+        etsyListingIds: ETSY_LISTING_IDS
+      })
+      .filter(function (issue) {
+        return issue.ruleId === "product-rating-unbacked" && issue.severity === "error";
+      });
+    if (rIssues.length) {
       unbackedRatings.push(p.id + " (" + p.name + ")");
     }
   });
@@ -3275,52 +3081,13 @@ function buildSiteData() {
    whitespace-stripped, case-insensitive, variant labels first and the
    product's own text only when it has no variants. */
   assignVolumePricingIds(CATALOG.volumePricing);
-  (CATALOG.volumePricing || []).forEach(function (rule) {
-    if (!rule || rule.enabled === false) return;
-    const normQ = String(rule.qualifyingVariant || "")
-      .trim()
-      .toLowerCase()
-      .replace(/\s+/g, "");
-    PRODUCTS.forEach(function (p) {
-      if (p.category !== rule.category) return;
-      let qualifies = true;
-      if (normQ) {
-        const options = (p.variants && p.variants.options) || [];
-        if (options.length) {
-          qualifies = options.some(function (o) {
-            return String(o.label).trim().toLowerCase().replace(/\s+/g, "") === normQ;
-          });
-        } else {
-          const text = (
-            String(p.name || "") +
-            " " +
-            String(p.blurb || "") +
-            " " +
-            String(p.description || "")
-          )
-            .toLowerCase()
-            .replace(/\s+/g, "");
-          qualifies = text.indexOf(normQ) !== -1;
-        }
-      }
-      if (!qualifies) return;
-      if (typeof rule.unitPrice === "number" && !(p.price > rule.unitPrice)) {
-        console.warn(
-          "[build] Warning: '" +
-            p.id +
-            "' qualifies for volume rule '" +
-            (rule.id || rule.name) +
-            "' but its price ($" +
-            Number(p.price).toFixed(2) +
-            ") is not above the rule unit price ($" +
-            rule.unitPrice.toFixed(2) +
-            '), so "' +
-            (rule.label || "the multi-buy offer") +
-            '" offers no saving.'
-        );
+  cmsRules
+    .validateVolumePricing(CATALOG.volumePricing || [], null, PRODUCTS)
+    .forEach(function (issue) {
+      if (issue.ruleId === "volume-pricing-no-saving") {
+        console.warn("[build] Warning: " + issue.message);
       }
     });
-  });
 
   /* 6. Process Social Feed & Guards */
   assignSocialFeedIds(SOCIAL_FEED);
