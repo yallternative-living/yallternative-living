@@ -1243,19 +1243,41 @@ main.applyTheme("light");
 eq(main.currentTheme(), "light", "applyTheme sets light theme");
 eq(mockDocumentElement.getAttribute("data-theme"), "light", "applyTheme sets document data-theme");
 
-/* 5. getWishlist, saveWishlist, toggleWish */
+/* 5. getWishlist, saveWishlist, toggleWish & legacy migration */
 mockLocalStorage.clear();
 main._resetState();
 eq(main.getWishlist(), [], "getWishlist returns empty array initially");
 
 main.saveWishlist(["item-1", "item-2"]);
-eq(main.getWishlist(), ["item-1", "item-2"], "saveWishlist persists wishlist items");
+eq(
+  main.getWishlist(),
+  [
+    { id: "item-1", variantLabel: "" },
+    { id: "item-2", variantLabel: "" }
+  ],
+  "saveWishlist normalizes string IDs into { id, variantLabel } entries"
+);
 
 main.toggleWish("item-3");
-eq(main.getWishlist(), ["item-1", "item-2", "item-3"], "toggleWish adds item when absent");
+eq(
+  main.getWishlist(),
+  [
+    { id: "item-1", variantLabel: "" },
+    { id: "item-2", variantLabel: "" },
+    { id: "item-3", variantLabel: "" }
+  ],
+  "toggleWish adds item when absent"
+);
 
 main.toggleWish("item-1");
-eq(main.getWishlist(), ["item-2", "item-3"], "toggleWish removes item when present");
+eq(
+  main.getWishlist(),
+  [
+    { id: "item-2", variantLabel: "" },
+    { id: "item-3", variantLabel: "" }
+  ],
+  "toggleWish removes item when present"
+);
 
 main.saveWishlist("invalid-input");
 eq(main.getWishlist(), [], "saveWishlist normalizes non-array input");
@@ -1264,7 +1286,31 @@ mockLocalStorage.setItem("yl-wishlist", "invalid-json{");
 main._resetState();
 eq(main.getWishlist(), [], "getWishlist handles invalid JSON gracefully");
 
-/* 5b. isWished */
+// Legacy bare string IDs migrate seamlessly on read without losing items.
+mockLocalStorage.clear();
+mockLocalStorage.setItem(
+  "yl-wishlist",
+  JSON.stringify(["legacy-salve", "legacy-salve", "legacy-tee"])
+);
+main._resetState();
+eq(
+  main.getWishlist(),
+  [
+    { id: "legacy-salve", variantLabel: "" },
+    { id: "legacy-tee", variantLabel: "" }
+  ],
+  "getWishlist migrates and deduplicates legacy bare string IDs"
+);
+eq(
+  JSON.parse(mockLocalStorage.getItem("yl-wishlist")),
+  [
+    { id: "legacy-salve", variantLabel: "" },
+    { id: "legacy-tee", variantLabel: "" }
+  ],
+  "getWishlist persists migrated { id, variantLabel } format to localStorage"
+);
+
+/* 5b. isWished & variant-keyed toggleWish */
 mockLocalStorage.clear();
 main._resetState();
 main.saveWishlist(["salve-1", "soak-2"]);
@@ -1275,6 +1321,149 @@ main.toggleWish("salve-1");
 assert(!main.isWished("salve-1"), "isWished reflects removal after toggleWish");
 main.toggleWish("brand-new");
 assert(main.isWished("brand-new"), "isWished reflects addition after toggleWish");
+
+// Saving specific variants keys on both id and variantLabel without losing legacy entries.
+mockLocalStorage.clear();
+main._resetState();
+main.saveWishlist(["tshirt"]);
+main.toggleWish("tshirt", "XL");
+main.toggleWish("tshirt", "S");
+assert(main.isWished("tshirt"), "legacy bare entry remains wished");
+assert(main.isWished("tshirt", "XL"), "isWished returns true for saved variant XL");
+assert(main.isWished("tshirt", "S"), "isWished returns true for saved variant S");
+assert(!main.isWished("tshirt", "M"), "isWished returns false for unsaved variant M");
+main.toggleWish("tshirt", "XL");
+assert(!main.isWished("tshirt", "XL"), "toggleWish removes only targeted variant XL");
+assert(main.isWished("tshirt", "S"), "other saved variant S stays wished");
+assert(main.isWished("tshirt"), "legacy bare entry stays wished when variant removed");
+
+/* 5c. Variant-preserving addToCartHTML & cardPriceHTML */
+{
+  const multiVariantProduct = {
+    id: "salve-var",
+    name: "Frankincense Salve",
+    price: 20,
+    stockByOption: true,
+    variants: {
+      name: "Size",
+      options: [
+        { label: "2 oz", priceDelta: 0, stock: 5 },
+        { label: "1 oz", priceDelta: -6, stock: 2 },
+        { label: "4 oz", priceDelta: 12, soldOut: true, stock: 0 }
+      ]
+    }
+  };
+  const oneOzBtn = main.addToCartHTML(multiVariantProduct, "", { variantLabel: "1 oz" });
+  assert(
+    oneOzBtn.includes('data-item-custom1-value="1 oz"'),
+    "addToCartHTML preserves requested in-stock variantLabel"
+  );
+  assert(
+    oneOzBtn.includes('data-item-max-quantity="2"'),
+    "addToCartHTML computes sizeStockLeft for the requested variantLabel"
+  );
+  assert(
+    main.cardPriceHTML(multiVariantProduct, "1 oz").includes("$14"),
+    "cardPriceHTML renders adjusted price for saved variant"
+  );
+  assert(
+    main.cardPriceHTML(multiVariantProduct).includes("$20"),
+    "cardPriceHTML without variantLabel preserves default option price"
+  );
+
+  const soldOutVarBtn = main.addToCartHTML(multiVariantProduct, "", { variantLabel: "4 oz" });
+  assert(
+    soldOutVarBtn.includes("Sold Out") && soldOutVarBtn.includes("disabled"),
+    "addToCartHTML renders disabled Sold Out button when saved variant is soldOut"
+  );
+  assert(
+    !soldOutVarBtn.includes('data-item-custom1-value="2 oz"'),
+    "addToCartHTML does not silently fall back to a different variant when saved variant is soldOut"
+  );
+  assert(
+    soldOutVarBtn.includes('data-notify-variant="4 oz"'),
+    "addToCartHTML attaches data-notify-variant to restock alert toggle for sold-out saved variant"
+  );
+}
+
+/* 5d. Stateless ?wishlist= sharing & parsing */
+{
+  const prevLocation = mockWindow.location;
+  mockWindow.location = { origin: "https://yallternativeliving.com", pathname: "/shop.html" };
+  const shareUrl = main.generateShareWishlistUrl([
+    { id: "unisex-tshirt", variantLabel: "XL" },
+    { id: "frankincense-salve", variantLabel: "1 oz" },
+    { id: "plain-item", variantLabel: "" }
+  ]);
+  eq(
+    shareUrl,
+    "https://yallternativeliving.com/shop.html?wishlist=" +
+      encodeURIComponent("unisex-tshirt:XL,frankincense-salve:1 oz,plain-item"),
+    "generateShareWishlistUrl encodes IDs and variantLabels into /shop.html?wishlist="
+  );
+  eq(
+    main.generateShareWishlistUrl([]),
+    "",
+    "generateShareWishlistUrl returns empty string for empty list"
+  );
+
+  const testCatalog = {
+    products: [
+      {
+        id: "unisex-tshirt",
+        name: "Unisex T-Shirt",
+        price: 31,
+        variants: { name: "Size", options: [{ label: "S" }, { label: "XL" }] }
+      },
+      {
+        id: "frankincense-salve",
+        name: "Frankincense Salve",
+        price: 20,
+        variants: { name: "Size", options: [{ label: "2 oz" }, { label: "1 oz", priceDelta: -6 }] }
+      },
+      { id: "plain-item", name: "Plain Item", price: 12 }
+    ]
+  };
+  const paramVal = new URLSearchParams(shareUrl.split("?")[1]).get("wishlist");
+  eq(
+    main.parseSharedWishlistParam(paramVal, testCatalog),
+    [
+      { id: "unisex-tshirt", variantLabel: "XL" },
+      { id: "frankincense-salve", variantLabel: "1 oz" },
+      { id: "plain-item", variantLabel: "" }
+    ],
+    "parseSharedWishlistParam round-trips encoded wishlist items and variants"
+  );
+
+  // Rejects unknown IDs, prototype keys, and drops invalid variant labels while keeping valid items.
+  const malformed =
+    "__proto__:XL,constructor:S,prototype:M,unknown-id:XL,unisex-tshirt:INVALID_SIZE,frankincense-salve:1 oz,frankincense-salve:1 oz";
+  eq(
+    main.parseSharedWishlistParam(malformed, testCatalog),
+    [
+      { id: "unisex-tshirt", variantLabel: "" },
+      { id: "frankincense-salve", variantLabel: "1 oz" }
+    ],
+    "parseSharedWishlistParam rejects prototype keys/unknown IDs, drops invalid variant labels, and deduplicates"
+  );
+
+  // Caps token count to 50.
+  const hugeCatalog = {
+    products: Array.from({ length: 60 }, (_, idx) => ({
+      id: "p-" + idx,
+      name: "P " + idx,
+      price: 10
+    }))
+  };
+  const hugeParam = hugeCatalog.products.map((p) => p.id).join(",");
+  eq(
+    main.parseSharedWishlistParam(hugeParam, hugeCatalog).length,
+    50,
+    "parseSharedWishlistParam caps parsed tokens at 50"
+  );
+
+  mockWindow.location = prevLocation;
+}
 
 /* 6. renderWishDrawer */
 mockLocalStorage.clear();
@@ -1302,7 +1491,7 @@ main._resetState();
     "empty wish drawer omits Browse shop link on shop.html"
   );
 
-  // Saving an item restores .wish-drawer-foot.
+  // Saving an item restores .wish-drawer-foot and renders variant label, price, and data-variant.
   const prevProducts = mockWindow.YL_PRODUCTS;
   mockWindow.location = { pathname: "/index.html" };
   mockWindow.YL_PRODUCTS = {
@@ -1312,21 +1501,35 @@ main._resetState();
         name: "Wish Test Salve",
         price: 20,
         img: "assets/img/salve.jpg",
-        category: "salves"
+        category: "salves",
+        variants: {
+          name: "Size",
+          options: [
+            { label: "2 oz", priceDelta: 0 },
+            { label: "1 oz", priceDelta: -6 }
+          ]
+        }
       }
     ]
   };
   main._resetState();
-  main.toggleWish("wish-test-salve");
+  main.toggleWish("wish-test-salve", "1 oz");
   main.renderWishDrawer();
   eq(wishFootEl.hidden, false, "populated wish drawer shows .wish-drawer-foot");
   assert(
     wishBodyEl.innerHTML.includes("wish-item") && wishBodyEl.innerHTML.includes("Wish Test Salve"),
     "populated wish drawer renders saved item row"
   );
+  assert(
+    wishBodyEl.innerHTML.includes("Size: 1 oz") &&
+      wishBodyEl.innerHTML.includes("$14") &&
+      wishBodyEl.innerHTML.includes('data-item-custom1-value="1 oz"') &&
+      wishBodyEl.innerHTML.includes('data-variant="1 oz"'),
+    "populated wish drawer renders saved variant label, adjusted price, variant Add to Cart, and data-variant on Remove"
+  );
 
   // Removing the last saved item hides .wish-drawer-foot again.
-  main.toggleWish("wish-test-salve");
+  main.toggleWish("wish-test-salve", "1 oz");
   main.renderWishDrawer();
   eq(wishFootEl.hidden, true, "clearing the last saved item hides .wish-drawer-foot again");
 

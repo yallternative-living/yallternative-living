@@ -4083,6 +4083,10 @@ section {
     font-weight: 700;
     margin: 0 0 4px;
   }
+  & .wish-item-variant {
+    font-size: 0.8rem;
+    margin: 0 0 4px;
+  }
   & .price {
     font-size: 0.95rem;
   }
@@ -4151,6 +4155,9 @@ section {
 .wish-drawer-foot {
   padding: 18px 24px calc(18px + env(safe-area-inset-bottom, 0px));
   border-top: 1px solid var(--hide);
+  & .wish-share-btn {
+    margin-top: 8px;
+  }
   & p {
     font-size: 0.78rem;
     margin: 10px 0 0;
