@@ -138,6 +138,7 @@ function createMockElement(tagName = "div") {
 const mockDocumentElement = createMockElement("html");
 const themeToggleEl = createMockElement("button");
 const wishBodyEl = createMockElement("div");
+const wishFootEl = createMockElement("div");
 const recentlyViewedSectionEl = createMockElement("section");
 const recentlyViewedTrackEl = createMockElement("div");
 const pdpRecentlyViewedSectionEl = createMockElement("section");
@@ -184,6 +185,7 @@ const mockDocument = {
   querySelector: (sel) => {
     if (sel === "#themeToggle" || sel === ".theme-toggle") return themeToggleEl;
     if (sel === "#wishBody" || sel === ".wish-body") return wishBodyEl;
+    if (sel === ".wish-drawer-foot") return wishFootEl;
     if (sel === "#recently-viewed-section" || sel === ".recently-viewed-section") {
       return mockDocument.body.classList.contains("pdp-page") ? null : recentlyViewedSectionEl;
     }
@@ -1231,11 +1233,62 @@ assert(main.isWished("brand-new"), "isWished reflects addition after toggleWish"
 /* 6. renderWishDrawer */
 mockLocalStorage.clear();
 main._resetState();
-main.renderWishDrawer();
-assert(
-  wishBodyEl.innerHTML.includes("wish-empty") || wishBodyEl.innerHTML.includes("empty"),
-  "renderWishDrawer handles empty wishlist state"
-);
+{
+  const prevLocation = mockWindow.location;
+  mockWindow.location = { pathname: "/index.html" };
+  main.renderWishDrawer();
+  assert(
+    wishBodyEl.innerHTML.includes("wish-empty") || wishBodyEl.innerHTML.includes("empty"),
+    "renderWishDrawer handles empty wishlist state"
+  );
+  eq(wishFootEl.hidden, true, "empty wish drawer hides .wish-drawer-foot");
+  assert(
+    wishBodyEl.innerHTML.includes('href="/shop.html"') &&
+      wishBodyEl.innerHTML.includes("Browse shop"),
+    "empty wish drawer shows Browse shop link off shop.html"
+  );
+
+  mockWindow.location = { pathname: "/shop.html" };
+  main.renderWishDrawer();
+  eq(wishFootEl.hidden, true, "empty wish drawer on shop.html also hides .wish-drawer-foot");
+  assert(
+    !wishBodyEl.innerHTML.includes("Browse shop"),
+    "empty wish drawer omits Browse shop link on shop.html"
+  );
+
+  // Saving an item restores .wish-drawer-foot.
+  const prevProducts = mockWindow.YL_PRODUCTS;
+  mockWindow.location = { pathname: "/index.html" };
+  mockWindow.YL_PRODUCTS = {
+    products: [
+      {
+        id: "wish-test-salve",
+        name: "Wish Test Salve",
+        price: 20,
+        img: "assets/img/salve.jpg",
+        category: "salves"
+      }
+    ]
+  };
+  main._resetState();
+  main.toggleWish("wish-test-salve");
+  main.renderWishDrawer();
+  eq(wishFootEl.hidden, false, "populated wish drawer shows .wish-drawer-foot");
+  assert(
+    wishBodyEl.innerHTML.includes("wish-item") && wishBodyEl.innerHTML.includes("Wish Test Salve"),
+    "populated wish drawer renders saved item row"
+  );
+
+  // Removing the last saved item hides .wish-drawer-foot again.
+  main.toggleWish("wish-test-salve");
+  main.renderWishDrawer();
+  eq(wishFootEl.hidden, true, "clearing the last saved item hides .wish-drawer-foot again");
+
+  mockWindow.YL_PRODUCTS = prevProducts;
+  mockWindow.location = prevLocation;
+  mockLocalStorage.clear();
+  main._resetState();
+}
 
 /* 6b. Countdown wording -- countdownParts / countdownHeroHtml /
    countdownBannerTime, shared by the hero ticker and the events banner.

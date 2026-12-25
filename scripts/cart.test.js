@@ -3045,6 +3045,107 @@ assert(
       delete mockDocument.activeElement;
     }
 
+    /* Empty cart drawer with applied gift card: banner, Browse Bestsellers,
+       working Remove button with focus restoration, and Undo coexistence. */
+    {
+      storage.clear();
+      YLCart.init({ force: true });
+      YLCart.clear();
+
+      const drawerEl = mockDocument.body.children.find((c) => c.id === "yl-cart-drawer");
+      const itemsEl = drawerEl.querySelector("#yl-cart-items");
+      const gcRemoveSel = ".yl-cart-giftcard-remove:not(.yl-cart-promo-remove)";
+
+      // Without a gift card, empty cart shows only the empty message and Keep browsing.
+      let html = drawerItemsHTML();
+      assert(
+        !html.includes("yl-cart-giftcard-applied"),
+        "empty cart without a gift card renders no gift card banner"
+      );
+      assert(
+        !html.includes("/shop.html?sort=bestsellers"),
+        "empty cart without a gift card omits the Browse Bestsellers link"
+      );
+
+      // Apply a gift card to an empty cart.
+      eq(
+        YLCart.applyGiftCard({ code: "YALL-GIFT-2026-8842", balance: 50, valid: true }),
+        true,
+        "applyGiftCard succeeds on an empty cart"
+      );
+      html = drawerItemsHTML();
+      assert(
+        html.includes("yl-cart-giftcard-applied") && html.includes("YALL-GIFT-2026-8842"),
+        "empty cart renders the applied gift card banner and code"
+      );
+      assert(
+        html.includes("$50 available") && html.includes("Credit applies automatically at checkout"),
+        "empty cart gift card banner displays available balance and checkout note"
+      );
+      assert(
+        html.includes("yl-cart-giftcard-remove") &&
+          html.includes('href="/shop.html?sort=bestsellers"') &&
+          html.includes("Browse Bestsellers") &&
+          html.includes("Keep browsing"),
+        "empty cart with gift card shows Remove button, Browse Bestsellers link, and Keep browsing CTA"
+      );
+
+      // Removing the gift card from an empty cart clears storage, removes banner, and focuses .yl-cart-empty-cta.
+      let focusedEmptyCta = false;
+      const emptyCtaEl = itemsEl.querySelector(".yl-cart-empty-cta");
+      emptyCtaEl.focus = () => {
+        focusedEmptyCta = true;
+      };
+      const emptyGcRemoveBtn = itemsEl.querySelector(gcRemoveSel);
+      emptyGcRemoveBtn._listeners = {};
+      YLCart.open();
+      emptyGcRemoveBtn._fire("click");
+      YLCart.close();
+      eq(
+        mockLocalStorage.getItem("yl_applied_gift_card"),
+        null,
+        "clicking Remove in empty cart clears the stored gift card"
+      );
+      html = drawerItemsHTML();
+      assert(
+        !html.includes("yl-cart-giftcard-applied") && !html.includes("Browse Bestsellers"),
+        "clicking Remove in empty cart removes the banner and Browse Bestsellers link"
+      );
+      assert(
+        focusedEmptyCta,
+        "removing a gift card from an empty cart restores focus to .yl-cart-empty-cta"
+      );
+
+      // Removing the last item while a gift card is applied preserves both the Undo notice in footEl and the gift card banner in itemsEl.
+      YLCart.applyGiftCard({ code: "YALL-KEEP-5000-0001", balance: 50, valid: true });
+      YLCart.add({ id: "salve-test", name: "Test Salve", price: 20, qty: 1 });
+      const removeTarget = {
+        closest: (sel) =>
+          sel === "[data-cart-action]"
+            ? {
+                getAttribute: (name) =>
+                  name === "data-cart-action"
+                    ? "remove"
+                    : name === "data-key"
+                      ? "salve-test|"
+                      : null
+              }
+            : null
+      };
+      (drawerEl._listeners.click || []).forEach((fn) => fn({ target: removeTarget }));
+      const itemsAfterLastRemove = drawerItemsHTML();
+      const footAfterLastRemove = drawerFootHTML();
+      assert(
+        itemsAfterLastRemove.includes("yl-cart-giftcard-applied") &&
+          itemsAfterLastRemove.includes("YALL-KEEP-5000-0001"),
+        "removing the last item keeps the applied gift card banner in itemsEl"
+      );
+      assert(
+        footAfterLastRemove.includes("yl-cart-undo-btn"),
+        "removing the last item with an applied gift card still keeps the Undo notice in footEl"
+      );
+    }
+
     // Clean up
     mockWindow.YL_PRODUCTS = null;
     storage.clear();

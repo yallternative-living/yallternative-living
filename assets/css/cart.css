@@ -256,6 +256,21 @@
   text-align: center;
   padding: 48px 0;
 }
+.yl-cart-empty-state--with-gc {
+  padding: 16px 0 32px;
+}
+.yl-cart-empty-state .yl-cart-giftcard-applied {
+  text-align: left;
+  margin-bottom: 40px;
+  padding: 12px 14px;
+  align-items: flex-start;
+  gap: 12px;
+}
+.yl-cart-giftcard-applied-note {
+  font-size: 0.74rem;
+  color: var(--paper-dim);
+  margin-top: 2px;
+}
 .yl-cart-empty {
   color: var(--paper-dim);
   margin: 0 0 18px;
@@ -266,7 +281,18 @@
 .yl-cart-empty-cta {
   display: inline-flex;
   align-items: center;
+  justify-content: center;
   min-height: 44px;
+}
+.yl-cart-empty-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  max-width: 230px;
+  margin: 0 auto;
+}
+.yl-cart-empty-actions .yl-cart-empty-cta {
+  width: 100%;
 }
 .yl-cart-line {
   display: flex;

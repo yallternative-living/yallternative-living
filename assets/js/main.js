@@ -3266,8 +3266,13 @@
     // (which a keyboard user would otherwise have to tab all the way
     // through -- header, hero, every product card -- to get back).
     if (e.key !== "Tab" || !drawer.classList.contains("open")) return;
-    var focusable = drawer.querySelectorAll(
-      'button, a[href], input, select, textarea, [tabindex]:not([tabindex="-1"])'
+    var focusable = Array.prototype.filter.call(
+      drawer.querySelectorAll(
+        'button, a[href], input, select, textarea, [tabindex]:not([tabindex="-1"])'
+      ),
+      function (el) {
+        return !el.closest("[hidden]");
+      }
     );
     if (!focusable.length) return;
     var first = focusable[0],
@@ -3316,6 +3321,11 @@
   function renderWishDrawer() {
     var body = document.getElementById("wishBody");
     if (!body) return;
+    var drawer = document.getElementById("wishDrawer");
+    var foot =
+      (drawer && typeof drawer.querySelector === "function"
+        ? drawer.querySelector(".wish-drawer-foot")
+        : null) || document.querySelector(".wish-drawer-foot");
     var ids = getWishlist();
     var pMap = getProductMap();
     var items = ids
@@ -3324,10 +3334,22 @@
       })
       .filter(Boolean);
     if (!items.length) {
+      if (foot) foot.hidden = true;
+      var loc = typeof window !== "undefined" && window.location;
+      var onShop = !!(
+        loc &&
+        typeof loc.pathname === "string" &&
+        /\/shop\.html$/.test(loc.pathname)
+      );
       body.innerHTML =
-        '<div class="wish-empty"><span class="glyph" aria-hidden="true"><svg class="yl-icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z"/></svg></span>Nothing saved yet. Tap the heart on anything in the shop to keep it here.</div>';
+        '<div class="wish-empty"><span class="glyph" aria-hidden="true"><svg class="yl-icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z"/></svg></span><p>Nothing saved yet. Tap the heart on anything in the shop to keep it here.</p>' +
+        (onShop
+          ? ""
+          : '<a class="btn btn-outline btn-sm wish-empty-cta" href="/shop.html">Browse shop</a>') +
+        "</div>";
       return;
     }
+    if (foot) foot.hidden = false;
     body.innerHTML = items
       .map(function (p) {
         return (
