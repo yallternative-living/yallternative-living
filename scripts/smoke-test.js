@@ -23,6 +23,7 @@ const fs = require("fs");
 const path = require("path");
 const vm = require("vm");
 const { execSync } = require("child_process");
+const { emitWorkflowError, extractMentionedPages } = require("./lib/gh-annotations.js");
 
 const ROOT = path.join(__dirname, "..");
 const TOTAL_START_TIME = Date.now();
@@ -850,6 +851,13 @@ function section(title) {
   if (totalFailed > 0) {
     console.error(`\nSmoke test suite failed with ${totalFailed} error(s):`);
     failures.forEach((f) => console.error(`  ✗ ${f}`));
+    const pages = extractMentionedPages(failures);
+    const pageLabel = pages.length ? pages.join(", ") : "site-wide";
+    const summary = failures.slice(0, 3).join("; ");
+    emitWorkflowError(
+      "Smoke test gate failed",
+      `Page: ${pageLabel} - ${summary}${failures.length > 3 ? ` (+${failures.length - 3} more)` : ""}`
+    );
     process.exit(1);
   }
 
@@ -857,5 +865,9 @@ function section(title) {
   process.exit(0);
 })().catch((err) => {
   console.error("Fatal error during smoke test execution:", err);
+  emitWorkflowError(
+    "Smoke test gate failed",
+    `Page: site-wide - Fatal error: ${err && err.message ? err.message : String(err)}`
+  );
   process.exit(1);
 });
