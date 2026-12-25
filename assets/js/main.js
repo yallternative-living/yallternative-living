@@ -9371,7 +9371,7 @@
         }).length;
         eyebrowProductCount.textContent = activeHandmade;
       }
-      renderActiveFilters();
+      renderActiveFilters(medical);
       syncSheetApplyCount();
     }
 
@@ -9493,7 +9493,7 @@
       return el ? el.textContent.trim() : val;
     }
 
-    function activeChips() {
+    function renderActiveFilters(medical) {
       var chips = [];
       if (state.filter !== "all") {
         chips.push({ kind: "category", label: catLabel[state.filter] || state.filter });
@@ -9518,13 +9518,8 @@
           label: inStockBtn ? inStockBtn.textContent.trim() : "In-Stock Only"
         });
       }
-      var q = String(state.query || "").trim();
+      var q = String((medical ? medical.strippedQuery : state.query) || "").trim();
       if (q) chips.push({ kind: "q", label: "“" + q + "”" });
-      return chips;
-    }
-
-    function renderActiveFilters() {
-      var chips = activeChips();
       /* The badge counts filters, not the search: the search box is always
          on screen next to the button, so its own text is its indicator. */
       var filterCount = chips.filter(function (c) {
