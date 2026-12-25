@@ -526,7 +526,7 @@ function section(title) {
   const stage4Start = Date.now();
   try {
     // 1. Fast In-Process JS Syntax Verification (V8 VM Script for CJS, fallback to node --check for ESM)
-    const jsDirs = ["assets/js", "workers", "scripts", "netlify/functions", "cms-auth"];
+    const jsDirs = ["assets/js", "workers", "scripts", "cms-auth"];
     let syntaxCheckedCount = 0;
     jsDirs.forEach((dir) => {
       const fullDir = path.join(ROOT, dir);

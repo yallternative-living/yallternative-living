@@ -30,7 +30,7 @@ export default [
     }
   },
   {
-    files: ["scripts/**/*.js", "netlify/functions/**/*.js"],
+    files: ["scripts/**/*.js"],
     languageOptions: {
       sourceType: "commonjs",
       globals: {

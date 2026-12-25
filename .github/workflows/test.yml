@@ -114,7 +114,6 @@ jobs:
               - 'assets/img/**'
               - 'assets/fonts/**'
               - 'workers/**'
-              - 'netlify/**'
               - 'scripts/**'
               - '*.html'
               - 'products/*.html'
