@@ -2215,10 +2215,25 @@
      Stripe Checkout is ever created (see workers/checkout.js), so nothing
      here needs to be trusted, just read. */
   /**
+   * Finds a variant option object by its exact label.
+   * @param {!Object} p Product catalog item object.
+   * @param {string=} variantLabel Variant label to match.
+   * @return {?Object} Matching option object or null.
+   */
+  function findVariantOption(p, variantLabel) {
+    if (!p || !variantLabel || !p.variants || !Array.isArray(p.variants.options)) return null;
+    for (var i = 0; i < p.variants.options.length; i++) {
+      var o = p.variants.options[i];
+      if (o && o.label === variantLabel) return o;
+    }
+    return null;
+  }
+
+  /**
    * Generates the "Add to Cart" button markup with data-item-* attributes.
    * @param {!Object} p Product catalog item object.
    * @param {string=} extraClass Optional additional CSS class names for the button.
-   * @param {{notifyOnly: (boolean|undefined)}=} opts Optional rendering flags (e.g. notifyOnly for unbuyable cards).
+   * @param {{notifyOnly: (boolean|undefined), variantLabel: (string|undefined)}=} opts Optional rendering flags.
    * @return {string} HTML markup string for the button or link.
    */
   function addToCartHTML(p, extraClass, opts) {
@@ -2229,6 +2244,8 @@
        grid (2026-12 shop audit). With alerts off the inert button stays, so
        the row is never empty. */
     var notifyOnly = !!(opts && opts.notifyOnly);
+    var requestedVariant =
+      opts && typeof opts.variantLabel === "string" ? opts.variantLabel.trim() : "";
     if (p.id === "yallternative-gift-card") {
       return (
         /* btn-outline, not btn-secondary: there is no .btn-secondary rule in
@@ -2277,7 +2294,14 @@
             return !o.soldOut;
           })
         : [];
-    if (availableOptions.length) {
+    var requestedOpt = requestedVariant ? findVariantOption(p, requestedVariant) : null;
+    var selectedOpt =
+      requestedOpt && !requestedOpt.soldOut
+        ? requestedOpt
+        : availableOptions.length
+          ? availableOptions[0]
+          : null;
+    if (availableOptions.length && selectedOpt) {
       var optionsStr = availableOptions
         .map(function (o) {
           var delta = o.priceDelta || 0;
@@ -2293,7 +2317,7 @@
         optionsStr +
         '"' +
         ' data-item-custom1-value="' +
-        attrEsc(availableOptions[0].label) +
+        attrEsc(selectedOpt.label) +
         '"';
     }
 
@@ -2330,12 +2354,17 @@
       Array.isArray(p.variants.options) &&
       p.variants.options.length > 0 &&
       !availableOptions.length;
+    var requestedVariantSoldOut = !!(requestedOpt && requestedOpt.soldOut);
 
-    if (p.stock === 0 || p.inStock === false || everyVariantSoldOut) {
+    if (p.stock === 0 || p.inStock === false || everyVariantSoldOut || requestedVariantSoldOut) {
       notifyBtn = enableAlerts
         ? '<button type="button" class="btn btn-ghost btn-sm yl-notify-toggle" data-notify-for="' +
           attrEsc(p.id) +
-          '" aria-expanded="false">Notify Me When in Stock</button>'
+          '"' +
+          (requestedVariantSoldOut
+            ? ' data-notify-variant="' + attrEsc(requestedOpt.label) + '"'
+            : "") +
+          ' aria-expanded="false">Notify Me When in Stock</button>'
         : "";
       if (notifyOnly && notifyBtn) return notifyBtn;
       return (
@@ -2352,7 +2381,7 @@
     // backend to enforce. Only added when a real stock count exists.
     /* ...the PRESELECTED size's count where sizes are counted separately
        (syncVariantSelection moves it with the select), else the product's. */
-    var capLeft = sizeStockLeft(p, availableOptions.length ? availableOptions[0].label : null);
+    var capLeft = sizeStockLeft(p, selectedOpt ? selectedOpt.label : null);
     var stockAttrs =
       typeof capLeft === "number" && capLeft > 0 ? ' data-item-max-quantity="' + capLeft + '"' : "";
 
@@ -3138,8 +3167,8 @@
     return from === null ? p.price : from;
   }
 
-  function cardPriceHTML(p) {
-    var opt = cardDefaultOption(p);
+  function cardPriceHTML(p, variantLabel) {
+    var opt = (variantLabel ? findVariantOption(p, variantLabel) : null) || cardDefaultOption(p);
     if (!opt) return priceHTML(p);
     var delta = Number(opt.priceDelta) || 0;
     var html = '<span class="price">' + formatMoney(p.price + delta);
@@ -3256,22 +3285,107 @@
   /* ---------- Wishlist / "Saved For Later" (localStorage + in-memory cache) ---------- */
   var wishCache = null;
   var wishSet = null;
+  var MAX_SHARED_WISHLIST_ITEMS = 50;
+
+  function wishKey(id, variantLabel) {
+    return String(id || "") + "\u0000" + String(variantLabel || "");
+  }
+
+  function normalizeWishEntry(item) {
+    if (typeof item === "string") {
+      var s = item.trim();
+      return s ? { id: s, variantLabel: "" } : null;
+    }
+    if (item && typeof item === "object" && typeof item.id === "string") {
+      var id = item.id.trim();
+      if (!id) return null;
+      var v = typeof item.variantLabel === "string" ? item.variantLabel.trim() : "";
+      return { id: id, variantLabel: v };
+    }
+    return null;
+  }
+
+  function normalizeWishlist(list) {
+    if (!Array.isArray(list)) return [];
+    var seen = new Set();
+    var out = [];
+    for (var i = 0; i < list.length; i++) {
+      var entry = normalizeWishEntry(list[i]);
+      if (!entry) continue;
+      var key = wishKey(entry.id, entry.variantLabel);
+      if (seen.has(key)) continue;
+      seen.add(key);
+      out.push(entry);
+    }
+    return out;
+  }
+
+  function buildWishSet(entries) {
+    var set = new Set();
+    for (var i = 0; i < entries.length; i++) {
+      set.add(wishKey(entries[i].id, entries[i].variantLabel));
+    }
+    return set;
+  }
+
+  function getActiveVariantForWishBtn(btn) {
+    if (!btn) return "";
+    if (typeof btn.closest === "function") {
+      var card = btn.closest(".card");
+      if (card && typeof card.querySelector === "function") {
+        var sel = card.querySelector(".variant-select");
+        if (sel && typeof sel.value === "string") return sel.value.trim();
+      }
+      var isPdp =
+        (btn.classList && btn.classList.contains("pdp-wish-btn")) || !!btn.closest(".pdp-details");
+      if (
+        isPdp &&
+        typeof document !== "undefined" &&
+        typeof document.querySelector === "function"
+      ) {
+        var checked =
+          document.querySelector('.pdp-details input[name="pdpVariant"]:checked') ||
+          document.querySelector('input[name="pdpVariant"]:checked');
+        if (checked && typeof checked.value === "string") return checked.value.trim();
+        var pdpSel = document.querySelector(".pdp-details .variant-select");
+        if (pdpSel && typeof pdpSel.value === "string") return pdpSel.value.trim();
+      }
+    }
+    var attr = typeof btn.getAttribute === "function" ? btn.getAttribute("data-variant") : "";
+    return attr ? attr.trim() : "";
+  }
 
   /**
    * Retrieves the current wishlist array from in-memory cache / localStorage.
+   * Migrates legacy bare string IDs into { id, variantLabel } objects on read.
    *
-   * @return {!Array<string>} An array of product ID strings.
+   * @return {!Array<{id: string, variantLabel: string}>} Normalized wishlist entries.
    */
   function getWishlist() {
     if (wishCache === null) {
+      var hadLegacyStrings = false;
       try {
         var raw = localStorage.getItem(WISH_KEY);
-        wishCache = raw ? JSON.parse(raw) : [];
-        if (!Array.isArray(wishCache)) wishCache = [];
+        var parsed = raw ? JSON.parse(raw) : [];
+        if (Array.isArray(parsed)) {
+          hadLegacyStrings = parsed.some(function (x) {
+            return typeof x === "string";
+          });
+          wishCache = normalizeWishlist(parsed);
+        } else {
+          wishCache = [];
+        }
       } catch {
         wishCache = [];
       }
-      wishSet = new Set(wishCache);
+      wishSet = buildWishSet(wishCache);
+      if (hadLegacyStrings) {
+        try {
+          localStorage.setItem(WISH_KEY, JSON.stringify(wishCache));
+        } catch {
+          /* ignore storage restrictions */
+        }
+      }
     }
     return wishCache;
   }
@@ -3279,11 +3393,11 @@
   /**
    * Saves the current wishlist array to localStorage and updates UI.
    *
-   * @param {!Array<string>} list An array of product ID strings.
+   * @param {!Array<string|{id: string, variantLabel: (string|undefined)}>} list Wishlist entries.
    */
   function saveWishlist(list) {
-    wishCache = Array.isArray(list) ? list : [];
-    wishSet = new Set(wishCache);
+    wishCache = normalizeWishlist(list);
+    wishSet = buildWishSet(wishCache);
     try {
       localStorage.setItem(WISH_KEY, JSON.stringify(wishCache));
     } catch {
@@ -3294,17 +3408,27 @@
     renderWishDrawer();
   }
 
+  function isDefaultVariantOption(id, variantLabel) {
+    if (!id || !variantLabel) return false;
+    var p = getProductMap().get(id);
+    var def = p ? cardDefaultOption(p) : null;
+    return !!(def && def.label === variantLabel);
+  }
+
   /**
-   * Checks if a product ID is currently present in the wishlist via O(1) Set lookup.
+   * Checks if a product (and optional variant) is currently in the wishlist via O(1) Set lookup.
    *
    * @param {string} id The product ID string.
-   * @return {boolean} True if the product is in the wishlist, false otherwise.
+   * @param {string=} variantLabel Optional variant label.
+   * @return {boolean} True if the product/variant is in the wishlist, false otherwise.
    */
-  function isWished(id) {
+  function isWished(id, variantLabel) {
     if (wishSet === null) {
       getWishlist();
     }
-    return wishSet.has(id);
+    var v = typeof variantLabel === "string" ? variantLabel.trim() : "";
+    if (wishSet.has(wishKey(id, v))) return true;
+    return !!(v && wishSet.has(wishKey(id, "")) && isDefaultVariantOption(id, v));
   }
 
   function syncWishButtons(id) {
@@ -3314,7 +3438,7 @@
 
     buttons.forEach(function (btn) {
       var itemID = btn.getAttribute("data-id");
-      var active = isWished(itemID);
+      var active = isWished(itemID, getActiveVariantForWishBtn(btn));
       btn.classList.toggle("active", active);
       btn.setAttribute("aria-pressed", active ? "true" : "false");
       if (!btn.hasAttribute("aria-label")) return;
@@ -3351,25 +3475,148 @@
   }
 
   /**
-   * Toggles the presence of a product ID in the wishlist and updates UI states.
+   * Toggles the presence of a product (and optional variant) in the wishlist and updates UI states.
    *
    * @param {string} id The product ID string.
+   * @param {string=} variantLabel Optional variant label.
    */
-  function toggleWish(id) {
+  function toggleWish(id, variantLabel) {
+    var cleanId = typeof id === "string" ? id.trim() : "";
+    if (!cleanId) return;
+    var cleanVariant = typeof variantLabel === "string" ? variantLabel.trim() : "";
     var list = getWishlist().slice();
-    var i = list.indexOf(id);
-    var added = i === -1;
-    if (added) list.push(id);
-    else list.splice(i, 1);
+    var idx = -1;
+    for (var i = 0; i < list.length; i++) {
+      if (list[i].id === cleanId && list[i].variantLabel === cleanVariant) {
+        idx = i;
+        break;
+      }
+    }
+    if (idx === -1 && cleanVariant && isDefaultVariantOption(cleanId, cleanVariant)) {
+      for (var j = 0; j < list.length; j++) {
+        if (list[j].id === cleanId && list[j].variantLabel === "") {
+          idx = j;
+          break;
+        }
+      }
+    }
+    var added = idx === -1;
+    if (added) list.push({ id: cleanId, variantLabel: cleanVariant });
+    else list.splice(idx, 1);
     saveWishlist(list);
-    syncWishButtons(id);
+    syncWishButtons(cleanId);
     /* Only the add half. A wishlist save is the strongest "I want this but not
        today" signal the shop gets, and it is the natural companion to Product
        View in a "looked, saved, never bought" report. The product id only --
        no list contents, nothing that would describe this shopper. */
-    if (added && id && typeof window.plausible === "function") {
-      window.plausible("Wishlist Add", { props: { product: id } });
+    if (added && cleanId && typeof window.plausible === "function") {
+      window.plausible("Wishlist Add", { props: { product: cleanId } });
     }
+  }
+
+  /**
+   * Generates a stateless shareable link encoding saved wishlist items and variants.
+   *
+   * @param {!Array<string|{id: string, variantLabel: (string|undefined)}>=} items Optional list (defaults to current wishlist).
+   * @return {string} Shareable URL or empty string when empty.
+   */
+  function generateShareWishlistUrl(items) {
+    var entries = normalizeWishlist(items !== undefined ? items : getWishlist());
+    if (!entries.length) return "";
+    var compact = entries
+      .map(function (it) {
+        return it.variantLabel ? it.id + ":" + it.variantLabel : it.id;
+      })
+      .join(",");
+    var origin =
+      typeof window !== "undefined" && window.location && window.location.origin
+        ? window.location.origin
+        : "";
+    return origin + "/shop.html?wishlist=" + encodeURIComponent(compact);
+  }
+
+  /**
+   * Parses and validates a ?wishlist= query parameter against the product catalog.
+   * Caps token count, rejects unknown IDs and prototype keys, and drops invalid variant labels.
+   *
+   * @param {string} wishlistStr Raw wishlist parameter value.
+   * @param {(!Array<!Object>|!Object)=} catalog Optional catalog array or { products } object.
+   * @return {!Array<{id: string, variantLabel: string}>} Validated wishlist entries.
+   */
+  function parseSharedWishlistParam(wishlistStr, catalog) {
+    if (!wishlistStr || typeof wishlistStr !== "string") return [];
+    var pMap;
+    if (catalog) {
+      var list = Array.isArray(catalog)
+        ? catalog
+        : Array.isArray(catalog.products)
+          ? catalog.products
+          : [];
+      pMap = new Map();
+      for (var c = 0; c < list.length; c++) {
+        if (list[c] && list[c].id) pMap.set(list[c].id, list[c]);
+      }
+    } else {
+      pMap = getProductMap();
+    }
+
+    var tokens = wishlistStr.split(",").slice(0, MAX_SHARED_WISHLIST_ITEMS);
+    var seen = new Set();
+    var out = [];
+    for (var i = 0; i < tokens.length; i++) {
+      var token = tokens[i].trim();
+      if (!token) continue;
+      var parts = token.split(":");
+      var id = parts[0].trim();
+      if (!id || id === "__proto__" || id === "constructor" || id === "prototype") continue;
+      var product = pMap.get(id);
+      if (!product) continue;
+      var rawVariant = parts.slice(1).join(":").trim();
+      var validVariant = rawVariant && findVariantOption(product, rawVariant) ? rawVariant : "";
+      var key = wishKey(id, validVariant);
+      if (seen.has(key)) continue;
+      seen.add(key);
+      out.push({ id: id, variantLabel: validVariant });
+    }
+    return out;
+  }
+
+  function hydrateSharedWishlist() {
+    if (
+      typeof window === "undefined" ||
+      !window.location ||
+      typeof window.location.search !== "string" ||
+      !window.location.search
+    ) {
+      return false;
+    }
+    var params;
+    try {
+      params = new URLSearchParams(window.location.search);
+    } catch {
+      return false;
+    }
+    var param = params.get("wishlist");
+    if (!param) return false;
+    var parsed = parseSharedWishlistParam(param);
+    if (window.history && typeof window.history.replaceState === "function") {
+      try {
+        params.delete("wishlist");
+        var nextSearch = params.toString();
+        var nextUrl =
+          (window.location.pathname || "") +
+          (nextSearch ? "?" + nextSearch : "") +
+          (window.location.hash || "");
+        window.history.replaceState(null, "", nextUrl);
+      } catch {
+        /* ignore history restriction */
+      }
+    }
+    if (!parsed.length) return false;
+    saveWishlist(getWishlist().concat(parsed));
+    syncWishButtons();
+    openWishDrawer();
+    return true;
   }
 
   /**
@@ -3448,12 +3695,39 @@
       '<div class="wish-drawer-body" id="wishBody"></div>' +
       '<div class="wish-drawer-foot">' +
       '<button class="btn btn-primary btn-block" type="button" data-yl-cart-open>View Cart &amp; Checkout</button>' +
+      '<button class="btn btn-outline btn-block wish-share-btn" id="wishShareBtn" type="button">Share Wishlist</button>' +
       '<p class="muted">Saved items live in this browser only. Tap "Add to Cart" on anything above, then check out securely right here.</p>' +
       "</div>";
     document.body.appendChild(backdrop);
     document.body.appendChild(drawer);
     backdrop.addEventListener("click", closeWishDrawer);
     byId("wishClose").addEventListener("click", closeWishDrawer);
+    var wishShareBtn = byId("wishShareBtn");
+    var wishShareTimer = null;
+    if (wishShareBtn) {
+      wishShareBtn.addEventListener("click", function () {
+        var url = generateShareWishlistUrl(getWishlist());
+        if (!url) return;
+        var showCopied = function () {
+          wishShareBtn.textContent = "Link Copied to Clipboard!";
+          if (wishShareTimer) clearTimeout(wishShareTimer);
+          wishShareTimer = setTimeout(function () {
+            wishShareBtn.textContent = "Share Wishlist";
+            wishShareTimer = null;
+          }, 3000);
+        };
+        if (navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
+          navigator.clipboard
+            .writeText(url)
+            .then(showCopied)
+            .catch(function () {
+              prompt("Copy your wishlist share link:", url);
+            });
+        } else {
+          prompt("Copy your wishlist share link:", url);
+        }
+      });
+    }
     /* Close and release background inert before cart.js's document-level click
        handler opens #yl-cart-drawer, so the cart drawer is never left inert. */
     drawer.addEventListener("click", function (e) {
@@ -3614,11 +3888,12 @@
       (drawer && typeof drawer.querySelector === "function"
         ? drawer.querySelector(".wish-drawer-foot")
         : null) || document.querySelector(".wish-drawer-foot");
-    var ids = getWishlist();
+    var entries = getWishlist();
     var pMap = getProductMap();
-    var items = ids
-      .map(function (id) {
-        return pMap.get(id);
+    var items = entries
+      .map(function (entry) {
+        var product = pMap.get(entry.id);
+        return product ? { product: product, variantLabel: entry.variantLabel || "" } : null;
       })
       .filter(Boolean);
     if (!items.length) {
@@ -3639,7 +3914,15 @@
     }
     if (foot) foot.hidden = false;
     body.innerHTML = items
-      .map(function (p) {
+      .map(function (item) {
+        var p = item.product;
+        var v = item.variantLabel;
+        var variantHTML = v
+          ? '<p class="wish-item-variant muted">' +
+            attrEsc(p.variants && p.variants.name ? p.variants.name + ": " + v : v) +
+            "</p>"
+          : "";
+        var removeLabel = v ? p.name + " (" + v + ")" : p.name;
         return (
           '<div class="wish-item">' +
           pictureHTML(p, { single: true, width: 64, height: 64 }) +
@@ -3647,15 +3930,18 @@
           "<h4>" +
           attrEsc(p.name) +
           "</h4>" +
+          variantHTML +
           /* The price of the option Add to Cart adds, as on the card: this
              row said "From $14" beside a button that added the $20 jar. */
-          cardPriceHTML(p) +
+          cardPriceHTML(p, v) +
           '<div class="wish-item-actions">' +
-          addToCartHTML(p) +
+          addToCartHTML(p, "", v ? { variantLabel: v } : undefined) +
           '<button class="wish-remove" type="button" aria-label="Remove ' +
-          attrEsc(p.name) +
+          attrEsc(removeLabel) +
           ' from saved items" data-id="' +
           attrEsc(p.id) +
+          '" data-variant="' +
+          attrEsc(v) +
           '">Remove</button>' +
           "</div>" +
           "</div></div>"
@@ -3668,7 +3954,7 @@
     var removeBtn = e.target.closest(".wish-remove");
     if (btn) {
       e.preventDefault();
-      toggleWish(btn.getAttribute("data-id"));
+      toggleWish(btn.getAttribute("data-id"), getActiveVariantForWishBtn(btn));
     } else if (removeBtn) {
       var drawer = document.getElementById("wishDrawer");
       var drawerOpen = !!(drawer && drawer.classList.contains("open"));
@@ -3678,7 +3964,7 @@
         var beforeBtns = Array.prototype.slice.call(body.querySelectorAll(".wish-remove"));
         removeIdx = beforeBtns.indexOf(removeBtn);
       }
-      toggleWish(removeBtn.getAttribute("data-id"));
+      toggleWish(removeBtn.getAttribute("data-id"), removeBtn.getAttribute("data-variant") || "");
       if (drawerOpen && body) {
         var afterBtns = body.querySelectorAll(".wish-remove");
         if (afterBtns.length) {
@@ -3692,6 +3978,8 @@
     }
   });
   initWishNavButton();
+  syncWishButtons();
+  hydrateSharedWishlist();
 
   /* ---------- Shop-card photo gallery: on-demand hydration ----------
      A slide with a data-image attribute hasn't had its real <picture>
@@ -4524,6 +4812,8 @@
     var stillQualifies = volumeProduct ? !!getMatchingVolumeRule(volumeProduct, opt.value) : false;
     var volumeNote = card.querySelector(".volume-pricing-note");
     if (volumeNote) volumeNote.hidden = !stillQualifies;
+
+    if (cardId) syncWishButtons(cardId);
 
     /* Which size/scent people actually pick, before they add anything. Two
        properties, both drawn from the catalogue rather than from anything the
@@ -5647,7 +5937,7 @@
         ritual: "Ritual & Home",
         "gift-cards": "Gift Cards"
       }[p.category] || p.category;
-    var wished = isWished(p.id);
+    var wished = isWished(p.id, defaultOpt ? defaultOpt.label : "");
     /* Compare sits on the category line, in the card's body. It used to be
        emitted inside .card-media with no slot there at all, so it landed
        below the photo's overflow:hidden box: on every card, invisible and
@@ -15116,6 +15406,9 @@
       if (mainImgEl) mainImgEl.src = optImg;
     }
     syncPdpVariantActions(val, Boolean(soldOut));
+    var pdpWishBtn =
+      typeof doc.querySelector === "function" ? doc.querySelector(".pdp-wish-btn[data-id]") : null;
+    if (pdpWishBtn) syncWishButtons(pdpWishBtn.getAttribute("data-id"));
     if (updateUrl) syncPdpVariantUrl(val);
   }
 
@@ -16044,6 +16337,9 @@
       labelStartClock: labelStartClock,
       toggleWish: toggleWish,
       isWished: isWished,
+      generateShareWishlistUrl: generateShareWishlistUrl,
+      parseSharedWishlistParam: parseSharedWishlistParam,
+      hydrateSharedWishlist: hydrateSharedWishlist,
       currentTheme: currentTheme,
       renderWishDrawer: renderWishDrawer,
       trapDialogTabFocus: trapDialogTabFocus,

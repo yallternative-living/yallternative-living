@@ -531,11 +531,12 @@ const INTERACTIVE_INCOMPLETE_BASELINE = {
   "products/*.html [light] {cart drawer open @390}": 10,
   "products/miracle-balm.html [dark] {cart drawer open @390}": 10,
   "products/miracle-balm.html [light] {cart drawer open @390}": 10,
-  /* Measured on 390x844 with #wishDrawer open and one saved item: 4 nodes in
-     both themes (color-contrast, label-content-name-mismatch on the × close
-     glyph, and link-in-text-block; 0 violations). */
-  "shop.html [dark] {wishlist drawer open @390}": 4,
-  "shop.html [light] {wishlist drawer open @390}": 4,
+  /* Measured on 390x844 with #wishDrawer open and one saved item: 5 nodes in
+     both themes (color-contrast including the new .wish-share-btn / variant
+     label, label-content-name-mismatch on the × close glyph, and
+     link-in-text-block; 0 violations). */
+  "shop.html [dark] {wishlist drawer open @390}": 5,
+  "shop.html [light] {wishlist drawer open @390}": 5,
   /* Measured 2026-12-24: with #giftCardModal open on the Check Balance tab,
      axe reports 5 undecidable nodes in both dark and light themes (the
      modal's symbol-only × close button under label-content-name-mismatch,
