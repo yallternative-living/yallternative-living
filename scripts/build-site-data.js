@@ -9347,7 +9347,8 @@ function renderPdpPurchaseHtml(p, categoryLabel) {
       "            </div>\n" +
       '            <div class="field">\n' +
       '              <label for="giftSenderName">Your Name <span class="required-star" aria-hidden="true">*</span></label>\n' +
-      '              <input type="text" id="giftSenderName" name="sender_name" aria-label="Your Name" placeholder="Your Name" required autocomplete="name">\n' +
+      '              <input type="text" id="giftSenderName" name="sender_name" aria-label="Your Name" placeholder="Your Name" required autocomplete="name" aria-describedby="giftSenderNameError">\n' +
+      '              <p class="field-error pdp-gift-field-error" id="giftSenderNameError" role="alert" hidden></p>\n' +
       "            </div>\n" +
       "          </div>\n" +
       '          <div class="field">\n' +

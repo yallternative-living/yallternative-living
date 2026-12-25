@@ -2654,6 +2654,93 @@ assert(
   "sticky add button still carries the base price after switching back"
 );
 
+// Gift card PDP: sticky bar links to #giftCardConfigurator and observes it with threshold: 0
+const gcStickyBarEl = createMockElement("div");
+gcStickyBarEl.id = "pdpStickyBar";
+gcStickyBarEl.offsetHeight = 61;
+const gcStickyAnchorEl = createMockElement("a");
+gcStickyAnchorEl.setAttribute("href", "#giftCardConfigurator");
+gcStickyBarEl.querySelector = (sel) => {
+  if (sel === ".pdp-sticky-add-btn") return gcStickyAnchorEl;
+  return null;
+};
+const gcConfiguratorEl = createMockElement("div");
+gcConfiguratorEl.id = "giftCardConfigurator";
+gcConfiguratorEl.isConnected = true;
+const gcFallbackCtaEl = createMockElement("button");
+gcFallbackCtaEl.id = "addGiftCardBtn";
+gcFallbackCtaEl.isConnected = true;
+
+mockDocument.getElementById = (id) => {
+  if (id === "pdpStickyBar") return gcStickyBarEl;
+  if (id === "giftCardConfigurator") return gcConfiguratorEl;
+  return originalGetElementById(id);
+};
+mockDocument.querySelector = (sel) => {
+  if (sel === ".pdp-actions .pdp-cta-btn:not([hidden])" || sel === ".pdp-actions .pdp-cta-btn") {
+    return gcFallbackCtaEl;
+  }
+  if (sel === ".site-header") return testSiteHeaderEl;
+  return originalQuerySelector(sel);
+};
+
+observedEl = null;
+observerOptions = null;
+main.initPdpStickyBar();
+
+assert(
+  observedEl === gcConfiguratorEl,
+  "initPdpStickyBar observes #giftCardConfigurator when sticky anchor targets it"
+);
+eq(
+  observerOptions && observerOptions.threshold,
+  0,
+  "gift card sticky bar observer uses threshold 0 so partial above-the-fold visibility hides the bar"
+);
+
+mockWindow.innerWidth = 390;
+observerCb([
+  {
+    target: gcConfiguratorEl,
+    isIntersecting: true,
+    intersectionRatio: 0.25,
+    boundingClientRect: { top: 631 }
+  }
+]);
+assert(
+  !gcStickyBarEl.classList.contains("is-visible") &&
+    gcStickyBarEl.getAttribute("aria-hidden") === "true",
+  "gift card sticky bar stays hidden on mobile when #giftCardConfigurator intersects at scrollY=0"
+);
+
+observerCb([
+  {
+    target: gcConfiguratorEl,
+    isIntersecting: false,
+    intersectionRatio: 0,
+    boundingClientRect: { top: -400 }
+  }
+]);
+assert(
+  gcStickyBarEl.classList.contains("is-visible") &&
+    gcStickyBarEl.getAttribute("aria-hidden") === "false",
+  "gift card sticky bar becomes visible on mobile once #giftCardConfigurator leaves view"
+);
+
+mockWindow.innerWidth = 1024;
+observerCb([
+  {
+    target: gcConfiguratorEl,
+    isIntersecting: false,
+    intersectionRatio: 0,
+    boundingClientRect: { top: -400 }
+  }
+]);
+assert(
+  !gcStickyBarEl.classList.contains("is-visible"),
+  "gift card sticky bar stays hidden on desktop even when #giftCardConfigurator is off screen"
+);
+
 // Restore mockDocument
 mockDocument.getElementById = originalGetElementById;
 mockDocument.querySelector = originalQuerySelector;

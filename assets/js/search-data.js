@@ -1266,7 +1266,7 @@ window.YL_SEARCH_INDEX = {
       "estimatedBatchDate": null,
       "featured": true,
       "bestseller": false,
-      "blurb": "Can't decide what they'd love? Let them pick. Emailed straight to them and good on anything in the shop except other gift cards (can't be stacked with promo codes).",
+      "blurb": "Can't decide what they'd love? Let them pick. Emailed straight to them, stacks with promo codes, and works on anything in the shop except other gift cards.",
       "ingredients": [],
       "ingredientsLabel": "Ingredients",
       "scent": "",
