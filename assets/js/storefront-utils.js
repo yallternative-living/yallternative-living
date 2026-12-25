@@ -313,7 +313,7 @@
       var timer = null;
 
       function cleanup() {
-        if (timer !== null) {
+        if (timer !== null && typeof clearTimeout === "function") {
           clearTimeout(timer);
           timer = null;
         }
@@ -341,19 +341,21 @@
         reject(err);
       }
 
-      timer = setTimeout(function () {
-        if (controller) {
-          try {
-            controller.abort();
-          } catch {
-            // ignore abort errors from custom controllers
+      if (typeof setTimeout === "function") {
+        timer = setTimeout(function () {
+          if (controller) {
+            try {
+              controller.abort();
+            } catch {
+              // ignore abort errors from custom controllers
+            }
           }
-        }
-        var timeoutErr = new Error("Request timed out after " + ms + "ms");
-        timeoutErr.name = "AbortError";
-        timeoutErr.isTimeout = true;
-        finishReject(timeoutErr);
-      }, ms);
+          var timeoutErr = new Error("Request timed out after " + ms + "ms");
+          timeoutErr.name = "AbortError";
+          timeoutErr.isTimeout = true;
+          finishReject(timeoutErr);
+        }, ms);
+      }
 
       var req;
       try {
@@ -425,4 +427,12 @@
     root.YL_FETCH_JSON = fetchJsonApi;
   }
   if (typeof module !== "undefined" && module.exports) module.exports = api;
-})(typeof window !== "undefined" ? window : typeof globalThis !== "undefined" ? globalThis : this);
+})(
+  typeof window !== "undefined"
+    ? window
+    : typeof self !== "undefined"
+      ? self
+      : typeof globalThis !== "undefined"
+        ? globalThis
+        : this
+);
