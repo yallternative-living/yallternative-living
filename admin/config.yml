@@ -1225,6 +1225,16 @@ singletons:
         summary: "{{fields.question}}"
         hint: "Questions and answers on the FAQ page (the shop page shows the first five and links to the rest)."
         fields:
+          - name: category
+            label: Category
+            widget: select
+            required: false
+            options:
+              - "Shipping & Markets"
+              - "Returns & Orders"
+              - "Payments & Gift Cards"
+              - "Products & Ingredients"
+            hint: "Topic tag used for the FAQ page filter pills. Leave blank to group under General."
           - {
               name: question,
               label: Question,

@@ -3339,7 +3339,7 @@ assert(
   const faq = fs.readFileSync(path.join(__dirname, "../faq.html"), "utf8");
   const faqNav = /<!-- FAQ_INDEX:START -->([\s\S]*?)<!-- FAQ_INDEX:END -->/.exec(faq);
   const faqLinks = faqNav ? faqNav[1].match(/href="#faq-\d+"/g) || [] : [];
-  const faqBlocks = faq.match(/<div class="reveal" id="faq-\d+">/g) || [];
+  const faqBlocks = faq.match(/<div class="reveal" id="faq-\d+"[^>]*>/g) || [];
   assert(faqBlocks.length > 0, "faq.html has questions to index");
   eq(faqLinks.length, faqBlocks.length, "faq.html's index lists every question once");
   eq(
@@ -3350,6 +3350,35 @@ assert(
       return /id="([^"]+)"/.exec(b)[1];
     }),
     "faq.html's index is in the same order, with the same faq-N ids, as the questions"
+  );
+  assert(
+    faqBlocks.every(function (b) {
+      return /data-faq-category="[^"]+"/.test(b);
+    }),
+    "every faq.html question block carries a non-empty data-faq-category attribute"
+  );
+  const faqFiltersBlock = /<!-- FAQ_FILTERS:START -->([\s\S]*?)<!-- FAQ_FILTERS:END -->/.exec(faq);
+  assert(!!faqFiltersBlock, "faq.html has FAQ_FILTERS:START/END toolbar block");
+  assert(
+    faqFiltersBlock &&
+      /id="faqFilters"[^>]*\bhidden\b/.test(faqFiltersBlock[1]) &&
+      /id="faqSearchInput"/.test(faqFiltersBlock[1]) &&
+      /data-faq-filter="all"[^>]*aria-pressed="true"/.test(faqFiltersBlock[1]) &&
+      /id="faqFilterCount"[^>]*aria-live="polite"/.test(faqFiltersBlock[1]) &&
+      /id="faqEmptyState"[^>]*\bhidden\b/.test(faqFiltersBlock[1]) &&
+      /id="faqResetBtn"/.test(faqFiltersBlock[1]),
+    "faq.html FAQ_FILTERS toolbar ships hidden for no-JS progressive enhancement with search, pills, live count, and empty-state reset"
+  );
+  const compiledCatalog = JSON.parse(
+    fs.readFileSync(path.join(__dirname, "../assets/data/products.json"), "utf8")
+  );
+  assert(
+    Array.isArray(compiledCatalog.faq) &&
+      compiledCatalog.faq.length === faqBlocks.length &&
+      compiledCatalog.faq.every(function (f) {
+        return typeof f.category === "string" && f.category.trim().length > 0;
+      }),
+    "compiled products.json FAQ entries include non-empty category tags"
   );
 
   const social = {
