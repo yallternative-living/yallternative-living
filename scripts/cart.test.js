@@ -3651,6 +3651,134 @@ assert(
       );
     }
 
+    /* ==========================================================
+       Spanish localization of checkout refusals, gift-card errors,
+       unavailable removal notices, and Mix & Match nudges.
+       ========================================================== */
+    {
+      const esLocale = JSON.parse(
+        fs.readFileSync(path.join(__dirname, "../assets/data/locales/es.json"), "utf8")
+      );
+      mockWindow.YL_T = (key, vars) => {
+        const tpl = esLocale.phrases && esLocale.phrases[key];
+        if (!tpl) return key;
+        return tpl.replace(/\{(\w+)\}/g, (_, k) =>
+          vars && Object.prototype.hasOwnProperty.call(vars, k) ? String(vars[k]) : "{" + k + "}"
+        );
+      };
+
+      // 1. Mix & Match nudge uses Spanish category noun ("ungüento") and "envío gratis"
+      storage.clear();
+      mockWindow.YL_PRODUCTS = {
+        products: [
+          {
+            id: "frankincense-salve",
+            name: "Frankincense Magnesium Salve",
+            category: "salves",
+            price: 19,
+            available: true
+          }
+        ],
+        shop: {
+          volumePricing: [{ category: "salves", minQuantity: 2, unitPrice: 15 }]
+        }
+      };
+      storage.set(
+        "yl-cart-v1",
+        JSON.stringify({
+          version: 1,
+          items: [
+            {
+              id: "frankincense-salve",
+              name: "Frankincense Magnesium Salve",
+              price: 19,
+              qty: 1
+            }
+          ]
+        })
+      );
+      YLCart.init({ force: true });
+      YLCart.open();
+      const drawerElEs = mockDocument.body.children.find((child) => child.id === "yl-cart-drawer");
+      const drawerTextEs =
+        (drawerElEs.querySelector("#yl-cart-body")
+          ? drawerElEs.querySelector("#yl-cart-body").innerHTML
+          : "") + drawerFootHTML();
+      assert(
+        drawerTextEs.includes("ungüento"),
+        "Spanish Mix & Match nudge translates 'salve' to 'ungüento'"
+      );
+      assert(
+        !drawerTextEs.includes("1 more salve"),
+        "Spanish Mix & Match nudge does not leak English 'salve'"
+      );
+
+      // 2. Checkout refusal with known errorCode + errorParams renders Spanish
+      global.fetch = () =>
+        Promise.resolve({
+          ok: false,
+          status: 400,
+          json: async () => ({
+            error: "Sold out: Frankincense Magnesium Salve",
+            errorCode: "item_sold_out",
+            errorParams: { item: "Frankincense Magnesium Salve" }
+          })
+        });
+      checkoutButton()._listeners = {};
+      YLCart.open();
+      checkoutButton()._fire("click");
+      await new Promise((r) => setTimeout(r, 0));
+      eq(
+        errorText(),
+        "Agotado: Frankincense Magnesium Salve",
+        "Spanish checkout refusal translates item_sold_out with errorParams.item"
+      );
+
+      // 3. Checkout refusal with unknown errorCode falls back cleanly to raw error text
+      global.fetch = () =>
+        Promise.resolve({
+          ok: false,
+          status: 400,
+          json: async () => ({
+            error: "Custom unmapped worker message",
+            errorCode: "future_unknown_code"
+          })
+        });
+      checkoutButton()._listeners = {};
+      YLCart.open();
+      checkoutButton()._fire("click");
+      await new Promise((r) => setTimeout(r, 0));
+      eq(
+        errorText(),
+        "Custom unmapped worker message",
+        "Unknown errorCode falls back cleanly to raw server error text"
+      );
+
+      // 4. Gift-card balance check refusal with errorCode renders Spanish
+      global.fetch = () =>
+        Promise.resolve({
+          ok: false,
+          status: 404,
+          json: async () => ({
+            error: "We could not find a gift card with that code.",
+            errorCode: "gift_card_not_found"
+          })
+        });
+      let gcErrMsg = null;
+      try {
+        await require("../assets/js/cart.js").checkGiftCardBalance("YALL-0000-0000-0000");
+      } catch (e) {
+        gcErrMsg = e && e.message;
+      }
+      eq(
+        gcErrMsg,
+        esLocale.phrases["cart.err_gift_card_not_found"],
+        "Spanish gift card check localizes gift_card_not_found via errorCode"
+      );
+
+      delete mockWindow.YL_T;
+    }
+
     // Clean up
     mockWindow.YL_PRODUCTS = null;
     storage.clear();

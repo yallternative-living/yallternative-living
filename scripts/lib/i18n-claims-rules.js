@@ -601,6 +601,24 @@ const CLAIM_EXEMPT = {
     reason:
       "the medical-query router disclaimer denies these claims -- the English reads 'nothing here " +
       "is meant to diagnose, treat, cure or prevent anything', so the word has to appear"
+  },
+  "auto.letsGetThisStraight.824101": {
+    es: ["curar"],
+    reason:
+      "terms.html health disclaimer denies medical claims ('not intended to diagnose, treat, " +
+      "cure, or prevent any condition'), same as pdp.notMedicine"
+  },
+  "auto.anInfection.1355b9": {
+    es: ["infección"],
+    reason: "safety.html MoCRA statutory serious adverse event checkbox ('An infection')"
+  },
+  "auto.weShareReactionReports.5ae455": {
+    es: ["infección"],
+    reason: "privacy.html MoCRA statutory serious adverse event definition ('an infection')"
+  },
+  "auto.troubleBreathingSwellingOf.6f4f12": {
+    es: ["dolor"],
+    reason: "safety.html emergency 911 warning for chest pain ('chest pain')"
   }
 };
 

@@ -97,12 +97,12 @@ export function preflight(origin, env) {
 }
 
 /** Parse a JSON body, turning a malformed one into a shopper-safe 400. */
-export async function readJson(request, message = "Invalid request payload.") {
+export async function readJson(request, message = "Invalid request payload.", details) {
   try {
     const body = await request.json();
     return body && typeof body === "object" ? body : {};
   } catch (e) {
-    throw new ClientError(message, 400, undefined, { cause: e });
+    throw new ClientError(message, 400, details, { cause: e });
   }
 }
 

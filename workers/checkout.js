@@ -783,7 +783,10 @@ function resolveBundleVariantChoices(catalog, bundle, rawChoices, lineId) {
   const memberIds = new Set(members.map((m) => m.productId));
   for (const key of Object.keys(choices)) {
     if (!memberIds.has(key)) {
-      throw new ClientError(`"${key}" is not part of the ${setName}.`);
+      throw new ClientError(`"${key}" is not part of the ${setName}.`, 400, {
+        errorCode: "bundle_invalid_choice",
+        errorParams: { key: String(key), set: String(setName) }
+      });
     }
   }
 
@@ -793,25 +796,51 @@ function resolveBundleVariantChoices(catalog, bundle, rawChoices, lineId) {
     const requested = choices[m.productId];
     if (requested === undefined || requested === null || requested === "") {
       throw new ClientError(
-        `Please choose a ${variantName.toLowerCase()} for the ${m.product.name} in the ${setName}.`
+        `Please choose a ${variantName.toLowerCase()} for the ${m.product.name} in the ${setName}.`,
+        400,
+        {
+          errorCode: "bundle_missing_choice",
+          errorParams: {
+            variant: variantName.toLowerCase(),
+            product: String(m.product.name),
+            set: String(setName)
+          }
+        }
       );
     }
     const opt = findVariantOption(m.product, requested);
     if (!opt) {
       throw new ClientError(
-        `That ${variantName.toLowerCase()} isn't available for the ${m.product.name} in the ${setName}.`
+        `That ${variantName.toLowerCase()} isn't available for the ${m.product.name} in the ${setName}.`,
+        400,
+        {
+          errorCode: "bundle_unavailable_choice",
+          errorParams: {
+            variant: variantName.toLowerCase(),
+            product: String(m.product.name),
+            set: String(setName)
+          }
+        }
       );
     }
     if (opt.soldOut) {
       throw new ClientError(
         `${m.product.name} (${opt.label}) is sold out, so the ${setName} can't be made up that way.`,
         400,
-        unavailableDetails({
-          id: lineId || bundle.id,
-          variant: opt.label,
-          reason: "sold_out",
-          member: m.productId
-        })
+        {
+          ...unavailableDetails({
+            id: lineId || bundle.id,
+            variant: opt.label,
+            reason: "sold_out",
+            member: m.productId
+          }),
+          errorCode: "bundle_member_sold_out",
+          errorParams: {
+            product: String(m.product.name),
+            variant: String(opt.label),
+            set: String(setName)
+          }
+        }
       );
     }
     resolved.push({
@@ -872,7 +901,12 @@ function resolveBoxVariantChoices(catalog, productIds, rawChoices) {
     rawChoices && typeof rawChoices === "object" && !Array.isArray(rawChoices) ? rawChoices : {};
   const memberIds = new Set(members.map((m) => m.productId));
   for (const key of Object.keys(choices)) {
-    if (!memberIds.has(key)) throw new ClientError(`"${key}" is not a choice this box needs.`);
+    if (!memberIds.has(key)) {
+      throw new ClientError(`"${key}" is not a choice this box needs.`, 400, {
+        errorCode: "box_invalid_choice",
+        errorParams: { key: String(key) }
+      });
+    }
   }
   const resolved = [];
   for (const m of members) {
@@ -887,12 +921,22 @@ function resolveBoxVariantChoices(catalog, productIds, rawChoices) {
             : `Sold out: ${m.product.name}`,
           400,
           m.open.length
-            ? undefined
-            : unavailableDetails({
-                id: CUSTOM_BOX_ID,
-                reason: "member_unavailable",
-                member: m.productId
-              })
+            ? {
+                errorCode: "box_missing_choice",
+                errorParams: {
+                  variant: variantName.toLowerCase(),
+                  product: String(m.product.name)
+                }
+              }
+            : {
+                ...unavailableDetails({
+                  id: CUSTOM_BOX_ID,
+                  reason: "member_unavailable",
+                  member: m.productId
+                }),
+                errorCode: "item_sold_out",
+                errorParams: { item: String(m.product.name) }
+              }
         );
       }
       opt = m.open[0];
@@ -900,19 +944,34 @@ function resolveBoxVariantChoices(catalog, productIds, rawChoices) {
       opt = findVariantOption(m.product, requested);
       if (!opt || !m.boxable.includes(opt)) {
         throw new ClientError(
-          `That ${variantName.toLowerCase()} of the ${m.product.name} can't go in a box.`
+          `That ${variantName.toLowerCase()} of the ${m.product.name} can't go in a box.`,
+          400,
+          {
+            errorCode: "box_unavailable_choice",
+            errorParams: {
+              variant: variantName.toLowerCase(),
+              product: String(m.product.name)
+            }
+          }
         );
       }
       if (opt.soldOut) {
         throw new ClientError(
           `${m.product.name} (${opt.label}) is sold out, so the box can't be made up that way.`,
           400,
-          unavailableDetails({
-            id: CUSTOM_BOX_ID,
-            variant: opt.label,
-            reason: "member_unavailable",
-            member: m.productId
-          })
+          {
+            ...unavailableDetails({
+              id: CUSTOM_BOX_ID,
+              variant: opt.label,
+              reason: "member_unavailable",
+              member: m.productId
+            }),
+            errorCode: "box_member_sold_out",
+            errorParams: {
+              product: String(m.product.name),
+              variant: String(opt.label)
+            }
+          }
         );
       }
     }
@@ -1037,7 +1096,11 @@ function assertBundleMembersAvailable(catalog, bundle, lineId, availability) {
     throw new ClientError(
       `${reason}: ${memberName}, so the ${setName} can't be made up right now.`,
       400,
-      unavailableDetails({ id: lineId || bundle.id, reason: "member_unavailable", member: id })
+      {
+        ...unavailableDetails({ id: lineId || bundle.id, reason: "member_unavailable", member: id }),
+        errorCode: "bundle_member_unavailable",
+        errorParams: { product: String(memberName), set: String(setName) }
+      }
     );
   }
 }
@@ -1383,7 +1446,9 @@ function validateGiftRecipientEmail(raw) {
     clean.length > MAX_EMAIL_LEN ||
     !/^[^\s@,;<>]+@[^\s@,;<>.]+(?:\.[^\s@,;<>.]+)+$/.test(clean)
   ) {
-    throw new ClientError("Please enter a valid email address for your gift card recipient.");
+    throw new ClientError("Please enter a valid email address for your gift card recipient.", 400, {
+      errorCode: "gift_card_invalid_email"
+    });
   }
   return clean;
 }
@@ -1428,15 +1493,22 @@ const CUSTOM_BOX_ID = "custom-box";
 
 function resolveCustomBoxCents(catalog, productIds) {
   const cfg = (catalog.shop && catalog.shop.customBox) || null;
-  if (!cfg) throw new ClientError("Custom boxes are not enabled.");
+  if (!cfg) {
+    throw new ClientError("Custom boxes are not enabled.", 400, {
+      errorCode: "custom_box_disabled"
+    });
+  }
   if (!Array.isArray(productIds) || !productIds.length) {
-    throw new ClientError("Custom box is empty.");
+    throw new ClientError("Custom box is empty.", 400, { errorCode: "custom_box_empty" });
   }
 
   const minItems = Number.isFinite(cfg.minItems) ? cfg.minItems : 1;
   const maxItems = Number.isFinite(cfg.maxItems) ? cfg.maxItems : 12;
   if (productIds.length < minItems || productIds.length > maxItems) {
-    throw new ClientError(`A custom box must contain between ${minItems} and ${maxItems} items.`);
+    throw new ClientError(`A custom box must contain between ${minItems} and ${maxItems} items.`, 400, {
+      errorCode: "custom_box_count",
+      errorParams: { min: String(minItems), max: String(maxItems) }
+    });
   }
 
   const eligible = Array.isArray(cfg.eligibleCategories) ? cfg.eligibleCategories : null;
@@ -1446,25 +1518,31 @@ function resolveCustomBoxCents(catalog, productIds) {
   for (const rawId of productIds) {
     const p = productMap.get(String(rawId));
     if (!p || typeof p.price !== "number") {
-      throw new ClientError(`Product not found in box: ${rawId}`);
+      throw new ClientError(`Product not found in box: ${rawId}`, 400, {
+        errorCode: "custom_box_product_not_found",
+        errorParams: { item: String(rawId) }
+      });
     }
     // Coming soon, `inStock === false` or a tracked stock of 0: the same
     // three fields the shop hides a product behind, so a stale builder or an
     // edited payload cannot put an unsellable product in a box.
     const unavailable = unavailableReasonOf(p);
     if (unavailable) {
-      throw new ClientError(
-        `${unavailable}: ${p.name || rawId}`,
-        400,
-        unavailableDetails({
+      throw new ClientError(`${unavailable}: ${p.name || rawId}`, 400, {
+        ...unavailableDetails({
           id: CUSTOM_BOX_ID,
           reason: "member_unavailable",
           member: String(rawId)
-        })
-      );
+        }),
+        errorCode: unavailable === "Not available yet" ? "item_coming_soon" : "item_sold_out",
+        errorParams: { item: String(p.name || rawId) }
+      });
     }
     if (eligible && eligible.indexOf(p.category) === -1) {
-      throw new ClientError(`Not eligible for a custom box: ${rawId}`);
+      throw new ClientError(`Not eligible for a custom box: ${rawId}`, 400, {
+        errorCode: "custom_box_not_eligible",
+        errorParams: { item: String(rawId) }
+      });
     }
     fullPrice += p.price;
   }
@@ -1551,7 +1629,7 @@ function buildLineItems(catalog, items, allocation, env, metadata, availability)
 
   const lineItems = items.map((item, lineIndex) => {
     if (!item || typeof item.id !== "string" || !item.id.trim()) {
-      throw new ClientError("Invalid cart item.");
+      throw new ClientError("Invalid cart item.", 400, { errorCode: "invalid_cart_item" });
     }
     const allocated = allocation[lineIndex];
     // Custom boxes have no catalog entry of their own -- priced and
@@ -1567,15 +1645,15 @@ function buildLineItems(catalog, items, allocation, env, metadata, availability)
       const boxQty = allocated.qty;
       if (boxQty <= 0) {
         const ran = boxProductMap.get(String(allocated.exhausted)) || {};
-        throw new ClientError(
-          `Sold out: ${ran.name || allocated.exhausted}`,
-          400,
-          unavailableDetails({
+        throw new ClientError(`Sold out: ${ran.name || allocated.exhausted}`, 400, {
+          ...unavailableDetails({
             id: CUSTOM_BOX_ID,
             reason: "member_unavailable",
             member: String(allocated.exhausted)
-          })
-        );
+          }),
+          errorCode: "item_sold_out",
+          errorParams: { item: String(ran.name || allocated.exhausted) }
+        });
       }
       const contents = ids.map((id) => (boxProductMap.get(String(id)) || {}).name || id).join(", ");
       for (const id of ids) {
@@ -1624,7 +1702,12 @@ function buildLineItems(catalog, items, allocation, env, metadata, availability)
     }
 
     const entry = findEntry(catalog, String(item.id));
-    if (!entry) throw new ClientError(`Product not found: ${item.id}`);
+    if (!entry) {
+      throw new ClientError(`Product not found: ${item.id}`, 400, {
+        errorCode: "product_not_found",
+        errorParams: { item: String(item.id) }
+      });
+    }
 
     // Availability, from the same catalog fields the shop pages render
     // from. A "Coming Soon" card has no working buy button and a sold-out
@@ -1632,18 +1715,18 @@ function buildLineItems(catalog, items, allocation, env, metadata, availability)
     // from a stale cart or an edited payload -- and taking the money for
     // something that cannot ship is worse than losing the sale.
     if (entry.comingSoon) {
-      throw new ClientError(
-        `Not available yet: ${entry.name || item.id}`,
-        400,
-        unavailableDetails({ id: String(item.id), reason: "coming_soon" })
-      );
+      throw new ClientError(`Not available yet: ${entry.name || item.id}`, 400, {
+        ...unavailableDetails({ id: String(item.id), reason: "coming_soon" }),
+        errorCode: "item_coming_soon",
+        errorParams: { item: String(entry.name || item.id) }
+      });
     }
     if (entry.inStock === false) {
-      throw new ClientError(
-        `Sold out: ${entry.name || item.id}`,
-        400,
-        unavailableDetails({ id: String(item.id), reason: "sold_out" })
-      );
+      throw new ClientError(`Sold out: ${entry.name || item.id}`, 400, {
+        ...unavailableDetails({ id: String(item.id), reason: "sold_out" }),
+        errorCode: "item_sold_out",
+        errorParams: { item: String(entry.name || item.id) }
+      });
     }
 
     const isGiftCard = entry.id === GIFT_CARD_ID;
@@ -1663,15 +1746,15 @@ function buildLineItems(catalog, items, allocation, env, metadata, availability)
     if (!isGiftCard && !isBundle) {
       const chosen = findVariantOption(entry, item.variant);
       if (chosen && chosen.soldOut) {
-        throw new ClientError(
-          `Product not purchasable: ${item.id}`,
-          400,
-          unavailableDetails({
+        throw new ClientError(`Product not purchasable: ${item.id}`, 400, {
+          ...unavailableDetails({
             id: String(item.id),
             variant: chosen.label,
             reason: "sold_out"
-          })
-        );
+          }),
+          errorCode: "product_not_purchasable",
+          errorParams: { item: String(item.id) }
+        });
       }
     }
     // Throws a ClientError (-> 400 with the message) when a gift set
@@ -1683,7 +1766,10 @@ function buildLineItems(catalog, items, allocation, env, metadata, availability)
       ? resolveGiftCardAmountCents(item.variant)
       : resolveUnitAmountCents(catalog, entry, item.variant, isBundle, ruleCounts, bundleChoices);
     if (unitAmount === null || unitAmount < 0) {
-      throw new ClientError(`Product not purchasable: ${item.id}`);
+      throw new ClientError(`Product not purchasable: ${item.id}`, 400, {
+        errorCode: "product_not_purchasable",
+        errorParams: { item: String(item.id) }
+      });
     }
 
     // `stock` is the on-hand count the CMS tracks (null/absent = not
@@ -1697,16 +1783,16 @@ function buildLineItems(catalog, items, allocation, env, metadata, availability)
     // that size so the drawer drops exactly that line.
     const staticUnit = isGiftCard ? null : unitFor(entry, item.variant);
     if (staticUnit && staticUnit.stock <= 0) {
-      throw new ClientError(
-        `Sold out: ${staticUnit.name || item.id}`,
-        400,
-        unavailableDetails(
+      throw new ClientError(`Sold out: ${staticUnit.name || item.id}`, 400, {
+        ...unavailableDetails(
           Object.assign(
             { id: String(item.id), reason: "sold_out" },
             staticUnit.label ? { variant: staticUnit.label } : {}
           )
-        )
-      );
+        ),
+        errorCode: "item_sold_out",
+        errorParams: { item: String(staticUnit.name || item.id) }
+      });
     }
     // What is left of a tracked count after the lines before this one:
     // a second line of the same product (another size, say) that finds
@@ -1715,16 +1801,16 @@ function buildLineItems(catalog, items, allocation, env, metadata, availability)
     const qty = allocated.qty;
     if (qty <= 0) {
       const chosenOpt = !isGiftCard && !isBundle ? findVariantOption(entry, item.variant) : null;
-      throw new ClientError(
-        `Sold out: ${entry.name || item.id}`,
-        400,
-        unavailableDetails(
+      throw new ClientError(`Sold out: ${entry.name || item.id}`, 400, {
+        ...unavailableDetails(
           Object.assign(
             { id: String(item.id), reason: "sold_out" },
             chosenOpt ? { variant: chosenOpt.label } : {}
           )
-        )
-      );
+        ),
+        errorCode: "item_sold_out",
+        errorParams: { item: String(entry.name || item.id) }
+      });
     }
 
     // The variant in the line name comes from the catalog option that was
@@ -1895,9 +1981,11 @@ function isPromoRefusal(stripeError) {
  */
 export function priceCart(catalog, items, availability) {
   if (!Array.isArray(items) || items.length === 0) {
-    throw new ClientError("Cart is empty or invalid.");
+    throw new ClientError("Cart is empty or invalid.", 400, { errorCode: "cart_empty" });
   }
-  if (items.length > MAX_LINE_ITEMS) throw new ClientError("Too many line items.");
+  if (items.length > MAX_LINE_ITEMS) {
+    throw new ClientError("Too many line items.", 400, { errorCode: "cart_too_many_items" });
+  }
   const allocation = allocateStock(
     items,
     catalog,
@@ -2097,7 +2185,10 @@ async function handleCheckout(request, env, ctx, origin) {
     }
     if (!limit.success) {
       return json(
-        { error: "Too many checkout attempts. Please wait a minute and try again." },
+        {
+          error: "Too many checkout attempts. Please wait a minute and try again.",
+          errorCode: "checkout_rate_limited"
+        },
         429,
         origin,
         env
@@ -2109,10 +2200,20 @@ async function handleCheckout(request, env, ctx, origin) {
       const body = await request.json();
       const items = body && body.items;
       if (!Array.isArray(items) || items.length === 0) {
-        return json({ error: "Cart is empty or invalid." }, 400, origin, env);
+        return json(
+          { error: "Cart is empty or invalid.", errorCode: "cart_empty" },
+          400,
+          origin,
+          env
+        );
       }
       if (items.length > MAX_LINE_ITEMS) {
-        return json({ error: "Too many line items." }, 400, origin, env);
+        return json(
+          { error: "Too many line items.", errorCode: "cart_too_many_items" },
+          400,
+          origin,
+          env
+        );
       }
 
       // Optional Stripe Checkout UI mode: default "hosted" (redirect URL) or
@@ -2123,11 +2224,15 @@ async function handleCheckout(request, env, ctx, origin) {
       let uiMode = "hosted";
       if (rawUiMode !== undefined && rawUiMode !== null && rawUiMode !== "") {
         if (typeof rawUiMode !== "string") {
-          throw new ClientError("Invalid checkout UI mode.");
+          throw new ClientError("Invalid checkout UI mode.", 400, {
+            errorCode: "checkout_invalid_mode"
+          });
         }
         const normalizedUiMode = rawUiMode.trim().toLowerCase();
         if (normalizedUiMode !== "hosted" && normalizedUiMode !== "embedded") {
-          throw new ClientError("Unsupported checkout UI mode.");
+          throw new ClientError("Unsupported checkout UI mode.", 400, {
+            errorCode: "checkout_invalid_mode"
+          });
         }
         uiMode = normalizedUiMode;
       }
@@ -2206,7 +2311,7 @@ async function handleCheckout(request, env, ctx, origin) {
       // answer; a workshop ticket does not -- refused before any session
       // exists, with nothing for the drawer to drop (routes/inventory.js).
       if (uncountedTickets(allocation, availability).length) {
-        throw new ClientError(TICKETS_UNCOUNTED_MESSAGE, 503);
+        throw new ClientError(TICKETS_UNCOUNTED_MESSAGE, 503, { errorCode: "tickets_uncounted" });
       }
 
       const { lineItems, retentionProductIds, retentionCategories, recoveryCart } = buildLineItems(
@@ -2546,13 +2651,16 @@ async function handleCheckout(request, env, ctx, origin) {
         if (cartHasGiftCardProduct) {
           throw new ClientError(
             "Gift cards cannot be used to buy another gift card. Remove the gift card code or check out separately.",
-            400
+            400,
+            { errorCode: "gift_card_purchase_conflict" }
           );
         }
         if (!env.GIFT_CARD_LEDGER) {
           console.error("checkout: GIFT_CARD_LEDGER binding is missing; refusing to apply a card");
           throw new ClientError(
-            "Gift cards are temporarily unavailable. Please try again shortly."
+            "Gift cards are temporarily unavailable. Please try again shortly.",
+            400,
+            { errorCode: "gift_card_unavailable" }
           );
         }
 
@@ -2561,7 +2669,9 @@ async function handleCheckout(request, env, ctx, origin) {
         const seenCodes = new Set();
         for (const rawCode of rawGiftCardListPrecheck) {
           if (!isGiftCardCode(rawCode)) {
-            throw new ClientError("That gift card code doesn't look right. Please check it.");
+            throw new ClientError("That gift card code doesn't look right. Please check it.", 400, {
+              errorCode: "gift_card_invalid_format"
+            });
           }
           const normalized = normalizeCode(rawCode);
           if (!seenCodes.has(normalized)) {
@@ -2577,7 +2687,9 @@ async function handleCheckout(request, env, ctx, origin) {
         }
         if (Object.keys(metadata).length + 8 > MAX_METADATA_KEYS) {
           throw new ClientError(
-            "Please split orders of more than 12 gift cards into separate checkouts."
+            "Please split orders of more than 12 gift cards into separate checkouts.",
+            400,
+            { errorCode: "too_many_gift_cards" }
           );
         }
 
@@ -2613,7 +2725,9 @@ async function handleCheckout(request, env, ctx, origin) {
             throw new ClientError(
               uniqueCodes.length === 1
                 ? "That gift card has no balance left."
-                : `Gift card ${ledger.code} has no balance left.`
+                : `Gift card ${ledger.code} has no balance left.`,
+              400,
+              uniqueCodes.length === 1 ? { errorCode: "gift_card_empty" } : undefined
             );
           }
           evaluatedCards.push({ code: ledger.code, availableCents });
@@ -2758,8 +2872,8 @@ async function handleCheckout(request, env, ctx, origin) {
         !cartHasGiftCardLine &&
         !cartHasTicketLine &&
         !isPickup &&
-        !(rawGiftCardPrecheck && typeof rawGiftCardPrecheck === "string") &&
-        !appliedGiftCardCode &&
+        rawGiftCardListPrecheck.length === 0 &&
+        activeGiftCardRedemptions.length === 0 &&
         !appliedGiftCardCouponId;
       if (
         allowStorefrontRecovery &&
@@ -2778,7 +2892,9 @@ async function handleCheckout(request, env, ctx, origin) {
       // reads. 45 leaves headroom for the session-level keys added above.
       if (Object.keys(metadata).length > MAX_METADATA_KEYS) {
         throw new ClientError(
-          "Please split orders of more than 12 gift cards into separate checkouts."
+          "Please split orders of more than 12 gift cards into separate checkouts.",
+          400,
+          { errorCode: "too_many_gift_cards" }
         );
       }
       Object.keys(metadata).forEach((key) => {
@@ -2895,8 +3011,16 @@ async function handleCheckout(request, env, ctx, origin) {
           await unwindRefusedSession(env, session.id, appliedGiftCardCouponId);
           // A ticket the ledger could not hold: not sold out, just not
           // countable this minute -- the line stays in the drawer.
-          if (held.uncounted) throw new ClientError(TICKETS_UNCOUNTED_MESSAGE, 503);
-          throw new ClientError(`Sold out: ${held.name}`, 400, unavailableDetails(held.refusal));
+          if (held.uncounted) {
+            throw new ClientError(TICKETS_UNCOUNTED_MESSAGE, 503, {
+              errorCode: "tickets_uncounted"
+            });
+          }
+          throw new ClientError(`Sold out: ${held.name}`, 400, {
+            ...unavailableDetails(held.refusal),
+            errorCode: "item_sold_out",
+            errorParams: { item: String(held.name) }
+          });
         }
       }
 
@@ -3035,7 +3159,10 @@ async function handleCheckout(request, env, ctx, origin) {
             orderedToReserve.length === 1
               ? "That gift card balance changed; please re-apply it."
               : `Gift card ${appliedGiftCardCode} balance changed; please check and re-apply it.`;
-          throw new ClientError(conflictMsg, 409, { giftCardCode: appliedGiftCardCode });
+          throw new ClientError(conflictMsg, 409, {
+            errorCode: "gift_card_conflict",
+            giftCardCode: appliedGiftCardCode
+          });
         }
       }
 
@@ -3081,7 +3208,12 @@ async function handleCheckout(request, env, ctx, origin) {
         return json(clientErrorBody(err), err.status || 400, origin, env);
       }
       console.error("Checkout failed:", err && err.stack ? err.stack : err);
-      return json({ error: "Checkout failed. Please try again." }, 400, origin, env);
+      return json(
+        { error: "Checkout failed. Please try again.", errorCode: "checkout_failed" },
+        400,
+        origin,
+        env
+      );
     }
   }
 }

@@ -976,7 +976,8 @@ const IDENTICAL_BY_DESIGN = {
   },
   "auto.applePay.3a7a99": { es: "Apple Pay is a product name" },
   "auto.googlePay.18fa48": { es: "Google Pay is a product name" },
-  "auto.link.d05170": { es: "Link is Stripe's product name for its saved-payment wallet" }
+  "auto.link.d05170": { es: "Link is Stripe's product name for its saved-payment wallet" },
+  "auto.no.816c52": { es: "No is the ordinary Spanish word" }
 };
 
 /* Every named entity the built pages actually use, plus the structural four.

@@ -61,12 +61,10 @@ function createStaticServer(port) {
   return listenLoopback(createSiteServer(ROOT), port, { fallbackToEphemeral: true });
 }
 
-/* The four pages whose BODY copy stays in English. MoCRA adverse-event
-   wording, the EU cosmetic-claims position and the terms of sale are legal
-   instruments; a dictionary-shaped approximation of them is a liability, not
-   a feature. Only their chrome (header, nav, footer, announcement bar) is in
-   scope, and each carries a line saying the English text governs. */
-const LEGAL_PAGES = ["terms.html", "privacy.html", "policies.html", "safety.html"];
+/* All four trust/policy pages (terms, privacy, policies, safety) are now
+   translated in full; privacy.html and terms.html still carry the visible
+   legal.englishGoverns notice (checked in scripts/qa-check.js). */
+const LEGAL_PAGES = [];
 
 /* Subtrees that are out of scope for the dictionary. The language selector is
    skipped by translator.js itself.
