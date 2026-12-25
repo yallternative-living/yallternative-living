@@ -1058,9 +1058,16 @@
   cursor: pointer;
   transition: border-color 0.2s ease;
 }
-.yl-cart-pickup-select:focus {
-  outline: none;
+.yl-cart-pickup-select:focus-visible {
+  outline: 2px solid transparent;
+  outline-offset: 2px;
   border-color: var(--whiskey);
+  border-radius: 6px;
+  box-shadow: var(
+    --focus-ring-shadow,
+    0 0 0 2px var(--ink),
+    0 0 0 4px var(--focus-ring, var(--whiskey))
+  );
 }
 /* When and where, for the market chosen above. The option itself is only
    "Market, Dec 13": a full label was cut off mid-date on a phone. */
@@ -1332,14 +1339,18 @@
   resize: vertical;
   min-height: 62px;
   line-height: 1.4;
-  transition:
-    border-color 0.2s ease,
-    box-shadow 0.2s ease;
+  transition: border-color 0.2s ease;
 }
-.yl-cart-giftmessage-input:focus {
-  outline: none;
+.yl-cart-giftmessage-input:focus-visible {
+  outline: 2px solid transparent;
+  outline-offset: 2px;
   border-color: var(--whiskey);
-  box-shadow: 0 0 0 2px oklch(from var(--whiskey) l c h / 0.25);
+  border-radius: 6px;
+  box-shadow: var(
+    --focus-ring-shadow,
+    0 0 0 2px var(--ink),
+    0 0 0 4px var(--focus-ring, var(--whiskey))
+  );
 }
 .yl-cart-giftmessage-input::placeholder {
   color: var(--paper-dim);
@@ -1397,9 +1408,16 @@
   border: 1px solid var(--hide);
   border-radius: 6px;
 }
-.yl-cart-giftcard-input:focus {
-  outline: none;
+.yl-cart-giftcard-input:focus-visible {
+  outline: 2px solid transparent;
+  outline-offset: 2px;
   border-color: var(--whiskey);
+  border-radius: 6px;
+  box-shadow: var(
+    --focus-ring-shadow,
+    0 0 0 2px var(--ink),
+    0 0 0 4px var(--focus-ring, var(--whiskey))
+  );
 }
 .yl-cart-giftcard-btn {
   flex: 0 0 auto;

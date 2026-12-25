@@ -51,6 +51,9 @@
   --error: #e65c5c;
   --success: #5ca86c;
   --focus-ring: var(--whiskey);
+  --focus-ring-shadow: 0 0 0 2px var(--ink), 0 0 0 4px var(--focus-ring);
+  --focus-ring-shadow-inset:
+    inset 0 0 0 2px var(--focus-ring), inset 0 0 0 4px var(--ink);
 
   --shadow: 0 12px 30px -12px rgba(0, 0, 0, 0.55);
   /* Fully opaque -- a frosted/translucent header let the hero's radial
@@ -5791,9 +5794,11 @@ dialog.gift-modal::backdrop {
   font-weight: 600;
   width: 100%;
 }
-.custom-amount-input-wrap input:focus {
-  outline: none;
+.custom-amount-input-wrap input:focus-visible {
+  outline: 2px solid transparent;
+  outline-offset: 2px;
   border-color: var(--whiskey);
+  box-shadow: var(--focus-ring-shadow);
 }
 
 .gift-fields-grid {
@@ -8278,18 +8283,20 @@ dialog.global-search-modal::backdrop {
   width: 100%;
   min-width: 0;
   border: none;
-  outline: none;
   background: transparent;
   font-family: var(--font-sans, inherit);
   font-size: 1rem;
   color: var(--paper);
-  padding: 10px 4px;
+  padding: 10px 8px;
+  border-radius: 6px;
   text-overflow: ellipsis;
 }
 
-.global-search-input:focus,
 .global-search-input:focus-visible {
-  outline: none;
+  outline: 2px solid transparent;
+  outline-offset: 2px;
+  border-radius: 6px;
+  box-shadow: var(--focus-ring-shadow-inset);
 }
 
 /* The dialog has its own clear and close buttons; WebKit's built-in cancel
@@ -8439,7 +8446,13 @@ dialog.global-search-modal::backdrop {
   border-color: var(--whiskey);
   background: oklch(from var(--whiskey) l c h / 0.15);
   color: var(--whiskey);
-  outline: none;
+}
+
+.search-chip:focus-visible {
+  outline: 2px solid transparent;
+  outline-offset: 2px;
+  border-radius: 999px;
+  box-shadow: var(--focus-ring-shadow);
 }
 
 /* --- Results Listbox & Sections --- */
