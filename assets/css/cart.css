@@ -673,6 +673,14 @@
 .pdp-express-mount:not([hidden]) {
   margin: 10px 0 6px;
 }
+.yl-cart-express-slot[data-express-loading="true"],
+.pdp-express-mount[data-express-loading="true"] {
+  height: 0;
+  margin: 0;
+  overflow: hidden;
+  opacity: 0;
+  pointer-events: none;
+}
 .yl-cart-upsell {
   margin-bottom: 12px;
   position: relative;
