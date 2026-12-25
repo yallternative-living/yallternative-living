@@ -15,8 +15,10 @@
  *     are scrubbed for emails, tokens, Stripe IDs, and gift-card codes before
  *     logging or alerting.
  *   - Critical checkout/cart client errors trigger a deduped `alertOwner()`
- *     notification (`client-error:<fingerprint>`); everything else logs
- *     structured JSON for Cloudflare Workers Observability.
+ *     notification using fixed coarse keys (`client-error:checkout` /
+ *     `client-error:cart`) so untrusted input cannot bypass deduplication or
+ *     grow D1 `job_state`; every report logs structured JSON (with a
+ *     correlation `fingerprint` on errors) for Cloudflare Workers Observability.
  */
 
 import { clientIp, corsHeaders, isAllowedOrigin, json, stripControlChars } from "./http.js";
@@ -33,7 +35,15 @@ export const MAX_W3C_REPORTS_PER_BATCH = 20;
 export const CLIENT_REPORT_RATE_LIMIT = { limit: 30, period: 60 };
 
 const ALLOWED_TELEMETRY_KINDS = new Set(["error", "vital"]);
-const CHECKOUT_ERROR_RE = /\bcart\.js\b|\bcheckout\b/i;
+const CHECKOUT_ERROR_RE = /\bcheckout\b/i;
+const CART_ERROR_RE = /\bcart\.js\b/i;
+
+function clientErrorAlertKey(record) {
+  const haystack = `${record.source || ""} ${record.message || ""}`;
+  if (CHECKOUT_ERROR_RE.test(haystack)) return "client-error:checkout";
+  if (CART_ERROR_RE.test(haystack)) return "client-error:cart";
+  return null;
+}
 
 const encoder = new TextEncoder();
 
@@ -116,8 +126,9 @@ export function scrubPii(raw, maxLen = 240) {
 }
 
 /**
- * Stable, short dedupe fingerprint for critical client errors so repeated
- * failures of the same cart/checkout bug collapse into one owner alert window.
+ * Stable, short correlation fingerprint for client errors so operators can
+ * group and search related failures in structured Worker logs and alert
+ * details without using untrusted input as a deduplication key.
  *
  * @param {string} source
  * @param {string} message
@@ -186,15 +197,18 @@ function sanitizeTelemetry(payload) {
     };
   }
 
+  const message = scrubPii(payload.message || "", 240);
+  const source = scrubUrl(payload.source || payload.filename || "");
   return {
     event: "client_report",
     format: "telemetry",
     kind: "error",
-    message: scrubPii(payload.message || "", 240),
-    source: scrubUrl(payload.source || payload.filename || ""),
+    message,
+    source,
     page: scrubUrl(payload.page || payload.url || ""),
     line: finiteNumber(payload.line ?? payload.lineno),
-    col: finiteNumber(payload.col ?? payload.colno)
+    col: finiteNumber(payload.col ?? payload.colno),
+    fingerprint: errorFingerprint(source, message)
   };
 }
 
@@ -275,20 +289,19 @@ export async function handleClientReport(request, env, origin, ctx) {
     }
     console.log(JSON.stringify(record));
 
-    if (
-      record.kind === "error" &&
-      CHECKOUT_ERROR_RE.test(`${record.source || ""} ${record.message || ""}`)
-    ) {
-      const fp = errorFingerprint(record.source, record.message);
+    const alertKey = record.kind === "error" ? clientErrorAlertKey(record) : null;
+    if (alertKey) {
       alertOwner(env, ctx || null, {
-        key: `client-error:${fp}`,
+        key: alertKey,
         subject: `Client cart/checkout error reported on ${record.page || "storefront"}`,
         details: {
+          fingerprint: record.fingerprint,
           source: record.source || "(unknown)",
           message: record.message || "(no message)",
           page: record.page || "(unknown)",
           line: record.line !== null ? String(record.line) : "",
-          col: record.col !== null ? String(record.col) : ""
+          col: record.col !== null ? String(record.col) : "",
+          note: "Additional client errors during the 6-hour alert window are logged in Cloudflare Workers Observability (event: client_report)."
         }
       });
     }
