@@ -488,12 +488,19 @@ async function testClientReportRoute() {
     await ctx4.settle();
     eq(cartErrRes1.status, 204, "cart.js error returns 204");
     eq(resendCalls.length, 1, "cart.js error triggers owner alert");
+    const cartErrLog1 = JSON.parse(logs[0]);
     assert(
-      resendCalls[0].text.includes("client-error:") &&
+      typeof cartErrLog1.fingerprint === "string" && cartErrLog1.fingerprint.length > 0,
+      "structured client error log includes correlation fingerprint"
+    );
+    assert(
+      resendCalls[0].text.includes("client-error:checkout") &&
+        resendCalls[0].text.includes(`fingerprint: ${cartErrLog1.fingerprint}`) &&
+        resendCalls[0].text.includes("Cloudflare Workers Observability") &&
         !resendCalls[0].text.includes("customer@example.com") &&
         !resendCalls[0].text.includes("YALL-ABCD-1234-EF56") &&
         !resendCalls[0].text.includes("cs_live_xyz987654321"),
-      "owner alert uses client-error fingerprint key and contains zero scrubbed PII/codes"
+      "owner alert uses fixed coarse client-error key, includes fingerprint and log note, and contains zero scrubbed PII/codes"
     );
 
     const ctx5 = collectingCtx();
@@ -511,7 +518,94 @@ async function testClientReportRoute() {
       ctx5
     );
     await ctx5.settle();
-    eq(resendCalls.length, 1, "repeat identical cart.js error is deduped by fingerprint");
+    eq(resendCalls.length, 1, "repeat identical cart.js error is deduped by coarse key");
+
+    // Distinct alphabetic messages must not bypass deduplication or grow job_state
+    logs.length = 0;
+    const probeMarkers = [
+      "alpha",
+      "beta",
+      "gamma",
+      "delta",
+      "epsilon",
+      "zeta",
+      "eta",
+      "theta",
+      "iota",
+      "kappa"
+    ];
+    for (const tag of probeMarkers) {
+      const probeCtx = collectingCtx();
+      const probeRes = await worker.fetch(
+        new Request(`${SITE}/api/client-report`, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "CF-Connecting-IP": "198.51.100.42"
+          },
+          body: JSON.stringify({
+            kind: "error",
+            source: "cart.js",
+            message: `checkout probe marker-${tag}`,
+            page: "/shop.html"
+          })
+        }),
+        env,
+        probeCtx
+      );
+      await probeCtx.settle();
+      eq(probeRes.status, 204, `checkout probe ${tag} returns 204`);
+    }
+    eq(
+      resendCalls.length,
+      1,
+      "distinct alphabetic checkout messages stay deduped behind client-error:checkout"
+    );
+    eq(
+      logs.length,
+      probeMarkers.length,
+      "all distinct checkout errors are still logged to structured observability output"
+    );
+
+    // Non-checkout cart.js errors use the second fixed coarse key (client-error:cart)
+    for (const tag of ["lambda", "mu", "nu"]) {
+      const cartCtx = collectingCtx();
+      const cartRes = await worker.fetch(
+        new Request(`${SITE}/api/client-report`, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Origin: SITE,
+            "X-Forwarded-For": freshIp()
+          },
+          body: JSON.stringify({
+            kind: "error",
+            source: `${SITE}/assets/js/cart.js`,
+            message: `cart drawer marker-${tag}`,
+            page: `${SITE}/shop.html`
+          })
+        }),
+        env,
+        cartCtx
+      );
+      await cartCtx.settle();
+      eq(cartRes.status, 204, `cart-only probe ${tag} returns 204`);
+    }
+    eq(resendCalls.length, 2, "cart-only errors send at most one alert for client-error:cart");
+    assert(
+      resendCalls[1].text.includes("client-error:cart"),
+      "second alert uses fixed client-error:cart key"
+    );
+
+    const jobStateRows = await env.STATE_DB.prepare(
+      "SELECT job FROM job_state WHERE job LIKE 'alert:client-error:%' ORDER BY job"
+    ).all();
+    const clientErrorJobs = (jobStateRows.results || []).map((row) => row.job);
+    eq(
+      clientErrorJobs,
+      ["alert:client-error:cart", "alert:client-error:checkout"],
+      "job_state contains only the two bounded alert:client-error:* keys"
+    );
 
     // 3e. Guards: payload > 8192 bytes -> 413, bad origin -> 403, bad JSON -> 400, GET -> 405
     const oversized = JSON.stringify({ kind: "error", message: "x".repeat(9000) });
