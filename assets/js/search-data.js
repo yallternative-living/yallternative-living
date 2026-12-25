@@ -1541,18 +1541,18 @@ window.YL_SEARCH_INDEX = {
         "discount voucher"
       ],
       "autoKeywords": [
-        "egift",
-        "last minute gift",
-        "instant gift",
-        "email gift card",
-        "holiday gift",
+        "last minute",
         "stocking stuffer",
+        "secret santa",
         "store credit",
-        "let them pick",
-        "giftcard",
-        "egiftcard",
-        "digitial gift card",
-        "vowcher"
+        "instant delivery",
+        "email delivery",
+        "holiday shopping",
+        "yallternative",
+        "egift",
+        "gftcrd",
+        "vowcher",
+        "presnt"
       ],
       "variants": {
         "name": "Amount",
@@ -3400,14 +3400,14 @@ window.YL_SEARCH_INDEX = {
       "cotton shirt"
     ],
     "gift_cards": [
-      "egift card",
-      "instant voucher",
-      "email gift",
-      "online gift certificate"
+      "giftcard",
+      "egift",
+      "last minute",
+      "secret santa"
     ],
     "gift_card_balance": [
-      "check gift card balance",
-      "redeem voucher"
+      "balance lookup",
+      "check my balance"
     ]
   },
   "medicalQueryTerms": [
