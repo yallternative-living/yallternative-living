@@ -2025,10 +2025,13 @@ async function testVariantSwitcherAndSaveForLater(browser, base) {
     const btn = Array.from(drawer.querySelectorAll("button.yl-cart-save-btn")).find((b) =>
       (b.getAttribute("data-key") || "").startsWith("frankincense-salve|")
     );
+    const savedKey = btn.getAttribute("data-key") || "";
+    const savedVariant = savedKey.slice("frankincense-salve|".length);
     btn.click();
     const active = document.activeElement;
     const wishCountEl = document.getElementById("wishCount");
-    const hasWish = window.YL_WISHLIST && window.YL_WISHLIST.isWished("frankincense-salve");
+    const hasWish =
+      window.YL_WISHLIST && window.YL_WISHLIST.isWished("frankincense-salve", savedVariant);
     const undoText = (drawer.querySelector(".yl-cart-undo-notice") || {}).textContent || "";
     const inCartAfterSave = window.YLCart.items().some((i) => i.id === "frankincense-salve");
     const undoBtn = drawer.querySelector('[data-cart-action="undo"]');
