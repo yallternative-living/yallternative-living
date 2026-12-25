@@ -62,6 +62,8 @@
     var t = localStorage.getItem('yl-theme');
     if(!t){ t = window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark'; }
     document.documentElement.setAttribute('data-theme', t);
+    // Spanish pills take more lines: styles.css holds the room from first paint.
+    if(localStorage.getItem('yl-lang') === 'es'){ document.documentElement.setAttribute('data-yl-lang', 'es'); }
   })();
 </script>
 <!-- Privacy-friendly analytics (Umami: cookieless, no personal data, no

@@ -9,7 +9,7 @@ const assert = require("assert");
 const cart = require("../assets/js/cart.js");
 const checkoutModule = require("../workers/checkout.js");
 const checkoutWorker = checkoutModule.default || checkoutModule;
-const catalogData = require("../assets/data/products.json");
+const catalogData = require("./fixtures/catalog/products.json");
 const { makeNamespace } = require("./lib/d1-emulator.js");
 
 let totalTests = 0;
