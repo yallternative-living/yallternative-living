@@ -19,6 +19,14 @@
   var readJson = utils.readJsonSafely;
   var escapeHtml = utils.escapeHtml;
 
+  function say(key, vars, english) {
+    var out =
+      typeof window !== "undefined" && typeof window.YL_T === "function"
+        ? window.YL_T(key, vars || {})
+        : "";
+    return out && out !== key ? out : english;
+  }
+
   var presetBtns = document.querySelectorAll(".preset-btn");
   var customAmountGroup = document.getElementById("customAmountGroup");
   var customGiftAmount = document.getElementById("customGiftAmount");
@@ -506,11 +514,6 @@
   if (customGiftAmount) {
     var amountNote = document.getElementById("customGiftAmountNote");
 
-    function say(key, vars, english) {
-      var out = typeof window.YL_T === "function" ? window.YL_T(key, vars || {}) : "";
-      return out && out !== key ? out : english;
-    }
-
     /**
      * Updates helper text describing custom gift card denomination constraints.
      *
@@ -592,6 +595,9 @@
   }
   if (giftSenderName) {
     giftSenderName.addEventListener("input", function () {
+      var err = document.getElementById("giftSenderNameError");
+      if (err) err.hidden = true;
+      giftSenderName.removeAttribute("aria-invalid");
       addGiftCardBtn.setAttribute("data-item-custom3-value", giftSenderName.value.trim());
     });
   }
@@ -616,8 +622,12 @@
     if (giftRecipientEmail && !recipientEmailOk(giftRecipientEmail.value)) {
       if (emailError) {
         emailError.textContent = giftRecipientEmail.value.trim()
-          ? "That doesn't look like an email address."
-          : "Add the recipient's email so we know where to send the card.";
+          ? say("gift.invalidEmail", null, "That doesn't look like an email address.")
+          : say(
+              "gift.missingEmail",
+              null,
+              "Add the recipient's email so we know where to send the card."
+            );
         emailError.hidden = false;
       }
       giftRecipientEmail.setAttribute("aria-invalid", "true");
@@ -638,8 +648,22 @@
       e.preventDefault();
       return;
     }
-    if (giftSenderName && !giftSenderName.checkValidity()) {
-      giftSenderName.reportValidity();
+    var senderError = document.getElementById("giftSenderNameError");
+    if (
+      giftSenderName &&
+      (!giftSenderName.value.trim() ||
+        (typeof giftSenderName.checkValidity === "function" && !giftSenderName.checkValidity()))
+    ) {
+      if (senderError) {
+        senderError.textContent = say(
+          "gift.missingSenderName",
+          null,
+          "Add your name so they know who the gift card is from."
+        );
+        senderError.hidden = false;
+      }
+      giftSenderName.setAttribute("aria-invalid", "true");
+      giftSenderName.focus();
       e.stopPropagation();
       e.preventDefault();
       return;

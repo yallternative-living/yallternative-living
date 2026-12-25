@@ -35,10 +35,25 @@ import {
   renderEmailButton,
   renderEmailShell
 } from "./email-shell.js";
+import {
+  ALLOWED_PHOTO_MIMES,
+  MAX_PHOTO_BYTES,
+  MAX_TOTAL_PHOTO_BYTES,
+  bytesToBase64,
+  detectImageMime
+} from "./claims.js";
 
 export const DEFAULT_CONTACT_EMAIL = CANONICAL_HELLO_EMAIL;
 export const DEFAULT_REVIEW_EMAIL = CANONICAL_SHOP_EMAIL;
 export const DEFAULT_CONTACT_FROM = "Y'allternative Living <hello@yallternativeliving.com>";
+
+export const MAX_REVIEW_PHOTOS = 3;
+export const MAX_REVIEW_REQUEST_BYTES = 11 * 1024 * 1024;
+const REVIEW_MIME_EXTENSIONS = {
+  "image/jpeg": "jpg",
+  "image/png": "png",
+  "image/webp": "webp"
+};
 
 const MAX_FIELD = 5000;
 const MAX_EMAIL = 254;
@@ -101,7 +116,10 @@ export function buildConfirmationEmail(kind) {
   return { subject: conf.subject, html, text: conf.text };
 }
 
-export function buildNotificationEmail(kind, { name, email, product, rating, message }) {
+export function buildNotificationEmail(
+  kind,
+  { name, email, product, rating, message, photoCount = 0 }
+) {
   const subjectName = oneLine(name, MAX_SUBJECT_NAME);
   const starCount = kind === "review" && /^[1-5]$/.test(rating) ? Number(rating) : 0;
   const ratingDisplay = starCount
@@ -114,7 +132,16 @@ export function buildNotificationEmail(kind, { name, email, product, rating, mes
     ...(kind === "review"
       ? [
           ["Product", product || "General / whole shop", false],
-          ["Rating", ratingDisplay, false]
+          ["Rating", ratingDisplay, false],
+          ...(photoCount > 0
+            ? [
+                [
+                  "Photos",
+                  `${photoCount} ${photoCount === 1 ? "photo" : "photos"} attached (review before publishing)`,
+                  false
+                ]
+              ]
+            : [])
         ]
       : [])
   ].filter(([, val]) => val);
@@ -193,7 +220,17 @@ function pickField(data, names, maxLen = MAX_FIELD, multiline = false) {
   return "";
 }
 
-export async function parseSubmission(request) {
+export async function parseSubmission(request, options = {}) {
+  const includeFiles = Boolean(options && options.includeFiles);
+  if (includeFiles) {
+    const contentLength = Number(request.headers.get("Content-Length") || 0);
+    if (Number.isFinite(contentLength) && contentLength > MAX_REVIEW_REQUEST_BYTES) {
+      throw new ClientError(
+        "Uploaded photos exceed the 10 MB total size limit. Please upload smaller photos.",
+        413
+      );
+    }
+  }
   const ct = String(request.headers.get("Content-Type") || "").toLowerCase();
   if (ct.includes("application/json")) {
     let body;
@@ -202,7 +239,8 @@ export async function parseSubmission(request) {
     } catch (err) {
       throw new ClientError("Invalid form payload.", 400, undefined, { cause: err });
     }
-    return body && typeof body === "object" ? body : {};
+    const fields = body && typeof body === "object" ? body : {};
+    return includeFiles ? { fields, files: [] } : fields;
   }
   if (ct.includes("multipart/form-data") || ct.includes("application/x-www-form-urlencoded")) {
     let form;
@@ -212,12 +250,74 @@ export async function parseSubmission(request) {
       throw new ClientError("Invalid form submission.", 400, undefined, { cause: err });
     }
     const out = {};
+    const files = [];
     for (const [k, v] of form.entries()) {
-      if (typeof v === "string" && !(k in out)) out[k] = v;
+      if (typeof v === "string") {
+        if (!(k in out)) out[k] = v;
+      } else if (includeFiles && v && typeof v.arrayBuffer === "function") {
+        if (k === "photos" || k === "photo" || k.startsWith("photo")) {
+          if (v.size > 0 || v.name) files.push(v);
+        }
+      }
     }
-    return out;
+    return includeFiles ? { fields: out, files } : out;
   }
   throw new ClientError("Unsupported content type.", 415);
+}
+
+/**
+ * Validates optional review photo uploads against count, size, MIME type,
+ * and magic bytes, returning Resend-ready base64 attachments.
+ */
+export async function validateAndEncodeReviewPhotos(files) {
+  const list = Array.isArray(files) ? files : [];
+  if (list.length === 0) return [];
+  if (list.length > MAX_REVIEW_PHOTOS) {
+    throw new ClientError(`You can attach up to ${MAX_REVIEW_PHOTOS} photos per review.`, 400);
+  }
+
+  let totalBytes = 0;
+  const attachments = [];
+
+  for (let i = 0; i < list.length; i++) {
+    const file = list[i];
+    const declaredMime = String(file.type || "")
+      .trim()
+      .toLowerCase();
+    if (!ALLOWED_PHOTO_MIMES.includes(declaredMime)) {
+      throw new ClientError("Photos must be JPEG, PNG, or WebP images.", 400);
+    }
+    if (typeof file.size === "number" && file.size > MAX_PHOTO_BYTES) {
+      throw new ClientError("Each photo must be 4 MB or smaller.", 413);
+    }
+    const buf = await file.arrayBuffer();
+    const bytes = new Uint8Array(buf);
+    if (bytes.length === 0) {
+      throw new ClientError("One of the uploaded photos is empty.", 400);
+    }
+    if (bytes.length > MAX_PHOTO_BYTES) {
+      throw new ClientError("Each photo must be 4 MB or smaller.", 413);
+    }
+    totalBytes += bytes.length;
+    if (totalBytes > MAX_TOTAL_PHOTO_BYTES) {
+      throw new ClientError("Total photo size must be 10 MB or smaller.", 413);
+    }
+    const detectedMime = detectImageMime(bytes);
+    if (!detectedMime || detectedMime !== declaredMime) {
+      throw new ClientError(
+        "Photo file contents did not match a valid JPEG, PNG, or WebP image.",
+        400
+      );
+    }
+    const ext = REVIEW_MIME_EXTENSIONS[detectedMime] || "jpg";
+    attachments.push({
+      filename: `review-photo-${i + 1}.${ext}`,
+      content: bytesToBase64(bytes),
+      content_type: detectedMime
+    });
+  }
+
+  return attachments;
 }
 
 function safeReturnUrl(request, env, kind, statusParam) {
@@ -269,8 +369,15 @@ async function handleSubmission(kind, request, env, origin) {
   };
 
   let data;
+  let uploadedFiles = [];
   try {
-    data = await parseSubmission(request);
+    if (kind === "review") {
+      const parsed = await parseSubmission(request, { includeFiles: true });
+      data = parsed.fields;
+      uploadedFiles = parsed.files;
+    } else {
+      data = await parseSubmission(request);
+    }
   } catch (err) {
     if (err instanceof ClientError) {
       return done({ ok: false, sent: false, error: err.message }, err.status || 400, "error");
@@ -338,6 +445,18 @@ async function handleSubmission(kind, request, env, origin) {
       400,
       "error"
     );
+  }
+
+  let attachments = [];
+  if (kind === "review" && uploadedFiles.length > 0) {
+    try {
+      attachments = await validateAndEncodeReviewPhotos(uploadedFiles);
+    } catch (err) {
+      if (err instanceof ClientError) {
+        return done({ ok: false, sent: false, error: err.message }, err.status || 400, "error");
+      }
+      throw err;
+    }
   }
 
   if (!env || !env.RESEND_API_KEY) {
@@ -425,7 +544,8 @@ async function handleSubmission(kind, request, env, origin) {
     email,
     product,
     rating,
-    message
+    message,
+    photoCount: attachments.length
   });
 
   // 1. Deliver to Savanna's inbox FIRST. Never confirm to the customer unless accepted.
@@ -437,7 +557,8 @@ async function handleSubmission(kind, request, env, origin) {
       ...(email ? { reply_to: email } : {}),
       subject: notification.subject,
       html: notification.html,
-      text: notification.text
+      text: notification.text,
+      ...(attachments.length > 0 ? { attachments } : {})
     });
   } catch (err) {
     console.error(`contact route (${kind}): notification send threw:`, err && err.message);

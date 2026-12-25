@@ -146,7 +146,7 @@ const ORDERS = {
 async function pageWith(browser, base, scenario) {
   const context = await browser.createBrowserContext();
   const page = await context.newPage();
-  const seen = { link: [], list: [], claims: [] };
+  const seen = { link: [], list: [], claims: [], changeRequests: [] };
   const pageErrors = [];
   page.on("pageerror", (err) => pageErrors.push(String(err)));
   await page.setRequestInterception(true);
@@ -191,6 +191,36 @@ async function pageWith(browser, base, scenario) {
           }
         }
       };
+      return respond(answer.status, answer.body);
+    }
+    if (pathname === "/api/orders/change-request") {
+      seen.changeRequests.push({
+        method: req.method(),
+        auth: req.headers().authorization || "",
+        body: req.postData() || ""
+      });
+      const answer =
+        typeof scenario.changeRequest === "function"
+          ? scenario.changeRequest({
+              method: req.method(),
+              auth: req.headers().authorization || "",
+              body: req.postData() || ""
+            })
+          : scenario.changeRequest || {
+              status: 201,
+              body: {
+                ok: true,
+                reference: "YL-CR-TEST-5678",
+                emailed: true,
+                changeRequest: {
+                  id: "YL-CR-TEST-5678",
+                  sessionId: "cs_test_processing_clean",
+                  requestType: "edit_address",
+                  status: "pending",
+                  createdAt: 1760000000
+                }
+              }
+            };
       return respond(answer.status, answer.body);
     }
     if (pathname && pathname.startsWith("/api/orders")) {
@@ -974,6 +1004,231 @@ async function main() {
       JSON.stringify(cleared)
     );
     await redir.context.close();
+
+    /* ------------------------------------------------------------ 8 */
+    console.log("\nScenario 8: pre-fulfillment cancellation and US shipping address edit");
+    let persistedChangeRequests = [];
+    const CHANGE_ORDERS = {
+      orders: [
+        {
+          sessionId: "cs_test_processing_clean",
+          placedAt: 1758000000,
+          amountTotalCents: 3400,
+          currency: "usd",
+          status: "processing",
+          trackingUrl: "",
+          items: [
+            {
+              name: plainProduct.name,
+              quantity: 1,
+              unitCents: Math.round(plainProduct.price * 100),
+              productId: plainProduct.id,
+              variant: "",
+              kind: "product",
+              reorderable: true
+            }
+          ]
+        },
+        {
+          sessionId: "cs_test_shipped_no_change",
+          placedAt: 1757400000,
+          amountTotalCents: 2800,
+          currency: "usd",
+          status: "shipped",
+          trackingUrl: "https://tools.usps.com/go/TrackConfirmAction?tLabels=9400999",
+          items: [
+            {
+              name: plainProduct.name,
+              quantity: 1,
+              unitCents: Math.round(plainProduct.price * 100),
+              productId: plainProduct.id,
+              variant: "",
+              kind: "product",
+              reorderable: true
+            }
+          ]
+        },
+        {
+          sessionId: "cs_test_refunded_no_change",
+          placedAt: 1757000000,
+          amountTotalCents: 1800,
+          currency: "usd",
+          status: "refunded",
+          trackingUrl: "",
+          items: [
+            {
+              name: plainProduct.name,
+              quantity: 1,
+              unitCents: Math.round(plainProduct.price * 100),
+              productId: plainProduct.id,
+              variant: "",
+              kind: "product",
+              reorderable: true
+            }
+          ]
+        }
+      ],
+      loyalty: { balance: 40, threshold: 100, rewardCents: 500, pointsToReward: 60 },
+      claims: [],
+      changeRequests: [],
+      claimToken: "v1.mock-claim-session-token.sig",
+      sessionToken: "v1.change-session.sig"
+    };
+
+    const changePage = await pageWith(browser, base, {
+      list: () => ({
+        status: 200,
+        body: {
+          ...CHANGE_ORDERS,
+          changeRequests: persistedChangeRequests,
+          orders: CHANGE_ORDERS.orders.map((o) => ({
+            ...o,
+            changeRequests: persistedChangeRequests.filter((r) => r.sessionId === o.sessionId)
+          }))
+        }
+      }),
+      changeRequest: ({ body }) => {
+        const parsedBody = JSON.parse(body || "{}");
+        const rec = {
+          id: "YL-CR-TEST-5678",
+          sessionId: parsedBody.session_id,
+          requestType: parsedBody.request_type,
+          status: "pending",
+          createdAt: 1760000000
+        };
+        persistedChangeRequests = [rec];
+        return {
+          status: 201,
+          body: {
+            ok: true,
+            reference: rec.id,
+            emailed: true,
+            changeRequest: rec
+          }
+        };
+      }
+    });
+
+    await changePage.page.goto(`${base}/orders.html?token=v1.change-flow.sig`, {
+      waitUntil: "networkidle2"
+    });
+    const changeCardsReady = await waitFor(
+      changePage.page,
+      () => document.querySelectorAll(".orders-card").length === 3
+    );
+    check("three order cards rendered for pre-fulfillment test", !!changeCardsReady);
+
+    const changeButtonCounts = await changePage.page.evaluate(() =>
+      Array.from(document.querySelectorAll(".orders-card")).map((card) => ({
+        hasBtn: !!card.querySelector(".orders-change-btn"),
+        status: (card.querySelector(".orders-status") || {}).textContent || ""
+      }))
+    );
+    check(
+      "Cancel or edit address button renders ONLY on processing order without trackingUrl",
+      changeButtonCounts[0].hasBtn === true &&
+        changeButtonCounts[1].hasBtn === false &&
+        changeButtonCounts[2].hasBtn === false,
+      JSON.stringify(changeButtonCounts)
+    );
+
+    // Open dialog on the processing order
+    await changePage.page.click(".orders-card:first-child .orders-change-btn");
+    const changeDlgOpen = await changePage.page.evaluate(() => {
+      const dlg = document.getElementById("ordersChangeDialog");
+      const addr = document.getElementById("ordersChangeAddressFields");
+      return {
+        open: !!(dlg && dlg.open),
+        addrHidden: !!(addr && addr.hidden),
+        defaultType: (document.getElementById("ordersChangeType") || {}).value
+      };
+    });
+    check(
+      "clicking Cancel or edit address opens dialog with cancel_order selected and address fields hidden",
+      changeDlgOpen.open &&
+        changeDlgOpen.addrHidden &&
+        changeDlgOpen.defaultType === "cancel_order",
+      JSON.stringify(changeDlgOpen)
+    );
+
+    // Switch to edit_address -> address fields appear
+    await changePage.page.select("#ordersChangeType", "edit_address");
+    const addrVisible = await changePage.page.evaluate(
+      () => !document.getElementById("ordersChangeAddressFields").hidden
+    );
+    check("selecting edit_address reveals US shipping address fields", addrVisible);
+
+    // Submit without filling address -> inline validation error, no network request
+    await changePage.page.click("#ordersChangeSubmitBtn");
+    const addrErr = await changePage.page.evaluate(() => {
+      const el = document.getElementById("ordersChangeError");
+      return el && !el.hidden ? el.textContent.trim() : "";
+    });
+    check(
+      "empty address shows inline validation error and blocks POST",
+      /street address/i.test(addrErr) && changePage.seen.changeRequests.length === 0,
+      addrErr
+    );
+
+    // Fill valid US shipping address and submit
+    await changePage.page.type("#ordersChangeAddrName", "Jamie Buyer");
+    await changePage.page.type("#ordersChangeAddrLine1", "456 Trade St");
+    await changePage.page.type("#ordersChangeAddrLine2", "Apt 2B");
+    await changePage.page.type("#ordersChangeAddrCity", "Landrum");
+    await changePage.page.select("#ordersChangeAddrState", "SC");
+    await changePage.page.type("#ordersChangeAddrZip", "29356");
+    await changePage.page.type("#ordersChangeNotes", "Moved to apartment 2B.");
+    await changePage.page.click("#ordersChangeSubmitBtn");
+
+    const changeRefShown = await waitFor(changePage.page, () => {
+      const box = document.getElementById("ordersChangeSuccess");
+      return box && !box.hidden ? box.textContent : "";
+    });
+    let postedChange = null;
+    try {
+      postedChange = JSON.parse(changePage.seen.changeRequests[0].body);
+    } catch {
+      postedChange = null;
+    }
+    check(
+      "submitting valid edit_address sends Bearer token + JSON address and shows YL-CR reference",
+      /YL-CR-TEST-5678/.test(changeRefShown || "") &&
+        changePage.seen.changeRequests.length === 1 &&
+        changePage.seen.changeRequests[0].auth === "Bearer v1.mock-claim-session-token.sig" &&
+        postedChange &&
+        postedChange.request_type === "edit_address" &&
+        postedChange.shipping_address &&
+        postedChange.shipping_address.postal_code === "29356",
+      JSON.stringify({ changeRefShown, calls: changePage.seen.changeRequests })
+    );
+
+    const changeBadgeNow = await changePage.page.evaluate(() => {
+      const badge = document.querySelector(".orders-card:first-child .orders-change-badge");
+      return badge ? badge.textContent.trim() : "";
+    });
+    check(
+      "order card immediately displays pending address update badge",
+      /Address update pending/i.test(changeBadgeNow) && /YL-CR-TEST-5678/.test(changeBadgeNow),
+      changeBadgeNow
+    );
+
+    // Reload via tab session and verify badge persists from GET /api/orders changeRequests
+    await changePage.page.reload({ waitUntil: "networkidle2" });
+    const changeBadgeReload = await waitFor(changePage.page, () => {
+      const badge = document.querySelector(".orders-card:first-child .orders-change-badge");
+      return badge ? badge.textContent.trim() : "";
+    });
+    check(
+      "pending change-request badge persists after reload from GET /api/orders",
+      /Address update pending/i.test(changeBadgeReload || "") &&
+        /YL-CR-TEST-5678/.test(changeBadgeReload || ""),
+      changeBadgeReload
+    );
+    check(
+      "no uncaught page errors during pre-fulfillment flow",
+      changePage.pageErrors.length === 0
+    );
+    await changePage.context.close();
   } finally {
     await browser.close();
     server.close();
