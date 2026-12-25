@@ -98,6 +98,7 @@
 }
 .yl-cart-drawer::backdrop {
   background: rgba(0, 0, 0, 0.55);
+  -webkit-backdrop-filter: blur(3px);
   backdrop-filter: blur(3px);
   opacity: 0;
   transition:
