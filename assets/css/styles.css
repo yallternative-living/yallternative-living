@@ -10791,12 +10791,14 @@ a.pdp-ritual-item-name:focus-visible {
   outline-offset: 2px;
 }
 .pdp-variant-option.is-sold-out {
-  opacity: 0.55;
+  border-style: dashed;
+  color: var(--paper-dim);
   cursor: pointer;
   text-decoration: line-through;
 }
 .pdp-variant-option.is-sold-out:has(input:checked) {
-  opacity: 0.9;
+  border-style: solid;
+  color: var(--paper);
 }
 .pdp-actions [hidden],
 .pdp-sticky-bar [hidden] {
