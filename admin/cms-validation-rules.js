@@ -45,6 +45,15 @@
   var BUNDLE_DISCOUNT_MIN_PCT = 5;
   var BUNDLE_DISCOUNT_MAX_PCT = 20;
 
+  var SITE_SOCIAL_CHANNELS = {
+    instagram: "Instagram",
+    tiktok: "TikTok",
+    facebook: "Facebook",
+    etsy: "Etsy shop",
+    pinterest: "Pinterest",
+    youtube: "YouTube"
+  };
+
   function makeIssue(ruleId, severity, field, fieldPath, message, fix) {
     return {
       ruleId: ruleId,
@@ -522,72 +531,283 @@
   }
 
   /**
-   * Rule 11: pairsWith self-pairing, valid product IDs, and ritualTitle.
+   * Rule 11: pairsWith self-pairing, valid product IDs, and optional ritualTitle.
+   * Both pairsWith and ritualTitle are optional (required: false in admin/config.yml)
+   * and may be omitted or blank.
    */
   function validatePairsWithProduct(product, context) {
     var issues = [];
-    if (!product || product.pairsWith === undefined || product.pairsWith === null) {
+    if (!product || typeof product !== "object") {
       return issues;
     }
     var ctx = context || {};
     var id = product.id || "unknown";
 
-    if (!Array.isArray(product.pairsWith)) {
-      issues.push(
-        makeIssue(
-          "pairs-with-array",
-          "error",
-          "Pairs well with",
-          "pairsWith",
-          "Product '" + id + "' pairsWith must be an array.",
-          "Pick paired products from the list or leave it empty."
-        )
-      );
-      return issues;
-    }
-
-    for (var i = 0; i < product.pairsWith.length; i++) {
-      var pairedId = product.pairsWith[i];
-      if (product.id && pairedId === product.id) {
+    if (product.pairsWith !== undefined && product.pairsWith !== null) {
+      if (!Array.isArray(product.pairsWith)) {
         issues.push(
           makeIssue(
-            "pairs-with-self",
+            "pairs-with-array",
             "error",
             "Pairs well with",
-            "pairsWith." + i,
-            "Product '" + id + "' cannot pair with itself in pairsWith.",
-            "Remove this product from its own Pairs well with list."
+            "pairsWith",
+            "Product '" + id + "' pairsWith must be an array.",
+            "Pick paired products from the list or leave it empty."
           )
         );
-      } else if (ctx.productsById && !ctx.productsById[pairedId]) {
-        issues.push(
-          makeIssue(
-            "pairs-with-unknown-id",
-            ctx.liveDataUnavailable ? "warning" : "error",
-            "Pairs well with",
-            "pairsWith." + i,
-            "Product '" + id + "' pairsWith references unknown product ID: '" + pairedId + "'.",
-            "Remove '" + pairedId + "' and select an existing product."
-          )
-        );
+      } else {
+        for (var i = 0; i < product.pairsWith.length; i++) {
+          var pairedId = product.pairsWith[i];
+          if (typeof pairedId !== "string" || !pairedId.trim()) {
+            issues.push(
+              makeIssue(
+                "pairs-with-unknown-id",
+                "error",
+                "Pairs well with",
+                "pairsWith." + i,
+                "Product '" + id + "' pairsWith contains an empty or invalid product ID.",
+                "Remove the blank entry and select an existing product."
+              )
+            );
+          } else if (product.id && pairedId === product.id) {
+            issues.push(
+              makeIssue(
+                "pairs-with-self",
+                "error",
+                "Pairs well with",
+                "pairsWith." + i,
+                "Product '" + id + "' cannot pair with itself in pairsWith.",
+                "Remove this product from its own Pairs well with list."
+              )
+            );
+          } else if (ctx.productsById && !ctx.productsById[pairedId]) {
+            issues.push(
+              makeIssue(
+                "pairs-with-unknown-id",
+                ctx.liveDataUnavailable ? "warning" : "error",
+                "Pairs well with",
+                "pairsWith." + i,
+                "Product '" + id + "' pairsWith references unknown product ID: '" + pairedId + "'.",
+                "Remove '" + pairedId + "' and select an existing product."
+              )
+            );
+          }
+        }
       }
     }
 
-    if (product.ritualTitle !== undefined && product.ritualTitle !== null) {
+    if (
+      product.ritualTitle !== undefined &&
+      product.ritualTitle !== null &&
+      product.ritualTitle !== ""
+    ) {
       if (typeof product.ritualTitle !== "string" || !product.ritualTitle.trim()) {
         issues.push(
           makeIssue(
             "pairs-with-ritual-title",
             "error",
-            "Pairing heading",
+            "Ritual section headline",
             "ritualTitle",
-            "Product '" + id + "' ritualTitle must be a non-empty string.",
-            "Enter a heading for the paired products section, or clear the field."
+            "Product '" + id + "' ritualTitle must be a non-empty string or left blank.",
+            "Enter a heading for the paired products section, or clear the field to use the default."
           )
         );
       }
     }
 
+    return issues;
+  }
+
+  /**
+   * Optional product.estimatedBatchDate validation.
+   * Field is required: false in admin/config.yml (even on comingSoon products),
+   * so omitted, null, or blank string values are valid; populated values must be
+   * non-whitespace strings.
+   */
+  function validateProductEstimatedBatchDate(product) {
+    var issues = [];
+    if (!product || typeof product !== "object") {
+      return issues;
+    }
+    var val = product.estimatedBatchDate;
+    if (val === undefined || val === null || val === "") {
+      return issues;
+    }
+    var id = product.id || "unknown";
+    if (typeof val !== "string" || !val.trim()) {
+      issues.push(
+        makeIssue(
+          "product-estimated-batch-date",
+          "error",
+          "Expected launch or restock",
+          "estimatedBatchDate",
+          "Product '" + id + "' estimatedBatchDate must be a non-empty text string or left blank.",
+          "Enter an expected launch or restock date (e.g. Early Autumn 2026), or clear the field."
+        )
+      );
+    }
+    return issues;
+  }
+
+  /**
+   * Validates content.json site.seasonalNotice.
+   * When enabled is true, text must be a non-empty string.
+   * When enabled is false (or omitted), text may be omitted or blank.
+   */
+  function validateSeasonalNotice(seasonalNotice) {
+    var issues = [];
+    if (seasonalNotice === undefined || seasonalNotice === null) {
+      return issues;
+    }
+    if (typeof seasonalNotice !== "object" || Array.isArray(seasonalNotice)) {
+      issues.push(
+        makeIssue(
+          "seasonal-notice-object",
+          "error",
+          "Seasonal notice",
+          "site.seasonalNotice",
+          "site.seasonalNotice must be an object.",
+          "Fix the Seasonal notice settings under Site Settings."
+        )
+      );
+      return issues;
+    }
+    if (seasonalNotice.enabled !== undefined && typeof seasonalNotice.enabled !== "boolean") {
+      issues.push(
+        makeIssue(
+          "seasonal-notice-enabled",
+          "error",
+          "Turn on seasonal notice",
+          "site.seasonalNotice.enabled",
+          "site.seasonalNotice.enabled must be true or false.",
+          "Toggle 'Turn on seasonal notice' on or off."
+        )
+      );
+    }
+    if (seasonalNotice.showInCart !== undefined && typeof seasonalNotice.showInCart !== "boolean") {
+      issues.push(
+        makeIssue(
+          "seasonal-notice-show-in-cart",
+          "error",
+          "Show in cart drawer",
+          "site.seasonalNotice.showInCart",
+          "site.seasonalNotice.showInCart must be true or false.",
+          "Toggle 'Show in cart drawer' on or off."
+        )
+      );
+    }
+    if (
+      seasonalNotice.showInHeader !== undefined &&
+      typeof seasonalNotice.showInHeader !== "boolean"
+    ) {
+      issues.push(
+        makeIssue(
+          "seasonal-notice-show-in-header",
+          "error",
+          "Show in header banner",
+          "site.seasonalNotice.showInHeader",
+          "site.seasonalNotice.showInHeader must be true or false.",
+          "Toggle 'Show in header banner' on or off."
+        )
+      );
+    }
+    if (
+      seasonalNotice.text !== undefined &&
+      seasonalNotice.text !== null &&
+      typeof seasonalNotice.text !== "string"
+    ) {
+      issues.push(
+        makeIssue(
+          "seasonal-notice-text-type",
+          "error",
+          "Notice message",
+          "site.seasonalNotice.text",
+          "site.seasonalNotice.text must be a text string.",
+          "Enter a short notice message or clear the field."
+        )
+      );
+    } else if (
+      seasonalNotice.enabled === true &&
+      (typeof seasonalNotice.text !== "string" || !seasonalNotice.text.trim())
+    ) {
+      issues.push(
+        makeIssue(
+          "seasonal-notice-text-required",
+          "error",
+          "Notice message",
+          "site.seasonalNotice.text",
+          "Seasonal notice is turned on, so Notice message cannot be blank.",
+          "Enter a notice message to display to shoppers, or turn off 'Turn on seasonal notice'."
+        )
+      );
+    }
+    if (
+      seasonalNotice.link !== undefined &&
+      seasonalNotice.link !== null &&
+      typeof seasonalNotice.link !== "string"
+    ) {
+      issues.push(
+        makeIssue(
+          "seasonal-notice-link-type",
+          "error",
+          "Notice link (optional)",
+          "site.seasonalNotice.link",
+          "site.seasonalNotice.link must be a text string.",
+          "Enter a page path or URL (e.g. events.html), or leave the field blank."
+        )
+      );
+    }
+    return issues;
+  }
+
+  /**
+   * Validates content.json site.social.
+   * Any platform URL may be omitted or blank to hide it; every populated URL
+   * must be a string starting with https://.
+   */
+  function validateSiteSocial(social) {
+    var issues = [];
+    if (social === undefined || social === null) {
+      return issues;
+    }
+    if (typeof social !== "object" || Array.isArray(social)) {
+      issues.push(
+        makeIssue(
+          "site-social-object",
+          "error",
+          "Social profile links",
+          "site.social",
+          "site.social must be an object.",
+          "Fix the Social profile links under Site Settings."
+        )
+      );
+      return issues;
+    }
+    var keys = Object.keys(social);
+    for (var i = 0; i < keys.length; i++) {
+      var key = keys[i];
+      var val = social[key];
+      if (val === undefined || val === null || val === "") {
+        continue;
+      }
+      var label = SITE_SOCIAL_CHANNELS[key] || key;
+      if (
+        typeof val !== "string" ||
+        !val.startsWith("https://") ||
+        val.trim().length <= "https://".length
+      ) {
+        issues.push(
+          makeIssue(
+            "site-social-url",
+            "error",
+            "Social profile links -> " + label,
+            "site.social." + key,
+            "Social link '" + label + "' must start with https:// (found " + JSON.stringify(val) + ").",
+            "Enter a full https:// URL for " + label + ", or leave the field blank to hide it."
+          )
+        );
+      }
+    }
     return issues;
   }
 
@@ -1500,7 +1720,8 @@
       .concat(validateProductVariants(product))
       .concat(validateProductSale(product))
       .concat(validateProductRating(product, ctx))
-      .concat(validatePairsWithProduct(product, ctx));
+      .concat(validatePairsWithProduct(product, ctx))
+      .concat(validateProductEstimatedBatchDate(product));
 
     // Check bundles containing this product with its updated price
     if (product && product.id && Array.isArray(ctx.bundles) && ctx.productsById) {
@@ -1556,9 +1777,16 @@
    */
   function validateContent(contentData) {
     if (!contentData || typeof contentData !== "object") return [];
-    var search = contentData.search;
-    if (!search || typeof search !== "object") return [];
-    return validateSearchExtraSynonyms(search.extraSynonyms);
+    var issues = [];
+    if (contentData.search && typeof contentData.search === "object") {
+      issues = issues.concat(validateSearchExtraSynonyms(contentData.search.extraSynonyms));
+    }
+    if (contentData.site && typeof contentData.site === "object") {
+      issues = issues
+        .concat(validateSeasonalNotice(contentData.site.seasonalNotice))
+        .concat(validateSiteSocial(contentData.site.social));
+    }
+    return issues;
   }
 
   /**
@@ -1613,6 +1841,9 @@
     validateProductSale: validateProductSale,
     validateProductRating: validateProductRating,
     validatePairsWithProduct: validatePairsWithProduct,
+    validateProductEstimatedBatchDate: validateProductEstimatedBatchDate,
+    validateSeasonalNotice: validateSeasonalNotice,
+    validateSiteSocial: validateSiteSocial,
     validateCategorySales: validateCategorySales,
     validateVolumePricing: validateVolumePricing,
     validateSearchExtraSynonyms: validateSearchExtraSynonyms,

@@ -740,7 +740,271 @@ console.log(
     buildSrc.includes('require("../admin/cms-validation-rules.js")'),
     "scripts/build-site-data.js must import admin/cms-validation-rules.js"
   );
+  assert(
+    /cmsRules\s*\.\s*validatePairsWithProduct\(/.test(qaSrc) &&
+      /cmsRules\s*\.\s*validateProductEstimatedBatchDate\(/.test(qaSrc) &&
+      /cmsRules\s*\.\s*validateContent\(/.test(qaSrc),
+    "scripts/qa-check.js must delegate pairsWith, estimatedBatchDate, and content checks to cmsRules"
+  );
+  assert(
+    !qaSrc.includes("Expected at least 16 botanical products") &&
+      !qaSrc.includes("Expected >= 19 products") &&
+      !qaSrc.includes("Expected >= 5, found"),
+    "scripts/qa-check.js must not enforce hardcoded catalog count floors"
+  );
 }
+
+// ---------------------------------------------------------------------------
+// 5. Optional fields & unified content/product rules (CMS + CI parity)
+// ---------------------------------------------------------------------------
+console.log(
+  "--- 5. Optional fields (estimatedBatchDate, pairsWith, ritualTitle, seasonalNotice, social) ---"
+);
+{
+  // Coming-soon product without estimatedBatchDate (omitted, null, or blank) passes
+  for (const batchVal of [undefined, null, ""]) {
+    const prod = {
+      id: "new-salve",
+      name: "New Salve",
+      price: 18,
+      category: "salves",
+      comingSoon: true
+    };
+    if (batchVal !== undefined) prod.estimatedBatchDate = batchVal;
+    const res = rules.validateEntry("products", prod, SAMPLE_CONTEXT);
+    assert.strictEqual(
+      res.valid,
+      true,
+      `Coming-soon product with estimatedBatchDate=${JSON.stringify(batchVal)} must pass`
+    );
+  }
+
+  // Coming-soon product with valid estimatedBatchDate passes
+  assert.strictEqual(
+    rules.validateProductEstimatedBatchDate({
+      id: "new-salve",
+      comingSoon: true,
+      estimatedBatchDate: "Early Autumn 2026"
+    }).length,
+    0,
+    "Valid estimatedBatchDate string passes"
+  );
+
+  // Malformed populated estimatedBatchDate fails
+  for (const badBatch of ["   ", 2026, true, ["Oct 15"]]) {
+    const issues = rules.validateEntry(
+      "products",
+      { id: "new-salve", price: 18, comingSoon: true, estimatedBatchDate: badBatch },
+      SAMPLE_CONTEXT
+    );
+    assert(
+      !issues.valid && issues.errors.some((i) => i.ruleId === "product-estimated-batch-date"),
+      `Malformed estimatedBatchDate=${JSON.stringify(badBatch)} must fail`
+    );
+  }
+
+  // Botanical product without pairsWith or ritualTitle (omitted, null, empty) passes
+  for (const variant of [
+    { id: "frankincense-salve", price: 20, category: "salves" },
+    { id: "frankincense-salve", price: 20, category: "salves", pairsWith: null, ritualTitle: null },
+    { id: "frankincense-salve", price: 20, category: "salves", pairsWith: [], ritualTitle: "" },
+    {
+      id: "frankincense-salve",
+      price: 20,
+      category: "salves",
+      pairsWith: ["sleep-salve"],
+      ritualTitle: ""
+    }
+  ]) {
+    const res = rules.validateEntry("products", variant, SAMPLE_CONTEXT);
+    assert.strictEqual(
+      res.valid,
+      true,
+      `Optional pairsWith/ritualTitle payload ${JSON.stringify(variant)} must pass`
+    );
+  }
+
+  // Malformed ritualTitle fails even when pairsWith is omitted
+  for (const badTitle of ["   ", 42, { title: "Bad" }]) {
+    const issues = rules.validatePairsWithProduct(
+      { id: "frankincense-salve", ritualTitle: badTitle },
+      SAMPLE_CONTEXT
+    );
+    assert(
+      issues.some((i) => i.ruleId === "pairs-with-ritual-title"),
+      `Malformed ritualTitle=${JSON.stringify(badTitle)} must fail even without pairsWith`
+    );
+  }
+
+  // Malformed pairsWith entries fail (non-array, blank string, self-ref, unknown ID)
+  assert(
+    rules
+      .validatePairsWithProduct(
+        { id: "frankincense-salve", pairsWith: "sleep-salve" },
+        SAMPLE_CONTEXT
+      )
+      .some((i) => i.ruleId === "pairs-with-array"),
+    "Non-array pairsWith must fail"
+  );
+  assert(
+    rules
+      .validatePairsWithProduct({ id: "frankincense-salve", pairsWith: [""] }, SAMPLE_CONTEXT)
+      .some((i) => i.ruleId === "pairs-with-unknown-id"),
+    "Blank string inside pairsWith must fail"
+  );
+
+  // site.seasonalNotice: omitted or disabled with blank/omitted text passes
+  for (const notice of [
+    undefined,
+    null,
+    { enabled: false },
+    { enabled: false, text: "", showInCart: true, showInHeader: false },
+    { enabled: false, text: "   ", showInCart: false, showInHeader: false },
+    {
+      enabled: true,
+      text: "Autumn foraging break Oct 15-Nov 1",
+      showInCart: true,
+      showInHeader: false
+    }
+  ]) {
+    const payload = notice === undefined ? { site: {} } : { site: { seasonalNotice: notice } };
+    const res = rules.validateEntry("content", payload);
+    assert.strictEqual(res.valid, true, `Valid seasonalNotice=${JSON.stringify(notice)} must pass`);
+  }
+
+  // site.seasonalNotice: enabled: true with missing/blank/whitespace text fails
+  for (const badNotice of [
+    { enabled: true },
+    { enabled: true, text: "" },
+    { enabled: true, text: "   " }
+  ]) {
+    const res = rules.validateEntry("content", { site: { seasonalNotice: badNotice } });
+    assert(
+      !res.valid && res.errors.some((i) => i.ruleId === "seasonal-notice-text-required"),
+      `Enabled seasonalNotice with blank text (${JSON.stringify(badNotice)}) must fail`
+    );
+  }
+
+  // site.seasonalNotice: wrong types fail
+  assert(
+    rules
+      .validateSeasonalNotice({ enabled: "yes", text: "Hi" })
+      .some((i) => i.ruleId === "seasonal-notice-enabled"),
+    "Non-boolean seasonalNotice.enabled must fail"
+  );
+  assert(
+    rules
+      .validateSeasonalNotice({ enabled: false, showInCart: "true" })
+      .some((i) => i.ruleId === "seasonal-notice-show-in-cart"),
+    "Non-boolean seasonalNotice.showInCart must fail"
+  );
+  assert(
+    rules
+      .validateSeasonalNotice({ enabled: false, text: 123 })
+      .some((i) => i.ruleId === "seasonal-notice-text-type"),
+    "Non-string seasonalNotice.text must fail"
+  );
+
+  // site.social: omitted, empty, or any/all primary channels cleared passes
+  for (const social of [
+    undefined,
+    null,
+    {},
+    { instagram: "", tiktok: "", facebook: "", etsy: "", pinterest: "", youtube: "" },
+    { instagram: "https://www.instagram.com/yallternativeliving", tiktok: "" },
+    { etsy: "https://www.etsy.com/shop/YallternativeLivinCO" }
+  ]) {
+    const payload = social === undefined ? { site: {} } : { site: { social } };
+    const res = rules.validateEntry("content", payload);
+    assert.strictEqual(res.valid, true, `Valid site.social=${JSON.stringify(social)} must pass`);
+  }
+
+  // site.social: non-HTTPS URLs fail
+  for (const badSocial of [
+    { instagram: "http://instagram.com/yallternativeliving" },
+    { tiktok: "www.tiktok.com/@yallternativeliving" },
+    { facebook: "https://" },
+    { etsy: "   " },
+    { youtube: 12345 }
+  ]) {
+    const res = rules.validateEntry("content", { site: { social: badSocial } });
+    assert(
+      !res.valid && res.errors.some((i) => i.ruleId === "site-social-url"),
+      `Invalid site.social=${JSON.stringify(badSocial)} must fail`
+    );
+  }
+
+  // Pre-save hook blocks invalid content (enabled seasonalNotice with blank text + non-HTTPS social)
+  const mockBanner = {
+    hidden: true,
+    firstChild: null,
+    textContent: "",
+    removeChild() {},
+    classList: { add() {}, remove() {} }
+  };
+  const invalidContentEvent = {
+    entry: {
+      get: (k) =>
+        k === "collection"
+          ? "_singletons"
+          : k === "slug"
+            ? "content"
+            : k === "data"
+              ? {
+                  site: {
+                    seasonalNotice: { enabled: true, text: "" },
+                    social: { instagram: "http://instagram.com/test", tiktok: "" }
+                  }
+                }
+              : undefined
+    }
+  };
+  let contentErr = null;
+  try {
+    cmsLabels.handlePreSaveValidate(invalidContentEvent, {
+      context: SAMPLE_CONTEXT,
+      banner: mockBanner,
+      hash: "#/collections/_singletons/entries/content"
+    });
+  } catch (err) {
+    contentErr = err;
+  }
+  assert(contentErr, "Invalid content preSave must throw to block save");
+  assert(
+    contentErr.validationIssues.some((i) => i.ruleId === "seasonal-notice-text-required") &&
+      contentErr.validationIssues.some((i) => i.ruleId === "site-social-url"),
+    "Blocked content save must report both seasonalNotice and site.social errors"
+  );
+  assert.strictEqual(mockBanner.hidden, false, "Blocked content save must reveal banner");
+
+  // Pre-save hook allows clearing optional social links & disabled seasonalNotice text
+  mockBanner.hidden = true;
+  const validContentEvent = {
+    entry: {
+      get: (k) =>
+        k === "collection"
+          ? "_singletons"
+          : k === "slug"
+            ? "content"
+            : k === "data"
+              ? {
+                  site: {
+                    seasonalNotice: { enabled: false, text: "" },
+                    social: { instagram: "", tiktok: "", facebook: "", etsy: "" }
+                  }
+                }
+              : undefined
+    }
+  };
+  cmsLabels.handlePreSaveValidate(validContentEvent, {
+    context: SAMPLE_CONTEXT,
+    banner: mockBanner,
+    hash: "#/collections/_singletons/entries/content"
+  });
+  assert.strictEqual(mockBanner.hidden, true, "Valid optional-cleared content keeps banner hidden");
+}
+
+console.log("✓ Optional field omissions and malformed populated values verified for CMS & CI");
 
 console.log("==================================================");
 console.log("Shared CMS Validation Rules: All tests passed.");

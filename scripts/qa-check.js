@@ -4767,73 +4767,57 @@ section("Journal post pages (one indexable page per post)");
 /* ---------- Complete the Ritual Smart Cross-Sells (R2) ---------- */
 section("Complete the Ritual Smart Cross-Sells (R2)");
 try {
+  var ritualContentJson = JSON.parse(
+    fs.readFileSync(path.join(ROOT, "assets/data/content.json"), "utf8")
+  );
+  var ritualDefaults =
+    (ritualContentJson && ritualContentJson.site && ritualContentJson.site.ritualDefaults) || {};
+  var productsByIdMap = {};
+  PRODUCTS.forEach(function (p) {
+    if (p && p.id) productsByIdMap[p.id] = p;
+  });
+
   var botanicalProducts = PRODUCTS.filter(function (p) {
     return ["salves", "body", "soaks", "potions", "ritual"].includes(p.category);
   });
 
-  if (botanicalProducts.length >= 10) {
-    ok("Found " + botanicalProducts.length + " botanical & apothecary products in catalog");
-  } else {
-    fail(
-      "Botanical products count",
-      "Expected at least 10 botanical products, found " + botanicalProducts.length
-    );
-  }
+  ok("Found " + botanicalProducts.length + " botanical & apothecary product(s) in catalog");
 
-  var allProdIds = new Set(
-    PRODUCTS.map(function (p) {
-      return p.id;
-    })
-  );
-
-  /* "Pairs well with" and the headline are optional in /admin; a product with
-     neither has no ritual section to check. */
-  var ritualProducts = botanicalProducts.filter(function (p) {
-    return p.pairsWith || p.ritualTitle;
-  });
-  if (ritualProducts.length < 10) {
-    fail("Ritual pairings", "only " + ritualProducts.length + " products have any to check");
-  }
-  ritualProducts.forEach(function (p) {
-    // Check pairsWith and ritualTitle
-    if (p.pairsWith === undefined) {
-      ok(p.id + ": no pairings chosen");
-    } else if (Array.isArray(p.pairsWith) && p.pairsWith.length >= 1) {
-      ok(p.id + ": pairsWith array populated with " + p.pairsWith.length + " items");
+  // Validate pairsWith and ritualTitle across every product via shared CMS rules
+  PRODUCTS.forEach(function (p) {
+    var pairIssues = cmsRules
+      .validatePairsWithProduct(p, { productsById: productsByIdMap })
+      .filter(function (issue) {
+        return issue.severity === "error";
+      });
+    if (!pairIssues.length) {
+      if (Array.isArray(p.pairsWith) && p.pairsWith.length > 0) {
+        ok(
+          p.id +
+            ": pairsWith valid (" +
+            p.pairsWith.length +
+            " item(s), referential integrity and non-self-pairing passed)"
+        );
+      }
     } else {
-      fail(p.id + ": missing or empty pairsWith array", JSON.stringify(p.pairsWith));
-    }
-
-    if (p.ritualTitle === undefined) {
-      ok(p.id + ": no ritualTitle, so the page uses its own headline");
-    } else if (typeof p.ritualTitle === "string" && p.ritualTitle.trim().length > 0) {
-      ok(p.id + ": ritualTitle defined as '" + p.ritualTitle + "'");
-    } else {
-      fail(p.id + ": missing or empty ritualTitle", String(p.ritualTitle));
-    }
-
-    if (Array.isArray(p.pairsWith)) {
-      p.pairsWith.forEach(function (pairedId) {
-        if (allProdIds.has(pairedId)) {
-          ok(p.id + " -> " + pairedId + ": referential integrity valid");
-        } else {
-          fail(p.id + ": pairsWith unknown ID '" + pairedId + "'");
-        }
-        if (pairedId !== p.id) {
-          ok(p.id + ": no self-referencing in pairsWith");
-        } else {
-          fail(p.id + ": self-referencing pairsWith found");
-        }
+      pairIssues.forEach(function (issue) {
+        fail(p.id + ": " + issue.message, issue.fix);
       });
     }
+  });
 
+  botanicalProducts.forEach(function (p) {
     // Check PDP HTML rendering
     var pdpHtmlPath = path.join(ROOT, "products", p.id + ".html");
     if (fs.existsSync(pdpHtmlPath)) {
       var pdpHtml = fs.readFileSync(pdpHtmlPath, "utf8");
       var hasRitualSection = pdpHtml.indexOf('class="pdp-ritual-section"') !== -1;
       var hasRitualId = pdpHtml.indexOf('id="pdpRitualSection"') !== -1;
-      var hasRitualTitle = !p.ritualTitle || pdpHtml.indexOf(escapeHtml(p.ritualTitle)) !== -1;
+      var expectedRitualTitle =
+        typeof p.ritualTitle === "string" && p.ritualTitle.trim().length > 0
+          ? p.ritualTitle
+          : ritualDefaults.title || "Botanical Pairing";
+      var hasRitualTitle = pdpHtml.indexOf(escapeHtml(expectedRitualTitle)) !== -1;
       var hasAddBtn = pdpHtml.indexOf('id="pdpRitualAddBtn"') !== -1;
       var hasTotalPrice = pdpHtml.indexOf('id="pdpRitualTotalPrice"') !== -1;
       var hasNoReveal =
@@ -4841,8 +4825,9 @@ try {
         pdpHtml.indexOf('class="reveal pdp-ritual-section"') === -1;
 
       // The build drops partners that cannot be bought (Coming Soon / no
-      // stock), so a product whose every partner is unbuyable renders no
-      // section at all -- and must not: "Add All" used to add one.
+      // stock), so a product whose every partner is unbuyable (or has no
+      // pairsWith configured) renders no section at all -- and must not:
+      // "Add All" used to add one.
       var buyablePartners = (p.pairsWith || []).filter(function (pairedId) {
         var q = PRODUCTS.find(function (cand) {
           return cand && cand.id === pairedId;
@@ -4858,7 +4843,11 @@ try {
           ok(
             p.id +
               ": PDP renders no ritual section (" +
-              (selfUnbuyable ? "the product itself is not on sale" : "every partner is unbuyable") +
+              (selfUnbuyable
+                ? "the product itself is not on sale"
+                : !Array.isArray(p.pairsWith) || p.pairsWith.length === 0
+                  ? "no pairsWith configured"
+                  : "every partner is unbuyable") +
               ")"
           );
         } else {
@@ -5007,10 +4996,10 @@ try {
     return p && p.id;
   });
 
-  if (pdpProducts.length >= 10) {
-    ok("Found " + pdpProducts.length + " products for PDP sticky bar validation");
+  if (pdpProducts.length > 0) {
+    ok("Found " + pdpProducts.length + " product(s) for PDP sticky bar validation");
   } else {
-    fail("PDP product count", "Expected >= 10 products, found " + pdpProducts.length);
+    fail("PDP product count", "Expected at least 1 product in catalog, found 0");
   }
 
   pdpProducts.forEach(function (p) {
@@ -5239,39 +5228,38 @@ section("Milestone 3: CMS Merchandising, Schema Validation & Quiz Integrity");
       fail("content.json site.announcement invalid", JSON.stringify(site.announcement));
     }
 
-    // seasonalNotice defaults
-    if (
-      site.seasonalNotice &&
-      typeof site.seasonalNotice.enabled === "boolean" &&
-      typeof site.seasonalNotice.text === "string" &&
-      typeof site.seasonalNotice.showInCart === "boolean" &&
-      typeof site.seasonalNotice.showInHeader === "boolean"
-    ) {
+    // Shared content validation (site.seasonalNotice, site.social, search.extraSynonyms)
+    var contentIssues = cmsRules.validateContent(contentJson).filter(function (issue) {
+      return issue.severity === "error";
+    });
+    var seasonalIssues = contentIssues.filter(function (issue) {
+      return issue.fieldPath && issue.fieldPath.indexOf("site.seasonalNotice") === 0;
+    });
+    if (!seasonalIssues.length) {
+      var sn = site.seasonalNotice || {};
       ok(
-        "content.json site.seasonalNotice defaults valid (enabled=" +
-          site.seasonalNotice.enabled +
+        "content.json site.seasonalNotice valid (enabled=" +
+          Boolean(sn.enabled) +
           ", showInCart=" +
-          site.seasonalNotice.showInCart +
+          Boolean(sn.showInCart) +
           ")"
       );
     } else {
-      fail("content.json site.seasonalNotice invalid", JSON.stringify(site.seasonalNotice));
+      seasonalIssues.forEach(function (issue) {
+        fail("content.json " + issue.message, issue.fix);
+      });
     }
 
-    // social profile URLs
-    var social = site.social || {};
-    var socialKeys = ["instagram", "tiktok", "facebook", "etsy", "pinterest", "youtube"];
-    var allSocialsValid = socialKeys.every(function (k) {
-      var val = social[k];
-      if (val === undefined || val === null || val === "") return true;
-      if (typeof val !== "string") return false;
-      return val.startsWith("https://");
+    // social profile URLs (any platform may be omitted/blank; populated URLs must use https://)
+    var socialIssues = contentIssues.filter(function (issue) {
+      return issue.fieldPath && issue.fieldPath.indexOf("site.social") === 0;
     });
-    // The editor says "Leave any blank to hide it", and the footer does.
-    if (allSocialsValid) {
-      ok("content.json site.social: every profile link that is filled in uses https://");
+    if (!socialIssues.length) {
+      ok("content.json site.social valid (all non-empty URLs use https://; blank channels hidden)");
     } else {
-      fail("content.json site.social invalid", JSON.stringify(social));
+      socialIssues.forEach(function (issue) {
+        fail("content.json " + issue.message, issue.fix);
+      });
     }
 
     // ritualDefaults
@@ -5301,30 +5289,34 @@ section("Milestone 3: CMS Merchandising, Schema Validation & Quiz Integrity");
       fail("content.json quiz structure missing or incomplete");
     }
 
-    // products.json estimatedBatchDate on comingSoon products
+    // products.json comingSoon products & optional estimatedBatchDate (via shared CMS rules)
     var productsJson = JSON.parse(
       fs.readFileSync(path.join(ROOT, "assets/data/products.json"), "utf8")
     );
-    var comingSoonProducts = (productsJson.products || []).filter(function (p) {
-      return p.comingSoon === true;
+    var rawProducts = productsJson.products || [];
+    var comingSoonProducts = rawProducts.filter(function (p) {
+      return p && p.comingSoon === true;
     });
-    // Any number may be coming soon, none included: they launch. The date is
-    // optional in /admin, so only one that is there is checked.
-    ok(comingSoonProducts.length + " coming-soon product(s) in products.json");
-    var allBatchDatesValid = comingSoonProducts.every(function (p) {
-      return (
-        p.estimatedBatchDate === undefined ||
-        (typeof p.estimatedBatchDate === "string" && p.estimatedBatchDate.trim().length > 0)
-      );
+    ok("Found " + comingSoonProducts.length + " coming-soon product(s) in products.json");
+
+    var batchDateIssues = [];
+    rawProducts.forEach(function (p) {
+      cmsRules.validateProductEstimatedBatchDate(p).forEach(function (issue) {
+        if (issue.severity === "error") batchDateIssues.push(issue);
+      });
     });
-    if (allBatchDatesValid) {
+    if (!batchDateIssues.length) {
       ok(
-        "All " +
+        "products.json estimatedBatchDate values valid across " +
+          rawProducts.length +
+          " product(s) (" +
           comingSoonProducts.length +
-          " coming-soon products have a usable estimatedBatchDate or none"
+          " coming-soon)"
       );
     } else {
-      fail("products.json comingSoon products missing valid estimatedBatchDate");
+      batchDateIssues.forEach(function (issue) {
+        fail("products.json " + issue.message, issue.fix);
+      });
     }
   } catch (e) {
     fail("Canonical Data Validation QA check failed", e.message);
