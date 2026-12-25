@@ -3714,6 +3714,15 @@
         "tpl.ugcPostContext"
       ],
       "note": "UGC social post link sr-only context suffix"
+    },
+    {
+      "key": "tpl.selectLanguageCurrent",
+      "text": "Select language, current language {code}, {name}",
+      "source": "assets/js/translator.js",
+      "verify": [
+        "tpl.selectLanguageCurrent"
+      ],
+      "note": "aria-label for .lang-toggle button in the header language switcher"
     }
   ]
 }

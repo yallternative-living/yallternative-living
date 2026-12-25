@@ -661,6 +661,39 @@ async function runAllSuites() {
     const indicator = toggleBtn.querySelector(".lang-current-code");
     assert.ok(indicator, ".lang-current-code indicator exists");
     assert.strictEqual(indicator.textContent, "EN");
+
+    // Switching to Spanish localizes #langDropdown and .lang-toggle while preserving option endonyms
+    await translator.setLanguage("es");
+    assert.strictEqual(
+      dropdown.getAttribute("aria-label"),
+      es("nav.selectLanguage"),
+      "#langDropdown aria-label localized to Spanish"
+    );
+    assert.strictEqual(
+      toggleBtn.getAttribute("aria-label"),
+      es("tpl.selectLanguageCurrent").replace("{code}", "ES").replace("{name}", "Español"),
+      ".lang-toggle aria-label localized to Spanish"
+    );
+    options.forEach((opt, idx) => {
+      assert.strictEqual(
+        opt.getAttribute("lang"),
+        expectedCodes[idx],
+        "option endonym keeps its native lang attribute in Spanish mode"
+      );
+    });
+
+    // Switching back to English restores English ARIA labels
+    await translator.setLanguage("en");
+    assert.strictEqual(
+      dropdown.getAttribute("aria-label"),
+      "Select language",
+      "#langDropdown aria-label restored to English"
+    );
+    assert.strictEqual(
+      toggleBtn.getAttribute("aria-label"),
+      "Select language, current language EN, English",
+      ".lang-toggle aria-label restored to English"
+    );
   });
 
   // ----------------------------------------------------
@@ -855,6 +888,35 @@ async function runAllSuites() {
       mixedPara.appendChild(new MockTextNode("Zzznope untranslatable string"));
       container.appendChild(mixedPara);
 
+      /* 7. Image alt fixtures: descriptive lookup, data-i18n-alt, data-i18n-tpl-alt,
+         decorative empty alt="", and untranslated proper-noun product name alt. */
+      const editorialImg = new MockElement("img");
+      editorialImg.setAttribute("alt", "Handmade shea butter body care from Y'allternative Living");
+      container.appendChild(editorialImg);
+
+      const keyedImg = new MockElement("img");
+      keyedImg.setAttribute("alt", "Enlarged product image");
+      keyedImg.setAttribute("data-i18n-alt", "auto.enlargedProductImage.5c2918");
+      container.appendChild(keyedImg);
+
+      const tplImg = new MockElement("img");
+      tplImg.setAttribute("alt", "Enlarge photo of Sleep Salve");
+      tplImg.setAttribute("data-i18n-tpl-alt", "tpl.enlargePhoto");
+      tplImg.setAttribute("data-i18n-vars", JSON.stringify({ product: "Sleep Salve" }));
+      container.appendChild(tplImg);
+
+      const decorativeImg = new MockElement("img");
+      decorativeImg.setAttribute("alt", "");
+      container.appendChild(decorativeImg);
+
+      const productImg = new MockElement("img");
+      productImg.setAttribute("alt", "Hush Y'all Magnesium Arnica Sleep Salve");
+      container.appendChild(productImg);
+
+      const untranslatedBtn = new MockElement("button");
+      untranslatedBtn.setAttribute("aria-label", "Zzznope untranslatable aria label");
+      container.appendChild(untranslatedBtn);
+
       mockDocument.body.appendChild(container);
       mockDocument.title = "Self-Care For The Black Sheep & Bold Hearts";
 
@@ -886,33 +948,84 @@ async function runAllSuites() {
         "title attribute translated to Spanish"
       );
       assert.strictEqual(
+        editorialImg.getAttribute("alt"),
+        es("auto.handmadeSheaButterBody.659bbb"),
+        "editorial img[alt] translated to Spanish via dictionary lookup"
+      );
+      assert.strictEqual(
+        keyedImg.getAttribute("alt"),
+        es("auto.enlargedProductImage.5c2918"),
+        "data-i18n-alt img[alt] translated to Spanish"
+      );
+      assert.strictEqual(
+        tplImg.getAttribute("alt"),
+        es("tpl.enlargePhoto").replace("{product}", "Sleep Salve"),
+        "data-i18n-tpl-alt img[alt] translated to Spanish"
+      );
+      assert.strictEqual(
+        decorativeImg.getAttribute("alt"),
+        "",
+        "decorative img with alt='' remains empty"
+      );
+      assert.strictEqual(
+        productImg.getAttribute("alt"),
+        "Hush Y'all Magnesium Arnica Sleep Salve",
+        "untranslated proper-noun product img[alt] stays in English"
+      );
+      assert.strictEqual(
         mockDocument.title,
         "Autocuidado para Black Sheep & Bold Hearts",
         "document.title translated to Spanish"
       );
 
-      /* Language marking. The document element stays English (suite 8); the
-         mark goes on the elements whose text was genuinely replaced, so a
-         screen reader switches voice for those and only those. */
+      /* Language marking (WCAG SC 3.1.1 H57 & SC 3.1.2 H58).
+         The document element is now lang="es", so translated elements inherit
+         "es" cleanly without redundant marks, while untranslated English
+         elements and attributes receive lang="en". */
+      assert.strictEqual(
+        mockDocument.documentElement.getAttribute("lang"),
+        "es",
+        "document element lang synchronized to es"
+      );
       assert.strictEqual(
         p.getAttribute("lang"),
-        "es",
-        "element whose text node was replaced is marked lang=es"
+        null,
+        "translated element inherits lang=es from documentElement"
       );
       assert.strictEqual(
         cartBtn.getAttribute("lang"),
-        "es",
-        "data-i18n element whose text was replaced is marked lang=es"
+        null,
+        "translated data-i18n element inherits lang=es from documentElement"
       );
       assert.strictEqual(
         menuBtn.getAttribute("lang"),
         null,
-        "element with only a translated aria-label is NOT marked (no text was replaced)"
+        "element with translated aria-label inherits lang=es"
       );
       assert.strictEqual(
         searchInput.getAttribute("lang"),
         null,
-        "element with only a translated placeholder is NOT marked"
+        "element with translated placeholder inherits lang=es"
+      );
+      assert.strictEqual(
+        editorialImg.getAttribute("lang"),
+        null,
+        "translated editorial img inherits lang=es"
+      );
+      assert.strictEqual(
+        decorativeImg.getAttribute("lang"),
+        null,
+        "decorative img with alt='' is not marked with lang"
+      );
+      assert.strictEqual(
+        productImg.getAttribute("lang"),
+        "en",
+        "untranslated product-name img[alt] is marked lang=en"
+      );
+      assert.strictEqual(
+        untranslatedBtn.getAttribute("lang"),
+        "en",
+        "element with untranslated English aria-label is marked lang=en"
       );
       assert.strictEqual(
         container.getAttribute("lang"),
@@ -921,13 +1034,13 @@ async function runAllSuites() {
       );
       assert.strictEqual(
         leakHeading.getAttribute("lang"),
-        "es",
-        "fully translated heading is marked lang=es"
+        null,
+        "fully translated heading inherits lang=es"
       );
       assert.strictEqual(
         leakChild.getAttribute("lang"),
         "en",
-        "untranslated child under a marked ancestor is counter-marked lang=en"
+        "untranslated child under html[lang=es] is marked lang=en"
       );
       assert.strictEqual(
         mixedPara.getAttribute("lang"),
@@ -955,13 +1068,38 @@ async function runAllSuites() {
         "aria-label restored to English"
       );
       assert.strictEqual(
+        editorialImg.getAttribute("alt"),
+        "Handmade shea butter body care from Y'allternative Living",
+        "editorial img[alt] restored to English"
+      );
+      assert.strictEqual(
+        keyedImg.getAttribute("alt"),
+        "Enlarged product image",
+        "data-i18n-alt img[alt] restored to English"
+      );
+      assert.strictEqual(
+        tplImg.getAttribute("alt"),
+        "Enlarge photo of Sleep Salve",
+        "data-i18n-tpl-alt img[alt] restored to English"
+      );
+      assert.strictEqual(
+        productImg.getAttribute("lang"),
+        null,
+        "product img lang=en mark removed on switch back"
+      );
+      assert.strictEqual(
+        untranslatedBtn.getAttribute("lang"),
+        null,
+        "untranslated aria-label lang=en mark removed on switch back"
+      );
+      assert.strictEqual(
         mockDocument.title,
         "Self-Care For The Black Sheep & Bold Hearts",
         "document.title restored to English"
       );
 
-      /* Every mark this engine added comes off again -- including the
-         counter-marks. A leftover lang attribute is a wrong announcement that
+      /* Every mark this engine added comes off again -- including lang="en"
+         overrides. A leftover lang attribute is a wrong announcement that
          outlives the translation that justified it. */
       assert.strictEqual(p.getAttribute("lang"), null, "lang mark removed on switch back");
       assert.strictEqual(
@@ -977,12 +1115,12 @@ async function runAllSuites() {
       assert.strictEqual(
         leakChild.getAttribute("lang"),
         null,
-        "counter-mark removed on switch back"
+        "lang=en mark removed on switch back"
       );
       assert.strictEqual(
         mockDocument.documentElement.getAttribute("lang"),
         "en",
-        "document element was never touched in the first place"
+        "document element lang restored to en"
       );
     }
   );
@@ -1141,16 +1279,15 @@ async function runAllSuites() {
         "es",
         "Language saved to localStorage['yl-lang']"
       );
-      /* NOT "es". Dictionary coverage is about half of a page, so declaring
-         the whole document Spanish would make a screen reader apply Spanish
-         phonetics to the English half -- WCAG 2.1 SC 3.1.1 (Level A). The document
-         stays English and only the elements whose text was actually replaced
-         are marked; see suite 4. Raise coverage to ~100% and this pin is the
-         thing to revisit. */
       assert.strictEqual(
         mockDocument.documentElement.getAttribute("lang"),
-        "en",
-        "html[lang] stays en while page coverage is partial"
+        "es",
+        "html[lang] synchronized to es when Spanish is active"
+      );
+      assert.strictEqual(
+        mockDocument.documentElement.getAttribute("data-yl-lang"),
+        "es",
+        "html[data-yl-lang] synchronized to es"
       );
       assert.strictEqual(
         mockDocument.documentElement.getAttribute("dir"),
@@ -1495,8 +1632,8 @@ async function runAllSuites() {
       );
       assert.strictEqual(
         giftBtn.getAttribute("lang"),
-        "es",
-        "a fully-translated template element is marked lang=es like any other"
+        null,
+        "a fully-translated template element inherits lang=es from documentElement"
       );
 
       // Switching away and back re-renders from the cached ENGLISH original

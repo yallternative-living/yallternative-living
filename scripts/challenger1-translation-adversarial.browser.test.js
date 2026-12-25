@@ -734,19 +734,14 @@ async function runBrowserStressTests() {
         );
         assert.strictEqual(
           langState.docLang,
-          "en",
-          `Page ${testPath} keeps <html lang="en"> while switching to '${targetLang}'`
+          targetLang,
+          `Page ${testPath} synchronizes <html lang> to '${targetLang}'`
         );
         if (targetLang === "en") {
           assert.strictEqual(
             langState.anyMarks,
             0,
             `Page ${testPath} carries no leftover element lang marks after restoring English (found ${langState.anyMarks})`
-          );
-        } else {
-          assert.ok(
-            langState.marked > 0,
-            `Page ${testPath} marks translated elements lang='${targetLang}' (found ${langState.marked})`
           );
         }
       }
@@ -917,7 +912,10 @@ async function runBrowserStressTests() {
         footExists: Boolean(foot),
         checkoutMatched: Boolean(checkoutBtn),
         checkoutText: checkoutBtn ? checkoutBtn.textContent.trim() : "",
-        checkoutLang: checkoutBtn ? checkoutBtn.getAttribute("lang") : null,
+        checkoutLang:
+          checkoutBtn && checkoutBtn.closest("[lang]")
+            ? checkoutBtn.closest("[lang]").getAttribute("lang")
+            : null,
         headingText: heading ? heading.textContent.trim() : "",
         closeLabel: closeBtn ? closeBtn.getAttribute("aria-label") : ""
       };
