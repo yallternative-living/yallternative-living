@@ -235,6 +235,15 @@
         if (status === 400 && data && Array.isArray(data.unavailable) && data.unavailable.length) {
           err.unavailable = data.unavailable;
         }
+        if (
+          status === 400 &&
+          data &&
+          Array.isArray(data.shortened) &&
+          data.shortened.length &&
+          typeof ctx.lowerQuantities === "function"
+        ) {
+          err.shortened = ctx.lowerQuantities(data.shortened, ctx.sentItems);
+        }
         throw err;
       })
       .catch(function (err) {
@@ -272,7 +281,11 @@
           }
         }
         ctx.render();
-        var msg = removedNotice || (err && err.shopperMessage) || networkCheckoutError(err, ctx);
+        var msg =
+          removedNotice ||
+          (err && err.shortened) ||
+          (err && err.shopperMessage) ||
+          networkCheckoutError(err, ctx);
         ctx.announce(
           ctx.tr("tpl.checkoutErrorAnnounce", { message: msg }, "Checkout error: " + msg)
         );

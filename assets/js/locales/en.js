@@ -1502,7 +1502,9 @@
     "auto.yallternativeLivingBeardSalve.0fda94": "Y'allternative Living beard salve, handmade in Landrum, SC",
     "auto.yallternativeLivingHandmadeSmall.068095": "Y'allternative Living handmade small-batch apothecary salve, shimmer body oil, and botanicals crafted in Landrum, SC",
     "auto.yallternativeLivingSoakProduct.11cc09": "Y'allternative Living soak product out on a backroad tailgate",
-    "auto.yallternativeLivingUnisexTee.8c50e1": "Y'allternative Living unisex tee, our signature design"
+    "auto.yallternativeLivingUnisexTee.8c50e1": "Y'allternative Living unisex tee, our signature design",
+    "tpl.quantityLowered": "Only {count} left of {product}, so your cart now has {count} instead of {asked}. Check your total, then tap Checkout again.",
+    "tpl.ticketHolders": "{place}. Ticket holders only."
   }
 };
 
