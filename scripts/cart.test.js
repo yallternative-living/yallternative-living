@@ -1519,6 +1519,7 @@ assert(
       "Checkout Start carries item count, subtotal in cents, and isPickup"
     );
     delete mockWindow.plausible;
+    (windowListeners.pageshow || []).forEach((fn) => fn({ type: "pageshow", persisted: true }));
 
     let checkoutCalls = 0;
     let lastCheckoutOpts = null;
@@ -2673,6 +2674,7 @@ assert(
       await new Promise((r) => setTimeout(r, 0));
       await new Promise((r) => setTimeout(r, 0));
       eq(sentBody && sentBody.discount_code, undefined, "...and sends no discount_code");
+      (windowListeners.pageshow || []).forEach((fn) => fn({ type: "pageshow", persisted: true }));
       mockWindow.YL_CONTENT = { site: { loyaltyPointsPerDollar: 1 } };
 
       // Checkout carries the code...
@@ -2687,6 +2689,7 @@ assert(
         "WELCOME10",
         "checkout POSTs the applied code as discount_code"
       );
+      (windowListeners.pageshow || []).forEach((fn) => fn({ type: "pageshow", persisted: true }));
 
       // ...and a Worker refusal naming the code drops it, says why, and
       // reports the class.
@@ -3043,6 +3046,376 @@ assert(
       const kids = mockDocument.body.children;
       [landmark, alreadyInert].forEach((el) => kids.splice(kids.indexOf(el), 1));
       delete mockDocument.activeElement;
+    }
+
+    /* ==========================================================
+       Lock Checkout and Buy Now buttons until Stripe mounts or redirects
+       ========================================================== */
+    {
+      const tick = () => new Promise((r) => setTimeout(r, 0));
+      const savedContent = mockWindow.YL_CONTENT;
+      const savedEmbedded = mockWindow.YL_EMBEDDED_CHECKOUT;
+      const savedFetch = global.fetch;
+      const savedLocation = mockWindow.location;
+      const pageshow = windowListeners.pageshow || [];
+      let lastLocation = null;
+
+      try {
+        storage.clear();
+        storage.set(
+          "yl-cart-v1",
+          JSON.stringify({
+            version: 1,
+            items: [{ id: "physical-item", qty: 1, price: 20, name: "Physical Item" }]
+          })
+        );
+        mockWindow.YL_CONTENT = {
+          site: { loyaltyPointsPerDollar: 1, stripePublishableKey: "pk_test_lock_buttons" }
+        };
+        Object.defineProperty(mockWindow, "location", {
+          configurable: true,
+          get: () => lastLocation || savedLocation,
+          set: (val) => {
+            lastLocation = val;
+          }
+        });
+        YLCart.init({ force: true });
+
+        /* 1. checkout(): button stays locked while openEmbeddedCheckout() is pending,
+              then unlocks after mount resolves. */
+        let fetchCount = 0;
+        let resolveMount = null;
+        mockWindow.YL_EMBEDDED_CHECKOUT = {
+          open: () =>
+            new Promise((resolve) => {
+              resolveMount = resolve;
+            })
+        };
+        global.fetch = async () => {
+          fetchCount++;
+          return {
+            ok: true,
+            status: 200,
+            json: async () => ({
+              clientSecret: "cs_test_lock_checkout",
+              url: "https://checkout.stripe.com/pay/cs_test_lock_checkout"
+            })
+          };
+        };
+
+        checkoutButton()._listeners = {};
+        YLCart.open();
+        checkoutButton()._fire("click");
+        await tick();
+        await tick();
+        eq(fetchCount, 1, "checkout() sends one POST /api/checkout request");
+        assert(
+          typeof resolveMount === "function",
+          "openEmbeddedCheckout() started after 200 response"
+        );
+        eq(
+          checkoutButton().disabled,
+          true,
+          "checkout() keeps Checkout button disabled while Stripe embedded checkout mounts"
+        );
+        eq(
+          checkoutButton().textContent,
+          "Starting checkout…",
+          "checkout() keeps transitional label while Stripe embedded checkout mounts"
+        );
+        checkoutButton()._fire("click");
+        const blockedBuyNow = await YLCart.buyNow({ id: "physical-item", qty: 1 });
+        eq(blockedBuyNow, false, "buyNow() is blocked while drawer embedded checkout is mounting");
+        eq(fetchCount, 1, "duplicate clicks during embedded mount do not trigger a second POST");
+
+        resolveMount({ mode: "embedded" });
+        await tick();
+        await tick();
+        eq(
+          checkoutButton().disabled,
+          false,
+          "checkout() re-enables Checkout button after embedded mount resolves"
+        );
+        eq(
+          checkoutButton().textContent,
+          "Checkout",
+          "checkout() restores Checkout label after embedded mount resolves"
+        );
+
+        /* 2. checkout(): mount rejection without fallback URL recovers cleanly. */
+        mockWindow.YL_EMBEDDED_CHECKOUT = {
+          open: () => Promise.reject(new Error("Stripe init failed"))
+        };
+        global.fetch = async () => {
+          fetchCount++;
+          return {
+            ok: true,
+            status: 200,
+            json: async () => ({ clientSecret: "cs_test_reject_no_fallback" })
+          };
+        };
+        checkoutButton()._listeners = {};
+        YLCart.open();
+        checkoutButton()._fire("click");
+        await tick();
+        await tick();
+        eq(
+          checkoutButton().disabled,
+          false,
+          "checkout() re-enables Checkout button if embedded mount rejects without fallback"
+        );
+        eq(
+          checkoutButton().textContent,
+          "Checkout",
+          "checkout() restores Checkout label after mount rejection"
+        );
+        assert(errorText().length > 0, "checkout() displays an error after mount rejection");
+
+        /* 3. checkout(): hosted fallback keeps button locked with Redirecting… and
+              blocks duplicate clicks until pageshow restores it. */
+        lastLocation = null;
+        mockWindow.YL_EMBEDDED_CHECKOUT = {
+          open: () => Promise.reject(new Error("Stripe mount failed"))
+        };
+        global.fetch = async () => {
+          fetchCount++;
+          return {
+            ok: true,
+            status: 200,
+            json: async () => ({
+              clientSecret: "cs_test_hosted_fallback",
+              url: "https://checkout.stripe.com/pay/hosted_fallback"
+            })
+          };
+        };
+        checkoutButton()._listeners = {};
+        YLCart.open();
+        checkoutButton()._fire("click");
+        await tick();
+        await tick();
+        const countAfterFallback = fetchCount;
+        eq(
+          lastLocation,
+          "https://checkout.stripe.com/pay/hosted_fallback",
+          "checkout() hosted fallback redirects window.location"
+        );
+        eq(
+          checkoutButton().disabled,
+          true,
+          "checkout() hosted fallback keeps Checkout button disabled"
+        );
+        eq(
+          checkoutButton().textContent,
+          "Redirecting…",
+          "checkout() hosted fallback sets Redirecting… label"
+        );
+        checkoutButton()._fire("click");
+        eq(
+          fetchCount,
+          countAfterFallback,
+          "duplicate Checkout click during hosted redirect is blocked"
+        );
+        pageshow.forEach((fn) => fn({ type: "pageshow", persisted: true }));
+        eq(
+          checkoutButton().disabled,
+          false,
+          "pageshow restores Checkout button after hosted fallback"
+        );
+        eq(checkoutButton().textContent, "Checkout", "...and restores Checkout label");
+
+        /* 4. buyNow(): stays locked during delayed embedded mount, then unlocks on mount. */
+        const makeBuyNowBtn = () => {
+          const parent = createMockElement("div");
+          parent.querySelector = function (sel) {
+            if (sel === ".yl-buy-now-error") {
+              return (
+                this.children.find(
+                  (c) => c.className && c.className.includes("yl-buy-now-error")
+                ) || null
+              );
+            }
+            return null;
+          };
+          const btn = createMockElement("button");
+          btn.textContent = "Buy Now";
+          btn.disabled = false;
+          btn.parentNode = parent;
+          parent.appendChild(btn);
+          return { btn, parent };
+        };
+
+        const { btn: bnEmbedBtn } = makeBuyNowBtn();
+        let resolveBnMount = null;
+        mockWindow.YL_EMBEDDED_CHECKOUT = {
+          open: () =>
+            new Promise((resolve) => {
+              resolveBnMount = resolve;
+            })
+        };
+        global.fetch = async () => {
+          fetchCount++;
+          return {
+            ok: true,
+            status: 200,
+            json: async () => ({
+              clientSecret: "cs_test_bn_embed",
+              url: "https://checkout.stripe.com/pay/bn_embed_fb"
+            })
+          };
+        };
+        const countBeforeBnEmbed = fetchCount;
+        const bnEmbedPromise = YLCart.buyNow({ id: "physical-item", qty: 1 }, bnEmbedBtn);
+        await tick();
+        await tick();
+        eq(fetchCount, countBeforeBnEmbed + 1, "buyNow() sends one POST /api/checkout request");
+        assert(typeof resolveBnMount === "function", "buyNow() invoked openEmbeddedCheckout()");
+        eq(
+          bnEmbedBtn.disabled,
+          true,
+          "buyNow() keeps button disabled while embedded checkout is mounting"
+        );
+        eq(
+          bnEmbedBtn.textContent,
+          "Starting checkout…",
+          "buyNow() keeps Starting checkout… label while embedded checkout is mounting"
+        );
+        eq(
+          await YLCart.buyNow({ id: "physical-item", qty: 1 }, bnEmbedBtn),
+          false,
+          "duplicate buyNow() click during embedded mount is blocked"
+        );
+        eq(
+          fetchCount,
+          countBeforeBnEmbed + 1,
+          "blocked duplicate buyNow() does not send a second POST"
+        );
+
+        resolveBnMount({ mode: "embedded" });
+        const bnEmbedResult = await bnEmbedPromise;
+        eq(bnEmbedResult.mode, "embedded", "buyNow() resolves with embedded result");
+        eq(bnEmbedBtn.disabled, false, "buyNow() re-enables button after embedded checkout mounts");
+        eq(bnEmbedBtn.textContent, "Buy Now", "buyNow() restores button label after mount");
+
+        /* 5. buyNow(): mount rejection without fallback URL restores button and shows error. */
+        const { btn: bnRejectBtn, parent: bnRejectParent } = makeBuyNowBtn();
+        mockWindow.YL_EMBEDDED_CHECKOUT = {
+          open: () => Promise.reject(new Error("Stripe init failed"))
+        };
+        global.fetch = async () => {
+          fetchCount++;
+          return {
+            ok: true,
+            status: 200,
+            json: async () => ({ clientSecret: "cs_test_bn_reject" })
+          };
+        };
+        const bnRejectResult = await YLCart.buyNow({ id: "physical-item", qty: 1 }, bnRejectBtn);
+        eq(bnRejectResult, false, "buyNow() returns false when embedded mount rejects");
+        eq(bnRejectBtn.disabled, false, "buyNow() re-enables button on mount rejection");
+        eq(bnRejectBtn.textContent, "Buy Now", "buyNow() restores label on mount rejection");
+        assert(
+          bnRejectParent.querySelector(".yl-buy-now-error") &&
+            bnRejectParent.querySelector(".yl-buy-now-error").textContent.length > 0,
+          "buyNow() renders an error message on mount rejection"
+        );
+
+        /* 6. buyNow(): hosted fallback locks button with Redirecting… until pageshow. */
+        const { btn: bnFbBtn } = makeBuyNowBtn();
+        lastLocation = null;
+        mockWindow.YL_EMBEDDED_CHECKOUT = {
+          open: () => Promise.reject(new Error("Stripe mount failed"))
+        };
+        global.fetch = async () => {
+          fetchCount++;
+          return {
+            ok: true,
+            status: 200,
+            json: async () => ({
+              clientSecret: "cs_test_bn_fb",
+              url: "https://checkout.stripe.com/pay/bn_hosted_fallback"
+            })
+          };
+        };
+        const bnFbResult = await YLCart.buyNow({ id: "physical-item", qty: 1 }, bnFbBtn);
+        const countAfterBnFb = fetchCount;
+        eq(bnFbResult.mode, "hosted-fallback", "buyNow() resolves with hosted-fallback mode");
+        eq(
+          lastLocation,
+          "https://checkout.stripe.com/pay/bn_hosted_fallback",
+          "buyNow() hosted fallback redirects window.location"
+        );
+        eq(bnFbBtn.disabled, true, "buyNow() hosted fallback keeps button disabled");
+        eq(bnFbBtn.textContent, "Redirecting…", "buyNow() hosted fallback sets Redirecting… label");
+        eq(
+          await YLCart.buyNow({ id: "physical-item", qty: 1 }, bnFbBtn),
+          false,
+          "duplicate buyNow() click during hosted fallback redirect is blocked"
+        );
+        eq(fetchCount, countAfterBnFb, "...and does not issue another POST");
+        pageshow.forEach((fn) => fn({ type: "pageshow", persisted: false }));
+        eq(bnFbBtn.disabled, true, "non-persisted pageshow leaves Buy Now redirect locked");
+        pageshow.forEach((fn) => fn({ type: "pageshow", persisted: true }));
+        eq(bnFbBtn.disabled, false, "persisted pageshow restores Buy Now button after fallback");
+        eq(bnFbBtn.textContent, "Buy Now", "...and restores Buy Now label");
+
+        /* 7. buyNow(): direct hosted redirect locks button with Redirecting… until pageshow. */
+        const { btn: bnHostedBtn } = makeBuyNowBtn();
+        lastLocation = null;
+        mockWindow.YL_CONTENT = { site: { loyaltyPointsPerDollar: 1 } };
+        global.fetch = async () => {
+          fetchCount++;
+          return {
+            ok: true,
+            status: 200,
+            json: async () => ({ url: "https://checkout.stripe.com/pay/bn_direct_hosted" })
+          };
+        };
+        const bnHostedResult = await YLCart.buyNow({ id: "physical-item", qty: 1 }, bnHostedBtn);
+        const countAfterBnHosted = fetchCount;
+        eq(bnHostedResult.mode, "hosted", "buyNow() direct hosted returns hosted mode");
+        eq(
+          lastLocation,
+          "https://checkout.stripe.com/pay/bn_direct_hosted",
+          "buyNow() direct hosted sets window.location"
+        );
+        eq(bnHostedBtn.disabled, true, "buyNow() direct hosted keeps button disabled");
+        eq(
+          bnHostedBtn.textContent,
+          "Redirecting…",
+          "buyNow() direct hosted sets Redirecting… label"
+        );
+        eq(
+          await YLCart.buyNow({ id: "physical-item", qty: 1 }, bnHostedBtn),
+          false,
+          "duplicate buyNow() during direct hosted redirect is blocked"
+        );
+        checkoutButton()._listeners = {};
+        YLCart.open();
+        checkoutButton()._fire("click");
+        eq(
+          fetchCount,
+          countAfterBnHosted,
+          "drawer Checkout is also blocked during Buy Now redirect"
+        );
+        pageshow.forEach((fn) => fn({ type: "pageshow", persisted: true }));
+        eq(
+          bnHostedBtn.disabled,
+          false,
+          "persisted pageshow restores Buy Now button after direct hosted redirect"
+        );
+        eq(bnHostedBtn.textContent, "Buy Now", "...and restores Buy Now label");
+        eq(checkoutButton().disabled, false, "...and restores drawer Checkout button");
+      } finally {
+        mockWindow.YL_CONTENT = savedContent;
+        if (savedEmbedded === undefined) delete mockWindow.YL_EMBEDDED_CHECKOUT;
+        else mockWindow.YL_EMBEDDED_CHECKOUT = savedEmbedded;
+        global.fetch = savedFetch;
+        Object.defineProperty(mockWindow, "location", {
+          configurable: true,
+          writable: true,
+          value: savedLocation
+        });
+      }
     }
 
     // Clean up

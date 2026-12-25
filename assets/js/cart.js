@@ -4516,6 +4516,7 @@
      "redirecting": a Stripe URL exists and the browser has been sent to it. */
   var checkoutPhase = "";
   var redirectGuardTimer = null;
+  var activeBuyNowRestore = null;
   /* If the page is somehow still here this long after being sent to Stripe
      (the navigation was stopped, or blocked), give the button back. */
   var REDIRECT_GUARD_MS = 10000;
@@ -4565,8 +4566,9 @@
 
   /* The browser has been pointed at Stripe. The button stays disabled and
      says so until the page is gone -- or comes back: see resetCheckoutUi(). */
-  function markRedirecting() {
+  function markRedirecting(onReset) {
     checkoutPhase = "redirecting";
+    activeBuyNowRestore = typeof onReset === "function" ? onReset : null;
     syncCheckoutButton();
     clearRedirectGuard();
     redirectGuardTimer = setTimeout(resetCheckoutUi, REDIRECT_GUARD_MS);
@@ -4584,6 +4586,9 @@
   function resetCheckoutUi() {
     clearRedirectGuard();
     checkoutPhase = "";
+    var restore = activeBuyNowRestore;
+    activeBuyNowRestore = null;
+    if (restore) restore();
     syncCheckoutButton();
   }
 
@@ -4677,7 +4682,7 @@
 
   function checkout() {
     if (!state.items.length) return;
-    if (checkoutInFlight) return;
+    if (checkoutInFlight || checkoutPhase === "redirecting") return;
     checkoutInFlight = true;
     checkoutPhase = "starting";
     clearRedirectGuard();
@@ -4757,9 +4762,15 @@
         var clientSecret = data && (data.clientSecret || data.client_secret);
         if (res && res.ok) rememberCheckoutSession(data);
         if (res && res.ok && stripePk && clientSecret && !promoSkipped) {
-          settle();
-          render();
-          return openEmbeddedCheckout(clientSecret, data.url || "");
+          return openEmbeddedCheckout(clientSecret, data.url || "").then(function (result) {
+            settle();
+            if (result && (result.mode === "hosted" || result.mode === "hosted-fallback")) {
+              markRedirecting();
+              return result;
+            }
+            render();
+            return result;
+          });
         }
         if (res && res.ok && data && data.url && !promoSkipped) {
           settle();
@@ -5798,7 +5809,7 @@
   }
 
   function buyNow(itemOrBtn, btnEl) {
-    if (checkoutInFlight) return Promise.resolve(false);
+    if (checkoutInFlight || checkoutPhase === "redirecting") return Promise.resolve(false);
     /* An element, whatever attributes it has. This used to add "and has no
        id", to tell a button from an item object -- and every product page's
        Buy Now button has one (id="pdpBuyNow"), so the button itself was sent
@@ -5815,6 +5826,7 @@
     if (!payload) return Promise.resolve(false);
 
     checkoutInFlight = true;
+    clearRedirectGuard();
     var origLabel = btn ? btn.textContent : "";
     if (btn) {
       btn.disabled = true;
@@ -5833,11 +5845,20 @@
     });
 
     function restoreBtn() {
+      if (activeBuyNowRestore === restoreBtn) activeBuyNowRestore = null;
       checkoutInFlight = false;
       if (btn) {
         btn.disabled = false;
         btn.textContent = origLabel || "Buy Now";
       }
+    }
+
+    function startBuyNowRedirect() {
+      if (btn) {
+        btn.disabled = true;
+        btn.textContent = tr("cart.redirecting", null, "Redirecting…");
+      }
+      markRedirecting(restoreBtn);
     }
 
     var stripePk = getStripePublishableKey();
@@ -5848,11 +5869,17 @@
         var data = out.data;
         var clientSecret = data && (data.clientSecret || data.client_secret);
         if (res && res.ok && stripePk && clientSecret) {
-          restoreBtn();
-          return openEmbeddedCheckout(clientSecret, data.url || "");
+          return openEmbeddedCheckout(clientSecret, data.url || "").then(function (result) {
+            if (result && (result.mode === "hosted" || result.mode === "hosted-fallback")) {
+              startBuyNowRedirect();
+            } else {
+              restoreBtn();
+            }
+            return result;
+          });
         }
         if (res && res.ok && data && data.url) {
-          restoreBtn();
+          startBuyNowRedirect();
           window.location = data.url;
           return { mode: "hosted", url: data.url };
         }
