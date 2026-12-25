@@ -9307,7 +9307,7 @@ function renderProductPdpHtml(
      hook, but it must not be a second schema.org entity (finding L5). */
   const priceDisplayHtml =
     product.id === "yallternative-gift-card"
-      ? '<span class="pdp-price-value" id="giftCardAmountDisplay" aria-live="polite">$25</span>'
+      ? '<span id="giftCardAmountDisplay" aria-live="polite">$<span class="pdp-price-value">25</span></span>'
       : '$<span class="pdp-price-value">' + formatMoney(selectedPrice).slice(1) + "</span>";
   const volumeDealHtml = renderPdpVolumeDealHtml(product, c.volumePricing);
 
