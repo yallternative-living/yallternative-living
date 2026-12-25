@@ -2482,36 +2482,11 @@ section {
    one number. Cards reuse .quote-card (same component as the homepage
    testimonials) rather than a near-duplicate style, since visually
    they're the same idea: a short quoted review with a byline. */
-/* Left-aligned to match .section-head's sitewide convention (see the
-   homepage's own left-aligned "What Y'all Are Saying" testimonials
-   header) -- this used to be centered, which was an inconsistency, not
-   a deliberate exception like .cta-band or .reviews-empty are. */
-.reviews-head {
-  text-align: left;
-  max-width: 960px;
-  margin: 0 0 32px;
-
-  & .muted a {
-    color: var(--whiskey);
-    text-decoration: underline;
-    &:hover {
-      color: var(--paper);
-    }
-  }
-}
-
 .reviews-list {
   margin-bottom: 8px;
   /* Each card is as tall as its own review. Stretched to the row, a
      two-line review sat in a 481px card with 244px of nothing under it. */
   align-items: start;
-
-  /* No JS needed to toggle this: an unpopulated (or genuinely empty)
-     .reviews-list has zero children, so :empty matches automatically --
-     once main.js renders real review cards into it, this stays hidden. */
-  &:empty + .reviews-empty {
-    display: block;
-  }
 }
 
 /* The product named in a review's byline (main.js renderReviewCardHtml). */
@@ -2551,12 +2526,6 @@ section {
 }
 :root[data-theme="light"] .reviews-write-link {
   color: var(--whiskey-dim);
-}
-
-.reviews-empty {
-  display: none;
-  text-align: center;
-  margin: 0 0 32px;
 }
 
 /* Reviews Filter & Search Bar */
@@ -3768,58 +3737,68 @@ section {
 
 /* =============== FILTER PILLS + SORT (shop page) =============== */
 .shop-controls {
-  margin-bottom: 20px;
+  margin-bottom: 14px;
 }
 
-@media (min-width: 900px) {
+@media (min-width: 768px) {
+  #shop-catalog {
+    padding-top: 16px;
+  }
   .shop-controls {
     display: grid;
-    /* The search column must keep a floor: the sort column is max-content
-       (Scent + Sort + Track Order is ~612px in English, ~709px in German)
-       and a bare 1fr let it squeeze the search to 56px at 900px in French.
-       Past the floor .shop-sort wraps its own items instead. */
-    grid-template-columns: minmax(260px, 1fr) auto;
-    grid-template-areas:
-      "search sort"
-      "categories categories"
-      "concerns concerns";
-    gap: 12px 16px;
+    grid-template-columns: minmax(220px, 340px) minmax(0, 1fr);
+    gap: 10px 16px;
     align-items: center;
+    & .shop-search {
+      min-width: 0;
+      margin: 0;
+      max-width: none;
+      & input {
+        padding: 8px 14px 8px 38px;
+        font-size: 0.88rem;
+      }
+    }
+    & .shop-controls-actions {
+      display: flex;
+      align-items: center;
+      justify-content: flex-end;
+      gap: 10px 14px;
+    }
+    & .shop-count {
+      margin: 0;
+      white-space: nowrap;
+      font-size: 0.8rem;
+    }
+    & .shop-mobile-bar {
+      display: flex;
+    }
+    & .shop-sort-mobile-btn {
+      display: none;
+    }
+    & #shopFilterOpenBtn {
+      min-height: 38px;
+      padding: 0 13px;
+      border-radius: var(--radius);
+    }
+    & .shop-toolbar {
+      display: contents;
+    }
+    & #filterRow {
+      grid-column: 1 / -1;
+      flex-wrap: nowrap;
+      overflow-x: auto;
+      gap: 6px;
+      scrollbar-width: none;
+      & .filter-pill {
+        padding: 5px 12px;
+        font-size: 0.74rem;
+      }
+    }
+    & .shop-sort select {
+      padding: 7px 30px 7px 12px;
+      font-size: 0.84rem;
+    }
   }
-
-  .shop-controls .shop-search {
-    grid-area: search;
-    min-width: 0;
-    margin: 0;
-  }
-
-  .shop-controls .shop-toolbar {
-    display: contents;
-  }
-
-  .shop-controls #filterRow {
-    grid-area: categories;
-  }
-
-  .shop-controls #concernFilterWrap {
-    grid-area: concerns;
-    margin-top: 0;
-  }
-
-  .shop-controls .shop-sort {
-    grid-area: sort;
-    justify-self: end;
-    justify-content: flex-end;
-  }
-}
-
-/* Only a box at 768-899px: display:contents above, display:none on phones.
-   Its bottom margin would collapse into .shop-controls' own, so none here. */
-.shop-toolbar {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-  align-items: stretch;
 }
 
 .filter-row {
@@ -3955,7 +3934,8 @@ section {
   line-height: 1.3;
 }
 
-.shop-sort {
+.shop-sort,
+.shop-sheet-group-scent {
   display: flex;
   align-items: center;
   gap: 10px;
@@ -3970,33 +3950,6 @@ section {
 
   & #scentFieldWrap[hidden] {
     display: none !important;
-  }
-
-  @media (max-width: 600px) {
-    width: 100%;
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 8px;
-
-    & #scentFieldWrap,
-    & .sort-field-wrap {
-      flex: 1 1 auto;
-    }
-
-    & label[for="sortSelect"] {
-      margin-left: 0;
-    }
-
-    & #sortSelect {
-      flex: 1 1 120px;
-    }
-
-    & > .btn {
-      width: 100%;
-      text-align: center;
-      margin-top: 4px;
-    }
   }
 
   & label {
@@ -4059,18 +4012,29 @@ section {
   }
 }
 
-/* =============== PHONE FILTER BAR + BOTTOM SHEET (shop page) ===============
-   At <=767px the nine category pills, six concern pills, the scent and sort
-   selects and the Track Order button (a 520px wall at 375px, first product
-   at 1535px) fold into one sticky row -- search, "Filter" with a badge,
-   "Sort" -- that opens #shopFilterSheet. initShopFilterSheet() in main.js
-   MOVES the existing nodes into the sheet (same ids, same listeners), so
-   .shop-toolbar is simply hidden on phones: what is left in it after the
-   move is nothing, and before main.js runs the pre-rendered pills must not
-   flash and then collapse. Tablet and desktop never see any of this. */
-.shop-mobile-bar,
-.shop-active-filters,
+/* =============== FILTER DRAWER + ACTIVE CHIPS (shop page) =============== */
+.shop-mobile-bar {
+  display: none;
+}
+
+.shop-active-filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 12px;
+  &[hidden] {
+    display: none;
+  }
+}
+
 .shop-order-status-slot {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 16px 0 0;
+}
+.shop-order-status-slot:empty {
   display: none;
 }
 
@@ -4289,8 +4253,43 @@ dialog.shop-filter-sheet[open]::backdrop {
   flex-direction: column;
   gap: 20px;
 }
-.shop-sheet-group:has(#concernFilterRow:empty) {
+.shop-sheet-group:has(#concernFilterRow:empty),
+.shop-sheet-group-scent:has(#scentFieldWrap[hidden]) {
   display: none;
+}
+.shop-sheet-group-scent,
+.shop-sheet-group-scent #scentFieldWrap {
+  width: 100%;
+}
+.shop-sheet-group-scent select {
+  flex: 1 1 auto;
+}
+.shop-sheet-group-quiz {
+  padding-top: 12px;
+  border-top: 1px solid var(--hide);
+  & .shop-quiz-entry {
+    margin: 0;
+  }
+}
+@media (min-width: 768px) {
+  dialog.shop-filter-sheet {
+    inset: 0 0 0 auto;
+    width: min(440px, 100%);
+    height: 100%;
+    max-height: none;
+    border-width: 1px 0 1px 1px;
+    border-radius: var(--radius-lg) 0 0 var(--radius-lg);
+    transform: translateX(0);
+  }
+  @starting-style {
+    dialog.shop-filter-sheet[open] {
+      transform: translateX(100%);
+    }
+  }
+  .shop-sheet-group-category,
+  .shop-sheet-group-sort {
+    display: none;
+  }
 }
 .shop-sheet-label {
   margin: 0 0 10px;
@@ -4300,11 +4299,6 @@ dialog.shop-filter-sheet[open]::backdrop {
   text-transform: uppercase;
   color: var(--paper-dim);
   font-weight: 600;
-}
-/* Inside the sheet the concern wrapper's desktop offset and the sort row's
-   full-width Track Order button no longer apply. */
-.shop-sheet-group .concern-filter-wrap {
-  margin-top: 0;
 }
 /* The compact pill sizes above are pointer sizes for the desktop toolbar.
    In the phone sheet a thumb gets the pre-grid heights back (~33px and
@@ -4373,6 +4367,13 @@ body.shop-sheet-open {
       padding: 11px 12px 11px 38px;
     }
   }
+  .shop-controls-actions {
+    display: contents;
+  }
+  .shop-controls .shop-sort,
+  .shop-controls .shop-toolbar {
+    display: none;
+  }
   .shop-mobile-bar {
     display: flex;
     gap: 6px;
@@ -4380,19 +4381,6 @@ body.shop-sheet-open {
   }
   .shop-mobile-btn {
     padding: 0 12px;
-  }
-  .shop-controls .shop-toolbar {
-    display: none;
-  }
-  .shop-active-filters {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 8px;
-    margin: 0 0 12px;
-    &[hidden] {
-      display: none;
-    }
   }
   .shop-order-status-slot {
     display: block;
@@ -5949,10 +5937,52 @@ hr.rule {
 }
 
 /* ── Shop Page Specifics ───────────────────────────── */
+.shop-page-hero .container > * {
+  max-width: none;
+}
 .shop-lede {
   max-width: 1040px;
   margin: 0 0 22px;
   font-size: 1.05rem;
+}
+@media (min-width: 768px) {
+  .shop-page-hero {
+    padding: 14px 0;
+    & .breadcrumb {
+      margin: 0 0 4px;
+      font-size: 0.72rem;
+    }
+    & h1 {
+      margin: 0;
+      font-size: clamp(1.65rem, 2.3vw, 2.05rem);
+      line-height: 1.1;
+    }
+    & .shop-hero-header {
+      margin: 0 0 4px;
+      justify-content: flex-end;
+    }
+    & p.shop-lede {
+      margin: 0;
+      font-size: 0.82rem;
+      max-width: 54ch;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+  }
+  .shop-hero-layout {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px 24px;
+  }
+  .shop-hero-meta {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    text-align: right;
+    min-width: 0;
+  }
 }
 /* Phones: the intro is two lines until "More" is tapped, the hero and the
    catalogue section give back their padding, and with the policy note moved
@@ -11230,32 +11260,7 @@ html:has(.announcement-bar) {
    search/Filter/Sort row instead of ~520px further down. */
 @media (min-width: 768px) {
   .shop-toolbar:has(#filterRow:empty) {
-    min-height: 233px;
-  }
-}
-@media (min-width: 904px) {
-  .shop-toolbar:has(#filterRow:empty) {
-    min-height: 253px;
-  }
-}
-@media (min-width: 984px) {
-  .shop-toolbar:has(#filterRow:empty) {
-    min-height: 217px;
-  }
-}
-@media (min-width: 1048px) {
-  .shop-toolbar:has(#filterRow:empty) {
-    min-height: 174px;
-  }
-}
-@media (min-width: 1112px) {
-  .shop-toolbar:has(#filterRow:empty) {
-    min-height: 156px;
-  }
-}
-@media (min-width: 1168px) {
-  .shop-toolbar:has(#filterRow:empty) {
-    min-height: 135px;
+    min-height: 36px;
   }
 }
 
@@ -12939,6 +12944,10 @@ dialog.yl-compare-modal::backdrop {
   justify-content: space-between;
   gap: 0 var(--space-3);
   margin: 0 0 var(--space-3);
+
+  &:empty {
+    display: none;
+  }
 
   & .shop-count,
   & .shop-quiz-entry {

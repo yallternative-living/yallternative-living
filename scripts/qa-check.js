@@ -3054,12 +3054,6 @@ section(
       field: "first-party /api/contact route"
     },
     {
-      page: "shop.html",
-      className: "review-form",
-      expected: "/api/review",
-      field: "first-party /api/review route"
-    },
-    {
       page: "reviews.html",
       className: "review-form",
       expected: "/api/review",

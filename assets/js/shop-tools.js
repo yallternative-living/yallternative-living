@@ -585,6 +585,10 @@
       if (entryLink && modal) {
         entryLink.addEventListener("click", function (e) {
           if (e && typeof e.preventDefault === "function") e.preventDefault();
+          var filterSheet = document.getElementById("shopFilterSheet");
+          if (filterSheet && filterSheet.open && typeof filterSheet.close === "function") {
+            filterSheet.close();
+          }
           openQuizModal();
         });
       }

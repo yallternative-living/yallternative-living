@@ -100,6 +100,13 @@ function assert(condition, message) {
         `Category 'salves' filtered to ${salvesCards} items`
       );
 
+      // Open Filters drawer on desktop (concern pills & scent selector live in #shopFilterSheet)
+      await page.click("#shopFilterOpenBtn");
+      await page.waitForFunction(() => document.getElementById("shopFilterSheet")?.open, {
+        timeout: 3000
+      });
+      await sleep(150);
+
       // Test Concern Pill Click Intersection (e.g. 'dry-skin')
       const drySkinPill = await page.$('.concern-pill[data-concern="dry-skin"]');
       if (drySkinPill) {
@@ -129,6 +136,13 @@ function assert(condition, message) {
           );
         }
       }
+
+      // Close Filters drawer before testing live search and sort in the main toolbar
+      await page.click("#shopSheetApplyBtn");
+      await page.waitForFunction(() => !document.getElementById("shopFilterSheet")?.open, {
+        timeout: 3000
+      });
+      await sleep(150);
 
       // Test Live Search Input
       const searchInput = await page.$("#shopSearch");
