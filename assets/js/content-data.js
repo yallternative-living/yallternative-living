@@ -203,14 +203,14 @@ window.YL_CONTENT = {
   },
   "events": {
     "heroTitle": "Catch Us In Person",
-    "heroIntro": "We bring our small-batch apothecary goods, queer apparel, and good vibes directly to local farmers markets, artisan fairs, and Pride events all around Upstate South Carolina and beyond. This page is where every confirmed date lands first, with no digging through social media required.",
+    "heroIntro": "We bring our small-batch apothecary goods, queer apparel, and good vibes directly to local farmers markets, artisan fairs, and Pride events all around Upstate South Carolina and beyond. Every confirmed date lands on this page first.",
     "sections": {
       "upcomingTitle": "Upcoming Pop-Ups",
       "workshopsTitle": "Workshops & Classes",
       "workshopsIntro": "Hands-on nights where you make your own self-care goodies and take them home. Grab your ticket right here.",
       "recentTitle": "Recent Appearances",
       "followTitle": "Follow Along For The Live Schedule",
-      "followText": "We post every market, fair and Pride date the second it's locked in. Facebook, Instagram and TikTok are the fastest way to know exactly where the rainbow-stag banner is going up next."
+      "followText": "Every confirmed date lands on this page first, and we also share schedule announcements, sneak peeks, and booth updates on Instagram, TikTok, and Facebook."
     }
   },
   "contact": {

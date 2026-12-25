@@ -6292,6 +6292,13 @@
   })();
   if (orderStatus) orderStatus.initOrderStatusPage();
 
+  /* The sentence shown under the input, and the promise the shop is making.
+     workers/routes/market-alerts.js stores this EXACT string on every row as
+     `consent_text`, so a subscriber's record always says what they were told
+     -- CONSENT_TEXT there and this constant are asserted equal by
+     scripts/worker-market-alerts.test.js. Change one, change the other. */
+  var MARKET_ALERT_CONSENT = "One email the day before each market. Unsubscribe any time.";
+
   /* ---------- Events page: render from events-data.js ---------- */
   var upcomingEl = byId("upcomingEvents");
   var pastEl = byId("pastEvents");
@@ -6375,14 +6382,18 @@
            inserted. */
         upcomingEl.innerHTML =
           '<div class="event-empty">' +
-          "<h3>New Pop-Ups Land Here As Soon As They're Booked</h3>" +
-          "<p>We keep this page current the second a market or Pride date is locked in. In the meantime, " +
-          "follow along on Instagram or TikTok where every table gets announced first.</p>" +
-          '<div class="hero-actions" style="justify-content:center;">' +
-          '<a class="btn btn-primary" href="https://www.instagram.com/yallternativeliving" target="_blank" rel="noopener noreferrer">Instagram ↗<span class="sr-only"> (opens in new tab)</span></a>' +
-          '<a class="btn btn-outline" href="https://www.tiktok.com/@yallternativeliving" target="_blank" rel="noopener noreferrer">TikTok ↗<span class="sr-only"> (opens in new tab)</span></a>' +
+          '<h3 data-i18n="events.emptyTitle">Between Market Seasons</h3>' +
+          '<p class="event-empty-copy" data-i18n="events.emptyBody">' +
+          "No upcoming pop-ups are on the calendar yet. Every confirmed date lands on this page " +
+          "first, and we can send you a quick note before the next one.</p>" +
+          eventEmailCaptureHTML() +
+          '<div class="event-empty-links">' +
+          '<a class="event-empty-shop-link" href="shop.html" data-i18n="events.shopFullCollection">' +
+          "Shop the full collection online</a>" +
+          eventInviteOrganizerHTML() +
           "</div>" +
           "</div>";
+        initMarketAlertForm(upcomingEl);
       }
       markReveal(upcomingEl);
 
@@ -7264,19 +7275,13 @@
      item 8. */
   function eventInviteOrganizerHTML() {
     return (
-      '<p class="events-invite-organizer">Run a market, fair, or Pride event and want us at ' +
-      'your table? <a href="mailto:events@yallternativeliving.com?subject=' +
+      '<p class="events-invite-organizer"><span data-i18n="events.hostEventCta">' +
+      "Run a market, fair, or Pride event and want us at your table?</span> " +
+      '<a href="mailto:events@yallternativeliving.com?subject=' +
       encodeURIComponent("Invite Y'allternative Living to your market") +
-      '">Invite us</a>.</p>'
+      '" data-i18n="events.inviteUs">Invite us</a>.</p>'
     );
   }
-
-  /* The sentence shown under the input, and the promise the shop is making.
-     workers/routes/market-alerts.js stores this EXACT string on every row as
-     `consent_text`, so a subscriber's record always says what they were told
-     -- CONSENT_TEXT there and this constant are asserted equal by
-     scripts/worker-market-alerts.test.js. Change one, change the other. */
-  var MARKET_ALERT_CONSENT = "One email the day before each market. Unsubscribe any time.";
 
   /* Event-specific "email me the next market date" capture, distinct from the
      generic footer newsletter form.
@@ -7295,11 +7300,11 @@
   function eventEmailCaptureHTML() {
     return (
       '<form class="events-market-alert-form" id="eventsMarketAlertForm" action="/api/market-alerts" method="post">' +
-      '<p class="events-market-alert-title" id="eventsMarketAlertTitle">Want the next market date in your inbox?</p>' +
-      '<label for="events_alert_email" class="sr-only">Email address for market dates</label>' +
+      '<p class="events-market-alert-title" id="eventsMarketAlertTitle" data-i18n="events.wantNextMarketDate">Want the next market date in your inbox?</p>' +
+      '<label for="events_alert_email" class="sr-only" data-i18n="events.emailForMarketDates">Email address for market dates</label>' +
       '<input type="email" id="events_alert_email" name="email" placeholder="you@email.com" required autocomplete="email" aria-describedby="eventsMarketAlertTitle eventsMarketAlertConsent">' +
-      '<button class="btn btn-outline btn-sm" type="submit">Email Me the Next Market Date</button>' +
-      '<p class="muted events-market-alert-consent" id="eventsMarketAlertConsent">' +
+      '<button class="btn btn-primary btn-sm" type="submit" data-i18n="events.emailMeNextMarketDate">Email Me the Next Market Date</button>' +
+      '<p class="muted events-market-alert-consent" id="eventsMarketAlertConsent" data-i18n="events.marketAlertConsent">' +
       attrEsc(MARKET_ALERT_CONSENT) +
       "</p>" +
       '<p class="muted" id="eventsMarketAlertStatus" role="status" aria-live="polite" hidden></p>' +
@@ -7323,7 +7328,20 @@
     var status = scope.querySelector ? scope.querySelector("#eventsMarketAlertStatus") : null;
     if (!status) return;
 
-    function say(message, isError) {
+    function tr(key, fallback) {
+      if (typeof window !== "undefined" && typeof window.YL_T === "function") {
+        var translated = window.YL_T(key);
+        if (translated && translated !== key) return translated;
+      }
+      return fallback;
+    }
+
+    function say(message, isError, i18nKey) {
+      if (i18nKey && status.setAttribute) {
+        status.setAttribute("data-i18n", i18nKey);
+      } else if (status.removeAttribute) {
+        status.removeAttribute("data-i18n");
+      }
       status.textContent = message;
       status.hidden = false;
       /* A failure has to be announced as one: role="status" is polite and
@@ -7334,9 +7352,17 @@
     try {
       var landed = new URLSearchParams(window.location.search).get("market-alerts");
       if (landed === "saved") {
-        say("You're on the list. We'll write the day before each market.", false);
+        say(
+          tr("market.saved", "You're on the list. We'll write the day before each market."),
+          false,
+          "market.saved"
+        );
       } else if (landed === "error") {
-        say("That didn't save. Check the email address and try again.", true);
+        say(
+          tr("market.check", "That didn't save. Check the email address and try again."),
+          true,
+          "market.check"
+        );
       }
     } catch {
       /* A URL we cannot parse is not worth breaking the page over. */
@@ -7352,7 +7378,11 @@
 
       var email = emailInput ? String(emailInput.value || "").trim() : "";
       if (!email) {
-        say("We need an email address to send the reminder to.", true);
+        say(
+          tr("market.need", "We need an email address to send the reminder to."),
+          true,
+          "market.need"
+        );
         return;
       }
 
@@ -7360,7 +7390,7 @@
       var label = button ? button.textContent : "";
       if (button) {
         button.disabled = true;
-        button.textContent = "Saving...";
+        button.textContent = tr("market.saving", "Saving...");
       }
 
       var marketPayload = { email: email };
@@ -7383,8 +7413,10 @@
           }
           if (result.ok && body.ok) {
             say(
-              body.message || "You're on the list. We'll write the day before each market.",
-              false
+              body.message ||
+                tr("market.saved", "You're on the list. We'll write the day before each market."),
+              false,
+              body.message ? null : "market.saved"
             );
             if (emailInput) emailInput.value = "";
             /* Confirmed saves only -- never the honeypot branch, never a
@@ -7394,7 +7426,11 @@
               window.plausible("Market Alert Signup");
             }
           } else {
-            say(body.error || "That didn't save. Please try again in a moment.", true);
+            say(
+              body.error || tr("market.error", "That didn't save. Please try again in a moment."),
+              true,
+              body.error ? null : "market.error"
+            );
           }
         })
         .catch(function () {
@@ -7403,7 +7439,11 @@
             button.disabled = false;
             button.textContent = label;
           }
-          say("That didn't save. Please check your connection and try again.", true);
+          say(
+            tr("market.conn", "That didn't save. Please check your connection and try again."),
+            true,
+            "market.conn"
+          );
         });
     });
   }
@@ -11629,11 +11669,14 @@
         }
       }
       if (bannerContainer) {
-        bannerContainer.innerHTML =
-          '<p class="muted center">Check back soon for upcoming market appearances!</p>';
+        bannerContainer.hidden = true;
+        bannerContainer.innerHTML = "";
       }
       updateAnnouncementCrowding();
       return;
+    }
+    if (bannerContainer) {
+      bannerContainer.hidden = false;
     }
     if (tickerContainer && tickerContainer.classList) {
       tickerContainer.classList.remove("is-fallback-countdown");
