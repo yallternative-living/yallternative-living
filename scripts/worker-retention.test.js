@@ -666,12 +666,51 @@ async function testTemplates() {
 
   const birthday = mod.birthdayEmail("BDAY1", 500, SITE);
   assert(birthday.html.includes("BDAY1"), "the birthday email shows the code");
+  assert(
+    birthday.html.includes(`${SITE}/shop.html?promo=BDAY1`),
+    "the birthday HTML CTA links to /shop.html?promo=<code>"
+  );
+  assert(
+    birthday.text.includes(`${SITE}/shop.html?promo=BDAY1`),
+    "the birthday text link includes ?promo=<code>"
+  );
+  assert(
+    /apply it automatically/i.test(birthday.html) && /apply it automatically/i.test(birthday.text),
+    "the birthday email explains the button/link applies the code automatically"
+  );
   assert(birthday.subject.includes("5.00"), "the birthday subject names the amount");
   assert(birthday.html.includes("$20+"), "the birthday HTML states the $20 minimum");
   assert(birthday.text.includes("$20+"), "the birthday text states the $20 minimum");
 
+  const welcome = mod.welcomeCodeEmail("WELC 10", SITE);
+  assert(welcome.html.includes("WELC 10"), "the welcome email shows the code as fallback");
+  assert(
+    welcome.html.includes(`${SITE}/shop.html?promo=WELC%2010`),
+    "the welcome HTML CTA encodes and appends ?promo=<code>"
+  );
+  assert(
+    welcome.text.includes(`${SITE}/shop.html?promo=WELC%2010`),
+    "the welcome text link encodes and appends ?promo=<code>"
+  );
+  assert(
+    /apply it automatically/i.test(welcome.html) && /apply it automatically/i.test(welcome.text),
+    "the welcome email explains the button/link applies the code automatically"
+  );
+
   const reward = mod.loyaltyRewardEmail("LOYAL1", 500, 100, SITE, "");
   assert(reward.html.includes("LOYAL1"), "the loyalty email shows the code");
+  assert(
+    reward.html.includes(`${SITE}/shop.html?promo=LOYAL1`),
+    "the loyalty HTML CTA links to /shop.html?promo=<code>"
+  );
+  assert(
+    reward.text.includes(`${SITE}/shop.html?promo=LOYAL1`),
+    "the loyalty text link includes ?promo=<code>"
+  );
+  assert(
+    /apply it automatically/i.test(reward.html) && /apply it automatically/i.test(reward.text),
+    "the loyalty email explains the button/link applies the code automatically"
+  );
   assert(reward.text.includes("100 Alt-Points"), "it says what was spent");
 
   const recovery = mod.recoveryEmail("https://checkout.stripe.com/c/pay/recover_1");

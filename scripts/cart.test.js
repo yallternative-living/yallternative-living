@@ -3021,6 +3021,274 @@ assert(
         "...and the discount is re-estimated locally (10% of $110)"
       );
 
+      // ---- Auto-apply promo links (?promo= / ?code=), URL scrubbing, and staging ----
+      const sessionMap = new Map();
+      const mockSessionStorage = {
+        getItem: (k) => (sessionMap.has(k) ? sessionMap.get(k) : null),
+        setItem: (k, v) => sessionMap.set(k, String(v)),
+        removeItem: (k) => sessionMap.delete(k),
+        clear: () => sessionMap.clear()
+      };
+      const origSessionStorage = global.sessionStorage;
+      const origLocation = mockWindow.location;
+      const origHistory = mockWindow.history;
+      const origCatalog = mockWindow.YL_PRODUCTS;
+      global.sessionStorage = mockSessionStorage;
+      const replacedUrls = [];
+      mockWindow.history = {
+        replaceState: (_s, _t, url) => {
+          replacedUrls.push(url);
+          const qIdx = String(url).indexOf("?");
+          mockWindow.location.search = qIdx === -1 ? "" : String(url).slice(qIdx);
+        }
+      };
+
+      const flush = async () => {
+        await new Promise((r) => setTimeout(r, 0));
+        await new Promise((r) => setTimeout(r, 0));
+      };
+
+      // 1) Empty cart + ?promo=WELCOME10 -> scrubbed, staged in sessionStorage, no preview request
+      YLCart.clear();
+      sessionMap.clear();
+      replacedUrls.length = 0;
+      const linkPreviewCalls = [];
+      global.fetch = (url, opts) => {
+        linkPreviewCalls.push({ url, body: JSON.parse(opts.body) });
+        const code = JSON.parse(opts.body).code;
+        if (code === "BADCODE") {
+          return Promise.resolve({
+            ok: true,
+            status: 200,
+            json: async () => ({
+              valid: false,
+              reason: "expired",
+              error: "That code has expired or has already been used."
+            })
+          });
+        }
+        return Promise.resolve({
+          ok: true,
+          status: 200,
+          json: async () => ({
+            valid: true,
+            code,
+            kind: "percent",
+            percentOff: 10,
+            estimatedDiscountCents: 200
+          })
+        });
+      };
+      mockWindow.location = {
+        pathname: "/shop.html",
+        search: "?promo=welcome10&sort=price",
+        hash: "#grid"
+      };
+      YLCart.init({ force: true });
+      await flush();
+      eq(
+        replacedUrls[0],
+        "/shop.html?sort=price#grid",
+        "?promo= is scrubbed from the URL while preserving other params and hash"
+      );
+      eq(
+        sessionMap.get("yl_pending_welcome_promo"),
+        "WELCOME10",
+        "empty cart stages normalized ?promo= code in sessionStorage"
+      );
+      eq(linkPreviewCalls.length, 0, "empty cart does not call /api/promo-preview");
+
+      // First addItem() consumes staged code and auto-applies it
+      YLCart.addItem({ id: "physical-item", name: "Physical Item", price: 20, qty: 1 });
+      await flush();
+      eq(linkPreviewCalls.length, 1, "first addItem() validates the staged code");
+      eq(linkPreviewCalls[0].body.code, "WELCOME10", "...sending the normalized staged code");
+      eq(sessionMap.get("yl_pending_welcome_promo"), undefined, "...and clears the staged key");
+      eq(
+        JSON.parse(mockLocalStorage.getItem("yl_applied_promo")).code,
+        "WELCOME10",
+        "...and applies the promo code"
+      );
+      foot = drawerFootHTML();
+      assert(
+        foot.includes("Promo code WELCOME10 applied"),
+        "auto-applied promo shows confirmation notice banner"
+      );
+
+      // 2) Non-empty cart + ?code=FIVEOFF -> scrubbed and applied immediately
+      replacedUrls.length = 0;
+      linkPreviewCalls.length = 0;
+      mockWindow.location = { pathname: "/shop.html", search: "?code=fiveoff", hash: "" };
+      YLCart.init({ force: true });
+      await flush();
+      eq(replacedUrls[0], "/shop.html", "?code= alias is scrubbed from the URL");
+      eq(linkPreviewCalls.length, 1, "non-empty cart validates ?code= immediately on init");
+      eq(
+        JSON.parse(mockLocalStorage.getItem("yl_applied_promo")).code,
+        "FIVEOFF",
+        "...and applies FIVEOFF immediately"
+      );
+
+      // 3) Malformed ?promo= preserves existing state.appliedPromo
+      replacedUrls.length = 0;
+      linkPreviewCalls.length = 0;
+      mockWindow.location = { pathname: "/shop.html", search: "?promo=!!!", hash: "" };
+      YLCart.init({ force: true });
+      await flush();
+      eq(replacedUrls[0], "/shop.html", "malformed ?promo= is still scrubbed from the URL");
+      eq(linkPreviewCalls.length, 0, "malformed ?promo= makes no preview request");
+      eq(
+        JSON.parse(mockLocalStorage.getItem("yl_applied_promo")).code,
+        "FIVEOFF",
+        "malformed ?promo= preserves existing applied promo"
+      );
+
+      // 4) Staged invalid code -> rejected on addItems(), opens promo box, shows curated error, clears staged key
+      YLCart.clear();
+      sessionMap.clear();
+      linkPreviewCalls.length = 0;
+      mockWindow.location = { pathname: "/shop.html", search: "?promo=badcode", hash: "" };
+      YLCart.init({ force: true });
+      YLCart.addItems([{ id: "physical-item", name: "Physical Item", price: 20, qty: 1 }]);
+      await flush();
+      eq(sessionMap.get("yl_pending_welcome_promo"), undefined, "rejected staged code clears key");
+      eq(mockLocalStorage.getItem("yl_applied_promo"), null, "rejected staged code is not applied");
+      foot = drawerFootHTML();
+      assert(
+        foot.includes("yl-cart-promo-msg") && foot.includes("expired"),
+        "rejected staged code opens promo section with curated promoCopy() error"
+      );
+
+      // 5) addCustomBox() consumes staged code
+      YLCart.clear();
+      sessionMap.clear();
+      linkPreviewCalls.length = 0;
+      sessionMap.set("yl_pending_welcome_promo", "BOX10");
+      YLCart.addCustomBox({ productIds: ["p1", "p2", "p3"], price: 30 });
+      await flush();
+      eq(
+        JSON.parse(mockLocalStorage.getItem("yl_applied_promo")).code,
+        "BOX10",
+        "addCustomBox() auto-applies staged promo code"
+      );
+
+      // 6) restoreCartFromUrl() consumes staged code
+      YLCart.clear();
+      sessionMap.clear();
+      linkPreviewCalls.length = 0;
+      mockWindow.YL_PRODUCTS = {
+        products: [{ id: "sleep-salve", name: "Sleep Salve", price: 18, inStock: true }]
+      };
+      sessionMap.set("yl_pending_welcome_promo", "RESTORE10");
+      mockWindow.location = { pathname: "/shop.html", search: "?cart=sleep-salve:1", hash: "" };
+      YLCart.restoreCartFromUrl("?cart=sleep-salve:1");
+      await flush();
+      eq(
+        JSON.parse(mockLocalStorage.getItem("yl_applied_promo")).code,
+        "RESTORE10",
+        "restoreCartFromUrl() auto-applies staged promo code"
+      );
+
+      // 7) Gift-card-only cart keeps staged code paused with promoGiftCardPurchaseNotice()
+      YLCart.clear();
+      sessionMap.clear();
+      linkPreviewCalls.length = 0;
+      mockWindow.location = { pathname: "/shop.html", search: "?promo=GCWAIT", hash: "" };
+      YLCart.init({ force: true });
+      YLCart.addItem({ id: "yallternative-gift-card", name: "Gift Card", price: 25, qty: 1 });
+      await flush();
+      eq(
+        linkPreviewCalls.length,
+        0,
+        "gift-card-only cart pauses staged promo without preview call"
+      );
+      eq(
+        sessionMap.get("yl_pending_welcome_promo"),
+        "GCWAIT",
+        "gift-card-only cart keeps staged code in sessionStorage"
+      );
+      foot = drawerFootHTML();
+      assert(
+        foot.includes("buy gift cards"),
+        "gift-card-only cart displays promoGiftCardPurchaseNotice()"
+      );
+
+      // 8) Manual apply / remove clears staged code
+      YLCart.clear();
+      sessionMap.clear();
+      sessionMap.set("yl_pending_welcome_promo", "STAGED1");
+      YLCart.addItem({ id: "physical-item", name: "Physical Item", price: 20, qty: 1 });
+      await flush();
+      sessionMap.set("yl_pending_welcome_promo", "STAGED2");
+      YLCart.applyPromoCode({ valid: true, code: "MANUAL10", kind: "percent", percentOff: 10 });
+      eq(
+        sessionMap.get("yl_pending_welcome_promo"),
+        undefined,
+        "applyPromoCode clears any staged code"
+      );
+      sessionMap.set("yl_pending_welcome_promo", "STAGED3");
+      const rmPromoBtn = drawerFoot().querySelector(".yl-cart-promo-remove");
+      rmPromoBtn._listeners = {};
+      YLCart.open();
+      rmPromoBtn._fire("click");
+      eq(
+        sessionMap.get("yl_pending_welcome_promo"),
+        undefined,
+        "removing a promo code clears any staged code"
+      );
+
+      // 9) site.enablePromoCodes === false ignores ?promo=
+      YLCart.clear();
+      sessionMap.clear();
+      linkPreviewCalls.length = 0;
+      mockWindow.YL_CONTENT = { site: { enablePromoCodes: false } };
+      mockWindow.location = { pathname: "/shop.html", search: "?promo=DISABLED10", hash: "" };
+      YLCart.init({ force: true });
+      await flush();
+      eq(
+        sessionMap.get("yl_pending_welcome_promo"),
+        undefined,
+        "enablePromoCodes false does not stage ?promo="
+      );
+      eq(linkPreviewCalls.length, 0, "enablePromoCodes false makes no preview request");
+      mockWindow.YL_CONTENT = { site: { loyaltyPointsPerDollar: 1 } };
+
+      // 10) sessionStorage unavailable does not throw
+      YLCart.clear();
+      linkPreviewCalls.length = 0;
+      global.sessionStorage = {
+        getItem: () => {
+          throw new Error("SecurityError");
+        },
+        setItem: () => {
+          throw new Error("SecurityError");
+        },
+        removeItem: () => {
+          throw new Error("SecurityError");
+        }
+      };
+      mockWindow.location = { pathname: "/shop.html", search: "?promo=MEMONLY10", hash: "" };
+      let storageThrew = false;
+      try {
+        YLCart.init({ force: true });
+        YLCart.addItem({ id: "physical-item", name: "Physical Item", price: 20, qty: 1 });
+        await flush();
+      } catch {
+        storageThrew = true;
+      }
+      eq(storageThrew, false, "unavailable sessionStorage never throws");
+      eq(
+        JSON.parse(mockLocalStorage.getItem("yl_applied_promo")).code,
+        "MEMONLY10",
+        "...and in-memory fallback still auto-applies on addItem()"
+      );
+
+      // Restore mocks
+      global.sessionStorage = origSessionStorage;
+      mockWindow.location = origLocation;
+      mockWindow.history = origHistory;
+      mockWindow.YL_PRODUCTS = origCatalog;
+
       delete mockWindow.plausible;
       mockWindow.YL_CONTENT = savedContent;
       global.fetch = undefined;
