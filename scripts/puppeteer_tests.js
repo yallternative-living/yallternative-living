@@ -461,9 +461,6 @@ function createStaticServer(port = 8082) {
     console.log("--- Testing Consolidated Order Status on orders.html (R2) ---");
     for (const targetPage of ["thank-you.html", "shop.html"]) {
       await page.goto(`${url}/${targetPage}`, { waitUntil: "networkidle2" });
-      await page
-        .waitForFunction("typeof window.YALLTERNATIVE === 'object'", { timeout: 10000 })
-        .catch(() => null);
       const modalGone = await page.evaluate(() => {
         /* eslint-disable no-undef */
         return (
@@ -480,13 +477,28 @@ function createStaticServer(port = 8082) {
       }
     }
     await page.goto(`${url}/orders.html`, { waitUntil: "networkidle2" });
-    await page
-      .waitForFunction("typeof window.YALLTERNATIVE === 'object'", { timeout: 10000 })
-      .catch(() => null);
+    await page.waitForFunction(
+      () => {
+        /* eslint-disable no-undef */
+        const btn = document.getElementById("orderLookupSubmitBtn");
+        return Boolean(btn && !btn.disabled);
+        /* eslint-enable no-undef */
+      },
+      { timeout: 10000 }
+    );
+    await page.$eval("#ordersReceiptLookup summary", (el) =>
+      el.scrollIntoView({ behavior: "instant", block: "center" })
+    );
     await page.click("#ordersReceiptLookup summary");
     await page.waitForSelector("#orderQueryInput", { visible: true, timeout: 5000 });
     await page.type("#orderQueryInput", "cs_test_123456789");
     await page.type("#orderEmailInput", "shopper@example.com");
+    /* Cancel any in-flight focus-triggered smooth scroll (html has
+       scroll-behavior: smooth) so Puppeteer's mouse.click lands on the button
+       even under heavy CI load. */
+    await page.$eval("#orderLookupSubmitBtn", (el) =>
+      el.scrollIntoView({ behavior: "instant", block: "center" })
+    );
     await page.click("#orderLookupSubmitBtn");
     await page.waitForSelector(
       "#orderTimelineContainer .timeline-step, #orderTimelineContainer .order-lookup-unavailable",
@@ -807,7 +819,19 @@ function createStaticServer(port = 8082) {
     // modal's, on thank-you.html and shop.html).
     const lookupForm = await page.$("#orderStatusPageForm, form.order-status-page-form");
     if (lookupForm) {
+      await page.waitForFunction(
+        () => {
+          /* eslint-disable no-undef */
+          const btn = document.getElementById("orderLookupSubmitBtn");
+          return Boolean(btn && !btn.disabled);
+          /* eslint-enable no-undef */
+        },
+        { timeout: 10000 }
+      );
       await page.type("#orderEmailInput", "someone@example.com");
+      await page.$eval("#orderLookupSubmitBtn", (el) =>
+        el.scrollIntoView({ behavior: "instant", block: "center" })
+      );
       await page.click("#orderLookupSubmitBtn");
       let handoff = null;
       try {
