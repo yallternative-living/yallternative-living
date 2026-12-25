@@ -1059,7 +1059,6 @@
   transition: border-color 0.2s ease;
 }
 .yl-cart-pickup-select:focus {
-  outline: none;
   border-color: var(--whiskey);
 }
 /* When and where, for the market chosen above. The option itself is only
@@ -1337,7 +1336,6 @@
     box-shadow 0.2s ease;
 }
 .yl-cart-giftmessage-input:focus {
-  outline: none;
   border-color: var(--whiskey);
   box-shadow: 0 0 0 2px oklch(from var(--whiskey) l c h / 0.25);
 }
@@ -1398,7 +1396,6 @@
   border-radius: 6px;
 }
 .yl-cart-giftcard-input:focus {
-  outline: none;
   border-color: var(--whiskey);
 }
 .yl-cart-giftcard-btn {

@@ -80,6 +80,16 @@
     .redirect-card a:focus-visible {
       background: var(--accent-hover);
     }
+    .redirect-card a:focus-visible {
+      outline: 2px solid var(--accent);
+      outline-offset: 2px;
+    }
+    @media (forced-colors: active) {
+      .redirect-card a:focus-visible {
+        outline: 2px solid Highlight;
+        outline-offset: 2px;
+      }
+    }
     @media (max-width: 600px) {
       body {
         padding: 1rem;

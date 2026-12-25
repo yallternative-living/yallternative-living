@@ -127,6 +127,7 @@
     --sage-strong: #41573a;
     --error: #a82424;
     --success: #276030;
+    --focus-ring: var(--whiskey);
     --shadow: 0 12px 26px -14px rgba(60, 40, 20, 0.28);
     --nav-bg: rgb(250, 245, 234);
     --footer-bg: #ece2cd;
@@ -278,7 +279,7 @@ select:focus-visible,
 textarea:focus-visible,
 summary:focus-visible,
 [tabindex]:focus-visible {
-  outline: 2px solid var(--whiskey);
+  outline: 2px solid var(--focus-ring, var(--whiskey));
   outline-offset: 2px;
   border-radius: 2px;
 }
@@ -5792,7 +5793,6 @@ dialog.gift-modal::backdrop {
   width: 100%;
 }
 .custom-amount-input-wrap input:focus {
-  outline: none;
   border-color: var(--whiskey);
 }
 
@@ -5835,7 +5835,6 @@ dialog.gift-modal::backdrop {
 }
 .gift-card-controls .field input:focus,
 .gift-card-controls .field textarea:focus {
-  outline: none;
   border-color: var(--whiskey);
   box-shadow: 0 0 0 3px oklch(from var(--whiskey) l c h / 0.15);
 }
@@ -8278,7 +8277,6 @@ dialog.global-search-modal::backdrop {
   width: 100%;
   min-width: 0;
   border: none;
-  outline: none;
   background: transparent;
   font-family: var(--font-sans, inherit);
   font-size: 1rem;
@@ -8287,9 +8285,9 @@ dialog.global-search-modal::backdrop {
   text-overflow: ellipsis;
 }
 
-.global-search-input:focus,
 .global-search-input:focus-visible {
-  outline: none;
+  outline-offset: -2px;
+  border-radius: 4px;
 }
 
 /* The dialog has its own clear and close buttons; WebKit's built-in cancel
@@ -8439,7 +8437,10 @@ dialog.global-search-modal::backdrop {
   border-color: var(--whiskey);
   background: oklch(from var(--whiskey) l c h / 0.15);
   color: var(--whiskey);
-  outline: none;
+}
+
+.search-chip:focus-visible {
+  border-radius: 999px;
 }
 
 /* --- Results Listbox & Sections --- */
@@ -11794,6 +11795,10 @@ dialog.yl-compare-modal::backdrop {
     outline: 2px solid Highlight !important;
     outline-offset: 2px !important;
     box-shadow: none;
+  }
+
+  .global-search-input:focus-visible {
+    outline-offset: -2px !important;
   }
 
   .is-active,

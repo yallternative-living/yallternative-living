@@ -14,6 +14,14 @@
    version bump cannot silently unstyle this -- and if a future release
    changes the labels, the row simply looks the way it does today. */
 
+:root {
+  --fw-focus-ring: #d69b5c;
+}
+
+html[data-theme="light"] {
+  --fw-focus-ring: #6d3f12;
+}
+
 /* No width rule: Sveltia already stretches an object drawer's toggle across
    its row (measured 760px). A list row's toggle is natively ~50px and shares
    its row with the drag handle, the item count or the Add/Expand/Collapse
@@ -127,7 +135,10 @@ html[data-theme="light"] .fulfillment-link {
   border-color: #d69b5c;
   color: #ffffff;
   transform: translateY(-1px);
-  outline: 2px solid #d69b5c;
+}
+
+.fulfillment-link:focus-visible {
+  outline: 2px solid var(--fw-focus-ring, #d69b5c);
   outline-offset: 2px;
 }
 
@@ -203,7 +214,10 @@ html[data-theme="light"] .fulfillment-link {
   border-color: #f0c28a;
   color: #ffffff;
   transform: translateY(-1px);
-  outline: 2px solid #d69b5c;
+}
+
+.publish-now-btn:focus-visible:not(:disabled) {
+  outline: 2px solid var(--fw-focus-ring, #d69b5c);
   outline-offset: 2px;
 }
 
@@ -437,7 +451,7 @@ body:has(#publish-now-control:not([hidden])):has(#publish-now-status:not([hidden
 }
 
 .unsaved-guard-btn:focus-visible {
-  outline: 2px solid #d69b5c;
+  outline: 2px solid var(--fw-focus-ring, #d69b5c);
   outline-offset: 2px;
 }
 
@@ -507,6 +521,7 @@ body:has(#publish-now-control:not([hidden])):has(#publish-now-status:not([hidden
   --fw-error-ink: var(--sui-error-foreground-color, #ffadad);
   --fw-success-bg: #193826;
   --fw-success-ink: #a6e3be;
+  --fw-focus-ring: #d69b5c;
 
   position: fixed;
   inset: 0;
@@ -536,6 +551,12 @@ html[data-theme="light"] .fulfillment-workspace {
   --fw-error-ink: #b42318;
   --fw-success-bg: #e3f5ea;
   --fw-success-ink: #135d34;
+  --fw-focus-ring: #6d3f12;
+}
+
+.fulfillment-workspace :focus-visible {
+  outline: 2px solid var(--fw-focus-ring);
+  outline-offset: 2px;
 }
 
 .fulfillment-workspace[hidden] {
@@ -631,9 +652,12 @@ html[data-theme="light"] .fulfillment-workspace {
 
 .fulfillment-btn--ghost:hover,
 .fulfillment-btn--ghost:focus-visible {
-  border-color: #d69b5c;
-  outline: 2px solid #d69b5c;
-  outline-offset: 1px;
+  border-color: var(--fw-focus-ring);
+}
+
+.fulfillment-btn--ghost:focus-visible {
+  outline: 2px solid var(--fw-focus-ring);
+  outline-offset: 2px;
 }
 
 .fulfillment-btn--primary {
@@ -646,8 +670,11 @@ html[data-theme="light"] .fulfillment-workspace {
 .fulfillment-btn--primary:focus-visible:not(:disabled) {
   background: var(--fw-accent-hover);
   border-color: var(--fw-accent-hover);
-  outline: 2px solid #d69b5c;
-  outline-offset: 1px;
+}
+
+.fulfillment-btn--primary:focus-visible:not(:disabled) {
+  outline: 2px solid var(--fw-focus-ring);
+  outline-offset: 2px;
 }
 
 .fulfillment-btn:disabled {
@@ -689,7 +716,7 @@ html[data-theme="light"] .fulfillment-workspace {
 
 .fulfillment-tab:focus-visible {
   color: var(--fw-ink);
-  outline: 2px solid #d69b5c;
+  outline: 2px solid var(--fw-focus-ring);
   outline-offset: -2px;
   border-radius: 4px 4px 0 0;
 }
@@ -751,8 +778,8 @@ html[data-theme="light"] .fulfillment-tab[aria-selected="true"] {
 }
 
 .fulfillment-chip:focus-visible {
-  outline: 2px solid #d69b5c;
-  outline-offset: 1px;
+  outline: 2px solid var(--fw-focus-ring);
+  outline-offset: 2px;
 }
 
 .fulfillment-chip[aria-pressed="true"] {
@@ -788,8 +815,8 @@ html[data-theme="light"] .fulfillment-tab[aria-selected="true"] {
 }
 
 .fulfillment-filter-input:focus-visible {
-  outline: 2px solid #d69b5c;
-  outline-offset: 1px;
+  outline: 2px solid var(--fw-focus-ring);
+  outline-offset: 2px;
 }
 
 .fulfillment-filter-count {
@@ -823,7 +850,12 @@ html[data-theme="light"] .fulfillment-tab[aria-selected="true"] {
 .fulfillment-workspace .btn-copy-email:hover,
 .fulfillment-workspace .btn-copy-email:focus-visible {
   color: var(--fw-ink);
-  border-color: #d69b5c;
+  border-color: var(--fw-focus-ring);
+}
+
+.fulfillment-workspace .btn-copy-email:focus-visible {
+  outline: 2px solid var(--fw-focus-ring);
+  outline-offset: 2px;
 }
 
 .fulfillment-status-live {
@@ -1024,7 +1056,12 @@ html[data-theme="light"] .fulfillment-tab[aria-selected="true"] {
 
 .fulfillment-workspace .btn-retry:hover,
 .fulfillment-workspace .btn-retry:focus-visible {
-  border-color: #d69b5c;
+  border-color: var(--fw-focus-ring);
+}
+
+.fulfillment-workspace .btn-retry:focus-visible {
+  outline: 2px solid var(--fw-focus-ring);
+  outline-offset: 2px;
 }
 
 .fulfillment-workspace .card-header-meta {
@@ -1080,9 +1117,12 @@ html[data-theme="light"] .fulfillment-tab[aria-selected="true"] {
 
 .fulfillment-workspace .btn-print-slip:hover,
 .fulfillment-workspace .btn-print-slip:focus-visible {
-  border-color: #d69b5c;
-  outline: 2px solid #d69b5c;
-  outline-offset: 1px;
+  border-color: var(--fw-focus-ring);
+}
+
+.fulfillment-workspace .btn-print-slip:focus-visible {
+  outline: 2px solid var(--fw-focus-ring);
+  outline-offset: 2px;
 }
 
 .fulfillment-workspace .order-context-row {
@@ -1276,10 +1316,13 @@ html[data-theme="light"] .fulfillment-tab[aria-selected="true"] {
 
 .fulfillment-workspace .inventory-step-btn:hover:not(:disabled),
 .fulfillment-workspace .inventory-step-btn:focus-visible:not(:disabled) {
-  border-color: #d69b5c;
+  border-color: var(--fw-focus-ring);
   background: var(--fw-surface);
-  outline: 2px solid #d69b5c;
-  outline-offset: 1px;
+}
+
+.fulfillment-workspace .inventory-step-btn:focus-visible:not(:disabled) {
+  outline: 2px solid var(--fw-focus-ring);
+  outline-offset: 2px;
 }
 
 .fulfillment-workspace .inventory-step-btn:disabled {
@@ -1302,8 +1345,8 @@ html[data-theme="light"] .fulfillment-tab[aria-selected="true"] {
 }
 
 .fulfillment-workspace .inventory-input:focus-visible {
-  outline: 2px solid #d69b5c;
-  outline-offset: 1px;
+  outline: 2px solid var(--fw-focus-ring);
+  outline-offset: 2px;
 }
 
 .fulfillment-workspace .inventory-save-btn {
@@ -1549,5 +1592,22 @@ html[data-theme="light"] .fulfillment-tab[aria-selected="true"] {
   .fulfillment-workspace .inventory-input,
   .fulfillment-workspace .inventory-save-btn {
     min-height: 40px;
+  }
+}
+
+@media (forced-colors: active) {
+  .fulfillment-workspace :focus-visible,
+  .fulfillment-link:focus-visible,
+  .publish-now-btn:focus-visible,
+  .publish-now-status__link:focus-visible,
+  .unsaved-guard-btn:focus-visible,
+  button[data-label*="Sign In with"]:focus-visible {
+    outline: 2px solid Highlight !important;
+    outline-offset: 2px !important;
+    box-shadow: none;
+  }
+
+  .fulfillment-tab:focus-visible {
+    outline-offset: -2px !important;
   }
 }
