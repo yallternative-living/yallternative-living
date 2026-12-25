@@ -28,6 +28,7 @@
  *   POST /api/orders/request-link    email a one-time order-history link (routes/orders.js)
  *   GET  /api/orders?token=          the orders behind that link, once
  *   POST /api/orders/claims          self-serve exchange / damage claim  (routes/claims.js)
+ *   POST /api/orders/change-request  pre-fulfillment cancel / address edit (routes/change-requests.js)
  *   GET  /api/unfulfilled-orders     admin fulfillment order list (routes/fulfillment.js)
  *   GET  /api/fulfillment/orders     admin fulfillment order list (routes/fulfillment.js)
  *   GET/POST /api/fulfillment/inventory  admin live inventory read/update (routes/fulfillment.js)
@@ -246,6 +247,7 @@ import { handleMarketAlerts } from "./routes/market-alerts.js";
 import { handleSquareWebhook } from "./routes/square-webhook.js";
 import { handleOrdersList, handleOrdersRequestLink } from "./routes/orders.js";
 import { handleOrderClaim } from "./routes/claims.js";
+import { handleOrderChangeRequest } from "./routes/change-requests.js";
 import {
   handleUnfulfilledOrders,
   handleFulfillOrder,
@@ -305,7 +307,8 @@ const TAX_CODE_NONTAXABLE = "txcd_00000000"; // Nontaxable
 
 const MAX_QTY_PER_ITEM = 99;
 const MAX_LINE_ITEMS = 50;
-// The nine languages assets/js/translator.js offers. This Worker's own JSON
+// The site offers English and Spanish, and cart.js sends only those two. The rest
+// were offered until October 2026 and are still valid Stripe locales. This Worker's own JSON
 // error strings stay English on purpose -- cart.js renders them, and
 // translating them here would put shop copy in two places at once.
 const CHECKOUT_LOCALES = new Set(["en", "es", "de", "fr", "ja", "zh", "vi", "ko", "pt"]);
@@ -1060,18 +1063,39 @@ function unavailableDetails(entry) {
 }
 
 /**
- * Is this catalog product on sale at all right now? The same three fields the
- * shop pages render from: `comingSoon` has no working buy button, `inStock ===
- * false` is not offered, and a tracked `stock` of 0 means nothing is on hand.
- * Returns the reason a product cannot be sold, or null when it can.
+ * Refuses a cart asking for more than is left, when the caller asked to be
+ * told (`exactQuantities`, which cart.js sends). Without it the order was
+ * quietly made smaller and the shopper found out on Stripe's page, if at all
+ * (live audit 2026-12-11). A caller that does not send the flag -- a drawer
+ * cached before it existed -- still gets the smaller order.
+ * `shortened` gives each line's index in the cart as sent, and what is left.
  */
-function unavailableReasonOf(product) {
+function assertQuantitiesMet(items, allocation, lineItems) {
+  const shortened = [];
+  items.forEach((item, line) => {
+    const qty = allocation[line].qty;
+    if (qty > 0 && qty < sellableQty(item && item.qty, null)) {
+      shortened.push({ line, id: item.id, qty });
+    }
+  });
+  if (!shortened.length) return;
+  const first = shortened[0];
+  const named = lineItems[first.line];
+  throw new ClientError(
+    `Only ${first.qty} left of ${(named && named.name) || first.id}. Lower the quantity and try again.`,
+    400,
+    { shortened }
+  );
+}
+
+/** `live` is the ledger's count by unit id; the catalogue's stands in without it. */
+function unavailableReasonOf(product, live) {
   if (!product) return "Product not found";
   if (product.comingSoon) return "Not available yet";
   if (product.inStock === false) return "Sold out";
   // What the product has left as a whole: its own count, or across its sizes
   // when they are counted separately (workers/state/stock-units.js).
-  const left = productStock(product);
+  const left = productStock(product, live);
   if (left !== undefined && left <= 0) return "Sold out";
   return null;
 }
@@ -1092,11 +1116,7 @@ function assertBundleMembersAvailable(catalog, bundle, lineId, availability) {
   const setName = bundle.name || bundle.id;
   for (const id of bundle.productIds) {
     const p = productMap.get(id);
-    let reason = unavailableReasonOf(p);
-    if (!reason && live) {
-      const left = productStock(p, live);
-      if (left !== undefined && left <= 0) reason = "Sold out";
-    }
+    const reason = unavailableReasonOf(p, live);
     if (!reason) continue;
     const memberName = (p && p.name) || id;
     throw new ClientError(
@@ -1497,7 +1517,7 @@ function resolveFreeGiftThresholdCents(catalog) {
 // Any failure throws, which the caller turns into a 400 -- fail closed.
 const CUSTOM_BOX_ID = "custom-box";
 
-function resolveCustomBoxCents(catalog, productIds) {
+function resolveCustomBoxCents(catalog, productIds, live) {
   const cfg = (catalog.shop && catalog.shop.customBox) || null;
   if (!cfg) {
     throw new ClientError("Custom boxes are not enabled.", 400, {
@@ -1532,7 +1552,7 @@ function resolveCustomBoxCents(catalog, productIds) {
     // Coming soon, `inStock === false` or a tracked stock of 0: the same
     // three fields the shop hides a product behind, so a stale builder or an
     // edited payload cannot put an unsellable product in a box.
-    const unavailable = unavailableReasonOf(p);
+    const unavailable = unavailableReasonOf(p, live);
     if (unavailable) {
       throw new ClientError(`${unavailable}: ${p.name || rawId}`, 400, {
         ...unavailableDetails({
@@ -1643,7 +1663,7 @@ function buildLineItems(catalog, items, allocation, env, metadata, availability)
     // which would (correctly) fail to find "custom-box" in the catalog.
     if (item.id === CUSTOM_BOX_ID) {
       const ids = Array.isArray(item.boxProductIds) ? item.boxProductIds : [];
-      const unitAmount = resolveCustomBoxCents(catalog, ids);
+      const unitAmount = resolveCustomBoxCents(catalog, ids, availability);
       const boxChoices = resolveBoxVariantChoices(catalog, ids, item.bundleVariants);
       // Boxes are capped by their scarcest tracked content, after the
       // lines before this one took their share (allocateStock). Nothing
@@ -1788,7 +1808,10 @@ function buildLineItems(catalog, items, allocation, env, metadata, availability)
     // separately (workers/state/stock-units.js), and the refusal then names
     // that size so the drawer drops exactly that line.
     const staticUnit = isGiftCard ? null : unitFor(entry, item.variant);
-    if (staticUnit && staticUnit.stock <= 0) {
+    /* The ledger's count wins where it has one: a product the CMS has at 0 may
+       have been restocked since in /admin's Live Inventory (2026-12-11). */
+    const counted = staticUnit && availability instanceof Map && availability.has(staticUnit.id);
+    if (staticUnit && !counted && staticUnit.stock <= 0) {
       throw new ClientError(`Sold out: ${staticUnit.name || item.id}`, 400, {
         ...unavailableDetails(
           Object.assign(
@@ -1807,7 +1830,7 @@ function buildLineItems(catalog, items, allocation, env, metadata, availability)
     const qty = allocated.qty;
     if (qty <= 0) {
       const chosenOpt = !isGiftCard && !isBundle ? findVariantOption(entry, item.variant) : null;
-      throw new ClientError(`Sold out: ${entry.name || item.id}`, 400, {
+      throw new ClientError(`Sold out: ${(staticUnit && staticUnit.name) || entry.name || item.id}`, 400, {
         ...unavailableDetails(
           Object.assign(
             { id: String(item.id), reason: "sold_out" },
@@ -2066,6 +2089,7 @@ const ROUTES = {
   "/orders/request-link": handleOrdersRequestLink,
   "/orders": handleOrdersList,
   "/orders/claims": handleOrderClaim,
+  "/orders/change-request": handleOrderChangeRequest,
   // All fulfilment routes are listed here even though several are GET-only
   // (and /fulfillment/inventory handles both GET and POST) and are dispatched
   // by their own branches below. The router's `known` check is
@@ -2342,6 +2366,7 @@ async function handleCheckout(request, env, ctx, origin) {
         metadata,
         availability
       );
+      if (body.exactQuantities === true) assertQuantitiesMet(items, allocation, lineItems);
 
       // Stripe caps a metadata VALUE at 500 characters, so these are truncated
       // rather than silently rejected. Losing the tail of a very long list only

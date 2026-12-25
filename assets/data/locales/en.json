@@ -385,7 +385,7 @@
     "gift.customAmountLabel": "Custom Gift Card Amount",
     "gift.enterCustomAmount": "Enter custom gift card amount",
     "gift.wholeDollar": "Any whole-dollar amount from $10 to $500.",
-    "gift.lede": "Can't decide what they'd love? Let them pick. Emailed straight to them and good on anything in the shop except other gift cards (can't be stacked with promo codes).",
+    "gift.lede": "Can't decide what they'd love? Let them pick. Emailed straight to them, stacks with promo codes, and works on anything in the shop except other gift cards.",
     "gift.deliveredByEmail": "Delivered by email within minutes of checkout. Never expires.",
     "gift.sentByEmailTo": "Sent by email, to you or straight to the recipient",
     "gift.secureCheckoutStripe": "Secure checkout by Stripe",
@@ -394,6 +394,9 @@
     "gift.spendNote": "Spend it over one or more orders; whatever is left stays on the code. Never expires, no fees. Check a balance any time on the tab above.",
     "gift.recipientEmail": "Recipient Email",
     "gift.yourName": "Your Name",
+    "gift.missingEmail": "Add the recipient's email so we know where to send the card.",
+    "gift.invalidEmail": "That doesn't look like an email address.",
+    "gift.missingSenderName": "Add your name so they know who the gift card is from.",
     "gift.personalMessage": "Personal Message",
     "gift.optional": "(Optional)",
     "gift.messagePlaceholder": "Write a warm note for the recipient...",
@@ -906,7 +909,7 @@
     "auto.deetFreeEssentialOils.b184d2": "DEET-free: essential oils in an alcohol base with a preservative to keep it shelf-stable. Keep away from cats and pets; contains tea tree and peppermint essential oils. Spray a small test patch on forearm 24 hours before first full outdoor use.",
     "auto.digitalCreditValidFor.151ac9": "Store credit that never expires. Good on anything in the shop except other gift cards.",
     "auto.directly.72a595": "directly.",
-    "auto.enterYourUniqueDigital.80cb9c": "Enter your gift card code in the cart at yallternativeliving.com to use it on your order (can't be used to buy another gift card or stacked with promo codes).",
+    "auto.enterYourUniqueDigital.80cb9c": "Enter your gift card code in the cart at yallternativeliving.com to use it on your order. Stacks with promo codes, though it can't be used to buy another gift card.",
     "auto.everyIngredientIsOn.fd43d9": "Every ingredient is on each product page under Ingredients, and on the shop page you can open the ingredients list on any card. Worth knowing: most of the balms, butters and scrubs are made with sweet almond oil, which is a tree nut. Most are scented with essential oils or fragrance (the Miracle Balm is unscented and essential-oil-free). Anything with beeswax or lanolin isn't vegan, so look for the Vegan badge. New to something? Dab a little on your inner forearm and wait a day before using it properly.",
     "auto.everyProductPageHas.b51bfa": "Every product page has its own number under Storage & Shelf Life: 6–12 months for most salves, scrubs and body butters, and 12 months for the soaks, deodorant, shimmer oil and sprays. Everything's made in small batches from short ingredient lists, and a few things (the body butters, the sleep salve, the hand scrub, the outdoor spray and the room mists) carry a preservative so they keep; it's right there in the ingredient list. Store them somewhere cool and dry, out of direct sun, with the lid on tight.",
     "auto.formulatedWithoutEssentialOils.be4115": "Formulated without essential oils or added fragrances for sensitive skin. Contains sweet almond oil (tree nut) and lanolin (wool-derived) — skip if allergic to either. Test a small dab on inner wrist 24 hours before first full use.",
@@ -1447,6 +1450,10 @@
     "tpl.cartRemovedComingSoon": "Not available yet: {item} was removed from your cart.",
     "tpl.cartRemovedMemberUnavailable": "{item} was removed from your cart: {member} is unavailable.",
     "tpl.cartRemovedSoldOut": "Sold out: {item} was removed from your cart.",
+    "cart.saveForLater": "Save for later",
+    "tpl.cartSaved": "Saved {item} for later.",
+    "tpl.cartSavedAnnounce": "Saved {item} for later. Undo available",
+    "tpl.cartVariantAnnounce": "{item} updated to {variant}, estimated total {total}",
     "cart.err_gift_card_enter_code": "Please enter a gift card code.",
     "cart.err_gift_card_bad_format": "Invalid code format — expected YALL-XXXX-XXXX-XXXX (or YALL-XXXXXXXXXXXX).",
     "cart.err_gift_card_rate_limited": "Too many balance checks. Please wait a minute and try again.",
@@ -1490,6 +1497,8 @@
     "auto.yallternativeLivingBeardSalve.0fda94": "Y'allternative Living beard salve, handmade in Landrum, SC",
     "auto.yallternativeLivingHandmadeSmall.068095": "Y'allternative Living handmade small-batch apothecary salve, shimmer body oil, and botanicals crafted in Landrum, SC",
     "auto.yallternativeLivingSoakProduct.11cc09": "Y'allternative Living soak product out on a backroad tailgate",
-    "auto.yallternativeLivingUnisexTee.8c50e1": "Y'allternative Living unisex tee, our signature design"
+    "auto.yallternativeLivingUnisexTee.8c50e1": "Y'allternative Living unisex tee, our signature design",
+    "tpl.quantityLowered": "Only {count} left of {product}, so your cart now has {count} instead of {asked}. Check your total, then tap Checkout again.",
+    "tpl.ticketHolders": "{place}. Ticket holders only."
   }
 }

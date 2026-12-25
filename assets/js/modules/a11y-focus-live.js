@@ -279,9 +279,37 @@
     return true;
   }
 
+  function trapTabFocus(e, container) {
+    if (!e || e.key !== "Tab" || !container || typeof container.querySelectorAll !== "function") {
+      return false;
+    }
+    var focusables = Array.prototype.filter.call(
+      container.querySelectorAll(
+        'button, a[href], input, select, textarea, [tabindex]:not([tabindex="-1"])'
+      ),
+      isFocusable
+    );
+    if (!focusables.length) return false;
+    var first = focusables[0];
+    var last = focusables[focusables.length - 1];
+    if (e.shiftKey) {
+      if (document.activeElement === first) {
+        e.preventDefault();
+        last.focus();
+        return true;
+      }
+    } else if (document.activeElement === last) {
+      e.preventDefault();
+      first.focus();
+      return true;
+    }
+    return false;
+  }
+
   var api = {
     focusQuietly: focusQuietly,
     isFocusable: isFocusable,
+    trapTabFocus: trapTabFocus,
     buildSelector: buildSelector,
     captureFocus: captureFocus,
     restoreFocus: restoreFocus,

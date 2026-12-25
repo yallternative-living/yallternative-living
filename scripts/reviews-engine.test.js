@@ -117,12 +117,13 @@ var main = require("../assets/js/main.js");
 
 console.log("Running Reviews Engine Unit Tests (Milestone 5: Reviews Search & Filter)...\n");
 
-var reviewsData = JSON.parse(
+var liveReviews = JSON.parse(
   fs.readFileSync(path.join(__dirname, "../assets/data/site-reviews.json"), "utf8")
-);
-var reviews = reviewsData.reviews;
+).reviews;
+// A fixed copy: see scripts/fixtures/catalog/README.md.
+var reviews = require("./fixtures/catalog/site-reviews.json").reviews;
 
-/* The live file now holds only the reviews actually left on Etsy, so the
+/* The copy holds only the reviews actually left on Etsy, so the
    filter behaviour is exercised on those plus a fixed set of synthetic
    reviews (every star value, a keyword, a product-name hit) that no data
    edit can remove. Schema assertions below still run on the live file. */
@@ -418,8 +419,117 @@ assert.strictEqual(
 );
 console.log("  ✓ reviewDistributionHTML computes a 5-to-1 star breakdown from the visible pool");
 
-// 11. site-reviews.json Schema Assertions
-reviews.forEach(function (r, idx) {
+// 10e. validateReviewPhotos - client-side file validation
+assert.strictEqual(main.validateReviewPhotos([]), "", "0 photos is valid");
+assert.strictEqual(
+  main.validateReviewPhotos([
+    { type: "image/jpeg", size: 500000 },
+    { type: "image/png", size: 500000 },
+    { type: "image/webp", size: 500000 }
+  ]),
+  "",
+  "Up to 3 valid JPEG/PNG/WebP photos within limits pass"
+);
+assert.ok(
+  main
+    .validateReviewPhotos([
+      { type: "image/jpeg", size: 1000 },
+      { type: "image/jpeg", size: 1000 },
+      { type: "image/jpeg", size: 1000 },
+      { type: "image/jpeg", size: 1000 }
+    ])
+    .indexOf("up to 3 photos") !== -1,
+  "More than 3 photos returns max-count error"
+);
+assert.ok(
+  main.validateReviewPhotos([{ type: "image/gif", size: 1000 }]).indexOf("JPEG, PNG, or WebP") !==
+    -1,
+  "Unsupported MIME type returns format error"
+);
+assert.ok(
+  main.validateReviewPhotos([{ type: "image/jpeg", size: 0 }]).indexOf("empty") !== -1,
+  "Empty file returns empty error"
+);
+assert.ok(
+  main.validateReviewPhotos([{ type: "image/jpeg", size: 4 * 1024 * 1024 + 1 }]).indexOf("4 MB") !==
+    -1,
+  "Single file > 4 MB returns per-photo size error"
+);
+assert.ok(
+  main
+    .validateReviewPhotos([
+      { type: "image/jpeg", size: 3.6 * 1024 * 1024 },
+      { type: "image/jpeg", size: 3.6 * 1024 * 1024 },
+      { type: "image/jpeg", size: 3.6 * 1024 * 1024 }
+    ])
+    .indexOf("10 MB") !== -1,
+  "Total size > 10 MB returns total-size error"
+);
+console.log("  ✓ validateReviewPhotos enforces count, MIME, empty, 4 MB, and 10 MB rules");
+
+// 10f. renderReviewCardHtml - optional customer photos & backward compatibility
+var reviewNoPhotosHtml = main.renderReviewCardHtml(
+  { name: "NoPic", rating: 5, text: "Great stuff" },
+  { id: "sleep-salve", name: "Sleep Salve" }
+);
+assert.strictEqual(
+  reviewNoPhotosHtml.indexOf("review-photos"),
+  -1,
+  "Reviews without photos render no empty .review-photos container"
+);
+
+var reviewWithPhotosHtml = main.renderReviewCardHtml(
+  {
+    name: "PhotoFan",
+    rating: 5,
+    text: "Look how rich this balm is!",
+    photos: [
+      { photo: "/assets/img/sleep-salve.jpg", alt: "Open jar on nightstand" },
+      { photo: "assets/img/frankincense-salve.jpg" },
+      { photo: "javascript:alert(1)", alt: "XSS attempt" }
+    ]
+  },
+  { id: "sleep-salve", name: "Sleep Salve" }
+);
+assert.ok(
+  reviewWithPhotosHtml.indexOf('class="review-photos"') !== -1,
+  "Reviews with photos render .review-photos container"
+);
+assert.ok(
+  reviewWithPhotosHtml.indexOf('data-photo-src="/assets/img/sleep-salve.jpg"') !== -1,
+  "Root-relative photo path is preserved"
+);
+assert.ok(
+  reviewWithPhotosHtml.indexOf('data-photo-src="/assets/img/frankincense-salve.jpg"') !== -1,
+  "Relative assets/ photo path is normalized with leading slash"
+);
+assert.ok(
+  reviewWithPhotosHtml.indexOf('alt="Open jar on nightstand"') !== -1,
+  "Custom alt text is rendered on thumbnail image"
+);
+assert.ok(
+  reviewWithPhotosHtml.indexOf('loading="lazy"') !== -1,
+  "Review photo thumbnails are lazy-loaded"
+);
+assert.strictEqual(
+  reviewWithPhotosHtml.indexOf("javascript:"),
+  -1,
+  "Unsafe javascript: photo URLs are stripped"
+);
+console.log(
+  "  ✓ renderReviewCardHtml renders lazy-loaded, sanitized review photo thumbnails and omits empty containers"
+);
+
+// 11. Review schema, as the pages load it: the editor leaves a new review's id
+// blank and the build fills it in.
+const builtReviewsJs = fs
+  .readFileSync(path.join(__dirname, "../assets/js/site-reviews-data.js"), "utf8")
+  .split("window.YL_SITE_REVIEWS = ")[1]
+  .trim()
+  .replace(/;$/, "");
+const builtReviews = [].concat(JSON.parse(builtReviewsJs).reviews || JSON.parse(builtReviewsJs));
+assert.strictEqual(builtReviews.length, liveReviews.length, "every review reaches the pages");
+builtReviews.forEach(function (r, idx) {
   assert.ok(r.id && typeof r.id === "string", "Review " + idx + " must have a string id");
   assert.ok(r.name && typeof r.name === "string", "Review " + idx + " must have a string name");
   assert.ok(
@@ -428,14 +538,12 @@ reviews.forEach(function (r, idx) {
   );
   assert.ok(r.text && typeof r.text === "string", "Review " + idx + " must have non-empty text");
   assert.ok(
-    typeof r.verifiedBuyer === "boolean",
-    "Review " + idx + " must declare verifiedBuyer boolean"
+    r.verifiedBuyer === undefined || typeof r.verifiedBuyer === "boolean",
+    "Review " + idx + ": verifiedBuyer is a switch, or left alone (which means no badge)"
   );
 });
 console.log(
-  "  ✓ site-reviews.json passes schema assertions (all " +
-    reviews.length +
-    " reviews declare verifiedBuyer boolean)"
+  "  ✓ site-reviews.json passes schema assertions (all " + liveReviews.length + " reviews)"
 );
 
 console.log("\nAll reviews-engine unit tests passed successfully!");
