@@ -934,7 +934,7 @@
             "Multi-buy deal #" + (idx + 1) + " -> Deal ID",
             pathPrefix + ".id",
             "Volume pricing rule #" + idx + ": missing or invalid id.",
-            'Enter a unique short ID such as "salves-2oz".'
+            "Fill in the Deal name and save again — Deal ID is generated automatically from the Deal name."
           )
         );
       } else if (seenRuleIds[r.id]) {

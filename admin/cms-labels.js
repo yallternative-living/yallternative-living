@@ -2527,7 +2527,8 @@
 
   /**
    * Auto-generates unique lowercase slugs for blank IDs in volumePricing,
-   * socialFeed.posts, and quiz.questions (and options) during preSave.
+   * categories, concerns, bundles, socialFeed.posts, and quiz.questions
+   * (and options) during preSave.
    * Preserves existing non-empty IDs and returns the original reference when
    * nothing changes.
    */
@@ -2547,6 +2548,51 @@
       );
       if (nextVolume !== volumePricing) {
         out = setField(out, "volumePricing", nextVolume);
+      }
+    }
+
+    var categories = getField(out, "categories");
+    if (isListLike(categories)) {
+      var nextCategories = ensureListAutoIds(
+        categories,
+        "id",
+        function (cat) {
+          return getField(cat, "label");
+        },
+        "category"
+      );
+      if (nextCategories !== categories) {
+        out = setField(out, "categories", nextCategories);
+      }
+    }
+
+    var concerns = getField(out, "concerns");
+    if (isListLike(concerns)) {
+      var nextConcerns = ensureListAutoIds(
+        concerns,
+        "id",
+        function (concern) {
+          return getField(concern, "name");
+        },
+        "concern"
+      );
+      if (nextConcerns !== concerns) {
+        out = setField(out, "concerns", nextConcerns);
+      }
+    }
+
+    var bundles = getField(out, "bundles");
+    if (isListLike(bundles)) {
+      var nextBundles = ensureListAutoIds(
+        bundles,
+        "id",
+        function (bundle) {
+          return getField(bundle, "name");
+        },
+        "bundle"
+      );
+      if (nextBundles !== bundles) {
+        out = setField(out, "bundles", nextBundles);
       }
     }
 
@@ -2640,8 +2686,9 @@
 
   /**
    * Blocking preSave listener registered after handlePreSaveNormalizeDecimals.
-   * Normalizes leading-zero decimals before running the shared validation rules
-   * so both sync and chained preSave pipelines validate normalized data.
+   * Normalizes leading-zero decimals and populates blank auto-IDs before
+   * running the shared validation rules so both sync and chained preSave
+   * pipelines validate normalized, auto-ID-populated data.
    */
   function handlePreSaveValidate(event, options) {
     var opts = options || {};
@@ -2654,6 +2701,7 @@
     if (!rawData) return;
 
     var plainData = normalizeDecimalsInValue(toPlainValue(rawData), "");
+    plainData = ensureAutoIdsInValue(plainData);
     if (target === "products" && plainData && typeof plainData === "object" && !plainData.id) {
       var slug = typeof entry.get === "function" ? entry.get("slug") : entry.slug;
       if (slug && typeof slug === "string") {
