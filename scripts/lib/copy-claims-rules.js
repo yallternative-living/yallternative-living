@@ -944,8 +944,7 @@ function suggestionsFor(term, categoryId, table) {
 
 /**
  * The rule table rendered for a model prompt, generated rather than retyped so
- * the instruction the model gets and the table that judges it cannot drift --
- * the same discipline as claimPromptFragment() in i18n-claims-rules.js.
+ * the instruction the model gets and the table that judges it cannot drift.
  */
 function promptRules(table) {
   return (table.categories || [])

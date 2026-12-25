@@ -691,67 +691,6 @@ function claimOffenses(input) {
   return offenses;
 }
 
-/**
- * Rules the GATE cannot express, and that therefore have to be said to the
- * model instead.
- *
- * The 2026-09-04 research brief §7(d) asks for four translation rules. Three
- * of them are word rules and live in the table above, where the gate enforces
- * them. The fourth -- "never render a hedge as a promise" -- is about a word
- * that is MISSING from the output, which no ban list can see: there is no
- * string to search for when "helps your skin feel softer" comes back as "makes
- * your skin softer". It is a prompt rule and it is written down as one, here,
- * rather than pretended into the gate. The gate is not weakened by a line
- * below; nothing here permits anything.
- */
-const CLAIM_PROMPT_RULES = [
-  'Never translate a symptom into a condition. "Rough, dry patches" describes skin; it is not',
-  "eczema, dermatitis, psoriasis, rosacea or acne, and naming a condition invents a claim the",
-  "English does not make. The same goes for insomnia, anxiety, migraine, arthritis, infection,",
-  "inflammation and wounds.",
-  'Never render a hedge as a promise. "Feels", "looks", "the look of", "helps you feel", "meant',
-  'for" and "built for" are hedges, and every one of them has to survive into your translation.',
-  "Where the target language has no natural hedge for a sentence, leave the sentence WEAKER than",
-  "the English rather than stronger: an understatement is a question of style, an upgrade is a",
-  "regulatory one. THIS RULE IS NOT MACHINE-CHECKED -- nothing downstream can see a hedge you drop,",
-  "so it is on you.",
-  "Never localise into a regulated register. The pharmacy wording of the target market is off",
-  "limits even when it is the most idiomatic rendering available.",
-  'Never add an EU/UK cosmetics claim, in any language: no "hypoallergenic", no "dermatologically',
-  'tested", no "free from parabens" or "free from allergens", no "clean" formulation language.',
-  "When in doubt, drop the word and keep the sentence plain. Output that adds a claim is a failure",
-  "even when it is more fluent."
-];
-
-/**
- * The prompt fragment for one locale, generated from the table above rather
- * than retyped, so the instruction the model gets and the gate that judges it
- * can never drift apart. The trailing rules are the ones the gate cannot see;
- * they are appended here so there is exactly one call site to keep in sync.
- */
-function claimPromptFragment(code) {
-  const words = CLAIM_WORDS[code] || [];
-  const lines = words.map(function (word) {
-    const triggers = CLAIM_SOURCE_PARITY[word.toLowerCase()];
-    if (!triggers || !triggers.length) {
-      return "  - never use " + JSON.stringify(word) + " (not permitted in any translation)";
-    }
-    return (
-      "  - use " +
-      JSON.stringify(word) +
-      " only if the English says " +
-      triggers
-        .map(function (t) {
-          return JSON.stringify(t);
-        })
-        .join(" / ")
-    );
-  });
-  return lines
-    .concat(["", "AND THESE, WHICH NO WORD LIST CAN CATCH:"], CLAIM_PROMPT_RULES)
-    .join("\n");
-}
-
 /* ---------------------------------------------------------------------------
  * Brand and product names a translation invented.
  *
@@ -822,13 +761,11 @@ module.exports = {
   CLAIM_EXEMPT: CLAIM_EXEMPT,
   CLAIM_SOURCE_PARITY: CLAIM_SOURCE_PARITY,
   CLAIM_NOT_INSIDE: CLAIM_NOT_INSIDE,
-  CLAIM_PROMPT_RULES: CLAIM_PROMPT_RULES,
   stripProtectedTerms: stripProtectedTerms,
   stripInnocentContainers: stripInnocentContainers,
   englishLicenses: englishLicenses,
   keyIsExempt: keyIsExempt,
   claimOffenses: claimOffenses,
-  claimPromptFragment: claimPromptFragment,
   BRAND_CASE_TERMS: BRAND_CASE_TERMS,
   BRAND_CASE_ALLOWLIST: BRAND_CASE_ALLOWLIST,
   brandTerms: brandTerms,
