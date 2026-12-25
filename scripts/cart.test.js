@@ -1232,7 +1232,9 @@ assert(
        shipping rate, so the drawer must not promise a $30 discount that
        checkout then honours as $20. */
     assert(
-      footHTML.includes("<span>Shipping</span><strong>$10"),
+      /<span>Shipping(?: <span class="yl-cart-delivery-eta">[^<]*<\/span>)?<\/span><strong>\$10/.test(
+        footHTML
+      ),
       "Shipping line charges $10.00 below the threshold"
     );
     assert(
@@ -1286,7 +1288,9 @@ assert(
     YLCart.init({ force: true });
     footHTML = drawerFootHTML();
     assert(
-      footHTML.includes("<span>Shipping</span><strong>Free"),
+      /<span>Shipping(?: <span class="yl-cart-delivery-eta">[^<]*<\/span>)?<\/span><strong>Free/.test(
+        footHTML
+      ),
       "A $50 cart clears the default $40 threshold and ships free"
     );
 
@@ -1321,7 +1325,9 @@ assert(
     YLCart.init({ force: true });
     footHTML = drawerFootHTML();
     assert(
-      footHTML.includes("<span>Shipping</span><strong>$10"),
+      /<span>Shipping(?: <span class="yl-cart-delivery-eta">[^<]*<\/span>)?<\/span><strong>\$10/.test(
+        footHTML
+      ),
       "A $10 cart is under the threshold and is quoted $10.00 shipping"
     );
     assert(

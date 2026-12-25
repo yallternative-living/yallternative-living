@@ -3606,11 +3606,11 @@ async function runWorkerCheckoutTests() {
     });
     assert(
       digitalCart.footEl.innerHTML.includes("yl-cart-total-shipping") &&
-        !digitalCart.footEl.innerHTML.includes("yl-cart-shipping-eta"),
+        !digitalCart.footEl.innerHTML.includes("yl-cart-delivery-eta"),
       "digital-only cart renders Shipping row without shipping ETA"
     );
     assert(
-      !digitalCart.footEl.innerHTML.includes("yl-cart-shipping-expedited"),
+      !digitalCart.footEl.innerHTML.includes("yl-cart-delivery-expedited"),
       "digital-only cart omits expedited shipping note"
     );
     eq(
@@ -3626,11 +3626,11 @@ async function runWorkerCheckoutTests() {
     });
     assert(
       pickupCart.footEl.innerHTML.includes("yl-cart-total-shipping") &&
-        !pickupCart.footEl.innerHTML.includes("yl-cart-shipping-eta"),
+        !pickupCart.footEl.innerHTML.includes("yl-cart-delivery-eta"),
       "local market pickup cart renders Shipping row without shipping ETA"
     );
     assert(
-      !pickupCart.footEl.innerHTML.includes("yl-cart-shipping-expedited"),
+      !pickupCart.footEl.innerHTML.includes("yl-cart-delivery-expedited"),
       "local market pickup cart omits expedited shipping note"
     );
     eq(

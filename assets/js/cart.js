@@ -3723,14 +3723,14 @@
         : "USPS Priority";
     var showShippingEta = hasPhysical && !state.isPickup;
     var shippingLabelHTML = showShippingEta
-      ? 'Shipping <span class="yl-cart-shipping-eta">(' +
+      ? 'Shipping <span class="yl-cart-delivery-eta">(' +
         stdMin +
         "\u2013" +
         stdMax +
         " business days)</span>"
       : "Shipping";
     var expeditedNoteHTML = showShippingEta
-      ? '<div class="yl-cart-shipping-expedited">' +
+      ? '<div class="yl-cart-delivery-expedited">' +
         escapeHtml(expLabel) +
         " (" +
         expMin +

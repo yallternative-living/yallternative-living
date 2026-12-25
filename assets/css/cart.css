@@ -560,11 +560,11 @@
   min-width: 0;
   overflow-wrap: anywhere;
 }
-.yl-cart-shipping-eta {
+.yl-cart-delivery-eta {
   font-size: 0.76rem;
   color: var(--paper-dim);
 }
-.yl-cart-shipping-expedited {
+.yl-cart-delivery-expedited {
   margin: -1px 0 2px;
   font-size: 0.72rem;
   line-height: 1.2;
@@ -644,8 +644,8 @@
     line-height: 1.25;
     margin-bottom: 1px;
   }
-  .yl-cart-shipping-eta,
-  .yl-cart-shipping-expedited {
+  .yl-cart-delivery-eta,
+  .yl-cart-delivery-expedited {
     font-size: 0.7rem;
   }
   .yl-cart-foot-dock .yl-cart-total-due {
@@ -699,7 +699,7 @@
     justify-content: flex-start;
     gap: 6px;
   }
-  .yl-cart-shipping-expedited {
+  .yl-cart-delivery-expedited {
     flex-basis: 100%;
     margin: 0;
   }
