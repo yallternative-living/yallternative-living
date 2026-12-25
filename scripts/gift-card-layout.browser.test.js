@@ -422,7 +422,7 @@ async function run() {
       const invalidEmailState = await page.evaluate(() => {
         const err = document.getElementById("giftRecipientEmailError");
         const input = document.getElementById("giftRecipientEmail");
-        let cartItems = [];
+        let cartItems;
         try {
           const parsed = JSON.parse(localStorage.getItem("yl-cart-v1") || "[]");
           cartItems = Array.isArray(parsed) ? parsed : (parsed && parsed.items) || [];
@@ -456,7 +456,7 @@ async function run() {
       await new Promise((r) => setTimeout(r, 200));
 
       const afterAdd = await page.evaluate(() => {
-        let items = [];
+        let items;
         try {
           const parsed = JSON.parse(localStorage.getItem("yl-cart-v1") || "[]");
           items = Array.isArray(parsed) ? parsed : (parsed && parsed.items) || [];
@@ -497,7 +497,7 @@ async function run() {
       await new Promise((r) => setTimeout(r, 200));
 
       const afterApply = await page.evaluate(() => {
-        let applied = null;
+        let applied;
         try {
           applied = JSON.parse(localStorage.getItem("yl_applied_gift_card") || "null");
         } catch {
