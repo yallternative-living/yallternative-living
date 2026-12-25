@@ -89,24 +89,27 @@ on:
         default: false
         type: boolean
 
-concurrency:
-  group: cms-auto-publisher
-  cancel-in-progress: false
-
+# Two-job concurrency model:
+#   - `debounce` uses `cancel-in-progress: true` so a newer `cms-edit-saved`
+#     resets the 3-minute timer and a manual `cms-publish-now` (or `immediate`
+#     workflow_dispatch) immediately cancels any sleeping debounce run.
+#   - `batch-and-publish` uses `cancel-in-progress: false` so an active merge,
+#     QA gate, push, or branch cleanup is NEVER killed mid-flight.
 permissions:
-  contents: write
-  pull-requests: write
+  contents: read
 
 jobs:
-  batch-and-publish:
-    name: Batch & Publish CMS Edits
+  debounce:
+    name: Debounce Window (Batching Consecutive Saves)
     runs-on: ubuntu-latest
-    # The two browser gates (step 6) take about five minutes of this.
-    timeout-minutes: 25
-    env:
-      PUPPETEER_SKIP_DOWNLOAD: "true"
-      PUPPETEER_SKIP_CHROMIUM_DOWNLOAD: "true"
-      PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: "1"
+    timeout-minutes: 5
+    concurrency:
+      group: cms-auto-publisher-debounce
+      cancel-in-progress: true
+    permissions:
+      contents: read
+    outputs:
+      pending: ${{ steps.check-pending.outputs.pending }}
     steps:
       - name: Check For Pending CMS Branches
         id: check-pending
@@ -142,8 +145,25 @@ jobs:
           sleep 180
           echo "Quiet window elapsed. Proceeding to batch and publish."
 
+  batch-and-publish:
+    name: Batch & Publish CMS Edits
+    needs: debounce
+    if: needs.debounce.outputs.pending == 'true'
+    runs-on: ubuntu-latest
+    # The two browser gates (step 6) take about five minutes of this.
+    timeout-minutes: 25
+    concurrency:
+      group: cms-auto-publisher-publish
+      cancel-in-progress: false
+    permissions:
+      contents: write
+      pull-requests: write
+    env:
+      PUPPETEER_SKIP_DOWNLOAD: "true"
+      PUPPETEER_SKIP_CHROMIUM_DOWNLOAD: "true"
+      PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: "1"
+    steps:
       - name: Check Out Repository
-        if: steps.check-pending.outputs.pending == 'true'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: main
@@ -154,18 +174,15 @@ jobs:
           persist-credentials: false
 
       - name: Set Up Node.js
-        if: steps.check-pending.outputs.pending == 'true'
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: "24"
           cache: "npm"
 
       - name: Install Dependencies
-        if: steps.check-pending.outputs.pending == 'true'
         run: npm ci --no-audit --no-fund
 
       - name: Batch Merge CMS Branches
-        if: steps.check-pending.outputs.pending == 'true'
         id: merge-cms
         env:
           # Only the fetch needs the token; it is unset right after (see below). The

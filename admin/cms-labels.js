@@ -58,6 +58,10 @@
   var AUTO_DISPATCH_DELAY_MS = 10000;
   var DISPATCH_TIMEOUT_MS = 6 * 60 * 1000;
   var FAILED_RUN_WINDOW_MS = 24 * 60 * 60 * 1000;
+  var WAITING_STATUS_MESSAGE =
+    "Waiting 3 min to batch saved edits — tap Publish Now to publish right away.";
+  var DEFAULT_FAILED_PUBLISH_MESSAGE =
+    "Automated site check stopped this publish. Open View details to see the log, then fix and save again.";
 
   var TOOLTIP_BY_LABEL = {
     Save: "Saves your edit. Waits 3 min to batch together, then takes ~5–10 min to go live — or tap 'Publish Now' to push live right away.",
@@ -357,8 +361,163 @@
     if (typeof opts.fingerprint !== "string" || !opts.fingerprint) return false;
     if (opts.fingerprint === opts.lastDispatchedFp) return false;
     if (opts.activeRun) return false;
-    if (opts.mode === "dispatching" || opts.mode === "publishing") return false;
+    if (opts.mode === "dispatching" || opts.mode === "publishing" || opts.mode === "waiting") {
+      return false;
+    }
     return true;
+  }
+
+  function classifyActiveRunMode(jobs, fallbackMode) {
+    if (Array.isArray(jobs) && jobs.length > 0) {
+      var debounceActive = false;
+      for (var i = 0; i < jobs.length; i++) {
+        var job = jobs[i];
+        if (!job) continue;
+        var name = String(job.name || "");
+        var status = String(job.status || "");
+        var isDebounce = /debounce/i.test(name);
+        var isPublish = !isDebounce && /batch|publish/i.test(name);
+        if (isPublish && (status === "in_progress" || status === "completed")) {
+          return "publishing";
+        }
+        if (isDebounce && isActiveRunStatus(status)) {
+          debounceActive = true;
+        }
+      }
+      if (debounceActive) return "waiting";
+    }
+    return fallbackMode === "waiting" ? "waiting" : "publishing";
+  }
+
+  function formatCmsBranchLabel(rawBranch) {
+    var clean = String(rawBranch || "")
+      .trim()
+      .replace(/^origin\//, "")
+      .replace(/^cms\//, "");
+    if (!clean) return "";
+    var parts = clean.split("/");
+    return parts[parts.length - 1] || clean;
+  }
+
+  function truncateText(text, maxLen) {
+    var s = String(text || "")
+      .replace(/\s+/g, " ")
+      .trim();
+    if (s.length <= maxLen) return s;
+    return s.slice(0, maxLen - 1).trimEnd() + "…";
+  }
+
+  function parsePublishAnnotations(annotations) {
+    if (!Array.isArray(annotations) || !annotations.length) return "";
+    var failures = [];
+    for (var i = 0; i < annotations.length; i++) {
+      var ann = annotations[i];
+      if (!ann || typeof ann.message !== "string" || !ann.message.trim()) continue;
+      if (ann.annotation_level === "failure") failures.push(ann);
+    }
+    if (!failures.length) {
+      for (var j = 0; j < annotations.length; j++) {
+        var anyAnn = annotations[j];
+        if (anyAnn && typeof anyAnn.message === "string" && anyAnn.message.trim()) {
+          failures.push(anyAnn);
+        }
+      }
+    }
+    if (!failures.length) return "";
+
+    var specific = [];
+    var summaryAnn = null;
+    var other = [];
+    for (var k = 0; k < failures.length; k++) {
+      var item = failures[k];
+      var title = String(item.title || "").trim();
+      var msg = String(item.message || "")
+        .replace(/\s+/g, " ")
+        .trim();
+      if (/^Process completed with exit code \d+\.?$/i.test(msg)) continue;
+      if (title === "CMS branch(es) rejected") {
+        summaryAnn = item;
+      } else if (/^CMS branch /i.test(title)) {
+        specific.push(item);
+      } else {
+        other.push(item);
+      }
+    }
+
+    function formatSpecificBranchAnnotation(ann) {
+      var title = String(ann.title || "").trim();
+      var msg = String(ann.message || "")
+        .replace(/\s+/g, " ")
+        .trim();
+      var branchMatch = msg.match(/^(\S+)\s+was NOT merged\b/i);
+      var entry = branchMatch ? formatCmsBranchLabel(branchMatch[1]) : "";
+      var subject = entry ? 'Publish stopped for "' + entry + '"' : "Publish stopped";
+
+      if (title === "CMS branch failed content QA") {
+        var qaMatch = msg.match(/content QA failed \((.+?)\)\.\s*Other valid CMS branches/i);
+        var reason = qaMatch ? qaMatch[1] : msg.replace(/^\S+\s+was NOT merged:\s*/i, "");
+        reason = reason
+          .replace(/^(?:[✗✘×]|FAIL:?|Error:?|\[build\])\s*/i, "")
+          .replace(/\s+/g, " ")
+          .trim();
+        return subject + ": " + truncateText(reason, 200) + ". Fix it and save again.";
+      }
+      if (title === "CMS branch conflicts with main") {
+        return (
+          subject +
+          ": it conflicts with a newer change on the live site. Save your edit again or discard the old draft."
+        );
+      }
+      if (title === "CMS branch touches non-content files") {
+        return subject + ": this draft includes non-content files that can't be auto-published.";
+      }
+      if (title === "CMS branch carries a skip token") {
+        return subject + ": a commit message contains a CI or deploy skip tag.";
+      }
+      if (title === "CMS branch shares no history with main") {
+        return subject + ": this draft is out of sync with the live site.";
+      }
+      return subject + ": " + truncateText(msg, 200);
+    }
+
+    if (specific.length > 0) {
+      var primary = formatSpecificBranchAnnotation(specific[0]);
+      if (specific.length > 1) {
+        return primary + " (+ " + (specific.length - 1) + " more)";
+      }
+      return primary;
+    }
+
+    if (other.length > 0) {
+      var firstOther = other[0];
+      var otherTitle = String(firstOther.title || "").trim();
+      var otherMsg = truncateText(firstOther.message, 200);
+      return otherTitle ? otherTitle + ": " + otherMsg : otherMsg;
+    }
+
+    if (summaryAnn) {
+      var sumMsg = String(summaryAnn.message || "")
+        .replace(/\s+/g, " ")
+        .trim();
+      var listMatch = sumMsg.match(/^Not merged:\s*([^.]+)\./i);
+      if (listMatch && listMatch[1]) {
+        var names = listMatch[1]
+          .trim()
+          .split(/\s+/)
+          .map(formatCmsBranchLabel)
+          .filter(Boolean);
+        if (names.length) {
+          return (
+            'Publish stopped for "' +
+            names.join('", "') +
+            '": an automated site check rejected this save.'
+          );
+        }
+      }
+      return truncateText(sumMsg, 200);
+    }
+
+    return "";
   }
 
   function isBlockingFailedRun(run, nowMs) {
@@ -588,7 +747,7 @@
      Immediate Publish ("Publish Now") & Auto-Batch Dispatch controller
      ======================================================================== */
   var publishState = {
-    mode: "idle", // "idle" | "ready" | "dispatching" | "publishing" | "success" | "error"
+    mode: "idle", // "idle" | "ready" | "waiting" | "dispatching" | "publishing" | "success" | "error"
     pendingCount: 0,
     pendingFingerprint: "",
     saveTriggered: false,
@@ -597,6 +756,8 @@
     statusMessage: "",
     statusTone: "",
     failedRunUrl: "",
+    failedRunId: 0,
+    failedAnnotationMessage: "",
     pollTimer: null,
     successTimer: null,
     autoDispatchTimer: null,
@@ -695,6 +856,15 @@
       badgeEl.hidden = count <= 0;
       badgeEl.textContent = String(count);
       btn.setAttribute("title", "Starting immediate batch publish on GitHub Actions…");
+    } else if (publishState.mode === "waiting") {
+      btn.disabled = false;
+      labelEl.textContent = "Publish Now";
+      badgeEl.hidden = count <= 0;
+      badgeEl.textContent = String(count);
+      btn.setAttribute(
+        "title",
+        "Waiting 3 min to batch saved edits — tap Publish Now to skip the wait and publish immediately."
+      );
     } else if (publishState.mode === "publishing") {
       btn.disabled = true;
       var activeCount = count > 0 ? count : publishState.dispatchedCount;
@@ -768,7 +938,9 @@
     }
     if (!canUseGitHubApi(window) || !readSveltiaToken()) return;
     var delay =
-      publishState.mode === "publishing" || publishState.mode === "dispatching"
+      publishState.mode === "publishing" ||
+      publishState.mode === "dispatching" ||
+      publishState.mode === "waiting"
         ? ACTIVE_POLL_MS
         : IDLE_POLL_MS;
     publishState.pollTimer = setTimeout(function () {
@@ -822,10 +994,10 @@
     return fetch(req.url, req.init)
       .then(function (res) {
         if (res.ok || res.status === 204) {
-          publishState.mode = "publishing";
+          publishState.mode = "waiting";
           publishState.dispatchedAt = Date.now();
           publishState.dispatchedCount = publishState.pendingCount;
-          publishState.statusMessage = "Auto-publishing saved edits after a 3-min batching window…";
+          publishState.statusMessage = WAITING_STATUS_MESSAGE;
           publishState.statusTone = "";
           renderPublishControl();
           scheduleNextPublishPoll();
@@ -868,6 +1040,65 @@
           return { ok: false, status: res.status, data: null };
         });
     });
+  }
+
+  function fetchRunJobs(apiBase, repo, runId, token) {
+    if (!runId) return Promise.resolve([]);
+    var jobsUrl =
+      apiBase + "/repos/" + repo + "/actions/runs/" + encodeURIComponent(String(runId)) + "/jobs";
+    return githubGetJson(jobsUrl, token)
+      .then(function (res) {
+        return res.ok && res.data && Array.isArray(res.data.jobs) ? res.data.jobs : [];
+      })
+      .catch(function () {
+        return [];
+      });
+  }
+
+  function fetchRunFailureMessage(apiBase, repo, runId, token) {
+    if (!runId) return Promise.resolve("");
+    if (publishState.failedRunId === runId && publishState.failedAnnotationMessage) {
+      return Promise.resolve(publishState.failedAnnotationMessage);
+    }
+    return fetchRunJobs(apiBase, repo, runId, token)
+      .then(function (jobs) {
+        if (!jobs.length) return "";
+        var targetJobs = jobs.filter(function (j) {
+          return j && j.conclusion === "failure";
+        });
+        if (!targetJobs.length) targetJobs = jobs;
+        var requests = targetJobs.slice(0, 3).map(function (job) {
+          var annUrl =
+            apiBase +
+            "/repos/" +
+            repo +
+            "/check-runs/" +
+            encodeURIComponent(String(job.id)) +
+            "/annotations";
+          return githubGetJson(annUrl, token)
+            .then(function (res) {
+              return res.ok && Array.isArray(res.data) ? res.data : [];
+            })
+            .catch(function () {
+              return [];
+            });
+        });
+        return Promise.all(requests).then(function (lists) {
+          var combined = [];
+          for (var i = 0; i < lists.length; i++) {
+            combined = combined.concat(lists[i]);
+          }
+          var parsed = parsePublishAnnotations(combined);
+          if (parsed) {
+            publishState.failedRunId = runId;
+            publishState.failedAnnotationMessage = parsed;
+          }
+          return parsed;
+        });
+      })
+      .catch(function () {
+        return "";
+      });
   }
 
   function refreshPublishStatus() {
@@ -949,19 +1180,33 @@
           }
         }
 
-        if (activeRun && (summary.count > 0 || publishState.mode === "publishing")) {
+        if (
+          activeRun &&
+          (summary.count > 0 ||
+            publishState.mode === "publishing" ||
+            publishState.mode === "waiting")
+        ) {
           clearAutoDispatchTimer();
-          publishState.mode = "publishing";
-          publishState.failedRunUrl = "";
-          publishState.statusMessage =
-            "Running site checks and publishing all pending edits in one batch…";
-          publishState.statusTone = "";
-        } else if (publishState.mode === "publishing") {
+          return fetchRunJobs(apiBase, repoSlug, activeRun.id, token).then(function (jobs) {
+            if (seq !== publishState.pollSeq) return;
+            var activeMode = classifyActiveRunMode(jobs, publishState.mode);
+            publishState.mode = activeMode;
+            publishState.failedRunUrl = "";
+            publishState.statusMessage =
+              activeMode === "waiting"
+                ? WAITING_STATUS_MESSAGE
+                : "Running site checks and publishing all pending edits in one batch…";
+            publishState.statusTone = "";
+            renderPublishControl();
+          });
+        } else if (publishState.mode === "publishing" || publishState.mode === "waiting") {
           if (summary.count === 0) {
             publishState.mode = "success";
             publishState.dispatchedAt = 0;
             publishState.dispatchedCount = 0;
             publishState.failedRunUrl = "";
+            publishState.failedRunId = 0;
+            publishState.failedAnnotationMessage = "";
             publishState.statusMessage =
               "Your edits were merged and are deploying to yallternativeliving.com (~1 min).";
             publishState.statusTone = "success";
@@ -978,16 +1223,23 @@
           } else if (
             recentFinishedRun &&
             recentFinishedRun.conclusion &&
-            recentFinishedRun.conclusion !== "success"
+            recentFinishedRun.conclusion !== "success" &&
+            recentFinishedRun.conclusion !== "cancelled" &&
+            recentFinishedRun.conclusion !== "skipped"
           ) {
-            publishState.mode = "error";
-            publishState.dispatchedAt = 0;
-            publishState.failedRunUrl = isSafeGitHubRunUrl(recentFinishedRun.html_url, repoSlug)
-              ? recentFinishedRun.html_url
-              : "";
-            publishState.statusMessage =
-              "Automated site check stopped this publish. Check saved fields (e.g. a Size option with Price difference = 0), then tap Retry Publish.";
-            publishState.statusTone = "error";
+            return fetchRunFailureMessage(apiBase, repoSlug, recentFinishedRun.id, token).then(
+              function (annotationMsg) {
+                if (seq !== publishState.pollSeq) return;
+                publishState.mode = "error";
+                publishState.dispatchedAt = 0;
+                publishState.failedRunUrl = isSafeGitHubRunUrl(recentFinishedRun.html_url, repoSlug)
+                  ? recentFinishedRun.html_url
+                  : "";
+                publishState.statusMessage = annotationMsg || DEFAULT_FAILED_PUBLISH_MESSAGE;
+                publishState.statusTone = "error";
+                renderPublishControl();
+              }
+            );
           } else if (
             publishState.dispatchedAt > 0 &&
             Date.now() - publishState.dispatchedAt > DISPATCH_TIMEOUT_MS
@@ -1003,13 +1255,21 @@
             publishState.saveTriggered && fp && fp !== readLastAutoDispatchedFp()
           );
           if (!publishState.saveTriggered && isBlockingFailedRun(latestCompletedRun)) {
-            publishState.mode = "error";
-            publishState.failedRunUrl = isSafeGitHubRunUrl(latestCompletedRun.html_url, repoSlug)
-              ? latestCompletedRun.html_url
-              : "";
-            publishState.statusMessage =
-              "The last auto-publish stopped at a site check. Check your saved edit (e.g. a Size option with Price difference = 0), then tap Retry Publish.";
-            publishState.statusTone = "error";
+            return fetchRunFailureMessage(apiBase, repoSlug, latestCompletedRun.id, token).then(
+              function (annotationMsg) {
+                if (seq !== publishState.pollSeq) return;
+                publishState.mode = "error";
+                publishState.failedRunUrl = isSafeGitHubRunUrl(
+                  latestCompletedRun.html_url,
+                  repoSlug
+                )
+                  ? latestCompletedRun.html_url
+                  : "";
+                publishState.statusMessage = annotationMsg || DEFAULT_FAILED_PUBLISH_MESSAGE;
+                publishState.statusTone = "error";
+                renderPublishControl();
+              }
+            );
           } else if (publishState.mode !== "error" || isFreshSave) {
             publishState.mode = "ready";
             publishState.failedRunUrl = "";
@@ -1834,12 +2094,23 @@
       summarizePendingRefs: summarizePendingRefs,
       fingerprintPendingRefs: fingerprintPendingRefs,
       shouldAutoDispatchSave: shouldAutoDispatchSave,
+      classifyActiveRunMode: classifyActiveRunMode,
+      formatCmsBranchLabel: formatCmsBranchLabel,
+      parsePublishAnnotations: parsePublishAnnotations,
       isBlockingFailedRun: isBlockingFailedRun,
       isSafeGitHubRunUrl: isSafeGitHubRunUrl,
       buildDispatchRequest: buildDispatchRequest,
       classifyPublishError: classifyPublishError,
+      publishState: publishState,
+      triggerAutoBatchDispatch: triggerAutoBatchDispatch,
+      triggerImmediatePublish: triggerImmediatePublish,
+      renderPublishControl: renderPublishControl,
+      refreshPublishStatus: refreshPublishStatus,
+      clearPublishTimers: clearPublishTimers,
       PUBLISH_NOW_EVENT: PUBLISH_NOW_EVENT,
       EDIT_SAVED_EVENT: EDIT_SAVED_EVENT,
+      WAITING_STATUS_MESSAGE: WAITING_STATUS_MESSAGE,
+      DEFAULT_FAILED_PUBLISH_MESSAGE: DEFAULT_FAILED_PUBLISH_MESSAGE,
       GROUP_LABEL: GROUP_LABEL,
       REVIEW_PROMPT_TEXT: REVIEW_PROMPT_TEXT,
       REVIEW_PROMPT_REPLACEMENT: REVIEW_PROMPT_REPLACEMENT,

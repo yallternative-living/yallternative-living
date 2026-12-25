@@ -3028,5 +3028,41 @@ assert(
   });
 })();
 
+// Journal draft filtering: draft === true must be omitted by loadJournal while missing/false stay live
+(function testJournalDraftFiltering() {
+  const journalDir = path.join(__dirname, "../assets/data/journal");
+  const draftSlug = "_tmp-draft-unit-test";
+  const draftPath = path.join(journalDir, draftSlug + ".json");
+  const before = buildScript.loadJournal({});
+  try {
+    fs.writeFileSync(
+      draftPath,
+      JSON.stringify(
+        {
+          title: "Unfinished Draft Post",
+          draft: true,
+          date: "2026-12-24",
+          excerpt: "Should stay private.",
+          content: "Work in progress."
+        },
+        null,
+        2
+      )
+    );
+    const after = buildScript.loadJournal({});
+    eq(
+      after.posts.length,
+      before.posts.length,
+      "loadJournal excludes journal posts with draft: true"
+    );
+    assert(
+      !after.posts.some((p) => p.id === draftSlug),
+      "draft journal post id must not appear in loadJournal().posts"
+    );
+  } finally {
+    if (fs.existsSync(draftPath)) fs.unlinkSync(draftPath);
+  }
+})();
+
 console.log(`\nbuild-site-data.test.js: ${passed} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);

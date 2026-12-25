@@ -429,11 +429,15 @@ function loadCatalog() {
 
 function loadJournal(content) {
   const wording = (content && content.journal) || {};
-  const posts = listJournalFiles().map(function (rel) {
-    const post = readJson(rel);
-    post.id = path.basename(rel, ".json");
-    return post;
-  });
+  const posts = listJournalFiles()
+    .map(function (rel) {
+      const post = readJson(rel);
+      post.id = path.basename(rel, ".json");
+      return post;
+    })
+    .filter(function (post) {
+      return post.draft !== true;
+    });
   posts.sort(function (a, b) {
     return (
       String(b.date || "").localeCompare(String(a.date || "")) ||
@@ -5834,7 +5838,10 @@ function buildSiteData() {
         }
       });
     };
-    listJournalFiles()
+    const publishedJournalFiles = ((JOURNAL && JOURNAL.posts) || []).map(function (post) {
+      return JOURNAL_DIR + "/" + post.id + ".json";
+    });
+    publishedJournalFiles
       .concat(["assets/data/events.json", "assets/data/site-reviews.json"])
       .forEach((f) => {
         const p = path.join(ROOT, f);
@@ -5971,7 +5978,9 @@ function buildSiteData() {
     "shop.html": ["assets/data/products.json", "assets/data/site-reviews.json"],
     "events.html": ["assets/data/events.json"],
     "reviews.html": ["assets/data/site-reviews.json"],
-    "journal.html": listJournalFiles()
+    "journal.html": ((JOURNAL && JOURNAL.posts) || []).map(function (post) {
+      return JOURNAL_DIR + "/" + post.id + ".json";
+    })
   };
   const sitemapXml =
     '<?xml version="1.0" encoding="UTF-8"?>\n' +

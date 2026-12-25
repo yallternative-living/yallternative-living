@@ -4167,7 +4167,7 @@ section("Journal post pages (one indexable page per post)");
   }
   var journalOn = !!(contentJson.site || {}).enableJournal;
   var postsDir = path.join(ROOT, "assets/data/journal");
-  var postIds = fs.existsSync(postsDir)
+  var allPostIds = fs.existsSync(postsDir)
     ? fs
         .readdirSync(postsDir)
         .filter(function (f) {
@@ -4178,6 +4178,20 @@ section("Journal post pages (one indexable page per post)");
         })
         .sort()
     : [];
+  var postIds = [];
+  var draftPostIds = [];
+  allPostIds.forEach(function (id) {
+    try {
+      var parsedPost = JSON.parse(fs.readFileSync(path.join(postsDir, id + ".json"), "utf8"));
+      if (parsedPost && parsedPost.draft === true) {
+        draftPostIds.push(id);
+      } else {
+        postIds.push(id);
+      }
+    } catch (e) {
+      postIds.push(id);
+    }
+  });
   var pageFiles = generatedPages("journal").map(function (p) {
     return p.replace(/^journal\//, "");
   });
@@ -4391,6 +4405,42 @@ section("Journal post pages (one indexable page per post)");
       fail(id + ": a journal.html#post- fragment URL is still emitted", "use the static page URL");
     }
   });
+
+  if (draftPostIds.length) {
+    var searchDataJs = fs.existsSync(path.join(ROOT, "assets/js/search-data.js"))
+      ? fs.readFileSync(path.join(ROOT, "assets/js/search-data.js"), "utf8")
+      : "";
+    var journalDataJs = fs.existsSync(path.join(ROOT, "assets/js/journal-data.js"))
+      ? fs.readFileSync(path.join(ROOT, "assets/js/journal-data.js"), "utf8")
+      : "";
+    draftPostIds.forEach(function (id) {
+      var rel = "journal/" + id + ".html";
+      var url = "https://yallternativeliving.com/" + rel;
+      if (fs.existsSync(path.join(ROOT, rel))) {
+        fail(id + ": draft journal post must not emit " + rel, "draft === true must stay private");
+      } else {
+        ok(id + ": draft journal post has no public " + rel);
+      }
+      if (feedXml.indexOf(url) !== -1) {
+        fail(id + ": draft journal post must not appear in feed.xml", url);
+      } else {
+        ok(id + ": draft journal post excluded from feed.xml");
+      }
+      if (sitemapXml.indexOf(url) !== -1) {
+        fail(id + ": draft journal post must not appear in sitemap.xml", url);
+      } else {
+        ok(id + ": draft journal post excluded from sitemap.xml");
+      }
+      if (
+        searchDataJs.indexOf('"' + id + '"') !== -1 ||
+        journalDataJs.indexOf('"' + id + '"') !== -1
+      ) {
+        fail(id + ": draft journal post must not appear in search-data.js or journal-data.js", id);
+      } else {
+        ok(id + ": draft journal post excluded from search-data.js and journal-data.js");
+      }
+    });
+  }
 })();
 
 /* ---------- Complete the Ritual Smart Cross-Sells (R2) ---------- */

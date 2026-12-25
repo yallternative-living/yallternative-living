@@ -441,21 +441,26 @@ async function run() {
         `Unexpected Publish Now dispatch payload: ${JSON.stringify(apiLog.githubDispatchCalls)}`
       );
     }
-    const editorViewAttr = await page.evaluate(() => {
+    const editorViewCheck = await page.evaluate(() => {
       window.location.hash = "#/collections/products/entries/beard-salve";
       window.dispatchEvent(new window.HashChangeEvent("hashchange"));
-      const attrInEditor = document
-        .getElementById("publish-now-control")
-        .getAttribute("data-cms-view");
+      const el = document.getElementById("publish-now-control");
+      const attrInEditor = el.getAttribute("data-cms-view");
+      const displayInEditor = window.getComputedStyle(el).display;
       window.location.hash = "#/collections";
       window.dispatchEvent(new window.HashChangeEvent("hashchange"));
-      return attrInEditor;
+      return { attrInEditor, displayInEditor };
     });
-    if (editorViewAttr !== "editor") {
-      throw new Error(`Expected Publish Now data-cms-view="editor", got ${editorViewAttr}`);
+    if (editorViewCheck.attrInEditor !== "editor") {
+      throw new Error(
+        `Expected Publish Now data-cms-view="editor", got ${editorViewCheck.attrInEditor}`
+      );
+    }
+    if (editorViewCheck.displayInEditor === "none") {
+      throw new Error("Publish Now compact status bar must remain visible inside entry editors");
     }
     console.log(
-      "  ✓ Publish Now shows live pending count (3), dispatches immediate workflow, and hides inside editors"
+      "  ✓ Publish Now shows live pending count (3), dispatches immediate workflow, and stays visible as a compact bar inside editors"
     );
 
     // 3c. Unsaved-changes guard intercepts Back arrow when Save is enabled, lets clean exits through
