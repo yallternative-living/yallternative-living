@@ -1242,26 +1242,32 @@ function createStaticServer(port = 8082) {
       /* eslint-enable no-undef */
     });
 
-    const searchAddBtn = await page.$("#globalSearchResultsList .search-add-btn");
+    const directAddSelector =
+      "#globalSearchResultsList .search-add-btn.yl-add-item:not(.search-variant-trigger):not(.search-notify-link)";
+    const searchAddBtn = await page.$(directAddSelector);
     if (searchAddBtn) {
       await searchAddBtn.click();
       await new Promise((r) => setTimeout(r, 400));
 
-      const cartAddState = await page.evaluate((initialCount) => {
-        /* eslint-disable no-undef */
-        const modal = document.getElementById("global-search-modal");
-        const badge = document.querySelector(".cart-count");
-        const currentCount = badge ? parseInt(badge.textContent.trim() || "0", 10) : 0;
-        const addBtn = document.querySelector("#globalSearchResultsList .search-add-btn");
-        return {
-          modalStillOpen: modal && modal.hasAttribute("open"),
-          badgeIncremented: currentCount > initialCount,
-          buttonShowsAdded:
-            addBtn &&
-            (addBtn.classList.contains("is-added") || addBtn.textContent.includes("Added"))
-        };
-        /* eslint-enable no-undef */
-      }, initialCartCount);
+      const cartAddState = await page.evaluate(
+        (initialCount, selector) => {
+          /* eslint-disable no-undef */
+          const modal = document.getElementById("global-search-modal");
+          const badge = document.querySelector(".cart-count");
+          const currentCount = badge ? parseInt(badge.textContent.trim() || "0", 10) : 0;
+          const addBtn = document.querySelector(selector);
+          return {
+            modalStillOpen: modal && modal.hasAttribute("open"),
+            badgeIncremented: currentCount > initialCount,
+            buttonShowsAdded:
+              addBtn &&
+              (addBtn.classList.contains("is-added") || addBtn.textContent.includes("Added"))
+          };
+          /* eslint-enable no-undef */
+        },
+        initialCartCount,
+        directAddSelector
+      );
 
       if (cartAddState.modalStillOpen && cartAddState.badgeIncremented) {
         console.log(
