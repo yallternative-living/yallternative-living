@@ -960,6 +960,18 @@
       ? require("./storefront-utils.js").YL_FETCH_JSON
       : null);
 
+  function postJson(url, body, timeoutMs) {
+    return fetchJsonHelper.fetchWithTimeoutJson(
+      url,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Accept: "application/json" },
+        body: JSON.stringify(body)
+      },
+      timeoutMs
+    );
+  }
+
   /* Structured Worker error-code lookup (same fallback rule as promoCopy).
      Maps known errorCode -> cart.err_<code> / tpl.err_<code>; unknown codes
      fall back to the server's English `error` string. */
@@ -975,43 +987,37 @@
         new Error(tr("cart.giftCardEnterCode", null, "Please enter a gift card code."))
       );
     }
-    return fetchJsonHelper
-      .fetchWithTimeoutJson(GIFT_CARD_BALANCE_URL, {
-        method: "POST",
-        headers: { "Content-Type": "application/json", Accept: "application/json" },
-        body: JSON.stringify({ code: clean })
-      })
-      .then(
-        function (result) {
-          var res = result.res;
-          var data = result.data;
-          if (!result.ok) {
-            if (result.status === 429) {
-              throw new Error(tr("cart.giftCardThrottled", null, GIFT_CARD_THROTTLED));
-            }
-            if (result.status >= 500 || !res) {
-              throw new Error(tr("cart.giftCardDown", null, GIFT_CARD_UNAVAILABLE));
-            }
-            throw new Error(
-              serverErrorCopy(
-                data && data.errorCode,
-                data && data.errorParams,
-                (data && data.error) ||
-                  tr("cart.giftCardNotFoundShort", null, "Gift card code not found or exhausted.")
-              )
-            );
+    return postJson(GIFT_CARD_BALANCE_URL, { code: clean }).then(
+      function (result) {
+        var res = result.res;
+        var data = result.data;
+        if (!result.ok) {
+          if (result.status === 429) {
+            throw new Error(tr("cart.giftCardThrottled", null, GIFT_CARD_THROTTLED));
           }
-          if (!result.isJson || !data || typeof data !== "object") {
+          if (result.status >= 500 || !res) {
             throw new Error(tr("cart.giftCardDown", null, GIFT_CARD_UNAVAILABLE));
           }
-          data.code = normalizeGiftCardCode(data.code) || clean;
-          return data;
-        },
-        function () {
-          /* fetch itself rejected: offline, DNS, a dropped connection, or timeout. */
+          throw new Error(
+            serverErrorCopy(
+              data && data.errorCode,
+              data && data.errorParams,
+              (data && data.error) ||
+                tr("cart.giftCardNotFoundShort", null, "Gift card code not found or exhausted.")
+            )
+          );
+        }
+        if (!result.isJson || !data || typeof data !== "object") {
           throw new Error(tr("cart.giftCardDown", null, GIFT_CARD_UNAVAILABLE));
         }
-      );
+        data.code = normalizeGiftCardCode(data.code) || clean;
+        return data;
+      },
+      function () {
+        /* fetch itself rejected: offline, DNS, a dropped connection, or timeout. */
+        throw new Error(tr("cart.giftCardDown", null, GIFT_CARD_UNAVAILABLE));
+      }
+    );
   }
 
   /* Alt-Points redemption is switched off end to end. The old redeem-points
@@ -1447,36 +1453,30 @@
   function checkPromoCode(code, items) {
     var clean = normalizePromoCode(code);
     if (!clean) return Promise.resolve({ valid: false, reason: "malformed" });
-    return fetchJsonHelper
-      .fetchWithTimeoutJson(
-        PROMO_PREVIEW_URL,
-        {
-          method: "POST",
-          headers: { "Content-Type": "application/json", Accept: "application/json" },
-          body: JSON.stringify({ code: clean, items: toCheckoutPayload(items).items })
-        },
-        PROMO_CHECK_TIMEOUT_MS
-      )
-      .then(
-        function (r) {
-          if (r.status === 429) {
-            var throttled = new Error(GIFT_CARD_THROTTLED);
-            throttled.reason = "rate_limited";
-            throw throttled;
-          }
-          if (!r.ok || !r.data || typeof r.data !== "object") {
-            var down = new Error("Codes can't be checked right now.");
-            down.reason = "unavailable";
-            throw down;
-          }
-          return r.data;
-        },
-        function (err) {
-          var gone = new Error("Codes can't be checked right now.");
-          gone.reason = err && err.name === "AbortError" ? "unavailable" : "network";
-          throw gone;
+    return postJson(
+      PROMO_PREVIEW_URL,
+      { code: clean, items: toCheckoutPayload(items).items },
+      PROMO_CHECK_TIMEOUT_MS
+    ).then(
+      function (r) {
+        if (r.status === 429) {
+          var throttled = new Error(GIFT_CARD_THROTTLED);
+          throttled.reason = "rate_limited";
+          throw throttled;
         }
-      );
+        if (!r.ok || !r.data || typeof r.data !== "object") {
+          var down = new Error("Codes can't be checked right now.");
+          down.reason = "unavailable";
+          throw down;
+        }
+        return r.data;
+      },
+      function (err) {
+        var gone = new Error("Codes can't be checked right now.");
+        gone.reason = err && err.name === "AbortError" ? "unavailable" : "network";
+        throw gone;
+      }
+    );
   }
 
   function getStripePublishableKey() {
@@ -1500,28 +1500,19 @@
    */
   function buildBuyNowPayload(item, opts) {
     if (!item || !item.id) return null;
-    var qty = clampQty(item.qty || 1, item.maxQty);
-    var line = { id: String(item.id), qty: qty };
-    var variant = item.variantLabel || item.variant || "";
-    if (variant) line.variant = String(variant);
-    if (item.id === "custom-box" && Array.isArray(item.boxProductIds)) {
-      line.boxProductIds = item.boxProductIds.slice();
-    }
-    var bundleChoices = normalizeBundleVariants(item.bundleVariants);
-    if (bundleChoices) line.bundleVariants = bundleChoices;
-    var payload = {
-      items: [line],
-      locale: checkoutLocale()
-    };
+    var normalized = Object.assign({}, item, {
+      id: String(item.id),
+      qty: clampQty(item.qty || 1, item.maxQty),
+      variantLabel: item.variantLabel || item.variant || ""
+    });
+    var payload = toCheckoutPayload([normalized]);
     var uiMode =
       opts && typeof opts.uiMode === "string"
         ? opts.uiMode
         : getStripePublishableKey()
           ? "embedded"
           : "";
-    if (uiMode === "embedded") {
-      payload.uiMode = "embedded";
-    }
+    if (uiMode === "embedded") payload.uiMode = "embedded";
     return payload;
   }
 
@@ -4737,34 +4728,27 @@
   }
 
   function syncCartExpressCheckout() {
-    var ctx = lastExpressCtx;
-    if (!ctx) return;
     var pk = getStripePublishableKey();
-    if (!pk && !root.YL_EXPRESS_CHECKOUT) return;
-    var call = function (ex) {
-      ex.syncCart({
-        pk: pk,
-        open: drawerIsOpen,
-        footEl: ctx.footEl,
-        hasItems: state.items.length > 0,
-        isPickup: state.isPickup && ctx.hasPhysical,
-        totalDue: ctx.totalDue,
-        subtotalCents: Math.round(physicalSubtotal(state.items) * 100),
-        freeShippingThresholdCents: Math.round(freeShipThreshold() * 100),
-        hasPhysicalItems: ctx.hasPhysical,
-        getPayload: function () {
-          return buildCartCheckoutBody(false);
-        },
-        onError: showCheckoutError,
-        onReady: syncDockHeight
-      });
+    if (!lastExpressCtx || (!pk && !root.YL_EXPRESS_CHECKOUT)) return;
+    var go = function (ex) {
+      ex.syncCart(
+        lastExpressCtx,
+        pk,
+        drawerIsOpen,
+        state,
+        physicalSubtotal,
+        freeShipThreshold,
+        buildCartCheckoutBody,
+        showCheckoutError,
+        syncDockHeight
+      );
     };
-    if (!pk || !drawerIsOpen || Math.round((Number(ctx.totalDue) || 0) * 100) < 50) {
-      if (root.YL_EXPRESS_CHECKOUT) call(root.YL_EXPRESS_CHECKOUT);
+    if (!pk || !drawerIsOpen || Math.round((Number(lastExpressCtx.totalDue) || 0) * 100) < 50) {
+      if (root.YL_EXPRESS_CHECKOUT) go(root.YL_EXPRESS_CHECKOUT);
       return;
     }
     loadModule("express-checkout", "YL_EXPRESS_CHECKOUT")
-      .then(call)
+      .then(go)
       .catch(function () {});
   }
 
@@ -4782,21 +4766,8 @@
       loadModule("express-checkout", "YL_EXPRESS_CHECKOUT"),
       loadModule("buy-now", "YL_BUY_NOW")
     ])
-      .then(function (mods) {
-        var ctx = buyNowCtx();
-        mods[0].initPdp({
-          pk: pk,
-          freeShippingThresholdCents: Math.round(freeShipThreshold() * 100),
-          readBuyNowItem: function (btn) {
-            return mods[1].readItem(btn, startQtyFromAttr);
-          },
-          buildBuyNowPayload: function (item) {
-            return buildBuyNowPayload(item, { uiMode: "" });
-          },
-          onError: function (btn, msg) {
-            mods[1].showError(btn, msg, ctx);
-          }
-        });
+      .then(function (m) {
+        m[0].initPdp(pk, Math.round(freeShipThreshold() * 100), m[1], buyNowCtx());
       })
       .catch(function () {});
   }
@@ -4824,19 +4795,9 @@
   }
 
   function postCheckout(body) {
-    return fetchJsonHelper
-      .fetchWithTimeoutJson(
-        CHECKOUT_URL,
-        {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(body)
-        },
-        CHECKOUT_TIMEOUT_MS
-      )
-      .then(function (r) {
-        return { res: r.res, data: r.data };
-      });
+    return postJson(CHECKOUT_URL, body, CHECKOUT_TIMEOUT_MS).then(function (r) {
+      return { res: r.res, data: r.data };
+    });
   }
 
   /* What a refused checkout throws. `shopperMessage` is the Worker's own

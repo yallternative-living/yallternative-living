@@ -584,8 +584,36 @@
     }
   }
 
-  function syncCart(cfg) {
-    cfg = cfg || {};
+  function syncCart(
+    ctx,
+    pk,
+    open,
+    state,
+    physicalSubtotalFn,
+    freeShipThresholdFn,
+    buildBodyFn,
+    onError,
+    onReady
+  ) {
+    var cfg =
+      arguments.length === 1 && ctx && typeof ctx === "object"
+        ? ctx
+        : {
+            pk: pk,
+            open: open,
+            footEl: ctx && ctx.footEl,
+            hasItems: Boolean(state && state.items && state.items.length > 0),
+            isPickup: Boolean(state && state.isPickup && ctx && ctx.hasPhysical),
+            totalDue: ctx && ctx.totalDue,
+            subtotalCents: Math.round(physicalSubtotalFn((state && state.items) || []) * 100),
+            freeShippingThresholdCents: Math.round(freeShipThresholdFn() * 100),
+            hasPhysicalItems: Boolean(ctx && ctx.hasPhysical),
+            getPayload: function () {
+              return buildBodyFn(false);
+            },
+            onError: onError,
+            onReady: onReady
+          };
     var mountEl = cfg.footEl && cfg.footEl.querySelector(".yl-cart-express-slot");
     var badgesEl = cfg.footEl && cfg.footEl.querySelector(".yl-cart-trust-badges");
     var amountCents = Math.round((Number(cfg.totalDue) || 0) * 100);
@@ -609,8 +637,23 @@
     });
   }
 
-  function initPdp(cfg) {
-    cfg = cfg || {};
+  function initPdp(pkOrCfg, freeShippingThresholdCents, buyNowMod, buyNowCtx) {
+    var cfg =
+      arguments.length === 1 && pkOrCfg && typeof pkOrCfg === "object"
+        ? pkOrCfg
+        : {
+            pk: pkOrCfg,
+            freeShippingThresholdCents: freeShippingThresholdCents,
+            readBuyNowItem: function (btn) {
+              return buyNowMod.readItem(btn, buyNowCtx.startQtyFromAttr);
+            },
+            buildBuyNowPayload: function (item) {
+              return buyNowMod && buyNowCtx.buildBuyNowPayload(item, { uiMode: "" });
+            },
+            onError: function (btn, msg) {
+              buyNowMod.showError(btn, msg, buyNowCtx);
+            }
+          };
     if (
       !cfg.pk ||
       typeof document === "undefined" ||
