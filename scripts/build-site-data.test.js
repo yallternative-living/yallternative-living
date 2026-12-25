@@ -3106,5 +3106,229 @@ assert(
   });
 })();
 
+// ---------------------------------------------------------------------------
+// Static discovery pre-rendering: index.html #featuredGrid, reviews.html,
+// and shop.html #bundlesList
+// ---------------------------------------------------------------------------
+(function () {
+  const catalog = JSON.parse(
+    fs.readFileSync(path.join(__dirname, "../assets/data/products.json"), "utf8")
+  );
+  const reviewsDoc = JSON.parse(
+    fs.readFileSync(path.join(__dirname, "../assets/data/site-reviews.json"), "utf8")
+  );
+  const allReviews = reviewsDoc.reviews || [];
+  const featuredProducts = (catalog.products || []).filter(function (p) {
+    return p && p.featured === true;
+  });
+
+  // 1. index.html #featuredGrid
+  const indexHtml = fs.readFileSync(path.join(__dirname, "../index.html"), "utf8");
+  const featuredMatch = /<!-- HOME_FEATURED:START -->([\s\S]*?)<!-- HOME_FEATURED:END -->/.exec(
+    indexHtml
+  );
+  assert(!!featuredMatch, "index.html contains HOME_FEATURED markers inside #featuredGrid");
+  const featuredInner = featuredMatch ? featuredMatch[1] : "";
+  assert(featuredProducts.length > 0, "catalog has featured products to pre-render");
+  featuredProducts.forEach(function (p) {
+    assert(
+      featuredInner.indexOf('href="products/' + p.id + '.html"') !== -1,
+      "index.html #featuredGrid pre-renders canonical link for featured product " + p.id
+    );
+  });
+  assert(
+    featuredInner.indexOf('loading="eager"') === -1 &&
+      featuredInner.indexOf('fetchpriority="high"') === -1,
+    "index.html #featuredGrid keeps all featured product images lazy-loaded (never eager/high)"
+  );
+  assert(
+    featuredInner.indexOf('loading="lazy"') !== -1,
+    "index.html #featuredGrid explicitly marks images loading=lazy"
+  );
+
+  // 2. reviews.html #reviewsDistribution, #reviewsGrid, <noscript>, and JSON-LD
+  const reviewsHtml = fs.readFileSync(path.join(__dirname, "../reviews.html"), "utf8");
+  const distMatch =
+    /<!--YL:reviews\.distribution-->([\s\S]*?)<!--\/YL:reviews\.distribution-->/.exec(reviewsHtml);
+  assert(!!distMatch, "reviews.html contains YL:reviews.distribution markers");
+  assert(
+    distMatch && distMatch[1].indexOf('class="review-distribution"') !== -1,
+    "reviews.html #reviewsDistribution pre-renders the rating distribution bar"
+  );
+
+  const listMatch = /<!--YL:reviews\.list-->([\s\S]*?)<!--\/YL:reviews\.list-->/.exec(reviewsHtml);
+  assert(!!listMatch, "reviews.html contains YL:reviews.list markers");
+  const listInner = listMatch ? listMatch[1] : "";
+  const renderedCardCount = (listInner.match(/class="quote-card review-card reveal"/g) || [])
+    .length;
+  eq(
+    renderedCardCount,
+    allReviews.length,
+    "reviews.html #reviewsGrid pre-renders all " + allReviews.length + " site reviews"
+  );
+  assert(
+    listInner.indexOf('href="products/sleep-salve.html"') !== -1,
+    "reviews.html #reviewsGrid links reviews to products/<id>.html"
+  );
+  assert(
+    reviewsHtml.indexOf("Keyword search and star rating filters require JavaScript") !== -1,
+    "reviews.html <noscript> explains filters require JS while static reviews remain readable"
+  );
+
+  const ldMatch = /<!--YL:reviews\.jsonLd-->([\s\S]*?)<!--\/YL:reviews\.jsonLd-->/.exec(
+    reviewsHtml
+  );
+  assert(!!ldMatch, "reviews.html contains YL:reviews.jsonLd markers");
+  const ldScriptMatch =
+    ldMatch && /<script type="application\/ld\+json">([\s\S]*?)<\/script>/.exec(ldMatch[1]);
+  assert(!!ldScriptMatch, "reviews.html YL:reviews.jsonLd contains a JSON-LD script block");
+  const reviewsLd = ldScriptMatch ? JSON.parse(ldScriptMatch[1]) : {};
+  const graph = Array.isArray(reviewsLd["@graph"]) ? reviewsLd["@graph"] : [];
+  assert(
+    graph.some(function (n) {
+      return n["@type"] === "WebPage";
+    }),
+    "reviews.html JSON-LD includes WebPage"
+  );
+  assert(
+    graph.some(function (n) {
+      return n["@type"] === "BreadcrumbList";
+    }),
+    "reviews.html JSON-LD includes BreadcrumbList"
+  );
+  const biz = graph.find(function (n) {
+    return n["@type"] === "LocalBusiness";
+  });
+  assert(
+    !!(biz && biz.aggregateRating && biz.aggregateRating["@type"] === "AggregateRating"),
+    "reviews.html JSON-LD includes AggregateRating"
+  );
+  eq(
+    biz && biz.aggregateRating && biz.aggregateRating.reviewCount,
+    allReviews.length,
+    "reviews.html JSON-LD AggregateRating reviewCount matches site-reviews.json"
+  );
+  eq(
+    biz && Array.isArray(biz.review) ? biz.review.length : 0,
+    allReviews.length,
+    "reviews.html JSON-LD includes all " + allReviews.length + " Review entities"
+  );
+
+  // 3. renderReviewCardHtmlStatic edge cases: verified buyer badge + HTML escaping + clamping
+  const unverifiedCard = buildScript.renderReviewCardHtmlStatic(
+    {
+      name: "Alice <script>alert(1)</script>",
+      rating: 99,
+      text: 'Great "salve" & <b>soothing</b>',
+      date: "2026-09-08",
+      verifiedBuyer: false,
+      ownerReply: "Thanks <img src=x onerror=alert(1)>"
+    },
+    { id: "sleep-salve", name: "Sleep Salve" }
+  );
+  assert(
+    unverifiedCard.indexOf("badge-verified") === -1,
+    "renderReviewCardHtmlStatic omits verified buyer badge when verifiedBuyer is false and no orderRef"
+  );
+  assert(
+    unverifiedCard.indexOf("<script>") === -1 && unverifiedCard.indexOf("<img ") === -1,
+    "renderReviewCardHtmlStatic escapes HTML in reviewer name, text, and ownerReply"
+  );
+  assert(
+    unverifiedCard.indexOf("★★★★★") !== -1 && unverifiedCard.indexOf("Rated 5 out of 5") !== -1,
+    "renderReviewCardHtmlStatic clamps out-of-range ratings to 5"
+  );
+  const orderRefCard = buildScript.renderReviewCardHtmlStatic(
+    { name: "Bob", rating: 4, text: "Nice", orderRef: "ORD-123" },
+    null
+  );
+  assert(
+    orderRefCard.indexOf("badge-verified") !== -1,
+    "renderReviewCardHtmlStatic renders verified buyer badge when orderRef is present"
+  );
+
+  // 4. shop.html #bundlesList + renderShopBundlesHtml edge cases
+  const shopHtml = fs.readFileSync(path.join(__dirname, "../shop.html"), "utf8");
+  const bundlesMatch = /<!-- SHOP_BUNDLES:START -->([\s\S]*?)<!-- SHOP_BUNDLES:END -->/.exec(
+    shopHtml
+  );
+  assert(!!bundlesMatch, "shop.html contains SHOP_BUNDLES markers inside #bundlesList");
+  const bundlesInner = bundlesMatch ? bundlesMatch[1] : "";
+  const productsById = {};
+  (catalog.products || []).forEach(function (p) {
+    productsById[p.id] = p;
+  });
+  const availableBundles = (catalog.bundles || []).filter(function (b) {
+    return (b.productIds || []).every(function (id) {
+      const p = productsById[id];
+      return p && !(p.comingSoon === true || p.stock === 0 || p.inStock === false);
+    });
+  });
+  assert(availableBundles.length > 0, "catalog has available gift bundles to pre-render");
+  availableBundles.forEach(function (b) {
+    assert(
+      bundlesInner.indexOf('data-bundle-id="' + b.id + '"') !== -1,
+      "shop.html #bundlesList pre-renders available bundle " + b.id
+    );
+  });
+
+  // Skip bundles with missing, comingSoon, or sold-out members
+  const syntheticBundlesHtml = buildScript.renderShopBundlesHtml(
+    [
+      {
+        id: "missing-member",
+        name: "Missing",
+        productIds: ["does-not-exist"],
+        discountPercent: 10
+      },
+      { id: "coming-soon-member", name: "Soon", productIds: ["cs-item"], discountPercent: 10 },
+      { id: "sold-out-member", name: "Empty", productIds: ["zero-stock"], discountPercent: 10 },
+      {
+        id: "good-set",
+        name: "Good <Set>",
+        productIds: ["ok-item"],
+        discountPercent: 10,
+        blurb: "Nice & cozy"
+      }
+    ],
+    {
+      "cs-item": {
+        id: "cs-item",
+        name: "Soon Item",
+        price: 10,
+        comingSoon: true,
+        image: "assets/img/logo.png"
+      },
+      "zero-stock": {
+        id: "zero-stock",
+        name: "Zero",
+        price: 10,
+        stock: 0,
+        image: "assets/img/logo.png"
+      },
+      "ok-item": {
+        id: "ok-item",
+        name: "OK Item",
+        price: 20,
+        stock: 5,
+        image: "assets/img/logo.png"
+      }
+    },
+    {}
+  );
+  assert(
+    syntheticBundlesHtml.indexOf("missing-member") === -1 &&
+      syntheticBundlesHtml.indexOf("coming-soon-member") === -1 &&
+      syntheticBundlesHtml.indexOf("sold-out-member") === -1,
+    "renderShopBundlesHtml skips bundles with missing, comingSoon, or sold-out members"
+  );
+  assert(
+    syntheticBundlesHtml.indexOf('data-bundle-id="good-set"') !== -1 &&
+      syntheticBundlesHtml.indexOf("$18") !== -1 &&
+      syntheticBundlesHtml.indexOf("Good &lt;Set&gt;") !== -1,
+    "renderShopBundlesHtml computes discounted price and escapes bundle fields"
+  );
+})();
+
 console.log(`\nbuild-site-data.test.js: ${passed} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);
