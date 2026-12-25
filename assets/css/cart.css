@@ -354,12 +354,29 @@
   word-break: break-word;
 }
 .yl-cart-recipient {
-  font-size: 0.76rem;
-  color: var(--whiskey);
+  font-size: 0.75rem;
+  color: var(--paper-dim);
   display: block;
   margin-top: 2px;
   overflow-wrap: break-word;
   word-break: break-word;
+}
+.yl-cart-badge {
+  display: inline-block;
+  font-size: 0.72rem;
+  color: var(--whiskey);
+  font-weight: 600;
+  margin-top: 2px;
+}
+.yl-cart-price-discount-row {
+  display: flex;
+  align-items: baseline;
+  gap: 4px;
+  justify-content: flex-end;
+}
+.yl-cart-price-strike {
+  color: var(--paper-dim);
+  font-size: 0.85em;
 }
 /* 44x44, the site's tap-target size: the trash icon's button was 22x22 on a
    phone, under WCAG 2.2's 24px minimum (2026-12 rendered audit). The
@@ -408,6 +425,52 @@
   font-size: 0.78rem;
   color: var(--paper-dim);
   line-height: 1.2;
+}
+.yl-cart-variant-select {
+  max-width: 100%;
+  width: fit-content;
+  min-height: 36px;
+  padding: 4px 26px 4px 10px;
+  margin-top: 2px;
+  font-size: 0.82rem;
+  font-family: inherit;
+  color: var(--paper);
+  background-color: var(--ink-3);
+  border: 1px solid var(--control-border);
+  border-radius: var(--radius-sm, 6px);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.yl-cart-variant-select:focus-visible {
+  outline: 2px solid var(--whiskey);
+  outline-offset: 2px;
+}
+.yl-cart-save-btn {
+  align-self: flex-start;
+  background: none;
+  border: none;
+  padding: 10px 4px;
+  min-height: 44px;
+  min-width: 44px;
+  font-size: 0.78rem;
+  font-family: inherit;
+  color: var(--paper-dim);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  transition: color 0.15s ease;
+}
+.yl-cart-save-btn:hover {
+  color: var(--whiskey);
+}
+.yl-cart-save-btn:focus-visible {
+  outline: 2px solid var(--whiskey);
+  outline-offset: 2px;
+  border-radius: 4px;
 }
 .yl-cart-actions-row {
   display: flex;
@@ -478,6 +541,14 @@
   .yl-cart-qty-pill button {
     width: 44px;
     height: 44px;
+  }
+  .yl-cart-variant-select {
+    min-height: 44px;
+    font-size: 16px;
+  }
+  .yl-cart-save-btn {
+    min-height: 44px;
+    min-width: 44px;
   }
 }
 .yl-cart-price-block {
@@ -673,6 +744,14 @@
 .pdp-express-mount:not([hidden]) {
   margin: 10px 0 6px;
 }
+.yl-cart-express-slot[data-express-loading="true"],
+.pdp-express-mount[data-express-loading="true"] {
+  height: 0;
+  margin: 0;
+  overflow: hidden;
+  opacity: 0;
+  pointer-events: none;
+}
 .yl-cart-upsell {
   margin-bottom: 12px;
   position: relative;
@@ -724,7 +803,7 @@
   background: var(--hide);
   border-radius: 4px;
 }
-.yl-cart-upsell-item {
+.yl-cart-upsell-wrap {
   /* Longhand on purpose: a math function in the `flex` shorthand's basis
      slot is dropped as invalid by the engine, which is how these went back
      to sizing off their own content. */
@@ -738,6 +817,14 @@
      at two lines; this is what lets it. */
   min-width: 0;
   scroll-snap-align: start;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.yl-cart-upsell-item {
+  width: 100%;
+  flex: 1 1 auto;
+  min-width: 0;
   display: flex;
   align-items: center;
   gap: 10px;
@@ -754,6 +841,27 @@
     background 0.2s ease,
     box-shadow 0.2s ease;
   box-shadow: 0 2px 6px rgba(0, 0, 0, 0.2);
+}
+.yl-cart-upsell-variant {
+  width: 100%;
+  min-height: 44px;
+  padding: 6px 8px;
+  border: 1px solid var(--hide);
+  border-radius: 7px;
+  background: var(--ink-2);
+  color: var(--paper);
+  font: inherit;
+  font-size: 1rem;
+  cursor: pointer;
+  text-overflow: ellipsis;
+}
+.yl-cart-upsell-variant:focus-visible {
+  outline: 2px solid var(--whiskey);
+  outline-offset: 1px;
+}
+.yl-cart-upsell-variant:disabled {
+  opacity: 0.6;
+  cursor: default;
 }
 .yl-cart-upsell-item:hover {
   border-color: var(--whiskey);
@@ -1716,7 +1824,7 @@ html:has(.yl-cart-drawer[data-open="true"]) {
 html[data-yl-scroll-gutter]:has(.yl-cart-drawer:popover-open),
 html[data-yl-scroll-gutter]:has(.yl-cart-drawer[data-open="true"]),
 html[data-yl-scroll-gutter]:has(.yl-embedded-checkout-dialog[open]) {
-  scrollbar-gutter: stable;
+  padding-right: var(--yl-scroll-gutter, 0px);
 }
 
 /* ==========================================================

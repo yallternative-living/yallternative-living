@@ -443,6 +443,81 @@ async function run() {
         JSON.stringify(invalidEmailState)
       );
 
+      // Sender name validation rejects empty and whitespace-only values with inline ARIA alert
+      await page.evaluate(() => {
+        const email = document.getElementById("giftRecipientEmail");
+        email.value = "friend@example.com";
+        email.dispatchEvent(new Event("input", { bubbles: true }));
+        const sender = document.getElementById("giftSenderName");
+        sender.value = "   ";
+        sender.dispatchEvent(new Event("input", { bubbles: true }));
+      });
+      await page.click("#addGiftCardBtn");
+      const invalidSenderState = await page.evaluate(() => {
+        const input = document.getElementById("giftSenderName");
+        const err = document.getElementById("giftSenderNameError");
+        let cartItems;
+        try {
+          const parsed = JSON.parse(localStorage.getItem("yl-cart-v1") || "[]");
+          cartItems = Array.isArray(parsed) ? parsed : (parsed && parsed.items) || [];
+        } catch {
+          cartItems = [];
+        }
+        return {
+          ariaDescribedBy: input.getAttribute("aria-describedby"),
+          ariaInvalid: input.getAttribute("aria-invalid"),
+          errorRole: err ? err.getAttribute("role") : null,
+          errorVisible: !!err && !err.hidden && err.textContent.trim().length > 0,
+          focused: document.activeElement === input,
+          cartCount: cartItems.length
+        };
+      });
+      check(
+        "PDP: whitespace-only sender name blocks add-to-cart and shows inline role=alert error",
+        invalidSenderState.ariaDescribedBy === "giftSenderNameError" &&
+          invalidSenderState.ariaInvalid === "true" &&
+          invalidSenderState.errorRole === "alert" &&
+          invalidSenderState.errorVisible &&
+          invalidSenderState.focused &&
+          invalidSenderState.cartCount === 0,
+        JSON.stringify(invalidSenderState)
+      );
+
+      // Typing into #giftSenderName clears aria-invalid and hides #giftSenderNameError
+      await page.evaluate(() => {
+        const sender = document.getElementById("giftSenderName");
+        sender.value = "";
+      });
+      await page.type("#giftSenderName", "Savanna");
+      const clearedSenderState = await page.evaluate(() => {
+        const input = document.getElementById("giftSenderName");
+        const err = document.getElementById("giftSenderNameError");
+        return {
+          ariaInvalid: input.getAttribute("aria-invalid"),
+          errorHidden: !!err && err.hidden === true
+        };
+      });
+      check(
+        "PDP: typing into #giftSenderName clears aria-invalid and hides #giftSenderNameError",
+        clearedSenderState.ariaInvalid === null && clearedSenderState.errorHidden,
+        JSON.stringify(clearedSenderState)
+      );
+
+      // Updated English promo-stacking copy on PDP
+      const enCopy = await page.evaluate(() => {
+        const text = document.body.textContent || "";
+        return {
+          hasStacksCopy: /stacks with promo codes/i.test(text),
+          hasStaleCopy:
+            /can['’]t be (used to buy another gift card or )?stacked with promo codes/i.test(text)
+        };
+      });
+      check(
+        "PDP: English redemption and blurb copy states gift cards stack with promo codes",
+        enCopy.hasStacksCopy && !enCopy.hasStaleCopy,
+        JSON.stringify(enCopy)
+      );
+
       // Valid email + add to cart
       await page.evaluate(() => {
         const input = document.getElementById("giftRecipientEmail");
@@ -525,14 +600,53 @@ async function run() {
         JSON.stringify(afterApply)
       );
 
-      // Mobile sticky bar scrolls to inline configurator without leaving page
-      await page.setViewport({ width: 375, height: 667, deviceScaleFactor: 1 });
+      // Mobile sticky bar is hidden at scrollY = 0 on 390x844 while #giftCardConfigurator is in view,
+      // and becomes visible once scrolled past #giftCardConfigurator
+      await page.setViewport({ width: 390, height: 844, deviceScaleFactor: 1 });
       await page.evaluate(() => {
         const closeBtn = document.querySelector(".yl-cart-close");
         if (closeBtn) closeBtn.click();
+        window.scrollTo({ top: 0, behavior: "instant" });
+      });
+      await new Promise((r) => setTimeout(r, 300));
+      const stickyAtTop = await page.evaluate(() => {
+        const bar = document.getElementById("pdpStickyBar");
+        const cfg = document.getElementById("giftCardConfigurator");
+        const cfgRect = cfg ? cfg.getBoundingClientRect() : null;
+        return {
+          scrollY: window.scrollY,
+          cfgTop: cfgRect ? Math.round(cfgRect.top) : null,
+          isVisible: !!bar && bar.classList.contains("is-visible"),
+          ariaHidden: bar ? bar.getAttribute("aria-hidden") : null
+        };
+      });
+      check(
+        "PDP (390x844): sticky bar is hidden at scrollY = 0 while #giftCardConfigurator is in view",
+        stickyAtTop.scrollY === 0 &&
+          stickyAtTop.cfgTop !== null &&
+          stickyAtTop.cfgTop < 844 &&
+          !stickyAtTop.isVisible &&
+          stickyAtTop.ariaHidden === "true",
+        JSON.stringify(stickyAtTop)
+      );
+
+      // Mobile sticky bar scrolls to inline configurator without leaving page
+      await page.evaluate(() => {
         window.scrollTo({ top: document.body.scrollHeight, behavior: "instant" });
       });
       await new Promise((r) => setTimeout(r, 250));
+      const stickyAtBottom = await page.evaluate(() => {
+        const bar = document.getElementById("pdpStickyBar");
+        return {
+          isVisible: !!bar && bar.classList.contains("is-visible"),
+          ariaHidden: bar ? bar.getAttribute("aria-hidden") : null
+        };
+      });
+      check(
+        "PDP (390x844): sticky bar appears after scrolling past #giftCardConfigurator",
+        stickyAtBottom.isVisible && stickyAtBottom.ariaHidden === "false",
+        JSON.stringify(stickyAtBottom)
+      );
       const beforeStickyClickUrl = page.url();
       await page.evaluate(() => {
         const link = document.querySelector("#pdpStickyBar .pdp-sticky-add-btn");
@@ -562,9 +676,89 @@ async function run() {
           afterStickyClick.hash === "#giftCardConfigurator" &&
           afterStickyClick.top !== null &&
           afterStickyClick.top >= -50 &&
-          afterStickyClick.top < 667 &&
+          afterStickyClick.top < 844 &&
           beforeStickyClickUrl.includes("/products/yallternative-gift-card.html"),
         JSON.stringify(afterStickyClick)
+      );
+
+      // Spanish (?lang=es) localized validation alerts & updated redemption copy
+      await page.goto(base + "/products/yallternative-gift-card.html?lang=es", {
+        waitUntil: "networkidle2",
+        timeout: 45000
+      });
+      await page.waitForFunction(
+        () =>
+          typeof window.YL_T === "function" &&
+          window.YL_T("gift.missingSenderName") !== "gift.missingSenderName" &&
+          /correo/i.test(window.YL_T("gift.missingEmail")),
+        { timeout: 5000 }
+      );
+      const esCopy = await page.evaluate(() => {
+        const text = document.body.textContent || "";
+        return {
+          hasStacksCopy: /se puede combinar con c[oó]digos promocionales/i.test(text),
+          hasStaleCopy:
+            /no se puede combinar con c[oó]digos promocionales|ni se combina con c[oó]digos promocionales/i.test(
+              text
+            )
+        };
+      });
+      check(
+        "PDP (?lang=es): Spanish copy states gift cards stack with promo codes",
+        esCopy.hasStacksCopy && !esCopy.hasStaleCopy,
+        JSON.stringify(esCopy)
+      );
+
+      await page.click("#addGiftCardBtn");
+      const esEmptyEmail = await page.evaluate(() => {
+        const err = document.getElementById("giftRecipientEmailError");
+        return {
+          hidden: err ? err.hidden : true,
+          text: err ? err.textContent.trim() : ""
+        };
+      });
+      check(
+        "PDP (?lang=es): empty recipient email shows localized Spanish error",
+        !esEmptyEmail.hidden && /destinatario/i.test(esEmptyEmail.text),
+        JSON.stringify(esEmptyEmail)
+      );
+
+      await page.type("#giftRecipientEmail", "bad@email");
+      await page.click("#addGiftCardBtn");
+      const esInvalidEmail = await page.evaluate(() => {
+        const err = document.getElementById("giftRecipientEmailError");
+        return {
+          hidden: err ? err.hidden : true,
+          text: err ? err.textContent.trim() : ""
+        };
+      });
+      check(
+        "PDP (?lang=es): invalid recipient email shows localized Spanish error",
+        !esInvalidEmail.hidden && /correo electr[oó]nico v[aá]lido/i.test(esInvalidEmail.text),
+        JSON.stringify(esInvalidEmail)
+      );
+
+      await page.evaluate(() => {
+        const email = document.getElementById("giftRecipientEmail");
+        email.value = "amiga@example.com";
+        email.dispatchEvent(new Event("input", { bubbles: true }));
+      });
+      await page.click("#addGiftCardBtn");
+      const esMissingSender = await page.evaluate(() => {
+        const input = document.getElementById("giftSenderName");
+        const err = document.getElementById("giftSenderNameError");
+        return {
+          ariaInvalid: input ? input.getAttribute("aria-invalid") : null,
+          hidden: err ? err.hidden : true,
+          text: err ? err.textContent.trim() : ""
+        };
+      });
+      check(
+        "PDP (?lang=es): missing sender name sets aria-invalid and shows localized Spanish error",
+        esMissingSender.ariaInvalid === "true" &&
+          !esMissingSender.hidden &&
+          /tu nombre/i.test(esMissingSender.text),
+        JSON.stringify(esMissingSender)
       );
 
       check(

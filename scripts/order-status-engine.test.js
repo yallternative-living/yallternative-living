@@ -1132,6 +1132,160 @@ console.log("  ✓ Both the reference and the email are required and shape-check
   );
   console.log("  ✓ The echoed reference is escaped");
 
+  // 13. Action bar, claim badges, and fallbacks in renderOrderStatusResult
+  console.log("\n  --- 13. Testing action bar, claim badges, and missing-token/page fallbacks ---");
+  const actionLog = [];
+  mockWindow.YL_ORDERS_PAGE = {
+    setClaimToken(token) {
+      actionLog.push(["setClaimToken", token]);
+    },
+    paintClaimBadges(el, claims) {
+      actionLog.push(["paintClaimBadges", el.className, claims]);
+      if (Array.isArray(claims) && claims.length) {
+        el.hidden = false;
+        const badge = mockDocument.createElement("span");
+        badge.className = "orders-claim-badge";
+        badge.textContent = claims[0].id;
+        el.appendChild(badge);
+      }
+    },
+    reorder(order, noteEl) {
+      actionLog.push(["reorder", order.sessionId, noteEl.className]);
+      noteEl.textContent = "Added to your cart.";
+    },
+    printOrderCard(cardEl) {
+      actionLog.push(["printOrderCard", cardEl.className]);
+    },
+    openClaimDrawer(order, badgesEl, btnEl) {
+      actionLog.push(["openClaimDrawer", order.sessionId, badgesEl.className, btnEl.className]);
+    }
+  };
+
+  const enrichedOrder = Object.assign({}, PAID_ORDER, {
+    claimToken: "tok_claim_abc123",
+    claimTokenExpiresAt: Date.now() + 3600000,
+    claims: [{ id: "YL-RC-9999-8888", claimType: "damaged", status: "submitted" }]
+  });
+  const actionContainer = createMockElement("div");
+  main.renderOrderStatusResult(actionContainer, enrichedOrder);
+
+  assert.deepStrictEqual(
+    actionLog[0],
+    ["setClaimToken", "tok_claim_abc123"],
+    "renderOrderStatusResult passes claimToken to window.YL_ORDERS_PAGE.setClaimToken"
+  );
+  assert.strictEqual(
+    actionLog[1][0],
+    "paintClaimBadges",
+    "renderOrderStatusResult paints existing claim badges"
+  );
+  assert.strictEqual(
+    findByClass(actionContainer, "orders-claim-badge").length,
+    1,
+    "Existing claim badge is rendered inside the result card"
+  );
+
+  const findBtn = (root, cls) =>
+    findByTag(root, "BUTTON").filter((b) =>
+      String(b.className || "")
+        .split(/\s+/)
+        .includes(cls)
+    );
+
+  const actionBar = findByClass(actionContainer, "orders-actions");
+  assert.strictEqual(actionBar.length, 1, "Result card renders an .orders-actions bar");
+  const reorderBtns = findBtn(actionContainer, "orders-reorder-btn");
+  const printBtns = findBtn(actionContainer, "orders-print-btn");
+  const claimBtns = findBtn(actionContainer, "orders-claim-btn");
+  assert.strictEqual(reorderBtns.length, 1, "Renders Order again button");
+  assert.strictEqual(reorderBtns[0].textContent, "Order again", "Order again label matches");
+  assert.strictEqual(printBtns.length, 1, "Renders Print receipt button");
+  assert.strictEqual(printBtns[0].textContent, "Print receipt", "Print receipt label matches");
+  assert.strictEqual(claimBtns.length, 1, "Renders claim button when claimToken is present");
+  assert.strictEqual(
+    claimBtns[0].textContent,
+    "Request exchange or report damage",
+    "Claim button label matches"
+  );
+
+  reorderBtns[0].dispatchEvent({ type: "click" });
+  printBtns[0].dispatchEvent({ type: "click" });
+  claimBtns[0].dispatchEvent({ type: "click" });
+
+  assert.deepStrictEqual(
+    actionLog.slice(2),
+    [
+      ["reorder", "cs_live_abc123", "orders-reorder-note"],
+      ["printOrderCard", "order-status-result"],
+      [
+        "openClaimDrawer",
+        "cs_live_abc123",
+        "orders-claim-badges",
+        "btn btn-outline btn-sm orders-claim-btn"
+      ]
+    ],
+    "Action bar buttons wire to reorder, printOrderCard, and openClaimDrawer"
+  );
+  const reorderNote = findByClass(actionContainer, "orders-reorder-note")[0];
+  assert.strictEqual(reorderNote.hidden, false, "Clicking Order again reveals the status note");
+
+  // Missing-token fallback hides claim button and skips setClaimToken
+  actionLog.length = 0;
+  const noTokenContainer = createMockElement("div");
+  main.renderOrderStatusResult(
+    noTokenContainer,
+    Object.assign({}, PAID_ORDER, { claimToken: null, claims: [] })
+  );
+  assert.strictEqual(
+    actionLog.some((e) => e[0] === "setClaimToken"),
+    false,
+    "Missing claimToken does not call setClaimToken"
+  );
+  assert.strictEqual(
+    findBtn(noTokenContainer, "orders-claim-btn").length,
+    0,
+    "Missing claimToken hides the claim button"
+  );
+  assert.strictEqual(
+    findBtn(noTokenContainer, "orders-reorder-btn").length,
+    1,
+    "Missing claimToken still renders Order again"
+  );
+  assert.strictEqual(
+    findBtn(noTokenContainer, "orders-print-btn").length,
+    1,
+    "Missing claimToken still renders Print receipt"
+  );
+
+  // Missing YL_ORDERS_PAGE fallback omits reorder/claim and falls back to window.print()
+  delete mockWindow.YL_ORDERS_PAGE;
+  let windowPrintCalls = 0;
+  mockWindow.print = () => {
+    windowPrintCalls++;
+  };
+  const fallbackContainer = createMockElement("div");
+  main.renderOrderStatusResult(fallbackContainer, enrichedOrder);
+  assert.strictEqual(
+    findBtn(fallbackContainer, "orders-reorder-btn").length,
+    0,
+    "Without orders.js, Order again button is omitted safely"
+  );
+  assert.strictEqual(
+    findBtn(fallbackContainer, "orders-claim-btn").length,
+    0,
+    "Without orders.js, claim button is omitted safely"
+  );
+  const fallbackPrintBtns = findBtn(fallbackContainer, "orders-print-btn");
+  assert.strictEqual(
+    fallbackPrintBtns.length,
+    1,
+    "Without orders.js, Print receipt button still renders"
+  );
+  fallbackPrintBtns[0].dispatchEvent({ type: "click" });
+  assert.strictEqual(windowPrintCalls, 1, "Without orders.js, Print receipt calls window.print()");
+  delete mockWindow.print;
+  console.log("  ✓ Action bar, claim badges, and missing-token/page fallbacks behave as expected");
+
   console.log("\nAll order-status-engine unit tests passed successfully!\n");
 })().catch((err) => {
   console.error("\n✗ Order status engine test failed:\n");

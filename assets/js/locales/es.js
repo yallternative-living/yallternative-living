@@ -393,7 +393,7 @@
     "gift.customAmountLabel": "Monto personalizado de la tarjeta de regalo",
     "gift.enterCustomAmount": "Ingresa el monto personalizado de la tarjeta de regalo",
     "gift.wholeDollar": "Cualquier monto en dólares enteros de $10 a $500.",
-    "gift.lede": "¿No sabes qué les gustaría más? Deja que elijan. Lo enviamos por correo y sirve para todo en la tienda excepto otras tarjetas de regalo (no se puede combinar con códigos promocionales).",
+    "gift.lede": "¿No sabes qué les gustaría más? Deja que elijan. Lo enviamos por correo, se puede combinar con códigos promocionales y sirve para todo en la tienda excepto otras tarjetas de regalo.",
     "gift.deliveredByEmail": "Se entrega por correo electrónico a los pocos minutos del pago. Nunca vence.",
     "gift.sentByEmailTo": "Se envía por correo electrónico, a ti o directo al destinatario",
     "gift.secureCheckoutStripe": "Pago seguro con Stripe",
@@ -402,6 +402,9 @@
     "gift.spendNote": "Úsala en una o más compras — lo que sobre se queda en el código. Nunca vence, sin cargos. Revisa el saldo en cualquier momento en la pestaña de arriba.",
     "gift.recipientEmail": "Correo electrónico del destinatario",
     "gift.yourName": "Tu nombre",
+    "gift.missingEmail": "Agrega el correo electrónico del destinatario para saber a dónde enviar la tarjeta.",
+    "gift.invalidEmail": "Eso no parece un correo electrónico válido.",
+    "gift.missingSenderName": "Agrega tu nombre para que sepan quién les envía la tarjeta de regalo.",
     "gift.personalMessage": "Mensaje personal",
     "gift.optional": "(Opcional)",
     "gift.messagePlaceholder": "Escribe una nota cálida para quien la recibe...",
@@ -572,7 +575,7 @@
     "auto.findUsInThe.fab1d4": "Encuéntranos por ahí",
     "auto.followYallternativelivingOnSocials.6c540c": "Sigue a @yallternativeliving en redes para ver a dónde vamos.",
     "auto.followAlongForThe.28d8d0": "Síguenos para ver el calendario en vivo",
-    "auto.getGiftVoucherDelivered.08afcb": "Danos el mes y el día y te enviaremos un código de $5 de descuento el día de tu cumpleaños (pedidos de $20 o más, válido por 30 días).",
+    "auto.getGiftVoucherDelivered.08afcb": "Danos el mes y el día y te enviaremos un código de $5 de descuento el día de tu cumpleaños (pedidos de $40 o más, válido por 30 días).",
     "auto.goHome.8007de": "Ir al inicio",
     "auto.gotCustomOrderBrewing.818ddf": "¿Tienes en mente un pedido personalizado, una pregunta sobre ventas al mayoreo o solo quieres decirnos cómo se llama tu perro? Somos todo oídos. Elige la puerta que te sea más fácil y entra.",
     "auto.growingUpInThese.8c886b": "Al crecer en estas colinas, te dan té dulce en una mano y un plato de comida compartida de la iglesia en la otra. Si te pareces en algo a mí, pasas años pensando que tienes que elegir un bando: country o alternativo, sureño o raro. Resulta que esta tierra crió a todo un ejército silencioso de nosotros: chicos alternativos que trabajan en el puesto de duraznos, chicos emo que todavía dicen \"y'all\", gente queer que nunca se fue porque este también es su hogar. Los caminos secundarios, las luces del porche y el té dulce siguen presentes en todo lo que hago aquí—partes que hacen levantar las cejas incluidas. Y'allternative Living es para cada uno de nosotros que se cansó de elegir.",
@@ -914,7 +917,7 @@
     "auto.deetFreeEssentialOils.b184d2": "Sin DEET: aceites esenciales en una base de alcohol con un conservador para que se mantenga estable. Mantén alejado de gatos y mascotas; contiene aceites esenciales de árbol de té y menta. Rocía una pequeña prueba en el antebrazo 24 horas antes del primer uso completo al aire libre.",
     "auto.digitalCreditValidFor.151ac9": "Crédito en la tienda que nunca vence. Válido para todo en la tienda excepto otras tarjetas de regalo.",
     "auto.directly.72a595": "directamente.",
-    "auto.enterYourUniqueDigital.80cb9c": "Ingresa el código de tu tarjeta de regalo en el carrito en yallternativeliving.com para usarlo en tu pedido (no sirve para comprar otra tarjeta de regalo ni se combina con códigos promocionales).",
+    "auto.enterYourUniqueDigital.80cb9c": "Ingresa el código de tu tarjeta de regalo en el carrito en yallternativeliving.com para usarlo en tu pedido. Se puede combinar con códigos promocionales, aunque no sirve para comprar otra tarjeta de regalo.",
     "auto.everyIngredientIsOn.fd43d9": "Cada ingrediente está en la página de cada producto bajo Ingredientes, y en la página de la tienda puedes abrir la lista de ingredientes en cualquier tarjeta. Vale la pena saber: la mayoría de los bálsamos, mantecas y exfoliantes están hechos con aceite de almendra dulce, que es un fruto seco de árbol. La mayoría están perfumados con aceites esenciales o fragancia (el Miracle Balm no tiene aroma ni aceites esenciales). Cualquier producto con cera de abeja o lanolina no es vegano, así que busca la insignia Vegano. ¿Pruebas algo por primera vez? Aplica un poco en la parte interna del antebrazo y espera un día antes de usarlo por completo.",
     "auto.everyProductPageHas.b51bfa": "Cada página de producto tiene su propio número bajo Almacenamiento y vida útil: 6–12 meses para la mayoría de los ungüentos, exfoliantes y mantecas corporales, y 12 meses para las sales de baño, el desodorante, el aceite con brillo y los aerosoles. Todo se elabora en pequeños lotes a partir de listas cortas de ingredientes, y algunos productos (las mantecas corporales, el ungüento para dormir, el exfoliante de manos, el aerosol para exteriores y las brumas ambientales) llevan un conservador para que se conserven bien; está ahí mismo en la lista de ingredientes. Guárdalos en un lugar fresco y seco, lejos del sol directo, con la tapa bien cerrada.",
     "auto.formulatedWithoutEssentialOils.be4115": "Formulado sin aceites esenciales ni fragancias añadidas para piel sensible. Contiene aceite de almendra dulce (fruto seco de árbol) y lanolina (derivada de la lana) — evítalo si tienes alergia a cualquiera de los dos. Prueba una pequeña cantidad en la parte interna de la muñeca 24 horas antes del primer uso completo.",
@@ -1455,6 +1458,10 @@
     "tpl.cartRemovedComingSoon": "Aún no disponible: se quitó {item} de tu carrito.",
     "tpl.cartRemovedMemberUnavailable": "Se quitó {item} de tu carrito: {member} no está disponible.",
     "tpl.cartRemovedSoldOut": "Agotado: se quitó {item} de tu carrito.",
+    "cart.saveForLater": "Guardar para más tarde",
+    "tpl.cartSaved": "Se guardó {item} para más tarde.",
+    "tpl.cartSavedAnnounce": "Se guardó {item} para más tarde. Puedes deshacerlo",
+    "tpl.cartVariantAnnounce": "{item} actualizado a {variant}, total estimado {total}",
     "cart.err_gift_card_enter_code": "Ingresa un código de tarjeta de regalo.",
     "cart.err_gift_card_bad_format": "Formato de código no válido: se espera YALL-XXXX-XXXX-XXXX (o YALL-XXXXXXXXXXXX).",
     "cart.err_gift_card_rate_limited": "Demasiadas consultas de saldo. Espera un minuto e inténtalo de nuevo.",
@@ -1498,7 +1505,9 @@
     "auto.yallternativeLivingBeardSalve.0fda94": "Bálsamo para barba de Y'allternative Living, hecho a mano en Landrum, SC",
     "auto.yallternativeLivingHandmadeSmall.068095": "Ungüento artesanal en lotes pequeños, aceite corporal con brillo y botánicos de Y'allternative Living elaborados en Landrum, SC",
     "auto.yallternativeLivingSoakProduct.11cc09": "Sales de baño de Y'allternative Living sobre la puerta trasera de una camioneta en un camino rural",
-    "auto.yallternativeLivingUnisexTee.8c50e1": "Camiseta unisex de Y'allternative Living, nuestro diseño insignia"
+    "auto.yallternativeLivingUnisexTee.8c50e1": "Camiseta unisex de Y'allternative Living, nuestro diseño insignia",
+    "tpl.quantityLowered": "Solo quedan {count} de {product}, así que tu carrito ahora tiene {count} en lugar de {asked}. Revisa el total y vuelve a tocar Finalizar compra.",
+    "tpl.ticketHolders": "{place}. Solo para quienes tienen boleto."
   }
 };
 

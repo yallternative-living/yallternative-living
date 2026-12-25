@@ -159,7 +159,8 @@ eq(list[0].qty, 99, "addToList caps merged qty at 99");
    plus a top-level `locale`. The locale is the language the shopper is reading
    the shop in; the Worker validates it against the same six-code allow-list and
    forwards it as Stripe Checkout's `locale`, so a shopper browsing in Japanese
-   is not handed an English payment page. It is asserted here as part of the
+   is not handed an English payment page. `exactQuantities` asks the Worker to
+   refuse rather than sell fewer than the cart shows. It is asserted here as part of the
    payload SHAPE precisely so that adding another field to a checkout request
    stays a deliberate act -- everything in this object crosses the network. */
 eq(
@@ -172,6 +173,7 @@ eq(
       { id: "tank", qty: 2, variant: "M" },
       { id: "salve", qty: 1 }
     ],
+    exactQuantities: true,
     locale: "en"
   },
   "toCheckoutPayload shape (no prices leaked, language carried)"
@@ -227,6 +229,7 @@ eq(
       },
       { id: "tank-top", qty: 1, variant: "M" }
     ],
+    exactQuantities: true,
     locale: "en"
   },
   "toCheckoutPayload: gift metadata attached only to gift-card line"
@@ -2367,6 +2370,163 @@ eq(
   "a page without the calendar keeps a ticket line instead of guessing it is gone"
 );
 delete global.window.YL_PRODUCTS;
+
+/* ---- Inline cart variant switching (changeVariantInList) ---- */
+{
+  const salveProd = {
+    id: "frankincense-salve",
+    name: "Frankincense Magnesium Salve",
+    price: 20,
+    variants: {
+      name: "Size",
+      options: [
+        { label: "2 oz Tin", priceDelta: 0, stock: 5 },
+        { label: "1 oz Travel Tin", priceDelta: -6, stock: 3 },
+        { label: "4 oz Jar", priceDelta: 12, stock: 2, soldOut: true },
+        { label: "8 oz Bulk", priceDelta: 24, stock: 0 }
+      ]
+    }
+  };
+  const soakProd = {
+    id: "backroad-soak",
+    name: "Backroad Bath Soak",
+    price: 16,
+    variants: {
+      name: "Size",
+      options: [
+        { label: "8 oz Pouch", priceDelta: 0, stock: 10 },
+        { label: "16 oz Pouch", priceDelta: 8, stock: 4 }
+      ]
+    }
+  };
+
+  // Negative priceDelta switch updates variantLabel, variantDelta, and maxQty
+  const start = [
+    {
+      id: "frankincense-salve",
+      name: "Frankincense Magnesium Salve",
+      price: 20,
+      variantName: "Size",
+      variantLabel: "2 oz Tin",
+      variantDelta: 0,
+      qty: 2,
+      maxQty: 5
+    }
+  ];
+  const negRes = cart.changeVariantInList(
+    start,
+    cart.lineKey(start[0]),
+    "1 oz Travel Tin",
+    salveProd
+  );
+  eq(negRes.changed, true, "changeVariantInList switches to a negative-delta option");
+  eq(negRes.items.length, 1, "switching without collision keeps 1 line");
+  eq(negRes.items[0].variantLabel, "1 oz Travel Tin", "variantLabel updated");
+  eq(negRes.items[0].variantDelta, -6, "negative variantDelta applied");
+  eq(negRes.items[0].maxQty, 3, "per-option stock applied via applyOptionStock");
+  eq(cart.unitPrice(negRes.items[0], negRes.items), 14, "unitPrice reflects negative delta ($14)");
+
+  // Positive priceDelta switch
+  const soakStart = [
+    {
+      id: "backroad-soak",
+      name: "Backroad Bath Soak",
+      price: 16,
+      variantName: "Size",
+      variantLabel: "8 oz Pouch",
+      variantDelta: 0,
+      qty: 1,
+      maxQty: 10
+    }
+  ];
+  const posRes = cart.changeVariantInList(
+    soakStart,
+    cart.lineKey(soakStart[0]),
+    "16 oz Pouch",
+    soakProd
+  );
+  eq(posRes.changed, true, "changeVariantInList switches to a positive-delta option");
+  eq(posRes.items[0].variantDelta, 8, "positive variantDelta applied");
+  eq(cart.unitPrice(posRes.items[0], posRes.items), 24, "unitPrice reflects positive delta ($24)");
+
+  // Sold-out options (soldOut: true or stock: 0) are rejected
+  const soFlagRes = cart.changeVariantInList(start, cart.lineKey(start[0]), "4 oz Jar", salveProd);
+  eq(soFlagRes.changed, false, "changeVariantInList rejects soldOut:true option");
+  const soZeroRes = cart.changeVariantInList(start, cart.lineKey(start[0]), "8 oz Bulk", salveProd);
+  eq(soZeroRes.changed, false, "changeVariantInList rejects stock:0 option");
+
+  // Line merging on lineKey collision clamps combined qty via roomFor (stock = 3)
+  const twoLines = [
+    {
+      id: "frankincense-salve",
+      name: "Frankincense Magnesium Salve",
+      price: 20,
+      variantName: "Size",
+      variantLabel: "2 oz Tin",
+      variantDelta: 0,
+      qty: 2,
+      maxQty: 5
+    },
+    {
+      id: "frankincense-salve",
+      name: "Frankincense Magnesium Salve",
+      price: 20,
+      variantName: "Size",
+      variantLabel: "1 oz Travel Tin",
+      variantDelta: -6,
+      qty: 2,
+      maxQty: 3
+    }
+  ];
+  const merged = cart.changeVariantInList(
+    twoLines,
+    cart.lineKey(twoLines[0]),
+    "1 oz Travel Tin",
+    salveProd
+  );
+  eq(merged.changed, true, "changeVariantInList succeeds when merging into existing variant line");
+  eq(merged.items.length, 1, "duplicate lines collapse into one line");
+  eq(merged.items[0].qty, 3, "merged qty is clamped to per-option stock cap (2 + 2 -> 3)");
+  eq(merged.key, cart.lineKey(merged.items[0]), "returned key matches merged lineKey");
+
+  // Gift cards, custom boxes, and composite bundles are never switched
+  const gcLine = [
+    {
+      id: "yallternative-gift-card",
+      name: "Gift Card",
+      price: 25,
+      variantLabel: "Preset $25",
+      qty: 1
+    }
+  ];
+  eq(
+    cart.changeVariantInList(gcLine, cart.lineKey(gcLine[0]), "Preset $50", salveProd).changed,
+    false,
+    "changeVariantInList ignores gift cards"
+  );
+  const boxLine = [{ id: "custom-box", name: "Build-Your-Own Box", price: 45, qty: 1 }];
+  eq(
+    cart.changeVariantInList(boxLine, cart.lineKey(boxLine[0]), "1 oz Travel Tin", salveProd)
+      .changed,
+    false,
+    "changeVariantInList ignores custom boxes"
+  );
+  const bundleLine = [
+    {
+      id: "bundle-night",
+      name: "Night Ritual Set",
+      price: 34,
+      qty: 1,
+      bundleVariants: { "frankincense-salve": "2 oz Tin" }
+    }
+  ];
+  eq(
+    cart.changeVariantInList(bundleLine, cart.lineKey(bundleLine[0]), "1 oz Travel Tin", salveProd)
+      .changed,
+    false,
+    "changeVariantInList ignores composite bundle lines"
+  );
+}
 
 Promise.all(asyncChecks).then(
   () => {

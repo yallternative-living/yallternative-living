@@ -87,6 +87,7 @@ import { ensureSchema } from "../state/migrations.js";
 import { loadProductIndex } from "../state/site-data.js";
 import { inventoryRows, syncFromCatalog, UNTRACKED_SEED } from "../state/inventory.js";
 import { pendingRestockCounts } from "../state/restock-signups.js";
+import { listOpenChangeRequestsBySessions } from "../state/change-requests.js";
 import { isOptionCounted, resolveUnit, splitUnitId, unitsOf } from "../state/stock-units.js";
 import { tellRegister } from "./inventory.js";
 
@@ -671,15 +672,32 @@ export async function handleUnfulfilledOrders(request, env, origin) {
   const truncated = rows.length > MAX_FULFILLMENT_ORDERS;
   const orders = truncated ? rows.slice(0, MAX_FULFILLMENT_ORDERS) : rows;
 
-  // Resolve all distinct email hashes in one batched D1 query instead of N+1.
-  const emailMap = await emailsForHashes(
-    env.STATE_DB,
-    orders.map((o) => o.email_hash).filter(Boolean)
-  );
+  // Resolve all distinct email hashes and any open pre-fulfillment hold
+  // requests in batched D1 queries instead of N+1 loops.
+  const [emailMap, holdMap] = await Promise.all([
+    emailsForHashes(
+      env.STATE_DB,
+      orders.map((o) => o.email_hash).filter(Boolean)
+    ),
+    listOpenChangeRequestsBySessions(
+      env.STATE_DB,
+      orders.map((o) => o.session_id).filter(Boolean)
+    )
+  ]);
   for (const order of orders) {
     if (order.email_hash) {
       order.email = emailMap.get(order.email_hash) || "(unknown)";
     }
+    const openReq = order.session_id ? holdMap.get(order.session_id) : null;
+    order.fulfillment_hold = Boolean(openReq);
+    order.change_request = openReq
+      ? {
+          id: openReq.id,
+          request_type: openReq.requestType,
+          status: openReq.status,
+          created_at: openReq.createdAt
+        }
+      : null;
   }
 
   // Customer emails just left the building: say to whom, in the Worker log.

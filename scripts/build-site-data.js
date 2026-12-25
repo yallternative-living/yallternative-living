@@ -365,6 +365,245 @@ function compileProductAllergens(p, sourceRel) {
   return compiled;
 }
 
+/* A product's own rating is typed in /admin (from Etsy); the reviews beside it
+   are added one at a time. Once the site holds more reviews of a product than
+   the typed count, the typed pair is out of date and the page would claim "2
+   reviews" over three of them, so both figures come from the reviews. */
+function refreshOutgrownRatings(products, reviews) {
+  products.forEach(function (p) {
+    if (!p.rating || typeof p.rating !== "object") return;
+    const mine = (reviews || []).filter(function (r) {
+      return r && r.productId === p.id && Number(r.rating) >= 1;
+    });
+    if (mine.length <= Number(p.rating.count)) return;
+    const total = mine.reduce(function (sum, r) {
+      return sum + Number(r.rating);
+    }, 0);
+    p.rating = Object.assign({}, p.rating, {
+      value: Math.round((total / mine.length) * 10) / 10,
+      count: mine.length
+    });
+  });
+  return products;
+}
+
+/* Deleting a product in /admin leaves its id behind wherever it was picked:
+   other products' "Pairs well with", the gift sets, the quiz answers, a
+   journal post's featured product. The build used to stop there, so the delete
+   never published and nothing in the editor said why. Every one of those
+   fields is a picker, so an id with no product is a removed product:
+     - a pairing, a quiz pick or a featured product just goes, and a review
+       of it stays up as a review of the shop;
+     - a gift set comes off the shop whole. Its name, price and description
+       were written for what was in it, and selling it one item short would be
+       a different set at the old price. It returns when it is edited.
+   Changes what the site is built from, never the files /admin holds, and
+   returns one line per change for the build log. */
+function dropRemovedProducts(source) {
+  const notes = [];
+  const products = source.products || [];
+  const live = {};
+  products.forEach(function (p) {
+    live[p.id] = true;
+  });
+  products.forEach(function (p) {
+    if (!Array.isArray(p.pairsWith)) return;
+    const kept = p.pairsWith.filter(function (id) {
+      return live[id];
+    });
+    if (kept.length === p.pairsWith.length) return;
+    notes.push("'" + p.id + "' no longer pairs with a removed product");
+    if (kept.length) p.pairsWith = kept;
+    else delete p.pairsWith;
+  });
+  const bundles = (source.bundles || []).filter(function (b) {
+    const gone = (Array.isArray(b.productIds) ? b.productIds : []).filter(function (id) {
+      return !live[id];
+    });
+    if (!gone.length) return true;
+    notes.push(
+      "gift set '" +
+        (b.name || b.id) +
+        "' is OFF the shop: it contains " +
+        gone.join(", ") +
+        ", which was removed. Choose its products again under Gift bundles to bring it back"
+    );
+    return false;
+  });
+  const sets = {};
+  bundles.forEach(function (b) {
+    sets[b.id] = true;
+  });
+  /* Categories and vibes can be deleted too, and a quiz answer may point at
+     one. The answer stays and stops pointing. Skipped when the caller has no
+     such list to judge by. */
+  const idsOf = function (list) {
+    return Array.isArray(list) && list.length
+      ? new Set(
+          list.map(function (entry) {
+            return entry && entry.id;
+          })
+        )
+      : null;
+  };
+  const categoryIds = idsOf(source.categories);
+  const concernIds = idsOf(source.concerns);
+  ((source.quiz && source.quiz.questions) || []).forEach(function (q) {
+    ((q && q.options) || []).forEach(function (opt) {
+      if (!opt) return;
+      const answer = "quiz answer '" + (opt.label || opt.value) + "'";
+      [
+        ["categories", categoryIds, "category"],
+        ["concerns", concernIds, "vibe"]
+      ].forEach(function (rule) {
+        if (!rule[1] || !Array.isArray(opt[rule[0]])) return;
+        const kept = opt[rule[0]].filter(function (id) {
+          return rule[1].has(id);
+        });
+        if (kept.length === opt[rule[0]].length) return;
+        notes.push(answer + " skips a removed " + rule[2]);
+        opt[rule[0]] = kept;
+      });
+      if (concernIds && opt.shopConcern && !concernIds.has(opt.shopConcern)) {
+        notes.push(answer + " opens the whole shop: its vibe was removed");
+        opt.shopConcern = "";
+      }
+      [
+        ["recommendedProductIds", Object.assign({}, live, sets)],
+        ["recommendedBundleIds", sets]
+      ].forEach(function (pair) {
+        if (!opt || !Array.isArray(opt[pair[0]])) return;
+        const kept = opt[pair[0]].filter(function (id) {
+          return pair[1][id];
+        });
+        if (kept.length === opt[pair[0]].length) return;
+        notes.push("quiz answer '" + (opt.label || opt.value) + "' skips a removed product or set");
+        opt[pair[0]] = kept;
+      });
+    });
+  });
+  /* The review stays, word for word, as one about the shop. */
+  (source.reviews || []).forEach(function (r) {
+    if (!r || !r.productId || live[r.productId]) return;
+    notes.push("the review '" + r.id + "' is shown without its product");
+    delete r.productId;
+  });
+  (source.posts || []).forEach(function (post) {
+    if (!post.featuredProductId || live[post.featuredProductId]) return;
+    notes.push("journal post '" + (post.title || post.id) + "' features no product now");
+    post.featuredProductId = "";
+  });
+  return { bundles: bundles, notes: notes };
+}
+
+function warnRemovedProducts(notes) {
+  notes.forEach(function (note) {
+    console.warn("[build] WARNING removed product: " + note + ".");
+  });
+}
+
+/* The free-shipping amount, read the way the Worker reads it
+   (resolveFreeShippingThresholdCents): blank means $40, 0 means switched off. */
+function freeShippingDollars(shop) {
+  const raw = shop ? shop.freeShippingThreshold : undefined;
+  const n = raw === null || raw === undefined || raw === "" ? NaN : Number(raw);
+  return Number.isFinite(n) ? Math.max(n, 0) : 40;
+}
+
+/* "orders of $40 or more", "shipping at $40+", and the same in Spanish. */
+const FREE_SHIPPING_FIGURE =
+  /((?:orders of|shipping at|[oó]rdenes de|pedidos de|a partir de) )\$\d+(?:\.\d{1,2})?(?= or more| o más|\+)/gi;
+
+/** `text` with its free-shipping figure set to `dollars`. */
+function withFreeShippingFigure(text, dollars) {
+  return String(text || "").replace(FREE_SHIPPING_FIGURE, function (m, lead) {
+    return lead + formatMoney(dollars);
+  });
+}
+
+/**
+ * The owner sets one number. The cart's shipping tier and the FAQ repeat it, and
+ * a copy left behind advertises free shipping the checkout then charges for. So
+ * both follow the number; when it is 0, the tier and the free-shipping question
+ * come off the site.
+ */
+function applyFreeShippingToCatalog(catalog) {
+  const dollars = freeShippingDollars(catalog.shop);
+  const tiers = catalog.shop && catalog.shop.shippingMilestones;
+  const isShippingTier = function (t) {
+    return Boolean(t) && /shipping|postage/i.test(String(t.reward || ""));
+  };
+  if (Array.isArray(tiers)) {
+    catalog.shop.shippingMilestones = tiers
+      .filter(function (t) {
+        return dollars > 0 || !isShippingTier(t);
+      })
+      .map(function (t) {
+        return isShippingTier(t) ? Object.assign({}, t, { threshold: dollars }) : t;
+      });
+  }
+  catalog.faq = (catalog.faq || [])
+    .filter(function (f) {
+      return dollars > 0 || !/free shipping/i.test(String((f && f.question) || ""));
+    })
+    .map(function (f) {
+      return dollars > 0 && f
+        ? Object.assign({}, f, { answer: withFreeShippingFigure(f.answer, dollars) })
+        : f;
+    });
+  return catalog;
+}
+
+/** The announcement bar, likewise: 0 clears a free-shipping promise from it. */
+function applyFreeShippingToAnnouncement(announcement, dollars) {
+  if (!announcement || !announcement.text) return;
+  const promises = announcement.text.search(FREE_SHIPPING_FIGURE) !== -1;
+  if (!promises) return;
+  announcement.text = dollars > 0 ? withFreeShippingFigure(announcement.text, dollars) : "";
+}
+
+/** Etsy listing ids in scripts/etsy-snapshot.json, or null when it is unreadable. */
+function etsyListingIds() {
+  const snapPath = path.join(__dirname, "etsy-snapshot.json");
+  if (!fs.existsSync(snapPath)) return null;
+  try {
+    return new Set(
+      (JSON.parse(fs.readFileSync(snapPath, "utf8")).listings || [])
+        .filter((l) => l && l.listingId)
+        .map((l) => String(l.listingId))
+    );
+  } catch (e) {
+    console.warn("[build] Warning: could not read scripts/etsy-snapshot.json: " + e.message);
+    return null;
+  }
+}
+
+/**
+ * A product's aggregateRating goes to Google. It is legitimate when the product
+ * has a live Etsy listing in the snapshot, or at least one review on the site.
+ * Anything else is a figure nobody can check.
+ */
+function ratingIsBacked(product, reviews, listingIds) {
+  const listing = /\/listing\/(\d+)(?:\/|$)/.exec(String(product.etsyUrl || ""));
+  if (listing && (listingIds === null || listingIds.has(listing[1]))) return true;
+  return (reviews || []).some((r) => r && r.productId === product.id);
+}
+
+/**
+ * Takes unbacked ratings off. Deleting a product's last review used to stop the
+ * build, and with it the owner's publish; the page now goes without stars.
+ */
+function dropUnbackedRatings(products, reviews, listingIds) {
+  return products.filter(function (p) {
+    if (!p.rating || ratingIsBacked(p, reviews, listingIds)) return false;
+    delete p.rating;
+    console.warn(
+      "[build] WARNING " + p.id + ": its rating is left off; no Etsy listing or review backs it."
+    );
+    return true;
+  });
+}
+
 function loadCatalog() {
   const productFiles = listProductFiles();
   const catalogConfigPath = path.join(ROOT, "assets/data/catalog-config.json");
@@ -394,6 +633,11 @@ function loadCatalog() {
     p.allergens = compileProductAllergens(p, rel);
     return p;
   });
+  if (fs.existsSync(path.join(ROOT, "assets/data/site-reviews.json"))) {
+    const reviews = readJson("assets/data/site-reviews.json").reviews;
+    refreshOutgrownRatings(products, reviews);
+    dropUnbackedRatings(products, reviews, etsyListingIds());
+  }
   const order = Array.isArray(config.productOrder) ? config.productOrder : [];
   if (order.length) {
     products.sort(function (a, b) {
@@ -405,16 +649,19 @@ function loadCatalog() {
       return a.id.localeCompare(b.id);
     });
   }
+  const cleaned = dropRemovedProducts({ products: products, bundles: config.bundles });
+  warnRemovedProducts(cleaned.notes);
   const catalog = {
     products: products,
     volumePricing: config.volumePricing || [],
     sales: config.sales || [],
-    bundles: config.bundles || [],
+    bundles: cleaned.bundles,
     faq: config.faq || [],
     concerns: config.concerns || [],
     categories: config.categories || [],
     shop: config.shop || {}
   };
+  applyFreeShippingToCatalog(catalog);
   const compiledJson = JSON.stringify(catalog, null, 2) + "\n";
   const existing = fs.existsSync(path.join(ROOT, "assets/data/products.json"))
     ? fs.readFileSync(path.join(ROOT, "assets/data/products.json"), "utf8")
@@ -1265,7 +1512,85 @@ function isCmsOwnedKey(key, runtimeManifest) {
   return false;
 }
 
-function validateDictionaryCoverage(locales, runtimeManifest, basisDoc) {
+/* The same holds for a hand-written key whose English is text the owner types
+   in /admin: the homepage headline, the quiz, the category names. Rewording
+   any of them failed this gate, so the save never published (found by making
+   the edits, 2026-12-11: 127 keys). They cannot be recognised afterwards --
+   the old wording is gone by then -- so each good build records which keys
+   those are in CMS_KEYS_PATH, and the next one knows. A key leaves the list
+   only when it leaves the dictionary. */
+const CMS_KEYS_PATH = "assets/data/i18n-cms-keys.json";
+
+/* Sentences this build writes around a number the owner sets (the free
+   shipping amount): in no CMS file word for word, and hers all the same. */
+const CMS_NUMBER_KEYS = ["pdp.shippingNote"];
+
+/** Every string the CMS can edit, from the files admin/config.yml writes. */
+function cmsAuthoredStrings() {
+  const out = [];
+  const walk = function (value) {
+    if (typeof value === "string") out.push(value);
+    else if (value && typeof value === "object") Object.values(value).forEach(walk);
+  };
+  const files = ["content", "catalog-config", "events", "quiz", "site-reviews"].map(function (n) {
+    return "assets/data/" + n + ".json";
+  });
+  ["products", "journal"].forEach(function (dir) {
+    const abs = path.join(ROOT, "assets/data", dir);
+    if (!fs.existsSync(abs)) return;
+    fs.readdirSync(abs).forEach(function (f) {
+      if (f.endsWith(".json")) files.push("assets/data/" + dir + "/" + f);
+    });
+  });
+  files.forEach(function (rel) {
+    const abs = path.join(ROOT, rel);
+    if (fs.existsSync(abs)) walk(JSON.parse(fs.readFileSync(abs, "utf8")));
+  });
+  return out;
+}
+
+/** The recorded keys still in the dictionary, plus those CMS text matches now. */
+function cmsOwnedKeys(enPhrases, recorded, authored) {
+  const whole = new Set(authored);
+  const known = new Set(recorded.concat(CMS_NUMBER_KEYS));
+  return Object.keys(enPhrases)
+    .filter(function (key) {
+      if (isBotManagedKey(key)) return false;
+      if (known.has(key)) return true;
+      /* The page adds "Note: " to the ingredients note the CMS holds. */
+      const value = enPhrases[key].replace(/^Note: /, "");
+      if (whole.has(value)) return true;
+      /* Part of a longer answer; short words would match by accident. */
+      return (
+        value.length > 14 &&
+        authored.some(function (text) {
+          return text.indexOf(value) !== -1;
+        })
+      );
+    })
+    .sort();
+}
+
+/** Reads the record, brings it up to date on disk, and returns it as a Set. */
+function syncCmsOwnedKeys(enPhrases) {
+  const abs = path.join(ROOT, CMS_KEYS_PATH);
+  const doc = JSON.parse(fs.readFileSync(abs, "utf8"));
+  const keys = cmsOwnedKeys(enPhrases, doc.keys, cmsAuthoredStrings());
+  if (JSON.stringify(keys) !== JSON.stringify(doc.keys)) {
+    doc.keys = keys;
+    fs.writeFileSync(abs, JSON.stringify(doc, null, 2) + "\n", "utf8");
+  }
+  return new Set(keys);
+}
+
+function validateDictionaryCoverage(locales, runtimeManifest, basisDoc, cmsKeys, translatedFrom) {
+  const followsCms = function (key) {
+    return (
+      isCmsOwnedKey(key, runtimeManifest) ||
+      cmsManifestKeys.has(key) ||
+      Boolean(cmsKeys && cmsKeys.has(key))
+    );
+  };
   const problems = [];
   const warnings = [];
   const enPhrases = locales.en.phrases;
@@ -1338,7 +1663,8 @@ function validateDictionaryCoverage(locales, runtimeManifest, basisDoc) {
         entry.source +
         " -- missing " +
         JSON.stringify(missing);
-      if (isCmsEntry) {
+      const owned = isCmsEntry || (cmsKeys && entry.source.indexOf("assets/data/") === 0);
+      if (owned) {
         warnings.push(
           "CMS-sourced " +
             detail +
@@ -1358,6 +1684,11 @@ function validateDictionaryCoverage(locales, runtimeManifest, basisDoc) {
   }
   const scripts = collectShippedScripts();
   const pages = htmlPages.concat(scripts);
+  /* Copy a page shows only in some state of the catalogue ("Notify me when it
+     launches", with nothing left to launch) is on no page today and still in
+     the template that writes it. */
+  const template = fs.readFileSync(path.join(ROOT, "scripts/build-site-data.js"), "utf8");
+  const templateText = decodeHtmlEntities(template);
   const unreachable = [];
   const unreachableCmsKeys = [];
   keys.forEach(function (key) {
@@ -1366,8 +1697,8 @@ function validateDictionaryCoverage(locales, runtimeManifest, basisDoc) {
     const found = pages.some(function (page) {
       return page.text.indexOf(value) !== -1;
     });
-    if (found) return;
-    if (isCmsOwnedKey(key) || cmsManifestKeys.has(key)) {
+    if (found || template.indexOf(value) !== -1 || templateText.indexOf(value) !== -1) return;
+    if (followsCms(key)) {
       unreachableCmsKeys.push(key + " = " + JSON.stringify(value));
     } else {
       unreachable.push(key + " = " + JSON.stringify(value));
@@ -1385,8 +1716,8 @@ function validateDictionaryCoverage(locales, runtimeManifest, basisDoc) {
     warnings.push(
       unreachableCmsKeys.length +
         " CMS-owned key(s) appear nowhere in the built site -- the CMS copy they came " +
-        "from was edited or removed. `npm run i18n:new -- --write` prunes them and " +
-        "mints the new copy for translation:\n    " +
+        "from was edited or removed. `npm run i18n:new -- --write` prunes the auto.* " +
+        "ones and mints the new copy; re-word the others in locales/en.json and es.json:\n    " +
         unreachableCmsKeys.join("\n    ")
     );
   }
@@ -1473,12 +1804,12 @@ function validateDictionaryCoverage(locales, runtimeManifest, basisDoc) {
   const staleCmsKeys = [];
   keys.forEach(function (key) {
     const recorded = basis[key];
-    const actual = digestEnglish(enPhrases[key]);
+    const actual = digestEnglish((translatedFrom || enPhrases)[key]);
     let detail = null;
     if (recorded === undefined) detail = key + " (no recorded basis)";
     else if (recorded !== actual) detail = key + " -> " + JSON.stringify(enPhrases[key]);
     if (!detail) return;
-    if (isCmsOwnedKey(key) || cmsManifestKeys.has(key)) staleCmsKeys.push(detail);
+    if (followsCms(key)) staleCmsKeys.push(detail);
     else stale.push(detail);
   });
   if (stale.length) {
@@ -2785,6 +3116,19 @@ function buildSiteData() {
   const CATALOG = loadCatalog();
   normalizeOptionStock(CATALOG.products);
   const PRODUCTS = CATALOG.products;
+  /* The one product the shop's code names: gift card balances, checkout and
+     the market register all rest on it, so it can be switched off, not deleted. */
+  if (
+    !PRODUCTS.some(function (p) {
+      return p.id === "yallternative-gift-card";
+    })
+  ) {
+    throw new Error(
+      "[build] The gift card was deleted. Gift cards already sold depend on it, so it has " +
+        "to stay: restore assets/data/products/yallternative-gift-card.json and untick " +
+        "'In stock' to stop selling it."
+    );
+  }
   const BUNDLES = CATALOG.bundles || [];
   const FAQ = CATALOG.faq || [];
   // Markets/Pride dates: assets/data/events.json is now the canonical, CMS-edited
@@ -2819,12 +3163,35 @@ function buildSiteData() {
   CONTENT.shop = CONTENT.shop || {};
   CONTENT.shop.filterUi = resolveShopFilterUi(CONTENT.shop.filterUi);
   const JOURNAL = loadJournal(CONTENT);
+  warnRemovedProducts(
+    dropRemovedProducts({
+      products: PRODUCTS,
+      bundles: BUNDLES,
+      quiz: CONTENT.quiz,
+      categories: CATALOG.categories,
+      concerns: CATALOG.concerns,
+      reviews: SITE_REVIEWS,
+      posts: JOURNAL.posts
+    }).notes
+  );
   const BRAND_GLOSSARY = readJson("assets/data/brand-glossary.json");
   const LOCALES = {};
   SUPPORTED_LOCALES.forEach(function (lang) {
     LOCALES[lang] = readJson("assets/data/locales/" + lang + ".json");
   });
   validateLocalesAndGlossary(LOCALES, BRAND_GLOSSARY);
+  /* Translations are checked against the English they were written from, so
+     that copy is taken before the owner's number goes into both languages. */
+  const TRANSLATED_FROM = Object.assign({}, LOCALES.en.phrases);
+  const FREE_SHIPPING = freeShippingDollars(CATALOG.shop);
+  applyFreeShippingToAnnouncement(CONTENT.site && CONTENT.site.announcement, FREE_SHIPPING);
+  if (FREE_SHIPPING > 0) {
+    Object.values(LOCALES).forEach(function (doc) {
+      Object.keys(doc.phrases || {}).forEach(function (key) {
+        doc.phrases[key] = withFreeShippingFigure(doc.phrases[key], FREE_SHIPPING);
+      });
+    });
+  }
   const I18N_RUNTIME_STRINGS = readJson("assets/data/i18n-runtime-strings.json");
   const I18N_TRANSLATION_BASIS = readJson("assets/data/i18n-translation-basis.json");
 
@@ -3015,27 +3382,17 @@ function buildSiteData() {
   SITE_REVIEWS.forEach(function (r) {
     if (r && r.productId) REVIEWED_PRODUCT_IDS[r.productId] = true;
   });
-  let ETSY_LISTING_IDS = null;
-  try {
-    const snapPath = path.join(__dirname, "etsy-snapshot.json");
-    if (fs.existsSync(snapPath)) {
-      const snap = JSON.parse(fs.readFileSync(snapPath, "utf8"));
-      ETSY_LISTING_IDS = {};
-      (snap.listings || []).forEach(function (l) {
-        if (l && l.listingId) ETSY_LISTING_IDS[String(l.listingId)] = true;
-      });
-    }
-  } catch (e) {
-    console.warn("[build] Warning: could not read scripts/etsy-snapshot.json: " + e.message);
-    ETSY_LISTING_IDS = null;
-  }
+  const ETSY_LISTING_IDS = etsyListingIds();
+  const ETSY_LISTING_MAP = ETSY_LISTING_IDS
+    ? Object.fromEntries(Array.from(ETSY_LISTING_IDS, (id) => [id, true]))
+    : null;
   const unbackedRatings = [];
   PRODUCTS.forEach(function (p) {
     if (!p.rating) return;
     const rIssues = cmsRules
       .validateProductRating(p, {
         reviewedProductIds: REVIEWED_PRODUCT_IDS,
-        etsyListingIds: ETSY_LISTING_IDS
+        etsyListingIds: ETSY_LISTING_MAP
       })
       .filter(function (issue) {
         return issue.ruleId === "product-rating-unbacked" && issue.severity === "error";
@@ -4086,18 +4443,20 @@ function buildSiteData() {
   };
 
   /* ==== BEGIN search-enrichment merge ====
-     Two passes of the SAME function, owner first so her terms lead every key
-     and the bot only ever appends. The second pass is what makes the banned-word
-     guard apply to the bot exactly as it applies to the CMS; the try/catch only
-     renames the file in the message, and rethrows. */
+     Owner synonyms stay in `index.synonyms` (bidirectional curated ranking).
+     Bot querySynonyms go through the SAME buildSearchSynonyms() and
+     assertQuerySideClean() checks so banned/medical words still throw and
+     veto, then ship separately in `index.autoSynonyms` so the client uses
+     them for reverse recall only and never lets bot phrases pollute forward
+     expansion of curated queries like "sleep" or "goth". */
   const ownerSynonyms = buildSearchSynonyms(
     searchSynonymDefaults,
     (CONTENT.search || {}).extraSynonyms
   );
-  let searchSynonyms;
+  const autoSynonyms = {};
   try {
-    searchSynonyms = buildSearchSynonyms(
-      ownerSynonyms,
+    const botSynonyms = buildSearchSynonyms(
+      {},
       enrichedQuerySynonyms(
         SEARCH_ENRICHMENT,
         PRODUCTS.map(function (p) {
@@ -4105,6 +4464,13 @@ function buildSiteData() {
         })
       )
     );
+    Object.keys(botSynonyms).forEach(function (key) {
+      const owned = new Set(ownerSynonyms[key] || []);
+      const extras = botSynonyms[key].filter(function (term) {
+        return !owned.has(term);
+      });
+      if (extras.length) autoSynonyms[key] = extras;
+    });
   } catch (e) {
     throw new Error(
       SEARCH_ENRICHMENT_PATH +
@@ -4115,6 +4481,7 @@ function buildSiteData() {
       { cause: e }
     );
   }
+  const searchSynonyms = ownerSynonyms;
   /* ==== END search-enrichment merge ==== */
 
   /* ==== BEGIN medical-query router (surface 4) ====
@@ -4186,6 +4553,9 @@ function buildSiteData() {
   Object.keys(searchSynonyms).forEach(function (key) {
     searchRules.assertQuerySideClean(key, searchSynonyms[key]);
   });
+  Object.keys(autoSynonyms).forEach(function (key) {
+    searchRules.assertQuerySideClean(key, autoSynonyms[key]);
+  });
   /* ==== END medical-query router ==== */
 
   const searchIndex = {
@@ -4195,6 +4565,7 @@ function buildSiteData() {
     events: searchEvents,
     faq: searchFaq,
     synonyms: searchSynonyms,
+    autoSynonyms: autoSynonyms,
     medicalQueryTerms: medicalQueryTerms
   };
 
@@ -4279,11 +4650,9 @@ function buildSiteData() {
             itemCondition: "https://schema.org/NewCondition",
             merchantReturnLink: DOMAIN + "/policies.html"
           };
-    const freeShipFloor =
-      CATALOG.shop && Number(CATALOG.shop.freeShippingThreshold) > 0
-        ? Number(CATALOG.shop.freeShippingThreshold)
-        : 40;
-    const qualifiesFreeShip = p.id === "yallternative-gift-card" || range.low >= freeShipFloor;
+    const freeShipFloor = freeShippingDollars(CATALOG.shop);
+    const qualifiesFreeShip =
+      p.id === "yallternative-gift-card" || (freeShipFloor > 0 && range.low >= freeShipFloor);
     const itemShippingDetails = [
       {
         "@type": "OfferShippingDetails",
@@ -4629,12 +4998,15 @@ function buildSiteData() {
 
   const faqVisibleHtml = FAQ.map(function (item, i) {
     const renderedAnswer = renderFaqAnswerHtml(item.answer);
+    const category = (item.category && String(item.category).trim()) || "General";
     /* id="faq-N" is the anchor the search index links to (faq.html#faq-N,
        see the searchFaq entries above); without it every FAQ search result
        landed at the top of the page. */
     const block =
       '        <div class="reveal" id="faq-' +
       i +
+      '" data-faq-category="' +
+      escapeHtml(category) +
       '">\n' +
       "          <h2>" +
       escapeHtml(item.question) +
@@ -4653,6 +5025,64 @@ function buildSiteData() {
   }
   faqHtml = faqHtml.replace(faqMarkerRe, function (m, start, end) {
     return start + "\n" + faqVisibleHtml + "\n        " + end;
+  });
+
+  /* Progressive-enhancement filter toolbar above FAQ:START. Ships hidden so
+     visitors without JavaScript see all 24 Q&A blocks and the collapsed
+     nav.page-index without dead controls; main.js unhides it on init. */
+  const faqFiltersRe = /(<!-- FAQ_FILTERS:START -->)[\s\S]*?(<!-- FAQ_FILTERS:END -->)/;
+  if (!faqFiltersRe.test(faqHtml)) {
+    throw new Error(
+      "Could not find the FAQ_FILTERS:START/FAQ_FILTERS:END markers in faq.html -- aborting so the filter toolbar is not silently dropped."
+    );
+  }
+  const faqCategories = [];
+  FAQ.forEach(function (item) {
+    const cat = item.category && String(item.category).trim();
+    if (cat && faqCategories.indexOf(cat) === -1) {
+      faqCategories.push(cat);
+    }
+  });
+  const faqFilterPillsHtml = [
+    '          <button type="button" class="filter-pill active" data-faq-filter="all" aria-pressed="true">All</button>'
+  ]
+    .concat(
+      faqCategories.map(function (cat) {
+        const escCat = escapeHtml(cat);
+        return (
+          '          <button type="button" class="filter-pill" data-faq-filter="' +
+          escCat +
+          '" aria-pressed="false">' +
+          escCat +
+          "</button>"
+        );
+      })
+    )
+    .join("\n");
+  const faqCountLabel =
+    "Showing " + FAQ.length + " of " + FAQ.length + (FAQ.length === 1 ? " question" : " questions");
+  const faqFiltersHtml =
+    '      <div class="faq-filters" id="faqFilters" hidden>\n' +
+    '        <div class="faq-filter-search">\n' +
+    '          <label class="sr-only" for="faqSearchInput">Search frequently asked questions</label>\n' +
+    '          <input type="search" id="faqSearchInput" name="faq-search" class="faq-search-input" placeholder="Search questions (e.g. shipping, returns, almond, gift card)..." autocomplete="off">\n' +
+    "        </div>\n" +
+    '        <div class="filter-row faq-filter-pills" role="group" aria-label="Filter questions by topic">\n' +
+    faqFilterPillsHtml +
+    "\n        </div>\n" +
+    '        <p class="faq-filter-count" id="faqFilterCount" aria-live="polite" aria-atomic="true">' +
+    faqCountLabel +
+    "</p>\n" +
+    '        <div class="faq-empty" id="faqEmptyState" hidden>\n' +
+    "          <p>No questions match your filter.</p>\n" +
+    '          <div class="faq-empty-actions">\n' +
+    '            <button type="button" class="btn btn-outline" id="faqResetBtn">Show all questions</button>\n' +
+    '            <a class="btn btn-primary" href="contact.html">Contact Us</a>\n' +
+    "          </div>\n" +
+    "        </div>\n" +
+    "      </div>";
+  faqHtml = faqHtml.replace(faqFiltersRe, function (m, start, end) {
+    return start + "\n" + faqFiltersHtml + "\n      " + end;
   });
 
   /* The question index under the hero: the same questions, in the same
@@ -6151,9 +6581,7 @@ function buildSiteData() {
        0 or less means free shipping is switched off, which /admin offers in
        so many words ("Set to 0 to turn free shipping off"). This used to
        throw on 0, so that documented choice failed the build. */
-    const raw = CATALOG.shop ? CATALOG.shop.freeShippingThreshold : undefined;
-    const asNumber = raw === null || raw === undefined || raw === "" ? NaN : Number(raw);
-    const threshold = Number.isFinite(asNumber) ? Math.max(asNumber, 0) : 40;
+    const threshold = freeShippingDollars(CATALOG.shop);
     const dollars = "$" + (Number.isInteger(threshold) ? String(threshold) : threshold.toFixed(2));
     const sentences = {
       "shop.shippingGlance":
@@ -6168,7 +6596,8 @@ function buildSiteData() {
             dollars +
             " or more (before tax) ship free within the United States. Under " +
             dollars +
-            ", a flat $10 shipping charge is added at checkout."
+            ", a flat $10 shipping charge is added at checkout. The free-shipping line in the " +
+            "cart tracks your subtotal so there are no surprises on the final screen."
           : "A flat $10 shipping charge is added at checkout to every order shipped within the United States."
     };
     const before = readText("policies.html", "policies.html page");
@@ -6950,9 +7379,8 @@ function buildSiteData() {
       location: "Landrum, SC, US",
       currency: "USD",
       shipping_countries: ["US"],
-      free_shipping_threshold_usd: Number(
-        (CATALOG.shop && CATALOG.shop.freeShippingThreshold) || 40
-      ),
+      /* Left out of the file when free shipping is off. */
+      free_shipping_threshold_usd: freeShippingDollars(CATALOG.shop) || undefined,
       url: DOMAIN + "/",
       shop_url: DOMAIN + "/shop.html",
       policies_url: DOMAIN + "/policies.html",
@@ -7717,6 +8145,16 @@ function buildSiteData() {
       }
       writeFile("products/" + product.id + ".md", mdLines.join("\n") + "\n");
     });
+    /* A removed product's page goes with it. Left behind it stayed live, with
+       an Add to Cart button for something checkout refuses; its old address
+       now lands on the shop (netlify.toml, "/products/*"). */
+    const productsDir = path.join(ROOT, "products");
+    journalPagesToPrune(fs.readdirSync(productsDir), PRODUCTS, true).forEach(function (f) {
+      fs.unlinkSync(path.join(productsDir, f));
+      const mdTwin = path.join(productsDir, f.replace(/\.html$/, ".md"));
+      if (fs.existsSync(mdTwin)) fs.unlinkSync(mdTwin);
+      console.log("[build] Removed the page of a removed product: products/" + f);
+    });
   })();
 
   /* ---------- journal/<slug>.html: one static page per published post ----
@@ -7896,7 +8334,13 @@ function buildSiteData() {
   /* Runs LAST, against the HTML this build just wrote -- a dictionary entry is
      only "reachable" with respect to the pages that actually shipped, so
      checking it against the previous build's output would prove nothing. */
-  validateDictionaryCoverage(LOCALES, I18N_RUNTIME_STRINGS, I18N_TRANSLATION_BASIS);
+  validateDictionaryCoverage(
+    LOCALES,
+    I18N_RUNTIME_STRINGS,
+    I18N_TRANSLATION_BASIS,
+    syncCmsOwnedKeys(TRANSLATED_FROM),
+    TRANSLATED_FROM
+  );
 
   console.log(
     "\nDone. Regenerated derived files + page copy from the JSON sources in assets/data/."
@@ -9348,7 +9792,8 @@ function renderPdpPurchaseHtml(p, categoryLabel) {
       "            </div>\n" +
       '            <div class="field">\n' +
       '              <label for="giftSenderName">Your Name <span class="required-star" aria-hidden="true">*</span></label>\n' +
-      '              <input type="text" id="giftSenderName" name="sender_name" aria-label="Your Name" placeholder="Your Name" required autocomplete="name">\n' +
+      '              <input type="text" id="giftSenderName" name="sender_name" aria-label="Your Name" placeholder="Your Name" required autocomplete="name" aria-describedby="giftSenderNameError">\n' +
+      '              <p class="field-error pdp-gift-field-error" id="giftSenderNameError" role="alert" hidden></p>\n' +
       "            </div>\n" +
       "          </div>\n" +
       '          <div class="field">\n' +
@@ -9483,7 +9928,7 @@ function renderPdpVolumeDealHtml(p, volumePricing) {
 }
 
 function renderPdpTrustHtml(p, shop) {
-  const threshold = shop && shop.freeShippingThreshold ? shop.freeShippingThreshold : 40;
+  const threshold = freeShippingDollars(shop);
   const isDigital = p.id === "yallternative-gift-card";
   /* A coming-soon product has no checkout, no dispatch clock and no return
      window running -- but the physical strip below was rendering anyway, so
@@ -9522,9 +9967,10 @@ function renderPdpTrustHtml(p, shop) {
       : [
           [
             "truck",
-            "Free tracked shipping at " +
-              formatMoney(threshold) +
-              "+ · ships from Landrum, SC in 1&ndash;3 business days"
+            (threshold > 0
+              ? "Free tracked shipping at " + formatMoney(threshold) + "+"
+              : "Flat $10 tracked shipping") +
+              " · ships from Landrum, SC in 1&ndash;3 business days"
           ],
           [
             "refresh",
@@ -9653,6 +10099,7 @@ function renderPdpReviewsHtml(p, reviews, options) {
         '            <blockquote class="review-text">' +
         escapeHtml(r.text) +
         "</blockquote>\n" +
+        renderReviewPhotosHtmlStatic(r, p, "            ") +
         '            <footer class="review-meta"><cite>' +
         escapeHtml(r.name || "Customer") +
         "</cite>" +
@@ -9718,7 +10165,7 @@ function renderPdpReviewsHtml(p, reviews, options) {
     "</h3>\n" +
     '        <p class="review-form-confirm" id="reviewFormConfirm" role="status" aria-live="polite"><span class="glyph" aria-hidden="true"><svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" class="icon-check"><polyline points="20 6 9 17 4 12"/></svg></span><span>Thanks, y\'all! Your review\'s been sent in. Savanna reads every one before it\'s posted, so it might take a few days to show up.</span></p>\n' +
     '        <p class="contact-form-error" id="reviewFormError" role="alert">Couldn\'t send your review right now — please double-check all required fields and try again, or email <a href="mailto:hello@yallternativeliving.com">hello@yallternativeliving.com</a>.</p>\n' +
-    '        <form class="review-form" id="reviewForm" action="/api/review" method="post">\n' +
+    '        <form class="review-form" id="reviewForm" action="/api/review" method="post" enctype="multipart/form-data">\n' +
     '          <input type="hidden" name="productId" id="reviewProductId" value="' +
     escapeHtml(p.id) +
     '">\n' +
@@ -9735,6 +10182,7 @@ function renderPdpReviewsHtml(p, reviews, options) {
       ? "How was sending or redeeming your gift card?"
       : "How did it feel, smell, or hold up?") +
     '"></textarea></div>\n' +
+    '          <div class="field field-wide"><label for="review_photos">Photos <small class="muted">(optional, up to 3)</small></label><input type="file" id="review_photos" name="photos" accept="image/jpeg,image/png,image/webp" multiple aria-describedby="review_photos_hint"><p id="review_photos_hint" class="review-form-note">Optional: JPEG, PNG, or WebP. Up to 3 photos, max 4 MB each (10 MB total). Reviewed before publishing.</p><p id="review_photos_error" class="review-photo-error" role="alert" hidden></p></div>\n' +
     '          <button class="btn btn-primary" type="submit">Submit review</button>\n' +
     '          <div class="form-hp" aria-hidden="true" inert>\n' +
     '            <label for="review_website">Leave this field blank</label>\n' +
@@ -9912,7 +10360,7 @@ function renderPdpSafetyHtml(p, safetyOverrides) {
   // Always visible (not an accordion): safety copy should never be a click away.
   return (
     '      <section class="pdp-safety" aria-labelledby="pdpSafetyHeading">\n' +
-    '        <h3 id="pdpSafetyHeading" class="pdp-safety-title">Safety &amp; sensitivities</h3>\n' +
+    '        <h2 id="pdpSafetyHeading" class="pdp-safety-title">Safety &amp; sensitivities</h2>\n' +
     '        <ul class="pdp-safety-list">\n' +
     notes
       .map(function (n) {
@@ -11911,6 +12359,78 @@ function renderReviewsDistributionHtml(reviews) {
   );
 }
 
+function normalizeReviewPhotosStatic(photos, reviewerName, productName) {
+  if (!Array.isArray(photos) || !photos.length) return [];
+  const raw = [];
+  for (let i = 0; i < photos.length && raw.length < 3; i++) {
+    const item = photos[i];
+    const rawSrc =
+      typeof item === "string"
+        ? item.trim()
+        : item && typeof item === "object"
+          ? String(item.photo || item.src || item.image || "").trim()
+          : "";
+    if (!rawSrc) continue;
+    let src = rawSrc;
+    if (/^assets\//i.test(src)) src = "/" + src;
+    if (!(/^\/(?!\/)/.test(src) || /^https?:\/\//i.test(src))) continue;
+    const customAlt =
+      item && typeof item === "object" && typeof item.alt === "string" ? item.alt.trim() : "";
+    raw.push({ src, customAlt });
+  }
+  const total = raw.length;
+  const who = String(reviewerName || "a customer").trim();
+  const prod = String(productName || "").trim();
+  return raw.map(function (entry, idx) {
+    const fallbackAlt =
+      "Customer photo by " +
+      who +
+      (prod ? " of " + prod : "") +
+      (total > 1 ? " (" + (idx + 1) + " of " + total + ")" : "");
+    return {
+      src: entry.src,
+      alt: entry.customAlt || fallbackAlt
+    };
+  });
+}
+
+function renderReviewPhotosHtmlStatic(r, product, indent) {
+  const photos = normalizeReviewPhotosStatic(r && r.photos, r && r.name, product && product.name);
+  if (!photos.length) return "";
+  const prefix = indent || "";
+  const suffix = indent ? "\n" : "";
+  const total = photos.length;
+  const buttons = photos
+    .map(function (photo, idx) {
+      const label =
+        "View customer photo" +
+        (total > 1 ? " " + (idx + 1) + " of " + total : "") +
+        ": " +
+        photo.alt;
+      return (
+        '<button type="button" class="review-photo-btn" data-photo-src="' +
+        escapeHtml(photo.src) +
+        '" data-photo-index="' +
+        idx +
+        '" aria-label="' +
+        escapeHtml(label) +
+        '"><img src="' +
+        escapeHtml(photo.src) +
+        '" alt="' +
+        escapeHtml(photo.alt) +
+        '" width="72" height="72" loading="lazy" decoding="async"></button>'
+      );
+    })
+    .join("");
+  return (
+    prefix +
+    '<div class="review-photos" role="group" aria-label="Customer photos">' +
+    buttons +
+    "</div>" +
+    suffix
+  );
+}
+
 /**
  * Static review card for reviews.html (#reviewsGrid), matching
  * renderReviewCardHtml() in assets/js/main.js.
@@ -11946,6 +12466,8 @@ function renderReviewCardHtmlStatic(r, product) {
     (productLabel ? " · " + productLabel : "") +
     (dateLabel ? " · " + escapeHtml(dateLabel) : "");
 
+  const photosHtml = renderReviewPhotosHtmlStatic(r, product);
+
   const ownerReplyHtml = r.ownerReply
     ? '<div class="review-owner-reply"><p class="review-owner-reply-label">Reply from Savanna</p><p>' +
       escapeHtml(r.ownerReply) +
@@ -11968,6 +12490,7 @@ function renderReviewCardHtmlStatic(r, product) {
     "<p>&ldquo;" +
     escapeHtml(r.text || "") +
     "&rdquo;</p>" +
+    photosHtml +
     "<footer>" +
     byline +
     "</footer>" +
@@ -12231,10 +12754,7 @@ function generateMerchantFeed(products, categoryLabelMap, domainUrl, shopConfig)
   const DOMAIN_URL = (domainUrl || "https://yallternativeliving.com").replace(/\/+$/, "");
   const catMap = categoryLabelMap || {};
   const list = Array.isArray(products) ? products : [];
-  const freeShipFloor =
-    shopConfig && Number(shopConfig.freeShippingThreshold) > 0
-      ? Number(shopConfig.freeShippingThreshold)
-      : 40;
+  const freeShipFloor = freeShippingDollars(shopConfig);
 
   const GOOGLE_CATEGORY_BY_SLUG = {
     apparel: "Apparel & Accessories > Clothing > Shirts & Tops",
@@ -12368,7 +12888,8 @@ function generateMerchantFeed(products, categoryLabelMap, domainUrl, shopConfig)
 
       return entries.map(function (entry) {
         const priceStr = entry.price.toFixed(2) + " USD";
-        const shippingRateStr = entry.price >= freeShipFloor ? "0.00 USD" : "10.00 USD";
+        const shippingRateStr =
+          freeShipFloor > 0 && entry.price >= freeShipFloor ? "0.00 USD" : "10.00 USD";
         const groupTag = entry.itemGroupId
           ? "      <g:item_group_id>" + xmlText(entry.itemGroupId) + "</g:item_group_id>\n"
           : "";
@@ -12449,6 +12970,13 @@ function generateMerchantFeed(products, categoryLabelMap, domainUrl, shopConfig)
 
 if (typeof module !== "undefined" && module.exports) {
   module.exports = {
+    refreshOutgrownRatings,
+    dropRemovedProducts,
+    dropUnbackedRatings,
+    freeShippingDollars,
+    withFreeShippingFigure,
+    applyFreeShippingToCatalog,
+    applyFreeShippingToAnnouncement,
     isOptionCounted,
     normalizeOptionStock,
     selectedStock,
@@ -12546,6 +13074,7 @@ if (typeof module !== "undefined" && module.exports) {
     SUPPORTED_LOCALES: SUPPORTED_LOCALES,
     validateLocalesAndGlossary: validateLocalesAndGlossary,
     validateDictionaryCoverage: validateDictionaryCoverage,
+    cmsOwnedKeys: cmsOwnedKeys,
     isBotManagedKey: isBotManagedKey,
     CMS_DATA_FILES: CMS_DATA_FILES,
     CMS_OWNED_KEYS: CMS_OWNED_KEYS,
