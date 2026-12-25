@@ -25,6 +25,7 @@
   --ink-2: #1e1815; /* raised panel */
   --ink-3: #262019; /* card / border fill */
   --hide: #4a3a2e; /* border / rule (raised contrast) */
+  --control-border: #857364; /* interactive control border (>= 3:1 AA) */
   --paper: #f3ead9; /* warm off-white text */
   --paper-dim: #cfc0a8; /* muted body text on dark */
   --whiskey: #d69b5c; /* amber accent */
@@ -68,6 +69,7 @@
   --ink-2: #f1e9d8; /* raised panel */
   --ink-3: #ece2cd; /* card fill */
   --hide: #c4a880; /* border / rule (raised contrast) */
+  --control-border: #877052; /* interactive control border (>= 3:1 AA) */
   --paper: #221a14; /* near-black warm text */
   --paper-dim: #5b4d3d; /* muted body text on light */
   /* #a8631f (the original "darkened for AA contrast" amber) still fell
@@ -116,6 +118,7 @@
     --ink-2: #f1e9d8;
     --ink-3: #ece2cd;
     --hide: #c4a880;
+    --control-border: #877052;
     --paper: #221a14;
     --paper-dim: #5b4d3d;
     --whiskey: #7f4a13;
@@ -1072,7 +1075,7 @@ section {
 .nav-mobile-lang-select {
   background: var(--ink-3);
   color: var(--paper);
-  border: 1px solid var(--hide);
+  border: 1px solid var(--control-border);
   border-radius: var(--radius, 6px);
   padding: 6px 12px;
   /* 16px, not 0.9rem: iOS Safari zooms the page into any form control
@@ -1116,7 +1119,7 @@ section {
 .nav-toggle {
   display: none;
   background: none;
-  border: 1px solid var(--hide);
+  border: 1px solid var(--control-border);
   color: var(--paper);
   position: relative;
   width: 40px;
@@ -1146,7 +1149,7 @@ section {
   width: 50px;
   height: 28px;
   border-radius: 28px;
-  border: 1px solid var(--hide);
+  border: 1px solid var(--control-border);
   background: var(--ink-3);
   cursor: pointer;
   flex-shrink: 0;
@@ -1346,7 +1349,7 @@ section {
 
   & .btn-outline {
     background-color: transparent;
-    border-color: var(--hide);
+    border-color: var(--control-border);
   }
 }
 
@@ -2030,7 +2033,7 @@ section {
   min-height: 44px;
   padding: 10px 12px;
   border-radius: var(--radius);
-  border: 1px solid var(--hide);
+  border: 1px solid var(--control-border);
   background: var(--ink-2);
   color: var(--paper);
   font-family: inherit;
@@ -2369,7 +2372,7 @@ section {
     url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6'%3E%3Cpath d='M0 0l5 6 5-6z' fill='%2393571b'/%3E%3C/svg%3E")
     no-repeat right 12px center;
   background-size: 10px 6px;
-  border: 1px solid var(--hide);
+  border: 1px solid var(--control-border);
   color: var(--paper);
   min-height: 44px;
   padding: 8px 30px 8px 12px;
@@ -2570,7 +2573,7 @@ section {
   width: 100%;
   padding: 10px 14px 10px 42px !important;
   background: var(--ink-2);
-  border: 1px solid var(--hide);
+  border: 1px solid var(--control-border);
   border-radius: var(--radius-md, 8px);
   color: var(--paper);
   /* 1rem/16px: `.search-input-wrap input[type="text"]` (this element wrapped
@@ -3088,7 +3091,7 @@ section {
   & select {
     width: 100%;
     background: var(--ink);
-    border: 1px solid var(--hide);
+    border: 1px solid var(--control-border);
     color: var(--paper);
     padding: 13px 14px;
     border-radius: var(--radius);
@@ -3133,7 +3136,7 @@ section {
     min-height: 48px;
     padding: 12px 14px;
     background: var(--ink);
-    border: 1px solid var(--hide);
+    border: 1px solid var(--control-border);
     border-radius: var(--radius);
     color: var(--paper);
     font-family: var(--font-body);
@@ -3285,7 +3288,7 @@ section {
   gap: 0.85rem;
   padding: 0.85rem 1rem;
   background: var(--ink-3);
-  border: 1px solid var(--hide);
+  border: 1px solid var(--control-border);
   border-radius: var(--radius-md);
   cursor: pointer;
   transition:
@@ -3706,7 +3709,7 @@ section {
 
 .filter-pill {
   position: relative;
-  border: 1px solid var(--hide);
+  border: 1px solid var(--control-border);
   background: transparent;
   color: var(--paper-dim);
   padding: 6px 14px;
@@ -3847,7 +3850,7 @@ section {
 .wish-toggle {
   position: relative;
   background: none;
-  border: 1px solid var(--hide);
+  border: 1px solid var(--control-border);
   color: var(--paper);
   width: 42px;
   height: 42px;
@@ -3903,7 +3906,7 @@ section {
 .cart-toggle {
   position: relative;
   background: none;
-  border: 1px solid var(--hide);
+  border: 1px solid var(--control-border);
   color: var(--paper);
   width: 42px;
   height: 42px;
@@ -4090,7 +4093,12 @@ section {
   font-size: 0.78rem;
   text-decoration: underline;
   cursor: pointer;
-  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 8px 10px;
   &:hover {
     color: var(--rose-text);
   }
@@ -4311,7 +4319,7 @@ section {
     transform: translateY(-60%);
     background: var(--ink-2);
     color: var(--paper);
-    border: 1px solid var(--hide);
+    border: 1px solid var(--control-border);
     width: 36px;
     height: 36px;
     border-radius: 50%;
@@ -5142,7 +5150,7 @@ hr.rule {
 .lang-toggle {
   position: relative;
   background: none;
-  border: 1px solid var(--hide);
+  border: 1px solid var(--control-border);
   color: var(--paper);
   height: 42px;
   border-radius: 21px;
@@ -5699,7 +5707,7 @@ dialog.gift-modal::backdrop {
 }
 .preset-btn {
   background: var(--ink-3);
-  border: 1px solid var(--hide);
+  border: 1px solid var(--control-border);
   color: var(--paper);
   border-radius: var(--radius, 8px);
   /* 4px horizontal was tight enough that "Custom" (54.8px unwrapped) missed
@@ -5784,7 +5792,7 @@ dialog.gift-modal::backdrop {
 .custom-amount-input-wrap input {
   padding: 10px 14px 10px 26px;
   background: var(--ink-2);
-  border: 1px solid var(--hide);
+  border: 1px solid var(--control-border);
   color: var(--paper);
   border-radius: var(--radius, 8px);
   font-size: 1rem;
@@ -5824,7 +5832,7 @@ dialog.gift-modal::backdrop {
   width: 100%;
   padding: 10px 14px;
   background: var(--ink-2);
-  border: 1px solid var(--hide);
+  border: 1px solid var(--control-border);
   border-radius: var(--radius, 8px);
   color: var(--paper);
   font-size: 0.9rem;
@@ -6072,7 +6080,7 @@ dialog.gift-modal::backdrop {
   height: 36px;
   padding: 0;
   border-radius: 9999px;
-  border: 1px solid var(--hide);
+  border: 1px solid var(--control-border);
   background: var(--ink-2);
   color: var(--whiskey);
   cursor: pointer;
@@ -6251,7 +6259,7 @@ dialog.gift-modal::backdrop {
   min-width: 0;
   padding: 6px 8px;
   border-radius: 9999px;
-  border: 1px solid var(--hide);
+  border: 1px solid var(--control-border);
   background: var(--ink-2);
   color: var(--paper);
   font-size: 0.74rem;
@@ -6576,7 +6584,7 @@ dialog.gift-modal::backdrop {
      options stop looking like discrete choices. Lift the card off the panel
      and give it a border with actual presence. */
   background: oklch(from var(--ink-3) calc(l + 0.02) c h) !important;
-  border-color: var(--hide) !important;
+  border-color: var(--control-border) !important;
 }
 
 .quiz-option-card:hover,
@@ -7293,7 +7301,7 @@ dialog.restock-alert-modal {
   padding: 6px 12px;
   border-radius: 6px;
   background: var(--ink-2);
-  border: 1px solid var(--hide);
+  border: 1px solid var(--control-border);
   color: var(--paper);
   font-size: 0.75rem;
   font-weight: 600;
@@ -7491,7 +7499,7 @@ dialog.restock-alert-modal {
   width: 100%;
   padding: 11px 14px;
   background: var(--ink-3);
-  border: 1px solid var(--hide);
+  border: 1px solid var(--control-border);
   border-radius: var(--radius, 8px);
   color: var(--paper);
   /* 1rem, not 0.92rem: under 16px iOS Safari zooms the page on focus, and
@@ -8141,7 +8149,7 @@ dialog.restock-alert-modal {
 .nav-search-btn {
   position: relative;
   background: none;
-  border: 1px solid var(--hide);
+  border: 1px solid var(--control-border);
   color: var(--paper);
   width: 42px;
   height: 42px;
@@ -8303,7 +8311,6 @@ dialog.global-search-modal::backdrop {
 
 .global-search-input::placeholder {
   color: var(--paper-dim);
-  opacity: 0.75;
 }
 
 .global-search-clear-btn {
@@ -8415,7 +8422,7 @@ dialog.global-search-modal::backdrop {
   font-size: 0.84rem;
   font-family: var(--font-sans, inherit);
   background: var(--ink-3);
-  border: 1px solid var(--hide);
+  border: 1px solid var(--control-border);
   color: var(--paper);
   cursor: pointer;
   transition:
@@ -8734,7 +8741,7 @@ dialog.global-search-modal::backdrop {
   justify-content: center;
   padding: 4px 10px;
   border-radius: var(--radius-pill, 999px);
-  border: 1px solid var(--hide);
+  border: 1px solid var(--control-border);
   background: var(--ink-3);
   color: var(--paper);
   font-family: var(--font-sans, inherit);
@@ -9267,7 +9274,7 @@ dialog.global-search-modal::backdrop {
   align-items: center;
   min-height: 44px;
   padding: 0 16px;
-  border: 1.5px solid var(--hide);
+  border: 1.5px solid var(--control-border);
   border-radius: 999px;
   background: var(--ink-2);
   color: var(--paper);
@@ -9342,7 +9349,7 @@ dialog.global-search-modal::backdrop {
 .pdp-qty {
   display: inline-flex;
   align-items: stretch;
-  border: 1.5px solid var(--hide);
+  border: 1.5px solid var(--control-border);
   border-radius: 999px;
   overflow: hidden;
   background: var(--ink-2);
@@ -9387,7 +9394,7 @@ dialog.global-search-modal::backdrop {
   right: auto;
   width: 48px;
   min-height: 48px;
-  border: 1.5px solid var(--hide);
+  border: 1.5px solid var(--control-border);
   border-radius: 999px;
   background: var(--ink-2);
   color: var(--paper);
@@ -10014,7 +10021,7 @@ html:has(.announcement-bar) {
   flex: 1 1 220px;
   padding: 10px 14px;
   background: var(--ink-2);
-  border: 1px solid var(--hide);
+  border: 1px solid var(--control-border);
   border-radius: var(--radius-md, 8px);
   color: var(--paper);
   font-size: 0.9rem;
@@ -10743,7 +10750,7 @@ section:has(> .container > #upcomingEvents[hidden]) .countdown-card {
   min-height: 28px;
   padding: 2px var(--space-3);
   border-radius: 999px;
-  border: 1px solid var(--hide);
+  border: 1px solid var(--control-border);
   background: var(--ink-3);
   color: var(--paper);
   font-family: var(--font-body);
@@ -10925,7 +10932,7 @@ dialog.yl-compare-modal::backdrop {
 .yl-compare-modal-close:hover {
   color: var(--paper);
   background: var(--ink-3);
-  border-color: var(--hide);
+  border-color: var(--control-border);
 }
 
 .yl-compare-modal-body,
