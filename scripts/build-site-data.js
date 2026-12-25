@@ -4442,18 +4442,20 @@ function buildSiteData() {
   };
 
   /* ==== BEGIN search-enrichment merge ====
-     Two passes of the SAME function, owner first so her terms lead every key
-     and the bot only ever appends. The second pass is what makes the banned-word
-     guard apply to the bot exactly as it applies to the CMS; the try/catch only
-     renames the file in the message, and rethrows. */
+     Owner synonyms stay in `index.synonyms` (bidirectional curated ranking).
+     Bot querySynonyms go through the SAME buildSearchSynonyms() and
+     assertQuerySideClean() checks so banned/medical words still throw and
+     veto, then ship separately in `index.autoSynonyms` so the client uses
+     them for reverse recall only and never lets bot phrases pollute forward
+     expansion of curated queries like "sleep" or "goth". */
   const ownerSynonyms = buildSearchSynonyms(
     searchSynonymDefaults,
     (CONTENT.search || {}).extraSynonyms
   );
-  let searchSynonyms;
+  const autoSynonyms = {};
   try {
-    searchSynonyms = buildSearchSynonyms(
-      ownerSynonyms,
+    const botSynonyms = buildSearchSynonyms(
+      {},
       enrichedQuerySynonyms(
         SEARCH_ENRICHMENT,
         PRODUCTS.map(function (p) {
@@ -4461,6 +4463,13 @@ function buildSiteData() {
         })
       )
     );
+    Object.keys(botSynonyms).forEach(function (key) {
+      const owned = new Set(ownerSynonyms[key] || []);
+      const extras = botSynonyms[key].filter(function (term) {
+        return !owned.has(term);
+      });
+      if (extras.length) autoSynonyms[key] = extras;
+    });
   } catch (e) {
     throw new Error(
       SEARCH_ENRICHMENT_PATH +
@@ -4471,6 +4480,7 @@ function buildSiteData() {
       { cause: e }
     );
   }
+  const searchSynonyms = ownerSynonyms;
   /* ==== END search-enrichment merge ==== */
 
   /* ==== BEGIN medical-query router (surface 4) ====
@@ -4542,6 +4552,9 @@ function buildSiteData() {
   Object.keys(searchSynonyms).forEach(function (key) {
     searchRules.assertQuerySideClean(key, searchSynonyms[key]);
   });
+  Object.keys(autoSynonyms).forEach(function (key) {
+    searchRules.assertQuerySideClean(key, autoSynonyms[key]);
+  });
   /* ==== END medical-query router ==== */
 
   const searchIndex = {
@@ -4551,6 +4564,7 @@ function buildSiteData() {
     events: searchEvents,
     faq: searchFaq,
     synonyms: searchSynonyms,
+    autoSynonyms: autoSynonyms,
     medicalQueryTerms: medicalQueryTerms
   };
 
@@ -4983,12 +4997,15 @@ function buildSiteData() {
 
   const faqVisibleHtml = FAQ.map(function (item, i) {
     const renderedAnswer = renderFaqAnswerHtml(item.answer);
+    const category = (item.category && String(item.category).trim()) || "General";
     /* id="faq-N" is the anchor the search index links to (faq.html#faq-N,
        see the searchFaq entries above); without it every FAQ search result
        landed at the top of the page. */
     const block =
       '        <div class="reveal" id="faq-' +
       i +
+      '" data-faq-category="' +
+      escapeHtml(category) +
       '">\n' +
       "          <h2>" +
       escapeHtml(item.question) +
@@ -5007,6 +5024,64 @@ function buildSiteData() {
   }
   faqHtml = faqHtml.replace(faqMarkerRe, function (m, start, end) {
     return start + "\n" + faqVisibleHtml + "\n        " + end;
+  });
+
+  /* Progressive-enhancement filter toolbar above FAQ:START. Ships hidden so
+     visitors without JavaScript see all 24 Q&A blocks and the collapsed
+     nav.page-index without dead controls; main.js unhides it on init. */
+  const faqFiltersRe = /(<!-- FAQ_FILTERS:START -->)[\s\S]*?(<!-- FAQ_FILTERS:END -->)/;
+  if (!faqFiltersRe.test(faqHtml)) {
+    throw new Error(
+      "Could not find the FAQ_FILTERS:START/FAQ_FILTERS:END markers in faq.html -- aborting so the filter toolbar is not silently dropped."
+    );
+  }
+  const faqCategories = [];
+  FAQ.forEach(function (item) {
+    const cat = item.category && String(item.category).trim();
+    if (cat && faqCategories.indexOf(cat) === -1) {
+      faqCategories.push(cat);
+    }
+  });
+  const faqFilterPillsHtml = [
+    '          <button type="button" class="filter-pill active" data-faq-filter="all" aria-pressed="true">All</button>'
+  ]
+    .concat(
+      faqCategories.map(function (cat) {
+        const escCat = escapeHtml(cat);
+        return (
+          '          <button type="button" class="filter-pill" data-faq-filter="' +
+          escCat +
+          '" aria-pressed="false">' +
+          escCat +
+          "</button>"
+        );
+      })
+    )
+    .join("\n");
+  const faqCountLabel =
+    "Showing " + FAQ.length + " of " + FAQ.length + (FAQ.length === 1 ? " question" : " questions");
+  const faqFiltersHtml =
+    '      <div class="faq-filters" id="faqFilters" hidden>\n' +
+    '        <div class="faq-filter-search">\n' +
+    '          <label class="sr-only" for="faqSearchInput">Search frequently asked questions</label>\n' +
+    '          <input type="search" id="faqSearchInput" name="faq-search" class="faq-search-input" placeholder="Search questions (e.g. shipping, returns, almond, gift card)..." autocomplete="off">\n' +
+    "        </div>\n" +
+    '        <div class="filter-row faq-filter-pills" role="group" aria-label="Filter questions by topic">\n' +
+    faqFilterPillsHtml +
+    "\n        </div>\n" +
+    '        <p class="faq-filter-count" id="faqFilterCount" aria-live="polite" aria-atomic="true">' +
+    faqCountLabel +
+    "</p>\n" +
+    '        <div class="faq-empty" id="faqEmptyState" hidden>\n' +
+    "          <p>No questions match your filter.</p>\n" +
+    '          <div class="faq-empty-actions">\n' +
+    '            <button type="button" class="btn btn-outline" id="faqResetBtn">Show all questions</button>\n' +
+    '            <a class="btn btn-primary" href="contact.html">Contact Us</a>\n' +
+    "          </div>\n" +
+    "        </div>\n" +
+    "      </div>";
+  faqHtml = faqHtml.replace(faqFiltersRe, function (m, start, end) {
+    return start + "\n" + faqFiltersHtml + "\n      " + end;
   });
 
   /* The question index under the hero: the same questions, in the same
@@ -9716,7 +9791,8 @@ function renderPdpPurchaseHtml(p, categoryLabel) {
       "            </div>\n" +
       '            <div class="field">\n' +
       '              <label for="giftSenderName">Your Name <span class="required-star" aria-hidden="true">*</span></label>\n' +
-      '              <input type="text" id="giftSenderName" name="sender_name" aria-label="Your Name" placeholder="Your Name" required autocomplete="name">\n' +
+      '              <input type="text" id="giftSenderName" name="sender_name" aria-label="Your Name" placeholder="Your Name" required autocomplete="name" aria-describedby="giftSenderNameError">\n' +
+      '              <p class="field-error pdp-gift-field-error" id="giftSenderNameError" role="alert" hidden></p>\n' +
       "            </div>\n" +
       "          </div>\n" +
       '          <div class="field">\n' +
@@ -10022,6 +10098,7 @@ function renderPdpReviewsHtml(p, reviews, options) {
         '            <blockquote class="review-text">' +
         escapeHtml(r.text) +
         "</blockquote>\n" +
+        renderReviewPhotosHtmlStatic(r, p, "            ") +
         '            <footer class="review-meta"><cite>' +
         escapeHtml(r.name || "Customer") +
         "</cite>" +
@@ -10087,7 +10164,7 @@ function renderPdpReviewsHtml(p, reviews, options) {
     "</h3>\n" +
     '        <p class="review-form-confirm" id="reviewFormConfirm" role="status" aria-live="polite"><span class="glyph" aria-hidden="true"><svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" class="icon-check"><polyline points="20 6 9 17 4 12"/></svg></span><span>Thanks, y\'all! Your review\'s been sent in. Savanna reads every one before it\'s posted, so it might take a few days to show up.</span></p>\n' +
     '        <p class="contact-form-error" id="reviewFormError" role="alert">Couldn\'t send your review right now — please double-check all required fields and try again, or email <a href="mailto:hello@yallternativeliving.com">hello@yallternativeliving.com</a>.</p>\n' +
-    '        <form class="review-form" id="reviewForm" action="/api/review" method="post">\n' +
+    '        <form class="review-form" id="reviewForm" action="/api/review" method="post" enctype="multipart/form-data">\n' +
     '          <input type="hidden" name="productId" id="reviewProductId" value="' +
     escapeHtml(p.id) +
     '">\n' +
@@ -10104,6 +10181,7 @@ function renderPdpReviewsHtml(p, reviews, options) {
       ? "How was sending or redeeming your gift card?"
       : "How did it feel, smell, or hold up?") +
     '"></textarea></div>\n' +
+    '          <div class="field field-wide"><label for="review_photos">Photos <small class="muted">(optional, up to 3)</small></label><input type="file" id="review_photos" name="photos" accept="image/jpeg,image/png,image/webp" multiple aria-describedby="review_photos_hint"><p id="review_photos_hint" class="review-form-note">Optional: JPEG, PNG, or WebP. Up to 3 photos, max 4 MB each (10 MB total). Reviewed before publishing.</p><p id="review_photos_error" class="review-photo-error" role="alert" hidden></p></div>\n' +
     '          <button class="btn btn-primary" type="submit">Submit review</button>\n' +
     '          <div class="form-hp" aria-hidden="true" inert>\n' +
     '            <label for="review_website">Leave this field blank</label>\n' +
@@ -12280,6 +12358,78 @@ function renderReviewsDistributionHtml(reviews) {
   );
 }
 
+function normalizeReviewPhotosStatic(photos, reviewerName, productName) {
+  if (!Array.isArray(photos) || !photos.length) return [];
+  const raw = [];
+  for (let i = 0; i < photos.length && raw.length < 3; i++) {
+    const item = photos[i];
+    const rawSrc =
+      typeof item === "string"
+        ? item.trim()
+        : item && typeof item === "object"
+          ? String(item.photo || item.src || item.image || "").trim()
+          : "";
+    if (!rawSrc) continue;
+    let src = rawSrc;
+    if (/^assets\//i.test(src)) src = "/" + src;
+    if (!(/^\/(?!\/)/.test(src) || /^https?:\/\//i.test(src))) continue;
+    const customAlt =
+      item && typeof item === "object" && typeof item.alt === "string" ? item.alt.trim() : "";
+    raw.push({ src, customAlt });
+  }
+  const total = raw.length;
+  const who = String(reviewerName || "a customer").trim();
+  const prod = String(productName || "").trim();
+  return raw.map(function (entry, idx) {
+    const fallbackAlt =
+      "Customer photo by " +
+      who +
+      (prod ? " of " + prod : "") +
+      (total > 1 ? " (" + (idx + 1) + " of " + total + ")" : "");
+    return {
+      src: entry.src,
+      alt: entry.customAlt || fallbackAlt
+    };
+  });
+}
+
+function renderReviewPhotosHtmlStatic(r, product, indent) {
+  const photos = normalizeReviewPhotosStatic(r && r.photos, r && r.name, product && product.name);
+  if (!photos.length) return "";
+  const prefix = indent || "";
+  const suffix = indent ? "\n" : "";
+  const total = photos.length;
+  const buttons = photos
+    .map(function (photo, idx) {
+      const label =
+        "View customer photo" +
+        (total > 1 ? " " + (idx + 1) + " of " + total : "") +
+        ": " +
+        photo.alt;
+      return (
+        '<button type="button" class="review-photo-btn" data-photo-src="' +
+        escapeHtml(photo.src) +
+        '" data-photo-index="' +
+        idx +
+        '" aria-label="' +
+        escapeHtml(label) +
+        '"><img src="' +
+        escapeHtml(photo.src) +
+        '" alt="' +
+        escapeHtml(photo.alt) +
+        '" width="72" height="72" loading="lazy" decoding="async"></button>'
+      );
+    })
+    .join("");
+  return (
+    prefix +
+    '<div class="review-photos" role="group" aria-label="Customer photos">' +
+    buttons +
+    "</div>" +
+    suffix
+  );
+}
+
 /**
  * Static review card for reviews.html (#reviewsGrid), matching
  * renderReviewCardHtml() in assets/js/main.js.
@@ -12315,6 +12465,8 @@ function renderReviewCardHtmlStatic(r, product) {
     (productLabel ? " · " + productLabel : "") +
     (dateLabel ? " · " + escapeHtml(dateLabel) : "");
 
+  const photosHtml = renderReviewPhotosHtmlStatic(r, product);
+
   const ownerReplyHtml = r.ownerReply
     ? '<div class="review-owner-reply"><p class="review-owner-reply-label">Reply from Savanna</p><p>' +
       escapeHtml(r.ownerReply) +
@@ -12337,6 +12489,7 @@ function renderReviewCardHtmlStatic(r, product) {
     "<p>&ldquo;" +
     escapeHtml(r.text || "") +
     "&rdquo;</p>" +
+    photosHtml +
     "<footer>" +
     byline +
     "</footer>" +

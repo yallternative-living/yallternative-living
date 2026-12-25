@@ -179,17 +179,17 @@ async function run() {
         .querySelector('.card-gallery-slide[data-idx="1"]')
         .classList.contains("active");
 
+      const wishBtn = card.querySelector(".wish-btn");
+      wishBtn.click();
+      const wishToggledOff =
+        !wishBtn.classList.contains("active") && wishBtn.getAttribute("aria-pressed") === "false";
+
       const select = card.querySelector(".variant-select");
       select.value = "1 oz";
       select.dispatchEvent(new window.Event("change", { bubbles: true }));
       const addBtn = card.querySelector(".yl-add-item");
       const updatedVariant = addBtn.getAttribute("data-item-custom1-value");
       const updatedPrice = card.querySelector(".price").textContent.trim();
-
-      const wishBtn = card.querySelector(".wish-btn");
-      wishBtn.click();
-      const wishToggledOff =
-        !wishBtn.classList.contains("active") && wishBtn.getAttribute("aria-pressed") === "false";
 
       const compareBtn = card.querySelector(".card-compare-btn");
       compareBtn.click();

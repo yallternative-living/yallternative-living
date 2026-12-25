@@ -1536,6 +1536,303 @@ async function run() {
     }
   );
 
+  // -------------------------------------------------------------------------
+  // 7. Mount Lifecycle, PDP Sold-Out Sync, Theme Observer & SW Precache
+  // -------------------------------------------------------------------------
+  console.log("\n--- 7. Mount Lifecycle, PDP Stock Sync, Theme Observer & SW Precache ---");
+
+  await checkAsync(
+    "mount() keeps mountEl visible with data-express-loading during element.mount() and clears on ready/loaderror",
+    async () => {
+      const origWindow = global.window;
+      const origDoc = global.document;
+      const listeners = {};
+      let mountHiddenAtCall = null;
+      let mountLoadingAttrAtCall = null;
+      let mountCount = 0;
+      let destroyCount = 0;
+      const updates = [];
+
+      try {
+        global.window = {
+          location: { origin: SITE },
+          Stripe: () => ({
+            elements: () => ({
+              update: (u) => updates.push(u),
+              create: () => ({
+                on: (ev, cb) => {
+                  listeners[ev] = cb;
+                },
+                mount: (el) => {
+                  mountCount++;
+                  mountHiddenAtCall = el.hidden;
+                  mountLoadingAttrAtCall = el.getAttribute("data-express-loading");
+                },
+                unmount: () => {},
+                destroy: () => {
+                  destroyCount++;
+                }
+              })
+            })
+          })
+        };
+
+        delete require.cache[require.resolve(path.join(ROOT, "assets/js/express-checkout.js"))];
+        const freshClient = require(path.join(ROOT, "assets/js/express-checkout.js"));
+
+        const attrs = new Map();
+        const mountEl = {
+          hidden: true,
+          setAttribute: (k, v) => attrs.set(k, String(v)),
+          getAttribute: (k) => (attrs.has(k) ? attrs.get(k) : null),
+          removeAttribute: (k) => attrs.delete(k)
+        };
+        const fallbackEl = { hidden: false };
+
+        await freshClient.mount({
+          surface: "cart",
+          pk: "pk_test_loading",
+          mountEl,
+          fallbackEl,
+          amountCents: 3000
+        });
+
+        assert.strictEqual(mountCount, 1, "mounted once");
+        assert.strictEqual(mountHiddenAtCall, false, "mountEl.hidden is false during mount()");
+        assert.strictEqual(
+          mountLoadingAttrAtCall,
+          "true",
+          "mountEl has data-express-loading='true' during mount()"
+        );
+        assert.strictEqual(fallbackEl.hidden, false, "fallback remains visible while loading");
+
+        // Re-syncing before ready keeps loading state and updates amount in place
+        await freshClient.mount({
+          surface: "cart",
+          pk: "pk_test_loading",
+          mountEl,
+          fallbackEl,
+          amountCents: 4500
+        });
+        assert.strictEqual(mountCount, 1, "did not remount on amount update");
+        assert.strictEqual(destroyCount, 0, "did not destroy on amount update");
+        assert.deepStrictEqual(updates, [{ amount: 4500 }]);
+        assert.strictEqual(mountEl.hidden, false, "remains unhidden while awaiting ready");
+        assert.strictEqual(mountEl.getAttribute("data-express-loading"), "true");
+
+        // ready with wallet -> visible, loading cleared, fallback hidden
+        listeners.ready({ availablePaymentMethods: { googlePay: true } });
+        assert.strictEqual(mountEl.hidden, false);
+        assert.strictEqual(mountEl.getAttribute("data-express-loading"), null);
+        assert.strictEqual(fallbackEl.hidden, true);
+
+        // loaderror -> hidden, loading cleared, fallback visible
+        listeners.loaderror();
+        assert.strictEqual(mountEl.hidden, true);
+        assert.strictEqual(mountEl.getAttribute("data-express-loading"), null);
+        assert.strictEqual(fallbackEl.hidden, false);
+
+        freshClient.unmount("cart");
+      } finally {
+        global.window = origWindow;
+        global.document = origDoc;
+      }
+    }
+  );
+
+  await checkAsync(
+    "syncPdp hides & unmounts on hidden/disabled/aria-hidden and watchPdp observes hidden attribute",
+    async () => {
+      const origWindow = global.window;
+      const origDoc = global.document;
+      const origMO = global.MutationObserver;
+      let mountCount = 0;
+      let unmountCount = 0;
+      const observedConfigs = [];
+
+      try {
+        global.window = {
+          location: { origin: SITE },
+          Stripe: () => ({
+            elements: () => ({
+              update: () => {},
+              create: () => ({
+                on: () => {},
+                mount: () => {
+                  mountCount++;
+                },
+                unmount: () => {
+                  unmountCount++;
+                },
+                destroy: () => {}
+              })
+            })
+          })
+        };
+
+        const mountAttrs = new Map();
+        const mountEl = {
+          hidden: true,
+          setAttribute: (k, v) => mountAttrs.set(k, String(v)),
+          getAttribute: (k) => (mountAttrs.has(k) ? mountAttrs.get(k) : null),
+          removeAttribute: (k) => mountAttrs.delete(k)
+        };
+        const fallbackEl = { hidden: false };
+        const buyAttrs = new Map([["data-item-price", "30.00"]]);
+        const buyBtn = {
+          disabled: false,
+          hidden: false,
+          dataset: { itemPrice: "30.00" },
+          getAttribute: (k) => (buyAttrs.has(k) ? buyAttrs.get(k) : null),
+          setAttribute: (k, v) => buyAttrs.set(k, String(v))
+        };
+        const actionsEl = {};
+
+        global.MutationObserver = class MockMO {
+          constructor(cb) {
+            this.cb = cb;
+          }
+          observe(target, cfg) {
+            observedConfigs.push({ target, cfg, cb: this.cb });
+          }
+          disconnect() {}
+        };
+        global.document = {
+          documentElement: { getAttribute: () => "dark" },
+          querySelector: (sel) => (sel === ".pdp-actions" ? actionsEl : null),
+          getElementById: (id) =>
+            id === "pdpExpressCheckout" ? mountEl : id === "pdpBuyNow" ? buyBtn : null
+        };
+
+        delete require.cache[require.resolve(path.join(ROOT, "assets/js/express-checkout.js"))];
+        const freshClient = require(path.join(ROOT, "assets/js/express-checkout.js"));
+
+        const pdpOpts = {
+          pk: "pk_test_pdp",
+          mountEl,
+          buyNowBtn: buyBtn,
+          fallbackEl,
+          readBuyNowItem: () => ({ id: "tank-top", qty: 1 })
+        };
+
+        freshClient.watchPdp(pdpOpts);
+        await new Promise((r) => setTimeout(r, 15));
+        assert.strictEqual(mountCount, 1, "mounts when PDP variant is purchasable");
+        const pdpObs = observedConfigs.find((o) => o.target === actionsEl);
+        assert(pdpObs, "observes .pdp-actions");
+        assert(
+          pdpObs.cfg.attributeFilter.includes("hidden"),
+          "watchPdp attributeFilter includes 'hidden'"
+        );
+
+        // Simulate syncPdpVariantActions setting buyBtn.hidden = true
+        buyBtn.hidden = true;
+        pdpObs.cb();
+        await new Promise((r) => setTimeout(r, 15));
+        assert.strictEqual(unmountCount, 1, "unmounts PDP controller when buyBtn.hidden is true");
+        assert.strictEqual(mountEl.hidden, true, "hides #pdpExpressCheckout on sold-out variant");
+
+        // Switch back to in-stock
+        buyBtn.hidden = false;
+        await freshClient.syncPdp(pdpOpts);
+        assert.strictEqual(mountCount, 2, "remounts when switching back to in-stock variant");
+
+        // aria-hidden="true" also unmounts
+        buyBtn.setAttribute("aria-hidden", "true");
+        await freshClient.syncPdp(pdpOpts);
+        assert.strictEqual(unmountCount, 2, "unmounts when aria-hidden='true'");
+        assert.strictEqual(mountEl.hidden, true);
+      } finally {
+        global.window = origWindow;
+        global.document = origDoc;
+        global.MutationObserver = origMO;
+      }
+    }
+  );
+
+  await checkAsync(
+    "data-theme MutationObserver updates Stripe Elements appearance in place with zero remounts",
+    async () => {
+      const origWindow = global.window;
+      const origDoc = global.document;
+      const origMO = global.MutationObserver;
+      const updates = [];
+      let mountCount = 0;
+      let themeCb = null;
+      let currentTheme = "dark";
+
+      try {
+        global.window = {
+          location: { origin: SITE },
+          Stripe: () => ({
+            elements: (cfg) => {
+              assert.deepStrictEqual(cfg.appearance, { theme: "night" });
+              return {
+                update: (u) => updates.push(u),
+                create: () => ({
+                  on: () => {},
+                  mount: () => {
+                    mountCount++;
+                  },
+                  unmount: () => {},
+                  destroy: () => {}
+                })
+              };
+            }
+          })
+        };
+        const docEl = {
+          getAttribute: (k) => (k === "data-theme" ? currentTheme : null)
+        };
+        global.document = { documentElement: docEl };
+        global.MutationObserver = class MockMO {
+          constructor(cb) {
+            themeCb = cb;
+          }
+          observe() {}
+          disconnect() {}
+        };
+
+        delete require.cache[require.resolve(path.join(ROOT, "assets/js/express-checkout.js"))];
+        const freshClient = require(path.join(ROOT, "assets/js/express-checkout.js"));
+
+        await freshClient.mount({
+          surface: "cart",
+          pk: "pk_test_theme",
+          mountEl: { hidden: true },
+          fallbackEl: { hidden: false },
+          amountCents: 2500
+        });
+        assert.strictEqual(mountCount, 1);
+        assert(typeof themeCb === "function", "registered data-theme MutationObserver");
+
+        currentTheme = "light";
+        themeCb();
+        currentTheme = "dark";
+        themeCb();
+
+        assert.strictEqual(mountCount, 1, "zero remounts on theme toggles");
+        assert.deepStrictEqual(updates, [
+          { appearance: { theme: "stripe" } },
+          { appearance: { theme: "night" } }
+        ]);
+        freshClient.unmount("cart");
+      } finally {
+        global.window = origWindow;
+        global.document = origDoc;
+        global.MutationObserver = origMO;
+      }
+    }
+  );
+
+  check("sw.js ASSETS_TO_CACHE includes /assets/js/express-checkout.js", () => {
+    const swSrc = fs.readFileSync(path.join(ROOT, "sw.js"), "utf8");
+    assert(
+      swSrc.includes("'/assets/js/express-checkout.js'"),
+      "sw.js precaches /assets/js/express-checkout.js"
+    );
+  });
+
   console.log(`\nExpress checkout tests: ${passed} passed, ${failed} failed.`);
   if (failed > 0) process.exit(1);
 }

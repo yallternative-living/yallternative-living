@@ -1848,6 +1848,240 @@ async function testFreeGiftLine(browser, base) {
   await page.close();
 }
 
+async function testVariantSwitcherAndSaveForLater(browser, base) {
+  const tag = "variant switcher + save for later";
+  const page = await openCatalogueCart(browser, base, 1200, 800, { count: 1 });
+  const setup = await page.evaluate(() => {
+    window.YLCart.clear();
+    const prods = (window.YL_PRODUCTS && window.YL_PRODUCTS.products) || [];
+    const byId = (id) => prods.find((p) => p.id === id);
+    const salve = byId("frankincense-salve");
+    const soak = byId("backroad-soak");
+    const keychain = byId("protection-keychain");
+    if (!salve || !soak || !keychain) return { missing: true };
+    // Mark one option sold out on salve to test disabled + "(Sold out)" rendering
+    if (salve.variants && salve.variants.options && salve.variants.options.length >= 2) {
+      salve.variants.options.push({
+        label: "Test Sold Out Tin",
+        priceDelta: 5,
+        soldOut: true
+      });
+    }
+    const addOpt = (p, idx) => {
+      const opt = p.variants.options[idx];
+      window.YLCart.addItem({
+        id: p.id,
+        name: p.name,
+        price: p.price,
+        image: p.image,
+        variantName: p.variants.name,
+        variantLabel: opt.label,
+        variantDelta: opt.priceDelta || 0,
+        qty: 1
+      });
+    };
+    addOpt(salve, 0);
+    addOpt(soak, 0);
+    addOpt(keychain, 0);
+    window.YLCart.addItem({
+      id: "yallternative-gift-card",
+      name: "Gift Card",
+      price: 50,
+      variantName: "Amount",
+      variantLabel: "Preset $50",
+      qty: 1
+    });
+    window.YLCart.open();
+    return {
+      salveOpts: salve.variants.options.map((o) => ({
+        label: o.label,
+        delta: o.priceDelta || 0,
+        soldOut: !!o.soldOut
+      })),
+      soakOpts: soak.variants.options.map((o) => ({ label: o.label, delta: o.priceDelta || 0 }))
+    };
+  });
+  check(`${tag}: catalog products loaded`, !setup.missing);
+  await sleep(400);
+
+  const initial = await page.evaluate(() => {
+    const drawer = document.getElementById("yl-cart-drawer");
+    const selects = Array.from(drawer.querySelectorAll("select.yl-cart-variant-select"));
+    const saveBtns = Array.from(drawer.querySelectorAll("button.yl-cart-save-btn"));
+    const salveSel = selects.find((s) =>
+      (s.getAttribute("data-key") || "").startsWith("frankincense-salve|")
+    );
+    const soakSel = selects.find((s) =>
+      (s.getAttribute("data-key") || "").startsWith("backroad-soak|")
+    );
+    const disabledOpt = salveSel
+      ? Array.from(salveSel.options).find((o) => o.value === "Test Sold Out Tin")
+      : null;
+    const negOpt = salveSel
+      ? Array.from(salveSel.options).find((o) => /\(-\$/.test(o.textContent))
+      : null;
+    const posOpt = soakSel
+      ? Array.from(soakSel.options).find((o) => /\(\+\$/.test(o.textContent))
+      : null;
+    const overflow = drawer.scrollWidth > drawer.clientWidth + 1;
+    const gcSave = saveBtns.some((b) =>
+      (b.getAttribute("data-key") || "").startsWith("yallternative-gift-card")
+    );
+    return {
+      selectCount: selects.length,
+      saveCount: saveBtns.length,
+      gcSave,
+      overflow,
+      disabledSoldOut: !!(
+        disabledOpt &&
+        disabledOpt.disabled &&
+        /Sold out/i.test(disabledOpt.textContent)
+      ),
+      negOptText: negOpt ? negOpt.textContent : "",
+      posOptText: posOpt ? posOpt.textContent : "",
+      totalBefore: (drawer.querySelector(".yl-cart-total-due") || {}).textContent || ""
+    };
+  });
+  check(
+    `${tag}: renders 3 inline <select>s and 3 Save-for-later buttons (none on gift card)`,
+    initial.selectCount === 3 && initial.saveCount === 3 && !initial.gcSave,
+    JSON.stringify(initial)
+  );
+  check(
+    `${tag}: shows negative and positive priceDelta labels and disables sold-out option`,
+    !!initial.negOptText && !!initial.posOptText && initial.disabledSoldOut,
+    JSON.stringify(initial)
+  );
+  check(`${tag}: no horizontal overflow with long variant labels`, !initial.overflow);
+
+  // Switch backroad-soak to its positive-delta option and verify total + focus restoration
+  const switched = await page.evaluate(() => {
+    const drawer = document.getElementById("yl-cart-drawer");
+    const soakSel = Array.from(drawer.querySelectorAll("select.yl-cart-variant-select")).find((s) =>
+      (s.getAttribute("data-key") || "").startsWith("backroad-soak|")
+    );
+    const targetOpt = Array.from(soakSel.options).find(
+      (o) => !o.disabled && o.value !== soakSel.value
+    );
+    soakSel.focus();
+    soakSel.value = targetOpt.value;
+    soakSel.dispatchEvent(new Event("change", { bubbles: true }));
+    const active = document.activeElement;
+    return {
+      targetVal: targetOpt.value,
+      activeTag: active ? active.tagName : "",
+      activeAction: active ? active.getAttribute("data-cart-action") : "",
+      activeVal: active ? active.value : "",
+      totalAfter: (drawer.querySelector(".yl-cart-total-due") || {}).textContent || ""
+    };
+  });
+  check(
+    `${tag}: switching variant updates total and restores focus to line <select>`,
+    switched.activeTag === "SELECT" &&
+      switched.activeAction === "variant" &&
+      switched.activeVal === switched.targetVal &&
+      switched.totalAfter !== initial.totalBefore,
+    JSON.stringify(switched)
+  );
+
+  // Add another backroad-soak with original variant, then switch it to collide & merge
+  const merged = await page.evaluate(() => {
+    const soak = window.YL_PRODUCTS.products.find((p) => p.id === "backroad-soak");
+    const origOpt = soak.variants.options[0];
+    window.YLCart.addItem({
+      id: soak.id,
+      name: soak.name,
+      price: soak.price,
+      image: soak.image,
+      variantName: soak.variants.name,
+      variantLabel: origOpt.label,
+      variantDelta: origOpt.priceDelta || 0,
+      qty: 1
+    });
+    const drawer = document.getElementById("yl-cart-drawer");
+    const beforeLines = window.YLCart.items().filter((i) => i.id === "backroad-soak").length;
+    const origSel = drawer.querySelector(
+      'select.yl-cart-variant-select[data-key="backroad-soak|' + origOpt.label + '"]'
+    );
+    const targetOpt = soak.variants.options[1];
+    origSel.value = targetOpt.label;
+    origSel.dispatchEvent(new Event("change", { bubbles: true }));
+    const afterItems = window.YLCart.items().filter((i) => i.id === "backroad-soak");
+    return {
+      beforeLines,
+      afterLines: afterItems.length,
+      mergedQty: afterItems[0] ? afterItems[0].qty : 0
+    };
+  });
+  check(
+    `${tag}: switching into an existing variant merges both lines (qty 2)`,
+    merged.beforeLines === 2 && merged.afterLines === 1 && merged.mergedQty === 2,
+    JSON.stringify(merged)
+  );
+
+  // Save for later: adds to wishlist via window.YL_WISHLIST, updates #wishCount, removes line, focuses Undo, Undo works
+  const saved = await page.evaluate(() => {
+    const drawer = document.getElementById("yl-cart-drawer");
+    const btn = Array.from(drawer.querySelectorAll("button.yl-cart-save-btn")).find((b) =>
+      (b.getAttribute("data-key") || "").startsWith("frankincense-salve|")
+    );
+    const savedKey = btn.getAttribute("data-key") || "";
+    const savedVariant = savedKey.slice("frankincense-salve|".length);
+    btn.click();
+    const active = document.activeElement;
+    const wishCountEl = document.getElementById("wishCount");
+    const hasWish =
+      window.YL_WISHLIST && window.YL_WISHLIST.isWished("frankincense-salve", savedVariant);
+    const undoText = (drawer.querySelector(".yl-cart-undo-notice") || {}).textContent || "";
+    const inCartAfterSave = window.YLCart.items().some((i) => i.id === "frankincense-salve");
+    const undoBtn = drawer.querySelector('[data-cart-action="undo"]');
+    if (undoBtn) undoBtn.click();
+    const inCartAfterUndo = window.YLCart.items().some((i) => i.id === "frankincense-salve");
+    return {
+      hasWish,
+      wishCount: wishCountEl ? wishCountEl.textContent.trim() : "",
+      focusedUndo: !!(active && active.getAttribute("data-cart-action") === "undo"),
+      undoText,
+      inCartAfterSave,
+      inCartAfterUndo
+    };
+  });
+  check(
+    `${tag}: Save for later syncs wishlist (#wishCount), focuses Undo, and Undo restores cart line`,
+    saved.hasWish &&
+      saved.wishCount === "1" &&
+      saved.focusedUndo &&
+      /Saved .+ for later/i.test(saved.undoText) &&
+      !saved.inCartAfterSave &&
+      saved.inCartAfterUndo,
+    JSON.stringify(saved)
+  );
+  await page.close();
+
+  // Mobile 375x667 touch target verification (>= 44px height, >= 16px font on select, no overflow)
+  const mob = await openCatalogueCart(browser, base, 375, 667, { count: 2, pick: "options" });
+  const mobMetrics = await mob.evaluate(() => {
+    const drawer = document.getElementById("yl-cart-drawer");
+    const sel = drawer.querySelector("select.yl-cart-variant-select");
+    const save = drawer.querySelector("button.yl-cart-save-btn");
+    return {
+      overflow: drawer.scrollWidth > drawer.clientWidth + 1,
+      selH: sel ? Math.round(sel.getBoundingClientRect().height) : 0,
+      selFont: sel ? parseFloat(getComputedStyle(sel).fontSize) : 0,
+      saveH: save ? Math.round(save.getBoundingClientRect().height) : 0
+    };
+  });
+  check(
+    `${tag}: mobile 375x667 touch targets >= 44px, select font >= 16px, no overflow`,
+    !mobMetrics.overflow &&
+      mobMetrics.selH >= 44 &&
+      mobMetrics.selFont >= 16 &&
+      mobMetrics.saveH >= 44,
+    JSON.stringify(mobMetrics)
+  );
+  await mob.close();
+}
+
 async function run() {
   // serve.listenLoopback binds 127.0.0.1 on an ephemeral port (serve.test.js
   // asserts no harness calls listen() itself).
@@ -2046,6 +2280,7 @@ async function run() {
     await testCheckoutFailure(browser, base);
     await testUpsells(browser, base);
     await testFreeGiftLine(browser, base);
+    await testVariantSwitcherAndSaveForLater(browser, base);
     /* These two launch browsers of their own (different flags). */
     await testScrollbarGutter(base);
     await testBackFromStripe(base);
