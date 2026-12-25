@@ -447,21 +447,28 @@ async function run() {
     eq(r.promoLookups.length, 1, "...after exactly one server-side lookup");
   }
   {
-    // ONE discount: a gift card holds the slot, the code is not attached.
+    // Promo code + gift card now stack into one combined ephemeral coupon.
     const r = await executeCheckout(
       { items: CART, discount_code: "WELCOME10", gift_card_code: "YALL-AAAA-BBBB-CCCC" },
       { promoCodes: codes, cards: { "YALL-AAAA-BBBB-CCCC": 500 } }
     );
-    // The drawer never sends both; a client that does is told which to drop
-    // rather than sent to a full-price page with the code silently dropped.
-    eq(r.status, 400, "gift card + code: refused, not silently checked out without the code");
-    eq(r.sessionParams, null, "...no session was created");
+    eq(r.status, 200, "gift card + code: stacks and creates a session");
+    eq(
+      r.sessionParams.get("discounts[0][coupon]"),
+      "ephemeral_coupon_123",
+      "...attaching one combined ephemeral coupon"
+    );
+    eq(
+      r.couponParams.get("amount_off"),
+      "680",
+      "...with promo ($1.80) + gift card ($5.00) combined"
+    );
     eq(
       r.data.promo,
-      { code: "WELCOME10", applied: false, reason: "gift_card_conflict" },
-      "...and the answer explains one-or-the-other structurally"
+      { code: "WELCOME10", applied: true, estimatedDiscountCents: 180 },
+      "...and reports the applied promo estimate"
     );
-    eq(r.promoLookups.length, 0, "...without asking Stripe for the code");
+    eq(r.promoLookups.length, 1, "...after one server-side lookup");
   }
   {
     const r = await executeCheckout({ items: CART, discount_code: "NOPE" }, { promoCodes: codes });

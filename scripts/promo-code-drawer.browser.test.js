@@ -370,7 +370,7 @@ async function run() {
       await page.close();
     }
 
-    // ---- 3. one discount per session ----
+    // ---- 3. promo code stacks with gift card ----
     {
       const page = await newPage(browser, base, state, 1200);
       await page.goto(base + "/shop.html", { waitUntil: "networkidle2", timeout: 45000 });
@@ -381,20 +381,17 @@ async function run() {
       await page.waitForSelector("#yl-cart-foot .yl-cart-giftcard-input", { visible: true });
       await page.type("#yl-cart-foot .yl-cart-giftcard-input", "YALL-TEST-TEST-TEST");
       await page.click("#yl-cart-foot .yl-cart-giftcard-btn");
-      await page.waitForSelector("#yl-cart-foot .yl-cart-giftcard-applied-bal", { visible: true });
-      await page.waitForSelector("#yl-cart-foot .yl-cart-promo-idle", { visible: true });
-      check(
-        "3: with a gift card applied the promo line is gone",
-        !(await footHas(page, ".yl-cart-promo-line"))
-      );
-      const notice = await page.$eval(
-        "#yl-cart-foot .yl-cart-promo-notice",
-        (el) => el.textContent
+      await page.waitForSelector(
+        "#yl-cart-foot .yl-cart-giftcard-applied:not(.yl-cart-promo-applied)",
+        { visible: true }
       );
       check(
-        "3: ...and the one-or-the-other rule is explained beside the idle code",
-        /combined/.test(notice),
-        notice
+        "3: with a gift card applied the promo line stays active",
+        await footHas(page, ".yl-cart-promo-line")
+      );
+      check(
+        "3: ...and the promo box is no longer idle",
+        !(await footHas(page, ".yl-cart-promo-idle"))
       );
       check(
         "3: ...while the code stays stored",
@@ -404,9 +401,17 @@ async function run() {
         "3: the gift card discount line is shown",
         /Gift Card Discount/.test(await footText(page))
       );
-      await page.click("#yl-cart-foot .yl-cart-giftcard-applied .yl-cart-giftcard-remove");
+      await page.click(
+        "#yl-cart-foot .yl-cart-giftcard-applied:not(.yl-cart-promo-applied) .yl-cart-giftcard-remove"
+      );
+      await page.waitForFunction(
+        () =>
+          !document.querySelector(
+            "#yl-cart-foot .yl-cart-giftcard-applied:not(.yl-cart-promo-applied)"
+          )
+      );
       await page.waitForSelector("#yl-cart-foot .yl-cart-promo-line", { visible: true });
-      check("3: removing the gift card brings the code back", true);
+      check("3: removing the gift card keeps the promo code active", true);
       await page.close();
     }
 

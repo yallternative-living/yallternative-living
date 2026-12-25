@@ -807,10 +807,12 @@
     return CHECKOUT_LOCALES.indexOf(code) !== -1 ? code : "en";
   }
 
+  var MAX_GIFT_CARDS = 5;
+
   function toCheckoutPayload(
     items,
     pickupMarket,
-    giftCardCode,
+    giftCardCodes,
     isGiftOrder,
     giftMessage,
     discountCode
@@ -819,17 +821,9 @@
       items: (items || []).map(function (it) {
         var o = { id: it.id, qty: it.qty };
         if (it.variantLabel) o.variant = it.variantLabel;
-        /* A build-your-own box carries its contents rather than a variant --
-           the Worker re-prices it from these ids against products.json and the
-           shop's customBox rules, so the amount the client thinks it costs is
-           never trusted (see resolveCustomBoxCents in workers/checkout.js). */
         if (it.id === "custom-box" && Array.isArray(it.boxProductIds)) {
           o.boxProductIds = it.boxProductIds.slice();
         }
-        /* A gift set carries the choice made for each of its variant-bearing
-           members. The Worker re-derives which members need one and rejects
-           an unknown or sold-out label with a 400 the drawer surfaces, so
-           this is a claim to be checked, never a price input. */
         var bundleChoices = normalizeBundleVariants(it.bundleVariants);
         if (bundleChoices) o.bundleVariants = bundleChoices;
         if (it.id === GIFT_CARD_ID) {
@@ -845,22 +839,29 @@
       payload.pickupMarket = pickupMarket;
       payload.pickup_market = pickupMarket;
     }
-    if (giftCardCode && typeof giftCardCode === "string") {
-      var cleanCode = giftCardCode.trim().toUpperCase();
-      payload.giftCardCode = cleanCode;
-      payload.gift_card_code = cleanCode;
+    var rawCards = Array.isArray(giftCardCodes)
+      ? giftCardCodes
+      : giftCardCodes && typeof giftCardCodes === "string"
+        ? [giftCardCodes]
+        : [];
+    var cleanCards = [];
+    for (var ci = 0; ci < rawCards.length && cleanCards.length < MAX_GIFT_CARDS; ci++) {
+      var rawC = rawCards[ci];
+      if (typeof rawC !== "string") continue;
+      var cleanC = rawC.trim().toUpperCase();
+      if (cleanC && cleanCards.indexOf(cleanC) === -1) cleanCards.push(cleanC);
     }
-    /* ONE discount per Stripe session, and a gift card takes the slot (it
-       reaches Stripe as a coupon; see workers/checkout.js). A promo code is
-       only sent when no card is applied, so the Worker never has to choose
-       and the drawer has already said "one or the other" by this point. */
+    if (cleanCards.length) {
+      payload.giftCardCodes = cleanCards;
+      payload.gift_card_codes = cleanCards;
+      payload.giftCardCode = cleanCards[0];
+      payload.gift_card_code = cleanCards[0];
+    }
     var cleanPromo = normalizePromoCode(discountCode);
     var cartHoldsGiftCard = payload.items.some(function (o) {
       return o && o.id === GIFT_CARD_ID;
     });
-    /* Nor while the cart holds a gift card the code would discount (the
-       Worker refuses that cart with `promo.reason: "gift_card_purchase"`). */
-    if (cleanPromo && !payload.giftCardCode && !cartHoldsGiftCard) {
+    if (cleanPromo && !cartHoldsGiftCard) {
       payload.discountCode = cleanPromo;
       payload.discount_code = cleanPromo;
     }
@@ -1408,7 +1409,6 @@
     "not_applicable",
     "malformed",
     "gift_card",
-    "gift_card_conflict",
     "gift_card_purchase",
     "disabled",
     "rate_limited",
@@ -1610,7 +1610,7 @@
 
   var state = {
     items: [],
-    appliedGiftCard: null,
+    appliedGiftCards: [],
     giftCardOpen: false,
     giftCardError: "",
     giftCardLoading: false,
@@ -2099,9 +2099,9 @@
     }
     try {
       var rawGC = localStorage.getItem(GC_STORAGE_KEY);
-      state.appliedGiftCard = normalizeGiftCard(rawGC ? JSON.parse(rawGC) : null);
+      state.appliedGiftCards = normalizeGiftCards(rawGC ? JSON.parse(rawGC) : null);
     } catch {
-      state.appliedGiftCard = null;
+      state.appliedGiftCards = [];
     }
     try {
       var rawPromo = localStorage.getItem(PROMO_STORAGE_KEY);
@@ -2172,8 +2172,8 @@
       }
     }
     try {
-      if (state.appliedGiftCard) {
-        localStorage.setItem(GC_STORAGE_KEY, JSON.stringify(state.appliedGiftCard));
+      if (state.appliedGiftCards.length) {
+        localStorage.setItem(GC_STORAGE_KEY, JSON.stringify(state.appliedGiftCards));
       } else {
         localStorage.removeItem(GC_STORAGE_KEY);
       }
@@ -2226,6 +2226,23 @@
     var balance = Number(gc.balance);
     if (!code || !isFinite(balance) || balance <= 0) return null;
     return { code: code, balance: Math.round(balance * 100) / 100, valid: true };
+  }
+
+  function normalizeGiftCards(raw) {
+    var list = Array.isArray(raw) ? raw : raw ? [raw] : [];
+    var out = [];
+    for (var i = 0; i < list.length && out.length < MAX_GIFT_CARDS; i++) {
+      var card = normalizeGiftCard(list[i]);
+      if (
+        card &&
+        !out.some(function (x) {
+          return x.code === card.code;
+        })
+      ) {
+        out.push(card);
+      }
+    }
+    return out;
   }
 
   // Unique-enough id for a single gift-card line (see lineKey() above) --
@@ -2878,48 +2895,51 @@
         ? FLAT_SHIPPING
         : 0;
 
-    /* The Worker caps the gift-card coupon at the goods subtotal, so cap it
-       against the same number here. Stripe applies the coupon to line items
-       only -- shipping is never discounted -- so a card can cover the goods
-       in full and the shopper still pays postage; the drawer says so rather
-       than promising a total checkout cannot honour. */
-    var gcDiscount = 0;
     var buyingGC = buyingGiftCard();
-    if (state.appliedGiftCard && state.appliedGiftCard.balance && !buyingGC) {
-      gcDiscount =
-        Math.round(Math.min(sub, Number(state.appliedGiftCard.balance) || 0) * 100) / 100;
-      /* Stripe will not take a payment of more than nothing and less than
-         50 cents, so the Worker (workers/checkout.js STRIPE_MIN_CHARGE_CENTS)
-         leaves exactly 50 cents due and the difference on the card. Same
-         arithmetic here, in cents, so the drawer shows what checkout charges. */
-      var dueAfterCardCents = Math.round((sub + shippingCost - gcDiscount) * 100);
-      if (dueAfterCardCents > 0 && dueAfterCardCents < 50) {
-        gcDiscount = Math.max(0, Math.round((sub + shippingCost) * 100) - 50) / 100;
-      }
-    }
-    /* A promo code counts only while no gift card is applied: Stripe takes
-       ONE discount per session and the card holds it (workers/checkout.js).
-       The code is kept -- remove the card and it is back -- and the promo
-       section says so instead of quietly showing a smaller number than
-       checkout can honour. The CMS switch (site.enablePromoCodes) hides the
-       whole thing and sends nothing. */
     var siteCfg = (root.YL_CONTENT && root.YL_CONTENT.site) || {};
     var promoEnabled = siteCfg.enablePromoCodes !== false;
-    var promoActive = promoEnabled && !!state.appliedPromo && !state.appliedGiftCard && !buyingGC;
+    var promoActive = promoEnabled && !!state.appliedPromo && !buyingGC;
     var promoDiscount = promoActive ? promoDiscountFor(state.appliedPromo, sub) : 0;
+
+    var remGoodsCents = Math.max(0, Math.round(sub * 100) - Math.round(promoDiscount * 100));
+    var shipCents = Math.round(shippingCost * 100);
+    var maxCoverableCents = remGoodsCents + shipCents;
+    var gcDiscountCents = 0;
+    var gcShares = [];
+    if (state.appliedGiftCards.length && !buyingGC) {
+      var totalAvailCents = 0;
+      for (var gi = 0; gi < state.appliedGiftCards.length; gi++) {
+        totalAvailCents += Math.max(
+          0,
+          Math.round((Number(state.appliedGiftCards[gi].balance) || 0) * 100)
+        );
+      }
+      gcDiscountCents = Math.min(maxCoverableCents, totalAvailCents);
+      var dueAfterCardCents = maxCoverableCents - gcDiscountCents;
+      if (dueAfterCardCents > 0 && dueAfterCardCents < 50) {
+        gcDiscountCents = Math.max(0, maxCoverableCents - 50);
+      }
+      var leftToAlloc = gcDiscountCents;
+      for (var si = 0; si < state.appliedGiftCards.length; si++) {
+        var card = state.appliedGiftCards[si];
+        var avail = Math.max(0, Math.round((Number(card.balance) || 0) * 100));
+        var take = Math.min(avail, leftToAlloc);
+        leftToAlloc -= take;
+        gcShares.push({ code: card.code, balance: card.balance, applied: take / 100 });
+      }
+    }
+    var gcDiscount = gcDiscountCents / 100;
     return {
       subtotal: sub,
       physicalSubtotal: physSub,
       shippingCost: shippingCost,
       gcDiscount: gcDiscount,
+      gcShares: gcShares,
       buyingGiftCard: buyingGC,
       promoEnabled: promoEnabled,
       promoActive: promoActive,
       promoDiscount: promoDiscount,
-      estimatedTotal: Math.max(
-        0,
-        Math.round((sub + shippingCost - gcDiscount - promoDiscount) * 100) / 100
-      )
+      estimatedTotal: Math.max(0, (maxCoverableCents - gcDiscountCents) / 100)
     };
   }
 
@@ -3542,77 +3562,113 @@
 
     var totals = cartTotals();
     var shippingCost = totals.shippingCost;
-    var gcDiscount = totals.gcDiscount;
+    var gcShares = totals.gcShares || [];
     var buyingGC = totals.buyingGiftCard;
     var enablePromoCodes = totals.promoEnabled;
     var promoDiscount = totals.promoDiscount;
     var estimatedTotal = totals.estimatedTotal;
     if (totals.promoActive) schedulePromoRevalidate();
 
-    var giftCardHTML =
-      '<div class="yl-cart-giftcard-wrap">' +
-      (state.appliedGiftCard
-        ? '<div class="yl-cart-giftcard-applied">' +
-          '  <div class="yl-cart-giftcard-applied-info">' +
-          '    <span class="yl-cart-giftcard-applied-code"><svg class="yl-cart-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 12 20 22 4 22 4 12"></polyline><rect x="2" y="7" width="20" height="5"></rect><line x1="12" y1="22" x2="12" y2="7"></line><path d="M12 7H7.5a2.5 2.5 0 0 1 0-5C11 2 12 7 12 7z"></path><path d="M12 7h4.5a2.5 2.5 0 0 0 0-5C13 2 12 7 12 7z"></path></svg> ' +
-          escapeHtml(state.appliedGiftCard.code) +
-          "</span>" +
-          '    <span class="yl-cart-giftcard-applied-bal">' +
-          (buyingGC
-            ? tr(
-                "cart.giftCardPaused",
-                null,
-                "Paused — gift cards cannot be used to buy another gift card."
+    var gcIcon =
+      '<svg class="yl-cart-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 12 20 22 4 22 4 12"></polyline><rect x="2" y="7" width="20" height="5"></rect><line x1="12" y1="22" x2="12" y2="7"></line><path d="M12 7H7.5a2.5 2.5 0 0 1 0-5C11 2 12 7 12 7z"></path><path d="M12 7h4.5a2.5 2.5 0 0 0 0-5C13 2 12 7 12 7z"></path></svg>';
+    var gcRowsHTML = state.appliedGiftCards
+      .map(function (card, idx) {
+        var share = gcShares[idx] ? gcShares[idx].applied : 0;
+        var balText = buyingGC
+          ? tr(
+              "cart.giftCardPaused",
+              null,
+              "Paused — gift cards cannot be used to buy another gift card."
+            )
+          : share > 0
+            ? money(share) +
+              " applied · " +
+              tr(
+                "tpl.cartCardLeft",
+                { amount: money(card.balance) },
+                money(card.balance) + " available"
               )
             : tr(
                 "tpl.cartCardLeft",
-                { amount: money(state.appliedGiftCard.balance) },
-                money(state.appliedGiftCard.balance) + " available"
-              )) +
+                { amount: money(card.balance) },
+                money(card.balance) + " available"
+              );
+        return (
+          '<div class="yl-cart-giftcard-applied">' +
+          '  <div class="yl-cart-giftcard-applied-info">' +
+          '    <span class="yl-cart-giftcard-applied-code">' +
+          gcIcon +
+          " " +
+          escapeHtml(card.code) +
+          "</span>" +
+          '    <span class="yl-cart-giftcard-applied-bal">' +
+          balText +
           "</span>" +
           "  </div>" +
-          '  <button type="button" class="yl-cart-giftcard-remove" aria-label="Remove gift card">Remove</button>' +
+          '  <button type="button" class="yl-cart-giftcard-remove" data-gc-code="' +
+          escapeHtml(card.code) +
+          '" aria-label="Remove gift card ' +
+          escapeHtml(card.code) +
+          '">Remove</button>' +
           "</div>"
-        : '<button type="button" class="yl-cart-giftcard-toggle" aria-expanded="' +
+        );
+      })
+      .join("");
+    var gcFormHTML =
+      state.appliedGiftCards.length < MAX_GIFT_CARDS
+        ? '<button type="button" class="yl-cart-giftcard-toggle" aria-expanded="' +
           (state.giftCardOpen ? "true" : "false") +
           '">' +
-          '  <svg class="yl-cart-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 12 20 22 4 22 4 12"></polyline><rect x="2" y="7" width="20" height="5"></rect><line x1="12" y1="22" x2="12" y2="7"></line><path d="M12 7H7.5a2.5 2.5 0 0 1 0-5C11 2 12 7 12 7z"></path><path d="M12 7h4.5a2.5 2.5 0 0 0 0-5C13 2 12 7 12 7z"></path></svg> Add gift card' +
+          gcIcon +
+          (state.appliedGiftCards.length ? " Add another gift card" : " Add gift card") +
           "</button>" +
-          '<div class="yl-cart-giftcard-form"' +
-          (state.giftCardOpen ? ' style="display: flex;"' : ' style="display: none;"') +
-          ">" +
-          '  <div class="yl-cart-giftcard-input-row">' +
-          /* maxlength allows for a pasted code carrying its own spacing --
-             normalizeGiftCardCode strips it before the lookup. */
-          '    <input type="text" id="yl-cart-giftcard-input" name="gift_card_code" class="yl-cart-giftcard-input" placeholder="YALL-XXXX-XXXX-XXXX" maxlength="24" autocomplete="off" autocapitalize="characters" spellcheck="false" aria-label="Gift card code" value="' +
-          escapeHtml(state.giftCardDraft || "") +
-          '"' +
-          (state.giftCardError
-            ? ' aria-invalid="true" aria-describedby="yl-cart-giftcard-msg"'
-            : "") +
-          ">" +
-          '    <button type="button" class="yl-cart-giftcard-btn"' +
-          (state.giftCardLoading ? " disabled" : "") +
-          ">" +
-          (state.giftCardLoading ? "Checking…" : "Apply") +
-          "</button>" +
-          "  </div>" +
-          (state.giftCardError
-            ? '  <div class="yl-cart-giftcard-msg" id="yl-cart-giftcard-msg" role="alert">' +
-              escapeHtml(state.giftCardError) +
+          (!state.appliedGiftCards.length || state.giftCardOpen
+            ? '<div class="yl-cart-giftcard-form"' +
+              (state.giftCardOpen ? ' style="display: flex;"' : ' style="display: none;"') +
+              ">" +
+              '  <div class="yl-cart-giftcard-input-row">' +
+              '    <input type="text" id="yl-cart-giftcard-input" name="gift_card_code" class="yl-cart-giftcard-input" placeholder="YALL-XXXX-XXXX-XXXX" maxlength="24" autocomplete="off" autocapitalize="characters" spellcheck="false" aria-label="Gift card code" value="' +
+              escapeHtml(state.giftCardDraft || "") +
+              '"' +
+              (state.giftCardError
+                ? ' aria-invalid="true" aria-describedby="yl-cart-giftcard-msg"'
+                : "") +
+              ">" +
+              '    <button type="button" class="yl-cart-giftcard-btn"' +
+              (state.giftCardLoading ? " disabled" : "") +
+              ">" +
+              (state.giftCardLoading ? "Checking…" : "Apply") +
+              "</button>" +
+              "  </div>" +
+              (state.giftCardError
+                ? '  <div class="yl-cart-giftcard-msg" id="yl-cart-giftcard-msg" role="alert">' +
+                  escapeHtml(state.giftCardError) +
+                  "</div>"
+                : "") +
               "</div>"
-            : "") +
-          "</div>") +
-      "</div>";
+            : "")
+        : "";
+    var giftCardHTML = '<div class="yl-cart-giftcard-wrap">' + gcRowsHTML + gcFormHTML + "</div>";
 
     var promoHTML = enablePromoCodes ? promoSectionHTML(siteCfg, promoDiscount) : "";
     var codesHTML = '<div class="yl-cart-codes">' + giftCardHTML + promoHTML + "</div>";
 
-    /* Subtotal, Shipping and any discount sit in the dock, directly above
-       the total they add up to. They used to scroll with the rest of the
-       footer, so the only number in view was "Estimated total $28" over an
-       $18 line with nothing on screen saying the other $10 was shipping
-       (2026-12 rendered audit). The rows are one compact line each. */
+    var gcDiscountLinesHTML = gcShares
+      .filter(function (s) {
+        return s.applied > 0;
+      })
+      .map(function (s) {
+        return (
+          '<div class="yl-cart-discount-line"><span>' +
+          tr("cart.giftCardDiscount", null, "Gift Card Discount") +
+          " (" +
+          escapeHtml(s.code) +
+          ")</span><strong>-" +
+          money(s.applied) +
+          "</strong></div>"
+        );
+      })
+      .join("");
     var breakdownHTML =
       '<div class="yl-cart-breakdown">' +
       '<div class="yl-cart-subtotal"><span>Subtotal</span><strong>' +
@@ -3621,15 +3677,6 @@
       '<div class="yl-cart-subtotal yl-cart-total-shipping"><span>Shipping</span><strong>' +
       (shippingCost > 0 ? money(shippingCost) : escapeHtml(tr("cart.shippingFree", null, "Free"))) +
       "</strong></div>" +
-      (gcDiscount > 0
-        ? '<div class="yl-cart-discount-line"><span>' +
-          tr("cart.giftCardDiscount", null, "Gift Card Discount") +
-          " (" +
-          escapeHtml(state.appliedGiftCard.code) +
-          ")</span><strong>-" +
-          money(gcDiscount) +
-          "</strong></div>"
-        : "") +
       (promoDiscount > 0
         ? '<div class="yl-cart-discount-line yl-cart-promo-line"><span>' +
           escapeHtml(
@@ -3643,6 +3690,7 @@
           money(promoDiscount) +
           "</strong></div>"
         : "") +
+      gcDiscountLinesHTML +
       "</div>";
     /* "Total Due" promised a final number this page cannot know: sales tax
        is calculated by Stripe against the address collected at checkout. */
@@ -3773,6 +3821,15 @@
         restoreFooterFocus(GC_INPUT);
         return;
       }
+      var alreadyApplied = state.appliedGiftCards.some(function (c) {
+        return c.code === code;
+      });
+      if (!alreadyApplied && state.appliedGiftCards.length >= MAX_GIFT_CARDS) {
+        state.giftCardError = "You can apply up to " + MAX_GIFT_CARDS + " gift cards per order.";
+        render();
+        restoreFooterFocus(GC_INPUT);
+        return;
+      }
       state.giftCardLoading = true;
       state.giftCardError = "";
       render();
@@ -3814,17 +3871,24 @@
       });
     }
 
-    var gcRemoveBtn = footEl.querySelector(GC_REMOVE);
-    if (gcRemoveBtn) {
-      gcRemoveBtn.addEventListener("click", function () {
-        state.appliedGiftCard = null;
-        save();
-        render();
-        /* Remove is replaced by the "Have a gift card?" toggle in the same
-           spot; focus follows it instead of falling to <body>. */
-        restoreFooterFocus(GC_TOGGLE);
-        announce("Gift card removed");
-      });
+    var gcRemoveBtns = footEl.querySelectorAll(GC_REMOVE);
+    for (var ri = 0; ri < gcRemoveBtns.length; ri++) {
+      (function (btn) {
+        btn.addEventListener("click", function () {
+          var codeToRemove = btn.getAttribute("data-gc-code");
+          if (codeToRemove) {
+            state.appliedGiftCards = state.appliedGiftCards.filter(function (c) {
+              return c.code !== codeToRemove;
+            });
+          } else {
+            state.appliedGiftCards = [];
+          }
+          save();
+          render();
+          restoreFooterFocus(GC_TOGGLE);
+          announce("Gift card removed");
+        });
+      })(gcRemoveBtns[ri]);
     }
 
     bindPromoControls();
@@ -4589,7 +4653,11 @@
       state.isPickup && shipsSomething ? state.pickupMarket : null,
       /* The drawer shows the card as paused while a gift card is in the
          cart; sending it anyway got a 400 from the Worker on every tap. */
-      state.appliedGiftCard && !buyingGiftCard() ? state.appliedGiftCard.code : null,
+      state.appliedGiftCards.length && !buyingGiftCard()
+        ? state.appliedGiftCards.map(function (c) {
+            return c.code;
+          })
+        : null,
       state.isGiftOrder && shipsSomething,
       state.giftMessage,
       promoCodeToSend()
@@ -4671,6 +4739,8 @@
         var status = err.checkoutStatus;
         if (status === 409) {
           err.clearGiftCard = true;
+          err.clearGiftCardCode =
+            data && typeof data.giftCardCode === "string" ? data.giftCardCode : "";
           if (!err.shopperMessage) err.shopperMessage = GIFT_CARD_CONFLICT;
         }
         /* The Worker looked the promo code up again and refused it, saying
@@ -4694,9 +4764,13 @@
       .catch(function (err) {
         settle();
         if (err && err.clearGiftCard) {
-          /* save() drops yl_applied_gift_card with it, so a reload does not
-             resurrect the spent card. */
-          state.appliedGiftCard = null;
+          if (err.clearGiftCardCode) {
+            state.appliedGiftCards = state.appliedGiftCards.filter(function (c) {
+              return c.code !== err.clearGiftCardCode;
+            });
+          } else {
+            state.appliedGiftCards = [];
+          }
           state.giftCardOpen = false;
           state.giftCardError = "";
           save();
@@ -4872,7 +4946,7 @@
     /* An emptied cart used to keep its applied gift card, so the next order
        opened with someone else's (or an already-spent) code attached and a
        discount line against a $0 subtotal. save() drops the key with it. */
-    state.appliedGiftCard = null;
+    state.appliedGiftCards = [];
     state.giftCardOpen = false;
     state.giftCardError = "";
     state.appliedPromo = null;
@@ -5134,8 +5208,6 @@
           null,
           fallback || "That looks like a gift card. Enter it in the gift card box instead."
         );
-      case "gift_card_conflict":
-        return promoGiftCardNotice();
       case "gift_card_purchase":
         return promoGiftCardPurchaseNotice();
       case "disabled":
@@ -5158,8 +5230,6 @@
         return tr("cart.promoUnavailable", null, fallback || PROMO_UNAVAILABLE);
     }
   }
-  /* The one-or-the-other sentence. CMS-editable (site.promoCodeGiftCardNotice)
-     so the owner can reword it; the dictionary translates the default. */
   /* Codes never discount the shop's own gift cards (workers/routes/promo-
      preview.js explains the arbitrage). Not CMS-editable: it states a rule
      the Worker enforces, not a preference. */
@@ -5177,22 +5247,11 @@
       return it && String(it.id) === GIFT_CARD_ID;
     });
   }
-  function promoGiftCardNotice() {
-    var siteCfg = (root.YL_CONTENT && root.YL_CONTENT.site) || {};
-    var custom =
-      typeof siteCfg.promoCodeGiftCardNotice === "string" && siteCfg.promoCodeGiftCardNotice.trim();
-    return (
-      custom || "Promo codes and gift cards can't be combined. Remove the gift card to use a code."
-    );
-  }
 
-  /* What the checkout POST carries as its promo code: the applied one, only
-     while codes are on and no gift card is applied. toCheckoutPayload drops
-     it again if a card is present, so this is belt and that is braces. */
   function promoCodeToSend() {
     var siteCfg = (root.YL_CONTENT && root.YL_CONTENT.site) || {};
     if (siteCfg.enablePromoCodes === false) return null;
-    if (!state.appliedPromo || state.appliedGiftCard) return null;
+    if (!state.appliedPromo) return null;
     return state.appliedPromo.code;
   }
 
@@ -5206,9 +5265,7 @@
     var promo = state.appliedPromo;
     var buyingCard = buyingGiftCard();
     var html = '<div class="yl-cart-giftcard-wrap yl-cart-promo-wrap">';
-    if (promo && (state.appliedGiftCard || buyingCard)) {
-      /* Applied, but idle: the gift card holds the session's one discount,
-         or the cart holds a gift card a code must not discount. */
+    if (promo && buyingCard) {
       html +=
         '<div class="yl-cart-giftcard-applied yl-cart-promo-applied yl-cart-promo-idle">' +
         '  <div class="yl-cart-giftcard-applied-info">' +
@@ -5218,7 +5275,7 @@
         escapeHtml(promo.code) +
         "</span>" +
         '    <span class="yl-cart-giftcard-applied-bal yl-cart-promo-notice">' +
-        escapeHtml(state.appliedGiftCard ? promoGiftCardNotice() : promoGiftCardPurchaseNotice()) +
+        escapeHtml(promoGiftCardPurchaseNotice()) +
         "</span>" +
         "  </div>" +
         '  <button type="button" class="yl-cart-giftcard-remove yl-cart-promo-remove" aria-label="' +
@@ -5294,13 +5351,11 @@
           : tr("cart.apply", null, "Apply")) +
         "</button>" +
         "  </div>" +
-        (state.appliedGiftCard
-          ? '  <div class="yl-cart-promo-hint">' + escapeHtml(promoGiftCardNotice()) + "</div>"
-          : buyingCard
-            ? '  <div class="yl-cart-promo-hint">' +
-              escapeHtml(promoGiftCardPurchaseNotice()) +
-              "</div>"
-            : "") +
+        (buyingCard
+          ? '  <div class="yl-cart-promo-hint">' +
+            escapeHtml(promoGiftCardPurchaseNotice()) +
+            "</div>"
+          : "") +
         (state.promoError
           ? '  <div class="yl-cart-giftcard-msg yl-cart-promo-msg" id="yl-cart-promo-msg" role="alert">' +
             escapeHtml(state.promoError) +
@@ -5476,7 +5531,7 @@
   function revalidatePromo() {
     promoRevalidateTimer = null;
     var promo = state.appliedPromo;
-    if (!promo || state.appliedGiftCard || buyingGiftCard() || !state.items.length) return;
+    if (!promo || buyingGiftCard() || !state.items.length) return;
     checkPromoCode(promo.code, state.items)
       .then(function (data) {
         if (!state.appliedPromo || state.appliedPromo.code !== promo.code) return;
@@ -5521,7 +5576,19 @@
   function applyGiftCard(gc) {
     var normalized = normalizeGiftCard(gc);
     if (!normalized) return false;
-    state.appliedGiftCard = normalized;
+    var idx = -1;
+    for (var i = 0; i < state.appliedGiftCards.length; i++) {
+      if (state.appliedGiftCards[i].code === normalized.code) {
+        idx = i;
+        break;
+      }
+    }
+    if (idx !== -1) {
+      state.appliedGiftCards[idx] = normalized;
+    } else {
+      if (state.appliedGiftCards.length >= MAX_GIFT_CARDS) return false;
+      state.appliedGiftCards.push(normalized);
+    }
     state.giftCardOpen = false;
     state.giftCardError = "";
     save();
@@ -5529,9 +5596,6 @@
     announce(
       "Gift card " + normalized.code + " applied (" + money(normalized.balance) + " available)"
     );
-    /* No properties at all. The code is a bearer credential and the balance is
-       money sitting on someone's card; neither is worth a dashboard row. That
-       a gift card got redeemed at all is the thing worth counting. */
     track("Gift Card Applied");
     return true;
   }

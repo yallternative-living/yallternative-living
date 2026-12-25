@@ -63,8 +63,10 @@
  * preserved with variant = '' while dropping the legacy UNIQUE (product_id, email).
  * v12 (2026-12-24) added order_claims -- self-serve exchange and damage-claim
  * records behind /orders.html (workers/state/claims.js, workers/routes/claims.js).
+ * v13 (2026-12-24) added promo_redemptions -- D1 redemption tracking for promo
+ * codes folded into combined ephemeral Stripe coupons alongside gift cards.
  */
-export const SCHEMA_VERSION = 12;
+export const SCHEMA_VERSION = 13;
 
 /** Verbatim from workers/schema.sql. Keep the two in sync -- worker-state.test.js compares every statement. */
 export const SCHEMA_STATEMENTS = [
@@ -285,7 +287,20 @@ export const SCHEMA_STATEMENTS = [
   updated_at  INTEGER NOT NULL
 )`,
   `CREATE INDEX IF NOT EXISTS order_claims_session ON order_claims (session_id, created_at)`,
-  `CREATE INDEX IF NOT EXISTS order_claims_email_hash ON order_claims (email_hash, created_at)`
+  `CREATE INDEX IF NOT EXISTS order_claims_email_hash ON order_claims (email_hash, created_at)`,
+  // v13: D1 redemption tracking for promo codes folded into combined ephemeral
+  // Stripe coupons alongside gift cards (see workers/schema.sql).
+  `CREATE TABLE IF NOT EXISTS promo_redemptions (
+  session_id  TEXT PRIMARY KEY,
+  promo_id    TEXT NOT NULL,
+  coupon_id   TEXT,
+  code        TEXT NOT NULL,
+  state       TEXT NOT NULL CHECK (state IN ('active','committed','released')),
+  created_at  INTEGER NOT NULL,
+  updated_at  INTEGER NOT NULL
+)`,
+  `CREATE INDEX IF NOT EXISTS promo_redemptions_promo ON promo_redemptions (promo_id, state)`,
+  `CREATE INDEX IF NOT EXISTS promo_redemptions_coupon ON promo_redemptions (coupon_id, state)`
 ];
 
 /**

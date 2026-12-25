@@ -706,7 +706,6 @@
     "tpl.mixMatchNext": "Add {amount} for {perk}!",
     "auto.moreInfoRsvp.b097db": "More Info / RSVP",
     "cart.havePromoCode": "Add promo code",
-    "cart.promoGiftCardNotice": "Promo codes and gift cards can't be combined. Remove the gift card to use a code.",
     "cart.promoPlaceholder": "Promo code",
     "cart.remove": "Remove",
     "cart.checking": "Checking…",

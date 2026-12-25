@@ -2282,14 +2282,6 @@ singletons:
               hint: "The short link in the cart that opens the promo code box. Keep it short; it sits beside the gift card link."
             }
           - {
-              name: promoCodeGiftCardNotice,
-              label: "Shop · Promo code + gift card notice",
-              widget: string,
-              required: false,
-              default: "Promo codes and gift cards can't be combined. Remove the gift card to use a code.",
-              hint: "Shown in the cart when a customer with a gift card applied also enters a promo code. Stripe allows one discount per order, so this explains why the code waits until the gift card is removed."
-            }
-          - {
               name: birthdayTitle,
               label: "Birthday Club headline",
               widget: string,

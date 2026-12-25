@@ -1193,8 +1193,8 @@ assert(
     );
     eq(
       JSON.parse(mockLocalStorage.getItem("yl_applied_gift_card")),
-      { code: "YALL-GOOD1", balance: 50, valid: true },
-      "applyGiftCard stores only {code, balance, valid}"
+      [{ code: "YALL-GOOD1", balance: 50, valid: true }],
+      "applyGiftCard stores an array of {code, balance, valid}"
     );
 
     /* The same card typed three ways is one card. gift-card.js hands
@@ -1217,33 +1217,41 @@ assert(
     );
     [" yall-abc1-def2-gh34 ", "yallabc1def2gh34", "YALL-ABC1DEF2-GH34"].forEach((typed) => {
       YLCart.applyGiftCard({ code: typed, balance: 50, valid: true });
+      const stored = JSON.parse(mockLocalStorage.getItem("yl_applied_gift_card"));
       eq(
-        JSON.parse(mockLocalStorage.getItem("yl_applied_gift_card")).code,
-        "YALL-ABC1-DEF2-GH34",
-        `applyGiftCard stores ${JSON.stringify(typed)} in its canonical form`
+        stored.filter((c) => c.code === "YALL-ABC1-DEF2-GH34").length,
+        1,
+        `applyGiftCard stores ${JSON.stringify(typed)} once in its canonical form`
       );
     });
+    YLCart.clear();
+    storage.set(
+      "yl-cart-v1",
+      JSON.stringify({
+        version: 1,
+        items: [{ id: "physical-item", qty: 1, price: 20, name: "Physical Item" }]
+      })
+    );
+    YLCart.init({ force: true });
     YLCart.applyGiftCard({ code: "  yall-good1  ", balance: 50, valid: true });
 
     footHTML = drawerFootHTML();
     /* $20 of goods is under the $40 default threshold, so $10 shipping
-       applies. The card covers the $20 of goods and NOT the postage: Stripe
-       applies the Worker's amount_off coupon to line items only, never to the
-       shipping rate, so the drawer must not promise a $30 discount that
-       checkout then honours as $20. */
+       applies. The $50 card covers both the $20 of goods and the $10 shipping
+       ($30 total), leaving $0 estimated total. */
     assert(
       footHTML.includes("<span>Shipping</span><strong>$10"),
       "Shipping line charges $10.00 below the threshold"
     );
     assert(
-      footHTML.includes("-$20") && !footHTML.includes("-$30"),
-      "Gift card is capped on the goods subtotal, not subtotal + shipping"
+      footHTML.includes("-$30"),
+      "Gift card covers goods subtotal plus shipping ($20 + $10 = $30)"
     );
     assert(
-      /Estimated total \(before tax\)<\/span><strong>\$10/.test(footHTML.replace(/\s+/g, " ")) ||
-        footHTML.includes("$10.00</strong>") ||
-        footHTML.includes("<strong>$10</strong>"),
-      "The estimate leaves the $10 postage to be paid"
+      /Estimated total \(before tax\)<\/span><strong>\$0/.test(footHTML.replace(/\s+/g, " ")) ||
+        footHTML.includes("$0.00</strong>") ||
+        footHTML.includes("<strong>$0</strong>"),
+      "The estimate shows $0 when the gift card covers goods and shipping"
     );
     assert(
       footHTML.includes("Estimated total (before tax)"),
@@ -1259,7 +1267,7 @@ assert(
       initialAmount: 50
     });
     eq(
-      Object.keys(JSON.parse(mockLocalStorage.getItem("yl_applied_gift_card"))).sort(),
+      Object.keys(JSON.parse(mockLocalStorage.getItem("yl_applied_gift_card"))[1]).sort(),
       ["balance", "code", "valid"],
       "applyGiftCard drops every other field the balance endpoint returns"
     );
@@ -1579,7 +1587,7 @@ assert(
       "409 setup: a gift card is applied before checkout"
     );
     eq(
-      JSON.parse(mockLocalStorage.getItem("yl_applied_gift_card")).code,
+      JSON.parse(mockLocalStorage.getItem("yl_applied_gift_card"))[0].code,
       "YALL-ABC1-DEF2-GH34",
       "409 setup: the applied card is stored in its normalised form"
     );
@@ -1684,7 +1692,7 @@ assert(
     );
     eq(
       JSON.parse(mockLocalStorage.getItem("yl_applied_gift_card") || "null") &&
-        JSON.parse(mockLocalStorage.getItem("yl_applied_gift_card")).code,
+        JSON.parse(mockLocalStorage.getItem("yl_applied_gift_card"))[0].code,
       "YALL-KEEP-KEEP-KEEP",
       "A 400 leaves the applied gift card alone"
     );
@@ -2518,7 +2526,8 @@ assert(
         "WELCOME10"
       );
       eq(both.gift_card_code, "YALL-AAAA-BBBB-CCCC", "with a gift card the card is sent");
-      eq(both.discount_code, undefined, "...and the promo code is NOT (one discount per session)");
+      eq(both.gift_card_codes, ["YALL-AAAA-BBBB-CCCC"], "...alongside gift_card_codes array");
+      eq(both.discount_code, "WELCOME10", "...and the promo code is sent too (stacking)");
       eq(
         internals.toCheckoutPayload([{ id: "a", qty: 1 }], null, null, false, "", "!!")
           .discount_code,
@@ -2606,21 +2615,24 @@ assert(
       foot = drawerFootHTML();
       assert(foot.includes("Promo code (WELCOME10)"), "a reload keeps the applied code");
 
-      // A gift card takes the session's one discount: the code goes idle.
+      // A gift card stacks with the promo code: both apply (promo on goods, gift card on remaining goods + shipping).
       YLCart.applyGiftCard({ code: "YALL-GOOD1", balance: 50, valid: true });
       foot = drawerFootHTML();
       assert(
-        !foot.includes("Promo code (WELCOME10)"),
-        "with a gift card applied the promo line is gone"
+        foot.includes("Promo code (WELCOME10)") && foot.includes("-$2"),
+        "with a gift card applied the promo line stays active"
       );
       assert(
-        foot.includes("yl-cart-promo-idle") && foot.includes("be combined"),
-        "...and the one-or-the-other rule is explained beside the code"
+        !foot.includes("yl-cart-promo-idle"),
+        "...and the promo panel is no longer marked idle"
       );
-      assert(foot.includes("-$20"), "...while the gift card discounts the goods");
+      assert(
+        foot.includes("-$28"),
+        "...while the gift card covers remaining goods + shipping ($18 + $10)"
+      );
       assert(
         JSON.parse(mockLocalStorage.getItem("yl_applied_promo")).code === "WELCOME10",
-        "...the code stays stored for when the card is removed"
+        "...the code stays stored alongside the gift card"
       );
       /* The gift card's own Remove, by the selector cart.js binds it with:
          the promo box shares the bare class (see GC_REMOVE in cart.js). */
@@ -2634,7 +2646,7 @@ assert(
       foot = drawerFootHTML();
       assert(
         foot.includes("Promo code (WELCOME10)") && foot.includes("-$2"),
-        "removing the gift card brings the code back"
+        "removing the gift card leaves the promo code active"
       );
 
       // A minimum the cart does not reach: the code stays, the line drops.
@@ -3043,6 +3055,75 @@ assert(
       const kids = mockDocument.body.children;
       [landmark, alreadyInert].forEach((el) => kids.splice(kids.indexOf(el), 1));
       delete mockDocument.activeElement;
+    }
+
+    // Multi-gift-card cap (max 5), legacy single-object migration, and targeted 409 removal
+    {
+      storage.clear();
+      storage.set(
+        "yl-cart-v1",
+        JSON.stringify({
+          version: 1,
+          items: [{ id: "physical-item", qty: 2, price: 20, name: "Physical Item" }]
+        })
+      );
+      // Legacy single-object format auto-migrates to array on init
+      mockLocalStorage.setItem(
+        "yl_applied_gift_card",
+        JSON.stringify({ code: "YALL-LEGC-0001-AAAA", balance: 10, valid: true })
+      );
+      YLCart.init({ force: true });
+      eq(
+        YLCart.applyGiftCard({ code: "YALL-CARD-0002-BBBB", balance: 10, valid: true }),
+        true,
+        "multi-card: 2nd card stacks onto migrated legacy card"
+      );
+      eq(
+        YLCart.applyGiftCard({ code: "YALL-CARD-0003-CCCC", balance: 5, valid: true }),
+        true,
+        "multi-card: 3rd card accepted"
+      );
+      eq(
+        YLCart.applyGiftCard({ code: "YALL-CARD-0004-DDDD", balance: 5, valid: true }),
+        true,
+        "multi-card: 4th card accepted"
+      );
+      eq(
+        YLCart.applyGiftCard({ code: "YALL-CARD-0005-EEEE", balance: 5, valid: true }),
+        true,
+        "multi-card: 5th card accepted"
+      );
+      eq(
+        YLCart.applyGiftCard({ code: "YALL-CARD-0006-FFFF", balance: 5, valid: true }),
+        false,
+        "multi-card: 6th card refused at MAX_GIFT_CARDS=5"
+      );
+      eq(
+        JSON.parse(mockLocalStorage.getItem("yl_applied_gift_card")).length,
+        5,
+        "multi-card: exactly 5 cards stored in order"
+      );
+
+      // Targeted 409 naming only the 2nd card removes only that card and keeps the other 4
+      global.fetch = async () => ({
+        ok: false,
+        status: 409,
+        json: async () => ({
+          error: "Gift card YALL-****-****-BBBB balance changed.",
+          giftCardCode: "YALL-CARD-0002-BBBB"
+        })
+      });
+      checkoutButton()._listeners = {};
+      YLCart.open();
+      checkoutButton()._fire("click");
+      await new Promise((r) => setTimeout(r, 0));
+      await new Promise((r) => setTimeout(r, 0));
+      const remaining = JSON.parse(mockLocalStorage.getItem("yl_applied_gift_card"));
+      eq(remaining.length, 4, "targeted 409: only the named card is removed");
+      assert(
+        !remaining.some((c) => c.code === "YALL-CARD-0002-BBBB"),
+        "targeted 409: the named card is gone while the other 4 survive"
+      );
     }
 
     // Clean up
