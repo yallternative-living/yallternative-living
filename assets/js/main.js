@@ -3254,6 +3254,73 @@
     document.getElementById("wishClose").addEventListener("click", closeWishDrawer);
   }
 
+  var DIALOG_FOCUSABLE_SELECTOR =
+    'button:not(:disabled), a[href], input:not([type="hidden"]):not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex]:not(:disabled)';
+
+  function trapDialogTabFocus(e, container) {
+    if (!e || e.key !== "Tab" || !container || typeof container.querySelectorAll !== "function") {
+      return;
+    }
+    var allFocusables = Array.from(container.querySelectorAll(DIALOG_FOCUSABLE_SELECTOR));
+    var focusables = allFocusables.filter(function (el) {
+      if (!el) return false;
+      if (el.disabled || (typeof el.hasAttribute === "function" && el.hasAttribute("disabled"))) {
+        return false;
+      }
+      if (
+        el.tagName === "INPUT" &&
+        (el.type === "hidden" ||
+          (typeof el.getAttribute === "function" && el.getAttribute("type") === "hidden"))
+      ) {
+        return false;
+      }
+      if (
+        el.hidden ||
+        (typeof el.hasAttribute === "function" && el.hasAttribute("hidden")) ||
+        (typeof el.getAttribute === "function" && el.getAttribute("aria-hidden") === "true")
+      ) {
+        return false;
+      }
+      if (
+        (typeof el.tabIndex === "number" && el.tabIndex < 0) ||
+        (typeof el.getAttribute === "function" && el.getAttribute("tabindex") === "-1")
+      ) {
+        return false;
+      }
+      if (
+        typeof el.closest === "function" &&
+        el.closest("[hidden], [style*='display: none'], .is-hidden")
+      ) {
+        return false;
+      }
+      return true;
+    });
+    if (focusables.length === 0) {
+      e.preventDefault();
+      return;
+    }
+    var first = focusables[0];
+    var last = focusables[focusables.length - 1];
+
+    if (focusables.length === 1) {
+      e.preventDefault();
+      first.focus();
+      return;
+    }
+
+    if (e.shiftKey) {
+      if (document.activeElement === first || !focusables.includes(document.activeElement)) {
+        e.preventDefault();
+        last.focus();
+      }
+    } else {
+      if (document.activeElement === last || !focusables.includes(document.activeElement)) {
+        e.preventDefault();
+        first.focus();
+      }
+    }
+  }
+
   document.addEventListener("keydown", function (e) {
     var drawer = document.getElementById("wishDrawer");
     if (!drawer) return;
@@ -3265,19 +3332,8 @@
     // the drawer's own controls, not escape into the rest of the page
     // (which a keyboard user would otherwise have to tab all the way
     // through -- header, hero, every product card -- to get back).
-    if (e.key !== "Tab" || !drawer.classList.contains("open")) return;
-    var focusable = drawer.querySelectorAll(
-      'button, a[href], input, select, textarea, [tabindex]:not([tabindex="-1"])'
-    );
-    if (!focusable.length) return;
-    var first = focusable[0],
-      last = focusable[focusable.length - 1];
-    if (e.shiftKey && document.activeElement === first) {
-      e.preventDefault();
-      last.focus();
-    } else if (!e.shiftKey && document.activeElement === last) {
-      e.preventDefault();
-      first.focus();
+    if (e.key === "Tab" && drawer.classList.contains("open")) {
+      trapDialogTabFocus(e, drawer);
     }
   });
   function openWishDrawer() {
@@ -3845,29 +3901,7 @@
       return;
     }
     if (e.key === "Tab") {
-      var focusables = Array.prototype.filter.call(
-        state.modal.querySelectorAll(
-          'button:not([disabled]):not([tabindex="-1"]), input:not([type="hidden"]):not([disabled]):not([tabindex="-1"]), [tabindex]:not([tabindex="-1"])'
-        ),
-        function (el) {
-          return !el.closest("[hidden]");
-        }
-      );
-      if (!focusables.length) return;
-      var first = focusables[0];
-      var last = focusables[focusables.length - 1];
-
-      if (e.shiftKey) {
-        if (document.activeElement === first) {
-          e.preventDefault();
-          last.focus();
-        }
-      } else {
-        if (document.activeElement === last) {
-          e.preventDefault();
-          first.focus();
-        }
-      }
+      trapDialogTabFocus(e, state.modal);
     }
   }
 
@@ -11812,24 +11846,7 @@
         return;
       }
       if (e.key === "Tab") {
-        var focusables = modal.querySelectorAll(
-          'button, input, select, textarea, a[href], [tabindex]:not([tabindex="-1"])'
-        );
-        if (!focusables.length) return;
-        var first = focusables[0];
-        var last = focusables[focusables.length - 1];
-
-        if (e.shiftKey) {
-          if (document.activeElement === first) {
-            e.preventDefault();
-            last.focus();
-          }
-        } else {
-          if (document.activeElement === last) {
-            e.preventDefault();
-            first.focus();
-          }
-        }
+        trapDialogTabFocus(e, modal);
       }
     });
 
@@ -13639,41 +13656,7 @@
       }
 
       if (e.key === "Tab") {
-        var allFocusables = Array.from(
-          modal.querySelectorAll(
-            'input:not([disabled]):not([type="hidden"]), button:not([hidden]):not([disabled]), a[href], [tabindex]:not([disabled])'
-          )
-        );
-        var focusables = allFocusables.filter(function (el) {
-          if (el.hasAttribute("hidden") || el.getAttribute("aria-hidden") === "true") return false;
-          if (el.tabIndex < 0 || el.getAttribute("tabindex") === "-1") return false;
-          if (el.closest("[hidden], [style*='display: none'], .is-hidden")) return false;
-          return true;
-        });
-        if (focusables.length === 0) {
-          e.preventDefault();
-          return;
-        }
-        var first = focusables[0];
-        var last = focusables[focusables.length - 1];
-
-        if (focusables.length === 1) {
-          e.preventDefault();
-          first.focus();
-          return;
-        }
-
-        if (e.shiftKey) {
-          if (document.activeElement === first || !focusables.includes(document.activeElement)) {
-            e.preventDefault();
-            last.focus();
-          }
-        } else {
-          if (document.activeElement === last || !focusables.includes(document.activeElement)) {
-            e.preventDefault();
-            first.focus();
-          }
-        }
+        trapDialogTabFocus(e, modal);
       }
     });
 
@@ -16003,6 +15986,7 @@
       isWished: isWished,
       currentTheme: currentTheme,
       renderWishDrawer: renderWishDrawer,
+      trapDialogTabFocus: trapDialogTabFocus,
       getEventDateParts: getEventDateParts,
       getNextDayStr: getNextDayStr,
       getCalendarDates: getCalendarDates,

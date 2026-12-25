@@ -4697,6 +4697,241 @@ eq(
     "formatPostDate passes an unparseable date through untouched"
   );
 
+  // Shared dialog Tab focus-trap helper (trapDialogTabFocus)
+  (function testTrapDialogTabFocus() {
+    function makeFocusControl(name, opts = {}) {
+      const ctrl = createMockElement(opts.tag || "button");
+      ctrl.id = name;
+      if (opts.disabled) {
+        ctrl.disabled = true;
+        ctrl.setAttribute("disabled", "");
+      }
+      if (opts.hidden) ctrl.hidden = true;
+      if (opts.ariaHidden) ctrl.setAttribute("aria-hidden", "true");
+      if (opts.tabindexAttr !== undefined) ctrl.setAttribute("tabindex", String(opts.tabindexAttr));
+      if (opts.tabIndex !== undefined) ctrl.tabIndex = opts.tabIndex;
+      if (opts.type) {
+        ctrl.type = opts.type;
+        ctrl.setAttribute("type", opts.type);
+      }
+      if (opts.hiddenAncestor) {
+        ctrl.closest = (sel) => (sel.includes(opts.hiddenAncestor) ? {} : null);
+      } else if (opts.omitClosest) {
+        delete ctrl.closest;
+      }
+      ctrl.focusedCount = 0;
+      ctrl.focus = () => {
+        ctrl.focusedCount++;
+        mockDocument.activeElement = ctrl;
+      };
+      return ctrl;
+    }
+
+    function makeTabEvent(shiftKey = false, key = "Tab") {
+      return {
+        key,
+        shiftKey,
+        defaultPrevented: false,
+        preventDefault() {
+          this.defaultPrevented = true;
+        }
+      };
+    }
+
+    let seenSelector = "";
+    function makeContainer(elements) {
+      return {
+        querySelectorAll(sel) {
+          seenSelector = sel;
+          return elements;
+        }
+      };
+    }
+
+    const prevActive = mockDocument.activeElement;
+    try {
+      // 1. Forward Tab wrap & middle passthrough
+      const first = makeFocusControl("first");
+      const middle = makeFocusControl("middle", { tag: "input" });
+      const last = makeFocusControl("last", { tag: "a" });
+      const container = makeContainer([first, middle, last]);
+
+      mockDocument.activeElement = last;
+      const fwdWrap = makeTabEvent(false);
+      main.trapDialogTabFocus(fwdWrap, container);
+      assert(fwdWrap.defaultPrevented, "trapDialogTabFocus: forward Tab on last prevents default");
+      eq(
+        mockDocument.activeElement,
+        first,
+        "trapDialogTabFocus: forward Tab on last wraps to first"
+      );
+      assert(
+        seenSelector.includes("button:not(:disabled)") &&
+          seenSelector.includes("a[href]") &&
+          seenSelector.includes('input:not([type="hidden"]):not(:disabled)') &&
+          seenSelector.includes("select:not(:disabled)") &&
+          seenSelector.includes("textarea:not(:disabled)") &&
+          seenSelector.includes("[tabindex]:not(:disabled)"),
+        "trapDialogTabFocus: queries all dialog control types while excluding :disabled"
+      );
+
+      mockDocument.activeElement = middle;
+      const fwdMiddle = makeTabEvent(false);
+      main.trapDialogTabFocus(fwdMiddle, container);
+      assert(
+        !fwdMiddle.defaultPrevented,
+        "trapDialogTabFocus: forward Tab on middle element allows native tab order"
+      );
+      eq(
+        mockDocument.activeElement,
+        middle,
+        "trapDialogTabFocus: forward Tab on middle element does not hijack focus"
+      );
+
+      // 2. Shift+Tab wrap & middle passthrough
+      mockDocument.activeElement = first;
+      const revWrap = makeTabEvent(true);
+      main.trapDialogTabFocus(revWrap, container);
+      assert(revWrap.defaultPrevented, "trapDialogTabFocus: Shift+Tab on first prevents default");
+      eq(mockDocument.activeElement, last, "trapDialogTabFocus: Shift+Tab on first wraps to last");
+
+      mockDocument.activeElement = middle;
+      const revMiddle = makeTabEvent(true);
+      main.trapDialogTabFocus(revMiddle, container);
+      assert(
+        !revMiddle.defaultPrevented,
+        "trapDialogTabFocus: Shift+Tab on middle element allows native tab order"
+      );
+
+      // 3. Hidden, disabled, negative tabindex, hidden input, and hidden-ancestor exclusion
+      const hiddenAttrEl = makeFocusControl("hiddenAttr", { hidden: true });
+      const ariaHiddenEl = makeFocusControl("ariaHidden", { ariaHidden: true });
+      const disabledEl = makeFocusControl("disabledBtn", { disabled: true });
+      const hiddenInputEl = makeFocusControl("hiddenInput", { tag: "input", type: "hidden" });
+      const negTabIndexEl = makeFocusControl("negTabIndex", { tabIndex: -1 });
+      const negTabAttrEl = makeFocusControl("negTabAttr", { tabindexAttr: -1 });
+      const hiddenAncEl = makeFocusControl("hiddenAnc", { hiddenAncestor: "[hidden]" });
+      const displayNoneAncEl = makeFocusControl("displayNoneAnc", {
+        hiddenAncestor: "[style*='display: none']"
+      });
+      const isHiddenAncEl = makeFocusControl("isHiddenAnc", { hiddenAncestor: ".is-hidden" });
+      const visibleA = makeFocusControl("visibleA", { omitClosest: true });
+      const visibleB = makeFocusControl("visibleB");
+
+      const mixedContainer = makeContainer([
+        hiddenAttrEl,
+        ariaHiddenEl,
+        disabledEl,
+        hiddenInputEl,
+        visibleA,
+        negTabIndexEl,
+        negTabAttrEl,
+        hiddenAncEl,
+        displayNoneAncEl,
+        isHiddenAncEl,
+        visibleB
+      ]);
+
+      mockDocument.activeElement = visibleB;
+      const mixedFwd = makeTabEvent(false);
+      main.trapDialogTabFocus(mixedFwd, mixedContainer);
+      assert(
+        mixedFwd.defaultPrevented,
+        "trapDialogTabFocus: skips hidden/disabled controls on forward wrap"
+      );
+      eq(
+        mockDocument.activeElement,
+        visibleA,
+        "trapDialogTabFocus: wraps to first visible enabled control (even without closest())"
+      );
+
+      mockDocument.activeElement = visibleA;
+      const mixedRev = makeTabEvent(true);
+      main.trapDialogTabFocus(mixedRev, mixedContainer);
+      assert(
+        mixedRev.defaultPrevented,
+        "trapDialogTabFocus: skips hidden/disabled controls on Shift+Tab wrap"
+      );
+      eq(
+        mockDocument.activeElement,
+        visibleB,
+        "trapDialogTabFocus: Shift+Tab wraps to last visible enabled control"
+      );
+
+      // 4. Single-element focus retention
+      const solo = makeFocusControl("solo");
+      const soloContainer = makeContainer([disabledEl, solo, hiddenAttrEl]);
+      mockDocument.activeElement = solo;
+      const soloTab = makeTabEvent(false);
+      main.trapDialogTabFocus(soloTab, soloContainer);
+      assert(
+        soloTab.defaultPrevented,
+        "trapDialogTabFocus: single control prevents default on Tab"
+      );
+      eq(solo.focusedCount, 1, "trapDialogTabFocus: single control retains focus on Tab");
+
+      const soloShiftTab = makeTabEvent(true);
+      main.trapDialogTabFocus(soloShiftTab, soloContainer);
+      assert(
+        soloShiftTab.defaultPrevented,
+        "trapDialogTabFocus: single control prevents default on Shift+Tab"
+      );
+      eq(solo.focusedCount, 2, "trapDialogTabFocus: single control retains focus on Shift+Tab");
+
+      // 5. Empty-container prevention (both truly empty and all-excluded)
+      const emptyEvt = makeTabEvent(false);
+      main.trapDialogTabFocus(emptyEvt, makeContainer([]));
+      assert(
+        emptyEvt.defaultPrevented,
+        "trapDialogTabFocus: empty container calls preventDefault so focus cannot leak"
+      );
+
+      const allExcludedEvt = makeTabEvent(true);
+      main.trapDialogTabFocus(allExcludedEvt, makeContainer([hiddenAttrEl, disabledEl]));
+      assert(
+        allExcludedEvt.defaultPrevented,
+        "trapDialogTabFocus: container with only hidden/disabled controls calls preventDefault"
+      );
+
+      // 6. Outside-focus recovery
+      const outsideEl = makeFocusControl("outside");
+      mockDocument.activeElement = outsideEl;
+      const outsideFwd = makeTabEvent(false);
+      main.trapDialogTabFocus(outsideFwd, container);
+      assert(
+        outsideFwd.defaultPrevented,
+        "trapDialogTabFocus: Tab from outside container prevents default"
+      );
+      eq(
+        mockDocument.activeElement,
+        first,
+        "trapDialogTabFocus: Tab from outside container recovers focus to first element"
+      );
+
+      mockDocument.activeElement = outsideEl;
+      const outsideRev = makeTabEvent(true);
+      main.trapDialogTabFocus(outsideRev, container);
+      assert(
+        outsideRev.defaultPrevented,
+        "trapDialogTabFocus: Shift+Tab from outside container prevents default"
+      );
+      eq(
+        mockDocument.activeElement,
+        last,
+        "trapDialogTabFocus: Shift+Tab from outside container recovers focus to last element"
+      );
+
+      // 7. Non-Tab key ignored
+      const enterEvt = makeTabEvent(false, "Enter");
+      mockDocument.activeElement = last;
+      main.trapDialogTabFocus(enterEvt, container);
+      assert(!enterEvt.defaultPrevented, "trapDialogTabFocus: ignores non-Tab keys");
+      eq(mockDocument.activeElement, last, "trapDialogTabFocus: leaves focus unchanged on non-Tab");
+    } finally {
+      mockDocument.activeElement = prevActive;
+    }
+  })();
+
   await Promise.all(pendingAsync);
   console.log(`\nmain.test.js: ${passed} passed, ${failed} failed`);
   process.exit(failed ? 1 : 0);
