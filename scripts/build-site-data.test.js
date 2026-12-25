@@ -1266,22 +1266,37 @@ const netlifyToml = fs.readFileSync(path.join(__dirname, "..", "netlify.toml"), 
     assert(/status = 404/.test(rule), "netlify.toml returns 404 for " + blocked);
   }
 });
-/* The Worker answers every /api/* route (checkout, gift-card-balance,
-   stripe-webhook, order-status, restock), so the proxy is a wildcard that
-   forwards the matched remainder with :splat. No rule may exist for the
-   retired /.netlify/functions/* paths: Netlify reserves that prefix and
-   rejects such rules at deploy time. */
-const checkoutIdx = netlifyToml.indexOf('from = "/api/*"');
-assert(checkoutIdx !== -1, "netlify.toml proxies /api/* to the Worker");
+/* The Worker answers every /api/* route directly through Cloudflare Worker
+   routes in workers/wrangler.toml (with workers_dev = false), so netlify.toml
+   must NOT proxy /api/* to *.workers.dev. No rule may exist for the retired
+   /.netlify/functions/* paths either: Netlify reserves that prefix and rejects
+   such rules at deploy time. */
 assert(
-  netlifyToml.indexOf('from = "/scripts/*"') > checkoutIdx,
-  "the /api/* proxy precedes the source-blocking 404 rules"
+  netlifyToml.indexOf('from = "/api/*"') === -1,
+  "netlify.toml no longer carries a /api/* workers.dev proxy rule"
+);
+assert(!/\.workers\.dev/.test(netlifyToml), "netlify.toml has no workers.dev redirect target");
+const wranglerToml = fs.readFileSync(
+  path.join(__dirname, "..", "workers", "wrangler.toml"),
+  "utf8"
 );
 assert(
-  /from = "\/api\/\*"\n\s+to = "https:\/\/[^"]+\.workers\.dev\/:splat"\n\s+status = 200/.test(
-    netlifyToml
-  ),
-  "/api/* is a 200 proxy to the Worker with :splat forwarding"
+  !/^workers_dev = true$/m.test(wranglerToml) &&
+    (wranglerToml.match(/^workers_dev = false$/gm) || []).length >= 2,
+  "workers/wrangler.toml disables workers_dev in both production and staging"
+);
+assert(
+  /pattern\s*=\s*"yallternativeliving\.com\/api\/\*"/.test(wranglerToml),
+  "workers/wrangler.toml binds the production Worker to yallternativeliving.com/api/*"
+);
+const workerHttpSrc = fs.readFileSync(
+  path.join(__dirname, "..", "workers", "routes", "http.js"),
+  "utf8"
+);
+assert(
+  !/request\.headers\.get\(\s*["']X-Forwarded-For["']\s*\)/i.test(workerHttpSrc) &&
+    /request\.headers\.get\(\s*["']CF-Connecting-IP["']\s*\)/.test(workerHttpSrc),
+  "workers/routes/http.js clientIp() reads CF-Connecting-IP and ignores X-Forwarded-For"
 );
 assert(
   netlifyToml.indexOf('from = "/.netlify/functions/') === -1,

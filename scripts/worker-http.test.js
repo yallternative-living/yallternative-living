@@ -130,13 +130,15 @@ async function runWorkerHttpTests() {
     "stripControlChars trims leading/trailing whitespace including CR, LF, and tab"
   );
 
-  // Through Netlify: Netlify appends the shopper, Cloudflare appends Netlify.
+  // Traffic reaches the Worker directly through Cloudflare (workers_dev = false,
+  // no Netlify proxy hop). CF-Connecting-IP is always authoritative and
+  // X-Forwarded-For is ignored unconditionally.
   eq(
     clientIp(
       req({ "X-Forwarded-For": "203.0.113.5, 198.51.100.20", "CF-Connecting-IP": "198.51.100.20" })
     ),
-    "203.0.113.5",
-    "the entry before Cloudflare's own append is the client"
+    "198.51.100.20",
+    "CF-Connecting-IP wins even when X-Forwarded-For carries another IP"
   );
   eq(
     clientIp(
@@ -145,22 +147,19 @@ async function runWorkerHttpTests() {
         "CF-Connecting-IP": "198.51.100.20"
       })
     ),
-    "203.0.113.5",
-    "a caller-prepended entry is ignored in favour of the hop Netlify added"
+    "198.51.100.20",
+    "arbitrary caller-supplied X-Forwarded-For chains are ignored"
   );
   eq(
     clientIp(
       req({
-        "X-Forwarded-For": "   1.2.3.4 ,203.0.113.5 , 198.51.100.20 ",
-        "CF-Connecting-IP": "198.51.100.20"
+        "X-Forwarded-For": "   1.2.3.4 ,203.0.113.5 ",
+        "CF-Connecting-IP": "  203.0.113.11  "
       })
     ),
-    "203.0.113.5",
-    "whitespace around entries does not matter"
+    "203.0.113.11",
+    "CF-Connecting-IP is trimmed and X-Forwarded-For is ignored"
   );
-
-  // Direct to the Cloudflare route: nothing left after the strip, so the
-  // address Cloudflare itself saw is the key.
   eq(
     clientIp(req({ "X-Forwarded-For": "203.0.113.5", "CF-Connecting-IP": "203.0.113.5" })),
     "203.0.113.5",
@@ -168,28 +167,30 @@ async function runWorkerHttpTests() {
   );
   eq(clientIp(req({ "CF-Connecting-IP": "203.0.113.5" })), "203.0.113.5", "...with no XFF at all");
 
-  // No Cloudflare header (unit tests, local dev): the last XFF entry.
-  eq(clientIp(req({ "X-Forwarded-For": "203.0.113.5" })), "203.0.113.5", "single XFF entry");
+  // Without CF-Connecting-IP, X-Forwarded-For is still never trusted.
+  eq(
+    clientIp(req({ "X-Forwarded-For": "203.0.113.5" })),
+    "unknown",
+    "X-Forwarded-For alone is ignored and returns 'unknown'"
+  );
   eq(
     clientIp(req({ "X-Forwarded-For": "1.2.3.4, 203.0.113.5" })),
-    "203.0.113.5",
-    "last XFF entry without a Cloudflare header"
+    "unknown",
+    "multi-hop X-Forwarded-For without CF-Connecting-IP returns 'unknown'"
   );
   eq(clientIp(req({})), "unknown", "nothing at all is 'unknown', never empty");
+  eq(
+    clientIp(req({ "CF-Connecting-IP": "   " })),
+    "unknown",
+    "whitespace-only CF-Connecting-IP returns 'unknown'"
+  );
 
-  // Oversized entries cannot be used as a key.
+  // Oversized CF-Connecting-IP is length-capped at 45 characters (max IPv6 length).
   const long = "x".repeat(60);
   eq(
-    clientIp(
-      req({ "X-Forwarded-For": `${long}, 203.0.113.5`, "CF-Connecting-IP": "198.51.100.20" })
-    ),
-    "203.0.113.5",
-    "an over-long entry is skipped"
-  );
-  eq(
-    clientIp(req({ "X-Forwarded-For": long, "CF-Connecting-IP": "198.51.100.20" })),
-    "198.51.100.20",
-    "...and only over-long entries fall back to CF-Connecting-IP"
+    clientIp(req({ "CF-Connecting-IP": long, "X-Forwarded-For": "203.0.113.5" })),
+    "x".repeat(45),
+    "CF-Connecting-IP is length-capped at 45 characters"
   );
 
   console.log(`\nworker-http.test.js: ${passed} passed, ${failed} failed`);

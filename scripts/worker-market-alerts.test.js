@@ -199,7 +199,7 @@ function postJson(body, headers = {}) {
     headers: {
       "Content-Type": "application/json",
       Origin: SITE,
-      "X-Forwarded-For": freshIp(),
+      "CF-Connecting-IP": freshIp(),
       ...headers
     },
     body: typeof body === "string" ? body : JSON.stringify(body)
@@ -212,7 +212,7 @@ function postForm(fields, headers = {}) {
     headers: {
       "Content-Type": "application/x-www-form-urlencoded",
       Origin: SITE,
-      "X-Forwarded-For": freshIp(),
+      "CF-Connecting-IP": freshIp(),
       ...headers
     },
     body: new URLSearchParams(fields).toString()
@@ -345,14 +345,14 @@ function subscribe(env, email, createdAt, consentText) {
     await withMocks(async () => {
       for (let i = 0; i < mod.MARKET_ALERT_RATE_LIMIT.limit; i++) {
         const res = await worker.fetch(
-          postJson({ email: `person${i}@example.com` }, { "X-Forwarded-For": ip }),
+          postJson({ email: `person${i}@example.com` }, { "CF-Connecting-IP": ip }),
           env,
           noCtx
         );
         assert.equal(res.status, 200, `signup ${i + 1} is allowed`);
       }
       const res = await worker.fetch(
-        postJson({ email: "sixth@example.com" }, { "X-Forwarded-For": ip }),
+        postJson({ email: "sixth@example.com" }, { "CF-Connecting-IP": ip }),
         env,
         noCtx
       );

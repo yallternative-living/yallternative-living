@@ -3436,60 +3436,52 @@ try {
   fail("netlify.toml devDependency check", e.message);
 }
 
-section("Checkout proxy (cart.js -> netlify.toml -> Cloudflare Worker)");
+section("Checkout routing (cart.js -> Cloudflare Worker route, no Netlify workers.dev proxy)");
 try {
   var cartSrc = fs.readFileSync(path.join(ROOT, "assets/js/cart.js"), "utf8");
   var cartMatch = cartSrc.match(/CHECKOUT_URL\s*=\s*"([^"]+)"/);
   var netlifySrc = fs.readFileSync(path.join(ROOT, "netlify.toml"), "utf8");
-  // The Worker answers every /api/* route, so the proxy is a wildcard rule.
-  // Find the /api/* wildcard proxy block (the BLOCKED_PATHS 404 rules come first).
-  var redirectMatch = netlifySrc.match(
-    /\[\[redirects\]\]\s*\n\s*from\s*=\s*"(\/api\/\*)"[\s\S]*?to\s*=\s*"([^"]+)"[\s\S]*?status\s*=\s*(\d+)/
-  );
+  var wranglerSrc = fs.readFileSync(path.join(ROOT, "workers/wrangler.toml"), "utf8");
 
   if (!cartMatch) {
     fail("cart.js declares a CHECKOUT_URL");
-  } else if (!redirectMatch) {
-    fail("netlify.toml has a [[redirects]] rule for /api/*", "none found");
+  } else if (cartMatch[1].indexOf("/api/") === 0) {
+    ok("cart.js posts to same-origin /api/* (" + cartMatch[1] + ")");
   } else {
-    var proxyPrefix = redirectMatch[1].replace(/\*$/, "");
-    if (cartMatch[1].indexOf(proxyPrefix) === 0) {
-      ok(
-        "netlify.toml proxies the prefix cart.js posts under (" +
-          cartMatch[1] +
-          " via " +
-          redirectMatch[1] +
-          ")"
-      );
-    } else {
-      fail(
-        "netlify.toml proxy prefix covers cart.js CHECKOUT_URL",
-        "cart.js posts to " + cartMatch[1] + ", netlify.toml proxies " + redirectMatch[1]
-      );
-    }
+    fail("cart.js posts to same-origin /api/*", "found " + cartMatch[1]);
+  }
 
-    // status 200 is a proxy; 301/302 would send the browser cross-origin to
-    // workers.dev, where the CSP's connect-src 'self' blocks it and the POST
-    // body is dropped on the redirect.
-    if (redirectMatch[3] === "200") {
-      ok("checkout rule is a proxy (status 200), not a redirect");
-    } else {
-      fail("checkout rule is a proxy (status 200)", "found status " + redirectMatch[3]);
-    }
+  if (/from\s*=\s*"\/api\/\*"/.test(netlifySrc) || /\.workers\.dev/.test(netlifySrc)) {
+    fail(
+      "netlify.toml does not proxy /api/* to workers.dev",
+      "found legacy /api/* or workers.dev redirect rule in netlify.toml"
+    );
+  } else {
+    ok("netlify.toml carries no /api/* workers.dev proxy rule");
+  }
 
-    // :splat forwards the matched remainder (/checkout, /gift-card-balance,
-    // ...) to the Worker, which accepts paths with or without the /api prefix.
-    if (/^https:\/\/[^/]+\.workers\.dev\/:splat$/.test(redirectMatch[2])) {
-      ok("API proxy targets a Cloudflare workers.dev host over https and forwards :splat");
-    } else {
-      fail(
-        "API proxy targets a workers.dev host over https with :splat",
-        "found " + redirectMatch[2]
-      );
-    }
+  if (
+    !/^workers_dev = true$/m.test(wranglerSrc) &&
+    (wranglerSrc.match(/^workers_dev = false$/gm) || []).length >= 2
+  ) {
+    ok("workers/wrangler.toml disables workers_dev in production and staging");
+  } else {
+    fail(
+      "workers/wrangler.toml sets workers_dev = false in production and staging",
+      "workers_dev = true still present or missing workers_dev = false"
+    );
+  }
+
+  if (/pattern\s*=\s*"yallternativeliving\.com\/api\/\*"/.test(wranglerSrc)) {
+    ok("workers/wrangler.toml routes yallternativeliving.com/api/* directly to the Worker");
+  } else {
+    fail(
+      "workers/wrangler.toml configures a Cloudflare route for yallternativeliving.com/api/*",
+      "route pattern not found"
+    );
   }
 } catch (e) {
-  fail("checkout proxy wiring", e.message);
+  fail("checkout routing wiring", e.message);
 }
 
 /* ---------- Feature flags: content.json stays the single source of truth ----------

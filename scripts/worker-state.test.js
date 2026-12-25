@@ -1247,7 +1247,23 @@ function testWranglerConfig() {
     "the existing SITE_ORIGIN var survived the edit"
   );
   assert(/^main = "checkout.js"$/m.test(toml), "the existing entrypoint survived the edit");
-  assert(/^workers_dev = true$/m.test(toml), "the existing workers_dev setting survived the edit");
+  assert(
+    !/^workers_dev = true$/m.test(toml),
+    "workers_dev = true is disabled across all environments"
+  );
+  const workersDevFalseMatches = toml.match(/^workers_dev = false$/gm) || [];
+  assert(
+    workersDevFalseMatches.length >= 2,
+    "workers_dev = false is set for both production and staging"
+  );
+  assert(
+    /pattern\s*=\s*"yallternativeliving\.com\/api\/\*"/.test(toml),
+    "production configures a Cloudflare Worker route for yallternativeliving.com/api/*"
+  );
+  assert(
+    /pattern\s*=\s*"api-staging\.yallternativeliving\.com",\s*custom_domain\s*=\s*true/.test(toml),
+    "staging configures a Cloudflare Custom Domain"
+  );
 }
 
 /* ==========================================================================
@@ -1467,7 +1483,7 @@ async function testBalanceRoute() {
       post(
         "/api/gift-card-balance",
         { code: "YALL-RATE-RATE-RATE" },
-        { "X-Forwarded-For": "203.0.113.9" }
+        { "CF-Connecting-IP": "203.0.113.9" }
       ),
       limited,
       noCtx
@@ -1485,12 +1501,44 @@ async function testBalanceRoute() {
     post(
       "/api/gift-card-balance",
       { code: "YALL-RATE-RATE-RATE" },
-      { "X-Forwarded-For": "198.51.100.4" }
+      { "CF-Connecting-IP": "198.51.100.4" }
     ),
     limited,
     noCtx
   );
   eq(otherIp.status, 404, "the limit is per IP, not global");
+
+  // Regression: 15 POST /gift-card-balance requests from one CF-Connecting-IP
+  // with rotating X-Forwarded-For prefixes must share one bucket and hit 429
+  // starting at request 11 (limit = 10).
+  const rotatingStatuses = [];
+  for (let i = 1; i <= 15; i++) {
+    const res = await worker.fetch(
+      new Request("https://api.yallternativeliving.com/gift-card-balance", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Origin: "https://yallternativeliving.com",
+          "CF-Connecting-IP": "203.0.113.11",
+          "X-Forwarded-For": `198.51.100.${i}, 203.0.113.11`
+        },
+        body: JSON.stringify({ code: "YALL-AAAA-BBBB-CCCC" })
+      }),
+      limited,
+      noCtx
+    );
+    rotatingStatuses.push(res.status);
+  }
+  eq(
+    rotatingStatuses.slice(0, 10).every((s) => s === 404),
+    true,
+    "first 10 requests with rotating X-Forwarded-For are answered"
+  );
+  eq(
+    rotatingStatuses.slice(10),
+    [429, 429, 429, 429, 429],
+    "rotating X-Forwarded-For cannot bypass the 10-request limit (429 from request 11)"
+  );
 
   const unbound = await makeRouteEnv({ GIFT_CARD_LEDGER: undefined });
   const guarded = await worker.fetch(
@@ -2497,7 +2545,7 @@ async function testOrderStatusRoute() {
         post(
           "/api/order-status",
           { sessionId: "cs_does_not_exist_00", email: "a@b.com" },
-          { "X-Forwarded-For": "203.0.113.55" }
+          { "CF-Connecting-IP": "203.0.113.55" }
         ),
         limited,
         noCtx
@@ -2845,16 +2893,11 @@ function testNetlifyRedirects() {
   );
 
   const proxy = rules.find((r) => r.from === "/api/*");
-  assert(Boolean(proxy), "netlify.toml proxies the whole /api/* surface to the Worker");
-  eq(proxy && proxy.status, 200, "the proxy is a proxy (200), not a cross-origin redirect");
   assert(
-    Boolean(proxy) && /^https:\/\/[^/]+\.workers\.dev\/:splat$/.test(proxy.to),
-    "the proxy forwards the path with :splat, so every route reaches the Worker"
+    !proxy,
+    "netlify.toml no longer proxies /api/* to workers.dev (Cloudflare routes /api/* directly)"
   );
-  assert(
-    rules.findIndex((r) => r.from === "/api/*") < rules.findIndex((r) => r.from === "/scripts/*"),
-    "the proxy is matched before the blocked-path rules, as Netlify takes the first match"
-  );
+  assert(!/\.workers\.dev/.test(toml), "netlify.toml contains no workers.dev redirect targets");
 
   assert(
     !fs.existsSync(path.join(ROOT, "netlify", "functions")),
