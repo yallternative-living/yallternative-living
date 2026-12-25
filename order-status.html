@@ -125,12 +125,12 @@
         </noscript>
         <form id="orderStatusPageForm" class="order-status-page-form" novalidate>
           <div class="field" style="margin-bottom: 1rem;">
-            <label for="orderQueryInput"><strong>Order reference:</strong></label>
+            <label for="orderQueryInput"><strong>Order number or reference:</strong></label>
             <div class="search-input-wrap">
               <svg class="icon-search" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="7" width="20" height="14" rx="2" ry="2"></rect><path d="M16 21V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v16"></path></svg>
-              <input type="text" id="orderQueryInput" name="reference" placeholder="cs_live_..." autocomplete="off" spellcheck="false" required aria-describedby="orderQueryHint">
+              <input type="text" id="orderQueryInput" name="reference" placeholder="#A1B2C3D4 or cs_live_..." autocomplete="off" spellcheck="false" required aria-describedby="orderQueryHint">
             </div>
-            <p class="muted" id="orderQueryHint" style="font-size: 0.85rem; margin-top: 4px;">The Reference ID from your confirmation page and receipt email. It starts with <code>cs_</code>.</p>
+            <p class="muted" id="orderQueryHint" style="font-size: 0.85rem; margin-top: 4px;">The 8-character order number (like #A1B2C3D4) or full reference from your confirmation page and receipt email. Full references start with <code>cs_</code>.</p>
           </div>
           <div class="field" style="margin-bottom: 1rem;">
             <label for="orderEmailInput"><strong>Email used at checkout:</strong></label>

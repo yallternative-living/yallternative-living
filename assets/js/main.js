@@ -5811,6 +5811,10 @@
     return str.length <= 254 && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(str);
   }
 
+  function isShortOrderNumber(value) {
+    return /^#?[A-Za-z0-9]{8}$/.test(String(value == null ? "" : value).trim());
+  }
+
   /**
    * Client-side gate on the two fields. Returns the request body on success,
    * or the field to focus and the message to show on failure.
@@ -5822,37 +5826,23 @@
       return {
         ok: false,
         field: "reference",
-        message: "Enter the reference from your confirmation page and the email you ordered with."
+        message: "Enter your order number or reference and the email you ordered with."
       };
     }
     if (!ref) {
       return {
         ok: false,
         field: "reference",
-        message: "Enter the reference from your confirmation page (it starts with cs_)."
+        message:
+          "Enter your 8-character order number (like #A1B2C3D4) or full cs_ reference from your confirmation email."
       };
     }
-    /* "#A1B2C3D4" is the short number our confirmation email leads with
-       (the last 8 characters of the reference). The lookup needs the whole
-       reference, and the email's own button already carries it, so point
-       there rather than call the shopper's number wrong (2026-12 audit). */
-    if (/^#?[A-Za-z0-9]{8}$/.test(ref)) {
+    if (!isStripeSessionId(ref) && !isShortOrderNumber(ref)) {
       return {
         ok: false,
         field: "reference",
         message:
-          "That's the short order number from our email. Use the email's " +
-          "\u201cCheck your order status\u201d button, or enter the full reference " +
-          "(it starts with cs_) from your confirmation page."
-      };
-    }
-    if (!isStripeSessionId(ref)) {
-      return {
-        ok: false,
-        field: "reference",
-        message:
-          "That doesn't look like an order reference. It starts with cs_ and is on your " +
-          "confirmation page and receipt email."
+          "That doesn't look like an order number or reference. Enter the 8-character #XXXXXXXX order number or full cs_ reference from your confirmation page or email."
       };
     }
     if (!mail) {
@@ -6333,8 +6323,9 @@
     return (
       '<div class="order-lookup-help" role="status">' +
       "<h2>Double-check and try again</h2>" +
-      "<p>The reference starts with <code>cs_live_</code> and is on your confirmation page; " +
-      "the &ldquo;Check your order status&rdquo; button in our order email fills it in for you. " +
+      "<p>Use either the 8-character order number (like <code>#A1B2C3D4</code>) from your " +
+      "confirmation email or the full <code>cs_live_</code> reference from your confirmation page " +
+      "(if you just checked out moments ago, try the full <code>cs_</code> reference). " +
       "The email address has to be the one typed at checkout &mdash; a different " +
       "address, even your own, comes back as not found.</p>" +
       "<p>Still stuck? " +

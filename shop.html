@@ -1177,7 +1177,7 @@
     
     <div class="gift-modal-header">
       <h2 id="orderStatusModalTitle">Look Up Order Status</h2>
-      <p class="muted">Enter the reference from your confirmation page and the email you used at checkout.</p>
+      <p class="muted">Enter your 8-character order number (like #A1B2C3D4) or full cs_ reference and the email you used at checkout.</p>
     </div>
 
     <!-- Both fields go to POST /api/order-status. The email is NOT checked
@@ -1186,8 +1186,8 @@
          that does not exist. -->
     <form id="orderStatusForm" class="order-status-form" novalidate style="margin-top: 1rem;">
       <div class="field" style="margin-bottom: 0.75rem;">
-        <label for="order-id-input">Order Reference</label>
-        <input type="text" id="order-id-input" name="reference" placeholder="cs_live_..." autocomplete="off" spellcheck="false" required>
+        <label for="order-id-input">Order Number or Reference</label>
+        <input type="text" id="order-id-input" name="reference" placeholder="#A1B2C3D4 or cs_live_..." autocomplete="off" spellcheck="false" required>
       </div>
       <div class="field" style="margin-bottom: 0.75rem;">
         <label for="order-email-input">Email used at checkout</label>

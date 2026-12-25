@@ -676,9 +676,10 @@ async function testRateLimit() {
    6. stripe-orders -- sanitised lookup against a mocked Stripe
    ========================================================================== */
 
-async function testStripeOrders() {
+async function testStripeOrders(makeDb) {
   console.log("\n6. stripe-orders (mocked Stripe lookup)");
   const { lookupOrder } = await import("../workers/state/stripe-orders.js");
+  const { recordOrderRow } = await import("../workers/state/orders.js");
 
   const session = {
     id: "cs_test_realorder",
@@ -887,6 +888,116 @@ async function testStripeOrders() {
       lookupOrder({}, { sessionId: "cs_test_realorder", email: "buyer@example.com", fetchImpl }),
     "STRIPE_SECRET_KEY",
     "a missing Stripe key is a loud configuration error"
+  );
+
+  // --- short 8-character order numbers resolved through D1 `orders` --------
+  const db = await makeDb();
+  const dbEnv = { STRIPE_SECRET_KEY: "sk_test_x", STATE_DB: db };
+  await recordOrderRow(db, {
+    sessionId: "cs_test_realorder",
+    email: "buyer@example.com",
+    created: 1_756_000_000_000,
+    amountTotal: 4297,
+    items: []
+  });
+
+  // Missing STATE_DB returns the same indistinguishable not_found without hitting Stripe.
+  let stripeCalled = false;
+  const noDbShort = await lookupOrder(env, {
+    sessionId: "#EALORDER",
+    email: "buyer@example.com",
+    fetchImpl: async () => {
+      stripeCalled = true;
+      return { ok: true, status: 200, json: async () => session };
+    }
+  });
+  eq(
+    noDbShort,
+    { found: false, error: "not_found" },
+    "short order number without STATE_DB returns not_found"
+  );
+  eq(stripeCalled, false, "...and never calls Stripe");
+
+  // Short order number with leading # resolves via D1 and fetches Stripe session.
+  let resolvedUrl = null;
+  const shortFound = await lookupOrder(dbEnv, {
+    sessionId: "#EALORDER",
+    email: "Buyer@Example.com",
+    fetchImpl: async (url) => {
+      resolvedUrl = url;
+      return { ok: true, status: 200, json: async () => session };
+    }
+  });
+  eq(shortFound.found, true, "short order number (#EALORDER) resolves through D1 and Stripe");
+  eq(shortFound.sessionId, "cs_test_realorder", "...returning the full Stripe sessionId");
+  assert(
+    resolvedUrl && resolvedUrl.includes("/checkout/sessions/cs_test_realorder"),
+    "...and fetched the resolved full session from Stripe"
+  );
+
+  // Case-insensitive match without leading #.
+  const lowerShort = await lookupOrder(dbEnv, {
+    sessionId: "  ealorder  ",
+    email: "buyer@example.com",
+    fetchImpl: async () => ({ ok: true, status: 200, json: async () => session })
+  });
+  eq(lowerShort.found, true, "lowercase short order number without # resolves case-insensitively");
+
+  // Wrong email and unknown short code return the exact same not_found payload.
+  const wrongEmailShort = await lookupOrder(dbEnv, {
+    sessionId: "#EALORDER",
+    email: "stranger@example.com",
+    fetchImpl: async () => {
+      stripeCalled = true;
+      return { ok: true, status: 200, json: async () => session };
+    }
+  });
+  const unknownShort = await lookupOrder(dbEnv, {
+    sessionId: "#ZZZZ9999",
+    email: "buyer@example.com",
+    fetchImpl: async () => {
+      stripeCalled = true;
+      return { ok: true, status: 200, json: async () => session };
+    }
+  });
+  eq(
+    wrongEmailShort,
+    { found: false, error: "not_found" },
+    "wrong email on short ref -> not_found"
+  );
+  eq(
+    JSON.stringify(wrongEmailShort),
+    JSON.stringify(unknownShort),
+    "wrong email and unknown short code are indistinguishable"
+  );
+  eq(stripeCalled, false, "...and neither reaches Stripe");
+
+  // Two orders sharing the same 8-character suffix: newest (created DESC) wins.
+  await recordOrderRow(db, {
+    sessionId: "cs_test_newer_ealorder",
+    email: "buyer@example.com",
+    created: 1_756_999_999_000,
+    amountTotal: 1999,
+    items: []
+  });
+  let tieUrl = null;
+  const tieRes = await lookupOrder(dbEnv, {
+    sessionId: "#EALORDER",
+    email: "buyer@example.com",
+    fetchImpl: async (url) => {
+      tieUrl = url;
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({ ...session, id: "cs_test_newer_ealorder" })
+      };
+    }
+  });
+  eq(tieRes.found, true, "duplicate suffix resolves to a match");
+  eq(tieRes.sessionId, "cs_test_newer_ealorder", "...picking the newest order by created DESC");
+  assert(
+    tieUrl && tieUrl.includes("/checkout/sessions/cs_test_newer_ealorder"),
+    "...and querying Stripe for that newest session"
   );
 }
 
@@ -2681,7 +2792,7 @@ function testNetlifyRedirects() {
   await testLoyalty(makeDb);
   await testMagicLink(makeDb);
   await testRateLimit();
-  await testStripeOrders();
+  await testStripeOrders(makeDb);
   await testMigrations();
   testWranglerConfig();
   resetSchemaMemo();

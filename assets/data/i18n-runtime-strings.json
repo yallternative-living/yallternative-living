@@ -2750,28 +2750,28 @@
     },
     {
       "key": "status.needBoth",
-      "text": "Enter the reference from your confirmation page and the email you ordered with.",
+      "text": "Enter your order number or reference and the email you ordered with.",
       "source": "assets/js/main.js",
       "verify": [
-        "Enter the reference from your confirmation page and the email you ordered with."
+        "Enter your order number or reference and the email you ordered with."
       ],
       "note": "live audit 2026-12-11"
     },
     {
       "key": "status.needRef",
-      "text": "Enter the reference from your confirmation page (it starts with cs_).",
+      "text": "Enter your 8-character order number (like #A1B2C3D4) or full cs_ reference from your confirmation email.",
       "source": "assets/js/main.js",
       "verify": [
-        "Enter the reference from your confirmation page (it starts with cs_)."
+        "Enter your 8-character order number (like #A1B2C3D4) or full cs_ reference from your confirmation email."
       ],
       "note": "live audit 2026-12-11"
     },
     {
       "key": "status.badRef",
-      "text": "That doesn't look like an order reference. It starts with cs_ and is on your confirmation page and receipt email.",
+      "text": "That doesn't look like an order number or reference. Enter the 8-character #XXXXXXXX order number or full cs_ reference from your confirmation page or email.",
       "source": "assets/js/main.js",
       "verify": [
-        "That doesn't look like an order reference."
+        "That doesn't look like an order number or reference."
       ],
       "note": "live audit 2026-12-11"
     },
@@ -2822,16 +2822,16 @@
     },
     {
       "key": "status.refStarts",
-      "text": "The reference starts with",
+      "text": "Use either the 8-character order number (like",
       "source": "assets/js/main.js",
       "verify": [
-        "The reference starts with"
+        "Use either the 8-character order number (like"
       ],
       "note": "live audit 2026-12-11"
     },
     {
       "key": "status.refWhere",
-      "text": "and is on your confirmation page; the “Check your order status” button in our order email fills it in for you. The email address has to be the one typed at checkout — a different address, even your own, comes back as not found.",
+      "text": "from your confirmation email or the full cs_live_ reference from your confirmation page (if you just checked out moments ago, try the full cs_ reference). The email address has to be the one typed at checkout — a different address, even your own, comes back as not found.",
       "source": "assets/js/main.js",
       "verify": [
         "comes back as not found."

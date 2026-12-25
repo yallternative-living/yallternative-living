@@ -1122,8 +1122,12 @@ async function testList() {
   });
   eq(
     Object.keys(data).sort(),
-    ["loyalty", "orders"],
-    "the body holds orders and loyalty, nothing else"
+    ["loyalty", "orders", "sessionToken"],
+    "the body holds orders, loyalty, and a short-lived sessionToken"
+  );
+  assert(
+    typeof data.sessionToken === "string" && data.sessionToken.startsWith("v1."),
+    "magic-link exchange returns a signed sessionToken"
   );
   eq(
     data.orders.map((o) => o.sessionId),
@@ -1166,6 +1170,102 @@ async function testList() {
   });
   const burned = await db.prepare("SELECT COUNT(*) AS n FROM burned_tokens").first();
   eq(burned.n, 1, "one burned_tokens row records the use");
+
+  // --- tab-scoped Bearer sessionToken: replayable, read-only, purpose-bound ---
+  const { verifyToken } = await import("../workers/state/magic-link.js");
+  const sessionCheck = await verifyToken(SIGNING_SECRET, data.sessionToken, {
+    purpose: routes.ORDERS_SESSION_PURPOSE
+  });
+  eq(sessionCheck.valid, true, "sessionToken verifies for purpose orders-session");
+  assert(
+    sessionCheck.expiresAt - Math.floor(Date.now() / 1000) <= routes.ORDERS_SESSION_TTL_SECONDS &&
+      sessionCheck.expiresAt - Math.floor(Date.now() / 1000) >
+        routes.ORDERS_SESSION_TTL_SECONDS - 60,
+    "sessionToken expires in 30 minutes"
+  );
+  await withMocks(async () => {
+    const firstBearer = await worker.fetch(
+      get("/api/orders", { Authorization: `Bearer ${data.sessionToken}` }),
+      env,
+      noCtx
+    );
+    eq(firstBearer.status, 200, "Authorization: Bearer <sessionToken> opens the list");
+    eq(firstBearer.headers.get("Cache-Control"), "no-store", "Bearer response is no-store");
+    const firstBody = await firstBearer.json();
+    eq(
+      Object.keys(firstBody).sort(),
+      ["loyalty", "orders"],
+      "Bearer replay returns orders and loyalty without re-minting a sliding token"
+    );
+    eq(
+      firstBody.orders.map((o) => o.sessionId),
+      ["cs_test_alice_2", "cs_test_alice_1"],
+      "Bearer replay returns Alice's orders"
+    );
+
+    const secondBearer = await worker.fetch(
+      get("/api/orders", { Authorization: `Bearer ${data.sessionToken}` }),
+      env,
+      noCtx
+    );
+    eq(
+      secondBearer.status,
+      200,
+      "the same Bearer sessionToken works across refreshes (not burned)"
+    );
+
+    // Cross-purpose rejection: orders-session cannot be used in ?token=,
+    // and an orders magic-link token cannot be used in Authorization: Bearer.
+    const sessionAsQuery = await worker.fetch(
+      get(`/api/orders?token=${encodeURIComponent(data.sessionToken)}`),
+      env,
+      noCtx
+    );
+    eq(sessionAsQuery.status, 403, "an orders-session token is rejected in ?token=");
+
+    const freshMagic = (await mint(alice)).token;
+    const magicAsBearer = await worker.fetch(
+      get("/api/orders", { Authorization: `Bearer ${freshMagic}` }),
+      env,
+      noCtx
+    );
+    eq(
+      magicAsBearer.status,
+      403,
+      "an orders magic-link token is rejected in Authorization: Bearer"
+    );
+
+    const pointsAsBearer = await worker.fetch(
+      get("/api/orders", {
+        Authorization: `Bearer ${
+          (await signToken(SIGNING_SECRET, { email: "alice@example.com", purpose: "points" })).token
+        }`
+      }),
+      env,
+      noCtx
+    );
+    eq(pointsAsBearer.status, 403, "a points token is rejected in Authorization: Bearer");
+
+    const expiredSession = (
+      await signToken(SIGNING_SECRET, {
+        subject: await sealSubject(SIGNING_SECRET, alice),
+        purpose: routes.ORDERS_SESSION_PURPOSE,
+        ttlSeconds: routes.ORDERS_SESSION_TTL_SECONDS,
+        now: Date.now() - 31 * 60 * 1000
+      })
+    ).token;
+    const expiredBearer = await worker.fetch(
+      get("/api/orders", { Authorization: `Bearer ${expiredSession}` }),
+      env,
+      noCtx
+    );
+    eq(expiredBearer.status, 403, "an expired orders-session token is rejected with 403");
+  });
+  eq(
+    (await db.prepare("SELECT COUNT(*) AS n FROM burned_tokens").first()).n,
+    1,
+    "Bearer replays and cross-purpose rejections burn no additional tokens"
+  );
 
   // --- loyalty off, or no address on file --------------------------------
   await withMocks(

@@ -35,9 +35,12 @@
   var LINK_ENDPOINT = "/api/orders/request-link";
   var LIST_ENDPOINT = "/api/orders";
   var CONTACT_EMAIL = "orders@yallternativeliving.com";
-  /* sessionStorage, this tab only, holding the single character "1": that a
-     link was opened here. Never the token, never an address. */
+  /* sessionStorage, this tab only: holds the short-lived read-only
+     sessionToken minted when the one-time emailed link is burned (plus
+     OPENED_FLAG as a fallback if no sessionToken was issued). Never an
+     email address, never in the URL. */
   var OPENED_FLAG = "yl_orders_link_opened";
+  var SESSION_TOKEN_KEY = "yl_orders_session_token";
 
   /**
    * Translates a dictionary key with variable substitution or fallback.
@@ -718,12 +721,21 @@
   }
 
   /**
-   * Fetches order history records associated with a one-time access token.
+   * Fetches order history records associated with either a one-time magic-link
+   * token (query parameter) or a tab-scoped read-only session token (Bearer header).
    *
-   * @param {string} token One-time access token from magic link URL.
+   * @param {string} token One-time magic-link token or read-only session token.
+   * @param {boolean=} asSession True to send as Authorization Bearer header.
    * @return {!Promise<{status: number, data: ?Object}>} Network response promise.
    */
-  function loadOrders(token) {
+  function loadOrders(token, asSession) {
+    if (asSession) {
+      return request(LIST_ENDPOINT, {
+        method: "GET",
+        headers: { Accept: "application/json", Authorization: "Bearer " + token },
+        cache: "no-store"
+      });
+    }
     return request(LIST_ENDPOINT + "?token=" + encodeURIComponent(token), {
       method: "GET",
       headers: { Accept: "application/json" },
@@ -1021,7 +1033,23 @@
         var store = window.sessionStorage;
         if (!store) return "";
         if (op === "set") store.setItem(OPENED_FLAG, "1");
+        if (op === "clear") store.removeItem(OPENED_FLAG);
         return store.getItem(OPENED_FLAG) || "";
+      } catch (e) {
+        void e;
+        return "";
+      }
+    }
+    function storeSession(op, value) {
+      try {
+        var store = window.sessionStorage;
+        if (!store) return "";
+        if (op === "set" && typeof value === "string" && value) {
+          store.setItem(SESSION_TOKEN_KEY, value);
+        } else if (op === "clear") {
+          store.removeItem(SESSION_TOKEN_KEY);
+        }
+        return store.getItem(SESSION_TOKEN_KEY) || "";
       } catch (e) {
         void e;
         return "";
@@ -1029,32 +1057,42 @@
     }
 
     var token = takeTokenFromUrl();
+    var usingSession = false;
     if (!token) {
-      /* A refresh (or Back) after the list was shown: the token is gone
-         from the URL and spent on the server, so the page is the bare form
-         again. Say why, rather than look like the orders vanished. */
-      if (storeFlag("get") === "1") {
-        resultFirst();
-        renderNotice(
-          listEl,
-          tr(
-            "orders.linkSpent",
-            null,
-            "Your link opened your orders once, and that was its one use. Ask for a fresh one below to see them again."
-          ),
-          false
-        );
+      var savedSession = storeSession("get");
+      if (savedSession) {
+        token = savedSession;
+        usingSession = true;
+      } else {
+        /* A refresh (or Back) when no session token was stored: the token is
+           gone from the URL and spent on the server, so the page is the bare
+           form again. Say why, rather than look like the orders vanished. */
+        if (storeFlag("get") === "1") {
+          resultFirst();
+          renderNotice(
+            listEl,
+            tr(
+              "orders.linkSpent",
+              null,
+              "Your link opened your orders once, and that was its one use. Ask for a fresh one below to see them again."
+            ),
+            false
+          );
+        }
+        return;
       }
-      return;
     }
 
-    /* The card comes back only if the link turns out not to work. */
+    /* The card comes back only if the link or session turns out not to work. */
     if (card) card.hidden = true;
     resultFirst();
     renderNotice(listEl, tr("orders.loading", null, "Opening your orders…"), false);
-    loadOrders(token).then(function (res) {
+    loadOrders(token, usingSession).then(function (res) {
       if (res.status === 200 && res.data && Array.isArray(res.data.orders)) {
         storeFlag("set");
+        if (typeof res.data.sessionToken === "string" && res.data.sessionToken) {
+          storeSession("set", res.data.sessionToken);
+        }
         /* "Type the email you ordered with..." above "Your 4 orders" was
              an instruction for a step already done. */
         var lede = document.querySelector(".order-status-header .lede");
@@ -1068,6 +1106,8 @@
         return;
       }
       if (res.status === 403) {
+        storeSession("clear");
+        if (usingSession) storeFlag("clear");
         if (card) card.hidden = false;
         renderNotice(
           listEl,

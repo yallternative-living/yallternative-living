@@ -312,6 +312,61 @@ export async function hasOrders(db, emailHash) {
 }
 
 /**
+ * Normalises a shopper-entered 8-character short order number (`#A1B2C3D4` or
+ * `a1b2c3d4`) to its uppercase alphanumeric form, or returns null.
+ *
+ * @param {unknown} value
+ * @returns {string|null}
+ */
+export function normalizeShortOrderRef(value) {
+  if (typeof value !== "string") return null;
+  const match = /^#?([A-Za-z0-9]{8})$/.exec(value.trim());
+  return match ? match[1].toUpperCase() : null;
+}
+
+/**
+ * Derives the 8-character short order number from a Stripe Checkout Session id,
+ * matching `shortOrderRef` in `workers/routes/stripe-webhook.js` and
+ * `assets/js/orders.js`.
+ */
+function shortRefOf(sessionId) {
+  const clean = String(sessionId || "").replace(/[^A-Za-z0-9]/g, "");
+  return clean ? clean.slice(-8).toUpperCase() : "";
+}
+
+/**
+ * Resolves a shopper's 8-character short order number to a full Stripe Checkout
+ * Session id using the `orders` table (`orders_email_hash` index). Orders by
+ * `created DESC, session_id DESC` so if two orders for the same address ever
+ * share an 8-character suffix, the newest match wins.
+ *
+ * @param {object} db D1 binding
+ * @param {string} emailHash SHA-256 of the normalised buyer email
+ * @param {string} shortRef 8-character order number (with or without `#`)
+ * @returns {Promise<string|null>}
+ */
+export async function findSessionIdByShortRef(db, emailHash, shortRef) {
+  const normalized = normalizeShortOrderRef(shortRef);
+  const hash = String(emailHash || "");
+  if (!db || !hash || !normalized) return null;
+  const res = await db
+    .prepare(
+      `SELECT session_id
+         FROM orders
+        WHERE email_hash = ?
+        ORDER BY created DESC, session_id DESC`
+    )
+    .bind(hash)
+    .all();
+  for (const row of (res && res.results) || []) {
+    if (row && row.session_id && shortRefOf(row.session_id) === normalized) {
+      return row.session_id;
+    }
+  }
+  return null;
+}
+
+/**
  * The customer's orders, newest first, in the shape /orders.html renders.
  *
  * @param {object} db D1 binding
