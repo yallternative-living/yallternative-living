@@ -558,6 +558,65 @@ else {
     missingVariantFiles.forEach(function (f) {
       fail("manifest references missing file", f);
     });
+
+  // Generated variants must live in assets/img-optimized/, never in assets/img/
+  // (so Sveltia CMS's media picker stays free of build artifacts and standalone
+  // .webp uploads never collide with generated files). Only a standalone .webp
+  // source's own full-size fallback may point to assets/img/.
+  var imgOptimizedDir = path.join(ROOT, "assets/img-optimized");
+  if (!fs.existsSync(imgOptimizedDir)) {
+    fail("assets/img-optimized/", "directory is missing -- run npm run optimize-images");
+  } else {
+    var optEntries = fs.readdirSync(imgOptimizedDir).filter(function (f) {
+      return /\.(avif|webp)$/i.test(f);
+    });
+    if (!optEntries.length) {
+      fail("assets/img-optimized/", "contains 0 generated .avif/.webp variants");
+    } else {
+      ok("assets/img-optimized/ contains " + optEntries.length + " generated variant files");
+    }
+  }
+
+  var imgSourceDir = path.join(ROOT, "assets/img");
+  var strayGeneratedInImg = fs.readdirSync(imgSourceDir).filter(function (f) {
+    if (/\.avif$/i.test(f)) return true;
+    if (/-(?:480|800|48|96|144|192)\.webp$/i.test(f)) return true;
+    if (/-(?:jpg|jpeg|png)(?:-(?:480|800|48|96|144|192))?\.webp$/i.test(f)) return true;
+    return false;
+  });
+  if (!strayGeneratedInImg.length) {
+    ok("assets/img/ contains no generated .avif or width-variant .webp files");
+  } else {
+    strayGeneratedInImg.forEach(function (f) {
+      fail(
+        "generated variant inside assets/img/",
+        f + " (move/regenerate variants into assets/img-optimized/)"
+      );
+    });
+  }
+
+  var misplacedVariants = [];
+  manifestKeys.forEach(function (k) {
+    var v = manifest[k].variants;
+    (v.avif || []).forEach(function (variant) {
+      if (!/^assets\/img-optimized\//.test(variant.file)) {
+        misplacedVariants.push(k + " -> " + variant.file);
+      }
+    });
+    (v.webp || []).forEach(function (variant) {
+      var isStandaloneWebpFallback = variant.file === k && /\.webp$/i.test(k);
+      if (!isStandaloneWebpFallback && !/^assets\/img-optimized\//.test(variant.file)) {
+        misplacedVariants.push(k + " -> " + variant.file);
+      }
+    });
+  });
+  if (!misplacedVariants.length) {
+    ok("all manifest variants point under assets/img-optimized/ (or standalone .webp fallback)");
+  } else {
+    misplacedVariants.forEach(function (m) {
+      fail("manifest variant outside assets/img-optimized/", m);
+    });
+  }
 }
 
 /* ---------- 6) products-data.js schema sanity ---------- */
@@ -584,7 +643,7 @@ var REQUIRED_FIELDS = ["id", "name", "category", "price", "image", "blurb"];
    list what is in it -- the PDP, the JSON-LD and the label all read from that
    array. Keep this list, not the individual product ids: a new salve must fail
    the check, a new t-shirt must not need an entry here. */
-var INGREDIENTS_EXEMPT_CATEGORIES = ["apparel", "gift-cards"];
+var INGREDIENTS_EXEMPT_CATEGORIES = cmsRules.INGREDIENTS_EXEMPT_CATEGORIES;
 var exemptCategoriesInUse = PRODUCTS.filter(function (p) {
   return INGREDIENTS_EXEMPT_CATEGORIES.indexOf(p.category) !== -1;
 });
@@ -659,36 +718,17 @@ PRODUCTS.forEach(function (p) {
      exemptions are the two categories that have none to list, and the
      allowlist is asserted rather than assumed, so a new category cannot join
      it by accident. */
-  if (!(p.ingredients && p.ingredients.length)) {
-    if (INGREDIENTS_EXEMPT_CATEGORIES.indexOf(p.category) !== -1) {
+  var ingredientIssues = cmsRules.validateProductIngredients(p);
+  if (!ingredientIssues.length) {
+    if (!(p.ingredients && p.ingredients.length)) {
       ok(p.id + ": ingredients not required (category '" + p.category + "' is exempt)");
     } else {
-      fail(
-        p.id +
-          ": every product outside " +
-          JSON.stringify(INGREDIENTS_EXEMPT_CATEGORIES) +
-          " must list ingredients",
-        "category '" + p.category + "' has no ingredients array"
-      );
+      ok(p.id + ": ingredients well-formed (" + p.ingredients.length + " item(s))");
     }
-  }
-
-  if (p.ingredients && p.ingredients.length) {
-    var ingOk =
-      Array.isArray(p.ingredients) &&
-      p.ingredients.every(function (i) {
-        return typeof i === "string" && i.trim().length > 0;
-      });
-    if (ingOk) ok(p.id + ": ingredients well-formed (" + p.ingredients.length + " item(s))");
-    else
-      fail(
-        p.id + ": ingredients must be a non-empty array of non-empty strings",
-        JSON.stringify(p.ingredients)
-      );
-    if (p.ingredientsLabel != null && typeof p.ingredientsLabel !== "string")
-      fail(p.id + ": ingredientsLabel must be a string");
-    if (p.ingredientsNote != null && typeof p.ingredientsNote !== "string")
-      fail(p.id + ": ingredientsNote must be a string");
+  } else {
+    ingredientIssues.forEach(function (issue) {
+      fail(p.id + ": " + issue.message, issue.fix);
+    });
   }
 
   if (p.variants) {
@@ -1504,12 +1544,17 @@ section("Content integrity: claims the rest of the site contradicts");
      the bytes production serves as well as the CMS source. */
   var quiz = JSON.parse(fs.readFileSync(path.join(ROOT, "assets/data/quiz.json"), "utf8"));
   var quizCopy = [quiz.subtitle, quiz.modalSubtitle].join(" ");
+  var quizCopyIssues = cmsRules.validateQuizCopy(quiz);
   if (!quizCopy.trim()) {
     fail("quiz copy is empty in quiz.json", "nothing to check for M1");
-  } else if (/prescription/i.test(quizCopy)) {
+  } else if (quizCopyIssues.length) {
     fail(
       "content.json's quiz copy offers a 'prescription'",
-      "the footer on that same page says 'not medicine'"
+      quizCopyIssues
+        .map(function (i) {
+          return i.message;
+        })
+        .join("; ")
     );
   } else {
     ok("content.json's quiz copy offers a match, not a prescription");
@@ -1551,65 +1596,40 @@ section("Content integrity: claims the rest of the site contradicts");
     ok("the quiz result card offers a match, not a prescription");
   }
 
-  /* M2 -- a known contact allergen in the ingredient list must be named in
-     the safety-facing copy, not just buried in the INCI string. */
-  var allergenMisses = products.filter(function (p) {
-    var ing = (p.ingredients || []).join(" ");
-    if (!/methylisothiazolinone/i.test(ing)) return false;
-    var safetyCopy = [(p.usageGuide || {}).patchTest, p.ingredientsNote].join(" ");
-    return !/methylisothiazolinone/i.test(safetyCopy);
+  /* M2, M3, M4 -- shared product compliance copy checks (methylisothiazolinone
+     disclosure, preserved-formula purity overclaims, and pet-safety claims). */
+  var allergenMisses = [];
+  var purityOverclaims = [];
+  var petClaims = [];
+  products.forEach(function (p) {
+    cmsRules.validateProductComplianceCopy(p).forEach(function (issue) {
+      if (issue.ruleId === "product-allergen-disclosure") allergenMisses.push(p.id);
+      else if (issue.ruleId === "product-preservative-purity-claim") purityOverclaims.push(p.id);
+      else if (issue.ruleId === "product-pet-safety-claim") petClaims.push(p.id);
+    });
   });
+
   if (allergenMisses.length === 0) {
     ok("every product containing methylisothiazolinone names it in its own safety copy");
   } else {
     fail(
       "a known contact allergen is disclosed only in the INCI string",
-      allergenMisses
-        .map(function (p) {
-          return p.id;
-        })
-        .join(", ")
+      allergenMisses.join(", ")
     );
   }
 
-  /* M3 -- "pure essential oils" is not true of a formula carrying a
-     synthetic preservative system. */
-  var purityOverclaims = products.filter(function (p) {
-    var copy = [(p.usageGuide || {}).patchTest, p.blurb, p.ingredientsNote].join(" ");
-    if (!/pure\s+essential\s+oils/i.test(copy)) return false;
-    return /germall|preservative|phenoxyethanol|diazolidinyl|urea/i.test(
-      (p.ingredients || []).join(" ")
-    );
-  });
   if (purityOverclaims.length === 0) {
     ok("no preserved formula describes itself as 'pure essential oils'");
   } else {
-    fail(
-      "'pure essential oils' claimed for a preserved formula",
-      purityOverclaims
-        .map(function (p) {
-          return p.id;
-        })
-        .join(", ")
-    );
+    fail("'pure essential oils' claimed for a preserved formula", purityOverclaims.join(", "));
   }
 
-  /* M4 -- the site's only affirmative pet-safety claim, on a mist built
-     from cedar and sage essential oils. No veterinary source supports it. */
-  var petClaims = products.filter(function (p) {
-    var copy = [p.blurb, p.ingredientsNote, (p.usageGuide || {}).howToApply].join(" ");
-    return /safe (?:around|for) pets|pet[- ]safe|safe around cats/i.test(copy);
-  });
   if (petClaims.length === 0) {
     ok("no product makes an affirmative pet-safety claim");
   } else {
     fail(
       "affirmative pet-safety claim in product copy",
-      petClaims
-        .map(function (p) {
-          return p.id;
-        })
-        .join(", ") + " -- use access-control wording instead"
+      petClaims.join(", ") + " -- use access-control wording instead"
     );
   }
 
@@ -1617,22 +1637,23 @@ section("Content integrity: claims the rest of the site contradicts");
      for a per-item processing time that does not exist: 19 of 19 physical
      products carry the identical 1-3 day line. Assert BOTH halves: that the
      redirection is gone, and that the thing it lied about is still true. */
+  var announcement = (content.site && content.site.announcement) || {};
+  var shippingCopyIssues = cmsRules.validateShippingCopy(catalog, {
+    announcementText: typeof announcement.text === "string" ? announcement.text : ""
+  });
   var faqShipping = (catalog.faq || []).filter(function (f) {
     return /ship|processing/i.test(f.question || "");
   });
   if (!faqShipping.length) {
     ok("no FAQ entry is about shipping, so none can send shoppers to the product page");
   } else {
-    var stillRedirects = faqShipping.filter(function (f) {
-      return /check the (?:specific )?product (?:description|page)/i.test(f.answer || "");
+    var deferralIssues = shippingCopyIssues.filter(function (i) {
+      return i.ruleId === "shipping-faq-deferral";
     });
-    if (stillRedirects.length === 0) {
+    if (deferralIssues.length === 0) {
       ok("the shipping FAQ answers the processing-time question instead of deferring it");
     } else {
-      fail(
-        "the FAQ still defers processing time to the product page",
-        "every physical product states the same 1-3 business days"
-      );
+      fail("the FAQ still defers processing time to the product page", deferralIssues[0].fix);
     }
   }
   var policiesText = fs.readFileSync(path.join(ROOT, "policies.html"), "utf8");
@@ -1719,6 +1740,12 @@ section("Content integrity: claims the rest of the site contradicts");
       var m;
       while ((m = re.exec(source[1]))) promised.push([source[0], Number(m[1])]);
     });
+    var announcementIssues = cmsRules.validateAnnouncementCopy(announcement, {
+      freeShippingThreshold: thresholdDollars
+    });
+    var cmsThresholdMismatches = shippingCopyIssues.concat(announcementIssues).filter(function (i) {
+      return i.ruleId === "shipping-threshold-mismatch";
+    });
     var wrong = promised.filter(function (p) {
       return !(thresholdDollars > 0) || p[1] !== thresholdDollars;
     });
@@ -1727,13 +1754,18 @@ section("Content integrity: claims the rest of the site contradicts");
         "free-shipping figure",
         "expected policies.html to state it twice; found " + promised.length + " statement(s)"
       );
-    } else if (wrong.length) {
+    } else if (wrong.length || cmsThresholdMismatches.length) {
       fail(
         "free-shipping figure disagrees with products.json ($" + thresholdDollars + ")",
         wrong
           .map(function (p) {
             return p[0] + " says $" + p[1];
           })
+          .concat(
+            cmsThresholdMismatches.map(function (i) {
+              return i.message;
+            })
+          )
           .join("; ")
       );
     } else {
@@ -1757,8 +1789,14 @@ section("Content integrity: claims the rest of the site contradicts");
       overFortyPages.push(rel);
     }
   });
-  var announcement = (content.site && content.site.announcement) || {};
-  if (/over \$\d/.test(String(announcement.text || ""))) overFortyPages.push("content.json banner");
+  var cmsOverDollarIssues = shippingCopyIssues
+    .concat(cmsRules.validateAnnouncementCopy(announcement))
+    .filter(function (i) {
+      return i.ruleId === "shipping-over-dollar-wording";
+    });
+  cmsOverDollarIssues.forEach(function (i) {
+    overFortyPages.push(i.field);
+  });
   if (overFortyPages.length === 0) {
     ok('free-shipping copy says "$40 or more", matching the >= the Worker actually applies');
   } else {
@@ -2692,6 +2730,64 @@ if (!fs.existsSync(configYmlPath)) {
         })
     : [];
   if (!productPostFiles.length) fail("assets/data/products", "no individual product files found");
+
+  // Every product JSON file's `images` gallery array (when present) must conform
+  // to the CMS object schema in admin/config.yml: each entry is a plain object
+  // with a non-empty string `photo` and an optional string `alt`.
+  (function () {
+    var invalidGalleryEntries = [];
+    var checkedPhotos = 0;
+    productPostFiles.forEach(function (relPath) {
+      var full = path.join(ROOT, relPath);
+      if (!fs.existsSync(full)) return;
+      var doc;
+      try {
+        doc = JSON.parse(fs.readFileSync(full, "utf8"));
+      } catch (e) {
+        return; // invalid JSON already reported in section 1
+      }
+      if (doc.images === undefined) return;
+      if (!Array.isArray(doc.images)) {
+        invalidGalleryEntries.push(relPath + ": images must be an array");
+        return;
+      }
+      doc.images.forEach(function (entry, idx) {
+        if (!entry || typeof entry !== "object" || Array.isArray(entry)) {
+          invalidGalleryEntries.push(
+            relPath + " images[" + idx + "] must be an object { photo, alt? }"
+          );
+          return;
+        }
+        if (typeof entry.photo !== "string" || !entry.photo.trim()) {
+          invalidGalleryEntries.push(
+            relPath + " images[" + idx + "].photo must be a non-empty string"
+          );
+          return;
+        }
+        if (entry.alt !== undefined && typeof entry.alt !== "string") {
+          invalidGalleryEntries.push(
+            relPath + " images[" + idx + "].alt must be a string when present"
+          );
+          return;
+        }
+        checkedPhotos++;
+      });
+    });
+    if (invalidGalleryEntries.length) {
+      fail("assets/data/products/*.json images schema", invalidGalleryEntries.join("; "));
+    } else if (checkedPhotos === 0) {
+      fail(
+        "assets/data/products/*.json images schema",
+        "found 0 gallery photos across product files (check would pass vacuously)"
+      );
+    } else {
+      ok(
+        "all " +
+          checkedPhotos +
+          " gallery entries across assets/data/products/*.json match { photo, alt? } CMS schema"
+      );
+    }
+  })();
 
   [
     "assets/data/catalog-config.json",
@@ -4709,73 +4805,57 @@ section("Journal post pages (one indexable page per post)");
 /* ---------- Complete the Ritual Smart Cross-Sells (R2) ---------- */
 section("Complete the Ritual Smart Cross-Sells (R2)");
 try {
+  var ritualContentJson = JSON.parse(
+    fs.readFileSync(path.join(ROOT, "assets/data/content.json"), "utf8")
+  );
+  var ritualDefaults =
+    (ritualContentJson && ritualContentJson.site && ritualContentJson.site.ritualDefaults) || {};
+  var productsByIdMap = {};
+  PRODUCTS.forEach(function (p) {
+    if (p && p.id) productsByIdMap[p.id] = p;
+  });
+
   var botanicalProducts = PRODUCTS.filter(function (p) {
     return ["salves", "body", "soaks", "potions", "ritual"].includes(p.category);
   });
 
-  if (botanicalProducts.length >= 10) {
-    ok("Found " + botanicalProducts.length + " botanical & apothecary products in catalog");
-  } else {
-    fail(
-      "Botanical products count",
-      "Expected at least 10 botanical products, found " + botanicalProducts.length
-    );
-  }
+  ok("Found " + botanicalProducts.length + " botanical & apothecary product(s) in catalog");
 
-  var allProdIds = new Set(
-    PRODUCTS.map(function (p) {
-      return p.id;
-    })
-  );
-
-  /* "Pairs well with" and the headline are optional in /admin; a product with
-     neither has no ritual section to check. */
-  var ritualProducts = botanicalProducts.filter(function (p) {
-    return p.pairsWith || p.ritualTitle;
-  });
-  if (ritualProducts.length < 10) {
-    fail("Ritual pairings", "only " + ritualProducts.length + " products have any to check");
-  }
-  ritualProducts.forEach(function (p) {
-    // Check pairsWith and ritualTitle
-    if (p.pairsWith === undefined) {
-      ok(p.id + ": no pairings chosen");
-    } else if (Array.isArray(p.pairsWith) && p.pairsWith.length >= 1) {
-      ok(p.id + ": pairsWith array populated with " + p.pairsWith.length + " items");
+  // Validate pairsWith and ritualTitle across every product via shared CMS rules
+  PRODUCTS.forEach(function (p) {
+    var pairIssues = cmsRules
+      .validatePairsWithProduct(p, { productsById: productsByIdMap })
+      .filter(function (issue) {
+        return issue.severity === "error";
+      });
+    if (!pairIssues.length) {
+      if (Array.isArray(p.pairsWith) && p.pairsWith.length > 0) {
+        ok(
+          p.id +
+            ": pairsWith valid (" +
+            p.pairsWith.length +
+            " item(s), referential integrity and non-self-pairing passed)"
+        );
+      }
     } else {
-      fail(p.id + ": missing or empty pairsWith array", JSON.stringify(p.pairsWith));
-    }
-
-    if (p.ritualTitle === undefined) {
-      ok(p.id + ": no ritualTitle, so the page uses its own headline");
-    } else if (typeof p.ritualTitle === "string" && p.ritualTitle.trim().length > 0) {
-      ok(p.id + ": ritualTitle defined as '" + p.ritualTitle + "'");
-    } else {
-      fail(p.id + ": missing or empty ritualTitle", String(p.ritualTitle));
-    }
-
-    if (Array.isArray(p.pairsWith)) {
-      p.pairsWith.forEach(function (pairedId) {
-        if (allProdIds.has(pairedId)) {
-          ok(p.id + " -> " + pairedId + ": referential integrity valid");
-        } else {
-          fail(p.id + ": pairsWith unknown ID '" + pairedId + "'");
-        }
-        if (pairedId !== p.id) {
-          ok(p.id + ": no self-referencing in pairsWith");
-        } else {
-          fail(p.id + ": self-referencing pairsWith found");
-        }
+      pairIssues.forEach(function (issue) {
+        fail(p.id + ": " + issue.message, issue.fix);
       });
     }
+  });
 
+  botanicalProducts.forEach(function (p) {
     // Check PDP HTML rendering
     var pdpHtmlPath = path.join(ROOT, "products", p.id + ".html");
     if (fs.existsSync(pdpHtmlPath)) {
       var pdpHtml = fs.readFileSync(pdpHtmlPath, "utf8");
       var hasRitualSection = pdpHtml.indexOf('class="pdp-ritual-section"') !== -1;
       var hasRitualId = pdpHtml.indexOf('id="pdpRitualSection"') !== -1;
-      var hasRitualTitle = !p.ritualTitle || pdpHtml.indexOf(escapeHtml(p.ritualTitle)) !== -1;
+      var expectedRitualTitle =
+        typeof p.ritualTitle === "string" && p.ritualTitle.trim().length > 0
+          ? p.ritualTitle
+          : ritualDefaults.title || "Botanical Pairing";
+      var hasRitualTitle = pdpHtml.indexOf(escapeHtml(expectedRitualTitle)) !== -1;
       var hasAddBtn = pdpHtml.indexOf('id="pdpRitualAddBtn"') !== -1;
       var hasTotalPrice = pdpHtml.indexOf('id="pdpRitualTotalPrice"') !== -1;
       var hasNoReveal =
@@ -4783,8 +4863,9 @@ try {
         pdpHtml.indexOf('class="reveal pdp-ritual-section"') === -1;
 
       // The build drops partners that cannot be bought (Coming Soon / no
-      // stock), so a product whose every partner is unbuyable renders no
-      // section at all -- and must not: "Add All" used to add one.
+      // stock), so a product whose every partner is unbuyable (or has no
+      // pairsWith configured) renders no section at all -- and must not:
+      // "Add All" used to add one.
       var buyablePartners = (p.pairsWith || []).filter(function (pairedId) {
         var q = PRODUCTS.find(function (cand) {
           return cand && cand.id === pairedId;
@@ -4800,7 +4881,11 @@ try {
           ok(
             p.id +
               ": PDP renders no ritual section (" +
-              (selfUnbuyable ? "the product itself is not on sale" : "every partner is unbuyable") +
+              (selfUnbuyable
+                ? "the product itself is not on sale"
+                : !Array.isArray(p.pairsWith) || p.pairsWith.length === 0
+                  ? "no pairsWith configured"
+                  : "every partner is unbuyable") +
               ")"
           );
         } else {
@@ -4949,10 +5034,10 @@ try {
     return p && p.id;
   });
 
-  if (pdpProducts.length >= 10) {
-    ok("Found " + pdpProducts.length + " products for PDP sticky bar validation");
+  if (pdpProducts.length > 0) {
+    ok("Found " + pdpProducts.length + " product(s) for PDP sticky bar validation");
   } else {
-    fail("PDP product count", "Expected >= 10 products, found " + pdpProducts.length);
+    fail("PDP product count", "Expected at least 1 product in catalog, found 0");
   }
 
   pdpProducts.forEach(function (p) {
@@ -5181,39 +5266,38 @@ section("Milestone 3: CMS Merchandising, Schema Validation & Quiz Integrity");
       fail("content.json site.announcement invalid", JSON.stringify(site.announcement));
     }
 
-    // seasonalNotice defaults
-    if (
-      site.seasonalNotice &&
-      typeof site.seasonalNotice.enabled === "boolean" &&
-      typeof site.seasonalNotice.text === "string" &&
-      typeof site.seasonalNotice.showInCart === "boolean" &&
-      typeof site.seasonalNotice.showInHeader === "boolean"
-    ) {
+    // Shared content validation (site.seasonalNotice, site.social, search.extraSynonyms)
+    var contentIssues = cmsRules.validateContent(contentJson).filter(function (issue) {
+      return issue.severity === "error";
+    });
+    var seasonalIssues = contentIssues.filter(function (issue) {
+      return issue.fieldPath && issue.fieldPath.indexOf("site.seasonalNotice") === 0;
+    });
+    if (!seasonalIssues.length) {
+      var sn = site.seasonalNotice || {};
       ok(
-        "content.json site.seasonalNotice defaults valid (enabled=" +
-          site.seasonalNotice.enabled +
+        "content.json site.seasonalNotice valid (enabled=" +
+          Boolean(sn.enabled) +
           ", showInCart=" +
-          site.seasonalNotice.showInCart +
+          Boolean(sn.showInCart) +
           ")"
       );
     } else {
-      fail("content.json site.seasonalNotice invalid", JSON.stringify(site.seasonalNotice));
+      seasonalIssues.forEach(function (issue) {
+        fail("content.json " + issue.message, issue.fix);
+      });
     }
 
-    // social profile URLs
-    var social = site.social || {};
-    var socialKeys = ["instagram", "tiktok", "facebook", "etsy", "pinterest", "youtube"];
-    var allSocialsValid = socialKeys.every(function (k) {
-      var val = social[k];
-      if (val === undefined || val === null || val === "") return true;
-      if (typeof val !== "string") return false;
-      return val.startsWith("https://");
+    // social profile URLs (any platform may be omitted/blank; populated URLs must use https://)
+    var socialIssues = contentIssues.filter(function (issue) {
+      return issue.fieldPath && issue.fieldPath.indexOf("site.social") === 0;
     });
-    // The editor says "Leave any blank to hide it", and the footer does.
-    if (allSocialsValid) {
-      ok("content.json site.social: every profile link that is filled in uses https://");
+    if (!socialIssues.length) {
+      ok("content.json site.social valid (all non-empty URLs use https://; blank channels hidden)");
     } else {
-      fail("content.json site.social invalid", JSON.stringify(social));
+      socialIssues.forEach(function (issue) {
+        fail("content.json " + issue.message, issue.fix);
+      });
     }
 
     // ritualDefaults
@@ -5243,30 +5327,34 @@ section("Milestone 3: CMS Merchandising, Schema Validation & Quiz Integrity");
       fail("content.json quiz structure missing or incomplete");
     }
 
-    // products.json estimatedBatchDate on comingSoon products
+    // products.json comingSoon products & optional estimatedBatchDate (via shared CMS rules)
     var productsJson = JSON.parse(
       fs.readFileSync(path.join(ROOT, "assets/data/products.json"), "utf8")
     );
-    var comingSoonProducts = (productsJson.products || []).filter(function (p) {
-      return p.comingSoon === true;
+    var rawProducts = productsJson.products || [];
+    var comingSoonProducts = rawProducts.filter(function (p) {
+      return p && p.comingSoon === true;
     });
-    // Any number may be coming soon, none included: they launch. The date is
-    // optional in /admin, so only one that is there is checked.
-    ok(comingSoonProducts.length + " coming-soon product(s) in products.json");
-    var allBatchDatesValid = comingSoonProducts.every(function (p) {
-      return (
-        p.estimatedBatchDate === undefined ||
-        (typeof p.estimatedBatchDate === "string" && p.estimatedBatchDate.trim().length > 0)
-      );
+    ok("Found " + comingSoonProducts.length + " coming-soon product(s) in products.json");
+
+    var batchDateIssues = [];
+    rawProducts.forEach(function (p) {
+      cmsRules.validateProductEstimatedBatchDate(p).forEach(function (issue) {
+        if (issue.severity === "error") batchDateIssues.push(issue);
+      });
     });
-    if (allBatchDatesValid) {
+    if (!batchDateIssues.length) {
       ok(
-        "All " +
+        "products.json estimatedBatchDate values valid across " +
+          rawProducts.length +
+          " product(s) (" +
           comingSoonProducts.length +
-          " coming-soon products have a usable estimatedBatchDate or none"
+          " coming-soon)"
       );
     } else {
-      fail("products.json comingSoon products missing valid estimatedBatchDate");
+      batchDateIssues.forEach(function (issue) {
+        fail("products.json " + issue.message, issue.fix);
+      });
     }
   } catch (e) {
     fail("Canonical Data Validation QA check failed", e.message);

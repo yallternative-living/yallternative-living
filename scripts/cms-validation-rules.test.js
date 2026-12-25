@@ -310,6 +310,28 @@ const SAMPLE_CONTEXT = {
     "Malformed qualifyingVariant fails"
   );
 
+  // Blank volumePricing.id fix hint must guide editors to editable Deal name, not read-only Deal ID
+  const blankVolIssues = rules.validateVolumePricing(
+    [
+      {
+        id: "",
+        name: "",
+        category: "salves",
+        minQuantity: 2,
+        unitPrice: 15,
+        label: "2+ for $15"
+      }
+    ],
+    ["salves"],
+    []
+  );
+  const blankIdIssue = blankVolIssues.find((i) => i.ruleId === "volume-pricing-id-required");
+  assert(blankIdIssue, "Blank volumePricing.id emits volume-pricing-id-required");
+  assert(
+    /Deal name/i.test(blankIdIssue.fix) && !/Enter a unique short ID/i.test(blankIdIssue.fix),
+    "volume-pricing-id-required fix hint must direct editors to Deal name rather than read-only Deal ID"
+  );
+
   // Non-blocking warning when qualifying product price <= unitPrice
   const warnIssues = rules.validateVolumePricing(
     [
@@ -569,6 +591,8 @@ console.log("--- 3. Testing preSave blocking, decimal normalization first, & err
             : k === "data"
               ? {
                   price: 12,
+                  category: "salves",
+                  ingredients: ["Shea Butter", "Calendula Oil"],
                   variants: {
                     name: "Size",
                     options: [{ label: ".5 oz", priceDelta: 0 }]
@@ -625,6 +649,94 @@ console.log("--- 3. Testing preSave blocking, decimal normalization first, & err
     mockBanner.textContent.includes("Sale price") &&
       mockBanner.textContent.includes("Pairs well with"),
     "Error banner must name the affected fields in plain language"
+  );
+
+  // Unchained storeConfig preSave validation auto-populates blank IDs for volumePricing
+  // and categories before validating, so a new deal targeting a newly added category passes!
+  mockBanner.hidden = true;
+  mockBanner.textContent = "";
+  const unchainedStoreConfigEvent = {
+    entry: {
+      get: (k) =>
+        k === "collection"
+          ? "storeConfig"
+          : k === "data"
+            ? {
+                categories: [
+                  { id: "salves", label: "Salves & Balms" },
+                  { id: "", label: "Herbal Soaps" }
+                ],
+                concerns: [{ id: "", name: "Porch Vibes" }],
+                bundles: [],
+                sales: [],
+                volumePricing: [
+                  {
+                    id: "",
+                    name: "3+ Herbal Soaps Deal",
+                    category: "herbal-soaps",
+                    minQuantity: 3,
+                    unitPrice: 8,
+                    label: "3+ for $8 each",
+                    enabled: true
+                  }
+                ]
+              }
+            : undefined
+    }
+  };
+  cmsLabels.handlePreSaveValidate(unchainedStoreConfigEvent, {
+    context: SAMPLE_CONTEXT,
+    banner: mockBanner,
+    hash: "#/collections/storeConfig"
+  });
+  assert.strictEqual(
+    mockBanner.hidden,
+    true,
+    "Unchained storeConfig preSave with new blank-ID deal and new blank-ID category must pass"
+  );
+
+  // If the editor leaves Deal name blank on a new deal, handlePreSaveValidate blocks on Deal name, not Deal ID
+  const blankNameDealEvent = {
+    entry: {
+      get: (k) =>
+        k === "collection"
+          ? "storeConfig"
+          : k === "data"
+            ? {
+                categories: [{ id: "salves", label: "Salves & Balms" }],
+                volumePricing: [
+                  {
+                    id: "",
+                    name: "",
+                    category: "salves",
+                    minQuantity: 2,
+                    unitPrice: 15,
+                    label: "2+ for $15 each",
+                    enabled: true
+                  }
+                ]
+              }
+            : undefined
+    }
+  };
+  let blankNameErr = null;
+  try {
+    cmsLabels.handlePreSaveValidate(blankNameDealEvent, {
+      context: SAMPLE_CONTEXT,
+      banner: mockBanner,
+      hash: "#/collections/storeConfig"
+    });
+  } catch (err) {
+    blankNameErr = err;
+  }
+  assert(blankNameErr, "Deal with blank Deal name must still be blocked");
+  assert(
+    !blankNameErr.validationIssues.some((i) => i.ruleId === "volume-pricing-id-required"),
+    "Blank-ID deal must not fail with volume-pricing-id-required during unchained handlePreSaveValidate"
+  );
+  assert(
+    blankNameErr.validationIssues.some((i) => i.ruleId === "volume-pricing-name"),
+    "Blank-name deal must fail with volume-pricing-name"
   );
 }
 
@@ -740,7 +852,757 @@ console.log(
     buildSrc.includes('require("../admin/cms-validation-rules.js")'),
     "scripts/build-site-data.js must import admin/cms-validation-rules.js"
   );
+  assert(
+    /cmsRules\s*\.\s*validatePairsWithProduct\(/.test(qaSrc) &&
+      /cmsRules\s*\.\s*validateProductEstimatedBatchDate\(/.test(qaSrc) &&
+      /cmsRules\s*\.\s*validateContent\(/.test(qaSrc),
+    "scripts/qa-check.js must delegate pairsWith, estimatedBatchDate, and content checks to cmsRules"
+  );
+  assert(
+    !qaSrc.includes("Expected at least 16 botanical products") &&
+      !qaSrc.includes("Expected >= 19 products") &&
+      !qaSrc.includes("Expected >= 5, found"),
+    "scripts/qa-check.js must not enforce hardcoded catalog count floors"
+  );
+  assert(
+    buildSrc.includes("cmsRules.validateProductVeganConflict"),
+    "scripts/build-site-data.js must invoke cmsRules.validateProductVeganConflict"
+  );
+  for (const fnName of [
+    "cmsRules.validateProductIngredients",
+    "cmsRules.validateProductComplianceCopy",
+    "cmsRules.validateQuizCopy",
+    "cmsRules.validateShippingCopy",
+    "cmsRules.validateAnnouncementCopy"
+  ]) {
+    assert(qaSrc.includes(fnName), `scripts/qa-check.js must invoke ${fnName}`);
+  }
 }
+
+// ---------------------------------------------------------------------------
+// 5. Optional fields & unified content/product rules (CMS + CI parity)
+// ---------------------------------------------------------------------------
+console.log(
+  "--- 5. Optional fields (estimatedBatchDate, pairsWith, ritualTitle, seasonalNotice, social) ---"
+);
+{
+  // Coming-soon product without estimatedBatchDate (omitted, null, or blank) passes
+  for (const batchVal of [undefined, null, ""]) {
+    const prod = {
+      id: "new-salve",
+      name: "New Salve",
+      price: 18,
+      category: "salves",
+      ingredients: ["Beeswax"],
+      comingSoon: true
+    };
+    if (batchVal !== undefined) prod.estimatedBatchDate = batchVal;
+    const res = rules.validateEntry("products", prod, SAMPLE_CONTEXT);
+    assert.strictEqual(
+      res.valid,
+      true,
+      `Coming-soon product with estimatedBatchDate=${JSON.stringify(batchVal)} must pass`
+    );
+  }
+
+  // Coming-soon product with valid estimatedBatchDate passes
+  assert.strictEqual(
+    rules.validateProductEstimatedBatchDate({
+      id: "new-salve",
+      comingSoon: true,
+      estimatedBatchDate: "Early Autumn 2026"
+    }).length,
+    0,
+    "Valid estimatedBatchDate string passes"
+  );
+
+  // Malformed populated estimatedBatchDate fails
+  for (const badBatch of ["   ", 2026, true, ["Oct 15"]]) {
+    const issues = rules.validateEntry(
+      "products",
+      {
+        id: "new-salve",
+        price: 18,
+        category: "salves",
+        ingredients: ["Beeswax"],
+        comingSoon: true,
+        estimatedBatchDate: badBatch
+      },
+      SAMPLE_CONTEXT
+    );
+    assert(
+      !issues.valid && issues.errors.some((i) => i.ruleId === "product-estimated-batch-date"),
+      `Malformed estimatedBatchDate=${JSON.stringify(badBatch)} must fail`
+    );
+  }
+
+  // Botanical product without pairsWith or ritualTitle (omitted, null, empty) passes
+  for (const variant of [
+    { id: "frankincense-salve", price: 20, category: "salves", ingredients: ["Beeswax"] },
+    {
+      id: "frankincense-salve",
+      price: 20,
+      category: "salves",
+      ingredients: ["Beeswax"],
+      pairsWith: null,
+      ritualTitle: null
+    },
+    {
+      id: "frankincense-salve",
+      price: 20,
+      category: "salves",
+      ingredients: ["Beeswax"],
+      pairsWith: [],
+      ritualTitle: ""
+    },
+    {
+      id: "frankincense-salve",
+      price: 20,
+      category: "salves",
+      ingredients: ["Beeswax"],
+      pairsWith: ["sleep-salve"],
+      ritualTitle: ""
+    }
+  ]) {
+    const res = rules.validateEntry("products", variant, SAMPLE_CONTEXT);
+    assert.strictEqual(
+      res.valid,
+      true,
+      `Optional pairsWith/ritualTitle payload ${JSON.stringify(variant)} must pass`
+    );
+  }
+
+  // Malformed ritualTitle fails even when pairsWith is omitted
+  for (const badTitle of ["   ", 42, { title: "Bad" }]) {
+    const issues = rules.validatePairsWithProduct(
+      { id: "frankincense-salve", ritualTitle: badTitle },
+      SAMPLE_CONTEXT
+    );
+    assert(
+      issues.some((i) => i.ruleId === "pairs-with-ritual-title"),
+      `Malformed ritualTitle=${JSON.stringify(badTitle)} must fail even without pairsWith`
+    );
+  }
+
+  // Malformed pairsWith entries fail (non-array, blank string, self-ref, unknown ID)
+  assert(
+    rules
+      .validatePairsWithProduct(
+        { id: "frankincense-salve", pairsWith: "sleep-salve" },
+        SAMPLE_CONTEXT
+      )
+      .some((i) => i.ruleId === "pairs-with-array"),
+    "Non-array pairsWith must fail"
+  );
+  assert(
+    rules
+      .validatePairsWithProduct({ id: "frankincense-salve", pairsWith: [""] }, SAMPLE_CONTEXT)
+      .some((i) => i.ruleId === "pairs-with-unknown-id"),
+    "Blank string inside pairsWith must fail"
+  );
+
+  // site.seasonalNotice: omitted or disabled with blank/omitted text passes
+  for (const notice of [
+    undefined,
+    null,
+    { enabled: false },
+    { enabled: false, text: "", showInCart: true, showInHeader: false },
+    { enabled: false, text: "   ", showInCart: false, showInHeader: false },
+    {
+      enabled: true,
+      text: "Autumn foraging break Oct 15-Nov 1",
+      showInCart: true,
+      showInHeader: false
+    }
+  ]) {
+    const payload = notice === undefined ? { site: {} } : { site: { seasonalNotice: notice } };
+    const res = rules.validateEntry("content", payload);
+    assert.strictEqual(res.valid, true, `Valid seasonalNotice=${JSON.stringify(notice)} must pass`);
+  }
+
+  // site.seasonalNotice: enabled: true with missing/blank/whitespace text fails
+  for (const badNotice of [
+    { enabled: true },
+    { enabled: true, text: "" },
+    { enabled: true, text: "   " }
+  ]) {
+    const res = rules.validateEntry("content", { site: { seasonalNotice: badNotice } });
+    assert(
+      !res.valid && res.errors.some((i) => i.ruleId === "seasonal-notice-text-required"),
+      `Enabled seasonalNotice with blank text (${JSON.stringify(badNotice)}) must fail`
+    );
+  }
+
+  // site.seasonalNotice: wrong types fail
+  assert(
+    rules
+      .validateSeasonalNotice({ enabled: "yes", text: "Hi" })
+      .some((i) => i.ruleId === "seasonal-notice-enabled"),
+    "Non-boolean seasonalNotice.enabled must fail"
+  );
+  assert(
+    rules
+      .validateSeasonalNotice({ enabled: false, showInCart: "true" })
+      .some((i) => i.ruleId === "seasonal-notice-show-in-cart"),
+    "Non-boolean seasonalNotice.showInCart must fail"
+  );
+  assert(
+    rules
+      .validateSeasonalNotice({ enabled: false, text: 123 })
+      .some((i) => i.ruleId === "seasonal-notice-text-type"),
+    "Non-string seasonalNotice.text must fail"
+  );
+
+  // site.social: omitted, empty, or any/all primary channels cleared passes
+  for (const social of [
+    undefined,
+    null,
+    {},
+    { instagram: "", tiktok: "", facebook: "", etsy: "", pinterest: "", youtube: "" },
+    { instagram: "https://www.instagram.com/yallternativeliving", tiktok: "" },
+    { etsy: "https://www.etsy.com/shop/YallternativeLivinCO" }
+  ]) {
+    const payload = social === undefined ? { site: {} } : { site: { social } };
+    const res = rules.validateEntry("content", payload);
+    assert.strictEqual(res.valid, true, `Valid site.social=${JSON.stringify(social)} must pass`);
+  }
+
+  // site.social: non-HTTPS URLs fail
+  for (const badSocial of [
+    { instagram: "http://instagram.com/yallternativeliving" },
+    { tiktok: "www.tiktok.com/@yallternativeliving" },
+    { facebook: "https://" },
+    { etsy: "   " },
+    { youtube: 12345 }
+  ]) {
+    const res = rules.validateEntry("content", { site: { social: badSocial } });
+    assert(
+      !res.valid && res.errors.some((i) => i.ruleId === "site-social-url"),
+      `Invalid site.social=${JSON.stringify(badSocial)} must fail`
+    );
+  }
+
+  // Pre-save hook blocks invalid content (enabled seasonalNotice with blank text + non-HTTPS social)
+  const mockBanner = {
+    hidden: true,
+    firstChild: null,
+    textContent: "",
+    removeChild() {},
+    classList: { add() {}, remove() {} }
+  };
+  const invalidContentEvent = {
+    entry: {
+      get: (k) =>
+        k === "collection"
+          ? "_singletons"
+          : k === "slug"
+            ? "content"
+            : k === "data"
+              ? {
+                  site: {
+                    seasonalNotice: { enabled: true, text: "" },
+                    social: { instagram: "http://instagram.com/test", tiktok: "" }
+                  }
+                }
+              : undefined
+    }
+  };
+  let contentErr = null;
+  try {
+    cmsLabels.handlePreSaveValidate(invalidContentEvent, {
+      context: SAMPLE_CONTEXT,
+      banner: mockBanner,
+      hash: "#/collections/_singletons/entries/content"
+    });
+  } catch (err) {
+    contentErr = err;
+  }
+  assert(contentErr, "Invalid content preSave must throw to block save");
+  assert(
+    contentErr.validationIssues.some((i) => i.ruleId === "seasonal-notice-text-required") &&
+      contentErr.validationIssues.some((i) => i.ruleId === "site-social-url"),
+    "Blocked content save must report both seasonalNotice and site.social errors"
+  );
+  assert.strictEqual(mockBanner.hidden, false, "Blocked content save must reveal banner");
+
+  // Pre-save hook allows clearing optional social links & disabled seasonalNotice text
+  mockBanner.hidden = true;
+  const validContentEvent = {
+    entry: {
+      get: (k) =>
+        k === "collection"
+          ? "_singletons"
+          : k === "slug"
+            ? "content"
+            : k === "data"
+              ? {
+                  site: {
+                    seasonalNotice: { enabled: false, text: "" },
+                    social: { instagram: "", tiktok: "", facebook: "", etsy: "" }
+                  }
+                }
+              : undefined
+    }
+  };
+  cmsLabels.handlePreSaveValidate(validContentEvent, {
+    context: SAMPLE_CONTEXT,
+    banner: mockBanner,
+    hash: "#/collections/_singletons/entries/content"
+  });
+  assert.strictEqual(mockBanner.hidden, true, "Valid optional-cleared content keeps banner hidden");
+}
+
+console.log("✓ Optional field omissions and malformed populated values verified for CMS & CI");
+
+// ---------------------------------------------------------------------------
+// 6. Consolidated CI content checks (all 7 previously missed blocking rules)
+// ---------------------------------------------------------------------------
+console.log("--- 6. Testing 7 consolidated CI content checks & client/CI parity ---");
+{
+  function assertBlockedWithFix(result, expectedRuleId, label) {
+    assert.strictEqual(result.valid, false, `${label}: validateEntry must return valid=false`);
+    const match = result.errors.find((i) => i.ruleId === expectedRuleId);
+    assert(match, `${label}: must emit error with ruleId="${expectedRuleId}"`);
+    assert(
+      typeof match.field === "string" && match.field.trim().length > 0,
+      `${label}: error must include plain-language field`
+    );
+    assert(
+      typeof match.message === "string" && match.message.trim().length > 0,
+      `${label}: error must include plain-language message`
+    );
+    assert(
+      typeof match.fix === "string" && match.fix.trim().length > 0,
+      `${label}: error must include actionable fix guidance`
+    );
+  }
+
+  // 1) Missing/malformed ingredients on non-exempt product, exempt categories allowed
+  assertBlockedWithFix(
+    rules.validateEntry(
+      "products",
+      { id: "new-salve", name: "New Salve", category: "salves", price: 18 },
+      SAMPLE_CONTEXT
+    ),
+    "product-ingredients-required",
+    "Non-exempt product missing ingredients"
+  );
+  assertBlockedWithFix(
+    rules.validateEntry(
+      "products",
+      { id: "new-salve", name: "New Salve", category: "salves", price: 18, ingredients: [] },
+      SAMPLE_CONTEXT
+    ),
+    "product-ingredients-required",
+    "Non-exempt product with empty ingredients array"
+  );
+  assertBlockedWithFix(
+    rules.validateEntry(
+      "products",
+      {
+        id: "new-salve",
+        name: "New Salve",
+        category: "salves",
+        price: 18,
+        ingredients: ["Shea Butter", "   "]
+      },
+      SAMPLE_CONTEXT
+    ),
+    "product-ingredients-format",
+    "Non-exempt product with blank ingredient entry"
+  );
+  assertBlockedWithFix(
+    rules.validateEntry(
+      "products",
+      {
+        id: "new-salve",
+        name: "New Salve",
+        category: "salves",
+        price: 18,
+        ingredients: ["Shea Butter"],
+        ingredientsLabel: 123
+      },
+      SAMPLE_CONTEXT
+    ),
+    "product-ingredients-label-type",
+    "Non-string ingredientsLabel"
+  );
+  assertBlockedWithFix(
+    rules.validateEntry(
+      "products",
+      {
+        id: "new-salve",
+        name: "New Salve",
+        category: "salves",
+        price: 18,
+        ingredients: ["Shea Butter"],
+        ingredientsNote: { bad: true }
+      },
+      SAMPLE_CONTEXT
+    ),
+    "product-ingredients-note-type",
+    "Non-string ingredientsNote"
+  );
+
+  for (const exemptCat of ["apparel", "gift-cards"]) {
+    const exemptRes = rules.validateEntry(
+      "products",
+      { id: `test-${exemptCat}`, name: "Exempt Item", category: exemptCat, price: 25 },
+      SAMPLE_CONTEXT
+    );
+    assert.strictEqual(
+      exemptRes.valid,
+      true,
+      `Exempt category "${exemptCat}" without ingredients must pass`
+    );
+    assert.strictEqual(exemptRes.errors.length, 0);
+  }
+
+  // 2) Vegan product with beeswax, cera alba, or lanolin
+  assertBlockedWithFix(
+    rules.validateEntry(
+      "products",
+      {
+        id: "vegan-balm",
+        category: "salves",
+        price: 16,
+        tags: ["vegan"],
+        ingredients: ["Shea Butter", "Cera Alba"]
+      },
+      SAMPLE_CONTEXT
+    ),
+    "product-vegan-conflict",
+    "Vegan product with Cera Alba in ingredients"
+  );
+  assertBlockedWithFix(
+    rules.validateEntry(
+      "products",
+      {
+        id: "vegan-balm-2",
+        category: "salves",
+        price: 16,
+        tags: ["vegan"],
+        ingredients: ["Shea Butter"],
+        allergens: ["lanolin"]
+      },
+      SAMPLE_CONTEXT
+    ),
+    "product-vegan-conflict",
+    "Vegan product with lanolin in allergens"
+  );
+
+  // 3) Undisclosed methylisothiazolinone (M2)
+  assertBlockedWithFix(
+    rules.validateEntry(
+      "products",
+      {
+        id: "preserved-mist",
+        category: "ritual",
+        price: 15,
+        ingredients: ["Distilled Water", "Methylisothiazolinone"],
+        usageGuide: { patchTest: "Patch test on inner forearm before use." }
+      },
+      SAMPLE_CONTEXT
+    ),
+    "product-allergen-disclosure",
+    "Undisclosed methylisothiazolinone"
+  );
+  assert.strictEqual(
+    rules.validateEntry(
+      "products",
+      {
+        id: "preserved-mist-ok",
+        category: "ritual",
+        price: 15,
+        ingredients: ["Distilled Water", "Methylisothiazolinone"],
+        ingredientsNote: "Contains methylisothiazolinone as a preservative."
+      },
+      SAMPLE_CONTEXT
+    ).valid,
+    true,
+    "Disclosed methylisothiazolinone in ingredientsNote passes"
+  );
+
+  // 4) "pure essential oils" on preserved formula (M3)
+  assertBlockedWithFix(
+    rules.validateEntry(
+      "products",
+      {
+        id: "preserved-spray",
+        category: "body",
+        price: 16,
+        blurb: "Made with pure essential oils for outdoor days.",
+        ingredients: ["Distilled Water", "Germall Plus", "Citronella Oil"]
+      },
+      SAMPLE_CONTEXT
+    ),
+    "product-preservative-purity-claim",
+    "Pure essential oils claim on preserved formula"
+  );
+
+  // 5) Affirmative pet-safety claim (M4)
+  assertBlockedWithFix(
+    rules.validateEntry(
+      "products",
+      {
+        id: "room-mist",
+        category: "ritual",
+        price: 14,
+        blurb: "A fresh cedar mist that is safe around cats and pets.",
+        ingredients: ["Distilled Water", "Cedarwood Essential Oil"]
+      },
+      SAMPLE_CONTEXT
+    ),
+    "product-pet-safety-claim",
+    "Affirmative pet-safety claim in blurb"
+  );
+  assertBlockedWithFix(
+    rules.validateEntry(
+      "products",
+      {
+        id: "room-mist-2",
+        category: "ritual",
+        price: 14,
+        ingredients: ["Distilled Water", "Cedarwood Essential Oil"],
+        usageGuide: { howToApply: "Mist lightly; pet-safe around your home." }
+      },
+      SAMPLE_CONTEXT
+    ),
+    "product-pet-safety-claim",
+    "Affirmative pet-safety claim in usageGuide.howToApply"
+  );
+
+  // 6) Quiz copy containing "prescription" (M1)
+  assertBlockedWithFix(
+    rules.validateEntry(
+      "quiz",
+      {
+        subtitle: "Take our quiz for your custom apothecary prescription.",
+        modalSubtitle: "Answer 3 quick questions to find your match.",
+        questions: []
+      },
+      SAMPLE_CONTEXT
+    ),
+    "quiz-copy-prescription",
+    "Quiz subtitle with prescription"
+  );
+  assertBlockedWithFix(
+    rules.validateEntry(
+      "quiz",
+      {
+        subtitle: "Answer 3 quick questions to find your match.",
+        modalSubtitle: "Get your personalized self-care prescription.",
+        questions: []
+      },
+      SAMPLE_CONTEXT
+    ),
+    "quiz-copy-prescription",
+    "Quiz modalSubtitle with prescription"
+  );
+
+  // 7) Shipping FAQ deferral (M5), "over $N" wording (L11), and threshold parity
+  assertBlockedWithFix(
+    rules.validateEntry(
+      "storeConfig",
+      {
+        shop: { freeShippingThreshold: 40 },
+        faq: [
+          {
+            question: "How long does shipping and processing take?",
+            answer: "Please check the specific product page for processing times."
+          }
+        ]
+      },
+      SAMPLE_CONTEXT
+    ),
+    "shipping-faq-deferral",
+    "Shipping FAQ deferring processing time"
+  );
+  assertBlockedWithFix(
+    rules.validateEntry(
+      "storeConfig",
+      {
+        shop: { freeShippingThreshold: 40 },
+        faq: [
+          {
+            question: "Do you offer free shipping?",
+            answer: "Yes! Free shipping on orders over $40 anywhere in the US."
+          }
+        ]
+      },
+      SAMPLE_CONTEXT
+    ),
+    "shipping-over-dollar-wording",
+    "Shipping FAQ using 'over $40' wording"
+  );
+  assertBlockedWithFix(
+    rules.validateEntry(
+      "content",
+      {
+        site: {
+          announcement: {
+            enabled: true,
+            text: "Free shipping on orders over $40"
+          }
+        }
+      },
+      { freeShippingThreshold: 40 }
+    ),
+    "shipping-over-dollar-wording",
+    "Announcement bar using 'over $40' wording"
+  );
+
+  // Cross-file threshold parity: storeConfig blocks on FAQ mismatch, warns on stale announcement
+  assertBlockedWithFix(
+    rules.validateEntry(
+      "storeConfig",
+      {
+        shop: { freeShippingThreshold: 50 },
+        faq: [
+          {
+            question: "Do you offer free shipping?",
+            answer: "Orders of $40 or more ship free."
+          }
+        ]
+      },
+      { announcementText: "Free shipping on orders of $40 or more" }
+    ),
+    "shipping-threshold-mismatch",
+    "storeConfig FAQ disagrees with new threshold"
+  );
+
+  const storeConfigStaleBannerRes = rules.validateEntry(
+    "storeConfig",
+    {
+      shop: { freeShippingThreshold: 50 },
+      faq: [
+        {
+          question: "Do you offer free shipping?",
+          answer: "Orders of $50 or more ship free."
+        }
+      ]
+    },
+    { announcementText: "Free shipping on orders of $40 or more" }
+  );
+  assert.strictEqual(
+    storeConfigStaleBannerRes.valid,
+    true,
+    "Saving storeConfig with updated threshold & matching FAQ must NOT deadlock on stale announcement"
+  );
+  assert(
+    storeConfigStaleBannerRes.warnings.some(
+      (i) => i.ruleId === "shipping-threshold-announcement-stale"
+    ),
+    "Saving storeConfig must emit non-blocking warning for stale announcement bar"
+  );
+
+  // Saving content with mismatched announcement blocks with error
+  assertBlockedWithFix(
+    rules.validateEntry(
+      "content",
+      {
+        site: {
+          announcement: {
+            enabled: true,
+            text: "Free shipping on orders of $40 or more"
+          }
+        }
+      },
+      { freeShippingThreshold: 50 }
+    ),
+    "shipping-threshold-mismatch",
+    "Announcement bar disagrees with active threshold"
+  );
+
+  // Offline / liveDataUnavailable degrades safely without false save blocks
+  const offlineContentRes = rules.validateEntry(
+    "content",
+    {
+      site: {
+        announcement: {
+          enabled: true,
+          text: "Free shipping on orders of $40 or more"
+        }
+      }
+    },
+    { freeShippingThreshold: 50, liveDataUnavailable: true }
+  );
+  assert.strictEqual(
+    offlineContentRes.valid,
+    true,
+    "Offline content validation must not false-block on cross-file threshold check"
+  );
+
+  // buildValidationContextFromPayloads passes freeShippingThreshold and announcementText
+  const builtCtx = cmsLabels.buildValidationContextFromPayloads(
+    { products: [], shop: { freeShippingThreshold: 35 } },
+    { shop: { freeShippingThreshold: 45 }, bundles: [], categories: [], concerns: [] },
+    { reviews: [] },
+    false,
+    { site: { announcement: { text: "Free shipping on orders of $45 or more" } } }
+  );
+  assert.strictEqual(
+    builtCtx.freeShippingThreshold,
+    45,
+    "buildValidationContextFromPayloads must prefer configJson.shop.freeShippingThreshold"
+  );
+  assert.strictEqual(
+    builtCtx.announcementText,
+    "Free shipping on orders of $45 or more",
+    "buildValidationContextFromPayloads must extract contentJson.site.announcement.text"
+  );
+
+  // Live repository data passes validateEntry with zero errors
+  const liveProducts = JSON.parse(
+    fs.readFileSync(path.join(ROOT, "assets/data/products.json"), "utf8")
+  );
+  const liveConfig = JSON.parse(
+    fs.readFileSync(path.join(ROOT, "assets/data/catalog-config.json"), "utf8")
+  );
+  const liveReviews = JSON.parse(
+    fs.readFileSync(path.join(ROOT, "assets/data/site-reviews.json"), "utf8")
+  );
+  const liveContent = JSON.parse(
+    fs.readFileSync(path.join(ROOT, "assets/data/content.json"), "utf8")
+  );
+  const liveQuiz = JSON.parse(fs.readFileSync(path.join(ROOT, "assets/data/quiz.json"), "utf8"));
+  const liveCtx = cmsLabels.buildValidationContextFromPayloads(
+    liveProducts,
+    liveConfig,
+    liveReviews,
+    false,
+    liveContent
+  );
+
+  for (const prod of liveProducts.products) {
+    const res = rules.validateEntry("products", prod, liveCtx);
+    assert.strictEqual(
+      res.valid,
+      true,
+      `Live product "${prod.id}" must pass validateEntry: ${JSON.stringify(res.errors)}`
+    );
+  }
+  const liveCfgRes = rules.validateEntry("storeConfig", liveConfig, liveCtx);
+  assert.strictEqual(
+    liveCfgRes.valid,
+    true,
+    `Live storeConfig must pass validateEntry: ${JSON.stringify(liveCfgRes.errors)}`
+  );
+  const liveContentRes = rules.validateEntry("content", liveContent, liveCtx);
+  assert.strictEqual(
+    liveContentRes.valid,
+    true,
+    `Live content must pass validateEntry: ${JSON.stringify(liveContentRes.errors)}`
+  );
+  const liveQuizRes = rules.validateEntry("quiz", liveQuiz, liveCtx);
+  assert.strictEqual(
+    liveQuizRes.valid,
+    true,
+    `Live quiz must pass validateEntry: ${JSON.stringify(liveQuizRes.errors)}`
+  );
+}
+
+console.log("✓ All 7 consolidated CI content checks & live data parity verified");
 
 console.log("==================================================");
 console.log("Shared CMS Validation Rules: All tests passed.");

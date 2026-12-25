@@ -207,20 +207,26 @@ withTempDir((dir) => {
 });
 console.log("✓ CLI execution verified");
 
-// 8. Verify .github/workflows/cms-publish.yml invokes stamp-product-ids.js in both QA and compile steps
+// 8. Verify .github/workflows/cms-publish.yml invokes stamp-product-ids.js in both batch QA and compile steps
 {
   const workflow = fs.readFileSync(path.join(ROOT, ".github/workflows/cms-publish.yml"), "utf8");
   const occurrences = workflow.match(/node scripts\/stamp-product-ids\.js/g) || [];
   assert.strictEqual(
     occurrences.length,
     2,
-    "cms-publish.yml must invoke node scripts/stamp-product-ids.js in both per-branch QA and final compile steps"
+    "cms-publish.yml must invoke node scripts/stamp-product-ids.js in both batch QA and final compile steps"
   );
   assert(
-    /node scripts\/stamp-workshop-ids\.js --previous "\$prev_events" &&\s*\n\s*node scripts\/stamp-product-ids\.js &&\s*\n\s*node scripts\/build-site-data\.js/.test(
+    /run_content_qa\(\)\s*\{[\s\S]*?node scripts\/optimize-images\.js --check &&\s*\n\s*node scripts\/stamp-workshop-ids\.js --previous "\$prev_events" &&\s*\n\s*node scripts\/stamp-product-ids\.js &&\s*\n(?:\s*node scripts\/[a-z0-9-]+\.js &&\s*\n)*\s*node scripts\/build-site-data\.js &&\s*\n\s*node scripts\/build-security-headers\.js &&\s*\n\s*node scripts\/qa-check\.js/.test(
       workflow
     ),
-    "Per-branch QA must run stamp-product-ids.js right after stamp-workshop-ids.js and before build-site-data.js"
+    "Batch content QA helper must run optimize-images --check, stamp-workshop-ids, stamp-product-ids, stamp-catalog-config-ids, build-site-data, build-security-headers, and qa-check in order"
+  );
+  assert(
+    workflow.includes("admitted_branches+=(") &&
+      workflow.includes("loo_resolved=true") &&
+      workflow.includes("try_sub_batch"),
+    "cms-publish.yml must collect admitted branches for combined batch QA with leave-one-out and sub-batch fallback isolation"
   );
   assert(
     /node scripts\/stamp-workshop-ids\.js --previous "\$PREVIOUS_EVENTS"[\s\S]*?node scripts\/stamp-product-ids\.js[\s\S]*?node scripts\/build-site-data\.js/.test(

@@ -222,7 +222,12 @@ html[data-theme="light"] .fulfillment-link {
   align-items: flex-end;
   gap: 8px;
   max-width: min(360px, calc(100vw - 24px));
+  pointer-events: none;
   font-family: var(--sui-font-family-default, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif);
+}
+
+.publish-now-control > * {
+  pointer-events: auto;
 }
 
 .publish-now-control[hidden] {
@@ -238,11 +243,6 @@ html[data-theme="light"] .fulfillment-link {
   align-items: center;
   justify-content: flex-end;
   gap: 8px;
-  pointer-events: none;
-}
-
-.publish-now-control[data-cms-view="editor"] > * {
-  pointer-events: auto;
 }
 
 .publish-now-control[data-cms-view="editor"] .publish-now-btn {
@@ -355,6 +355,7 @@ html[data-theme="light"] .fulfillment-link {
   padding: 8px 12px;
   font-size: 12px;
   line-height: 1.4;
+  overflow-wrap: anywhere;
   box-shadow: 0 6px 18px rgba(0, 0, 0, 0.35);
 }
 
@@ -404,11 +405,13 @@ html[data-theme="light"] .fulfillment-link {
   pointer-events: none;
 }
 
-body:has(#publish-now-control:not([hidden])) .cms-banner-stack {
+body:has(#publish-now-control:not([hidden]):not([data-cms-view="editor"])) .cms-banner-stack {
   bottom: 68px;
 }
 
-body:has(#publish-now-control:not([hidden])):has(#publish-now-status:not([hidden]))
+body:has(#publish-now-control:not([hidden]):not([data-cms-view="editor"])):has(
+    #publish-now-status:not([hidden])
+  )
   .cms-banner-stack {
   bottom: 150px;
 }
@@ -540,7 +543,11 @@ body:has(#publish-now-control:not([hidden])):has(#publish-now-status:not([hidden
   }
 }
 
-body:has(#publish-now-control:not([hidden])[data-cms-view="editor"]) .cms-banner-stack {
+body:has(#publish-now-control:not([hidden])[data-cms-view="editor"]) .cms-banner-stack,
+body:has(#publish-now-control:not([hidden])[data-cms-view="editor"]):has(
+    #publish-now-status:not([hidden])
+  )
+  .cms-banner-stack {
   bottom: 58px;
 }
 
@@ -1675,8 +1682,9 @@ html[data-theme="light"] .fulfillment-tab[aria-selected="true"] {
   }
 
   .admin-help-link {
-    bottom: 110px;
-    left: 12px;
+    bottom: 64px;
+    left: auto;
+    right: 12px;
   }
 
   .admin-help-link[data-cms-view="collection-list"] {
@@ -1688,11 +1696,20 @@ html[data-theme="light"] .fulfillment-tab[aria-selected="true"] {
     right: 12px;
   }
 
+  .publish-now-control[data-cms-view="home"] {
+    bottom: 110px;
+  }
+
   .publish-now-control[data-cms-view="editor"] {
     bottom: 8px;
     right: 8px;
     left: 8px;
     flex-wrap: wrap;
+  }
+
+  .publish-now-status {
+    padding: 6px 10px;
+    line-height: 1.35;
   }
 
   .publish-now-control[data-cms-view="editor"] .publish-now-status {
@@ -1701,6 +1718,57 @@ html[data-theme="light"] .fulfillment-tab[aria-selected="true"] {
 
   .publish-now-btn {
     min-height: 42px;
+  }
+
+  .cms-banner-stack {
+    right: 12px;
+  }
+
+  .cms-banner-stack[data-cms-view="home"] {
+    bottom: 110px;
+  }
+
+  .cms-banner-stack[data-cms-view="collection-list"],
+  .cms-banner-stack[data-cms-view="workflow"] {
+    bottom: 64px;
+  }
+
+  .cms-banner-stack[data-cms-view="editor"] {
+    bottom: 14px;
+  }
+
+  body:has(#publish-now-control:not([hidden])) .cms-banner-stack[data-cms-view="home"] {
+    bottom: 160px;
+  }
+
+  body:has(#publish-now-control:not([hidden])) .cms-banner-stack[data-cms-view="collection-list"],
+  body:has(#publish-now-control:not([hidden])) .cms-banner-stack[data-cms-view="workflow"] {
+    bottom: 114px;
+  }
+
+  body:has(#publish-now-control:not([hidden])) .cms-banner-stack[data-cms-view="editor"] {
+    bottom: 58px;
+  }
+
+  body:has(#publish-now-control:not([hidden])):has(#publish-now-status:not([hidden]))
+    .cms-banner-stack[data-cms-view="home"] {
+    bottom: 222px;
+  }
+
+  body:has(#publish-now-control:not([hidden])):has(#publish-now-status:not([hidden]))
+    .cms-banner-stack[data-cms-view="collection-list"],
+  body:has(#publish-now-control:not([hidden])):has(#publish-now-status:not([hidden]))
+    .cms-banner-stack[data-cms-view="workflow"] {
+    bottom: 176px;
+  }
+
+  body:has(#publish-now-control:not([hidden])):has(#publish-now-status:not([hidden]))
+    .cms-banner-stack[data-cms-view="editor"] {
+    bottom: 104px;
+  }
+
+  .cms-validation-banner {
+    max-height: min(40vh, 240px);
   }
 
   /* On mobile, opening a folder collection (#/collections/products) replaces

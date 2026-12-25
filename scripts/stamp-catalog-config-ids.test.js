@@ -1,0 +1,235 @@
+/**
+ * @fileoverview Unit tests for scripts/stamp-catalog-config-ids.js.
+ *
+ * Covers:
+ *   - Stamping blank IDs across categories, concerns, bundles, and volumePricing
+ *   - Collision suffixing and fallback prefixes matching scripts/build-site-data.js
+ *   - Preserving all existing non-empty IDs untouched
+ *   - Idempotency on a second run (no disk rewrite)
+ *   - Failing fast on malformed JSON and duplicate non-empty IDs
+ *   - Preserving real assets/data/catalog-config.json byte-for-byte unchanged
+ *   - CLI execution with --file
+ *   - Wiring and step ordering in .github/workflows/cms-publish.yml
+ *
+ * Run: node scripts/stamp-catalog-config-ids.test.js
+ */
+
+"use strict";
+
+const assert = require("assert");
+const fs = require("fs");
+const os = require("os");
+const path = require("path");
+const { execFileSync } = require("child_process");
+
+const {
+  stampCatalogConfigIds,
+  DEFAULT_CATALOG_CONFIG_PATH
+} = require("./stamp-catalog-config-ids.js");
+
+const ROOT = path.resolve(__dirname, "..");
+
+function withTempDir(fn) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "yl-stamp-catalog-config-"));
+  try {
+    fn(dir);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+function writeJson(filePath, obj) {
+  fs.writeFileSync(filePath, JSON.stringify(obj, null, 2) + "\n", "utf8");
+}
+
+function readJson(filePath) {
+  return JSON.parse(fs.readFileSync(filePath, "utf8"));
+}
+
+console.log("Running stamp-catalog-config-ids.js Test Suite...");
+
+// 1. Stamps blank IDs across all four sections, deduplicates collisions, uses fallback prefixes, and is idempotent
+withTempDir((dir) => {
+  const filePath = path.join(dir, "catalog-config.json");
+  writeJson(filePath, {
+    categories: [
+      { label: "Salves & Balms", id: "salves" },
+      { label: "Salves", id: "" },
+      { label: "Herbal Teas & Elixirs", id: "   " },
+      { label: "" }
+    ],
+    concerns: [
+      { id: "dry-skin", name: "Dry, Rough Skin" },
+      { id: "", name: "Dry Skin" },
+      { name: "Porch Vibes" },
+      { id: null, name: "!!!" }
+    ],
+    bundles: [
+      { id: "starter-set", name: "Starter Set" },
+      { id: "", name: "Starter Set" },
+      { name: "Summer Solstice Box" },
+      { id: "", name: "" }
+    ],
+    volumePricing: [
+      { id: "salves-2oz", name: "2 oz Salve Multi-Buy", label: "2+ for $15" },
+      { id: "", name: "3+ Soap Deal", label: "3+ for $8" },
+      { id: "", name: "", label: "2+ Soaks" },
+      { id: "", name: "", label: "" }
+    ]
+  });
+
+  const report = stampCatalogConfigIds(filePath);
+  assert.strictEqual(report.changed, true, "First run must report changed: true");
+  assert.strictEqual(report.stamped.length, 12, "Must stamp all 12 blank entries");
+
+  const updated = readJson(filePath);
+  assert.deepStrictEqual(
+    updated.categories.map((c) => c.id),
+    ["salves", "salves-2", "herbal-teas-elixirs", "category-4"],
+    "Categories must preserve existing IDs, deduplicate collisions, and use category fallback"
+  );
+  assert.deepStrictEqual(
+    updated.concerns.map((c) => c.id),
+    ["dry-skin", "dry-skin-2", "porch-vibes", "concern-4"],
+    "Concerns must preserve existing IDs, deduplicate collisions, and use concern fallback"
+  );
+  assert.deepStrictEqual(
+    updated.bundles.map((b) => b.id),
+    ["starter-set", "starter-set-2", "summer-solstice-box", "bundle-4"],
+    "Bundles must preserve existing IDs, deduplicate collisions, and use bundle fallback"
+  );
+  assert.deepStrictEqual(
+    updated.volumePricing.map((v) => v.id),
+    ["salves-2oz", "3-soap-deal", "2-soaks", "deal-4"],
+    "Volume pricing must preserve existing IDs, use name||label, and use deal fallback"
+  );
+
+  // Second run must be a no-op and leave file bytes untouched
+  const bytesAfterFirst = fs.readFileSync(filePath, "utf8");
+  const second = stampCatalogConfigIds(filePath);
+  assert.strictEqual(second.changed, false, "Second run must be idempotent");
+  assert.strictEqual(second.stamped.length, 0, "Second run must stamp zero entries");
+  assert.strictEqual(
+    fs.readFileSync(filePath, "utf8"),
+    bytesAfterFirst,
+    "Second run must leave file byte-identical"
+  );
+});
+console.log("✓ Stamping, collision suffixing, fallback prefixes, and idempotency verified");
+
+// 2. Existing non-empty IDs are never rewritten even when labels/names change
+withTempDir((dir) => {
+  const filePath = path.join(dir, "catalog-config.json");
+  writeJson(filePath, {
+    categories: [{ label: "Renamed Salves", id: "salves" }],
+    concerns: [{ id: "sleep-relaxation", name: "Renamed Wind-Down" }],
+    bundles: [{ id: "starter-self-care-set", name: "Renamed Starter Set" }],
+    volumePricing: [{ id: "salves-2oz", name: "Renamed Salve Deal" }]
+  });
+  const beforeBytes = fs.readFileSync(filePath, "utf8");
+  const report = stampCatalogConfigIds(filePath);
+  assert.strictEqual(report.changed, false, "Renamed entries with stored IDs must not change");
+  assert.strictEqual(fs.readFileSync(filePath, "utf8"), beforeBytes);
+});
+console.log("✓ Existing non-empty IDs preserved across renames");
+
+// 3. Fails fast on malformed JSON
+withTempDir((dir) => {
+  const filePath = path.join(dir, "catalog-config.json");
+  fs.writeFileSync(filePath, "{ invalid json", "utf8");
+  assert.throws(
+    () => stampCatalogConfigIds(filePath),
+    /Malformed JSON/,
+    "Malformed JSON must throw instead of failing silently"
+  );
+});
+console.log("✓ Malformed JSON fails fast");
+
+// 4. Fails fast on duplicate non-empty IDs without modifying disk
+withTempDir((dir) => {
+  const filePath = path.join(dir, "catalog-config.json");
+  writeJson(filePath, {
+    categories: [
+      { id: "salves", label: "Salves" },
+      { id: "salves", label: "Salves Copy" }
+    ]
+  });
+  const beforeBytes = fs.readFileSync(filePath, "utf8");
+  assert.throws(
+    () => stampCatalogConfigIds(filePath),
+    /Duplicate categories id "salves"/,
+    "Duplicate non-empty IDs must fail fast"
+  );
+  assert.strictEqual(
+    fs.readFileSync(filePath, "utf8"),
+    beforeBytes,
+    "File must remain unmodified when duplicate ID check fails"
+  );
+});
+console.log("✓ Duplicate non-empty IDs fail fast without overwriting owned IDs");
+
+// 5. Real assets/data/catalog-config.json is preserved byte-for-byte unchanged
+withTempDir((dir) => {
+  const realBytes = fs.readFileSync(DEFAULT_CATALOG_CONFIG_PATH, "utf8");
+  const tmpCopy = path.join(dir, "catalog-config.json");
+  fs.writeFileSync(tmpCopy, realBytes, "utf8");
+  const report = stampCatalogConfigIds(tmpCopy);
+  assert.strictEqual(
+    report.changed,
+    false,
+    "Real assets/data/catalog-config.json must already have all IDs populated"
+  );
+  assert.strictEqual(
+    fs.readFileSync(tmpCopy, "utf8"),
+    realBytes,
+    "Real catalog-config.json copy must remain byte-identical"
+  );
+});
+console.log("✓ Real assets/data/catalog-config.json verified untouched");
+
+// 6. CLI execution with --file
+withTempDir((dir) => {
+  const filePath = path.join(dir, "catalog-config.json");
+  writeJson(filePath, {
+    categories: [{ id: "", label: "Candles" }],
+    concerns: [],
+    bundles: [],
+    volumePricing: []
+  });
+  const script = path.join(__dirname, "stamp-catalog-config-ids.js");
+  const out = execFileSync(process.execPath, [script, "--file", filePath], { encoding: "utf8" });
+  assert(
+    out.includes('Stamped categories[0] id "candles" in catalog-config.json.'),
+    "CLI must log stamped category ID"
+  );
+  assert.strictEqual(readJson(filePath).categories[0].id, "candles");
+});
+console.log("✓ CLI execution verified");
+
+// 7. Verify .github/workflows/cms-publish.yml invokes stamp-catalog-config-ids.js in both QA and compile steps
+{
+  const workflow = fs.readFileSync(path.join(ROOT, ".github/workflows/cms-publish.yml"), "utf8");
+  const occurrences = workflow.match(/node scripts\/stamp-catalog-config-ids\.js/g) || [];
+  assert.strictEqual(
+    occurrences.length,
+    2,
+    "cms-publish.yml must invoke node scripts/stamp-catalog-config-ids.js in both per-branch QA and final compile steps"
+  );
+  assert(
+    /node scripts\/stamp-product-ids\.js &&\s*\n\s*node scripts\/stamp-catalog-config-ids\.js &&\s*\n\s*node scripts\/build-site-data\.js/.test(
+      workflow
+    ),
+    "Per-branch QA must run stamp-catalog-config-ids.js right after stamp-product-ids.js and right before build-site-data.js"
+  );
+  assert(
+    /node scripts\/stamp-product-ids\.js[\s\S]*?node scripts\/stamp-catalog-config-ids\.js[\s\S]*?node scripts\/build-site-data\.js/.test(
+      workflow
+    ),
+    "Final compile step must run stamp-catalog-config-ids.js after stamp-product-ids.js and right before build-site-data.js"
+  );
+}
+console.log("✓ cms-publish.yml wiring and step ordering verified");
+
+console.log("==================================================");
+console.log("stamp-catalog-config-ids.js: All tests passed.");
+console.log("==================================================");

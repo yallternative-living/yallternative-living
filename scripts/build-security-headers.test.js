@@ -234,6 +234,130 @@ outputs.forEach((o) => {
   );
 });
 
+/* ---------- /admin/* vs public /* CSP directives for HEIC decoding ----------
+   Sveltia CMS decodes HEIC uploads via @discourse/heic@1.0.0 (WebAssembly)
+   inside a blob: module Web Worker. /admin/* must allow 'wasm-unsafe-eval'
+   in script-src and `worker-src 'self' blob:` while keeping 'unsafe-eval'
+   blocked and leaving the public /* policy untouched. */
+console.log("\nTesting /admin/* and public /* CSP directives...");
+
+function parseCspDirectives(csp) {
+  const map = {};
+  csp.split(";").forEach((part) => {
+    const trimmed = part.trim();
+    if (!trimmed) return;
+    const tokens = trimmed.split(/\s+/);
+    map[tokens[0]] = tokens.slice(1);
+  });
+  return map;
+}
+
+function extractHeadersCsp(headersText, routePattern) {
+  const match = headersText.match(
+    new RegExp(routePattern + "\\s*\\n\\s*Content-Security-Policy:\\s*(.+)")
+  );
+  return match ? match[1].trim() : null;
+}
+
+function extractNetlifyCsp(tomlText, routeFor) {
+  const parts = tomlText.split(new RegExp('^\\s*for\\s*=\\s*"' + routeFor + '"', "m"));
+  if (parts.length < 2) return null;
+  const block = parts[1].split(/^\[\[headers\]\]/m)[0];
+  const match = block.match(/Content-Security-Policy\s*=\s*"((?:[^"\\]|\\.)*)"/);
+  return match ? match[1].replace(/\\"/g, '"') : null;
+}
+
+const headersText = fs.readFileSync(path.join(ROOT, "_headers"), "utf8");
+const netlifyText = fs.readFileSync(path.join(ROOT, "netlify.toml"), "utf8");
+
+const adminCspSources = [
+  { name: "_headers", value: extractHeadersCsp(headersText, "\\/admin\\/\\*") },
+  { name: "netlify.toml", value: extractNetlifyCsp(netlifyText, "\\/admin\\/\\*") }
+];
+
+adminCspSources.forEach(({ name, value }) => {
+  assert(typeof value === "string" && value.length > 0, `${name} defines a /admin/* CSP`);
+  const directives = value ? parseCspDirectives(value) : {};
+  const scriptSrc = directives["script-src"] || [];
+  const workerSrc = directives["worker-src"] || [];
+  assert(scriptSrc[0] === "'self'", `${name} /admin/* script-src keeps 'self' first`);
+  assert(
+    scriptSrc.includes("'wasm-unsafe-eval'"),
+    `${name} /admin/* script-src allows 'wasm-unsafe-eval' for @discourse/heic`
+  );
+  assert(
+    !scriptSrc.includes("'unsafe-eval'") && !(value || "").includes("'unsafe-eval'"),
+    `${name} /admin/* CSP omits 'unsafe-eval'`
+  );
+  assert(
+    workerSrc.includes("'self'") && workerSrc.includes("blob:"),
+    `${name} /admin/* CSP sets worker-src 'self' blob:`
+  );
+});
+
+const publicCspSources = [
+  { name: "_headers", value: extractHeadersCsp(headersText, "^\\/\\*") },
+  { name: "netlify.toml", value: extractNetlifyCsp(netlifyText, "\\/\\*") }
+];
+
+publicCspSources.forEach(({ name, value }) => {
+  assert(typeof value === "string" && value.length > 0, `${name} defines a public /* CSP`);
+  const directives = value ? parseCspDirectives(value) : {};
+  const workerSrc = directives["worker-src"] || [];
+  const scriptSrc = directives["script-src"] || [];
+  assert(
+    !(value || "").includes("'wasm-unsafe-eval'"),
+    `${name} public /* CSP does not allow 'wasm-unsafe-eval'`
+  );
+  assert(
+    !workerSrc.includes("blob:") && !scriptSrc.includes("blob:"),
+    `${name} public /* CSP does not allow blob: workers`
+  );
+});
+
+// Verify .github/workflows/cms-publish.yml invokes build-security-headers.js in both QA and compile steps
+console.log("\nTesting cms-publish.yml workflow wiring...");
+{
+  const workflow = fs.readFileSync(path.join(ROOT, ".github/workflows/cms-publish.yml"), "utf8");
+  const workflowCode = workflow
+    .split("\n")
+    .filter((line) => !/^\s*#/.test(line))
+    .join("\n");
+  const occurrences = workflowCode.match(/node scripts\/build-security-headers\.js/g) || [];
+  eq(
+    occurrences.length,
+    2,
+    "cms-publish.yml must invoke node scripts/build-security-headers.js in both per-branch QA and final compile steps"
+  );
+  assert(
+    /node scripts\/build-site-data\.js &&\s*\n\s*node scripts\/build-security-headers\.js &&\s*\n\s*node scripts\/qa-check\.js/.test(
+      workflowCode
+    ),
+    "Per-branch QA must run build-security-headers.js immediately after build-site-data.js and before qa-check.js"
+  );
+  assert(
+    /Compile Data & Run Sanity Gates[\s\S]*?node scripts\/build-site-data\.js(?:\s*\n(?:\s*echo [^\n]*|\s*))*\n\s*node scripts\/build-security-headers\.js[\s\S]*?git add -A[\s\S]*?node scripts\/smoke-test\.js[\s\S]*?npm test/.test(
+      workflowCode
+    ),
+    "Final compile step must run build-security-headers.js immediately after build-site-data.js and before git add -A, smoke-test.js, and npm test"
+  );
+}
+
+const committedHeaders = fs.readFileSync(path.join(ROOT, "_headers"), "utf8");
+const committedToml = fs.readFileSync(path.join(ROOT, "netlify.toml"), "utf8");
+assert(
+  /\/assets\/img-optimized\/\*\s*\n\s*Cache-Control:\s*public, max-age=31536000, immutable/.test(
+    committedHeaders
+  ),
+  "_headers serves /assets/img-optimized/* with immutable Cache-Control"
+);
+assert(
+  /for = "\/assets\/img-optimized\/\*"\s*\n\s*\[headers\.values\]\s*\n\s*Cache-Control = "public, max-age=31536000, immutable"/.test(
+    committedToml
+  ),
+  "netlify.toml serves /assets/img-optimized/* with immutable Cache-Control"
+);
+
 if (failed > 0) {
   console.error(`\n${failed} test(s) failed.`);
   process.exit(1);

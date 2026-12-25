@@ -735,12 +735,14 @@
         link.setAttribute("data-cms-view", state);
       }
     });
+    var publishView = resolvePublishNowViewState(location.hash);
     var publishControl = document.getElementById("publish-now-control");
-    if (publishControl) {
-      var publishView = resolvePublishNowViewState(location.hash);
-      if (publishControl.getAttribute("data-cms-view") !== publishView) {
-        publishControl.setAttribute("data-cms-view", publishView);
-      }
+    if (publishControl && publishControl.getAttribute("data-cms-view") !== publishView) {
+      publishControl.setAttribute("data-cms-view", publishView);
+    }
+    var bannerStack = document.querySelector(".cms-banner-stack");
+    if (bannerStack && bannerStack.getAttribute("data-cms-view") !== publishView) {
+      bannerStack.setAttribute("data-cms-view", publishView);
     }
   }
 
@@ -1984,7 +1986,7 @@
   var cachedValidationContext = null;
   var validationContextPromise = null;
 
-  function buildValidationContextFromPayloads(productsJson, configJson, reviewsJson, offline) {
+  function buildValidationContextFromPayloads(productsJson, configJson, reviewsJson, offline, contentJson) {
     var products = (productsJson && Array.isArray(productsJson.products) ? productsJson.products : []);
     var productsById = {};
     for (var i = 0; i < products.length; i++) {
@@ -2027,6 +2029,25 @@
         reviewedProductIds[siteReviews[r].productId] = true;
       }
     }
+    var rawThreshold =
+      configJson && configJson.shop && configJson.shop.freeShippingThreshold !== undefined
+        ? configJson.shop.freeShippingThreshold
+        : productsJson && productsJson.shop && productsJson.shop.freeShippingThreshold !== undefined
+          ? productsJson.shop.freeShippingThreshold
+          : null;
+    var parsedThreshold =
+      rawThreshold === null || rawThreshold === undefined || rawThreshold === ""
+        ? null
+        : Number(rawThreshold);
+    var freeShippingThreshold =
+      parsedThreshold !== null && isFinite(parsedThreshold) ? Math.max(parsedThreshold, 0) : null;
+    var announcementText =
+      contentJson &&
+      contentJson.site &&
+      contentJson.site.announcement &&
+      typeof contentJson.site.announcement.text === "string"
+        ? contentJson.site.announcement.text
+        : null;
     return {
       products: products,
       productsById: productsById,
@@ -2038,6 +2059,8 @@
       siteReviews: siteReviews,
       reviewedProductIds: reviewedProductIds,
       etsyListingIds: null,
+      freeShippingThreshold: freeShippingThreshold,
+      announcementText: announcementText,
       liveDataUnavailable: Boolean(offline)
     };
   }
@@ -2046,7 +2069,7 @@
     if (cachedValidationContext) return Promise.resolve(cachedValidationContext);
     if (validationContextPromise) return validationContextPromise;
     if (typeof fetch !== "function") {
-      cachedValidationContext = buildValidationContextFromPayloads(null, null, null, true);
+      cachedValidationContext = buildValidationContextFromPayloads(null, null, null, true, null);
       return Promise.resolve(cachedValidationContext);
     }
     var anyFailed = false;
@@ -2067,13 +2090,15 @@
     validationContextPromise = Promise.all([
       fetchJsonSafe("/assets/data/products.json"),
       fetchJsonSafe("/assets/data/catalog-config.json"),
-      fetchJsonSafe("/assets/data/site-reviews.json")
+      fetchJsonSafe("/assets/data/site-reviews.json"),
+      fetchJsonSafe("/assets/data/content.json")
     ]).then(function (results) {
       cachedValidationContext = buildValidationContextFromPayloads(
         results[0],
         results[1],
         results[2],
-        anyFailed
+        anyFailed,
+        results[3]
       );
       return cachedValidationContext;
     });
@@ -2502,7 +2527,8 @@
 
   /**
    * Auto-generates unique lowercase slugs for blank IDs in volumePricing,
-   * socialFeed.posts, and quiz.questions (and options) during preSave.
+   * categories, concerns, bundles, socialFeed.posts, and quiz.questions
+   * (and options) during preSave.
    * Preserves existing non-empty IDs and returns the original reference when
    * nothing changes.
    */
@@ -2522,6 +2548,51 @@
       );
       if (nextVolume !== volumePricing) {
         out = setField(out, "volumePricing", nextVolume);
+      }
+    }
+
+    var categories = getField(out, "categories");
+    if (isListLike(categories)) {
+      var nextCategories = ensureListAutoIds(
+        categories,
+        "id",
+        function (cat) {
+          return getField(cat, "label");
+        },
+        "category"
+      );
+      if (nextCategories !== categories) {
+        out = setField(out, "categories", nextCategories);
+      }
+    }
+
+    var concerns = getField(out, "concerns");
+    if (isListLike(concerns)) {
+      var nextConcerns = ensureListAutoIds(
+        concerns,
+        "id",
+        function (concern) {
+          return getField(concern, "name");
+        },
+        "concern"
+      );
+      if (nextConcerns !== concerns) {
+        out = setField(out, "concerns", nextConcerns);
+      }
+    }
+
+    var bundles = getField(out, "bundles");
+    if (isListLike(bundles)) {
+      var nextBundles = ensureListAutoIds(
+        bundles,
+        "id",
+        function (bundle) {
+          return getField(bundle, "name");
+        },
+        "bundle"
+      );
+      if (nextBundles !== bundles) {
+        out = setField(out, "bundles", nextBundles);
       }
     }
 
@@ -2615,8 +2686,9 @@
 
   /**
    * Blocking preSave listener registered after handlePreSaveNormalizeDecimals.
-   * Normalizes leading-zero decimals before running the shared validation rules
-   * so both sync and chained preSave pipelines validate normalized data.
+   * Normalizes leading-zero decimals and populates blank auto-IDs before
+   * running the shared validation rules so both sync and chained preSave
+   * pipelines validate normalized, auto-ID-populated data.
    */
   function handlePreSaveValidate(event, options) {
     var opts = options || {};
@@ -2629,6 +2701,7 @@
     if (!rawData) return;
 
     var plainData = normalizeDecimalsInValue(toPlainValue(rawData), "");
+    plainData = ensureAutoIdsInValue(plainData);
     if (target === "products" && plainData && typeof plainData === "object" && !plainData.id) {
       var slug = typeof entry.get === "function" ? entry.get("slug") : entry.slug;
       if (slug && typeof slug === "string") {
@@ -2789,6 +2862,7 @@
       dismissSendForReviewDialog: dismissSendForReviewDialog,
       resolveCmsViewState: resolveCmsViewState,
       resolvePublishNowViewState: resolvePublishNowViewState,
+      syncFulfillmentLink: syncFulfillmentLink,
       isEntryEditorRoute: isEntryEditorRoute,
       isProductEditorRoute: isProductEditorRoute,
       inspectProductVariantInputs: inspectProductVariantInputs,

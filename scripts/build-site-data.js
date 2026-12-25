@@ -343,24 +343,18 @@ function compileProductAllergens(p, sourceRel) {
     if (ib !== -1) return 1;
     return a.localeCompare(b);
   });
-  const tags = Array.isArray(p && p.tags) ? p.tags : [];
-  if (tags.includes("vegan")) {
-    const conflicts = [];
-    if (compiled.includes("beeswax") || /\bbeeswax\b|\bcera\s+alba\b/i.test(ingredientsText)) {
-      conflicts.push("beeswax");
-    }
-    if (compiled.includes("lanolin") || /\blanolin\b/i.test(ingredientsText)) {
-      conflicts.push("lanolin");
-    }
-    if (conflicts.length) {
-      throw new Error(
-        "[build] " +
-          (sourceRel || (p && p.id) || "product") +
-          ": product tagged 'vegan' cannot include animal-derived allergen(s): " +
-          conflicts.join(", ") +
-          ". Remove the 'vegan' tag or fix the ingredients/allergens."
-      );
-    }
+  const veganIssues = cmsRules.validateProductVeganConflict(p, {
+    compiledAllergens: compiled
+  });
+  if (veganIssues.length) {
+    throw new Error(
+      "[build] " +
+        (sourceRel || (p && p.id) || "product") +
+        ": " +
+        veganIssues[0].message +
+        " " +
+        veganIssues[0].fix
+    );
   }
   return compiled;
 }
@@ -1430,6 +1424,7 @@ const CMS_OWNED_KEYS = new Set([
   "pdp.intensityStrong",
   "pdp.nutAllergyNote",
   "pdp.patchTestNote",
+  "pdp.shippingNote",
   "pdp.stopIfIrritation",
   "quiz.eyebrow",
   "quiz.modalEyebrow",

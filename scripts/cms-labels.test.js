@@ -520,6 +520,93 @@ assert(
   "admin/admin.css must hide #publish-now-control only when [hidden] and keep it visible as a compact bar inside entry editors"
 );
 
+// 5b. Test syncFulfillmentLink() view-state syncing onto .cms-banner-stack
+const { syncFulfillmentLink } = cmsLabels;
+assert.strictEqual(
+  typeof syncFulfillmentLink,
+  "function",
+  "admin/cms-labels.js must export syncFulfillmentLink"
+);
+{
+  const makeAttrEl = () => {
+    const attrs = {};
+    return {
+      getAttribute: (k) => (k in attrs ? attrs[k] : null),
+      setAttribute: (k, v) => {
+        attrs[k] = String(v);
+      }
+    };
+  };
+  const savedDocument = global.document;
+  const savedLocation = global.location;
+  try {
+    const linkEl = makeAttrEl();
+    const publishEl = makeAttrEl();
+    const bannerEl = makeAttrEl();
+    let includeBanner = true;
+
+    global.document = {
+      querySelector: (sel) => {
+        if (sel === ".fulfillment-link") return linkEl;
+        if (sel === ".cms-banner-stack") return includeBanner ? bannerEl : null;
+        return null;
+      },
+      getElementById: (id) => (id === "publish-now-control" ? publishEl : null)
+    };
+    global.location = { hash: "" };
+
+    const cases = [
+      { hash: "", link: "home", publish: "home", banner: "home" },
+      {
+        hash: "#/collections/products",
+        link: "collection-list",
+        publish: "collection-list",
+        banner: "collection-list"
+      },
+      { hash: "#/workflow", link: "editor", publish: "workflow", banner: "workflow" },
+      {
+        hash: "#/collections/products/entries/sleep-salve",
+        link: "editor",
+        publish: "editor",
+        banner: "editor"
+      }
+    ];
+
+    for (const tc of cases) {
+      global.location.hash = tc.hash;
+      syncFulfillmentLink();
+      assert.strictEqual(
+        linkEl.getAttribute("data-cms-view"),
+        tc.link,
+        `syncFulfillmentLink(${tc.hash}) must set .fulfillment-link data-cms-view='${tc.link}'`
+      );
+      assert.strictEqual(
+        publishEl.getAttribute("data-cms-view"),
+        tc.publish,
+        `syncFulfillmentLink(${tc.hash}) must set #publish-now-control data-cms-view='${tc.publish}'`
+      );
+      assert.strictEqual(
+        bannerEl.getAttribute("data-cms-view"),
+        tc.banner,
+        `syncFulfillmentLink(${tc.hash}) must set .cms-banner-stack data-cms-view='${tc.banner}'`
+      );
+    }
+
+    // Null-safety when .cms-banner-stack is absent in synthetic DOMs
+    includeBanner = false;
+    global.location.hash = "#/collections/products";
+    syncFulfillmentLink();
+    assert.strictEqual(
+      publishEl.getAttribute("data-cms-view"),
+      "collection-list",
+      "syncFulfillmentLink must still update #publish-now-control when .cms-banner-stack is absent"
+    );
+  } finally {
+    global.document = savedDocument;
+    global.location = savedLocation;
+  }
+}
+
 // 6. Test Publish Now helpers & CMS tooltip application
 console.log("--- 6. Testing Publish Now helpers & CMS tooltips ---");
 
@@ -800,13 +887,38 @@ assert(
   "cms-publish.yml debounce skip must only match cms-publish-now (keeping debounce for cms-edit-saved)"
 );
 assert(
-  cmsWorkflow.includes("pre_merge_head=$(git rev-parse HEAD)") &&
+  cmsWorkflow.includes("admitted_branches=()") &&
+    cmsWorkflow.includes("run_content_qa()") &&
+    cmsWorkflow.includes("base_head=$(git rev-parse HEAD)") &&
+    cmsWorkflow.includes("pre_merge_head=$(git rev-parse HEAD)") &&
+    cmsWorkflow.includes('git reset -q --hard "$base_head"') &&
     cmsWorkflow.includes('git reset -q --hard "$pre_merge_head"') &&
     cmsWorkflow.includes("node scripts/qa-check.js") &&
+    cmsWorkflow.includes("loo_resolved=false") &&
+    cmsWorkflow.includes("MAX_FALLBACK_QA_RUNS=") &&
+    cmsWorkflow.includes("*/cms/products/*) product_candidates+=") &&
+    cmsWorkflow.includes("try_sub_batch") &&
     cmsWorkflow.includes('trap \'rm -f "$raw_diff" "$prev_events" "$qa_log"\' EXIT') &&
     !/grep\b[^\n]*\|\s*head\b/.test(cmsWorkflowCode),
-  "cms-publish.yml must isolate per-branch content QA failures without grep|head SIGPIPE under pipefail"
+  "cms-publish.yml must run batch-first content QA with leave-one-out and bounded multi-pass fallback isolation without grep|head SIGPIPE under pipefail"
 );
+{
+  const admissionLoopStart = cmsWorkflowCode.indexOf("while IFS= read -r branch; do");
+  const admissionLoopEnd = cmsWorkflowCode.indexOf('done <<<"$CMS_BRANCHES"');
+  assert(
+    admissionLoopStart > 0 && admissionLoopEnd > admissionLoopStart,
+    "cms-publish.yml must have a per-branch admission loop over CMS_BRANCHES"
+  );
+  const admissionLoopBody = cmsWorkflowCode.slice(admissionLoopStart, admissionLoopEnd);
+  assert(
+    !admissionLoopBody.includes("run_content_qa") && !admissionLoopBody.includes("node scripts/"),
+    "cms-publish.yml must not run build or QA scripts inside the per-branch admission loop"
+  );
+  assert(
+    cmsWorkflowCode.indexOf("if run_content_qa; then", admissionLoopEnd) > admissionLoopEnd,
+    "cms-publish.yml must run combined batch content QA after the per-branch admission loop"
+  );
+}
 
 const { isSafeGitHubRunUrl, isProductEditorRoute, inspectProductVariantInputs } = cmsLabels;
 
@@ -1676,6 +1788,115 @@ assert.strictEqual(
   nextStoreData.get("volumePricing").get(2).get("id"),
   "2-oz-salve-multi-buy-2",
   "preSave deduplicates colliding volumePricing slugs"
+);
+
+// storeConfig categories, concerns, bundles: blank IDs get unique lowercase slugs matching build-site-data.js
+const immCatalogConfig = makeImmMap({
+  categories: makeImmList([
+    makeImmMap({ id: "salves", label: "Salves & Balms" }),
+    makeImmMap({ id: "", label: "Salves" }),
+    makeImmMap({ id: "  ", label: "Herbal Teas & Elixirs" }),
+    makeImmMap({ id: "", label: "" })
+  ]),
+  concerns: makeImmList([
+    makeImmMap({ id: "dry-skin", name: "Dry, Rough Skin" }),
+    makeImmMap({ id: "", name: "Dry Skin" }),
+    makeImmMap({ id: "", name: "Porch Vibes" }),
+    makeImmMap({ id: "", name: "!!!" })
+  ]),
+  bundles: makeImmList([
+    makeImmMap({ id: "starter-set", name: "Starter Set" }),
+    makeImmMap({ id: "", name: "Starter Set" }),
+    makeImmMap({ id: "", name: "Summer Solstice Box" }),
+    makeImmMap({ id: "", name: "" })
+  ]),
+  volumePricing: makeImmList([
+    makeImmMap({ id: "salves-2oz", name: "2 oz Salve Multi-Buy" }),
+    makeImmMap({ id: "", name: "3+ Soap Bundle" })
+  ])
+});
+const nextCatalogConfig = ensureAutoIdsInValue(immCatalogConfig);
+assert.strictEqual(
+  nextCatalogConfig.get("categories").get(0).get("id"),
+  "salves",
+  "preserves existing category id"
+);
+assert.strictEqual(
+  nextCatalogConfig.get("categories").get(1).get("id"),
+  "salves-2",
+  "deduplicates colliding category slug against existing id"
+);
+assert.strictEqual(
+  nextCatalogConfig.get("categories").get(2).get("id"),
+  "herbal-teas-elixirs",
+  "generates slug from label for blank category id"
+);
+assert.strictEqual(
+  nextCatalogConfig.get("categories").get(3).get("id"),
+  "category-4",
+  "falls back to category-<1-based-index> when category label slug is empty"
+);
+assert.strictEqual(
+  nextCatalogConfig.get("concerns").get(0).get("id"),
+  "dry-skin",
+  "preserves existing concern id"
+);
+assert.strictEqual(
+  nextCatalogConfig.get("concerns").get(1).get("id"),
+  "dry-skin-2",
+  "deduplicates colliding concern slug against existing id"
+);
+assert.strictEqual(
+  nextCatalogConfig.get("concerns").get(2).get("id"),
+  "porch-vibes",
+  "generates slug from name for blank concern id"
+);
+assert.strictEqual(
+  nextCatalogConfig.get("concerns").get(3).get("id"),
+  "concern-4",
+  "falls back to concern-<1-based-index> when concern name slug is empty"
+);
+assert.strictEqual(
+  nextCatalogConfig.get("bundles").get(0).get("id"),
+  "starter-set",
+  "preserves existing bundle id"
+);
+assert.strictEqual(
+  nextCatalogConfig.get("bundles").get(1).get("id"),
+  "starter-set-2",
+  "deduplicates colliding bundle slug against existing id"
+);
+assert.strictEqual(
+  nextCatalogConfig.get("bundles").get(2).get("id"),
+  "summer-solstice-box",
+  "generates slug from name for blank bundle id"
+);
+assert.strictEqual(
+  nextCatalogConfig.get("bundles").get(3).get("id"),
+  "bundle-4",
+  "falls back to bundle-<1-based-index> when bundle name slug is empty"
+);
+assert.strictEqual(
+  nextCatalogConfig.get("volumePricing").get(1).get("id"),
+  "3-soap-bundle",
+  "generates slug for blank volumePricing id alongside categories, concerns, and bundles"
+);
+assert.strictEqual(
+  ensureAutoIdsInValue(nextCatalogConfig),
+  nextCatalogConfig,
+  "ensureAutoIdsInValue returns original storeConfig reference when all IDs already exist"
+);
+
+// Product payloads carry concerns as a string array; ensureAutoIdsInValue must return original reference
+const productWithStringConcerns = {
+  id: "sleep-salve",
+  name: "Sleep Salve",
+  concerns: ["sleep-relaxation", "dry-skin"]
+};
+assert.strictEqual(
+  ensureAutoIdsInValue(productWithStringConcerns),
+  productWithStringConcerns,
+  "ensureAutoIdsInValue leaves string-array concerns on product entries untouched"
 );
 
 // Social feed: blank ID gets unique slug; existing IDs are preserved

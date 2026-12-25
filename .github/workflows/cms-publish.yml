@@ -16,14 +16,23 @@ name: CMS Auto-Publisher
 #    admin/, storefront JS/CSS, HTML, headers, package files...), shares no history
 #    with main, or conflicts -- has its merge aborted, is SKIPPED and is flagged with
 #    an ::error:: annotation naming it.
-# 5. Each branch that passes the allow-list is then verified with per-branch
-#    content QA (`stamp-workshop-ids.js`, `build-site-data.js`, `qa-check.js`)
-#    before staying in the batch. A branch that fails content QA (for example,
-#    a product whose variants have no `priceDelta: 0` option) is rolled back,
-#    SKIPPED, and flagged with an ::error:: annotation naming both the branch
-#    and the exact QA failure. One bad branch NEVER holds the owner's other
-#    legitimate saves hostage: valid edits still publish together in one batch,
-#    and the run is failed red at the very end so the rejected branch is noticed.
+# 5. All branches that pass the allow-list are admitted into a candidate batch and
+#    validated together with combined content QA (`optimize-images.js --check`,
+#    `stamp-workshop-ids.js`, `stamp-product-ids.js`, `stamp-catalog-config-ids.js`,
+#    `build-site-data.js`, `build-security-headers.js`, `qa-check.js`) in a single
+#    run so coupled multi-screen edits (for example, updating
+#    `freeShippingThreshold` across `storeConfig` and `content`, or adding a new
+#    product alongside a bundle, quiz, review, or `pairsWith` edit) publish
+#    together cleanly. If the combined batch fails content QA, leave-one-out
+#    isolation tests omitting each single branch to reject only the broken branch
+#    while keeping coupled valid pairs; if multiple branches are broken, a bounded
+#    multi-pass fallback tests `cms/products/*` branches before singletons and
+#    retries remaining failing branches as sub-batches so valid coupled groups can
+#    still publish. Every rejected branch is rolled back, SKIPPED, and flagged with
+#    an ::error:: annotation naming both the branch and its extracted QA failure.
+#    One bad branch NEVER holds the owner's other legitimate saves hostage: valid
+#    edits still publish together in one batch, and the run is failed red at the
+#    very end so the rejected branch is noticed.
 # 6. Before anything is pushed the merged result is compiled and put through every gate
 #    that CONTENT can fail: the smoke gate, `npm test` (the unit pool, several suites of
 #    which read the real data files, plus qa-check's static assertions: JSON-LD, links,
@@ -265,6 +274,77 @@ jobs:
             git merge --abort 2>/dev/null || git reset -q --hard HEAD
           }
 
+          # Cleans uncommitted build/QA outputs after a validation pass.
+          clean_working_tree() {
+            git checkout -q -- .
+            git clean -q -fd
+          }
+
+          # Runs the full content QA pipeline (credentials were unset above).
+          run_content_qa() {
+            (
+              node scripts/optimize-images.js --check &&
+              node scripts/stamp-workshop-ids.js --previous "$prev_events" &&
+              node scripts/stamp-product-ids.js &&
+              node scripts/stamp-catalog-config-ids.js &&
+              node scripts/build-site-data.js &&
+              node scripts/build-security-headers.js &&
+              node scripts/qa-check.js
+            ) >"$qa_log" 2>&1
+          }
+
+          # Extracts up to 5 QA failure lines without `grep | head` under
+          # `set -euo pipefail`: no-match returns 1 and >5 matches triggers
+          # SIGPIPE (141), which would abort the job before rolling back or
+          # publishing valid sibling branches.
+          extract_qa_reasons() {
+            local reasons
+            reasons=$(awk '/^[[:space:]]*(✗|FAIL|Error:)/{print; if(++n>=5) exit}' "$qa_log" | tr '\n' ' ' | LC_ALL=C tr -c '[:print:]' '?' || true)
+            if [ -z "$reasons" ]; then
+              reasons=$(tail -n 5 "$qa_log" | tr '\n' ' ' | LC_ALL=C tr -c '[:print:]' '?' || true)
+            fi
+            printf '%s' "${reasons% }"
+          }
+
+          # Resets HEAD to base_head and merges a list of already-admitted branches.
+          rebuild_batch() {
+            git reset -q --hard "$base_head"
+            clean_working_tree
+            local b
+            for b in "$@"; do
+              if ! git merge --no-ff --no-commit "$b" >/dev/null 2>&1; then
+                abort_merge
+                return 1
+              fi
+              git commit -q -m "content(cms): batch merge $b into main"
+            done
+            return 0
+          }
+
+          # Attempts to merge a sub-batch onto the current HEAD and validate it.
+          # Rolls back to pre_merge_head on conflict or QA failure.
+          try_sub_batch() {
+            local pre_merge_head b
+            pre_merge_head=$(git rev-parse HEAD)
+            for b in "$@"; do
+              if ! git merge --no-ff --no-commit "$b" >/dev/null 2>&1; then
+                abort_merge
+                git reset -q --hard "$pre_merge_head"
+                clean_working_tree
+                return 1
+              fi
+              git commit -q -m "content(cms): batch merge $b into main"
+            done
+            fallback_qa_runs=$((fallback_qa_runs + 1))
+            if run_content_qa; then
+              clean_working_tree
+              return 0
+            fi
+            git reset -q --hard "$pre_merge_head"
+            clean_working_tree
+            return 1
+          }
+
           # Find all remote branches matching origin/cms/*
           CMS_BRANCHES=$(git for-each-ref --format='%(refname:short)' refs/remotes/origin/cms/ || true)
 
@@ -279,15 +359,18 @@ jobs:
           echo "Found pending CMS branches:"
           echo "$CMS_BRANCHES"
 
+          base_head=$(git rev-parse HEAD)
           merged_count=0
           stale_count=0
           rejected_branches=""
+          admitted_branches=()
           raw_diff=$(mktemp)
           prev_events=$(mktemp)
           qa_log=$(mktemp)
           trap 'rm -f "$raw_diff" "$prev_events" "$qa_log"' EXIT
           git show origin/main:assets/data/events.json > "$prev_events"
 
+          # Phase 1: Per-branch admission checks (no repository scripts run here).
           while IFS= read -r branch; do
             branch_clean=$(printf '%s' "$branch" | tr -d '\r\n ')
             [ -z "$branch_clean" ] && continue
@@ -386,43 +469,204 @@ jobs:
               continue
             fi
 
-            echo "Merging $branch_clean into main..."
-            pre_merge_head=$(git rev-parse HEAD)
+            echo "Admitting $branch_clean into candidate batch..."
             git commit -q -m "content(cms): batch merge $branch_clean into main"
-
-            # Per-branch content QA isolation (credentials were unset above):
-            # verify the compiled site and static QA assertions for this branch
-            # before keeping it in the batch so one invalid save (e.g. a variant
-            # missing priceDelta: 0) never blocks unrelated valid edits.
-            echo "Validating content QA for $branch_clean..."
-            if (node scripts/optimize-images.js --check &&
-              node scripts/stamp-workshop-ids.js --previous "$prev_events" &&
-              node scripts/stamp-product-ids.js &&
-              node scripts/build-site-data.js &&
-              node scripts/build-security-headers.js &&
-              node scripts/qa-check.js) >"$qa_log" 2>&1; then
-              # Keep the clean content-only merge commit; discard uncommitted
-              # generated files (the final compile step builds once for the batch).
-              git checkout -q -- .
-              git clean -q -fd
-              echo "  PASS     content QA passed for $branch_clean"
-              merged_count=$((merged_count + 1))
-            else
-              # Avoid `grep | head` under `set -euo pipefail`: no-match returns 1
-              # and >5 matches triggers SIGPIPE (141), which would abort the job
-              # before rolling back or publishing valid sibling branches.
-              qa_reasons=$(awk '/^[[:space:]]*(✗|FAIL|Error:)/{print; if(++n>=5) exit}' "$qa_log" | tr '\n' ' ' | LC_ALL=C tr -c '[:print:]' '?' || true)
-              if [ -z "$qa_reasons" ]; then
-                qa_reasons=$(tail -n 5 "$qa_log" | tr '\n' ' ' | LC_ALL=C tr -c '[:print:]' '?' || true)
-              fi
-              git reset -q --hard "$pre_merge_head"
-              git clean -q -fd
-              echo "  FAILED   content QA failed for $branch_clean: ${qa_reasons% }"
-              echo "::error title=CMS branch failed content QA::$branch_clean was NOT merged: content QA failed (${qa_reasons% }). Other valid CMS branches still publish; fix this entry in /admin and save again."
-              rejected_branches="${rejected_branches}${branch_clean} "
-            fi
+            admitted_branches+=("$branch_clean")
             echo "::endgroup::"
           done <<<"$CMS_BRANCHES"
+
+          # Phase 2: Batch-first content QA against the full merged candidate batch.
+          # Coupled edits across branches (e.g. storeConfig + content shipping copy,
+          # new product + bundle/quiz/review, or mutual pairsWith) pass in a single QA run.
+          MAX_FALLBACK_QA_RUNS=30
+          MAX_FALLBACK_PASSES=3
+          fallback_qa_runs=0
+
+          if [ "${#admitted_branches[@]}" -gt 0 ]; then
+            echo "::group::Validating combined CMS batch (${#admitted_branches[@]} branch(es))"
+            if run_content_qa; then
+              clean_working_tree
+              merged_count=${#admitted_branches[@]}
+              echo "  PASS     combined content QA passed for all $merged_count admitted branch(es)"
+              echo "::endgroup::"
+            else
+              batch_qa_reasons=$(extract_qa_reasons)
+              clean_working_tree
+              echo "  FAILED   combined content QA failed: ${batch_qa_reasons}"
+              echo "::endgroup::"
+
+              if [ "${#admitted_branches[@]}" -eq 1 ]; then
+                only_branch="${admitted_branches[0]}"
+                git reset -q --hard "$base_head"
+                clean_working_tree
+                echo "  FAILED   content QA failed for $only_branch: ${batch_qa_reasons}"
+                echo "::error title=CMS branch failed content QA::$only_branch was NOT merged: content QA failed (${batch_qa_reasons}). Other valid CMS branches still publish; fix this entry in /admin and save again."
+                rejected_branches="${rejected_branches}${only_branch} "
+                merged_count=0
+              else
+                # Phase 3: Leave-one-out isolation. If omitting one branch makes the
+                # rest of the batch pass, reject only that branch and keep all valid
+                # branches (including coupled pairs).
+                echo "::group::Running leave-one-out content QA isolation"
+                loo_resolved=false
+                for ((i = 0; i < ${#admitted_branches[@]}; i++)); do
+                  if [ "$fallback_qa_runs" -ge "$MAX_FALLBACK_QA_RUNS" ]; then
+                    echo "  LIMIT    reached fallback QA budget ($MAX_FALLBACK_QA_RUNS runs) during leave-one-out"
+                    break
+                  fi
+                  omitted="${admitted_branches[i]}"
+                  subset=()
+                  for ((j = 0; j < ${#admitted_branches[@]}; j++)); do
+                    [ "$j" -eq "$i" ] && continue
+                    subset+=("${admitted_branches[j]}")
+                  done
+                  echo "Testing batch without $omitted..."
+                  if rebuild_batch "${subset[@]}"; then
+                    fallback_qa_runs=$((fallback_qa_runs + 1))
+                    if run_content_qa; then
+                      clean_working_tree
+                      merged_count=${#subset[@]}
+                      loo_resolved=true
+                      echo "  ISOLATED omitting $omitted resolved content QA; keeping $merged_count branch(es)"
+                      echo "::error title=CMS branch failed content QA::$omitted was NOT merged: content QA failed (${batch_qa_reasons}). Other valid CMS branches still publish; fix this entry in /admin and save again."
+                      rejected_branches="${rejected_branches}${omitted} "
+                      break
+                    fi
+                    clean_working_tree
+                  fi
+                done
+                echo "::endgroup::"
+
+                # Phase 4: Bounded multi-pass fallback when multiple branches are broken.
+                # Prioritizes cms/products/* branches before singletons so dependent
+                # singletons can pass, and retries remaining failing branches together
+                # as sub-batches so valid coupled groups can still publish.
+                if [ "$loo_resolved" != "true" ]; then
+                  echo "::group::Running bounded multi-pass fallback content QA isolation"
+                  git reset -q --hard "$base_head"
+                  clean_working_tree
+
+                  product_candidates=()
+                  other_candidates=()
+                  for b in "${admitted_branches[@]}"; do
+                    case "$b" in
+                      */cms/products/*) product_candidates+=("$b") ;;
+                      *) other_candidates+=("$b") ;;
+                    esac
+                  done
+
+                  remaining_branches=()
+                  if [ "${#product_candidates[@]}" -gt 0 ]; then
+                    remaining_branches+=("${product_candidates[@]}")
+                  fi
+                  if [ "${#other_candidates[@]}" -gt 0 ]; then
+                    remaining_branches+=("${other_candidates[@]}")
+                  fi
+
+                  accepted_branches=()
+                  declare -A branch_qa_reason=()
+
+                  for ((pass = 1; pass <= MAX_FALLBACK_PASSES; pass++)); do
+                    [ "${#remaining_branches[@]}" -eq 0 ] && break
+                    [ "$fallback_qa_runs" -ge "$MAX_FALLBACK_QA_RUNS" ] && break
+                    echo "Fallback pass $pass (${#remaining_branches[@]} remaining branch(es))..."
+                    deferred_branches=()
+                    pass_accepted=0
+                    for b in "${remaining_branches[@]}"; do
+                      if [ "$fallback_qa_runs" -ge "$MAX_FALLBACK_QA_RUNS" ]; then
+                        echo "  LIMIT    reached fallback QA budget ($MAX_FALLBACK_QA_RUNS runs); deferring $b"
+                        deferred_branches+=("$b")
+                        continue
+                      fi
+                      pre_merge_head=$(git rev-parse HEAD)
+                      if ! git merge --no-ff --no-commit "$b" >/dev/null 2>&1; then
+                        abort_merge
+                        git reset -q --hard "$pre_merge_head"
+                        clean_working_tree
+                        branch_qa_reason["$b"]="merge conflict during fallback isolation"
+                        deferred_branches+=("$b")
+                        continue
+                      fi
+                      git commit -q -m "content(cms): batch merge $b into main"
+                      fallback_qa_runs=$((fallback_qa_runs + 1))
+                      if run_content_qa; then
+                        clean_working_tree
+                        accepted_branches+=("$b")
+                        pass_accepted=$((pass_accepted + 1))
+                        echo "  PASS     accepted $b in fallback pass $pass"
+                      else
+                        branch_qa_reason["$b"]=$(extract_qa_reasons)
+                        git reset -q --hard "$pre_merge_head"
+                        clean_working_tree
+                        deferred_branches+=("$b")
+                        echo "  DEFER    $b failed in fallback pass $pass: ${branch_qa_reason["$b"]}"
+                      fi
+                    done
+                    remaining_branches=()
+                    if [ "${#deferred_branches[@]}" -gt 0 ]; then
+                      remaining_branches=("${deferred_branches[@]}")
+                    fi
+                    [ "$pass_accepted" -eq 0 ] && break
+                  done
+
+                  # Sub-batch retries for remaining failing branches so valid coupled groups
+                  # (e.g. storeConfig + content or mutual pairsWith products) can still pass.
+                  if [ "${#remaining_branches[@]}" -ge 2 ] && [ "$fallback_qa_runs" -lt "$MAX_FALLBACK_QA_RUNS" ]; then
+                    if [ "${#accepted_branches[@]}" -gt 0 ]; then
+                      echo "Retrying ${#remaining_branches[@]} remaining branch(es) together as a sub-batch..."
+                      if try_sub_batch "${remaining_branches[@]}"; then
+                        echo "  PASS     remaining sub-batch passed together"
+                        accepted_branches+=("${remaining_branches[@]}")
+                        remaining_branches=()
+                      fi
+                    fi
+                  fi
+
+                  if [ "${#remaining_branches[@]}" -ge 2 ] && [ "$fallback_qa_runs" -lt "$MAX_FALLBACK_QA_RUNS" ]; then
+                    deferred_products=()
+                    deferred_others=()
+                    for b in "${remaining_branches[@]}"; do
+                      case "$b" in
+                        */cms/products/*) deferred_products+=("$b") ;;
+                        *) deferred_others+=("$b") ;;
+                      esac
+                    done
+
+                    if [ "${#deferred_products[@]}" -ge 2 ] && [ "${#deferred_others[@]}" -gt 0 ] && [ "$fallback_qa_runs" -lt "$MAX_FALLBACK_QA_RUNS" ]; then
+                      echo "Retrying ${#deferred_products[@]} remaining product branch(es) together as a sub-batch..."
+                      if try_sub_batch "${deferred_products[@]}"; then
+                        echo "  PASS     remaining product sub-batch passed together"
+                        accepted_branches+=("${deferred_products[@]}")
+                        remaining_branches=("${deferred_others[@]}")
+                        deferred_products=()
+                      fi
+                    fi
+
+                    if [ "${#deferred_others[@]}" -ge 2 ] && [ "${#deferred_products[@]}" -gt 0 ] && [ "$fallback_qa_runs" -lt "$MAX_FALLBACK_QA_RUNS" ]; then
+                      echo "Retrying ${#deferred_others[@]} remaining non-product branch(es) together as a sub-batch..."
+                      if try_sub_batch "${deferred_others[@]}"; then
+                        echo "  PASS     remaining non-product sub-batch passed together"
+                        accepted_branches+=("${deferred_others[@]}")
+                        remaining_branches=("${deferred_products[@]}")
+                      fi
+                    fi
+                  fi
+
+                  if [ "${#remaining_branches[@]}" -gt 0 ]; then
+                    for b in "${remaining_branches[@]}"; do
+                      reason="${branch_qa_reason["$b"]:-$batch_qa_reasons}"
+                      echo "  FAILED   content QA failed for $b: ${reason}"
+                      echo "::error title=CMS branch failed content QA::$b was NOT merged: content QA failed (${reason}). Other valid CMS branches still publish; fix this entry in /admin and save again."
+                      rejected_branches="${rejected_branches}${b} "
+                    done
+                  fi
+
+                  merged_count=${#accepted_branches[@]}
+                  echo "::endgroup::"
+                fi
+              fi
+            fi
+          fi
           rm -f "$raw_diff" "$prev_events" "$qa_log"
           trap - EXIT
 
@@ -476,10 +720,15 @@ jobs:
           echo "Stamping product ids..."
           node scripts/stamp-product-ids.js
 
+          echo "Stamping catalog config ids..."
+          node scripts/stamp-catalog-config-ids.js
+
           echo "Rebuilding site data and product pages..."
           node scripts/build-site-data.js
-          # A new journal post or product needs its redirect in netlify.toml;
-          # without this, qa-check refused every one of them (2026-12-11).
+
+          # A new journal post or product needs its clean-URL redirect in
+          # netlify.toml and synced _headers; without this, qa-check refuses it.
+          echo "Regenerating security headers and clean-URL redirects..."
           node scripts/build-security-headers.js
 
           if [ -n "$(git status --porcelain)" ]; then

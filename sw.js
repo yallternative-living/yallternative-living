@@ -5,7 +5,7 @@
  */
 
 /** @const {string} Cache name key, updated on assets release. */
-const CACHE_NAME = "yallternative-cache-v38a7ad2edf88";
+const CACHE_NAME = "yallternative-cache-vc3136b841ec9";
 
 /**
  * The site not-found page is deliberately NOT on this list. A host answers a
@@ -123,12 +123,12 @@ const ASSETS_TO_CACHE = [
   // spent 201KB of every install budget on a 48px icon (live audit
   // 2026-09-02, H-1). A DPR-4 screen picks logo-192.* and gets it from the
   // runtime stale-while-revalidate cache instead.
-  '/assets/img/logo-48.avif',
-  '/assets/img/logo-96.avif',
-  '/assets/img/logo-144.avif',
-  '/assets/img/logo-48.webp',
-  '/assets/img/logo-96.webp',
-  '/assets/img/logo-144.webp',
+  '/assets/img-optimized/logo-48.avif',
+  '/assets/img-optimized/logo-96.avif',
+  '/assets/img-optimized/logo-144.avif',
+  '/assets/img-optimized/logo-48.webp',
+  '/assets/img-optimized/logo-96.webp',
+  '/assets/img-optimized/logo-144.webp',
   '/assets/img/favicon-32.png',
   '/assets/img/favicon-192.png',
   '/assets/img/favicon-192-maskable.png',

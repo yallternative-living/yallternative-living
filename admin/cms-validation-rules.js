@@ -44,6 +44,29 @@
 
   var BUNDLE_DISCOUNT_MIN_PCT = 5;
   var BUNDLE_DISCOUNT_MAX_PCT = 20;
+  var INGREDIENTS_EXEMPT_CATEGORIES = ["apparel", "gift-cards"];
+
+  var VEGAN_BEESWAX_RE = /\bbeeswax\b|\bcera\s+alba\b/i;
+  var VEGAN_LANOLIN_RE = /\blanolin\b/i;
+  var METHYLISOTHIAZOLINONE_RE = /methylisothiazolinone/i;
+  var PURE_ESSENTIAL_OILS_RE = /pure\s+essential\s+oils/i;
+  var SYNTHETIC_PRESERVATIVE_RE = /germall|preservative|phenoxyethanol|diazolidinyl|urea/i;
+  var PET_SAFETY_CLAIM_RE = /safe (?:around|for) pets|pet[- ]safe|safe around cats/i;
+  var QUIZ_PRESCRIPTION_RE = /prescription/i;
+  var SHIPPING_FAQ_QUESTION_RE = /ship|processing/i;
+  var SHIPPING_FAQ_DEFERRAL_RE = /check the (?:specific )?product (?:description|page)/i;
+  var SHIPPING_FAQ_OVER_DOLLAR_RE = /(?:orders?|shipping)[^<.]{0,40}\bover \$\d/i;
+  var ANNOUNCEMENT_OVER_DOLLAR_RE = /over \$\d/i;
+  var FREE_SHIPPING_PROMISE_RE = /orders of \$(\d+(?:\.\d+)?) or more/gi;
+
+  var SITE_SOCIAL_CHANNELS = {
+    instagram: "Instagram",
+    tiktok: "TikTok",
+    facebook: "Facebook",
+    etsy: "Etsy shop",
+    pinterest: "Pinterest",
+    youtube: "YouTube"
+  };
 
   function makeIssue(ruleId, severity, field, fieldPath, message, fix) {
     return {
@@ -522,72 +545,283 @@
   }
 
   /**
-   * Rule 11: pairsWith self-pairing, valid product IDs, and ritualTitle.
+   * Rule 11: pairsWith self-pairing, valid product IDs, and optional ritualTitle.
+   * Both pairsWith and ritualTitle are optional (required: false in admin/config.yml)
+   * and may be omitted or blank.
    */
   function validatePairsWithProduct(product, context) {
     var issues = [];
-    if (!product || product.pairsWith === undefined || product.pairsWith === null) {
+    if (!product || typeof product !== "object") {
       return issues;
     }
     var ctx = context || {};
     var id = product.id || "unknown";
 
-    if (!Array.isArray(product.pairsWith)) {
-      issues.push(
-        makeIssue(
-          "pairs-with-array",
-          "error",
-          "Pairs well with",
-          "pairsWith",
-          "Product '" + id + "' pairsWith must be an array.",
-          "Pick paired products from the list or leave it empty."
-        )
-      );
-      return issues;
-    }
-
-    for (var i = 0; i < product.pairsWith.length; i++) {
-      var pairedId = product.pairsWith[i];
-      if (product.id && pairedId === product.id) {
+    if (product.pairsWith !== undefined && product.pairsWith !== null) {
+      if (!Array.isArray(product.pairsWith)) {
         issues.push(
           makeIssue(
-            "pairs-with-self",
+            "pairs-with-array",
             "error",
             "Pairs well with",
-            "pairsWith." + i,
-            "Product '" + id + "' cannot pair with itself in pairsWith.",
-            "Remove this product from its own Pairs well with list."
+            "pairsWith",
+            "Product '" + id + "' pairsWith must be an array.",
+            "Pick paired products from the list or leave it empty."
           )
         );
-      } else if (ctx.productsById && !ctx.productsById[pairedId]) {
-        issues.push(
-          makeIssue(
-            "pairs-with-unknown-id",
-            ctx.liveDataUnavailable ? "warning" : "error",
-            "Pairs well with",
-            "pairsWith." + i,
-            "Product '" + id + "' pairsWith references unknown product ID: '" + pairedId + "'.",
-            "Remove '" + pairedId + "' and select an existing product."
-          )
-        );
+      } else {
+        for (var i = 0; i < product.pairsWith.length; i++) {
+          var pairedId = product.pairsWith[i];
+          if (typeof pairedId !== "string" || !pairedId.trim()) {
+            issues.push(
+              makeIssue(
+                "pairs-with-unknown-id",
+                "error",
+                "Pairs well with",
+                "pairsWith." + i,
+                "Product '" + id + "' pairsWith contains an empty or invalid product ID.",
+                "Remove the blank entry and select an existing product."
+              )
+            );
+          } else if (product.id && pairedId === product.id) {
+            issues.push(
+              makeIssue(
+                "pairs-with-self",
+                "error",
+                "Pairs well with",
+                "pairsWith." + i,
+                "Product '" + id + "' cannot pair with itself in pairsWith.",
+                "Remove this product from its own Pairs well with list."
+              )
+            );
+          } else if (ctx.productsById && !ctx.productsById[pairedId]) {
+            issues.push(
+              makeIssue(
+                "pairs-with-unknown-id",
+                ctx.liveDataUnavailable ? "warning" : "error",
+                "Pairs well with",
+                "pairsWith." + i,
+                "Product '" + id + "' pairsWith references unknown product ID: '" + pairedId + "'.",
+                "Remove '" + pairedId + "' and select an existing product."
+              )
+            );
+          }
+        }
       }
     }
 
-    if (product.ritualTitle !== undefined && product.ritualTitle !== null) {
+    if (
+      product.ritualTitle !== undefined &&
+      product.ritualTitle !== null &&
+      product.ritualTitle !== ""
+    ) {
       if (typeof product.ritualTitle !== "string" || !product.ritualTitle.trim()) {
         issues.push(
           makeIssue(
             "pairs-with-ritual-title",
             "error",
-            "Pairing heading",
+            "Ritual section headline",
             "ritualTitle",
-            "Product '" + id + "' ritualTitle must be a non-empty string.",
-            "Enter a heading for the paired products section, or clear the field."
+            "Product '" + id + "' ritualTitle must be a non-empty string or left blank.",
+            "Enter a heading for the paired products section, or clear the field to use the default."
           )
         );
       }
     }
 
+    return issues;
+  }
+
+  /**
+   * Optional product.estimatedBatchDate validation.
+   * Field is required: false in admin/config.yml (even on comingSoon products),
+   * so omitted, null, or blank string values are valid; populated values must be
+   * non-whitespace strings.
+   */
+  function validateProductEstimatedBatchDate(product) {
+    var issues = [];
+    if (!product || typeof product !== "object") {
+      return issues;
+    }
+    var val = product.estimatedBatchDate;
+    if (val === undefined || val === null || val === "") {
+      return issues;
+    }
+    var id = product.id || "unknown";
+    if (typeof val !== "string" || !val.trim()) {
+      issues.push(
+        makeIssue(
+          "product-estimated-batch-date",
+          "error",
+          "Expected launch or restock",
+          "estimatedBatchDate",
+          "Product '" + id + "' estimatedBatchDate must be a non-empty text string or left blank.",
+          "Enter an expected launch or restock date (e.g. Early Autumn 2026), or clear the field."
+        )
+      );
+    }
+    return issues;
+  }
+
+  /**
+   * Validates content.json site.seasonalNotice.
+   * When enabled is true, text must be a non-empty string.
+   * When enabled is false (or omitted), text may be omitted or blank.
+   */
+  function validateSeasonalNotice(seasonalNotice) {
+    var issues = [];
+    if (seasonalNotice === undefined || seasonalNotice === null) {
+      return issues;
+    }
+    if (typeof seasonalNotice !== "object" || Array.isArray(seasonalNotice)) {
+      issues.push(
+        makeIssue(
+          "seasonal-notice-object",
+          "error",
+          "Seasonal notice",
+          "site.seasonalNotice",
+          "site.seasonalNotice must be an object.",
+          "Fix the Seasonal notice settings under Site Settings."
+        )
+      );
+      return issues;
+    }
+    if (seasonalNotice.enabled !== undefined && typeof seasonalNotice.enabled !== "boolean") {
+      issues.push(
+        makeIssue(
+          "seasonal-notice-enabled",
+          "error",
+          "Turn on seasonal notice",
+          "site.seasonalNotice.enabled",
+          "site.seasonalNotice.enabled must be true or false.",
+          "Toggle 'Turn on seasonal notice' on or off."
+        )
+      );
+    }
+    if (seasonalNotice.showInCart !== undefined && typeof seasonalNotice.showInCart !== "boolean") {
+      issues.push(
+        makeIssue(
+          "seasonal-notice-show-in-cart",
+          "error",
+          "Show in cart drawer",
+          "site.seasonalNotice.showInCart",
+          "site.seasonalNotice.showInCart must be true or false.",
+          "Toggle 'Show in cart drawer' on or off."
+        )
+      );
+    }
+    if (
+      seasonalNotice.showInHeader !== undefined &&
+      typeof seasonalNotice.showInHeader !== "boolean"
+    ) {
+      issues.push(
+        makeIssue(
+          "seasonal-notice-show-in-header",
+          "error",
+          "Show in header banner",
+          "site.seasonalNotice.showInHeader",
+          "site.seasonalNotice.showInHeader must be true or false.",
+          "Toggle 'Show in header banner' on or off."
+        )
+      );
+    }
+    if (
+      seasonalNotice.text !== undefined &&
+      seasonalNotice.text !== null &&
+      typeof seasonalNotice.text !== "string"
+    ) {
+      issues.push(
+        makeIssue(
+          "seasonal-notice-text-type",
+          "error",
+          "Notice message",
+          "site.seasonalNotice.text",
+          "site.seasonalNotice.text must be a text string.",
+          "Enter a short notice message or clear the field."
+        )
+      );
+    } else if (
+      seasonalNotice.enabled === true &&
+      (typeof seasonalNotice.text !== "string" || !seasonalNotice.text.trim())
+    ) {
+      issues.push(
+        makeIssue(
+          "seasonal-notice-text-required",
+          "error",
+          "Notice message",
+          "site.seasonalNotice.text",
+          "Seasonal notice is turned on, so Notice message cannot be blank.",
+          "Enter a notice message to display to shoppers, or turn off 'Turn on seasonal notice'."
+        )
+      );
+    }
+    if (
+      seasonalNotice.link !== undefined &&
+      seasonalNotice.link !== null &&
+      typeof seasonalNotice.link !== "string"
+    ) {
+      issues.push(
+        makeIssue(
+          "seasonal-notice-link-type",
+          "error",
+          "Notice link (optional)",
+          "site.seasonalNotice.link",
+          "site.seasonalNotice.link must be a text string.",
+          "Enter a page path or URL (e.g. events.html), or leave the field blank."
+        )
+      );
+    }
+    return issues;
+  }
+
+  /**
+   * Validates content.json site.social.
+   * Any platform URL may be omitted or blank to hide it; every populated URL
+   * must be a string starting with https://.
+   */
+  function validateSiteSocial(social) {
+    var issues = [];
+    if (social === undefined || social === null) {
+      return issues;
+    }
+    if (typeof social !== "object" || Array.isArray(social)) {
+      issues.push(
+        makeIssue(
+          "site-social-object",
+          "error",
+          "Social profile links",
+          "site.social",
+          "site.social must be an object.",
+          "Fix the Social profile links under Site Settings."
+        )
+      );
+      return issues;
+    }
+    var keys = Object.keys(social);
+    for (var i = 0; i < keys.length; i++) {
+      var key = keys[i];
+      var val = social[key];
+      if (val === undefined || val === null || val === "") {
+        continue;
+      }
+      var label = SITE_SOCIAL_CHANNELS[key] || key;
+      if (
+        typeof val !== "string" ||
+        !val.startsWith("https://") ||
+        val.trim().length <= "https://".length
+      ) {
+        issues.push(
+          makeIssue(
+            "site-social-url",
+            "error",
+            "Social profile links -> " + label,
+            "site.social." + key,
+            "Social link '" + label + "' must start with https:// (found " + JSON.stringify(val) + ").",
+            "Enter a full https:// URL for " + label + ", or leave the field blank to hide it."
+          )
+        );
+      }
+    }
     return issues;
   }
 
@@ -700,7 +934,7 @@
             "Multi-buy deal #" + (idx + 1) + " -> Deal ID",
             pathPrefix + ".id",
             "Volume pricing rule #" + idx + ": missing or invalid id.",
-            'Enter a unique short ID such as "salves-2oz".'
+            "Fill in the Deal name and save again — Deal ID is generated automatically from the Deal name."
           )
         );
       } else if (seenRuleIds[r.id]) {
@@ -1488,6 +1722,461 @@
     return issues;
   }
 
+  function extractIngredientsText(product) {
+    if (!product || !Array.isArray(product.ingredients)) return "";
+    return product.ingredients
+      .map(function (item) {
+        return typeof item === "string" ? item : (item && item.name) || "";
+      })
+      .join(" ");
+  }
+
+  function resolveFreeShippingThreshold(raw) {
+    if (raw === null || raw === undefined || raw === "") return null;
+    var num = Number(raw);
+    if (!isFinite(num)) return null;
+    return Math.max(num, 0);
+  }
+
+  function extractPromisedThresholds(text) {
+    var amounts = [];
+    if (typeof text !== "string" || !text) return amounts;
+    FREE_SHIPPING_PROMISE_RE.lastIndex = 0;
+    var m;
+    while ((m = FREE_SHIPPING_PROMISE_RE.exec(text))) {
+      amounts.push(Number(m[1]));
+    }
+    return amounts;
+  }
+
+  /**
+   * Rule 13: Product ingredients required for non-exempt categories, plus
+   * format/type validation for ingredients, ingredientsLabel, and ingredientsNote.
+   */
+  function validateProductIngredients(product) {
+    var issues = [];
+    if (!product || typeof product !== "object") return issues;
+
+    var cat = String(product.category || "")
+      .trim()
+      .toLowerCase();
+    var isExempt = INGREDIENTS_EXEMPT_CATEGORIES.indexOf(cat) !== -1;
+    var ingredients = product.ingredients;
+
+    if (ingredients === undefined || ingredients === null) {
+      if (!isExempt) {
+        issues.push(
+          makeIssue(
+            "product-ingredients-required",
+            "error",
+            "Ingredients",
+            "ingredients",
+            "Every product outside apparel and gift cards must list at least one ingredient.",
+            "Add at least one ingredient to the Ingredients list before saving."
+          )
+        );
+      }
+    } else if (!Array.isArray(ingredients)) {
+      issues.push(
+        makeIssue(
+          "product-ingredients-format",
+          "error",
+          "Ingredients",
+          "ingredients",
+          "Ingredients must be a list of non-empty text entries.",
+          "Enter each ingredient as a separate non-empty item in the Ingredients list."
+        )
+      );
+    } else if (ingredients.length === 0) {
+      if (!isExempt) {
+        issues.push(
+          makeIssue(
+            "product-ingredients-required",
+            "error",
+            "Ingredients",
+            "ingredients",
+            "Every product outside apparel and gift cards must list at least one ingredient.",
+            "Add at least one ingredient to the Ingredients list before saving."
+          )
+        );
+      }
+    } else {
+      var allNonEmptyStrings = ingredients.every(function (item) {
+        return typeof item === "string" && item.trim().length > 0;
+      });
+      if (!allNonEmptyStrings) {
+        issues.push(
+          makeIssue(
+            "product-ingredients-format",
+            "error",
+            "Ingredients",
+            "ingredients",
+            "Every item in the Ingredients list must be non-empty text.",
+            "Remove any blank rows and enter a valid ingredient name for each item."
+          )
+        );
+      }
+    }
+
+    if (product.ingredientsLabel != null && typeof product.ingredientsLabel !== "string") {
+      issues.push(
+        makeIssue(
+          "product-ingredients-label-type",
+          "error",
+          "Ingredients heading",
+          "ingredientsLabel",
+          "Ingredients heading must be plain text.",
+          "Enter a text heading or leave Ingredients heading blank."
+        )
+      );
+    }
+
+    if (product.ingredientsNote != null && typeof product.ingredientsNote !== "string") {
+      issues.push(
+        makeIssue(
+          "product-ingredients-note-type",
+          "error",
+          "Ingredients note",
+          "ingredientsNote",
+          "Ingredients note must be plain text.",
+          "Enter a text note or leave Ingredients note blank."
+        )
+      );
+    }
+
+    return issues;
+  }
+
+  /**
+   * Rule 14: Products tagged "vegan" cannot list beeswax, cera alba, or lanolin
+   * in ingredients or allergens.
+   */
+  function validateProductVeganConflict(product, options) {
+    var issues = [];
+    if (!product || typeof product !== "object") return issues;
+
+    var tags = Array.isArray(product.tags) ? product.tags : [];
+    var isVegan = tags.some(function (t) {
+      return typeof t === "string" && t.trim().toLowerCase() === "vegan";
+    });
+    if (!isVegan) return issues;
+
+    var ingredientsText = extractIngredientsText(product);
+    var opts = options || {};
+    var allergenList = [];
+    if (Array.isArray(product.allergens)) {
+      allergenList = allergenList.concat(product.allergens);
+    }
+    if (Array.isArray(opts.compiledAllergens)) {
+      allergenList = allergenList.concat(opts.compiledAllergens);
+    }
+    var allergensText = allergenList
+      .map(function (a) {
+        return typeof a === "string" ? a : "";
+      })
+      .join(" ");
+
+    var conflicts = [];
+    if (VEGAN_BEESWAX_RE.test(ingredientsText) || VEGAN_BEESWAX_RE.test(allergensText)) {
+      conflicts.push("beeswax");
+    }
+    if (VEGAN_LANOLIN_RE.test(ingredientsText) || VEGAN_LANOLIN_RE.test(allergensText)) {
+      conflicts.push("lanolin");
+    }
+
+    if (conflicts.length) {
+      issues.push(
+        makeIssue(
+          "product-vegan-conflict",
+          "error",
+          "Tags & Ingredients",
+          "tags",
+          'Product tagged "vegan" cannot include animal-derived ingredient or allergen: ' +
+            conflicts.join(", ") +
+            ".",
+          'Remove the "vegan" tag, or remove ' +
+            conflicts.join(" and ") +
+            " from Ingredients and Allergens."
+        )
+      );
+    }
+
+    return issues;
+  }
+
+  /**
+   * Rule 15 (M2, M3, M4): Product compliance copy checks for contact allergen
+   * disclosure, preserved-formula purity overclaims, and pet-safety claims.
+   */
+  function validateProductComplianceCopy(product) {
+    var issues = [];
+    if (!product || typeof product !== "object") return issues;
+
+    var ingredientsText = extractIngredientsText(product);
+    var usageGuide = product.usageGuide && typeof product.usageGuide === "object" ? product.usageGuide : {};
+    var patchTest = typeof usageGuide.patchTest === "string" ? usageGuide.patchTest : "";
+    var howToApply = typeof usageGuide.howToApply === "string" ? usageGuide.howToApply : "";
+    var blurb = typeof product.blurb === "string" ? product.blurb : "";
+    var ingredientsNote = typeof product.ingredientsNote === "string" ? product.ingredientsNote : "";
+
+    // M2: methylisothiazolinone disclosure in safety copy
+    if (METHYLISOTHIAZOLINONE_RE.test(ingredientsText)) {
+      var safetyCopy = [patchTest, ingredientsNote].join(" ");
+      if (!METHYLISOTHIAZOLINONE_RE.test(safetyCopy)) {
+        issues.push(
+          makeIssue(
+            "product-allergen-disclosure",
+            "error",
+            "Safety & Ingredients Note",
+            "usageGuide.patchTest",
+            'Ingredients include "methylisothiazolinone", which must also be disclosed in the Patch Test note or Ingredients Note.',
+            'Mention "methylisothiazolinone" in Usage Guide -> Patch Test or in Ingredients Note so sensitive shoppers see the warning.'
+          )
+        );
+      }
+    }
+
+    // M3: "pure essential oils" overclaim on a preserved formula
+    var purityCopy = [patchTest, blurb, ingredientsNote].join(" ");
+    if (PURE_ESSENTIAL_OILS_RE.test(purityCopy) && SYNTHETIC_PRESERVATIVE_RE.test(ingredientsText)) {
+      issues.push(
+        makeIssue(
+          "product-preservative-purity-claim",
+          "error",
+          "Description & Safety Notes",
+          "blurb",
+          'Product copy says "pure essential oils", but the ingredient list includes a synthetic preservative.',
+          'Remove "pure essential oils" from the description, Ingredients Note, and Patch Test note so the copy accurately describes the preserved formula.'
+        )
+      );
+    }
+
+    // M4: affirmative pet-safety claims
+    var petCopy = [blurb, ingredientsNote, howToApply].join(" ");
+    if (PET_SAFETY_CLAIM_RE.test(petCopy)) {
+      issues.push(
+        makeIssue(
+          "product-pet-safety-claim",
+          "error",
+          "Description & Usage Guide",
+          "blurb",
+          "Product copy makes an affirmative pet-safety claim, which is not allowed.",
+          'Remove phrases like "pet-safe" or "safe around pets/cats" from the description, Ingredients Note, and How to Apply, and use keep-out-of-reach wording instead.'
+        )
+      );
+    }
+
+    return issues;
+  }
+
+  /**
+   * Rule 16 (M1): Quiz copy must not use the word "prescription".
+   */
+  function validateQuizCopy(quiz) {
+    var issues = [];
+    if (!quiz || typeof quiz !== "object") return issues;
+
+    if (typeof quiz.subtitle === "string" && QUIZ_PRESCRIPTION_RE.test(quiz.subtitle)) {
+      issues.push(
+        makeIssue(
+          "quiz-copy-prescription",
+          "error",
+          "Quiz subtitle",
+          "subtitle",
+          'Quiz subtitle uses the word "prescription", which reads like a medical claim.',
+          'Replace "prescription" with "match" or "recommendation" in the Quiz subtitle.'
+        )
+      );
+    }
+
+    if (typeof quiz.modalSubtitle === "string" && QUIZ_PRESCRIPTION_RE.test(quiz.modalSubtitle)) {
+      issues.push(
+        makeIssue(
+          "quiz-copy-prescription",
+          "error",
+          "Quiz popup subtitle",
+          "modalSubtitle",
+          'Quiz popup subtitle uses the word "prescription", which reads like a medical claim.',
+          'Replace "prescription" with "match" or "recommendation" in the Quiz popup subtitle.'
+        )
+      );
+    }
+
+    return issues;
+  }
+
+  /**
+   * Rule 17 (M5, L11, threshold parity): Shipping FAQ copy validation.
+   */
+  function validateShippingFaq(faqList, threshold) {
+    var issues = [];
+    if (!Array.isArray(faqList)) return issues;
+    var activeThreshold = resolveFreeShippingThreshold(threshold);
+
+    for (var i = 0; i < faqList.length; i++) {
+      var item = faqList[i];
+      if (!item || typeof item !== "object") continue;
+      var question = typeof item.question === "string" ? item.question : "";
+      var answer = typeof item.answer === "string" ? item.answer : "";
+      var label = question ? 'FAQ -> "' + question + '"' : "FAQ #" + (i + 1);
+      var answerPath = "faq." + i + ".answer";
+
+      if (SHIPPING_FAQ_QUESTION_RE.test(question) && SHIPPING_FAQ_DEFERRAL_RE.test(answer)) {
+        issues.push(
+          makeIssue(
+            "shipping-faq-deferral",
+            "error",
+            label,
+            answerPath,
+            "Shipping FAQ answer tells shoppers to check the product page for processing time instead of stating it directly.",
+            "Write the actual processing time (for example, 1-3 business days) directly in this FAQ answer."
+          )
+        );
+      }
+
+      if (SHIPPING_FAQ_OVER_DOLLAR_RE.test(answer)) {
+        issues.push(
+          makeIssue(
+            "shipping-over-dollar-wording",
+            "error",
+            label,
+            answerPath,
+            'FAQ uses "over $..." shipping wording instead of "$... or more", which leaves orders at the exact threshold unclear.',
+            'Change "over $..." to "orders of $... or more" so it matches how free shipping applies at checkout.'
+          )
+        );
+      }
+
+      if (activeThreshold !== null) {
+        var promised = extractPromisedThresholds(answer);
+        for (var p = 0; p < promised.length; p++) {
+          if (!(activeThreshold > 0) || promised[p] !== activeThreshold) {
+            issues.push(
+              makeIssue(
+                "shipping-threshold-mismatch",
+                "error",
+                label,
+                answerPath,
+                'FAQ promises free shipping on "orders of $' +
+                  promised[p] +
+                  ' or more", which disagrees with the free-shipping threshold ($' +
+                  activeThreshold +
+                  ").",
+                'Update this FAQ answer to say "orders of $' +
+                  activeThreshold +
+                  ' or more", or adjust the Free Shipping Threshold setting to match.'
+              )
+            );
+          }
+        }
+      }
+    }
+
+    return issues;
+  }
+
+  /**
+   * Rule 17b: Store Settings shipping FAQ + non-blocking stale-announcement warning.
+   */
+  function validateShippingCopy(configData, context) {
+    var issues = [];
+    if (!configData || typeof configData !== "object") return issues;
+    var ctx = context || {};
+
+    var rawThreshold =
+      configData.shop && configData.shop.freeShippingThreshold !== undefined
+        ? configData.shop.freeShippingThreshold
+        : ctx.freeShippingThreshold;
+    var activeThreshold = resolveFreeShippingThreshold(rawThreshold);
+
+    issues = issues.concat(validateShippingFaq(configData.faq, activeThreshold));
+
+    if (
+      !ctx.liveDataUnavailable &&
+      activeThreshold !== null &&
+      typeof ctx.announcementText === "string" &&
+      ctx.announcementText.trim()
+    ) {
+      var bannerPromised = extractPromisedThresholds(ctx.announcementText);
+      for (var i = 0; i < bannerPromised.length; i++) {
+        if (!(activeThreshold > 0) || bannerPromised[i] !== activeThreshold) {
+          issues.push(
+            makeIssue(
+              "shipping-threshold-announcement-stale",
+              "warning",
+              "Free shipping threshold",
+              "shop.freeShippingThreshold",
+              'The site announcement bar currently says "orders of $' +
+                bannerPromised[i] +
+                ' or more", which does not match your new $' +
+                activeThreshold +
+                " threshold.",
+              'After saving Store Settings, open Site Content and update the Announcement bar text to say "orders of $' +
+                activeThreshold +
+                ' or more".'
+            )
+          );
+          break;
+        }
+      }
+    }
+
+    return issues;
+  }
+
+  /**
+   * Rule 17c: Site Content announcement bar shipping wording & threshold parity.
+   */
+  function validateAnnouncementCopy(announcement, context) {
+    var issues = [];
+    if (!announcement || typeof announcement !== "object") return issues;
+    var text = typeof announcement.text === "string" ? announcement.text : "";
+    if (!text.trim()) return issues;
+
+    if (ANNOUNCEMENT_OVER_DOLLAR_RE.test(text)) {
+      issues.push(
+        makeIssue(
+          "shipping-over-dollar-wording",
+          "error",
+          "Announcement bar text",
+          "site.announcement.text",
+          'Announcement bar says "over $..." instead of "$... or more", which leaves orders at the exact threshold unclear.',
+          'Change "over $..." to "orders of $... or more" so it matches how free shipping applies at checkout.'
+        )
+      );
+    }
+
+    var ctx = context || {};
+    var activeThreshold = !ctx.liveDataUnavailable
+      ? resolveFreeShippingThreshold(ctx.freeShippingThreshold)
+      : null;
+    if (activeThreshold !== null) {
+      var promised = extractPromisedThresholds(text);
+      for (var i = 0; i < promised.length; i++) {
+        if (!(activeThreshold > 0) || promised[i] !== activeThreshold) {
+          issues.push(
+            makeIssue(
+              "shipping-threshold-mismatch",
+              "error",
+              "Announcement bar text",
+              "site.announcement.text",
+              'Announcement bar says "orders of $' +
+                promised[i] +
+                ' or more", which does not match the active free-shipping threshold ($' +
+                activeThreshold +
+                ").",
+              'Update the Announcement bar text to say "orders of $' +
+                activeThreshold +
+                ' or more", or update Free Shipping Threshold in Store Settings first.'
+            )
+          );
+        }
+      }
+    }
+
+    return issues;
+  }
+
   /**
    * Validates a single product entry, including cross-checking any bundles that
    * include this product (so lowering a product's price below a bundle price is
@@ -1500,7 +2189,11 @@
       .concat(validateProductVariants(product))
       .concat(validateProductSale(product))
       .concat(validateProductRating(product, ctx))
-      .concat(validatePairsWithProduct(product, ctx));
+      .concat(validatePairsWithProduct(product, ctx))
+      .concat(validateProductEstimatedBatchDate(product))
+      .concat(validateProductIngredients(product))
+      .concat(validateProductVeganConflict(product))
+      .concat(validateProductComplianceCopy(product));
 
     // Check bundles containing this product with its updated price
     if (product && product.id && Array.isArray(ctx.bundles) && ctx.productsById) {
@@ -1548,24 +2241,37 @@
           liveDataUnavailable: ctx.liveDataUnavailable,
           includeBundleDiscountWarnings: true
         })
-      );
+      )
+      .concat(validateShippingCopy(data, ctx));
   }
 
   /**
    * Validates the content singleton (assets/data/content.json).
    */
-  function validateContent(contentData) {
+  function validateContent(contentData, context) {
     if (!contentData || typeof contentData !== "object") return [];
+    var issues = [];
     var search = contentData.search;
-    if (!search || typeof search !== "object") return [];
-    return validateSearchExtraSynonyms(search.extraSynonyms);
+    if (search && typeof search === "object") {
+      issues = issues.concat(validateSearchExtraSynonyms(search.extraSynonyms));
+    }
+    var site = contentData.site;
+    if (site && typeof site === "object") {
+      issues = issues
+        .concat(validateSeasonalNotice(site.seasonalNotice))
+        .concat(validateSiteSocial(site.social));
+      if (site.announcement) {
+        issues = issues.concat(validateAnnouncementCopy(site.announcement, context));
+      }
+    }
+    return issues;
   }
 
   /**
    * Unified entry-point for Sveltia CMS preSave validation.
    * @param {string} target - "products" | "storeConfig" | "events" | "content" | "journal" | "quiz"
    * @param {Object} data - Plain JS entry data object
-   * @param {Object} [context] - Optional cross-file context ({ products, productsById, bundles, bundlesById, categoriesById, concernsById, siteReviews, reviewedProductIds, etsyListingIds, liveDataUnavailable })
+   * @param {Object} [context] - Optional cross-file context ({ products, productsById, bundles, bundlesById, categoriesById, concernsById, siteReviews, reviewedProductIds, etsyListingIds, freeShippingThreshold, announcementText, liveDataUnavailable })
    */
   function validateEntry(target, data, context) {
     var issues = [];
@@ -1576,11 +2282,11 @@
     } else if (target === "events") {
       issues = validateEventDateRanges(data);
     } else if (target === "content") {
-      issues = validateContent(data);
+      issues = validateContent(data, context);
     } else if (target === "journal") {
       issues = validateJournalPost(data, context);
     } else if (target === "quiz") {
-      issues = validateQuizReferences(data, context);
+      issues = [].concat(validateQuizCopy(data)).concat(validateQuizReferences(data, context));
     }
 
     var errors = issues.filter(function (item) {
@@ -1604,6 +2310,7 @@
     SEARCH_SYNONYM_BANNED: SEARCH_SYNONYM_BANNED,
     BUNDLE_DISCOUNT_MIN_PCT: BUNDLE_DISCOUNT_MIN_PCT,
     BUNDLE_DISCOUNT_MAX_PCT: BUNDLE_DISCOUNT_MAX_PCT,
+    INGREDIENTS_EXEMPT_CATEGORIES: INGREDIENTS_EXEMPT_CATEGORIES,
     malformedOzFragments: malformedOzFragments,
     optionStockKey: optionStockKey,
     normalizeSynonymKey: normalizeSynonymKey,
@@ -1613,13 +2320,23 @@
     validateProductSale: validateProductSale,
     validateProductRating: validateProductRating,
     validatePairsWithProduct: validatePairsWithProduct,
+    validateProductEstimatedBatchDate: validateProductEstimatedBatchDate,
+    validateSeasonalNotice: validateSeasonalNotice,
+    validateSiteSocial: validateSiteSocial,
+    validateProductIngredients: validateProductIngredients,
+    validateProductVeganConflict: validateProductVeganConflict,
+    validateProductComplianceCopy: validateProductComplianceCopy,
     validateCategorySales: validateCategorySales,
     validateVolumePricing: validateVolumePricing,
     validateSearchExtraSynonyms: validateSearchExtraSynonyms,
     validateEventDateRanges: validateEventDateRanges,
     validateBundles: validateBundles,
     validateJournalPost: validateJournalPost,
+    validateQuizCopy: validateQuizCopy,
     validateQuizReferences: validateQuizReferences,
+    validateShippingFaq: validateShippingFaq,
+    validateShippingCopy: validateShippingCopy,
+    validateAnnouncementCopy: validateAnnouncementCopy,
     validateProduct: validateProduct,
     validateStoreConfig: validateStoreConfig,
     validateContent: validateContent,

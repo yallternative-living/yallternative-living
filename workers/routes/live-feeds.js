@@ -304,7 +304,8 @@ export function buildMerchantFeedXml(catalog, liveMap, origin) {
     if (mainImg && isRasterImageUrl(mainImg)) images.push(mainImg);
     if (Array.isArray(product.images)) {
       for (const extra of product.images) {
-        const full = absImageUrl(base, extra);
+        const raw = typeof extra === "string" ? extra : extra && extra.photo;
+        const full = absImageUrl(base, raw);
         if (full && isRasterImageUrl(full) && !images.includes(full)) {
           images.push(full);
         }

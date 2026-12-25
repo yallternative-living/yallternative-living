@@ -969,6 +969,206 @@ async function run() {
       "  ✓ Legacy /admin/fulfillment.html redirects cleanly into unified /admin/?panel=fulfillment"
     );
 
+    // 8b. Mobile overlay vertical stacking & desktop editor banner specificity regression checks
+    await page.goto(`http://localhost:${PORT}/admin/index.html`, {
+      waitUntil: "networkidle2",
+      timeout: 20000
+    });
+
+    const mobileViewports = [
+      { width: 320, height: 568 },
+      { width: 375, height: 812 },
+      { width: 390, height: 844 }
+    ];
+    const viewCases = [
+      {
+        hash: "#/collections",
+        expectedView: "home",
+        expectFulfillmentVisible: true,
+        hasBottomNav: true
+      },
+      {
+        hash: "#/collections/products",
+        expectedView: "collection-list",
+        expectFulfillmentVisible: false,
+        hasBottomNav: true
+      },
+      {
+        hash: "#/workflow",
+        expectedView: "workflow",
+        expectFulfillmentVisible: false,
+        hasBottomNav: true
+      },
+      {
+        hash: "#/collections/products/entries/sleep-salve",
+        expectedView: "editor",
+        expectFulfillmentVisible: false,
+        hasBottomNav: false
+      }
+    ];
+    const publishModes = ["hidden", "visible", "status"];
+
+    for (const vp of mobileViewports) {
+      await page.setViewport(vp);
+      for (const vc of viewCases) {
+        for (const mode of publishModes) {
+          const check = await page.evaluate(
+            ({ hash, mode: pubMode, vpHeight }) => {
+              window.location.hash = hash;
+              window.dispatchEvent(new window.HashChangeEvent("hashchange"));
+
+              const fulfillment = document.getElementById("fulfillment-toggle");
+              const publishControl = document.getElementById("publish-now-control");
+              const publishBtn = document.getElementById("publish-now-btn");
+              const publishStatus = document.getElementById("publish-now-status");
+              const bannerStack = document.querySelector(".cms-banner-stack");
+              const validationBanner = document.getElementById("cms-validation-banner");
+
+              publishControl.hidden = pubMode === "hidden";
+              publishStatus.hidden = pubMode !== "status";
+              publishStatus.textContent =
+                pubMode === "status"
+                  ? "Changes saved — auto-publishing in ~3 min. Click Publish Now to publish right away."
+                  : "";
+              validationBanner.hidden = false;
+              validationBanner.innerHTML =
+                '<div class="cms-error-card__header"><p class="cms-error-card__title">Check before saving</p></div>' +
+                '<ul class="cms-error-card__list"><li class="cms-error-card__item"><p class="cms-error-card__msg">Price must be greater than $0.</p></li></ul>';
+
+              const rectOf = (el) => {
+                const style = window.getComputedStyle(el);
+                if (el.hidden || style.display === "none") return null;
+                const r = el.getBoundingClientRect();
+                return {
+                  top: r.top,
+                  right: r.right,
+                  bottom: r.bottom,
+                  left: r.left,
+                  width: r.width,
+                  height: r.height
+                };
+              };
+              const overlaps = (a, b) =>
+                Boolean(
+                  a &&
+                  b &&
+                  a.width > 0 &&
+                  a.height > 0 &&
+                  b.width > 0 &&
+                  b.height > 0 &&
+                  a.left < b.right &&
+                  a.right > b.left &&
+                  a.top < b.bottom &&
+                  a.bottom > b.top
+                );
+
+              const fRect = rectOf(fulfillment);
+              const pRect = rectOf(publishControl);
+              const bRect = rectOf(bannerStack);
+              const vRect = rectOf(validationBanner);
+
+              return {
+                bannerView: bannerStack.getAttribute("data-cms-view"),
+                controlPointerEvents: window.getComputedStyle(publishControl).pointerEvents,
+                btnPointerEvents: window.getComputedStyle(publishBtn).pointerEvents,
+                fRect,
+                pRect,
+                bRect,
+                vRect,
+                fOverlapsP: overlaps(fRect, pRect),
+                fOverlapsB: overlaps(fRect, bRect),
+                pOverlapsB: overlaps(pRect, bRect),
+                bottomNavTop: vpHeight - 56
+              };
+            },
+            { hash: vc.hash, mode, vpHeight: vp.height }
+          );
+
+          const label = `${vp.width}x${vp.height} ${vc.expectedView} publish=${mode}`;
+          if (check.bannerView !== vc.expectedView) {
+            throw new Error(
+              `[${label}] Expected .cms-banner-stack data-cms-view='${vc.expectedView}', got '${check.bannerView}'`
+            );
+          }
+          if (check.controlPointerEvents !== "none" || check.btnPointerEvents !== "auto") {
+            throw new Error(
+              `[${label}] Expected pointer-events none/auto on publish control/btn, got ${check.controlPointerEvents}/${check.btnPointerEvents}`
+            );
+          }
+          if (vc.expectFulfillmentVisible && !check.fRect) {
+            throw new Error(`[${label}] Expected .fulfillment-link to be visible`);
+          }
+          if (!vc.expectFulfillmentVisible && check.fRect) {
+            throw new Error(`[${label}] Expected .fulfillment-link to be hidden`);
+          }
+          if (check.fOverlapsP || check.fOverlapsB || check.pOverlapsB) {
+            throw new Error(
+              `[${label}] Overlay bounding-box overlap detected: ${JSON.stringify(check)}`
+            );
+          }
+          if (vc.hasBottomNav) {
+            for (const [name, rect] of [
+              ["fulfillment", check.fRect],
+              ["publishControl", check.pRect],
+              ["bannerStack", check.bRect]
+            ]) {
+              if (rect && rect.bottom > check.bottomNavTop + 0.5) {
+                throw new Error(
+                  `[${label}] ${name} (bottom=${rect.bottom.toFixed(1)}) overlaps 56px bottom nav (top=${check.bottomNavTop})`
+                );
+              }
+            }
+          }
+          if (!check.vRect || check.vRect.height > 240.5 || check.vRect.top < 0) {
+            throw new Error(
+              `[${label}] Validation banner height/top out of bounds: ${JSON.stringify(check.vRect)}`
+            );
+          }
+        }
+      }
+    }
+
+    // Desktop editor specificity check: status visible must keep .cms-banner-stack at bottom: 58px
+    await page.setViewport({ width: 1280, height: 800 });
+    const desktopEditor = await page.evaluate(() => {
+      window.location.hash = "#/collections/products/entries/sleep-salve";
+      window.dispatchEvent(new window.HashChangeEvent("hashchange"));
+
+      const publishControl = document.getElementById("publish-now-control");
+      const publishStatus = document.getElementById("publish-now-status");
+      const bannerStack = document.querySelector(".cms-banner-stack");
+      const validationBanner = document.getElementById("cms-validation-banner");
+
+      publishControl.hidden = false;
+      publishStatus.hidden = false;
+      publishStatus.textContent = "Changes saved — auto-publishing in ~3 min.";
+      validationBanner.hidden = false;
+
+      const pRect = publishControl.getBoundingClientRect();
+      const bRect = bannerStack.getBoundingClientRect();
+      return {
+        bannerView: bannerStack.getAttribute("data-cms-view"),
+        bannerBottomCss: window.getComputedStyle(bannerStack).bottom,
+        overlaps:
+          pRect.left < bRect.right &&
+          pRect.right > bRect.left &&
+          pRect.top < bRect.bottom &&
+          pRect.bottom > bRect.top
+      };
+    });
+    if (
+      desktopEditor.bannerView !== "editor" ||
+      desktopEditor.bannerBottomCss !== "58px" ||
+      desktopEditor.overlaps
+    ) {
+      throw new Error(
+        `Desktop editor banner specificity check failed: ${JSON.stringify(desktopEditor)}`
+      );
+    }
+    console.log(
+      "  ✓ Mobile overlay stacking (320x568, 375x812, 390x844) & desktop editor banner specificity verified"
+    );
+
     // 9. Zero unexpected console errors
     const criticalErrors = errors.filter(
       (e) => !e.includes("githubstatus.com") && !e.includes("manifest")
