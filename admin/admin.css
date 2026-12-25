@@ -507,6 +507,7 @@ body:has(#publish-now-control:not([hidden])):has(#publish-now-status:not([hidden
   --fw-error-ink: var(--sui-error-foreground-color, #ffadad);
   --fw-success-bg: #193826;
   --fw-success-ink: #a6e3be;
+  --fw-focus-ring: #d69b5c;
 
   position: fixed;
   inset: 0;
@@ -536,6 +537,7 @@ html[data-theme="light"] .fulfillment-workspace {
   --fw-error-ink: #b42318;
   --fw-success-bg: #e3f5ea;
   --fw-success-ink: #135d34;
+  --fw-focus-ring: #6d3f12;
 }
 
 .fulfillment-workspace[hidden] {
@@ -823,7 +825,13 @@ html[data-theme="light"] .fulfillment-tab[aria-selected="true"] {
 .fulfillment-workspace .btn-copy-email:hover,
 .fulfillment-workspace .btn-copy-email:focus-visible {
   color: var(--fw-ink);
-  border-color: #d69b5c;
+  border-color: var(--fw-focus-ring);
+}
+
+.fulfillment-workspace .btn-copy-email:focus-visible {
+  outline: 2px solid transparent;
+  outline-offset: 2px;
+  box-shadow: 0 0 0 2px var(--fw-surface), 0 0 0 4px var(--fw-focus-ring);
 }
 
 .fulfillment-status-live {
@@ -1024,7 +1032,13 @@ html[data-theme="light"] .fulfillment-tab[aria-selected="true"] {
 
 .fulfillment-workspace .btn-retry:hover,
 .fulfillment-workspace .btn-retry:focus-visible {
-  border-color: #d69b5c;
+  border-color: var(--fw-focus-ring);
+}
+
+.fulfillment-workspace .btn-retry:focus-visible {
+  outline: 2px solid transparent;
+  outline-offset: 2px;
+  box-shadow: 0 0 0 2px var(--fw-surface), 0 0 0 4px var(--fw-focus-ring);
 }
 
 .fulfillment-workspace .card-header-meta {

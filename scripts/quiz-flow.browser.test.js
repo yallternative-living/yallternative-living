@@ -788,18 +788,23 @@ async function run() {
           const r = el.getBoundingClientRect();
           return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
         }, sel);
-      const doubleTap = async (sel, gapMs) => {
+      /* Wait for the next screen to appear before firing the second tap rather
+         than sleeping a fixed 300ms after tap 1: under 4-worker shard load,
+         CDP round-trips + sleep(300) can exceed QUIZ_ADVANCE_MS (220ms) +
+         QUIZ_SETTLE_MS (350ms), letting tap 2 land after the settle window
+         expires. Waiting for the transition guarantees tap 2 hits the new
+         screen while the settle guard is active. */
+      const doubleTap = async (sel, waitForNext) => {
         const at = await centre(sel);
         if (!at) throw new Error("nothing to tap at " + sel);
         await page.touchscreen.tap(at.x, at.y);
-        await sleep(gapMs);
+        await waitForNext();
         await page.touchscreen.tap(at.x, at.y);
       };
       const steps = await page.evaluate(
         () => document.querySelectorAll("#apothecary-quiz-modal .quiz-step").length
       );
-      await doubleTap("#quiz-step-1 .quiz-option-card", 300);
-      await waitForStep(page, "quiz-step-2");
+      await doubleTap("#quiz-step-1 .quiz-option-card", () => waitForStep(page, "quiz-step-2"));
       await sleep(500);
       const q2 = await readQuiz(page);
       check(
@@ -820,8 +825,7 @@ async function run() {
       );
       const lastSel = `#quiz-step-${steps} .quiz-option-card:nth-of-type(${Math.min(3, lastCards)})`;
       const lastPoint = await centre(lastSel);
-      await doubleTap(lastSel, 300);
-      await waitForResult(page);
+      await doubleTap(lastSel, () => waitForResult(page));
       await sleep(600);
       const result = await page.evaluate((pt) => {
         const root = document.getElementById("quiz-results-container");

@@ -1028,22 +1028,24 @@ function createStaticServer(port = 8082) {
     );
     console.log("✅ Cmd+K / Ctrl+K keyboard shortcut toggles search modal closed.");
 
-    // 9.3 Guarded Slash (/) Shortcut
-    console.log("  -- 9.3 Guarded Slash (/) Shortcut --");
-    // When body is focused, pressing / opens modal
+    // 9.3 Bare Slash (/) Does Not Hijack Input (WCAG 2.2 SC 2.1.4)
+    console.log("  -- 9.3 Bare Slash (/) Disabled (WCAG 2.2 SC 2.1.4) --");
+    // When body is focused, pressing bare '/' must NOT open modal
     // eslint-disable-next-line no-undef
     await page.evaluate(() => document.body.focus());
     await page.keyboard.press("Slash");
-    await page.waitForSelector("#global-search-modal[open]", { visible: true, timeout: 5000 });
-    console.log("✅ Unfocused '/' keypress opens search modal.");
-
-    // Close modal
-    await page.keyboard.press("Escape");
-    await page.waitForFunction(
-      // eslint-disable-next-line no-undef
-      () => !document.getElementById("global-search-modal").hasAttribute("open"),
-      { timeout: 5000 }
-    );
+    const slashOnBodyModalClosed = await page.evaluate(() => {
+      /* eslint-disable no-undef */
+      const modal = document.getElementById("global-search-modal");
+      return !modal || (!modal.hasAttribute("open") && !modal.open);
+      /* eslint-enable no-undef */
+    });
+    if (slashOnBodyModalClosed) {
+      console.log("✅ Unfocused '/' keypress does not open search modal (WCAG 2.1.4).");
+    } else {
+      console.log("❌ Unfocused '/' keypress unexpectedly opened search modal.");
+      exitCode = 1;
+    }
 
     // Focus an input and verify '/' does NOT open modal and enters '/' in input.
     // The main page may still be on order-status.html from the H-6 block, and

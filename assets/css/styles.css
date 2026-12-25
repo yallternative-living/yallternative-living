@@ -52,6 +52,9 @@
   --error: #e65c5c;
   --success: #5ca86c;
   --focus-ring: var(--whiskey);
+  --focus-ring-shadow: 0 0 0 2px var(--ink), 0 0 0 4px var(--focus-ring);
+  --focus-ring-shadow-inset:
+    inset 0 0 0 2px var(--focus-ring), inset 0 0 0 4px var(--ink);
 
   --shadow: 0 12px 30px -12px rgba(0, 0, 0, 0.55);
   /* Fully opaque -- a frosted/translucent header let the hero's radial
@@ -60,6 +63,10 @@
      header reads more polished and renders identically everywhere. */
   --nav-bg: rgb(23, 19, 15);
   --footer-bg: #0f0c0a; /* a touch darker than --ink for depth */
+
+  /* Shared root scroll-padding offsets for sticky/fixed chrome (WCAG 2.4.11) */
+  --sticky-top-offset: 80px;
+  --sticky-bottom-offset: 0px;
 }
 
 :root[data-theme="light"] {
@@ -655,10 +662,12 @@ section {
      oklch drifts the hue, and the light-theme header rendered pink over the
      cream page. srgb keeps the colour and only lowers its alpha. */
   background: color-mix(in srgb, var(--nav-bg) 75%, transparent);
+  -webkit-backdrop-filter: blur(16px);
   backdrop-filter: blur(16px);
   border-bottom: 1px solid color-mix(in srgb, var(--hide) 40%, transparent);
   transition:
     background 0.3s ease,
+    -webkit-backdrop-filter 0.3s ease,
     backdrop-filter 0.3s ease,
     padding 0.3s ease;
   padding-top: env(safe-area-inset-top, 0px);
@@ -884,12 +893,14 @@ section {
   }
 
   @media (max-width: 1024px) {
-    /* `.site-header` carries backdrop-filter, making it the fixed containing
-       block for `.nav-links`. Anchoring at `top: 100%` sits flush under the
-       header regardless of header or announcement-bar height, while
-       max-height keeps the scrollable drawer inside the viewport so bottom
-       controls (Appearance, Language) are never clipped off-screen. */
-    position: fixed;
+    /* `.site-header` is `position: sticky` and `.nav` is unpositioned, so
+       `.site-header` is the containing block for `position: absolute` in every
+       browser regardless of `backdrop-filter` support (including Safari < 18).
+       Anchoring at `top: 100%` sits flush under the header regardless of
+       header or announcement-bar height, while max-height keeps the scrollable
+       drawer inside the viewport so bottom controls (Appearance, Language) are
+       never clipped off-screen. */
+    position: absolute;
     top: 100%;
     left: 0;
     right: 0;
@@ -2038,6 +2049,8 @@ section {
   color: var(--paper);
   font-family: inherit;
   font-size: 0.86rem;
+  white-space: nowrap;
+  text-overflow: ellipsis;
   cursor: pointer;
 }
 
@@ -2379,6 +2392,7 @@ section {
   border-radius: var(--radius);
   font-family: var(--font-body);
   font-size: 0.8rem;
+  white-space: nowrap;
   text-overflow: ellipsis;
   cursor: pointer;
 
@@ -2386,6 +2400,17 @@ section {
     outline: 2px solid var(--whiskey);
     outline-offset: 1px;
     border-color: var(--whiskey);
+  }
+}
+
+@media (max-width: 768px), (pointer: coarse) {
+  .variant-select,
+  .bundle-variant-select,
+  .pdp-sticky-variant-select {
+    /* 16px floor prevents iOS Safari from auto-zooming the viewport on focus. */
+    font-size: max(16px, 1rem);
+    white-space: nowrap;
+    text-overflow: ellipsis;
   }
 }
 
@@ -3805,6 +3830,7 @@ section {
   height: 38px;
   border-radius: 50%;
   background: rgba(20, 16, 14, 0.55);
+  -webkit-backdrop-filter: blur(3px);
   backdrop-filter: blur(3px);
   border: 1px solid rgba(255, 255, 255, 0.3);
   display: flex;
@@ -4285,7 +4311,8 @@ section {
 
 /* Hide carousel controls on wide screens */
 .carousel-arrow,
-.carousel-dots {
+.carousel-dots,
+.carousel-pause {
   display: none;
 }
 
@@ -4357,6 +4384,7 @@ section {
   .carousel-dots {
     display: flex;
     justify-content: center;
+    align-items: center;
     gap: 0;
     margin-top: 16px;
   }
@@ -4397,6 +4425,35 @@ section {
   }
   .carousel-dot:hover::before {
     border-color: var(--paper);
+  }
+  .carousel-pause {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 28px;
+    height: 28px;
+    margin-left: 8px;
+    padding: 0 6px;
+    border-radius: 999px;
+    border: 1px solid var(--hide);
+    background: var(--ink-2);
+    color: var(--paper);
+    font-size: 0.7rem;
+    line-height: 1;
+    cursor: pointer;
+    transition:
+      background 0.2s,
+      border-color 0.2s,
+      color 0.2s;
+  }
+  .carousel-pause:hover,
+  .carousel-pause[aria-pressed="true"] {
+    border-color: var(--whiskey);
+    color: var(--whiskey);
+  }
+  .carousel-pause:focus-visible {
+    outline: 2px solid var(--whiskey);
+    outline-offset: 2px;
   }
 }
 
@@ -5217,6 +5274,7 @@ hr.rule {
      glyph cut in half (audit 2026-09-04). With the bottom edge on-screen the
      cut-off row reads as "scroll", and the thin scrollbar says so too. */
   max-height: min(calc(100vh - 130px), 420px);
+  max-height: min(calc(100dvh - 130px), 420px);
   overflow-y: auto;
   overscroll-behavior: contain;
   scrollbar-width: thin;
@@ -5673,6 +5731,7 @@ dialog.gift-modal::backdrop {
   border: 1px solid rgba(214, 155, 92, 0.45);
   padding: 1.8cqi 4cqi;
   border-radius: 6px;
+  -webkit-backdrop-filter: blur(4px);
   backdrop-filter: blur(4px);
   text-shadow: 0 1px 4px rgba(0, 0, 0, 0.8);
   margin: 0;
@@ -5688,12 +5747,30 @@ dialog.gift-modal::backdrop {
   gap: 16px;
   text-align: left;
 }
+.gift-amount-fieldset {
+  border: 0;
+  padding: 0;
+  margin: 0;
+  min-inline-size: 0;
+}
 .gift-section-label {
   display: block;
+  padding: 0;
   font-size: 0.92rem;
   font-weight: 700;
   color: var(--paper);
   margin-bottom: 10px;
+}
+.gift-balance-label {
+  flex: 1 0 100%;
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: var(--paper);
+  text-align: left;
+}
+#checkBalanceSubmitBtn[aria-disabled="true"] {
+  opacity: 0.65;
+  cursor: progress;
 }
 .preset-grid {
   display: grid;
@@ -5799,9 +5876,11 @@ dialog.gift-modal::backdrop {
   font-weight: 600;
   width: 100%;
 }
-.custom-amount-input-wrap input:focus {
-  outline: none;
+.custom-amount-input-wrap input:focus-visible {
+  outline: 2px solid transparent;
+  outline-offset: 2px;
   border-color: var(--whiskey);
+  box-shadow: var(--focus-ring-shadow);
 }
 
 .gift-fields-grid {
@@ -6333,6 +6412,7 @@ dialog.gift-modal::backdrop {
   gap: 24px;
   max-width: 100vw;
   max-height: 100vh;
+  max-height: 100dvh;
   width: 100%;
   height: 100%;
   justify-content: center;
@@ -6345,6 +6425,7 @@ dialog.gift-modal::backdrop {
 }
 .lightbox-modal::backdrop {
   background: rgba(13, 9, 10, 0.85);
+  -webkit-backdrop-filter: blur(10px);
   backdrop-filter: blur(10px);
 }
 .lightbox-content {
@@ -6743,6 +6824,7 @@ dialog.gift-modal::backdrop {
   gap: 6px;
   padding: 4px 10px;
   background: rgba(23, 19, 15, 0.85);
+  -webkit-backdrop-filter: blur(8px);
   backdrop-filter: blur(8px);
   color: #f3ead9;
   font-size: 0.72rem;
@@ -8065,6 +8147,105 @@ dialog.restock-alert-modal {
   margin: 0;
 }
 
+.pdp-fit-help {
+  margin-top: 14px;
+  padding: 16px;
+  background: var(--ink);
+  border: 1px solid var(--hide);
+  border-radius: var(--radius-sm);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.pdp-fit-help-title {
+  font-family: var(--font-display);
+  font-size: 1.05rem;
+  font-weight: 600;
+  color: var(--paper);
+  line-height: 1.3;
+}
+
+.pdp-fit-help-copy {
+  color: var(--paper-dim);
+  font-size: 0.88rem;
+  line-height: 1.55;
+}
+
+.pdp-fit-help-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 20px;
+}
+
+.pdp-fit-help-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 0 2px;
+  font-size: 0.88rem;
+  font-weight: 500;
+  color: var(--paper-dim);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  transition: color 0.2s ease;
+}
+
+.pdp-fit-help-link:hover {
+  color: var(--paper);
+}
+
+.pdp-fit-help-link--primary {
+  color: var(--whiskey);
+}
+
+:root[data-theme="light"] .pdp-fit-help-link--primary {
+  color: var(--whiskey-dim);
+}
+
+.pdp-fit-help-link--primary:hover {
+  color: var(--paper);
+}
+
+.pdp-fit-help-link:focus-visible,
+.pdp-fit-help-policy-link:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+
+.pdp-fit-help-policy {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--hide);
+  font-size: 0.82rem;
+  color: var(--paper-dim);
+  line-height: 1.45;
+}
+
+.pdp-fit-help-policy-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  color: var(--paper);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  font-weight: 500;
+  transition: color 0.2s ease;
+}
+
+.pdp-fit-help-policy-link:hover {
+  color: var(--whiskey);
+}
+
+:root[data-theme="light"] .pdp-fit-help-policy-link:hover {
+  color: var(--whiskey-dim);
+}
+
 /* PDP Call to Action */
 .pdp-actions {
   margin-top: 0.5rem;
@@ -8286,18 +8467,20 @@ dialog.global-search-modal::backdrop {
   width: 100%;
   min-width: 0;
   border: none;
-  outline: none;
   background: transparent;
   font-family: var(--font-sans, inherit);
   font-size: 1rem;
   color: var(--paper);
-  padding: 10px 4px;
+  padding: 10px 8px;
+  border-radius: 6px;
   text-overflow: ellipsis;
 }
 
-.global-search-input:focus,
 .global-search-input:focus-visible {
-  outline: none;
+  outline: 2px solid transparent;
+  outline-offset: 2px;
+  border-radius: 6px;
+  box-shadow: var(--focus-ring-shadow-inset);
 }
 
 /* The dialog has its own clear and close buttons; WebKit's built-in cancel
@@ -8446,7 +8629,13 @@ dialog.global-search-modal::backdrop {
   border-color: var(--whiskey);
   background: oklch(from var(--whiskey) l c h / 0.15);
   color: var(--whiskey);
-  outline: none;
+}
+
+.search-chip:focus-visible {
+  outline: 2px solid transparent;
+  outline-offset: 2px;
+  border-radius: 999px;
+  box-shadow: var(--focus-ring-shadow);
 }
 
 /* --- Results Listbox & Sections --- */
@@ -9318,7 +9507,8 @@ dialog.global-search-modal::backdrop {
 .pdp-sticky-bar [hidden] {
   display: none;
 }
-/* "Size & fit guide", on the row of the size pills it explains (apparel). */
+/* "Size & fit guide" (charted) or "Fit notes & sizing help" (uncharted),
+   on the row of the size pills it explains (apparel). */
 .pdp-size-guide-link {
   display: inline-flex;
   align-items: center;
@@ -9606,12 +9796,6 @@ dialog.global-search-modal::backdrop {
   color: var(--whiskey);
   text-decoration: underline;
 }
-/* A sticky bar must never cover a focused control (WCAG 2.4.11). */
-@media (max-width: 767px) {
-  body.pdp-page {
-    scroll-padding-bottom: 96px;
-  }
-}
 @media (prefers-reduced-motion: reduce) {
   .pdp-thumb,
   .pdp-variant-option,
@@ -9722,21 +9906,44 @@ body:not(:has(.announcement-bar)) {
   padding-top: var(--injected-bar-h);
 }
 
-/* Now that the chrome really sticks, an in-page jump (#pdpReviews from the
-   review email, an FAQ link, a skip link) must land below it, not under it.
-   80px covers the header at every width measured (73px desktop, 65px phone)
-   with a little to spare; the bar's own height is added only when it exists. */
+/* Root scroll-padding clears sticky/fixed chrome for anchor jumps and keyboard
+   focus (WCAG 2.2 SC 2.4.11, Technique C43). */
 html {
-  scroll-padding-top: 80px;
+  scroll-padding-top: var(--sticky-top-offset);
+  scroll-padding-bottom: var(--sticky-bottom-offset);
 }
 html:has(.announcement-bar) {
-  scroll-padding-top: calc(var(--announcement-h) + 80px);
+  --sticky-top-offset: calc(var(--announcement-h) + 80px);
 }
-/* On phones the bar is not pinned (see .announcement-bar), so a jump only
-   has the header to clear. */
+html:has(.yl-compare-bar:not([hidden])) {
+  --sticky-bottom-offset: calc(112px + env(safe-area-inset-bottom, 0px));
+}
+@media (max-width: 767px) {
+  html:has(.shop-controls) {
+    --sticky-top-offset: 144px;
+  }
+  html:has(.announcement-bar):has(.shop-controls) {
+    --sticky-top-offset: calc(var(--announcement-h) + 144px);
+  }
+  html:has(.pdp-sticky-bar) {
+    --sticky-bottom-offset: calc(
+      var(--pdp-sticky-h, 61px) + 24px + env(safe-area-inset-bottom, 0px)
+    );
+  }
+  html:has(.pdp-sticky-bar.is-visible):has(.yl-compare-bar:not([hidden])) {
+    --sticky-bottom-offset: calc(
+      var(--pdp-sticky-h, 61px) + 96px + env(safe-area-inset-bottom, 0px)
+    );
+  }
+}
+/* On phones the announcement bar is not pinned, so only header (and sticky
+   shop controls on shop.html) need top clearance. */
 @media (max-width: 600px), (max-height: 500px) {
   html:has(.announcement-bar) {
-    scroll-padding-top: 80px;
+    --sticky-top-offset: 80px;
+  }
+  html:has(.announcement-bar):has(.shop-controls) {
+    --sticky-top-offset: 144px;
   }
 }
 

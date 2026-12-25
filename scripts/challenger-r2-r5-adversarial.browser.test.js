@@ -173,8 +173,15 @@ function testGoogleMerchantJsonLd() {
 
     assert(Boolean(rawProd), `[${file}] has a matching entry in products.json`);
 
-    // Real, indexable product pages (2026-09-02): own Product + BreadcrumbList
-    // JSON-LD, no noindex, self-canonical, no redirect.
+    // Real, indexable product pages (2026-09-02): own Product/ProductGroup +
+    // BreadcrumbList JSON-LD, no noindex, self-canonical, no redirect.
+    const isMultiVariant = Boolean(
+      rawProd &&
+      rawProd.variants &&
+      Array.isArray(rawProd.variants.options) &&
+      rawProd.variants.options.filter((o) => o && o.label).length > 1
+    );
+    const expectedType = isMultiVariant ? "ProductGroup" : "Product";
     const jsonLdRegex = /<script\s+type="application\/ld\+json">([\s\S]*?)<\/script>/gi;
     const blocks = content.match(jsonLdRegex) || [];
     const types = blocks.map((b) => {
@@ -185,8 +192,8 @@ function testGoogleMerchantJsonLd() {
       }
     });
     assert(
-      types.includes("Product") && types.includes("BreadcrumbList"),
-      `[${file}] carries Product and BreadcrumbList JSON-LD (found ${types.join(", ") || "none"})`
+      types.includes(expectedType) && types.includes("BreadcrumbList"),
+      `[${file}] carries ${expectedType} and BreadcrumbList JSON-LD (found ${types.join(", ") || "none"})`
     );
     assert(
       !/<meta name="robots" content="[^"]*noindex/.test(content),

@@ -199,6 +199,12 @@ productsData.products.forEach((product) => {
     `${product.id}: PDP is indexable (no noindex)`
   );
   assert(!html.includes("window.location.replace"), `${product.id}: PDP does not redirect away`);
+  const validVariantOptions =
+    product.variants && Array.isArray(product.variants.options)
+      ? product.variants.options.filter((o) => o && o.label)
+      : [];
+  const isMultiVariant = validVariantOptions.length > 1;
+  const expectedEntityType = isMultiVariant ? "ProductGroup" : "Product";
   {
     const ldBlocks = html.match(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/g) || [];
     let parsedOk = true;
@@ -208,15 +214,15 @@ productsData.products.forEach((product) => {
       try {
         const ld = JSON.parse(b.replace(/^<script[^>]*>/, "").replace(/<\/script>$/, ""));
         types.push(ld["@type"]);
-        if (ld["@type"] === "Product") productLd = ld;
+        if (ld["@type"] === "Product" || ld["@type"] === "ProductGroup") productLd = ld;
       } catch (e) {
         parsedOk = false;
       }
     });
     assert(parsedOk, `${product.id}: every JSON-LD block parses`);
     assert(
-      types.includes("Product") && types.includes("BreadcrumbList"),
-      `${product.id}: PDP carries Product and BreadcrumbList JSON-LD (got ${types.join(", ") || "none"})`
+      types.includes(expectedEntityType) && types.includes("BreadcrumbList"),
+      `${product.id}: PDP carries ${expectedEntityType} and BreadcrumbList JSON-LD (got ${types.join(", ") || "none"})`
     );
 
     /* The return policy Google reads has to agree with the one the shop
@@ -227,46 +233,63 @@ productsData.products.forEach((product) => {
        products where it is refused (live audit M4). */
     if (productLd) {
       const FINAL_SALE_CATEGORIES = ["salves", "body", "soaks", "ritual", "potions"];
-      const offers = productLd.offers || {};
-      const policy = offers.hasMerchantReturnPolicy;
-      if (product.id === "yallternative-gift-card") {
-        assert(
-          !policy,
-          `${product.id}: emailed gift card advertises no return policy`,
-          JSON.stringify(policy || null)
-        );
-      } else if (FINAL_SALE_CATEGORIES.indexOf(product.category) !== -1) {
-        assert(
-          !!policy &&
-            policy.returnPolicyCategory === "https://schema.org/MerchantReturnNotPermitted",
-          `${product.id}: final-sale category "${product.category}" declares MerchantReturnNotPermitted`,
-          JSON.stringify((policy && policy.returnPolicyCategory) || null)
-        );
-        assert(
-          !!policy &&
-            policy.merchantReturnDays === undefined &&
-            policy.returnMethod === undefined &&
-            policy.returnFees === undefined,
-          `${product.id}: final-sale policy carries no return window, method or fee`,
-          JSON.stringify(policy || null)
-        );
-      } else {
-        assert(
-          !!policy &&
-            policy.returnPolicyCategory === "https://schema.org/MerchantReturnFiniteReturnWindow" &&
-            policy.merchantReturnDays === 14 &&
-            policy.returnFees === "https://schema.org/ReturnFeesCustomerResponsibility" &&
-            policy.returnShippingFeesAmount === undefined,
-          `${product.id}: exchangeable category "${product.category}" declares the real 14-day window and customer-paid return postage`,
-          JSON.stringify(policy || null)
-        );
-      }
+      const allOffers = isMultiVariant
+        ? (Array.isArray(productLd.hasVariant) ? productLd.hasVariant : []).map(
+            (v) => (v && v.offers) || {}
+          )
+        : [productLd.offers || {}];
+      assert(
+        allOffers.length === (isMultiVariant ? validVariantOptions.length : 1),
+        `${product.id}: JSON-LD carries expected offer count (${allOffers.length})`
+      );
+      allOffers.forEach((offers, idx) => {
+        const label = isMultiVariant ? `${product.id} variant #${idx + 1}` : product.id;
+        const policy = offers.hasMerchantReturnPolicy;
+        if (product.id === "yallternative-gift-card") {
+          assert(
+            !policy,
+            `${label}: emailed gift card advertises no return policy`,
+            JSON.stringify(policy || null)
+          );
+          assert(
+            !offers.shippingDetails,
+            `${label}: emailed gift card advertises no shippingDetails`,
+            JSON.stringify(offers.shippingDetails || null)
+          );
+        } else if (FINAL_SALE_CATEGORIES.indexOf(product.category) !== -1) {
+          assert(
+            !!policy &&
+              policy.returnPolicyCategory === "https://schema.org/MerchantReturnNotPermitted",
+            `${label}: final-sale category "${product.category}" declares MerchantReturnNotPermitted`,
+            JSON.stringify((policy && policy.returnPolicyCategory) || null)
+          );
+          assert(
+            !!policy &&
+              policy.merchantReturnDays === undefined &&
+              policy.returnMethod === undefined &&
+              policy.returnFees === undefined,
+            `${label}: final-sale policy carries no return window, method or fee`,
+            JSON.stringify(policy || null)
+          );
+        } else {
+          assert(
+            !!policy &&
+              policy.returnPolicyCategory ===
+                "https://schema.org/MerchantReturnFiniteReturnWindow" &&
+              policy.merchantReturnDays === 14 &&
+              policy.returnFees === "https://schema.org/ReturnFeesCustomerResponsibility" &&
+              policy.returnShippingFeesAmount === undefined,
+            `${label}: exchangeable category "${product.category}" declares the real 14-day window and customer-paid return postage`,
+            JSON.stringify(policy || null)
+          );
+        }
+      });
       if (Array.isArray(productLd.review) && productLd.review.length > 0) {
         assert(
           !!productLd.aggregateRating &&
             productLd.aggregateRating["@type"] === "AggregateRating" &&
             Number(productLd.aggregateRating.reviewCount) >= productLd.review.length,
-          `${product.id}: PDP Product with review[] also declares aggregateRating`,
+          `${product.id}: PDP ${expectedEntityType} with review[] also declares aggregateRating`,
           JSON.stringify(productLd.aggregateRating || null)
         );
       }
@@ -361,7 +384,7 @@ productsData.products.forEach((product) => {
     preorder: "https://schema.org/PreOrder"
   };
   const productLdMatch = html.match(
-    /<script type="application\/ld\+json">\s*(\{[\s\S]*?"@type": "Product"[\s\S]*?)\s*<\/script>/
+    /<script type="application\/ld\+json">\s*(\{[\s\S]*?"@type": "(?:Product|ProductGroup)"[\s\S]*?)\s*<\/script>/
   );
   let productLd;
   try {
@@ -369,16 +392,35 @@ productsData.products.forEach((product) => {
   } catch (e) {
     productLd = null;
   }
-  assert(!!(productLd && productLd.offers), `${product.id}: Product JSON-LD offers block parses`);
-  if (productLd && productLd.offers) {
+  if (isMultiVariant) {
     assert(
-      productLd.offers.availability === OG_TO_SCHEMA[expectedAvailability],
-      `${product.id}: JSON-LD availability agrees with product:availability`,
-      `${productLd.offers.availability} vs ${OG_TO_SCHEMA[expectedAvailability]}`
+      !!(productLd && productLd["@type"] === "ProductGroup" && Array.isArray(productLd.hasVariant)),
+      `${product.id}: ProductGroup JSON-LD hasVariant block parses`
     );
+    if (productLd && Array.isArray(productLd.hasVariant)) {
+      const avails = productLd.hasVariant.map((v) => v && v.offers && v.offers.availability);
+      const schemaMatchesOg =
+        expectedAvailability === "in stock"
+          ? avails.includes("https://schema.org/InStock")
+          : avails.every((a) => a === OG_TO_SCHEMA[expectedAvailability]);
+      assert(
+        schemaMatchesOg,
+        `${product.id}: JSON-LD variant availability agrees with product:availability`,
+        `${avails.join(", ")} vs ${OG_TO_SCHEMA[expectedAvailability]}`
+      );
+    }
+  } else {
+    assert(!!(productLd && productLd.offers), `${product.id}: Product JSON-LD offers block parses`);
+    if (productLd && productLd.offers) {
+      assert(
+        productLd.offers.availability === OG_TO_SCHEMA[expectedAvailability],
+        `${product.id}: JSON-LD availability agrees with product:availability`,
+        `${productLd.offers.availability} vs ${OG_TO_SCHEMA[expectedAvailability]}`
+      );
+    }
   }
 
-  /* 5. Exactly ONE schema.org Product entity, and it is the JSON-LD one.
+  /* 5. Exactly ONE schema.org Product or ProductGroup entity, and it is the JSON-LD one.
      Every PDP used to carry a second, thin Product in microdata alongside
      the complete JSON-LD block: name, image, description and a flat price,
      with no availability, url, brand or sku. Rich Results Test reported two
@@ -389,7 +431,7 @@ productsData.products.forEach((product) => {
      the site actually kept, so nothing stopped being checked. */
   assert(
     !/\bitemscope\b/.test(html) && !/\bitemprop=/.test(html),
-    `${product.id}: no schema.org microdata left to compete with the JSON-LD Product`
+    `${product.id}: no schema.org microdata left to compete with the JSON-LD ${expectedEntityType}`
   );
   {
     const ldBlocks = html.match(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/g) || [];
@@ -397,50 +439,103 @@ productsData.products.forEach((product) => {
     ldBlocks.forEach((b) => {
       try {
         const ld = JSON.parse(b.replace(/^<script[^>]*>/, "").replace(/<\/script>$/, ""));
-        if (ld && ld["@type"] === "Product") products.push(ld);
+        if (ld && (ld["@type"] === "Product" || ld["@type"] === "ProductGroup")) products.push(ld);
       } catch (e) {
         /* the "every JSON-LD block parses" assertion above owns this case */
       }
     });
     assert(
       products.length === 1,
-      `${product.id}: exactly one Product entity on the page (found ${products.length})`
+      `${product.id}: exactly one top-level Product/ProductGroup entity on the page (found ${products.length})`
     );
     const ld = products[0] || {};
-    assert(ld.name === product.name, `${product.id}: JSON-LD Product name matches`);
+    assert(
+      ld["@type"] === expectedEntityType,
+      `${product.id}: JSON-LD @type is ${expectedEntityType} (got ${ld["@type"]})`
+    );
+    assert(ld.name === product.name, `${product.id}: JSON-LD ${expectedEntityType} name matches`);
     assert(
       ld.description === (product.description || product.blurb || ""),
-      `${product.id}: JSON-LD Product description matches the visible blurb`
+      `${product.id}: JSON-LD ${expectedEntityType} description matches the visible blurb`
     );
     const ldImages = [].concat(ld.image || []);
     assert(
       ldImages.length > 0 && ldImages.every((u) => /^https:\/\//.test(u) && !/\.svg$/i.test(u)),
-      `${product.id}: JSON-LD Product image(s) are absolute and raster (${ldImages.length})`
+      `${product.id}: JSON-LD ${expectedEntityType} image(s) are absolute and raster (${ldImages.length})`
     );
-    const offers = ld.offers || {};
-    assert(
-      offers.priceCurrency === "USD",
-      `${product.id}: JSON-LD offer priceCurrency is USD (got ${offers.priceCurrency})`
-    );
-    /* The advertised floor: the cheapest buyable variant, which is what the
-       AggregateOffer's lowPrice must be for a multi-price product and what a
-       single Offer's price must be otherwise. This is the number the old
-       microdata got wrong on frankincense-salve. */
-    const ldLow =
-      offers["@type"] === "AggregateOffer" ? String(offers.lowPrice) : String(offers.price);
-    assert(
-      ldLow === expectedLowPrice,
-      `${product.id}: JSON-LD advertises the cheapest buyable variant (${expectedLowPrice}, got ${ldLow})`
-    );
-    assert(
-      typeof offers.availability === "string" &&
-        offers.availability.startsWith("https://schema.org/"),
-      `${product.id}: JSON-LD offer declares availability (${offers.availability})`
-    );
-    assert(
-      !!ld.url && !!ld.sku && !!ld.brand,
-      `${product.id}: JSON-LD Product has url, sku and brand`
-    );
+    if (isMultiVariant) {
+      assert(
+        ld.productGroupID === product.id,
+        `${product.id}: ProductGroup productGroupID matches product.id`
+      );
+      const varKind = String((product.variants && product.variants.name) || "").toLowerCase();
+      if (varKind === "size") {
+        assert(
+          Array.isArray(ld.variesBy) && ld.variesBy.includes("https://schema.org/size"),
+          `${product.id}: Size ProductGroup declares variesBy https://schema.org/size`
+        );
+      } else {
+        assert(
+          ld.variesBy === undefined,
+          `${product.id}: non-standard variant kind "${varKind}" omits unsupported variesBy`
+        );
+      }
+      const variants = Array.isArray(ld.hasVariant) ? ld.hasVariant : [];
+      assert(
+        variants.length === validVariantOptions.length,
+        `${product.id}: ProductGroup hasVariant count matches options (${variants.length} vs ${validVariantOptions.length})`
+      );
+      const buyablePrices = variants
+        .filter((v) => v && v.offers && v.offers.availability === "https://schema.org/InStock")
+        .map((v) => Number(v.offers.price));
+      const allPrices = variants
+        .filter((v) => v && v.offers && typeof v.offers.price === "string")
+        .map((v) => Number(v.offers.price));
+      const floorPool = buyablePrices.length > 0 ? buyablePrices : allPrices;
+      const ldLow = floorPool.length > 0 ? Math.min.apply(null, floorPool).toFixed(2) : "";
+      assert(
+        ldLow === expectedLowPrice,
+        `${product.id}: ProductGroup hasVariant advertises the cheapest buyable variant (${expectedLowPrice}, got ${ldLow})`
+      );
+      assert(
+        variants.every(
+          (v) =>
+            v &&
+            v["@type"] === "Product" &&
+            v.offers &&
+            v.offers["@type"] === "Offer" &&
+            v.offers.priceCurrency === "USD" &&
+            typeof v.offers.availability === "string" &&
+            v.offers.availability.startsWith("https://schema.org/") &&
+            typeof v.sku === "string" &&
+            v.sku.length <= 50 &&
+            typeof v.url === "string" &&
+            v.url.includes("?variant=")
+        ),
+        `${product.id}: every hasVariant entry is a valid Product with SKU, ?variant= URL, and priced USD Offer`
+      );
+      assert(!!ld.url && !!ld.brand, `${product.id}: JSON-LD ProductGroup has url and brand`);
+    } else {
+      const offers = ld.offers || {};
+      assert(
+        offers.priceCurrency === "USD",
+        `${product.id}: JSON-LD offer priceCurrency is USD (got ${offers.priceCurrency})`
+      );
+      const ldLow = String(offers.price);
+      assert(
+        ldLow === expectedLowPrice,
+        `${product.id}: JSON-LD advertises the cheapest buyable variant (${expectedLowPrice}, got ${ldLow})`
+      );
+      assert(
+        typeof offers.availability === "string" &&
+          offers.availability.startsWith("https://schema.org/"),
+        `${product.id}: JSON-LD offer declares availability (${offers.availability})`
+      );
+      assert(
+        !!ld.url && !!ld.sku && !!ld.brand,
+        `${product.id}: JSON-LD Product has url, sku and brand`
+      );
+    }
   }
   /* The visible headline price is still the pre-selected option (the first
      variant not sold out), which is what the radio group starts on. It just

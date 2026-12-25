@@ -31,6 +31,11 @@
   var getCartProductMap = utils.getProductMap;
   var escapeHtml = utils.escapeHtml;
   var escapeAttr = utils.escapeHtml;
+  var a11y =
+    root.YL_A11y ||
+    (typeof module !== "undefined" && module.exports && typeof require === "function"
+      ? require("./modules/a11y-focus-live.js")
+      : null);
 
   var STORAGE_KEY = "yl-cart-v1";
   var CHECKOUT_URL = "/api/checkout"; // Cloudflare Worker route (workers/checkout.js)
@@ -2432,32 +2437,23 @@
   }
 
   function isFocusable(el) {
-    if (!el) return false;
-    if (el.disabled) return false;
-    if (el.hidden) return false;
-    if (typeof el.getAttribute === "function" && el.getAttribute("aria-hidden") === "true") {
-      return false;
-    }
-    /* Anything display:none (the collapsed gift-card form, the hidden market
-       picker) has no layout boxes. Environments without layout -- unit tests,
-       jsdom -- don't implement getClientRects, so absence of the method is
-       treated as "visible" rather than "hidden". */
-    if (typeof el.getClientRects === "function" && el.getClientRects().length === 0) return false;
-    return true;
+    if (a11y && a11y.isFocusable) return a11y.isFocusable(el);
+    return !!(
+      el &&
+      !el.disabled &&
+      !el.hidden &&
+      (!el.getAttribute || el.getAttribute("aria-hidden") !== "true") &&
+      (!el.getClientRects || el.getClientRects().length > 0)
+    );
   }
 
-  /* Re-render replaces every node in the footer, which drops focus to
-     <body> -- a keyboard user toggling pick-up lost their place and a screen
-     reader went silent. Put focus back on the control that was just used. */
   function restoreFooterFocus(selector) {
     if (!footEl) return;
     focusQuietly(footEl.querySelector(selector));
   }
 
-  /* focus() without the browser scrolling the control to wherever it likes:
-     every caller is handing focus BACK to something the shopper was already
-     looking at, or to a control in the always-visible dock. */
   function focusQuietly(el) {
+    if (a11y && a11y.focusQuietly) return a11y.focusQuietly(el);
     if (!el || typeof el.focus !== "function") return false;
     try {
       el.focus({ preventScroll: true });
@@ -2559,19 +2555,32 @@
      re-measure whenever its box changes. */
   var DOCK_MAX_SHARE = 0.6;
   var dockObserver = null;
-  function watchDockHeight() {
-    if (dockObserver || !footEl || typeof ResizeObserver !== "function") return;
-    dockObserver = new ResizeObserver(function () {
-      syncDockHeight();
-    });
-    dockObserver.observe(footEl);
+  var observedDrawer = null;
+  var observedDock = null;
+  function watchDockHeight(dock) {
+    if (!drawer || typeof ResizeObserver !== "function") return;
+    if (!dockObserver) {
+      dockObserver = new ResizeObserver(function () {
+        syncDockHeight();
+      });
+    }
+    if (drawer !== observedDrawer) {
+      if (observedDrawer) dockObserver.unobserve(observedDrawer);
+      dockObserver.observe(drawer);
+      observedDrawer = drawer;
+    }
+    if (dock !== observedDock) {
+      if (observedDock) dockObserver.unobserve(observedDock);
+      if (dock) dockObserver.observe(dock);
+      observedDock = dock || null;
+    }
   }
 
   function syncDockHeight() {
-    watchDockHeight();
     if (!drawer || !footEl || !drawer.style) return;
     if (typeof drawer.style.setProperty !== "function") return;
     var dock = footEl.querySelector(".yl-cart-foot-dock");
+    watchDockHeight(dock);
     var h = dock && typeof dock.offsetHeight === "number" ? dock.offsetHeight : 0;
     if (h > 0) drawer.style.setProperty("--yl-cart-dock-h", h + "px");
     else drawer.style.removeProperty("--yl-cart-dock-h");
@@ -2932,19 +2941,9 @@
      must leave the field, its text and the caret where they were: the rest
      of a gift note went nowhere (live audit 2026-12-11). */
   function render() {
-    var el = typeof document !== "undefined" ? document.activeElement : null;
-    var typing =
-      el && el.id && footEl && footEl.contains(el) && /^(text|textarea|email)$/.test(el.type);
-    var value = typing && el.value;
-    var from = typing && el.selectionStart;
-    var to = typing && el.selectionEnd;
+    var cap = a11y && a11y.captureFocus && footEl ? a11y.captureFocus(footEl) : null;
     renderDrawer();
-    if (!typing) return;
-    var again = document.getElementById(el.id);
-    if (!again || again === el) return;
-    again.value = value;
-    focusQuietly(again);
-    if (from !== null && again.setSelectionRange) again.setSelectionRange(from, to);
+    if (cap && a11y.restoreFocus) a11y.restoreFocus(cap, { root: footEl });
   }
 
   function appliedGiftCardBannerHTML(card, opts) {

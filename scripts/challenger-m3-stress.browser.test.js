@@ -207,6 +207,11 @@ async function runAdversarialStressTests() {
       !html.includes("itemscope") && !html.includes("itemprop="),
       `products/${p.id}.html carries no microdata to compete with its JSON-LD Product`
     );
+    const isMultiVariant =
+      p.variants &&
+      Array.isArray(p.variants.options) &&
+      p.variants.options.filter((o) => o && o.label).length > 1;
+    const expectedType = isMultiVariant ? "ProductGroup" : "Product";
     const ldProducts = (
       html.match(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/g) || []
     )
@@ -217,32 +222,36 @@ async function runAdversarialStressTests() {
           return null;
         }
       })
-      .filter((ld) => ld && ld["@type"] === "Product");
+      .filter((ld) => ld && (ld["@type"] === "Product" || ld["@type"] === "ProductGroup"));
     assert(
-      ldProducts.length === 1,
-      `products/${p.id}.html has exactly one schema.org Product entity (found ${ldProducts.length})`
+      ldProducts.length === 1 && ldProducts[0]["@type"] === expectedType,
+      `products/${p.id}.html has exactly one schema.org ${expectedType} entity (found ${ldProducts.length})`
     );
     const ldProduct = ldProducts[0] || {};
     assert(
       ldProduct.name === p.name,
-      `products/${p.id}.html JSON-LD Product name matches the product name`
+      `products/${p.id}.html JSON-LD ${expectedType} name matches the product name`
     );
     assert(
       [].concat(ldProduct.image || []).length > 0,
-      `products/${p.id}.html JSON-LD Product declares at least one image`
+      `products/${p.id}.html JSON-LD ${expectedType} declares at least one image`
+    );
+    const ldOffersList = isMultiVariant
+      ? (Array.isArray(ldProduct.hasVariant) ? ldProduct.hasVariant : []).map((v) => v && v.offers)
+      : [ldProduct.offers];
+    assert(
+      ldOffersList.length > 0 && ldOffersList.every((o) => !!o && typeof o === "object"),
+      `products/${p.id}.html JSON-LD ${expectedType} declares priced Offer(s)`
     );
     assert(
-      !!ldProduct.offers && typeof ldProduct.offers === "object",
-      `products/${p.id}.html JSON-LD Product declares an Offer`
+      ldOffersList.every((o) => (o || {}).priceCurrency === "USD"),
+      `products/${p.id}.html JSON-LD Offer(s) priced in USD`
     );
     assert(
-      (ldProduct.offers || {}).priceCurrency === "USD",
-      `products/${p.id}.html JSON-LD Offer is priced in USD`
-    );
-    assert(
-      typeof (ldProduct.offers || {}).price === "string" ||
-        typeof (ldProduct.offers || {}).lowPrice === "string",
-      `products/${p.id}.html JSON-LD Offer carries a price`
+      ldOffersList.every(
+        (o) => typeof (o || {}).price === "string" || typeof (o || {}).lowPrice === "string"
+      ),
+      `products/${p.id}.html JSON-LD Offer(s) carry a price`
     );
     /* The visible headline price, which main.js rewrites on every variant
        change through this hook now that itemprop="price" is gone. Gift cards

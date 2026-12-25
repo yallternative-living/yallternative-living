@@ -524,8 +524,8 @@ async function run() {
           s.radios.find((r) => r.checked).value === open[0]
       );
       check(
-        '"Size & fit guide" sits with the size pills, a 44px target, pointing at a closed accordion',
-        s.linkText === "Size & fit guide" &&
+        '"Fit notes & sizing help" sits with the size pills, a 44px target, pointing at a closed accordion',
+        s.linkText === "Fit notes & sizing help" &&
           s.linkHeight >= 44 &&
           s.targetTag === "DETAILS" &&
           s.targetOpen === false,
@@ -538,12 +538,22 @@ async function run() {
         const target = document.querySelector(link.getAttribute("href"));
         const r = target.getBoundingClientRect();
         const header = document.querySelector(".site-header").getBoundingClientRect();
+        const help = target.querySelector(".pdp-fit-help");
+        const helpLinks = help
+          ? [...help.querySelectorAll("a")].map((a) => ({
+              href: a.getAttribute("href"),
+              text: a.textContent.trim(),
+              height: Math.round(a.getBoundingClientRect().height)
+            }))
+          : [];
         return {
           open: target.open,
           top: Math.round(r.top),
           headerBottom: Math.round(header.bottom),
           vh: window.innerHeight,
           focusOnSummary: document.activeElement === target.querySelector("summary"),
+          hasHelp: !!help,
+          helpLinks,
           text: target.textContent.replace(/\s+/g, " ").trim().slice(0, 40)
         };
       });
@@ -554,6 +564,20 @@ async function run() {
           opened.top < opened.vh - 44 &&
           opened.focusOnSummary,
         JSON.stringify(opened)
+      );
+      check(
+        "the expanded fit notes include pre-filled mailto, contact, and policy links with 44px targets",
+        opened.hasHelp &&
+          opened.helpLinks.some(
+            (l) =>
+              l.href &&
+              l.href.startsWith("mailto:hello@yallternativeliving.com?subject=") &&
+              l.href.includes("Tank%20Top") &&
+              l.height >= 44
+          ) &&
+          opened.helpLinks.some((l) => l.href === "../contact.html" && l.height >= 44) &&
+          opened.helpLinks.some((l) => l.href === "../policies.html" && l.height >= 44),
+        JSON.stringify(opened.helpLinks)
       );
       await page.browserContext().close();
 
