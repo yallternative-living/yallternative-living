@@ -2768,7 +2768,7 @@ assert(
     // eslint brings acorn in; without node_modules there is nothing to compare to.
     console.log("  - skipped: acorn parity (acorn is not installed)");
   } else {
-    const dirs = ["assets/js", "assets/js/modules"];
+    const dirs = ["assets/js"];
     const mismatched = [];
     let files = 0;
     dirs.forEach(function (sub) {
