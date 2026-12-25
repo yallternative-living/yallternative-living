@@ -240,6 +240,19 @@
     ];
   }
 
+  function deltaForLabel(optionsStr, label) {
+    if (!optionsStr || !label) return 0;
+    var parts = String(optionsStr).split("|");
+    for (var i = 0; i < parts.length; i++) {
+      var m = parts[i].match(/^(.*)\[([+-])([0-9.]+)\]$/);
+      if (m && m[1] === label) {
+        var val = parseFloat(m[3]) || 0;
+        return m[2] === "-" ? -val : val;
+      }
+    }
+    return 0;
+  }
+
   /**
    * Mounts or updates Stripe Express Checkout Element in deferred-intent payment
    * mode for a given surface ("cart" or "pdp").
@@ -587,18 +600,31 @@
       return Promise.resolve({ mounted: false });
     }
 
-    var unitPrice = parseFloat(
+    var basePrice = parseFloat(
       (buyBtn.dataset && buyBtn.dataset.itemPrice) ||
         (buyBtn.getAttribute && buyBtn.getAttribute("data-item-price")) ||
         "0"
     );
+    var optionsStr =
+      (buyBtn.dataset && buyBtn.dataset.itemCustom1Options) ||
+      (buyBtn.getAttribute && buyBtn.getAttribute("data-item-custom1-options")) ||
+      "";
+    var variantLabel =
+      item.variantLabel ||
+      (buyBtn.dataset && buyBtn.dataset.itemCustom1Value) ||
+      (buyBtn.getAttribute && buyBtn.getAttribute("data-item-custom1-value")) ||
+      "";
+    var delta = deltaForLabel(optionsStr, variantLabel);
+    var effectiveUnitPrice = Math.max(0, (isFinite(basePrice) ? basePrice : 0) + delta);
     var qty = Math.max(1, Number(item.qty) || 1);
-    var subtotalCents = Math.round((isFinite(unitPrice) ? unitPrice : 0) * 100) * qty;
+    var subtotalCents = Math.round(effectiveUnitPrice * 100) * qty;
     var isDigital =
       item.id === "yallternative-gift-card" || String(item.id).indexOf("workshop-") === 0;
     var thresholdCents = Math.round(Number(opts.freeShippingThresholdCents || 4000) || 0);
     var shippingCents =
-      !isDigital && !(thresholdCents > 0 && subtotalCents >= thresholdCents) ? 1000 : 0;
+      subtotalCents > 0 && !isDigital && !(thresholdCents > 0 && subtotalCents >= thresholdCents)
+        ? 1000
+        : 0;
     var amountCents = subtotalCents + shippingCents;
 
     return mount({
@@ -652,6 +678,7 @@
           "data-item-id",
           "data-item-price",
           "data-item-quantity",
+          "data-item-custom1-options",
           "data-item-custom1-value",
           "data-item-max-quantity",
           "disabled",
