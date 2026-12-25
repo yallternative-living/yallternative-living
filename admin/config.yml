@@ -164,7 +164,7 @@ collections:
     extension: json
     format: json
     create: true
-    delete: true
+    delete: false
     slug: "{{id}}"
     identifier_field: name
     thumbnail: image
@@ -187,6 +187,9 @@ collections:
         pattern: false
       - label: "Coming Soon"
         field: comingSoon
+        pattern: true
+      - label: "Drafts"
+        field: draft
         pattern: true
       - label: "Low Stock (1–5)"
         field: stock
@@ -251,6 +254,12 @@ collections:
         widget: string
         comment: "A product name counts as a health claim. Avoid words like heal, cure, relief, recovery, sleep, treat or repel, and any condition name. 'Comfort Salve' or 'Reset Soak' get the idea across without the legal risk."
         hint: "Shown on the card, the product page, the cart and search. Renaming keeps the product's web link safe, but remember to update Etsy, your jar/bottle label photos, and any FAQ or Journal mentions (Spanish text updates separately)."
+      - name: draft
+        label: "Save as draft"
+        widget: boolean
+        default: false
+        required: false
+        hint: "Turn this on to save an unfinished product or hide a retired item without publishing it to the live store, search, feeds, or sitemap. Turn it off when ready to go live."
       - name: category
         label: Category
         widget: relation

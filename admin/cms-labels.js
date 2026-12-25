@@ -1983,7 +1983,14 @@
   var cachedValidationContext = null;
   var validationContextPromise = null;
 
-  function buildValidationContextFromPayloads(productsJson, configJson, reviewsJson, offline) {
+  function buildValidationContextFromPayloads(
+    productsJson,
+    configJson,
+    reviewsJson,
+    offline,
+    extraPayloads
+  ) {
+    var extra = extraPayloads && typeof extraPayloads === "object" ? extraPayloads : {};
     var products = (productsJson && Array.isArray(productsJson.products) ? productsJson.products : []);
     var productsById = {};
     for (var i = 0; i < products.length; i++) {
@@ -2014,6 +2021,8 @@
     for (var v = 0; v < concerns.length; v++) {
       if (concerns[v] && concerns[v].id) concernsById[concerns[v].id] = concerns[v];
     }
+    var productOrder =
+      configJson && Array.isArray(configJson.productOrder) ? configJson.productOrder : [];
     var siteReviews =
       reviewsJson && Array.isArray(reviewsJson.reviews)
         ? reviewsJson.reviews
@@ -2026,6 +2035,21 @@
         reviewedProductIds[siteReviews[r].productId] = true;
       }
     }
+    var quizJson = extra.quizJson && typeof extra.quizJson === "object" ? extra.quizJson : null;
+    var journalRefsJson = extra.journalRefsJson;
+    var journalPosts =
+      journalRefsJson && Array.isArray(journalRefsJson.posts)
+        ? journalRefsJson.posts
+        : Array.isArray(journalRefsJson)
+          ? journalRefsJson
+          : [];
+    var socialFeedJson = extra.socialFeedJson;
+    var socialFeedPosts =
+      socialFeedJson && Array.isArray(socialFeedJson.posts)
+        ? socialFeedJson.posts
+        : Array.isArray(socialFeedJson)
+          ? socialFeedJson
+          : [];
     return {
       products: products,
       productsById: productsById,
@@ -2034,8 +2058,12 @@
       categoriesById: categoriesById,
       categoryIds: categoryIds,
       concernsById: concernsById,
+      productOrder: productOrder,
       siteReviews: siteReviews,
       reviewedProductIds: reviewedProductIds,
+      quiz: quizJson,
+      journalPosts: journalPosts,
+      socialFeedPosts: socialFeedPosts,
       etsyListingIds: null,
       liveDataUnavailable: Boolean(offline)
     };
@@ -2066,13 +2094,21 @@
     validationContextPromise = Promise.all([
       fetchJsonSafe("/assets/data/products.json"),
       fetchJsonSafe("/assets/data/catalog-config.json"),
-      fetchJsonSafe("/assets/data/site-reviews.json")
+      fetchJsonSafe("/assets/data/site-reviews.json"),
+      fetchJsonSafe("/assets/data/quiz.json"),
+      fetchJsonSafe("/assets/data/journal-refs.json"),
+      fetchJsonSafe("/assets/data/social-feed.json")
     ]).then(function (results) {
       cachedValidationContext = buildValidationContextFromPayloads(
         results[0],
         results[1],
         results[2],
-        anyFailed
+        anyFailed,
+        {
+          quizJson: results[3],
+          journalRefsJson: results[4],
+          socialFeedJson: results[5]
+        }
       );
       return cachedValidationContext;
     });
@@ -2796,6 +2832,11 @@
       toPlainValue: toPlainValue,
       resolvePreSaveTarget: resolvePreSaveTarget,
       buildValidationContextFromPayloads: buildValidationContextFromPayloads,
+      loadValidationContext: loadValidationContext,
+      resetValidationContextCache: function () {
+        cachedValidationContext = null;
+        validationContextPromise = null;
+      },
       renderValidationBanner: renderValidationBanner,
       normalizeLeadingZeroDecimals: normalizeLeadingZeroDecimals,
       normalizeDecimalsInValue: normalizeDecimalsInValue,

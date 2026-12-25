@@ -689,8 +689,33 @@ console.log(
     assert(entry.field.min < entry.field.max, `${fieldPath} min must be < max`);
   }
 
-  // Variant label & qualifyingVariant patterns
+  // products collection: delete: false, draft field, and Drafts view filter
   const productsCol = config.collections.find((c) => c.name === "products");
+  assert.strictEqual(
+    productsCol.delete,
+    false,
+    "products collection must set delete: false to prevent unguarded hard deletion"
+  );
+  const draftField = productsCol.fields.find((f) => f.name === "draft");
+  assert(draftField, "products collection must define an optional draft field");
+  assert.strictEqual(
+    draftField.label,
+    "Save as draft",
+    "products.draft label must be 'Save as draft'"
+  );
+  assert.strictEqual(draftField.widget, "boolean", "products.draft must be a boolean widget");
+  assert.strictEqual(draftField.default, false, "products.draft default must be false");
+  assert.strictEqual(
+    draftField.required,
+    false,
+    "products.draft must be optional (required: false)"
+  );
+  const draftsFilter = (productsCol.view_filters || []).find(
+    (vf) => vf.label === "Drafts" && vf.field === "draft" && vf.pattern === true
+  );
+  assert(draftsFilter, "products collection must define a Drafts view filter");
+
+  // Variant label & qualifyingVariant patterns
   const variantsObj = productsCol.fields.find((f) => f.name === "variants");
   const optionsList = variantsObj.fields.find((f) => f.name === "options");
   const labelField = optionsList.fields.find((f) => f.name === "label");
@@ -742,6 +767,308 @@ console.log(
   );
 }
 
-console.log("==================================================");
-console.log("Shared CMS Validation Rules: All tests passed.");
-console.log("==================================================");
+// ---------------------------------------------------------------------------
+// 5. Product draft inbound reference validation & fail-open loadValidationContext
+// ---------------------------------------------------------------------------
+console.log("--- 5. Testing product draft inbound reference checks & loadValidationContext ---");
+{
+  const draftContext = cmsLabels.buildValidationContextFromPayloads(
+    {
+      products: [
+        {
+          id: "sleep-salve",
+          name: "Hush Y'all Sleep Salve",
+          price: 20,
+          category: "salves",
+          pairsWith: ["shea-butter"]
+        },
+        {
+          id: "shea-butter",
+          name: "Lavender Shea Body Butter",
+          price: 18,
+          category: "body",
+          pairsWith: ["sleep-salve"]
+        },
+        {
+          id: "draft-other",
+          name: "Unpublished Draft Item",
+          draft: true,
+          price: 12,
+          category: "salves",
+          pairsWith: ["sleep-salve"]
+        },
+        {
+          id: "unlinked-salve",
+          name: "Unlinked Seasonal Salve",
+          price: 16,
+          category: "salves"
+        }
+      ]
+    },
+    {
+      productOrder: ["sleep-salve", "shea-butter"],
+      bundles: [
+        {
+          id: "night-ritual-set",
+          name: "Backwoods Burnout Recovery Kit",
+          productIds: ["sleep-salve", "shea-butter"],
+          price: 34,
+          discountPercent: 10
+        }
+      ],
+      categories: [
+        { id: "salves", label: "Salves" },
+        { id: "body", label: "Body" }
+      ],
+      concerns: []
+    },
+    {
+      reviews: [
+        {
+          id: "rev-1",
+          productId: "sleep-salve",
+          name: "Jamie L.",
+          rating: 5,
+          body: "Love this!"
+        }
+      ]
+    },
+    false,
+    {
+      quizJson: {
+        questions: [
+          {
+            id: "vibe",
+            title: "Choose Your Vibe",
+            options: [
+              {
+                value: "gothic-calm",
+                label: "Southern Gothic Calm",
+                recommendedProductIds: ["sleep-salve"]
+              }
+            ]
+          }
+        ]
+      },
+      journalRefsJson: {
+        posts: [
+          {
+            id: "magnesium-salve-benefits",
+            title: "Why Magnesium & Arnica Belong in Your Bedtime Routine",
+            featuredProductId: "sleep-salve"
+          }
+        ]
+      },
+      socialFeedJson: {
+        posts: [
+          {
+            id: "ugc-3",
+            productId: "sleep-salve",
+            productName: "Hush Y'all Sleep Salve"
+          }
+        ]
+      }
+    }
+  );
+
+  // 5a. Saving a referenced product with draft: true blocks with all 5 blocking error types + 2 warnings
+  const blockedRes = rules.validateEntry(
+    "products",
+    {
+      id: "sleep-salve",
+      name: "Hush Y'all Sleep Salve",
+      price: 20,
+      draft: true
+    },
+    draftContext
+  );
+  assert.strictEqual(blockedRes.valid, false, "Drafting a referenced product must be blocked");
+  const errorRuleIds = blockedRes.errors.map((e) => e.ruleId);
+  assert(
+    errorRuleIds.includes("product-draft-referenced-pairs-with"),
+    "Must block on pairsWith reference"
+  );
+  assert(
+    errorRuleIds.includes("product-draft-referenced-bundle"),
+    "Must block on bundle reference"
+  );
+  assert(errorRuleIds.includes("product-draft-referenced-quiz"), "Must block on quiz reference");
+  assert(
+    errorRuleIds.includes("product-draft-referenced-review"),
+    "Must block on site review reference"
+  );
+  assert(
+    errorRuleIds.includes("product-draft-referenced-journal"),
+    "Must block on journal featuredProductId reference"
+  );
+  // Draft sibling product referencing sleep-salve must NOT block
+  assert.strictEqual(
+    blockedRes.errors.filter((e) => e.ruleId === "product-draft-referenced-pairs-with").length,
+    1,
+    "Draft sibling products must not produce a pairsWith blocking error"
+  );
+  const warnRuleIds = blockedRes.warnings.map((w) => w.ruleId);
+  assert(
+    warnRuleIds.includes("product-draft-referenced-product-order"),
+    "Must emit non-blocking warning for productOrder"
+  );
+  assert(
+    warnRuleIds.includes("product-draft-referenced-social-feed"),
+    "Must emit non-blocking warning for social-feed.json"
+  );
+
+  // 5b. Unreferenced product saved as draft passes with zero errors and zero warnings
+  const cleanDraftRes = rules.validateEntry(
+    "products",
+    {
+      id: "unlinked-salve",
+      name: "Unlinked Seasonal Salve",
+      price: 16,
+      draft: true
+    },
+    draftContext
+  );
+  assert.strictEqual(cleanDraftRes.valid, true, "Drafting an unreferenced product must succeed");
+  assert.strictEqual(cleanDraftRes.errors.length, 0, "Unreferenced draft has zero errors");
+  assert.strictEqual(cleanDraftRes.warnings.length, 0, "Unreferenced draft has zero warnings");
+
+  // 5c. Non-draft save of a referenced product does not trigger draft reference errors
+  const liveRes = rules.validateEntry(
+    "products",
+    {
+      id: "sleep-salve",
+      name: "Hush Y'all Sleep Salve",
+      price: 20,
+      draft: false
+    },
+    draftContext
+  );
+  assert.strictEqual(
+    liveRes.valid,
+    true,
+    "Saving a referenced product with draft: false must pass"
+  );
+
+  // 5d. liveDataUnavailable fails open with non-blocking warnings
+  const offlineContext = Object.assign({}, draftContext, { liveDataUnavailable: true });
+  const offlineRes = rules.validateEntry(
+    "products",
+    {
+      id: "sleep-salve",
+      name: "Hush Y'all Sleep Salve",
+      price: 20,
+      draft: true
+    },
+    offlineContext
+  );
+  assert.strictEqual(
+    offlineRes.valid,
+    true,
+    "When liveDataUnavailable is true, drafting must fail open (non-blocking)"
+  );
+  assert(
+    offlineRes.warnings.some((w) => w.ruleId === "product-draft-live-data-unavailable"),
+    "Offline draft save must emit a non-blocking live-data-unavailable warning"
+  );
+
+  // 5e. handlePreSaveValidate throws and populates banner for referenced draft product
+  const banner = { hidden: true, textContent: "", firstChild: null, removeChild() {} };
+  let threw = false;
+  try {
+    cmsLabels.handlePreSaveValidate(
+      {
+        entry: {
+          collection: "products",
+          slug: "sleep-salve",
+          data: { id: "sleep-salve", name: "Hush Y'all Sleep Salve", price: 20, draft: true }
+        }
+      },
+      { context: draftContext, banner, hash: "#/collections/products/entries/sleep-salve" }
+    );
+  } catch (err) {
+    threw = true;
+    assert(
+      err.message.includes("Save blocked") && err.validationIssues.length === 5,
+      "handlePreSaveValidate must throw with all 5 blocking reference issues"
+    );
+  }
+  assert.strictEqual(threw, true, "handlePreSaveValidate must block saving a referenced draft");
+  assert.strictEqual(
+    banner.hidden,
+    false,
+    "Validation banner must be shown when draft save blocks"
+  );
+  assert(
+    banner.textContent.includes("Lavender Shea Body Butter") &&
+      banner.textContent.includes("Backwoods Burnout Recovery Kit") &&
+      banner.textContent.includes("Southern Gothic Calm") &&
+      banner.textContent.includes("Jamie L.") &&
+      banner.textContent.includes("Why Magnesium & Arnica Belong in Your Bedtime Routine"),
+    "Validation banner must list every referencing item in plain language"
+  );
+}
+
+// 5f. loadValidationContext fetches all 6 JSON endpoints and fails open on fetch error
+(async function testLoadValidationContext() {
+  const savedFetch = global.fetch;
+  try {
+    const requestedUrls = [];
+    cmsLabels.resetValidationContextCache();
+    global.fetch = async (url) => {
+      requestedUrls.push(url);
+      if (url.endsWith("products.json")) return { ok: true, json: async () => ({ products: [] }) };
+      if (url.endsWith("catalog-config.json"))
+        return { ok: true, json: async () => ({ productOrder: ["a"], bundles: [] }) };
+      if (url.endsWith("site-reviews.json"))
+        return { ok: true, json: async () => ({ reviews: [] }) };
+      if (url.endsWith("quiz.json")) return { ok: true, json: async () => ({ questions: [] }) };
+      if (url.endsWith("journal-refs.json"))
+        return {
+          ok: true,
+          json: async () => ({
+            posts: [{ id: "p1", title: "Post 1", featuredProductId: "a" }]
+          })
+        };
+      if (url.endsWith("social-feed.json"))
+        return { ok: true, json: async () => ({ posts: [{ id: "ugc-1", productId: "a" }] }) };
+      return { ok: false };
+    };
+    const ctx = await cmsLabels.loadValidationContext();
+    assert.strictEqual(ctx.liveDataUnavailable, false, "All 6 fetches succeeded -> online");
+    assert(requestedUrls.includes("/assets/data/quiz.json"), "Must fetch quiz.json");
+    assert(
+      requestedUrls.includes("/assets/data/journal-refs.json"),
+      "Must fetch journal-refs.json"
+    );
+    assert(requestedUrls.includes("/assets/data/social-feed.json"), "Must fetch social-feed.json");
+    assert.deepStrictEqual(ctx.productOrder, ["a"], "Must load productOrder from catalog-config");
+    assert.strictEqual(ctx.journalPosts.length, 1, "Must load journalPosts from journal-refs.json");
+    assert.strictEqual(
+      ctx.socialFeedPosts.length,
+      1,
+      "Must load socialFeedPosts from social-feed.json"
+    );
+
+    // Fail-open when a fetch fails
+    cmsLabels.resetValidationContextCache();
+    global.fetch = async () => {
+      throw new Error("network down");
+    };
+    const offlineCtx = await cmsLabels.loadValidationContext();
+    assert.strictEqual(
+      offlineCtx.liveDataUnavailable,
+      true,
+      "Failed fetches must set liveDataUnavailable: true"
+    );
+  } finally {
+    cmsLabels.resetValidationContextCache();
+    global.fetch = savedFetch;
+  }
+
+  console.log("==================================================");
+  console.log("Shared CMS Validation Rules: All tests passed.");
+  console.log("==================================================");
+})().catch((err) => {
+  console.error(err);
+  process.exit(1);
+});

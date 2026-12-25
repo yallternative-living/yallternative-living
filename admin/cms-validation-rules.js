@@ -1489,9 +1489,227 @@
   }
 
   /**
+   * Rule 12d: Inbound reference check when saving an existing product as a draft.
+   * Blocks drafting if active products (pairsWith), bundles, quiz options,
+   * customer reviews, or published journal posts still reference the product.
+   * Emits non-blocking warnings for catalog-config productOrder and social-feed posts.
+   * Fails open with a non-blocking warning when live reference data is unavailable.
+   */
+  function validateProductDraftReferences(product, context) {
+    var issues = [];
+    if (!product || typeof product !== "object" || product.draft !== true) return issues;
+    var id = typeof product.id === "string" ? product.id.trim() : "";
+    if (!id) return issues;
+
+    var ctx = context || {};
+    var productLabel = product.name || id;
+    var refSeverity = ctx.liveDataUnavailable ? "warning" : "error";
+
+    if (ctx.liveDataUnavailable) {
+      issues.push(
+        makeIssue(
+          "product-draft-live-data-unavailable",
+          "warning",
+          "Save as draft",
+          "draft",
+          "Live store reference data could not be loaded, so inbound links to '" +
+            productLabel +
+            "' could not be fully checked.",
+          "You can still save as draft, but double-check bundles, paired products, quiz answers, reviews, and journal posts so publishing stays green."
+        )
+      );
+    }
+
+    // 1. Other published products' pairsWith
+    var products = Array.isArray(ctx.products) ? ctx.products : [];
+    for (var p = 0; p < products.length; p++) {
+      var other = products[p];
+      if (!other || !other.id || other.id === id || other.draft === true) continue;
+      if (Array.isArray(other.pairsWith) && other.pairsWith.indexOf(id) !== -1) {
+        var otherLabel = other.name || other.id;
+        issues.push(
+          makeIssue(
+            "product-draft-referenced-pairs-with",
+            refSeverity,
+            "Save as draft",
+            "draft",
+            "Paired product '" +
+              otherLabel +
+              "' (" +
+              other.id +
+              ") still lists '" +
+              productLabel +
+              "' under Pairs well with.",
+            "Open '" +
+              otherLabel +
+              "' in Products, remove '" +
+              productLabel +
+              "' from Pairs well with, and save it before hiding this product."
+          )
+        );
+      }
+    }
+
+    // 2. catalog-config.json bundles
+    var bundles = Array.isArray(ctx.bundles) ? ctx.bundles : [];
+    for (var b = 0; b < bundles.length; b++) {
+      var bundle = bundles[b];
+      if (!bundle || !Array.isArray(bundle.productIds)) continue;
+      if (bundle.productIds.indexOf(id) !== -1) {
+        var bundleLabel = bundle.name || bundle.id || "Gift Bundle #" + (b + 1);
+        issues.push(
+          makeIssue(
+            "product-draft-referenced-bundle",
+            refSeverity,
+            "Save as draft",
+            "draft",
+            "Gift bundle '" +
+              bundleLabel +
+              "' still includes '" +
+              productLabel +
+              "'.",
+            "Open Shop & Catalog Settings -> Gift Bundles, remove '" +
+              productLabel +
+              "' from '" +
+              bundleLabel +
+              "', and save before hiding this product."
+          )
+        );
+      }
+    }
+
+    // 3. quiz.json options
+    var quiz = ctx.quiz && typeof ctx.quiz === "object" ? ctx.quiz : null;
+    var questions = quiz ? quiz.questions || quiz.steps || [] : [];
+    if (Array.isArray(questions)) {
+      for (var qIdx = 0; qIdx < questions.length; qIdx++) {
+        var q = questions[qIdx];
+        if (!q || !Array.isArray(q.options)) continue;
+        var qLabel = q.title || q.id || "Question #" + (qIdx + 1);
+        for (var oIdx = 0; oIdx < q.options.length; oIdx++) {
+          var opt = q.options[oIdx];
+          if (!opt || !Array.isArray(opt.recommendedProductIds)) continue;
+          if (opt.recommendedProductIds.indexOf(id) !== -1) {
+            var optLabel = opt.label || opt.value || "Option #" + (oIdx + 1);
+            issues.push(
+              makeIssue(
+                "product-draft-referenced-quiz",
+                refSeverity,
+                "Save as draft",
+                "draft",
+                "Quiz answer '" +
+                  optLabel +
+                  "' (" +
+                  qLabel +
+                  ") still recommends '" +
+                  productLabel +
+                  "'.",
+                "Open Apothecary Quiz, remove '" +
+                  productLabel +
+                  "' from answer '" +
+                  optLabel +
+                  "', and save before hiding this product."
+              )
+            );
+          }
+        }
+      }
+    }
+
+    // 4. site-reviews.json reviews
+    var reviews = Array.isArray(ctx.siteReviews) ? ctx.siteReviews : [];
+    for (var r = 0; r < reviews.length; r++) {
+      var rev = reviews[r];
+      if (!rev || rev.productId !== id) continue;
+      var reviewer = rev.name || rev.author || rev.id || "Customer review #" + (r + 1);
+      issues.push(
+        makeIssue(
+          "product-draft-referenced-review",
+          refSeverity,
+          "Save as draft",
+          "draft",
+          "Customer review by '" +
+            reviewer +
+            "' is still attached to '" +
+            productLabel +
+            "'.",
+          "Open Customer Reviews and remove or reassign the review by '" +
+            reviewer +
+            "' before hiding this product."
+        )
+      );
+    }
+
+    // 5. Published journal posts (featuredProductId)
+    var journalPosts = Array.isArray(ctx.journalPosts) ? ctx.journalPosts : [];
+    for (var j = 0; j < journalPosts.length; j++) {
+      var post = journalPosts[j];
+      if (!post || post.draft === true || post.featuredProductId !== id) continue;
+      var postLabel = post.title || post.id || "Journal post #" + (j + 1);
+      issues.push(
+        makeIssue(
+          "product-draft-referenced-journal",
+          refSeverity,
+          "Save as draft",
+          "draft",
+          "Journal post '" +
+            postLabel +
+            "' still features '" +
+            productLabel +
+            "'.",
+          "Open Apothecary Journal -> '" +
+            postLabel +
+            "' and clear or change its Featured product before hiding this product."
+        )
+      );
+    }
+
+    // 6. Non-blocking warning: catalog-config.json productOrder
+    if (Array.isArray(ctx.productOrder) && ctx.productOrder.indexOf(id) !== -1) {
+      issues.push(
+        makeIssue(
+          "product-draft-referenced-product-order",
+          "warning",
+          "Save as draft",
+          "draft",
+          "'" +
+            productLabel +
+            "' is still listed in Shop & Catalog Settings -> Product display order.",
+          "No action required to save — the build skips draft items automatically, or you can remove it from Product display order anytime."
+        )
+      );
+    }
+
+    // 7. Non-blocking warning: social-feed.json posts
+    var socialPosts = Array.isArray(ctx.socialFeedPosts) ? ctx.socialFeedPosts : [];
+    for (var s = 0; s < socialPosts.length; s++) {
+      var sp = socialPosts[s];
+      if (!sp || sp.productId !== id) continue;
+      var spLabel = sp.id || sp.productName || "Social post #" + (s + 1);
+      issues.push(
+        makeIssue(
+          "product-draft-referenced-social-feed",
+          "warning",
+          "Save as draft",
+          "draft",
+          "Social feed post '" +
+            spLabel +
+            "' still tags '" +
+            productLabel +
+            "'.",
+          "Optional: update or remove that post in Social Feed so shoppers aren't sent to a hidden product."
+        )
+      );
+    }
+
+    return issues;
+  }
+
+  /**
    * Validates a single product entry, including cross-checking any bundles that
    * include this product (so lowering a product's price below a bundle price is
-   * caught immediately at save time).
+   * caught immediately at save time) and checking inbound references when saving
+   * an existing product as a draft.
    */
   function validateProduct(product, context) {
     var ctx = context || {};
@@ -1500,10 +1718,11 @@
       .concat(validateProductVariants(product))
       .concat(validateProductSale(product))
       .concat(validateProductRating(product, ctx))
-      .concat(validatePairsWithProduct(product, ctx));
+      .concat(validatePairsWithProduct(product, ctx))
+      .concat(validateProductDraftReferences(product, ctx));
 
-    // Check bundles containing this product with its updated price
-    if (product && product.id && Array.isArray(ctx.bundles) && ctx.productsById) {
+    // Check bundles containing this product with its updated price (only when live)
+    if (product && product.draft !== true && product.id && Array.isArray(ctx.bundles) && ctx.productsById) {
       var updatedMap = Object.assign({}, ctx.productsById);
       updatedMap[product.id] = product;
       var affectedBundles = ctx.bundles.filter(function (b) {
@@ -1620,6 +1839,7 @@
     validateBundles: validateBundles,
     validateJournalPost: validateJournalPost,
     validateQuizReferences: validateQuizReferences,
+    validateProductDraftReferences: validateProductDraftReferences,
     validateProduct: validateProduct,
     validateStoreConfig: validateStoreConfig,
     validateContent: validateContent,

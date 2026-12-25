@@ -4386,6 +4386,153 @@ try {
   fail("Structured data QA check failed", e.message);
 }
 
+/* ---------- Draft products & stale product page pruning ----------
+   Products saved with draft: true must stay private: excluded from
+   assets/data/products.json, assets/js/products-data.js, products/<id>.html,
+   products/<id>.md, sitemap.xml, feed.xml, merchant-feed.xml, search-data.js,
+   and llms.txt. Stale product pages for drafted or removed products must be
+   pruned on build. */
+section("Draft products exclusion & stale product page pruning");
+(function checkDraftProducts() {
+  var productsDataDir = path.join(ROOT, "assets/data/products");
+  var allProductIds = fs.existsSync(productsDataDir)
+    ? fs
+        .readdirSync(productsDataDir)
+        .filter(function (f) {
+          return /\.json$/.test(f);
+        })
+        .map(function (f) {
+          return f.replace(/\.json$/, "");
+        })
+        .sort()
+    : [];
+
+  if (!allProductIds.length) {
+    fail("draft product check has no subject", "assets/data/products/ holds no product JSON files");
+    return;
+  }
+
+  var publishedProductIds = [];
+  var draftProductIds = [];
+  allProductIds.forEach(function (id) {
+    try {
+      var parsed = JSON.parse(fs.readFileSync(path.join(productsDataDir, id + ".json"), "utf8"));
+      if (parsed && parsed.draft === true) {
+        draftProductIds.push(id);
+      } else {
+        publishedProductIds.push(id);
+      }
+    } catch (e) {
+      publishedProductIds.push(id);
+    }
+  });
+
+  var publishedSet = new Set(publishedProductIds);
+  var compiledIds = PRODUCTS.map(function (p) {
+    return p.id;
+  });
+  var draftLeakedInProductsJson = compiledIds.filter(function (id) {
+    return !publishedSet.has(id);
+  });
+  if (draftLeakedInProductsJson.length === 0 && compiledIds.length === publishedProductIds.length) {
+    ok(
+      "assets/data/products.json matches the " +
+        publishedProductIds.length +
+        " published product file(s) with no drafts"
+    );
+  } else {
+    fail(
+      "assets/data/products.json product list disagrees with published product files",
+      "compiled=" +
+        compiledIds.length +
+        ", published=" +
+        publishedProductIds.length +
+        (draftLeakedInProductsJson.length
+          ? ", unexpected=" + draftLeakedInProductsJson.join(", ")
+          : "")
+    );
+  }
+
+  var productsDir = path.join(ROOT, "products");
+  var productPageFiles = fs.existsSync(productsDir)
+    ? fs.readdirSync(productsDir).filter(function (f) {
+        return /\.(html|md)$/.test(f);
+      })
+    : [];
+  var staleProductPages = productPageFiles.filter(function (f) {
+    var baseId = f.replace(/\.(html|md)$/, "");
+    return !publishedSet.has(baseId);
+  });
+  if (staleProductPages.length === 0) {
+    ok("products/ holds no stale .html or .md page without a published product behind it");
+  } else {
+    fail(
+      "stale product page(s) in products/ not backed by a published product",
+      staleProductPages.join(", ") + " -- re-run npm run build-data"
+    );
+  }
+
+  if (draftProductIds.length) {
+    var feedXml = fs.existsSync(path.join(ROOT, "feed.xml"))
+      ? fs.readFileSync(path.join(ROOT, "feed.xml"), "utf8")
+      : "";
+    var merchantFeedXml = fs.existsSync(path.join(ROOT, "merchant-feed.xml"))
+      ? fs.readFileSync(path.join(ROOT, "merchant-feed.xml"), "utf8")
+      : "";
+    var sitemapXml = fs.existsSync(path.join(ROOT, "sitemap.xml"))
+      ? fs.readFileSync(path.join(ROOT, "sitemap.xml"), "utf8")
+      : "";
+    var llmsTxt = fs.existsSync(path.join(ROOT, "llms.txt"))
+      ? fs.readFileSync(path.join(ROOT, "llms.txt"), "utf8")
+      : "";
+    var searchDataJs = fs.existsSync(path.join(ROOT, "assets/js/search-data.js"))
+      ? fs.readFileSync(path.join(ROOT, "assets/js/search-data.js"), "utf8")
+      : "";
+    var productsDataJs = fs.existsSync(path.join(ROOT, "assets/js/products-data.js"))
+      ? fs.readFileSync(path.join(ROOT, "assets/js/products-data.js"), "utf8")
+      : "";
+
+    draftProductIds.forEach(function (id) {
+      var htmlRel = "products/" + id + ".html";
+      var mdRel = "products/" + id + ".md";
+      var url = "https://yallternativeliving.com/" + htmlRel;
+      if (fs.existsSync(path.join(ROOT, htmlRel))) {
+        fail(id + ": draft product must not emit " + htmlRel, "draft === true must stay private");
+      } else {
+        ok(id + ": draft product has no public " + htmlRel);
+      }
+      if (fs.existsSync(path.join(ROOT, mdRel))) {
+        fail(id + ": draft product must not emit " + mdRel, "draft === true must stay private");
+      } else {
+        ok(id + ": draft product has no public " + mdRel);
+      }
+      if (sitemapXml.indexOf(url) !== -1) {
+        fail(id + ": draft product must not appear in sitemap.xml", url);
+      } else {
+        ok(id + ": draft product excluded from sitemap.xml");
+      }
+      if (feedXml.indexOf(url) !== -1 || merchantFeedXml.indexOf(url) !== -1) {
+        fail(id + ": draft product must not appear in feed.xml or merchant-feed.xml", url);
+      } else {
+        ok(id + ": draft product excluded from feed.xml and merchant-feed.xml");
+      }
+      if (llmsTxt.indexOf(url) !== -1) {
+        fail(id + ": draft product must not appear in llms.txt", url);
+      } else {
+        ok(id + ": draft product excluded from llms.txt");
+      }
+      if (
+        searchDataJs.indexOf('"' + id + '"') !== -1 ||
+        productsDataJs.indexOf('"' + id + '"') !== -1
+      ) {
+        fail(id + ": draft product must not appear in search-data.js or products-data.js", id);
+      } else {
+        ok(id + ": draft product excluded from search-data.js and products-data.js");
+      }
+    });
+  }
+})();
+
 /* ---------- Journal post pages: journal/<slug>.html ----------
    A post used to exist only as journal.html#post-<slug>, one URL for a crawler
    however many posts were written. build-site-data.js now writes one static
