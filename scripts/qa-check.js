@@ -874,7 +874,10 @@ var PAIRS = [
   ["ink", "whiskey", 4.5, "badge/button text on whiskey fill (e.g. cart badge)"],
   ["paper-dim", "ink", 4.5, "muted body text on primary background"],
   ["paper-dim", "ink-2", 4.5, "muted body text on card background"],
-  ["paper-dim", "footer-bg", 4.5, "muted footer text on footer background"]
+  ["paper-dim", "footer-bg", 4.5, "muted footer text on footer background"],
+  ["control-border", "ink", 3.0, "interactive control border on primary background"],
+  ["control-border", "ink-2", 3.0, "interactive control border on card background"],
+  ["control-border", "ink-3", 3.0, "interactive control border on raised control surface"]
 ];
 
 [
