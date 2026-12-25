@@ -32,8 +32,8 @@
  * WHY IT LOADS THE CATALOGUE ITSELF
  * Originally `state/site-data.js`'s `loadProductIndex` dropped bundle
  * `productIds` and product `variants` (it now retains both). This module
- * still keeps its own fetch-and-cache helper to build `{ byId, byName }` with
- * pre-filtered option labels.
+ * still loads `products.json` via `loadSiteJson` to build `{ byId, byName }`
+ * with pre-filtered option labels.
  */
 
 import { TICKET_NAME_PREFIX } from "../state/tickets.js";
@@ -43,8 +43,7 @@ import { CANONICAL_ORDERS_EMAIL, emailLink, emailP, renderEmailShell } from "./e
 import { giftNoteLink, giftNotesOf } from "./gift-note.js";
 import { STRIPE_API_BASE, STRIPE_API_VERSION } from "./stripe.js";
 import { claimDaily, getJobState, nyClock, setJobState } from "../state/job-state.js";
-import { loadSiteSettings } from "../state/site-data.js";
-import { fetchSiteFile } from "../state/site-fetch.js";
+import { loadSiteJson, loadSiteSettings } from "../state/site-data.js";
 
 /** `site.automations.orderDigestHour` when the CMS field is empty. */
 export const DEFAULT_DIGEST_HOUR = 7;
@@ -69,24 +68,6 @@ const BOX_LINE_RE = /^Build-Your-Own Box \(\d+ items?\)$/;
 const NON_PHYSICAL_CATEGORIES = new Set(["gift-cards"]);
 
 /* ------------------------------------------------------------- catalogue */
-
-async function fetchSiteJson(env, ctx, pathname) {
-  const origin = (env && env.SITE_ORIGIN) || "https://yallternativeliving.com";
-  const url = `${origin}${pathname}`;
-  const cache = typeof caches !== "undefined" ? caches.default : null;
-  const cacheKey = typeof Request === "function" ? new Request(url) : url;
-  let res = cache ? await cache.match(cacheKey) : null;
-  if (!res) {
-    res = await fetchSiteFile(url);
-    if (res && res.ok && ctx && cache) {
-      const toCache = new Response(res.clone().body, res);
-      toCache.headers.set("Cache-Control", "max-age=300");
-      ctx.waitUntil(cache.put(cacheKey, toCache));
-    }
-  }
-  if (!res || !res.ok) return null;
-  return res.json();
-}
 
 /** Line names and metadata carry display names, so lookups are case-loose. */
 function nameKey(value) {
@@ -124,7 +105,7 @@ export async function loadOrderCatalog(env, ctx) {
   const catalog = { byId: new Map(), byName: new Map() };
   let raw = null;
   try {
-    raw = await fetchSiteJson(env, ctx, "/assets/data/products.json");
+    raw = await loadSiteJson(env, ctx, "/assets/data/products.json");
   } catch (err) {
     console.warn("order-digest: products.json is unreachable:", err && err.message);
     return catalog;

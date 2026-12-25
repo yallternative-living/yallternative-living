@@ -20,64 +20,29 @@
  */
 
 import { easternToday, ticketEntriesOf } from "./tickets.js";
-import { fetchSiteFile } from "./site-fetch.js";
+import { fetchCachedSiteResponse, responseServedAt } from "./site-fetch.js";
 
 /** Used when content.json is unreachable or has no value. Matches cart.js. */
 export const DEFAULT_POINTS_PER_DOLLAR = 1;
 
-async function loadSiteJson(env, ctx, pathname) {
+export async function loadSiteJson(env, ctx, pathname) {
   const origin = (env && env.SITE_ORIGIN) || "https://yallternativeliving.com";
-  const url = `${origin}${pathname}`;
-  const cache = typeof caches !== "undefined" ? caches.default : null;
-  const cacheKey = typeof Request === "function" ? new Request(url) : url;
-  let res = cache ? await cache.match(cacheKey) : null;
-  if (!res) {
-    res = await fetchSiteFile(url);
-    if (res && res.ok && ctx && cache) {
-      const toCache = new Response(res.clone().body, res);
-      toCache.headers.set("Cache-Control", "max-age=300");
-      ctx.waitUntil(cache.put(cacheKey, toCache));
-    }
-  }
+  const res = await fetchCachedSiteResponse(`${origin}${pathname}`, ctx);
   if (!res || !res.ok) return null;
   return res.json();
 }
 
 /**
- * When the site served this copy, in the site's own clock -- Netlify's Date
- * header survives the edge cache, so a cache hit still reports the ORIGIN
- * fetch. The inventory ledger refuses a reseed from a catalogue older than
- * the last owner correction (workers/state/inventory.js syncInventory), and
- * that refusal only works if every caller reports the catalogue's real age:
- * stamping "now" on a 300-second-old cached copy is how a sale got erased
- * once already (red team, 2026-09-09) and how this module's readers could
- * have erased one again (red team, 2026-09-10). Falls back to `now` when
- * there is no usable header, which keeps the guard strictly forward-moving.
+ * loadSiteJson, plus when the site served the copy (see responseServedAt in
+ * site-fetch.js). Falls back to `Date.now()` when there is no usable Date
+ * header, which keeps the inventory reseed guard strictly forward-moving.
  */
-function servedAt(res, now = Date.now()) {
-  const header =
-    res && res.headers && typeof res.headers.get === "function" ? res.headers.get("date") : null;
-  const served = Date.parse(header || "");
-  return Number.isFinite(served) ? served : now;
-}
-
-/** loadSiteJson, plus when the site served the copy (see servedAt). */
 async function loadSiteJsonWithAge(env, ctx, pathname) {
   const origin = (env && env.SITE_ORIGIN) || "https://yallternativeliving.com";
-  const url = `${origin}${pathname}`;
-  const cache = typeof caches !== "undefined" ? caches.default : null;
-  const cacheKey = typeof Request === "function" ? new Request(url) : url;
-  let res = cache ? await cache.match(cacheKey) : null;
-  if (!res) {
-    res = await fetchSiteFile(url);
-    if (res && res.ok && ctx && cache) {
-      const toCache = new Response(res.clone().body, res);
-      toCache.headers.set("Cache-Control", "max-age=300");
-      ctx.waitUntil(cache.put(cacheKey, toCache));
-    }
-  }
+  const res = await fetchCachedSiteResponse(`${origin}${pathname}`, ctx);
   if (!res || !res.ok) return { data: null, fetchedAt: null };
-  return { data: await res.json(), fetchedAt: servedAt(res) };
+  const served = responseServedAt(res);
+  return { data: await res.json(), fetchedAt: served !== null ? served : Date.now() };
 }
 
 /**
@@ -86,8 +51,9 @@ async function loadSiteJsonWithAge(env, ctx, pathname) {
  * bought; it just has no usage guide of its own.
  *
  * The Map carries a non-enumerable `fetchedAt` -- when the site served this
- * catalogue (see servedAt) -- for callers that seed the inventory ledger from
- * it. Non-enumerable so nothing that iterates or serialises the index sees it.
+ * catalogue (see responseServedAt in site-fetch.js) -- for callers that seed
+ * the inventory ledger from it. Non-enumerable so nothing that iterates or
+ * serialises the index sees it.
  *
  * @returns {Promise<Map<string, object>>} empty when the catalogue is unreachable
  */
