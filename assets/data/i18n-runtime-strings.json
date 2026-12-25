@@ -2741,39 +2741,30 @@
     },
     {
       "key": "status.needBoth",
-      "text": "Enter the receipt code from your confirmation email and the email you ordered with.",
+      "text": "Enter the 8-character order number or receipt code from your confirmation email and the email you ordered with.",
       "source": "assets/js/main.js",
       "verify": [
-        "Enter the receipt code from your confirmation email and the email you ordered with."
+        "Enter the 8-character order number or receipt code from your confirmation email and the email you ordered with."
       ],
-      "note": "consolidated order lookup"
+      "note": "consolidated order lookup + short order numbers"
     },
     {
       "key": "status.needRef",
-      "text": "Enter the receipt code from your confirmation page or receipt email.",
+      "text": "Enter your 8-character order number (like #A1B2C3D4) or full receipt code from your confirmation email.",
       "source": "assets/js/main.js",
       "verify": [
-        "Enter the receipt code from your confirmation page or receipt email."
+        "Enter your 8-character order number (like #A1B2C3D4) or full receipt code from your confirmation email."
       ],
-      "note": "consolidated order lookup"
-    },
-    {
-      "key": "status.shortRef",
-      "text": "That's the short order number from your email. Use the link in your order email, paste your full receipt code, or request all your orders by email above.",
-      "source": "assets/js/main.js",
-      "verify": [
-        "That's the short order number from your email."
-      ],
-      "note": "consolidated order lookup"
+      "note": "consolidated order lookup + short order numbers"
     },
     {
       "key": "status.badRef",
-      "text": "That doesn't look like a receipt code. Paste the full code from your confirmation page or receipt email, or use email lookup above.",
+      "text": "That doesn't look like an order number or receipt code. Enter the 8-character #XXXXXXXX order number or full code from your confirmation page or email.",
       "source": "assets/js/main.js",
       "verify": [
-        "That doesn't look like a receipt code."
+        "That doesn't look like an order number or receipt code."
       ],
-      "note": "consolidated order lookup"
+      "note": "consolidated order lookup + short order numbers"
     },
     {
       "key": "status.needEmail",
@@ -2822,13 +2813,14 @@
     },
     {
       "key": "status.refHelp",
-      "text": "Double-check the receipt code from your confirmation page or receipt email — the button in your order email fills it in for you. The email address has to be the one typed at checkout — a different address, even your own, comes back as not found.",
+      "text": "Use either the 8-character order number (like #A1B2C3D4) from your confirmation email or the full receipt code from your confirmation page (if you just checked out moments ago, try the full receipt code). The email address has to be the one typed at checkout — a different address, even your own, comes back as not found.",
       "source": "assets/js/main.js",
       "verify": [
-        "Double-check the receipt code from your confirmation page or receipt email",
+        "Use either the 8-character order number",
+        "full receipt code from your confirmation page",
         "comes back as not found."
       ],
-      "note": "consolidated order lookup"
+      "note": "consolidated order lookup + short order numbers"
     },
     {
       "key": "status.stuckSend",
