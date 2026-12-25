@@ -6911,6 +6911,12 @@ function buildSiteData() {
   }
 
   const FOOTER_BLOCK = '<footer class="site-footer">\n' + FOOTER_INNER + "\n</footer>";
+  /* welcome.html is the post-signup confirmation page, so omit the redundant
+     #footerSignup newsletter card while keeping the rest of the shared footer
+     in sync with assets/data/footer.html. */
+  const FOOTER_SIGNUP_RE =
+    /\n\s*<!-- NEWSLETTER SIGNUP[\s\S]*?<div class="footer-signup[^"]*" id="footerSignup">[\s\S]*?<\/form>\s*<\/div>\s*\n+/;
+  const FOOTER_BLOCK_NO_SIGNUP = FOOTER_BLOCK.replace(FOOTER_SIGNUP_RE, "\n\n");
   const FOOTER_RE = /<footer class="site-footer">[\s\S]*?<\/footer>/;
 
   [
@@ -7007,8 +7013,9 @@ function buildSiteData() {
     // Dynamic Schema.org sameAs injection (see injectSameAs).
     html = injectSameAs(html, getActiveSocialUrls(CONTENT.site && CONTENT.site.social));
 
+    const pageFooter = page === "welcome.html" ? FOOTER_BLOCK_NO_SIGNUP : FOOTER_BLOCK;
     const updated = html.replace(FOOTER_RE, function () {
-      return FOOTER_BLOCK;
+      return pageFooter;
     });
     if (updated !== html) writeFile(page, updated);
   });

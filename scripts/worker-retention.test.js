@@ -23,6 +23,7 @@
 const path = require("path");
 const fs = require("fs");
 const nodeCrypto = require("crypto");
+const vm = require("vm");
 const { DatabaseSync } = require("node:sqlite");
 const { makeD1, makeNamespace } = require("./lib/d1-emulator.js");
 
@@ -2615,7 +2616,7 @@ function testConfig() {
    12. The front-end this Worker answers
    ========================================================================== */
 
-function testFrontEnd() {
+async function testFrontEnd() {
   console.log("\n12. thank-you.js, thank-you.html and welcome.html");
   const thankYouJs = fs.readFileSync(path.join(ROOT, "assets", "js", "thank-you.js"), "utf8");
 
@@ -2669,6 +2670,20 @@ function testFrontEnd() {
     welcomeHtml.includes('id="welcomeCodeForm"'),
     "and carries the email form for the fallback path"
   );
+  assert(
+    !welcomeHtml.includes('id="footerSignup"') && !welcomeHtml.includes("footer-signup-form"),
+    "welcome.html omits #footerSignup so confirmed subscribers are not pitched the 10% signup again"
+  );
+  assert(
+    /<a\s+class="btn btn-primary"\s+id="welcomeShopCta"\s+href="shop\.html">Start Shopping<\/a>/.test(
+      welcomeHtml
+    ),
+    "welcome.html gives Start Shopping id=welcomeShopCta and keeps .btn-primary as the no-JS default"
+  );
+  assert(
+    /<a\s+class="btn btn-ghost"\s+href="index\.html">Back To Home<\/a>/.test(welcomeHtml),
+    "welcome.html styles Back To Home as .btn-ghost"
+  );
 
   const welcomeJs = fs.readFileSync(path.join(ROOT, "assets", "js", "welcome.js"), "utf8");
   assert(welcomeJs.includes("/api/welcome-code"), "welcome.js asks the Worker for a code");
@@ -2683,6 +2698,230 @@ function testFrontEnd() {
   assert(
     welcomeJs.includes("configured === false"),
     "which is reached only when the route reports itself unconfigured"
+  );
+
+  // Runtime DOM + localization checks for welcome.js (CTA toggling & Spanish copy)
+  const esLocale = JSON.parse(
+    fs.readFileSync(path.join(ROOT, "assets", "data", "locales", "es.json"), "utf8")
+  ).phrases;
+
+  function makeClassList(initial) {
+    const set = new Set(initial || []);
+    return {
+      add: (c) => set.add(c),
+      remove: (c) => set.delete(c),
+      contains: (c) => set.has(c),
+      toggle: (c, force) => {
+        if (force === undefined) {
+          if (set.has(c)) {
+            set.delete(c);
+            return false;
+          }
+          set.add(c);
+          return true;
+        }
+        if (force) set.add(c);
+        else set.delete(c);
+        return Boolean(force);
+      }
+    };
+  }
+
+  function makeEl(id, opts = {}) {
+    const listeners = {};
+    const attrs = {};
+    return {
+      id: id || "",
+      hidden: Boolean(opts.hidden),
+      style: { display: opts.display || "" },
+      textContent: opts.textContent || "",
+      value: opts.value || "",
+      disabled: false,
+      classList: makeClassList(opts.classes),
+      setAttribute: (k, v) => {
+        attrs[k] = String(v);
+      },
+      getAttribute: (k) => (Object.prototype.hasOwnProperty.call(attrs, k) ? attrs[k] : null),
+      removeAttribute: (k) => {
+        delete attrs[k];
+      },
+      focus: () => {},
+      addEventListener: (type, fn) => {
+        (listeners[type] = listeners[type] || []).push(fn);
+      },
+      dispatch: (type, ev) => {
+        (listeners[type] || []).forEach((fn) => fn(ev || { preventDefault: () => {} }));
+      },
+      querySelector: opts.querySelector || (() => null)
+    };
+  }
+
+  function runWelcomeSandbox({ fetchImpl, search = "", ylContent = {}, withSpanish = false }) {
+    const submitBtn = makeEl("", { textContent: "Email my code", classes: ["btn", "btn-primary"] });
+    const elements = {
+      welcomeCodeCard: makeEl("welcomeCodeCard", { hidden: true }),
+      welcomeCode: makeEl("welcomeCode"),
+      welcomeNoCode: makeEl("welcomeNoCode", { hidden: true }),
+      welcomeCodeForm: makeEl("welcomeCodeForm", {
+        hidden: true,
+        display: "none",
+        querySelector: (sel) => (sel === 'button[type="submit"]' ? submitBtn : null)
+      }),
+      welcomeCodeStatus: makeEl("welcomeCodeStatus", { hidden: true }),
+      welcomeLede: makeEl("welcomeLede", {
+        textContent: "Here's 10% off your first order, as promised."
+      }),
+      welcomeShopCta: makeEl("welcomeShopCta", { classes: ["btn", "btn-primary"] }),
+      welcome_email: makeEl("welcome_email"),
+      welcomeCodeCopyBtn: makeEl("welcomeCodeCopyBtn", { textContent: "Copy Code" }),
+      welcomeCodeCopyStatus: makeEl("welcomeCodeCopyStatus")
+    };
+    const docListeners = {};
+    const doc = {
+      getElementById: (id) => elements[id] || null,
+      addEventListener: (type, fn) => {
+        (docListeners[type] = docListeners[type] || []).push(fn);
+      },
+      dispatch: (type) => {
+        (docListeners[type] || []).forEach((fn) => fn({ type }));
+      }
+    };
+    const translateEs = (key, vars) => {
+      let s = esLocale[key];
+      if (!s) return key;
+      if (vars) {
+        Object.keys(vars).forEach((k) => {
+          s = s.replace(new RegExp(`\\{${k}\\}`, "g"), String(vars[k]));
+        });
+      }
+      return s;
+    };
+    const win = {
+      location: { search, pathname: "/welcome.html", hash: "" },
+      history: { replaceState: () => {} },
+      YL_CONTENT: ylContent,
+      YL_T: withSpanish ? translateEs : undefined
+    };
+    const ctx = {
+      window: win,
+      document: doc,
+      fetch: fetchImpl,
+      URLSearchParams,
+      navigator: { clipboard: { writeText: () => Promise.resolve() } },
+      sessionStorage: { setItem: () => {} },
+      setTimeout: () => 0
+    };
+    vm.runInNewContext(welcomeJs, ctx, { filename: "welcome.js" });
+    return { elements, submitBtn, doc, win, translateEs };
+  }
+
+  // 1) No email param -> form visible, Start Shopping steps down to .btn-outline
+  const formRun = runWelcomeSandbox({
+    fetchImpl: () =>
+      Promise.resolve({
+        ok: true,
+        status: 200,
+        json: () => Promise.resolve({ emailed: true })
+      })
+  });
+  eq(
+    formRun.elements.welcomeCodeForm.hidden,
+    false,
+    "welcome.js shows the form when no email param"
+  );
+  assert(
+    formRun.elements.welcomeShopCta.classList.contains("btn-outline") &&
+      !formRun.elements.welcomeShopCta.classList.contains("btn-primary"),
+    "Start Shopping switches to .btn-outline while #welcomeCodeForm is visible"
+  );
+
+  // 2) Switching to Spanish re-renders the visible lede and translates validation + emailed states
+  formRun.win.YL_T = formRun.translateEs;
+  formRun.doc.dispatch("yl-language-changed");
+  eq(
+    formRun.elements.welcomeLede.textContent,
+    esLocale["welcome.codeGoesToInbox"],
+    "yl-language-changed re-renders the welcome lede in Spanish"
+  );
+
+  formRun.elements.welcome_email.value = "not-an-email";
+  formRun.elements.welcomeCodeForm.dispatch("submit");
+  eq(
+    formRun.elements.welcomeCodeStatus.textContent,
+    esLocale["welcome.badEmail"],
+    "invalid email validation uses the Spanish locale string"
+  );
+  eq(
+    formRun.elements.welcomeCodeStatus.getAttribute("role"),
+    "alert",
+    "validation error announces with role=alert"
+  );
+
+  formRun.elements.welcome_email.value = "reader@example.com";
+  formRun.elements.welcomeCodeForm.dispatch("submit");
+  eq(
+    formRun.submitBtn.textContent,
+    esLocale["welcome.gettingIt"],
+    "submit button shows localized loading label while claiming"
+  );
+  eq(
+    formRun.elements.welcomeCodeStatus.textContent,
+    esLocale["welcome.sending"],
+    "status shows localized sending copy while claiming"
+  );
+  await new Promise((r) => setImmediate(r));
+  eq(formRun.elements.welcomeCodeForm.hidden, true, "form hides after emailed response");
+  assert(
+    formRun.elements.welcomeShopCta.classList.contains("btn-primary") &&
+      !formRun.elements.welcomeShopCta.classList.contains("btn-outline"),
+    "Start Shopping returns to .btn-primary once #welcomeCodeForm hides"
+  );
+  eq(
+    formRun.elements.welcomeLede.textContent,
+    esLocale["welcome.checkInbox"],
+    "emailed state lede is localized to Spanish"
+  );
+  eq(
+    formRun.elements.welcomeCodeStatus.textContent,
+    esLocale["welcome.maybeSent"],
+    "emailed state status message is localized to Spanish"
+  );
+
+  // 3) Unconfigured fallback reveals code card, restores .btn-primary, and localizes copy feedback
+  const fallbackRun = runWelcomeSandbox({
+    search: "?email=reader@example.com",
+    ylContent: { site: { welcomeCode: "YALL10" } },
+    withSpanish: true,
+    fetchImpl: () =>
+      Promise.resolve({
+        ok: true,
+        status: 200,
+        json: () => Promise.resolve({ configured: false })
+      })
+  });
+  await new Promise((r) => setImmediate(r));
+  eq(fallbackRun.elements.welcomeCodeCard.hidden, false, "fallback reveals the code card");
+  assert(
+    fallbackRun.elements.welcomeShopCta.classList.contains("btn-primary") &&
+      !fallbackRun.elements.welcomeShopCta.classList.contains("btn-outline"),
+    "Start Shopping is .btn-primary in fallback code card state"
+  );
+  eq(
+    fallbackRun.elements.welcomeLede.textContent,
+    esLocale["welcome.tenPercentPromise"],
+    "fallback code card lede is localized to Spanish"
+  );
+  fallbackRun.elements.welcomeCodeCopyBtn.dispatch("click");
+  await new Promise((r) => setImmediate(r));
+  eq(
+    fallbackRun.elements.welcomeCodeCopyBtn.textContent,
+    esLocale["welcome.copied"],
+    "copy button shows localized Copied! text"
+  );
+  eq(
+    fallbackRun.elements.welcomeCodeCopyStatus.textContent,
+    esLocale["tpl.welcomeCodeCopied"].replace("{code}", "YALL10"),
+    "copy status announces localized code copied message"
   );
 }
 
@@ -3066,7 +3305,7 @@ async function testUsageGuideControls() {
   await testShipNotice();
   await testUsageGuideControls();
   testConfig();
-  testFrontEnd();
+  await testFrontEnd();
 
   const { resetSchemaMemo } = await import("../workers/state/migrations.js");
   resetSchemaMemo();
