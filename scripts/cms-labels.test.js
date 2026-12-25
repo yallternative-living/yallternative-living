@@ -1174,6 +1174,178 @@ assert.strictEqual(registered.name, "preSave", "Registers on preSave");
 assert.strictEqual(registered.handler, handlePreSaveNormalizeDecimals, "Binds decimal normalizer");
 console.log("✓ CMS preSave leading-zero decimal normalization verified");
 
+console.log("--- Testing CMS preSave product ID sync for new & duplicated products ---");
+const { slugifyProductId, handlePreSaveSyncProductId, registerProductIdSync } = cmsLabels;
+
+assert.strictEqual(
+  slugifyProductId("Bourbon Beard Salve"),
+  "bourbon-beard-salve",
+  "slugifyProductId converts product name to lowercase hyphenated slug"
+);
+assert.strictEqual(
+  slugifyProductId("Y'allternative Cedar & Sage Balm!"),
+  "yallternative-cedar-sage-balm",
+  "slugifyProductId strips apostrophes and collapses punctuation"
+);
+assert.strictEqual(
+  slugifyProductId("Café Ñight Salve"),
+  "cafe-night-salve",
+  "slugifyProductId strips diacritics into ASCII slug"
+);
+assert.strictEqual(
+  slugifyProductId("a".repeat(100)),
+  "a".repeat(81),
+  "slugifyProductId caps slug length at 81 characters to match PRODUCT_ID_RE"
+);
+assert.strictEqual(
+  slugifyProductId("!!!"),
+  "",
+  "slugifyProductId returns empty string when name contains no slugifiable characters"
+);
+
+// Duplicating a product with a renamed title (Immutable Map payload)
+{
+  const dupData = makeImmMap({ id: "beard-salve", name: "Cedar & Sage Beard Salve" });
+  const dupEntry = makeImmMap({
+    collection: "products",
+    newRecord: true,
+    slug: "",
+    path: "",
+    data: dupData
+  });
+  const synced = handlePreSaveSyncProductId({ entry: dupEntry });
+  assert.strictEqual(
+    synced && synced.get("id"),
+    "cedar-sage-beard-salve",
+    "Duplicated product with renamed title updates read-only id from name"
+  );
+  assert.strictEqual(
+    synced.get("name"),
+    "Cedar & Sage Beard Salve",
+    "Duplicated product preserves name and other fields"
+  );
+}
+
+// Duplicating a product without renaming (derived ID equals copied ID -> no-op)
+{
+  const unrenamedData = makeImmMap({ id: "sleep-salve", name: "Sleep Salve" });
+  const unrenamedEntry = makeImmMap({
+    collection: "products",
+    newRecord: true,
+    slug: "",
+    path: "",
+    data: unrenamedData
+  });
+  assert.strictEqual(
+    handlePreSaveSyncProductId({ entry: unrenamedEntry }),
+    undefined,
+    "Duplicated product whose name already matches id returns undefined (handled by stamp-product-ids.js if Sveltia appends -1)"
+  );
+}
+
+// Saving a new blank product (missing or empty id)
+{
+  const blankPlainEntry = {
+    collection: "products",
+    slug: "",
+    path: "",
+    data: { id: "", name: "Rosemary Hair Oil" }
+  };
+  const syncedBlank = handlePreSaveSyncProductId({ entry: blankPlainEntry });
+  assert.strictEqual(
+    syncedBlank && syncedBlank.id,
+    "rosemary-hair-oil",
+    "New blank product derives id from name"
+  );
+
+  const missingIdEntry = {
+    collection: "products",
+    newRecord: true,
+    data: { name: "Pine Tar Soap" }
+  };
+  const syncedMissing = handlePreSaveSyncProductId({ entry: missingIdEntry });
+  assert.strictEqual(
+    syncedMissing && syncedMissing.id,
+    "pine-tar-soap",
+    "New product with omitted id derives id from name"
+  );
+}
+
+// Existing published product must NEVER have its id overwritten even when renamed
+{
+  const existingByFlag = makeImmMap({
+    collection: "products",
+    newRecord: false,
+    slug: "beard-salve",
+    path: "assets/data/products/beard-salve.json",
+    data: makeImmMap({ id: "beard-salve", name: "Totally Renamed Beard Salve" })
+  });
+  assert.strictEqual(
+    handlePreSaveSyncProductId({ entry: existingByFlag }),
+    undefined,
+    "Existing product (newRecord: false) preserves its published id when renamed"
+  );
+
+  const existingBySlug = {
+    collection: "products",
+    slug: "beard-salve",
+    data: { id: "beard-salve", name: "Renamed Without NewRecord Flag" }
+  };
+  assert.strictEqual(
+    handlePreSaveSyncProductId({ entry: existingBySlug }),
+    undefined,
+    "Existing product identified by non-empty slug preserves its published id"
+  );
+
+  const existingByPath = {
+    collection: "products",
+    path: "assets/data/products/beard-salve.json",
+    data: { id: "beard-salve", name: "Renamed With Path Only" }
+  };
+  assert.strictEqual(
+    handlePreSaveSyncProductId({ entry: existingByPath }),
+    undefined,
+    "Existing product identified by non-empty path preserves its published id"
+  );
+}
+
+// Non-product collections are untouched
+{
+  const journalEntry = makeImmMap({
+    collection: "journal",
+    newRecord: true,
+    data: makeImmMap({ id: "old-post", name: "New Post" })
+  });
+  assert.strictEqual(
+    handlePreSaveSyncProductId({ entry: journalEntry }),
+    undefined,
+    "Non-product collections are ignored by handlePreSaveSyncProductId"
+  );
+}
+
+let registeredProductSync = null;
+assert.strictEqual(
+  registerProductIdSync({}),
+  false,
+  "registerProductIdSync no-ops when CMS API lacks registerEventListener"
+);
+assert.strictEqual(
+  registerProductIdSync({
+    registerEventListener(cfg) {
+      registeredProductSync = cfg;
+    }
+  }),
+  true,
+  "registerProductIdSync registers preSave listener when available"
+);
+assert.strictEqual(registeredProductSync.name, "preSave", "Registers product ID sync on preSave");
+assert.strictEqual(
+  registeredProductSync.handler,
+  handlePreSaveSyncProductId,
+  "Binds handlePreSaveSyncProductId"
+);
+console.log("✓ CMS preSave product ID sync verified");
+
 console.log("--- Testing live CMS claims heads-up & config UX hints ---");
 const { findClaimTermsInText, inspectProductClaimInputs } = cmsLabels;
 
