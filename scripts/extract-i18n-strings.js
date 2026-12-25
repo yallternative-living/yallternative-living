@@ -139,7 +139,7 @@ function inPageCollect(opts) {
   (opts.excludedSelectors || []).forEach(function (sel) {
     let nodes;
     try {
-      nodes = Array.prototype.slice.call(document.querySelectorAll(sel));
+      nodes = Array.from(document.querySelectorAll(sel));
     } catch {
       nodes = [];
     }
