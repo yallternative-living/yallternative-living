@@ -1435,6 +1435,24 @@
         "</div>"
       : "";
 
+    var holdHtml = "";
+    if (order.fulfillment_hold) {
+      var cr = order.change_request && typeof order.change_request === "object" ? order.change_request : {};
+      var crLabel =
+        cr.request_type === "cancel_order"
+          ? "Cancellation requested"
+          : cr.request_type === "edit_address"
+            ? "Address update requested"
+            : "Change requested";
+      var crRef = cr.id ? " (" + escapeHtml(String(cr.id)) + ")" : "";
+      holdHtml =
+        '<div class="order-gift-note order-fulfillment-hold" role="status">' +
+        "<strong>HOLD SHIPMENT:</strong> " +
+        escapeHtml(crLabel) +
+        crRef +
+        " &mdash; check your inbox before packing or printing a label.</div>";
+    }
+
     var fulfillmentAreaHtml = "";
     if (canFulfill) {
       fulfillmentAreaHtml =
@@ -1488,6 +1506,7 @@
       "</div>" +
       "</div>" +
       '<div class="card-body">' +
+      holdHtml +
       contextHtml +
       '<ul class="items-list">' +
       itemsHtml(order) +

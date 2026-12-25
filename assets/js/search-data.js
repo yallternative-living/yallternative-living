@@ -2011,7 +2011,7 @@ window.YL_SEARCH_INDEX = {
     {
       "id": "faq-2",
       "question": "How will I know when my order ships, and how do I check on it?",
-      "answer": "Stripe emails your receipt right after you pay, and your thank-you page shows your confirmation code. When we mark your box shipped you'll get an \"on its way\" email, with a tracking link when the carrier gives us one. No account needed: visit [Your Orders](orders.html) to get a one-time email link for all your past orders (expires in 24 hours), or check a single order right away with your receipt code and checkout email.",
+      "answer": "Stripe emails your receipt right after you pay, and your thank-you page shows your confirmation code. When we mark your box shipped you'll get an \"on its way\" email, with a tracking link when the carrier gives us one. No account needed: visit [Your Orders](orders.html) to get a one-time email link for all your past orders (expires in 24 hours), or check a single order right away with your receipt code and checkout email. Spotted a mistake or address typo before your order ships? Open [Your Orders](orders.html) from your email link and click Cancel or edit address on any unshipped order to put a hold on packing right away.",
       "category": "General",
       "keywords": [],
       "url": "faq.html#faq-2"

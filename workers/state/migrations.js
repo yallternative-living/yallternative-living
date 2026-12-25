@@ -65,8 +65,11 @@
  * records behind /orders.html (workers/state/claims.js, workers/routes/claims.js).
  * v13 (2026-12-24) added promo_redemptions -- D1 redemption tracking for promo
  * codes folded into combined ephemeral Stripe coupons alongside gift cards.
+ * v14 (2026-12-25) added order_change_requests -- non-PII pre-fulfillment
+ * cancel and shipping-address edit requests behind /orders.html
+ * (workers/state/change-requests.js, workers/routes/change-requests.js).
  */
-export const SCHEMA_VERSION = 13;
+export const SCHEMA_VERSION = 14;
 
 /** Verbatim from workers/schema.sql. Keep the two in sync -- worker-state.test.js compares every statement. */
 export const SCHEMA_STATEMENTS = [
@@ -300,7 +303,20 @@ export const SCHEMA_STATEMENTS = [
   updated_at  INTEGER NOT NULL
 )`,
   `CREATE INDEX IF NOT EXISTS promo_redemptions_promo ON promo_redemptions (promo_id, state)`,
-  `CREATE INDEX IF NOT EXISTS promo_redemptions_coupon ON promo_redemptions (coupon_id, state)`
+  `CREATE INDEX IF NOT EXISTS promo_redemptions_coupon ON promo_redemptions (coupon_id, state)`,
+  // v14: pre-fulfillment cancel & shipping-address edit requests (see workers/schema.sql)
+  `CREATE TABLE IF NOT EXISTS order_change_requests (
+  id           TEXT PRIMARY KEY,
+  session_id   TEXT NOT NULL,
+  email_hash   TEXT NOT NULL,
+  request_type TEXT NOT NULL CHECK (request_type IN ('cancel_order','edit_address')),
+  status       TEXT NOT NULL DEFAULT 'pending',
+  created_at   INTEGER NOT NULL,
+  updated_at   INTEGER NOT NULL
+)`,
+  `CREATE INDEX IF NOT EXISTS order_change_requests_session ON order_change_requests (session_id, created_at)`,
+  `CREATE INDEX IF NOT EXISTS order_change_requests_email_hash ON order_change_requests (email_hash, created_at)`,
+  `CREATE INDEX IF NOT EXISTS order_change_requests_status ON order_change_requests (status, created_at)`
 ];
 
 /**
