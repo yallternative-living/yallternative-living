@@ -467,19 +467,65 @@
       ]
     },
     {
-      "key": "search.medicalQueryNote",
-      "text": "We make comfort products, not medicines — nothing here is meant to diagnose, treat, cure or prevent anything. If you're looking for something kind to dry, rough skin, start here.",
+      "key": "search.medicalNoteLede",
+      "text": "We make comfort products, not medicines — nothing here is meant to diagnose, treat, cure or prevent anything.",
       "source": "assets/js/main.js",
       "verify": [
         "We make comfort products, not medicines",
         "nothing here is meant to diagnose, treat, cure or prevent anything.",
-        "If you're looking for something kind to dry, rough skin, ",
-        "If you're looking for something kind to a wind-down evening, ",
-        "If you're looking for something kind to a body that worked hard today, ",
-        "If you're looking for something kind to porch nights and trail days, ",
-        "start here"
+        "data-i18n=\"search.medicalNoteLede\""
       ],
-      "note": "the medical-query router note (MEDICAL_NOTE_LEDE + one routed invitation + the \"start here\" link), rendered above the shop grid and the search modal results. Declared here so this gate re-checks the wording against main.js on every build; it has NO dictionary key on purpose -- see the router block in main.js and TEST_INFRA.md."
+      "note": "non-claim lede of the medical-query router note rendered by medicalNoteHtml() above the shop grid and search modal results"
+    },
+    {
+      "key": "search.medicalInviteDrySkin",
+      "text": "If you're looking for something kind to dry, rough skin,",
+      "source": "assets/js/main.js",
+      "verify": [
+        "If you're looking for something kind to dry, rough skin, ",
+        "search.medicalInviteDrySkin"
+      ],
+      "note": "dry-skin and default shelf invitation in the medical-query router note"
+    },
+    {
+      "key": "search.medicalInviteSleep",
+      "text": "If you're looking for something kind to a wind-down evening,",
+      "source": "assets/js/main.js",
+      "verify": [
+        "If you're looking for something kind to a wind-down evening, ",
+        "search.medicalInviteSleep"
+      ],
+      "note": "sleep-relaxation shelf invitation in the medical-query router note"
+    },
+    {
+      "key": "search.medicalInviteSoreMuscles",
+      "text": "If you're looking for something kind to a body that worked hard today,",
+      "source": "assets/js/main.js",
+      "verify": [
+        "If you're looking for something kind to a body that worked hard today, ",
+        "search.medicalInviteSoreMuscles"
+      ],
+      "note": "sore-muscles shelf invitation in the medical-query router note"
+    },
+    {
+      "key": "search.medicalInviteOutdoor",
+      "text": "If you're looking for something kind to porch nights and trail days,",
+      "source": "assets/js/main.js",
+      "verify": [
+        "If you're looking for something kind to porch nights and trail days, ",
+        "search.medicalInviteOutdoor"
+      ],
+      "note": "outdoor-defense shelf invitation in the medical-query router note"
+    },
+    {
+      "key": "search.medicalStartHere",
+      "text": "start here",
+      "source": "assets/js/main.js",
+      "verify": [
+        "data-i18n=\"search.medicalStartHere\"",
+        ">start here</a>"
+      ],
+      "note": "cosmetic shelf link text in the medical-query router note"
     },
     {
       "key": "search.results",
