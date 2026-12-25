@@ -547,6 +547,11 @@
 
   /* ---------- Mobile nav ---------- */
   var syncOpenNavSheet = null;
+  var hdrListeners = [];
+  var hdrBottom = -1;
+  var hdrRaf = 0;
+  var hdrRO = null;
+  var hdrHint = 0;
   var navToggle = qs(".nav-toggle");
   var navLinks = qs(".nav-links");
   if (navToggle && navLinks) {
@@ -10324,30 +10329,22 @@
         });
       }
 
-      /* The row sticks just under the site header; the header's height is
-         measured, not assumed, because it changes with the announcement bar
-         and with the language a shopper picks. */
-      function syncBarTop() {
-        var header = qs(".site-header");
-        if (!header) return;
-        /* Where the header's bottom edge sits once it is STUCK, which is not
-           where it is now: on a phone the announcement bar scrolls away, so
-           at load the header is 46px lower than it will be when this row
-           sticks under it. Its sticky inset plus its height is the same
-           number in both states. */
-        var stuckTop = 0;
-        if (typeof window.getComputedStyle === "function") {
-          stuckTop = parseFloat(window.getComputedStyle(header).top) || 0;
+      var lastShopBarTop = -1;
+      function applyBarTop(bottom) {
+        if (!phoneMQ.matches) return;
+        if (bottom > 0 && bottom < 200 && bottom !== lastShopBarTop) {
+          lastShopBarTop = bottom;
+          controls.style.setProperty("--shop-bar-top", bottom + "px");
         }
-        var height = header.offsetHeight || header.getBoundingClientRect().height || 0;
-        var bottom = Math.max(0, Math.round(stuckTop + height));
-        if (bottom > 0 && bottom < 200) controls.style.setProperty("--shop-bar-top", bottom + "px");
       }
 
       function applyViewport() {
         if (phoneMQ.matches) {
           moveIn();
-          syncBarTop();
+          if (hdrBottom >= 0) {
+            applyBarTop(hdrBottom);
+            scheduleHeaderBottom();
+          }
         } else {
           moveOut();
         }
@@ -10464,24 +10461,9 @@
         });
       }
 
+      watchHeaderBottom(applyBarTop);
       applyViewport();
       phoneMQ.addEventListener("change", applyViewport);
-      var barTopTimer;
-      window.addEventListener(
-        "resize",
-        function () {
-          clearTimeout(barTopTimer);
-          barTopTimer = setTimeout(function () {
-            if (phoneMQ.matches) syncBarTop();
-          }, 120);
-        },
-        { passive: true }
-      );
-      /* The announcement bar is measured by main.js after fonts settle and
-         the header can grow with it; re-read once everything has loaded. */
-      window.addEventListener("load", function () {
-        if (phoneMQ.matches) syncBarTop();
-      });
     }
     initShopFilterSheet();
 
@@ -10538,32 +10520,78 @@
      rule does -- the moment the segment would push the bar past one line,
      at ANY width. The ≤1100px rule stays as the floor for browsers without
      JS or before this first runs. */
+  function onRaf(fn) {
+    return window.requestAnimationFrame ? window.requestAnimationFrame(fn) : (fn(), 0);
+  }
+  function entryH(entries, el) {
+    var e = entries && entries[0];
+    var b = e && e.borderBoxSize;
+    b = Array.isArray(b) ? b[0] : b;
+    var h =
+      (b && b.blockSize) ||
+      (e && e.contentRect && e.contentRect.height) ||
+      (el && el.offsetHeight) ||
+      0;
+    return h > 0 ? Math.round(h) : 0;
+  }
+
+  var crowdingRaf = 0;
+  var lastCrowdingKey = "";
+  var cachedSegW = 0;
+  var cachedSegN = 0;
+
+  function skipCrowding(bar) {
+    return (
+      !bar ||
+      (bar.classList && bar.classList.contains("is-alternating")) ||
+      (window.matchMedia
+        ? window.matchMedia("(max-width: 1100px)").matches
+        : window.innerWidth <= 1100)
+    );
+  }
+
   function updateAnnouncementCrowding() {
     var bar = byId("yl-countdown-ticker");
-    if (!bar) return;
-    var segEl = bar.querySelector(".announcement-segment");
-    if (!segEl) return; // nothing folded in on this page -- nothing to crowd
-    var contentEl = bar.querySelector(".announcement-content");
-    if (!contentEl) return;
-    // Measure from a clean, uncrowded state each time: the event name may
-    // have gotten SHORTER since the last check (a countdown reaching single
-    // digits, or a soft-nav to a different upcoming event).
-    /* Like against like. The first version compared bar.scrollHeight (which
-       carries the bar's min-height and padding) with the bare 14px line box
-       of .announcement-content, so 38 > 18 was always true and the segment
-       was hidden at every width on the home page (live audit 2026-09-03).
-       The one-line baseline is the BAR's own height with the segment hidden
-       -- the countdown alone always fits one line above 1100px -- and the
-       question is whether showing the segment makes the bar taller. */
-    bar.classList.add("is-crowded");
-    var oneLineHeight = bar.offsetHeight;
-    bar.classList.remove("is-crowded");
-    // A few px of slack for sub-pixel rounding between the two measurements,
-    // not a magic line-height guess.
-    if (oneLineHeight > 0 && bar.scrollHeight > oneLineHeight + 4) {
-      bar.classList.add("is-crowded");
-    }
-    void contentEl;
+    if (skipCrowding(bar) || crowdingRaf) return;
+    var keyOf = function () {
+      return (window.innerWidth || 0) + "|" + (bar.textContent || "");
+    };
+    if (keyOf() === lastCrowdingKey) return;
+    crowdingRaf = onRaf(function () {
+      crowdingRaf = 0;
+      if (skipCrowding(bar)) return;
+      var segs = bar.querySelectorAll(".announcement-segment");
+      var contentEl = segs.length && bar.querySelector(".announcement-content");
+      var curKey = keyOf();
+      if (!contentEl || curKey === lastCrowdingKey) return;
+      var cs = window.getComputedStyle && window.getComputedStyle(bar);
+      var avail =
+        (bar.clientWidth || (bar.getBoundingClientRect && bar.getBoundingClientRect().width) || 0) -
+        (cs ? (parseFloat(cs.paddingLeft) || 0) + (parseFloat(cs.paddingRight) || 0) : 0);
+      if (avail <= 0) return;
+      lastCrowdingKey = curKey;
+      var gap = cs ? parseFloat(cs.columnGap) || parseFloat(cs.gap) || 0 : 0;
+      var wasCrowded = bar.classList.contains("is-crowded");
+      var cRect = contentEl.getBoundingClientRect();
+      var segW = 0;
+      var segN = segs.length;
+      var wrapped = false;
+      if (!wasCrowded) {
+        for (var i = 0; i < segN; i++) {
+          var r = segs[i].getBoundingClientRect();
+          segW += r.width;
+          if (r.width > 0 && Math.abs(r.top - cRect.top) > 4) wrapped = true;
+        }
+        if (segW > 0) {
+          cachedSegW = segW;
+          cachedSegN = segN;
+        }
+      } else if (cachedSegW > 0 && cachedSegN === segN) {
+        segW = cachedSegW;
+      }
+      var crowded = wrapped || cRect.width + segW + gap * segN > avail - 4;
+      if (crowded !== wasCrowded) bar.classList.toggle("is-crowded", crowded);
+    });
   }
   (function () {
     var resizeTimer = null;
@@ -10577,42 +10605,72 @@
     );
   })();
 
-  /* The header sticks directly BELOW the bar (`.announcement-bar + .site-header
-     { top: var(--announcement-h) }` in styles.css), so the token has to be the
-     bar's real rendered height, not a per-breakpoint guess: the bar's height
-     follows how its copy wraps, and the same 375px viewport renders it at 38px
-     on shop.html (one line of the shipping message) and 61px on index.html
-     (the countdown wraps). A guess either shows a strip of page between bar
-     and header or hides the bar's last line under the header -- measured
-     2026-09-04 with the 61px literal on shop.html at 375px: bar 0-38, header
-     from 61, a 23px gap. The literals in styles.css stay as the fallback for
-     no-JS visitors and for the blank strip on pages that have no bar, where
-     there is nothing to measure. */
-  function syncAnnouncementHeight(bar) {
+  function flushHeaderBottom() {
+    hdrRaf = 0;
+    var header = qs(".site-header");
+    if (!header) return;
+    var cs = window.getComputedStyle && window.getComputedStyle(header);
+    var bottom = 0;
+    if (!cs) {
+      bottom = header.getBoundingClientRect
+        ? Math.max(0, Math.round(header.getBoundingClientRect().bottom))
+        : 0;
+    } else if (cs.position === "sticky" || cs.position === "fixed") {
+      var h =
+        hdrHint ||
+        header.offsetHeight ||
+        (header.getBoundingClientRect && header.getBoundingClientRect().height) ||
+        0;
+      bottom = Math.max(0, Math.round((parseFloat(cs.top) || 0) + h));
+    }
+    hdrHint = 0;
+    if (bottom === hdrBottom) return;
+    hdrBottom = bottom;
+    hdrListeners.forEach(function (fn) {
+      fn(bottom);
+    });
+  }
+
+  function scheduleHeaderBottom(hHint) {
+    if (hHint > 0) hdrHint = hHint;
+    if (hdrListeners.length && !hdrRaf) hdrRaf = onRaf(flushHeaderBottom);
+  }
+
+  function watchHeaderBottom(fn) {
+    hdrListeners.push(fn);
+    if (hdrBottom >= 0) fn(hdrBottom);
+    var header = qs(".site-header");
+    if (!header || hdrRO) return;
+    if ("ResizeObserver" in window) {
+      hdrRO = new ResizeObserver(function (entries) {
+        scheduleHeaderBottom(entryH(entries, header));
+      });
+      hdrRO.observe(header);
+    } else {
+      scheduleHeaderBottom();
+    }
+    window.addEventListener("resize", scheduleHeaderBottom, { passive: true });
+  }
+
+  var lastAnnH = -1;
+  function applyAnnouncementHeight(h) {
     var root = document.documentElement;
-    if (!bar || !bar.offsetHeight || !root || !root.style || !root.style.setProperty) return;
-    root.style.setProperty("--announcement-h", bar.offsetHeight + "px");
+    if (!h || h === lastAnnH || !root || !root.style || !root.style.setProperty) return;
+    lastAnnH = h;
+    root.style.setProperty("--announcement-h", h + "px");
     if (syncOpenNavSheet) syncOpenNavSheet();
+    scheduleHeaderBottom();
   }
   function watchAnnouncementHeight(bar) {
     if (!bar) return;
-    syncAnnouncementHeight(bar);
-    /* Re-measure whenever the bar's box changes: a resize, the crowding
-       class hiding a segment, the countdown copy getting longer or shorter,
-       the web font arriving. ResizeObserver sees all of those; the resize
-       event is the fallback where it does not exist. */
+    var sync = function (entries) {
+      applyAnnouncementHeight(entryH(entries, bar));
+    };
     if ("ResizeObserver" in window) {
-      new ResizeObserver(function () {
-        syncAnnouncementHeight(bar);
-      }).observe(bar);
+      new ResizeObserver(sync).observe(bar);
     } else {
-      window.addEventListener(
-        "resize",
-        function () {
-          syncAnnouncementHeight(bar);
-        },
-        { passive: true }
-      );
+      onRaf(sync);
+      window.addEventListener("resize", sync, { passive: true });
     }
   }
 
@@ -15270,25 +15328,11 @@
       }
     }
 
-    function stickyHeaderBottom() {
-      var header = qs(".site-header");
-      if (!header || !header.getBoundingClientRect) return 0;
-      var cs = typeof getComputedStyle === "function" ? getComputedStyle(header) : null;
-      if (cs && cs.position !== "sticky" && cs.position !== "fixed") return 0;
-      /* Its bottom edge once STUCK, not where it is at load: on a phone the
-         announcement bar above it scrolls away, so the rect at load is 38px
-         lower and the sticky bar came in while the real button was still in
-         full view. Sticky inset plus height is the same in both states (see
-         syncBarTop on the shop). */
-      if (!cs) return Math.max(0, Math.round(header.getBoundingClientRect().bottom));
-      var stuckTop = parseFloat(cs.top) || 0;
-      var height = header.offsetHeight || header.getBoundingClientRect().height || 0;
-      return Math.max(0, Math.round(stuckTop + height));
-    }
-
-    function observePrimaryCta() {
+    function observePrimaryCta(headerBottom) {
       if (!primaryCta || typeof IntersectionObserver === "undefined") return;
-      var headerBottom = stickyHeaderBottom();
+      if (typeof headerBottom !== "number" || headerBottom < 0) {
+        headerBottom = hdrBottom >= 0 ? hdrBottom : 0;
+      }
       if (ctaObserver && headerBottom === observedHeaderBottom) return;
       if (ctaObserver) ctaObserver.disconnect();
       observedHeaderBottom = headerBottom;
@@ -15310,14 +15354,14 @@
           if (replaced) {
             primaryCta = findPrimaryCta();
             observedHeaderBottom = -1;
-            observePrimaryCta();
+            observePrimaryCta(hdrBottom >= 0 ? hdrBottom : 0);
           }
         },
         { threshold: [0, 0.6], rootMargin: "-" + headerBottom + "px 0px 0px 0px" }
       );
       ctaObserver.observe(primaryCta);
     }
-    observePrimaryCta();
+    watchHeaderBottom(observePrimaryCta);
     /* Selling out swaps the page's button. If the old one was off screen the
        observer had nothing more to report, and the bar stayed up over the new
        one: two "Sold Out" at once (live audit 2026-12-11). */
@@ -15326,15 +15370,13 @@
       if (primaryCta && primaryCta.isConnected && primaryCta === next) return;
       primaryCta = next;
       observedHeaderBottom = -1;
-      observePrimaryCta();
+      observePrimaryCta(hdrBottom >= 0 ? hdrBottom : 0);
     };
 
     window.addEventListener(
       "resize",
       function () {
         syncStickyReserve();
-        /* The header is a different height either side of its breakpoint. */
-        observePrimaryCta();
       },
       { passive: true }
     );
