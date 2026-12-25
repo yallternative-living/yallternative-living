@@ -171,6 +171,124 @@ async function runTests() {
 
   fs.statSync = originalStatSync;
 
+  /* 5. resolveSourceImages: collision-safe naming & standalone WebP detection */
+  const resolved = optimizeScript.resolveSourceImages([
+    "beard-salve.jpg",
+    "beard-salve-480.webp",
+    "beard-salve-800.webp",
+    "beard-salve.webp",
+    "sample.jpg",
+    "sample.png",
+    "sample-jpg-480.webp",
+    "sample-png-480.webp",
+    "iphone-photo.webp",
+    "iphone-photo-480.webp",
+    "logo.jpg",
+    "logo.png",
+    "logo-48.webp"
+  ]);
+  const byFile = Object.fromEntries(resolved.map((r) => [r.filename, r]));
+  check(
+    byFile["beard-salve.jpg"] &&
+      byFile["beard-salve.jpg"].variantPrefix === "beard-salve" &&
+      !byFile["beard-salve.jpg"].colliding,
+    "non-colliding .jpg preserves existing variant prefix without extension token"
+  );
+  check(
+    !byFile["beard-salve.webp"] && !byFile["beard-salve-480.webp"],
+    "generated .webp variants of a .jpg source are not treated as separate sources"
+  );
+  check(
+    byFile["sample.jpg"] &&
+      byFile["sample.jpg"].variantPrefix === "sample-jpg" &&
+      byFile["sample.jpg"].colliding,
+    "colliding sample.jpg gets deterministic sample-jpg variant prefix"
+  );
+  check(
+    byFile["sample.png"] &&
+      byFile["sample.png"].variantPrefix === "sample-png" &&
+      byFile["sample.png"].colliding,
+    "colliding sample.png gets deterministic sample-png variant prefix"
+  );
+  check(
+    !byFile["sample-jpg-480.webp"] && !byFile["sample-png-480.webp"],
+    "collision-prefixed generated .webp variants are not re-classified as sources"
+  );
+  check(
+    byFile["iphone-photo.webp"] &&
+      byFile["iphone-photo.webp"].variantPrefix === "iphone-photo" &&
+      !byFile["iphone-photo-480.webp"],
+    "standalone .webp source is discovered while its resized -480.webp variant is excluded"
+  );
+  check(
+    byFile["logo.png"] &&
+      byFile["logo.png"].variantPrefix === "logo" &&
+      !byFile["logo.png"].colliding,
+    "skipped logo.jpg does not force a collision prefix onto logo.png"
+  );
+
+  let sameExtThrew = false;
+  try {
+    optimizeScript.resolveSourceImages(["dup.jpg", "dup.JPG"]);
+  } catch (e) {
+    sameExtThrew = /Basename collision/i.test(e.message);
+  }
+  check(sameExtThrew, "case-only same-extension collision (dup.jpg + dup.JPG) still throws");
+
+  /* 6. optimizeOne with collision prefix & standalone WebP source */
+  fs.statSync = () => ({ size: 51200 });
+  mockedTasks = [];
+  const jpgColl = await optimizeScript.optimizeOne("sample.jpg", { variantPrefix: "sample-jpg" });
+  const pngColl = await optimizeScript.optimizeOne("sample.png", { variantPrefix: "sample-png" });
+  const jpgAll = jpgColl.variants.avif.concat(jpgColl.variants.webp).map((v) => v.file);
+  const pngAll = pngColl.variants.avif.concat(pngColl.variants.webp).map((v) => v.file);
+  const overlap = jpgAll.filter((f) => pngAll.includes(f));
+  check(
+    overlap.length === 0 &&
+      jpgAll.includes("assets/img/sample-jpg-480.avif") &&
+      pngAll.includes("assets/img/sample-png-480.avif"),
+    "colliding sample.jpg and sample.png emit distinct, non-overlapping AVIF and WebP entries"
+  );
+
+  mockedTasks = [];
+  const webpRes = await optimizeScript.optimizeOne("iphone-photo.webp", {
+    variantPrefix: "iphone-photo"
+  });
+  check(
+    webpRes.variants.webp.some((v) => v.file === "assets/img/iphone-photo.webp") &&
+      webpRes.variants.webp.some((v) => v.file === "assets/img/iphone-photo-480.webp") &&
+      webpRes.variants.avif.some((v) => v.file === "assets/img/iphone-photo.avif") &&
+      !mockedTasks.some((t) => t.outPath.endsWith("/iphone-photo.webp")),
+    "standalone .webp source reuses itself for full-size WebP without overwriting in place and emits resized WebP + AVIF"
+  );
+  fs.statSync = originalStatSync;
+
+  /* 7. validateImageDir rejects unconverted .heic files */
+  const os = require("os");
+  const path = require("path");
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "yl-opt-test-"));
+  try {
+    fs.writeFileSync(path.join(tmpDir, "raw-iphone.heic"), "fake");
+    let heicRejected = false;
+    try {
+      optimizeScript.validateImageDir(tmpDir);
+    } catch (e) {
+      heicRejected = /Unconverted HEIC\/HEIF/i.test(e.message);
+    }
+    check(heicRejected, "validateImageDir rejects unconverted .heic files");
+
+    fs.unlinkSync(path.join(tmpDir, "raw-iphone.heic"));
+    fs.writeFileSync(path.join(tmpDir, "sample.jpg"), "fake");
+    fs.writeFileSync(path.join(tmpDir, "sample.png"), "fake");
+    const report = optimizeScript.validateImageDir(tmpDir);
+    check(
+      report.sources.length === 2 && report.collidingPairs.length === 2,
+      "validateImageDir passes cross-extension sample.jpg + sample.png with collision-safe prefixes"
+    );
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+
   console.log(`\noptimize-images.test.js: ${passed} passed, ${failed} failed`);
   process.exit(failed ? 1 : 0);
 }

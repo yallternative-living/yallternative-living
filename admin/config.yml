@@ -134,16 +134,22 @@ public_folder: /assets/img
 #   - max_file_size: rejects an accidental huge upload (e.g. a video) with a
 #     clear message instead of committing a giant file to the repo. 25 MB is
 #     generous headroom for any real photo.
-# NOT enabling upload-time image "transformations" on purpose: Sveltia would
-# convert uploads to .webp, but optimize-images.js only reads .jpg originals,
-# so a converted upload would never get its responsive variants. Optimization
-# already happens at build time -- leave it there.
+# Upload-time image transformations convert browser uploads (including iPhone
+# .heic/.heif via @discourse/heic@1.0.0, allow-listed in /admin/* CSP) into
+# .webp before commit. scripts/optimize-images.js handles .jpg/.jpeg/.png/.webp
+# sources and emits deterministic, collision-safe AVIF/WebP variants on deploy.
 media_libraries:
   default:
     config:
       folders: [global]
       slugify_filename: true
       max_file_size: 26214400 # 25 MB (25 * 1024 * 1024)
+      transformations:
+        raster_image:
+          format: webp
+          quality: 85
+          width: 2048
+          height: 2048
 
 output:
   omit_empty_optional_fields: true
@@ -294,8 +300,8 @@ collections:
         label: "Main photo"
         widget: image
         choose_url: false
-        accept: "image/jpeg,image/png"
-        hint: "Shown on the product card and first in the gallery. Upload JPG or PNG — if an iPhone .HEIC photo is greyed out, save or export it as JPG first."
+        accept: "image/jpeg,image/png,image/webp,image/heic,image/heif"
+        hint: "Shown on the product card and first in the gallery. Upload JPG, PNG, WebP, or iPhone .HEIC (converted automatically in the browser)."
       - name: imageAlt
         label: "Main photo description (optional)"
         widget: string
@@ -308,8 +314,10 @@ collections:
         required: false
         collapsed: true
         minimize_collapsed: true
-        hint: "Additional photos shown as gallery thumbnails under the main photo. Drag items to reorder. Upload JPG or PNG (not iPhone .HEIC)."
-        field: { name: photo, label: Photo, widget: image, choose_url: false, accept: "image/jpeg,image/png" }
+        hint: "Additional photos shown as gallery thumbnails under the main photo. Drag items to reorder. Upload JPG, PNG, WebP, or iPhone HEIC."
+        fields:
+          - { name: photo, label: Photo, widget: image, choose_url: false, accept: "image/jpeg,image/png,image/webp,image/heic,image/heif" }
+          - { name: alt, label: "Photo description (optional)", widget: string, required: false, hint: "Short description for screen readers & Google Images. Leave blank to use the product name." }
       - name: blurb
         label: "Product description"
         widget: text
@@ -839,8 +847,8 @@ collections:
           widget: image,
           choose_url: false,
           required: false,
-          accept: "image/jpeg,image/png",
-          hint: "Optional cover photo shown on the Journal card and social link previews. Upload JPG or PNG (not iPhone .HEIC)."
+          accept: "image/jpeg,image/png,image/webp,image/heic,image/heif",
+          hint: "Optional cover photo shown on the Journal card and social link previews. Upload JPG, PNG, WebP, or iPhone HEIC."
         }
       - name: imageAlt
         label: "Featured photo description (optional)"
@@ -1412,9 +1420,16 @@ singletons:
               label: "Event image",
               widget: image,
               choose_url: false,
-              accept: "image/jpeg,image/png",
+              accept: "image/jpeg,image/png,image/webp,image/heic,image/heif",
               required: false,
-              hint: "Optional flyer or photo for Google search (JPG or PNG — not iPhone .HEIC). Without one, the brand share image is used."
+              hint: "Optional flyer or photo for Google search (JPG, PNG, WebP, or iPhone HEIC). Without one, the brand share image is used."
+            }
+          - {
+              name: imageAlt,
+              label: "Event image description (optional)",
+              widget: string,
+              required: false,
+              hint: "Short description for screen readers & search engines. Leave blank to use the event name."
             }
           # readonly: this id is the events.html anchor and search-result
           # link. Was ungenerated at build time (a blank id shipped
@@ -1556,9 +1571,16 @@ singletons:
               label: "Ticket image",
               widget: image,
               choose_url: false,
-              accept: "image/jpeg,image/png",
+              accept: "image/jpeg,image/png,image/webp,image/heic,image/heif",
               required: false,
               hint: "Optional. Shown next to the ticket in the cart and on the checkout page. Without one, the logo is used."
+            }
+          - {
+              name: imageAlt,
+              label: "Ticket image description (optional)",
+              widget: string,
+              required: false,
+              hint: "Short description for screen readers in the cart and checkout. Leave blank to use the workshop name."
             }
           - {
               name: id,
@@ -2284,27 +2306,45 @@ singletons:
               label: "Desktop logo",
               widget: image,
               choose_url: false,
-              # Only .jpg/.png originals get the responsive AVIF/WebP variants
-              # scripts/optimize-images.js generates -- anything else ships
-              # unoptimized (see the note on the product Main photo field).
-              accept: "image/jpeg,image/png",
+              accept: "image/jpeg,image/png,image/webp,image/heic,image/heif",
               hint: "Shown in the header and footer on desktop screens."
+            }
+          - {
+              name: logoDesktopAlt,
+              label: "Desktop logo description (optional)",
+              widget: string,
+              required: false,
+              hint: "Short description for screen readers. Leave blank to use the default brand icon description."
             }
           - {
               name: logoMobile,
               label: "Mobile logo",
               widget: image,
               choose_url: false,
-              accept: "image/jpeg,image/png",
+              accept: "image/jpeg,image/png,image/webp,image/heic,image/heif",
               hint: "Shown in the menu drawer on phones."
+            }
+          - {
+              name: logoMobileAlt,
+              label: "Mobile logo description (optional)",
+              widget: string,
+              required: false,
+              hint: "Short description for screen readers. Leave blank to use the default brand logo description."
             }
           - {
               name: ogImage,
               label: "Link preview image",
               widget: image,
               choose_url: false,
-              accept: "image/jpeg,image/png",
+              accept: "image/jpeg,image/png,image/webp,image/heic,image/heif",
               hint: "The picture that shows when someone shares your site's link (Facebook, texts, iMessage)."
+            }
+          - {
+              name: ogImageAlt,
+              label: "Link preview image description (optional)",
+              widget: string,
+              required: false,
+              hint: "Short description for screen readers on social shares (og:image:alt). Leave blank to keep the default."
             }
 
           # --- Footer, newsletter & birthday club wording ---------------
@@ -2502,16 +2542,30 @@ singletons:
               label: "Hero photo",
               widget: image,
               choose_url: false,
-              accept: "image/jpeg,image/png",
+              accept: "image/jpeg,image/png,image/webp,image/heic,image/heif",
               hint: "The main photo at the top of the homepage."
+            }
+          - {
+              name: heroImageAlt,
+              label: "Hero photo description (optional)",
+              widget: string,
+              required: false,
+              hint: "Short description for screen readers & Google Images. Leave blank to keep the default description."
             }
           - {
               name: featureImage,
               label: "Story photo",
               widget: image,
               choose_url: false,
-              accept: "image/jpeg,image/png",
+              accept: "image/jpeg,image/png,image/webp,image/heic,image/heif",
               hint: "Shown next to the 'Handmade In Small Batches' section."
+            }
+          - {
+              name: featureImageAlt,
+              label: "Story photo description (optional)",
+              widget: string,
+              required: false,
+              hint: "Short description for screen readers & Google Images. Leave blank to keep the default description."
             }
           - name: badges
             label: "Trust badges"
@@ -2620,16 +2674,30 @@ singletons:
               label: "Main bio photo",
               widget: image,
               choose_url: false,
-              accept: "image/jpeg,image/png",
+              accept: "image/jpeg,image/png,image/webp,image/heic,image/heif",
               hint: "Shown next to your story heading."
+            }
+          - {
+              name: bioImageAlt,
+              label: "Main bio photo description (optional)",
+              widget: string,
+              required: false,
+              hint: "Short description for screen readers & Google Images. Leave blank to keep the default description."
             }
           - {
               name: secondaryImage,
               label: "Second photo",
               widget: image,
               choose_url: false,
-              accept: "image/jpeg,image/png",
+              accept: "image/jpeg,image/png,image/webp,image/heic,image/heif",
               hint: "Shown next to the 'Backroads, Porch Lights' section."
+            }
+          - {
+              name: secondaryImageAlt,
+              label: "Second photo description (optional)",
+              widget: string,
+              required: false,
+              hint: "Short description for screen readers & Google Images. Leave blank to keep the default description."
             }
           - name: community
             label: "“Find Us In The Wild” section"
@@ -2660,8 +2728,15 @@ singletons:
               label: "Gift card banner photo",
               widget: image,
               choose_url: false,
-              accept: "image/jpeg,image/png",
+              accept: "image/jpeg,image/png,image/webp,image/heic,image/heif",
               hint: "Background photo for the Digital Gift Card banner."
+            }
+          - {
+              name: giftCardImageAlt,
+              label: "Gift card banner photo description (optional)",
+              widget: string,
+              required: false,
+              hint: "Short description for screen readers. Leave blank to keep the default."
             }
           - name: filterUi
             label: "Phone filter bar wording"
@@ -2841,8 +2916,15 @@ singletons:
               label: "Contact photo",
               widget: image,
               choose_url: false,
-              accept: "image/jpeg,image/png",
+              accept: "image/jpeg,image/png,image/webp,image/heic,image/heif",
               hint: "Shown alongside the contact form."
+            }
+          - {
+              name: imageAlt,
+              label: "Contact photo description (optional)",
+              widget: string,
+              required: false,
+              hint: "Short description for screen readers & Google Images. Leave blank to keep the default description."
             }
           - { name: email, label: "Email address", widget: string, type: email, required: false }
           - {
@@ -3208,8 +3290,13 @@ singletons:
             label: "Photo"
             widget: image
             choose_url: false
-            accept: "image/jpeg,image/png"
-            hint: "Upload JPG or PNG (not iPhone .HEIC)."
+            accept: "image/jpeg,image/png,image/webp,image/heic,image/heif"
+            hint: "Upload JPG, PNG, WebP, or iPhone HEIC."
+          - name: imageAlt
+            label: "Photo description (optional)"
+            widget: string
+            required: false
+            hint: "Short description for screen readers. Leave blank to use the caption."
           - { name: caption, label: "Caption", widget: text, hint: "Short caption shown below the photo." }
           - { name: author, label: "Author name", widget: string, required: false, default: "Savanna" }
           - { name: handle, label: "Handle", widget: string, required: false, default: "@yallternativeliving" }

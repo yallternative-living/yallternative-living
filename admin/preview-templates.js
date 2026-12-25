@@ -772,8 +772,14 @@
       }
       if (Array.isArray(data.images)) {
         data.images.forEach(function (img) {
-          if (typeof img === "string" && img.trim() && rawImages.indexOf(img.trim()) === -1) {
-            rawImages.push(img.trim());
+          var src =
+            typeof img === "string"
+              ? img.trim()
+              : img && typeof img.photo === "string"
+                ? img.photo.trim()
+                : "";
+          if (src && rawImages.indexOf(src) === -1) {
+            rawImages.push(src);
           }
         });
       }

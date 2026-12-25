@@ -5059,6 +5059,25 @@ eq(
     }
   })();
 
+  // Backward-compatible products.images rendering (legacy string + { photo, alt })
+  (function () {
+    const html = main.cardGalleryHTML({
+      id: "salve-test",
+      name: "Test Salve",
+      image: "assets/img/sleep-salve.jpg",
+      images: [
+        "assets/img/sleep-salve-alt1.jpg",
+        { photo: "assets/img/beard-salve.jpg", alt: "Close-up of whipped salve texture" }
+      ]
+    });
+    assert(
+      html.includes('data-image="assets/img/sleep-salve-alt1.jpg"') &&
+        html.includes('data-image="assets/img/beard-salve.jpg"') &&
+        html.includes('data-alt="Close-up of whipped salve texture"'),
+      "cardGalleryHTML supports both legacy string entries and paired { photo, alt } objects in products.images"
+    );
+  })();
+
   await Promise.all(pendingAsync);
   console.log(`\nmain.test.js: ${passed} passed, ${failed} failed`);
   process.exit(failed ? 1 : 0);
