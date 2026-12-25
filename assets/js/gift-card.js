@@ -13,46 +13,11 @@
      Netlify function that used to serve this is deleted (404). */
   var BALANCE_URL = "/api/gift-card-balance";
 
-  /**
-   * Formats a numeric dollar amount into a standard currency string.
-   *
-   * Produces "$25" for whole dollar amounts and "$12.34" when cents are present,
-   * mirroring YLCart.money() and main.js formatMoney(). Kept local because
-   * the unit harness runs this file without the cart.
-   *
-   * @param {number|string} n Amount in dollars or convertible numeric value.
-   * @return {string} Formatted monetary string.
-   */
-  function money(n) {
-    var cents = Math.round((Number(n) || 0) * 100);
-    return cents % 100 === 0 ? "$" + cents / 100 : "$" + (cents / 100).toFixed(2);
-  }
-
-  /**
-   * Normalizes a gift card code into standard hyphenated uppercase format.
-   *
-   * Cards are issued as YALL-XXXX-XXXX-XXXX -- twelve characters over an
-   * A-Z2-9 alphabet with the ambiguous letters dropped. Shoppers type them in
-   * lowercase and paste them with the dashes eaten by their mail client, and
-   * an unnormalised code turns a valid card into a 404 nobody can explain.
-   * Legacy 8-character cards (YALL-XXXXXXXX) keep their single dash.
-   *
-   * @param {?string} code Raw user-entered gift card code string.
-   * @return {string} Normalized uppercase gift card code.
-   */
-  function normalizeGiftCardCode(code) {
-    var raw = String(code == null ? "" : code)
-      .toUpperCase()
-      .replace(/[^A-Z0-9]/g, "");
-    if (!raw) return "";
-    if (raw.indexOf("YALL") !== 0) return raw;
-    var body = raw.slice(4);
-    if (!body) return raw;
-    if (body.length === 12) {
-      return "YALL-" + body.slice(0, 4) + "-" + body.slice(4, 8) + "-" + body.slice(8);
-    }
-    return "YALL-" + body;
-  }
+  var utils = window.YL_UTILS;
+  var money = utils.money;
+  var normalizeGiftCardCode = utils.normalizeGiftCardCode;
+  var readJson = utils.readJsonSafely;
+  var escapeHtml = utils.escapeHtml;
 
   var presetBtns = document.querySelectorAll(".preset-btn");
   var customAmountGroup = document.getElementById("customAmountGroup");
@@ -241,34 +206,6 @@
   }
 
   /**
-   * Safely parses a Fetch Response body as JSON without throwing.
-   *
-   * The endpoint answers with an HTML error page or an empty body at least as
-   * often as it answers JSON, and res.json() rejects on both. Never let that
-   * rejection stand in for the real failure.
-   *
-   * @param {?Response} res Fetch response object to parse.
-   * @return {!Promise<?Object>} Promise resolving to parsed JSON data or null.
-   */
-  function readJson(res) {
-    if (!res || typeof res.json !== "function") return Promise.resolve(null);
-    var parsed;
-    try {
-      parsed = res.json();
-    } catch {
-      return Promise.resolve(null);
-    }
-    return Promise.resolve(parsed).then(
-      function (data) {
-        return data;
-      },
-      function () {
-        return null;
-      }
-    );
-  }
-
-  /**
    * Constructs an HTML markup string for an error alert box.
    *
    * Every message that reaches this box is server-supplied or shopper-typed:
@@ -285,21 +222,6 @@
       "</p>" +
       "</div>"
     );
-  }
-
-  /**
-   * Escapes unsafe HTML characters in a string to prevent XSS.
-   *
-   * @param {?string} str String containing potential markup characters.
-   * @return {string} HTML-escaped safe string.
-   */
-  function escapeHtml(str) {
-    return String(str || "")
-      .replace(/&/g, "&amp;")
-      .replace(/</g, "&lt;")
-      .replace(/>/g, "&gt;")
-      .replace(/"/g, "&quot;")
-      .replace(/'/g, "&#39;");
   }
 
   /**

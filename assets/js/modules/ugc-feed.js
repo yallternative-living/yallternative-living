@@ -2,18 +2,16 @@
  * @fileoverview UGC social proof feed module.
  * Decouples social proof card rendering and path safety.
  */
+/* global module, require */
 (function (global) {
   'use strict';
 
-  function attrEsc(str) {
-    if (str == null) return '';
-    return String(str)
-      .replace(/&/g, '&amp;')
-      .replace(/"/g, '&quot;')
-      .replace(/'/g, '&#39;')
-      .replace(/</g, '&lt;')
-      .replace(/>/g, '&gt;');
-  }
+  var utils =
+    (global && global.YL_UTILS) ||
+    (typeof module !== 'undefined' && module.exports && typeof require === 'function'
+      ? require('../storefront-utils.js')
+      : {});
+  var attrEsc = utils.escapeHtml;
 
   function safeUrl(url) {
     if (!url) return '';

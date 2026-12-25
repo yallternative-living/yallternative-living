@@ -14,6 +14,25 @@
 (function (root) {
   "use strict";
 
+  var utils =
+    root.YL_UTILS ||
+    (typeof module !== "undefined" && module.exports && typeof require === "function"
+      ? require("./storefront-utils.js")
+      : {});
+  var bundlePriceDollars = utils.bundlePriceFor;
+  var rootRelativeImage = utils.rootAbsImage;
+  var DEFAULT_VOLUME_PRICING = utils.DEFAULT_VOLUME_PRICING;
+  var getVolumePricingRules = utils.getVolumePricingRules;
+  var normalizeGiftCardCode = utils.normalizeGiftCardCode;
+  var readJsonSafely = utils.readJsonSafely;
+  var money = utils.money;
+  var todayInEasternCart = utils.todayInEastern;
+  var bundleMembersAvailable = utils.bundleMembersAvailable;
+  var getLoyaltyConfig = utils.getLoyaltyConfig;
+  var getCartProductMap = utils.getProductMap;
+  var escapeHtml = utils.escapeHtml;
+  var escapeAttr = utils.escapeHtml;
+
   var STORAGE_KEY = "yl-cart-v1";
   var CHECKOUT_URL = "/api/checkout"; // Cloudflare Worker route (workers/checkout.js)
   /* Same Worker, same-origin through the Netlify proxy. The legacy Netlify
@@ -292,31 +311,10 @@
    scripts/build-site-data.js and the three MUST agree -- the Worker is the
    one that actually charges, and a mismatch means the drawer quotes a price
    the customer is not billed. */
-  function bundlePriceDollars(bundle, baseSum, deltaSum) {
-    var deltas = Number(deltaSum) || 0;
-    var fixed = bundle && bundle.price;
-    if (typeof fixed === "number" && isFinite(fixed) && fixed > 0) {
-      return Math.round((fixed + deltas) * 100) / 100;
-    }
-    var pct = (bundle && bundle.discountPercent) || 0;
-    return Math.round((baseSum + deltas) * (1 - pct / 100) * 100) / 100;
-  }
-
   /* Gift-card amount bounds, the same numbers gift-card.js clamps to and
      workers/checkout.js enforces (GIFT_CARD_MIN / GIFT_CARD_MAX). */
   var GIFT_CARD_MIN_DOLLARS = 10;
   var GIFT_CARD_MAX_DOLLARS = 500;
-
-  /* Buttons on the generated product pages carry document-relative image
-     paths ("assets/img/x.jpg"), which resolve to /products/assets/... from
-     there -- every thumbnail in the drawer 404ed on a product page. The site
-     lives at the domain root, so make them root-relative once. */
-  function rootRelativeImage(src) {
-    var s = String(src || "").trim();
-    if (!s) return "";
-    if (/^(?:[a-z]+:)?\/\//i.test(s) || s.charAt(0) === "/" || s.indexOf("data:") === 0) return s;
-    return "/" + s.replace(/^(?:\.\.\/)+/, "").replace(/^\.\//, "");
-  }
 
   // Parse Snipcart-style custom-field options ("M[+0.00]|L[+2.00]") and return
   // the price delta for a chosen label. Keeps the cart reading the exact same
@@ -359,21 +357,6 @@
     return !isNaN(parsedQty) && parsedQty > 1 ? Math.min(parsedQty, MAX_QTY) : 1;
   }
 
-  var QUALIFYING_2OZ_SALVE_PRICE = 15;
-
-  var DEFAULT_VOLUME_PRICING = [
-    {
-      id: "salves-2oz",
-      name: "2 oz Salve Multi-Buy",
-      category: "salves",
-      qualifyingVariant: "2 oz",
-      minQuantity: 2,
-      unitPrice: QUALIFYING_2OZ_SALVE_PRICE,
-      label: "2+ for $15 each",
-      enabled: true
-    }
-  ];
-
   function getCatalog() {
     if (typeof root !== "undefined" && root && root.YL_PRODUCTS) return root.YL_PRODUCTS;
     if (typeof window !== "undefined" && window && window.YL_PRODUCTS) return window.YL_PRODUCTS;
@@ -381,21 +364,6 @@
     if (g && g.window && g.window.YL_PRODUCTS) return g.window.YL_PRODUCTS;
     if (g && g.YL_PRODUCTS) return g.YL_PRODUCTS;
     return null;
-  }
-
-  function getVolumePricingRules() {
-    var cat = getCatalog();
-    if (cat && Array.isArray(cat.volumePricing)) {
-      return cat.volumePricing.filter(function (r) {
-        return r && r.enabled !== false;
-      });
-    }
-    if (cat && cat.shop && Array.isArray(cat.shop.volumePricing)) {
-      return cat.shop.volumePricing.filter(function (r) {
-        return r && r.enabled !== false;
-      });
-    }
-    return DEFAULT_VOLUME_PRICING;
   }
 
   function getItemCategory(item) {
@@ -976,20 +944,6 @@
      length keeps its single dash rather than being regrouped into fours: the
      legacy 8-character cards (YALL-XXXXXXXX) are still live and still spend,
      so inventing dash positions for them would break a real code. */
-  function normalizeGiftCardCode(code) {
-    var raw = String(code == null ? "" : code)
-      .toUpperCase()
-      .replace(/[^A-Z0-9]/g, "");
-    if (!raw) return "";
-    if (raw.indexOf("YALL") !== 0) return raw;
-    var body = raw.slice(4);
-    if (!body) return raw;
-    if (body.length === 12) {
-      return "YALL-" + body.slice(0, 4) + "-" + body.slice(4, 8) + "-" + body.slice(8);
-    }
-    return "YALL-" + body;
-  }
-
   /* Query live remaining balance of a stored-value gift card.
 
      POSTed, not GETed: a code in the query string ends up in browser history,
@@ -1033,27 +987,6 @@
       function () {
         /* fetch itself rejected: offline, DNS, a dropped connection. */
         throw new Error(tr("cart.giftCardDown", null, GIFT_CARD_UNAVAILABLE));
-      }
-    );
-  }
-
-  /* A failing endpoint answers with an HTML error page or an empty body at
-     least as often as it answers with JSON, and res.json() rejects on both.
-     Never let that rejection replace the real failure with a parser error. */
-  function readJsonSafely(res) {
-    if (!res || typeof res.json !== "function") return Promise.resolve(null);
-    var parsed;
-    try {
-      parsed = res.json();
-    } catch {
-      return Promise.resolve(null);
-    }
-    return Promise.resolve(parsed).then(
-      function (data) {
-        return data;
-      },
-      function () {
-        return null;
       }
     );
   }
@@ -1180,15 +1113,6 @@
     var dollars = Number(raw);
     if (!isFinite(dollars)) return DEFAULT_FREE_SHIP;
     return dollars > 0 ? dollars : 0;
-  }
-
-  /* "$20" for whole dollars, "$21.60" only when there are cents -- the same
-     rule as main.js formatMoney(), gift-card.js and thank-you.js. Products
-     are priced in whole dollars; cents come from percentage discounts,
-     custom gift-card amounts and the totals that include them. */
-  function money(n) {
-    var cents = Math.round((Number(n) || 0) * 100);
-    return cents % 100 === 0 ? "$" + cents / 100 : "$" + (cents / 100).toFixed(2);
   }
 
   /* Multi-tier shipping and reward milestones from products.json
@@ -1768,25 +1692,6 @@
     return { when: String(evt.dateLabel || ""), where: place.join(", ") };
   }
 
-  function todayInEasternCart() {
-    try {
-      var parts = new Intl.DateTimeFormat("en-CA", {
-        timeZone: "America/New_York",
-        year: "numeric",
-        month: "2-digit",
-        day: "2-digit"
-      }).formatToParts(new Date());
-      var map = {};
-      parts.forEach(function (pt) {
-        map[pt.type] = pt.value;
-      });
-      if (map.year && map.month && map.day) return map.year + "-" + map.month + "-" + map.day;
-    } catch {
-      /* fallback below */
-    }
-    return new Date().toISOString().slice(0, 10);
-  }
-
   function upcomingPickupEvents() {
     var list =
       root.YL_EVENTS && Array.isArray(root.YL_EVENTS.upcoming) ? root.YL_EVENTS.upcoming : [];
@@ -1919,15 +1824,6 @@
      agree on what can be bought. */
   function isUnavailableProduct(p) {
     return !!p && (p.comingSoon === true || p.stock === 0 || p.inStock === false);
-  }
-
-  /* A gift set is only as available as its members. */
-  function bundleMembersAvailable(bundle) {
-    if (!bundle || !Array.isArray(bundle.productIds)) return true;
-    for (var i = 0; i < bundle.productIds.length; i++) {
-      if (isUnavailableProduct(catalogProduct(bundle.productIds[i]))) return false;
-    }
-    return true;
   }
 
   function sanitizeStoredItems(rawItems) {
@@ -3000,17 +2896,6 @@
         0,
         Math.round((sub + shippingCost - gcDiscount - promoDiscount) * 100) / 100
       )
-    };
-  }
-
-  function getLoyaltyConfig() {
-    var site = (root.YL_CONTENT && root.YL_CONTENT.site) || {};
-    return {
-      name: site.loyaltyPointsName || "Alt-Points",
-      singular: site.loyaltyPointsSingular || "Alt-Point",
-      rate: Number(site.loyaltyPointsPerDollar) > 0 ? Number(site.loyaltyPointsPerDollar) : 1,
-      emoji: site.loyaltyBadgeEmoji || "✨",
-      enabled: site.enableLoyaltyPoints !== false
     };
   }
 
@@ -4164,29 +4049,6 @@
     );
   }
 
-  var cartProductMapCache = null;
-
-  function getCartProductMap() {
-    var products = (root.YL_PRODUCTS && root.YL_PRODUCTS.products) || [];
-    var bundles = (root.YL_PRODUCTS && root.YL_PRODUCTS.bundles) || [];
-    var expectedCount = products.length + bundles.length * 2;
-    if (!cartProductMapCache || cartProductMapCache.size !== expectedCount) {
-      cartProductMapCache = new Map();
-      products.forEach(function (p) {
-        if (p && p.id) {
-          cartProductMapCache.set(p.id, p);
-        }
-      });
-      bundles.forEach(function (b) {
-        if (b && b.id) {
-          cartProductMapCache.set(b.id, b);
-          cartProductMapCache.set("bundle-" + b.id, b);
-        }
-      });
-    }
-    return cartProductMapCache;
-  }
-
   function upsellCard(id) {
     if (!footEl || typeof footEl.querySelectorAll !== "function") return null;
     var cards = footEl.querySelectorAll("[data-upsell-add]");
@@ -5140,19 +5002,6 @@
       existing.parentNode.removeChild(existing);
     }
     syncDockHeight();
-  }
-
-  function escapeHtml(s) {
-    return String(s == null ? "" : s)
-      .replace(/&/g, "&amp;")
-      .replace(/</g, "&lt;")
-      .replace(/>/g, "&gt;")
-      .replace(/"/g, "&quot;")
-      .replace(/'/g, "&#39;")
-      .replace(/`/g, "&#96;");
-  }
-  function escapeAttr(s) {
-    return escapeHtml(s);
   }
 
   /* ---------------- Public add methods ---------------- */
