@@ -159,7 +159,8 @@ eq(list[0].qty, 99, "addToList caps merged qty at 99");
    plus a top-level `locale`. The locale is the language the shopper is reading
    the shop in; the Worker validates it against the same six-code allow-list and
    forwards it as Stripe Checkout's `locale`, so a shopper browsing in Japanese
-   is not handed an English payment page. It is asserted here as part of the
+   is not handed an English payment page. `exactQuantities` asks the Worker to
+   refuse rather than sell fewer than the cart shows. It is asserted here as part of the
    payload SHAPE precisely so that adding another field to a checkout request
    stays a deliberate act -- everything in this object crosses the network. */
 eq(
@@ -172,6 +173,7 @@ eq(
       { id: "tank", qty: 2, variant: "M" },
       { id: "salve", qty: 1 }
     ],
+    exactQuantities: true,
     locale: "en"
   },
   "toCheckoutPayload shape (no prices leaked, language carried)"
@@ -227,6 +229,7 @@ eq(
       },
       { id: "tank-top", qty: 1, variant: "M" }
     ],
+    exactQuantities: true,
     locale: "en"
   },
   "toCheckoutPayload: gift metadata attached only to gift-card line"

@@ -238,9 +238,7 @@ async function run() {
   const seedWorkshops =
     onSite.workshops && onSite.workshops.length
       ? onSite.workshops
-      : (onSite.past || [])
-          .filter((e) => e && e.type === "Workshop")
-          .map((w) => Object.assign({}, w, { date: "2099-11-06", endDate: "2099-11-06" }));
+      : [{ name: "Salve Night", date: "2099-11-06", dateLabel: "November 6, 2099" }];
   onSite.workshops = seedWorkshops.map((w) =>
     Object.assign({}, w, { ticketUrl: "", price: Number(w.price) > 0 ? w.price : 25, spots: 10 })
   );
@@ -250,7 +248,7 @@ async function run() {
     .filter(Boolean);
   assert(
     onSiteCards.length === onSite.workshops.length && onSiteCards.length > 0,
-    "the real workshops, sold on the site, all get a card ticket id (and there are some)"
+    "workshops sold on the site all get a card ticket id (and there are some)"
   );
   eq(
     tickets.ticketEntriesOf(onSite, "2000-01-01").map((t) => t.id),

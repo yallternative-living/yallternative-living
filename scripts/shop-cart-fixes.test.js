@@ -1,7 +1,7 @@
 /**
  * @fileoverview The cart-side fixes from the 2026-12 rendered shop audit,
- * driven through assets/js/cart.js's pure exports against the real catalogue
- * (assets/data/products.json):
+ * driven through assets/js/cart.js's pure exports against a copy of
+ * the shop's catalogue (scripts/fixtures/catalog):
  *
  *   1. A build-your-own box carries the scent/blend/size picked for each
  *      member (`bundleVariants`, the gift-set shape): resolveBoxChoices
@@ -27,7 +27,7 @@ global.window = global.window || {};
 const cart = require("../assets/js/cart.js");
 
 const CATALOG = JSON.parse(
-  fs.readFileSync(path.join(__dirname, "..", "assets", "data", "products.json"), "utf8")
+  fs.readFileSync(path.join(__dirname, "fixtures", "catalog", "products.json"), "utf8")
 );
 
 let passed = 0;
