@@ -2093,7 +2093,7 @@ const ROUTES = {
   // All fulfilment routes are listed here even though several are GET-only
   // (and /fulfillment/inventory handles both GET and POST) and are dispatched
   // by their own branches below. The router's `known` check is
-  // `hasOwnProperty(ROUTES, route)`, so a route missing from this table 404s
+  // `Object.hasOwn(ROUTES, route)`, so a route missing from this table 404s
   // before any method branch runs -- which is exactly what happened to
   // /unfulfilled-orders between 2026-09-15 and 2026-09-16: the handler
   // existed, the GET branch existed, and the dashboard still got a 404,
@@ -4018,7 +4018,7 @@ export default {
   async fetch(request, env, ctx) {
     const origin = request.headers.get("Origin") || "";
     const route = routeOf(new URL(request.url).pathname);
-    const known = route === "/checkout" || Object.prototype.hasOwnProperty.call(ROUTES, route);
+    const known = route === "/checkout" || Object.hasOwn(ROUTES, route);
 
     if (request.method === "OPTIONS") {
       // Preflight for a route that does not exist still gets a CORS answer;

@@ -1624,7 +1624,7 @@ function validateDictionaryCoverage(locales, runtimeManifest, basisDoc, cmsKeys,
      the finished string is a literal nowhere. */
   const sourceCache = {};
   function readSource(rel) {
-    if (!Object.prototype.hasOwnProperty.call(sourceCache, rel)) {
+    if (!Object.hasOwn(sourceCache, rel)) {
       const p = path.join(ROOT, rel);
       if (fs.existsSync(p)) {
         const raw = fs.readFileSync(p, "utf8");
@@ -1744,7 +1744,7 @@ function validateDictionaryCoverage(locales, runtimeManifest, basisDoc, cmsKeys,
       }
     });
     const extra = Object.keys(phrases).filter(function (k) {
-      return !Object.prototype.hasOwnProperty.call(enPhrases, k);
+      return !Object.hasOwn(enPhrases, k);
     });
     if (missing.length) {
       /* The `auto.` prefix is minted by scripts/i18n-new-strings.js, so a run
@@ -7136,7 +7136,7 @@ function buildSiteData() {
   const gitDateCache = {};
   function gitLastModified(file) {
     if (!historyComplete) return "";
-    if (Object.prototype.hasOwnProperty.call(gitDateCache, file)) return gitDateCache[file];
+    if (Object.hasOwn(gitDateCache, file)) return gitDateCache[file];
     let out;
     try {
       out = require("child_process")

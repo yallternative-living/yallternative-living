@@ -81,12 +81,12 @@ function createStaticServer(port) {
    generated-directory entry ("journal/*.html [dark]") for a page under that
    directory, else the default. */
 function baselineFor(label) {
-  if (Object.prototype.hasOwnProperty.call(INCOMPLETE_BASELINE, label)) {
+  if (Object.hasOwn(INCOMPLETE_BASELINE, label)) {
     return INCOMPLETE_BASELINE[label];
   }
   const m = /^([^/]+)\/[^ ]+\.html (\[\w+\])$/.exec(label);
   const wildcard = m ? `${m[1]}/*.html ${m[2]}` : null;
-  if (wildcard && Object.prototype.hasOwnProperty.call(INCOMPLETE_BASELINE, wildcard)) {
+  if (wildcard && Object.hasOwn(INCOMPLETE_BASELINE, wildcard)) {
     return INCOMPLETE_BASELINE[wildcard];
   }
   return INCOMPLETE_BASELINE_DEFAULT;
@@ -567,11 +567,11 @@ const INTERACTIVE_INCOMPLETE_BASELINE = {
 const INTERACTIVE_INCOMPLETE_DEFAULT = 0;
 
 function interactiveBaselineFor(label) {
-  if (Object.prototype.hasOwnProperty.call(INTERACTIVE_INCOMPLETE_BASELINE, label)) {
+  if (Object.hasOwn(INTERACTIVE_INCOMPLETE_BASELINE, label)) {
     return INTERACTIVE_INCOMPLETE_BASELINE[label];
   }
   const wildcard = label.replace(/^products\/[^ ]+\.html /, "products/*.html ");
-  if (Object.prototype.hasOwnProperty.call(INTERACTIVE_INCOMPLETE_BASELINE, wildcard)) {
+  if (Object.hasOwn(INTERACTIVE_INCOMPLETE_BASELINE, wildcard)) {
     return INTERACTIVE_INCOMPLETE_BASELINE[wildcard];
   }
   return INTERACTIVE_INCOMPLETE_DEFAULT;
