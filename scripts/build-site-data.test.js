@@ -4065,5 +4065,29 @@ assert(
   );
 })();
 
+/* Shared site-metadata module parity & TOP_PAGES contract */
+(function testSiteMetadataModule() {
+  const siteMetadata = require("./lib/site-metadata.js");
+  assert(
+    siteMetadata.escapeHtml === buildScript.escapeHtml,
+    "site-metadata.escapeHtml matches build-site-data.escapeHtml re-export"
+  );
+  assert(
+    siteMetadata.truncateForMeta === buildScript.truncateForMeta,
+    "site-metadata.truncateForMeta matches build-site-data.truncateForMeta re-export"
+  );
+  assert(
+    siteMetadata.productImageSrc === buildScript.productImageSrc,
+    "site-metadata.productImageSrc matches build-site-data.productImageSrc re-export"
+  );
+  assert(Array.isArray(siteMetadata.TOP_PAGES), "site-metadata.TOP_PAGES is an array");
+  eq(siteMetadata.TOP_PAGES.length, 16, "site-metadata.TOP_PAGES contains all 16 top-level pages");
+  assert(
+    siteMetadata.TOP_PAGES.includes("safety.html"),
+    "site-metadata.TOP_PAGES includes safety.html"
+  );
+  assert(Object.isFrozen(siteMetadata.TOP_PAGES), "site-metadata.TOP_PAGES is frozen");
+})();
+
 console.log(`\nbuild-site-data.test.js: ${passed} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);

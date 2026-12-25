@@ -23,6 +23,7 @@ const fs = require("fs");
 const path = require("path");
 const vm = require("vm");
 const { execSync } = require("child_process");
+const { TOP_PAGES } = require("./lib/site-metadata.js");
 
 const ROOT = path.join(__dirname, "..");
 const TOTAL_START_TIME = Date.now();
@@ -589,23 +590,6 @@ function section(title) {
     pass(`Validated ${jsonParsedCount}/${canonicalFiles.length} canonical source JSON data files`);
 
     // 3. JSON-LD structured data validation across all routes
-    const TOP_PAGES = [
-      "index.html",
-      "shop.html",
-      "about.html",
-      "contact.html",
-      "events.html",
-      "faq.html",
-      "privacy.html",
-      "terms.html",
-      "policies.html",
-      "404.html",
-      "thank-you.html",
-      "welcome.html",
-      "journal.html",
-      "reviews.html",
-      "orders.html"
-    ];
     let jsonLdBlockCount = 0;
     const allHtmlPages = [...TOP_PAGES];
 

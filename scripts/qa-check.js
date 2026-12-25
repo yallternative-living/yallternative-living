@@ -27,47 +27,11 @@ var { execSync } = require("child_process");
    below has to know about them -- and the CSP checks further down assert that
    NO Umami host is allow-listed precisely because these paths exist. */
 var analyticsProxy = require("./lib/analytics-proxy");
+var { escapeHtml, TOP_PAGES } = require("./lib/site-metadata.js");
 var cmsRules = require("../admin/cms-validation-rules.js");
 
-/* Mirrors escapeHtml() in scripts/build-site-data.js -- this check
-   independently re-derives the expected FAQ HTML and diffs it against
-   what build-data actually wrote, so the two escaping implementations
-   must stay in lockstep or every FAQ answer with an apostrophe "fails". */
-function escapeHtml(s) {
-  return String(s == null ? "" : s)
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;")
-    .replace(/'/g, "&#39;")
-    .replace(/`/g, "&#96;");
-}
-
 var ROOT = path.join(__dirname, "..");
-var PAGES = [
-  "index.html",
-  "shop.html",
-  "about.html",
-  "contact.html",
-  "events.html",
-  "faq.html",
-  "privacy.html",
-  "terms.html",
-  "policies.html",
-  "404.html",
-  "thank-you.html",
-  "welcome.html",
-  "journal.html",
-  "reviews.html",
-  // The unified passwordless order history + single-order receipt lookup.
-  // Noindexed and absent from sitemap.xml, but it ships every piece of chrome
-  // the other pages do.
-  "orders.html",
-  // The MoCRA adverse-event page. It ships the same chrome as every other
-  // top-level page (Tawk block, search modal, footer, Umami marker), so it
-  // belongs in this list or none of those assertions would ever see it.
-  "safety.html"
-];
+var PAGES = TOP_PAGES;
 
 /* The generated pages: one products/<id>.html per product and one
    journal/<slug>.html per published post. Both directories are built by
