@@ -1089,6 +1089,74 @@ eq(YLCart.count(), 3, "restoreCartFromUrl restores exact quantities (2 + 1 = 3)"
 const storedAfterShare = storedItems();
 eq(storedAfterShare.length, 2, "restoreCartFromUrl persists restored items to localStorage");
 
+// 3b. Recovery Cart URL Hydration (?cart=...&recovery=1)
+let lastReplacedUrl = null;
+const prevReplaceState = mockWindow.history && mockWindow.history.replaceState;
+const prevLocation = mockWindow.location;
+mockWindow.location = { pathname: "/shop.html", search: "", hash: "" };
+mockWindow.history = mockWindow.history || {};
+mockWindow.history.replaceState = function (_state, _title, url) {
+  lastReplacedUrl = url;
+};
+
+// Even when enableShareCart is false, recovery=1 still restores.
+mockWindow.YL_CONTENT.site.enableShareCart = false;
+storage.clear();
+YLCart.init({ force: true });
+eq(
+  YLCart.restoreCartFromUrl("?cart=lavender-soak:2"),
+  false,
+  "plain share link stays disabled when enableShareCart is false"
+);
+const recoveredDisabledShare = YLCart.restoreCartFromUrl(
+  "?cart=lavender-soak:2,frankincense-salve:1:2oz&recovery=1&utm_source=email"
+);
+assert(recoveredDisabledShare, "recovery=1 restores cart even when enableShareCart is false");
+eq(YLCart.count(), 3, "recovery=1 restores exact quantities");
+assert(
+  lastReplacedUrl &&
+    !lastReplacedUrl.includes("cart=") &&
+    !lastReplacedUrl.includes("recovery=") &&
+    lastReplacedUrl.includes("utm_source=email"),
+  "recovery=1 strips cart and recovery params while preserving other query params"
+);
+
+// Opening recovery link in the same browser that already holds the cart must NOT double quantities.
+const recoveredAgain = YLCart.restoreCartFromUrl(
+  "?cart=lavender-soak:2,frankincense-salve:1:2oz&recovery=1"
+);
+assert(recoveredAgain, "recovery=1 returns true on repeat open");
+eq(YLCart.items().length, 2, "recovery=1 does not duplicate matching lines");
+eq(
+  YLCart.count(),
+  3,
+  "recovery=1 does not double quantities already in localStorage (still 2 + 1 = 3)"
+);
+
+// Sold-out / unavailable items in a recovery link are reported via tpl.cartShareLost while keeping available items.
+const recoveredWithLost = YLCart.restoreCartFromUrl(
+  "?cart=lavender-soak:1,does-not-exist-item:1&recovery=1"
+);
+assert(recoveredWithLost, "recovery=1 restores available items when another line is unavailable");
+eq(
+  YLCart.items().find((i) => i.id === "lavender-soak").qty,
+  1,
+  "recovery=1 replaces matching line quantity rather than incrementing"
+);
+const drawerFoot = mockDocument.body.children
+  .find((child) => child.id === "yl-cart-drawer")
+  .querySelector("#yl-cart-foot");
+assert(
+  drawerFoot.innerHTML.includes("yl-cart-storage-notice") &&
+    (drawerFoot.innerHTML.includes("couldn't add") ||
+      drawerFoot.innerHTML.includes("couldn&#39;t add")),
+  "recovery=1 surfaces lost-item notice when a line cannot be restored"
+);
+
+mockWindow.YL_CONTENT.site.enableShareCart = true;
+mockWindow.location = prevLocation;
+if (prevReplaceState) mockWindow.history.replaceState = prevReplaceState;
+
 // 4. Alt-Points Loyalty Wallet UI & 1-Click Redemption
 storage.clear();
 storage.set(

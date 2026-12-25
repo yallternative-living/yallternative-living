@@ -62,6 +62,7 @@ import { giftCardLedger, LedgerError } from "../state/gift-card-ledger.js";
 import { commitPromoRedemption, releasePromoRedemption } from "../state/promo-redemptions.js";
 import {
   creditLoyaltyForOrder,
+  retentionConfig,
   scheduleOrderSequence,
   scheduleRecoveryEmail
 } from "./retention-emails.js";
@@ -2215,9 +2216,18 @@ export async function processStripeEvent(event, env, ctx) {
       failures.push(`inventory: ${err && err.message}`);
     }
     try {
-      // Only when Stripe issued a recovery URL, the shopper left an address,
-      // AND they opted in to promotional email in Checkout's own consent box.
-      outcome.recovery = env.STATE_DB ? await scheduleRecoveryEmail(env.STATE_DB, session) : null;
+      // Only when Stripe issued a recovery URL (or checkout.js recorded a
+      // storefront recovery_cart fallback for tracked-stock carts), the
+      // shopper left an address, AND they opted in to promotional email in
+      // Checkout's own consent box.
+      outcome.recovery = env.STATE_DB
+        ? await scheduleRecoveryEmail(
+            env.STATE_DB,
+            session,
+            Date.now(),
+            retentionConfig(env).siteOrigin
+          )
+        : null;
     } catch (err) {
       failures.push(`recovery: ${err && err.message}`);
     }
