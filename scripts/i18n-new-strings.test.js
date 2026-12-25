@@ -472,5 +472,43 @@ assertEqual(
   "withoutKeys drops the named keys, keeps the rest in order and keeps meta"
 );
 
+// ---------------------------------------------------------------------------
+// 9. Image alt classification & extractor wiring.
+// ---------------------------------------------------------------------------
+const imgClassified = tool.classifyReachable(
+  [
+    {
+      text: firstProduct.name,
+      kind: "alt",
+      pages: ["shop.html"],
+      surfaces: []
+    },
+    {
+      text: "Fresh lavender sprigs drying on a wooden shelf in Landrum, SC",
+      kind: "alt",
+      pages: ["about.html"],
+      surfaces: []
+    }
+  ],
+  ctx
+);
+assertEqual(
+  imgClassified.candidates.length,
+  1,
+  "descriptive img[alt] is classified as a translation candidate"
+);
+assertEqual(imgClassified.candidates[0].kind, "alt", "candidate preserves kind='alt'");
+assertEqual(imgClassified.skipped.length, 1, "proper-noun product name img[alt] is skipped");
+assertEqual(
+  imgClassified.skipped[0].reason,
+  "catalog-atom",
+  "product name img[alt] is skipped as catalog-atom"
+);
+const extractorSrc = fs.readFileSync(path.join(ROOT, "scripts/extract-i18n-strings.js"), "utf8");
+assert(
+  extractorSrc.indexOf('node.tagName === "IMG" && node.hasAttribute("alt")') !== -1,
+  "extract-i18n-strings.js collects img[alt] attributes in inPageCollect()"
+);
+
 console.log("\n" + passed + " passed, " + failed + " failed");
 process.exit(failed ? 1 : 0);
