@@ -65,7 +65,7 @@ export async function handleGiftCardBalance(request, env, origin) {
     );
   }
 
-  const limit = await checkRateLimit(env, `gift-card-balance:${clientIp(request)}`, {
+  const limit = await checkRateLimit(env, `gift-card-balance:${await clientIp(request, env)}`, {
     ...BALANCE_RATE_LIMIT,
     failOpen: true
   });

@@ -2196,7 +2196,7 @@ async function handleCheckout(request, env, ctx, origin) {
     // checkout down -- the one thing the comment above promises it never does.
     let limit = { success: true, source: "none" };
     try {
-      limit = await checkRateLimit(env, `checkout:${clientIp(request)}`, {
+      limit = await checkRateLimit(env, `checkout:${await clientIp(request, env)}`, {
         ...CHECKOUT_RATE_LIMIT,
         failOpen: true
       });
@@ -3400,7 +3400,7 @@ function serializeExpressItems(lineItems) {
 async function handleExpressCheckout(request, env, ctx, origin) {
   let limit = { success: true, source: "none" };
   try {
-    limit = await checkRateLimit(env, `checkout:${clientIp(request)}`, {
+    limit = await checkRateLimit(env, `checkout:${await clientIp(request, env)}`, {
       ...CHECKOUT_RATE_LIMIT,
       failOpen: true
     });

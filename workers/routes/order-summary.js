@@ -53,7 +53,7 @@ function centsOrNull(value) {
 }
 
 export async function handleOrderSummary(request, env, origin) {
-  const limit = await checkRateLimit(env, `order-summary:${clientIp(request)}`, {
+  const limit = await checkRateLimit(env, `order-summary:${await clientIp(request, env)}`, {
     ...ORDER_SUMMARY_RATE_LIMIT,
     failOpen: true
   });

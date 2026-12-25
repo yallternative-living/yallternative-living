@@ -487,7 +487,7 @@ export async function handleOrderClaim(request, env, origin, ctx) {
     return json({ error: "Order history is switched off." }, 404, origin, env);
   }
 
-  const ipLimit = await checkRateLimit(env, `order-claims:${clientIp(request)}`, {
+  const ipLimit = await checkRateLimit(env, `order-claims:${await clientIp(request, env)}`, {
     ...CLAIM_IP_RATE_LIMIT,
     failOpen: true
   });

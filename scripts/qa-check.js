@@ -3487,6 +3487,24 @@ try {
         "found " + redirectMatch[2]
       );
     }
+
+    // Signed proxy redirect: Netlify attaches an HS256 x-nf-sign JWT using the
+    // API_PROXY_SIGNING_SECRET env var so the Worker can authenticate the proxy
+    // hop before trusting X-Forwarded-For.
+    var apiRedirectBlock = netlifySrc.match(
+      /\[\[redirects\]\]\s*\n\s*from\s*=\s*"\/api\/\*"[\s\S]*?(?=\n\[\[|$)/
+    );
+    if (
+      apiRedirectBlock &&
+      /^\s*signed\s*=\s*"API_PROXY_SIGNING_SECRET"\s*$/m.test(apiRedirectBlock[0])
+    ) {
+      ok('API proxy signs forwarded requests with signed = "API_PROXY_SIGNING_SECRET"');
+    } else {
+      fail(
+        'API proxy signs forwarded requests with signed = "API_PROXY_SIGNING_SECRET"',
+        "missing signed attribute on /api/* redirect rule"
+      );
+    }
   }
 } catch (e) {
   fail("checkout proxy wiring", e.message);

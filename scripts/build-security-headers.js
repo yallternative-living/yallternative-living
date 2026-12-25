@@ -889,7 +889,8 @@ function run() {
     API_PROXY_TO +
     '"\n' +
     "  status = 200\n" +
-    "  force = true\n\n" +
+    "  force = true\n" +
+    '  signed = "API_PROXY_SIGNING_SECRET"\n\n' +
     // ---- the first-party analytics proxy ----
     // Two explicit paths, never a splat, and deliberately ABOVE the clean-URL
     // 301s further down: an extensionless-twin rule that ever grew a wildcard

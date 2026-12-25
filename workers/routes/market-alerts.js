@@ -129,7 +129,7 @@ export async function handleMarketAlerts(request, env, origin) {
     return done({ error: "Please enter a valid email address." }, 400);
   }
 
-  const limit = await checkRateLimit(env, `market-alerts:${clientIp(request)}`, {
+  const limit = await checkRateLimit(env, `market-alerts:${await clientIp(request, env)}`, {
     ...MARKET_ALERT_RATE_LIMIT,
     failOpen: true
   });

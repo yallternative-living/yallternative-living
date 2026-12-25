@@ -34,7 +34,7 @@ const NOT_FOUND_BODY = {
 };
 
 export async function handleOrderStatus(request, env, origin) {
-  const limit = await checkRateLimit(env, `order-status:${clientIp(request)}`, {
+  const limit = await checkRateLimit(env, `order-status:${await clientIp(request, env)}`, {
     ...ORDER_STATUS_RATE_LIMIT,
     failOpen: true
   });

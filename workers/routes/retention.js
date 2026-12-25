@@ -74,7 +74,7 @@ async function readBody(request) {
 }
 
 async function limited(request, env, key, limit) {
-  const result = await checkRateLimit(env, `${key}:${clientIp(request)}`, {
+  const result = await checkRateLimit(env, `${key}:${await clientIp(request, env)}`, {
     ...limit,
     failOpen: true
   });

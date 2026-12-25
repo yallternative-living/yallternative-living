@@ -340,7 +340,7 @@ async function run() {
     const opts = {
       promoCodes: { WELCOME10: mockPromo("WELCOME10", { percent: 10 }) },
       env: limiterEnv,
-      headers: { "X-Forwarded-For": ip }
+      headers: { "CF-Connecting-IP": ip }
     };
     let last = null;
     for (let i = 0; i < promo.PROMO_PREVIEW_RATE_LIMIT.limit; i++) {
@@ -356,12 +356,12 @@ async function run() {
     eq(malformed.data.reason, "malformed", "a malformed guess is answered even when throttled");
     const other = await executePreview(
       { code: "WELCOME10", items: CART },
-      { ...opts, headers: { "X-Forwarded-For": "198.51.100.7" } }
+      { ...opts, headers: { "CF-Connecting-IP": "198.51.100.7" } }
     );
     eq(other.status, 200, "another client is not affected");
     const open = await executePreview(
       { code: "WELCOME10", items: CART },
-      { ...opts, env: {}, headers: { "X-Forwarded-For": ip } }
+      { ...opts, env: {}, headers: { "CF-Connecting-IP": ip } }
     );
     eq(open.status, 200, "with no limiter backend the preview fails open");
   }

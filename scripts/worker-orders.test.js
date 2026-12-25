@@ -177,7 +177,7 @@ function post(pathname, body, headers = {}) {
     headers: {
       "Content-Type": "application/json",
       Origin: SITE,
-      "X-Forwarded-For": freshIp(),
+      "CF-Connecting-IP": freshIp(),
       ...headers
     },
     body: JSON.stringify(body)
@@ -187,7 +187,7 @@ function post(pathname, body, headers = {}) {
 function get(pathname, headers = {}) {
   return new Request(`${SITE}${pathname}`, {
     method: "GET",
-    headers: { Accept: "application/json", "X-Forwarded-For": freshIp(), ...headers }
+    headers: { Accept: "application/json", "CF-Connecting-IP": freshIp(), ...headers }
   });
 }
 
@@ -980,7 +980,7 @@ async function testRequestLink() {
         post(
           "/api/orders/request-link",
           { email: `fresh${i}@example.com` },
-          { "X-Forwarded-For": ip }
+          { "CF-Connecting-IP": ip }
         ),
         env,
         ctx
@@ -1366,7 +1366,7 @@ async function testList() {
     const statuses = [];
     for (let i = 0; i < routes.ORDERS_LIST_RATE_LIMIT.limit + 1; i++) {
       const res = await worker.fetch(
-        get("/api/orders?token=v1.x.y", { "X-Forwarded-For": ip }),
+        get("/api/orders?token=v1.x.y", { "CF-Connecting-IP": ip }),
         env,
         noCtx
       );

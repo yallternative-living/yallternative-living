@@ -2723,14 +2723,14 @@ async function runWorkerCheckoutTests() {
     for (let i = 0; i < workerModule.CHECKOUT_RATE_LIMIT.limit; i++) {
       const r = await executeCheckout(cart, {
         env: limiterEnv,
-        headers: { "X-Forwarded-For": ip }
+        headers: { "CF-Connecting-IP": ip }
       });
       lastStatus = r.status;
     }
     eq(lastStatus, 200, "checkouts up to the limit succeed");
     const over = await executeCheckout(cart, {
       env: limiterEnv,
-      headers: { "X-Forwarded-For": ip }
+      headers: { "CF-Connecting-IP": ip }
     });
     eq(over.status, 429, "one more in the same minute is rate limited");
     eq(
@@ -2741,17 +2741,20 @@ async function runWorkerCheckoutTests() {
     eq(over.sessionParams, null, "...and never reaches Stripe");
     const other = await executeCheckout(cart, {
       env: limiterEnv,
-      headers: { "X-Forwarded-For": "198.51.100.9" }
+      headers: { "CF-Connecting-IP": "198.51.100.9" }
     });
     eq(other.status, 200, "another client is not affected");
-    // Spoof attempt: junk prepended to XFF does not pick a new bucket when the
-    // Netlify hop appended the real client after it.
+    // Spoof attempt: unsigned X-Forwarded-For prefixes do not escape the
+    // CF-Connecting-IP bucket on direct traffic.
     const spoof = await executeCheckout(cart, {
       env: limiterEnv,
-      headers: { "X-Forwarded-For": `10.0.0.${Math.floor(Math.random() * 250)}, ${ip}` }
+      headers: {
+        "CF-Connecting-IP": ip,
+        "X-Forwarded-For": `10.0.0.${Math.floor(Math.random() * 250)}, ${ip}`
+      }
     });
     eq(spoof.status, 429, "a prepended X-Forwarded-For entry does not escape the bucket");
-    const open = await executeCheckout(cart, { headers: { "X-Forwarded-For": ip } });
+    const open = await executeCheckout(cart, { headers: { "CF-Connecting-IP": ip } });
     eq(open.status, 200, "with no limiter backend, checkout fails open");
   }
 

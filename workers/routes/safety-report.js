@@ -441,7 +441,8 @@ export async function handleSafetyReport(request, env, origin) {
     throw err;
   }
 
-  const limit = await checkRateLimit(env, `safety-report:${clientIp(request)}`, {
+  const ip = await clientIp(request, env);
+  const limit = await checkRateLimit(env, `safety-report:${ip}`, {
     ...SAFETY_REPORT_RATE_LIMIT,
     failOpen: true
   });
@@ -482,7 +483,7 @@ export async function handleSafetyReport(request, env, origin) {
 
   const reference = safetyReference();
   row.created_at = Date.now();
-  const ipHash = await hashIp(env, clientIp(request));
+  const ipHash = await hashIp(env, ip);
 
   try {
     await ensureSchema(env.STATE_DB);

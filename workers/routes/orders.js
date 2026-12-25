@@ -196,7 +196,7 @@ export async function handleOrdersRequestLink(request, env, origin, ctx) {
     (site && site.automations && typeof site.automations === "object" && site.automations) || {};
 
   const emailHash = await hashEmail(email);
-  const perClient = await checkRateLimit(env, `orders-link:${clientIp(request)}`, {
+  const perClient = await checkRateLimit(env, `orders-link:${await clientIp(request, env)}`, {
     ...ORDERS_LINK_RATE_LIMIT,
     failOpen: true
   });
@@ -268,7 +268,7 @@ export async function handleOrdersList(request, env, origin, ctx) {
   }
   if (!(await historyEnabled(env, ctx))) return switchedOff(origin, env);
 
-  const limit = await checkRateLimit(env, `orders-list:${clientIp(request)}`, {
+  const limit = await checkRateLimit(env, `orders-list:${await clientIp(request, env)}`, {
     ...ORDERS_LIST_RATE_LIMIT,
     failOpen: true
   });

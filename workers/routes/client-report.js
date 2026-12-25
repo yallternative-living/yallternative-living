@@ -222,7 +222,7 @@ export async function handleClientReport(request, env, origin, ctx) {
 
   let limit = { success: true };
   try {
-    limit = await checkRateLimit(env, `client-report:${clientIp(request)}`, {
+    limit = await checkRateLimit(env, `client-report:${await clientIp(request, env)}`, {
       ...CLIENT_REPORT_RATE_LIMIT,
       failOpen: true
     });

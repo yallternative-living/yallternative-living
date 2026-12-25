@@ -304,7 +304,7 @@ export async function handlePromoPreview(request, env, origin, ctx, deps) {
   const site = await loadSiteSettings(env, ctx);
   if (site.enablePromoCodes === false) return json(miss("disabled"), 200, origin, env);
 
-  const limit = await checkRateLimit(env, `promo-preview:${clientIp(request)}`, {
+  const limit = await checkRateLimit(env, `promo-preview:${await clientIp(request, env)}`, {
     ...PROMO_PREVIEW_RATE_LIMIT,
     failOpen: true
   });

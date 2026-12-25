@@ -231,7 +231,8 @@ export default {
       // somebody else's allowance.
       const tooMany = () =>
         json({ error: "Too many requests. Please wait a bit and try again." }, 429, origin, env);
-      const byIp = await checkRateLimit(env, `form:ip:${clientIp(request)}`, {
+      const ip = await clientIp(request, env);
+      const byIp = await checkRateLimit(env, `form:ip:${ip}`, {
         ...FORM_IP_RATE_LIMIT,
         failOpen: true
       });
@@ -251,7 +252,7 @@ export default {
         body: new URLSearchParams({
           secret: env.TURNSTILE_SECRET_KEY,
           response: turnstileToken || "",
-          remoteip: request.headers.get("CF-Connecting-IP") || ""
+          remoteip: ip !== "unknown" ? ip : ""
         })
       });
       const outcome = await verify.json();

@@ -369,7 +369,7 @@ async function handleSubmission(kind, request, env, origin) {
     );
   let byIp = { success: true };
   try {
-    byIp = await checkRateLimit(env, `form:ip:${clientIp(request)}`, {
+    byIp = await checkRateLimit(env, `form:ip:${await clientIp(request, env)}`, {
       ...CONTACT_IP_RATE_LIMIT,
       failOpen: true
     });
