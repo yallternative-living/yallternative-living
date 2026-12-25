@@ -2559,19 +2559,32 @@
      re-measure whenever its box changes. */
   var DOCK_MAX_SHARE = 0.6;
   var dockObserver = null;
-  function watchDockHeight() {
-    if (dockObserver || !footEl || typeof ResizeObserver !== "function") return;
-    dockObserver = new ResizeObserver(function () {
-      syncDockHeight();
-    });
-    dockObserver.observe(footEl);
+  var observedDrawer = null;
+  var observedDock = null;
+  function watchDockHeight(dock) {
+    if (!drawer || typeof ResizeObserver !== "function") return;
+    if (!dockObserver) {
+      dockObserver = new ResizeObserver(function () {
+        syncDockHeight();
+      });
+    }
+    if (drawer !== observedDrawer) {
+      if (observedDrawer) dockObserver.unobserve(observedDrawer);
+      dockObserver.observe(drawer);
+      observedDrawer = drawer;
+    }
+    if (dock !== observedDock) {
+      if (observedDock) dockObserver.unobserve(observedDock);
+      if (dock) dockObserver.observe(dock);
+      observedDock = dock || null;
+    }
   }
 
   function syncDockHeight() {
-    watchDockHeight();
     if (!drawer || !footEl || !drawer.style) return;
     if (typeof drawer.style.setProperty !== "function") return;
     var dock = footEl.querySelector(".yl-cart-foot-dock");
+    watchDockHeight(dock);
     var h = dock && typeof dock.offsetHeight === "number" ? dock.offsetHeight : 0;
     if (h > 0) drawer.style.setProperty("--yl-cart-dock-h", h + "px");
     else drawer.style.removeProperty("--yl-cart-dock-h");

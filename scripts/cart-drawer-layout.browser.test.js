@@ -563,6 +563,164 @@ async function testPhoneSingleScroller(browser, base) {
   }
 }
 
+/* Desktop single-scroller layout (1280x800): one scroll band >= 500px between
+   sticky header and sticky dock, no focus parked under either sticky edge when
+   tabbing forward or backward, and dynamic ResizeObserver unpinning via
+   data-yl-dock-tall when the dock outgrows 60% of the drawer (e.g. 200% zoom). */
+async function testDesktopSingleScroller(browser, base) {
+  const tag = "1280x800 desktop single-scroller";
+  const page = await openCatalogueCart(browser, base, 1280, 800, { count: 3, pick: "any" });
+  const m = await page.evaluate(() => {
+    const drawer = document.getElementById("yl-cart-drawer");
+    const head = drawer && drawer.querySelector(".yl-cart-head");
+    const items = document.getElementById("yl-cart-items");
+    const foot = document.getElementById("yl-cart-foot");
+    const region = foot && foot.querySelector(".yl-cart-foot-scroll");
+    const dock = foot && foot.querySelector(".yl-cart-foot-dock");
+    if (!drawer || !head || !items || !foot || !region || !dock) return { missing: true };
+    const name = (el) => el.id || String(el.className).split(" ")[0] || el.tagName;
+    const scrollsDown = (el) =>
+      /(auto|scroll)/.test(getComputedStyle(el).overflowY) && el.scrollHeight > el.clientHeight + 1;
+    const scrollers = [drawer]
+      .concat(Array.from(drawer.querySelectorAll("*")))
+      .filter(scrollsDown)
+      .map(name);
+    const hb = head.getBoundingClientRect();
+    const db = dock.getBoundingClientRect();
+    const lines = Array.from(items.querySelectorAll(".yl-cart-line"));
+    return {
+      lines: lines.length,
+      footDisplay: getComputedStyle(foot).display,
+      itemsOverflow: getComputedStyle(items).overflowY,
+      regionOverflow: getComputedStyle(region).overflowY,
+      scrollers,
+      band: Math.round(db.top - hb.bottom),
+      dockH: dock.offsetHeight,
+      dockVar: parseFloat(drawer.style.getPropertyValue("--yl-cart-dock-h")) || 0
+    };
+  });
+  if (m.missing) {
+    check(`${tag}: drawer, header, items, footer, scroll region and dock exist`, false);
+    await page.close();
+    return;
+  }
+  check(`${tag}: 3-item cart renders 3 lines`, m.lines === 3, `lines=${m.lines}`);
+  check(
+    `${tag}: .yl-cart-foot uses display:contents and inner regions do not nest scrollers`,
+    m.footDisplay === "contents" && m.itemsOverflow === "visible" && m.regionOverflow === "visible",
+    JSON.stringify(m)
+  );
+  check(
+    `${tag}: only .yl-cart-drawer scrolls vertically`,
+    m.scrollers.length === 0 || (m.scrollers.length === 1 && m.scrollers[0] === "yl-cart-drawer"),
+    "scrollers: " + m.scrollers.join(", ")
+  );
+  check(
+    `${tag}: single scroll band is at least 500px (${m.band}px)`,
+    m.band >= 500,
+    `band=${m.band}`
+  );
+
+  // Expand options and Tab forward + Shift+Tab backward across all controls in the drawer.
+  await page.evaluate(() => {
+    const toggle = document.querySelector("#yl-cart-foot .yl-cart-options-toggle");
+    if (toggle && toggle.getAttribute("aria-expanded") === "false") toggle.click();
+  });
+  await sleep(150);
+  await page.focus("#yl-cart-drawer .yl-cart-close");
+  const focusViolations = [];
+  const checkActive = async (dir, step) => {
+    const res = await page.evaluate(() => {
+      const el = document.activeElement;
+      const drawer = document.getElementById("yl-cart-drawer");
+      if (!el || !drawer || !drawer.contains(el)) return null;
+      const head = drawer.querySelector(".yl-cart-head");
+      const dock = drawer.querySelector(".yl-cart-foot-dock");
+      if (head.contains(el) || dock.contains(el)) return null;
+      const r = el.getBoundingClientRect();
+      const hb = head.getBoundingClientRect();
+      const db = dock.getBoundingClientRect();
+      if (r.top < hb.bottom - 1 || r.bottom > db.top + 1) {
+        return {
+          el: el.tagName + "." + String(el.className).trim(),
+          top: Math.round(r.top),
+          bottom: Math.round(r.bottom),
+          headBottom: Math.round(hb.bottom),
+          dockTop: Math.round(db.top)
+        };
+      }
+      return null;
+    });
+    if (res) focusViolations.push({ dir, step, ...res });
+  };
+  for (let i = 0; i < 24; i++) {
+    await page.keyboard.press("Tab");
+    await sleep(25);
+    await checkActive("fwd", i);
+  }
+  for (let i = 0; i < 24; i++) {
+    await page.keyboard.down("Shift");
+    await page.keyboard.press("Tab");
+    await page.keyboard.up("Shift");
+    await sleep(25);
+    await checkActive("rev", i);
+  }
+  check(
+    `${tag}: Tab and Shift+Tab never park focus underneath sticky header or dock`,
+    focusViolations.length === 0,
+    JSON.stringify(focusViolations.slice(0, 3))
+  );
+
+  // Verify ResizeObserver updates --yl-cart-dock-h and unpins dock under 200% zoom on desktop.
+  await page.setViewport({ width: 1280, height: 520, deviceScaleFactor: 1 });
+  await page.evaluate(() => {
+    document.documentElement.style.fontSize = "200%";
+  });
+  await sleep(250);
+  const zoomed = await page.evaluate(() => {
+    const drawer = document.getElementById("yl-cart-drawer");
+    const dock = drawer && drawer.querySelector(".yl-cart-foot-dock");
+    return {
+      drawerH: drawer.clientHeight,
+      dockH: dock.offsetHeight,
+      dockVar: parseFloat(drawer.style.getPropertyValue("--yl-cart-dock-h")) || 0,
+      dockTall: drawer.hasAttribute("data-yl-dock-tall"),
+      dockPos: getComputedStyle(dock).position
+    };
+  });
+  check(
+    `${tag}: 200% zoom triggers ResizeObserver, updates --yl-cart-dock-h, and unpins tall dock`,
+    zoomed.dockTall === true &&
+      zoomed.dockPos === "static" &&
+      Math.abs(zoomed.dockH - zoomed.dockVar) <= 2,
+    JSON.stringify(zoomed)
+  );
+
+  await page.evaluate(() => {
+    document.documentElement.style.fontSize = "";
+  });
+  await page.setViewport({ width: 1280, height: 800, deviceScaleFactor: 1 });
+  await sleep(250);
+  const restored = await page.evaluate(() => {
+    const drawer = document.getElementById("yl-cart-drawer");
+    const dock = drawer && drawer.querySelector(".yl-cart-foot-dock");
+    return {
+      dockH: dock.offsetHeight,
+      dockVar: parseFloat(drawer.style.getPropertyValue("--yl-cart-dock-h")) || 0,
+      dockTall: drawer.hasAttribute("data-yl-dock-tall"),
+      dockPos: getComputedStyle(dock).position
+    };
+  });
+  check(
+    `${tag}: restoring 1280x800 re-pins the dock and refreshes --yl-cart-dock-h`,
+    restored.dockTall === false &&
+      restored.dockPos === "sticky" &&
+      Math.abs(restored.dockH - restored.dockVar) <= 2,
+    JSON.stringify(restored)
+  );
+  await page.close();
+}
+
 /* F8 + F12: 16px text and 44px of height on every field, 44px on every
    button, and a pick-up picker that says when and where. */
 async function testControlsAndPickup(browser, base) {
@@ -1880,6 +2038,7 @@ async function run() {
     }
 
     await testPhoneSingleScroller(browser, base);
+    await testDesktopSingleScroller(browser, base);
     await testControlsAndPickup(browser, base);
     await testScrollLock(browser, base);
     await testFocusAndUndo(browser, base);
