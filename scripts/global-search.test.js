@@ -1173,6 +1173,15 @@ it("main.js no-results chips follow window.YL_CONTENT.search and fall back to th
     assert.ok(applied >= 19, `expected >= 19 enriched products, got ${applied}`);
   });
 
+  const savedAutoSyns = index.autoSynonyms;
+  index.autoSynonyms = {
+    sleep: ["bedtime bath", "night soak", "nighttime soak", "bedtime lotion", "night owl"],
+    goth: ["goth charm", "goth keychain", "goth spell bottle"]
+  };
+  if (typeof mainJs._resetRuntimeCachesForTest === "function") {
+    mainJs._resetRuntimeCachesForTest();
+  }
+
   /* The curated rankings the bot's first run overturned. Each one is a query
      whose winner the owner's own words decide. */
   [
@@ -1193,6 +1202,14 @@ it("main.js no-results chips follow window.YL_CONTENT.search and fall back to th
         `'${query}' should still rank ${expected} first, got [${ids.slice(0, 4).join(", ")}]`
       );
     });
+  });
+
+  it("bot autoSynonyms still provide reverse recall when shopper types a bot phrase", () => {
+    const ids = (mainJs.searchGlobal("night owl").products || []).map((prod) => prod.id);
+    assert.ok(
+      ids.indexOf("sleep-salve") !== -1,
+      `'night owl' should surface sleep-salve via reverse autoSynonyms, got [${ids.slice(0, 5).join(", ")}]`
+    );
   });
 
   /* ...and the other half of the bargain: a shopper who types the words only
@@ -1226,6 +1243,10 @@ it("main.js no-results chips follow window.YL_CONTENT.search and fall back to th
   products.forEach(function (p) {
     p.autoKeywords = saved.get(p.id);
   });
+  index.autoSynonyms = savedAutoSyns;
+  if (typeof mainJs._resetRuntimeCachesForTest === "function") {
+    mainJs._resetRuntimeCachesForTest();
+  }
 }
 
 // --- SECTION 14: On-Demand Search Index & Feature-Gated WebMCP Loader ---

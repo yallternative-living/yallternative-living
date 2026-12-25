@@ -2263,6 +2263,22 @@ section("Site FAQ (single source, no duplication)");
         "doesn't match products-data.js's faq array -- run npm run build-data"
       );
     }
+    var catAttrCount = (markerMatch[1].match(/data-faq-category="[^"]+"/g) || []).length;
+    if (
+      /<!-- FAQ_FILTERS:START -->[\s\S]*?<!-- FAQ_FILTERS:END -->/.test(faqHtml) &&
+      catAttrCount === FAQ.length
+    ) {
+      ok("faq.html has FAQ_FILTERS toolbar and data-faq-category on all " + FAQ.length + " items");
+    } else {
+      fail(
+        "faq.html FAQ_FILTERS / data-faq-category",
+        "missing FAQ_FILTERS markers or data-faq-category count (" +
+          catAttrCount +
+          " vs " +
+          FAQ.length +
+          ") -- run npm run build-data"
+      );
+    }
   }
 
   // Milestone 3: shop.html carries an on-site FAQ accordion section (#shop-faq) synced from products-data.js
@@ -3829,19 +3845,21 @@ try {
       var routerWords = searchRules.medicalQueryTermList();
       var indexSandbox = { window: {} };
       new Function("window", searchDataSrc)(indexSandbox.window);
-      var shippedSynonyms = (indexSandbox.window.YL_SEARCH_INDEX || {}).synonyms || {};
+      var shippedIdx = indexSandbox.window.YL_SEARCH_INDEX || {};
       var synonymOffenders = [];
-      Object.keys(shippedSynonyms).forEach(function (key) {
-        var subjects = [{ label: "key " + key, text: key.replace(/_/g, " ") }].concat(
-          (shippedSynonyms[key] || []).map(function (t) {
-            return { label: key + ' term "' + t + '"', text: String(t) };
-          })
-        );
-        subjects.forEach(function (subject) {
-          routerWords.forEach(function (word) {
-            if (searchRules.containsPhrase(subject.text, word)) {
-              synonymOffenders.push(subject.label + ' <- "' + word + '"');
-            }
+      [shippedIdx.synonyms || {}, shippedIdx.autoSynonyms || {}].forEach(function (synTable) {
+        Object.keys(synTable).forEach(function (key) {
+          var subjects = [{ label: "key " + key, text: key.replace(/_/g, " ") }].concat(
+            (synTable[key] || []).map(function (t) {
+              return { label: key + ' term "' + t + '"', text: String(t) };
+            })
+          );
+          subjects.forEach(function (subject) {
+            routerWords.forEach(function (word) {
+              if (searchRules.containsPhrase(subject.text, word)) {
+                synonymOffenders.push(subject.label + ' <- "' + word + '"');
+              }
+            });
           });
         });
       });
