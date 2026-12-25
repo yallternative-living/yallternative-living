@@ -3292,22 +3292,47 @@
     btn.addEventListener("click", openWishDrawer);
     updateWishBadge();
   }
+  var wishDrawerOpener = null;
+  function setWishBackgroundInert(on) {
+    var body = document.body;
+    var kids = body && body.children ? body.children : null;
+    if (!kids || typeof kids.length !== "number") return;
+    var drawer = byId("wishDrawer");
+    var backdrop = byId("wishBackdrop");
+    Array.prototype.forEach.call(kids, function (el) {
+      if (!el || typeof el.setAttribute !== "function") return;
+      if (el === drawer || el === backdrop) return;
+      var tag = el.tagName;
+      if (tag === "SCRIPT" || tag === "STYLE" || tag === "LINK" || tag === "TEMPLATE") return;
+      if (on) {
+        if (!el.hasAttribute("inert")) {
+          el.setAttribute("inert", "");
+          el.setAttribute("data-yl-wish-inert", "1");
+        }
+      } else if (el.getAttribute("data-yl-wish-inert") === "1") {
+        el.removeAttribute("inert");
+        el.removeAttribute("data-yl-wish-inert");
+      }
+    });
+  }
   function ensureWishDrawer() {
     if (byId("wishDrawer")) return;
     var backdrop = document.createElement("div");
     backdrop.className = "wish-backdrop";
     backdrop.id = "wishBackdrop";
-    var drawer = document.createElement("aside");
+    var drawer = document.createElement("div");
     drawer.className = "wish-drawer";
     drawer.id = "wishDrawer";
-    drawer.setAttribute("aria-label", "Saved items");
+    drawer.setAttribute("role", "dialog");
+    drawer.setAttribute("aria-modal", "true");
+    drawer.setAttribute("aria-labelledby", "wishDrawerTitle");
     /* Same off-canvas-but-still-in-the-DOM issue as the mobile nav below:
        closed just moves the drawer off-screen via transform, so its
        close/checkout/remove buttons stay tabbable and screen-reader-
        visible unless explicitly made inert while closed. */
     drawer.setAttribute("inert", "");
     drawer.innerHTML =
-      '<div class="wish-drawer-head"><h3>Saved For Later</h3>' +
+      '<div class="wish-drawer-head"><h3 id="wishDrawerTitle">Saved For Later</h3>' +
       '<button class="wish-drawer-close" id="wishClose" type="button" aria-label="Close saved items">&times;</button></div>' +
       '<div class="wish-drawer-body" id="wishBody"></div>' +
       '<div class="wish-drawer-foot">' +
@@ -3318,6 +3343,17 @@
     document.body.appendChild(drawer);
     backdrop.addEventListener("click", closeWishDrawer);
     byId("wishClose").addEventListener("click", closeWishDrawer);
+    /* Close before the click bubbles to cart.js on document, so #yl-cart-drawer
+       is no longer marked data-yl-wish-inert when it opens. */
+    drawer.addEventListener("click", function (e) {
+      if (
+        e.target &&
+        typeof e.target.closest === "function" &&
+        e.target.closest("[data-yl-cart-open], .yl-add-item, [data-yl-add]")
+      ) {
+        closeWishDrawer();
+      }
+    });
   }
 
   var DIALOG_FOCUSABLE_SELECTOR =
@@ -3357,6 +3393,9 @@
         typeof el.closest === "function" &&
         el.closest("[hidden], [style*='display: none'], .is-hidden")
       ) {
+        return false;
+      }
+      if (typeof el.getClientRects === "function" && el.getClientRects().length === 0) {
         return false;
       }
       return true;
@@ -3402,14 +3441,36 @@
       trapDialogTabFocus(e, drawer);
     }
   });
-  function openWishDrawer() {
+  function openWishDrawer(opener) {
     ensureWishDrawer();
     renderWishDrawer();
+    var d = byId("wishDrawer");
+    var candidate = opener && typeof opener.focus === "function" ? opener : null;
+    if (
+      !candidate &&
+      opener &&
+      opener.currentTarget &&
+      typeof opener.currentTarget.focus === "function"
+    ) {
+      candidate = opener.currentTarget;
+    }
+    if (!candidate) {
+      var active = document.activeElement;
+      if (
+        active &&
+        typeof active.focus === "function" &&
+        active !== document.body &&
+        !(d && typeof d.contains === "function" && d.contains(active))
+      ) {
+        candidate = active;
+      }
+    }
+    wishDrawerOpener = candidate || byId("wishToggle");
     var backdrop = byId("wishBackdrop");
     if (backdrop) backdrop.classList.add("open");
-    var d = byId("wishDrawer");
     d.classList.add("open");
     d.removeAttribute("inert");
+    setWishBackgroundInert(true);
     var wishToggle = byId("wishToggle");
     if (wishToggle) wishToggle.setAttribute("aria-expanded", "true");
     var closeBtn = byId("wishClose");
@@ -3424,15 +3485,30 @@
       d.classList.remove("open");
       d.setAttribute("inert", "");
     }
+    setWishBackgroundInert(false);
     var wishToggle = byId("wishToggle");
     if (wishToggle) wishToggle.setAttribute("aria-expanded", "false");
-    // Setting `inert` blurs focus out from under a keyboard user if it was
-    // inside the drawer (e.g. pressing Escape mid-tab) -- send it somewhere
-    // sensible instead of letting it fall back to <body>. Only do this if
-    // the drawer was actually open, since Escape is listened for globally.
+    // Release background inertness first: calling focus() on an element still
+    // inside an inert subtree fails silently.
     if (wasOpen) {
-      var trigger = byId("wishToggle");
-      if (trigger) trigger.focus();
+      var target = wishDrawerOpener;
+      wishDrawerOpener = null;
+      if (
+        !target ||
+        typeof target.focus !== "function" ||
+        (typeof document.contains === "function" && !document.contains(target))
+      ) {
+        target = wishToggle;
+      }
+      if (target && typeof target.focus === "function") {
+        try {
+          target.focus({ preventScroll: true });
+        } catch {
+          target.focus();
+        }
+      }
+    } else {
+      wishDrawerOpener = null;
     }
   }
   function renderWishDrawer() {
@@ -16199,6 +16275,9 @@
       isWished: isWished,
       currentTheme: currentTheme,
       renderWishDrawer: renderWishDrawer,
+      ensureWishDrawer: ensureWishDrawer,
+      openWishDrawer: openWishDrawer,
+      closeWishDrawer: closeWishDrawer,
       trapDialogTabFocus: trapDialogTabFocus,
       getEventDateParts: getEventDateParts,
       getNextDayStr: getNextDayStr,
@@ -16312,6 +16391,7 @@
       _resetState: function () {
         wishCache = null;
         wishSet = null;
+        wishDrawerOpener = null;
         cachedTheme = null;
         if (typeof utils.resetProductMapCache === "function") utils.resetProductMapCache();
         searchIndexCache = null;

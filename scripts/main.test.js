@@ -5001,8 +5001,194 @@ eq(
       main.trapDialogTabFocus(enterEvt, container);
       assert(!enterEvt.defaultPrevented, "trapDialogTabFocus: ignores non-Tab keys");
       eq(mockDocument.activeElement, last, "trapDialogTabFocus: leaves focus unchanged on non-Tab");
+
+      // 8. CSS-hidden control (empty getClientRects) excluded
+      const zeroRectEl = makeFocusControl("zeroRect");
+      zeroRectEl.getClientRects = () => [];
+      const rectVisibleA = makeFocusControl("rectVisibleA");
+      rectVisibleA.getClientRects = () => [{ width: 40, height: 20 }];
+      const rectVisibleB = makeFocusControl("rectVisibleB");
+      rectVisibleB.getClientRects = () => [{ width: 40, height: 20 }];
+      mockDocument.activeElement = rectVisibleB;
+      const rectEvt = makeTabEvent(false);
+      main.trapDialogTabFocus(rectEvt, makeContainer([zeroRectEl, rectVisibleA, rectVisibleB]));
+      assert(rectEvt.defaultPrevented, "trapDialogTabFocus: skips zero-rect CSS-hidden controls");
+      eq(
+        mockDocument.activeElement,
+        rectVisibleA,
+        "trapDialogTabFocus: wraps to first control with non-empty client rects"
+      );
     } finally {
       mockDocument.activeElement = prevActive;
+    }
+  })();
+
+  // Wishlist drawer modal semantics, background inertness, focus restoration, and cart handoff
+  (function testWishDrawerModalSemantics() {
+    const prevActive = mockDocument.activeElement;
+    const prevBodyChildren = mockDocument.body.children.slice();
+    const prevContains = mockDocument.contains;
+
+    const mainLandmark = createMockElement("main");
+    const preInertOverlay = createMockElement("div");
+    preInertOverlay.setAttribute("inert", "");
+    const cartDrawerSibling = createMockElement("div");
+    cartDrawerSibling.id = "yl-cart-drawer";
+    const scriptTag = createMockElement("script");
+    const wishToggleBtn = createMockElement("button");
+    wishToggleBtn.id = "wishToggle";
+    wishToggleBtn.focus = () => {
+      mockDocument.activeElement = wishToggleBtn;
+    };
+    const wishCloseBtn = createMockElement("button");
+    wishCloseBtn.id = "wishClose";
+    wishCloseBtn.focus = () => {
+      mockDocument.activeElement = wishCloseBtn;
+    };
+    const customOpener = createMockElement("button");
+    customOpener.id = "customWishOpener";
+    let mainWasInertDuringFocus = null;
+    customOpener.focus = () => {
+      mainWasInertDuringFocus = mainLandmark.hasAttribute("inert");
+      mockDocument.activeElement = customOpener;
+    };
+
+    const appended = [];
+    const origAppendChild = mockDocument.body.appendChild;
+    mockDocument.body.appendChild = (child) => {
+      appended.push(child);
+      if (child && child.id) elementsById.set(child.id, child);
+      return origAppendChild(child);
+    };
+
+    try {
+      mockDocument.body.children.length = 0;
+      mockDocument.body.children.push(
+        mainLandmark,
+        preInertOverlay,
+        cartDrawerSibling,
+        scriptTag,
+        wishToggleBtn
+      );
+      elementsById.set("wishToggle", wishToggleBtn);
+      elementsById.set("wishClose", wishCloseBtn);
+      mockDocument.contains = (node) => node === customOpener || node === wishToggleBtn;
+
+      main.ensureWishDrawer();
+      const drawer = elementsById.get("wishDrawer");
+      const backdrop = elementsById.get("wishBackdrop");
+      assert(!!drawer, "ensureWishDrawer creates #wishDrawer");
+      eq(drawer.tagName, "DIV", "ensureWishDrawer uses a <div> so role=dialog is valid ARIA");
+      eq(drawer.getAttribute("role"), "dialog", "ensureWishDrawer sets role=dialog");
+      eq(drawer.getAttribute("aria-modal"), "true", "ensureWishDrawer sets aria-modal=true");
+      eq(
+        drawer.getAttribute("aria-labelledby"),
+        "wishDrawerTitle",
+        "ensureWishDrawer links aria-labelledby to wishDrawerTitle"
+      );
+      assert(
+        drawer.innerHTML.includes('<h3 id="wishDrawerTitle">Saved For Later</h3>'),
+        "ensureWishDrawer renders visible heading with id=wishDrawerTitle"
+      );
+      assert(drawer.hasAttribute("inert"), "ensureWishDrawer starts inert while closed");
+
+      // Opening sets inert on non-drawer siblings and skips pre-inert + script tags
+      main.openWishDrawer(customOpener);
+      assert(drawer.classList.contains("open"), "openWishDrawer marks drawer open");
+      assert(!drawer.hasAttribute("inert"), "openWishDrawer removes inert from #wishDrawer");
+      assert(!backdrop.hasAttribute("inert"), "openWishDrawer leaves #wishBackdrop non-inert");
+      assert(mainLandmark.hasAttribute("inert"), "openWishDrawer marks <main> inert");
+      eq(
+        mainLandmark.getAttribute("data-yl-wish-inert"),
+        "1",
+        "openWishDrawer tags inerted siblings with data-yl-wish-inert=1"
+      );
+      assert(
+        cartDrawerSibling.hasAttribute("inert") &&
+          cartDrawerSibling.getAttribute("data-yl-wish-inert") === "1",
+        "openWishDrawer marks cart drawer sibling inert with ownership attribute"
+      );
+      assert(
+        preInertOverlay.hasAttribute("inert") &&
+          !preInertOverlay.hasAttribute("data-yl-wish-inert"),
+        "openWishDrawer does not claim ownership of pre-existing inert siblings"
+      );
+      assert(!scriptTag.hasAttribute("inert"), "openWishDrawer skips non-rendered <script> tags");
+      eq(
+        mockDocument.activeElement,
+        wishCloseBtn,
+        "openWishDrawer moves initial focus to #wishClose"
+      );
+
+      // Closing clears inert BEFORE restoring focus and leaves pre-existing inert untouched
+      main.closeWishDrawer();
+      assert(!drawer.classList.contains("open"), "closeWishDrawer closes #wishDrawer");
+      assert(drawer.hasAttribute("inert"), "closeWishDrawer re-applies inert to #wishDrawer");
+      assert(!mainLandmark.hasAttribute("inert"), "closeWishDrawer releases inert on <main>");
+      assert(
+        !mainLandmark.hasAttribute("data-yl-wish-inert"),
+        "closeWishDrawer removes data-yl-wish-inert attribute"
+      );
+      assert(
+        preInertOverlay.hasAttribute("inert"),
+        "closeWishDrawer preserves pre-existing inert on other overlays"
+      );
+      eq(
+        mainWasInertDuringFocus,
+        false,
+        "closeWishDrawer removes background inert BEFORE calling focus() on opener"
+      );
+      eq(
+        mockDocument.activeElement,
+        customOpener,
+        "closeWishDrawer restores focus to triggering opener"
+      );
+
+      // Fallback to #wishToggle when opener is detached
+      const detachedOpener = createMockElement("button");
+      detachedOpener.focus = () => {
+        mockDocument.activeElement = detachedOpener;
+      };
+      main.openWishDrawer(detachedOpener);
+      main.closeWishDrawer();
+      eq(
+        mockDocument.activeElement,
+        wishToggleBtn,
+        "closeWishDrawer falls back to #wishToggle when opener is no longer in document"
+      );
+
+      // Overlay handoff: clicking [data-yl-cart-open] or .yl-add-item inside #wishDrawer closes it
+      main.openWishDrawer(wishToggleBtn);
+      assert(
+        cartDrawerSibling.hasAttribute("inert"),
+        "cart drawer sibling is inert while wishlist drawer is open"
+      );
+      drawer.dispatchEvent({
+        type: "click",
+        target: {
+          closest: (sel) => (sel.includes("data-yl-cart-open") ? {} : null)
+        }
+      });
+      assert(
+        !drawer.classList.contains("open"),
+        "activating [data-yl-cart-open] inside #wishDrawer closes #wishDrawer"
+      );
+      assert(
+        !cartDrawerSibling.hasAttribute("inert"),
+        "cart drawer sibling is no longer inert after handoff from #wishDrawer"
+      );
+    } finally {
+      mockDocument.body.appendChild = origAppendChild;
+      mockDocument.body.children.length = 0;
+      prevBodyChildren.forEach((c) => mockDocument.body.children.push(c));
+      elementsById.delete("wishDrawer");
+      elementsById.delete("wishBackdrop");
+      elementsById.delete("wishToggle");
+      elementsById.delete("wishClose");
+      mockDocument.activeElement = prevActive;
+      if (prevContains === undefined) delete mockDocument.contains;
+      else mockDocument.contains = prevContains;
+      main._resetState();
     }
   })();
 

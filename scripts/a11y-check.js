@@ -375,6 +375,47 @@ const INTERACTIVE_STATES = [
         " #yl-cart-drawer select, #yl-cart-drawer textarea"
       ).length + " controls";
     `
+  },
+  {
+    name: "wishlist drawer open @390",
+    pages: ["shop.html"],
+    settle: 400,
+    open: `
+      ${OPEN_HELPERS}
+      var wishBtn = assertPresent(".wish-btn[data-id]", "a wishlist heart button");
+      wishBtn.click();
+      var toggle = assertPresent("#wishToggle", "the header wishlist toggle");
+      toggle.click();
+      var drawer = assertPresent("#wishDrawer.open", "the open wishlist drawer");
+      if (drawer.getAttribute("role") !== "dialog") {
+        throw new Error(
+          "wishlist drawer missing role=dialog (got " + drawer.getAttribute("role") + ")"
+        );
+      }
+      if (drawer.getAttribute("aria-modal") !== "true") {
+        throw new Error(
+          "wishlist drawer missing aria-modal=true (got " + drawer.getAttribute("aria-modal") + ")"
+        );
+      }
+      if (drawer.getAttribute("aria-labelledby") !== "wishDrawerTitle") {
+        throw new Error(
+          "wishlist drawer missing aria-labelledby=wishDrawerTitle (got " +
+            drawer.getAttribute("aria-labelledby") +
+            ")"
+        );
+      }
+      assertPresent("#wishDrawerTitle", "the wishlist drawer heading");
+      assertAll("#wishDrawer .wish-item", 1, "saved items in the open wishlist drawer");
+      assertPresent("#wishClose", "the wishlist drawer Close button");
+      var mainEl = assertPresent("main", "the page main landmark");
+      if (mainEl.inert !== true) {
+        throw new Error("main landmark is not inert while wishlist drawer is open");
+      }
+      return "wishlist drawer open, " + document.querySelectorAll(
+        "#wishDrawer button, #wishDrawer a[href], #wishDrawer input," +
+        " #wishDrawer select, #wishDrawer textarea"
+      ).length + " controls";
+    `
   }
 ];
 
@@ -437,7 +478,12 @@ const INTERACTIVE_INCOMPLETE_BASELINE = {
   "shop.html [dark] {cart drawer open @390}": 11,
   "shop.html [light] {cart drawer open @390}": 11,
   "products/miracle-balm.html [dark] {cart drawer open @390}": 10,
-  "products/miracle-balm.html [light] {cart drawer open @390}": 10
+  "products/miracle-balm.html [light] {cart drawer open @390}": 10,
+  /* Measured 2026-12-24: 4 incomplete nodes in both themes (the × close glyph
+     button under label-content-name-mismatch plus colour-contrast /
+     link-in-text-block nodes over background gradients; 0 violations). */
+  "shop.html [dark] {wishlist drawer open @390}": 4,
+  "shop.html [light] {wishlist drawer open @390}": 4
 };
 const INTERACTIVE_INCOMPLETE_DEFAULT = 0;
 
