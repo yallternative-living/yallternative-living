@@ -422,7 +422,7 @@ a.pdp-ritual-item-name:focus-visible {
   background-color: var(--ink-3, #24201c);
   background-position: right 8px center;
   color: var(--paper, #f5efe6);
-  border: 1px solid var(--border-color, #4a4039);
+  border: 1px solid var(--control-border, #877360);
   border-radius: var(--radius-sm, 6px);
   cursor: pointer;
 }

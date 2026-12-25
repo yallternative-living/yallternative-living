@@ -1053,7 +1053,7 @@
   font-size: 1rem;
   background: var(--ink-2);
   color: var(--paper);
-  border: 1px solid var(--hide);
+  border: 1px solid var(--control-border);
   border-radius: 6px;
   cursor: pointer;
   transition: border-color 0.2s ease;
@@ -1327,7 +1327,7 @@
   font-family: inherit;
   background: var(--ink-2);
   color: var(--paper);
-  border: 1px solid var(--hide);
+  border: 1px solid var(--control-border);
   border-radius: 6px;
   resize: vertical;
   min-height: 62px;
@@ -1394,7 +1394,7 @@
   text-transform: uppercase;
   background: var(--ink-2);
   color: var(--paper);
-  border: 1px solid var(--hide);
+  border: 1px solid var(--control-border);
   border-radius: 6px;
 }
 .yl-cart-giftcard-input:focus {

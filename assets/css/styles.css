@@ -25,6 +25,7 @@
   --ink-2: #1e1815; /* raised panel */
   --ink-3: #262019; /* card / border fill */
   --hide: #4a3a2e; /* border / rule (raised contrast) */
+  --control-border: #877360; /* form control border (>=3.5:1 on ink surfaces, WCAG 1.4.11) */
   --paper: #f3ead9; /* warm off-white text */
   --paper-dim: #cfc0a8; /* muted body text on dark */
   --whiskey: #d69b5c; /* amber accent */
@@ -68,6 +69,7 @@
   --ink-2: #f1e9d8; /* raised panel */
   --ink-3: #ece2cd; /* card fill */
   --hide: #c4a880; /* border / rule (raised contrast) */
+  --control-border: #7f6b53; /* form control border (>=3.9:1 on ink surfaces, WCAG 1.4.11) */
   --paper: #221a14; /* near-black warm text */
   --paper-dim: #5b4d3d; /* muted body text on light */
   /* #a8631f (the original "darkened for AA contrast" amber) still fell
@@ -116,6 +118,7 @@
     --ink-2: #f1e9d8;
     --ink-3: #ece2cd;
     --hide: #c4a880;
+    --control-border: #7f6b53;
     --paper: #221a14;
     --paper-dim: #5b4d3d;
     --whiskey: #7f4a13;
@@ -1072,7 +1075,7 @@ section {
 .nav-mobile-lang-select {
   background: var(--ink-3);
   color: var(--paper);
-  border: 1px solid var(--hide);
+  border: 1px solid var(--control-border);
   border-radius: var(--radius, 6px);
   padding: 6px 12px;
   /* 16px, not 0.9rem: iOS Safari zooms the page into any form control
@@ -2030,7 +2033,7 @@ section {
   min-height: 44px;
   padding: 10px 12px;
   border-radius: var(--radius);
-  border: 1px solid var(--hide);
+  border: 1px solid var(--control-border);
   background: var(--ink-2);
   color: var(--paper);
   font-family: inherit;
@@ -2369,7 +2372,7 @@ section {
     url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6'%3E%3Cpath d='M0 0l5 6 5-6z' fill='%2393571b'/%3E%3C/svg%3E")
     no-repeat right 12px center;
   background-size: 10px 6px;
-  border: 1px solid var(--hide);
+  border: 1px solid var(--control-border);
   color: var(--paper);
   min-height: 44px;
   padding: 8px 30px 8px 12px;
@@ -2570,7 +2573,7 @@ section {
   width: 100%;
   padding: 10px 14px 10px 42px !important;
   background: var(--ink-2);
-  border: 1px solid var(--hide);
+  border: 1px solid var(--control-border);
   border-radius: var(--radius-md, 8px);
   color: var(--paper);
   /* 1rem/16px: `.search-input-wrap input[type="text"]` (this element wrapped
@@ -3088,7 +3091,7 @@ section {
   & select {
     width: 100%;
     background: var(--ink);
-    border: 1px solid var(--hide);
+    border: 1px solid var(--control-border);
     color: var(--paper);
     padding: 13px 14px;
     border-radius: var(--radius);
@@ -3133,7 +3136,7 @@ section {
     min-height: 48px;
     padding: 12px 14px;
     background: var(--ink);
-    border: 1px solid var(--hide);
+    border: 1px solid var(--control-border);
     border-radius: var(--radius);
     color: var(--paper);
     font-family: var(--font-body);
@@ -5784,7 +5787,7 @@ dialog.gift-modal::backdrop {
 .custom-amount-input-wrap input {
   padding: 10px 14px 10px 26px;
   background: var(--ink-2);
-  border: 1px solid var(--hide);
+  border: 1px solid var(--control-border);
   color: var(--paper);
   border-radius: var(--radius, 8px);
   font-size: 1rem;
@@ -5824,7 +5827,7 @@ dialog.gift-modal::backdrop {
   width: 100%;
   padding: 10px 14px;
   background: var(--ink-2);
-  border: 1px solid var(--hide);
+  border: 1px solid var(--control-border);
   border-radius: var(--radius, 8px);
   color: var(--paper);
   font-size: 0.9rem;
@@ -7491,7 +7494,7 @@ dialog.restock-alert-modal {
   width: 100%;
   padding: 11px 14px;
   background: var(--ink-3);
-  border: 1px solid var(--hide);
+  border: 1px solid var(--control-border);
   border-radius: var(--radius, 8px);
   color: var(--paper);
   /* 1rem, not 0.92rem: under 16px iOS Safari zooms the page on focus, and
@@ -10014,7 +10017,7 @@ html:has(.announcement-bar) {
   flex: 1 1 220px;
   padding: 10px 14px;
   background: var(--ink-2);
-  border: 1px solid var(--hide);
+  border: 1px solid var(--control-border);
   border-radius: var(--radius-md, 8px);
   color: var(--paper);
   font-size: 0.9rem;

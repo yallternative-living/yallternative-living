@@ -456,10 +456,187 @@ function budgetFor(label) {
   return /\{[^}]+\}$/.test(label) ? interactiveBaselineFor(label) : baselineFor(label);
 }
 
+const CONTROL_BORDER_MIN_CONTRAST = 3.0;
+
+/* WCAG 2.2 SC 1.4.11 Non-text Contrast check for visible form controls.
+   axe-core does not evaluate UI component boundary contrast, so low-contrast
+   borders (such as decorative --hide tokens reused on inputs/selects) pass
+   axe cleanly while failing 1.4.11. This measures every visible, enabled
+   <input>, <select>, and <textarea> with a rendered CSS border against both
+   its own interior background and its parent's effective background, failing
+   the gate if either ratio drops below 3.0:1. */
+async function checkControlBorderContrast(page) {
+  return page.evaluate((minRatio) => {
+    const canvas = document.createElement("canvas");
+    canvas.width = 1;
+    canvas.height = 1;
+    const ctx = canvas.getContext("2d", { willReadFrequently: true });
+
+    function parseColor(raw) {
+      if (!raw || raw === "transparent") return { r: 0, g: 0, b: 0, a: 0 };
+      const m = raw.match(
+        /^rgba?\(\s*([\d.]+)[,\s]+([\d.]+)[,\s]+([\d.]+)(?:\s*[,/]\s*([\d.]+%?))?\s*\)$/i
+      );
+      if (m) {
+        let a = 1;
+        if (m[4] !== undefined) {
+          a = m[4].endsWith("%") ? parseFloat(m[4]) / 100 : parseFloat(m[4]);
+        }
+        return { r: parseFloat(m[1]), g: parseFloat(m[2]), b: parseFloat(m[3]), a };
+      }
+      if (!ctx) return { r: 0, g: 0, b: 0, a: 0 };
+      ctx.clearRect(0, 0, 1, 1);
+      ctx.fillStyle = "rgba(0, 0, 0, 0)";
+      ctx.fillStyle = raw;
+      ctx.fillRect(0, 0, 1, 1);
+      const data = ctx.getImageData(0, 0, 1, 1).data;
+      return { r: data[0], g: data[1], b: data[2], a: data[3] / 255 };
+    }
+
+    function compositeOver(fg, bg) {
+      const a = Math.max(0, Math.min(1, fg.a));
+      return {
+        r: fg.r * a + bg.r * (1 - a),
+        g: fg.g * a + bg.g * (1 - a),
+        b: fg.b * a + bg.b * (1 - a),
+        a: 1
+      };
+    }
+
+    function toHex(c) {
+      const clamp = (v) =>
+        Math.max(0, Math.min(255, Math.round(v)))
+          .toString(16)
+          .padStart(2, "0");
+      return `#${clamp(c.r)}${clamp(c.g)}${clamp(c.b)}`;
+    }
+
+    function relLuminance(c) {
+      const toLinear = (v) => {
+        const s = v / 255;
+        return s <= 0.04045 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4);
+      };
+      return 0.2126 * toLinear(c.r) + 0.7152 * toLinear(c.g) + 0.0722 * toLinear(c.b);
+    }
+
+    function contrastRatio(c1, c2) {
+      const l1 = relLuminance(c1);
+      const l2 = relLuminance(c2);
+      return (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05);
+    }
+
+    function resolveBackground(node) {
+      const chain = [];
+      let cur = node;
+      while (cur && cur.nodeType === 1) {
+        chain.push(cur);
+        cur = cur.parentElement;
+      }
+      chain.reverse();
+      let bg = { r: 255, g: 255, b: 255, a: 1 };
+      for (const el of chain) {
+        const raw = window.getComputedStyle(el).backgroundColor;
+        const parsed = parseColor(raw);
+        if (parsed.a > 0) {
+          bg = compositeOver(parsed, bg);
+        }
+      }
+      return bg;
+    }
+
+    function isVisible(el) {
+      if (el.disabled) return false;
+      const rect = el.getBoundingClientRect();
+      if (rect.width <= 1 || rect.height <= 1) return false;
+      let cur = el;
+      while (cur && cur.nodeType === 1) {
+        if (
+          cur.hasAttribute("hidden") ||
+          cur.hasAttribute("inert") ||
+          cur.getAttribute("aria-hidden") === "true"
+        ) {
+          return false;
+        }
+        const cs = window.getComputedStyle(cur);
+        if (cs.display === "none" || cs.visibility === "hidden" || parseFloat(cs.opacity) === 0) {
+          return false;
+        }
+        cur = cur.parentElement;
+      }
+      return true;
+    }
+
+    function describeEl(el) {
+      let s = el.tagName.toLowerCase();
+      if (el.id) s += `#${el.id}`;
+      else if (el.className && typeof el.className === "string") {
+        const cls = el.className.trim().split(/\s+/).filter(Boolean).slice(0, 2);
+        if (cls.length) s += `.${cls.join(".")}`;
+      }
+      if (el.getAttribute("name")) s += `[name="${el.getAttribute("name")}"]`;
+      return s;
+    }
+
+    const controls = document.querySelectorAll('input:not([type="hidden"]), select, textarea');
+    let checked = 0;
+    const failures = [];
+
+    for (const el of controls) {
+      if (!isVisible(el)) continue;
+      const cs = window.getComputedStyle(el);
+      const sides = [
+        { w: cs.borderTopWidth, st: cs.borderTopStyle, c: cs.borderTopColor },
+        { w: cs.borderBottomWidth, st: cs.borderBottomStyle, c: cs.borderBottomColor },
+        { w: cs.borderLeftWidth, st: cs.borderLeftStyle, c: cs.borderLeftColor },
+        { w: cs.borderRightWidth, st: cs.borderRightStyle, c: cs.borderRightColor }
+      ];
+      const activeSide = sides.find(
+        (side) => parseFloat(side.w) > 0 && side.st !== "none" && side.st !== "hidden"
+      );
+      if (!activeSide) continue;
+
+      const borderRaw = parseColor(activeSide.c);
+      if (borderRaw.a === 0) continue;
+
+      checked++;
+      const interiorBg = resolveBackground(el);
+      const parentBg = resolveBackground(el.parentElement || document.documentElement);
+      const borderVsInterior = borderRaw.a < 1 ? compositeOver(borderRaw, interiorBg) : borderRaw;
+      const borderVsParent = borderRaw.a < 1 ? compositeOver(borderRaw, parentBg) : borderRaw;
+
+      const interiorRatio = contrastRatio(borderVsInterior, interiorBg);
+      const parentRatio = contrastRatio(borderVsParent, parentBg);
+      const lowest = Math.min(interiorRatio, parentRatio);
+
+      if (lowest < minRatio) {
+        failures.push({
+          selector: describeEl(el),
+          borderHex: toHex(borderVsParent),
+          interiorHex: toHex(interiorBg),
+          parentHex: toHex(parentBg),
+          interiorRatio: Number(interiorRatio.toFixed(2)),
+          parentRatio: Number(parentRatio.toFixed(2)),
+          minRatio: Number(lowest.toFixed(2))
+        });
+      }
+    }
+
+    return { checked, failures };
+  }, CONTROL_BORDER_MIN_CONTRAST);
+}
+
 /* Runs axe on whatever is currently on `page` and records the result under
    `label`. Shared by both phases so they cannot drift apart. Returns the
    number of violations found. */
-async function scanAndRecord(page, label, axeSource, incompleteByPage, pin, skipRules = []) {
+async function scanAndRecord(
+  page,
+  label,
+  axeSource,
+  incompleteByPage,
+  pin,
+  skipRules = [],
+  controlContrastStats = null
+) {
   await page.evaluate(axeSource);
   const result = await page.evaluate(
     async (tags, skip) => {
@@ -501,17 +678,39 @@ async function scanAndRecord(page, label, axeSource, incompleteByPage, pin, skip
     );
   }
 
-  if (!result.violations.length) return 0;
-  console.log(`  ✗ ${label} -- ${result.violations.length} violation(s):`);
-  result.violations.forEach((v) => {
-    console.log(`      [${v.impact}] ${v.id}: ${v.help}`);
-    console.log(`        ${v.helpUrl}`);
-    v.nodes.slice(0, 5).forEach((n) => console.log(`        -> ${n.target.join(", ")}`));
-    if (v.nodes.length > 5) {
-      console.log(`        -> ...and ${v.nodes.length - 5} more node(s)`);
-    }
-  });
-  return result.violations.length;
+  const borderResult = await checkControlBorderContrast(page);
+  if (controlContrastStats) {
+    controlContrastStats.checked += borderResult.checked;
+    controlContrastStats.failures += borderResult.failures.length;
+  }
+
+  let totalFound = result.violations.length + borderResult.failures.length;
+  if (!totalFound) return 0;
+
+  if (result.violations.length) {
+    console.log(`  ✗ ${label} -- ${result.violations.length} violation(s):`);
+    result.violations.forEach((v) => {
+      console.log(`      [${v.impact}] ${v.id}: ${v.help}`);
+      console.log(`        ${v.helpUrl}`);
+      v.nodes.slice(0, 5).forEach((n) => console.log(`        -> ${n.target.join(", ")}`));
+      if (v.nodes.length > 5) {
+        console.log(`        -> ...and ${v.nodes.length - 5} more node(s)`);
+      }
+    });
+  }
+  if (borderResult.failures.length) {
+    console.log(
+      `  ✗ ${label} -- ${borderResult.failures.length} form control border contrast failure(s) ` +
+        `(WCAG 2.2 SC 1.4.11, min ${CONTROL_BORDER_MIN_CONTRAST.toFixed(1)}:1):`
+    );
+    borderResult.failures.forEach((f) => {
+      console.log(
+        `      -> ${f.selector}: border ${f.borderHex} vs interior ${f.interiorHex} ` +
+          `(${f.interiorRatio}:1) / parent ${f.parentHex} (${f.parentRatio}:1)`
+      );
+    });
+  }
+  return totalFound;
 }
 
 (async () => {
@@ -583,6 +782,7 @@ async function scanAndRecord(page, label, axeSource, incompleteByPage, pin, skip
   });
 
   let violationCount = 0;
+  const controlContrastStats = { checked: 0, failures: 0 };
   /* label -> { rules: [...], nodes: n }, filled in the scan loop and checked
      against INCOMPLETE_BASELINE once every page has been scanned. */
   const incompleteByPage = {};
@@ -670,7 +870,9 @@ async function scanAndRecord(page, label, axeSource, incompleteByPage, pin, skip
               label,
               axeSource,
               incompleteByPage,
-              baselineFor(label)
+              baselineFor(label),
+              [],
+              controlContrastStats
             );
             if (found) violationCount += found;
             else console.log(`  ✓ ${label}`);
@@ -762,7 +964,8 @@ async function scanAndRecord(page, label, axeSource, incompleteByPage, pin, skip
               axeSource,
               incompleteByPage,
               interactiveBaselineFor(label),
-              state.skipPageRules || []
+              state.skipPageRules || [],
+              controlContrastStats
             );
             if (found) violationCount += found;
             else console.log(`  ✓ ${label} -- ${note}`);
@@ -832,6 +1035,17 @@ async function scanAndRecord(page, label, axeSource, incompleteByPage, pin, skip
     console.log("==================================================");
     process.exit(1);
   }
+  if (controlContrastStats.checked === 0) {
+    console.log(
+      `Accessibility gate FAILED: 0 visible form controls were checked for SC 1.4.11 border contrast${shardNote}.`
+    );
+    console.log("==================================================");
+    process.exit(1);
+  }
+  console.log(
+    `Form control border contrast (WCAG 2.2 SC 1.4.11, >= ${CONTROL_BORDER_MIN_CONTRAST.toFixed(1)}:1): ` +
+      `${controlContrastStats.checked} visible control(s) checked, ${controlContrastStats.failures} failure(s).`
+  );
   if (violationCount) {
     console.log(
       `Accessibility gate FAILED: ${violationCount} violation(s) across ${scanTotal} scans ` +
