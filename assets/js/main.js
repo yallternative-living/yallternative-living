@@ -1023,13 +1023,27 @@
         button.textContent = buttonLabel;
       };
 
-      fetch(form.action, {
+      callFetchWithTimeoutJson(form.action, {
         method: "POST",
         body: new FormData(form),
         headers: { Accept: "application/json" }
       })
-        .then(function (res) {
-          if (!res.ok) throw new Error("Signup rejected: " + res.status);
+        .then(function (result) {
+          var data = result.data;
+          var hasError =
+            !data ||
+            typeof data !== "object" ||
+            Array.isArray(data) ||
+            Boolean(data.error) ||
+            (Array.isArray(data.errors) ? data.errors.length > 0 : Boolean(data.errors)) ||
+            data.ok === false ||
+            data.success === false ||
+            data.status === "error";
+          if (!result.ok || !result.isJson || hasError) {
+            throw new Error("Signup rejected: " + result.status);
+          }
+          var oldFallback = form.querySelector(".form-fallback-note");
+          if (oldFallback) oldFallback.remove();
           var box = form.closest(".footer-signup");
           if (box) {
             box.classList.add("is-subscribed");
@@ -1252,47 +1266,41 @@
       };
       waitForFormTurnstile(form)
         .then(function () {
-          return fetch(form.action, {
+          return callFetchWithTimeoutJson(form.action, {
             method: "POST",
             body: new FormData(form),
             headers: { Accept: "application/json" }
           });
         })
-        .then(function (res) {
-          return res
-            .json()
-            .catch(function () {
-              return null;
-            })
-            .then(function (body) {
-              /* Success is the Worker SAYING so ({ ok: true, sent: true }), not
-                 merely a 200: a proxy or edge page that answers 200 with
-                 HTML used to wipe the form and thank the shopper for a
-                 message that went nowhere. */
-              if (res.ok && body && body.sent === true) {
-                var oldFallback = form.querySelector(".form-fallback-note");
-                if (oldFallback) oldFallback.remove();
-                if (wrap) {
-                  wrap.classList.add("is-submitted");
-                  if (typeof wrap.scrollIntoView === "function") {
-                    wrap.scrollIntoView({ behavior: "smooth", block: "nearest" });
-                  }
-                  focusConfirmation(wrap.querySelector(".review-form-confirm"));
-                }
-                form.reset();
-                resetFormTurnstile(form);
-                restoreBtn();
-              } else {
-                resetFormTurnstile(form);
-                restoreBtn();
-                showFormFallback(
-                  form,
-                  (body && body.error) ||
-                    "Could not send your review right now. Please email it directly to ",
-                  "shop@yallternativeliving.com"
-                );
+        .then(function (result) {
+          var body = result.isJson ? result.data : null;
+          /* Success is the Worker SAYING so ({ ok: true, sent: true }), not
+             merely a 200: a proxy or edge page that answers 200 with
+             HTML used to wipe the form and thank the shopper for a
+             message that went nowhere. */
+          if (result.ok && body && body.sent === true) {
+            var oldFallback = form.querySelector(".form-fallback-note");
+            if (oldFallback) oldFallback.remove();
+            if (wrap) {
+              wrap.classList.add("is-submitted");
+              if (typeof wrap.scrollIntoView === "function") {
+                wrap.scrollIntoView({ behavior: "smooth", block: "nearest" });
               }
-            });
+              focusConfirmation(wrap.querySelector(".review-form-confirm"));
+            }
+            form.reset();
+            resetFormTurnstile(form);
+            restoreBtn();
+          } else {
+            resetFormTurnstile(form);
+            restoreBtn();
+            showFormFallback(
+              form,
+              (body && body.error) ||
+                "Could not send your review right now. Please email it directly to ",
+              "shop@yallternativeliving.com"
+            );
+          }
         })
         .catch(function () {
           resetFormTurnstile(form);
@@ -1305,6 +1313,28 @@
         });
     });
   });
+
+  /* Shared fetch-with-timeout + safe JSON helper (assets/js/fetch-json.js). */
+  function callFetchWithTimeoutJson(url, options) {
+    var helper =
+      window.YL_FETCH_JSON ||
+      (typeof module !== "undefined" && module.exports && typeof require === "function"
+        ? require("./fetch-json.js")
+        : null);
+    if (helper && typeof helper.fetchWithTimeoutJson === "function") {
+      return helper.fetchWithTimeoutJson(url, options);
+    }
+    return fetch(url, options).then(function (res) {
+      return res.json().then(
+        function (data) {
+          return { res: res, ok: !!res.ok, status: res.status, data: data, isJson: true };
+        },
+        function () {
+          return { res: res, ok: !!res.ok, status: res.status, data: null, isJson: false };
+        }
+      );
+    });
+  }
 
   /* Inline "this form isn't hooked up yet" notice, used by the contact and
      newsletter handlers while their provider IDs are still placeholders.
@@ -1422,47 +1452,41 @@
       };
       waitForFormTurnstile(form)
         .then(function () {
-          return fetch(form.action, {
+          return callFetchWithTimeoutJson(form.action, {
             method: "POST",
             body: new FormData(form),
             headers: { Accept: "application/json" }
           });
         })
-        .then(function (res) {
-          return res
-            .json()
-            .catch(function () {
-              return null;
-            })
-            .then(function (body) {
-              /* Success is the Worker SAYING so ({ ok: true, sent: true }), not
-                 merely a 200: a proxy or edge page that answers 200 with
-                 HTML used to wipe the form and thank the shopper for a
-                 message that went nowhere. */
-              if (res.ok && body && body.sent === true) {
-                var oldFallback = form.querySelector(".form-fallback-note");
-                if (oldFallback) oldFallback.remove();
-                if (col) {
-                  col.classList.add("is-submitted");
-                  if (typeof col.scrollIntoView === "function") {
-                    col.scrollIntoView({ behavior: "smooth", block: "start" });
-                  }
-                  focusConfirmation(col.querySelector(".contact-form-confirm"));
-                }
-                form.reset();
-                resetFormTurnstile(form);
-                restoreBtn();
-              } else {
-                resetFormTurnstile(form);
-                restoreBtn();
-                showFormFallback(
-                  form,
-                  (body && body.error) ||
-                    "Could not send your message right now. Please email us directly at ",
-                  "hello@yallternativeliving.com"
-                );
+        .then(function (result) {
+          var body = result.isJson ? result.data : null;
+          /* Success is the Worker SAYING so ({ ok: true, sent: true }), not
+             merely a 200: a proxy or edge page that answers 200 with
+             HTML used to wipe the form and thank the shopper for a
+             message that went nowhere. */
+          if (result.ok && body && body.sent === true) {
+            var oldFallback = form.querySelector(".form-fallback-note");
+            if (oldFallback) oldFallback.remove();
+            if (col) {
+              col.classList.add("is-submitted");
+              if (typeof col.scrollIntoView === "function") {
+                col.scrollIntoView({ behavior: "smooth", block: "start" });
               }
-            });
+              focusConfirmation(col.querySelector(".contact-form-confirm"));
+            }
+            form.reset();
+            resetFormTurnstile(form);
+            restoreBtn();
+          } else {
+            resetFormTurnstile(form);
+            restoreBtn();
+            showFormFallback(
+              form,
+              (body && body.error) ||
+                "Could not send your message right now. Please email us directly at ",
+              "hello@yallternativeliving.com"
+            );
+          }
         })
         .catch(function () {
           resetFormTurnstile(form);
@@ -3920,6 +3944,14 @@
       else state.submitBtn.textContent = "Saving…";
     }
 
+    var restoreRestockBtn = function () {
+      if (!state.submitBtn) return;
+      state.submitBtn.disabled = false;
+      var btnSpan = state.submitBtn.querySelector("span");
+      if (btnSpan) btnSpan.textContent = "Notify Me When in Stock";
+      else state.submitBtn.textContent = "Notify Me When in Stock";
+    };
+
     var restockPayload = {};
     new FormData(state.form).forEach(function (value, key) {
       restockPayload[key] = typeof value === "string" ? value : "";
@@ -3930,36 +3962,44 @@
     restockToken
       .then(function (restockTs) {
         if (restockTs) restockPayload["cf-turnstile-response"] = restockTs;
-        return fetch(restockEndpoint, {
+        return callFetchWithTimeoutJson(restockEndpoint, {
           method: "POST",
           headers: { "Content-Type": "application/json", Accept: "application/json" },
           body: JSON.stringify(restockPayload)
         });
       })
-      .then(function (res) {
-        if (!res.ok) throw new Error("Signup failed");
-        resetFormTurnstile(state.form);
-        state.form.hidden = true;
-        if (state.successMsg) state.successMsg.hidden = false;
-        /* Restock Alert: fires only on a real, confirmed /api/restock submit --
-           never on the honeypot's fake-success branch above, and never when
-           the endpoint isn't configured (handled by the early return above
-           this fetch). */
-        if (typeof window.plausible === "function") {
-          var prodIdInput = document.getElementById("restockProductId");
-          window.plausible("Restock Alert", {
-            props: { product: prodIdInput ? prodIdInput.value : "unknown" }
-          });
+      .then(function (result) {
+        var body = result.isJson ? result.data : null;
+        if (result.ok && body && body.success === true) {
+          var oldFallback = state.form.querySelector(".form-fallback-note");
+          if (oldFallback) oldFallback.remove();
+          resetFormTurnstile(state.form);
+          state.form.hidden = true;
+          if (state.successMsg) state.successMsg.hidden = false;
+          /* Restock Alert: fires only on a real, confirmed /api/restock submit --
+             never on the honeypot's fake-success branch above, and never when
+             the endpoint isn't configured (handled by the early return above
+             this fetch). */
+          if (typeof window.plausible === "function") {
+            var prodIdInput = document.getElementById("restockProductId");
+            window.plausible("Restock Alert", {
+              props: { product: prodIdInput ? prodIdInput.value : "unknown" }
+            });
+          }
+        } else {
+          resetFormTurnstile(state.form);
+          restoreRestockBtn();
+          var serverError = body && typeof body.error === "string" ? body.error.trim() : "";
+          showFormFallback(
+            state.form,
+            serverError || "That didn't go through. Please email us instead: ",
+            "shop@yallternativeliving.com"
+          );
         }
       })
       .catch(function () {
         resetFormTurnstile(state.form);
-        if (state.submitBtn) {
-          state.submitBtn.disabled = false;
-          var btnSpan = state.submitBtn.querySelector("span");
-          if (btnSpan) btnSpan.textContent = "Notify Me When in Stock";
-          else state.submitBtn.textContent = "Notify Me When in Stock";
-        }
+        restoreRestockBtn();
         showFormFallback(
           state.form,
           "That didn't go through. Please email us instead: ",
@@ -7440,25 +7480,23 @@
       waitForFormTurnstile(form)
         .then(function (marketTs) {
           if (marketTs) marketPayload["cf-turnstile-response"] = marketTs;
-          return fetch(form.action, {
+          return callFetchWithTimeoutJson(form.action, {
             method: "POST",
             headers: { "Content-Type": "application/json", Accept: "application/json" },
             body: JSON.stringify(marketPayload)
-          }).then(function (res) {
-            return res.json().then(function (body) {
-              return { ok: res.ok, body: body || {} };
-            });
           });
         })
         .then(function (result) {
+          var body =
+            result.isJson && result.data && typeof result.data === "object" ? result.data : {};
           resetFormTurnstile(form);
           if (button) {
             button.disabled = false;
             button.textContent = label;
           }
-          if (result.ok && result.body.ok) {
+          if (result.ok && body.ok) {
             say(
-              result.body.message || "You're on the list. We'll write the day before each market.",
+              body.message || "You're on the list. We'll write the day before each market.",
               false
             );
             if (emailInput) emailInput.value = "";
@@ -7469,7 +7507,7 @@
               window.plausible("Market Alert Signup");
             }
           } else {
-            say(result.body.error || "That didn't save. Please try again in a moment.", true);
+            say(body.error || "That didn't save. Please try again in a moment.", true);
           }
         })
         .catch(function () {

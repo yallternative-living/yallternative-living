@@ -119,20 +119,13 @@
       // POSTed, not GETed: a code in the query string is logged by every
       // proxy in the path, kept in browser history and sent on in Referer.
       // The Worker takes {code} as a JSON body and answers no-store.
-      fetch(BALANCE_URL, {
+      fetchBalanceWithTimeout(BALANCE_URL, {
         method: "POST",
         headers: { "Content-Type": "application/json", Accept: "application/json" },
         body: JSON.stringify({ code: rawCode })
       })
-        .then(function (res) {
-          // The status carries meaning the body does not (a 429 body says
-          // nothing a shopper can act on), so keep them together.
-          return readJson(res).then(function (data) {
-            return { status: res ? res.status : 0, data: data };
-          });
-        })
         .then(function (out) {
-          var data = out.data;
+          var data = out.isJson ? out.data : null;
           if (checkBalanceBtn) {
             checkBalanceBtn.disabled = false;
             checkBalanceBtn.textContent = "Check Balance";
@@ -238,6 +231,56 @@
           balanceResult.innerHTML = errorBox("Network error checking balance. Please try again.");
         });
     });
+  }
+
+  /**
+   * Calls the shared fetchWithTimeoutJson helper when loaded, or falls back to
+   * a local AbortController timeout + safe JSON parse when running standalone.
+   *
+   * @param {string} url Destination endpoint URL.
+   * @param {!Object} options Fetch init options.
+   * @return {!Promise<{status: number, ok: boolean, data: *, isJson: boolean}>}
+   */
+  function fetchBalanceWithTimeout(url, options) {
+    if (
+      typeof window !== "undefined" &&
+      window.YL_FETCH_JSON &&
+      typeof window.YL_FETCH_JSON.fetchWithTimeoutJson === "function"
+    ) {
+      return window.YL_FETCH_JSON.fetchWithTimeoutJson(url, options);
+    }
+    var controller = typeof AbortController === "function" ? new AbortController() : null;
+    var timer =
+      typeof setTimeout === "function"
+        ? setTimeout(function () {
+            if (controller) controller.abort();
+          }, 15000)
+        : null;
+    var clear = function () {
+      if (timer !== null && typeof clearTimeout === "function") {
+        clearTimeout(timer);
+        timer = null;
+      }
+    };
+    var opts = Object.assign({}, options);
+    if (controller) opts.signal = controller.signal;
+    return fetch(url, opts)
+      .then(function (res) {
+        return readJson(res).then(function (data) {
+          clear();
+          return {
+            res: res,
+            ok: !!(res && res.ok),
+            status: res ? res.status : 0,
+            data: data,
+            isJson: data !== null
+          };
+        });
+      })
+      .catch(function (err) {
+        clear();
+        throw err;
+      });
   }
 
   /**

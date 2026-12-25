@@ -997,41 +997,64 @@
      cache key. The Worker takes {code} as a JSON body and answers
      Cache-Control: no-store; sw.js additionally refuses to touch /api/ at all
      (see its fetch handler). */
+  /* assets/js/fetch-json.js, shared with main.js, gift-card.js, and orders.js. */
+  var fetchJsonHelper =
+    root.YL_FETCH_JSON ||
+    (typeof module !== "undefined" && module.exports && typeof require === "function"
+      ? require("./fetch-json.js")
+      : null);
+
   function checkGiftCardBalance(code) {
     var clean = normalizeGiftCardCode(code);
     if (!clean) return Promise.reject(new Error("Please enter a gift card code."));
-    return fetch(GIFT_CARD_BALANCE_URL, {
-      method: "POST",
-      headers: { "Content-Type": "application/json", Accept: "application/json" },
-      body: JSON.stringify({ code: clean })
-    }).then(
-      function (res) {
-        if (!res.ok) {
-          return readJsonSafely(res).then(function (data) {
-            /* 429 is the endpoint's rate limiter, not a verdict on the code.
-               Repeating "not found" here would send the shopper hunting for a
-               second card they do not have, and hammering a throttle that only
-               clears with silence. */
-            if (res.status === 429) throw new Error(GIFT_CARD_THROTTLED);
-            /* Only a 4xx is the service's verdict on the code. */
-            if (res.status >= 500)
-              throw new Error(tr("cart.giftCardDown", null, GIFT_CARD_UNAVAILABLE));
-            throw new Error((data && data.error) || "Gift card code not found or exhausted.");
+    var req =
+      fetchJsonHelper && typeof fetchJsonHelper.fetchWithTimeoutJson === "function"
+        ? fetchJsonHelper.fetchWithTimeoutJson(GIFT_CARD_BALANCE_URL, {
+            method: "POST",
+            headers: { "Content-Type": "application/json", Accept: "application/json" },
+            body: JSON.stringify({ code: clean })
+          })
+        : fetch(GIFT_CARD_BALANCE_URL, {
+            method: "POST",
+            headers: { "Content-Type": "application/json", Accept: "application/json" },
+            body: JSON.stringify({ code: clean })
+          }).then(function (res) {
+            return readJsonSafely(res).then(function (data) {
+              return {
+                res: res,
+                ok: !!res.ok,
+                status: res.status,
+                data: data,
+                isJson: data !== null
+              };
+            });
           });
-        }
-        return readJsonSafely(res).then(function (data) {
-          /* A 2xx that is not the balance JSON is a proxy or error page
-             standing in for the service, not an answer about the card. */
-          if (!data || typeof data !== "object") {
+    return req.then(
+      function (result) {
+        var res = result.res;
+        var data = result.data;
+        if (!result.ok) {
+          /* 429 is the endpoint's rate limiter, not a verdict on the code.
+             Repeating "not found" here would send the shopper hunting for a
+             second card they do not have, and hammering a throttle that only
+             clears with silence. */
+          if (result.status === 429) throw new Error(GIFT_CARD_THROTTLED);
+          /* Only a 4xx is the service's verdict on the code. */
+          if (result.status >= 500 || !res)
             throw new Error(tr("cart.giftCardDown", null, GIFT_CARD_UNAVAILABLE));
-          }
-          /* Display the canonical form even if the endpoint echoes a bare one. */
-          data.code = normalizeGiftCardCode(data.code) || clean;
-          return data;
-        });
+          throw new Error((data && data.error) || "Gift card code not found or exhausted.");
+        }
+        /* A 2xx that is not the balance JSON is a proxy or error page
+           standing in for the service, not an answer about the card. */
+        if (!result.isJson || !data || typeof data !== "object") {
+          throw new Error(tr("cart.giftCardDown", null, GIFT_CARD_UNAVAILABLE));
+        }
+        /* Display the canonical form even if the endpoint echoes a bare one. */
+        data.code = normalizeGiftCardCode(data.code) || clean;
+        return data;
       },
       function () {
-        /* fetch itself rejected: offline, DNS, a dropped connection. */
+        /* fetch itself rejected: offline, DNS, timeout abort, or dropped connection. */
         throw new Error(tr("cart.giftCardDown", null, GIFT_CARD_UNAVAILABLE));
       }
     );
