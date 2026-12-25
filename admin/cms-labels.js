@@ -2097,17 +2097,6 @@
   function loadValidationContext() {
     if (cachedValidationContext) return Promise.resolve(cachedValidationContext);
     if (validationContextPromise) return validationContextPromise;
-    if (typeof fetch !== "function") {
-      cachedValidationContext = buildValidationContextFromPayloads(
-        null,
-        null,
-        null,
-        true,
-        null,
-        null
-      );
-      return Promise.resolve(cachedValidationContext);
-    }
     var anyFailed = false;
     function fetchJsonSafe(url) {
       return fetch(url, { cache: "no-store" })

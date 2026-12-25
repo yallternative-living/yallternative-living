@@ -2812,7 +2812,6 @@
   function liveStockEnabled() {
     var siteCfg = (window.YL_CONTENT && window.YL_CONTENT.site) || {};
     if (siteCfg.showLiveStock === false) return false;
-    if (typeof fetch !== "function") return false;
     if (window.location && window.location.protocol === "file:") return false;
     return true;
   }
@@ -7342,7 +7341,7 @@
       /* A URL we cannot parse is not worth breaking the page over. */
     }
 
-    if (!form || typeof fetch !== "function" || !form.addEventListener) return;
+    if (!form || !form.addEventListener) return;
 
     form.addEventListener("submit", function (e) {
       e.preventDefault();
@@ -10686,7 +10685,7 @@
     // asynchronous Behold network request completes.
     fallbackToStaticFeed();
 
-    if (feedId && typeof fetch === "function" && shouldFetchLiveSocialFeed()) {
+    if (feedId && shouldFetchLiveSocialFeed()) {
       fetch("https://feeds.behold.so/" + encodeURIComponent(feedId))
         .then(function (res) {
           if (!res.ok) throw new Error("Behold fetch failed: " + res.status);

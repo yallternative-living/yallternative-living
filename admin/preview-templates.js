@@ -222,7 +222,6 @@
 
   function loadCatalogDataOnce() {
     if (catalogState.loaded || catalogState.loading) return;
-    if (typeof fetch !== "function") return;
     catalogState.loading = true;
 
     var fetches = [
@@ -268,7 +267,7 @@
   }
 
   resetCatalogData();
-  if (typeof window !== "undefined" && typeof fetch === "function") {
+  if (typeof window !== "undefined") {
     loadCatalogDataOnce();
   }
 
