@@ -3779,6 +3779,209 @@ assert(
       delete mockWindow.YL_T;
     }
 
+    /* ==========================================================
+       Inline Variant Switcher & Save for Later
+       ========================================================== */
+    {
+      mockWindow.YL_PRODUCTS = {
+        products: [
+          {
+            id: "frankincense-salve",
+            name: "Frankincense Magnesium Salve",
+            price: 20,
+            image: "/assets/images/frankincense.jpg",
+            variants: {
+              name: "Size",
+              options: [
+                { label: "2 oz Tin", priceDelta: 0, stock: 5 },
+                { label: "1 oz Travel Tin", priceDelta: -6, stock: 3 },
+                { label: "4 oz Jar", priceDelta: 12, soldOut: true }
+              ]
+            }
+          },
+          {
+            id: "backroad-soak",
+            name: "Backroad Bath Soak",
+            price: 16,
+            image: "/assets/images/soak.jpg",
+            variants: {
+              name: "Size",
+              options: [
+                { label: "8 oz Pouch", priceDelta: 0, stock: 10 },
+                { label: "16 oz Pouch", priceDelta: 8, stock: 4 }
+              ]
+            }
+          },
+          {
+            id: "night-set",
+            name: "Night Ritual Set",
+            price: 34,
+            image: "/assets/images/set.jpg",
+            bundleMembers: ["frankincense-salve", "backroad-soak"]
+          }
+        ]
+      };
+      storage.clear();
+      YLCart.init({ force: true });
+      YLCart.addItem({
+        id: "frankincense-salve",
+        name: "Frankincense Magnesium Salve",
+        price: 20,
+        variantName: "Size",
+        variantLabel: "2 oz Tin",
+        variantDelta: 0,
+        qty: 1
+      });
+      YLCart.addItem({
+        id: "backroad-soak",
+        name: "Backroad Bath Soak",
+        price: 16,
+        variantName: "Size",
+        variantLabel: "8 oz Pouch",
+        variantDelta: 0,
+        qty: 1
+      });
+      YLCart.addItem({
+        id: "yallternative-gift-card",
+        name: "Gift Card",
+        price: 50,
+        variantName: "Amount",
+        variantLabel: "Preset $50",
+        qty: 1
+      });
+      YLCart.addItem({
+        id: "custom-box",
+        name: "Build-Your-Own Box",
+        price: 45,
+        boxProductIds: ["frankincense-salve", "backroad-soak"],
+        qty: 1
+      });
+      YLCart.addItem({
+        id: "night-set",
+        name: "Night Ritual Set",
+        price: 34,
+        bundleVariants: { "frankincense-salve": "2 oz Tin" },
+        qty: 1
+      });
+
+      const html = drawerItemsHTML();
+      assert(
+        html.includes('class="yl-cart-variant-select"') &&
+          html.includes('data-cart-action="variant"'),
+        "Multi-variant catalog items render inline <select> with data-cart-action=variant"
+      );
+      assert(
+        html.includes("1 oz Travel Tin (-$6)"),
+        "Negative priceDelta is formatted as (-$6) in option label"
+      );
+      assert(
+        html.includes("16 oz Pouch (+$8)"),
+        "Positive priceDelta is formatted as (+$8) in option label"
+      );
+      assert(
+        html.includes('value="4 oz Jar" disabled>4 oz Jar (+$12) (Sold out)</option>'),
+        "Sold-out option is disabled with (Sold out) suffix"
+      );
+      assert(
+        html.includes("Amount: $50") &&
+          !html.includes('data-cart-action="variant" data-key="yallternative-gift-card') &&
+          !html.includes('data-cart-action="save" data-key="yallternative-gift-card'),
+        "Gift card keeps static Amount display and omits variant <select> and Save for later"
+      );
+      assert(
+        !html.includes('data-cart-action="save" data-key="custom-box'),
+        "Custom box omits Save for later button"
+      );
+      assert(
+        !html.includes('data-cart-action="variant" data-key="night-set'),
+        "Composite bundle with bundleVariants keeps static display instead of <select>"
+      );
+
+      const fireOnDrawer = (type, target) => {
+        (drawer._listeners[type] || [])
+          .slice()
+          .forEach((fn) =>
+            fn({ type, target, preventDefault: () => {}, stopPropagation: () => {} })
+          );
+      };
+
+      // Trigger delegated change on drawer to switch frankincense-salve to 1 oz Travel Tin
+      const salveKey = "frankincense-salve|2 oz Tin";
+      const fakeSelect = {
+        value: "1 oz Travel Tin",
+        getAttribute: (a) =>
+          a === "data-key" ? salveKey : a === "data-cart-action" ? "variant" : null,
+        closest: (s) => (s === '[data-cart-action="variant"]' ? fakeSelect : null)
+      };
+      fireOnDrawer("change", fakeSelect);
+      const updatedSalve = YLCart.items().find((i) => i.id === "frankincense-salve");
+      eq(
+        updatedSalve && updatedSalve.variantLabel,
+        "1 oz Travel Tin",
+        "Delegated change event updates cart line variantLabel"
+      );
+      eq(
+        updatedSalve && updatedSalve.variantDelta,
+        -6,
+        "Delegated change event updates cart line variantDelta"
+      );
+
+      // Save for later uses window.YL_WISHLIST.add(id) when present
+      const wishAdded = [];
+      mockWindow.YL_WISHLIST = {
+        add: (id) => {
+          wishAdded.push(id);
+          return true;
+        }
+      };
+      const nextSalveKey = "frankincense-salve|1 oz Travel Tin";
+      const fakeSaveBtn = {
+        getAttribute: (a) =>
+          a === "data-key" ? nextSalveKey : a === "data-cart-action" ? "save" : null,
+        closest: (s) => (s === "[data-cart-action]" ? fakeSaveBtn : null)
+      };
+      fireOnDrawer("click", fakeSaveBtn);
+      eq(wishAdded, ["frankincense-salve"], "Save for later calls window.YL_WISHLIST.add(id)");
+      assert(
+        !YLCart.items().some((i) => i.id === "frankincense-salve"),
+        "Save for later removes the line from the cart"
+      );
+      assert(
+        drawerFootHTML().includes("Saved Frankincense Magnesium Salve for later."),
+        "Save for later displays Saved-for-later Undo notice"
+      );
+
+      // Undo restores the saved line
+      const fakeUndoBtn = {
+        getAttribute: (a) => (a === "data-cart-action" ? "undo" : null),
+        closest: (s) => (s === "[data-cart-action]" ? fakeUndoBtn : null)
+      };
+      fireOnDrawer("click", fakeUndoBtn);
+      assert(
+        YLCart.items().some(
+          (i) => i.id === "frankincense-salve" && i.variantLabel === "1 oz Travel Tin"
+        ),
+        "Undo restores the saved-for-later line with its variant"
+      );
+
+      // Fallback to localStorage yl-wishlist when window.YL_WISHLIST is absent
+      delete mockWindow.YL_WISHLIST;
+      mockLocalStorage.setItem("yl-wishlist", JSON.stringify(["existing-item"]));
+      const soakKey = "backroad-soak|8 oz Pouch";
+      const fakeSaveSoak = {
+        getAttribute: (a) =>
+          a === "data-key" ? soakKey : a === "data-cart-action" ? "save" : null,
+        closest: (s) => (s === "[data-cart-action]" ? fakeSaveSoak : null)
+      };
+      fireOnDrawer("click", fakeSaveSoak);
+      const storedWish = JSON.parse(mockLocalStorage.getItem("yl-wishlist") || "[]");
+      eq(
+        storedWish,
+        ["existing-item", "backroad-soak"],
+        "Save for later falls back to idempotent yl-wishlist localStorage write when YL_WISHLIST is absent"
+      );
+    }
+
     // Clean up
     mockWindow.YL_PRODUCTS = null;
     storage.clear();

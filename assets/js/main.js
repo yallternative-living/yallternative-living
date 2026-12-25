@@ -3291,6 +3291,31 @@
     }
   }
 
+  function addWish(id) {
+    if (!id) return false;
+    var list = getWishlist().slice();
+    var added = list.indexOf(id) === -1;
+    if (added) {
+      list.push(id);
+      saveWishlist(list);
+      syncWishButtons(id);
+      if (typeof window.plausible === "function") {
+        window.plausible("Wishlist Add", { props: { product: id } });
+      }
+    } else {
+      updateWishBadge();
+      renderWishDrawer();
+      syncWishButtons(id);
+    }
+    return added;
+  }
+
+  window.YL_WISHLIST = {
+    getWishlist: getWishlist,
+    isWished: isWished,
+    add: addWish
+  };
+
   /**
    * Updates the text content of the header wishlist count badge and keeps
    * #wishToggle's aria-label aligned with the visible badge text (WCAG 2.5.3).
