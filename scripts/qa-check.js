@@ -558,6 +558,65 @@ else {
     missingVariantFiles.forEach(function (f) {
       fail("manifest references missing file", f);
     });
+
+  // Generated variants must live in assets/img-optimized/, never in assets/img/
+  // (so Sveltia CMS's media picker stays free of build artifacts and standalone
+  // .webp uploads never collide with generated files). Only a standalone .webp
+  // source's own full-size fallback may point to assets/img/.
+  var imgOptimizedDir = path.join(ROOT, "assets/img-optimized");
+  if (!fs.existsSync(imgOptimizedDir)) {
+    fail("assets/img-optimized/", "directory is missing -- run npm run optimize-images");
+  } else {
+    var optEntries = fs.readdirSync(imgOptimizedDir).filter(function (f) {
+      return /\.(avif|webp)$/i.test(f);
+    });
+    if (!optEntries.length) {
+      fail("assets/img-optimized/", "contains 0 generated .avif/.webp variants");
+    } else {
+      ok("assets/img-optimized/ contains " + optEntries.length + " generated variant files");
+    }
+  }
+
+  var imgSourceDir = path.join(ROOT, "assets/img");
+  var strayGeneratedInImg = fs.readdirSync(imgSourceDir).filter(function (f) {
+    if (/\.avif$/i.test(f)) return true;
+    if (/-(?:480|800|48|96|144|192)\.webp$/i.test(f)) return true;
+    if (/-(?:jpg|jpeg|png)(?:-(?:480|800|48|96|144|192))?\.webp$/i.test(f)) return true;
+    return false;
+  });
+  if (!strayGeneratedInImg.length) {
+    ok("assets/img/ contains no generated .avif or width-variant .webp files");
+  } else {
+    strayGeneratedInImg.forEach(function (f) {
+      fail(
+        "generated variant inside assets/img/",
+        f + " (move/regenerate variants into assets/img-optimized/)"
+      );
+    });
+  }
+
+  var misplacedVariants = [];
+  manifestKeys.forEach(function (k) {
+    var v = manifest[k].variants;
+    (v.avif || []).forEach(function (variant) {
+      if (!/^assets\/img-optimized\//.test(variant.file)) {
+        misplacedVariants.push(k + " -> " + variant.file);
+      }
+    });
+    (v.webp || []).forEach(function (variant) {
+      var isStandaloneWebpFallback = variant.file === k && /\.webp$/i.test(k);
+      if (!isStandaloneWebpFallback && !/^assets\/img-optimized\//.test(variant.file)) {
+        misplacedVariants.push(k + " -> " + variant.file);
+      }
+    });
+  });
+  if (!misplacedVariants.length) {
+    ok("all manifest variants point under assets/img-optimized/ (or standalone .webp fallback)");
+  } else {
+    misplacedVariants.forEach(function (m) {
+      fail("manifest variant outside assets/img-optimized/", m);
+    });
+  }
 }
 
 /* ---------- 6) products-data.js schema sanity ---------- */

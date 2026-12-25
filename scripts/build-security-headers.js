@@ -644,6 +644,8 @@ function run() {
     headersFile += "  Cache-Control: no-store\n";
     headersFile += "  Cross-Origin-Resource-Policy: same-origin\n";
   });
+  headersFile += "\n/assets/img-optimized/*\n";
+  headersFile += "  Cache-Control: public, max-age=31536000, immutable\n";
   headersFile += "\n/admin/*\n";
   headersFile += "  Content-Security-Policy: " + adminCsp + "\n";
   headersFile += "  X-Robots-Tag: " + ADMIN_ROBOTS_TAG + "\n";
@@ -1057,6 +1059,10 @@ function run() {
     "# so browsers re-check on every visit and always get the latest deploy.\n" +
     "[[headers]]\n" +
     '  for = "/assets/img/*"\n' +
+    "  [headers.values]\n" +
+    '    Cache-Control = "public, max-age=31536000, immutable"\n\n' +
+    "[[headers]]\n" +
+    '  for = "/assets/img-optimized/*"\n' +
     "  [headers.values]\n" +
     '    Cache-Control = "public, max-age=31536000, immutable"\n\n' +
     "[[headers]]\n" +

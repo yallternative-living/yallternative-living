@@ -144,29 +144,33 @@ async function runTests() {
   const webpFiles = result.variants.webp.map((v) => v.file);
 
   check(
-    avifFiles.includes("assets/img/mock-product-480.avif"),
-    "optimizeOne manifest includes 480w avif"
+    avifFiles.includes("assets/img-optimized/mock-product-480.avif"),
+    "optimizeOne manifest includes 480w avif in assets/img-optimized/"
   );
   check(
-    avifFiles.includes("assets/img/mock-product-800.avif"),
-    "optimizeOne manifest includes 800w avif"
+    avifFiles.includes("assets/img-optimized/mock-product-800.avif"),
+    "optimizeOne manifest includes 800w avif in assets/img-optimized/"
   );
   check(
-    avifFiles.includes("assets/img/mock-product.avif"),
-    "optimizeOne manifest includes full-size avif"
+    avifFiles.includes("assets/img-optimized/mock-product.avif"),
+    "optimizeOne manifest includes full-size avif in assets/img-optimized/"
   );
 
   check(
-    webpFiles.includes("assets/img/mock-product-480.webp"),
-    "optimizeOne manifest includes 480w webp"
+    webpFiles.includes("assets/img-optimized/mock-product-480.webp"),
+    "optimizeOne manifest includes 480w webp in assets/img-optimized/"
   );
   check(
-    webpFiles.includes("assets/img/mock-product-800.webp"),
-    "optimizeOne manifest includes 800w webp"
+    webpFiles.includes("assets/img-optimized/mock-product-800.webp"),
+    "optimizeOne manifest includes 800w webp in assets/img-optimized/"
   );
   check(
-    webpFiles.includes("assets/img/mock-product.webp"),
-    "optimizeOne manifest includes full-size webp"
+    webpFiles.includes("assets/img-optimized/mock-product.webp"),
+    "optimizeOne manifest includes full-size webp in assets/img-optimized/"
+  );
+  check(
+    mockedTasks.every((t) => t.outPath.includes("assets/img-optimized/")),
+    "optimizeOne writes all generated variants into assets/img-optimized/"
   );
 
   fs.statSync = originalStatSync;
@@ -174,18 +178,15 @@ async function runTests() {
   /* 5. resolveSourceImages: collision-safe naming & standalone WebP detection */
   const resolved = optimizeScript.resolveSourceImages([
     "beard-salve.jpg",
-    "beard-salve-480.webp",
-    "beard-salve-800.webp",
-    "beard-salve.webp",
+    "shea-butter.jpg",
+    "shea-butter.webp",
     "sample.jpg",
     "sample.png",
-    "sample-jpg-480.webp",
-    "sample-png-480.webp",
     "iphone-photo.webp",
-    "iphone-photo-480.webp",
     "logo.jpg",
     "logo.png",
-    "logo-48.webp"
+    "favicon-32.png",
+    "favicon-custom.webp"
   ]);
   const byFile = Object.fromEntries(resolved.map((r) => [r.filename, r]));
   check(
@@ -195,8 +196,13 @@ async function runTests() {
     "non-colliding .jpg preserves existing variant prefix without extension token"
   );
   check(
-    !byFile["beard-salve.webp"] && !byFile["beard-salve-480.webp"],
-    "generated .webp variants of a .jpg source are not treated as separate sources"
+    byFile["shea-butter.jpg"] &&
+      byFile["shea-butter.jpg"].variantPrefix === "shea-butter-jpg" &&
+      byFile["shea-butter.jpg"].colliding &&
+      byFile["shea-butter.webp"] &&
+      byFile["shea-butter.webp"].variantPrefix === "shea-butter-webp" &&
+      byFile["shea-butter.webp"].colliding,
+    "standalone .webp sharing a stem with an existing .jpg receives collision-safe variant prefixes"
   );
   check(
     byFile["sample.jpg"] &&
@@ -211,14 +217,14 @@ async function runTests() {
     "colliding sample.png gets deterministic sample-png variant prefix"
   );
   check(
-    !byFile["sample-jpg-480.webp"] && !byFile["sample-png-480.webp"],
-    "collision-prefixed generated .webp variants are not re-classified as sources"
-  );
-  check(
     byFile["iphone-photo.webp"] &&
       byFile["iphone-photo.webp"].variantPrefix === "iphone-photo" &&
-      !byFile["iphone-photo-480.webp"],
-    "standalone .webp source is discovered while its resized -480.webp variant is excluded"
+      !byFile["iphone-photo.webp"].colliding,
+    "standalone .webp source is discovered with its base prefix"
+  );
+  check(
+    !byFile["favicon-32.png"] && !byFile["favicon-custom.webp"],
+    "favicon* files (including .webp) are still skipped"
   );
   check(
     byFile["logo.png"] &&
@@ -245,9 +251,9 @@ async function runTests() {
   const overlap = jpgAll.filter((f) => pngAll.includes(f));
   check(
     overlap.length === 0 &&
-      jpgAll.includes("assets/img/sample-jpg-480.avif") &&
-      pngAll.includes("assets/img/sample-png-480.avif"),
-    "colliding sample.jpg and sample.png emit distinct, non-overlapping AVIF and WebP entries"
+      jpgAll.includes("assets/img-optimized/sample-jpg-480.avif") &&
+      pngAll.includes("assets/img-optimized/sample-png-480.avif"),
+    "colliding sample.jpg and sample.png emit distinct, non-overlapping AVIF and WebP entries in assets/img-optimized/"
   );
 
   mockedTasks = [];
@@ -256,14 +262,18 @@ async function runTests() {
   });
   check(
     webpRes.variants.webp.some((v) => v.file === "assets/img/iphone-photo.webp") &&
-      webpRes.variants.webp.some((v) => v.file === "assets/img/iphone-photo-480.webp") &&
-      webpRes.variants.avif.some((v) => v.file === "assets/img/iphone-photo.avif") &&
+      webpRes.variants.webp.some((v) => v.file === "assets/img-optimized/iphone-photo-480.webp") &&
+      webpRes.variants.avif.some((v) => v.file === "assets/img-optimized/iphone-photo.avif") &&
       !mockedTasks.some((t) => t.outPath.endsWith("/iphone-photo.webp")),
-    "standalone .webp source reuses itself for full-size WebP without overwriting in place and emits resized WebP + AVIF"
+    "standalone .webp source reuses itself for full-size WebP without overwriting in place and emits resized WebP + AVIF into assets/img-optimized/"
+  );
+  check(
+    optimizeScript.variantPrefixMatches(webpRes, "iphone-photo"),
+    "variantPrefixMatches accepts assets/img-optimized/ variants plus standalone .webp source fallback"
   );
   fs.statSync = originalStatSync;
 
-  /* 7. validateImageDir rejects unconverted .heic files */
+  /* 7. validateImageDir rejects unconverted .heic files and classifies same-stem .jpg + .webp */
   const os = require("os");
   const path = require("path");
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "yl-opt-test-"));
@@ -278,12 +288,15 @@ async function runTests() {
     check(heicRejected, "validateImageDir rejects unconverted .heic files");
 
     fs.unlinkSync(path.join(tmpDir, "raw-iphone.heic"));
-    fs.writeFileSync(path.join(tmpDir, "sample.jpg"), "fake");
-    fs.writeFileSync(path.join(tmpDir, "sample.png"), "fake");
+    fs.writeFileSync(path.join(tmpDir, "shea-butter.jpg"), "fake");
+    fs.writeFileSync(path.join(tmpDir, "shea-butter.webp"), "fake");
     const report = optimizeScript.validateImageDir(tmpDir);
     check(
-      report.sources.length === 2 && report.collidingPairs.length === 2,
-      "validateImageDir passes cross-extension sample.jpg + sample.png with collision-safe prefixes"
+      report.sources.length === 2 &&
+        report.collidingPairs.length === 2 &&
+        report.collidingPairs.includes("shea-butter.jpg -> shea-butter-jpg") &&
+        report.collidingPairs.includes("shea-butter.webp -> shea-butter-webp"),
+      "validateImageDir passes same-stem shea-butter.jpg + shea-butter.webp with collision-safe prefixes"
     );
   } finally {
     fs.rmSync(tmpDir, { recursive: true, force: true });

@@ -123,12 +123,12 @@ const ASSETS_TO_CACHE = [
   // spent 201KB of every install budget on a 48px icon (live audit
   // 2026-09-02, H-1). A DPR-4 screen picks logo-192.* and gets it from the
   // runtime stale-while-revalidate cache instead.
-  '/assets/img/logo-48.avif',
-  '/assets/img/logo-96.avif',
-  '/assets/img/logo-144.avif',
-  '/assets/img/logo-48.webp',
-  '/assets/img/logo-96.webp',
-  '/assets/img/logo-144.webp',
+  '/assets/img-optimized/logo-48.avif',
+  '/assets/img-optimized/logo-96.avif',
+  '/assets/img-optimized/logo-144.avif',
+  '/assets/img-optimized/logo-48.webp',
+  '/assets/img-optimized/logo-96.webp',
+  '/assets/img-optimized/logo-144.webp',
   '/assets/img/favicon-32.png',
   '/assets/img/favicon-192.png',
   '/assets/img/favicon-192-maskable.png',
