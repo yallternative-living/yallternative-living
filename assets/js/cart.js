@@ -2979,7 +2979,11 @@
       : share > 0
         ? money(share) +
           " applied · " +
-          tr("tpl.cartCardLeft", { amount: money(card.balance) }, money(card.balance) + " available")
+          tr(
+            "tpl.cartCardLeft",
+            { amount: money(card.balance) },
+            money(card.balance) + " available"
+          )
         : tr(
             "tpl.cartCardLeft",
             { amount: money(card.balance) },

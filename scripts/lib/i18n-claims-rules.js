@@ -595,6 +595,12 @@ const CLAIM_EXEMPT = {
     reason:
       "the disclaimer denies these claims -- the English reads 'nothing here is meant to " +
       "diagnose, treat, cure or prevent any condition', so the words have to appear"
+  },
+  "search.medicalNoteLede": {
+    es: ["curar"],
+    reason:
+      "the medical-query router disclaimer denies these claims -- the English reads 'nothing here " +
+      "is meant to diagnose, treat, cure or prevent anything', so the word has to appear"
   }
 };
 

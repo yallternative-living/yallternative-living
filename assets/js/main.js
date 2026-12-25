@@ -60,7 +60,6 @@
     manteca: "butter",
     crema: "butter",
     insectos: "bug spray",
-    mosquitos: "bug spray",
     repelente: "bug",
     barba: "beard",
     camiseta: "tshirt shirt",
@@ -70,6 +69,7 @@
     eventos: "events",
     mercado: "events",
     envio: "shipping",
+    devolucion: "returns",
     devoluciones: "returns",
     incienso: "frankincense",
     proteccion: "protection",
@@ -88,8 +88,68 @@
     manos: "hand",
     hidratacion: "moisturizer",
     hidratante: "moisturizer",
-    jabon: "scrub"
+    jabon: "scrub",
+    vegano: "vegan",
+    vegana: "vegan",
+    llavero: "keychain",
+    llaveros: "keychain"
   };
+
+  /* Multi-word Spanish -> English phrases replaced before token scoring so
+     negated or compound phrases like "sin aroma" become "unscented" without
+     letting "aroma" match scented items. Runs strictly AFTER medicalQueryRoute. */
+  var SPANISH_SEARCH_PHRASES = {
+    "sin aroma": "unscented",
+    "dolor muscular": "sore muscles"
+  };
+
+  var SPANISH_SEARCH_PHRASE_ENTRIES = Object.keys(SPANISH_SEARCH_PHRASES)
+    .map(function (phrase) {
+      return {
+        source: phrase.split(/\s+/).filter(Boolean),
+        target: SPANISH_SEARCH_PHRASES[phrase].split(/\s+/).filter(Boolean)
+      };
+    })
+    .sort(function (a, b) {
+      return b.source.length - a.source.length;
+    });
+
+  function replaceSpanishSearchPhrases(tokens) {
+    if (!Array.isArray(tokens) || !tokens.length) return { tokens: [], changed: false };
+    var out = [];
+    var changed = false;
+    var i = 0;
+    while (i < tokens.length) {
+      var matched = null;
+      for (var p = 0; p < SPANISH_SEARCH_PHRASE_ENTRIES.length; p++) {
+        var entry = SPANISH_SEARCH_PHRASE_ENTRIES[p];
+        var len = entry.source.length;
+        if (i + len > tokens.length) continue;
+        var hit = true;
+        for (var j = 0; j < len; j++) {
+          if (tokens[i + j] !== entry.source[j]) {
+            hit = false;
+            break;
+          }
+        }
+        if (hit) {
+          matched = entry;
+          break;
+        }
+      }
+      if (matched) {
+        for (var k = 0; k < matched.target.length; k++) {
+          out.push(matched.target[k]);
+        }
+        i += matched.source.length;
+        changed = true;
+      } else {
+        out.push(tokens[i]);
+        i += 1;
+      }
+    }
+    return { tokens: out, changed: changed };
+  }
 
   /* ---------- Analytics: the URL/property scrubber ----------
      Umami reports the FULL page URL, query string included, and this shop puts
@@ -4469,6 +4529,7 @@
     {
       concern: "dry-skin",
       invitation: "If you're looking for something kind to dry, rough skin, ",
+      i18nKey: "search.medicalInviteDrySkin",
       terms: [
         "eczema",
         "psoriasis",
@@ -4485,16 +4546,19 @@
     {
       concern: "sleep-relaxation",
       invitation: "If you're looking for something kind to a wind-down evening, ",
+      i18nKey: "search.medicalInviteSleep",
       terms: ["insomnia", "anxiety"]
     },
     {
       concern: "sore-muscles",
       invitation: "If you're looking for something kind to a body that worked hard today, ",
+      i18nKey: "search.medicalInviteSoreMuscles",
       terms: ["pain", "inflammation", "anti-inflammatory", "arthritis", "migraine"]
     },
     {
       concern: "outdoor-defense",
       invitation: "If you're looking for something kind to porch nights and trail days, ",
+      i18nKey: "search.medicalInviteOutdoor",
       /* The pests joined repel/repellent on 2026-09-04. The invitation is
          unchanged and stays unchanged on purpose: it is product-independent by
          design, it names a porch and a trail rather than anything that repels
@@ -4519,6 +4583,7 @@
   var MEDICAL_QUERY_DEFAULT_SHELF = {
     concern: null,
     invitation: "If you're looking for something kind to dry, rough skin, ",
+    i18nKey: "search.medicalInviteDrySkin",
     href: "shop.html#shop-catalog"
   };
 
@@ -4604,6 +4669,7 @@
       strippedQuery: remaining.join(" "),
       concern: shelf ? shelf.concern : MEDICAL_QUERY_DEFAULT_SHELF.concern,
       invitation: shelf ? shelf.invitation : MEDICAL_QUERY_DEFAULT_SHELF.invitation,
+      i18nKey: shelf ? shelf.i18nKey : MEDICAL_QUERY_DEFAULT_SHELF.i18nKey,
       href: shelf ? "shop.html?concern=" + shelf.concern : MEDICAL_QUERY_DEFAULT_SHELF.href
     };
   }
@@ -4611,12 +4677,18 @@
   /* The note's markup. One <p>, plain text, one link whose text is never a
      condition name and whose href never carries one either. */
   function medicalNoteHtml(route) {
+    var inviteText = String((route && route.invitation) || "").trim();
+    var inviteKey = (route && route.i18nKey) || MEDICAL_QUERY_DEFAULT_SHELF.i18nKey;
     return (
       '<p class="yl-medical-note-text">' +
+      '<span data-i18n="search.medicalNoteLede">' +
       MEDICAL_NOTE_LEDE +
-      " " +
-      route.invitation +
-      '<a class="yl-medical-note-link" href="' +
+      "</span> " +
+      '<span data-i18n="' +
+      inviteKey +
+      '">' +
+      inviteText +
+      '</span> <a class="yl-medical-note-link" data-i18n="search.medicalStartHere" href="' +
       rootAbsLink(route.href) +
       '">start here</a>.</p>'
     );
@@ -9041,12 +9113,15 @@
           medicalOnly: !!medical
         };
 
-      var tokens = q
+      var rawTokens = q
         .replace(/[^\w\s-]/g, " ")
         .split(/\s+/)
-        .filter(function (w) {
-          return w.length > 1 && !STOPWORDS.has(w);
-        });
+        .filter(Boolean);
+      var phraseReplaced = replaceSpanishSearchPhrases(rawTokens);
+      var effectiveQ = phraseReplaced.changed ? phraseReplaced.tokens.join(" ") : q;
+      var tokens = phraseReplaced.tokens.filter(function (w) {
+        return w.length > 1 && !STOPWORDS.has(w);
+      });
       var expandedTokens = new Set(tokens);
       var hypernymTargets = new Set();
 
@@ -9071,7 +9146,7 @@
       });
 
       Object.keys(CATEGORY_TERMS).forEach(function (cat) {
-        if (q.indexOf(cat) !== -1 || directAndSpanishTokens.includes(cat)) {
+        if (effectiveQ.indexOf(cat) !== -1 || directAndSpanishTokens.includes(cat)) {
           CATEGORY_TERMS[cat].forEach(function (targetId) {
             hypernymTargets.add(targetId);
           });
@@ -9079,7 +9154,7 @@
       });
 
       return {
-        exact: q,
+        exact: effectiveQ,
         tokens: tokens,
         expandedTokens: expandedTokens,
         hypernymTargets: hypernymTargets,
@@ -12250,8 +12325,15 @@
     var expanded = new Set();
     var seedTokens = [];
 
-    tokens.forEach(function (token) {
-      var norm = normalizeSearchDiacritics(token).toLowerCase();
+    var normalizedTokens = replaceSpanishSearchPhrases(
+      tokens
+        .map(function (token) {
+          return normalizeSearchDiacritics(token).toLowerCase();
+        })
+        .filter(Boolean)
+    ).tokens;
+
+    normalizedTokens.forEach(function (norm) {
       if (!norm) return;
       expanded.add(norm);
       if (seedTokens.indexOf(norm) === -1) seedTokens.push(norm);
@@ -12401,7 +12483,7 @@
     if (!query) return emptyResult(medical);
 
     var index = getSearchIndex();
-    var queryTokens = tokenizeQuery(query);
+    var queryTokens = replaceSpanishSearchPhrases(tokenizeQuery(query)).tokens;
     var expandedTokens = expandTokensWithSynonyms(queryTokens, index.synonyms);
 
     // 1. Search Products
@@ -13317,8 +13399,7 @@
           /* A search row is a card too, so the same "From" rule applies --
              it must not advertise the ceiling either (audit C, L8). */
           var searchFrom = pricePrefixFrom(prod);
-          var priceStr =
-            searchFrom === null ? formatMoney(prod.price) : "From " + formatMoney(searchFrom);
+          var priceStr = searchFrom === null ? formatMoney(prod.price) : priceFromHTML(searchFrom);
           /* The index carries inStock (false when sold out) and comingSoon;
              a product that is not on sale yet must never offer "+ Add" or
              claim to be in stock -- the PDP's notify-me button is the CTA. */
@@ -16189,6 +16270,8 @@
       normalizeSearchDiacritics: normalizeSearchDiacritics,
       damerauLevenshtein: damerauLevenshtein,
       SPANISH_SEARCH_ALIASES: SPANISH_SEARCH_ALIASES,
+      SPANISH_SEARCH_PHRASES: SPANISH_SEARCH_PHRASES,
+      replaceSpanishSearchPhrases: replaceSpanishSearchPhrases,
       ensureSearchIndexLoaded: ensureSearchIndexLoaded,
       getRecentSearches: getRecentSearches,
       recordRecentSearch: recordRecentSearch,
