@@ -655,12 +655,12 @@ assert(
   );
 })();
 
-/* "Size & fit guide" beside an apparel page's size pills. The fit notes live
-   in a closed accordion well below them and nothing said so. */
+/* "Fit notes & sizing help" (uncharted) vs "Size & fit guide" (charted)
+   beside an apparel page's size pills. */
 (function () {
   const tee = {
     id: "fit-tee",
-    name: "Fit Tee",
+    name: "Y'allternative Fit Tee",
     category: "apparel",
     price: 30,
     image: "assets/img/x.jpg",
@@ -673,12 +673,15 @@ assert(
     "https://yallternativeliving.com",
     "Apparel"
   );
-  const link = '<a class="pdp-size-guide-link" href="#pdpFitGuide">Size &amp; fit guide</a>';
+  const link = '<a class="pdp-size-guide-link" href="#pdpFitGuide">Fit notes &amp; sizing help</a>';
   const group = teePdp.slice(
     teePdp.indexOf('<fieldset class="pdp-variant-group'),
     teePdp.indexOf("</fieldset>")
   );
-  assert(group.indexOf(link) !== -1, "apparel PDP: the size & fit link sits in the size group");
+  assert(
+    group.indexOf(link) !== -1 && group.indexOf("Size &amp; fit guide") === -1,
+    "uncharted apparel PDP: renders Fit notes & sizing help instead of Size & fit guide"
+  );
   assert(
     group.indexOf(link) > group.lastIndexOf('type="radio"') &&
       group.indexOf("<legend>") < group.indexOf(link) &&
@@ -695,6 +698,17 @@ assert(
       teePdp
     ),
     "the link's target is the How to Wear & Fit accordion"
+  );
+  const expectedMailto =
+    'href="mailto:hello@yallternativeliving.com?subject=Measurement%20request%3A%20Y&#39;allternative%20Fit%20Tee"';
+  assert(
+    teePdp.indexOf('class="pdp-fit-help"') !== -1 &&
+      teePdp.indexOf("Need exact measurements?") !== -1 &&
+      teePdp.indexOf(expectedMailto) !== -1 &&
+      teePdp.indexOf('href="../contact.html">Contact form</a>') !== -1 &&
+      teePdp.indexOf("customer covers exchange shipping") !== -1 &&
+      teePdp.indexOf('href="../policies.html">Full shipping &amp; returns policy</a>') !== -1,
+    "uncharted apparel PDP: includes measurement-inquiry fallback with encoded/escaped mailto, contact link, and exchange-shipping policy notice"
   );
   assert(
     /value="S"[^>]* data-sold-out="true">/.test(group) &&
@@ -715,13 +729,16 @@ assert(
   assert(
     chartedPdp.indexOf('href="#pdpSizeChart">Size &amp; fit guide</a>') !== -1 &&
       chartedPdp.indexOf('<section class="pdp-size-chart" id="pdpSizeChart"') !== -1 &&
-      chartedPdp.indexOf('id="pdpFitGuide"') === -1,
-    "a product with a size chart links to the chart instead of the accordion"
+      chartedPdp.indexOf('id="pdpFitGuide"') === -1 &&
+      chartedPdp.indexOf('class="pdp-fit-help"') === -1,
+    "a product with a size chart links to the chart as Size & fit guide and omits the uncharted fallback"
   );
 
   assert(
-    deltaPdp.indexOf("pdp-size-guide-link") === -1 && deltaPdp.indexOf('id="pdpFitGuide"') === -1,
-    "a non-apparel PDP with a Size picker gets no size & fit link and no stray target id"
+    deltaPdp.indexOf("pdp-size-guide-link") === -1 &&
+      deltaPdp.indexOf('id="pdpFitGuide"') === -1 &&
+      deltaPdp.indexOf('class="pdp-fit-help"') === -1,
+    "a non-apparel PDP with a Size picker gets no fit link, no stray target id, and no sizing fallback"
   );
   const bare = Object.assign({}, tee, { id: "fit-tee-bare" });
   delete bare.usageGuide;

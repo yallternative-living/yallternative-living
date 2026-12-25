@@ -403,6 +403,15 @@
       ]
     },
     {
+      "key": "pdp.sizeFitGuide",
+      "text": "Size & fit guide",
+      "source": "scripts/build-site-data.js",
+      "verify": [
+        "Size &amp; fit guide"
+      ],
+      "note": "rendered beside size pills on apparel PDPs when sizeChart.rows has entries"
+    },
+    {
       "key": "pdp.youMightAlsoLike",
       "text": "You Might Also Like",
       "source": "assets/js/cart.js",
