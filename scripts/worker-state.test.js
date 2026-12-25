@@ -1203,6 +1203,79 @@ async function testMigrations() {
     ],
     "v10-to-v11 migration preserves legacy rows with variant = ''"
   );
+
+  // v14 -> v15 upgrade: existing orders table without shipped_at/delivery gains
+  // both columns idempotently without losing pre-existing rows.
+  const v14Db = makeD1(new DatabaseSync(":memory:"));
+  await v14Db
+    .prepare(
+      `CREATE TABLE schema_version (
+         id INTEGER PRIMARY KEY CHECK (id = 1),
+         version INTEGER NOT NULL,
+         applied_at INTEGER NOT NULL
+       )`
+    )
+    .run();
+  await v14Db
+    .prepare(
+      `CREATE TABLE orders (
+         session_id TEXT PRIMARY KEY,
+         email_hash TEXT NOT NULL,
+         payment_intent TEXT,
+         created INTEGER NOT NULL,
+         amount_total INTEGER NOT NULL,
+         currency TEXT NOT NULL,
+         status TEXT NOT NULL,
+         line_items_json TEXT NOT NULL,
+         tracking_url TEXT,
+         updated_at INTEGER NOT NULL
+       )`
+    )
+    .run();
+  await v14Db
+    .prepare(
+      `INSERT INTO orders (session_id, email_hash, payment_intent, created, amount_total, currency, status, line_items_json, tracking_url, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+    )
+    .bind(
+      "cs_v14_keep",
+      "hash14",
+      "pi_v14_keep",
+      1750000000000,
+      4200,
+      "usd",
+      "shipped",
+      "[]",
+      "https://tools.usps.com/go/TrackConfirmAction?tLabels=9400111899223847561204",
+      1750000000000
+    )
+    .run();
+  await v14Db
+    .prepare("INSERT INTO schema_version (id, version, applied_at) VALUES (1, 14, 1750000000000)")
+    .run();
+
+  resetSchemaMemo();
+  const v15Upgraded = await ensureSchema(v14Db);
+  eq(v15Upgraded, { applied: true, version: SCHEMA_VERSION }, "v14 database upgrades to v15");
+  resetSchemaMemo();
+  const v15Again = await ensureSchema(v14Db);
+  eq(v15Again, { applied: false, version: SCHEMA_VERSION }, "v15 migration is idempotent");
+  const v14Preserved = await v14Db
+    .prepare(
+      "SELECT session_id, status, tracking_url, shipped_at, delivery FROM orders WHERE session_id = 'cs_v14_keep'"
+    )
+    .first();
+  eq(
+    v14Preserved,
+    {
+      session_id: "cs_v14_keep",
+      status: "shipped",
+      tracking_url: "https://tools.usps.com/go/TrackConfirmAction?tLabels=9400111899223847561204",
+      shipped_at: null,
+      delivery: null
+    },
+    "v14-to-v15 migration adds shipped_at and delivery without losing existing order data"
+  );
   await legacyDb
     .prepare(
       "INSERT INTO restock_signups (id, product_id, variant, email, created_at, notified_at) VALUES (?, ?, ?, ?, ?, NULL)"

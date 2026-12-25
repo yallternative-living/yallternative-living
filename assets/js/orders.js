@@ -226,11 +226,18 @@
    * @param {?string} status Raw order status string from backend metadata.
    * @return {string} Localized status label.
    */
-  function statusWords(status) {
+  function statusWords(status, delivery) {
     var s = String(status || "")
       .trim()
       .toLowerCase();
-    if (s === "shipped" || s === "fulfilled") return tr("orders.shipped", null, "Shipped");
+    var d = String(delivery || "")
+      .trim()
+      .toLowerCase();
+    if (s === "shipped" || s === "fulfilled") {
+      if (d === "pickup") return tr("orders.pickedUp", null, "Picked up");
+      if (d === "digital") return tr("orders.sent", null, "Sent");
+      return tr("orders.shipped", null, "Shipped");
+    }
     if (s === "delivered") return tr("orders.delivered", null, "Delivered");
     if (s === "refunded") return tr("orders.refunded", null, "Refunded");
     if (s === "cancelled" || s === "canceled") return tr("orders.cancelled", null, "Cancelled");
@@ -239,6 +246,8 @@
     /* The webhook writes this once the card issuer sides with the buyer:
        the money went back, and "Paid, being packed" was untrue twice over. */
     if (s === "disputed_lost") return tr("orders.refunded", null, "Refunded");
+    if (d === "pickup") return tr("orders.pickupProcessing", null, "Paid, market pick-up");
+    if (d === "digital") return tr("orders.digitalProcessing", null, "Paid, delivered by email");
     return tr("orders.processing", null, "Paid, being packed");
   }
 
@@ -513,7 +522,7 @@
         when ? tr("orders.placedOn", { date: when }, "Placed " + when) : "Order"
       )
     );
-    head.appendChild(el("span", "orders-status", statusWords(order.status)));
+    head.appendChild(el("span", "orders-status", statusWords(order.status, order.delivery)));
     card.appendChild(head);
     /* The number the confirmation email calls this order, so a shopper with
        three cards and one email can tell which is which. */
@@ -521,6 +530,21 @@
       card.appendChild(
         el("p", "orders-card-ref", tr("orders.orderNumber", { ref: ref }, "Order #" + ref))
       );
+    }
+
+    var fulfillmentMod =
+      (typeof window !== "undefined" && window.YL_ORDER_FULFILLMENT) ||
+      (typeof require === "function" ? require("./order-fulfillment.js") : null);
+    var renderedCarrierCard = false;
+    if (fulfillmentMod && typeof fulfillmentMod.renderFulfillment === "function") {
+      card.appendChild(
+        fulfillmentMod.renderFulfillment(document, order, {
+          safeLinkUrl: safeLinkUrl,
+          tr: tr,
+          isSpanish: inSpanish()
+        })
+      );
+      renderedCarrierCard = Boolean(safeLinkUrl(order.trackingUrl));
     }
 
     var badgesWrap = el("div", "orders-claim-badges");
@@ -562,7 +586,7 @@
       );
 
     var actions = el("div", "orders-actions");
-    var track = safeLinkUrl(order.trackingUrl);
+    var track = renderedCarrierCard ? "" : safeLinkUrl(order.trackingUrl);
     if (track) {
       var a = el("a", "btn btn-primary btn-sm", tr("orders.track", null, "Track this shipment"));
       a.setAttribute("href", track);

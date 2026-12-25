@@ -1286,6 +1286,193 @@ console.log("  ✓ Both the reference and the email are required and shape-check
   delete mockWindow.print;
   console.log("  ✓ Action bar, claim badges, and missing-token/page fallbacks behave as expected");
 
+  // 14. Shared fulfillment stepper, carrier parsing, exception banners & copy feedback
+  console.log("\n  --- 14. Testing shared fulfillment stepper & carrier card ---");
+  const fsMod = require("fs");
+  const pathMod = require("path");
+  const fulfillmentMod = require("../assets/js/order-fulfillment.js");
+  const fulfillmentSrc = fsMod.readFileSync(
+    pathMod.join(__dirname, "../assets/js/order-fulfillment.js"),
+    "utf8"
+  );
+  assert.strictEqual(
+    /innerHTML/.test(fulfillmentSrc),
+    false,
+    "assets/js/order-fulfillment.js must never mention or use innerHTML"
+  );
+
+  // Carrier URL parsing (USPS, UPS, FedEx, DHL, custom, hostile)
+  const usps = fulfillmentMod.parseTrackingInfo(
+    "https://tools.usps.com/go/TrackConfirmAction?tLabels=9400111899223847561204"
+  );
+  assert.strictEqual(usps.carrier, "USPS", "Parses USPS carrier");
+  assert.strictEqual(usps.trackingNumber, "9400111899223847561204", "Extracts USPS number");
+
+  const ups = fulfillmentMod.parseTrackingInfo(
+    "https://www.ups.com/track?loc=en_US&tracknum=1Z999AA10123456784"
+  );
+  assert.strictEqual(ups.carrier, "UPS", "Parses UPS carrier");
+  assert.strictEqual(ups.trackingNumber, "1Z999AA10123456784", "Extracts UPS number");
+
+  const fedex = fulfillmentMod.parseTrackingInfo(
+    "https://www.fedex.com/fedextrack/?trknbr=794644790138"
+  );
+  assert.strictEqual(fedex.carrier, "FedEx", "Parses FedEx carrier");
+  assert.strictEqual(fedex.trackingNumber, "794644790138", "Extracts FedEx number");
+
+  const dhl = fulfillmentMod.parseTrackingInfo(
+    "https://www.dhl.com/us-en/home/tracking.html?tracking-id=1234567890"
+  );
+  assert.strictEqual(dhl.carrier, "DHL", "Parses DHL carrier");
+  assert.strictEqual(dhl.trackingNumber, "1234567890", "Extracts DHL number");
+
+  const custom = fulfillmentMod.parseTrackingInfo("https://track.pirateship.com/custom-parcel");
+  assert.strictEqual(custom.carrier, "", "Unknown carrier URL does not invent carrier");
+  assert.strictEqual(custom.trackingNumber, "", "Unknown carrier URL does not invent number");
+  assert.strictEqual(
+    custom.url,
+    "https://track.pirateship.com/custom-parcel",
+    "Unknown carrier URL still keeps sanitized tracking link"
+  );
+
+  assert.strictEqual(
+    fulfillmentMod.parseTrackingInfo("javascript:alert(1)"),
+    null,
+    "Hostile javascript: tracking URL is rejected"
+  );
+
+  // Mode-aware steppers (ship, pickup, digital, legacy null)
+  const shipModel = fulfillmentMod.buildFulfillmentModel({
+    status: "shipped",
+    delivery: "ship",
+    shippedAt: "2026-12-21",
+    placedAt: 1797638400,
+    trackingUrl: "https://tools.usps.com/go/TrackConfirmAction?tLabels=9400111899223847561204"
+  });
+  assert.strictEqual(shipModel.kind, "stepper");
+  assert.strictEqual(shipModel.steps.length, 4, "Ship order renders 4-stage stepper");
+  assert.strictEqual(shipModel.steps[0].state, "complete");
+  assert.strictEqual(shipModel.steps[1].state, "complete");
+  assert.strictEqual(shipModel.steps[2].state, "current");
+  assert.strictEqual(shipModel.steps[3].state, "next");
+
+  const pickupModel = fulfillmentMod.buildFulfillmentModel({
+    status: "processing",
+    delivery: "pickup",
+    pickupMarket: "Landrum Farmers Market"
+  });
+  assert.strictEqual(pickupModel.kind, "stepper");
+  assert.strictEqual(pickupModel.steps.length, 3, "Pickup order renders 3-stage stepper");
+  assert.strictEqual(pickupModel.steps[2].labelEn, "Market Pick-Up");
+  assert.strictEqual(pickupModel.steps[2].subEn, "Landrum Farmers Market");
+
+  const digitalModel = fulfillmentMod.buildFulfillmentModel({
+    status: "fulfilled",
+    delivery: "digital"
+  });
+  assert.strictEqual(digitalModel.kind, "stepper");
+  assert.strictEqual(digitalModel.steps.length, 2, "Digital order renders 2-stage stepper");
+  assert.strictEqual(digitalModel.steps[1].labelEn, "Delivered by Email");
+  assert.strictEqual(digitalModel.steps[1].state, "complete");
+
+  const legacyNullModel = fulfillmentMod.buildFulfillmentModel({
+    status: "processing",
+    delivery: null,
+    shippedAt: null
+  });
+  assert.strictEqual(legacyNullModel.kind, "stepper");
+  assert.strictEqual(legacyNullModel.delivery, "ship", "Null delivery degrades to ship");
+  assert.strictEqual(legacyNullModel.steps.length, 4);
+
+  // Exception banners replace stepper for refunded, cancelled, disputed, expired, unpaid
+  const exceptionCases = [
+    { status: "refunded", expected: "refunded" },
+    { status: "cancelled", expected: "cancelled" },
+    { status: "disputed", expected: "disputed" },
+    { status: "disputed_lost", expected: "refunded" },
+    {
+      status: "expired",
+      paymentStatus: "unpaid",
+      fulfillment: { status: "processing" },
+      expected: "expired"
+    },
+    {
+      status: "complete",
+      paymentStatus: "unpaid",
+      fulfillment: { status: "processing" },
+      expected: "unpaid"
+    }
+  ];
+  for (const ex of exceptionCases) {
+    const m = fulfillmentMod.buildFulfillmentModel(ex);
+    assert.strictEqual(
+      m.kind,
+      "banner",
+      `Exception state ${ex.expected} renders banner instead of stepper`
+    );
+    assert.strictEqual(m.code, ex.expected);
+  }
+
+  // Copy button + aria-live="polite" announcement
+  let copiedValue = "";
+  const origNav = global.navigator;
+  Object.defineProperty(global, "navigator", {
+    configurable: true,
+    value: {
+      clipboard: {
+        writeText: (val) => {
+          copiedValue = val;
+          return Promise.resolve();
+        }
+      }
+    }
+  });
+  const shippedContainer = createMockElement("div");
+  main.renderOrderStatusResult(shippedContainer, {
+    found: true,
+    sessionId: "cs_live_ship99",
+    status: "complete",
+    paymentStatus: "paid",
+    amountTotal: 5600,
+    currency: "usd",
+    placedAt: 1797638400,
+    delivery: "ship",
+    fulfillment: {
+      status: "shipped",
+      shippedAt: "2026-12-21",
+      trackingUrl: "https://tools.usps.com/go/TrackConfirmAction?tLabels=9400111899223847561204"
+    },
+    items: [{ name: "Magnesium Moon Salve", quantity: 1 }]
+  });
+  assert.ok(
+    shippedContainer.textContent.includes("USPS"),
+    "Rendered result shows parsed carrier badge"
+  );
+  assert.ok(
+    shippedContainer.textContent.includes("9400111899223847561204"),
+    "Rendered result shows extracted tracking number"
+  );
+  assert.ok(
+    shippedContainer.textContent.includes("2026"),
+    "Rendered result shows formatted shippedAt date"
+  );
+  const copyBtns = findByClass(shippedContainer, "yl-copy-btn");
+  const liveEls = findByClass(shippedContainer, "sr-only yl-copy-live");
+  assert.strictEqual(copyBtns.length, 1, "Copy button renders on carrier card");
+  assert.strictEqual(liveEls.length, 1, "Accessible aria-live region renders on carrier card");
+  assert.strictEqual(liveEls[0].getAttribute("aria-live"), "polite");
+  copyBtns[0].dispatchEvent({ type: "click" });
+  await new Promise((r) => setTimeout(r, 10));
+  assert.strictEqual(copiedValue, "9400111899223847561204", "Clicking Copy copies tracking number");
+  assert.strictEqual(copyBtns[0].textContent, "Copied", "Copy button updates to Copied");
+  assert.strictEqual(
+    liveEls[0].textContent,
+    "Tracking number copied",
+    "aria-live polite region announces copy confirmation"
+  );
+  Object.defineProperty(global, "navigator", { configurable: true, value: origNav });
+  console.log("  ✓ Shared fulfillment stepper, carrier parser, banners, and copy feedback pass");
+
   console.log("\nAll order-status-engine unit tests passed successfully!\n");
 })().catch((err) => {
   console.error("\n✗ Order status engine test failed:\n");

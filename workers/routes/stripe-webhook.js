@@ -76,6 +76,7 @@ import {
   normalizeLineItems,
   recordOrderRow
 } from "../state/orders.js";
+import { deliveryKindOf } from "../state/stripe-orders.js";
 import { giftNoteLink, giftNotesOf } from "./gift-note.js";
 import { loadOrderCatalog, productsNeedingChoice, sizeConfirmationEmail } from "./order-digest.js";
 import { emailShipNotice } from "./ship-notice.js";
@@ -1626,6 +1627,7 @@ async function persistOrder(session, env) {
   const isGiftCardOnly =
     normalized.length > 0 && normalized.every((line) => line.kind === "gift-card");
   const created = Number(session.created);
+  const delivery = isGiftCardOnly ? "digital" : deliveryKindOf(session);
   const row = await recordOrderRow(env.STATE_DB, {
     sessionId: session.id,
     email,
@@ -1634,6 +1636,7 @@ async function persistOrder(session, env) {
     amountTotal: Number(session.amount_total) || 0,
     currency: typeof session.currency === "string" ? session.currency : "usd",
     status: isGiftCardOnly ? "fulfilled" : "processing",
+    delivery,
     items: items || []
   });
   // Only a TRANSIENT failure is worth a redelivery: Stripe answering 4xx

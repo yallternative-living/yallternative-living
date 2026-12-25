@@ -2381,6 +2381,15 @@
       "note": "live audit 2026-12-11"
     },
     {
+      "key": "orders.shippedOn",
+      "text": "Shipped {date}",
+      "source": "assets/js/order-fulfillment.js",
+      "verify": [
+        "orders.shippedOn"
+      ],
+      "note": "shared fulfillment stepper carrier card"
+    },
+    {
       "key": "orders.orderNumber",
       "text": "Order #{ref}",
       "source": "assets/js/orders.js",
