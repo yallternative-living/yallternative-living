@@ -214,19 +214,6 @@ function readNav(page) {
       `all ${pages.length} HTML pages are byte-identical (inline scripts are CSP-hashed)`,
       fingerprint(scratch, pages) === rootPagesBefore
     );
-    const modules = path.join(ROOT, "assets/js/modules");
-    if (fs.existsSync(modules)) {
-      const mods = fs.readdirSync(modules).filter((f) => f.endsWith(".js"));
-      check(
-        "assets/js/modules (referenced by no page) is left alone",
-        mods.length > 0 &&
-          mods.every((f) =>
-            fs
-              .readFileSync(path.join(modules, f))
-              .equals(fs.readFileSync(path.join(scratch, "assets/js/modules", f)))
-          )
-      );
-    }
 
     const second = spawnSync(
       process.execPath,

@@ -1000,7 +1000,7 @@ const SHIPPED_SCRIPT_EXCLUDE = new Set([
  */
 function collectShippedScripts() {
   const files = [];
-  ["assets/js", "assets/js/modules"].forEach(function (sub) {
+  ["assets/js"].forEach(function (sub) {
     const dir = path.join(ROOT, sub);
     if (!fs.existsSync(dir)) return;
     fs.readdirSync(dir)

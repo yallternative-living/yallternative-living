@@ -3275,16 +3275,6 @@ try {
 /* ---------- Modular Architecture & Serverless Endpoint Checks ---------- */
 section("2026 SOTA Modules & Serverless Endpoints");
 try {
-  var hasStoreProxy = fs.existsSync(path.join(ROOT, "assets/js/modules/store-proxy.js"));
-  var hasUgcFeedModule = fs.existsSync(path.join(ROOT, "assets/js/modules/ugc-feed.js"));
-  var hasRestockModalModule = fs.existsSync(path.join(ROOT, "assets/js/modules/restock-modal.js"));
-
-  if (hasStoreProxy && hasUgcFeedModule && hasRestockModalModule) {
-    ok("assets/js/modules contains store-proxy, ugc-feed, and restock-modal JS modules");
-  } else {
-    fail("Missing one or more SOTA JS modules in assets/js/modules");
-  }
-
   var hasWorkerRestockRoute = fs.existsSync(path.join(ROOT, "workers/routes/restock.js"));
   if (hasWorkerRestockRoute) {
     ok("workers/routes/restock.js exists for first-party restock handling (/api/restock)");
