@@ -54,6 +54,7 @@ const ASSETS_TO_CACHE = [
   '/assets/css/shop.css',
   '/assets/js/dispatch.js',
   '/assets/js/storefront-utils.js',
+  '/assets/js/modules/a11y-focus-live.js',
   '/assets/js/main.js',
   '/assets/js/porch-light.js',
   '/assets/js/telemetry.js',

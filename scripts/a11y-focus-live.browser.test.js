@@ -1,0 +1,392 @@
+/**
+ * @fileoverview Playwright WCAG 2.2 keyboard focus, persistent live-region, and
+ * modifier-only search shortcut verification suite.
+ *
+ * Verifies:
+ *   1. Cart Share button retains focus immediately and after the 3000ms reset render.
+ *   2. Embedded checkout dialog restores focus to opener on close button and Escape.
+ *   3. Compare bar updates textContent on a persistent <span role="status"> node without innerHTML replacement.
+ *   4. Compare modal keeps focus inside modal on item removal and restores opener/fallback on close.
+ *   5. Restock Alert form submit moves focus to #restockDoneBtn instead of document.body.
+ *   6. Reviews empty-state reset moves focus to #reviewSearchInput instead of document.body.
+ *   7. Bare `/` does not hijack focus into #globalSearchInput, while Ctrl+K / Cmd+K toggles search.
+ */
+
+const path = require("path");
+const { chromium } = require("playwright");
+const { createStaticServer, listenLoopback } = require("./serve.js");
+
+const ROOT = path.resolve(__dirname, "..");
+
+let passed = 0;
+let failed = 0;
+function check(name, ok, detail) {
+  if (ok) {
+    passed++;
+    console.log("  ✓ " + name);
+  } else {
+    failed++;
+    console.error("  ✗ " + name + (detail ? " -- " + detail : ""));
+  }
+}
+
+async function run() {
+  const server = createStaticServer(ROOT);
+  await listenLoopback(server, 0);
+  const port = server.address().port;
+  const baseUrl = `http://127.0.0.1:${port}`;
+  const browser = await chromium.launch({ headless: true });
+
+  try {
+    const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+    const page = await context.newPage();
+
+    /* 1. Bare `/` does not open search; Ctrl+K toggles search (WCAG 2.1.4) */
+    console.log("\n[1] Search shortcut (WCAG 2.1.4)");
+    await page.goto(`${baseUrl}/index.html`, { waitUntil: "networkidle" });
+    await page.waitForFunction(() => !!window.YL_A11y);
+
+    const beforeSlash = await page.evaluate(() => {
+      const link = document.querySelector(".site-nav a, header a, button");
+      link.focus();
+      return document.activeElement
+        ? document.activeElement.tagName +
+            ":" +
+            (document.activeElement.id || document.activeElement.className)
+        : "";
+    });
+    await page.keyboard.press("/");
+    await page.waitForTimeout(150);
+    const afterSlash = await page.evaluate(() => ({
+      active: document.activeElement
+        ? document.activeElement.tagName +
+          ":" +
+          (document.activeElement.id || document.activeElement.className)
+        : "",
+      activeId: document.activeElement ? document.activeElement.id : "",
+      modalOpen: !!document.querySelector("#global-search-modal[open]")
+    }));
+    check(
+      "Bare `/` leaves activeElement unchanged and does not open search modal",
+      afterSlash.active === beforeSlash &&
+        afterSlash.activeId !== "globalSearchInput" &&
+        !afterSlash.modalOpen,
+      JSON.stringify({ beforeSlash, afterSlash })
+    );
+
+    const modifier = process.platform === "darwin" ? "Meta" : "Control";
+    await page.keyboard.press(`${modifier}+k`);
+    await page.waitForTimeout(150);
+    const afterCmdKOpen = await page.evaluate(() => ({
+      modalOpen: !!document.querySelector("#global-search-modal[open]"),
+      activeId: document.activeElement ? document.activeElement.id : ""
+    }));
+    check(
+      "Ctrl+K / Cmd+K opens global search modal and focuses #globalSearchInput",
+      afterCmdKOpen.modalOpen && afterCmdKOpen.activeId === "globalSearchInput",
+      JSON.stringify(afterCmdKOpen)
+    );
+    await page.keyboard.press(`${modifier}+k`);
+    await page.waitForTimeout(150);
+    const afterCmdKClose = await page.evaluate(
+      () => !!document.querySelector("#global-search-modal[open]")
+    );
+    check("Ctrl+K / Cmd+K toggles global search modal closed", !afterCmdKClose);
+
+    /* 2. Cart Share button focus across immediate + 3000ms timer re-renders (WCAG 2.4.3) */
+    console.log("\n[2] Cart Share focus persistence (WCAG 2.4.3)");
+    await page.goto(`${baseUrl}/shop.html`, { waitUntil: "networkidle" });
+    await page.waitForFunction(() => !!window.YLCart && !!window.YL_A11y);
+
+    await page.evaluate(() => {
+      try {
+        Object.defineProperty(navigator, "clipboard", {
+          configurable: true,
+          value: { writeText: () => Promise.resolve() }
+        });
+      } catch {
+        navigator.clipboard.writeText = () => Promise.resolve();
+      }
+      window.YLCart.add({
+        id: "sleep-salve",
+        name: "Sleep Salve",
+        price: 18,
+        variant: "2 oz",
+        qty: 1
+      });
+      window.YLCart.open();
+    });
+    await page.waitForSelector(".yl-cart-options-toggle", { state: "visible" });
+    await page.click(".yl-cart-options-toggle");
+    await page.waitForSelector(".yl-cart-share-btn", { state: "visible" });
+
+    await page.focus(".yl-cart-share-btn");
+    await page.click(".yl-cart-share-btn");
+    await page.waitForTimeout(100);
+    const immediateShareState = await page.evaluate(() => ({
+      activeClass: document.activeElement ? document.activeElement.className : "",
+      text: document.activeElement ? document.activeElement.textContent.trim() : ""
+    }));
+    check(
+      "Share Cart button keeps focus immediately after copy render",
+      immediateShareState.activeClass.includes("yl-cart-share-btn") &&
+        immediateShareState.text.includes("Link Copied"),
+      JSON.stringify(immediateShareState)
+    );
+
+    await page.waitForTimeout(3150);
+    const resetShareState = await page.evaluate(() => ({
+      activeClass: document.activeElement ? document.activeElement.className : "",
+      text: document.activeElement ? document.activeElement.textContent.trim() : ""
+    }));
+    check(
+      "Share Cart button keeps focus after 3000ms reset render",
+      resetShareState.activeClass.includes("yl-cart-share-btn") &&
+        resetShareState.text.includes("Share Cart"),
+      JSON.stringify(resetShareState)
+    );
+
+    await page.evaluate(() => window.YLCart.close());
+
+    /* 3. Embedded checkout dialog focus restoration (WCAG 2.4.3) */
+    console.log("\n[3] Embedded checkout dialog focus restoration (WCAG 2.4.3)");
+    await page.addScriptTag({ url: `${baseUrl}/assets/js/embedded-checkout.js` });
+    const embeddedCheck = await page.evaluate(async () => {
+      const trigger = document.createElement("button");
+      trigger.type = "button";
+      trigger.id = "testEmbeddedTrigger";
+      trigger.textContent = "Checkout Trigger";
+      document.body.appendChild(trigger);
+      trigger.focus();
+
+      window.Stripe = function () {
+        return {
+          initEmbeddedCheckout: async () => ({
+            mount: (el) => {
+              if (el && typeof el !== "string") el.textContent = "Mock Stripe Checkout";
+            },
+            destroy: () => {}
+          })
+        };
+      };
+
+      await window.YL_EMBEDDED_CHECKOUT.open({
+        pk: "pk_test_123",
+        clientSecret: "cs_test_secret",
+        onReady: () => {}
+      });
+      const dialogOpen = !!document.querySelector("#ylEmbeddedCheckoutDialog[open]");
+      document.querySelector(".yl-embedded-checkout-close").click();
+      const afterCloseBtn = document.activeElement ? document.activeElement.id : "";
+
+      trigger.focus();
+      await window.YL_EMBEDDED_CHECKOUT.open({
+        pk: "pk_test_123",
+        clientSecret: "cs_test_secret",
+        onReady: () => {}
+      });
+      return { dialogOpen, afterCloseBtn };
+    });
+    check(
+      "Closing #ylEmbeddedCheckoutDialog via close button restores focus to triggering control",
+      embeddedCheck.dialogOpen && embeddedCheck.afterCloseBtn === "testEmbeddedTrigger",
+      JSON.stringify(embeddedCheck)
+    );
+
+    await page.keyboard.press("Escape");
+    await page.waitForTimeout(100);
+    const afterEscEmbedded = await page.evaluate(() => ({
+      dialogOpen: !!document.querySelector("#ylEmbeddedCheckoutDialog[open]"),
+      activeId: document.activeElement ? document.activeElement.id : ""
+    }));
+    check(
+      "Closing #ylEmbeddedCheckoutDialog via Escape restores focus to triggering control",
+      !afterEscEmbedded.dialogOpen && afterEscEmbedded.activeId === "testEmbeddedTrigger",
+      JSON.stringify(afterEscEmbedded)
+    );
+
+    /* 4. Compare bar persistent role="status" and compare modal focus (WCAG 4.1.3 & 2.4.3) */
+    console.log("\n[4] Compare bar live status & compare modal focus (WCAG 4.1.3 & 2.4.3)");
+    const compareBtns = page.locator(".card-compare-btn");
+    const compareCount = await compareBtns.count();
+    check("Shop grid renders >= 4 compare buttons", compareCount >= 4, `found ${compareCount}`);
+
+    await compareBtns.nth(0).click();
+    await compareBtns.nth(1).click();
+    await page.waitForSelector("#ylCompareBar:not([hidden])");
+
+    const statusBeforeThird = await page.evaluate(() => {
+      const node = document.querySelector('#ylCompareBar .yl-compare-bar-summary[role="status"]');
+      window.__ylStatusNode = node;
+      return node ? node.textContent.trim() : null;
+    });
+    check(
+      "Compare bar shows persistent role=status with '2 picked'",
+      statusBeforeThird === "2 picked",
+      JSON.stringify(statusBeforeThird)
+    );
+
+    await compareBtns.nth(2).click();
+    const statusAfterThird = await page.evaluate(() => {
+      const node = document.querySelector('#ylCompareBar .yl-compare-bar-summary[role="status"]');
+      return {
+        sameNode: node === window.__ylStatusNode,
+        text: node ? node.textContent.trim() : null
+      };
+    });
+    check(
+      "Adding 3rd compare item updates textContent on the SAME role=status DOM node",
+      statusAfterThird.sameNode && statusAfterThird.text === "3 picked",
+      JSON.stringify(statusAfterThird)
+    );
+
+    await compareBtns.nth(3).click();
+    const statusAtLimit = await page.evaluate(() => {
+      const node = document.querySelector('#ylCompareBar .yl-compare-bar-summary[role="status"]');
+      return {
+        sameNode: node === window.__ylStatusNode,
+        text: node ? node.textContent.trim() : null
+      };
+    });
+    check(
+      "Exceeding 3-item limit updates textContent on the SAME role=status DOM node",
+      statusAtLimit.sameNode && statusAtLimit.text.includes("3 is the most you can compare"),
+      JSON.stringify(statusAtLimit)
+    );
+    if (process.env.CAPTURE_A11Y_SCREENSHOTS === "1") {
+      await page.screenshot({ path: "/tmp/a11y-compare-bar.png" });
+    }
+
+    await page.focus(".yl-compare-open-btn");
+    await page.click(".yl-compare-open-btn");
+    await page.waitForSelector("#ylCompareModal[open]");
+    if (process.env.CAPTURE_A11Y_SCREENSHOTS === "1") {
+      await page.screenshot({ path: "/tmp/a11y-compare-modal.png" });
+    }
+
+    await page.focus("#ylCompareModal [data-compare-remove]");
+    await page.click("#ylCompareModal [data-compare-remove]");
+    const afterFirstRemove = await page.evaluate(() => {
+      const active = document.activeElement;
+      const modal = document.getElementById("ylCompareModal");
+      return {
+        inModal: !!(modal && active && modal.contains(active)),
+        isRemoveOrClose: !!(
+          active &&
+          (active.hasAttribute("data-compare-remove") ||
+            active.classList.contains("yl-compare-close-btn"))
+        )
+      };
+    });
+    check(
+      "Removing an item in #ylCompareModal moves focus to next remove or close button",
+      afterFirstRemove.inModal && afterFirstRemove.isRemoveOrClose,
+      JSON.stringify(afterFirstRemove)
+    );
+
+    await page.keyboard.press("Escape");
+    await page.waitForTimeout(100);
+    const afterCompareEsc = await page.evaluate(() => ({
+      modalOpen: !!document.querySelector("#ylCompareModal[open]"),
+      activeClass: document.activeElement ? document.activeElement.className : ""
+    }));
+    check(
+      "Closing #ylCompareModal restores focus to compare opener",
+      !afterCompareEsc.modalOpen && afterCompareEsc.activeClass.includes("yl-compare-open-btn"),
+      JSON.stringify(afterCompareEsc)
+    );
+
+    await page.focus(".yl-compare-open-btn");
+    await page.click(".yl-compare-open-btn");
+    await page.waitForSelector("#ylCompareModal[open]");
+    await page.click("#ylCompareModal [data-compare-remove]");
+    await page.waitForTimeout(100);
+    const afterAutoClose = await page.evaluate(() => ({
+      modalOpen: !!document.querySelector("#ylCompareModal[open]"),
+      activeClass: document.activeElement ? document.activeElement.className : "",
+      isBody: document.activeElement === document.body
+    }));
+    check(
+      "Auto-closing #ylCompareModal (<2 items) restores focus to fallback product card button",
+      !afterAutoClose.modalOpen &&
+        !afterAutoClose.isBody &&
+        afterAutoClose.activeClass.includes("card-compare-btn"),
+      JSON.stringify(afterAutoClose)
+    );
+
+    /* 5. Restock Alert submission focus restoration (WCAG 2.4.3) */
+    console.log("\n[5] Restock Alert submission focus restoration (WCAG 2.4.3)");
+    await page.route("**/api/restock", async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({ success: true })
+      });
+    });
+
+    await page.evaluate(() => {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "yl-notify-toggle";
+      btn.setAttribute("data-notify-for", "sleep-salve");
+      btn.textContent = "Notify";
+      document.body.appendChild(btn);
+      btn.click();
+    });
+    await page.waitForSelector("#restock-alert-modal[open]");
+    await page.fill("#restock-email-input", "shopper@example.com");
+    await page.click("#restockSubmitBtn");
+    await page.waitForFunction(() => {
+      const msg = document.getElementById("restockSuccessMessage");
+      return msg && !msg.hidden;
+    });
+    const restockFocus = await page.evaluate(() => ({
+      formHidden: document.getElementById("restockAlertForm").hidden,
+      activeId: document.activeElement ? document.activeElement.id : "",
+      isBody: document.activeElement === document.body
+    }));
+    check(
+      "Submitting Restock Alert moves focus to #restockDoneBtn or #restockSuccessMessage",
+      restockFocus.formHidden &&
+        !restockFocus.isBody &&
+        (restockFocus.activeId === "restockDoneBtn" ||
+          restockFocus.activeId === "restockSuccessMessage"),
+      JSON.stringify(restockFocus)
+    );
+    if (process.env.CAPTURE_A11Y_SCREENSHOTS === "1") {
+      await page.screenshot({ path: "/tmp/a11y-restock-success.png" });
+    }
+
+    /* 6. Reviews empty-state reset focus restoration (WCAG 2.4.3) */
+    console.log("\n[6] Reviews empty-state reset focus restoration (WCAG 2.4.3)");
+    await page.goto(`${baseUrl}/reviews.html`, { waitUntil: "networkidle" });
+    await page.fill("#reviewSearchInput", "zzzz-no-review-matches-this-query");
+    await page.waitForSelector("#reviewsEmptyState:not([hidden])");
+    await page.focus("#reviewsResetBtn");
+    await page.click("#reviewsResetBtn");
+    await page.waitForFunction(() => {
+      const empty = document.getElementById("reviewsEmptyState");
+      return empty && empty.hidden;
+    });
+    const reviewsFocus = await page.evaluate(() => ({
+      activeId: document.activeElement ? document.activeElement.id : "",
+      isBody: document.activeElement === document.body
+    }));
+    check(
+      "Activating #reviewsResetBtn moves focus to #reviewSearchInput instead of document.body",
+      !reviewsFocus.isBody && reviewsFocus.activeId === "reviewSearchInput",
+      JSON.stringify(reviewsFocus)
+    );
+  } finally {
+    await browser.close();
+    server.close();
+  }
+
+  console.log(`\nSummary: ${passed} passed, ${failed} failed.`);
+  if (failed > 0) process.exit(1);
+}
+
+run().catch((err) => {
+  console.error(err);
+  process.exit(1);
+});
