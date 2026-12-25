@@ -9,14 +9,12 @@
 (function () {
   "use strict";
 
-  /* First-4-cards-eager applies only when the grid is showing its default,
+  /* First-card-eager applies only when the grid is showing its default,
      unfiltered order (state.filter === "all" in buildFilters, or the plain
      renderCards(shopGrid, data.products) call with no filter UI at all) --
-     that's the only time "first N cards" reliably means "the ones actually
-     above the fold on initial load." A filtered/sorted re-render already
-     happened after a deliberate user interaction, well after LCP, so it
-     always renders lazy. */
-  var EAGER_CARD_COUNT = 4;
+     restricting fetchpriority="high" to card 1 prevents cards 2..N from
+     competing with the mobile LCP image. */
+  var EAGER_CARD_COUNT = 1;
 
   /* Bilingual Spanish -> English apothecary search aliases (normalized via NFD
      diacritic stripping in tokenizeQuery). Runs strictly AFTER medicalQueryRoute
@@ -1967,11 +1965,9 @@
    */
   function cardGalleryHTML(p, opts) {
     opts = opts || {};
-    // eager: true is only ever passed for the first handful of cards on
-    // an initial, unfiltered page load (see renderCards) -- those are the
-    // ones actually above the fold and likely to be the page's real LCP
-    // element, so they should never be loading="lazy" (which hides them
-    // from the browser's preload scanner until JS finishes running).
+    // eager: true is only passed for the first card on an initial,
+    // unfiltered load (see renderCards) so only the LCP candidate gets
+    // fetchpriority="high" and loading="eager".
     var firstSlideOpts = opts.eager
       ? { width: 600, height: 510, loading: "eager", fetchpriority: "high" }
       : { width: 600, height: 510 };
@@ -5397,6 +5393,87 @@
       })
       .join("");
     wireReveal(container, eagerFirst);
+  }
+
+  function directStaticCards(container) {
+    if (!container || typeof container.querySelectorAll !== "function") return [];
+    return Array.prototype.filter.call(
+      container.querySelectorAll("article.card[data-id]"),
+      function (el) {
+        return el.parentNode === container;
+      }
+    );
+  }
+
+  function canHydrateStaticCards(container, products) {
+    if (!products || !products.length) return false;
+    var cards = directStaticCards(container);
+    if (cards.length !== products.length) return false;
+    for (var i = 0; i < products.length; i++) {
+      if (cards[i].getAttribute("data-id") !== products[i].id) return false;
+    }
+    return true;
+  }
+
+  function hydrateStaticCards(container, products) {
+    var cards = directStaticCards(container);
+    var loyalty = getLoyaltyConfig();
+    var compareIds = getCompareIds();
+    for (var i = 0; i < products.length; i++) {
+      var p = products[i];
+      var card = cards[i];
+      if (!card) continue;
+      var cBtn = card.querySelector(".card-compare-btn");
+      if (cBtn) {
+        var cmp = compareIds.indexOf(p.id) !== -1;
+        cBtn.classList.toggle("is-comparing", cmp);
+        cBtn.setAttribute("aria-pressed", cmp ? "true" : "false");
+        cBtn.setAttribute(
+          "aria-label",
+          cmp ? "Remove " + p.name + " from comparison" : "Compare " + p.name
+        );
+        var cSpan = cBtn.querySelector("span");
+        if (cSpan) cSpan.textContent = cmp ? "Comparing" : "Compare";
+      }
+      var foot = card.querySelector(".card-foot");
+      if (foot) {
+        var metaHtml =
+          getDispatchBadgeHTML(p) +
+          (loyalty.enabled
+            ? '<span class="alt-points-badge">' +
+              attrEsc(loyalty.emoji) +
+              ' Earn <span class="pts-val">' +
+              Math.floor(cardDisplayPrice(p) * loyalty.rate) +
+              "</span> " +
+              attrEsc(loyalty.name) +
+              "</span>"
+            : "");
+        var metaEl = foot.querySelector(".card-meta");
+        if (metaHtml) {
+          if (!metaEl) {
+            metaEl = document.createElement("div");
+            metaEl.className = "card-meta";
+            var footRow = foot.querySelector(".card-foot-row");
+            foot.insertBefore(metaEl, footRow || null);
+          }
+          metaEl.innerHTML = metaHtml;
+        } else if (metaEl && metaEl.parentNode) {
+          metaEl.parentNode.removeChild(metaEl);
+        }
+        if (p.stockByOption === true) {
+          var priceBlock = foot.querySelector(".card-price-block");
+          if (priceBlock) priceBlock.innerHTML = cardPriceHTML(p) + stockBadgeHTML(p);
+          var addBtn = foot.querySelector(".yl-add-item");
+          var defOpt = cardDefaultOption(p);
+          var cap = sizeStockLeft(p, defOpt ? defOpt.label : null);
+          if (addBtn && typeof cap === "number" && cap > 0) {
+            addBtn.setAttribute("data-item-max-quantity", String(cap));
+          }
+        }
+      }
+    }
+    syncWishButtons();
+    wireReveal(container, true);
   }
 
   /* ---------- Customer Reviews Engine & Filter Helpers (reviews.html & shop.html) ---------- */
@@ -9186,6 +9263,16 @@
              empty grid. matchesQuery() has already returned nothing for every
              product, so this branch exists for the grid markup, not the list. */
           grid.innerHTML = "";
+        } else if (
+          isFirstRender &&
+          state.filter === "all" &&
+          state.concern === "all" &&
+          state.scent === "all" &&
+          !q &&
+          (!state.sort || state.sort === "featured" || state.sort === "default") &&
+          canHydrateStaticCards(grid, sortedProducts)
+        ) {
+          hydrateStaticCards(grid, sortedProducts);
         } else {
           renderCards(grid, sortedProducts, { eagerFirst: isFirstRender });
         }
