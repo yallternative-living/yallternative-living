@@ -441,6 +441,7 @@
   }
 
   /* ---------- Mobile nav ---------- */
+  var syncOpenNavSheet = null;
   var navToggle = document.querySelector(".nav-toggle");
   var navLinks = document.querySelector(".nav-links");
   if (navToggle && navLinks) {
@@ -505,7 +506,15 @@
         navLinks.style.maxHeight = "";
         return;
       }
-      var viewportH = window.innerHeight || (root && root.clientHeight) || 0;
+      var headerRect = header.getBoundingClientRect();
+      if (root && root.style && root.style.setProperty && headerRect.height > 0) {
+        root.style.setProperty("--header-h", Math.round(headerRect.height) + "px");
+      }
+      var viewportH =
+        (window.visualViewport && window.visualViewport.height) ||
+        window.innerHeight ||
+        (root && root.clientHeight) ||
+        0;
       /* The drawer hangs from the header's padding box (top: 100%), which
          ends above its 1px bottom border; measuring to the border box left
          the drawer 1px short of the screen's bottom edge. */
@@ -513,14 +522,28 @@
       if (typeof window.getComputedStyle === "function") {
         headerBorder = parseFloat(window.getComputedStyle(header).borderBottomWidth) || 0;
       }
-      var room = Math.round(viewportH - header.getBoundingClientRect().bottom + headerBorder);
+      var room = Math.round(viewportH - headerRect.bottom + headerBorder);
       if (room > 120) {
         navLinks.style.minHeight = room + "px";
         navLinks.style.maxHeight = room + "px";
       }
     }
+    syncOpenNavSheet = function () {
+      if (!navLinks.classList.contains("open")) return;
+      var header = typeof navLinks.closest === "function" ? navLinks.closest("header") : null;
+      syncNavSheet(navMQ.matches, header);
+    };
     if (typeof window.addEventListener === "function") {
       window.addEventListener(
+        "resize",
+        function () {
+          if (navLinks.classList.contains("open")) syncNavInert();
+        },
+        { passive: true }
+      );
+    }
+    if (window.visualViewport && typeof window.visualViewport.addEventListener === "function") {
+      window.visualViewport.addEventListener(
         "resize",
         function () {
           if (navLinks.classList.contains("open")) syncNavInert();
@@ -10155,6 +10178,7 @@
     var root = document.documentElement;
     if (!bar || !bar.offsetHeight || !root || !root.style || !root.style.setProperty) return;
     root.style.setProperty("--announcement-h", bar.offsetHeight + "px");
+    if (syncOpenNavSheet) syncOpenNavSheet();
   }
   function watchAnnouncementHeight(bar) {
     if (!bar) return;
@@ -11564,6 +11588,13 @@
           timerEl.textContent =
             "Stay tuned for new confirmed market dates! | Handcrafted in Landrum, SC";
         }
+        if (
+          tickerContainer.classList &&
+          typeof tickerContainer.querySelector === "function" &&
+          tickerContainer.querySelector(".announcement-segment")
+        ) {
+          tickerContainer.classList.add("is-fallback-countdown");
+        }
       }
       if (bannerContainer) {
         bannerContainer.innerHTML =
@@ -11571,6 +11602,9 @@
       }
       updateAnnouncementCrowding();
       return;
+    }
+    if (tickerContainer && tickerContainer.classList) {
+      tickerContainer.classList.remove("is-fallback-countdown");
     }
 
     /* .countdown-card has no rule in styles.css -- the card is drawn entirely
