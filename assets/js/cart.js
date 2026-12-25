@@ -2449,30 +2449,19 @@
   }
 
   function isFocusable(el) {
-    if (a11y && a11y.isFocusable) return a11y.isFocusable(el);
-    return !!(
-      el &&
-      !el.disabled &&
-      !el.hidden &&
-      (!el.getAttribute || el.getAttribute("aria-hidden") !== "true") &&
-      (!el.getClientRects || el.getClientRects().length > 0)
-    );
+    return a11y && a11y.isFocusable ? a11y.isFocusable(el) : !!(el && !el.disabled && !el.hidden);
+  }
+
+  function footQuery(sel) {
+    return footEl && typeof footEl.querySelector === "function" ? footEl.querySelector(sel) : null;
   }
 
   function restoreFooterFocus(selector) {
-    if (!footEl) return;
-    focusQuietly(footEl.querySelector(selector));
+    focusQuietly(footQuery(selector));
   }
 
   function focusQuietly(el) {
-    if (a11y && a11y.focusQuietly) return a11y.focusQuietly(el);
-    if (!el || typeof el.focus !== "function") return false;
-    try {
-      el.focus({ preventScroll: true });
-    } catch {
-      el.focus();
-    }
-    return true;
+    return a11y && a11y.focusQuietly ? a11y.focusQuietly(el) : false;
   }
 
   /* The line list is rebuilt with innerHTML too, and nothing put focus back:
@@ -2589,9 +2578,10 @@
   }
 
   function syncDockHeight() {
-    if (!drawer || !footEl || !drawer.style) return;
-    if (typeof drawer.style.setProperty !== "function") return;
-    var dock = footEl.querySelector(".yl-cart-foot-dock");
+    if (!drawer || !footEl || !drawer.style || typeof drawer.style.setProperty !== "function") {
+      return;
+    }
+    var dock = footQuery(".yl-cart-foot-dock");
     watchDockHeight(dock);
     var h = dock && typeof dock.offsetHeight === "number" ? dock.offsetHeight : 0;
     if (h > 0) drawer.style.setProperty("--yl-cart-dock-h", h + "px");
@@ -2621,22 +2611,15 @@
   }
   function captureFootScroll() {
     if (!footEl) return null;
-    var region =
-      typeof footEl.querySelector === "function"
-        ? footEl.querySelector(".yl-cart-foot-scroll")
-        : null;
     return {
-      region: scrollTopOf(region),
+      region: scrollTopOf(footQuery(".yl-cart-foot-scroll")),
       foot: scrollTopOf(footEl),
       drawer: scrollTopOf(drawer)
     };
   }
   function restoreFootScroll(saved) {
     if (!saved || !footEl) return;
-    var region =
-      typeof footEl.querySelector === "function"
-        ? footEl.querySelector(".yl-cart-foot-scroll")
-        : null;
+    var region = footQuery(".yl-cart-foot-scroll");
     if (region && saved.region) region.scrollTop = saved.region;
     if (saved.foot) footEl.scrollTop = saved.foot;
     if (drawer && saved.drawer) drawer.scrollTop = saved.drawer;
@@ -3137,6 +3120,8 @@
         ? '<div class="yl-cart-foot-scroll">' + undoNoticeHTML() + "</div>"
         : "";
       syncDockHeight();
+      if (lastExpressCtx) lastExpressCtx.totalDue = 0;
+      syncCartExpressCheckout();
       updateBadges();
       return;
     }
@@ -3857,15 +3842,13 @@
       "</div>";
 
     var savedFootScroll = captureFootScroll();
-    footEl.innerHTML =
-      '<div class="yl-cart-foot-scroll">' +
+    var scrollHTML =
       orderOptionsHTML +
       volumeNudgesHTML +
       upsellHTML() +
       loyaltyHTML +
-      '<p class="yl-cart-note">Shipping &amp; sales tax finalized at checkout.</p>' +
-      "</div>" +
-      '<div class="yl-cart-foot-dock">' +
+      '<p class="yl-cart-note">Shipping &amp; sales tax finalized at checkout.</p>';
+    var dockHeadHTML =
       storageNoticeHTML +
       breakdownHTML +
       estimatedTotalHTML +
@@ -3877,16 +3860,30 @@
       (checkoutInFlight || checkoutPhase === "redirecting" ? " disabled" : "") +
       ">" +
       escapeHtml(checkoutButtonLabel()) +
-      "</button>" +
-      '<div class="yl-cart-express-slot" hidden></div>' +
-      trustBadgesHTML +
-      "</div>";
+      "</button>";
+    var scrollEl = footQuery(".yl-cart-foot-scroll");
+    var dockEl = footQuery(".yl-cart-foot-dock");
+    var slot = footQuery(".yl-cart-express-slot");
+    if (scrollEl && slot && slot.parentNode === dockEl && slot.insertAdjacentHTML) {
+      scrollEl.innerHTML = scrollHTML;
+      while (dockEl.firstChild !== slot) dockEl.removeChild(dockEl.firstChild);
+      slot.insertAdjacentHTML("beforebegin", dockHeadHTML);
+    } else {
+      footEl.innerHTML =
+        '<div class="yl-cart-foot-scroll">' +
+        scrollHTML +
+        '</div><div class="yl-cart-foot-dock">' +
+        dockHeadHTML +
+        '<div class="yl-cart-express-slot" hidden></div>' +
+        trustBadgesHTML +
+        "</div>";
+    }
     restoreFootScroll(savedFootScroll);
     syncDockHeight();
     lastExpressCtx = { footEl: footEl, hasPhysical: hasPhysical, totalDue: estimatedTotal };
     syncCartExpressCheckout();
 
-    var optionsToggleBtn = footEl.querySelector(".yl-cart-options-toggle");
+    var optionsToggleBtn = footQuery(".yl-cart-options-toggle");
     if (optionsToggleBtn) {
       optionsToggleBtn.addEventListener("click", function () {
         state.optionsOpen = !optionsExpanded;
@@ -3895,7 +3892,7 @@
       });
     }
 
-    var checkoutBtn = footEl.querySelector(".yl-cart-checkout");
+    var checkoutBtn = footQuery(".yl-cart-checkout");
     if (checkoutBtn) {
       /* A render triggered while the checkout request is still in flight (a
          cross-tab storage event, a quantity change) used to hand back a fresh,
@@ -3911,7 +3908,7 @@
        gift card was applied (its own form gone) it matched only the promo
        one, which then ran a gift-card lookup on the promo code as well. The
        GC_* selectors name the gift card's own controls and nothing else. */
-    var gcToggleBtn = footEl.querySelector(GC_TOGGLE);
+    var gcToggleBtn = footQuery(GC_TOGGLE);
     if (gcToggleBtn) {
       gcToggleBtn.addEventListener("click", function () {
         state.giftCardOpen = !state.giftCardOpen;
@@ -3923,8 +3920,8 @@
       });
     }
 
-    var gcApplyBtn = footEl.querySelector(GC_APPLY);
-    var gcInput = footEl.querySelector(GC_INPUT);
+    var gcApplyBtn = footQuery(GC_APPLY);
+    var gcInput = footQuery(GC_INPUT);
     /* Every path through here re-renders, and every render replaces the
        field. A refused or mistyped code therefore came back as an EMPTY box
        with focus on <body>: retype all nineteen characters, after finding
@@ -4648,7 +4645,7 @@
   /* The button's state belongs to the request, not to whichever render last
      drew it; this is the one place that writes it. */
   function syncCheckoutButton() {
-    var btn = footEl ? footEl.querySelector(".yl-cart-checkout") : null;
+    var btn = footQuery(".yl-cart-checkout");
     if (!btn) return;
     btn.disabled = checkoutInFlight || checkoutPhase === "redirecting";
     btn.textContent = checkoutButtonLabel();
@@ -5322,7 +5319,7 @@
 
   function showCheckoutError(msg) {
     if (!footEl) return;
-    var existing = footEl.querySelector(".yl-cart-error");
+    var existing = footQuery(".yl-cart-error");
     if (!existing) {
       existing = document.createElement("p");
       existing.className = "yl-cart-error";
@@ -5333,8 +5330,8 @@
          the drawer, so anything added under the button pushed the button up
          and out from under the finger; a slot above it grows into the
          scrolling area instead and Checkout stays exactly where it was. */
-      var slot = footEl.querySelector(".yl-cart-error-slot");
-      var dock = footEl.querySelector(".yl-cart-foot-dock");
+      var slot = footQuery(".yl-cart-error-slot");
+      var dock = footQuery(".yl-cart-foot-dock");
       if (slot && typeof slot.appendChild === "function") slot.appendChild(existing);
       else if (dock && typeof dock.appendChild === "function") dock.appendChild(existing);
       else footEl.appendChild(existing);
@@ -5354,8 +5351,7 @@
   }
 
   function clearCheckoutError() {
-    if (!footEl) return;
-    var existing = footEl.querySelector(".yl-cart-error");
+    var existing = footQuery(".yl-cart-error");
     if (!existing) return;
     existing.textContent = "";
     if (existing.parentNode && typeof existing.parentNode.removeChild === "function") {
