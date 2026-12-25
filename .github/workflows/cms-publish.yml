@@ -17,7 +17,8 @@ name: CMS Auto-Publisher
 #    with main, or conflicts -- has its merge aborted, is SKIPPED and is flagged with
 #    an ::error:: annotation naming it.
 # 5. Each branch that passes the allow-list is then verified with per-branch
-#    content QA (`stamp-workshop-ids.js`, `build-site-data.js`, `qa-check.js`)
+#    content QA (`stamp-workshop-ids.js`, `stamp-product-ids.js`,
+#    `build-site-data.js`, `build-security-headers.js`, `qa-check.js`)
 #    before staying in the batch. A branch that fails content QA (for example,
 #    a product whose variants have no `priceDelta: 0` option) is rolled back,
 #    SKIPPED, and flagged with an ::error:: annotation naming both the branch
@@ -480,6 +481,9 @@ jobs:
           node scripts/build-site-data.js
           # A new journal post or product needs its redirect in netlify.toml;
           # without this, qa-check refused every one of them (2026-12-11).
+          node scripts/build-security-headers.js
+
+          echo "Regenerating security headers and clean-URL redirects..."
           node scripts/build-security-headers.js
 
           if [ -n "$(git status --porcelain)" ]; then
