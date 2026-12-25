@@ -324,10 +324,12 @@ async function run() {
         const form = document.getElementById("giftCardBalanceForm");
         const addBtn = document.getElementById("addGiftCardBtn");
         const stickyLink = document.querySelector("#pdpStickyBar .pdp-sticky-add-btn");
+        const stickyPrice = document.querySelector("#pdpStickyBar .pdp-sticky-price");
         const panelStyle = panel ? getComputedStyle(panel) : null;
         return {
           hasModal: !!document.getElementById("giftCardModal"),
           priceText: (document.getElementById("giftCardAmountDisplay") || {}).textContent,
+          stickyPriceText: stickyPrice ? stickyPrice.textContent.trim() : null,
           btnText: (document.getElementById("addGiftCardBtnText") || {}).textContent,
           itemImage: addBtn ? addBtn.getAttribute("data-item-image") : null,
           stickyHref: stickyLink ? stickyLink.getAttribute("href") : null,
@@ -340,6 +342,10 @@ async function run() {
       check(
         `PDP: initial visible price is $25 (got "${initial.priceText}")`,
         initial.priceText === "$25"
+      );
+      check(
+        `PDP: initial sticky bar price is $25 (got "${initial.stickyPriceText}")`,
+        initial.stickyPriceText === "$25"
       );
       check(
         `PDP: initial CTA text is "Add $25 Gift Card to Cart" (got "${initial.btnText}")`,
@@ -413,6 +419,36 @@ async function run() {
           clampHigh.price === "$500" &&
           clampHigh.btnText === "Add $500 Gift Card to Cart",
         JSON.stringify(clampHigh)
+      );
+
+      // Empty email reveals inline #giftRecipientEmailError without calling reportValidity()
+      await page.evaluate(() => {
+        const input = document.getElementById("giftRecipientEmail");
+        window.__reportValidityCalls = 0;
+        const orig = input.reportValidity.bind(input);
+        input.reportValidity = function () {
+          window.__reportValidityCalls += 1;
+          return orig();
+        };
+      });
+      await page.click("#addGiftCardBtn");
+      const emptyEmailState = await page.evaluate(() => {
+        const err = document.getElementById("giftRecipientEmailError");
+        const input = document.getElementById("giftRecipientEmail");
+        return {
+          ariaInvalid: input.getAttribute("aria-invalid"),
+          errorVisible: !!err && !err.hidden && err.textContent.trim().length > 0,
+          focused: document.activeElement === input,
+          reportValidityCalls: window.__reportValidityCalls
+        };
+      });
+      check(
+        "PDP: empty recipient email reveals #giftRecipientEmailError without calling reportValidity()",
+        emptyEmailState.ariaInvalid === "true" &&
+          emptyEmailState.errorVisible &&
+          emptyEmailState.focused &&
+          emptyEmailState.reportValidityCalls === 0,
+        JSON.stringify(emptyEmailState)
       );
 
       // Email validation rejects invalid email
@@ -612,14 +648,22 @@ async function run() {
       const stickyAtTop = await page.evaluate(() => {
         const bar = document.getElementById("pdpStickyBar");
         const cfg = document.getElementById("giftCardConfigurator");
+        const addBtn = document.getElementById("addGiftCardBtn");
         const cfgRect = cfg ? cfg.getBoundingClientRect() : null;
+        const btnRect = addBtn ? addBtn.getBoundingClientRect() : null;
         return {
           scrollY: window.scrollY,
           cfgTop: cfgRect ? Math.round(cfgRect.top) : null,
+          btnHeight: btnRect ? Math.round(btnRect.height) : null,
           isVisible: !!bar && bar.classList.contains("is-visible"),
           ariaHidden: bar ? bar.getAttribute("aria-hidden") : null
         };
       });
+      check(
+        `PDP (390x844): #addGiftCardBtn keeps normal mobile height < 80px (got ${stickyAtTop.btnHeight}px)`,
+        stickyAtTop.btnHeight !== null && stickyAtTop.btnHeight >= 44 && stickyAtTop.btnHeight < 80,
+        JSON.stringify(stickyAtTop)
+      );
       check(
         "PDP (390x844): sticky bar is hidden at scrollY = 0 while #giftCardConfigurator is in view",
         stickyAtTop.scrollY === 0 &&
