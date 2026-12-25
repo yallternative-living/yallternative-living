@@ -89,6 +89,7 @@ import {
 } from "./inventory.js";
 import { buildOrderPaidPayload, sendToUmami } from "./analytics.js";
 import { claimAnalyticsSend, ORDER_PAID, releaseAnalyticsSend } from "../state/analytics-sends.js";
+import { hexToBytes } from "../state/crypto.js";
 
 /** Stripe tolerates clock drift but nothing older than this, to block replay. */
 export const WEBHOOK_TOLERANCE_SECONDS = 300;
@@ -102,14 +103,6 @@ const REPLY_TO = CANONICAL_ORDERS_EMAIL;
 
 // Logged once per isolate when the optional D1 claim table is not bound.
 let warnedNoStateDb = false;
-
-function hexToBytes(hex) {
-  if (typeof hex !== "string" || hex.length === 0 || hex.length % 2 !== 0) return null;
-  if (!/^[0-9a-fA-F]+$/.test(hex)) return null;
-  const out = new Uint8Array(hex.length / 2);
-  for (let i = 0; i < out.length; i++) out[i] = parseInt(hex.substr(i * 2, 2), 16);
-  return out;
-}
 
 /**
  * Verify the `Stripe-Signature` header and return the parsed event.
