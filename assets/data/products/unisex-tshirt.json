@@ -55,6 +55,35 @@
     "storage": "Machine wash cold inside-out. Tumble dry low. Do not iron directly over screen-printed artwork.",
     "patchTest": "100% ring-spun cotton with skin-friendly water-based discharge screen print ink."
   },
+  "sizeChart": {
+    "fitNote": "Unisex relaxed fit on soft 100% ring-spun cotton — true to size, or size up for an oversized look.",
+    "rows": [
+      {
+        "size": "S",
+        "chest": "34–37 in",
+        "length": "28 in",
+        "notes": "Trim unisex fit"
+      },
+      {
+        "size": "M",
+        "chest": "38–41 in",
+        "length": "29 in",
+        "notes": "Classic unisex fit"
+      },
+      {
+        "size": "L",
+        "chest": "42–45 in",
+        "length": "30 in",
+        "notes": "Relaxed unisex fit"
+      },
+      {
+        "size": "XL",
+        "chest": "46–49 in",
+        "length": "31 in",
+        "notes": "Roomy unisex fit"
+      }
+    ]
+  },
   "keywords": [
     "apparel",
     "shirt",

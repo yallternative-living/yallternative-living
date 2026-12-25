@@ -752,6 +752,36 @@ assert(
       .indexOf("pdp-size-guide-link") === -1,
     "apparel with neither fit notes nor a size chart gets no link to nowhere"
   );
+
+  const productsDir = path.join(__dirname, "..", "assets", "data", "products");
+  const apparelProducts = fs
+    .readdirSync(productsDir)
+    .filter((f) => f.endsWith(".json"))
+    .map((f) => JSON.parse(fs.readFileSync(path.join(productsDir, f), "utf8")))
+    .filter((p) => p && p.category === "apparel");
+  assert(
+    apparelProducts.length > 0,
+    "catalog contains at least one apparel product JSON to verify sizeChart coverage"
+  );
+  apparelProducts.forEach((p) => {
+    const rows =
+      p.sizeChart && Array.isArray(p.sizeChart.rows) ? p.sizeChart.rows.filter(Boolean) : [];
+    assert(rows.length > 0, `apparel product "${p.id}" defines a non-empty sizeChart.rows array`);
+    const rowSizes = new Set(rows.map((r) => String(r.size || "").trim()));
+    const optionLabels = ((p.variants && p.variants.options) || []).map((o) =>
+      String(o.label || "").trim()
+    );
+    assert(
+      optionLabels.length > 0,
+      `apparel product "${p.id}" defines variant options to match against sizeChart.rows`
+    );
+    optionLabels.forEach((label) => {
+      assert(
+        rowSizes.has(label),
+        `apparel product "${p.id}" sizeChart.rows covers variant size "${label}"`
+      );
+    });
+  });
 })();
 
 /* 10. Google Merchant Rich Product JSON-LD & BreadcrumbList (R5) */
