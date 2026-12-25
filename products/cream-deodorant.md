@@ -2,7 +2,7 @@
 - **Category**: Body & Skin
 - **Price**: $15
 - **Scent**: Herbal & Woodsy
-- **Availability**: In Stock
+- **Availability**: Sold Out
 - **Canonical HTML**: https://yallternativeliving.com/products/cream-deodorant.html
 - **Live stock API**: https://yallternativeliving.com/api/catalog.json
 ## Description

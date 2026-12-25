@@ -1716,7 +1716,7 @@ html:has(.yl-cart-drawer[data-open="true"]) {
 html[data-yl-scroll-gutter]:has(.yl-cart-drawer:popover-open),
 html[data-yl-scroll-gutter]:has(.yl-cart-drawer[data-open="true"]),
 html[data-yl-scroll-gutter]:has(.yl-embedded-checkout-dialog[open]) {
-  scrollbar-gutter: stable;
+  padding-right: var(--yl-scroll-gutter, 0px);
 }
 
 /* ==========================================================
