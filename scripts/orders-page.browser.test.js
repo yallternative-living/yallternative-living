@@ -1158,21 +1158,45 @@ async function main() {
     );
     check("selecting edit_address reveals US shipping address fields", addrVisible);
 
-    // Submit without filling address -> inline validation error, no network request
+    // Submit without filling address -> inline validation error, aria-invalid + focus on line1, no network request
     await changePage.page.click("#ordersChangeSubmitBtn");
-    const addrErr = await changePage.page.evaluate(() => {
+    const addrErrState = await changePage.page.evaluate(() => {
       const el = document.getElementById("ordersChangeError");
-      return el && !el.hidden ? el.textContent.trim() : "";
+      const line1 = document.getElementById("ordersChangeAddrLine1");
+      return {
+        err: el && !el.hidden ? el.textContent.trim() : "",
+        ariaInvalid: line1 ? line1.getAttribute("aria-invalid") : null,
+        ariaDescribedBy: line1 ? line1.getAttribute("aria-describedby") : null,
+        activeId: document.activeElement ? document.activeElement.id : ""
+      };
     });
     check(
-      "empty address shows inline validation error and blocks POST",
-      /street address/i.test(addrErr) && changePage.seen.changeRequests.length === 0,
-      addrErr
+      "empty address shows inline validation error, marks/focuses #ordersChangeAddrLine1, and blocks POST",
+      /street address/i.test(addrErrState.err) &&
+        addrErrState.ariaInvalid === "true" &&
+        addrErrState.ariaDescribedBy === "ordersChangeError" &&
+        addrErrState.activeId === "ordersChangeAddrLine1" &&
+        changePage.seen.changeRequests.length === 0,
+      JSON.stringify(addrErrState)
     );
 
-    // Fill valid US shipping address and submit
+    // Typing into #ordersChangeAddrLine1 clears aria-invalid and aria-describedby
     await changePage.page.type("#ordersChangeAddrName", "Jamie Buyer");
     await changePage.page.type("#ordersChangeAddrLine1", "456 Trade St");
+    const clearedLine1Invalid = await changePage.page.evaluate(() => {
+      const line1 = document.getElementById("ordersChangeAddrLine1");
+      return {
+        ariaInvalid: line1 ? line1.getAttribute("aria-invalid") : null,
+        ariaDescribedBy: line1 ? line1.getAttribute("aria-describedby") : null
+      };
+    });
+    check(
+      "typing into invalid address input clears aria-invalid and aria-describedby",
+      clearedLine1Invalid.ariaInvalid === null && clearedLine1Invalid.ariaDescribedBy === null,
+      JSON.stringify(clearedLine1Invalid)
+    );
+
+    // Fill remaining valid US shipping address fields and submit
     await changePage.page.type("#ordersChangeAddrLine2", "Apt 2B");
     await changePage.page.type("#ordersChangeAddrCity", "Landrum");
     await changePage.page.select("#ordersChangeAddrState", "SC");
@@ -1202,33 +1226,140 @@ async function main() {
       JSON.stringify({ changeRefShown, calls: changePage.seen.changeRequests })
     );
 
-    const changeBadgeNow = await changePage.page.evaluate(() => {
+    const postSubmitCardState = await changePage.page.evaluate(() => {
       const badge = document.querySelector(".orders-card:first-child .orders-change-badge");
-      return badge ? badge.textContent.trim() : "";
+      const btn = document.querySelector(".orders-card:first-child .orders-change-btn");
+      return {
+        badgeText: badge ? badge.textContent.trim() : "",
+        btnDisabled: !!(btn && btn.disabled),
+        btnText: btn ? btn.textContent.trim() : ""
+      };
     });
     check(
-      "order card immediately displays pending address update badge",
-      /Address update pending/i.test(changeBadgeNow) && /YL-CR-TEST-5678/.test(changeBadgeNow),
-      changeBadgeNow
+      "order card immediately displays pending address update badge and disables change button with YL-CR reference",
+      /Address update pending/i.test(postSubmitCardState.badgeText) &&
+        /YL-CR-TEST-5678/.test(postSubmitCardState.badgeText) &&
+        postSubmitCardState.btnDisabled === true &&
+        /YL-CR-TEST-5678/.test(postSubmitCardState.btnText),
+      JSON.stringify(postSubmitCardState)
     );
 
-    // Reload via tab session and verify badge persists from GET /api/orders changeRequests
-    await changePage.page.reload({ waitUntil: "networkidle2" });
-    const changeBadgeReload = await waitFor(changePage.page, () => {
-      const badge = document.querySelector(".orders-card:first-child .orders-change-badge");
-      return badge ? badge.textContent.trim() : "";
+    // Close dialog via Done -> focus should land on badges/card rather than dropping to <body>
+    await changePage.page.click("#ordersChangeSuccess button");
+    const afterCloseFocus = await changePage.page.evaluate(() => {
+      const active = document.activeElement;
+      return {
+        tag: active ? active.tagName.toLowerCase() : "",
+        className: active ? active.className : "",
+        inCard: !!(active && active.closest && active.closest(".orders-card"))
+      };
     });
     check(
-      "pending change-request badge persists after reload from GET /api/orders",
-      /Address update pending/i.test(changeBadgeReload || "") &&
-        /YL-CR-TEST-5678/.test(changeBadgeReload || ""),
-      changeBadgeReload
+      "closing dialog after hold moves focus to order card/badges instead of body",
+      afterCloseFocus.tag !== "body" && afterCloseFocus.inCard,
+      JSON.stringify(afterCloseFocus)
+    );
+
+    // Reload via tab session and verify badge AND disabled button persist from GET /api/orders changeRequests
+    await changePage.page.reload({ waitUntil: "networkidle2" });
+    const reloadState = await waitFor(changePage.page, () => {
+      const badge = document.querySelector(".orders-card:first-child .orders-change-badge");
+      const btn = document.querySelector(".orders-card:first-child .orders-change-btn");
+      if (!badge || !btn) return null;
+      return {
+        badgeText: badge.textContent.trim(),
+        btnDisabled: !!btn.disabled,
+        btnText: btn.textContent.trim()
+      };
+    });
+    check(
+      "pending change-request badge and disabled button with YL-CR reference persist after reload",
+      !!reloadState &&
+        /Address update pending/i.test(reloadState.badgeText) &&
+        /YL-CR-TEST-5678/.test(reloadState.badgeText) &&
+        reloadState.btnDisabled === true &&
+        /YL-CR-TEST-5678/.test(reloadState.btnText),
+      JSON.stringify(reloadState)
+    );
+
+    // Verify public helper contracts for open vs closed holds and plain-string address validation
+    const helperChecks = await changePage.page.evaluate(() => {
+      const api = window.YL_ORDERS_PAGE;
+      const baseOrd = { sessionId: "cs_test_1", status: "processing", trackingUrl: "" };
+      return {
+        noChangesEligible: api.isEligibleForChangeRequest(baseOrd),
+        closedHoldEligible: api.isEligibleForChangeRequest({
+          ...baseOrd,
+          changeRequests: [{ id: "YL-CR-OLD-1", status: "resolved" }]
+        }),
+        openHoldEligible: api.isEligibleForChangeRequest({
+          ...baseOrd,
+          changeRequests: [{ id: "YL-CR-OPEN-1", status: "pending" }]
+        }),
+        addrErrType: typeof api.validateUsShippingAddress({ line1: "" }),
+        addrValidStr: api.validateUsShippingAddress({
+          line1: "456 Trade St",
+          city: "Landrum",
+          state: "SC",
+          postal_code: "29356"
+        })
+      };
+    });
+    check(
+      "isEligibleForChangeRequest respects open vs closed holds and validateUsShippingAddress returns string",
+      helperChecks.noChangesEligible === true &&
+        helperChecks.closedHoldEligible === true &&
+        helperChecks.openHoldEligible === false &&
+        helperChecks.addrErrType === "string" &&
+        helperChecks.addrValidStr === "",
+      JSON.stringify(helperChecks)
     );
     check(
       "no uncaught page errors during pre-fulfillment flow",
       changePage.pageErrors.length === 0
     );
     await changePage.context.close();
+
+    // Stale-tab 409 Conflict edge case: server reports an already-open hold
+    const stalePage = await pageWith(browser, base, {
+      list: () => ({ status: 200, body: CHANGE_ORDERS }),
+      changeRequest: () => ({
+        status: 409,
+        body: {
+          error:
+            "A pre-fulfillment change request is already open for this order (YL-CR-STALE-99).",
+          reference: "YL-CR-STALE-99"
+        }
+      })
+    });
+    await stalePage.page.goto(`${base}/orders.html?token=v1.stale-change.sig`, {
+      waitUntil: "networkidle2"
+    });
+    await waitFor(stalePage.page, () => document.querySelectorAll(".orders-card").length === 3);
+    await stalePage.page.click(".orders-card:first-child .orders-change-btn");
+    await stalePage.page.click("#ordersChangeSubmitBtn");
+    const stale409State = await waitFor(stalePage.page, () => {
+      const err = document.getElementById("ordersChangeError");
+      if (!err || err.hidden) return null;
+      const badge = document.querySelector(".orders-card:first-child .orders-change-badge");
+      const btn = document.querySelector(".orders-card:first-child .orders-change-btn");
+      return {
+        errText: err.textContent.trim(),
+        badgeText: badge ? badge.textContent.trim() : "",
+        btnDisabled: !!(btn && btn.disabled),
+        btnText: btn ? btn.textContent.trim() : ""
+      };
+    });
+    check(
+      "stale-tab 409 syncs active hold badge and disables change button with server reference",
+      !!stale409State &&
+        /YL-CR-STALE-99/.test(stale409State.errText) &&
+        /YL-CR-STALE-99/.test(stale409State.badgeText) &&
+        stale409State.btnDisabled === true &&
+        /YL-CR-STALE-99/.test(stale409State.btnText),
+      JSON.stringify(stale409State)
+    );
+    await stalePage.context.close();
   } finally {
     await browser.close();
     server.close();

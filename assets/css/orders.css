@@ -125,6 +125,13 @@
   min-height: 44px;
 }
 
+.orders-claim-field [aria-invalid="true"],
+.orders-claim-field input[type="text"][aria-invalid="true"],
+.orders-claim-field select[aria-invalid="true"],
+.orders-claim-field textarea[aria-invalid="true"] {
+  border-color: var(--error);
+}
+
 .orders-claim-field textarea {
   min-height: 88px;
   resize: vertical;
