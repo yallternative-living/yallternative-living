@@ -14,29 +14,29 @@ window.YL_IMAGES = {
       avif: [
         {
           width: 480,
-          file: "assets/img/backroad-soak-alt1-480.avif"
+          file: "assets/img-optimized/backroad-soak-alt1-480.avif"
         },
         {
           width: 800,
-          file: "assets/img/backroad-soak-alt1-800.avif"
+          file: "assets/img-optimized/backroad-soak-alt1-800.avif"
         },
         {
           width: 900,
-          file: "assets/img/backroad-soak-alt1.avif"
+          file: "assets/img-optimized/backroad-soak-alt1.avif"
         }
       ],
       webp: [
         {
           width: 480,
-          file: "assets/img/backroad-soak-alt1-480.webp"
+          file: "assets/img-optimized/backroad-soak-alt1-480.webp"
         },
         {
           width: 800,
-          file: "assets/img/backroad-soak-alt1-800.webp"
+          file: "assets/img-optimized/backroad-soak-alt1-800.webp"
         },
         {
           width: 900,
-          file: "assets/img/backroad-soak-alt1.webp"
+          file: "assets/img-optimized/backroad-soak-alt1.webp"
         }
       ]
     }
@@ -50,29 +50,29 @@ window.YL_IMAGES = {
       avif: [
         {
           width: 480,
-          file: "assets/img/backroad-soak-alt2-480.avif"
+          file: "assets/img-optimized/backroad-soak-alt2-480.avif"
         },
         {
           width: 800,
-          file: "assets/img/backroad-soak-alt2-800.avif"
+          file: "assets/img-optimized/backroad-soak-alt2-800.avif"
         },
         {
           width: 1200,
-          file: "assets/img/backroad-soak-alt2.avif"
+          file: "assets/img-optimized/backroad-soak-alt2.avif"
         }
       ],
       webp: [
         {
           width: 480,
-          file: "assets/img/backroad-soak-alt2-480.webp"
+          file: "assets/img-optimized/backroad-soak-alt2-480.webp"
         },
         {
           width: 800,
-          file: "assets/img/backroad-soak-alt2-800.webp"
+          file: "assets/img-optimized/backroad-soak-alt2-800.webp"
         },
         {
           width: 1200,
-          file: "assets/img/backroad-soak-alt2.webp"
+          file: "assets/img-optimized/backroad-soak-alt2.webp"
         }
       ]
     }
@@ -86,29 +86,29 @@ window.YL_IMAGES = {
       avif: [
         {
           width: 480,
-          file: "assets/img/backroad-soak-alt3-480.avif"
+          file: "assets/img-optimized/backroad-soak-alt3-480.avif"
         },
         {
           width: 800,
-          file: "assets/img/backroad-soak-alt3-800.avif"
+          file: "assets/img-optimized/backroad-soak-alt3-800.avif"
         },
         {
           width: 903,
-          file: "assets/img/backroad-soak-alt3.avif"
+          file: "assets/img-optimized/backroad-soak-alt3.avif"
         }
       ],
       webp: [
         {
           width: 480,
-          file: "assets/img/backroad-soak-alt3-480.webp"
+          file: "assets/img-optimized/backroad-soak-alt3-480.webp"
         },
         {
           width: 800,
-          file: "assets/img/backroad-soak-alt3-800.webp"
+          file: "assets/img-optimized/backroad-soak-alt3-800.webp"
         },
         {
           width: 903,
-          file: "assets/img/backroad-soak-alt3.webp"
+          file: "assets/img-optimized/backroad-soak-alt3.webp"
         }
       ]
     }
@@ -122,29 +122,29 @@ window.YL_IMAGES = {
       avif: [
         {
           width: 480,
-          file: "assets/img/backroad-soak-480.avif"
+          file: "assets/img-optimized/backroad-soak-480.avif"
         },
         {
           width: 800,
-          file: "assets/img/backroad-soak-800.avif"
+          file: "assets/img-optimized/backroad-soak-800.avif"
         },
         {
           width: 1053,
-          file: "assets/img/backroad-soak.avif"
+          file: "assets/img-optimized/backroad-soak.avif"
         }
       ],
       webp: [
         {
           width: 480,
-          file: "assets/img/backroad-soak-480.webp"
+          file: "assets/img-optimized/backroad-soak-480.webp"
         },
         {
           width: 800,
-          file: "assets/img/backroad-soak-800.webp"
+          file: "assets/img-optimized/backroad-soak-800.webp"
         },
         {
           width: 1053,
-          file: "assets/img/backroad-soak.webp"
+          file: "assets/img-optimized/backroad-soak.webp"
         }
       ]
     }
@@ -158,29 +158,29 @@ window.YL_IMAGES = {
       avif: [
         {
           width: 480,
-          file: "assets/img/beard-salve-alt1-480.avif"
+          file: "assets/img-optimized/beard-salve-alt1-480.avif"
         },
         {
           width: 800,
-          file: "assets/img/beard-salve-alt1-800.avif"
+          file: "assets/img-optimized/beard-salve-alt1-800.avif"
         },
         {
           width: 1588,
-          file: "assets/img/beard-salve-alt1.avif"
+          file: "assets/img-optimized/beard-salve-alt1.avif"
         }
       ],
       webp: [
         {
           width: 480,
-          file: "assets/img/beard-salve-alt1-480.webp"
+          file: "assets/img-optimized/beard-salve-alt1-480.webp"
         },
         {
           width: 800,
-          file: "assets/img/beard-salve-alt1-800.webp"
+          file: "assets/img-optimized/beard-salve-alt1-800.webp"
         },
         {
           width: 1588,
-          file: "assets/img/beard-salve-alt1.webp"
+          file: "assets/img-optimized/beard-salve-alt1.webp"
         }
       ]
     }
@@ -194,29 +194,29 @@ window.YL_IMAGES = {
       avif: [
         {
           width: 480,
-          file: "assets/img/beard-salve-480.avif"
+          file: "assets/img-optimized/beard-salve-480.avif"
         },
         {
           width: 800,
-          file: "assets/img/beard-salve-800.avif"
+          file: "assets/img-optimized/beard-salve-800.avif"
         },
         {
           width: 1400,
-          file: "assets/img/beard-salve.avif"
+          file: "assets/img-optimized/beard-salve.avif"
         }
       ],
       webp: [
         {
           width: 480,
-          file: "assets/img/beard-salve-480.webp"
+          file: "assets/img-optimized/beard-salve-480.webp"
         },
         {
           width: 800,
-          file: "assets/img/beard-salve-800.webp"
+          file: "assets/img-optimized/beard-salve-800.webp"
         },
         {
           width: 1400,
-          file: "assets/img/beard-salve.webp"
+          file: "assets/img-optimized/beard-salve.webp"
         }
       ]
     }
@@ -230,29 +230,29 @@ window.YL_IMAGES = {
       avif: [
         {
           width: 480,
-          file: "assets/img/bug-spray-alt1-480.avif"
+          file: "assets/img-optimized/bug-spray-alt1-480.avif"
         },
         {
           width: 800,
-          file: "assets/img/bug-spray-alt1-800.avif"
+          file: "assets/img-optimized/bug-spray-alt1-800.avif"
         },
         {
           width: 900,
-          file: "assets/img/bug-spray-alt1.avif"
+          file: "assets/img-optimized/bug-spray-alt1.avif"
         }
       ],
       webp: [
         {
           width: 480,
-          file: "assets/img/bug-spray-alt1-480.webp"
+          file: "assets/img-optimized/bug-spray-alt1-480.webp"
         },
         {
           width: 800,
-          file: "assets/img/bug-spray-alt1-800.webp"
+          file: "assets/img-optimized/bug-spray-alt1-800.webp"
         },
         {
           width: 900,
-          file: "assets/img/bug-spray-alt1.webp"
+          file: "assets/img-optimized/bug-spray-alt1.webp"
         }
       ]
     }
@@ -266,29 +266,29 @@ window.YL_IMAGES = {
       avif: [
         {
           width: 480,
-          file: "assets/img/bug-spray-alt2-480.avif"
+          file: "assets/img-optimized/bug-spray-alt2-480.avif"
         },
         {
           width: 800,
-          file: "assets/img/bug-spray-alt2-800.avif"
+          file: "assets/img-optimized/bug-spray-alt2-800.avif"
         },
         {
           width: 900,
-          file: "assets/img/bug-spray-alt2.avif"
+          file: "assets/img-optimized/bug-spray-alt2.avif"
         }
       ],
       webp: [
         {
           width: 480,
-          file: "assets/img/bug-spray-alt2-480.webp"
+          file: "assets/img-optimized/bug-spray-alt2-480.webp"
         },
         {
           width: 800,
-          file: "assets/img/bug-spray-alt2-800.webp"
+          file: "assets/img-optimized/bug-spray-alt2-800.webp"
         },
         {
           width: 900,
-          file: "assets/img/bug-spray-alt2.webp"
+          file: "assets/img-optimized/bug-spray-alt2.webp"
         }
       ]
     }
@@ -302,29 +302,29 @@ window.YL_IMAGES = {
       avif: [
         {
           width: 480,
-          file: "assets/img/bug-spray-alt3-480.avif"
+          file: "assets/img-optimized/bug-spray-alt3-480.avif"
         },
         {
           width: 800,
-          file: "assets/img/bug-spray-alt3-800.avif"
+          file: "assets/img-optimized/bug-spray-alt3-800.avif"
         },
         {
           width: 1200,
-          file: "assets/img/bug-spray-alt3.avif"
+          file: "assets/img-optimized/bug-spray-alt3.avif"
         }
       ],
       webp: [
         {
           width: 480,
-          file: "assets/img/bug-spray-alt3-480.webp"
+          file: "assets/img-optimized/bug-spray-alt3-480.webp"
         },
         {
           width: 800,
-          file: "assets/img/bug-spray-alt3-800.webp"
+          file: "assets/img-optimized/bug-spray-alt3-800.webp"
         },
         {
           width: 1200,
-          file: "assets/img/bug-spray-alt3.webp"
+          file: "assets/img-optimized/bug-spray-alt3.webp"
         }
       ]
     }
@@ -338,29 +338,29 @@ window.YL_IMAGES = {
       avif: [
         {
           width: 480,
-          file: "assets/img/bug-spray-480.avif"
+          file: "assets/img-optimized/bug-spray-480.avif"
         },
         {
           width: 800,
-          file: "assets/img/bug-spray-800.avif"
+          file: "assets/img-optimized/bug-spray-800.avif"
         },
         {
           width: 1050,
-          file: "assets/img/bug-spray.avif"
+          file: "assets/img-optimized/bug-spray.avif"
         }
       ],
       webp: [
         {
           width: 480,
-          file: "assets/img/bug-spray-480.webp"
+          file: "assets/img-optimized/bug-spray-480.webp"
         },
         {
           width: 800,
-          file: "assets/img/bug-spray-800.webp"
+          file: "assets/img-optimized/bug-spray-800.webp"
         },
         {
           width: 1050,
-          file: "assets/img/bug-spray.webp"
+          file: "assets/img-optimized/bug-spray.webp"
         }
       ]
     }
@@ -374,29 +374,29 @@ window.YL_IMAGES = {
       avif: [
         {
           width: 480,
-          file: "assets/img/frankincense-salve-alt1-480.avif"
+          file: "assets/img-optimized/frankincense-salve-alt1-480.avif"
         },
         {
           width: 800,
-          file: "assets/img/frankincense-salve-alt1-800.avif"
+          file: "assets/img-optimized/frankincense-salve-alt1-800.avif"
         },
         {
           width: 900,
-          file: "assets/img/frankincense-salve-alt1.avif"
+          file: "assets/img-optimized/frankincense-salve-alt1.avif"
         }
       ],
       webp: [
         {
           width: 480,
-          file: "assets/img/frankincense-salve-alt1-480.webp"
+          file: "assets/img-optimized/frankincense-salve-alt1-480.webp"
         },
         {
           width: 800,
-          file: "assets/img/frankincense-salve-alt1-800.webp"
+          file: "assets/img-optimized/frankincense-salve-alt1-800.webp"
         },
         {
           width: 900,
-          file: "assets/img/frankincense-salve-alt1.webp"
+          file: "assets/img-optimized/frankincense-salve-alt1.webp"
         }
       ]
     }
@@ -410,29 +410,29 @@ window.YL_IMAGES = {
       avif: [
         {
           width: 480,
-          file: "assets/img/frankincense-salve-alt2-480.avif"
+          file: "assets/img-optimized/frankincense-salve-alt2-480.avif"
         },
         {
           width: 800,
-          file: "assets/img/frankincense-salve-alt2-800.avif"
+          file: "assets/img-optimized/frankincense-salve-alt2-800.avif"
         },
         {
           width: 1200,
-          file: "assets/img/frankincense-salve-alt2.avif"
+          file: "assets/img-optimized/frankincense-salve-alt2.avif"
         }
       ],
       webp: [
         {
           width: 480,
-          file: "assets/img/frankincense-salve-alt2-480.webp"
+          file: "assets/img-optimized/frankincense-salve-alt2-480.webp"
         },
         {
           width: 800,
-          file: "assets/img/frankincense-salve-alt2-800.webp"
+          file: "assets/img-optimized/frankincense-salve-alt2-800.webp"
         },
         {
           width: 1200,
-          file: "assets/img/frankincense-salve-alt2.webp"
+          file: "assets/img-optimized/frankincense-salve-alt2.webp"
         }
       ]
     }
@@ -446,29 +446,29 @@ window.YL_IMAGES = {
       avif: [
         {
           width: 480,
-          file: "assets/img/frankincense-salve-alt3-480.avif"
+          file: "assets/img-optimized/frankincense-salve-alt3-480.avif"
         },
         {
           width: 800,
-          file: "assets/img/frankincense-salve-alt3-800.avif"
+          file: "assets/img-optimized/frankincense-salve-alt3-800.avif"
         },
         {
           width: 900,
-          file: "assets/img/frankincense-salve-alt3.avif"
+          file: "assets/img-optimized/frankincense-salve-alt3.avif"
         }
       ],
       webp: [
         {
           width: 480,
-          file: "assets/img/frankincense-salve-alt3-480.webp"
+          file: "assets/img-optimized/frankincense-salve-alt3-480.webp"
         },
         {
           width: 800,
-          file: "assets/img/frankincense-salve-alt3-800.webp"
+          file: "assets/img-optimized/frankincense-salve-alt3-800.webp"
         },
         {
           width: 900,
-          file: "assets/img/frankincense-salve-alt3.webp"
+          file: "assets/img-optimized/frankincense-salve-alt3.webp"
         }
       ]
     }
@@ -482,29 +482,29 @@ window.YL_IMAGES = {
       avif: [
         {
           width: 480,
-          file: "assets/img/frankincense-salve-480.avif"
+          file: "assets/img-optimized/frankincense-salve-480.avif"
         },
         {
           width: 800,
-          file: "assets/img/frankincense-salve-800.avif"
+          file: "assets/img-optimized/frankincense-salve-800.avif"
         },
         {
           width: 1400,
-          file: "assets/img/frankincense-salve.avif"
+          file: "assets/img-optimized/frankincense-salve.avif"
         }
       ],
       webp: [
         {
           width: 480,
-          file: "assets/img/frankincense-salve-480.webp"
+          file: "assets/img-optimized/frankincense-salve-480.webp"
         },
         {
           width: 800,
-          file: "assets/img/frankincense-salve-800.webp"
+          file: "assets/img-optimized/frankincense-salve-800.webp"
         },
         {
           width: 1400,
-          file: "assets/img/frankincense-salve.webp"
+          file: "assets/img-optimized/frankincense-salve.webp"
         }
       ]
     }
@@ -518,29 +518,29 @@ window.YL_IMAGES = {
       avif: [
         {
           width: 480,
-          file: "assets/img/hand-scrub-alt1-480.avif"
+          file: "assets/img-optimized/hand-scrub-alt1-480.avif"
         },
         {
           width: 800,
-          file: "assets/img/hand-scrub-alt1-800.avif"
+          file: "assets/img-optimized/hand-scrub-alt1-800.avif"
         },
         {
           width: 1080,
-          file: "assets/img/hand-scrub-alt1.avif"
+          file: "assets/img-optimized/hand-scrub-alt1.avif"
         }
       ],
       webp: [
         {
           width: 480,
-          file: "assets/img/hand-scrub-alt1-480.webp"
+          file: "assets/img-optimized/hand-scrub-alt1-480.webp"
         },
         {
           width: 800,
-          file: "assets/img/hand-scrub-alt1-800.webp"
+          file: "assets/img-optimized/hand-scrub-alt1-800.webp"
         },
         {
           width: 1080,
-          file: "assets/img/hand-scrub-alt1.webp"
+          file: "assets/img-optimized/hand-scrub-alt1.webp"
         }
       ]
     }
@@ -554,29 +554,29 @@ window.YL_IMAGES = {
       avif: [
         {
           width: 480,
-          file: "assets/img/hand-scrub-alt2-480.avif"
+          file: "assets/img-optimized/hand-scrub-alt2-480.avif"
         },
         {
           width: 800,
-          file: "assets/img/hand-scrub-alt2-800.avif"
+          file: "assets/img-optimized/hand-scrub-alt2-800.avif"
         },
         {
           width: 900,
-          file: "assets/img/hand-scrub-alt2.avif"
+          file: "assets/img-optimized/hand-scrub-alt2.avif"
         }
       ],
       webp: [
         {
           width: 480,
-          file: "assets/img/hand-scrub-alt2-480.webp"
+          file: "assets/img-optimized/hand-scrub-alt2-480.webp"
         },
         {
           width: 800,
-          file: "assets/img/hand-scrub-alt2-800.webp"
+          file: "assets/img-optimized/hand-scrub-alt2-800.webp"
         },
         {
           width: 900,
-          file: "assets/img/hand-scrub-alt2.webp"
+          file: "assets/img-optimized/hand-scrub-alt2.webp"
         }
       ]
     }
@@ -590,29 +590,29 @@ window.YL_IMAGES = {
       avif: [
         {
           width: 480,
-          file: "assets/img/hand-scrub-alt3-480.avif"
+          file: "assets/img-optimized/hand-scrub-alt3-480.avif"
         },
         {
           width: 800,
-          file: "assets/img/hand-scrub-alt3-800.avif"
+          file: "assets/img-optimized/hand-scrub-alt3-800.avif"
         },
         {
           width: 1080,
-          file: "assets/img/hand-scrub-alt3.avif"
+          file: "assets/img-optimized/hand-scrub-alt3.avif"
         }
       ],
       webp: [
         {
           width: 480,
-          file: "assets/img/hand-scrub-alt3-480.webp"
+          file: "assets/img-optimized/hand-scrub-alt3-480.webp"
         },
         {
           width: 800,
-          file: "assets/img/hand-scrub-alt3-800.webp"
+          file: "assets/img-optimized/hand-scrub-alt3-800.webp"
         },
         {
           width: 1080,
-          file: "assets/img/hand-scrub-alt3.webp"
+          file: "assets/img-optimized/hand-scrub-alt3.webp"
         }
       ]
     }
@@ -626,29 +626,29 @@ window.YL_IMAGES = {
       avif: [
         {
           width: 480,
-          file: "assets/img/hand-scrub-480.avif"
+          file: "assets/img-optimized/hand-scrub-480.avif"
         },
         {
           width: 800,
-          file: "assets/img/hand-scrub-800.avif"
+          file: "assets/img-optimized/hand-scrub-800.avif"
         },
         {
           width: 1007,
-          file: "assets/img/hand-scrub.avif"
+          file: "assets/img-optimized/hand-scrub.avif"
         }
       ],
       webp: [
         {
           width: 480,
-          file: "assets/img/hand-scrub-480.webp"
+          file: "assets/img-optimized/hand-scrub-480.webp"
         },
         {
           width: 800,
-          file: "assets/img/hand-scrub-800.webp"
+          file: "assets/img-optimized/hand-scrub-800.webp"
         },
         {
           width: 1007,
-          file: "assets/img/hand-scrub.webp"
+          file: "assets/img-optimized/hand-scrub.webp"
         }
       ]
     }
@@ -662,29 +662,29 @@ window.YL_IMAGES = {
       avif: [
         {
           width: 480,
-          file: "assets/img/lavender-soak-alt1-480.avif"
+          file: "assets/img-optimized/lavender-soak-alt1-480.avif"
         },
         {
           width: 800,
-          file: "assets/img/lavender-soak-alt1-800.avif"
+          file: "assets/img-optimized/lavender-soak-alt1-800.avif"
         },
         {
           width: 1080,
-          file: "assets/img/lavender-soak-alt1.avif"
+          file: "assets/img-optimized/lavender-soak-alt1.avif"
         }
       ],
       webp: [
         {
           width: 480,
-          file: "assets/img/lavender-soak-alt1-480.webp"
+          file: "assets/img-optimized/lavender-soak-alt1-480.webp"
         },
         {
           width: 800,
-          file: "assets/img/lavender-soak-alt1-800.webp"
+          file: "assets/img-optimized/lavender-soak-alt1-800.webp"
         },
         {
           width: 1080,
-          file: "assets/img/lavender-soak-alt1.webp"
+          file: "assets/img-optimized/lavender-soak-alt1.webp"
         }
       ]
     }
@@ -698,29 +698,29 @@ window.YL_IMAGES = {
       avif: [
         {
           width: 480,
-          file: "assets/img/lavender-soak-alt2-480.avif"
+          file: "assets/img-optimized/lavender-soak-alt2-480.avif"
         },
         {
           width: 800,
-          file: "assets/img/lavender-soak-alt2-800.avif"
+          file: "assets/img-optimized/lavender-soak-alt2-800.avif"
         },
         {
           width: 1080,
-          file: "assets/img/lavender-soak-alt2.avif"
+          file: "assets/img-optimized/lavender-soak-alt2.avif"
         }
       ],
       webp: [
         {
           width: 480,
-          file: "assets/img/lavender-soak-alt2-480.webp"
+          file: "assets/img-optimized/lavender-soak-alt2-480.webp"
         },
         {
           width: 800,
-          file: "assets/img/lavender-soak-alt2-800.webp"
+          file: "assets/img-optimized/lavender-soak-alt2-800.webp"
         },
         {
           width: 1080,
-          file: "assets/img/lavender-soak-alt2.webp"
+          file: "assets/img-optimized/lavender-soak-alt2.webp"
         }
       ]
     }
@@ -734,29 +734,29 @@ window.YL_IMAGES = {
       avif: [
         {
           width: 480,
-          file: "assets/img/lavender-soak-480.avif"
+          file: "assets/img-optimized/lavender-soak-480.avif"
         },
         {
           width: 800,
-          file: "assets/img/lavender-soak-800.avif"
+          file: "assets/img-optimized/lavender-soak-800.avif"
         },
         {
           width: 953,
-          file: "assets/img/lavender-soak.avif"
+          file: "assets/img-optimized/lavender-soak.avif"
         }
       ],
       webp: [
         {
           width: 480,
-          file: "assets/img/lavender-soak-480.webp"
+          file: "assets/img-optimized/lavender-soak-480.webp"
         },
         {
           width: 800,
-          file: "assets/img/lavender-soak-800.webp"
+          file: "assets/img-optimized/lavender-soak-800.webp"
         },
         {
           width: 953,
-          file: "assets/img/lavender-soak.webp"
+          file: "assets/img-optimized/lavender-soak.webp"
         }
       ]
     }
@@ -770,29 +770,29 @@ window.YL_IMAGES = {
       avif: [
         {
           width: 480,
-          file: "assets/img/miracle-balm-480.avif"
+          file: "assets/img-optimized/miracle-balm-480.avif"
         },
         {
           width: 800,
-          file: "assets/img/miracle-balm-800.avif"
+          file: "assets/img-optimized/miracle-balm-800.avif"
         },
         {
           width: 1400,
-          file: "assets/img/miracle-balm.avif"
+          file: "assets/img-optimized/miracle-balm.avif"
         }
       ],
       webp: [
         {
           width: 480,
-          file: "assets/img/miracle-balm-480.webp"
+          file: "assets/img-optimized/miracle-balm-480.webp"
         },
         {
           width: 800,
-          file: "assets/img/miracle-balm-800.webp"
+          file: "assets/img-optimized/miracle-balm-800.webp"
         },
         {
           width: 1400,
-          file: "assets/img/miracle-balm.webp"
+          file: "assets/img-optimized/miracle-balm.webp"
         }
       ]
     }
@@ -806,21 +806,21 @@ window.YL_IMAGES = {
       avif: [
         {
           width: 480,
-          file: "assets/img/protection-keychain-alt1-480.avif"
+          file: "assets/img-optimized/protection-keychain-alt1-480.avif"
         },
         {
           width: 800,
-          file: "assets/img/protection-keychain-alt1.avif"
+          file: "assets/img-optimized/protection-keychain-alt1.avif"
         }
       ],
       webp: [
         {
           width: 480,
-          file: "assets/img/protection-keychain-alt1-480.webp"
+          file: "assets/img-optimized/protection-keychain-alt1-480.webp"
         },
         {
           width: 800,
-          file: "assets/img/protection-keychain-alt1.webp"
+          file: "assets/img-optimized/protection-keychain-alt1.webp"
         }
       ]
     }
@@ -834,29 +834,29 @@ window.YL_IMAGES = {
       avif: [
         {
           width: 480,
-          file: "assets/img/protection-keychain-alt2-480.avif"
+          file: "assets/img-optimized/protection-keychain-alt2-480.avif"
         },
         {
           width: 800,
-          file: "assets/img/protection-keychain-alt2-800.avif"
+          file: "assets/img-optimized/protection-keychain-alt2-800.avif"
         },
         {
           width: 1588,
-          file: "assets/img/protection-keychain-alt2.avif"
+          file: "assets/img-optimized/protection-keychain-alt2.avif"
         }
       ],
       webp: [
         {
           width: 480,
-          file: "assets/img/protection-keychain-alt2-480.webp"
+          file: "assets/img-optimized/protection-keychain-alt2-480.webp"
         },
         {
           width: 800,
-          file: "assets/img/protection-keychain-alt2-800.webp"
+          file: "assets/img-optimized/protection-keychain-alt2-800.webp"
         },
         {
           width: 1588,
-          file: "assets/img/protection-keychain-alt2.webp"
+          file: "assets/img-optimized/protection-keychain-alt2.webp"
         }
       ]
     }
@@ -870,29 +870,29 @@ window.YL_IMAGES = {
       avif: [
         {
           width: 480,
-          file: "assets/img/protection-keychain-480.avif"
+          file: "assets/img-optimized/protection-keychain-480.avif"
         },
         {
           width: 800,
-          file: "assets/img/protection-keychain-800.avif"
+          file: "assets/img-optimized/protection-keychain-800.avif"
         },
         {
           width: 933,
-          file: "assets/img/protection-keychain.avif"
+          file: "assets/img-optimized/protection-keychain.avif"
         }
       ],
       webp: [
         {
           width: 480,
-          file: "assets/img/protection-keychain-480.webp"
+          file: "assets/img-optimized/protection-keychain-480.webp"
         },
         {
           width: 800,
-          file: "assets/img/protection-keychain-800.webp"
+          file: "assets/img-optimized/protection-keychain-800.webp"
         },
         {
           width: 933,
-          file: "assets/img/protection-keychain.webp"
+          file: "assets/img-optimized/protection-keychain.webp"
         }
       ]
     }
@@ -906,29 +906,29 @@ window.YL_IMAGES = {
       avif: [
         {
           width: 480,
-          file: "assets/img/shea-butter-alt1-480.avif"
+          file: "assets/img-optimized/shea-butter-alt1-480.avif"
         },
         {
           width: 800,
-          file: "assets/img/shea-butter-alt1-800.avif"
+          file: "assets/img-optimized/shea-butter-alt1-800.avif"
         },
         {
           width: 1080,
-          file: "assets/img/shea-butter-alt1.avif"
+          file: "assets/img-optimized/shea-butter-alt1.avif"
         }
       ],
       webp: [
         {
           width: 480,
-          file: "assets/img/shea-butter-alt1-480.webp"
+          file: "assets/img-optimized/shea-butter-alt1-480.webp"
         },
         {
           width: 800,
-          file: "assets/img/shea-butter-alt1-800.webp"
+          file: "assets/img-optimized/shea-butter-alt1-800.webp"
         },
         {
           width: 1080,
-          file: "assets/img/shea-butter-alt1.webp"
+          file: "assets/img-optimized/shea-butter-alt1.webp"
         }
       ]
     }
@@ -942,29 +942,29 @@ window.YL_IMAGES = {
       avif: [
         {
           width: 480,
-          file: "assets/img/shea-butter-alt2-480.avif"
+          file: "assets/img-optimized/shea-butter-alt2-480.avif"
         },
         {
           width: 800,
-          file: "assets/img/shea-butter-alt2-800.avif"
+          file: "assets/img-optimized/shea-butter-alt2-800.avif"
         },
         {
           width: 1080,
-          file: "assets/img/shea-butter-alt2.avif"
+          file: "assets/img-optimized/shea-butter-alt2.avif"
         }
       ],
       webp: [
         {
           width: 480,
-          file: "assets/img/shea-butter-alt2-480.webp"
+          file: "assets/img-optimized/shea-butter-alt2-480.webp"
         },
         {
           width: 800,
-          file: "assets/img/shea-butter-alt2-800.webp"
+          file: "assets/img-optimized/shea-butter-alt2-800.webp"
         },
         {
           width: 1080,
-          file: "assets/img/shea-butter-alt2.webp"
+          file: "assets/img-optimized/shea-butter-alt2.webp"
         }
       ]
     }
@@ -978,29 +978,29 @@ window.YL_IMAGES = {
       avif: [
         {
           width: 480,
-          file: "assets/img/shea-butter-480.avif"
+          file: "assets/img-optimized/shea-butter-480.avif"
         },
         {
           width: 800,
-          file: "assets/img/shea-butter-800.avif"
+          file: "assets/img-optimized/shea-butter-800.avif"
         },
         {
           width: 1400,
-          file: "assets/img/shea-butter.avif"
+          file: "assets/img-optimized/shea-butter.avif"
         }
       ],
       webp: [
         {
           width: 480,
-          file: "assets/img/shea-butter-480.webp"
+          file: "assets/img-optimized/shea-butter-480.webp"
         },
         {
           width: 800,
-          file: "assets/img/shea-butter-800.webp"
+          file: "assets/img-optimized/shea-butter-800.webp"
         },
         {
           width: 1400,
-          file: "assets/img/shea-butter.webp"
+          file: "assets/img-optimized/shea-butter.webp"
         }
       ]
     }
@@ -1014,29 +1014,29 @@ window.YL_IMAGES = {
       avif: [
         {
           width: 480,
-          file: "assets/img/shimmer-oil-alt1-480.avif"
+          file: "assets/img-optimized/shimmer-oil-alt1-480.avif"
         },
         {
           width: 800,
-          file: "assets/img/shimmer-oil-alt1-800.avif"
+          file: "assets/img-optimized/shimmer-oil-alt1-800.avif"
         },
         {
           width: 846,
-          file: "assets/img/shimmer-oil-alt1.avif"
+          file: "assets/img-optimized/shimmer-oil-alt1.avif"
         }
       ],
       webp: [
         {
           width: 480,
-          file: "assets/img/shimmer-oil-alt1-480.webp"
+          file: "assets/img-optimized/shimmer-oil-alt1-480.webp"
         },
         {
           width: 800,
-          file: "assets/img/shimmer-oil-alt1-800.webp"
+          file: "assets/img-optimized/shimmer-oil-alt1-800.webp"
         },
         {
           width: 846,
-          file: "assets/img/shimmer-oil-alt1.webp"
+          file: "assets/img-optimized/shimmer-oil-alt1.webp"
         }
       ]
     }
@@ -1050,29 +1050,29 @@ window.YL_IMAGES = {
       avif: [
         {
           width: 480,
-          file: "assets/img/shimmer-oil-alt2-480.avif"
+          file: "assets/img-optimized/shimmer-oil-alt2-480.avif"
         },
         {
           width: 800,
-          file: "assets/img/shimmer-oil-alt2-800.avif"
+          file: "assets/img-optimized/shimmer-oil-alt2-800.avif"
         },
         {
           width: 1588,
-          file: "assets/img/shimmer-oil-alt2.avif"
+          file: "assets/img-optimized/shimmer-oil-alt2.avif"
         }
       ],
       webp: [
         {
           width: 480,
-          file: "assets/img/shimmer-oil-alt2-480.webp"
+          file: "assets/img-optimized/shimmer-oil-alt2-480.webp"
         },
         {
           width: 800,
-          file: "assets/img/shimmer-oil-alt2-800.webp"
+          file: "assets/img-optimized/shimmer-oil-alt2-800.webp"
         },
         {
           width: 1588,
-          file: "assets/img/shimmer-oil-alt2.webp"
+          file: "assets/img-optimized/shimmer-oil-alt2.webp"
         }
       ]
     }
@@ -1086,29 +1086,29 @@ window.YL_IMAGES = {
       avif: [
         {
           width: 480,
-          file: "assets/img/shimmer-oil-alt3-480.avif"
+          file: "assets/img-optimized/shimmer-oil-alt3-480.avif"
         },
         {
           width: 800,
-          file: "assets/img/shimmer-oil-alt3-800.avif"
+          file: "assets/img-optimized/shimmer-oil-alt3-800.avif"
         },
         {
           width: 1200,
-          file: "assets/img/shimmer-oil-alt3.avif"
+          file: "assets/img-optimized/shimmer-oil-alt3.avif"
         }
       ],
       webp: [
         {
           width: 480,
-          file: "assets/img/shimmer-oil-alt3-480.webp"
+          file: "assets/img-optimized/shimmer-oil-alt3-480.webp"
         },
         {
           width: 800,
-          file: "assets/img/shimmer-oil-alt3-800.webp"
+          file: "assets/img-optimized/shimmer-oil-alt3-800.webp"
         },
         {
           width: 1200,
-          file: "assets/img/shimmer-oil-alt3.webp"
+          file: "assets/img-optimized/shimmer-oil-alt3.webp"
         }
       ]
     }
@@ -1122,29 +1122,29 @@ window.YL_IMAGES = {
       avif: [
         {
           width: 480,
-          file: "assets/img/shimmer-oil-480.avif"
+          file: "assets/img-optimized/shimmer-oil-480.avif"
         },
         {
           width: 800,
-          file: "assets/img/shimmer-oil-800.avif"
+          file: "assets/img-optimized/shimmer-oil-800.avif"
         },
         {
           width: 1400,
-          file: "assets/img/shimmer-oil.avif"
+          file: "assets/img-optimized/shimmer-oil.avif"
         }
       ],
       webp: [
         {
           width: 480,
-          file: "assets/img/shimmer-oil-480.webp"
+          file: "assets/img-optimized/shimmer-oil-480.webp"
         },
         {
           width: 800,
-          file: "assets/img/shimmer-oil-800.webp"
+          file: "assets/img-optimized/shimmer-oil-800.webp"
         },
         {
           width: 1400,
-          file: "assets/img/shimmer-oil.webp"
+          file: "assets/img-optimized/shimmer-oil.webp"
         }
       ]
     }
@@ -1158,29 +1158,29 @@ window.YL_IMAGES = {
       avif: [
         {
           width: 480,
-          file: "assets/img/sleep-salve-alt1-480.avif"
+          file: "assets/img-optimized/sleep-salve-alt1-480.avif"
         },
         {
           width: 800,
-          file: "assets/img/sleep-salve-alt1-800.avif"
+          file: "assets/img-optimized/sleep-salve-alt1-800.avif"
         },
         {
           width: 1588,
-          file: "assets/img/sleep-salve-alt1.avif"
+          file: "assets/img-optimized/sleep-salve-alt1.avif"
         }
       ],
       webp: [
         {
           width: 480,
-          file: "assets/img/sleep-salve-alt1-480.webp"
+          file: "assets/img-optimized/sleep-salve-alt1-480.webp"
         },
         {
           width: 800,
-          file: "assets/img/sleep-salve-alt1-800.webp"
+          file: "assets/img-optimized/sleep-salve-alt1-800.webp"
         },
         {
           width: 1588,
-          file: "assets/img/sleep-salve-alt1.webp"
+          file: "assets/img-optimized/sleep-salve-alt1.webp"
         }
       ]
     }
@@ -1194,29 +1194,29 @@ window.YL_IMAGES = {
       avif: [
         {
           width: 480,
-          file: "assets/img/sleep-salve-480.avif"
+          file: "assets/img-optimized/sleep-salve-480.avif"
         },
         {
           width: 800,
-          file: "assets/img/sleep-salve-800.avif"
+          file: "assets/img-optimized/sleep-salve-800.avif"
         },
         {
           width: 1400,
-          file: "assets/img/sleep-salve.avif"
+          file: "assets/img-optimized/sleep-salve.avif"
         }
       ],
       webp: [
         {
           width: 480,
-          file: "assets/img/sleep-salve-480.webp"
+          file: "assets/img-optimized/sleep-salve-480.webp"
         },
         {
           width: 800,
-          file: "assets/img/sleep-salve-800.webp"
+          file: "assets/img-optimized/sleep-salve-800.webp"
         },
         {
           width: 1400,
-          file: "assets/img/sleep-salve.webp"
+          file: "assets/img-optimized/sleep-salve.webp"
         }
       ]
     }
@@ -1230,29 +1230,29 @@ window.YL_IMAGES = {
       avif: [
         {
           width: 480,
-          file: "assets/img/tank-top-alt1-480.avif"
+          file: "assets/img-optimized/tank-top-alt1-480.avif"
         },
         {
           width: 800,
-          file: "assets/img/tank-top-alt1-800.avif"
+          file: "assets/img-optimized/tank-top-alt1-800.avif"
         },
         {
           width: 1620,
-          file: "assets/img/tank-top-alt1.avif"
+          file: "assets/img-optimized/tank-top-alt1.avif"
         }
       ],
       webp: [
         {
           width: 480,
-          file: "assets/img/tank-top-alt1-480.webp"
+          file: "assets/img-optimized/tank-top-alt1-480.webp"
         },
         {
           width: 800,
-          file: "assets/img/tank-top-alt1-800.webp"
+          file: "assets/img-optimized/tank-top-alt1-800.webp"
         },
         {
           width: 1620,
-          file: "assets/img/tank-top-alt1.webp"
+          file: "assets/img-optimized/tank-top-alt1.webp"
         }
       ]
     }
@@ -1266,29 +1266,29 @@ window.YL_IMAGES = {
       avif: [
         {
           width: 480,
-          file: "assets/img/tank-top-alt2-480.avif"
+          file: "assets/img-optimized/tank-top-alt2-480.avif"
         },
         {
           width: 800,
-          file: "assets/img/tank-top-alt2-800.avif"
+          file: "assets/img-optimized/tank-top-alt2-800.avif"
         },
         {
           width: 1620,
-          file: "assets/img/tank-top-alt2.avif"
+          file: "assets/img-optimized/tank-top-alt2.avif"
         }
       ],
       webp: [
         {
           width: 480,
-          file: "assets/img/tank-top-alt2-480.webp"
+          file: "assets/img-optimized/tank-top-alt2-480.webp"
         },
         {
           width: 800,
-          file: "assets/img/tank-top-alt2-800.webp"
+          file: "assets/img-optimized/tank-top-alt2-800.webp"
         },
         {
           width: 1620,
-          file: "assets/img/tank-top-alt2.webp"
+          file: "assets/img-optimized/tank-top-alt2.webp"
         }
       ]
     }
@@ -1302,29 +1302,29 @@ window.YL_IMAGES = {
       avif: [
         {
           width: 480,
-          file: "assets/img/tank-top-alt3-480.avif"
+          file: "assets/img-optimized/tank-top-alt3-480.avif"
         },
         {
           width: 800,
-          file: "assets/img/tank-top-alt3-800.avif"
+          file: "assets/img-optimized/tank-top-alt3-800.avif"
         },
         {
           width: 903,
-          file: "assets/img/tank-top-alt3.avif"
+          file: "assets/img-optimized/tank-top-alt3.avif"
         }
       ],
       webp: [
         {
           width: 480,
-          file: "assets/img/tank-top-alt3-480.webp"
+          file: "assets/img-optimized/tank-top-alt3-480.webp"
         },
         {
           width: 800,
-          file: "assets/img/tank-top-alt3-800.webp"
+          file: "assets/img-optimized/tank-top-alt3-800.webp"
         },
         {
           width: 903,
-          file: "assets/img/tank-top-alt3.webp"
+          file: "assets/img-optimized/tank-top-alt3.webp"
         }
       ]
     }
@@ -1338,29 +1338,29 @@ window.YL_IMAGES = {
       avif: [
         {
           width: 480,
-          file: "assets/img/tank-top-480.avif"
+          file: "assets/img-optimized/tank-top-480.avif"
         },
         {
           width: 800,
-          file: "assets/img/tank-top-800.avif"
+          file: "assets/img-optimized/tank-top-800.avif"
         },
         {
           width: 1050,
-          file: "assets/img/tank-top.avif"
+          file: "assets/img-optimized/tank-top.avif"
         }
       ],
       webp: [
         {
           width: 480,
-          file: "assets/img/tank-top-480.webp"
+          file: "assets/img-optimized/tank-top-480.webp"
         },
         {
           width: 800,
-          file: "assets/img/tank-top-800.webp"
+          file: "assets/img-optimized/tank-top-800.webp"
         },
         {
           width: 1050,
-          file: "assets/img/tank-top.webp"
+          file: "assets/img-optimized/tank-top.webp"
         }
       ]
     }
@@ -1374,29 +1374,29 @@ window.YL_IMAGES = {
       avif: [
         {
           width: 480,
-          file: "assets/img/unisex-tshirt-alt1-480.avif"
+          file: "assets/img-optimized/unisex-tshirt-alt1-480.avif"
         },
         {
           width: 800,
-          file: "assets/img/unisex-tshirt-alt1-800.avif"
+          file: "assets/img-optimized/unisex-tshirt-alt1-800.avif"
         },
         {
           width: 903,
-          file: "assets/img/unisex-tshirt-alt1.avif"
+          file: "assets/img-optimized/unisex-tshirt-alt1.avif"
         }
       ],
       webp: [
         {
           width: 480,
-          file: "assets/img/unisex-tshirt-alt1-480.webp"
+          file: "assets/img-optimized/unisex-tshirt-alt1-480.webp"
         },
         {
           width: 800,
-          file: "assets/img/unisex-tshirt-alt1-800.webp"
+          file: "assets/img-optimized/unisex-tshirt-alt1-800.webp"
         },
         {
           width: 903,
-          file: "assets/img/unisex-tshirt-alt1.webp"
+          file: "assets/img-optimized/unisex-tshirt-alt1.webp"
         }
       ]
     }
@@ -1410,29 +1410,29 @@ window.YL_IMAGES = {
       avif: [
         {
           width: 480,
-          file: "assets/img/unisex-tshirt-alt2-480.avif"
+          file: "assets/img-optimized/unisex-tshirt-alt2-480.avif"
         },
         {
           width: 800,
-          file: "assets/img/unisex-tshirt-alt2-800.avif"
+          file: "assets/img-optimized/unisex-tshirt-alt2-800.avif"
         },
         {
           width: 1620,
-          file: "assets/img/unisex-tshirt-alt2.avif"
+          file: "assets/img-optimized/unisex-tshirt-alt2.avif"
         }
       ],
       webp: [
         {
           width: 480,
-          file: "assets/img/unisex-tshirt-alt2-480.webp"
+          file: "assets/img-optimized/unisex-tshirt-alt2-480.webp"
         },
         {
           width: 800,
-          file: "assets/img/unisex-tshirt-alt2-800.webp"
+          file: "assets/img-optimized/unisex-tshirt-alt2-800.webp"
         },
         {
           width: 1620,
-          file: "assets/img/unisex-tshirt-alt2.webp"
+          file: "assets/img-optimized/unisex-tshirt-alt2.webp"
         }
       ]
     }
@@ -1446,29 +1446,29 @@ window.YL_IMAGES = {
       avif: [
         {
           width: 480,
-          file: "assets/img/unisex-tshirt-alt3-480.avif"
+          file: "assets/img-optimized/unisex-tshirt-alt3-480.avif"
         },
         {
           width: 800,
-          file: "assets/img/unisex-tshirt-alt3-800.avif"
+          file: "assets/img-optimized/unisex-tshirt-alt3-800.avif"
         },
         {
           width: 900,
-          file: "assets/img/unisex-tshirt-alt3.avif"
+          file: "assets/img-optimized/unisex-tshirt-alt3.avif"
         }
       ],
       webp: [
         {
           width: 480,
-          file: "assets/img/unisex-tshirt-alt3-480.webp"
+          file: "assets/img-optimized/unisex-tshirt-alt3-480.webp"
         },
         {
           width: 800,
-          file: "assets/img/unisex-tshirt-alt3-800.webp"
+          file: "assets/img-optimized/unisex-tshirt-alt3-800.webp"
         },
         {
           width: 900,
-          file: "assets/img/unisex-tshirt-alt3.webp"
+          file: "assets/img-optimized/unisex-tshirt-alt3.webp"
         }
       ]
     }
@@ -1482,29 +1482,29 @@ window.YL_IMAGES = {
       avif: [
         {
           width: 480,
-          file: "assets/img/unisex-tshirt-480.avif"
+          file: "assets/img-optimized/unisex-tshirt-480.avif"
         },
         {
           width: 800,
-          file: "assets/img/unisex-tshirt-800.avif"
+          file: "assets/img-optimized/unisex-tshirt-800.avif"
         },
         {
           width: 1050,
-          file: "assets/img/unisex-tshirt.avif"
+          file: "assets/img-optimized/unisex-tshirt.avif"
         }
       ],
       webp: [
         {
           width: 480,
-          file: "assets/img/unisex-tshirt-480.webp"
+          file: "assets/img-optimized/unisex-tshirt-480.webp"
         },
         {
           width: 800,
-          file: "assets/img/unisex-tshirt-800.webp"
+          file: "assets/img-optimized/unisex-tshirt-800.webp"
         },
         {
           width: 1050,
-          file: "assets/img/unisex-tshirt.webp"
+          file: "assets/img-optimized/unisex-tshirt.webp"
         }
       ]
     }
@@ -1518,13 +1518,13 @@ window.YL_IMAGES = {
       avif: [
         {
           width: 180,
-          file: "assets/img/apple-touch-icon.avif"
+          file: "assets/img-optimized/apple-touch-icon.avif"
         }
       ],
       webp: [
         {
           width: 180,
-          file: "assets/img/apple-touch-icon.webp"
+          file: "assets/img-optimized/apple-touch-icon.webp"
         }
       ]
     }
@@ -1538,29 +1538,29 @@ window.YL_IMAGES = {
       avif: [
         {
           width: 480,
-          file: "assets/img/gift-card-480.avif"
+          file: "assets/img-optimized/gift-card-480.avif"
         },
         {
           width: 800,
-          file: "assets/img/gift-card-800.avif"
+          file: "assets/img-optimized/gift-card-800.avif"
         },
         {
           width: 1024,
-          file: "assets/img/gift-card.avif"
+          file: "assets/img-optimized/gift-card.avif"
         }
       ],
       webp: [
         {
           width: 480,
-          file: "assets/img/gift-card-480.webp"
+          file: "assets/img-optimized/gift-card-480.webp"
         },
         {
           width: 800,
-          file: "assets/img/gift-card-800.webp"
+          file: "assets/img-optimized/gift-card-800.webp"
         },
         {
           width: 1024,
-          file: "assets/img/gift-card.webp"
+          file: "assets/img-optimized/gift-card.webp"
         }
       ]
     }
@@ -1574,21 +1574,21 @@ window.YL_IMAGES = {
       avif: [
         {
           width: 480,
-          file: "assets/img/market-qr-code-480.avif"
+          file: "assets/img-optimized/market-qr-code-480.avif"
         },
         {
           width: 500,
-          file: "assets/img/market-qr-code.avif"
+          file: "assets/img-optimized/market-qr-code.avif"
         }
       ],
       webp: [
         {
           width: 480,
-          file: "assets/img/market-qr-code-480.webp"
+          file: "assets/img-optimized/market-qr-code-480.webp"
         },
         {
           width: 500,
-          file: "assets/img/market-qr-code.webp"
+          file: "assets/img-optimized/market-qr-code.webp"
         }
       ]
     }
@@ -1602,29 +1602,29 @@ window.YL_IMAGES = {
       avif: [
         {
           width: 480,
-          file: "assets/img/og-image-480.avif"
+          file: "assets/img-optimized/og-image-480.avif"
         },
         {
           width: 800,
-          file: "assets/img/og-image-800.avif"
+          file: "assets/img-optimized/og-image-800.avif"
         },
         {
           width: 1200,
-          file: "assets/img/og-image.avif"
+          file: "assets/img-optimized/og-image.avif"
         }
       ],
       webp: [
         {
           width: 480,
-          file: "assets/img/og-image-480.webp"
+          file: "assets/img-optimized/og-image-480.webp"
         },
         {
           width: 800,
-          file: "assets/img/og-image-800.webp"
+          file: "assets/img-optimized/og-image-800.webp"
         },
         {
           width: 1200,
-          file: "assets/img/og-image.webp"
+          file: "assets/img-optimized/og-image.webp"
         }
       ]
     }
@@ -1638,29 +1638,29 @@ window.YL_IMAGES = {
       avif: [
         {
           width: 480,
-          file: "assets/img/cream-deodorant-alt1-480.avif"
+          file: "assets/img-optimized/cream-deodorant-alt1-480.avif"
         },
         {
           width: 800,
-          file: "assets/img/cream-deodorant-alt1-800.avif"
+          file: "assets/img-optimized/cream-deodorant-alt1-800.avif"
         },
         {
           width: 1448,
-          file: "assets/img/cream-deodorant-alt1.avif"
+          file: "assets/img-optimized/cream-deodorant-alt1.avif"
         }
       ],
       webp: [
         {
           width: 480,
-          file: "assets/img/cream-deodorant-alt1-480.webp"
+          file: "assets/img-optimized/cream-deodorant-alt1-480.webp"
         },
         {
           width: 800,
-          file: "assets/img/cream-deodorant-alt1-800.webp"
+          file: "assets/img-optimized/cream-deodorant-alt1-800.webp"
         },
         {
           width: 1448,
-          file: "assets/img/cream-deodorant-alt1.webp"
+          file: "assets/img-optimized/cream-deodorant-alt1.webp"
         }
       ]
     }
@@ -1674,29 +1674,29 @@ window.YL_IMAGES = {
       avif: [
         {
           width: 480,
-          file: "assets/img/cream-deodorant-480.avif"
+          file: "assets/img-optimized/cream-deodorant-480.avif"
         },
         {
           width: 800,
-          file: "assets/img/cream-deodorant-800.avif"
+          file: "assets/img-optimized/cream-deodorant-800.avif"
         },
         {
           width: 1448,
-          file: "assets/img/cream-deodorant.avif"
+          file: "assets/img-optimized/cream-deodorant.avif"
         }
       ],
       webp: [
         {
           width: 480,
-          file: "assets/img/cream-deodorant-480.webp"
+          file: "assets/img-optimized/cream-deodorant-480.webp"
         },
         {
           width: 800,
-          file: "assets/img/cream-deodorant-800.webp"
+          file: "assets/img-optimized/cream-deodorant-800.webp"
         },
         {
           width: 1448,
-          file: "assets/img/cream-deodorant.webp"
+          file: "assets/img-optimized/cream-deodorant.webp"
         }
       ]
     }
@@ -1710,37 +1710,37 @@ window.YL_IMAGES = {
       avif: [
         {
           width: 48,
-          file: "assets/img/logo-48.avif"
+          file: "assets/img-optimized/logo-48.avif"
         },
         {
           width: 96,
-          file: "assets/img/logo-96.avif"
+          file: "assets/img-optimized/logo-96.avif"
         },
         {
           width: 144,
-          file: "assets/img/logo-144.avif"
+          file: "assets/img-optimized/logo-144.avif"
         },
         {
           width: 192,
-          file: "assets/img/logo-192.avif"
+          file: "assets/img-optimized/logo-192.avif"
         }
       ],
       webp: [
         {
           width: 48,
-          file: "assets/img/logo-48.webp"
+          file: "assets/img-optimized/logo-48.webp"
         },
         {
           width: 96,
-          file: "assets/img/logo-96.webp"
+          file: "assets/img-optimized/logo-96.webp"
         },
         {
           width: 144,
-          file: "assets/img/logo-144.webp"
+          file: "assets/img-optimized/logo-144.webp"
         },
         {
           width: 192,
-          file: "assets/img/logo-192.webp"
+          file: "assets/img-optimized/logo-192.webp"
         }
       ]
     }
@@ -1754,29 +1754,29 @@ window.YL_IMAGES = {
       avif: [
         {
           width: 480,
-          file: "assets/img/placeholder-coming-soon-1200-480.avif"
+          file: "assets/img-optimized/placeholder-coming-soon-1200-480.avif"
         },
         {
           width: 800,
-          file: "assets/img/placeholder-coming-soon-1200-800.avif"
+          file: "assets/img-optimized/placeholder-coming-soon-1200-800.avif"
         },
         {
           width: 1200,
-          file: "assets/img/placeholder-coming-soon-1200.avif"
+          file: "assets/img-optimized/placeholder-coming-soon-1200.avif"
         }
       ],
       webp: [
         {
           width: 480,
-          file: "assets/img/placeholder-coming-soon-1200-480.webp"
+          file: "assets/img-optimized/placeholder-coming-soon-1200-480.webp"
         },
         {
           width: 800,
-          file: "assets/img/placeholder-coming-soon-1200-800.webp"
+          file: "assets/img-optimized/placeholder-coming-soon-1200-800.webp"
         },
         {
           width: 1200,
-          file: "assets/img/placeholder-coming-soon-1200.webp"
+          file: "assets/img-optimized/placeholder-coming-soon-1200.webp"
         }
       ]
     }
@@ -1790,29 +1790,29 @@ window.YL_IMAGES = {
       avif: [
         {
           width: 480,
-          file: "assets/img/placeholder-coming-soon-og-480.avif"
+          file: "assets/img-optimized/placeholder-coming-soon-og-480.avif"
         },
         {
           width: 800,
-          file: "assets/img/placeholder-coming-soon-og-800.avif"
+          file: "assets/img-optimized/placeholder-coming-soon-og-800.avif"
         },
         {
           width: 1200,
-          file: "assets/img/placeholder-coming-soon-og.avif"
+          file: "assets/img-optimized/placeholder-coming-soon-og.avif"
         }
       ],
       webp: [
         {
           width: 480,
-          file: "assets/img/placeholder-coming-soon-og-480.webp"
+          file: "assets/img-optimized/placeholder-coming-soon-og-480.webp"
         },
         {
           width: 800,
-          file: "assets/img/placeholder-coming-soon-og-800.webp"
+          file: "assets/img-optimized/placeholder-coming-soon-og-800.webp"
         },
         {
           width: 1200,
-          file: "assets/img/placeholder-coming-soon-og.webp"
+          file: "assets/img-optimized/placeholder-coming-soon-og.webp"
         }
       ]
     }
@@ -1826,29 +1826,29 @@ window.YL_IMAGES = {
       avif: [
         {
           width: 480,
-          file: "assets/img/hero-apothecary-480.avif"
+          file: "assets/img-optimized/hero-apothecary-480.avif"
         },
         {
           width: 800,
-          file: "assets/img/hero-apothecary-800.avif"
+          file: "assets/img-optimized/hero-apothecary-800.avif"
         },
         {
           width: 1200,
-          file: "assets/img/hero-apothecary.avif"
+          file: "assets/img-optimized/hero-apothecary.avif"
         }
       ],
       webp: [
         {
           width: 480,
-          file: "assets/img/hero-apothecary-480.webp"
+          file: "assets/img-optimized/hero-apothecary-480.webp"
         },
         {
           width: 800,
-          file: "assets/img/hero-apothecary-800.webp"
+          file: "assets/img-optimized/hero-apothecary-800.webp"
         },
         {
           width: 1200,
-          file: "assets/img/hero-apothecary.webp"
+          file: "assets/img-optimized/hero-apothecary.webp"
         }
       ]
     }
@@ -1862,21 +1862,21 @@ window.YL_IMAGES = {
       avif: [
         {
           width: 480,
-          file: "assets/img/hot-unbothered-spell-bottle-480.avif"
+          file: "assets/img-optimized/hot-unbothered-spell-bottle-480.avif"
         },
         {
           width: 600,
-          file: "assets/img/hot-unbothered-spell-bottle.avif"
+          file: "assets/img-optimized/hot-unbothered-spell-bottle.avif"
         }
       ],
       webp: [
         {
           width: 480,
-          file: "assets/img/hot-unbothered-spell-bottle-480.webp"
+          file: "assets/img-optimized/hot-unbothered-spell-bottle-480.webp"
         },
         {
           width: 600,
-          file: "assets/img/hot-unbothered-spell-bottle.webp"
+          file: "assets/img-optimized/hot-unbothered-spell-bottle.webp"
         }
       ]
     }
@@ -1890,21 +1890,21 @@ window.YL_IMAGES = {
       avif: [
         {
           width: 480,
-          file: "assets/img/not-today-satan-spell-bottle-480.avif"
+          file: "assets/img-optimized/not-today-satan-spell-bottle-480.avif"
         },
         {
           width: 600,
-          file: "assets/img/not-today-satan-spell-bottle.avif"
+          file: "assets/img-optimized/not-today-satan-spell-bottle.avif"
         }
       ],
       webp: [
         {
           width: 480,
-          file: "assets/img/not-today-satan-spell-bottle-480.webp"
+          file: "assets/img-optimized/not-today-satan-spell-bottle-480.webp"
         },
         {
           width: 600,
-          file: "assets/img/not-today-satan-spell-bottle.webp"
+          file: "assets/img-optimized/not-today-satan-spell-bottle.webp"
         }
       ]
     }

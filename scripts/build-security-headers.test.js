@@ -234,6 +234,21 @@ outputs.forEach((o) => {
   );
 });
 
+const committedHeaders = fs.readFileSync(path.join(ROOT, "_headers"), "utf8");
+const committedToml = fs.readFileSync(path.join(ROOT, "netlify.toml"), "utf8");
+assert(
+  /\/assets\/img-optimized\/\*\s*\n\s*Cache-Control:\s*public, max-age=31536000, immutable/.test(
+    committedHeaders
+  ),
+  "_headers serves /assets/img-optimized/* with immutable Cache-Control"
+);
+assert(
+  /for = "\/assets\/img-optimized\/\*"\s*\n\s*\[headers\.values\]\s*\n\s*Cache-Control = "public, max-age=31536000, immutable"/.test(
+    committedToml
+  ),
+  "netlify.toml serves /assets/img-optimized/* with immutable Cache-Control"
+);
+
 if (failed > 0) {
   console.error(`\n${failed} test(s) failed.`);
   process.exit(1);

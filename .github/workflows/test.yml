@@ -112,6 +112,7 @@ jobs:
               - 'assets/css/**'
               - 'assets/data/**'
               - 'assets/img/**'
+              - 'assets/img-optimized/**'
               - 'assets/fonts/**'
               - 'workers/**'
               - 'scripts/**'
