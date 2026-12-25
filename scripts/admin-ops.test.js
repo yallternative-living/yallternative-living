@@ -256,27 +256,19 @@ const siteFields = (siteField && siteField.fields) || [];
 const stripeKeyField = siteFields.find((f) => f && f.name === "stripePublishableKey");
 assert(
   Boolean(stripeKeyField) &&
-    stripeKeyField.widget === "string" &&
+    stripeKeyField.widget === "hidden" &&
     stripeKeyField.required === false &&
-    stripeKeyField.default === "" &&
-    typeof stripeKeyField.label === "string" &&
-    stripeKeyField.label.includes("Stripe publishable key") &&
-    typeof stripeKeyField.hint === "string" &&
-    stripeKeyField.hint.includes("pk_live_"),
-  "admin/config.yml defines site.stripePublishableKey string widget with default and hint"
+    stripeKeyField.default === "",
+  "admin/config.yml hides site.stripePublishableKey so Sveltia preserves saved values without exposing secret-key risk"
 );
 
 const turnstileField = siteFields.find((f) => f && f.name === "turnstileSiteKey");
 assert(
   Boolean(turnstileField) &&
-    turnstileField.widget === "string" &&
+    turnstileField.widget === "hidden" &&
     turnstileField.required === false &&
-    turnstileField.default === "" &&
-    typeof turnstileField.label === "string" &&
-    turnstileField.label.includes("Turnstile") &&
-    typeof turnstileField.hint === "string" &&
-    turnstileField.hint.length > 10,
-  "admin/config.yml defines site.turnstileSiteKey string widget with default and hint"
+    turnstileField.default === "",
+  "admin/config.yml hides site.turnstileSiteKey so Sveltia preserves saved values without exposing developer keys"
 );
 
 const automationsField = siteFields.find((f) => f && f.name === "automations");

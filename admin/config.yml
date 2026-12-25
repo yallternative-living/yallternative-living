@@ -690,11 +690,10 @@ collections:
           not retype. When a sale at the register can't be matched, you
           get an email saying which item.
         field: { name: sku, label: "Square SKU", widget: string }
-      - name: mpn
-        label: "Catalog / MPN code (optional)"
-        widget: string
-        required: false
-        hint: "Optional code for Google Shopping. Leave blank to use the product ID automatically."
+      # Optional Google Shopping MPN code; left declared as hidden so Sveltia
+      # preserves any existing value instead of dropping it on save. Defaults
+      # to the product ID at build time when blank.
+      - { name: mpn, widget: hidden, required: false }
       - name: etsyUrl
         label: "Etsy listing link"
         widget: string
@@ -1044,7 +1043,9 @@ singletons:
               name: id,
               label: "Deal ID",
               widget: string,
-              hint: "A short lowercase code with dashes, e.g. salves-2oz. Don't change it once the deal is live."
+              required: false,
+              readonly: true,
+              hint: "Leave blank on a new deal and it's made from the name. Never change it once the deal is live."
             }
 
       - name: sales
@@ -1173,12 +1174,13 @@ singletons:
               widget: string,
               hint: "The question shoppers tap to expand on the FAQ page."
             }
-          - {
-              name: answer,
-              label: Answer,
-              widget: text,
-              hint: "Plain-English answer shown when the question is expanded."
-            }
+          - name: answer
+            label: Answer
+            widget: markdown
+            modes: [rich_text]
+            buttons: [link]
+            editor_components: []
+            hint: "Plain-English answer shown when the question is expanded. Highlight words and click the link button in the toolbar to link to another page (e.g. events.html or orders.html)."
 
       - name: concerns
         label: "Vibe filters"
@@ -1244,8 +1246,15 @@ singletons:
         collapsed: true
         minimize_collapsed: true
         summary: "{{fields.id}}"
-        hint: "List of product IDs in the order they appear on the site. Products not listed appear alphabetically after."
-        field: { name: id, label: "Product ID", widget: string }
+        hint: "Pick products in the order they appear on the site. Drag to reorder. Products not listed appear alphabetically after."
+        field:
+          name: id
+          label: Product
+          widget: relation
+          collection: products
+          value_field: id
+          display_fields: ["name"]
+          search_fields: ["name"]
 
   - name: events
     label: "Markets & Pop-Ups"
@@ -2371,22 +2380,13 @@ singletons:
                 type: url
 
           # --- Checkout & spam protection (optional) --------------------
-          - {
-              name: stripePublishableKey,
-              label: "On-site Embedded Checkout key (Stripe publishable key, optional)",
-              widget: string,
-              required: false,
-              default: "",
-              hint: "Leave blank to use Stripe's hosted checkout page. Paste your pk_live_... publishable key from Stripe to keep checkout right inside the storefront."
-            }
-          - {
-              name: turnstileSiteKey,
-              label: "Invisible spam protection key (Cloudflare Turnstile site key, optional)",
-              widget: string,
-              required: false,
-              default: "",
-              hint: "Optional invisible bot check on contact, review, and restock-alert forms. Leave blank to skip Turnstile verification."
-            }
+          # Hidden on purpose (matching the integration IDs below): these are
+          # developer-managed keys that must never be accidentally replaced with
+          # a Stripe secret key (sk_live_/sk_test_) in the public repo. Enforced
+          # by SITE_ID_RULES in scripts/build-site-data.js. Left declared so the
+          # CMS preserves saved values instead of dropping them.
+          - { name: stripePublishableKey, widget: hidden, required: false, default: "" }
+          - { name: turnstileSiteKey, widget: hidden, required: false, default: "" }
 
           # --- Connection codes (paste once, rarely touched) ------------
           # Hidden on purpose: these are pasted once from another dashboard and
@@ -2938,7 +2938,7 @@ singletons:
             collapsed: true
             minimize_collapsed: true
             summary: "{{fields.key}}: {{fields.terms}}"
-            hint: "When a customer types any word in a group, the search also looks for the group's key word — e.g. key 'bath_tea', words 'tub tea, bath sachet'. Use underscores for two-word keys (dry_skin, bug_spray). These only translate what a customer typed and never appear on a product, so symptom words are fine here; wound, infection, cure and treat are still rejected when the site publishes."
+            hint: "When a customer types any word in a group, the search also looks for the group's key word — e.g. key 'bath tea', words 'tub tea, bath sachet'. Type normal words with spaces (like 'dry skin' or 'bug spray'). These only translate what a customer typed and never appear on a product, so symptom words are fine here; wound, infection, cure and treat are still rejected when the site publishes."
             fields:
               - { name: key, label: "Key word the search should look for", widget: string }
               - { name: terms, label: "Words customers type", widget: list }
@@ -3127,9 +3127,12 @@ singletons:
                   value_type: int,
                   hint: "How strongly this answer counts towards its recommendations, e.g. 5. The three answers a customer picks are added up for each product and the highest total wins. To make an answer always decide the result (a gift, a bath), give it more than the biggest weights of the other two questions added together."
                 }
-              - { name: value, label: "Answer key", widget: string, hint: "Used behind the scenes to tell answers apart — leave it as is." }
-          - { name: id, label: "Question ID", widget: string, hint: "Used behind the scenes — leave it as is." }
-          - { name: name, label: "Question key", widget: string, hint: "Used behind the scenes — leave it as is." }
+              # Internal quiz keys: hidden so editors cannot accidentally break
+              # quiz links or scoring; left declared so Sveltia preserves saved
+              # values, and blank entries are auto-slugged on save and at build.
+              - { name: value, widget: hidden, required: false }
+          - { name: id, widget: hidden, required: false }
+          - { name: name, widget: hidden, required: false }
 
   # ==================================================================
   # 8. SOCIAL FEED BACKUP (shown if Behold feed is blank or unreachable)
@@ -3153,7 +3156,14 @@ singletons:
         summary: "{{fields.productName}} — {{fields.caption}}"
         hint: "Keep 3–6 recent posts with square photos. Drag to reorder."
         fields:
-          - { name: id, label: "Post ID", widget: string, hint: "Short unique slug, e.g. ugc-4." }
+          - {
+              name: id,
+              label: "Post ID",
+              widget: string,
+              required: false,
+              readonly: true,
+              hint: "Leave blank on a new post and it's made automatically when you save."
+            }
           - name: image
             label: "Photo"
             widget: image
