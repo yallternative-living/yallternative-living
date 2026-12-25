@@ -7821,7 +7821,7 @@ function renderStickyBarHtml(product, categoryLabel, imageManifest) {
   let buttonHtml = "";
   if (p.id === "yallternative-gift-card") {
     buttonHtml =
-      '        <a href="../shop.html#gift-cards" class="btn btn-outline btn-sm pdp-sticky-add-btn">Configure Card</a>\n';
+      '        <a href="#giftCardConfigurator" class="btn btn-primary btn-sm pdp-sticky-add-btn">Configure Card</a>\n';
   } else if (p.comingSoon) {
     buttonHtml =
       '        <button type="button" class="btn btn-outline btn-sm pdp-sticky-add-btn yl-notify-toggle" data-notify-for="' +
@@ -8317,11 +8317,85 @@ function pdpFitGuideTarget(p) {
   return "";
 }
 
+function renderPdpGiftCardBalanceHtml() {
+  return (
+    '      <section class="pdp-gc-bal gift-card-controls" id="giftCardBalancePanel" aria-labelledby="pdpBalanceHeading">\n' +
+    '        <h2 id="pdpBalanceHeading">Check Gift Card Balance</h2>\n' +
+    '        <p class="muted">Enter your code to view remaining balance.</p>\n' +
+    '        <form class="field" id="giftCardBalanceForm">\n' +
+    '          <label for="giftCardBalanceInput" class="sr-only">Gift card code</label>\n' +
+    '          <input type="text" id="giftCardBalanceInput" name="gift_card_code" placeholder="YALL-XXXX-XXXX-XXXX" required autocomplete="off">\n' +
+    '          <button type="submit" id="checkBalanceSubmitBtn" class="btn btn-outline">Check Balance</button>\n' +
+    "        </form>\n" +
+    '        <div id="giftCardBalanceResult" aria-live="polite" hidden></div>\n' +
+    "      </section>\n"
+  );
+}
+
 function renderPdpPurchaseHtml(p, categoryLabel) {
   if (p.id === "yallternative-gift-card") {
     return (
-      '        <div class="pdp-actions">\n' +
-      '          <a href="../shop.html#gift-cards" class="btn btn-primary btn-lg pdp-cta-btn">Choose an amount &amp; add to cart</a>\n' +
+      '        <div class="gift-card-controls pdp-gc" id="giftCardConfigurator">\n' +
+      '          <div class="gift-amount-section">\n' +
+      '            <span class="gift-section-label" id="giftAmountLabel">Select Card Amount</span>\n' +
+      '            <div class="preset-grid" role="group" aria-labelledby="giftAmountLabel">\n' +
+      '              <button type="button" class="preset-btn active" aria-pressed="true" aria-label="Select $25 gift card amount" data-amount="25">$25</button>\n' +
+      '              <button type="button" class="preset-btn" aria-pressed="false" aria-label="Select $50 gift card amount" data-amount="50">$50</button>\n' +
+      '              <button type="button" class="preset-btn" aria-pressed="false" aria-label="Select $100 gift card amount" data-amount="100">$100</button>\n' +
+      '              <button type="button" class="preset-btn" aria-pressed="false" aria-label="Select $200 gift card amount" data-amount="200">$200</button>\n' +
+      '              <button type="button" class="preset-btn" aria-pressed="false" aria-label="Enter custom gift card amount" id="customPresetBtn">Custom</button>\n' +
+      "            </div>\n" +
+      '            <div class="custom-input-wrap" id="customAmountGroup" style="display: none;">\n' +
+      '              <label for="customGiftAmount">Custom Amount ($10 - $500)</label>\n' +
+      '              <div class="custom-amount-row">\n' +
+      '                <div class="custom-amount-input-wrap">\n' +
+      '                  <span class="currency-prefix">$</span>\n' +
+      '                  <input type="number" id="customGiftAmount" name="customGiftAmount" aria-label="Custom Gift Card Amount" min="10" max="500" value="25" step="1" aria-describedby="customGiftAmountNote">\n' +
+      "                </div>\n" +
+      '                <p class="muted" id="customGiftAmountNote">Any whole-dollar amount from $10 to $500.</p>\n' +
+      "              </div>\n" +
+      "            </div>\n" +
+      "          </div>\n" +
+      '          <div class="gift-fields-grid">\n' +
+      '            <div class="field">\n' +
+      '              <label for="giftRecipientEmail">Recipient Email <span class="required-star" aria-hidden="true">*</span></label>\n' +
+      '              <input type="email" id="giftRecipientEmail" name="recipient_email" aria-label="Recipient Email" placeholder="friend@example.com" required autocomplete="off" aria-describedby="giftRecipientEmailError">\n' +
+      '              <p class="field-error pdp-gift-field-error" id="giftRecipientEmailError" role="alert" hidden></p>\n' +
+      "            </div>\n" +
+      '            <div class="field">\n' +
+      '              <label for="giftSenderName">Your Name <span class="required-star" aria-hidden="true">*</span></label>\n' +
+      '              <input type="text" id="giftSenderName" name="sender_name" aria-label="Your Name" placeholder="Your Name" required autocomplete="name">\n' +
+      "            </div>\n" +
+      "          </div>\n" +
+      '          <div class="field">\n' +
+      '            <label for="giftMessage">Personal Message <span class="optional-tag">(Optional)</span></label>\n' +
+      '            <textarea id="giftMessage" name="gift_message" rows="2" placeholder="Write a warm note for the recipient..."></textarea>\n' +
+      "          </div>\n" +
+      "        </div>\n" +
+      '        <div class="pdp-actions gift-card-actions">\n' +
+      '          <button type="button" class="btn btn-primary btn-lg pdp-cta-btn yl-add-item"\n' +
+      '            id="addGiftCardBtn"\n' +
+      '            data-item-id="yallternative-gift-card"\n' +
+      '            data-item-name="Digital Gift Card"\n' +
+      '            data-item-price="10.00"\n' +
+      '            data-item-image="/assets/img/gift-card.png"\n' +
+      '            data-item-description="Digital Gift Card"\n' +
+      '            data-item-max-quantity="1"\n' +
+      '            data-item-custom1-name="Amount"\n' +
+      '            data-item-custom1-options="Preset $10[+0.00]|Preset $25[+15.00]|Preset $50[+40.00]|Preset $100[+90.00]|Preset $200[+190.00]|Preset $500[+490.00]"\n' +
+      '            data-item-custom1-value="Preset $25"\n' +
+      '            data-item-custom2-name="Recipient Email"\n' +
+      '            data-item-custom2-required="true"\n' +
+      '            data-item-custom2-value=""\n' +
+      '            data-item-custom3-name="Sender Name"\n' +
+      '            data-item-custom3-required="true"\n' +
+      '            data-item-custom3-value=""\n' +
+      '            data-item-custom4-name="Message"\n' +
+      '            data-item-custom4-required="false"\n' +
+      '            data-item-custom4-value="">\n' +
+      '            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" class="pdp-gift-btn-icon"><rect x="3" y="8" width="18" height="13" rx="2"/><path d="M12 8v13"/><path d="M19 12v7a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2v-7"/><path d="M7.5 8a2.5 2.5 0 0 1 0-5A4.8 8 0 0 1 12 8a4.8 8 0 0 1 4.5-5 2.5 2.5 0 0 1 0 5"/></svg>\n' +
+      '            <span id="addGiftCardBtnText">Add $25 Gift Card to Cart</span>\n' +
+      "          </button>\n" +
       "        </div>\n" +
       '        <p class="pdp-express muted">Delivered by email within minutes of checkout. Never expires.</p>\n'
     );
@@ -9233,7 +9307,7 @@ function renderProductPdpHtml(
      hook, but it must not be a second schema.org entity (finding L5). */
   const priceDisplayHtml =
     product.id === "yallternative-gift-card"
-      ? '$<span class="pdp-price-value">10 &ndash; $500</span>'
+      ? '<span class="pdp-price-value" id="giftCardAmountDisplay" aria-live="polite">$25</span>'
       : '$<span class="pdp-price-value">' + formatMoney(selectedPrice).slice(1) + "</span>";
   const volumeDealHtml = renderPdpVolumeDealHtml(product, c.volumePricing);
 
@@ -9456,7 +9530,9 @@ function renderProductPdpHtml(
        single price while the JSON-LD (correctly) declared an AggregateOffer
        of $13.99-$19.99 (audit C, finding L5). One vocabulary, and JSON-LD is
        the better one. */
-    '    <article class="pdp-layout">\n' +
+    '    <article class="pdp-layout' +
+    (product.id === "yallternative-gift-card" ? " pdp-layout-gc" : "") +
+    '">\n' +
     renderPdpGalleryHtml(product, manifest) +
     '      <div class="pdp-details">\n' +
     '        <p class="pdp-eyebrow"><span class="eyebrow">' +
@@ -9499,6 +9575,7 @@ function renderProductPdpHtml(
     renderPdpTrustHtml(product, shop) +
     renderEtsyProofHtml(shop) +
     "      </div>\n" +
+    (product.id === "yallternative-gift-card" ? renderPdpGiftCardBalanceHtml() : "") +
     "    </article>\n" +
     '    <section class="pdp-info" aria-label="Product details">\n' +
     '      <div class="pdp-info-main">\n' +
@@ -9539,6 +9616,9 @@ function renderProductPdpHtml(
     '  <script src="/assets/js/dispatch.js?v=2.0" defer></script>\n' +
     '  <script src="/assets/js/main.js?v=2.0" defer></script>\n' +
     '  <script src="/assets/js/cart.js" defer></script>\n' +
+    (product.id === "yallternative-gift-card"
+      ? '  <script src="/assets/js/gift-card.js" defer></script>\n'
+      : "") +
     '  <script src="/assets/js/telemetry.js?v=2.0" defer></script>\n' +
     '  <script src="/assets/js/webmcp-tools.js?v=2.0" defer></script>\n' +
     /* Live chat, same deferred loader the hand-written pages carry. It was

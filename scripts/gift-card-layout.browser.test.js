@@ -277,6 +277,299 @@ async function run() {
         );
       });
     }
+
+    // ---- PDP inline gift card configurator & balance checker ----
+    {
+      const page = await browser.newPage();
+      await page.evaluateOnNewDocument(() => {
+        try {
+          localStorage.removeItem("yl-lang");
+          localStorage.removeItem("yl-cart-v1");
+          localStorage.removeItem("yl_applied_gift_card");
+        } catch {
+          /* ignore */
+        }
+      });
+      await page.setViewport({ width: 1280, height: 900, deviceScaleFactor: 1 });
+      await page.setRequestInterception(true);
+      page.on("request", (req) => {
+        if (req.url().endsWith("/api/gift-card-balance")) {
+          return void req
+            .respond({
+              status: 200,
+              contentType: "application/json",
+              body: JSON.stringify({
+                valid: true,
+                code: "YALL-ABCD-2345-EFGH",
+                balance: 42.5,
+                formattedBalance: "$42.50",
+                initialAmount: 50
+              })
+            })
+            .catch(() => {});
+        }
+        req.continue().catch(() => {});
+      });
+
+      const pageErrors = [];
+      page.on("pageerror", (err) => pageErrors.push(err.message));
+
+      await page.goto(base + "/products/yallternative-gift-card.html", {
+        waitUntil: "networkidle2",
+        timeout: 45000
+      });
+
+      const initial = await page.evaluate(() => {
+        const panel = document.getElementById("giftCardBalancePanel");
+        const form = document.getElementById("giftCardBalanceForm");
+        const addBtn = document.getElementById("addGiftCardBtn");
+        const stickyLink = document.querySelector("#pdpStickyBar .pdp-sticky-add-btn");
+        const panelStyle = panel ? getComputedStyle(panel) : null;
+        return {
+          hasModal: !!document.getElementById("giftCardModal"),
+          priceText: (document.getElementById("giftCardAmountDisplay") || {}).textContent,
+          btnText: (document.getElementById("addGiftCardBtnText") || {}).textContent,
+          itemImage: addBtn ? addBtn.getAttribute("data-item-image") : null,
+          stickyHref: stickyLink ? stickyLink.getAttribute("href") : null,
+          balanceVisible:
+            !!panel && !!form && panelStyle.display !== "none" && panelStyle.visibility !== "hidden"
+        };
+      });
+
+      check("PDP: no #giftCardModal on product page", !initial.hasModal);
+      check(
+        `PDP: initial visible price is $25 (got "${initial.priceText}")`,
+        initial.priceText === "$25"
+      );
+      check(
+        `PDP: initial CTA text is "Add $25 Gift Card to Cart" (got "${initial.btnText}")`,
+        initial.btnText === "Add $25 Gift Card to Cart"
+      );
+      check(
+        `PDP: add-to-cart uses root-relative image path (got "${initial.itemImage}")`,
+        initial.itemImage === "/assets/img/gift-card.png"
+      );
+      check(
+        `PDP: sticky bar targets inline configurator (got "${initial.stickyHref}")`,
+        initial.stickyHref === "#giftCardConfigurator"
+      );
+      check("PDP: balance checker panel & form are immediately visible", initial.balanceVisible);
+
+      // Preset selection ($100)
+      await page.click('.preset-btn[data-amount="100"]');
+      const afterPreset = await page.evaluate(() => ({
+        price: (document.getElementById("giftCardAmountDisplay") || {}).textContent,
+        btnText: (document.getElementById("addGiftCardBtnText") || {}).textContent,
+        custom1: (document.getElementById("addGiftCardBtn") || {}).getAttribute(
+          "data-item-custom1-value"
+        )
+      }));
+      check(
+        "PDP: clicking $100 preset updates price, button label, and cart attribute",
+        afterPreset.price === "$100" &&
+          afterPreset.btnText === "Add $100 Gift Card to Cart" &&
+          afterPreset.custom1 === "Preset $100",
+        JSON.stringify(afterPreset)
+      );
+
+      // Custom amount clamping ($10 floor and $500 ceiling)
+      await page.click("#customPresetBtn");
+      const clampLow = await page.evaluate(() => {
+        const group = document.getElementById("customAmountGroup");
+        const input = document.getElementById("customGiftAmount");
+        input.value = "5";
+        input.dispatchEvent(new Event("input", { bubbles: true }));
+        input.dispatchEvent(new Event("change", { bubbles: true }));
+        return {
+          groupVisible: getComputedStyle(group).display !== "none",
+          inputVal: input.value,
+          price: (document.getElementById("giftCardAmountDisplay") || {}).textContent,
+          btnText: (document.getElementById("addGiftCardBtnText") || {}).textContent
+        };
+      });
+      check(
+        "PDP: custom amount clamps below $10 up to $10",
+        clampLow.groupVisible &&
+          clampLow.inputVal === "10" &&
+          clampLow.price === "$10" &&
+          clampLow.btnText === "Add $10 Gift Card to Cart",
+        JSON.stringify(clampLow)
+      );
+
+      const clampHigh = await page.evaluate(() => {
+        const input = document.getElementById("customGiftAmount");
+        input.value = "999";
+        input.dispatchEvent(new Event("input", { bubbles: true }));
+        input.dispatchEvent(new Event("change", { bubbles: true }));
+        return {
+          inputVal: input.value,
+          price: (document.getElementById("giftCardAmountDisplay") || {}).textContent,
+          btnText: (document.getElementById("addGiftCardBtnText") || {}).textContent
+        };
+      });
+      check(
+        "PDP: custom amount clamps above $500 down to $500",
+        clampHigh.inputVal === "500" &&
+          clampHigh.price === "$500" &&
+          clampHigh.btnText === "Add $500 Gift Card to Cart",
+        JSON.stringify(clampHigh)
+      );
+
+      // Email validation rejects invalid email
+      await page.type("#giftRecipientEmail", "bad@email");
+      await page.type("#giftSenderName", "Savanna");
+      await page.click("#addGiftCardBtn");
+      const invalidEmailState = await page.evaluate(() => {
+        const err = document.getElementById("giftRecipientEmailError");
+        const input = document.getElementById("giftRecipientEmail");
+        let cartItems = [];
+        try {
+          const parsed = JSON.parse(localStorage.getItem("yl-cart-v1") || "[]");
+          cartItems = Array.isArray(parsed) ? parsed : (parsed && parsed.items) || [];
+        } catch {
+          cartItems = [];
+        }
+        return {
+          ariaInvalid: input.getAttribute("aria-invalid"),
+          errorVisible: !!err && !err.hidden && err.textContent.trim().length > 0,
+          cartCount: cartItems.length
+        };
+      });
+      check(
+        "PDP: invalid recipient email blocks add-to-cart and shows error",
+        invalidEmailState.ariaInvalid === "true" &&
+          invalidEmailState.errorVisible &&
+          invalidEmailState.cartCount === 0,
+        JSON.stringify(invalidEmailState)
+      );
+
+      // Valid email + add to cart
+      await page.evaluate(() => {
+        const input = document.getElementById("giftRecipientEmail");
+        input.value = "";
+        input.dispatchEvent(new Event("input", { bubbles: true }));
+      });
+      await page.type("#giftRecipientEmail", "friend@example.com");
+      await page.type("#giftMessage", "Happy birthday!");
+      await page.click('.preset-btn[data-amount="50"]');
+      await page.click("#addGiftCardBtn");
+      await new Promise((r) => setTimeout(r, 200));
+
+      const afterAdd = await page.evaluate(() => {
+        let items = [];
+        try {
+          const parsed = JSON.parse(localStorage.getItem("yl-cart-v1") || "[]");
+          items = Array.isArray(parsed) ? parsed : (parsed && parsed.items) || [];
+        } catch {
+          items = [];
+        }
+        const drawer = document.getElementById("yl-cart-drawer");
+        const drawerOpen =
+          !!drawer && (drawer.matches(":popover-open") || drawer.classList.contains("open"));
+        return {
+          count: items.length,
+          first: items[0] || null,
+          drawerOpen
+        };
+      });
+      check(
+        "PDP: valid submission adds $50 gift card with root-relative image to cart",
+        afterAdd.count === 1 &&
+          afterAdd.first &&
+          afterAdd.first.id === "yallternative-gift-card" &&
+          afterAdd.first.image === "/assets/img/gift-card.png" &&
+          afterAdd.drawerOpen,
+        JSON.stringify(afterAdd)
+      );
+
+      // Close cart drawer before testing balance lookup + apply
+      await page.evaluate(() => {
+        const closeBtn = document.querySelector(".yl-cart-close");
+        if (closeBtn) closeBtn.click();
+      });
+      await new Promise((r) => setTimeout(r, 150));
+
+      // Balance lookup & apply to cart
+      await page.type("#giftCardBalanceInput", "yallabcd2345efgh");
+      await page.click("#checkBalanceSubmitBtn");
+      await page.waitForSelector("#applyCheckedGiftCardBtn", { timeout: 5000 });
+      await page.click("#applyCheckedGiftCardBtn");
+      await new Promise((r) => setTimeout(r, 200));
+
+      const afterApply = await page.evaluate(() => {
+        let applied = null;
+        try {
+          applied = JSON.parse(localStorage.getItem("yl_applied_gift_card") || "null");
+        } catch {
+          applied = null;
+        }
+        const drawer = document.getElementById("yl-cart-drawer");
+        const drawerOpen =
+          !!drawer && (drawer.matches(":popover-open") || drawer.classList.contains("open"));
+        return {
+          code: applied && applied.code,
+          balance: applied && applied.balance,
+          drawerOpen
+        };
+      });
+      check(
+        "PDP: balance checker applies valid code to YLCart and opens cart drawer",
+        afterApply.code === "YALL-ABCD-2345-EFGH" &&
+          afterApply.balance === 42.5 &&
+          afterApply.drawerOpen,
+        JSON.stringify(afterApply)
+      );
+
+      // Mobile sticky bar scrolls to inline configurator without leaving page
+      await page.setViewport({ width: 375, height: 667, deviceScaleFactor: 1 });
+      await page.evaluate(() => {
+        const closeBtn = document.querySelector(".yl-cart-close");
+        if (closeBtn) closeBtn.click();
+        window.scrollTo({ top: document.body.scrollHeight, behavior: "instant" });
+      });
+      await new Promise((r) => setTimeout(r, 250));
+      const beforeStickyClickUrl = page.url();
+      await page.evaluate(() => {
+        const link = document.querySelector("#pdpStickyBar .pdp-sticky-add-btn");
+        if (link) link.click();
+      });
+      await page.waitForFunction(
+        () => {
+          const cfg = document.getElementById("giftCardConfigurator");
+          if (!cfg) return false;
+          const r = cfg.getBoundingClientRect();
+          return r.top >= -50 && r.top < window.innerHeight;
+        },
+        { timeout: 3000 }
+      );
+      const afterStickyClick = await page.evaluate(() => {
+        const cfg = document.getElementById("giftCardConfigurator");
+        const rect = cfg ? cfg.getBoundingClientRect() : null;
+        return {
+          hash: window.location.hash,
+          pathname: window.location.pathname,
+          top: rect ? Math.round(rect.top) : null
+        };
+      });
+      check(
+        "PDP: sticky bar CTA scrolls to #giftCardConfigurator on the same page",
+        afterStickyClick.pathname === "/products/yallternative-gift-card.html" &&
+          afterStickyClick.hash === "#giftCardConfigurator" &&
+          afterStickyClick.top !== null &&
+          afterStickyClick.top >= -50 &&
+          afterStickyClick.top < 667 &&
+          beforeStickyClickUrl.includes("/products/yallternative-gift-card.html"),
+        JSON.stringify(afterStickyClick)
+      );
+
+      check(
+        "PDP: zero uncaught page errors during full gift card flow",
+        pageErrors.length === 0,
+        pageErrors.join("; ")
+      );
+
+      await page.close();
+    }
   } finally {
     if (browser) await browser.close();
     await new Promise((resolve) => server.close(resolve));
