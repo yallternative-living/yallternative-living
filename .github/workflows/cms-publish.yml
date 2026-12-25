@@ -17,7 +17,8 @@ name: CMS Auto-Publisher
 #    with main, or conflicts -- has its merge aborted, is SKIPPED and is flagged with
 #    an ::error:: annotation naming it.
 # 5. Each branch that passes the allow-list is then verified with per-branch
-#    content QA (`stamp-workshop-ids.js`, `build-site-data.js`, `qa-check.js`)
+#    content QA (`stamp-workshop-ids.js`, `stamp-product-ids.js`,
+#    `build-site-data.js`, `build-security-headers.js`, `qa-check.js`)
 #    before staying in the batch. A branch that fails content QA (for example,
 #    a product whose variants have no `priceDelta: 0` option) is rolled back,
 #    SKIPPED, and flagged with an ::error:: annotation naming both the branch
@@ -399,6 +400,7 @@ jobs:
               node scripts/stamp-workshop-ids.js --previous "$prev_events" &&
               node scripts/stamp-product-ids.js &&
               node scripts/build-site-data.js &&
+              node scripts/build-security-headers.js &&
               node scripts/qa-check.js) >"$qa_log" 2>&1; then
               # Keep the clean content-only merge commit; discard uncommitted
               # generated files (the final compile step builds once for the batch).
@@ -477,6 +479,9 @@ jobs:
 
           echo "Rebuilding site data and product pages..."
           node scripts/build-site-data.js
+
+          echo "Regenerating security headers and clean-URL redirects..."
+          node scripts/build-security-headers.js
 
           if [ -n "$(git status --porcelain)" ]; then
             echo "Adding regenerated data files to commit..."

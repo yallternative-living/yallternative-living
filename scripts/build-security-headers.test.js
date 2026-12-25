@@ -234,6 +234,34 @@ outputs.forEach((o) => {
   );
 });
 
+// Verify .github/workflows/cms-publish.yml invokes build-security-headers.js in both QA and compile steps
+console.log("\nTesting cms-publish.yml workflow wiring...");
+{
+  const workflow = fs.readFileSync(path.join(ROOT, ".github/workflows/cms-publish.yml"), "utf8");
+  const workflowCode = workflow
+    .split("\n")
+    .filter((line) => !/^\s*#/.test(line))
+    .join("\n");
+  const occurrences = workflowCode.match(/node scripts\/build-security-headers\.js/g) || [];
+  eq(
+    occurrences.length,
+    2,
+    "cms-publish.yml must invoke node scripts/build-security-headers.js in both per-branch QA and final compile steps"
+  );
+  assert(
+    /node scripts\/build-site-data\.js &&\s*\n\s*node scripts\/build-security-headers\.js &&\s*\n\s*node scripts\/qa-check\.js/.test(
+      workflowCode
+    ),
+    "Per-branch QA must run build-security-headers.js immediately after build-site-data.js and before qa-check.js"
+  );
+  assert(
+    /Compile Data & Run Sanity Gates[\s\S]*?node scripts\/build-site-data\.js(?:\s*\n(?:\s*echo [^\n]*|\s*))*\n\s*node scripts\/build-security-headers\.js[\s\S]*?git add -A[\s\S]*?node scripts\/smoke-test\.js[\s\S]*?npm test/.test(
+      workflowCode
+    ),
+    "Final compile step must run build-security-headers.js immediately after build-site-data.js and before git add -A, smoke-test.js, and npm test"
+  );
+}
+
 if (failed > 0) {
   console.error(`\n${failed} test(s) failed.`);
   process.exit(1);
