@@ -355,14 +355,6 @@ const noRef = main.validateOrderLookup("", "savanna@example.com");
 assert.strictEqual(noRef.ok, false, "An email on its own is not enough");
 assert.strictEqual(noRef.field, "reference", "...and focus goes to the reference");
 
-const shortRef = main.validateOrderLookup("A1B2C3D4", "savanna@example.com");
-assert.strictEqual(shortRef.ok, false, "An 8-char short order number is refused");
-assert.strictEqual(shortRef.field, "reference", "...pointing at the receipt code field");
-assert.ok(
-  /short order number/i.test(shortRef.message),
-  "...with plain-language guidance about the short order number"
-);
-
 const badRef = main.validateOrderLookup("YL-2026-0842", "savanna@example.com");
 assert.strictEqual(badRef.ok, false, "An order-reference-looking string is refused");
 assert.ok(
@@ -379,10 +371,33 @@ assert.strictEqual(good.ok, true, "Both fields well-formed passes");
 assert.strictEqual(good.sessionId, "cs_live_abc123", "The reference is trimmed");
 assert.strictEqual(good.email, "Savanna@Example.com", "The email is trimmed (case left to Stripe)");
 
+// 8-character short order numbers (with or without #, any case) are accepted alongside cs_ references.
+const shortWithHash = main.validateOrderLookup("  #A1B2C3D4 ", "savanna@example.com");
+assert.strictEqual(shortWithHash.ok, true, "8-character #XXXXXXXX short order number passes");
+assert.strictEqual(shortWithHash.sessionId, "#A1B2C3D4", "...and is trimmed");
+
+const shortNoHash = main.validateOrderLookup("a1b2c3d4", "savanna@example.com");
+assert.strictEqual(
+  shortNoHash.ok,
+  true,
+  "8-character lowercase short order number without # passes"
+);
+assert.strictEqual(shortNoHash.sessionId, "a1b2c3d4", "...and is forwarded trimmed");
+
+["#1234567", "#123456789", "#A1B2-C3D", "1234567"].forEach((badShort) => {
+  const res = main.validateOrderLookup(badShort, "savanna@example.com");
+  assert.strictEqual(
+    res.ok,
+    false,
+    `malformed short number ${JSON.stringify(badShort)} is refused`
+  );
+  assert.strictEqual(res.field, "reference", "...pointing at the reference field");
+});
+
 /* Nothing in the validation message may claim the email was checked here --
    it is checked by the Worker against the Stripe session -- nor leak raw
    Stripe session prefixes (cs_ / cs_live_) to shoppers. */
-[bothBlank, noEmail, noRef, shortRef, badRef, badEmail].forEach((res) => {
+[bothBlank, noEmail, noRef, badRef, badEmail].forEach((res) => {
   assert.strictEqual(
     /verif/i.test(res.message),
     false,
@@ -434,6 +449,20 @@ console.log("  ✓ Both the reference and the email are required and shape-check
     JSON.parse(call.init.body),
     { sessionId: "cs_live_abc123", email: "savanna@example.com" },
     "Body is exactly {sessionId, email}"
+  );
+
+  // Short order numbers POST to /api/order-status the same way.
+  const shortFetch = stubFetch({ status: 200, body: PAID_ORDER });
+  const shortCtx = lookupContext(shortFetch);
+  shortCtx.referenceInput.value = "#A1B2C3D4";
+  shortCtx.emailInput.value = "savanna@example.com";
+  const shortBranch = await main.runOrderStatusLookup(shortCtx);
+  assert.strictEqual(shortBranch, "found", "Short order number lookup takes the found branch");
+  assert.strictEqual(shortFetch.calls.length, 1, "...sending one POST request");
+  assert.deepStrictEqual(
+    JSON.parse(shortFetch.calls[0].init.body),
+    { sessionId: "#A1B2C3D4", email: "savanna@example.com" },
+    "...with the short order number and email"
   );
   console.log("  ✓ POST /api/order-status carries {sessionId, email} and nothing else");
 
@@ -692,6 +721,12 @@ console.log("  ✓ Both the reference and the email are required and shape-check
     "404 says exactly that, and blames neither field"
   );
   assert.ok(missHtml.includes("order-lookup-help"), "404 still offers the contact hand-off");
+  assert.ok(
+    missHtml.includes("#A1B2C3D4") &&
+      /receipt code/i.test(missHtml) &&
+      !missHtml.includes("cs_live_"),
+    "404 help copy mentions 8-character short numbers and full receipt codes without raw cs_live_ jargon"
+  );
   assert.ok(
     !missHtml.includes("order-lookup-unavailable") && !missText.includes("reach the order system"),
     "404 does not claim the order system was unreachable -- it answered"
@@ -1006,7 +1041,7 @@ console.log("  ✓ Both the reference and the email are required and shape-check
   // 10c. Re-submitting invalid input or receiving HTTP 400 clears and hides stale results.
   const staleTimeline = mockDocument.getElementById("orderTimelineContainer");
   const staleSection = mockDocument.getElementById("orderStatusResultSection");
-  mockDocument.getElementById("orderQueryInput").value = "A1B2C3D4";
+  mockDocument.getElementById("orderQueryInput").value = "NOT-A-CODE";
   mockDocument
     .getElementById("orderStatusPageForm")
     .dispatchEvent({ type: "submit", preventDefault() {} });

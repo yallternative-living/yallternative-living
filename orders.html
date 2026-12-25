@@ -156,15 +156,15 @@
               <svg class="orders-receipt-chevron" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg>
             </summary>
             <div class="orders-receipt-body">
-              <p class="muted orders-receipt-hint">Have your receipt handy? Enter your receipt code and checkout email to view one order right away.</p>
+              <p class="muted orders-receipt-hint">Have your receipt handy? Enter your 8-character order number (like #A1B2C3D4) or full receipt code and checkout email to view one order right away.</p>
               <!-- Both fields are required and both are sent to the Worker. The
                    email is NOT checked here -- it is compared against the address on
                    the Stripe session server-side, and a wrong email answers exactly
                    the same as a code that does not exist. -->
               <form id="orderStatusPageForm" class="order-status-page-form" novalidate>
                 <div class="field" style="margin-bottom: 1rem;">
-                  <label for="orderQueryInput"><strong>Receipt code</strong></label>
-                  <input type="text" id="orderQueryInput" name="reference" placeholder="Paste the code from your receipt email" autocomplete="off" spellcheck="false" required>
+                  <label for="orderQueryInput"><strong>Order number or receipt code</strong></label>
+                  <input type="text" id="orderQueryInput" name="reference" placeholder="#A1B2C3D4 or full receipt code" autocomplete="off" spellcheck="false" required>
                 </div>
                 <div class="field" style="margin-bottom: 1rem;">
                   <label for="orderEmailInput"><strong>Email used at checkout</strong></label>

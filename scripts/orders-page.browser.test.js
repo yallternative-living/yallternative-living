@@ -194,8 +194,16 @@ async function pageWith(browser, base, scenario) {
       return respond(answer.status, answer.body);
     }
     if (pathname && pathname.startsWith("/api/orders")) {
-      seen.list.push({ method: req.method(), url: url.slice(base.length) });
-      const answer = scenario.list || { status: 200, body: ORDERS };
+      const headers = req.headers();
+      seen.list.push({
+        method: req.method(),
+        url: url.slice(base.length),
+        authorization: headers.authorization || ""
+      });
+      const answer =
+        typeof scenario.list === "function"
+          ? scenario.list({ method: req.method(), url: url.slice(base.length), headers })
+          : scenario.list || { status: 200, body: ORDERS };
       return respond(answer.status, answer.body);
     }
     if (pathname === "/assets/js/content-data.js" && scenario.content) {
@@ -643,6 +651,143 @@ async function main() {
     check("and requests nothing", off.seen.link.length === 0 && off.seen.list.length === 0);
     await off.context.close();
 
+    /* ------------------------------------------------------------ 6: tab session */
+    console.log("\nScenario 4: tab-scoped session persists across refresh and Back");
+    let expireSession = false;
+    const SESSION_TOKEN = "v1.sessionPayload.sessionSig";
+    const tabSession = await pageWith(browser, base, {
+      list: ({ url, headers }) => {
+        if (url === "/api/orders?token=v1.magic.sig") {
+          return { status: 200, body: { ...ORDERS, sessionToken: SESSION_TOKEN } };
+        }
+        if (headers.authorization === `Bearer ${SESSION_TOKEN}`) {
+          if (expireSession) {
+            return { status: 403, body: { error: "That link is not valid any more." } };
+          }
+          return { status: 200, body: ORDERS };
+        }
+        return { status: 403, body: { error: "That link is not valid any more." } };
+      }
+    });
+    await tabSession.page.goto(`${base}/orders.html?token=v1.magic.sig`, {
+      waitUntil: "networkidle2"
+    });
+    check(
+      "initial magic-link load paints both order cards",
+      !!(await waitFor(
+        tabSession.page,
+        () => document.querySelectorAll(".orders-card").length === 2
+      ))
+    );
+    check(
+      "sessionToken is stored in sessionStorage and URL is clean",
+      (
+        await tabSession.page.evaluate(() => ({
+          search: window.location.search,
+          stored: window.sessionStorage.getItem("yl_orders_session_token")
+        }))
+      ).stored === SESSION_TOKEN &&
+        (await tabSession.page.evaluate(() => window.location.search)) === ""
+    );
+
+    // Reload: orders persist via Authorization: Bearer <sessionToken>.
+    await tabSession.page.reload({ waitUntil: "networkidle2" });
+    check(
+      "after reload, both order cards stay visible",
+      !!(await waitFor(
+        tabSession.page,
+        () => document.querySelectorAll(".orders-card").length === 2
+      ))
+    );
+    check(
+      "reload called GET /api/orders with Authorization: Bearer <sessionToken>",
+      tabSession.seen.list.length === 2 &&
+        tabSession.seen.list[1].url === "/api/orders" &&
+        tabSession.seen.list[1].authorization === `Bearer ${SESSION_TOKEN}`,
+      JSON.stringify(tabSession.seen.list[1])
+    );
+    check("email form stays hidden on reload", (await formSnapshot(tabSession.page)).cardHidden);
+
+    // Navigate away and press Back: orders still reload via Bearer sessionToken.
+    await tabSession.page.goto(`${base}/order-status.html`, { waitUntil: "networkidle2" });
+    await tabSession.page.goBack({ waitUntil: "networkidle2" });
+    check(
+      "after navigating away and pressing Back, orders still render",
+      !!(await waitFor(
+        tabSession.page,
+        () => document.querySelectorAll(".orders-card").length === 2
+      ))
+    );
+    check(
+      "Back navigation keeps URL clean (no token or email)",
+      (await tabSession.page.evaluate(() => window.location.search)) === ""
+    );
+
+    // Session expiry (403): clears sessionStorage and reveals request-link form.
+    expireSession = true;
+    await tabSession.page.reload({ waitUntil: "networkidle2" });
+    const expiredNotice = await waitFor(tabSession.page, () => {
+      const n = document.querySelector(".orders-notice");
+      return n && n.textContent;
+    });
+    check(
+      "when the 30-minute session expires (403), an expired notice is shown",
+      /expired|already used/i.test(expiredNotice || ""),
+      expiredNotice
+    );
+    check(
+      "sessionStorage token is cleared on 403",
+      (
+        await tabSession.page.evaluate(() => ({
+          token: window.sessionStorage.getItem("yl_orders_session_token"),
+          flag: window.sessionStorage.getItem("yl_orders_link_opened")
+        }))
+      ).token === null
+    );
+    check(
+      "and the request-link form is shown again",
+      !(await formSnapshot(tabSession.page)).cardHidden
+    );
+    check(
+      "no page errors in tab-session flow",
+      tabSession.pageErrors.length === 0,
+      tabSession.pageErrors.join(" | ")
+    );
+    await tabSession.context.close();
+
+    // Restricted browser where sessionStorage throws: page still works cleanly.
+    const blockedStorage = await pageWith(browser, base, {
+      list: { status: 200, body: { ...ORDERS, sessionToken: SESSION_TOKEN } }
+    });
+    await blockedStorage.page.evaluateOnNewDocument(() => {
+      Object.defineProperty(window, "sessionStorage", {
+        get() {
+          throw new Error("SecurityError: storage blocked");
+        }
+      });
+    });
+    await blockedStorage.page.goto(`${base}/orders.html?token=v1.magic.sig`, {
+      waitUntil: "networkidle2"
+    });
+    check(
+      "blocked sessionStorage still renders orders on initial magic-link load",
+      !!(await waitFor(
+        blockedStorage.page,
+        () => document.querySelectorAll(".orders-card").length === 2
+      ))
+    );
+    await blockedStorage.page.reload({ waitUntil: "networkidle2" });
+    check(
+      "blocked sessionStorage falls back cleanly to the request-link form on reload",
+      !(await formSnapshot(blockedStorage.page)).cardHidden
+    );
+    check(
+      "with zero page errors",
+      blockedStorage.pageErrors.length === 0,
+      blockedStorage.pageErrors.join(" | ")
+    );
+    await blockedStorage.context.close();
+
     const on = await pageWith(browser, base, {});
     await on.page.goto(`${base}/thank-you.html`, { waitUntil: "networkidle2" });
     check(
@@ -791,11 +936,11 @@ async function main() {
     });
     check("submitting valid format renders lookup result", !!unavailableRendered);
 
-    // Now submit an invalid 8-char short order number and verify stale result is cleared & hidden.
+    // Now submit an invalid code and verify stale result is cleared & hidden.
     await redir.page.$eval("#orderQueryInput", (el) => {
       el.value = "";
     });
-    await redir.page.type("#orderQueryInput", "A1B2C3D4");
+    await redir.page.type("#orderQueryInput", "NOT-A-CODE");
     await redir.page.click("#orderLookupSubmitBtn");
     await waitFor(redir.page, () => {
       const err = document.getElementById("orderStatusError");

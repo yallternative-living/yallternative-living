@@ -34,6 +34,10 @@
  * never raw metadata.
  */
 
+import { ensureSchema } from "./migrations.js";
+import { findSessionIdByShortRef, normalizeShortOrderRef } from "./orders.js";
+import { hashEmail } from "./retention.js";
+
 const STRIPE_API_VERSION = "2026-06-24.dahlia";
 const STRIPE_API_BASE = "https://api.stripe.com/v1";
 
@@ -161,11 +165,23 @@ function readItems(session) {
  */
 export async function lookupOrder(env, args) {
   const params = args || {};
-  const sessionId = params.sessionId;
+  const rawId = typeof params.sessionId === "string" ? params.sessionId.trim() : "";
   const email = normalizeEmail(params.email);
   const doFetch = params.fetchImpl || (env && env.fetchImpl) || fetch;
 
-  if (!isSessionId(sessionId) || !email.includes("@")) return { ...NOT_FOUND };
+  if (!email.includes("@")) return { ...NOT_FOUND };
+
+  let sessionId = rawId;
+  if (!isSessionId(sessionId)) {
+    const shortRef = normalizeShortOrderRef(rawId);
+    if (!shortRef || !env || !env.STATE_DB) return { ...NOT_FOUND };
+    await ensureSchema(env.STATE_DB);
+    const emailHash = await hashEmail(email);
+    const resolved = await findSessionIdByShortRef(env.STATE_DB, emailHash, shortRef);
+    if (!resolved || !isSessionId(resolved)) return { ...NOT_FOUND };
+    sessionId = resolved;
+  }
+
   const key = env && env.STRIPE_SECRET_KEY;
   if (!key) throw new Error("stripe-orders: STRIPE_SECRET_KEY is not configured.");
 

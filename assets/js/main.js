@@ -5810,6 +5810,10 @@
     return str.length <= 254 && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(str);
   }
 
+  function isShortOrderNumber(value) {
+    return /^#?[A-Za-z0-9]{8}$/.test(String(value == null ? "" : value).trim());
+  }
+
   /**
    * Client-side gate on the two fields. Returns the request body on success,
    * or the field to focus and the message to show on failure.
@@ -5822,36 +5826,23 @@
         ok: false,
         field: "reference",
         message:
-          "Enter the receipt code from your confirmation email and the email you ordered with."
+          "Enter the 8-character order number or receipt code from your confirmation email and the email you ordered with."
       };
     }
     if (!ref) {
       return {
         ok: false,
         field: "reference",
-        message: "Enter the receipt code from your confirmation page or receipt email."
+        message:
+          "Enter your 8-character order number (like #A1B2C3D4) or full receipt code from your confirmation email."
       };
     }
-    /* "#A1B2C3D4" is the short number our confirmation email leads with
-       (the last 8 characters of the reference). The lookup needs the whole
-       receipt code, and the email's own button already carries it, so point
-       there rather than call the shopper's number wrong (2026-12 audit). */
-    if (/^#?[A-Za-z0-9]{8}$/.test(ref)) {
+    if (!isStripeSessionId(ref) && !isShortOrderNumber(ref)) {
       return {
         ok: false,
         field: "reference",
         message:
-          "That's the short order number from your email. Use the link in your order email, " +
-          "paste your full receipt code, or request all your orders by email above."
-      };
-    }
-    if (!isStripeSessionId(ref)) {
-      return {
-        ok: false,
-        field: "reference",
-        message:
-          "That doesn't look like a receipt code. Paste the full code from your confirmation " +
-          "page or receipt email, or use email lookup above."
+          "That doesn't look like an order number or receipt code. Enter the 8-character #XXXXXXXX order number or full code from your confirmation page or email."
       };
     }
     if (!mail) {
@@ -6342,8 +6333,9 @@
     return (
       '<div class="order-lookup-help" role="status">' +
       "<h2>Double-check and try again</h2>" +
-      "<p>Double-check the receipt code from your confirmation page or receipt email &mdash; " +
-      "the button in your order email fills it in for you. " +
+      "<p>Use either the 8-character order number (like <code>#A1B2C3D4</code>) from your " +
+      "confirmation email or the full receipt code from your confirmation page " +
+      "(if you just checked out moments ago, try the full receipt code). " +
       "The email address has to be the one typed at checkout &mdash; a different " +
       "address, even your own, comes back as not found.</p>" +
       "<p>Still stuck? " +
