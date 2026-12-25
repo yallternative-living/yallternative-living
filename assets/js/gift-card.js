@@ -166,7 +166,7 @@
                 }
 
                 var modal = document.getElementById("giftCardModal");
-                if (modal) modal.close();
+                if (modal && modal.open && typeof modal.close === "function") modal.close();
 
                 // Open cart drawer if available
                 var cartToggle =
@@ -381,6 +381,10 @@
     if (giftCardAmountDisplay) {
       giftCardAmountDisplay.textContent = "$" + finalAmount;
     }
+    var stickyPrice = document.querySelector("#pdpStickyBar .pdp-sticky-price");
+    if (stickyPrice) {
+      stickyPrice.textContent = "$" + finalAmount;
+    }
     if (customGiftAmount) {
       customGiftAmount.value = finalAmount;
     }
@@ -464,6 +468,8 @@
         if (clamped > 500) clamped = 500;
         noteAmount(customGiftAmount.value, clamped);
         if (giftCardAmountDisplay) giftCardAmountDisplay.textContent = "$" + clamped;
+        var stickyPriceInput = document.querySelector("#pdpStickyBar .pdp-sticky-price");
+        if (stickyPriceInput) stickyPriceInput.textContent = "$" + clamped;
         addGiftCardBtn.setAttribute("data-item-custom1-value", "Preset $" + clamped);
         /* The button kept whatever amount was last committed ("Add $25 Gift
            Card to Cart") while the display and the cart attribute had already

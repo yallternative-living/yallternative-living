@@ -360,7 +360,6 @@
     "gift.instantDelivery": "Instant delivery",
     "gift.configureCard": "Configure Card",
     "gift.purchaseCard": "Purchase Card",
-    "gift.chooseAmountAddToCart": "Choose an amount & add to cart",
     "gift.terms": "Gift card terms",
     "gift.selectAmount": "Select Card Amount",
     "gift.select25": "Select $25 gift card amount",

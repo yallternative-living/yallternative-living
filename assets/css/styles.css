@@ -6320,6 +6320,17 @@ dialog.gift-modal::backdrop {
   color: var(--ink);
   box-shadow: 0 2px 10px oklch(from var(--whiskey) l c h / 0.35);
 }
+.pdp-layout-gc .preset-btn {
+  border-radius: 999px;
+  min-height: 44px;
+  background: var(--ink);
+}
+.pdp-layout-gc .preset-btn.active {
+  background: var(--rose-dim);
+  border-color: var(--rose-dim);
+  color: #fff;
+  box-shadow: none;
+}
 
 .custom-input-wrap {
   margin-top: 10px;
@@ -8212,12 +8223,50 @@ dialog.restock-alert-modal {
   padding: 2rem;
   box-shadow: var(--shadow);
 }
+.pdp-layout-gc {
+  gap: 1.5rem 2.5rem;
+}
+.pdp-layout-gc > .pdp-details {
+  grid-area: 1 / 2 / span 2 / 3;
+  gap: 0.75rem;
+}
+.pdp-layout-gc > section {
+  grid-area: 2 / 1;
+  align-self: start;
+  background: var(--ink);
+  border: 1px solid var(--hide);
+  border-radius: var(--radius-md);
+  padding: 1.25rem;
+  gap: 8px;
+}
+.pdp-layout-gc :is(input, textarea) {
+  background: var(--ink);
+  min-height: 44px;
+}
+.pdp-layout-gc h2 {
+  font-size: 1.25rem;
+  margin: 0;
+}
+.pdp-layout-gc > section p {
+  margin: 0;
+}
+.pdp-layout-gc form.field {
+  flex-flow: row wrap;
+  gap: 8px;
+}
+.pdp-layout-gc form input {
+  flex: 1 1 180px;
+  width: auto;
+}
 
 @media (max-width: 820px) {
   .pdp-layout {
     grid-template-columns: minmax(0, 1fr);
     gap: 1.5rem;
     padding: 1.25rem;
+  }
+  .pdp-layout-gc > :is(.pdp-details, section) {
+    grid-area: auto;
   }
 }
 
@@ -8285,6 +8334,9 @@ dialog.restock-alert-modal {
   }
   .pdp-layout .pdp-actions {
     margin-top: 6px;
+  }
+  .pdp-layout-gc > section {
+    margin-inline: 1rem;
   }
 }
 
