@@ -584,7 +584,7 @@ var REQUIRED_FIELDS = ["id", "name", "category", "price", "image", "blurb"];
    list what is in it -- the PDP, the JSON-LD and the label all read from that
    array. Keep this list, not the individual product ids: a new salve must fail
    the check, a new t-shirt must not need an entry here. */
-var INGREDIENTS_EXEMPT_CATEGORIES = ["apparel", "gift-cards"];
+var INGREDIENTS_EXEMPT_CATEGORIES = cmsRules.INGREDIENTS_EXEMPT_CATEGORIES;
 var exemptCategoriesInUse = PRODUCTS.filter(function (p) {
   return INGREDIENTS_EXEMPT_CATEGORIES.indexOf(p.category) !== -1;
 });
@@ -659,36 +659,17 @@ PRODUCTS.forEach(function (p) {
      exemptions are the two categories that have none to list, and the
      allowlist is asserted rather than assumed, so a new category cannot join
      it by accident. */
-  if (!(p.ingredients && p.ingredients.length)) {
-    if (INGREDIENTS_EXEMPT_CATEGORIES.indexOf(p.category) !== -1) {
+  var ingredientIssues = cmsRules.validateProductIngredients(p);
+  if (!ingredientIssues.length) {
+    if (!(p.ingredients && p.ingredients.length)) {
       ok(p.id + ": ingredients not required (category '" + p.category + "' is exempt)");
     } else {
-      fail(
-        p.id +
-          ": every product outside " +
-          JSON.stringify(INGREDIENTS_EXEMPT_CATEGORIES) +
-          " must list ingredients",
-        "category '" + p.category + "' has no ingredients array"
-      );
+      ok(p.id + ": ingredients well-formed (" + p.ingredients.length + " item(s))");
     }
-  }
-
-  if (p.ingredients && p.ingredients.length) {
-    var ingOk =
-      Array.isArray(p.ingredients) &&
-      p.ingredients.every(function (i) {
-        return typeof i === "string" && i.trim().length > 0;
-      });
-    if (ingOk) ok(p.id + ": ingredients well-formed (" + p.ingredients.length + " item(s))");
-    else
-      fail(
-        p.id + ": ingredients must be a non-empty array of non-empty strings",
-        JSON.stringify(p.ingredients)
-      );
-    if (p.ingredientsLabel != null && typeof p.ingredientsLabel !== "string")
-      fail(p.id + ": ingredientsLabel must be a string");
-    if (p.ingredientsNote != null && typeof p.ingredientsNote !== "string")
-      fail(p.id + ": ingredientsNote must be a string");
+  } else {
+    ingredientIssues.forEach(function (issue) {
+      fail(p.id + ": " + issue.message, issue.fix);
+    });
   }
 
   if (p.variants) {
@@ -1504,12 +1485,17 @@ section("Content integrity: claims the rest of the site contradicts");
      the bytes production serves as well as the CMS source. */
   var quiz = JSON.parse(fs.readFileSync(path.join(ROOT, "assets/data/quiz.json"), "utf8"));
   var quizCopy = [quiz.subtitle, quiz.modalSubtitle].join(" ");
+  var quizCopyIssues = cmsRules.validateQuizCopy(quiz);
   if (!quizCopy.trim()) {
     fail("quiz copy is empty in quiz.json", "nothing to check for M1");
-  } else if (/prescription/i.test(quizCopy)) {
+  } else if (quizCopyIssues.length) {
     fail(
       "content.json's quiz copy offers a 'prescription'",
-      "the footer on that same page says 'not medicine'"
+      quizCopyIssues
+        .map(function (i) {
+          return i.message;
+        })
+        .join("; ")
     );
   } else {
     ok("content.json's quiz copy offers a match, not a prescription");
@@ -1551,65 +1537,40 @@ section("Content integrity: claims the rest of the site contradicts");
     ok("the quiz result card offers a match, not a prescription");
   }
 
-  /* M2 -- a known contact allergen in the ingredient list must be named in
-     the safety-facing copy, not just buried in the INCI string. */
-  var allergenMisses = products.filter(function (p) {
-    var ing = (p.ingredients || []).join(" ");
-    if (!/methylisothiazolinone/i.test(ing)) return false;
-    var safetyCopy = [(p.usageGuide || {}).patchTest, p.ingredientsNote].join(" ");
-    return !/methylisothiazolinone/i.test(safetyCopy);
+  /* M2, M3, M4 -- shared product compliance copy checks (methylisothiazolinone
+     disclosure, preserved-formula purity overclaims, and pet-safety claims). */
+  var allergenMisses = [];
+  var purityOverclaims = [];
+  var petClaims = [];
+  products.forEach(function (p) {
+    cmsRules.validateProductComplianceCopy(p).forEach(function (issue) {
+      if (issue.ruleId === "product-allergen-disclosure") allergenMisses.push(p.id);
+      else if (issue.ruleId === "product-preservative-purity-claim") purityOverclaims.push(p.id);
+      else if (issue.ruleId === "product-pet-safety-claim") petClaims.push(p.id);
+    });
   });
+
   if (allergenMisses.length === 0) {
     ok("every product containing methylisothiazolinone names it in its own safety copy");
   } else {
     fail(
       "a known contact allergen is disclosed only in the INCI string",
-      allergenMisses
-        .map(function (p) {
-          return p.id;
-        })
-        .join(", ")
+      allergenMisses.join(", ")
     );
   }
 
-  /* M3 -- "pure essential oils" is not true of a formula carrying a
-     synthetic preservative system. */
-  var purityOverclaims = products.filter(function (p) {
-    var copy = [(p.usageGuide || {}).patchTest, p.blurb, p.ingredientsNote].join(" ");
-    if (!/pure\s+essential\s+oils/i.test(copy)) return false;
-    return /germall|preservative|phenoxyethanol|diazolidinyl|urea/i.test(
-      (p.ingredients || []).join(" ")
-    );
-  });
   if (purityOverclaims.length === 0) {
     ok("no preserved formula describes itself as 'pure essential oils'");
   } else {
-    fail(
-      "'pure essential oils' claimed for a preserved formula",
-      purityOverclaims
-        .map(function (p) {
-          return p.id;
-        })
-        .join(", ")
-    );
+    fail("'pure essential oils' claimed for a preserved formula", purityOverclaims.join(", "));
   }
 
-  /* M4 -- the site's only affirmative pet-safety claim, on a mist built
-     from cedar and sage essential oils. No veterinary source supports it. */
-  var petClaims = products.filter(function (p) {
-    var copy = [p.blurb, p.ingredientsNote, (p.usageGuide || {}).howToApply].join(" ");
-    return /safe (?:around|for) pets|pet[- ]safe|safe around cats/i.test(copy);
-  });
   if (petClaims.length === 0) {
     ok("no product makes an affirmative pet-safety claim");
   } else {
     fail(
       "affirmative pet-safety claim in product copy",
-      petClaims
-        .map(function (p) {
-          return p.id;
-        })
-        .join(", ") + " -- use access-control wording instead"
+      petClaims.join(", ") + " -- use access-control wording instead"
     );
   }
 
@@ -1617,22 +1578,23 @@ section("Content integrity: claims the rest of the site contradicts");
      for a per-item processing time that does not exist: 19 of 19 physical
      products carry the identical 1-3 day line. Assert BOTH halves: that the
      redirection is gone, and that the thing it lied about is still true. */
+  var announcement = (content.site && content.site.announcement) || {};
+  var shippingCopyIssues = cmsRules.validateShippingCopy(catalog, {
+    announcementText: typeof announcement.text === "string" ? announcement.text : ""
+  });
   var faqShipping = (catalog.faq || []).filter(function (f) {
     return /ship|processing/i.test(f.question || "");
   });
   if (!faqShipping.length) {
     ok("no FAQ entry is about shipping, so none can send shoppers to the product page");
   } else {
-    var stillRedirects = faqShipping.filter(function (f) {
-      return /check the (?:specific )?product (?:description|page)/i.test(f.answer || "");
+    var deferralIssues = shippingCopyIssues.filter(function (i) {
+      return i.ruleId === "shipping-faq-deferral";
     });
-    if (stillRedirects.length === 0) {
+    if (deferralIssues.length === 0) {
       ok("the shipping FAQ answers the processing-time question instead of deferring it");
     } else {
-      fail(
-        "the FAQ still defers processing time to the product page",
-        "every physical product states the same 1-3 business days"
-      );
+      fail("the FAQ still defers processing time to the product page", deferralIssues[0].fix);
     }
   }
   var policiesText = fs.readFileSync(path.join(ROOT, "policies.html"), "utf8");
@@ -1719,6 +1681,12 @@ section("Content integrity: claims the rest of the site contradicts");
       var m;
       while ((m = re.exec(source[1]))) promised.push([source[0], Number(m[1])]);
     });
+    var announcementIssues = cmsRules.validateAnnouncementCopy(announcement, {
+      freeShippingThreshold: thresholdDollars
+    });
+    var cmsThresholdMismatches = shippingCopyIssues.concat(announcementIssues).filter(function (i) {
+      return i.ruleId === "shipping-threshold-mismatch";
+    });
     var wrong = promised.filter(function (p) {
       return !(thresholdDollars > 0) || p[1] !== thresholdDollars;
     });
@@ -1727,13 +1695,18 @@ section("Content integrity: claims the rest of the site contradicts");
         "free-shipping figure",
         "expected policies.html to state it twice; found " + promised.length + " statement(s)"
       );
-    } else if (wrong.length) {
+    } else if (wrong.length || cmsThresholdMismatches.length) {
       fail(
         "free-shipping figure disagrees with products.json ($" + thresholdDollars + ")",
         wrong
           .map(function (p) {
             return p[0] + " says $" + p[1];
           })
+          .concat(
+            cmsThresholdMismatches.map(function (i) {
+              return i.message;
+            })
+          )
           .join("; ")
       );
     } else {
@@ -1757,8 +1730,14 @@ section("Content integrity: claims the rest of the site contradicts");
       overFortyPages.push(rel);
     }
   });
-  var announcement = (content.site && content.site.announcement) || {};
-  if (/over \$\d/.test(String(announcement.text || ""))) overFortyPages.push("content.json banner");
+  var cmsOverDollarIssues = shippingCopyIssues
+    .concat(cmsRules.validateAnnouncementCopy(announcement))
+    .filter(function (i) {
+      return i.ruleId === "shipping-over-dollar-wording";
+    });
+  cmsOverDollarIssues.forEach(function (i) {
+    overFortyPages.push(i.field);
+  });
   if (overFortyPages.length === 0) {
     ok('free-shipping copy says "$40 or more", matching the >= the Worker actually applies');
   } else {

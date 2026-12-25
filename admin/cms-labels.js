@@ -1986,7 +1986,7 @@
   var cachedValidationContext = null;
   var validationContextPromise = null;
 
-  function buildValidationContextFromPayloads(productsJson, configJson, reviewsJson, offline) {
+  function buildValidationContextFromPayloads(productsJson, configJson, reviewsJson, offline, contentJson) {
     var products = (productsJson && Array.isArray(productsJson.products) ? productsJson.products : []);
     var productsById = {};
     for (var i = 0; i < products.length; i++) {
@@ -2029,6 +2029,25 @@
         reviewedProductIds[siteReviews[r].productId] = true;
       }
     }
+    var rawThreshold =
+      configJson && configJson.shop && configJson.shop.freeShippingThreshold !== undefined
+        ? configJson.shop.freeShippingThreshold
+        : productsJson && productsJson.shop && productsJson.shop.freeShippingThreshold !== undefined
+          ? productsJson.shop.freeShippingThreshold
+          : null;
+    var parsedThreshold =
+      rawThreshold === null || rawThreshold === undefined || rawThreshold === ""
+        ? null
+        : Number(rawThreshold);
+    var freeShippingThreshold =
+      parsedThreshold !== null && isFinite(parsedThreshold) ? Math.max(parsedThreshold, 0) : null;
+    var announcementText =
+      contentJson &&
+      contentJson.site &&
+      contentJson.site.announcement &&
+      typeof contentJson.site.announcement.text === "string"
+        ? contentJson.site.announcement.text
+        : null;
     return {
       products: products,
       productsById: productsById,
@@ -2040,6 +2059,8 @@
       siteReviews: siteReviews,
       reviewedProductIds: reviewedProductIds,
       etsyListingIds: null,
+      freeShippingThreshold: freeShippingThreshold,
+      announcementText: announcementText,
       liveDataUnavailable: Boolean(offline)
     };
   }
@@ -2048,7 +2069,7 @@
     if (cachedValidationContext) return Promise.resolve(cachedValidationContext);
     if (validationContextPromise) return validationContextPromise;
     if (typeof fetch !== "function") {
-      cachedValidationContext = buildValidationContextFromPayloads(null, null, null, true);
+      cachedValidationContext = buildValidationContextFromPayloads(null, null, null, true, null);
       return Promise.resolve(cachedValidationContext);
     }
     var anyFailed = false;
@@ -2069,13 +2090,15 @@
     validationContextPromise = Promise.all([
       fetchJsonSafe("/assets/data/products.json"),
       fetchJsonSafe("/assets/data/catalog-config.json"),
-      fetchJsonSafe("/assets/data/site-reviews.json")
+      fetchJsonSafe("/assets/data/site-reviews.json"),
+      fetchJsonSafe("/assets/data/content.json")
     ]).then(function (results) {
       cachedValidationContext = buildValidationContextFromPayloads(
         results[0],
         results[1],
         results[2],
-        anyFailed
+        anyFailed,
+        results[3]
       );
       return cachedValidationContext;
     });
