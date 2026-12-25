@@ -3207,6 +3207,7 @@ section("Every CMS feature switch is wired to real code");
     [
       "assets/js/main.js",
       "assets/js/shop-tools.js",
+      "assets/js/order-status.js",
       "assets/js/cart.js",
       "scripts/build-site-data.js"
     ]

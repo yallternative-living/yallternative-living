@@ -2635,7 +2635,7 @@
     {
       "key": "tpl.statusPickup",
       "text": "Pick-up at {market}. We'll have it packed and waiting at our table, no shipping needed.",
-      "source": "assets/js/main.js",
+      "source": "assets/js/order-status.js",
       "verify": [
         "tpl.statusPickup"
       ],
@@ -2644,7 +2644,7 @@
     {
       "key": "tpl.orderTotal",
       "text": "Order total: {total}",
-      "source": "assets/js/main.js",
+      "source": "assets/js/order-status.js",
       "verify": [
         "tpl.orderTotal"
       ],
@@ -2653,7 +2653,7 @@
     {
       "key": "tpl.shippingTo",
       "text": "Shipping to {place}",
-      "source": "assets/js/main.js",
+      "source": "assets/js/order-status.js",
       "verify": [
         "tpl.shippingTo"
       ],
@@ -2662,7 +2662,7 @@
     {
       "key": "status.expired",
       "text": "Expired / not completed",
-      "source": "assets/js/main.js",
+      "source": "assets/js/order-status.js",
       "verify": [
         "Expired / not completed"
       ],
@@ -2671,7 +2671,7 @@
     {
       "key": "status.pending",
       "text": "Payment pending",
-      "source": "assets/js/main.js",
+      "source": "assets/js/order-status.js",
       "verify": [
         "Payment pending"
       ],
@@ -2680,7 +2680,7 @@
     {
       "key": "status.hold",
       "text": "On hold",
-      "source": "assets/js/main.js",
+      "source": "assets/js/order-status.js",
       "verify": [
         "On hold"
       ],
@@ -2689,7 +2689,7 @@
     {
       "key": "status.pickedUp",
       "text": "Picked up",
-      "source": "assets/js/main.js",
+      "source": "assets/js/order-status.js",
       "verify": [
         "Picked up"
       ],
@@ -2698,7 +2698,7 @@
     {
       "key": "status.sent",
       "text": "Sent",
-      "source": "assets/js/main.js",
+      "source": "assets/js/order-status.js",
       "verify": [
         "Sent"
       ],
@@ -2707,7 +2707,7 @@
     {
       "key": "status.paidPickup",
       "text": "Paid, market pick-up",
-      "source": "assets/js/main.js",
+      "source": "assets/js/order-status.js",
       "verify": [
         "Paid, market pick-up"
       ],
@@ -2716,7 +2716,7 @@
     {
       "key": "status.paidDigital",
       "text": "Paid, delivered by email",
-      "source": "assets/js/main.js",
+      "source": "assets/js/order-status.js",
       "verify": [
         "Paid, delivered by email"
       ],
@@ -2725,7 +2725,7 @@
     {
       "key": "status.refundNext",
       "text": "This order was refunded. Refunds usually land back on the way you paid within 5–10 business days.",
-      "source": "assets/js/main.js",
+      "source": "assets/js/order-status.js",
       "verify": [
         "This order was refunded."
       ],
@@ -2734,7 +2734,7 @@
     {
       "key": "status.holdNext",
       "text": "This payment is under review with the card issuer, so the order is on hold. Email orders@yallternativeliving.com and a person will sort it out.",
-      "source": "assets/js/main.js",
+      "source": "assets/js/order-status.js",
       "verify": [
         "This payment is under review with the card issuer, so the order is on hold. Email orders@yallternativeliving.com and a person will sort it out."
       ],
@@ -2743,7 +2743,7 @@
     {
       "key": "status.pickupNext",
       "text": "We'll have it packed and waiting at our table, no shipping needed.",
-      "source": "assets/js/main.js",
+      "source": "assets/js/order-status.js",
       "verify": [
         "We'll have it packed and waiting at our table, no shipping needed."
       ],
@@ -2752,7 +2752,7 @@
     {
       "key": "status.digitalNext",
       "text": "Nothing to ship: this order is delivered by email. Check the inbox, and the spam folder if it is hiding.",
-      "source": "assets/js/main.js",
+      "source": "assets/js/order-status.js",
       "verify": [
         "Nothing to ship: this order is delivered by email. Check the inbox, and the spam folder if it is hiding."
       ],
@@ -2761,7 +2761,7 @@
     {
       "key": "status.packedNext",
       "text": "Most orders ship in 1–3 business days. We'll email tracking the moment it leaves Landrum.",
-      "source": "assets/js/main.js",
+      "source": "assets/js/order-status.js",
       "verify": [
         "We'll email tracking the moment it leaves Landrum."
       ],
@@ -2770,7 +2770,7 @@
     {
       "key": "status.whatsInIt",
       "text": "What's in it",
-      "source": "assets/js/main.js",
+      "source": "assets/js/order-status.js",
       "verify": [
         "What's in it"
       ],
@@ -2779,7 +2779,7 @@
     {
       "key": "status.notFound",
       "text": "We couldn't find an order with that reference and email.",
-      "source": "assets/js/main.js",
+      "source": "assets/js/order-status.js",
       "verify": [
         "We couldn't find an order with that reference and email."
       ],
@@ -2788,7 +2788,7 @@
     {
       "key": "status.tooMany",
       "text": "Too many lookups; try again in a minute.",
-      "source": "assets/js/main.js",
+      "source": "assets/js/order-status.js",
       "verify": [
         "Too many lookups; try again in a minute."
       ],
@@ -2797,7 +2797,7 @@
     {
       "key": "status.needBoth",
       "text": "Enter the 8-character order number or receipt code from your confirmation email and the email you ordered with.",
-      "source": "assets/js/main.js",
+      "source": "assets/js/order-status.js",
       "verify": [
         "Enter the 8-character order number or receipt code from your confirmation email and the email you ordered with."
       ],
@@ -2806,7 +2806,7 @@
     {
       "key": "status.needRef",
       "text": "Enter your 8-character order number (like #A1B2C3D4) or full receipt code from your confirmation email.",
-      "source": "assets/js/main.js",
+      "source": "assets/js/order-status.js",
       "verify": [
         "Enter your 8-character order number (like #A1B2C3D4) or full receipt code from your confirmation email."
       ],
@@ -2815,7 +2815,7 @@
     {
       "key": "status.badRef",
       "text": "That doesn't look like an order number or receipt code. Enter the 8-character #XXXXXXXX order number or full code from your confirmation page or email.",
-      "source": "assets/js/main.js",
+      "source": "assets/js/order-status.js",
       "verify": [
         "That doesn't look like an order number or receipt code."
       ],
@@ -2824,7 +2824,7 @@
     {
       "key": "status.needEmail",
       "text": "Enter the email you used at checkout.",
-      "source": "assets/js/main.js",
+      "source": "assets/js/order-status.js",
       "verify": [
         "Enter the email you used at checkout."
       ],
@@ -2833,7 +2833,7 @@
     {
       "key": "status.badEmail",
       "text": "Enter the email address you used at checkout.",
-      "source": "assets/js/main.js",
+      "source": "assets/js/order-status.js",
       "verify": [
         "Enter the email address you used at checkout."
       ],
@@ -2842,7 +2842,7 @@
     {
       "key": "status.doubleCheck",
       "text": "Double-check and try again",
-      "source": "assets/js/main.js",
+      "source": "assets/js/order-status.js",
       "verify": [
         "Double-check and try again"
       ],
@@ -2851,7 +2851,7 @@
     {
       "key": "status.byHand",
       "text": "We look this one up by hand",
-      "source": "assets/js/main.js",
+      "source": "assets/js/order-status.js",
       "verify": [
         "We look this one up by hand"
       ],
@@ -2860,7 +2860,7 @@
     {
       "key": "status.emailAbout",
       "text": "Email us about this order",
-      "source": "assets/js/main.js",
+      "source": "assets/js/order-status.js",
       "verify": [
         "Email us about this order"
       ],
@@ -2869,7 +2869,7 @@
     {
       "key": "status.refHelp",
       "text": "Use either the 8-character order number (like #A1B2C3D4) from your confirmation email or the full receipt code from your confirmation page (if you just checked out moments ago, try the full receipt code). The email address has to be the one typed at checkout — a different address, even your own, comes back as not found.",
-      "source": "assets/js/main.js",
+      "source": "assets/js/order-status.js",
       "verify": [
         "Use either the 8-character order number",
         "full receipt code from your confirmation page",
@@ -2880,7 +2880,7 @@
     {
       "key": "status.stuckSend",
       "text": "Still stuck? Send us",
-      "source": "assets/js/main.js",
+      "source": "assets/js/order-status.js",
       "verify": [
         "Still stuck? "
       ],
@@ -2889,7 +2889,7 @@
     {
       "key": "status.stuckTail",
       "text": "and the email you paid with, and a real person will check where it stands",
-      "source": "assets/js/main.js",
+      "source": "assets/js/order-status.js",
       "verify": [
         "and the email you paid with, and a real person will check where it stands"
       ],
@@ -2898,7 +2898,7 @@
     {
       "key": "status.twoDays",
       "text": "within two business days",
-      "source": "assets/js/main.js",
+      "source": "assets/js/order-status.js",
       "verify": [
         "within two business days"
       ],
@@ -2907,7 +2907,7 @@
     {
       "key": "status.downSend",
       "text": "We couldn’t reach the order system just now — every batch is made and boxed by one person, and that same person can check on it directly. Send us",
-      "source": "assets/js/main.js",
+      "source": "assets/js/order-status.js",
       "verify": [
         "and that same person can check on it directly."
       ],
@@ -2916,7 +2916,7 @@
     {
       "key": "status.downTail",
       "text": "and we’ll check where it stands and write back",
-      "source": "assets/js/main.js",
+      "source": "assets/js/order-status.js",
       "verify": [
         "ll check where it stands and write back"
       ],
@@ -2925,7 +2925,7 @@
     {
       "key": "status.writeYourself",
       "text": "Prefer to write it yourself? We're at",
-      "source": "assets/js/main.js",
+      "source": "assets/js/order-status.js",
       "verify": [
         "Prefer to write it yourself?"
       ],
