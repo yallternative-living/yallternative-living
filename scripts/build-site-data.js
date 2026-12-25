@@ -288,6 +288,82 @@ function selectedStock(p) {
   return p ? p.stock : undefined;
 }
 
+const CANONICAL_ALLERGENS = [
+  "tree-nuts",
+  "beeswax",
+  "baking-soda",
+  "essential-oils",
+  "lanolin",
+  "sls"
+];
+
+const ALLERGEN_INGREDIENT_RULES = [
+  { key: "tree-nuts", re: /\balmond\b|\btree\s*nuts?\b/i },
+  { key: "beeswax", re: /\bbeeswax\b|\bcera\s+alba\b/i },
+  { key: "baking-soda", re: /\bbaking\s+soda\b|\bsodium\s+bicarbonate\b/i },
+  { key: "essential-oils", re: /\bessential\s+oils?\b/i },
+  { key: "lanolin", re: /\blanolin\b/i },
+  { key: "sls", re: /\bsodium\s+lauryl\s+sulfate\b|\bsls\b/i }
+];
+
+const NON_TOPICAL_CATEGORIES = new Set(["apparel", "gift-cards", "potions"]);
+
+function compileProductAllergens(p, sourceRel) {
+  const seen = new Set();
+  if (Array.isArray(p && p.allergens)) {
+    p.allergens.forEach(function (raw) {
+      const key = String(raw || "")
+        .trim()
+        .toLowerCase();
+      if (key) seen.add(key);
+    });
+  }
+  const cat = String((p && p.category) || "")
+    .trim()
+    .toLowerCase();
+  const isTopical = !NON_TOPICAL_CATEGORIES.has(cat) && resolveIngredientsLabel(p) !== "Materials";
+  const ingredientsText = Array.isArray(p && p.ingredients)
+    ? p.ingredients
+        .map(function (i) {
+          return typeof i === "string" ? i : (i && i.name) || "";
+        })
+        .join(" ")
+    : "";
+  if (isTopical && ingredientsText) {
+    ALLERGEN_INGREDIENT_RULES.forEach(function (rule) {
+      if (rule.re.test(ingredientsText)) seen.add(rule.key);
+    });
+  }
+  const compiled = Array.from(seen).sort(function (a, b) {
+    const ia = CANONICAL_ALLERGENS.indexOf(a);
+    const ib = CANONICAL_ALLERGENS.indexOf(b);
+    if (ia !== -1 && ib !== -1) return ia - ib;
+    if (ia !== -1) return -1;
+    if (ib !== -1) return 1;
+    return a.localeCompare(b);
+  });
+  const tags = Array.isArray(p && p.tags) ? p.tags : [];
+  if (tags.includes("vegan")) {
+    const conflicts = [];
+    if (compiled.includes("beeswax") || /\bbeeswax\b|\bcera\s+alba\b/i.test(ingredientsText)) {
+      conflicts.push("beeswax");
+    }
+    if (compiled.includes("lanolin") || /\blanolin\b/i.test(ingredientsText)) {
+      conflicts.push("lanolin");
+    }
+    if (conflicts.length) {
+      throw new Error(
+        "[build] " +
+          (sourceRel || (p && p.id) || "product") +
+          ": product tagged 'vegan' cannot include animal-derived allergen(s): " +
+          conflicts.join(", ") +
+          ". Remove the 'vegan' tag or fix the ingredients/allergens."
+      );
+    }
+  }
+  return compiled;
+}
+
 function loadCatalog() {
   const productFiles = listProductFiles();
   const catalogConfigPath = path.join(ROOT, "assets/data/catalog-config.json");
@@ -314,6 +390,7 @@ function loadCatalog() {
           "). Rename the file or fix the id."
       );
     }
+    p.allergens = compileProductAllergens(p, rel);
     return p;
   });
   const order = Array.isArray(config.productOrder) ? config.productOrder : [];
@@ -8866,6 +8943,9 @@ const DEFAULT_SHOP_FILTER_UI = {
   sheetTitle: "Filter & sort",
   categoryHeading: "Category",
   concernHeading: "Vibe",
+  formulaHeading: "Formula & Sensitivities",
+  allergenHeading: "Avoid Ingredients",
+  inStockOnly: "In-Stock Only",
   applyButton: "Apply",
   clearAll: "Clear all",
   activeFilters: "Active filters",
@@ -11051,6 +11131,8 @@ if (typeof module !== "undefined" && module.exports) {
     generateGoogleMapsDirUrl: generateGoogleMapsDirUrl,
     generateAppleMapsDirUrl: generateAppleMapsDirUrl,
     loadCatalog: loadCatalog,
+    CANONICAL_ALLERGENS: CANONICAL_ALLERGENS,
+    compileProductAllergens: compileProductAllergens,
     resolveIngredientsLabel: resolveIngredientsLabel,
     buildSiteData: buildSiteData
   };

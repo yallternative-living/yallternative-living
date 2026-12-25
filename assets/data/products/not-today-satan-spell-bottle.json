@@ -18,6 +18,7 @@
   ],
   "ingredientsNote": "",
   "tags": [],
+  "allergens": [],
   "concerns": [],
   "usageGuide": {
     "howToApply": "Clip it to your keys or bag with the keyring, wear it around your neck on the included cord, or keep it on an altar, shelf, or nightstand.",
@@ -36,7 +37,10 @@
     "boundaries",
     "alt gothic"
   ],
-  "pairsWith": ["protection-keychain", "porch-sweep-spray"],
+  "pairsWith": [
+    "protection-keychain",
+    "porch-sweep-spray"
+  ],
   "scentProfile": null,
   "ritualTitle": "The Not Today, Satan Boundary Ritual",
   "estimatedBatchDate": "To be announced"

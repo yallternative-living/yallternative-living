@@ -25,6 +25,12 @@
   ],
   "scent": "Herbal & Woodsy",
   "tags": [],
+  "allergens": [
+    "tree-nuts",
+    "beeswax",
+    "baking-soda",
+    "essential-oils"
+  ],
   "concerns": [
     "daily-glow"
   ],

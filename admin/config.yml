@@ -609,6 +609,20 @@ collections:
           - { label: "Cruelty-Free", value: "cruelty-free" }
           - { label: "Organic Ingredients", value: "organic" }
           - { label: "Locally Sourced / Foraged", value: "locally-sourced" }
+      - name: allergens
+        label: "Allergens & exclusions"
+        widget: select
+        multiple: true
+        dropdown_threshold: 12
+        required: false
+        hint: "Ingredients shoppers can exclude in the shop filters. Leave blank for apparel, gift cards, or sealed keepsakes."
+        options:
+          - { label: "Almond Oil / Tree Nuts", value: "tree-nuts" }
+          - { label: "Beeswax", value: "beeswax" }
+          - { label: "Baking Soda", value: "baking-soda" }
+          - { label: "Essential Oils", value: "essential-oils" }
+          - { label: "Lanolin", value: "lanolin" }
+          - { label: "Sodium Lauryl Sulfate (SLS)", value: "sls" }
 
       # --- 4. Discovery, pairing & search ---
       - name: concerns
@@ -1831,6 +1845,14 @@ singletons:
               hint: "Adds scent buttons to the shop filters once at least two products have a Scent set."
             }
           - {
+              name: enableAllergenFilters,
+              label: "Shop · Show allergen & sensitivity filters",
+              widget: boolean,
+              default: true,
+              required: false,
+              hint: "Adds Vegan, sensitivity tags, allergen exclusions, and In-Stock Only toggles to the shop filters."
+            }
+          - {
               name: enableIngredientsModal,
               label: "Shop · Show ingredients info",
               widget: boolean,
@@ -2619,6 +2641,9 @@ singletons:
                   required: false,
                   hint: "What to call the secondary filter row across the shop (e.g. Vibe). Updates the mobile filter panel heading."
                 }
+              - { name: formulaHeading, label: "Formula & sensitivities label", widget: string, required: false, hint: "Heading for the Vegan, Essential Oil Free, Unscented, and Sensitive Safe filter row. Standard: Formula & Sensitivities." }
+              - { name: allergenHeading, label: "Allergen exclusions label", widget: string, required: false, hint: "Heading for the Avoid Ingredients allergen filter row. Standard: Avoid Ingredients." }
+              - { name: inStockOnly, label: "In-Stock Only toggle", widget: string, required: false, hint: "Label for the button that hides Coming Soon and Sold Out items. Standard: In-Stock Only." }
               - { name: applyButton, label: "Apply button", widget: string, required: false, hint: "Closes the panel and shows the results. Standard: Apply." }
               - { name: clearAll, label: "Clear-all button", widget: string, required: false, hint: "Resets every filter and the search box; shown in the panel and next to the active-filter chips above the products. Standard: Clear all." }
               - { name: activeFilters, label: "Active filters label (screen readers)", widget: string, required: false, hint: "Read aloud by screen readers to name the row of active-filter chips; never shown on screen. Standard: Active filters." }

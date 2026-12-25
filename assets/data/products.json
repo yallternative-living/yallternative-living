@@ -49,6 +49,11 @@
       "tags": [
         "bestseller"
       ],
+      "allergens": [
+        "tree-nuts",
+        "beeswax",
+        "essential-oils"
+      ],
       "concerns": [
         "dry-skin",
         "sore-muscles"
@@ -126,6 +131,10 @@
       "tags": [
         "vegan"
       ],
+      "allergens": [
+        "baking-soda",
+        "essential-oils"
+      ],
       "concerns": [
         "sore-muscles",
         "sleep-relaxation"
@@ -200,6 +209,7 @@
         ]
       },
       "tags": [],
+      "allergens": [],
       "concerns": [],
       "inStock": true,
       "scentProfile": null,
@@ -264,6 +274,7 @@
         ]
       },
       "tags": [],
+      "allergens": [],
       "concerns": [],
       "inStock": true,
       "scentProfile": null,
@@ -314,6 +325,11 @@
         "unscented",
         "essential-oil-free",
         "sensitive-safe"
+      ],
+      "allergens": [
+        "tree-nuts",
+        "beeswax",
+        "lanolin"
       ],
       "concerns": [
         "dry-skin",
@@ -378,6 +394,11 @@
       ],
       "scent": "Lavender",
       "tags": [],
+      "allergens": [
+        "tree-nuts",
+        "beeswax",
+        "essential-oils"
+      ],
       "concerns": [
         "sleep-relaxation",
         "sore-muscles"
@@ -435,6 +456,11 @@
       ],
       "scent": "Bourbon & Vanilla",
       "tags": [],
+      "allergens": [
+        "tree-nuts",
+        "beeswax",
+        "essential-oils"
+      ],
       "concerns": [
         "dry-skin",
         "daily-glow"
@@ -499,6 +525,12 @@
       ],
       "scent": "Herbal & Woodsy",
       "tags": [],
+      "allergens": [
+        "tree-nuts",
+        "beeswax",
+        "baking-soda",
+        "essential-oils"
+      ],
       "concerns": [
         "daily-glow"
       ],
@@ -578,6 +610,10 @@
       "tags": [
         "vegan"
       ],
+      "allergens": [
+        "tree-nuts",
+        "essential-oils"
+      ],
       "concerns": [
         "daily-glow"
       ],
@@ -655,6 +691,11 @@
         ]
       },
       "tags": [],
+      "allergens": [
+        "tree-nuts",
+        "beeswax",
+        "essential-oils"
+      ],
       "concerns": [
         "sleep-relaxation",
         "dry-skin"
@@ -726,6 +767,9 @@
       "tags": [
         "vegan",
         "essential-oil-free"
+      ],
+      "allergens": [
+        "sls"
       ],
       "concerns": [
         "dry-skin",
@@ -799,6 +843,10 @@
       },
       "tags": [
         "vegan"
+      ],
+      "allergens": [
+        "baking-soda",
+        "essential-oils"
       ],
       "concerns": [
         "sleep-relaxation",
@@ -877,6 +925,7 @@
         ]
       },
       "tags": [],
+      "allergens": [],
       "concerns": [],
       "scentProfile": null,
       "usageGuide": {
@@ -929,6 +978,9 @@
       "scent": "Herbal & Woodsy",
       "tags": [
         "vegan"
+      ],
+      "allergens": [
+        "essential-oils"
       ],
       "concerns": [
         "outdoor-defense"
@@ -991,6 +1043,9 @@
         "vegan",
         "essential-oil-free"
       ],
+      "allergens": [
+        "tree-nuts"
+      ],
       "concerns": [
         "dry-skin",
         "daily-glow"
@@ -1052,6 +1107,9 @@
       "tags": [
         "vegan",
         "essential-oil-free"
+      ],
+      "allergens": [
+        "tree-nuts"
       ],
       "concerns": [
         "dry-skin",
@@ -1119,6 +1177,9 @@
       },
       "tags": [
         "vegan"
+      ],
+      "allergens": [
+        "essential-oils"
       ],
       "concerns": [
         "sleep-relaxation"
@@ -1189,6 +1250,9 @@
         "vegan",
         "essential-oil-free"
       ],
+      "allergens": [
+        "baking-soda"
+      ],
       "concerns": [
         "sleep-relaxation",
         "dry-skin"
@@ -1244,6 +1308,9 @@
       "tags": [
         "vegan"
       ],
+      "allergens": [
+        "essential-oils"
+      ],
       "concerns": [
         "sleep-relaxation"
       ],
@@ -1296,6 +1363,7 @@
       ],
       "ingredientsNote": "",
       "tags": [],
+      "allergens": [],
       "concerns": [],
       "usageGuide": {
         "howToApply": "Clip it to your keys or bag with the keyring, wear it around your neck on the included cord, or keep it on an altar, shelf, or nightstand.",
@@ -1344,6 +1412,7 @@
       ],
       "ingredientsNote": "",
       "tags": [],
+      "allergens": [],
       "concerns": [],
       "usageGuide": {
         "howToApply": "Clip it to your keys or bag with the keyring, wear it around your neck on the included cord, or keep it on an altar, shelf, or nightstand.",
@@ -1414,6 +1483,7 @@
       "tags": [
         "instant-delivery"
       ],
+      "allergens": [],
       "concerns": [],
       "scentProfile": null,
       "usageGuide": {

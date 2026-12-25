@@ -3783,7 +3783,8 @@ section {
     grid-template-areas:
       "search sort"
       "categories categories"
-      "concerns concerns";
+      "concerns concerns"
+      "attributes attributes";
     gap: 12px 16px;
     align-items: center;
   }
@@ -3805,6 +3806,10 @@ section {
   .shop-controls #concernFilterWrap {
     grid-area: concerns;
     margin-top: 0;
+  }
+
+  .shop-controls #attributeFiltersWrap {
+    grid-area: attributes;
   }
 
   .shop-controls .shop-sort {
@@ -3876,10 +3881,32 @@ section {
   }
 }
 
-.concern-filter-wrap {
+.concern-filter-wrap,
+.attr-filters-wrap {
   width: 100%;
   margin-top: 0;
   min-height: 28px;
+}
+
+.attr-filters-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  &[hidden] {
+    display: none;
+  }
+}
+
+.attr-filter-group {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+}
+
+.attr-filter-label {
+  margin: 0;
+  white-space: nowrap;
 }
 
 .concern-filter-row {
@@ -4070,9 +4097,19 @@ section {
    move is nothing, and before main.js runs the pre-rendered pills must not
    flash and then collapse. Tablet and desktop never see any of this. */
 .shop-mobile-bar,
-.shop-active-filters,
 .shop-order-status-slot {
   display: none;
+}
+
+.shop-active-filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 12px;
+  &[hidden] {
+    display: none;
+  }
 }
 
 .shop-mobile-btn {
@@ -4290,7 +4327,8 @@ dialog.shop-filter-sheet[open]::backdrop {
   flex-direction: column;
   gap: 20px;
 }
-.shop-sheet-group:has(#concernFilterRow:empty) {
+.shop-sheet-group:has(#concernFilterRow:empty),
+.shop-sheet-group:has(#attributeFiltersWrap[hidden]) {
   display: none;
 }
 .shop-sheet-label {
@@ -4384,16 +4422,6 @@ body.shop-sheet-open {
   }
   .shop-controls .shop-toolbar {
     display: none;
-  }
-  .shop-active-filters {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 8px;
-    margin: 0 0 12px;
-    &[hidden] {
-      display: none;
-    }
   }
   .shop-order-status-slot {
     display: block;

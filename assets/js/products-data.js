@@ -55,6 +55,11 @@ window.YL_PRODUCTS = {
       "tags": [
         "bestseller"
       ],
+      "allergens": [
+        "tree-nuts",
+        "beeswax",
+        "essential-oils"
+      ],
       "concerns": [
         "dry-skin",
         "sore-muscles"
@@ -132,6 +137,10 @@ window.YL_PRODUCTS = {
       "tags": [
         "vegan"
       ],
+      "allergens": [
+        "baking-soda",
+        "essential-oils"
+      ],
       "concerns": [
         "sore-muscles",
         "sleep-relaxation"
@@ -206,6 +215,7 @@ window.YL_PRODUCTS = {
         ]
       },
       "tags": [],
+      "allergens": [],
       "concerns": [],
       "inStock": true,
       "scentProfile": null,
@@ -270,6 +280,7 @@ window.YL_PRODUCTS = {
         ]
       },
       "tags": [],
+      "allergens": [],
       "concerns": [],
       "inStock": true,
       "scentProfile": null,
@@ -320,6 +331,11 @@ window.YL_PRODUCTS = {
         "unscented",
         "essential-oil-free",
         "sensitive-safe"
+      ],
+      "allergens": [
+        "tree-nuts",
+        "beeswax",
+        "lanolin"
       ],
       "concerns": [
         "dry-skin",
@@ -384,6 +400,11 @@ window.YL_PRODUCTS = {
       ],
       "scent": "Lavender",
       "tags": [],
+      "allergens": [
+        "tree-nuts",
+        "beeswax",
+        "essential-oils"
+      ],
       "concerns": [
         "sleep-relaxation",
         "sore-muscles"
@@ -441,6 +462,11 @@ window.YL_PRODUCTS = {
       ],
       "scent": "Bourbon & Vanilla",
       "tags": [],
+      "allergens": [
+        "tree-nuts",
+        "beeswax",
+        "essential-oils"
+      ],
       "concerns": [
         "dry-skin",
         "daily-glow"
@@ -505,6 +531,12 @@ window.YL_PRODUCTS = {
       ],
       "scent": "Herbal & Woodsy",
       "tags": [],
+      "allergens": [
+        "tree-nuts",
+        "beeswax",
+        "baking-soda",
+        "essential-oils"
+      ],
       "concerns": [
         "daily-glow"
       ],
@@ -584,6 +616,10 @@ window.YL_PRODUCTS = {
       "tags": [
         "vegan"
       ],
+      "allergens": [
+        "tree-nuts",
+        "essential-oils"
+      ],
       "concerns": [
         "daily-glow"
       ],
@@ -661,6 +697,11 @@ window.YL_PRODUCTS = {
         ]
       },
       "tags": [],
+      "allergens": [
+        "tree-nuts",
+        "beeswax",
+        "essential-oils"
+      ],
       "concerns": [
         "sleep-relaxation",
         "dry-skin"
@@ -732,6 +773,9 @@ window.YL_PRODUCTS = {
       "tags": [
         "vegan",
         "essential-oil-free"
+      ],
+      "allergens": [
+        "sls"
       ],
       "concerns": [
         "dry-skin",
@@ -805,6 +849,10 @@ window.YL_PRODUCTS = {
       },
       "tags": [
         "vegan"
+      ],
+      "allergens": [
+        "baking-soda",
+        "essential-oils"
       ],
       "concerns": [
         "sleep-relaxation",
@@ -883,6 +931,7 @@ window.YL_PRODUCTS = {
         ]
       },
       "tags": [],
+      "allergens": [],
       "concerns": [],
       "scentProfile": null,
       "usageGuide": {
@@ -935,6 +984,9 @@ window.YL_PRODUCTS = {
       "scent": "Herbal & Woodsy",
       "tags": [
         "vegan"
+      ],
+      "allergens": [
+        "essential-oils"
       ],
       "concerns": [
         "outdoor-defense"
@@ -997,6 +1049,9 @@ window.YL_PRODUCTS = {
         "vegan",
         "essential-oil-free"
       ],
+      "allergens": [
+        "tree-nuts"
+      ],
       "concerns": [
         "dry-skin",
         "daily-glow"
@@ -1058,6 +1113,9 @@ window.YL_PRODUCTS = {
       "tags": [
         "vegan",
         "essential-oil-free"
+      ],
+      "allergens": [
+        "tree-nuts"
       ],
       "concerns": [
         "dry-skin",
@@ -1125,6 +1183,9 @@ window.YL_PRODUCTS = {
       },
       "tags": [
         "vegan"
+      ],
+      "allergens": [
+        "essential-oils"
       ],
       "concerns": [
         "sleep-relaxation"
@@ -1195,6 +1256,9 @@ window.YL_PRODUCTS = {
         "vegan",
         "essential-oil-free"
       ],
+      "allergens": [
+        "baking-soda"
+      ],
       "concerns": [
         "sleep-relaxation",
         "dry-skin"
@@ -1250,6 +1314,9 @@ window.YL_PRODUCTS = {
       "tags": [
         "vegan"
       ],
+      "allergens": [
+        "essential-oils"
+      ],
       "concerns": [
         "sleep-relaxation"
       ],
@@ -1302,6 +1369,7 @@ window.YL_PRODUCTS = {
       ],
       "ingredientsNote": "",
       "tags": [],
+      "allergens": [],
       "concerns": [],
       "usageGuide": {
         "howToApply": "Clip it to your keys or bag with the keyring, wear it around your neck on the included cord, or keep it on an altar, shelf, or nightstand.",
@@ -1350,6 +1418,7 @@ window.YL_PRODUCTS = {
       ],
       "ingredientsNote": "",
       "tags": [],
+      "allergens": [],
       "concerns": [],
       "usageGuide": {
         "howToApply": "Clip it to your keys or bag with the keyring, wear it around your neck on the included cord, or keep it on an altar, shelf, or nightstand.",
@@ -1420,6 +1489,7 @@ window.YL_PRODUCTS = {
       "tags": [
         "instant-delivery"
       ],
+      "allergens": [],
       "concerns": [],
       "scentProfile": null,
       "usageGuide": {

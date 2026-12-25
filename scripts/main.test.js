@@ -1124,6 +1124,27 @@ eq(
     "sortProducts(name-asc) sorts each half and keeps coming-soon last"
   );
   eq(list[0].id, "soon-cheap", "sortProducts does not reorder the list it was given");
+
+  const ratedList = [
+    { id: "unrated", name: "Unrated", price: 10 },
+    {
+      id: "soon-top",
+      name: "Soon Top",
+      price: 10,
+      comingSoon: true,
+      rating: { value: 5, count: 9 }
+    },
+    { id: "four-five", name: "Four Five", price: 10, rating: { value: 4.5, count: 10 } },
+    { id: "five-two", name: "Five Two", price: 10, rating: { value: 5, count: 2 } },
+    { id: "five-six", name: "Five Six", price: 10, rating: { value: 5, count: 6 } }
+  ];
+  eq(
+    main.sortProducts(ratedList, "rating-desc").map(function (p) {
+      return p.id;
+    }),
+    ["five-six", "five-two", "four-five", "unrated", "soon-top"],
+    "sortProducts(rating-desc) orders rated ahead of unrated by value then count, keeping coming-soon last"
+  );
 }
 
 /* 1c. ratingHTML -- shows from 1 real review now, not 3+ (docs/research-
