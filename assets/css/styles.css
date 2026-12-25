@@ -59,6 +59,10 @@
      header reads more polished and renders identically everywhere. */
   --nav-bg: rgb(23, 19, 15);
   --footer-bg: #0f0c0a; /* a touch darker than --ink for depth */
+
+  /* Shared root scroll-padding offsets for sticky/fixed chrome (WCAG 2.4.11) */
+  --sticky-top-offset: 80px;
+  --sticky-bottom-offset: 0px;
 }
 
 :root[data-theme="light"] {
@@ -9599,12 +9603,6 @@ dialog.global-search-modal::backdrop {
   color: var(--whiskey);
   text-decoration: underline;
 }
-/* A sticky bar must never cover a focused control (WCAG 2.4.11). */
-@media (max-width: 767px) {
-  body.pdp-page {
-    scroll-padding-bottom: 96px;
-  }
-}
 @media (prefers-reduced-motion: reduce) {
   .pdp-thumb,
   .pdp-variant-option,
@@ -9715,21 +9713,44 @@ body:not(:has(.announcement-bar)) {
   padding-top: var(--injected-bar-h);
 }
 
-/* Now that the chrome really sticks, an in-page jump (#pdpReviews from the
-   review email, an FAQ link, a skip link) must land below it, not under it.
-   80px covers the header at every width measured (73px desktop, 65px phone)
-   with a little to spare; the bar's own height is added only when it exists. */
+/* Root scroll-padding clears sticky/fixed chrome for anchor jumps and keyboard
+   focus (WCAG 2.2 SC 2.4.11, Technique C43). */
 html {
-  scroll-padding-top: 80px;
+  scroll-padding-top: var(--sticky-top-offset);
+  scroll-padding-bottom: var(--sticky-bottom-offset);
 }
 html:has(.announcement-bar) {
-  scroll-padding-top: calc(var(--announcement-h) + 80px);
+  --sticky-top-offset: calc(var(--announcement-h) + 80px);
 }
-/* On phones the bar is not pinned (see .announcement-bar), so a jump only
-   has the header to clear. */
+html:has(.yl-compare-bar:not([hidden])) {
+  --sticky-bottom-offset: calc(112px + env(safe-area-inset-bottom, 0px));
+}
+@media (max-width: 767px) {
+  html:has(.shop-controls) {
+    --sticky-top-offset: 144px;
+  }
+  html:has(.announcement-bar):has(.shop-controls) {
+    --sticky-top-offset: calc(var(--announcement-h) + 144px);
+  }
+  html:has(.pdp-sticky-bar) {
+    --sticky-bottom-offset: calc(
+      var(--pdp-sticky-h, 61px) + 24px + env(safe-area-inset-bottom, 0px)
+    );
+  }
+  html:has(.pdp-sticky-bar.is-visible):has(.yl-compare-bar:not([hidden])) {
+    --sticky-bottom-offset: calc(
+      var(--pdp-sticky-h, 61px) + 96px + env(safe-area-inset-bottom, 0px)
+    );
+  }
+}
+/* On phones the announcement bar is not pinned, so only header (and sticky
+   shop controls on shop.html) need top clearance. */
 @media (max-width: 600px), (max-height: 500px) {
   html:has(.announcement-bar) {
-    scroll-padding-top: 80px;
+    --sticky-top-offset: 80px;
+  }
+  html:has(.announcement-bar):has(.shop-controls) {
+    --sticky-top-offset: 144px;
   }
 }
 

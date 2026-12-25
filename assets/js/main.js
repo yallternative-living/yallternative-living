@@ -15054,14 +15054,13 @@
          Zero height means no bar, so no reserve. */
       if (!h) {
         document.body.style.paddingBottom = "";
-        document.documentElement.style.scrollPaddingBottom = "";
         document.documentElement.style.removeProperty("--pdp-sticky-h");
         return;
       }
       document.body.style.paddingBottom = h + 12 + "px";
-      document.documentElement.style.scrollPaddingBottom = h + 24 + "px";
       /* For whatever else is pinned to the bottom edge (styles.css lifts the
-         compare tray and the update toast by this much while the bar shows). */
+         compare tray and the update toast, and reserves root scroll-padding-bottom,
+         using this measured height). */
       document.documentElement.style.setProperty("--pdp-sticky-h", h + "px");
     }
 
