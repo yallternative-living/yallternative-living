@@ -5680,10 +5680,12 @@
           ? window.location.search
           : "";
     if (!search) return false;
-    var siteCfg = (root.YL_CONTENT && root.YL_CONTENT.site) || {};
-    if (siteCfg.enableShareCart === false) return false;
 
     var params = new URLSearchParams(search);
+    var isRecovery = params.get("recovery") === "1";
+    var siteCfg = (root.YL_CONTENT && root.YL_CONTENT.site) || {};
+    if (!isRecovery && siteCfg.enableShareCart === false) return false;
+
     var cartParam = params.get("cart");
     if (!cartParam) return false;
 
@@ -5693,6 +5695,20 @@
       window.location.replace("/shop.html" + search);
       return false;
     }
+    var stripParams = function () {
+      if (typeof window !== "undefined" && window.history && window.history.replaceState) {
+        try {
+          params.delete("cart");
+          if (isRecovery) params.delete("recovery");
+          var newSearch = params.toString();
+          var newUrl =
+            window.location.pathname + (newSearch ? "?" + newSearch : "") + window.location.hash;
+          window.history.replaceState(null, "", newUrl);
+        } catch {
+          /* ignore */
+        }
+      }
+    };
     /* The other half of "Cart Shared": that event says a basket was sent, this
        one says somebody opened it. Without the pair, a shared cart looks like
        a dead end in the funnel even when it is the shop's best channel.
@@ -5710,6 +5726,7 @@
         )
       : "";
     if (!parsedItems.length) {
+      if (isRecovery) stripParams();
       if (lost) {
         openDrawer();
         showNotice(lost);
@@ -5717,24 +5734,22 @@
       return false;
     }
 
+    if (isRecovery && state.items.length) {
+      var incomingKeys = Object.create(null);
+      parsedItems.forEach(function (item) {
+        incomingKeys[lineKey(item)] = true;
+      });
+      state.items = state.items.filter(function (existing) {
+        return !incomingKeys[lineKey(existing)];
+      });
+    }
     parsedItems.forEach(function (item) {
       state.items = addToList(state.items, item);
     });
     save();
     render();
     updateBadges();
-
-    if (typeof window !== "undefined" && window.history && window.history.replaceState) {
-      try {
-        params.delete("cart");
-        var newSearch = params.toString();
-        var newUrl =
-          window.location.pathname + (newSearch ? "?" + newSearch : "") + window.location.hash;
-        window.history.replaceState(null, "", newUrl);
-      } catch {
-        /* ignore */
-      }
-    }
+    stripParams();
     openDrawer();
     if (lost) showNotice(lost);
     announce(

@@ -378,26 +378,35 @@ export function reviewRequestEmail(product, siteOrigin, intro) {
   return { subject: `Quick one — how's the ${name} treating you?`, html, text };
 }
 
-/** Abandoned checkout: the Stripe-issued recovery URL, sent once. */
+/** Abandoned checkout: the Stripe-issued or storefront recovery URL, sent once. */
 export function recoveryEmail(recoveryUrl, intro) {
-  const lead = (typeof intro === "string" && intro.trim()) || DEFAULT_RECOVERY_INTRO;
+  const isStorefrontLink =
+    typeof recoveryUrl === "string" && /[?&]recovery=1(?:&|$)/.test(recoveryUrl);
+  const defaultLead = isStorefrontLink
+    ? "No judgment — checkout is a whole ordeal sometimes. This link reloads your cart in the shop so you can pick up right where you left off."
+    : DEFAULT_RECOVERY_INTRO;
+  const lead = (typeof intro === "string" && intro.trim()) || defaultLead;
+  const buttonLabel = isStorefrontLink ? "Return to your cart" : "Finish checking out";
+  const footerHtml = isStorefrontLink
+    ? "Small-batch items aren&#39;t held while you decide, so availability is checked again at checkout. If you changed your mind, that&#39;s allowed too — nothing has been charged."
+    : "This link is good for 30 days. If you changed your mind, that&#39;s allowed too — nothing has been charged.";
+  const footerText = isStorefrontLink
+    ? "Small-batch items aren't held while you decide, so availability is checked again at checkout. Nothing has been charged."
+    : "Good for 30 days. Nothing has been charged.";
+  const preheader = isStorefrontLink
+    ? "Reload your cart in the shop whenever you're ready."
+    : "Everything is still waiting in your cart whenever you're ready.";
   const bodyHtml =
     emailP(escapeHtml(lead)) +
-    renderEmailButton(recoveryUrl, "Finish checking out") +
-    emailP(
-      "This link is good for 30 days. If you changed your mind, that&#39;s allowed too — nothing has been charged.",
-      { muted: true, margin: "0" }
-    );
+    renderEmailButton(recoveryUrl, buttonLabel) +
+    emailP(footerHtml, { muted: true, margin: "0" });
   const html = renderEmailShell({
-    preheader: "Everything is still waiting in your cart whenever you're ready.",
+    preheader,
     heading: "You left something in your cart",
     bodyHtml
   });
   const text =
-    "You left something in your cart.\n\n" +
-    `${lead}\n\n` +
-    `${recoveryUrl}\n\n` +
-    "Good for 30 days. Nothing has been charged.";
+    "You left something in your cart.\n\n" + `${lead}\n\n` + `${recoveryUrl}\n\n` + footerText;
   return { subject: "You left something in your cart", html, text };
 }
 
@@ -1061,10 +1070,22 @@ export async function payOutLoyalty(env, db, args, now = Date.now()) {
  *
  * @returns {Promise<{queued: boolean, reason?: string}>}
  */
-export async function scheduleRecoveryEmail(db, session, now = Date.now()) {
+export async function scheduleRecoveryEmail(db, session, now = Date.now(), siteOrigin = "") {
   const recovery =
     (session.after_expiration && session.after_expiration.recovery) || session.recovery || {};
-  const url = typeof recovery.url === "string" ? recovery.url : "";
+  let url = typeof recovery.url === "string" ? recovery.url : "";
+  if (!url || !/^https:\/\//.test(url)) {
+    const recoveryCart =
+      session.metadata && typeof session.metadata.recovery_cart === "string"
+        ? session.metadata.recovery_cart.trim()
+        : "";
+    const origin = typeof siteOrigin === "string" ? siteOrigin.trim().replace(/\/+$/, "") : "";
+    if (recoveryCart && origin && /^https:\/\//.test(origin)) {
+      url = `${origin}/shop.html?cart=${encodeURIComponent(recoveryCart)}&recovery=1`;
+    } else {
+      url = "";
+    }
+  }
   if (!url || !/^https:\/\//.test(url)) return { queued: false, reason: "no_recovery_url" };
 
   const email =

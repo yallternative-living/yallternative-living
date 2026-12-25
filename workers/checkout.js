@@ -1533,7 +1533,7 @@ function resolveFreeShippingThresholdCents(catalog) {
  * prices matter.
  *
  * @returns {{lineItems: object[], retentionProductIds: string[],
- *   retentionCategories: string[]}}
+ *   retentionCategories: string[], recoveryCart: string}}
  */
 function buildLineItems(catalog, items, allocation, env, metadata, availability) {
   let giftLineIndex = 0;
@@ -1565,6 +1565,7 @@ function buildLineItems(catalog, items, allocation, env, metadata, availability)
   // prices; Stripe metadata is world-readable in the Dashboard.
   const retentionProductIds = [];
   const retentionCategories = [];
+  const recoveryTokens = [];
 
   const lineItems = items.map((item, lineIndex) => {
     if (!item || typeof item.id !== "string" || !item.id.trim()) {
@@ -1615,6 +1616,14 @@ function buildLineItems(catalog, items, allocation, env, metadata, availability)
       if (choiceText) {
         metadata[`custom_box_${boxLineIndex}_choices`] = truncate(choiceText, MAX_GIFT_TEXT_LEN);
       }
+      const boxChoiceMap = new Map(boxChoices.map((c) => [c.productId, c.label]));
+      const boxPairs = ids
+        .map(
+          (pid) =>
+            `${encodeURIComponent(String(pid))}=${encodeURIComponent(boxChoiceMap.get(String(pid)) || "")}`
+        )
+        .join("|");
+      recoveryTokens.push(`${CUSTOM_BOX_ID}:${boxQty}:~${boxPairs}`);
       return {
         name: `Build-Your-Own Box (${ids.length} items)`,
         image: null,
@@ -1825,6 +1834,23 @@ function buildLineItems(catalog, items, allocation, env, metadata, availability)
       if (entry.category) retentionCategories.push(entry.category);
     }
 
+    if (!isGiftCard && !isTicket) {
+      if (isBundle) {
+        if (bundleChoices.length) {
+          const bundlePairs = bundleChoices
+            .map((c) => `${encodeURIComponent(c.productId)}=${encodeURIComponent(c.label)}`)
+            .join("|");
+          recoveryTokens.push(`${entry.id}:${qty}:~${bundlePairs}`);
+        } else {
+          recoveryTokens.push(`${entry.id}:${qty}`);
+        }
+      } else if (variantOption && variantOption.label) {
+        recoveryTokens.push(`${entry.id}:${qty}:${variantOption.label}`);
+      } else {
+        recoveryTokens.push(`${entry.id}:${qty}`);
+      }
+    }
+
     /* What the order history needs to put this line back in the cart
        (routes/orders.js, assets/js/orders.js): the catalog id, the
        option that was matched server-side, and what kind of line it is.
@@ -1853,7 +1879,12 @@ function buildLineItems(catalog, items, allocation, env, metadata, availability)
       kind
     };
   });
-  return { lineItems, retentionProductIds, retentionCategories };
+  return {
+    lineItems,
+    retentionProductIds,
+    retentionCategories,
+    recoveryCart: recoveryTokens.join(",")
+  };
 }
 
 /**
@@ -2195,7 +2226,7 @@ async function handleCheckout(request, env, ctx, origin) {
         throw new ClientError(TICKETS_UNCOUNTED_MESSAGE, 503);
       }
 
-      const { lineItems, retentionProductIds, retentionCategories } = buildLineItems(
+      const { lineItems, retentionProductIds, retentionCategories, recoveryCart } = buildLineItems(
         catalog,
         items,
         allocation,
@@ -2691,6 +2722,30 @@ async function handleCheckout(request, env, ctx, origin) {
         // refusal above prevents in the drawer.
         params.append("allow_promotion_codes", "true");
       }
+      // Storefront cart-link recovery for tracked-stock carts. Stripe hosted
+      // recovery stays off whenever checkoutHolds is non-empty so expired
+      // sessions never bypass /api/checkout's live stock checks. Instead, carry
+      // the compact ?cart= string in metadata so checkout.session.expired can
+      // email a /shop.html?cart=...&recovery=1 link. Omitted when the cart has
+      // gift cards, workshop tickets, or market pickup, or when it would exceed
+      // Stripe's 500-char value cap (490 headroom) or MAX_METADATA_KEYS.
+      const allowStorefrontRecovery =
+        checkoutHolds.length > 0 &&
+        !cartHasGiftCardLine &&
+        !cartHasTicketLine &&
+        !isPickup &&
+        !(rawGiftCardPrecheck && typeof rawGiftCardPrecheck === "string") &&
+        !appliedGiftCardCode &&
+        !appliedGiftCardCouponId;
+      if (
+        allowStorefrontRecovery &&
+        recoveryCart &&
+        recoveryCart.length <= 490 &&
+        Object.keys(metadata).length < MAX_METADATA_KEYS
+      ) {
+        metadata.recovery_cart = recoveryCart;
+      }
+
       // Stripe hard-caps a session at 50 metadata keys and silently rejects
       // the request past that. Refuse the order here, with a message the
       // shopper can act on, rather than letting a large multi-card order
