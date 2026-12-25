@@ -4767,6 +4767,12 @@ body.shop-sheet-open {
     display: block;
     margin-bottom: 12px;
   }
+  & .wish-empty-cta {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+    margin-top: 16px;
+  }
 }
 
 .wish-drawer-foot {

@@ -2963,6 +2963,47 @@
     if (from !== null && again.setSelectionRange) again.setSelectionRange(from, to);
   }
 
+  function appliedGiftCardBannerHTML(card, opts) {
+    var buyingGC = !!(opts && opts.buyingGC);
+    var showCheckoutNote = !!(opts && opts.showCheckoutNote);
+    var share = opts && Number(opts.share) > 0 ? Number(opts.share) : 0;
+    var balText = buyingGC
+      ? tr(
+          "cart.giftCardPaused",
+          null,
+          "Paused — gift cards cannot be used to buy another gift card."
+        )
+      : share > 0
+        ? money(share) +
+          " applied · " +
+          tr("tpl.cartCardLeft", { amount: money(card.balance) }, money(card.balance) + " available")
+        : tr(
+            "tpl.cartCardLeft",
+            { amount: money(card.balance) },
+            money(card.balance) + " available"
+          );
+    return (
+      '<div class="yl-cart-giftcard-applied">' +
+      '  <div class="yl-cart-giftcard-applied-info">' +
+      '    <span class="yl-cart-giftcard-applied-code"><svg class="yl-cart-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 12 20 22 4 22 4 12"></polyline><rect x="2" y="7" width="20" height="5"></rect><line x1="12" y1="22" x2="12" y2="7"></line><path d="M12 7H7.5a2.5 2.5 0 0 1 0-5C11 2 12 7 12 7z"></path><path d="M12 7h4.5a2.5 2.5 0 0 0 0-5C13 2 12 7 12 7z"></path></svg> ' +
+      escapeHtml(card.code) +
+      "</span>" +
+      '    <span class="yl-cart-giftcard-applied-bal">' +
+      balText +
+      "</span>" +
+      (showCheckoutNote
+        ? '    <span class="yl-cart-giftcard-applied-note">Credit applies automatically at checkout</span>'
+        : "") +
+      "  </div>" +
+      '  <button type="button" class="yl-cart-giftcard-remove" data-gc-code="' +
+      escapeHtml(card.code) +
+      '" aria-label="Remove gift card ' +
+      escapeHtml(card.code) +
+      '">Remove</button>' +
+      "</div>"
+    );
+  }
+
   function renderDrawer() {
     ensureDrawer();
     if (seasonalNoticeEl) {
@@ -3032,14 +3073,47 @@
       var emptyCta = onShopPage()
         ? '<button type="button" class="btn btn-outline btn-sm yl-cart-empty-cta" data-cart-action="close">Keep browsing</button>'
         : '<a class="btn btn-outline btn-sm yl-cart-empty-cta" href="/shop.html">Keep browsing</a>';
+      var hasGC = state.appliedGiftCards.length > 0;
+      var emptyActionsHTML = hasGC
+        ? '<div class="yl-cart-empty-actions">' +
+          '<a class="btn btn-primary btn-sm yl-cart-empty-cta yl-cart-empty-bestsellers" href="/shop.html?sort=bestsellers">Browse Bestsellers</a>' +
+          emptyCta +
+          "</div>"
+        : emptyCta;
+      var emptyGcHTML = hasGC
+        ? state.appliedGiftCards
+            .map(function (c) {
+              return appliedGiftCardBannerHTML(c, { showCheckoutNote: true });
+            })
+            .join("")
+        : "";
       itemsEl.innerHTML =
-        '<div class="yl-cart-empty-state">' +
+        '<div class="yl-cart-empty-state' +
+        (hasGC ? " yl-cart-empty-state--with-gc" : "") +
+        '">' +
+        emptyGcHTML +
         (state.storageNotice
           ? '<p class="yl-cart-storage-notice">' + escapeHtml(state.storageNotice) + "</p>"
           : "") +
         '<p class="yl-cart-empty">Your cart is empty.</p>' +
-        emptyCta +
+        emptyActionsHTML +
         "</div>";
+      if (hasGC) {
+        Array.prototype.forEach.call(itemsEl.querySelectorAll(GC_REMOVE), function (btn) {
+          btn.addEventListener("click", function () {
+            var targetCode = btn.getAttribute("data-gc-code");
+            state.appliedGiftCards = targetCode
+              ? state.appliedGiftCards.filter(function (c) {
+                  return c && c.code !== targetCode;
+                })
+              : [];
+            save();
+            render();
+            if (itemsEl) focusQuietly(itemsEl.querySelector(".yl-cart-empty-cta"));
+            announce("Gift card removed");
+          });
+        });
+      }
       /* Keep the Undo offer when the removed line was the LAST one. Clearing
          the footer here used to drop the "Removed ... Undo" notice exactly
          when a shopper had just lost their whole cart with one tap (verified
@@ -3573,45 +3647,10 @@
       '<svg class="yl-cart-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 12 20 22 4 22 4 12"></polyline><rect x="2" y="7" width="20" height="5"></rect><line x1="12" y1="22" x2="12" y2="7"></line><path d="M12 7H7.5a2.5 2.5 0 0 1 0-5C11 2 12 7 12 7z"></path><path d="M12 7h4.5a2.5 2.5 0 0 0 0-5C13 2 12 7 12 7z"></path></svg>';
     var gcRowsHTML = state.appliedGiftCards
       .map(function (card, idx) {
-        var share = gcShares[idx] ? gcShares[idx].applied : 0;
-        var balText = buyingGC
-          ? tr(
-              "cart.giftCardPaused",
-              null,
-              "Paused — gift cards cannot be used to buy another gift card."
-            )
-          : share > 0
-            ? money(share) +
-              " applied · " +
-              tr(
-                "tpl.cartCardLeft",
-                { amount: money(card.balance) },
-                money(card.balance) + " available"
-              )
-            : tr(
-                "tpl.cartCardLeft",
-                { amount: money(card.balance) },
-                money(card.balance) + " available"
-              );
-        return (
-          '<div class="yl-cart-giftcard-applied">' +
-          '  <div class="yl-cart-giftcard-applied-info">' +
-          '    <span class="yl-cart-giftcard-applied-code">' +
-          gcIcon +
-          " " +
-          escapeHtml(card.code) +
-          "</span>" +
-          '    <span class="yl-cart-giftcard-applied-bal">' +
-          balText +
-          "</span>" +
-          "  </div>" +
-          '  <button type="button" class="yl-cart-giftcard-remove" data-gc-code="' +
-          escapeHtml(card.code) +
-          '" aria-label="Remove gift card ' +
-          escapeHtml(card.code) +
-          '">Remove</button>' +
-          "</div>"
-        );
+        return appliedGiftCardBannerHTML(card, {
+          buyingGC: buyingGC,
+          share: gcShares[idx] ? gcShares[idx].applied : 0
+        });
       })
       .join("");
     var gcFormHTML =
