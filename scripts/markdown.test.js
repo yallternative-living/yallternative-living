@@ -40,6 +40,7 @@ function eq(actual, expected, label) {
 console.log("Running markdown.js unit tests...\n");
 
 /* 1. Module shape: both entry points exist. */
+assert(typeof md.parseMarkdown === "function", "module exports parseMarkdown");
 assert(typeof md.renderMarkdown === "function", "module exports renderMarkdown");
 assert(typeof md.escapeHtml === "function", "module exports escapeHtml");
 assert(typeof md.safeLinkUrl === "function", "module exports safeLinkUrl");
@@ -170,7 +171,28 @@ eq(
   "a numbered item after a bullet starts a new list"
 );
 eq(md.renderMarkdown("para\n***\npara"), "<p>para</p><hr><p>para</p>", "*** is a divider");
+eq(md.renderMarkdown("+ one\n+ two"), "<ul><li>one</li><li>two</li></ul>", "+ bullet list");
+eq(
+  md.renderMarkdown("Try Bug Off B*tch and another Bug Off B*tch"),
+  "<p>Try Bug Off B*tch and another Bug Off B*tch</p>",
+  "mid-word asterisk is not emphasis"
+);
 eq(md.renderMarkdown("a\r\nb\r\n\r\nc"), "<p>a\nb</p><p>c</p>", "CRLF is normalised");
+
+/* 4b. Structured token output via parseMarkdown() for vDOM consumers (CMS preview). */
+(function testParseTokens() {
+  const tokens = md.parseMarkdown("## Heading\n\n_italic_ and __bold__\n\n***\n\n+ item one", {
+    headingLevel: 2
+  });
+  eq(tokens.length, 4, "parseMarkdown returns 4 blocks");
+  eq(tokens[0].type, "h", "first block is heading");
+  eq(tokens[0].level, 2, "heading level respects headingLevel option");
+  eq(tokens[1].type, "p", "second block is paragraph");
+  eq(tokens[1].children[0].type, "em", "_italic_ tokenizes as em");
+  eq(tokens[1].children[2].type, "strong", "__bold__ tokenizes as strong");
+  eq(tokens[2].type, "hr", "*** tokenizes as hr");
+  eq(tokens[3].type, "ul", "+ bullet tokenizes as ul");
+})();
 
 /* 5. Heading level: journal.html's in-page view puts the title in an <h2>,
    so post headings default to h3/h4; a static post page has an <h1> title

@@ -1,21 +1,29 @@
 /**
  * @fileoverview Sveltia CMS Live Preview Templates for Y'allternative Living.
  *
- * Implements real-time Product Card and Journal Post previews in the Sveltia
- * CMS split-pane editor using Sveltia's built-in React-compatible preview
- * engine (window.createClass, window.h, window.CMS.registerPreviewTemplate).
+ * Implements real-time storefront-styled previews for all 8 CMS sections in the
+ * Sveltia CMS split-pane editor using Sveltia's built-in React-compatible
+ * preview engine (window.createClass, window.h, window.CMS.registerPreviewTemplate):
+ *   1. products    — Product Card + Collapsible PDP Detail Preview
+ *   2. journal     — Journal Post (shared assets/js/markdown.js tokens) + Featured Product Card
+ *   3. storeConfig — Shop & Catalog Settings (catalog-config.json)
+ *   4. events      — Markets, Pop-Ups & Workshops (events.json)
+ *   5. reviews     — Customer Reviews (site-reviews.json)
+ *   6. content     — Site Settings, Banners & Homepage Copy (content.json)
+ *   7. quiz        — Apothecary Product Quiz (quiz.json)
+ *   8. socialFeed  — Social Feed Backup Photo Strip (social-feed.json)
  *
- * Includes a 1-click Dark / Light preview toggle so Savanna can inspect how
- * photos, badges, and copy look in both storefront themes before saving.
- *
- * Hardened against adversarial inputs:
- * - Prototype pollution defense (Object.prototype.hasOwnProperty guard on maps)
+ * Every preview includes a 1-click Dark / Light theme toggle and is hardened
+ * against adversarial inputs:
+ * - Prototype pollution defense (Object.prototype.hasOwnProperty / null-proto maps)
  * - Safe protocol validation (blocks protocol-relative //, javascript:, vbscript:,
  *   data:text/html, data:image/svg+xml, and control-char obfuscation)
  * - Clamped, non-negative price math (handles NaN, Infinity, and negative deltas)
  * - Strict type checking on strings, arrays, ratings, variants, and ingredients
- * - Gallery dot, tag, ingredient, and Markdown block caps (prevents DOM floods)
+ * - Explicit DOM flood caps across every collection and nested list
  * - Zero dangerouslySetInnerHTML: all Journal Markdown renders via safe vDOM nodes
+ *   built from assets/js/markdown.js's shared parseMarkdown() token output
+ * - Zero live interactive checkout forms, external embeds, or clickable links
  *
  * @see https://sveltiacms.app/en/docs/api/preview-templates
  * @see https://sveltiacms.app/en/docs/api/preview-styles
@@ -42,11 +50,24 @@
     root.CMS.registerPreviewStyle("/admin/preview.css");
   }
 
+  // Resolve shared Markdown parser (browser global from assets/js/markdown.js or Node require)
+  var sharedMarkdown =
+    (root && root.YL_MARKDOWN) ||
+    (typeof require === "function"
+      ? (function () {
+          try {
+            return require("../assets/js/markdown.js");
+          } catch {
+            return null;
+          }
+        })()
+      : null);
+
   var CATEGORY_MAP = {
     apparel: "Apparel",
     salves: "Salves & Balms",
     body: "Body & Skin",
-    soaks: "Bath Soaks",
+    soaks: "Soaks",
     potions: "Potions & Spellwork",
     ritual: "Ritual & Home",
     "gift-sets": "Gift Sets",
@@ -61,15 +82,239 @@
     "cruelty-free": "Cruelty-Free",
     organic: "Organic Ingredients",
     "locally-sourced": "Locally Sourced",
-    "instant-delivery": "Instant Delivery",
-    bestseller: "Bestseller"
+    "instant-delivery": "Instant Delivery"
+  };
+
+  var ALLERGEN_MAP = {
+    "tree-nuts": "Tree Nuts",
+    beeswax: "Beeswax",
+    "baking-soda": "Baking Soda",
+    "essential-oils": "Essential Oils",
+    lanolin: "Lanolin",
+    soy: "Soy",
+    fragrance: "Fragrance"
   };
 
   var PLACEHOLDER_IMAGE = "/assets/img/placeholder-coming-soon-1200.png";
   var MAX_GALLERY_DOTS = 8;
   var MAX_INGREDIENTS = 100;
   var MAX_TAG_PILLS = 20;
+  var MAX_VARIANTS = 30;
+  var MAX_SIZE_ROWS = 20;
+  var MAX_ALLERGENS = 20;
+  var MAX_PAIRS_WITH = 12;
   var MAX_MARKDOWN_BLOCKS = 120;
+  var MAX_LIST_ITEMS = 40;
+  var MAX_FAQ_ITEMS = 30;
+  var MAX_QUIZ_QUESTIONS = 10;
+  var MAX_QUIZ_OPTIONS = 12;
+  var MAX_SOCIAL_POSTS = 24;
+  var LOW_STOCK_THRESHOLD = 5;
+
+  // =========================================================================
+  // Shared Catalog & Product Data Store (fetched from assets/data/*.json)
+  // =========================================================================
+
+  var catalogState = {
+    categories: Object.create(null),
+    salesByCategory: Object.create(null),
+    productsById: Object.create(null),
+    loaded: false,
+    loading: false,
+    revision: 0
+  };
+  var catalogListeners = [];
+
+  function initDefaultCategories() {
+    var map = Object.create(null);
+    Object.keys(CATEGORY_MAP).forEach(function (k) {
+      map[k] = CATEGORY_MAP[k];
+    });
+    return map;
+  }
+
+  function resetCatalogData() {
+    catalogState.categories = initDefaultCategories();
+    catalogState.salesByCategory = Object.create(null);
+    catalogState.productsById = Object.create(null);
+    catalogState.loaded = false;
+    catalogState.loading = false;
+    catalogState.revision += 1;
+  }
+
+  function notifyCatalogListeners() {
+    catalogState.revision += 1;
+    for (var i = 0; i < catalogListeners.length; i++) {
+      var inst = catalogListeners[i];
+      if (inst && typeof inst.setState === "function") {
+        try {
+          inst.setState({ catalogRevision: catalogState.revision });
+        } catch {
+          /* ignore unmounted component */
+        }
+      }
+    }
+  }
+
+  function applyCatalogConfig(cfg) {
+    if (!cfg || typeof cfg !== "object") return;
+    if (Array.isArray(cfg.categories)) {
+      var nextCats = initDefaultCategories();
+      cfg.categories.slice(0, 60).forEach(function (c) {
+        if (
+          c &&
+          typeof c === "object" &&
+          typeof c.id === "string" &&
+          c.id.trim() &&
+          typeof c.label === "string" &&
+          c.label.trim()
+        ) {
+          nextCats[c.id.trim()] = c.label.trim();
+        }
+      });
+      catalogState.categories = nextCats;
+    }
+    if (Array.isArray(cfg.sales)) {
+      var nextSales = Object.create(null);
+      cfg.sales.slice(0, 60).forEach(function (s) {
+        if (s && typeof s === "object" && typeof s.category === "string" && s.category.trim()) {
+          var pct = Number(s.percentOff);
+          if (isFinite(pct) && pct > 0 && pct < 100) {
+            nextSales[s.category.trim()] = {
+              category: s.category.trim(),
+              percentOff: pct,
+              label: typeof s.label === "string" && s.label.trim() ? s.label.trim() : "Sale"
+            };
+          }
+        }
+      });
+      catalogState.salesByCategory = nextSales;
+    }
+  }
+
+  function applyProductsData(prodData) {
+    var list = Array.isArray(prodData)
+      ? prodData
+      : prodData && Array.isArray(prodData.products)
+        ? prodData.products
+        : null;
+    if (!list) return;
+    var nextMap = Object.create(null);
+    list.slice(0, 200).forEach(function (p) {
+      if (p && typeof p === "object" && typeof p.id === "string" && p.id.trim()) {
+        nextMap[p.id.trim()] = p;
+      }
+    });
+    catalogState.productsById = nextMap;
+  }
+
+  function setCatalogData(opts) {
+    if (!opts || typeof opts !== "object") return;
+    if (opts.categories || opts.sales) {
+      applyCatalogConfig(opts);
+    }
+    if (opts.products) {
+      applyProductsData(opts.products);
+    }
+    catalogState.loaded = true;
+    notifyCatalogListeners();
+  }
+
+  function loadCatalogDataOnce() {
+    if (catalogState.loaded || catalogState.loading) return;
+    if (typeof fetch !== "function") return;
+    catalogState.loading = true;
+
+    var fetches = [
+      fetch("/assets/data/catalog-config.json", { credentials: "same-origin" })
+        .then(function (res) {
+          return res && res.ok ? res.json() : null;
+        })
+        .then(function (json) {
+          if (json) applyCatalogConfig(json);
+        })
+        .catch(function () {
+          /* graceful offline/test fallback */
+        }),
+      fetch("/assets/data/products.json", { credentials: "same-origin" })
+        .then(function (res) {
+          return res && res.ok ? res.json() : null;
+        })
+        .then(function (json) {
+          if (json) applyProductsData(json);
+        })
+        .catch(function () {
+          /* graceful offline/test fallback */
+        })
+    ];
+
+    Promise.all(fetches).then(function () {
+      catalogState.loaded = true;
+      catalogState.loading = false;
+      notifyCatalogListeners();
+    });
+  }
+
+  function subscribeCatalog(inst) {
+    if (catalogListeners.indexOf(inst) === -1) {
+      catalogListeners.push(inst);
+    }
+    loadCatalogDataOnce();
+  }
+
+  function unsubscribeCatalog(inst) {
+    var idx = catalogListeners.indexOf(inst);
+    if (idx !== -1) catalogListeners.splice(idx, 1);
+  }
+
+  resetCatalogData();
+  if (typeof window !== "undefined" && typeof fetch === "function") {
+    loadCatalogDataOnce();
+  }
+
+  // =========================================================================
+  // Shared Sanitizers & Helpers
+  // =========================================================================
+
+  function safeString(val, fallback) {
+    if (typeof val === "string" && val.trim()) return val.trim();
+    return fallback !== undefined ? fallback : "";
+  }
+
+  function safeLookup(map, key, fallback) {
+    if (typeof key !== "string" || !key) return fallback;
+    if (map && Object.prototype.hasOwnProperty.call(map, key)) {
+      return map[key];
+    }
+    return fallback;
+  }
+
+  function resolveCategoryLabel(categoryId) {
+    if (typeof categoryId !== "string" || !categoryId.trim()) return "Apothecary";
+    var id = categoryId.trim();
+    var liveLabel = safeLookup(catalogState.categories, id, null);
+    if (typeof liveLabel === "string" && liveLabel) return liveLabel;
+    var defaultLabel = safeLookup(CATEGORY_MAP, id, null);
+    if (typeof defaultLabel === "string" && defaultLabel) return defaultLabel;
+    return id;
+  }
+
+  function resolveProductById(productId) {
+    if (typeof productId !== "string" || !productId.trim()) return null;
+    return safeLookup(catalogState.productsById, productId.trim(), null);
+  }
+
+  function preventLinkClick(e) {
+    if (e && typeof e.preventDefault === "function") e.preventDefault();
+  }
+
+  function resolveEntryData(props) {
+    var entry = props && props.entry;
+    var data =
+      entry && typeof entry.toJS === "function" ? entry.toJS().data : (entry && entry.data) || {};
+    if (!data || typeof data !== "object") return {};
+    return data;
+  }
 
   /**
    * Sanitizes image URLs to prevent script execution via dangerous protocols.
@@ -109,15 +354,12 @@
     return url;
   }
 
-  function syncPreviewDocumentTheme(props, theme) {
-    try {
-      var doc = (props && props.document) || (typeof document !== "undefined" ? document : null);
-      if (doc && doc.documentElement && typeof doc.documentElement.setAttribute === "function") {
-        doc.documentElement.setAttribute("data-theme", theme === "light" ? "light" : "dark");
-      }
-    } catch (e) {
-      /* ignore cross-document errors */
-    }
+  function resolveAssetUrl(getAsset, rawPath) {
+    if (typeof rawPath !== "string" || !rawPath.trim()) return PLACEHOLDER_IMAGE;
+    var trimmed = rawPath.trim();
+    var asset = typeof getAsset === "function" ? getAsset(trimmed) : null;
+    var url = asset ? asset.url || asset.toString() : trimmed;
+    return sanitizeImageUrl(url);
   }
 
   function sanitizeLinkUrl(rawUrl) {
@@ -125,8 +367,101 @@
     // eslint-disable-next-line no-control-regex
     var url = rawUrl.replace(/[\x00-\x1f\x7f]/g, "").trim();
     if (!url || url.startsWith("//")) return "";
-    if (/^https?:\/\//i.test(url) || url.startsWith("/")) return url;
+    if (/^(?:https?:\/\/|mailto:)/i.test(url) || url.startsWith("/")) return url;
+    if (/^[a-zA-Z0-9._/-]+(?:#[a-zA-Z0-9._-]+)?$/.test(url)) return "/" + url;
     return "";
+  }
+
+  function clampRating(val) {
+    var num = Number(val);
+    if (!isFinite(num)) return 5;
+    return Math.max(0, Math.min(5, num));
+  }
+
+  function renderStarsText(val) {
+    var fullCount = Math.round(clampRating(val));
+    return "★★★★★".slice(0, fullCount) + "☆☆☆☆☆".slice(fullCount, 5);
+  }
+
+  function isOptionSoldOut(opt) {
+    if (!opt || typeof opt !== "object") return false;
+    if (opt.soldOut === true) return true;
+    if (typeof opt.stock === "number" && isFinite(opt.stock) && opt.stock <= 0) return true;
+    return false;
+  }
+
+  function computeProductPricing(data, selectedOption) {
+    var basePrice = Number(data && data.price);
+    if (!isFinite(basePrice) || basePrice < 0) basePrice = 0;
+
+    var activeSale = false;
+    var saleLabel = "";
+    var effectiveBase = basePrice;
+    var originalBase = NaN;
+
+    var rawSale = data && data.sale;
+    if (rawSale && typeof rawSale === "object") {
+      var explicitSalePrice = Number(rawSale.price);
+      if (isFinite(explicitSalePrice) && explicitSalePrice > 0) {
+        activeSale = true;
+        saleLabel = safeString(rawSale.label, "Sale");
+        originalBase = basePrice;
+        effectiveBase = explicitSalePrice;
+      } else {
+        activeSale = true;
+        saleLabel = safeString(rawSale.label, "Sale");
+        var preBakedOrig = Number(data && data.originalPrice);
+        if (isFinite(preBakedOrig) && preBakedOrig > basePrice) {
+          originalBase = preBakedOrig;
+        }
+      }
+    } else if (rawSale) {
+      activeSale = true;
+      saleLabel = "Sale";
+      var origNum = Number(data && data.originalPrice);
+      if (isFinite(origNum) && origNum > basePrice) {
+        originalBase = origNum;
+      }
+    } else if (data && typeof data.category === "string" && data.category.trim()) {
+      var catSale = safeLookup(catalogState.salesByCategory, data.category.trim(), null);
+      if (catSale && isFinite(catSale.percentOff) && catSale.percentOff > 0 && catSale.percentOff < 100) {
+        activeSale = true;
+        saleLabel = safeString(catSale.label, "Sale");
+        originalBase = basePrice;
+        effectiveBase = Math.max(
+          0,
+          Math.round(basePrice * (1 - catSale.percentOff / 100) * 100) / 100
+        );
+      }
+    }
+
+    var delta =
+      selectedOption &&
+      typeof selectedOption.priceDelta === "number" &&
+      isFinite(selectedOption.priceDelta)
+        ? selectedOption.priceDelta
+        : 0;
+
+    var effectivePrice = Math.max(0, effectiveBase + delta);
+    var originalPrice = isFinite(originalBase) ? Math.max(0, originalBase + delta) : NaN;
+
+    return {
+      activeSale: activeSale,
+      saleLabel: saleLabel,
+      effectivePrice: effectivePrice,
+      originalPrice: originalPrice
+    };
+  }
+
+  function syncPreviewDocumentTheme(props, theme) {
+    try {
+      var doc = (props && props.document) || (typeof document !== "undefined" ? document : null);
+      if (doc && doc.documentElement && typeof doc.documentElement.setAttribute === "function") {
+        doc.documentElement.setAttribute("data-theme", theme === "light" ? "light" : "dark");
+      }
+    } catch {
+      /* ignore cross-document errors */
+    }
   }
 
   function renderPreviewToolbar(label, theme, onSelectTheme) {
@@ -186,27 +521,244 @@
     );
   }
 
-  /**
-   * Product Card Live Preview Component
-   */
+  // =========================================================================
+  // 1. ProductPreview (Card + Collapsible PDP Detail Summary)
+  // =========================================================================
+
+  function renderPdpDetailsSection(data) {
+    var sections = [];
+
+    // a. Scent Profile
+    if (data.scentProfile && typeof data.scentProfile === "object") {
+      var sp = data.scentProfile;
+      var top = safeString(sp.top);
+      var heart = safeString(sp.heart);
+      var base = safeString(sp.base);
+      var intensity = safeString(sp.intensity);
+      var scoreNum = Number(sp.intensityScore);
+      var hasScore = isFinite(scoreNum) && scoreNum > 0;
+      var clampedScore = hasScore ? Math.max(1, Math.min(5, Math.round(scoreNum))) : 0;
+
+      if (top || heart || base || intensity || hasScore) {
+        var noteRows = [];
+        if (top) {
+          noteRows.push(
+            h("div", { className: "cms-pdp-note-row", key: "top" }, h("strong", null, "Top: "), top)
+          );
+        }
+        if (heart) {
+          noteRows.push(
+            h(
+              "div",
+              { className: "cms-pdp-note-row", key: "heart" },
+              h("strong", null, "Heart: "),
+              heart
+            )
+          );
+        }
+        if (base) {
+          noteRows.push(
+            h(
+              "div",
+              { className: "cms-pdp-note-row", key: "base" },
+              h("strong", null, "Base: "),
+              base
+            )
+          );
+        }
+        var intensityEl = null;
+        if (intensity || hasScore) {
+          var dots = [];
+          for (var d = 1; d <= 5; d++) {
+            dots.push(
+              h("span", {
+                key: d,
+                className: "cms-intensity-dot" + (d <= clampedScore ? " is-filled" : ""),
+                "aria-hidden": "true"
+              })
+            );
+          }
+          intensityEl = h(
+            "div",
+            { className: "cms-pdp-intensity" },
+            h("span", { className: "cms-pdp-intensity-label" }, "Intensity: " + (intensity || clampedScore + "/5")),
+            hasScore ? h("span", { className: "cms-intensity-dots" }, dots) : null
+          );
+        }
+        sections.push(
+          h(
+            "div",
+            { className: "cms-pdp-block", key: "scent" },
+            h("h4", { className: "cms-pdp-heading" }, "Scent Profile"),
+            noteRows,
+            intensityEl
+          )
+        );
+      }
+    }
+
+    // b. Usage Guide
+    if (data.usageGuide && typeof data.usageGuide === "object") {
+      var ug = data.usageGuide;
+      var howToApply = safeString(ug.howToApply);
+      var storage = safeString(ug.storage);
+      var patchTest = safeString(ug.patchTest);
+      if (howToApply || storage || patchTest) {
+        sections.push(
+          h(
+            "div",
+            { className: "cms-pdp-block", key: "usage" },
+            h("h4", { className: "cms-pdp-heading" }, "How to Use & Storage"),
+            howToApply
+              ? h("p", { className: "cms-pdp-copy" }, h("strong", null, "How to Apply: "), howToApply)
+              : null,
+            storage
+              ? h("p", { className: "cms-pdp-copy" }, h("strong", null, "Storage: "), storage)
+              : null,
+            patchTest
+              ? h("p", { className: "cms-pdp-copy" }, h("strong", null, "Patch Test: "), patchTest)
+              : null
+          )
+        );
+      }
+    }
+
+    // c. Size Chart
+    if (data.sizeChart && typeof data.sizeChart === "object") {
+      var fitNote = safeString(data.sizeChart.fitNote);
+      var rows = Array.isArray(data.sizeChart.rows)
+        ? data.sizeChart.rows
+            .filter(function (r) {
+              return r && typeof r === "object";
+            })
+            .slice(0, MAX_SIZE_ROWS)
+        : [];
+      if (fitNote || rows.length > 0) {
+        var tableEl =
+          rows.length > 0
+            ? h(
+                "table",
+                { className: "cms-size-chart-table" },
+                h(
+                  "thead",
+                  null,
+                  h(
+                    "tr",
+                    null,
+                    h("th", null, "Size"),
+                    h("th", null, "Chest"),
+                    h("th", null, "Length"),
+                    h("th", null, "Notes")
+                  )
+                ),
+                h(
+                  "tbody",
+                  null,
+                  rows.map(function (r, idx) {
+                    return h(
+                      "tr",
+                      { key: idx },
+                      h("td", null, safeString(r.size, "—")),
+                      h("td", null, safeString(r.chest, "—")),
+                      h("td", null, safeString(r.length, "—")),
+                      h("td", null, safeString(r.notes, "—"))
+                    );
+                  })
+                )
+              )
+            : null;
+        sections.push(
+          h(
+            "div",
+            { className: "cms-pdp-block", key: "sizeChart" },
+            h("h4", { className: "cms-pdp-heading" }, "Size Chart"),
+            fitNote ? h("p", { className: "cms-pdp-copy" }, fitNote) : null,
+            tableEl
+          )
+        );
+      }
+    }
+
+    // d. Allergens
+    if (Array.isArray(data.allergens) && data.allergens.length > 0) {
+      var allergenChips = data.allergens
+        .filter(function (a) {
+          return typeof a === "string" && a.trim().length > 0;
+        })
+        .slice(0, MAX_ALLERGENS)
+        .map(function (a, idx) {
+          var key = a.trim();
+          var label = safeLookup(ALLERGEN_MAP, key, key);
+          return h("span", { className: "cms-allergen-pill", key: idx }, String(label));
+        });
+      if (allergenChips.length > 0) {
+        sections.push(
+          h(
+            "div",
+            { className: "cms-pdp-block", key: "allergens" },
+            h("h4", { className: "cms-pdp-heading" }, "Allergens"),
+            h("div", { className: "cms-pdp-chips" }, allergenChips)
+          )
+        );
+      }
+    }
+
+    // e. Pairs With
+    if (Array.isArray(data.pairsWith) && data.pairsWith.length > 0) {
+      var pairChips = data.pairsWith
+        .filter(function (pid) {
+          return typeof pid === "string" && pid.trim().length > 0;
+        })
+        .slice(0, MAX_PAIRS_WITH)
+        .map(function (pid, idx) {
+          var cleanId = pid.trim();
+          var linked = resolveProductById(cleanId);
+          var label = linked && typeof linked.name === "string" ? linked.name : cleanId;
+          return h("span", { className: "cms-pair-pill", key: idx }, label);
+        });
+      if (pairChips.length > 0) {
+        sections.push(
+          h(
+            "div",
+            { className: "cms-pdp-block", key: "pairsWith" },
+            h("h4", { className: "cms-pdp-heading" }, "Pairs Well With"),
+            h("div", { className: "cms-pdp-chips" }, pairChips)
+          )
+        );
+      }
+    }
+
+    if (!sections.length) return null;
+
+    return h(
+      "details",
+      { className: "cms-pdp-details", open: true },
+      h("summary", { className: "cms-pdp-summary" }, "Product Detail Page Preview"),
+      h("div", { className: "cms-pdp-body" }, sections)
+    );
+  }
+
   var ProductPreview = createClass({
     getInitialState: function () {
       return {
         activeImageIndex: 0,
         selectedVariantIndex: 0,
-        previewTheme: "dark"
+        previewTheme: "dark",
+        catalogRevision: catalogState.revision
       };
+    },
+
+    componentDidMount: function () {
+      subscribeCatalog(this);
+    },
+
+    componentWillUnmount: function () {
+      unsubscribeCatalog(this);
     },
 
     render: function () {
       var self = this;
-      var entry = this.props && this.props.entry;
-      var data =
-        entry && typeof entry.toJS === "function" ? entry.toJS().data : (entry && entry.data) || {};
-
-      if (!data || typeof data !== "object") {
-        data = {};
-      }
+      var data = resolveEntryData(this.props);
 
       var previewTheme =
         this.state && this.state.previewTheme === "light" ? "light" : "dark";
@@ -228,9 +780,7 @@
 
       var resolvedImages = rawImages
         .map(function (imgPath) {
-          var asset = typeof getAsset === "function" ? getAsset(imgPath) : null;
-          var url = asset ? asset.url || asset.toString() : imgPath;
-          return sanitizeImageUrl(url);
+          return resolveAssetUrl(getAsset, imgPath);
         })
         .filter(Boolean);
 
@@ -257,7 +807,7 @@
                 className: "card-gallery-dot" + (idx === activeIdx ? " active" : ""),
                 "aria-label": "View photo " + (idx + 1) + " of " + resolvedImages.length,
                 onClick: function (e) {
-                  e.preventDefault();
+                  preventLinkClick(e);
                   self.setState({ activeImageIndex: idx });
                 }
               })
@@ -267,18 +817,13 @@
         galleryDots = h("div", { className: "card-gallery-dots" }, dots);
       }
 
-      // 2. Category Eyebrow (Prototype-safe lookup)
-      var catLabel = "Apothecary";
-      if (typeof data.category === "string" && data.category.length > 0) {
-        if (Object.prototype.hasOwnProperty.call(CATEGORY_MAP, data.category)) {
-          catLabel = CATEGORY_MAP[data.category];
-        } else {
-          catLabel = data.category;
-        }
-      }
+      // 2. Category Eyebrow (Dynamic catalog-config.json lookup with safe fallback)
+      var catLabel = resolveCategoryLabel(data.category);
 
-      // 3. Tag Pills (Prototype-safe lookup, sanitized children)
+      // 3. Tag Pills (Excludes "bestseller" to match assets/js/main.js:L4456-L4461)
       var tagPills = null;
+      var hasBestsellerTag =
+        Array.isArray(data.tags) && data.tags.indexOf("bestseller") !== -1;
       if (Array.isArray(data.tags) && data.tags.length > 0) {
         var pills = data.tags
           .filter(function (tagKey) {
@@ -286,9 +831,7 @@
           })
           .slice(0, MAX_TAG_PILLS)
           .map(function (tagKey) {
-            var tagLabel = Object.prototype.hasOwnProperty.call(TAG_MAP, tagKey)
-              ? TAG_MAP[tagKey]
-              : tagKey;
+            var tagLabel = safeLookup(TAG_MAP, tagKey, tagKey);
             return h("span", { className: "tag-pill", key: tagKey }, String(tagLabel));
           });
         if (pills.length > 0) {
@@ -306,8 +849,7 @@
 
         if (ratingCount >= 1) {
           ratingVal = Math.max(0, Math.min(5, ratingVal));
-          var fullCount = Math.round(ratingVal);
-          var stars = "★★★★★".slice(0, fullCount) + "☆☆☆☆☆".slice(fullCount, 5);
+          var stars = renderStarsText(ratingVal);
           var reviewSuffix = ratingCount === 1 ? " review" : " reviews";
           var ratingText = ratingVal.toFixed(1) + " · " + ratingCount + reviewSuffix;
 
@@ -320,10 +862,84 @@
         }
       }
 
-      // 5. Badges (Stock, Sale, Bestseller, Coming Soon)
+      // 5. Variants Selector (Treats opt.stock === 0 as sold out like build-site-data.js)
+      var variantOptions = [];
+      if (data.variants && Array.isArray(data.variants.options)) {
+        variantOptions = data.variants.options
+          .filter(function (opt) {
+            return opt && typeof opt === "object";
+          })
+          .slice(0, MAX_VARIANTS);
+      }
+      var hasVariants = variantOptions.length > 0;
+      var selectedOptIdx = parseInt(this.state && this.state.selectedVariantIndex, 10) || 0;
+      if (selectedOptIdx < 0 || selectedOptIdx >= variantOptions.length) {
+        selectedOptIdx = 0;
+      }
+      var selectedOption = hasVariants ? variantOptions[selectedOptIdx] : null;
+      var allVariantsSoldOut =
+        hasVariants &&
+        variantOptions.every(function (opt) {
+          return isOptionSoldOut(opt);
+        });
+      var selectedOptionSoldOut = !!(selectedOption && isOptionSoldOut(selectedOption));
+
+      var variantPicker = null;
+      if (hasVariants) {
+        var optionsEls = variantOptions.map(function (opt, idx) {
+          var label = safeString(opt.label, "Option " + (idx + 1));
+          var optOut = isOptionSoldOut(opt);
+          var suffix = optOut ? " — sold out" : "";
+          return h("option", { key: idx, value: idx, disabled: optOut }, label + suffix);
+        });
+        variantPicker = h(
+          "label",
+          { className: "variant-select-wrap" },
+          h(
+            "span",
+            { className: "variant-select-label" },
+            safeString(data.variants && data.variants.name, "Option")
+          ),
+          h(
+            "select",
+            {
+              className: "variant-select",
+              value: selectedOptIdx,
+              onChange: function (e) {
+                self.setState({ selectedVariantIndex: parseInt(e.target.value, 10) || 0 });
+              }
+            },
+            optionsEls
+          )
+        );
+      }
+
+      // 6. Pricing Math (sale.price + active category sales + variant priceDelta)
+      var pricing = computeProductPricing(data, selectedOption);
+      var priceString = "$" + pricing.effectivePrice.toFixed(2);
+      if (hasVariants && variantOptions.length > 1 && !selectedOption) {
+        priceString = "From " + priceString;
+      }
+
+      var priceEl = h("span", { className: "price" }, priceString);
+      if (
+        pricing.activeSale &&
+        isFinite(pricing.originalPrice) &&
+        pricing.originalPrice > pricing.effectivePrice
+      ) {
+        priceEl = h(
+          "span",
+          { className: "price" },
+          priceString + " ",
+          h("s", { className: "original-price" }, "$" + pricing.originalPrice.toFixed(2))
+        );
+      }
+
+      // 7. Badges (Stock, Sale, Bestseller from tags only, Coming Soon)
       var isSoldOut =
         data.inStock === false ||
-        (typeof data.stock === "number" && isFinite(data.stock) && data.stock <= 0);
+        (typeof data.stock === "number" && isFinite(data.stock) && data.stock <= 0) ||
+        allVariantsSoldOut;
       var badges = [];
 
       if (data.comingSoon) {
@@ -341,122 +957,49 @@
         }
       } else if (isSoldOut) {
         badges.push(h("span", { className: "stock-badge sold-out", key: "soldOut" }, "Sold Out"));
-      } else if (
-        typeof data.stock === "number" &&
-        isFinite(data.stock) &&
-        data.stock > 0 &&
-        data.stock <= 5
-      ) {
+      } else {
+        var lowStockCount = null;
+        if (
+          selectedOption &&
+          typeof selectedOption.stock === "number" &&
+          isFinite(selectedOption.stock) &&
+          selectedOption.stock > 0 &&
+          selectedOption.stock <= LOW_STOCK_THRESHOLD
+        ) {
+          lowStockCount = Math.floor(selectedOption.stock);
+        } else if (
+          typeof data.stock === "number" &&
+          isFinite(data.stock) &&
+          data.stock > 0 &&
+          data.stock <= LOW_STOCK_THRESHOLD
+        ) {
+          lowStockCount = Math.floor(data.stock);
+        }
+        if (lowStockCount !== null) {
+          badges.push(
+            h(
+              "span",
+              { className: "stock-badge low-stock", key: "lowStock" },
+              "Only " + lowStockCount + " left"
+            )
+          );
+        }
+      }
+
+      if (pricing.activeSale) {
         badges.push(
           h(
             "span",
-            { className: "stock-badge low-stock", key: "lowStock" },
-            "Only " + Math.floor(data.stock) + " left"
+            { className: "stock-badge sale-badge", key: "sale" },
+            pricing.saleLabel || "Sale"
           )
         );
       }
 
-      if (data.sale) {
-        var saleLabel = "Sale";
-        if (
-          typeof data.sale === "object" &&
-          typeof data.sale.label === "string" &&
-          data.sale.label.trim()
-        ) {
-          saleLabel = data.sale.label.trim();
-        }
-        badges.push(h("span", { className: "stock-badge sale-badge", key: "sale" }, saleLabel));
-      }
-
-      var isBestseller = !!(
-        data.bestseller ||
-        (Array.isArray(data.tags) && data.tags.indexOf("bestseller") !== -1)
-      );
-      if (isBestseller) {
+      // Matches cardFlagHTML() in assets/js/main.js — supports boolean bestseller or legacy tag
+      if (Boolean(data.bestseller) || hasBestsellerTag) {
         badges.push(
           h("span", { className: "stock-badge bestseller-badge", key: "bestseller" }, "Bestseller")
-        );
-      }
-
-      // 6. Variants Selector
-      var variantOptions = [];
-      if (data.variants && Array.isArray(data.variants.options)) {
-        variantOptions = data.variants.options.filter(function (opt) {
-          return opt && typeof opt === "object";
-        });
-      }
-      var hasVariants = variantOptions.length > 0;
-      var selectedOptIdx = parseInt(this.state && this.state.selectedVariantIndex, 10) || 0;
-      if (selectedOptIdx < 0 || selectedOptIdx >= variantOptions.length) {
-        selectedOptIdx = 0;
-      }
-      var selectedOption = hasVariants ? variantOptions[selectedOptIdx] : null;
-
-      var variantPicker = null;
-      if (hasVariants) {
-        var optionsEls = variantOptions.map(function (opt, idx) {
-          var label =
-            typeof opt.label === "string" && opt.label.trim()
-              ? opt.label.trim()
-              : "Option " + (idx + 1);
-          var suffix = opt.soldOut ? " — sold out" : "";
-          return h(
-            "option",
-            { key: idx, value: idx, disabled: !!opt.soldOut },
-            label + suffix
-          );
-        });
-        variantPicker = h(
-          "label",
-          { className: "variant-select-wrap" },
-          h(
-            "span",
-            { className: "variant-select-label" },
-            (data.variants && typeof data.variants.name === "string" && data.variants.name.trim()) ||
-              "Option"
-          ),
-          h(
-            "select",
-            {
-              className: "variant-select",
-              value: selectedOptIdx,
-              onChange: function (e) {
-                self.setState({ selectedVariantIndex: parseInt(e.target.value, 10) || 0 });
-              }
-            },
-            optionsEls
-          )
-        );
-      }
-
-      // 7. Pricing Math (Clamped at >= 0, handles non-numeric & deltas)
-      var basePrice = Number(data.price);
-      if (!isFinite(basePrice) || basePrice < 0) {
-        basePrice = 0;
-      }
-
-      var effectivePrice = basePrice;
-      if (
-        selectedOption &&
-        typeof selectedOption.priceDelta === "number" &&
-        isFinite(selectedOption.priceDelta)
-      ) {
-        effectivePrice = Math.max(0, basePrice + selectedOption.priceDelta);
-      }
-
-      var priceString = "$" + effectivePrice.toFixed(2);
-      if (hasVariants && variantOptions.length > 1 && !selectedOption) {
-        priceString = "From " + priceString;
-      }
-
-      var priceEl = h("span", { className: "price" }, priceString);
-      var numOrigPrice = Number(data.originalPrice);
-      if (data.sale && isFinite(numOrigPrice) && numOrigPrice > effectivePrice) {
-        priceEl = h(
-          "span",
-          { className: "price" },
-          priceString + " ",
-          h("s", { className: "original-price" }, "$" + numOrigPrice.toFixed(2))
         );
       }
 
@@ -468,7 +1011,7 @@
         buttonText = "Coming Soon";
         buttonClass = "btn btn-outline btn-sm";
         buttonDisabled = true;
-      } else if (isSoldOut || (selectedOption && selectedOption.soldOut)) {
+      } else if (isSoldOut || selectedOptionSoldOut) {
         buttonText = "Sold Out";
         buttonClass = "btn btn-outline btn-sm";
         buttonDisabled = true;
@@ -497,10 +1040,12 @@
             h(
               "summary",
               null,
-              (typeof data.ingredientsLabel === "string" && data.ingredientsLabel.trim()) ||
-                (data.category === "apparel" || data.category === "potions"
+              safeString(
+                data.ingredientsLabel,
+                data.category === "apparel" || data.category === "potions"
                   ? "Materials"
-                  : "Ingredients")
+                  : "Ingredients"
+              )
             ),
             h("ul", null, ingredientItems)
           );
@@ -508,14 +1053,13 @@
       }
 
       // 10. Title & Blurb (Type guarded to avoid React child object errors)
-      var nameText =
-        typeof data.name === "string" && data.name.trim() ? data.name : "Untitled Product";
-      var blurbText =
-        typeof data.blurb === "string" && data.blurb.trim()
-          ? data.blurb
-          : "No description provided yet.";
+      var nameText = safeString(data.name, "Untitled Product");
+      var blurbText = safeString(data.blurb, "No description provided yet.");
 
-      // Assemble Product Card
+      // 11. Collapsible PDP Details Preview
+      var pdpDetailsEl = renderPdpDetailsSection(data);
+
+      // Assemble Product Card + PDP Details
       return h(
         "div",
         { className: "cms-preview-wrapper", "data-preview-theme": previewTheme },
@@ -551,9 +1095,7 @@
                   {
                     className: "card-title-link",
                     href: "#",
-                    onClick: function (e) {
-                      e.preventDefault();
-                    }
+                    onClick: preventLinkClick
                   },
                   nameText
                 )
@@ -569,169 +1111,228 @@
                 h("div", { className: "card-foot-row" }, priceEl, actionButton)
               )
             )
-          )
+          ),
+          pdpDetailsEl
         )
       );
     }
   });
 
-  /**
-   * Renders safe inline Markdown (**bold**, boundary-aware *italic*, and
-   * protocol-validated [label](url) links) as pure React/vDOM children so
-   * mid-word asterisks like "Bug Off B*tch" are never corrupted and raw HTML
-   * can never execute.
-   */
-  function renderInlineMarkdown(text) {
-    var nodes = [];
-    var str = String(text || "");
-    var re = /\[([^\]]+)\]\(([^)\s]+)\)|\*\*([^*\n]+)\*\*|(^|[\s([{'"“‘—–-])\*([^*\s][^*\n]*?[^*\s]|[^*\s])\*(?=$|[\s)\]}'"”’.,!?;:—–-])/g;
-    var lastIdx = 0;
-    var match;
-    var key = 0;
-    while ((match = re.exec(str))) {
-      if (match.index > lastIdx) {
-        nodes.push(str.slice(lastIdx, match.index));
-      }
-      if (match[1] !== undefined && match[2] !== undefined) {
-        var safeHref = sanitizeLinkUrl(match[2]);
+  // =========================================================================
+  // 2. JournalPreview (Shared assets/js/markdown.js tokens + Featured Product)
+  // =========================================================================
+
+  function renderInlineTokensToVdom(tokens, keyPrefix) {
+    var out = [];
+    if (!Array.isArray(tokens)) return out;
+    for (var i = 0; i < tokens.length; i++) {
+      var tok = tokens[i];
+      if (!tok || typeof tok !== "object") continue;
+      var k = keyPrefix + "-" + i;
+      if (tok.type === "text") {
+        out.push(String(tok.text || ""));
+      } else if (tok.type === "strong") {
+        out.push(h("strong", { key: k }, renderInlineTokensToVdom(tok.children, k)));
+      } else if (tok.type === "em") {
+        out.push(h("em", { key: k }, renderInlineTokensToVdom(tok.children, k)));
+      } else if (tok.type === "link") {
+        var safeHref = sanitizeLinkUrl(tok.href);
+        var linkChildren = renderInlineTokensToVdom(tok.children, k);
         if (safeHref) {
-          nodes.push(
+          out.push(
             h(
               "a",
               {
-                key: "a-" + key++,
+                key: k,
                 href: safeHref,
-                onClick: function (e) {
-                  e.preventDefault();
-                }
+                onClick: preventLinkClick
               },
-              match[1]
+              linkChildren
             )
           );
         } else {
-          nodes.push(match[1]);
+          out = out.concat(linkChildren);
         }
-      } else if (match[3] !== undefined) {
-        nodes.push(h("strong", { key: "b-" + key++ }, match[3]));
-      } else if (match[5] !== undefined) {
-        if (match[4]) nodes.push(match[4]);
-        nodes.push(h("em", { key: "i-" + key++ }, match[5]));
       }
-      lastIdx = re.lastIndex;
     }
-    if (lastIdx < str.length) {
-      nodes.push(str.slice(lastIdx));
-    }
-    return nodes.length ? nodes : [str];
+    return out;
   }
 
   function renderJournalMarkdown(rawContent) {
     if (typeof rawContent !== "string" || !rawContent.trim()) {
       return [h("p", { key: "empty" }, "Start writing your Journal post on the left...")];
     }
-    var lines = rawContent.replace(/\r\n?/g, "\n").split("\n");
-    var blocks = [];
-    var para = [];
-    var listItems = [];
-    var listType = null;
-
-    function flushPara() {
-      if (!para.length) return;
-      blocks.push(h("p", { key: "p-" + blocks.length }, renderInlineMarkdown(para.join(" "))));
-      para = [];
-    }
-
-    function flushList() {
-      if (!listItems.length) return;
-      var tag = listType === "ol" ? "ol" : "ul";
-      blocks.push(
-        h(
-          tag,
-          { key: tag + "-" + blocks.length },
-          listItems.map(function (item, idx) {
-            return h("li", { key: idx }, renderInlineMarkdown(item));
-          })
-        )
-      );
-      listItems = [];
-      listType = null;
-    }
-
-    for (var i = 0; i < lines.length && blocks.length < MAX_MARKDOWN_BLOCKS; i++) {
-      var trimmed = lines[i].trim();
-      if (!trimmed) {
-        flushPara();
-        flushList();
-        continue;
+    if (sharedMarkdown && typeof sharedMarkdown.parseMarkdown === "function") {
+      var parsed = sharedMarkdown.parseMarkdown(rawContent, { headingLevel: 2 });
+      var vdomBlocks = [];
+      var limit = Math.min(parsed.length, MAX_MARKDOWN_BLOCKS);
+      for (var i = 0; i < limit; i++) {
+        var b = parsed[i];
+        if (!b || typeof b !== "object") continue;
+        if (b.type === "p") {
+          vdomBlocks.push(h("p", { key: "p-" + i }, renderInlineTokensToVdom(b.children, "p-" + i)));
+        } else if (b.type === "hr") {
+          vdomBlocks.push(h("hr", { key: "hr-" + i, className: "cms-journal-hr" }));
+        } else if (b.type === "h") {
+          var lvl = Math.max(2, Math.min(6, Number(b.level) || 2));
+          vdomBlocks.push(
+            h("h" + lvl, { key: "h-" + i }, renderInlineTokensToVdom(b.children, "h-" + i))
+          );
+        } else if (b.type === "ul" || b.type === "ol") {
+          var listItems = Array.isArray(b.items) ? b.items : [];
+          vdomBlocks.push(
+            h(
+              b.type,
+              { key: b.type + "-" + i },
+              listItems.map(function (itemTokens, idx) {
+                return h("li", { key: idx }, renderInlineTokensToVdom(itemTokens, "li-" + i + "-" + idx));
+              })
+            )
+          );
+        }
       }
-      if (/^###\s+/.test(trimmed)) {
-        flushPara();
-        flushList();
-        blocks.push(
-          h("h3", { key: "h3-" + blocks.length }, renderInlineMarkdown(trimmed.replace(/^###\s+/, "")))
-        );
-      } else if (/^##\s+/.test(trimmed)) {
-        flushPara();
-        flushList();
-        blocks.push(
-          h("h2", { key: "h2-" + blocks.length }, renderInlineMarkdown(trimmed.replace(/^##\s+/, "")))
-        );
-      } else if (/^[-*]\s+/.test(trimmed)) {
-        flushPara();
-        if (listType && listType !== "ul") flushList();
-        listType = "ul";
-        listItems.push(trimmed.replace(/^[-*]\s+/, ""));
-      } else if (/^\d+\.\s+/.test(trimmed)) {
-        flushPara();
-        if (listType && listType !== "ol") flushList();
-        listType = "ol";
-        listItems.push(trimmed.replace(/^\d+\.\s+/, ""));
-      } else {
-        flushList();
-        para.push(trimmed);
-      }
+      return vdomBlocks.length
+        ? vdomBlocks
+        : [h("p", { key: "empty" }, "Start writing your Journal post on the left...")];
     }
-    flushPara();
-    flushList();
-    return blocks;
+
+    // Graceful plain-text fallback if assets/js/markdown.js is unavailable
+    return rawContent
+      .replace(/\r\n?/g, "\n")
+      .split(/\n{2,}/)
+      .slice(0, MAX_MARKDOWN_BLOCKS)
+      .map(function (para, idx) {
+        return h("p", { key: "fb-" + idx }, para);
+      });
   }
 
-  /**
-   * Journal Post Live Preview Component
-   */
+  function renderJournalFeaturedProduct(featuredProductId) {
+    var cleanId = safeString(featuredProductId);
+    if (!cleanId) return null;
+
+    var product = resolveProductById(cleanId);
+    if (!product) {
+      return h(
+        "aside",
+        { className: "cms-journal-featured", "aria-label": "Featured Product" },
+        h(
+          "div",
+          { className: "cms-journal-featured-header" },
+          h("span", { className: "cms-journal-featured-pill" }, "Featured in this Article"),
+          h("h4", null, "Linked Product: " + cleanId)
+        ),
+        h(
+          "p",
+          { className: "cms-journal-featured-note" },
+          "Product card will display automatically on the published post."
+        )
+      );
+    }
+
+    var pricing = computeProductPricing(product, null);
+    var thumbUrl = sanitizeImageUrl(product.image);
+    var catLabel = resolveCategoryLabel(product.category);
+    var scentLabel = safeString(product.scent);
+    var prodName = safeString(product.name, cleanId);
+    var prodBlurb = safeString(product.blurb);
+
+    return h(
+      "aside",
+      { className: "cms-journal-featured", "aria-label": "Featured Product" },
+      h(
+        "div",
+        { className: "cms-journal-featured-header" },
+        h("span", { className: "cms-journal-featured-pill" }, "Featured in this Article"),
+        h("h4", null, "Small-Batch Botanical Care")
+      ),
+      h(
+        "div",
+        { className: "cms-journal-featured-body" },
+        h("img", {
+          className: "cms-journal-featured-thumb",
+          src: thumbUrl,
+          alt: prodName,
+          width: 96,
+          height: 96,
+          loading: "lazy"
+        }),
+        h(
+          "div",
+          { className: "cms-journal-featured-details" },
+          h(
+            "div",
+            { className: "cms-journal-featured-badges" },
+            h("span", { className: "cms-journal-tag" }, catLabel),
+            scentLabel ? h("span", { className: "cms-journal-tag" }, scentLabel) : null
+          ),
+          h("h5", { className: "cms-journal-featured-title" }, prodName),
+          prodBlurb ? h("p", { className: "cms-journal-featured-blurb" }, prodBlurb) : null,
+          h(
+            "div",
+            { className: "cms-journal-featured-foot" },
+            h(
+              "span",
+              { className: "price" },
+              "$" + pricing.effectivePrice.toFixed(2),
+              pricing.activeSale &&
+                isFinite(pricing.originalPrice) &&
+                pricing.originalPrice > pricing.effectivePrice
+                ? [
+                    " ",
+                    h(
+                      "s",
+                      { key: "orig", className: "original-price" },
+                      "$" + pricing.originalPrice.toFixed(2)
+                    )
+                  ]
+                : null
+            ),
+            h(
+              "span",
+              { className: "btn btn-primary btn-sm cms-preview-inert-btn" },
+              "View Product"
+            )
+          )
+        )
+      )
+    );
+  }
+
   var JournalPreview = createClass({
     getInitialState: function () {
-      return { previewTheme: "dark" };
+      return { previewTheme: "dark", catalogRevision: catalogState.revision };
+    },
+
+    componentDidMount: function () {
+      subscribeCatalog(this);
+    },
+
+    componentWillUnmount: function () {
+      unsubscribeCatalog(this);
     },
 
     render: function () {
       var self = this;
-      var entry = this.props && this.props.entry;
-      var data =
-        entry && typeof entry.toJS === "function" ? entry.toJS().data : (entry && entry.data) || {};
-      if (!data || typeof data !== "object") data = {};
+      var data = resolveEntryData(this.props);
 
       var previewTheme =
         this.state && this.state.previewTheme === "light" ? "light" : "dark";
       syncPreviewDocumentTheme(this.props, previewTheme);
       var getAsset = this.props && this.props.getAsset;
 
-      var title =
-        typeof data.title === "string" && data.title.trim() ? data.title.trim() : "Untitled Post";
-      var excerpt = typeof data.excerpt === "string" ? data.excerpt.trim() : "";
+      var title = safeString(data.title, "Untitled Post");
+      var excerpt = safeString(data.excerpt);
       var content = typeof data.content === "string" ? data.content : "";
-      var dateStr = typeof data.date === "string" ? data.date.trim() : "";
+      var dateStr = safeString(data.date);
 
       var readingTime =
-        typeof data.readingTime === "string" && data.readingTime.trim()
-          ? data.readingTime.trim()
-          : Math.max(1, Math.ceil(content.trim().split(/\s+/).filter(Boolean).length / 200)) +
-            " min read";
+        safeString(data.readingTime) ||
+        Math.max(1, Math.ceil(content.trim().split(/\s+/).filter(Boolean).length / 200)) +
+          " min read";
 
       var heroEl = null;
       if (typeof data.image === "string" && data.image.trim()) {
-        var asset = typeof getAsset === "function" ? getAsset(data.image.trim()) : null;
-        var resolvedUrl = sanitizeImageUrl(asset ? asset.url || asset.toString() : data.image.trim());
+        var resolvedUrl = resolveAssetUrl(getAsset, data.image.trim());
         heroEl = h("img", { className: "cms-journal-hero", src: resolvedUrl, alt: title });
       }
 
@@ -754,6 +1355,8 @@
       if (dateStr) metaParts.push(dateStr);
       metaParts.push(readingTime);
 
+      var featuredProductEl = renderJournalFeaturedProduct(data.featuredProductId);
+
       return h(
         "div",
         { className: "cms-preview-wrapper", "data-preview-theme": previewTheme },
@@ -771,25 +1374,1021 @@
             h("h1", { className: "cms-journal-title" }, title),
             tagsEl,
             excerpt ? h("p", { className: "cms-journal-excerpt" }, excerpt) : null,
-            h("div", { className: "cms-journal-body" }, renderJournalMarkdown(content))
+            h("div", { className: "cms-journal-body" }, renderJournalMarkdown(content)),
+            featuredProductEl
           )
         )
       );
     }
   });
 
-  if (root.CMS && typeof root.CMS.registerPreviewTemplate === "function") {
-    root.CMS.registerPreviewTemplate("products", ProductPreview);
-    root.CMS.registerPreviewTemplate("journal", JournalPreview);
+  // =========================================================================
+  // 3. StoreConfigPreview (assets/data/catalog-config.json)
+  // =========================================================================
+
+  var StoreConfigPreview = createClass({
+    getInitialState: function () {
+      return { previewTheme: "dark" };
+    },
+
+    render: function () {
+      var self = this;
+      var data = resolveEntryData(this.props);
+      var previewTheme =
+        this.state && this.state.previewTheme === "light" ? "light" : "dark";
+      syncPreviewDocumentTheme(this.props, previewTheme);
+
+      var shop = data.shop && typeof data.shop === "object" ? data.shop : {};
+      var shopName = safeString(shop.name, "Y'allternative Living");
+      var shopRating = clampRating(shop.rating);
+      var reviewCount = Math.max(0, parseInt(shop.reviewCount, 10) || 0);
+      var freeShip = Number(shop.freeShippingThreshold);
+      var freeShipLabel = isFinite(freeShip) && freeShip > 0 ? "$" + freeShip.toFixed(0) : "$40";
+
+      var milestones = Array.isArray(shop.shippingMilestones)
+        ? shop.shippingMilestones
+            .filter(function (m) {
+              return m && typeof m === "object";
+            })
+            .slice(0, 8)
+        : [];
+
+      var sales = Array.isArray(data.sales)
+        ? data.sales
+            .filter(function (s) {
+              return s && typeof s === "object";
+            })
+            .slice(0, MAX_LIST_ITEMS)
+        : [];
+
+      var volumePricing = Array.isArray(data.volumePricing)
+        ? data.volumePricing
+            .filter(function (v) {
+              return v && typeof v === "object";
+            })
+            .slice(0, MAX_LIST_ITEMS)
+        : [];
+
+      var categories = Array.isArray(data.categories)
+        ? data.categories
+            .filter(function (c) {
+              return c && typeof c === "object";
+            })
+            .slice(0, MAX_LIST_ITEMS)
+        : [];
+
+      var concerns = Array.isArray(data.concerns)
+        ? data.concerns
+            .filter(function (c) {
+              return c && typeof c === "object";
+            })
+            .slice(0, MAX_LIST_ITEMS)
+        : [];
+
+      var bundles = Array.isArray(data.bundles)
+        ? data.bundles
+            .filter(function (b) {
+              return b && typeof b === "object";
+            })
+            .slice(0, MAX_LIST_ITEMS)
+        : [];
+
+      var faq = Array.isArray(data.faq)
+        ? data.faq
+            .filter(function (f) {
+              return f && typeof f === "object";
+            })
+            .slice(0, MAX_FAQ_ITEMS)
+        : [];
+
+      var customBox = shop.customBox && typeof shop.customBox === "object" ? shop.customBox : null;
+
+      return h(
+        "div",
+        { className: "cms-preview-wrapper", "data-preview-theme": previewTheme },
+        renderPreviewToolbar("Shop & Catalog Settings Preview", previewTheme, function (nextTheme) {
+          self.setState({ previewTheme: nextTheme });
+        }),
+        h(
+          "div",
+          { className: "cms-singleton-preview" },
+          // Shop Summary
+          h(
+            "section",
+            { className: "cms-section-card" },
+            h("div", { className: "cms-section-eyebrow" }, "Storefront Header & Cart Bar"),
+            h("h2", { className: "cms-section-title" }, shopName),
+            h(
+              "div",
+              { className: "cms-stat-row" },
+              h(
+                "span",
+                { className: "cms-stat-pill" },
+                renderStarsText(shopRating) +
+                  " " +
+                  shopRating.toFixed(1) +
+                  " (" +
+                  reviewCount +
+                  " reviews)"
+              ),
+              h("span", { className: "cms-stat-pill" }, "Free Shipping at " + freeShipLabel),
+              customBox
+                ? h(
+                    "span",
+                    { className: "cms-stat-pill" },
+                    "Custom Box: " +
+                      (parseInt(customBox.minItems, 10) || 3) +
+                      "–" +
+                      (parseInt(customBox.maxItems, 10) || 5) +
+                      " items (" +
+                      (Number(customBox.discountPercent) || 0) +
+                      "% off)"
+                  )
+                : null
+            ),
+            milestones.length > 0
+              ? h(
+                  "div",
+                  { className: "cms-milestone-list" },
+                  milestones.map(function (m, idx) {
+                    var thresh = Number(m.threshold);
+                    var threshStr = isFinite(thresh) && thresh >= 0 ? "$" + thresh.toFixed(0) : "$0";
+                    return h(
+                      "div",
+                      { className: "cms-milestone-item", key: idx },
+                      h("strong", null, threshStr + "+"),
+                      " — " + safeString(m.reward, "Reward")
+                    );
+                  })
+                )
+              : null
+          ),
+
+          // Active Sales & Volume Pricing
+          h(
+            "section",
+            { className: "cms-section-card" },
+            h("div", { className: "cms-section-eyebrow" }, "Promotions & Multi-Buy"),
+            h("h3", { className: "cms-section-subtitle" }, "Category Sales (" + sales.length + ")"),
+            sales.length > 0
+              ? h(
+                  "div",
+                  { className: "cms-chip-list" },
+                  sales.map(function (s, idx) {
+                    var pct = Math.max(0, Math.min(99, Number(s.percentOff) || 0));
+                    return h(
+                      "span",
+                      { className: "cms-badge-sale-chip", key: idx },
+                      safeString(s.label, pct + "% Off") +
+                        " · " +
+                        resolveCategoryLabel(s.category) +
+                        " (" +
+                        pct +
+                        "% off)"
+                    );
+                  })
+                )
+              : h("p", { className: "cms-muted-note" }, "No active category-wide sales configured."),
+            volumePricing.length > 0
+              ? h(
+                  "div",
+                  { className: "cms-subblock" },
+                  h("h4", { className: "cms-pdp-heading" }, "Volume Pricing"),
+                  h(
+                    "div",
+                    { className: "cms-chip-list" },
+                    volumePricing.map(function (v, idx) {
+                      var enabled = v.enabled !== false;
+                      return h(
+                        "span",
+                        {
+                          className: "cms-stat-pill" + (enabled ? "" : " is-muted"),
+                          key: idx
+                        },
+                        safeString(v.name, "Multi-Buy") +
+                          ": " +
+                          safeString(v.label, "") +
+                          (enabled ? "" : " (Paused)")
+                      );
+                    })
+                  )
+                )
+              : null
+          ),
+
+          // Categories & Concerns
+          h(
+            "section",
+            { className: "cms-section-card" },
+            h("div", { className: "cms-section-eyebrow" }, "Shop Filter Chips"),
+            h("h3", { className: "cms-section-subtitle" }, "Categories (" + categories.length + ")"),
+            h(
+              "div",
+              { className: "cms-chip-list" },
+              categories.map(function (c, idx) {
+                return h(
+                  "span",
+                  { className: "cms-filter-chip", key: idx },
+                  safeString(c.label, safeString(c.id, "Category"))
+                );
+              })
+            ),
+            concerns.length > 0
+              ? h(
+                  "div",
+                  { className: "cms-subblock" },
+                  h("h4", { className: "cms-pdp-heading" }, "Shop by Vibe / Concern"),
+                  h(
+                    "div",
+                    { className: "cms-chip-list" },
+                    concerns.map(function (c, idx) {
+                      var icon = safeString(c.icon);
+                      var label = safeString(c.name, safeString(c.id, "Concern"));
+                      return h(
+                        "span",
+                        { className: "cms-filter-chip", key: idx },
+                        (icon ? icon + " " : "") + label
+                      );
+                    })
+                  )
+                )
+              : null
+          ),
+
+          // Gift Sets / Bundles
+          bundles.length > 0
+            ? h(
+                "section",
+                { className: "cms-section-card" },
+                h("div", { className: "cms-section-eyebrow" }, "Curated Gift Sets"),
+                h("h3", { className: "cms-section-subtitle" }, "Bundles (" + bundles.length + ")"),
+                h(
+                  "div",
+                  { className: "cms-card-grid" },
+                  bundles.map(function (b, idx) {
+                    var priceNum = Number(b.price);
+                    var priceStr = isFinite(priceNum) && priceNum >= 0 ? "$" + priceNum.toFixed(2) : "";
+                    var prodCount = Array.isArray(b.productIds) ? b.productIds.length : 0;
+                    return h(
+                      "div",
+                      { className: "cms-mini-card", key: idx },
+                      h(
+                        "div",
+                        { className: "cms-mini-card-head" },
+                        h("strong", null, safeString(b.name, "Untitled Bundle")),
+                        priceStr ? h("span", { className: "price" }, priceStr) : null
+                      ),
+                      h(
+                        "div",
+                        { className: "cms-mini-card-meta" },
+                        prodCount +
+                          (prodCount === 1 ? " item" : " items") +
+                          (Number(b.discountPercent) > 0
+                            ? " · Save " + Math.round(Number(b.discountPercent)) + "%"
+                            : "")
+                      ),
+                      safeString(b.blurb)
+                        ? h("p", { className: "cms-mini-card-copy" }, safeString(b.blurb))
+                        : null
+                    );
+                  })
+                )
+              )
+            : null,
+
+          // FAQ Preview
+          faq.length > 0
+            ? h(
+                "section",
+                { className: "cms-section-card" },
+                h("div", { className: "cms-section-eyebrow" }, "Help & Policies"),
+                h("h3", { className: "cms-section-subtitle" }, "FAQ (" + faq.length + ")"),
+                h(
+                  "div",
+                  { className: "cms-faq-list" },
+                  faq.map(function (item, idx) {
+                    return h(
+                      "details",
+                      { className: "cms-faq-item", key: idx },
+                      h("summary", null, safeString(item.question, "Untitled Question")),
+                      h("p", null, safeString(item.answer, ""))
+                    );
+                  })
+                )
+              )
+            : null
+        )
+      );
+    }
+  });
+
+  // =========================================================================
+  // 4. EventsPreview (assets/data/events.json)
+  // =========================================================================
+
+  function renderEventCard(ev, idx, kind) {
+    var emoji = safeString(ev.emoji);
+    var name = safeString(ev.name, "Untitled Event");
+    var dateLabel = safeString(ev.dateLabel, safeString(ev.date, "Date TBD"));
+    var typeLabel = safeString(ev.type, kind === "workshop" ? "Workshop" : "Market");
+    var venue = safeString(ev.venue);
+    var location = safeString(ev.location);
+    var address = safeString(ev.address);
+    var note = safeString(ev.note);
+    var goodToKnow = safeString(ev.goodToKnow);
+    var priceNum = Number(ev.price);
+    var hasPrice = isFinite(priceNum) && priceNum > 0;
+    var includes = Array.isArray(ev.includes)
+      ? ev.includes
+          .filter(function (x) {
+            return typeof x === "string" && x.trim();
+          })
+          .slice(0, 12)
+      : [];
+    var hasTicket = !!sanitizeLinkUrl(ev.ticketUrl);
+
+    return h(
+      "article",
+      { className: "cms-event-card" + (kind === "past" ? " is-past" : ""), key: idx },
+      h(
+        "div",
+        { className: "cms-event-top" },
+        h("span", { className: "cms-journal-tag" }, typeLabel),
+        hasPrice ? h("span", { className: "price" }, "$" + priceNum.toFixed(0)) : null
+      ),
+      h("h4", { className: "cms-event-name" }, (emoji ? emoji + " " : "") + name),
+      h("div", { className: "cms-event-date" }, dateLabel),
+      venue || location
+        ? h(
+            "div",
+            { className: "cms-event-place" },
+            [venue, location].filter(Boolean).join(" · "),
+            address ? " (" + address + ")" : ""
+          )
+        : null,
+      note ? h("p", { className: "cms-mini-card-copy" }, note) : null,
+      includes.length > 0
+        ? h(
+            "ul",
+            { className: "cms-event-includes" },
+            includes.map(function (inc, i) {
+              return h("li", { key: i }, inc.trim());
+            })
+          )
+        : null,
+      goodToKnow ? h("p", { className: "cms-muted-note" }, goodToKnow) : null,
+      hasTicket
+        ? h("span", { className: "btn btn-primary btn-sm cms-preview-inert-btn" }, "Ticket Link Set")
+        : null
+    );
   }
+
+  var EventsPreview = createClass({
+    getInitialState: function () {
+      return { previewTheme: "dark" };
+    },
+
+    render: function () {
+      var self = this;
+      var data = resolveEntryData(this.props);
+      var previewTheme =
+        this.state && this.state.previewTheme === "light" ? "light" : "dark";
+      syncPreviewDocumentTheme(this.props, previewTheme);
+
+      var upcoming = Array.isArray(data.upcoming)
+        ? data.upcoming
+            .filter(function (e) {
+              return e && typeof e === "object";
+            })
+            .slice(0, MAX_LIST_ITEMS)
+        : [];
+      var workshops = Array.isArray(data.workshops)
+        ? data.workshops
+            .filter(function (e) {
+              return e && typeof e === "object";
+            })
+            .slice(0, MAX_LIST_ITEMS)
+        : [];
+      var past = Array.isArray(data.past)
+        ? data.past
+            .filter(function (e) {
+              return e && typeof e === "object";
+            })
+            .slice(0, MAX_LIST_ITEMS)
+        : [];
+
+      return h(
+        "div",
+        { className: "cms-preview-wrapper", "data-preview-theme": previewTheme },
+        renderPreviewToolbar("Markets & Pop-Ups Preview", previewTheme, function (nextTheme) {
+          self.setState({ previewTheme: nextTheme });
+        }),
+        h(
+          "div",
+          { className: "cms-singleton-preview" },
+          h(
+            "section",
+            { className: "cms-section-card" },
+            h("div", { className: "cms-section-eyebrow" }, "Events Calendar"),
+            h(
+              "h2",
+              { className: "cms-section-title" },
+              "Upcoming Markets & Pop-Ups (" + upcoming.length + ")"
+            ),
+            upcoming.length > 0
+              ? h(
+                  "div",
+                  { className: "cms-card-grid" },
+                  upcoming.map(function (ev, idx) {
+                    return renderEventCard(ev, idx, "upcoming");
+                  })
+                )
+              : h(
+                  "p",
+                  { className: "cms-muted-note" },
+                  "No upcoming markets listed right now — shoppers will see the follow-for-dates notice."
+                )
+          ),
+
+          workshops.length > 0
+            ? h(
+                "section",
+                { className: "cms-section-card" },
+                h("div", { className: "cms-section-eyebrow" }, "After Dark & Gatherings"),
+                h(
+                  "h3",
+                  { className: "cms-section-subtitle" },
+                  "Workshops (" + workshops.length + ")"
+                ),
+                h(
+                  "div",
+                  { className: "cms-card-grid" },
+                  workshops.map(function (ev, idx) {
+                    return renderEventCard(ev, idx, "workshop");
+                  })
+                )
+              )
+            : null,
+
+          past.length > 0
+            ? h(
+                "section",
+                { className: "cms-section-card" },
+                h("div", { className: "cms-section-eyebrow" }, "Archive"),
+                h(
+                  "h3",
+                  { className: "cms-section-subtitle" },
+                  "Past Events (" + past.length + ")"
+                ),
+                h(
+                  "div",
+                  { className: "cms-card-grid" },
+                  past.slice(0, 12).map(function (ev, idx) {
+                    return renderEventCard(ev, idx, "past");
+                  })
+                )
+              )
+            : null
+        )
+      );
+    }
+  });
+
+  // =========================================================================
+  // 5. ReviewsPreview (assets/data/site-reviews.json)
+  // =========================================================================
+
+  var ReviewsPreview = createClass({
+    getInitialState: function () {
+      return { previewTheme: "dark", catalogRevision: catalogState.revision };
+    },
+
+    componentDidMount: function () {
+      subscribeCatalog(this);
+    },
+
+    componentWillUnmount: function () {
+      unsubscribeCatalog(this);
+    },
+
+    render: function () {
+      var self = this;
+      var data = resolveEntryData(this.props);
+      var previewTheme =
+        this.state && this.state.previewTheme === "light" ? "light" : "dark";
+      syncPreviewDocumentTheme(this.props, previewTheme);
+
+      var reviews = Array.isArray(data.reviews)
+        ? data.reviews
+            .filter(function (r) {
+              return r && typeof r === "object";
+            })
+            .slice(0, MAX_LIST_ITEMS)
+        : [];
+
+      var sum = 0;
+      reviews.forEach(function (r) {
+        sum += clampRating(r.rating);
+      });
+      var avg = reviews.length > 0 ? sum / reviews.length : 5;
+
+      return h(
+        "div",
+        { className: "cms-preview-wrapper", "data-preview-theme": previewTheme },
+        renderPreviewToolbar("Customer Reviews Preview", previewTheme, function (nextTheme) {
+          self.setState({ previewTheme: nextTheme });
+        }),
+        h(
+          "div",
+          { className: "cms-singleton-preview" },
+          h(
+            "section",
+            { className: "cms-section-card" },
+            h("div", { className: "cms-section-eyebrow" }, "Social Proof"),
+            h("h2", { className: "cms-section-title" }, "What Y'all Are Saying"),
+            h(
+              "div",
+              { className: "cms-stat-row" },
+              h(
+                "span",
+                { className: "cms-stat-pill" },
+                renderStarsText(avg) +
+                  " " +
+                  avg.toFixed(1) +
+                  " average across " +
+                  reviews.length +
+                  (reviews.length === 1 ? " review" : " reviews")
+              )
+            ),
+            reviews.length > 0
+              ? h(
+                  "div",
+                  { className: "cms-card-grid" },
+                  reviews.map(function (r, idx) {
+                    var stars = renderStarsText(r.rating);
+                    var reviewer = safeString(r.name, "Anonymous");
+                    var text = safeString(r.text, "");
+                    var dateStr = safeString(r.date);
+                    var ownerReply = safeString(r.ownerReply);
+                    var prodId = safeString(r.productId);
+                    var linkedProd = prodId ? resolveProductById(prodId) : null;
+                    var prodLabel =
+                      linkedProd && typeof linkedProd.name === "string"
+                        ? linkedProd.name
+                        : prodId;
+
+                    return h(
+                      "article",
+                      { className: "cms-review-card", key: idx },
+                      h(
+                        "div",
+                        { className: "cms-review-head" },
+                        h("span", { className: "cms-review-stars", "aria-hidden": "true" }, stars),
+                        r.verifiedBuyer
+                          ? h("span", { className: "cms-journal-tag" }, "Verified Buyer")
+                          : null,
+                        r.featured
+                          ? h("span", { className: "cms-badge-sale-chip" }, "Featured")
+                          : null
+                      ),
+                      h("p", { className: "cms-review-quote" }, "“" + text + "”"),
+                      h(
+                        "div",
+                        { className: "cms-review-meta" },
+                        h("strong", null, reviewer),
+                        prodLabel ? " · " + prodLabel : "",
+                        dateStr ? " · " + dateStr : ""
+                      ),
+                      ownerReply
+                        ? h(
+                            "div",
+                            { className: "cms-owner-reply" },
+                            h("strong", null, "Savanna replied: "),
+                            ownerReply
+                          )
+                        : null
+                    );
+                  })
+                )
+              : h("p", { className: "cms-muted-note" }, "No customer reviews added yet.")
+          )
+        )
+      );
+    }
+  });
+
+  // =========================================================================
+  // 6. ContentPreview (assets/data/content.json)
+  // =========================================================================
+
+  var ContentPreview = createClass({
+    getInitialState: function () {
+      return { previewTheme: "dark" };
+    },
+
+    render: function () {
+      var self = this;
+      var data = resolveEntryData(this.props);
+      var previewTheme =
+        this.state && this.state.previewTheme === "light" ? "light" : "dark";
+      syncPreviewDocumentTheme(this.props, previewTheme);
+      var getAsset = this.props && this.props.getAsset;
+
+      var site = data.site && typeof data.site === "object" ? data.site : {};
+      var home = data.home && typeof data.home === "object" ? data.home : {};
+      var about = data.about && typeof data.about === "object" ? data.about : {};
+      var announcement =
+        site.announcement && typeof site.announcement === "object" ? site.announcement : {};
+      var seasonal =
+        site.seasonalNotice && typeof site.seasonalNotice === "object" ? site.seasonalNotice : {};
+
+      var heroTitle = safeString(home.heroTitle, "Self-Care For The Black Sheep & Bold Hearts");
+      var heroText = safeString(home.heroText, "");
+      var heroImg = home.heroImage ? resolveAssetUrl(getAsset, home.heroImage) : null;
+
+      var badgesObj = home.badges && typeof home.badges === "object" ? home.badges : {};
+      var trustBadges = [];
+      for (var bIdx = 1; bIdx <= 4; bIdx++) {
+        var bTitle = safeString(badgesObj["badge" + bIdx + "Title"]);
+        var bText = safeString(badgesObj["badge" + bIdx + "Text"]);
+        if (bTitle || bText) {
+          trustBadges.push({ title: bTitle, text: bText });
+        }
+      }
+
+      var story = home.story && typeof home.story === "object" ? home.story : {};
+      var featureFlags = [
+        { label: "Journal", on: site.enableJournal !== false },
+        { label: "Social Feed", on: site.enableSocialFeed !== false },
+        { label: "Apothecary Quiz", on: site.enableApothecaryQuiz !== false },
+        { label: "Custom Box Builder", on: site.enableCustomBoxBuilder !== false },
+        { label: "Local Pickup", on: site.enableLocalPickup !== false },
+        { label: "Restock Alerts", on: site.enableRestockAlerts !== false },
+        { label: "Live Chat", on: site.enableLiveChat === true },
+        { label: "Promo Codes", on: site.enablePromoCodes !== false }
+      ];
+
+      return h(
+        "div",
+        { className: "cms-preview-wrapper", "data-preview-theme": previewTheme },
+        renderPreviewToolbar("Site Settings & Copy Preview", previewTheme, function (nextTheme) {
+          self.setState({ previewTheme: nextTheme });
+        }),
+        h(
+          "div",
+          { className: "cms-singleton-preview" },
+          // Announcement Bar
+          announcement.enabled
+            ? h(
+                "div",
+                { className: "cms-banner-bar cms-banner-announcement" },
+                h("strong", null, "Announcement: "),
+                safeString(announcement.text, "Announcement enabled (add text)")
+              )
+            : null,
+
+          // Seasonal Notice
+          seasonal.enabled
+            ? h(
+                "div",
+                { className: "cms-banner-bar cms-banner-seasonal" },
+                h("strong", null, "Seasonal Notice: "),
+                safeString(seasonal.text, "Seasonal notice enabled (add text)")
+              )
+            : null,
+
+          // Homepage Hero
+          h(
+            "section",
+            { className: "cms-section-card cms-hero-card" },
+            heroImg
+              ? h("img", { className: "cms-hero-img", src: heroImg, alt: heroTitle, loading: "lazy" })
+              : null,
+            h("div", { className: "cms-section-eyebrow" }, "Homepage Hero"),
+            h("h1", { className: "cms-hero-title" }, heroTitle),
+            heroText ? h("p", { className: "cms-hero-sub" }, heroText) : null,
+            trustBadges.length > 0
+              ? h(
+                  "div",
+                  { className: "cms-card-grid" },
+                  trustBadges.map(function (b, idx) {
+                    return h(
+                      "div",
+                      { className: "cms-mini-card", key: idx },
+                      h("strong", null, b.title),
+                      b.text ? h("p", { className: "cms-mini-card-copy" }, b.text) : null
+                    );
+                  })
+                )
+              : null
+          ),
+
+          // Story & About Preview
+          safeString(story.title) || safeString(about.bioHeading)
+            ? h(
+                "section",
+                { className: "cms-section-card" },
+                h("div", { className: "cms-section-eyebrow" }, safeString(story.eyebrow, "Our Story")),
+                h(
+                  "h2",
+                  { className: "cms-section-title" },
+                  safeString(story.title, safeString(about.bioHeading, "Our Story"))
+                ),
+                safeString(story.body)
+                  ? h("p", { className: "cms-pdp-copy" }, safeString(story.body))
+                  : null
+              )
+            : null,
+
+          // Newsletter & Birthday Club (Inert preview)
+          h(
+            "section",
+            { className: "cms-section-card" },
+            h("div", { className: "cms-section-eyebrow" }, "Newsletter & Birthday Club"),
+            h(
+              "div",
+              { className: "cms-card-grid" },
+              h(
+                "div",
+                { className: "cms-mini-card" },
+                h("strong", null, safeString(site.newsletterTitle, "Join The Inner Circle")),
+                h("p", { className: "cms-mini-card-copy" }, safeString(site.newsletterSubtext, "")),
+                safeString(site.welcomeCode)
+                  ? h("span", { className: "cms-journal-tag" }, "Welcome Code: " + safeString(site.welcomeCode))
+                  : null
+              ),
+              h(
+                "div",
+                { className: "cms-mini-card" },
+                h("strong", null, safeString(site.birthdayTitle, "Join The Birthday Club")),
+                h("p", { className: "cms-mini-card-copy" }, safeString(site.birthdaySubtext, ""))
+              )
+            )
+          ),
+
+          // Feature Switches & Footer Tagline
+          h(
+            "section",
+            { className: "cms-section-card" },
+            h("div", { className: "cms-section-eyebrow" }, "Active Storefront Features"),
+            h(
+              "div",
+              { className: "cms-chip-list" },
+              featureFlags.map(function (f, idx) {
+                return h(
+                  "span",
+                  { className: "cms-stat-pill" + (f.on ? "" : " is-muted"), key: idx },
+                  (f.on ? "✓ " : "✕ ") + f.label
+                );
+              })
+            ),
+            safeString(site.footerTagline)
+              ? h("p", { className: "cms-muted-note" }, "Footer: " + safeString(site.footerTagline))
+              : null
+          )
+        )
+      );
+    }
+  });
+
+  // =========================================================================
+  // 7. QuizPreview (assets/data/quiz.json)
+  // =========================================================================
+
+  var QuizPreview = createClass({
+    getInitialState: function () {
+      return { previewTheme: "dark" };
+    },
+
+    render: function () {
+      var self = this;
+      var data = resolveEntryData(this.props);
+      var previewTheme =
+        this.state && this.state.previewTheme === "light" ? "light" : "dark";
+      syncPreviewDocumentTheme(this.props, previewTheme);
+
+      var eyebrow = safeString(data.eyebrow, "Apothecary Matchmaker");
+      var title = safeString(data.title, "Find Your Custom Self-Care Match");
+      var subtitle = safeString(data.subtitle, "");
+      var buttonText = safeString(data.buttonText, "Take the Quiz");
+      var modalTitle = safeString(data.modalTitle, "Your Questions");
+      var modalSubtitle = safeString(data.modalSubtitle, "");
+
+      var questions = Array.isArray(data.questions)
+        ? data.questions
+            .filter(function (q) {
+              return q && typeof q === "object";
+            })
+            .slice(0, MAX_QUIZ_QUESTIONS)
+        : [];
+
+      return h(
+        "div",
+        { className: "cms-preview-wrapper", "data-preview-theme": previewTheme },
+        renderPreviewToolbar("Apothecary Quiz Preview", previewTheme, function (nextTheme) {
+          self.setState({ previewTheme: nextTheme });
+        }),
+        h(
+          "div",
+          { className: "cms-singleton-preview" },
+          // Intro Banner
+          h(
+            "section",
+            { className: "cms-section-card cms-quiz-banner" },
+            h("div", { className: "cms-section-eyebrow" }, eyebrow),
+            h("h2", { className: "cms-section-title" }, title),
+            subtitle ? h("p", { className: "cms-pdp-copy" }, subtitle) : null,
+            h("span", { className: "btn btn-primary btn-sm cms-preview-inert-btn" }, buttonText)
+          ),
+
+          // Modal Questions Preview
+          h(
+            "section",
+            { className: "cms-section-card" },
+            h("div", { className: "cms-section-eyebrow" }, "Quiz Modal Steps"),
+            h("h3", { className: "cms-section-subtitle" }, modalTitle),
+            modalSubtitle ? h("p", { className: "cms-muted-note" }, modalSubtitle) : null,
+            questions.length > 0
+              ? questions.map(function (q, qIdx) {
+                  var opts = Array.isArray(q.options)
+                    ? q.options
+                        .filter(function (o) {
+                          return o && typeof o === "object";
+                        })
+                        .slice(0, MAX_QUIZ_OPTIONS)
+                    : [];
+                  return h(
+                    "div",
+                    { className: "cms-quiz-step", key: qIdx },
+                    h(
+                      "h4",
+                      { className: "cms-quiz-step-title" },
+                      safeString(q.title, "Step " + (qIdx + 1))
+                    ),
+                    h(
+                      "div",
+                      { className: "cms-card-grid" },
+                      opts.map(function (opt, oIdx) {
+                        var recProdCount = Array.isArray(opt.recommendedProductIds)
+                          ? opt.recommendedProductIds.length
+                          : 0;
+                        var recBundleCount = Array.isArray(opt.recommendedBundleIds)
+                          ? opt.recommendedBundleIds.length
+                          : 0;
+                        return h(
+                          "div",
+                          { className: "cms-mini-card", key: oIdx },
+                          h("strong", null, safeString(opt.label, "Option " + (oIdx + 1))),
+                          safeString(opt.description)
+                            ? h("p", { className: "cms-mini-card-copy" }, safeString(opt.description))
+                            : null,
+                          recProdCount || recBundleCount
+                            ? h(
+                                "div",
+                                { className: "cms-mini-card-meta" },
+                                [
+                                  recProdCount ? recProdCount + " products" : "",
+                                  recBundleCount ? recBundleCount + " bundles" : ""
+                                ]
+                                  .filter(Boolean)
+                                  .join(" · ")
+                              )
+                            : null
+                        );
+                      })
+                    )
+                  );
+                })
+              : h("p", { className: "cms-muted-note" }, "No quiz questions configured yet.")
+          )
+        )
+      );
+    }
+  });
+
+  // =========================================================================
+  // 8. SocialFeedPreview (assets/data/social-feed.json)
+  // =========================================================================
+
+  var SocialFeedPreview = createClass({
+    getInitialState: function () {
+      return { previewTheme: "dark" };
+    },
+
+    render: function () {
+      var self = this;
+      var data = resolveEntryData(this.props);
+      var previewTheme =
+        this.state && this.state.previewTheme === "light" ? "light" : "dark";
+      syncPreviewDocumentTheme(this.props, previewTheme);
+      var getAsset = this.props && this.props.getAsset;
+
+      var posts = Array.isArray(data.posts)
+        ? data.posts
+            .filter(function (p) {
+              return p && typeof p === "object";
+            })
+            .slice(0, MAX_SOCIAL_POSTS)
+        : [];
+
+      return h(
+        "div",
+        { className: "cms-preview-wrapper", "data-preview-theme": previewTheme },
+        renderPreviewToolbar("Social Feed Backup Preview", previewTheme, function (nextTheme) {
+          self.setState({ previewTheme: nextTheme });
+        }),
+        h(
+          "div",
+          { className: "cms-singleton-preview" },
+          h(
+            "section",
+            { className: "cms-section-card" },
+            h("div", { className: "cms-section-eyebrow" }, "Customer Community"),
+            h(
+              "h2",
+              { className: "cms-section-title" },
+              "Backup Social Photo Strip (" + posts.length + ")"
+            ),
+            posts.length > 0
+              ? h(
+                  "div",
+                  { className: "cms-social-grid" },
+                  posts.map(function (post, idx) {
+                    var imgUrl = resolveAssetUrl(getAsset, post.image);
+                    var caption = safeString(post.caption, "");
+                    var handle = safeString(post.handle, safeString(post.author, "@yallternativeliving"));
+                    var prodName = safeString(post.productName, safeString(post.productId));
+                    return h(
+                      "article",
+                      { className: "cms-social-card", key: idx },
+                      h("img", {
+                        className: "cms-social-img",
+                        src: imgUrl,
+                        alt: prodName || handle,
+                        loading: "lazy"
+                      }),
+                      h(
+                        "div",
+                        { className: "cms-social-body" },
+                        h("div", { className: "cms-social-handle" }, handle),
+                        caption ? h("p", { className: "cms-mini-card-copy" }, caption) : null,
+                        prodName ? h("span", { className: "cms-journal-tag" }, prodName) : null
+                      )
+                    );
+                  })
+                )
+              : h("p", { className: "cms-muted-note" }, "No backup social posts added yet.")
+          )
+        )
+      );
+    }
+  });
+
+  // =========================================================================
+  // Registration & Exports
+  // =========================================================================
+
+  var ALL_PREVIEWS = {
+    products: ProductPreview,
+    journal: JournalPreview,
+    storeConfig: StoreConfigPreview,
+    events: EventsPreview,
+    reviews: ReviewsPreview,
+    content: ContentPreview,
+    quiz: QuizPreview,
+    socialFeed: SocialFeedPreview
+  };
+
+  if (root.CMS && typeof root.CMS.registerPreviewTemplate === "function") {
+    Object.keys(ALL_PREVIEWS).forEach(function (name) {
+      root.CMS.registerPreviewTemplate(name, ALL_PREVIEWS[name]);
+    });
+  }
+
+  root.YL_CMS_PREVIEWS = Object.assign({}, ALL_PREVIEWS, {
+    setCatalogData: setCatalogData,
+    resetCatalogData: resetCatalogData,
+    sanitizeImageUrl: sanitizeImageUrl,
+    sanitizeLinkUrl: sanitizeLinkUrl
+  });
 
   if (typeof module !== "undefined" && module.exports) {
     module.exports = {
       ProductPreview: ProductPreview,
       JournalPreview: JournalPreview,
+      StoreConfigPreview: StoreConfigPreview,
+      EventsPreview: EventsPreview,
+      ReviewsPreview: ReviewsPreview,
+      ContentPreview: ContentPreview,
+      QuizPreview: QuizPreview,
+      SocialFeedPreview: SocialFeedPreview,
+      ALL_PREVIEWS: ALL_PREVIEWS,
       CATEGORY_MAP: CATEGORY_MAP,
       TAG_MAP: TAG_MAP,
-      sanitizeImageUrl: sanitizeImageUrl
+      sanitizeImageUrl: sanitizeImageUrl,
+      sanitizeLinkUrl: sanitizeLinkUrl,
+      setCatalogData: setCatalogData,
+      resetCatalogData: resetCatalogData
     };
   }
 })();
