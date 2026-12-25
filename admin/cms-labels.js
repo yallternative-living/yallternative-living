@@ -734,12 +734,14 @@
         link.setAttribute("data-cms-view", state);
       }
     }
+    var publishView = resolvePublishNowViewState(location.hash);
     var publishControl = document.getElementById("publish-now-control");
-    if (publishControl) {
-      var publishView = resolvePublishNowViewState(location.hash);
-      if (publishControl.getAttribute("data-cms-view") !== publishView) {
-        publishControl.setAttribute("data-cms-view", publishView);
-      }
+    if (publishControl && publishControl.getAttribute("data-cms-view") !== publishView) {
+      publishControl.setAttribute("data-cms-view", publishView);
+    }
+    var bannerStack = document.querySelector(".cms-banner-stack");
+    if (bannerStack && bannerStack.getAttribute("data-cms-view") !== publishView) {
+      bannerStack.setAttribute("data-cms-view", publishView);
     }
   }
 
@@ -2788,6 +2790,7 @@
       dismissSendForReviewDialog: dismissSendForReviewDialog,
       resolveCmsViewState: resolveCmsViewState,
       resolvePublishNowViewState: resolvePublishNowViewState,
+      syncFulfillmentLink: syncFulfillmentLink,
       isEntryEditorRoute: isEntryEditorRoute,
       isProductEditorRoute: isProductEditorRoute,
       inspectProductVariantInputs: inspectProductVariantInputs,

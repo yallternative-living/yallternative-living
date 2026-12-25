@@ -477,6 +477,93 @@ assert(
   "admin/admin.css must hide #publish-now-control only when [hidden] and keep it visible as a compact bar inside entry editors"
 );
 
+// 5b. Test syncFulfillmentLink() view-state syncing onto .cms-banner-stack
+const { syncFulfillmentLink } = cmsLabels;
+assert.strictEqual(
+  typeof syncFulfillmentLink,
+  "function",
+  "admin/cms-labels.js must export syncFulfillmentLink"
+);
+{
+  const makeAttrEl = () => {
+    const attrs = {};
+    return {
+      getAttribute: (k) => (k in attrs ? attrs[k] : null),
+      setAttribute: (k, v) => {
+        attrs[k] = String(v);
+      }
+    };
+  };
+  const savedDocument = global.document;
+  const savedLocation = global.location;
+  try {
+    const linkEl = makeAttrEl();
+    const publishEl = makeAttrEl();
+    const bannerEl = makeAttrEl();
+    let includeBanner = true;
+
+    global.document = {
+      querySelector: (sel) => {
+        if (sel === ".fulfillment-link") return linkEl;
+        if (sel === ".cms-banner-stack") return includeBanner ? bannerEl : null;
+        return null;
+      },
+      getElementById: (id) => (id === "publish-now-control" ? publishEl : null)
+    };
+    global.location = { hash: "" };
+
+    const cases = [
+      { hash: "", link: "home", publish: "home", banner: "home" },
+      {
+        hash: "#/collections/products",
+        link: "collection-list",
+        publish: "collection-list",
+        banner: "collection-list"
+      },
+      { hash: "#/workflow", link: "editor", publish: "workflow", banner: "workflow" },
+      {
+        hash: "#/collections/products/entries/sleep-salve",
+        link: "editor",
+        publish: "editor",
+        banner: "editor"
+      }
+    ];
+
+    for (const tc of cases) {
+      global.location.hash = tc.hash;
+      syncFulfillmentLink();
+      assert.strictEqual(
+        linkEl.getAttribute("data-cms-view"),
+        tc.link,
+        `syncFulfillmentLink(${tc.hash}) must set .fulfillment-link data-cms-view='${tc.link}'`
+      );
+      assert.strictEqual(
+        publishEl.getAttribute("data-cms-view"),
+        tc.publish,
+        `syncFulfillmentLink(${tc.hash}) must set #publish-now-control data-cms-view='${tc.publish}'`
+      );
+      assert.strictEqual(
+        bannerEl.getAttribute("data-cms-view"),
+        tc.banner,
+        `syncFulfillmentLink(${tc.hash}) must set .cms-banner-stack data-cms-view='${tc.banner}'`
+      );
+    }
+
+    // Null-safety when .cms-banner-stack is absent in synthetic DOMs
+    includeBanner = false;
+    global.location.hash = "#/collections/products";
+    syncFulfillmentLink();
+    assert.strictEqual(
+      publishEl.getAttribute("data-cms-view"),
+      "collection-list",
+      "syncFulfillmentLink must still update #publish-now-control when .cms-banner-stack is absent"
+    );
+  } finally {
+    global.document = savedDocument;
+    global.location = savedLocation;
+  }
+}
+
 // 6. Test Publish Now helpers & CMS tooltip application
 console.log("--- 6. Testing Publish Now helpers & CMS tooltips ---");
 
