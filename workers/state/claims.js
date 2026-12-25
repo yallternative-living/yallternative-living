@@ -43,7 +43,7 @@ export async function findOrderForClaim(db, sessionId, emailHash) {
     .bind(sid, hash)
     .first();
   if (!row) return null;
-  let items = [];
+  let items;
   try {
     items = normalizeLineItems(JSON.parse(row.line_items_json || "[]"));
   } catch {

@@ -711,9 +711,8 @@ export async function handleFulfillmentInventoryGet(request, env, origin, ctx) {
 
   const rows = await inventoryRows(env.STATE_DB);
   const waitingById = new Map();
-  let restockCounts = [];
   try {
-    restockCounts = await pendingRestockCounts(env.STATE_DB);
+    const restockCounts = await pendingRestockCounts(env.STATE_DB);
     for (const entry of restockCounts) {
       if (entry && entry.productId && entry.waiting > 0) {
         waitingById.set(
