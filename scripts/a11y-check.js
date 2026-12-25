@@ -375,6 +375,35 @@ const INTERACTIVE_STATES = [
         " #yl-cart-drawer select, #yl-cart-drawer textarea"
       ).length + " controls";
     `
+  },
+  {
+    name: "gift card balance open @390",
+    pages: ["shop.html"],
+    settle: 400,
+    open: `
+      ${OPEN_HELPERS}
+      var modal = assertPresent("#giftCardModal", "the gift card modal");
+      if (!modal.open) {
+        var card = document.querySelector('.card[data-id="yallternative-gift-card"]');
+        if (card) card.click();
+        else if (typeof modal.showModal === "function") modal.showModal();
+      }
+      assertPresent("#giftCardModal[open]", "the gift card modal, open");
+      var tab = assertPresent("#tabCheckGiftCardBalance", "the Check Balance tab");
+      tab.click();
+      var panel = assertPresent("#giftCardBalancePanel", "the Check Balance panel");
+      var input = assertPresent("#giftCardBalanceInput", "the gift card balance input");
+      if (panel.hidden || getComputedStyle(panel).display === "none") {
+        throw new Error("the Check Balance panel did not become visible");
+      }
+      if (input.getBoundingClientRect().width <= 0) {
+        throw new Error("the gift card balance input is not visible");
+      }
+      if (tab.getAttribute("aria-selected") !== "true") {
+        throw new Error("the Check Balance tab did not set aria-selected=true");
+      }
+      return "gift card balance open";
+    `
   }
 ];
 
@@ -437,7 +466,14 @@ const INTERACTIVE_INCOMPLETE_BASELINE = {
   "shop.html [dark] {cart drawer open @390}": 11,
   "shop.html [light] {cart drawer open @390}": 11,
   "products/miracle-balm.html [dark] {cart drawer open @390}": 10,
-  "products/miracle-balm.html [light] {cart drawer open @390}": 10
+  "products/miracle-balm.html [light] {cart drawer open @390}": 10,
+  /* Measured 2026-12-24: with #giftCardModal open on the Check Balance tab,
+     axe reports 5 undecidable nodes in both dark and light themes (the
+     modal's symbol-only × close button under label-content-name-mismatch,
+     plus obscured/backdrop color-contrast and link-in-text-block nodes;
+     0 violations). */
+  "shop.html [dark] {gift card balance open @390}": 5,
+  "shop.html [light] {gift card balance open @390}": 5
 };
 const INTERACTIVE_INCOMPLETE_DEFAULT = 0;
 

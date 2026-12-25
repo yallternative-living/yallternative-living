@@ -5680,12 +5680,30 @@ dialog.gift-modal::backdrop {
   gap: 16px;
   text-align: left;
 }
+.gift-amount-fieldset {
+  border: 0;
+  padding: 0;
+  margin: 0;
+  min-inline-size: 0;
+}
 .gift-section-label {
   display: block;
+  padding: 0;
   font-size: 0.92rem;
   font-weight: 700;
   color: var(--paper);
   margin-bottom: 10px;
+}
+.gift-balance-label {
+  flex: 1 0 100%;
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: var(--paper);
+  text-align: left;
+}
+#checkBalanceSubmitBtn[aria-disabled="true"] {
+  opacity: 0.65;
+  cursor: progress;
 }
 .preset-grid {
   display: grid;
