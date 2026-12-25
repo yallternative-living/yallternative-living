@@ -61,13 +61,12 @@ const enDoc = JSON.parse(fs.readFileSync(path.join(ROOT, "assets/data/locales/en
 const basisDoc = JSON.parse(
   fs.readFileSync(path.join(ROOT, "assets/data/i18n-translation-basis.json"), "utf8")
 );
-const catalog = JSON.parse(fs.readFileSync(path.join(ROOT, "assets/data/products.json"), "utf8"));
+// Fixed copies: see scripts/fixtures/catalog/README.md.
+const catalog = require("./fixtures/catalog/products.json");
 const glossary = JSON.parse(
   fs.readFileSync(path.join(ROOT, "assets/data/brand-glossary.json"), "utf8")
 );
-const reviewsDoc = JSON.parse(
-  fs.readFileSync(path.join(ROOT, "assets/data/site-reviews.json"), "utf8")
-);
+const reviewsDoc = require("./fixtures/catalog/site-reviews.json");
 
 // ---------------------------------------------------------------------------
 // 1. The digest is the build gate's digest, not a second implementation.

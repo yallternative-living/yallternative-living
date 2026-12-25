@@ -23,6 +23,7 @@
  * Run: node scripts/live-stock.browser.test.js
  */
 
+const fs = require("fs");
 const path = require("path");
 const puppeteer = require("puppeteer");
 const { createStaticServer, listenLoopback } = require("./serve.js");
@@ -42,7 +43,7 @@ function check(desc, ok, got) {
   }
 }
 
-const SOLD_OUT = "cream-deodorant";
+const SOLD_OUT = "beard-salve";
 const LOW = "shea-butter";
 const LOW_LEFT = 3;
 
@@ -73,6 +74,7 @@ async function newPage(browser, base, { items = [], api = {} } = {}) {
   page.on("request", (req) => {
     const url = new URL(req.url());
     if (url.origin !== base) return req.abort();
+    if (page.fake && page.fake[url.pathname]) return req.respond(page.fake[url.pathname]);
     if (!url.pathname.startsWith("/api/")) return req.continue();
     if (url.pathname === "/api/inventory") {
       page.inventoryReads++;
@@ -170,13 +172,13 @@ async function run() {
       (els) => els.map((e) => e.textContent)
     );
     check("the drawer still suggests something", upsells.length > 0, upsells.length);
-    check("...but not the sold-out product", !upsells.join(" ").includes("Deodorant"), upsells);
+    check("...but not the sold-out product", !upsells.join(" ").includes(soldOut.name), upsells);
     await page.evaluate(() => window.YLCart.close());
 
     const searchRow = async (p) => {
       await p.evaluate(() => document.getElementById("globalSearchTrigger").click());
       await p.waitForSelector("#global-search-modal[open]");
-      await p.type("#globalSearchInput", "deodorant");
+      await p.type("#globalSearchInput", "beard");
       const action = `.search-item-action[data-product-id="${SOLD_OUT}"]`;
       await p.waitForSelector(action);
       await p
@@ -368,6 +370,45 @@ async function run() {
     const focused = await page.evaluate(() => document.activeElement.className);
     check("focus is back on Checkout", /yl-cart-checkout/.test(focused), focused);
     await page.browserContext().close();
+
+    console.log("\n11. restocked in Live Inventory, a page built as sold out sells again");
+    const pdp = `/products/${SOLD_OUT}.html`;
+    const html = fs.readFileSync(path.join(ROOT, pdp), "utf8");
+    const ask = `<button type="button" class="btn pdp-cta-btn yl-notify-toggle" data-notify-for="${SOLD_OUT}">Notify me when it is back</button>`;
+    const builtSoldOut = html.replace(
+      /(<div class="pdp-actions">)[\s\S]*?(<\/div>\s*<p class="pdp-express)/,
+      (m, open, close) => open + ask + close
+    );
+    const soldOutPage = builtSoldOut.replace(
+      "pdp-sticky-add-btn yl-add-item",
+      "pdp-sticky-add-btn"
+    );
+    check("subject: the page has only Notify me", !/pdpAddToCart|add-btn yl-add/.test(soldOutPage));
+    for (const [left, want] of [
+      [5, "Add to Cart"],
+      [0, "Notify me when it is back"]
+    ]) {
+      page = await newPage(browser, base);
+      page.fake = {
+        [pdp]: { status: 200, contentType: "text/html", body: soldOutPage },
+        "/api/inventory": {
+          status: 200,
+          contentType: "application/json",
+          body: JSON.stringify({ products: { [SOLD_OUT]: { tracked: true, available: left } } })
+        }
+      };
+      await page.visit(pdp);
+      await page.stockIs(SOLD_OUT, left);
+      await new Promise((r) => setTimeout(r, 100));
+      const cta = await page.$eval(".pdp-cta-btn", (el) => el.textContent.trim());
+      check(`${left} left: the button says "${want}"`, cta === want, cta);
+      if (left) {
+        await page.evaluate(() => document.querySelector(".pdp-cta-btn").click());
+        const added = await page.cart();
+        check("...and adds it to the cart", added.length === 1 && added[0].id === SOLD_OUT, added);
+      }
+      await page.browserContext().close();
+    }
   } finally {
     await browser.close();
     await new Promise((r) => server.close(r));
