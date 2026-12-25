@@ -148,6 +148,26 @@
   /** @return {boolean} Whether the shopper reads the site in Spanish. */
   function inSpanish() {
     try {
+      if (
+        typeof window !== "undefined" &&
+        window.YL_TRANSLATOR &&
+        typeof window.YL_TRANSLATOR.getCurrentLanguage === "function"
+      ) {
+        var live = window.YL_TRANSLATOR.getCurrentLanguage();
+        if (typeof live === "string" && live) return live.toLowerCase() === "es";
+      }
+    } catch (e) {
+      void e;
+    }
+    try {
+      if (typeof window !== "undefined" && window.location && window.location.search) {
+        var fromUrl = new URLSearchParams(window.location.search).get("lang");
+        if (fromUrl) return fromUrl.toLowerCase() === "es";
+      }
+    } catch (e) {
+      void e;
+    }
+    try {
       return localStorage.getItem("yl-lang") === "es";
     } catch (e) {
       void e;
@@ -1441,7 +1461,9 @@
     var when = placedOn(order.placedAt);
     var subtitle = document.getElementById("ordersClaimSubtitle");
     if (subtitle) {
-      subtitle.textContent = (ref ? "Order #" + ref : "Order") + (when ? " · Placed " + when : "");
+      var orderPart = ref ? tr("orders.orderNumber", { ref: ref }, "Order #" + ref) : "Order";
+      var datePart = when ? " · " + tr("orders.placedOn", { date: when }, "Placed " + when) : "";
+      subtitle.textContent = orderPart + datePart;
     }
 
     var form = document.getElementById("ordersClaimForm");
@@ -1986,7 +2008,11 @@
     var when = placedOn(order.placedAt);
     var subtitle = document.getElementById("ordersChangeSubtitle");
     if (subtitle) {
-      subtitle.textContent = (ref ? "Order #" + ref : "Order") + (when ? " · Placed " + when : "");
+      var changeOrderPart = ref ? tr("orders.orderNumber", { ref: ref }, "Order #" + ref) : "Order";
+      var changeDatePart = when
+        ? " · " + tr("orders.placedOn", { date: when }, "Placed " + when)
+        : "";
+      subtitle.textContent = changeOrderPart + changeDatePart;
     }
 
     var form = document.getElementById("ordersChangeForm");
@@ -2173,7 +2199,13 @@
       var params = new URLSearchParams(window.location.search);
       token = params.get("token") || "";
       if (token && window.history && typeof window.history.replaceState === "function") {
-        window.history.replaceState(null, "", window.location.pathname);
+        params.delete("token");
+        var remaining = params.toString();
+        var nextUrl =
+          window.location.pathname +
+          (remaining ? "?" + remaining : "") +
+          (window.location.hash || "");
+        window.history.replaceState(null, "", nextUrl);
       }
     } catch (e) {
       void e;
