@@ -431,7 +431,7 @@ window.YL_SEARCH_INDEX = {
       "originalPrice": null,
       "formattedPrice": "$15",
       "image": "assets/img/cream-deodorant.jpg",
-      "inStock": true,
+      "inStock": false,
       "comingSoon": false,
       "estimatedBatchDate": null,
       "featured": false,

@@ -231,6 +231,8 @@ try {
       "every top-level page is published"
     );
     for (const dir of ["products", "journal", "assets/img", "assets/fonts", "assets/js/locales"]) {
+      // No journal/ at all is the owner's Journal switched off, or empty.
+      if (dir === "journal" && !fs.existsSync(path.join(ROOT, dir))) continue;
       const src = fs.readdirSync(path.join(ROOT, dir)).filter((name) => !name.startsWith("."));
       assert(src.length > 0, `${dir}/ has files to compare (absent = failure)`);
       eq(
