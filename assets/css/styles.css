@@ -10338,6 +10338,7 @@ html[data-yl-lang="es"] {
   font-size: 0.78rem;
   color: var(--paper-dim);
 }
+.field input.review-photo-native-input,
 .review-photo-native-input {
   position: absolute;
   width: 1px;
