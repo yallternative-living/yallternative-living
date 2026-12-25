@@ -8,7 +8,9 @@
   "inStock": true,
   "image": "assets/img/beard-salve.jpg",
   "images": [
-    "assets/img/beard-salve-alt1.jpg"
+    {
+      "photo": "assets/img/beard-salve-alt1.jpg"
+    }
   ],
   "blurb": "A 2 oz tin that softens coarse facial hair, calms the dry skin underneath, and smells like a stiff drink and cedarwood instead of a drugstore aisle. Light hold, zero grease, genuinely good gift material.",
   "etsyUrl": "https://www.etsy.com/listing/4460199621/bourbon-beard-salve-vanilla-cedarwood",

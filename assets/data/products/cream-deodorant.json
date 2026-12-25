@@ -6,7 +6,9 @@
   "stock": 5,
   "image": "assets/img/cream-deodorant.jpg",
   "images": [
-    "assets/img/cream-deodorant-alt1.jpg"
+    {
+      "photo": "assets/img/cream-deodorant-alt1.jpg"
+    }
   ],
   "blurb": "A rich, scoopable cream deodorant handmade for long-lasting freshness and odor control without aluminum. This buttery formula melts into the skin, spreads easily, and dries down with a smooth, non-greasy feel. Scented with a fresh, earthy blend of lavender, cedarwood, orange, and tea tree. 2 oz amber glass jar.",
   "etsyUrl": "https://www.etsy.com/listing/4563048393/feral-but-fresh-cream-deodorant-natural",
