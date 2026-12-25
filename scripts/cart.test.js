@@ -413,11 +413,11 @@ function seedPhysicalCart() {
 
 function drawerFootHTML() {
   YLCart.open();
-  const el = mockDocument.body.children
-    .find((child) => child.id === "yl-cart-drawer")
-    .querySelector("#yl-cart-foot");
+  const drawerNode = mockDocument.body.children.find((child) => child.id === "yl-cart-drawer");
+  const milestones = drawerNode.querySelector("#yl-cart-milestones-slot");
+  const el = drawerNode.querySelector("#yl-cart-foot");
   YLCart.close();
-  return el.innerHTML;
+  return (milestones ? milestones.innerHTML : "") + el.innerHTML;
 }
 
 seedPhysicalCart();
@@ -539,12 +539,22 @@ assert(
   "Multi-tier DOM: fill bar rendered with correct width percentage (25/60 = 42%)"
 );
 assert(
-  footHTML.includes('style="left:66.67%"') && footHTML.includes("<span>$40</span>"),
-  "Multi-tier DOM: $40 milestone pin rendered at 66.67%"
+  footHTML.includes('style="left:66.67%"') &&
+    footHTML.includes("<span>$40</span>") &&
+    footHTML.includes('<span class="yl-cart-milestone-label">Free shipping</span>'),
+  "Multi-tier DOM: $40 milestone pin rendered at 66.67% with visible Free shipping label"
 );
 assert(
-  footHTML.includes('style="left:100.00%"') && footHTML.includes("<span>$60</span>"),
-  "Multi-tier DOM: $60 milestone pin rendered at 100.00%"
+  footHTML.includes('style="left:100.00%"') &&
+    footHTML.includes("<span>$60</span>") &&
+    footHTML.includes('<span class="yl-cart-milestone-label">Free Pocket Salve</span>'),
+  "Multi-tier DOM: $60 milestone pin rendered at 100.00% with visible Free Pocket Salve label"
+);
+assert(
+  footHTML.includes('class="yl-cart-options-toggle" aria-expanded="false"') &&
+    footHTML.includes("Order options &amp; codes") &&
+    footHTML.includes('id="yl-cart-options-panel" hidden'),
+  "Order options & codes disclosure is collapsed by default when no secondary option is active"
 );
 assert(
   !footHTML.includes("is-reached"),
@@ -841,8 +851,11 @@ assert(
   ),
   "Mix & Match nudge names the real next milestone reward once the $40 tier is already crossed"
 );
+const footOnlyHTML = mockDocument.body.children
+  .find((child) => child.id === "yl-cart-drawer")
+  .querySelector("#yl-cart-foot").innerHTML;
 assert(
-  !/free shipping/i.test(footHTML),
+  !/free shipping/i.test(footOnlyHTML),
   "Nothing in the drawer footer says 'free shipping' once the $40 tier is already unlocked and a further tier remains"
 );
 assert(
@@ -2154,67 +2167,37 @@ assert(
       path.join(__dirname, "..", "assets", "css", "cart.css"),
       "utf8"
     );
+    const drawerRule = cartCss.match(/\.yl-cart-drawer\s*\{[^}]*\}/);
+    assert(
+      drawerRule && /overflow-y:\s*auto/.test(drawerRule[0]),
+      "cart.css: the whole drawer is a single unified vertical scroller on desktop and mobile"
+    );
+    assert(
+      drawerRule && /scroll-padding-bottom:\s*calc\(var\(--yl-cart-dock-h/.test(drawerRule[0]),
+      "cart.css: the unified scroller keeps focus clear of the dock by the dock's measured height"
+    );
+    const headRule = cartCss.match(/\.yl-cart-head\s*\{[^}]*\}/);
+    assert(
+      headRule && /position:\s*sticky/.test(headRule[0]),
+      "cart.css: the header stays pinned at the top of the unified scroller"
+    );
     const footRule = cartCss.match(/\.yl-cart-foot\s*\{[^}]*\}/);
     assert(
-      footRule && /overflow-y:\s*auto/.test(footRule[0]),
-      "cart.css: .yl-cart-foot scrolls on its own"
-    );
-    /* The footer used to be capped at min(62dvh, 560px) while the item list
-       grew to fill the rest: one line in the cart left 228px of empty list
-       on a phone and pushed pick-up and the code fields below the fold
-       (2026-12 rendered audit). The list now sizes to its lines and the
-       footer takes what is left; scripts/cart-drawer-layout.browser.test.js
-       measures the result. */
-    assert(
-      footRule && /flex:\s*1\s+1\s+auto/.test(footRule[0]) && !/max-height/.test(footRule[0]),
-      "cart.css: .yl-cart-foot takes the space the lines leave (flex: 1 1 auto, no fixed cap)"
+      footRule && /display:\s*contents/.test(footRule[0]),
+      "cart.css: .yl-cart-foot lifts its regions into the drawer's unified scroll column"
     );
     const itemsRule = cartCss.match(/\.yl-cart-items\s*\{[^}]*\}/);
     assert(
-      itemsRule && /min-height:\s*min\(7\.5rem,\s*30dvh\)/.test(itemsRule[0]),
-      "cart.css: .yl-cart-items may shrink below its content, down to one line's height"
+      itemsRule &&
+        /overflow:\s*visible/.test(itemsRule[0]) &&
+        /flex:\s*0\s+0\s+auto/.test(itemsRule[0]),
+      "cart.css: .yl-cart-items flows inside the unified scroller instead of nesting a second scroller"
     );
-    assert(
-      itemsRule && /flex:\s*0\s+1\s+auto/.test(itemsRule[0]),
-      "cart.css: .yl-cart-items sizes to its lines instead of stretching (flex: 0 1 auto)"
-    );
-    /* On a phone (600px wide or less) or a short window (500px tall or
-       less) the split gives way to one drawer-wide scroller with the dock
-       pinned. First for height alone (red team, 2026-10-09: the footer's own
-       scroller was 12px tall at 667x375), then for every phone (2026-12
-       rendered audit: three nested scrollers at 375x667).
-       scripts/cart-drawer-layout.browser.test.js measures the result; this
-       pins the rules it depends on, and that BOTH conditions select them. */
     const shortQuery = cartCss.match(
       /@media\s*\(max-width:\s*600px\),\s*\(max-height:\s*500px\)\s*\{([\s\S]*?)\n\}/
     );
     const shortBody = shortQuery ? shortQuery[1] : "";
-    assert(
-      shortBody.length > 0,
-      "cart.css: one block covers phones (max-width: 600px) and short windows (max-height: 500px)"
-    );
-    assert(
-      /\.yl-cart-drawer\s*\{[^}]*overflow-y:\s*auto/.test(shortBody),
-      "cart.css: on a phone or a short screen the whole drawer is the scroller"
-    );
-    assert(
-      /\.yl-cart-foot\s*\{[^}]*display:\s*contents/.test(shortBody),
-      "cart.css: on a phone or a short screen the footer's regions join the drawer's own column"
-    );
-    assert(
-      /\.yl-cart-head\s*\{[^}]*position:\s*sticky/.test(shortBody),
-      "cart.css: on a phone or a short screen the header stays pinned"
-    );
-    assert(
-      /\.yl-cart-items\s*\{[^}]*overflow:\s*visible/.test(shortBody),
-      "cart.css: on a phone or a short screen the line list is not a scroller of its own"
-    );
-    assert(
-      /\.yl-cart-drawer\s*\{[^}]*scroll-padding-bottom:\s*calc\(var\(--yl-cart-dock-h/.test(
-        shortBody
-      ),
-      "cart.css: the single scroller keeps focus clear of the dock by the dock's measured height"
-    );
+    assert(shortBody.length > 0, "cart.css: compact mobile/short-screen overrides remain in place");
     /* The scroll lock has to be on <html>: styles.css gives <html> an
        overflow of its own, so the viewport never consults <body>. */
     assert(

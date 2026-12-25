@@ -184,11 +184,19 @@ async function waitForDrawerOpen(page) {
   );
 }
 
+async function expandOrderOptions(page) {
+  await page.evaluate(() => {
+    const toggle = document.querySelector("#yl-cart-foot .yl-cart-options-toggle");
+    if (toggle && toggle.getAttribute("aria-expanded") === "false") toggle.click();
+  });
+}
+
 async function addFirstItem(page) {
   await page.waitForSelector(".yl-add-item", { timeout: 5000 });
   await page.click(".yl-add-item");
   await page.waitForSelector("#yl-cart-drawer .yl-cart-line", { visible: true, timeout: 10000 });
   await waitForDrawerOpen(page);
+  await expandOrderOptions(page);
 }
 
 async function footText(page) {
@@ -200,6 +208,7 @@ async function footHas(page, selector) {
 }
 
 async function applyCode(page, code) {
+  await expandOrderOptions(page);
   await page.waitForSelector("#yl-cart-foot .yl-cart-promo-toggle", { visible: true });
   await page.click("#yl-cart-foot .yl-cart-promo-toggle");
   await page.waitForSelector("#yl-cart-foot .yl-cart-promo-input", { visible: true });

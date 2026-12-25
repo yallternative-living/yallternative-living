@@ -33,10 +33,13 @@
   color: var(--paper);
   display: flex;
   flex-direction: column;
-  overflow: hidden;
+  overflow-y: auto;
+  overflow-x: hidden;
   /* A scroll that reaches the end of anything in here stops here, instead of
      carrying on into the page behind the drawer. */
   overscroll-behavior: contain;
+  scroll-padding-top: 68px;
+  scroll-padding-bottom: calc(var(--yl-cart-dock-h, 200px) + 16px);
 
   /* Slide-in transition (allow-discrete so it animates on show/hide). */
   translate: 100% 0;
@@ -138,10 +141,14 @@
 
 /* ---- Header ---- */
 .yl-cart-head {
+  position: sticky;
+  top: 0;
+  z-index: 7;
+  background: var(--ink-2);
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 18px 20px;
+  padding: 14px 20px;
   border-bottom: 1px solid var(--hide);
   flex: 0 0 auto;
 }
@@ -234,22 +241,10 @@
   color: var(--whiskey);
 }
 
-/* ---- Line items (scrollable) ---- */
+/* ---- Line items (unified scroll flow) ---- */
 .yl-cart-items {
-  /* Sized to its lines, not stretched to fill: with one item in the cart the
-     list took 228px of a 375px phone's drawer, mostly empty, while the
-     footer below it scrolled and pick-up and both code fields sat below the
-     fold (2026-12 rendered audit). It still shrinks, and scrolls, when the
-     lines outgrow their share, down to the one-line floor below. */
-  flex: 0 1 auto;
-  overflow-y: auto;
-  overscroll-behavior: contain;
-  /* A flex item's default min-height:auto refuses to shrink below its
-     content, so a long cart pushed the footer (and its Checkout button) off
-     the bottom of the drawer instead of scrolling. The floor is one whole
-     line (a line is ~110px with the 44px steppers below), so however long
-     the cart, the list never shrinks to a sliver. */
-  min-height: min(7.5rem, 30dvh);
+  flex: 0 0 auto;
+  overflow: visible;
   padding: 8px 20px;
 }
 .yl-cart-empty-state {
@@ -496,27 +491,14 @@
    to their content, the lines no further than their one-line floor;
    scripts/cart-drawer-layout.browser.test.js measures both at eight sizes. */
 .yl-cart-foot {
-  flex: 1 1 auto;
-  /* Room for the dock and the scroll area's floor, so a long cart shrinks
-     the LIST rather than squeezing this until it has to scroll as a third
-     box. cart.js measures the dock (--yl-cart-dock-h); the second term stops
-     the two floors (this and the list's) from ever adding up to more than a
-     short window has, in which case this still scrolls, as before. */
-  min-height: min(calc(var(--yl-cart-dock-h, 190px) + min(9rem, 40dvh)), calc(100dvh - 300px));
-  display: flex;
-  flex-direction: column;
-  overflow-y: auto;
+  display: contents;
   --yl-cart-foot-pad-b: calc(14px + env(safe-area-inset-bottom, 0px));
-  padding: 0;
-  border-top: 1px solid var(--hide);
-  background: var(--ink-2);
 }
 .yl-cart-foot-scroll {
-  flex: 1 1 auto;
-  overflow-y: auto;
-  overscroll-behavior: contain;
-  min-height: min(9rem, 40dvh);
-  padding: 16px 20px 12px;
+  flex: 0 0 auto;
+  overflow: visible;
+  min-height: 0;
+  padding: 10px 20px 20px;
 }
 .yl-cart-foot-scroll:empty {
   display: none;
@@ -525,11 +507,19 @@
   flex: 0 0 auto;
   position: sticky;
   bottom: 0;
+  margin-top: auto;
   z-index: 6;
   background: var(--ink-2);
   padding: 10px 20px var(--yl-cart-foot-pad-b);
   border-top: 1px solid color-mix(in srgb, var(--hide) 60%, transparent);
   box-shadow: 0 -6px 16px rgba(0, 0, 0, 0.35);
+}
+.yl-cart-drawer[data-yl-dock-tall] {
+  scroll-padding-bottom: 12px;
+}
+.yl-cart-drawer[data-yl-dock-tall] .yl-cart-foot-dock {
+  position: static;
+  box-shadow: none;
 }
 .yl-cart-foot-dock .yl-cart-storage-notice {
   margin: 0 0 8px;
@@ -585,21 +575,10 @@
    the dock stick to the drawer's scrollport at any scroll position rather
    than only once the footer itself has scrolled into view. */
 @media (max-width: 600px), (max-height: 500px) {
-  /* The scroll padding keeps keyboard focus and scrollIntoView() from parking
-     a control underneath the pinned header or dock. The dock's height is not
-     a constant (a discount row, the Undo notice, a checkout error), so
-     cart.js measures it into --yl-cart-dock-h after every render. */
   .yl-cart-drawer {
-    overflow-y: auto;
-    overscroll-behavior: contain;
     scroll-padding-top: 64px;
-    scroll-padding-bottom: calc(var(--yl-cart-dock-h, 200px) + 12px);
   }
   .yl-cart-head {
-    position: sticky;
-    top: 0;
-    z-index: 7;
-    background: var(--ink-2);
     padding: 6px 16px;
   }
   .yl-cart-seasonal-notice,
@@ -607,41 +586,23 @@
     padding: 8px 16px 0;
   }
   .yl-cart-items {
-    flex: 0 0 auto;
-    overflow: visible;
     padding: 4px 16px;
   }
   .yl-cart-foot {
-    display: contents;
     --yl-cart-foot-pad-b: calc(8px + env(safe-area-inset-bottom, 0px));
   }
   .yl-cart-foot-scroll {
-    flex: 0 0 auto;
-    overflow: visible;
-    min-height: 0;
-    border-top: 1px solid var(--hide);
-    padding: 8px 16px 8px;
+    padding: 8px 16px 16px;
   }
   .yl-cart-foot-dock {
-    margin-top: auto;
     padding: 8px 16px var(--yl-cart-foot-pad-b);
   }
   .yl-cart-foot-dock .yl-cart-total-due {
     margin-bottom: 6px;
   }
-  /* When the dock has something to say (a refusal, the Undo notice) the
-     payment-method badges give up their row to it. */
-  .yl-cart-foot-dock:has(.yl-cart-error, .yl-cart-undo-notice) > .yl-cart-trust-badges {
+  /* When the dock shows the Undo notice, give its row back on small screens. */
+  .yl-cart-foot-dock:has(.yl-cart-undo-notice) > .yl-cart-trust-badges {
     display: none;
-  }
-  /* cart.js marks a dock that has outgrown the drawer; it then scrolls with
-     the rest instead of covering it. */
-  .yl-cart-drawer[data-yl-dock-tall] {
-    scroll-padding-bottom: 12px;
-  }
-  .yl-cart-drawer[data-yl-dock-tall] .yl-cart-foot-dock {
-    position: static;
-    box-shadow: none;
   }
 }
 /* A landscape phone has ~375px of height for all of the above, so the dock
@@ -1083,21 +1044,91 @@
   font-weight: 600;
 }
 
-/* Multi-Tier Shipping & Reward Milestones Progress Meter */
-.yl-cart-milestones,
-.yl-cart-ship {
-  margin-bottom: 14px;
-  padding: 12px 18px 46px;
+/* Collapsible Order Options & Codes disclosure */
+.yl-cart-options-wrap {
+  margin: 0 0 10px;
+}
+.yl-cart-options-toggle {
+  width: 100%;
+  min-height: 48px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 14px;
   background: var(--ink-3);
   border: 1px solid var(--hide);
-  border-radius: 8px;
+  border-radius: 10px;
+  color: var(--paper);
+  cursor: pointer;
+  text-align: left;
+  transition:
+    border-color 0.2s ease,
+    background 0.2s ease;
+}
+.yl-cart-options-toggle:hover,
+.yl-cart-options-toggle:focus-visible {
+  border-color: var(--whiskey);
+}
+.yl-cart-options-head {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+.yl-cart-options-title {
+  font-size: 0.86rem;
+  font-weight: 600;
+  color: var(--paper);
+  line-height: 1.25;
+}
+.yl-cart-options-sub {
+  font-size: 0.72rem;
+  color: var(--paper-dim);
+  line-height: 1.25;
+}
+.yl-cart-options-badge {
+  flex: 0 0 auto;
+  font-size: 0.7rem;
+  font-weight: 700;
+  color: var(--whiskey);
+  background: oklch(from var(--whiskey) l c h / 0.14);
+  border: 1px solid oklch(from var(--whiskey) l c h / 0.35);
+  border-radius: 999px;
+  padding: 2px 8px;
+  white-space: nowrap;
+}
+.yl-cart-options-chevron {
+  flex: 0 0 auto;
+  color: var(--paper-dim);
+  transition: transform 0.2s ease;
+}
+.yl-cart-options-toggle[aria-expanded="true"] .yl-cart-options-chevron {
+  transform: rotate(90deg);
+}
+.yl-cart-options-panel {
+  padding-top: 8px;
+}
+.yl-cart-options-panel[hidden] {
+  display: none;
+}
+
+/* Multi-Tier Shipping & Reward Milestones Progress Meter */
+.yl-cart-milestones-slot {
+  flex: 0 0 auto;
+}
+.yl-cart-milestones,
+.yl-cart-ship {
+  padding: 12px 20px 58px;
+  border-bottom: 1px solid var(--hide);
   position: relative;
 }
 .yl-cart-milestones-msg,
 .yl-cart-ship-msg {
   font-size: 0.82rem;
   font-weight: 500;
-  color: var(--paper-dim);
+  color: var(--paper);
   margin-bottom: 10px;
   display: flex;
   align-items: center;
@@ -1113,17 +1144,10 @@
   position: relative;
   height: 8px;
   border-radius: 999px;
-  background: var(--ink-2);
-  border: 1px solid rgba(255, 255, 255, 0.08);
-  margin: 0 8px 6px 8px;
+  background: var(--ink-3);
+  border: 1px solid var(--hide);
+  margin: 0 4px;
 }
-/* `>` matters. The track element carries BOTH classes
-   (`yl-cart-milestones-track yl-cart-ship-bar`, see cart.js), and the
-   milestone pins are appended inside it -- so a descendant selector here gave
-   every "$40"/"$60" pin LABEL the progress bar's own whiskey-to-rose
-   gradient, display:block, height:100% and border-radius:999px. That is what
-   the audit saw as "low-contrast pink discs sitting on the progress track"
-   (live audit L7); the labels are text, not bar segments. */
 .yl-cart-milestones-fill,
 .yl-cart-ship-bar > span {
   display: block;
@@ -1133,41 +1157,47 @@
   transition: width 0.35s cubic-bezier(0.16, 1, 0.3, 1);
   box-shadow: 0 0 8px oklch(from var(--whiskey) l c h / 0.4);
 }
-/* The pins used to sit ON the track (top:50% + a -50% Y translate), i.e. a
-   dim disc on top of the whiskey-to-rose fill, which is where the "$40 / $60
-   markers you can barely see" reading came from (live audit L7). Hang them
-   under the track instead, where they have the drawer background behind
-   them and the label has room. */
 .yl-cart-milestone-pin {
   position: absolute;
   top: 100%;
-  transform: translate(-50%, 3px);
+  transform: translate(-64%, 6px);
   display: flex;
   flex-direction: column;
   align-items: center;
+  gap: 2px;
+  text-align: center;
   pointer-events: none;
   z-index: 2;
 }
+.yl-cart-milestone-pin:last-child {
+  transform: translate(-100%, 6px);
+  align-items: flex-end;
+  text-align: right;
+}
 .yl-cart-milestone-pin .yl-cart-icon {
-  width: 18px;
-  height: 18px;
+  width: 20px;
+  height: 20px;
   padding: 3px;
-  background: var(--ink-2);
-  border: 2px solid var(--paper-dim);
+  background: var(--ink-3);
+  border: 1px solid var(--hide);
   border-radius: 50%;
   color: var(--paper);
   transition: all 0.25s ease;
   box-sizing: border-box;
 }
 .yl-cart-milestone-pin span {
-  position: absolute;
-  top: 100%;
-  margin-top: 4px;
-  font-size: 0.68rem;
+  font-size: 0.7rem;
   font-weight: 600;
-  color: var(--paper-dim);
+  line-height: 1.2;
+  color: var(--paper);
   white-space: nowrap;
   transition: color 0.25s ease;
+}
+.yl-cart-milestone-pin .yl-cart-milestone-label {
+  font-size: 0.625rem;
+  font-weight: 500;
+  letter-spacing: -0.01em;
+  color: var(--paper-dim);
 }
 .yl-cart-milestone-pin.is-reached .yl-cart-icon {
   background: var(--whiskey);
@@ -1179,47 +1209,10 @@
   color: var(--whiskey);
   font-weight: 700;
 }
+.yl-cart-milestone-pin.is-reached .yl-cart-milestone-label {
+  font-weight: 600;
+}
 
-:root[data-theme="light"] .yl-cart-milestones {
-  background: var(--ink-3);
-  border-color: var(--hide);
-}
-:root[data-theme="light"] .yl-cart-milestones-track {
-  background: var(--ink-2);
-  border-color: var(--hide);
-}
-:root[data-theme="light"] .yl-cart-milestone-pin .yl-cart-icon {
-  background: var(--ink-2);
-  border-color: var(--paper-dim);
-  color: var(--paper);
-}
-:root[data-theme="light"] .yl-cart-milestone-pin.is-reached .yl-cart-icon {
-  background: var(--whiskey);
-  border-color: var(--whiskey);
-  color: var(--ink);
-}
-@media (prefers-color-scheme: light) {
-  :root:not([data-theme="dark"]):not([data-theme="light"]) .yl-cart-milestones {
-    background: var(--ink-3);
-    border-color: var(--hide);
-  }
-  :root:not([data-theme="dark"]):not([data-theme="light"]) .yl-cart-milestones-track {
-    background: var(--ink-2);
-    border-color: var(--hide);
-  }
-  :root:not([data-theme="dark"]):not([data-theme="light"]) .yl-cart-milestone-pin .yl-cart-icon {
-    background: var(--ink-2);
-    border-color: var(--paper-dim);
-    color: var(--paper);
-  }
-  :root:not([data-theme="dark"]):not([data-theme="light"])
-    .yl-cart-milestone-pin.is-reached
-    .yl-cart-icon {
-    background: var(--whiskey);
-    border-color: var(--whiskey);
-    color: var(--ink);
-  }
-}
 .yl-cart-name-link {
   color: var(--paper);
   text-decoration: none;
@@ -1695,8 +1688,20 @@ html[data-yl-scroll-gutter]:has(.yl-embedded-checkout-dialog[open]) {
   flex-wrap: wrap;
   align-items: center;
   justify-content: center;
-  gap: 6px;
-  margin-top: var(--space-2, 0.5rem);
+  gap: 4px;
+  margin-top: 4px;
+  font-size: 10px;
+  line-height: 1.25;
+  color: var(--paper-dim);
+}
+.yl-pay-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 5px;
+  border: 1px solid var(--hide);
+  border-radius: 3px;
+  font-weight: 600;
+  color: var(--paper);
 }
 
 .yl-cart-trust-badge {
