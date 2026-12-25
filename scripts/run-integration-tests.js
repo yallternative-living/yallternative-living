@@ -50,6 +50,14 @@ const FIXED_SUITES = [
   "a11y-check.js"
 ];
 
+/* Suites that assert wall-clock SLA budgets run alone after the parallel
+   browser pool drains. Running the 10-iteration smoke-test benchmark
+   concurrently with three headless Chrome suites on a 4-core runner stretches
+   an uncontended ~1.86s median past the 3000ms CI SLA without any code
+   regression. The budget and median assertion stay unchanged; we remove the
+   self-inflicted CPU contention instead. */
+const SERIAL_SUITES = new Set(["test-challenger2-m3-m4-adversarial.browser.test.js"]);
+
 const missing = FIXED_SUITES.filter((f) => !fs.existsSync(path.join(SCRIPTS_DIR, f)));
 if (missing.length) {
   missing.forEach((f) =>
@@ -104,7 +112,11 @@ if (!suites.length) {
   process.exit(1);
 }
 
-const maxWorkers = Math.max(1, Math.min(os.cpus() ? os.cpus().length : 4, 4, suites.length));
+const parallelSuites = suites.filter((f) => !SERIAL_SUITES.has(f));
+const serialSuites = suites.filter((f) => SERIAL_SUITES.has(f));
+const maxWorkers = parallelSuites.length
+  ? Math.max(1, Math.min(os.cpus() ? os.cpus().length : 4, 4, parallelSuites.length))
+  : 0;
 if (shard) {
   console.log(
     `Shard ${shard.index}/${shard.total}: ${suites.length} of ${allSuites.length} integration test suites ` +
@@ -113,7 +125,10 @@ if (shard) {
   suites.forEach((f) => console.log(`  - ${f}`));
 }
 console.log(
-  `Running ${suites.length} integration test suites in parallel across ${maxWorkers} workers...\n`
+  `Running ${suites.length} integration test suites` +
+    (maxWorkers ? ` (${parallelSuites.length} in parallel across ${maxWorkers} workers` : " (") +
+    (serialSuites.length ? `${maxWorkers ? ", then " : ""}${serialSuites.length} serial` : "") +
+    `)...\n`
 );
 
 /* A suite that every shard runs a slice of is told which slice. */
@@ -170,36 +185,44 @@ function runSuite(file) {
 }
 
 (async () => {
-  const queue = [...suites];
+  const queue = [...parallelSuites];
   const results = [];
   const failures = [];
 
-  // Worker pool
+  function recordResult(res) {
+    results.push(res);
+
+    console.log(`\n==================================================`);
+    console.log(`--- ${res.file} (${(res.durationMs / 1000).toFixed(2)}s) ---`);
+    console.log(`==================================================`);
+    if (res.stdout) process.stdout.write(res.stdout);
+    if (res.stderr) process.stderr.write(res.stderr);
+    if (!res.stdout.endsWith("\n") && !res.stderr.endsWith("\n")) {
+      console.log();
+    }
+
+    if (!res.ok) {
+      failures.push(
+        `${res.file}${res.signal ? ` (killed by ${res.signal})` : ` (exit ${res.status})`}`
+      );
+    }
+  }
+
+  // Worker pool for parallel suites
   async function worker() {
     while (queue.length > 0) {
       const file = queue.shift();
-      const res = await runSuite(file);
-      results.push(res);
-
-      console.log(`\n==================================================`);
-      console.log(`--- ${res.file} (${(res.durationMs / 1000).toFixed(2)}s) ---`);
-      console.log(`==================================================`);
-      if (res.stdout) process.stdout.write(res.stdout);
-      if (res.stderr) process.stderr.write(res.stderr);
-      if (!res.stdout.endsWith("\n") && !res.stderr.endsWith("\n")) {
-        console.log();
-      }
-
-      if (!res.ok) {
-        failures.push(
-          `${res.file}${res.signal ? ` (killed by ${res.signal})` : ` (exit ${res.status})`}`
-        );
-      }
+      recordResult(await runSuite(file));
     }
   }
 
   const workers = Array.from({ length: maxWorkers }, () => worker());
   await Promise.all(workers);
+
+  // Run timing-sensitive SLA suites alone after the parallel pool drains
+  for (const file of serialSuites) {
+    recordResult(await runSuite(file));
+  }
 
   console.log("\n" + "=".repeat(50));
   if (shard) console.log(`Shard ${shard.index}/${shard.total} of the integration pool.`);
