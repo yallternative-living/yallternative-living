@@ -38,7 +38,7 @@
   /* A scroll that reaches the end of anything in here stops here, instead of
      carrying on into the page behind the drawer. */
   overscroll-behavior: contain;
-  scroll-padding-top: 68px;
+  scroll-padding-top: 80px;
   scroll-padding-bottom: calc(var(--yl-cart-dock-h, 200px) + 16px);
 
   /* Slide-in transition (allow-discrete so it animates on show/hide). */
@@ -500,22 +500,11 @@
 /* Two regions (cart.js render()): `.yl-cart-foot-scroll` carries everything
    a shopper scrolls to, `.yl-cart-foot-dock` the money and the button: one
    compact row each for Subtotal, Shipping and any discount, the estimated
-   total they add up to, and Checkout. The dock once held Share Cart and the
-   fine print as well, with every row at display size -- ~289px pinned inside
-   a 62dvh cap -- and the scroll area came out 12px tall on a landscape
-   phone, 49px on an iPhone SE, so pick-up, the gift note and both code
-   fields could not be reached (red team, 2026-10-09). Then it held only the
-   total, which hid the shipping charge the total already included (2026-12
-   rendered audit). The rows are small on purpose, nothing interactive but
-   Checkout and Undo goes in, and the scroll area has a floor: if the floor
-   and the dock ever outgrow the drawer together, the footer itself scrolls
-   and the sticky dock rides along at its bottom. A phone does not split at
-   all: see the single-scroller block below. */
-/* It takes whatever the lines leave (flex-grow 1) instead of a fixed 62dvh
-   cap, so one line no longer leaves pick-up and the code fields scrolled out
-   of sight under an empty list. With a long cart both shrink in proportion
-   to their content, the lines no further than their one-line floor;
-   scripts/cart-drawer-layout.browser.test.js measures both at eight sizes. */
+   total they add up to, and Checkout. `display: contents` lifts both regions
+   into `.yl-cart-drawer`'s single flex column on every viewport so items and
+   footer controls share one continuous scrollport between the sticky header
+   and sticky dock without nested scroll clipping;
+   scripts/cart-drawer-layout.browser.test.js measures this across viewports. */
 .yl-cart-foot {
   display: contents;
   --yl-cart-foot-pad-b: calc(14px + env(safe-area-inset-bottom, 0px));
@@ -588,18 +577,8 @@
   display: none;
 }
 
-/* Phones (and short windows): no split at all. Two scrollers plus a dock
-   cannot share a phone screen -- on a landscape phone the item list got 32px
-   and the footer 12px, and on a portrait iPhone SE three boxes scrolled
-   inside one another: 211px of list showing 455px of lines, a 144px window
-   on 708px of footer, and a gift-card line clipped at the bottom with no
-   sign there was more (2026-12 rendered audit). So the whole drawer is ONE
-   scroller: a slim header pins to the top, the dock (the money and Checkout)
-   pins to the bottom, and the lines and every footer control scroll between
-   them in a single column, top to bottom. `display: contents` lifts the
-   footer's two regions into the drawer's own flex column, which is what lets
-   the dock stick to the drawer's scrollport at any scroll position rather
-   than only once the footer itself has scrolled into view. */
+/* Phones and short windows: tighter padding and compact header/dock spacing
+   within the same unified single-scroller drawer. */
 @media (max-width: 600px), (max-height: 500px) {
   .yl-cart-drawer {
     scroll-padding-top: 64px;
