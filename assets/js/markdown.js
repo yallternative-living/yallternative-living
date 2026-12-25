@@ -49,18 +49,64 @@
   var escapeHtml = utils.escapeHtml;
   var safeLinkUrl = utils.safeLinkUrl;
 
-  /* Inline emphasis. Only ever runs on text escapeHtml() has already escaped,
-     so there is no "<" left for it to turn into a tag. Sveltia's editor
-     writes **bold** and _italic_; *italic* and __bold__ are accepted too
-     because that's what people type by hand. An underscore inside a word
-     (soap_batch_2) is not emphasis, which is why those two rules check the
-     characters on either side. */
-  function mdEmphasis(escaped) {
-    return escaped
-      .replace(/(^|[^A-Za-z0-9_])__([^\n]+?)__(?![A-Za-z0-9_])/g, "$1<strong>$2</strong>")
-      .replace(/\*\*([^\n]+?)\*\*/g, "<strong>$1</strong>")
-      .replace(/(^|[^A-Za-z0-9_])_([^_\n]+?)_(?![A-Za-z0-9_])/g, "$1<em>$2</em>")
-      .replace(/\*([^*\n]+?)\*/g, "<em>$1</em>");
+  /* Inline emphasis tokenizer. Sveltia's editor writes **bold** and _italic_;
+     *italic* and __bold__ are accepted too because that's what people type by
+     hand. Underscores and asterisks inside a word (soap_batch_2, Bug Off B*tch)
+     are not emphasis, which is why the rules check the characters on either
+     side. Returns pure token objects so callers can emit either escaped HTML
+     (renderMarkdown) or safe vDOM nodes (CMS preview) without duplicating
+     parsing logic. */
+  function splitEmphasisTokens(tokens, re, type) {
+    var out = [];
+    for (var i = 0; i < tokens.length; i++) {
+      var tok = tokens[i];
+      if (tok.type !== "text") {
+        if (tok.children) {
+          out.push({
+            type: tok.type,
+            href: tok.href,
+            children: splitEmphasisTokens(tok.children, re, type)
+          });
+        } else {
+          out.push(tok);
+        }
+        continue;
+      }
+      var str = tok.text;
+      var lastIndex = 0;
+      var match;
+      re.lastIndex = 0;
+      while ((match = re.exec(str)) !== null) {
+        var prefix = match[1] || "";
+        var inner = match[2];
+        var start = match.index + prefix.length;
+        if (start > lastIndex) {
+          out.push({ type: "text", text: str.slice(lastIndex, start) });
+        }
+        out.push({ type: type, children: [{ type: "text", text: inner }] });
+        lastIndex = re.lastIndex;
+      }
+      if (lastIndex < str.length) {
+        out.push({ type: "text", text: str.slice(lastIndex) });
+      }
+    }
+    return out;
+  }
+
+  var DOUBLE_UNDERSCORE_RE = /(^|[^A-Za-z0-9_])__([^\n]+?)__(?![A-Za-z0-9_])/g;
+  var DOUBLE_ASTERISK_RE = /()\*\*([^\n]+?)\*\*/g;
+  var SINGLE_UNDERSCORE_RE = /(^|[^A-Za-z0-9_])_([^_\n]+?)_(?![A-Za-z0-9_])/g;
+  var SINGLE_ASTERISK_RE =
+    /(^|[^A-Za-z0-9_*])\*([^*\s\n](?:[^*\n]*?[^*\s\n])?)\*(?![A-Za-z0-9_*])/g;
+
+  function parseEmphasis(str) {
+    if (!str) return [];
+    var tokens = [{ type: "text", text: str }];
+    tokens = splitEmphasisTokens(tokens, DOUBLE_UNDERSCORE_RE, "strong");
+    tokens = splitEmphasisTokens(tokens, DOUBLE_ASTERISK_RE, "strong");
+    tokens = splitEmphasisTokens(tokens, SINGLE_UNDERSCORE_RE, "em");
+    tokens = splitEmphasisTokens(tokens, SINGLE_ASTERISK_RE, "em");
+    return tokens;
   }
 
   /* [label](url). The URL may not contain whitespace, and may contain at most
@@ -70,44 +116,75 @@
      same character, so there is nothing here to backtrack over). */
   var MD_LINK_RE = /\[([^\]\n]*)\]\(((?:[^()\s]|\([^()\s]*\))*)\)/g;
 
-  /* One run of markdown text -> safe HTML. Escaping happens per slice so the
-     URL is checked in its raw form (before "&" becomes "&amp;") and only then
-     escaped for the attribute it lands in. */
-  function mdInline(text) {
-    var html = "";
+  /* One run of markdown text -> safe inline token array. URLs are checked in
+     their raw form (before "&" becomes "&amp;") via safeLinkUrl(). */
+  function parseInline(text) {
+    var tokens = [];
     var lastIndex = 0;
     var match;
     MD_LINK_RE.lastIndex = 0;
     while ((match = MD_LINK_RE.exec(text)) !== null) {
-      html += mdEmphasis(escapeHtml(text.slice(lastIndex, match.index)));
+      if (match.index > lastIndex) {
+        tokens = tokens.concat(parseEmphasis(text.slice(lastIndex, match.index)));
+      }
       var href = safeLinkUrl(match[2]);
-      var label = mdEmphasis(escapeHtml(match[1]));
+      var labelTokens = parseEmphasis(match[1]);
       // A rejected URL (javascript:, data:, ...) keeps the words and drops
       // the link -- it never reaches an href.
-      html += href ? '<a href="' + escapeHtml(href) + '">' + label + "</a>" : label;
+      if (href) {
+        tokens.push({ type: "link", href: href, children: labelTokens });
+      } else {
+        tokens = tokens.concat(labelTokens);
+      }
       lastIndex = MD_LINK_RE.lastIndex;
     }
-    return html + mdEmphasis(escapeHtml(text.slice(lastIndex)));
+    if (lastIndex < text.length) {
+      tokens = tokens.concat(parseEmphasis(text.slice(lastIndex)));
+    }
+    return tokens;
+  }
+
+  function renderInlineTokens(tokens) {
+    var html = "";
+    for (var i = 0; i < tokens.length; i++) {
+      var tok = tokens[i];
+      if (tok.type === "text") {
+        html += escapeHtml(tok.text);
+      } else if (tok.type === "strong") {
+        html += "<strong>" + renderInlineTokens(tok.children || []) + "</strong>";
+      } else if (tok.type === "em") {
+        html += "<em>" + renderInlineTokens(tok.children || []) + "</em>";
+      } else if (tok.type === "link") {
+        html +=
+          '<a href="' +
+          escapeHtml(tok.href) +
+          '">' +
+          renderInlineTokens(tok.children || []) +
+          "</a>";
+      }
+    }
+    return html;
   }
 
   /* Block structure: blank-line separated paragraphs (what every post written
-     before this existed already is), "## " headings, "- " bullet lists,
-     "1. " numbered lists, and "***" dividers. Deliberately not a CommonMark
-     parser -- no tables, code blocks, blockquotes or images, all of which are
-     also switched off in the editor (see admin/config.yml's `buttons` and
-     `editor_components` for the journal `content` field).
+     before this existed already is), "## " headings, "- " / "* " / "+ " bullet
+     lists, "1. " numbered lists, and "***" / "---" / "___" dividers.
+     Deliberately not a CommonMark parser -- no tables, code blocks,
+     blockquotes or images, all of which are also switched off in the editor
+     (see admin/config.yml's `buttons` and `editor_components` for the journal
+     `content` field).
 
      options.headingLevel is the tag a "##" heading becomes (a "###" or deeper
      heading is one level below it, and nothing goes past <h6>). It defaults
      to 3 because on journal.html the post title is the page's <h2>, so
      headings inside a post start at <h3> and never skip a level; the static
      post pages put the title in an <h1> and pass 2 for the same reason. */
-  function renderMarkdown(text, options) {
-    if (text == null) return "";
+  function parseMarkdown(text, options) {
+    if (text == null) return [];
     var base = options && options.headingLevel ? Number(options.headingLevel) : 3;
     if (!(base >= 1 && base <= 6)) base = 3;
     var lines = String(text).replace(/\r\n?/g, "\n").split("\n");
-    var html = "";
+    var blocks = [];
     var para = [];
     var items = [];
     var listTag = "";
@@ -116,24 +193,18 @@
       if (!para.length) return;
       // Joined with "\n", not " ": a plain-text post then renders the exact
       // same bytes it did before this function existed.
-      html += "<p>" + mdInline(para.join("\n")) + "</p>";
+      blocks.push({ type: "p", children: parseInline(para.join("\n")) });
       para = [];
     }
 
     function flushList() {
       if (!items.length) return;
-      html +=
-        "<" +
-        listTag +
-        ">" +
-        items
-          .map(function (item) {
-            return "<li>" + mdInline(item) + "</li>";
-          })
-          .join("") +
-        "</" +
-        listTag +
-        ">";
+      blocks.push({
+        type: listTag,
+        items: items.map(function (item) {
+          return parseInline(item);
+        })
+      });
       items = [];
       listTag = "";
     }
@@ -158,13 +229,12 @@
       } else if (/^(\*{3,}|-{3,}|_{3,})$/.test(trimmed)) {
         flushPara();
         flushList();
-        html += "<hr>";
+        blocks.push({ type: "hr" });
       } else if (heading) {
         flushPara();
         flushList();
         var level = Math.min(6, heading[1].length > 2 ? base + 1 : base);
-        var tag = "h" + level;
-        html += "<" + tag + ">" + mdInline(heading[2]) + "</" + tag + ">";
+        blocks.push({ type: "h", level: level, children: parseInline(heading[2]) });
       } else if (bullet) {
         pushItem("ul", bullet[1]);
       } else if (numbered) {
@@ -177,10 +247,42 @@
 
     flushPara();
     flushList();
+    return blocks;
+  }
+
+  function renderMarkdown(text, options) {
+    if (text == null) return "";
+    var blocks = parseMarkdown(text, options);
+    var html = "";
+    for (var i = 0; i < blocks.length; i++) {
+      var b = blocks[i];
+      if (b.type === "p") {
+        html += "<p>" + renderInlineTokens(b.children) + "</p>";
+      } else if (b.type === "hr") {
+        html += "<hr>";
+      } else if (b.type === "h") {
+        var tag = "h" + b.level;
+        html += "<" + tag + ">" + renderInlineTokens(b.children) + "</" + tag + ">";
+      } else if (b.type === "ul" || b.type === "ol") {
+        html +=
+          "<" +
+          b.type +
+          ">" +
+          b.items
+            .map(function (itemTokens) {
+              return "<li>" + renderInlineTokens(itemTokens) + "</li>";
+            })
+            .join("") +
+          "</" +
+          b.type +
+          ">";
+      }
+    }
     return html;
   }
 
   return {
+    parseMarkdown: parseMarkdown,
     renderMarkdown: renderMarkdown,
     escapeHtml: escapeHtml,
     safeLinkUrl: safeLinkUrl

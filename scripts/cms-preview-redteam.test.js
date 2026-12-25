@@ -91,10 +91,23 @@ global.window = {
   h: createMockH()
 };
 
+const fs = require("fs");
+const path = require("path");
+const yaml = require("js-yaml");
+
 const {
   ProductPreview,
   JournalPreview,
-  sanitizeImageUrl
+  StoreConfigPreview,
+  EventsPreview,
+  ReviewsPreview,
+  ContentPreview,
+  QuizPreview,
+  SocialFeedPreview,
+  ALL_PREVIEWS,
+  sanitizeImageUrl,
+  setCatalogData,
+  resetCatalogData
 } = require("../admin/preview-templates.js");
 
 let passed = 0;
@@ -510,6 +523,406 @@ runTest("ProductPreview syncs preview iframe document data-theme on Light/Dark s
   inst.setState({ previewTheme: "light" });
   inst.render();
   assert.strictEqual(themeAttr, "light");
+});
+
+// --- SECTION 7: STOREFRONT PARITY (PRODUCT & JOURNAL) ---
+console.log("\n7. Storefront Parity (Product & Journal Previews):");
+
+runTest(
+  "ProductPreview computes sale pricing from data.sale.price and strikes original price",
+  () => {
+    resetCatalogData();
+    const inst = new ProductPreview({
+      entry: {
+        data: {
+          name: "Frankincense Salve",
+          price: 20,
+          sale: { price: 15, label: "Spring Sale" }
+        }
+      }
+    });
+    const vdom = inst.render();
+    const text = extractText(vdom);
+    assert(text.includes("$15.00"), "Sale price $15.00 must be displayed");
+    const strikes = findNodesByType(vdom, "s");
+    assert.strictEqual(strikes.length, 1, "Original price must render in <s> tag");
+    assert.strictEqual(extractText(strikes[0]), "$20.00");
+    assert(text.includes("Spring Sale"), "Sale label badge must render");
+  }
+);
+
+runTest("ProductPreview applies active category sales from catalog-config.json", () => {
+  resetCatalogData();
+  setCatalogData({
+    categories: [{ id: "soaks", label: "Soaks" }],
+    sales: [{ category: "soaks", percentOff: 25, label: "25% Off Soaks" }]
+  });
+  const inst = new ProductPreview({
+    entry: {
+      data: {
+        name: "Backroad Soak",
+        category: "soaks",
+        price: 16
+      }
+    }
+  });
+  const vdom = inst.render();
+  const text = extractText(vdom);
+  assert(text.includes("Soaks"), "Dynamic category label 'Soaks' must be used");
+  assert(!text.includes("Bath Soaks"), "Stale hardcoded 'Bath Soaks' must not appear");
+  assert(text.includes("$12.00"), "25% off $16 must compute to $12.00");
+  const strikes = findNodesByType(vdom, "s");
+  assert.strictEqual(strikes.length, 1);
+  assert.strictEqual(extractText(strikes[0]), "$16.00");
+  assert(text.includes("25% Off Soaks"), "Category sale label must render");
+  resetCatalogData();
+});
+
+runTest("ProductPreview marks variant with opt.stock === 0 as sold out and disables button", () => {
+  const inst = new ProductPreview({
+    entry: {
+      data: {
+        name: "Rainbow Stag Tee",
+        price: 28,
+        variants: {
+          name: "Size",
+          options: [
+            { label: "S", priceDelta: 0, stock: 0 },
+            { label: "M", priceDelta: 0, stock: 4 }
+          ]
+        }
+      }
+    }
+  });
+  const vdom = inst.render();
+  const options = findNodesByType(vdom, "option");
+  assert.strictEqual(options.length, 2);
+  assert.strictEqual(options[0].props.disabled, true, "Zero-stock variant must be disabled");
+  assert(extractText(options[0]).includes("sold out"), "Zero-stock option shows sold out suffix");
+  assert.strictEqual(options[1].props.disabled, false, "In-stock variant stays enabled");
+  const buttons = findNodesByType(vdom, "button").filter((b) =>
+    (b.props.className || "").split(" ").includes("btn")
+  );
+  assert.strictEqual(buttons[0].props.disabled, true, "Selected zero-stock option disables button");
+  assert.strictEqual(extractText(buttons[0]), "Sold Out");
+
+  // Switch to M (stock: 4) -> enabled + low stock badge
+  inst.setState({ selectedVariantIndex: 1 });
+  const vdomM = inst.render();
+  assert(extractText(vdomM).includes("Only 4 left"), "Low-stock variant shows Only 4 left");
+  const buttonsM = findNodesByType(vdomM, "button").filter((b) =>
+    (b.props.className || "").split(" ").includes("btn")
+  );
+  assert.strictEqual(buttonsM[0].props.disabled, false, "In-stock variant enables button");
+});
+
+runTest(
+  "ProductPreview triggers Bestseller strictly from tags, ignores data.bestseller, excludes bestseller pill",
+  () => {
+    // 1. data.bestseller = true WITHOUT tag -> NO Bestseller badge
+    const instBoolOnly = new ProductPreview({
+      entry: { data: { name: "Test Salve", price: 15, bestseller: true, tags: ["vegan"] } }
+    });
+    const vdomBoolOnly = instBoolOnly.render();
+    assert.strictEqual(
+      findNodesByClass(vdomBoolOnly, "bestseller-badge").length,
+      0,
+      "Unused data.bestseller boolean must be ignored"
+    );
+
+    // 2. tags includes 'bestseller' -> Bestseller badge shown, NOT in tag pills
+    const instTagged = new ProductPreview({
+      entry: { data: { name: "Test Salve", price: 15, tags: ["vegan", "bestseller"] } }
+    });
+    const vdomTagged = instTagged.render();
+    assert.strictEqual(
+      findNodesByClass(vdomTagged, "bestseller-badge").length,
+      1,
+      "tags:['bestseller'] must render Bestseller badge"
+    );
+    const pills = findNodesByClass(vdomTagged, "tag-pill");
+    assert.strictEqual(pills.length, 1, "bestseller must be excluded from tag pills");
+    assert.strictEqual(extractText(pills[0]), "Vegan");
+  }
+);
+
+runTest(
+  "ProductPreview renders collapsible PDP details (scentProfile, usageGuide, sizeChart, allergens, pairsWith)",
+  () => {
+    setCatalogData({
+      products: [{ id: "frankincense-salve", name: "Frankincense Salve", price: 18 }]
+    });
+    const inst = new ProductPreview({
+      entry: {
+        data: {
+          name: "Backroad Soak",
+          price: 16,
+          scentProfile: {
+            top: "Peppermint",
+            heart: "Lavender",
+            base: "Cedarwood",
+            intensity: "Strong",
+            intensityScore: 4
+          },
+          usageGuide: {
+            howToApply: "Add 1/2 cup to warm water.",
+            storage: "Keep dry.",
+            patchTest: "Test on forearm."
+          },
+          sizeChart: {
+            fitNote: "Relaxed fit",
+            rows: [{ size: "M", chest: "38-41 in", length: "29 in", notes: "Unisex" }]
+          },
+          allergens: ["essential-oils", "toString"],
+          pairsWith: ["frankincense-salve", "unknown-id"]
+        }
+      }
+    });
+    const vdom = inst.render();
+    const pdp = findNodesByClass(vdom, "cms-pdp-details");
+    assert.strictEqual(pdp.length, 1, "Collapsible PDP details section must render");
+    const pdpText = extractText(pdp[0]);
+    assert(pdpText.includes("Peppermint"), "scentProfile top note rendered");
+    assert(pdpText.includes("Add 1/2 cup to warm water."), "usageGuide howToApply rendered");
+    assert(pdpText.includes("Relaxed fit"), "sizeChart fitNote rendered");
+    assert(pdpText.includes("38-41 in"), "sizeChart row rendered");
+    assert(pdpText.includes("Essential Oils"), "allergen mapped cleanly");
+    assert(!pdpText.includes("[Function"), "prototype-safe allergen lookup");
+    assert(pdpText.includes("Frankincense Salve"), "pairsWith resolves product name");
+    assert(pdpText.includes("unknown-id"), "pairsWith falls back to raw ID");
+    resetCatalogData();
+  }
+);
+
+runTest(
+  "JournalPreview renders _italic_, __bold__, *** divider, + bullets, and featuredProductId card",
+  () => {
+    setCatalogData({
+      categories: [{ id: "salves", label: "Salves & Balms" }],
+      products: [
+        {
+          id: "sleep-salve",
+          name: "Hush Y'all Sleep Salve",
+          category: "salves",
+          scent: "Lavender & Cedar",
+          price: 18,
+          blurb: "Magnesium & arnica bedtime salve.",
+          image: "assets/img/sleep-salve.jpg"
+        }
+      ]
+    });
+    const inst = new JournalPreview({
+      entry: {
+        data: {
+          title: "Herbal Rituals",
+          featuredProductId: "sleep-salve",
+          content: "Use _calendula_ and __beeswax__.\n\n***\n\n+ First herb\n+ Second herb"
+        }
+      }
+    });
+    const vdom = inst.render();
+    assert(
+      findNodesByType(vdom, "em").some((n) => extractText(n) === "calendula"),
+      "_italic_ must render as <em>"
+    );
+    assert(
+      findNodesByType(vdom, "strong").some((n) => extractText(n) === "beeswax"),
+      "__bold__ must render as <strong>"
+    );
+    assert.strictEqual(findNodesByType(vdom, "hr").length, 1, "*** must render as <hr>");
+    const lis = findNodesByType(vdom, "li");
+    assert.strictEqual(lis.length, 2, "+ bullets must render as <li> items");
+    const featured = findNodesByClass(vdom, "cms-journal-featured");
+    assert.strictEqual(featured.length, 1, "featuredProductId must render featured product card");
+    const featText = extractText(featured[0]);
+    assert(featText.includes("Hush Y'all Sleep Salve"), "Featured product name rendered");
+    assert(featText.includes("$18.00"), "Featured product price rendered");
+    resetCatalogData();
+  }
+);
+
+// --- SECTION 8: ALL SIX SINGLETON PREVIEWS & ADVERSARIAL HARDENING ---
+console.log("\n8. All Six Singleton Previews & Adversarial Hardening:");
+
+const SINGLETON_CASES = [
+  {
+    name: "StoreConfigPreview",
+    Comp: StoreConfigPreview,
+    sample: {
+      shop: {
+        name: "Y'allternative Living",
+        rating: 4.9,
+        reviewCount: 35,
+        freeShippingThreshold: 40
+      },
+      sales: [{ category: "salves", percentOff: 15, label: "Salve Sale" }],
+      categories: [{ id: "soaks", label: "Soaks" }],
+      bundles: [{ name: "Starter Set", price: 40, productIds: ["a", "b"], blurb: "Great trio." }],
+      faq: [{ question: "Where do you ship?", answer: "From Landrum, SC." }]
+    },
+    expectText: ["Y'allternative Living", "Salve Sale", "Starter Set", "Where do you ship?"]
+  },
+  {
+    name: "EventsPreview",
+    Comp: EventsPreview,
+    sample: {
+      upcoming: [
+        {
+          name: "Night Market",
+          dateLabel: "Oct 31",
+          venue: "Landrum Depot",
+          location: "Landrum, SC"
+        }
+      ],
+      workshops: [
+        { name: "Potion Night", price: 50, ticketUrl: "javascript:alert(1)", includes: ["Herbs"] }
+      ],
+      past: [{ name: "Spring Fair", dateLabel: "Apr 10" }]
+    },
+    expectText: ["Night Market", "Potion Night", "$50", "Spring Fair"]
+  },
+  {
+    name: "ReviewsPreview",
+    Comp: ReviewsPreview,
+    sample: {
+      reviews: [
+        {
+          name: "Valerie",
+          rating: 99,
+          text: "Love this salve!",
+          verifiedBuyer: true,
+          ownerReply: "Thank you!"
+        }
+      ]
+    },
+    expectText: ["Valerie", "Love this salve!", "Verified Buyer", "Thank you!"]
+  },
+  {
+    name: "ContentPreview",
+    Comp: ContentPreview,
+    sample: {
+      site: {
+        announcement: { enabled: true, text: "Free shipping $40+" },
+        seasonalNotice: { enabled: true, text: "Holiday cutoff Dec 18" },
+        newsletterTitle: "Join The Inner Circle",
+        welcomeCode: "YALL10"
+      },
+      home: {
+        heroTitle: "Bold Self-Care",
+        heroImage: "javascript:alert(1)",
+        badges: { badge1Title: "Small Batch", badge1Text: "Made by hand." }
+      }
+    },
+    expectText: ["Free shipping $40+", "Holiday cutoff Dec 18", "Bold Self-Care", "YALL10"]
+  },
+  {
+    name: "QuizPreview",
+    Comp: QuizPreview,
+    sample: {
+      eyebrow: "Matchmaker",
+      title: "Find Your Match",
+      buttonText: "Start Quiz",
+      questions: [
+        { title: "Step 1", options: [{ label: "Gothic Calm", description: "Lavender & cedar" }] }
+      ]
+    },
+    expectText: ["Matchmaker", "Find Your Match", "Start Quiz", "Gothic Calm"]
+  },
+  {
+    name: "SocialFeedPreview",
+    Comp: SocialFeedPreview,
+    sample: {
+      posts: [
+        {
+          image: "javascript:alert(1)",
+          caption: "Fresh pour!",
+          handle: "@yallternativeliving",
+          productName: "Sleep Salve"
+        }
+      ]
+    },
+    expectText: ["Fresh pour!", "@yallternativeliving", "Sleep Salve"]
+  }
+];
+
+SINGLETON_CASES.forEach(({ name, Comp, sample, expectText }) => {
+  runTest(`${name} renders storefront data cleanly in Dark and Light themes`, () => {
+    const inst = new Comp({ entry: { data: sample } });
+    const darkVdom = inst.render();
+    assert.strictEqual(darkVdom.props["data-preview-theme"], "dark");
+    const text = extractText(darkVdom);
+    expectText.forEach((needle) => {
+      assert(text.includes(needle), `${name} must render '${needle}'`);
+    });
+    // Ensure malicious image URLs are sanitized to placeholder
+    findNodesByType(darkVdom, "img").forEach((img) => {
+      assert(
+        !String(img.props.src || "")
+          .toLowerCase()
+          .includes("javascript:"),
+        `${name} must block javascript: image URLs`
+      );
+    });
+    // Ensure zero interactive <form> or <iframe> elements
+    assert.strictEqual(
+      findNodesByType(darkVdom, "form").length,
+      0,
+      `${name} must render no <form>`
+    );
+    assert.strictEqual(
+      findNodesByType(darkVdom, "iframe").length,
+      0,
+      `${name} must render no <iframe>`
+    );
+    // Switch to Light theme
+    inst.setState({ previewTheme: "light" });
+    const lightVdom = inst.render();
+    assert.strictEqual(lightVdom.props["data-preview-theme"], "light");
+  });
+
+  runTest(`${name} resists null/corrupt entry without throwing`, () => {
+    const instNull = new Comp({ entry: null });
+    assert(instNull.render() !== null, `${name} handles null entry`);
+    const instCorrupt = new Comp({
+      entry: {
+        data: { shop: "bad", reviews: "bad", upcoming: 42, posts: [null, 123], questions: [null] }
+      }
+    });
+    assert(instCorrupt.render() !== null, `${name} handles corrupt field types`);
+  });
+});
+
+// --- SECTION 9: CMS CONFIG COVERAGE & ZERO dangerouslySetInnerHTML ---
+console.log("\n9. CMS Config Coverage & Security Invariants:");
+
+runTest(
+  "All 8 CMS sections in admin/config.yml enable live preview and have registered templates",
+  () => {
+    const cfg = yaml.load(fs.readFileSync(path.join(__dirname, "../admin/config.yml"), "utf8"));
+    const sections = []
+      .concat(cfg.collections || [])
+      .concat((cfg.singletons || []).filter((s) => s && s.name));
+    assert.strictEqual(
+      sections.length,
+      8,
+      "Expected 8 CMS sections (2 collections + 6 singletons)"
+    );
+    sections.forEach((sec) => {
+      const previewEnabled = !(sec.editor && sec.editor.preview === false);
+      assert(previewEnabled, `CMS section '${sec.name}' must have editor.preview enabled`);
+      assert(
+        typeof ALL_PREVIEWS[sec.name] === "function",
+        `CMS section '${sec.name}' must have a registered preview template`
+      );
+    });
+  }
+);
+
+runTest("admin/preview-templates.js contains zero dangerouslySetInnerHTML", () => {
+  const src = fs
+    .readFileSync(path.join(__dirname, "../admin/preview-templates.js"), "utf8")
+    .replace(/\/\*[\s\S]*?\*\/|\/\/.*/g, "");
+  assert(!src.includes("dangerouslySetInnerHTML"), "Must never use dangerouslySetInnerHTML");
 });
 
 console.log(`\nRed-Team Test Summary: ${passed} passed, ${failed} failed.\n`);

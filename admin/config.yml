@@ -866,7 +866,7 @@ singletons:
     file: assets/data/catalog-config.json
     format: json
     editor:
-      preview: false
+      preview: true
     fields:
       - name: shop
         label: "Shop details & shipping"
@@ -1254,12 +1254,9 @@ singletons:
     icon: event
     file: assets/data/events.json
     format: json
-    # No side-by-side preview: on a settings/catalogue form it only re-lists
-    # every field as label + value beside the field itself. Verified safe in
-    # Sveltia 0.172.4 (draft/create/index.js reads collection.editor.preview
-    # for singletons); the Journal keeps its preview for rendered post text.
+    # Live split-pane preview powered by EventsPreview in admin/preview-templates.js.
     editor:
-      preview: false
+      preview: true
     fields:
       - name: upcoming
         label: "Upcoming pop-ups"
@@ -1593,12 +1590,9 @@ singletons:
     icon: reviews
     file: assets/data/site-reviews.json
     format: json
-    # No side-by-side preview: on a settings/catalogue form it only re-lists
-    # every field as label + value beside the field itself. Verified safe in
-    # Sveltia 0.172.4 (draft/create/index.js reads collection.editor.preview
-    # for singletons); the Journal keeps its preview for rendered post text.
+    # Live split-pane preview powered by ReviewsPreview in admin/preview-templates.js.
     editor:
-      preview: false
+      preview: true
     fields:
       - name: reviews
         label: "On-site reviews"
@@ -1705,12 +1699,9 @@ singletons:
     icon: tune
     file: assets/data/content.json
     format: json
-    # No side-by-side preview: on a settings/catalogue form it only re-lists
-    # every field as label + value beside the field itself. Verified safe in
-    # Sveltia 0.172.4 (draft/create/index.js reads collection.editor.preview
-    # for singletons); the Journal keeps its preview for rendered post text.
+    # Live split-pane preview powered by ContentPreview in admin/preview-templates.js.
     editor:
-      preview: false
+      preview: true
     fields:
       # Everyday items first (logos, banners, footer/newsletter wording,
       # social links, feature switches), then the emails the shop sends,
@@ -2988,12 +2979,9 @@ singletons:
     icon: quiz
     file: assets/data/quiz.json
     format: json
-    # No side-by-side preview: on a settings/catalogue form it only re-lists
-    # every field as label + value beside the field itself. Verified safe in
-    # Sveltia 0.172.4 (draft/create/index.js reads collection.editor.preview
-    # for singletons); the Journal keeps its preview for rendered post text.
+    # Live split-pane preview powered by QuizPreview in admin/preview-templates.js.
     editor:
-      preview: false
+      preview: true
     fields:
       - name: eyebrow
         label: "Banner eyebrow"
@@ -3141,7 +3129,7 @@ singletons:
     file: assets/data/social-feed.json
     format: json
     editor:
-      preview: false
+      preview: true
     description: "Backup Instagram posts shown in the photo strip if the live Behold feed is off, blank, or temporarily unreachable."
     fields:
       - name: posts
