@@ -4098,7 +4098,6 @@ assert(
       eq(addedLine.maxQty, 3, "Added option-counted upsell item enforces per-option maxQty");
     }
 
-
     /* ==========================================================
        Inline Variant Switcher & Save for Later
        ========================================================== */

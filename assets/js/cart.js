@@ -759,12 +759,7 @@
     }
     var p = product || catalogEntry(orig.id);
     var opts = p && p.variants && Array.isArray(p.variants.options) ? p.variants.options : null;
-    var opt =
-      opts && opts.length >= 2
-        ? opts.filter(function (o) {
-            return o && o.label === nextLabel;
-          })[0]
-        : null;
+    var opt = opts && opts.length >= 2 ? opts.find((o) => o && o.label === nextLabel) : null;
     if (!opt || isOptionSoldOut(opt) || orig.variantLabel === opt.label) {
       return { items: list, item: orig, key: key, changed: false };
     }
@@ -2315,9 +2310,9 @@
       });
     }
 
-    drawer.addEventListener("keydown", function (e) {
+    drawer.addEventListener("keydown", (e) => {
       if (e.key === "Escape") closeDrawer();
-      else if (e.key === "Tab" && a11y && a11y.trapTabFocus) a11y.trapTabFocus(e, drawer);
+      else if (e.key === "Tab") a11y?.trapTabFocus?.(e, drawer);
     });
 
     /* Delegated from the DRAWER, not from .yl-cart-items. The undo button
@@ -2355,14 +2350,13 @@
     });
 
     drawer.addEventListener("change", (e) => {
-      var variantSel =
-        e.target && e.target.closest ? e.target.closest('[data-cart-action="variant"]') : null;
+      var variantSel = e.target?.closest?.('[data-cart-action="variant"]');
       if (variantSel) {
         changeVariant(variantSel.getAttribute("data-key"), variantSel.value);
         return;
       }
-      var sel = e.target && e.target.closest && e.target.closest(".yl-cart-upsell-variant");
-      var btn = sel && sel.closest(".yl-cart-upsell-wrap")?.querySelector("[data-upsell-add]");
+      var sel = e.target?.closest?.(".yl-cart-upsell-variant");
+      var btn = sel?.closest(".yl-cart-upsell-wrap")?.querySelector("[data-upsell-add]");
       if (!btn || btn.classList.contains("is-added")) return;
       btn.setAttribute("data-upsell-variant", sel.value);
       var lbl = btn.querySelector(".yl-cart-upsell-add");
@@ -2395,21 +2389,17 @@
     });
 
     liveEl =
-      a11y && a11y.ensureLiveRegion
-        ? a11y.ensureLiveRegion({ tagName: "div", className: "sr-only", atomic: false })
-        : null;
+      a11y?.ensureLiveRegion?.({ tagName: "div", className: "sr-only", atomic: false }) || null;
     dispatchLiveEl =
-      a11y && a11y.ensureLiveRegion
-        ? a11y.ensureLiveRegion({ tagName: "div", className: "sr-only", atomic: false })
-        : null;
+      a11y?.ensureLiveRegion?.({ tagName: "div", className: "sr-only", atomic: false }) || null;
   }
 
   function isFocusable(el) {
-    return a11y && a11y.isFocusable ? a11y.isFocusable(el) : !!(el && !el.disabled && !el.hidden);
+    return a11y?.isFocusable ? a11y.isFocusable(el) : !!(el && !el.disabled && !el.hidden);
   }
 
   function footQuery(sel) {
-    return footEl && typeof footEl.querySelector === "function" ? footEl.querySelector(sel) : null;
+    return footEl?.querySelector?.(sel) || null;
   }
 
   function restoreFooterFocus(selector) {
@@ -2417,7 +2407,7 @@
   }
 
   function focusQuietly(el) {
-    return a11y && a11y.focusQuietly ? a11y.focusQuietly(el) : false;
+    return a11y?.focusQuietly ? a11y.focusQuietly(el) : false;
   }
 
   /* The line list is rebuilt with innerHTML too, and nothing put focus back:
@@ -3117,7 +3107,7 @@
             escapeAttr(vAria) +
             '">' +
             variantOpts
-              .map(function (opt) {
+              .map((opt) => {
                 var d = Number(opt.priceDelta) || 0;
                 var deltaStr = "";
                 if (d) {
@@ -3977,8 +3967,8 @@
 
     bindPromoControls();
 
-    var giftOrderCb = footEl.querySelector("#yl-cart-giftorder-checkbox");
-    var giftMsgInput = footEl.querySelector("#yl-cart-giftmessage-input");
+    var giftOrderCb = footQuery("#yl-cart-giftorder-checkbox");
+    var giftMsgInput = footQuery("#yl-cart-giftmessage-input");
     if (giftOrderCb) {
       giftOrderCb.addEventListener("change", () => {
         state.isGiftOrder = giftOrderCb.checked;
@@ -3998,7 +3988,7 @@
       });
     }
 
-    var shareBtn = footEl.querySelector(".yl-cart-share-btn");
+    var shareBtn = footQuery(".yl-cart-share-btn");
     if (shareBtn) {
       shareBtn.addEventListener("click", () => {
         var url = generateShareCartUrl(state.items);
@@ -4010,7 +4000,7 @@
            ignored the rest. The item count only; the share URL encodes the
            cart contents and is not reported. */
         track("Cart Shared", { itemCount: totalCount(state.items) });
-        if (navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
+        if (navigator.clipboard?.writeText) {
           navigator.clipboard
             .writeText(url)
             .catch(() => {
@@ -4031,9 +4021,9 @@
       });
     }
 
-    var pickupCb = footEl.querySelector("#yl-cart-pickup-checkbox");
-    var pickupSelect = footEl.querySelector("#yl-cart-pickup-select");
-    var pickupContainer = footEl.querySelector("#yl-cart-pickup-select-container");
+    var pickupCb = footQuery("#yl-cart-pickup-checkbox");
+    var pickupSelect = footQuery("#yl-cart-pickup-select");
+    var pickupContainer = footQuery("#yl-cart-pickup-select-container");
 
     if (pickupCb) {
       pickupCb.addEventListener("change", () => {
@@ -4068,8 +4058,8 @@
           if (pickupLabelFor(evt) === state.pickupMarket) chosen = evt;
         });
         var detail = pickupDetailFor(chosen);
-        var whenEl = footEl.querySelector(".yl-cart-pickup-when");
-        var whereEl = footEl.querySelector(".yl-cart-pickup-where");
+        var whenEl = footQuery(".yl-cart-pickup-when");
+        var whereEl = footQuery(".yl-cart-pickup-where");
         if (whenEl) whenEl.textContent = detail.when;
         if (whereEl) whereEl.textContent = detail.where;
         announce("Pick-up market set to " + state.pickupMarket + ".");
@@ -4308,7 +4298,7 @@
     if (state.upsellHoldTimer) clearTimeout(state.upsellHoldTimer);
     state.upsellHoldTimer = null;
     if (!footEl || !state.items.length) return;
-    var row = footEl.querySelector(".yl-cart-upsell");
+    var row = footQuery(".yl-cart-upsell");
     if (!row?.parentNode || !document.createElement) return;
     var focusedId = document.activeElement?.getAttribute?.("data-upsell-add") || null;
     var focusedSlot =
@@ -4341,18 +4331,20 @@
     if (opts && !opt) return;
     var variantLabel = opt?.label || "";
     var beforeTop = upsellCard(p.id)?.getBoundingClientRect?.().top ?? null;
-    state.items = addToList(state.items, {
-      id: p.id,
-      name: p.name,
-      price: Number(p.price) || 0,
-      image: p.image || "",
-      category: p.category || "",
-      variantName: (opt && p.variants?.name) || "",
-      variantLabel: variantLabel,
-      variantDelta: opt ? Number(opt.priceDelta) || 0 : 0,
-      maxQty: typeof p.stock === "number" && p.stock > 0 ? p.stock : null,
-      qty: 1
-    });
+    state.items = addToList(
+      state.items,
+      makeCartLine({
+        id: p.id,
+        name: p.name,
+        price: p.price,
+        image: p.image,
+        category: p.category,
+        variantName: (opt && p.variants?.name) || "",
+        variantLabel,
+        variantDelta: opt?.priceDelta,
+        maxQty: typeof p.stock === "number" && p.stock > 0 ? p.stock : null
+      })
+    );
     state.upsellHold = state.upsellHold || {};
     state.upsellHold[p.id] = variantLabel || true;
     if (state.upsellHoldTimer) clearTimeout(state.upsellHoldTimer);
@@ -4494,7 +4486,7 @@
     var item = idx !== -1 ? state.items[idx] : null;
     var id = item && item.id;
     if (!id) return;
-    if (root.YL_WISHLIST && typeof root.YL_WISHLIST.add === "function") {
+    if (root.YL_WISHLIST?.add) {
       root.YL_WISHLIST.add(id, item.variantLabel || "");
     } else {
       try {
@@ -4545,14 +4537,12 @@
   function armUndoTimer(ms) {
     if (state.undoTimer) clearTimeout(state.undoTimer);
     state.undoTimer = setTimeout(() => {
-      var notice = footEl ? footEl.querySelector(".yl-cart-undo-notice") : null;
+      var notice = footQuery(".yl-cart-undo-notice");
       var active = typeof document !== "undefined" ? document.activeElement : null;
       var inUse = false;
       if (notice) {
         try {
-          inUse =
-            (!!active && typeof notice.contains === "function" && notice.contains(active)) ||
-            (typeof notice.matches === "function" && notice.matches(":hover"));
+          inUse = !!(active && notice.contains?.(active)) || !!notice.matches?.(":hover");
         } catch {
           inUse = false;
         }
@@ -4675,9 +4665,7 @@
     clearRedirectGuard();
     redirectGuardTimer = setTimeout(resetCheckoutUi, REDIRECT_GUARD_MS);
     /* Not a reason to keep a Node test process alive. */
-    if (redirectGuardTimer && typeof redirectGuardTimer.unref === "function") {
-      redirectGuardTimer.unref();
-    }
+    redirectGuardTimer?.unref?.();
   }
 
   /* Back from Stripe. A page restored from the back/forward cache is the
@@ -4803,7 +4791,6 @@
       .catch(() => {});
   }
 
-
   function postCheckout(body) {
     return postJson(CHECKOUT_URL, body, CHECKOUT_TIMEOUT_MS).then((r) => {
       return { res: r.res, data: r.data };
@@ -4836,23 +4823,23 @@
 
     var postPromise = postCheckout(checkoutBody);
     /* Prevent unhandled rejection if postPromise rejects before buy-now.js loads. */
-    postPromise.catch(function () {});
+    postPromise.catch(() => {});
 
     var ctx = Object.assign(buyNowCtx(), {
-      state: state,
-      settle: settle,
-      rememberCheckoutSession: rememberCheckoutSession,
-      render: render,
-      save: save,
-      lineKey: lineKey,
-      catalogProduct: catalogProduct,
+      state,
+      settle,
+      rememberCheckoutSession,
+      render,
+      save,
+      lineKey,
+      catalogProduct,
       checkoutItems: checkoutBody.items,
-      lowerQuantities: lowerQuantities,
+      lowerQuantities,
       giftCardConflict: GIFT_CARD_CONFLICT,
-      promoReasonClass: promoReasonClass,
-      isFatalPromoReason: isFatalPromoReason,
-      promoCopy: promoCopy,
-      restoreCheckoutFocus: function () {
+      promoReasonClass,
+      isFatalPromoReason,
+      promoCopy,
+      restoreCheckoutFocus: () => {
         if (drawerIsOpen && document.activeElement === document.body) {
           restoreFooterFocus(".yl-cart-checkout");
         }
@@ -4860,10 +4847,8 @@
     });
 
     loadModule("buy-now", "YL_BUY_NOW")
-      .then(function (bn) {
-        return bn.finishCartCheckout(postPromise, stripePk, ctx);
-      })
-      .catch(function () {
+      .then((bn) => bn.finishCartCheckout(postPromise, stripePk, ctx))
+      .catch(() => {
         settle();
         render();
         showCheckoutError(genericCheckoutError());
@@ -4881,10 +4866,10 @@
    */
   function lowerQuantities(list, sent) {
     var notices = [];
-    list.forEach(function (short) {
+    list.forEach((short) => {
       var asked = short && sent[short.line];
       if (!asked || asked.id !== short.id || !(short.qty > 0) || short.qty >= asked.qty) return;
-      state.items.forEach(function (it) {
+      state.items.forEach((it) => {
         if (it.id !== asked.id || it.qty !== asked.qty) return;
         if (String(it.variantLabel || "") !== String(asked.variant || "")) return;
         it.qty = short.qty;
@@ -5082,21 +5067,14 @@
          scrolling area instead and Checkout stays exactly where it was. */
       var slot = footQuery(".yl-cart-error-slot");
       var dock = footQuery(".yl-cart-foot-dock");
-      if (slot && typeof slot.appendChild === "function") slot.appendChild(existing);
-      else if (dock && typeof dock.appendChild === "function") dock.appendChild(existing);
-      else footEl.appendChild(existing);
+      (slot?.appendChild ? slot : dock?.appendChild ? dock : footEl).appendChild(existing);
     }
     existing.textContent = msg;
     syncDockHeight();
     /* Unpinned (see syncDockHeight), the dock can be below the fold: bring
        the refusal to the shopper rather than leave the tap unanswered. */
-    if (
-      drawer &&
-      typeof drawer.hasAttribute === "function" &&
-      drawer.hasAttribute("data-yl-dock-tall") &&
-      typeof existing.scrollIntoView === "function"
-    ) {
-      existing.scrollIntoView({ block: "nearest" });
+    if (drawer?.hasAttribute?.("data-yl-dock-tall")) {
+      existing.scrollIntoView?.({ block: "nearest" });
     }
   }
 
@@ -5104,9 +5082,7 @@
     var existing = footQuery(".yl-cart-error");
     if (!existing) return;
     existing.textContent = "";
-    if (existing.parentNode && typeof existing.parentNode.removeChild === "function") {
-      existing.parentNode.removeChild(existing);
-    }
+    existing.parentNode?.removeChild?.(existing);
     syncDockHeight();
   }
 
@@ -5314,7 +5290,7 @@
 
   function bindPromoControls() {
     if (!footEl) return;
-    var toggle = footEl.querySelector(".yl-cart-promo-toggle");
+    var toggle = footQuery(".yl-cart-promo-toggle");
     if (toggle) {
       toggle.addEventListener("click", () => {
         state.promoOpen = !state.promoOpen;
@@ -5323,8 +5299,8 @@
         restoreFooterFocus(state.promoOpen ? ".yl-cart-promo-input" : ".yl-cart-promo-toggle");
       });
     }
-    var applyBtn = footEl.querySelector(".yl-cart-promo-btn");
-    var input = footEl.querySelector(".yl-cart-promo-input");
+    var applyBtn = footQuery(".yl-cart-promo-btn");
+    var input = footQuery(".yl-cart-promo-input");
     function doApplyPromo() {
       if (!input) return;
       var raw = input.value;
@@ -5388,7 +5364,7 @@
         }
       });
     }
-    var removeBtn = footEl.querySelector(".yl-cart-promo-remove");
+    var removeBtn = footQuery(".yl-cart-promo-remove");
     if (removeBtn) {
       removeBtn.addEventListener("click", () => {
         state.appliedPromo = null;
@@ -5834,11 +5810,10 @@
     refreshStock: refreshStock,
     buyNow: buyNow,
     buildBuyNowPayload: buildBuyNowPayload,
-    openEmbeddedCheckout: function (clientSecret, fallbackUrl) {
-      return loadModule("buy-now", "YL_BUY_NOW").then(function (bn) {
-        return bn.openEmbeddedCheckout(clientSecret, fallbackUrl, buyNowCtx());
-      });
-    },
+    openEmbeddedCheckout: (clientSecret, fallbackUrl) =>
+      loadModule("buy-now", "YL_BUY_NOW").then((bn) =>
+        bn.openEmbeddedCheckout(clientSecret, fallbackUrl, buyNowCtx())
+      ),
     getStripePublishableKey: getStripePublishableKey,
     applyGiftCard: applyGiftCard,
     applyPromoCode: applyPromoCode,
