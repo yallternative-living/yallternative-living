@@ -1578,7 +1578,7 @@
     {
       "key": "tpl.reviewRatedSr",
       "text": "Rated {value} out of 5 stars.",
-      "source": "assets/js/main.js",
+      "source": "assets/js/reviews-engine.js",
       "verify": [
         "tpl.reviewRatedSr"
       ],
@@ -2086,7 +2086,7 @@
     {
       "key": "tpl.reviewsAll",
       "text": "All ratings ({count})",
-      "source": "assets/js/main.js",
+      "source": "assets/js/reviews-engine.js",
       "verify": [
         "tpl.reviewsAll"
       ],
@@ -2095,7 +2095,7 @@
     {
       "key": "tpl.reviewsShowing",
       "text": "Showing {count} reviews",
-      "source": "assets/js/main.js",
+      "source": "assets/js/reviews-engine.js",
       "verify": [
         "tpl.reviewsShowing"
       ],
@@ -3763,7 +3763,7 @@
     {
       "key": "tpl.quantityLowered",
       "text": "Only {count} left of {product}, so your cart now has {count} instead of {asked}. Check your total, then tap Checkout again.",
-      "source": "assets/js/cart.js",
+      "source": "assets/js/buy-now.js",
       "verify": [
         "tpl.quantityLowered"
       ],

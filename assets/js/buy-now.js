@@ -9,28 +9,26 @@
   function readItem(btn, startQtyFromAttr) {
     if (!btn) return null;
     var srcBtn = btn;
-    var d = (srcBtn && srcBtn.dataset) || {};
-    var id = d.itemId || (srcBtn.getAttribute && srcBtn.getAttribute("data-item-id")) || "";
-    if (!id && typeof btn.closest === "function") {
-      var scope = btn.closest(".pdp-details, .pdp-actions, .card") || document;
-      var addPeer =
-        scope && typeof scope.querySelector === "function"
-          ? scope.querySelector("#pdpAddToCart, .yl-add-item")
-          : null;
+    var d = srcBtn.dataset || {};
+    var id = d.itemId || srcBtn.getAttribute?.("data-item-id") || "";
+    if (!id && btn.closest) {
+      var addPeer = (btn.closest(".pdp-details, .pdp-actions, .card") || document)?.querySelector?.(
+        "#pdpAddToCart, .yl-add-item"
+      );
       if (addPeer) {
         srcBtn = addPeer;
         d = addPeer.dataset || {};
-        id = d.itemId || (addPeer.getAttribute && addPeer.getAttribute("data-item-id")) || "";
+        id = d.itemId || addPeer.getAttribute?.("data-item-id") || "";
       }
     }
     if (!id) return null;
-    var getAttr = function (dataKey, attrName) {
-      if (d && d[dataKey] !== undefined && d[dataKey] !== "") return d[dataKey];
-      return srcBtn.getAttribute ? srcBtn.getAttribute(attrName) || "" : "";
-    };
+    var getAttr = (dataKey, attrName) =>
+      d[dataKey] !== undefined && d[dataKey] !== ""
+        ? d[dataKey]
+        : srcBtn.getAttribute?.(attrName) || "";
     var parsedMax = parseInt(getAttr("itemMaxQuantity", "data-item-max-quantity"), 10);
     return {
-      id: id,
+      id,
       name: getAttr("itemName", "data-item-name") || id,
       variantLabel: getAttr("itemCustom1Value", "data-item-custom1-value") || "",
       qty: startQtyFromAttr(getAttr("itemQuantity", "data-item-quantity")),
@@ -40,8 +38,8 @@
 
   function showError(btn, msg, ctx) {
     ctx.announce(ctx.tr("tpl.checkoutErrorAnnounce", { message: msg }, "Checkout error: " + msg));
-    var parent = (btn && btn.parentNode) || null;
-    if (parent && typeof parent.querySelector === "function") {
+    var parent = btn?.parentNode || null;
+    if (parent?.querySelector) {
       var errEl = parent.querySelector(".yl-buy-now-error");
       if (!errEl) {
         errEl = document.createElement("p");
@@ -66,10 +64,8 @@
     }
     return ctx
       .loadModule("embedded-checkout", "YL_EMBEDDED_CHECKOUT")
-      .then(function (embedded) {
-        return embedded.open({ pk: pk, clientSecret: clientSecret, onReady: ctx.closeDrawer });
-      })
-      .catch(function (err) {
+      .then((embedded) => embedded.open({ pk, clientSecret, onReady: ctx.closeDrawer }))
+      .catch((err) => {
         if (fallbackUrl) {
           window.location = fallbackUrl;
           return { mode: "hosted-fallback" };
@@ -82,8 +78,8 @@
     var status = res ? res.status : 0;
     var err = new Error("Checkout unavailable");
     if (status === 400 || status === 409 || status === 429) {
-      var raw = data && typeof data.error === "string" ? data.error.trim() : "";
-      if (data && data.errorCode) {
+      var raw = typeof data?.error === "string" ? data.error.trim() : "";
+      if (data?.errorCode) {
         err.shopperMessage = ctx.serverErrorCopy(data.errorCode, data.errorParams, raw);
       } else if (raw) {
         err.shopperMessage = raw;
@@ -95,7 +91,7 @@
 
   function networkCheckoutError(err, ctx) {
     var unanswered = !err || typeof err.checkoutStatus !== "number" || err.checkoutStatus === 0;
-    var offline = typeof navigator !== "undefined" && navigator && navigator.onLine === false;
+    var offline = typeof navigator !== "undefined" && navigator?.onLine === false;
     return unanswered && offline
       ? ctx.tr(
           "cart.checkoutOffline",
@@ -123,11 +119,8 @@
     if (btn) {
       btn.disabled = true;
       btn.textContent = ctx.tr("cart.startingCheckout", null, "Starting checkout…");
-      var oldErr =
-        btn.parentNode && typeof btn.parentNode.querySelector === "function"
-          ? btn.parentNode.querySelector(".yl-buy-now-error")
-          : null;
-      if (oldErr && oldErr.parentNode) oldErr.parentNode.removeChild(oldErr);
+      var oldErr = btn.parentNode?.querySelector?.(".yl-buy-now-error");
+      oldErr?.parentNode?.removeChild(oldErr);
     }
 
     ctx.track("Checkout Start", {
@@ -156,13 +149,13 @@
 
     return ctx
       .postCheckout(payload)
-      .then(function (out) {
+      .then((out) => {
         var res = out.res;
         var data = out.data;
-        var clientSecret = data && (data.clientSecret || data.client_secret);
-        if (res && res.ok && stripePk && clientSecret) {
-          return openEmbeddedCheckout(clientSecret, data.url || "", ctx).then(function (result) {
-            if (result && (result.mode === "hosted" || result.mode === "hosted-fallback")) {
+        var clientSecret = data?.clientSecret || data?.client_secret;
+        if (res?.ok && stripePk && clientSecret) {
+          return openEmbeddedCheckout(clientSecret, data.url || "", ctx).then((result) => {
+            if (result?.mode === "hosted" || result?.mode === "hosted-fallback") {
               startBuyNowRedirect();
             } else {
               restoreBtn();
@@ -170,16 +163,16 @@
             return result;
           });
         }
-        if (res && res.ok && data && data.url) {
+        if (res?.ok && data?.url) {
           startBuyNowRedirect();
           window.location = data.url;
           return { mode: "hosted", url: data.url };
         }
         throw checkoutRefusal(res, data, ctx);
       })
-      .catch(function (err) {
+      .catch((err) => {
         restoreBtn();
-        var msg = (err && err.shopperMessage) || networkCheckoutError(err, ctx);
+        var msg = err?.shopperMessage || networkCheckoutError(err, ctx);
         showError(btn, msg, ctx);
         ctx.trackCheckoutFailed(err);
         return false;
@@ -189,21 +182,17 @@
   function finishCartCheckout(postPromise, stripePk, ctx) {
     var state = ctx.state;
     return postPromise
-      .then(function (out) {
+      .then((out) => {
         var res = out.res;
         var data = out.data;
         var promoSkipped =
-          state.appliedPromo &&
-          data &&
-          data.promo &&
-          data.promo.applied === false &&
-          data.promo.reason;
-        var clientSecret = data && (data.clientSecret || data.client_secret);
-        if (res && res.ok) ctx.rememberCheckoutSession(data);
-        if (res && res.ok && stripePk && clientSecret && !promoSkipped) {
-          return openEmbeddedCheckout(clientSecret, data.url || "", ctx).then(function (result) {
+          state.appliedPromo && data?.promo?.applied === false && data.promo.reason;
+        var clientSecret = data?.clientSecret || data?.client_secret;
+        if (res?.ok) ctx.rememberCheckoutSession(data);
+        if (res?.ok && stripePk && clientSecret && !promoSkipped) {
+          return openEmbeddedCheckout(clientSecret, data.url || "", ctx).then((result) => {
             ctx.settle();
-            if (result && (result.mode === "hosted" || result.mode === "hosted-fallback")) {
+            if (result?.mode === "hosted" || result?.mode === "hosted-fallback") {
               ctx.markRedirecting();
               return result;
             }
@@ -211,7 +200,7 @@
             return result;
           });
         }
-        if (res && res.ok && data && data.url && !promoSkipped) {
+        if (res?.ok && data?.url && !promoSkipped) {
           ctx.settle();
           ctx.markRedirecting();
           window.location = data.url;
@@ -221,46 +210,35 @@
         var status = err.checkoutStatus;
         if (status === 409) {
           err.clearGiftCard = true;
-          err.clearGiftCardCode =
-            data && typeof data.giftCardCode === "string" ? data.giftCardCode : "";
+          err.clearGiftCardCode = typeof data?.giftCardCode === "string" ? data.giftCardCode : "";
           if (!err.shopperMessage) {
             err.shopperMessage = ctx.tr("cart.giftCardConflict", null, ctx.giftCardConflict);
           }
         }
-        if (data && data.promo && data.promo.applied === false && data.promo.reason) {
+        if (data?.promo?.applied === false && data.promo.reason) {
           err.promoReason = ctx.promoReasonClass(data.promo.reason);
           err.clearPromo = ctx.isFatalPromoReason(data.promo.reason);
           err.shopperMessage = ctx.promoCopy(data.promo.reason, data.promo);
         }
-        if (status === 400 && data && Array.isArray(data.unavailable) && data.unavailable.length) {
+        if (status === 400 && Array.isArray(data?.unavailable) && data.unavailable.length) {
           err.unavailable = data.unavailable;
         }
-        if (
-          status === 400 &&
-          data &&
-          Array.isArray(data.shortened) &&
-          data.shortened.length &&
-          typeof ctx.lowerQuantities === "function"
-        ) {
-          err.shortened = ctx.lowerQuantities(data.shortened, ctx.checkoutItems);
+        if (status === 400 && Array.isArray(data?.shortened) && data.shortened.length) {
+          err.shortened = lowerQuantities(data.shortened, ctx.checkoutItems, state.items, ctx);
         }
         throw err;
       })
-      .catch(function (err) {
+      .catch((err) => {
         ctx.settle();
-        if (err && err.clearGiftCard) {
-          if (err.clearGiftCardCode) {
-            state.appliedGiftCards = state.appliedGiftCards.filter(function (c) {
-              return c.code !== err.clearGiftCardCode;
-            });
-          } else {
-            state.appliedGiftCards = [];
-          }
+        if (err?.clearGiftCard) {
+          state.appliedGiftCards = err.clearGiftCardCode
+            ? state.appliedGiftCards.filter((c) => c.code !== err.clearGiftCardCode)
+            : [];
           state.giftCardOpen = false;
           state.giftCardError = "";
           ctx.save();
         }
-        if (err && err.promoReason) {
+        if (err?.promoReason) {
           ctx.track("Promo Code Rejected", { reason: err.promoReason });
           if (err.clearPromo) {
             state.appliedPromo = null;
@@ -270,7 +248,7 @@
           }
         }
         var removedNotice = "";
-        if (err && err.unavailable) {
+        if (err?.unavailable) {
           var dropped = dropUnavailableLines(err.unavailable, state.items, ctx);
           if (dropped.notice) {
             state.items = dropped.items;
@@ -282,10 +260,7 @@
         }
         ctx.render();
         var msg =
-          removedNotice ||
-          (err && err.shortened) ||
-          (err && err.shopperMessage) ||
-          networkCheckoutError(err, ctx);
+          removedNotice || err?.shortened || err?.shopperMessage || networkCheckoutError(err, ctx);
         ctx.announce(
           ctx.tr("tpl.checkoutErrorAnnounce", { message: msg }, "Checkout error: " + msg)
         );
@@ -333,12 +308,12 @@
   function dropUnavailableLines(list, items, ctx) {
     var removedKeys = {};
     var notices = [];
-    (Array.isArray(list) ? list : []).forEach(function (refusal) {
+    (Array.isArray(list) ? list : []).forEach((refusal) => {
       if (!refusal || typeof refusal !== "object" || typeof refusal.id !== "string") return;
       var wantVariant =
         typeof refusal.variant === "string" ? refusal.variant.trim().toLowerCase() : "";
       var member = typeof refusal.member === "string" ? refusal.member : "";
-      items.forEach(function (it) {
+      items.forEach((it) => {
         if (!it || !sameLineId(it.id, refusal.id)) return;
         if (wantVariant) {
           var lineVar = String(it.variantLabel || "")
@@ -346,18 +321,15 @@
             .toLowerCase();
           var bundleVarMatch = false;
           if (it.bundleVariants && typeof it.bundleVariants === "object") {
-            if (member && it.bundleVariants[member]) {
-              bundleVarMatch =
-                String(it.bundleVariants[member]).trim().toLowerCase() === wantVariant;
-            } else {
-              bundleVarMatch = Object.keys(it.bundleVariants).some(function (k) {
-                return (
-                  String(it.bundleVariants[k] || "")
-                    .trim()
-                    .toLowerCase() === wantVariant
-                );
-              });
-            }
+            bundleVarMatch =
+              member && it.bundleVariants[member]
+                ? String(it.bundleVariants[member]).trim().toLowerCase() === wantVariant
+                : Object.keys(it.bundleVariants).some(
+                    (k) =>
+                      String(it.bundleVariants[k] || "")
+                        .trim()
+                        .toLowerCase() === wantVariant
+                  );
           }
           if (lineVar !== wantVariant && !bundleVarMatch) return;
         }
@@ -375,22 +347,52 @@
         notices.push(removalNotice(it, refusal, ctx));
       });
     });
-    if (!notices.length) return { items: items, notice: "" };
+    if (!notices.length) return { items, notice: "" };
     return {
-      items: items.filter(function (it) {
-        return !removedKeys[ctx.lineKey(it)];
-      }),
+      items: items.filter((it) => !removedKeys[ctx.lineKey(it)]),
       notice: notices.join(" ")
     };
   }
 
+  function lowerQuantities(list, sent, items, ctx) {
+    var notices = [];
+    (Array.isArray(list) ? list : []).forEach((short) => {
+      var asked = short && sent && sent[short.line];
+      if (!asked || asked.id !== short.id || !(short.qty > 0) || short.qty >= asked.qty) return;
+      (items || []).forEach((it) => {
+        if (it.id !== asked.id || it.qty !== asked.qty) return;
+        if (String(it.variantLabel || "") !== String(asked.variant || "")) return;
+        it.qty = short.qty;
+        var name = (it.name || it.id) + (it.variantLabel ? " (" + it.variantLabel + ")" : "");
+        notices.push(
+          ctx.tr(
+            "tpl.quantityLowered",
+            { count: short.qty, product: name, asked: asked.qty },
+            "Only " +
+              short.qty +
+              " left of " +
+              name +
+              ", so your cart now has " +
+              short.qty +
+              " instead of " +
+              asked.qty +
+              ". Check your total, then tap Checkout again."
+          )
+        );
+      });
+    });
+    if (notices.length) ctx.save();
+    return notices.join(" ");
+  }
+
   var api = {
-    readItem: readItem,
-    showError: showError,
-    openEmbeddedCheckout: openEmbeddedCheckout,
-    run: run,
-    finishCartCheckout: finishCartCheckout,
-    dropUnavailableLines: dropUnavailableLines
+    readItem,
+    showError,
+    openEmbeddedCheckout,
+    run,
+    finishCartCheckout,
+    dropUnavailableLines,
+    lowerQuantities
   };
 
   root.YL_BUY_NOW = api;

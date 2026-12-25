@@ -1034,35 +1034,30 @@
         new Error(tr("cart.giftCardEnterCode", null, "Please enter a gift card code."))
       );
     }
+    var downErr = () => new Error(tr("cart.giftCardDown", null, GIFT_CARD_UNAVAILABLE));
     return postJson(GIFT_CARD_BALANCE_URL, { code: clean }).then(
       (result) => {
-        var res = result.res;
         var data = result.data;
         if (!result.ok) {
           if (result.status === 429) {
             throw new Error(tr("cart.giftCardThrottled", null, GIFT_CARD_THROTTLED));
           }
-          if (result.status >= 500 || !res) {
-            throw new Error(tr("cart.giftCardDown", null, GIFT_CARD_UNAVAILABLE));
-          }
+          if (result.status >= 500 || !result.res) throw downErr();
           throw new Error(
             serverErrorCopy(
-              data && data.errorCode,
-              data && data.errorParams,
-              (data && data.error) ||
+              data?.errorCode,
+              data?.errorParams,
+              data?.error ||
                 tr("cart.giftCardNotFoundShort", null, "Gift card code not found or exhausted.")
             )
           );
         }
-        if (!result.isJson || !data || typeof data !== "object") {
-          throw new Error(tr("cart.giftCardDown", null, GIFT_CARD_UNAVAILABLE));
-        }
+        if (!result.isJson || !data || typeof data !== "object") throw downErr();
         data.code = normalizeGiftCardCode(data.code) || clean;
         return data;
       },
       () => {
-        /* fetch itself rejected: offline, DNS, a dropped connection, or timeout. */
-        throw new Error(tr("cart.giftCardDown", null, GIFT_CARD_UNAVAILABLE));
+        throw downErr();
       }
     );
   }
@@ -1256,67 +1251,43 @@
     var list =
       Array.isArray(milestones) && milestones.length > 0 ? milestones : getShippingMilestones();
     var maxThreshold = list.length > 0 ? list[list.length - 1].threshold : 0;
+    var mk = (message, progressPercent, nextMilestone, remaining, isAllUnlocked, max) => ({
+      message,
+      progressPercent,
+      nextMilestone,
+      remaining,
+      isAllUnlocked,
+      milestones: list,
+      maxThreshold: max === undefined ? maxThreshold : max
+    });
 
     if (isPickup) {
-      return {
-        message: tr("cart.pickupSelected", null, "Local Market Pick-up Selected ($0 Shipping)"),
-        progressPercent: 100,
-        nextMilestone: null,
-        remaining: 0,
-        isAllUnlocked: true,
-        milestones: list,
-        maxThreshold: maxThreshold
-      };
+      return mk(
+        tr("cart.pickupSelected", null, "Local Market Pick-up Selected ($0 Shipping)"),
+        100,
+        null,
+        0,
+        true
+      );
     }
-
-    if (maxThreshold <= 0) {
-      return {
-        message: "",
-        progressPercent: 0,
-        nextMilestone: null,
-        remaining: 0,
-        isAllUnlocked: false,
-        milestones: list,
-        maxThreshold: 0
-      };
-    }
+    if (maxThreshold <= 0) return mk("", 0, null, 0, false, 0);
 
     var currentSub = Math.max(0, Number(physSub) || 0);
-    var nextMilestone = null;
-    var nextIndex = -1;
-
-    for (var i = 0; i < list.length; i++) {
-      if (currentSub < list[i].threshold) {
-        nextMilestone = list[i];
-        nextIndex = i;
-        break;
-      }
-    }
-
+    var nextIndex = list.findIndex((m) => currentSub < m.threshold);
+    var nextMilestone = nextIndex !== -1 ? list[nextIndex] : null;
     var pct = Math.min(100, Math.round((currentSub / maxThreshold) * 100));
 
     if (!nextMilestone) {
-      /* The reward names come from products.json shop.shippingMilestones (the
-         same list the pins and the countdown copy read, and the same list the
-         Worker adds the $0 gift line item from). Hardcoding the top reward
-         here meant renaming it in the CMS changed every string in the drawer
-         except this one, so the celebration promised a gift the order no
-         longer came with. */
-      var bonusRewards = list.slice(1).map((m) => {
-        var label = String(m.reward || "").trim();
-        if (!label) return "";
-        return label.toLowerCase().indexOf("free ") === 0 ? label : "Free " + label;
-      });
-      /* Through t() like the two countdown branches below it, because this
-         is the line a shopper reads at the HIGHEST-value cart in the shop,
-         and it was the one line in the drawer that flipped back to English
-         the moment an order crossed $60 (audit 2026-09-04). Reward names are
-         CMS copy, substituted verbatim like a product name. */
-      var extras = bonusRewards.filter(Boolean).join(" + ");
-      var singleReward =
-        list[0].reward.toLowerCase().indexOf("free") === 0
-          ? list[0].reward.toLowerCase()
-          : list[0].reward;
+      var extras = list
+        .slice(1)
+        .map((m) => {
+          var label = String(m.reward || "").trim();
+          return !label ? "" : /^free /i.test(label) ? label : "Free " + label;
+        })
+        .filter(Boolean)
+        .join(" + ");
+      var r0 = list[0].reward;
+      var singleReward = /^free/i.test(r0) ? r0.toLowerCase() : r0;
       var allMsg =
         list.length > 1 && extras
           ? tr(
@@ -1331,22 +1302,12 @@
                 { reward: singleReward },
                 "🎉 You've unlocked " + singleReward + "!"
               );
-      return {
-        message: allMsg,
-        progressPercent: 100,
-        nextMilestone: null,
-        remaining: 0,
-        isAllUnlocked: true,
-        milestones: list,
-        maxThreshold: maxThreshold
-      };
+      return mk(allMsg, 100, null, 0, true);
     }
 
     var remaining = Math.round((nextMilestone.threshold - currentSub) * 100) / 100;
     var rewardLabel = nextMilestone.reward;
-    if (nextIndex !== 0 && rewardLabel.toLowerCase().indexOf("free ") !== 0) {
-      rewardLabel = "Free " + rewardLabel;
-    }
+    if (nextIndex !== 0 && !/^free /i.test(rewardLabel)) rewardLabel = "Free " + rewardLabel;
     var msg =
       nextIndex === 0
         ? tr(
@@ -1360,15 +1321,7 @@
             "Add " + money(remaining) + " more to unlock a " + rewardLabel + "!"
           );
 
-    return {
-      message: msg,
-      progressPercent: pct,
-      nextMilestone: nextMilestone,
-      remaining: remaining,
-      isAllUnlocked: false,
-      milestones: list,
-      maxThreshold: maxThreshold
-    };
+    return mk(msg, pct, nextMilestone, remaining, false);
   }
 
   /* ---------------- Promo codes (pure, unit-testable in Node) ---------------- */
@@ -1868,40 +1821,24 @@
     var kept = [];
     var dropped = 0;
     (Array.isArray(rawItems) ? rawItems : []).forEach((it) => {
-      if (!it || typeof it !== "object" || Array.isArray(it)) {
-        dropped++;
-        return;
-      }
-      if (typeof it.id !== "string" || !it.id.trim()) {
-        dropped++;
-        return;
+      if (
+        !it ||
+        typeof it !== "object" ||
+        Array.isArray(it) ||
+        typeof it.id !== "string" ||
+        !it.id.trim()
+      ) {
+        return dropped++;
       }
       var price = Number(it.price);
-      if (!isFinite(price) || price < 0) {
-        dropped++;
-        return;
-      }
-      if (!isKnownId(known, it.id)) {
-        dropped++;
-        return;
-      }
-      /* A share link or an old cart can carry a product that is not on sale:
-         coming soon, or a variant that has since sold out (verify-B H-3). */
+      if (!isFinite(price) || price < 0 || !isKnownId(known, it.id)) return dropped++;
       var live = catalogProduct(it.id);
-      if (isUnavailableProduct(live)) {
-        dropped++;
-        return;
-      }
+      if (isUnavailableProduct(live)) return dropped++;
       if (it.id === GIFT_CARD_ID) {
-        // Support both the 6 preset amounts and custom whole-dollar amounts
-        // ("Preset $37") within [$10, $500] so custom cards survive reload.
         var gcMatch = it.variantLabel
           ? /^Preset \$(\d+(?:\.\d{1,2})?)$/.exec(String(it.variantLabel).trim())
           : null;
-        if (it.variantLabel && !gcMatch) {
-          dropped++;
-          return;
-        }
+        if (it.variantLabel && !gcMatch) return dropped++;
         if (gcMatch) {
           var gcAmount = parseFloat(gcMatch[1]);
           if (
@@ -1909,21 +1846,17 @@
             gcAmount < GIFT_CARD_MIN_DOLLARS ||
             gcAmount > GIFT_CARD_MAX_DOLLARS
           ) {
-            dropped++;
-            return;
+            return dropped++;
           }
           price = gcAmount;
           it.variantDelta = 0;
           it.maxQty = 1;
         }
-      } else if (live && live.variants && Array.isArray(live.variants.options)) {
+      } else if (Array.isArray(live?.variants?.options)) {
         var opt = it.variantLabel
           ? live.variants.options.find((o) => o && o.label === it.variantLabel)
           : null;
-        if (!opt || opt.soldOut) {
-          dropped++;
-          return;
-        }
+        if (!opt || opt.soldOut) return dropped++;
       }
       if (it.id === "custom-box" && Array.isArray(it.boxProductIds) && it.boxProductIds.length) {
         var boxOk = true;
@@ -1936,106 +1869,58 @@
           }
           boxSum += Number(bp.price) || 0;
         });
-        if (!boxOk) {
-          dropped++;
-          return;
-        }
-        /* The scent/blend picked for each member, re-checked like a gift
-           set's: a box saved before the builder asked, or whose pick has
-           since sold out, is dropped rather than packed with a guess. */
+        if (!boxOk) return dropped++;
         var boxChoices = resolveBoxChoices(it.boxProductIds, it.bundleVariants);
-        if (boxChoices.missing.length) {
-          dropped++;
-          return;
-        }
+        if (boxChoices.missing.length) return dropped++;
         if (boxChoices.choices) it.bundleVariants = boxChoices.choices;
         else delete it.bundleVariants;
         var boxFirst = catalogProduct(it.boxProductIds[0]);
-        if (boxFirst && boxFirst.image) it.image = boxFirst.image;
-        var boxCfg =
-          typeof window !== "undefined" &&
-          window.YL_PRODUCTS &&
-          window.YL_PRODUCTS.shop &&
-          window.YL_PRODUCTS.shop.customBox;
-        var boxPct = boxCfg && Number(boxCfg.discountPercent) ? Number(boxCfg.discountPercent) : 0;
-        if (boxSum > 0) {
-          price = Math.round(boxSum * (1 - boxPct / 100) * 100) / 100;
-        }
+        if (boxFirst?.image) it.image = boxFirst.image;
+        var boxPct = Number(root.YL_PRODUCTS?.shop?.customBox?.discountPercent) || 0;
+        if (boxSum > 0) price = Math.round(boxSum * (1 - boxPct / 100) * 100) / 100;
       }
-      /* Same rule for a gift set: a saved Pride Set whose tee size has since
-         sold out -- or one saved before the set asked for a size at all --
-         is dropped rather than sent to a checkout that would reject it, or
-         (worse) shipped with fulfilment guessing the size. */
       var liveBundle = catalogBundle(it.id);
       if (liveBundle) {
-        /* A set whose member has sold out (or is not yet released) is not on
-           sale either: the Worker refuses it, so the shop stops offering it
-           (main.js bundleMembersAvailable) and a saved one is dropped here. */
-        if (!bundleMembersAvailable(liveBundle)) {
-          dropped++;
-          return;
-        }
+        if (!bundleMembersAvailable(liveBundle)) return dropped++;
         var members = bundleVariantMembersFor(liveBundle);
         var picked = normalizeBundleVariants(it.bundleVariants) || {};
-        var bundleOk = true;
-        members.forEach((m) => {
-          var label = picked[m.productId];
-          var chosenOpt = label ? m.options.find((o) => o && o.label === label) : null;
-          if (!chosenOpt || chosenOpt.soldOut) bundleOk = false;
-        });
-        if (!bundleOk) {
-          dropped++;
-          return;
+        if (
+          members.some((m) => {
+            var label = picked[m.productId];
+            var chosenOpt = label ? m.options.find((o) => o && o.label === label) : null;
+            return !chosenOpt || chosenOpt.soldOut;
+          })
+        ) {
+          return dropped++;
         }
-        it.bundleVariants = members.length ? picked : null;
-        if (!it.bundleVariants) delete it.bundleVariants;
+        if (members.length) it.bundleVariants = picked;
+        else delete it.bundleVariants;
       }
-      /* Re-price from the live catalog. A saved cart carries the price that
-         was current when the line was added; the Worker charges today's.
-         Before this, a cart saved before a price change showed the old
-         number in the drawer and was billed the new one at Stripe (red-team
-         finding 1, 2026-09-03). The stored price only survives for a line
-         the catalog cannot vouch for, which `known` has already dropped. */
       var liveTicket = String(it.id).indexOf(TICKET_ID_PREFIX) === 0 ? calendarTicket(it.id) : null;
       if (liveBundle) {
         price = bundleLinePrice(liveBundle, it.bundleVariants, null) || price;
-        /* Name and picture too, as the set looks today (bundlesHTML shows
-           its first member's photo). */
         if (typeof liveBundle.name === "string" && liveBundle.name) it.name = liveBundle.name;
         var setFirst = Array.isArray(liveBundle.productIds)
           ? catalogProduct(liveBundle.productIds[0])
           : null;
-        if (setFirst && setFirst.image) it.image = setFirst.image;
+        if (setFirst?.image) it.image = setFirst.image;
       } else if (liveTicket) {
-        // A ticket is priced from its workshop on the calendar, as the Worker
-        // prices it (workers/state/tickets.js).
         price = Number(liveTicket.price);
       } else if (live && it.id !== GIFT_CARD_ID && typeof live.price === "number") {
         price = live.price;
-        /* The name and photo the line was saved with were left as they
-           were, so a product renamed or re-photographed in the CMS showed
-           its old self in the drawer until the line was re-added. */
         if (typeof live.name === "string" && live.name) it.name = live.name;
         if (typeof live.image === "string" && live.image) it.image = live.image;
-        if (live.variants && Array.isArray(live.variants.options) && it.variantLabel) {
+        if (Array.isArray(live.variants?.options) && it.variantLabel) {
           var liveOpt = live.variants.options.find((o) => o && o.label === it.variantLabel);
-          it.variantDelta =
-            liveOpt && typeof liveOpt.priceDelta === "number" ? liveOpt.priceDelta : 0;
+          it.variantDelta = typeof liveOpt?.priceDelta === "number" ? liveOpt.priceDelta : 0;
         }
         it.maxQty = typeof live.stock === "number" && live.stock > 0 ? live.stock : null;
-        // ...or the chosen size's own count, where sizes are counted apart.
         applyOptionStock(it, live);
       }
       it.price = price;
       it.qty = clampQty(it.qty, it.maxQty);
-      /* ...and across the product's other lines already kept: a stored cart
-         holding more sizes than the shelf has is trimmed in cart order, the
-         same order the Worker allocates in. */
       var room = roomFor(kept, it, it.maxQty);
-      if (room === 0) {
-        dropped += 1;
-        return;
-      }
+      if (room === 0) return dropped++;
       if (room !== null && it.qty > room) it.qty = room;
       kept.push(it);
     });
@@ -2693,47 +2578,30 @@
   function openDrawer(opener) {
     ensureDrawer();
     render();
-    if (state.items.length && typeof root.YL_REFRESH_STOCK === "function") root.YL_REFRESH_STOCK();
-    /* A modal <dialog> makes everything outside it inert, a popover shown
-       over it included. Opened there the drawer looked ready and was dead:
-       on a phone, where search is a full-screen sheet, a tap on Checkout
-       went through to the search result underneath and navigated away. The
-       add has happened and the badge says so; the drawer waits for the
-       shopper to close the dialog and reach for it. */
+    if (state.items.length) root.YL_REFRESH_STOCK?.();
     if (modalDialogOpen()) return;
     rememberOpener(opener);
     markScrollGutter();
-    if (typeof drawer.showPopover === "function") {
-      try {
-        drawer.showPopover();
-      } catch {
-        drawer.setAttribute("data-open", "true");
-      }
-    } else {
+    try {
+      if (drawer.showPopover) drawer.showPopover();
+      else drawer.setAttribute("data-open", "true");
+    } catch {
       drawer.setAttribute("data-open", "true");
     }
-    /* The popover `toggle` event fires asynchronously, so do the open work
-       now and let that listener find it already done. */
     handleDrawerOpened();
   }
 
-  /* Netlify's redirect rule forces /shop onto /shop.html, so the pathname is
-     the whole test. The Node harness mocks window without a location. */
   function onShopPage() {
-    var loc = typeof window !== "undefined" && window.location;
-    var pathname = loc && typeof loc.pathname === "string" ? loc.pathname : "";
+    var pathname = typeof root.location?.pathname === "string" ? root.location.pathname : "";
     return /\/shop\.html$/.test(pathname);
   }
 
   function closeDrawer() {
     if (!drawer) return;
-    if (typeof drawer.hidePopover === "function") {
-      try {
-        drawer.hidePopover();
-      } catch {
-        drawer.removeAttribute("data-open");
-      }
-    } else {
+    try {
+      if (drawer.hidePopover) drawer.hidePopover();
+      else drawer.removeAttribute("data-open");
+    } catch {
       drawer.removeAttribute("data-open");
     }
     handleDrawerClosed();
@@ -2823,10 +2691,35 @@
     if (cap && a11y.restoreFocus) a11y.restoreFocus(cap, { root: footEl });
   }
 
+  function appliedBannerHTML(wrapCls, icon, code, balCls, bal, note, btnCls, attrs, aria, rm) {
+    return (
+      '<div class="yl-cart-giftcard-applied' +
+      wrapCls +
+      '"><div class="yl-cart-giftcard-applied-info"><span class="yl-cart-giftcard-applied-code">' +
+      cartSvg(icon, 14) +
+      " " +
+      escapeHtml(code) +
+      '</span><span class="yl-cart-giftcard-applied-bal' +
+      balCls +
+      '">' +
+      bal +
+      "</span>" +
+      note +
+      '</div><button type="button" class="yl-cart-giftcard-remove' +
+      btnCls +
+      '"' +
+      attrs +
+      ' aria-label="' +
+      aria +
+      '">' +
+      rm +
+      "</button></div>"
+    );
+  }
+
   function appliedGiftCardBannerHTML(card, opts) {
-    var buyingGC = !!(opts && opts.buyingGC);
-    var showCheckoutNote = !!(opts && opts.showCheckoutNote);
-    var share = opts && Number(opts.share) > 0 ? Number(opts.share) : 0;
+    var buyingGC = !!opts?.buyingGC;
+    var share = Number(opts?.share) > 0 ? Number(opts.share) : 0;
     var left = tr(
       "tpl.cartCardLeft",
       { amount: money(card.balance) },
@@ -2841,98 +2734,117 @@
       : share > 0
         ? money(share) + " applied · " + left
         : left;
-    return (
-      '<div class="yl-cart-giftcard-applied">' +
-      '<div class="yl-cart-giftcard-applied-info">' +
-      '<span class="yl-cart-giftcard-applied-code">' +
-      cartSvg("gift", 14) +
-      " " +
-      escapeHtml(card.code) +
-      "</span>" +
-      '<span class="yl-cart-giftcard-applied-bal">' +
-      balText +
-      "</span>" +
-      (showCheckoutNote
+    var codeEsc = escapeHtml(card.code);
+    return appliedBannerHTML(
+      "",
+      "gift",
+      card.code,
+      "",
+      balText,
+      opts?.showCheckoutNote
         ? '<span class="yl-cart-giftcard-applied-note">Credit applies automatically at checkout</span>'
-        : "") +
-      "</div>" +
-      '<button type="button" class="yl-cart-giftcard-remove" data-gc-code="' +
-      escapeHtml(card.code) +
-      '" aria-label="Remove gift card ' +
-      escapeHtml(card.code) +
-      '">Remove</button>' +
-      "</div>"
+        : "",
+      "",
+      ' data-gc-code="' + codeEsc + '"',
+      "Remove gift card " + codeEsc,
+      "Remove"
     );
+  }
+
+  function setSlot(el, html) {
+    if (!el) return;
+    el.innerHTML = html;
+    el.style.display = html ? "block" : "none";
+  }
+
+  function formatDelta(d) {
+    d = Number(d) || 0;
+    if (!d) return "";
+    var a = Math.abs(d);
+    return " (" + (d > 0 ? "+" : "-") + (a % 1 === 0 ? "$" + a : money(a)) + ")";
+  }
+
+  function bindGcRemove(container, focusSel, inItems) {
+    if (!container) return;
+    Array.prototype.forEach.call(container.querySelectorAll(GC_REMOVE), (btn) => {
+      btn.addEventListener("click", () => {
+        var code = btn.getAttribute("data-gc-code");
+        state.appliedGiftCards = code
+          ? state.appliedGiftCards.filter((c) => c && c.code !== code)
+          : [];
+        save();
+        render();
+        if (inItems) focusQuietly(itemsEl?.querySelector(focusSel));
+        else restoreFooterFocus(focusSel);
+        announce("Gift card removed");
+      });
+    });
+  }
+
+  function bindCodeInput(input, btn, draftKey, onSubmit) {
+    if (btn) btn.addEventListener("click", onSubmit);
+    if (input) {
+      input.addEventListener("input", () => {
+        state[draftKey] = input.value || "";
+      });
+      input.addEventListener("keydown", (e) => {
+        if (e.key === "Enter") {
+          e.preventDefault();
+          onSubmit();
+        }
+      });
+    }
   }
 
   function renderDrawer() {
     ensureDrawer();
     if (seasonalNoticeEl) {
-      var seasonalCfg =
-        root.YL_CONTENT && root.YL_CONTENT.site && root.YL_CONTENT.site.seasonalNotice;
-      if (seasonalCfg && seasonalCfg.enabled && seasonalCfg.showInCart && seasonalCfg.text) {
-        var noticeText = escapeHtml(seasonalCfg.text);
-        var noticeInner = seasonalCfg.link
-          ? '<a href="' +
-            escapeHtml(seasonalCfg.link) +
-            '" class="yl-cart-seasonal-link">' +
-            noticeText +
-            "</a>"
-          : noticeText;
-        seasonalNoticeEl.innerHTML =
-          '<div class="yl-cart-seasonal-content">' +
-          cartSvg("info", 13, "yl-icon") +
-          " <span>" +
-          noticeInner +
-          "</span>" +
-          "</div>";
-        seasonalNoticeEl.style.display = "block";
-      } else {
-        seasonalNoticeEl.innerHTML = "";
-        seasonalNoticeEl.style.display = "none";
-      }
+      var seasonalCfg = root.YL_CONTENT?.site?.seasonalNotice;
+      var noticeInner =
+        seasonalCfg?.enabled && seasonalCfg.showInCart && seasonalCfg.text
+          ? seasonalCfg.link
+            ? '<a href="' +
+              escapeHtml(seasonalCfg.link) +
+              '" class="yl-cart-seasonal-link">' +
+              escapeHtml(seasonalCfg.text) +
+              "</a>"
+            : escapeHtml(seasonalCfg.text)
+          : "";
+      setSlot(
+        seasonalNoticeEl,
+        noticeInner
+          ? '<div class="yl-cart-seasonal-content">' +
+              cartSvg("info", 13, "yl-icon") +
+              " <span>" +
+              noticeInner +
+              "</span></div>"
+          : ""
+      );
     }
     if (dispatchEl) {
-      var dispatchEnabled =
-        !root.YL_CONTENT ||
-        !root.YL_CONTENT.site ||
-        root.YL_CONTENT.site.enableDispatchCountdown !== false;
+      var dispatchEnabled = root.YL_CONTENT?.site?.enableDispatchCountdown !== false;
       var dispatchHasPhysical = state.items.some((it) => !shipsNothing(it));
+      var dMsg = "";
       if (dispatchEnabled && dispatchHasPhysical && calculateDispatchStatus) {
-        var status = calculateDispatchStatus();
-        dispatchEl.innerHTML =
+        dMsg = calculateDispatchStatus().message;
+        setSlot(
+          dispatchEl,
           '<div class="yl-cart-dispatch-badge">' +
-          cartSvg("dTruck", 13, "yl-icon") +
-          " <span>" +
-          escapeHtml(status.message) +
-          "</span>" +
-          "</div>";
-        dispatchEl.style.display = "block";
-        if (dispatchLiveEl && status.message !== lastDispatchMessage) {
-          lastDispatchMessage = status.message;
-          dispatchLiveEl.textContent = status.message;
-        }
+            cartSvg("dTruck", 13, "yl-icon") +
+            " <span>" +
+            escapeHtml(dMsg) +
+            "</span></div>"
+        );
       } else {
-        dispatchEl.innerHTML = "";
-        dispatchEl.style.display = "none";
-        if (dispatchLiveEl && lastDispatchMessage !== "") {
-          lastDispatchMessage = "";
-          dispatchLiveEl.textContent = "";
-        }
+        setSlot(dispatchEl, "");
+      }
+      if (dispatchLiveEl && dMsg !== lastDispatchMessage) {
+        lastDispatchMessage = dMsg;
+        dispatchLiveEl.textContent = dMsg;
       }
     }
     if (!state.items.length) {
-      if (milestonesEl) {
-        milestonesEl.innerHTML = "";
-        milestonesEl.style.display = "none";
-      }
-      /* An empty drawer used to be a dead end: the sentence and nothing to
-         tap (2026-09-04 rendered audit, every viewport). On shop.html the
-         shopper is already looking at the catalogue, so the way out is to
-         close the drawer -- a link to /shop.html there would reload the page
-         and throw away their filter and scroll position. Everywhere else
-         (home, product pages, journal) it is a link to the shop. Same label
-         both ways so the dictionary carries one key. */
+      setSlot(milestonesEl, "");
       var emptyCta = onShopPage()
         ? '<button type="button" class="btn btn-outline btn-sm yl-cart-empty-cta" data-cart-action="close">Keep browsing</button>'
         : '<a class="btn btn-outline btn-sm yl-cart-empty-cta" href="/shop.html">Keep browsing</a>';
@@ -2945,9 +2857,7 @@
         : emptyCta;
       var emptyGcHTML = hasGC
         ? state.appliedGiftCards
-            .map((c) => {
-              return appliedGiftCardBannerHTML(c, { showCheckoutNote: true });
-            })
+            .map((c) => appliedGiftCardBannerHTML(c, { showCheckoutNote: true }))
             .join("")
         : "";
       itemsEl.innerHTML =
@@ -2961,25 +2871,7 @@
         '<p class="yl-cart-empty">Your cart is empty.</p>' +
         emptyActionsHTML +
         "</div>";
-      if (hasGC) {
-        Array.prototype.forEach.call(itemsEl.querySelectorAll(GC_REMOVE), (btn) => {
-          btn.addEventListener("click", () => {
-            var targetCode = btn.getAttribute("data-gc-code");
-            state.appliedGiftCards = targetCode
-              ? state.appliedGiftCards.filter((c) => c && c.code !== targetCode)
-              : [];
-            save();
-            render();
-            if (itemsEl) focusQuietly(itemsEl.querySelector(".yl-cart-empty-cta"));
-            announce("Gift card removed");
-          });
-        });
-      }
-      /* Keep the Undo offer when the removed line was the LAST one. Clearing
-         the footer here used to drop the "Removed ... Undo" notice exactly
-         when a shopper had just lost their whole cart with one tap (verified
-         live 2026-09-02 after the H1 fix shipped: two-line carts could undo,
-         one-line carts could not). */
+      if (hasGC) bindGcRemove(itemsEl, ".yl-cart-empty-cta", true);
       footEl.innerHTML = state.undoItem
         ? '<div class="yl-cart-foot-scroll">' + undoNoticeHTML() + "</div>"
         : "";
@@ -3108,15 +3000,9 @@
             '">' +
             variantOpts
               .map((opt) => {
-                var d = Number(opt.priceDelta) || 0;
-                var deltaStr = "";
-                if (d) {
-                  var absD = Math.abs(d);
-                  deltaStr =
-                    " (" + (d > 0 ? "+" : "-") + (absD % 1 === 0 ? "$" + absD : money(absD)) + ")";
-                }
                 var so = isOptionSoldOut(opt);
-                var label = opt.label + deltaStr + (so ? " (" + soldOutTxt + ")" : "");
+                var label =
+                  opt.label + formatDelta(opt.priceDelta) + (so ? " (" + soldOutTxt + ")" : "");
                 return (
                   '<option value="' +
                   escapeAttr(opt.label) +
@@ -3327,10 +3213,7 @@
         "</div>" +
         "</div>";
     }
-    if (milestonesEl) {
-      milestonesEl.innerHTML = shipHTML;
-      milestonesEl.style.display = shipHTML ? "block" : "none";
-    }
+    setSlot(milestonesEl, shipHTML);
 
     var siteCfg = (root.YL_CONTENT && root.YL_CONTENT.site) || {};
     var enableGiftOrders = siteCfg.enableGiftOrders !== false;
@@ -3593,43 +3476,59 @@
         });
       })
       .join("");
-    function codeFormHTML(o) {
+    function codeFormHTML(
+      open,
+      id,
+      name,
+      ph,
+      max,
+      aria,
+      draft,
+      err,
+      msgId,
+      loading,
+      formCls,
+      inputCls,
+      btnCls,
+      msgCls,
+      hint
+    ) {
       return (
         '<div class="yl-cart-giftcard-form' +
-        (o.formCls ? " " + o.formCls : "") +
+        (formCls ? " " + formCls : "") +
         '" style="display:' +
-        (o.open ? "flex" : "none") +
+        (open ? "flex" : "none") +
         ';"><div class="yl-cart-giftcard-input-row"><input type="text" id="' +
-        o.id +
+        id +
         '" name="' +
-        o.name +
+        name +
         '" class="yl-cart-giftcard-input' +
-        (o.inputCls ? " " + o.inputCls : "") +
+        (inputCls ? " " + inputCls : "") +
         '" placeholder="' +
-        o.ph +
+        ph +
         '" maxlength="' +
-        o.max +
+        max +
         '" autocomplete="off" autocapitalize="characters" spellcheck="false" aria-label="' +
-        o.aria +
+        aria +
         '" value="' +
-        escapeHtml(o.draft || "") +
+        escapeHtml(draft || "") +
         '"' +
-        (o.err ? ' aria-invalid="true" aria-describedby="' + o.msgId + '"' : "") +
+        (err ? ' aria-invalid="true" aria-describedby="' + msgId + '"' : "") +
         '><button type="button" class="yl-cart-giftcard-btn' +
-        (o.btnCls ? " " + o.btnCls : "") +
+        (btnCls ? " " + btnCls : "") +
         '"' +
-        (o.loading ? " disabled" : "") +
+        (loading ? " disabled" : "") +
         ">" +
-        (o.loading ? tr("cart.checking", null, "Checking…") : tr("cart.apply", null, "Apply")) +
+        (loading ? tr("cart.checking", null, "Checking…") : tr("cart.apply", null, "Apply")) +
         "</button></div>" +
-        (o.hint || "") +
-        (o.err
+        (hint || "") +
+        (err
           ? '<div class="yl-cart-giftcard-msg' +
-            (o.msgCls ? " " + o.msgCls : "") +
+            (msgCls ? " " + msgCls : "") +
             '" id="' +
-            o.msgId +
+            msgId +
             '" role="alert">' +
-            escapeHtml(o.err) +
+            escapeHtml(err) +
             "</div>"
           : "") +
         "</div>"
@@ -3645,18 +3544,18 @@
           (state.appliedGiftCards.length ? " Add another gift card" : " Add gift card") +
           "</button>" +
           (!state.appliedGiftCards.length || state.giftCardOpen
-            ? codeFormHTML({
-                open: state.giftCardOpen,
-                id: "yl-cart-giftcard-input",
-                name: "gift_card_code",
-                ph: "YALL-XXXX-XXXX-XXXX",
-                max: 24,
-                aria: "Gift card code",
-                draft: state.giftCardDraft,
-                err: state.giftCardError,
-                msgId: "yl-cart-giftcard-msg",
-                loading: state.giftCardLoading
-              })
+            ? codeFormHTML(
+                state.giftCardOpen,
+                "yl-cart-giftcard-input",
+                "gift_card_code",
+                "YALL-XXXX-XXXX-XXXX",
+                24,
+                "Gift card code",
+                state.giftCardDraft,
+                state.giftCardError,
+                "yl-cart-giftcard-msg",
+                state.giftCardLoading
+              )
             : "")
         : "";
     var giftCardHTML = '<div class="yl-cart-giftcard-wrap">' + gcRowsHTML + gcFormHTML + "</div>";
@@ -3932,38 +3831,8 @@
         });
     }
 
-    if (gcApplyBtn) {
-      gcApplyBtn.addEventListener("click", doApplyGC);
-    }
-    if (gcInput) {
-      gcInput.addEventListener("input", () => {
-        state.giftCardDraft = gcInput.value || "";
-      });
-      gcInput.addEventListener("keydown", (e) => {
-        if (e.key === "Enter") {
-          e.preventDefault();
-          doApplyGC();
-        }
-      });
-    }
-
-    var gcRemoveBtns = footEl.querySelectorAll(GC_REMOVE);
-    for (var ri = 0; ri < gcRemoveBtns.length; ri++) {
-      ((btn) => {
-        btn.addEventListener("click", () => {
-          var codeToRemove = btn.getAttribute("data-gc-code");
-          if (codeToRemove) {
-            state.appliedGiftCards = state.appliedGiftCards.filter((c) => c.code !== codeToRemove);
-          } else {
-            state.appliedGiftCards = [];
-          }
-          save();
-          render();
-          restoreFooterFocus(GC_TOGGLE);
-          announce("Gift card removed");
-        });
-      })(gcRemoveBtns[ri]);
-    }
+    bindCodeInput(gcInput, gcApplyBtn, "giftCardDraft", doApplyGC);
+    bindGcRemove(footEl, GC_TOGGLE, false);
 
     bindPromoControls();
 
@@ -4217,9 +4086,8 @@
               (slot.added ? " disabled" : "") +
               ">" +
               opts
-                .map((o) => {
-                  var d = Number(o.priceDelta) || 0;
-                  return (
+                .map(
+                  (o) =>
                     '<option value="' +
                     escapeAttr(o.label) +
                     '" data-price="' +
@@ -4227,12 +4095,9 @@
                     '"' +
                     (chosen && o.label === chosen.label ? " selected" : "") +
                     ">" +
-                    escapeHtml(
-                      o.label + (d ? " (" + (d > 0 ? "+" : "-") + money(Math.abs(d)) + ")" : "")
-                    ) +
+                    escapeHtml(o.label + formatDelta(o.priceDelta)) +
                     "</option>"
-                  );
-                })
+                )
                 .join("") +
               "</select>"
             : "";
@@ -4834,7 +4699,6 @@
       lineKey,
       catalogProduct,
       checkoutItems: checkoutBody.items,
-      lowerQuantities,
       giftCardConflict: GIFT_CARD_CONFLICT,
       promoReasonClass,
       isFatalPromoReason,
@@ -4857,43 +4721,6 @@
 
   function trackCheckoutFailed(err) {
     track("Checkout Failed", { reason: checkoutFailureReason(err) });
-  }
-
-  /**
-   * Bring each line the Worker could only part-fill down to what is left, and
-   * return the notice to show ("" when none of them is in the cart any more).
-   * `sent` is the list the Worker's line numbers count from.
-   */
-  function lowerQuantities(list, sent) {
-    var notices = [];
-    list.forEach((short) => {
-      var asked = short && sent[short.line];
-      if (!asked || asked.id !== short.id || !(short.qty > 0) || short.qty >= asked.qty) return;
-      state.items.forEach((it) => {
-        if (it.id !== asked.id || it.qty !== asked.qty) return;
-        if (String(it.variantLabel || "") !== String(asked.variant || "")) return;
-        it.qty = short.qty;
-        var name = it.name || it.id;
-        if (it.variantLabel) name += " (" + it.variantLabel + ")";
-        notices.push(
-          tr(
-            "tpl.quantityLowered",
-            { count: short.qty, product: name, asked: asked.qty },
-            "Only " +
-              short.qty +
-              " left of " +
-              name +
-              ", so your cart now has " +
-              short.qty +
-              " instead of " +
-              asked.qty +
-              ". Check your total, then tap Checkout again."
-          )
-        );
-      });
-    });
-    if (notices.length) save();
-    return notices.join(" ");
   }
 
   /** Maps a checkout rejection onto a small, fixed set of reason labels. */
@@ -5237,22 +5064,18 @@
             (promo.firstTimeOnly
               ? " · " + tr("cart.promoFirstOrder", null, "first order only")
               : "");
-      html +=
-        '<div class="yl-cart-giftcard-applied yl-cart-promo-applied' +
-        (buyingCard ? " yl-cart-promo-idle" : "") +
-        '"><div class="yl-cart-giftcard-applied-info"><span class="yl-cart-giftcard-applied-code">' +
-        tagIcon +
-        " " +
-        escapeHtml(promo.code) +
-        '</span><span class="yl-cart-giftcard-applied-bal ' +
-        (buyingCard ? "yl-cart-promo-notice" : "yl-cart-promo-terms") +
-        '">' +
-        escapeHtml(detail) +
-        '</span></div><button type="button" class="yl-cart-giftcard-remove yl-cart-promo-remove" aria-label="' +
-        escapeHtml(tr("cart.promoRemove", null, "Remove promo code")) +
-        '">' +
-        escapeHtml(tr("cart.remove", null, "Remove")) +
-        "</button></div>";
+      html += appliedBannerHTML(
+        " yl-cart-promo-applied" + (buyingCard ? " yl-cart-promo-idle" : ""),
+        "tag",
+        promo.code,
+        buyingCard ? " yl-cart-promo-notice" : " yl-cart-promo-terms",
+        escapeHtml(detail),
+        "",
+        " yl-cart-promo-remove",
+        "",
+        escapeHtml(tr("cart.promoRemove", null, "Remove promo code")),
+        escapeHtml(tr("cart.remove", null, "Remove"))
+      );
     } else {
       var ph = escapeHtml(tr("cart.promoPlaceholder", null, "Promo code"));
       html +=
@@ -5263,27 +5086,27 @@
         " " +
         escapeHtml(prompt) +
         "</button>" +
-        codeFormHTML({
-          formCls: "yl-cart-promo-form",
-          open: state.promoOpen,
-          id: "yl-cart-promo-input",
-          name: "promo_code",
-          inputCls: "yl-cart-promo-input",
-          ph: ph,
-          max: 48,
-          aria: ph,
-          draft: state.promoDraft,
-          err: state.promoError,
-          msgId: "yl-cart-promo-msg",
-          msgCls: "yl-cart-promo-msg",
-          btnCls: "yl-cart-promo-btn",
-          loading: state.promoLoading,
-          hint: buyingCard
+        codeFormHTML(
+          state.promoOpen,
+          "yl-cart-promo-input",
+          "promo_code",
+          ph,
+          48,
+          ph,
+          state.promoDraft,
+          state.promoError,
+          "yl-cart-promo-msg",
+          state.promoLoading,
+          "yl-cart-promo-form",
+          "yl-cart-promo-input",
+          "yl-cart-promo-btn",
+          "yl-cart-promo-msg",
+          buyingCard
             ? '<div class="yl-cart-promo-hint">' +
-              escapeHtml(promoGiftCardPurchaseNotice()) +
-              "</div>"
+                escapeHtml(promoGiftCardPurchaseNotice()) +
+                "</div>"
             : ""
-        });
+        );
     }
     return html + "</div>";
   }
@@ -5352,18 +5175,7 @@
           failPromo(promoReasonClass(err && err.reason ? err.reason : "network"));
         });
     }
-    if (applyBtn) applyBtn.addEventListener("click", doApplyPromo);
-    if (input) {
-      input.addEventListener("input", () => {
-        state.promoDraft = input.value || "";
-      });
-      input.addEventListener("keydown", (e) => {
-        if (e.key === "Enter") {
-          e.preventDefault();
-          doApplyPromo();
-        }
-      });
-    }
+    bindCodeInput(input, applyBtn, "promoDraft", doApplyPromo);
     var removeBtn = footQuery(".yl-cart-promo-remove");
     if (removeBtn) {
       removeBtn.addEventListener("click", () => {
@@ -5626,7 +5438,7 @@
         checkoutInFlight = false;
         return bn.run(itemOrBtn, btnEl, ctx);
       },
-      function () {
+      () => {
         checkoutInFlight = false;
         showCheckoutError(genericCheckoutError());
         return false;
