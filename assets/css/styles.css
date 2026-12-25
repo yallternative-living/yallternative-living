@@ -10208,6 +10208,48 @@ html[data-yl-lang="es"] {
   color: var(--paper-dim);
 }
 
+/* Customer review photo thumbnails & upload validation error */
+.review-photos {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 12px 0;
+}
+.review-photo-btn {
+  padding: 0;
+  width: 72px;
+  height: 72px;
+  flex: 0 0 auto;
+  border: 1px solid var(--hide);
+  border-radius: var(--radius-md, 8px);
+  overflow: hidden;
+  background: var(--ink-3);
+  cursor: pointer;
+  transition:
+    transform 0.15s ease,
+    border-color 0.15s ease;
+}
+.review-photo-btn:hover,
+.review-photo-btn:focus-visible {
+  border-color: var(--whiskey);
+  transform: translateY(-1px);
+}
+.review-photo-btn:focus-visible {
+  outline: 2px solid var(--whiskey);
+  outline-offset: 2px;
+}
+.review-photo-btn img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.review-photo-error {
+  margin: 6px 0 0;
+  font-size: 0.85rem;
+  color: var(--error);
+}
+
 /* Global search "no results" suggestion row (main.js renderNoResultsHtml) --
    sits under the popular-search chips, links to the full shop and contact. */
 .search-empty-links {

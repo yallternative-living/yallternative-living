@@ -10022,6 +10022,7 @@ function renderPdpReviewsHtml(p, reviews, options) {
         '            <blockquote class="review-text">' +
         escapeHtml(r.text) +
         "</blockquote>\n" +
+        renderReviewPhotosHtmlStatic(r, p, "            ") +
         '            <footer class="review-meta"><cite>' +
         escapeHtml(r.name || "Customer") +
         "</cite>" +
@@ -10087,7 +10088,7 @@ function renderPdpReviewsHtml(p, reviews, options) {
     "</h3>\n" +
     '        <p class="review-form-confirm" id="reviewFormConfirm" role="status" aria-live="polite"><span class="glyph" aria-hidden="true"><svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" class="icon-check"><polyline points="20 6 9 17 4 12"/></svg></span><span>Thanks, y\'all! Your review\'s been sent in. Savanna reads every one before it\'s posted, so it might take a few days to show up.</span></p>\n' +
     '        <p class="contact-form-error" id="reviewFormError" role="alert">Couldn\'t send your review right now — please double-check all required fields and try again, or email <a href="mailto:hello@yallternativeliving.com">hello@yallternativeliving.com</a>.</p>\n' +
-    '        <form class="review-form" id="reviewForm" action="/api/review" method="post">\n' +
+    '        <form class="review-form" id="reviewForm" action="/api/review" method="post" enctype="multipart/form-data">\n' +
     '          <input type="hidden" name="productId" id="reviewProductId" value="' +
     escapeHtml(p.id) +
     '">\n' +
@@ -10104,6 +10105,7 @@ function renderPdpReviewsHtml(p, reviews, options) {
       ? "How was sending or redeeming your gift card?"
       : "How did it feel, smell, or hold up?") +
     '"></textarea></div>\n' +
+    '          <div class="field field-wide"><label for="review_photos">Photos <small class="muted">(optional, up to 3)</small></label><input type="file" id="review_photos" name="photos" accept="image/jpeg,image/png,image/webp" multiple aria-describedby="review_photos_hint"><p id="review_photos_hint" class="review-form-note">Optional: JPEG, PNG, or WebP. Up to 3 photos, max 4 MB each (10 MB total). Reviewed before publishing.</p><p id="review_photos_error" class="review-photo-error" role="alert" hidden></p></div>\n' +
     '          <button class="btn btn-primary" type="submit">Submit review</button>\n' +
     '          <div class="form-hp" aria-hidden="true" inert>\n' +
     '            <label for="review_website">Leave this field blank</label>\n' +
@@ -12280,6 +12282,78 @@ function renderReviewsDistributionHtml(reviews) {
   );
 }
 
+function normalizeReviewPhotosStatic(photos, reviewerName, productName) {
+  if (!Array.isArray(photos) || !photos.length) return [];
+  const raw = [];
+  for (let i = 0; i < photos.length && raw.length < 3; i++) {
+    const item = photos[i];
+    const rawSrc =
+      typeof item === "string"
+        ? item.trim()
+        : item && typeof item === "object"
+          ? String(item.photo || item.src || item.image || "").trim()
+          : "";
+    if (!rawSrc) continue;
+    let src = rawSrc;
+    if (/^assets\//i.test(src)) src = "/" + src;
+    if (!(/^\/(?!\/)/.test(src) || /^https?:\/\//i.test(src))) continue;
+    const customAlt =
+      item && typeof item === "object" && typeof item.alt === "string" ? item.alt.trim() : "";
+    raw.push({ src, customAlt });
+  }
+  const total = raw.length;
+  const who = String(reviewerName || "a customer").trim();
+  const prod = String(productName || "").trim();
+  return raw.map(function (entry, idx) {
+    const fallbackAlt =
+      "Customer photo by " +
+      who +
+      (prod ? " of " + prod : "") +
+      (total > 1 ? " (" + (idx + 1) + " of " + total + ")" : "");
+    return {
+      src: entry.src,
+      alt: entry.customAlt || fallbackAlt
+    };
+  });
+}
+
+function renderReviewPhotosHtmlStatic(r, product, indent) {
+  const photos = normalizeReviewPhotosStatic(r && r.photos, r && r.name, product && product.name);
+  if (!photos.length) return "";
+  const prefix = indent || "";
+  const suffix = indent ? "\n" : "";
+  const total = photos.length;
+  const buttons = photos
+    .map(function (photo, idx) {
+      const label =
+        "View customer photo" +
+        (total > 1 ? " " + (idx + 1) + " of " + total : "") +
+        ": " +
+        photo.alt;
+      return (
+        '<button type="button" class="review-photo-btn" data-photo-src="' +
+        escapeHtml(photo.src) +
+        '" data-photo-index="' +
+        idx +
+        '" aria-label="' +
+        escapeHtml(label) +
+        '"><img src="' +
+        escapeHtml(photo.src) +
+        '" alt="' +
+        escapeHtml(photo.alt) +
+        '" width="72" height="72" loading="lazy" decoding="async"></button>'
+      );
+    })
+    .join("");
+  return (
+    prefix +
+    '<div class="review-photos" role="group" aria-label="Customer photos">' +
+    buttons +
+    "</div>" +
+    suffix
+  );
+}
+
 /**
  * Static review card for reviews.html (#reviewsGrid), matching
  * renderReviewCardHtml() in assets/js/main.js.
@@ -12315,6 +12389,8 @@ function renderReviewCardHtmlStatic(r, product) {
     (productLabel ? " · " + productLabel : "") +
     (dateLabel ? " · " + escapeHtml(dateLabel) : "");
 
+  const photosHtml = renderReviewPhotosHtmlStatic(r, product);
+
   const ownerReplyHtml = r.ownerReply
     ? '<div class="review-owner-reply"><p class="review-owner-reply-label">Reply from Savanna</p><p>' +
       escapeHtml(r.ownerReply) +
@@ -12337,6 +12413,7 @@ function renderReviewCardHtmlStatic(r, product) {
     "<p>&ldquo;" +
     escapeHtml(r.text || "") +
     "&rdquo;</p>" +
+    photosHtml +
     "<footer>" +
     byline +
     "</footer>" +
