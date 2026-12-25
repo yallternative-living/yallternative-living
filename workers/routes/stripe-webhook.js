@@ -107,7 +107,7 @@ function hexToBytes(hex) {
   if (typeof hex !== "string" || hex.length === 0 || hex.length % 2 !== 0) return null;
   if (!/^[0-9a-fA-F]+$/.test(hex)) return null;
   const out = new Uint8Array(hex.length / 2);
-  for (let i = 0; i < out.length; i++) out[i] = parseInt(hex.substr(i * 2, 2), 16);
+  for (let i = 0; i < out.length; i++) out[i] = parseInt(hex.slice(i * 2, i * 2 + 2), 16);
   return out;
 }
 

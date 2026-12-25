@@ -1592,7 +1592,7 @@ section("Content integrity: claims the rest of the site contradicts");
           if (at === -1) return false;
           var prev = at > 0 ? text.charAt(at - 1) : "";
           var next = text.charAt(at + fig.length);
-          var nextTwo = text.substr(at + fig.length, 2);
+          var nextTwo = text.slice(at + fig.length, at + fig.length + 2);
           if (!/[0-9.]/.test(prev) && !/[0-9]/.test(next) && !/^\.[0-9]/.test(nextTwo)) return true;
           from = at + 1;
         }
