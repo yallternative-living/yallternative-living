@@ -429,6 +429,11 @@ async function run() {
       });
       await page.waitForSelector(".yl-cart-line", { visible: true, timeout: 5000 });
       await new Promise((r) => setTimeout(r, 500)); // the slide-in
+      await page.evaluate(() => {
+        const toggle = document.querySelector("#yl-cart-foot .yl-cart-options-toggle");
+        if (toggle && toggle.getAttribute("aria-expanded") === "false") toggle.click();
+      });
+      await new Promise((r) => setTimeout(r, 80));
       const m = await page.evaluate(() => {
         const box = (el) => {
           if (!el) return null;

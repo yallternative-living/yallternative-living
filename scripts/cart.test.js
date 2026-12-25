@@ -413,11 +413,11 @@ function seedPhysicalCart() {
 
 function drawerFootHTML() {
   YLCart.open();
-  const el = mockDocument.body.children
-    .find((child) => child.id === "yl-cart-drawer")
-    .querySelector("#yl-cart-foot");
+  const drawerNode = mockDocument.body.children.find((child) => child.id === "yl-cart-drawer");
+  const milestones = drawerNode.querySelector("#yl-cart-milestones-slot");
+  const el = drawerNode.querySelector("#yl-cart-foot");
   YLCart.close();
-  return el.innerHTML;
+  return (milestones ? milestones.innerHTML : "") + el.innerHTML;
 }
 
 seedPhysicalCart();
@@ -539,12 +539,22 @@ assert(
   "Multi-tier DOM: fill bar rendered with correct width percentage (25/60 = 42%)"
 );
 assert(
-  footHTML.includes('style="left:66.67%"') && footHTML.includes("<span>$40</span>"),
-  "Multi-tier DOM: $40 milestone pin rendered at 66.67%"
+  footHTML.includes('style="left:66.67%"') &&
+    footHTML.includes("<span>$40</span>") &&
+    footHTML.includes('<span class="yl-cart-milestone-label">Free shipping</span>'),
+  "Multi-tier DOM: $40 milestone pin rendered at 66.67% with visible Free shipping label"
 );
 assert(
-  footHTML.includes('style="left:100.00%"') && footHTML.includes("<span>$60</span>"),
-  "Multi-tier DOM: $60 milestone pin rendered at 100.00%"
+  footHTML.includes('style="left:100.00%"') &&
+    footHTML.includes("<span>$60</span>") &&
+    footHTML.includes('<span class="yl-cart-milestone-label">Free Pocket Salve</span>'),
+  "Multi-tier DOM: $60 milestone pin rendered at 100.00% with visible Free Pocket Salve label"
+);
+assert(
+  footHTML.includes('class="yl-cart-options-toggle" aria-expanded="false"') &&
+    footHTML.includes("Order options &amp; codes") &&
+    footHTML.includes('id="yl-cart-options-panel" hidden'),
+  "Order options & codes disclosure is collapsed by default when no secondary option is active"
 );
 assert(
   !footHTML.includes("is-reached"),
@@ -841,8 +851,11 @@ assert(
   ),
   "Mix & Match nudge names the real next milestone reward once the $40 tier is already crossed"
 );
+const footOnlyHTML = mockDocument.body.children
+  .find((child) => child.id === "yl-cart-drawer")
+  .querySelector("#yl-cart-foot").innerHTML;
 assert(
-  !/free shipping/i.test(footHTML),
+  !/free shipping/i.test(footOnlyHTML),
   "Nothing in the drawer footer says 'free shipping' once the $40 tier is already unlocked and a further tier remains"
 );
 assert(
@@ -1089,6 +1102,74 @@ eq(YLCart.count(), 3, "restoreCartFromUrl restores exact quantities (2 + 1 = 3)"
 const storedAfterShare = storedItems();
 eq(storedAfterShare.length, 2, "restoreCartFromUrl persists restored items to localStorage");
 
+// 3b. Recovery Cart URL Hydration (?cart=...&recovery=1)
+let lastReplacedUrl = null;
+const prevReplaceState = mockWindow.history && mockWindow.history.replaceState;
+const prevLocation = mockWindow.location;
+mockWindow.location = { pathname: "/shop.html", search: "", hash: "" };
+mockWindow.history = mockWindow.history || {};
+mockWindow.history.replaceState = function (_state, _title, url) {
+  lastReplacedUrl = url;
+};
+
+// Even when enableShareCart is false, recovery=1 still restores.
+mockWindow.YL_CONTENT.site.enableShareCart = false;
+storage.clear();
+YLCart.init({ force: true });
+eq(
+  YLCart.restoreCartFromUrl("?cart=lavender-soak:2"),
+  false,
+  "plain share link stays disabled when enableShareCart is false"
+);
+const recoveredDisabledShare = YLCart.restoreCartFromUrl(
+  "?cart=lavender-soak:2,frankincense-salve:1:2oz&recovery=1&utm_source=email"
+);
+assert(recoveredDisabledShare, "recovery=1 restores cart even when enableShareCart is false");
+eq(YLCart.count(), 3, "recovery=1 restores exact quantities");
+assert(
+  lastReplacedUrl &&
+    !lastReplacedUrl.includes("cart=") &&
+    !lastReplacedUrl.includes("recovery=") &&
+    lastReplacedUrl.includes("utm_source=email"),
+  "recovery=1 strips cart and recovery params while preserving other query params"
+);
+
+// Opening recovery link in the same browser that already holds the cart must NOT double quantities.
+const recoveredAgain = YLCart.restoreCartFromUrl(
+  "?cart=lavender-soak:2,frankincense-salve:1:2oz&recovery=1"
+);
+assert(recoveredAgain, "recovery=1 returns true on repeat open");
+eq(YLCart.items().length, 2, "recovery=1 does not duplicate matching lines");
+eq(
+  YLCart.count(),
+  3,
+  "recovery=1 does not double quantities already in localStorage (still 2 + 1 = 3)"
+);
+
+// Sold-out / unavailable items in a recovery link are reported via tpl.cartShareLost while keeping available items.
+const recoveredWithLost = YLCart.restoreCartFromUrl(
+  "?cart=lavender-soak:1,does-not-exist-item:1&recovery=1"
+);
+assert(recoveredWithLost, "recovery=1 restores available items when another line is unavailable");
+eq(
+  YLCart.items().find((i) => i.id === "lavender-soak").qty,
+  1,
+  "recovery=1 replaces matching line quantity rather than incrementing"
+);
+const drawerFoot = mockDocument.body.children
+  .find((child) => child.id === "yl-cart-drawer")
+  .querySelector("#yl-cart-foot");
+assert(
+  drawerFoot.innerHTML.includes("yl-cart-storage-notice") &&
+    (drawerFoot.innerHTML.includes("couldn't add") ||
+      drawerFoot.innerHTML.includes("couldn&#39;t add")),
+  "recovery=1 surfaces lost-item notice when a line cannot be restored"
+);
+
+mockWindow.YL_CONTENT.site.enableShareCart = true;
+mockWindow.location = prevLocation;
+if (prevReplaceState) mockWindow.history.replaceState = prevReplaceState;
+
 // 4. Alt-Points Loyalty Wallet UI & 1-Click Redemption
 storage.clear();
 storage.set(
@@ -1193,8 +1274,8 @@ assert(
     );
     eq(
       JSON.parse(mockLocalStorage.getItem("yl_applied_gift_card")),
-      { code: "YALL-GOOD1", balance: 50, valid: true },
-      "applyGiftCard stores only {code, balance, valid}"
+      [{ code: "YALL-GOOD1", balance: 50, valid: true }],
+      "applyGiftCard stores an array of {code, balance, valid}"
     );
 
     /* The same card typed three ways is one card. gift-card.js hands
@@ -1217,33 +1298,41 @@ assert(
     );
     [" yall-abc1-def2-gh34 ", "yallabc1def2gh34", "YALL-ABC1DEF2-GH34"].forEach((typed) => {
       YLCart.applyGiftCard({ code: typed, balance: 50, valid: true });
+      const stored = JSON.parse(mockLocalStorage.getItem("yl_applied_gift_card"));
       eq(
-        JSON.parse(mockLocalStorage.getItem("yl_applied_gift_card")).code,
-        "YALL-ABC1-DEF2-GH34",
-        `applyGiftCard stores ${JSON.stringify(typed)} in its canonical form`
+        stored.filter((c) => c.code === "YALL-ABC1-DEF2-GH34").length,
+        1,
+        `applyGiftCard stores ${JSON.stringify(typed)} once in its canonical form`
       );
     });
+    YLCart.clear();
+    storage.set(
+      "yl-cart-v1",
+      JSON.stringify({
+        version: 1,
+        items: [{ id: "physical-item", qty: 1, price: 20, name: "Physical Item" }]
+      })
+    );
+    YLCart.init({ force: true });
     YLCart.applyGiftCard({ code: "  yall-good1  ", balance: 50, valid: true });
 
     footHTML = drawerFootHTML();
     /* $20 of goods is under the $40 default threshold, so $10 shipping
-       applies. The card covers the $20 of goods and NOT the postage: Stripe
-       applies the Worker's amount_off coupon to line items only, never to the
-       shipping rate, so the drawer must not promise a $30 discount that
-       checkout then honours as $20. */
+       applies. The $50 card covers both the $20 of goods and the $10 shipping
+       ($30 total), leaving $0 estimated total. */
     assert(
       footHTML.includes("<span>Shipping</span><strong>$10"),
       "Shipping line charges $10.00 below the threshold"
     );
     assert(
-      footHTML.includes("-$20") && !footHTML.includes("-$30"),
-      "Gift card is capped on the goods subtotal, not subtotal + shipping"
+      footHTML.includes("-$30"),
+      "Gift card covers goods subtotal plus shipping ($20 + $10 = $30)"
     );
     assert(
-      /Estimated total \(before tax\)<\/span><strong>\$10/.test(footHTML.replace(/\s+/g, " ")) ||
-        footHTML.includes("$10.00</strong>") ||
-        footHTML.includes("<strong>$10</strong>"),
-      "The estimate leaves the $10 postage to be paid"
+      /Estimated total \(before tax\)<\/span><strong>\$0/.test(footHTML.replace(/\s+/g, " ")) ||
+        footHTML.includes("$0.00</strong>") ||
+        footHTML.includes("<strong>$0</strong>"),
+      "The estimate shows $0 when the gift card covers goods and shipping"
     );
     assert(
       footHTML.includes("Estimated total (before tax)"),
@@ -1259,7 +1348,7 @@ assert(
       initialAmount: 50
     });
     eq(
-      Object.keys(JSON.parse(mockLocalStorage.getItem("yl_applied_gift_card"))).sort(),
+      Object.keys(JSON.parse(mockLocalStorage.getItem("yl_applied_gift_card"))[1]).sort(),
       ["balance", "code", "valid"],
       "applyGiftCard drops every other field the balance endpoint returns"
     );
@@ -1519,6 +1608,7 @@ assert(
       "Checkout Start carries item count, subtotal in cents, and isPickup"
     );
     delete mockWindow.plausible;
+    (windowListeners.pageshow || []).forEach((fn) => fn({ type: "pageshow", persisted: true }));
 
     let checkoutCalls = 0;
     let lastCheckoutOpts = null;
@@ -1579,7 +1669,7 @@ assert(
       "409 setup: a gift card is applied before checkout"
     );
     eq(
-      JSON.parse(mockLocalStorage.getItem("yl_applied_gift_card")).code,
+      JSON.parse(mockLocalStorage.getItem("yl_applied_gift_card"))[0].code,
       "YALL-ABC1-DEF2-GH34",
       "409 setup: the applied card is stored in its normalised form"
     );
@@ -1684,7 +1774,7 @@ assert(
     );
     eq(
       JSON.parse(mockLocalStorage.getItem("yl_applied_gift_card") || "null") &&
-        JSON.parse(mockLocalStorage.getItem("yl_applied_gift_card")).code,
+        JSON.parse(mockLocalStorage.getItem("yl_applied_gift_card"))[0].code,
       "YALL-KEEP-KEEP-KEEP",
       "A 400 leaves the applied gift card alone"
     );
@@ -2154,67 +2244,37 @@ assert(
       path.join(__dirname, "..", "assets", "css", "cart.css"),
       "utf8"
     );
+    const drawerRule = cartCss.match(/\.yl-cart-drawer\s*\{[^}]*\}/);
+    assert(
+      drawerRule && /overflow-y:\s*auto/.test(drawerRule[0]),
+      "cart.css: the whole drawer is a single unified vertical scroller on desktop and mobile"
+    );
+    assert(
+      drawerRule && /scroll-padding-bottom:\s*calc\(var\(--yl-cart-dock-h/.test(drawerRule[0]),
+      "cart.css: the unified scroller keeps focus clear of the dock by the dock's measured height"
+    );
+    const headRule = cartCss.match(/\.yl-cart-head\s*\{[^}]*\}/);
+    assert(
+      headRule && /position:\s*sticky/.test(headRule[0]),
+      "cart.css: the header stays pinned at the top of the unified scroller"
+    );
     const footRule = cartCss.match(/\.yl-cart-foot\s*\{[^}]*\}/);
     assert(
-      footRule && /overflow-y:\s*auto/.test(footRule[0]),
-      "cart.css: .yl-cart-foot scrolls on its own"
-    );
-    /* The footer used to be capped at min(62dvh, 560px) while the item list
-       grew to fill the rest: one line in the cart left 228px of empty list
-       on a phone and pushed pick-up and the code fields below the fold
-       (2026-12 rendered audit). The list now sizes to its lines and the
-       footer takes what is left; scripts/cart-drawer-layout.browser.test.js
-       measures the result. */
-    assert(
-      footRule && /flex:\s*1\s+1\s+auto/.test(footRule[0]) && !/max-height/.test(footRule[0]),
-      "cart.css: .yl-cart-foot takes the space the lines leave (flex: 1 1 auto, no fixed cap)"
+      footRule && /display:\s*contents/.test(footRule[0]),
+      "cart.css: .yl-cart-foot lifts its regions into the drawer's unified scroll column"
     );
     const itemsRule = cartCss.match(/\.yl-cart-items\s*\{[^}]*\}/);
     assert(
-      itemsRule && /min-height:\s*min\(7\.5rem,\s*30dvh\)/.test(itemsRule[0]),
-      "cart.css: .yl-cart-items may shrink below its content, down to one line's height"
+      itemsRule &&
+        /overflow:\s*visible/.test(itemsRule[0]) &&
+        /flex:\s*0\s+0\s+auto/.test(itemsRule[0]),
+      "cart.css: .yl-cart-items flows inside the unified scroller instead of nesting a second scroller"
     );
-    assert(
-      itemsRule && /flex:\s*0\s+1\s+auto/.test(itemsRule[0]),
-      "cart.css: .yl-cart-items sizes to its lines instead of stretching (flex: 0 1 auto)"
-    );
-    /* On a phone (600px wide or less) or a short window (500px tall or
-       less) the split gives way to one drawer-wide scroller with the dock
-       pinned. First for height alone (red team, 2026-10-09: the footer's own
-       scroller was 12px tall at 667x375), then for every phone (2026-12
-       rendered audit: three nested scrollers at 375x667).
-       scripts/cart-drawer-layout.browser.test.js measures the result; this
-       pins the rules it depends on, and that BOTH conditions select them. */
     const shortQuery = cartCss.match(
       /@media\s*\(max-width:\s*600px\),\s*\(max-height:\s*500px\)\s*\{([\s\S]*?)\n\}/
     );
     const shortBody = shortQuery ? shortQuery[1] : "";
-    assert(
-      shortBody.length > 0,
-      "cart.css: one block covers phones (max-width: 600px) and short windows (max-height: 500px)"
-    );
-    assert(
-      /\.yl-cart-drawer\s*\{[^}]*overflow-y:\s*auto/.test(shortBody),
-      "cart.css: on a phone or a short screen the whole drawer is the scroller"
-    );
-    assert(
-      /\.yl-cart-foot\s*\{[^}]*display:\s*contents/.test(shortBody),
-      "cart.css: on a phone or a short screen the footer's regions join the drawer's own column"
-    );
-    assert(
-      /\.yl-cart-head\s*\{[^}]*position:\s*sticky/.test(shortBody),
-      "cart.css: on a phone or a short screen the header stays pinned"
-    );
-    assert(
-      /\.yl-cart-items\s*\{[^}]*overflow:\s*visible/.test(shortBody),
-      "cart.css: on a phone or a short screen the line list is not a scroller of its own"
-    );
-    assert(
-      /\.yl-cart-drawer\s*\{[^}]*scroll-padding-bottom:\s*calc\(var\(--yl-cart-dock-h/.test(
-        shortBody
-      ),
-      "cart.css: the single scroller keeps focus clear of the dock by the dock's measured height"
-    );
+    assert(shortBody.length > 0, "cart.css: compact mobile/short-screen overrides remain in place");
     /* The scroll lock has to be on <html>: styles.css gives <html> an
        overflow of its own, so the viewport never consults <body>. */
     assert(
@@ -2518,7 +2578,8 @@ assert(
         "WELCOME10"
       );
       eq(both.gift_card_code, "YALL-AAAA-BBBB-CCCC", "with a gift card the card is sent");
-      eq(both.discount_code, undefined, "...and the promo code is NOT (one discount per session)");
+      eq(both.gift_card_codes, ["YALL-AAAA-BBBB-CCCC"], "...alongside gift_card_codes array");
+      eq(both.discount_code, "WELCOME10", "...and the promo code is sent too (stacking)");
       eq(
         internals.toCheckoutPayload([{ id: "a", qty: 1 }], null, null, false, "", "!!")
           .discount_code,
@@ -2606,21 +2667,24 @@ assert(
       foot = drawerFootHTML();
       assert(foot.includes("Promo code (WELCOME10)"), "a reload keeps the applied code");
 
-      // A gift card takes the session's one discount: the code goes idle.
+      // A gift card stacks with the promo code: both apply (promo on goods, gift card on remaining goods + shipping).
       YLCart.applyGiftCard({ code: "YALL-GOOD1", balance: 50, valid: true });
       foot = drawerFootHTML();
       assert(
-        !foot.includes("Promo code (WELCOME10)"),
-        "with a gift card applied the promo line is gone"
+        foot.includes("Promo code (WELCOME10)") && foot.includes("-$2"),
+        "with a gift card applied the promo line stays active"
       );
       assert(
-        foot.includes("yl-cart-promo-idle") && foot.includes("be combined"),
-        "...and the one-or-the-other rule is explained beside the code"
+        !foot.includes("yl-cart-promo-idle"),
+        "...and the promo panel is no longer marked idle"
       );
-      assert(foot.includes("-$20"), "...while the gift card discounts the goods");
+      assert(
+        foot.includes("-$28"),
+        "...while the gift card covers remaining goods + shipping ($18 + $10)"
+      );
       assert(
         JSON.parse(mockLocalStorage.getItem("yl_applied_promo")).code === "WELCOME10",
-        "...the code stays stored for when the card is removed"
+        "...the code stays stored alongside the gift card"
       );
       /* The gift card's own Remove, by the selector cart.js binds it with:
          the promo box shares the bare class (see GC_REMOVE in cart.js). */
@@ -2634,7 +2698,7 @@ assert(
       foot = drawerFootHTML();
       assert(
         foot.includes("Promo code (WELCOME10)") && foot.includes("-$2"),
-        "removing the gift card brings the code back"
+        "removing the gift card leaves the promo code active"
       );
 
       // A minimum the cart does not reach: the code stays, the line drops.
@@ -2673,6 +2737,7 @@ assert(
       await new Promise((r) => setTimeout(r, 0));
       await new Promise((r) => setTimeout(r, 0));
       eq(sentBody && sentBody.discount_code, undefined, "...and sends no discount_code");
+      (windowListeners.pageshow || []).forEach((fn) => fn({ type: "pageshow", persisted: true }));
       mockWindow.YL_CONTENT = { site: { loyaltyPointsPerDollar: 1 } };
 
       // Checkout carries the code...
@@ -2687,6 +2752,7 @@ assert(
         "WELCOME10",
         "checkout POSTs the applied code as discount_code"
       );
+      (windowListeners.pageshow || []).forEach((fn) => fn({ type: "pageshow", persisted: true }));
 
       // ...and a Worker refusal naming the code drops it, says why, and
       // reports the class.
@@ -3043,6 +3109,674 @@ assert(
       const kids = mockDocument.body.children;
       [landmark, alreadyInert].forEach((el) => kids.splice(kids.indexOf(el), 1));
       delete mockDocument.activeElement;
+    }
+
+    // Multi-gift-card cap (max 5), legacy single-object migration, and targeted 409 removal
+    {
+      storage.clear();
+      storage.set(
+        "yl-cart-v1",
+        JSON.stringify({
+          version: 1,
+          items: [{ id: "physical-item", qty: 2, price: 20, name: "Physical Item" }]
+        })
+      );
+      // Legacy single-object format auto-migrates to array on init
+      mockLocalStorage.setItem(
+        "yl_applied_gift_card",
+        JSON.stringify({ code: "YALL-LEGC-0001-AAAA", balance: 10, valid: true })
+      );
+      YLCart.init({ force: true });
+      eq(
+        YLCart.applyGiftCard({ code: "YALL-CARD-0002-BBBB", balance: 10, valid: true }),
+        true,
+        "multi-card: 2nd card stacks onto migrated legacy card"
+      );
+      eq(
+        YLCart.applyGiftCard({ code: "YALL-CARD-0003-CCCC", balance: 5, valid: true }),
+        true,
+        "multi-card: 3rd card accepted"
+      );
+      eq(
+        YLCart.applyGiftCard({ code: "YALL-CARD-0004-DDDD", balance: 5, valid: true }),
+        true,
+        "multi-card: 4th card accepted"
+      );
+      eq(
+        YLCart.applyGiftCard({ code: "YALL-CARD-0005-EEEE", balance: 5, valid: true }),
+        true,
+        "multi-card: 5th card accepted"
+      );
+      eq(
+        YLCart.applyGiftCard({ code: "YALL-CARD-0006-FFFF", balance: 5, valid: true }),
+        false,
+        "multi-card: 6th card refused at MAX_GIFT_CARDS=5"
+      );
+      eq(
+        JSON.parse(mockLocalStorage.getItem("yl_applied_gift_card")).length,
+        5,
+        "multi-card: exactly 5 cards stored in order"
+      );
+
+      // Targeted 409 naming only the 2nd card removes only that card and keeps the other 4
+      global.fetch = async () => ({
+        ok: false,
+        status: 409,
+        json: async () => ({
+          error: "Gift card YALL-****-****-BBBB balance changed.",
+          giftCardCode: "YALL-CARD-0002-BBBB"
+        })
+      });
+      checkoutButton()._listeners = {};
+      YLCart.open();
+      checkoutButton()._fire("click");
+      await new Promise((r) => setTimeout(r, 0));
+      await new Promise((r) => setTimeout(r, 0));
+      const remaining = JSON.parse(mockLocalStorage.getItem("yl_applied_gift_card"));
+      eq(remaining.length, 4, "targeted 409: only the named card is removed");
+      assert(
+        !remaining.some((c) => c.code === "YALL-CARD-0002-BBBB"),
+        "targeted 409: the named card is gone while the other 4 survive"
+      );
+    }
+
+    /* ==========================================================
+       Lock Checkout and Buy Now buttons until Stripe mounts or redirects
+       ========================================================== */
+    {
+      const tick = () => new Promise((r) => setTimeout(r, 0));
+      const savedContent = mockWindow.YL_CONTENT;
+      const savedEmbedded = mockWindow.YL_EMBEDDED_CHECKOUT;
+      const savedFetch = global.fetch;
+      const savedLocation = mockWindow.location;
+      const pageshow = windowListeners.pageshow || [];
+      let lastLocation = null;
+
+      try {
+        storage.clear();
+        storage.set(
+          "yl-cart-v1",
+          JSON.stringify({
+            version: 1,
+            items: [{ id: "physical-item", qty: 1, price: 20, name: "Physical Item" }]
+          })
+        );
+        mockWindow.YL_CONTENT = {
+          site: { loyaltyPointsPerDollar: 1, stripePublishableKey: "pk_test_lock_buttons" }
+        };
+        Object.defineProperty(mockWindow, "location", {
+          configurable: true,
+          get: () => lastLocation || savedLocation,
+          set: (val) => {
+            lastLocation = val;
+          }
+        });
+        YLCart.init({ force: true });
+
+        /* 1. checkout(): button stays locked while openEmbeddedCheckout() is pending,
+              then unlocks after mount resolves. */
+        let fetchCount = 0;
+        let resolveMount = null;
+        mockWindow.YL_EMBEDDED_CHECKOUT = {
+          open: () =>
+            new Promise((resolve) => {
+              resolveMount = resolve;
+            })
+        };
+        global.fetch = async () => {
+          fetchCount++;
+          return {
+            ok: true,
+            status: 200,
+            json: async () => ({
+              clientSecret: "cs_test_lock_checkout",
+              url: "https://checkout.stripe.com/pay/cs_test_lock_checkout"
+            })
+          };
+        };
+
+        checkoutButton()._listeners = {};
+        YLCart.open();
+        checkoutButton()._fire("click");
+        await tick();
+        await tick();
+        eq(fetchCount, 1, "checkout() sends one POST /api/checkout request");
+        assert(
+          typeof resolveMount === "function",
+          "openEmbeddedCheckout() started after 200 response"
+        );
+        eq(
+          checkoutButton().disabled,
+          true,
+          "checkout() keeps Checkout button disabled while Stripe embedded checkout mounts"
+        );
+        eq(
+          checkoutButton().textContent,
+          "Starting checkout…",
+          "checkout() keeps transitional label while Stripe embedded checkout mounts"
+        );
+        checkoutButton()._fire("click");
+        const blockedBuyNow = await YLCart.buyNow({ id: "physical-item", qty: 1 });
+        eq(blockedBuyNow, false, "buyNow() is blocked while drawer embedded checkout is mounting");
+        eq(fetchCount, 1, "duplicate clicks during embedded mount do not trigger a second POST");
+
+        resolveMount({ mode: "embedded" });
+        await tick();
+        await tick();
+        eq(
+          checkoutButton().disabled,
+          false,
+          "checkout() re-enables Checkout button after embedded mount resolves"
+        );
+        eq(
+          checkoutButton().textContent,
+          "Checkout",
+          "checkout() restores Checkout label after embedded mount resolves"
+        );
+
+        /* 2. checkout(): mount rejection without fallback URL recovers cleanly. */
+        mockWindow.YL_EMBEDDED_CHECKOUT = {
+          open: () => Promise.reject(new Error("Stripe init failed"))
+        };
+        global.fetch = async () => {
+          fetchCount++;
+          return {
+            ok: true,
+            status: 200,
+            json: async () => ({ clientSecret: "cs_test_reject_no_fallback" })
+          };
+        };
+        checkoutButton()._listeners = {};
+        YLCart.open();
+        checkoutButton()._fire("click");
+        await tick();
+        await tick();
+        eq(
+          checkoutButton().disabled,
+          false,
+          "checkout() re-enables Checkout button if embedded mount rejects without fallback"
+        );
+        eq(
+          checkoutButton().textContent,
+          "Checkout",
+          "checkout() restores Checkout label after mount rejection"
+        );
+        assert(errorText().length > 0, "checkout() displays an error after mount rejection");
+
+        /* 3. checkout(): hosted fallback keeps button locked with Redirecting… and
+              blocks duplicate clicks until pageshow restores it. */
+        lastLocation = null;
+        mockWindow.YL_EMBEDDED_CHECKOUT = {
+          open: () => Promise.reject(new Error("Stripe mount failed"))
+        };
+        global.fetch = async () => {
+          fetchCount++;
+          return {
+            ok: true,
+            status: 200,
+            json: async () => ({
+              clientSecret: "cs_test_hosted_fallback",
+              url: "https://checkout.stripe.com/pay/hosted_fallback"
+            })
+          };
+        };
+        checkoutButton()._listeners = {};
+        YLCart.open();
+        checkoutButton()._fire("click");
+        await tick();
+        await tick();
+        const countAfterFallback = fetchCount;
+        eq(
+          lastLocation,
+          "https://checkout.stripe.com/pay/hosted_fallback",
+          "checkout() hosted fallback redirects window.location"
+        );
+        eq(
+          checkoutButton().disabled,
+          true,
+          "checkout() hosted fallback keeps Checkout button disabled"
+        );
+        eq(
+          checkoutButton().textContent,
+          "Redirecting…",
+          "checkout() hosted fallback sets Redirecting… label"
+        );
+        checkoutButton()._fire("click");
+        eq(
+          fetchCount,
+          countAfterFallback,
+          "duplicate Checkout click during hosted redirect is blocked"
+        );
+        pageshow.forEach((fn) => fn({ type: "pageshow", persisted: true }));
+        eq(
+          checkoutButton().disabled,
+          false,
+          "pageshow restores Checkout button after hosted fallback"
+        );
+        eq(checkoutButton().textContent, "Checkout", "...and restores Checkout label");
+
+        /* 4. buyNow(): stays locked during delayed embedded mount, then unlocks on mount. */
+        const makeBuyNowBtn = () => {
+          const parent = createMockElement("div");
+          parent.querySelector = function (sel) {
+            if (sel === ".yl-buy-now-error") {
+              return (
+                this.children.find(
+                  (c) => c.className && c.className.includes("yl-buy-now-error")
+                ) || null
+              );
+            }
+            return null;
+          };
+          const btn = createMockElement("button");
+          btn.textContent = "Buy Now";
+          btn.disabled = false;
+          btn.parentNode = parent;
+          parent.appendChild(btn);
+          return { btn, parent };
+        };
+
+        const { btn: bnEmbedBtn } = makeBuyNowBtn();
+        let resolveBnMount = null;
+        mockWindow.YL_EMBEDDED_CHECKOUT = {
+          open: () =>
+            new Promise((resolve) => {
+              resolveBnMount = resolve;
+            })
+        };
+        global.fetch = async () => {
+          fetchCount++;
+          return {
+            ok: true,
+            status: 200,
+            json: async () => ({
+              clientSecret: "cs_test_bn_embed",
+              url: "https://checkout.stripe.com/pay/bn_embed_fb"
+            })
+          };
+        };
+        const countBeforeBnEmbed = fetchCount;
+        const bnEmbedPromise = YLCart.buyNow({ id: "physical-item", qty: 1 }, bnEmbedBtn);
+        await tick();
+        await tick();
+        eq(fetchCount, countBeforeBnEmbed + 1, "buyNow() sends one POST /api/checkout request");
+        assert(typeof resolveBnMount === "function", "buyNow() invoked openEmbeddedCheckout()");
+        eq(
+          bnEmbedBtn.disabled,
+          true,
+          "buyNow() keeps button disabled while embedded checkout is mounting"
+        );
+        eq(
+          bnEmbedBtn.textContent,
+          "Starting checkout…",
+          "buyNow() keeps Starting checkout… label while embedded checkout is mounting"
+        );
+        eq(
+          await YLCart.buyNow({ id: "physical-item", qty: 1 }, bnEmbedBtn),
+          false,
+          "duplicate buyNow() click during embedded mount is blocked"
+        );
+        eq(
+          fetchCount,
+          countBeforeBnEmbed + 1,
+          "blocked duplicate buyNow() does not send a second POST"
+        );
+
+        resolveBnMount({ mode: "embedded" });
+        const bnEmbedResult = await bnEmbedPromise;
+        eq(bnEmbedResult.mode, "embedded", "buyNow() resolves with embedded result");
+        eq(bnEmbedBtn.disabled, false, "buyNow() re-enables button after embedded checkout mounts");
+        eq(bnEmbedBtn.textContent, "Buy Now", "buyNow() restores button label after mount");
+
+        /* 5. buyNow(): mount rejection without fallback URL restores button and shows error. */
+        const { btn: bnRejectBtn, parent: bnRejectParent } = makeBuyNowBtn();
+        mockWindow.YL_EMBEDDED_CHECKOUT = {
+          open: () => Promise.reject(new Error("Stripe init failed"))
+        };
+        global.fetch = async () => {
+          fetchCount++;
+          return {
+            ok: true,
+            status: 200,
+            json: async () => ({ clientSecret: "cs_test_bn_reject" })
+          };
+        };
+        const bnRejectResult = await YLCart.buyNow({ id: "physical-item", qty: 1 }, bnRejectBtn);
+        eq(bnRejectResult, false, "buyNow() returns false when embedded mount rejects");
+        eq(bnRejectBtn.disabled, false, "buyNow() re-enables button on mount rejection");
+        eq(bnRejectBtn.textContent, "Buy Now", "buyNow() restores label on mount rejection");
+        assert(
+          bnRejectParent.querySelector(".yl-buy-now-error") &&
+            bnRejectParent.querySelector(".yl-buy-now-error").textContent.length > 0,
+          "buyNow() renders an error message on mount rejection"
+        );
+
+        /* 6. buyNow(): hosted fallback locks button with Redirecting… until pageshow. */
+        const { btn: bnFbBtn } = makeBuyNowBtn();
+        lastLocation = null;
+        mockWindow.YL_EMBEDDED_CHECKOUT = {
+          open: () => Promise.reject(new Error("Stripe mount failed"))
+        };
+        global.fetch = async () => {
+          fetchCount++;
+          return {
+            ok: true,
+            status: 200,
+            json: async () => ({
+              clientSecret: "cs_test_bn_fb",
+              url: "https://checkout.stripe.com/pay/bn_hosted_fallback"
+            })
+          };
+        };
+        const bnFbResult = await YLCart.buyNow({ id: "physical-item", qty: 1 }, bnFbBtn);
+        const countAfterBnFb = fetchCount;
+        eq(bnFbResult.mode, "hosted-fallback", "buyNow() resolves with hosted-fallback mode");
+        eq(
+          lastLocation,
+          "https://checkout.stripe.com/pay/bn_hosted_fallback",
+          "buyNow() hosted fallback redirects window.location"
+        );
+        eq(bnFbBtn.disabled, true, "buyNow() hosted fallback keeps button disabled");
+        eq(bnFbBtn.textContent, "Redirecting…", "buyNow() hosted fallback sets Redirecting… label");
+        eq(
+          await YLCart.buyNow({ id: "physical-item", qty: 1 }, bnFbBtn),
+          false,
+          "duplicate buyNow() click during hosted fallback redirect is blocked"
+        );
+        eq(fetchCount, countAfterBnFb, "...and does not issue another POST");
+        pageshow.forEach((fn) => fn({ type: "pageshow", persisted: false }));
+        eq(bnFbBtn.disabled, true, "non-persisted pageshow leaves Buy Now redirect locked");
+        pageshow.forEach((fn) => fn({ type: "pageshow", persisted: true }));
+        eq(bnFbBtn.disabled, false, "persisted pageshow restores Buy Now button after fallback");
+        eq(bnFbBtn.textContent, "Buy Now", "...and restores Buy Now label");
+
+        /* 7. buyNow(): direct hosted redirect locks button with Redirecting… until pageshow. */
+        const { btn: bnHostedBtn } = makeBuyNowBtn();
+        lastLocation = null;
+        mockWindow.YL_CONTENT = { site: { loyaltyPointsPerDollar: 1 } };
+        global.fetch = async () => {
+          fetchCount++;
+          return {
+            ok: true,
+            status: 200,
+            json: async () => ({ url: "https://checkout.stripe.com/pay/bn_direct_hosted" })
+          };
+        };
+        const bnHostedResult = await YLCart.buyNow({ id: "physical-item", qty: 1 }, bnHostedBtn);
+        const countAfterBnHosted = fetchCount;
+        eq(bnHostedResult.mode, "hosted", "buyNow() direct hosted returns hosted mode");
+        eq(
+          lastLocation,
+          "https://checkout.stripe.com/pay/bn_direct_hosted",
+          "buyNow() direct hosted sets window.location"
+        );
+        eq(bnHostedBtn.disabled, true, "buyNow() direct hosted keeps button disabled");
+        eq(
+          bnHostedBtn.textContent,
+          "Redirecting…",
+          "buyNow() direct hosted sets Redirecting… label"
+        );
+        eq(
+          await YLCart.buyNow({ id: "physical-item", qty: 1 }, bnHostedBtn),
+          false,
+          "duplicate buyNow() during direct hosted redirect is blocked"
+        );
+        checkoutButton()._listeners = {};
+        YLCart.open();
+        checkoutButton()._fire("click");
+        eq(
+          fetchCount,
+          countAfterBnHosted,
+          "drawer Checkout is also blocked during Buy Now redirect"
+        );
+        pageshow.forEach((fn) => fn({ type: "pageshow", persisted: true }));
+        eq(
+          bnHostedBtn.disabled,
+          false,
+          "persisted pageshow restores Buy Now button after direct hosted redirect"
+        );
+        eq(bnHostedBtn.textContent, "Buy Now", "...and restores Buy Now label");
+        eq(checkoutButton().disabled, false, "...and restores drawer Checkout button");
+      } finally {
+        mockWindow.YL_CONTENT = savedContent;
+        if (savedEmbedded === undefined) delete mockWindow.YL_EMBEDDED_CHECKOUT;
+        else mockWindow.YL_EMBEDDED_CHECKOUT = savedEmbedded;
+        global.fetch = savedFetch;
+        Object.defineProperty(mockWindow, "location", {
+          configurable: true,
+          writable: true,
+          value: savedLocation
+        });
+      }
+    }
+
+    /* Empty cart drawer with applied gift card: banner, Browse Bestsellers,
+       working Remove button with focus restoration, and Undo coexistence. */
+    {
+      storage.clear();
+      YLCart.init({ force: true });
+      YLCart.clear();
+
+      const drawerEl = mockDocument.body.children.find((c) => c.id === "yl-cart-drawer");
+      const itemsEl = drawerEl.querySelector("#yl-cart-items");
+      const gcRemoveSel = ".yl-cart-giftcard-remove:not(.yl-cart-promo-remove)";
+
+      // Without a gift card, empty cart shows only the empty message and Keep browsing.
+      let html = drawerItemsHTML();
+      assert(
+        !html.includes("yl-cart-giftcard-applied"),
+        "empty cart without a gift card renders no gift card banner"
+      );
+      assert(
+        !html.includes("/shop.html?sort=bestsellers"),
+        "empty cart without a gift card omits the Browse Bestsellers link"
+      );
+
+      // Apply a gift card to an empty cart.
+      eq(
+        YLCart.applyGiftCard({ code: "YALL-GIFT-2026-8842", balance: 50, valid: true }),
+        true,
+        "applyGiftCard succeeds on an empty cart"
+      );
+      html = drawerItemsHTML();
+      assert(
+        html.includes("yl-cart-giftcard-applied") && html.includes("YALL-GIFT-2026-8842"),
+        "empty cart renders the applied gift card banner and code"
+      );
+      assert(
+        html.includes("$50 available") && html.includes("Credit applies automatically at checkout"),
+        "empty cart gift card banner displays available balance and checkout note"
+      );
+      assert(
+        html.includes("yl-cart-giftcard-remove") &&
+          html.includes('href="/shop.html?sort=bestsellers"') &&
+          html.includes("Browse Bestsellers") &&
+          html.includes("Keep browsing"),
+        "empty cart with gift card shows Remove button, Browse Bestsellers link, and Keep browsing CTA"
+      );
+
+      // Removing the gift card from an empty cart clears storage, removes banner, and focuses .yl-cart-empty-cta.
+      let focusedEmptyCta = false;
+      const emptyCtaEl = itemsEl.querySelector(".yl-cart-empty-cta");
+      emptyCtaEl.focus = () => {
+        focusedEmptyCta = true;
+      };
+      const emptyGcRemoveBtn = itemsEl.querySelector(gcRemoveSel);
+      emptyGcRemoveBtn._listeners = {};
+      YLCart.open();
+      emptyGcRemoveBtn._fire("click");
+      YLCart.close();
+      eq(
+        mockLocalStorage.getItem("yl_applied_gift_card"),
+        null,
+        "clicking Remove in empty cart clears the stored gift card"
+      );
+      html = drawerItemsHTML();
+      assert(
+        !html.includes("yl-cart-giftcard-applied") && !html.includes("Browse Bestsellers"),
+        "clicking Remove in empty cart removes the banner and Browse Bestsellers link"
+      );
+      assert(
+        focusedEmptyCta,
+        "removing a gift card from an empty cart restores focus to .yl-cart-empty-cta"
+      );
+
+      // Removing the last item while a gift card is applied preserves both the Undo notice in footEl and the gift card banner in itemsEl.
+      YLCart.applyGiftCard({ code: "YALL-KEEP-5000-0001", balance: 50, valid: true });
+      YLCart.add({ id: "salve-test", name: "Test Salve", price: 20, qty: 1 });
+      const removeTarget = {
+        closest: (sel) =>
+          sel === "[data-cart-action]"
+            ? {
+                getAttribute: (name) =>
+                  name === "data-cart-action"
+                    ? "remove"
+                    : name === "data-key"
+                      ? "salve-test|"
+                      : null
+              }
+            : null
+      };
+      (drawerEl._listeners.click || []).forEach((fn) => fn({ target: removeTarget }));
+      const itemsAfterLastRemove = drawerItemsHTML();
+      const footAfterLastRemove = drawerFootHTML();
+      assert(
+        itemsAfterLastRemove.includes("yl-cart-giftcard-applied") &&
+          itemsAfterLastRemove.includes("YALL-KEEP-5000-0001"),
+        "removing the last item keeps the applied gift card banner in itemsEl"
+      );
+      assert(
+        footAfterLastRemove.includes("yl-cart-undo-btn"),
+        "removing the last item with an applied gift card still keeps the Undo notice in footEl"
+      );
+    }
+
+    /* ==========================================================
+       Spanish localization of checkout refusals, gift-card errors,
+       unavailable removal notices, and Mix & Match nudges.
+       ========================================================== */
+    {
+      const esLocale = JSON.parse(
+        fs.readFileSync(path.join(__dirname, "../assets/data/locales/es.json"), "utf8")
+      );
+      mockWindow.YL_T = (key, vars) => {
+        const tpl = esLocale.phrases && esLocale.phrases[key];
+        if (!tpl) return key;
+        return tpl.replace(/\{(\w+)\}/g, (_, k) =>
+          vars && Object.prototype.hasOwnProperty.call(vars, k) ? String(vars[k]) : "{" + k + "}"
+        );
+      };
+
+      // 1. Mix & Match nudge uses Spanish category noun ("ungüento") and "envío gratis"
+      storage.clear();
+      mockWindow.YL_PRODUCTS = {
+        products: [
+          {
+            id: "frankincense-salve",
+            name: "Frankincense Magnesium Salve",
+            category: "salves",
+            price: 19,
+            available: true
+          }
+        ],
+        shop: {
+          volumePricing: [{ category: "salves", minQuantity: 2, unitPrice: 15 }]
+        }
+      };
+      storage.set(
+        "yl-cart-v1",
+        JSON.stringify({
+          version: 1,
+          items: [
+            {
+              id: "frankincense-salve",
+              name: "Frankincense Magnesium Salve",
+              price: 19,
+              qty: 1
+            }
+          ]
+        })
+      );
+      YLCart.init({ force: true });
+      YLCart.open();
+      const drawerElEs = mockDocument.body.children.find((child) => child.id === "yl-cart-drawer");
+      const drawerTextEs =
+        (drawerElEs.querySelector("#yl-cart-body")
+          ? drawerElEs.querySelector("#yl-cart-body").innerHTML
+          : "") + drawerFootHTML();
+      assert(
+        drawerTextEs.includes("ungüento"),
+        "Spanish Mix & Match nudge translates 'salve' to 'ungüento'"
+      );
+      assert(
+        !drawerTextEs.includes("1 more salve"),
+        "Spanish Mix & Match nudge does not leak English 'salve'"
+      );
+
+      // 2. Checkout refusal with known errorCode + errorParams renders Spanish
+      global.fetch = () =>
+        Promise.resolve({
+          ok: false,
+          status: 400,
+          json: async () => ({
+            error: "Sold out: Frankincense Magnesium Salve",
+            errorCode: "item_sold_out",
+            errorParams: { item: "Frankincense Magnesium Salve" }
+          })
+        });
+      checkoutButton()._listeners = {};
+      YLCart.open();
+      checkoutButton()._fire("click");
+      await new Promise((r) => setTimeout(r, 0));
+      eq(
+        errorText(),
+        "Agotado: Frankincense Magnesium Salve",
+        "Spanish checkout refusal translates item_sold_out with errorParams.item"
+      );
+
+      // 3. Checkout refusal with unknown errorCode falls back cleanly to raw error text
+      global.fetch = () =>
+        Promise.resolve({
+          ok: false,
+          status: 400,
+          json: async () => ({
+            error: "Custom unmapped worker message",
+            errorCode: "future_unknown_code"
+          })
+        });
+      checkoutButton()._listeners = {};
+      YLCart.open();
+      checkoutButton()._fire("click");
+      await new Promise((r) => setTimeout(r, 0));
+      eq(
+        errorText(),
+        "Custom unmapped worker message",
+        "Unknown errorCode falls back cleanly to raw server error text"
+      );
+
+      // 4. Gift-card balance check refusal with errorCode renders Spanish
+      global.fetch = () =>
+        Promise.resolve({
+          ok: false,
+          status: 404,
+          json: async () => ({
+            error: "We could not find a gift card with that code.",
+            errorCode: "gift_card_not_found"
+          })
+        });
+      let gcErrMsg = null;
+      try {
+        await require("../assets/js/cart.js").checkGiftCardBalance("YALL-0000-0000-0000");
+      } catch (e) {
+        gcErrMsg = e && e.message;
+      }
+      eq(
+        gcErrMsg,
+        esLocale.phrases["cart.err_gift_card_not_found"],
+        "Spanish gift card check localizes gift_card_not_found via errorCode"
+      );
+
+      delete mockWindow.YL_T;
     }
 
     // Clean up

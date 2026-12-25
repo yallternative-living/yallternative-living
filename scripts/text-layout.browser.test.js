@@ -60,7 +60,7 @@ const PAGES = [
   "/safety.html",
   "/terms.html",
   "/privacy.html",
-  "/order-status.html",
+  "/orders.html",
   "/thank-you.html",
   "/welcome.html",
   "/404.html",

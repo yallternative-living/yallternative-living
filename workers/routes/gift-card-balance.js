@@ -38,20 +38,31 @@ export async function handleGiftCardBalance(request, env, origin) {
     // answering "not found" would tell a shopper their real card is dead.
     console.error("gift-card-balance: GIFT_CARD_LEDGER binding is missing");
     return json(
-      { valid: false, error: "Gift card balances are temporarily unavailable." },
+      {
+        valid: false,
+        error: "Gift card balances are temporarily unavailable.",
+        errorCode: "gift_card_unavailable"
+      },
       503,
       origin,
       env
     );
   }
 
-  const body = await readJson(request, "Please enter a gift card code.");
+  const body = await readJson(request, "Please enter a gift card code.", {
+    errorCode: "gift_card_enter_code"
+  });
   const raw = body.code;
 
   // Format first: a malformed guess must not reach the limiter's budget, the
   // Durable Object, or the timing of a real lookup.
   if (!isGiftCardCode(raw)) {
-    return json({ valid: false, error: BAD_FORMAT }, 404, origin, env);
+    return json(
+      { valid: false, error: BAD_FORMAT, errorCode: "gift_card_bad_format" },
+      404,
+      origin,
+      env
+    );
   }
 
   const limit = await checkRateLimit(env, `gift-card-balance:${clientIp(request)}`, {
@@ -60,7 +71,11 @@ export async function handleGiftCardBalance(request, env, origin) {
   });
   if (!limit.success) {
     return json(
-      { valid: false, error: "Too many balance checks. Please wait a minute and try again." },
+      {
+        valid: false,
+        error: "Too many balance checks. Please wait a minute and try again.",
+        errorCode: "gift_card_rate_limited"
+      },
       429,
       origin,
       env
@@ -72,13 +87,23 @@ export async function handleGiftCardBalance(request, env, origin) {
     snapshot = await giftCardLedger(env, raw).getBalance();
   } catch (err) {
     if (err instanceof LedgerError) {
-      return json({ valid: false, error: GENERIC_NOT_FOUND }, 404, origin, env);
+      return json(
+        { valid: false, error: GENERIC_NOT_FOUND, errorCode: "gift_card_not_found" },
+        404,
+        origin,
+        env
+      );
     }
     throw err;
   }
 
   if (!snapshot || !snapshot.issued || !(snapshot.balanceCents > 0)) {
-    return json({ valid: false, error: GENERIC_NOT_FOUND }, 404, origin, env);
+    return json(
+      { valid: false, error: GENERIC_NOT_FOUND, errorCode: "gift_card_not_found" },
+      404,
+      origin,
+      env
+    );
   }
 
   const balanceDollars = snapshot.balanceCents / 100;

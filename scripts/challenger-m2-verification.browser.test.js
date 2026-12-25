@@ -928,7 +928,17 @@ async function runAdversarialSuite() {
     await navPage.click(".yl-add-item");
     await waitForDrawerOpen(navPage);
 
-    // Uncheck pickup checkbox
+    // Uncheck pickup checkbox (scroll clear of the sticky dock on 800x600)
+    await navPage.evaluate(() => {
+      const drawer = document.getElementById("yl-cart-drawer");
+      const cb = document.getElementById("yl-cart-pickup-checkbox");
+      const head = drawer && drawer.querySelector(".yl-cart-head");
+      if (drawer && cb) {
+        const cbRect = cb.getBoundingClientRect();
+        const headBottom = head ? head.getBoundingClientRect().bottom : 0;
+        drawer.scrollTop += cbRect.top - headBottom - 24;
+      }
+    });
     await navPage.click("#yl-cart-pickup-checkbox");
     const isNowUnchecked = await navPage.$eval("#yl-cart-pickup-checkbox", (el) => el.checked);
     check(

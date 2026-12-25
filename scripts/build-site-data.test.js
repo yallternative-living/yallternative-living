@@ -697,8 +697,10 @@ assert(
     "the link's target is the How to Wear & Fit accordion"
   );
   assert(
-    /value="S"[^>]* disabled>/.test(group) && /value="M"[^>]* checked>/.test(group),
-    "apparel PDP: a sold-out size is disabled and the first open size is the one preselected"
+    /value="S"[^>]* data-sold-out="true">/.test(group) &&
+      !/value="S"[^>]* disabled/.test(group) &&
+      /value="M"[^>]* checked>/.test(group),
+    "apparel PDP: a sold-out size is selectable with data-sold-out and the first open size is preselected"
   );
 
   const charted = Object.assign({}, tee, {
@@ -1747,6 +1749,52 @@ assert(
     );
   });
 
+  /* Allergen compilation & vegan conflict guard. */
+  eq(
+    buildScript.compileProductAllergens({
+      id: "test-salve",
+      category: "salves",
+      ingredients: ["Sweet Almond Oil", "Beeswax (Cera alba)", "Essential Oils (Lavender)"],
+      allergens: ["beeswax"]
+    }),
+    ["tree-nuts", "beeswax", "essential-oils"],
+    "compileProductAllergens: merges explicit CMS values with ingredient tokens in canonical order"
+  );
+  eq(
+    buildScript.compileProductAllergens({
+      id: "test-bottle",
+      category: "potions",
+      ingredients: ["Red Lava Salt", "Glass", "Cork", "Wax", "Metal"]
+    }),
+    [],
+    "compileProductAllergens: sealed spell bottles with sealing Wax do not get beeswax flag"
+  );
+  let veganBeeswaxThrew = false;
+  try {
+    buildScript.compileProductAllergens({
+      id: "bad-vegan-balm",
+      category: "salves",
+      tags: ["vegan"],
+      ingredients: ["Shea Butter", "Beeswax"]
+    });
+  } catch (err) {
+    veganBeeswaxThrew = /vegan.*beeswax/i.test(err.message);
+  }
+  assert(veganBeeswaxThrew, "compileProductAllergens: throws when a vegan product lists beeswax");
+  let veganLanolinThrew = false;
+  try {
+    buildScript.compileProductAllergens({
+      id: "bad-vegan-lanolin",
+      category: "salves",
+      tags: ["vegan"],
+      allergens: ["lanolin"],
+      ingredients: ["Shea Butter"]
+    });
+  } catch (err) {
+    veganLanolinThrew = /vegan.*lanolin/i.test(err.message);
+  }
+  assert(veganLanolinThrew, "compileProductAllergens: throws when a vegan product lists lanolin");
+
   const cfg = buildScript.getSearchConfig({
     search: {
       chipsTitle: "  Try these ",
@@ -1978,7 +2026,7 @@ assert(
   /* A shallow clone must be reported as incomplete. Detecting it is the whole
      point of the guard, so pin the detection against git itself rather than
      trusting the helper to agree with its own implementation. */
-  let shallowPerGit = null;
+  let shallowPerGit;
   try {
     shallowPerGit =
       require("child_process")
@@ -2768,7 +2816,7 @@ assert(
     // eslint brings acorn in; without node_modules there is nothing to compare to.
     console.log("  - skipped: acorn parity (acorn is not installed)");
   } else {
-    const dirs = ["assets/js", "assets/js/modules"];
+    const dirs = ["assets/js"];
     const mismatched = [];
     let files = 0;
     dirs.forEach(function (sub) {

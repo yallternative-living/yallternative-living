@@ -363,7 +363,7 @@ productsData.products.forEach((product) => {
   const productLdMatch = html.match(
     /<script type="application\/ld\+json">\s*(\{[\s\S]*?"@type": "Product"[\s\S]*?)\s*<\/script>/
   );
-  let productLd = null;
+  let productLd;
   try {
     productLd = productLdMatch ? JSON.parse(productLdMatch[1].split("<\\/").join("</")) : null;
   } catch (e) {

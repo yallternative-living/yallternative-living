@@ -34,6 +34,9 @@
     "vegan",
     "essential-oil-free"
   ],
+  "allergens": [
+    "baking-soda"
+  ],
   "concerns": [
     "sleep-relaxation",
     "dry-skin"

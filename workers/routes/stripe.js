@@ -105,6 +105,101 @@ export async function expireSession(env, sessionId) {
 }
 
 /**
+ * Cancel a PaymentIntent that must not be paid (e.g., when an inventory or
+ * gift-card hold fails after PaymentIntent creation in Express Checkout).
+ * Treats an already-canceled PaymentIntent as canceled so retries and unwinds
+ * remain idempotent.
+ */
+export async function cancelPaymentIntent(env, paymentIntentId) {
+  if (!paymentIntentId) return false;
+  const res = await fetch(
+    `${STRIPE_API_BASE}/payment_intents/${encodeURIComponent(paymentIntentId)}/cancel`,
+    { method: "POST", headers: authHeaders(env) }
+  );
+  if (!res) return false;
+  if (res.ok) return true;
+  if (res.status === 400) {
+    const body = await res.json().catch(() => null);
+    const err = body && body.error;
+    if (
+      err &&
+      err.code === "payment_intent_unexpected_state" &&
+      ((err.payment_intent && err.payment_intent.status === "canceled") ||
+        /already.*cancel/i.test(String(err.message || "")))
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * Commit a Stripe Tax calculation into a Tax Transaction once payment succeeds
+ * (Express Checkout uses `/v1/tax/calculations` instead of Checkout Sessions).
+ *
+ * Returns `{ ok: true, transactionId }` on creation, `{ ok: true, alreadyRecorded: true }`
+ * if Stripe reports the calculation was already converted, `{ ok: false, retryable: false }`
+ * for non-retryable 4xx errors (e.g., expired calculation), and `{ ok: false, retryable: true }`
+ * for 5xx/network failures so the webhook asks Stripe to retry.
+ */
+export async function createTaxTransactionFromCalculation(
+  env,
+  calculationId,
+  reference,
+  idempotencyKey
+) {
+  if (!calculationId) return { ok: false, retryable: false, reason: "missing_calculation_id" };
+  const params = new URLSearchParams();
+  params.append("calculation", String(calculationId));
+  params.append("reference", String(reference || calculationId));
+  const headers = authHeaders(env, { "Content-Type": "application/x-www-form-urlencoded" });
+  if (idempotencyKey) headers["Idempotency-Key"] = String(idempotencyKey);
+  let res;
+  try {
+    res = await fetch(`${STRIPE_API_BASE}/tax/transactions/create_from_calculation`, {
+      method: "POST",
+      headers,
+      body: params.toString()
+    });
+  } catch (err) {
+    return {
+      ok: false,
+      retryable: true,
+      error: (err && err.message) || "network_error"
+    };
+  }
+  if (!res) return { ok: false, retryable: true, error: "no_response" };
+  const parsed = await res.json().catch(() => null);
+  if (res.ok && parsed && parsed.id) {
+    return { ok: true, transactionId: String(parsed.id) };
+  }
+  const errObj = parsed && parsed.error;
+  const errCode = errObj && errObj.code ? String(errObj.code) : "";
+  const errMsg = errObj && errObj.message ? String(errObj.message) : "";
+  if (
+    res.status === 400 &&
+    (errCode === "tax_calculation_already_used" ||
+      errCode === "tax_transaction_already_created" ||
+      /already (been )?(used|created|recorded)/i.test(errMsg))
+  ) {
+    return { ok: true, alreadyRecorded: true };
+  }
+  if (res.status >= 400 && res.status < 500 && res.status !== 429) {
+    console.error(
+      `stripe: tax transaction refused (${res.status}) for ${calculationId}:`,
+      errObj ? JSON.stringify(errObj).slice(0, 400) : "(no body)"
+    );
+    return { ok: false, retryable: false, status: res.status, code: errCode || null };
+  }
+  return {
+    ok: false,
+    retryable: true,
+    status: res.status,
+    error: errMsg || `stripe_${res.status}`
+  };
+}
+
+/**
  * The Checkout Session behind a PaymentIntent. A charge carries no session
  * metadata, so this is how a refund finds what the gift card actually paid.
  *

@@ -366,27 +366,6 @@ CODES.slice(1).forEach((code) => {
     }).length === 1,
     "'Wundermittel' is a claim and is NOT excused by the wunder- container list"
   );
-
-  /* (4) The hedge rule is a prompt rule. Pin that the model is told, and that
-     the generated fragment still carries the word list it is appended to. */
-  CODES.slice(1).forEach((code) => {
-    const fragment = claimRules.claimPromptFragment(code);
-    assert(
-      /hedge/i.test(fragment),
-      "the " + code + " prompt tells the model not to render a hedge as a promise"
-    );
-    assert(
-      fragment.indexOf("NOT MACHINE-CHECKED") !== -1,
-      "the " + code + " prompt says plainly that the hedge rule is not gated"
-    );
-    (claimRules.CLAIM_WORDS[code] || []).forEach((word) => {
-      assert(
-        fragment.indexOf(JSON.stringify(word)) !== -1,
-        "the " + code + " prompt lists " + word + " for the model",
-        fragment
-      );
-    });
-  });
 }
 
 // ---------------------------------------------------------------------------

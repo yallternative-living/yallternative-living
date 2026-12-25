@@ -40,6 +40,7 @@
   <!-- Gloock + DM Sans are self-hosted from /assets/fonts/ via the @font-face rules at the end of styles.css; no font <link> or preload here (see index.html). -->
   <link rel="stylesheet" href="/assets/css/styles.css?v=2.0">
   <link rel="stylesheet" href="/assets/css/cart.css">
+  <link rel="stylesheet" href="/assets/css/pdp.css">
   <script>
   // No-flash theme init: runs before paint, before main.js.
   (function(){
@@ -228,11 +229,11 @@
         <fieldset class="pdp-variant-group variant-group" data-base-price="30.00">
           <legend>Size<span class="pdp-variant-current" id="pdpVariantCurrent" aria-hidden="true"></span></legend>
           <label class="pdp-variant-option is-sold-out" for="pdpVariant0">
-            <input type="radio" name="pdpVariant" id="pdpVariant0" value="S" data-delta="0" disabled>
+            <input type="radio" name="pdpVariant" id="pdpVariant0" value="S" data-delta="0" data-sold-out="true">
             <span>S <small>sold out</small></span>
           </label>
           <label class="pdp-variant-option is-sold-out" for="pdpVariant1">
-            <input type="radio" name="pdpVariant" id="pdpVariant1" value="M" data-delta="0" disabled>
+            <input type="radio" name="pdpVariant" id="pdpVariant1" value="M" data-delta="0" data-sold-out="true">
             <span>M <small>sold out</small></span>
           </label>
           <label class="pdp-variant-option" for="pdpVariant2">
@@ -255,6 +256,7 @@
           <button type="button" class="btn btn-outline btn-lg pdp-buy-now-btn yl-buy-now" id="pdpBuyNow" data-item-id="tank-top" data-item-name="Y&#39;allternative Living Tank Top" data-item-price="30.00" data-item-image="/assets/img/tank-top.jpg" data-item-categories="Apparel" data-item-custom1-name="Size" data-item-custom1-options="L[+0.00]|1X[+0.00]" data-item-custom1-value="L" data-item-max-quantity="4" data-item-quantity="1">Buy Now</button>
           <button type="button" class="wish-btn pdp-wish-btn" data-id="tank-top" aria-pressed="false" data-i18n-tpl-aria-label="tpl.saveForLater" data-i18n-vars="{&quot;product&quot;:&quot;Y&#39;allternative Living Tank Top&quot;}" aria-label="Save Y&#39;allternative Living Tank Top for later"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"/></svg></button>
         </div>
+        <div class="pdp-express-mount" id="pdpExpressCheckout" hidden></div>
         <p class="pdp-express muted">Apple Pay, Google Pay, Link &amp; major cards at checkout via Stripe.</p>
         <div class="pdp-dispatch" id="pdpDispatch"></div>
         <p class="pdp-blurb">Same rainbow stag, same crescent moon, cut for the hottest days of the year. Soft triblend racerback built to be worn hard and washed easy. Original artwork, not something pulled off a mass-print catalog.</p>
@@ -386,8 +388,8 @@
         </div>
         <div class="pdp-sticky-variant-wrap">
           <select class="pdp-sticky-variant-select variant-select" id="pdpStickyVariantSelect" name="pdp_sticky_variant" data-base-price="30.00" aria-label="Select variant">
-            <option value="S" data-delta="0" disabled aria-disabled="true">S — sold out</option>
-            <option value="M" data-delta="0" disabled aria-disabled="true">M — sold out</option>
+            <option value="S" data-delta="0" data-sold-out="true">S — sold out</option>
+            <option value="M" data-delta="0" data-sold-out="true">M — sold out</option>
             <option value="L" data-delta="0" selected>L</option>
             <option value="1X" data-delta="0">1X</option>
           </select>
@@ -447,6 +449,7 @@
     <form id="restockAlertForm" class="restock-alert-form" novalidate>
       <input type="hidden" id="restockProductId" name="product_id" value="">
       <input type="hidden" id="restockProductNameInput" name="product_name" value="">
+      <input type="hidden" id="restockVariantInput" name="variant" value="">
       <div class="field">
         <label for="restock-email-input">Email address <span class="req">*</span></label>
         <input type="email" id="restock-email-input" name="email" placeholder="you@example.com" autocomplete="email" required>
@@ -487,7 +490,6 @@
           <li><a href="/faq.html">FAQ</a></li>
           <li><a href="/reviews.html">Customer Reviews</a></li>
           <li><a href="/orders.html" class="orders-history-link">Your Orders</a></li>
-          <li><a href="/order-status.html">Order Status</a></li>
           <li><a href="/contact.html">Contact</a></li>
         </ul>
       </div>
@@ -577,9 +579,11 @@
   <script src="/assets/js/search-data.js?v=2.0" defer></script>
   <script src="/assets/js/image-manifest.js?v=2.0" defer></script>
   <script src="/assets/js/site-reviews-data.js?v=2.0" defer></script>
+  <script src="/assets/js/storefront-utils.js?v=2.0" defer></script>
   <script src="/assets/js/dispatch.js?v=2.0" defer></script>
   <script src="/assets/js/main.js?v=2.0" defer></script>
   <script src="/assets/js/cart.js" defer></script>
+  <script src="/assets/js/buy-now.js" defer></script>
   <script src="/assets/js/telemetry.js?v=2.0" defer></script>
   <script src="/assets/js/webmcp-tools.js?v=2.0" defer></script>
 <!-- Live chat (Tawk.to) -- placeholder, inert until real IDs are set.

@@ -468,7 +468,7 @@
         state.ttfb !== null;
       if (!hasAny) return null;
 
-      var path = "/";
+      var path;
       try {
         path = scrubUrl((win && win.location && win.location.pathname) || "/", 100) || "/";
       } catch {
@@ -598,7 +598,7 @@
       if (seen.has(dedupeKey)) return false;
       seen.add(dedupeKey);
 
-      var path = "/";
+      var path;
       try {
         path = scrubUrl((win && win.location && win.location.pathname) || "/", 120) || "/";
       } catch {

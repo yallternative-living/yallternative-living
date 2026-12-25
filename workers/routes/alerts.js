@@ -119,7 +119,7 @@ export function envAlertRecipient(env) {
  * down must not depend on the site being up.
  */
 export async function alertRecipient(env, ctx) {
-  let site = {};
+  let site;
   try {
     site = await loadSiteSettings(env, ctx);
   } catch {
