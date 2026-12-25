@@ -716,7 +716,10 @@ export async function handleFulfillmentInventoryGet(request, env, origin, ctx) {
     restockCounts = await pendingRestockCounts(env.STATE_DB);
     for (const entry of restockCounts) {
       if (entry && entry.productId && entry.waiting > 0) {
-        waitingById.set(entry.productId, Number(entry.waiting) || 0);
+        waitingById.set(
+          entry.productId,
+          (waitingById.get(entry.productId) || 0) + (Number(entry.waiting) || 0)
+        );
       }
     }
   } catch (err) {
@@ -773,17 +776,17 @@ export async function handleFulfillmentInventoryGet(request, env, origin, ctx) {
 
   // Grouped counts ONLY (zero customer email addresses / zero PII) for any
   // product with pending restock signups, including untracked sold-out items.
-  const restockSummary = restockCounts
-    .filter((entry) => entry && entry.productId && entry.waiting > 0)
-    .map((entry) => {
-      const catEntry = index.get(entry.productId);
+  const restockSummary = [...waitingById.entries()]
+    .map(([productId, waiting]) => {
+      const catEntry = index.get(productId);
       return {
-        productId: entry.productId,
-        name: (catEntry && catEntry.name) || entry.productId,
-        waiting: Number(entry.waiting) || 0,
-        tracked: trackedProducts.has(entry.productId)
+        productId,
+        name: (catEntry && catEntry.name) || productId,
+        waiting,
+        tracked: trackedProducts.has(productId)
       };
-    });
+    })
+    .sort((a, b) => b.waiting - a.waiting);
 
   const inventory = [...byId.values()].sort((a, b) => a.productId.localeCompare(b.productId));
   console.log(

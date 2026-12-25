@@ -697,8 +697,10 @@ assert(
     "the link's target is the How to Wear & Fit accordion"
   );
   assert(
-    /value="S"[^>]* disabled>/.test(group) && /value="M"[^>]* checked>/.test(group),
-    "apparel PDP: a sold-out size is disabled and the first open size is the one preselected"
+    /value="S"[^>]* data-sold-out="true">/.test(group) &&
+      !/value="S"[^>]* disabled/.test(group) &&
+      /value="M"[^>]* checked>/.test(group),
+    "apparel PDP: a sold-out size is selectable with data-sold-out and the first open size is preselected"
   );
 
   const charted = Object.assign({}, tee, {

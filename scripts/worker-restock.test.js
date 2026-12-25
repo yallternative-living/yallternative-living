@@ -228,10 +228,10 @@ async function testSignupStore() {
   eq(
     await mod.pendingRestockCounts(db),
     [
-      { productId: "sleep-salve", waiting: 2 },
-      { productId: "tank-top", waiting: 1 }
+      { productId: "sleep-salve", variant: "", waiting: 2 },
+      { productId: "tank-top", variant: "", waiting: 1 }
     ],
-    "pendingRestockCounts groups the un-notified rows by product"
+    "pendingRestockCounts groups the un-notified rows by (product, variant)"
   );
   eq(await mod.pendingRestockCount(db, "sleep-salve"), 2, "pendingRestockCount counts one product");
   eq(
@@ -1042,6 +1042,197 @@ async function testLowStockUsesLiveInventory() {
   );
 }
 
+async function testVariantRestockFlow() {
+  console.log("\n8. Per-variant restock signups, validation, and targeted alerts");
+  const worker = (await import("../workers/checkout.js")).default;
+  const mod = await import("../workers/routes/restock.js");
+  const { pendingRestockCounts } = await import("../workers/state/restock-signups.js");
+  const { hashEmail } = await import("../workers/state/retention.js");
+
+  const variantCatalog = {
+    products: [
+      {
+        id: "tank-top",
+        name: "Y'allternative Living Tank Top",
+        category: "apparel",
+        stock: 4,
+        inStock: true,
+        variants: {
+          name: "Size",
+          options: [
+            { label: "S", priceDelta: 0, soldOut: true, stock: 0 },
+            { label: "M", priceDelta: 0, soldOut: true, stock: 0 },
+            { label: "L", priceDelta: 0, soldOut: false, stock: 2 },
+            { label: "1X", priceDelta: 0, soldOut: false, stock: 2 }
+          ]
+        }
+      }
+    ],
+    bundles: [],
+    shop: { freeShippingThreshold: 40 }
+  };
+
+  let env;
+  await withMocks(
+    async (calls) => {
+      env = await makeEnv();
+
+      // Unknown variant is rejected with 400 and stores nothing.
+      const badVar = await withConsole(() =>
+        worker.fetch(
+          post("/api/restock", {
+            email: "multi@example.com",
+            product_id: "tank-top",
+            variant: "XXXL"
+          }),
+          env,
+          noCtx
+        )
+      );
+      allLogLines.push(...badVar.lines);
+      eq(badVar.value.status, 400, "unknown variant is rejected with HTTP 400");
+      eq(rows(env, "SELECT id FROM restock_signups").length, 0, "and stores no row");
+
+      // Subscribe one email to two different sold-out sizes (case-insensitive canonicalization).
+      const subS = await withConsole(() =>
+        worker.fetch(
+          post("/api/restock", {
+            email: "multi@example.com",
+            product_id: "tank-top",
+            variant: " s "
+          }),
+          env,
+          noCtx
+        )
+      );
+      allLogLines.push(...subS.lines);
+      const subSBody = await subS.value.json();
+      eq(subS.value.status, 200, "variant S signup succeeds");
+      assert(
+        subSBody.message.includes("(S)"),
+        "response message includes canonical variant label (S)"
+      );
+
+      const subM = await withConsole(() =>
+        worker.fetch(
+          post("/api/restock", {
+            email: "multi@example.com",
+            product_id: "tank-top",
+            variant: "M"
+          }),
+          env,
+          noCtx
+        )
+      );
+      allLogLines.push(...subM.lines);
+      eq(subM.value.status, 200, "same email can also subscribe to variant M of the same product");
+
+      // Duplicate (product, variant, email) is a no-op and does not re-email owner.
+      const beforeDupe = calls.resend.length;
+      const dupeS = await withConsole(() =>
+        worker.fetch(
+          post("/api/restock", {
+            email: "multi@example.com",
+            product_id: "tank-top",
+            variant: "S"
+          }),
+          env,
+          noCtx
+        )
+      );
+      allLogLines.push(...dupeS.lines);
+      eq(dupeS.value.status, 200, "duplicate (product, variant, email) returns 200");
+      eq(calls.resend.length, beforeDupe, "duplicate variant signup does not re-email owner");
+
+      const stored = rows(
+        env,
+        "SELECT product_id, variant, email FROM restock_signups ORDER BY variant"
+      );
+      eq(
+        stored,
+        [
+          { product_id: "tank-top", variant: "M", email: "multi@example.com" },
+          { product_id: "tank-top", variant: "S", email: "multi@example.com" }
+        ],
+        "both sold-out sizes are stored with canonical variant labels"
+      );
+      eq(
+        (await pendingRestockCounts(env.STATE_DB)).length,
+        2,
+        "pendingRestockCounts returns one group per (product, variant)"
+      );
+      assert(
+        calls.resend[0].message.subject.includes("(S)"),
+        "owner email subject includes the chosen variant"
+      );
+
+      // While both S and M are still sold out, runRestockAlerts sends nothing.
+      const beforeTick = calls.resend.length;
+      const noneReady = await withConsole(() => mod.runRestockAlerts(env, noCtx, NINE_AM_NY));
+      allLogLines.push(...noneReady.lines);
+      eq(
+        noneReady.value.sent,
+        0,
+        "no alert sent while subscribed variants S and M remain sold out"
+      );
+      eq(calls.resend.length, beforeTick, "Resend is not called when subscribed variants are OOS");
+    },
+    { catalog: variantCatalog }
+  );
+
+  // Now restock ONLY size S while size M remains sold out.
+  const restockedSCatalog = {
+    ...variantCatalog,
+    products: [
+      {
+        ...variantCatalog.products[0],
+        variants: {
+          name: "Size",
+          options: [
+            { label: "S", priceDelta: 0, soldOut: false, stock: 3 },
+            { label: "M", priceDelta: 0, soldOut: true, stock: 0 },
+            { label: "L", priceDelta: 0, soldOut: false, stock: 2 },
+            { label: "1X", priceDelta: 0, soldOut: false, stock: 2 }
+          ]
+        }
+      }
+    ]
+  };
+
+  await withMocks(
+    async (calls) => {
+      const { value: summary, lines } = await withConsole(() =>
+        mod.runRestockAlerts(env, noCtx, NINE_AM_NY)
+      );
+      allLogLines.push(...lines);
+      eq(summary.sent, 1, "only the restocked variant S triggers an alert");
+      eq(calls.resend.length, 1, "exactly one email sent");
+      const sent = calls.resend[0];
+      assert(
+        sent.message.subject.includes("Y'allternative Living Tank Top (S)"),
+        "alert subject includes the variant label"
+      );
+      assert(
+        sent.message.html.includes(`${SITE}/products/tank-top.html?variant=S`),
+        "HTML email links to the PDP with ?variant=S"
+      );
+      assert(
+        sent.message.text.includes(`${SITE}/products/tank-top.html?variant=S`),
+        "text email links to the PDP with ?variant=S"
+      );
+      eq(
+        sent.headers["Idempotency-Key"],
+        `restock-tank-top-s-${await hashEmail("multi@example.com")}`,
+        "idempotency key includes optionKey(variant)"
+      );
+
+      const remaining = rows(env, "SELECT variant FROM restock_signups WHERE notified_at IS NULL");
+      eq(remaining, [{ variant: "M" }], "size M stays pending while size S is marked notified");
+    },
+    { catalog: restockedSCatalog }
+  );
+}
+
 /* ==========================================================================
    Runner
    ========================================================================== */
@@ -1053,6 +1244,7 @@ async function testLowStockUsesLiveInventory() {
   await testRestockAlerts();
   await testLowStockCheck();
   await testLowStockUsesLiveInventory();
+  await testVariantRestockFlow();
   testNoPiiInLogs();
   await testCronWiring();
 

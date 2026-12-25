@@ -1031,6 +1031,89 @@ async function testMigrations() {
     propagated = /internal error/.test(err.message);
   }
   assert(propagated, "transient errors on schema_version read propagate without running DDL");
+
+  // v10 -> v11 upgrade: rebuilds legacy restock_signups (without variant) while
+  // preserving existing rows with variant = '' and dropping UNIQUE(product_id, email).
+  const legacyDb = makeD1(new DatabaseSync(":memory:"));
+  await legacyDb
+    .prepare(
+      `CREATE TABLE schema_version (
+         id INTEGER PRIMARY KEY CHECK (id = 1),
+         version INTEGER NOT NULL,
+         applied_at INTEGER NOT NULL
+       )`
+    )
+    .run();
+  await legacyDb
+    .prepare(
+      `CREATE TABLE restock_signups (
+         id TEXT PRIMARY KEY,
+         product_id TEXT NOT NULL,
+         email TEXT NOT NULL,
+         created_at INTEGER NOT NULL,
+         notified_at INTEGER,
+         UNIQUE (product_id, email)
+       )`
+    )
+    .run();
+  await legacyDb
+    .prepare("CREATE INDEX restock_signups_pending ON restock_signups (product_id, notified_at)")
+    .run();
+  await legacyDb
+    .prepare(
+      "INSERT INTO restock_signups (id, product_id, email, created_at, notified_at) VALUES (?, ?, ?, ?, ?)"
+    )
+    .bind("legacy-1", "sugar-scrub", "legacy@example.com", 1700000000000, null)
+    .run();
+  await legacyDb
+    .prepare("INSERT INTO schema_version (id, version, applied_at) VALUES (1, 10, 1700000000000)")
+    .run();
+
+  const upgraded = await applyMigrations(legacyDb);
+  eq(upgraded, { applied: true, version: SCHEMA_VERSION }, "v10 database upgrades to v11");
+  const legacyRows = (
+    await legacyDb
+      .prepare(
+        "SELECT id, product_id, variant, email, created_at, notified_at FROM restock_signups"
+      )
+      .all()
+  ).results;
+  eq(
+    legacyRows,
+    [
+      {
+        id: "legacy-1",
+        product_id: "sugar-scrub",
+        variant: "",
+        email: "legacy@example.com",
+        created_at: 1700000000000,
+        notified_at: null
+      }
+    ],
+    "v10-to-v11 migration preserves legacy rows with variant = ''"
+  );
+  await legacyDb
+    .prepare(
+      "INSERT INTO restock_signups (id, product_id, variant, email, created_at, notified_at) VALUES (?, ?, ?, ?, ?, NULL)"
+    )
+    .bind("var-s", "tank-top", "S", "legacy@example.com", 1700000001000)
+    .run();
+  await legacyDb
+    .prepare(
+      "INSERT INTO restock_signups (id, product_id, variant, email, created_at, notified_at) VALUES (?, ?, ?, ?, ?, NULL)"
+    )
+    .bind("var-m", "tank-top", "M", "legacy@example.com", 1700000002000)
+    .run();
+  const tankRows = (
+    await legacyDb
+      .prepare("SELECT variant FROM restock_signups WHERE product_id = 'tank-top' ORDER BY variant")
+      .all()
+  ).results;
+  eq(
+    tankRows.map((r) => r.variant),
+    ["M", "S"],
+    "after v11 upgrade, one email can subscribe to two variants of the same product"
+  );
 }
 
 /* ==========================================================================

@@ -2456,14 +2456,84 @@
     return moved;
   }
 
+  function isVariantElSoldOut(el) {
+    if (!el) return false;
+    var lbl = el.closest && el.closest("label.pdp-variant-option");
+    return (
+      Boolean(el.disabled || el.soldOut) ||
+      (el.getAttribute && el.getAttribute("data-sold-out") === "true") ||
+      Boolean(lbl && lbl.classList.contains("is-sold-out"))
+    );
+  }
+
+  function syncPdpVariantActions(val, soldOut) {
+    var doc = document;
+    var actions = doc.querySelector(".pdp-actions");
+    var addBtn =
+      doc.getElementById("pdpAddToCart") || doc.querySelector(".pdp-actions .yl-add-item");
+    var buyBtn = doc.getElementById("pdpBuyNow");
+    if (!actions || (!addBtn && !buyBtn)) return;
+    var stickyAdd = doc.querySelector("#pdpStickyBar .pdp-sticky-add-btn.yl-add-item");
+    [actions.querySelector(".pdp-qty"), addBtn, buyBtn, stickyAdd].forEach(function (el) {
+      if (el) el.hidden = soldOut;
+    });
+    var notifyBtn = doc.getElementById("pdpVariantNotifyBtn");
+    var stickyNotify = doc.getElementById("pdpStickyVariantNotifyBtn");
+    if (soldOut) {
+      var id =
+        (addBtn && addBtn.getAttribute("data-item-id")) ||
+        (buyBtn && buyBtn.getAttribute("data-item-id")) ||
+        "";
+      var ensureBtn = function (el, btnId, cls, parent, before) {
+        if (!el && id && parent) {
+          el = doc.createElement("button");
+          el.type = "button";
+          el.id = btnId;
+          el.className = cls + " yl-notify-toggle";
+          parent.insertBefore(el, before);
+        }
+        if (el) {
+          el.setAttribute("data-notify-for", id);
+          el.setAttribute("data-notify-variant", val || "");
+          el.hidden = false;
+        }
+        return el;
+      };
+      notifyBtn = ensureBtn(
+        notifyBtn,
+        "pdpVariantNotifyBtn",
+        "btn btn-primary btn-lg pdp-cta-btn",
+        actions,
+        actions.querySelector(".pdp-wish-btn")
+      );
+      if (notifyBtn) {
+        notifyBtn.textContent = val ? "Notify me when " + val + " is back" : "Notify me when back";
+      }
+      stickyNotify = ensureBtn(
+        stickyNotify,
+        "pdpStickyVariantNotifyBtn",
+        "btn btn-outline btn-sm pdp-sticky-add-btn",
+        stickyAdd && stickyAdd.parentNode,
+        stickyAdd && stickyAdd.nextSibling
+      );
+      if (stickyNotify) stickyNotify.textContent = "Notify Me";
+    } else {
+      if (notifyBtn) notifyBtn.hidden = true;
+      if (stickyNotify) stickyNotify.hidden = true;
+    }
+    if (pdpCtaRewatch) pdpCtaRewatch();
+  }
+
   /* The product page of a product whose sizes are counted separately: a size
-     the live count has just sold out is greyed out like one the page was
-     built with, and if it was the size selected, the first size still on
-     sale takes its place (firing `change`, so the price, the add buttons and
-     the sticky bar follow as they do for a tap). */
+     the live count has just sold out is marked sold out like one the page was
+     built with (remaining selectable for restock alerts), and if it was the
+     size selected, the first size still on sale takes its place (firing
+     `change`, so the price, the add buttons and the sticky bar follow as they
+     do for a tap). */
   function syncPdpSoldOutOptions(p) {
     var group = document.querySelector(".pdp-details .pdp-variant-group");
     if (!group || !p || !p.variants || !Array.isArray(p.variants.options)) return;
+    var stickySelect = document.querySelector("#pdpStickyBar .pdp-sticky-variant-select");
     var radios = group.querySelectorAll('input[type="radio"]');
     var displaced = false;
     Array.prototype.forEach.call(radios, function (radio) {
@@ -2471,8 +2541,13 @@
       p.variants.options.forEach(function (o) {
         if (o && o.label === radio.value) opt = o;
       });
-      if (!opt || !opt.soldOut || radio.disabled) return;
-      radio.disabled = true;
+      if (!opt || !opt.soldOut || radio.getAttribute("data-sold-out") === "true") return;
+      radio.setAttribute("data-sold-out", "true");
+      if (stickySelect) {
+        Array.prototype.forEach.call(stickySelect.options, function (sOpt) {
+          if (sOpt.value === radio.value) sOpt.setAttribute("data-sold-out", "true");
+        });
+      }
       var label = radio.closest ? radio.closest("label") : null;
       if (label) {
         label.classList.add("is-sold-out");
@@ -2494,7 +2569,9 @@
       }
     });
     if (!displaced) return;
-    var next = group.querySelector('input[type="radio"]:not([disabled])');
+    var next = group.querySelector(
+      'input[type="radio"]:not([data-sold-out="true"]):not([disabled])'
+    );
     if (!next) return;
     next.checked = true;
     next.dispatchEvent(new Event("change", { bubbles: true }));
@@ -2669,7 +2746,7 @@
     var buttons = document.querySelectorAll("#pdpAddToCart, .pdp-sticky-add-btn.yl-add-item");
     var qtyInput = document.getElementById("pdpQty");
     var actions = document.querySelector(".pdp-actions");
-    if (left <= 0) {
+    if (p.stock <= 0) {
       Array.prototype.forEach.call(buttons, function (btn) {
         var inert = document.createElement("button");
         inert.type = "button";
@@ -2700,6 +2777,11 @@
         notify.textContent = "Notify me when it is back";
         buyNow.parentNode.replaceChild(notify, buyNow);
       }
+    } else if (left <= 0) {
+      var checkedSold = document.querySelector(
+        '.pdp-details .pdp-variant-group input[type="radio"]:checked'
+      );
+      syncPdpVariantActions(checkedSold ? checkedSold.value : "", true);
     } else {
       /* Two numbers, kept apart on purpose. The LINE's cap is the shelf:
          what the cart may hold of this product (or this size), the same
@@ -3706,7 +3788,7 @@
   if (shopTools) shopTools.initCustomBox();
 
   /* ---------- Restock / Launch Alert Modal Controller ---------- */
-  function openRestockModal(productId, state) {
+  function openRestockModal(productId, state, variant) {
     state.lastFocusedElement = document.activeElement;
 
     // Reset state
@@ -3728,9 +3810,11 @@
 
     // Find product details
     var p = getProductMap().get(productId);
+    var chosenVariant = typeof variant === "string" ? variant.trim() : "";
 
     var prodIdInput = document.getElementById("restockProductId");
     var prodNameInput = document.getElementById("restockProductNameInput");
+    var variantInput = document.getElementById("restockVariantInput");
     var nameHeading = document.getElementById("restockProductName");
     var badge = document.getElementById("restockProductBadge");
     var img = document.getElementById("restockProductImg");
@@ -3738,16 +3822,17 @@
     var productName = p ? p.name : productId;
     if (prodIdInput) prodIdInput.value = productId;
     if (prodNameInput) prodNameInput.value = productName;
-    if (nameHeading) nameHeading.textContent = productName;
+    if (variantInput) variantInput.value = chosenVariant;
+    if (nameHeading) {
+      nameHeading.textContent = chosenVariant
+        ? productName + " (" + chosenVariant + ")"
+        : productName;
+    }
 
     if (badge) {
-      if (p && p.comingSoon) {
-        badge.textContent = "Coming Soon";
-        badge.className = "stock-badge coming-soon";
-      } else {
-        badge.textContent = "Sold Out";
-        badge.className = "stock-badge sold-out";
-      }
+      var isSoon = !chosenVariant && p && p.comingSoon;
+      badge.textContent = isSoon ? "Coming Soon" : "Sold Out";
+      badge.className = "stock-badge " + (isSoon ? "coming-soon" : "sold-out");
     }
 
     if (img) {
@@ -3920,7 +4005,8 @@
       if (toggle) {
         e.preventDefault();
         var productId = toggle.getAttribute("data-notify-for");
-        if (productId) openRestockModal(productId, state);
+        var variant = toggle.getAttribute("data-notify-variant") || "";
+        if (productId) openRestockModal(productId, state, variant);
         return;
       }
 
@@ -14721,6 +14807,7 @@
        the real button showing means no bar, anything else means the bar. */
     function findPrimaryCta() {
       return (
+        document.querySelector(".pdp-actions .pdp-cta-btn:not([hidden])") ||
         document.querySelector(".pdp-actions .pdp-cta-btn") ||
         document.querySelector(".pdp-actions") ||
         document.querySelector(".pdp-cta-btn") ||
@@ -14794,8 +14881,9 @@
        observer had nothing more to report, and the bar stayed up over the new
        one: two "Sold Out" at once (live audit 2026-12-11). */
     pdpCtaRewatch = function () {
-      if (primaryCta && primaryCta.isConnected) return;
-      primaryCta = findPrimaryCta();
+      var next = findPrimaryCta();
+      if (primaryCta && primaryCta.isConnected && primaryCta === next) return;
+      primaryCta = next;
       observedHeaderBottom = -1;
       observePrimaryCta();
     };
@@ -14816,14 +14904,6 @@
     var mainSelect = document.querySelector(".pdp-details .variant-select");
     var mainGroup = document.querySelector(".pdp-details .pdp-variant-group");
     var variantCurrent = document.getElementById("pdpVariantCurrent");
-    var stickyPrice = stickyBar.querySelector(".pdp-sticky-price");
-    var mainPrice =
-      document.querySelector(".pdp-details .pdp-price") ||
-      document.querySelector(".pdp-price-row .price");
-    var stickyAddBtn = stickyBar.querySelector(".pdp-sticky-add-btn");
-    var mainAddBtn =
-      document.querySelector(".pdp-details .yl-add-item") ||
-      document.querySelector(".pdp-actions .yl-add-item");
 
     function syncVariant(selectedOpt, selectEl, targetSelect) {
       if (!selectedOpt) return;
@@ -14831,56 +14911,23 @@
       var delta = parseFloat(selectedOpt.getAttribute("data-delta")) || 0;
       var basePrice = parseFloat(selectEl.getAttribute("data-base-price")) || 0;
       var newPrice = basePrice + delta;
-      var formattedPrice = formatMoney(newPrice);
 
       if (targetSelect && targetSelect.value !== val) {
         targetSelect.value = val;
       }
       if (mainGroup) {
-        var radios = mainGroup.querySelectorAll('input[type="radio"]');
-        radios.forEach(function (r) {
+        mainGroup.querySelectorAll('input[type="radio"]').forEach(function (r) {
           if (r.value === val && !r.checked) r.checked = true;
         });
-        if (variantCurrent) variantCurrent.textContent = ": " + val;
       }
-      if (stickyPrice) stickyPrice.textContent = formattedPrice;
-      if (mainPrice) {
-        /* .pdp-price-value, not [itemprop="price"]: the PDP's competing
-           microdata Product entity is gone (audit C, finding L5) and this
-           span is now just the number, with the "$" as its sibling text. */
-        var priceVal = mainPrice.querySelector(".pdp-price-value");
-        if (priceVal) {
-          /* The "$" is the span's sibling text, so write just the digits. */
-          priceVal.textContent = formatMoney(newPrice).slice(1);
-        } else {
-          mainPrice.textContent = formattedPrice;
-        }
-      }
-      /* The add buttons carry the BASE price plus the chosen label; cart.js
-         looks the label up in data-item-custom1-options and adds its delta
-         (the same path the shop cards use). Writing base+delta here as well
-         applied the delta twice: 1oz (-$6) showed $13.99 on the bar and
-         landed in the cart at $7.99. */
-      if (stickyAddBtn && stickyAddBtn.classList.contains("yl-add-item")) {
-        stickyAddBtn.setAttribute("data-item-custom1-value", val);
-        stickyAddBtn.setAttribute("data-item-price", basePrice.toFixed(2));
-      }
-      if (mainAddBtn && mainAddBtn.classList.contains("yl-add-item")) {
-        mainAddBtn.setAttribute("data-item-custom1-value", val);
-        mainAddBtn.setAttribute("data-item-price", basePrice.toFixed(2));
-      }
-      document
-        .querySelectorAll(".pdp-details .yl-buy-now, .pdp-actions .yl-buy-now")
-        .forEach(function (buyBtn) {
-          buyBtn.setAttribute("data-item-custom1-value", val);
-          buyBtn.setAttribute("data-item-price", basePrice.toFixed(2));
-        });
-      var optImg = selectedOpt.getAttribute ? selectedOpt.getAttribute("data-image") : "";
-      if (optImg) {
-        var mainImgEl = document.getElementById("pdpMainImage");
-        if (mainImgEl) mainImgEl.src = optImg;
-      }
-      syncPdpVariantUrl(val);
+      updatePdpVariantDom(
+        val,
+        newPrice,
+        basePrice,
+        selectedOpt.getAttribute ? selectedOpt.getAttribute("data-image") : "",
+        isVariantElSoldOut(selectedOpt),
+        true
+      );
       if (pdpStockRefresh) pdpStockRefresh();
       if (pdpRitualRefresh) pdpRitualRefresh();
     }
@@ -14975,7 +15022,7 @@
     if (!target) return null;
     for (var i = 0; i < options.length; i++) {
       var opt = options[i];
-      if (!opt || opt.disabled || opt.soldOut) continue;
+      if (!opt || opt.disabled) continue;
       var label =
         typeof opt.value === "string"
           ? opt.value
@@ -15007,6 +15054,45 @@
     }
   }
 
+  function updatePdpVariantDom(val, newPrice, basePrice, optImg, soldOut, updateUrl) {
+    var doc = document;
+    var formattedPrice = formatMoney(newPrice);
+    var variantCurrent = doc.getElementById("pdpVariantCurrent");
+    if (variantCurrent) variantCurrent.textContent = ": " + val;
+    var mainPrice =
+      doc.querySelector(".pdp-details .pdp-price") || doc.querySelector(".pdp-price-row .price");
+    if (mainPrice) {
+      var priceVal = mainPrice.querySelector(".pdp-price-value");
+      if (priceVal) priceVal.textContent = formattedPrice.slice(1);
+      else mainPrice.textContent = formattedPrice;
+    }
+    var stickyBar = doc.getElementById("pdpStickyBar");
+    var stickyPrice = stickyBar && stickyBar.querySelector(".pdp-sticky-price");
+    if (stickyPrice) stickyPrice.textContent = formattedPrice;
+    var stickySelect = stickyBar && stickyBar.querySelector(".pdp-sticky-variant-select");
+    if (stickySelect && stickySelect.value !== val) stickySelect.value = val;
+    var mainAddBtn =
+      doc.getElementById("pdpAddToCart") || doc.querySelector(".pdp-details .yl-add-item");
+    var stickyAddBtn = stickyBar && stickyBar.querySelector(".pdp-sticky-add-btn");
+    var btns = [mainAddBtn, stickyAddBtn].concat(
+      Array.prototype.slice.call(
+        doc.querySelectorAll(".pdp-details .yl-buy-now, .pdp-actions .yl-buy-now")
+      )
+    );
+    btns.forEach(function (btn) {
+      if (!btn) return;
+      if (btn === stickyAddBtn && btn.classList && !btn.classList.contains("yl-add-item")) return;
+      btn.setAttribute("data-item-custom1-value", val);
+      if (basePrice > 0) btn.setAttribute("data-item-price", basePrice.toFixed(2));
+    });
+    if (optImg) {
+      var mainImgEl = doc.getElementById("pdpMainImage");
+      if (mainImgEl) mainImgEl.src = optImg;
+    }
+    syncPdpVariantActions(val, Boolean(soldOut));
+    if (updateUrl) syncPdpVariantUrl(val);
+  }
+
   function initPdpVariantDeepLink() {
     if (typeof document === "undefined" || typeof window === "undefined") return false;
     var mainGroup = document.querySelector(".pdp-details .pdp-variant-group");
@@ -15014,47 +15100,9 @@
     var variantButtons = Array.prototype.slice.call(
       document.querySelectorAll(".pdp-details [data-variant-value]")
     );
-    var mainPrice =
-      document.querySelector(".pdp-details .pdp-price") ||
-      document.querySelector(".pdp-price-row .price");
-    var mainAddBtn =
-      document.getElementById("pdpAddToCart") ||
-      document.querySelector(".pdp-details .yl-add-item");
-    var variantCurrent = document.getElementById("pdpVariantCurrent");
-    var stickySelect = document.querySelector("#pdpStickyBar .pdp-sticky-variant-select");
-    var stickyAddBtn = document.querySelector("#pdpStickyBar .pdp-sticky-add-btn");
-    var stickyPrice = document.querySelector("#pdpStickyBar .pdp-sticky-price");
 
-    function applyChosenVariant(val, delta, basePrice, optImg, updateUrl) {
-      var newPrice = basePrice + delta;
-      var formattedPrice = formatMoney(newPrice);
-      if (variantCurrent) variantCurrent.textContent = ": " + val;
-      if (mainPrice) {
-        var priceVal = mainPrice.querySelector(".pdp-price-value");
-        if (priceVal) priceVal.textContent = formattedPrice.slice(1);
-        else mainPrice.textContent = formattedPrice;
-      }
-      if (stickyPrice) stickyPrice.textContent = formattedPrice;
-      if (stickySelect && stickySelect.value !== val) stickySelect.value = val;
-      if (mainAddBtn) {
-        mainAddBtn.setAttribute("data-item-custom1-value", val);
-        if (basePrice > 0) mainAddBtn.setAttribute("data-item-price", basePrice.toFixed(2));
-      }
-      if (stickyAddBtn) {
-        stickyAddBtn.setAttribute("data-item-custom1-value", val);
-        if (basePrice > 0) stickyAddBtn.setAttribute("data-item-price", basePrice.toFixed(2));
-      }
-      document
-        .querySelectorAll(".pdp-details .yl-buy-now, .pdp-actions .yl-buy-now")
-        .forEach(function (buyBtn) {
-          buyBtn.setAttribute("data-item-custom1-value", val);
-          if (basePrice > 0) buyBtn.setAttribute("data-item-price", basePrice.toFixed(2));
-        });
-      if (optImg) {
-        var mainImgEl = document.getElementById("pdpMainImage");
-        if (mainImgEl) mainImgEl.src = optImg;
-      }
-      if (updateUrl) syncPdpVariantUrl(val);
+    function applyChosenVariant(val, delta, basePrice, optImg, updateUrl, soldOut) {
+      updatePdpVariantDom(val, basePrice + delta, basePrice, optImg, soldOut, updateUrl);
     }
 
     /* Even if a PDP lacks #pdpStickyBar, variant changes still update price, CTA, and ?variant=. */
@@ -15065,7 +15113,14 @@
           if (!r || r.type !== "radio" || !r.checked) return;
           var base = parseFloat(mainGroup.getAttribute("data-base-price")) || 0;
           var delta = parseFloat(r.getAttribute("data-delta")) || 0;
-          applyChosenVariant(r.value, delta, base, r.getAttribute("data-image") || "", true);
+          applyChosenVariant(
+            r.value,
+            delta,
+            base,
+            r.getAttribute("data-image") || "",
+            true,
+            isVariantElSoldOut(r)
+          );
         });
       }
       if (mainSelect) {
@@ -15074,7 +15129,14 @@
           if (!opt) return;
           var base = parseFloat(mainSelect.getAttribute("data-base-price")) || 0;
           var delta = parseFloat(opt.getAttribute("data-delta")) || 0;
-          applyChosenVariant(opt.value, delta, base, opt.getAttribute("data-image") || "", true);
+          applyChosenVariant(
+            opt.value,
+            delta,
+            base,
+            opt.getAttribute("data-image") || "",
+            true,
+            isVariantElSoldOut(opt)
+          );
         });
       }
     }
@@ -15099,7 +15161,8 @@
           deltaG,
           baseG,
           matchedRadio.getAttribute("data-image") || "",
-          false
+          false,
+          isVariantElSoldOut(matchedRadio)
         );
         try {
           matchedRadio.dispatchEvent(new Event("change", { bubbles: true }));
@@ -15122,7 +15185,8 @@
           deltaS,
           baseS,
           matchedOpt.getAttribute("data-image") || "",
-          false
+          false,
+          isVariantElSoldOut(matchedOpt)
         );
         try {
           mainSelect.dispatchEvent(new Event("change", { bubbles: true }));

@@ -46,7 +46,7 @@
 import { json, readJson, clientIp, escapeHtml, stripControlChars } from "./http.js";
 import { checkRateLimit } from "../state/rate-limit.js";
 import { loadProductIndex, loadSiteSettings } from "../state/site-data.js";
-import { isOptionCounted, productStock } from "../state/stock-units.js";
+import { isOptionCounted, optionKey, optionsOf, productStock } from "../state/stock-units.js";
 import { availableCounts, trackedProductsOf } from "../state/inventory.js";
 import { fromAddress, sendEmail } from "./gift-cards.js";
 import { TURNSTILE_ACTIONS, verifyTurnstileToken } from "./turnstile.js";
@@ -162,13 +162,51 @@ export function findProduct(index, candidates) {
 /* ------------------------------------------------------------- the emails */
 
 /**
+ * Resolves an optional variant label against a product's catalogue options.
+ * Matches trimmed case-insensitively and returns the canonical option object.
+ */
+export function findVariantOption(entry, rawVariant) {
+  const wanted = clean(rawVariant).toLowerCase();
+  if (!wanted || !entry) return null;
+  const options = optionsOf(entry);
+  for (const opt of options) {
+    if (clean(opt.label).toLowerCase() === wanted) return opt;
+  }
+  return null;
+}
+
+/**
+ * Is a specific variant (or the whole product when `variant` is empty) buyable
+ * right now?
+ */
+export function isVariantInStock(entry, variant, liveCounts) {
+  const wanted = clean(variant);
+  if (!wanted) return isInStock(entry);
+  if (!entry || entry.comingSoon || entry.inStock === false) return false;
+  const opt = findVariantOption(entry, wanted);
+  if (!opt || opt.soldOut === true) return false;
+  if (isOptionCounted(entry)) {
+    const unitKey = `${entry.id}::${optionKey(opt.label)}`;
+    if (liveCounts instanceof Map && liveCounts.has(unitKey)) {
+      return Math.max(0, Math.floor(Number(liveCounts.get(unitKey)) || 0)) > 0;
+    }
+    return Number(opt.stock) > 0;
+  }
+  const count = stockLevel(entry, liveCounts);
+  return count === null || count > 0;
+}
+
+/**
  * The back-in-stock note itself. The opening line is `restockEmailIntro` from
  * the CMS, so the owner can rewrite the pitch without a deploy; everything
  * around it is fixed, because the product name and the link have to be right.
  */
-export function restockAlertEmail(product, intro, siteOrigin) {
-  const name = (product && product.name) || "the thing you asked about";
-  const url = `${siteOrigin}/products/${(product && product.id) || ""}.html`;
+export function restockAlertEmail(product, intro, siteOrigin, variant = "") {
+  const cleanVariant = clean(variant);
+  const baseName = (product && product.name) || "the thing you asked about";
+  const name = cleanVariant ? `${baseName} (${cleanVariant})` : baseName;
+  const baseUrl = `${siteOrigin}/products/${(product && product.id) || ""}.html`;
+  const url = cleanVariant ? `${baseUrl}?variant=${encodeURIComponent(cleanVariant)}` : baseUrl;
   const lead = clean(intro) || DEFAULT_RESTOCK_INTRO;
   const bodyHtml =
     emailP(escapeHtml(lead)) +
@@ -327,6 +365,27 @@ export async function handleRestock(request, env, origin) {
     );
   }
 
+  const rawVariant = clean(body.variant).slice(0, 120);
+  let canonicalVariant = "";
+  if (rawVariant) {
+    if (entry) {
+      const matchedOpt = findVariantOption(entry, rawVariant);
+      if (!matchedOpt) {
+        return json(
+          {
+            error: "We could not find that option for this product. Please refresh the page and try again."
+          },
+          400,
+          origin,
+          env
+        );
+      }
+      canonicalVariant = matchedOpt.label;
+    } else {
+      canonicalVariant = rawVariant;
+    }
+  }
+
   if (!env.RESEND_API_KEY) {
     console.error("restock: RESEND_API_KEY is not configured; request not forwarded");
     return json(
@@ -360,15 +419,21 @@ export async function handleRestock(request, env, origin) {
     console.warn("restock: no usable product id on the request; signup not stored");
   } else {
     try {
-      const stored = await addRestockSignup(env.STATE_DB, { productId, email });
+      const stored = await addRestockSignup(env.STATE_DB, {
+        productId,
+        variant: canonicalVariant,
+        email
+      });
       alreadyStored = Boolean(stored && stored.duplicate);
-      console.log(`restock: signup for ${productId} ${alreadyStored ? "already on file" : "stored"}`);
+      console.log(
+        `restock: signup for ${productId}${canonicalVariant ? ` (${canonicalVariant})` : ""} ${alreadyStored ? "already on file" : "stored"}`
+      );
     } catch (err) {
       console.error(`restock: could not store the signup for ${productId}:`, err && err.message);
     }
   }
 
-  // Skip re-emailing the owner when this exact (product, email) is already on
+  // Skip re-emailing the owner when this exact (product, variant, email) is already on
   // file -- stops repeat submits from burning Resend quota.
   if (alreadyStored) {
     return json(
@@ -387,7 +452,8 @@ export async function handleRestock(request, env, origin) {
     env.RESTOCK_FROM_EMAIL ||
     env.GIFT_CARD_FROM_EMAIL ||
     "Y'allternative Living <orders@yallternativeliving.com>";
-  const safeProduct = (entry && entry.name) || product || "this item";
+  const baseProductName = (entry && entry.name) || product || "this item";
+  const safeProduct = canonicalVariant ? `${baseProductName} (${canonicalVariant})` : baseProductName;
 
   let delivered;
   try {
@@ -501,13 +567,15 @@ export async function runRestockAlerts(env, ctx, now = Date.now()) {
   for (const row of pending) {
     if (budget <= 0) break;
     const product = index.get(row.productId);
-    if (!product || !isInStock(product)) continue;
+    const variant = clean(row.variant);
+    if (!product || !isVariantInStock(product, variant)) continue;
 
-    const signups = await pendingRestockSignups(db, row.productId, budget);
+    const signups = await pendingRestockSignups(db, row.productId, budget, variant);
     if (!signups.length) continue;
-    products.push(row.productId);
+    products.push(variant ? `${row.productId}:${variant}` : row.productId);
 
-    const message = restockAlertEmail(product, intro, siteOrigin);
+    const message = restockAlertEmail(product, intro, siteOrigin, variant);
+    const variantSlug = variant ? `-${optionKey(variant)}` : "";
     for (const signup of signups) {
       if (budget <= 0) break;
       budget -= 1;
@@ -520,7 +588,7 @@ export async function runRestockAlerts(env, ctx, now = Date.now()) {
           text: message.text,
           // A SHA-256 of the address, never the address: this string ends up in
           // Resend's dashboard and in this Worker's logs.
-          idempotencyKey: `restock-${product.id}-${await hashEmail(signup.email)}`
+          idempotencyKey: `restock-${product.id}${variantSlug}-${await hashEmail(signup.email)}`
         });
       } catch (err) {
         console.error(`restock alerts: send failed for ${product.id}:`, err && err.message);

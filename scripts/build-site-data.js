@@ -7788,7 +7788,7 @@ function renderStickyBarHtml(product, categoryLabel, imageManifest) {
         let priceSuffix = "";
         let stateAttrs = "";
         if (o.soldOut) {
-          stateAttrs = ' disabled aria-disabled="true"';
+          stateAttrs = ' data-sold-out="true"';
           priceSuffix = " — sold out";
         } else if (!firstSelected) {
           firstSelected = true;
@@ -8249,7 +8249,7 @@ function renderVariantControlHtml(p) {
       const id = "pdpVariant" + i;
       let state = "";
       if (o.soldOut) {
-        state = " disabled";
+        state = ' data-sold-out="true"';
       } else if (!firstChecked) {
         firstChecked = true;
         state = " checked";
@@ -9076,6 +9076,7 @@ function renderRestockModalHtml() {
     '    <form id="restockAlertForm" class="restock-alert-form" novalidate>\n' +
     '      <input type="hidden" id="restockProductId" name="product_id" value="">\n' +
     '      <input type="hidden" id="restockProductNameInput" name="product_name" value="">\n' +
+    '      <input type="hidden" id="restockVariantInput" name="variant" value="">\n' +
     '      <div class="field">\n' +
     '        <label for="restock-email-input">Email address <span class="req">*</span></label>\n' +
     '        <input type="email" id="restock-email-input" name="email" placeholder="you@example.com" autocomplete="email" required>\n' +

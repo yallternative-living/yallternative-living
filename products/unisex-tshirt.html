@@ -231,7 +231,7 @@
             <span>S</span>
           </label>
           <label class="pdp-variant-option is-sold-out" for="pdpVariant1">
-            <input type="radio" name="pdpVariant" id="pdpVariant1" value="M" data-delta="0" disabled>
+            <input type="radio" name="pdpVariant" id="pdpVariant1" value="M" data-delta="0" data-sold-out="true">
             <span>M <small>sold out</small></span>
           </label>
           <label class="pdp-variant-option" for="pdpVariant2">
@@ -386,7 +386,7 @@
         <div class="pdp-sticky-variant-wrap">
           <select class="pdp-sticky-variant-select variant-select" id="pdpStickyVariantSelect" name="pdp_sticky_variant" data-base-price="31.00" aria-label="Select variant">
             <option value="S" data-delta="0" selected>S</option>
-            <option value="M" data-delta="0" disabled aria-disabled="true">M — sold out</option>
+            <option value="M" data-delta="0" data-sold-out="true">M — sold out</option>
             <option value="L" data-delta="0">L</option>
             <option value="XL" data-delta="0">XL</option>
           </select>
@@ -446,6 +446,7 @@
     <form id="restockAlertForm" class="restock-alert-form" novalidate>
       <input type="hidden" id="restockProductId" name="product_id" value="">
       <input type="hidden" id="restockProductNameInput" name="product_name" value="">
+      <input type="hidden" id="restockVariantInput" name="variant" value="">
       <div class="field">
         <label for="restock-email-input">Email address <span class="req">*</span></label>
         <input type="email" id="restock-email-input" name="email" placeholder="you@example.com" autocomplete="email" required>

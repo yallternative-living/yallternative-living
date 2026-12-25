@@ -285,12 +285,13 @@ CREATE INDEX IF NOT EXISTS adverse_events_created_at ON adverse_events (created_
 CREATE TABLE IF NOT EXISTS restock_signups (
   id           TEXT PRIMARY KEY,
   product_id   TEXT NOT NULL,
+  variant      TEXT NOT NULL DEFAULT '',
   email        TEXT NOT NULL,
   created_at   INTEGER NOT NULL,
   notified_at  INTEGER,
-  UNIQUE (product_id, email)
+  UNIQUE (product_id, variant, email)
 );
-CREATE INDEX IF NOT EXISTS restock_signups_pending ON restock_signups (product_id, notified_at);
+CREATE INDEX IF NOT EXISTS restock_signups_pending ON restock_signups (product_id, variant, notified_at);
 
 CREATE TABLE IF NOT EXISTS market_alert_subscribers (
   email          TEXT PRIMARY KEY,
