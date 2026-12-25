@@ -768,6 +768,7 @@
             <div class="field">
               <label for="review_rating">Rating <span class="req">*</span></label>
               <select id="review_rating" name="rating" required>
+                <option value="">Select a rating</option>
                 <option value="5">★★★★★ 5 stars</option>
                 <option value="4">★★★★☆ 4 stars</option>
                 <option value="3">★★★☆☆ 3 stars</option>
@@ -778,7 +779,7 @@
           </div>
           <div class="field">
             <label for="review_text">Your Review <span class="req">*</span></label>
-            <textarea id="review_text" name="review" rows="4" required placeholder="What did you think? How'd it feel, smell, or hold up?"></textarea>
+            <textarea id="review_text" name="review" rows="4" required maxlength="1000" placeholder="What did you think? How'd it feel, smell, or hold up?"></textarea>
           </div>
           <div class="field field-wide">
             <label for="review_photos">Photos <small class="muted">(optional, up to 3)</small></label>

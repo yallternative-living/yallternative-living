@@ -467,6 +467,92 @@ assert.ok(
 );
 console.log("  ✓ validateReviewPhotos enforces count, MIME, empty, 4 MB, and 10 MB rules");
 
+// 10e-2. formatReviewPhotoSize, mergeReviewPhotos, and buildReviewFormData
+assert.strictEqual(main.formatReviewPhotoSize(0), "0 MB", "0 bytes formats as 0 MB");
+assert.strictEqual(main.formatReviewPhotoSize(500), "1 KB", "Small byte counts round up to 1 KB");
+assert.strictEqual(
+  main.formatReviewPhotoSize(512 * 1024),
+  "512 KB",
+  "Sub-megabyte files format in KB"
+);
+assert.strictEqual(
+  main.formatReviewPhotoSize(1.8 * 1024 * 1024),
+  "1.8 MB",
+  "Megabyte files format to 1 decimal place"
+);
+
+var photoA = { name: "bath-soak-jar.jpg", type: "image/jpeg", size: 1.8 * 1024 * 1024 };
+var photoB = { name: "backroad-label.png", type: "image/png", size: 1.3 * 1024 * 1024 };
+var photoC = { name: "extra-jar.webp", type: "image/webp", size: 500 * 1024 };
+var photoD = { name: "fourth.jpg", type: "image/jpeg", size: 500 * 1024 };
+var badPdf = { name: "receipt.pdf", type: "application/pdf", size: 200 * 1024 };
+var hugeImg = { name: "huge.jpg", type: "image/jpeg", size: 6 * 1024 * 1024 };
+var emptyImg = { name: "empty.png", type: "image/png", size: 0 };
+
+var m1 = main.mergeReviewPhotos([], [photoA]);
+assert.strictEqual(m1.files.length, 1, "First pick adds 1 photo");
+assert.strictEqual(m1.added.length, 1, "First pick reports 1 added");
+assert.strictEqual(m1.error, "", "Valid first pick returns no error");
+
+var m2 = main.mergeReviewPhotos(m1.files, [photoB]);
+assert.strictEqual(m2.files.length, 2, "Second pick appends without overwriting first");
+assert.strictEqual(m2.files[0], photoA, "First photo remains intact");
+assert.strictEqual(m2.files[1], photoB, "Second photo is appended");
+assert.strictEqual(m2.error, "", "Valid second pick returns no error");
+
+var mBad = main.mergeReviewPhotos(m2.files, [badPdf]);
+assert.strictEqual(mBad.files.length, 2, "Unsupported MIME rejected without clearing valid picks");
+assert.strictEqual(mBad.added.length, 0, "Unsupported MIME adds nothing");
+assert.ok(mBad.error.indexOf("JPEG, PNG, or WebP") !== -1, "Unsupported MIME returns format error");
+
+var mHuge = main.mergeReviewPhotos(m2.files, [hugeImg, photoC]);
+assert.strictEqual(mHuge.files.length, 3, "Valid photo in same batch is kept while >4MB rejected");
+assert.strictEqual(mHuge.added.length, 1, "Only valid photo reported as added");
+assert.ok(mHuge.error.indexOf("4 MB") !== -1, "Oversized photo returns 4 MB error");
+
+var mEmpty = main.mergeReviewPhotos(m2.files, [emptyImg]);
+assert.strictEqual(mEmpty.files.length, 2, "Empty file rejected without clearing valid picks");
+assert.ok(mEmpty.error.indexOf("empty") !== -1, "Empty file returns empty error");
+
+var mFourth = main.mergeReviewPhotos([photoA, photoB, photoC], [photoD]);
+assert.strictEqual(mFourth.files.length, 3, "4th photo rejected while keeping 3 valid picks");
+assert.ok(mFourth.error.indexOf("up to 3 photos") !== -1, "4th photo returns max-count error");
+
+var mTotal = main.mergeReviewPhotos(
+  [
+    { name: "big1.jpg", type: "image/jpeg", size: 4 * 1024 * 1024 },
+    { name: "big2.jpg", type: "image/jpeg", size: 4 * 1024 * 1024 }
+  ],
+  [{ name: "big3.jpg", type: "image/jpeg", size: 3 * 1024 * 1024 }]
+);
+assert.strictEqual(mTotal.files.length, 2, "Total >10 MB rejected while keeping existing picks");
+assert.ok(mTotal.error.indexOf("10 MB") !== -1, "Total >10 MB returns total-size error");
+
+var savedFormData = global.FormData;
+var mockFdEntries = [];
+global.FormData = function MockFormData() {
+  this._entries = [["photos", "stale-raw-input"]];
+  this.delete = function (key) {
+    this._entries = this._entries.filter(function (pair) {
+      return pair[0] !== key;
+    });
+  };
+  this.append = function (key, val) {
+    this._entries.push([key, val]);
+  };
+  mockFdEntries = this._entries;
+};
+var builtFd = main.buildReviewFormData({}, [photoA, photoB]);
+global.FormData = savedFormData;
+assert.strictEqual(builtFd._entries.length, 2, "buildReviewFormData replaces raw photos entry");
+assert.strictEqual(builtFd._entries[0][0], "photos", "First managed entry uses key 'photos'");
+assert.strictEqual(builtFd._entries[0][1], photoA, "First managed file is appended");
+assert.strictEqual(builtFd._entries[1][1], photoB, "Second managed file is appended");
+void mockFdEntries;
+console.log(
+  "  ✓ formatReviewPhotoSize, mergeReviewPhotos, and buildReviewFormData handle incremental selection and FormData"
+);
+
 // 10f. renderReviewCardHtml - optional customer photos & backward compatibility
 var reviewNoPhotosHtml = main.renderReviewCardHtml(
   { name: "NoPic", rating: 5, text: "Great stuff" },
