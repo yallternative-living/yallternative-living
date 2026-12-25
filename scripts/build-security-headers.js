@@ -567,13 +567,21 @@ function run() {
   // These four are well-known font CDNs and this is the /admin-only policy, not
   // the public-site CSP. If a future Sveltia release names another origin,
   // watch the /admin console for "Refused to load..." and add it here.
+  // Sveltia CMS converts uploaded .heic/.heif images to WebP in the browser by
+  // dynamically loading @discourse/heic@1.0.0 inside a `blob:` module Web
+  // Worker and instantiating its Emscripten WASM decoder (`heic_dec.wasm`).
+  // Without an explicit `worker-src`, browsers fall back to `script-src`
+  // (which omits `blob:`) and block the worker; without `'wasm-unsafe-eval'`,
+  // `WebAssembly.instantiate()` fails with a CompileError. `'wasm-unsafe-eval'`
+  // permits WebAssembly compilation only -- arbitrary JS `eval()` stays blocked.
   var adminCsp = [
     "default-src 'self'",
-    "script-src 'self' https://unpkg.com/@sveltia/cms@5.1.0/dist/ https://unpkg.com/immutable@5.2.1/ https://unpkg.com/@sindresorhus/transliterate@3.1.0/ https://unpkg.com/exifr@7.1.3/ https://unpkg.com/@discourse/heic@1.0.0/ https://unpkg.com/turndown@7.2.5/ https://unpkg.com/dayjs@1.11.23/",
+    "script-src 'self' 'wasm-unsafe-eval' https://unpkg.com/@sveltia/cms@5.1.0/dist/ https://unpkg.com/immutable@5.2.1/ https://unpkg.com/@sindresorhus/transliterate@3.1.0/ https://unpkg.com/exifr@7.1.3/ https://unpkg.com/@discourse/heic@1.0.0/ https://unpkg.com/turndown@7.2.5/ https://unpkg.com/dayjs@1.11.23/",
     "style-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net https://fonts.googleapis.com",
     "img-src 'self' data: blob: https://*.githubusercontent.com",
     "font-src 'self' data: https://cdn.jsdelivr.net https://fonts.gstatic.com",
     "connect-src 'self' blob: data: https://unpkg.com/@sveltia/cms@5.1.0/ https://unpkg.com/@sveltia/cms/ https://unpkg.com/immutable@5.2.1/ https://unpkg.com/@sindresorhus/transliterate@3.1.0/ https://unpkg.com/exifr@7.1.3/ https://unpkg.com/@discourse/heic@1.0.0/ https://unpkg.com/turndown@7.2.5/ https://unpkg.com/dayjs@1.11.23/ https://cdn.jsdelivr.net https://api.github.com https://*.githubusercontent.com https://www.githubstatus.com",
+    "worker-src 'self' blob:",
     "manifest-src 'self' blob:",
     "media-src blob:",
     "frame-src 'self' blob:",
