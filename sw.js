@@ -42,7 +42,6 @@ const ASSETS_TO_CACHE = [
   '/privacy.html',
   /* The not-found page is deliberately absent -- see the note above. */
   '/reviews.html',
-  '/order-status.html',
   '/orders.html',
   '/thank-you.html',
   '/welcome.html',

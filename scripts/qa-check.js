@@ -58,9 +58,9 @@ var PAGES = [
   "welcome.html",
   "journal.html",
   "reviews.html",
-  "order-status.html",
-  // The passwordless order history. Noindexed and absent from sitemap.xml,
-  // but it ships every piece of chrome the other pages do.
+  // The unified passwordless order history + single-order receipt lookup.
+  // Noindexed and absent from sitemap.xml, but it ships every piece of chrome
+  // the other pages do.
   "orders.html",
   // The MoCRA adverse-event page. It ships the same chrome as every other
   // top-level page (Tawk block, search modal, footer, Umami marker), so it
@@ -2900,12 +2900,17 @@ if (/id="eventsCountdownBanner"/.test(eventsHtmlText)) {
 var thankYouHtmlText = fs.readFileSync(path.join(ROOT, "thank-you.html"), "utf8");
 var shopHtmlText = fs.readFileSync(path.join(ROOT, "shop.html"), "utf8");
 if (
-  /id="order-status-modal"/.test(thankYouHtmlText) &&
-  /id="order-status-modal"/.test(shopHtmlText)
+  !/id="order-status-modal"/.test(thankYouHtmlText) &&
+  !/id="order-status-modal"/.test(shopHtmlText) &&
+  !/id="openOrderStatusBtn"/.test(thankYouHtmlText) &&
+  !/id="openOrderStatusBtn"/.test(shopHtmlText)
 ) {
-  ok("thank-you.html and shop.html contain #order-status-modal dialog");
+  ok("thank-you.html and shop.html no longer duplicate #order-status-modal or #openOrderStatusBtn");
 } else {
-  fail("order-status-modal", "missing #order-status-modal on thank-you.html or shop.html");
+  fail(
+    "order-status-modal",
+    "found retired #order-status-modal or #openOrderStatusBtn on thank-you.html or shop.html"
+  );
 }
 
 /* Alt-Points are switched off end to end. Nothing ever credits them (the only
@@ -3545,20 +3550,30 @@ try {
 /* ---------- Milestone 6: Order Status & Fulfillment Packing Slip (R6) ---------- */
 section("Milestone 6: Order Status & Printable Fulfillment Packing Slip (R6)");
 try {
-  var orderStatusHtmlSrc = fs.readFileSync(path.join(ROOT, "order-status.html"), "utf8");
+  var ordersHtmlSrc = fs.readFileSync(path.join(ROOT, "orders.html"), "utf8");
   if (
-    orderStatusHtmlSrc.indexOf('id="orderStatusPageForm"') !== -1 &&
-    orderStatusHtmlSrc.indexOf('id="orderQueryInput"') !== -1
+    ordersHtmlSrc.indexOf('id="orderStatusPageForm"') !== -1 &&
+    ordersHtmlSrc.indexOf('id="orderQueryInput"') !== -1 &&
+    ordersHtmlSrc.indexOf('id="ordersReceiptLookup"') !== -1
   ) {
-    ok("order-status.html contains #orderStatusPageForm and #orderQueryInput");
+    ok("orders.html contains #ordersReceiptLookup, #orderStatusPageForm, and #orderQueryInput");
   } else {
-    fail("order-status.html lookup form", "missing #orderStatusPageForm or #orderQueryInput");
+    fail(
+      "orders.html lookup form",
+      "missing #ordersReceiptLookup, #orderStatusPageForm, or #orderQueryInput"
+    );
   }
 
-  if (orderStatusHtmlSrc.indexOf('id="orderTimelineContainer"') !== -1) {
-    ok("order-status.html contains #orderTimelineContainer");
+  if (ordersHtmlSrc.indexOf('id="orderTimelineContainer"') !== -1) {
+    ok("orders.html contains #orderTimelineContainer");
   } else {
-    fail("order-status.html progression timeline", "missing #orderTimelineContainer");
+    fail("orders.html progression timeline", "missing #orderTimelineContainer");
+  }
+
+  if (!/cs_live_|cs_/i.test(ordersHtmlSrc)) {
+    ok("orders.html carries no raw Stripe cs_ / cs_live_ prefix in shopper-facing copy");
+  } else {
+    fail("orders.html plain-language copy", "found raw Stripe cs_ prefix in orders.html");
   }
 
   // Audit H-6: the page used to render a fabricated order (timeline, item
@@ -3573,25 +3588,12 @@ try {
     'id="order-verify-input"',
     "onclick="
   ].forEach(function (marker) {
-    if (orderStatusHtmlSrc.indexOf(marker) === -1) {
-      ok("order-status.html carries no fabricated-order markup: " + marker);
+    if (ordersHtmlSrc.indexOf(marker) === -1) {
+      ok("orders.html carries no fabricated-order markup: " + marker);
     } else {
-      fail("order-status.html fabricated-order markup (H-6)", "found " + marker);
+      fail("orders.html fabricated-order markup (H-6)", "found " + marker);
     }
   });
-
-  if (orderStatusHtmlSrc.indexOf('id="slipItemsTableBody"') !== -1) {
-    var tableBodyIdx = orderStatusHtmlSrc.indexOf('id="slipItemsTableBody"');
-    var tableBodySlice = orderStatusHtmlSrc.substring(tableBodyIdx, tableBodyIdx + 800);
-    if (tableBodySlice.indexOf("$") === -1) {
-      ok("order-status.html template packing table contains strictly ZERO currency symbols ($)");
-    } else {
-      fail(
-        "order-status.html template packing table",
-        "contains price currency symbol ($), violating packing slip gift privacy invariant"
-      );
-    }
-  }
 
   // The packing slip, the fabricated order card and the URL-parameter gift
   // certificate are gone from the markup (H-6); their stylesheet rules went

@@ -172,7 +172,7 @@ const mockWindow = {
   document: mockDocument,
   localStorage: mockLocalStorage,
   matchMedia: () => ({ matches: false, addEventListener: () => {}, removeEventListener: () => {} }),
-  location: { hash: "", search: "", href: "https://yallternativeliving.com/order-status.html" },
+  location: { hash: "", search: "", href: "https://yallternativeliving.com/orders.html" },
   addEventListener: () => {},
   removeEventListener: () => {},
   YL_PRODUCTS: {
@@ -355,9 +355,20 @@ const noRef = main.validateOrderLookup("", "savanna@example.com");
 assert.strictEqual(noRef.ok, false, "An email on its own is not enough");
 assert.strictEqual(noRef.field, "reference", "...and focus goes to the reference");
 
+const shortRef = main.validateOrderLookup("A1B2C3D4", "savanna@example.com");
+assert.strictEqual(shortRef.ok, false, "An 8-char short order number is refused");
+assert.strictEqual(shortRef.field, "reference", "...pointing at the receipt code field");
+assert.ok(
+  /short order number/i.test(shortRef.message),
+  "...with plain-language guidance about the short order number"
+);
+
 const badRef = main.validateOrderLookup("YL-2026-0842", "savanna@example.com");
 assert.strictEqual(badRef.ok, false, "An order-reference-looking string is refused");
-assert.ok(/cs_/.test(badRef.message), "...and the message says what the reference looks like");
+assert.ok(
+  /receipt code/i.test(badRef.message),
+  "...and the message uses plain-language receipt code guidance"
+);
 
 const badEmail = main.validateOrderLookup("cs_live_abc123", "not-an-email");
 assert.strictEqual(badEmail.ok, false, "A malformed email is refused");
@@ -369,12 +380,18 @@ assert.strictEqual(good.sessionId, "cs_live_abc123", "The reference is trimmed")
 assert.strictEqual(good.email, "Savanna@Example.com", "The email is trimmed (case left to Stripe)");
 
 /* Nothing in the validation message may claim the email was checked here --
-   it is checked by the Worker against the Stripe session. */
-[bothBlank, noEmail, noRef, badRef, badEmail].forEach((res) => {
+   it is checked by the Worker against the Stripe session -- nor leak raw
+   Stripe session prefixes (cs_ / cs_live_) to shoppers. */
+[bothBlank, noEmail, noRef, shortRef, badRef, badEmail].forEach((res) => {
   assert.strictEqual(
     /verif/i.test(res.message),
     false,
     `Validation message must not imply verification: "${res.message}"`
+  );
+  assert.strictEqual(
+    /cs_/i.test(res.message),
+    false,
+    `Validation message must not expose raw Stripe cs_ prefix: "${res.message}"`
   );
 });
 console.log("  ✓ Both the reference and the email are required and shape-checked");
@@ -830,7 +847,12 @@ console.log("  ✓ Both the reference and the email are required and shape-check
       );
     }
   );
-  const orderStatusHtml = fs.readFileSync(path.join(repoRoot, "order-status.html"), "utf8");
+  const ordersHtml = fs.readFileSync(path.join(repoRoot, "orders.html"), "utf8");
+  assert.strictEqual(
+    fs.existsSync(path.join(repoRoot, "order-status.html")),
+    false,
+    "standalone order-status.html has been retired in favour of orders.html"
+  );
   [
     "packingSlipContainer",
     "printPackingSlipBtn",
@@ -838,33 +860,39 @@ console.log("  ✓ Both the reference and the email are required and shape-check
     "orderVerifyInput"
   ].forEach((needle) => {
     assert.strictEqual(
-      orderStatusHtml.includes(needle),
+      ordersHtml.includes(needle),
       false,
-      `order-status.html must no longer contain ${needle}`
+      `orders.html must no longer contain ${needle}`
     );
   });
   assert.strictEqual(
-    /onclick=/.test(orderStatusHtml),
+    /onclick=/.test(ordersHtml),
     false,
-    "order-status.html carries no inline event handler (the CSP blocks them)"
+    "orders.html carries no inline event handler (the CSP blocks them)"
   );
   assert.strictEqual(
-    (orderStatusHtml.match(/<!--YL:/g) || []).length,
-    (orderStatusHtml.match(/<!--\/YL:/g) || []).length,
-    "order-status.html build markers stay paired"
+    (ordersHtml.match(/<!--YL:/g) || []).length,
+    (ordersHtml.match(/<!--\/YL:/g) || []).length,
+    "orders.html build markers stay paired"
+  );
+  assert.strictEqual(
+    /cs_live_|cs_/i.test(ordersHtml),
+    false,
+    "orders.html carries no raw Stripe cs_ / cs_live_ prefix in shopper-facing copy"
   );
 
-  /* Both fields exist on the page and in the modal, and nothing left over
-     claims the email is checked in the browser. */
+  /* Both receipt-lookup fields live on orders.html inside the secondary panel,
+     and the duplicate modals on shop.html and thank-you.html are gone. */
   assert.ok(
-    orderStatusHtml.includes('id="orderQueryInput"'),
-    "order-status.html still carries the reference input"
+    ordersHtml.includes('id="ordersReceiptLookup"'),
+    "orders.html carries the collapsible receipt lookup panel"
   );
   assert.ok(
-    orderStatusHtml.includes('id="orderEmailInput"'),
-    "order-status.html carries the email input"
+    ordersHtml.includes('id="orderQueryInput"'),
+    "orders.html carries the receipt code input"
   );
-  ["order-status.html", "thank-you.html", "shop.html"].forEach((page) => {
+  assert.ok(ordersHtml.includes('id="orderEmailInput"'), "orders.html carries the email input");
+  ["orders.html", "thank-you.html", "shop.html"].forEach((page) => {
     const src = fs.readFileSync(path.join(repoRoot, page), "utf8");
     assert.strictEqual(
       /\bverif(y|ied|ication)\b/i.test(src.replace(/Verified Stripe Payment/g, "")),
@@ -879,8 +907,16 @@ console.log("  ✓ Both the reference and the email are required and shape-check
   });
   ["thank-you.html", "shop.html"].forEach((page) => {
     const src = fs.readFileSync(path.join(repoRoot, page), "utf8");
-    assert.ok(src.includes('id="order-id-input"'), `${page} modal carries the reference input`);
-    assert.ok(src.includes('id="order-email-input"'), `${page} modal carries the email input`);
+    assert.strictEqual(
+      src.includes('id="order-status-modal"'),
+      false,
+      `${page} no longer duplicates #order-status-modal`
+    );
+    assert.strictEqual(
+      src.includes('id="openOrderStatusBtn"'),
+      false,
+      `${page} no longer carries #openOrderStatusBtn`
+    );
     assert.strictEqual(
       (src.match(/<!--YL:/g) || []).length,
       (src.match(/<!--\/YL:/g) || []).length,
@@ -902,7 +938,8 @@ console.log("  ✓ Both the reference and the email are required and shape-check
       input: mockDocument.getElementById("orderQueryInput"),
       email: mockDocument.getElementById("orderEmailInput"),
       timeline: mockDocument.getElementById("orderTimelineContainer"),
-      result: mockDocument.getElementById("orderStatusResultSection")
+      result: mockDocument.getElementById("orderStatusResultSection"),
+      details: mockDocument.getElementById("ordersReceiptLookup")
     };
   }
 
@@ -910,13 +947,20 @@ console.log("  ✓ Both the reference and the email are required and shape-check
   assert.strictEqual(ctx2.input.value, undefined, "?email= never reaches the reference input");
   assert.strictEqual(ctx2.email.value, undefined, "?email= never reaches the email input either");
   assert.strictEqual(ctx2.timeline.textContent, "", "?email= never runs a lookup");
+  assert.notStrictEqual(ctx2.details.open, true, "?email= does not open the receipt lookup panel");
 
   ctx2 = freshPageWith("?q=YL-2026-0842");
   assert.strictEqual(ctx2.input.value, undefined, "?q= does not pre-fill");
   assert.strictEqual(ctx2.timeline.textContent, "", "?q= never runs a lookup");
+  assert.notStrictEqual(ctx2.details.open, true, "?q= does not open the receipt lookup panel");
 
   ctx2 = freshPageWith("?session_id=cs_live_abc123");
   assert.strictEqual(ctx2.input.value, "cs_live_abc123", "?session_id= pre-fills the reference");
+  assert.strictEqual(
+    ctx2.details.open,
+    true,
+    "?session_id= automatically expands the receipt lookup panel"
+  );
   assert.strictEqual(
     ctx2.email.value,
     undefined,
@@ -957,6 +1001,52 @@ console.log("  ✓ Both the reference and the email are required and shape-check
       .getElementById("orderTimelineContainer")
       .textContent.includes("Paid, being packed"),
     "...and renders the answer into #orderTimelineContainer"
+  );
+
+  // 10c. Re-submitting invalid input or receiving HTTP 400 clears and hides stale results.
+  const staleTimeline = mockDocument.getElementById("orderTimelineContainer");
+  const staleSection = mockDocument.getElementById("orderStatusResultSection");
+  mockDocument.getElementById("orderQueryInput").value = "A1B2C3D4";
+  mockDocument
+    .getElementById("orderStatusPageForm")
+    .dispatchEvent({ type: "submit", preventDefault() {} });
+  await new Promise((r) => setTimeout(r, 0));
+  assert.strictEqual(
+    staleSection.hidden,
+    true,
+    "Client validation failure hides stale resultSection"
+  );
+  assert.strictEqual(
+    staleTimeline.hidden,
+    true,
+    "Client validation failure hides stale resultContainer"
+  );
+  assert.strictEqual(
+    staleTimeline.textContent,
+    "",
+    "Client validation failure clears stale resultContainer content"
+  );
+
+  // Now render a valid order again, then trigger an HTTP 400 response.
+  mockWindow.fetch = stubFetch({ status: 200, body: PAID_ORDER });
+  mockDocument.getElementById("orderQueryInput").value = "cs_live_abc123";
+  mockDocument
+    .getElementById("orderStatusPageForm")
+    .dispatchEvent({ type: "submit", preventDefault() {} });
+  await new Promise((r) => setTimeout(r, 0));
+  assert.strictEqual(staleSection.hidden, false, "Valid lookup shows resultSection again");
+
+  mockWindow.fetch = stubFetch({ status: 400, body: { error: "Invalid request" } });
+  mockDocument
+    .getElementById("orderStatusPageForm")
+    .dispatchEvent({ type: "submit", preventDefault() {} });
+  await new Promise((r) => setTimeout(r, 0));
+  assert.strictEqual(staleSection.hidden, true, "HTTP 400 hides stale resultSection");
+  assert.strictEqual(staleTimeline.hidden, true, "HTTP 400 hides stale resultContainer");
+  assert.strictEqual(
+    staleTimeline.textContent,
+    "",
+    "HTTP 400 clears stale resultContainer content"
   );
   delete mockWindow.fetch;
 

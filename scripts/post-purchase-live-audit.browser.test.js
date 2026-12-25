@@ -277,7 +277,7 @@ async function testSpanish(browser, base) {
   check('...and one order still reads "Your order" in English', heading === "Your order", heading);
   await english.close();
 
-  const status = await open(browser, base + "/order-status.html", {
+  const status = await open(browser, base + "/orders.html", {
     lang: "es",
     respond: () => ({
       status: 200,
@@ -296,15 +296,13 @@ async function testSpanish(browser, base) {
     })
   });
   const rendered = await status.page.evaluate(async (ref) => {
-    const form = Array.from(document.querySelectorAll("main form")).find((f) =>
-      f.querySelector('input[type="email"]')
-    );
+    const details = document.getElementById("ordersReceiptLookup");
+    if (details) details.open = true;
+    const form = document.getElementById("orderStatusPageForm");
     if (!form) return "no form";
-    const email = form.querySelector('input[type="email"]');
-    const reference = Array.from(form.querySelectorAll("input")).find(
-      (i) => i !== email && i.type === "text"
-    );
-    if (!reference) return "no reference field";
+    const email = document.getElementById("orderEmailInput");
+    const reference = document.getElementById("orderQueryInput");
+    if (!email || !reference) return "no reference field";
     email.value = "shopper@example.com";
     reference.value = ref;
     form.requestSubmit();

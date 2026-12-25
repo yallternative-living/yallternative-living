@@ -458,8 +458,8 @@ async function main() {
     );
     check("a javascript: tracking link is NOT rendered", dom.cards[1].track === null);
     check(
-      "each card links to order-status with its reference",
-      dom.cards[0].statusLink === "order-status.html?session_id=cs_test_newest"
+      "each card links to orders.html receipt lookup with its reference",
+      dom.cards[0].statusLink === "orders.html?session_id=cs_test_newest"
     );
     check(
       "each card has a Reorder button",
@@ -749,6 +749,79 @@ async function main() {
     );
     check("no uncaught page errors during claim flow", claimPage.pageErrors.length === 0);
     await claimPage.context.close();
+    /* ------------------------------------------------------------ 7 */
+    console.log("\nScenario 7: Consolidated receipt lookup, redirect, and stale result clearing");
+    const redir = await pageWith(browser, base, {});
+    await redir.page.goto(`${base}/order-status.html?session_id=cs_test_redirect123`, {
+      waitUntil: "networkidle2"
+    });
+    const redirState = await redir.page.evaluate(() => {
+      const details = document.getElementById("ordersReceiptLookup");
+      const input = document.getElementById("orderQueryInput");
+      const email = document.getElementById("orderEmailInput");
+      const timeline = document.getElementById("orderTimelineContainer");
+      return {
+        pathname: window.location.pathname,
+        search: window.location.search,
+        open: Boolean(details && details.open),
+        code: input ? input.value : "",
+        email: email ? email.value : "",
+        timelineText: timeline ? timeline.textContent.trim() : ""
+      };
+    });
+    check(
+      "/order-status.html?session_id=... redirects to /orders.html preserving query string",
+      redirState.pathname === "/orders.html" &&
+        redirState.search === "?session_id=cs_test_redirect123",
+      JSON.stringify(redirState)
+    );
+    check(
+      "redirected ?session_id= automatically expands #ordersReceiptLookup and pre-fills without auto-submitting",
+      redirState.open &&
+        redirState.code === "cs_test_redirect123" &&
+        redirState.email === "" &&
+        redirState.timelineText === "",
+      JSON.stringify(redirState)
+    );
+    await redir.page.type("#orderEmailInput", "shopper@example.com");
+    await redir.page.click("#orderLookupSubmitBtn");
+    const unavailableRendered = await waitFor(redir.page, () => {
+      const el = document.querySelector("#orderTimelineContainer .order-lookup-unavailable");
+      return el && !document.getElementById("orderStatusResultSection").hidden;
+    });
+    check("submitting valid format renders lookup result", !!unavailableRendered);
+
+    // Now submit an invalid 8-char short order number and verify stale result is cleared & hidden.
+    await redir.page.$eval("#orderQueryInput", (el) => {
+      el.value = "";
+    });
+    await redir.page.type("#orderQueryInput", "A1B2C3D4");
+    await redir.page.click("#orderLookupSubmitBtn");
+    await waitFor(redir.page, () => {
+      const err = document.getElementById("orderStatusError");
+      return err && !err.hidden && err.textContent.trim().length > 0;
+    });
+    const cleared = await redir.page.evaluate(() => {
+      const sec = document.getElementById("orderStatusResultSection");
+      const tl = document.getElementById("orderTimelineContainer");
+      const err = document.getElementById("orderStatusError");
+      return {
+        secHidden: Boolean(sec && sec.hidden),
+        tlHidden: Boolean(tl && tl.hidden),
+        tlText: tl ? tl.textContent.trim() : "",
+        errText: err ? err.textContent.trim() : ""
+      };
+    });
+    check(
+      "re-submitting an invalid code hides and clears stale order results with plain-language guidance",
+      cleared.secHidden &&
+        cleared.tlHidden &&
+        cleared.tlText === "" &&
+        cleared.errText.length > 0 &&
+        !/cs_/i.test(cleared.errText),
+      JSON.stringify(cleared)
+    );
+    await redir.context.close();
   } finally {
     await browser.close();
     server.close();

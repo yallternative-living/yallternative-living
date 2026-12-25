@@ -1375,7 +1375,7 @@ function testDocsAndPages() {
   );
   const footer = fs.readFileSync(path.join(ROOT, "assets/data/footer.html"), "utf8");
   assert(/href="\/orders\.html"[^>]*orders-history-link/.test(footer), "the footer links the page");
-  for (const file of ["thank-you.html", "order-status.html"]) {
+  for (const file of ["thank-you.html"]) {
     const html = fs.readFileSync(path.join(ROOT, file), "utf8");
     assert(
       /href="orders\.html"/.test(html) && /orders-history-link/.test(html),
