@@ -314,10 +314,24 @@ function assert(condition, message) {
       await page.setViewport({ width: 1200, height: 800 });
       await page.goto(`${baseUrl}/orders.html`, { waitUntil: "networkidle2" });
 
+      async function clickOrderSubmit() {
+        /* Cancel any in-flight smooth scroll (e.g. land() scrolling the result
+           panel to the top, which parks #orderLookupSubmitBtn behind the sticky
+           .site-header/.announcement-bar where Puppeteer's scrollIntoViewIfNeeded
+           treats it as already in-viewport and clicks a header nav link). */
+        await page.$eval("#orderLookupSubmitBtn", (el) =>
+          el.scrollIntoView({ behavior: "instant", block: "center" })
+        );
+        await page.click("#orderLookupSubmitBtn");
+      }
+
       // Verify Collapsible Receipt Lookup Panel Presence & Expand
       const panelExists = await page.$eval("#ordersReceiptLookup", (el) => !!el);
       assert(panelExists, "Receipt lookup panel #ordersReceiptLookup exists in DOM");
 
+      await page.$eval("#ordersReceiptLookup summary", (el) =>
+        el.scrollIntoView({ behavior: "instant", block: "center" })
+      );
       await page.click("#ordersReceiptLookup summary");
       await sleep(200);
       const isPanelOpen = await page.$eval(
@@ -344,7 +358,7 @@ function assert(condition, message) {
       assert(!fields.slip, "The fabricated packing slip is gone (H-6)");
 
       // Test Empty Input Validation
-      await page.click("#orderLookupSubmitBtn");
+      await clickOrderSubmit();
       await sleep(150);
       const errorVisible = await page.$eval(
         "#orderStatusError",
@@ -356,7 +370,7 @@ function assert(condition, message) {
       const refInput = await page.$("#orderQueryInput");
       await refInput.click({ clickCount: 3 });
       await refInput.type("cs_test_9876543210");
-      await page.click("#orderLookupSubmitBtn");
+      await clickOrderSubmit();
       await sleep(150);
       const refOnlyRejected = await page.evaluate(() => {
         const err = document.getElementById("orderStatusError");
@@ -376,7 +390,7 @@ function assert(condition, message) {
       const emailInput = await page.$("#orderEmailInput");
       await emailInput.click({ clickCount: 3 });
       await emailInput.type("southern_customer@domain.com");
-      await page.click("#orderLookupSubmitBtn");
+      await clickOrderSubmit();
 
       let handoffText = "";
       try {
@@ -429,10 +443,11 @@ function assert(condition, message) {
       // lookup, and clears stale results while showing plain-language guidance.
       await page.$eval("#orderQueryInput", (el) => {
         el.value = "";
+        el.scrollIntoView({ behavior: "instant", block: "center" });
       });
       const refInput2 = await page.$("#orderQueryInput");
       await refInput2.type("southern_customer@domain.com");
-      await page.click("#orderLookupSubmitBtn");
+      await clickOrderSubmit();
       await sleep(150);
       const emailAsRefRejected = await page.$eval(
         "#orderStatusError",
@@ -446,10 +461,11 @@ function assert(condition, message) {
       // Test Unrecognized Order Reference
       await page.$eval("#orderQueryInput", (el) => {
         el.value = "";
+        el.scrollIntoView({ behavior: "instant", block: "center" });
       });
       const refInput3 = await page.$("#orderQueryInput");
       await refInput3.type("INVALID-UNKNOWN-REF-12345");
-      await page.click("#orderLookupSubmitBtn");
+      await clickOrderSubmit();
       await sleep(150);
       const unrecognizedText = await page.$eval("#orderStatusError", (el) => el.textContent);
       assert(

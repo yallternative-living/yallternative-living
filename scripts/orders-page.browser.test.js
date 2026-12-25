@@ -929,6 +929,9 @@ async function main() {
       JSON.stringify(redirState)
     );
     await redir.page.type("#orderEmailInput", "shopper@example.com");
+    await redir.page.$eval("#orderLookupSubmitBtn", (el) =>
+      el.scrollIntoView({ behavior: "instant", block: "center" })
+    );
     await redir.page.click("#orderLookupSubmitBtn");
     const unavailableRendered = await waitFor(redir.page, () => {
       const el = document.querySelector("#orderTimelineContainer .order-lookup-unavailable");
@@ -939,8 +942,12 @@ async function main() {
     // Now submit an invalid code and verify stale result is cleared & hidden.
     await redir.page.$eval("#orderQueryInput", (el) => {
       el.value = "";
+      el.scrollIntoView({ behavior: "instant", block: "center" });
     });
     await redir.page.type("#orderQueryInput", "NOT-A-CODE");
+    await redir.page.$eval("#orderLookupSubmitBtn", (el) =>
+      el.scrollIntoView({ behavior: "instant", block: "center" })
+    );
     await redir.page.click("#orderLookupSubmitBtn");
     await waitFor(redir.page, () => {
       const err = document.getElementById("orderStatusError");

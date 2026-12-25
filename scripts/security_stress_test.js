@@ -182,6 +182,9 @@ function createStaticServer(port = 8086) {
       });
 
       await page.type("#orderQueryInput", payload);
+      await page.$eval("#orderLookupSubmitBtn", (el) =>
+        el.scrollIntoView({ behavior: "instant", block: "center" })
+      );
       await page.click("#orderLookupSubmitBtn");
 
       const triggered = await page.evaluate(() => window.__XSS_TRIGGERED__);
