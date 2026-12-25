@@ -127,7 +127,7 @@ export async function signToken(secret, claims) {
   } else if (typeof params.email !== "string" || !params.email.includes("@")) {
     throw new TypeError("magic-link: email is required.");
   }
-  if (typeof params.purpose !== "string" || !/^[a-z0-9-]{3,32}$/.test(params.purpose)) {
+  if (typeof params.purpose !== "string" || !/^[a-z0-9_-]{3,32}$/.test(params.purpose)) {
     throw new TypeError("magic-link: purpose must be a short lowercase slug.");
   }
   const ceiling = Math.min(

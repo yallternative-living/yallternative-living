@@ -57,8 +57,10 @@
  * off the shelf, so a second payment on the same order or a redelivered
  * webhook moves nothing, and the SKU -> product map the register's items
  * resolve through.
+ * v11 (2026-12-24) added order_claims -- self-serve exchange and damage-claim
+ * records behind /orders.html (workers/state/claims.js, workers/routes/claims.js).
  */
-export const SCHEMA_VERSION = 10;
+export const SCHEMA_VERSION = 11;
 
 /** Verbatim from workers/schema.sql. Keep the two in sync -- worker-state.test.js compares every statement. */
 export const SCHEMA_STATEMENTS = [
@@ -262,7 +264,23 @@ export const SCHEMA_STATEMENTS = [
   last_pushed_count  INTEGER,
   last_pushed_at     INTEGER
 )`,
-  `CREATE INDEX IF NOT EXISTS square_catalog_product ON square_catalog (product_id)`
+  `CREATE INDEX IF NOT EXISTS square_catalog_product ON square_catalog (product_id)`,
+  // v11: self-serve order claims (see workers/schema.sql and workers/state/claims.js)
+  `CREATE TABLE IF NOT EXISTS order_claims (
+  id          TEXT PRIMARY KEY,
+  session_id  TEXT NOT NULL,
+  email_hash  TEXT NOT NULL,
+  claim_type  TEXT NOT NULL CHECK (claim_type IN ('damaged','wrong_item','exchange')),
+  resolution  TEXT NOT NULL CHECK (resolution IN ('replacement','refund','exchange')),
+  items_json  TEXT NOT NULL,
+  notes       TEXT NOT NULL DEFAULT '',
+  photo_count INTEGER NOT NULL DEFAULT 0,
+  status      TEXT NOT NULL DEFAULT 'submitted',
+  created_at  INTEGER NOT NULL,
+  updated_at  INTEGER NOT NULL
+)`,
+  `CREATE INDEX IF NOT EXISTS order_claims_session ON order_claims (session_id, created_at)`,
+  `CREATE INDEX IF NOT EXISTS order_claims_email_hash ON order_claims (email_hash, created_at)`
 ];
 
 /**

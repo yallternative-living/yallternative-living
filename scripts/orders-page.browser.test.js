@@ -133,7 +133,9 @@ const ORDERS = {
       ]
     }
   ],
-  loyalty: { balance: 40, threshold: 100, rewardCents: 500, pointsToReward: 60 }
+  loyalty: { balance: 40, threshold: 100, rewardCents: 500, pointsToReward: 60 },
+  claims: [],
+  claimToken: "v1.mock-claim-session-token.sig"
 };
 
 /**
@@ -144,7 +146,7 @@ const ORDERS = {
 async function pageWith(browser, base, scenario) {
   const context = await browser.createBrowserContext();
   const page = await context.newPage();
-  const seen = { link: [], list: [] };
+  const seen = { link: [], list: [], claims: [] };
   const pageErrors = [];
   page.on("pageerror", (err) => pageErrors.push(String(err)));
   await page.setRequestInterception(true);
@@ -164,6 +166,31 @@ async function pageWith(browser, base, scenario) {
     if (pathname === "/api/orders/request-link") {
       seen.link.push({ method: req.method(), body: req.postData() || "" });
       const answer = scenario.link || { status: 200, body: { ok: true, message: "neutral" } };
+      return respond(answer.status, answer.body);
+    }
+    if (pathname === "/api/orders/claims") {
+      seen.claims.push({
+        method: req.method(),
+        auth: req.headers().authorization || "",
+        body: req.postData() || ""
+      });
+      const answer = scenario.claims || {
+        status: 200,
+        body: {
+          ok: true,
+          reference: "YL-RC-TEST-1234",
+          emailed: true,
+          claim: {
+            id: "YL-RC-TEST-1234",
+            sessionId: "cs_test_newest",
+            claimType: "exchange",
+            resolution: "exchange",
+            items: [{ name: plainProduct.name, quantity: 1 }],
+            photoCount: 0,
+            status: "submitted"
+          }
+        }
+      };
       return respond(answer.status, answer.body);
     }
     if (pathname && pathname.startsWith("/api/orders")) {
@@ -631,6 +658,97 @@ async function main() {
       )
     );
     await on.context.close();
+
+    /* ------------------------------------------------------------ 6 */
+    console.log("Scenario 6: self-serve order claim drawer & badges");
+    const claimPage = await pageWith(browser, base, {});
+    await claimPage.page.goto(`${base}/orders.html?token=v1.claim-flow.sig`, {
+      waitUntil: "networkidle2"
+    });
+    const claimBtnReady = await waitFor(
+      claimPage.page,
+      () => !!document.querySelector(".orders-claim-btn")
+    );
+    check("each order card renders a Request exchange or report damage button", !!claimBtnReady);
+
+    // Ensure claimToken is kept strictly in memory (never URL, localStorage, or sessionStorage)
+    const tokenLeaked = await claimPage.page.evaluate(() => {
+      const tok = "mock-claim-session-token";
+      const inUrl = window.location.href.includes(tok);
+      const inLocal = JSON.stringify(window.localStorage || {}).includes(tok);
+      const inSession = JSON.stringify(window.sessionStorage || {}).includes(tok);
+      return inUrl || inLocal || inSession;
+    });
+    check("claimToken is never stored in URL, localStorage, or sessionStorage", !tokenLeaked);
+
+    // Open claim drawer on first order card
+    await claimPage.page.click(".orders-claim-btn");
+    const drawerState = await claimPage.page.evaluate(() => {
+      const dlg = document.getElementById("ordersClaimDialog");
+      const items = document.querySelectorAll("#ordersClaimItems .orders-claim-item-row");
+      return { open: !!(dlg && dlg.open), itemCount: items.length };
+    });
+    check("clicking the claim button opens the claim dialog", drawerState.open);
+    check(
+      "claim drawer pre-populates all line items from order.items",
+      drawerState.itemCount === ORDERS.orders[0].items.length,
+      `got ${drawerState.itemCount}`
+    );
+
+    // Check one item and submit damaged claim without photo -> blocked with inline error
+    await claimPage.page.click('#ordersClaimItems input[type="checkbox"]');
+    await claimPage.page.click("#ordersClaimSubmitBtn");
+    const damageErr = await claimPage.page.evaluate(() => {
+      const el = document.getElementById("ordersClaimError");
+      return el && !el.hidden ? el.textContent.trim() : "";
+    });
+    check(
+      "damaged claim without photo shows inline validation error and blocks submission",
+      /photo/i.test(damageErr) && claimPage.seen.claims.length === 0,
+      damageErr
+    );
+
+    // Switch to exchange -> shows hygiene final-sale notice, postage rule, and Need help? link
+    await claimPage.page.select("#ordersClaimType", "exchange");
+    const exchangePolicy = await claimPage.page.evaluate(() => {
+      const box = document.getElementById("ordersClaimPolicyNote");
+      return {
+        text: box ? box.textContent : "",
+        hasHelpLink: !!(box && box.querySelector('a[href^="/contact.html"]'))
+      };
+    });
+    check(
+      "exchange mode shows hygiene final-sale notice and postage rule with Need help? link",
+      /final sale/i.test(exchangePolicy.text) &&
+        /shipping/i.test(exchangePolicy.text) &&
+        exchangePolicy.hasHelpLink,
+      exchangePolicy.text
+    );
+
+    // Submit exchange claim
+    await claimPage.page.click("#ordersClaimSubmitBtn");
+    const refShown = await waitFor(claimPage.page, () => {
+      const box = document.getElementById("ordersClaimSuccess");
+      return box && !box.hidden ? box.textContent : "";
+    });
+    check(
+      "submitting valid claim sends Authorization Bearer token and displays YL-RC reference",
+      /YL-RC-TEST-1234/.test(refShown || "") &&
+        claimPage.seen.claims.length === 1 &&
+        claimPage.seen.claims[0].auth === "Bearer v1.mock-claim-session-token.sig",
+      JSON.stringify({ refShown, calls: claimPage.seen.claims })
+    );
+    const badgeText = await claimPage.page.evaluate(() => {
+      const badge = document.querySelector(".orders-claim-badge");
+      return badge ? badge.textContent.trim() : "";
+    });
+    check(
+      "order card immediately displays the submitted claim reference badge",
+      /YL-RC-TEST-1234/.test(badgeText),
+      badgeText
+    );
+    check("no uncaught page errors during claim flow", claimPage.pageErrors.length === 0);
+    await claimPage.context.close();
   } finally {
     await browser.close();
     server.close();

@@ -27,6 +27,7 @@
  *   POST /api/loyalty-balance        read a points balance (token required)
  *   POST /api/orders/request-link    email a one-time order-history link (routes/orders.js)
  *   GET  /api/orders?token=          the orders behind that link, once
+ *   POST /api/orders/claims          self-serve exchange / damage claim  (routes/claims.js)
  *   GET  /api/unfulfilled-orders     admin fulfillment order list (routes/fulfillment.js)
  *   GET  /api/fulfillment/orders     admin fulfillment order list (routes/fulfillment.js)
  *   GET/POST /api/fulfillment/inventory  admin live inventory read/update (routes/fulfillment.js)
@@ -238,6 +239,7 @@ import { handleGiftNote } from "./routes/gift-note.js";
 import { handleMarketAlerts } from "./routes/market-alerts.js";
 import { handleSquareWebhook } from "./routes/square-webhook.js";
 import { handleOrdersList, handleOrdersRequestLink } from "./routes/orders.js";
+import { handleOrderClaim } from "./routes/claims.js";
 import {
   handleUnfulfilledOrders,
   handleFulfillOrder,
@@ -1956,6 +1958,7 @@ const ROUTES = {
   // MAGIC_LINK_SECRET requirement as the retention routes, same 503 without.
   "/orders/request-link": handleOrdersRequestLink,
   "/orders": handleOrdersList,
+  "/orders/claims": handleOrderClaim,
   // All fulfilment routes are listed here even though several are GET-only
   // (and /fulfillment/inventory handles both GET and POST) and are dispatched
   // by their own branches below. The router's `known` check is

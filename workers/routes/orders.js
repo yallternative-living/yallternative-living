@@ -65,6 +65,8 @@ import {
 import { balance } from "../state/loyalty.js";
 import { hashEmail, normalizeEmail, suppressionReason } from "../state/retention.js";
 import { emailForHash, hasOrders, listOrders, MAX_ORDERS_LISTED } from "../state/orders.js";
+import { listClaimsForOrders } from "../state/claims.js";
+import { ORDER_CLAIM_TOKEN_PURPOSE, ORDER_CLAIM_TOKEN_TTL_SECONDS } from "./claims.js";
 import { loadSiteSettings } from "../state/site-data.js";
 import { fromAddress, sendEmail } from "./gift-cards.js";
 import {
@@ -287,6 +289,21 @@ export async function handleOrdersList(request, env, origin, ctx) {
   // two concurrent reads is harmless, while a D1 error AFTER the burn would
   // spend the link on the page's "try again" -- which would then be a 403.
   const orders = await listOrders(env.STATE_DB, emailHash, MAX_ORDERS_LISTED);
+  const claims = await listClaimsForOrders(
+    env.STATE_DB,
+    emailHash,
+    orders.map((o) => o.sessionId)
+  );
+  const claimsBySession = new Map();
+  for (const claim of claims) {
+    const bucket = claimsBySession.get(claim.sessionId);
+    if (bucket) bucket.push(claim);
+    else claimsBySession.set(claim.sessionId, [claim]);
+  }
+  const ordersWithClaims = orders.map((order) => ({
+    ...order,
+    claims: claimsBySession.get(order.sessionId) || []
+  }));
 
   let loyalty = null;
   const site = await loadSiteSettings(env, ctx);
@@ -306,5 +323,22 @@ export async function handleOrdersList(request, env, origin, ctx) {
   const first = await burnToken(env.STATE_DB, check.tokenId, check.expiresAt);
   if (!first) return json({ error: BAD_LINK_MESSAGE }, 403, origin, env);
 
-  return json({ orders, loyalty }, 200, origin, env);
+  const claimSession = await signToken(config.signingSecret, {
+    subject: await sealSubject(config.signingSecret, emailHash),
+    purpose: ORDER_CLAIM_TOKEN_PURPOSE,
+    ttlSeconds: ORDER_CLAIM_TOKEN_TTL_SECONDS
+  });
+
+  return json(
+    {
+      orders: ordersWithClaims,
+      loyalty,
+      claims,
+      claimToken: claimSession.token,
+      claimTokenExpiresAt: claimSession.expiresAt
+    },
+    200,
+    origin,
+    env
+  );
 }
