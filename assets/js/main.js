@@ -1367,7 +1367,61 @@
       window.history.replaceState({}, "", window.location.pathname + window.location.hash);
     }
   }
+  var MAX_REVIEW_PHOTOS = 3;
+  var MAX_REVIEW_PHOTO_BYTES = 4 * 1024 * 1024;
+  var MAX_REVIEW_TOTAL_PHOTO_BYTES = 10 * 1024 * 1024;
+  var ALLOWED_REVIEW_PHOTO_TYPES = ["image/jpeg", "image/png", "image/webp"];
+
+  function validateReviewPhotos(files) {
+    var list = files && typeof files.length === "number" ? Array.prototype.slice.call(files) : [];
+    if (list.length === 0) return "";
+    if (list.length > MAX_REVIEW_PHOTOS) {
+      return "You can attach up to " + MAX_REVIEW_PHOTOS + " photos per review.";
+    }
+    var total = 0;
+    for (var i = 0; i < list.length; i++) {
+      var f = list[i];
+      var mime = String((f && f.type) || "")
+        .trim()
+        .toLowerCase();
+      if (ALLOWED_REVIEW_PHOTO_TYPES.indexOf(mime) === -1) {
+        return "Photos must be JPEG, PNG, or WebP images.";
+      }
+      var size = Number(f && f.size) || 0;
+      if (size <= 0) {
+        return "One of the selected photos is empty.";
+      }
+      if (size > MAX_REVIEW_PHOTO_BYTES) {
+        return "Each photo must be 4 MB or smaller.";
+      }
+      total += size;
+      if (total > MAX_REVIEW_TOTAL_PHOTO_BYTES) {
+        return "Total photo size must be 10 MB or smaller.";
+      }
+    }
+    return "";
+  }
+
+  function setReviewPhotoError(form, photoInput, msg) {
+    var errEl = form.querySelector(".review-photo-error");
+    if (errEl) {
+      errEl.textContent = msg || "";
+      errEl.hidden = !msg;
+    }
+    if (photoInput) {
+      if (msg) photoInput.setAttribute("aria-invalid", "true");
+      else photoInput.removeAttribute("aria-invalid");
+    }
+  }
+
   reviewForms.forEach(function (form) {
+    var photoInput = form.querySelector('input[type="file"][name="photos"]');
+    if (photoInput) {
+      photoInput.addEventListener("change", function () {
+        var photoErr = validateReviewPhotos(photoInput.files);
+        setReviewPhotoError(form, photoInput, photoErr);
+      });
+    }
     form.addEventListener("submit", function (e) {
       if (form.action.indexOf("YOUR_FORMSPREE_FORM_ID") !== -1) {
         e.preventDefault();
@@ -1377,6 +1431,16 @@
           "shop@yallternativeliving.com"
         );
         return;
+      }
+
+      if (photoInput) {
+        var photoErr = validateReviewPhotos(photoInput.files);
+        setReviewPhotoError(form, photoInput, photoErr);
+        if (photoErr) {
+          e.preventDefault();
+          if (typeof photoInput.focus === "function") photoInput.focus();
+          return;
+        }
       }
 
       if (!window.fetch) return; // let the native POST proceed with JS off/unsupported
@@ -1410,6 +1474,7 @@
           if (result.ok && body && body.sent === true) {
             var oldFallback = form.querySelector(".form-fallback-note");
             if (oldFallback) oldFallback.remove();
+            setReviewPhotoError(form, photoInput, "");
             if (wrap) {
               wrap.classList.add("is-submitted");
               if (typeof wrap.scrollIntoView === "function") {
@@ -3673,6 +3738,7 @@
     document.body.appendChild(dialog);
 
     var currentImages = [];
+    var currentAlts = [];
     var currentIndex = 0;
     var currentProduct = null;
     var isZoomed = false;
@@ -3732,11 +3798,14 @@
       var total = currentImages.length;
       var photoLabel = total > 1 ? "Photo " + (currentIndex + 1) + " of " + total : "Photo";
       var customAlt =
-        currentProduct &&
-        (currentIndex === 0
-          ? currentProduct.imageAlt && String(currentProduct.imageAlt).trim()
-          : Array.isArray(currentProduct.images) &&
-            imgItemAlt(currentProduct.images[currentIndex - 1]));
+        (currentProduct &&
+          (currentIndex === 0
+            ? currentProduct.imageAlt && String(currentProduct.imageAlt).trim()
+            : Array.isArray(currentProduct.images) &&
+              imgItemAlt(currentProduct.images[currentIndex - 1]))) ||
+        (Array.isArray(currentAlts) && currentAlts[currentIndex]
+          ? String(currentAlts[currentIndex]).trim()
+          : "");
       var alt =
         customAlt ||
         (currentProduct
@@ -3880,8 +3949,9 @@
       }
     );
 
-    window.openLightbox = function (images, startSrc, productId) {
+    window.openLightbox = function (images, startSrc, productId, alts) {
       currentImages = images || [];
+      currentAlts = Array.isArray(alts) ? alts : [];
       currentProduct = null;
       if (productId) {
         var lbMap = getProductMap();
@@ -5852,6 +5922,91 @@
     });
   }
 
+  function normalizeReviewPhotos(photos, reviewerName, productName) {
+    if (!Array.isArray(photos) || !photos.length) return [];
+    var raw = [];
+    for (var i = 0; i < photos.length && raw.length < MAX_REVIEW_PHOTOS; i++) {
+      var item = photos[i];
+      var rawSrc =
+        typeof item === "string"
+          ? item.trim()
+          : item && typeof item === "object"
+            ? String(item.photo || item.src || item.image || "").trim()
+            : "";
+      if (!rawSrc) continue;
+      var src = /^assets\//i.test(rawSrc) ? "/" + rawSrc : rawSrc;
+      if (!(/^\/(?!\/)/.test(src) || /^https?:\/\//i.test(src))) continue;
+      var customAlt =
+        item && typeof item === "object" && typeof item.alt === "string" ? item.alt.trim() : "";
+      raw.push({ src: src, customAlt: customAlt });
+    }
+    var total = raw.length;
+    var who = String(reviewerName || "a customer").trim();
+    var prod = String(productName || "").trim();
+    return raw.map(function (entry, idx) {
+      var fallbackAlt =
+        "Customer photo by " +
+        who +
+        (prod ? " of " + prod : "") +
+        (total > 1 ? " (" + (idx + 1) + " of " + total + ")" : "");
+      return { src: entry.src, alt: entry.customAlt || fallbackAlt };
+    });
+  }
+
+  function renderReviewPhotosHtml(r, product) {
+    var photos = normalizeReviewPhotos(r && r.photos, r && r.name, product && product.name);
+    if (!photos.length) return "";
+    var total = photos.length;
+    var buttons = photos
+      .map(function (photo, idx) {
+        var label =
+          "View customer photo" +
+          (total > 1 ? " " + (idx + 1) + " of " + total : "") +
+          ": " +
+          photo.alt;
+        return (
+          '<button type="button" class="review-photo-btn" data-photo-src="' +
+          attrEsc(photo.src) +
+          '" data-photo-index="' +
+          idx +
+          '" aria-label="' +
+          attrEsc(label) +
+          '"><img src="' +
+          attrEsc(photo.src) +
+          '" alt="' +
+          attrEsc(photo.alt) +
+          '" width="72" height="72" loading="lazy" decoding="async"></button>'
+        );
+      })
+      .join("");
+    return (
+      '<div class="review-photos" role="group" aria-label="Customer photos">' + buttons + "</div>"
+    );
+  }
+
+  document.addEventListener("click", function (e) {
+    var btn =
+      e.target && typeof e.target.closest === "function"
+        ? e.target.closest(".review-photo-btn")
+        : null;
+    if (!btn || typeof window.openLightbox !== "function") return;
+    var group = btn.closest(".review-photos");
+    if (!group) return;
+    var btns = group.querySelectorAll(".review-photo-btn");
+    var srcs = [];
+    var alts = [];
+    for (var i = 0; i < btns.length; i++) {
+      var src = btns[i].getAttribute("data-photo-src");
+      if (src) {
+        srcs.push(src);
+        var img = btns[i].querySelector("img");
+        alts.push((img && img.getAttribute("alt")) || btns[i].getAttribute("aria-label") || "");
+      }
+    }
+    var startSrc = btn.getAttribute("data-photo-src") || srcs[0];
+    if (srcs.length) window.openLightbox(srcs, startSrc, null, alts);
+  });
+
   function renderReviewCardHtml(r, product) {
     if (!r) return "";
     var full = Math.max(0, Math.min(5, Math.round(r.rating || 0)));
@@ -5892,6 +6047,8 @@
       (productLabel ? " · " + productLabel : "") +
       (r.date ? " · " + formatReviewDate(r.date) : "");
 
+    var photosHtml = renderReviewPhotosHtml(r, product);
+
     /* Owner replies are optional, CMS-authored copy (admin/config.yml's
        reviews.ownerReply) -- never generated, always clearly attributed so
        it reads as a reply, not a second customer review. */
@@ -5917,6 +6074,7 @@
       "<p>&ldquo;" +
       attrEsc(r.text || "") +
       "&rdquo;</p>" +
+      photosHtml +
       "<footer>" +
       byline +
       "</footer>" +
@@ -15964,6 +16122,8 @@
       analyticsBeforeSend: analyticsBeforeSend,
       analyticsAllowedQuery: analyticsAllowedQuery,
       setupPastEventsRotation: setupPastEventsRotation,
+      validateReviewPhotos: validateReviewPhotos,
+      renderReviewPhotosHtml: renderReviewPhotosHtml,
       _resetState: function () {
         wishCache = null;
         wishSet = null;

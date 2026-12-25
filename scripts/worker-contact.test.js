@@ -418,6 +418,235 @@ async function run() {
         "malformed multipart HTTP response stays unchanged and omits cause"
       );
     }
+
+    // 10. Review photo uploads: valid JPEG/PNG/WebP attachments, magic-byte & size validation, /api/contact stays text-only
+    {
+      const JPEG_BYTES = new Uint8Array([
+        0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0x46, 0x00, 0x01, 0x01, 0x00, 0x00,
+        0x01
+      ]);
+      const PNG_BYTES = new Uint8Array([
+        0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44,
+        0x52
+      ]);
+      const WEBP_BYTES = new Uint8Array([
+        0x52, 0x49, 0x46, 0x46, 0x24, 0x00, 0x00, 0x00, 0x57, 0x45, 0x42, 0x50, 0x56, 0x50, 0x38,
+        0x20
+      ]);
+      const FAKE_BYTES = new Uint8Array([
+        0x25, 0x50, 0x44, 0x46, 0x2d, 0x31, 0x2e, 0x37, 0x0a, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+        0x00
+      ]);
+
+      function makePhotoRequest(path, fields, photos, opts = {}) {
+        const fd = new FormData();
+        Object.entries(fields).forEach(([k, v]) => fd.append(k, v));
+        (photos || []).forEach((p) => {
+          fd.append(p.field || "photos", new File([p.bytes], p.name, { type: p.type }));
+        });
+        return new Request(`https://yallternativeliving.com${path}`, {
+          method: "POST",
+          headers: {
+            Origin: "https://yallternativeliving.com",
+            Accept: "application/json",
+            "CF-Connecting-IP": opts.ip || "198.51.100.40",
+            ...(opts.headers || {})
+          },
+          body: fd
+        });
+      }
+
+      // 10a. 0 photos (empty unselected file input) still succeeds with no attachments
+      mockResend([{ status: 200 }, { status: 200 }]);
+      const zeroRes = await worker.fetch(
+        makePhotoRequest(
+          "/api/review",
+          {
+            name: "Sam",
+            email: "sam@example.com",
+            product: "Sleep Salve",
+            rating: "5",
+            review: "Soothing!"
+          },
+          [{ bytes: new Uint8Array(0), name: "", type: "application/octet-stream" }],
+          { ip: "198.51.100.41" }
+        ),
+        baseEnv()
+      );
+      eq(zeroRes.status, 200, "review with empty unselected file input returns 200");
+      eq(resendCalls.length, 2, "review with 0 photos sends owner + confirmation emails");
+      eq(resendCalls[0].body.attachments, undefined, "0-photo review omits Resend attachments");
+
+      // 10b. 3 valid JPEG, PNG, and WebP photos forwarded as Resend attachments on owner email only
+      mockResend([{ status: 200 }, { status: 200 }]);
+      const validRes = await worker.fetch(
+        makePhotoRequest(
+          "/api/review",
+          {
+            name: "Jess",
+            email: "jess@example.com",
+            product: "Sleep Salve",
+            rating: "5",
+            review: "Love the texture!"
+          },
+          [
+            { bytes: JPEG_BYTES, name: "jar.jpg", type: "image/jpeg" },
+            { bytes: PNG_BYTES, name: "swatches.png", type: "image/png" },
+            { bytes: WEBP_BYTES, name: "shelf.webp", type: "image/webp" }
+          ],
+          { ip: "198.51.100.42" }
+        ),
+        baseEnv()
+      );
+      eq(validRes.status, 200, "review with 3 valid JPEG/PNG/WebP photos returns 200");
+      eq(await validRes.json(), { ok: true, sent: true }, "valid photo review confirms sent: true");
+      eq(resendCalls.length, 2, "valid photo review sends owner + confirmation emails");
+      eq(
+        resendCalls[0].body.attachments.map((a) => [a.filename, a.content_type]),
+        [
+          ["review-photo-1.jpg", "image/jpeg"],
+          ["review-photo-2.png", "image/png"],
+          ["review-photo-3.webp", "image/webp"]
+        ],
+        "owner email receives 3 base64 attachments with canonical filenames and MIME types"
+      );
+      ok(
+        resendCalls[0].body.attachments.every(
+          (a) => typeof a.content === "string" && a.content.length > 0
+        ),
+        "each Resend attachment has non-empty base64 content"
+      );
+      ok(
+        resendCalls[0].body.text.includes("3 photos attached"),
+        "owner notification mentions attached photo count"
+      );
+      eq(
+        resendCalls[1].body.attachments,
+        undefined,
+        "customer confirmation email never includes attachments"
+      );
+
+      // 10c. Spoofed file extension (PDF bytes claiming image/jpeg) -> HTTP 400
+      mockResend([]);
+      const spoofRes = await worker.fetch(
+        makePhotoRequest(
+          "/api/review",
+          { name: "Bad", product: "Sleep Salve", rating: "5", review: "Nice" },
+          [{ bytes: FAKE_BYTES, name: "fake.jpg", type: "image/jpeg" }],
+          { ip: "198.51.100.43" }
+        ),
+        baseEnv()
+      );
+      eq(spoofRes.status, 400, "spoofed JPEG magic bytes rejected with HTTP 400");
+      const spoofBody = await spoofRes.json();
+      ok(
+        spoofBody.error && spoofBody.error.includes("valid JPEG, PNG, or WebP"),
+        "spoofed photo returns clear error message"
+      );
+      eq(resendCalls.length, 0, "spoofed photo sends zero Resend emails");
+
+      // 10d. Unsupported MIME type -> HTTP 400
+      mockResend([]);
+      const gifRes = await worker.fetch(
+        makePhotoRequest(
+          "/api/review",
+          { name: "Bad", product: "Sleep Salve", rating: "5", review: "Nice" },
+          [{ bytes: JPEG_BYTES, name: "anim.gif", type: "image/gif" }],
+          { ip: "198.51.100.44" }
+        ),
+        baseEnv()
+      );
+      eq(gifRes.status, 400, "unsupported MIME type rejected with HTTP 400");
+
+      // 10e. 4 photos -> HTTP 400
+      mockResend([]);
+      const fourRes = await worker.fetch(
+        makePhotoRequest(
+          "/api/review",
+          { name: "TooMany", product: "Sleep Salve", rating: "5", review: "Nice" },
+          [
+            { bytes: JPEG_BYTES, name: "1.jpg", type: "image/jpeg" },
+            { bytes: JPEG_BYTES, name: "2.jpg", type: "image/jpeg" },
+            { bytes: JPEG_BYTES, name: "3.jpg", type: "image/jpeg" },
+            { bytes: JPEG_BYTES, name: "4.jpg", type: "image/jpeg" }
+          ],
+          { ip: "198.51.100.45" }
+        ),
+        baseEnv()
+      );
+      eq(fourRes.status, 400, "more than 3 review photos rejected with HTTP 400");
+      eq(resendCalls.length, 0, "4-photo review sends zero Resend emails");
+
+      // 10f. Single photo > 4 MB -> HTTP 413
+      mockResend([]);
+      const bigPhoto = new Uint8Array(4 * 1024 * 1024 + 16);
+      bigPhoto.set(JPEG_BYTES, 0);
+      const bigRes = await worker.fetch(
+        makePhotoRequest(
+          "/api/review",
+          { name: "Big", product: "Sleep Salve", rating: "5", review: "Nice" },
+          [{ bytes: bigPhoto, name: "huge.jpg", type: "image/jpeg" }],
+          { ip: "198.51.100.46" }
+        ),
+        baseEnv()
+      );
+      eq(bigRes.status, 413, "single photo > 4 MB rejected with HTTP 413");
+
+      // 10g. 3 photos each 3.6 MB (total 10.8 MB > 10 MB) -> HTTP 413
+      mockResend([]);
+      const medPhoto = new Uint8Array(Math.floor(3.6 * 1024 * 1024));
+      medPhoto.set(JPEG_BYTES, 0);
+      const totalBigRes = await worker.fetch(
+        makePhotoRequest(
+          "/api/review",
+          { name: "TotalBig", product: "Sleep Salve", rating: "5", review: "Nice" },
+          [
+            { bytes: medPhoto, name: "a.jpg", type: "image/jpeg" },
+            { bytes: medPhoto, name: "b.jpg", type: "image/jpeg" },
+            { bytes: medPhoto, name: "c.jpg", type: "image/jpeg" }
+          ],
+          { ip: "198.51.100.47" }
+        ),
+        baseEnv()
+      );
+      eq(totalBigRes.status, 413, "total photos > 10 MB rejected with HTTP 413");
+
+      // 10h. Request Content-Length > 11 MB -> HTTP 413
+      mockResend([]);
+      const overCapRes = await worker.fetch(
+        new Request("https://yallternativeliving.com/api/review", {
+          method: "POST",
+          headers: {
+            Origin: "https://yallternativeliving.com",
+            Accept: "application/json",
+            "Content-Type": "multipart/form-data; boundary=---test",
+            "Content-Length": String(11 * 1024 * 1024 + 1),
+            "CF-Connecting-IP": "198.51.100.48"
+          },
+          body: ""
+        }),
+        baseEnv()
+      );
+      eq(overCapRes.status, 413, "Content-Length > 11 MB rejected with HTTP 413");
+
+      // 10i. /api/contact stays text-only (ignores uploaded files, sends no attachments)
+      mockResend([{ status: 200 }, { status: 200 }]);
+      const contactWithFileRes = await worker.fetch(
+        makePhotoRequest(
+          "/api/contact",
+          { name: "Alex", email: "alex@example.com", message: "Quick question!" },
+          [{ bytes: JPEG_BYTES, name: "pic.jpg", type: "image/jpeg" }],
+          { ip: "198.51.100.49" }
+        ),
+        baseEnv()
+      );
+      eq(contactWithFileRes.status, 200, "/api/contact succeeds and ignores file entries");
+      eq(
+        resendCalls[0].body.attachments,
+        undefined,
+        "/api/contact never attaches uploaded files to Resend"
+      );
+    }
   } finally {
     global.fetch = originalFetch;
   }

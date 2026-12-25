@@ -1958,6 +1958,44 @@
                           : null
                       ),
                       h("p", { className: "cms-review-quote" }, "“" + text + "”"),
+                      Array.isArray(r.photos) && r.photos.length > 0
+                        ? h(
+                            "div",
+                            {
+                              className: "cms-review-photos",
+                              style: {
+                                display: "flex",
+                                flexWrap: "wrap",
+                                gap: "8px",
+                                margin: "8px 0"
+                              }
+                            },
+                            r.photos.slice(0, 3).map(function (item, pIdx) {
+                              var src =
+                                typeof item === "string"
+                                  ? item.trim()
+                                  : item && typeof item === "object"
+                                    ? safeString(item.photo || item.src || item.image)
+                                    : "";
+                              if (!src) return null;
+                              var alt =
+                                item && typeof item === "object"
+                                  ? safeString(item.alt, "Customer review photo " + (pIdx + 1))
+                                  : "Customer review photo " + (pIdx + 1);
+                              return h("img", {
+                                key: pIdx,
+                                src: resolveAssetUrl(self.props && self.props.getAsset, src),
+                                alt: alt,
+                                style: {
+                                  width: "56px",
+                                  height: "56px",
+                                  objectFit: "cover",
+                                  borderRadius: "6px"
+                                }
+                              });
+                            })
+                          )
+                        : null,
                       h(
                         "div",
                         { className: "cms-review-meta" },

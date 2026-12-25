@@ -418,6 +418,107 @@ assert.strictEqual(
 );
 console.log("  ✓ reviewDistributionHTML computes a 5-to-1 star breakdown from the visible pool");
 
+// 10e. validateReviewPhotos - client-side file validation
+assert.strictEqual(main.validateReviewPhotos([]), "", "0 photos is valid");
+assert.strictEqual(
+  main.validateReviewPhotos([
+    { type: "image/jpeg", size: 500000 },
+    { type: "image/png", size: 500000 },
+    { type: "image/webp", size: 500000 }
+  ]),
+  "",
+  "Up to 3 valid JPEG/PNG/WebP photos within limits pass"
+);
+assert.ok(
+  main
+    .validateReviewPhotos([
+      { type: "image/jpeg", size: 1000 },
+      { type: "image/jpeg", size: 1000 },
+      { type: "image/jpeg", size: 1000 },
+      { type: "image/jpeg", size: 1000 }
+    ])
+    .indexOf("up to 3 photos") !== -1,
+  "More than 3 photos returns max-count error"
+);
+assert.ok(
+  main.validateReviewPhotos([{ type: "image/gif", size: 1000 }]).indexOf("JPEG, PNG, or WebP") !==
+    -1,
+  "Unsupported MIME type returns format error"
+);
+assert.ok(
+  main.validateReviewPhotos([{ type: "image/jpeg", size: 0 }]).indexOf("empty") !== -1,
+  "Empty file returns empty error"
+);
+assert.ok(
+  main.validateReviewPhotos([{ type: "image/jpeg", size: 4 * 1024 * 1024 + 1 }]).indexOf("4 MB") !==
+    -1,
+  "Single file > 4 MB returns per-photo size error"
+);
+assert.ok(
+  main
+    .validateReviewPhotos([
+      { type: "image/jpeg", size: 3.6 * 1024 * 1024 },
+      { type: "image/jpeg", size: 3.6 * 1024 * 1024 },
+      { type: "image/jpeg", size: 3.6 * 1024 * 1024 }
+    ])
+    .indexOf("10 MB") !== -1,
+  "Total size > 10 MB returns total-size error"
+);
+console.log("  ✓ validateReviewPhotos enforces count, MIME, empty, 4 MB, and 10 MB rules");
+
+// 10f. renderReviewCardHtml - optional customer photos & backward compatibility
+var reviewNoPhotosHtml = main.renderReviewCardHtml(
+  { name: "NoPic", rating: 5, text: "Great stuff" },
+  { id: "sleep-salve", name: "Sleep Salve" }
+);
+assert.strictEqual(
+  reviewNoPhotosHtml.indexOf("review-photos"),
+  -1,
+  "Reviews without photos render no empty .review-photos container"
+);
+
+var reviewWithPhotosHtml = main.renderReviewCardHtml(
+  {
+    name: "PhotoFan",
+    rating: 5,
+    text: "Look how rich this balm is!",
+    photos: [
+      { photo: "/assets/img/sleep-salve.jpg", alt: "Open jar on nightstand" },
+      { photo: "assets/img/frankincense-salve.jpg" },
+      { photo: "javascript:alert(1)", alt: "XSS attempt" }
+    ]
+  },
+  { id: "sleep-salve", name: "Sleep Salve" }
+);
+assert.ok(
+  reviewWithPhotosHtml.indexOf('class="review-photos"') !== -1,
+  "Reviews with photos render .review-photos container"
+);
+assert.ok(
+  reviewWithPhotosHtml.indexOf('data-photo-src="/assets/img/sleep-salve.jpg"') !== -1,
+  "Root-relative photo path is preserved"
+);
+assert.ok(
+  reviewWithPhotosHtml.indexOf('data-photo-src="/assets/img/frankincense-salve.jpg"') !== -1,
+  "Relative assets/ photo path is normalized with leading slash"
+);
+assert.ok(
+  reviewWithPhotosHtml.indexOf('alt="Open jar on nightstand"') !== -1,
+  "Custom alt text is rendered on thumbnail image"
+);
+assert.ok(
+  reviewWithPhotosHtml.indexOf('loading="lazy"') !== -1,
+  "Review photo thumbnails are lazy-loaded"
+);
+assert.strictEqual(
+  reviewWithPhotosHtml.indexOf("javascript:"),
+  -1,
+  "Unsafe javascript: photo URLs are stripped"
+);
+console.log(
+  "  ✓ renderReviewCardHtml renders lazy-loaded, sanitized review photo thumbnails and omits empty containers"
+);
+
 // 11. site-reviews.json Schema Assertions
 reviews.forEach(function (r, idx) {
   assert.ok(r.id && typeof r.id === "string", "Review " + idx + " must have a string id");
