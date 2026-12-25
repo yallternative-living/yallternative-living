@@ -444,11 +444,18 @@ export function birthdayEmail(code, amountCents, siteOrigin, intro) {
 }
 
 /**
- * The welcome code, sent to the address it was minted for. It is emailed and
- * never shown on welcome.html: a code printed on the page went to whoever
- * typed an address, which made every subscriber's code anybody's.
+ * The welcome code, sent to the address it was minted for. Includes both the
+ * single-use promo code and (when provided) a signed claim link to
+ * `welcome.html?t=<token>` that reveals the code card and auto-applies it to
+ * the cart in one click.
  */
-export function welcomeCodeEmail(code, siteOrigin) {
+export function welcomeCodeEmail(code, siteOrigin, claimUrl) {
+  const ctaUrl =
+    typeof claimUrl === "string" && claimUrl.trim() ? claimUrl.trim() : `${siteOrigin}/shop.html`;
+  const ctaLabel =
+    typeof claimUrl === "string" && claimUrl.trim()
+      ? "Apply 10% off & start shopping"
+      : "Start shopping";
   const bodyHtml =
     emailP(
       "Thanks for joining the list. Here&#39;s the 10% off we promised for your first order."
@@ -458,7 +465,7 @@ export function welcomeCodeEmail(code, siteOrigin) {
       value: code,
       subline: `One use, first order only, good for ${WELCOME_CODE_DAYS} days.`
     }) +
-    renderEmailButton(`${siteOrigin}/shop.html`, "Start shopping") +
+    renderEmailButton(ctaUrl, ctaLabel) +
     emailP("Enter it at checkout in the box marked &ldquo;Add promotion code&rdquo;.", {
       muted: true,
       margin: "0"
@@ -472,7 +479,9 @@ export function welcomeCodeEmail(code, siteOrigin) {
     "Welcome to the list, y'all.\n\n" +
     `Here's 10% off your first order: ${code}\n` +
     `One use, first order only, good for ${WELCOME_CODE_DAYS} days. Enter it at checkout.\n\n` +
-    `${siteOrigin}/shop.html`;
+    (typeof claimUrl === "string" && claimUrl.trim()
+      ? `Claim & auto-apply your code: ${ctaUrl}\n\n${siteOrigin}/shop.html`
+      : `${siteOrigin}/shop.html`);
   return { subject: "Your Y'allternative Living welcome code", html, text };
 }
 

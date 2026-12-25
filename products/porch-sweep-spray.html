@@ -541,25 +541,21 @@
     </div>
 
     <!-- NEWSLETTER SIGNUP -- plain HTML form that still submits with JS
-         off. Provider: Kit (https://kit.com), chosen for its free
-         10k-subscriber tier and dashboard-configurable post-signup
-         redirect. The action URL comes from site.kitFormAction in
-         content.json (editable at /admin); it is not hand-written here.
+         off. Posts to our first-party Worker proxy (/api/newsletter-signup),
+         which subscribes the address in Kit via the v4 API and emails a
+         single-use welcome code + signed claim link in one step.
 
          Kit's own embed ships a ck.5.js script tag -- do not add it. It
          loads from f.kit.com (f.convertkit.com, the old host, no longer
          resolves at all), which is deliberately absent from script-src, and
-         it is only needed for Kit's own styled widget.
-         This form posts the field name Kit expects (email_address) to
-         the same endpoint, and app.kit.com is already allowed in both
-         connect-src and form-action. -->
+         it is only needed for Kit's own styled widget. -->
     <div class="footer-signup reveal" id="footerSignup">
       <div class="footer-signup-text">
         <h3>Get 10% Off Your First Order</h3>
         <p>Drop your email for a welcome code, plus new batch alerts, market dates, and the occasional bad pun. No spam, unsubscribe whenever.</p>
       </div>
       <p class="footer-signup-confirm"><span class="glyph" aria-hidden="true">&#10003;</span> You're on the list, y'all! Keep an eye on your inbox.</p>
-      <form class="footer-signup-form" action="https://app.kit.com/forms/9867317/subscriptions" method="post" toolname="subscribe-newsletter" tooldescription="Subscribe to the Y'allternative Living newsletter for updates and discounts.">
+      <form class="footer-signup-form" action="/api/newsletter-signup" method="post" toolname="subscribe-newsletter" tooldescription="Subscribe to the Y'allternative Living newsletter for updates and discounts.">
         <div class="field">
           <label for="footer_email" class="sr-only">Email address</label>
           <input type="email" id="footer_email" name="email_address" placeholder="you@email.com" required autocomplete="email">

@@ -1154,10 +1154,19 @@
         button.textContent = buttonLabel;
       };
 
-      callFetchWithTimeoutJson(form.action, {
+      var emailInput = form.querySelector('input[name="email_address"], input[type="email"]');
+      var payload = {
+        email_address: emailInput ? emailInput.value.trim() : "",
+        footer_website: hp ? hp.value : ""
+      };
+
+      callFetchWithTimeoutJson(form.getAttribute("action") || "/api/newsletter-signup", {
         method: "POST",
-        body: new FormData(form),
-        headers: { Accept: "application/json" }
+        body: JSON.stringify(payload),
+        headers: {
+          "Content-Type": "application/json",
+          Accept: "application/json"
+        }
       })
         .then(function (result) {
           var data = result.data;

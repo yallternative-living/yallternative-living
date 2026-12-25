@@ -3285,17 +3285,12 @@ section(
   "Form endpoints (Kit newsletter + first-party /api/contact and /api/review) reach the built pages"
 );
 (function checkFormEndpointsWired() {
-  var builder = require(path.join(ROOT, "scripts/build-site-data.js"));
-  var contentJson = JSON.parse(
-    fs.readFileSync(path.join(ROOT, "assets/data/content.json"), "utf8")
-  );
-  var siteCfg = contentJson.site || {};
   var expectations = [
     {
       page: "index.html",
       className: "footer-signup-form",
-      expected: builder.newsletterAction(siteCfg.kitFormAction, "YOUR_KIT_FORM_ACTION_URL"),
-      field: "site.kitFormAction"
+      expected: "/api/newsletter-signup",
+      field: "first-party /api/newsletter-signup route"
     },
     {
       page: "contact.html",
@@ -3311,6 +3306,14 @@ section(
     }
   ];
   var checkoutWorkerSrc = fs.readFileSync(path.join(ROOT, "workers/checkout.js"), "utf8");
+  if (/"\/newsletter-signup": handleNewsletterSignup/.test(checkoutWorkerSrc)) {
+    ok("workers/checkout.js routes /newsletter-signup");
+  } else {
+    fail(
+      "workers/checkout.js does not route /newsletter-signup",
+      "the footer newsletter form would 404"
+    );
+  }
   if (/"\/contact": handleContact/.test(checkoutWorkerSrc)) {
     ok("workers/checkout.js routes /contact");
   } else {

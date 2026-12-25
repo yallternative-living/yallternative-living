@@ -224,8 +224,24 @@ async function withMocks(fn, options = {}) {
     if (u.includes("api.kit.com")) {
       // `options.kit`: {address: state} Kit knows. Absent from the map = not
       // on the list at all. `options.kitDown`: Kit answers 500.
-      calls.kit.push({ url: u, headers: (opts && opts.headers) || {} });
+      const method = (opts && opts.method) || "GET";
+      calls.kit.push({
+        url: u,
+        method,
+        body: body ? JSON.parse(body) : null,
+        headers: (opts && opts.headers) || {}
+      });
       if (options.kitDown) return { ok: false, status: 500, json: async () => ({}) };
+      if (method === "POST") {
+        const parsed = body ? JSON.parse(body) : {};
+        const addr = String(parsed.email_address || "").toLowerCase();
+        const state = options.kitSubscribeState || "active";
+        return {
+          ok: true,
+          status: 201,
+          json: async () => ({ subscriber: { id: 42, email_address: addr, state } })
+        };
+      }
       const wanted = new URL(u).searchParams.get("email_address");
       const known = options.kit || {};
       const subscribers = Object.prototype.hasOwnProperty.call(known, wanted)
@@ -1203,6 +1219,8 @@ async function testRoutes() {
   const state = await import("../workers/state/retention.js");
   const {
     handleBirthdayClub,
+    NEWSLETTER_SIGNUP_RATE_LIMIT,
+    NEWSLETTER_SIGNED_UP_MESSAGE,
     WELCOME_EMAILED_MESSAGE,
     WELCOME_CODE_EMAIL_RATE_LIMIT,
     BIRTHDAY_SAVED_MESSAGE
@@ -1480,6 +1498,262 @@ async function testRoutes() {
     );
     eq(calls.promoBodies.length, 0, "nothing is minted");
   });
+
+  // --- /api/newsletter-signup + signed-token /api/welcome-code -----------
+  const signupEnv = await makeEnv({
+    KIT_API_KEY: "kit_test_key",
+    KIT_FORM_ID: "9867317"
+  });
+  let claimTokenFromEmail = "";
+  await withMocks(async (calls) => {
+    const res = await worker.fetch(
+      post("/api/newsletter-signup", {
+        email_address: "FirstTime@Example.com",
+        footer_website: ""
+      }),
+      signupEnv,
+      noCtx
+    );
+    const body = await res.json();
+    eq(res.status, 200, "newsletter-signup accepts a new subscriber");
+    eq(
+      body,
+      { success: true, message: NEWSLETTER_SIGNED_UP_MESSAGE },
+      "newsletter-signup returns the neutral confirmation message with no code"
+    );
+    assert(!JSON.stringify(body).includes("MINTED1"), "promo code is never in signup response");
+    eq(calls.kit.length, 2, "Kit subscribes the address and attaches it to KIT_FORM_ID");
+    eq(calls.kit[0].method, "POST", "Kit subscriber call uses POST");
+    assert(calls.kit[0].url.endsWith("/subscribers"), "posts to Kit v4 /subscribers");
+    assert(
+      calls.kit[1].url.endsWith("/forms/9867317/subscribers"),
+      "posts to Kit v4 /forms/:id/subscribers when KIT_FORM_ID is set"
+    );
+    eq(calls.promoBodies.length, 1, "mints one single-use Stripe Promotion Code");
+    eq(calls.resend.length, 1, "sends one welcome email");
+    const html = calls.resend[0].message.html;
+    const text = calls.resend[0].message.text;
+    assert(html.includes("MINTED1"), "welcome email HTML includes the minted code");
+    assert(text.includes("MINTED1"), "welcome email text includes the minted code");
+    const linkMatch = /welcome\.html\?t=([A-Za-z0-9._%-]+)/.exec(html);
+    assert(linkMatch !== null, "welcome email includes a signed welcome.html?t=<token> link");
+    claimTokenFromEmail = linkMatch ? decodeURIComponent(linkMatch[1]) : "";
+    assert(
+      text.includes("welcome.html?t="),
+      "plain-text welcome email also includes the signed claim link"
+    );
+
+    // Exchange the signed token on POST /api/welcome-code -> returns the code!
+    const claimed = await worker.fetch(
+      post("/api/welcome-code", { token: claimTokenFromEmail }),
+      signupEnv,
+      noCtx
+    );
+    const claimedBody = await claimed.json();
+    eq(claimed.status, 200, "valid signed token claims the welcome code with 200");
+    eq(claimedBody.configured, true, "token claim reports configured: true");
+    eq(claimedBody.code, "MINTED1", "token claim returns the stored promo code");
+
+    // Tampered token -> 403, no code revealed
+    const tampered = await worker.fetch(
+      post("/api/welcome-code", { token: `${claimTokenFromEmail}x` }),
+      signupEnv,
+      noCtx
+    );
+    const tamperedBody = await tampered.json();
+    eq(tampered.status, 403, "tampered token is rejected with 403");
+    assert(!("code" in tamperedBody), "tampered token reveals no promo code");
+
+    // Wrong-purpose token (e.g. a points token) -> 403, no code revealed
+    const pointsToken = await signToken(SIGNING_SECRET, {
+      email: "firsttime@example.com",
+      purpose: "points"
+    });
+    const wrongPurpose = await worker.fetch(
+      post("/api/welcome-code", { token: pointsToken.token }),
+      signupEnv,
+      noCtx
+    );
+    eq(wrongPurpose.status, 403, "wrong-purpose token is rejected with 403");
+    assert(!("code" in (await wrongPurpose.json())), "wrong-purpose token reveals no code");
+
+    // Unconfigured STRIPE_WELCOME_COUPON_ID with a token -> configured: false
+    const unconfTokenRes = await worker.fetch(
+      post("/api/welcome-code", { token: claimTokenFromEmail }),
+      unconfigured,
+      noCtx
+    );
+    eq(
+      (await unconfTokenRes.json()).configured,
+      false,
+      "token claim still reports configured: false when STRIPE_WELCOME_COUPON_ID is unset"
+    );
+
+    // Repeat signup reuses existing code (idempotent) and returns identical neutral message
+    const repeat = await worker.fetch(
+      post("/api/newsletter-signup", { email_address: "firsttime+alias@example.com" }),
+      signupEnv,
+      noCtx
+    );
+    eq(
+      await repeat.json(),
+      { success: true, message: NEWSLETTER_SIGNED_UP_MESSAGE },
+      "repeat signup returns the exact same neutral message"
+    );
+    eq(calls.promoBodies.length, 1, "repeat signup does not mint a second code");
+    eq(calls.resend.length, 2, "repeat signup re-emails the existing code");
+  });
+
+  // Plain HTML form POST progressive enhancement on /api/newsletter-signup
+  const formSignupEnv = await makeEnv({ KIT_API_KEY: "kit_test_key" });
+  await withMocks(async (calls) => {
+    const formReq = new Request(`${SITE}/api/newsletter-signup`, {
+      method: "POST",
+      headers: {
+        Origin: SITE,
+        "Content-Type": "application/x-www-form-urlencoded",
+        "X-Forwarded-For": freshIp()
+      },
+      body: new URLSearchParams({ email_address: "nojs@example.com", footer_website: "" })
+    });
+    const res = await worker.fetch(formReq, formSignupEnv, noCtx);
+    eq(res.status, 200, "plain-HTML form signup returns 200");
+    assert(
+      (res.headers.get("Content-Type") || "").includes("text/html"),
+      "plain-HTML form signup answers with an HTML confirmation page"
+    );
+    eq(calls.promoBodies.length, 1, "plain-HTML form signup still mints a welcome code");
+    eq(calls.resend.length, 1, "plain-HTML form signup still sends the welcome email");
+  });
+
+  // Returning customer on /api/newsletter-signup -> neutral 200, no code minted or emailed
+  const returningSignupEnv = await makeEnv({ KIT_API_KEY: "kit_test_key" });
+  await recordOrderRow(returningSignupEnv.STATE_DB, {
+    sessionId: "cs_prior_newsletter",
+    email: "Returning@Example.com",
+    amountTotal: 2500,
+    items: []
+  });
+  await withMocks(async (calls) => {
+    const res = await worker.fetch(
+      post("/api/newsletter-signup", { email_address: "returning@example.com" }),
+      returningSignupEnv,
+      noCtx
+    );
+    eq(res.status, 200, "returning customer signup answers 200");
+    eq(
+      await res.json(),
+      { success: true, message: NEWSLETTER_SIGNED_UP_MESSAGE },
+      "returning customer receives the exact same neutral confirmation"
+    );
+    eq(calls.kit.length, 1, "returning customer is still subscribed in Kit");
+    eq(calls.promoBodies.length, 0, "no welcome code is minted for a returning customer");
+    eq(calls.resend.length, 0, "no welcome email is sent to a returning customer");
+  });
+
+  // Honeypot rejection + IP rate limit on /api/newsletter-signup
+  const abuseEnv = await makeEnv({ KIT_API_KEY: "kit_test_key" });
+  await withMocks(async (calls) => {
+    const bot = await worker.fetch(
+      post("/api/newsletter-signup", {
+        email_address: "bot@example.com",
+        footer_website: "https://spam.invalid"
+      }),
+      abuseEnv,
+      noCtx
+    );
+    eq(bot.status, 400, "non-empty footer_website honeypot is rejected with 400");
+    eq(
+      calls.kit.length + calls.promoBodies.length + calls.resend.length,
+      0,
+      "honeypot calls nothing"
+    );
+
+    const sameIp = freshIp();
+    let lastStatus = 200;
+    for (let i = 0; i < NEWSLETTER_SIGNUP_RATE_LIMIT.limit + 1; i++) {
+      const r = await worker.fetch(
+        post(
+          "/api/newsletter-signup",
+          { email_address: `ip${i}@example.com` },
+          { "X-Forwarded-For": sameIp }
+        ),
+        abuseEnv,
+        noCtx
+      );
+      lastStatus = r.status;
+    }
+    eq(lastStatus, 429, "IP rate limit blocks excessive newsletter signups with 429");
+  });
+
+  // Kit double opt-in deferral + authenticated /api/kit-webhook
+  const doubleOptInEnv = await makeEnv({
+    KIT_API_KEY: "kit_test_key",
+    KIT_DOUBLE_OPT_IN: "true",
+    KIT_WEBHOOK_SECRET: "kit_webhook_secret_for_tests_32chars_long"
+  });
+  await withMocks(
+    async (calls) => {
+      const res = await worker.fetch(
+        post("/api/newsletter-signup", { email_address: "doubleopt@example.com" }),
+        doubleOptInEnv,
+        noCtx
+      );
+      eq(res.status, 200, "double opt-in signup still returns neutral 200");
+      eq(calls.kit.length, 1, "subscribes address in Kit");
+      eq(calls.promoBodies.length, 0, "does NOT mint welcome code before confirmation");
+      eq(calls.resend.length, 0, "does NOT email welcome code before confirmation");
+
+      // Unconfigured webhook returns 404
+      const noSecretEnv = await makeEnv();
+      const unconfHook = await worker.fetch(
+        new Request(`${SITE}/api/kit-webhook`, { method: "POST", body: "{}" }),
+        noSecretEnv,
+        noCtx
+      );
+      eq(unconfHook.status, 404, "/api/kit-webhook answers 404 when KIT_WEBHOOK_SECRET is unset");
+
+      // Bad signature returns 401
+      const badHook = await worker.fetch(
+        new Request(`${SITE}/api/kit-webhook`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json", "X-Kit-Signature": "deadbeef" },
+          body: JSON.stringify({
+            event: "subscriber.subscriber_activate",
+            subscriber: { email_address: "doubleopt@example.com" }
+          })
+        }),
+        doubleOptInEnv,
+        noCtx
+      );
+      eq(badHook.status, 401, "/api/kit-webhook rejects invalid signatures with 401");
+
+      // Valid HMAC-SHA256 signature on subscriber.subscriber_activate mints + emails welcome code
+      const { bytesToHex, hmacSha256 } = await import("../workers/state/crypto.js");
+      const webhookPayload = JSON.stringify({
+        event: "subscriber.subscriber_activate",
+        subscriber: { email_address: "doubleopt@example.com", state: "active" }
+      });
+      const sig = bytesToHex(await hmacSha256(doubleOptInEnv.KIT_WEBHOOK_SECRET, webhookPayload));
+      const goodHook = await worker.fetch(
+        new Request(`${SITE}/api/kit-webhook`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json", "X-Kit-Signature": sig },
+          body: webhookPayload
+        }),
+        doubleOptInEnv,
+        noCtx
+      );
+      eq(goodHook.status, 200, "authenticated subscriber.subscriber_activate webhook answers 200");
+      eq(calls.promoBodies.length, 1, "webhook mints the welcome code on activation");
+      eq(calls.resend.length, 1, "webhook emails the welcome code + signed link");
+      assert(
+        calls.resend[0].message.html.includes("welcome.html?t="),
+        "webhook welcome email includes the signed claim link"
+      );
+    },
+    { kitSubscribeState: "inactive" }
+  );
 
   // --- /api/unsubscribe --------------------------------------------------
   const unsubEnv = await makeEnv();
@@ -2650,10 +2924,10 @@ function testFrontEnd() {
   assert(!/app\.kit\.com/.test(formHtml), "no Kit endpoint is left on the birthday form");
   assert(!/name="[^"]*year[^"]*"/i.test(formHtml), "the form has no year field -- MM/DD only");
   assert(/name="website_hp"/.test(formHtml), "it carries the same honeypot the restock form uses");
-  // The FOOTER Kit form is not ours and must be untouched.
+  // The footer newsletter form now proxies through the first-party Worker.
   assert(
-    /class="footer-signup-form"[^>]*action="https:\/\/app\.kit\.com/.test(thankYouHtml),
-    "the footer newsletter form still posts to Kit, unchanged"
+    /class="footer-signup-form"[^>]*action="\/api\/newsletter-signup"/.test(thankYouHtml),
+    "the footer newsletter form posts to the first-party /api/newsletter-signup proxy"
   );
 
   const welcomeHtml = fs.readFileSync(path.join(ROOT, "welcome.html"), "utf8");

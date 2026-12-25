@@ -177,16 +177,16 @@
   }
 
   /**
-   * Requests the backend endpoint to mint a single-use promotion code for an email.
+   * Sends a claim payload ({ email } or { token }) to POST /api/welcome-code.
    *
-   * @param {string} email Subscriber email address.
-   * @return {!Promise<{ok: boolean, body: !Object}>} Network response promise with payload.
+   * @param {!Object} payload Request JSON body.
+   * @return {!Promise<{ok: boolean, status: number, body: !Object}>} Network response promise with payload.
    */
-  function request(email) {
+  function request(payload) {
     return fetch(ENDPOINT, {
       method: "POST",
       headers: { "Content-Type": "application/json", Accept: "application/json" },
-      body: JSON.stringify({ email: email })
+      body: JSON.stringify(payload)
     }).then(function (res) {
       return res.json().then(
         function (body) {
@@ -197,6 +197,47 @@
         }
       );
     });
+  }
+
+  /**
+   * Claims a single-use welcome code using a signed inbox token (?t=).
+   *
+   * Reveals #welcomeCodeCard and auto-applies the promo on success; falls back
+   * to the manual form state without revealing any code if the token is invalid.
+   *
+   * @param {string} token Signed welcome-claim token from the welcome email.
+   * @return {!Promise<void>} Async task completion promise.
+   */
+  function claimWithToken(token) {
+    say("Loading your welcome code...", false);
+    return request({ token: token })
+      .then(function (result) {
+        if (result.ok && result.body.configured === false) {
+          showFallbackOrNothing();
+          return;
+        }
+        if (result.ok && typeof result.body.code === "string" && result.body.code.trim()) {
+          setLede("Here's 10% off your first order, as promised.");
+          showCode(result.body.code.trim());
+          return;
+        }
+        var workerSays =
+          result.status >= 400 &&
+          result.status < 500 &&
+          result.status !== 429 &&
+          result.body &&
+          typeof result.body.error === "string"
+            ? result.body.error.trim()
+            : "";
+        var message =
+          result.status === 429
+            ? "A few tries in a row; give it a minute and try again."
+            : workerSays || "That welcome link is not valid any more. Enter your email below.";
+        showForm(message);
+      })
+      .catch(function () {
+        showForm("We couldn't reach the server. Enter your email below to try again.");
+      });
   }
 
   /**
@@ -229,7 +270,7 @@
     }
     say("Sending your code...", false);
 
-    return request(email)
+    return request({ email: email })
       .then(function (result) {
         if (button) {
           button.disabled = false;
@@ -299,14 +340,14 @@
     });
   }
 
-  /* Kit's post-confirmation redirect is configured in Kit's own dashboard and
-     does not carry the subscriber's address today. These three parameter names
-     cover the ones Kit and the usual bridges use, so if that redirect is ever
-     configured to pass it along, this page picks it up with no code change --
-     and until then it simply asks. */
+  /* Read either a signed inbox claim token (?t=...) or a legacy email query
+     parameter, then scrub the query string from browser history immediately so
+     neither a token nor an email sits in the address bar or shared URLs. */
+  var tokenFromUrl;
   var emailFromUrl;
   try {
     var params = new URLSearchParams(window.location.search);
+    tokenFromUrl = (params.get("t") || params.get("token") || "").trim();
     emailFromUrl = (
       params.get("email") ||
       params.get("email_address") ||
@@ -314,11 +355,14 @@
       ""
     ).trim();
   } catch {
+    tokenFromUrl = "";
     emailFromUrl = "";
   }
-  /* Never leave a subscriber's address in the address bar, history or a
-     shared link (verify-D M-8): same scrub safety.js does for its query. */
-  if (emailFromUrl && window.history && typeof window.history.replaceState === "function") {
+  if (
+    (tokenFromUrl || emailFromUrl) &&
+    window.history &&
+    typeof window.history.replaceState === "function"
+  ) {
     try {
       window.history.replaceState(null, "", window.location.pathname + window.location.hash);
     } catch {
@@ -333,12 +377,12 @@
     return;
   }
 
-  if (EMAIL_RE.test(emailFromUrl)) {
+  if (tokenFromUrl) {
+    claimWithToken(tokenFromUrl);
+  } else if (EMAIL_RE.test(emailFromUrl)) {
     claim(emailFromUrl, false);
   } else {
-    /* Kit's confirmation redirect does not pass the address along, so we
-       genuinely do not have it here -- say so, rather than looking like we
-       forgot (live audit nit). */
+    /* Direct visit without a signed link: show the manual email form fallback. */
     showForm();
   }
 

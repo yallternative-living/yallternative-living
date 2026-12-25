@@ -8012,13 +8012,8 @@ function buildSiteData() {
         }
       );
 
-      /* Newsletter endpoint (Kit, from content.json) + first-party Worker
-         endpoints for contact and review forms (/api/contact, /api/review). */
-      updated = setFormAction(
-        updated,
-        "footer-signup-form",
-        newsletterAction(site.kitFormAction, "YOUR_KIT_FORM_ACTION_URL")
-      );
+      /* First-party Worker endpoints for newsletter, contact, and review forms. */
+      updated = setFormAction(updated, "footer-signup-form", "/api/newsletter-signup");
       updated = setFormAction(updated, "contact-form", "/api/contact");
       updated = setFormAction(updated, "review-form", "/api/review");
 
@@ -8110,13 +8105,8 @@ function buildSiteData() {
           site: SITE_CONFIG
         }
       );
-      // The shared footer's newsletter form takes its endpoint from the CMS,
-      // exactly as the top-level pages do.
-      html = setFormAction(
-        html,
-        "footer-signup-form",
-        newsletterAction(SITE_CONFIG.kitFormAction, "YOUR_KIT_FORM_ACTION_URL")
-      );
+      // The shared footer's newsletter form posts to the first-party Worker proxy.
+      html = setFormAction(html, "footer-signup-form", "/api/newsletter-signup");
       writeFile("products/" + product.id + ".html", html);
       // Clean per-product Markdown alternate for AI assistants & answer engines.
       const mdLines = [
@@ -8198,11 +8188,7 @@ function buildSiteData() {
         newer: i > 0 ? posts[i - 1] : null,
         older: i + 1 < posts.length ? posts[i + 1] : null
       });
-      html = setFormAction(
-        html,
-        "footer-signup-form",
-        newsletterAction(SITE_CONFIG.kitFormAction, "YOUR_KIT_FORM_ACTION_URL")
-      );
+      html = setFormAction(html, "footer-signup-form", "/api/newsletter-signup");
       writeFile(journalPostPath(post), html);
       const mdPost = [
         "# " + (post.title || post.id),

@@ -1,12 +1,14 @@
 /**
  * @fileoverview The public retention endpoints.
  *
- *   POST /api/unsubscribe     opt out of every marketing send  (token, no PII)
- *   POST /api/welcome-code    email a single-use welcome discount to a subscriber
- *   POST /api/birthday-club   store an MM/DD birthday + consent
+ *   POST /api/unsubscribe         opt out of every marketing send  (token, no PII)
+ *   POST /api/newsletter-signup   subscribe in Kit + email single-use welcome code
+ *   POST /api/kit-webhook         Kit subscriber.subscriber_activate webhook
+ *   POST /api/welcome-code        email or claim (via signed token) a welcome code
+ *   POST /api/birthday-club       store an MM/DD birthday + consent
  *   GET|POST /api/birthday-club/confirm
- *                             apply a member's emailed birthday change (token)
- *   POST /api/loyalty-balance read a points balance (email AND a signed token)
+ *                                 apply a member's emailed birthday change (token)
+ *   POST /api/loyalty-balance     read a points balance (email AND a signed token)
  *
  * SHARED RULES
  * - Every one of them needs `STATE_DB`. Without it they return 503 rather than
@@ -40,6 +42,7 @@ import {
   suppressEmail,
   verifyUnsubscribeToken
 } from "../state/retention.js";
+import { bytesToHex, hmacSha256, timingSafeEqualStrings } from "../state/crypto.js";
 import { createPromotionCode } from "./stripe.js";
 import {
   birthdayChangeEmail,
@@ -48,10 +51,11 @@ import {
   WELCOME_CODE_DAYS,
   welcomeCodeEmail
 } from "./retention-emails.js";
-import { kitSubscriberStatus } from "./kit.js";
+import { kitSubscribe, kitSubscriberStatus } from "./kit.js";
 import { emailP, renderEmailShell } from "./email-shell.js";
 
 export const UNSUBSCRIBE_RATE_LIMIT = { limit: 20, period: 60 };
+export const NEWSLETTER_SIGNUP_RATE_LIMIT = { limit: 5, period: 60 };
 export const WELCOME_CODE_RATE_LIMIT = { limit: 5, period: 60 };
 export const BIRTHDAY_RATE_LIMIT = { limit: 5, period: 60 };
 export const LOYALTY_BALANCE_RATE_LIMIT = { limit: 10, period: 60 };
@@ -236,49 +240,133 @@ export async function handleUnsubscribe(request, env, origin) {
 /* ----------------------------------------------------- POST /api/welcome-code */
 
 /**
- * What every accepted welcome-code request is told, whoever typed which
- * address. The code itself is never in the response.
+ * What every accepted email-only welcome-code request is told, whoever typed
+ * which address. The code itself is never returned to an email-only request.
  */
 export const WELCOME_EMAILED_MESSAGE =
   "If that address is on our list and hasn't ordered with us before, your code is on its way to its inbox.";
 
+/** Neutral confirmation returned by POST /api/newsletter-signup for every accepted address. */
+export const NEWSLETTER_SIGNED_UP_MESSAGE =
+  "You're on the list, y'all! Keep an eye on your inbox for your welcome note.";
+
 /** Welcome emails one address may be sent per hour, whoever is asking. */
 export const WELCOME_CODE_EMAIL_RATE_LIMIT = { limit: 3, period: 3600 };
 
+/** Magic-link purpose and TTL (45 days, matching the promo code lifetime) for inbox claim links. */
+export const WELCOME_CLAIM_PURPOSE = "welcome-claim";
+export const WELCOME_CLAIM_TTL_SECONDS = WELCOME_CODE_DAYS * 24 * 60 * 60;
+
 /**
- * Mints ONE Stripe Promotion Code for a new subscriber, and EMAILS it.
+ * Idempotently mints a single-use 45-day Stripe Promotion Code for an eligible
+ * first-time subscriber and sends one welcome email containing both the code
+ * and a signed claim link to `welcome.html?t=<token>`.
  *
- * The old welcome discount was a single string in the CMS shown to every
- * visitor forever -- screenshot-and-share bait, not a discount (research-J §3).
- * This mints a fresh code per address against one shared coupon, with
- * `max_redemptions: 1`, so the string is worthless a second time.
+ * @returns {Promise<{ok: boolean, status?: number, error?: string, skipped?: string, sent?: boolean}>}
+ */
+async function mintAndSendWelcomeCode(env, email, canonical, config) {
+  const hash = await hashEmail(canonical);
+  const perAddress = await checkRateLimit(env, `welcome-code-mail:${hash}`, {
+    ...WELCOME_CODE_EMAIL_RATE_LIMIT,
+    failOpen: true
+  });
+  if (!perAddress.success) return { ok: true, skipped: "rate_limited" };
+
+  let stored = await getWelcomeCode(env.STATE_DB, canonical);
+  if (!stored) {
+    // First order only, in the Worker's own records: Stripe's restriction
+    // cannot see a returning shopper (see the header).
+    const exact = await hashEmail(email);
+    if ((await hasOrders(env.STATE_DB, exact)) || (await hasOrders(env.STATE_DB, hash))) {
+      return { ok: true, skipped: "existing_customer" };
+    }
+    const expiresAt = Math.floor(Date.now() / 1000) + WELCOME_CODE_DAYS * 86400;
+    const promo = await createPromotionCode(
+      env,
+      {
+        couponId: config.welcomeCouponId,
+        maxRedemptions: 1,
+        expiresAt,
+        firstTimeTransaction: true,
+        metadata: { purpose: "welcome", email_hash: hash, order_email_hash: exact }
+      },
+      // Same address, same key, same code -- even if two tabs race.
+      `welcome-${hash}`
+    );
+    if (!promo) {
+      console.error("welcome-code: Stripe refused the promotion code");
+      return {
+        ok: false,
+        status: 502,
+        error: "We could not make your code just now. Please try again shortly."
+      };
+    }
+    await saveWelcomeCode(env.STATE_DB, {
+      email: canonical,
+      code: promo.code,
+      promoId: promo.id,
+      expiresAt: promo.expiresAt || expiresAt
+    });
+    // Re-read rather than trusting the mint: if two tabs raced, the INSERT OR
+    // IGNORE above kept the first code and this sends that one.
+    stored = (await getWelcomeCode(env.STATE_DB, canonical)) || {
+      code: promo.code,
+      expiresAt: promo.expiresAt || expiresAt
+    };
+  }
+
+  const { token } = await signToken(config.signingSecret, {
+    email: canonical,
+    purpose: WELCOME_CLAIM_PURPOSE,
+    ttlSeconds: WELCOME_CLAIM_TTL_SECONDS,
+    maxTtlSeconds: WELCOME_CLAIM_TTL_SECONDS
+  });
+  const claimUrl = `${config.siteOrigin}/welcome.html?t=${encodeURIComponent(token)}`;
+  const message = welcomeCodeEmail(stored.code, config.siteOrigin, claimUrl);
+
+  let sent;
+  try {
+    sent = await sendMarketingEmail(env, env.STATE_DB, {
+      to: email,
+      subject: message.subject,
+      html: message.html,
+      text: message.text,
+      // One send per address per hour at most (the limiter above), and a
+      // Resend retry inside that hour is the same email, not a second one.
+      idempotencyKey: `welcome-code-${hash.slice(0, 24)}-${Math.floor(Date.now() / 3600000)}`
+    });
+  } catch (err) {
+    console.error("welcome-code: the email could not be sent:", err && err.message);
+    sent = { ok: false };
+  }
+  // A suppressed address (unsubscribed or bounced) is told the same thing as
+  // everyone else: it is not a subscriber, and saying so would say who is.
+  if (sent && (sent.ok || sent.reason === "suppressed")) {
+    return { ok: true, sent: Boolean(sent.ok) };
+  }
+  console.error(
+    `welcome-code: the welcome email was not sent (${(sent && (sent.reason || sent.status)) || "error"})`
+  );
+  return {
+    ok: false,
+    status: 502,
+    error: "We could not send your code just now. Please try again shortly."
+  };
+}
+
+/**
+ * Mints ONE Stripe Promotion Code for a new subscriber and EMAILS it, OR
+ * exchanges a signed inbox claim token (`welcome.html?t=<token>`) for the
+ * stored code so the page can reveal and auto-apply it.
  *
- * WHY THE CODE IS NEVER IN THE RESPONSE (2026-12 audit). welcome.html asks
- * for an address because Kit's confirmation redirect does not carry one, so
- * the address in the request is whatever somebody typed. Printing the code on
- * the page therefore handed a 10% code to anyone for any address, and handed
- * a REAL subscriber's existing code to whoever typed their address. The code
- * now goes only to the inbox it was minted for, and the response is the same
- * `{configured: true, emailed: true, message}` for a subscriber, a stranger,
- * a repeat and an address with a code already: the route cannot be used to
- * learn whether an address is on the list.
- *
- * WHO GETS ONE
- *   - an address Kit reports as an ACTIVE subscriber (kit.js), when
- *     `KIT_API_KEY` is set. Without the key the subscription cannot be
- *     checked; the code still only reaches the typed inbox, and a warning is
- *     logged so the gap is visible.
- *   - that has no order on file (orders.email_hash). Stripe's own
- *     `first_time_transaction` restriction never fires here: checkout never
- *     passes an existing Customer, and Stripe treats a session without one as
- *     a first-time transaction every time. checkout.js and the promo preview
- *     re-check the code's owner at redemption for the same reason
- *     (promo-preview.js welcomeCodeOwnerHasOrdered).
- *   - at most WELCOME_CODE_EMAIL_RATE_LIMIT emails an hour per address, so
- *     the route cannot be used to flood somebody's inbox.
- *
- * Idempotent by construction: `welcome_codes` is keyed on the canonical
- * address, so a repeat sends the code already minted rather than another.
+ * ANTI-ENUMERATION (2026-12 audit):
+ *   - An email-only request NEVER receives a code in JSON. It always returns
+ *     the same `{ configured: true, emailed: true, message }` for new,
+ *     existing, suppressed, and returning addresses.
+ *   - A signed token request (`{ token }`) only returns `{ configured: true,
+ *     code, expiresAt }` when the HMAC signature, expiry, purpose
+ *     (`welcome-claim`), and stored `welcome_codes` row all match. Any invalid
+ *     or tampered token returns 403 with no code.
  *
  * When `STRIPE_WELCOME_COUPON_ID` is unset the route answers
  * `{ configured: false }` and welcome.html falls back to the CMS `welcomeCode`
@@ -286,6 +374,45 @@ export const WELCOME_CODE_EMAIL_RATE_LIMIT = { limit: 3, period: 3600 };
  */
 export async function handleWelcomeCode(request, env, origin) {
   const body = await readJson(request);
+  const rawToken = typeof body.token === "string" ? body.token.trim() : "";
+
+  if (rawToken) {
+    if (await limited(request, env, "welcome-code", WELCOME_CODE_RATE_LIMIT)) {
+      return json({ error: "Too many requests. Please try again in a minute." }, 429, origin, env);
+    }
+
+    const config = retentionConfig(env);
+    if (!config.welcomeCouponId || !env.STRIPE_SECRET_KEY) {
+      return json({ configured: false }, 200, origin, env);
+    }
+    if (!env.STATE_DB || !config.signingSecret) {
+      if (env.STATE_DB && !config.signingSecret) {
+        console.error("welcome-code: MAGIC_LINK_SECRET is not configured");
+      }
+      return stateUnavailable(origin, env, "Welcome codes are temporarily unavailable.");
+    }
+
+    const check = await verifyToken(config.signingSecret, rawToken, {
+      purpose: WELCOME_CLAIM_PURPOSE
+    });
+    if (!check.valid || !check.email) {
+      return json({ error: "That welcome link is not valid any more." }, 403, origin, env);
+    }
+
+    await ensureSchema(env.STATE_DB);
+    const stored = await getWelcomeCode(env.STATE_DB, check.email);
+    if (!stored || !stored.code) {
+      return json({ error: "That welcome link is not valid any more." }, 403, origin, env);
+    }
+
+    return json(
+      { configured: true, code: stored.code, expiresAt: stored.expiresAt },
+      200,
+      origin,
+      env
+    );
+  }
+
   let email;
   let canonical;
   try {
@@ -319,13 +446,6 @@ export async function handleWelcomeCode(request, env, origin) {
   const accepted = () =>
     json({ configured: true, emailed: true, message: WELCOME_EMAILED_MESSAGE }, 200, origin, env);
 
-  const hash = await hashEmail(canonical);
-  const perAddress = await checkRateLimit(env, `welcome-code-mail:${hash}`, {
-    ...WELCOME_CODE_EMAIL_RATE_LIMIT,
-    failOpen: true
-  });
-  if (!perAddress.success) return accepted();
-
   const kit = await kitSubscriberStatus(env, email);
   if (kit === null) {
     console.error("welcome-code: Kit could not be asked whether the address subscribed");
@@ -343,78 +463,211 @@ export async function handleWelcomeCode(request, env, origin) {
     );
   }
 
-  let stored = await getWelcomeCode(env.STATE_DB, canonical);
-  if (!stored) {
-    // First order only, in the Worker's own records: Stripe's restriction
-    // cannot see a returning shopper (see the header).
-    const exact = await hashEmail(email);
-    if ((await hasOrders(env.STATE_DB, exact)) || (await hasOrders(env.STATE_DB, hash))) {
-      return accepted();
-    }
-    const expiresAt = Math.floor(Date.now() / 1000) + WELCOME_CODE_DAYS * 86400;
-    const promo = await createPromotionCode(
-      env,
-      {
-        couponId: config.welcomeCouponId,
-        maxRedemptions: 1,
-        expiresAt,
-        firstTimeTransaction: true,
-        metadata: { purpose: "welcome", email_hash: hash, order_email_hash: exact }
-      },
-      // Same address, same key, same code -- even if two tabs race.
-      `welcome-${hash}`
+  const result = await mintAndSendWelcomeCode(env, email, canonical, config);
+  if (!result.ok) {
+    return json({ error: result.error }, result.status || 502, origin, env);
+  }
+  return accepted();
+}
+
+/* ------------------------------------------------ POST /api/newsletter-signup */
+
+function newsletterPage(ok, message, status, siteOrigin) {
+  const shop = `${siteOrigin}/shop.html`;
+  const home = `${siteOrigin}/index.html`;
+  const bodyHtml =
+    emailP(escapeHtml(message)) +
+    emailP(
+      `<a class="yl-link" href="${escapeHtml(shop)}">Start shopping</a> &middot; ` +
+        `<a class="yl-link" href="${escapeHtml(home)}">Back to home</a>`,
+      { margin: "0" }
     );
-    if (!promo) {
-      console.error("welcome-code: Stripe refused the promotion code");
-      return json(
-        { error: "We could not make your code just now. Please try again shortly." },
-        502,
-        origin,
-        env
-      );
-    }
-    await saveWelcomeCode(env.STATE_DB, {
-      email: canonical,
-      code: promo.code,
-      promoId: promo.id,
-      expiresAt: promo.expiresAt || expiresAt
-    });
-    // Re-read rather than trusting the mint: if two tabs raced, the INSERT OR
-    // IGNORE above kept the first code and this sends that one.
-    stored = (await getWelcomeCode(env.STATE_DB, canonical)) || {
-      code: promo.code,
-      expiresAt: promo.expiresAt || expiresAt
-    };
+  return unsubscribeHtmlResponse(
+    renderEmailShell({
+      preheader: ok ? "You're on the list." : "Newsletter signup did not go through.",
+      heading: ok ? "You're on the list, y'all" : "That didn't go through",
+      bodyHtml,
+      footerHtml: "Y&#39;allternative Living &middot; Landrum, SC"
+    }),
+    status
+  );
+}
+
+/**
+ * First-party newsletter signup proxy for the sitewide footer form.
+ *
+ * Accepts both JSON (`fetch`) and plain-HTML form posts (progressive
+ * enhancement when JS is off). Validates the address, rejects non-empty
+ * `footer_website` honeypot submissions, enforces IP and per-address rate
+ * limits, subscribes the address in Kit via the v4 API, and (unless Kit double
+ * opt-in is enabled) mints an idempotent single-use 10% welcome code and sends
+ * one welcome email containing both the code and a signed `welcome.html?t=...`
+ * link.
+ *
+ * Always returns the same neutral confirmation message for new, existing,
+ * suppressed, and returning addresses, and never exposes a promo code in the
+ * response.
+ */
+export async function handleNewsletterSignup(request, env, origin) {
+  const { data, isForm } = await readBody(request);
+  const config = retentionConfig(env);
+
+  const done = (payload, status) => {
+    if (!isForm) return json(payload, status, origin, env);
+    const ok = Boolean(payload && payload.success);
+    const message = ok
+      ? payload.message
+      : status === 503
+        ? "Newsletter signup is temporarily unavailable. Please try again shortly."
+        : (payload && payload.error) || "That didn't go through. Please try again.";
+    return newsletterPage(ok, message, status, config.siteOrigin);
+  };
+
+  if (typeof data.footer_website === "string" && data.footer_website.trim()) {
+    return done({ error: "Submission rejected." }, 400);
   }
 
-  const message = welcomeCodeEmail(stored.code, config.siteOrigin);
-  let sent;
+  let email;
+  let canonical;
   try {
-    sent = await sendMarketingEmail(env, env.STATE_DB, {
-      to: email,
-      subject: message.subject,
-      html: message.html,
-      text: message.text,
-      // One send per address per hour at most (the limiter above), and a
-      // Resend retry inside that hour is the same email, not a second one.
-      idempotencyKey: `welcome-code-${hash.slice(0, 24)}-${Math.floor(Date.now() / 3600000)}`
-    });
-  } catch (err) {
-    console.error("welcome-code: the email could not be sent:", err && err.message);
-    sent = { ok: false };
+    email = normalizeEmail(data.email_address || data.email);
+    canonical = canonicalEmailForDedupe(email);
+  } catch {
+    return done({ error: "Please enter a valid email address." }, 400);
   }
-  // A suppressed address (unsubscribed or bounced) is told the same thing as
-  // everyone else: it is not a subscriber, and saying so would say who is.
-  if (sent && (sent.ok || sent.reason === "suppressed")) return accepted();
-  console.error(
-    `welcome-code: the welcome email was not sent (${(sent && (sent.reason || sent.status)) || "error"})`
-  );
-  return json(
-    { error: "We could not send your code just now. Please try again shortly." },
-    502,
-    origin,
-    env
-  );
+
+  if (await limited(request, env, "newsletter-signup", NEWSLETTER_SIGNUP_RATE_LIMIT)) {
+    return done({ error: "Too many requests. Please try again in a minute." }, 429);
+  }
+
+  if (!env.STATE_DB) {
+    return isForm
+      ? done({ error: "unavailable" }, 503)
+      : stateUnavailable(origin, env, "Newsletter signup is temporarily unavailable.");
+  }
+  await ensureSchema(env.STATE_DB);
+
+  const kit = await kitSubscribe(env, email);
+  if (!kit.ok) {
+    console.error("newsletter-signup: Kit subscription failed");
+    return done(
+      { error: "We could not complete your signup just now. Please try again shortly." },
+      503
+    );
+  }
+  if (kit.state === "unconfigured") {
+    console.warn("newsletter-signup: KIT_API_KEY is not set -- skipping Kit API subscription");
+  }
+
+  // If Kit double opt-in is enabled (Kit returns an inactive subscriber or
+  // KIT_DOUBLE_OPT_IN is set), defer welcome-code minting until the
+  // authenticated `subscriber.subscriber_activate` webhook fires.
+  const doubleOptIn =
+    kit.state === "inactive" ||
+    String(env.KIT_DOUBLE_OPT_IN || "")
+      .trim()
+      .toLowerCase() === "true";
+
+  if (
+    !doubleOptIn &&
+    config.welcomeCouponId &&
+    env.STRIPE_SECRET_KEY &&
+    config.signingSecret &&
+    env.RESEND_API_KEY
+  ) {
+    const result = await mintAndSendWelcomeCode(env, email, canonical, config);
+    if (!result.ok) {
+      return done({ error: result.error }, result.status || 502);
+    }
+  }
+
+  return done({ success: true, message: NEWSLETTER_SIGNED_UP_MESSAGE }, 200);
+}
+
+/* ------------------------------------------------------ POST /api/kit-webhook */
+
+async function verifyKitWebhookAuth(request, rawBody, secret) {
+  const sigHeader =
+    request.headers.get("x-kit-signature") || request.headers.get("x-kit-hmac-sha256") || "";
+  if (sigHeader) {
+    const provided = sigHeader.trim().replace(/^sha256=/i, "").toLowerCase();
+    const expected = bytesToHex(await hmacSha256(secret, rawBody));
+    return timingSafeEqualStrings(expected, provided);
+  }
+  const secretHeader = request.headers.get("x-kit-webhook-secret") || "";
+  if (secretHeader) {
+    return timingSafeEqualStrings(secret, secretHeader.trim());
+  }
+  return false;
+}
+
+/**
+ * Authenticated Kit webhook for double opt-in (`subscriber.subscriber_activate`).
+ *
+ * Answers 404 when `KIT_WEBHOOK_SECRET` is unset so the route has no surface
+ * unless double opt-in webhook delivery is enabled.
+ */
+export async function handleKitWebhook(request, env, origin) {
+  const secret =
+    env && typeof env.KIT_WEBHOOK_SECRET === "string" ? env.KIT_WEBHOOK_SECRET.trim() : "";
+  if (!secret) {
+    return json({ error: "Not found" }, 404, origin, env);
+  }
+
+  const rawBody = await request.text();
+  if (!(await verifyKitWebhookAuth(request, rawBody, secret))) {
+    return json({ error: "Invalid webhook signature." }, 401, origin, env);
+  }
+
+  let payload;
+  try {
+    payload = JSON.parse(rawBody);
+  } catch {
+    return json({ error: "Invalid JSON payload." }, 400, origin, env);
+  }
+  if (!payload || typeof payload !== "object") {
+    return json({ error: "Invalid JSON payload." }, 400, origin, env);
+  }
+
+  const eventName = String(payload.event || payload.event_type || "")
+    .trim()
+    .toLowerCase();
+  if (eventName && eventName !== "subscriber.subscriber_activate") {
+    return json({ received: true, ignored: true }, 200, origin, env);
+  }
+
+  const rawEmail =
+    payload.subscriber && typeof payload.subscriber.email_address === "string"
+      ? payload.subscriber.email_address
+      : "";
+  let email;
+  let canonical;
+  try {
+    email = normalizeEmail(rawEmail);
+    canonical = canonicalEmailForDedupe(email);
+  } catch {
+    return json({ received: true, ignored: true }, 200, origin, env);
+  }
+
+  const config = retentionConfig(env);
+  if (!env.STATE_DB) {
+    return stateUnavailable(origin, env, "Welcome codes are temporarily unavailable.");
+  }
+  if (
+    !config.welcomeCouponId ||
+    !env.STRIPE_SECRET_KEY ||
+    !config.signingSecret ||
+    !env.RESEND_API_KEY
+  ) {
+    return json({ received: true, skipped: "unconfigured" }, 200, origin, env);
+  }
+
+  await ensureSchema(env.STATE_DB);
+  const result = await mintAndSendWelcomeCode(env, email, canonical, config);
+  if (!result.ok) {
+    return json({ error: result.error }, result.status || 502, origin, env);
+  }
+  return json({ received: true }, 200, origin, env);
 }
 
 /* ---------------------------------------------------- POST /api/birthday-club */
