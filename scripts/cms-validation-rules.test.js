@@ -1604,6 +1604,275 @@ console.log("--- 6. Testing 7 consolidated CI content checks & client/CI parity 
 
 console.log("✓ All 7 consolidated CI content checks & live data parity verified");
 
-console.log("==================================================");
-console.log("Shared CMS Validation Rules: All tests passed.");
-console.log("==================================================");
+// ---------------------------------------------------------------------------
+// 19. Product draft toggle, gift-card protection, non-blocking reference notices,
+//     loadValidationContext(), & admin/config.yml invariants
+// ---------------------------------------------------------------------------
+console.log("--- 19. Product draft toggle & non-blocking inbound reference notices ---");
+{
+  const sampleCtx = {
+    products: [
+      { id: "sleep-salve", name: "Sleep Salve", pairsWith: ["lavender-soak"] },
+      { id: "lavender-soak", name: "Lavender Soak", pairsWith: ["sleep-salve"] },
+      { id: "draft-other", name: "Hidden Draft", draft: true, pairsWith: ["sleep-salve"] }
+    ],
+    productsById: {
+      "sleep-salve": { id: "sleep-salve", name: "Sleep Salve", price: 18 },
+      "lavender-soak": { id: "lavender-soak", name: "Lavender Soak", price: 16 }
+    },
+    bundles: [
+      {
+        id: "night-ritual",
+        name: "Night Ritual Set",
+        productIds: ["sleep-salve", "lavender-soak"],
+        discountPercent: 15
+      }
+    ],
+    productOrder: ["sleep-salve", "lavender-soak"],
+    siteReviews: [{ id: "rev-1", name: "Alex", productId: "sleep-salve", rating: 5 }],
+    quiz: {
+      questions: [
+        {
+          id: "q1",
+          title: "What do you need tonight?",
+          options: [
+            {
+              label: "Unwind",
+              value: "unwind",
+              recommendedProductIds: ["sleep-salve"]
+            }
+          ]
+        }
+      ]
+    },
+    journalPosts: [
+      {
+        id: "bedtime-rituals",
+        title: "Bedtime Rituals",
+        featuredProductId: "sleep-salve"
+      },
+      {
+        id: "draft-journal-post",
+        title: "Unpublished Draft Post",
+        draft: true,
+        featuredProductId: "sleep-salve"
+      }
+    ],
+    socialFeedPosts: [{ id: "ig-1", productId: "sleep-salve" }]
+  };
+
+  // Published product emits zero draft notices
+  const liveIssues = rules.validateProductDraftReferences(
+    { id: "sleep-salve", name: "Sleep Salve", draft: false },
+    sampleCtx
+  );
+  assert.strictEqual(
+    liveIssues.length,
+    0,
+    "Non-draft product must emit no draft reference notices"
+  );
+
+  // Brand-new unreferenced draft emits zero draft notices
+  const newDraftIssues = rules.validateProductDraftReferences(
+    { id: "brand-new-salve", name: "Brand New Salve", draft: true },
+    sampleCtx
+  );
+  assert.strictEqual(
+    newDraftIssues.length,
+    0,
+    "Unreferenced new draft product must emit zero draft notices"
+  );
+
+  // Drafting a referenced regular product produces non-blocking warnings (never blocks save!)
+  const draftRes = rules.validateEntry(
+    "products",
+    {
+      id: "sleep-salve",
+      name: "Sleep Salve",
+      category: "salves",
+      price: 18,
+      ingredients: ["Beeswax"],
+      draft: true
+    },
+    sampleCtx
+  );
+  assert.strictEqual(
+    draftRes.valid,
+    true,
+    "Drafting a referenced regular product must remain saveable (warnings only, never hard-blocked): " +
+      JSON.stringify(draftRes.errors)
+  );
+  const warnIds = draftRes.warnings.map((w) => w.ruleId);
+  for (const expectedId of [
+    "product-draft-referenced-pairs-with",
+    "product-draft-referenced-bundle",
+    "product-draft-referenced-quiz",
+    "product-draft-referenced-review",
+    "product-draft-referenced-journal",
+    "product-draft-referenced-order",
+    "product-draft-referenced-social-feed"
+  ]) {
+    assert(
+      warnIds.includes(expectedId),
+      `Expected non-blocking warning "${expectedId}", got: ${JSON.stringify(warnIds)}`
+    );
+  }
+  assert.strictEqual(
+    draftRes.warnings.filter((w) => w.ruleId === "product-draft-referenced-journal").length,
+    1,
+    "Draft journal posts must not emit duplicate journal warnings"
+  );
+  assert.strictEqual(
+    draftRes.warnings.filter((w) => w.ruleId === "product-draft-referenced-pairs-with").length,
+    1,
+    "Other draft products' pairsWith must not emit pairing warnings"
+  );
+
+  // Gift card MUST remain blocked from being saved as draft
+  const giftCardDraftRes = rules.validateEntry(
+    "products",
+    {
+      id: "yallternative-gift-card",
+      name: "Y'allternative Gift Card",
+      category: "gift-cards",
+      price: 25,
+      draft: true
+    },
+    sampleCtx
+  );
+  assert.strictEqual(giftCardDraftRes.valid, false, "Gift card must be blocked from Save as draft");
+  assert(
+    giftCardDraftRes.errors.some((e) => e.ruleId === "product-draft-gift-card"),
+    "Gift card draft error must carry ruleId product-draft-gift-card"
+  );
+
+  // Offline / liveDataUnavailable emits non-blocking warning and never blocks
+  const offlineDraftRes = rules.validateEntry(
+    "products",
+    {
+      id: "sleep-salve",
+      name: "Sleep Salve",
+      category: "salves",
+      price: 18,
+      ingredients: ["Beeswax"],
+      draft: true
+    },
+    { liveDataUnavailable: true }
+  );
+  assert.strictEqual(
+    offlineDraftRes.valid,
+    true,
+    "Offline draft validation must fail open with warning only"
+  );
+  assert(
+    offlineDraftRes.warnings.some((w) => w.ruleId === "product-draft-live-data-unavailable"),
+    "Offline draft validation must emit product-draft-live-data-unavailable warning"
+  );
+
+  // admin/config.yml invariants: delete stays true (#141), draft field & Drafts filter exist
+  const cfg = yaml.load(fs.readFileSync(path.join(ROOT, "admin/config.yml"), "utf8"));
+  const prodCol = (cfg.collections || []).find((c) => c && c.name === "products");
+  assert(prodCol, "products collection must exist in admin/config.yml");
+  assert.strictEqual(prodCol.delete, true, "products collection must keep delete: true (#141)");
+  const draftField = (prodCol.fields || []).find((f) => f && f.name === "draft");
+  assert(
+    draftField &&
+      draftField.widget === "boolean" &&
+      draftField.default === false &&
+      draftField.required === false,
+    "products collection must define optional boolean draft field defaulting to false"
+  );
+  const draftsFilter = (prodCol.view_filters || []).find(
+    (vf) => vf && vf.field === "draft" && vf.pattern === true
+  );
+  assert(draftsFilter, "products collection must define a Drafts view filter");
+
+  // buildValidationContextFromPayloads preserves contentJson and loads extraPayloads
+  const fullCtx = cmsLabels.buildValidationContextFromPayloads(
+    { products: [{ id: "sleep-salve", name: "Sleep Salve" }] },
+    {
+      productOrder: ["sleep-salve"],
+      bundles: [],
+      categories: [],
+      concerns: [],
+      shop: { freeShippingThreshold: 40 }
+    },
+    { reviews: [{ id: "r1", productId: "sleep-salve" }] },
+    false,
+    { site: { announcement: { text: "Free shipping on orders of $40 or more" } } },
+    {
+      quizJson: { questions: [{ id: "q1", options: [] }] },
+      journalRefsJson: { posts: [{ id: "p1", featuredProductId: "sleep-salve" }] },
+      socialFeedJson: { posts: [{ id: "s1", productId: "sleep-salve" }] }
+    }
+  );
+  assert.deepStrictEqual(fullCtx.productOrder, ["sleep-salve"]);
+  assert.strictEqual(fullCtx.freeShippingThreshold, 40);
+  assert.strictEqual(fullCtx.announcementText, "Free shipping on orders of $40 or more");
+  assert.strictEqual(fullCtx.quiz.questions.length, 1);
+  assert.strictEqual(fullCtx.journalPosts.length, 1);
+  assert.strictEqual(fullCtx.socialFeedPosts.length, 1);
+}
+
+// Verify loadValidationContext fetches all 7 data endpoints and fails open on error
+(async function testLoadValidationContext() {
+  const prevFetch = global.fetch;
+  const requestedUrls = [];
+  try {
+    cmsLabels.resetValidationContextCache();
+    global.fetch = async (url) => {
+      requestedUrls.push(url);
+      if (url.endsWith("products.json")) {
+        return { ok: true, json: async () => ({ products: [{ id: "sleep-salve" }] }) };
+      }
+      if (url.endsWith("catalog-config.json")) {
+        return { ok: true, json: async () => ({ productOrder: ["sleep-salve"], bundles: [] }) };
+      }
+      if (url.endsWith("site-reviews.json")) {
+        return { ok: true, json: async () => ({ reviews: [] }) };
+      }
+      if (url.endsWith("content.json")) {
+        return { ok: true, json: async () => ({ site: { announcement: { text: "Hi" } } }) };
+      }
+      if (url.endsWith("quiz.json")) {
+        return { ok: true, json: async () => ({ questions: [] }) };
+      }
+      if (url.endsWith("journal-refs.json")) {
+        return {
+          ok: true,
+          json: async () => ({ posts: [{ id: "j1", featuredProductId: "sleep-salve" }] })
+        };
+      }
+      if (url.endsWith("social-feed.json")) {
+        return { ok: true, json: async () => ({ posts: [] }) };
+      }
+      return { ok: false };
+    };
+    const ctx = await cmsLabels.loadValidationContext();
+    assert.strictEqual(ctx.liveDataUnavailable, false);
+    assert.strictEqual(ctx.journalPosts.length, 1);
+    assert.strictEqual(ctx.announcementText, "Hi");
+    assert(requestedUrls.includes("/assets/data/journal-refs.json"));
+    assert(requestedUrls.includes("/assets/data/quiz.json"));
+    assert(requestedUrls.includes("/assets/data/social-feed.json"));
+    assert(requestedUrls.includes("/assets/data/content.json"));
+
+    cmsLabels.resetValidationContextCache();
+    global.fetch = async () => ({ ok: false });
+    const offlineCtx = await cmsLabels.loadValidationContext();
+    assert.strictEqual(offlineCtx.liveDataUnavailable, true);
+  } finally {
+    cmsLabels.resetValidationContextCache();
+    global.fetch = prevFetch;
+  }
+
+  console.log(
+    "✓ Product draft toggle, gift-card guard, non-blocking reference notices & context loader verified"
+  );
+  console.log("==================================================");
+  console.log("Shared CMS Validation Rules: All tests passed.");
+  console.log("==================================================");
+})().catch((err) => {
+  console.error(err);
+  process.exit(1);
+});

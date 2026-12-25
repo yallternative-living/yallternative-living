@@ -605,28 +605,35 @@ function loadCatalog() {
     return readJson("assets/data/products.json");
   }
   const config = readJson("assets/data/catalog-config.json");
-  const products = productFiles.map(function (rel) {
-    const p = readJson(rel);
-    const fileId = path.basename(rel, ".json");
-    if (!p.id) p.id = fileId;
-    validateProductId(p.id, rel);
-    /* The file name is the id the CMS wrote; a JSON body that claims another
-       id would publish a page under a name the catalog config, cart and
-       inventory ledger cannot see. */
-    if (p.id !== fileId) {
-      throw new Error(
-        "[build] " +
-          rel +
-          ": product id " +
-          JSON.stringify(p.id) +
-          " must match the file name (" +
-          fileId +
-          "). Rename the file or fix the id."
-      );
-    }
-    p.allergens = compileProductAllergens(p, rel);
-    return p;
-  });
+  const products = productFiles
+    .map(function (rel) {
+      const p = readJson(rel);
+      const fileId = path.basename(rel, ".json");
+      if (!p.id) p.id = fileId;
+      validateProductId(p.id, rel);
+      /* The file name is the id the CMS wrote; a JSON body that claims another
+         id would publish a page under a name the catalog config, cart and
+         inventory ledger cannot see. */
+      if (p.id !== fileId) {
+        throw new Error(
+          "[build] " +
+            rel +
+            ": product id " +
+            JSON.stringify(p.id) +
+            " must match the file name (" +
+            fileId +
+            "). Rename the file or fix the id."
+        );
+      }
+      return { product: p, rel: rel };
+    })
+    .filter(function (entry) {
+      return entry.product.draft !== true;
+    })
+    .map(function (entry) {
+      entry.product.allergens = compileProductAllergens(entry.product, entry.rel);
+      return entry.product;
+    });
   if (fs.existsSync(path.join(ROOT, "assets/data/site-reviews.json"))) {
     const reviews = readJson("assets/data/site-reviews.json").reviews;
     refreshOutgrownRatings(products, reviews);
@@ -3658,6 +3665,24 @@ function buildSiteData() {
     JSON.stringify(journalForPages, null, 2) +
     ";\n";
   writeFile("assets/js/journal-data.js", journalDataJs);
+
+  /* Small compiled reference index of non-draft journal posts' featuredProductId
+     so /admin can show inbound journal notices when saving a product as a draft
+     (even while site.enableJournal is off). */
+  const journalRefs = {
+    posts: ((JOURNAL && JOURNAL.posts) || [])
+      .map(function (post) {
+        return {
+          id: post.id,
+          title: post.title || post.id,
+          featuredProductId: post.featuredProductId || ""
+        };
+      })
+      .sort(function (a, b) {
+        return String(a.id).localeCompare(String(b.id));
+      })
+  };
+  writeFile("assets/data/journal-refs.json", JSON.stringify(journalRefs, null, 2) + "\n");
 
   const socialFeedDataJs =
     "/**\n" +
@@ -8139,16 +8164,16 @@ function buildSiteData() {
       }
       writeFile("products/" + product.id + ".md", mdLines.join("\n") + "\n");
     });
-    /* A removed product's page goes with it. Left behind it stayed live, with
-       an Add to Cart button for something checkout refuses; its old address
-       now lands on the shop (netlify.toml, "/products/*"). */
+    /* A removed or drafted product's page goes with it. Left behind it stayed
+       live, with an Add to Cart button for something checkout refuses; its old
+       address now lands on the shop (netlify.toml, "/products/*"). */
     const productsDir = path.join(ROOT, "products");
-    journalPagesToPrune(fs.readdirSync(productsDir), PRODUCTS, true).forEach(function (f) {
-      fs.unlinkSync(path.join(productsDir, f));
-      const mdTwin = path.join(productsDir, f.replace(/\.html$/, ".md"));
-      if (fs.existsSync(mdTwin)) fs.unlinkSync(mdTwin);
-      console.log("[build] Removed the page of a removed product: products/" + f);
-    });
+    if (fs.existsSync(productsDir)) {
+      productPagesToPrune(fs.readdirSync(productsDir), PRODUCTS).forEach(function (f) {
+        fs.unlinkSync(path.join(productsDir, f));
+        console.log("[build] Removed stale product page products/" + f);
+      });
+    }
   })();
 
   /* ---------- journal/<slug>.html: one static page per published post ----
@@ -12011,6 +12036,22 @@ function renderJournalPostHtml(post, journalData, domain, ctx) {
   );
 }
 
+/* Which products/*.html and products/*.md files a build must remove: any
+   generated product page not belonging to a currently published product.
+   Pure so unit tests can exercise draft/removal pruning without disk state. */
+function productPagesToPrune(existingFiles, products) {
+  const keep = {};
+  (products || []).forEach(function (p) {
+    if (p && p.id) {
+      keep[p.id + ".html"] = true;
+      keep[p.id + ".md"] = true;
+    }
+  });
+  return (existingFiles || []).filter(function (f) {
+    return /\.(html|md)$/.test(f) && !keep[f];
+  });
+}
+
 /* Which journal/*.html files a build must leave behind: the published posts'
    pages and nothing else. Pure so the unit tests can exercise the
    switched-off case without a throwaway checkout. */
@@ -13045,6 +13086,7 @@ if (typeof module !== "undefined" && module.exports) {
     renderJournalFeaturedCardHtml: renderJournalFeaturedCardHtml,
     journalPostUrl: journalPostUrl,
     journalPostPath: journalPostPath,
+    productPagesToPrune: productPagesToPrune,
     journalPagesToPrune: journalPagesToPrune,
     formatJournalDate: formatJournalDate,
     renderMarkdown: renderMarkdown,
