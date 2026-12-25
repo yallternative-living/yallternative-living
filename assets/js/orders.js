@@ -47,9 +47,13 @@
      email address, never in the URL. */
   var OPENED_FLAG = "yl_orders_link_opened";
   var SESSION_TOKEN_KEY = "yl_orders_session_token";
-  /* Short-lived order_claim token returned by GET /api/orders. Kept strictly
-     in closure memory — never written to the URL, localStorage, or sessionStorage. */
+  /* Short-lived order_claim token returned by GET /api/orders or POST /api/order-status.
+     Kept strictly in closure memory — never written to the URL, localStorage, or sessionStorage. */
   var claimSessionToken = "";
+
+  function setClaimToken(token) {
+    claimSessionToken = typeof token === "string" ? token : "";
+  }
 
   /**
    * Translates a dictionary key with variable substitution or fallback.
@@ -397,7 +401,9 @@
    */
   function printOrderCard(card) {
     if (!card) return;
-    var active = document.querySelectorAll(".orders-card[data-print-active]");
+    var active = document.querySelectorAll(
+      ".orders-card[data-print-active], .order-status-result[data-print-active]"
+    );
     for (var i = 0; i < active.length; i++) {
       active[i].removeAttribute("data-print-active");
     }
@@ -1960,8 +1966,7 @@
     }
   }
 
-  /* Exposed for the test harnesses (scripts/orders-page.browser.test.js and
-     any Node run of this file); nothing on the site reads it. */
+  /* Exposed for single-order lookup (assets/js/order-status.js) and test harnesses. */
   window.YL_ORDERS_PAGE = {
     cartLinesFor: cartLinesFor,
     renderOrder: renderOrder,
@@ -1970,7 +1975,12 @@
     statusWords: statusWords,
     money: money,
     safeLinkUrl: safeLinkUrl,
-    validateClaimPhotos: validateClaimPhotos
+    validateClaimPhotos: validateClaimPhotos,
+    setClaimToken: setClaimToken,
+    openClaimDrawer: openClaimDrawer,
+    paintClaimBadges: paintClaimBadges,
+    reorder: reorder,
+    printOrderCard: printOrderCard
   };
 
   if (document.readyState === "loading") {

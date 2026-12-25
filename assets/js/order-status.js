@@ -19,7 +19,6 @@
     var formatMoney = shared.formatMoney;
     var setTpl = shared.setTpl;
     var siteFlagEnabled = shared.siteFlagEnabled;
-    var trapDialogTabFocus = shared.trapDialogTabFocus;
     /* ---------- Milestone 6: Dedicated Order Status Page Controller ---------- */
     function maskEmail(email) {
       var parts = String(email).split("@");
@@ -357,6 +356,75 @@
         setTpl(shipP, "Shipping to " + where, "tpl.shippingTo", { place: where });
         card.appendChild(shipP);
       }
+
+      var ordersApi = typeof window !== "undefined" ? window.YL_ORDERS_PAGE : null;
+      if (order && order.claimToken && ordersApi && typeof ordersApi.setClaimToken === "function") {
+        ordersApi.setClaimToken(order.claimToken);
+      }
+
+      var badgesWrap = doc.createElement("div");
+      badgesWrap.className = "orders-claim-badges";
+      badgesWrap.hidden = true;
+      card.appendChild(badgesWrap);
+      if (ordersApi && typeof ordersApi.paintClaimBadges === "function") {
+        ordersApi.paintClaimBadges(badgesWrap, order && order.claims);
+      }
+
+      var actions = doc.createElement("div");
+      actions.className = "orders-actions";
+      var note = null;
+
+      function mkActionBtn(cls, label, onClick) {
+        var b = doc.createElement("button");
+        b.type = "button";
+        b.className = "btn btn-outline btn-sm " + cls;
+        b.textContent = label;
+        b.addEventListener("click", onClick);
+        return b;
+      }
+
+      if (ordersApi && typeof ordersApi.reorder === "function") {
+        note = doc.createElement("p");
+        note.className = "orders-reorder-note";
+        note.setAttribute("role", "status");
+        note.hidden = true;
+        actions.appendChild(
+          mkActionBtn("orders-reorder-btn", "Order again", function () {
+            note.hidden = false;
+            ordersApi.reorder(order, note);
+          })
+        );
+      }
+
+      actions.appendChild(
+        mkActionBtn("orders-print-btn", "Print receipt", function () {
+          if (ordersApi && typeof ordersApi.printOrderCard === "function") {
+            ordersApi.printOrderCard(card);
+          } else if (typeof window !== "undefined" && typeof window.print === "function") {
+            window.print();
+          }
+        })
+      );
+
+      if (
+        order &&
+        order.sessionId &&
+        order.claimToken &&
+        ordersApi &&
+        typeof ordersApi.openClaimDrawer === "function"
+      ) {
+        var claimBtn = mkActionBtn(
+          "orders-claim-btn",
+          "Request exchange or report damage",
+          function () {
+            ordersApi.openClaimDrawer(order, badgesWrap, claimBtn);
+          }
+        );
+        actions.appendChild(claimBtn);
+      }
+
+      card.appendChild(actions);
+      if (note) card.appendChild(note);
 
       container.appendChild(card);
       return card;
@@ -726,97 +794,10 @@
       }
     }
 
-    /* ---------- R2: Order Status Lookup Modal Controller ---------- */
-    function initOrderStatusModal() {
-      var modal = byId("order-status-modal");
-      if (!modal) return;
-
-      var lastFocusedElement = null;
-
-      function openModal() {
-        lastFocusedElement = document.activeElement;
-        if (typeof modal.showModal === "function") {
-          modal.showModal();
-        } else {
-          modal.setAttribute("open", "");
-        }
-        setTimeout(function () {
-          var input = byId("order-id-input");
-          if (input) input.focus();
-        }, 50);
-      }
-
-      function closeModal() {
-        if (typeof modal.close === "function") {
-          modal.close();
-        } else {
-          modal.removeAttribute("open");
-        }
-        if (lastFocusedElement && typeof lastFocusedElement.focus === "function") {
-          lastFocusedElement.focus();
-        }
-      }
-
-      document.addEventListener("click", function (e) {
-        var trigger = e.target.closest(
-          '[data-action="open-order-status"], #openOrderStatusBtn, a[href="#order-status"]'
-        );
-        if (trigger) {
-          e.preventDefault();
-          /* The build hides the trigger with CSS when the switch is off, but a
-             page built before the switch flipped still ships the button. Refuse
-             to open rather than trust the stylesheet. */
-          if (siteFlagEnabled("enableOrderStatusLookup")) openModal();
-        }
-        var closeBtn = e.target.closest(
-          '[data-action="close-order-status"], #closeOrderStatusModalBtn'
-        );
-        if (closeBtn) {
-          e.preventDefault();
-          closeModal();
-        }
-      });
-
-      modal.addEventListener("click", function (e) {
-        if (e.target === modal) {
-          closeModal();
-        }
-      });
-
-      modal.addEventListener("keydown", function (e) {
-        if (e.key === "Escape") {
-          e.preventDefault();
-          closeModal();
-          return;
-        }
-        if (e.key === "Tab") {
-          trapDialogTabFocus(e, modal);
-        }
-      });
-
-      var form = byId("orderStatusForm");
-      var resultsContainer = byId("order-timeline-container");
-      var errorSpan = byId("orderLookupError");
-
-      if (form) {
-        form.addEventListener("submit", function (e) {
-          e.preventDefault();
-          /* One lookup function, two mounts. The modal and the dedicated page
-             differ only in which elements they hand over -- validation, the
-             request, the four response branches and the escaping rules are all
-             runOrderStatusLookup's, so the two can never drift into saying
-             different things about the same order. */
-          runOrderStatusLookup({
-            referenceInput: byId("order-id-input"),
-            emailInput: byId("order-email-input"),
-            errorEl: errorSpan,
-            resultContainer: resultsContainer,
-            submitBtn: byId("order-lookup-btn"),
-            submitLabel: "Look Up Order"
-          });
-        });
-      }
-    }
+    /* ---------- R2: Order Status Lookup Modal Controller ----------
+       The duplicate #order-status-modal was retired sitewide in favour of
+       orders.html; keep the export as a no-op for caller compatibility. */
+    function initOrderStatusModal() {}
 
     return {
       parseOrderStatusQuery: parseOrderStatusQuery,
