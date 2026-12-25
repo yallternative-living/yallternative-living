@@ -997,9 +997,21 @@
      cache key. The Worker takes {code} as a JSON body and answers
      Cache-Control: no-store; sw.js additionally refuses to touch /api/ at all
      (see its fetch handler). */
+  /* Structured Worker error-code lookup (same fallback rule as promoCopy).
+     Maps known errorCode -> cart.err_<code> / tpl.err_<code>; unknown codes
+     fall back to the server's English `error` string. */
+  function serverErrorCopy(code, params, fallback) {
+    if (!code || !/^[a-z0-9_]+$/.test(code)) return fallback;
+    return tr((params ? "tpl.err_" : "cart.err_") + code, params || null, fallback);
+  }
+
   function checkGiftCardBalance(code) {
     var clean = normalizeGiftCardCode(code);
-    if (!clean) return Promise.reject(new Error("Please enter a gift card code."));
+    if (!clean) {
+      return Promise.reject(
+        new Error(tr("cart.giftCardEnterCode", null, "Please enter a gift card code."))
+      );
+    }
     return fetch(GIFT_CARD_BALANCE_URL, {
       method: "POST",
       headers: { "Content-Type": "application/json", Accept: "application/json" },
@@ -1012,11 +1024,20 @@
                Repeating "not found" here would send the shopper hunting for a
                second card they do not have, and hammering a throttle that only
                clears with silence. */
-            if (res.status === 429) throw new Error(GIFT_CARD_THROTTLED);
+            if (res.status === 429) {
+              throw new Error(tr("cart.giftCardThrottled", null, GIFT_CARD_THROTTLED));
+            }
             /* Only a 4xx is the service's verdict on the code. */
             if (res.status >= 500)
               throw new Error(tr("cart.giftCardDown", null, GIFT_CARD_UNAVAILABLE));
-            throw new Error((data && data.error) || "Gift card code not found or exhausted.");
+            throw new Error(
+              serverErrorCopy(
+                data && data.errorCode,
+                data && data.errorParams,
+                (data && data.error) ||
+                  tr("cart.giftCardNotFoundShort", null, "Gift card code not found or exhausted.")
+              )
+            );
           });
         }
         return readJsonSafely(res).then(function (data) {
@@ -3532,9 +3553,9 @@
          field -- not markup. */
       var catNoun =
         rule.category === "salves"
-          ? "salve"
+          ? tr("cart.catSalve", null, "salve")
           : rule.category === "soaks"
-            ? "soak"
+            ? tr("cart.catSoak", null, "soak")
             : escapeHtml(rule.category);
       var variantPart = rule.qualifyingVariant ? escapeHtml(rule.qualifyingVariant) + " " : "";
       var priceFormatted = money(rule.unitPrice);
@@ -3579,7 +3600,7 @@
         var nextPerk =
           milestoneStatus.nextMilestone && milestoneStatus.nextMilestone.reward
             ? milestoneStatus.nextMilestone.reward
-            : "free shipping";
+            : tr("cart.freeShippingLower", null, "free shipping");
         var shipExtra =
           milestoneStatus.remaining > 0 && !state.isPickup && milestoneStatus.maxThreshold > 0
             ? " · " +
@@ -3859,7 +3880,7 @@
       state.giftCardDraft = String(gcInput.value || "");
       var code = state.giftCardDraft.trim().toUpperCase();
       if (!code) {
-        state.giftCardError = "Please enter a gift card code.";
+        state.giftCardError = tr("cart.giftCardEnterCode", null, "Please enter a gift card code.");
         render();
         restoreFooterFocus(GC_INPUT);
         return;
@@ -3876,7 +3897,12 @@
             state.giftCardDraft = "";
             if (hadFocus) restoreFooterFocus(GC_REMOVE);
           } else {
-            state.giftCardError = (data && data.error) || "Gift card code not found or exhausted.";
+            state.giftCardError = serverErrorCopy(
+              data && data.errorCode,
+              data && data.errorParams,
+              (data && data.error) ||
+                tr("cart.giftCardNotFoundShort", null, "Gift card code not found or exhausted.")
+            );
             render();
             if (hadFocus) restoreFooterFocus(GC_INPUT);
           }
@@ -3884,7 +3910,9 @@
         .catch(function (err) {
           state.giftCardLoading = false;
           var hadFocus = focusIsIn(GC_WRAP);
-          state.giftCardError = err.message || "Could not check gift card balance.";
+          state.giftCardError =
+            (err && err.message) ||
+            tr("cart.giftCardCheckFailed", null, "Could not check gift card balance.");
           render();
           if (hadFocus) restoreFooterFocus(GC_INPUT);
         });
@@ -4663,13 +4691,13 @@
   function checkoutRefusal(res, data) {
     var status = res ? res.status : 0;
     var err = new Error("Checkout unavailable");
-    if (
-      (status === 400 || status === 409 || status === 429) &&
-      data &&
-      typeof data.error === "string" &&
-      data.error.trim()
-    ) {
-      err.shopperMessage = data.error.trim();
+    if (status === 400 || status === 409 || status === 429) {
+      var raw = data && typeof data.error === "string" ? data.error.trim() : "";
+      if (data && data.errorCode) {
+        err.shopperMessage = serverErrorCopy(data.errorCode, data.errorParams, raw);
+      } else if (raw) {
+        err.shopperMessage = raw;
+      }
     }
     err.checkoutStatus = status;
     return err;
@@ -4785,7 +4813,9 @@
         var status = err.checkoutStatus;
         if (status === 409) {
           err.clearGiftCard = true;
-          if (!err.shopperMessage) err.shopperMessage = GIFT_CARD_CONFLICT;
+          if (!err.shopperMessage) {
+            err.shopperMessage = tr("cart.giftCardConflict", null, GIFT_CARD_CONFLICT);
+          }
         }
         /* The Worker looked the promo code up again and refused it, saying
            why (workers/checkout.js `promo`). A dead code leaves state in the
@@ -4794,7 +4824,7 @@
         if (data && data.promo && data.promo.applied === false && data.promo.reason) {
           err.promoReason = promoReasonClass(data.promo.reason);
           err.clearPromo = isFatalPromoReason(data.promo.reason);
-          if (!err.shopperMessage) err.shopperMessage = promoCopy(data.promo.reason, data.promo);
+          err.shopperMessage = promoCopy(data.promo.reason, data.promo);
         }
         /* An availability refusal also says WHICH line, structurally
            (workers/checkout.js unavailableDetails). The .catch below removes
@@ -4868,14 +4898,29 @@
     var name = item.name || item.id;
     if (item.variantLabel) name += " (" + item.variantLabel + ")";
     if (refusal.reason === "coming_soon") {
-      return "Not available yet: " + name + " was removed from your cart.";
+      return tr(
+        "tpl.cartRemovedComingSoon",
+        { item: name },
+        "Not available yet: " + name + " was removed from your cart."
+      );
     }
     if (refusal.reason === "member_unavailable") {
       var member = typeof refusal.member === "string" ? catalogProduct(refusal.member) : null;
-      var memberName = (member && member.name) || refusal.member || "one of its items";
-      return name + " was removed from your cart: " + memberName + " is unavailable.";
+      var memberName =
+        (member && member.name) ||
+        refusal.member ||
+        tr("cart.oneOfItsItems", null, "one of its items");
+      return tr(
+        "tpl.cartRemovedMemberUnavailable",
+        { item: name, member: memberName },
+        name + " was removed from your cart: " + memberName + " is unavailable."
+      );
     }
-    return "Sold out: " + name + " was removed from your cart.";
+    return tr(
+      "tpl.cartRemovedSoldOut",
+      { item: name },
+      "Sold out: " + name + " was removed from your cart."
+    );
   }
 
   /**

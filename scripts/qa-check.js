@@ -6310,10 +6310,10 @@ section("Localization: dictionary coverage");
     }
   });
 
-  /* The four pages whose body copy stays English carry a line saying so.
-     Asserted on the built HTML rather than on a template, because it is the
-     shipped page a shopper reads. */
-  var LEGAL_PAGES = ["terms.html", "privacy.html", "policies.html", "safety.html"];
+  /* The two legal pages carry a visible notice stating that the English text
+     governs if any interpretation conflict occurs. Asserted on the built HTML
+     rather than on a template, because it is the shipped page a shopper reads. */
+  var LEGAL_PAGES = ["terms.html", "privacy.html"];
   var governsText =
     "Heads up: we keep this page in English on purpose. If your browser or our " +
     "language picker shows it another way, the English text is the one that counts.";

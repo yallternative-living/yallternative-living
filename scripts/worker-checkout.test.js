@@ -2418,8 +2418,8 @@ async function runWorkerCheckoutTests() {
     );
     eq(
       Object.keys(gone.data).sort(),
-      ["error", "unavailable"],
-      "the refusal body is exactly error + unavailable, nothing else leaks"
+      ["error", "errorCode", "errorParams", "unavailable"],
+      "the refusal body is exactly error + errorCode + errorParams + unavailable, nothing else leaks"
     );
   }
 
@@ -3216,6 +3216,51 @@ async function runWorkerCheckoutTests() {
         reserveDies.expiredSessions.every((u) => u.includes("cs_test_mock_session/expire")),
       true,
       "...and the session Stripe already made is expired so it cannot be paid"
+    );
+  }
+
+  /* ==========================================================================
+     Structured errorCode + errorParams on shopper-visible refusals while
+     preserving the existing `error` field for backward compatibility.
+     ========================================================================== */
+  {
+    const empty = await executeCheckout({ items: [] });
+    eq(empty.status, 400, "empty cart returns 400");
+    eq(empty.data.errorCode, "cart_empty", "empty cart carries errorCode cart_empty");
+    assert(
+      typeof empty.data.error === "string" && empty.data.error.length > 0,
+      "empty cart preserves legacy error text"
+    );
+
+    const soldOut = await executeCheckout({ items: [{ id: "stock-zero-salve", qty: 1 }] });
+    eq(soldOut.status, 400, "sold-out item returns 400");
+    eq(soldOut.data.errorCode, "item_sold_out", "sold-out item carries errorCode item_sold_out");
+    eq(
+      soldOut.data.errorParams,
+      { item: "Stock Zero Salve" },
+      "sold-out item carries errorParams.item"
+    );
+    eq(soldOut.data.error, "Sold out: Stock Zero Salve", "sold-out item preserves legacy error");
+
+    const badBox = await executeCheckout({
+      items: [
+        {
+          id: "custom-box",
+          qty: 1,
+          boxProductIds: ["frankincense-salve"]
+        }
+      ]
+    });
+    eq(badBox.status, 400, "custom box with wrong count returns 400");
+    eq(
+      badBox.data.errorCode,
+      "custom_box_count",
+      "custom box wrong count carries errorCode custom_box_count"
+    );
+    eq(
+      badBox.data.errorParams,
+      { min: "3", max: "5" },
+      "custom box wrong count carries errorParams.min and errorParams.max"
     );
   }
 
