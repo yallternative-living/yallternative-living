@@ -235,7 +235,7 @@
             };
           }
 
-          var products = [];
+          var products;
           var medicalNote = "";
 
           if (

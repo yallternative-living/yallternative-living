@@ -26,7 +26,6 @@
  *   - HTML is NEVER touched: every inline <script> is pinned by a CSP hash
  *     (scripts/inline-script-hashes.json); rewriting a page would change a
  *     hash and the CSP would block the script.
- *   - assets/js/modules/ is left alone: no page references those files.
  *
  * File names are unchanged because sw.js precaches exact paths and the pages
  * reference `assets/js/x.js?v=2.0`. Only the bytes at each path shrink.

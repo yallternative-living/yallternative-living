@@ -26,11 +26,11 @@
  * body) and the limiter's 429, which -- as on /gift-card-balance -- is not a
  * verdict on the code.
  *
- * ONE DISCOUNT PER SESSION. Stripe Checkout takes a single `discounts` entry,
- * and a redeemed gift card already occupies it (an ephemeral amount_off
- * coupon, see checkout.js). A promo code and a gift card are therefore one
- * or the other; the drawer says so, and checkout.js rejects the combination
- * with HTTP 400 (`gift_card_conflict`) if a client sends both anyway.
+ * STACKING WITH GIFT CARDS. Promo codes preview and apply normally alongside
+ * one or more gift cards. When gift cards are also applied at checkout, the
+ * Worker evaluates the promo against goods first and folds the promo and
+ * gift-card goods discounts into one single-use ephemeral Stripe coupon while
+ * tracking capped/single-use promo redemptions in D1.
  *
  * NEVER ON A GIFT CARD. A code is refused (`gift_card_purchase`) when the
  * cart holds the shop's own gift card: Stripe would discount that line too,
@@ -50,6 +50,7 @@ import { checkRateLimit } from "../state/rate-limit.js";
 import { loadSiteSettings } from "../state/site-data.js";
 import { ensureSchema } from "../state/migrations.js";
 import { hasOrders } from "../state/orders.js";
+import { isPromoExhaustedInD1 } from "../state/promo-redemptions.js";
 
 /** Lookups per client per minute. Fails open: a limiter that cannot count
  *  must not hide a working code. */
@@ -74,7 +75,6 @@ export const PROMO_COPY = {
   expired: "That code has expired or has already been used.",
   minimum_not_met: "This code needs a subtotal of at least {amount}.",
   not_applicable: "That code doesn't apply to anything in this cart.",
-  gift_card_conflict: "Promo codes and gift cards can't be combined. Remove one to continue.",
   gift_card_purchase:
     "Codes can't be used to buy gift cards. Take the gift card out of the cart to use one.",
   rejected: "That code couldn't be applied to this order.",
@@ -349,6 +349,9 @@ export async function handlePromoPreview(request, env, origin, ctx, deps) {
   if (!found) return json(miss("unknown"), 200, origin, env);
 
   const verdict = evaluatePromotion(found, priced.subtotalCents);
+  if (verdict.valid && (await isPromoExhaustedInD1(env, found))) {
+    return json(miss("expired"), 200, origin, env);
+  }
   if (verdict.valid && (await welcomeCodeOwnerHasOrdered(env, found))) {
     return json(firstOrderOnlyMiss(), 200, origin, env);
   }

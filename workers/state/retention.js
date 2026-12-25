@@ -28,6 +28,7 @@
  */
 
 import { normalizeEmail } from "./loyalty.js";
+import { MIN_SECRET_LENGTH, bytesToHex, hmacSha256, timingSafeEqualStrings } from "./crypto.js";
 
 export { normalizeEmail };
 
@@ -44,34 +45,12 @@ export const EMAIL_KINDS = [
 export const MAX_SEND_ATTEMPTS = 5;
 
 const encoder = new TextEncoder();
+const RETENTION_SECRET_ERROR = `retention: signing secret must be at least ${MIN_SECRET_LENGTH} characters.`;
 
 /** SHA-256, lowercase hex. Used for `email_hash` and idempotency keys. */
 export async function hashEmail(email) {
   const digest = await crypto.subtle.digest("SHA-256", encoder.encode(normalizeEmail(email)));
-  return Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, "0")).join("");
-}
-
-async function hmacHex(secret, message) {
-  if (typeof secret !== "string" || secret.length < 16) {
-    throw new TypeError("retention: signing secret must be at least 16 characters.");
-  }
-  const key = await crypto.subtle.importKey(
-    "raw",
-    encoder.encode(secret),
-    { name: "HMAC", hash: "SHA-256" },
-    false,
-    ["sign"]
-  );
-  const sig = new Uint8Array(await crypto.subtle.sign("HMAC", key, encoder.encode(message)));
-  return Array.from(sig, (b) => b.toString(16).padStart(2, "0")).join("");
-}
-
-/** Constant-time string compare -- an early return leaks the signature. */
-function safeEqual(a, b) {
-  if (typeof a !== "string" || typeof b !== "string" || a.length !== b.length) return false;
-  let diff = 0;
-  for (let i = 0; i < a.length; i++) diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
-  return diff === 0;
+  return bytesToHex(new Uint8Array(digest));
 }
 
 /**
@@ -82,7 +61,9 @@ function safeEqual(a, b) {
  * unguessable without that secret.
  */
 export async function unsubscribeId(secret, email) {
-  return (await hmacHex(secret, `unsub-id:${normalizeEmail(email)}`)).slice(0, 32);
+  return bytesToHex(
+    await hmacSha256(secret, `unsub-id:${normalizeEmail(email)}`, RETENTION_SECRET_ERROR)
+  ).slice(0, 32);
 }
 
 /**
@@ -92,7 +73,11 @@ export async function unsubscribeId(secret, email) {
  */
 export async function unsubscribeToken(secret, email) {
   const id = await unsubscribeId(secret, email);
-  return `${id}.${(await hmacHex(secret, `unsub:${id}`)).slice(0, 32)}`;
+  const sig = bytesToHex(await hmacSha256(secret, `unsub:${id}`, RETENTION_SECRET_ERROR)).slice(
+    0,
+    32
+  );
+  return `${id}.${sig}`;
 }
 
 /** @returns {Promise<{valid: boolean, unsubId?: string}>} */
@@ -100,8 +85,12 @@ export async function verifyUnsubscribeToken(secret, token) {
   if (typeof token !== "string" || token.length > 128) return { valid: false };
   const parts = token.split(".");
   if (parts.length !== 2 || !/^[a-f0-9]{32}$/.test(parts[0])) return { valid: false };
-  const expected = (await hmacHex(secret, `unsub:${parts[0]}`)).slice(0, 32);
-  return safeEqual(expected, parts[1]) ? { valid: true, unsubId: parts[0] } : { valid: false };
+  const expected = bytesToHex(
+    await hmacSha256(secret, `unsub:${parts[0]}`, RETENTION_SECRET_ERROR)
+  ).slice(0, 32);
+  return timingSafeEqualStrings(expected, parts[1])
+    ? { valid: true, unsubId: parts[0] }
+    : { valid: false };
 }
 
 /* ------------------------------------------------------------ order signals */

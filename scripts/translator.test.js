@@ -494,11 +494,6 @@ function setupEnvironment(initialUrlSearch = "") {
       }
       return !event.defaultPrevented;
     },
-    createEvent: () => ({
-      initCustomEvent: (type, bubbles, cancelable, detail) => {
-        return new MockCustomEvent(type, { bubbles, cancelable, detail });
-      }
-    }),
     createTreeWalker: (rootEl, whatToShow, filter) => {
       const nodes = [];
       function collect(node) {

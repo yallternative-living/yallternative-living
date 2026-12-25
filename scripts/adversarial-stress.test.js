@@ -835,8 +835,8 @@ async function main() {
 
       const { giftCardLedger } = await import("../workers/state/gift-card-ledger.js");
       const after = await giftCardLedger(env, "YALL-GIFT-5000-0000").getBalance();
-      assert.strictEqual(after.pendingCents, 2000, "exactly the applied amount is held");
-      assert.strictEqual(after.balanceCents, 3000, "the remainder is still spendable");
+      assert.strictEqual(after.pendingCents, 3000, "goods + shipping ($20 + $10) is held");
+      assert.strictEqual(after.balanceCents, 2000, "the remainder is still spendable");
     }
   );
 

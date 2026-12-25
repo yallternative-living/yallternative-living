@@ -47,6 +47,11 @@
   "tags": [
     "bestseller"
   ],
+  "allergens": [
+    "tree-nuts",
+    "beeswax",
+    "essential-oils"
+  ],
   "concerns": [
     "dry-skin",
     "sore-muscles"

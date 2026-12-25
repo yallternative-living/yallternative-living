@@ -1216,24 +1216,16 @@
     }
 
     // Dispatch custom event for external subscribers.
-    if (typeof document !== "undefined" && typeof document.dispatchEvent === "function") {
-      var event;
-      if (typeof CustomEvent === "function") {
-        event = new CustomEvent("yl-language-changed", {
+    if (
+      typeof document !== "undefined" &&
+      typeof document.dispatchEvent === "function" &&
+      typeof CustomEvent === "function"
+    ) {
+      document.dispatchEvent(
+        new CustomEvent("yl-language-changed", {
           detail: { lang: target, prevLang: prevLang }
-        });
-      } else if (typeof document.createEvent === "function") {
-        event = document.createEvent("CustomEvent");
-        if (typeof event.initCustomEvent === "function") {
-          event.initCustomEvent("yl-language-changed", true, true, {
-            lang: target,
-            prevLang: prevLang
-          });
-        }
-      }
-      if (event) {
-        document.dispatchEvent(event);
-      }
+        })
+      );
     }
 
     // Analytics event.

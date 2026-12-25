@@ -52,49 +52,57 @@ function assertProductId(value) {
   return id;
 }
 
+function normalizeVariant(value) {
+  return String(value === null || value === undefined ? "" : value)
+    .trim()
+    .slice(0, 120);
+}
+
 /**
- * Records one "tell me when it's back". Idempotent per (product, address).
+ * Records one "tell me when it's back". Idempotent per (product, variant, address).
  *
  * @param {object} db D1 binding
- * @param {{productId: string, email: string, id?: string}} args
+ * @param {{productId: string, variant?: string, email: string, id?: string}} args
  * @returns {Promise<{stored: boolean, duplicate: boolean}>} `stored` is false
- *   when the pair was already on file -- which is a success, not a failure.
+ *   when the tuple was already on file -- which is a success, not a failure.
  */
 export async function addRestockSignup(db, args, now = Date.now()) {
   const params = args || {};
   const productId = assertProductId(params.productId);
+  const variant = normalizeVariant(params.variant);
   const email = normalizeEmail(params.email);
   const res = await db
     .prepare(
-      `INSERT OR IGNORE INTO restock_signups (id, product_id, email, created_at, notified_at)
-       VALUES (?, ?, ?, ?, NULL)`
+      `INSERT OR IGNORE INTO restock_signups (id, product_id, variant, email, created_at, notified_at)
+       VALUES (?, ?, ?, ?, ?, NULL)`
     )
-    .bind(String(params.id || randomId()), productId, email, Math.round(now))
+    .bind(String(params.id || randomId()), productId, variant, email, Math.round(now))
     .run();
   const stored = (res && res.meta && res.meta.changes) === 1;
   return { stored, duplicate: !stored };
 }
 
 /**
- * Every product with at least one un-notified signup, and how many are waiting.
- * One grouped query per tick, so the job knows which products to look up in the
+ * Every (product, variant) with at least one un-notified signup, and how many are waiting.
+ * One grouped query per tick, so the job knows which products/variants to look up in the
  * catalogue instead of asking about the entire catalog.
  *
- * @returns {Promise<Array<{productId: string, waiting: number}>>}
+ * @returns {Promise<Array<{productId: string, variant: string, waiting: number}>>}
  */
 export async function pendingRestockCounts(db) {
   if (!db) return [];
   const res = await db
     .prepare(
-      `SELECT product_id AS productId, COUNT(*) AS waiting
+      `SELECT product_id AS productId, variant, COUNT(*) AS waiting
          FROM restock_signups
         WHERE notified_at IS NULL
-        GROUP BY product_id
+        GROUP BY product_id, variant
         ORDER BY waiting DESC`
     )
     .all();
   return ((res && res.results) || []).map((row) => ({
     productId: String(row.productId),
+    variant: normalizeVariant(row.variant),
     waiting: Number(row.waiting) || 0
   }));
 }
@@ -131,22 +139,27 @@ export async function pendingRestockCount(db, productId) {
 }
 
 /**
- * The oldest un-notified signups for one product, first come first served.
+ * The oldest un-notified signups for one (product, variant), first come first served.
  *
  * @returns {Promise<Array<{id: string, email: string}>>}
  */
-export async function pendingRestockSignups(db, productId, limit = RESTOCK_BATCH_LIMIT) {
+export async function pendingRestockSignups(
+  db,
+  productId,
+  limit = RESTOCK_BATCH_LIMIT,
+  variant = ""
+) {
   if (!db) return [];
   const cap = Math.min(Math.max(Number(limit) || 1, 1), RESTOCK_BATCH_LIMIT);
   const res = await db
     .prepare(
       `SELECT id, email
          FROM restock_signups
-        WHERE product_id = ? AND notified_at IS NULL
+        WHERE product_id = ? AND variant = ? AND notified_at IS NULL
         ORDER BY created_at ASC
         LIMIT ?`
     )
-    .bind(assertProductId(productId), cap)
+    .bind(assertProductId(productId), normalizeVariant(variant), cap)
     .all();
   return ((res && res.results) || []).map((row) => ({
     id: String(row.id),

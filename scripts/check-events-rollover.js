@@ -65,7 +65,8 @@ function parseEventsData(content) {
     throw new Error(
       "assets/js/events-data.js payload is not valid JSON (" +
         err.message +
-        "). Refusing to evaluate it. Regenerate it with `node scripts/build-site-data.js`."
+        "). Refusing to evaluate it. Regenerate it with `node scripts/build-site-data.js`.",
+      { cause: err }
     );
   }
   if (events === null || typeof events !== "object" || Array.isArray(events)) {

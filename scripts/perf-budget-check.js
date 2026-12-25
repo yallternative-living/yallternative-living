@@ -23,6 +23,7 @@ const ROOT = path.resolve(__dirname, "..");
 const BUDGETS_GZ_KB = {
   "assets/css/styles.css": 34,
   "assets/css/cart.css": 7,
+  "assets/js/storefront-utils.js": 2.5,
   "assets/js/dispatch.js": 2,
   "assets/js/main.js": 75,
   "assets/js/cart.js": 28,
@@ -37,8 +38,15 @@ const CORE_INITIAL_JS_CSS_GZ_BUDGET_KB = 185;
 /* Loaded by one page, or only on demand: held to a ceiling of their own and
    left out of the core total, which is what EVERY page downloads. */
 const PAGE_BUDGETS_GZ_KB = {
+  "assets/css/journal.css": 3,
+  "assets/css/orders.css": 4,
+  "assets/css/pdp.css": 3,
+  "assets/css/safety.css": 3,
+  "assets/css/shop.css": 4,
+  "assets/js/buy-now.js": 3,
   "assets/js/shop-tools.js": 8.5,
-  "assets/js/embedded-checkout.js": 2
+  "assets/js/embedded-checkout.js": 2,
+  "assets/js/express-checkout.js": 6
 };
 
 async function measureAsset(rel) {

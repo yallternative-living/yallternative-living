@@ -188,11 +188,7 @@ const INCOMPLETE_BASELINE = {
   "journal/*.html [light]": 8,
   "offline.html [dark]": 2,
   "offline.html [light]": 2,
-  "order-status.html [dark]": 7,
-  "order-status.html [light]": 7,
-  /* orders.html: the passwordless order history. Same chrome as
-     order-status.html and the same seven undecidable nodes (the header
-     controls and the form button over the card gradient); measured 2026-09-09. */
+  /* orders.html: unified passwordless order history + single-order receipt lookup. */
   "orders.html [dark]": 7,
   "orders.html [light]": 7,
   "policies.html [dark]": 19,
@@ -789,7 +785,8 @@ async function scanAndRecord(page, label, axeSource, incompleteByPage, pin, skip
             } catch (err) {
               throw new Error(
                 `Interactive state "${state.name}" could not be reached on ${label}: ` +
-                  `${err.message}`
+                  `${err.message}`,
+                { cause: err }
               );
             }
             await new Promise((r) => setTimeout(r, state.settle || 300));

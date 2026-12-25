@@ -35,6 +35,9 @@
     "vegan",
     "essential-oil-free"
   ],
+  "allergens": [
+    "sls"
+  ],
   "concerns": [
     "dry-skin",
     "sore-muscles"

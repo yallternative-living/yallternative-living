@@ -59,6 +59,10 @@ const FIXED_GATES = [
   // future suite that runs the real build belongs on this list, whether it
   // spawns it or requires it.
   "m1-compilation-challenger.test.js",
+  // Spawns scripts/build-security-headers.js after mutating content.json,
+  // _headers, and netlify.toml in place; keep it out of the parallel pool so
+  // it cannot race build-security-headers.test.js.
+  "express-checkout.test.js",
   "verify-pdp-metadata.js",
   // Asserts determinism: verifies that five successive rebuilds produce zero
   // diffs across all generated files (products, journal pages, sitemap, feed,

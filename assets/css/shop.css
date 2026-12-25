@@ -1,0 +1,665 @@
+/* =============== SEARCH (shop page) =============== */
+.shop-search {
+  position: relative;
+  max-width: 420px;
+  margin: 0 0 20px;
+
+  & .shop-search-icon {
+    position: absolute;
+    left: 14px;
+    top: 50%;
+    transform: translateY(-50%);
+    width: 16px;
+    height: 16px;
+    color: var(--paper-dim);
+    pointer-events: none;
+  }
+  & input {
+    width: 100%;
+    background: var(--ink);
+    border: 1px solid var(--hide);
+    color: var(--paper);
+    padding: 12px 14px 12px 40px;
+    border-radius: 30px;
+    font-family: var(--font-body);
+    font-size: 0.92rem;
+
+    @media (max-width: 600px) {
+      font-size: 16px; /* iOS Safari auto-zoom prevention */
+    }
+
+    &::-webkit-search-cancel-button {
+      cursor: pointer;
+    }
+    &:focus-visible {
+      outline: 2px solid var(--whiskey);
+      outline-offset: 1px;
+      border-color: var(--whiskey);
+    }
+  }
+}
+
+
+/* =============== FILTER PILLS + SORT (shop page) =============== */
+.shop-controls {
+  margin-bottom: 14px;
+}
+
+@media (min-width: 768px) {
+  #shop-catalog {
+    padding-top: 16px;
+  }
+  .shop-controls {
+    display: grid;
+    grid-template-columns: minmax(220px, 340px) minmax(0, 1fr);
+    gap: 10px 16px;
+    align-items: center;
+    & .shop-search {
+      min-width: 0;
+      margin: 0;
+      max-width: none;
+      & input {
+        padding: 8px 14px 8px 38px;
+        font-size: 0.88rem;
+      }
+    }
+    & .shop-controls-actions {
+      display: flex;
+      align-items: center;
+      justify-content: flex-end;
+      gap: 10px 14px;
+    }
+    & .shop-count {
+      margin: 0;
+      white-space: nowrap;
+      font-size: 0.8rem;
+    }
+    & .shop-mobile-bar {
+      display: flex;
+    }
+    & .shop-sort-mobile-btn {
+      display: none;
+    }
+    & #shopFilterOpenBtn {
+      min-height: 38px;
+      padding: 0 13px;
+      border-radius: var(--radius);
+    }
+    & .shop-toolbar {
+      display: contents;
+    }
+    & #filterRow {
+      grid-column: 1 / -1;
+      flex-wrap: nowrap;
+      overflow-x: auto;
+      gap: 6px;
+      scrollbar-width: none;
+      & .filter-pill {
+        padding: 5px 12px;
+        font-size: 0.74rem;
+      }
+    }
+    & .shop-sort select {
+      padding: 7px 30px 7px 12px;
+      font-size: 0.84rem;
+    }
+  }
+}
+
+
+.concern-filter-wrap,
+.attr-filters-wrap {
+  width: 100%;
+  margin-top: 0;
+  min-height: 28px;
+}
+
+.attr-filters-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  &[hidden] {
+    display: none;
+  }
+}
+
+.attr-filter-group {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+}
+
+.attr-filter-label {
+  margin: 0;
+  white-space: nowrap;
+}
+
+.concern-filter-row {
+  display: flex;
+  gap: 6px 8px;
+  flex-wrap: wrap;
+  justify-content: flex-start;
+  margin-bottom: 0;
+  max-width: 100%;
+}
+
+.concern-pill {
+  position: relative;
+  border: 1px solid var(--hide);
+  background: var(--ink-2);
+  color: var(--paper-dim);
+  padding: 4px 11px;
+  border-radius: 16px;
+  font-size: 0.74rem;
+  letter-spacing: 0.02em;
+  font-weight: 500;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  justify-content: center;
+  white-space: nowrap;
+  flex-shrink: 0;
+  transition: all 0.25s cubic-bezier(0.34, 1.56, 0.64, 1);
+  box-shadow: 0 0 0 rgba(0, 0, 0, 0);
+
+  &:hover {
+    color: var(--paper);
+    border-color: var(--whiskey-dim);
+    transform: translateY(-2px);
+  }
+  &:active {
+    transform: translateY(0);
+  }
+  &.active {
+    background: oklch(from var(--whiskey) l c h / 0.18);
+    border-color: var(--whiskey);
+    color: var(--whiskey);
+    font-weight: 700;
+    transform: translateY(-2px);
+    box-shadow: 0 4px 12px -2px rgba(212, 143, 56, 0.25);
+  }
+  &:focus-visible {
+    outline: 2px solid var(--whiskey);
+    outline-offset: 2px;
+  }
+}
+
+
+.shop-sort,
+.shop-sheet-group-scent {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+
+  & #scentFieldWrap,
+  & .sort-field-wrap {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  & #scentFieldWrap[hidden] {
+    display: none !important;
+  }
+
+  & label {
+    font-size: 0.72rem;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    color: var(--paper-dim);
+    font-weight: 600;
+  }
+
+  & select {
+    -webkit-appearance: none;
+    -moz-appearance: none;
+    appearance: none; /* Standard unprefixed appearance */
+    background: var(--ink-2)
+      url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6'%3E%3Cpath d='M0 0l5 6 5-6z' fill='%2393571b'/%3E%3C/svg%3E")
+      no-repeat right 14px center;
+    background-size: 10px 6px;
+    border: 1px solid var(--hide);
+    color: var(--paper);
+    padding: 9px 32px 9px 14px;
+    border-radius: var(--radius);
+    font-family: var(--font-body);
+    font-size: 0.88rem;
+    cursor: pointer;
+
+    @media (max-width: 600px) {
+      font-size: 16px; /* iOS Safari auto-zoom prevention */
+    }
+
+    &:focus-visible {
+      outline: 2px solid var(--whiskey);
+      outline-offset: 1px;
+      border-color: var(--whiskey);
+    }
+  }
+}
+
+
+/* Sits under the grid (shop.html), so the space goes above it. */
+.shop-policy-note {
+  font-size: 0.82rem;
+  color: var(--paper-dim);
+  margin: 28px 0 0;
+  max-width: 1040px;
+  & a {
+    color: var(--whiskey);
+    text-decoration: underline;
+    &:hover {
+      color: var(--paper);
+    }
+  }
+}
+
+/* =============== FILTER DRAWER + ACTIVE CHIPS (shop page) =============== */
+.shop-mobile-bar {
+  display: none;
+}
+
+.shop-active-filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 12px;
+  &[hidden] {
+    display: none;
+  }
+}
+
+.shop-order-status-slot {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 16px 0 0;
+}
+.shop-order-status-slot:empty {
+  display: none;
+}
+
+.shop-active-filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 12px;
+  &[hidden] {
+    display: none;
+  }
+}
+
+.shop-mobile-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 44px;
+  padding: 0 14px;
+  border: 1px solid var(--hide);
+  border-radius: 30px;
+  background: var(--ink-2);
+  color: var(--paper);
+  font-family: var(--font-body);
+  font-size: 0.82rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  white-space: nowrap;
+  cursor: pointer;
+  flex: 0 0 auto;
+
+  & svg {
+    width: 16px;
+    height: 16px;
+    flex: 0 0 auto;
+  }
+  &:focus-visible {
+    outline: 2px solid var(--whiskey);
+    outline-offset: 2px;
+  }
+  &[aria-expanded="true"] {
+    border-color: var(--whiskey);
+  }
+}
+
+.shop-filter-count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 6px;
+  border-radius: 10px;
+  background: var(--rose-dim);
+  color: var(--on-fill);
+  font-size: 0.72rem;
+  font-weight: 700;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+
+  &[hidden] {
+    display: none;
+  }
+}
+
+.shop-active-filters-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+
+.shop-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+  padding: 0 12px;
+  border: 1px solid var(--whiskey);
+  border-radius: 20px;
+  background: oklch(from var(--whiskey) l c h / 0.14);
+  color: var(--paper);
+  font-family: var(--font-body);
+  font-size: 0.8rem;
+  font-weight: 600;
+  cursor: pointer;
+  max-width: 100%;
+
+  & > span:first-child {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  & .shop-chip-x {
+    font-size: 1.1rem;
+    line-height: 1;
+    color: var(--whiskey);
+  }
+  &:focus-visible {
+    outline: 2px solid var(--whiskey);
+    outline-offset: 2px;
+  }
+}
+.shop-chip-clear {
+  border-color: var(--hide);
+  background: transparent;
+  color: var(--paper-dim);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  &:hover {
+    color: var(--paper);
+  }
+}
+
+/* The sheet itself. Bottom-anchored, slides up; the body scrolls, the
+   header and footer stay put. Closed it is display:none, so the pills it
+   holds on phones take no space and paint nothing, while a JS-driven
+   .click() on one still filters the grid. */
+dialog.shop-filter-sheet {
+  display: none;
+  position: fixed;
+  inset: auto 0 0 0;
+  margin: 0;
+  width: 100%;
+  max-width: 100%;
+  max-height: 88vh;
+  max-height: 88dvh;
+  padding: 0;
+  border: 1px solid var(--hide);
+  border-bottom: 0;
+  border-radius: var(--radius-lg) var(--radius-lg) 0 0;
+  background: var(--ink-2);
+  color: var(--paper);
+  box-shadow: 0 -16px 48px rgba(0, 0, 0, 0.5);
+  box-sizing: border-box;
+  overscroll-behavior: contain;
+  transform: translateY(0);
+  opacity: 1;
+  transition:
+    transform 0.28s cubic-bezier(0.16, 1, 0.3, 1),
+    opacity 0.2s ease,
+    display 0.28s allow-discrete;
+}
+dialog.shop-filter-sheet[open] {
+  display: flex;
+  flex-direction: column;
+}
+@starting-style {
+  dialog.shop-filter-sheet[open] {
+    transform: translateY(100%);
+    opacity: 0.6;
+  }
+}
+dialog.shop-filter-sheet::backdrop {
+  background: rgba(10, 8, 6, 0.7);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+  opacity: 0;
+  transition:
+    opacity 0.28s ease,
+    display 0.28s allow-discrete;
+}
+dialog.shop-filter-sheet[open]::backdrop {
+  opacity: 1;
+}
+@starting-style {
+  dialog.shop-filter-sheet[open]::backdrop {
+    opacity: 0;
+  }
+}
+:root[data-theme="light"] dialog.shop-filter-sheet::backdrop {
+  background: rgba(40, 30, 20, 0.45);
+}
+@media (prefers-reduced-motion: reduce) {
+  dialog.shop-filter-sheet,
+  dialog.shop-filter-sheet::backdrop {
+    transition: none;
+  }
+}
+
+.shop-sheet-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 14px 16px 12px 20px;
+  border-bottom: 1px solid var(--hide);
+  flex: 0 0 auto;
+}
+.shop-sheet-title {
+  margin: 0;
+  font-size: 1.15rem;
+  color: var(--paper);
+}
+.shop-sheet-close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  margin: -6px -8px -6px 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--paper);
+  cursor: pointer;
+  & svg {
+    width: 22px;
+    height: 22px;
+  }
+  &:hover {
+    color: var(--whiskey);
+  }
+  &:focus-visible {
+    outline: 2px solid var(--whiskey);
+    outline-offset: 2px;
+  }
+}
+.shop-sheet-body {
+  flex: 1 1 auto;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  padding: 16px 20px 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+.shop-sheet-group:has(#concernFilterRow:empty),
+.shop-sheet-group:has(#attributeFiltersWrap[hidden]),
+.shop-sheet-group-scent:has(#scentFieldWrap[hidden]) {
+  display: none;
+}
+.shop-sheet-group-scent,
+.shop-sheet-group-scent #scentFieldWrap {
+  width: 100%;
+}
+.shop-sheet-group-scent select {
+  flex: 1 1 auto;
+}
+.shop-sheet-group-quiz {
+  padding-top: 12px;
+  border-top: 1px solid var(--hide);
+  & .shop-quiz-entry {
+    margin: 0;
+  }
+}
+@media (min-width: 768px) {
+  dialog.shop-filter-sheet {
+    inset: 0 0 0 auto;
+    width: min(440px, 100%);
+    height: 100%;
+    max-height: none;
+    border-width: 1px 0 1px 1px;
+    border-radius: var(--radius-lg) 0 0 var(--radius-lg);
+    transform: translateX(0);
+  }
+  @starting-style {
+    dialog.shop-filter-sheet[open] {
+      transform: translateX(100%);
+    }
+  }
+  .shop-sheet-group-category,
+  .shop-sheet-group-sort {
+    display: none;
+  }
+}
+.shop-sheet-label {
+  margin: 0 0 10px;
+  font-family: var(--font-body);
+  font-size: 0.72rem;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--paper-dim);
+  font-weight: 600;
+}
+/* The compact pill sizes above are pointer sizes for the desktop toolbar.
+   In the phone sheet a thumb gets the pre-grid heights back (~33px and
+   ~35px visual); the 44px hit area comes from the ::after rule below. */
+.shop-sheet-group .filter-pill {
+  padding: 8px 18px;
+  font-size: 0.8rem;
+}
+.shop-sheet-group .concern-pill {
+  padding: 6px 14px;
+  font-size: 0.78rem;
+}
+.shop-sheet-group-sort .shop-sort {
+  gap: 12px;
+  & #scentFieldWrap,
+  & .sort-field-wrap {
+    width: 100%;
+  }
+  & select {
+    flex: 1 1 auto;
+  }
+}
+.shop-sheet-footer {
+  display: flex;
+  gap: 10px;
+  padding: 12px 20px calc(16px + env(safe-area-inset-bottom, 0px));
+  border-top: 1px solid var(--hide);
+  flex: 0 0 auto;
+  & .btn {
+    flex: 1 1 0;
+    min-height: 44px;
+  }
+}
+body.shop-sheet-open {
+  overflow: hidden;
+}
+/* "Apply (5 results)": the CMS word, then what closing the sheet shows
+   (syncSheetApplyCount in main.js). */
+.shop-sheet-apply-count {
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+@media (max-width: 767px) {
+  .shop-controls {
+    position: sticky;
+    top: var(--shop-bar-top, 65px);
+    z-index: 90;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding-block: 8px;
+    margin-bottom: 12px;
+    background: var(--ink);
+    /* Bleed to the container's edges so nothing scrolls past on the sides. */
+    box-shadow:
+      -16px 0 0 var(--ink),
+      16px 0 0 var(--ink);
+  }
+  .shop-controls .shop-search {
+    flex: 1 1 auto;
+    min-width: 0;
+    margin: 0;
+    max-width: none;
+    & input {
+      padding: 11px 12px 11px 38px;
+    }
+  }
+  .shop-controls-actions {
+    display: contents;
+  }
+  .shop-controls .shop-sort,
+  .shop-controls .shop-toolbar {
+    display: none;
+  }
+  .shop-mobile-bar {
+    display: flex;
+    gap: 6px;
+    flex: 0 0 auto;
+  }
+  .shop-mobile-btn {
+    padding: 0 12px;
+  }
+  .shop-order-status-slot {
+    display: block;
+    margin: 20px 0 0;
+    & .btn {
+      width: 100%;
+    }
+  }
+  .shop-order-status-slot:empty {
+    display: none;
+  }
+}
+@media (max-width: 359px) {
+  /* 320px: the row must stay on one line; the labels stay (an icon-only
+     button is not a translatable one), the buttons just get tighter. */
+  .shop-mobile-btn {
+    font-size: 0.76rem;
+    padding: 0 9px;
+    gap: 4px;
+  }
+  .shop-controls .shop-search input {
+    padding-inline: 34px 2px;
+  }
+}
+

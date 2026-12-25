@@ -100,6 +100,13 @@ function assert(condition, message) {
         `Category 'salves' filtered to ${salvesCards} items`
       );
 
+      // Open Filters drawer on desktop (concern pills & scent selector live in #shopFilterSheet)
+      await page.click("#shopFilterOpenBtn");
+      await page.waitForFunction(() => document.getElementById("shopFilterSheet")?.open, {
+        timeout: 3000
+      });
+      await sleep(150);
+
       // Test Concern Pill Click Intersection (e.g. 'dry-skin')
       const drySkinPill = await page.$('.concern-pill[data-concern="dry-skin"]');
       if (drySkinPill) {
@@ -129,6 +136,13 @@ function assert(condition, message) {
           );
         }
       }
+
+      // Close Filters drawer before testing live search and sort in the main toolbar
+      await page.click("#shopSheetApplyBtn");
+      await page.waitForFunction(() => !document.getElementById("shopFilterSheet")?.open, {
+        timeout: 3000
+      });
+      await sleep(150);
 
       // Test Live Search Input
       const searchInput = await page.$("#shopSearch");
@@ -294,60 +308,73 @@ function assert(condition, message) {
        asserted here: both fields required, nothing invented, and a way to
        reach a person when the lookup cannot speak.
        ========================================================================= */
-    console.log("\n--- 3. Order Status Modal (real lookup, H-6) ---");
+    console.log("\n--- 3. Order Status Lookup on orders.html (real lookup, H-6) ---");
     {
       const page = await browser.newPage();
       await page.setViewport({ width: 1200, height: 800 });
-      await page.goto(`${baseUrl}/shop.html`, { waitUntil: "networkidle2" });
+      await page.goto(`${baseUrl}/orders.html`, { waitUntil: "networkidle2" });
 
-      // Verify Modal Element Presence
-      const modalExists = await page.$eval("#order-status-modal", (el) => !!el);
-      assert(modalExists, "Order status modal dialog #order-status-modal exists in DOM");
+      async function clickOrderSubmit() {
+        /* Cancel any in-flight smooth scroll (e.g. land() scrolling the result
+           panel to the top, which parks #orderLookupSubmitBtn behind the sticky
+           .site-header/.announcement-bar where Puppeteer's scrollIntoViewIfNeeded
+           treats it as already in-viewport and clicks a header nav link). */
+        await page.$eval("#orderLookupSubmitBtn", (el) =>
+          el.scrollIntoView({ behavior: "instant", block: "center" })
+        );
+        await page.click("#orderLookupSubmitBtn");
+      }
 
-      // Open Modal via Action Button
-      await page.click("#openOrderStatusBtn");
+      // Verify Collapsible Receipt Lookup Panel Presence & Expand
+      const panelExists = await page.$eval("#ordersReceiptLookup", (el) => !!el);
+      assert(panelExists, "Receipt lookup panel #ordersReceiptLookup exists in DOM");
+
+      await page.$eval("#ordersReceiptLookup summary", (el) =>
+        el.scrollIntoView({ behavior: "instant", block: "center" })
+      );
+      await page.click("#ordersReceiptLookup summary");
       await sleep(200);
-      const isModalOpen = await page.$eval(
-        "#order-status-modal",
+      const isPanelOpen = await page.$eval(
+        "#ordersReceiptLookup",
         (el) => el.open || el.hasAttribute("open")
       );
-      assert(isModalOpen, "Clicking #openOrderStatusBtn opens #order-status-modal");
+      assert(isPanelOpen, "Clicking receipt lookup summary opens #ordersReceiptLookup");
 
       // Both halves of the credential are asked for. A session id on its own
       // is not authorisation -- ids sit in history, shared links and Referer.
       const fields = await page.evaluate(() => {
         return {
-          reference: Boolean(document.getElementById("order-id-input")),
-          email: Boolean(document.getElementById("order-email-input")),
+          reference: Boolean(document.getElementById("orderQueryInput")),
+          email: Boolean(document.getElementById("orderEmailInput")),
           reorder: Boolean(document.getElementById("reorderPastOrderBtn")),
           items: Boolean(document.getElementById("orderItemsContainer")),
           slip: Boolean(document.getElementById("slipItemsTableBody"))
         };
       });
-      assert(fields.reference, "Order status modal asks for the order reference");
-      assert(fields.email, "Order status modal asks for the email used at checkout");
+      assert(fields.reference, "Order status lookup asks for the receipt code");
+      assert(fields.email, "Order status lookup asks for the email used at checkout");
       assert(!fields.reorder, "The fabricated reorder button is gone (H-6)");
       assert(!fields.items, "The fabricated order items breakdown is gone (H-6)");
       assert(!fields.slip, "The fabricated packing slip is gone (H-6)");
 
       // Test Empty Input Validation
-      await page.click("#order-lookup-btn");
+      await clickOrderSubmit();
       await sleep(150);
       const errorVisible = await page.$eval(
-        "#orderLookupError",
+        "#orderStatusError",
         (el) => !el.hidden && el.textContent.length > 0
       );
       assert(errorVisible, "Empty order status lookup shows validation error");
 
       // A reference with no email is refused before a request is spent.
-      const refInput = await page.$("#order-id-input");
+      const refInput = await page.$("#orderQueryInput");
       await refInput.click({ clickCount: 3 });
       await refInput.type("cs_test_9876543210");
-      await page.click("#order-lookup-btn");
+      await clickOrderSubmit();
       await sleep(150);
       const refOnlyRejected = await page.evaluate(() => {
-        const err = document.getElementById("orderLookupError");
-        const results = document.getElementById("order-timeline-container");
+        const err = document.getElementById("orderStatusError");
+        const results = document.getElementById("orderTimelineContainer");
         return {
           errored: Boolean(err && !err.hidden && err.textContent.length > 0),
           rendered: Boolean(results && !results.hidden)
@@ -360,19 +387,19 @@ function assert(condition, message) {
 
       // Both fields filled: the lookup runs, finds no Worker on this static
       // server, and hands off to a person rather than inventing an answer.
-      const emailInput = await page.$("#order-email-input");
+      const emailInput = await page.$("#orderEmailInput");
       await emailInput.click({ clickCount: 3 });
       await emailInput.type("southern_customer@domain.com");
-      await page.click("#order-lookup-btn");
+      await clickOrderSubmit();
 
       let handoffText = "";
       try {
-        await page.waitForSelector("#order-timeline-container .order-lookup-unavailable", {
+        await page.waitForSelector("#orderTimelineContainer .order-lookup-unavailable", {
           visible: true,
           timeout: 8000
         });
         handoffText = await page.$eval(
-          "#order-timeline-container .order-lookup-unavailable",
+          "#orderTimelineContainer .order-lookup-unavailable",
           (el) => el.textContent
         );
       } catch (e) {
@@ -383,7 +410,7 @@ function assert(condition, message) {
         "With no Worker reachable, a submitted lookup renders the contact hand-off"
       );
       const handoffHasContact = await page.evaluate(() => {
-        const el = document.querySelector("#order-timeline-container .order-lookup-unavailable");
+        const el = document.querySelector("#orderTimelineContainer .order-lookup-unavailable");
         return el ? /mailto:|contact\.html/.test(el.innerHTML) : false;
       });
       assert(handoffHasContact, "The hand-off offers a real way to reach the shop");
@@ -391,9 +418,9 @@ function assert(condition, message) {
       // Nothing about an order may be asserted on a branch that fetched nothing.
       const invented = await page.evaluate(() => {
         return {
-          steps: document.querySelectorAll("#order-timeline-container .timeline-step").length,
+          steps: document.querySelectorAll("#orderTimelineContainer .timeline-step").length,
           rows: document.querySelectorAll(
-            "#order-timeline-container .order-item-row, #order-timeline-container .order-status-items li"
+            "#orderTimelineContainer .order-item-row, #orderTimelineContainer .order-status-items li"
           ).length,
           card: Boolean(document.querySelector(".order-status-card")),
           reorder: Boolean(document.getElementById("reorderPastOrderBtn"))
@@ -406,52 +433,43 @@ function assert(condition, message) {
 
       // Neither credential is echoed back onto the screen. The reference is
       // only ever repeated as the visitor typed it; the email never is.
-      const echoed = await page.$eval("#order-timeline-container", (el) => el.textContent || "");
+      const echoed = await page.$eval("#orderTimelineContainer", (el) => el.textContent || "");
       assert(
         !echoed.includes("southern_customer@domain.com"),
         "The email typed into the lookup is never rendered back"
       );
 
-      // Test Modal Escape Key Dismissal & Focus
-      await page.keyboard.press("Escape");
-      await sleep(200);
-      const modalDismissedByEsc = await page.$eval(
-        "#order-status-modal",
-        (el) => !el.open && !el.hasAttribute("open")
-      );
-      assert(modalDismissedByEsc, "Order status modal dismissed cleanly when pressing Escape key");
-
-      // An email typed into the REFERENCE field is a shape error, not a
-      // lookup: the reference is a Stripe session id and nothing else.
-      await page.click("#openOrderStatusBtn");
-      await sleep(200);
-      await page.$eval("#order-id-input", (el) => {
+      // An email typed into the RECEIPT CODE field is a shape error, not a
+      // lookup, and clears stale results while showing plain-language guidance.
+      await page.$eval("#orderQueryInput", (el) => {
         el.value = "";
+        el.scrollIntoView({ behavior: "instant", block: "center" });
       });
-      const refInput2 = await page.$("#order-id-input");
+      const refInput2 = await page.$("#orderQueryInput");
       await refInput2.type("southern_customer@domain.com");
-      await page.click("#order-lookup-btn");
+      await clickOrderSubmit();
       await sleep(150);
       const emailAsRefRejected = await page.$eval(
-        "#orderLookupError",
-        (el) => !el.hidden && /cs_/.test(el.textContent)
+        "#orderStatusError",
+        (el) => !el.hidden && /receipt code/i.test(el.textContent) && !/cs_/i.test(el.textContent)
       );
       assert(
         emailAsRefRejected,
-        "An email in the reference field is refused with a message naming the cs_ format"
+        "An email in the receipt code field is refused with plain-language receipt code guidance"
       );
 
       // Test Unrecognized Order Reference
-      await page.$eval("#order-id-input", (el) => {
+      await page.$eval("#orderQueryInput", (el) => {
         el.value = "";
+        el.scrollIntoView({ behavior: "instant", block: "center" });
       });
-      const refInput3 = await page.$("#order-id-input");
+      const refInput3 = await page.$("#orderQueryInput");
       await refInput3.type("INVALID-UNKNOWN-REF-12345");
-      await page.click("#order-lookup-btn");
+      await clickOrderSubmit();
       await sleep(150);
-      const unrecognizedText = await page.$eval("#orderLookupError", (el) => el.textContent);
+      const unrecognizedText = await page.$eval("#orderStatusError", (el) => el.textContent);
       assert(
-        unrecognizedText.length > 0 && /reference/i.test(unrecognizedText),
+        unrecognizedText.length > 0 && /receipt code/i.test(unrecognizedText),
         `Unrecognized order reference shows friendly help text: "${unrecognizedText}"`
       );
 

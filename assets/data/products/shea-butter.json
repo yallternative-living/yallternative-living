@@ -41,6 +41,11 @@
     ]
   },
   "tags": [],
+  "allergens": [
+    "tree-nuts",
+    "beeswax",
+    "essential-oils"
+  ],
   "concerns": [
     "sleep-relaxation",
     "dry-skin"

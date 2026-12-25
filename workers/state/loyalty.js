@@ -31,13 +31,6 @@
  *   a TOCTOU race across two concurrent Worker invocations; this cannot be.
  */
 
-/** Points-to-value tiers, originally carried over from the retired netlify/functions/redeem-points.js. */
-export const REDEMPTION_TIERS = {
-  100: 500,
-  200: 1000,
-  500: 2500
-};
-
 /** Canonical customer key. Lowercase + trim only -- no provider-specific games. */
 export function normalizeEmail(email) {
   if (typeof email !== "string") throw new TypeError("loyalty: email must be a string.");
