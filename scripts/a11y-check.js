@@ -444,7 +444,8 @@ const INTERACTIVE_STATES = [
       if (docLang !== "es") {
         throw new Error("expected documentElement lang='es', found " + JSON.stringify(docLang));
       }
-      var postLinks = assertAll(".ugc-post-link", 1, "UGC post links");
+      var ugcCards = assertAll(".ugc-card", 1, "UGC cards");
+      var postLinks = document.querySelectorAll(".ugc-post-link");
       for (var i = 0; i < postLinks.length; i++) {
         var link = postLinks[i];
         if (link.hasAttribute("aria-label")) {
@@ -464,7 +465,15 @@ const INTERACTIVE_STATES = [
           throw new Error("expected translated .ugc-post-link text starting with 'Ver publicación', got " + JSON.stringify(text));
         }
       }
-      return "es mode, " + postLinks.length + " ugc post links";
+      var productLinks = document.querySelectorAll(".ugc-product-link");
+      for (var j = 0; j < productLinks.length; j++) {
+        var pLink = productLinks[j];
+        var pHref = pLink.getAttribute("href") || "";
+        if (!/^shop\\.html#[a-z0-9-]+$/i.test(pHref)) {
+          throw new Error("expected .ugc-product-link href to point to shop.html#<id>, got " + JSON.stringify(pHref));
+        }
+      }
+      return "es mode, " + ugcCards.length + " ugc cards, " + postLinks.length + " ugc post links, " + productLinks.length + " ugc product links";
     `
   }
 ];

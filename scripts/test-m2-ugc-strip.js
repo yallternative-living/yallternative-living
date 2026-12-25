@@ -400,18 +400,154 @@ async function runTests() {
     "All UGC cards in grid have role='listitem'"
   );
 
-  const postLinks = await page.$$eval(".ugc-post-link", (links) => ({
-    count: links.length,
-    allValid: links.every(
-      (l) =>
-        l.getAttribute("target") === "_blank" && l.getAttribute("rel") === "noopener noreferrer"
+  // Static fallback cards without real post permalinks omit .ugc-post-link and
+  // .ugc-media-badge, rendering clean .ugc-product-link footers instead.
+  const staticCardChecks = await page.evaluate(() => {
+    const postLinks = document.querySelectorAll("#shopSocialFeedGrid .ugc-post-link");
+    const badges = document.querySelectorAll("#shopSocialFeedGrid .ugc-media-badge");
+    const productLinks = Array.from(
+      document.querySelectorAll("#shopSocialFeedGrid .ugc-product-link")
+    );
+    return {
+      postLinkCount: postLinks.length,
+      badgeCount: badges.length,
+      productLinkCount: productLinks.length,
+      allProductLinksValid: productLinks.every((l) => {
+        const href = l.getAttribute("href") || "";
+        return (
+          /^shop\.html#[a-z0-9-]+$/i.test(href) && (l.textContent || "").trim().startsWith("Shop ")
+        );
+      })
+    };
+  });
+  const staticPostsWithProduct = socialFeedJson.posts.filter(
+    (p) => !p.url && p.productId && p.productName
+  ).length;
+  const staticPostsWithPermalink = socialFeedJson.posts.filter((p) =>
+    /^https:\/\/(?:www\.)?instagram\.com\/(?:p|reel|tv)\/[A-Za-z0-9_-]+(?:\/)?(?:[?#].*)?$/i.test(
+      String(p.url || "").trim()
     )
-  }));
-  assert(postLinks.count > 0, "UGC post links present to check (found " + postLinks.count + ")");
+  ).length;
   assert(
-    postLinks.count > 0 && postLinks.allValid,
-    "All external post links have target='_blank' and rel='noopener noreferrer'"
+    staticCardChecks.postLinkCount === staticPostsWithPermalink,
+    `Static fallback cards render ${staticCardChecks.postLinkCount} .ugc-post-link(s) (expected ${staticPostsWithPermalink})`
   );
+  assert(
+    staticCardChecks.badgeCount === staticPostsWithPermalink,
+    `Static fallback cards render ${staticCardChecks.badgeCount} .ugc-media-badge(s) (expected ${staticPostsWithPermalink})`
+  );
+  assert(
+    staticCardChecks.productLinkCount === staticPostsWithProduct &&
+      staticCardChecks.allProductLinksValid,
+    `Static fallback cards render ${staticCardChecks.productLinkCount} valid Shop <product> footer link(s)`
+  );
+
+  // Real post permalink fixture: verify /p/ and /reel/ permalinks keep
+  // .ugc-post-link (target="_blank", rel="noopener noreferrer", no hardcoded
+  // aria-label), .ugc-media-badge (Instagram / Reel), and Spanish localization.
+  const fixturePage = await browser.newPage();
+  await fixturePage.setBypassServiceWorker(true);
+  await fixturePage.setRequestInterception(true);
+  fixturePage.on("request", (req) => {
+    if (/\/assets\/js\/social-feed-data\.js/.test(req.url())) {
+      req.respond({
+        status: 200,
+        contentType: "text/javascript",
+        body:
+          "window.YL_SOCIAL_FEED = " +
+          JSON.stringify({
+            posts: [
+              {
+                id: "fixture-post",
+                image: "assets/img/shea-butter.jpg",
+                caption: "Fixture real Instagram post",
+                author: "Savanna",
+                handle: "@yallternativeliving",
+                url: "https://www.instagram.com/p/FixturePost123/"
+              },
+              {
+                id: "fixture-reel",
+                image: "assets/img/sleep-salve.jpg",
+                caption: "Fixture real Instagram reel",
+                author: "Savanna",
+                handle: "@yallternativeliving",
+                isReel: true,
+                url: "https://www.instagram.com/reel/FixtureReel456/"
+              },
+              {
+                id: "fixture-profile-root",
+                image: "assets/img/backroad-soak.jpg",
+                caption: "Fixture profile root should not link",
+                author: "Savanna",
+                handle: "@yallternativeliving",
+                productId: "backroad-soak",
+                productName: "Backroad Recovery Epsom Salt Soak",
+                url: "https://www.instagram.com/yallternativeliving"
+              }
+            ]
+          }) +
+          ";\n"
+      });
+      return;
+    }
+    req.continue();
+  });
+
+  await fixturePage.goto(`${URL_BASE}/shop.html`, { waitUntil: "networkidle2" });
+  const fixtureChecks = await fixturePage.evaluate(() => {
+    const postLinks = Array.from(document.querySelectorAll("#shopSocialFeedGrid .ugc-post-link"));
+    const badges = Array.from(document.querySelectorAll("#shopSocialFeedGrid .ugc-media-badge"));
+    return {
+      postLinkCount: postLinks.length,
+      allLinksSecure: postLinks.every(
+        (l) =>
+          l.getAttribute("target") === "_blank" &&
+          l.getAttribute("rel") === "noopener noreferrer" &&
+          !l.hasAttribute("aria-label")
+      ),
+      badgeLabels: badges.map((b) => (b.textContent || "").trim())
+    };
+  });
+  assert(
+    fixtureChecks.postLinkCount === 2,
+    `Real permalink fixture renders 2 .ugc-post-link anchors (found ${fixtureChecks.postLinkCount})`
+  );
+  assert(
+    fixtureChecks.postLinkCount === 2 && fixtureChecks.allLinksSecure,
+    "All real permalink .ugc-post-link anchors have target='_blank', rel='noopener noreferrer', and no hardcoded aria-label"
+  );
+  assert(
+    fixtureChecks.badgeLabels.includes("Instagram") && fixtureChecks.badgeLabels.includes("Reel"),
+    `Real permalink fixture renders Instagram and Reel badges (found ${JSON.stringify(fixtureChecks.badgeLabels)})`
+  );
+
+  // Verify Spanish localization on the real permalink fixture
+  await fixturePage.evaluateOnNewDocument(() => {
+    window.localStorage.setItem("yl-lang", "es");
+  });
+  await fixturePage.goto(`${URL_BASE}/shop.html`, { waitUntil: "networkidle2" });
+  await new Promise((r) => setTimeout(r, 300));
+  const esFixtureChecks = await fixturePage.evaluate(() => {
+    const links = Array.from(document.querySelectorAll("#shopSocialFeedGrid .ugc-post-link"));
+    return {
+      lang: document.documentElement.getAttribute("lang"),
+      count: links.length,
+      allLocalized: links.every((link) => {
+        const text = (link.textContent || "").replace(/\s+/g, " ").trim();
+        const sr = link.querySelector(".sr-only");
+        const srText = sr ? (sr.textContent || "").trim() : "";
+        return (
+          text.indexOf("Ver publicación") === 0 &&
+          srText.indexOf("se abre en una pestaña nueva") !== -1
+        );
+      })
+    };
+  });
+  assert(
+    esFixtureChecks.lang === "es" && esFixtureChecks.count === 2 && esFixtureChecks.allLocalized,
+    "Spanish mode localizes real permalink .ugc-post-link text and sr-only context"
+  );
+  await fixturePage.close();
 
   // ----------------------------------------------------
   // CLEANUP & SUMMARY

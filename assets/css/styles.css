@@ -7004,7 +7004,8 @@ dialog.gift-modal::backdrop {
   text-overflow: ellipsis;
 }
 
-.ugc-post-link {
+.ugc-post-link,
+.ugc-product-link {
   display: inline-flex;
   align-items: center;
   gap: 4px;
@@ -7020,12 +7021,14 @@ dialog.gift-modal::backdrop {
     transform 0.2s ease;
 }
 
-.ugc-post-link:hover {
+.ugc-post-link:hover,
+.ugc-product-link:hover {
   color: var(--paper);
   transform: translateX(2px);
 }
 
-.ugc-post-link:focus-visible {
+.ugc-post-link:focus-visible,
+.ugc-product-link:focus-visible {
   outline: 2px solid var(--focus-ring);
   outline-offset: 2px;
 }
