@@ -377,6 +377,36 @@ const INTERACTIVE_STATES = [
     `
   },
   {
+    name: "wishlist drawer open @390",
+    pages: ["shop.html"],
+    settle: 400,
+    open: `
+      ${OPEN_HELPERS}
+      var wishBtn = assertPresent(".wish-btn[data-id]", "a wishlist save button");
+      wishBtn.click();
+      var toggle = assertPresent("#wishToggle", "the wishlist drawer toggle");
+      toggle.click();
+      var drawer = assertPresent("#wishDrawer.open", "the wishlist drawer, open");
+      if (drawer.getAttribute("role") !== "dialog") {
+        throw new Error("expected #wishDrawer role=dialog, got " + drawer.getAttribute("role"));
+      }
+      if (drawer.getAttribute("aria-modal") !== "true") {
+        throw new Error(
+          "expected #wishDrawer aria-modal=true, got " + drawer.getAttribute("aria-modal")
+        );
+      }
+      assertAll("#wishDrawer .wish-remove", 1, "saved item remove buttons");
+      var main = assertPresent("main", "the page main landmark");
+      if (!main.hasAttribute("inert")) {
+        throw new Error("expected background <main> to be inert while #wishDrawer is open");
+      }
+      return "wishlist open, " + document.querySelectorAll(
+        "#wishDrawer button, #wishDrawer a[href], #wishDrawer input," +
+        " #wishDrawer select, #wishDrawer textarea"
+      ).length + " controls";
+    `
+  },
+  {
     name: "gift card balance open @390",
     pages: ["shop.html"],
     settle: 400,
@@ -467,6 +497,11 @@ const INTERACTIVE_INCOMPLETE_BASELINE = {
   "shop.html [light] {cart drawer open @390}": 11,
   "products/miracle-balm.html [dark] {cart drawer open @390}": 10,
   "products/miracle-balm.html [light] {cart drawer open @390}": 10,
+  /* Measured on 390x844 with #wishDrawer open and one saved item: 4 nodes in
+     both themes (color-contrast, label-content-name-mismatch on the × close
+     glyph, and link-in-text-block; 0 violations). */
+  "shop.html [dark] {wishlist drawer open @390}": 4,
+  "shop.html [light] {wishlist drawer open @390}": 4,
   /* Measured 2026-12-24: with #giftCardModal open on the Check Balance tab,
      axe reports 5 undecidable nodes in both dark and light themes (the
      modal's symbol-only × close button under label-content-name-mismatch,
