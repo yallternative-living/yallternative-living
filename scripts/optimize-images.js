@@ -52,17 +52,21 @@ const path = require("path");
 // a failed deploy is no page at all, so degrade instead of dying: warn,
 // leave whatever variants are already committed in place, and let the rest
 // of the build run.
-let sharp;
-try {
-  sharp = require("sharp");
-} catch (err) {
-  console.warn(
-    "\n[optimize-images] sharp is not installed -- skipping image optimization.\n" +
-      "  Already-committed AVIF/WebP variants still ship; only brand-new photos\n" +
-      "  stay full-size. Run `npm install` locally, or make sure the deploy\n" +
-      "  installs devDependencies, then re-run to generate the missing ones.\n"
-  );
-  process.exit(0);
+const IS_CHECK_MODE = process.argv.indexOf("--check") !== -1;
+
+let sharp = null;
+if (!IS_CHECK_MODE) {
+  try {
+    sharp = require("sharp");
+  } catch (err) {
+    console.warn(
+      "\n[optimize-images] sharp is not installed -- skipping image optimization.\n" +
+        "  Already-committed AVIF/WebP variants still ship; only brand-new photos\n" +
+        "  stay full-size. Run `npm install` locally, or make sure the deploy\n" +
+        "  installs devDependencies, then re-run to generate the missing ones.\n"
+    );
+    process.exit(0);
+  }
 }
 
 // Same degrade-instead-of-dying reasoning as sharp above: prettier is a
@@ -119,14 +123,177 @@ const AVIF_EFFORT = 2;
    instead. */
 const SKIP_EXACT = ["logo.jpg"];
 
+const SOURCE_EXT_RE = /\.(jpe?g|png|webp)$/i;
+const NON_WEBP_EXT_RE = /\.(jpe?g|png)$/i;
+const GENERATED_WIDTH_TOKEN = "(?:480|800|48|96|144|192)";
+const GENERATED_COLLISION_WEBP_RE = new RegExp(
+  "^(.+)-(?:jpg|jpeg|png)(?:-" + GENERATED_WIDTH_TOKEN + ")?$",
+  "i"
+);
+const GENERATED_WIDTH_WEBP_RE = new RegExp("^(.+)-" + GENERATED_WIDTH_TOKEN + "$", "i");
+
 function shouldSkip(filename) {
   if (SKIP_EXACT.indexOf(filename) !== -1) return true;
   if (/^favicon/i.test(filename)) return true;
   return false;
 }
 
-async function optimizeOne(filename) {
-  const base = filename.replace(/\.(jpe?g|png)$/i, "");
+/**
+ * Classifies source raster images in a directory list, distinguishing
+ * standalone .webp sources (such as Sveltia's browser-converted HEIC uploads)
+ * from generated .webp variants, and computes deterministic variant prefixes.
+ *
+ * Non-colliding files keep their existing `<base>` prefix (zero cache churn).
+ * Cross-extension collisions (e.g. `sample.jpg` + `sample.png`) deterministically
+ * receive `<base>-<ext>` (e.g. `sample-jpg`, `sample-png`) so neither overwrites
+ * the other. Case-only collisions on the exact same extension (`sample.jpg` +
+ * `sample.JPG`) throw because they cannot coexist safely across filesystems.
+ *
+ * @param {!Array<string>} dirFiles Filenames in the image directory.
+ * @return {!Array<{filename: string, base: string, ext: string, variantPrefix: string, colliding: boolean}>}
+ */
+function resolveSourceImages(dirFiles) {
+  const sorted = (dirFiles || []).slice().sort();
+  const dirLower = new Set(
+    sorted.map(function (f) {
+      return f.toLowerCase();
+    })
+  );
+
+  const nonWebpSources = sorted.filter(function (f) {
+    return NON_WEBP_EXT_RE.test(f) && !shouldSkip(f);
+  });
+  const nonWebpBases = new Set(
+    nonWebpSources.map(function (f) {
+      return f.replace(NON_WEBP_EXT_RE, "").toLowerCase();
+    })
+  );
+
+  const webpSources = sorted.filter(function (f) {
+    if (!/\.webp$/i.test(f) || shouldSkip(f)) return false;
+    const stem = f.replace(/\.webp$/i, "");
+    const stemLower = stem.toLowerCase();
+    // Full-size generated WebP for an existing .jpg/.jpeg/.png source
+    if (nonWebpBases.has(stemLower)) return false;
+    // Collision-safe generated WebP (e.g. sample-jpg.webp, sample-png-480.webp)
+    const collMatch = GENERATED_COLLISION_WEBP_RE.exec(stem);
+    if (collMatch && nonWebpBases.has(collMatch[1].toLowerCase())) return false;
+    // Resized width variant of an existing .jpg/.jpeg/.png or standalone .webp source
+    const widthMatch = GENERATED_WIDTH_WEBP_RE.exec(stem);
+    if (widthMatch) {
+      const parentLower = widthMatch[1].toLowerCase();
+      if (nonWebpBases.has(parentLower) || dirLower.has(parentLower + ".webp")) {
+        return false;
+      }
+    }
+    return true;
+  });
+
+  const allSources = nonWebpSources.concat(webpSources).sort();
+  const baseGroups = {};
+  allSources.forEach(function (f) {
+    const baseKey = f.replace(SOURCE_EXT_RE, "").toLowerCase();
+    if (!baseGroups[baseKey]) baseGroups[baseKey] = [];
+    baseGroups[baseKey].push(f);
+  });
+
+  const usedPrefixes = {};
+  return allSources.map(function (f) {
+    const extMatch = SOURCE_EXT_RE.exec(f);
+    const ext = extMatch ? extMatch[1].toLowerCase() : "";
+    const base = f.replace(SOURCE_EXT_RE, "");
+    const baseKey = base.toLowerCase();
+    const colliding = baseGroups[baseKey].length > 1;
+    const variantPrefix = colliding ? base + "-" + ext : base;
+    const prefixKey = variantPrefix.toLowerCase();
+    if (usedPrefixes[prefixKey]) {
+      throw new Error(
+        "[optimize-images] Basename collision in assets/img/: " +
+          usedPrefixes[prefixKey] +
+          " and " +
+          f +
+          " resolve to the same variant prefix (" +
+          variantPrefix +
+          "). Rename or remove one."
+      );
+    }
+    usedPrefixes[prefixKey] = f;
+    return {
+      filename: f,
+      base: base,
+      ext: ext,
+      variantPrefix: variantPrefix,
+      colliding: colliding
+    };
+  });
+}
+
+/**
+ * Fast pre-merge validation of an image directory (no Sharp encoding).
+ * Rejects unconverted .heic/.heif files and unresolvable basename collisions.
+ *
+ * @param {string=} imgDir Directory to validate (defaults to IMG_DIR).
+ * @return {{sources: !Array<!Object>, collidingPairs: !Array<string>}}
+ */
+function validateImageDir(imgDir) {
+  const dir = imgDir || IMG_DIR;
+  if (!fs.existsSync(dir)) {
+    return { sources: [], collidingPairs: [] };
+  }
+  const entries = fs.readdirSync(dir).filter(function (f) {
+    try {
+      return !fs.statSync(path.join(dir, f)).isDirectory();
+    } catch (e) {
+      return true;
+    }
+  });
+  const unconvertedHeic = entries.filter(function (f) {
+    return /\.(heic|heif)$/i.test(f);
+  });
+  if (unconvertedHeic.length) {
+    throw new Error(
+      "[optimize-images] Unconverted HEIC/HEIF file(s) in assets/img/: " +
+        unconvertedHeic.join(", ") +
+        ". Upload through /admin so Sveltia converts them to WebP, or convert to JPG/PNG/WebP first."
+    );
+  }
+  const sources = resolveSourceImages(entries);
+  const collidingPairs = sources
+    .filter(function (s) {
+      return s.colliding;
+    })
+    .map(function (s) {
+      return s.filename + " -> " + s.variantPrefix;
+    });
+  return { sources: sources, collidingPairs: collidingPairs };
+}
+
+function variantPrefixMatches(entry, expectedPrefix) {
+  if (!entry || !entry.variants) return false;
+  const avif = entry.variants.avif || [];
+  const webp = entry.variants.webp || [];
+  const prefixRe = new RegExp(
+    "^assets/img/" + expectedPrefix.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "(?:-\\d+)?\\."
+  );
+  return (
+    avif.length > 0 &&
+    webp.length > 0 &&
+    avif.every(function (v) {
+      return prefixRe.test(v.file);
+    }) &&
+    webp.every(function (v) {
+      return v.file === entry.key || prefixRe.test(v.file);
+    })
+  );
+}
+
+async function optimizeOne(filename, opts) {
+  const options = opts || {};
+  const extMatch = SOURCE_EXT_RE.exec(filename);
+  const ext = extMatch ? extMatch[1].toLowerCase() : "";
+  const rawBase = filename.replace(SOURCE_EXT_RE, "");
+  const base = options.variantPrefix || (options.includeExt ? rawBase + "-" + ext : rawBase);
+  const isWebpSource = ext === "webp";
   const srcPath = path.join(IMG_DIR, filename);
   const meta = await sharp(srcPath).metadata();
   const srcWidth = meta.width || 1200;
@@ -166,9 +333,17 @@ async function optimizeOne(filename) {
   // with an explicit width ladder (WIDTH_OVERRIDES) opt out: their ladder
   // already tops out at the largest size anything on the site paints them.
   if (!WIDTH_OVERRIDES[filename]) {
-    const fullWebp = base + ".webp";
-    tasks.push(sharp(srcPath).webp({ quality: WEBP_QUALITY }).toFile(path.join(IMG_DIR, fullWebp)));
-    webpVariants.push({ width: srcWidth, file: "assets/img/" + fullWebp });
+    if (isWebpSource) {
+      // Avoid overwriting a .webp source file in place (Sharp rejects input === output
+      // and re-encoding WebP->WebP would degrade quality unnecessarily).
+      webpVariants.push({ width: srcWidth, file: "assets/img/" + filename });
+    } else {
+      const fullWebp = base + ".webp";
+      tasks.push(
+        sharp(srcPath).webp({ quality: WEBP_QUALITY }).toFile(path.join(IMG_DIR, fullWebp))
+      );
+      webpVariants.push({ width: srcWidth, file: "assets/img/" + fullWebp });
+    }
 
     const fullAvif = base + ".avif";
     tasks.push(
@@ -258,38 +433,32 @@ function loadExistingManifest() {
 }
 
 async function run() {
+  if (IS_CHECK_MODE) {
+    const report = validateImageDir(IMG_DIR);
+    console.log(
+      "[optimize-images] --check passed (" +
+        report.sources.length +
+        " source images validated" +
+        (report.collidingPairs.length
+          ? ", " + report.collidingPairs.length + " collision-safe prefixed"
+          : "") +
+        ")."
+    );
+    return;
+  }
+
   if (!fs.existsSync(IMG_DIR)) {
     console.log("Creating missing image directory: " + IMG_DIR);
     fs.mkdirSync(IMG_DIR, { recursive: true });
   }
-  let files = fs
-    .readdirSync(IMG_DIR)
-    .filter(function (f) {
-      return /\.(jpe?g|png)$/i.test(f) && !shouldSkip(f);
-    })
-    .sort();
 
-  if (!files.length) {
-    console.log("No .jpg product photos found in assets/img/ -- nothing to do.");
+  const validation = validateImageDir(IMG_DIR);
+  let sources = validation.sources;
+
+  if (!sources.length) {
+    console.log("No source product photos found in assets/img/ -- nothing to do.");
     return;
   }
-
-  // Fail loudly if two source files share a basename (e.g. foo.jpg and foo.png):
-  // both would emit foo-480.webp / foo.avif and silently overwrite each other.
-  const seenBases = {};
-  files.forEach(function (f) {
-    const base = f.replace(/\.(jpe?g|png)$/i, "").toLowerCase();
-    if (seenBases[base]) {
-      throw new Error(
-        "[optimize-images] Basename collision in assets/img/: " +
-          seenBases[base] +
-          " and " +
-          f +
-          " would write the same AVIF/WebP filenames. Rename or remove one."
-      );
-    }
-    seenBases[base] = f;
-  });
 
   // Optional: `node scripts/optimize-images.js tank-top,unisex-tshirt`
   // restricts this run to just those base filenames (no extension) --
@@ -308,11 +477,10 @@ async function run() {
     const wanted = onlyArg.split(",").map(function (s) {
       return s.trim();
     });
-    files = files.filter(function (f) {
-      const base = f.replace(/\.(jpe?g|png)$/i, "");
-      return wanted.indexOf(base) !== -1;
+    sources = sources.filter(function (s) {
+      return wanted.indexOf(s.base) !== -1 || wanted.indexOf(s.filename) !== -1;
     });
-    if (!files.length) {
+    if (!sources.length) {
       console.log("No matching files for: " + onlyArg);
       return;
     }
@@ -336,13 +504,20 @@ async function run() {
     return sizeCache[vPath];
   };
 
-  for (let i = 0; i < files.length; i++) {
-    const filename = files[i];
+  for (let i = 0; i < sources.length; i++) {
+    const source = sources[i];
+    const filename = source.filename;
     const fullPath = path.join(IMG_DIR, filename);
     const currentSize = fs.statSync(fullPath).size;
     let entry = manifest["assets/img/" + filename];
 
-    if (!force && entry && entry.size === currentSize && entry.variants) {
+    if (
+      !force &&
+      entry &&
+      entry.size === currentSize &&
+      entry.variants &&
+      variantPrefixMatches(entry, source.variantPrefix)
+    ) {
       // Check if all variant files actually exist on disk
       let allExist = true;
       const checkVariant = function (v) {
@@ -368,7 +543,7 @@ async function run() {
       }
     }
 
-    entry = await optimizeOne(filename);
+    entry = await optimizeOne(filename, { variantPrefix: source.variantPrefix });
     manifest[entry.key] = entry;
     await writeManifest(manifest); // persist after every photo, not just at the end
 
@@ -410,7 +585,7 @@ async function run() {
   await writeManifest(manifest);
 
   console.log("");
-  console.log("wrote assets/js/image-manifest.js (" + files.length + " photos)");
+  console.log("wrote assets/js/image-manifest.js (" + sources.length + " photos)");
   console.log(
     "A browser only ever downloads ONE variant per image (whichever format+\n" +
       "size its <picture> pick lands on), never all of them -- so the real\n" +
@@ -455,6 +630,9 @@ if (require.main === module) {
 if (typeof module !== "undefined" && module.exports) {
   module.exports = {
     shouldSkip,
+    resolveSourceImages,
+    validateImageDir,
+    variantPrefixMatches,
     optimizeOne,
     writeManifest,
     loadExistingManifest,

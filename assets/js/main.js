@@ -2011,6 +2011,13 @@
    * @param {Object=} opts Display options such as eager loading.
    * @return {string} HTML markup string for the card photo gallery.
    */
+  function imgItemSrc(x) {
+    return typeof x === "string" ? x : (x && x.photo) || "";
+  }
+  function imgItemAlt(x) {
+    return x && typeof x === "object" && typeof x.alt === "string" ? x.alt.trim() : "";
+  }
+
   function cardGalleryHTML(p, opts) {
     opts = opts || {};
     // eager: true is only ever passed for the first handful of cards on
@@ -2023,7 +2030,15 @@
       : { width: 600, height: 510 };
     firstSlideOpts.sizes = CARD_IMAGE_SIZES;
     var extra = Array.isArray(p.images) ? p.images : [];
-    var allImages = [p.image].concat(extra);
+    var allImages = [{ photo: p.image, alt: p.imageAlt || "" }].concat(
+      extra
+        .map(function (it) {
+          return { photo: imgItemSrc(it), alt: imgItemAlt(it) };
+        })
+        .filter(function (it) {
+          return Boolean(it.photo);
+        })
+    );
     /* The photo is a link to the product's own page (2026-12 shop audit:
        a tap on the photo opened a lightbox, and the only way to the product
        was an 18px-tall title). It is the SAME destination as the title link
@@ -2039,9 +2054,9 @@
       return linkOpen + pictureHTML(p, firstSlideOpts) + "</a>";
     }
     var slides = allImages
-      .map(function (imgPath, i) {
+      .map(function (item, i) {
         if (i === 0) {
-          var o = Object.assign({}, firstSlideOpts, { imagePath: imgPath });
+          var o = Object.assign({}, firstSlideOpts, { imagePath: item.photo });
           return (
             '<div class="card-gallery-slide active" data-idx="0">' + pictureHTML(p, o) + "</div>"
           );
@@ -2050,8 +2065,10 @@
           '<div class="card-gallery-slide" data-idx="' +
           i +
           '" data-image="' +
-          attrEsc(imgPath) +
-          '"></div>'
+          attrEsc(item.photo) +
+          '"' +
+          (item.alt ? ' data-alt="' + attrEsc(item.alt) + '"' : "") +
+          "></div>"
         );
       })
       .join("");
@@ -3523,7 +3540,9 @@
     // same announcement for every photo with no way to tell them apart.
     var idx = parseInt(slide.getAttribute("data-idx"), 10);
     var total = parseInt(gallery.getAttribute("data-count"), 10);
-    var alt = idx > 0 && total > 1 ? p.name + ", photo " + (idx + 1) + " of " + total : p.name;
+    var alt =
+      slide.getAttribute("data-alt") ||
+      (idx > 0 && total > 1 ? p.name + ", photo " + (idx + 1) + " of " + total : p.name);
     slide.innerHTML = pictureHTML(p, {
       width: 600,
       height: 510,
@@ -3621,9 +3640,18 @@
       currentIndex = idx;
       var total = currentImages.length;
       var photoLabel = total > 1 ? "Photo " + (currentIndex + 1) + " of " + total : "Photo";
-      var alt = currentProduct
-        ? currentProduct.name + (total > 1 ? ", photo " + (currentIndex + 1) + " of " + total : "")
-        : "Enlarged product image";
+      var customAlt =
+        currentProduct &&
+        (currentIndex === 0
+          ? currentProduct.imageAlt && String(currentProduct.imageAlt).trim()
+          : Array.isArray(currentProduct.images) &&
+            imgItemAlt(currentProduct.images[currentIndex - 1]));
+      var alt =
+        customAlt ||
+        (currentProduct
+          ? currentProduct.name +
+            (total > 1 ? ", photo " + (currentIndex + 1) + " of " + total : "")
+          : "Enlarged product image");
       /* The image list is the JPEG originals (data-images / p.images), but
          every one of them has AVIF and WebP renditions in the manifest;
          loading the JPEG here was ~2x the bytes on the most-used
@@ -10729,7 +10757,7 @@
           // the extra photos only -- concat so the deep-linked lightbox
           // opens on the primary instead of falling back to slide 0.
           window.openLightbox(
-            [matchedItem.image].concat(matchedItem.images || []).filter(Boolean),
+            [matchedItem.image].concat((matchedItem.images || []).map(imgItemSrc)).filter(Boolean),
             matchedItem.image
           );
         }
@@ -10813,6 +10841,7 @@
       gridElem.innerHTML = posts
         .map(function (post) {
           var altText =
+            (post.imageAlt && String(post.imageAlt).trim()) ||
             post.altText ||
             (post.caption
               ? "Instagram post: " + post.caption.slice(0, 80)
@@ -15947,7 +15976,11 @@
           var picture = mainImg.closest("picture");
           if (product) {
             var idx = parseInt(thumb.getAttribute("data-idx"), 10) || 0;
-            var alt = idx > 0 ? product.name + ", photo " + (idx + 1) : product.name;
+            var alt =
+              thumb.getAttribute("data-alt") ||
+              (idx > 0
+                ? product.name + ", photo " + (idx + 1)
+                : (product.imageAlt && String(product.imageAlt).trim()) || product.name);
             var html = pictureHTML(product, {
               imagePath: src.replace(/^\//, ""),
               width: 800,

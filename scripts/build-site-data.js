@@ -2545,6 +2545,36 @@ function rasterImagePath(imagePath, kind) {
   return SITE_OG_IMAGE;
 }
 
+/**
+ * Extracts the image path from either a legacy string entry or a paired
+ * `{ photo, alt }` gallery object in `product.images`.
+ *
+ * @param {string|!Object|null|undefined} item Gallery entry.
+ * @return {string} Trimmed image path or empty string.
+ */
+function productImageSrc(item) {
+  if (typeof item === "string") return item.trim();
+  if (item && typeof item === "object" && typeof item.photo === "string") {
+    return item.photo.trim();
+  }
+  return "";
+}
+
+/**
+ * Extracts editor-authored alt text from a paired `{ photo, alt }` gallery
+ * entry, falling back to `fallback` when blank or when given a legacy string.
+ *
+ * @param {string|!Object|null|undefined} item Gallery entry.
+ * @param {string=} fallback Fallback alt text.
+ * @return {string}
+ */
+function productImageAlt(item, fallback) {
+  if (item && typeof item === "object" && typeof item.alt === "string" && item.alt.trim()) {
+    return item.alt.trim();
+  }
+  return fallback || "";
+}
+
 /* Meta descriptions are cut to <=155 characters at a word boundary.
    Google truncates around 155-160 and the raw product blurbs run to 304, so
    20 of them were being cut mid-word by the search engine instead (Medium
@@ -4169,9 +4199,11 @@ function buildSiteData() {
     // rasterImagePath() also swaps the coming-soon SVG for its PNG twin:
     // schema.org Product images must be raster (audit C, finding H3), and
     // the PDP's own Product JSON-LD does the same, so the two agree.
-    const allPhotos = [p.image].concat(Array.isArray(p.images) ? p.images : []).map(function (img) {
-      return rasterImagePath(img, "product");
-    });
+    const allPhotos = [p.image]
+      .concat(Array.isArray(p.images) ? p.images.map(productImageSrc).filter(Boolean) : [])
+      .map(function (img) {
+        return rasterImagePath(img, "product");
+      });
     const imageField =
       allPhotos.length > 1
         ? allPhotos.map(function (img) {
@@ -5133,7 +5165,7 @@ function buildSiteData() {
           sizes: "(max-width: 600px) 90vw, (max-width: 980px) 45vw, 30vw"
         });
         const altImg = Array.isArray(p.images)
-          ? p.images.find(function (im) {
+          ? p.images.map(productImageSrc).find(function (im) {
               return im && im !== p.image;
             })
           : null;
@@ -5229,7 +5261,7 @@ function buildSiteData() {
           walk(v, prefix + "." + k);
           return;
         }
-        __flat.push({ dotted: prefix + "." + k, leaf: k, value: v });
+        __flat.push({ dotted: prefix + "." + k, leaf: k, value: v, parent: obj });
       });
     })(section, pageKey);
     __flat.forEach(function (entry) {
@@ -5256,6 +5288,10 @@ function buildSiteData() {
         // backslashes, whitespace). A real image path never needs them.
         const imgPath = raw.replace(/^\/+/, "").replace(/["'`<>()\\\s]/g, "");
         const imgManifestEntry = MANIFEST[imgPath];
+        const rawCustomAlt =
+          entry.parent && typeof entry.parent[key + "Alt"] === "string"
+            ? entry.parent[key + "Alt"].trim()
+            : "";
 
         const reHtml = new RegExp("(<!--" + m + "-->)[\\s\\S]*?(<!--/" + m + "-->)");
         const reCss = new RegExp(
@@ -5272,13 +5308,31 @@ function buildSiteData() {
             const imgTagMatch = match.match(/<img\s+[^>]+>/i);
             let imgTag = imgTagMatch ? imgTagMatch[0] : "";
 
-            // Replace ONLY the src attribute of the <img> tag, leaving all other custom/native attributes untouched
+            // Replace src (and alt when editor-authored alt text is present),
+            // preserving existing fallback alt and all other attributes when blank.
             if (imgTag) {
               imgTag = imgTag.replace(/(\bsrc=['"])[^'"]*(['"])/i, function (m, p1, p2) {
                 return p1 + imgPath + p2;
               });
+              if (rawCustomAlt) {
+                const escapedAlt = escapeHtml(rawCustomAlt);
+                if (/\balt=(['"])[^'"]*\1/i.test(imgTag)) {
+                  imgTag = imgTag.replace(/\balt=(['"])[^'"]*\1/i, function () {
+                    return 'alt="' + escapedAlt + '"';
+                  });
+                } else {
+                  imgTag = imgTag.replace(/<img\s+/i, function () {
+                    return '<img alt="' + escapedAlt + '" ';
+                  });
+                }
+              }
             } else {
-              imgTag = '<img src="' + imgPath + '">';
+              imgTag =
+                '<img src="' +
+                imgPath +
+                '"' +
+                (rawCustomAlt ? ' alt="' + escapeHtml(rawCustomAlt) + '"' : "") +
+                ">";
             }
 
             const isPicture = /<picture/i.test(match);
@@ -5696,6 +5750,18 @@ function buildSiteData() {
    without any yearly rebuild. */
   let logoDesktop = (CONTENT.site && CONTENT.site.logoDesktop) || "assets/img/logo.png";
   let logoMobile = (CONTENT.site && CONTENT.site.logoMobile) || "assets/img/logo.jpg";
+  const logoDesktopAlt =
+    CONTENT.site && typeof CONTENT.site.logoDesktopAlt === "string"
+      ? CONTENT.site.logoDesktopAlt.trim()
+      : "";
+  const logoMobileAlt =
+    CONTENT.site && typeof CONTENT.site.logoMobileAlt === "string"
+      ? CONTENT.site.logoMobileAlt.trim()
+      : "";
+  const siteOgImageAlt =
+    CONTENT.site && typeof CONTENT.site.ogImageAlt === "string"
+      ? CONTENT.site.ogImageAlt.trim()
+      : "";
   logoDesktop = logoDesktop.replace(/^\/+/, "");
   logoMobile = logoMobile.replace(/^\/+/, "");
 
@@ -5704,7 +5770,14 @@ function buildSiteData() {
   // Inject logo path into footer template using outer comment tag
   const reFooterLogo = /(<!--YL:site\.logoDesktop-->)[\s\S]*?(<!--\/YL:site\.logoDesktop-->)/;
   FOOTER_INNER = FOOTER_INNER.replace(reFooterLogo, function (match, open, close) {
-    return open + logoPictureHtml(logoDesktop, MANIFEST, "desktop", { loading: "lazy" }) + close;
+    return (
+      open +
+      logoPictureHtml(logoDesktop, MANIFEST, "desktop", {
+        loading: "lazy",
+        alt: logoDesktopAlt || undefined
+      }) +
+      close
+    );
   });
 
   // Inject social row into footer template using outer comment tag
@@ -5771,7 +5844,10 @@ function buildSiteData() {
        an already-generated one. Paths inside are root-absolute: 404.html is
        served at the requested URL (audit C-5), so a document-relative logo
        path 404s under /products/. */
-    html = replaceLogoBlocks(html, logoDesktop, logoMobile, MANIFEST);
+    html = replaceLogoBlocks(html, logoDesktop, logoMobile, MANIFEST, {
+      desktopAlt: logoDesktopAlt || undefined,
+      mobileAlt: logoMobileAlt || undefined
+    });
 
     // Determine page-specific OG image
     let pageKey = page.replace(".html", "");
@@ -5801,8 +5877,22 @@ function buildSiteData() {
           return "content=" + q + ogImageUrl + q;
         });
       }
+      if (
+        siteOgImageAlt &&
+        /\b(?:property|name)=['"](?:og:image:alt|twitter:image:alt)['"]/i.test(match)
+      ) {
+        return match.replace(/\bcontent=(['"])[^'"]*\1/i, function (m, q) {
+          return "content=" + q + escapeHtml(siteOgImageAlt) + q;
+        });
+      }
       return match;
     });
+    if (siteOgImageAlt && !/\bproperty=['"]og:image:alt['"]/i.test(html)) {
+      const escapedOgAlt = escapeHtml(siteOgImageAlt);
+      html = html.replace(/(<meta\s+[^>]*\bproperty=['"]og:image['"][^>]*>)/i, function (m) {
+        return m + '\n  <meta property="og:image:alt" content="' + escapedOgAlt + '">';
+      });
+    }
 
     // Dynamic Schema.org sameAs injection (see injectSameAs).
     html = injectSameAs(html, getActiveSocialUrls(CONTENT.site && CONTENT.site.social));
@@ -6740,7 +6830,13 @@ function buildSiteData() {
                use, so all three carry the identical variant ladder. */
             return (
               "<!--YL:site.logoDesktop-->\n          " +
-              logoPictureHtml(String(site[key]), MANIFEST, "desktop", { loading: "lazy" }) +
+              logoPictureHtml(String(site[key]), MANIFEST, "desktop", {
+                loading: "lazy",
+                alt:
+                  typeof site.logoDesktopAlt === "string" && site.logoDesktopAlt.trim()
+                    ? site.logoDesktopAlt.trim()
+                    : undefined
+              }) +
               "\n<!--/YL:site.logoDesktop-->"
             );
           }
@@ -7198,7 +7294,8 @@ function generateProductJsonLd(product, domain, categoryLabel, productReviews) {
     images.push(mainImg);
   }
   if (product && Array.isArray(product.images)) {
-    product.images.forEach(function (img) {
+    product.images.forEach(function (imgItem) {
+      const img = productImageSrc(imgItem);
       if (img) {
         const fullImg = /^https?:\/\//i.test(img)
           ? img
@@ -8073,8 +8170,9 @@ const LOGO_ALT_MOBILE = "Y'allternative Living logo";
  */
 function logoPictureHtml(logoPath, manifest, variant, opts) {
   const o = opts || {};
+  const customAlt = typeof o.alt === "string" && o.alt.trim() ? o.alt.trim() : "";
   return pictureFromManifest(logoPath, manifest, {
-    alt: variant === "mobile" ? LOGO_ALT_MOBILE : LOGO_ALT_DESKTOP,
+    alt: customAlt || (variant === "mobile" ? LOGO_ALT_MOBILE : LOGO_ALT_DESKTOP),
     width: 48,
     height: 48,
     // 48px is the intrinsic box; the CSS paints it at 44 (32 on phones), so
@@ -8094,7 +8192,8 @@ function logoPictureHtml(logoPath, manifest, variant, opts) {
 const LOGO_BLOCK_RE = /(?:<picture>(?:<source\b[^>]*>)*)?<img\s+[^>]*>(?:<\/picture>)?/gi;
 
 /** Rewrites every header/footer logo block in a page to the responsive form. */
-function replaceLogoBlocks(html, logoDesktop, logoMobile, manifest) {
+function replaceLogoBlocks(html, logoDesktop, logoMobile, manifest, opts) {
+  const o = opts || {};
   return html.replace(LOGO_BLOCK_RE, function (block) {
     const imgMatch = block.match(/<img\s+[^>]*>/i);
     if (!imgMatch) return block;
@@ -8110,7 +8209,8 @@ function replaceLogoBlocks(html, logoDesktop, logoMobile, manifest) {
       manifest,
       isMobile ? "mobile" : "desktop",
       {
-        loading: lazy
+        loading: lazy,
+        alt: isMobile ? o.mobileAlt : o.desktopAlt
       }
     );
   });
@@ -8234,8 +8334,22 @@ function starsHtml(value) {
 }
 
 function renderPdpGalleryHtml(p, manifest) {
-  const images = [p.image].concat(Array.isArray(p.images) ? p.images : []).filter(Boolean);
   const mainAlt = (p.imageAlt && String(p.imageAlt).trim()) || p.name;
+  const galleryItems = [];
+  if (p.image) {
+    galleryItems.push({ src: p.image, alt: mainAlt });
+  }
+  if (Array.isArray(p.images)) {
+    p.images.forEach(function (item) {
+      const src = productImageSrc(item);
+      if (src) {
+        galleryItems.push({ src: src, alt: productImageAlt(item, "") });
+      }
+    });
+  }
+  const images = galleryItems.map(function (it) {
+    return it.src;
+  });
   const main = pictureFromManifest(images[0], manifest, {
     alt: mainAlt,
     width: 800,
@@ -8250,13 +8364,16 @@ function renderPdpGalleryHtml(p, manifest) {
   if (images.length > 1) {
     thumbs =
       '        <div class="pdp-thumbs" role="group" aria-label="Product photos">\n' +
-      images
-        .map(function (img, i) {
+      galleryItems
+        .map(function (item, i) {
+          const img = item.src;
+          const altAttr = item.alt ? '" data-alt="' + escapeHtml(item.alt) : "";
           return (
             '          <button type="button" class="pdp-thumb' +
             (i === 0 ? " is-active" : "") +
             '" data-image="' +
             escapeHtml(rootImage(img)) +
+            altAttr +
             '" data-idx="' +
             i +
             '" aria-label="Show photo ' +
@@ -10847,7 +10964,8 @@ function generateMerchantFeed(products, categoryLabelMap, domainUrl, shopConfig)
         images.push(mainImg);
       }
       if (Array.isArray(product.images)) {
-        product.images.forEach(function (img) {
+        product.images.forEach(function (imgItem) {
+          const img = productImageSrc(imgItem);
           if (!img) return;
           const fullImg = /^https?:\/\//i.test(img)
             ? img
@@ -11139,6 +11257,11 @@ if (typeof module !== "undefined" && module.exports) {
     CANONICAL_ALLERGENS: CANONICAL_ALLERGENS,
     compileProductAllergens: compileProductAllergens,
     resolveIngredientsLabel: resolveIngredientsLabel,
+    productImageSrc: productImageSrc,
+    productImageAlt: productImageAlt,
+    logoPictureHtml: logoPictureHtml,
+    replaceLogoBlocks: replaceLogoBlocks,
+    renderPdpGalleryHtml: renderPdpGalleryHtml,
     buildSiteData: buildSiteData
   };
 }

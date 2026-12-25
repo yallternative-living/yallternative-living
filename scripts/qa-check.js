@@ -2465,13 +2465,12 @@ if (!fs.existsSync(configYmlPath)) {
     );
   }
 
-  // Every image upload field must take only what the publisher accepts.
-  // .github/workflows/cms-publish.yml lets assets/img/ .jpg/.jpeg/.png
-  // through and refuses the WHOLE cms/ branch over anything else, so one
-  // field without `accept` let a .webp ticket image block the save it came
-  // with; without `choose_url: false` the owner could type an outside URL the
-  // Worker then prefixes with the site origin (red team, 2026-10-08).
+  // Every image upload field must take only what the publisher accepts
+  // (JPEG, PNG, WebP, and iPhone HEIC/HEIF converted to WebP in-browser by
+  // Sveltia via @discourse/heic@1.0.0) and forbid external URLs (`choose_url: false`).
+  // Every visible image field must also provide an optional sibling alt-text field.
   (function () {
+    var EXPECTED_ACCEPT = "image/jpeg,image/png,image/webp,image/heic,image/heif";
     var parsed;
     try {
       parsed = require("js-yaml").load(configYml);
@@ -2480,28 +2479,42 @@ if (!fs.existsSync(configYmlPath)) {
       return;
     }
     var imageFields = [];
-    (function walk(node, trail) {
+    var missingAlt = [];
+    (function walk(node, trail, siblings) {
       if (Array.isArray(node)) {
         node.forEach(function (child) {
-          walk(child, trail);
+          walk(child, trail, node);
         });
       } else if (node && typeof node === "object") {
         var here = node.name ? trail.concat(String(node.name)) : trail;
-        if (node.widget === "image") imageFields.push({ field: node, at: here.join(" > ") });
+        if (node.widget === "image") {
+          imageFields.push({ field: node, at: here.join(" > ") });
+          var expectedAltName = node.name === "photo" ? "alt" : String(node.name) + "Alt";
+          var siblingAlt =
+            Array.isArray(siblings) &&
+            siblings.find(function (s) {
+              return s && s.name === expectedAltName && s.widget === "string";
+            });
+          if (!siblingAlt || siblingAlt.required !== false) {
+            missingAlt.push(here.join(" > ") + " (expected optional " + expectedAltName + ")");
+          }
+        }
         Object.keys(node).forEach(function (k) {
-          walk(node[k], here);
+          walk(node[k], here, null);
         });
       }
-    })(parsed, []);
+    })(parsed, [], null);
     var loose = imageFields.filter(function (f) {
-      return f.field.accept !== "image/jpeg,image/png" || f.field.choose_url !== false;
+      return f.field.accept !== EXPECTED_ACCEPT || f.field.choose_url !== false;
     });
     if (imageFields.length === 0) {
       fail("admin/config.yml image fields", "found no widget: image fields at all");
     } else if (loose.length) {
       fail(
         "admin/config.yml image fields",
-        'missing accept: "image/jpeg,image/png" or choose_url: false: ' +
+        'missing accept: "' +
+          EXPECTED_ACCEPT +
+          '" or choose_url: false: ' +
           loose
             .map(function (f) {
               return f.at;
@@ -2512,7 +2525,42 @@ if (!fs.existsSync(configYmlPath)) {
       ok(
         "all " +
           imageFields.length +
-          " CMS image fields take only .jpg/.png uploads (what cms-publish lets through)"
+          " CMS image fields enforce accept: " +
+          EXPECTED_ACCEPT +
+          " and choose_url: false"
+      );
+    }
+
+    var rasterTransform =
+      parsed &&
+      parsed.media_libraries &&
+      parsed.media_libraries.default &&
+      parsed.media_libraries.default.config &&
+      parsed.media_libraries.default.config.transformations &&
+      parsed.media_libraries.default.config.transformations.raster_image;
+    if (rasterTransform && rasterTransform.format === "webp") {
+      ok(
+        "CMS media_libraries enables browser-side raster_image -> webp conversion (HEIC/HEIF support)"
+      );
+    } else {
+      fail(
+        "admin/config.yml media_libraries",
+        "missing transformations.raster_image.format: webp for browser-side HEIC conversion"
+      );
+    }
+
+    if (imageFields.length > 0 && missingAlt.length === 0) {
+      ok(
+        "all " +
+          imageFields.length +
+          " of " +
+          imageFields.length +
+          " (100.0%) CMS image fields declare an optional sibling alt-text field"
+      );
+    } else {
+      fail(
+        "admin/config.yml alt-text coverage",
+        "missing optional sibling alt-text field on: " + missingAlt.join(", ")
       );
     }
   })();

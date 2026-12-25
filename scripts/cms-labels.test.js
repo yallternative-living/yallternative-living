@@ -1300,14 +1300,22 @@ assert(
 const socialPosts = byName(socialSingleton.fields, "posts");
 const socialImg = byName(socialPosts && socialPosts.fields, "image");
 assert(
-  socialImg && socialImg.accept === "image/jpeg,image/png" && socialImg.choose_url === false,
-  "socialFeed.posts.image must enforce accept: image/jpeg,image/png and choose_url: false"
+  socialImg &&
+    socialImg.accept === "image/jpeg,image/png,image/webp,image/heic,image/heif" &&
+    socialImg.choose_url === false,
+  "socialFeed.posts.image must enforce accept: image/jpeg,image/png,image/webp,image/heic,image/heif and choose_url: false"
 );
 
 const cmsPublishYml = fs.readFileSync(path.join(ROOT, ".github/workflows/cms-publish.yml"), "utf8");
 assert(
-  cmsPublishYml.includes("assets/data/social-feed.json"),
-  ".github/workflows/cms-publish.yml must allow assets/data/social-feed.json"
+  !configYmlText.includes("not iPhone .HEIC") && !configYmlText.includes("export it as JPG first"),
+  "No manual .HEIC conversion warnings left in admin/config.yml"
+);
+assert(
+  cmsPublishYml.includes("assets/data/social-feed.json") &&
+    cmsPublishYml.includes("*.webp") &&
+    cmsPublishYml.includes("optimize-images.js --check"),
+  ".github/workflows/cms-publish.yml must allow assets/data/social-feed.json, allow .webp uploads, and run optimize-images.js --check"
 );
 const lpRate = byName(siteFields, "loyaltyPointsPerDollar");
 const lpSteps = (lpRate.default - lpRate.min) / lpRate.step;

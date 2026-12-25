@@ -3028,5 +3028,85 @@ assert(
   });
 })();
 
+/* ---------- paired { photo, alt } & legacy string products.images + logo alt fallbacks ---------- */
+(function () {
+  eq(
+    buildScript.productImageSrc("assets/img/foo.jpg"),
+    "assets/img/foo.jpg",
+    "productImageSrc handles legacy string gallery items"
+  );
+  eq(
+    buildScript.productImageSrc({ photo: "assets/img/bar.webp", alt: "Bar closeup" }),
+    "assets/img/bar.webp",
+    "productImageSrc extracts photo from paired { photo, alt } gallery items"
+  );
+  eq(
+    buildScript.productImageAlt("assets/img/foo.jpg", "Fallback alt"),
+    "Fallback alt",
+    "productImageAlt returns fallback for legacy string items"
+  );
+  eq(
+    buildScript.productImageAlt(
+      { photo: "assets/img/bar.webp", alt: "  Bar closeup  " },
+      "Fallback"
+    ),
+    "Bar closeup",
+    "productImageAlt returns trimmed editor-authored alt text when present"
+  );
+  eq(
+    buildScript.productImageAlt({ photo: "assets/img/bar.webp", alt: "   " }, "Fallback"),
+    "Fallback",
+    "productImageAlt preserves fallback when alt is blank"
+  );
+
+  const galleryHtml = buildScript.renderPdpGalleryHtml(
+    {
+      id: "test-prod",
+      name: "Test Salve",
+      image: "assets/img/sleep-salve.jpg",
+      imageAlt: "Main salve tin",
+      images: [
+        "assets/img/sleep-salve-alt1.jpg",
+        { photo: "assets/img/beard-salve.jpg", alt: "Open tin texture" }
+      ]
+    },
+    {}
+  );
+  assert(
+    galleryHtml.includes(
+      'data-images="/assets/img/sleep-salve.jpg|/assets/img/sleep-salve-alt1.jpg|/assets/img/beard-salve.jpg"'
+    ),
+    "renderPdpGalleryHtml supports mixed legacy strings and paired { photo, alt } gallery items"
+  );
+  assert(
+    galleryHtml.includes('data-alt="Open tin texture"'),
+    "renderPdpGalleryHtml emits data-alt on thumbnails with editor-authored alt text"
+  );
+
+  const customDesktopLogo = buildScript.logoPictureHtml("assets/img/logo.png", {}, "desktop", {
+    alt: "Custom brand mark"
+  });
+  assert(
+    customDesktopLogo.includes('alt="Custom brand mark"'),
+    "logoPictureHtml uses editor-authored desktop logo alt text when provided"
+  );
+  const fallbackDesktopLogo = buildScript.logoPictureHtml("assets/img/logo.png", {}, "desktop", {});
+  assert(
+    fallbackDesktopLogo.includes('alt="Y&#39;allternative Living icon"'),
+    "logoPictureHtml preserves default desktop logo alt fallback when blank"
+  );
+  const replacedLogos = buildScript.replaceLogoBlocks(
+    '<img class="logo-desktop" src="/assets/img/logo.png" alt="old"><img class="logo-mobile" src="/assets/img/logo.jpg" alt="old">',
+    "assets/img/logo.png",
+    "assets/img/logo.jpg",
+    {},
+    { desktopAlt: "Desktop custom", mobileAlt: "Mobile custom" }
+  );
+  assert(
+    replacedLogos.includes('alt="Desktop custom"') && replacedLogos.includes('alt="Mobile custom"'),
+    "replaceLogoBlocks wires both desktopAlt and mobileAlt overrides"
+  );
+})();
+
 console.log(`\nbuild-site-data.test.js: ${passed} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);

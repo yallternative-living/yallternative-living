@@ -206,10 +206,10 @@ jobs:
           #                                    social-feed.json
           #   - media_folder                -> assets/img/<name> (photo uploads, slugified
           #                                    lower-case names). Every `widget: image`
-          #                                    carries `accept: "image/jpeg,image/png"`,
-          #                                    so only .jpg/.jpeg/.png (no svg, which can
-          #                                    carry script; no webp/avif/gif -- the
-          #                                    optimizer derives those).
+          #                                    carries `accept: "image/jpeg,image/png,image/webp,image/heic,image/heif"`
+          #                                    and Sveltia converts HEIC/raster uploads to .webp
+          #                                    in the browser, so only .jpg/.jpeg/.png/.webp
+          #                                    (no svg, which can carry script; no raw .heic/avif/gif).
           # None of these folders nests, so each folder rule matches ONE level only (the
           # path's dirname must BE the folder: a bash `case` `*` also matches `/`). Other
           # JSON under assets/data/ (locales/, the i18n basis, the brand glossary,
@@ -230,7 +230,7 @@ jobs:
                 case "$1" in *.json) return 0 ;; esac
                 ;;
               assets/img)
-                case "$1" in *.jpg | *.jpeg | *.png) return 0 ;; esac
+                case "$1" in *.jpg | *.jpeg | *.png | *.webp) return 0 ;; esac
                 ;;
             esac
             return 1
@@ -378,7 +378,8 @@ jobs:
             # before keeping it in the batch so one invalid save (e.g. a variant
             # missing priceDelta: 0) never blocks unrelated valid edits.
             echo "Validating content QA for $branch_clean..."
-            if (node scripts/stamp-workshop-ids.js --previous "$prev_events" &&
+            if (node scripts/optimize-images.js --check &&
+              node scripts/stamp-workshop-ids.js --previous "$prev_events" &&
               node scripts/build-site-data.js &&
               node scripts/qa-check.js) >"$qa_log" 2>&1; then
               # Keep the clean content-only merge commit; discard uncommitted
@@ -449,6 +450,9 @@ jobs:
           node scripts/stamp-workshop-ids.js --previous "$PREVIOUS_EVENTS"
           rm -f "$PREVIOUS_EVENTS"
           trap - EXIT
+
+          echo "Validating media naming and extensions..."
+          node scripts/optimize-images.js --check
 
           echo "Rebuilding site data and product pages..."
           node scripts/build-site-data.js
