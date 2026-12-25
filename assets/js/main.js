@@ -2400,10 +2400,11 @@
      sold out, on sale, bestseller. A card used to stack up to three full-width
      bars in its body (stock, multi-buy, sale) in the same fills as its
      buttons, and they read as buttons (2026-12 shop audit). The sale label is
-     build-site-data.js's `sale: {label}`; "bestseller" is the product tag of
-     that name in products.json, which the card used to print as a raw
-     lower-case pill. Low stock is not here on purpose: it follows the size the
-     shopper has picked, so it sits by the price (stockBadgeHTML below). */
+     build-site-data.js's `sale: {label}`; bestseller comes from the CMS
+     boolean `bestseller` field (with a legacy fallback for the "bestseller"
+     tag in older product JSON or search bundles). Low stock is not here on
+     purpose: it follows the size the shopper has picked, so it sits by the
+     price (stockBadgeHTML below). */
   function cardFlagHTML(p) {
     if (!p) return "";
     if (p.comingSoon) return '<span class="card-flag card-flag-soon">Coming Soon</span>';
@@ -2411,7 +2412,7 @@
     if (p.sale && p.sale.label) {
       return '<span class="card-flag card-flag-sale">' + attrEsc(p.sale.label) + "</span>";
     }
-    if (Array.isArray(p.tags) && p.tags.indexOf("bestseller") !== -1) {
+    if (p.bestseller === true || (Array.isArray(p.tags) && p.tags.indexOf("bestseller") !== -1)) {
       return '<span class="card-flag card-flag-bestseller">Bestseller</span>';
     }
     return "";

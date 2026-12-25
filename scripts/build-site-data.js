@@ -3632,6 +3632,7 @@ function buildSiteData() {
       comingSoon: !!p.comingSoon,
       estimatedBatchDate: p.estimatedBatchDate || null,
       featured: !!p.featured,
+      bestseller: !!p.bestseller,
       blurb: p.blurb || p.description || "",
       ingredients: Array.isArray(p.ingredients) ? p.ingredients : [],
       ingredientsLabel: resolveIngredientsLabel(p),

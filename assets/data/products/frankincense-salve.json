@@ -3,6 +3,7 @@
   "name": "Y'all Heal Now Miracle Frankincense Salve",
   "description": "",
   "featured": true,
+  "bestseller": true,
   "category": "salves",
   "price": 20,
   "originalPrice": null,
@@ -44,9 +45,7 @@
       }
     ]
   },
-  "tags": [
-    "bestseller"
-  ],
+  "tags": [],
   "allergens": [
     "tree-nuts",
     "beeswax",

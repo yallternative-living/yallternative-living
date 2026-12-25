@@ -19,6 +19,7 @@ window.YL_SEARCH_INDEX = {
       "comingSoon": false,
       "estimatedBatchDate": null,
       "featured": true,
+      "bestseller": true,
       "blurb": "One little tin, a whole lot of jobs: dry cuticles, rough heels, wind-chapped patches, post-shave dryness. Whatever's rough, this goes on it. Calendula, arnica, and five essential oils in a beeswax-shea base, mixed by hand in a 2 oz tin in Landrum, SC.",
       "ingredients": [
         "Beeswax",
@@ -32,9 +33,7 @@ window.YL_SEARCH_INDEX = {
       ],
       "ingredientsLabel": "Ingredients",
       "scent": "Herbal & Woodsy",
-      "tags": [
-        "bestseller"
-      ],
+      "tags": [],
       "concerns": [
         "dry-skin",
         "sore-muscles"
@@ -84,6 +83,7 @@ window.YL_SEARCH_INDEX = {
       "comingSoon": false,
       "estimatedBatchDate": null,
       "featured": true,
+      "bestseller": false,
       "blurb": "Peppermint, lavender, black pepper, and ylang ylang for whatever the backroads (or the day) put you through. Stir a scoop into a warm bath, soak 20 to 30 minutes, come out looser than you went in.",
       "ingredients": [
         "Epsom Salt",
@@ -147,6 +147,7 @@ window.YL_SEARCH_INDEX = {
       "comingSoon": false,
       "estimatedBatchDate": null,
       "featured": false,
+      "bestseller": false,
       "blurb": "Same rainbow stag, same crescent moon, cut for the hottest days of the year. Soft triblend racerback built to be worn hard and washed easy. Original artwork, not something pulled off a mass-print catalog.",
       "ingredients": [],
       "ingredientsLabel": "Materials",
@@ -208,6 +209,7 @@ window.YL_SEARCH_INDEX = {
       "comingSoon": false,
       "estimatedBatchDate": null,
       "featured": true,
+      "bestseller": false,
       "blurb": "The shirt that started the whole shop: a rainbow stag under a crescent moon, screen-printed on soft cotton cut to actually fit everybody. Original artwork, zero mass-production. Wear it to the market, wear it to Pride, wear it everywhere in between.",
       "ingredients": [],
       "ingredientsLabel": "Materials",
@@ -269,6 +271,7 @@ window.YL_SEARCH_INDEX = {
       "comingSoon": false,
       "estimatedBatchDate": null,
       "featured": false,
+      "bestseller": true,
       "blurb": "No essential oils, no added fragrance. Just a rich little 0.5 oz balm for lips, cuticles, and anywhere skin needs backup. Gentle enough for family use (supervise young children).",
       "ingredients": [
         "Beeswax (Cera alba)",
@@ -282,7 +285,6 @@ window.YL_SEARCH_INDEX = {
       "ingredientsLabel": "Ingredients",
       "scent": "Unscented",
       "tags": [
-        "bestseller",
         "unscented",
         "essential-oil-free",
         "sensitive-safe"
@@ -323,6 +325,7 @@ window.YL_SEARCH_INDEX = {
       "comingSoon": false,
       "estimatedBatchDate": null,
       "featured": false,
+      "bestseller": false,
       "blurb": "Rub a little onto your feet or shoulders before bed and let lavender, chamomile, and cedarwood take it from there. Magnesium and arnica in a 2 oz tin, built for overthinkers and night owls who need the day to actually end.",
       "ingredients": [
         "Shea Butter",
@@ -377,6 +380,7 @@ window.YL_SEARCH_INDEX = {
       "comingSoon": false,
       "estimatedBatchDate": null,
       "featured": true,
+      "bestseller": false,
       "blurb": "A 2 oz tin that softens coarse facial hair, calms the dry skin underneath, and smells like a stiff drink and cedarwood instead of a drugstore aisle. Light hold, zero grease, genuinely good gift material.",
       "ingredients": [
         "Shea Butter",
@@ -431,6 +435,7 @@ window.YL_SEARCH_INDEX = {
       "comingSoon": false,
       "estimatedBatchDate": null,
       "featured": false,
+      "bestseller": false,
       "blurb": "A rich, scoopable cream deodorant handmade for long-lasting freshness and odor control without aluminum. This buttery formula melts into the skin, spreads easily, and dries down with a smooth, non-greasy feel. Scented with a fresh, earthy blend of lavender, cedarwood, orange, and tea tree. 2 oz amber glass jar.",
       "ingredients": [
         "Shea Butter",
@@ -485,6 +490,7 @@ window.YL_SEARCH_INDEX = {
       "comingSoon": false,
       "estimatedBatchDate": null,
       "featured": true,
+      "bestseller": false,
       "blurb": "Cedarwood, sweet orange, and patchouli under a black-gold shimmer that photographs as good as it feels. That's the Seduction blend, one of three scents this comes in. Lightweight, fast-absorbing, and built for festivals, Pride, and anywhere else you plan on shining harder than everyone around you.",
       "ingredients": [
         "Fractionated Coconut Oil",
@@ -557,6 +563,7 @@ window.YL_SEARCH_INDEX = {
       "comingSoon": false,
       "estimatedBatchDate": null,
       "featured": false,
+      "bestseller": false,
       "blurb": "Deep Shea Rest, whipped thick with raw African shea and a lavender-forward blend underneath. Massage it into damp skin after your shower and let it work on rough heels and winter-dry patches while you sleep. Built as a night ritual, not just a lotion.",
       "ingredients": [
         "Shea Butter (Raw African + Refined)",
@@ -623,6 +630,7 @@ window.YL_SEARCH_INDEX = {
       "comingSoon": false,
       "estimatedBatchDate": null,
       "featured": false,
+      "bestseller": false,
       "blurb": "Bourbon & Grit Backroad Degreaser is our 4 oz hand scrub with a warm bourbon vanilla scent. Pumice, pink salt, and sugar tackle the grime, while coconut and olive oils give hard-working hands a little love.",
       "ingredients": [
         "Pumice",
@@ -681,6 +689,7 @@ window.YL_SEARCH_INDEX = {
       "comingSoon": false,
       "estimatedBatchDate": null,
       "featured": false,
+      "bestseller": false,
       "blurb": "Relaxation with a side of rebellion: lavender, black pepper, cedarwood, and bergamot dissolved into a 10 oz bag of Epsom salt and baking soda. Run the bath, toss in a scoop, take up all the space you want.",
       "ingredients": [
         "Epsom Salt",
@@ -746,6 +755,7 @@ window.YL_SEARCH_INDEX = {
       "comingSoon": false,
       "estimatedBatchDate": null,
       "featured": true,
+      "bestseller": false,
       "blurb": "A mini spell jar, wax-sealed and clipped to a sturdy keyring. Pick your blend below. Five inches of everyday witchy armor for your keys, bag, or backpack.",
       "ingredients": [
         "Black Lava Salt",
@@ -809,6 +819,7 @@ window.YL_SEARCH_INDEX = {
       "comingSoon": false,
       "estimatedBatchDate": null,
       "featured": false,
+      "bestseller": false,
       "blurb": "Tell the mosquitoes to buzz off, naturally. Citronella, lemongrass, and four other essential oils in a 2 oz amber spray, no DEET, no sticky residue, just Southern summer survival.",
       "ingredients": [
         "Alcohol",
@@ -861,6 +872,7 @@ window.YL_SEARCH_INDEX = {
       "comingSoon": true,
       "estimatedBatchDate": "To be announced",
       "featured": false,
+      "bestseller": false,
       "blurb": "Rainbow layers of sweet exfoliant that slough off the rough, leave skin soft, and look like a Pride parade in a jar. Glitter-and-grit self-care that means exactly what it says: everybody's welcome.",
       "ingredients": [
         "Cane Sugar",
@@ -914,6 +926,7 @@ window.YL_SEARCH_INDEX = {
       "comingSoon": true,
       "estimatedBatchDate": "To be announced",
       "featured": false,
+      "bestseller": false,
       "blurb": "Whipped light and fluffy in a citrus-peach blend, with rainbow swirls that mean all of it: every color, every one of us. Melts in without the grease and keeps skin soft all day. Everybody's welcome, moisturized.",
       "ingredients": [
         "Shea Butter",
@@ -968,6 +981,7 @@ window.YL_SEARCH_INDEX = {
       "comingSoon": true,
       "estimatedBatchDate": "To be announced",
       "featured": false,
+      "bestseller": false,
       "blurb": "White sage, cedar, and sweetgrass in a fine mist: two pumps at the doorway after a hard conversation, a house guest who overstayed, or just a Monday that won't quit. Inspired by Appalachian folk tradition, no smoke, no residue, no landlord complaints. Amber glass, small-batch blended in Landrum, SC.",
       "ingredients": [
         "Distilled Water",
@@ -1030,6 +1044,7 @@ window.YL_SEARCH_INDEX = {
       "comingSoon": true,
       "estimatedBatchDate": "To be announced",
       "featured": false,
+      "bestseller": false,
       "blurb": "Dried lavender, chamomile, rose petals, and oat straw in a reusable muslin bag. Drop it in a warm bath, let it steep five minutes, soak until the day stops mattering. Gentler on your tub than loose herbs, and the bag's good for two or three rounds before you compost the whole thing.",
       "ingredients": [
         "Dried Lavender Buds",
@@ -1095,6 +1110,7 @@ window.YL_SEARCH_INDEX = {
       "comingSoon": true,
       "estimatedBatchDate": "To be announced",
       "featured": false,
+      "bestseller": false,
       "blurb": "Named for the old Southern habit of sweeping the porch at dusk to clear out the day's trouble. Lemongrass, palo santo, and black tourmaline-infused water in a 4 oz amber bottle. Mist your space after an argument, a bad day, or just because the vibes are off.",
       "ingredients": [
         "Moon Water (Distilled)",
@@ -1145,6 +1161,7 @@ window.YL_SEARCH_INDEX = {
       "comingSoon": true,
       "estimatedBatchDate": "To be announced",
       "featured": false,
+      "bestseller": false,
       "blurb": "Protection, banishing, boundaries. A mini intention bottle for protecting your peace, keeping bad vibes away, and telling unwanted energy to kindly f*ck off—\"My energy is mine. My boundaries stand strong. Negativity has no place in my space.\" Corked, wax-sealed, and packaged with both keyring and necklace cord hardware.",
       "ingredients": [
         "Black Lava Salt",
@@ -1194,6 +1211,7 @@ window.YL_SEARCH_INDEX = {
       "comingSoon": true,
       "estimatedBatchDate": "To be announced",
       "featured": false,
+      "bestseller": false,
       "blurb": "Attraction, sensuality, lust. A mini intention bottle for embracing your sensuality and radiating magnetic energy—\"I am divine. I am temptation. I am magnetic. I embrace my sensuality, own my pleasure, and attract the passion without chasing it.\" Corked, wax-sealed, and packaged with both keyring and necklace cord hardware.",
       "ingredients": [
         "Red Lava Salt",
@@ -1247,6 +1265,7 @@ window.YL_SEARCH_INDEX = {
       "comingSoon": false,
       "estimatedBatchDate": null,
       "featured": true,
+      "bestseller": false,
       "blurb": "Can't decide what they'd love? Let them pick. Emailed straight to them and good on anything in the shop except other gift cards (can't be stacked with promo codes).",
       "ingredients": [],
       "ingredientsLabel": "Ingredients",
