@@ -446,14 +446,24 @@ const INTERACTIVE_STATES = [
       if (activeLang !== "es") {
         throw new Error("expected Spanish mode (data-yl-lang='es'), found " + JSON.stringify(activeLang));
       }
+      var docLang = document.documentElement.getAttribute("lang");
+      if (docLang !== "es") {
+        throw new Error("expected documentElement lang='es', found " + JSON.stringify(docLang));
+      }
       var postLinks = assertAll(".ugc-post-link", 1, "UGC post links");
       for (var i = 0; i < postLinks.length; i++) {
         var link = postLinks[i];
         if (link.hasAttribute("aria-label")) {
           throw new Error("expected .ugc-post-link without hardcoded aria-label");
         }
-        if (link.getAttribute("lang") !== "es") {
-          throw new Error("expected .ugc-post-link to carry lang='es' from applyLangMarks");
+        var effectiveLang = (link.closest("[lang]") || document.documentElement).getAttribute("lang");
+        if (effectiveLang !== "es") {
+          throw new Error("expected .ugc-post-link effective lang='es', found " + JSON.stringify(effectiveLang));
+        }
+        var srCtx = link.querySelector(".sr-only");
+        var srLang = ((srCtx && srCtx.closest("[lang]")) || document.documentElement).getAttribute("lang");
+        if (srLang !== "es") {
+          throw new Error("expected .ugc-post-link .sr-only effective lang='es', found " + JSON.stringify(srLang));
         }
         var text = (link.textContent || "").replace(/\\s+/g, " ").trim();
         if (text.indexOf("Ver publicación") !== 0) {
