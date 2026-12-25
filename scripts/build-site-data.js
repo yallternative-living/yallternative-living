@@ -6871,6 +6871,13 @@ function buildSiteData() {
   (function generateProductOgPages() {
     // Real, indexable product pages (see the renderProductPdpHtml header).
     PRODUCTS.forEach(function (product) {
+      if (product.category === "apparel" && pdpFitGuideTarget(product) !== "pdpSizeChart") {
+        console.warn(
+          '[build] WARNING: apparel product "' +
+            product.id +
+            '" omits sizeChart.rows; rendering fit-notes & measurement-inquiry fallback.'
+        );
+      }
       const categoryLabel = CATEGORY_LABEL[product.category] || product.category || "Apothecary";
       let html = renderProductPdpHtml(
         product,
@@ -7565,14 +7572,35 @@ function renderUsageAccordionsHtml(product) {
       ? "Terms &amp; Gift Guarantee"
       : "Patch Test Guidelines";
 
+  const isUnchartedApparelFit = pdpFitGuideTarget(product) === "pdpFitGuide";
+  const mailtoHref =
+    "mailto:hello@yallternativeliving.com?subject=" +
+    encodeURIComponent("Measurement request: " + (product.name || "Apparel"));
+  const fitHelpHtml = isUnchartedApparelFit
+    ? '            <div class="pdp-fit-help">\n' +
+      '              <p class="pdp-fit-help-title">Need exact measurements?</p>\n' +
+      '              <p class="pdp-fit-help-copy">Exact chest and length measurements aren&#39;t listed for this garment yet. Reach out and we will measure your size before you order.</p>\n' +
+      '              <div class="pdp-fit-help-actions">\n' +
+      '                <a class="pdp-fit-help-link pdp-fit-help-link--primary" href="' +
+      escapeHtml(mailtoHref) +
+      '">Email for measurements</a>\n' +
+      '                <a class="pdp-fit-help-link" href="../contact.html">Contact form</a>\n' +
+      "              </div>\n" +
+      '              <p class="pdp-fit-help-policy">\n' +
+      "                <span>Unworn apparel exchanges within 14 days (customer covers exchange shipping).</span>\n" +
+      '                <a class="pdp-fit-help-policy-link" href="../policies.html">Full shipping &amp; returns policy</a>\n' +
+      "              </p>\n" +
+      "            </div>\n"
+    : "";
+
   return (
     /* role="group": the aria-label on a bare <div> is prohibited on the
        generic role and was being dropped (audit C, finding M7). */
     '      <div class="pdp-accordions-group" role="group" aria-label="Product usage, care, and safety guidelines">\n' +
-    /* The id is the target of the "Size & fit guide" link beside an apparel
-       page's size pills (renderVariantControlHtml). */
+    /* The id is the target of the "Fit notes & sizing help" link beside an
+       uncharted apparel page's size pills (renderVariantControlHtml). */
     '        <details class="pdp-accordion"' +
-    (pdpFitGuideTarget(product) === "pdpFitGuide" ? ' id="pdpFitGuide"' : "") +
+    (isUnchartedApparelFit ? ' id="pdpFitGuide"' : "") +
     ">\n" +
     '          <summary class="pdp-accordion-summary"><span>' +
     howToLabel +
@@ -7581,6 +7609,7 @@ function renderUsageAccordionsHtml(product) {
     "            <p>" +
     escapeHtml(ug.howToApply || "") +
     "</p>\n" +
+    fitHelpHtml +
     "          </div>\n" +
     "        </details>\n" +
     '        <details class="pdp-accordion">\n' +
@@ -8364,11 +8393,11 @@ function renderVariantControlHtml(p) {
      group, after the radios, so it is never read as part of the group's
      name. */
   const fitTarget = pdpFitGuideTarget(p);
+  const fitLabel =
+    fitTarget === "pdpSizeChart" ? "Size &amp; fit guide" : "Fit notes &amp; sizing help";
   const fitLink =
     fitTarget && name === "Size"
-      ? '\n          <a class="pdp-size-guide-link" href="#' +
-        fitTarget +
-        '">Size &amp; fit guide</a>'
+      ? '\n          <a class="pdp-size-guide-link" href="#' + fitTarget + '">' + fitLabel + "</a>"
       : "";
   return (
     '        <fieldset class="pdp-variant-group variant-group" data-base-price="' +
