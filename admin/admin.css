@@ -1682,8 +1682,9 @@ html[data-theme="light"] .fulfillment-tab[aria-selected="true"] {
   }
 
   .admin-help-link {
-    bottom: 110px;
-    left: 12px;
+    bottom: 64px;
+    left: auto;
+    right: 12px;
   }
 
   .admin-help-link[data-cms-view="collection-list"] {
