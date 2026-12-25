@@ -36,24 +36,18 @@ import {
   renderEmailShell
 } from "./email-shell.js";
 import {
-  ALLOWED_PHOTO_MIMES,
-  MAX_PHOTO_BYTES,
-  MAX_TOTAL_PHOTO_BYTES,
-  bytesToBase64,
-  detectImageMime
-} from "./claims.js";
+  MAX_PHOTO_REQUEST_BYTES,
+  assertPhotoRequestSize,
+  encodeValidatedPhotos,
+  isPhotoFormEntry
+} from "./photo-uploads.js";
 
 export const DEFAULT_CONTACT_EMAIL = CANONICAL_HELLO_EMAIL;
 export const DEFAULT_REVIEW_EMAIL = CANONICAL_SHOP_EMAIL;
 export const DEFAULT_CONTACT_FROM = "Y'allternative Living <hello@yallternativeliving.com>";
 
 export const MAX_REVIEW_PHOTOS = 3;
-export const MAX_REVIEW_REQUEST_BYTES = 11 * 1024 * 1024;
-const REVIEW_MIME_EXTENSIONS = {
-  "image/jpeg": "jpg",
-  "image/png": "png",
-  "image/webp": "webp"
-};
+export const MAX_REVIEW_REQUEST_BYTES = MAX_PHOTO_REQUEST_BYTES;
 
 const MAX_FIELD = 5000;
 const MAX_EMAIL = 254;
@@ -223,13 +217,7 @@ function pickField(data, names, maxLen = MAX_FIELD, multiline = false) {
 export async function parseSubmission(request, options = {}) {
   const includeFiles = Boolean(options && options.includeFiles);
   if (includeFiles) {
-    const contentLength = Number(request.headers.get("Content-Length") || 0);
-    if (Number.isFinite(contentLength) && contentLength > MAX_REVIEW_REQUEST_BYTES) {
-      throw new ClientError(
-        "Uploaded photos exceed the 10 MB total size limit. Please upload smaller photos.",
-        413
-      );
-    }
+    assertPhotoRequestSize(request, MAX_REVIEW_REQUEST_BYTES);
   }
   const ct = String(request.headers.get("Content-Type") || "").toLowerCase();
   if (ct.includes("application/json")) {
@@ -254,10 +242,8 @@ export async function parseSubmission(request, options = {}) {
     for (const [k, v] of form.entries()) {
       if (typeof v === "string") {
         if (!(k in out)) out[k] = v;
-      } else if (includeFiles && v && typeof v.arrayBuffer === "function") {
-        if (k === "photos" || k === "photo" || k.startsWith("photo")) {
-          if (v.size > 0 || v.name) files.push(v);
-        }
+      } else if (includeFiles && isPhotoFormEntry(k, v)) {
+        files.push(v);
       }
     }
     return includeFiles ? { fields: out, files } : out;
@@ -276,48 +262,7 @@ export async function validateAndEncodeReviewPhotos(files) {
     throw new ClientError(`You can attach up to ${MAX_REVIEW_PHOTOS} photos per review.`, 400);
   }
 
-  let totalBytes = 0;
-  const attachments = [];
-
-  for (let i = 0; i < list.length; i++) {
-    const file = list[i];
-    const declaredMime = String(file.type || "")
-      .trim()
-      .toLowerCase();
-    if (!ALLOWED_PHOTO_MIMES.includes(declaredMime)) {
-      throw new ClientError("Photos must be JPEG, PNG, or WebP images.", 400);
-    }
-    if (typeof file.size === "number" && file.size > MAX_PHOTO_BYTES) {
-      throw new ClientError("Each photo must be 4 MB or smaller.", 413);
-    }
-    const buf = await file.arrayBuffer();
-    const bytes = new Uint8Array(buf);
-    if (bytes.length === 0) {
-      throw new ClientError("One of the uploaded photos is empty.", 400);
-    }
-    if (bytes.length > MAX_PHOTO_BYTES) {
-      throw new ClientError("Each photo must be 4 MB or smaller.", 413);
-    }
-    totalBytes += bytes.length;
-    if (totalBytes > MAX_TOTAL_PHOTO_BYTES) {
-      throw new ClientError("Total photo size must be 10 MB or smaller.", 413);
-    }
-    const detectedMime = detectImageMime(bytes);
-    if (!detectedMime || detectedMime !== declaredMime) {
-      throw new ClientError(
-        "Photo file contents did not match a valid JPEG, PNG, or WebP image.",
-        400
-      );
-    }
-    const ext = REVIEW_MIME_EXTENSIONS[detectedMime] || "jpg";
-    attachments.push({
-      filename: `review-photo-${i + 1}.${ext}`,
-      content: bytesToBase64(bytes),
-      content_type: detectedMime
-    });
-  }
-
-  return attachments;
+  return encodeValidatedPhotos(list, "review-photo");
 }
 
 function safeReturnUrl(request, env, kind, statusParam) {
