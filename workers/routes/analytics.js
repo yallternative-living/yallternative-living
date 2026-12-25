@@ -140,12 +140,10 @@ export function buildOrderPaidPayload(session, websiteId) {
  * @param {object} [deps] test seam: { fetch, timeoutMs }
  */
 export async function sendToUmami(body, deps = {}) {
-  const doFetch = deps.fetch || (typeof fetch === "function" ? fetch : null);
-  if (!doFetch) return { sent: false, reason: "no-fetch" };
-
-  const controller = typeof AbortController === "function" ? new AbortController() : null;
+  const doFetch = deps.fetch || fetch;
+  const controller = new AbortController();
   const timeoutMs = Number(deps.timeoutMs) || ANALYTICS_TIMEOUT_MS;
-  const timer = controller ? setTimeout(() => controller.abort(), timeoutMs) : null;
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
 
   try {
     const res = await doFetch(UMAMI_SEND_URL, {
@@ -157,7 +155,7 @@ export async function sendToUmami(body, deps = {}) {
         "User-Agent": ORDER_PAID_USER_AGENT
       },
       body: JSON.stringify(body),
-      signal: controller ? controller.signal : undefined
+      signal: controller.signal
     });
     if (!res || !res.ok) {
       return { sent: false, reason: `http-${(res && res.status) || "none"}` };
@@ -179,6 +177,6 @@ export async function sendToUmami(body, deps = {}) {
   } catch (err) {
     return { sent: false, reason: (err && err.name === "AbortError" && "timeout") || "network" };
   } finally {
-    if (timer) clearTimeout(timer);
+    clearTimeout(timer);
   }
 }

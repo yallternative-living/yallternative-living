@@ -84,40 +84,38 @@
 
   function getNyDateTime(dateObj) {
     var d = dateObj instanceof Date ? dateObj : new Date(dateObj || Date.now());
-    if (typeof Intl !== "undefined" && Intl.DateTimeFormat) {
-      try {
-        var formatter = new Intl.DateTimeFormat("en-US", {
-          timeZone: "America/New_York",
-          year: "numeric",
-          month: "numeric",
-          day: "numeric",
-          weekday: "short",
-          hour: "numeric",
-          minute: "numeric",
-          second: "numeric",
-          hour12: false
-        });
-        var parts = formatter.formatToParts(d);
-        var p = {};
-        for (var i = 0; i < parts.length; i++) {
-          p[parts[i].type] = parts[i].value;
-        }
-        var hour = parseInt(p.hour, 10);
-        if (hour === 24) hour = 0;
-        var weekdayMap = { Sun: 0, Mon: 1, Tue: 2, Wed: 3, Thu: 4, Fri: 5, Sat: 6 };
-        var weekday = weekdayMap[p.weekday] !== undefined ? weekdayMap[p.weekday] : d.getDay();
-        return {
-          year: parseInt(p.year, 10),
-          month: parseInt(p.month, 10),
-          day: parseInt(p.day, 10),
-          weekday: weekday,
-          hour: hour,
-          minute: parseInt(p.minute, 10),
-          second: parseInt(p.second, 10)
-        };
-      } catch {
-        /* fallback below */
+    try {
+      var formatter = new Intl.DateTimeFormat("en-US", {
+        timeZone: "America/New_York",
+        year: "numeric",
+        month: "numeric",
+        day: "numeric",
+        weekday: "short",
+        hour: "numeric",
+        minute: "numeric",
+        second: "numeric",
+        hour12: false
+      });
+      var parts = formatter.formatToParts(d);
+      var p = {};
+      for (var i = 0; i < parts.length; i++) {
+        p[parts[i].type] = parts[i].value;
       }
+      var hour = parseInt(p.hour, 10);
+      if (hour === 24) hour = 0;
+      var weekdayMap = { Sun: 0, Mon: 1, Tue: 2, Wed: 3, Thu: 4, Fri: 5, Sat: 6 };
+      var weekday = weekdayMap[p.weekday] !== undefined ? weekdayMap[p.weekday] : d.getDay();
+      return {
+        year: parseInt(p.year, 10),
+        month: parseInt(p.month, 10),
+        day: parseInt(p.day, 10),
+        weekday: weekday,
+        hour: hour,
+        minute: parseInt(p.minute, 10),
+        second: parseInt(p.second, 10)
+      };
+    } catch {
+      /* fallback below */
     }
     var utc = d.getTime() + d.getTimezoneOffset() * 60000;
     var etDate = new Date(utc - 3600000 * 4);

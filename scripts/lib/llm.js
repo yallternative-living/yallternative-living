@@ -256,7 +256,7 @@ function createClient(options, env) {
   const environment = env || process.env;
   const cfg = resolveConfig(options, environment);
   const opts = options || {};
-  const doFetch = opts.fetchImpl || (typeof fetch === "function" ? fetch : null);
+  const doFetch = opts.fetchImpl || fetch;
   const sleep = opts.sleep || defaultSleep;
   const mockResponder = opts.mockResponder;
 
@@ -284,7 +284,6 @@ function createClient(options, env) {
           " (or use provider 'mock', which needs no key and writes obviously-fake strings)."
       );
     }
-    if (!doFetch) throw new Error("No global fetch available -- Node 18+ is required.");
     if (!cfg.base) throw new Error("No base URL resolved for provider " + cfg.provider);
   }
 
@@ -361,18 +360,16 @@ function createClient(options, env) {
   /** One HTTP attempt. Throws errors carrying {status, retryable}. */
   async function requestOnce(model, spec) {
     const req = buildRequest(model, spec);
-    const controller = typeof AbortController === "function" ? new AbortController() : null;
-    const timer = controller
-      ? setTimeout(function () {
-          controller.abort();
-        }, cfg.timeoutMs)
-      : null;
+    const controller = new AbortController();
+    const timer = setTimeout(function () {
+      controller.abort();
+    }, cfg.timeoutMs);
     try {
       const res = await doFetch(req.url, {
         method: "POST",
         headers: req.headers,
         body: JSON.stringify(req.body),
-        signal: controller ? controller.signal : undefined
+        signal: controller.signal
       });
       if (!res.ok) {
         /* The body may name the model or the quota, which is exactly what a
@@ -422,7 +419,7 @@ function createClient(options, env) {
       }
       return await res.json();
     } finally {
-      if (timer) clearTimeout(timer);
+      clearTimeout(timer);
     }
   }
 
