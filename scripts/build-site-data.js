@@ -9697,6 +9697,7 @@ function renderProductPdpHtml(
     '  <script src="/assets/js/image-manifest.js?v=2.0" defer></script>\n' +
     '  <script src="/assets/js/site-reviews-data.js?v=2.0" defer></script>\n' +
     '  <script src="/assets/js/storefront-utils.js?v=2.0" defer></script>\n' +
+    '  <script src="/assets/js/modules/a11y-focus-live.js?v=2.0" defer></script>\n' +
     '  <script src="/assets/js/dispatch.js?v=2.0" defer></script>\n' +
     '  <script src="/assets/js/main.js?v=2.0" defer></script>\n' +
     '  <script src="/assets/js/cart.js" defer></script>\n' +
@@ -10653,6 +10654,7 @@ function renderJournalPostHtml(post, journalData, domain, ctx) {
     '  <script src="/assets/js/search-data.js?v=2.0" defer></script>\n' +
     '  <script src="/assets/js/image-manifest.js?v=2.0" defer></script>\n' +
     '  <script src="/assets/js/storefront-utils.js?v=2.0" defer></script>\n' +
+    '  <script src="/assets/js/modules/a11y-focus-live.js?v=2.0" defer></script>\n' +
     '  <script src="/assets/js/dispatch.js?v=2.0" defer></script>\n' +
     '  <script src="/assets/js/main.js?v=2.0" defer></script>\n' +
     '  <script src="/assets/js/cart.js" defer></script>\n' +

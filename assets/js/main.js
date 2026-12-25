@@ -33,6 +33,27 @@
   var bundleMembersAvailable = utils.bundleMembersAvailable;
   var getLoyaltyConfig = utils.getLoyaltyConfig;
 
+  var a11y =
+    (typeof window !== "undefined" && window.YL_A11y) ||
+    (typeof module !== "undefined" && module.exports && typeof require === "function"
+      ? require("./modules/a11y-focus-live.js")
+      : null);
+
+  function focusElementFallback(candidates, allowProgrammatic) {
+    if (a11y && a11y.focusFallback) {
+      return a11y.focusFallback(candidates, { allowProgrammatic: !!allowProgrammatic });
+    }
+    var list = Array.isArray(candidates) ? candidates : [candidates];
+    for (var i = 0; i < list.length; i++) {
+      var item = typeof list[i] === "string" ? qs(list[i]) : list[i];
+      if (!item || !item.focus || item.isConnected === false || item.hidden) continue;
+      if (allowProgrammatic && item.tabIndex < 0) item.setAttribute("tabindex", "-1");
+      item.focus();
+      return true;
+    }
+    return false;
+  }
+
   /* First-4-cards-eager applies only when the grid is showing its default,
      unfiltered order (state.filter === "all" in buildFilters, or the plain
      renderCards(shopGrid, data.products) call with no filter UI at all) --
@@ -3999,6 +4020,10 @@
     if (hp && hp.value.trim() !== "") {
       state.form.hidden = true;
       if (state.successMsg) state.successMsg.hidden = false;
+      focusElementFallback(
+        [byId("restockDoneBtn"), state.successMsg, byId("closeRestockModalBtn")],
+        true
+      );
       return;
     }
 
@@ -4072,6 +4097,10 @@
           resetFormTurnstile(state.form);
           state.form.hidden = true;
           if (state.successMsg) state.successMsg.hidden = false;
+          focusElementFallback(
+            [byId("restockDoneBtn"), state.successMsg, byId("closeRestockModalBtn")],
+            true
+          );
           /* Restock Alert: fires only on a real, confirmed /api/restock submit --
              never on the honeypot's fake-success branch above, and never when
              the endpoint isn't configured (handled by the early return above
@@ -5926,6 +5955,7 @@
           });
         }
         updateView();
+        focusElementFallback([searchInput, qs(".review-rating-chips button")]);
       });
     }
 
@@ -13898,7 +13928,7 @@
       }
     });
 
-    // Global keyboard shortcuts: Cmd+K / Ctrl+K and guarded /
+    // Global keyboard shortcut: Cmd+K / Ctrl+K
     document.addEventListener("keydown", function (e) {
       var isMac =
         typeof navigator !== "undefined" && /(Mac|iPhone|iPod|iPad)/i.test(navigator.platform);
@@ -13909,23 +13939,6 @@
         if (modal.hasAttribute("open")) {
           closeModal();
         } else {
-          openModal();
-        }
-        return;
-      }
-
-      if (e.key === "/") {
-        var activeTag = document.activeElement ? document.activeElement.tagName.toLowerCase() : "";
-        var isEditable =
-          document.activeElement &&
-          (activeTag === "input" ||
-            activeTag === "textarea" ||
-            activeTag === "select" ||
-            document.activeElement.isContentEditable);
-        var anyDialogOpen = !!qs("dialog[open]");
-
-        if (!isEditable && !anyDialogOpen) {
-          e.preventDefault();
           openModal();
         }
       }
@@ -15689,7 +15702,10 @@
   function initProductCompare() {
     if (typeof document === "undefined" || !document.body) return;
     var compareBar = null;
+    var compareSummaryEl = null;
+    var compareOpenBtnEl = null;
     var compareModal = null;
+    var compareModalOpener = null;
 
     function resolveCompareProducts() {
       var pMap = getProductMap();
@@ -15712,6 +15728,12 @@
       });
     }
 
+    function updateCompareLiveText(text) {
+      if (!compareSummaryEl) return;
+      if (a11y && a11y.updateLiveRegion) a11y.updateLiveRegion(compareSummaryEl, text);
+      else if (compareSummaryEl.textContent !== text) compareSummaryEl.textContent = text;
+    }
+
     function ensureCompareBar() {
       if (compareBar) return compareBar;
       compareBar = document.createElement("div");
@@ -15720,6 +15742,14 @@
       compareBar.setAttribute("role", "region");
       compareBar.setAttribute("aria-label", "Product comparison tray");
       compareBar.hidden = true;
+      compareBar.innerHTML =
+        '<span class="yl-compare-bar-summary" role="status" aria-live="polite" aria-atomic="true"></span>' +
+        '<div class="yl-compare-bar-actions">' +
+        '  <button type="button" class="btn btn-primary btn-sm yl-compare-open-btn"></button>' +
+        '  <button type="button" class="btn btn-outline btn-sm yl-compare-clear-btn">Clear</button>' +
+        "</div>";
+      compareSummaryEl = compareBar.querySelector(".yl-compare-bar-summary");
+      compareOpenBtnEl = compareBar.querySelector(".yl-compare-open-btn");
       document.body.appendChild(compareBar);
 
       compareBar.addEventListener("click", function (e) {
@@ -15728,11 +15758,33 @@
           return;
         }
         if (e.target.closest(".yl-compare-clear-btn")) {
+          var wasInBar = !!(document.activeElement && compareBar.contains(document.activeElement));
           clearCompareIds();
           syncCompareUI();
+          if (wasInBar) focusElementFallback(".card-compare-btn");
         }
       });
       return compareBar;
+    }
+
+    function restoreCompareModalFocus() {
+      var opener = compareModalOpener;
+      compareModalOpener = null;
+      if (a11y && a11y.restoreFocus) {
+        a11y.restoreFocus(opener, { fallback: [".yl-compare-open-btn", ".card-compare-btn"] });
+      } else {
+        focusElementFallback([opener, ".yl-compare-open-btn", ".card-compare-btn"]);
+      }
+    }
+
+    function closeCompareModal() {
+      if (!compareModal) return;
+      if (typeof compareModal.close === "function") {
+        if (compareModal.open || compareModal.hasAttribute("open")) compareModal.close();
+      } else {
+        compareModal.removeAttribute("open");
+      }
+      restoreCompareModalFocus();
     }
 
     function ensureCompareModal() {
@@ -15752,23 +15804,37 @@
         "</div>";
       document.body.appendChild(compareModal);
 
+      compareModal.addEventListener("close", function () {
+        restoreCompareModalFocus();
+      });
+
       compareModal.addEventListener("click", function (e) {
         if (e.target === compareModal || e.target.closest(".yl-compare-close-btn")) {
-          if (typeof compareModal.close === "function") compareModal.close();
-          else compareModal.removeAttribute("open");
+          closeCompareModal();
           return;
         }
         var removeBtn = e.target.closest("[data-compare-remove]");
         if (removeBtn) {
+          var currentRemoveBtns = Array.prototype.slice.call(
+            compareModal.querySelectorAll("[data-compare-remove]")
+          );
+          var removedIdx = currentRemoveBtns.indexOf(removeBtn);
           toggleCompareId(removeBtn.getAttribute("data-compare-remove"));
           syncCompareUI();
           var remaining = resolveCompareProducts();
           if (remaining.length < 2) {
-            if (typeof compareModal.close === "function") compareModal.close();
-            else compareModal.removeAttribute("open");
+            closeCompareModal();
           } else {
             var body = compareModal.querySelector("#ylCompareModalBody");
             if (body) body.innerHTML = renderCompareTableHtml(remaining);
+            var nextRemoveBtns = compareModal.querySelectorAll("[data-compare-remove]");
+            var nextTarget =
+              nextRemoveBtns.length > 0
+                ? nextRemoveBtns[
+                    Math.min(removedIdx >= 0 ? removedIdx : 0, nextRemoveBtns.length - 1)
+                  ]
+                : null;
+            focusElementFallback([nextTarget, compareModal.querySelector(".yl-compare-close-btn")]);
           }
         }
       });
@@ -15778,6 +15844,12 @@
     function openCompareModal() {
       var products = resolveCompareProducts();
       if (products.length < 2) return;
+      compareModalOpener =
+        document.activeElement &&
+        document.activeElement !== document.body &&
+        document.activeElement !== document.documentElement
+          ? document.activeElement
+          : null;
       var modal = ensureCompareModal();
       var body = modal.querySelector("#ylCompareModalBody");
       if (body) body.innerHTML = renderCompareTableHtml(products);
@@ -15789,23 +15861,24 @@
       syncCompareButtons();
       var ids = getCompareIds();
       if (ids.length < 2) {
-        if (compareBar) compareBar.hidden = true;
+        if (compareBar) {
+          var wasInBar = !!(document.activeElement && compareBar.contains(document.activeElement));
+          compareBar.hidden = true;
+          updateCompareLiveText("");
+          if (wasInBar) {
+            focusElementFallback(".card-compare-btn");
+          }
+        }
         return;
       }
       var bar = ensureCompareBar();
       bar.hidden = false;
-      bar.innerHTML =
-        '<span class="yl-compare-bar-summary" role="status">' +
-        (full ? "3 is the most you can compare. Take one out first." : ids.length + " picked") +
-        "</span>" +
-        '<div class="yl-compare-bar-actions">' +
-        '  <button type="button" class="btn btn-primary btn-sm yl-compare-open-btn">Compare (' +
-        ids.length +
-        "/" +
-        COMPARE_MAX +
-        ")</button>" +
-        '  <button type="button" class="btn btn-outline btn-sm yl-compare-clear-btn">Clear</button>' +
-        "</div>";
+      if (compareOpenBtnEl) {
+        compareOpenBtnEl.textContent = "Compare (" + ids.length + "/" + COMPARE_MAX + ")";
+      }
+      updateCompareLiveText(
+        full ? "3 is the most you can compare. Take one out first." : ids.length + " picked"
+      );
     }
 
     document.addEventListener("click", function (e) {

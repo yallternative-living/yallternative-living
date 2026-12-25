@@ -64,7 +64,7 @@ async function waitFor(fn, timeoutMs) {
 
 /* ---------- filesystem helpers ---------- */
 
-const OWNED_DIRS = ["assets/js", "assets/js/locales", "assets/css"];
+const OWNED_DIRS = ["assets/js", "assets/js/modules", "assets/js/locales", "assets/css"];
 function ownedFiles(root) {
   const out = [];
   for (const dir of OWNED_DIRS) {

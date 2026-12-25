@@ -306,9 +306,11 @@ function recordFail(msg) {
       const m = document.getElementById("global-search-modal");
       return m.hasAttribute("open") || m.open;
     });
-    if (isSearchOpenFromBarePage)
-      recordPass("Search modal OPENS when '/' key is pressed on non-input page context");
-    else recordFail("Search modal failed to open when '/' key pressed on bare page");
+    if (!isSearchOpenFromBarePage)
+      recordPass(
+        "Search modal DOES NOT open when bare '/' is pressed on non-input page context (WCAG 2.1.4)"
+      );
+    else recordFail("Search modal opened on bare '/' keypress (violates WCAG 2.1.4)");
 
     // Close search modal for next suite, and wait until it is actually
     // closed: under load the 150ms sleep used to race the dialog's close and
