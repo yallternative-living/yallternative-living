@@ -25,6 +25,10 @@ on:
     branches: [main]
     paths:
       - "assets/data/products.json"
+  workflow_run:
+    workflows: ["CMS Auto-Publisher"]
+    types: [completed]
+    branches: [main]
   workflow_dispatch:
     inputs:
       dry_run:
@@ -55,14 +59,17 @@ permissions: {}
 
 jobs:
   enrich:
-    # Skip the bot's own commits. Strictly redundant -- GitHub does not start a
-    # workflow run from a push made with the repository's GITHUB_TOKEN -- but it
-    # is the only thing standing between the shop and a loop on the day somebody
-    # swaps in a GitHub App token to get CI triggering back. head_commit is null
-    # on workflow_dispatch, hence the first clause.
+    # Skip the bot's own commits on push, and skip cancelled/skipped
+    # workflow_run completions (e.g. a superseded debounce wait). Partial-batch
+    # CMS publishes exit with conclusion == 'failure' AFTER pushing valid edits
+    # to main, so workflow_run accepts both success and failure conclusions.
     if: >-
       github.event_name == 'workflow_dispatch' ||
-      github.event.head_commit.author.name != 'github-actions[bot]'
+      (github.event_name == 'workflow_run' &&
+        github.event.workflow_run.conclusion != 'cancelled' &&
+        github.event.workflow_run.conclusion != 'skipped') ||
+      (github.event_name == 'push' &&
+        github.event.head_commit.author.name != 'github-actions[bot]')
     # Pin the image. `ubuntu-latest` still maps to 24.04, but 26.04 is in preview
     # with a gradual migration, and a job that commits should not move under you.
     runs-on: ubuntu-24.04
@@ -85,8 +92,47 @@ jobs:
       # Pinning also pins you BEHIND security fixes -- bump deliberately.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ github.ref_name }}
+          ref: ${{ github.event_name == 'workflow_run' && 'main' || github.ref_name }}
+          fetch-depth: ${{ github.event_name == 'workflow_run' && '0' || '1' }}
           persist-credentials: false
+
+      - name: Check whether CMS publish changed products.json
+        id: check-diff
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          WORKFLOW_RUN_HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+        run: |
+          set -euo pipefail
+          if [ "$EVENT_NAME" != "workflow_run" ]; then
+            echo "should_run=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          HEAD_REF=$(git rev-parse HEAD)
+          BASE_REF=""
+          if [ -n "$WORKFLOW_RUN_HEAD_SHA" ] && git cat-file -e "${WORKFLOW_RUN_HEAD_SHA}^{commit}" 2>/dev/null && git merge-base --is-ancestor "$WORKFLOW_RUN_HEAD_SHA" "$HEAD_REF"; then
+            BASE_REF="$WORKFLOW_RUN_HEAD_SHA"
+          else
+            CUR="$HEAD_REF"
+            while [ "$(git log -1 --format=%an "$CUR")" = "Y'allternative CMS Publisher" ]; do
+              PARENT=$(git rev-parse "${CUR}^" 2>/dev/null || true)
+              [ -z "$PARENT" ] && break
+              CUR="$PARENT"
+            done
+            BASE_REF="$CUR"
+          fi
+          if [ -z "$BASE_REF" ] || [ "$BASE_REF" = "$HEAD_REF" ]; then
+            echo "CMS Auto-Publisher pushed no new commits to main -- skipping enrichment."
+            echo "should_run=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          CHANGED=$(git diff --name-only "$BASE_REF" "$HEAD_REF" -- assets/data/products.json || true)
+          if [ -z "$CHANGED" ]; then
+            echo "assets/data/products.json did not change in ${BASE_REF}..${HEAD_REF} -- skipping enrichment."
+            echo "should_run=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          echo "Detected assets/data/products.json changes in ${BASE_REF}..${HEAD_REF}."
+          echo "should_run=true" >> "$GITHUB_OUTPUT"
 
       # NO CHROME. Every step below is Node-only: the site build renders no
       # pages, the enrichment bot makes one HTTPS call, and `npm test` runs the
@@ -96,6 +142,7 @@ jobs:
       # PUPPETEER_SKIP_DOWNLOAD -- the ~150MB Chromium download is skipped and
       # the install order that matters for the Chrome case still applies here.
       - uses: ./.github/actions/setup-site
+        if: steps.check-diff.outputs.should_run == 'true'
         with:
           node-version: "24.20.0"
           chrome: "false"
@@ -110,6 +157,7 @@ jobs:
       # group instead of minting a fifth way to say "gift". If this build fails,
       # the tree was already broken before the bot ran: stop.
       - name: Build the site so the bot sees today's synonym keys
+        if: steps.check-diff.outputs.should_run == 'true'
         run: node scripts/build-site-data.js
 
       # The only step that sees the key. Environment secrets would scope it to
@@ -126,6 +174,7 @@ jobs:
       # not possible does it restore the file, re-run the build and exit 2 --
       # so a non-zero here means nothing was changed, by design.
       - name: Generate the search vocabulary, screen it, let the build vote
+        if: steps.check-diff.outputs.should_run == 'true'
         env:
           # The paid Google Cloud key (Vertex AI express mode) is the provider;
           # GEMINI_API_KEY stays as the one-line fallback (LLM_PROVIDER=gemini).
@@ -147,12 +196,15 @@ jobs:
       # the job stops and NOTHING is committed -- the working tree goes away with
       # the runner. That is the whole abort mechanism: the commit step is last.
       - name: Regenerate the merged search index
+        if: steps.check-diff.outputs.should_run == 'true'
         run: node scripts/build-site-data.js
 
       - name: Re-run the full test suite
+        if: steps.check-diff.outputs.should_run == 'true'
         run: npm test
 
       - name: Summarise the run
+        if: steps.check-diff.outputs.should_run == 'true'
         id: summary
         run: |
           {
@@ -179,7 +231,7 @@ jobs:
       # The summary carries the whole would-be file under `wouldWrite`, because
       # a dry run writes nothing at all and `git diff` would therefore be empty.
       - name: Collect the dry-run artifact
-        if: env.DRY_RUN == 'true'
+        if: steps.check-diff.outputs.should_run == 'true' && env.DRY_RUN == 'true'
         run: |
           mkdir -p /tmp/search-enrich-artifact
           cp "$SUMMARY_PATH" /tmp/search-enrich-artifact/summary.json
@@ -191,7 +243,7 @@ jobs:
           '
 
       - name: Upload the dry-run artifact
-        if: env.DRY_RUN == 'true'
+        if: steps.check-diff.outputs.should_run == 'true' && env.DRY_RUN == 'true'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: search-enrich-dry-run
@@ -200,7 +252,7 @@ jobs:
 
       # --- the real thing --------------------------------------------------
       - name: Commit and push
-        if: env.DRY_RUN != 'true'
+        if: steps.check-diff.outputs.should_run == 'true' && env.DRY_RUN != 'true'
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |

@@ -472,8 +472,9 @@ assert(
 );
 assert(
   adminCss.includes('.publish-now-control[data-cms-view="editor"]') &&
-    adminCss.includes(".publish-now-control[hidden]"),
-  "admin/admin.css must hide #publish-now-control when hidden or inside entry editors"
+    adminCss.includes(".publish-now-control[hidden]") &&
+    !/\.publish-now-control\[data-cms-view="editor"\]\s*\{[^}]*display\s*:\s*none/i.test(adminCss),
+  "admin/admin.css must hide #publish-now-control only when [hidden] and keep it visible as a compact bar inside entry editors"
 );
 
 // 6. Test Publish Now helpers & CMS tooltip application
@@ -956,7 +957,7 @@ assert.strictEqual(
 assert.strictEqual(
   resolvePublishNowViewState("#/collections/products/entries/beard-salve"),
   "editor",
-  "Entry editors must resolve to 'editor' so Publish Now stays hidden while typing"
+  "Entry editors must resolve to 'editor' so Publish Now switches to the compact editor bar"
 );
 
 {
@@ -1799,6 +1800,330 @@ for (const flagKey of [
 }
 console.log("✓ CMS bestseller, inStock filters, tags, comments, and defaults verified");
 
-console.log("==================================================");
-console.log("CMS Labels & Category Resolution: All tests passed.");
-console.log("==================================================");
+
+// 8. Test waiting state, immediate preemption, annotation parsing, workflow_run chaining, and journal draft field
+console.log(
+  "--- 8. Testing waiting state, preemption, annotation parsing, workflow_run, and journal draft ---"
+);
+
+const {
+  classifyActiveRunMode,
+  formatCmsBranchLabel,
+  parsePublishAnnotations,
+  publishState,
+  triggerAutoBatchDispatch,
+  triggerImmediatePublish,
+  renderPublishControl,
+  clearPublishTimers,
+  DEFAULT_FAILED_PUBLISH_MESSAGE
+} = cmsLabels;
+
+// 8a. Journal draft field in admin/config.yml
+const draftField = byName(journalCollection.fields, "draft");
+assert(
+  draftField &&
+    draftField.widget === "boolean" &&
+    draftField.default === false &&
+    draftField.required === false,
+  "journal collection must declare an optional boolean draft field defaulting to false"
+);
+
+// 8b. Split-job concurrency in cms-publish.yml
+const cmsPublishParsed = yaml.load(cmsPublishYml);
+assert(
+  cmsPublishParsed &&
+    cmsPublishParsed.jobs &&
+    cmsPublishParsed.jobs.debounce &&
+    cmsPublishParsed.jobs.debounce.concurrency &&
+    cmsPublishParsed.jobs.debounce.concurrency["cancel-in-progress"] === true,
+  "cms-publish.yml debounce job must set cancel-in-progress: true so cms-publish-now preempts sleep 180"
+);
+assert(
+  cmsPublishParsed &&
+    cmsPublishParsed.jobs &&
+    cmsPublishParsed.jobs["batch-and-publish"] &&
+    cmsPublishParsed.jobs["batch-and-publish"].concurrency &&
+    cmsPublishParsed.jobs["batch-and-publish"].concurrency["cancel-in-progress"] === false,
+  "cms-publish.yml batch-and-publish job must set cancel-in-progress: false so active pushes are never killed"
+);
+assert(
+  cmsPublishParsed.jobs["batch-and-publish"].needs === "debounce" ||
+    (Array.isArray(cmsPublishParsed.jobs["batch-and-publish"].needs) &&
+      cmsPublishParsed.jobs["batch-and-publish"].needs.includes("debounce")),
+  "cms-publish.yml batch-and-publish job must depend on debounce"
+);
+
+// 8c. workflow_run triggers in claims-review.yml and search-enrich.yml
+for (const wfFile of ["claims-review.yml", "search-enrich.yml"]) {
+  const wfRaw = fs.readFileSync(path.join(ROOT, ".github/workflows", wfFile), "utf8");
+  const wf = yaml.load(wfRaw);
+  assert(
+    wf &&
+      wf.on &&
+      wf.on.workflow_run &&
+      Array.isArray(wf.on.workflow_run.workflows) &&
+      wf.on.workflow_run.workflows.includes("CMS Auto-Publisher") &&
+      Array.isArray(wf.on.workflow_run.types) &&
+      wf.on.workflow_run.types.includes("completed") &&
+      Array.isArray(wf.on.workflow_run.branches) &&
+      wf.on.workflow_run.branches.includes("main"),
+    `${wfFile} must trigger on workflow_run for CMS Auto-Publisher (completed on main)`
+  );
+  const firstJob = wf.jobs[Object.keys(wf.jobs)[0]];
+  assert(
+    firstJob &&
+      typeof firstJob.if === "string" &&
+      firstJob.if.includes("workflow_run") &&
+      firstJob.if.includes("cancelled") &&
+      firstJob.if.includes("github-actions[bot]"),
+    `${wfFile} job if condition must accept workflow_run completions (including partial-batch failures) and skip bot pushes`
+  );
+}
+
+// 8d. classifyActiveRunMode & shouldAutoDispatchSave in waiting state
+assert.strictEqual(
+  classifyActiveRunMode(
+    [{ name: "Debounce Window (Batching Consecutive Saves)", status: "in_progress" }],
+    "ready"
+  ),
+  "waiting",
+  "Active debounce job must classify as 'waiting'"
+);
+assert.strictEqual(
+  classifyActiveRunMode(
+    [
+      { name: "Debounce Window (Batching Consecutive Saves)", status: "completed" },
+      { name: "Batch & Publish CMS Edits", status: "in_progress" }
+    ],
+    "waiting"
+  ),
+  "publishing",
+  "In-progress batch-and-publish job must classify as 'publishing'"
+);
+assert.strictEqual(
+  shouldAutoDispatchSave({
+    saveTriggered: true,
+    count: 1,
+    fingerprint: "cms/products/sleep-salve@ccc",
+    lastDispatchedFp: "cms/products/sleep-salve@aaa",
+    activeRun: false,
+    mode: "waiting"
+  }),
+  false,
+  "shouldAutoDispatchSave must not re-dispatch while already in waiting mode"
+);
+
+// 8e. Annotation error parsing
+assert.strictEqual(
+  formatCmsBranchLabel("origin/cms/products/shea-butter"),
+  "shea-butter",
+  "formatCmsBranchLabel must extract entry slug from origin/cms/ branch"
+);
+const qaParsed = parsePublishAnnotations([
+  {
+    annotation_level: "failure",
+    title: "CMS branch failed content QA",
+    message:
+      "origin/cms/products/shea-butter was NOT merged: content QA failed (✗ shea-butter: missing image file assets/img/missing.jpg). Other valid CMS branches still publish; fix this entry in /admin and save again."
+  },
+  {
+    annotation_level: "failure",
+    title: "CMS branch(es) rejected",
+    message:
+      "Not merged: origin/cms/products/shea-butter. Each failed content QA, touched files outside the content allow-list."
+  },
+  {
+    annotation_level: "failure",
+    title: "",
+    message: "Process completed with exit code 1."
+  }
+]);
+assert(
+  qaParsed.includes('"shea-butter"') &&
+    qaParsed.includes("missing image file assets/img/missing.jpg") &&
+    !qaParsed.includes("Price difference = 0"),
+  "parsePublishAnnotations must extract failing entry and real QA reason without hardcoded guess"
+);
+
+const conflictParsed = parsePublishAnnotations([
+  {
+    annotation_level: "failure",
+    title: "CMS branch conflicts with main",
+    message:
+      "origin/cms/journal/spring-notes was NOT merged: it conflicts with main in: assets/data/journal/spring-notes.json. Other CMS branches still publish."
+  }
+]);
+assert(
+  conflictParsed.includes('"spring-notes"') && conflictParsed.includes("conflicts"),
+  "parsePublishAnnotations must format merge conflict annotations cleanly"
+);
+assert.strictEqual(
+  parsePublishAnnotations([
+    { annotation_level: "failure", title: "", message: "Process completed with exit code 1." }
+  ]),
+  "",
+  "parsePublishAnnotations must ignore generic exit-code boilerplate when no real annotations exist"
+);
+assert(
+  !DEFAULT_FAILED_PUBLISH_MESSAGE.includes("Price difference = 0"),
+  "DEFAULT_FAILED_PUBLISH_MESSAGE must not hardcode a Price difference = 0 guess"
+);
+
+// 8f. End-to-end state transition: auto-dispatch -> "waiting" (button enabled) -> immediate preemption ("cms-publish-now")
+(async () => {
+  const savedWindow = global.window;
+  const savedDocument = global.document;
+  const savedFetch = global.fetch;
+
+  const dispatchedEvents = [];
+  const store = {
+    "sveltia-cms.user": JSON.stringify({ login: "savanna", token: "gho_test_tok" })
+  };
+  const makeEl = (id) => {
+    const attrs = {};
+    const children = [];
+    const el = {
+      id,
+      hidden: true,
+      disabled: false,
+      _text: "",
+      get textContent() {
+        return el._text;
+      },
+      set textContent(v) {
+        el._text = String(v);
+        children.length = 0;
+      },
+      appendChild(node) {
+        children.push(node);
+        if (node && typeof node.textContent === "string") {
+          el._text += node.textContent;
+        }
+        return node;
+      },
+      setAttribute(k, v) {
+        attrs[k] = String(v);
+      },
+      getAttribute(k) {
+        return Object.prototype.hasOwnProperty.call(attrs, k) ? attrs[k] : null;
+      },
+      removeAttribute(k) {
+        delete attrs[k];
+      }
+    };
+    return el;
+  };
+  const els = {
+    "publish-now-control": makeEl("publish-now-control"),
+    "publish-now-btn": makeEl("publish-now-btn"),
+    "publish-now-label": makeEl("publish-now-label"),
+    "publish-now-badge": makeEl("publish-now-badge"),
+    "publish-now-status": makeEl("publish-now-status")
+  };
+
+  try {
+    global.window = {
+      location: { hostname: "localhost" },
+      navigator: { webdriver: false },
+      __YL_GITHUB_API_BASE__: "http://localhost:8999/mock-gh",
+      localStorage: {
+        getItem: (k) => (Object.prototype.hasOwnProperty.call(store, k) ? store[k] : null),
+        setItem: (k, v) => {
+          store[k] = String(v);
+        },
+        removeItem: (k) => {
+          delete store[k];
+        }
+      }
+    };
+    global.document = {
+      visibilityState: "visible",
+      getElementById: (id) => els[id] || null,
+      createTextNode: (t) => ({ textContent: String(t) }),
+      createElement: () => ({ className: "", textContent: "" })
+    };
+    global.fetch = async (url, init) => {
+      const parsedBody = init && init.body ? JSON.parse(init.body) : {};
+      dispatchedEvents.push({ url, event_type: parsedBody.event_type });
+      return { ok: true, status: 204 };
+    };
+
+    clearPublishTimers();
+    publishState.mode = "ready";
+    publishState.pendingCount = 2;
+    publishState.pendingFingerprint = "cms/products/salve@111";
+    publishState.saveTriggered = true;
+    publishState.statusMessage = "";
+    publishState.statusTone = "";
+
+    const autoOk = await triggerAutoBatchDispatch(false);
+    assert.strictEqual(autoOk, true, "triggerAutoBatchDispatch must succeed");
+    assert.strictEqual(
+      publishState.mode,
+      "waiting",
+      "Auto-batch dispatch must transition publishState.mode to 'waiting'"
+    );
+    assert.strictEqual(
+      els["publish-now-btn"].disabled,
+      false,
+      "#publish-now-btn must stay enabled during 'waiting' mode"
+    );
+    assert.strictEqual(
+      els["publish-now-btn"].getAttribute("data-state"),
+      "waiting",
+      "#publish-now-btn must carry data-state='waiting'"
+    );
+    assert.strictEqual(
+      dispatchedEvents[0].event_type,
+      EDIT_SAVED_EVENT,
+      "Auto-batch dispatch must send cms-edit-saved"
+    );
+
+    const preemptOk = await triggerImmediatePublish();
+    assert.strictEqual(
+      preemptOk,
+      true,
+      "triggerImmediatePublish must succeed while publishState.mode is 'waiting'"
+    );
+    assert.strictEqual(
+      dispatchedEvents[1].event_type,
+      PUBLISH_NOW_EVENT,
+      "Immediate preemption must dispatch cms-publish-now"
+    );
+    assert.strictEqual(
+      publishState.mode,
+      "publishing",
+      "Immediate preemption must transition publishState.mode to 'publishing'"
+    );
+    assert.strictEqual(
+      els["publish-now-btn"].disabled,
+      true,
+      "#publish-now-btn must be disabled once actively 'publishing'"
+    );
+
+    // Ensure renderPublishControl keeps control visible in editor view
+    els["publish-now-control"].setAttribute("data-cms-view", "editor");
+    renderPublishControl();
+    assert.strictEqual(
+      els["publish-now-control"].hidden,
+      false,
+      "#publish-now-control must remain visible (hidden=false) in editor view"
+    );
+  } finally {
+    clearPublishTimers();
+    publishState.mode = "idle";
+    global.window = savedWindow;
+    global.document = savedDocument;
+    global.fetch = savedFetch;
+  }
+
+  console.log(
+    "✓ Waiting state, preemption, annotation parsing, workflow_run, and journal draft verified"
+  );
+  console.log("==================================================");
+  console.log("CMS Labels & Category Resolution: All tests passed.");
+  console.log("==================================================");
+})().catch((err) => {
+  console.error(err);
+  process.exit(1);
+});
