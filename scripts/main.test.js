@@ -2476,6 +2476,11 @@ eq(
   "61px",
   "the bar publishes its measured height for whatever else is pinned to the bottom edge"
 );
+eq(
+  mockDocument.documentElement.style.scrollPaddingBottom || "",
+  "",
+  "syncStickyReserve leaves scroll-padding-bottom to CSS tokens rather than writing inline styles"
+);
 
 // A sliver of the button peeking in is not a usable button: the bar stays.
 observerCb([
