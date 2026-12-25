@@ -10029,9 +10029,8 @@
 
       var moves = [
         { node: byId("filterRow"), slot: "shopSheetCategorySlot" },
-        { node: byId("concernFilterWrap"), slot: "shopSheetConcernSlot" },
-        { node: byId("attributeFiltersWrap"), slot: "shopSheetAttributeSlot" },
-        { node: qs(".shop-toolbar .shop-sort"), slot: "shopSheetSortSlot" }
+        { node: qs("#shopControls .shop-sort"), slot: "shopSheetSortSlot" },
+        { node: byId("shopCount"), slot: "shopMobileCountSlot" }
       ].filter(function (m) {
         return m.node && byId(m.slot);
       });
@@ -10098,7 +10097,6 @@
       }
 
       function openSheet(trigger, focusTarget) {
-        if (!phoneMQ.matches) return;
         lastTrigger = trigger || document.activeElement;
         if (typeof sheet.showModal === "function") {
           if (!sheet.open) sheet.showModal();
