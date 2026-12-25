@@ -5250,6 +5250,7 @@
     var bundlesSection = qs(".bundles-section");
     if (!bundlesList) return;
     if (!data.bundles || !data.bundles.length) {
+      bundlesList.innerHTML = "";
       if (bundlesSection) bundlesSection.style.display = "none";
       return;
     }
@@ -5265,6 +5266,7 @@
     );
 
     if (!filteredBundles.length) {
+      bundlesList.innerHTML = "";
       if (bundlesSection) bundlesSection.style.display = "none";
       return;
     }
@@ -5840,8 +5842,8 @@
        on-page pool (see reviewDistributionHTML's own comment for why it
        does not track the search/rating filters below). */
     var distHtml = reviewDistributionHTML(allReviews);
+    var distContainer = byId("reviewsDistribution");
     if (distHtml) {
-      var distContainer = byId("reviewsDistribution");
       if (!distContainer) {
         distContainer = document.createElement("div");
         distContainer.id = "reviewsDistribution";
@@ -5850,6 +5852,8 @@
         }
       }
       distContainer.innerHTML = distHtml;
+    } else if (distContainer) {
+      distContainer.innerHTML = "";
     }
 
     var currentRating = "all";

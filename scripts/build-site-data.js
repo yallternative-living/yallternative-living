@@ -5113,96 +5113,109 @@ function buildSiteData() {
     );
     const cardsHtml = shopOrder
       .map(function (p, idx) {
-        const range = variantPriceRange(p);
-        const priceText =
-          range.low === range.high
-            ? formatMoney(range.low)
-            : formatMoney(range.low) + " &ndash; " + formatMoney(range.high);
-        const catLabel = CATEGORY_LABEL[p.category] || p.category || "";
-        const badge = p.comingSoon
-          ? '<span class="stock-badge coming-soon">Coming Soon</span>'
-          : isSoldOut(p)
-            ? '<span class="stock-badge sold-out">Sold Out</span>'
-            : "";
-        const mediaHtml = pictureFromManifest(p.image, MANIFEST, {
-          alt: (p.imageAlt && String(p.imageAlt).trim()) || p.name,
-          width: 600,
-          height: 510,
-          loading: idx < 4 ? "eager" : "lazy",
-          fetchpriority: idx < 4 ? "high" : undefined,
-          sizes: "(max-width: 600px) 90vw, (max-width: 980px) 45vw, 30vw"
-        });
-        const altImg = Array.isArray(p.images)
-          ? p.images.find(function (im) {
-              return im && im !== p.image;
-            })
-          : null;
-        const altMediaHtml = altImg
-          ? pictureFromManifest(altImg, MANIFEST, {
-              alt: "",
-              width: 600,
-              height: 510,
-              loading: "lazy",
-              className: "card-media-alt",
-              sizes: "(max-width: 600px) 90vw, (max-width: 980px) 45vw, 30vw"
-            })
-          : "";
-        const compareBtnHtml =
-          p.id !== "yallternative-gift-card"
-            ? '                <button type="button" class="card-compare-btn" data-compare-id="' +
-              escapeHtml(p.id) +
-              '" aria-pressed="false" aria-label="' +
-              escapeHtml("Compare " + p.name) +
-              '">Compare</button>\n'
-            : "";
-        return (
-          '        <article class="card" data-id="' +
-          escapeHtml(p.id) +
-          '" data-category="' +
-          escapeHtml(p.category || "") +
-          '">\n' +
-          /* The photo is a link here too, as in main.js's cardHTML: without
-           JS not one of the 22 photos led anywhere. Same destination as the
-           title link, so it is out of the tab order and unannounced. */
-          '          <div class="card-media"><a class="card-media-link" href="products/' +
-          escapeHtml(p.id) +
-          '.html" tabindex="-1" aria-hidden="true">' +
-          mediaHtml +
-          altMediaHtml +
-          "</a></div>\n" +
-          '          <div class="card-body">\n' +
-          '            <span class="card-cat">' +
-          escapeHtml(catLabel) +
-          "</span>\n" +
-          '            <h3><a class="card-title-link" href="products/' +
-          escapeHtml(p.id) +
-          '.html">' +
-          escapeHtml(p.name) +
-          "</a></h3>\n" +
-          /* .card-blurb, like main.js's cardHTML: the phone's two-column card
-           hides the description, and this pre-render is what paints until
-           main.js replaces it, so it has to answer to the same rule. */
-          '            <p class="card-blurb">' +
-          escapeHtml(p.blurb || "") +
-          "</p>\n" +
-          (badge ? "            " + badge + "\n" : "") +
-          '            <div class="card-foot">\n' +
-          '              <div class="card-foot-row">\n' +
-          '                <span class="price">' +
-          priceText +
-          "</span>\n" +
-          compareBtnHtml +
-          "              </div>\n" +
-          "            </div>\n" +
-          "          </div>\n" +
-          "        </article>"
-        );
+        return renderStaticProductCardHtml(p, MANIFEST, CATEGORY_LABEL, { eager: idx < 4 });
       })
       .join("\n");
     const updatedShopGrid = shopHtmlForGrid.replace(shopCatalogRe, function (m, start, end) {
       return start + "\n" + cardsHtml + "\n        " + end;
     });
     if (updatedShopGrid !== shopHtmlForGrid) writeFile("shop.html", updatedShopGrid);
+  })();
+
+  /* ---------- 4e) index.html static featured products pre-render ----------
+     Pre-renders #featuredGrid matching pickFeatured() in assets/js/main.js so
+     crawlers see canonical links to products/<id>.html on the homepage without
+     JS. Images stay loading="lazy" so they never compete with the hero LCP. */
+  (function prerenderHomeFeaturedGrid() {
+    const homeHtml = readText("index.html", "index.html page");
+    const homeFeaturedRe = /(<!-- HOME_FEATURED:START -->)[\s\S]*?(<!-- HOME_FEATURED:END -->)/;
+    if (!homeFeaturedRe.test(homeHtml)) {
+      throw new Error(
+        "Could not find the HOME_FEATURED:START/END markers inside #featuredGrid in index.html -- aborting so the homepage is not shipped with an empty featured grid."
+      );
+    }
+    const featured = PRODUCTS.filter(function (p) {
+      return p && p.featured === true;
+    });
+    const cardsHtml = featured
+      .map(function (p) {
+        return renderStaticProductCardHtml(p, MANIFEST, CATEGORY_LABEL, { eager: false });
+      })
+      .join("\n");
+    const updatedHome = homeHtml.replace(homeFeaturedRe, function (m, start, end) {
+      return start + (cardsHtml ? "\n" + cardsHtml + "\n        " : "\n        ") + end;
+    });
+    if (updatedHome !== homeHtml) writeFile("index.html", updatedHome);
+  })();
+
+  /* ---------- 4f) shop.html static gift sets / bundles pre-render ----------
+     Pre-renders #bundlesList from CATALOG.bundles using the same availability
+     and pricing rules as assets/js/main.js, skipping bundles with missing or
+     unavailable members. */
+  (function prerenderShopBundles() {
+    const shopHtml = readText("shop.html", "shop.html page");
+    const shopBundlesRe = /(<!-- SHOP_BUNDLES:START -->)[\s\S]*?(<!-- SHOP_BUNDLES:END -->)/;
+    if (!shopBundlesRe.test(shopHtml)) {
+      throw new Error(
+        "Could not find the SHOP_BUNDLES:START/END markers inside #bundlesList in shop.html -- aborting so gift sets are not shipped as an empty container."
+      );
+    }
+    const bundlesHtml = renderShopBundlesHtml(CATALOG.bundles, PRODUCTS_BY_ID, MANIFEST);
+    const updatedShop = shopHtml.replace(shopBundlesRe, function (m, start, end) {
+      return start + (bundlesHtml ? "\n" + bundlesHtml + "\n        " : "\n        ") + end;
+    });
+    if (updatedShop !== shopHtml) writeFile("shop.html", updatedShop);
+  })();
+
+  /* ---------- 4g) reviews.html static pre-render + JSON-LD ----------
+     Pre-renders #reviewsDistribution, #reviewsGrid (all reviews sorted newest
+     first with product links), and WebPage + BreadcrumbList + AggregateRating
+     + Review JSON-LD directly into reviews.html. */
+  (function prerenderReviewsPage() {
+    const reviewsHtml = readText("reviews.html", "reviews.html page");
+    const reLd = /(<!--YL:reviews\.jsonLd-->)[\s\S]*?(<!--\/YL:reviews\.jsonLd-->)/;
+    const reDist = /(<!--YL:reviews\.distribution-->)[\s\S]*?(<!--\/YL:reviews\.distribution-->)/;
+    const reList = /(<!--YL:reviews\.list-->)[\s\S]*?(<!--\/YL:reviews\.list-->)/;
+    if (!reLd.test(reviewsHtml)) {
+      throw new Error(
+        "Could not find the YL:reviews.jsonLd markers in reviews.html -- aborting so structured review data is not omitted."
+      );
+    }
+    if (!reDist.test(reviewsHtml)) {
+      throw new Error(
+        "Could not find the YL:reviews.distribution markers inside #reviewsDistribution in reviews.html -- aborting so the rating distribution is not shipped empty."
+      );
+    }
+    if (!reList.test(reviewsHtml)) {
+      throw new Error(
+        "Could not find the YL:reviews.list markers inside #reviewsGrid in reviews.html -- aborting so the review wall is not shipped as an empty container."
+      );
+    }
+    const siteReviews = (readJson("assets/data/site-reviews.json").reviews || [])
+      .slice()
+      .sort(function (a, b) {
+        return String((b && b.date) || "").localeCompare(String((a && a.date) || ""));
+      });
+    const ldObj = generateReviewsPageJsonLd(siteReviews, PRODUCTS_BY_ID, DOMAIN);
+    const ldTag = jsonLdScriptBlock(ldObj);
+    const distHtml = renderReviewsDistributionHtml(siteReviews);
+    const listHtml = siteReviews
+      .map(function (r) {
+        const product = r && r.productId ? PRODUCTS_BY_ID[r.productId] : null;
+        return "        " + renderReviewCardHtmlStatic(r, product);
+      })
+      .join("\n");
+
+    let updated = reviewsHtml.replace(reLd, function (m, open, close) {
+      return open + "\n" + ldTag + "\n" + close;
+    });
+    updated = updated.replace(reDist, function (m, open, close) {
+      return open + distHtml + close;
+    });
+    updated = updated.replace(reList, function (m, open, close) {
+      return open + (listHtml ? "\n" + listHtml + "\n        " : "\n        ") + close;
+    });
+    if (updated !== reviewsHtml) writeFile("reviews.html", updated);
   })();
 
   /* Page copy is keyed by page name at the top of content.json, except the
@@ -10678,6 +10691,519 @@ function journalPagesToPrune(existingFiles, posts, enabled) {
 }
 
 /**
+ * Static product card HTML shared by shop.html (#shopGrid) and index.html
+ * (#featuredGrid). Pass `{ eager: false }` on index.html so featured cards
+ * stay lazy-loaded and do not compete with the homepage hero image for LCP.
+ */
+function renderStaticProductCardHtml(p, manifest, categoryLabelMap, opts) {
+  const options = opts || {};
+  const eager = Boolean(options.eager);
+  const range = variantPriceRange(p);
+  const priceText =
+    range.low === range.high
+      ? formatMoney(range.low)
+      : formatMoney(range.low) + " &ndash; " + formatMoney(range.high);
+  const catLabel = (categoryLabelMap && categoryLabelMap[p.category]) || p.category || "";
+  const badge = p.comingSoon
+    ? '<span class="stock-badge coming-soon">Coming Soon</span>'
+    : isSoldOut(p)
+      ? '<span class="stock-badge sold-out">Sold Out</span>'
+      : "";
+  const mediaHtml = pictureFromManifest(p.image, manifest, {
+    alt: (p.imageAlt && String(p.imageAlt).trim()) || p.name,
+    width: 600,
+    height: 510,
+    loading: eager ? "eager" : "lazy",
+    fetchpriority: eager ? "high" : undefined,
+    sizes: "(max-width: 600px) 90vw, (max-width: 980px) 45vw, 30vw"
+  });
+  const altImg = Array.isArray(p.images)
+    ? p.images.find(function (im) {
+        return im && im !== p.image;
+      })
+    : null;
+  const altMediaHtml = altImg
+    ? pictureFromManifest(altImg, manifest, {
+        alt: "",
+        width: 600,
+        height: 510,
+        loading: "lazy",
+        className: "card-media-alt",
+        sizes: "(max-width: 600px) 90vw, (max-width: 980px) 45vw, 30vw"
+      })
+    : "";
+  const compareBtnHtml =
+    p.id !== "yallternative-gift-card"
+      ? '                <button type="button" class="card-compare-btn" data-compare-id="' +
+        escapeHtml(p.id) +
+        '" aria-pressed="false" aria-label="' +
+        escapeHtml("Compare " + p.name) +
+        '">Compare</button>\n'
+      : "";
+  return (
+    '        <article class="card" data-id="' +
+    escapeHtml(p.id) +
+    '" data-category="' +
+    escapeHtml(p.category || "") +
+    '">\n' +
+    '          <div class="card-media"><a class="card-media-link" href="products/' +
+    escapeHtml(p.id) +
+    '.html" tabindex="-1" aria-hidden="true">' +
+    mediaHtml +
+    altMediaHtml +
+    "</a></div>\n" +
+    '          <div class="card-body">\n' +
+    '            <span class="card-cat">' +
+    escapeHtml(catLabel) +
+    "</span>\n" +
+    '            <h3><a class="card-title-link" href="products/' +
+    escapeHtml(p.id) +
+    '.html">' +
+    escapeHtml(p.name) +
+    "</a></h3>\n" +
+    '            <p class="card-blurb">' +
+    escapeHtml(p.blurb || "") +
+    "</p>\n" +
+    (badge ? "            " + badge + "\n" : "") +
+    '            <div class="card-foot">\n' +
+    '              <div class="card-foot-row">\n' +
+    '                <span class="price">' +
+    priceText +
+    "</span>\n" +
+    compareBtnHtml +
+    "              </div>\n" +
+    "            </div>\n" +
+    "          </div>\n" +
+    "        </article>"
+  );
+}
+
+/**
+ * Static gift set / bundle cards for shop.html (#bundlesList), matching
+ * bundlesHTML() and bundleMembersAvailable() in assets/js/main.js.
+ */
+function renderShopBundlesHtml(bundles, productsById, manifest) {
+  const map = productsById || {};
+  return (Array.isArray(bundles) ? bundles : [])
+    .map(function (b) {
+      if (!b || !Array.isArray(b.productIds) || !b.productIds.length) return "";
+      const items = [];
+      for (let i = 0; i < b.productIds.length; i++) {
+        const p = map[b.productIds[i]];
+        if (!p || p.comingSoon === true || p.stock === 0 || p.inStock === false) return "";
+        items.push(p);
+      }
+      const pricing = bundlePricing(b, map);
+      if (!pricing) return "";
+      const fullPrice = pricing.fullPrice;
+      const bundlePrice = pricing.bundlePrice;
+      const members = [];
+      items.forEach(function (p) {
+        if (p.variants && Array.isArray(p.variants.options) && p.variants.options.length) {
+          members.push({
+            productId: p.id,
+            product: p,
+            variantName: p.variants.name || "Option",
+            options: p.variants.options
+          });
+        }
+      });
+      const firstImage = items[0].image;
+      const mediaHtml = pictureFromManifest(firstImage, manifest, {
+        alt: b.name || "",
+        width: 600,
+        height: 510,
+        loading: "lazy",
+        sizes: "(max-width: 600px) 90vw, (max-width: 980px) 45vw, 30vw"
+      });
+      const includesList = items
+        .map(function (p) {
+          return "<li>" + escapeHtml(p.name) + "</li>";
+        })
+        .join("");
+      let pickerHtml = "";
+      if (members.length) {
+        const fields = members
+          .map(function (m) {
+            const selectId = "bundle-variant-" + b.id + "-" + m.productId;
+            const options = m.options
+              .map(function (o) {
+                const delta = Number(o.priceDelta) || 0;
+                const suffix = o.soldOut ? " \u2014 sold out" : "";
+                return (
+                  '<option value="' +
+                  escapeHtml(o.label) +
+                  '" data-delta="' +
+                  delta +
+                  '"' +
+                  (o.soldOut ? " disabled" : "") +
+                  ">" +
+                  escapeHtml(String(o.label || "") + suffix) +
+                  "</option>"
+                );
+              })
+              .join("");
+            return (
+              '<div class="bundle-variant-field">' +
+              '<label class="bundle-variant-label" for="' +
+              escapeHtml(selectId) +
+              '" data-i18n-tpl="tpl.bundleVariantLabel" data-i18n-vars="' +
+              escapeHtml(JSON.stringify({ product: m.product.name, variant: m.variantName })) +
+              '">' +
+              escapeHtml(m.product.name) +
+              " \u2014 " +
+              escapeHtml(m.variantName) +
+              "</label>" +
+              '<select class="bundle-variant-select" id="' +
+              escapeHtml(selectId) +
+              '" name="' +
+              escapeHtml(selectId) +
+              '" data-product-id="' +
+              escapeHtml(m.productId) +
+              '" data-variant-name="' +
+              escapeHtml(m.variantName) +
+              '" required aria-required="true">' +
+              '<option value="">Choose ' +
+              escapeHtml(m.variantName.toLowerCase()) +
+              "\u2026</option>" +
+              options +
+              "</select>" +
+              "</div>"
+            );
+          })
+          .join("");
+        pickerHtml =
+          '<div class="bundle-variants">' +
+          '<p class="bundle-variants-hint">' +
+          (members.length > 1
+            ? "This set needs a choice for each of these before it can go in the cart."
+            : "This set needs a choice before it can go in the cart.") +
+          "</p>" +
+          fields +
+          '<p class="bundle-variant-error" role="alert" hidden></p>' +
+          "</div>";
+      }
+      return (
+        '        <article class="card bundle-card reveal" data-bundle-id="' +
+        escapeHtml(b.id) +
+        '">' +
+        '<div class="card-media">' +
+        mediaHtml +
+        "</div>" +
+        '<div class="card-body">' +
+        '<span class="card-cat">Gift Set</span>' +
+        "<h3>" +
+        escapeHtml(b.name) +
+        "</h3>" +
+        "<p>" +
+        escapeHtml(b.blurb || "") +
+        "</p>" +
+        '<ul class="bundle-includes">' +
+        includesList +
+        "</ul>" +
+        pickerHtml +
+        '<div class="card-foot">' +
+        '<div class="card-foot-row">' +
+        '<span class="price"><span class="bundle-price-now">' +
+        formatMoney(bundlePrice) +
+        '</span> <s class="bundle-full-price">' +
+        formatMoney(fullPrice) +
+        "</s></span>" +
+        '<button type="button" class="btn btn-primary btn-sm ' +
+        (members.length ? "bundle-add-btn" : "yl-add-item") +
+        '"' +
+        ' data-item-id="bundle-' +
+        escapeHtml(b.id) +
+        '"' +
+        ' data-item-name="' +
+        escapeHtml(b.name) +
+        '"' +
+        ' data-item-price="' +
+        bundlePrice.toFixed(2) +
+        '"' +
+        ' data-item-description="' +
+        escapeHtml(b.blurb || "") +
+        '"' +
+        ' data-item-image="' +
+        escapeHtml(firstImage || "") +
+        '"' +
+        ' data-bundle-full-price="' +
+        fullPrice.toFixed(2) +
+        '"' +
+        ' data-bundle-discount="' +
+        (Number(b.discountPercent) || 0) +
+        '"' +
+        (typeof b.price === "number" && Number.isFinite(b.price) && b.price > 0
+          ? ' data-bundle-price="' + b.price.toFixed(2) + '"'
+          : "") +
+        ' data-item-categories="bundle">Add Set to Cart</button>' +
+        "</div>" +
+        "</div>" +
+        "</div>" +
+        "</article>"
+      );
+    })
+    .filter(Boolean)
+    .join("\n");
+}
+
+function formatReviewDateStatic(iso) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(iso || ""));
+  if (!m) return "";
+  const months = [
+    "Jan",
+    "Feb",
+    "Mar",
+    "Apr",
+    "May",
+    "Jun",
+    "Jul",
+    "Aug",
+    "Sep",
+    "Oct",
+    "Nov",
+    "Dec"
+  ];
+  const mo = Number(m[2]) - 1;
+  if (mo < 0 || mo > 11) return "";
+  return months[mo] + " " + m[1];
+}
+
+/**
+ * Static rating distribution bar for reviews.html (#reviewsDistribution),
+ * matching reviewDistributionHTML() in assets/js/main.js.
+ */
+function renderReviewsDistributionHtml(reviews) {
+  const list = Array.isArray(reviews) ? reviews : [];
+  const counts = [0, 0, 0, 0, 0];
+  let total = 0;
+  list.forEach(function (r) {
+    const v = Math.round(clampRating(r && r.rating, 0));
+    if (v >= 1 && v <= 5) {
+      counts[v - 1]++;
+      total++;
+    }
+  });
+  if (!total) return "";
+  let rows = "";
+  const summaryParts = [];
+  for (let star = 5; star >= 1; star--) {
+    const count = counts[star - 1];
+    const pct = Math.round((count / total) * 100);
+    summaryParts.push(count + " " + star + "-star");
+    rows +=
+      '<div class="review-dist-row">' +
+      '<span class="review-dist-label">' +
+      star +
+      "★</span>" +
+      '<span class="review-dist-track"><span class="review-dist-fill" style="width:' +
+      pct +
+      '%"></span></span>' +
+      '<span class="review-dist-count">' +
+      count +
+      "</span>" +
+      "</div>";
+  }
+  return (
+    '<div class="review-distribution" role="img" aria-label="Rating breakdown out of ' +
+    total +
+    " " +
+    (total === 1 ? "review" : "reviews") +
+    ": " +
+    escapeHtml(summaryParts.join(", ")) +
+    '">' +
+    '<div aria-hidden="true">' +
+    rows +
+    "</div>" +
+    "</div>"
+  );
+}
+
+/**
+ * Static review card for reviews.html (#reviewsGrid), matching
+ * renderReviewCardHtml() in assets/js/main.js.
+ */
+function renderReviewCardHtmlStatic(r, product) {
+  if (!r) return "";
+  const ratingValue = clampRating(r.rating, 0);
+  const full = Math.max(0, Math.min(5, Math.round(ratingValue)));
+  let stars = "";
+  for (let i = 0; i < 5; i++) stars += i < full ? "★" : "☆";
+
+  const isVerified = Boolean(r.orderRef) || r.verifiedBuyer === true;
+  const verifiedBadgeHtml = isVerified
+    ? '<span class="badge badge-verified" title="Verified Customer">' +
+      '<svg class="icon-badge-check" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2l3.09 2.22 3.79-.37 1.83 3.32 3.24 1.98-.79 3.72.79 3.72-3.24 1.98-1.83 3.32-3.79-.37L12 22l-3.09-2.22-3.79.37-1.83-3.32-3.24-1.98.79-3.72-.79-3.72 3.24-1.98 1.83-3.32 3.79.37L12 2z"/><polyline points="9 12 11 14 15 10"/></svg>' +
+      " Verified buyer</span>"
+    : "";
+
+  let productLabel = "";
+  if (product) {
+    productLabel =
+      typeof product.id === "string" && /^[a-z0-9][a-z0-9-]*$/.test(product.id)
+        ? '<a class="review-product-link" href="products/' +
+          escapeHtml(product.id) +
+          '.html">' +
+          escapeHtml(product.name) +
+          "</a>"
+        : escapeHtml(product.name);
+  }
+  const dateLabel = formatReviewDateStatic(r.date);
+  const byline =
+    escapeHtml(r.name || "A customer") +
+    (productLabel ? " · " + productLabel : "") +
+    (dateLabel ? " · " + escapeHtml(dateLabel) : "");
+
+  const ownerReplyHtml = r.ownerReply
+    ? '<div class="review-owner-reply"><p class="review-owner-reply-label">Reply from Savanna</p><p>' +
+      escapeHtml(r.ownerReply) +
+      "</p></div>"
+    : "";
+
+  return (
+    '<div class="quote-card review-card reveal">' +
+    '<div class="review-card-top">' +
+    '<span class="stars" aria-hidden="true">' +
+    stars +
+    "</span>" +
+    '<span class="sr-only" data-i18n-tpl="tpl.reviewRatedSr" data-i18n-vars="' +
+    escapeHtml(JSON.stringify({ value: String(ratingValue) })) +
+    '">Rated ' +
+    escapeHtml(ratingValue) +
+    " out of 5 stars.</span>" +
+    verifiedBadgeHtml +
+    "</div>" +
+    "<p>&ldquo;" +
+    escapeHtml(r.text || "") +
+    "&rdquo;</p>" +
+    "<footer>" +
+    byline +
+    "</footer>" +
+    ownerReplyHtml +
+    "</div>"
+  );
+}
+
+/**
+ * Structured data graph for reviews.html: WebPage, BreadcrumbList,
+ * LocalBusiness with AggregateRating, and all Review entities.
+ */
+function generateReviewsPageJsonLd(reviews, productsById, domainUrl) {
+  const dom = (domainUrl || "https://yallternativeliving.com").replace(/\/+$/, "");
+  const pageUrl = dom + "/reviews.html";
+  const map = productsById || {};
+  const validReviews = (Array.isArray(reviews) ? reviews : [])
+    .filter(function (r) {
+      return r && r.text && Number.isFinite(Number(r.rating));
+    })
+    .slice()
+    .sort(function (a, b) {
+      return String(b.date || "").localeCompare(String(a.date || ""));
+    });
+
+  const reviewNodes = validReviews.map(function (r) {
+    const product = r.productId && map[r.productId] ? map[r.productId] : null;
+    const node = {
+      "@type": "Review",
+      author: {
+        "@type": "Person",
+        name:
+          String(r.name || "Verified buyer")
+            .replace(/\s*\((?:etsy|site|website)\)\s*$/i, "")
+            .trim() || "Verified buyer"
+      },
+      reviewBody: String(r.text),
+      reviewRating: {
+        "@type": "Rating",
+        ratingValue: clampRating(Number(r.rating), 5),
+        bestRating: "5",
+        worstRating: "1"
+      },
+      itemReviewed: product
+        ? {
+            "@type": "Product",
+            name: String(product.name || ""),
+            url: dom + "/products/" + product.id + ".html"
+          }
+        : {
+            "@type": "LocalBusiness",
+            "@id": dom + "/#business",
+            name: "Y'allternative Living"
+          }
+    };
+    if (r.date && /^\d{4}-\d{2}-\d{2}/.test(String(r.date))) {
+      node.datePublished = String(r.date).slice(0, 10);
+    }
+    return node;
+  });
+
+  const businessNode = {
+    "@type": "LocalBusiness",
+    "@id": dom + "/#business",
+    name: "Y'allternative Living",
+    url: dom + "/",
+    logo: dom + "/assets/img/logo.png"
+  };
+
+  if (reviewNodes.length) {
+    const sum = reviewNodes.reduce(function (acc, n) {
+      return acc + Number(n.reviewRating.ratingValue);
+    }, 0);
+    const avg = Math.round((sum / reviewNodes.length) * 100) / 100;
+    businessNode.aggregateRating = {
+      "@type": "AggregateRating",
+      ratingValue: clampRating(avg, 5),
+      reviewCount: reviewNodes.length,
+      bestRating: "5",
+      worstRating: "1"
+    };
+    businessNode.review = reviewNodes;
+  }
+
+  return {
+    "@context": "https://schema.org",
+    "@graph": [
+      {
+        "@type": "WebPage",
+        "@id": pageUrl + "#webpage",
+        url: pageUrl,
+        name: "Customer Reviews | Y'allternative Living",
+        description:
+          "Read verified customer reviews and feedback for small-batch handmade self-care, salves, soaks, and apparel from Y'allternative Living.",
+        breadcrumb: { "@id": pageUrl + "#breadcrumb" },
+        mainEntity: { "@id": dom + "/#business" },
+        publisher: {
+          "@type": "Organization",
+          "@id": dom + "/#business",
+          name: "Y'allternative Living",
+          url: dom,
+          logo: dom + "/assets/img/logo.png"
+        }
+      },
+      {
+        "@type": "BreadcrumbList",
+        "@id": pageUrl + "#breadcrumb",
+        itemListElement: [
+          {
+            "@type": "ListItem",
+            position: 1,
+            name: "Home",
+            item: dom + "/"
+          },
+          {
+            "@type": "ListItem",
+            position: 2,
+            name: "Reviews",
+            item: pageUrl
+          }
+        ]
+      },
+      businessNode
+    ]
+  };
+}
+
+/**
  * Blog JSON-LD for journal.html: one Blog node whose blogPost list carries a
  * BlogPosting per published post, newest first (the order JOURNAL already
  * holds). Author and publisher are the shop itself: posts are written in the
@@ -11139,6 +11665,11 @@ if (typeof module !== "undefined" && module.exports) {
     CANONICAL_ALLERGENS: CANONICAL_ALLERGENS,
     compileProductAllergens: compileProductAllergens,
     resolveIngredientsLabel: resolveIngredientsLabel,
+    renderStaticProductCardHtml: renderStaticProductCardHtml,
+    renderShopBundlesHtml: renderShopBundlesHtml,
+    renderReviewsDistributionHtml: renderReviewsDistributionHtml,
+    renderReviewCardHtmlStatic: renderReviewCardHtmlStatic,
+    generateReviewsPageJsonLd: generateReviewsPageJsonLd,
     buildSiteData: buildSiteData
   };
 }
