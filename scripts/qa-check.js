@@ -173,6 +173,218 @@ if (!fs.existsSync(cssPath)) {
   else fail("styles.css brace mismatch", openCount + " open vs " + closeCount + " close");
 }
 
+/* ---------- 2b) CSS Safari / WebKit parity ----------
+   Safari < 18 ignores unprefixed `backdrop-filter`, and iOS toolbars expand
+   and collapse the visible viewport so `100vh`-only `max-height` ceilings clip
+   bottom controls unless paired with a `100dvh` override. Parse each CSS block
+   with a stack so nested `@media` / `&` rules inside a selector never hide the
+   parent block's own declarations. */
+section("CSS Safari / WebKit parity");
+(function checkCssSafariParity() {
+  function parseCssBlocks(source) {
+    var blocks = [];
+    var stack = [];
+    var buf = "";
+    var line = 1;
+    var parenDepth = 0;
+    var quote = null;
+
+    function flushDecl(target, raw) {
+      var text = raw.trim();
+      if (!text) return;
+      var colon = text.indexOf(":");
+      if (colon === -1) return;
+      target.declarations.push({
+        prop: text.slice(0, colon).trim().toLowerCase(),
+        val: text
+          .slice(colon + 1)
+          .trim()
+          .replace(/\s+/g, " ")
+      });
+    }
+
+    for (var i = 0; i < source.length; i++) {
+      var ch = source[i];
+      var next = source[i + 1];
+
+      if (quote) {
+        buf += ch;
+        if (ch === "\n") line++;
+        if (ch === "\\" && next !== undefined) {
+          buf += next;
+          if (next === "\n") line++;
+          i++;
+        } else if (ch === quote) {
+          quote = null;
+        }
+        continue;
+      }
+
+      if (ch === "/" && next === "*") {
+        i += 2;
+        while (i < source.length && !(source[i] === "*" && source[i + 1] === "/")) {
+          if (source[i] === "\n") line++;
+          i++;
+        }
+        i++;
+        continue;
+      }
+
+      if (ch === '"' || ch === "'") {
+        quote = ch;
+        buf += ch;
+        continue;
+      }
+
+      if (ch === "\n") {
+        line++;
+        buf += ch;
+        continue;
+      }
+
+      if (ch === "(") {
+        parenDepth++;
+        buf += ch;
+        continue;
+      }
+      if (ch === ")") {
+        if (parenDepth > 0) parenDepth--;
+        buf += ch;
+        continue;
+      }
+
+      if (parenDepth === 0 && ch === ";") {
+        if (stack.length) flushDecl(stack[stack.length - 1], buf);
+        buf = "";
+        continue;
+      }
+
+      if (parenDepth === 0 && ch === "{") {
+        stack.push({
+          selector: buf.trim().replace(/\s+/g, " "),
+          startLine: line,
+          declarations: []
+        });
+        buf = "";
+        continue;
+      }
+
+      if (parenDepth === 0 && ch === "}") {
+        if (stack.length) {
+          var closed = stack.pop();
+          flushDecl(closed, buf);
+          blocks.push(closed);
+        }
+        buf = "";
+        continue;
+      }
+
+      buf += ch;
+    }
+
+    return blocks;
+  }
+
+  var parityFiles = ["assets/css/styles.css", "assets/css/cart.css"];
+  var backdropBlocksChecked = 0;
+  var vhMaxHeightBlocksChecked = 0;
+  var unprefixedBackdrop = [];
+  var vhOnlyMaxHeight = [];
+
+  parityFiles.forEach(function (rel) {
+    var full = path.join(ROOT, rel);
+    if (!fs.existsSync(full)) {
+      fail(rel, "missing");
+      return;
+    }
+    var src = fs.readFileSync(full, "utf8");
+    var blocks = parseCssBlocks(src);
+    blocks.forEach(function (block) {
+      var label = rel + ":" + block.startLine + " (" + (block.selector || "<anonymous>") + ")";
+      var backdropDecls = block.declarations.filter(function (d) {
+        return d.prop === "backdrop-filter";
+      });
+      if (backdropDecls.length) {
+        backdropBlocksChecked++;
+        var webkitBackdropDecls = block.declarations.filter(function (d) {
+          return d.prop === "-webkit-backdrop-filter";
+        });
+        backdropDecls.forEach(function (bd) {
+          var matched = webkitBackdropDecls.some(function (wd) {
+            return wd.val === bd.val;
+          });
+          if (!matched) {
+            unprefixedBackdrop.push(
+              label +
+                " has backdrop-filter: " +
+                bd.val +
+                " without matching -webkit-backdrop-filter"
+            );
+          }
+        });
+      }
+
+      var maxHeightDecls = block.declarations.filter(function (d) {
+        return d.prop === "max-height";
+      });
+      for (var j = 0; j < maxHeightDecls.length; j++) {
+        if (/\b100vh\b/i.test(maxHeightDecls[j].val)) {
+          vhMaxHeightBlocksChecked++;
+          var hasDvhAfter = false;
+          for (var k = j + 1; k < maxHeightDecls.length; k++) {
+            if (/\b100dvh\b/i.test(maxHeightDecls[k].val)) {
+              hasDvhAfter = true;
+              break;
+            }
+          }
+          if (!hasDvhAfter) {
+            vhOnlyMaxHeight.push(
+              label +
+                " declares max-height: " +
+                maxHeightDecls[j].val +
+                " without a 100dvh override"
+            );
+          }
+        }
+      }
+    });
+  });
+
+  if (!backdropBlocksChecked) {
+    fail(
+      "CSS backdrop-filter parity scan",
+      "0 backdrop-filter blocks found -- the parser or stylesheets changed and nothing was checked"
+    );
+  } else if (unprefixedBackdrop.length) {
+    unprefixedBackdrop.forEach(function (msg) {
+      fail("missing -webkit-backdrop-filter", msg);
+    });
+  } else {
+    ok(
+      "all " +
+        backdropBlocksChecked +
+        " backdrop-filter blocks across styles.css & cart.css carry matching -webkit-backdrop-filter"
+    );
+  }
+
+  if (!vhMaxHeightBlocksChecked) {
+    fail(
+      "CSS 100vh max-height parity scan",
+      "0 100vh max-height blocks found -- the parser or stylesheets changed and nothing was checked"
+    );
+  } else if (vhOnlyMaxHeight.length) {
+    vhOnlyMaxHeight.forEach(function (msg) {
+      fail("100vh max-height without 100dvh override", msg);
+    });
+  } else {
+    ok(
+      "all " +
+        vhMaxHeightBlocksChecked +
+        " 100vh max-height blocks across styles.css & cart.css carry a 100dvh override"
+    );
+  }
+})();
+
 /* ---------- 3) JSON-LD validity ---------- */
 section("JSON-LD validity");
 /* Every shipped page: the top-level ones AND the generated product and

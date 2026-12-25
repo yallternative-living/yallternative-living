@@ -461,6 +461,89 @@ async function runEngine(engine, check, log) {
       );
       await context.close();
     }
+
+    // -- 5. mobile nav drawer anchors flush below .site-header (with and without backdrop-filter)
+    {
+      const context = await makeContext(browser, {
+        device: { viewport: { width: 390, height: 844 } }
+      });
+      const page = await context.newPage();
+      await page.goto(`${BASE}/index.html`, { waitUntil: "domcontentloaded" });
+      await sleep(800);
+      await page.click(".nav-toggle");
+      await page.waitForSelector(".nav-links.open", { timeout: 5000 });
+      await page.waitForFunction(
+        () => {
+          const nav = document.querySelector(".nav-links.open");
+          if (!nav) return false;
+          const cs = getComputedStyle(nav);
+          return (
+            cs.visibility === "visible" &&
+            cs.opacity === "1" &&
+            (cs.transform === "none" || cs.transform === "matrix(1, 0, 0, 1, 0, 0)")
+          );
+        },
+        { timeout: 3000 }
+      );
+
+      const measureDrawer = () =>
+        page.evaluate(() => {
+          const header = document.querySelector(".site-header");
+          const nav = document.querySelector(".nav-links");
+          if (!header || !nav) return null;
+          const h = header.getBoundingClientRect();
+          const n = nav.getBoundingClientRect();
+          const cs = getComputedStyle(nav);
+          return {
+            open: nav.classList.contains("open"),
+            position: cs.position,
+            visibility: cs.visibility,
+            opacity: cs.opacity,
+            headerBottom: Math.round(h.bottom * 10) / 10,
+            navTop: Math.round(n.top * 10) / 10,
+            navLeft: Math.round(n.left * 10) / 10,
+            navRight: Math.round(n.right * 10) / 10,
+            navBottom: Math.round(n.bottom * 10) / 10,
+            navHeight: Math.round(n.height * 10) / 10,
+            viewportW: window.innerWidth,
+            viewportH: window.innerHeight
+          };
+        });
+
+      const normal = await measureDrawer();
+      const isFlush = (g) =>
+        !!g &&
+        g.open &&
+        g.visibility === "visible" &&
+        g.opacity === "1" &&
+        Math.abs(g.navTop - g.headerBottom) <= 2 &&
+        g.navLeft <= 1 &&
+        g.navRight >= g.viewportW - 1 &&
+        g.navHeight > 100 &&
+        g.navBottom <= g.viewportH + 1;
+
+      check(
+        `${engine.name}: mobile .nav-links.open sits flush below .site-header`,
+        isFlush(normal),
+        JSON.stringify(normal)
+      );
+
+      // Simulate Safari < 18 / unsupported backdrop-filter on .site-header:
+      // the drawer must stay anchored flush under the header, not jump to 100vh.
+      await page.addStyleTag({
+        content:
+          ".site-header { backdrop-filter: none !important; -webkit-backdrop-filter: none !important; }"
+      });
+      await sleep(100);
+      const noBackdrop = await measureDrawer();
+      check(
+        `${engine.name}: mobile .nav-links.open stays flush below .site-header without backdrop-filter`,
+        isFlush(noBackdrop),
+        JSON.stringify(noBackdrop)
+      );
+
+      await context.close();
+    }
   } finally {
     await browser.close();
   }
@@ -517,6 +600,51 @@ async function runMobileProfile(profile, check, log) {
     );
     check(`${profile.name}: no horizontal overflow`, !result.hScroll, "page scrolls sideways");
     check(`${profile.name}: no page errors`, errors.length === 0, errors.join("; "));
+
+    await page.click(".nav-toggle");
+    await page.waitForSelector(".nav-links.open", { timeout: 5000 });
+    await page.waitForFunction(
+      () => {
+        const nav = document.querySelector(".nav-links.open");
+        if (!nav) return false;
+        const cs = getComputedStyle(nav);
+        return (
+          cs.visibility === "visible" &&
+          cs.opacity === "1" &&
+          (cs.transform === "none" || cs.transform === "matrix(1, 0, 0, 1, 0, 0)")
+        );
+      },
+      { timeout: 3000 }
+    );
+    const drawer = await page.evaluate(() => {
+      const header = document.querySelector(".site-header");
+      const nav = document.querySelector(".nav-links");
+      if (!header || !nav) return null;
+      const h = header.getBoundingClientRect();
+      const n = nav.getBoundingClientRect();
+      const cs = getComputedStyle(nav);
+      return {
+        open: nav.classList.contains("open"),
+        visibility: cs.visibility,
+        opacity: cs.opacity,
+        headerBottom: Math.round(h.bottom * 10) / 10,
+        navTop: Math.round(n.top * 10) / 10,
+        navBottom: Math.round(n.bottom * 10) / 10,
+        navHeight: Math.round(n.height * 10) / 10,
+        viewportH: window.innerHeight
+      };
+    });
+    check(
+      `${profile.name}: mobile .nav-links.open sits flush below .site-header`,
+      !!drawer &&
+        drawer.open &&
+        drawer.visibility === "visible" &&
+        drawer.opacity === "1" &&
+        Math.abs(drawer.navTop - drawer.headerBottom) <= 2 &&
+        drawer.navHeight > 100 &&
+        drawer.navBottom <= drawer.viewportH + 1,
+      JSON.stringify(drawer)
+    );
     await context.close();
   } finally {
     await browser.close();
