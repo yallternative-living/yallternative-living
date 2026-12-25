@@ -1927,23 +1927,27 @@ function createStaticServer(port = 8082) {
         const click = await pdp.evaluate(async () => {
           const modal = document.querySelector("#lightboxRitualWrap #modalRitualSection");
           const page = document.getElementById("pdpRitualSection");
-          const labels = modal.querySelectorAll("label.pdp-ritual-item");
-          const label = Array.from(labels).find((l) => {
-            const cb = l.querySelector(".pdp-ritual-checkbox");
+          const tiles = modal.querySelectorAll(".pdp-ritual-item");
+          const tile = Array.from(tiles).find((t) => {
+            const cb = t.querySelector(".pdp-ritual-checkbox");
             return cb && !cb.disabled;
           });
-          if (!label) return { missing: true };
-          const own = label.querySelector(".pdp-ritual-checkbox");
-          const pid = label.getAttribute("data-product-id");
+          if (!tile) return { missing: true };
+          const own = tile.querySelector(".pdp-ritual-checkbox");
+          const pid = tile.getAttribute("data-product-id");
           const pageRow = page.querySelector('.pdp-ritual-item[data-product-id="' + pid + '"]');
           const pageBox = pageRow && pageRow.querySelector(".pdp-ritual-checkbox");
           const total = () => modal.querySelector(".pdp-ritual-total-price").textContent.trim();
           const before = { own: own.checked, page: pageBox && pageBox.checked, total: total() };
-          (label.querySelector(".pdp-ritual-item-name") || label).click();
+          const nameEl = tile.querySelector(".pdp-ritual-item-name");
+          if (nameEl) nameEl.click();
+          const afterNameClick = own.checked;
+          own.click();
           await new Promise((r) => setTimeout(r, 200));
           return {
             pid,
             before,
+            afterNameClick,
             after: { own: own.checked, page: pageBox && pageBox.checked, total: total() },
             pageBoxFound: !!pageBox
           };
@@ -1952,15 +1956,16 @@ function createStaticServer(port = 8082) {
           !click.missing &&
           click.pageBoxFound &&
           click.before.own === true &&
+          click.afterNameClick === true &&
           click.after.own === false &&
           click.after.page === click.before.page &&
           click.after.total !== click.before.total
         ) {
           console.log(
-            `✅ Lightbox label toggles its own ${click.pid} box (total ${click.before.total} -> ${click.after.total}); the page's box is untouched.`
+            `✅ Lightbox checkbox toggles its own ${click.pid} box (total ${click.before.total} -> ${click.after.total}); name click and page box are untouched.`
           );
         } else {
-          console.log("❌ Lightbox ritual label toggled the wrong checkbox:", click);
+          console.log("❌ Lightbox ritual checkbox interaction failed:", click);
           exitCode = 1;
         }
       } catch (e) {
