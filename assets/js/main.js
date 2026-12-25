@@ -2570,14 +2570,7 @@
     var next = group.querySelector('input[type="radio"]:not([disabled])');
     if (!next) return;
     next.checked = true;
-    var evt;
-    if (typeof Event === "function") {
-      evt = new Event("change", { bubbles: true });
-    } else {
-      evt = document.createEvent("Event");
-      evt.initEvent("change", true, false);
-    }
-    next.dispatchEvent(evt);
+    next.dispatchEvent(new Event("change", { bubbles: true }));
   }
 
   /* What the page's stock badge and quantity cap count: the size selected
@@ -9293,7 +9286,7 @@
       if (grid.getBoundingClientRect().top >= stack) return;
       var chips = document.getElementById("shopActiveFilters");
       var anchor = chips && !chips.hidden && chips.offsetParent !== null ? chips : countEl || grid;
-      var y = window.pageYOffset + anchor.getBoundingClientRect().top - stack - 8;
+      var y = window.scrollY + anchor.getBoundingClientRect().top - stack - 8;
       try {
         window.scrollTo({ top: Math.max(0, y), left: 0, behavior: "instant" });
       } catch {
@@ -14017,7 +14010,7 @@
     var DEBOUNCE_MS = 65;
 
     function canPrefetch() {
-      var conn = navigator.connection || navigator.mozConnection || navigator.webkitConnection;
+      var conn = navigator.connection;
       if (conn) {
         if (conn.saveData === true) return false;
         var et = String(conn.effectiveType || "").toLowerCase();
