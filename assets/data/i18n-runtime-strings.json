@@ -3705,6 +3705,15 @@
       "verify": [
         "box_member_sold_out"
       ]
+    },
+    {
+      "key": "tpl.ugcPostContext",
+      "text": " by {handle} (opens in new tab)",
+      "source": "assets/js/main.js",
+      "verify": [
+        "tpl.ugcPostContext"
+      ],
+      "note": "UGC social post link sr-only context suffix"
     }
   ]
 }

@@ -837,7 +837,7 @@
     "auto.verifiedBuyer.73a425": "Verified buyer",
     "auto.verifiedCustomer.759b59": "Verified Customer",
     "auto.vibe.becbde": "Vibe",
-    "auto.viewPost.996d8e": "View Post ↗",
+    "auto.viewPost.996d8e": "View Post",
     "auto.whatsIncluded.9af1d4": "What's included",
     "auto.workshop.13b8fe": "Workshop",
     "auto.orderAheadPickUp.baf029": "Order Ahead / Pick Up Here",
@@ -1482,6 +1482,7 @@
     "tpl.err_box_invalid_choice": "\"{key}\" is not a choice this box needs.",
     "tpl.err_box_missing_choice": "Please choose a {variant} for the {product} in your box.",
     "tpl.err_box_unavailable_choice": "That {variant} of the {product} can't go in a box.",
-    "tpl.err_box_member_sold_out": "{product} ({variant}) is sold out, so the box can't be made up that way."
+    "tpl.err_box_member_sold_out": "{product} ({variant}) is sold out, so the box can't be made up that way.",
+    "tpl.ugcPostContext": " by {handle} (opens in new tab)"
   }
 }

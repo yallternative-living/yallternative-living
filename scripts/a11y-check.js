@@ -434,6 +434,34 @@ const INTERACTIVE_STATES = [
       }
       return "gift card balance open";
     `
+  },
+  {
+    name: "spanish @390",
+    pages: ["index.html", "shop.html"],
+    storage: { "yl-lang": "es" },
+    settle: 400,
+    open: `
+      ${OPEN_HELPERS}
+      var activeLang = document.documentElement.getAttribute("data-yl-lang");
+      if (activeLang !== "es") {
+        throw new Error("expected Spanish mode (data-yl-lang='es'), found " + JSON.stringify(activeLang));
+      }
+      var postLinks = assertAll(".ugc-post-link", 1, "UGC post links");
+      for (var i = 0; i < postLinks.length; i++) {
+        var link = postLinks[i];
+        if (link.hasAttribute("aria-label")) {
+          throw new Error("expected .ugc-post-link without hardcoded aria-label");
+        }
+        if (link.getAttribute("lang") !== "es") {
+          throw new Error("expected .ugc-post-link to carry lang='es' from applyLangMarks");
+        }
+        var text = (link.textContent || "").replace(/\\s+/g, " ").trim();
+        if (text.indexOf("Ver publicación") !== 0) {
+          throw new Error("expected translated .ugc-post-link text starting with 'Ver publicación', got " + JSON.stringify(text));
+        }
+      }
+      return "es mode, " + postLinks.length + " ugc post links";
+    `
   }
 ];
 
@@ -508,7 +536,26 @@ const INTERACTIVE_INCOMPLETE_BASELINE = {
      plus obscured/backdrop color-contrast and link-in-text-block nodes;
      0 violations). */
   "shop.html [dark] {gift card balance open @390}": 5,
-  "shop.html [light] {gift card balance open @390}": 5
+  "shop.html [light] {gift card balance open @390}": 5,
+  /* Spanish-mode mobile scans carry the same at-rest chrome and UGC cards as
+     {mobile @390} (measured 38 on index.html and 84 on shop.html with 3 UGC
+     cards: base 35 + 3 and base 81 + 3). */
+  "index.html [dark] {spanish @390}": {
+    base: 35,
+    perElement: [{ selector: ".ugc-card", allowance: 1 }]
+  },
+  "index.html [light] {spanish @390}": {
+    base: 35,
+    perElement: [{ selector: ".ugc-card", allowance: 1 }]
+  },
+  "shop.html [dark] {spanish @390}": {
+    base: 81,
+    perElement: [{ selector: ".ugc-card", allowance: 1 }]
+  },
+  "shop.html [light] {spanish @390}": {
+    base: 81,
+    perElement: [{ selector: ".ugc-card", allowance: 1 }]
+  }
 };
 const INTERACTIVE_INCOMPLETE_DEFAULT = 0;
 
@@ -796,13 +843,22 @@ async function scanAndRecord(page, label, axeSource, incompleteByPage, pin, skip
           const page = await context.newPage();
           try {
             await page.setViewport(INTERACTIVE_VIEWPORT);
-            await page.evaluateOnNewDocument((t) => {
-              try {
-                window.localStorage.setItem("yl-theme", t);
-              } catch {
-                /* storage unavailable -- the attribute set after load still applies */
-              }
-            }, theme);
+            await page.evaluateOnNewDocument(
+              (t, extraStorage) => {
+                try {
+                  window.localStorage.setItem("yl-theme", t);
+                  if (extraStorage) {
+                    Object.keys(extraStorage).forEach((k) => {
+                      window.localStorage.setItem(k, extraStorage[k]);
+                    });
+                  }
+                } catch {
+                  /* storage unavailable -- the attribute set after load still applies */
+                }
+              },
+              theme,
+              state.storage || null
+            );
             await page.goto(`http://127.0.0.1:${boundPort}/${pageName}`, {
               waitUntil: "networkidle2",
               timeout: 30000
