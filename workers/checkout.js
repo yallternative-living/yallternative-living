@@ -271,7 +271,7 @@ import {
   uncountedTickets,
   unwindRefusedSession
 } from "./routes/inventory.js";
-import { fetchSiteFile } from "./state/site-fetch.js";
+import { fetchCachedSiteResponse, responseServedAt } from "./state/site-fetch.js";
 import { productStock, unitFor } from "./state/stock-units.js";
 
 const GIFT_CARD_ID = "yallternative-gift-card";
@@ -353,30 +353,17 @@ function applySales(catalog) {
 // Fetch + cache the canonical catalog from the deployed site so prices here
 // always match assets/data/products.json (the single source of truth).
 async function loadCatalog(env, ctx) {
-  const url = `${env.SITE_ORIGIN}/assets/data/products.json`;
-  const cache = typeof caches !== "undefined" ? caches.default : null;
-  const cacheKey = new Request(url);
-  let res = cache ? await cache.match(cacheKey) : null;
-  if (!res) {
-    res = await fetchSiteFile(url);
-    if (res.ok && ctx && cache) {
-      const toCache = new Response(res.clone().body, res);
-      toCache.headers.set("Cache-Control", "max-age=300");
-      ctx.waitUntil(cache.put(cacheKey, toCache));
-    }
-  }
-  if (!res.ok) throw new Error("Could not load product catalog");
+  const res = await fetchCachedSiteResponse(`${env.SITE_ORIGIN}/assets/data/products.json`, ctx);
+  if (!res || !res.ok) throw new Error("Could not load product catalog");
   const catalog = applySales(await res.json());
   /* When the site served this copy, in the site's own clock (Netlify's Date
      header survives the edge cache, so a cache hit still reports the ORIGIN
      fetch). The inventory ledger uses it to refuse a reseed from a catalog
      older than the last owner correction. Non-enumerable: nothing that
      serialises or fingerprints the catalog should see it. */
-  const dateHeader =
-    res.headers && typeof res.headers.get === "function" ? res.headers.get("date") : null;
-  const served = Date.parse(dateHeader || "");
+  const served = responseServedAt(res);
   Object.defineProperty(catalog, "fetchedAt", {
-    value: Number.isFinite(served) ? served : Date.now(),
+    value: served !== null ? served : Date.now(),
     enumerable: false,
     configurable: true,
     writable: true
@@ -416,26 +403,13 @@ async function loadCatalog(env, ctx) {
 // pickup order has to be taxed at the market rather than the buyer's home
 // address, so failures here are non-fatal -- see resolvePickupAddress.
 async function loadEvents(env, ctx) {
-  const url = `${env.SITE_ORIGIN}/assets/data/events.json`;
-  const cache = typeof caches !== "undefined" ? caches.default : null;
-  const cacheKey = new Request(url);
-  let res = cache ? await cache.match(cacheKey) : null;
-  if (!res) {
-    res = await fetchSiteFile(url);
-    if (res.ok && ctx && cache) {
-      const toCache = new Response(res.clone().body, res);
-      toCache.headers.set("Cache-Control", "max-age=300");
-      ctx.waitUntil(cache.put(cacheKey, toCache));
-    }
-  }
-  if (!res.ok) throw new Error("Could not load events");
+  const res = await fetchCachedSiteResponse(`${env.SITE_ORIGIN}/assets/data/events.json`, ctx);
+  if (!res || !res.ok) throw new Error("Could not load events");
   const events = await res.json();
   // When the site served it (see loadCatalog): ticket rows in the inventory
   // ledger are seeded from this file, guarded by this time.
-  const dateHeader =
-    res.headers && typeof res.headers.get === "function" ? res.headers.get("date") : null;
-  const served = Date.parse(dateHeader || "");
-  if (events && typeof events === "object" && Number.isFinite(served)) {
+  const served = responseServedAt(res);
+  if (events && typeof events === "object" && served !== null) {
     Object.defineProperty(events, "fetchedAt", {
       value: served,
       enumerable: false,
