@@ -6783,15 +6783,17 @@
               })
               .join("") +
             "</div>" +
-            '<button class="carousel-arrow carousel-prev" aria-label="Previous appearance">&#8249;</button>' +
-            '<button class="carousel-arrow carousel-next" aria-label="Next appearance">&#8250;</button>' +
+            '<button type="button" class="carousel-arrow carousel-prev" aria-label="Previous appearance">&#8249;</button>' +
+            '<button type="button" class="carousel-arrow carousel-next" aria-label="Next appearance">&#8250;</button>' +
             '<div class="carousel-dots">' +
             displayPast
               .map(function (_, i) {
                 return (
-                  '<button class="carousel-dot' +
+                  '<button type="button" class="carousel-dot' +
                   (i === 0 ? " active" : "") +
-                  '" aria-label="Go to slide ' +
+                  '"' +
+                  (i === 0 ? ' aria-current="true"' : "") +
+                  ' aria-label="Go to slide ' +
                   (i + 1) +
                   '" data-i18n-tpl-aria-label="tpl.goToSlide"' +
                   i18nVarsAttr({ n: i + 1 }) +
@@ -6801,6 +6803,7 @@
                 );
               })
               .join("") +
+            '<button type="button" class="carousel-pause" aria-pressed="false" aria-label="Pause slide rotation">&#10074;&#10074;</button>' +
             "</div>";
 
           if (sortedPast.length > 3) {
@@ -6916,60 +6919,121 @@
      each run used to add another matchMedia("change") listener that kept a
      closure over the previous, now-detached cards alive. Bound once. */
   var pastEventsMqlBound = false;
+  var pastEventsMqlHandler = null;
+  var pastEventsActiveAutoplay = null;
 
   function setupPastEventsRotation(container) {
     var inner = container.querySelector(".events-carousel-inner");
     var cards = container.querySelectorAll(".event-card");
     var dots = container.querySelectorAll(".carousel-dot");
+    var pauseBtn = container.querySelector(".carousel-pause");
     if (!inner || cards.length <= 1) return;
 
+    if (pastEventsActiveAutoplay) {
+      pastEventsActiveAutoplay.stop();
+    }
+
     var currentIndex = 0;
-    var paused = false;
+    var reducedMotion = !!(
+      window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches
+    );
+    var userPaused = reducedMotion;
+    var interactionPaused = false;
 
     var autoplay = createAutoplayManager(function () {
       if (!container.querySelector(".events-carousel-inner")) {
         autoplay.stop();
         return;
       }
-      if (!paused) goToIndex(currentIndex + 1);
+      if (!userPaused && !interactionPaused) goToIndex(currentIndex + 1);
     }, 4000);
+    pastEventsActiveAutoplay = autoplay;
+
+    function syncPauseButton() {
+      if (!pauseBtn) return;
+      pauseBtn.setAttribute("aria-pressed", userPaused ? "true" : "false");
+      pauseBtn.setAttribute(
+        "aria-label",
+        userPaused ? "Resume slide rotation" : "Pause slide rotation"
+      );
+      pauseBtn.textContent = userPaused ? "\u25B6" : "\u275A\u275A";
+    }
+
+    function syncSlideState() {
+      for (var i = 0; i < cards.length; i++) {
+        var isActive = i === currentIndex;
+        cards[i].classList.toggle("active", isActive);
+        if (isActive) {
+          cards[i].removeAttribute("inert");
+          cards[i].removeAttribute("aria-hidden");
+        } else {
+          cards[i].setAttribute("inert", "");
+          cards[i].setAttribute("aria-hidden", "true");
+        }
+      }
+      for (var j = 0; j < dots.length; j++) {
+        var isDotActive = j === currentIndex;
+        dots[j].classList.toggle("active", isDotActive);
+        if (isDotActive) {
+          dots[j].setAttribute("aria-current", "true");
+        } else {
+          dots[j].removeAttribute("aria-current");
+        }
+      }
+    }
 
     function goToIndex(index) {
       if (!container.querySelector(".events-carousel-inner")) return;
-      cards[currentIndex].classList.remove("active");
-      if (dots[currentIndex]) dots[currentIndex].classList.remove("active");
-
       currentIndex = getWrappedIndex(index, cards.length);
-
-      cards[currentIndex].classList.add("active");
-      if (dots[currentIndex]) dots[currentIndex].classList.add("active");
+      syncSlideState();
       inner.style.transform = "translateX(-" + currentIndex * 100 + "%)";
     }
 
     function enterCarouselMode() {
       currentIndex = 0;
       inner.style.transform = "translateX(0)";
-      for (var i = 0; i < cards.length; i++) cards[i].classList.remove("active");
-      cards[0].classList.add("active");
-      for (var j = 0; j < dots.length; j++) dots[j].classList.remove("active");
-      if (dots[0]) dots[0].classList.add("active");
-      autoplay.start();
+      syncSlideState();
+      if (!userPaused) {
+        autoplay.start();
+      } else {
+        autoplay.stop();
+      }
     }
 
     function exitCarouselMode() {
       autoplay.stop();
       inner.style.transform = "";
-      for (var i = 0; i < cards.length; i++) cards[i].classList.remove("active");
+      for (var i = 0; i < cards.length; i++) {
+        cards[i].classList.remove("active");
+        cards[i].removeAttribute("inert");
+        cards[i].removeAttribute("aria-hidden");
+      }
     }
 
     var mql = window.matchMedia("(max-width: 768px)");
+    pastEventsMqlHandler = function () {
+      if (mql.matches) {
+        enterCarouselMode();
+      } else {
+        exitCarouselMode();
+      }
+    };
     if (!pastEventsMqlBound) {
       pastEventsMqlBound = true;
       mql.addEventListener("change", function () {
-        if (mql.matches) {
-          enterCarouselMode();
-        } else {
-          exitCarouselMode();
+        if (pastEventsMqlHandler) pastEventsMqlHandler();
+      });
+    }
+
+    if (pauseBtn) {
+      syncPauseButton();
+      pauseBtn.addEventListener("click", function () {
+        userPaused = !userPaused;
+        syncPauseButton();
+        if (userPaused) {
+          autoplay.stop();
+        } else if (mql.matches) {
+          autoplay.start();
         }
       });
     }
@@ -6977,10 +7041,10 @@
     setupCarouselInteraction(
       container,
       function () {
-        paused = true;
+        interactionPaused = true;
       },
       function () {
-        paused = false;
+        interactionPaused = false;
       }
     );
 
@@ -6990,11 +7054,11 @@
       inner,
       function (delta) {
         goToIndex(currentIndex + delta);
-        autoplay.start();
+        if (!userPaused) autoplay.start();
       },
       function (index) {
         goToIndex(index);
-        autoplay.start();
+        if (!userPaused) autoplay.start();
       }
     );
 
@@ -16309,6 +16373,7 @@
       initApothecaryQuiz: shopTools.initApothecaryQuiz,
       analyticsBeforeSend: analyticsBeforeSend,
       analyticsAllowedQuery: analyticsAllowedQuery,
+      setupPastEventsRotation: setupPastEventsRotation,
       _resetState: function () {
         wishCache = null;
         wishSet = null;
@@ -16319,6 +16384,12 @@
         if (tokenQueryCache) tokenQueryCache.clear();
         if (expandCache) expandCache.clear();
         if (searchResultCache) searchResultCache.clear();
+        if (pastEventsActiveAutoplay) {
+          pastEventsActiveAutoplay.stop();
+          pastEventsActiveAutoplay = null;
+        }
+        pastEventsMqlBound = false;
+        pastEventsMqlHandler = null;
       }
     };
   }

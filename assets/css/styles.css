@@ -4277,7 +4277,8 @@ section {
 
 /* Hide carousel controls on wide screens */
 .carousel-arrow,
-.carousel-dots {
+.carousel-dots,
+.carousel-pause {
   display: none;
 }
 
@@ -4349,6 +4350,7 @@ section {
   .carousel-dots {
     display: flex;
     justify-content: center;
+    align-items: center;
     gap: 0;
     margin-top: 16px;
   }
@@ -4389,6 +4391,35 @@ section {
   }
   .carousel-dot:hover::before {
     border-color: var(--paper);
+  }
+  .carousel-pause {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 28px;
+    height: 28px;
+    margin-left: 8px;
+    padding: 0 6px;
+    border-radius: 999px;
+    border: 1px solid var(--hide);
+    background: var(--ink-2);
+    color: var(--paper);
+    font-size: 0.7rem;
+    line-height: 1;
+    cursor: pointer;
+    transition:
+      background 0.2s,
+      border-color 0.2s,
+      color 0.2s;
+  }
+  .carousel-pause:hover,
+  .carousel-pause[aria-pressed="true"] {
+    border-color: var(--whiskey);
+    color: var(--whiskey);
+  }
+  .carousel-pause:focus-visible {
+    outline: 2px solid var(--whiskey);
+    outline-offset: 2px;
   }
 }
 
