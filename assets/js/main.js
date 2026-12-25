@@ -9,6 +9,21 @@
 (function () {
   "use strict";
 
+  var utils =
+    (typeof window !== "undefined" && window.YL_UTILS) ||
+    (typeof module !== "undefined" && module.exports && typeof require === "function"
+      ? require("./storefront-utils.js")
+      : {});
+  var todayInEastern = utils.todayInEastern;
+  var attrEsc = utils.escapeHtml;
+  var safeLinkUrl = utils.safeLinkUrl;
+  var rootAbsImage = utils.rootAbsImage;
+  var getVolumePricingRules = utils.getVolumePricingRules;
+  var getProductMap = utils.getProductMap;
+  var bundlePriceFor = utils.bundlePriceFor;
+  var bundleMembersAvailable = utils.bundleMembersAvailable;
+  var getLoyaltyConfig = utils.getLoyaltyConfig;
+
   /* First-4-cards-eager applies only when the grid is showing its default,
      unfiltered order (state.filter === "all" in buildFilters, or the plain
      renderCards(shopGrid, data.products) call with no filter UI at all) --
@@ -1023,13 +1038,27 @@
         button.textContent = buttonLabel;
       };
 
-      fetch(form.action, {
+      callFetchWithTimeoutJson(form.action, {
         method: "POST",
         body: new FormData(form),
         headers: { Accept: "application/json" }
       })
-        .then(function (res) {
-          if (!res.ok) throw new Error("Signup rejected: " + res.status);
+        .then(function (result) {
+          var data = result.data;
+          var hasError =
+            !data ||
+            typeof data !== "object" ||
+            Array.isArray(data) ||
+            Boolean(data.error) ||
+            (Array.isArray(data.errors) ? data.errors.length > 0 : Boolean(data.errors)) ||
+            data.ok === false ||
+            data.success === false ||
+            data.status === "error";
+          if (!result.ok || !result.isJson || hasError) {
+            throw new Error("Signup rejected: " + result.status);
+          }
+          var oldFallback = form.querySelector(".form-fallback-note");
+          if (oldFallback) oldFallback.remove();
           var box = form.closest(".footer-signup");
           if (box) {
             box.classList.add("is-subscribed");
@@ -1252,47 +1281,41 @@
       };
       waitForFormTurnstile(form)
         .then(function () {
-          return fetch(form.action, {
+          return callFetchWithTimeoutJson(form.action, {
             method: "POST",
             body: new FormData(form),
             headers: { Accept: "application/json" }
           });
         })
-        .then(function (res) {
-          return res
-            .json()
-            .catch(function () {
-              return null;
-            })
-            .then(function (body) {
-              /* Success is the Worker SAYING so ({ ok: true, sent: true }), not
-                 merely a 200: a proxy or edge page that answers 200 with
-                 HTML used to wipe the form and thank the shopper for a
-                 message that went nowhere. */
-              if (res.ok && body && body.sent === true) {
-                var oldFallback = form.querySelector(".form-fallback-note");
-                if (oldFallback) oldFallback.remove();
-                if (wrap) {
-                  wrap.classList.add("is-submitted");
-                  if (typeof wrap.scrollIntoView === "function") {
-                    wrap.scrollIntoView({ behavior: "smooth", block: "nearest" });
-                  }
-                  focusConfirmation(wrap.querySelector(".review-form-confirm"));
-                }
-                form.reset();
-                resetFormTurnstile(form);
-                restoreBtn();
-              } else {
-                resetFormTurnstile(form);
-                restoreBtn();
-                showFormFallback(
-                  form,
-                  (body && body.error) ||
-                    "Could not send your review right now. Please email it directly to ",
-                  "shop@yallternativeliving.com"
-                );
+        .then(function (result) {
+          var body = result.isJson ? result.data : null;
+          /* Success is the Worker SAYING so ({ ok: true, sent: true }), not
+             merely a 200: a proxy or edge page that answers 200 with
+             HTML used to wipe the form and thank the shopper for a
+             message that went nowhere. */
+          if (result.ok && body && body.sent === true) {
+            var oldFallback = form.querySelector(".form-fallback-note");
+            if (oldFallback) oldFallback.remove();
+            if (wrap) {
+              wrap.classList.add("is-submitted");
+              if (typeof wrap.scrollIntoView === "function") {
+                wrap.scrollIntoView({ behavior: "smooth", block: "nearest" });
               }
-            });
+              focusConfirmation(wrap.querySelector(".review-form-confirm"));
+            }
+            form.reset();
+            resetFormTurnstile(form);
+            restoreBtn();
+          } else {
+            resetFormTurnstile(form);
+            restoreBtn();
+            showFormFallback(
+              form,
+              (body && body.error) ||
+                "Could not send your review right now. Please email it directly to ",
+              "shop@yallternativeliving.com"
+            );
+          }
         })
         .catch(function () {
           resetFormTurnstile(form);
@@ -1305,6 +1328,29 @@
         });
     });
   });
+
+  /* Shared fetch-with-timeout + safe JSON helper (assets/js/storefront-utils.js). */
+  function callFetchWithTimeoutJson(url, options) {
+    var helper =
+      window.YL_FETCH_JSON ||
+      (utils && utils.YL_FETCH_JSON) ||
+      (typeof module !== "undefined" && module.exports && typeof require === "function"
+        ? require("./storefront-utils.js").YL_FETCH_JSON
+        : null);
+    if (helper && typeof helper.fetchWithTimeoutJson === "function") {
+      return helper.fetchWithTimeoutJson(url, options);
+    }
+    return fetch(url, options).then(function (res) {
+      return res.json().then(
+        function (data) {
+          return { res: res, ok: !!res.ok, status: res.status, data: data, isJson: true };
+        },
+        function () {
+          return { res: res, ok: !!res.ok, status: res.status, data: null, isJson: false };
+        }
+      );
+    });
+  }
 
   /* Inline "this form isn't hooked up yet" notice, used by the contact and
      newsletter handlers while their provider IDs are still placeholders.
@@ -1422,47 +1468,41 @@
       };
       waitForFormTurnstile(form)
         .then(function () {
-          return fetch(form.action, {
+          return callFetchWithTimeoutJson(form.action, {
             method: "POST",
             body: new FormData(form),
             headers: { Accept: "application/json" }
           });
         })
-        .then(function (res) {
-          return res
-            .json()
-            .catch(function () {
-              return null;
-            })
-            .then(function (body) {
-              /* Success is the Worker SAYING so ({ ok: true, sent: true }), not
-                 merely a 200: a proxy or edge page that answers 200 with
-                 HTML used to wipe the form and thank the shopper for a
-                 message that went nowhere. */
-              if (res.ok && body && body.sent === true) {
-                var oldFallback = form.querySelector(".form-fallback-note");
-                if (oldFallback) oldFallback.remove();
-                if (col) {
-                  col.classList.add("is-submitted");
-                  if (typeof col.scrollIntoView === "function") {
-                    col.scrollIntoView({ behavior: "smooth", block: "start" });
-                  }
-                  focusConfirmation(col.querySelector(".contact-form-confirm"));
-                }
-                form.reset();
-                resetFormTurnstile(form);
-                restoreBtn();
-              } else {
-                resetFormTurnstile(form);
-                restoreBtn();
-                showFormFallback(
-                  form,
-                  (body && body.error) ||
-                    "Could not send your message right now. Please email us directly at ",
-                  "hello@yallternativeliving.com"
-                );
+        .then(function (result) {
+          var body = result.isJson ? result.data : null;
+          /* Success is the Worker SAYING so ({ ok: true, sent: true }), not
+             merely a 200: a proxy or edge page that answers 200 with
+             HTML used to wipe the form and thank the shopper for a
+             message that went nowhere. */
+          if (result.ok && body && body.sent === true) {
+            var oldFallback = form.querySelector(".form-fallback-note");
+            if (oldFallback) oldFallback.remove();
+            if (col) {
+              col.classList.add("is-submitted");
+              if (typeof col.scrollIntoView === "function") {
+                col.scrollIntoView({ behavior: "smooth", block: "start" });
               }
-            });
+              focusConfirmation(col.querySelector(".contact-form-confirm"));
+            }
+            form.reset();
+            resetFormTurnstile(form);
+            restoreBtn();
+          } else {
+            resetFormTurnstile(form);
+            restoreBtn();
+            showFormFallback(
+              form,
+              (body && body.error) ||
+                "Could not send your message right now. Please email us directly at ",
+              "hello@yallternativeliving.com"
+            );
+          }
         })
         .catch(function () {
           resetFormTurnstile(form);
@@ -1495,33 +1535,6 @@
      Events" while the countdown -- which reads local time -- still had it
      running. Same technique the dispatch badge already uses. */
 
-  /**
-   * Returns today's calendar date in America/New_York as YYYY-MM-DD.
-   * @return {string} ISO date string (YYYY-MM-DD).
-   */
-  function todayInEastern() {
-    try {
-      var parts = new Intl.DateTimeFormat("en-CA", {
-        timeZone: "America/New_York",
-        year: "numeric",
-        month: "2-digit",
-        day: "2-digit"
-      }).formatToParts(new Date());
-      var map = {};
-      parts.forEach(function (pt) {
-        map[pt.type] = pt.value;
-      });
-      if (map.year && map.month && map.day) {
-        return map.year + "-" + map.month + "-" + map.day;
-      }
-    } catch (e) {
-      void e;
-    }
-    /* An engine without full ICU (or without America/New_York) falls back to
-       UTC, which is what this used to do everywhere. */
-    return new Date().toISOString().slice(0, 10);
-  }
-
   /* ---------- shared: read a CMS feature switch ----------
      window.YL_CONTENT is generated from assets/data/content.json, so it is
      the authority for every /admin toggle. Several switches shipped read by
@@ -1539,24 +1552,6 @@
   function siteFlagEnabled(name) {
     var site = (window.YL_CONTENT && window.YL_CONTENT.site) || {};
     return site[name] !== false;
-  }
-
-  /* ---------- shared: escape a value for safe use inside an HTML attribute ---------- */
-
-  /**
-   * Escapes characters for safe inclusion inside HTML attributes.
-   * @param {*} str Raw input value.
-   * @return {string} HTML-escaped string representation.
-   */
-  function attrEsc(str) {
-    if (str == null) return "";
-    return String(str)
-      .replace(/&/g, "&amp;")
-      .replace(/</g, "&lt;")
-      .replace(/>/g, "&gt;")
-      .replace(/"/g, "&quot;")
-      .replace(/'/g, "&#39;")
-      .replace(/`/g, "&#96;");
   }
 
   /* ---------- shared: CMS text into a CSS attribute selector ----------
@@ -1717,33 +1712,6 @@
     return "/" + s.replace(/^(?:\.\.\/)+/, "").replace(/^\.\//, "");
   }
 
-  /**
-   * Refuses unsafe schemes (e.g. javascript:) and control characters from links.
-   * @param {?string} url Raw URL.
-   * @return {string} Clean URL or empty string.
-   */
-  function safeLinkUrl(url) {
-    if (!url) return "";
-    var raw = String(url);
-    var cleaned = "";
-    for (var i = 0; i < raw.length; i++) {
-      var code = raw.charCodeAt(i);
-      // Everything at or below 0x20 is a space or a control character, and
-      // 0x7F is DEL -- none of them belong inside a URL.
-      if (code > 32 && code !== 127) cleaned += raw.charAt(i);
-    }
-    if (!cleaned) return "";
-    var scheme = /^([a-zA-Z][a-zA-Z0-9+.-]*):/.exec(cleaned);
-    if (scheme) {
-      var name = scheme[1].toLowerCase();
-      if (name !== "http" && name !== "https" && name !== "mailto") return "";
-      return cleaned;
-    }
-    // No scheme at all -- "shop.html", "/journal.html", "#gift-cards",
-    // "//example.com". A relative reference can't execute.
-    return cleaned;
-  }
-
   /* ---------- shared: Markdown renderer for journal post text ----------
      ONE implementation, in assets/js/markdown.js, shared with the build:
      scripts/build-site-data.js renders every post into its own static page
@@ -1828,18 +1796,6 @@
      "assets/img/x.jpg" resolves to /products/assets/... there and 404s.
      Every image path this file renders goes through this: root-absolute is
      correct from any page of the site. */
-  /**
-   * Converts an image path to a root-absolute path for consistency across nested routes.
-   * @param {?string} src Raw image path.
-   * @return {string} Root-absolute or unmodified URL.
-   */
-  function rootAbsImage(src) {
-    var s = String(src || "").trim();
-    if (!s) return "";
-    if (/^(?:[a-z]+:)?\/\//i.test(s) || s.charAt(0) === "/" || s.indexOf("data:") === 0) return s;
-    return "/" + s.replace(/^(?:\.\.\/)+/, "").replace(/^\.\//, "");
-  }
-
   /**
    * Generates responsive <picture> HTML using AVIF/WebP variants from image manifest.
    * @param {!Object} p Product catalog item.
@@ -2241,35 +2197,6 @@
      is a common, reasonable urgency-signal convention (roughly the point a
      shopper should worry it might sell out before they act), not a magic
      number tied to real analytics. */
-  function getVolumePricingRules() {
-    if (window.YL_PRODUCTS && Array.isArray(window.YL_PRODUCTS.volumePricing)) {
-      return window.YL_PRODUCTS.volumePricing.filter(function (r) {
-        return r && r.enabled !== false;
-      });
-    }
-    if (
-      window.YL_PRODUCTS &&
-      window.YL_PRODUCTS.shop &&
-      Array.isArray(window.YL_PRODUCTS.shop.volumePricing)
-    ) {
-      return window.YL_PRODUCTS.shop.volumePricing.filter(function (r) {
-        return r && r.enabled !== false;
-      });
-    }
-    return [
-      {
-        id: "salves-2oz",
-        name: "2 oz Salve Multi-Buy",
-        category: "salves",
-        qualifyingVariant: "2 oz",
-        minQuantity: 2,
-        unitPrice: 15,
-        label: "2+ for $15 each",
-        enabled: true
-      }
-    ];
-  }
-
   function normalizeVariantLabel(label) {
     return String(label == null ? "" : label)
       .trim()
@@ -3034,30 +2961,6 @@
     );
   }
   var VARIANT_LABEL_MIRROR_CHARS = 20;
-
-  /* ---------- Global Product Map Index (O(1) lookups) ---------- */
-  var productMapCache = null;
-
-  function getProductMap() {
-    var products = (window.YL_PRODUCTS && window.YL_PRODUCTS.products) || [];
-    var bundles = (window.YL_PRODUCTS && window.YL_PRODUCTS.bundles) || [];
-    var expectedCount = products.length + bundles.length * 2;
-    if (!productMapCache || productMapCache.size !== expectedCount) {
-      productMapCache = new Map();
-      products.forEach(function (p) {
-        if (p && p.id) {
-          productMapCache.set(p.id, p);
-        }
-      });
-      bundles.forEach(function (b) {
-        if (b && b.id) {
-          productMapCache.set(b.id, b);
-          productMapCache.set("bundle-" + b.id, b);
-        }
-      });
-    }
-    return productMapCache;
-  }
 
   /* ---------- Wishlist / "Saved For Later" (localStorage + in-memory cache) ---------- */
   var wishCache = null;
@@ -3947,6 +3850,14 @@
       else state.submitBtn.textContent = "Saving…";
     }
 
+    var restoreRestockBtn = function () {
+      if (!state.submitBtn) return;
+      state.submitBtn.disabled = false;
+      var btnSpan = state.submitBtn.querySelector("span");
+      if (btnSpan) btnSpan.textContent = "Notify Me When in Stock";
+      else state.submitBtn.textContent = "Notify Me When in Stock";
+    };
+
     var restockPayload = {};
     new FormData(state.form).forEach(function (value, key) {
       restockPayload[key] = typeof value === "string" ? value : "";
@@ -3957,36 +3868,44 @@
     restockToken
       .then(function (restockTs) {
         if (restockTs) restockPayload["cf-turnstile-response"] = restockTs;
-        return fetch(restockEndpoint, {
+        return callFetchWithTimeoutJson(restockEndpoint, {
           method: "POST",
           headers: { "Content-Type": "application/json", Accept: "application/json" },
           body: JSON.stringify(restockPayload)
         });
       })
-      .then(function (res) {
-        if (!res.ok) throw new Error("Signup failed");
-        resetFormTurnstile(state.form);
-        state.form.hidden = true;
-        if (state.successMsg) state.successMsg.hidden = false;
-        /* Restock Alert: fires only on a real, confirmed /api/restock submit --
-           never on the honeypot's fake-success branch above, and never when
-           the endpoint isn't configured (handled by the early return above
-           this fetch). */
-        if (typeof window.plausible === "function") {
-          var prodIdInput = document.getElementById("restockProductId");
-          window.plausible("Restock Alert", {
-            props: { product: prodIdInput ? prodIdInput.value : "unknown" }
-          });
+      .then(function (result) {
+        var body = result.isJson ? result.data : null;
+        if (result.ok && body && body.success === true) {
+          var oldFallback = state.form.querySelector(".form-fallback-note");
+          if (oldFallback) oldFallback.remove();
+          resetFormTurnstile(state.form);
+          state.form.hidden = true;
+          if (state.successMsg) state.successMsg.hidden = false;
+          /* Restock Alert: fires only on a real, confirmed /api/restock submit --
+             never on the honeypot's fake-success branch above, and never when
+             the endpoint isn't configured (handled by the early return above
+             this fetch). */
+          if (typeof window.plausible === "function") {
+            var prodIdInput = document.getElementById("restockProductId");
+            window.plausible("Restock Alert", {
+              props: { product: prodIdInput ? prodIdInput.value : "unknown" }
+            });
+          }
+        } else {
+          resetFormTurnstile(state.form);
+          restoreRestockBtn();
+          var serverError = body && typeof body.error === "string" ? body.error.trim() : "";
+          showFormFallback(
+            state.form,
+            serverError || "That didn't go through. Please email us instead: ",
+            "shop@yallternativeliving.com"
+          );
         }
       })
       .catch(function () {
         resetFormTurnstile(state.form);
-        if (state.submitBtn) {
-          state.submitBtn.disabled = false;
-          var btnSpan = state.submitBtn.querySelector("span");
-          if (btnSpan) btnSpan.textContent = "Notify Me When in Stock";
-          else state.submitBtn.textContent = "Notify Me When in Stock";
-        }
+        restoreRestockBtn();
         showFormFallback(
           state.form,
           "That didn't go through. Please email us instead: ",
@@ -4731,16 +4650,6 @@
      in scripts/build-site-data.js run the identical rule and the four MUST
      agree -- the Worker is what actually charges, so a mismatch means the
      card advertises a price the customer is not billed. */
-  function bundlePriceFor(bundle, baseSum, deltaSum) {
-    var deltas = Number(deltaSum) || 0;
-    var fixed = bundle && bundle.price;
-    if (typeof fixed === "number" && isFinite(fixed) && fixed > 0) {
-      return Math.round((fixed + deltas) * 100) / 100;
-    }
-    var pct = (bundle && bundle.discountPercent) || 0;
-    return Math.round(((Number(baseSum) || 0) + deltas) * (1 - pct / 100) * 100) / 100;
-  }
-
   function bundleVariantSelectId(bundleId, productId) {
     return "bundle-variant-" + bundleId + "-" + productId;
   }
@@ -4809,18 +4718,6 @@
       '<p class="bundle-variant-error" role="alert" hidden></p>' +
       "</div>"
     );
-  }
-
-  /* A gift set whose member is sold out, out of tracked stock or not yet
-     released is not on sale: the Worker refuses it (assertBundleMembersAvailable
-     in workers/checkout.js), so the shop must not offer it. Same three fields
-     the product cards read, and the same rule cart.js applies to a saved set. */
-  function bundleMembersAvailable(b, pMap) {
-    if (!b || !Array.isArray(b.productIds)) return true;
-    return b.productIds.every(function (id) {
-      var p = pMap && typeof pMap.get === "function" ? pMap.get(id) : null;
-      return !p || !(p.comingSoon === true || p.stock === 0 || p.inStock === false);
-    });
   }
 
   /* The shop's scent filter, for a gift set: a set has no scent of its own,
@@ -5178,17 +5075,6 @@
       '<p class="ingredients-caveat">Have a sensitivity or allergy? Double-check this list before use, and message us with any questions.</p>' +
       "</details>"
     );
-  }
-
-  function getLoyaltyConfig() {
-    var site = (window.YL_CONTENT && window.YL_CONTENT.site) || {};
-    return {
-      name: site.loyaltyPointsName || "Alt-Points",
-      singular: site.loyaltyPointsSingular || "Alt-Point",
-      rate: Number(site.loyaltyPointsPerDollar) > 0 ? Number(site.loyaltyPointsPerDollar) : 1,
-      emoji: site.loyaltyBadgeEmoji || "★",
-      enabled: site.enableLoyaltyPoints !== false
-    };
   }
 
   function getDispatchBadgeHTML(p) {
@@ -7467,25 +7353,23 @@
       waitForFormTurnstile(form)
         .then(function (marketTs) {
           if (marketTs) marketPayload["cf-turnstile-response"] = marketTs;
-          return fetch(form.action, {
+          return callFetchWithTimeoutJson(form.action, {
             method: "POST",
             headers: { "Content-Type": "application/json", Accept: "application/json" },
             body: JSON.stringify(marketPayload)
-          }).then(function (res) {
-            return res.json().then(function (body) {
-              return { ok: res.ok, body: body || {} };
-            });
           });
         })
         .then(function (result) {
+          var body =
+            result.isJson && result.data && typeof result.data === "object" ? result.data : {};
           resetFormTurnstile(form);
           if (button) {
             button.disabled = false;
             button.textContent = label;
           }
-          if (result.ok && result.body.ok) {
+          if (result.ok && body.ok) {
             say(
-              result.body.message || "You're on the list. We'll write the day before each market.",
+              body.message || "You're on the list. We'll write the day before each market.",
               false
             );
             if (emailInput) emailInput.value = "";
@@ -7496,7 +7380,7 @@
               window.plausible("Market Alert Signup");
             }
           } else {
-            say(result.body.error || "That didn't save. Please try again in a moment.", true);
+            say(body.error || "That didn't save. Please try again in a moment.", true);
           }
         })
         .catch(function () {
@@ -16091,7 +15975,7 @@
         wishCache = null;
         wishSet = null;
         cachedTheme = null;
-        productMapCache = null;
+        if (typeof utils.resetProductMapCache === "function") utils.resetProductMapCache();
         searchIndexCache = null;
         recentlyViewedCache = null;
         if (tokenQueryCache) tokenQueryCache.clear();

@@ -19,16 +19,16 @@
    rendering the "thanks!" page if something above fails or these globals
    aren't ready yet.
    ========================================================== */
+/* global module, require */
 (function () {
   "use strict";
 
-  /* "$25" for whole dollars, "$12.34" only when there are cents -- the same
-     rule as YLCart.money() and main.js formatMoney(). Kept local because
-     the unit harness runs this file without the cart. */
-  function money(n) {
-    var cents = Math.round((Number(n) || 0) * 100);
-    return cents % 100 === 0 ? "$" + cents / 100 : "$" + (cents / 100).toFixed(2);
-  }
+  var utils =
+    (typeof window !== "undefined" && window.YL_UTILS) ||
+    (typeof module !== "undefined" && module.exports && typeof require === "function"
+      ? require("./storefront-utils.js")
+      : {});
+  var money = utils.money;
 
   /* Both of those are once-per-order actions, but nothing stopped this page
      from running them again on every load of the same URL. Refreshing the
