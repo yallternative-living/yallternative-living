@@ -48,6 +48,7 @@ const ASSETS_TO_CACHE = [
   '/welcome.html',
   '/assets/css/styles.css',
   '/assets/css/cart.css',
+  '/assets/css/orders.css',
   '/assets/js/dispatch.js',
   '/assets/js/storefront-utils.js',
   '/assets/js/main.js',

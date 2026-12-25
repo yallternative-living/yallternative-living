@@ -1609,7 +1609,7 @@ window.YL_PRODUCTS = {
     },
     {
       "question": "What's your return policy?",
-      "answer": "Opened or used salves, scrubs, balms, and soaks are final sale for hygiene reasons; once the seal's broken, it's yours. Unworn apparel and still-sealed items can be exchanged within 14 days of delivery: email us your order number and we'll get it started (you cover the exchange postage unless we goofed). Arrived broken or wrong? That's on us: email us within 7 days with a photo of the item and the packaging and we'll make it right with a replacement or a refund. The full wording is on our [shipping & returns page](policies.html)."
+      "answer": "Opened or used salves, scrubs, balms, and soaks are final sale for hygiene reasons; once the seal's broken, it's yours. Unworn apparel and still-sealed items can be exchanged within 14 days of delivery: open your order on [Your Orders](orders.html) to start a request (or email orders@yallternativeliving.com with your order number; you cover the exchange postage unless we goofed). Arrived broken or wrong? That's on us: submit a damage claim with photos on [Your Orders](orders.html) (or email orders@yallternativeliving.com) within 7 days and we'll make it right with a replacement or a refund. The full wording is on our [shipping & returns page](policies.html)."
     },
     {
       "question": "How do refunds work?",

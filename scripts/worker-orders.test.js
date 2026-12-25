@@ -1122,8 +1122,8 @@ async function testList() {
   });
   eq(
     Object.keys(data).sort(),
-    ["loyalty", "orders"],
-    "the body holds orders and loyalty, nothing else"
+    ["claimToken", "claimTokenExpiresAt", "claims", "loyalty", "orders"],
+    "the body holds orders, loyalty, claims, and the short-lived claim session token, nothing else"
   );
   eq(
     data.orders.map((o) => o.sessionId),
@@ -1135,8 +1135,17 @@ async function testList() {
   assert(!text.includes("Bob"), "and nothing of another customer's");
   eq(
     Object.keys(data.orders[0]).sort(),
-    ["amountTotalCents", "currency", "items", "placedAt", "sessionId", "status", "trackingUrl"],
-    "each order: date, items, total, currency, status, tracking, reference"
+    [
+      "amountTotalCents",
+      "claims",
+      "currency",
+      "items",
+      "placedAt",
+      "sessionId",
+      "status",
+      "trackingUrl"
+    ],
+    "each order: date, items, total, currency, status, tracking, reference, claims"
   );
   eq(
     Object.keys(data.orders[0].items[0]).sort(),
