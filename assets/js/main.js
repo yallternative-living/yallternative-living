@@ -3514,6 +3514,39 @@
     }
   }
 
+  function addWish(id, variantLabel) {
+    var cleanId = typeof id === "string" ? id.trim() : "";
+    if (!cleanId) return false;
+    var cleanVariant = typeof variantLabel === "string" ? variantLabel.trim() : "";
+    var list = getWishlist().slice();
+    var exists = list.some(function (e) {
+      return (
+        e.id === cleanId &&
+        (e.variantLabel === cleanVariant ||
+          (cleanVariant && e.variantLabel === "" && isDefaultVariantOption(cleanId, cleanVariant)))
+      );
+    });
+    if (!exists) {
+      list.push({ id: cleanId, variantLabel: cleanVariant });
+      saveWishlist(list);
+      syncWishButtons(cleanId);
+      if (typeof window.plausible === "function") {
+        window.plausible("Wishlist Add", { props: { product: cleanId } });
+      }
+    } else {
+      updateWishBadge();
+      renderWishDrawer();
+      syncWishButtons(cleanId);
+    }
+    return !exists;
+  }
+
+  window.YL_WISHLIST = {
+    getWishlist: getWishlist,
+    isWished: isWished,
+    add: addWish
+  };
+
   /**
    * Generates a stateless shareable link encoding saved wishlist items and variants.
    *

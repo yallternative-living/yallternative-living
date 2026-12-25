@@ -1011,7 +1011,7 @@
     {
       "key": "tpl.checkoutErrorAnnounce",
       "text": "Checkout error: {message}",
-      "source": "assets/js/cart.js",
+      "source": "assets/js/buy-now.js",
       "verify": [
         "tpl.checkoutErrorAnnounce"
       ],
@@ -1065,7 +1065,7 @@
     {
       "key": "cart.checkoutOffline",
       "text": "Looks like you're offline. Check your connection, then try Checkout again.",
-      "source": "assets/js/cart.js",
+      "source": "assets/js/buy-now.js",
       "verify": [
         "cart.checkoutOffline"
       ],
@@ -1097,6 +1097,42 @@
         "tpl.cartRemovedAnnounce"
       ],
       "note": "the live-region announcement after a line is removed"
+    },
+    {
+      "key": "cart.saveForLater",
+      "text": "Save for later",
+      "source": "assets/js/cart.js",
+      "verify": [
+        "cart.saveForLater"
+      ],
+      "note": "the secondary Save for later button on eligible cart drawer lines"
+    },
+    {
+      "key": "tpl.cartSaved",
+      "text": "Saved {item} for later.",
+      "source": "assets/js/cart.js",
+      "verify": [
+        "tpl.cartSaved"
+      ],
+      "note": "the saved-for-later notice beside Undo; {item} is the product name"
+    },
+    {
+      "key": "tpl.cartSavedAnnounce",
+      "text": "Saved {item} for later. Undo available",
+      "source": "assets/js/cart.js",
+      "verify": [
+        "tpl.cartSavedAnnounce"
+      ],
+      "note": "the live-region announcement after a line is saved for later"
+    },
+    {
+      "key": "tpl.cartVariantAnnounce",
+      "text": "{item} updated to {variant}, estimated total {total}",
+      "source": "assets/js/cart.js",
+      "verify": [
+        "tpl.cartVariantAnnounce"
+      ],
+      "note": "the live-region announcement after switching a line item's variant inside the cart drawer"
     },
     {
       "key": "tpl.cartQtyAnnounce",
@@ -3389,7 +3425,7 @@
     {
       "key": "cart.oneOfItsItems",
       "text": "one of its items",
-      "source": "assets/js/cart.js",
+      "source": "assets/js/buy-now.js",
       "verify": [
         "one of its items"
       ]
@@ -3397,7 +3433,7 @@
     {
       "key": "tpl.cartRemovedComingSoon",
       "text": "Not available yet: {item} was removed from your cart.",
-      "source": "assets/js/cart.js",
+      "source": "assets/js/buy-now.js",
       "verify": [
         "tpl.cartRemovedComingSoon"
       ]
@@ -3405,7 +3441,7 @@
     {
       "key": "tpl.cartRemovedMemberUnavailable",
       "text": "{item} was removed from your cart: {member} is unavailable.",
-      "source": "assets/js/cart.js",
+      "source": "assets/js/buy-now.js",
       "verify": [
         "tpl.cartRemovedMemberUnavailable"
       ]
@@ -3413,7 +3449,7 @@
     {
       "key": "tpl.cartRemovedSoldOut",
       "text": "Sold out: {item} was removed from your cart.",
-      "source": "assets/js/cart.js",
+      "source": "assets/js/buy-now.js",
       "verify": [
         "tpl.cartRemovedSoldOut"
       ]

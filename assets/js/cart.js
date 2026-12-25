@@ -713,28 +713,25 @@
    * @param {!Object} item The item to add.
    * @return {!Array<!Object>} New items array containing the merged item.
    */
+  function findLineIndex(list, key, skipIdx) {
+    for (var i = 0; i < list.length; i++) {
+      if (i !== skipIdx && lineKey(list[i]) === key) return i;
+    }
+    return -1;
+  }
+
   function addToList(items, item) {
     var list = items.slice();
     applyOptionStock(item);
-    var key = lineKey(item);
-    var found = null;
-    for (var i = 0; i < list.length; i++) {
-      if (lineKey(list[i]) === key) {
-        found = list[i];
-        break;
-      }
-    }
+    var idx = findLineIndex(list, lineKey(item));
+    var found = idx !== -1 ? list[idx] : null;
     var room = roomFor(
       list,
       item,
       item.maxQty || item.maxQty === 0 ? item.maxQty : found && found.maxQty
     );
     if (found) {
-      // room 0: the product's other lines already hold every unit, so this
-      // line keeps what it has rather than growing.
       if (room !== 0) found.qty = clampQty(found.qty + item.qty, room);
-      // A later add can supply a fresher maxQty (e.g. stock was updated
-      // between page loads); keep whichever is present.
       if (item.maxQty || item.maxQty === 0) found.maxQty = item.maxQty;
       if (item.stockKey) found.stockKey = item.stockKey;
     } else if (room !== 0) {
@@ -742,6 +739,61 @@
       list.push(item);
     }
     return list;
+  }
+
+  function isOptionSoldOut(opt) {
+    return !!(opt && (opt.soldOut === true || opt.stock === 0));
+  }
+
+  function changeVariantInList(items, key, nextLabel, product) {
+    var list = (items || []).slice();
+    var idx = findLineIndex(list, key);
+    var orig = idx !== -1 ? list[idx] : null;
+    if (
+      !orig ||
+      orig.id === GIFT_CARD_ID ||
+      orig.id === "custom-box" ||
+      normalizeBundleVariants(orig.bundleVariants)
+    ) {
+      return { items: list, item: orig, key: key, changed: false };
+    }
+    var p = product || catalogEntry(orig.id);
+    var opts = p && p.variants && Array.isArray(p.variants.options) ? p.variants.options : null;
+    var opt =
+      opts && opts.length >= 2
+        ? opts.filter(function (o) {
+            return o && o.label === nextLabel;
+          })[0]
+        : null;
+    if (!opt || isOptionSoldOut(opt) || orig.variantLabel === opt.label) {
+      return { items: list, item: orig, key: key, changed: false };
+    }
+    var updated = Object.assign({}, orig, {
+      variantLabel: opt.label,
+      variantDelta: Number(opt.priceDelta) || 0
+    });
+    applyOptionStock(updated, p);
+    var nextKey = lineKey(updated);
+    var existingIdx = findLineIndex(list, nextKey, idx);
+    var cap =
+      updated.maxQty || updated.maxQty === 0
+        ? updated.maxQty
+        : existingIdx !== -1
+          ? list[existingIdx].maxQty
+          : null;
+    list[idx] = updated;
+    var room = roomFor(list, updated, cap);
+    if (existingIdx !== -1) {
+      var existing = Object.assign({}, list[existingIdx]);
+      if (room !== 0) existing.qty = clampQty(existing.qty + updated.qty, room);
+      if (updated.maxQty || updated.maxQty === 0) existing.maxQty = updated.maxQty;
+      if (updated.stockKey) existing.stockKey = updated.stockKey;
+      list[existingIdx] = existing;
+      list.splice(idx, 1);
+      return { items: list, item: existing, key: nextKey, changed: true };
+    }
+    if (room !== null && room > 0) updated.qty = clampQty(updated.qty, room);
+    return { items: list, item: updated, key: nextKey, changed: true };
   }
 
   // The exact payload shape workers/checkout.js validates. Gift-card lines
@@ -1521,6 +1573,7 @@
       physicalSubtotal: physicalSubtotal,
       totalCount: totalCount,
       addToList: addToList,
+      changeVariantInList: changeVariantInList,
       optionCounted: optionCounted,
       stockOptionKey: stockOptionKey,
       applyOptionStock: applyOptionStock,
@@ -1805,12 +1858,7 @@
   }
 
   function catalogProduct(id) {
-    var data = window.YL_PRODUCTS;
-    var list = data && Array.isArray(data.products) ? data.products : [];
-    for (var i = 0; i < list.length; i++) {
-      if (list[i] && list[i].id === id) return list[i];
-    }
-    return null;
+    return catalogEntry(id);
   }
 
   /* The three catalog fields that take a product off sale -- the same three
@@ -2125,9 +2173,6 @@
       );
       state.storageNotice = "";
     } catch (err) {
-      /* Storage full or blocked -- the cart still works for this page view,
-         it just won't survive a reload. Say so once, quietly, rather than
-         letting the shopper discover it after closing the tab. */
       if (isQuotaError(err)) {
         state.storageNotice = "Cart saved for this visit only — this device's storage is full.";
       }
@@ -2270,38 +2315,9 @@
       });
     }
 
-    drawer.addEventListener("keydown", (e) => {
-      if (e.key === "Escape") {
-        closeDrawer();
-        return;
-      }
-      if (e.key === "Tab") {
-        /* A disabled Apply button or a collapsed gift-note textarea still
-           matches the selector but cannot take focus, so trapping against
-           them dumped focus out of the drawer at exactly the wrong moment.
-           Keep only controls that can actually receive it. */
-        var focusables = Array.prototype.filter.call(
-          drawer.querySelectorAll(
-            'button, a[href], input, select, textarea, [tabindex]:not([tabindex="-1"])'
-          ),
-          isFocusable
-        );
-        if (!focusables.length) return;
-        var first = focusables[0];
-        var last = focusables[focusables.length - 1];
-
-        if (e.shiftKey) {
-          if (document.activeElement === first) {
-            e.preventDefault();
-            last.focus();
-          }
-        } else {
-          if (document.activeElement === last) {
-            e.preventDefault();
-            first.focus();
-          }
-        }
-      }
+    drawer.addEventListener("keydown", function (e) {
+      if (e.key === "Escape") closeDrawer();
+      else if (e.key === "Tab" && a11y && a11y.trapTabFocus) a11y.trapTabFocus(e, drawer);
     });
 
     /* Delegated from the DRAWER, not from .yl-cart-items. The undo button
@@ -2333,11 +2349,18 @@
         changeQty(key, 1);
       } else if (action === "dec") changeQty(key, -1);
       else if (action === "remove") removeLine(key);
+      else if (action === "save") saveForLater(key);
       else if (action === "undo") undoRemove();
       else if (action === "close") closeDrawer();
     });
 
     drawer.addEventListener("change", (e) => {
+      var variantSel =
+        e.target && e.target.closest ? e.target.closest('[data-cart-action="variant"]') : null;
+      if (variantSel) {
+        changeVariant(variantSel.getAttribute("data-key"), variantSel.value);
+        return;
+      }
       var sel = e.target && e.target.closest && e.target.closest(".yl-cart-upsell-variant");
       var btn = sel && sel.closest(".yl-cart-upsell-wrap")?.querySelector("[data-upsell-add]");
       if (!btn || btn.classList.contains("is-added")) return;
@@ -2371,21 +2394,14 @@
       );
     });
 
-    // aria-live region for screen-reader cart announcements.
-    liveEl = document.createElement("div");
-    liveEl.className = "sr-only";
-    liveEl.setAttribute("aria-live", "polite");
-    document.body.appendChild(liveEl);
-
-    /* The dispatch countdown re-renders on every drawer render, and it used to
-       carry aria-live itself: replacing the node re-announced "Order in next
-       3h 04m..." after every quantity change. The visible badge is now inert
-       and this separate region -- which render() never rebuilds -- is written
-       to only when the message actually changes. */
-    dispatchLiveEl = document.createElement("div");
-    dispatchLiveEl.className = "sr-only";
-    dispatchLiveEl.setAttribute("aria-live", "polite");
-    document.body.appendChild(dispatchLiveEl);
+    liveEl =
+      a11y && a11y.ensureLiveRegion
+        ? a11y.ensureLiveRegion({ tagName: "div", className: "sr-only", atomic: false })
+        : null;
+    dispatchLiveEl =
+      a11y && a11y.ensureLiveRegion
+        ? a11y.ensureLiveRegion({ tagName: "div", className: "sr-only", atomic: false })
+        : null;
   }
 
   function isFocusable(el) {
@@ -2426,11 +2442,13 @@
      line, so focus never leaves the line the shopper is editing. */
   function restoreLineFocus(key, action) {
     var order =
-      action === "inc"
-        ? ["inc", "dec", "remove"]
-        : action === "dec"
-          ? ["dec", "inc", "remove"]
-          : ["remove", "inc", "dec"];
+      action === "variant"
+        ? ["variant", "inc", "dec", "remove"]
+        : action === "inc"
+          ? ["inc", "dec", "remove"]
+          : action === "dec"
+            ? ["dec", "inc", "remove"]
+            : ["remove", "inc", "dec"];
     for (var i = 0; i < order.length; i++) {
       var el = lineControl(key, order[i]);
       if (el && isFocusable(el)) return focusQuietly(el);
@@ -2819,6 +2837,11 @@
     var buyingGC = !!(opts && opts.buyingGC);
     var showCheckoutNote = !!(opts && opts.showCheckoutNote);
     var share = opts && Number(opts.share) > 0 ? Number(opts.share) : 0;
+    var left = tr(
+      "tpl.cartCardLeft",
+      { amount: money(card.balance) },
+      money(card.balance) + " available"
+    );
     var balText = buyingGC
       ? tr(
           "cart.giftCardPaused",
@@ -2826,18 +2849,8 @@
           "Paused — gift cards cannot be used to buy another gift card."
         )
       : share > 0
-        ? money(share) +
-          " applied · " +
-          tr(
-            "tpl.cartCardLeft",
-            { amount: money(card.balance) },
-            money(card.balance) + " available"
-          )
-        : tr(
-            "tpl.cartCardLeft",
-            { amount: money(card.balance) },
-            money(card.balance) + " available"
-          );
+        ? money(share) + " applied · " + left
+        : left;
     return (
       '<div class="yl-cart-giftcard-applied">' +
       '<div class="yl-cart-giftcard-applied-info">' +
@@ -3047,7 +3060,7 @@
            two lines at roughly 2:1 against the drawer. --paper-dim is the
            site's muted *text* token and clears AA. */
         var recipientText = it.giftRecipientEmail
-          ? '<span class="yl-cart-recipient" style="display:block; font-size:0.75rem; color:var(--paper-dim);">' +
+          ? '<span class="yl-cart-recipient">' +
             escapeHtml(
               tr(
                 "tpl.cartRecipient",
@@ -3058,6 +3071,7 @@
             "</span>"
           : "";
 
+        var prod = catalogProduct(it.id);
         var productHref = "";
         if (it.id && String(it.id).indexOf(TICKET_ID_PREFIX) === 0) {
           productHref = "/events.html";
@@ -3065,7 +3079,7 @@
           it.id &&
           it.id !== "custom-box" &&
           String(it.id).indexOf("bundle-") !== 0 &&
-          catalogProduct(it.id)
+          prod
         ) {
           productHref = "/products/" + encodeURIComponent(it.id) + ".html";
         }
@@ -3076,6 +3090,81 @@
             escapeHtml(it.name) +
             "</a>"
           : '<span class="yl-cart-name">' + escapeHtml(it.name) + "</span>";
+
+        var variantOpts =
+          prod &&
+          prod.variants &&
+          Array.isArray(prod.variants.options) &&
+          prod.variants.options.length >= 2 &&
+          it.id !== GIFT_CARD_ID &&
+          it.id !== "custom-box" &&
+          !lineBundleChoices
+            ? prod.variants.options
+            : null;
+        var variantHTML = "";
+        if (variantOpts) {
+          var soldOutTxt = tr("shop.soldOut", null, "Sold out");
+          var vName = prod.variants.name || "Variant";
+          var vAria = tr(
+            "tpl.variantFor",
+            { variant: vName, product: it.name },
+            vName + " for " + it.name
+          );
+          variantHTML =
+            '<select class="yl-cart-variant-select" name="cart-variant" data-cart-action="variant" data-key="' +
+            escapeAttr(key) +
+            '" aria-label="' +
+            escapeAttr(vAria) +
+            '">' +
+            variantOpts
+              .map(function (opt) {
+                var d = Number(opt.priceDelta) || 0;
+                var deltaStr = "";
+                if (d) {
+                  var absD = Math.abs(d);
+                  deltaStr =
+                    " (" + (d > 0 ? "+" : "-") + (absD % 1 === 0 ? "$" + absD : money(absD)) + ")";
+                }
+                var so = isOptionSoldOut(opt);
+                var label = opt.label + deltaStr + (so ? " (" + soldOutTxt + ")" : "");
+                return (
+                  '<option value="' +
+                  escapeAttr(opt.label) +
+                  '"' +
+                  (opt.label === it.variantLabel ? " selected" : "") +
+                  (so ? " disabled" : "") +
+                  ">" +
+                  escapeHtml(label) +
+                  "</option>"
+                );
+              })
+              .join("") +
+            "</select>";
+        } else if (variantText) {
+          variantHTML =
+            '<span class="yl-cart-variant">' +
+            (isGiftCardAmount
+              ? escapeHtml(
+                  tr(
+                    "tpl.cartGiftCardAmount",
+                    { amount: money(uPrice) },
+                    "Amount: " + money(uPrice)
+                  )
+                )
+              : tr("tpl.cartVariant", { variant: variantText }, "Variant: " + variantText)) +
+            "</span>";
+        }
+        var canSave = !!(prod && it.id !== GIFT_CARD_ID && it.id !== "custom-box");
+        var saveLbl = canSave ? tr("cart.saveForLater", null, "Save for later") : "";
+        var saveBtnHTML = canSave
+          ? '<button type="button" class="yl-cart-save-btn" data-cart-action="save" data-key="' +
+            escapeAttr(key) +
+            '" aria-label="' +
+            escapeAttr(saveLbl + ": " + it.name) +
+            '">' +
+            escapeHtml(saveLbl) +
+            "</button>"
+          : "";
 
         return (
           '<div class="yl-cart-line yl-cart-item">' +
@@ -3091,19 +3180,7 @@
           cartSvg("trash", 14, "yl-icon") +
           "</button>" +
           "</div>" +
-          (variantText
-            ? '<span class="yl-cart-variant">' +
-              (isGiftCardAmount
-                ? escapeHtml(
-                    tr(
-                      "tpl.cartGiftCardAmount",
-                      { amount: money(uPrice) },
-                      "Amount: " + money(uPrice)
-                    )
-                  )
-                : tr("tpl.cartVariant", { variant: variantText }, "Variant: " + variantText)) +
-              "</span>"
-            : "") +
+          variantHTML +
           (lineContents
             ? '<span class="yl-cart-variant yl-cart-line-contents">' +
               escapeHtml(lineContents) +
@@ -3111,9 +3188,7 @@
             : "") +
           (recipientText || "") +
           (isDiscounted
-            ? '<span class="yl-cart-badge" style="display:inline-block; font-size:0.72rem; color:var(--whiskey); font-weight:600; margin-top:2px;">' +
-              escapeHtml(badgeLabel) +
-              "</span>"
+            ? '<span class="yl-cart-badge">' + escapeHtml(badgeLabel) + "</span>"
             : "") +
           '<div class="yl-cart-actions-row">' +
           '<div class="yl-cart-qty-pill">' +
@@ -3134,7 +3209,7 @@
           "</div>" +
           '<div class="yl-cart-price-block">' +
           (isDiscounted
-            ? '<div style="display:flex; align-items:baseline; gap:4px; justify-content:flex-end;"><s style="color:var(--paper-dim); font-size:0.85em;">' +
+            ? '<div class="yl-cart-price-discount-row"><s class="yl-cart-price-strike">' +
               money(baseUnitPrice * it.qty) +
               '</s><span class="yl-cart-line-total">' +
               money(line) +
@@ -3147,6 +3222,7 @@
             : "") +
           "</div>" +
           "</div>" +
+          saveBtnHTML +
           "</div>" +
           "</div>"
         );
@@ -3527,6 +3603,49 @@
         });
       })
       .join("");
+    function codeFormHTML(o) {
+      return (
+        '<div class="yl-cart-giftcard-form' +
+        (o.formCls ? " " + o.formCls : "") +
+        '" style="display:' +
+        (o.open ? "flex" : "none") +
+        ';"><div class="yl-cart-giftcard-input-row"><input type="text" id="' +
+        o.id +
+        '" name="' +
+        o.name +
+        '" class="yl-cart-giftcard-input' +
+        (o.inputCls ? " " + o.inputCls : "") +
+        '" placeholder="' +
+        o.ph +
+        '" maxlength="' +
+        o.max +
+        '" autocomplete="off" autocapitalize="characters" spellcheck="false" aria-label="' +
+        o.aria +
+        '" value="' +
+        escapeHtml(o.draft || "") +
+        '"' +
+        (o.err ? ' aria-invalid="true" aria-describedby="' + o.msgId + '"' : "") +
+        '><button type="button" class="yl-cart-giftcard-btn' +
+        (o.btnCls ? " " + o.btnCls : "") +
+        '"' +
+        (o.loading ? " disabled" : "") +
+        ">" +
+        (o.loading ? tr("cart.checking", null, "Checking…") : tr("cart.apply", null, "Apply")) +
+        "</button></div>" +
+        (o.hint || "") +
+        (o.err
+          ? '<div class="yl-cart-giftcard-msg' +
+            (o.msgCls ? " " + o.msgCls : "") +
+            '" id="' +
+            o.msgId +
+            '" role="alert">' +
+            escapeHtml(o.err) +
+            "</div>"
+          : "") +
+        "</div>"
+      );
+    }
+
     var gcFormHTML =
       state.appliedGiftCards.length < MAX_GIFT_CARDS
         ? '<button type="button" class="yl-cart-giftcard-toggle" aria-expanded="' +
@@ -3536,34 +3655,23 @@
           (state.appliedGiftCards.length ? " Add another gift card" : " Add gift card") +
           "</button>" +
           (!state.appliedGiftCards.length || state.giftCardOpen
-            ? '<div class="yl-cart-giftcard-form"' +
-              (state.giftCardOpen ? ' style="display: flex;"' : ' style="display: none;"') +
-              ">" +
-              '<div class="yl-cart-giftcard-input-row">' +
-              '<input type="text" id="yl-cart-giftcard-input" name="gift_card_code" class="yl-cart-giftcard-input" placeholder="YALL-XXXX-XXXX-XXXX" maxlength="24" autocomplete="off" autocapitalize="characters" spellcheck="false" aria-label="Gift card code" value="' +
-              escapeHtml(state.giftCardDraft || "") +
-              '"' +
-              (state.giftCardError
-                ? ' aria-invalid="true" aria-describedby="yl-cart-giftcard-msg"'
-                : "") +
-              ">" +
-              '<button type="button" class="yl-cart-giftcard-btn"' +
-              (state.giftCardLoading ? " disabled" : "") +
-              ">" +
-              (state.giftCardLoading ? "Checking…" : "Apply") +
-              "</button>" +
-              "</div>" +
-              (state.giftCardError
-                ? '<div class="yl-cart-giftcard-msg" id="yl-cart-giftcard-msg" role="alert">' +
-                  escapeHtml(state.giftCardError) +
-                  "</div>"
-                : "") +
-              "</div>"
+            ? codeFormHTML({
+                open: state.giftCardOpen,
+                id: "yl-cart-giftcard-input",
+                name: "gift_card_code",
+                ph: "YALL-XXXX-XXXX-XXXX",
+                max: 24,
+                aria: "Gift card code",
+                draft: state.giftCardDraft,
+                err: state.giftCardError,
+                msgId: "yl-cart-giftcard-msg",
+                loading: state.giftCardLoading
+              })
             : "")
         : "";
     var giftCardHTML = '<div class="yl-cart-giftcard-wrap">' + gcRowsHTML + gcFormHTML + "</div>";
 
-    var promoHTML = enablePromoCodes ? promoSectionHTML(siteCfg, promoDiscount) : "";
+    var promoHTML = enablePromoCodes ? promoSectionHTML(siteCfg, promoDiscount, codeFormHTML) : "";
     var codesHTML = '<div class="yl-cart-codes">' + giftCardHTML + promoHTML + "</div>";
 
     var gcDiscountLinesHTML = gcShares
@@ -4361,6 +4469,48 @@
     );
   }
 
+  function changeVariant(key, nextLabel) {
+    var res = changeVariantInList(state.items, key, nextLabel);
+    if (!res.changed) {
+      render();
+      return;
+    }
+    state.items = res.items;
+    save();
+    render();
+    restoreLineFocus(res.key, "variant");
+    var total = money(cartTotals().estimatedTotal);
+    announce(
+      tr(
+        "tpl.cartVariantAnnounce",
+        { item: res.item.name, variant: res.item.variantLabel, total: total },
+        res.item.name + " updated to " + res.item.variantLabel + ", estimated total " + total
+      )
+    );
+  }
+
+  function saveForLater(key) {
+    var idx = findLineIndex(state.items, key);
+    var item = idx !== -1 ? state.items[idx] : null;
+    var id = item && item.id;
+    if (!id) return;
+    if (root.YL_WISHLIST && typeof root.YL_WISHLIST.add === "function") {
+      root.YL_WISHLIST.add(id, item.variantLabel || "");
+    } else {
+      try {
+        var list = JSON.parse(localStorage.getItem("yl-wishlist") || "[]");
+        if (!Array.isArray(list)) list = [];
+        if (list.indexOf(id) === -1) {
+          list.push(id);
+          localStorage.setItem("yl-wishlist", JSON.stringify(list));
+        }
+      } catch {
+        /* storage unavailable */
+      }
+    }
+    removeLine(key, true);
+  }
+
   /* How long a removed line can be brought back. The notice's clock is
      restarted, not run out, while someone is on it (see armUndoTimer). */
   var UNDO_MS = 8000;
@@ -4368,6 +4518,7 @@
 
   function undoNoticeHTML() {
     var name = (state.undoItem && state.undoItem.item && state.undoItem.item.name) || "item";
+    var saved = !!(state.undoItem && state.undoItem.saved);
     /* role="status": the notice is a message, and without a role it was a
        bare paragraph assistive tech had no reason to mention. The button is
        a real 44px control (cart.css); it was the browser's default grey
@@ -4375,7 +4526,11 @@
     return (
       '<p class="yl-cart-storage-notice yl-cart-undo-notice" role="status">' +
       '<span class="yl-cart-undo-text">' +
-      escapeHtml(tr("tpl.cartRemoved", { item: name }, "Removed " + name + ".")) +
+      escapeHtml(
+        saved
+          ? tr("tpl.cartSaved", { item: name }, "Saved " + name + " for later.")
+          : tr("tpl.cartRemoved", { item: name }, "Removed " + name + ".")
+      ) +
       "</span> " +
       '<button type="button" class="yl-cart-undo-btn" data-cart-action="undo">' +
       escapeHtml(tr("cart.undo", null, "Undo")) +
@@ -4415,27 +4570,28 @@
     }, ms);
   }
 
-  function removeLine(key) {
-    var idx = -1;
-    state.items.forEach((it, i) => {
-      if (idx === -1 && lineKey(it) === key) idx = i;
-    });
+  function removeLine(key, saved) {
+    var idx = findLineIndex(state.items, key);
     var removed = idx !== -1 ? state.items[idx] : null;
     if (removed) {
-      /* Removal used to be instant and final; keep the line for one Undo. */
-      state.undoItem = { item: removed, index: idx };
+      state.undoItem = { item: removed, index: idx, saved: !!saved };
       armUndoTimer(UNDO_MS);
     }
     state.items = state.items.filter((it) => lineKey(it) !== key);
     save();
     render();
     if (!removed) return;
-    /* The button that was pressed no longer exists. Undo is the one control
-       that is about the thing just done, so focus goes there (it is in the
-       dock, always on screen) and the removal is spoken. */
     restoreFooterFocus(".yl-cart-undo-btn");
     var name = removed.name || "Item";
-    announce(tr("tpl.cartRemovedAnnounce", { item: name }, "Removed " + name + ". Undo available"));
+    announce(
+      saved
+        ? tr(
+            "tpl.cartSavedAnnounce",
+            { item: name },
+            "Saved " + name + " for later. Undo available"
+          )
+        : tr("tpl.cartRemovedAnnounce", { item: name }, "Removed " + name + ". Undo available")
+    );
   }
 
   function undoRemove() {
@@ -4486,25 +4642,8 @@
   var CHECKOUT_TIMEOUT_MS = 20000;
   var GENERIC_CHECKOUT_ERROR_EN =
     "Sorry, checkout isn't available right now. Please try again in a moment.";
-  var OFFLINE_CHECKOUT_ERROR_EN =
-    "Looks like you're offline. Check your connection, then try Checkout again.";
-  /* Read at the moment of failure, not at load: the shopper may have switched
-     language since cart.js ran, and this is the last thing they see when
-     payment does not go through -- in a role="alert" (audit 2026-09-04). */
   function genericCheckoutError() {
     return tr("cart.checkoutUnavailable", null, GENERIC_CHECKOUT_ERROR_EN);
-  }
-
-  /* "Try again in a moment" is the wrong advice for a phone with no signal:
-     the moment will not help, the connection will. navigator.onLine is only
-     trustworthy when it says false, and only that case is used -- for a
-     request that never got an answer, never for a refusal the Worker made. */
-  function networkCheckoutError(err) {
-    var unanswered = !err || typeof err.checkoutStatus !== "number" || err.checkoutStatus === 0;
-    var offline = typeof navigator !== "undefined" && navigator && navigator.onLine === false;
-    return unanswered && offline
-      ? tr("cart.checkoutOffline", null, OFFLINE_CHECKOUT_ERROR_EN)
-      : genericCheckoutError();
   }
 
   function checkoutButtonLabel() {
@@ -4607,10 +4746,11 @@
       buildBuyNowPayload: buildBuyNowPayload,
       getStripePublishableKey: getStripePublishableKey,
       postCheckout: postCheckout,
-      openEmbeddedCheckout: openEmbeddedCheckout,
-      checkoutRefusal: checkoutRefusal,
-      networkCheckoutError: networkCheckoutError,
-      checkoutFailureReason: checkoutFailureReason,
+      loadModule: loadModule,
+      closeDrawer: closeDrawer,
+      serverErrorCopy: serverErrorCopy,
+      genericCheckoutError: genericCheckoutError,
+      trackCheckoutFailed: trackCheckoutFailed,
       showCheckoutError: showCheckoutError,
       announce: announce,
       tr: tr,
@@ -4663,53 +4803,11 @@
       .catch(() => {});
   }
 
-  function openEmbeddedCheckout(clientSecret, fallbackUrl) {
-    var pk = getStripePublishableKey();
-    if (!pk || !clientSecret) {
-      if (fallbackUrl) {
-        window.location = fallbackUrl;
-        return Promise.resolve({ mode: "hosted" });
-      }
-      return Promise.reject(new Error("Checkout unavailable"));
-    }
-    return loadModule("embedded-checkout", "YL_EMBEDDED_CHECKOUT")
-      .then((embedded) => {
-        return embedded.open({ pk: pk, clientSecret: clientSecret, onReady: closeDrawer });
-      })
-      .catch((err) => {
-        if (fallbackUrl) {
-          window.location = fallbackUrl;
-          return { mode: "hosted-fallback" };
-        }
-        throw err;
-      });
-  }
 
   function postCheckout(body) {
     return postJson(CHECKOUT_URL, body, CHECKOUT_TIMEOUT_MS).then((r) => {
       return { res: r.res, data: r.data };
     });
-  }
-
-  /* What a refused checkout throws. `shopperMessage` is the Worker's own
-     text, taken only from the statuses that carry curated, shopper-safe
-     words. `checkoutStatus` lets the .catch tell an infrastructure failure
-     from a refusal the shopper caused; the server's message is never
-     reported, because it can quote what the shopper typed (a gift card code,
-     a promo code) and none of that belongs in a dashboard. */
-  function checkoutRefusal(res, data) {
-    var status = res ? res.status : 0;
-    var err = new Error("Checkout unavailable");
-    if (status === 400 || status === 409 || status === 429) {
-      var raw = data && typeof data.error === "string" ? data.error.trim() : "";
-      if (data && data.errorCode) {
-        err.shopperMessage = serverErrorCopy(data.errorCode, data.errorParams, raw);
-      } else if (raw) {
-        err.shopperMessage = raw;
-      }
-    }
-    err.checkoutStatus = status;
-    return err;
   }
 
   function checkout() {
@@ -4719,26 +4817,12 @@
     checkoutPhase = "starting";
     clearRedirectGuard();
     syncCheckoutButton();
-    /* The last attempt's refusal is about the last attempt. Left in place it
-       sat above a button saying "Starting checkout…", reading as the answer
-       to a request that had not been answered yet. */
     clearCheckoutError();
 
     var stripePk = getStripePublishableKey();
     var checkoutBody = buildCartCheckoutBody(true);
-    if (stripePk) {
-      checkoutBody.uiMode = "embedded";
-    }
+    if (stripePk) checkoutBody.uiMode = "embedded";
 
-    /* Checkout Start: fired at the moment the checkout POST actually goes
-       out (not on an earlier click that got swallowed by the in-flight
-       guard above), so a real dashboard can build the Add to Cart ->
-       Checkout Start -> Purchase funnel this shop didn't have visibility
-       into before -- see docs/research-2026-09-01/research-L-analytics.md
-       §3. window.plausible is the Umami adapter main.js defines at the top
-       of the page; guarded the same way every other call site in this
-       codebase is (absent under file://, or with an ad/tracker blocker),
-       so a missing adapter can never throw or block checkout itself. */
     track("Checkout Start", {
       itemCount: totalCount(state.items),
       subtotalCents: Math.round(subtotal(state.items) * 100),
@@ -4750,241 +4834,44 @@
       checkoutPhase = "";
     }
 
-    postCheckout(checkoutBody)
-      .then((out) => {
-        var res = out.res;
-        var data = out.data;
-        /* A 200 whose `promo.applied` is false would land the shopper on a
-           full-price Stripe page after the drawer showed money coming off.
-           The Worker refuses such carts with a 400 now; this keeps an older
-           Worker from redirecting past the discount either way. */
-        var promoSkipped =
-          state.appliedPromo &&
-          data &&
-          data.promo &&
-          data.promo.applied === false &&
-          data.promo.reason;
-        var clientSecret = data && (data.clientSecret || data.client_secret);
-        if (res && res.ok) rememberCheckoutSession(data);
-        if (res && res.ok && stripePk && clientSecret && !promoSkipped) {
-          return openEmbeddedCheckout(clientSecret, data.url || "").then((result) => {
-            settle();
-            if (result && (result.mode === "hosted" || result.mode === "hosted-fallback")) {
-              markRedirecting();
-              return result;
-            }
-            render();
-            return result;
-          });
-        }
-        if (res && res.ok && data && data.url && !promoSkipped) {
-          settle();
-          markRedirecting();
-          window.location = data.url;
-          return;
-        }
-        /* The Worker answers 400 with curated, shopper-safe text ("That gift
-           card has already been used", "Pick-up market is no longer
-           available"). Showing the house "try again in a moment" for those
-           told the shopper to retry something that will never succeed.
+    var postPromise = postCheckout(checkoutBody);
+    /* Prevent unhandled rejection if postPromise rejects before buy-now.js loads. */
+    postPromise.catch(function () {});
 
-           409 is the gift-card ledger refusing a stale balance: between the
-           lookup that applied this card and this click, another tab or
-           another holder of the same code spent it. It reads like a 400 to
-           the shopper -- their own words, Checkout usable again -- but the
-           card in state is worthless now and has to go with it, or every
-           retry re-sends the same dead code and fails the same way forever.
-
-           Any other status is an infrastructure problem whose message is not
-           ours to show. */
-        var err = checkoutRefusal(res, data);
-        var status = err.checkoutStatus;
-        if (status === 409) {
-          err.clearGiftCard = true;
-          err.clearGiftCardCode =
-            data && typeof data.giftCardCode === "string" ? data.giftCardCode : "";
-          if (!err.shopperMessage) {
-            err.shopperMessage = tr("cart.giftCardConflict", null, GIFT_CARD_CONFLICT);
-          }
-        }
-        /* The Worker looked the promo code up again and refused it, saying
-           why (workers/checkout.js `promo`). A dead code leaves state in the
-           .catch below; a Worker that could not ask Stripe (503) keeps it,
-           because the code may be fine and the next click can succeed. */
-        if (data && data.promo && data.promo.applied === false && data.promo.reason) {
-          err.promoReason = promoReasonClass(data.promo.reason);
-          err.clearPromo = isFatalPromoReason(data.promo.reason);
-          err.shopperMessage = promoCopy(data.promo.reason, data.promo);
-        }
-        /* An availability refusal also says WHICH line, structurally
-           (workers/checkout.js unavailableDetails). The .catch below removes
-           that line rather than leaving the shopper to work out, from the
-           message alone, what to take out before Checkout can succeed. */
-        if (status === 400 && data && Array.isArray(data.unavailable) && data.unavailable.length) {
-          err.unavailable = data.unavailable;
-        }
-        if (status === 400 && data && Array.isArray(data.shortened) && data.shortened.length) {
-          err.shortened = lowerQuantities(data.shortened, checkoutBody.items);
-        }
-        throw err;
-      })
-      .catch((err) => {
-        settle();
-        if (err && err.clearGiftCard) {
-          if (err.clearGiftCardCode) {
-            state.appliedGiftCards = state.appliedGiftCards.filter(
-              (c) => c.code !== err.clearGiftCardCode
-            );
-          } else {
-            state.appliedGiftCards = [];
-          }
-          state.giftCardOpen = false;
-          state.giftCardError = "";
-          save();
-        }
-        if (err && err.promoReason) {
-          track("Promo Code Rejected", { reason: err.promoReason });
-          if (err.clearPromo) {
-            /* The code is worthless now; the drawer keeps the sentence next
-               to the (reopened) code box so the shopper sees what happened. */
-            state.appliedPromo = null;
-            state.promoOpen = true;
-            state.promoError = err.shopperMessage || promoCopy("rejected");
-            save();
-          }
-        }
-        /* A line the Worker named as unsellable is removed here, persisted,
-           and reported by name; the shopper then clicks Checkout again
-           themselves. Never auto-retried: a checkout that ends on Stripe's
-           page must be the click the shopper made, not one the drawer made
-           for them after changing what is in the cart. */
-        var removedNotice = err && err.unavailable ? dropUnavailableLines(err.unavailable) : "";
-        /* render() re-enables the button from checkoutInFlight, so the drawer
-           recovers even if this render replaced the node the click came
-           from. */
-        render();
-        var msg =
-          removedNotice ||
-          (err && err.shortened) ||
-          (err && err.shopperMessage) ||
-          networkCheckoutError(err);
-        announce(tr("tpl.checkoutErrorAnnounce", { message: msg }, "Checkout error: " + msg));
-        showCheckoutError(msg);
-        /* Checkout was disabled while it waited, which drops keyboard focus. */
+    var ctx = Object.assign(buyNowCtx(), {
+      state: state,
+      settle: settle,
+      rememberCheckoutSession: rememberCheckoutSession,
+      render: render,
+      save: save,
+      lineKey: lineKey,
+      catalogProduct: catalogProduct,
+      checkoutItems: checkoutBody.items,
+      lowerQuantities: lowerQuantities,
+      giftCardConflict: GIFT_CARD_CONFLICT,
+      promoReasonClass: promoReasonClass,
+      isFatalPromoReason: isFatalPromoReason,
+      promoCopy: promoCopy,
+      restoreCheckoutFocus: function () {
         if (drawerIsOpen && document.activeElement === document.body) {
           restoreFooterFocus(".yl-cart-checkout");
         }
-        /* Checkout Failed closes the funnel's worst blind spot: Checkout Start
-           fires, Purchase never does, and until now nothing said whether the
-           shopper changed their mind or the Worker turned them away. The reason
-           is a CLASS, not a message -- a closed set of strings this file
-           chooses, so no server text and nothing the shopper typed can ride
-           along. */
-        track("Checkout Failed", { reason: checkoutFailureReason(err) });
-      });
-  }
-
-  /* Same cart line, whichever spelling of a gift-set id was used
-     ("bundle-pride-set" on the line, "pride-set" in the catalog, or the other
-     way round). */
-  function sameLineId(a, b) {
-    var x = String(a || "");
-    var y = String(b || "");
-    return x === y || "bundle-" + x === y || x === "bundle-" + y;
-  }
-
-  /* What the drawer says about a line it removed on the Worker's word. Plain
-     text only: it is written with textContent, never innerHTML. */
-  function removalNotice(item, refusal) {
-    var name = item.name || item.id;
-    if (item.variantLabel) name += " (" + item.variantLabel + ")";
-    if (refusal.reason === "coming_soon") {
-      return tr(
-        "tpl.cartRemovedComingSoon",
-        { item: name },
-        "Not available yet: " + name + " was removed from your cart."
-      );
-    }
-    if (refusal.reason === "member_unavailable") {
-      var member = typeof refusal.member === "string" ? catalogProduct(refusal.member) : null;
-      var memberName =
-        (member && member.name) ||
-        refusal.member ||
-        tr("cart.oneOfItsItems", null, "one of its items");
-      return tr(
-        "tpl.cartRemovedMemberUnavailable",
-        { item: name, member: memberName },
-        name + " was removed from your cart: " + memberName + " is unavailable."
-      );
-    }
-    return tr(
-      "tpl.cartRemovedSoldOut",
-      { item: name },
-      "Sold out: " + name + " was removed from your cart."
-    );
-  }
-
-  /**
-   * Remove the lines an availability refusal names (see unavailableDetails in
-   * workers/checkout.js), persist, and return the notice to show -- or "" when
-   * nothing in the cart matched, in which case the caller falls back to the
-   * Worker's own message. Each entry matches by line id; a `variant` narrows it
-   * to the line holding that option (a sold-out 4oz does not remove the 2oz),
-   * and for a build-your-own box a `member` narrows it to the boxes holding
-   * that product. There is no Undo for these: the line cannot be bought.
-   */
-  function dropUnavailableLines(list) {
-    var removedKeys = {};
-    var notices = [];
-    (Array.isArray(list) ? list : []).forEach((refusal) => {
-      if (!refusal || typeof refusal !== "object" || typeof refusal.id !== "string") return;
-      var wantVariant =
-        typeof refusal.variant === "string" ? refusal.variant.trim().toLowerCase() : "";
-      var member = typeof refusal.member === "string" ? refusal.member : "";
-      state.items.forEach((it) => {
-        if (!it || !sameLineId(it.id, refusal.id)) return;
-        if (wantVariant) {
-          var lineVar = String(it.variantLabel || "")
-            .trim()
-            .toLowerCase();
-          var bundleVarMatch = false;
-          if (it.bundleVariants && typeof it.bundleVariants === "object") {
-            if (member && it.bundleVariants[member]) {
-              bundleVarMatch =
-                String(it.bundleVariants[member]).trim().toLowerCase() === wantVariant;
-            } else {
-              bundleVarMatch = Object.keys(it.bundleVariants).some(
-                (k) =>
-                  String(it.bundleVariants[k] || "")
-                    .trim()
-                    .toLowerCase() === wantVariant
-              );
-            }
-          }
-          if (lineVar !== wantVariant && !bundleVarMatch) {
-            return;
-          }
-        }
-        if (
-          it.id === "custom-box" &&
-          member &&
-          Array.isArray(it.boxProductIds) &&
-          it.boxProductIds.indexOf(member) === -1
-        ) {
-          return;
-        }
-        var key = lineKey(it);
-        if (removedKeys[key]) return;
-        removedKeys[key] = true;
-        notices.push(removalNotice(it, refusal));
-      });
+      }
     });
-    if (!notices.length) return "";
-    state.items = state.items.filter((it) => !removedKeys[lineKey(it)]);
-    state.undoItem = null;
-    if (state.undoTimer) clearTimeout(state.undoTimer);
-    save();
-    return notices.join(" ");
+
+    loadModule("buy-now", "YL_BUY_NOW")
+      .then(function (bn) {
+        return bn.finishCartCheckout(postPromise, stripePk, ctx);
+      })
+      .catch(function () {
+        settle();
+        render();
+        showCheckoutError(genericCheckoutError());
+      });
+  }
+
+  function trackCheckoutFailed(err) {
+    track("Checkout Failed", { reason: checkoutFailureReason(err) });
   }
 
   /**
@@ -5284,65 +5171,42 @@
      sends its own English in `error`; the dictionary entry for the reason is
      preferred so the sentence translates, and the Worker's text is the
      fallback for a reason this build does not know. */
+  var PROMO_COPY_MAP = {
+    unknown: ["cart.promoUnknown", "That code isn't valid."],
+    expired: ["cart.promoExpired", "That code has expired or has already been used."],
+    not_applicable: [
+      "cart.promoNotApplicable",
+      "That code doesn't apply to anything in this cart."
+    ],
+    malformed: ["cart.promoMalformed", "Codes are letters and numbers only, up to 40 characters."],
+    gift_card: [
+      "cart.promoLooksLikeGiftCard",
+      "That looks like a gift card. Enter it in the gift card box instead."
+    ],
+    disabled: ["cart.promoDisabled", "Promo codes aren't available right now."],
+    rate_limited: ["cart.promoThrottled", GIFT_CARD_THROTTLED],
+    rejected: ["cart.promoRejected", "That code couldn't be applied to this order."]
+  };
+
   function promoCopy(reason, verdict) {
     var fallback = verdict && typeof verdict.error === "string" ? verdict.error : "";
-    switch (reason) {
-      case "unknown":
-        return tr("cart.promoUnknown", null, fallback || "That code isn't valid.");
-      case "expired":
-        return tr(
-          "cart.promoExpired",
-          null,
-          fallback || "That code has expired or has already been used."
-        );
-      case "minimum_not_met": {
-        var minCents = verdict && Number(verdict.minimumAmountCents);
-        var amount = minCents > 0 ? money(minCents / 100) : "";
-        return tr(
-          "tpl.promoMinimum",
-          { amount: amount },
-          fallback || "This code needs a subtotal of at least " + amount + "."
-        );
-      }
-      case "not_applicable":
-        return tr(
-          "cart.promoNotApplicable",
-          null,
-          fallback || "That code doesn't apply to anything in this cart."
-        );
-      case "malformed":
-        return tr(
-          "cart.promoMalformed",
-          null,
-          fallback || "Codes are letters and numbers only, up to 40 characters."
-        );
-      case "gift_card":
-        return tr(
-          "cart.promoLooksLikeGiftCard",
-          null,
-          fallback || "That looks like a gift card. Enter it in the gift card box instead."
-        );
-      case "gift_card_purchase":
-        return promoGiftCardPurchaseNotice();
-      case "disabled":
-        return tr(
-          "cart.promoDisabled",
-          null,
-          fallback || "Promo codes aren't available right now."
-        );
-      case "rate_limited":
-        return tr("cart.promoThrottled", null, GIFT_CARD_THROTTLED);
-      case "cart_invalid":
-        return fallback || tr("cart.promoUnavailable", null, PROMO_UNAVAILABLE);
-      case "rejected":
-        return tr(
-          "cart.promoRejected",
-          null,
-          fallback || "That code couldn't be applied to this order."
-        );
-      default:
-        return tr("cart.promoUnavailable", null, fallback || PROMO_UNAVAILABLE);
+    if (reason === "minimum_not_met") {
+      var minCents = verdict && Number(verdict.minimumAmountCents);
+      var amount = minCents > 0 ? money(minCents / 100) : "";
+      return tr(
+        "tpl.promoMinimum",
+        { amount: amount },
+        fallback || "This code needs a subtotal of at least " + amount + "."
+      );
     }
+    if (reason === "gift_card_purchase") return promoGiftCardPurchaseNotice();
+    if (reason === "cart_invalid") {
+      return fallback || tr("cart.promoUnavailable", null, PROMO_UNAVAILABLE);
+    }
+    var pair = PROMO_COPY_MAP[reason];
+    return pair
+      ? tr(pair[0], null, fallback || pair[1])
+      : tr("cart.promoUnavailable", null, fallback || PROMO_UNAVAILABLE);
   }
   /* Codes never discount the shop's own gift cards (workers/routes/promo-
      preview.js explains the arbitrage). Not CMS-editable: it states a rule
@@ -5367,7 +5231,7 @@
     return state.appliedPromo.code;
   }
 
-  function promoSectionHTML(siteCfg, promoDiscount) {
+  function promoSectionHTML(siteCfg, promoDiscount, codeFormHTML) {
     var prompt =
       typeof siteCfg.promoCodePrompt === "string" && siteCfg.promoCodePrompt.trim()
         ? siteCfg.promoCodePrompt.trim()
@@ -5414,6 +5278,7 @@
         escapeHtml(tr("cart.remove", null, "Remove")) +
         "</button></div>";
     } else {
+      var ph = escapeHtml(tr("cart.promoPlaceholder", null, "Promo code"));
       html +=
         '<button type="button" class="yl-cart-giftcard-toggle yl-cart-promo-toggle" aria-expanded="' +
         (state.promoOpen ? "true" : "false") +
@@ -5422,38 +5287,27 @@
         " " +
         escapeHtml(prompt) +
         "</button>" +
-        '<div class="yl-cart-giftcard-form yl-cart-promo-form"' +
-        (state.promoOpen ? ' style="display: flex;"' : ' style="display: none;"') +
-        ">" +
-        '<div class="yl-cart-giftcard-input-row">' +
-        '<input type="text" id="yl-cart-promo-input" name="promo_code" class="yl-cart-giftcard-input yl-cart-promo-input" placeholder="' +
-        escapeHtml(tr("cart.promoPlaceholder", null, "Promo code")) +
-        '" maxlength="48" autocomplete="off" autocapitalize="characters" spellcheck="false" aria-label="' +
-        escapeHtml(tr("cart.promoPlaceholder", null, "Promo code")) +
-        '" value="' +
-        escapeHtml(state.promoDraft || "") +
-        '"' +
-        (state.promoError ? ' aria-invalid="true" aria-describedby="yl-cart-promo-msg"' : "") +
-        ">" +
-        '<button type="button" class="yl-cart-giftcard-btn yl-cart-promo-btn"' +
-        (state.promoLoading ? " disabled" : "") +
-        ">" +
-        (state.promoLoading
-          ? tr("cart.checking", null, "Checking…")
-          : tr("cart.apply", null, "Apply")) +
-        "</button>" +
-        "</div>" +
-        (buyingCard
-          ? '<div class="yl-cart-promo-hint">' +
-            escapeHtml(promoGiftCardPurchaseNotice()) +
-            "</div>"
-          : "") +
-        (state.promoError
-          ? '<div class="yl-cart-giftcard-msg yl-cart-promo-msg" id="yl-cart-promo-msg" role="alert">' +
-            escapeHtml(state.promoError) +
-            "</div>"
-          : "") +
-        "</div>";
+        codeFormHTML({
+          formCls: "yl-cart-promo-form",
+          open: state.promoOpen,
+          id: "yl-cart-promo-input",
+          name: "promo_code",
+          inputCls: "yl-cart-promo-input",
+          ph: ph,
+          max: 48,
+          aria: ph,
+          draft: state.promoDraft,
+          err: state.promoError,
+          msgId: "yl-cart-promo-msg",
+          msgCls: "yl-cart-promo-msg",
+          btnCls: "yl-cart-promo-btn",
+          loading: state.promoLoading,
+          hint: buyingCard
+            ? '<div class="yl-cart-promo-hint">' +
+              escapeHtml(promoGiftCardPurchaseNotice()) +
+              "</div>"
+            : ""
+        });
     }
     return html + "</div>";
   }
@@ -5498,6 +5352,15 @@
       /* Apply is disabled while the code is checked and cannot hold focus;
          the box can. */
       restorePromoFocus();
+      function failPromo(reason, data) {
+        var hadFocus = focusIsIn(".yl-cart-promo-wrap");
+        state.promoError = promoCopy(reason, data);
+        track("Promo Code Rejected", { reason: reason });
+        var elsewhere = hadFocus ? "" : focusedFooterId();
+        render();
+        if (hadFocus) restorePromoFocus();
+        else if (elsewhere) restoreFooterFocus("#" + elsewhere);
+      }
       checkPromoCode(code, state.items)
         .then((data) => {
           state.promoLoading = false;
@@ -5505,25 +5368,12 @@
           if (applyPromoCode(data)) {
             if (hadFocus) restoreFooterFocus(".yl-cart-promo-remove");
           } else {
-            var reason = promoReasonClass(data && data.reason);
-            state.promoError = promoCopy(reason, data);
-            track("Promo Code Rejected", { reason: reason });
-            var elsewhere = hadFocus ? "" : focusedFooterId();
-            render();
-            if (hadFocus) restorePromoFocus();
-            else if (elsewhere) restoreFooterFocus("#" + elsewhere);
+            failPromo(promoReasonClass(data && data.reason), data);
           }
         })
         .catch((err) => {
           state.promoLoading = false;
-          var hadFocus = focusIsIn(".yl-cart-promo-wrap");
-          var reason = promoReasonClass(err && err.reason ? err.reason : "network");
-          state.promoError = promoCopy(reason);
-          track("Promo Code Rejected", { reason: reason });
-          var elsewhere = hadFocus ? "" : focusedFooterId();
-          render();
-          if (hadFocus) restorePromoFocus();
-          else if (elsewhere) restoreFooterFocus("#" + elsewhere);
+          failPromo(promoReasonClass(err && err.reason ? err.reason : "network"));
         });
     }
     if (applyBtn) applyBtn.addEventListener("click", doApplyPromo);
@@ -5800,9 +5650,9 @@
         checkoutInFlight = false;
         return bn.run(itemOrBtn, btnEl, ctx);
       },
-      (err) => {
+      function () {
         checkoutInFlight = false;
-        showCheckoutError(networkCheckoutError(err));
+        showCheckoutError(genericCheckoutError());
         return false;
       }
     );
@@ -5984,7 +5834,11 @@
     refreshStock: refreshStock,
     buyNow: buyNow,
     buildBuyNowPayload: buildBuyNowPayload,
-    openEmbeddedCheckout: openEmbeddedCheckout,
+    openEmbeddedCheckout: function (clientSecret, fallbackUrl) {
+      return loadModule("buy-now", "YL_BUY_NOW").then(function (bn) {
+        return bn.openEmbeddedCheckout(clientSecret, fallbackUrl, buyNowCtx());
+      });
+    },
     getStripePublishableKey: getStripePublishableKey,
     applyGiftCard: applyGiftCard,
     applyPromoCode: applyPromoCode,
