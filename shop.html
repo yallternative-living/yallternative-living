@@ -301,6 +301,28 @@
         <div id="concernFilterWrap" class="concern-filter-wrap">
           <div id="concernFilterRow" class="filter-row concern-filter-row" role="group" aria-label="Filter by vibe"><button class="concern-pill active" type="button" data-concern="all" aria-pressed="true">All Vibes</button><button class="concern-pill" type="button" data-concern="sleep-relaxation" aria-pressed="false"><span class="concern-icon" aria-hidden="true">🌙</span> Wind-Down &amp; Relaxation</button><button class="concern-pill" type="button" data-concern="sore-muscles" aria-pressed="false"><span class="concern-icon" aria-hidden="true">🌿</span> After a Long Day</button><button class="concern-pill" type="button" data-concern="dry-skin" aria-pressed="false"><span class="concern-icon" aria-hidden="true">💧</span> Dry, Rough Skin</button><button class="concern-pill" type="button" data-concern="outdoor-defense" aria-pressed="false"><span class="concern-icon" aria-hidden="true">🏕️</span> Outdoor Defense</button><button class="concern-pill" type="button" data-concern="daily-glow" aria-pressed="false"><span class="concern-icon" aria-hidden="true">☀️</span> Daily Glow &amp; Hydration</button></div>
         </div>
+        <div id="attributeFiltersWrap" class="attr-filters-wrap">
+          <div class="attr-filter-group">
+            <span class="shop-sheet-label attr-filter-label" id="formulaFilterLabel"><!--YL:shop.filterUi.formulaHeading-->Formula &amp; Sensitivities<!--/YL:shop.filterUi.formulaHeading--></span>
+            <div id="tagFilterRow" class="filter-row concern-filter-row" role="group" aria-labelledby="formulaFilterLabel">
+              <button class="concern-pill" type="button" data-tag="vegan" aria-pressed="false">Vegan</button>
+              <button class="concern-pill" type="button" data-tag="essential-oil-free" aria-pressed="false">Essential Oil Free</button>
+              <button class="concern-pill" type="button" data-tag="unscented" aria-pressed="false">Unscented</button>
+              <button class="concern-pill" type="button" data-tag="sensitive-safe" aria-pressed="false">Sensitive Safe</button>
+              <button class="concern-pill" type="button" id="inStockToggleBtn" data-instock-toggle="1" aria-pressed="false"><!--YL:shop.filterUi.inStockOnly-->In-Stock Only<!--/YL:shop.filterUi.inStockOnly--></button>
+            </div>
+          </div>
+          <div class="attr-filter-group">
+            <span class="shop-sheet-label attr-filter-label" id="allergenFilterLabel"><!--YL:shop.filterUi.allergenHeading-->Avoid Ingredients<!--/YL:shop.filterUi.allergenHeading--></span>
+            <div id="allergenFilterRow" class="filter-row concern-filter-row" role="group" aria-labelledby="allergenFilterLabel">
+              <button class="concern-pill" type="button" data-exclude-allergen="tree-nuts" aria-pressed="false">No Almond Oil / Tree Nuts</button>
+              <button class="concern-pill" type="button" data-exclude-allergen="beeswax" aria-pressed="false">No Beeswax</button>
+              <button class="concern-pill" type="button" data-exclude-allergen="baking-soda" aria-pressed="false">No Baking Soda</button>
+              <button class="concern-pill" type="button" data-exclude-allergen="essential-oils" aria-pressed="false">No Essential Oils</button>
+              <button class="concern-pill" type="button" data-exclude-allergen="sls" aria-pressed="false">No SLS</button>
+            </div>
+          </div>
+        </div>
         <div class="shop-sort">
           <!-- Populated by main.js from each product's Scent field; stays empty
                and hidden unless the shop owner has the scent filter switched on
@@ -322,6 +344,7 @@
             <label for="sortSelect">Sort</label>
             <select id="sortSelect" name="sort">
               <option value="featured">Featured</option>
+              <option value="rating-desc">Highest Rated</option>
               <option value="price-asc">Price: Low to High</option>
               <option value="price-desc">Price: High to Low</option>
               <option value="name-asc">Name: A to Z</option>
@@ -367,6 +390,7 @@
           <div class="shop-sheet-group" id="shopSheetConcernSlot">
             <h3 class="shop-sheet-label"><!--YL:shop.filterUi.concernHeading-->Vibe<!--/YL:shop.filterUi.concernHeading--></h3>
           </div>
+          <div class="shop-sheet-group" id="shopSheetAttributeSlot"></div>
           <div class="shop-sheet-group shop-sheet-group-sort" id="shopSheetSortSlot"></div>
         </div>
         <div class="shop-sheet-footer">

@@ -29,6 +29,11 @@
   ],
   "scent": "Lavender",
   "tags": [],
+  "allergens": [
+    "tree-nuts",
+    "beeswax",
+    "essential-oils"
+  ],
   "concerns": [
     "sleep-relaxation",
     "sore-muscles"

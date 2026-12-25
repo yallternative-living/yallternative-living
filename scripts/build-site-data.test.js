@@ -1747,6 +1747,52 @@ assert(
     );
   });
 
+  /* Allergen compilation & vegan conflict guard. */
+  eq(
+    buildScript.compileProductAllergens({
+      id: "test-salve",
+      category: "salves",
+      ingredients: ["Sweet Almond Oil", "Beeswax (Cera alba)", "Essential Oils (Lavender)"],
+      allergens: ["beeswax"]
+    }),
+    ["tree-nuts", "beeswax", "essential-oils"],
+    "compileProductAllergens: merges explicit CMS values with ingredient tokens in canonical order"
+  );
+  eq(
+    buildScript.compileProductAllergens({
+      id: "test-bottle",
+      category: "potions",
+      ingredients: ["Red Lava Salt", "Glass", "Cork", "Wax", "Metal"]
+    }),
+    [],
+    "compileProductAllergens: sealed spell bottles with sealing Wax do not get beeswax flag"
+  );
+  let veganBeeswaxThrew = false;
+  try {
+    buildScript.compileProductAllergens({
+      id: "bad-vegan-balm",
+      category: "salves",
+      tags: ["vegan"],
+      ingredients: ["Shea Butter", "Beeswax"]
+    });
+  } catch (err) {
+    veganBeeswaxThrew = /vegan.*beeswax/i.test(err.message);
+  }
+  assert(veganBeeswaxThrew, "compileProductAllergens: throws when a vegan product lists beeswax");
+  let veganLanolinThrew = false;
+  try {
+    buildScript.compileProductAllergens({
+      id: "bad-vegan-lanolin",
+      category: "salves",
+      tags: ["vegan"],
+      allergens: ["lanolin"],
+      ingredients: ["Shea Butter"]
+    });
+  } catch (err) {
+    veganLanolinThrew = /vegan.*lanolin/i.test(err.message);
+  }
+  assert(veganLanolinThrew, "compileProductAllergens: throws when a vegan product lists lanolin");
+
   const cfg = buildScript.getSearchConfig({
     search: {
       chipsTitle: "  Try these ",

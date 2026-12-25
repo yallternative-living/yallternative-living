@@ -42,6 +42,10 @@
   "tags": [
     "vegan"
   ],
+  "allergens": [
+    "baking-soda",
+    "essential-oils"
+  ],
   "concerns": [
     "sore-muscles",
     "sleep-relaxation"

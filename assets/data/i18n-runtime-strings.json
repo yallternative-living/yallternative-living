@@ -3161,6 +3161,15 @@
         "tpl.goToSlide"
       ],
       "note": "live audit 2026-12-11"
+    },
+    {
+      "key": "shop.inStockOnly",
+      "text": "In-Stock Only",
+      "source": "assets/js/main.js",
+      "verify": [
+        "In-Stock Only"
+      ],
+      "note": "shop in-stock filter toggle & active chip label"
     }
   ]
 }
