@@ -714,7 +714,6 @@
     "tpl.mixMatchNext": "¡Agrega {amount} para obtener {perk}!",
     "auto.moreInfoRsvp.b097db": "Más información / RSVP",
     "cart.havePromoCode": "Añadir código promocional",
-    "cart.promoGiftCardNotice": "Los códigos promocionales y las tarjetas de regalo no se pueden combinar. Quita la tarjeta de regalo para usar un código.",
     "cart.promoPlaceholder": "Código promocional",
     "cart.remove": "Quitar",
     "cart.checking": "Verificando…",

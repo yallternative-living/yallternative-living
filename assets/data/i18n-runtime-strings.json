@@ -1179,15 +1179,6 @@
       "note": "promo box while the cart holds the shop's own gift card (promoGiftCardPurchaseNotice)"
     },
     {
-      "key": "cart.promoGiftCardNotice",
-      "text": "Promo codes and gift cards can't be combined. Remove the gift card to use a code.",
-      "source": "assets/data/content.json",
-      "verify": [
-        "Promo codes and gift cards can't be combined. Remove the gift card to use a code."
-      ],
-      "note": "site.promoCodeGiftCardNotice, the one-discount rule shown when a gift card is applied"
-    },
-    {
       "key": "cart.promoPlaceholder",
       "text": "Promo code",
       "source": "assets/js/cart.js",

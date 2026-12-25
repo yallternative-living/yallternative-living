@@ -58,7 +58,7 @@
  * webhook moves nothing, and the SKU -> product map the register's items
  * resolve through.
  */
-export const SCHEMA_VERSION = 10;
+export const SCHEMA_VERSION = 11;
 
 /** Verbatim from workers/schema.sql. Keep the two in sync -- worker-state.test.js compares every statement. */
 export const SCHEMA_STATEMENTS = [
@@ -262,7 +262,20 @@ export const SCHEMA_STATEMENTS = [
   last_pushed_count  INTEGER,
   last_pushed_at     INTEGER
 )`,
-  `CREATE INDEX IF NOT EXISTS square_catalog_product ON square_catalog (product_id)`
+  `CREATE INDEX IF NOT EXISTS square_catalog_product ON square_catalog (product_id)`,
+  // v11: D1 redemption tracking for promo codes folded into combined ephemeral
+  // Stripe coupons alongside gift cards (see workers/schema.sql).
+  `CREATE TABLE IF NOT EXISTS promo_redemptions (
+  session_id  TEXT PRIMARY KEY,
+  promo_id    TEXT NOT NULL,
+  coupon_id   TEXT,
+  code        TEXT NOT NULL,
+  state       TEXT NOT NULL CHECK (state IN ('active','committed','released')),
+  created_at  INTEGER NOT NULL,
+  updated_at  INTEGER NOT NULL
+)`,
+  `CREATE INDEX IF NOT EXISTS promo_redemptions_promo ON promo_redemptions (promo_id, state)`,
+  `CREATE INDEX IF NOT EXISTS promo_redemptions_coupon ON promo_redemptions (coupon_id, state)`
 ];
 
 /**

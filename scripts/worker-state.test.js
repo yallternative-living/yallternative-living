@@ -2533,8 +2533,10 @@ async function testEndToEndMoneyPath() {
   eq(balanceRes.status, 200, "e2e: the balance route finds the new card");
   eq((await balanceRes.json()).balanceCents, 2500, "e2e: it is worth what was paid for it");
 
-  /* 4. They spend it on an $18 soak (+$10 shipping = $28). */
+  /* 4. They spend it on an $18 soak (+$10 shipping = $28).
+     The $25 card covers the $18 goods + $7 of shipping, leaving $3 due. */
   let couponParams = null;
+  let spendSessionParams = null;
   await withFetch(
     async (url, opts) => {
       if (url.includes("products.json")) {
@@ -2545,6 +2547,7 @@ async function testEndToEndMoneyPath() {
         return { ok: true, json: async () => ({ id: "coupon_e2e" }) };
       }
       if (url.includes("/checkout/sessions")) {
+        spendSessionParams = new URLSearchParams(opts.body);
         return { ok: true, json: async () => ({ id: "cs_e2e_spend", url: "https://stripe/y" }) };
       }
       return null;
@@ -2561,15 +2564,15 @@ async function testEndToEndMoneyPath() {
       eq(res.status, 200, "e2e: the card is applied at checkout");
     }
   );
+  eq(couponParams.get("amount_off"), "1800", "e2e: coupon covers the $18 goods subtotal");
   eq(
-    couponParams.get("amount_off"),
-    "1800",
-    "e2e: discount is capped at $18 subtotal (shipping paid separately)"
+    spendSessionParams.get("shipping_options[0][shipping_rate_data][fixed_amount][amount]"),
+    "300",
+    "e2e: remaining $7 on the card reduces $10 shipping to $3"
   );
 
   const held = await worker.fetch(post("/api/gift-card-balance", { code: issuedCode }), env, noCtx);
-  eq(held.status, 200, "e2e: with $18 held, the card still has the unheld remainder spendable");
-  eq((await held.json()).balanceCents, 700, "e2e: remaining balance is $7");
+  eq(held.status, 404, "e2e: with all $25 held ($18 goods + $7 shipping), spendable balance is $0");
 
   /* 5. The order is paid; the hold becomes a debit. */
   const spend = JSON.stringify({
@@ -2582,7 +2585,8 @@ async function testEndToEndMoneyPath() {
         customer_details: { email: "gift@example.com" },
         metadata: {
           gift_card_redeemed_code: issuedCode,
-          gift_card_amount_applied_cents: "1800"
+          gift_card_amount_applied_cents: "2500",
+          gift_card_redemptions: spendSessionParams.get("metadata[gift_card_redemptions]")
         }
       }
     }
@@ -2602,8 +2606,8 @@ async function testEndToEndMoneyPath() {
 
   const { giftCardLedger } = await import("../workers/state/gift-card-ledger.js");
   const finalState = await giftCardLedger(env, issuedCode).getBalance();
-  eq(finalState.balanceCents, 700, "e2e: the unspent remainder stays on the card");
-  eq(finalState.spentCents, 1800, "e2e: ...and the ledger says where it went");
+  eq(finalState.balanceCents, 0, "e2e: the full $25 card balance was spent");
+  eq(finalState.spentCents, 2500, "e2e: ...and the ledger records the full goods + shipping debit");
   eq(finalState.pendingCents, 0, "e2e: nothing is still held");
   const audit = await giftCardLedger(env, issuedCode).audit();
   eq(audit.ok, true, "e2e: the ledger reconciles against its own append-only history");
@@ -2665,6 +2669,189 @@ function testNetlifyRedirects() {
 }
 
 /* ==========================================================================
+   16. Multi-card webhook lifecycle (commit, expire, full refund) + D1 promo
+   ========================================================================== */
+
+async function testMultiCardWebhookLifecycle(makeDb) {
+  console.log("\n16. Multi-card webhook lifecycle + D1 promo redemptions");
+  const { default: worker } = await import("../workers/checkout.js");
+  const { giftCardLedger } = await import("../workers/state/gift-card-ledger.js");
+  const { reservePromoRedemption, countPromoRedemptions } =
+    await import("../workers/state/promo-redemptions.js");
+
+  const db = await makeDb();
+  const env = await makeRouteEnv({ STATE_DB: db });
+
+  // Issue 2 cards and place holds for a multi-card session + D1 promo hold
+  const c1 = "YALL-MULT-0001-AAAA";
+  const c2 = "YALL-MULT-0002-BBBB";
+  await giftCardLedger(env, c1).issue({
+    initialCents: 1500,
+    sessionId: "cs_buy_c1",
+    recipientEmail: "a@example.com"
+  });
+  await giftCardLedger(env, c2).issue({
+    initialCents: 2500,
+    sessionId: "cs_buy_c2",
+    recipientEmail: "a@example.com"
+  });
+  await giftCardLedger(env, c1).reserve({ cents: 1500, sessionId: "cs_multi_paid" });
+  await giftCardLedger(env, c2).reserve({ cents: 2500, sessionId: "cs_multi_paid" });
+  await reservePromoRedemption(db, {
+    sessionId: "cs_multi_paid",
+    promoId: "promo_SINGLE1",
+    code: "SINGLE1",
+    maxPromoRedemptions: 1
+  });
+
+  const redemptionsJson = JSON.stringify([
+    { c: c1, a: 1500, g: 1500, s: 0 },
+    { c: c2, a: 2500, g: 2000, s: 500 }
+  ]);
+
+  // 1. checkout.session.completed commits both cards and D1 promo
+  const paidPayload = JSON.stringify({
+    id: "evt_multi_paid",
+    type: "checkout.session.completed",
+    data: {
+      object: {
+        id: "cs_multi_paid",
+        payment_status: "paid",
+        payment_intent: "pi_multi_paid",
+        customer_details: { email: "buyer@example.com" },
+        metadata: {
+          gift_card_redemptions: redemptionsJson,
+          gift_card_amount_applied_cents: "4000",
+          promo_id: "promo_SINGLE1",
+          promo_code: "SINGLE1"
+        }
+      }
+    }
+  });
+  await withFetch(
+    async (url) =>
+      url.includes("api.resend.com") ? { ok: true, status: 200, json: async () => ({}) } : null,
+    async () => {
+      const res = await worker.fetch(
+        post("/api/stripe-webhook", paidPayload, { "Stripe-Signature": signWebhook(paidPayload) }),
+        env,
+        noCtx
+      );
+      eq(res.status, 200, "multi-card completed webhook succeeds");
+    }
+  );
+  eq((await giftCardLedger(env, c1).getBalance()).spentCents, 1500, "card 1 committed 1500c");
+  eq((await giftCardLedger(env, c2).getBalance()).spentCents, 2500, "card 2 committed 2500c");
+  eq((await giftCardLedger(env, c1).audit()).ok, true, "card 1 ledger audit ok after commit");
+  eq((await giftCardLedger(env, c2).audit()).ok, true, "card 2 ledger audit ok after commit");
+  eq(
+    (await countPromoRedemptions(db, "promo_SINGLE1")).promoCount,
+    1,
+    "D1 promo stays committed (count=1)"
+  );
+
+  // 2. Full charge.refunded restores both cards
+  const refundPayload = JSON.stringify({
+    id: "evt_multi_refund",
+    type: "charge.refunded",
+    data: {
+      object: {
+        id: "ch_multi_paid",
+        payment_intent: "pi_multi_paid",
+        amount: 500,
+        amount_refunded: 500,
+        refunded: true
+      }
+    }
+  });
+  await withFetch(
+    async (url) => {
+      if (url.includes("/checkout/sessions?payment_intent=pi_multi_paid")) {
+        return {
+          ok: true,
+          json: async () => ({
+            data: [
+              {
+                id: "cs_multi_paid",
+                metadata: {
+                  gift_card_redemptions: redemptionsJson,
+                  gift_card_amount_applied_cents: "4000"
+                }
+              }
+            ]
+          })
+        };
+      }
+      if (url.includes("api.resend.com")) {
+        return { ok: true, status: 200, json: async () => ({}) };
+      }
+      return null;
+    },
+    async () => {
+      const res = await worker.fetch(
+        post("/api/stripe-webhook", refundPayload, {
+          "Stripe-Signature": signWebhook(refundPayload)
+        }),
+        env,
+        noCtx
+      );
+      eq(res.status, 200, "multi-card full refund webhook succeeds");
+    }
+  );
+  eq((await giftCardLedger(env, c1).getBalance()).balanceCents, 1500, "card 1 restored on refund");
+  eq((await giftCardLedger(env, c2).getBalance()).balanceCents, 2500, "card 2 restored on refund");
+  eq((await giftCardLedger(env, c1).audit()).ok, true, "card 1 audit ok after refund");
+  eq((await giftCardLedger(env, c2).audit()).ok, true, "card 2 audit ok after refund");
+
+  // 3. checkout.session.expired releases all card holds + D1 promo hold
+  await giftCardLedger(env, c1).reserve({ cents: 1000, sessionId: "cs_multi_exp" });
+  await giftCardLedger(env, c2).reserve({ cents: 1200, sessionId: "cs_multi_exp" });
+  await reservePromoRedemption(db, {
+    sessionId: "cs_multi_exp",
+    promoId: "promo_SINGLE2",
+    code: "SINGLE2",
+    maxPromoRedemptions: 1
+  });
+  const expPayload = JSON.stringify({
+    id: "evt_multi_exp",
+    type: "checkout.session.expired",
+    data: {
+      object: {
+        id: "cs_multi_exp",
+        metadata: {
+          gift_card_redemptions: JSON.stringify([
+            { c: c1, a: 1000, g: 1000, s: 0 },
+            { c: c2, a: 1200, g: 1000, s: 200 }
+          ]),
+          promo_id: "promo_SINGLE2"
+        }
+      }
+    }
+  });
+  const expRes = await worker.fetch(
+    post("/api/stripe-webhook", expPayload, { "Stripe-Signature": signWebhook(expPayload) }),
+    env,
+    noCtx
+  );
+  eq(expRes.status, 200, "multi-card expired webhook succeeds");
+  eq(
+    (await giftCardLedger(env, c1).getBalance()).pendingCents,
+    0,
+    "card 1 hold released on expire"
+  );
+  eq(
+    (await giftCardLedger(env, c2).getBalance()).pendingCents,
+    0,
+    "card 2 hold released on expire"
+  );
+  eq(
+    (await countPromoRedemptions(db, "promo_SINGLE2")).promoCount,
+    0,
+    "D1 promo hold released on expire"
+  );
+}
+
+/* ==========================================================================
    Runner
    ========================================================================== */
 
@@ -2693,6 +2880,7 @@ function testNetlifyRedirects() {
   await testRestockRoute();
   await testEndToEndMoneyPath();
   testNetlifyRedirects();
+  await testMultiCardWebhookLifecycle(makeDb);
   resetSchemaMemo();
 
   console.log(`\nworker-state.test.js: ${passed} passed, ${failed} failed`);

@@ -256,7 +256,12 @@ import {
   handleUnsubscribeGet,
   handleWelcomeCode
 } from "./routes/retention.js";
-import { giftCardLedger, LedgerError } from "./state/gift-card-ledger.js";
+import { giftCardLedger, LedgerError, normalizeCode } from "./state/gift-card-ledger.js";
+import {
+  isPromoExhaustedInD1,
+  releasePromoRedemption,
+  reservePromoRedemption
+} from "./state/promo-redemptions.js";
 // Read-only and degrading (an unreachable content.json reads as "codes on"),
 // so the money path gains no new way to fail from it.
 import { loadSiteSettings } from "./state/site-data.js";
@@ -277,6 +282,7 @@ import { productStock, unitFor } from "./state/stock-units.js";
 const GIFT_CARD_ID = "yallternative-gift-card";
 const GIFT_CARD_MIN = 10;
 const GIFT_CARD_MAX = 500;
+const MAX_GIFT_CARDS_PER_ORDER = 5;
 
 // Stripe product tax codes (https://docs.stripe.com/tax/tax-codes).
 // Only consulted when STRIPE_TAX_ENABLED is on -- see the file header.
@@ -2315,14 +2321,26 @@ async function handleCheckout(request, env, ctx, origin) {
       const cartHasGiftCardLine = lineItems.some((li) => li.isGiftCard);
       const cartHasTicketLine = lineItems.some((li) => li.isTicket);
       const checkoutHolds = holdsFromAllocation(items, allocation, CUSTOM_BOX_ID);
-      const rawGiftCardPrecheck = body && (body.giftCardCode || body.gift_card_code);
+      const rawGiftCardListPrecheck = (() => {
+        if (!body || typeof body !== "object") return [];
+        const arr = Array.isArray(body.giftCardCodes)
+          ? body.giftCardCodes
+          : Array.isArray(body.gift_card_codes)
+            ? body.gift_card_codes
+            : null;
+        if (arr) {
+          return arr.filter((c) => typeof c === "string" && c.trim().length > 0);
+        }
+        const single = body.giftCardCode || body.gift_card_code;
+        return typeof single === "string" && single.trim().length > 0 ? [single] : [];
+      })();
       const allowHostedRecovery =
         !isEmbedded &&
         !checkoutHolds.length &&
         !cartHasTicketLine &&
         !isPickup &&
         !cartHasGiftCardLine &&
-        !(rawGiftCardPrecheck && typeof rawGiftCardPrecheck === "string");
+        rawGiftCardListPrecheck.length === 0;
       if (allowHostedRecovery) {
         params.append("after_expiration[recovery][enabled]", "true");
         params.append("after_expiration[recovery][allow_promotion_codes]", "true");
@@ -2400,30 +2418,6 @@ async function handleCheckout(request, env, ctx, origin) {
           params.append("customer_creation", "always");
         }
       }
-      // Only ask for a shipping address (and charge shipping) when there's
-      // actually something physical in the order -- an all-gift-card order
-      // has nothing to ship. A validated market pickup skips the address form
-      // and the shipping line entirely: nothing is being shipped, asking for
-      // a delivery address invites the buyer to expect delivery, and (with
-      // tax on) a collected shipping address would override the market
-      // address the order is rated against.
-      if (hasPhysicalItems && !isPickup) {
-        params.append("shipping_address_collection[allowed_countries][0]", "US");
-        params.append("shipping_options[0][shipping_rate_data][type]", "fixed_amount");
-        params.append(
-          "shipping_options[0][shipping_rate_data][fixed_amount][amount]",
-          String(shippingCents)
-        );
-        params.append("shipping_options[0][shipping_rate_data][fixed_amount][currency]", "usd");
-        params.append(
-          "shipping_options[0][shipping_rate_data][display_name]",
-          shippingCents === 0 ? "Free shipping" : "Standard shipping"
-        );
-        if (taxEnabled) {
-          params.append("shipping_options[0][shipping_rate_data][tax_behavior]", "exclusive");
-          params.append("shipping_options[0][shipping_rate_data][tax_code]", TAX_CODE_SHIPPING);
-        }
-      }
       const isGift = Boolean(
         body &&
         (body.is_gift_order === true ||
@@ -2445,172 +2439,19 @@ async function handleCheckout(request, env, ctx, origin) {
           metadata.gift_message = "";
         }
       }
-      // ---------------------------------------------------------------
-      // Gift card, applied from the cart drawer.
-      //
-      // Audit C-2: the previous version looked the code up as a Stripe
-      // Promotion Code, minted an ephemeral coupon for min(total, balance) and
-      // DEBITED NOTHING. The balance checker kept reporting the full amount and
-      // two tabs spent the same card twice.
-      //
-      // The balance now lives in the GiftCardLedger Durable Object -- one
-      // object per code, so every request for a card is serialised -- and the
-      // order here is what makes double-spending impossible:
-      //
-      //   1. read the balance and cap the discount at it,
-      //   2. mint a single-use coupon for exactly that,
-      //   3. create the session,
-      //   4. RESERVE the amount against the ledger.
-      //
-      // Reserving last means a Stripe call that fails leaves no hold behind. If
-      // the reserve itself fails -- another checkout took the money in between
-      // -- the coupon is deleted, the session is EXPIRED so nobody can walk
-      // back to that tab and pay a total discounted by money the card no longer
-      // has, and the shopper gets a 409 telling them to re-apply.
-      // ---------------------------------------------------------------
-      let appliedGiftCardDiscountCents = 0;
-      let appliedGiftCardCode = null;
 
-      const rawGiftCard = body && (body.giftCardCode || body.gift_card_code);
-      const cartHasGiftCardProduct = lineItems.some((li) => li.isGiftCard);
-      if (rawGiftCard && typeof rawGiftCard === "string") {
-        if (cartHasGiftCardProduct) {
-          // Refuse explicitly instead of silently charging full price.
-          throw new ClientError(
-            "Gift cards cannot be used to buy another gift card. Remove the gift card code or check out separately.",
-            400
-          );
-        }
-        if (metadata.discount_code) {
-          // Check promo conflict BEFORE minting an ephemeral Stripe coupon so
-          // a conflicting request can never orphan live amount_off coupons.
-          throw new ClientError(PROMO_COPY.gift_card_conflict, 400, {
-            promo: {
-              code: metadata.discount_code,
-              applied: false,
-              reason: "gift_card_conflict"
-            }
-          });
-        }
-        if (Object.keys(metadata).length + 4 > MAX_METADATA_KEYS) {
-          throw new ClientError(
-            "Please split orders of more than 12 gift cards into separate checkouts."
-          );
-        }
-      }
-      if (rawGiftCard && typeof rawGiftCard === "string" && !cartHasGiftCardProduct) {
-        if (!isGiftCardCode(rawGiftCard)) {
-          throw new ClientError("That gift card code doesn't look right. Please check it.");
-        }
-        if (!env.GIFT_CARD_LEDGER) {
-          // Fail closed and SAY SO. Silently dropping the card would charge the
-          // shopper full price for a cart whose total they watched go down.
-          console.error("checkout: GIFT_CARD_LEDGER binding is missing; refusing to apply a card");
-          throw new ClientError(
-            "Gift cards are temporarily unavailable. Please try again shortly."
-          );
-        }
-
-        const ledger = giftCardLedger(env, rawGiftCard);
-        let snapshot;
-        try {
-          snapshot = await ledger.getBalance();
-        } catch (err) {
-          if (err instanceof LedgerError) snapshot = null;
-          else throw err;
-        }
-        let availableCents = snapshot && snapshot.issued ? snapshot.balanceCents : 0;
-        // Money held by this card's own earlier, unpaid checkout. A shopper
-        // who pressed Back from Stripe and checked out again was told "That
-        // gift card has no balance left" for the next 31 minutes: the first
-        // session still held the whole card (2026-12 review).
-        if (
-          snapshot &&
-          snapshot.issued &&
-          snapshot.pendingCents > 0 &&
-          availableCents < totalCents
-        ) {
-          availableCents = await reclaimUnpaidHolds(
-            env,
-            ledger,
-            availableCents,
-            priorSessionIds(body)
-          );
-        }
-        if (!(availableCents > 0)) {
-          throw new ClientError("That gift card has no balance left.");
-        }
-
-        // Capped at the GOODS, not goods + shipping. The card reaches Stripe as
-        // an `amount_off` coupon, and Stripe applies coupons to line items only
-        // -- the shipping rate is never discounted. A hold sized to include
-        // shipping debited the card for postage the shopper then paid again by
-        // card (readiness audit 2026-09-08). The webhook also settles the hold
-        // against the discount Stripe actually applied, so this cap is belt
-        // and the settle is braces.
-        appliedGiftCardDiscountCents = Math.min(totalCents, availableCents);
-        // Stripe will not create a session whose amount due is more than
-        // nothing and less than its minimum charge. A card that nearly covers
-        // a free-shipping or pick-up order ($42.00 of goods, $41.80 on the
-        // card) left $0.20 due: Stripe refused, the shopper saw "Checkout
-        // failed. Please try again." and every retry failed the same way
-        // (2026-12 review). Leave exactly the minimum to pay and the
-        // difference on the card. cart.js giftCardDiscountFor mirrors this.
-        const dueAfterCardCents = totalCents - appliedGiftCardDiscountCents + shippingCents;
-        if (dueAfterCardCents > 0 && dueAfterCardCents < STRIPE_MIN_CHARGE_CENTS) {
-          appliedGiftCardDiscountCents = Math.max(
-            0,
-            totalCents + shippingCents - STRIPE_MIN_CHARGE_CENTS
-          );
-        }
-        if (appliedGiftCardDiscountCents > 0) {
-          const ephemeralCoupon = await stripePost(env, "/coupons", {
-            amount_off: String(appliedGiftCardDiscountCents),
-            currency: "usd",
-            duration: "once",
-            // Single use, always. This coupon exists only to discount THIS
-            // session by the amount THIS card agreed to hold; without the cap
-            // its id (which appears in the session and in metadata) could be
-            // replayed on another checkout and spend the same money twice.
-            max_redemptions: "1",
-            name: `Gift Card (${ledger.code})`,
-            "metadata[gift_card_code]": ledger.code,
-            "metadata[applied_cents]": String(appliedGiftCardDiscountCents)
-          });
-          if (!ephemeralCoupon || !ephemeralCoupon.id) {
-            throw new Error("Stripe refused the gift-card coupon");
-          }
-          appliedGiftCardCouponId = ephemeralCoupon.id;
-          appliedGiftCardCode = ledger.code;
-          metadata.gift_card_redeemed_code = ledger.code;
-          metadata.gift_card_amount_applied_cents = String(appliedGiftCardDiscountCents);
-          metadata.gift_card_original_balance_cents = String(availableCents);
-          // Named so the webhook can clean it up: on checkout.session.expired
-          // the coupon is deleted, and on completion it has already been
-          // consumed. Without this id an abandoned checkout left a live
-          // amount_off coupon in the account forever.
-          metadata.gift_card_ephemeral_coupon_id = String(ephemeralCoupon.id);
-        }
-      }
-
-      // ---- Promo code ----------------------------------------------------
+      // ---- Promo code (evaluated against goods FIRST) --------------------
       // The code the drawer previewed (routes/promo-preview.js) is looked up
-      // AGAIN here, never trusted from the client, and attached to the
-      // session itself so Stripe's page opens at the total the drawer showed.
-      // Stripe Checkout takes ONE `discounts` entry and a redeemed gift card
-      // already holds it, so combining a promo code with a gift card is
-      // rejected with HTTP 400 (`gift_card_conflict`) and the drawer explains
-      // the one-or-the-other rule before it ever gets this far. A
-      // code that no longer works is a refusal with the reason named, not a
-      // silent full-price session -- the shopper watched the drawer take
-      // money off, and charging them without it is worse than a retry.
-      // A code never discounts the shop's own gift cards: Stripe applies the
-      // session discount to every line and the card is minted at face value
-      // (routes/gift-cards.js), so a 10% code on a $25 card would sell $25 of
-      // stored value for $22.50 -- and a reusable code makes that a loop.
-      // Refused here, and Stripe's own code box stays off for such a cart
-      // (`cartHasGiftCardLine`, computed with the recovery flag above).
+      // AGAIN here, never trusted from the client. Promo codes apply to goods
+      // only (never shipping, never gift-card purchases). When no gift card is
+      // applied, Stripe's own `discounts[0][promotion_code]` slot is used. When
+      // one or more gift cards are also applied, the promo discount is folded
+      // into the single-use ephemeral `amount_off` coupon alongside the gift
+      // card goods share, and redemptions for capped/single-use codes are
+      // tracked in D1 (`promo_redemptions`).
       let appliedPromotionCodeId = null;
+      let promoDiscountCents = 0;
+      let promoCodeMeta = null;
       let promoOutcome = null;
       if (metadata.discount_code) {
         const promoCode = metadata.discount_code;
@@ -2622,17 +2463,7 @@ async function handleCheckout(request, env, ctx, origin) {
         };
         if (cartHasGiftCardLine) {
           refuse("gift_card_purchase", PROMO_COPY.gift_card_purchase);
-        } else if (appliedGiftCardCouponId) {
-          // The drawer never sends a code while a card is applied; a client
-          // that does anyway is told which of the two it has to drop rather
-          // than sent to a full-price page (the card keeps the one slot).
-          refuse("gift_card_conflict", PROMO_COPY.gift_card_conflict);
         } else if (!promoCodesOn) {
-          // The owner switched codes off in the CMS (site.enablePromoCodes)
-          // after this tab loaded its drawer. A 200 without the discount
-          // would land the shopper on a full-price Stripe page after the
-          // drawer showed money coming off; a refusal that says why lets
-          // the drawer clear the code and the shopper click again.
           refuse("disabled", PROMO_COPY.disabled);
         } else {
           const found = await findPromotionCode(env, promoCode);
@@ -2656,21 +2487,244 @@ async function handleCheckout(request, env, ctx, origin) {
               }
             });
           }
-          // First order only, in the Worker's own records (promo-preview.js
-          // welcomeCodeOwnerHasOrdered): Stripe's restriction cannot see a
-          // returning shopper, because no session here names a Customer.
+          if (await isPromoExhaustedInD1(env, found)) {
+            refuse("expired", PROMO_COPY.expired);
+          }
           if (await welcomeCodeOwnerHasOrdered(env, found)) {
             throw new ClientError(PROMO_COPY.first_order_only, 400, {
               promo: { code: promoCode, applied: false, reason: "rejected" }
             });
           }
           appliedPromotionCodeId = String(found.id);
-          metadata.discount_code = truncate(verdict.code || promoCode, 100);
+          promoDiscountCents = verdict.estimatedDiscountCents;
+          const couponObj = found.coupon && typeof found.coupon === "object" ? found.coupon : null;
+          promoCodeMeta = {
+            promoId: String(found.id),
+            couponId: couponObj && couponObj.id ? String(couponObj.id) : null,
+            code: truncate(verdict.code || promoCode, 100),
+            maxPromoRedemptions: Number(found.max_redemptions) || null,
+            maxCouponRedemptions: couponObj ? Number(couponObj.max_redemptions) || null : null,
+            stripePromoTimesRedeemed: Number(found.times_redeemed) || 0,
+            stripeCouponTimesRedeemed: couponObj ? Number(couponObj.times_redeemed) || 0 : 0
+          };
+          metadata.discount_code = promoCodeMeta.code;
           promoOutcome = {
             code: metadata.discount_code,
             applied: true,
             estimatedDiscountCents: verdict.estimatedDiscountCents
           };
+        }
+      }
+
+      // ---------------------------------------------------------------
+      // Gift cards (up to 5), stacked with promos and covering shipping.
+      //
+      // Balances live in the GiftCardLedger Durable Object -- one object per
+      // code. After evaluating any promo code against goods (`totalCents`),
+      // gift card balances are allocated across remaining goods first, then
+      // `shippingCents`. A single-use ephemeral Stripe `amount_off` coupon
+      // covers `promoDiscountCents + gcGoodsAppliedCents`, while
+      // `gcShippingAppliedCents` is subtracted directly from the fixed-amount
+      // shipping option. Reservations are taken LAST, in deterministic order
+      // by normalized card code, and unwound completely on any failure.
+      // ---------------------------------------------------------------
+      let appliedGiftCardDiscountCents = 0;
+      let gcGoodsAppliedCents = 0;
+      let gcShippingAppliedCents = 0;
+      const activeGiftCardRedemptions = [];
+      const cartHasGiftCardProduct = lineItems.some((li) => li.isGiftCard);
+
+      if (rawGiftCardListPrecheck.length > 0) {
+        if (cartHasGiftCardProduct) {
+          throw new ClientError(
+            "Gift cards cannot be used to buy another gift card. Remove the gift card code or check out separately.",
+            400
+          );
+        }
+        if (!env.GIFT_CARD_LEDGER) {
+          console.error("checkout: GIFT_CARD_LEDGER binding is missing; refusing to apply a card");
+          throw new ClientError(
+            "Gift cards are temporarily unavailable. Please try again shortly."
+          );
+        }
+
+        // Validate, normalize, and deduplicate preserving shopper order.
+        const uniqueCodes = [];
+        const seenCodes = new Set();
+        for (const rawCode of rawGiftCardListPrecheck) {
+          if (!isGiftCardCode(rawCode)) {
+            throw new ClientError("That gift card code doesn't look right. Please check it.");
+          }
+          const normalized = normalizeCode(rawCode);
+          if (!seenCodes.has(normalized)) {
+            seenCodes.add(normalized);
+            uniqueCodes.push(normalized);
+          }
+        }
+        if (uniqueCodes.length > MAX_GIFT_CARDS_PER_ORDER) {
+          throw new ClientError(
+            `You can apply up to ${MAX_GIFT_CARDS_PER_ORDER} gift cards per order.`,
+            400
+          );
+        }
+        if (Object.keys(metadata).length + 8 > MAX_METADATA_KEYS) {
+          throw new ClientError(
+            "Please split orders of more than 12 gift cards into separate checkouts."
+          );
+        }
+
+        const remainingGoodsCents = Math.max(0, totalCents - promoDiscountCents);
+        const maxCoverableCents = remainingGoodsCents + shippingCents;
+        const evaluatedCards = [];
+        let runningAvailable = 0;
+        for (const code of uniqueCodes) {
+          const ledger = giftCardLedger(env, code);
+          let snapshot;
+          try {
+            snapshot = await ledger.getBalance();
+          } catch (err) {
+            if (err instanceof LedgerError) snapshot = null;
+            else throw err;
+          }
+          let availableCents = snapshot && snapshot.issued ? snapshot.balanceCents : 0;
+          const stillNeeded = Math.max(0, maxCoverableCents - runningAvailable);
+          if (
+            snapshot &&
+            snapshot.issued &&
+            snapshot.pendingCents > 0 &&
+            availableCents < stillNeeded
+          ) {
+            availableCents = await reclaimUnpaidHolds(
+              env,
+              ledger,
+              availableCents,
+              priorSessionIds(body)
+            );
+          }
+          if (!(availableCents > 0)) {
+            throw new ClientError(
+              uniqueCodes.length === 1
+                ? "That gift card has no balance left."
+                : `Gift card ${ledger.code} has no balance left.`
+            );
+          }
+          evaluatedCards.push({ code: ledger.code, availableCents });
+          runningAvailable += availableCents;
+        }
+
+        let totalGcAppliedCents = Math.min(maxCoverableCents, runningAvailable);
+        // Enforce STRIPE_MIN_CHARGE_CENTS across the combined post-promo goods
+        // and shipping remainder so Stripe never rejects a sub-minimum charge.
+        const dueAfterCardsCents = maxCoverableCents - totalGcAppliedCents;
+        if (dueAfterCardsCents > 0 && dueAfterCardsCents < STRIPE_MIN_CHARGE_CENTS) {
+          totalGcAppliedCents = Math.max(0, maxCoverableCents - STRIPE_MIN_CHARGE_CENTS);
+        }
+        appliedGiftCardDiscountCents = totalGcAppliedCents;
+        gcGoodsAppliedCents = Math.min(remainingGoodsCents, totalGcAppliedCents);
+        gcShippingAppliedCents = totalGcAppliedCents - gcGoodsAppliedCents;
+
+        let remGoods = gcGoodsAppliedCents;
+        let remShip = gcShippingAppliedCents;
+        for (const card of evaluatedCards) {
+          const takeGoods = Math.min(card.availableCents, remGoods);
+          remGoods -= takeGoods;
+          const takeShip = Math.min(card.availableCents - takeGoods, remShip);
+          remShip -= takeShip;
+          const applied = takeGoods + takeShip;
+          if (applied > 0) {
+            activeGiftCardRedemptions.push({
+              code: card.code,
+              availableCents: card.availableCents,
+              appliedCents: applied,
+              goodsCents: takeGoods,
+              shippingCents: takeShip
+            });
+          }
+        }
+
+        const combinedGoodsDiscountCents = promoDiscountCents + gcGoodsAppliedCents;
+        if (activeGiftCardRedemptions.length > 0 && combinedGoodsDiscountCents > 0) {
+          const couponName =
+            promoDiscountCents > 0
+              ? truncate(
+                  `Promo + Gift Card${activeGiftCardRedemptions.length > 1 ? "s" : ""}`,
+                  40
+                )
+              : activeGiftCardRedemptions.length === 1
+                ? `Gift Card (${activeGiftCardRedemptions[0].code})`
+                : `Gift Cards (${activeGiftCardRedemptions.length})`;
+          const ephemeralCoupon = await stripePost(env, "/coupons", {
+            amount_off: String(combinedGoodsDiscountCents),
+            currency: "usd",
+            duration: "once",
+            max_redemptions: "1",
+            name: couponName,
+            "metadata[gift_card_code]": activeGiftCardRedemptions[0].code,
+            "metadata[applied_cents]": String(combinedGoodsDiscountCents)
+          });
+          if (!ephemeralCoupon || !ephemeralCoupon.id) {
+            throw new Error("Stripe refused the gift-card coupon");
+          }
+          appliedGiftCardCouponId = ephemeralCoupon.id;
+          metadata.gift_card_ephemeral_coupon_id = String(ephemeralCoupon.id);
+        }
+
+        if (activeGiftCardRedemptions.length > 0) {
+          metadata.gift_card_redemptions = JSON.stringify(
+            activeGiftCardRedemptions.map((r) => ({
+              c: r.code,
+              a: r.appliedCents,
+              g: r.goodsCents,
+              s: r.shippingCents
+            }))
+          );
+          metadata.gift_card_redeemed_code = activeGiftCardRedemptions[0].code;
+          metadata.gift_card_amount_applied_cents = String(appliedGiftCardDiscountCents);
+          if (activeGiftCardRedemptions.length === 1) {
+            metadata.gift_card_original_balance_cents = String(
+              activeGiftCardRedemptions[0].availableCents
+            );
+          }
+          if (gcShippingAppliedCents > 0) {
+            metadata.gift_card_shipping_applied_cents = String(gcShippingAppliedCents);
+          }
+          if (appliedPromotionCodeId && promoCodeMeta) {
+            metadata.promo_discount_cents = String(promoDiscountCents);
+            metadata.promo_id = promoCodeMeta.promoId;
+            if (promoCodeMeta.couponId) {
+              metadata.promo_coupon_id = promoCodeMeta.couponId;
+            }
+          }
+        }
+      }
+
+      // Only ask for a shipping address (and charge shipping) when there's
+      // actually something physical in the order -- an all-gift-card order
+      // has nothing to ship. A validated market pickup skips the address form
+      // and the shipping line entirely. When gift cards cover part or all of
+      // shipping, subtract that share directly from the fixed-amount rate and
+      // label it so Stripe Checkout reflects the gift-card coverage.
+      if (hasPhysicalItems && !isPickup) {
+        const effectiveShippingCents = Math.max(0, shippingCents - gcShippingAppliedCents);
+        const shippingDisplayName =
+          shippingCents === 0
+            ? "Free shipping"
+            : gcShippingAppliedCents >= shippingCents
+              ? "Standard shipping (covered by gift card)"
+              : gcShippingAppliedCents > 0
+                ? "Standard shipping (partially covered by gift card)"
+                : "Standard shipping";
+        params.append("shipping_address_collection[allowed_countries][0]", "US");
+        params.append("shipping_options[0][shipping_rate_data][type]", "fixed_amount");
+        params.append(
+          "shipping_options[0][shipping_rate_data][fixed_amount][amount]",
+          String(effectiveShippingCents)
+        );
+        params.append("shipping_options[0][shipping_rate_data][fixed_amount][currency]", "usd");
+        params.append("shipping_options[0][shipping_rate_data][display_name]", shippingDisplayName);
+        if (taxEnabled) {
+          params.append("shipping_options[0][shipping_rate_data][tax_behavior]", "exclusive");
+          params.append("shipping_options[0][shipping_rate_data][tax_code]", TAX_CODE_SHIPPING);
         }
       }
 
@@ -2681,14 +2735,7 @@ async function handleCheckout(request, env, ctx, origin) {
         // `allow_promotion_codes`, so the code box on the hosted page is off
         // when a code is already attached.
         params.append("discounts[0][promotion_code]", appliedPromotionCodeId);
-      } else if (!cartHasGiftCardLine) {
-        // Marketing codes ONLY. A gift card is never entered here any more --
-        // it is not a promotion code, it is a ledger balance -- and the webhook
-        // ignores promotion codes entirely. Stripe will not accept a session
-        // that carries both `discounts` and `allow_promotion_codes`, so this is
-        // an either/or in any case. Off when the cart holds a gift card: a
-        // code typed on Stripe's page would discount the card exactly as the
-        // refusal above prevents in the drawer.
+      } else if (!cartHasGiftCardLine && activeGiftCardRedemptions.length === 0) {
         params.append("allow_promotion_codes", "true");
       }
       // Stripe hard-caps a session at 50 metadata keys and silently rejects
@@ -2821,37 +2868,92 @@ async function handleCheckout(request, env, ctx, origin) {
         }
       }
 
-      // Take the hold LAST, against the session that now exists. Everything up
-      // to here can fail without moving money; from here on, the money is held
-      // and the webhook (commit on payment, release on expiry, and the ledger's
-      // own 24h alarm as a backstop) is what lets it go again.
-      if (appliedGiftCardCode && appliedGiftCardDiscountCents > 0) {
+      // Reserve stacked promo redemption in D1 before taking gift-card holds.
+      // Only needed when the promo was folded into an ephemeral coupon (Stripe
+      // does not increment promotion_code.times_redeemed on discounts[0][coupon]).
+      let promoReservedInD1 = false;
+      if (activeGiftCardRedemptions.length > 0 && promoCodeMeta && env.STATE_DB) {
+        let promoRes = { ok: true };
         try {
-          await giftCardLedger(env, appliedGiftCardCode).reserve({
+          promoRes = await reservePromoRedemption(env.STATE_DB, {
             sessionId: session.id,
-            cents: appliedGiftCardDiscountCents
+            promoId: promoCodeMeta.promoId,
+            couponId: promoCodeMeta.couponId,
+            code: promoCodeMeta.code,
+            maxPromoRedemptions: promoCodeMeta.maxPromoRedemptions,
+            maxCouponRedemptions: promoCodeMeta.maxCouponRedemptions,
+            stripePromoTimesRedeemed: promoCodeMeta.stripePromoTimesRedeemed,
+            stripeCouponTimesRedeemed: promoCodeMeta.stripeCouponTimesRedeemed
           });
+        } catch (promoErr) {
+          console.error("checkout: D1 promo_redemptions reserve failed:", promoErr);
+        }
+        if (!promoRes.ok) {
+          await unwindRefusedSession(env, session.id, appliedGiftCardCouponId);
+          try {
+            await releaseInventoryForSession({ id: session.id }, env, "promo-unwind");
+          } catch (unwindErr) {
+            console.error(`Promo unwind: releasing inventory for ${session.id} threw:`, unwindErr);
+          }
+          throw new ClientError(PROMO_COPY.expired, 400, {
+            promo: { code: promoCodeMeta.code, applied: false, reason: "expired" }
+          });
+        }
+        promoReservedInD1 = true;
+      }
+
+      // Take the holds LAST, against the session that now exists, in
+      // deterministic order by normalized card code to prevent deadlocks
+      // across concurrent tabs. If any card fails, unwind ALL prior holds,
+      // the D1 promo hold, the ephemeral coupon, the session, and inventory.
+      if (activeGiftCardRedemptions.length > 0) {
+        const orderedToReserve = activeGiftCardRedemptions
+          .slice()
+          .sort((a, b) => (a.code < b.code ? -1 : a.code > b.code ? 1 : 0));
+        const reservedCards = [];
+        let appliedGiftCardCode = orderedToReserve[0].code;
+        try {
+          for (const card of orderedToReserve) {
+            appliedGiftCardCode = card.code;
+            await giftCardLedger(env, card.code).reserve({
+              sessionId: session.id,
+              cents: card.appliedCents
+            });
+            reservedCards.push(card);
+          }
         } catch (err) {
           if (!(err instanceof LedgerError)) throw err;
-          // Another checkout spent the balance while this one was being built.
-          // Unwind everything so nothing is left pointing at money that is no
-          // longer there: delete the coupon, expire the session (otherwise the
-          // shopper could return to the tab and pay the discounted total), and
-          // tell the shopper to re-apply.
-          //
-          // The coupon goes first and is never re-minted; a coupon delete
-          // that throws does not stop the expiry below, because expiring the
-          // session is what actually makes it unpayable. Expiry is tried
-          // twice -- a single lost request to Stripe used to leave the tab
-          // payable at the discounted total -- and a session that still will
-          // not expire is logged at error level with the session id AND the
-          // coupon id, so it can be found and expired by hand.
+          for (const prev of reservedCards) {
+            try {
+              await giftCardLedger(env, prev.code).release({
+                sessionId: session.id,
+                reason: "checkout_unwind"
+              });
+            } catch (unwindErr) {
+              console.error(
+                `Gift card unwind: releasing ${maskGiftCardCode(prev.code)} for ${session.id} threw:`,
+                unwindErr
+              );
+            }
+          }
+          if (promoReservedInD1 && env.STATE_DB) {
+            try {
+              await releasePromoRedemption(env.STATE_DB, session.id);
+            } catch (unwindErr) {
+              console.error(
+                `Gift card unwind: releasing D1 promo hold for ${session.id} threw:`,
+                unwindErr
+              );
+            }
+          }
           const couponId = appliedGiftCardCouponId;
-          let couponDeleted = false;
-          try {
-            couponDeleted = await deleteCoupon(env, couponId);
-          } catch (unwindErr) {
-            console.error(`Gift card unwind: deleting coupon ${couponId} threw:`, unwindErr);
+          let couponDeleted = !couponId;
+          if (couponId) {
+            try {
+              couponDeleted = await deleteCoupon(env, couponId);
+            } catch (unwindErr) {
+              console.error(`Gift card unwind: deleting coupon ${couponId} threw:`, unwindErr);
+            }
           }
           let expired = false;
           for (let attempt = 1; attempt <= 2 && !expired; attempt++) {
@@ -2864,9 +2966,6 @@ async function handleCheckout(request, env, ctx, origin) {
               );
             }
           }
-          /* The inventory hold was taken just above, against this same
-             session; it must not wait 31 minutes for the expiry webhook (or
-             35 for the sweep) when the session is being killed right here. */
           try {
             await releaseInventoryForSession({ id: session.id }, env, "gift-card-unwind");
           } catch (unwindErr) {
@@ -2882,8 +2981,6 @@ async function handleCheckout(request, env, ctx, origin) {
                 `session ${expired ? "expired" : "NOT expired after 2 attempts"}. ` +
                 `Expire the session in the Stripe Dashboard so it cannot be paid.`
             );
-            // Keyed on the session: each of these is a separate tab that can
-            // still be paid at the discounted total, and each needs a hand.
             alertOwner(env, ctx, {
               key: `gift-card-unwind:${session.id}`,
               subject: "A gift-card checkout could not be cancelled -- expire it by hand",
@@ -2902,7 +2999,11 @@ async function handleCheckout(request, env, ctx, origin) {
           console.warn(
             `Gift card ${maskGiftCardCode(appliedGiftCardCode)} could not be held for ${session.id}: ${err.code}`
           );
-          throw new ClientError("That gift card balance changed; please re-apply it.", 409);
+          const conflictMsg =
+            orderedToReserve.length === 1
+              ? "That gift card balance changed; please re-apply it."
+              : `Gift card ${appliedGiftCardCode} balance changed; please check and re-apply it.`;
+          throw new ClientError(conflictMsg, 409, { giftCardCode: appliedGiftCardCode });
         }
       }
 
