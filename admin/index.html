@@ -27,7 +27,13 @@
       <span class="fulfillment-link__badge" id="fulfillment-badge" hidden>0</span>
     </button>
 
-    <div id="publish-now-control" class="publish-now-control" hidden>
+    <div
+      id="publish-now-control"
+      class="publish-now-control"
+      role="region"
+      aria-label="Publish status"
+      hidden
+    >
       <div
         id="publish-now-status"
         class="publish-now-status"
@@ -381,8 +387,15 @@
       integrity="sha384-ABYSjwcPwqnkTLOW7g8zM9++akr2UKjRPbp07+Mv3+iEBgWu+PDdbyfCPr9QPdRx"
       crossorigin="anonymous"
     ></script>
+    <!-- Same-origin shared storefront helpers & journal Markdown parser (CSP script-src 'self') -->
+    <script src="/assets/js/storefront-utils.js" defer></script>
+    <script src="/assets/js/markdown.js" defer></script>
     <!-- Same-origin live preview templates for Sveltia CMS (CSP script-src 'self') -->
     <script src="preview-templates.js" defer></script>
+    <!-- Shared CMS + CI validation rules (CSP script-src 'self'), loaded
+         before cms-labels.js so preSave blocking uses the exact same checks
+         as scripts/qa-check.js and scripts/build-site-data.js. -->
+    <script src="cms-validation-rules.js" defer></script>
     <!-- Same-origin helper (allowed by the /admin CSP's script-src 'self'):
          renames Sveltia's hardcoded "Files" wording to the section's own
          label. Safe to remove; the stock UI just says "Files" again. -->

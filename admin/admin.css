@@ -156,10 +156,11 @@ html[data-theme="light"] .fulfillment-link {
   display: none !important;
 }
 
-/* Floating "Publish Now" button: anchored bottom-right (opposite Orders &
-   Fulfillment) and shown only when saved cms/* edits are waiting to batch-
-   publish (or while an immediate publish is running). Hidden inside entry
-   editors so it never covers form inputs. */
+/* Persistent publish status bar & "Publish Now" button: anchored bottom-right
+   (opposite Orders & Fulfillment) and shown whenever saved cms/* edits are
+   waiting to batch-publish, actively publishing, or stopped by a site check.
+   Switches to a compact horizontal bar inside entry editors so progress and
+   failure annotations stay visible without covering form fields. */
 .publish-now-control {
   position: fixed;
   bottom: 14px;
@@ -169,13 +170,43 @@ html[data-theme="light"] .fulfillment-link {
   flex-direction: column;
   align-items: flex-end;
   gap: 8px;
-  max-width: min(320px, calc(100vw - 24px));
+  max-width: min(360px, calc(100vw - 24px));
   font-family: var(--sui-font-family-default, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif);
 }
 
-.publish-now-control[hidden],
-.publish-now-control[data-cms-view="editor"] {
+.publish-now-control[hidden] {
   display: none !important;
+}
+
+.publish-now-control[data-cms-view="editor"] {
+  bottom: 8px;
+  right: 12px;
+  left: 12px;
+  max-width: none;
+  flex-direction: row;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  pointer-events: none;
+}
+
+.publish-now-control[data-cms-view="editor"] > * {
+  pointer-events: auto;
+}
+
+.publish-now-control[data-cms-view="editor"] .publish-now-btn {
+  min-height: 32px;
+  padding: 5px 12px;
+  font-size: 12px;
+  flex-shrink: 0;
+}
+
+.publish-now-control[data-cms-view="editor"] .publish-now-status {
+  padding: 6px 10px;
+  font-size: 12px;
+  line-height: 1.35;
+  max-width: min(560px, calc(100vw - 180px));
+  overflow-wrap: anywhere;
 }
 
 .publish-now-btn {
@@ -233,6 +264,7 @@ html[data-theme="light"] .fulfillment-link {
   flex-shrink: 0;
 }
 
+.publish-now-btn[data-state="waiting"] .publish-now-btn__dot,
 .publish-now-btn[data-state="publishing"] .publish-now-btn__dot {
   animation: yl-publish-pulse 1.2s ease-in-out infinite;
 }
@@ -333,13 +365,15 @@ body:has(#publish-now-control:not([hidden])):has(#publish-now-status:not([hidden
 .cms-validation-banner {
   pointer-events: auto;
   width: 100%;
+  max-height: min(60vh, 420px);
+  overflow-y: auto;
   box-sizing: border-box;
   background: #4a1c1c;
   color: #ffecee;
   border: 1px solid rgba(255, 173, 173, 0.75);
   border-left: 4px solid #f0c28a;
   border-radius: 10px;
-  padding: 10px 14px;
+  padding: 12px 14px;
   font-family: var(--sui-font-family-default, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif);
   font-size: 12.5px;
   line-height: 1.45;
@@ -357,6 +391,92 @@ body:has(#publish-now-control:not([hidden])):has(#publish-now-status:not([hidden
   display: none !important;
 }
 
+.cms-error-card__header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 8px;
+}
+
+.cms-error-card__title {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 700;
+  color: #ffffff;
+}
+
+.cms-error-card__dismiss {
+  appearance: none;
+  background: rgba(255, 255, 255, 0.12);
+  color: #ffecee;
+  border: 1px solid rgba(255, 255, 255, 0.24);
+  border-radius: 6px;
+  padding: 2px 8px;
+  font-family: inherit;
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.cms-error-card__dismiss:hover,
+.cms-error-card__dismiss:focus-visible {
+  background: rgba(255, 255, 255, 0.22);
+  outline: 2px solid #f0c28a;
+  outline-offset: 1px;
+}
+
+.cms-error-card__list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.cms-error-card__item {
+  background: rgba(0, 0, 0, 0.24);
+  border: 1px solid rgba(255, 173, 173, 0.3);
+  border-radius: 7px;
+  padding: 8px 10px;
+}
+
+.cms-validation-banner--warn .cms-error-card__item {
+  border-color: rgba(240, 194, 138, 0.35);
+}
+
+.cms-error-card__field {
+  display: inline-block;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+  color: #f0c28a;
+  margin-bottom: 3px;
+}
+
+.cms-error-card__msg {
+  margin: 0 0 3px;
+  color: #ffecee;
+}
+
+.cms-validation-banner--warn .cms-error-card__msg {
+  color: #fff3dd;
+}
+
+.cms-error-card__fix {
+  margin: 0;
+  font-size: 12px;
+  color: #ffd7d9;
+  opacity: 0.95;
+}
+
+.cms-validation-banner--warn .cms-error-card__fix {
+  color: #fbe6be;
+}
+
 @keyframes yl-publish-pulse {
   0%,
   100% {
@@ -369,7 +489,12 @@ body:has(#publish-now-control:not([hidden])):has(#publish-now-status:not([hidden
   }
 }
 
+body:has(#publish-now-control:not([hidden])[data-cms-view="editor"]) .cms-banner-stack {
+  bottom: 58px;
+}
+
 @media (prefers-reduced-motion: reduce) {
+  .publish-now-btn[data-state="waiting"] .publish-now-btn__dot,
   .publish-now-btn[data-state="publishing"] .publish-now-btn__dot {
     animation: none;
   }
@@ -1500,6 +1625,17 @@ html[data-theme="light"] .fulfillment-tab[aria-selected="true"] {
   .publish-now-control {
     bottom: 64px;
     right: 12px;
+  }
+
+  .publish-now-control[data-cms-view="editor"] {
+    bottom: 8px;
+    right: 8px;
+    left: 8px;
+    flex-wrap: wrap;
+  }
+
+  .publish-now-control[data-cms-view="editor"] .publish-now-status {
+    max-width: 100%;
   }
 
   .publish-now-btn {

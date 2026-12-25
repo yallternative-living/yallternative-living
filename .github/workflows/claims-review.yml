@@ -19,6 +19,10 @@ on:
       - "assets/data/quiz.json"
       - "assets/data/site-reviews.json"
       - "assets/data/journal/**"
+  workflow_run:
+    workflows: ["CMS Auto-Publisher"]
+    types: [completed]
+    branches: [main]
   workflow_dispatch:
     inputs:
       base:
@@ -45,13 +49,17 @@ permissions: {}
 
 jobs:
   review:
-    # Skip the bot's own commits. GitHub does not
-    # start a run from a push made with GITHUB_TOKEN, so this is belt and
-    # braces -- reviewing a machine's own commit for health claims is noise at
-    # best. head_commit is null on workflow_dispatch.
+    # Skip the bot's own commits on push, and skip cancelled/skipped
+    # workflow_run completions (e.g. a superseded debounce wait). Partial-batch
+    # CMS publishes exit with conclusion == 'failure' AFTER pushing valid edits
+    # to main, so workflow_run accepts both success and failure conclusions.
     if: >-
       github.event_name == 'workflow_dispatch' ||
-      github.event.head_commit.author.name != 'github-actions[bot]'
+      (github.event_name == 'workflow_run' &&
+        github.event.workflow_run.conclusion != 'cancelled' &&
+        github.event.workflow_run.conclusion != 'skipped') ||
+      (github.event_name == 'push' &&
+        github.event.head_commit.author.name != 'github-actions[bot]')
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -69,13 +77,13 @@ jobs:
       # currently the only way to use an action as an immutable release."
       # https://docs.github.com/en/actions/reference/security/secure-use
       #
-      # fetch-depth 2 is the whole clone this job needs: the diff is HEAD
-      # against its parent. A manual run may name any ref, so that case takes
-      # the full history. The quotes matter -- GitHub expressions treat 0 as
-      # falsy, so an unquoted `&& 0 || 2` silently yields 2.
+      # On workflow_run, github.sha is the pre-publish main commit that started
+      # CMS Auto-Publisher, so check out ref: main with full history (0) to see
+      # all batched publish commits. On push, fetch-depth 2 is enough.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          fetch-depth: ${{ github.event_name == 'workflow_dispatch' && '0' || '2' }}
+          ref: ${{ github.event_name == 'workflow_run' && 'main' || github.sha }}
+          fetch-depth: ${{ github.event_name == 'push' && '2' || '0' }}
           persist-credentials: false
 
       # No Chrome and no site build: this job reads two versions of five JSON
@@ -114,10 +122,50 @@ jobs:
           VERTEX_API_KEY: ${{ secrets.VERTEX_API_KEY }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           OWNER_GITHUB_LOGIN: ${{ vars.OWNER_GITHUB_LOGIN }}
-          BASE_REF: ${{ github.event.inputs.base || github.event.before }}
-          HEAD_REF: ${{ github.event.inputs.head || github.sha }}
+          EVENT_NAME: ${{ github.event_name }}
+          INPUT_BASE: ${{ github.event.inputs.base }}
+          INPUT_HEAD: ${{ github.event.inputs.head }}
+          PUSH_BEFORE: ${{ github.event.before }}
+          WORKFLOW_RUN_HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+          GITHUB_SHA_REF: ${{ github.sha }}
         run: |
           set -o pipefail
+          if [ "$EVENT_NAME" = "workflow_run" ]; then
+            HEAD_REF=$(git rev-parse HEAD)
+            BASE_REF=""
+            if [ -n "$WORKFLOW_RUN_HEAD_SHA" ] && git cat-file -e "${WORKFLOW_RUN_HEAD_SHA}^{commit}" 2>/dev/null && git merge-base --is-ancestor "$WORKFLOW_RUN_HEAD_SHA" "$HEAD_REF"; then
+              BASE_REF="$WORKFLOW_RUN_HEAD_SHA"
+            else
+              # Fallback: walk back consecutive CMS Auto-Publisher commits on main.
+              CUR="$HEAD_REF"
+              while [ "$(git log -1 --format=%an "$CUR")" = "Y'allternative CMS Publisher" ]; do
+                PARENT=$(git rev-parse "${CUR}^" 2>/dev/null || true)
+                [ -z "$PARENT" ] && break
+                CUR="$PARENT"
+              done
+              BASE_REF="$CUR"
+            fi
+            if [ -z "$BASE_REF" ] || [ "$BASE_REF" = "$HEAD_REF" ]; then
+              echo "CMS Auto-Publisher pushed no new commits to main -- nothing to review."
+              echo "findings=0" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+            CHANGED_COPY=$(git diff --name-only "$BASE_REF" "$HEAD_REF" -- \
+              assets/data/products.json \
+              assets/data/content.json \
+              assets/data/events.json \
+              assets/data/quiz.json \
+              assets/data/site-reviews.json \
+              assets/data/journal || true)
+            if [ -z "$CHANGED_COPY" ]; then
+              echo "No reviewed copy files changed in ${BASE_REF}..${HEAD_REF} -- skipping."
+              echo "findings=0" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+          else
+            BASE_REF="${INPUT_BASE:-$PUSH_BEFORE}"
+            HEAD_REF="${INPUT_HEAD:-$GITHUB_SHA_REF}"
+          fi
           node scripts/claims-review.js \
             --base "$BASE_REF" \
             --head "$HEAD_REF" \

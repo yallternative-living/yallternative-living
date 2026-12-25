@@ -210,6 +210,9 @@ function inPageCollect(opts) {
     if (node.hasAttribute("title")) {
       push(node.getAttribute("title"), "title", node);
     }
+    if (node.tagName === "IMG" && node.hasAttribute("alt")) {
+      push(node.getAttribute("alt"), "alt", node);
+    }
   }
   return found;
 }

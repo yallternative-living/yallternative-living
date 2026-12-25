@@ -450,14 +450,38 @@ try {
 }
 assert(threw, "--json without a path is refused");
 
-// --write prunes orphaned auto.* keys (the retired translation bot's job), and
-// only those: a hand-authored key that went unreachable is a human decision.
+// --write prunes orphaned CMS-owned keys (`auto.*` and manual keys sourced from
+// CMS-editable files), and leaves code-owned keys for a human decision.
 assertEqual(
   tool
-    .prunableOrphans({ orphaned: ["auto.gone.aaaaaa", "nav.retired", "auto.alsoGone.bbbbbb"] })
+    .prunableOrphans({
+      orphaned: [
+        "auto.gone.aaaaaa",
+        "nav.retired",
+        "home.heroTitle",
+        "cart.title",
+        "quiz.title",
+        "auto.alsoGone.bbbbbb"
+      ]
+    })
     .join(","),
-  "auto.gone.aaaaaa,auto.alsoGone.bbbbbb",
-  "only auto.* orphans are prunable"
+  "auto.gone.aaaaaa,home.heroTitle,quiz.title,auto.alsoGone.bbbbbb",
+  "auto.* and CMS-owned manual orphans are prunable while code-owned keys are kept"
+);
+assertEqual(
+  tool
+    .prunableOrphans(
+      { orphaned: ["custom.cmsEntry", "custom.codeEntry"] },
+      {
+        strings: [
+          { key: "custom.cmsEntry", source: "assets/data/content.json" },
+          { key: "custom.codeEntry", source: "assets/js/cart.js" }
+        ]
+      }
+    )
+    .join(","),
+  "custom.cmsEntry",
+  "CMS-sourced runtime manifest keys are prunable when orphaned while code-sourced ones are kept"
 );
 assertEqual(tool.prunableOrphans({}).length, 0, "a report with no orphans prunes nothing");
 assertEqual(
@@ -470,6 +494,44 @@ assertEqual(
   ),
   JSON.stringify({ meta: { code: "es" }, phrases: { a: "1", c: "3" } }),
   "withoutKeys drops the named keys, keeps the rest in order and keeps meta"
+);
+
+// ---------------------------------------------------------------------------
+// 9. Image alt classification & extractor wiring.
+// ---------------------------------------------------------------------------
+const imgClassified = tool.classifyReachable(
+  [
+    {
+      text: firstProduct.name,
+      kind: "alt",
+      pages: ["shop.html"],
+      surfaces: []
+    },
+    {
+      text: "Fresh lavender sprigs drying on a wooden shelf in Landrum, SC",
+      kind: "alt",
+      pages: ["about.html"],
+      surfaces: []
+    }
+  ],
+  ctx
+);
+assertEqual(
+  imgClassified.candidates.length,
+  1,
+  "descriptive img[alt] is classified as a translation candidate"
+);
+assertEqual(imgClassified.candidates[0].kind, "alt", "candidate preserves kind='alt'");
+assertEqual(imgClassified.skipped.length, 1, "proper-noun product name img[alt] is skipped");
+assertEqual(
+  imgClassified.skipped[0].reason,
+  "catalog-atom",
+  "product name img[alt] is skipped as catalog-atom"
+);
+const extractorSrc = fs.readFileSync(path.join(ROOT, "scripts/extract-i18n-strings.js"), "utf8");
+assert(
+  extractorSrc.indexOf('node.tagName === "IMG" && node.hasAttribute("alt")') !== -1,
+  "extract-i18n-strings.js collects img[alt] attributes in inPageCollect()"
 );
 
 console.log("\n" + passed + " passed, " + failed + " failed");

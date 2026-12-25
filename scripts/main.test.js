@@ -667,9 +667,34 @@ eq(
   "cardFlagHTML: a sale outranks the bestseller tag"
 );
 eq(
+  main.cardFlagHTML({ id: "x", price: 20, bestseller: true }),
+  '<span class="card-flag card-flag-bestseller">Bestseller</span>',
+  "cardFlagHTML renders the boolean bestseller toggle as the flag"
+);
+eq(
+  main.cardFlagHTML({ id: "x", price: 20, bestseller: false }),
+  "",
+  "cardFlagHTML renders nothing when bestseller is false"
+);
+eq(
+  main.cardFlagHTML({ ...onSale, comingSoon: true, bestseller: true }),
+  '<span class="card-flag card-flag-soon">Coming Soon</span>',
+  "cardFlagHTML: coming soon outranks a sale and boolean bestseller"
+);
+eq(
+  main.cardFlagHTML({ ...onSale, stock: 0, bestseller: true }),
+  '<span class="card-flag card-flag-sold-out">Sold out</span>',
+  "cardFlagHTML: sold out outranks a sale and boolean bestseller"
+);
+eq(
+  main.cardFlagHTML({ ...onSale, bestseller: true }),
+  '<span class="card-flag card-flag-sale">Healing Sale</span>',
+  "cardFlagHTML: a sale outranks boolean bestseller"
+);
+eq(
   main.cardFlagHTML({ id: "x", price: 20, tags: ["vegan", "bestseller"] }),
   '<span class="card-flag card-flag-bestseller">Bestseller</span>',
-  "cardFlagHTML renders the bestseller tag as the flag"
+  "cardFlagHTML renders the legacy bestseller tag as the flag"
 );
 eq(
   main.cardFlagHTML({ ...onSale, sale: { label: '<img src=x onerror="1">' } }),
@@ -5032,6 +5057,25 @@ eq(
     } finally {
       mockDocument.activeElement = prevActive;
     }
+  })();
+
+  // Backward-compatible products.images rendering (legacy string + { photo, alt })
+  (function () {
+    const html = main.cardGalleryHTML({
+      id: "salve-test",
+      name: "Test Salve",
+      image: "assets/img/sleep-salve.jpg",
+      images: [
+        "assets/img/sleep-salve-alt1.jpg",
+        { photo: "assets/img/beard-salve.jpg", alt: "Close-up of whipped salve texture" }
+      ]
+    });
+    assert(
+      html.includes('data-image="assets/img/sleep-salve-alt1.jpg"') &&
+        html.includes('data-image="assets/img/beard-salve.jpg"') &&
+        html.includes('data-alt="Close-up of whipped salve texture"'),
+      "cardGalleryHTML supports both legacy string entries and paired { photo, alt } objects in products.images"
+    );
   })();
 
   await Promise.all(pendingAsync);

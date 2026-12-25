@@ -58,6 +58,10 @@
   var AUTO_DISPATCH_DELAY_MS = 10000;
   var DISPATCH_TIMEOUT_MS = 6 * 60 * 1000;
   var FAILED_RUN_WINDOW_MS = 24 * 60 * 60 * 1000;
+  var WAITING_STATUS_MESSAGE =
+    "Waiting 3 min to batch saved edits — tap Publish Now to publish right away.";
+  var DEFAULT_FAILED_PUBLISH_MESSAGE =
+    "Automated site check stopped this publish. Open View details to see the log, then fix and save again.";
 
   var TOOLTIP_BY_LABEL = {
     Save: "Saves your edit. Waits 3 min to batch together, then takes ~5–10 min to go live — or tap 'Publish Now' to push live right away.",
@@ -357,8 +361,163 @@
     if (typeof opts.fingerprint !== "string" || !opts.fingerprint) return false;
     if (opts.fingerprint === opts.lastDispatchedFp) return false;
     if (opts.activeRun) return false;
-    if (opts.mode === "dispatching" || opts.mode === "publishing") return false;
+    if (opts.mode === "dispatching" || opts.mode === "publishing" || opts.mode === "waiting") {
+      return false;
+    }
     return true;
+  }
+
+  function classifyActiveRunMode(jobs, fallbackMode) {
+    if (Array.isArray(jobs) && jobs.length > 0) {
+      var debounceActive = false;
+      for (var i = 0; i < jobs.length; i++) {
+        var job = jobs[i];
+        if (!job) continue;
+        var name = String(job.name || "");
+        var status = String(job.status || "");
+        var isDebounce = /debounce/i.test(name);
+        var isPublish = !isDebounce && /batch|publish/i.test(name);
+        if (isPublish && (status === "in_progress" || status === "completed")) {
+          return "publishing";
+        }
+        if (isDebounce && isActiveRunStatus(status)) {
+          debounceActive = true;
+        }
+      }
+      if (debounceActive) return "waiting";
+    }
+    return fallbackMode === "waiting" ? "waiting" : "publishing";
+  }
+
+  function formatCmsBranchLabel(rawBranch) {
+    var clean = String(rawBranch || "")
+      .trim()
+      .replace(/^origin\//, "")
+      .replace(/^cms\//, "");
+    if (!clean) return "";
+    var parts = clean.split("/");
+    return parts[parts.length - 1] || clean;
+  }
+
+  function truncateText(text, maxLen) {
+    var s = String(text || "")
+      .replace(/\s+/g, " ")
+      .trim();
+    if (s.length <= maxLen) return s;
+    return s.slice(0, maxLen - 1).trimEnd() + "…";
+  }
+
+  function parsePublishAnnotations(annotations) {
+    if (!Array.isArray(annotations) || !annotations.length) return "";
+    var failures = [];
+    for (var i = 0; i < annotations.length; i++) {
+      var ann = annotations[i];
+      if (!ann || typeof ann.message !== "string" || !ann.message.trim()) continue;
+      if (ann.annotation_level === "failure") failures.push(ann);
+    }
+    if (!failures.length) {
+      for (var j = 0; j < annotations.length; j++) {
+        var anyAnn = annotations[j];
+        if (anyAnn && typeof anyAnn.message === "string" && anyAnn.message.trim()) {
+          failures.push(anyAnn);
+        }
+      }
+    }
+    if (!failures.length) return "";
+
+    var specific = [];
+    var summaryAnn = null;
+    var other = [];
+    for (var k = 0; k < failures.length; k++) {
+      var item = failures[k];
+      var title = String(item.title || "").trim();
+      var msg = String(item.message || "")
+        .replace(/\s+/g, " ")
+        .trim();
+      if (/^Process completed with exit code \d+\.?$/i.test(msg)) continue;
+      if (title === "CMS branch(es) rejected") {
+        summaryAnn = item;
+      } else if (/^CMS branch /i.test(title)) {
+        specific.push(item);
+      } else {
+        other.push(item);
+      }
+    }
+
+    function formatSpecificBranchAnnotation(ann) {
+      var title = String(ann.title || "").trim();
+      var msg = String(ann.message || "")
+        .replace(/\s+/g, " ")
+        .trim();
+      var branchMatch = msg.match(/^(\S+)\s+was NOT merged\b/i);
+      var entry = branchMatch ? formatCmsBranchLabel(branchMatch[1]) : "";
+      var subject = entry ? 'Publish stopped for "' + entry + '"' : "Publish stopped";
+
+      if (title === "CMS branch failed content QA") {
+        var qaMatch = msg.match(/content QA failed \((.+?)\)\.\s*Other valid CMS branches/i);
+        var reason = qaMatch ? qaMatch[1] : msg.replace(/^\S+\s+was NOT merged:\s*/i, "");
+        reason = reason
+          .replace(/^(?:[✗✘×]|FAIL:?|Error:?|\[build\])\s*/i, "")
+          .replace(/\s+/g, " ")
+          .trim();
+        return subject + ": " + truncateText(reason, 200) + ". Fix it and save again.";
+      }
+      if (title === "CMS branch conflicts with main") {
+        return (
+          subject +
+          ": it conflicts with a newer change on the live site. Save your edit again or discard the old draft."
+        );
+      }
+      if (title === "CMS branch touches non-content files") {
+        return subject + ": this draft includes non-content files that can't be auto-published.";
+      }
+      if (title === "CMS branch carries a skip token") {
+        return subject + ": a commit message contains a CI or deploy skip tag.";
+      }
+      if (title === "CMS branch shares no history with main") {
+        return subject + ": this draft is out of sync with the live site.";
+      }
+      return subject + ": " + truncateText(msg, 200);
+    }
+
+    if (specific.length > 0) {
+      var primary = formatSpecificBranchAnnotation(specific[0]);
+      if (specific.length > 1) {
+        return primary + " (+ " + (specific.length - 1) + " more)";
+      }
+      return primary;
+    }
+
+    if (other.length > 0) {
+      var firstOther = other[0];
+      var otherTitle = String(firstOther.title || "").trim();
+      var otherMsg = truncateText(firstOther.message, 200);
+      return otherTitle ? otherTitle + ": " + otherMsg : otherMsg;
+    }
+
+    if (summaryAnn) {
+      var sumMsg = String(summaryAnn.message || "")
+        .replace(/\s+/g, " ")
+        .trim();
+      var listMatch = sumMsg.match(/^Not merged:\s*([^.]+)\./i);
+      if (listMatch && listMatch[1]) {
+        var names = listMatch[1]
+          .trim()
+          .split(/\s+/)
+          .map(formatCmsBranchLabel)
+          .filter(Boolean);
+        if (names.length) {
+          return (
+            'Publish stopped for "' +
+            names.join('", "') +
+            '": an automated site check rejected this save.'
+          );
+        }
+      }
+      return truncateText(sumMsg, 200);
+    }
+
+    return "";
   }
 
   function isBlockingFailedRun(run, nowMs) {
@@ -588,7 +747,7 @@
      Immediate Publish ("Publish Now") & Auto-Batch Dispatch controller
      ======================================================================== */
   var publishState = {
-    mode: "idle", // "idle" | "ready" | "dispatching" | "publishing" | "success" | "error"
+    mode: "idle", // "idle" | "ready" | "waiting" | "dispatching" | "publishing" | "success" | "error"
     pendingCount: 0,
     pendingFingerprint: "",
     saveTriggered: false,
@@ -597,6 +756,8 @@
     statusMessage: "",
     statusTone: "",
     failedRunUrl: "",
+    failedRunId: 0,
+    failedAnnotationMessage: "",
     pollTimer: null,
     successTimer: null,
     autoDispatchTimer: null,
@@ -695,6 +856,15 @@
       badgeEl.hidden = count <= 0;
       badgeEl.textContent = String(count);
       btn.setAttribute("title", "Starting immediate batch publish on GitHub Actions…");
+    } else if (publishState.mode === "waiting") {
+      btn.disabled = false;
+      labelEl.textContent = "Publish Now";
+      badgeEl.hidden = count <= 0;
+      badgeEl.textContent = String(count);
+      btn.setAttribute(
+        "title",
+        "Waiting 3 min to batch saved edits — tap Publish Now to skip the wait and publish immediately."
+      );
     } else if (publishState.mode === "publishing") {
       btn.disabled = true;
       var activeCount = count > 0 ? count : publishState.dispatchedCount;
@@ -768,7 +938,9 @@
     }
     if (!canUseGitHubApi(window) || !readSveltiaToken()) return;
     var delay =
-      publishState.mode === "publishing" || publishState.mode === "dispatching"
+      publishState.mode === "publishing" ||
+      publishState.mode === "dispatching" ||
+      publishState.mode === "waiting"
         ? ACTIVE_POLL_MS
         : IDLE_POLL_MS;
     publishState.pollTimer = setTimeout(function () {
@@ -822,10 +994,10 @@
     return fetch(req.url, req.init)
       .then(function (res) {
         if (res.ok || res.status === 204) {
-          publishState.mode = "publishing";
+          publishState.mode = "waiting";
           publishState.dispatchedAt = Date.now();
           publishState.dispatchedCount = publishState.pendingCount;
-          publishState.statusMessage = "Auto-publishing saved edits after a 3-min batching window…";
+          publishState.statusMessage = WAITING_STATUS_MESSAGE;
           publishState.statusTone = "";
           renderPublishControl();
           scheduleNextPublishPoll();
@@ -868,6 +1040,65 @@
           return { ok: false, status: res.status, data: null };
         });
     });
+  }
+
+  function fetchRunJobs(apiBase, repo, runId, token) {
+    if (!runId) return Promise.resolve([]);
+    var jobsUrl =
+      apiBase + "/repos/" + repo + "/actions/runs/" + encodeURIComponent(String(runId)) + "/jobs";
+    return githubGetJson(jobsUrl, token)
+      .then(function (res) {
+        return res.ok && res.data && Array.isArray(res.data.jobs) ? res.data.jobs : [];
+      })
+      .catch(function () {
+        return [];
+      });
+  }
+
+  function fetchRunFailureMessage(apiBase, repo, runId, token) {
+    if (!runId) return Promise.resolve("");
+    if (publishState.failedRunId === runId && publishState.failedAnnotationMessage) {
+      return Promise.resolve(publishState.failedAnnotationMessage);
+    }
+    return fetchRunJobs(apiBase, repo, runId, token)
+      .then(function (jobs) {
+        if (!jobs.length) return "";
+        var targetJobs = jobs.filter(function (j) {
+          return j && j.conclusion === "failure";
+        });
+        if (!targetJobs.length) targetJobs = jobs;
+        var requests = targetJobs.slice(0, 3).map(function (job) {
+          var annUrl =
+            apiBase +
+            "/repos/" +
+            repo +
+            "/check-runs/" +
+            encodeURIComponent(String(job.id)) +
+            "/annotations";
+          return githubGetJson(annUrl, token)
+            .then(function (res) {
+              return res.ok && Array.isArray(res.data) ? res.data : [];
+            })
+            .catch(function () {
+              return [];
+            });
+        });
+        return Promise.all(requests).then(function (lists) {
+          var combined = [];
+          for (var i = 0; i < lists.length; i++) {
+            combined = combined.concat(lists[i]);
+          }
+          var parsed = parsePublishAnnotations(combined);
+          if (parsed) {
+            publishState.failedRunId = runId;
+            publishState.failedAnnotationMessage = parsed;
+          }
+          return parsed;
+        });
+      })
+      .catch(function () {
+        return "";
+      });
   }
 
   function refreshPublishStatus() {
@@ -949,19 +1180,33 @@
           }
         }
 
-        if (activeRun && (summary.count > 0 || publishState.mode === "publishing")) {
+        if (
+          activeRun &&
+          (summary.count > 0 ||
+            publishState.mode === "publishing" ||
+            publishState.mode === "waiting")
+        ) {
           clearAutoDispatchTimer();
-          publishState.mode = "publishing";
-          publishState.failedRunUrl = "";
-          publishState.statusMessage =
-            "Running site checks and publishing all pending edits in one batch…";
-          publishState.statusTone = "";
-        } else if (publishState.mode === "publishing") {
+          return fetchRunJobs(apiBase, repoSlug, activeRun.id, token).then(function (jobs) {
+            if (seq !== publishState.pollSeq) return;
+            var activeMode = classifyActiveRunMode(jobs, publishState.mode);
+            publishState.mode = activeMode;
+            publishState.failedRunUrl = "";
+            publishState.statusMessage =
+              activeMode === "waiting"
+                ? WAITING_STATUS_MESSAGE
+                : "Running site checks and publishing all pending edits in one batch…";
+            publishState.statusTone = "";
+            renderPublishControl();
+          });
+        } else if (publishState.mode === "publishing" || publishState.mode === "waiting") {
           if (summary.count === 0) {
             publishState.mode = "success";
             publishState.dispatchedAt = 0;
             publishState.dispatchedCount = 0;
             publishState.failedRunUrl = "";
+            publishState.failedRunId = 0;
+            publishState.failedAnnotationMessage = "";
             publishState.statusMessage =
               "Your edits were merged and are deploying to yallternativeliving.com (~1 min).";
             publishState.statusTone = "success";
@@ -978,16 +1223,23 @@
           } else if (
             recentFinishedRun &&
             recentFinishedRun.conclusion &&
-            recentFinishedRun.conclusion !== "success"
+            recentFinishedRun.conclusion !== "success" &&
+            recentFinishedRun.conclusion !== "cancelled" &&
+            recentFinishedRun.conclusion !== "skipped"
           ) {
-            publishState.mode = "error";
-            publishState.dispatchedAt = 0;
-            publishState.failedRunUrl = isSafeGitHubRunUrl(recentFinishedRun.html_url, repoSlug)
-              ? recentFinishedRun.html_url
-              : "";
-            publishState.statusMessage =
-              "Automated site check stopped this publish. Check saved fields (e.g. a Size option with Price difference = 0), then tap Retry Publish.";
-            publishState.statusTone = "error";
+            return fetchRunFailureMessage(apiBase, repoSlug, recentFinishedRun.id, token).then(
+              function (annotationMsg) {
+                if (seq !== publishState.pollSeq) return;
+                publishState.mode = "error";
+                publishState.dispatchedAt = 0;
+                publishState.failedRunUrl = isSafeGitHubRunUrl(recentFinishedRun.html_url, repoSlug)
+                  ? recentFinishedRun.html_url
+                  : "";
+                publishState.statusMessage = annotationMsg || DEFAULT_FAILED_PUBLISH_MESSAGE;
+                publishState.statusTone = "error";
+                renderPublishControl();
+              }
+            );
           } else if (
             publishState.dispatchedAt > 0 &&
             Date.now() - publishState.dispatchedAt > DISPATCH_TIMEOUT_MS
@@ -1003,13 +1255,21 @@
             publishState.saveTriggered && fp && fp !== readLastAutoDispatchedFp()
           );
           if (!publishState.saveTriggered && isBlockingFailedRun(latestCompletedRun)) {
-            publishState.mode = "error";
-            publishState.failedRunUrl = isSafeGitHubRunUrl(latestCompletedRun.html_url, repoSlug)
-              ? latestCompletedRun.html_url
-              : "";
-            publishState.statusMessage =
-              "The last auto-publish stopped at a site check. Check your saved edit (e.g. a Size option with Price difference = 0), then tap Retry Publish.";
-            publishState.statusTone = "error";
+            return fetchRunFailureMessage(apiBase, repoSlug, latestCompletedRun.id, token).then(
+              function (annotationMsg) {
+                if (seq !== publishState.pollSeq) return;
+                publishState.mode = "error";
+                publishState.failedRunUrl = isSafeGitHubRunUrl(
+                  latestCompletedRun.html_url,
+                  repoSlug
+                )
+                  ? latestCompletedRun.html_url
+                  : "";
+                publishState.statusMessage = annotationMsg || DEFAULT_FAILED_PUBLISH_MESSAGE;
+                publishState.statusTone = "error";
+                renderPublishControl();
+              }
+            );
           } else if (publishState.mode !== "error" || isFreshSave) {
             publishState.mode = "ready";
             publishState.failedRunUrl = "";
@@ -1616,17 +1876,345 @@
     }
   }
 
+  var preSaveBannerState = {
+    active: false,
+    route: ""
+  };
+
+  function getValidationRules() {
+    if (typeof window !== "undefined" && window.CmsValidationRules) {
+      return window.CmsValidationRules;
+    }
+    if (typeof require === "function") {
+      try {
+        return require("./cms-validation-rules.js");
+      } catch (e) {
+        return null;
+      }
+    }
+    return null;
+  }
+
+  /**
+   * Converts Immutable.js Maps/Lists (Sveltia CMS preSave payloads) into plain
+   * JS objects/arrays so shared pure validators can inspect them cleanly.
+   */
+  function toPlainValue(value) {
+    if (value === null || value === undefined || typeof value !== "object") return value;
+    if (typeof value.toJS === "function") {
+      try {
+        return value.toJS();
+      } catch (e) {
+        // Fall through to manual traversal
+      }
+    }
+    if (Array.isArray(value)) {
+      return value.map(toPlainValue);
+    }
+    if (typeof value.forEach === "function" && typeof value.get === "function") {
+      var isIndexed = typeof value.size === "number" && typeof value.push === "function";
+      if (isIndexed) {
+        var list = [];
+        value.forEach(function (v) {
+          list.push(toPlainValue(v));
+        });
+        return list;
+      }
+      var obj = {};
+      value.forEach(function (v, k) {
+        obj[k] = toPlainValue(v);
+      });
+      return obj;
+    }
+    if (Object.prototype.toString.call(value) !== "[object Object]") return value;
+    var out = {};
+    var keys = Object.keys(value);
+    for (var i = 0; i < keys.length; i++) {
+      out[keys[i]] = toPlainValue(value[keys[i]]);
+    }
+    return out;
+  }
+
+  function resolvePreSaveTarget(event, hash) {
+    var entry = event && event.entry;
+    var collection = "";
+    var slug = "";
+    if (entry) {
+      collection = String(
+        typeof entry.get === "function" ? entry.get("collection") || "" : entry.collection || ""
+      ).trim();
+      slug = String(
+        typeof entry.get === "function" ? entry.get("slug") || "" : entry.slug || ""
+      ).trim();
+    }
+    if (collection === "products") return "products";
+    if (collection === "journal") return "journal";
+    if (collection === "_singletons" || collection === "singletons") {
+      if (
+        slug === "storeConfig" ||
+        slug === "events" ||
+        slug === "content" ||
+        slug === "quiz"
+      ) {
+        return slug;
+      }
+    }
+    if (
+      collection === "storeConfig" ||
+      collection === "events" ||
+      collection === "content" ||
+      collection === "quiz"
+    ) {
+      return collection;
+    }
+    var h =
+      typeof hash === "string"
+        ? hash.trim()
+        : typeof location !== "undefined" && typeof location.hash === "string"
+          ? location.hash.trim()
+          : "";
+    if (/^#\/collections\/products\/(?:entries\/.+|new)(?:$|\?)/.test(h)) return "products";
+    if (/^#\/collections\/journal\/(?:entries\/.+|new)(?:$|\?)/.test(h)) return "journal";
+    var sngMatch = /^#\/collections\/_singletons\/entries\/([A-Za-z0-9_-]+)/.exec(h);
+    if (sngMatch) return sngMatch[1];
+    return "";
+  }
+
+  var cachedValidationContext = null;
+  var validationContextPromise = null;
+
+  function buildValidationContextFromPayloads(productsJson, configJson, reviewsJson, offline) {
+    var products = (productsJson && Array.isArray(productsJson.products) ? productsJson.products : []);
+    var productsById = {};
+    for (var i = 0; i < products.length; i++) {
+      if (products[i] && products[i].id) productsById[products[i].id] = products[i];
+    }
+    var bundles =
+      (configJson && Array.isArray(configJson.bundles) ? configJson.bundles : null) ||
+      (productsJson && Array.isArray(productsJson.bundles) ? productsJson.bundles : []);
+    var bundlesById = {};
+    for (var b = 0; b < bundles.length; b++) {
+      if (bundles[b] && bundles[b].id) bundlesById[bundles[b].id] = bundles[b];
+    }
+    var categories =
+      (configJson && Array.isArray(configJson.categories) ? configJson.categories : null) ||
+      (productsJson && Array.isArray(productsJson.categories) ? productsJson.categories : []);
+    var categoriesById = {};
+    var categoryIds = [];
+    for (var c = 0; c < categories.length; c++) {
+      if (categories[c] && categories[c].id) {
+        categoriesById[categories[c].id] = categories[c];
+        categoryIds.push(categories[c].id);
+      }
+    }
+    var concerns =
+      (configJson && Array.isArray(configJson.concerns) ? configJson.concerns : null) ||
+      (productsJson && Array.isArray(productsJson.concerns) ? productsJson.concerns : []);
+    var concernsById = {};
+    for (var v = 0; v < concerns.length; v++) {
+      if (concerns[v] && concerns[v].id) concernsById[concerns[v].id] = concerns[v];
+    }
+    var siteReviews =
+      reviewsJson && Array.isArray(reviewsJson.reviews)
+        ? reviewsJson.reviews
+        : Array.isArray(reviewsJson)
+          ? reviewsJson
+          : [];
+    var reviewedProductIds = {};
+    for (var r = 0; r < siteReviews.length; r++) {
+      if (siteReviews[r] && siteReviews[r].productId) {
+        reviewedProductIds[siteReviews[r].productId] = true;
+      }
+    }
+    return {
+      products: products,
+      productsById: productsById,
+      bundles: bundles,
+      bundlesById: bundlesById,
+      categoriesById: categoriesById,
+      categoryIds: categoryIds,
+      concernsById: concernsById,
+      siteReviews: siteReviews,
+      reviewedProductIds: reviewedProductIds,
+      etsyListingIds: null,
+      liveDataUnavailable: Boolean(offline)
+    };
+  }
+
+  function loadValidationContext() {
+    if (cachedValidationContext) return Promise.resolve(cachedValidationContext);
+    if (validationContextPromise) return validationContextPromise;
+    if (typeof fetch !== "function") {
+      cachedValidationContext = buildValidationContextFromPayloads(null, null, null, true);
+      return Promise.resolve(cachedValidationContext);
+    }
+    var anyFailed = false;
+    function fetchJsonSafe(url) {
+      return fetch(url, { cache: "no-store" })
+        .then(function (res) {
+          if (!res || !res.ok) {
+            anyFailed = true;
+            return null;
+          }
+          return res.json();
+        })
+        .catch(function () {
+          anyFailed = true;
+          return null;
+        });
+    }
+    validationContextPromise = Promise.all([
+      fetchJsonSafe("/assets/data/products.json"),
+      fetchJsonSafe("/assets/data/catalog-config.json"),
+      fetchJsonSafe("/assets/data/site-reviews.json")
+    ]).then(function (results) {
+      cachedValidationContext = buildValidationContextFromPayloads(
+        results[0],
+        results[1],
+        results[2],
+        anyFailed
+      );
+      return cachedValidationContext;
+    });
+    return validationContextPromise;
+  }
+
+  /**
+   * Renders plain-language error or warning cards into #cms-validation-banner
+   * using safe DOM APIs (zero innerHTML, strict CSP compliance).
+   */
+  function renderValidationBanner(banner, issues, options) {
+    if (!banner) return;
+    var opts = options || {};
+    var list = Array.isArray(issues) ? issues : [];
+    var doc = banner.ownerDocument || (typeof document !== "undefined" ? document : null);
+
+    while (banner.firstChild) banner.removeChild(banner.firstChild);
+
+    if (!list.length) {
+      banner.hidden = true;
+      if (banner.classList) banner.classList.remove("cms-validation-banner--warn");
+      return;
+    }
+
+    var isWarningOnly = list.every(function (item) {
+      return item && item.severity !== "error";
+    });
+    if (banner.classList) {
+      if (isWarningOnly) banner.classList.add("cms-validation-banner--warn");
+      else banner.classList.remove("cms-validation-banner--warn");
+    }
+
+    if (!doc || typeof doc.createElement !== "function") {
+      banner.textContent = list
+        .map(function (item) {
+          return item.field + ": " + item.message + (item.fix ? " " + item.fix : "");
+        })
+        .join(" ");
+      banner.hidden = false;
+      return;
+    }
+
+    var header = doc.createElement("div");
+    header.className = "cms-error-card__header";
+
+    var title = doc.createElement("p");
+    title.className = "cms-error-card__title";
+    if (opts.title) {
+      title.textContent = opts.title;
+    } else if (isWarningOnly) {
+      title.textContent =
+        list.length === 1
+          ? "Heads-up (still lets you save):"
+          : list.length + " heads-up notes (still lets you save):";
+    } else {
+      title.textContent =
+        list.length === 1
+          ? "Save blocked — fix 1 issue before saving:"
+          : "Save blocked — fix " + list.length + " issues before saving:";
+    }
+    header.appendChild(title);
+
+    if (opts.dismissible) {
+      var dismissBtn = doc.createElement("button");
+      dismissBtn.type = "button";
+      dismissBtn.className = "cms-error-card__dismiss";
+      dismissBtn.textContent = "Dismiss";
+      dismissBtn.setAttribute("aria-label", "Dismiss validation message");
+      dismissBtn.addEventListener("click", function () {
+        preSaveBannerState.active = false;
+        renderValidationBanner(banner, []);
+      });
+      header.appendChild(dismissBtn);
+    }
+    banner.appendChild(header);
+
+    var ul = doc.createElement("ul");
+    ul.className = "cms-error-card__list";
+
+    for (var i = 0; i < list.length; i++) {
+      var issue = list[i] || {};
+      var li = doc.createElement("li");
+      li.className = "cms-error-card__item";
+
+      if (issue.field) {
+        var fieldBadge = doc.createElement("span");
+        fieldBadge.className = "cms-error-card__field";
+        fieldBadge.textContent = issue.field;
+        li.appendChild(fieldBadge);
+      }
+
+      var msg = doc.createElement("p");
+      msg.className = "cms-error-card__msg";
+      msg.textContent = issue.message || "";
+      li.appendChild(msg);
+
+      if (issue.fix) {
+        var fix = doc.createElement("p");
+        fix.className = "cms-error-card__fix";
+        fix.textContent = "How to fix: " + issue.fix;
+        li.appendChild(fix);
+      }
+
+      ul.appendChild(li);
+    }
+
+    banner.appendChild(ul);
+    banner.hidden = false;
+  }
+
+  function clearPreSaveBannerOnEdit() {
+    if (!preSaveBannerState.active) return;
+    preSaveBannerState.active = false;
+    syncVariantValidationBanner();
+  }
+
   function syncVariantValidationBanner() {
     if (typeof document === "undefined") return;
     var banner = document.getElementById("cms-validation-banner");
     if (!banner) return;
+    var currentHash = typeof location !== "undefined" ? String(location.hash || "") : "";
+    if (preSaveBannerState.active) {
+      if (preSaveBannerState.route === currentHash) return;
+      preSaveBannerState.active = false;
+    }
     var warning = inspectProductVariantInputs(document);
     if (warning) {
-      if (banner.textContent !== warning) banner.textContent = warning;
-      banner.hidden = false;
+      renderValidationBanner(
+        banner,
+        [
+          {
+            ruleId: "live-variant-check",
+            severity: "error",
+            field: "Variants (Sizes / Scents)",
+            message: warning,
+            fix: "Update the variant fields above before clicking Save."
+          }
+        ],
+        { title: "Variant issue detected:" }
+      );
     } else {
-      banner.textContent = "";
-      banner.hidden = true;
+      renderValidationBanner(banner, []);
     }
   }
 
@@ -1761,6 +2349,209 @@
     return nextObj || value;
   }
 
+  function slugify(text) {
+    if (!text) return "";
+    return String(text)
+      .toLowerCase()
+      .trim()
+      .replace(/['’]/g, "")
+      .replace(/[^a-z0-9]+/g, "-")
+      .replace(/^-+|-+$/g, "");
+  }
+
+  function generateUniqueId(existingSet, rawName, fallbackPrefix, index) {
+    var base = slugify(rawName) || fallbackPrefix + "-" + (index + 1);
+    var candidate = base;
+    var counter = 2;
+    while (existingSet.has(candidate)) {
+      candidate = base + "-" + counter;
+      counter++;
+    }
+    existingSet.add(candidate);
+    return candidate;
+  }
+
+  function isImmutableCollection(value) {
+    return (
+      Boolean(value) &&
+      typeof value === "object" &&
+      typeof value.get === "function" &&
+      typeof value.set === "function" &&
+      typeof value.forEach === "function"
+    );
+  }
+
+  function isListLike(value) {
+    return Array.isArray(value) || isImmutableCollection(value);
+  }
+
+  function isRecordLike(value) {
+    if (!value || typeof value !== "object" || Array.isArray(value)) return false;
+    return isImmutableCollection(value) || Object.prototype.toString.call(value) === "[object Object]";
+  }
+
+  function getField(obj, key) {
+    if (!isRecordLike(obj)) return undefined;
+    return isImmutableCollection(obj) ? obj.get(key) : obj[key];
+  }
+
+  function setField(obj, key, val) {
+    if (isImmutableCollection(obj)) return obj.set(key, val);
+    var copy = Object.assign({}, obj);
+    copy[key] = val;
+    return copy;
+  }
+
+  function getListItems(list) {
+    if (Array.isArray(list)) return list;
+    var items = [];
+    list.forEach(function (item) {
+      items.push(item);
+    });
+    return items;
+  }
+
+  function updateListItems(list, mapper) {
+    if (!isListLike(list)) return list;
+    var items = getListItems(list);
+    var changed = false;
+    if (Array.isArray(list)) {
+      var nextArr = null;
+      for (var i = 0; i < items.length; i++) {
+        var nextItem = mapper(items[i], i, items);
+        if (nextItem !== items[i]) {
+          if (!nextArr) nextArr = items.slice();
+          nextArr[i] = nextItem;
+          changed = true;
+        }
+      }
+      return changed ? nextArr : list;
+    }
+    var out = list;
+    for (var j = 0; j < items.length; j++) {
+      var updated = mapper(items[j], j, items);
+      if (updated !== items[j]) {
+        out = out.set(j, updated);
+        changed = true;
+      }
+    }
+    return changed ? out : list;
+  }
+
+  function ensureListAutoIds(list, idKey, sourceFn, fallbackPrefix) {
+    if (!isListLike(list)) return list;
+    var items = getListItems(list);
+    var used = new Set();
+    for (var i = 0; i < items.length; i++) {
+      var existing = getField(items[i], idKey);
+      if (typeof existing === "string" && existing.trim()) {
+        used.add(existing.trim());
+      }
+    }
+    return updateListItems(list, function (item, idx) {
+      if (!isRecordLike(item)) return item;
+      var current = getField(item, idKey);
+      if (typeof current === "string" && current.trim()) return item;
+      var nextId = generateUniqueId(used, sourceFn(item, idx), fallbackPrefix, idx);
+      return setField(item, idKey, nextId);
+    });
+  }
+
+  function ensureQuizAutoIds(questionsList) {
+    if (!isListLike(questionsList)) return questionsList;
+    var questions = getListItems(questionsList);
+    var usedQuestionIds = new Set();
+    var usedQuestionNames = new Set();
+    for (var i = 0; i < questions.length; i++) {
+      var qId = getField(questions[i], "id");
+      var qName = getField(questions[i], "name");
+      if (typeof qId === "string" && qId.trim()) usedQuestionIds.add(qId.trim());
+      if (typeof qName === "string" && qName.trim()) usedQuestionNames.add(qName.trim());
+    }
+    return updateListItems(questionsList, function (q, qIdx) {
+      if (!isRecordLike(q)) return q;
+      var nextQ = q;
+      var idVal = getField(nextQ, "id");
+      if (!(typeof idVal === "string" && idVal.trim())) {
+        idVal = generateUniqueId(usedQuestionIds, getField(nextQ, "title"), "question", qIdx);
+        nextQ = setField(nextQ, "id", idVal);
+      }
+      var nameVal = getField(nextQ, "name");
+      if (!(typeof nameVal === "string" && nameVal.trim())) {
+        nameVal = generateUniqueId(usedQuestionNames, "quiz-" + idVal, "quiz-question", qIdx);
+        nextQ = setField(nextQ, "name", nameVal);
+      }
+      var options = getField(nextQ, "options");
+      if (isListLike(options)) {
+        var nextOptions = ensureListAutoIds(
+          options,
+          "value",
+          function (opt) {
+            return getField(opt, "label");
+          },
+          "option"
+        );
+        if (nextOptions !== options) {
+          nextQ = setField(nextQ, "options", nextOptions);
+        }
+      }
+      return nextQ;
+    });
+  }
+
+  /**
+   * Auto-generates unique lowercase slugs for blank IDs in volumePricing,
+   * socialFeed.posts, and quiz.questions (and options) during preSave.
+   * Preserves existing non-empty IDs and returns the original reference when
+   * nothing changes.
+   */
+  function ensureAutoIdsInValue(data) {
+    if (!isRecordLike(data)) return data;
+    var out = data;
+
+    var volumePricing = getField(out, "volumePricing");
+    if (isListLike(volumePricing)) {
+      var nextVolume = ensureListAutoIds(
+        volumePricing,
+        "id",
+        function (rule) {
+          return getField(rule, "name") || getField(rule, "label");
+        },
+        "deal"
+      );
+      if (nextVolume !== volumePricing) {
+        out = setField(out, "volumePricing", nextVolume);
+      }
+    }
+
+    var posts = getField(out, "posts");
+    if (isListLike(posts)) {
+      var nextPosts = ensureListAutoIds(
+        posts,
+        "id",
+        function (post) {
+          var caption = getField(post, "caption");
+          var snippet = typeof caption === "string" ? caption.slice(0, 30) : "";
+          return snippet || getField(post, "productName");
+        },
+        "social"
+      );
+      if (nextPosts !== posts) {
+        out = setField(out, "posts", nextPosts);
+      }
+    }
+
+    var questions = getField(out, "questions");
+    if (isListLike(questions)) {
+      var nextQuestions = ensureQuizAutoIds(questions);
+      if (nextQuestions !== questions) {
+        out = setField(out, "questions", nextQuestions);
+      }
+    }
+
+    return out;
+  }
+
   function handlePreSaveNormalizeDecimals(event) {
     try {
       var entry = event && event.entry;
@@ -1768,12 +2559,97 @@
       var data = typeof entry.get === "function" ? entry.get("data") : entry.data;
       if (!data) return;
       var nextData = normalizeDecimalsInValue(data, "");
+      nextData = ensureAutoIdsInValue(nextData);
       if (nextData !== data) return nextData;
     } catch (err) {
       if (typeof console !== "undefined" && console.warn) {
-        console.warn("cms: decimal normalization skipped:", err && err.message);
+        console.warn("cms: preSave normalization skipped:", err && err.message);
       }
     }
+  }
+
+  function runPreSaveValidation(target, plainData, ctx, bannerEl, routeHash) {
+    var rules = getValidationRules();
+    if (!rules || typeof rules.validateEntry !== "function") return;
+    var result = rules.validateEntry(target, plainData, ctx);
+    var banner =
+      bannerEl || (typeof document !== "undefined" ? document.getElementById("cms-validation-banner") : null);
+    var route =
+      typeof routeHash === "string"
+        ? routeHash
+        : typeof location !== "undefined"
+          ? String(location.hash || "")
+          : "";
+
+    if (result.errors && result.errors.length > 0) {
+      if (banner) {
+        preSaveBannerState.active = true;
+        preSaveBannerState.route = route;
+        renderValidationBanner(banner, result.errors, { dismissible: true });
+      }
+      var summary = result.errors
+        .map(function (err) {
+          return (err.field ? err.field + ": " : "") + err.message;
+        })
+        .join(" | ");
+      var error = new Error("Save blocked — " + summary);
+      error.validationIssues = result.errors;
+      throw error;
+    }
+
+    if (result.warnings && result.warnings.length > 0) {
+      if (banner) {
+        preSaveBannerState.active = true;
+        preSaveBannerState.route = route;
+        renderValidationBanner(banner, result.warnings, { dismissible: true });
+      }
+      return;
+    }
+
+    if (banner) {
+      preSaveBannerState.active = false;
+      renderValidationBanner(banner, []);
+    }
+  }
+
+  /**
+   * Blocking preSave listener registered after handlePreSaveNormalizeDecimals.
+   * Normalizes leading-zero decimals before running the shared validation rules
+   * so both sync and chained preSave pipelines validate normalized data.
+   */
+  function handlePreSaveValidate(event, options) {
+    var opts = options || {};
+    var entry = event && event.entry;
+    if (!entry) return;
+    var target = resolvePreSaveTarget(event, opts.hash);
+    if (!target) return;
+
+    var rawData = typeof entry.get === "function" ? entry.get("data") : entry.data;
+    if (!rawData) return;
+
+    var plainData = normalizeDecimalsInValue(toPlainValue(rawData), "");
+    if (target === "products" && plainData && typeof plainData === "object" && !plainData.id) {
+      var slug = typeof entry.get === "function" ? entry.get("slug") : entry.slug;
+      if (slug && typeof slug === "string") {
+        plainData = Object.assign({}, plainData, { id: slug });
+      }
+    }
+
+    if (opts.context) {
+      return runPreSaveValidation(target, plainData, opts.context, opts.banner, opts.hash);
+    }
+    if (cachedValidationContext) {
+      return runPreSaveValidation(
+        target,
+        plainData,
+        cachedValidationContext,
+        opts.banner,
+        opts.hash
+      );
+    }
+    return loadValidationContext().then(function (ctx) {
+      return runPreSaveValidation(target, plainData, ctx, opts.banner, opts.hash);
+    });
   }
 
   function registerDecimalNormalizer(cms) {
@@ -1786,8 +2662,101 @@
     return true;
   }
 
+  var PRODUCT_ID_RE = /^[a-z0-9][a-z0-9-]{0,80}$/;
+
+  function getEntryProp(obj, key) {
+    if (!obj || typeof obj !== "object") return undefined;
+    return typeof obj.get === "function" ? obj.get(key) : obj[key];
+  }
+
+  /**
+   * Derives a valid lowercase product ID slug from a product name, matching
+   * PRODUCT_ID_RE in scripts/build-site-data.js.
+   */
+  function slugifyProductId(name) {
+    if (!name || typeof name !== "string") return "";
+    var normalized = typeof name.normalize === "function" ? name.normalize("NFKD") : name;
+    var slug = normalized
+      .replace(/[\u0300-\u036f]/g, "")
+      .toLowerCase()
+      .trim()
+      .replace(/['’]/g, "")
+      .replace(/[^a-z0-9]+/g, "-")
+      .replace(/^-+|-+$/g, "")
+      .slice(0, 81)
+      .replace(/-+$/g, "");
+    return PRODUCT_ID_RE.test(slug) ? slug : "";
+  }
+
+  function isNewProductEntry(entry) {
+    if (!entry) return false;
+    var collection = getEntryProp(entry, "collection");
+    if (collection !== "products") return false;
+    var newRecord = getEntryProp(entry, "newRecord");
+    if (newRecord === true) return true;
+    if (newRecord === false) return false;
+    var slug = getEntryProp(entry, "slug");
+    var entryPath = getEntryProp(entry, "path");
+    return (
+      (!slug || (typeof slug === "string" && !slug.trim())) &&
+      (!entryPath || (typeof entryPath === "string" && !entryPath.trim()))
+    );
+  }
+
+  /**
+   * Syncs `id` from `name` when saving a new or duplicated product entry so
+   * Sveltia's `slug: "{{id}}"` writes a matching filename and ID. Existing
+   * published entries are left untouched to protect live URLs, bundles, and reviews.
+   */
+  function handlePreSaveSyncProductId(event) {
+    try {
+      var entry = event && event.entry;
+      if (!isNewProductEntry(entry)) return;
+      var data = getEntryProp(entry, "data");
+      if (!data) return;
+      var name = getEntryProp(data, "name");
+      var derivedId = slugifyProductId(name);
+      if (!derivedId) return;
+      var currentId = getEntryProp(data, "id");
+      if (currentId === derivedId) return;
+      if (typeof data.set === "function") {
+        return data.set("id", derivedId);
+      }
+      if (Object.prototype.toString.call(data) === "[object Object]") {
+        return Object.assign({}, data, { id: derivedId });
+      }
+    } catch (err) {
+      if (typeof console !== "undefined" && console.warn) {
+        console.warn("cms: product id sync skipped:", err && err.message);
+      }
+    }
+  }
+
+  function registerProductIdSync(cms) {
+    var api = cms || (typeof window !== "undefined" ? window.CMS : null);
+    if (!api || typeof api.registerEventListener !== "function") return false;
+    api.registerEventListener({
+      name: "preSave",
+      handler: handlePreSaveSyncProductId
+    });
+    return true;
+  }
+
+  function registerPreSaveValidator(cms) {
+    var api = cms || (typeof window !== "undefined" ? window.CMS : null);
+    if (!api || typeof api.registerEventListener !== "function") return false;
+    api.registerEventListener({
+      name: "preSave",
+      handler: handlePreSaveValidate
+    });
+    return true;
+  }
+
   if (typeof document !== "undefined") {
     registerDecimalNormalizer();
+    registerProductIdSync();
+    registerPreSaveValidator();
+    loadValidationContext();
     syncFulfillmentLink();
     window.addEventListener("hashchange", syncFulfillmentLink);
     Promise.all([loadLabels(), loadJournalSwitch()]).then(function () {
@@ -1802,6 +2771,8 @@
         attributeFilter: ["open"]
       });
       window.addEventListener("hashchange", schedule);
+      document.addEventListener("input", clearPreSaveBannerOnEdit, true);
+      document.addEventListener("change", clearPreSaveBannerOnEdit, true);
       document.addEventListener("input", syncVariantValidationBanner, true);
       document.addEventListener("change", syncVariantValidationBanner, true);
       document.addEventListener("input", syncClaimsWarningBanner, true);
@@ -1822,10 +2793,20 @@
       inspectProductVariantInputs: inspectProductVariantInputs,
       findClaimTermsInText: findClaimTermsInText,
       inspectProductClaimInputs: inspectProductClaimInputs,
+      toPlainValue: toPlainValue,
+      resolvePreSaveTarget: resolvePreSaveTarget,
+      buildValidationContextFromPayloads: buildValidationContextFromPayloads,
+      renderValidationBanner: renderValidationBanner,
       normalizeLeadingZeroDecimals: normalizeLeadingZeroDecimals,
       normalizeDecimalsInValue: normalizeDecimalsInValue,
+      ensureAutoIdsInValue: ensureAutoIdsInValue,
       handlePreSaveNormalizeDecimals: handlePreSaveNormalizeDecimals,
+      handlePreSaveValidate: handlePreSaveValidate,
       registerDecimalNormalizer: registerDecimalNormalizer,
+      slugifyProductId: slugifyProductId,
+      handlePreSaveSyncProductId: handlePreSaveSyncProductId,
+      registerProductIdSync: registerProductIdSync,
+      registerPreSaveValidator: registerPreSaveValidator,
       hasUnsavedEditorChanges: hasUnsavedEditorChanges,
       parseRepoConfig: parseRepoConfig,
       canUseGitHubApi: canUseGitHubApi,
@@ -1834,12 +2815,23 @@
       summarizePendingRefs: summarizePendingRefs,
       fingerprintPendingRefs: fingerprintPendingRefs,
       shouldAutoDispatchSave: shouldAutoDispatchSave,
+      classifyActiveRunMode: classifyActiveRunMode,
+      formatCmsBranchLabel: formatCmsBranchLabel,
+      parsePublishAnnotations: parsePublishAnnotations,
       isBlockingFailedRun: isBlockingFailedRun,
       isSafeGitHubRunUrl: isSafeGitHubRunUrl,
       buildDispatchRequest: buildDispatchRequest,
       classifyPublishError: classifyPublishError,
+      publishState: publishState,
+      triggerAutoBatchDispatch: triggerAutoBatchDispatch,
+      triggerImmediatePublish: triggerImmediatePublish,
+      renderPublishControl: renderPublishControl,
+      refreshPublishStatus: refreshPublishStatus,
+      clearPublishTimers: clearPublishTimers,
       PUBLISH_NOW_EVENT: PUBLISH_NOW_EVENT,
       EDIT_SAVED_EVENT: EDIT_SAVED_EVENT,
+      WAITING_STATUS_MESSAGE: WAITING_STATUS_MESSAGE,
+      DEFAULT_FAILED_PUBLISH_MESSAGE: DEFAULT_FAILED_PUBLISH_MESSAGE,
       GROUP_LABEL: GROUP_LABEL,
       REVIEW_PROMPT_TEXT: REVIEW_PROMPT_TEXT,
       REVIEW_PROMPT_REPLACEMENT: REVIEW_PROMPT_REPLACEMENT,

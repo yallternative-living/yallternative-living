@@ -1491,7 +1491,14 @@
     "tpl.err_box_missing_choice": "Elige una opción de {variant} para {product} en tu caja.",
     "tpl.err_box_unavailable_choice": "Esa opción de {variant} de {product} no puede ir en una caja.",
     "tpl.err_box_member_sold_out": "{product} ({variant}) está agotado, así que no podemos armar la caja de esa manera.",
-    "tpl.ugcPostContext": " de {handle} (se abre en una pestaña nueva)"
+    "tpl.ugcPostContext": " de {handle} (se abre en una pestaña nueva)",
+    "tpl.selectLanguageCurrent": "Seleccionar idioma, idioma actual {code}, {name}",
+    "auto.enlargedProductImage.5c2918": "Imagen ampliada del producto",
+    "auto.handmadeSheaButterBody.659bbb": "Cuidado corporal artesanal de manteca de karité de Y'allternative Living",
+    "auto.yallternativeLivingBeardSalve.0fda94": "Bálsamo para barba de Y'allternative Living, hecho a mano en Landrum, SC",
+    "auto.yallternativeLivingHandmadeSmall.068095": "Ungüento artesanal en lotes pequeños, aceite corporal con brillo y botánicos de Y'allternative Living elaborados en Landrum, SC",
+    "auto.yallternativeLivingSoakProduct.11cc09": "Sales de baño de Y'allternative Living sobre la puerta trasera de una camioneta en un camino rural",
+    "auto.yallternativeLivingUnisexTee.8c50e1": "Camiseta unisex de Y'allternative Living, nuestro diseño insignia"
   }
 };
 

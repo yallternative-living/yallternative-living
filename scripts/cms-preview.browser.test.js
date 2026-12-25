@@ -334,16 +334,120 @@ async function run() {
       timeout: 20000
     });
 
-    // 1. Verify Sveltia CMS globals
+    // 1. Verify Sveltia CMS globals, shared markdown parser, and all 8 preview templates
     const registration = await page.evaluate(() => ({
       hasCMS: typeof window.CMS !== "undefined",
       hasCreateClass: typeof window.createClass === "function",
-      hasH: typeof window.h === "function"
+      hasH: typeof window.h === "function",
+      hasUtils: typeof window.YL_UTILS === "object" && window.YL_UTILS !== null,
+      hasMarkdownParse:
+        typeof window.YL_MARKDOWN === "object" &&
+        typeof window.YL_MARKDOWN.parseMarkdown === "function",
+      previewKeys: window.YL_CMS_PREVIEWS
+        ? [
+            "products",
+            "journal",
+            "storeConfig",
+            "events",
+            "reviews",
+            "content",
+            "quiz",
+            "socialFeed"
+          ].filter((k) => typeof window.YL_CMS_PREVIEWS[k] === "function")
+        : []
     }));
-    if (!registration.hasCMS || !registration.hasCreateClass || !registration.hasH) {
-      throw new Error(`Missing expected Sveltia CMS globals: ${JSON.stringify(registration)}`);
+    if (
+      !registration.hasCMS ||
+      !registration.hasCreateClass ||
+      !registration.hasH ||
+      !registration.hasUtils ||
+      !registration.hasMarkdownParse ||
+      registration.previewKeys.length !== 8
+    ) {
+      throw new Error(`Missing expected CMS/preview globals: ${JSON.stringify(registration)}`);
     }
-    console.log("  ✓ Sveltia CMS globals and helper functions present");
+    console.log(
+      "  ✓ Sveltia CMS globals, shared YL_MARKDOWN.parseMarkdown, and all 8 preview templates present"
+    );
+
+    // 1b. Render all 8 preview templates in both Dark and Light themes using real React/Sveltia h()
+    const previewRenderCheck = await page.evaluate(async () => {
+      // Wait briefly for catalog-config.json & products.json fetch to settle
+      await new Promise((r) => setTimeout(r, 200));
+      const previews = window.YL_CMS_PREVIEWS;
+      const samples = {
+        products: {
+          name: "Backroad Recovery Soak",
+          category: "soaks",
+          price: 16,
+          sale: { price: 12, label: "Spring Sale" },
+          tags: ["vegan", "bestseller"],
+          variants: {
+            name: "Size",
+            options: [
+              { label: "10 oz", priceDelta: 0, stock: 0 },
+              { label: "20 oz", priceDelta: 6, stock: 3 }
+            ]
+          },
+          scentProfile: { top: "Peppermint", intensity: "Strong", intensityScore: 4 },
+          usageGuide: { howToApply: "Add to warm tub." }
+        },
+        journal: {
+          title: "Botanical Notes",
+          date: "2026-12-01",
+          featuredProductId: "sleep-salve",
+          content: "Mix _lavender_ and __shea__.\n\n***\n\n+ Step one"
+        },
+        storeConfig: {
+          shop: { name: "Y'allternative Living", rating: 4.9, reviewCount: 35 },
+          categories: [{ id: "soaks", label: "Soaks" }]
+        },
+        events: {
+          upcoming: [{ name: "Night Market", dateLabel: "May 1", location: "Landrum, SC" }]
+        },
+        reviews: {
+          reviews: [{ name: "Valerie", rating: 5, text: "Amazing salve!", verifiedBuyer: true }]
+        },
+        content: {
+          site: { announcement: { enabled: true, text: "Free shipping $40+" } },
+          home: { heroTitle: "Self-Care For Bold Hearts" }
+        },
+        quiz: {
+          title: "Find Your Match",
+          questions: [{ title: "Step 1", options: [{ label: "Gothic Calm" }] }]
+        },
+        socialFeed: {
+          posts: [{ image: "assets/img/shea-butter.jpg", caption: "Fresh batch!", handle: "@yall" }]
+        }
+      };
+
+      const results = {};
+      for (const [key, data] of Object.entries(samples)) {
+        const Comp = previews[key];
+        const inst = new Comp({ entry: { data } });
+        if (typeof inst.componentDidMount === "function") inst.componentDidMount();
+        const darkTree = inst.render();
+        inst.state = Object.assign({}, inst.state, { previewTheme: "light" });
+        const lightTree = inst.render();
+        if (typeof inst.componentWillUnmount === "function") inst.componentWillUnmount();
+        results[key] = {
+          darkOk: Boolean(
+            darkTree && darkTree.props && darkTree.props["data-preview-theme"] === "dark"
+          ),
+          lightOk: Boolean(
+            lightTree && lightTree.props && lightTree.props["data-preview-theme"] === "light"
+          )
+        };
+      }
+      return results;
+    });
+    const failedTemplates = Object.entries(previewRenderCheck).filter(
+      ([, r]) => !r.darkOk || !r.lightOk
+    );
+    if (failedTemplates.length > 0) {
+      throw new Error(`Preview template render check failed: ${JSON.stringify(failedTemplates)}`);
+    }
+    console.log("  ✓ All 8 CMS preview templates render cleanly in Dark and Light themes");
 
     // 2. Signed-out open -> 0 API calls, background inert, Tab trapped, Escape closes
     await page.click("#fulfillment-toggle");
@@ -441,21 +545,26 @@ async function run() {
         `Unexpected Publish Now dispatch payload: ${JSON.stringify(apiLog.githubDispatchCalls)}`
       );
     }
-    const editorViewAttr = await page.evaluate(() => {
+    const editorViewCheck = await page.evaluate(() => {
       window.location.hash = "#/collections/products/entries/beard-salve";
       window.dispatchEvent(new window.HashChangeEvent("hashchange"));
-      const attrInEditor = document
-        .getElementById("publish-now-control")
-        .getAttribute("data-cms-view");
+      const el = document.getElementById("publish-now-control");
+      const attrInEditor = el.getAttribute("data-cms-view");
+      const displayInEditor = window.getComputedStyle(el).display;
       window.location.hash = "#/collections";
       window.dispatchEvent(new window.HashChangeEvent("hashchange"));
-      return attrInEditor;
+      return { attrInEditor, displayInEditor };
     });
-    if (editorViewAttr !== "editor") {
-      throw new Error(`Expected Publish Now data-cms-view="editor", got ${editorViewAttr}`);
+    if (editorViewCheck.attrInEditor !== "editor") {
+      throw new Error(
+        `Expected Publish Now data-cms-view="editor", got ${editorViewCheck.attrInEditor}`
+      );
+    }
+    if (editorViewCheck.displayInEditor === "none") {
+      throw new Error("Publish Now compact status bar must remain visible inside entry editors");
     }
     console.log(
-      "  ✓ Publish Now shows live pending count (3), dispatches immediate workflow, and hides inside editors"
+      "  ✓ Publish Now shows live pending count (3), dispatches immediate workflow, and stays visible as a compact bar inside editors"
     );
 
     // 3c. Unsaved-changes guard intercepts Back arrow when Save is enabled, lets clean exits through

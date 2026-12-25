@@ -2,6 +2,7 @@
   "id": "miracle-balm",
   "name": "Y'allternative Miracle Balm",
   "description": "",
+  "bestseller": true,
   "category": "salves",
   "price": 8,
   "originalPrice": null,
@@ -21,7 +22,6 @@
   "ingredientsNote": "No essential oils, no added fragrance. Contains sweet almond oil (tree nut) and lanolin (wool-derived).",
   "scent": "Unscented",
   "tags": [
-    "bestseller",
     "unscented",
     "essential-oil-free",
     "sensitive-safe"

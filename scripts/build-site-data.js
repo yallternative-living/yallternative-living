@@ -83,6 +83,7 @@ const renderMarkdown = require("../assets/js/markdown.js").renderMarkdown;
    still agree. */
 const { ANALYTICS_LOADER_PATH } = require("./lib/analytics-proxy");
 const { extractJsLiterals } = require("./lib/js-literals");
+const cmsRules = require("../admin/cms-validation-rules.js");
 const ROOT = path.join(__dirname, "..");
 
 /* Read + parse one of the canonical assets/data/*.json source files.
@@ -429,11 +430,15 @@ function loadCatalog() {
 
 function loadJournal(content) {
   const wording = (content && content.journal) || {};
-  const posts = listJournalFiles().map(function (rel) {
-    const post = readJson(rel);
-    post.id = path.basename(rel, ".json");
-    return post;
-  });
+  const posts = listJournalFiles()
+    .map(function (rel) {
+      const post = readJson(rel);
+      post.id = path.basename(rel, ".json");
+      return post;
+    })
+    .filter(function (post) {
+      return post.draft !== true;
+    });
   posts.sort(function (a, b) {
     return (
       String(b.date || "").localeCompare(String(a.date || "")) ||
@@ -680,19 +685,7 @@ function renderSearchChipsHtml(chips, indent) {
    is why symptom words are acceptable here and not in product keywords --
    but the build still refuses the handful of words that would read as a
    treatment claim anywhere. */
-const SEARCH_SYNONYM_BANNED = [
-  "wound",
-  "infection",
-  "psoriasis",
-  "cure",
-  "cures",
-  "treats",
-  "treatment",
-  "diagnose",
-  "prescription",
-  "medicine",
-  "medical"
-];
+const SEARCH_SYNONYM_BANNED = cmsRules.SEARCH_SYNONYM_BANNED;
 
 function buildSearchSynonyms(defaults, extra) {
   const out = {};
@@ -700,19 +693,14 @@ function buildSearchSynonyms(defaults, extra) {
     out[k] = defaults[k].slice();
   });
   if (extra === undefined || extra === null) return out;
-  if (!Array.isArray(extra)) {
-    throw new Error("content.json search.extraSynonyms must be a list of { key, terms } entries");
+  const synIssues = cmsRules.validateSearchExtraSynonyms(extra).filter(function (issue) {
+    return issue.severity === "error";
+  });
+  if (synIssues.length) {
+    throw new Error(synIssues[0].message);
   }
-  extra.forEach(function (entry, i) {
-    if (!entry || typeof entry.key !== "string") {
-      throw new Error("search.extraSynonyms[" + i + "] needs a key");
-    }
-    const key = entry.key
-      .trim()
-      .toLowerCase()
-      .replace(/[^a-z0-9\s_]/g, "")
-      .replace(/\s+/g, "_");
-    if (!key) throw new Error("search.extraSynonyms[" + i + "] has an empty key");
+  extra.forEach(function (entry) {
+    const key = cmsRules.normalizeSynonymKey(entry.key);
     const terms = (Array.isArray(entry.terms) ? entry.terms : [])
       .filter(function (t) {
         return typeof t === "string" && t.trim();
@@ -720,21 +708,6 @@ function buildSearchSynonyms(defaults, extra) {
       .map(function (t) {
         return t.trim().toLowerCase().slice(0, 60);
       });
-    if (!terms.length)
-      throw new Error("search.extraSynonyms[" + i + "] (" + key + ") has no words");
-    [key.replace(/_/g, " ")].concat(terms).forEach(function (t) {
-      t.split(/\s+/).forEach(function (w) {
-        if (SEARCH_SYNONYM_BANNED.indexOf(w) !== -1) {
-          throw new Error(
-            'search.extraSynonyms: "' +
-              t +
-              '" (' +
-              key +
-              ") reads as a treatment claim and is refused"
-          );
-        }
-      });
-    });
     out[key] = (out[key] || []).concat(
       terms.filter(function (t) {
         return (out[key] || []).indexOf(t) === -1;
@@ -1103,32 +1076,192 @@ function digestEnglish(value) {
   return crypto.createHash("sha1").update(value, "utf8").digest("hex").slice(0, 10);
 }
 
-/* Rules 1 and 4 are WARNINGS for `auto.*` keys and hard failures for everything
-   else. The reasoning, because this is a real if narrow relaxation of a gate
-   that was written strict on purpose:
+/* Rules 1 and 4 and runtime manifest fragment verification are WARNINGS for
+   CMS-owned keys and CMS-sourced manifest entries, and hard failures for
+   code-owned UI chrome. The reasoning, because this is a real if narrow
+   relaxation of a gate that was written strict on purpose:
 
    `auto.*` keys are minted by scripts/i18n-new-strings.js from CMS-authored
-   copy -- they follow the CMS, not a human typing into en.json. (They were
-   filled by a Gemini bot, scripts/i18n-translate.js, until it was retired on
-   2026-10-23; they are translated by hand now.) The owner edits a blurb in the
-   CMS at /admin; that commit lands on main; Netlify builds it immediately,
-   BEFORE anyone has re-translated it.
-   For one deploy cycle the old English is unreachable (rule 1) and the recorded
-   digest is stale (rule 4), both at once, for a key nobody typed. Under the old
-   gate that is a FAILED DEPLOY and a failed-deploy email for every product edit
-   -- and the owner cannot tell "expected, the translation is behind" from "the
-   site is broken". The cost of warning instead is one deploy showing a stale or English
-   string, and assets/js/translator.js already falls back to English on any text
-   it cannot match, so nothing renders wrong; it renders untranslated.
+   copy, and CMS_OWNED_KEYS holds the hand-named keys in en.json whose English
+   copy also comes from CMS-editable files (content.json, quiz.json,
+   catalog-config.json, products/*.json, events.json, site-reviews.json,
+   social-feed.json, journal/*.json). The owner edits a blurb, announcement,
+   hero headline, FAQ, or quiz option in Sveltia CMS at /admin; that branch
+   runs scripts/build-site-data.js and lands on main BEFORE anyone has
+   re-translated it (and cms-publish.yml deliberately withholds locale files
+   from CMS branches). For that deploy cycle the old English is unreachable
+   (rule 1), the recorded digest may be stale (rule 4), or a CMS-sourced
+   runtime manifest verify fragment no longer matches the edited JSON. Under
+   a hard gate that rolls back the CMS publish -- and the owner cannot tell
+   "expected, the translation is behind" from "the site is broken". The cost
+   of warning instead is one deploy showing a stale or English string, and
+   assets/js/translator.js already falls back to English on any text it cannot
+   match, so nothing renders wrong; it renders untranslated until a maintainer
+   runs `npm run i18n:new -- --write` and adds Spanish translations.
 
-   Hand-authored keys keep the hard gate unchanged. Those are the ones a human
-   edits without a bot watching, and an unreachable one is the exact bug the
-   rule was written for: 120 of the first dictionary's 206 values matched
-   nothing on any page. Rules 2 and 3 stay hard for every key, bot-minted
-   included -- a locale missing a key, or carrying English in a locale slot, is
-   never a timing artefact. */
+   Code-owned keys keep the hard gate unchanged: those are the static UI
+   labels in HTML/JS that a developer edits in code, and an unreachable one is
+   the exact bug the rule was written for (120 of the first dictionary's 206
+   values matched nothing on any page). Rules 2 and 3 stay hard for every key,
+   CMS-owned included -- a locale missing a key, carrying an extra key, or
+   carrying English in a locale slot is never a timing artefact. */
+const CMS_DATA_FILES = new Set([
+  "assets/data/catalog-config.json",
+  "assets/data/content.json",
+  "assets/data/events.json",
+  "assets/data/products.json",
+  "assets/data/quiz.json",
+  "assets/data/site-reviews.json",
+  "assets/data/social-feed.json"
+]);
+
+function isCmsDataSource(relPath) {
+  if (typeof relPath !== "string") return false;
+  const normalized = relPath.replace(/\\/g, "/");
+  if (CMS_DATA_FILES.has(normalized)) return true;
+  return /^assets\/data\/(?:products|journal)\/[^/]+\.json$/.test(normalized);
+}
+
+const CMS_OWNED_KEYS = new Set([
+  "announcement.shipping",
+  "box.catBody",
+  "box.catPotions",
+  "box.catSalves",
+  "box.catSoaks",
+  "cart.apply",
+  "cart.catSoak",
+  "cart.freePocketSalve",
+  "cart.freeTrackedShipping",
+  "cart.havePromoCode",
+  "cart.remove",
+  "contact.customOrders",
+  "contact.messageHint",
+  "faq.comingSoon",
+  "faq.gotQuestions",
+  "faq.qCustom",
+  "faq.qFreeShipping",
+  "faq.qMeet",
+  "faq.qReturn",
+  "faq.qShelfLife",
+  "faq.qShipFrom",
+  "faq.qUnscented",
+  "faq.title",
+  "faq.whenShip",
+  "gift.lede",
+  "home.badge1Text",
+  "home.badge1Title",
+  "home.badge2Text",
+  "home.badge2Title",
+  "home.badge3Text",
+  "home.badge3Title",
+  "home.badge4Text",
+  "home.badge4Title",
+  "home.communityInAction",
+  "home.communityText",
+  "home.communityTitle",
+  "home.faqIntro",
+  "home.featuredEyebrow",
+  "home.featuredText",
+  "home.featuredTitle",
+  "home.findUsInPerson",
+  "home.heroText",
+  "home.heroTitle",
+  "home.howYallUse",
+  "home.madeByHandTitle",
+  "home.popUpInTheWild",
+  "home.reviewsEyebrowEtsy",
+  "home.ugcText",
+  "home.whatYallAreSaying",
+  "nav.ourStory",
+  "orderStatus.emailUsedColon",
+  "orderStatus.eyebrow",
+  "pdp.customerReviews",
+  "pdp.essentialOilsWarning",
+  "pdp.externalUseOnly",
+  "pdp.hadAReaction",
+  "pdp.intensityMedium",
+  "pdp.intensityStrong",
+  "pdp.nutAllergyNote",
+  "pdp.patchTestNote",
+  "pdp.stopIfIrritation",
+  "quiz.eyebrow",
+  "quiz.modalEyebrow",
+  "quiz.modalSubtitle",
+  "quiz.needApparel",
+  "quiz.needApparelDesc",
+  "quiz.needHydration",
+  "quiz.needHydrationDesc",
+  "quiz.needSalve",
+  "quiz.needSalveDesc",
+  "quiz.needSoaks",
+  "quiz.needSoaksDesc",
+  "quiz.purposeBath",
+  "quiz.purposeBathDesc",
+  "quiz.purposeGift",
+  "quiz.purposeGiftDesc",
+  "quiz.purposeSelf",
+  "quiz.purposeSelfDesc",
+  "quiz.start",
+  "quiz.step1",
+  "quiz.step2",
+  "quiz.step3",
+  "quiz.subtitle",
+  "quiz.threeQuestions",
+  "quiz.title",
+  "quiz.vibeEveryday",
+  "quiz.vibeEverydayDesc",
+  "quiz.vibeGothic",
+  "quiz.vibeGothicDesc",
+  "quiz.vibeHexing",
+  "quiz.vibeHexingDesc",
+  "quiz.vibeRest",
+  "quiz.vibeRestDesc",
+  "reviews.pageHeading",
+  "reviews.yourNamePlaceholder",
+  "search.bathSoaks",
+  "search.bedtime",
+  "search.bugDefense",
+  "search.drySkin",
+  "search.popUpMarkets",
+  "search.popularTitle",
+  "shop.allergenHeading",
+  "shop.apparel",
+  "shop.bestseller",
+  "shop.bodySkin",
+  "shop.concernGlow",
+  "shop.concernLongDay",
+  "shop.concernOutdoor",
+  "shop.concernWindDown",
+  "shop.formulaHeading",
+  "shop.giftCards",
+  "shop.giftSets",
+  "shop.inStockOnly",
+  "shop.potionsSpellwork",
+  "shop.ritualHome",
+  "shop.salvesBalms",
+  "shop.soaks",
+  "shop.sort",
+  "shop.title",
+  "shop.unscented",
+  "tpl.variantAmount",
+  "tpl.variantBlend",
+  "tpl.variantScent",
+  "tpl.variantSize"
+]);
+
 function isBotManagedKey(key) {
   return String(key).indexOf("auto.") === 0;
+}
+
+function isCmsOwnedKey(key, runtimeManifest) {
+  const k = String(key);
+  if (isBotManagedKey(k) || CMS_OWNED_KEYS.has(k)) return true;
+  if (runtimeManifest && Array.isArray(runtimeManifest.strings)) {
+    return runtimeManifest.strings.some(function (entry) {
+      return entry && entry.key === k && isCmsDataSource(entry.source);
+    });
+  }
+  return false;
 }
 
 function validateDictionaryCoverage(locales, runtimeManifest, basisDoc) {
@@ -1175,7 +1308,10 @@ function validateDictionaryCoverage(locales, runtimeManifest, basisDoc) {
     }
     return sourceCache[rel];
   }
+  const cmsManifestKeys = new Set();
   manifestStrings.forEach(function (entry) {
+    const isCmsEntry = isCmsDataSource(entry.source);
+    if (isCmsEntry && entry.key) cmsManifestKeys.add(entry.key);
     const cached = entry.source ? readSource(entry.source) : null;
     if (cached === null) {
       problems.push(
@@ -1194,14 +1330,23 @@ function validateDictionaryCoverage(locales, runtimeManifest, basisDoc) {
       return src.indexOf(frag) === -1 && decoded.indexOf(frag) === -1;
     });
     if (missing.length) {
-      problems.push(
+      const detail =
         "runtime manifest entry '" +
-          entry.key +
-          "' no longer matches " +
-          entry.source +
-          " -- missing " +
-          JSON.stringify(missing)
-      );
+        entry.key +
+        "' no longer matches " +
+        entry.source +
+        " -- missing " +
+        JSON.stringify(missing);
+      if (isCmsEntry) {
+        warnings.push(
+          "CMS-sourced " +
+            detail +
+            ". Expected after a CMS copy edit until translations and " +
+            "i18n-runtime-strings.json are synced."
+        );
+      } else {
+        problems.push(detail);
+      }
     }
   });
 
@@ -1213,7 +1358,7 @@ function validateDictionaryCoverage(locales, runtimeManifest, basisDoc) {
   const scripts = collectShippedScripts();
   const pages = htmlPages.concat(scripts);
   const unreachable = [];
-  const unreachableBotKeys = [];
+  const unreachableCmsKeys = [];
   keys.forEach(function (key) {
     const value = enPhrases[key];
     if (runtimeTexts.has(value)) return;
@@ -1221,8 +1366,11 @@ function validateDictionaryCoverage(locales, runtimeManifest, basisDoc) {
       return page.text.indexOf(value) !== -1;
     });
     if (found) return;
-    if (isBotManagedKey(key)) unreachableBotKeys.push(key + " = " + JSON.stringify(value));
-    else unreachable.push(key + " = " + JSON.stringify(value));
+    if (isCmsOwnedKey(key) || cmsManifestKeys.has(key)) {
+      unreachableCmsKeys.push(key + " = " + JSON.stringify(value));
+    } else {
+      unreachable.push(key + " = " + JSON.stringify(value));
+    }
   });
   if (unreachable.length) {
     problems.push(
@@ -1232,13 +1380,13 @@ function validateDictionaryCoverage(locales, runtimeManifest, basisDoc) {
         unreachable.join("\n    ")
     );
   }
-  if (unreachableBotKeys.length) {
+  if (unreachableCmsKeys.length) {
     warnings.push(
-      unreachableBotKeys.length +
-        " auto.* value(s) appear nowhere in the built site -- the CMS copy they were " +
-        "minted from was edited or removed. `npm run i18n:new -- --write` prunes them and " +
+      unreachableCmsKeys.length +
+        " CMS-owned key(s) appear nowhere in the built site -- the CMS copy they came " +
+        "from was edited or removed. `npm run i18n:new -- --write` prunes them and " +
         "mints the new copy for translation:\n    " +
-        unreachableBotKeys.join("\n    ")
+        unreachableCmsKeys.join("\n    ")
     );
   }
 
@@ -1321,7 +1469,7 @@ function validateDictionaryCoverage(locales, runtimeManifest, basisDoc) {
     );
   }
   const stale = [];
-  const staleBotKeys = [];
+  const staleCmsKeys = [];
   keys.forEach(function (key) {
     const recorded = basis[key];
     const actual = digestEnglish(enPhrases[key]);
@@ -1329,7 +1477,7 @@ function validateDictionaryCoverage(locales, runtimeManifest, basisDoc) {
     if (recorded === undefined) detail = key + " (no recorded basis)";
     else if (recorded !== actual) detail = key + " -> " + JSON.stringify(enPhrases[key]);
     if (!detail) return;
-    if (isBotManagedKey(key)) staleBotKeys.push(detail);
+    if (isCmsOwnedKey(key) || cmsManifestKeys.has(key)) staleCmsKeys.push(detail);
     else stale.push(detail);
   });
   if (stale.length) {
@@ -1341,13 +1489,13 @@ function validateDictionaryCoverage(locales, runtimeManifest, basisDoc) {
         stale.join("\n    ")
     );
   }
-  if (staleBotKeys.length) {
+  if (staleCmsKeys.length) {
     warnings.push(
-      staleBotKeys.length +
-        " bot-minted auto.* key(s) whose English drifted from its recorded basis. Expected " +
+      staleCmsKeys.length +
+        " CMS-owned key(s) whose English drifted from its recorded basis. Expected " +
         "after a CMS copy edit until the key is re-translated by hand and its digest " +
         "re-recorded:\n    " +
-        staleBotKeys.join("\n    ")
+        staleCmsKeys.join("\n    ")
     );
   }
 
@@ -1420,6 +1568,20 @@ const SITE_ID_RULES = [
     re: /^[A-Za-z0-9_-]{1,64}$/,
     placeholders: ["YOUR_FORMSPREE_FORM_ID"],
     describe: "letters, digits, underscore and hyphen only, 1-64 characters"
+  },
+  {
+    key: "stripePublishableKey",
+    re: /^pk_(?:live|test)_[A-Za-z0-9]{10,128}$/,
+    placeholders: [],
+    describe:
+      "empty or a Stripe publishable key starting with pk_live_ or pk_test_ (never sk_live_, sk_test_, rk_live_, or rk_test_)"
+  },
+  {
+    key: "turnstileSiteKey",
+    re: /^(?:0x4|[1-3]x)[A-Za-z0-9_-]{16,64}$/,
+    placeholders: [],
+    describe:
+      "empty or a Cloudflare Turnstile site key (0x4... or 1x/2x/3x test key, 18-67 characters)"
   }
 ];
 
@@ -1433,7 +1595,21 @@ function validateSiteIds(site) {
     // optional in /admin and the sinks below already handle the empty case.
     if (str === "") return;
     if (rule.placeholders.indexOf(str) !== -1) return;
+    if (rule.key === "stripePublishableKey" && /^(?:sk|rk)_(?:live|test)_/i.test(str)) {
+      const prefix = str.slice(0, 8);
+      problems.push(
+        '  - site.stripePublishableKey starts with secret/restricted key prefix "' +
+          prefix +
+          '..."\n      allowed: ' +
+          rule.describe +
+          " — remove this secret key from content.json and rotate it in Stripe immediately"
+      );
+      return;
+    }
     if (!rule.re.test(str)) {
+      const placeholderNote = rule.placeholders.length
+        ? " (or the placeholder " + rule.placeholders[0] + ")"
+        : "";
       problems.push(
         "  - site." +
           rule.key +
@@ -1441,9 +1617,7 @@ function validateSiteIds(site) {
           str +
           '"\n      allowed: ' +
           rule.describe +
-          " (or the placeholder " +
-          rule.placeholders[0] +
-          ")"
+          placeholderNote
       );
     }
   });
@@ -1526,6 +1700,76 @@ function generateUniqueId(existingSet, rawName, fallbackPrefix, index) {
   }
   existingSet.add(candidate);
   return candidate;
+}
+
+function assignVolumePricingIds(volumePricing) {
+  const rules = Array.isArray(volumePricing) ? volumePricing : [];
+  const usedIds = new Set();
+  rules.forEach(function (rule) {
+    if (rule && typeof rule.id === "string" && rule.id.trim()) {
+      usedIds.add(rule.id.trim());
+    }
+  });
+  rules.forEach(function (rule, idx) {
+    if (!rule || typeof rule !== "object") return;
+    if (!rule.id || !String(rule.id).trim()) {
+      rule.id = generateUniqueId(usedIds, rule.name || rule.label, "deal", idx);
+    }
+  });
+  return rules;
+}
+
+function assignSocialFeedIds(socialFeed) {
+  const posts = socialFeed && Array.isArray(socialFeed.posts) ? socialFeed.posts : [];
+  const usedIds = new Set();
+  posts.forEach(function (post) {
+    if (post && typeof post.id === "string" && post.id.trim()) {
+      usedIds.add(post.id.trim());
+    }
+  });
+  posts.forEach(function (post, idx) {
+    if (!post || typeof post !== "object") return;
+    if (!post.id || !String(post.id).trim()) {
+      const captionSnippet = post.caption ? String(post.caption).slice(0, 30) : "";
+      post.id = generateUniqueId(usedIds, captionSnippet || post.productName, "social", idx);
+    }
+  });
+  return posts;
+}
+
+function assignQuizIds(quiz) {
+  if (!quiz || !Array.isArray(quiz.questions)) return quiz;
+  const usedQuestionIds = new Set();
+  const usedQuestionNames = new Set();
+  quiz.questions.forEach(function (q) {
+    if (!q || typeof q !== "object") return;
+    if (typeof q.id === "string" && q.id.trim()) usedQuestionIds.add(q.id.trim());
+    if (typeof q.name === "string" && q.name.trim()) usedQuestionNames.add(q.name.trim());
+  });
+  quiz.questions.forEach(function (q, qIdx) {
+    if (!q || typeof q !== "object") return;
+    if (!q.id || !String(q.id).trim()) {
+      q.id = generateUniqueId(usedQuestionIds, q.title, "question", qIdx);
+    }
+    if (!q.name || !String(q.name).trim()) {
+      q.name = generateUniqueId(usedQuestionNames, "quiz-" + q.id, "quiz-question", qIdx);
+    }
+    if (Array.isArray(q.options)) {
+      const usedOptionValues = new Set();
+      q.options.forEach(function (opt) {
+        if (opt && typeof opt.value === "string" && opt.value.trim()) {
+          usedOptionValues.add(opt.value.trim());
+        }
+      });
+      q.options.forEach(function (opt, optIdx) {
+        if (!opt || typeof opt !== "object") return;
+        if (!opt.value || !String(opt.value).trim()) {
+          opt.value = generateUniqueId(usedOptionValues, opt.label, "option", optIdx);
+        }
+      });
+    }
+  });
+  return quiz;
 }
 
 /* Unlike products/bundles/reviews/social posts, events.json has never had
@@ -1645,32 +1889,12 @@ function workshopSellsOnSite(w) {
    that format below, and a market's free-form dates are not this check's
    business. Past entries are a record and are left alone. */
 function assertEventDateRanges(events) {
-  const check = function (evt, kind) {
-    if (!evt || typeof evt !== "object") return;
-    const start = String(evt.date || "");
-    const end = String(evt.endDate || "");
-    if (!ISO_DAY_RE.test(start) || !ISO_DAY_RE.test(end) || end >= start) return;
-    throw new Error(
-      "The " +
-        kind +
-        ' "' +
-        (evt.name || evt.id || "(no name)") +
-        '" in assets/data/events.json ends before it starts: its End date (' +
-        end +
-        ") is earlier than its Date (" +
-        start +
-        "). Fix the End date in the CMS (Markets & Pop-Ups) -- the same day as the Date " +
-        "for a one-day " +
-        kind +
-        ", or a later one -- or clear it."
-    );
-  };
-  (Array.isArray(events.upcoming) ? events.upcoming : []).forEach(function (evt) {
-    check(evt, evt && evt.kind === "workshop" ? "workshop" : "event");
+  const issues = cmsRules.validateEventDateRanges(events).filter(function (issue) {
+    return issue.severity === "error";
   });
-  (Array.isArray(events.workshops) ? events.workshops : []).forEach(function (w) {
-    check(w, "workshop");
-  });
+  if (issues.length) {
+    throw new Error(issues[0].message + " " + issues[0].fix);
+  }
 }
 
 function mergeWorkshopsIntoUpcoming(events) {
@@ -1793,21 +2017,7 @@ function mergeWorkshopsIntoUpcoming(events) {
    being a saving. Returns null (and lets the caller fail loudly) if a
    bundle references a product ID that doesn't exist. */
 function bundlePricing(b, productsMap) {
-  const map = productsMap || PRODUCTS_BY_ID || {};
-  const missing = b.productIds.filter(function (id) {
-    return !map[id];
-  });
-  if (missing.length) return null;
-  const fullPrice = b.productIds.reduce(function (sum, id) {
-    const original = map[id].originalPrice || map[id].price;
-    return sum + original;
-  }, 0);
-  const fixed = b.price;
-  const bundlePrice =
-    typeof fixed === "number" && Number.isFinite(fixed) && fixed > 0
-      ? Math.round(fixed * 100) / 100
-      : Math.round(fullPrice * (1 - (b.discountPercent || 0) / 100) * 100) / 100;
-  return { fullPrice: fullPrice, bundlePrice: bundlePrice };
+  return cmsRules.bundlePricing(b, productsMap || PRODUCTS_BY_ID || {});
 }
 
 /* A hand-set bundle price is a number somebody typed, so it can quietly stop
@@ -1816,42 +2026,19 @@ function bundlePricing(b, productsMap) {
    and one that has drifted to a huge discount is usually a typo. Fail the
    build on the first, warn on the second. MIN/MAX bracket the 5-20% the
    handmade market actually runs at. */
-const BUNDLE_DISCOUNT_MIN_PCT = 5;
-const BUNDLE_DISCOUNT_MAX_PCT = 20;
+const BUNDLE_DISCOUNT_MIN_PCT = cmsRules.BUNDLE_DISCOUNT_MIN_PCT;
+const BUNDLE_DISCOUNT_MAX_PCT = cmsRules.BUNDLE_DISCOUNT_MAX_PCT;
 function assertBundlePricesSane(bundles, productsMap) {
-  (bundles || []).forEach(function (b) {
-    const pricing = bundlePricing(b, productsMap);
-    if (!pricing) return; // referential integrity is reported separately
-    const { fullPrice, bundlePrice } = pricing;
-    if (!(bundlePrice < fullPrice)) {
-      throw new Error(
-        'Bundle "' +
-          b.id +
-          '" costs $' +
-          bundlePrice.toFixed(2) +
-          " but its parts add up to $" +
-          fullPrice.toFixed(2) +
-          " -- a gift set must be cheaper than buying the pieces separately.\n" +
-          "        Lower the bundle's price in products.json (or /admin) and rebuild."
-      );
+  const issues = cmsRules.validateBundles(bundles || [], {
+    productsById: productsMap || PRODUCTS_BY_ID || {},
+    includeBundleDiscountWarnings: true
+  });
+  issues.forEach(function (issue) {
+    if (issue.ruleId === "bundle-price-inversion") {
+      throw new Error(issue.message + "\n        " + issue.fix);
     }
-    const pct = ((fullPrice - bundlePrice) / fullPrice) * 100;
-    if (pct < BUNDLE_DISCOUNT_MIN_PCT || pct > BUNDLE_DISCOUNT_MAX_PCT) {
-      console.warn(
-        '[build] Bundle "' +
-          b.id +
-          '" now saves ' +
-          pct.toFixed(1) +
-          "% ($" +
-          bundlePrice.toFixed(2) +
-          " of $" +
-          fullPrice.toFixed(2) +
-          "), outside the usual " +
-          BUNDLE_DISCOUNT_MIN_PCT +
-          "-" +
-          BUNDLE_DISCOUNT_MAX_PCT +
-          "%. Check the price is still what you meant."
-      );
+    if (issue.ruleId === "bundle-discount-range") {
+      console.warn("[build] " + issue.message);
     }
   });
 }
@@ -2005,25 +2192,13 @@ function generateAppleMapsDirUrl(ev) {
 function validatePairsWith(products, productsMap) {
   const map = productsMap || PRODUCTS_BY_ID || {};
   (products || []).forEach(function (p) {
-    if (p.pairsWith !== undefined && p.pairsWith !== null) {
-      if (!Array.isArray(p.pairsWith)) {
-        throw new Error("Product '" + (p.id || "unknown") + "' pairsWith must be an array");
-      }
-      p.pairsWith.forEach(function (pairedId) {
-        if (pairedId === p.id) {
-          throw new Error("Product '" + p.id + "' cannot pair with itself in pairsWith");
-        }
-        if (!map[pairedId]) {
-          throw new Error(
-            "Product '" + p.id + "' pairsWith references unknown product ID: '" + pairedId + "'"
-          );
-        }
+    const issues = cmsRules
+      .validatePairsWithProduct(p, { productsById: map })
+      .filter(function (issue) {
+        return issue.severity === "error";
       });
-      if (p.ritualTitle !== undefined && p.ritualTitle !== null) {
-        if (typeof p.ritualTitle !== "string" || !p.ritualTitle.trim()) {
-          throw new Error("Product '" + p.id + "' ritualTitle must be a non-empty string");
-        }
-      }
+    if (issues.length) {
+      throw new Error(issues[0].message);
     }
   });
   return true;
@@ -2144,114 +2319,20 @@ function getActiveSocialUrls(social) {
 
 function validateQuizData(quiz, productsMap, categoriesMap, bundlesMap, concernsMap) {
   if (!quiz) return true;
-  const questions = quiz.questions || quiz.steps || [];
-  if (!Array.isArray(questions)) {
-    throw new Error("Quiz questions must be an array");
-  }
-
-  const pMap = productsMap || {};
-  const cMap = categoriesMap || {};
-  const bMap = bundlesMap || {};
-  const vMap = concernsMap || {};
-
-  questions.forEach(function (q, qIdx) {
-    if (!q || typeof q !== "object") {
-      throw new Error("Quiz question at index " + qIdx + " must be an object");
-    }
-    const options = q.options || [];
-    if (!Array.isArray(options)) {
-      throw new Error("Quiz question '" + (q.id || qIdx) + "' options must be an array");
-    }
-    options.forEach(function (opt, optIdx) {
-      if (!opt || typeof opt !== "object") {
-        throw new Error(
-          "Quiz question '" + (q.id || qIdx) + "' option at index " + optIdx + " must be an object"
-        );
-      }
-      if (Array.isArray(opt.recommendedProductIds)) {
-        opt.recommendedProductIds.forEach(function (id) {
-          if (!pMap[id] && !bMap[id]) {
-            throw new Error(
-              "Quiz option '" +
-                (opt.value || optIdx) +
-                "' in question '" +
-                (q.id || qIdx) +
-                "' references unknown product/bundle ID: '" +
-                id +
-                "'"
-            );
-          }
-        });
-      }
-      if (Array.isArray(opt.recommendedBundleIds)) {
-        opt.recommendedBundleIds.forEach(function (id) {
-          if (!bMap[id]) {
-            throw new Error(
-              "Quiz option '" +
-                (opt.value || optIdx) +
-                "' in question '" +
-                (q.id || qIdx) +
-                "' references unknown gift set ID: '" +
-                id +
-                "'"
-            );
-          }
-        });
-      }
-      if (Array.isArray(opt.categories)) {
-        opt.categories.forEach(function (cat) {
-          if (cMap && Object.keys(cMap).length && !cMap[cat]) {
-            throw new Error(
-              "Quiz option '" +
-                (opt.value || optIdx) +
-                "' in question '" +
-                (q.id || qIdx) +
-                "' references unknown category ID: '" +
-                cat +
-                "'"
-            );
-          }
-        });
-      }
-      if (Array.isArray(opt.concerns)) {
-        opt.concerns.forEach(function (con) {
-          if (vMap && Object.keys(vMap).length && !vMap[con]) {
-            throw new Error(
-              "Quiz option '" +
-                (opt.value || optIdx) +
-                "' in question '" +
-                (q.id || qIdx) +
-                "' references unknown concern/vibe ID: '" +
-                con +
-                "'"
-            );
-          }
-        });
-      }
-      /* `shopConcern` is the shop shelf a /shop.html?vibe=<answer> link opens
-         (main.js quizVibeShopConcern). A shelf id that no longer exists -- a
-         vibe filter renamed or removed under Shop & Catalog Settings -- would
-         make that link silently show the whole shop, so it fails here with
-         the answer named instead. Blank means "no shelf" and is fine. */
-      const shopConcern = opt.shopConcern;
-      if (shopConcern != null && shopConcern !== "") {
-        if (
-          typeof shopConcern !== "string" ||
-          (vMap && Object.keys(vMap).length && !vMap[shopConcern])
-        ) {
-          throw new Error(
-            "Quiz option '" +
-              (opt.value || optIdx) +
-              "' in question '" +
-              (q.id || qIdx) +
-              "' opens unknown shop shelf (shopConcern): '" +
-              shopConcern +
-              "'"
-          );
-        }
-      }
+  const issues = cmsRules
+    .validateQuizReferences(quiz, {
+      productsById: productsMap || {},
+      categoriesById: categoriesMap || {},
+      bundlesById: bundlesMap || {},
+      concernsById: concernsMap || {},
+      strictRefs: true
+    })
+    .filter(function (issue) {
+      return issue.severity === "error";
     });
-  });
+  if (issues.length) {
+    throw new Error(issues[0].message);
+  }
   return true;
 }
 
@@ -2543,6 +2624,36 @@ function rasterImagePath(imagePath, kind) {
     return kind === "product" ? RASTER_PRODUCT_IMAGE : RASTER_SOCIAL_IMAGE;
   }
   return SITE_OG_IMAGE;
+}
+
+/**
+ * Extracts the image path from either a legacy string entry or a paired
+ * `{ photo, alt }` gallery object in `product.images`.
+ *
+ * @param {string|!Object|null|undefined} item Gallery entry.
+ * @return {string} Trimmed image path or empty string.
+ */
+function productImageSrc(item) {
+  if (typeof item === "string") return item.trim();
+  if (item && typeof item === "object" && typeof item.photo === "string") {
+    return item.photo.trim();
+  }
+  return "";
+}
+
+/**
+ * Extracts editor-authored alt text from a paired `{ photo, alt }` gallery
+ * entry, falling back to `fallback` when blank or when given a legacy string.
+ *
+ * @param {string|!Object|null|undefined} item Gallery entry.
+ * @param {string=} fallback Fallback alt text.
+ * @return {string}
+ */
+function productImageAlt(item, fallback) {
+  if (item && typeof item === "object" && typeof item.alt === "string" && item.alt.trim()) {
+    return item.alt.trim();
+  }
+  return fallback || "";
 }
 
 /* Meta descriptions are cut to <=155 characters at a word boundary.
@@ -2880,15 +2991,13 @@ function buildSiteData() {
    ("magnesium-body-butter", "pine-tar-salve"), so journal.html rendered a
    featured-product card for nothing at all. */
   ((JOURNAL && JOURNAL.posts) || []).forEach(function (post) {
-    if (post.featuredProductId && !PRODUCTS_BY_ID[post.featuredProductId]) {
-      console.error(
-        "\n[build] Journal post '" +
-          (post.id || post.title) +
-          "' has featuredProductId '" +
-          post.featuredProductId +
-          "', which is not a product in products.json.\n" +
-          "        Set it to a real product id (or clear the field) and rebuild.\n"
-      );
+    const jIssues = cmsRules
+      .validateJournalPost(post, { productsById: PRODUCTS_BY_ID })
+      .filter(function (issue) {
+        return issue.severity === "error";
+      });
+    if (jIssues.length) {
+      console.error("\n[build] " + jIssues[0].message + "\n        " + jIssues[0].fix + "\n");
       process.exit(1);
     }
   });
@@ -2922,13 +3031,15 @@ function buildSiteData() {
   const unbackedRatings = [];
   PRODUCTS.forEach(function (p) {
     if (!p.rating) return;
-    const listingMatch = /\/listing\/(\d+)(?:\/|$)/.exec(String(p.etsyUrl || ""));
-    const hasEtsyListing =
-      ETSY_LISTING_IDS === null
-        ? !!listingMatch // no snapshot to check against -- don't fail on it
-        : !!(listingMatch && ETSY_LISTING_IDS[listingMatch[1]]);
-    const hasSiteReview = !!REVIEWED_PRODUCT_IDS[p.id];
-    if (!hasEtsyListing && !hasSiteReview) {
+    const rIssues = cmsRules
+      .validateProductRating(p, {
+        reviewedProductIds: REVIEWED_PRODUCT_IDS,
+        etsyListingIds: ETSY_LISTING_IDS
+      })
+      .filter(function (issue) {
+        return issue.ruleId === "product-rating-unbacked" && issue.severity === "error";
+      });
+    if (rIssues.length) {
       unbackedRatings.push(p.id + " (" + p.name + ")");
     }
   });
@@ -2984,6 +3095,7 @@ function buildSiteData() {
   /* Before any derived file is written: a bad bundle price must not leave
      products-data.js rewritten while the HTML, sitemap and feed are stale. */
   assertBundlePricesSane(BUNDLES, PRODUCTS_BY_ID);
+  assignQuizIds(CONTENT.quiz);
   try {
     validateQuizData(CONTENT.quiz, PRODUCTS_BY_ID, CATEGORIES_BY_ID, BUNDLES_BY_ID, CONCERNS_BY_ID);
   } catch (e) {
@@ -2991,70 +3103,24 @@ function buildSiteData() {
     process.exit(1);
   }
 
-  /* 5e. Volume-pricing sanity.
+  /* 5e. Volume-pricing ID fallback & sanity.
    The rule advertises "N+ for $unitPrice each", so a qualifying product whose
    own price is already at or below unitPrice makes the badge a lie (and the
    Worker's min(base, rule) means the shopper is charged the lower one
    anyway). Matching mirrors itemMatchesVolumeRule() in workers/checkout.js:
    whitespace-stripped, case-insensitive, variant labels first and the
    product's own text only when it has no variants. */
-  (CATALOG.volumePricing || []).forEach(function (rule) {
-    if (!rule || rule.enabled === false) return;
-    const normQ = String(rule.qualifyingVariant || "")
-      .trim()
-      .toLowerCase()
-      .replace(/\s+/g, "");
-    PRODUCTS.forEach(function (p) {
-      if (p.category !== rule.category) return;
-      let qualifies = true;
-      if (normQ) {
-        const options = (p.variants && p.variants.options) || [];
-        if (options.length) {
-          qualifies = options.some(function (o) {
-            return String(o.label).trim().toLowerCase().replace(/\s+/g, "") === normQ;
-          });
-        } else {
-          const text = (
-            String(p.name || "") +
-            " " +
-            String(p.blurb || "") +
-            " " +
-            String(p.description || "")
-          )
-            .toLowerCase()
-            .replace(/\s+/g, "");
-          qualifies = text.indexOf(normQ) !== -1;
-        }
-      }
-      if (!qualifies) return;
-      if (typeof rule.unitPrice === "number" && !(p.price > rule.unitPrice)) {
-        console.warn(
-          "[build] Warning: '" +
-            p.id +
-            "' qualifies for volume rule '" +
-            (rule.id || rule.name) +
-            "' but its price ($" +
-            Number(p.price).toFixed(2) +
-            ") is not above the rule unit price ($" +
-            rule.unitPrice.toFixed(2) +
-            '), so "' +
-            (rule.label || "the multi-buy offer") +
-            '" offers no saving.'
-        );
+  assignVolumePricingIds(CATALOG.volumePricing);
+  cmsRules
+    .validateVolumePricing(CATALOG.volumePricing || [], null, PRODUCTS)
+    .forEach(function (issue) {
+      if (issue.ruleId === "volume-pricing-no-saving") {
+        console.warn("[build] Warning: " + issue.message);
       }
     });
-  });
 
   /* 6. Process Social Feed & Guards */
-  const USED_SOCIAL_IDS = new Set();
-  ((SOCIAL_FEED && SOCIAL_FEED.posts) || []).forEach(function (post, idx) {
-    if (!post.id) {
-      const captionSnippet = post.caption ? post.caption.slice(0, 30) : "";
-      post.id = generateUniqueId(USED_SOCIAL_IDS, captionSnippet, "social", idx);
-    } else {
-      USED_SOCIAL_IDS.add(post.id);
-    }
-  });
+  assignSocialFeedIds(SOCIAL_FEED);
 
   /* 6b. Process Event IDs & Guards (see ensureEventId above). Runs before
      archiving so a market that's about to move to "past" already carries
@@ -3367,6 +3433,7 @@ function buildSiteData() {
       comingSoon: !!p.comingSoon,
       estimatedBatchDate: p.estimatedBatchDate || null,
       featured: !!p.featured,
+      bestseller: !!p.bestseller,
       blurb: p.blurb || p.description || "",
       ingredients: Array.isArray(p.ingredients) ? p.ingredients : [],
       ingredientsLabel: resolveIngredientsLabel(p),
@@ -4169,9 +4236,11 @@ function buildSiteData() {
     // rasterImagePath() also swaps the coming-soon SVG for its PNG twin:
     // schema.org Product images must be raster (audit C, finding H3), and
     // the PDP's own Product JSON-LD does the same, so the two agree.
-    const allPhotos = [p.image].concat(Array.isArray(p.images) ? p.images : []).map(function (img) {
-      return rasterImagePath(img, "product");
-    });
+    const allPhotos = [p.image]
+      .concat(Array.isArray(p.images) ? p.images.map(productImageSrc).filter(Boolean) : [])
+      .map(function (img) {
+        return rasterImagePath(img, "product");
+      });
     const imageField =
       allPhotos.length > 1
         ? allPhotos.map(function (img) {
@@ -5275,7 +5344,7 @@ function buildSiteData() {
       if (p.sale && p.sale.label) {
         return '<span class="card-flag card-flag-sale">' + escapeHtml(p.sale.label) + "</span>";
       }
-      if (Array.isArray(p.tags) && p.tags.indexOf("bestseller") !== -1) {
+      if (p.bestseller === true || (Array.isArray(p.tags) && p.tags.indexOf("bestseller") !== -1)) {
         return '<span class="card-flag card-flag-bestseller">Bestseller</span>';
       }
       return "";
@@ -5541,7 +5610,15 @@ function buildSiteData() {
         sizes: CARD_IMAGE_SIZES
       });
       const extra = Array.isArray(p.images) ? p.images : [];
-      const allImages = [p.image].concat(extra);
+      const allImages = [{ photo: p.image, alt: p.imageAlt || "" }].concat(
+        extra
+          .map(function (it) {
+            return { photo: productImageSrc(it), alt: productImageAlt(it, "") };
+          })
+          .filter(function (it) {
+            return Boolean(it.photo);
+          })
+      );
       const linkOpen =
         '<a class="card-media-link" href="products/' +
         escapeHtml(p.id) +
@@ -5550,7 +5627,7 @@ function buildSiteData() {
         return linkOpen + mediaHtml + "</a>";
       }
       const slides = allImages
-        .map(function (imgPath, i) {
+        .map(function (item, i) {
           if (i === 0) {
             return '<div class="card-gallery-slide active" data-idx="0">' + mediaHtml + "</div>";
           }
@@ -5558,8 +5635,10 @@ function buildSiteData() {
             '<div class="card-gallery-slide" data-idx="' +
             i +
             '" data-image="' +
-            escapeHtml(imgPath) +
-            '"></div>'
+            escapeHtml(item.photo) +
+            '"' +
+            (item.alt ? ' data-alt="' + escapeHtml(item.alt) + '"' : "") +
+            "></div>"
           );
         })
         .join("");
@@ -5843,7 +5922,7 @@ function buildSiteData() {
           walk(v, prefix + "." + k);
           return;
         }
-        __flat.push({ dotted: prefix + "." + k, leaf: k, value: v });
+        __flat.push({ dotted: prefix + "." + k, leaf: k, value: v, parent: obj });
       });
     })(section, pageKey);
     __flat.forEach(function (entry) {
@@ -5870,6 +5949,10 @@ function buildSiteData() {
         // backslashes, whitespace). A real image path never needs them.
         const imgPath = raw.replace(/^\/+/, "").replace(/["'`<>()\\\s]/g, "");
         const imgManifestEntry = MANIFEST[imgPath];
+        const rawCustomAlt =
+          entry.parent && typeof entry.parent[key + "Alt"] === "string"
+            ? entry.parent[key + "Alt"].trim()
+            : "";
 
         const reHtml = new RegExp("(<!--" + m + "-->)[\\s\\S]*?(<!--/" + m + "-->)");
         const reCss = new RegExp(
@@ -5886,13 +5969,31 @@ function buildSiteData() {
             const imgTagMatch = match.match(/<img\s+[^>]+>/i);
             let imgTag = imgTagMatch ? imgTagMatch[0] : "";
 
-            // Replace ONLY the src attribute of the <img> tag, leaving all other custom/native attributes untouched
+            // Replace src (and alt when editor-authored alt text is present),
+            // preserving existing fallback alt and all other attributes when blank.
             if (imgTag) {
               imgTag = imgTag.replace(/(\bsrc=['"])[^'"]*(['"])/i, function (m, p1, p2) {
                 return p1 + imgPath + p2;
               });
+              if (rawCustomAlt) {
+                const escapedAlt = escapeHtml(rawCustomAlt);
+                if (/\balt=(['"])[^'"]*\1/i.test(imgTag)) {
+                  imgTag = imgTag.replace(/\balt=(['"])[^'"]*\1/i, function () {
+                    return 'alt="' + escapedAlt + '"';
+                  });
+                } else {
+                  imgTag = imgTag.replace(/<img\s+/i, function () {
+                    return '<img alt="' + escapedAlt + '" ';
+                  });
+                }
+              }
             } else {
-              imgTag = '<img src="' + imgPath + '">';
+              imgTag =
+                '<img src="' +
+                imgPath +
+                '"' +
+                (rawCustomAlt ? ' alt="' + escapeHtml(rawCustomAlt) + '"' : "") +
+                ">";
             }
 
             const isPicture = /<picture/i.test(match);
@@ -6310,6 +6411,18 @@ function buildSiteData() {
    without any yearly rebuild. */
   let logoDesktop = (CONTENT.site && CONTENT.site.logoDesktop) || "assets/img/logo.png";
   let logoMobile = (CONTENT.site && CONTENT.site.logoMobile) || "assets/img/logo.jpg";
+  const logoDesktopAlt =
+    CONTENT.site && typeof CONTENT.site.logoDesktopAlt === "string"
+      ? CONTENT.site.logoDesktopAlt.trim()
+      : "";
+  const logoMobileAlt =
+    CONTENT.site && typeof CONTENT.site.logoMobileAlt === "string"
+      ? CONTENT.site.logoMobileAlt.trim()
+      : "";
+  const siteOgImageAlt =
+    CONTENT.site && typeof CONTENT.site.ogImageAlt === "string"
+      ? CONTENT.site.ogImageAlt.trim()
+      : "";
   logoDesktop = logoDesktop.replace(/^\/+/, "");
   logoMobile = logoMobile.replace(/^\/+/, "");
 
@@ -6318,7 +6431,14 @@ function buildSiteData() {
   // Inject logo path into footer template using outer comment tag
   const reFooterLogo = /(<!--YL:site\.logoDesktop-->)[\s\S]*?(<!--\/YL:site\.logoDesktop-->)/;
   FOOTER_INNER = FOOTER_INNER.replace(reFooterLogo, function (match, open, close) {
-    return open + logoPictureHtml(logoDesktop, MANIFEST, "desktop", { loading: "lazy" }) + close;
+    return (
+      open +
+      logoPictureHtml(logoDesktop, MANIFEST, "desktop", {
+        loading: "lazy",
+        alt: logoDesktopAlt || undefined
+      }) +
+      close
+    );
   });
 
   // Inject social row into footer template using outer comment tag
@@ -6385,7 +6505,10 @@ function buildSiteData() {
        an already-generated one. Paths inside are root-absolute: 404.html is
        served at the requested URL (audit C-5), so a document-relative logo
        path 404s under /products/. */
-    html = replaceLogoBlocks(html, logoDesktop, logoMobile, MANIFEST);
+    html = replaceLogoBlocks(html, logoDesktop, logoMobile, MANIFEST, {
+      desktopAlt: logoDesktopAlt || undefined,
+      mobileAlt: logoMobileAlt || undefined
+    });
 
     // Determine page-specific OG image
     let pageKey = page.replace(".html", "");
@@ -6415,8 +6538,22 @@ function buildSiteData() {
           return "content=" + q + ogImageUrl + q;
         });
       }
+      if (
+        siteOgImageAlt &&
+        /\b(?:property|name)=['"](?:og:image:alt|twitter:image:alt)['"]/i.test(match)
+      ) {
+        return match.replace(/\bcontent=(['"])[^'"]*\1/i, function (m, q) {
+          return "content=" + q + escapeHtml(siteOgImageAlt) + q;
+        });
+      }
       return match;
     });
+    if (siteOgImageAlt && !/\bproperty=['"]og:image:alt['"]/i.test(html)) {
+      const escapedOgAlt = escapeHtml(siteOgImageAlt);
+      html = html.replace(/(<meta\s+[^>]*\bproperty=['"]og:image['"][^>]*>)/i, function (m) {
+        return m + '\n  <meta property="og:image:alt" content="' + escapedOgAlt + '">';
+      });
+    }
 
     // Dynamic Schema.org sameAs injection (see injectSameAs).
     html = injectSameAs(html, getActiveSocialUrls(CONTENT.site && CONTENT.site.social));
@@ -6448,7 +6585,10 @@ function buildSiteData() {
         }
       });
     };
-    listJournalFiles()
+    const publishedJournalFiles = ((JOURNAL && JOURNAL.posts) || []).map(function (post) {
+      return JOURNAL_DIR + "/" + post.id + ".json";
+    });
+    publishedJournalFiles
       .concat(["assets/data/events.json", "assets/data/site-reviews.json"])
       .forEach((f) => {
         const p = path.join(ROOT, f);
@@ -6585,7 +6725,9 @@ function buildSiteData() {
     "shop.html": ["assets/data/products.json", "assets/data/site-reviews.json"],
     "events.html": ["assets/data/events.json"],
     "reviews.html": ["assets/data/site-reviews.json"],
-    "journal.html": listJournalFiles()
+    "journal.html": ((JOURNAL && JOURNAL.posts) || []).map(function (post) {
+      return JOURNAL_DIR + "/" + post.id + ".json";
+    })
   };
   const sitemapXml =
     '<?xml version="1.0" encoding="UTF-8"?>\n' +
@@ -7354,7 +7496,13 @@ function buildSiteData() {
                use, so all three carry the identical variant ladder. */
             return (
               "<!--YL:site.logoDesktop-->\n          " +
-              logoPictureHtml(String(site[key]), MANIFEST, "desktop", { loading: "lazy" }) +
+              logoPictureHtml(String(site[key]), MANIFEST, "desktop", {
+                loading: "lazy",
+                alt:
+                  typeof site.logoDesktopAlt === "string" && site.logoDesktopAlt.trim()
+                    ? site.logoDesktopAlt.trim()
+                    : undefined
+              }) +
               "\n<!--/YL:site.logoDesktop-->"
             );
           }
@@ -7847,7 +7995,8 @@ function generateProductJsonLd(product, domain, categoryLabel, productReviews) {
     images.push(mainImg);
   }
   if (product && Array.isArray(product.images)) {
-    product.images.forEach(function (img) {
+    product.images.forEach(function (imgItem) {
+      const img = productImageSrc(imgItem);
       if (img) {
         const fullImg = /^https?:\/\//i.test(img)
           ? img
@@ -8810,8 +8959,9 @@ const LOGO_ALT_MOBILE = "Y'allternative Living logo";
  */
 function logoPictureHtml(logoPath, manifest, variant, opts) {
   const o = opts || {};
+  const customAlt = typeof o.alt === "string" && o.alt.trim() ? o.alt.trim() : "";
   return pictureFromManifest(logoPath, manifest, {
-    alt: variant === "mobile" ? LOGO_ALT_MOBILE : LOGO_ALT_DESKTOP,
+    alt: customAlt || (variant === "mobile" ? LOGO_ALT_MOBILE : LOGO_ALT_DESKTOP),
     width: 48,
     height: 48,
     // 48px is the intrinsic box; the CSS paints it at 44 (32 on phones), so
@@ -8831,7 +8981,8 @@ function logoPictureHtml(logoPath, manifest, variant, opts) {
 const LOGO_BLOCK_RE = /(?:<picture>(?:<source\b[^>]*>)*)?<img\s+[^>]*>(?:<\/picture>)?/gi;
 
 /** Rewrites every header/footer logo block in a page to the responsive form. */
-function replaceLogoBlocks(html, logoDesktop, logoMobile, manifest) {
+function replaceLogoBlocks(html, logoDesktop, logoMobile, manifest, opts) {
+  const o = opts || {};
   return html.replace(LOGO_BLOCK_RE, function (block) {
     const imgMatch = block.match(/<img\s+[^>]*>/i);
     if (!imgMatch) return block;
@@ -8847,7 +8998,8 @@ function replaceLogoBlocks(html, logoDesktop, logoMobile, manifest) {
       manifest,
       isMobile ? "mobile" : "desktop",
       {
-        loading: lazy
+        loading: lazy,
+        alt: isMobile ? o.mobileAlt : o.desktopAlt
       }
     );
   });
@@ -8971,8 +9123,22 @@ function starsHtml(value) {
 }
 
 function renderPdpGalleryHtml(p, manifest) {
-  const images = [p.image].concat(Array.isArray(p.images) ? p.images : []).filter(Boolean);
   const mainAlt = (p.imageAlt && String(p.imageAlt).trim()) || p.name;
+  const galleryItems = [];
+  if (p.image) {
+    galleryItems.push({ src: p.image, alt: mainAlt });
+  }
+  if (Array.isArray(p.images)) {
+    p.images.forEach(function (item) {
+      const src = productImageSrc(item);
+      if (src) {
+        galleryItems.push({ src: src, alt: productImageAlt(item, "") });
+      }
+    });
+  }
+  const images = galleryItems.map(function (it) {
+    return it.src;
+  });
   const main = pictureFromManifest(images[0], manifest, {
     alt: mainAlt,
     width: 800,
@@ -8987,13 +9153,16 @@ function renderPdpGalleryHtml(p, manifest) {
   if (images.length > 1) {
     thumbs =
       '        <div class="pdp-thumbs" role="group" aria-label="Product photos">\n' +
-      images
-        .map(function (img, i) {
+      galleryItems
+        .map(function (item, i) {
+          const img = item.src;
+          const altAttr = item.alt ? '" data-alt="' + escapeHtml(item.alt) : "";
           return (
             '          <button type="button" class="pdp-thumb' +
             (i === 0 ? " is-active" : "") +
             '" data-image="' +
             escapeHtml(rootImage(img)) +
+            altAttr +
             '" data-idx="' +
             i +
             '" aria-label="Show photo ' +
@@ -11440,7 +11609,7 @@ function renderStaticProductCardHtml(p, manifest, categoryLabelMap, opts) {
     sizes: "(max-width: 600px) 90vw, (max-width: 980px) 45vw, 30vw"
   });
   const altImg = Array.isArray(p.images)
-    ? p.images.find(function (im) {
+    ? p.images.map(productImageSrc).find(function (im) {
         return im && im !== p.image;
       })
     : null;
@@ -12095,7 +12264,8 @@ function generateMerchantFeed(products, categoryLabelMap, domainUrl, shopConfig)
         images.push(mainImg);
       }
       if (Array.isArray(product.images)) {
-        product.images.forEach(function (img) {
+        product.images.forEach(function (imgItem) {
+          const img = productImageSrc(imgItem);
           if (!img) return;
           const fullImg = /^https?:\/\//i.test(img)
             ? img
@@ -12323,6 +12493,9 @@ if (typeof module !== "undefined" && module.exports) {
     safeUrl: safeUrl,
     slugify: slugify,
     generateUniqueId: generateUniqueId,
+    assignVolumePricingIds: assignVolumePricingIds,
+    assignSocialFeedIds: assignSocialFeedIds,
+    assignQuizIds: assignQuizIds,
     ensureEventId: ensureEventId,
     bundlePricing: bundlePricing,
     variantPriceRange: variantPriceRange,
@@ -12373,6 +12546,10 @@ if (typeof module !== "undefined" && module.exports) {
     validateLocalesAndGlossary: validateLocalesAndGlossary,
     validateDictionaryCoverage: validateDictionaryCoverage,
     isBotManagedKey: isBotManagedKey,
+    CMS_DATA_FILES: CMS_DATA_FILES,
+    CMS_OWNED_KEYS: CMS_OWNED_KEYS,
+    isCmsDataSource: isCmsDataSource,
+    isCmsOwnedKey: isCmsOwnedKey,
     IDENTICAL_BY_DESIGN: IDENTICAL_BY_DESIGN,
     decodeHtmlEntities: decodeHtmlEntities,
     collectBuiltHtml: collectBuiltHtml,
@@ -12398,6 +12575,11 @@ if (typeof module !== "undefined" && module.exports) {
     renderReviewsDistributionHtml: renderReviewsDistributionHtml,
     renderReviewCardHtmlStatic: renderReviewCardHtmlStatic,
     generateReviewsPageJsonLd: generateReviewsPageJsonLd,
+    productImageSrc: productImageSrc,
+    productImageAlt: productImageAlt,
+    logoPictureHtml: logoPictureHtml,
+    replaceLogoBlocks: replaceLogoBlocks,
+    renderPdpGalleryHtml: renderPdpGalleryHtml,
     buildSiteData: buildSiteData
   };
 }

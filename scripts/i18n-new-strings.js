@@ -761,6 +761,7 @@ function buildContext(payload) {
   return {
     enDoc: enDoc,
     basisDoc: basisDoc,
+    manifest: manifest,
     enValues: new Set(Object.values(enDoc.phrases)),
     manifestTexts: new Set(
       (manifest.strings || []).map(function (s) {
@@ -865,16 +866,16 @@ function withoutKeys(doc, field, keys) {
 }
 
 /**
- * Orphaned keys this tool may delete: bot-style auto.* keys only. Their
- * English is reachable nowhere -- the CMS copy they were minted from was
- * edited or removed -- so no translation of them can ever show again. A
- * hand-authored key that went unreachable is a human decision (the copy may
- * be coming back) and is only reported. This was scripts/i18n-translate.js's
- * job until the Gemini translation bot was retired on 2026-10-23.
+ * Orphaned keys this tool may delete: CMS-owned keys (`auto.*` and manual
+ * keys whose source is a CMS-editable file). Their English is reachable
+ * nowhere -- the CMS copy they came from was edited or removed -- so no
+ * translation of them can ever show again. A code-owned key that went
+ * unreachable is a human decision (the copy may be coming back) and is only
+ * reported.
  */
-function prunableOrphans(report) {
+function prunableOrphans(report, runtimeManifest) {
   return (report.orphaned || []).filter(function (key) {
-    return String(key).indexOf("auto.") === 0;
+    return build.isCmsOwnedKey(key, runtimeManifest);
   });
 }
 
@@ -886,7 +887,7 @@ function applyWrite(report, ctx, digestFn) {
     .map(function (e) {
       return { key: e.key, text: e.en };
     });
-  const prune = new Set(prunableOrphans(report));
+  const prune = new Set(prunableOrphans(report, ctx && ctx.manifest));
   if (!entries.length && !prune.size) return { written: 0, pruned: 0 };
   writeJson(EN_PATH, appendPhrases(withoutKeys(ctx.enDoc, "phrases", prune), entries));
   writeJson(BASIS_PATH, appendBasis(withoutKeys(ctx.basisDoc, "basis", prune), entries, digestFn));
@@ -956,7 +957,9 @@ function runCli(argv) {
     }
     if (result.pruned) {
       console.error(
-        "Removed " + result.pruned + " orphaned auto.* key(s) from every dictionary and the basis."
+        "Removed " +
+          result.pruned +
+          " orphaned CMS-owned key(s) from every dictionary and the basis."
       );
     }
     if (result.written) {

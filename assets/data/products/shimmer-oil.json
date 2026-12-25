@@ -52,6 +52,7 @@
   "concerns": [
     "daily-glow"
   ],
+  "inStock": true,
   "scentProfile": {
     "top": "Sweet Orange, Sparkling Citrus",
     "heart": "Warm Amber, Golden Mica Shimmer",

@@ -1491,7 +1491,14 @@
     "tpl.err_box_missing_choice": "Please choose a {variant} for the {product} in your box.",
     "tpl.err_box_unavailable_choice": "That {variant} of the {product} can't go in a box.",
     "tpl.err_box_member_sold_out": "{product} ({variant}) is sold out, so the box can't be made up that way.",
-    "tpl.ugcPostContext": " by {handle} (opens in new tab)"
+    "tpl.ugcPostContext": " by {handle} (opens in new tab)",
+    "tpl.selectLanguageCurrent": "Select language, current language {code}, {name}",
+    "auto.enlargedProductImage.5c2918": "Enlarged product image",
+    "auto.handmadeSheaButterBody.659bbb": "Handmade shea butter body care from Y'allternative Living",
+    "auto.yallternativeLivingBeardSalve.0fda94": "Y'allternative Living beard salve, handmade in Landrum, SC",
+    "auto.yallternativeLivingHandmadeSmall.068095": "Y'allternative Living handmade small-batch apothecary salve, shimmer body oil, and botanicals crafted in Landrum, SC",
+    "auto.yallternativeLivingSoakProduct.11cc09": "Y'allternative Living soak product out on a backroad tailgate",
+    "auto.yallternativeLivingUnisexTee.8c50e1": "Y'allternative Living unisex tee, our signature design"
   }
 };
 

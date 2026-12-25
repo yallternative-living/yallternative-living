@@ -134,16 +134,22 @@ public_folder: /assets/img
 #   - max_file_size: rejects an accidental huge upload (e.g. a video) with a
 #     clear message instead of committing a giant file to the repo. 25 MB is
 #     generous headroom for any real photo.
-# NOT enabling upload-time image "transformations" on purpose: Sveltia would
-# convert uploads to .webp, but optimize-images.js only reads .jpg originals,
-# so a converted upload would never get its responsive variants. Optimization
-# already happens at build time -- leave it there.
+# Upload-time image transformations convert browser uploads (including iPhone
+# .heic/.heif via @discourse/heic@1.0.0, allow-listed in /admin/* CSP) into
+# .webp before commit. scripts/optimize-images.js handles .jpg/.jpeg/.png/.webp
+# sources and emits deterministic, collision-safe AVIF/WebP variants on deploy.
 media_libraries:
   default:
     config:
       folders: [global]
       slugify_filename: true
       max_file_size: 26214400 # 25 MB (25 * 1024 * 1024)
+      transformations:
+        raster_image:
+          format: webp
+          quality: 85
+          width: 2048
+          height: 2048
 
 output:
   omit_empty_optional_fields: true
@@ -259,7 +265,8 @@ collections:
           label: "Price",
           widget: number,
           value_type: float,
-          min: 0,
+          min: 0.01,
+          max: 10000,
           step: 0.01,
           before_input: "$",
           hint: "e.g. 16 or 16.50"
@@ -293,8 +300,8 @@ collections:
         label: "Main photo"
         widget: image
         choose_url: false
-        accept: "image/jpeg,image/png"
-        hint: "Shown on the product card and first in the gallery. Upload JPG or PNG — if an iPhone .HEIC photo is greyed out, save or export it as JPG first."
+        accept: "image/jpeg,image/png,image/webp,image/heic,image/heif"
+        hint: "Shown on the product card and first in the gallery. Upload JPG, PNG, WebP, or iPhone .HEIC (converted automatically in the browser)."
       - name: imageAlt
         label: "Main photo description (optional)"
         widget: string
@@ -307,8 +314,10 @@ collections:
         required: false
         collapsed: true
         minimize_collapsed: true
-        hint: "Additional photos shown as gallery thumbnails under the main photo. Drag items to reorder. Upload JPG or PNG (not iPhone .HEIC)."
-        field: { name: photo, label: Photo, widget: image, choose_url: false, accept: "image/jpeg,image/png" }
+        hint: "Additional photos shown as gallery thumbnails under the main photo. Drag items to reorder. Upload JPG, PNG, WebP, or iPhone HEIC."
+        fields:
+          - { name: photo, label: Photo, widget: image, choose_url: false, accept: "image/jpeg,image/png,image/webp,image/heic,image/heif" }
+          - { name: alt, label: "Photo description (optional)", widget: string, required: false, hint: "Short description for screen readers & Google Images. Leave blank to use the product name." }
       - name: blurb
         label: "Product description"
         widget: text
@@ -343,6 +352,9 @@ collections:
               - name: label
                 label: "Option name"
                 widget: string
+                pattern:
+                  - "^(?!.*\\d(?! oz\\b)\\s*[oO][zZ]\\b)[^\\[\\]|]+$"
+                  - "Do not use [ ] or |, and write ounce sizes with one space and lowercase oz (e.g. 2 oz)."
                 hint: "e.g. 8 oz or Lavender. Don't use [ ] or | — they break the cart."
               - {
                   name: priceDelta,
@@ -400,6 +412,9 @@ collections:
               label: "Sale price",
               widget: number,
               value_type: float,
+              min: 0.01,
+              max: 10000,
+              step: 0.01,
               before_input: "$",
               hint: "Discounted price customers pay during this sale (must be lower than the regular price above)."
             }
@@ -414,6 +429,9 @@ collections:
           label: "Original price (optional)",
           widget: number,
           value_type: float,
+          min: 0.01,
+          max: 10000,
+          step: 0.01,
           required: false,
           before_input: "$",
           hint: "The crossed-out 'was' price. Usually leave blank — filled in automatically when Sale above is set."
@@ -609,6 +627,7 @@ collections:
           - { label: "Cruelty-Free", value: "cruelty-free" }
           - { label: "Organic Ingredients", value: "organic" }
           - { label: "Locally Sourced / Foraged", value: "locally-sourced" }
+          - { label: "Instant Delivery", value: "instant-delivery" }
       - name: allergens
         label: "Allergens & exclusions"
         widget: select
@@ -690,11 +709,10 @@ collections:
           not retype. When a sale at the register can't be matched, you
           get an email saying which item.
         field: { name: sku, label: "Square SKU", widget: string }
-      - name: mpn
-        label: "Catalog / MPN code (optional)"
-        widget: string
-        required: false
-        hint: "Optional code for Google Shopping. Leave blank to use the product ID automatically."
+      # Optional Google Shopping MPN code; left declared as hidden so Sveltia
+      # preserves any existing value instead of dropping it on save. Defaults
+      # to the product ID at build time when blank.
+      - { name: mpn, widget: hidden, required: false }
       - name: etsyUrl
         label: "Etsy listing link"
         widget: string
@@ -714,6 +732,9 @@ collections:
               label: "Star rating (0–5)",
               widget: number,
               value_type: float,
+              min: 0,
+              max: 5,
+              step: 0.01,
               hint: "Average star rating out of 5, e.g. 5 or 4.9."
             }
           - {
@@ -721,6 +742,8 @@ collections:
               label: "Number of reviews",
               widget: number,
               value_type: int,
+              min: 1,
+              max: 100000,
               hint: "How many reviews this specific product has on Etsy."
             }
       - name: id
@@ -774,12 +797,23 @@ collections:
       - label: "Behind the Scenes"
         field: tags
         pattern: Behind the Scenes
+      - label: "Drafts"
+        field: draft
+        pattern: true
     fields:
       - {
           name: title,
           label: "Title",
           widget: string,
           hint: "Headline shown on the Journal list and top of the post. Also sets the post's URL the first time you save."
+        }
+      - {
+          name: draft,
+          label: "Save as draft",
+          widget: boolean,
+          default: false,
+          required: false,
+          hint: "Turn this on to save an unfinished post without publishing it to the live store, RSS feed, search, or sitemap. Turn it off when ready to go live."
         }
       - {
           name: date,
@@ -813,8 +847,8 @@ collections:
           widget: image,
           choose_url: false,
           required: false,
-          accept: "image/jpeg,image/png",
-          hint: "Optional cover photo shown on the Journal card and social link previews. Upload JPG or PNG (not iPhone .HEIC)."
+          accept: "image/jpeg,image/png,image/webp,image/heic,image/heif",
+          hint: "Optional cover photo shown on the Journal card and social link previews. Upload JPG, PNG, WebP, or iPhone HEIC."
         }
       - name: imageAlt
         label: "Featured photo description (optional)"
@@ -866,7 +900,7 @@ singletons:
     file: assets/data/catalog-config.json
     format: json
     editor:
-      preview: false
+      preview: true
     fields:
       - name: shop
         label: "Shop details & shipping"
@@ -882,6 +916,9 @@ singletons:
               label: "Etsy star rating",
               widget: number,
               value_type: float,
+              min: 0,
+              max: 5,
+              step: 0.01,
               before_input: "★",
               hint: "Your shop's real Etsy rating, 0–5, e.g. 4.9."
             }
@@ -890,6 +927,8 @@ singletons:
               label: "Etsy review count",
               widget: number,
               value_type: int,
+              min: 0,
+              max: 100000,
               hint: "Your real Etsy review count, e.g. 33."
             }
           - {
@@ -897,6 +936,8 @@ singletons:
               label: "Etsy sales count (optional)",
               widget: number,
               value_type: int,
+              min: 0,
+              max: 1000000,
               required: false,
               hint: "Optional. Leave blank to hide order count on product pages (recommended since most sales happen in person at markets)."
             }
@@ -905,6 +946,8 @@ singletons:
               label: "Free shipping threshold",
               widget: number,
               value_type: int,
+              min: 0,
+              max: 1000,
               before_input: "$",
               hint: "Orders at or above this amount ship free, e.g. 40. Set to 0 to turn free shipping off."
             }
@@ -957,6 +1000,8 @@ singletons:
                   label: "Minimum items in a box",
                   widget: number,
                   value_type: int,
+                  min: 2,
+                  max: 20,
                   default: 3,
                   hint: "Fewest items a shopper must pick to unlock the box discount."
                 }
@@ -965,6 +1010,8 @@ singletons:
                   label: "Maximum items in a box",
                   widget: number,
                   value_type: int,
+                  min: 2,
+                  max: 20,
                   default: 5,
                   hint: "Most items a shopper can fit into a single custom box."
                 }
@@ -973,6 +1020,8 @@ singletons:
                   label: "Discount",
                   widget: number,
                   value_type: int,
+                  min: 0,
+                  max: 90,
                   default: 10,
                   after_input: "%",
                   hint: "Percent off the combined price of the chosen items."
@@ -1014,6 +1063,7 @@ singletons:
               label: "Qualifying variant",
               widget: string,
               required: false,
+              pattern: ["^$|^(?!.*\\d(?! oz\\b)\\s*[oO][zZ]\\b)[^\\[\\]|]+$", "Write ounce sizes with one space and lowercase oz (e.g. 2 oz), without [ ] or |, or leave blank."],
               hint: "e.g. 2 oz. Leave blank to count every size in the category."
             }
           - {
@@ -1021,6 +1071,8 @@ singletons:
               label: "Minimum quantity",
               widget: number,
               value_type: int,
+              min: 2,
+              max: 100,
               default: 2,
               hint: "e.g. 2"
             }
@@ -1029,6 +1081,8 @@ singletons:
               label: "Discounted unit price",
               widget: number,
               value_type: float,
+              min: 0.01,
+              max: 10000,
               step: 0.01,
               before_input: "$",
               hint: "e.g. 15"
@@ -1044,7 +1098,9 @@ singletons:
               name: id,
               label: "Deal ID",
               widget: string,
-              hint: "A short lowercase code with dashes, e.g. salves-2oz. Don't change it once the deal is live."
+              required: false,
+              readonly: true,
+              hint: "Leave blank on a new deal and it's made from the name. Never change it once the deal is live."
             }
 
       - name: sales
@@ -1071,6 +1127,8 @@ singletons:
               label: "Percent off",
               widget: number,
               value_type: int,
+              min: 1,
+              max: 99,
               after_input: "%",
               hint: "e.g. 15"
             }
@@ -1173,12 +1231,13 @@ singletons:
               widget: string,
               hint: "The question shoppers tap to expand on the FAQ page."
             }
-          - {
-              name: answer,
-              label: Answer,
-              widget: text,
-              hint: "Plain-English answer shown when the question is expanded."
-            }
+          - name: answer
+            label: Answer
+            widget: markdown
+            modes: [rich_text]
+            buttons: [link]
+            editor_components: []
+            hint: "Plain-English answer shown when the question is expanded. Highlight words and click the link button in the toolbar to link to another page (e.g. events.html or orders.html)."
 
       - name: concerns
         label: "Vibe filters"
@@ -1244,8 +1303,15 @@ singletons:
         collapsed: true
         minimize_collapsed: true
         summary: "{{fields.id}}"
-        hint: "List of product IDs in the order they appear on the site. Products not listed appear alphabetically after."
-        field: { name: id, label: "Product ID", widget: string }
+        hint: "Pick products in the order they appear on the site. Drag to reorder. Products not listed appear alphabetically after."
+        field:
+          name: id
+          label: Product
+          widget: relation
+          collection: products
+          value_field: id
+          display_fields: ["name"]
+          search_fields: ["name"]
 
   - name: events
     label: "Markets & Pop-Ups"
@@ -1254,12 +1320,9 @@ singletons:
     icon: event
     file: assets/data/events.json
     format: json
-    # No side-by-side preview: on a settings/catalogue form it only re-lists
-    # every field as label + value beside the field itself. Verified safe in
-    # Sveltia 0.172.4 (draft/create/index.js reads collection.editor.preview
-    # for singletons); the Journal keeps its preview for rendered post text.
+    # Live split-pane preview powered by EventsPreview in admin/preview-templates.js.
     editor:
-      preview: false
+      preview: true
     fields:
       - name: upcoming
         label: "Upcoming pop-ups"
@@ -1357,9 +1420,16 @@ singletons:
               label: "Event image",
               widget: image,
               choose_url: false,
-              accept: "image/jpeg,image/png",
+              accept: "image/jpeg,image/png,image/webp,image/heic,image/heif",
               required: false,
-              hint: "Optional flyer or photo for Google search (JPG or PNG — not iPhone .HEIC). Without one, the brand share image is used."
+              hint: "Optional flyer or photo for Google search (JPG, PNG, WebP, or iPhone HEIC). Without one, the brand share image is used."
+            }
+          - {
+              name: imageAlt,
+              label: "Event image description (optional)",
+              widget: string,
+              required: false,
+              hint: "Short description for screen readers & search engines. Leave blank to use the event name."
             }
           # readonly: this id is the events.html anchor and search-result
           # link. Was ungenerated at build time (a blank id shipped
@@ -1501,9 +1571,16 @@ singletons:
               label: "Ticket image",
               widget: image,
               choose_url: false,
-              accept: "image/jpeg,image/png",
+              accept: "image/jpeg,image/png,image/webp,image/heic,image/heif",
               required: false,
               hint: "Optional. Shown next to the ticket in the cart and on the checkout page. Without one, the logo is used."
+            }
+          - {
+              name: imageAlt,
+              label: "Ticket image description (optional)",
+              widget: string,
+              required: false,
+              hint: "Short description for screen readers in the cart and checkout. Leave blank to use the workshop name."
             }
           - {
               name: id,
@@ -1593,12 +1670,9 @@ singletons:
     icon: reviews
     file: assets/data/site-reviews.json
     format: json
-    # No side-by-side preview: on a settings/catalogue form it only re-lists
-    # every field as label + value beside the field itself. Verified safe in
-    # Sveltia 0.172.4 (draft/create/index.js reads collection.editor.preview
-    # for singletons); the Journal keeps its preview for rendered post text.
+    # Live split-pane preview powered by ReviewsPreview in admin/preview-templates.js.
     editor:
-      preview: false
+      preview: true
     fields:
       - name: reviews
         label: "On-site reviews"
@@ -1705,12 +1779,9 @@ singletons:
     icon: tune
     file: assets/data/content.json
     format: json
-    # No side-by-side preview: on a settings/catalogue form it only re-lists
-    # every field as label + value beside the field itself. Verified safe in
-    # Sveltia 0.172.4 (draft/create/index.js reads collection.editor.preview
-    # for singletons); the Journal keeps its preview for rendered post text.
+    # Live split-pane preview powered by ContentPreview in admin/preview-templates.js.
     editor:
-      preview: false
+      preview: true
     fields:
       # Everyday items first (logos, banners, footer/newsletter wording,
       # social links, feature switches), then the emails the shop sends,
@@ -1896,7 +1967,7 @@ singletons:
               name: enableLoyaltyPoints,
               label: "Shop · Show Customer Rewards Points",
               widget: boolean,
-              default: true,
+              default: false,
               required: false,
               hint: "Shows earned points on price tags and in the cart."
             }
@@ -1964,7 +2035,7 @@ singletons:
               name: enableLiveChat,
               label: "Site · Show live chat (Tawk.to)",
               widget: boolean,
-              default: true,
+              default: false,
               required: false,
               hint: "The chat bubble in the bottom corner of every page. Off hides it everywhere; your Tawk.to IDs stay saved for when you turn it back on."
             }
@@ -1972,7 +2043,7 @@ singletons:
               name: enableJournal,
               label: "Site · Show the Journal (blog)",
               widget: boolean,
-              default: false,
+              default: true,
               required: false,
               hint: "Shows the blog page and its menu link (the Journal section)."
             }
@@ -1980,7 +2051,7 @@ singletons:
               name: enableSocialFeed,
               label: "Site · Show social media feed",
               widget: boolean,
-              default: false,
+              default: true,
               required: false,
               hint: "The Instagram photo strip on the homepage and shop pages."
             }
@@ -2077,9 +2148,9 @@ singletons:
               name: enableLowStockAlerts,
               label: "Emails to me · Email me when stock runs low",
               widget: boolean,
-              default: true,
+              default: false,
               required: false,
-              hint: "A daily note listing every product at or under the low-stock number in Automation settings."
+              hint: "A daily note listing every product with 3 or fewer units left in stock."
             }
           - {
               name: enableOrderDigest,
@@ -2235,27 +2306,45 @@ singletons:
               label: "Desktop logo",
               widget: image,
               choose_url: false,
-              # Only .jpg/.png originals get the responsive AVIF/WebP variants
-              # scripts/optimize-images.js generates -- anything else ships
-              # unoptimized (see the note on the product Main photo field).
-              accept: "image/jpeg,image/png",
+              accept: "image/jpeg,image/png,image/webp,image/heic,image/heif",
               hint: "Shown in the header and footer on desktop screens."
+            }
+          - {
+              name: logoDesktopAlt,
+              label: "Desktop logo description (optional)",
+              widget: string,
+              required: false,
+              hint: "Short description for screen readers. Leave blank to use the default brand icon description."
             }
           - {
               name: logoMobile,
               label: "Mobile logo",
               widget: image,
               choose_url: false,
-              accept: "image/jpeg,image/png",
+              accept: "image/jpeg,image/png,image/webp,image/heic,image/heif",
               hint: "Shown in the menu drawer on phones."
+            }
+          - {
+              name: logoMobileAlt,
+              label: "Mobile logo description (optional)",
+              widget: string,
+              required: false,
+              hint: "Short description for screen readers. Leave blank to use the default brand logo description."
             }
           - {
               name: ogImage,
               label: "Link preview image",
               widget: image,
               choose_url: false,
-              accept: "image/jpeg,image/png",
+              accept: "image/jpeg,image/png,image/webp,image/heic,image/heif",
               hint: "The picture that shows when someone shares your site's link (Facebook, texts, iMessage)."
+            }
+          - {
+              name: ogImageAlt,
+              label: "Link preview image description (optional)",
+              widget: string,
+              required: false,
+              hint: "Short description for screen readers on social shares (og:image:alt). Leave blank to keep the default."
             }
 
           # --- Footer, newsletter & birthday club wording ---------------
@@ -2371,22 +2460,13 @@ singletons:
                 type: url
 
           # --- Checkout & spam protection (optional) --------------------
-          - {
-              name: stripePublishableKey,
-              label: "On-site Embedded Checkout key (Stripe publishable key, optional)",
-              widget: string,
-              required: false,
-              default: "",
-              hint: "Leave blank to use Stripe's hosted checkout page. Paste your pk_live_... publishable key from Stripe to keep checkout right inside the storefront."
-            }
-          - {
-              name: turnstileSiteKey,
-              label: "Invisible spam protection key (Cloudflare Turnstile site key, optional)",
-              widget: string,
-              required: false,
-              default: "",
-              hint: "Optional invisible bot check on contact, review, and restock-alert forms. Leave blank to skip Turnstile verification."
-            }
+          # Hidden on purpose (matching the integration IDs below): these are
+          # developer-managed keys that must never be accidentally replaced with
+          # a Stripe secret key (sk_live_/sk_test_) in the public repo. Enforced
+          # by SITE_ID_RULES in scripts/build-site-data.js. Left declared so the
+          # CMS preserves saved values instead of dropping them.
+          - { name: stripePublishableKey, widget: hidden, required: false, default: "" }
+          - { name: turnstileSiteKey, widget: hidden, required: false, default: "" }
 
           # --- Connection codes (paste once, rarely touched) ------------
           # Hidden on purpose: these are pasted once from another dashboard and
@@ -2462,16 +2542,30 @@ singletons:
               label: "Hero photo",
               widget: image,
               choose_url: false,
-              accept: "image/jpeg,image/png",
+              accept: "image/jpeg,image/png,image/webp,image/heic,image/heif",
               hint: "The main photo at the top of the homepage."
+            }
+          - {
+              name: heroImageAlt,
+              label: "Hero photo description (optional)",
+              widget: string,
+              required: false,
+              hint: "Short description for screen readers & Google Images. Leave blank to keep the default description."
             }
           - {
               name: featureImage,
               label: "Story photo",
               widget: image,
               choose_url: false,
-              accept: "image/jpeg,image/png",
+              accept: "image/jpeg,image/png,image/webp,image/heic,image/heif",
               hint: "Shown next to the 'Handmade In Small Batches' section."
+            }
+          - {
+              name: featureImageAlt,
+              label: "Story photo description (optional)",
+              widget: string,
+              required: false,
+              hint: "Short description for screen readers & Google Images. Leave blank to keep the default description."
             }
           - name: badges
             label: "Trust badges"
@@ -2580,16 +2674,30 @@ singletons:
               label: "Main bio photo",
               widget: image,
               choose_url: false,
-              accept: "image/jpeg,image/png",
+              accept: "image/jpeg,image/png,image/webp,image/heic,image/heif",
               hint: "Shown next to your story heading."
+            }
+          - {
+              name: bioImageAlt,
+              label: "Main bio photo description (optional)",
+              widget: string,
+              required: false,
+              hint: "Short description for screen readers & Google Images. Leave blank to keep the default description."
             }
           - {
               name: secondaryImage,
               label: "Second photo",
               widget: image,
               choose_url: false,
-              accept: "image/jpeg,image/png",
+              accept: "image/jpeg,image/png,image/webp,image/heic,image/heif",
               hint: "Shown next to the 'Backroads, Porch Lights' section."
+            }
+          - {
+              name: secondaryImageAlt,
+              label: "Second photo description (optional)",
+              widget: string,
+              required: false,
+              hint: "Short description for screen readers & Google Images. Leave blank to keep the default description."
             }
           - name: community
             label: "“Find Us In The Wild” section"
@@ -2620,8 +2728,15 @@ singletons:
               label: "Gift card banner photo",
               widget: image,
               choose_url: false,
-              accept: "image/jpeg,image/png",
+              accept: "image/jpeg,image/png,image/webp,image/heic,image/heif",
               hint: "Background photo for the Digital Gift Card banner."
+            }
+          - {
+              name: giftCardImageAlt,
+              label: "Gift card banner photo description (optional)",
+              widget: string,
+              required: false,
+              hint: "Short description for screen readers. Leave blank to keep the default."
             }
           - name: filterUi
             label: "Phone filter bar wording"
@@ -2801,8 +2916,15 @@ singletons:
               label: "Contact photo",
               widget: image,
               choose_url: false,
-              accept: "image/jpeg,image/png",
+              accept: "image/jpeg,image/png,image/webp,image/heic,image/heif",
               hint: "Shown alongside the contact form."
+            }
+          - {
+              name: imageAlt,
+              label: "Contact photo description (optional)",
+              widget: string,
+              required: false,
+              hint: "Short description for screen readers & Google Images. Leave blank to keep the default description."
             }
           - { name: email, label: "Email address", widget: string, type: email, required: false }
           - {
@@ -2938,7 +3060,7 @@ singletons:
             collapsed: true
             minimize_collapsed: true
             summary: "{{fields.key}}: {{fields.terms}}"
-            hint: "When a customer types any word in a group, the search also looks for the group's key word — e.g. key 'bath_tea', words 'tub tea, bath sachet'. Use underscores for two-word keys (dry_skin, bug_spray). These only translate what a customer typed and never appear on a product, so symptom words are fine here; wound, infection, cure and treat are still rejected when the site publishes."
+            hint: "When a customer types any word in a group, the search also looks for the group's key word — e.g. key 'bath tea', words 'tub tea, bath sachet'. Type normal words with spaces (like 'dry skin' or 'bug spray'). These only translate what a customer typed and never appear on a product, so symptom words are fine here; wound, infection, cure and treat are still rejected when the site publishes."
             fields:
               - { name: key, label: "Key word the search should look for", widget: string }
               - { name: terms, label: "Words customers type", widget: list }
@@ -2988,12 +3110,9 @@ singletons:
     icon: quiz
     file: assets/data/quiz.json
     format: json
-    # No side-by-side preview: on a settings/catalogue form it only re-lists
-    # every field as label + value beside the field itself. Verified safe in
-    # Sveltia 0.172.4 (draft/create/index.js reads collection.editor.preview
-    # for singletons); the Journal keeps its preview for rendered post text.
+    # Live split-pane preview powered by QuizPreview in admin/preview-templates.js.
     editor:
-      preview: false
+      preview: true
     fields:
       - name: eyebrow
         label: "Banner eyebrow"
@@ -3015,7 +3134,7 @@ singletons:
         fields:
           - { name: title, label: "Question", widget: string }
           - { name: subtitle, label: "Question subtitle", widget: string, required: false }
-          - { name: step, label: "Step number", widget: number, value_type: int, hint: "The order the questions are asked in, starting at 1." }
+          - { name: step, label: "Step number", widget: number, value_type: int, min: 1, max: 20, hint: "The order the questions are asked in, starting at 1." }
           - name: options
             label: Answers
             widget: list
@@ -3125,11 +3244,16 @@ singletons:
                   widget: number,
                   default: 5,
                   value_type: int,
+                  min: 0,
+                  max: 100,
                   hint: "How strongly this answer counts towards its recommendations, e.g. 5. The three answers a customer picks are added up for each product and the highest total wins. To make an answer always decide the result (a gift, a bath), give it more than the biggest weights of the other two questions added together."
                 }
-              - { name: value, label: "Answer key", widget: string, hint: "Used behind the scenes to tell answers apart — leave it as is." }
-          - { name: id, label: "Question ID", widget: string, hint: "Used behind the scenes — leave it as is." }
-          - { name: name, label: "Question key", widget: string, hint: "Used behind the scenes — leave it as is." }
+              # Internal quiz keys: hidden so editors cannot accidentally break
+              # quiz links or scoring; left declared so Sveltia preserves saved
+              # values, and blank entries are auto-slugged on save and at build.
+              - { name: value, widget: hidden, required: false }
+          - { name: id, widget: hidden, required: false }
+          - { name: name, widget: hidden, required: false }
 
   # ==================================================================
   # 8. SOCIAL FEED BACKUP (shown if Behold feed is blank or unreachable)
@@ -3141,8 +3265,7 @@ singletons:
     file: assets/data/social-feed.json
     format: json
     editor:
-      preview: false
-    description: "Backup Instagram posts shown in the photo strip if the live Behold feed is off, blank, or temporarily unreachable."
+      preview: true
     fields:
       - name: posts
         label: "Backup posts"
@@ -3152,14 +3275,28 @@ singletons:
         collapsed: true
         summary: "{{fields.productName}} — {{fields.caption}}"
         hint: "Keep 3–6 recent posts with square photos. Drag to reorder."
+        # Was `description:` on the section, where Sveltia renders it nowhere.
+        comment: "Backup Instagram posts shown in the photo strip if the live Behold feed is off, blank, or temporarily unreachable."
         fields:
-          - { name: id, label: "Post ID", widget: string, hint: "Short unique slug, e.g. ugc-4." }
+          - {
+              name: id,
+              label: "Post ID",
+              widget: string,
+              required: false,
+              readonly: true,
+              hint: "Leave blank on a new post and it's made automatically when you save."
+            }
           - name: image
             label: "Photo"
             widget: image
             choose_url: false
-            accept: "image/jpeg,image/png"
-            hint: "Upload JPG or PNG (not iPhone .HEIC)."
+            accept: "image/jpeg,image/png,image/webp,image/heic,image/heif"
+            hint: "Upload JPG, PNG, WebP, or iPhone HEIC."
+          - name: imageAlt
+            label: "Photo description (optional)"
+            widget: string
+            required: false
+            hint: "Short description for screen readers. Leave blank to use the caption."
           - { name: caption, label: "Caption", widget: text, hint: "Short caption shown below the photo." }
           - { name: author, label: "Author name", widget: string, required: false, default: "Savanna" }
           - { name: handle, label: "Handle", widget: string, required: false, default: "@yallternativeliving" }

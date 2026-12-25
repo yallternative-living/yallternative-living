@@ -11,6 +11,7 @@ window.YL_PRODUCTS = {
       "name": "Y'all Heal Now Miracle Frankincense Salve",
       "description": "",
       "featured": true,
+      "bestseller": true,
       "category": "salves",
       "price": 20,
       "originalPrice": null,
@@ -52,9 +53,7 @@ window.YL_PRODUCTS = {
           }
         ]
       },
-      "tags": [
-        "bestseller"
-      ],
+      "tags": [],
       "allergens": [
         "tree-nuts",
         "beeswax",
@@ -145,6 +144,7 @@ window.YL_PRODUCTS = {
         "sore-muscles",
         "sleep-relaxation"
       ],
+      "inStock": true,
       "scentProfile": {
         "top": "Peppermint, Rosemary",
         "heart": "Lavender, Ylang Ylang",
@@ -308,6 +308,7 @@ window.YL_PRODUCTS = {
       "id": "miracle-balm",
       "name": "Y'allternative Miracle Balm",
       "description": "",
+      "bestseller": true,
       "category": "salves",
       "price": 8,
       "originalPrice": null,
@@ -327,7 +328,6 @@ window.YL_PRODUCTS = {
       "ingredientsNote": "No essential oils, no added fragrance. Contains sweet almond oil (tree nut) and lanolin (wool-derived).",
       "scent": "Unscented",
       "tags": [
-        "bestseller",
         "unscented",
         "essential-oil-free",
         "sensitive-safe"
@@ -540,6 +540,7 @@ window.YL_PRODUCTS = {
       "concerns": [
         "daily-glow"
       ],
+      "inStock": true,
       "scentProfile": {
         "top": "Bright Orange",
         "heart": "Lavender, Tea Tree",
@@ -623,6 +624,7 @@ window.YL_PRODUCTS = {
       "concerns": [
         "daily-glow"
       ],
+      "inStock": true,
       "scentProfile": {
         "top": "Sweet Orange, Sparkling Citrus",
         "heart": "Warm Amber, Golden Mica Shimmer",
@@ -781,6 +783,7 @@ window.YL_PRODUCTS = {
         "dry-skin",
         "sore-muscles"
       ],
+      "inStock": true,
       "scentProfile": {
         "top": "Distiller's Bourbon, Brown Sugar",
         "heart": "Warm Tahitian Vanilla",
@@ -858,6 +861,7 @@ window.YL_PRODUCTS = {
         "sleep-relaxation",
         "sore-muscles"
       ],
+      "inStock": true,
       "scentProfile": {
         "top": "Lavender, Bergamot",
         "heart": "Dried Lavender, Black Pepper",
@@ -933,6 +937,7 @@ window.YL_PRODUCTS = {
       "tags": [],
       "allergens": [],
       "concerns": [],
+      "inStock": true,
       "scentProfile": null,
       "usageGuide": {
         "howToApply": "Attach to your keyring, backpack, purse, or altar space as a handheld protective talisman. Handle with positive intention.",
@@ -991,6 +996,7 @@ window.YL_PRODUCTS = {
       "concerns": [
         "outdoor-defense"
       ],
+      "inStock": true,
       "scentProfile": {
         "top": "Lemongrass, Citronella",
         "heart": "Rosemary, Peppermint",
@@ -1029,7 +1035,7 @@ window.YL_PRODUCTS = {
       "comingSoon": true,
       "category": "body",
       "price": 14,
-      "image": "assets/img/placeholder-coming-soon.svg",
+      "image": "assets/img/placeholder-coming-soon-1200.png",
       "blurb": "Rainbow layers of sweet exfoliant that slough off the rough, leave skin soft, and look like a Pride parade in a jar. Glitter-and-grit self-care that means exactly what it says: everybody's welcome.",
       "etsyUrl": "https://www.etsy.com/shop/YallternativeLivinCO",
       "rating": {
@@ -1092,7 +1098,7 @@ window.YL_PRODUCTS = {
       "comingSoon": true,
       "category": "body",
       "price": 18,
-      "image": "assets/img/placeholder-coming-soon.svg",
+      "image": "assets/img/placeholder-coming-soon-1200.png",
       "blurb": "Whipped light and fluffy in a citrus-peach blend, with rainbow swirls that mean all of it: every color, every one of us. Melts in without the grease and keeps skin soft all day. Everybody's welcome, moisturized.",
       "etsyUrl": "https://www.etsy.com/shop/YallternativeLivinCO",
       "rating": {
@@ -1156,7 +1162,7 @@ window.YL_PRODUCTS = {
       "comingSoon": true,
       "category": "ritual",
       "price": 14,
-      "image": "assets/img/placeholder-coming-soon.svg",
+      "image": "assets/img/placeholder-coming-soon-1200.png",
       "blurb": "White sage, cedar, and sweetgrass in a fine mist: two pumps at the doorway after a hard conversation, a house guest who overstayed, or just a Monday that won't quit. Inspired by Appalachian folk tradition, no smoke, no residue, no landlord complaints. Amber glass, small-batch blended in Landrum, SC.",
       "etsyUrl": "https://www.etsy.com/shop/YallternativeLivinCO",
       "ingredients": [
@@ -1226,7 +1232,7 @@ window.YL_PRODUCTS = {
       "comingSoon": true,
       "category": "ritual",
       "price": 12,
-      "image": "assets/img/placeholder-coming-soon.svg",
+      "image": "assets/img/placeholder-coming-soon-1200.png",
       "blurb": "Dried lavender, chamomile, rose petals, and oat straw in a reusable muslin bag. Drop it in a warm bath, let it steep five minutes, soak until the day stops mattering. Gentler on your tub than loose herbs, and the bag's good for two or three rounds before you compost the whole thing.",
       "etsyUrl": "https://www.etsy.com/shop/YallternativeLivinCO",
       "ingredients": [
@@ -1299,7 +1305,7 @@ window.YL_PRODUCTS = {
       "comingSoon": true,
       "category": "ritual",
       "price": 16,
-      "image": "assets/img/placeholder-coming-soon.svg",
+      "image": "assets/img/placeholder-coming-soon-1200.png",
       "blurb": "Named for the old Southern habit of sweeping the porch at dusk to clear out the day's trouble. Lemongrass, palo santo, and black tourmaline-infused water in a 4 oz amber bottle. Mist your space after an argument, a bad day, or just because the vibes are off.",
       "etsyUrl": "https://www.etsy.com/shop/YallternativeLivinCO",
       "ingredients": [
@@ -1491,6 +1497,7 @@ window.YL_PRODUCTS = {
       ],
       "allergens": [],
       "concerns": [],
+      "inStock": true,
       "scentProfile": null,
       "usageGuide": {
         "howToApply": "Enter your gift card code in the cart at yallternativeliving.com to use it on your order (can't be used to buy another gift card or stacked with promo codes).",

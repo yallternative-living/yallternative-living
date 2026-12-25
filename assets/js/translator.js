@@ -633,29 +633,38 @@
   }
 
   /**
-   * Stamps lang attributes on elements whose text nodes were completely translated.
+   * Returns true when a string contains at least one multi-letter Latin word
+   * so pure numbers, prices, and punctuation are not falsely marked lang="en".
    *
-   * Avoids stamping `lang` on documentElement when dictionary coverage is partial,
-   * preventing screen readers from mispronouncing English text in a foreign voice.
-   * Stamps `lang="en"` on untranslated descendants of marked elements to prevent
-   * incorrect inheritance.
+   * @param {string} str The text to inspect.
+   * @return {boolean} True if the string contains translatable words.
+   */
+  function hasTranslatableText(str) {
+    return /[A-Za-z\u00C0-\u024F]{2,}/.test(String(str || ""));
+  }
+
+  /**
+   * Stamps lang="en" on elements whose text or attributes remained in English
+   * while the page's document language is a non-English locale (WCAG SC 3.1.2, H58),
+   * and counter-marks translated descendants inside an English-marked ancestor.
    *
    * @param {string} targetLang The target ISO language code in effect.
    */
   function applyLangMarks(targetLang) {
     if (!langHits || !langMisses || targetLang === "en") return;
 
-    langHits.forEach(function (count, el) {
+    langMisses.forEach(function (count, el) {
       if (!count) return;
-      if (langMisses.get(el)) return;
-      markLang(el, targetLang);
+      if (langHits.get(el)) return;
+      markLang(el, "en");
     });
 
-    langMisses.forEach(function (count, el) {
+    langHits.forEach(function (count, el) {
       if (!count || typeof el.closest !== "function") return;
+      if (langMisses.get(el)) return;
       var nearest = el.closest("[lang]");
-      if (nearest && nearest !== el && nearest.__ylLangMarked) {
-        markLang(el, "en");
+      if (nearest && nearest !== el && nearest.getAttribute("lang") !== targetLang) {
+        markLang(el, targetLang);
       }
     });
   }
@@ -708,11 +717,16 @@
 
       var raw = node.__ylOriginalText;
       var trimmed = raw.trim();
-      if (!trimmed || isProtectedTerm(trimmed)) {
+      if (!trimmed) {
         return;
       }
 
       var textParent = node.parentNode && node.parentNode.nodeType === 1 ? node.parentNode : null;
+      if (isProtectedTerm(trimmed)) {
+        noteLang(textParent, false);
+        return;
+      }
+
       var translated = lookupPhrase(trimmed, targetLang);
       /* Compared against the node's CURRENT value, not against the cached
          English. Those are the same thing on a first switch and they are not
@@ -733,11 +747,12 @@
         var trailing = trailingMatch ? trailingMatch[1] : "";
         var next = leading + translated + trailing;
         if (node.nodeValue !== next) node.nodeValue = next;
-        /* Marked only when the text actually differs from the English, which
-           is what <html lang="en"> already covers -- a German "Shop" needs no
-           lang="de" and would only add noise for a screen reader. */
-        noteLang(textParent, translated !== trimmed);
-      } else {
+        if (translated !== trimmed) {
+          noteLang(textParent, true);
+        } else if (hasTranslatableText(trimmed)) {
+          noteLang(textParent, false);
+        }
+      } else if (hasTranslatableText(trimmed)) {
         noteLang(textParent, false);
       }
       return;
@@ -836,7 +851,11 @@
             }
             node.placeholder = node.__ylOriginalPlaceholder;
           } else {
-            var pTplKey = node.getAttribute("data-i18n-tpl-placeholder");
+            var pOrig = node.__ylOriginalPlaceholder.trim();
+            var pTplKey =
+              typeof node.getAttribute === "function"
+                ? node.getAttribute("data-i18n-tpl-placeholder")
+                : null;
             var pKey =
               typeof node.getAttribute === "function"
                 ? node.getAttribute("data-i18n-placeholder")
@@ -845,7 +864,7 @@
               ? t(pTplKey, parseI18nVars(node), targetLang)
               : pKey
                 ? lookupByKey(pKey, targetLang)
-                : lookupPhrase(node.__ylOriginalPlaceholder.trim(), targetLang);
+                : lookupPhrase(pOrig, targetLang);
             /* t() answers with the KEY when nothing resolves. The text branch
                above refuses that; these three wrote "tpl.whatever" straight
                into the attribute -- heard only by a screen-reader user, which
@@ -855,6 +874,13 @@
                 node.setAttribute("placeholder", pTrans);
               }
               node.placeholder = pTrans;
+              if (pTrans !== pOrig) {
+                noteLang(node, true);
+              } else if (hasTranslatableText(pOrig)) {
+                noteLang(node, false);
+              }
+            } else if (hasTranslatableText(pOrig)) {
+              noteLang(node, false);
             }
           }
         }
@@ -869,15 +895,23 @@
           if (targetLang === "en") {
             node.setAttribute("aria-label", node.__ylOriginalAriaLabel);
           } else {
+            var aOrig = node.__ylOriginalAriaLabel.trim();
             var aTplKey = node.getAttribute("data-i18n-tpl-aria-label");
             var aKey = node.getAttribute("data-i18n-aria-label");
             var aTrans = aTplKey
               ? t(aTplKey, parseI18nVars(node), targetLang)
               : aKey
                 ? lookupByKey(aKey, targetLang)
-                : lookupPhrase(node.__ylOriginalAriaLabel.trim(), targetLang);
+                : lookupPhrase(aOrig, targetLang);
             if (aTrans && aTrans !== aTplKey) {
               node.setAttribute("aria-label", aTrans);
+              if (aTrans !== aOrig) {
+                noteLang(node, true);
+              } else if (hasTranslatableText(aOrig)) {
+                noteLang(node, false);
+              }
+            } else if (hasTranslatableText(aOrig)) {
+              noteLang(node, false);
             }
           }
         }
@@ -892,15 +926,55 @@
           if (targetLang === "en") {
             node.setAttribute("title", node.__ylOriginalTitle);
           } else {
+            var tOrig = node.__ylOriginalTitle.trim();
             var tTplKey = node.getAttribute("data-i18n-tpl-title");
             var tKey = node.getAttribute("data-i18n-title");
             var tTrans = tTplKey
               ? t(tTplKey, parseI18nVars(node), targetLang)
               : tKey
                 ? lookupByKey(tKey, targetLang)
-                : lookupPhrase(node.__ylOriginalTitle.trim(), targetLang);
+                : lookupPhrase(tOrig, targetLang);
             if (tTrans && tTrans !== tTplKey) {
               node.setAttribute("title", tTrans);
+              if (tTrans !== tOrig) {
+                noteLang(node, true);
+              } else if (hasTranslatableText(tOrig)) {
+                noteLang(node, false);
+              }
+            } else if (hasTranslatableText(tOrig)) {
+              noteLang(node, false);
+            }
+          }
+        }
+      }
+
+      // 5. Image alt attribute (decorative alt="" is intentionally skipped).
+      var imgTag = node.tagName ? node.tagName.toUpperCase() : "";
+      if (imgTag === "IMG" && typeof node.hasAttribute === "function" && node.hasAttribute("alt")) {
+        if (node.__ylOriginalAlt === undefined) {
+          node.__ylOriginalAlt = node.getAttribute("alt") || "";
+        }
+        var altOrig = node.__ylOriginalAlt.trim();
+        if (altOrig) {
+          if (targetLang === "en") {
+            node.setAttribute("alt", node.__ylOriginalAlt);
+          } else {
+            var altTplKey = node.getAttribute("data-i18n-tpl-alt");
+            var altKey = node.getAttribute("data-i18n-alt");
+            var altTrans = altTplKey
+              ? t(altTplKey, parseI18nVars(node), targetLang)
+              : altKey
+                ? lookupByKey(altKey, targetLang)
+                : lookupPhrase(altOrig, targetLang);
+            if (altTrans && altTrans !== altTplKey) {
+              node.setAttribute("alt", altTrans);
+              if (altTrans !== altOrig) {
+                noteLang(node, true);
+              } else if (hasTranslatableText(altOrig)) {
+                noteLang(node, false);
+              }
+            } else if (hasTranslatableText(altOrig)) {
+              noteLang(node, false);
             }
           }
         }
@@ -950,8 +1024,8 @@
     /* Per-call bookkeeping for applyLangMarks(). The MutationObserver calls
        this once per added subtree, so it has to be scoped to the call, not to
        the language switch. */
-    langHits = typeof Map === "function" ? new Map() : null;
-    langMisses = typeof Map === "function" ? new Map() : null;
+    langHits = new Map();
+    langMisses = new Map();
 
     // Check if translating root document.
     if (
@@ -1078,7 +1152,12 @@
    */
   function toggleLabelFor(code) {
     var upper = String(code || "en").toUpperCase();
-    return "Select language, current language " + upper + ", " + languageName(code);
+    var name = languageName(code);
+    var localized = t("tpl.selectLanguageCurrent", { code: upper, name: name }, code);
+    if (localized && localized !== "tpl.selectLanguageCurrent") {
+      return localized;
+    }
+    return "Select language, current language " + upper + ", " + name;
   }
 
   /**
@@ -1111,6 +1190,17 @@
     var toggle = document.querySelector(".lang-toggle");
     if (toggle && typeof toggle.setAttribute === "function") {
       toggle.setAttribute("aria-label", toggleLabelFor(langCode));
+    }
+
+    var dropdown =
+      typeof document.getElementById === "function"
+        ? document.getElementById("langDropdown")
+        : document.querySelector("#langDropdown");
+    if (dropdown && typeof dropdown.setAttribute === "function") {
+      dropdown.setAttribute(
+        "aria-label",
+        lookupByKey("nav.selectLanguage", langCode) || "Select language"
+      );
     }
   }
 
@@ -1163,23 +1253,12 @@
 
     currentLang = target;
 
-    /* The document element's lang is deliberately NOT changed -- see
-       applyLangMarks(). The page's content language is still English; only the
-       elements this engine actually replaced get marked, and they get marked
-       during the walk below.
-
-       dir IS still a document-level property: it describes layout, not
-       pronunciation, and a page whose text is 80-90% English must not be laid
-       out right-to-left on the strength of a partial translation. Every locale
-       that ships today declares "ltr", so this is a no-op; the day an RTL
-       locale is added, it needs the same per-element treatment lang has. */
+    /* Synchronize html[lang], dir, and data-yl-lang with the active locale
+       (WCAG SC 3.1.1, Technique H57). Untranslated English regions on non-English
+       pages are marked lang="en" in applyLangMarks() (Technique H58). */
     if (typeof document !== "undefined" && document.documentElement) {
+      document.documentElement.setAttribute("lang", target);
       document.documentElement.setAttribute("dir", "ltr");
-      /* Which language the INTERFACE is in, for layout only. html[lang]
-         cannot be the hook: it stays "en" while coverage is partial (above),
-         so every `html[lang="es"]` rule in styles.css was dead and the
-         Spanish header, whose links are longer, cut the brand name to
-         "Y'..." at 1025px. Nothing reads this attribute for pronunciation. */
       document.documentElement.setAttribute("data-yl-lang", target);
     }
 
@@ -1273,7 +1352,10 @@
     dropdown.className = "lang-dropdown";
     dropdown.id = "langDropdown";
     dropdown.setAttribute("role", "listbox");
-    dropdown.setAttribute("aria-label", "Select language");
+    dropdown.setAttribute(
+      "aria-label",
+      lookupByKey("nav.selectLanguage", currentLang) || "Select language"
+    );
 
     var optionButtons = [];
 
