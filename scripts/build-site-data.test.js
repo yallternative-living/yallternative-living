@@ -2049,14 +2049,14 @@ assert(
 })();
 
 // ---------------------------------------------------------------------------
-// The dictionary gate's two speeds: hard for hand-authored keys, a warning for
-// the bot's own auto.* keys.
+// The dictionary gate's two speeds: hard for code-owned keys, a warning for
+// CMS-owned keys (`auto.*` and CMS-sourced manual keys / manifest entries).
 //
 // This is the one relaxation in validateDictionaryCoverage and it needs both
 // branches pinned, because the failure mode of getting it wrong is silent in
-// opposite directions: too strict and every CMS product edit emails the owner a
-// failed deploy; too loose and a dead hand-written dictionary entry ships
-// unnoticed, which is the exact bug rules 1 and 4 were written for.
+// opposite directions: too strict and every CMS copy edit rolls back the
+// publish; too loose and a dead code-owned UI string ships unnoticed, which
+// is the exact bug rules 1 and 4 were written for.
 //
 // Reachability is satisfied through the runtime manifest rather than by
 // hunting for a string that happens to be in a built page, so these cases do
@@ -2064,16 +2064,16 @@ assert(
 // ---------------------------------------------------------------------------
 (function dictionaryGateSpeeds() {
   const LANGS = ["es"];
-  const REACHABLE = "Free shipping on orders of $40 or more";
+  const REACHABLE = "Your Cart";
   const UNREACHABLE = "zzz this sentence is on no page and in no manifest zzz";
 
   /* A manifest entry the gate can verify: `source` must exist and every
-     `verify` fragment must still be in it. package.json is a committed file
-     whose name field is not going anywhere. */
+     `verify` fragment must still be in it. package.json is a committed
+     code-owned file whose name field is not going anywhere. */
   const manifest = {
     strings: [
       {
-        key: "announcement.shipping",
+        key: "cart.title",
         text: REACHABLE,
         source: "package.json",
         verify: ['"name"']
@@ -2104,7 +2104,7 @@ assert(
     return { basis: basis };
   }
 
-  function run(phrases, basisOverrides) {
+  function run(phrases, basisOverrides, customManifest) {
     const warned = [];
     const realWarn = console.warn;
     const realLog = console.log;
@@ -2116,7 +2116,7 @@ assert(
     try {
       buildScript.validateDictionaryCoverage(
         localesWith(phrases),
-        manifest,
+        customManifest || manifest,
         basisFor(phrases, basisOverrides)
       );
     } catch (err) {
@@ -2135,25 +2135,57 @@ assert(
     "isBotManagedKey recognises the auto.* namespace and nothing else"
   );
 
+  assert(
+    typeof buildScript.isCmsDataSource === "function" &&
+      buildScript.isCmsDataSource("assets/data/content.json") &&
+      buildScript.isCmsDataSource("assets/data/quiz.json") &&
+      buildScript.isCmsDataSource("assets/data/catalog-config.json") &&
+      buildScript.isCmsDataSource("assets/data/products.json") &&
+      buildScript.isCmsDataSource("assets/data/products/sleep-salve.json") &&
+      buildScript.isCmsDataSource("assets/data/journal/sample.json") &&
+      !buildScript.isCmsDataSource("assets/js/cart.js") &&
+      !buildScript.isCmsDataSource("assets/js/main.js") &&
+      !buildScript.isCmsDataSource("assets/data/locales/en.json") &&
+      !buildScript.isCmsDataSource("assets/data/i18n-runtime-strings.json") &&
+      !buildScript.isCmsDataSource("index.html"),
+    "isCmsDataSource classifies CMS-editable data files and excludes code and locale files"
+  );
+
+  assert(
+    typeof buildScript.isCmsOwnedKey === "function" &&
+      buildScript.isCmsOwnedKey("auto.x.aaaaaa") &&
+      buildScript.isCmsOwnedKey("home.heroTitle") &&
+      buildScript.isCmsOwnedKey("announcement.shipping") &&
+      buildScript.isCmsOwnedKey("quiz.title") &&
+      buildScript.isCmsOwnedKey("faq.qShipFrom") &&
+      buildScript.isCmsOwnedKey("custom.cmsManifestKey", {
+        strings: [{ key: "custom.cmsManifestKey", source: "assets/data/content.json" }]
+      }) &&
+      !buildScript.isCmsOwnedKey("nav.shop") &&
+      !buildScript.isCmsOwnedKey("cart.title") &&
+      !buildScript.isCmsOwnedKey("cart.empty"),
+    "isCmsOwnedKey classifies auto.*, CMS-owned manual keys, and CMS manifest entries only"
+  );
+
   /* Control: a clean dictionary passes and warns about nothing. Without this
      every assertion below could be passing for the wrong reason. */
-  const clean = run({ "announcement.shipping": REACHABLE });
+  const clean = run({ "cart.title": REACHABLE });
   assert(clean.error === null, "a clean dictionary passes the gate");
   assert(clean.warned === "", "and produces no warning");
 
-  // Rule 1, hand-authored: unreachable is still a hard failure.
+  // Rule 1, code-owned: unreachable is still a hard failure.
   const handUnreachable = run({
-    "announcement.shipping": REACHABLE,
+    "cart.title": REACHABLE,
     "nav.retired": UNREACHABLE
   });
   assert(
     handUnreachable.error !== null && handUnreachable.error.message.indexOf("nav.retired") !== -1,
-    "rule 1 still fails the build for an unreachable hand-authored key"
+    "rule 1 still fails the build for an unreachable code-owned key"
   );
 
   // Rule 1, bot-minted: unreachable is a warning that names the key.
   const botUnreachable = run({
-    "announcement.shipping": REACHABLE,
+    "cart.title": REACHABLE,
     "auto.retired.aaaaaa": UNREACHABLE
   });
   assert(botUnreachable.error === null, "rule 1 only warns for an unreachable auto.* key");
@@ -2162,41 +2194,125 @@ assert(
     "and the warning names the key rather than passing silently"
   );
 
-  // Rule 4, hand-authored: a stale digest is still a hard failure.
+  // Rule 1, CMS-owned manual key: unreachable is a warning that names the key.
+  const cmsManualUnreachable = run({
+    "cart.title": REACHABLE,
+    "home.heroTitle": UNREACHABLE
+  });
+  assert(
+    cmsManualUnreachable.error === null,
+    "rule 1 only warns for an unreachable CMS-owned manual key"
+  );
+  assert(
+    cmsManualUnreachable.warned.indexOf("home.heroTitle") !== -1,
+    "and the warning names the CMS-owned manual key"
+  );
+
+  // Rule 4, code-owned: a stale digest is still a hard failure.
   const handStale = run(
-    { "announcement.shipping": REACHABLE },
+    { "cart.title": REACHABLE },
     {
-      "announcement.shipping": "0000000000"
+      "cart.title": "0000000000"
     }
   );
   assert(
-    handStale.error !== null && handStale.error.message.indexOf("announcement.shipping") !== -1,
-    "rule 4 still fails the build for a hand-authored key whose English drifted"
+    handStale.error !== null && handStale.error.message.indexOf("cart.title") !== -1,
+    "rule 4 still fails the build for a code-owned key whose English drifted"
   );
 
   // Rule 4, bot-minted: a stale digest warns.
   const botStale = run(
-    { "announcement.shipping": REACHABLE, "auto.blurb.bbbbbb": REACHABLE },
+    { "cart.title": REACHABLE, "auto.blurb.bbbbbb": REACHABLE },
     { "auto.blurb.bbbbbb": "0000000000" }
   );
   assert(botStale.error === null, "rule 4 only warns for an auto.* key whose English drifted");
   assert(botStale.warned.indexOf("auto.blurb.bbbbbb") !== -1, "and the warning names that key too");
 
-  /* The combination the softening exists for: the owner edits a product blurb
-     in the CMS, so the old English is unreachable AND its digest is stale, on
-     the same key, in the same build, before the bot has run. */
+  // Rule 4, CMS-owned manual key: a stale digest warns.
+  const cmsManualStale = run(
+    { "cart.title": REACHABLE, "home.heroTitle": REACHABLE },
+    { "home.heroTitle": "0000000000" }
+  );
+  assert(
+    cmsManualStale.error === null,
+    "rule 4 only warns for a CMS-owned manual key whose English drifted"
+  );
+  assert(
+    cmsManualStale.warned.indexOf("home.heroTitle") !== -1,
+    "and the warning names that CMS-owned manual key too"
+  );
+
+  /* The combination the softening exists for: the owner edits copy in the CMS,
+     so the old English is unreachable AND its digest is stale, on the same key,
+     in the same build, before translations are synced. */
   const cmsEdit = run(
-    { "announcement.shipping": REACHABLE, "auto.blurb.cccccc": UNREACHABLE },
-    { "auto.blurb.cccccc": "0000000000" }
+    {
+      "cart.title": REACHABLE,
+      "auto.blurb.cccccc": UNREACHABLE,
+      "home.heroTitle": UNREACHABLE
+    },
+    { "auto.blurb.cccccc": "0000000000", "home.heroTitle": "0000000000" }
   );
   assert(
     cmsEdit.error === null,
-    "a CMS copy edit that trips rules 1 and 4 at once on a bot key does not fail the deploy"
+    "a CMS copy edit that trips rules 1 and 4 at once on CMS-owned keys does not fail the deploy"
   );
 
-  // Rules 2 and 3 stay hard for bot keys: those are never a timing artefact.
+  // Runtime manifest verification: CMS-sourced fragment mismatches warn; code-owned ones fail.
+  const cmsManifestMismatch = run(
+    {
+      "cart.title": REACHABLE,
+      "announcement.shipping": "Free shipping on orders of $40 or more",
+      "cart.freePocketSalve": "Free Handcrafted Pocket Salve"
+    },
+    null,
+    {
+      strings: [
+        manifest.strings[0],
+        {
+          key: "announcement.shipping",
+          text: "Free shipping on orders of $40 or more",
+          source: "assets/data/content.json",
+          verify: ["zzz edited announcement text no longer in content.json zzz"]
+        },
+        {
+          key: "cart.freePocketSalve",
+          text: "Free Handcrafted Pocket Salve",
+          source: "assets/data/products.json",
+          verify: ["zzz edited reward text no longer in products.json zzz"]
+        }
+      ]
+    }
+  );
+  assert(
+    cmsManifestMismatch.error === null,
+    "runtime manifest fragment mismatch warns (does not fail) for CMS-sourced entries"
+  );
+  assert(
+    cmsManifestMismatch.warned.indexOf("announcement.shipping") !== -1 &&
+      cmsManifestMismatch.warned.indexOf("cart.freePocketSalve") !== -1,
+    "and the manifest warning names the CMS-sourced entries"
+  );
+
+  const codeManifestMismatch = run({ "cart.title": REACHABLE }, null, {
+    strings: [
+      {
+        key: "cart.title",
+        text: REACHABLE,
+        source: "assets/js/cart.js",
+        verify: ["zzz missing code-owned UI string zzz"]
+      }
+    ]
+  });
+  assert(
+    codeManifestMismatch.error !== null &&
+      codeManifestMismatch.error.message.indexOf("cart.title") !== -1,
+    "runtime manifest fragment mismatch still fails the build for code-owned entries"
+  );
+
+  // Rules 2 and 3 stay hard for every key (auto.* and CMS-owned manual keys included).
   const missingLocale = (function () {
-    const phrases = { "announcement.shipping": REACHABLE, "auto.blurb.dddddd": REACHABLE };
+    const phrases = { "cart.title": REACHABLE, "auto.blurb.dddddd": REACHABLE };
     const locales = localesWith(phrases);
     locales.es.phrases["auto.blurb.dddddd"] = "";
     const realWarn = console.warn;
@@ -2219,8 +2335,33 @@ assert(
     "rule 2 is still a hard failure for an auto.* key missing a locale"
   );
 
+  const missingCmsManualLocale = (function () {
+    const phrases = { "cart.title": REACHABLE, "home.heroTitle": REACHABLE };
+    const locales = localesWith(phrases);
+    delete locales.es.phrases["home.heroTitle"];
+    const realWarn = console.warn;
+    const realLog = console.log;
+    console.warn = function () {};
+    console.log = function () {};
+    let error = null;
+    try {
+      buildScript.validateDictionaryCoverage(locales, manifest, basisFor(phrases));
+    } catch (err) {
+      error = err;
+    } finally {
+      console.warn = realWarn;
+      console.log = realLog;
+    }
+    return error;
+  })();
+  assert(
+    missingCmsManualLocale !== null &&
+      missingCmsManualLocale.message.indexOf("home.heroTitle") !== -1,
+    "rule 2 is still a hard failure for a CMS-owned manual key missing from es.json"
+  );
+
   const englishInLocale = (function () {
-    const phrases = { "announcement.shipping": REACHABLE, "auto.blurb.eeeeee": REACHABLE };
+    const phrases = { "cart.title": REACHABLE, "auto.blurb.eeeeee": REACHABLE };
     const locales = localesWith(phrases);
     locales.es.phrases["auto.blurb.eeeeee"] = REACHABLE;
     const realWarn = console.warn;
@@ -2241,6 +2382,31 @@ assert(
   assert(
     englishInLocale !== null && englishInLocale.message.indexOf("auto.blurb.eeeeee") !== -1,
     "rule 3 is still a hard failure for an auto.* key left in English"
+  );
+
+  const englishCmsManualInLocale = (function () {
+    const phrases = { "cart.title": REACHABLE, "home.heroTitle": REACHABLE };
+    const locales = localesWith(phrases);
+    locales.es.phrases["home.heroTitle"] = REACHABLE;
+    const realWarn = console.warn;
+    const realLog = console.log;
+    console.warn = function () {};
+    console.log = function () {};
+    let error = null;
+    try {
+      buildScript.validateDictionaryCoverage(locales, manifest, basisFor(phrases));
+    } catch (err) {
+      error = err;
+    } finally {
+      console.warn = realWarn;
+      console.log = realLog;
+    }
+    return error;
+  })();
+  assert(
+    englishCmsManualInLocale !== null &&
+      englishCmsManualInLocale.message.indexOf("home.heroTitle") !== -1,
+    "rule 3 is still a hard failure for a CMS-owned manual key left in English"
   );
 })();
 

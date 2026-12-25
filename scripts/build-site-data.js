@@ -1103,32 +1103,192 @@ function digestEnglish(value) {
   return crypto.createHash("sha1").update(value, "utf8").digest("hex").slice(0, 10);
 }
 
-/* Rules 1 and 4 are WARNINGS for `auto.*` keys and hard failures for everything
-   else. The reasoning, because this is a real if narrow relaxation of a gate
-   that was written strict on purpose:
+/* Rules 1 and 4 and runtime manifest fragment verification are WARNINGS for
+   CMS-owned keys and CMS-sourced manifest entries, and hard failures for
+   code-owned UI chrome. The reasoning, because this is a real if narrow
+   relaxation of a gate that was written strict on purpose:
 
    `auto.*` keys are minted by scripts/i18n-new-strings.js from CMS-authored
-   copy -- they follow the CMS, not a human typing into en.json. (They were
-   filled by a Gemini bot, scripts/i18n-translate.js, until it was retired on
-   2026-10-23; they are translated by hand now.) The owner edits a blurb in the
-   CMS at /admin; that commit lands on main; Netlify builds it immediately,
-   BEFORE anyone has re-translated it.
-   For one deploy cycle the old English is unreachable (rule 1) and the recorded
-   digest is stale (rule 4), both at once, for a key nobody typed. Under the old
-   gate that is a FAILED DEPLOY and a failed-deploy email for every product edit
-   -- and the owner cannot tell "expected, the translation is behind" from "the
-   site is broken". The cost of warning instead is one deploy showing a stale or English
-   string, and assets/js/translator.js already falls back to English on any text
-   it cannot match, so nothing renders wrong; it renders untranslated.
+   copy, and CMS_OWNED_KEYS holds the hand-named keys in en.json whose English
+   copy also comes from CMS-editable files (content.json, quiz.json,
+   catalog-config.json, products/*.json, events.json, site-reviews.json,
+   social-feed.json, journal/*.json). The owner edits a blurb, announcement,
+   hero headline, FAQ, or quiz option in Sveltia CMS at /admin; that branch
+   runs scripts/build-site-data.js and lands on main BEFORE anyone has
+   re-translated it (and cms-publish.yml deliberately withholds locale files
+   from CMS branches). For that deploy cycle the old English is unreachable
+   (rule 1), the recorded digest may be stale (rule 4), or a CMS-sourced
+   runtime manifest verify fragment no longer matches the edited JSON. Under
+   a hard gate that rolls back the CMS publish -- and the owner cannot tell
+   "expected, the translation is behind" from "the site is broken". The cost
+   of warning instead is one deploy showing a stale or English string, and
+   assets/js/translator.js already falls back to English on any text it cannot
+   match, so nothing renders wrong; it renders untranslated until a maintainer
+   runs `npm run i18n:new -- --write` and adds Spanish translations.
 
-   Hand-authored keys keep the hard gate unchanged. Those are the ones a human
-   edits without a bot watching, and an unreachable one is the exact bug the
-   rule was written for: 120 of the first dictionary's 206 values matched
-   nothing on any page. Rules 2 and 3 stay hard for every key, bot-minted
-   included -- a locale missing a key, or carrying English in a locale slot, is
-   never a timing artefact. */
+   Code-owned keys keep the hard gate unchanged: those are the static UI
+   labels in HTML/JS that a developer edits in code, and an unreachable one is
+   the exact bug the rule was written for (120 of the first dictionary's 206
+   values matched nothing on any page). Rules 2 and 3 stay hard for every key,
+   CMS-owned included -- a locale missing a key, carrying an extra key, or
+   carrying English in a locale slot is never a timing artefact. */
+const CMS_DATA_FILES = new Set([
+  "assets/data/catalog-config.json",
+  "assets/data/content.json",
+  "assets/data/events.json",
+  "assets/data/products.json",
+  "assets/data/quiz.json",
+  "assets/data/site-reviews.json",
+  "assets/data/social-feed.json"
+]);
+
+function isCmsDataSource(relPath) {
+  if (typeof relPath !== "string") return false;
+  const normalized = relPath.replace(/\\/g, "/");
+  if (CMS_DATA_FILES.has(normalized)) return true;
+  return /^assets\/data\/(?:products|journal)\/[^/]+\.json$/.test(normalized);
+}
+
+const CMS_OWNED_KEYS = new Set([
+  "announcement.shipping",
+  "box.catBody",
+  "box.catPotions",
+  "box.catSalves",
+  "box.catSoaks",
+  "cart.apply",
+  "cart.catSoak",
+  "cart.freePocketSalve",
+  "cart.freeTrackedShipping",
+  "cart.havePromoCode",
+  "cart.remove",
+  "contact.customOrders",
+  "contact.messageHint",
+  "faq.comingSoon",
+  "faq.gotQuestions",
+  "faq.qCustom",
+  "faq.qFreeShipping",
+  "faq.qMeet",
+  "faq.qReturn",
+  "faq.qShelfLife",
+  "faq.qShipFrom",
+  "faq.qUnscented",
+  "faq.title",
+  "faq.whenShip",
+  "gift.lede",
+  "home.badge1Text",
+  "home.badge1Title",
+  "home.badge2Text",
+  "home.badge2Title",
+  "home.badge3Text",
+  "home.badge3Title",
+  "home.badge4Text",
+  "home.badge4Title",
+  "home.communityInAction",
+  "home.communityText",
+  "home.communityTitle",
+  "home.faqIntro",
+  "home.featuredEyebrow",
+  "home.featuredText",
+  "home.featuredTitle",
+  "home.findUsInPerson",
+  "home.heroText",
+  "home.heroTitle",
+  "home.howYallUse",
+  "home.madeByHandTitle",
+  "home.popUpInTheWild",
+  "home.reviewsEyebrowEtsy",
+  "home.ugcText",
+  "home.whatYallAreSaying",
+  "nav.ourStory",
+  "orderStatus.emailUsedColon",
+  "orderStatus.eyebrow",
+  "pdp.customerReviews",
+  "pdp.essentialOilsWarning",
+  "pdp.externalUseOnly",
+  "pdp.hadAReaction",
+  "pdp.intensityMedium",
+  "pdp.intensityStrong",
+  "pdp.nutAllergyNote",
+  "pdp.patchTestNote",
+  "pdp.stopIfIrritation",
+  "quiz.eyebrow",
+  "quiz.modalEyebrow",
+  "quiz.modalSubtitle",
+  "quiz.needApparel",
+  "quiz.needApparelDesc",
+  "quiz.needHydration",
+  "quiz.needHydrationDesc",
+  "quiz.needSalve",
+  "quiz.needSalveDesc",
+  "quiz.needSoaks",
+  "quiz.needSoaksDesc",
+  "quiz.purposeBath",
+  "quiz.purposeBathDesc",
+  "quiz.purposeGift",
+  "quiz.purposeGiftDesc",
+  "quiz.purposeSelf",
+  "quiz.purposeSelfDesc",
+  "quiz.start",
+  "quiz.step1",
+  "quiz.step2",
+  "quiz.step3",
+  "quiz.subtitle",
+  "quiz.threeQuestions",
+  "quiz.title",
+  "quiz.vibeEveryday",
+  "quiz.vibeEverydayDesc",
+  "quiz.vibeGothic",
+  "quiz.vibeGothicDesc",
+  "quiz.vibeHexing",
+  "quiz.vibeHexingDesc",
+  "quiz.vibeRest",
+  "quiz.vibeRestDesc",
+  "reviews.pageHeading",
+  "reviews.yourNamePlaceholder",
+  "search.bathSoaks",
+  "search.bedtime",
+  "search.bugDefense",
+  "search.drySkin",
+  "search.popUpMarkets",
+  "search.popularTitle",
+  "shop.allergenHeading",
+  "shop.apparel",
+  "shop.bestseller",
+  "shop.bodySkin",
+  "shop.concernGlow",
+  "shop.concernLongDay",
+  "shop.concernOutdoor",
+  "shop.concernWindDown",
+  "shop.formulaHeading",
+  "shop.giftCards",
+  "shop.giftSets",
+  "shop.inStockOnly",
+  "shop.potionsSpellwork",
+  "shop.ritualHome",
+  "shop.salvesBalms",
+  "shop.soaks",
+  "shop.sort",
+  "shop.title",
+  "shop.unscented",
+  "tpl.variantAmount",
+  "tpl.variantBlend",
+  "tpl.variantScent",
+  "tpl.variantSize"
+]);
+
 function isBotManagedKey(key) {
   return String(key).indexOf("auto.") === 0;
+}
+
+function isCmsOwnedKey(key, runtimeManifest) {
+  const k = String(key);
+  if (isBotManagedKey(k) || CMS_OWNED_KEYS.has(k)) return true;
+  if (runtimeManifest && Array.isArray(runtimeManifest.strings)) {
+    return runtimeManifest.strings.some(function (entry) {
+      return entry && entry.key === k && isCmsDataSource(entry.source);
+    });
+  }
+  return false;
 }
 
 function validateDictionaryCoverage(locales, runtimeManifest, basisDoc) {
@@ -1175,7 +1335,10 @@ function validateDictionaryCoverage(locales, runtimeManifest, basisDoc) {
     }
     return sourceCache[rel];
   }
+  const cmsManifestKeys = new Set();
   manifestStrings.forEach(function (entry) {
+    const isCmsEntry = isCmsDataSource(entry.source);
+    if (isCmsEntry && entry.key) cmsManifestKeys.add(entry.key);
     const cached = entry.source ? readSource(entry.source) : null;
     if (cached === null) {
       problems.push(
@@ -1194,14 +1357,23 @@ function validateDictionaryCoverage(locales, runtimeManifest, basisDoc) {
       return src.indexOf(frag) === -1 && decoded.indexOf(frag) === -1;
     });
     if (missing.length) {
-      problems.push(
+      const detail =
         "runtime manifest entry '" +
-          entry.key +
-          "' no longer matches " +
-          entry.source +
-          " -- missing " +
-          JSON.stringify(missing)
-      );
+        entry.key +
+        "' no longer matches " +
+        entry.source +
+        " -- missing " +
+        JSON.stringify(missing);
+      if (isCmsEntry) {
+        warnings.push(
+          "CMS-sourced " +
+            detail +
+            ". Expected after a CMS copy edit until translations and " +
+            "i18n-runtime-strings.json are synced."
+        );
+      } else {
+        problems.push(detail);
+      }
     }
   });
 
@@ -1213,7 +1385,7 @@ function validateDictionaryCoverage(locales, runtimeManifest, basisDoc) {
   const scripts = collectShippedScripts();
   const pages = htmlPages.concat(scripts);
   const unreachable = [];
-  const unreachableBotKeys = [];
+  const unreachableCmsKeys = [];
   keys.forEach(function (key) {
     const value = enPhrases[key];
     if (runtimeTexts.has(value)) return;
@@ -1221,8 +1393,11 @@ function validateDictionaryCoverage(locales, runtimeManifest, basisDoc) {
       return page.text.indexOf(value) !== -1;
     });
     if (found) return;
-    if (isBotManagedKey(key)) unreachableBotKeys.push(key + " = " + JSON.stringify(value));
-    else unreachable.push(key + " = " + JSON.stringify(value));
+    if (isCmsOwnedKey(key) || cmsManifestKeys.has(key)) {
+      unreachableCmsKeys.push(key + " = " + JSON.stringify(value));
+    } else {
+      unreachable.push(key + " = " + JSON.stringify(value));
+    }
   });
   if (unreachable.length) {
     problems.push(
@@ -1232,13 +1407,13 @@ function validateDictionaryCoverage(locales, runtimeManifest, basisDoc) {
         unreachable.join("\n    ")
     );
   }
-  if (unreachableBotKeys.length) {
+  if (unreachableCmsKeys.length) {
     warnings.push(
-      unreachableBotKeys.length +
-        " auto.* value(s) appear nowhere in the built site -- the CMS copy they were " +
-        "minted from was edited or removed. `npm run i18n:new -- --write` prunes them and " +
+      unreachableCmsKeys.length +
+        " CMS-owned key(s) appear nowhere in the built site -- the CMS copy they came " +
+        "from was edited or removed. `npm run i18n:new -- --write` prunes them and " +
         "mints the new copy for translation:\n    " +
-        unreachableBotKeys.join("\n    ")
+        unreachableCmsKeys.join("\n    ")
     );
   }
 
@@ -1321,7 +1496,7 @@ function validateDictionaryCoverage(locales, runtimeManifest, basisDoc) {
     );
   }
   const stale = [];
-  const staleBotKeys = [];
+  const staleCmsKeys = [];
   keys.forEach(function (key) {
     const recorded = basis[key];
     const actual = digestEnglish(enPhrases[key]);
@@ -1329,7 +1504,7 @@ function validateDictionaryCoverage(locales, runtimeManifest, basisDoc) {
     if (recorded === undefined) detail = key + " (no recorded basis)";
     else if (recorded !== actual) detail = key + " -> " + JSON.stringify(enPhrases[key]);
     if (!detail) return;
-    if (isBotManagedKey(key)) staleBotKeys.push(detail);
+    if (isCmsOwnedKey(key) || cmsManifestKeys.has(key)) staleCmsKeys.push(detail);
     else stale.push(detail);
   });
   if (stale.length) {
@@ -1341,13 +1516,13 @@ function validateDictionaryCoverage(locales, runtimeManifest, basisDoc) {
         stale.join("\n    ")
     );
   }
-  if (staleBotKeys.length) {
+  if (staleCmsKeys.length) {
     warnings.push(
-      staleBotKeys.length +
-        " bot-minted auto.* key(s) whose English drifted from its recorded basis. Expected " +
+      staleCmsKeys.length +
+        " CMS-owned key(s) whose English drifted from its recorded basis. Expected " +
         "after a CMS copy edit until the key is re-translated by hand and its digest " +
         "re-recorded:\n    " +
-        staleBotKeys.join("\n    ")
+        staleCmsKeys.join("\n    ")
     );
   }
 
@@ -11119,6 +11294,10 @@ if (typeof module !== "undefined" && module.exports) {
     validateLocalesAndGlossary: validateLocalesAndGlossary,
     validateDictionaryCoverage: validateDictionaryCoverage,
     isBotManagedKey: isBotManagedKey,
+    CMS_DATA_FILES: CMS_DATA_FILES,
+    CMS_OWNED_KEYS: CMS_OWNED_KEYS,
+    isCmsDataSource: isCmsDataSource,
+    isCmsOwnedKey: isCmsOwnedKey,
     IDENTICAL_BY_DESIGN: IDENTICAL_BY_DESIGN,
     decodeHtmlEntities: decodeHtmlEntities,
     collectBuiltHtml: collectBuiltHtml,
