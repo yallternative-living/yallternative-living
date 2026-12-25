@@ -2890,7 +2890,7 @@
         el.remove();
       });
     }
-    if (left <= 0) {
+    if (p.stock <= 0) {
       Array.prototype.forEach.call(buttons, function (btn) {
         var inert = document.createElement("button");
         inert.type = "button";

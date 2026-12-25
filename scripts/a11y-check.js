@@ -126,6 +126,8 @@ const PRODUCT_PAGE_PIN = {
     // The ritual button's label and its price.
     { selector: "#pdpRitualAddBtn", allowance: 2 },
     { selector: ".btn-primary.btn-lg:not(#pdpAddToCart)", allowance: 1 },
+    // Gift-card balance lookup submit button embedded on the gift card PDP (#176).
+    { selector: "#checkBalanceSubmitBtn", allowance: 1 },
     { selector: "a.btn-outline.btn-sm", allowance: 1 }
   ]
 };
