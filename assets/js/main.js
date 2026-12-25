@@ -10392,7 +10392,7 @@
       if (!contentEl || curKey === lastCrowdingKey) return;
       var cs = window.getComputedStyle && window.getComputedStyle(bar);
       var avail =
-        (bar.clientWidth || bar.getBoundingClientRect().width || 0) -
+        (bar.clientWidth || (bar.getBoundingClientRect && bar.getBoundingClientRect().width) || 0) -
         (cs ? (parseFloat(cs.paddingLeft) || 0) + (parseFloat(cs.paddingRight) || 0) : 0);
       if (avail <= 0) return;
       lastCrowdingKey = curKey;
@@ -10438,9 +10438,15 @@
     var cs = window.getComputedStyle && window.getComputedStyle(header);
     var bottom = 0;
     if (!cs) {
-      bottom = Math.max(0, Math.round(header.getBoundingClientRect().bottom));
+      bottom = header.getBoundingClientRect
+        ? Math.max(0, Math.round(header.getBoundingClientRect().bottom))
+        : 0;
     } else if (cs.position === "sticky" || cs.position === "fixed") {
-      var h = hdrHint || header.offsetHeight || header.getBoundingClientRect().height || 0;
+      var h =
+        hdrHint ||
+        header.offsetHeight ||
+        (header.getBoundingClientRect && header.getBoundingClientRect().height) ||
+        0;
       bottom = Math.max(0, Math.round((parseFloat(cs.top) || 0) + h));
     }
     hdrHint = 0;
