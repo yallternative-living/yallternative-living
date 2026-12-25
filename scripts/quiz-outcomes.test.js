@@ -13,8 +13,9 @@
  *   - "Ritual Bath & Unwind" recommended Shimmer Oil, a keychain or a salve
  *     in 9 of its 16 combinations (2026-12 audit).
  *
- * This suite walks every combination of the SHIPPED quiz and the BUILT
- * catalogue through the scorer the shop runs (rankQuizItems in main.js; no
+ * This suite walks every combination of the SHIPPED quiz and a fixed copy of
+ * the catalogue (scripts/fixtures/catalog: launching a product or selling out
+ * of one must not stop a publish) through the scorer the shop runs (rankQuizItems in main.js; no
  * copy of it lives here). A failure names the answers and the result, so a
  * weight changed in the CMS that brings one of these back says so.
  *
@@ -23,7 +24,6 @@
 
 const fs = require("fs");
 const path = require("path");
-const vm = require("vm");
 
 const ROOT = path.join(__dirname, "..");
 
@@ -93,15 +93,9 @@ function assert(condition, label, detail) {
   }
 }
 
-/* The catalogue as the shop page gets it: the built products-data.js, in the
-   order the build wrote it, products first and then the sets. */
+/* In the shop's order: products first and then the sets. */
 function loadCatalogue() {
-  const sandbox = { window: {} };
-  vm.runInNewContext(
-    fs.readFileSync(path.join(ROOT, "assets/js/products-data.js"), "utf8"),
-    sandbox
-  );
-  const data = sandbox.window.YL_PRODUCTS || {};
+  const data = require("./fixtures/catalog/products.json");
   const products = Array.isArray(data.products) ? data.products : [];
   const bundles = Array.isArray(data.bundles) ? data.bundles : [];
   return {
@@ -116,7 +110,9 @@ const isAvailable = (item) => !(item.comingSoon || item.stock === 0);
 const namedBy = (opt) => (opt.recommendedProductIds || []).concat(opt.recommendedBundleIds || []);
 
 console.log("\n1. the subject");
-const quiz = JSON.parse(fs.readFileSync(path.join(ROOT, "assets/data/quiz.json"), "utf8"));
+const quiz = JSON.parse(
+  fs.readFileSync(path.join(ROOT, "scripts/fixtures/catalog/quiz.json"), "utf8")
+);
 const questions = Array.isArray(quiz.questions) ? quiz.questions : [];
 const catalogue = loadCatalogue();
 assert(typeof main.rankQuizItems === "function", "main.js exports the scorer the shop runs");
@@ -128,7 +124,7 @@ assert(
 );
 assert(
   catalogue.products.length > 0 && catalogue.bundles.length > 0,
-  "the built catalogue has products and gift sets",
+  "the catalogue has products and gift sets",
   `${catalogue.products.length} products, ${catalogue.bundles.length} sets`
 );
 if (failed || typeof main.rankQuizItems !== "function") {

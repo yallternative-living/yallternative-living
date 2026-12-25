@@ -48,7 +48,20 @@ window.YL_SEARCH_INDEX = {
         "rosemary",
         "woodsy"
       ],
-      "autoKeywords": [],
+      "autoKeywords": [
+        "hardworking hands",
+        "rough heels",
+        "post-shave",
+        "small-batch",
+        "hand-poured",
+        "thirsty skin",
+        "rough dry patches",
+        "landrum sc",
+        "frankincence",
+        "frankinsence",
+        "arnica",
+        "shea butter"
+      ],
       "variants": {
         "name": "Size",
         "options": [
@@ -112,7 +125,20 @@ window.YL_SEARCH_INDEX = {
         "peppermint",
         "tension bath"
       ],
-      "autoKeywords": [],
+      "autoKeywords": [
+        "bath crystals",
+        "unwind bath",
+        "hand-poured",
+        "black pepper",
+        "ylang ylang",
+        "cedar",
+        "hard day",
+        "night bath",
+        "epson salt",
+        "epsom soak",
+        "backroads",
+        "landrum"
+      ],
       "variants": {
         "name": "Size",
         "options": [
@@ -167,7 +193,19 @@ window.YL_SEARCH_INDEX = {
         "stag",
         "summer"
       ],
-      "autoKeywords": [],
+      "autoKeywords": [
+        "sleeveless",
+        "triblend",
+        "alt fashion",
+        "crescent moon",
+        "festival wear",
+        "southern gothic",
+        "queer owned",
+        "appalachian",
+        "screen printed",
+        "yallternative",
+        "tanktop"
+      ],
       "variants": {
         "name": "Size",
         "options": [
@@ -230,7 +268,20 @@ window.YL_SEARCH_INDEX = {
         "stag",
         "wear"
       ],
-      "autoKeywords": [],
+      "autoKeywords": [
+        "short sleeve",
+        "crescent moon",
+        "graphic tee",
+        "screen printed",
+        "market day",
+        "alt fashion",
+        "southern gothic",
+        "gender neutral",
+        "appalachian",
+        "yallternative",
+        "t shirt",
+        "tee shirt"
+      ],
       "variants": {
         "name": "Size",
         "options": [
@@ -302,7 +353,19 @@ window.YL_SEARCH_INDEX = {
         "calendula",
         "lanolin"
       ],
-      "autoKeywords": [],
+      "autoKeywords": [
+        "lip balm",
+        "pocket balm",
+        "fragrance-free",
+        "castor seed oil",
+        "sweet almond oil",
+        "hand-poured",
+        "rough dry patches",
+        "thirsty skin",
+        "yallternative",
+        "calandula",
+        "lanoline"
+      ],
       "variants": null,
       "pairsWith": [
         "shea-butter",
@@ -357,7 +420,19 @@ window.YL_SEARCH_INDEX = {
         "lavender",
         "cedarwood"
       ],
-      "autoKeywords": [],
+      "autoKeywords": [
+        "night owls",
+        "wind-down ritual",
+        "bedtime rub",
+        "foot balm",
+        "shoulders",
+        "hand-poured",
+        "appalachian",
+        "chamomile",
+        "magnesiam",
+        "arnika",
+        "magnesum"
+      ],
       "variants": null,
       "pairsWith": [
         "lavender-soak",
@@ -412,7 +487,19 @@ window.YL_SEARCH_INDEX = {
         "coarse hair",
         "softening"
       ],
-      "autoKeywords": [],
+      "autoKeywords": [
+        "beard balm",
+        "beard butter",
+        "gift for him",
+        "gift for partner",
+        "dry skin underneath",
+        "light hold",
+        "sweet almond oil",
+        "hand-poured",
+        "baerd",
+        "borbon",
+        "beerd"
+      ],
       "variants": null,
       "pairsWith": [
         "hand-scrub",
@@ -431,7 +518,7 @@ window.YL_SEARCH_INDEX = {
       "originalPrice": null,
       "formattedPrice": "$15",
       "image": "assets/img/cream-deodorant.jpg",
-      "inStock": true,
+      "inStock": false,
       "comingSoon": false,
       "estimatedBatchDate": null,
       "featured": false,
@@ -467,7 +554,18 @@ window.YL_SEARCH_INDEX = {
         "lavender cedarwood",
         "fresh"
       ],
-      "autoKeywords": [],
+      "autoKeywords": [
+        "pit paste",
+        "arrowroot",
+        "amber glass",
+        "mango butter",
+        "tea tree",
+        "hand-poured",
+        "odor control",
+        "non-greasy",
+        "deoderant",
+        "deodrant"
+      ],
       "variants": null,
       "pairsWith": [
         "hand-scrub",
@@ -524,7 +622,19 @@ window.YL_SEARCH_INDEX = {
         "highlighter",
         "golden hour"
       ],
-      "autoKeywords": [],
+      "autoKeywords": [
+        "seduction blend",
+        "squalane",
+        "patchouli",
+        "sweet orange",
+        "sparkly oil",
+        "pride parade",
+        "hand-poured",
+        "fast-absorbing",
+        "shimer",
+        "gliter",
+        "squalan"
+      ],
       "variants": {
         "name": "Scent",
         "options": [
@@ -595,7 +705,18 @@ window.YL_SEARCH_INDEX = {
         "hydration",
         "soothing"
       ],
-      "autoKeywords": [],
+      "autoKeywords": [
+        "deep shea rest",
+        "raw african shea",
+        "mango butter",
+        "night ritual",
+        "post-shower",
+        "bedtime body cream",
+        "hand-poured",
+        "thirsty skin",
+        "lavendar",
+        "shea buter"
+      ],
       "variants": {
         "name": "Size",
         "options": [
@@ -666,7 +787,20 @@ window.YL_SEARCH_INDEX = {
         "cane sugar",
         "smoothing"
       ],
-      "autoKeywords": [],
+      "autoKeywords": [
+        "degreaser",
+        "mechanic hands",
+        "pumice",
+        "himalayan pink salt",
+        "pink clay",
+        "worked-hard hands",
+        "hand-poured",
+        "landrum sc",
+        "bourbon and grit",
+        "pumice scrub",
+        "pumise",
+        "bourben"
+      ],
       "variants": null,
       "pairsWith": [
         "frankincense-salve",
@@ -720,7 +854,18 @@ window.YL_SEARCH_INDEX = {
         "mineral soak",
         "evening unwind"
       ],
-      "autoKeywords": [],
+      "autoKeywords": [
+        "bath tub",
+        "night owls",
+        "black pepper",
+        "bergamot",
+        "dried flowers",
+        "hand-poured",
+        "landrum",
+        "bath crystals",
+        "lavander",
+        "epson salts"
+      ],
       "variants": {
         "name": "Size",
         "options": [
@@ -780,7 +925,19 @@ window.YL_SEARCH_INDEX = {
         "keychain",
         "good vibes"
       ],
-      "autoKeywords": [],
+      "autoKeywords": [
+        "spell jar",
+        "wax-sealed",
+        "black lava salt",
+        "pink himalayan salt",
+        "backpack clip",
+        "pocket charm",
+        "everyday armor",
+        "queer gothic",
+        "small-batch",
+        "taliman",
+        "key chain"
+      ],
       "variants": {
         "name": "Blend",
         "options": [
@@ -849,7 +1006,19 @@ window.YL_SEARCH_INDEX = {
         "trail",
         "bites"
       ],
-      "autoKeywords": [],
+      "autoKeywords": [
+        "outdoor mist",
+        "porch nights",
+        "trail days",
+        "summer evenings",
+        "citronella",
+        "lemongrass",
+        "peppermint",
+        "southern summer",
+        "hand-poured",
+        "citronela",
+        "lemongras"
+      ],
       "variants": null,
       "pairsWith": [
         "protection-keychain",
@@ -903,7 +1072,18 @@ window.YL_SEARCH_INDEX = {
         "polishing",
         "softening"
       ],
-      "autoKeywords": [],
+      "autoKeywords": [
+        "body polish",
+        "shower scrub",
+        "sweet almond oil",
+        "citrus bright",
+        "bath scrub",
+        "queer pride",
+        "hand-poured",
+        "appalachian",
+        "exfoliater",
+        "shugar scrub"
+      ],
       "variants": null,
       "pairsWith": [
         "whipped-body-butter",
@@ -958,7 +1138,18 @@ window.YL_SEARCH_INDEX = {
         "fluffy moisturizer",
         "soft skin"
       ],
-      "autoKeywords": [],
+      "autoKeywords": [
+        "citrus peach",
+        "mango butter",
+        "shea cream",
+        "sweet almond oil",
+        "rough dry patches",
+        "thirsty skin",
+        "hand-poured",
+        "non-greasy",
+        "wiped butter",
+        "body buter"
+      ],
       "variants": null,
       "pairsWith": [
         "sugar-scrub",
@@ -1009,7 +1200,20 @@ window.YL_SEARCH_INDEX = {
         "sacred space",
         "negative energy"
       ],
-      "autoKeywords": [],
+      "autoKeywords": [
+        "white sage",
+        "sweetgrass",
+        "witch hazel",
+        "folk tradition",
+        "house blessing",
+        "doorway mist",
+        "hand-poured",
+        "landrum sc",
+        "smudge mist",
+        "sage spray",
+        "sweet grass",
+        "apalachian"
+      ],
       "variants": {
         "name": "Size",
         "options": [
@@ -1075,7 +1279,20 @@ window.YL_SEARCH_INDEX = {
         "spa bath",
         "relaxation"
       ],
-      "autoKeywords": [],
+      "autoKeywords": [
+        "muslin bag",
+        "oat straw",
+        "rose petals",
+        "chamomile flowers",
+        "dried lavender buds",
+        "night ritual",
+        "wind-down",
+        "hand-poured",
+        "compostable",
+        "tub tea bag",
+        "chamomille",
+        "lavendar"
+      ],
       "variants": {
         "name": "Size",
         "options": [
@@ -1138,7 +1355,20 @@ window.YL_SEARCH_INDEX = {
         "herbal mist",
         "house blessing"
       ],
-      "autoKeywords": [],
+      "autoKeywords": [
+        "black tourmaline",
+        "palo santo",
+        "lemongrass",
+        "moon water",
+        "witch hazel",
+        "dusk ritual",
+        "southern folk",
+        "hand-poured",
+        "landrum sc",
+        "crystal infused",
+        "palo santoo",
+        "tourmaline mist"
+      ],
       "variants": null,
       "pairsWith": [
         "cleansing-spray",
@@ -1188,7 +1418,20 @@ window.YL_SEARCH_INDEX = {
         "boundaries",
         "alt gothic"
       ],
-      "autoKeywords": [],
+      "autoKeywords": [
+        "wormwood",
+        "black lava salt",
+        "red lava salt",
+        "wax-sealed",
+        "corked",
+        "peace protector",
+        "pocket spell",
+        "cord necklace",
+        "hand-poured",
+        "landrum sc",
+        "spel bottle",
+        "spel jar"
+      ],
       "variants": null,
       "pairsWith": [
         "protection-keychain",
@@ -1242,7 +1485,20 @@ window.YL_SEARCH_INDEX = {
         "lust",
         "alt gothic"
       ],
-      "autoKeywords": [],
+      "autoKeywords": [
+        "damiana",
+        "osmanthus",
+        "red lava salt",
+        "wax sealed potion",
+        "altar charm",
+        "pocket talisman",
+        "witchy jewelry",
+        "manifestation charm",
+        "unbotherd",
+        "spel bottle",
+        "damina",
+        "spill bottle"
+      ],
       "variants": null,
       "pairsWith": [
         "protection-keychain",
@@ -1284,7 +1540,20 @@ window.YL_SEARCH_INDEX = {
         "gift certificate",
         "discount voucher"
       ],
-      "autoKeywords": [],
+      "autoKeywords": [
+        "egift",
+        "last minute gift",
+        "instant gift",
+        "email gift card",
+        "holiday gift",
+        "stocking stuffer",
+        "store credit",
+        "let them pick",
+        "giftcard",
+        "egiftcard",
+        "digitial gift card",
+        "vowcher"
+      ],
       "variants": {
         "name": "Amount",
         "options": [
@@ -2192,7 +2461,13 @@ window.YL_SEARCH_INDEX = {
       "lavandula",
       "french lavender",
       "lavender oil",
-      "sleep"
+      "sleep",
+      "lavender bath tea",
+      "lavendar tub",
+      "lavander bath",
+      "lavender salts",
+      "lavendar lotion",
+      "lavender cream"
     ],
     "magnesium": [
       "mg",
@@ -2201,7 +2476,10 @@ window.YL_SEARCH_INDEX = {
       "magnesium salve",
       "mineral soak",
       "transdermal",
-      "muscle"
+      "muscle",
+      "magnesium lotion",
+      "magnesium cream",
+      "magnesum rub"
     ],
     "arnica": [
       "arnica montana",
@@ -2209,20 +2487,27 @@ window.YL_SEARCH_INDEX = {
       "bruise herb",
       "arnika",
       "soreness",
-      "bruises"
+      "bruises",
+      "arnica balm",
+      "arnika salve",
+      "arnica cream"
     ],
     "calendula": [
       "marigold",
       "calendula officinalis",
       "calendula flower",
-      "calendula oil"
+      "calendula oil",
+      "calandula",
+      "marigold balm"
     ],
     "chamomile": [
       "camomile",
       "german chamomile",
       "matricaria",
       "calming tea",
-      "soothing"
+      "soothing",
+      "chamomile bath",
+      "chamomille tub"
     ],
     "frankincense": [
       "olibanum",
@@ -2242,7 +2527,10 @@ window.YL_SEARCH_INDEX = {
       "shay butter",
       "tallow",
       "body butter",
-      "moisture"
+      "moisture",
+      "shea lotion",
+      "shea butter cream",
+      "mango shea"
     ],
     "beeswax": [
       "cera alba",
@@ -2253,7 +2541,9 @@ window.YL_SEARCH_INDEX = {
       "mint",
       "mentha piperita",
       "cooling mint",
-      "pepermint"
+      "pepermint",
+      "mint bath",
+      "pepper mint"
     ],
     "eucalyptus": [
       "eucalypt",
@@ -2266,12 +2556,18 @@ window.YL_SEARCH_INDEX = {
       "fever grass",
       "lemon grass",
       "lemongrass",
-      "bug"
+      "bug",
+      "citronela spray",
+      "citronella mist"
     ],
     "lemongrass": [
       "lemon grass",
       "citronella",
-      "cymbopogon"
+      "cymbopogon",
+      "lemongrass spray",
+      "lemongras",
+      "lemongrass room spray",
+      "lemon grass mist"
     ],
     "cedarwood": [
       "cedar",
@@ -2286,46 +2582,68 @@ window.YL_SEARCH_INDEX = {
       "magnesium sulfate",
       "bath salt",
       "mineral salt",
-      "soak"
+      "soak",
+      "epson salts",
+      "epsom bath",
+      "epsom soak",
+      "mineral bath"
     ],
     "salt": [
       "epsom salt",
       "bath salt",
       "lava salt",
       "black salt",
-      "sea salt"
+      "sea salt",
+      "salt scrub",
+      "pink salt hand wash",
+      "red lava salt bottle",
+      "black salt charm",
+      "lava salt jar"
     ],
     "tea_tree": [
       "melaleuca",
       "tea tree oil",
-      "teatree"
+      "teatree",
+      "tea tree deodorant"
     ],
     "sage": [
       "white sage",
       "salvia apiana",
       "smudge",
-      "clearing"
+      "clearing",
+      "white sage mist",
+      "liquid smudge",
+      "sage room spray"
     ],
     "palo_santo": [
       "holy wood",
       "sacred wood",
       "bursera",
-      "smudge"
+      "smudge",
+      "palo santo mist",
+      "palo santo spray"
     ],
     "lanolin": [
       "wool wax",
       "lanoline",
-      "emollient"
+      "emollient",
+      "lanoline balm",
+      "lanolin cream"
     ],
     "squalane": [
       "shimmer",
       "glow",
-      "oil"
+      "oil",
+      "squalene",
+      "squalane oil"
     ],
     "pumice": [
       "exfoliant",
       "scrub",
-      "pumice stone"
+      "pumice stone",
+      "pumice soap",
+      "pumise",
+      "lava rock soap"
     ],
     "sleep": [
       "bedtime",
@@ -2349,7 +2667,20 @@ window.YL_SEARCH_INDEX = {
       "de-stress",
       "decompress",
       "overthinking",
-      "drowsy"
+      "drowsy",
+      "bedtime bath",
+      "can't sleep",
+      "night soak",
+      "nighttime soak",
+      "nighttime bath",
+      "bedtime soak",
+      "bedtime lotion",
+      "night cream body",
+      "wind down lotion",
+      "night owl",
+      "trouble sleeping",
+      "bedtime cream",
+      "sleep balm"
     ],
     "muscles": [
       "sore muscles",
@@ -2375,7 +2706,15 @@ window.YL_SEARCH_INDEX = {
       "leg day",
       "yard work",
       "hard day",
-      "on my feet all day"
+      "on my feet all day",
+      "sore legs",
+      "sore body",
+      "stiff legs",
+      "sore feet",
+      "worked hard joints",
+      "sore shoulders",
+      "tight neck",
+      "restless legs"
     ],
     "dry_skin": [
       "dry skin",
@@ -2406,7 +2745,33 @@ window.YL_SEARCH_INDEX = {
       "mechanic hands",
       "lotion",
       "moisturizing",
-      "hydrating"
+      "hydrating",
+      "oatmeal bath",
+      "oat bath",
+      "itchy skin bath",
+      "itchy beard",
+      "beard itch",
+      "flaky beard",
+      "dry chin",
+      "rough hands",
+      "dry patches",
+      "flaky skin",
+      "chapped skin",
+      "callused hands",
+      "greasy hands",
+      "dirty hands",
+      "dry lips",
+      "flaky patches",
+      "itchy skin",
+      "flaky legs",
+      "cracked skin",
+      "rough elbows",
+      "thirsty skin",
+      "winter dry skin",
+      "rough legs",
+      "dead skin buildup",
+      "ashy skin",
+      "dry legs"
     ],
     "bug_spray": [
       "bug spray",
@@ -2429,7 +2794,12 @@ window.YL_SEARCH_INDEX = {
       "fishing",
       "yard",
       "backyard",
-      "summer nights"
+      "summer nights",
+      "that bug stuff",
+      "outdoor mist",
+      "gnat spray",
+      "fly spray",
+      "woods spray"
     ],
     "sensitive_skin": [
       "sensitive skin",
@@ -2437,7 +2807,10 @@ window.YL_SEARCH_INDEX = {
       "fragrance free",
       "allergy",
       "gentle",
-      "pure"
+      "pure",
+      "fragrance free balm",
+      "unscented balm",
+      "gentle balm"
     ],
     "gift_cards": [
       "gift card",
@@ -2468,7 +2841,11 @@ window.YL_SEARCH_INDEX = {
       "fathers day",
       "graduation",
       "teacher gift",
-      "last minute gift"
+      "last minute gift",
+      "egift card",
+      "instant voucher",
+      "email gift",
+      "online gift certificate"
     ],
     "pride": [
       "queer",
@@ -2483,7 +2860,21 @@ window.YL_SEARCH_INDEX = {
       "trans",
       "nonbinary",
       "ally",
-      "parade"
+      "parade",
+      "pride glitter",
+      "festival sparkle",
+      "pride scrub",
+      "rainbow body scrub",
+      "queer bath",
+      "pride shirt",
+      "queer clothes",
+      "rainbow top",
+      "pride tee",
+      "queer apparel",
+      "pride top",
+      "pride lotion",
+      "rainbow body cream",
+      "queer gifts"
     ],
     "witchy": [
       "spell",
@@ -2495,7 +2886,24 @@ window.YL_SEARCH_INDEX = {
       "protection",
       "potion",
       "magic",
-      "talisman"
+      "talisman",
+      "smoke free smudge",
+      "bad vibes spray",
+      "aura spray",
+      "spell vial",
+      "charm jar",
+      "potion necklace",
+      "not today satan",
+      "boundary charm",
+      "spell necklace",
+      "mini spell bottle",
+      "crystal spray",
+      "banishing spray",
+      "tourmaline mist",
+      "spell jar",
+      "protection charm",
+      "mini potion",
+      "ward charm"
     ],
     "shipping": [
       "delivery",
@@ -2531,7 +2939,9 @@ window.YL_SEARCH_INDEX = {
       "check balance",
       "card balance",
       "remaining balance",
-      "redeem gift card"
+      "redeem gift card",
+      "check gift card balance",
+      "redeem voucher"
     ],
     "salve": [
       "salves",
@@ -2540,7 +2950,18 @@ window.YL_SEARCH_INDEX = {
       "ointment",
       "herbal salve",
       "chapstick",
-      "lip balm"
+      "lip balm",
+      "beard paste",
+      "beard tamer",
+      "skin balm",
+      "herbal ointment",
+      "hand balm",
+      "lip salve",
+      "pocket balm",
+      "mini balm",
+      "sleep tin",
+      "night rub",
+      "sleep balm"
     ],
     "soak": [
       "soaks",
@@ -2553,7 +2974,10 @@ window.YL_SEARCH_INDEX = {
       "spa night",
       "bath night",
       "self care night",
-      "bath"
+      "bath",
+      "body soak",
+      "relaxing tub",
+      "bath crystals"
     ],
     "bath_tea": [
       "bath tea",
@@ -2566,7 +2990,10 @@ window.YL_SEARCH_INDEX = {
       "flower bath",
       "petal bath",
       "steep",
-      "tea"
+      "tea",
+      "tea bath bag",
+      "herbal tub bag",
+      "botanical bath bag"
     ],
     "scrub": [
       "scrubs",
@@ -2577,7 +3004,15 @@ window.YL_SEARCH_INDEX = {
       "exfoliating",
       "exfoliation",
       "polish",
-      "smoothing"
+      "smoothing",
+      "hand polish",
+      "exfoliating wash",
+      "grit soap",
+      "grimy hand soap",
+      "shower scrub",
+      "sugar polish",
+      "body buffer",
+      "exfoliater"
     ],
     "body_butter": [
       "body butter",
@@ -2589,7 +3024,13 @@ window.YL_SEARCH_INDEX = {
       "cream",
       "butter",
       "fluffy",
-      "whipped"
+      "whipped",
+      "whipped shea",
+      "thick lotion",
+      "body balm",
+      "whipped cream body",
+      "fluffy body cream",
+      "rainbow lotion"
     ],
     "shimmer_oil": [
       "body shimmer",
@@ -2600,7 +3041,10 @@ window.YL_SEARCH_INDEX = {
       "highlighter",
       "illuminator",
       "bronzer",
-      "bronzing oil"
+      "bronzing oil",
+      "sparkly oil",
+      "glowing body oil",
+      "festival oil"
     ],
     "beard": [
       "beard salve",
@@ -2619,7 +3063,9 @@ window.YL_SEARCH_INDEX = {
       "mens",
       "boyfriend",
       "husband",
-      "dad"
+      "dad",
+      "beard wax",
+      "scratchy beard"
     ],
     "room_spray": [
       "room spray",
@@ -2641,7 +3087,14 @@ window.YL_SEARCH_INDEX = {
       "banishing",
       "smokeless",
       "mist",
-      "spray"
+      "spray",
+      "energy mist",
+      "house spray",
+      "doorway mist",
+      "bad energy spray",
+      "porch spray",
+      "vibes mist",
+      "clearing water"
     ],
     "keychain": [
       "key chain",
@@ -2654,7 +3107,14 @@ window.YL_SEARCH_INDEX = {
       "bag charm",
       "keychains",
       "wax sealed",
-      "witch bottle"
+      "witch bottle",
+      "charm keychain",
+      "spell bottle keychain",
+      "bottle keyring",
+      "spell jar keychain",
+      "potion keychain",
+      "witchy keychain",
+      "spell keychain"
     ],
     "apparel": [
       "tee",
@@ -2672,7 +3132,11 @@ window.YL_SEARCH_INDEX = {
       "unisex tee",
       "racerback",
       "rainbow stag",
-      "wear"
+      "wear",
+      "sleeveless shirt",
+      "graphic tank",
+      "alt shirt",
+      "cotton shirt"
     ],
     "vegan": [
       "plant based",
@@ -2691,7 +3155,9 @@ window.YL_SEARCH_INDEX = {
       "plain",
       "kids",
       "babies",
-      "sensitive"
+      "sensitive",
+      "no perfume",
+      "without scent"
     ],
     "coming_soon": [
       "coming soon",
@@ -2741,7 +3207,10 @@ window.YL_SEARCH_INDEX = {
       "body odor",
       "odor",
       "sweat",
-      "feral"
+      "feral",
+      "underarm cream",
+      "armpit paste",
+      "stinky pits"
     ],
     "bourbon": [
       "bourbon vanilla",
@@ -2751,7 +3220,12 @@ window.YL_SEARCH_INDEX = {
       "vanilla",
       "smoky",
       "warm",
-      "cozy"
+      "cozy",
+      "bourbon balm",
+      "whiskey scented",
+      "borbon",
+      "bourbon scrub",
+      "vanilla scrub"
     ],
     "citrus": [
       "citrusy",
@@ -2762,7 +3236,14 @@ window.YL_SEARCH_INDEX = {
       "bright",
       "zesty",
       "sunny",
-      "summer"
+      "summer",
+      "orange shimmer",
+      "citrus body oil",
+      "citrus scrub",
+      "fruity scrub",
+      "peach lotion",
+      "citrus body butter",
+      "peach cream"
     ],
     "woodsy": [
       "woody",
@@ -2782,14 +3263,21 @@ window.YL_SEARCH_INDEX = {
       "jasmine",
       "meadow",
       "botanical",
-      "petals"
+      "petals",
+      "damiana charm",
+      "jasmine bottle"
     ],
     "fresh": [
       "crisp",
       "rain",
       "airy",
       "light scent",
-      "subtle"
+      "subtle",
+      "room freshener",
+      "linen mist",
+      "smelly armpits",
+      "sweat odor",
+      "body odor"
     ],
     "southern": [
       "appalachian",
@@ -2800,7 +3288,11 @@ window.YL_SEARCH_INDEX = {
       "holler",
       "yall",
       "y all",
-      "yallternative"
+      "yallternative",
+      "southern summer",
+      "porch nights",
+      "porch sweep",
+      "southern blessing"
     ],
     "goth": [
       "gothic",
@@ -2810,7 +3302,22 @@ window.YL_SEARCH_INDEX = {
       "alternative",
       "moody",
       "edgy",
-      "dark"
+      "dark",
+      "gothic charm",
+      "alt jewelry",
+      "goth talisman",
+      "goth amulet",
+      "goth jewelry",
+      "alt necklace",
+      "alt keychain",
+      "goth charm",
+      "witchy gift",
+      "southern goth shirt",
+      "goth tank",
+      "witchy clothes",
+      "southern goth tee",
+      "alt tee",
+      "witchy shirt"
     ]
   },
   "medicalQueryTerms": [

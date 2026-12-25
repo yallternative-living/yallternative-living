@@ -1490,6 +1490,8 @@
     "auto.yallternativeLivingBeardSalve.0fda94": "Bálsamo para barba de Y'allternative Living, hecho a mano en Landrum, SC",
     "auto.yallternativeLivingHandmadeSmall.068095": "Ungüento artesanal en lotes pequeños, aceite corporal con brillo y botánicos de Y'allternative Living elaborados en Landrum, SC",
     "auto.yallternativeLivingSoakProduct.11cc09": "Sales de baño de Y'allternative Living sobre la puerta trasera de una camioneta en un camino rural",
-    "auto.yallternativeLivingUnisexTee.8c50e1": "Camiseta unisex de Y'allternative Living, nuestro diseño insignia"
+    "auto.yallternativeLivingUnisexTee.8c50e1": "Camiseta unisex de Y'allternative Living, nuestro diseño insignia",
+    "tpl.quantityLowered": "Solo quedan {count} de {product}, así que tu carrito ahora tiene {count} en lugar de {asked}. Revisa el total y vuelve a tocar Finalizar compra.",
+    "tpl.ticketHolders": "{place}. Solo para quienes tienen boleto."
   }
 }
