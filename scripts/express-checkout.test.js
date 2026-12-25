@@ -938,6 +938,207 @@ async function run() {
   );
 
   await checkAsync(
+    "Atomic D1 promo_redemptions prevents concurrent Express create race for max_redemptions=1",
+    async () => {
+      const origFetch = global.fetch;
+      const rawDb = await makeFreshStateDb();
+      const promo = makePromoMock("RACEONE", { percent: 10, maxRedemptions: 1 });
+
+      // Async-hop D1 wrapper so non-atomic SELECT+INSERT interleaves across requests.
+      const hop = () => new Promise((resolve) => setTimeout(resolve, 5));
+      const wrapStmt = (stmt) => ({
+        bind(...args) {
+          return wrapStmt(stmt.bind(...args));
+        },
+        async run() {
+          await hop();
+          return stmt.run();
+        },
+        async first(col) {
+          await hop();
+          return stmt.first(col);
+        },
+        async all() {
+          await hop();
+          return stmt.all();
+        }
+      });
+      const asyncDb = {
+        prepare(sql) {
+          return wrapStmt(rawDb.prepare(sql));
+        },
+        batch(stmts) {
+          return rawDb.batch(stmts);
+        }
+      };
+
+      const canceledPis = [];
+      let piSeq = 0;
+      try {
+        global.fetch = makeFetchMock(async (url, opts) => {
+          if (url.includes("/v1/promotion_codes")) {
+            return new Response(JSON.stringify({ data: [promo] }), { status: 200 });
+          }
+          if (
+            url.includes("/v1/payment_intents") &&
+            opts &&
+            opts.method === "POST" &&
+            !url.includes("/cancel")
+          ) {
+            piSeq++;
+            return new Response(
+              JSON.stringify({
+                id: `pi_test_race_${piSeq}`,
+                client_secret: `pi_test_race_${piSeq}_secret`
+              }),
+              { status: 200 }
+            );
+          }
+          if (url.includes("/cancel")) {
+            canceledPis.push(url);
+            return new Response(JSON.stringify({ id: "pi_canceled", status: "canceled" }), {
+              status: 200
+            });
+          }
+          return null;
+        });
+
+        const env = {
+          SITE_ORIGIN: SITE,
+          STRIPE_SECRET_KEY: "sk_test_express",
+          STRIPE_TAX_ENABLED: "false",
+          STATE_DB: asyncDb
+        };
+        const makeReq = () =>
+          new Request(`${SITE}/api/express-checkout`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json", Origin: SITE },
+            body: JSON.stringify({
+              action: "create",
+              items: [{ id: sampleProduct.id, qty: 1 }],
+              discountCode: "RACEONE"
+            })
+          });
+
+        const [res1, res2] = await Promise.all([
+          worker.fetch(makeReq(), env, { waitUntil() {} }),
+          worker.fetch(makeReq(), env, { waitUntil() {} })
+        ]);
+        const [body1, body2] = await Promise.all([res1.json(), res2.json()]);
+        const pairs = [
+          { status: res1.status, body: body1 },
+          { status: res2.status, body: body2 }
+        ];
+        const winners = pairs.filter((p) => p.status === 200);
+        const losers = pairs.filter((p) => p.status === 400);
+        assert.strictEqual(winners.length, 1, `expected 1 winner, got ${JSON.stringify(pairs)}`);
+        assert.strictEqual(losers.length, 1, `expected 1 loser, got ${JSON.stringify(pairs)}`);
+        assert.strictEqual(losers[0].body.promo && losers[0].body.promo.reason, "expired");
+        assert.strictEqual(canceledPis.length, 1, "rejected PaymentIntent must be canceled");
+
+        const rowsRes = await rawDb
+          .prepare("SELECT session_id, state FROM promo_redemptions WHERE promo_id = ?")
+          .bind("promo_RACEONE")
+          .all();
+        const activeRows = (rowsRes.results || []).filter((r) => r.state === "active");
+        assert.strictEqual(
+          activeRows.length,
+          1,
+          "promo_redemptions must have exactly 1 active row"
+        );
+      } finally {
+        global.fetch = origFetch;
+      }
+    }
+  );
+
+  await checkAsync(
+    "Express checkout fails closed and cancels PaymentIntent when D1 reserve throws for capped promo",
+    async () => {
+      const origFetch = global.fetch;
+      const rawDb = await makeFreshStateDb();
+      const promo = makePromoMock("D1ERR1", { percent: 10, maxRedemptions: 1 });
+
+      // Fail only on INSERT INTO promo_redemptions so pre-check passes and reserve throws.
+      const failingDb = {
+        prepare(sql) {
+          if (/INSERT INTO promo_redemptions/i.test(sql)) {
+            return {
+              bind() {
+                return {
+                  async run() {
+                    throw new Error("D1_ERROR: database is locked");
+                  }
+                };
+              }
+            };
+          }
+          return rawDb.prepare(sql);
+        },
+        batch(stmts) {
+          return rawDb.batch(stmts);
+        }
+      };
+
+      const canceledPis = [];
+      try {
+        global.fetch = makeFetchMock(async (url, opts) => {
+          if (url.includes("/v1/promotion_codes")) {
+            return new Response(JSON.stringify({ data: [promo] }), { status: 200 });
+          }
+          if (
+            url.includes("/v1/payment_intents") &&
+            opts &&
+            opts.method === "POST" &&
+            !url.includes("/cancel")
+          ) {
+            return new Response(
+              JSON.stringify({
+                id: "pi_test_d1_err",
+                client_secret: "pi_test_d1_err_secret"
+              }),
+              { status: 200 }
+            );
+          }
+          if (url.includes("/cancel")) {
+            canceledPis.push(url);
+            return new Response(JSON.stringify({ id: "pi_test_d1_err", status: "canceled" }), {
+              status: 200
+            });
+          }
+          return null;
+        });
+
+        const env = {
+          SITE_ORIGIN: SITE,
+          STRIPE_SECRET_KEY: "sk_test_express",
+          STRIPE_TAX_ENABLED: "false",
+          STATE_DB: failingDb
+        };
+        const res = await worker.fetch(
+          new Request(`${SITE}/api/express-checkout`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json", Origin: SITE },
+            body: JSON.stringify({
+              action: "create",
+              items: [{ id: sampleProduct.id, qty: 1 }],
+              discountCode: "D1ERR1"
+            })
+          }),
+          env,
+          { waitUntil() {} }
+        );
+        const body = await res.json();
+        assert.strictEqual(res.status, 503, `expected 503 on D1 error, got ${res.status}`);
+        assert.strictEqual(body.promo && body.promo.reason, "unavailable");
+        assert.strictEqual(canceledPis.length, 1, "PaymentIntent must be canceled on D1 error");
+      } finally {
+        global.fetch = origFetch;
+      }
+    }
+  );
+
+  await checkAsync(
     "Fix 2: payment_intent.succeeded commits Stripe Tax transaction (idempotent on already-used, retryable on 5xx)",
     async () => {
       const origFetch = global.fetch;

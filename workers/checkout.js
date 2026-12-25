@@ -268,6 +268,7 @@ import {
 } from "./routes/retention.js";
 import { giftCardLedger, LedgerError, normalizeCode } from "./state/gift-card-ledger.js";
 import {
+  hasPromoRedemptionCap,
   isPromoExhaustedInD1,
   releasePromoRedemption,
   reservePromoRedemption
@@ -3074,7 +3075,9 @@ async function handleCheckout(request, env, ctx, origin) {
       // does not increment promotion_code.times_redeemed on discounts[0][coupon]).
       let promoReservedInD1 = false;
       if (activeGiftCardRedemptions.length > 0 && promoCodeMeta && env.STATE_DB) {
+        const promoHasCap = hasPromoRedemptionCap(promoCodeMeta);
         let promoRes = { ok: true };
+        let promoErrored = false;
         try {
           promoRes = await reservePromoRedemption(env.STATE_DB, {
             sessionId: session.id,
@@ -3087,7 +3090,11 @@ async function handleCheckout(request, env, ctx, origin) {
             stripeCouponTimesRedeemed: promoCodeMeta.stripeCouponTimesRedeemed
           });
         } catch (promoErr) {
+          promoErrored = true;
           console.error("checkout: D1 promo_redemptions reserve failed:", promoErr);
+          if (promoHasCap) {
+            promoRes = { ok: false, reason: "unavailable" };
+          }
         }
         if (!promoRes.ok) {
           await unwindRefusedSession(env, session.id, appliedGiftCardCouponId);
@@ -3096,11 +3103,18 @@ async function handleCheckout(request, env, ctx, origin) {
           } catch (unwindErr) {
             console.error(`Promo unwind: releasing inventory for ${session.id} threw:`, unwindErr);
           }
+          if (promoRes.reason === "unavailable") {
+            throw new ClientError(PROMO_COPY.unavailable, 503, {
+              promo: { code: promoCodeMeta.code, applied: false, reason: "unavailable" }
+            });
+          }
           throw new ClientError(PROMO_COPY.expired, 400, {
             promo: { code: promoCodeMeta.code, applied: false, reason: "expired" }
           });
         }
-        promoReservedInD1 = true;
+        if (!promoErrored) {
+          promoReservedInD1 = true;
+        }
       }
 
       // Take the holds LAST, against the session that now exists, in
@@ -3908,7 +3922,9 @@ async function handleExpressCheckout(request, env, ctx, origin) {
 
     let promoReservedInD1 = false;
     if (promoCodeMeta && env && env.STATE_DB) {
+      const promoHasCap = hasPromoRedemptionCap(promoCodeMeta);
       let promoRes = { ok: true };
+      let promoErrored = false;
       try {
         promoRes = await reservePromoRedemption(env.STATE_DB, {
           sessionId: pi.id,
@@ -3921,16 +3937,27 @@ async function handleExpressCheckout(request, env, ctx, origin) {
           stripeCouponTimesRedeemed: promoCodeMeta.stripeCouponTimesRedeemed
         });
       } catch (promoErr) {
+        promoErrored = true;
         console.error("express-checkout: D1 promo_redemptions reserve failed:", promoErr);
+        if (promoHasCap) {
+          promoRes = { ok: false, reason: "unavailable" };
+        }
       }
       if (!promoRes.ok) {
         await cancelPaymentIntent(env, pi.id).catch(() => {});
         await releaseInventoryForSession({ id: pi.id }, env, "promo-unwind").catch(() => {});
+        if (promoRes.reason === "unavailable") {
+          throw new ClientError(PROMO_COPY.unavailable, 503, {
+            promo: { code: promoCodeMeta.code, applied: false, reason: "unavailable" }
+          });
+        }
         throw new ClientError(PROMO_COPY.expired, 400, {
           promo: { code: promoCodeMeta.code, applied: false, reason: "expired" }
         });
       }
-      promoReservedInD1 = true;
+      if (!promoErrored) {
+        promoReservedInD1 = true;
+      }
     }
 
     if (activeGiftCardRedemptions.length > 0) {
