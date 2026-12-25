@@ -46,20 +46,22 @@
 
 const fs = require("fs");
 const path = require("path");
-const crypto = require("crypto");
 const puppeteer = require("puppeteer");
-const { createStaticServer: createSiteServer, listenLoopback } = require("./serve.js");
+const { digestEnglish } = require("./build-site-data.js");
+const {
+  DOM_SKIP_RULES,
+  buildTemplateMatchers,
+  matchingTemplateKey,
+  openSearchModal,
+  openQuizModal,
+  createStaticServer,
+  pause,
+  readJsonIfPresent
+} = require("./lib/i18n-tooling.js");
 
 const PORT = 8087;
 const ROOT = path.resolve(__dirname, "..");
 const LOCALE_CODES = ["en", "es"];
-
-function createStaticServer(port) {
-  // serve.js's server, not a copy of path.join(ROOT, req.url): the copy that
-  // lived here served /../../etc/passwd, /.git and node_modules and had no
-  // symlink or Host check (red team, 2026-10-09).
-  return listenLoopback(createSiteServer(ROOT), port, { fallbackToEphemeral: true });
-}
 
 /* All four trust/policy pages (terms, privacy, policies, safety) are now
    translated in full; privacy.html and terms.html still carry the visible
@@ -110,26 +112,17 @@ function collectPages() {
    has no business being in the dictionary.
    --------------------------------------------------------------- */
 function inPageCollect(opts) {
-  const SKIP_TAGS = ["SCRIPT", "STYLE", "NOSCRIPT", "CODE", "PRE", "TEMPLATE"];
-  const SKIP_CLASSES = [
-    "notranslate",
-    "skiptranslate",
-    "brand",
-    "brand-word",
-    "lang-selector-wrap",
-    "lang-dropdown",
-    "lang-toggle"
-  ];
+  const skipRules = opts.skipRules;
 
   function shouldSkipElement(el) {
     if (!el || el.nodeType !== 1) return false;
     const tag = el.tagName ? el.tagName.toUpperCase() : "";
-    if (SKIP_TAGS.indexOf(tag) !== -1) return true;
-    if (el.id === "langSelectorWrap" || el.id === "tawk-chat-container") return true;
+    if (skipRules.tags.indexOf(tag) !== -1) return true;
+    if (el.id && skipRules.ids.indexOf(el.id) !== -1) return true;
     if (el.getAttribute && el.getAttribute("translate") === "no") return true;
     if (el.classList) {
-      for (let i = 0; i < SKIP_CLASSES.length; i++) {
-        if (el.classList.contains(SKIP_CLASSES[i])) return true;
+      for (let i = 0; i < skipRules.classes.length; i++) {
+        if (el.classList.contains(skipRules.classes[i])) return true;
       }
     }
     return false;
@@ -217,8 +210,6 @@ function inPageCollect(opts) {
   return found;
 }
 
-const pause = (ms) => new Promise((r) => setTimeout(r, ms));
-
 /* ---------------------------------------------------------------
    Dynamic surfaces: what only exists after JavaScript has run, and so
    appears in no .html file on disk. Driving them in a real browser is the
@@ -256,76 +247,28 @@ const SURFACES = [
   {
     name: "search-modal-idle",
     page: "index.html",
-    run: async (page) => {
-      await page.evaluate(() => {
-        const btn = document.getElementById("globalSearchTrigger");
-        if (btn) btn.click();
-      });
-      await pause(500);
-    }
+    run: (page) => openSearchModal(page)
   },
   {
     name: "search-modal-results",
     page: "index.html",
-    run: async (page) => {
-      await page.evaluate(() => {
-        const btn = document.getElementById("globalSearchTrigger");
-        if (btn) btn.click();
-      });
-      await pause(400);
-      await page.evaluate(() => {
-        const input = document.querySelector(
-          "#global-search-modal input[type='search'], #globalSearchInput"
-        );
-        if (input) {
-          input.value = "salve";
-          input.dispatchEvent(new Event("input", { bubbles: true }));
-        }
-      });
-      await pause(700);
-    }
+    run: (page) => openSearchModal(page, "salve")
   },
   {
     name: "search-modal-empty",
     page: "index.html",
-    run: async (page) => {
-      await page.evaluate(() => {
-        const btn = document.getElementById("globalSearchTrigger");
-        if (btn) btn.click();
-      });
-      await pause(400);
-      await page.evaluate(() => {
-        const input = document.querySelector(
-          "#global-search-modal input[type='search'], #globalSearchInput"
-        );
-        if (input) {
-          input.value = "zzzznope";
-          input.dispatchEvent(new Event("input", { bubbles: true }));
-        }
-      });
-      await pause(700);
-    }
+    run: (page) => openSearchModal(page, "zzzznope")
   },
   {
     name: "quiz-modal",
     page: "shop.html",
-    run: async (page) => {
-      await page.evaluate(() => {
-        const btn = document.getElementById("open-apothecary-quiz-btn");
-        if (btn) btn.click();
-      });
-      await pause(600);
-    }
+    run: (page) => openQuizModal(page)
   },
   {
     name: "quiz-results",
     page: "shop.html",
     run: async (page) => {
-      await page.evaluate(() => {
-        const btn = document.getElementById("open-apothecary-quiz-btn");
-        if (btn) btn.click();
-      });
-      await pause(500);
+      await openQuizModal(page);
       await page.evaluate(() => {
         ["quiz-vibe", "quiz-need", "quiz-intent"].forEach((n) => {
           const inp = document.querySelector('input[name="' + n + '"]');
@@ -398,47 +341,6 @@ const SURFACES = [
 ];
 
 const keyOf = (entry) => entry.kind + "|" + entry.text;
-const digest = (s) => crypto.createHash("sha1").update(s, "utf8").digest("hex").slice(0, 10);
-
-/* ---------------------------------------------------------------
-   Template recognition for --sync's "reachable but not in the dictionary"
-   list. A "tpl.*" dictionary phrase like "Add {amount} Gift Card to Cart"
-   never appears literally anywhere -- translator.js fills the {placeholder}s
-   in at runtime (see its file header) -- so without this, every finished
-   string it produces ("Add $25 Gift Card to Cart", "Add $50 Gift Card to
-   Cart", one per amount a shopper could type) would show up here forever,
-   looking like an ever-growing pile of untranslated copy. Turning each
-   template into a regex (escape the literal parts, turn each {name} into a
-   capture group) and matching the live site's strings against it is what
-   lets --sync recognize "this IS covered, just not by an exact-value key"
-   instead of the alternative of hand-maintaining a list of literal example
-   strings to ignore, which would silently go stale the moment a product
-   name or a CMS-authored reward changed.
-   --------------------------------------------------------------- */
-function buildTemplateMatchers(enPhrases) {
-  const matchers = [];
-  Object.keys(enPhrases || {}).forEach((key) => {
-    if (key.indexOf("tpl.") !== 0) return;
-    const template = enPhrases[key];
-    if (typeof template !== "string" || template.indexOf("{") === -1) return;
-    const escaped = template.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-    const pattern = escaped.replace(/\\\{(\w+)\\\}/g, "(.+?)");
-    try {
-      matchers.push({ key: key, regex: new RegExp("^" + pattern + "$", "u") });
-    } catch {
-      // An unbuildable pattern just means this key can't be recognized here;
-      // it still fails loud in validateDictionaryCoverage if truly dead.
-    }
-  });
-  return matchers;
-}
-
-function matchingTemplateKey(matchers, text) {
-  for (let i = 0; i < matchers.length; i++) {
-    if (matchers[i].regex.test(text)) return matchers[i].key;
-  }
-  return null;
-}
 
 async function collectFrom(browser, origin, pageName, surface) {
   const page = await browser.newPage();
@@ -449,7 +351,11 @@ async function collectFrom(browser, origin, pageName, surface) {
       timeout: 45000
     });
     const isLegal = LEGAL_PAGES.indexOf(pageName) !== -1;
-    const opts = { excludedSelectors: EXCLUDED_SELECTORS, legalBody: isLegal };
+    const opts = {
+      excludedSelectors: EXCLUDED_SELECTORS,
+      legalBody: isLegal,
+      skipRules: DOM_SKIP_RULES
+    };
     const before = await page.evaluate(inPageCollect, opts);
     if (!surface) return { before, after: [] };
     await surface.run(page);
@@ -458,12 +364,6 @@ async function collectFrom(browser, origin, pageName, surface) {
   } finally {
     await page.close().catch(() => {});
   }
-}
-
-function readJsonIfPresent(rel) {
-  const p = path.join(ROOT, rel);
-  if (!fs.existsSync(p)) return null;
-  return JSON.parse(fs.readFileSync(p, "utf8"));
 }
 
 (async () => {
@@ -488,7 +388,7 @@ function readJsonIfPresent(rel) {
     Object.keys(enDoc.phrases)
       .sort()
       .forEach((k) => {
-        out.basis[k] = digest(enDoc.phrases[k]);
+        out.basis[k] = digestEnglish(enDoc.phrases[k]);
       });
     out.note =
       "sha1-10 of each English value at the moment all five translations were " +
@@ -651,7 +551,7 @@ function readJsonIfPresent(rel) {
     const recorded = basis.basis ? basis.basis[key] : undefined;
     if (recorded === undefined) {
       stale.push(key + " (never recorded -- translations unverified)");
-    } else if (recorded !== digest(en.phrases[key])) {
+    } else if (recorded !== digestEnglish(en.phrases[key])) {
       stale.push(
         key + " (English changed since translation: " + JSON.stringify(en.phrases[key]) + ")"
       );
