@@ -234,6 +234,87 @@ outputs.forEach((o) => {
   );
 });
 
+/* ---------- /admin/* vs public /* CSP directives for HEIC decoding ----------
+   Sveltia CMS decodes HEIC uploads via @discourse/heic@1.0.0 (WebAssembly)
+   inside a blob: module Web Worker. /admin/* must allow 'wasm-unsafe-eval'
+   in script-src and `worker-src 'self' blob:` while keeping 'unsafe-eval'
+   blocked and leaving the public /* policy untouched. */
+console.log("\nTesting /admin/* and public /* CSP directives...");
+
+function parseCspDirectives(csp) {
+  const map = {};
+  csp.split(";").forEach((part) => {
+    const trimmed = part.trim();
+    if (!trimmed) return;
+    const tokens = trimmed.split(/\s+/);
+    map[tokens[0]] = tokens.slice(1);
+  });
+  return map;
+}
+
+function extractHeadersCsp(headersText, routePattern) {
+  const match = headersText.match(
+    new RegExp(routePattern + "\\s*\\n\\s*Content-Security-Policy:\\s*(.+)")
+  );
+  return match ? match[1].trim() : null;
+}
+
+function extractNetlifyCsp(tomlText, routeFor) {
+  const parts = tomlText.split(new RegExp('^\\s*for\\s*=\\s*"' + routeFor + '"', "m"));
+  if (parts.length < 2) return null;
+  const block = parts[1].split(/^\[\[headers\]\]/m)[0];
+  const match = block.match(/Content-Security-Policy\s*=\s*"((?:[^"\\]|\\.)*)"/);
+  return match ? match[1].replace(/\\"/g, '"') : null;
+}
+
+const headersText = fs.readFileSync(path.join(ROOT, "_headers"), "utf8");
+const netlifyText = fs.readFileSync(path.join(ROOT, "netlify.toml"), "utf8");
+
+const adminCspSources = [
+  { name: "_headers", value: extractHeadersCsp(headersText, "\\/admin\\/\\*") },
+  { name: "netlify.toml", value: extractNetlifyCsp(netlifyText, "\\/admin\\/\\*") }
+];
+
+adminCspSources.forEach(({ name, value }) => {
+  assert(typeof value === "string" && value.length > 0, `${name} defines a /admin/* CSP`);
+  const directives = value ? parseCspDirectives(value) : {};
+  const scriptSrc = directives["script-src"] || [];
+  const workerSrc = directives["worker-src"] || [];
+  assert(scriptSrc[0] === "'self'", `${name} /admin/* script-src keeps 'self' first`);
+  assert(
+    scriptSrc.includes("'wasm-unsafe-eval'"),
+    `${name} /admin/* script-src allows 'wasm-unsafe-eval' for @discourse/heic`
+  );
+  assert(
+    !scriptSrc.includes("'unsafe-eval'") && !(value || "").includes("'unsafe-eval'"),
+    `${name} /admin/* CSP omits 'unsafe-eval'`
+  );
+  assert(
+    workerSrc.includes("'self'") && workerSrc.includes("blob:"),
+    `${name} /admin/* CSP sets worker-src 'self' blob:`
+  );
+});
+
+const publicCspSources = [
+  { name: "_headers", value: extractHeadersCsp(headersText, "^\\/\\*") },
+  { name: "netlify.toml", value: extractNetlifyCsp(netlifyText, "\\/\\*") }
+];
+
+publicCspSources.forEach(({ name, value }) => {
+  assert(typeof value === "string" && value.length > 0, `${name} defines a public /* CSP`);
+  const directives = value ? parseCspDirectives(value) : {};
+  const workerSrc = directives["worker-src"] || [];
+  const scriptSrc = directives["script-src"] || [];
+  assert(
+    !(value || "").includes("'wasm-unsafe-eval'"),
+    `${name} public /* CSP does not allow 'wasm-unsafe-eval'`
+  );
+  assert(
+    !workerSrc.includes("blob:") && !scriptSrc.includes("blob:"),
+    `${name} public /* CSP does not allow blob: workers`
+  );
+});
+
 if (failed > 0) {
   console.error(`\n${failed} test(s) failed.`);
   process.exit(1);
