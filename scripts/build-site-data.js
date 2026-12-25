@@ -4983,12 +4983,15 @@ function buildSiteData() {
 
   const faqVisibleHtml = FAQ.map(function (item, i) {
     const renderedAnswer = renderFaqAnswerHtml(item.answer);
+    const category = (item.category && String(item.category).trim()) || "General";
     /* id="faq-N" is the anchor the search index links to (faq.html#faq-N,
        see the searchFaq entries above); without it every FAQ search result
        landed at the top of the page. */
     const block =
       '        <div class="reveal" id="faq-' +
       i +
+      '" data-faq-category="' +
+      escapeHtml(category) +
       '">\n' +
       "          <h2>" +
       escapeHtml(item.question) +
@@ -5007,6 +5010,64 @@ function buildSiteData() {
   }
   faqHtml = faqHtml.replace(faqMarkerRe, function (m, start, end) {
     return start + "\n" + faqVisibleHtml + "\n        " + end;
+  });
+
+  /* Progressive-enhancement filter toolbar above FAQ:START. Ships hidden so
+     visitors without JavaScript see all 24 Q&A blocks and the collapsed
+     nav.page-index without dead controls; main.js unhides it on init. */
+  const faqFiltersRe = /(<!-- FAQ_FILTERS:START -->)[\s\S]*?(<!-- FAQ_FILTERS:END -->)/;
+  if (!faqFiltersRe.test(faqHtml)) {
+    throw new Error(
+      "Could not find the FAQ_FILTERS:START/FAQ_FILTERS:END markers in faq.html -- aborting so the filter toolbar is not silently dropped."
+    );
+  }
+  const faqCategories = [];
+  FAQ.forEach(function (item) {
+    const cat = item.category && String(item.category).trim();
+    if (cat && faqCategories.indexOf(cat) === -1) {
+      faqCategories.push(cat);
+    }
+  });
+  const faqFilterPillsHtml = [
+    '          <button type="button" class="filter-pill active" data-faq-filter="all" aria-pressed="true">All</button>'
+  ]
+    .concat(
+      faqCategories.map(function (cat) {
+        const escCat = escapeHtml(cat);
+        return (
+          '          <button type="button" class="filter-pill" data-faq-filter="' +
+          escCat +
+          '" aria-pressed="false">' +
+          escCat +
+          "</button>"
+        );
+      })
+    )
+    .join("\n");
+  const faqCountLabel =
+    "Showing " + FAQ.length + " of " + FAQ.length + (FAQ.length === 1 ? " question" : " questions");
+  const faqFiltersHtml =
+    '      <div class="faq-filters" id="faqFilters" hidden>\n' +
+    '        <div class="faq-filter-search">\n' +
+    '          <label class="sr-only" for="faqSearchInput">Search frequently asked questions</label>\n' +
+    '          <input type="search" id="faqSearchInput" name="faq-search" class="faq-search-input" placeholder="Search questions (e.g. shipping, returns, almond, gift card)..." autocomplete="off">\n' +
+    "        </div>\n" +
+    '        <div class="filter-row faq-filter-pills" role="group" aria-label="Filter questions by topic">\n' +
+    faqFilterPillsHtml +
+    "\n        </div>\n" +
+    '        <p class="faq-filter-count" id="faqFilterCount" aria-live="polite" aria-atomic="true">' +
+    faqCountLabel +
+    "</p>\n" +
+    '        <div class="faq-empty" id="faqEmptyState" hidden>\n' +
+    "          <p>No questions match your filter.</p>\n" +
+    '          <div class="faq-empty-actions">\n' +
+    '            <button type="button" class="btn btn-outline" id="faqResetBtn">Show all questions</button>\n' +
+    '            <a class="btn btn-primary" href="contact.html">Contact Us</a>\n' +
+    "          </div>\n" +
+    "        </div>\n" +
+    "      </div>";
+  faqHtml = faqHtml.replace(faqFiltersRe, function (m, start, end) {
+    return start + "\n" + faqFiltersHtml + "\n      " + end;
   });
 
   /* The question index under the hero: the same questions, in the same
