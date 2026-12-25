@@ -9254,7 +9254,7 @@
         }).length;
         eyebrowProductCount.textContent = activeHandmade;
       }
-      renderActiveFilters();
+      renderActiveFilters(medical);
       syncSheetApplyCount();
     }
 
@@ -9371,7 +9371,7 @@
     var filterCountBadge = document.getElementById("shopFilterCount");
     var filterOpenBtn = document.getElementById("shopFilterOpenBtn");
 
-    function activeChips() {
+    function activeChips(medical) {
       var chips = [];
       if (state.filter !== "all") {
         chips.push({ kind: "category", label: catLabel[state.filter] || state.filter });
@@ -9380,13 +9380,18 @@
         chips.push({ kind: "concern", label: concernLabel[state.concern] || state.concern });
       }
       if (state.scent !== "all") chips.push({ kind: "scent", label: state.scent });
-      var q = String(state.query || "").trim();
+      /* Never quote a routed medical/pest word back into rendered page text
+         (legal brief 2026-09-04, section 7(c)): use only the stripped query
+         when the router matched, and omit the chip if nothing ordinary remains. */
+      var q = medical
+        ? String(medical.strippedQuery || "").trim()
+        : String(state.query || "").trim();
       if (q) chips.push({ kind: "q", label: "“" + q + "”" });
       return chips;
     }
 
-    function renderActiveFilters() {
-      var chips = activeChips();
+    function renderActiveFilters(medical) {
+      var chips = activeChips(medical);
       /* The badge counts filters, not the search: the search box is always
          on screen next to the button, so its own text is its indicator. */
       var filterCount = chips.filter(function (c) {
