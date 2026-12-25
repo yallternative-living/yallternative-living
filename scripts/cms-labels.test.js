@@ -1635,6 +1635,115 @@ assert.strictEqual(
   "preSave deduplicates colliding volumePricing slugs"
 );
 
+// storeConfig categories, concerns, bundles: blank IDs get unique lowercase slugs matching build-site-data.js
+const immCatalogConfig = makeImmMap({
+  categories: makeImmList([
+    makeImmMap({ id: "salves", label: "Salves & Balms" }),
+    makeImmMap({ id: "", label: "Salves" }),
+    makeImmMap({ id: "  ", label: "Herbal Teas & Elixirs" }),
+    makeImmMap({ id: "", label: "" })
+  ]),
+  concerns: makeImmList([
+    makeImmMap({ id: "dry-skin", name: "Dry, Rough Skin" }),
+    makeImmMap({ id: "", name: "Dry Skin" }),
+    makeImmMap({ id: "", name: "Porch Vibes" }),
+    makeImmMap({ id: "", name: "!!!" })
+  ]),
+  bundles: makeImmList([
+    makeImmMap({ id: "starter-set", name: "Starter Set" }),
+    makeImmMap({ id: "", name: "Starter Set" }),
+    makeImmMap({ id: "", name: "Summer Solstice Box" }),
+    makeImmMap({ id: "", name: "" })
+  ]),
+  volumePricing: makeImmList([
+    makeImmMap({ id: "salves-2oz", name: "2 oz Salve Multi-Buy" }),
+    makeImmMap({ id: "", name: "3+ Soap Bundle" })
+  ])
+});
+const nextCatalogConfig = ensureAutoIdsInValue(immCatalogConfig);
+assert.strictEqual(
+  nextCatalogConfig.get("categories").get(0).get("id"),
+  "salves",
+  "preserves existing category id"
+);
+assert.strictEqual(
+  nextCatalogConfig.get("categories").get(1).get("id"),
+  "salves-2",
+  "deduplicates colliding category slug against existing id"
+);
+assert.strictEqual(
+  nextCatalogConfig.get("categories").get(2).get("id"),
+  "herbal-teas-elixirs",
+  "generates slug from label for blank category id"
+);
+assert.strictEqual(
+  nextCatalogConfig.get("categories").get(3).get("id"),
+  "category-4",
+  "falls back to category-<1-based-index> when category label slug is empty"
+);
+assert.strictEqual(
+  nextCatalogConfig.get("concerns").get(0).get("id"),
+  "dry-skin",
+  "preserves existing concern id"
+);
+assert.strictEqual(
+  nextCatalogConfig.get("concerns").get(1).get("id"),
+  "dry-skin-2",
+  "deduplicates colliding concern slug against existing id"
+);
+assert.strictEqual(
+  nextCatalogConfig.get("concerns").get(2).get("id"),
+  "porch-vibes",
+  "generates slug from name for blank concern id"
+);
+assert.strictEqual(
+  nextCatalogConfig.get("concerns").get(3).get("id"),
+  "concern-4",
+  "falls back to concern-<1-based-index> when concern name slug is empty"
+);
+assert.strictEqual(
+  nextCatalogConfig.get("bundles").get(0).get("id"),
+  "starter-set",
+  "preserves existing bundle id"
+);
+assert.strictEqual(
+  nextCatalogConfig.get("bundles").get(1).get("id"),
+  "starter-set-2",
+  "deduplicates colliding bundle slug against existing id"
+);
+assert.strictEqual(
+  nextCatalogConfig.get("bundles").get(2).get("id"),
+  "summer-solstice-box",
+  "generates slug from name for blank bundle id"
+);
+assert.strictEqual(
+  nextCatalogConfig.get("bundles").get(3).get("id"),
+  "bundle-4",
+  "falls back to bundle-<1-based-index> when bundle name slug is empty"
+);
+assert.strictEqual(
+  nextCatalogConfig.get("volumePricing").get(1).get("id"),
+  "3-soap-bundle",
+  "generates slug for blank volumePricing id alongside categories, concerns, and bundles"
+);
+assert.strictEqual(
+  ensureAutoIdsInValue(nextCatalogConfig),
+  nextCatalogConfig,
+  "ensureAutoIdsInValue returns original storeConfig reference when all IDs already exist"
+);
+
+// Product payloads carry concerns as a string array; ensureAutoIdsInValue must return original reference
+const productWithStringConcerns = {
+  id: "sleep-salve",
+  name: "Sleep Salve",
+  concerns: ["sleep-relaxation", "dry-skin"]
+};
+assert.strictEqual(
+  ensureAutoIdsInValue(productWithStringConcerns),
+  productWithStringConcerns,
+  "ensureAutoIdsInValue leaves string-array concerns on product entries untouched"
+);
+
 // Social feed: blank ID gets unique slug; existing IDs are preserved
 const nextSocialData = ensureAutoIdsInValue({
   posts: [

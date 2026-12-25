@@ -310,6 +310,28 @@ const SAMPLE_CONTEXT = {
     "Malformed qualifyingVariant fails"
   );
 
+  // Blank volumePricing.id fix hint must guide editors to editable Deal name, not read-only Deal ID
+  const blankVolIssues = rules.validateVolumePricing(
+    [
+      {
+        id: "",
+        name: "",
+        category: "salves",
+        minQuantity: 2,
+        unitPrice: 15,
+        label: "2+ for $15"
+      }
+    ],
+    ["salves"],
+    []
+  );
+  const blankIdIssue = blankVolIssues.find((i) => i.ruleId === "volume-pricing-id-required");
+  assert(blankIdIssue, "Blank volumePricing.id emits volume-pricing-id-required");
+  assert(
+    /Deal name/i.test(blankIdIssue.fix) && !/Enter a unique short ID/i.test(blankIdIssue.fix),
+    "volume-pricing-id-required fix hint must direct editors to Deal name rather than read-only Deal ID"
+  );
+
   // Non-blocking warning when qualifying product price <= unitPrice
   const warnIssues = rules.validateVolumePricing(
     [
@@ -625,6 +647,94 @@ console.log("--- 3. Testing preSave blocking, decimal normalization first, & err
     mockBanner.textContent.includes("Sale price") &&
       mockBanner.textContent.includes("Pairs well with"),
     "Error banner must name the affected fields in plain language"
+  );
+
+  // Unchained storeConfig preSave validation auto-populates blank IDs for volumePricing
+  // and categories before validating, so a new deal targeting a newly added category passes!
+  mockBanner.hidden = true;
+  mockBanner.textContent = "";
+  const unchainedStoreConfigEvent = {
+    entry: {
+      get: (k) =>
+        k === "collection"
+          ? "storeConfig"
+          : k === "data"
+            ? {
+                categories: [
+                  { id: "salves", label: "Salves & Balms" },
+                  { id: "", label: "Herbal Soaps" }
+                ],
+                concerns: [{ id: "", name: "Porch Vibes" }],
+                bundles: [],
+                sales: [],
+                volumePricing: [
+                  {
+                    id: "",
+                    name: "3+ Herbal Soaps Deal",
+                    category: "herbal-soaps",
+                    minQuantity: 3,
+                    unitPrice: 8,
+                    label: "3+ for $8 each",
+                    enabled: true
+                  }
+                ]
+              }
+            : undefined
+    }
+  };
+  cmsLabels.handlePreSaveValidate(unchainedStoreConfigEvent, {
+    context: SAMPLE_CONTEXT,
+    banner: mockBanner,
+    hash: "#/collections/storeConfig"
+  });
+  assert.strictEqual(
+    mockBanner.hidden,
+    true,
+    "Unchained storeConfig preSave with new blank-ID deal and new blank-ID category must pass"
+  );
+
+  // If the editor leaves Deal name blank on a new deal, handlePreSaveValidate blocks on Deal name, not Deal ID
+  const blankNameDealEvent = {
+    entry: {
+      get: (k) =>
+        k === "collection"
+          ? "storeConfig"
+          : k === "data"
+            ? {
+                categories: [{ id: "salves", label: "Salves & Balms" }],
+                volumePricing: [
+                  {
+                    id: "",
+                    name: "",
+                    category: "salves",
+                    minQuantity: 2,
+                    unitPrice: 15,
+                    label: "2+ for $15 each",
+                    enabled: true
+                  }
+                ]
+              }
+            : undefined
+    }
+  };
+  let blankNameErr = null;
+  try {
+    cmsLabels.handlePreSaveValidate(blankNameDealEvent, {
+      context: SAMPLE_CONTEXT,
+      banner: mockBanner,
+      hash: "#/collections/storeConfig"
+    });
+  } catch (err) {
+    blankNameErr = err;
+  }
+  assert(blankNameErr, "Deal with blank Deal name must still be blocked");
+  assert(
+    !blankNameErr.validationIssues.some((i) => i.ruleId === "volume-pricing-id-required"),
+    "Blank-ID deal must not fail with volume-pricing-id-required during unchained handlePreSaveValidate"
+  );
+  assert(
+    blankNameErr.validationIssues.some((i) => i.ruleId === "volume-pricing-name"),
+    "Blank-name deal must fail with volume-pricing-name"
   );
 }
 

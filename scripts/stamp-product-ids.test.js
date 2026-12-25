@@ -217,7 +217,7 @@ console.log("✓ CLI execution verified");
     "cms-publish.yml must invoke node scripts/stamp-product-ids.js in both per-branch QA and final compile steps"
   );
   assert(
-    /node scripts\/stamp-workshop-ids\.js --previous "\$prev_events" &&\s*\n\s*node scripts\/stamp-product-ids\.js &&\s*\n\s*node scripts\/build-site-data\.js/.test(
+    /node scripts\/stamp-workshop-ids\.js --previous "\$prev_events" &&\s*\n\s*node scripts\/stamp-product-ids\.js &&\s*\n(?:\s*node scripts\/[a-z0-9-]+\.js &&\s*\n)*\s*node scripts\/build-site-data\.js/.test(
       workflow
     ),
     "Per-branch QA must run stamp-product-ids.js right after stamp-workshop-ids.js and before build-site-data.js"
