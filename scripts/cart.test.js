@@ -3819,6 +3819,285 @@ assert(
       delete mockWindow.YL_T;
     }
 
+    // =========================================================================
+    // Ranked Cart Upsells: Multi-Variant Inclusion, Pairings, Milestones & Variants
+    // =========================================================================
+    {
+      console.log("\n--- Ranked Cart Upsells (Pairings, Milestones & Variants) ---");
+      const drawerEl = mockDocument.body.children.find((el) => el.id === "yl-cart-drawer");
+      const footEl = drawerEl.querySelector("#yl-cart-foot");
+
+      const upsellIdsFromFoot = () => {
+        const html = footEl.innerHTML || "";
+        return [...html.matchAll(/data-upsell-add="([^"]+)"/g)].map((m) => m[1]);
+      };
+      const upsellVariantsFromFoot = () => {
+        const html = footEl.innerHTML || "";
+        const map = {};
+        for (const m of html.matchAll(
+          /data-upsell-add="([^"]+)"(?:\s+data-upsell-variant="([^"]*)")?/g
+        )) {
+          map[m[1]] = m[2] || "";
+        }
+        return map;
+      };
+
+      const testCatalog = {
+        shop: {
+          freeShippingThreshold: 40,
+          shippingMilestones: [
+            { threshold: 40, reward: "Free Tracked Shipping", icon: "truck" },
+            { threshold: 60, reward: "Free Handcrafted Pocket Salve", icon: "gift" }
+          ]
+        },
+        products: [
+          {
+            id: "base-item",
+            name: "Base Item",
+            price: 28,
+            stock: 10,
+            featured: false,
+            pairsWith: ["paired-variant", "paired-plain"]
+          },
+          {
+            id: "second-item",
+            name: "Second Item",
+            price: 14,
+            stock: 10,
+            featured: false,
+            pairsWith: ["paired-variant"]
+          },
+          {
+            id: "paired-variant",
+            name: "Paired Variant Salve",
+            price: 20,
+            stock: 10,
+            featured: true,
+            variants: {
+              name: "Size",
+              options: [
+                { label: "1 oz", priceDelta: -6, stock: 5 },
+                { label: "2 oz", priceDelta: 0, stock: 0 },
+                { label: "4 oz", priceDelta: 10, stock: 4 }
+              ]
+            }
+          },
+          {
+            id: "paired-plain",
+            name: "Paired Plain Scrub",
+            price: 12,
+            stock: 10,
+            featured: false
+          },
+          {
+            id: "soldout-variants",
+            name: "All Sold Out Tee",
+            price: 30,
+            stock: 5,
+            featured: true,
+            variants: {
+              name: "Size",
+              options: [
+                { label: "S", priceDelta: 0, soldOut: true, stock: 0 },
+                { label: "M", priceDelta: 0, stock: 0 }
+              ]
+            }
+          },
+          {
+            id: "gap-12-fit",
+            name: "Twelve Dollar Soak",
+            price: 12,
+            stock: 10,
+            featured: false,
+            variants: {
+              name: "Size",
+              options: [
+                { label: "10 oz", priceDelta: 0, stock: 5 },
+                { label: "24 oz", priceDelta: 8, stock: 3 }
+              ]
+            }
+          },
+          {
+            id: "gap-18-fit",
+            name: "Eighteen Dollar Butter",
+            price: 18,
+            stock: 10,
+            featured: false,
+            variants: {
+              name: "Size",
+              options: [
+                { label: "4 oz", priceDelta: 0, stock: 4 },
+                { label: "8 oz", priceDelta: 5, stock: 2 }
+              ]
+            }
+          },
+          {
+            id: "featured-high",
+            name: "Featured Oil",
+            price: 25,
+            stock: 10,
+            featured: true
+          },
+          {
+            id: "cheap-short",
+            name: "Cheap Balm",
+            price: 8,
+            stock: 10,
+            featured: false
+          },
+          {
+            id: "yallternative-gift-card",
+            name: "Digital Gift Card",
+            price: 10,
+            featured: true,
+            variants: {
+              name: "Amount",
+              options: [{ label: "Preset $10", priceDelta: 0 }]
+            }
+          }
+        ]
+      };
+
+      mockWindow.YL_PRODUCTS = testCatalog;
+
+      // 1. Multi-variant inclusion, sold-out variant exclusion, gift card exclusion, & pairsWith ranking
+      YLCart.clear();
+      YLCart.addItems([
+        { id: "base-item", name: "Base Item", price: 28, qty: 1 },
+        { id: "second-item", name: "Second Item", price: 14, qty: 1 }
+      ]);
+      // Subtotal = $42 -> gap to $60 free gift is $18.
+      // pairsWith counts: paired-variant (2 matches), paired-plain (1 match).
+      // Remaining non-paired: gap-18-fit ($18, closes $18 gap with 0 diff) beats featured-high ($25, +$7).
+      const idsAfterPair = upsellIdsFromFoot();
+      eq(
+        idsAfterPair.join(","),
+        "paired-variant,paired-plain,gap-18-fit",
+        "Upsells rank by pairsWith match count (2 -> 1), then $60 milestone gap ($18 exact fit)"
+      );
+      assert(
+        !idsAfterPair.includes("soldout-variants"),
+        "Multi-variant product with all options sold out/0 stock is excluded"
+      );
+      assert(
+        !idsAfterPair.includes("yallternative-gift-card"),
+        "Digital gift card remains excluded from upsells"
+      );
+
+      // Default variant skips 2 oz (stock: 0 on option-counted product) and falls back to first available (1 oz, -6 => $14)
+      const variantsMap = upsellVariantsFromFoot();
+      eq(
+        variantsMap["paired-variant"],
+        "1 oz",
+        "Default option skips stock <= 0 on option-counted product and picks first available option"
+      );
+      assert(
+        footEl.innerHTML.includes("+ Add $14") &&
+          footEl.innerHTML.includes('class="yl-cart-upsell-variant"') &&
+          footEl.innerHTML.includes('aria-label="Size for Paired Variant Salve"'),
+        "Multi-variant upsell renders effective default price and accessible sibling <select>"
+      );
+      assert(
+        !footEl.innerHTML.includes("<button[^>]*><select") &&
+          footEl.innerHTML.includes('class="yl-cart-upsell-wrap"'),
+        "Variant <select> is rendered outside <button> inside .yl-cart-upsell-wrap"
+      );
+
+      // 2. $40 free-shipping milestone gap ranking (no pairsWith on cart item)
+      YLCart.clear();
+      YLCart.addItem({ id: "cheap-short", name: "Cheap Balm", price: 28, qty: 1 });
+      // Subtotal = $28 -> $12 gap to $40 free shipping.
+      // Candidates closing $12 gap: paired-plain ($12, diff 0), gap-12-fit ($12, diff 0), paired-variant ($14, diff 2)
+      const idsGap40 = upsellIdsFromFoot();
+      eq(idsGap40[0], "paired-plain", "$40 milestone gap ($12) ranks $12 closing candidate first");
+      eq(
+        idsGap40[1],
+        "gap-12-fit",
+        "$40 milestone gap ($12) ranks second $12 multi-variant candidate next"
+      );
+      eq(
+        upsellVariantsFromFoot()["gap-12-fit"],
+        "10 oz",
+        "Default variant prefers first available priceDelta === 0 option (10 oz)"
+      );
+
+      // 3. All milestones unlocked (>= $60) skips milestone gap scoring -> falls back to pairsWith, featured, catalog order
+      YLCart.clear();
+      YLCart.addItem({ id: "cheap-short", name: "Cheap Balm", price: 65, qty: 1 });
+      const idsUnlocked = upsellIdsFromFoot();
+      eq(
+        idsUnlocked.slice(0, 2).join(","),
+        "paired-variant,featured-high",
+        "When all milestones are unlocked, upsells fall back to featured then catalog order"
+      );
+
+      // 4. Local pickup skips milestone gap scoring -> falls back to featured then catalog order
+      YLCart.clear();
+      storage.set("yl_cart_is_pickup", "true");
+      YLCart.init({ force: true });
+      YLCart.addItem({ id: "cheap-short", name: "Cheap Balm", price: 28, qty: 1 });
+      const idsPickup = upsellIdsFromFoot();
+      eq(
+        idsPickup.slice(0, 2).join(","),
+        "paired-variant,featured-high",
+        "When local pickup is selected, milestone gap scoring is skipped"
+      );
+      storage.delete("yl_cart_is_pickup");
+      YLCart.init({ force: true });
+
+      // 5. Changing <select> updates sibling button price & data-upsell-variant, and clicking adds variant metadata
+      YLCart.clear();
+      YLCart.addItem({ id: "cheap-short", name: "Cheap Balm", price: 28, qty: 1 });
+      const mockLabel = createMockElement("span");
+      mockLabel.textContent = "+ Add $12.00";
+      const mockBtn = createMockElement("button");
+      mockBtn.setAttribute("data-upsell-add", "gap-12-fit");
+      mockBtn.setAttribute("data-upsell-variant", "10 oz");
+      mockBtn.querySelector = (sel) => (sel === ".yl-cart-upsell-add" ? mockLabel : null);
+      mockBtn.closest = (sel) => (sel === "[data-upsell-add]" ? mockBtn : null);
+      const mockWrap = createMockElement("div");
+      mockWrap.querySelector = (sel) => (sel === "[data-upsell-add]" ? mockBtn : null);
+      const mockOpt24 = createMockElement("option");
+      mockOpt24.setAttribute("data-price", "20");
+      const mockSelect = createMockElement("select");
+      mockSelect.value = "24 oz";
+      mockSelect.selectedIndex = 1;
+      mockSelect.options = [createMockElement("option"), mockOpt24];
+      mockSelect.closest = (sel) =>
+        sel === ".yl-cart-upsell-variant"
+          ? mockSelect
+          : sel === ".yl-cart-upsell-wrap"
+            ? mockWrap
+            : null;
+
+      // Fire delegated change listener on drawer
+      (drawerEl._listeners.change || []).forEach((fn) => fn({ target: mockSelect }));
+      eq(
+        mockBtn.getAttribute("data-upsell-variant"),
+        "24 oz",
+        "Changing upsell <select> updates sibling button data-upsell-variant"
+      );
+      eq(
+        mockLabel.textContent,
+        "+ Add $20",
+        "Changing upsell <select> updates sibling button price label"
+      );
+
+      // Fire delegated click listener on drawer to add the selected 24 oz variant
+      (drawerEl._listeners.click || []).forEach((fn) => fn({ target: mockBtn }));
+      const addedLine = YLCart.items().find((it) => it.id === "gap-12-fit");
+      assert(!!addedLine, "Clicking multi-variant upsell adds item to cart");
+      eq(addedLine.variantName, "Size", "Added upsell item preserves variantName");
+      eq(addedLine.variantLabel, "24 oz", "Added upsell item preserves selected variantLabel");
+      eq(addedLine.variantDelta, 8, "Added upsell item preserves selected variantDelta");
+      eq(
+        addedLine.stockKey,
+        "gap-12-fit::24-oz",
+        "Added option-counted upsell item enforces per-option stockKey via applyOptionStock"
+      );
+      eq(addedLine.maxQty, 3, "Added option-counted upsell item enforces per-option maxQty");
+    }
+
     // Clean up
     mockWindow.YL_PRODUCTS = null;
     storage.clear();
