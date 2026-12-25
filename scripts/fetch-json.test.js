@@ -246,7 +246,9 @@ async function run() {
         money: (n) => "$" + n,
         normalizeGiftCardCode: (c) => String(c || "").trim(),
         readJsonSafely: (res) =>
-          res && typeof res.json === "function" ? res.json().catch(() => null) : Promise.resolve(null),
+          res && typeof res.json === "function"
+            ? res.json().catch(() => null)
+            : Promise.resolve(null),
         escapeHtml: (s) => String(s || "")
       },
       document: {
