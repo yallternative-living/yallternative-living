@@ -978,6 +978,7 @@ function collectBuiltHtml() {
    (paths). */
 const SHIPPED_SCRIPT_EXCLUDE = new Set([
   "assets/js/locales-data.js",
+  "assets/js/en-templates.js",
   "assets/js/image-manifest.js"
 ]);
 
@@ -3270,6 +3271,43 @@ function buildSiteData() {
       "})();\n";
     writeFile("assets/js/locales/" + code + ".js", localeJs);
   });
+
+  /* ---------- assets/js/en-templates.js (English tpl.* template core) ----------
+     The 84 English `tpl.*` template strings (~1.7 KB gz) needed by cart.js,
+     gift-card.js, and main.js on default English visits, split out of the
+     102.9 KB en.js dictionary so default English loads never download
+     locales-data.js, locales/en.js, or translator.js. */
+  const enTemplates = {};
+  const enPhrasesObj = (LOCALES.en && LOCALES.en.phrases) || {};
+  Object.keys(enPhrasesObj)
+    .filter(function (k) {
+      return k.indexOf("tpl.") === 0;
+    })
+    .sort()
+    .forEach(function (k) {
+      enTemplates[k] = enPhrasesObj[k];
+    });
+  const enTemplatesJs =
+    "/**\n" +
+    " * @fileoverview Auto-generated English tpl.* template strings.\n" +
+    " * Extracted from assets/data/locales/en.json so default English visits\n" +
+    " * render dynamic templates without downloading the full en.js dictionary\n" +
+    " * or translator.js. Do not hand-edit this file.\n" +
+    " * @const {!Object<string, string>}\n" +
+    " */\n" +
+    "/* global module */\n" +
+    "(function () {\n" +
+    "  var EN_TEMPLATES = " +
+    JSON.stringify(enTemplates, null, 2) +
+    ";\n\n" +
+    "  if (typeof window !== 'undefined') {\n" +
+    "    window.YL_EN_TEMPLATES = EN_TEMPLATES;\n" +
+    "  }\n\n" +
+    "  if (typeof module !== 'undefined' && module.exports) {\n" +
+    "    module.exports = EN_TEMPLATES;\n" +
+    "  }\n" +
+    "})();\n";
+  writeFile("assets/js/en-templates.js", enTemplatesJs);
 
   /* ---------- assets/js/search-data.js (Global Search Index) ---------- */
   /* ==== BEGIN search-enrichment merge ==== */
@@ -9424,7 +9462,6 @@ function renderProductPdpHtml(
     preloadFromManifest(product.image, manifest, "(max-width: 820px) 100vw, 50vw") +
     "  <!-- Gloock + DM Sans are self-hosted from /assets/fonts/ via the @font-face rules at the end of styles.css; no font <link> or preload here (see index.html). -->\n" +
     '  <link rel="stylesheet" href="/assets/css/styles.css?v=2.0">\n' +
-    '  <link rel="stylesheet" href="/assets/css/cart.css">\n' +
     "  <script>\n" +
     "  // No-flash theme init: runs before paint, before main.js.\n" +
     "  (function(){\n" +
@@ -9533,14 +9570,13 @@ function renderProductPdpHtml(
     '  <script src="/assets/js/content-data.js?v=2.0" defer></script>\n' +
     '  <script src="/assets/js/products-data.js?v=2.0" defer></script>\n' +
     '  <script src="/assets/js/events-data.js?v=2.0" defer></script>\n' +
-    '  <script src="/assets/js/search-data.js?v=2.0" defer></script>\n' +
     '  <script src="/assets/js/image-manifest.js?v=2.0" defer></script>\n' +
     '  <script src="/assets/js/site-reviews-data.js?v=2.0" defer></script>\n' +
     '  <script src="/assets/js/dispatch.js?v=2.0" defer></script>\n' +
+    '  <script src="/assets/js/en-templates.js?v=2.0" defer></script>\n' +
     '  <script src="/assets/js/main.js?v=2.0" defer></script>\n' +
     '  <script src="/assets/js/cart.js" defer></script>\n' +
     '  <script src="/assets/js/telemetry.js?v=2.0" defer></script>\n' +
-    '  <script src="/assets/js/webmcp-tools.js?v=2.0" defer></script>\n' +
     /* Live chat, same deferred loader the hand-written pages carry. It was
        missing from all 20 PDPs -- the pages where a shopper actually has a
        question (audit C, finding L3). */
@@ -10423,7 +10459,6 @@ function renderJournalPostHtml(post, journalData, domain, ctx) {
     (imagePath ? preloadFromManifest(imagePath, manifest, "(max-width: 820px) 100vw, 800px") : "") +
     "  <!-- Gloock + DM Sans are self-hosted from /assets/fonts/ via the @font-face rules at the end of styles.css; no font <link> or preload here (see index.html). -->\n" +
     '  <link rel="stylesheet" href="/assets/css/styles.css?v=2.0">\n' +
-    '  <link rel="stylesheet" href="/assets/css/cart.css">\n' +
     "  <script>\n" +
     "  // No-flash theme init: runs before paint, before main.js.\n" +
     "  (function(){\n" +
@@ -10482,15 +10517,13 @@ function renderJournalPostHtml(post, journalData, domain, ctx) {
     renderGlobalSearchModalHtml(c.search) +
     footerHtml +
     '  <script src="/assets/js/content-data.js?v=2.0" defer></script>\n' +
-    '  <script src="/assets/js/products-data.js?v=2.0" defer></script>\n' +
     '  <script src="/assets/js/events-data.js?v=2.0" defer></script>\n' +
-    '  <script src="/assets/js/search-data.js?v=2.0" defer></script>\n' +
     '  <script src="/assets/js/image-manifest.js?v=2.0" defer></script>\n' +
     '  <script src="/assets/js/dispatch.js?v=2.0" defer></script>\n' +
+    '  <script src="/assets/js/en-templates.js?v=2.0" defer></script>\n' +
     '  <script src="/assets/js/main.js?v=2.0" defer></script>\n' +
     '  <script src="/assets/js/cart.js" defer></script>\n' +
     '  <script src="/assets/js/telemetry.js?v=2.0" defer></script>\n' +
-    '  <script src="/assets/js/webmcp-tools.js?v=2.0" defer></script>\n' +
     renderTawkChatHtml(c.site) +
     "</body>\n" +
     "</html>\n"

@@ -110,41 +110,51 @@ async function main() {
     /* --------------------------------------------------------------
        1. The English visitor pays nothing.
        -------------------------------------------------------------- */
-    console.log("Scenario 1: an English visit fetches ENGLISH and nothing else");
+    console.log(
+      "Scenario 1: an English visit fetches 0 locale dictionaries and skips translator.js"
+    );
     {
       const context = await browser.createBrowserContext();
       const page = await context.newPage();
       const localeRequests = trackLocaleRequests(page);
+      const i18nRequests = [];
+      page.on("request", (req) => {
+        if (/\/assets\/js\/(translator|locales-data)\.js/.test(req.url())) {
+          i18nRequests.push(req.url());
+        }
+      });
       await page.goto(`${base}/`, { waitUntil: "networkidle2" });
 
-      /* Control first: the engine and its core must actually be present, or
-         "no dictionary was fetched" would pass on a page that loaded nothing
-         at all. */
+      /* Control first: the bootstrap language switcher and English template
+         renderer must be present so "no dictionary was fetched" cannot pass
+         on a broken page. */
       const ready = await page.evaluate(
-        () => !!(window.YL_TRANSLATOR && window.YL_BRAND_GLOSSARY && window.YL_LOCALE_MANIFEST)
+        () =>
+          !!(
+            window.YL_TRANSLATOR &&
+            typeof window.YL_T === "function" &&
+            window.YL_EN_TEMPLATES &&
+            document.getElementById("langSelectorWrap")
+          )
       );
-      check("control: engine, glossary and manifest are present", ready === true);
+      check("control: bootstrap switcher, YL_T, and en-templates are present", ready === true);
 
-      /* English IS fetched, and must be: en.js carries the tpl.* templates
-         that cart.js and main.js render on an English page. Shipping without
-         it put the literal string "tpl.milestoneFirst" in the cart drawer.
-         What must NOT be fetched is any of the other eight. */
+      /* Default English visits must NOT fetch en.js, es.js, locales-data.js,
+         or translator.js -- tpl.* templates come from en-templates.js (~1.7 KB gz). */
       check(
-        "exactly one dictionary was requested, and it is en",
-        localeRequests.length === 1 && localeRequests[0] === "en",
+        "zero locale dictionaries were requested on a default English load",
+        localeRequests.length === 0,
         JSON.stringify(localeRequests)
       );
-
-      const registry = await page.evaluate(() => Object.keys(window.YL_LOCALES || {}));
       check(
-        "the registry holds English alone",
-        registry.length === 1 && registry[0] === "en",
-        JSON.stringify(registry)
+        "neither locales-data.js nor translator.js was requested on a default English load",
+        i18nRequests.length === 0,
+        JSON.stringify(i18nRequests)
       );
 
       /* The thing the regression actually broke, asserted directly. */
       const rendered = await page.evaluate(() =>
-        window.YL_TRANSLATOR.t("tpl.milestoneFirst", { amount: "$10.00", reward: "free shipping" })
+        window.YL_T("tpl.milestoneFirst", { amount: "$10.00", reward: "free shipping" })
       );
       check(
         "a tpl.* template renders English copy, not its own key",
@@ -154,11 +164,6 @@ async function main() {
         JSON.stringify(rendered)
       );
 
-      const manifestCodes = await page.evaluate(() =>
-        (window.YL_LOCALE_MANIFEST || []).map((e) => e.code)
-      );
-      /* Compared against the picker's own list rather than a number: ">= 6"
-         could not notice vi, ko and pt falling out of the manifest. */
       const pickerCodes = await page.evaluate(() =>
         (window.YL_TRANSLATOR.LANGUAGES || []).map((l) => l.code)
       );
@@ -167,12 +172,6 @@ async function main() {
         JSON.stringify(pickerCodes) === JSON.stringify(["en", "es"]),
         JSON.stringify(pickerCodes)
       );
-      check(
-        "and the manifest names exactly those two",
-        manifestCodes.length === pickerCodes.length &&
-          pickerCodes.every((c) => manifestCodes.includes(c)),
-        JSON.stringify({ manifestCodes, pickerCodes })
-      );
 
       await context.close();
     }
@@ -180,7 +179,7 @@ async function main() {
     /* --------------------------------------------------------------
        2. Switching fetches exactly what it needs, and translates.
        -------------------------------------------------------------- */
-    console.log("\nScenario 2: switching to Spanish fetches es + en and translates");
+    console.log("\nScenario 2: switching to Spanish fetches en + es and translates");
     {
       const context = await browser.createBrowserContext();
       const page = await context.newPage();
@@ -207,7 +206,7 @@ async function main() {
 
       const sorted = localeRequests.slice().sort();
       check(
-        "exactly es and en were fetched -- en by the page, es by the switch",
+        "exactly en and es were fetched on demand by the switch",
         sorted.length === 2 && sorted[0] === "en" && sorted[1] === "es",
         JSON.stringify(localeRequests)
       );

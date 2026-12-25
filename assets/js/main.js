@@ -9,6 +9,27 @@
 (function () {
   "use strict";
 
+  /* Lightweight English tpl.* renderer so default English visits never need
+     the full 102.9 KB locales/en.js dictionary or translator.js. When
+     translator.js loads on demand it overwrites window.YL_T with its full
+     multi-language t(). */
+  function renderEnglishTemplate(key, vars) {
+    if (typeof key !== "string" || !key) return key;
+    var map = typeof window !== "undefined" && window.YL_EN_TEMPLATES;
+    var tpl = map && Object.prototype.hasOwnProperty.call(map, key) ? map[key] : null;
+    if (typeof tpl !== "string" || !tpl) return key;
+    if (!vars || typeof vars !== "object") return tpl;
+    return tpl.replace(/\{(\w+)\}/g, function (match, name) {
+      if (!Object.prototype.hasOwnProperty.call(vars, name)) return match;
+      var raw = vars[name];
+      if (raw === null || raw === undefined) return match;
+      return String(raw);
+    });
+  }
+  if (typeof window !== "undefined" && typeof window.YL_T !== "function") {
+    window.YL_T = renderEnglishTemplate;
+  }
+
   /* First-4-cards-eager applies only when the grid is showing its default,
      unfiltered order (state.filter === "all" in buildFilters, or the plain
      renderCards(shopGrid, data.products) call with no filter UI at all) --
@@ -2647,6 +2668,15 @@
   /* The cart drawer and search ask for this as they open: a fresh count,
      unless one was read in the last minute. */
   window.YL_REFRESH_STOCK = function () {
+    if (!catalogProducts.length && window.YL_PRODUCTS && window.YL_PRODUCTS.products) {
+      catalogProducts = window.YL_PRODUCTS.products;
+    }
+    if (!catalogProducts.length) {
+      ensureProductsDataLoaded().then(function (data) {
+        if (data && data.products && data.products.length) window.YL_REFRESH_STOCK();
+      });
+      return;
+    }
     var snap = readLiveSnapshot();
     if (liveReadPending || (snap && Date.now() - snap.at < LIVE_RECHECK_MS)) return;
     fetchLiveInventory(catalogProducts);
@@ -9043,6 +9073,11 @@
     function render() {
       syncShopUrl();
       var pMap = getProductMap();
+      if (state.query && String(state.query).trim() && !window.YL_SEARCH_INDEX) {
+        ensureSearchIndexLoaded().then(function () {
+          if (state.query && String(state.query).trim()) render();
+        });
+      }
       /* expandQuery() routes the query itself and hands back what it found, so
          this reads the answer rather than working it out a second time. "wound
          salve" is matched as "salve", "cure for itchy skin" as "itchy skin",
@@ -9593,6 +9628,9 @@
         clearTimeout(debounceTimer);
         clearTimeout(analyticsTimer);
         var value = searchInput.value;
+        if (value && value.trim() && !window.YL_SEARCH_INDEX) {
+          ensureSearchIndexLoaded();
+        }
 
         // Fast debounce for UI updates
         debounceTimer = setTimeout(function () {
@@ -11938,6 +11976,58 @@
     return searchIndexLoadPromise;
   }
 
+  var productsDataLoadPromise = null;
+
+  function ensureProductsDataLoaded() {
+    if (typeof window !== "undefined" && window.YL_PRODUCTS) {
+      return Promise.resolve(window.YL_PRODUCTS);
+    }
+    if (typeof document === "undefined" || typeof document.createElement !== "function") {
+      return Promise.resolve(null);
+    }
+    if (productsDataLoadPromise) return productsDataLoadPromise;
+    productsDataLoadPromise = new Promise(function (resolve) {
+      var existing =
+        typeof document.querySelector === "function"
+          ? document.querySelector('script[src*="products-data.js"]')
+          : null;
+      var finish = function () {
+        if (typeof window !== "undefined" && window.YL_PRODUCTS) {
+          catalogProducts = window.YL_PRODUCTS.products || [];
+          if (liveStockEnabled()) {
+            rememberedStock = applyLiveInventory(readLiveSnapshot(), catalogProducts);
+          }
+          resolve(window.YL_PRODUCTS);
+        } else {
+          productsDataLoadPromise = null;
+          resolve(null);
+        }
+      };
+      if (existing) {
+        existing.addEventListener("load", finish, { once: true });
+        existing.addEventListener("error", finish, { once: true });
+        return;
+      }
+      var s = document.createElement("script");
+      s.src = "/assets/js/products-data.js?v=2.0";
+      s.async = true;
+      s.addEventListener("load", finish, { once: true });
+      s.addEventListener(
+        "error",
+        function () {
+          productsDataLoadPromise = null;
+          resolve(null);
+        },
+        { once: true }
+      );
+      (document.head || document.body || document.documentElement).appendChild(s);
+    });
+    return productsDataLoadPromise;
+  }
+  if (typeof window !== "undefined") {
+    window.YL_ENSURE_PRODUCTS = ensureProductsDataLoaded;
+  }
+
   function normalizeSearchDiacritics(raw) {
     var s = String(raw == null ? "" : raw);
     return typeof s.normalize === "function"
@@ -12920,6 +13010,9 @@
       });
 
       var indexMissingAtOpen = !(typeof window !== "undefined" && window.YL_SEARCH_INDEX);
+      if (typeof window !== "undefined" && !window.YL_PRODUCTS) {
+        ensureProductsDataLoaded();
+      }
       ensureSearchIndexLoaded().then(function () {
         if (indexMissingAtOpen && modal.hasAttribute("open") && input && input.value.trim()) {
           triggerSearch(input.value);
@@ -15898,64 +15991,339 @@
   initLiveChatPlacement();
   initHoverPrefetch();
 
-  /* ---------- Load translator & locales ----------
-     ORDER MATTERS, AND `defer` DOES NOT BUY IT. A script element created
-     with document.createElement is async BY DEFAULT: the HTML spec makes
-     "force-async" true for such elements, `defer` is ignored entirely, and the
-     two files execute in network-completion order. locales-data.js was 71KB
-     and translator.js 28KB, so translator.js won that race 10 cold loads out
-     of 10 (audit 2026-09-02 S4). When it wins, translator.js builds its lookup
-     index against an empty window.YL_LOCALES and translates nothing, while
-     still flipping the header badge to "ES" -- a visitor arriving on a shared
-     /?lang=es link got an English page claiming to be Spanish, and nothing
-     ever re-ran.
+  /* ---------- Lazy translator & locales bootstrap ----------
+     Default English visits render tpl.* templates from the tiny
+     assets/js/en-templates.js (~1.7 KB gz) via window.YL_T above and render
+     #langSelectorWrap right here, so locales-data.js, locales/en.js, and
+     translator.js are NEVER fetched on a default English load.
 
-     locales-data.js is now the small core -- glossary and manifest, no phrase
-     data -- and non-English dictionaries (Spanish today) are fetched on demand
-     by translator.js itself (assets/js/locales/<code>.js). That removes most of
-     the size half of the race, but the ordering still matters: the core
-     creates window.YL_LOCALES and carries the protected terms, and
-     translator.js reads both.
-
-     ENGLISH IS NOT ON DEMAND, and this is the one that bites. en.js is not
-     merely the index the matcher looks strings up in -- it is where the
-     `tpl.*` TEMPLATES live, and cart.js and main.js render those on an
-     English page: t("tpl.milestoneFirst", ...) with no dictionary loaded
-     returns the KEY, so an English shopper saw the literal text
-     "tpl.milestoneFirst" in the cart drawer (caught during the 2026-09-04
-     browser audit before it shipped). So en.js loads here, in order, always.
-     The core plus en.js load up front (against the old single all-locales
-     bundle), and non-English dictionaries only load for visitors who actually
-     read the shop in that language.
-
-     Setting .async = false is the documented way to opt a dynamically inserted
-     script back into ordered execution: the two are appended in dependency
-     order below (dictionaries first, engine second) and now execute in that
-     order. translator.js additionally re-runs init() if YL_LOCALES turns up
-     late, so a page that loads these some other way still recovers. */
+     When a visitor arrives with a non-English preference (?lang=, stored
+     yl-lang, or navigator.languages) OR selects a non-English language from
+     the desktop or mobile switcher, ensureTranslatorLoaded() appends
+     locales-data.js, locales/en.js, and translator.js in strict dependency
+     order with .async = false so translator.js never runs against an empty
+     window.YL_LOCALES. */
   (function () {
     if (typeof document === "undefined") return;
-    if (!window.YL_LOCALES && !document.querySelector('script[src*="locales-data.js"]')) {
-      var sLoc = document.createElement("script");
-      sLoc.src = "/assets/js/locales-data.js?v=2.0";
-      sLoc.async = false;
-      sLoc.defer = true;
-      document.body.appendChild(sLoc);
+
+    var BOOTSTRAP_LANGUAGES = [
+      { code: "en", name: "English" },
+      { code: "es", name: "Español" }
+    ];
+    var translatorLoadPromise = null;
+
+    function isKnownLang(code) {
+      if (!code) return false;
+      var lower = String(code).toLowerCase();
+      return BOOTSTRAP_LANGUAGES.some(function (l) {
+        return l.code === lower;
+      });
     }
-    if (!document.querySelector('script[src*="/locales/en.js"]')) {
-      var sEn = document.createElement("script");
-      sEn.src = "/assets/js/locales/en.js?v=2.0";
-      sEn.async = false;
-      sEn.defer = true;
-      document.body.appendChild(sEn);
+
+    function detectInitialLanguage() {
+      if (typeof window !== "undefined" && window.location && window.location.search) {
+        try {
+          var qLang = new URLSearchParams(window.location.search).get("lang");
+          if (qLang && isKnownLang(qLang)) return qLang.toLowerCase();
+        } catch {
+          /* ignore malformed query */
+        }
+      }
+      try {
+        if (typeof localStorage !== "undefined") {
+          var saved = localStorage.getItem("yl-lang");
+          if (saved && isKnownLang(saved)) return saved.toLowerCase();
+        }
+      } catch {
+        /* ignore storage read errors */
+      }
+      try {
+        if (typeof navigator !== "undefined" && navigator) {
+          var tags =
+            navigator.languages && navigator.languages.length
+              ? Array.prototype.slice.call(navigator.languages)
+              : navigator.language
+                ? [navigator.language]
+                : [];
+          for (var i = 0; i < tags.length; i++) {
+            var base = String(tags[i] || "")
+              .toLowerCase()
+              .split("-")[0]
+              .trim();
+            if (base && isKnownLang(base)) return base;
+          }
+        }
+      } catch {
+        /* ignore navigator errors */
+      }
+      return "en";
     }
-    if (!window.YL_TRANSLATOR && !document.querySelector('script[src*="translator.js"]')) {
-      var s = document.createElement("script");
-      s.src = "/assets/js/translator.js?v=2.0";
-      s.async = false;
-      s.defer = true;
-      document.body.appendChild(s);
+
+    function ensureTranslatorLoaded() {
+      if (
+        typeof window !== "undefined" &&
+        window.YL_TRANSLATOR &&
+        !window.YL_TRANSLATOR._isBootstrapStub
+      ) {
+        return Promise.resolve(true);
+      }
+      if (translatorLoadPromise) return translatorLoadPromise;
+      translatorLoadPromise = new Promise(function (resolve) {
+        var settled = false;
+        function finish(ok) {
+          if (settled) return;
+          settled = true;
+          var ready =
+            !!ok &&
+            typeof window !== "undefined" &&
+            !!window.YL_TRANSLATOR &&
+            !window.YL_TRANSLATOR._isBootstrapStub;
+          if (!ready) translatorLoadPromise = null;
+          resolve(ready);
+        }
+
+        if (!window.YL_LOCALES && !document.querySelector('script[src*="locales-data.js"]')) {
+          var sLoc = document.createElement("script");
+          sLoc.src = "/assets/js/locales-data.js?v=2.0";
+          sLoc.async = false;
+          sLoc.defer = true;
+          document.body.appendChild(sLoc);
+        }
+        if (!document.querySelector('script[src*="/locales/en.js"]')) {
+          var sEn = document.createElement("script");
+          sEn.src = "/assets/js/locales/en.js?v=2.0";
+          sEn.async = false;
+          sEn.defer = true;
+          document.body.appendChild(sEn);
+        }
+        var existingTx = document.querySelector('script[src*="translator.js"]');
+        if (existingTx) {
+          existingTx.addEventListener(
+            "load",
+            function () {
+              finish(true);
+            },
+            { once: true }
+          );
+          existingTx.addEventListener(
+            "error",
+            function () {
+              finish(false);
+            },
+            { once: true }
+          );
+          return;
+        }
+        var s = document.createElement("script");
+        s.src = "/assets/js/translator.js?v=2.0";
+        s.async = false;
+        s.defer = true;
+        s.addEventListener(
+          "load",
+          function () {
+            finish(true);
+          },
+          { once: true }
+        );
+        s.addEventListener(
+          "error",
+          function () {
+            finish(false);
+          },
+          { once: true }
+        );
+        document.body.appendChild(s);
+      });
+      return translatorLoadPromise;
     }
+
+    if (typeof window !== "undefined" && !window.YL_TRANSLATOR) {
+      window.YL_TRANSLATOR = {
+        LANGUAGES: BOOTSTRAP_LANGUAGES,
+        _isBootstrapStub: true,
+        getCurrentLanguage: function () {
+          return "en";
+        },
+        t: renderEnglishTemplate,
+        setLanguage: function (code, opts) {
+          var target = isKnownLang(code) ? String(code).toLowerCase() : "en";
+          if (target === "en") {
+            if (!(opts && opts.persist === false)) {
+              try {
+                if (typeof localStorage !== "undefined") localStorage.setItem("yl-lang", "en");
+              } catch {
+                /* ignore */
+              }
+            }
+            return Promise.resolve("en");
+          }
+          return ensureTranslatorLoaded().then(function (ok) {
+            if (!ok || !window.YL_TRANSLATOR || window.YL_TRANSLATOR._isBootstrapStub) {
+              return "en";
+            }
+            return window.YL_TRANSLATOR.setLanguage(target, opts);
+          });
+        }
+      };
+    }
+
+    /* Render #langSelectorWrap immediately in English without loading
+       translator.js. Matches translator.js:initUI() markup, ARIA attributes,
+       and keyboard navigation so translator.js reuses it seamlessly if loaded. */
+    function initBootstrapLangUI() {
+      var navCta = document.querySelector(".nav-cta");
+      if (!navCta || document.getElementById("langSelectorWrap")) return;
+
+      var wrap = document.createElement("div");
+      wrap.className = "lang-selector-wrap notranslate";
+      wrap.id = "langSelectorWrap";
+
+      var toggleBtn = document.createElement("button");
+      toggleBtn.className = "lang-toggle";
+      toggleBtn.type = "button";
+      toggleBtn.setAttribute("aria-label", "Select language, current language EN, English");
+      toggleBtn.setAttribute("aria-expanded", "false");
+      toggleBtn.setAttribute("aria-haspopup", "listbox");
+      toggleBtn.setAttribute("aria-controls", "langDropdown");
+      toggleBtn.innerHTML =
+        '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" class="icon-globe" aria-hidden="true">' +
+        '<circle cx="12" cy="12" r="10"/><line x1="2" y1="12" x2="22" y2="12"/>' +
+        '<path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/>' +
+        '</svg><span class="lang-current-code">EN</span>';
+
+      var dropdown = document.createElement("div");
+      dropdown.className = "lang-dropdown";
+      dropdown.id = "langDropdown";
+      dropdown.setAttribute("role", "listbox");
+      dropdown.setAttribute("aria-label", "Select language");
+
+      var optionButtons = [];
+      BOOTSTRAP_LANGUAGES.forEach(function (lang) {
+        var btn = document.createElement("button");
+        btn.className = "lang-option" + (lang.code === "en" ? " active" : "");
+        btn.type = "button";
+        btn.setAttribute("role", "option");
+        btn.setAttribute("aria-selected", lang.code === "en" ? "true" : "false");
+        btn.setAttribute("data-lang", lang.code);
+        btn.setAttribute("lang", lang.code);
+        btn.textContent = lang.name;
+
+        btn.addEventListener("click", function () {
+          var code = btn.getAttribute("data-lang");
+          dropdown.classList.remove("open");
+          toggleBtn.setAttribute("aria-expanded", "false");
+          if (window.YL_TRANSLATOR && typeof window.YL_TRANSLATOR.setLanguage === "function") {
+            Promise.resolve(window.YL_TRANSLATOR.setLanguage(code)).then(function () {
+              toggleBtn.focus();
+            });
+          } else {
+            toggleBtn.focus();
+          }
+        });
+
+        dropdown.appendChild(btn);
+        optionButtons.push(btn);
+      });
+
+      wrap.appendChild(toggleBtn);
+      wrap.appendChild(dropdown);
+
+      var themeToggle = document.getElementById("themeToggle");
+      if (themeToggle && themeToggle.parentNode === navCta) {
+        navCta.insertBefore(wrap, themeToggle);
+      } else {
+        navCta.appendChild(wrap);
+      }
+
+      toggleBtn.addEventListener("click", function (e) {
+        e.stopPropagation();
+        var open = dropdown.classList.toggle("open");
+        toggleBtn.setAttribute("aria-expanded", open ? "true" : "false");
+        if (open && optionButtons.length > 0) {
+          var activeBtn = dropdown.querySelector(".lang-option.active") || optionButtons[0];
+          if (activeBtn && typeof activeBtn.focus === "function") activeBtn.focus();
+        }
+      });
+
+      toggleBtn.addEventListener("keydown", function (e) {
+        if (e.key === "ArrowDown" || e.key === "Enter" || e.key === " ") {
+          e.preventDefault();
+          dropdown.classList.add("open");
+          toggleBtn.setAttribute("aria-expanded", "true");
+          var activeBtn = dropdown.querySelector(".lang-option.active") || optionButtons[0];
+          if (activeBtn && typeof activeBtn.focus === "function") activeBtn.focus();
+        } else if (e.key === "ArrowUp") {
+          e.preventDefault();
+          dropdown.classList.add("open");
+          toggleBtn.setAttribute("aria-expanded", "true");
+          var lastBtn = optionButtons[optionButtons.length - 1];
+          if (lastBtn && typeof lastBtn.focus === "function") lastBtn.focus();
+        }
+      });
+
+      dropdown.addEventListener("keydown", function (e) {
+        var currentIndex = optionButtons.indexOf(document.activeElement);
+        if (e.key === "ArrowDown") {
+          e.preventDefault();
+          optionButtons[currentIndex < optionButtons.length - 1 ? currentIndex + 1 : 0].focus();
+        } else if (e.key === "ArrowUp") {
+          e.preventDefault();
+          optionButtons[currentIndex > 0 ? currentIndex - 1 : optionButtons.length - 1].focus();
+        } else if (e.key === "Home") {
+          e.preventDefault();
+          if (optionButtons.length > 0) optionButtons[0].focus();
+        } else if (e.key === "End") {
+          e.preventDefault();
+          if (optionButtons.length > 0) optionButtons[optionButtons.length - 1].focus();
+        } else if (e.key === "Escape") {
+          e.preventDefault();
+          dropdown.classList.remove("open");
+          toggleBtn.setAttribute("aria-expanded", "false");
+          toggleBtn.focus();
+        } else if (e.key === "Tab") {
+          dropdown.classList.remove("open");
+          toggleBtn.setAttribute("aria-expanded", "false");
+        }
+      });
+
+      document.addEventListener("click", function (e) {
+        if (!wrap.contains(e.target)) {
+          dropdown.classList.remove("open");
+          toggleBtn.setAttribute("aria-expanded", "false");
+        }
+      });
+    }
+
+    initBootstrapLangUI();
+
+    if (detectInitialLanguage() !== "en") {
+      ensureTranslatorLoaded();
+    }
+  })();
+
+  /* ---------- Lazy WebMCP loader ----------
+     webmcp-tools.js is a complete no-op unless the browser exposes
+     document.modelContext or navigator.modelContext, so inject it only when
+     the API is present. */
+  (function initLazyWebMcp() {
+    if (typeof document === "undefined") return;
+    var hasModelContext =
+      (document.modelContext && typeof document.modelContext.registerTool === "function") ||
+      (typeof navigator !== "undefined" &&
+        navigator &&
+        navigator.modelContext &&
+        typeof navigator.modelContext.registerTool === "function");
+    if (!hasModelContext) return;
+    if (
+      (typeof window !== "undefined" && window.YL_WEBMCP) ||
+      document.querySelector('script[src*="webmcp-tools.js"]')
+    ) {
+      return;
+    }
+    var s = document.createElement("script");
+    s.src = "/assets/js/webmcp-tools.js?v=2.0";
+    s.async = true;
+    (document.head || document.body || document.documentElement).appendChild(s);
   })();
 
   /* ---------- Node.js / Unit Test Export ---------- */

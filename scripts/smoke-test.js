@@ -71,7 +71,8 @@ function section(title) {
       "assets/js/site-reviews-data.js",
       "assets/js/journal-data.js",
       "assets/js/social-feed-data.js",
-      "assets/js/search-data.js"
+      "assets/js/search-data.js",
+      "assets/js/en-templates.js"
     ];
     let allDerivedExist = true;
     for (const df of derivedFiles) {

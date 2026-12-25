@@ -60,7 +60,7 @@ async function newPage(browser, base, { soldOut = [], width = 1200, height = 800
   });
   page.visit = async (url) => {
     await page.goto(base + url, { waitUntil: "load" });
-    await page.waitForFunction(() => window.YLCart && document.querySelector(".yl-cart-drawer"));
+    await page.waitForFunction(() => window.YLCart && typeof window.YLCart.items === "function");
   };
   page.sold = (id) =>
     page.waitForFunction(

@@ -399,11 +399,11 @@ topLevelPages.forEach((pageName) => {
     );
   });
 
-  it(`${pageName} loads search-data.js`, () => {
+  it(`${pageName} defers search-data.js (no eager script tag)`, () => {
     const html = fs.readFileSync(pagePath, "utf8");
     assert.ok(
-      html.includes("search-data.js"),
-      `${pageName} must include search-data.js script tag`
+      !html.includes("search-data.js"),
+      `${pageName} must not eagerly include search-data.js (loaded on demand by main.js)`
     );
   });
 
@@ -450,7 +450,10 @@ pdpFiles.forEach((pdpFile) => {
       html.includes('id="global-search-modal"'),
       `${pdpFile} must contain #global-search-modal`
     );
-    assert.ok(html.includes("assets/js/search-data.js"), `${pdpFile} must load search-data.js`);
+    assert.ok(
+      !html.includes("assets/js/search-data.js"),
+      `${pdpFile} must not eagerly load search-data.js`
+    );
     assert.ok(
       !/[🌿⚡💧🦟🎁📅]/u.test(
         html.match(/<dialog id="global-search-modal"[\s\S]*?<\/dialog>/)?.[0] || ""

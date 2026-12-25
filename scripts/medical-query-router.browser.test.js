@@ -134,16 +134,6 @@ function check(cond, msg, detail) {
 
     await page.goto(baseUrl + "/shop.html", { waitUntil: "networkidle2" });
 
-    const terms = await page.evaluate(() =>
-      window.YL_SEARCH_INDEX && Array.isArray(window.YL_SEARCH_INDEX.medicalQueryTerms)
-        ? window.YL_SEARCH_INDEX.medicalQueryTerms
-        : []
-    );
-    check(
-      terms.length >= 30,
-      "the shipped index carries the router's word list (" + terms.length + " words)"
-    );
-
     /* ------------------------------------------------------------------
        Drive the shop grid.
        ------------------------------------------------------------------ */
@@ -197,6 +187,15 @@ function check(cond, msg, detail) {
     // --- 1. "psoriasis": recognised, answered, and matched against nothing ---
     console.log('\n[1] "psoriasis" -- a named disease, alone');
     const psoriasis = await search("psoriasis");
+    const terms = await page.evaluate(() =>
+      window.YL_SEARCH_INDEX && Array.isArray(window.YL_SEARCH_INDEX.medicalQueryTerms)
+        ? window.YL_SEARCH_INDEX.medicalQueryTerms
+        : []
+    );
+    check(
+      terms.length >= 30,
+      "the shipped index carries the router's word list (" + terms.length + " words)"
+    );
     check(psoriasis.noteVisible, "the note is visible");
     check(
       psoriasis.noteText.indexOf(LEDE) === 0,

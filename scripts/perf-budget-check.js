@@ -20,23 +20,33 @@ const ROOT = path.resolve(__dirname, "..");
 
 // Strict budgets (gzipped bytes after esbuild minification).
 // Set intentionally tight around current baselines so bloat triggers CI immediately.
+// Every eager sitewide asset loaded on default English pages is listed here so
+// unbudgeted growth cannot slip past CORE TOTAL.
 const BUDGETS_GZ_KB = {
   "assets/css/styles.css": 34,
-  "assets/css/cart.css": 7,
   "assets/js/dispatch.js": 2,
+  "assets/js/en-templates.js": 2.5,
+  "assets/js/content-data.js": 8,
+  "assets/js/events-data.js": 3.5,
+  "assets/js/porch-light.js": 1.5,
   "assets/js/main.js": 75,
   "assets/js/cart.js": 28,
-  "assets/js/telemetry.js": 6,
-  "assets/js/webmcp-tools.js": 6,
-  "assets/js/search-data.js": 22,
-  "assets/js/products-data.js": 20
+  "assets/js/telemetry.js": 6
 };
 
-const CORE_INITIAL_JS_CSS_GZ_BUDGET_KB = 185;
+const CORE_INITIAL_JS_CSS_GZ_BUDGET_KB = 158;
 
-/* Loaded by one page, or only on demand: held to a ceiling of their own and
-   left out of the core total, which is what EVERY page downloads. */
+/* Loaded by specific routes (commerce/shop), or only on demand (search, cart
+   drawer, WebMCP, localization): held to a ceiling of their own and left out
+   of the core total, which is what EVERY default English page downloads. */
 const PAGE_BUDGETS_GZ_KB = {
+  "assets/css/cart.css": 7,
+  "assets/js/webmcp-tools.js": 6,
+  "assets/js/search-data.js": 22,
+  "assets/js/products-data.js": 20,
+  "assets/js/locales-data.js": 2.5,
+  "assets/js/locales/en.js": 36,
+  "assets/js/translator.js": 7,
   "assets/js/shop-tools.js": 8.5,
   "assets/js/embedded-checkout.js": 2
 };

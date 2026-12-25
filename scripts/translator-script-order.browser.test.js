@@ -267,10 +267,17 @@ async function main() {
     {
       const context = await browser.createBrowserContext();
       const page = await context.newPage();
-      await page.goto(`${base}/`, { waitUntil: "networkidle2" });
+      await page.goto(`${base}/?lang=es`, { waitUntil: "networkidle2" });
+      await page.evaluate(() => window.YL_TRANSLATOR.setLanguage("en"));
 
       const ready = await page.evaluate(
-        () => !!(window.YL_TRANSLATOR && window.YL_LOCALES && document.querySelector("#navLinks a"))
+        () =>
+          !!(
+            window.YL_TRANSLATOR &&
+            !window.YL_TRANSLATOR._isBootstrapStub &&
+            window.YL_LOCALES &&
+            document.querySelector("#navLinks a")
+          )
       );
       check("control: engine, dictionaries and nav are present to work with", ready === true);
 

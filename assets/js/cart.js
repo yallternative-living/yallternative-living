@@ -2351,8 +2351,96 @@
      entry points are idempotent. Without that, one light-dismiss left the
      whole page inert and the site unusable. */
   var drawerIsOpen = false;
+  var cartCssLoaded = false;
+  var cartCssPromise = null;
+  var productsLoadPromise = null;
+
+  /* Inject /assets/css/cart.css on demand before the drawer opens so initial
+     page loads pay zero render-blocking cart CSS. Resolves synchronously (null)
+     when already loaded or in Node mock DOMs without HTMLLinkElement. */
+  function ensureCartCssLoaded() {
+    if (cartCssLoaded || typeof document === "undefined") return null;
+    if (typeof HTMLLinkElement === "undefined") {
+      cartCssLoaded = true;
+      return null;
+    }
+    var existing =
+      typeof document.querySelector === "function"
+        ? document.querySelector('link[href*="cart.css"]')
+        : null;
+    if (existing) {
+      if (existing.sheet) {
+        cartCssLoaded = true;
+        return null;
+      }
+      if (cartCssPromise) return cartCssPromise;
+    }
+    if (cartCssPromise) return cartCssPromise;
+    cartCssPromise = new Promise(function (resolve) {
+      var settled = false;
+      var timer = null;
+      function done() {
+        if (settled) return;
+        settled = true;
+        cartCssLoaded = true;
+        if (timer !== null) clearTimeout(timer);
+        resolve();
+      }
+      var link = existing || document.createElement("link");
+      if (!existing) {
+        link.rel = "stylesheet";
+        link.href = "/assets/css/cart.css";
+      }
+      if (!(link instanceof HTMLLinkElement)) {
+        done();
+        return;
+      }
+      link.addEventListener("load", done, { once: true });
+      link.addEventListener("error", done, { once: true });
+      timer = setTimeout(done, 2000);
+      if (!existing) {
+        (document.head || document.documentElement || document.body).appendChild(link);
+      }
+    });
+    return cartCssPromise;
+  }
+
+  function ensureProductsLoaded() {
+    if (getCatalog()) return Promise.resolve(getCatalog());
+    if (typeof root !== "undefined" && root && typeof root.YL_ENSURE_PRODUCTS === "function") {
+      return root.YL_ENSURE_PRODUCTS();
+    }
+    if (typeof document === "undefined" || typeof document.createElement !== "function") {
+      return Promise.resolve(null);
+    }
+    if (productsLoadPromise) return productsLoadPromise;
+    productsLoadPromise = new Promise(function (resolve) {
+      var finish = function () {
+        var cat = getCatalog();
+        if (!cat) productsLoadPromise = null;
+        resolve(cat || null);
+      };
+      var existing =
+        typeof document.querySelector === "function"
+          ? document.querySelector('script[src*="products-data.js"]')
+          : null;
+      if (existing) {
+        existing.addEventListener("load", finish, { once: true });
+        existing.addEventListener("error", finish, { once: true });
+        return;
+      }
+      var s = document.createElement("script");
+      s.src = "/assets/js/products-data.js?v=2.0";
+      s.async = true;
+      s.addEventListener("load", finish, { once: true });
+      s.addEventListener("error", finish, { once: true });
+      (document.head || document.body || document.documentElement).appendChild(s);
+    });
+    return productsLoadPromise;
+  }
 
   function ensureDrawer() {
+    ensureCartCssLoaded();
     if (drawer) return;
     drawer = document.createElement("div");
     drawer.id = "yl-cart-drawer";
@@ -2884,8 +2972,15 @@
   }
 
   function openDrawer(opener) {
+    var cssWait = ensureCartCssLoaded();
     ensureDrawer();
     render();
+    if (!getCatalog()) {
+      ensureProductsLoaded().then(function () {
+        if (state.items.length) refreshStock();
+        else if (drawer) render();
+      });
+    }
     if (state.items.length && typeof root.YL_REFRESH_STOCK === "function") root.YL_REFRESH_STOCK();
     /* A modal <dialog> makes everything outside it inert, a popover shown
        over it included. Opened there the drawer looked ready and was dead:
@@ -2896,6 +2991,8 @@
     if (modalDialogOpen()) return;
     rememberOpener(opener);
     markScrollGutter();
+    var pendingCss = !!(cssWait && typeof cssWait.then === "function");
+    if (pendingCss && drawer.style) drawer.style.opacity = "0";
     if (typeof drawer.showPopover === "function") {
       try {
         drawer.showPopover();
@@ -2908,6 +3005,16 @@
     /* The popover `toggle` event fires asynchronously, so do the open work
        now and let that listener find it already done. */
     handleDrawerOpened();
+    if (pendingCss) {
+      cssWait.then(function () {
+        if (!drawer) return;
+        if (drawer.style) drawer.style.opacity = "";
+        syncDockHeight();
+        if (typeof root.requestAnimationFrame === "function") {
+          root.requestAnimationFrame(syncDockHeight);
+        }
+      });
+    }
   }
 
   /* Netlify's redirect rule forces /shop onto /shop.html, so the pathname is
@@ -5875,7 +5982,6 @@
     if (initialized && !opts.force) return;
     initialized = true;
     load();
-    ensureDrawer();
     updateBadges();
     /* A code restored from storage is re-checked once when its last check
        is older than PROMO_RECHECK_MS: it may have expired or been used up
@@ -5899,7 +6005,16 @@
 
     var siteCfg = (root.YL_CONTENT && root.YL_CONTENT.site) || {};
     if (siteCfg.enableShareCart !== false) {
-      restoreCartFromUrl();
+      var hasSharedCartParam =
+        typeof window !== "undefined" &&
+        window.location &&
+        typeof window.location.search === "string" &&
+        window.location.search.indexOf("cart=") !== -1;
+      if (hasSharedCartParam && !getCatalog()) {
+        ensureProductsLoaded().then(restoreCartFromUrl);
+      } else {
+        restoreCartFromUrl();
+      }
     }
 
     if (typeof window !== "undefined" && window.location && window.location.search) {
@@ -5917,7 +6032,7 @@
         state.isPickup = true;
         state.pickupMarket = matchedPickup;
         save();
-        render();
+        if (drawer) render();
       }
     }
 
@@ -5960,7 +6075,7 @@
     window.addEventListener("storage", function (e) {
       if (!e || e.key === null || e.key === undefined || SYNCED_KEYS.indexOf(e.key) !== -1) {
         load();
-        render();
+        if (drawer) render();
         updateBadges();
       }
     });
@@ -5973,7 +6088,7 @@
       if (!e || !e.persisted) return;
       resetCheckoutUi();
       load();
-      render();
+      if (drawer) render();
       updateBadges();
       /* The page came back with the drawer still open, and the re-render
          above replaced whatever had focus: the keyboard was left on <body>

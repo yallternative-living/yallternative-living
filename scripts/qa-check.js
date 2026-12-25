@@ -3721,7 +3721,7 @@ try {
 
   var missingTriggers = [];
   var missingModals = [];
-  var missingScripts = [];
+  var eagerSearchScripts = [];
   var emojiViolations = [];
   var emojiRegex = /[\u{1F300}-\u{1F9FF}\u{2600}-\u{26FF}\u{2700}-\u{27BF}]/u;
 
@@ -3745,8 +3745,8 @@ try {
       missingModals.push(relPath);
     }
 
-    if (htmlContent.indexOf("search-data.js") === -1) {
-      missingScripts.push(relPath);
+    if (htmlContent.indexOf("search-data.js") !== -1) {
+      eagerSearchScripts.push(relPath);
     }
 
     var modalStart = htmlContent.indexOf('id="global-search-modal"');
@@ -3789,13 +3789,15 @@ try {
     );
   }
 
-  if (missingScripts.length === 0) {
-    ok("All " + allPagesToVerify.length + " pages include search-data.js script tag");
+  if (eagerSearchScripts.length === 0) {
+    ok(
+      "All " + allPagesToVerify.length + " pages defer search-data.js (loaded on demand by main.js)"
+    );
   } else {
     fail(
-      "Pages missing search-data.js script",
-      missingScripts.slice(0, 5).join(", ") +
-        (missingScripts.length > 5 ? " and " + (missingScripts.length - 5) + " more" : "")
+      "Pages eagerly loading search-data.js script",
+      eagerSearchScripts.slice(0, 5).join(", ") +
+        (eagerSearchScripts.length > 5 ? " and " + (eagerSearchScripts.length - 5) + " more" : "")
     );
   }
 

@@ -49,7 +49,6 @@
      /api/checkout). Leave the marker; build-site-data.js owns what goes in it. -->
 <!--YL:site.umamiPreconnect--><!--/YL:site.umamiPreconnect-->
 <link rel="stylesheet" href="assets/css/styles.css?v=2.0">
-<link rel="stylesheet" href="assets/css/cart.css">
 
 <script>
   // No-flash theme init: runs before paint, before main.js.
@@ -335,13 +334,11 @@
      welcome.js has to claim the code card before main.js's static-welcomeCode
      block can write into it. See the comment at the top of that file. -->
 <script src="assets/js/welcome.js?v=2.0" defer></script>
-<script src="assets/js/products-data.js?v=2.0" defer></script>
-<script src="assets/js/search-data.js?v=2.0" defer></script>
 <script src="assets/js/dispatch.js?v=2.0" defer></script>
+<script src="assets/js/en-templates.js?v=2.0" defer></script>
 <script src="assets/js/main.js?v=2.0" defer></script>
 <script src="assets/js/cart.js" defer></script>
 <script src="assets/js/telemetry.js?v=2.0" defer></script>
-<script src="assets/js/webmcp-tools.js?v=2.0" defer></script>
 <!-- Live chat (Tawk.to) -- placeholder, inert until real IDs are set.
      Free live-chat widget: https://www.tawk.to -- see DEVELOPMENT.md section 19.
      Replace YOUR_TAWKTO_PROPERTY_ID/YOUR_TAWKTO_WIDGET_ID below with the
