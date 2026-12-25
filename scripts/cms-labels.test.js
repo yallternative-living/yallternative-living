@@ -1327,6 +1327,93 @@ assert(
 );
 console.log("✓ Newly exposed CMS fields and auto-publish allow-list verified");
 
+console.log("--- Testing CMS bestseller, inStock filters, tags, comments, and defaults ---");
+const productTagsField = byName(productsCollection.fields, "tags");
+const productTagValues = (
+  productTagsField && productTagsField.options ? productTagsField.options : []
+).map((o) => (typeof o === "string" ? o : o && o.value));
+assert(
+  productTagValues.includes("instant-delivery"),
+  "products.tags options must include 'instant-delivery'"
+);
+
+const productsDir = path.join(ROOT, "assets/data/products");
+const productFiles = fs.readdirSync(productsDir).filter((f) => f.endsWith(".json"));
+assert(productFiles.length > 0, "assets/data/products must contain product JSON files");
+let liveInStockCount = 0;
+let comingSoonCount = 0;
+for (const file of productFiles) {
+  const prod = JSON.parse(fs.readFileSync(path.join(productsDir, file), "utf8"));
+  if (prod.comingSoon === true) {
+    comingSoonCount++;
+    assert.strictEqual(
+      prod.inStock,
+      undefined,
+      `${file} is comingSoon and must omit inStock so it stays out of In Stock / Out of Stock filters`
+    );
+  } else {
+    liveInStockCount++;
+    assert.strictEqual(
+      prod.inStock,
+      true,
+      `Live buyable product ${file} must explicitly set inStock: true for the CMS In Stock view filter`
+    );
+  }
+}
+assert(
+  liveInStockCount >= 15,
+  `Expected at least 15 live inStock products, found ${liveInStockCount}`
+);
+assert(comingSoonCount > 0, "Expected comingSoon products to be verified");
+
+for (const bsId of ["frankincense-salve", "miracle-balm"]) {
+  const prod = JSON.parse(fs.readFileSync(path.join(productsDir, `${bsId}.json`), "utf8"));
+  assert.strictEqual(prod.bestseller, true, `${bsId}.json must set bestseller: true`);
+  assert(
+    !Array.isArray(prod.tags) || !prod.tags.includes("bestseller"),
+    `${bsId}.json must not keep legacy 'bestseller' in tags`
+  );
+}
+
+const lowStockField = byName(siteFields, "enableLowStockAlerts");
+assert(
+  lowStockField &&
+    typeof lowStockField.hint === "string" &&
+    lowStockField.hint.includes("3") &&
+    !/automation settings/i.test(lowStockField.hint),
+  "enableLowStockAlerts hint must state the built-in 3-unit threshold instead of pointing to Automation settings"
+);
+
+assert.strictEqual(
+  socialSingleton.description,
+  undefined,
+  "socialFeed singleton must not use ignored top-level description:"
+);
+assert(
+  socialPosts && typeof socialPosts.comment === "string" && socialPosts.comment.length > 0,
+  "socialFeed.posts must carry the section guidance in comment:"
+);
+
+const contentJson = JSON.parse(
+  fs.readFileSync(path.join(ROOT, "assets/data/content.json"), "utf8")
+);
+for (const flagKey of [
+  "enableLoyaltyPoints",
+  "enableLiveChat",
+  "enableLowStockAlerts",
+  "enableJournal",
+  "enableSocialFeed"
+]) {
+  const field = byName(siteFields, flagKey);
+  assert(field, `site.${flagKey} must exist in admin/config.yml`);
+  assert.strictEqual(
+    field.default,
+    contentJson.site[flagKey],
+    `admin/config.yml default for site.${flagKey} (${field.default}) must match content.json (${contentJson.site[flagKey]})`
+  );
+}
+console.log("✓ CMS bestseller, inStock filters, tags, comments, and defaults verified");
+
 console.log("==================================================");
 console.log("CMS Labels & Category Resolution: All tests passed.");
 console.log("==================================================");

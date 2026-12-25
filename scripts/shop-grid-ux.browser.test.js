@@ -1209,7 +1209,12 @@ async function run() {
           const allGone = opts.length > 0 && opts.every((o) => o && o.soldOut);
           if ((typeof p.stock === "number" && p.stock <= 0) || allGone) return "Sold out";
           if (p.sale && p.sale.label) return p.sale.label;
-          if (Array.isArray(p.tags) && p.tags.indexOf("bestseller") !== -1) return "Bestseller";
+          if (
+            p.bestseller === true ||
+            (Array.isArray(p.tags) && p.tags.indexOf("bestseller") !== -1)
+          ) {
+            return "Bestseller";
+          }
           return "";
         };
         const cards = Array.from(document.querySelectorAll("#shopGrid > .card[data-id]"));

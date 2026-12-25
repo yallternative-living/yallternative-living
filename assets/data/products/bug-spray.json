@@ -32,6 +32,7 @@
   "concerns": [
     "outdoor-defense"
   ],
+  "inStock": true,
   "scentProfile": {
     "top": "Lemongrass, Citronella",
     "heart": "Rosemary, Peppermint",

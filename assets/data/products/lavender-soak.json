@@ -46,6 +46,7 @@
     "sleep-relaxation",
     "sore-muscles"
   ],
+  "inStock": true,
   "scentProfile": {
     "top": "Lavender, Bergamot",
     "heart": "Dried Lavender, Black Pepper",

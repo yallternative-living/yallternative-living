@@ -42,6 +42,7 @@
     "dry-skin",
     "sore-muscles"
   ],
+  "inStock": true,
   "scentProfile": {
     "top": "Distiller's Bourbon, Brown Sugar",
     "heart": "Warm Tahitian Vanilla",

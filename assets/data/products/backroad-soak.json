@@ -50,6 +50,7 @@
     "sore-muscles",
     "sleep-relaxation"
   ],
+  "inStock": true,
   "scentProfile": {
     "top": "Peppermint, Rosemary",
     "heart": "Lavender, Ylang Ylang",

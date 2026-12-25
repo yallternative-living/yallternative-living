@@ -282,7 +282,7 @@
       if (Array.isArray(data.tags) && data.tags.length > 0) {
         var pills = data.tags
           .filter(function (tagKey) {
-            return typeof tagKey === "string" && tagKey.length > 0;
+            return typeof tagKey === "string" && tagKey.length > 0 && tagKey !== "bestseller";
           })
           .slice(0, MAX_TAG_PILLS)
           .map(function (tagKey) {

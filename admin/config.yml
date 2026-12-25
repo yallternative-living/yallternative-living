@@ -609,6 +609,7 @@ collections:
           - { label: "Cruelty-Free", value: "cruelty-free" }
           - { label: "Organic Ingredients", value: "organic" }
           - { label: "Locally Sourced / Foraged", value: "locally-sourced" }
+          - { label: "Instant Delivery", value: "instant-delivery" }
       - name: allergens
         label: "Allergens & exclusions"
         widget: select
@@ -1896,7 +1897,7 @@ singletons:
               name: enableLoyaltyPoints,
               label: "Shop · Show Customer Rewards Points",
               widget: boolean,
-              default: true,
+              default: false,
               required: false,
               hint: "Shows earned points on price tags and in the cart."
             }
@@ -1964,7 +1965,7 @@ singletons:
               name: enableLiveChat,
               label: "Site · Show live chat (Tawk.to)",
               widget: boolean,
-              default: true,
+              default: false,
               required: false,
               hint: "The chat bubble in the bottom corner of every page. Off hides it everywhere; your Tawk.to IDs stay saved for when you turn it back on."
             }
@@ -1972,7 +1973,7 @@ singletons:
               name: enableJournal,
               label: "Site · Show the Journal (blog)",
               widget: boolean,
-              default: false,
+              default: true,
               required: false,
               hint: "Shows the blog page and its menu link (the Journal section)."
             }
@@ -1980,7 +1981,7 @@ singletons:
               name: enableSocialFeed,
               label: "Site · Show social media feed",
               widget: boolean,
-              default: false,
+              default: true,
               required: false,
               hint: "The Instagram photo strip on the homepage and shop pages."
             }
@@ -2077,9 +2078,9 @@ singletons:
               name: enableLowStockAlerts,
               label: "Emails to me · Email me when stock runs low",
               widget: boolean,
-              default: true,
+              default: false,
               required: false,
-              hint: "A daily note listing every product at or under the low-stock number in Automation settings."
+              hint: "A daily note listing every product with 3 or fewer units left in stock."
             }
           - {
               name: enableOrderDigest,
@@ -3142,7 +3143,6 @@ singletons:
     format: json
     editor:
       preview: false
-    description: "Backup Instagram posts shown in the photo strip if the live Behold feed is off, blank, or temporarily unreachable."
     fields:
       - name: posts
         label: "Backup posts"
@@ -3152,6 +3152,8 @@ singletons:
         collapsed: true
         summary: "{{fields.productName}} — {{fields.caption}}"
         hint: "Keep 3–6 recent posts with square photos. Drag to reorder."
+        # Was `description:` on the section, where Sveltia renders it nowhere.
+        comment: "Backup Instagram posts shown in the photo strip if the live Behold feed is off, blank, or temporarily unreachable."
         fields:
           - { name: id, label: "Post ID", widget: string, hint: "Short unique slug, e.g. ugc-4." }
           - name: image

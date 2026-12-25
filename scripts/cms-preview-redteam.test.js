@@ -512,6 +512,63 @@ runTest("ProductPreview syncs preview iframe document data-theme on Light/Dark s
   assert.strictEqual(themeAttr, "light");
 });
 
+runTest(
+  "ProductPreview strips legacy 'bestseller' from tag pills while keeping Bestseller badge",
+  () => {
+    const inst = new ProductPreview({
+      entry: {
+        data: {
+          name: "Miracle Balm",
+          price: 8,
+          tags: ["bestseller", "unscented", "sensitive-safe"]
+        }
+      }
+    });
+    const vdom = inst.render();
+    const pills = findNodesByClass(vdom, "tag-pill").map((p) => extractText(p));
+    assert.deepStrictEqual(
+      pills,
+      ["Unscented", "Sensitive Skin Safe"],
+      "Preview tag pills must strip 'bestseller' just like tagPillsHTML() on the storefront"
+    );
+    const badges = findNodesByClass(vdom, "bestseller-badge").map((b) => extractText(b));
+    assert.deepStrictEqual(
+      badges,
+      ["Bestseller"],
+      "Legacy 'bestseller' tag should still render the Bestseller badge"
+    );
+  }
+);
+
+runTest(
+  "ProductPreview renders Bestseller badge from boolean bestseller without a tag pill",
+  () => {
+    const inst = new ProductPreview({
+      entry: {
+        data: {
+          name: "Frankincense Salve",
+          price: 20,
+          bestseller: true,
+          tags: ["instant-delivery"]
+        }
+      }
+    });
+    const vdom = inst.render();
+    const pills = findNodesByClass(vdom, "tag-pill").map((p) => extractText(p));
+    assert.deepStrictEqual(
+      pills,
+      ["Instant Delivery"],
+      "Preview tag pills should render valid tags without adding Bestseller"
+    );
+    const badges = findNodesByClass(vdom, "bestseller-badge").map((b) => extractText(b));
+    assert.deepStrictEqual(
+      badges,
+      ["Bestseller"],
+      "Boolean bestseller: true should render the Bestseller badge"
+    );
+  }
+);
+
 console.log(`\nRed-Team Test Summary: ${passed} passed, ${failed} failed.\n`);
 
 if (failed > 0) {
