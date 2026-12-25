@@ -193,14 +193,14 @@ function pickField(data, names, maxLen = MAX_FIELD, multiline = false) {
   return "";
 }
 
-async function parseSubmission(request) {
+export async function parseSubmission(request) {
   const ct = String(request.headers.get("Content-Type") || "").toLowerCase();
   if (ct.includes("application/json")) {
     let body;
     try {
       body = await request.json();
-    } catch (_err) {
-      throw new ClientError("Invalid form payload.", 400);
+    } catch (err) {
+      throw new ClientError("Invalid form payload.", 400, undefined, { cause: err });
     }
     return body && typeof body === "object" ? body : {};
   }
@@ -208,8 +208,8 @@ async function parseSubmission(request) {
     let form;
     try {
       form = await request.formData();
-    } catch (_err) {
-      throw new ClientError("Invalid form submission.", 400);
+    } catch (err) {
+      throw new ClientError("Invalid form submission.", 400, undefined, { cause: err });
     }
     const out = {};
     for (const [k, v] of form.entries()) {

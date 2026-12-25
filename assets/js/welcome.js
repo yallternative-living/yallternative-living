@@ -304,7 +304,7 @@
      cover the ones Kit and the usual bridges use, so if that redirect is ever
      configured to pass it along, this page picks it up with no code change --
      and until then it simply asks. */
-  var emailFromUrl = "";
+  var emailFromUrl;
   try {
     var params = new URLSearchParams(window.location.search);
     emailFromUrl = (

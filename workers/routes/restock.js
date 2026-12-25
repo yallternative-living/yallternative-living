@@ -389,7 +389,7 @@ export async function handleRestock(request, env, origin) {
     "Y'allternative Living <orders@yallternativeliving.com>";
   const safeProduct = (entry && entry.name) || product || "this item";
 
-  let delivered = false;
+  let delivered;
   try {
     const signupHtml = renderEmailShell({
       preheader: `${email} requested a restock alert for ${safeProduct}.`,

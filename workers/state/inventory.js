@@ -111,8 +111,8 @@ const BIND_CHUNK = 90;
 
 /** A refusal the caller is expected to handle; never a bug, never a 500. */
 export class InventoryError extends Error {
-  constructor(code, message, productId) {
-    super(message || code);
+  constructor(code, message, productId, options) {
+    super(message || code, options);
     this.name = "InventoryError";
     this.code = code;
     this.productId = productId || null;
@@ -465,7 +465,9 @@ export async function reserveInventory(db, sessionId, holds, now = Date.now()) {
     await db.batch(statements);
   } catch (err) {
     if (isUniqueError(err)) {
-      throw new InventoryError("hold_exists", "This session already holds stock.");
+      throw new InventoryError("hold_exists", "This session already holds stock.", undefined, {
+        cause: err
+      });
     }
     if (isConstraintError(err)) {
       // Lost the race. Read again to say which product ran out.
@@ -479,7 +481,8 @@ export async function reserveInventory(db, sessionId, holds, now = Date.now()) {
       throw new InventoryError(
         "insufficient_stock",
         `Not enough ${culprit.productId} left.`,
-        culprit.productId
+        culprit.productId,
+        { cause: err }
       );
     }
     throw err;

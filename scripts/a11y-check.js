@@ -754,7 +754,8 @@ async function scanAndRecord(page, label, axeSource, incompleteByPage, pin, skip
             } catch (err) {
               throw new Error(
                 `Interactive state "${state.name}" could not be reached on ${label}: ` +
-                  `${err.message}`
+                  `${err.message}`,
+                { cause: err }
               );
             }
             await new Promise((r) => setTimeout(r, state.settle || 300));

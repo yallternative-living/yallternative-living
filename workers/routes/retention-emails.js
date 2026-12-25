@@ -744,7 +744,7 @@ async function pointsUrlFor(config, email) {
  */
 async function renderQueuedEmail(env, ctx, row, productIndex, site) {
   const config = retentionConfig(env);
-  let payload = {};
+  let payload;
   try {
     payload = JSON.parse(row.payload || "{}") || {};
   } catch {

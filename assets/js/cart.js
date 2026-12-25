@@ -1360,7 +1360,7 @@
        concatenation below is what those tests actually exercise. */
     var t = typeof window !== "undefined" ? window.YL_T : null;
     var remaining = Math.round((nextMilestone.threshold - currentSub) * 100) / 100;
-    var msg = "";
+    var msg;
     if (nextIndex === 0) {
       msg =
         typeof t === "function"
@@ -3520,7 +3520,7 @@
       }
     }
 
-    var volumeNudgesHTML = "";
+    var volumeNudgesHTML;
     var allRules = getVolumePricingRules();
     var nudgeMessages = [];
     for (var rIdx = 0; rIdx < allRules.length; rIdx++) {

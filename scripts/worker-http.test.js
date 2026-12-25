@@ -28,7 +28,7 @@ function req(headers) {
 }
 
 async function runWorkerHttpTests() {
-  const { clientIp, stripControlChars, clientErrorBody, ClientError } =
+  const { clientIp, stripControlChars, clientErrorBody, ClientError, readJson } =
     await import("../workers/routes/http.js");
 
   // clientErrorBody: the shopper-safe body -- the message, plus any details a
@@ -57,6 +57,43 @@ async function runWorkerHttpTests() {
     clientErrorBody({ message: "Fake error", details: null }),
     { error: "Fake error" },
     "handles null details correctly"
+  );
+
+  // ClientError cause forwarding: preserved on err.cause, never serialized to shoppers.
+  const rootCause = new SyntaxError("Unexpected token } in JSON");
+  const withCause = new ClientError("Bad payload", 400, { field: "email" }, { cause: rootCause });
+  eq(withCause.cause === rootCause, true, "ClientError preserves options.cause on err.cause");
+  eq(withCause.status, 400, "ClientError preserves status when options.cause is provided");
+  eq(
+    clientErrorBody(withCause),
+    { field: "email", error: "Bad payload" },
+    "clientErrorBody never leaks err.cause to shoppers"
+  );
+
+  let readJsonErr = null;
+  try {
+    await readJson(
+      new Request("https://example.test/api/checkout", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: "{not-valid-json"
+      }),
+      "Invalid checkout payload."
+    );
+  } catch (err) {
+    readJsonErr = err;
+  }
+  eq(readJsonErr instanceof ClientError, true, "readJson throws ClientError on malformed JSON");
+  eq(readJsonErr && readJsonErr.status, 400, "readJson ClientError keeps status 400");
+  eq(
+    readJsonErr && readJsonErr.cause instanceof SyntaxError,
+    true,
+    "readJson attaches the JSON SyntaxError as err.cause"
+  );
+  eq(
+    clientErrorBody(readJsonErr),
+    { error: "Invalid checkout payload." },
+    "readJson HTTP body stays shopper-safe and omits err.cause"
   );
 
   // stripControlChars

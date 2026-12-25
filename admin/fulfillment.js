@@ -341,7 +341,7 @@
       : '<tr><td colspan="3">No line items recorded on this order.</td></tr>';
 
     var badgeText = pickupMarket ? "Local Pickup · " + pickupMarket : "Ship to Customer";
-    var destinationHtml = "";
+    var destinationHtml;
     if (pickupMarket) {
       destinationHtml = "<p><strong>Pickup market:</strong> " + escapeHtml(pickupMarket) + "</p>";
     } else if (shippingAddress) {

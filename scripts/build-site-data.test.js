@@ -1978,7 +1978,7 @@ assert(
   /* A shallow clone must be reported as incomplete. Detecting it is the whole
      point of the guard, so pin the detection against git itself rather than
      trusting the helper to agree with its own implementation. */
-  let shallowPerGit = null;
+  let shallowPerGit;
   try {
     shallowPerGit =
       require("child_process")
