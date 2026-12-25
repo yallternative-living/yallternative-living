@@ -146,7 +146,7 @@ const ORDERS = {
 async function pageWith(browser, base, scenario) {
   const context = await browser.createBrowserContext();
   const page = await context.newPage();
-  const seen = { link: [], list: [], claims: [], changeRequests: [] };
+  const seen = { link: [], list: [], claims: [], changeRequests: [], orderStatus: [] };
   const pageErrors = [];
   page.on("pageerror", (err) => pageErrors.push(String(err)));
   await page.setRequestInterception(true);
@@ -163,6 +163,20 @@ async function pageWith(browser, base, scenario) {
           body: JSON.stringify(body)
         })
         .catch(() => {});
+    if (pathname === "/api/order-status" && scenario.orderStatus) {
+      seen.orderStatus.push({
+        method: req.method(),
+        body: req.postData() || ""
+      });
+      const answer =
+        typeof scenario.orderStatus === "function"
+          ? scenario.orderStatus({
+              method: req.method(),
+              body: req.postData() || ""
+            })
+          : scenario.orderStatus;
+      return respond(answer.status, answer.body);
+    }
     if (pathname === "/api/orders/request-link") {
       seen.link.push({ method: req.method(), body: req.postData() || "" });
       const answer = scenario.link || { status: 200, body: { ok: true, message: "neutral" } };
@@ -1229,6 +1243,306 @@ async function main() {
       changePage.pageErrors.length === 0
     );
     await changePage.context.close();
+
+    /* ------------------------------------------------------------ 9 */
+    console.log(
+      "\nScenario 9: single-order lookup (orders.html?session_id=...) change requests, badges, and shipped state"
+    );
+    let singlePersistedChanges = [];
+    let singleOrderMode = "eligible";
+    const SINGLE_SESSION_ID = "cs_test_singlechange1234";
+    const singlePage = await pageWith(browser, base, {
+      orderStatus: () => {
+        if (singleOrderMode === "shipped") {
+          return {
+            status: 200,
+            body: {
+              found: true,
+              sessionId: SINGLE_SESSION_ID,
+              status: "complete",
+              paymentStatus: "paid",
+              amountTotal: 4800,
+              amountTotalCents: 4800,
+              currency: "usd",
+              placedAt: 1758000000,
+              items: [
+                {
+                  name: plainProduct.name,
+                  quantity: 2,
+                  unitCents: Math.round(plainProduct.price * 100),
+                  productId: plainProduct.id,
+                  variant: "",
+                  kind: "product",
+                  reorderable: true
+                }
+              ],
+              shipping: { city: "Landrum", state: "SC" },
+              fulfillment: {
+                status: "shipped",
+                trackingUrl: "https://tools.usps.com/go/TrackConfirmAction?tLabels=9400123",
+                shippedAt: "2026-03-16"
+              },
+              delivery: "ship",
+              pickupMarket: null,
+              refund: "",
+              disputed: false,
+              claimToken: "v1.single-order-claim-token.sig",
+              claimTokenExpiresAt: Math.floor(Date.now() / 1000) + 3600,
+              claims: [],
+              changeRequests: [],
+              changeRequestEligible: false
+            }
+          };
+        }
+        return {
+          status: 200,
+          body: {
+            found: true,
+            sessionId: SINGLE_SESSION_ID,
+            status: "complete",
+            paymentStatus: "paid",
+            amountTotal: 4800,
+            amountTotalCents: 4800,
+            currency: "usd",
+            placedAt: 1758000000,
+            items: [
+              {
+                name: plainProduct.name,
+                quantity: 2,
+                unitCents: Math.round(plainProduct.price * 100),
+                productId: plainProduct.id,
+                variant: "",
+                kind: "product",
+                reorderable: true
+              }
+            ],
+            shipping: { city: "Landrum", state: "SC" },
+            fulfillment: {
+              status: "processing",
+              trackingUrl: null,
+              shippedAt: null
+            },
+            delivery: "ship",
+            pickupMarket: null,
+            refund: "",
+            disputed: false,
+            claimToken: "v1.single-order-claim-token.sig",
+            claimTokenExpiresAt: Math.floor(Date.now() / 1000) + 3600,
+            claims:
+              singleOrderMode === "cancel_hold"
+                ? [
+                    {
+                      id: "YL-RC-7777-8888",
+                      sessionId: SINGLE_SESSION_ID,
+                      claimType: "damaged",
+                      status: "submitted"
+                    }
+                  ]
+                : [],
+            changeRequests:
+              singleOrderMode === "cancel_hold"
+                ? [
+                    {
+                      id: "YL-CR-HOLD-9999",
+                      sessionId: SINGLE_SESSION_ID,
+                      requestType: "cancel_order",
+                      status: "pending",
+                      createdAt: 1760000000
+                    }
+                  ]
+                : singlePersistedChanges,
+            changeRequestEligible: true
+          }
+        };
+      },
+      changeRequest: ({ body }) => {
+        const parsedBody = JSON.parse(body || "{}");
+        const rec = {
+          id: "YL-CR-ABCD-1234",
+          sessionId: parsedBody.session_id,
+          requestType: parsedBody.request_type,
+          status: "pending",
+          createdAt: 1760000000
+        };
+        singlePersistedChanges = [rec];
+        return {
+          status: 201,
+          body: {
+            ok: true,
+            reference: rec.id,
+            emailed: true,
+            changeRequest: rec
+          }
+        };
+      }
+    });
+
+    await singlePage.page.goto(`${base}/orders.html?session_id=${SINGLE_SESSION_ID}`, {
+      waitUntil: "networkidle2"
+    });
+    const eligibilityChecks = await singlePage.page.evaluate(() => {
+      const api = window.YL_ORDERS_PAGE;
+      return {
+        hasOpenChange: typeof (api && api.openChangeRequestDrawer) === "function",
+        topLevelTrackingBlocked: api.isEligibleForChangeRequest({
+          sessionId: "cs_1",
+          status: "processing",
+          trackingUrl: "https://tools.usps.com/1"
+        }),
+        nestedTrackingBlocked: api.isEligibleForChangeRequest({
+          sessionId: "cs_1",
+          status: "complete",
+          fulfillment: { status: "processing", trackingUrl: "https://tools.usps.com/2" }
+        }),
+        explicitEligibleTrue: api.isEligibleForChangeRequest({
+          sessionId: "cs_1",
+          status: "complete",
+          fulfillment: { status: "processing", trackingUrl: null },
+          changeRequestEligible: true
+        }),
+        explicitEligibleFalse: api.isEligibleForChangeRequest({
+          sessionId: "cs_1",
+          status: "complete",
+          fulfillment: { status: "processing", trackingUrl: null },
+          changeRequestEligible: false
+        })
+      };
+    });
+    check(
+      "YL_ORDERS_PAGE exports openChangeRequestDrawer and handles top-level/nested trackingUrl + changeRequestEligible",
+      eligibilityChecks.hasOpenChange === true &&
+        eligibilityChecks.topLevelTrackingBlocked === false &&
+        eligibilityChecks.nestedTrackingBlocked === false &&
+        eligibilityChecks.explicitEligibleTrue === true &&
+        eligibilityChecks.explicitEligibleFalse === false,
+      JSON.stringify(eligibilityChecks)
+    );
+
+    await singlePage.page.type("#orderEmailInput", "shopper@example.com");
+    await singlePage.page.$eval("#orderLookupSubmitBtn", (el) =>
+      el.scrollIntoView({ behavior: "instant", block: "center" })
+    );
+    await singlePage.page.click("#orderLookupSubmitBtn");
+    const singleCardReady = await waitFor(
+      singlePage.page,
+      () => !!document.querySelector("#orderTimelineContainer .order-status-result")
+    );
+    check("single-order lookup renders order-status-result card", !!singleCardReady);
+
+    const singleButtons = await singlePage.page.evaluate(() =>
+      Array.from(document.querySelectorAll("#orderTimelineContainer .orders-actions button")).map(
+        (b) => ({
+          text: b.textContent.trim(),
+          cls: b.className,
+          aria: b.getAttribute("aria-label") || ""
+        })
+      )
+    );
+    check(
+      "single-order lookup shows Reorder, Print Receipt, Cancel or edit address, and Request exchange or report damage",
+      singleButtons.length === 4 &&
+        singleButtons[0].text === "Reorder" &&
+        singleButtons[1].text === "Print Receipt" &&
+        singleButtons[2].text === "Cancel or edit address" &&
+        singleButtons[3].text === "Request exchange or report damage" &&
+        /Cancel or edit address for order/i.test(singleButtons[2].aria),
+      JSON.stringify(singleButtons)
+    );
+
+    // Open change-request drawer from single-order card and submit address edit
+    await singlePage.page.click("#orderTimelineContainer .orders-change-btn");
+    await singlePage.page.select("#ordersChangeType", "edit_address");
+    await singlePage.page.type("#ordersChangeAddrLine1", "456 Trade St");
+    await singlePage.page.type("#ordersChangeAddrCity", "Landrum");
+    await singlePage.page.select("#ordersChangeAddrState", "SC");
+    await singlePage.page.type("#ordersChangeAddrZip", "29356");
+    await singlePage.page.click("#ordersChangeSubmitBtn");
+
+    const singleChangeDone = await waitFor(singlePage.page, () => {
+      const box = document.getElementById("ordersChangeSuccess");
+      return box && !box.hidden ? box.textContent : "";
+    });
+    check(
+      "single-order change-request submits with minted claimToken and confirms reference",
+      /YL-CR-ABCD-1234/.test(singleChangeDone || "") &&
+        singlePage.seen.changeRequests.length === 1 &&
+        singlePage.seen.changeRequests[0].auth === "Bearer v1.single-order-claim-token.sig",
+      JSON.stringify({ singleChangeDone, calls: singlePage.seen.changeRequests })
+    );
+
+    // Close modal via Done and verify focus returns to Cancel or edit address button
+    await singlePage.page.click("#ordersChangeSuccess button");
+    const afterCloseState = await singlePage.page.evaluate(() => {
+      const badge = document.querySelector("#orderTimelineContainer .orders-change-badge");
+      const active = document.activeElement;
+      return {
+        badgeText: badge ? badge.textContent.trim() : "",
+        focusReturned: !!(active && active.classList.contains("orders-change-btn"))
+      };
+    });
+    check(
+      "single-order card updates .orders-claim-badges in place and returns keyboard focus to Cancel or edit address",
+      /YL-CR-ABCD-1234/.test(afterCloseState.badgeText) &&
+        /Address update pending/i.test(afterCloseState.badgeText) &&
+        afterCloseState.focusReturned === true,
+      JSON.stringify(afterCloseState)
+    );
+
+    // Re-lookup with existing cancellation hold + claim badge
+    singleOrderMode = "cancel_hold";
+    await singlePage.page.$eval("#orderLookupSubmitBtn", (el) =>
+      el.scrollIntoView({ behavior: "instant", block: "center" })
+    );
+    await singlePage.page.click("#orderLookupSubmitBtn");
+    const holdBadges = await waitFor(singlePage.page, () => {
+      const badges = Array.from(
+        document.querySelectorAll("#orderTimelineContainer .orders-claim-badge")
+      ).map((b) => b.textContent.trim());
+      return badges.length === 2 ? badges : null;
+    });
+    check(
+      "single-order lookup displays Pending cancellation badge alongside claim badges on reload",
+      Array.isArray(holdBadges) &&
+        holdBadges.some((t) => /YL-CR-HOLD-9999/.test(t) && /Pending cancellation/i.test(t)) &&
+        holdBadges.some((t) => /YL-RC-7777-8888/.test(t)),
+      JSON.stringify(holdBadges)
+    );
+
+    // Re-lookup as a shipped order with tracking link -> hides Cancel or edit address
+    singleOrderMode = "shipped";
+    await singlePage.page.$eval("#orderLookupSubmitBtn", (el) =>
+      el.scrollIntoView({ behavior: "instant", block: "center" })
+    );
+    await singlePage.page.click("#orderLookupSubmitBtn");
+    const shippedState = await waitFor(singlePage.page, () => {
+      const heading = document.querySelector(
+        "#orderTimelineContainer .order-status-result-heading"
+      );
+      if (!heading || heading.textContent.trim() !== "Shipped") return null;
+      return {
+        hasTrack: !!document.querySelector('#orderTimelineContainer a[href*="tools.usps.com"]'),
+        buttons: Array.from(
+          document.querySelectorAll("#orderTimelineContainer .orders-actions button")
+        ).map((b) => b.textContent.trim()),
+        hasChangeBtn: !!document.querySelector("#orderTimelineContainer .orders-change-btn")
+      };
+    });
+    check(
+      "shipped single-order lookup shows Track this shipment, Reorder, Print Receipt, Request exchange or report damage, and hides Cancel or edit address",
+      shippedState &&
+        shippedState.hasTrack === true &&
+        shippedState.hasChangeBtn === false &&
+        shippedState.buttons.length === 3 &&
+        shippedState.buttons[0] === "Reorder" &&
+        shippedState.buttons[1] === "Print Receipt" &&
+        shippedState.buttons[2] === "Request exchange or report damage",
+      JSON.stringify(shippedState)
+    );
+    check(
+      "no uncaught page errors during single-order lookup flow",
+      singlePage.pageErrors.length === 0
+    );
+    await singlePage.context.close();
   } finally {
     await browser.close();
     server.close();

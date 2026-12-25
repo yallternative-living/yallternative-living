@@ -1132,21 +1132,46 @@ console.log("  ✓ Both the reference and the email are required and shape-check
   );
   console.log("  ✓ The echoed reference is escaped");
 
-  // 13. Action bar, claim badges, and fallbacks in renderOrderStatusResult
+  // 13. Action bar, claim & change-request badges, and fallbacks in renderOrderStatusResult
   console.log("\n  --- 13. Testing action bar, claim badges, and missing-token/page fallbacks ---");
   const actionLog = [];
   mockWindow.YL_ORDERS_PAGE = {
+    shortOrderRef(sid) {
+      return String(sid || "")
+        .slice(-8)
+        .toUpperCase();
+    },
     setClaimToken(token) {
       actionLog.push(["setClaimToken", token]);
     },
-    paintClaimBadges(el, claims) {
-      actionLog.push(["paintClaimBadges", el.className, claims]);
-      if (Array.isArray(claims) && claims.length) {
+    isEligibleForChangeRequest(order) {
+      if (!order || !order.sessionId) return false;
+      if (order.trackingUrl || (order.fulfillment && order.fulfillment.trackingUrl)) return false;
+      if (typeof order.changeRequestEligible === "boolean") return order.changeRequestEligible;
+      return (
+        String(
+          (order.fulfillment && order.fulfillment.status) || order.status || ""
+        ).toLowerCase() === "processing"
+      );
+    },
+    paintClaimBadges(el, claims, changeRequests) {
+      actionLog.push(["paintClaimBadges", el.className, claims, changeRequests]);
+      const changes = Array.isArray(changeRequests) ? changeRequests : [];
+      const list = Array.isArray(claims) ? claims : [];
+      if (changes.length || list.length) {
         el.hidden = false;
-        const badge = mockDocument.createElement("span");
-        badge.className = "orders-claim-badge";
-        badge.textContent = claims[0].id;
-        el.appendChild(badge);
+        changes.forEach((req) => {
+          const badge = mockDocument.createElement("span");
+          badge.className = "orders-claim-badge orders-change-badge";
+          badge.textContent = req.id;
+          el.appendChild(badge);
+        });
+        list.forEach((c) => {
+          const badge = mockDocument.createElement("span");
+          badge.className = "orders-claim-badge";
+          badge.textContent = c.id;
+          el.appendChild(badge);
+        });
       }
     },
     reorder(order, noteEl) {
@@ -1156,6 +1181,14 @@ console.log("  ✓ Both the reference and the email are required and shape-check
     printOrderCard(cardEl) {
       actionLog.push(["printOrderCard", cardEl.className]);
     },
+    openChangeRequestDrawer(order, badgesEl, btnEl) {
+      actionLog.push([
+        "openChangeRequestDrawer",
+        order.sessionId,
+        badgesEl.className,
+        btnEl.className
+      ]);
+    },
     openClaimDrawer(order, badgesEl, btnEl) {
       actionLog.push(["openClaimDrawer", order.sessionId, badgesEl.className, btnEl.className]);
     }
@@ -1164,7 +1197,9 @@ console.log("  ✓ Both the reference and the email are required and shape-check
   const enrichedOrder = Object.assign({}, PAID_ORDER, {
     claimToken: "tok_claim_abc123",
     claimTokenExpiresAt: Date.now() + 3600000,
-    claims: [{ id: "YL-RC-9999-8888", claimType: "damaged", status: "submitted" }]
+    claims: [{ id: "YL-RC-9999-8888", claimType: "damaged", status: "submitted" }],
+    changeRequests: [{ id: "YL-CR-ABCD-1234", requestType: "edit_address", status: "pending" }],
+    changeRequestEligible: true
   });
   const actionContainer = createMockElement("div");
   main.renderOrderStatusResult(actionContainer, enrichedOrder);
@@ -1179,10 +1214,29 @@ console.log("  ✓ Both the reference and the email are required and shape-check
     "paintClaimBadges",
     "renderOrderStatusResult paints existing claim badges"
   );
+  assert.deepStrictEqual(
+    actionLog[1][3],
+    enrichedOrder.changeRequests,
+    "renderOrderStatusResult passes order.changeRequests as 3rd argument to paintClaimBadges"
+  );
+  const badgeSpans = findByTag(actionContainer, "SPAN");
   assert.strictEqual(
-    findByClass(actionContainer, "orders-claim-badge").length,
+    badgeSpans.filter((el) =>
+      String(el.className || "")
+        .split(/\s+/)
+        .includes("orders-change-badge")
+    ).length,
     1,
-    "Existing claim badge is rendered inside the result card"
+    "Existing change-request badge is rendered inside the result card"
+  );
+  assert.strictEqual(
+    badgeSpans.filter((el) =>
+      String(el.className || "")
+        .split(/\s+/)
+        .includes("orders-claim-badge")
+    ).length,
+    2,
+    "Both change-request and claim badges are rendered inside the result card"
   );
 
   const findBtn = (root, cls) =>
@@ -1196,11 +1250,27 @@ console.log("  ✓ Both the reference and the email are required and shape-check
   assert.strictEqual(actionBar.length, 1, "Result card renders an .orders-actions bar");
   const reorderBtns = findBtn(actionContainer, "orders-reorder-btn");
   const printBtns = findBtn(actionContainer, "orders-print-btn");
+  const changeBtns = findBtn(actionContainer, "orders-change-btn");
   const claimBtns = findBtn(actionContainer, "orders-claim-btn");
-  assert.strictEqual(reorderBtns.length, 1, "Renders Order again button");
-  assert.strictEqual(reorderBtns[0].textContent, "Order again", "Order again label matches");
-  assert.strictEqual(printBtns.length, 1, "Renders Print receipt button");
-  assert.strictEqual(printBtns[0].textContent, "Print receipt", "Print receipt label matches");
+  assert.strictEqual(reorderBtns.length, 1, "Renders Reorder button");
+  assert.strictEqual(reorderBtns[0].textContent, "Reorder", "Reorder label matches");
+  assert.strictEqual(printBtns.length, 1, "Renders Print Receipt button");
+  assert.strictEqual(printBtns[0].textContent, "Print Receipt", "Print Receipt label matches");
+  assert.strictEqual(
+    changeBtns.length,
+    1,
+    "Renders Cancel or edit address button when eligible and claimToken is present"
+  );
+  assert.strictEqual(
+    changeBtns[0].textContent,
+    "Cancel or edit address",
+    "Cancel or edit address label matches"
+  );
+  assert.strictEqual(
+    changeBtns[0].getAttribute("aria-label"),
+    "Cancel or edit address for order E_ABC123",
+    "Cancel or edit address carries accessible aria-label"
+  );
   assert.strictEqual(claimBtns.length, 1, "Renders claim button when claimToken is present");
   assert.strictEqual(
     claimBtns[0].textContent,
@@ -1210,6 +1280,7 @@ console.log("  ✓ Both the reference and the email are required and shape-check
 
   reorderBtns[0].dispatchEvent({ type: "click" });
   printBtns[0].dispatchEvent({ type: "click" });
+  changeBtns[0].dispatchEvent({ type: "click" });
   claimBtns[0].dispatchEvent({ type: "click" });
 
   assert.deepStrictEqual(
@@ -1218,28 +1289,68 @@ console.log("  ✓ Both the reference and the email are required and shape-check
       ["reorder", "cs_live_abc123", "orders-reorder-note"],
       ["printOrderCard", "order-status-result"],
       [
+        "openChangeRequestDrawer",
+        "cs_live_abc123",
+        "orders-claim-badges",
+        "btn btn-outline btn-sm orders-change-btn"
+      ],
+      [
         "openClaimDrawer",
         "cs_live_abc123",
         "orders-claim-badges",
         "btn btn-outline btn-sm orders-claim-btn"
       ]
     ],
-    "Action bar buttons wire to reorder, printOrderCard, and openClaimDrawer"
+    "Action bar buttons wire to reorder, printOrderCard, openChangeRequestDrawer, and openClaimDrawer"
   );
   const reorderNote = findByClass(actionContainer, "orders-reorder-note")[0];
-  assert.strictEqual(reorderNote.hidden, false, "Clicking Order again reveals the status note");
+  assert.strictEqual(reorderNote.hidden, false, "Clicking Reorder reveals the status note");
 
-  // Missing-token fallback hides claim button and skips setClaimToken
+  // Shipped / ineligible order hides Cancel or edit address but keeps claim, Reorder, Print Receipt
+  const shippedOrderContainer = createMockElement("div");
+  main.renderOrderStatusResult(
+    shippedOrderContainer,
+    Object.assign({}, enrichedOrder, {
+      changeRequestEligible: false,
+      fulfillment: {
+        status: "shipped",
+        trackingUrl: "https://tools.usps.com/go/TrackConfirmAction?tLabels=9400123",
+        shippedAt: "2026-03-16"
+      }
+    })
+  );
+  assert.strictEqual(
+    findBtn(shippedOrderContainer, "orders-change-btn").length,
+    0,
+    "Shipped order hides Cancel or edit address button"
+  );
+  assert.strictEqual(
+    findBtn(shippedOrderContainer, "orders-claim-btn").length,
+    1,
+    "Shipped order still renders Request exchange or report damage"
+  );
+
+  // Missing-token fallback hides change & claim buttons and skips setClaimToken
   actionLog.length = 0;
   const noTokenContainer = createMockElement("div");
   main.renderOrderStatusResult(
     noTokenContainer,
-    Object.assign({}, PAID_ORDER, { claimToken: null, claims: [] })
+    Object.assign({}, PAID_ORDER, {
+      claimToken: null,
+      claims: [],
+      changeRequests: [],
+      changeRequestEligible: true
+    })
   );
   assert.strictEqual(
     actionLog.some((e) => e[0] === "setClaimToken"),
     false,
     "Missing claimToken does not call setClaimToken"
+  );
+  assert.strictEqual(
+    findBtn(noTokenContainer, "orders-change-btn").length,
+    0,
+    "Missing claimToken hides the change-request button"
   );
   assert.strictEqual(
     findBtn(noTokenContainer, "orders-claim-btn").length,
@@ -1249,15 +1360,15 @@ console.log("  ✓ Both the reference and the email are required and shape-check
   assert.strictEqual(
     findBtn(noTokenContainer, "orders-reorder-btn").length,
     1,
-    "Missing claimToken still renders Order again"
+    "Missing claimToken still renders Reorder"
   );
   assert.strictEqual(
     findBtn(noTokenContainer, "orders-print-btn").length,
     1,
-    "Missing claimToken still renders Print receipt"
+    "Missing claimToken still renders Print Receipt"
   );
 
-  // Missing YL_ORDERS_PAGE fallback omits reorder/claim and falls back to window.print()
+  // Missing YL_ORDERS_PAGE fallback omits reorder/change/claim and falls back to window.print()
   delete mockWindow.YL_ORDERS_PAGE;
   let windowPrintCalls = 0;
   mockWindow.print = () => {
@@ -1268,7 +1379,12 @@ console.log("  ✓ Both the reference and the email are required and shape-check
   assert.strictEqual(
     findBtn(fallbackContainer, "orders-reorder-btn").length,
     0,
-    "Without orders.js, Order again button is omitted safely"
+    "Without orders.js, Reorder button is omitted safely"
+  );
+  assert.strictEqual(
+    findBtn(fallbackContainer, "orders-change-btn").length,
+    0,
+    "Without orders.js, Cancel or edit address button is omitted safely"
   );
   assert.strictEqual(
     findBtn(fallbackContainer, "orders-claim-btn").length,
@@ -1279,10 +1395,10 @@ console.log("  ✓ Both the reference and the email are required and shape-check
   assert.strictEqual(
     fallbackPrintBtns.length,
     1,
-    "Without orders.js, Print receipt button still renders"
+    "Without orders.js, Print Receipt button still renders"
   );
   fallbackPrintBtns[0].dispatchEvent({ type: "click" });
-  assert.strictEqual(windowPrintCalls, 1, "Without orders.js, Print receipt calls window.print()");
+  assert.strictEqual(windowPrintCalls, 1, "Without orders.js, Print Receipt calls window.print()");
   delete mockWindow.print;
   console.log("  ✓ Action bar, claim badges, and missing-token/page fallbacks behave as expected");
 
