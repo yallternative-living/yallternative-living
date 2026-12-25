@@ -2042,6 +2042,8 @@ section {
   color: var(--paper);
   font-family: inherit;
   font-size: 0.86rem;
+  white-space: nowrap;
+  text-overflow: ellipsis;
   cursor: pointer;
 }
 
@@ -2383,6 +2385,7 @@ section {
   border-radius: var(--radius);
   font-family: var(--font-body);
   font-size: 0.8rem;
+  white-space: nowrap;
   text-overflow: ellipsis;
   cursor: pointer;
 
@@ -2390,6 +2393,17 @@ section {
     outline: 2px solid var(--whiskey);
     outline-offset: 1px;
     border-color: var(--whiskey);
+  }
+}
+
+@media (max-width: 768px), (pointer: coarse) {
+  .variant-select,
+  .bundle-variant-select,
+  .pdp-sticky-variant-select {
+    /* 16px floor prevents iOS Safari from auto-zooming the viewport on focus. */
+    font-size: max(16px, 1rem);
+    white-space: nowrap;
+    text-overflow: ellipsis;
   }
 }
 
