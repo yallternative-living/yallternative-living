@@ -510,9 +510,13 @@ function createStaticServer(port = 8083) {
     // loaded, so this cannot drift out of sync with products.json.
     const photoFixture = await page.evaluate(() => {
       const products = (window.YL_PRODUCTS && window.YL_PRODUCTS.products) || [];
+      const imgSrc = (it) => (typeof it === "string" ? it : it && it.photo);
       const p = products.find(
         (x) =>
-          x.image && Array.isArray(x.images) && x.images.length > 1 && !x.images.includes(x.image)
+          x.image &&
+          Array.isArray(x.images) &&
+          x.images.length > 1 &&
+          !x.images.some((it) => imgSrc(it) === x.image)
       );
       return p ? { id: p.id, image: p.image, altCount: p.images.length } : null;
     });

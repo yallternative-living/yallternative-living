@@ -7,7 +7,9 @@
   "inStock": true,
   "image": "assets/img/sleep-salve.jpg",
   "images": [
-    "assets/img/sleep-salve-alt1.jpg"
+    {
+      "photo": "assets/img/sleep-salve-alt1.jpg"
+    }
   ],
   "blurb": "Rub a little onto your feet or shoulders before bed and let lavender, chamomile, and cedarwood take it from there. Magnesium and arnica in a 2 oz tin, built for overthinkers and night owls who need the day to actually end.",
   "etsyUrl": "https://www.etsy.com/listing/4398125773/hush-yall-magnesium-arnica-sleep-salve",

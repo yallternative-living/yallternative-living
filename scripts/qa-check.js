@@ -2693,6 +2693,64 @@ if (!fs.existsSync(configYmlPath)) {
     : [];
   if (!productPostFiles.length) fail("assets/data/products", "no individual product files found");
 
+  // Every product JSON file's `images` gallery array (when present) must conform
+  // to the CMS object schema in admin/config.yml: each entry is a plain object
+  // with a non-empty string `photo` and an optional string `alt`.
+  (function () {
+    var invalidGalleryEntries = [];
+    var checkedPhotos = 0;
+    productPostFiles.forEach(function (relPath) {
+      var full = path.join(ROOT, relPath);
+      if (!fs.existsSync(full)) return;
+      var doc;
+      try {
+        doc = JSON.parse(fs.readFileSync(full, "utf8"));
+      } catch (e) {
+        return; // invalid JSON already reported in section 1
+      }
+      if (doc.images === undefined) return;
+      if (!Array.isArray(doc.images)) {
+        invalidGalleryEntries.push(relPath + ": images must be an array");
+        return;
+      }
+      doc.images.forEach(function (entry, idx) {
+        if (!entry || typeof entry !== "object" || Array.isArray(entry)) {
+          invalidGalleryEntries.push(
+            relPath + " images[" + idx + "] must be an object { photo, alt? }"
+          );
+          return;
+        }
+        if (typeof entry.photo !== "string" || !entry.photo.trim()) {
+          invalidGalleryEntries.push(
+            relPath + " images[" + idx + "].photo must be a non-empty string"
+          );
+          return;
+        }
+        if (entry.alt !== undefined && typeof entry.alt !== "string") {
+          invalidGalleryEntries.push(
+            relPath + " images[" + idx + "].alt must be a string when present"
+          );
+          return;
+        }
+        checkedPhotos++;
+      });
+    });
+    if (invalidGalleryEntries.length) {
+      fail("assets/data/products/*.json images schema", invalidGalleryEntries.join("; "));
+    } else if (checkedPhotos === 0) {
+      fail(
+        "assets/data/products/*.json images schema",
+        "found 0 gallery photos across product files (check would pass vacuously)"
+      );
+    } else {
+      ok(
+        "all " +
+          checkedPhotos +
+          " gallery entries across assets/data/products/*.json match { photo, alt? } CMS schema"
+      );
+    }
+  })();
+
   [
     "assets/data/catalog-config.json",
     "assets/data/products.json",

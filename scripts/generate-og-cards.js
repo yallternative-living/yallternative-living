@@ -52,6 +52,20 @@ function wrapLines(text, maxChars, maxLines) {
   return lines;
 }
 
+function extractImagePath(item) {
+  if (typeof item === "string") return item.trim();
+  if (item && typeof item === "object" && typeof item.photo === "string") {
+    return item.photo.trim();
+  }
+  return "";
+}
+
+function resolveProductImage(p) {
+  const firstGallery = p && Array.isArray(p.images) ? extractImagePath(p.images[0]) : "";
+  const primary = p && typeof p.image === "string" ? p.image.trim() : "";
+  return firstGallery || primary || "assets/img/og-image.jpg";
+}
+
 function resolveRasterPath(imgPath) {
   if (!imgPath || typeof imgPath !== "string") return null;
   const clean = imgPath.replace(/^\/+/, "");
@@ -197,7 +211,7 @@ async function generateAllOgCards() {
     if (avg && count > 0) metaParts.push(`★ ${avg} (${count} review${count === 1 ? "" : "s"})`);
     if (p.size) metaParts.push(p.size);
 
-    const img = (Array.isArray(p.images) && p.images[0]) || p.image || "assets/img/og-image.jpg";
+    const img = resolveProductImage(p);
     results.push(
       await composeCard({
         slug: p.id,
@@ -228,7 +242,14 @@ async function generateAllOgCards() {
   return results;
 }
 
-module.exports = { generateAllOgCards, composeCard, wrapLines };
+module.exports = {
+  generateAllOgCards,
+  composeCard,
+  wrapLines,
+  extractImagePath,
+  resolveProductImage,
+  resolveRasterPath
+};
 
 if (require.main === module) {
   generateAllOgCards()
