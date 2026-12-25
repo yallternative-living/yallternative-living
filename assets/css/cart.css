@@ -626,10 +626,9 @@
   .yl-cart-foot-dock .yl-cart-total-due {
     margin-bottom: 6px;
   }
-  /* When the dock has something to say (a refusal, the Undo notice) the
-     payment-method badges and Express Checkout slot give up their row to it. */
-  .yl-cart-foot-dock:has(.yl-cart-error, .yl-cart-undo-notice) > .yl-cart-trust-badges,
-  .yl-cart-foot-dock:has(.yl-cart-error, .yl-cart-undo-notice) > .yl-cart-express-slot {
+  /* When the dock shows the Undo notice, give its row back on small screens. */
+  .yl-cart-foot-dock:has(.yl-cart-undo-notice) > .yl-cart-trust-badges,
+  .yl-cart-foot-dock:has(.yl-cart-undo-notice) > .yl-cart-express-slot {
     display: none;
   }
 }

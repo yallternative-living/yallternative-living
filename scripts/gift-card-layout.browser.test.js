@@ -503,18 +503,23 @@ async function run() {
         } catch {
           applied = null;
         }
+        const first = Array.isArray(applied) ? applied[0] : null;
         const drawer = document.getElementById("yl-cart-drawer");
         const drawerOpen =
           !!drawer && (drawer.matches(":popover-open") || drawer.classList.contains("open"));
         return {
-          code: applied && applied.code,
-          balance: applied && applied.balance,
+          isArray: Array.isArray(applied),
+          count: Array.isArray(applied) ? applied.length : 0,
+          code: first && first.code,
+          balance: first && first.balance,
           drawerOpen
         };
       });
       check(
         "PDP: balance checker applies valid code to YLCart and opens cart drawer",
-        afterApply.code === "YALL-ABCD-2345-EFGH" &&
+        afterApply.isArray &&
+          afterApply.count === 1 &&
+          afterApply.code === "YALL-ABCD-2345-EFGH" &&
           afterApply.balance === 42.5 &&
           afterApply.drawerOpen,
         JSON.stringify(afterApply)
