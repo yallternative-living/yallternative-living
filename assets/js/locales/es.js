@@ -572,7 +572,7 @@
     "auto.findUsInThe.fab1d4": "Encuéntranos por ahí",
     "auto.followYallternativelivingOnSocials.6c540c": "Sigue a @yallternativeliving en redes para ver a dónde vamos.",
     "auto.followAlongForThe.28d8d0": "Síguenos para ver el calendario en vivo",
-    "auto.getGiftVoucherDelivered.08afcb": "Danos el mes y el día y te enviaremos un código de $5 de descuento el día de tu cumpleaños (pedidos de $20 o más, válido por 30 días).",
+    "auto.getGiftVoucherDelivered.08afcb": "Danos el mes y el día y te enviaremos un código de $5 de descuento el día de tu cumpleaños (pedidos de $40 o más, válido por 30 días).",
     "auto.goHome.8007de": "Ir al inicio",
     "auto.gotCustomOrderBrewing.818ddf": "¿Tienes en mente un pedido personalizado, una pregunta sobre ventas al mayoreo o solo quieres decirnos cómo se llama tu perro? Somos todo oídos. Elige la puerta que te sea más fácil y entra.",
     "auto.growingUpInThese.8c886b": "Al crecer en estas colinas, te dan té dulce en una mano y un plato de comida compartida de la iglesia en la otra. Si te pareces en algo a mí, pasas años pensando que tienes que elegir un bando: country o alternativo, sureño o raro. Resulta que esta tierra crió a todo un ejército silencioso de nosotros: chicos alternativos que trabajan en el puesto de duraznos, chicos emo que todavía dicen \"y'all\", gente queer que nunca se fue porque este también es su hogar. Los caminos secundarios, las luces del porche y el té dulce siguen presentes en todo lo que hago aquí—partes que hacen levantar las cejas incluidas. Y'allternative Living es para cada uno de nosotros que se cansó de elegir.",
@@ -1498,7 +1498,9 @@
     "auto.yallternativeLivingBeardSalve.0fda94": "Bálsamo para barba de Y'allternative Living, hecho a mano en Landrum, SC",
     "auto.yallternativeLivingHandmadeSmall.068095": "Ungüento artesanal en lotes pequeños, aceite corporal con brillo y botánicos de Y'allternative Living elaborados en Landrum, SC",
     "auto.yallternativeLivingSoakProduct.11cc09": "Sales de baño de Y'allternative Living sobre la puerta trasera de una camioneta en un camino rural",
-    "auto.yallternativeLivingUnisexTee.8c50e1": "Camiseta unisex de Y'allternative Living, nuestro diseño insignia"
+    "auto.yallternativeLivingUnisexTee.8c50e1": "Camiseta unisex de Y'allternative Living, nuestro diseño insignia",
+    "tpl.quantityLowered": "Solo quedan {count} de {product}, así que tu carrito ahora tiene {count} en lugar de {asked}. Revisa el total y vuelve a tocar Finalizar compra.",
+    "tpl.ticketHolders": "{place}. Solo para quienes tienen boleto."
   }
 };
 

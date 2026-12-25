@@ -727,13 +727,14 @@
 
   function syncFulfillmentLink() {
     if (typeof document === "undefined" || typeof location === "undefined") return;
-    var link = document.querySelector(".fulfillment-link");
-    if (link) {
-      var state = resolveCmsViewState(location.hash);
+    var state = resolveCmsViewState(location.hash);
+    [".fulfillment-link", ".admin-help-link"].forEach(function (selector) {
+      var link = document.querySelector(selector);
+      if (!link) return;
       if (link.getAttribute("data-cms-view") !== state) {
         link.setAttribute("data-cms-view", state);
       }
-    }
+    });
     var publishView = resolvePublishNowViewState(location.hash);
     var publishControl = document.getElementById("publish-now-control");
     if (publishControl && publishControl.getAttribute("data-cms-view") !== publishView) {

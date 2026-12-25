@@ -1018,6 +1018,7 @@ async function run() {
               window.dispatchEvent(new window.HashChangeEvent("hashchange"));
 
               const fulfillment = document.getElementById("fulfillment-toggle");
+              const helpLink = document.getElementById("admin-help-link");
               const publishControl = document.getElementById("publish-now-control");
               const publishBtn = document.getElementById("publish-now-btn");
               const publishStatus = document.getElementById("publish-now-status");
@@ -1036,6 +1037,7 @@ async function run() {
                 '<ul class="cms-error-card__list"><li class="cms-error-card__item"><p class="cms-error-card__msg">Price must be greater than $0.</p></li></ul>';
 
               const rectOf = (el) => {
+                if (!el) return null;
                 const style = window.getComputedStyle(el);
                 if (el.hidden || style.display === "none") return null;
                 const r = el.getBoundingClientRect();
@@ -1063,7 +1065,10 @@ async function run() {
                 );
 
               const fRect = rectOf(fulfillment);
+              const hRect = rectOf(helpLink);
               const pRect = rectOf(publishControl);
+              const pBtnRect = pRect ? rectOf(publishBtn) : null;
+              const pStatusRect = pRect ? rectOf(publishStatus) : null;
               const bRect = rectOf(bannerStack);
               const vRect = rectOf(validationBanner);
 
@@ -1072,12 +1077,17 @@ async function run() {
                 controlPointerEvents: window.getComputedStyle(publishControl).pointerEvents,
                 btnPointerEvents: window.getComputedStyle(publishBtn).pointerEvents,
                 fRect,
+                hRect,
                 pRect,
                 bRect,
                 vRect,
                 fOverlapsP: overlaps(fRect, pRect),
                 fOverlapsB: overlaps(fRect, bRect),
                 pOverlapsB: overlaps(pRect, bRect),
+                hOverlapsF: overlaps(hRect, fRect),
+                hOverlapsB: overlaps(hRect, bRect),
+                hOverlapsPBtn: overlaps(hRect, pBtnRect),
+                hOverlapsPStatus: overlaps(hRect, pStatusRect),
                 bottomNavTop: vpHeight - 56
               };
             },
@@ -1101,7 +1111,15 @@ async function run() {
           if (!vc.expectFulfillmentVisible && check.fRect) {
             throw new Error(`[${label}] Expected .fulfillment-link to be hidden`);
           }
-          if (check.fOverlapsP || check.fOverlapsB || check.pOverlapsB) {
+          if (
+            check.fOverlapsP ||
+            check.fOverlapsB ||
+            check.pOverlapsB ||
+            check.hOverlapsF ||
+            check.hOverlapsB ||
+            check.hOverlapsPBtn ||
+            check.hOverlapsPStatus
+          ) {
             throw new Error(
               `[${label}] Overlay bounding-box overlap detected: ${JSON.stringify(check)}`
             );
@@ -1109,6 +1127,7 @@ async function run() {
           if (vc.hasBottomNav) {
             for (const [name, rect] of [
               ["fulfillment", check.fRect],
+              ["helpLink", check.hRect],
               ["publishControl", check.pRect],
               ["bannerStack", check.bRect]
             ]) {

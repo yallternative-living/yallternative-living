@@ -261,14 +261,14 @@ Object.defineProperty(global, "crypto", {
 
 // Load real catalog & search data for accurate assertions
 const productsJson = JSON.parse(
-  fs.readFileSync(path.join(ROOT, "assets/data/products.json"), "utf8")
+  fs.readFileSync(path.join(ROOT, "scripts/fixtures/catalog/products.json"), "utf8")
 );
 const contentJson = JSON.parse(
   fs.readFileSync(path.join(ROOT, "assets/data/content.json"), "utf8")
 );
 mockWindow.YL_PRODUCTS = JSON.parse(JSON.stringify(productsJson));
 mockWindow.YL_CONTENT = JSON.parse(JSON.stringify(contentJson));
-require(path.join(ROOT, "assets/js/search-data.js"));
+require(path.join(ROOT, "scripts/fixtures/catalog/search-data.js"));
 
 const telemetry = require(path.join(ROOT, "assets/js/telemetry.js"));
 const webmcp = require(path.join(ROOT, "assets/js/webmcp-tools.js"));
