@@ -14830,7 +14830,17 @@
        measured below the sticky header that would otherwise count a button
        hidden behind it as visible. One state for the two never to double up:
        the real button showing means no bar, anything else means the bar. */
+    var stickyAddLink = stickyBar.querySelector(".pdp-sticky-add-btn");
+    var isGiftCardAnchor =
+      !!stickyAddLink &&
+      typeof stickyAddLink.getAttribute === "function" &&
+      stickyAddLink.getAttribute("href") === "#giftCardConfigurator";
+
     function findPrimaryCta() {
+      if (isGiftCardAnchor) {
+        var configurator = byId("giftCardConfigurator");
+        if (configurator) return configurator;
+      }
       return (
         qs(".pdp-actions .pdp-cta-btn:not([hidden])") ||
         qs(".pdp-actions .pdp-cta-btn") ||
@@ -14862,6 +14872,8 @@
       if (ctaObserver && headerBottom === observedHeaderBottom) return;
       if (ctaObserver) ctaObserver.disconnect();
       observedHeaderBottom = headerBottom;
+      var useConfiguratorThreshold =
+        isGiftCardAnchor && primaryCta && primaryCta.id === "giftCardConfigurator";
       ctaObserver = new IntersectionObserver(
         function (entries) {
           var replaced = false;
@@ -14874,7 +14886,9 @@
               return;
             }
             var isMobile = typeof window !== "undefined" ? window.innerWidth < 768 : true;
-            var ctaOnScreen = entry.isIntersecting && entry.intersectionRatio >= 0.6;
+            var ctaOnScreen = useConfiguratorThreshold
+              ? entry.isIntersecting
+              : entry.isIntersecting && entry.intersectionRatio >= 0.6;
             setStickyVisible(isMobile && !ctaOnScreen);
           });
           if (replaced) {
@@ -14883,7 +14897,10 @@
             observePrimaryCta(hdrBottom >= 0 ? hdrBottom : 0);
           }
         },
-        { threshold: [0, 0.6], rootMargin: "-" + headerBottom + "px 0px 0px 0px" }
+        {
+          threshold: useConfiguratorThreshold ? 0 : [0, 0.6],
+          rootMargin: "-" + headerBottom + "px 0px 0px 0px"
+        }
       );
       ctaObserver.observe(primaryCta);
     }

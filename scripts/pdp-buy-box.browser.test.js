@@ -133,6 +133,13 @@ function readFirstScreen(page, onScreen) {
       barBox.top < vh &&
       barBox.bottom <= vh + 1;
     const barBtn = bar ? bar.querySelector(".pdp-sticky-add-btn") : null;
+    const isConfiguratorAnchor =
+      !!barBtn && barBtn.getAttribute("href") === "#giftCardConfigurator";
+    const configuratorBox = isConfiguratorAnchor ? box(q("#giftCardConfigurator")) : null;
+    const configuratorOnScreen =
+      !!configuratorBox &&
+      configuratorBox.h > 0 &&
+      Math.min(configuratorBox.bottom, vh) > Math.max(configuratorBox.top, headerBottom);
     const title = box(q(".pdp-title"));
     const price = box(q(".pdp-price-row"));
     const details = q(".pdp-details");
@@ -150,7 +157,7 @@ function readFirstScreen(page, onScreen) {
       ctaText: cta ? cta.textContent.trim() : null,
       ctaTop: ctaBox ? Math.round(ctaBox.top) : null,
       ctaBottom: ctaBox ? Math.round(ctaBox.bottom) : null,
-      ctaOnScreen: ctaShare >= onScreenShare,
+      ctaOnScreen: isConfiguratorAnchor ? configuratorOnScreen : ctaShare >= onScreenShare,
       ctaFullyOnScreen: !!ctaBox && ctaBox.top >= headerBottom && ctaBox.bottom <= vh,
       hasBar: !!bar,
       barShown,
