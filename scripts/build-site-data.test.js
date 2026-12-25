@@ -1226,6 +1226,136 @@ assert(
   "the real content.json values pass validation"
 );
 assert(!siteIdsRejected({ umamiWebsiteId: "" }), "empty ids mean 'not configured'");
+assert(
+  !siteIdsRejected({
+    stripePublishableKey: "",
+    turnstileSiteKey: ""
+  }),
+  "empty stripePublishableKey and turnstileSiteKey pass validation"
+);
+assert(
+  !siteIdsRejected({
+    stripePublishableKey: "pk_live_51AbCdEfGhIjKlMnOpQrStUvWxYz1234567890",
+    turnstileSiteKey: "0x4AAAAAAGXyowaK4IwhuFdn"
+  }),
+  "valid pk_live_ Stripe key and 0x4... Turnstile key pass validation"
+);
+assert(
+  !siteIdsRejected({
+    stripePublishableKey: "pk_test_1234567890abcdef",
+    turnstileSiteKey: "1x00000000000000000000AA"
+  }),
+  "valid pk_test_ Stripe key and Cloudflare 1x test Turnstile key pass validation"
+);
+assert(
+  siteIdsRejected({ stripePublishableKey: "sk_live_51SecretKeyShouldNeverShip123456" }),
+  "build refuses a Stripe sk_live_ secret key"
+);
+assert(
+  siteIdsRejected({ stripePublishableKey: "sk_test_51SecretTestKeyShouldNeverShip123456" }),
+  "build refuses a Stripe sk_test_ secret key"
+);
+assert(
+  siteIdsRejected({ stripePublishableKey: "rk_live_51RestrictedKeyShouldNeverShip123456" }),
+  "build refuses a Stripe rk_live_ restricted key"
+);
+assert(
+  siteIdsRejected({ stripePublishableKey: "rk_test_51RestrictedTestKeyShouldNeverShip123456" }),
+  "build refuses a Stripe rk_test_ restricted key"
+);
+assert(
+  siteIdsRejected({ stripePublishableKey: "not-a-stripe-key" }),
+  "build refuses a malformed stripePublishableKey"
+);
+assert(
+  siteIdsRejected({ turnstileSiteKey: "not-a-turnstile-key" }),
+  "build refuses a malformed turnstileSiteKey"
+);
+assert(
+  siteIdsRejected({ turnstileSiteKey: '0x4AAAAAAGXyowaK4IwhuFdn" onclick="alert(1)' }),
+  "build refuses a Turnstile key carrying markup"
+);
+
+/* Build-time auto-slug fallbacks for volumePricing, socialFeed, and quiz */
+{
+  const rules = [
+    { id: "", name: "2 oz Salve Multi-Buy" },
+    { id: "salves-2oz", name: "2 oz Salve Multi-Buy" },
+    { id: "  ", name: "2 oz Salve Multi-Buy" }
+  ];
+  buildScript.assignVolumePricingIds(rules);
+  eq(
+    rules[0].id,
+    "2-oz-salve-multi-buy",
+    "assignVolumePricingIds generates slug for blank deal id"
+  );
+  eq(rules[1].id, "salves-2oz", "assignVolumePricingIds preserves existing deal id");
+  eq(rules[2].id, "2-oz-salve-multi-buy-2", "assignVolumePricingIds deduplicates deal ids");
+
+  const feed = {
+    posts: [
+      { id: "", caption: "Fresh lavender salve batch!" },
+      { id: "fresh-lavender-salve-batch", caption: "Existing post with same slug" },
+      { id: "", caption: "" }
+    ]
+  };
+  buildScript.assignSocialFeedIds(feed);
+  eq(
+    feed.posts[0].id,
+    "fresh-lavender-salve-batch-2",
+    "assignSocialFeedIds avoids colliding with existing id later in the list"
+  );
+  eq(
+    feed.posts[1].id,
+    "fresh-lavender-salve-batch",
+    "assignSocialFeedIds preserves existing post id"
+  );
+  eq(
+    feed.posts[2].id,
+    "social-3",
+    "assignSocialFeedIds falls back to social-<n> when caption empty"
+  );
+
+  const quiz = {
+    questions: [
+      {
+        id: "vibe",
+        name: "quiz-vibe",
+        title: "Step 1",
+        options: [
+          { value: "gothic-calm", label: "Southern Gothic Calm" },
+          { value: "", label: "Forest Dusk" }
+        ]
+      },
+      {
+        id: "",
+        name: "",
+        title: "Preferred Scent",
+        options: [
+          { value: "", label: "Woodsy & Earthy" },
+          { value: "", label: "Woodsy & Earthy" }
+        ]
+      }
+    ]
+  };
+  buildScript.assignQuizIds(quiz);
+  eq(quiz.questions[0].id, "vibe", "assignQuizIds preserves existing question id");
+  eq(quiz.questions[0].name, "quiz-vibe", "assignQuizIds preserves existing question name");
+  eq(
+    quiz.questions[0].options[0].value,
+    "gothic-calm",
+    "assignQuizIds preserves existing option value"
+  );
+  eq(quiz.questions[0].options[1].value, "forest-dusk", "assignQuizIds fills blank option value");
+  eq(quiz.questions[1].id, "preferred-scent", "assignQuizIds fills blank question id");
+  eq(quiz.questions[1].name, "quiz-preferred-scent", "assignQuizIds fills blank question name");
+  eq(quiz.questions[1].options[0].value, "woodsy-earthy", "assignQuizIds fills new option value");
+  eq(
+    quiz.questions[1].options[1].value,
+    "woodsy-earthy-2",
+    "assignQuizIds deduplicates option values within a question"
+  );
+}
 
 /* ---------- ratings, availability, meta truncation ---------- */
 eq(buildScript.clampRating(500, 5), 5, "clampRating caps a rating at 5");

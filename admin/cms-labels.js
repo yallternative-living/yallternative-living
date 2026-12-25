@@ -1761,6 +1761,209 @@
     return nextObj || value;
   }
 
+  function slugify(text) {
+    if (!text) return "";
+    return String(text)
+      .toLowerCase()
+      .trim()
+      .replace(/['’]/g, "")
+      .replace(/[^a-z0-9]+/g, "-")
+      .replace(/^-+|-+$/g, "");
+  }
+
+  function generateUniqueId(existingSet, rawName, fallbackPrefix, index) {
+    var base = slugify(rawName) || fallbackPrefix + "-" + (index + 1);
+    var candidate = base;
+    var counter = 2;
+    while (existingSet.has(candidate)) {
+      candidate = base + "-" + counter;
+      counter++;
+    }
+    existingSet.add(candidate);
+    return candidate;
+  }
+
+  function isImmutableCollection(value) {
+    return (
+      Boolean(value) &&
+      typeof value === "object" &&
+      typeof value.get === "function" &&
+      typeof value.set === "function" &&
+      typeof value.forEach === "function"
+    );
+  }
+
+  function isListLike(value) {
+    return Array.isArray(value) || isImmutableCollection(value);
+  }
+
+  function isRecordLike(value) {
+    if (!value || typeof value !== "object" || Array.isArray(value)) return false;
+    return isImmutableCollection(value) || Object.prototype.toString.call(value) === "[object Object]";
+  }
+
+  function getField(obj, key) {
+    if (!isRecordLike(obj)) return undefined;
+    return isImmutableCollection(obj) ? obj.get(key) : obj[key];
+  }
+
+  function setField(obj, key, val) {
+    if (isImmutableCollection(obj)) return obj.set(key, val);
+    var copy = Object.assign({}, obj);
+    copy[key] = val;
+    return copy;
+  }
+
+  function getListItems(list) {
+    if (Array.isArray(list)) return list;
+    var items = [];
+    list.forEach(function (item) {
+      items.push(item);
+    });
+    return items;
+  }
+
+  function updateListItems(list, mapper) {
+    if (!isListLike(list)) return list;
+    var items = getListItems(list);
+    var changed = false;
+    if (Array.isArray(list)) {
+      var nextArr = null;
+      for (var i = 0; i < items.length; i++) {
+        var nextItem = mapper(items[i], i, items);
+        if (nextItem !== items[i]) {
+          if (!nextArr) nextArr = items.slice();
+          nextArr[i] = nextItem;
+          changed = true;
+        }
+      }
+      return changed ? nextArr : list;
+    }
+    var out = list;
+    for (var j = 0; j < items.length; j++) {
+      var updated = mapper(items[j], j, items);
+      if (updated !== items[j]) {
+        out = out.set(j, updated);
+        changed = true;
+      }
+    }
+    return changed ? out : list;
+  }
+
+  function ensureListAutoIds(list, idKey, sourceFn, fallbackPrefix) {
+    if (!isListLike(list)) return list;
+    var items = getListItems(list);
+    var used = new Set();
+    for (var i = 0; i < items.length; i++) {
+      var existing = getField(items[i], idKey);
+      if (typeof existing === "string" && existing.trim()) {
+        used.add(existing.trim());
+      }
+    }
+    return updateListItems(list, function (item, idx) {
+      if (!isRecordLike(item)) return item;
+      var current = getField(item, idKey);
+      if (typeof current === "string" && current.trim()) return item;
+      var nextId = generateUniqueId(used, sourceFn(item, idx), fallbackPrefix, idx);
+      return setField(item, idKey, nextId);
+    });
+  }
+
+  function ensureQuizAutoIds(questionsList) {
+    if (!isListLike(questionsList)) return questionsList;
+    var questions = getListItems(questionsList);
+    var usedQuestionIds = new Set();
+    var usedQuestionNames = new Set();
+    for (var i = 0; i < questions.length; i++) {
+      var qId = getField(questions[i], "id");
+      var qName = getField(questions[i], "name");
+      if (typeof qId === "string" && qId.trim()) usedQuestionIds.add(qId.trim());
+      if (typeof qName === "string" && qName.trim()) usedQuestionNames.add(qName.trim());
+    }
+    return updateListItems(questionsList, function (q, qIdx) {
+      if (!isRecordLike(q)) return q;
+      var nextQ = q;
+      var idVal = getField(nextQ, "id");
+      if (!(typeof idVal === "string" && idVal.trim())) {
+        idVal = generateUniqueId(usedQuestionIds, getField(nextQ, "title"), "question", qIdx);
+        nextQ = setField(nextQ, "id", idVal);
+      }
+      var nameVal = getField(nextQ, "name");
+      if (!(typeof nameVal === "string" && nameVal.trim())) {
+        nameVal = generateUniqueId(usedQuestionNames, "quiz-" + idVal, "quiz-question", qIdx);
+        nextQ = setField(nextQ, "name", nameVal);
+      }
+      var options = getField(nextQ, "options");
+      if (isListLike(options)) {
+        var nextOptions = ensureListAutoIds(
+          options,
+          "value",
+          function (opt) {
+            return getField(opt, "label");
+          },
+          "option"
+        );
+        if (nextOptions !== options) {
+          nextQ = setField(nextQ, "options", nextOptions);
+        }
+      }
+      return nextQ;
+    });
+  }
+
+  /**
+   * Auto-generates unique lowercase slugs for blank IDs in volumePricing,
+   * socialFeed.posts, and quiz.questions (and options) during preSave.
+   * Preserves existing non-empty IDs and returns the original reference when
+   * nothing changes.
+   */
+  function ensureAutoIdsInValue(data) {
+    if (!isRecordLike(data)) return data;
+    var out = data;
+
+    var volumePricing = getField(out, "volumePricing");
+    if (isListLike(volumePricing)) {
+      var nextVolume = ensureListAutoIds(
+        volumePricing,
+        "id",
+        function (rule) {
+          return getField(rule, "name") || getField(rule, "label");
+        },
+        "deal"
+      );
+      if (nextVolume !== volumePricing) {
+        out = setField(out, "volumePricing", nextVolume);
+      }
+    }
+
+    var posts = getField(out, "posts");
+    if (isListLike(posts)) {
+      var nextPosts = ensureListAutoIds(
+        posts,
+        "id",
+        function (post) {
+          var caption = getField(post, "caption");
+          var snippet = typeof caption === "string" ? caption.slice(0, 30) : "";
+          return snippet || getField(post, "productName");
+        },
+        "social"
+      );
+      if (nextPosts !== posts) {
+        out = setField(out, "posts", nextPosts);
+      }
+    }
+
+    var questions = getField(out, "questions");
+    if (isListLike(questions)) {
+      var nextQuestions = ensureQuizAutoIds(questions);
+      if (nextQuestions !== questions) {
+        out = setField(out, "questions", nextQuestions);
+      }
+    }
+
+    return out;
+  }
+
   function handlePreSaveNormalizeDecimals(event) {
     try {
       var entry = event && event.entry;
@@ -1768,10 +1971,11 @@
       var data = typeof entry.get === "function" ? entry.get("data") : entry.data;
       if (!data) return;
       var nextData = normalizeDecimalsInValue(data, "");
+      nextData = ensureAutoIdsInValue(nextData);
       if (nextData !== data) return nextData;
     } catch (err) {
       if (typeof console !== "undefined" && console.warn) {
-        console.warn("cms: decimal normalization skipped:", err && err.message);
+        console.warn("cms: preSave normalization skipped:", err && err.message);
       }
     }
   }
@@ -1905,6 +2109,7 @@
       inspectProductClaimInputs: inspectProductClaimInputs,
       normalizeLeadingZeroDecimals: normalizeLeadingZeroDecimals,
       normalizeDecimalsInValue: normalizeDecimalsInValue,
+      ensureAutoIdsInValue: ensureAutoIdsInValue,
       handlePreSaveNormalizeDecimals: handlePreSaveNormalizeDecimals,
       registerDecimalNormalizer: registerDecimalNormalizer,
       slugifyProductId: slugifyProductId,

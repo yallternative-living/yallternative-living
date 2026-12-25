@@ -1499,6 +1499,219 @@ assert(
 );
 console.log("✓ Newly exposed CMS fields and auto-publish allow-list verified");
 
+console.log("--- Testing hardened CMS schema & preSave auto-ID generation ---");
+const mpnField = byName(productsCollection.fields, "mpn");
+assert(mpnField && mpnField.widget === "hidden", "products.mpn must be widget: hidden");
+
+const stripeKeySchema = byName(siteFields, "stripePublishableKey");
+const turnstileKeySchema = byName(siteFields, "turnstileSiteKey");
+assert(
+  stripeKeySchema && stripeKeySchema.widget === "hidden",
+  "site.stripePublishableKey must be widget: hidden"
+);
+assert(
+  turnstileKeySchema && turnstileKeySchema.widget === "hidden",
+  "site.turnstileSiteKey must be widget: hidden"
+);
+
+const storeConfigSingleton = config.singletons.find((s) => s && s.name === "storeConfig");
+const storeFields = (storeConfigSingleton && storeConfigSingleton.fields) || [];
+const volumePricingField = byName(storeFields, "volumePricing");
+const volumeIdField = byName(volumePricingField && volumePricingField.fields, "id");
+assert(
+  volumeIdField && volumeIdField.required === false && volumeIdField.readonly === true,
+  "storeConfig.volumePricing.*.id must be required: false and readonly: true"
+);
+
+const faqField = byName(storeFields, "faq");
+const faqAnswerField = byName(faqField && faqField.fields, "answer");
+assert(
+  faqAnswerField &&
+    faqAnswerField.widget === "markdown" &&
+    Array.isArray(faqAnswerField.modes) &&
+    faqAnswerField.modes.length === 1 &&
+    faqAnswerField.modes[0] === "rich_text" &&
+    Array.isArray(faqAnswerField.buttons) &&
+    faqAnswerField.buttons.length === 1 &&
+    faqAnswerField.buttons[0] === "link" &&
+    Array.isArray(faqAnswerField.editor_components) &&
+    faqAnswerField.editor_components.length === 0,
+  "storeConfig.faq.*.answer must be a link-only rich_text markdown widget"
+);
+
+const productOrderField = byName(storeFields, "productOrder");
+assert(
+  productOrderField &&
+    productOrderField.widget === "list" &&
+    productOrderField.field &&
+    productOrderField.field.widget === "relation" &&
+    productOrderField.field.collection === "products" &&
+    productOrderField.field.value_field === "id" &&
+    Array.isArray(productOrderField.field.display_fields) &&
+    productOrderField.field.display_fields.includes("name"),
+  "storeConfig.productOrder must be a relation list referencing products by id and displaying name"
+);
+
+const searchObject = ((contentSingleton && contentSingleton.fields) || []).find(
+  (f) => f && f.name === "search"
+);
+const extraSynonymsField = byName(searchObject && searchObject.fields, "extraSynonyms");
+assert(
+  extraSynonymsField &&
+    typeof extraSynonymsField.hint === "string" &&
+    extraSynonymsField.hint.includes("spaces") &&
+    !extraSynonymsField.hint.includes("Use underscores"),
+  "content.search.extraSynonyms hint must instruct normal words with spaces instead of underscores"
+);
+
+const quizSingleton = config.singletons.find((s) => s && s.name === "quiz");
+const quizQuestionsField = byName(quizSingleton && quizSingleton.fields, "questions");
+const quizQId = byName(quizQuestionsField && quizQuestionsField.fields, "id");
+const quizQName = byName(quizQuestionsField && quizQuestionsField.fields, "name");
+const quizOptionsField = byName(quizQuestionsField && quizQuestionsField.fields, "options");
+const quizOptValue = byName(quizOptionsField && quizOptionsField.fields, "value");
+assert(
+  quizQId && quizQId.widget === "hidden" && quizQName && quizQName.widget === "hidden",
+  "quiz.questions.*.id and quiz.questions.*.name must be widget: hidden"
+);
+assert(
+  quizOptValue && quizOptValue.widget === "hidden",
+  "quiz.questions.*.options.*.value must be widget: hidden"
+);
+
+const socialIdField = byName(socialPosts && socialPosts.fields, "id");
+assert(
+  socialIdField && socialIdField.required === false && socialIdField.readonly === true,
+  "socialFeed.posts.*.id must be required: false and readonly: true"
+);
+
+const { ensureAutoIdsInValue } = cmsLabels;
+const makeImmList = (arr) => {
+  const list = arr.slice();
+  return {
+    get: (i) => list[i],
+    set: (i, v) => {
+      const next = list.slice();
+      next[i] = v;
+      return makeImmList(next);
+    },
+    forEach: (cb) => list.forEach((v, i) => cb(v, i))
+  };
+};
+
+// Volume pricing: blank ID gets unique lowercase slug; existing ID is preserved
+const immStoreData = makeImmMap({
+  volumePricing: makeImmList([
+    makeImmMap({ id: "", name: "2 oz Salve Multi-Buy" }),
+    makeImmMap({ id: "salves-2oz", name: "2 oz Salve Multi-Buy" }),
+    makeImmMap({ id: "", name: "2 oz Salve Multi-Buy" })
+  ])
+});
+const nextStoreData = handlePreSaveNormalizeDecimals({
+  entry: { get: (k) => (k === "data" ? immStoreData : undefined) }
+});
+assert.strictEqual(
+  nextStoreData.get("volumePricing").get(0).get("id"),
+  "2-oz-salve-multi-buy",
+  "preSave generates lowercase slug for blank volumePricing.id"
+);
+assert.strictEqual(
+  nextStoreData.get("volumePricing").get(1).get("id"),
+  "salves-2oz",
+  "preSave never rewrites existing volumePricing.id"
+);
+assert.strictEqual(
+  nextStoreData.get("volumePricing").get(2).get("id"),
+  "2-oz-salve-multi-buy-2",
+  "preSave deduplicates colliding volumePricing slugs"
+);
+
+// Social feed: blank ID gets unique slug; existing IDs are preserved
+const nextSocialData = ensureAutoIdsInValue({
+  posts: [
+    { id: "", caption: "Fresh lavender salve batch!" },
+    { id: "ugc-1", caption: "Existing post" },
+    { id: "  ", caption: "Fresh lavender salve batch!" }
+  ]
+});
+assert.strictEqual(
+  nextSocialData.posts[0].id,
+  "fresh-lavender-salve-batch",
+  "preSave generates slug for blank socialFeed post id"
+);
+assert.strictEqual(nextSocialData.posts[1].id, "ugc-1", "preSave preserves existing socialFeed id");
+assert.strictEqual(
+  nextSocialData.posts[2].id,
+  "fresh-lavender-salve-batch-2",
+  "preSave deduplicates colliding socialFeed post slugs"
+);
+
+// Quiz: blank question id/name and option value are generated; existing ones preserved
+const nextQuizData = ensureAutoIdsInValue({
+  questions: [
+    {
+      id: "vibe",
+      name: "quiz-vibe",
+      title: "Step 1",
+      options: [
+        { value: "gothic-calm", label: "Southern Gothic Calm" },
+        { value: "", label: "Forest Dusk" }
+      ]
+    },
+    {
+      id: "",
+      name: "",
+      title: "Preferred Scent Family",
+      options: [
+        { value: "", label: "Earthy & Woodsy" },
+        { value: "", label: "Earthy & Woodsy" }
+      ]
+    }
+  ]
+});
+assert.strictEqual(nextQuizData.questions[0].id, "vibe", "preserves existing quiz question id");
+assert.strictEqual(
+  nextQuizData.questions[0].name,
+  "quiz-vibe",
+  "preserves existing quiz question name"
+);
+assert.strictEqual(
+  nextQuizData.questions[0].options[0].value,
+  "gothic-calm",
+  "preserves existing quiz option value"
+);
+assert.strictEqual(
+  nextQuizData.questions[0].options[1].value,
+  "forest-dusk",
+  "generates slug for blank quiz option value"
+);
+assert.strictEqual(
+  nextQuizData.questions[1].id,
+  "preferred-scent-family",
+  "generates slug for blank quiz question id"
+);
+assert.strictEqual(
+  nextQuizData.questions[1].name,
+  "quiz-preferred-scent-family",
+  "generates quiz-<id> for blank quiz question name"
+);
+assert.strictEqual(
+  nextQuizData.questions[1].options[0].value,
+  "earthy-woodsy",
+  "generates slug for new quiz question option"
+);
+assert.strictEqual(
+  nextQuizData.questions[1].options[1].value,
+  "earthy-woodsy-2",
+  "deduplicates colliding quiz option values"
+);
+assert.strictEqual(
+  ensureAutoIdsInValue(nextQuizData),
+  nextQuizData,
+  "ensureAutoIdsInValue returns original reference when all IDs already exist"
+);
+console.log("✓ Hardened CMS schema and preSave auto-ID generation verified");
+
 console.log("==================================================");
 console.log("CMS Labels & Category Resolution: All tests passed.");
 console.log("==================================================");

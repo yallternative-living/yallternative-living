@@ -1595,6 +1595,20 @@ const SITE_ID_RULES = [
     re: /^[A-Za-z0-9_-]{1,64}$/,
     placeholders: ["YOUR_FORMSPREE_FORM_ID"],
     describe: "letters, digits, underscore and hyphen only, 1-64 characters"
+  },
+  {
+    key: "stripePublishableKey",
+    re: /^pk_(?:live|test)_[A-Za-z0-9]{10,128}$/,
+    placeholders: [],
+    describe:
+      "empty or a Stripe publishable key starting with pk_live_ or pk_test_ (never sk_live_, sk_test_, rk_live_, or rk_test_)"
+  },
+  {
+    key: "turnstileSiteKey",
+    re: /^(?:0x4|[1-3]x)[A-Za-z0-9_-]{16,64}$/,
+    placeholders: [],
+    describe:
+      "empty or a Cloudflare Turnstile site key (0x4... or 1x/2x/3x test key, 18-67 characters)"
   }
 ];
 
@@ -1608,7 +1622,21 @@ function validateSiteIds(site) {
     // optional in /admin and the sinks below already handle the empty case.
     if (str === "") return;
     if (rule.placeholders.indexOf(str) !== -1) return;
+    if (rule.key === "stripePublishableKey" && /^(?:sk|rk)_(?:live|test)_/i.test(str)) {
+      const prefix = str.slice(0, 8);
+      problems.push(
+        '  - site.stripePublishableKey starts with secret/restricted key prefix "' +
+          prefix +
+          '..."\n      allowed: ' +
+          rule.describe +
+          " — remove this secret key from content.json and rotate it in Stripe immediately"
+      );
+      return;
+    }
     if (!rule.re.test(str)) {
+      const placeholderNote = rule.placeholders.length
+        ? " (or the placeholder " + rule.placeholders[0] + ")"
+        : "";
       problems.push(
         "  - site." +
           rule.key +
@@ -1616,9 +1644,7 @@ function validateSiteIds(site) {
           str +
           '"\n      allowed: ' +
           rule.describe +
-          " (or the placeholder " +
-          rule.placeholders[0] +
-          ")"
+          placeholderNote
       );
     }
   });
@@ -1701,6 +1727,76 @@ function generateUniqueId(existingSet, rawName, fallbackPrefix, index) {
   }
   existingSet.add(candidate);
   return candidate;
+}
+
+function assignVolumePricingIds(volumePricing) {
+  const rules = Array.isArray(volumePricing) ? volumePricing : [];
+  const usedIds = new Set();
+  rules.forEach(function (rule) {
+    if (rule && typeof rule.id === "string" && rule.id.trim()) {
+      usedIds.add(rule.id.trim());
+    }
+  });
+  rules.forEach(function (rule, idx) {
+    if (!rule || typeof rule !== "object") return;
+    if (!rule.id || !String(rule.id).trim()) {
+      rule.id = generateUniqueId(usedIds, rule.name || rule.label, "deal", idx);
+    }
+  });
+  return rules;
+}
+
+function assignSocialFeedIds(socialFeed) {
+  const posts = socialFeed && Array.isArray(socialFeed.posts) ? socialFeed.posts : [];
+  const usedIds = new Set();
+  posts.forEach(function (post) {
+    if (post && typeof post.id === "string" && post.id.trim()) {
+      usedIds.add(post.id.trim());
+    }
+  });
+  posts.forEach(function (post, idx) {
+    if (!post || typeof post !== "object") return;
+    if (!post.id || !String(post.id).trim()) {
+      const captionSnippet = post.caption ? String(post.caption).slice(0, 30) : "";
+      post.id = generateUniqueId(usedIds, captionSnippet || post.productName, "social", idx);
+    }
+  });
+  return posts;
+}
+
+function assignQuizIds(quiz) {
+  if (!quiz || !Array.isArray(quiz.questions)) return quiz;
+  const usedQuestionIds = new Set();
+  const usedQuestionNames = new Set();
+  quiz.questions.forEach(function (q) {
+    if (!q || typeof q !== "object") return;
+    if (typeof q.id === "string" && q.id.trim()) usedQuestionIds.add(q.id.trim());
+    if (typeof q.name === "string" && q.name.trim()) usedQuestionNames.add(q.name.trim());
+  });
+  quiz.questions.forEach(function (q, qIdx) {
+    if (!q || typeof q !== "object") return;
+    if (!q.id || !String(q.id).trim()) {
+      q.id = generateUniqueId(usedQuestionIds, q.title, "question", qIdx);
+    }
+    if (!q.name || !String(q.name).trim()) {
+      q.name = generateUniqueId(usedQuestionNames, "quiz-" + q.id, "quiz-question", qIdx);
+    }
+    if (Array.isArray(q.options)) {
+      const usedOptionValues = new Set();
+      q.options.forEach(function (opt) {
+        if (opt && typeof opt.value === "string" && opt.value.trim()) {
+          usedOptionValues.add(opt.value.trim());
+        }
+      });
+      q.options.forEach(function (opt, optIdx) {
+        if (!opt || typeof opt !== "object") return;
+        if (!opt.value || !String(opt.value).trim()) {
+          opt.value = generateUniqueId(usedOptionValues, opt.label, "option", optIdx);
+        }
+      });
+    }
+  });
+  return quiz;
 }
 
 /* Unlike products/bundles/reviews/social posts, events.json has never had
@@ -3159,6 +3255,7 @@ function buildSiteData() {
   /* Before any derived file is written: a bad bundle price must not leave
      products-data.js rewritten while the HTML, sitemap and feed are stale. */
   assertBundlePricesSane(BUNDLES, PRODUCTS_BY_ID);
+  assignQuizIds(CONTENT.quiz);
   try {
     validateQuizData(CONTENT.quiz, PRODUCTS_BY_ID, CATEGORIES_BY_ID, BUNDLES_BY_ID, CONCERNS_BY_ID);
   } catch (e) {
@@ -3166,13 +3263,14 @@ function buildSiteData() {
     process.exit(1);
   }
 
-  /* 5e. Volume-pricing sanity.
+  /* 5e. Volume-pricing ID fallback & sanity.
    The rule advertises "N+ for $unitPrice each", so a qualifying product whose
    own price is already at or below unitPrice makes the badge a lie (and the
    Worker's min(base, rule) means the shopper is charged the lower one
    anyway). Matching mirrors itemMatchesVolumeRule() in workers/checkout.js:
    whitespace-stripped, case-insensitive, variant labels first and the
    product's own text only when it has no variants. */
+  assignVolumePricingIds(CATALOG.volumePricing);
   (CATALOG.volumePricing || []).forEach(function (rule) {
     if (!rule || rule.enabled === false) return;
     const normQ = String(rule.qualifyingVariant || "")
@@ -3221,15 +3319,7 @@ function buildSiteData() {
   });
 
   /* 6. Process Social Feed & Guards */
-  const USED_SOCIAL_IDS = new Set();
-  ((SOCIAL_FEED && SOCIAL_FEED.posts) || []).forEach(function (post, idx) {
-    if (!post.id) {
-      const captionSnippet = post.caption ? post.caption.slice(0, 30) : "";
-      post.id = generateUniqueId(USED_SOCIAL_IDS, captionSnippet, "social", idx);
-    } else {
-      USED_SOCIAL_IDS.add(post.id);
-    }
-  });
+  assignSocialFeedIds(SOCIAL_FEED);
 
   /* 6b. Process Event IDs & Guards (see ensureEventId above). Runs before
      archiving so a market that's about to move to "past" already carries
@@ -12498,6 +12588,9 @@ if (typeof module !== "undefined" && module.exports) {
     safeUrl: safeUrl,
     slugify: slugify,
     generateUniqueId: generateUniqueId,
+    assignVolumePricingIds: assignVolumePricingIds,
+    assignSocialFeedIds: assignSocialFeedIds,
+    assignQuizIds: assignQuizIds,
     ensureEventId: ensureEventId,
     bundlePricing: bundlePricing,
     variantPriceRange: variantPriceRange,

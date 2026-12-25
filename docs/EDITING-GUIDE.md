@@ -257,7 +257,7 @@ At the top of **Shop & Catalog Settings**:
 | **Etsy Live Counters** | `Shop details & shipping` | Update your live Etsy star rating (e.g. `4.9`), review count (e.g. `32`), and total sales (e.g. `105`) to keep your site trust badges synced. |
 | **Build-Your-Own Box** | `Shop details & shipping` | Set minimum items (e.g. `3`), maximum items (e.g. `5`), discount percent (e.g. `10%`), and select eligible categories for custom boxes. |
 | **Product categories** | `Product categories` | Add or rename category buttons across the top of `/shop.html`. |
-| **Shop FAQ** | `FAQ` | Add or edit question & answer pairs shown on the FAQ page (the shop page links to it). An answer can carry a link, written like `[events page](events.html)`. New or changed answers are translated into the other eight languages automatically after they publish. |
+| **Shop FAQ** | `FAQ` | Add or edit question & answer pairs shown on the FAQ page (the shop page links to it). To link to another page inside an answer, highlight the words and click the link button in the toolbar (e.g. `events.html` or `orders.html`). New or changed answers are translated into the other eight languages automatically after they publish. |
 
 #### The phone filter bar
 
