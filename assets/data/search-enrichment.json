@@ -1221,41 +1221,44 @@
   },
   "yallternative-gift-card": {
     "keywords": [
-      "egift",
-      "last minute gift",
-      "instant gift",
-      "email gift card",
-      "holiday gift",
+      "last minute",
       "stocking stuffer",
+      "secret santa",
       "store credit",
-      "let them pick",
-      "giftcard",
-      "egiftcard",
-      "digitial gift card",
-      "vowcher"
+      "instant delivery",
+      "email delivery",
+      "holiday shopping",
+      "yallternative",
+      "egift",
+      "gftcrd",
+      "vowcher",
+      "presnt"
     ],
     "querySynonyms": [
       {
         "key": "gift_cards",
         "terms": [
-          "egift card",
-          "instant voucher",
-          "email gift",
-          "online gift certificate",
-          "store credit"
+          "giftcard",
+          "store credit",
+          "egift",
+          "last minute",
+          "secret santa",
+          "stocking stuffer"
         ]
       },
       {
         "key": "gift_card_balance",
         "terms": [
-          "check gift card balance",
-          "redeem voucher"
+          "check balance",
+          "card balance",
+          "balance lookup",
+          "check my balance"
         ]
       }
     ],
     "source": {
       "model": "gemini-3.8-flash",
-      "digest": "f2fcfaae5b",
+      "digest": "a1bb12ae86",
       "policy": "2026-09-10",
       "date": "2026-12-25"
     }
