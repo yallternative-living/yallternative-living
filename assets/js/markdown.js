@@ -36,52 +36,18 @@
  * So: escape FIRST, then add formatting to text that can no longer contain
  * markup. Anything unsupported degrades to plain text.
  */
-/* global module */
+/* global module, require */
 (function (root, factory) {
   if (typeof module === "object" && module.exports) {
-    module.exports = factory();
+    module.exports = factory(require("./storefront-utils.js"));
   } else {
-    root.YL_MARKDOWN = factory();
+    root.YL_MARKDOWN = factory(root.YL_UTILS);
   }
-})(typeof self !== "undefined" ? self : this, function () {
+})(typeof self !== "undefined" ? self : this, function (utils) {
   "use strict";
 
-  /* Same table as attrEsc() in main.js and escapeHtml() in the build: the
-     output lands in text nodes AND attribute values (href), so quotes and
-     backticks are escaped too. */
-  function escapeHtml(str) {
-    if (str == null) return "";
-    return String(str)
-      .replace(/&/g, "&amp;")
-      .replace(/</g, "&lt;")
-      .replace(/>/g, "&gt;")
-      .replace(/"/g, "&quot;")
-      .replace(/'/g, "&#39;")
-      .replace(/`/g, "&#96;");
-  }
-
-  /* Strips every control character and space BEFORE deciding what the scheme
-     is, so " javascript:alert(1)" and "java<TAB>script:alert(1)" are both
-     caught. Only http, https and mailto may carry a scheme; a relative
-     reference ("shop.html", "/journal.html", "#gift-cards") cannot execute
-     and passes through. Identical to safeLinkUrl() in main.js. */
-  function safeLinkUrl(url) {
-    if (!url) return "";
-    var raw = String(url);
-    var cleaned = "";
-    for (var i = 0; i < raw.length; i++) {
-      var code = raw.charCodeAt(i);
-      if (code > 32 && code !== 127) cleaned += raw.charAt(i);
-    }
-    if (!cleaned) return "";
-    var scheme = /^([a-zA-Z][a-zA-Z0-9+.-]*):/.exec(cleaned);
-    if (scheme) {
-      var name = scheme[1].toLowerCase();
-      if (name !== "http" && name !== "https" && name !== "mailto") return "";
-      return cleaned;
-    }
-    return cleaned;
-  }
+  var escapeHtml = utils.escapeHtml;
+  var safeLinkUrl = utils.safeLinkUrl;
 
   /* Inline emphasis. Only ever runs on text escapeHtml() has already escaped,
      so there is no "<" left for it to turn into a tag. Sveltia's editor

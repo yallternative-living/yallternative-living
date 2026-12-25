@@ -156,7 +156,11 @@ async function withMocks(fn, options = {}) {
     const u = String(url);
     const body = (opts && opts.body) || "";
     if (u.includes("products.json")) {
-      return { ok: true, clone: () => ({ body: null }), json: async () => mockCatalog };
+      return {
+        ok: true,
+        clone: () => ({ body: null }),
+        json: async () => options.catalog || mockCatalog
+      };
     }
     if (u.includes("content.json")) {
       return {
@@ -166,7 +170,11 @@ async function withMocks(fn, options = {}) {
       };
     }
     if (u.includes("events.json")) {
-      return { ok: true, clone: () => ({ body: null }), json: async () => ({ events: [] }) };
+      return {
+        ok: true,
+        clone: () => ({ body: null }),
+        json: async () => options.events || { events: [] }
+      };
     }
     if (u.includes("api.stripe.com/v1/promotion_codes")) {
       const params = new URLSearchParams(body);
@@ -670,6 +678,26 @@ async function testTemplates() {
   assert(
     recovery.html.includes("recover_1"),
     "the recovery email links the Stripe-issued recovery URL"
+  );
+  assert(
+    recovery.html.includes("30 days"),
+    "Stripe hosted recovery email retains its 30-day notice"
+  );
+
+  const storefrontRecovery = mod.recoveryEmail(`${SITE}/shop.html?cart=sleep-salve%3A2&recovery=1`);
+  assert(
+    storefrontRecovery.html.includes(`${SITE}/shop.html?cart=sleep-salve%3A2&amp;recovery=1`) ||
+      storefrontRecovery.html.includes(`${SITE}/shop.html?cart=sleep-salve%3A2&recovery=1`),
+    "storefront recovery email links the /shop.html recovery URL"
+  );
+  assert(
+    !/30 days/i.test(storefrontRecovery.html) && !/30 days/i.test(storefrontRecovery.text),
+    "storefront recovery email does not claim a 30-day hold"
+  );
+  assert(
+    /availability is checked again/i.test(storefrontRecovery.html) &&
+      /availability is checked again/i.test(storefrontRecovery.text),
+    "storefront recovery email explains live availability is re-checked at checkout"
   );
 
   // Delay policy. Every one of these is measured from DISPATCH, not payment.
@@ -1862,7 +1890,271 @@ async function testCheckoutSessionParams() {
       !Array.from(params.keys()).some((k) => k.startsWith("metadata[") && /email/.test(k)),
       "no customer address is written into session metadata by the retention wiring"
     );
+    eq(
+      params.get("metadata[recovery_cart]"),
+      null,
+      "untracked cart uses Stripe hosted recovery and omits metadata.recovery_cart"
+    );
   });
+
+  // Tracked-stock cart: Stripe hosted recovery stays OFF, metadata.recovery_cart is written
+  // and decodes cleanly with assets/js/cart.js + assets/js/shop-tools.js parseSharedCartParam.
+  const cartEngine = require("../assets/js/cart.js");
+  const trackedCatalog = {
+    products: [
+      {
+        id: "frankincense-salve",
+        name: "Frankincense Salve",
+        category: "salves",
+        price: 22,
+        stock: 8,
+        inStock: true,
+        variants: {
+          name: "Size",
+          options: [
+            { label: "1oz", priceDelta: -6 },
+            { label: "2oz", priceDelta: 0 }
+          ]
+        }
+      },
+      {
+        id: "lavender-soak",
+        name: "Lavender Soak",
+        category: "soaks",
+        price: 18,
+        stock: 5,
+        inStock: true
+      },
+      {
+        id: "shea-butter",
+        name: "Whipped Shea Butter",
+        category: "body",
+        price: 24,
+        stock: 6,
+        inStock: true
+      },
+      {
+        id: "shimmer-oil",
+        name: "Shimmer Body Oil",
+        category: "body",
+        price: 20,
+        stock: 6,
+        inStock: true,
+        variants: {
+          name: "Scent",
+          options: [
+            { label: "Seduction", priceDelta: 0 },
+            { label: "Y'all Means All", priceDelta: 0 }
+          ]
+        }
+      },
+      {
+        id: "yallternative-gift-card",
+        name: "Gift Card",
+        category: "gifts",
+        price: 25,
+        inStock: true
+      },
+      {
+        id: "herbal-workshop",
+        name: "Herbal Salve Workshop",
+        category: "workshops",
+        price: 45,
+        stock: 10,
+        isTicket: true,
+        inStock: true
+      }
+    ],
+    bundles: [
+      {
+        id: "cozy-set",
+        name: "Cozy Set",
+        price: 36,
+        productIds: ["frankincense-salve", "lavender-soak"]
+      }
+    ],
+    sales: [],
+    shop: {
+      freeShippingThreshold: 40,
+      customBox: {
+        minItems: 3,
+        maxItems: 5,
+        discountPercent: 15,
+        eligibleCategories: ["salves", "soaks", "body"]
+      }
+    }
+  };
+
+  await withMocks(
+    async (calls) => {
+      const res = await worker.fetch(
+        post("/api/checkout", {
+          items: [
+            { id: "frankincense-salve", qty: 2, variant: "2oz" },
+            { id: "cozy-set", qty: 1, bundleVariants: { "frankincense-salve": "1oz" } },
+            {
+              id: "custom-box",
+              qty: 1,
+              boxProductIds: ["lavender-soak", "shea-butter", "shimmer-oil"],
+              bundleVariants: { "shimmer-oil": "Seduction" }
+            }
+          ]
+        }),
+        env,
+        noCtx
+      );
+      eq(res.status, 200, "tracked-stock checkout creates a session");
+      const params = calls.sessionBodies[0];
+      eq(
+        params.get("after_expiration[recovery][enabled]"),
+        null,
+        "tracked-stock checkout omits Stripe after_expiration[recovery][enabled]"
+      );
+      const recoveryCart = params.get("metadata[recovery_cart]");
+      assert(
+        typeof recoveryCart === "string" && recoveryCart.length > 0 && recoveryCart.length <= 490,
+        "tracked-stock checkout writes metadata[recovery_cart] within 490 chars"
+      );
+      const decoded = cartEngine.parseSharedCartParam(recoveryCart, trackedCatalog);
+      eq(decoded.length, 3, "parseSharedCartParam decodes all 3 lines cleanly");
+      eq(decoded.lost, 0, "parseSharedCartParam reports 0 lost items");
+      eq(decoded[0].id, "frankincense-salve", "decoded product id matches");
+      eq(decoded[0].qty, 2, "decoded product qty matches");
+      eq(decoded[0].variantLabel, "2oz", "decoded product variant matches");
+      eq(decoded[1].id, "bundle-cozy-set", "decoded bundle id matches");
+      eq(
+        decoded[1].bundleVariants["frankincense-salve"],
+        "1oz",
+        "decoded bundle variant choice matches"
+      );
+      eq(decoded[2].id, "custom-box", "decoded custom box id matches");
+      eq(
+        decoded[2].boxProductIds,
+        ["lavender-soak", "shea-butter", "shimmer-oil"],
+        "decoded custom box members match"
+      );
+      eq(
+        decoded[2].bundleVariants["shimmer-oil"],
+        "Seduction",
+        "decoded custom box variant choice matches"
+      );
+    },
+    { catalog: trackedCatalog }
+  );
+
+  // Exclusions: gift card purchase, market pickup, workshop ticket, and >490-char cart must NOT write metadata.recovery_cart
+  await withMocks(
+    async (calls) => {
+      const res = await worker.fetch(
+        post("/api/checkout", {
+          items: [
+            { id: "lavender-soak", qty: 1 },
+            { id: "yallternative-gift-card", qty: 1, variant: "Preset $25" }
+          ]
+        }),
+        env,
+        noCtx
+      );
+      eq(res.status, 200, "mixed stocked + gift-card checkout succeeds");
+      eq(
+        calls.sessionBodies[0].get("metadata[recovery_cart]"),
+        null,
+        "gift-card purchase omits metadata[recovery_cart]"
+      );
+    },
+    { catalog: trackedCatalog }
+  );
+
+  // >490 character serialized cart omits metadata.recovery_cart rather than truncating it
+  const longProducts = Array.from({ length: 22 }, (_, i) => ({
+    id: `very-long-tracked-product-identifier-${String(i).padStart(2, "0")}`,
+    name: `Tracked Product ${i}`,
+    category: "salves",
+    price: 15,
+    stock: 5,
+    inStock: true
+  }));
+  await withMocks(
+    async (calls) => {
+      const res = await worker.fetch(
+        post("/api/checkout", {
+          items: longProducts.map((p) => ({ id: p.id, qty: 1 }))
+        }),
+        env,
+        noCtx
+      );
+      eq(res.status, 200, "large tracked-stock checkout succeeds");
+      eq(
+        calls.sessionBodies[0].get("metadata[recovery_cart]"),
+        null,
+        "serialized recovery_cart exceeding 490 chars is omitted"
+      );
+    },
+    { catalog: { ...trackedCatalog, products: longProducts } }
+  );
+
+  await withMocks(
+    async (calls) => {
+      const res = await worker.fetch(
+        post("/api/checkout", {
+          items: [{ id: "lavender-soak", qty: 1 }],
+          pickupMarket: "Landrum Farmers Market — Jun 1, 2099 (Landrum, SC 29356)"
+        }),
+        env,
+        noCtx
+      );
+      eq(res.status, 200, "stocked market pickup checkout succeeds");
+      eq(
+        calls.sessionBodies[0].get("metadata[pickup_market]"),
+        "Landrum Farmers Market — Jun 1, 2099 (Landrum, SC 29356)",
+        "market pickup was recognized by checkout"
+      );
+      eq(
+        calls.sessionBodies[0].get("metadata[recovery_cart]"),
+        null,
+        "market pickup omits metadata[recovery_cart]"
+      );
+    },
+    {
+      catalog: trackedCatalog,
+      events: {
+        upcoming: [
+          {
+            name: "Landrum Farmers Market",
+            date: "2099-06-01",
+            dateLabel: "Jun 1, 2099",
+            location: "Landrum, SC 29356"
+          }
+        ]
+      }
+    }
+  );
+
+  await withMocks(
+    async (calls) => {
+      const res = await worker.fetch(
+        post("/api/checkout", {
+          items: [{ id: "herbal-workshop", qty: 1 }]
+        }),
+        env,
+        noCtx
+      );
+      eq(res.status, 200, "workshop ticket checkout succeeds");
+      eq(
+        calls.sessionBodies[0].get("metadata[recovery_cart]"),
+        null,
+        "workshop ticket omits metadata[recovery_cart]"
+      );
+    },
+    {
+      catalog: {
+        ...trackedCatalog,
+        products: trackedCatalog.products.map((p) =>
+          p.id === "herbal-workshop" ? { ...p, stock: undefined } : p
+        )
+      }
+    }
+  );
 }
 
 /* ==========================================================================
@@ -2129,6 +2421,72 @@ async function testWebhookWiring() {
     await state.getQueuedEmail(db, "recovery:cs_test_noemail"),
     null,
     "and a session with no address queues nothing either"
+  );
+
+  // Storefront cart-link fallback when Stripe emitted no after_expiration.recovery.url
+  const expiredTrackedStock = {
+    id: "evt_expired_4",
+    type: "checkout.session.expired",
+    data: {
+      object: {
+        id: "cs_test_tracked_expired",
+        customer_details: { email: "stocked@example.com" },
+        consent: { promotions: "opt_in" },
+        metadata: { recovery_cart: "frankincense-salve:2:2oz,lavender-soak:1" }
+      }
+    }
+  };
+  await withMocks(async () => {
+    const res = await worker.fetch(webhookRequest(expiredTrackedStock), env, noCtx);
+    eq(res.status, 200, "expired tracked-stock session is accepted");
+  });
+  const trackedRecovery = await state.getQueuedEmail(db, "recovery:cs_test_tracked_expired");
+  assert(trackedRecovery !== null, "a storefront recovery email is queued for tracked stock");
+  eq(
+    JSON.parse(trackedRecovery.payload).recoveryUrl,
+    `${SITE}/shop.html?cart=${encodeURIComponent("frankincense-salve:2:2oz,lavender-soak:1")}&recovery=1`,
+    "queued storefront recovery email points to /shop.html?cart=...&recovery=1"
+  );
+
+  const expiredTrackedNoConsent = {
+    id: "evt_expired_5",
+    type: "checkout.session.expired",
+    data: {
+      object: {
+        id: "cs_test_tracked_noconsent",
+        customer_details: { email: "shy-stocked@example.com" },
+        consent: { promotions: "opt_out" },
+        metadata: { recovery_cart: "lavender-soak:1" }
+      }
+    }
+  };
+  await withMocks(async () => {
+    await worker.fetch(webhookRequest(expiredTrackedNoConsent), env, noCtx);
+  });
+  eq(
+    await state.getQueuedEmail(db, "recovery:cs_test_tracked_noconsent"),
+    null,
+    "tracked-stock session without opt_in consent still queues nothing"
+  );
+
+  const expiredTrackedNoEmail = {
+    id: "evt_expired_6",
+    type: "checkout.session.expired",
+    data: {
+      object: {
+        id: "cs_test_tracked_noemail",
+        consent: { promotions: "opt_in" },
+        metadata: { recovery_cart: "lavender-soak:1" }
+      }
+    }
+  };
+  await withMocks(async () => {
+    await worker.fetch(webhookRequest(expiredTrackedNoEmail), env, noCtx);
+  });
+  eq(
+    await state.getQueuedEmail(db, "recovery:cs_test_tracked_noemail"),
+    null,
+    "tracked-stock session without customer email still queues nothing"
   );
 }
 

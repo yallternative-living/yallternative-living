@@ -716,8 +716,8 @@ async function runMilestone1AdversarialSuite() {
       );
       assert.strictEqual(
         res.sessionParams.get("metadata[gift_card_amount_applied_cents]"),
-        "1000",
-        "Applied amount recorded as 1000 cents"
+        "2000",
+        "Applied amount recorded as 2000 cents ($10 goods + $10 shipping)"
       );
       assert.strictEqual(
         res.sessionParams.get("metadata[gift_card_redeemed_code]"),
@@ -726,8 +726,8 @@ async function runMilestone1AdversarialSuite() {
 
       const { giftCardLedger } = await import("../workers/state/gift-card-ledger.js");
       const after = await giftCardLedger(env, "YALL-BIG1-0000-0000").getBalance();
-      assert.strictEqual(after.pendingCents, 1000, "exactly the applied amount is held");
-      assert.strictEqual(after.balanceCents, 9000, "the carryover is still spendable");
+      assert.strictEqual(after.pendingCents, 2000, "goods + shipping ($10 + $10) is held");
+      assert.strictEqual(after.balanceCents, 8000, "the carryover is still spendable");
     }
   );
 

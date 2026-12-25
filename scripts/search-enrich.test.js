@@ -824,7 +824,7 @@ function product(over) {
       assert(/refused/.test(veto.error), "the build's own message is carried into the summary");
       assert(/refused/.test(veto.restoreFailed), "a failed restore build is reported separately");
 
-      veto = tool.writeAndVerify({
+      tool.writeAndVerify({
         enrichmentPath: target,
         text: "NEW\n",
         previous: null,

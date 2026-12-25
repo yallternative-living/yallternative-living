@@ -359,7 +359,7 @@ const topLevelPages = [
   "contact.html",
   "faq.html",
   "reviews.html",
-  "order-status.html",
+  "orders.html",
   "policies.html",
   "privacy.html",
   "terms.html",

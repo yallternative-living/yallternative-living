@@ -82,7 +82,7 @@
     })
     .filter(Boolean);
   if (domains.length) {
-    var host = "";
+    var host;
     try {
       host = window.location.hostname;
     } catch {

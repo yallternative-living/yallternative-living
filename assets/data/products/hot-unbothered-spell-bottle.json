@@ -20,6 +20,7 @@
   ],
   "ingredientsNote": "",
   "tags": [],
+  "allergens": [],
   "concerns": [],
   "usageGuide": {
     "howToApply": "Clip it to your keys or bag with the keyring, wear it around your neck on the included cord, or keep it on an altar, shelf, or nightstand.",
@@ -40,7 +41,10 @@
     "lust",
     "alt gothic"
   ],
-  "pairsWith": ["protection-keychain", "shimmer-oil"],
+  "pairsWith": [
+    "protection-keychain",
+    "shimmer-oil"
+  ],
   "scentProfile": null,
   "ritualTitle": "The Hot & Unbothered Confidence Ritual",
   "estimatedBatchDate": "To be announced"

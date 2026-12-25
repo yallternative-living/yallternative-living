@@ -1,0 +1,287 @@
+/* =====================================================================
+   REPORT A REACTION (safety.html)
+   ---------------------------------------------------------------------
+   The MoCRA adverse-event form. The shared .field rules above already
+   cover the inputs, textareas and selects on this page, so what follows
+   is only what the shared rules do not have: fieldset grouping, the
+   checkbox/radio lists, the hint and error lines, and the two result
+   panels. Appended at the end of the file rather than edited in place --
+   this file is append-only for this pass.
+
+   Contrast note: every colour here is a plain token used at full
+   opacity, never `oklch(from var(--x) ... / <alpha>)` over a light
+   surface. That translucent-tint pattern is what produced the 23
+   colour-contrast failures the 2026-09-01 audit had to fix at the token
+   level; there is no reason to reintroduce it for a page whose whole job
+   is being readable by someone having a bad day.
+   ===================================================================== */
+
+.safety-prose,
+.safety-form-wrap {
+  max-width: 760px;
+}
+
+.safety-prose h2,
+.safety-form-wrap h2 {
+  margin-bottom: 16px;
+}
+
+.safety-form-desc {
+  color: var(--paper-dim);
+  margin-bottom: 32px;
+}
+
+/* Numbered first-aid steps. The marker is the browser's own <ol> number,
+   kept rather than replaced so the list still reads as a sequence with
+   images off and in a screen reader's list announcement. */
+.safety-steps {
+  list-style: decimal;
+  padding-left: 1.4em;
+  margin: 0;
+}
+
+.safety-steps > li {
+  margin-bottom: 26px;
+}
+
+/* Step 3 and the "Tell us what happened" form were separated by the last
+   step's own margin, an 88px section pad-bottom, a 48px-margin rule and an
+   88px section pad-top -- roughly 235px of nothing, which on a phone read as
+   a broken page (live audit L11). */
+.safety-steps > li:last-child {
+  margin-bottom: 0;
+}
+
+section.safety-steps-section {
+  padding-bottom: 24px;
+}
+
+hr.rule.safety-rule-tight {
+  margin: 24px 0;
+}
+
+hr.rule.safety-rule-tight + #reaction-report {
+  padding-top: 32px;
+}
+
+.safety-steps h3 {
+  font-family: var(--font-body);
+  font-size: 1.05rem;
+  font-weight: 700;
+  margin: 0 0 0.35em;
+}
+
+.safety-steps p {
+  margin: 0;
+}
+
+.safety-next {
+  list-style: disc;
+  padding-left: 1.3em;
+  margin: 0 0 24px;
+}
+
+.safety-next > li {
+  margin-bottom: 12px;
+}
+
+.safety-note {
+  color: var(--paper-dim);
+  font-size: 0.95rem;
+}
+
+/* --- the form ------------------------------------------------------- */
+
+.safety-fieldset {
+  border: 1px solid var(--hide);
+  border-radius: var(--radius);
+  padding: 24px 20px 6px;
+  margin: 0 0 28px;
+}
+
+.safety-fieldset > legend {
+  font-family: var(--font-display);
+  font-size: 1.15rem;
+  padding: 0 8px;
+  color: var(--paper);
+}
+
+/* Two fields side by side where they are a natural pair (the two dates,
+   age + sex). Collapses to one column on a phone. */
+.safety-field-row {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+  gap: 0 18px;
+}
+
+.safety-optional {
+  text-transform: none;
+  letter-spacing: 0;
+  font-weight: 400;
+  color: var(--paper-dim);
+}
+
+.safety-hint {
+  font-size: 0.85rem;
+  color: var(--paper-dim);
+  /* Was -10px, which pulled the hint 10px up into the input above it (the
+     inputs carry no bottom margin to cancel it). Measured overlap on
+     safety.html #safety-lot-hint, visual audit 2026-11-28. */
+  margin: 6px 0 0;
+}
+
+.safety-error {
+  font-size: 0.85rem;
+  color: var(--error);
+  font-weight: 600;
+  margin: 6px 0 0;
+}
+
+/* A control the validator has flagged. Not colour alone: the message
+   below it says what is wrong, and aria-invalid carries it to a screen
+   reader -- the border is the third signal, not the only one. */
+.safety-form [aria-invalid="true"] {
+  border-color: var(--error);
+}
+
+/* Checkbox and radio groups. A nested fieldset, so the question is the
+   group's accessible name rather than a paragraph that happens to sit
+   above it. */
+.safety-checkgroup {
+  border: 0;
+  padding: 0;
+  margin: 0 0 22px;
+}
+
+.safety-checkgroup > legend {
+  display: block;
+  font-size: 0.78rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--paper-dim);
+  margin-bottom: 8px;
+  font-weight: 600;
+  padding: 0;
+}
+
+.safety-checks {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.safety-checks-inline {
+  flex-direction: row;
+  gap: 22px;
+}
+
+/* The whole row is the label, so the hit area clears the WCAG 2.2
+   target-size minimum without a hand-set width -- the padding does it. */
+.safety-check {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 7px 4px;
+  border-radius: var(--radius);
+  cursor: pointer;
+  font-size: 0.95rem;
+  line-height: 1.45;
+  color: var(--paper);
+}
+
+.safety-check:hover {
+  background: var(--ink-3);
+}
+
+.safety-check input {
+  width: 18px;
+  height: 18px;
+  min-width: 18px;
+  margin: 2px 0 0;
+  accent-color: var(--whiskey);
+  flex: none;
+}
+
+.safety-check input:focus-visible {
+  outline: 2px solid var(--whiskey);
+  outline-offset: 2px;
+}
+
+.safety-consent {
+  margin-top: 8px;
+}
+
+.safety-privacy-note {
+  margin-top: 16px;
+}
+
+/* --- result panels --------------------------------------------------- */
+
+.safety-result {
+  border: 1px solid var(--hide);
+  border-radius: var(--radius);
+  padding: 20px 22px;
+  margin-bottom: 28px;
+}
+
+/* `hidden` has to win over the block-level rule above it. This is the
+   same defect the thank-you page shipped: a display value on the class
+   beat the attribute and the panel showed on every load. */
+.safety-result[hidden] {
+  display: none;
+}
+
+.safety-result h3 {
+  margin: 0 0 10px;
+  font-family: var(--font-body);
+  font-size: 1.1rem;
+  font-weight: 700;
+}
+
+.safety-result p {
+  margin: 0 0 10px;
+}
+
+.safety-result p:last-child {
+  margin-bottom: 0;
+}
+
+.safety-result-success {
+  border-left-color: var(--success);
+}
+
+.safety-result-error {
+  border-left-color: var(--error);
+}
+
+.safety-reference {
+  font-family: var(--font-display);
+  letter-spacing: 0.12em;
+  font-size: 1.15rem;
+  white-space: nowrap;
+}
+
+@media (max-width: 600px) {
+  .safety-fieldset {
+    padding: 20px 14px 4px;
+  }
+
+  .safety-checks-inline {
+    gap: 14px;
+  }
+}
+
+
+/* safety.html with JavaScript off: the Worker's 303 lands on #safetySuccess
+   so the confirmation shows even though nothing can fill the reference in. */
+#safetySuccess:target {
+  display: block !important;
+}
+
+/* Same trick for the "this did not go through, email us" panel, so a no-JS
+   reporter caught by the honeypot is told the truth rather than being sent
+   back to a silent form (live audit M11). */
+#safetyEmailUs:target {
+  display: block !important;
+}
+

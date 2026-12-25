@@ -1090,7 +1090,7 @@ async function testCartDOMAdversarial() {
     querySelectorAll: () => [createMockElement("div")]
   };
 
-  let replacedUrl = null;
+  let replacedUrl;
   const mockWin = {
     document: mockDoc,
     localStorage: resilientStorage,

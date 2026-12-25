@@ -45,3 +45,51 @@ export async function fetchSiteFile(url, options) {
   await pause(delayMs);
   return fetch(url, SITE_FETCH_INIT);
 }
+
+/**
+ * Look up a site JSON URL in Cloudflare's edge cache (`caches.default`),
+ * falling back to `fetchSiteFile` on a miss and caching `ok` responses for
+ * 300 seconds via `ctx.waitUntil`.
+ *
+ * Callers keep their own `!res || !res.ok` handling (degrading to null vs.
+ * throwing) so failure semantics never drift across routes.
+ *
+ * @param {string} url
+ * @param {{waitUntil?: (p: Promise<unknown>) => void}|null=} ctx
+ * @param {{delayMs?: number}=} options
+ * @returns {Promise<Response>}
+ */
+export async function fetchCachedSiteResponse(url, ctx, options) {
+  const cache = typeof caches !== "undefined" ? caches.default : null;
+  const cacheKey = typeof Request === "function" ? new Request(url) : url;
+  let res = cache ? await cache.match(cacheKey) : null;
+  if (!res) {
+    res = await fetchSiteFile(url, options);
+    if (res && res.ok && cache && ctx && typeof ctx.waitUntil === "function") {
+      const toCache = new Response(res.clone().body, res);
+      toCache.headers.set("Cache-Control", "max-age=300");
+      ctx.waitUntil(cache.put(cacheKey, toCache));
+    }
+  }
+  return res;
+}
+
+/**
+ * When the site served this copy, in the site's own clock -- Netlify's Date
+ * header survives the edge cache, so a cache hit still reports the ORIGIN
+ * fetch. The inventory ledger refuses a reseed from a catalogue older than
+ * the last owner correction (workers/state/inventory.js syncInventory), and
+ * that refusal only works if every caller reports the catalogue's real age:
+ * stamping "now" on a 300-second-old cached copy is how a sale got erased
+ * once already (red team, 2026-09-09) and how site-data's readers could
+ * have erased one again (red team, 2026-09-10).
+ *
+ * @param {Response|null|undefined} res
+ * @returns {number|null} finite timestamp in ms, or null when missing/invalid
+ */
+export function responseServedAt(res) {
+  const header =
+    res && res.headers && typeof res.headers.get === "function" ? res.headers.get("date") : null;
+  const served = Date.parse(header || "");
+  return Number.isFinite(served) ? served : null;
+}

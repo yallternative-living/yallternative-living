@@ -76,8 +76,9 @@ function makeFormRequest(path, fields, opts = {}) {
 
 async function run() {
   const { default: worker } = await import("../workers/checkout.js");
-  const { CONFIRMATIONS, DEFAULT_CONTACT_EMAIL, DEFAULT_REVIEW_EMAIL } =
+  const { CONFIRMATIONS, DEFAULT_CONTACT_EMAIL, DEFAULT_REVIEW_EMAIL, parseSubmission } =
     await import("../workers/routes/contact.js");
+  const { ClientError } = await import("../workers/routes/http.js");
 
   const originalFetch = global.fetch;
   let resendCalls = [];
@@ -341,6 +342,81 @@ async function run() {
       );
       eq(failedTs.status, 400, "when TURNSTILE_SECRET_KEY is set, failed verification returns 400");
       eq(resendCalls.length, 0, "failed Turnstile sends zero emails");
+    }
+
+    console.log("9. Malformed JSON and multipart submissions preserve cause without leaking it");
+    {
+      const badJsonInit = () => ({
+        method: "POST",
+        headers: {
+          Origin: "https://yallternativeliving.com",
+          Accept: "application/json",
+          "Content-Type": "application/json",
+          "CF-Connecting-IP": "198.51.100.25"
+        },
+        body: "{bad-json"
+      });
+      let jsonErr = null;
+      try {
+        await parseSubmission(
+          new Request("https://yallternativeliving.com/api/contact", badJsonInit())
+        );
+      } catch (err) {
+        jsonErr = err;
+      }
+      ok(jsonErr instanceof ClientError, "malformed JSON throws ClientError");
+      eq(jsonErr && jsonErr.status, 400, "malformed JSON ClientError has status 400");
+      ok(
+        jsonErr && jsonErr.cause instanceof Error,
+        "malformed JSON ClientError attaches err.cause"
+      );
+
+      const badJsonRes = await worker.fetch(
+        new Request("https://yallternativeliving.com/api/contact", badJsonInit()),
+        baseEnv()
+      );
+      eq(badJsonRes.status, 400, "malformed JSON HTTP response stays 400");
+      eq(
+        await badJsonRes.json(),
+        { ok: false, sent: false, error: "Invalid form payload." },
+        "malformed JSON HTTP response stays unchanged and omits cause"
+      );
+
+      const badMultipartInit = () => ({
+        method: "POST",
+        headers: {
+          Origin: "https://yallternativeliving.com",
+          Accept: "application/json",
+          "Content-Type": "multipart/form-data",
+          "CF-Connecting-IP": "198.51.100.26"
+        },
+        body: "not a valid multipart payload"
+      });
+      let formErr = null;
+      try {
+        await parseSubmission(
+          new Request("https://yallternativeliving.com/api/contact", badMultipartInit())
+        );
+      } catch (err) {
+        formErr = err;
+      }
+      ok(formErr instanceof ClientError, "malformed multipart throws ClientError");
+      eq(formErr && formErr.status, 400, "malformed multipart ClientError has status 400");
+      ok(
+        formErr && formErr.cause instanceof Error,
+        "malformed multipart ClientError attaches err.cause"
+      );
+
+      const badFormRes = await worker.fetch(
+        new Request("https://yallternativeliving.com/api/contact", badMultipartInit()),
+        baseEnv()
+      );
+      eq(badFormRes.status, 400, "malformed multipart HTTP response stays 400");
+      eq(
+        await badFormRes.json(),
+        { ok: false, sent: false, error: "Invalid form submission." },
+        "malformed multipart HTTP response stays unchanged and omits cause"
+      );
     }
   } finally {
     global.fetch = originalFetch;

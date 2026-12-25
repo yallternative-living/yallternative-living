@@ -272,7 +272,7 @@ function runPopup(script, openerOrigin) {
   // =========================================================================
   console.log("\n--- 4. A token offered to an untrusted opener is revoked ---");
   // =========================================================================
-  let revokeTicket = "";
+  let revokeTicket;
   {
     const run = runPopup(script, "https://evil.example");
     const calls = run.beacons.concat(

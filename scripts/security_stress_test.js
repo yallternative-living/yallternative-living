@@ -168,24 +168,28 @@ function createStaticServer(port = 8086) {
       console.log("  ✓ Un-hashed inline script on the control page did not execute");
     }
 
-    // 1. Stress-test Order Lookup Input on shop.html
+    // 1. Stress-test Order Lookup Input on orders.html
     console.log("--- 1. Testing Order Lookup XSS Escalation ---");
-    await page.goto(`${baseUrl}/shop.html`, { waitUntil: "networkidle2" });
+    await page.goto(`${baseUrl}/orders.html`, { waitUntil: "networkidle2" });
+    await page.evaluate(() => {
+      var details = document.getElementById("ordersReceiptLookup");
+      if (details) details.open = true;
+    });
 
-    // Open order status modal if needed or interact with input
     for (let payload of payloads) {
       await page.evaluate(() => {
         window.__XSS_TRIGGERED__ = false;
-        var modal = document.getElementById("order-status-modal");
-        if (modal) modal.setAttribute("open", "true");
       });
 
-      await page.type("#order-id-input", payload);
-      await page.click("#orderStatusForm button[type='submit']");
+      await page.type("#orderQueryInput", payload);
+      await page.$eval("#orderLookupSubmitBtn", (el) =>
+        el.scrollIntoView({ behavior: "instant", block: "center" })
+      );
+      await page.click("#orderLookupSubmitBtn");
 
       const triggered = await page.evaluate(() => window.__XSS_TRIGGERED__);
       const containerHTML = await page.evaluate(() => {
-        const c = document.getElementById("order-timeline-container");
+        const c = document.getElementById("orderTimelineContainer");
         return c ? c.innerHTML : "";
       });
 
@@ -198,12 +202,13 @@ function createStaticServer(port = 8086) {
 
       // Clear input
       await page.evaluate(() => {
-        const input = document.getElementById("order-id-input");
+        const input = document.getElementById("orderQueryInput");
         if (input) input.value = "";
       });
     }
 
     // 2. Stress-test Wishlist & LocalStorage Tampering
+    await page.goto(`${baseUrl}/shop.html`, { waitUntil: "networkidle2" });
     console.log("--- 2. Testing Wishlist XSS & LocalStorage Injection ---");
     for (let payload of payloads) {
       await page.evaluate((payload) => {

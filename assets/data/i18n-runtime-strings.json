@@ -467,19 +467,65 @@
       ]
     },
     {
-      "key": "search.medicalQueryNote",
-      "text": "We make comfort products, not medicines — nothing here is meant to diagnose, treat, cure or prevent anything. If you're looking for something kind to dry, rough skin, start here.",
+      "key": "search.medicalNoteLede",
+      "text": "We make comfort products, not medicines — nothing here is meant to diagnose, treat, cure or prevent anything.",
       "source": "assets/js/main.js",
       "verify": [
         "We make comfort products, not medicines",
         "nothing here is meant to diagnose, treat, cure or prevent anything.",
-        "If you're looking for something kind to dry, rough skin, ",
-        "If you're looking for something kind to a wind-down evening, ",
-        "If you're looking for something kind to a body that worked hard today, ",
-        "If you're looking for something kind to porch nights and trail days, ",
-        "start here"
+        "data-i18n=\"search.medicalNoteLede\""
       ],
-      "note": "the medical-query router note (MEDICAL_NOTE_LEDE + one routed invitation + the \"start here\" link), rendered above the shop grid and the search modal results. Declared here so this gate re-checks the wording against main.js on every build; it has NO dictionary key on purpose -- see the router block in main.js and TEST_INFRA.md."
+      "note": "non-claim lede of the medical-query router note rendered by medicalNoteHtml() above the shop grid and search modal results"
+    },
+    {
+      "key": "search.medicalInviteDrySkin",
+      "text": "If you're looking for something kind to dry, rough skin,",
+      "source": "assets/js/main.js",
+      "verify": [
+        "If you're looking for something kind to dry, rough skin, ",
+        "search.medicalInviteDrySkin"
+      ],
+      "note": "dry-skin and default shelf invitation in the medical-query router note"
+    },
+    {
+      "key": "search.medicalInviteSleep",
+      "text": "If you're looking for something kind to a wind-down evening,",
+      "source": "assets/js/main.js",
+      "verify": [
+        "If you're looking for something kind to a wind-down evening, ",
+        "search.medicalInviteSleep"
+      ],
+      "note": "sleep-relaxation shelf invitation in the medical-query router note"
+    },
+    {
+      "key": "search.medicalInviteSoreMuscles",
+      "text": "If you're looking for something kind to a body that worked hard today,",
+      "source": "assets/js/main.js",
+      "verify": [
+        "If you're looking for something kind to a body that worked hard today, ",
+        "search.medicalInviteSoreMuscles"
+      ],
+      "note": "sore-muscles shelf invitation in the medical-query router note"
+    },
+    {
+      "key": "search.medicalInviteOutdoor",
+      "text": "If you're looking for something kind to porch nights and trail days,",
+      "source": "assets/js/main.js",
+      "verify": [
+        "If you're looking for something kind to porch nights and trail days, ",
+        "search.medicalInviteOutdoor"
+      ],
+      "note": "outdoor-defense shelf invitation in the medical-query router note"
+    },
+    {
+      "key": "search.medicalStartHere",
+      "text": "start here",
+      "source": "assets/js/main.js",
+      "verify": [
+        "data-i18n=\"search.medicalStartHere\"",
+        ">start here</a>"
+      ],
+      "note": "cosmetic shelf link text in the medical-query router note"
     },
     {
       "key": "search.results",
@@ -1177,15 +1223,6 @@
         "Codes can't be used to buy gift cards. Take the gift card out of the cart to use one."
       ],
       "note": "promo box while the cart holds the shop's own gift card (promoGiftCardPurchaseNotice)"
-    },
-    {
-      "key": "cart.promoGiftCardNotice",
-      "text": "Promo codes and gift cards can't be combined. Remove the gift card to use a code.",
-      "source": "assets/data/content.json",
-      "verify": [
-        "Promo codes and gift cards can't be combined. Remove the gift card to use a code."
-      ],
-      "note": "site.promoCodeGiftCardNotice, the one-discount rule shown when a gift card is applied"
     },
     {
       "key": "cart.promoPlaceholder",
@@ -2750,30 +2787,30 @@
     },
     {
       "key": "status.needBoth",
-      "text": "Enter the reference from your confirmation page and the email you ordered with.",
+      "text": "Enter the 8-character order number or receipt code from your confirmation email and the email you ordered with.",
       "source": "assets/js/main.js",
       "verify": [
-        "Enter the reference from your confirmation page and the email you ordered with."
+        "Enter the 8-character order number or receipt code from your confirmation email and the email you ordered with."
       ],
-      "note": "live audit 2026-12-11"
+      "note": "consolidated order lookup + short order numbers"
     },
     {
       "key": "status.needRef",
-      "text": "Enter the reference from your confirmation page (it starts with cs_).",
+      "text": "Enter your 8-character order number (like #A1B2C3D4) or full receipt code from your confirmation email.",
       "source": "assets/js/main.js",
       "verify": [
-        "Enter the reference from your confirmation page (it starts with cs_)."
+        "Enter your 8-character order number (like #A1B2C3D4) or full receipt code from your confirmation email."
       ],
-      "note": "live audit 2026-12-11"
+      "note": "consolidated order lookup + short order numbers"
     },
     {
       "key": "status.badRef",
-      "text": "That doesn't look like an order reference. It starts with cs_ and is on your confirmation page and receipt email.",
+      "text": "That doesn't look like an order number or receipt code. Enter the 8-character #XXXXXXXX order number or full code from your confirmation page or email.",
       "source": "assets/js/main.js",
       "verify": [
-        "That doesn't look like an order reference."
+        "That doesn't look like an order number or receipt code."
       ],
-      "note": "live audit 2026-12-11"
+      "note": "consolidated order lookup + short order numbers"
     },
     {
       "key": "status.needEmail",
@@ -2821,22 +2858,15 @@
       "note": "live audit 2026-12-11"
     },
     {
-      "key": "status.refStarts",
-      "text": "The reference starts with",
+      "key": "status.refHelp",
+      "text": "Use either the 8-character order number (like #A1B2C3D4) from your confirmation email or the full receipt code from your confirmation page (if you just checked out moments ago, try the full receipt code). The email address has to be the one typed at checkout — a different address, even your own, comes back as not found.",
       "source": "assets/js/main.js",
       "verify": [
-        "The reference starts with"
-      ],
-      "note": "live audit 2026-12-11"
-    },
-    {
-      "key": "status.refWhere",
-      "text": "and is on your confirmation page; the “Check your order status” button in our order email fills it in for you. The email address has to be the one typed at checkout — a different address, even your own, comes back as not found.",
-      "source": "assets/js/main.js",
-      "verify": [
+        "Use either the 8-character order number",
+        "full receipt code from your confirmation page",
         "comes back as not found."
       ],
-      "note": "live audit 2026-12-11"
+      "note": "consolidated order lookup + short order numbers"
     },
     {
       "key": "status.stuckSend",
@@ -3161,6 +3191,511 @@
         "tpl.goToSlide"
       ],
       "note": "live audit 2026-12-11"
+    },
+    {
+      "key": "shop.inStockOnly",
+      "text": "In-Stock Only",
+      "source": "assets/js/main.js",
+      "verify": [
+        "In-Stock Only"
+      ],
+      "note": "shop in-stock filter toggle & active chip label"
+    },
+    {
+      "key": "safety.errFirstUseFuture",
+      "text": "That date hasn't happened yet. Check it, or leave it blank.",
+      "source": "assets/js/safety.js",
+      "verify": [
+        "That date hasn't happened yet. Check it, or leave it blank."
+      ]
+    },
+    {
+      "key": "safety.errReactionDate",
+      "text": "That date is in the future or before the first use. Check both, or leave them blank.",
+      "source": "assets/js/safety.js",
+      "verify": [
+        "That date is in the future or before the first use. Check both, or leave them blank."
+      ]
+    },
+    {
+      "key": "safety.errDescription",
+      "text": "Please tell us what happened, in your own words.",
+      "source": "assets/js/safety.js",
+      "verify": [
+        "Please tell us what happened, in your own words."
+      ]
+    },
+    {
+      "key": "safety.errEmail",
+      "text": "Please give an email address we can reach you at.",
+      "source": "assets/js/safety.js",
+      "verify": [
+        "Please give an email address we can reach you at."
+      ]
+    },
+    {
+      "key": "safety.errMissingFields",
+      "text": "There's a bit still missing. Check the highlighted fields below.",
+      "source": "assets/js/safety.js",
+      "verify": [
+        "There's a bit still missing. Check the highlighted fields below."
+      ]
+    },
+    {
+      "key": "safety.sending",
+      "text": "Sending…",
+      "source": "assets/js/safety.js",
+      "verify": [
+        "Sending…"
+      ]
+    },
+    {
+      "key": "safety.sendReport",
+      "text": "Send Report",
+      "source": "assets/js/safety.js",
+      "verify": [
+        "Send Report"
+      ]
+    },
+    {
+      "key": "safety.refEmailed",
+      "text": "in the email we just sent you",
+      "source": "assets/js/safety.js",
+      "verify": [
+        "in the email we just sent you"
+      ]
+    },
+    {
+      "key": "safety.refNotShown",
+      "text": "not shown here, so email us and we will look it up",
+      "source": "assets/js/safety.js",
+      "verify": [
+        "not shown here, so email us and we will look it up"
+      ]
+    },
+    {
+      "key": "safety.errNotSaved",
+      "text": "We could not file that report and nothing was saved. Please email safety@yallternativeliving.com and tell us what happened.",
+      "source": "assets/js/safety.js",
+      "verify": [
+        "We could not file that report and nothing was saved. Please email "
+      ]
+    },
+    {
+      "key": "safety.errCouldNotFile",
+      "text": "We could not file that report. Please try again, or email safety@yallternativeliving.com so it does not get lost.",
+      "source": "assets/js/safety.js",
+      "verify": [
+        "We could not file that report. Please try again, or email "
+      ]
+    },
+    {
+      "key": "safety.errRateLimited",
+      "text": "That is a few tries in a row; give it a minute and send it again. If it still will not go through, email safety@yallternativeliving.com so it does not get lost.",
+      "source": "assets/js/safety.js",
+      "verify": [
+        "That is a few tries in a row; give it a minute and send it again. "
+      ]
+    },
+    {
+      "key": "safety.errSubmitFailed",
+      "text": "We could not file that report just now. Please try again in a moment. If it still will not go through, email safety@yallternativeliving.com so it does not get lost.",
+      "source": "assets/js/safety.js",
+      "verify": [
+        "We could not file that report just now. Please try again in a moment. "
+      ]
+    },
+    {
+      "key": "safety.errNetwork",
+      "text": "We could not reach the server. Check your connection and try again, or email safety@yallternativeliving.com so it does not get lost.",
+      "source": "assets/js/safety.js",
+      "verify": [
+        "We could not reach the server. Check your connection and try again, or email "
+      ]
+    },
+    {
+      "key": "cart.catSalve",
+      "text": "salve",
+      "source": "assets/js/cart.js",
+      "verify": [
+        "cart.catSalve"
+      ]
+    },
+    {
+      "key": "cart.catSoak",
+      "text": "soak",
+      "source": "assets/js/cart.js",
+      "verify": [
+        "cart.catSoak"
+      ]
+    },
+    {
+      "key": "cart.freeShippingLower",
+      "text": "free shipping",
+      "source": "assets/js/cart.js",
+      "verify": [
+        "cart.freeShippingLower"
+      ]
+    },
+    {
+      "key": "cart.giftCardEnterCode",
+      "text": "Please enter a gift card code.",
+      "source": "assets/js/cart.js",
+      "verify": [
+        "Please enter a gift card code."
+      ]
+    },
+    {
+      "key": "cart.giftCardThrottled",
+      "text": "Too many attempts, try again in a minute.",
+      "source": "assets/js/cart.js",
+      "verify": [
+        "Too many attempts, try again in a minute."
+      ]
+    },
+    {
+      "key": "cart.giftCardConflict",
+      "text": "That gift card balance changed; please re-apply it.",
+      "source": "assets/js/cart.js",
+      "verify": [
+        "That gift card balance changed; please re-apply it."
+      ]
+    },
+    {
+      "key": "cart.giftCardNotFoundShort",
+      "text": "Gift card code not found or exhausted.",
+      "source": "assets/js/cart.js",
+      "verify": [
+        "Gift card code not found or exhausted."
+      ]
+    },
+    {
+      "key": "cart.giftCardCheckFailed",
+      "text": "Could not check gift card balance.",
+      "source": "assets/js/cart.js",
+      "verify": [
+        "Could not check gift card balance."
+      ]
+    },
+    {
+      "key": "cart.oneOfItsItems",
+      "text": "one of its items",
+      "source": "assets/js/cart.js",
+      "verify": [
+        "one of its items"
+      ]
+    },
+    {
+      "key": "tpl.cartRemovedComingSoon",
+      "text": "Not available yet: {item} was removed from your cart.",
+      "source": "assets/js/cart.js",
+      "verify": [
+        "tpl.cartRemovedComingSoon"
+      ]
+    },
+    {
+      "key": "tpl.cartRemovedMemberUnavailable",
+      "text": "{item} was removed from your cart: {member} is unavailable.",
+      "source": "assets/js/cart.js",
+      "verify": [
+        "tpl.cartRemovedMemberUnavailable"
+      ]
+    },
+    {
+      "key": "tpl.cartRemovedSoldOut",
+      "text": "Sold out: {item} was removed from your cart.",
+      "source": "assets/js/cart.js",
+      "verify": [
+        "tpl.cartRemovedSoldOut"
+      ]
+    },
+    {
+      "key": "cart.err_gift_card_enter_code",
+      "text": "Please enter a gift card code.",
+      "source": "workers/routes/gift-card-balance.js",
+      "verify": [
+        "gift_card_enter_code"
+      ]
+    },
+    {
+      "key": "cart.err_gift_card_bad_format",
+      "text": "Invalid code format — expected YALL-XXXX-XXXX-XXXX (or YALL-XXXXXXXXXXXX).",
+      "source": "workers/routes/gift-card-balance.js",
+      "verify": [
+        "gift_card_bad_format"
+      ]
+    },
+    {
+      "key": "cart.err_gift_card_rate_limited",
+      "text": "Too many balance checks. Please wait a minute and try again.",
+      "source": "workers/routes/gift-card-balance.js",
+      "verify": [
+        "gift_card_rate_limited"
+      ]
+    },
+    {
+      "key": "cart.err_gift_card_not_found",
+      "text": "Gift card code not found, inactive, or fully redeemed.",
+      "source": "workers/routes/gift-card-balance.js",
+      "verify": [
+        "gift_card_not_found"
+      ]
+    },
+    {
+      "key": "cart.err_gift_card_unavailable",
+      "text": "Gift cards are temporarily unavailable. Please try again shortly.",
+      "source": "workers/checkout.js",
+      "verify": [
+        "gift_card_unavailable"
+      ]
+    },
+    {
+      "key": "cart.err_gift_card_conflict",
+      "text": "That gift card balance changed; please re-apply it.",
+      "source": "workers/checkout.js",
+      "verify": [
+        "gift_card_conflict"
+      ]
+    },
+    {
+      "key": "cart.err_gift_card_purchase_conflict",
+      "text": "Gift cards cannot be used to buy another gift card. Remove the gift card code or check out separately.",
+      "source": "workers/checkout.js",
+      "verify": [
+        "gift_card_purchase_conflict"
+      ]
+    },
+    {
+      "key": "cart.err_gift_card_invalid_format",
+      "text": "That gift card code doesn't look right. Please check it.",
+      "source": "workers/checkout.js",
+      "verify": [
+        "gift_card_invalid_format"
+      ]
+    },
+    {
+      "key": "cart.err_gift_card_empty",
+      "text": "That gift card has no balance left.",
+      "source": "workers/checkout.js",
+      "verify": [
+        "gift_card_empty"
+      ]
+    },
+    {
+      "key": "cart.err_gift_card_invalid_email",
+      "text": "Please enter a valid email address for your gift card recipient.",
+      "source": "workers/checkout.js",
+      "verify": [
+        "gift_card_invalid_email"
+      ]
+    },
+    {
+      "key": "cart.err_too_many_gift_cards",
+      "text": "Please split orders of more than 12 gift cards into separate checkouts.",
+      "source": "workers/checkout.js",
+      "verify": [
+        "too_many_gift_cards"
+      ]
+    },
+    {
+      "key": "cart.err_checkout_rate_limited",
+      "text": "Too many checkout attempts. Please wait a minute and try again.",
+      "source": "workers/checkout.js",
+      "verify": [
+        "checkout_rate_limited"
+      ]
+    },
+    {
+      "key": "cart.err_cart_empty",
+      "text": "Cart is empty or invalid.",
+      "source": "workers/checkout.js",
+      "verify": [
+        "cart_empty"
+      ]
+    },
+    {
+      "key": "cart.err_cart_too_many_items",
+      "text": "Too many line items.",
+      "source": "workers/checkout.js",
+      "verify": [
+        "cart_too_many_items"
+      ]
+    },
+    {
+      "key": "cart.err_checkout_invalid_mode",
+      "text": "Checkout mode is unavailable. Please try again.",
+      "source": "workers/checkout.js",
+      "verify": [
+        "checkout_invalid_mode"
+      ]
+    },
+    {
+      "key": "cart.err_checkout_failed",
+      "text": "Checkout failed. Please try again.",
+      "source": "workers/checkout.js",
+      "verify": [
+        "checkout_failed"
+      ]
+    },
+    {
+      "key": "cart.err_tickets_uncounted",
+      "text": "Workshop ticket availability cannot be checked right now. Please try again in a moment.",
+      "source": "workers/checkout.js",
+      "verify": [
+        "tickets_uncounted"
+      ]
+    },
+    {
+      "key": "cart.err_custom_box_disabled",
+      "text": "Custom boxes are not enabled.",
+      "source": "workers/checkout.js",
+      "verify": [
+        "custom_box_disabled"
+      ]
+    },
+    {
+      "key": "cart.err_custom_box_empty",
+      "text": "Custom box is empty.",
+      "source": "workers/checkout.js",
+      "verify": [
+        "custom_box_empty"
+      ]
+    },
+    {
+      "key": "cart.err_invalid_cart_item",
+      "text": "Invalid cart item.",
+      "source": "workers/checkout.js",
+      "verify": [
+        "invalid_cart_item"
+      ]
+    },
+    {
+      "key": "tpl.err_custom_box_count",
+      "text": "A custom box must contain between {min} and {max} items.",
+      "source": "workers/checkout.js",
+      "verify": [
+        "custom_box_count"
+      ]
+    },
+    {
+      "key": "tpl.err_custom_box_product_not_found",
+      "text": "Product not found in box: {item}",
+      "source": "workers/checkout.js",
+      "verify": [
+        "custom_box_product_not_found"
+      ]
+    },
+    {
+      "key": "tpl.err_custom_box_not_eligible",
+      "text": "Not eligible for a custom box: {item}",
+      "source": "workers/checkout.js",
+      "verify": [
+        "custom_box_not_eligible"
+      ]
+    },
+    {
+      "key": "tpl.err_product_not_found",
+      "text": "Product not found: {item}",
+      "source": "workers/checkout.js",
+      "verify": [
+        "product_not_found"
+      ]
+    },
+    {
+      "key": "tpl.err_product_not_purchasable",
+      "text": "Product not purchasable: {item}",
+      "source": "workers/checkout.js",
+      "verify": [
+        "product_not_purchasable"
+      ]
+    },
+    {
+      "key": "tpl.err_item_sold_out",
+      "text": "Sold out: {item}",
+      "source": "workers/checkout.js",
+      "verify": [
+        "item_sold_out"
+      ]
+    },
+    {
+      "key": "tpl.err_item_coming_soon",
+      "text": "Not available yet: {item}",
+      "source": "workers/checkout.js",
+      "verify": [
+        "item_coming_soon"
+      ]
+    },
+    {
+      "key": "tpl.err_bundle_invalid_choice",
+      "text": "\"{key}\" is not part of the {set}.",
+      "source": "workers/checkout.js",
+      "verify": [
+        "bundle_invalid_choice"
+      ]
+    },
+    {
+      "key": "tpl.err_bundle_missing_choice",
+      "text": "Please choose a {variant} for the {product} in the {set}.",
+      "source": "workers/checkout.js",
+      "verify": [
+        "bundle_missing_choice"
+      ]
+    },
+    {
+      "key": "tpl.err_bundle_unavailable_choice",
+      "text": "That {variant} isn't available for the {product} in the {set}.",
+      "source": "workers/checkout.js",
+      "verify": [
+        "bundle_unavailable_choice"
+      ]
+    },
+    {
+      "key": "tpl.err_bundle_member_sold_out",
+      "text": "{product} ({variant}) is sold out, so the {set} can't be made up that way.",
+      "source": "workers/checkout.js",
+      "verify": [
+        "bundle_member_sold_out"
+      ]
+    },
+    {
+      "key": "tpl.err_bundle_member_unavailable",
+      "text": "{product} is unavailable, so the {set} can't be made up right now.",
+      "source": "workers/checkout.js",
+      "verify": [
+        "bundle_member_unavailable"
+      ]
+    },
+    {
+      "key": "tpl.err_box_invalid_choice",
+      "text": "\"{key}\" is not a choice this box needs.",
+      "source": "workers/checkout.js",
+      "verify": [
+        "box_invalid_choice"
+      ]
+    },
+    {
+      "key": "tpl.err_box_missing_choice",
+      "text": "Please choose a {variant} for the {product} in your box.",
+      "source": "workers/checkout.js",
+      "verify": [
+        "box_missing_choice"
+      ]
+    },
+    {
+      "key": "tpl.err_box_unavailable_choice",
+      "text": "That {variant} of the {product} can't go in a box.",
+      "source": "workers/checkout.js",
+      "verify": [
+        "box_unavailable_choice"
+      ]
+    },
+    {
+      "key": "tpl.err_box_member_sold_out",
+      "text": "{product} ({variant}) is sold out, so the box can't be made up that way.",
+      "source": "workers/checkout.js",
+      "verify": [
+        "box_member_sold_out"
+      ]
     }
   ]
 }

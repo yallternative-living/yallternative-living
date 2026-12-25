@@ -43,9 +43,10 @@ export class ClientError extends Error {
    *   act on -- e.g. `{ unavailable: [{ id, reason }] }` so the cart drawer
    *   can drop a sold-out line instead of just quoting the refusal. Never
    *   allowed to override `error` (see clientErrorBody).
+   * @param {ErrorOptions} [options] standard Error options (e.g. `{ cause }`)
    */
-  constructor(message, status = 400, details) {
-    super(message);
+  constructor(message, status = 400, details, options) {
+    super(message, options);
     this.name = "ClientError";
     this.status = status;
     this.details = details && typeof details === "object" ? details : null;
@@ -96,12 +97,12 @@ export function preflight(origin, env) {
 }
 
 /** Parse a JSON body, turning a malformed one into a shopper-safe 400. */
-export async function readJson(request, message = "Invalid request payload.") {
+export async function readJson(request, message = "Invalid request payload.", details) {
   try {
     const body = await request.json();
     return body && typeof body === "object" ? body : {};
   } catch (e) {
-    throw new ClientError(message);
+    throw new ClientError(message, 400, details, { cause: e });
   }
 }
 

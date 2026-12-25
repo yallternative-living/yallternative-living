@@ -411,6 +411,7 @@ function loadShopGridSearchEngine() {
     "normalizeSearchDiacritics",
     "damerauLevenshtein",
     "SPANISH_SEARCH_ALIASES",
+    "replaceSpanishSearchPhrases",
     snippet +
       "\nreturn { expandQuery: expandQuery, matchesQuery: matchesQuery, SYNONYM_GROUPS: SYNONYM_GROUPS, CATEGORY_TERMS: CATEGORY_TERMS };"
   );
@@ -420,7 +421,8 @@ function loadShopGridSearchEngine() {
     mainJs.medicalQueryRoute,
     mainJs.normalizeSearchDiacritics,
     mainJs.damerauLevenshtein,
-    mainJs.SPANISH_SEARCH_ALIASES
+    mainJs.SPANISH_SEARCH_ALIASES,
+    mainJs.replaceSpanishSearchPhrases
   );
 
   function rank(query) {

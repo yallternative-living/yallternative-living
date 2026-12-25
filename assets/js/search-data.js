@@ -1992,7 +1992,7 @@ window.YL_SEARCH_INDEX = {
     {
       "id": "faq-2",
       "question": "How will I know when my order ships, and how do I check on it?",
-      "answer": "Stripe emails your receipt right after you pay, and your thank-you page shows your order reference. When we mark your box shipped you'll get an \"on its way\" email, with a tracking link when the carrier gives us one. No account needed: check a single order on our [order status page](order-status.html) with that reference and your email, or see everything you've ever ordered on [Your Orders](orders.html), where we email you a one-time link that expires in 24 hours.",
+      "answer": "Stripe emails your receipt right after you pay, and your thank-you page shows your confirmation code. When we mark your box shipped you'll get an \"on its way\" email, with a tracking link when the carrier gives us one. No account needed: visit [Your Orders](orders.html) to get a one-time email link for all your past orders (expires in 24 hours), or check a single order right away with your receipt code and checkout email.",
       "category": "General",
       "keywords": [],
       "url": "faq.html#faq-2"
@@ -2016,7 +2016,7 @@ window.YL_SEARCH_INDEX = {
     {
       "id": "faq-5",
       "question": "What's your return policy?",
-      "answer": "Opened or used salves, scrubs, balms, and soaks are final sale for hygiene reasons; once the seal's broken, it's yours. Unworn apparel and still-sealed items can be exchanged within 14 days of delivery: email us your order number and we'll get it started (you cover the exchange postage unless we goofed). Arrived broken or wrong? That's on us: email us within 7 days with a photo of the item and the packaging and we'll make it right with a replacement or a refund. The full wording is on our [shipping & returns page](policies.html).",
+      "answer": "Opened or used salves, scrubs, balms, and soaks are final sale for hygiene reasons; once the seal's broken, it's yours. Unworn apparel and still-sealed items can be exchanged within 14 days of delivery: open your order on [Your Orders](orders.html) to start a request (or email orders@yallternativeliving.com with your order number; you cover the exchange postage unless we goofed). Arrived broken or wrong? That's on us: submit a damage claim with photos on [Your Orders](orders.html) (or email orders@yallternativeliving.com) within 7 days and we'll make it right with a replacement or a refund. The full wording is on our [shipping & returns page](policies.html).",
       "category": "General",
       "keywords": [],
       "url": "faq.html#faq-5"

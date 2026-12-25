@@ -220,12 +220,26 @@ async function measure(page) {
     }
     out.lineH = lines.length ? Math.round(lines[0].getBoundingClientRect().height) : null;
 
-    const targets = lines.map((l, i) => ["line" + (i + 1), l]);
+    const optionsToggle = foot.querySelector(".yl-cart-options-toggle");
+    const optionsPanel = foot.querySelector("#yl-cart-options-panel");
+    out.optionsCollapsedByDefault =
+      !!optionsToggle &&
+      optionsToggle.getAttribute("aria-expanded") === "false" &&
+      !!optionsPanel &&
+      optionsPanel.hidden === true;
+    if (optionsToggle && optionsToggle.getAttribute("aria-expanded") === "false") {
+      optionsToggle.click();
+      await sleep(80);
+    }
+
+    const freshLines = Array.from(items.querySelectorAll(".yl-cart-line"));
+    const freshDock = foot.querySelector(".yl-cart-foot-dock");
+    const targets = freshLines.map((l, i) => ["line" + (i + 1), l]);
     Object.keys(controls).forEach((k) => {
       const el = foot.querySelector(controls[k]);
       if (el) targets.push([k, el.closest("label") || el]);
     });
-    targets.push(["checkout", dock.querySelector(".yl-cart-checkout")]);
+    targets.push(["checkout", freshDock && freshDock.querySelector(".yl-cart-checkout")]);
     for (const [k, box] of targets) {
       box.scrollIntoView({ block: "nearest" });
       await sleep(60);
@@ -491,14 +505,12 @@ async function testPhoneSingleScroller(browser, base) {
             drawer.scrollWidth > drawer.clientWidth + 1 ||
             document.documentElement.scrollWidth > innerWidth + 1,
           order: [
+            ["shipping meter", top(".yl-cart-ship, .yl-cart-milestones")],
             [
               "last line",
               lines.length ? Math.round(lines[lines.length - 1].getBoundingClientRect().top) : null
             ],
-            ["codes", top(".yl-cart-codes")],
-            ["pick-up", top(".yl-cart-pickup-wrap")],
-            ["gift note", top(".yl-cart-giftorder-wrap")],
-            ["shipping meter", top(".yl-cart-ship, .yl-cart-milestones")],
+            ["options disclosure", top(".yl-cart-options-toggle")],
             ["upsells", top(".yl-cart-upsell")],
             ["fine print", top(".yl-cart-note")]
           ]
@@ -519,8 +531,9 @@ async function testPhoneSingleScroller(browser, base) {
         `items=${m.itemsOverflow} region=${m.regionOverflow}`
       );
       check(
-        `${tag}: exactly one box scrolls, and it is the drawer`,
-        m.scrollers.length === 1 && m.scrollers[0] === "yl-cart-drawer",
+        `${tag}: at most one box scrolls, and if it scrolls it is the drawer`,
+        m.scrollers.length === 0 ||
+          (m.scrollers.length === 1 && m.scrollers[0] === "yl-cart-drawer"),
         "scrollers: " + m.scrollers.join(", ")
       );
       check(`${tag}: the header is slim (${m.headH}px, at most 60)`, m.headH > 0 && m.headH <= 60);
@@ -540,7 +553,7 @@ async function testPhoneSingleScroller(browser, base) {
         const absent = m.order.filter((o) => o[1] === null).map((o) => o[0]);
         const tops = m.order.map((o) => o[1]);
         check(
-          `${tag}: lines, then codes, pick-up, the gift note, then the shipping meter and upsells`,
+          `${tag}: top shipping meter, then lines, options disclosure, upsells, and fine print`,
           absent.length === 0 && tops.every((t, i) => i === 0 || t > tops[i - 1]),
           absent.length ? "absent: " + absent.join(", ") : JSON.stringify(m.order)
         );
@@ -559,6 +572,11 @@ async function testControlsAndPickup(browser, base) {
   ]) {
     const tag = `${w}x${h}`;
     const page = await openCatalogueCart(browser, base, w, h, { count: 2 });
+    await page.evaluate(() => {
+      const toggle = document.querySelector("#yl-cart-foot .yl-cart-options-toggle");
+      if (toggle && toggle.getAttribute("aria-expanded") === "false") toggle.click();
+    });
+    await sleep(100);
     for (const sel of [
       "#yl-cart-foot .yl-cart-giftcard-toggle:not(.yl-cart-promo-toggle)",
       "#yl-cart-foot .yl-cart-promo-toggle"
@@ -1757,6 +1775,10 @@ async function run() {
         `${tag}: the item list shows at least one whole line (${m.itemsVisible}px >= ${m.lineH}px)`,
         typeof m.lineH === "number" && m.lineH > 0 && m.itemsVisible >= m.lineH
       );
+      check(
+        `${tag}: Order options & codes disclosure is collapsed by default`,
+        m.optionsCollapsedByDefault === true
+      );
       const reachKeys = Object.keys(m.reach);
       const unreachable = reachKeys.filter((k) => m.reach[k] !== "ok");
       check(
@@ -1787,6 +1809,11 @@ async function run() {
             const sleep = (ms) => new Promise((res) => setTimeout(res, ms));
             const drawer = document.getElementById("yl-cart-drawer");
             const regionOf = () => document.querySelector("#yl-cart-foot .yl-cart-foot-scroll");
+            const toggle = document.querySelector("#yl-cart-foot .yl-cart-options-toggle");
+            if (toggle && toggle.getAttribute("aria-expanded") === "false") {
+              toggle.click();
+              await sleep(120);
+            }
             const region = regionOf();
             const box = document.querySelector(sel);
             if (!region || !box) return { missing: true };

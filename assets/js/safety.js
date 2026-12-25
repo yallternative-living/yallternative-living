@@ -36,6 +36,17 @@
 
   var ENDPOINT = form.getAttribute("action") || "/api/safety-report";
 
+  function tr(key, fallbackEn) {
+    var t = typeof window !== "undefined" ? window.YL_T : null;
+    if (typeof t !== "function") return fallbackEn;
+    try {
+      var out = t(key, {});
+      return typeof out === "string" && out && out !== key ? out : fallbackEn;
+    } catch (e) {
+      return fallbackEn;
+    }
+  }
+
   /* ------------------------------------------------------------ product list
      Built from the same window.YL_PRODUCTS every other page reads, so a
      product added in /admin appears here on the next build with no edit to
@@ -76,6 +87,7 @@
     {
       input: "safety-first-use",
       error: "safety-first-use-error",
+      key: "safety.errFirstUseFuture",
       message: "That date hasn't happened yet. Check it, or leave it blank.",
       valid: function (value) {
         return !value || value <= today();
@@ -84,6 +96,7 @@
     {
       input: "safety-reaction-date",
       error: "safety-reaction-date-error",
+      key: "safety.errReactionDate",
       message:
         "That date is in the future or before the first use. Check both, or leave them blank.",
       valid: function (value) {
@@ -94,6 +107,7 @@
     {
       input: "safety-description",
       error: "safety-description-error",
+      key: "safety.errDescription",
       message: "Please tell us what happened, in your own words.",
       valid: function (value) {
         return value.trim().length >= 2;
@@ -102,6 +116,7 @@
     {
       input: "safety-email",
       error: "safety-email-error",
+      key: "safety.errEmail",
       message: "Please give an email address we can reach you at.",
       valid: function (value) {
         return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value.trim());
@@ -163,7 +178,7 @@
         setFieldError(spec, "");
         return;
       }
-      setFieldError(spec, spec.message);
+      setFieldError(spec, tr(spec.key, spec.message));
       if (!firstBad) firstBad = input;
     });
     return firstBad;
@@ -219,8 +234,8 @@
       referenceOut.textContent =
         reference ||
         (emailed
-          ? "in the email we just sent you"
-          : "not shown here, so email us and we will look it up");
+          ? tr("safety.refEmailed", "in the email we just sent you")
+          : tr("safety.refNotShown", "not shown here, so email us and we will look it up"));
     }
     if (emailedNote) emailedNote.hidden = emailed !== true;
     showFormError("");
@@ -245,8 +260,11 @@
       return;
     }
     showFormError(
-      "We could not file that report and nothing was saved. Please email " +
-        "safety@yallternativeliving.com and tell us what happened."
+      tr(
+        "safety.errNotSaved",
+        "We could not file that report and nothing was saved. Please email " +
+          "safety@yallternativeliving.com and tell us what happened."
+      )
     );
   }
 
@@ -270,8 +288,11 @@
       showEmailUs();
     } else {
       showFormError(
-        "We could not file that report. Please try again, or email " +
-          "safety@yallternativeliving.com so it does not get lost."
+        tr(
+          "safety.errCouldNotFile",
+          "We could not file that report. Please try again, or email " +
+            "safety@yallternativeliving.com so it does not get lost."
+        )
       );
     }
     if (window.history && window.history.replaceState) {
@@ -288,7 +309,10 @@
     var firstBad = validate();
     if (firstBad) {
       if (formError) {
-        formError.textContent = "There's a bit still missing. Check the highlighted fields below.";
+        formError.textContent = tr(
+          "safety.errMissingFields",
+          "There's a bit still missing. Check the highlighted fields below."
+        );
         formError.hidden = false;
       }
       firstBad.focus();
@@ -298,7 +322,7 @@
 
     if (submitBtn) {
       submitBtn.disabled = true;
-      submitBtn.textContent = "Sending…";
+      submitBtn.textContent = tr("safety.sending", "Sending…");
     }
 
     fetch(ENDPOINT, {
@@ -331,25 +355,34 @@
            worth translating is the rate limit. */
         var code =
           result.payload && typeof result.payload.error === "string" ? result.payload.error : "";
-        var lead =
-          code === "rate_limited" || result.status === 429
-            ? "That is a few tries in a row; give it a minute and send it again. "
-            : "We could not file that report just now. Please try again in a moment. ";
+        var isRateLimited = code === "rate_limited" || result.status === 429;
         showFormError(
-          lead +
-            "If it still will not go through, email safety@yallternativeliving.com so it does not get lost."
+          isRateLimited
+            ? tr(
+                "safety.errRateLimited",
+                "That is a few tries in a row; give it a minute and send it again. " +
+                  "If it still will not go through, email safety@yallternativeliving.com so it does not get lost."
+              )
+            : tr(
+                "safety.errSubmitFailed",
+                "We could not file that report just now. Please try again in a moment. " +
+                  "If it still will not go through, email safety@yallternativeliving.com so it does not get lost."
+              )
         );
       })
       .catch(function () {
         showFormError(
-          "We could not reach the server. Check your connection and try again, or email " +
-            "safety@yallternativeliving.com so it does not get lost."
+          tr(
+            "safety.errNetwork",
+            "We could not reach the server. Check your connection and try again, or email " +
+              "safety@yallternativeliving.com so it does not get lost."
+          )
         );
       })
       .then(function () {
         if (submitBtn) {
           submitBtn.disabled = false;
-          submitBtn.textContent = "Send Report";
+          submitBtn.textContent = tr("safety.sendReport", "Send Report");
         }
       });
   });

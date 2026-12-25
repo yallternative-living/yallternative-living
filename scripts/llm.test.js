@@ -156,7 +156,15 @@ function errorReply(status) {
   }
   assert(threw, "a keyless real provider refuses to start rather than failing mid-run");
 
-  const mock = llm.createClient({ provider: "mock" }, {});
+  const mock = llm.createClient(
+    {
+      provider: "mock",
+      mockResponder: function () {
+        return {};
+      }
+    },
+    {}
+  );
   assertEqual(mock.telemetry.provider, "mock", "the mock provider needs no key");
   assertEqual(mock.fallbackWarning(), null, "a clean run carries no model warning");
   assertEqual(llm.isRetryableStatus(429), true, "429 is retryable");
@@ -595,48 +603,60 @@ async function main() {
   }
 
   // -------------------------------------------------------------------------
-  // 6. The mock provider, and its corruption hook.
+  // 6. The mock provider: requires an explicit mockResponder and tracks budget.
   // -------------------------------------------------------------------------
   {
-    const terms = ["Bourbon Beard Salve"];
-    const text = "Enlarge photo of {product} -- Bourbon Beard Salve";
-    const good = llm.mockTranslate(text, "de", terms, {});
-    assert(good.indexOf("{product}") !== -1, "the mock preserves placeholders");
-    assert(good.indexOf("Bourbon Beard Salve") !== -1, "the mock preserves protected terms");
-    assertEqual(good.indexOf("[de]"), 0, "mock output is unmistakably not a translation");
-    const broken = llm.mockTranslate(text, "de", terms, { LLM_MOCK_CORRUPT: "Enlarge" });
+    let missingErr = null;
+    try {
+      llm.createClient({ provider: "mock" }, {});
+    } catch (err) {
+      missingErr = err;
+    }
     assert(
-      broken.indexOf("Bourbon Beard Salve") === -1,
-      "the corruption hook drops the protected term"
-    );
-    assertEqual(
-      llm.mockTranslate(text, "de", terms, { LLM_MOCK_CORRUPT: "nowhere" }),
-      good,
-      "and leaves everything else alone"
+      missingErr && /mockResponder/.test(missingErr.message),
+      "mock provider throws immediately when mockResponder is omitted",
+      missingErr ? missingErr.message : "did not throw"
     );
 
-    const client = llm.createClient({ provider: "mock" }, {});
-    const out = await client.completeJSON({
-      system: "s",
-      user: JSON.stringify({ locale: "ja", items: [{ id: "k", text: "Home" }] }),
-      schema: SCHEMA,
-      protectedTerms: terms
-    });
-    assertEqual(out.items[0].id, "k", "the mock answers with the ids it was given");
-    assertEqual(out.items[0].text, "[ja] Home", "and a deterministic, locale-tagged value");
-    assertEqual(client.telemetry.calls, 1, "and counts against the same call budget");
+    let invalidErr = null;
+    try {
+      llm.createClient({ provider: "mock", mockResponder: "not-a-function" }, {});
+    } catch (err) {
+      invalidErr = err;
+    }
+    assert(
+      invalidErr && /mockResponder/.test(invalidErr.message),
+      "mock provider throws immediately when mockResponder is not a function",
+      invalidErr ? invalidErr.message : "did not throw"
+    );
 
     const custom = llm.createClient(
       {
         provider: "mock",
+        maxCalls: 2,
         mockResponder: function () {
           return { items: [{ id: "z", text: "custom" }] };
         }
       },
       {}
     );
+    assertEqual(custom.callsRemaining(), 2, "mock client starts with full call budget");
     const customOut = await custom.completeJSON(spec());
     assertEqual(customOut.items[0].text, "custom", "a caller can supply its own mock shape");
+    assertEqual(custom.telemetry.calls, 1, "mock calls increment telemetry.calls");
+    assertEqual(custom.callsRemaining(), 1, "mock calls decrement callsRemaining");
+
+    await custom.completeJSON(spec());
+    assertEqual(custom.telemetry.calls, 2, "second mock call increments telemetry.calls");
+    assertEqual(custom.callsRemaining(), 0, "mock call budget reaches zero at maxCalls");
+
+    let capCode = null;
+    try {
+      await custom.completeJSON(spec());
+    } catch (err) {
+      capCode = err.code;
+    }
+    assertEqual(capCode, "LLM_CALL_CAP", "mock client enforces maxCalls with LLM_CALL_CAP");
   }
 
   console.log("\n" + passed + " passed, " + failed + " failed");
