@@ -1462,7 +1462,192 @@ assert(main.isWished("tshirt"), "legacy bare entry stays wished when variant rem
     "parseSharedWishlistParam caps parsed tokens at 50"
   );
 
+  // Metadata counts for unavailable products and defaulted variants (non-enumerable on returned array).
+  const malformedMeta = main.parseSharedWishlistParam(malformed, testCatalog);
+  eq(
+    malformedMeta.unavailableCount,
+    4,
+    "parseSharedWishlistParam tracks unavailableCount for prototype keys and unknown IDs"
+  );
+  eq(
+    malformedMeta.defaultedVariantCount,
+    1,
+    "parseSharedWishlistParam tracks defaultedVariantCount for unrecognized variant labels"
+  );
+  const allInvalid = main.parseSharedWishlistParam("not-a-real-item,also-fake:XL", testCatalog);
+  eq(allInvalid.length, 0, "all-invalid shared wishlist link returns empty array");
+  eq(allInvalid.unavailableCount, 2, "all-invalid shared wishlist link reports unavailableCount=2");
+  eq(
+    allInvalid.defaultedVariantCount,
+    0,
+    "all-invalid shared wishlist link reports defaultedVariantCount=0"
+  );
+
   mockWindow.location = prevLocation;
+}
+
+/* 5e. Non-destructive shared wishlist preview, notices, save/undo, and dismiss */
+{
+  const prevProducts = mockWindow.YL_PRODUCTS;
+  const prevLocation = mockWindow.location;
+  const prevHistory = mockWindow.history;
+  const prevWishDrawer = elementsById.get("wishDrawer");
+  const prevWishCount = elementsById.get("wishCount");
+
+  mockWindow.YL_PRODUCTS = {
+    products: [
+      {
+        id: "frankincense-salve",
+        name: "Miracle Frankincense Salve",
+        price: 20,
+        img: "assets/img/salve.jpg",
+        category: "salves",
+        variants: {
+          name: "Size",
+          options: [
+            { label: "2 oz", priceDelta: 0 },
+            { label: "1 oz", priceDelta: -6 }
+          ]
+        }
+      },
+      {
+        id: "unisex-tshirt",
+        name: "Unisex T-Shirt",
+        price: 31,
+        img: "assets/img/shirt.jpg",
+        category: "apparel",
+        variants: { name: "Size", options: [{ label: "S" }, { label: "XL" }] }
+      },
+      {
+        id: "miracle-balm",
+        name: "Y'allternative Miracle Balm",
+        price: 8,
+        img: "assets/img/balm.jpg",
+        category: "salves"
+      }
+    ]
+  };
+  const mockDrawerEl = createMockElement("div");
+  const mockCountEl = createMockElement("span");
+  elementsById.set("wishDrawer", mockDrawerEl);
+  elementsById.set("wishCount", mockCountEl);
+
+  let replacedUrl = null;
+  mockWindow.history = {
+    replaceState: (_s, _t, url) => {
+      replacedUrl = url;
+    }
+  };
+
+  // Start with 1 personal saved item in localStorage.
+  mockLocalStorage.clear();
+  main._resetState();
+  main.toggleWish("miracle-balm", "");
+  const beforeStorage = mockLocalStorage.getItem("yl-wishlist");
+  eq(mockCountEl.textContent, "1", "initial personal wishlist count is 1");
+
+  // Open a shared link with 1 valid item, 1 defaulted variant, and 1 unavailable ID.
+  mockWindow.location = {
+    origin: "https://yallternativeliving.com",
+    pathname: "/shop.html",
+    search:
+      "?wishlist=" + encodeURIComponent("frankincense-salve:1 oz,unisex-tshirt:NOPE,bogus-id"),
+    hash: ""
+  };
+  const hydrated = main.hydrateSharedWishlist();
+  eq(hydrated, true, "hydrateSharedWishlist returns true for mixed shared link");
+  eq(replacedUrl, "/shop.html", "hydrateSharedWishlist strips ?wishlist= via replaceState");
+  eq(
+    mockLocalStorage.getItem("yl-wishlist"),
+    beforeStorage,
+    "hydrateSharedWishlist leaves localStorage unchanged until shopper clicks a save action"
+  );
+  eq(mockCountEl.textContent, "1", "header wishlist count stays unchanged on preview");
+  assert(mockDrawerEl.classList.contains("open"), "hydrateSharedWishlist opens #wishDrawer");
+  assert(
+    wishBodyEl.innerHTML.includes("Shared With You (2 items)") &&
+      wishBodyEl.innerHTML.includes("Save All to My List") &&
+      wishBodyEl.innerHTML.includes("Dismiss") &&
+      wishBodyEl.innerHTML.includes("Your Saved Items (1)"),
+    "drawer renders Shared With You preview card above Your Saved Items"
+  );
+  assert(
+    wishBodyEl.innerHTML.includes('role="status"') &&
+      wishBodyEl.innerHTML.includes('aria-live="polite"') &&
+      wishBodyEl.innerHTML.includes("1 item in this link is no longer available.") &&
+      wishBodyEl.innerHTML.includes("defaulted to the standard option"),
+    "drawer renders status notice for unavailable item and defaulted variant"
+  );
+
+  // Clicking Save All merges into localStorage, updates #wishCount, and displays Undo.
+  main.saveAllSharedWishlist();
+  eq(main.getWishlist().length, 3, "saveAllSharedWishlist merges shared items into wishlist");
+  eq(mockCountEl.textContent, "3", "saveAllSharedWishlist updates #wishCount");
+  assert(
+    wishBodyEl.innerHTML.includes("wish-undo") && wishBodyEl.innerHTML.includes("Undo"),
+    "saveAllSharedWishlist shows inline Undo control"
+  );
+
+  // Clicking Undo reverts localStorage to prior saved list and restores shared preview.
+  main.undoSaveAllSharedWishlist();
+  eq(
+    mockLocalStorage.getItem("yl-wishlist"),
+    beforeStorage,
+    "undoSaveAllSharedWishlist restores prior localStorage list"
+  );
+  eq(mockCountEl.textContent, "1", "undoSaveAllSharedWishlist restores #wishCount");
+  assert(
+    wishBodyEl.innerHTML.includes("Shared With You (2 items)"),
+    "undoSaveAllSharedWishlist restores Shared With You preview"
+  );
+
+  // Saving one shared item adds only that item and removes it from Shared With You.
+  main.saveOneSharedWishlistItem("frankincense-salve", "1 oz");
+  eq(main.getWishlist().length, 2, "saveOneSharedWishlistItem adds single item to personal list");
+  assert(
+    wishBodyEl.innerHTML.includes("Shared With You (1 item)") &&
+      wishBodyEl.innerHTML.includes("Your Saved Items (2)"),
+    "saveOneSharedWishlistItem moves item from Shared With You to Your Saved Items"
+  );
+
+  // Dismiss clears Shared With You without removing personal saved items.
+  main.dismissSharedWishlist();
+  assert(
+    !wishBodyEl.innerHTML.includes("Shared With You"),
+    "dismissSharedWishlist removes Shared With You section"
+  );
+  eq(main.getWishlist().length, 2, "dismissSharedWishlist preserves personal saved items");
+
+  // Fully invalid link still strips ?wishlist=, opens drawer, and shows unavailable notice.
+  replacedUrl = null;
+  mockDrawerEl.classList.remove("open");
+  mockWindow.location = {
+    origin: "https://yallternativeliving.com",
+    pathname: "/shop.html",
+    search: "?wishlist=not-a-real-item,also-fake:XL",
+    hash: ""
+  };
+  const hydratedInvalid = main.hydrateSharedWishlist();
+  eq(hydratedInvalid, true, "hydrateSharedWishlist handles fully invalid link");
+  eq(replacedUrl, "/shop.html", "fully invalid link still strips ?wishlist=");
+  assert(mockDrawerEl.classList.contains("open"), "fully invalid link opens #wishDrawer");
+  assert(
+    wishBodyEl.innerHTML.includes('role="status"') &&
+      wishBodyEl.innerHTML.includes('aria-live="polite"') &&
+      wishBodyEl.innerHTML.includes("All 2 items in this link are no longer available."),
+    "fully invalid link displays inline status notice"
+  );
+
+  // Restore mocks.
+  if (prevWishDrawer === undefined) elementsById.delete("wishDrawer");
+  else elementsById.set("wishDrawer", prevWishDrawer);
+  if (prevWishCount === undefined) elementsById.delete("wishCount");
+  else elementsById.set("wishCount", prevWishCount);
+  mockWindow.YL_PRODUCTS = prevProducts;
+  mockWindow.location = prevLocation;
+  mockWindow.history = prevHistory;
+  mockLocalStorage.clear();
+  main._resetState();
 }
 
 /* 6. renderWishDrawer */

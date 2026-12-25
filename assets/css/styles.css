@@ -4122,12 +4122,14 @@ section {
   flex: 1 1 100%;
 }
 
-.wish-remove {
+.wish-remove,
+.wish-text-btn {
   background: none;
   border: none;
   color: var(--paper-dim);
   font-size: 0.78rem;
   text-decoration: underline;
+  text-underline-offset: 2px;
   cursor: pointer;
   display: inline-flex;
   align-items: center;
@@ -4138,6 +4140,98 @@ section {
   &:hover {
     color: var(--rose-text);
   }
+}
+
+.wish-shared-card {
+  background: var(--ink-3);
+  border: 1px solid var(--hide);
+  border-radius: var(--radius-lg);
+  padding: 14px 16px;
+  margin-top: 12px;
+}
+
+.wish-shared-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.wish-shared-title {
+  margin: 0;
+  font-family: var(--font-body);
+  font-size: 0.92rem;
+  font-weight: 700;
+  color: var(--paper);
+}
+
+.wish-shared-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.wish-save-all {
+  min-height: 44px;
+  padding: 8px 12px;
+  font-size: 0.78rem;
+}
+
+.wish-notice,
+.wish-status-note {
+  font-size: 0.8rem;
+  line-height: 1.45;
+  color: var(--paper-dim);
+  margin: 8px 0 0;
+}
+
+.wish-shared-list {
+  margin-top: 8px;
+  & .wish-item:last-child {
+    border-bottom: none;
+    padding-bottom: 0;
+  }
+}
+
+.wish-divider {
+  border: none;
+  border-top: 1px solid var(--hide);
+  margin: 18px 0 14px;
+}
+
+.wish-saved-section {
+  padding: 0;
+}
+
+.wish-section-label {
+  margin: 0 0 4px;
+  font-family: var(--font-body);
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--paper-dim);
+}
+
+.wish-saved-empty {
+  font-size: 0.84rem;
+  margin: 8px 0 12px;
+}
+
+.wish-undo-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  background: var(--ink-3);
+  border: 1px solid var(--hide);
+  border-radius: var(--radius);
+  padding: 6px 12px;
+  margin: 12px 0 14px;
+  font-size: 0.82rem;
+  color: var(--paper);
 }
 
 .wish-empty {
@@ -4168,6 +4262,39 @@ section {
     font-size: 0.78rem;
     margin: 10px 0 0;
   }
+}
+
+.wish-share-fallback {
+  margin-top: 10px;
+}
+
+.wish-share-fallback-row {
+  display: flex;
+  gap: 8px;
+  align-items: stretch;
+}
+
+.wish-share-input {
+  flex: 1;
+  min-width: 0;
+  min-height: 44px;
+  padding: 8px 10px;
+  font-size: 0.8rem;
+  color: var(--paper);
+  background: var(--ink);
+  border: 1px solid var(--control-border);
+  border-radius: var(--radius);
+}
+
+.wish-share-copy-btn {
+  min-width: 64px;
+  min-height: 44px;
+  flex-shrink: 0;
+}
+
+.wish-share-status {
+  margin: 6px 0 0;
+  font-size: 0.76rem;
 }
 
 /* =============== WELCOME PAGE (post-confirm discount) =============== */
