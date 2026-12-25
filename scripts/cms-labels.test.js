@@ -458,12 +458,28 @@ assert(
    guide went wrong. */
 const helpHtml = fs.readFileSync(path.join(ROOT, "admin/help.html"), "utf8");
 assert(
-  /id="admin-help-link"[^>]*href="help\.html"[^>]*target="_blank"/.test(adminHtml),
-  "the editor links to its help page, in a new tab so an unsaved edit survives"
+  /id="admin-help-link"[^>]*href="help\.html"[^>]*target="_blank"[^>]*rel="noopener"/.test(
+    adminHtml
+  ),
+  "the editor links to its help page, in a new tab with rel=noopener so an unsaved edit survives"
 );
 assert(
-  adminCss.includes('.admin-help-link[data-cms-view="editor"]'),
-  "admin/admin.css must hide the Help link inside entry editors"
+  adminCss.includes('.admin-help-link[data-cms-view="editor"]') &&
+    !/\.admin-help-link\[data-cms-view="editor"\]\s*\{[^}]*display\s*:\s*none/i.test(adminCss) &&
+    /\.admin-help-link\[data-cms-view="editor"\]\s*\{[^}]*min-height\s*:\s*32px/i.test(adminCss),
+  "admin/admin.css must keep #admin-help-link visible as a compact pill (min-height: 32px) inside entry editors"
+);
+assert(
+  !/\.admin-help-link\[data-cms-view="collection-list"\][^{]*\{[^}]*display\s*:\s*none/i.test(
+    adminCss
+  ),
+  "admin/admin.css must keep #admin-help-link visible on mobile collection lists"
+);
+assert(
+  /@media\s+print\s*\{[\s\S]*?\.admin-help-link[\s\S]*?display\s*:\s*none\s*!important/i.test(
+    adminCss
+  ),
+  "admin/admin.css must keep .admin-help-link hidden in @media print"
 );
 const screenText = (html) =>
   html
