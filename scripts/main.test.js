@@ -4557,6 +4557,25 @@ eq(
     true,
     "renderUgcFeed: an https instagram.com permalink keeps its View Post link"
   );
+  eq(
+    hostGrid.innerHTML.includes('class="ugc-post-link" aria-label='),
+    false,
+    "renderUgcFeed: .ugc-post-link omits hardcoded aria-label so accessible name comes from DOM text"
+  );
+  eq(
+    hostGrid.innerHTML.includes(
+      'class="ugc-post-link">View Post <span aria-hidden="true">&#8599;</span>'
+    ),
+    true,
+    "renderUgcFeed: .ugc-post-link puts visible label first and hides decorative arrow from AT"
+  );
+  eq(
+    hostGrid.innerHTML.includes(
+      '<span class="sr-only" data-i18n-tpl="tpl.ugcPostContext" data-i18n-vars="{&quot;handle&quot;:&quot;@yallternativeliving&quot;}"> by @yallternativeliving (opens in new tab)</span></a>'
+    ),
+    true,
+    "renderUgcFeed: .ugc-post-link includes translated sr-only context with handle and new-tab notice"
+  );
 
   // 6. Behold fetch guard: skip live requests on non-production hosts and
   //    under automated browsers (webdriver) so local previews, CI, and audits

@@ -10830,12 +10830,15 @@
               "</a>";
           }
           var postLink = safeUrl(post.url);
+          var postHandle = post.handle || "@yallternativeliving";
           var linkHtml = postLink
             ? '<a href="' +
               attrEsc(postLink) +
-              '" target="_blank" rel="noopener noreferrer" class="ugc-post-link" aria-label="View Post by ' +
-              attrEsc(post.handle || "@yallternativeliving") +
-              ' (opens in new tab)">View Post &#8599;<span class="sr-only"> (opens in new tab)</span></a>'
+              '" target="_blank" rel="noopener noreferrer" class="ugc-post-link">View Post <span aria-hidden="true">&#8599;</span><span class="sr-only" data-i18n-tpl="tpl.ugcPostContext" data-i18n-vars="' +
+              i18nVarsAttr({ handle: postHandle }) +
+              '"> by ' +
+              attrEsc(postHandle) +
+              " (opens in new tab)</span></a>"
             : "";
 
           var isReel = Boolean(post.isReel || post.mediaType === "VIDEO");
