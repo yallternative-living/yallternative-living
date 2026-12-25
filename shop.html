@@ -911,13 +911,13 @@
     <div class="gift-modal-header">
       <h2 id="giftCardModalTitle">Digital Gift Cards</h2>
       <p class="muted" style="margin-top: 4px;">Can't decide what they'd love? Let them pick. Emailed straight to them and good on anything in the shop except other gift cards (can't be stacked with promo codes).</p>
-      <div class="gift-modal-tabs" style="display: flex; gap: 8px; justify-content: center; margin-top: 14px;">
-        <button type="button" class="btn btn-sm btn-primary active" id="tabPurchaseGiftCard" style="border-radius: 20px;">Purchase Card</button>
-        <button type="button" class="btn btn-sm btn-outline" id="tabCheckGiftCardBalance" style="border-radius: 20px;">Check Balance</button>
+      <div class="gift-modal-tabs" role="tablist" aria-label="Gift card mode" style="display: flex; gap: 8px; justify-content: center; margin-top: 14px;">
+        <button type="button" class="btn btn-sm btn-primary active" id="tabPurchaseGiftCard" role="tab" aria-selected="true" aria-controls="giftCardPurchasePanel" tabindex="0" style="border-radius: 20px;">Purchase Card</button>
+        <button type="button" class="btn btn-sm btn-outline" id="tabCheckGiftCardBalance" role="tab" aria-selected="false" aria-controls="giftCardBalancePanel" tabindex="-1" style="border-radius: 20px;">Check Balance</button>
       </div>
     </div>
     
-    <div class="gift-card-widget">
+    <div class="gift-card-widget" id="giftCardPurchasePanel" role="tabpanel" aria-labelledby="tabPurchaseGiftCard">
       <!-- Visual Preview Card -->
       <div class="gift-card-preview" id="giftCardPreview">
         <!-- Amount only. A boxed "DIGITAL GIFT CARD" label used to sit
@@ -932,14 +932,16 @@
       <!-- Form controls -->
       <div class="gift-card-controls">
         <div class="gift-amount-section">
-          <label class="gift-section-label">Select Card Amount</label>
-          <div class="preset-grid">
-            <button type="button" class="preset-btn active" aria-pressed="true" aria-label="Select $25 gift card amount" data-amount="25">$25</button>
-            <button type="button" class="preset-btn" aria-pressed="false" aria-label="Select $50 gift card amount" data-amount="50">$50</button>
-            <button type="button" class="preset-btn" aria-pressed="false" aria-label="Select $100 gift card amount" data-amount="100">$100</button>
-            <button type="button" class="preset-btn" aria-pressed="false" aria-label="Select $200 gift card amount" data-amount="200">$200</button>
-            <button type="button" class="preset-btn" aria-pressed="false" aria-label="Enter custom gift card amount" id="customPresetBtn">Custom</button>
-          </div>
+          <fieldset class="gift-amount-fieldset">
+            <legend class="gift-section-label">Select Card Amount</legend>
+            <div class="preset-grid">
+              <button type="button" class="preset-btn active" aria-pressed="true" aria-label="Select $25 gift card amount" data-amount="25">$25</button>
+              <button type="button" class="preset-btn" aria-pressed="false" aria-label="Select $50 gift card amount" data-amount="50">$50</button>
+              <button type="button" class="preset-btn" aria-pressed="false" aria-label="Select $100 gift card amount" data-amount="100">$100</button>
+              <button type="button" class="preset-btn" aria-pressed="false" aria-label="Select $200 gift card amount" data-amount="200">$200</button>
+              <button type="button" class="preset-btn" aria-pressed="false" aria-label="Enter custom gift card amount" id="customPresetBtn">Custom</button>
+            </div>
+          </fieldset>
           
           <div class="custom-input-wrap" id="customAmountGroup" style="display: none;">
             <label for="customGiftAmount">Custom Amount ($10 - $500)</label>
@@ -952,7 +954,7 @@
                 <span class="currency-prefix">$</span>
                 <input type="number" id="customGiftAmount" name="customGiftAmount" aria-label="Custom Gift Card Amount" min="10" max="500" value="25" step="1" aria-describedby="customGiftAmountNote">
               </div>
-              <p class="muted" id="customGiftAmountNote">Any whole-dollar amount from $10 to $500.</p>
+              <p class="muted" id="customGiftAmountNote" aria-live="polite" aria-atomic="true">Any whole-dollar amount from $10 to $500.</p>
             </div>
           </div>
           <p class="muted" style="font-size: 0.8rem; margin: 8px 0 0;">Spend it over one or more orders; whatever is left stays on the code. Never expires, no fees. Check a balance any time on the tab above.</p>
@@ -1004,10 +1006,11 @@
     </div>
 
     <!-- Balance Checker Panel -->
-    <div id="giftCardBalancePanel" style="display: none; max-width: 580px; margin: 20px auto; padding: 28px; background: var(--ink-2); border: 1px solid var(--hide); border-radius: var(--radius-large);">
+    <div id="giftCardBalancePanel" role="tabpanel" aria-labelledby="tabCheckGiftCardBalance" hidden style="display: none; max-width: 580px; margin: 20px auto; padding: 28px; background: var(--ink-2); border: 1px solid var(--hide); border-radius: var(--radius-large);">
       <h3 style="margin: 0 0 8px; font-size: 1.15rem; color: var(--paper); font-family: var(--font-display);">Check Gift Card Balance</h3>
       <p class="muted" style="font-size: 0.86rem; margin-bottom: 18px;">Enter the code from your gift email (<code>YALL-XXXX-XXXX-XXXX</code>, dashes optional) to check your remaining balance.</p>
-      <form id="giftCardBalanceForm" style="display: flex; gap: 10px; flex-wrap: wrap;">
+      <form id="giftCardBalanceForm" novalidate style="display: flex; gap: 10px; flex-wrap: wrap;">
+        <label for="giftCardBalanceInput" class="gift-balance-label">Gift card code</label>
         <input type="text" id="giftCardBalanceInput" name="gift_card_code" placeholder="YALL-XXXX-XXXX-XXXX" required style="flex: 1 1 240px; padding: 11px 14px; background: var(--ink-3); border: 1px solid var(--hide); border-radius: var(--radius); color: var(--paper); font-size: 0.95rem; text-transform: uppercase;">
         <button type="submit" id="checkBalanceSubmitBtn" class="btn btn-primary" style="flex: 0 0 auto;">Check Balance</button>
       </form>

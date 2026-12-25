@@ -1536,8 +1536,32 @@ else global.window.YL_PRODUCTS = savedWindowYlProducts;
       hidden: true,
       disabled: false,
       style: {},
-      classList: { add() {}, remove() {}, contains: () => false },
-      focus() {},
+      _attrs: {},
+      _focusCount: 0,
+      setAttribute(name, value) {
+        this._attrs[name] = String(value);
+      },
+      getAttribute(name) {
+        return Object.prototype.hasOwnProperty.call(this._attrs, name) ? this._attrs[name] : null;
+      },
+      removeAttribute(name) {
+        delete this._attrs[name];
+      },
+      classList: {
+        _set: new Set(),
+        add(...names) {
+          names.forEach((n) => this._set.add(n));
+        },
+        remove(...names) {
+          names.forEach((n) => this._set.delete(n));
+        },
+        contains(name) {
+          return this._set.has(name);
+        }
+      },
+      focus() {
+        this._focusCount += 1;
+      },
       close() {},
       click() {},
       _listeners: {},
@@ -1590,7 +1614,9 @@ else global.window.YL_PRODUCTS = savedWindowYlProducts;
     return new Promise((resolve) => setTimeout(resolve, 0)).then(() => ({
       calls,
       html: els.giftCardBalanceResult.innerHTML,
-      btn: els.checkBalanceSubmitBtn
+      btn: els.checkBalanceSubmitBtn,
+      input: els.giftCardBalanceInput,
+      result: els.giftCardBalanceResult
     }));
   }
 
@@ -1858,9 +1884,290 @@ else global.window.YL_PRODUCTS = savedWindowYlProducts;
         "gift-card.js writes no live markup from the endpoint's error"
       );
 
-      // An empty code never reaches the network.
+      // An empty/whitespace code never reaches the network, shows validation feedback,
+      // wires aria-invalid + aria-describedby, and focuses the input.
       const empty = await checkBalance("   ", okResponse());
       eq(empty.calls.length, 0, "gift-card.js makes no request for an empty code");
+      eq(empty.result.hidden, false, "gift-card.js reveals #giftCardBalanceResult on empty submit");
+      eq(
+        /enter a gift card code/i.test(empty.html),
+        true,
+        "gift-card.js renders explicit validation feedback for empty/whitespace input"
+      );
+      eq(
+        empty.input.getAttribute("aria-invalid"),
+        "true",
+        "gift-card.js sets aria-invalid=true on empty submit"
+      );
+      eq(
+        empty.input.getAttribute("aria-describedby"),
+        "giftCardBalanceResult",
+        "gift-card.js links aria-describedby=giftCardBalanceResult on empty submit"
+      );
+      eq(empty.input._focusCount, 1, "gift-card.js focuses #giftCardBalanceInput on empty submit");
+
+      // Invalid-format and not-found responses set aria-invalid + aria-describedby.
+      eq(
+        missing.input.getAttribute("aria-invalid"),
+        "true",
+        "gift-card.js sets aria-invalid=true on card-not-found response"
+      );
+      eq(
+        missing.input.getAttribute("aria-describedby"),
+        "giftCardBalanceResult",
+        "gift-card.js links aria-describedby on card-not-found response"
+      );
+      const badFormat = await checkBalance("NOTACODE", {
+        ok: false,
+        status: 400,
+        json: async () => ({ valid: false, error: "Invalid code format" })
+      });
+      eq(
+        badFormat.input.getAttribute("aria-invalid"),
+        "true",
+        "gift-card.js sets aria-invalid=true on invalid-format response"
+      );
+      eq(
+        badFormat.input.getAttribute("aria-describedby"),
+        "giftCardBalanceResult",
+        "gift-card.js links aria-describedby on invalid-format response"
+      );
+
+      // Valid balance clears aria-invalid and aria-describedby; editing input clears them too.
+      eq(
+        out.input.getAttribute("aria-invalid"),
+        null,
+        "gift-card.js keeps aria-invalid cleared on a valid balance"
+      );
+      eq(
+        out.input.getAttribute("aria-describedby"),
+        null,
+        "gift-card.js keeps aria-describedby cleared on a valid balance"
+      );
+      const inputHandlers = missing.input._listeners.input || [];
+      eq(inputHandlers.length > 0, true, "gift-card.js registers an input handler to clear errors");
+      inputHandlers[0]();
+      eq(
+        missing.input.getAttribute("aria-invalid"),
+        null,
+        "gift-card.js clears aria-invalid when user edits #giftCardBalanceInput"
+      );
+      eq(
+        missing.input.getAttribute("aria-describedby"),
+        null,
+        "gift-card.js clears aria-describedby when user edits #giftCardBalanceInput"
+      );
+
+      // In-flight gating uses aria-disabled (never disabled=true), ignores duplicate submits,
+      // and restores aria-disabled + label in both resolve and reject paths.
+      {
+        const els = {
+          giftCardBalanceForm: makeEl("giftCardBalanceForm"),
+          giftCardBalanceInput: makeEl("giftCardBalanceInput"),
+          giftCardBalanceResult: makeEl("giftCardBalanceResult"),
+          checkBalanceSubmitBtn: makeEl("checkBalanceSubmitBtn")
+        };
+        let resolveFetch;
+        let fetchCount = 0;
+        const sandbox = {
+          window: {},
+          document: {
+            querySelectorAll: () => [],
+            querySelector: () => null,
+            getElementById: (id) => els[id] || null
+          },
+          fetch: () => {
+            fetchCount += 1;
+            return new Promise((resolve) => {
+              resolveFetch = resolve;
+            });
+          },
+          Promise,
+          JSON,
+          Number,
+          String,
+          console
+        };
+        sandbox.window.document = sandbox.document;
+        vm.createContext(sandbox);
+        vm.runInContext(storefrontUtilsSrc, sandbox, { filename: "storefront-utils.js" });
+        vm.runInContext(giftCardSrc, sandbox, { filename: "gift-card.js" });
+
+        els.giftCardBalanceInput.value = "YALL-ABC1-DEF2-GH34";
+        const submit = els.giftCardBalanceForm._listeners.submit[0];
+        submit({ preventDefault() {} });
+
+        eq(
+          els.checkBalanceSubmitBtn.disabled,
+          false,
+          "gift-card.js never sets disabled=true on #checkBalanceSubmitBtn (preserves focus)"
+        );
+        eq(
+          els.checkBalanceSubmitBtn.getAttribute("aria-disabled"),
+          "true",
+          "gift-card.js sets aria-disabled=true while balance lookup is in flight"
+        );
+        eq(
+          els.checkBalanceSubmitBtn.textContent,
+          "Checking...",
+          "gift-card.js updates button text while in flight"
+        );
+
+        // Second submit while in flight is ignored.
+        submit({ preventDefault() {} });
+        eq(fetchCount, 1, "gift-card.js ignores duplicate submits while lookup is in flight");
+
+        resolveFetch(okResponse());
+        await new Promise((resolve) => setTimeout(resolve, 0));
+        eq(
+          els.checkBalanceSubmitBtn.getAttribute("aria-disabled"),
+          null,
+          "gift-card.js removes aria-disabled after lookup resolves"
+        );
+        eq(
+          els.checkBalanceSubmitBtn.textContent,
+          "Check Balance",
+          "gift-card.js restores button text after lookup resolves"
+        );
+      }
+
+      // Network failure also clears aria-disabled and restores button text.
+      {
+        const els = {
+          giftCardBalanceForm: makeEl("giftCardBalanceForm"),
+          giftCardBalanceInput: makeEl("giftCardBalanceInput"),
+          giftCardBalanceResult: makeEl("giftCardBalanceResult"),
+          checkBalanceSubmitBtn: makeEl("checkBalanceSubmitBtn")
+        };
+        const sandbox = {
+          window: {},
+          document: {
+            querySelectorAll: () => [],
+            querySelector: () => null,
+            getElementById: (id) => els[id] || null
+          },
+          fetch: () => Promise.reject(new Error("offline")),
+          Promise,
+          JSON,
+          Number,
+          String,
+          console
+        };
+        sandbox.window.document = sandbox.document;
+        vm.createContext(sandbox);
+        vm.runInContext(storefrontUtilsSrc, sandbox, { filename: "storefront-utils.js" });
+        vm.runInContext(giftCardSrc, sandbox, { filename: "gift-card.js" });
+
+        els.giftCardBalanceInput.value = "YALL-ABC1-DEF2-GH34";
+        els.giftCardBalanceForm._listeners.submit[0]({ preventDefault() {} });
+        await new Promise((resolve) => setTimeout(resolve, 0));
+        eq(
+          els.checkBalanceSubmitBtn.getAttribute("aria-disabled"),
+          null,
+          "gift-card.js removes aria-disabled after lookup rejects"
+        );
+        eq(
+          els.checkBalanceSubmitBtn.textContent,
+          "Check Balance",
+          "gift-card.js restores button text after lookup rejects"
+        );
+      }
+
+      // Tab switcher synchronizes aria-selected, tabindex, hidden, and ArrowLeft/ArrowRight keys.
+      {
+        const els = {
+          tabPurchaseGiftCard: makeEl("tabPurchaseGiftCard"),
+          tabCheckGiftCardBalance: makeEl("tabCheckGiftCardBalance"),
+          giftCardPurchasePanel: makeEl("giftCardPurchasePanel"),
+          giftCardBalancePanel: makeEl("giftCardBalancePanel"),
+          giftCardBalanceInput: makeEl("giftCardBalanceInput")
+        };
+        els.giftCardPurchasePanel.hidden = false;
+        els.giftCardBalancePanel.hidden = true;
+        const sandbox = {
+          window: {},
+          document: {
+            querySelectorAll: () => [],
+            querySelector: () => null,
+            getElementById: (id) => els[id] || null
+          },
+          Promise,
+          JSON,
+          Number,
+          String,
+          console
+        };
+        sandbox.window.document = sandbox.document;
+        vm.createContext(sandbox);
+        vm.runInContext(storefrontUtilsSrc, sandbox, { filename: "storefront-utils.js" });
+        vm.runInContext(giftCardSrc, sandbox, { filename: "gift-card.js" });
+
+        els.tabCheckGiftCardBalance._listeners.click[0]();
+        eq(
+          els.tabCheckGiftCardBalance.getAttribute("aria-selected"),
+          "true",
+          "clicking Check Balance sets aria-selected=true on Check Balance tab"
+        );
+        eq(
+          els.tabPurchaseGiftCard.getAttribute("aria-selected"),
+          "false",
+          "clicking Check Balance sets aria-selected=false on Purchase tab"
+        );
+        eq(
+          els.tabCheckGiftCardBalance.getAttribute("tabindex"),
+          "0",
+          "clicking Check Balance sets tabindex=0 on active tab"
+        );
+        eq(
+          els.tabPurchaseGiftCard.getAttribute("tabindex"),
+          "-1",
+          "clicking Check Balance sets tabindex=-1 on inactive tab"
+        );
+        eq(els.giftCardPurchasePanel.hidden, true, "Purchase panel is hidden when Balance is open");
+        eq(els.giftCardBalancePanel.hidden, false, "Balance panel is shown when Balance is open");
+        eq(
+          els.giftCardBalanceInput._focusCount,
+          1,
+          "clicking Check Balance focuses #giftCardBalanceInput"
+        );
+
+        let prevented = false;
+        els.tabCheckGiftCardBalance._listeners.keydown[0]({
+          key: "ArrowLeft",
+          preventDefault() {
+            prevented = true;
+          }
+        });
+        eq(prevented, true, "ArrowLeft prevents default on gift card tabs");
+        eq(
+          els.tabPurchaseGiftCard.getAttribute("aria-selected"),
+          "true",
+          "ArrowLeft from Check Balance activates Purchase tab"
+        );
+        eq(
+          els.tabCheckGiftCardBalance.getAttribute("aria-selected"),
+          "false",
+          "ArrowLeft from Check Balance deactivates Check Balance tab"
+        );
+        eq(els.tabPurchaseGiftCard._focusCount, 1, "ArrowLeft moves focus to Purchase tab");
+        eq(els.giftCardPurchasePanel.hidden, false, "Purchase panel is shown after ArrowLeft");
+        eq(els.giftCardBalancePanel.hidden, true, "Balance panel is hidden after ArrowLeft");
+
+        els.tabPurchaseGiftCard._listeners.keydown[0]({
+          key: "ArrowRight",
+          preventDefault() {}
+        });
+        eq(
+          els.tabCheckGiftCardBalance.getAttribute("aria-selected"),
+          "true",
+          "ArrowRight from Purchase activates Check Balance tab"
+        );
+        eq(
+          els.tabCheckGiftCardBalance._focusCount,
+          1,
+          "ArrowRight moves focus to Check Balance tab"
+        );
+      }
     })()
   );
 
