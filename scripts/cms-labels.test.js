@@ -2759,6 +2759,7 @@ assert(
       };
 
       const ghContentsCalls = [];
+      let ghRefCalls = 0;
       let mockRefs = [
         { ref: "refs/heads/cms/products/moon-balm", object: { sha: "sha-moon-1" } },
         { ref: "refs/heads/cms/products/old-balm", object: { sha: "sha-del-1" } },
@@ -2779,6 +2780,7 @@ assert(
           return { ok: true, status: 200, json: async () => live[url] };
         }
         if (url.includes("/git/matching-refs/heads/cms/")) {
+          ghRefCalls += 1;
           return { ok: true, status: 200, json: async () => mockRefs };
         }
         if (url.includes("/actions/workflows/")) {
@@ -2844,7 +2846,28 @@ assert(
         return { ok: false, status: 404, json: async () => null };
       };
 
+      // Background publish-status poll must NOT eagerly fetch /contents/ before validation runs
+      global.document = {
+        visibilityState: "visible",
+        getElementById: () => null
+      };
+      publishState.inFlight = false;
+      publishState.mode = "idle";
+      await refreshPublishStatus();
+      assert.strictEqual(ghRefCalls, 1, "refreshPublishStatus should fetch matching-refs once");
+      assert.strictEqual(
+        ghContentsCalls.length,
+        0,
+        "refreshPublishStatus must not eagerly fetch /contents/ before validation is requested"
+      );
+
+      // First loadValidationContext reuses the fresh refs from refreshPublishStatus (0 extra matching-refs calls)
       const reloadedCtx = await loadValidationContext();
+      assert.strictEqual(
+        ghRefCalls,
+        1,
+        "loadValidationContext should reuse fresh refs from refreshPublishStatus without a duplicate matching-refs call"
+      );
       assert.strictEqual(reloadedCtx.liveDataUnavailable, false);
       assert.strictEqual(
         reloadedCtx.freeShippingThreshold,

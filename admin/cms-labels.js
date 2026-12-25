@@ -1155,18 +1155,23 @@
           clearAutoDispatchTimer();
           publishState.saveTriggered = false;
           writeLastAutoDispatchedFp("");
+          latestPendingRefs = null;
+          latestPendingRefsAt = 0;
           if (pendingBranchFingerprint) {
             pendingBranchFingerprint = "";
             pendingBranchOverlay = createEmptyValidationOverlay();
             pendingBranchPayloadCache = {};
             rebuildCachedValidationContext();
           }
-        } else if (fp && fp !== pendingBranchFingerprint) {
-          syncPendingBranchOverlayFromRefs(refsRes.data, {
-            apiBase: apiBase,
-            repo: repoSlug,
-            token: token
-          }).catch(function () {});
+        } else {
+          latestPendingRefs = Array.isArray(refsRes.data) ? refsRes.data : null;
+          latestPendingRefsAt = latestPendingRefs ? Date.now() : 0;
+          if (fp && fp !== pendingBranchFingerprint) {
+            // Defer /contents/ fetches until pre-save validation actually runs so
+            // background publish-status polling never fires extra GitHub API calls.
+            cachedValidationContext = null;
+            validationContextPromise = null;
+          }
         }
 
         var runs =
@@ -2022,6 +2027,8 @@
   var pendingBranchOverlay = createEmptyValidationOverlay();
   var pendingBranchFingerprint = "";
   var pendingBranchPayloadCache = {};
+  var latestPendingRefs = null;
+  var latestPendingRefsAt = 0;
   var sessionValidationOverlay = createEmptyValidationOverlay();
   var validationContextGen = 0;
 
@@ -2311,12 +2318,23 @@
       return Promise.resolve(pendingBranchOverlay);
     }
     var apiBase = resolveGitHubApiBase(window);
+    if (latestPendingRefs && Date.now() - latestPendingRefsAt < 60000) {
+      return syncPendingBranchOverlayFromRefs(latestPendingRefs, {
+        apiBase: apiBase,
+        repo: repoSlug,
+        token: token
+      }).catch(function () {
+        return pendingBranchOverlay;
+      });
+    }
     var refsUrl = apiBase + "/repos/" + repoSlug + "/git/matching-refs/heads/cms/";
     return githubGetJson(refsUrl, token)
       .then(function (refsRes) {
         if (!refsRes || !refsRes.ok || !Array.isArray(refsRes.data)) {
           return pendingBranchOverlay;
         }
+        latestPendingRefs = refsRes.data;
+        latestPendingRefsAt = Date.now();
         return syncPendingBranchOverlayFromRefs(refsRes.data, {
           apiBase: apiBase,
           repo: repoSlug,
@@ -2356,6 +2374,8 @@
     pendingBranchOverlay = createEmptyValidationOverlay();
     pendingBranchFingerprint = "";
     pendingBranchPayloadCache = {};
+    latestPendingRefs = null;
+    latestPendingRefsAt = 0;
     sessionValidationOverlay = createEmptyValidationOverlay();
   }
 
