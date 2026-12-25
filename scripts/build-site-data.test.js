@@ -3741,6 +3741,72 @@ assert(
   }
 })();
 
+// Product draft filtering, automatic reference cleanup, & stale product page pruning
+(function testProductDraftFilteringAndPruning() {
+  const productsDir = path.join(__dirname, "../assets/data/products");
+  const productsJsonPath = path.join(__dirname, "../assets/data/products.json");
+  const draftSlug = "tmp-draft-product-unit-test";
+  const draftPath = path.join(productsDir, draftSlug + ".json");
+  const beforeProductsJson = fs.readFileSync(productsJsonPath, "utf8");
+  const before = buildScript.loadCatalog();
+  try {
+    fs.writeFileSync(
+      draftPath,
+      JSON.stringify(
+        {
+          id: draftSlug,
+          name: "Unfinished Draft Salve",
+          draft: true,
+          category: "salves",
+          price: 18
+        },
+        null,
+        2
+      )
+    );
+    const after = buildScript.loadCatalog();
+    eq(
+      after.products.length,
+      before.products.length,
+      "loadCatalog excludes products with draft: true"
+    );
+    assert(
+      !after.products.some((p) => p.id === draftSlug),
+      "draft product id must not appear in loadCatalog().products"
+    );
+    const compiled = JSON.parse(fs.readFileSync(productsJsonPath, "utf8"));
+    assert(
+      !compiled.products.some((p) => p.id === draftSlug),
+      "draft product id must not be written into assets/data/products.json"
+    );
+  } finally {
+    if (fs.existsSync(draftPath)) fs.unlinkSync(draftPath);
+    fs.writeFileSync(productsJsonPath, beforeProductsJson, "utf8");
+  }
+
+  eq(
+    JSON.stringify(
+      buildScript.productPagesToPrune(
+        [
+          "sleep-salve.html",
+          "sleep-salve.md",
+          "retired-item.html",
+          "retired-item.md",
+          "README.txt"
+        ],
+        [{ id: "sleep-salve" }]
+      )
+    ),
+    JSON.stringify(["retired-item.html", "retired-item.md"]),
+    "productPagesToPrune removes stale .html and .md files for drafted/removed products only"
+  );
+  eq(
+    JSON.stringify(buildScript.productPagesToPrune(["a.html", "a.md"], [{ id: "a" }])),
+    JSON.stringify([]),
+    "productPagesToPrune keeps active product .html and .md pages"
+  );
+})();
+
 /* ---------- paired { photo, alt } & legacy string products.images + logo alt fallbacks ---------- */
 (function () {
   eq(
