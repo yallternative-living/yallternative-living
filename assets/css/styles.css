@@ -4748,7 +4748,7 @@ nav.page-index details[open] > summary::after {
   margin-bottom: var(--space-3);
 
   & .filter-pill {
-    min-height: 44px;
+    min-height: 45px;
     padding: 8px 16px;
     white-space: normal;
     text-align: center;
