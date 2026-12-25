@@ -2367,6 +2367,7 @@ assert(
       buildScript.isCmsOwnedKey("auto.x.aaaaaa") &&
       buildScript.isCmsOwnedKey("home.heroTitle") &&
       buildScript.isCmsOwnedKey("announcement.shipping") &&
+      buildScript.isCmsOwnedKey("pdp.shippingNote") &&
       buildScript.isCmsOwnedKey("quiz.title") &&
       buildScript.isCmsOwnedKey("faq.qShipFrom") &&
       buildScript.isCmsOwnedKey("custom.cmsManifestKey", {

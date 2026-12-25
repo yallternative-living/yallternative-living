@@ -887,13 +887,38 @@ assert(
   "cms-publish.yml debounce skip must only match cms-publish-now (keeping debounce for cms-edit-saved)"
 );
 assert(
-  cmsWorkflow.includes("pre_merge_head=$(git rev-parse HEAD)") &&
+  cmsWorkflow.includes("admitted_branches=()") &&
+    cmsWorkflow.includes("run_content_qa()") &&
+    cmsWorkflow.includes("base_head=$(git rev-parse HEAD)") &&
+    cmsWorkflow.includes("pre_merge_head=$(git rev-parse HEAD)") &&
+    cmsWorkflow.includes('git reset -q --hard "$base_head"') &&
     cmsWorkflow.includes('git reset -q --hard "$pre_merge_head"') &&
     cmsWorkflow.includes("node scripts/qa-check.js") &&
+    cmsWorkflow.includes("loo_resolved=false") &&
+    cmsWorkflow.includes("MAX_FALLBACK_QA_RUNS=") &&
+    cmsWorkflow.includes("*/cms/products/*) product_candidates+=") &&
+    cmsWorkflow.includes("try_sub_batch") &&
     cmsWorkflow.includes('trap \'rm -f "$raw_diff" "$prev_events" "$qa_log"\' EXIT') &&
     !/grep\b[^\n]*\|\s*head\b/.test(cmsWorkflowCode),
-  "cms-publish.yml must isolate per-branch content QA failures without grep|head SIGPIPE under pipefail"
+  "cms-publish.yml must run batch-first content QA with leave-one-out and bounded multi-pass fallback isolation without grep|head SIGPIPE under pipefail"
 );
+{
+  const admissionLoopStart = cmsWorkflowCode.indexOf("while IFS= read -r branch; do");
+  const admissionLoopEnd = cmsWorkflowCode.indexOf('done <<<"$CMS_BRANCHES"');
+  assert(
+    admissionLoopStart > 0 && admissionLoopEnd > admissionLoopStart,
+    "cms-publish.yml must have a per-branch admission loop over CMS_BRANCHES"
+  );
+  const admissionLoopBody = cmsWorkflowCode.slice(admissionLoopStart, admissionLoopEnd);
+  assert(
+    !admissionLoopBody.includes("run_content_qa") && !admissionLoopBody.includes("node scripts/"),
+    "cms-publish.yml must not run build or QA scripts inside the per-branch admission loop"
+  );
+  assert(
+    cmsWorkflowCode.indexOf("if run_content_qa; then", admissionLoopEnd) > admissionLoopEnd,
+    "cms-publish.yml must run combined batch content QA after the per-branch admission loop"
+  );
+}
 
 const { isSafeGitHubRunUrl, isProductEditorRoute, inspectProductVariantInputs } = cmsLabels;
 
