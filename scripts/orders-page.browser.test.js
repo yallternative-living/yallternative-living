@@ -133,7 +133,9 @@ const ORDERS = {
       ]
     }
   ],
-  loyalty: { balance: 40, threshold: 100, rewardCents: 500, pointsToReward: 60 }
+  loyalty: { balance: 40, threshold: 100, rewardCents: 500, pointsToReward: 60 },
+  claims: [],
+  claimToken: "v1.mock-claim-session-token.sig"
 };
 
 /**
@@ -144,7 +146,7 @@ const ORDERS = {
 async function pageWith(browser, base, scenario) {
   const context = await browser.createBrowserContext();
   const page = await context.newPage();
-  const seen = { link: [], list: [] };
+  const seen = { link: [], list: [], claims: [] };
   const pageErrors = [];
   page.on("pageerror", (err) => pageErrors.push(String(err)));
   await page.setRequestInterception(true);
@@ -166,9 +168,42 @@ async function pageWith(browser, base, scenario) {
       const answer = scenario.link || { status: 200, body: { ok: true, message: "neutral" } };
       return respond(answer.status, answer.body);
     }
+    if (pathname === "/api/orders/claims") {
+      seen.claims.push({
+        method: req.method(),
+        auth: req.headers().authorization || "",
+        body: req.postData() || ""
+      });
+      const answer = scenario.claims || {
+        status: 200,
+        body: {
+          ok: true,
+          reference: "YL-RC-TEST-1234",
+          emailed: true,
+          claim: {
+            id: "YL-RC-TEST-1234",
+            sessionId: "cs_test_newest",
+            claimType: "exchange",
+            resolution: "exchange",
+            items: [{ name: plainProduct.name, quantity: 1 }],
+            photoCount: 0,
+            status: "submitted"
+          }
+        }
+      };
+      return respond(answer.status, answer.body);
+    }
     if (pathname && pathname.startsWith("/api/orders")) {
-      seen.list.push({ method: req.method(), url: url.slice(base.length) });
-      const answer = scenario.list || { status: 200, body: ORDERS };
+      const headers = req.headers();
+      seen.list.push({
+        method: req.method(),
+        url: url.slice(base.length),
+        authorization: headers.authorization || ""
+      });
+      const answer =
+        typeof scenario.list === "function"
+          ? scenario.list({ method: req.method(), url: url.slice(base.length), headers })
+          : scenario.list || { status: 200, body: ORDERS };
       return respond(answer.status, answer.body);
     }
     if (pathname === "/assets/js/content-data.js" && scenario.content) {
@@ -431,8 +466,8 @@ async function main() {
     );
     check("a javascript: tracking link is NOT rendered", dom.cards[1].track === null);
     check(
-      "each card links to order-status with its reference",
-      dom.cards[0].statusLink === "order-status.html?session_id=cs_test_newest"
+      "each card links to orders.html receipt lookup with its reference",
+      dom.cards[0].statusLink === "orders.html?session_id=cs_test_newest"
     );
     check(
       "each card has a Reorder button",
@@ -616,6 +651,143 @@ async function main() {
     check("and requests nothing", off.seen.link.length === 0 && off.seen.list.length === 0);
     await off.context.close();
 
+    /* ------------------------------------------------------------ 6: tab session */
+    console.log("\nScenario 4: tab-scoped session persists across refresh and Back");
+    let expireSession = false;
+    const SESSION_TOKEN = "v1.sessionPayload.sessionSig";
+    const tabSession = await pageWith(browser, base, {
+      list: ({ url, headers }) => {
+        if (url === "/api/orders?token=v1.magic.sig") {
+          return { status: 200, body: { ...ORDERS, sessionToken: SESSION_TOKEN } };
+        }
+        if (headers.authorization === `Bearer ${SESSION_TOKEN}`) {
+          if (expireSession) {
+            return { status: 403, body: { error: "That link is not valid any more." } };
+          }
+          return { status: 200, body: ORDERS };
+        }
+        return { status: 403, body: { error: "That link is not valid any more." } };
+      }
+    });
+    await tabSession.page.goto(`${base}/orders.html?token=v1.magic.sig`, {
+      waitUntil: "networkidle2"
+    });
+    check(
+      "initial magic-link load paints both order cards",
+      !!(await waitFor(
+        tabSession.page,
+        () => document.querySelectorAll(".orders-card").length === 2
+      ))
+    );
+    check(
+      "sessionToken is stored in sessionStorage and URL is clean",
+      (
+        await tabSession.page.evaluate(() => ({
+          search: window.location.search,
+          stored: window.sessionStorage.getItem("yl_orders_session_token")
+        }))
+      ).stored === SESSION_TOKEN &&
+        (await tabSession.page.evaluate(() => window.location.search)) === ""
+    );
+
+    // Reload: orders persist via Authorization: Bearer <sessionToken>.
+    await tabSession.page.reload({ waitUntil: "networkidle2" });
+    check(
+      "after reload, both order cards stay visible",
+      !!(await waitFor(
+        tabSession.page,
+        () => document.querySelectorAll(".orders-card").length === 2
+      ))
+    );
+    check(
+      "reload called GET /api/orders with Authorization: Bearer <sessionToken>",
+      tabSession.seen.list.length === 2 &&
+        tabSession.seen.list[1].url === "/api/orders" &&
+        tabSession.seen.list[1].authorization === `Bearer ${SESSION_TOKEN}`,
+      JSON.stringify(tabSession.seen.list[1])
+    );
+    check("email form stays hidden on reload", (await formSnapshot(tabSession.page)).cardHidden);
+
+    // Navigate away and press Back: orders still reload via Bearer sessionToken.
+    await tabSession.page.goto(`${base}/order-status.html`, { waitUntil: "networkidle2" });
+    await tabSession.page.goBack({ waitUntil: "networkidle2" });
+    check(
+      "after navigating away and pressing Back, orders still render",
+      !!(await waitFor(
+        tabSession.page,
+        () => document.querySelectorAll(".orders-card").length === 2
+      ))
+    );
+    check(
+      "Back navigation keeps URL clean (no token or email)",
+      (await tabSession.page.evaluate(() => window.location.search)) === ""
+    );
+
+    // Session expiry (403): clears sessionStorage and reveals request-link form.
+    expireSession = true;
+    await tabSession.page.reload({ waitUntil: "networkidle2" });
+    const expiredNotice = await waitFor(tabSession.page, () => {
+      const n = document.querySelector(".orders-notice");
+      return n && n.textContent;
+    });
+    check(
+      "when the 30-minute session expires (403), an expired notice is shown",
+      /expired|already used/i.test(expiredNotice || ""),
+      expiredNotice
+    );
+    check(
+      "sessionStorage token is cleared on 403",
+      (
+        await tabSession.page.evaluate(() => ({
+          token: window.sessionStorage.getItem("yl_orders_session_token"),
+          flag: window.sessionStorage.getItem("yl_orders_link_opened")
+        }))
+      ).token === null
+    );
+    check(
+      "and the request-link form is shown again",
+      !(await formSnapshot(tabSession.page)).cardHidden
+    );
+    check(
+      "no page errors in tab-session flow",
+      tabSession.pageErrors.length === 0,
+      tabSession.pageErrors.join(" | ")
+    );
+    await tabSession.context.close();
+
+    // Restricted browser where sessionStorage throws: page still works cleanly.
+    const blockedStorage = await pageWith(browser, base, {
+      list: { status: 200, body: { ...ORDERS, sessionToken: SESSION_TOKEN } }
+    });
+    await blockedStorage.page.evaluateOnNewDocument(() => {
+      Object.defineProperty(window, "sessionStorage", {
+        get() {
+          throw new Error("SecurityError: storage blocked");
+        }
+      });
+    });
+    await blockedStorage.page.goto(`${base}/orders.html?token=v1.magic.sig`, {
+      waitUntil: "networkidle2"
+    });
+    check(
+      "blocked sessionStorage still renders orders on initial magic-link load",
+      !!(await waitFor(
+        blockedStorage.page,
+        () => document.querySelectorAll(".orders-card").length === 2
+      ))
+    );
+    await blockedStorage.page.reload({ waitUntil: "networkidle2" });
+    check(
+      "blocked sessionStorage falls back cleanly to the request-link form on reload",
+      !(await formSnapshot(blockedStorage.page)).cardHidden
+    );
+    check(
+      "with zero page errors",
+      blockedStorage.pageErrors.length === 0,
+      blockedStorage.pageErrors.join(" | ")
+    );
+    await blockedStorage.context.close();
+
     const on = await pageWith(browser, base, {});
     await on.page.goto(`${base}/thank-you.html`, { waitUntil: "networkidle2" });
     check(
@@ -631,6 +803,177 @@ async function main() {
       )
     );
     await on.context.close();
+
+    /* ------------------------------------------------------------ 6 */
+    console.log("Scenario 6: self-serve order claim drawer & badges");
+    const claimPage = await pageWith(browser, base, {});
+    await claimPage.page.goto(`${base}/orders.html?token=v1.claim-flow.sig`, {
+      waitUntil: "networkidle2"
+    });
+    const claimBtnReady = await waitFor(
+      claimPage.page,
+      () => !!document.querySelector(".orders-claim-btn")
+    );
+    check("each order card renders a Request exchange or report damage button", !!claimBtnReady);
+
+    // Ensure claimToken is kept strictly in memory (never URL, localStorage, or sessionStorage)
+    const tokenLeaked = await claimPage.page.evaluate(() => {
+      const tok = "mock-claim-session-token";
+      const inUrl = window.location.href.includes(tok);
+      const inLocal = JSON.stringify(window.localStorage || {}).includes(tok);
+      const inSession = JSON.stringify(window.sessionStorage || {}).includes(tok);
+      return inUrl || inLocal || inSession;
+    });
+    check("claimToken is never stored in URL, localStorage, or sessionStorage", !tokenLeaked);
+
+    // Open claim drawer on first order card
+    await claimPage.page.click(".orders-claim-btn");
+    const drawerState = await claimPage.page.evaluate(() => {
+      const dlg = document.getElementById("ordersClaimDialog");
+      const items = document.querySelectorAll("#ordersClaimItems .orders-claim-item-row");
+      return { open: !!(dlg && dlg.open), itemCount: items.length };
+    });
+    check("clicking the claim button opens the claim dialog", drawerState.open);
+    check(
+      "claim drawer pre-populates all line items from order.items",
+      drawerState.itemCount === ORDERS.orders[0].items.length,
+      `got ${drawerState.itemCount}`
+    );
+
+    // Check one item and submit damaged claim without photo -> blocked with inline error
+    await claimPage.page.click('#ordersClaimItems input[type="checkbox"]');
+    await claimPage.page.click("#ordersClaimSubmitBtn");
+    const damageErr = await claimPage.page.evaluate(() => {
+      const el = document.getElementById("ordersClaimError");
+      return el && !el.hidden ? el.textContent.trim() : "";
+    });
+    check(
+      "damaged claim without photo shows inline validation error and blocks submission",
+      /photo/i.test(damageErr) && claimPage.seen.claims.length === 0,
+      damageErr
+    );
+
+    // Switch to exchange -> shows hygiene final-sale notice, postage rule, and Need help? link
+    await claimPage.page.select("#ordersClaimType", "exchange");
+    const exchangePolicy = await claimPage.page.evaluate(() => {
+      const box = document.getElementById("ordersClaimPolicyNote");
+      return {
+        text: box ? box.textContent : "",
+        hasHelpLink: !!(box && box.querySelector('a[href^="/contact.html"]'))
+      };
+    });
+    check(
+      "exchange mode shows hygiene final-sale notice and postage rule with Need help? link",
+      /final sale/i.test(exchangePolicy.text) &&
+        /shipping/i.test(exchangePolicy.text) &&
+        exchangePolicy.hasHelpLink,
+      exchangePolicy.text
+    );
+
+    // Submit exchange claim
+    await claimPage.page.click("#ordersClaimSubmitBtn");
+    const refShown = await waitFor(claimPage.page, () => {
+      const box = document.getElementById("ordersClaimSuccess");
+      return box && !box.hidden ? box.textContent : "";
+    });
+    check(
+      "submitting valid claim sends Authorization Bearer token and displays YL-RC reference",
+      /YL-RC-TEST-1234/.test(refShown || "") &&
+        claimPage.seen.claims.length === 1 &&
+        claimPage.seen.claims[0].auth === "Bearer v1.mock-claim-session-token.sig",
+      JSON.stringify({ refShown, calls: claimPage.seen.claims })
+    );
+    const badgeText = await claimPage.page.evaluate(() => {
+      const badge = document.querySelector(".orders-claim-badge");
+      return badge ? badge.textContent.trim() : "";
+    });
+    check(
+      "order card immediately displays the submitted claim reference badge",
+      /YL-RC-TEST-1234/.test(badgeText),
+      badgeText
+    );
+    check("no uncaught page errors during claim flow", claimPage.pageErrors.length === 0);
+    await claimPage.context.close();
+    /* ------------------------------------------------------------ 7 */
+    console.log("\nScenario 7: Consolidated receipt lookup, redirect, and stale result clearing");
+    const redir = await pageWith(browser, base, {});
+    await redir.page.goto(`${base}/order-status.html?session_id=cs_test_redirect123`, {
+      waitUntil: "networkidle2"
+    });
+    const redirState = await redir.page.evaluate(() => {
+      const details = document.getElementById("ordersReceiptLookup");
+      const input = document.getElementById("orderQueryInput");
+      const email = document.getElementById("orderEmailInput");
+      const timeline = document.getElementById("orderTimelineContainer");
+      return {
+        pathname: window.location.pathname,
+        search: window.location.search,
+        open: Boolean(details && details.open),
+        code: input ? input.value : "",
+        email: email ? email.value : "",
+        timelineText: timeline ? timeline.textContent.trim() : ""
+      };
+    });
+    check(
+      "/order-status.html?session_id=... redirects to /orders.html preserving query string",
+      redirState.pathname === "/orders.html" &&
+        redirState.search === "?session_id=cs_test_redirect123",
+      JSON.stringify(redirState)
+    );
+    check(
+      "redirected ?session_id= automatically expands #ordersReceiptLookup and pre-fills without auto-submitting",
+      redirState.open &&
+        redirState.code === "cs_test_redirect123" &&
+        redirState.email === "" &&
+        redirState.timelineText === "",
+      JSON.stringify(redirState)
+    );
+    await redir.page.type("#orderEmailInput", "shopper@example.com");
+    await redir.page.$eval("#orderLookupSubmitBtn", (el) =>
+      el.scrollIntoView({ behavior: "instant", block: "center" })
+    );
+    await redir.page.click("#orderLookupSubmitBtn");
+    const unavailableRendered = await waitFor(redir.page, () => {
+      const el = document.querySelector("#orderTimelineContainer .order-lookup-unavailable");
+      return el && !document.getElementById("orderStatusResultSection").hidden;
+    });
+    check("submitting valid format renders lookup result", !!unavailableRendered);
+
+    // Now submit an invalid code and verify stale result is cleared & hidden.
+    await redir.page.$eval("#orderQueryInput", (el) => {
+      el.value = "";
+      el.scrollIntoView({ behavior: "instant", block: "center" });
+    });
+    await redir.page.type("#orderQueryInput", "NOT-A-CODE");
+    await redir.page.$eval("#orderLookupSubmitBtn", (el) =>
+      el.scrollIntoView({ behavior: "instant", block: "center" })
+    );
+    await redir.page.click("#orderLookupSubmitBtn");
+    await waitFor(redir.page, () => {
+      const err = document.getElementById("orderStatusError");
+      return err && !err.hidden && err.textContent.trim().length > 0;
+    });
+    const cleared = await redir.page.evaluate(() => {
+      const sec = document.getElementById("orderStatusResultSection");
+      const tl = document.getElementById("orderTimelineContainer");
+      const err = document.getElementById("orderStatusError");
+      return {
+        secHidden: Boolean(sec && sec.hidden),
+        tlHidden: Boolean(tl && tl.hidden),
+        tlText: tl ? tl.textContent.trim() : "",
+        errText: err ? err.textContent.trim() : ""
+      };
+    });
+    check(
+      "re-submitting an invalid code hides and clears stale order results with plain-language guidance",
+      cleared.secHidden &&
+        cleared.tlHidden &&
+        cleared.tlText === "" &&
+        cleared.errText.length > 0 &&
+        !/cs_/i.test(cleared.errText),
+      JSON.stringify(cleared)
+    );
+    await redir.context.close();
   } finally {
     await browser.close();
     server.close();

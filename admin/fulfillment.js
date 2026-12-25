@@ -341,7 +341,7 @@
       : '<tr><td colspan="3">No line items recorded on this order.</td></tr>';
 
     var badgeText = pickupMarket ? "Local Pickup · " + pickupMarket : "Ship to Customer";
-    var destinationHtml = "";
+    var destinationHtml;
     if (pickupMarket) {
       destinationHtml = "<p><strong>Pickup market:</strong> " + escapeHtml(pickupMarket) + "</p>";
     } else if (shippingAddress) {
@@ -1315,23 +1315,6 @@
       .join("");
   }
 
-  function copyTextViaExecCommand(text) {
-    try {
-      var ta = document.createElement("textarea");
-      ta.value = text;
-      ta.setAttribute("readonly", "");
-      ta.style.position = "fixed";
-      ta.style.opacity = "0";
-      document.body.appendChild(ta);
-      ta.select();
-      var copied = Boolean(document.execCommand && document.execCommand("copy"));
-      ta.remove();
-      return copied;
-    } catch (e) {
-      return false;
-    }
-  }
-
   function copyTextToClipboard(text) {
     if (navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
       return navigator.clipboard.writeText(text).then(
@@ -1339,11 +1322,11 @@
           return true;
         },
         function () {
-          return copyTextViaExecCommand(text);
+          return false;
         }
       );
     }
-    return Promise.resolve(copyTextViaExecCommand(text));
+    return Promise.resolve(false);
   }
 
   function printSheetHtml(html) {

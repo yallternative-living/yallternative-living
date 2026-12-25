@@ -844,6 +844,7 @@ else global.window.YL_PRODUCTS = savedWindowYlProducts;
   const fs = require("fs");
   const path = require("path");
   const thankYouPath = path.join(__dirname, "..", "assets", "js", "thank-you.js");
+  const storefrontUtils = require("../assets/js/storefront-utils.js");
 
   /* Synchronous thenables so the page's fetch().then().then().catch() chain
      settles inside require() and the assertions below stay synchronous. */
@@ -927,6 +928,7 @@ else global.window.YL_PRODUCTS = savedWindowYlProducts;
     const prevWindow = global.window;
     const prevDocument = global.document;
     global.window = {
+      YL_UTILS: storefrontUtils,
       location: { search },
       localStorage: {
         getItem: (k) => (store.has(k) ? store.get(k) : null),
@@ -1516,6 +1518,10 @@ else global.window.YL_PRODUCTS = savedWindowYlProducts;
   const fs = require("fs");
   const path = require("path");
   const vm = require("vm");
+  const storefrontUtilsSrc = fs.readFileSync(
+    path.join(__dirname, "..", "assets", "js", "storefront-utils.js"),
+    "utf8"
+  );
   const giftCardSrc = fs.readFileSync(
     path.join(__dirname, "..", "assets", "js", "gift-card.js"),
     "utf8"
@@ -1572,6 +1578,7 @@ else global.window.YL_PRODUCTS = savedWindowYlProducts;
     };
     sandbox.window.document = sandbox.document;
     vm.createContext(sandbox);
+    vm.runInContext(storefrontUtilsSrc, sandbox, { filename: "storefront-utils.js" });
     vm.runInContext(giftCardSrc, sandbox, { filename: "gift-card.js" });
 
     els.giftCardBalanceInput.value = input;
@@ -1654,6 +1661,7 @@ else global.window.YL_PRODUCTS = savedWindowYlProducts;
       };
       sandbox.window.document = sandbox.document;
       vm.createContext(sandbox);
+      vm.runInContext(storefrontUtilsSrc, sandbox, { filename: "storefront-utils.js" });
       vm.runInContext(giftCardSrc, sandbox, { filename: "gift-card.js" });
 
       const click = els.addGiftCardBtn._listeners.click;

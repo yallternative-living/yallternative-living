@@ -1,0 +1,1546 @@
+#!/usr/bin/env node
+"use strict";
+
+/**
+ * @fileoverview Unit tests for Stripe Express Checkout Element across:
+ *   1. Security headers (Permissions-Policy + CSP when stripePublishableKey is set)
+ *   2. Worker POST /api/express-checkout (quote + create, shipping, promo, gift card, stock, tax)
+ *   3. Worker stripe-webhook (payment_intent.succeeded & payment_intent.canceled)
+ *   4. Worker POST /api/order-summary (express PaymentIntent verification)
+ *   5. Client assets/js/express-checkout.js (deferred intent, ready fallback, shipping updates, confirm, PDP sync)
+ */
+
+const assert = require("assert");
+const fs = require("fs");
+const path = require("path");
+const { execFileSync } = require("child_process");
+const { pathToFileURL } = require("url");
+const { makeMemoryD1, makeNamespace } = require("./lib/d1-emulator.js");
+
+const ROOT = path.resolve(__dirname, "..");
+
+let passed = 0;
+let failed = 0;
+
+function check(name, fn) {
+  try {
+    fn();
+    passed++;
+    console.log("  [PASS] " + name);
+  } catch (err) {
+    failed++;
+    console.error("  [FAIL] " + name);
+    console.error("         " + (err && err.stack ? err.stack : err));
+  }
+}
+
+async function checkAsync(name, fn) {
+  try {
+    await fn();
+    passed++;
+    console.log("  [PASS] " + name);
+  } catch (err) {
+    failed++;
+    console.error("  [FAIL] " + name);
+    console.error("         " + (err && err.stack ? err.stack : err));
+  }
+}
+
+async function run() {
+  console.log("Stripe Express Checkout Tests\n");
+
+  // -------------------------------------------------------------------------
+  // 1. Security Headers (build-security-headers.js)
+  // -------------------------------------------------------------------------
+  console.log("--- 1. Security Headers ---");
+
+  check(
+    "build-security-headers emits Stripe CSP & payment Permissions-Policy when pk is set",
+    () => {
+      const contentPath = path.join(ROOT, "assets/data/content.json");
+      const headersPath = path.join(ROOT, "_headers");
+      const tomlPath = path.join(ROOT, "netlify.toml");
+      const origContent = fs.readFileSync(contentPath, "utf8");
+      const origHeaders = fs.readFileSync(headersPath, "utf8");
+      const origToml = fs.readFileSync(tomlPath, "utf8");
+
+      try {
+        const parsed = JSON.parse(origContent);
+        parsed.site.stripePublishableKey = "pk_test_expressCheckoutKey123456";
+        fs.writeFileSync(contentPath, JSON.stringify(parsed, null, 2) + "\n", "utf8");
+
+        execFileSync(process.execPath, [path.join(ROOT, "scripts/build-security-headers.js")], {
+          cwd: ROOT,
+          stdio: "pipe"
+        });
+
+        const newHeaders = fs.readFileSync(headersPath, "utf8");
+        const newToml = fs.readFileSync(tomlPath, "utf8");
+        assert(
+          newHeaders.includes(
+            'Permissions-Policy: geolocation=(), microphone=(), camera=(), usb=(), payment=(self "https://js.stripe.com" "https://checkout.stripe.com")'
+          ),
+          "_headers Permissions-Policy allows https://js.stripe.com and https://checkout.stripe.com"
+        );
+        assert(
+          newToml.includes(
+            'Permissions-Policy = \'geolocation=(), microphone=(), camera=(), usb=(), payment=(self "https://js.stripe.com" "https://checkout.stripe.com")\''
+          ) ||
+            newToml.includes(
+              'payment=(self \\"https://js.stripe.com\\" \\"https://checkout.stripe.com\\")'
+            ),
+          "netlify.toml Permissions-Policy allows Stripe origins"
+        );
+        assert(newHeaders.includes("https://js.stripe.com"), "_headers CSP includes js.stripe.com");
+        assert(
+          newHeaders.includes("https://api.stripe.com"),
+          "_headers CSP includes api.stripe.com"
+        );
+      } finally {
+        fs.writeFileSync(contentPath, origContent, "utf8");
+        fs.writeFileSync(headersPath, origHeaders, "utf8");
+        fs.writeFileSync(tomlPath, origToml, "utf8");
+      }
+    }
+  );
+
+  // -------------------------------------------------------------------------
+  // 2. Worker POST /api/express-checkout
+  // -------------------------------------------------------------------------
+  console.log("\n--- 2. Worker POST /api/express-checkout ---");
+
+  const workerMod = await import(pathToFileURL(path.join(ROOT, "workers/checkout.js")).href);
+  const worker = workerMod.default;
+  const catalogJson = JSON.parse(
+    fs.readFileSync(path.join(ROOT, "assets/data/products.json"), "utf8")
+  );
+  const contentJson = JSON.parse(
+    fs.readFileSync(path.join(ROOT, "assets/data/content.json"), "utf8")
+  );
+  const sampleProduct = catalogJson.products.find(
+    (p) => p && !p.soldOut && !p.comingSoon && p.price > 0 && p.price < 35 && !p.variants
+  );
+  assert(sampleProduct, "found a purchasable physical product under $35");
+
+  const { GiftCardLedger, giftCardLedger } = await import(
+    pathToFileURL(path.join(ROOT, "workers/state/gift-card-ledger.js")).href
+  );
+  async function makeRealLedger(code, initialCents) {
+    const ns = makeNamespace(GiftCardLedger);
+    const env = { GIFT_CARD_LEDGER: ns };
+    await giftCardLedger(env, code).issue({
+      initialCents,
+      recipientEmail: "buyer@example.com",
+      source: "test"
+    });
+    return ns;
+  }
+
+  const SITE = "https://yallternativeliving.com";
+
+  function makeFetchMock(handlers) {
+    return async (url, opts) => {
+      const s = String(url);
+      if (s.includes("/assets/data/products.json")) {
+        return new Response(JSON.stringify(catalogJson), { status: 200 });
+      }
+      if (s.includes("/assets/data/content.json")) {
+        return new Response(JSON.stringify(contentJson), { status: 200 });
+      }
+      if (s.includes("/assets/data/events.json")) {
+        return new Response(JSON.stringify({ upcoming: [], workshops: [] }), { status: 200 });
+      }
+      if (handlers) {
+        const res = await handlers(s, opts);
+        if (res) return res;
+      }
+      throw new Error("Unexpected fetch: " + s);
+    };
+  }
+
+  await checkAsync(
+    "POST /api/express-checkout quote enforces $10 flat shipping < $40 and free shipping >= $40",
+    async () => {
+      const origFetch = global.fetch;
+      try {
+        global.fetch = makeFetchMock();
+        const env = {
+          SITE_ORIGIN: SITE,
+          STRIPE_SECRET_KEY: "sk_test_express",
+          STRIPE_TAX_ENABLED: "false"
+        };
+
+        // 1 unit (< $40) -> $10 shipping
+        const req1 = new Request(`${SITE}/api/express-checkout`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json", Origin: SITE },
+          body: JSON.stringify({
+            action: "quote",
+            items: [{ id: sampleProduct.id, qty: 1 }],
+            shippingAddress: { country: "US", state: "SC", postal_code: "29356" }
+          })
+        });
+        const res1 = await worker.fetch(req1, env, { waitUntil() {} });
+        const data1 = await res1.json();
+        assert.strictEqual(res1.status, 200);
+        assert.strictEqual(data1.ok, true);
+        assert.strictEqual(data1.shippingCents, 1000, "charges $10 flat shipping below $40");
+        assert.strictEqual(
+          data1.amountCents,
+          Math.round(sampleProduct.price * 100) + 1000,
+          "amountCents equals subtotal + $10 shipping"
+        );
+
+        // Enough units for >= $40 -> $0 free shipping
+        const qtyForFree = Math.ceil(40 / sampleProduct.price);
+        const req2 = new Request(`${SITE}/api/express-checkout`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json", Origin: SITE },
+          body: JSON.stringify({
+            action: "quote",
+            items: [{ id: sampleProduct.id, qty: qtyForFree }],
+            shippingAddress: { country: "US", state: "SC", postal_code: "29356" }
+          })
+        });
+        const res2 = await worker.fetch(req2, env, { waitUntil() {} });
+        const data2 = await res2.json();
+        assert.strictEqual(res2.status, 200);
+        assert.strictEqual(data2.shippingCents, 0, "waives shipping at >= $40");
+        assert.strictEqual(data2.shippingRates[0].id, "free-shipping");
+      } finally {
+        global.fetch = origFetch;
+      }
+    }
+  );
+
+  await checkAsync(
+    "POST /api/express-checkout rejects non-US shipping and market pickup orders",
+    async () => {
+      const origFetch = global.fetch;
+      try {
+        global.fetch = makeFetchMock();
+        const env = {
+          SITE_ORIGIN: SITE,
+          STRIPE_SECRET_KEY: "sk_test_express",
+          STRIPE_TAX_ENABLED: "false"
+        };
+
+        const reqCa = new Request(`${SITE}/api/express-checkout`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json", Origin: SITE },
+          body: JSON.stringify({
+            action: "quote",
+            items: [{ id: sampleProduct.id, qty: 1 }],
+            shippingAddress: { country: "CA", state: "ON", postal_code: "M5V" }
+          })
+        });
+        const resCa = await worker.fetch(reqCa, env, { waitUntil() {} });
+        assert.strictEqual(resCa.status, 400, "rejects non-US shipping with 400");
+
+        const reqPickup = new Request(`${SITE}/api/express-checkout`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json", Origin: SITE },
+          body: JSON.stringify({
+            action: "create",
+            items: [{ id: sampleProduct.id, qty: 1 }],
+            pickupMarket: "Landrum Farmers Market"
+          })
+        });
+        const resPickup = await worker.fetch(reqPickup, env, { waitUntil() {} });
+        assert.strictEqual(resPickup.status, 400, "rejects market pickup on express route");
+      } finally {
+        global.fetch = origFetch;
+      }
+    }
+  );
+
+  await checkAsync(
+    "POST /api/express-checkout create calculates Stripe Tax, creates PaymentIntent, and holds gift card",
+    async () => {
+      const origFetch = global.fetch;
+      const stripeCalls = [];
+      try {
+        global.fetch = makeFetchMock(async (url, opts) => {
+          if (url.includes("/v1/tax/calculations")) {
+            stripeCalls.push({ path: "/tax/calculations", body: opts.body });
+            return new Response(
+              JSON.stringify({ id: "taxcalc_test_123", tax_amount_exclusive: 175 }),
+              { status: 200 }
+            );
+          }
+          if (url.includes("/v1/payment_intents")) {
+            stripeCalls.push({ path: "/payment_intents", body: opts.body });
+            return new Response(
+              JSON.stringify({
+                id: "pi_test_express_001",
+                client_secret: "pi_test_express_001_secret_abc"
+              }),
+              { status: 200 }
+            );
+          }
+          return null;
+        });
+
+        const ledger = await makeRealLedger("YALL-ABCD-EFGH-2345", 500);
+        const env = {
+          SITE_ORIGIN: SITE,
+          STRIPE_SECRET_KEY: "sk_test_express",
+          STRIPE_TAX_ENABLED: "true",
+          GIFT_CARD_LEDGER: ledger
+        };
+
+        const req = new Request(`${SITE}/api/express-checkout`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json", Origin: SITE },
+          body: JSON.stringify({
+            action: "create",
+            items: [{ id: sampleProduct.id, qty: 1 }],
+            giftCardCode: "YALL-ABCD-EFGH-2345",
+            email: "buyer@example.com",
+            shippingName: "Alex Buyer",
+            shippingAddress: {
+              country: "US",
+              state: "SC",
+              postal_code: "29356",
+              city: "Landrum",
+              line1: "123 Main St"
+            }
+          })
+        });
+        const res = await worker.fetch(req, env, { waitUntil() {} });
+        const data = await res.json();
+        assert.strictEqual(res.status, 200, JSON.stringify(data));
+        assert.strictEqual(data.clientSecret, "pi_test_express_001_secret_abc");
+        assert.strictEqual(data.client_secret, "pi_test_express_001_secret_abc");
+        assert.strictEqual(data.taxCents, 175, "includes Stripe Tax calculation");
+        assert.strictEqual(data.giftCardDiscountCents, 500, "applies $5 gift card");
+        const expectedTotal = Math.round(sampleProduct.price * 100) - 500 + 1000 + 175;
+        assert.strictEqual(data.amountCents, expectedTotal);
+        const balAfter = await giftCardLedger(env, "YALL-ABCD-EFGH-2345").getBalance();
+        assert.strictEqual(balAfter.pendingCents, 500, "holds gift card");
+
+        const piCall = stripeCalls.find((c) => c.path === "/payment_intents");
+        assert(piCall, "called /v1/payment_intents");
+        const piParams = new URLSearchParams(piCall.body);
+        assert.strictEqual(piParams.get("metadata[yl_checkout_flow]"), "express");
+        assert.strictEqual(piParams.get("amount"), String(expectedTotal));
+      } finally {
+        global.fetch = origFetch;
+      }
+    }
+  );
+
+  await checkAsync(
+    "POST /api/express-checkout unwinds PaymentIntent if gift card reserve conflicts (409)",
+    async () => {
+      const origFetch = global.fetch;
+      let canceledPi = false;
+      try {
+        const ledger = await makeRealLedger("YALL-ABCD-EFGH-2345", 500);
+        const env = {
+          SITE_ORIGIN: SITE,
+          STRIPE_SECRET_KEY: "sk_test_express",
+          STRIPE_TAX_ENABLED: "false",
+          GIFT_CARD_LEDGER: ledger
+        };
+        global.fetch = makeFetchMock(async (url) => {
+          if (url.endsWith("/v1/payment_intents")) {
+            // Simulate concurrent tab spending the gift card right before reserve() runs
+            await giftCardLedger(env, "YALL-ABCD-EFGH-2345").reserve({
+              sessionId: "cs_concurrent_tab",
+              cents: 500
+            });
+            return new Response(
+              JSON.stringify({
+                id: "pi_test_unwind_1",
+                client_secret: "pi_test_unwind_1_secret_xyz"
+              }),
+              { status: 200 }
+            );
+          }
+          if (url.includes("/v1/payment_intents/pi_test_unwind_1/cancel")) {
+            canceledPi = true;
+            return new Response(JSON.stringify({ id: "pi_test_unwind_1", status: "canceled" }), {
+              status: 200
+            });
+          }
+          return null;
+        });
+
+        const req = new Request(`${SITE}/api/express-checkout`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json", Origin: SITE },
+          body: JSON.stringify({
+            items: [{ id: sampleProduct.id, qty: 1 }],
+            giftCardCode: "YALL-ABCD-EFGH-2345"
+          })
+        });
+        const res = await worker.fetch(req, env, { waitUntil() {} });
+        assert.strictEqual(res.status, 409, "returns 409 on gift-card ledger conflict");
+        assert.strictEqual(canceledPi, true, "cancels created PaymentIntent on unwind");
+      } finally {
+        global.fetch = origFetch;
+      }
+    }
+  );
+
+  // -------------------------------------------------------------------------
+  // 3. Webhook payment_intent.succeeded & payment_intent.canceled
+  // -------------------------------------------------------------------------
+  console.log("\n--- 3. Webhook Express PaymentIntent Events ---");
+
+  const webhookMod = await import(
+    pathToFileURL(path.join(ROOT, "workers/routes/stripe-webhook.js")).href
+  );
+  const { ensureSchema } = await import(
+    pathToFileURL(path.join(ROOT, "workers/state/migrations.js")).href
+  );
+
+  await checkAsync(
+    "payment_intent.succeeded fulfills express orders into D1 and settles gift card, ignoring non-express PIs",
+    async () => {
+      const origFetch = global.fetch;
+      global.fetch = async (url) => {
+        if (String(url).includes("api.resend.com")) {
+          return new Response(JSON.stringify({ id: "email_test_1" }), { status: 200 });
+        }
+        return new Response(JSON.stringify({}), { status: 200 });
+      };
+      try {
+        const db = makeMemoryD1();
+        await ensureSchema(db);
+        const ledger = await makeRealLedger("YALL-ABCD-EFGH-2345", 500);
+        const env = {
+          STATE_DB: db,
+          GIFT_CARD_LEDGER: ledger,
+          SITE_ORIGIN: SITE,
+          STRIPE_WEBHOOK_SECRET: "whsec_test_123",
+          RESEND_API_KEY: "re_test_123"
+        };
+        await giftCardLedger(env, "YALL-ABCD-EFGH-2345").reserve({
+          sessionId: "pi_test_express_ok",
+          cents: 500
+        });
+
+        // Non-express PI (from a Checkout Session) must be ignored
+        const ignored = await webhookMod.processStripeEvent(
+          {
+            type: "payment_intent.succeeded",
+            data: { object: { id: "pi_test_checkout_session_pi", amount: 2500, metadata: {} } }
+          },
+          env,
+          { waitUntil() {} }
+        );
+        assert.strictEqual(ignored.ignored, true, "ignores non-express PaymentIntent");
+
+        // Express PI must settle gift card and persist order in D1
+        const piObj = {
+          id: "pi_test_express_ok",
+          amount: 2499,
+          amount_received: 2499,
+          currency: "usd",
+          created: Math.floor(Date.now() / 1000),
+          receipt_email: "express@example.com",
+          shipping: {
+            name: "Express Shopper",
+            address: { city: "Landrum", state: "SC", country: "US", postal_code: "29356" }
+          },
+          metadata: {
+            yl_checkout_flow: "express",
+            yl_subtotal_cents: "1999",
+            yl_shipping_cents: "1000",
+            yl_tax_cents: "0",
+            gift_card_redeemed_code: "YALL-ABCD-EFGH-2345",
+            gift_card_amount_applied_cents: "500",
+            yl_items: JSON.stringify([
+              { id: sampleProduct.id, n: sampleProduct.name, q: 1, a: 1999, v: "", k: "product" }
+            ])
+          }
+        };
+
+        const outcome = await webhookMod.processStripeEvent(
+          { type: "payment_intent.succeeded", data: { object: piObj } },
+          env,
+          { waitUntil() {} }
+        );
+        assert.strictEqual(outcome.redemption.cents, 500, "commits gift card hold");
+        assert.strictEqual(outcome.orderHistory.recorded, true, "persists order to D1");
+        const balAfter = await giftCardLedger(env, "YALL-ABCD-EFGH-2345").getBalance();
+        assert.strictEqual(balAfter.balanceCents, 0);
+        assert.strictEqual(balAfter.pendingCents, 0);
+
+        // Idempotent redelivery must not double-record or fail
+        const replay = await webhookMod.processStripeEvent(
+          { type: "payment_intent.succeeded", data: { object: piObj } },
+          env,
+          { waitUntil() {} }
+        );
+        assert.strictEqual(replay.orderHistory.recorded, false, "redelivery is idempotent in D1");
+      } finally {
+        global.fetch = origFetch;
+      }
+    }
+  );
+
+  await checkAsync(
+    "payment_intent.canceled releases express gift card hold and ignores non-express PIs",
+    async () => {
+      const ledger = await makeRealLedger("YALL-ABCD-EFGH-2345", 700);
+      const env = { GIFT_CARD_LEDGER: ledger };
+      await giftCardLedger(env, "YALL-ABCD-EFGH-2345").reserve({
+        sessionId: "pi_test_canceled_exp",
+        cents: 700
+      });
+
+      const ignored = await webhookMod.processStripeEvent(
+        { type: "payment_intent.canceled", data: { object: { id: "pi_regular", metadata: {} } } },
+        env,
+        { waitUntil() {} }
+      );
+      assert.strictEqual(ignored.ignored, true);
+
+      const outcome = await webhookMod.processStripeEvent(
+        {
+          type: "payment_intent.canceled",
+          data: {
+            object: {
+              id: "pi_test_canceled_exp",
+              metadata: {
+                yl_checkout_flow: "express",
+                gift_card_redeemed_code: "YALL-ABCD-EFGH-2345"
+              }
+            }
+          }
+        },
+        env,
+        { waitUntil() {} }
+      );
+      assert.strictEqual(outcome.expired.release.released, true, "releases gift card hold");
+      const balAfter = await giftCardLedger(env, "YALL-ABCD-EFGH-2345").getBalance();
+      assert.strictEqual(balAfter.balanceCents, 700, "restores balance to card");
+    }
+  );
+
+  // -------------------------------------------------------------------------
+  // 4. Order Summary (/api/order-summary) with PaymentIntent
+  // -------------------------------------------------------------------------
+  console.log("\n--- 4. Order Summary with PaymentIntent ---");
+
+  const summaryMod = await import(
+    pathToFileURL(path.join(ROOT, "workers/routes/order-summary.js")).href
+  );
+
+  await checkAsync("POST /api/order-summary verifies succeeded express PaymentIntent", async () => {
+    const env = {
+      SITE_ORIGIN: SITE,
+      STRIPE_SECRET_KEY: "sk_test_summary",
+      fetchImpl: async () =>
+        new Response(
+          JSON.stringify({
+            id: "pi_test_verified_999",
+            status: "succeeded",
+            amount: 3200,
+            amount_received: 3200,
+            currency: "usd",
+            created: 1700000000,
+            metadata: {
+              yl_checkout_flow: "express",
+              yl_subtotal_cents: "2200",
+              yl_shipping_cents: "1000",
+              yl_has_physical: "true"
+            }
+          }),
+          { status: 200 }
+        )
+    };
+    const req = new Request(`${SITE}/api/order-summary`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Origin: SITE },
+      body: JSON.stringify({ sessionId: "pi_test_verified_999" })
+    });
+    const res = await summaryMod.handleOrderSummary(req, env, SITE);
+    const data = await res.json();
+    assert.strictEqual(res.status, 200);
+    assert.strictEqual(data.found, true);
+    assert.strictEqual(data.paymentStatus, "paid");
+    assert.strictEqual(data.amountTotalCents, 3200);
+    assert.strictEqual(data.fulfillment, "ship");
+  });
+
+  // -------------------------------------------------------------------------
+  // 5. Frontend assets/js/express-checkout.js
+  // -------------------------------------------------------------------------
+  console.log("\n--- 5. Client assets/js/express-checkout.js ---");
+
+  const expressClient = require(path.join(ROOT, "assets/js/express-checkout.js"));
+
+  await checkAsync(
+    "express-checkout.js mounts deferred-intent element, handles ready/shipping/confirm, and falls back when empty",
+    async () => {
+      const listeners = {};
+      const updatedAmounts = [];
+      let confirmCalled = null;
+      let redirectedTo = null;
+      const origWindow = global.window;
+      const origFetch = global.fetch;
+
+      try {
+        global.window = {
+          location: { origin: SITE },
+          Stripe: (pk) => {
+            assert.strictEqual(pk, "pk_test_client_12345");
+            return {
+              elements: (cfg) => {
+                assert.strictEqual(cfg.mode, "payment");
+                assert.strictEqual(cfg.currency, "usd");
+                return {
+                  update: (u) => updatedAmounts.push(u.amount),
+                  submit: async () => ({}),
+                  create: (type) => {
+                    assert.strictEqual(type, "expressCheckout");
+                    return {
+                      on: (ev, cb) => {
+                        listeners[ev] = cb;
+                      },
+                      mount: () => {},
+                      unmount: () => {},
+                      destroy: () => {}
+                    };
+                  }
+                };
+              },
+              confirmPayment: async (opts) => {
+                confirmCalled = opts;
+                return { paymentIntent: { status: "succeeded" } };
+              }
+            };
+          }
+        };
+        Object.defineProperty(global.window, "location", {
+          configurable: true,
+          get: () => ({ origin: SITE }),
+          set: (val) => {
+            redirectedTo = val;
+          }
+        });
+
+        const mountEl = { hidden: true };
+        const fallbackEl = { hidden: false };
+
+        // Blank pk -> hides mount, keeps fallback visible
+        const blankRes = await expressClient.mount({
+          surface: "cart",
+          pk: "",
+          mountEl,
+          fallbackEl,
+          amountCents: 2500
+        });
+        assert.strictEqual(blankRes.mounted, false);
+        assert.strictEqual(mountEl.hidden, true);
+        assert.strictEqual(fallbackEl.hidden, false);
+
+        // Valid pk -> mounts element
+        const mountRes = await expressClient.mount({
+          surface: "cart",
+          pk: "pk_test_client_12345",
+          mountEl,
+          fallbackEl,
+          amountCents: 2500,
+          subtotalCents: 1500,
+          hasPhysicalItems: true,
+          getPayload: () => ({ items: [{ id: sampleProduct.id, qty: 1 }] })
+        });
+        assert.strictEqual(mountRes.mounted, true);
+
+        // ready with empty availablePaymentMethods -> stays hidden, fallback visible
+        listeners.ready({ availablePaymentMethods: {} });
+        assert.strictEqual(mountEl.hidden, true);
+        assert.strictEqual(fallbackEl.hidden, false);
+
+        // ready with Apple Pay -> reveals mount, hides fallback
+        listeners.ready({ availablePaymentMethods: { applePay: true } });
+        assert.strictEqual(mountEl.hidden, false);
+        assert.strictEqual(fallbackEl.hidden, true);
+
+        // shippingaddresschange -> calls quote and updates elements amount
+        let resolvedShipping = null;
+        global.fetch = async (_url, opts) => {
+          const parsed = JSON.parse(opts.body);
+          if (parsed.action === "quote") {
+            return {
+              ok: true,
+              json: async () => ({
+                ok: true,
+                amountCents: 2675,
+                shippingRates: [{ id: "standard-shipping", displayName: "Standard", amount: 1000 }],
+                lineItems: [{ name: "Test", amount: 1500 }]
+              })
+            };
+          }
+          return {
+            ok: true,
+            json: async () => ({
+              clientSecret: "pi_test_777_secret_aaa",
+              paymentIntentId: "pi_test_777"
+            })
+          };
+        };
+
+        listeners.shippingaddresschange({
+          address: { country: "US", state: "SC", postal_code: "29356" },
+          resolve: (r) => {
+            resolvedShipping = r;
+          },
+          reject: () => {
+            throw new Error("should not reject valid US address");
+          }
+        });
+        await new Promise((r) => setTimeout(r, 20));
+        assert(resolvedShipping, "resolved shippingaddresschange");
+        assert.strictEqual(updatedAmounts[updatedAmounts.length - 1], 2675);
+
+        // confirm -> calls /api/express-checkout create, confirmPayment, and redirects
+        listeners.confirm({
+          billingDetails: { email: "buyer@example.com", name: "Alex" },
+          shippingAddress: {
+            name: "Alex",
+            address: { country: "US", state: "SC", postal_code: "29356" }
+          },
+          paymentFailed: () => {
+            throw new Error("should not fail confirm");
+          }
+        });
+        await new Promise((r) => setTimeout(r, 20));
+        assert(confirmCalled, "called stripe.confirmPayment");
+        assert.strictEqual(confirmCalled.clientSecret, "pi_test_777_secret_aaa");
+        assert.strictEqual(redirectedTo, `${SITE}/thank-you.html?payment_intent=pi_test_777`);
+
+        expressClient.unmount("cart");
+      } finally {
+        global.window = origWindow;
+        global.fetch = origFetch;
+      }
+    }
+  );
+
+  // -------------------------------------------------------------------------
+  // 6. Hardened Money-Path Regressions (Fixes 1–4)
+  // -------------------------------------------------------------------------
+  console.log("\n--- 6. Express Checkout Money-Path Fixes (1–4) ---");
+
+  const { DatabaseSync } = require("node:sqlite");
+  const { makeD1 } = require("./lib/d1-emulator.js");
+  const { applyMigrations, resetSchemaMemo } = await import(
+    pathToFileURL(path.join(ROOT, "workers/state/migrations.js")).href
+  );
+  const { countPromoRedemptions, reservePromoRedemption } = await import(
+    pathToFileURL(path.join(ROOT, "workers/state/promo-redemptions.js")).href
+  );
+
+  async function makeFreshStateDb() {
+    resetSchemaMemo();
+    const db = makeD1(new DatabaseSync(":memory:"));
+    await applyMigrations(db);
+    return db;
+  }
+
+  function makePromoMock(code, { percent = 10, maxRedemptions = 1 } = {}) {
+    return {
+      id: `promo_${code}`,
+      code,
+      active: true,
+      max_redemptions: maxRedemptions,
+      times_redeemed: 0,
+      coupon: {
+        id: `cpn_${code}`,
+        percent_off: percent,
+        amount_off: null,
+        valid: true,
+        max_redemptions: maxRedemptions,
+        times_redeemed: 0
+      },
+      restrictions: {}
+    };
+  }
+
+  await checkAsync(
+    "Fix 1: D1 promo_redemptions enforces single-use cap across Express quote/create/succeed/cancel",
+    async () => {
+      const origFetch = global.fetch;
+      const db = await makeFreshStateDb();
+      const promo = makePromoMock("EXPONE", { percent: 10, maxRedemptions: 1 });
+      const webhookModLocal = await import(
+        pathToFileURL(path.join(ROOT, "workers/routes/stripe-webhook.js")).href
+      );
+      try {
+        let piSeq = 0;
+        let lastPiParams = null;
+        global.fetch = makeFetchMock(async (url, opts) => {
+          if (url.includes("/v1/promotion_codes")) {
+            return new Response(JSON.stringify({ data: [promo] }), { status: 200 });
+          }
+          if (
+            url.includes("/v1/payment_intents") &&
+            opts &&
+            opts.method === "POST" &&
+            !url.includes("/cancel")
+          ) {
+            piSeq++;
+            lastPiParams = new URLSearchParams(opts.body);
+            return new Response(
+              JSON.stringify({
+                id: `pi_test_promo_${piSeq}`,
+                client_secret: `pi_test_promo_${piSeq}_secret_abc`
+              }),
+              { status: 200 }
+            );
+          }
+          if (url.includes("/cancel")) {
+            return new Response(JSON.stringify({ id: "pi_canceled", status: "canceled" }), {
+              status: 200
+            });
+          }
+          return null;
+        });
+
+        const env = {
+          SITE_ORIGIN: SITE,
+          STRIPE_SECRET_KEY: "sk_test_express",
+          STRIPE_TAX_ENABLED: "false",
+          STATE_DB: db
+        };
+
+        // 1. First create reserves D1 promo redemption
+        const r1 = await worker.fetch(
+          new Request(`${SITE}/api/express-checkout`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json", Origin: SITE },
+            body: JSON.stringify({
+              action: "create",
+              items: [{ id: sampleProduct.id, qty: 1 }],
+              discountCode: "EXPONE"
+            })
+          }),
+          env,
+          { waitUntil() {} }
+        );
+        const d1 = await r1.json();
+        assert.strictEqual(r1.status, 200, JSON.stringify(d1));
+        assert.strictEqual(lastPiParams.get("metadata[promo_id]"), "promo_EXPONE");
+        assert.strictEqual(lastPiParams.get("metadata[promo_coupon_id]"), "cpn_EXPONE");
+        assert.strictEqual(
+          lastPiParams.get("metadata[promo_discount_cents]"),
+          String(d1.discountCents)
+        );
+        assert.strictEqual((await countPromoRedemptions(db, "promo_EXPONE")).promoCount, 1);
+
+        // 2. Second quote AND create are refused by D1 cap even though Stripe reports 0 redeemed
+        const rQuote = await worker.fetch(
+          new Request(`${SITE}/api/express-checkout`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json", Origin: SITE },
+            body: JSON.stringify({
+              action: "quote",
+              items: [{ id: sampleProduct.id, qty: 1 }],
+              discountCode: "EXPONE"
+            })
+          }),
+          env,
+          { waitUntil() {} }
+        );
+        const dQuote = await rQuote.json();
+        assert.strictEqual(rQuote.status, 400);
+        assert.strictEqual(dQuote.promo.reason, "expired");
+
+        const r2 = await worker.fetch(
+          new Request(`${SITE}/api/express-checkout`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json", Origin: SITE },
+            body: JSON.stringify({
+              action: "create",
+              items: [{ id: sampleProduct.id, qty: 1 }],
+              discountCode: "EXPONE"
+            })
+          }),
+          env,
+          { waitUntil() {} }
+        );
+        const d2 = await r2.json();
+        assert.strictEqual(r2.status, 400);
+        assert.strictEqual(d2.promo.reason, "expired");
+
+        // 3. Canceling releases the D1 hold so a retry works again
+        await webhookModLocal.processStripeEvent(
+          {
+            type: "payment_intent.canceled",
+            data: {
+              object: {
+                id: "pi_test_promo_1",
+                metadata: {
+                  yl_checkout_flow: "express",
+                  promo_id: "promo_EXPONE"
+                }
+              }
+            }
+          },
+          env,
+          { waitUntil() {} }
+        );
+        assert.strictEqual((await countPromoRedemptions(db, "promo_EXPONE")).promoCount, 0);
+
+        // 4. Succeeding commits the D1 redemption
+        const r3 = await worker.fetch(
+          new Request(`${SITE}/api/express-checkout`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json", Origin: SITE },
+            body: JSON.stringify({
+              action: "create",
+              items: [{ id: sampleProduct.id, qty: 1 }],
+              discountCode: "EXPONE"
+            })
+          }),
+          env,
+          { waitUntil() {} }
+        );
+        assert.strictEqual(r3.status, 200);
+        await webhookModLocal.processStripeEvent(
+          {
+            type: "payment_intent.succeeded",
+            data: {
+              object: {
+                id: "pi_test_promo_2",
+                amount: d1.amountCents,
+                amount_received: d1.amountCents,
+                currency: "usd",
+                created: 1700000000,
+                metadata: {
+                  yl_checkout_flow: "express",
+                  promo_id: "promo_EXPONE",
+                  promo_coupon_id: "cpn_EXPONE",
+                  promo_discount_cents: String(d1.discountCents),
+                  discount_code: "EXPONE",
+                  yl_subtotal_cents: String(d1.subtotalCents),
+                  yl_shipping_cents: String(d1.shippingCents),
+                  yl_tax_cents: "0",
+                  yl_has_physical: "true"
+                }
+              }
+            }
+          },
+          env,
+          { waitUntil() {} }
+        );
+        assert.strictEqual((await countPromoRedemptions(db, "promo_EXPONE")).promoCount, 1);
+      } finally {
+        global.fetch = origFetch;
+      }
+    }
+  );
+
+  await checkAsync(
+    "Fix 2: payment_intent.succeeded commits Stripe Tax transaction (idempotent on already-used, retryable on 5xx)",
+    async () => {
+      const origFetch = global.fetch;
+      const webhookModLocal = await import(
+        pathToFileURL(path.join(ROOT, "workers/routes/stripe-webhook.js")).href
+      );
+      const env = {
+        SITE_ORIGIN: SITE,
+        STRIPE_SECRET_KEY: "sk_test_tax"
+      };
+      const baseEvent = {
+        type: "payment_intent.succeeded",
+        data: {
+          object: {
+            id: "pi_test_tax_commit",
+            amount: 2500,
+            amount_received: 2500,
+            currency: "usd",
+            created: 1700000000,
+            metadata: {
+              yl_checkout_flow: "express",
+              yl_tax_calculation_id: "taxcalc_abc_123",
+              yl_subtotal_cents: "2300",
+              yl_shipping_cents: "0",
+              yl_tax_cents: "200",
+              yl_has_physical: "true"
+            }
+          }
+        }
+      };
+
+      try {
+        // 2a. Normal creation
+        let seenTaxBody = null;
+        let seenIdem = null;
+        global.fetch = async (url, opts) => {
+          if (String(url).includes("/v1/tax/transactions/create_from_calculation")) {
+            seenTaxBody = new URLSearchParams(opts.body);
+            seenIdem = opts.headers["Idempotency-Key"];
+            return new Response(JSON.stringify({ id: "tax_tx_999" }), { status: 200 });
+          }
+          throw new Error("Unexpected fetch: " + url);
+        };
+        const outOk = await webhookModLocal.processStripeEvent(baseEvent, env, { waitUntil() {} });
+        assert.strictEqual(seenTaxBody.get("calculation"), "taxcalc_abc_123");
+        assert.strictEqual(seenTaxBody.get("reference"), "pi_test_tax_commit");
+        assert.strictEqual(seenIdem, "tax-tx:pi_test_tax_commit");
+        assert.strictEqual(outOk.taxTransaction.ok, true);
+        assert.strictEqual(outOk.taxTransaction.transactionId, "tax_tx_999");
+
+        // 2b. Already-used 400 succeeds idempotently
+        global.fetch = async (url) => {
+          if (String(url).includes("/v1/tax/transactions/create_from_calculation")) {
+            return new Response(
+              JSON.stringify({
+                error: { code: "tax_calculation_already_used", message: "Already used" }
+              }),
+              { status: 400 }
+            );
+          }
+          throw new Error("Unexpected fetch: " + url);
+        };
+        const outDup = await webhookModLocal.processStripeEvent(baseEvent, env, { waitUntil() {} });
+        assert.strictEqual(outDup.taxTransaction.ok, true);
+        assert.strictEqual(outDup.taxTransaction.alreadyRecorded, true);
+
+        // 2c. 500 pushes retryable failure so Stripe retries
+        global.fetch = async (url) => {
+          if (String(url).includes("/v1/tax/transactions/create_from_calculation")) {
+            return new Response(JSON.stringify({ error: { message: "Internal error" } }), {
+              status: 500
+            });
+          }
+          throw new Error("Unexpected fetch: " + url);
+        };
+        await assert.rejects(
+          () => webhookModLocal.processStripeEvent(baseEvent, env, { waitUntil() {} }),
+          /tax-transaction/
+        );
+      } finally {
+        global.fetch = origFetch;
+      }
+    }
+  );
+
+  await checkAsync(
+    "Fix 3: charge.refunded restores ALL gift cards for Express pi_ (throws on GET 500) & reclaimUnpaidHolds cancels pi_ + releases D1 promo",
+    async () => {
+      const origFetch = global.fetch;
+      const webhookModLocal = await import(
+        pathToFileURL(path.join(ROOT, "workers/routes/stripe-webhook.js")).href
+      );
+      const ns = makeNamespace(GiftCardLedger);
+      const db = await makeFreshStateDb();
+      const env = {
+        SITE_ORIGIN: SITE,
+        STRIPE_SECRET_KEY: "sk_test_refund",
+        GIFT_CARD_LEDGER: ns,
+        STATE_DB: db
+      };
+      const codeA = "YALL-RFD1-0001-AAAA";
+      const codeB = "YALL-RFD2-0002-BBBB";
+      await giftCardLedger(env, codeA).issue({
+        initialCents: 1000,
+        recipientEmail: "a@x.com",
+        source: "t"
+      });
+      await giftCardLedger(env, codeB).issue({
+        initialCents: 1500,
+        recipientEmail: "b@x.com",
+        source: "t"
+      });
+      await giftCardLedger(env, codeA).reserve({ sessionId: "pi_express_ref_1", cents: 1000 });
+      await giftCardLedger(env, codeB).reserve({ sessionId: "pi_express_ref_1", cents: 1200 });
+      await giftCardLedger(env, codeA).commit({ sessionId: "pi_express_ref_1" });
+      await giftCardLedger(env, codeB).commit({ sessionId: "pi_express_ref_1" });
+
+      const piObject = {
+        id: "pi_express_ref_1",
+        metadata: {
+          yl_checkout_flow: "express",
+          gift_card_redemptions: JSON.stringify([
+            { c: codeA, a: 1000, g: 1000, s: 0 },
+            { c: codeB, a: 1200, g: 800, s: 400 }
+          ])
+        }
+      };
+
+      try {
+        // 3a. Non-404 GET failure throws so Stripe retries
+        global.fetch = async (url) => {
+          if (String(url).includes("/checkout/sessions?payment_intent=")) {
+            return new Response(JSON.stringify({ data: [] }), { status: 200 });
+          }
+          if (String(url).includes("/payment_intents/pi_express_ref_1")) {
+            return new Response(JSON.stringify({ error: { message: "down" } }), { status: 500 });
+          }
+          throw new Error("Unexpected fetch: " + url);
+        };
+        await assert.rejects(
+          () =>
+            webhookModLocal.processStripeEvent(
+              {
+                type: "charge.refunded",
+                data: {
+                  object: {
+                    id: "ch_exp_1",
+                    payment_intent: "pi_express_ref_1",
+                    amount: 500,
+                    amount_refunded: 500,
+                    refunded: true
+                  }
+                }
+              },
+              env,
+              { waitUntil() {} }
+            ),
+          /payment intent/i
+        );
+
+        // 3b. Full refund restores BOTH gift cards
+        global.fetch = async (url) => {
+          if (String(url).includes("/checkout/sessions?payment_intent=")) {
+            return new Response(JSON.stringify({ data: [] }), { status: 200 });
+          }
+          if (String(url).includes("/payment_intents/pi_express_ref_1")) {
+            return new Response(JSON.stringify(piObject), { status: 200 });
+          }
+          throw new Error("Unexpected fetch: " + url);
+        };
+        await webhookModLocal.processStripeEvent(
+          {
+            type: "charge.refunded",
+            data: {
+              object: {
+                id: "ch_exp_1",
+                payment_intent: "pi_express_ref_1",
+                amount: 500,
+                amount_refunded: 500,
+                refunded: true
+              }
+            }
+          },
+          env,
+          { waitUntil() {} }
+        );
+        assert.strictEqual((await giftCardLedger(env, codeA).getBalance()).balanceCents, 1000);
+        assert.strictEqual((await giftCardLedger(env, codeB).getBalance()).balanceCents, 1500);
+
+        // 3c. reclaimUnpaidHolds cancels prior pi_ hold (already-canceled OK) & releases D1 promo
+        const codeC = "YALL-RCLM-0003-CCCC";
+        await giftCardLedger(env, codeC).issue({
+          initialCents: 1000,
+          recipientEmail: "c@x.com",
+          source: "t"
+        });
+        await giftCardLedger(env, codeC).reserve({ sessionId: "pi_prior_abandoned", cents: 1000 });
+        await reservePromoRedemption(db, {
+          sessionId: "pi_prior_abandoned",
+          promoId: "promo_RECLAIM1",
+          couponId: null,
+          code: "RECLAIM1",
+          maxPromoRedemptions: 1,
+          maxCouponRedemptions: null,
+          stripePromoTimesRedeemed: 0,
+          stripeCouponTimesRedeemed: 0
+        });
+        let canceledPrior = false;
+        global.fetch = makeFetchMock(async (url, opts) => {
+          if (String(url).includes("/payment_intents/pi_prior_abandoned/cancel")) {
+            canceledPrior = true;
+            return new Response(
+              JSON.stringify({
+                error: {
+                  code: "payment_intent_unexpected_state",
+                  message:
+                    "This PaymentIntent could not be canceled because it has a status of canceled.",
+                  payment_intent: { status: "canceled" }
+                }
+              }),
+              { status: 400 }
+            );
+          }
+          if (String(url).includes("/v1/payment_intents") && opts && opts.method === "POST") {
+            return new Response(
+              JSON.stringify({ id: "pi_new_after_reclaim", client_secret: "pi_new_secret" }),
+              { status: 200 }
+            );
+          }
+          return null;
+        });
+        const rReclaim = await worker.fetch(
+          new Request(`${SITE}/api/express-checkout`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json", Origin: SITE },
+            body: JSON.stringify({
+              action: "create",
+              items: [{ id: sampleProduct.id, qty: 1 }],
+              giftCardCodes: [codeC],
+              priorSessions: ["pi_prior_abandoned"]
+            })
+          }),
+          { ...env, STRIPE_TAX_ENABLED: "false" },
+          { waitUntil() {} }
+        );
+        const dReclaim = await rReclaim.json();
+        assert.strictEqual(rReclaim.status, 200, JSON.stringify(dReclaim));
+        assert.strictEqual(canceledPrior, true, "cancels prior pi_ hold before reusing card");
+        assert.strictEqual((await countPromoRedemptions(db, "promo_RECLAIM1")).promoCount, 0);
+      } finally {
+        global.fetch = origFetch;
+      }
+    }
+  );
+
+  await checkAsync(
+    "Fix 4: Multi-card + promo stacking + shipping coverage + post-GC tax + <50c refusal + sorted 409 unwind + webhook settle",
+    async () => {
+      const origFetch = global.fetch;
+      const db = await makeFreshStateDb();
+      const ns = makeNamespace(GiftCardLedger);
+      const webhookModLocal = await import(
+        pathToFileURL(path.join(ROOT, "workers/routes/stripe-webhook.js")).href
+      );
+      const env = {
+        SITE_ORIGIN: SITE,
+        STRIPE_SECRET_KEY: "sk_test_stack",
+        STRIPE_TAX_ENABLED: "true",
+        GIFT_CARD_LEDGER: ns,
+        STATE_DB: db
+      };
+      const promo = makePromoMock("STACK10", { percent: 10, maxRedemptions: 1 });
+      const cardA = "YALL-AAAA-0001-STCK";
+      const cardZ = "YALL-ZZZZ-0002-STCK";
+      const unitCents = Math.round(sampleProduct.price * 100);
+      // Pick promo (10% off goods) + 2 cards that cover remaining goods + partial shipping
+      const promoCents = Math.round(unitCents * 0.1);
+      const remGoods = unitCents - promoCents;
+      const cardABal = Math.min(500, remGoods);
+      const cardZBal = remGoods - cardABal + 400; // covers remaining goods + $4 of $10 shipping
+
+      await giftCardLedger(env, cardA).issue({
+        initialCents: cardABal,
+        recipientEmail: "a@x.com",
+        source: "t"
+      });
+      await giftCardLedger(env, cardZ).issue({
+        initialCents: cardZBal,
+        recipientEmail: "z@x.com",
+        source: "t"
+      });
+
+      try {
+        let taxParams = null;
+        let lastPiParams = null;
+        global.fetch = makeFetchMock(async (url, opts) => {
+          if (String(url).includes("/v1/promotion_codes")) {
+            return new Response(JSON.stringify({ data: [promo] }), { status: 200 });
+          }
+          if (String(url).includes("/v1/tax/calculations")) {
+            taxParams = new URLSearchParams(opts.body);
+            return new Response(JSON.stringify({ id: "taxcalc_stack", tax_amount_exclusive: 42 }), {
+              status: 200
+            });
+          }
+          if (String(url).includes("/v1/tax/transactions/create_from_calculation")) {
+            return new Response(JSON.stringify({ id: "tax_tx_stack" }), { status: 200 });
+          }
+          if (String(url).includes("api.resend.com")) {
+            return new Response(JSON.stringify({ id: "email_mock" }), { status: 200 });
+          }
+          if (
+            String(url).includes("/v1/payment_intents") &&
+            opts &&
+            opts.method === "POST" &&
+            !url.includes("/cancel")
+          ) {
+            lastPiParams = new URLSearchParams(opts.body);
+            return new Response(
+              JSON.stringify({ id: "pi_stack_ok", client_secret: "pi_stack_ok_secret" }),
+              { status: 200 }
+            );
+          }
+          if (String(url).includes("/cancel")) {
+            return new Response(JSON.stringify({ id: "pi_canceled", status: "canceled" }), {
+              status: 200
+            });
+          }
+          return null;
+        });
+
+        // 4a. >5 gift cards refused
+        const rTooMany = await worker.fetch(
+          new Request(`${SITE}/api/express-checkout`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json", Origin: SITE },
+            body: JSON.stringify({
+              action: "quote",
+              items: [{ id: sampleProduct.id, qty: 1 }],
+              giftCardCodes: [
+                "YALL-1111-1111-1111",
+                "YALL-2222-2222-2222",
+                "YALL-3333-3333-3333",
+                "YALL-4444-4444-4444",
+                "YALL-5555-5555-5555",
+                "YALL-6666-6666-6666"
+              ]
+            })
+          }),
+          env,
+          { waitUntil() {} }
+        );
+        assert.strictEqual(rTooMany.status, 400);
+
+        // 4b. Stacked create: promo + 2 cards covering all goods + $4 of $10 shipping
+        const rCreate = await worker.fetch(
+          new Request(`${SITE}/api/express-checkout`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json", Origin: SITE },
+            body: JSON.stringify({
+              action: "create",
+              items: [{ id: sampleProduct.id, qty: 1 }],
+              discountCode: "STACK10",
+              giftCardCodes: [cardA, cardZ],
+              shippingAddress: { country: "US", state: "SC", postal_code: "29356" }
+            })
+          }),
+          env,
+          { waitUntil() {} }
+        );
+        const dCreate = await rCreate.json();
+        assert.strictEqual(rCreate.status, 200, JSON.stringify(dCreate));
+        assert.strictEqual(dCreate.discountCents, promoCents);
+        assert.strictEqual(dCreate.giftCardDiscountCents, cardABal + cardZBal);
+        assert.strictEqual(dCreate.giftCardShippingAppliedCents, 400);
+        assert.strictEqual(dCreate.shippingCents, 600);
+        assert.strictEqual(dCreate.amountCents, 642);
+        // Tax must be calculated on post-discount goods (0) + post-GC shipping (600)
+        assert.strictEqual(taxParams.get("line_items[0][amount]"), "0");
+        assert.strictEqual(taxParams.get("shipping_cost[amount]"), "600");
+        // Display line items must sum exactly to amountCents
+        const lineSum = dCreate.lineItems.reduce((sum, li) => sum + li.amount, 0);
+        assert.strictEqual(lineSum, dCreate.amountCents, "displayLineItems sum equals amountCents");
+        assert(
+          dCreate.shippingRates[0].displayName.toLowerCase().includes("gift card"),
+          "shipping rate label indicates gift card coverage"
+        );
+
+        // Webhook settles both cards with zero false trimming!
+        const meta = Object.fromEntries(
+          Array.from(lastPiParams.entries())
+            .filter(([k]) => k.startsWith("metadata["))
+            .map(([k, v]) => [k.slice(9, -1), v])
+        );
+        await webhookModLocal.processStripeEvent(
+          {
+            type: "payment_intent.succeeded",
+            data: {
+              object: {
+                id: "pi_stack_ok",
+                amount: 642,
+                amount_received: 642,
+                currency: "usd",
+                created: 1700000000,
+                metadata: meta
+              }
+            }
+          },
+          { ...env, STRIPE_SECRET_KEY: "sk_test_stack", RESEND_API_KEY: "re_test_mock" },
+          { waitUntil() {} }
+        );
+        assert.strictEqual((await giftCardLedger(env, cardA).getBalance()).balanceCents, 0);
+        assert.strictEqual((await giftCardLedger(env, cardZ).getBalance()).balanceCents, 0);
+        assert.strictEqual((await countPromoRedemptions(db, "promo_STACK10")).promoCount, 1);
+
+        // 4c. Amount due < 50c refused on create
+        const cardFull = "YALL-FULL-0001-ZERO";
+        await giftCardLedger(env, cardFull).issue({
+          initialCents: unitCents + 1000,
+          recipientEmail: "f@x.com",
+          source: "t"
+        });
+        const rZero = await worker.fetch(
+          new Request(`${SITE}/api/express-checkout`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json", Origin: SITE },
+            body: JSON.stringify({
+              action: "create",
+              items: [{ id: sampleProduct.id, qty: 1 }],
+              giftCardCodes: [cardFull]
+            })
+          }),
+          { ...env, STRIPE_TAX_ENABLED: "false" },
+          { waitUntil() {} }
+        );
+        assert.strictEqual(rZero.status, 400);
+
+        // 4d. Sorted 2nd-card 409 unwinds 1st card + D1 promo + PI and names the changed card
+        const db2 = await makeFreshStateDb();
+        const card1 = "YALL-AAAA-9991-RACE";
+        const card2 = "YALL-ZZZZ-9992-RACE";
+        await giftCardLedger(env, card1).issue({
+          initialCents: 400,
+          recipientEmail: "1@x.com",
+          source: "t"
+        });
+        await giftCardLedger(env, card2).issue({
+          initialCents: 600,
+          recipientEmail: "2@x.com",
+          source: "t"
+        });
+        let piCanceledOnRace = false;
+        global.fetch = makeFetchMock(async (url, opts) => {
+          if (String(url).includes("/v1/promotion_codes")) {
+            return new Response(
+              JSON.stringify({
+                data: [makePromoMock("RACE10", { percent: 10, maxRedemptions: 1 })]
+              }),
+              { status: 200 }
+            );
+          }
+          if (
+            String(url).includes("/v1/payment_intents") &&
+            opts &&
+            opts.method === "POST" &&
+            !url.includes("/cancel")
+          ) {
+            // Drain 2nd card (sorted order: AAAA reserves first, ZZZZ fails!)
+            await giftCardLedger(env, card2).reserve({ sessionId: "cs_other", cents: 500 });
+            return new Response(
+              JSON.stringify({ id: "pi_race_unwind", client_secret: "pi_race_secret" }),
+              { status: 200 }
+            );
+          }
+          if (String(url).includes("/payment_intents/pi_race_unwind/cancel")) {
+            piCanceledOnRace = true;
+            return new Response(JSON.stringify({ id: "pi_race_unwind", status: "canceled" }), {
+              status: 200
+            });
+          }
+          return null;
+        });
+        const rRace = await worker.fetch(
+          new Request(`${SITE}/api/express-checkout`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json", Origin: SITE },
+            body: JSON.stringify({
+              action: "create",
+              items: [{ id: sampleProduct.id, qty: 1 }],
+              discountCode: "RACE10",
+              giftCardCodes: [card2, card1]
+            })
+          }),
+          { ...env, STATE_DB: db2, STRIPE_TAX_ENABLED: "false" },
+          { waitUntil() {} }
+        );
+        const dRace = await rRace.json();
+        assert.strictEqual(rRace.status, 409, JSON.stringify(dRace));
+        assert.strictEqual(dRace.errorCode, "gift_card_conflict");
+        assert.strictEqual(dRace.giftCardCode, card2);
+        assert.strictEqual(piCanceledOnRace, true);
+        assert.strictEqual((await giftCardLedger(env, card1).getBalance()).pendingCents, 0);
+        assert.strictEqual((await countPromoRedemptions(db2, "promo_RACE10")).promoCount, 0);
+      } finally {
+        global.fetch = origFetch;
+      }
+    }
+  );
+
+  await checkAsync(
+    "Fix 3 (client): express-checkout.js persists paymentIntentId to yl-checkout-sessions and sends priorSessions",
+    async () => {
+      const store = new Map();
+      const origWindow = global.window;
+      const origFetch = global.fetch;
+      const listeners = {};
+      const sentBodies = [];
+      try {
+        global.window = {
+          localStorage: {
+            getItem: (k) => (store.has(k) ? store.get(k) : null),
+            setItem: (k, v) => store.set(k, String(v))
+          },
+          location: { origin: SITE },
+          Stripe: () => ({
+            elements: () => ({
+              update: () => {},
+              submit: async () => ({}),
+              create: () => ({
+                on: (ev, cb) => {
+                  listeners[ev] = cb;
+                },
+                mount: () => {},
+                unmount: () => {},
+                destroy: () => {}
+              })
+            }),
+            confirmPayment: async () => ({ paymentIntent: { status: "succeeded" } })
+          })
+        };
+        Object.defineProperty(global.window, "location", {
+          configurable: true,
+          get: () => ({ origin: SITE }),
+          set: () => {}
+        });
+        // Seed an earlier abandoned PI
+        store.set(
+          "yl-checkout-sessions",
+          JSON.stringify([{ id: "pi_earlier_hold_1", at: Date.now() }])
+        );
+        global.fetch = async (_url, opts) => {
+          sentBodies.push(JSON.parse(opts.body));
+          return {
+            ok: true,
+            json: async () => ({
+              clientSecret: "pi_new_hold_2_secret",
+              paymentIntentId: "pi_new_hold_2"
+            })
+          };
+        };
+        // Note: expressClient uses its IIFE `root` (global.window at require-time), so re-require fresh.
+        delete require.cache[require.resolve(path.join(ROOT, "assets/js/express-checkout.js"))];
+        const freshClient = require(path.join(ROOT, "assets/js/express-checkout.js"));
+        await freshClient.mount({
+          surface: "cart",
+          pk: "pk_test_prior",
+          mountEl: { hidden: true },
+          fallbackEl: { hidden: false },
+          amountCents: 2000,
+          hasPhysicalItems: true,
+          getPayload: () => ({
+            items: [{ id: sampleProduct.id, qty: 1 }],
+            giftCardCodes: ["YALL-ABCD-EFGH-2345"]
+          })
+        });
+        listeners.confirm({
+          billingDetails: { email: "b@x.com", name: "B" },
+          shippingAddress: {
+            name: "B",
+            address: { country: "US", state: "SC", postal_code: "29356" }
+          },
+          paymentFailed: () => {}
+        });
+        await new Promise((r) => setTimeout(r, 20));
+        assert.deepStrictEqual(sentBodies[0].priorSessions, ["pi_earlier_hold_1"]);
+        const saved = JSON.parse(store.get("yl-checkout-sessions"));
+        assert(
+          saved.some((e) => e.id === "pi_new_hold_2"),
+          "persisted created paymentIntentId"
+        );
+        freshClient.unmount("cart");
+      } finally {
+        global.window = origWindow;
+        global.fetch = origFetch;
+      }
+    }
+  );
+
+  console.log(`\nExpress checkout tests: ${passed} passed, ${failed} failed.`);
+  if (failed > 0) process.exit(1);
+}
+
+run().catch((err) => {
+  console.error(err);
+  process.exit(1);
+});

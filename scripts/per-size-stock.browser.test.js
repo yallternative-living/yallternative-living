@@ -269,17 +269,20 @@ async function run() {
       await page.waitForFunction(
         () => {
           const r = document.getElementById("pdpVariant2");
-          return r && r.disabled;
+          return r && r.getAttribute("data-sold-out") === "true";
         },
         { timeout: 10000 }
       );
       const state = await readPdp(page);
       check("scenario 3 is reading the per-size catalogue", state.patched);
       const l = state.radios.find((r) => r.value === "L") || {};
+      const lSoldOutAttr = await page.$eval("#pdpVariant2", (el) =>
+        el.getAttribute("data-sold-out")
+      );
       check(
-        "L is greyed out and says sold out",
-        l.disabled === true && /sold out/i.test(l.text || ""),
-        JSON.stringify(l)
+        "L is marked sold out (selectable for restock alerts) and says sold out",
+        l.disabled === false && lSoldOutAttr === "true" && /sold out/i.test(l.text || ""),
+        JSON.stringify({ ...l, dataSoldOut: lSoldOutAttr })
       );
       check(
         "the selection moved to 1X, the size still on sale",
@@ -295,6 +298,48 @@ async function run() {
         'the badge reads "Only 3 left" and the page is not sold out',
         state.liveBadge === "Only 3 left" && !state.soldOutButton && state.buyNow,
         JSON.stringify({ badge: state.liveBadge, soldOut: state.soldOutButton })
+      );
+
+      // Clicking the newly sold-out L switches CTA to variant-scoped restock notify,
+      // and clicking back to 1X restores Add to Cart and Buy Now intact.
+      await page.click('label[for="pdpVariant2"]');
+      const soldToggle = await page.evaluate(() => {
+        const notify = document.getElementById("pdpVariantNotifyBtn");
+        const add = document.getElementById("pdpAddToCart");
+        const buy = document.getElementById("pdpBuyNow");
+        const qty = document.querySelector(".pdp-actions .pdp-qty");
+        return {
+          notifyVisible: Boolean(notify && !notify.hidden),
+          notifyVariant: notify ? notify.getAttribute("data-notify-variant") : null,
+          addHidden: Boolean(add && add.hidden),
+          buyHidden: Boolean(buy && buy.hidden),
+          qtyHidden: Boolean(qty && qty.hidden)
+        };
+      });
+      check(
+        "selecting sold-out L shows variant-scoped notify button and hides purchase controls",
+        soldToggle.notifyVisible &&
+          soldToggle.notifyVariant === "L" &&
+          soldToggle.addHidden &&
+          soldToggle.buyHidden &&
+          soldToggle.qtyHidden,
+        JSON.stringify(soldToggle)
+      );
+      await page.click('label[for="pdpVariant3"]');
+      const restored = await page.evaluate(() => {
+        const notify = document.getElementById("pdpVariantNotifyBtn");
+        const add = document.getElementById("pdpAddToCart");
+        const buy = document.getElementById("pdpBuyNow");
+        return {
+          notifyHidden: Boolean(notify && notify.hidden),
+          addVisible: Boolean(add && !add.hidden),
+          buyVisible: Boolean(buy && !buy.hidden)
+        };
+      });
+      check(
+        "selecting in-stock 1X restores Add to Cart and Buy Now without destroying them",
+        restored.notifyHidden && restored.addVisible && restored.buyVisible,
+        JSON.stringify(restored)
       );
       await page.browserContext().close();
     }

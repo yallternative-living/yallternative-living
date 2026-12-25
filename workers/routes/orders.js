@@ -65,6 +65,8 @@ import {
 import { balance } from "../state/loyalty.js";
 import { hashEmail, normalizeEmail, suppressionReason } from "../state/retention.js";
 import { emailForHash, hasOrders, listOrders, MAX_ORDERS_LISTED } from "../state/orders.js";
+import { listClaimsForOrders } from "../state/claims.js";
+import { ORDER_CLAIM_TOKEN_PURPOSE, ORDER_CLAIM_TOKEN_TTL_SECONDS } from "./claims.js";
 import { loadSiteSettings } from "../state/site-data.js";
 import { fromAddress, sendEmail } from "./gift-cards.js";
 import {
@@ -83,6 +85,8 @@ export const ORDERS_LINK_DAILY_LIMIT = { limit: 10, period: 86400 };
 export const ORDERS_LIST_RATE_LIMIT = { limit: 10, period: 60 };
 export const ORDERS_TOKEN_PURPOSE = "orders";
 export const ORDERS_TOKEN_TTL_SECONDS = 24 * 60 * 60;
+export const ORDERS_SESSION_PURPOSE = "orders-session";
+export const ORDERS_SESSION_TTL_SECONDS = 30 * 60;
 
 const REPLY_TO = CANONICAL_ORDERS_EMAIL;
 
@@ -272,8 +276,15 @@ export async function handleOrdersList(request, env, origin, ctx) {
     return json({ error: "Too many requests. Please try again in a minute." }, 429, origin, env);
   }
 
-  const token = new URL(request.url).searchParams.get("token") || "";
-  const check = await verifyToken(config.signingSecret, token, { purpose: ORDERS_TOKEN_PURPOSE });
+  const queryToken = new URL(request.url).searchParams.get("token") || "";
+  const authHeader = request.headers.get("Authorization") || "";
+  const bearerMatch = /^Bearer\s+(\S+)$/i.exec(authHeader.trim());
+  const bearerToken = bearerMatch ? bearerMatch[1] : "";
+
+  const usingMagicLink = queryToken.length > 0;
+  const token = usingMagicLink ? queryToken : bearerToken;
+  const purpose = usingMagicLink ? ORDERS_TOKEN_PURPOSE : ORDERS_SESSION_PURPOSE;
+  const check = await verifyToken(config.signingSecret, token, { purpose });
   // One message for every refusal: expired, tampered, wrong purpose, a points
   // token, an email-bearing token -- saying which would say something.
   if (!check.valid || !check.subject) {
@@ -287,6 +298,21 @@ export async function handleOrdersList(request, env, origin, ctx) {
   // two concurrent reads is harmless, while a D1 error AFTER the burn would
   // spend the link on the page's "try again" -- which would then be a 403.
   const orders = await listOrders(env.STATE_DB, emailHash, MAX_ORDERS_LISTED);
+  const claims = await listClaimsForOrders(
+    env.STATE_DB,
+    emailHash,
+    orders.map((o) => o.sessionId)
+  );
+  const claimsBySession = new Map();
+  for (const claim of claims) {
+    const bucket = claimsBySession.get(claim.sessionId);
+    if (bucket) bucket.push(claim);
+    else claimsBySession.set(claim.sessionId, [claim]);
+  }
+  const ordersWithClaims = orders.map((order) => ({
+    ...order,
+    claims: claimsBySession.get(order.sessionId) || []
+  }));
 
   let loyalty = null;
   const site = await loadSiteSettings(env, ctx);
@@ -303,8 +329,32 @@ export async function handleOrdersList(request, env, origin, ctx) {
     }
   }
 
-  const first = await burnToken(env.STATE_DB, check.tokenId, check.expiresAt);
-  if (!first) return json({ error: BAD_LINK_MESSAGE }, 403, origin, env);
+  let sessionToken = null;
+  if (usingMagicLink) {
+    const first = await burnToken(env.STATE_DB, check.tokenId, check.expiresAt);
+    if (!first) return json({ error: BAD_LINK_MESSAGE }, 403, origin, env);
+    const session = await signToken(config.signingSecret, {
+      subject: await sealSubject(config.signingSecret, emailHash),
+      purpose: ORDERS_SESSION_PURPOSE,
+      ttlSeconds: ORDERS_SESSION_TTL_SECONDS
+    });
+    sessionToken = session.token;
+  }
 
-  return json({ orders, loyalty }, 200, origin, env);
+  const claimSession = await signToken(config.signingSecret, {
+    subject: await sealSubject(config.signingSecret, emailHash),
+    purpose: ORDER_CLAIM_TOKEN_PURPOSE,
+    ttlSeconds: ORDER_CLAIM_TOKEN_TTL_SECONDS
+  });
+
+  const payload = {
+    orders: ordersWithClaims,
+    loyalty,
+    claims,
+    claimToken: claimSession.token,
+    claimTokenExpiresAt: claimSession.expiresAt
+  };
+  if (sessionToken) payload.sessionToken = sessionToken;
+
+  return json(payload, 200, origin, env);
 }

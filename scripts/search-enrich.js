@@ -546,7 +546,7 @@ async function enrichAll(input) {
       break;
     }
     log("batch " + (g + 1) + "/" + groups.length + ": " + group.length + " product(s)");
-    let response = null;
+    let response;
     try {
       response = await client.completeJSON({
         system: buildSystemPrompt({ synonymKeys: synonymKeys }),
@@ -894,7 +894,8 @@ function loadEnrichment(rel) {
       (rel || ENRICHMENT_PATH) +
         " is not valid JSON (" +
         e.message +
-        "). It is generated -- delete it and re-run to rebuild it from scratch."
+        "). It is generated -- delete it and re-run to rebuild it from scratch.",
+      { cause: e }
     );
   }
   return { doc: doc && typeof doc === "object" && !Array.isArray(doc) ? doc : {}, raw: raw };

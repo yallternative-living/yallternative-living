@@ -71,11 +71,9 @@
  *
  * THE MOCK PROVIDER is not a stub for tests to nod at: it runs a caller's whole
  * pipeline end to end with no key and no network, which is how the CI dry run
- * and the offline proof runs work. Its default responder handles the
- * batch-of-strings shape (`{locale, items:[{id, text}]}` in, `{items:[{id,
- * text}]}` out) and marks every value "[locale] ..." so a mock result can never
- * be mistaken for a shippable one in a diff. A caller with a different payload
- * shape passes its own `mockResponder`.
+ * and the offline proof runs work. Every caller using `provider: "mock"` must
+ * pass its own `mockResponder` function matching its expected payload shape;
+ * `createClient` throws immediately if `mockResponder` is omitted.
  */
 
 const PROVIDERS = {
@@ -236,47 +234,6 @@ function defaultSleep(ms) {
   });
 }
 
-/**
- * The mock transform for one string. Deterministic, offline, and deliberately
- * conspicuous: it leaves every {placeholder} and every protected term exactly
- * where it found them, so its output satisfies the same literal-parity rules a
- * real translation has to. That is the point -- the mock proves the pipeline,
- * the post-checks and the writers, not the wording.
- *
- * LLM_MOCK_CORRUPT is a test hook and nothing else. When the source contains
- * that substring the mock drops the protected terms it was told to keep, which
- * is how a caller's reject-and-drop path is PROVED offline rather than asserted.
- */
-function mockTranslate(text, locale, protectedTerms, env) {
-  const corrupt = (env && (env.LLM_MOCK_CORRUPT || env.I18N_MOCK_CORRUPT)) || "";
-  if (corrupt && String(text).indexOf(corrupt) !== -1) {
-    let broken = String(text);
-    (protectedTerms || [])
-      .slice()
-      .sort(function (a, b) {
-        return String(b).length - String(a).length;
-      })
-      .forEach(function (term) {
-        if (term && broken.indexOf(term) !== -1) broken = broken.split(term).join("XXX");
-      });
-    return "[" + locale + "] " + broken;
-  }
-  return "[" + locale + "] " + String(text);
-}
-
-/** The default mock responder: the batch-of-strings shape. */
-function defaultMockResponder(spec, env) {
-  const payload = JSON.parse(spec.user);
-  return {
-    items: (payload.items || []).map(function (item) {
-      return {
-        id: item.id,
-        text: mockTranslate(item.text, payload.locale, spec.protectedTerms, env)
-      };
-    })
-  };
-}
-
 function callCapError(maxCalls) {
   const err = new Error(
     "Per-run call cap of " +
@@ -301,7 +258,7 @@ function createClient(options, env) {
   const opts = options || {};
   const doFetch = opts.fetchImpl || (typeof fetch === "function" ? fetch : null);
   const sleep = opts.sleep || defaultSleep;
-  const mockResponder = opts.mockResponder || defaultMockResponder;
+  const mockResponder = opts.mockResponder;
 
   const telemetry = {
     provider: cfg.provider,
@@ -313,7 +270,13 @@ function createClient(options, env) {
   let modelIndex = 0;
   let unavailable = null;
 
-  if (cfg.provider !== "mock") {
+  if (cfg.provider === "mock") {
+    if (typeof mockResponder !== "function") {
+      throw new Error(
+        "Mock provider requires a `mockResponder` function option in createClient()."
+      );
+    }
+  } else {
     if (!cfg.apiKey) {
       throw new Error(
         "No API key: set " +
@@ -594,7 +557,5 @@ module.exports = {
   isRetryableStatus: isRetryableStatus,
   toGeminiSchema: toGeminiSchema,
   backoffMs: backoffMs,
-  mockTranslate: mockTranslate,
-  defaultMockResponder: defaultMockResponder,
   createClient: createClient
 };

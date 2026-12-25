@@ -248,6 +248,22 @@
   status = 404
   force = true
 
+# Order status lookup consolidated into Your Orders (/orders.html).
+# Permanent 301 redirects preserve query strings (e.g. ?session_id=...) so
+# existing receipt and shipping email links land directly in the expanded
+# receipt code lookup panel.
+[[redirects]]
+  from = "/order-status.html"
+  to = "/orders.html"
+  status = 301
+  force = true
+
+[[redirects]]
+  from = "/order-status"
+  to = "/orders.html"
+  status = 301
+  force = true
+
 # Every page was reachable at TWO live URLs (/shop and /shop.html, both
 # 200) while the canonical named only one and every internal link pointed
 # at the other. The extensionless spelling now 301s to the canonical .html.
@@ -290,12 +306,6 @@
 [[redirects]]
   from = "/offline"
   to = "/offline.html"
-  status = 301
-  force = true
-
-[[redirects]]
-  from = "/order-status"
-  to = "/order-status.html"
   status = 301
   force = true
 

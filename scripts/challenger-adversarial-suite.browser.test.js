@@ -795,7 +795,7 @@ function createStaticServer(port = 8089) {
         const gcBtnText = await page2.$eval(".pdp-sticky-add-btn", (el) => el.textContent.trim());
         const gcBtnHref = await page2.$eval(".pdp-sticky-add-btn", (el) => el.getAttribute("href"));
         assert.strictEqual(gcBtnText, "Configure Card");
-        assert.strictEqual(gcBtnHref, "../shop.html#gift-cards");
+        assert.strictEqual(gcBtnHref, "#giftCardConfigurator");
         await page2.close();
       }
     );

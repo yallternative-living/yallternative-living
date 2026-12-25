@@ -48,10 +48,13 @@ assert(typeof md.safeLinkUrl === "function", "module exports safeLinkUrl");
    window.YL_MARKDOWN with the same function. */
 (function browserGlobal() {
   const vm = require("vm");
+  const utilsSrc = fs.readFileSync(path.join(ROOT, "assets/js/storefront-utils.js"), "utf8");
   const src = fs.readFileSync(path.join(ROOT, "assets/js/markdown.js"), "utf8");
   const sandbox = { self: {} };
   sandbox.self.self = sandbox.self;
-  vm.runInNewContext(src, sandbox);
+  vm.createContext(sandbox);
+  vm.runInContext(utilsSrc, sandbox, { filename: "storefront-utils.js" });
+  vm.runInContext(src, sandbox, { filename: "markdown.js" });
   const browserMd = sandbox.self.YL_MARKDOWN;
   assert(
     browserMd && typeof browserMd.renderMarkdown === "function",

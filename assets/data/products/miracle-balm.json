@@ -26,6 +26,11 @@
     "essential-oil-free",
     "sensitive-safe"
   ],
+  "allergens": [
+    "tree-nuts",
+    "beeswax",
+    "lanolin"
+  ],
   "concerns": [
     "dry-skin",
     "daily-glow"

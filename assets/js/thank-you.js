@@ -19,16 +19,16 @@
    rendering the "thanks!" page if something above fails or these globals
    aren't ready yet.
    ========================================================== */
+/* global module, require */
 (function () {
   "use strict";
 
-  /* "$25" for whole dollars, "$12.34" only when there are cents -- the same
-     rule as YLCart.money() and main.js formatMoney(). Kept local because
-     the unit harness runs this file without the cart. */
-  function money(n) {
-    var cents = Math.round((Number(n) || 0) * 100);
-    return cents % 100 === 0 ? "$" + cents / 100 : "$" + (cents / 100).toFixed(2);
-  }
+  var utils =
+    (typeof window !== "undefined" && window.YL_UTILS) ||
+    (typeof module !== "undefined" && module.exports && typeof require === "function"
+      ? require("./storefront-utils.js")
+      : {});
+  var money = utils.money;
 
   /* Both of those are once-per-order actions, but nothing stopped this page
      from running them again on every load of the same URL. Refreshing the
@@ -48,6 +48,7 @@
      parameter is a hand-typed or shared URL rather than a completed order,
      and must not book revenue in analytics or empty a shopper's cart. */
   var SESSION_ID_RE = /^cs_(live|test)_[A-Za-z0-9]+$/;
+  var PAYMENT_INTENT_ID_RE = /^pi_[A-Za-z0-9_]{8,255}$/;
 
   function claimSession(sessionId) {
     if (!sessionId) return false;
@@ -65,7 +66,11 @@
   try {
     var params = new URLSearchParams(window.location.search);
     var sessionId = (params.get("session_id") || "").trim();
-    var isValidSession = SESSION_ID_RE.test(sessionId);
+    var paymentIntentId = (params.get("payment_intent") || "").trim();
+    if (!sessionId && PAYMENT_INTENT_ID_RE.test(paymentIntentId)) {
+      sessionId = paymentIntentId;
+    }
+    var isValidSession = SESSION_ID_RE.test(sessionId) || PAYMENT_INTENT_ID_RE.test(sessionId);
 
     /* ?amount= and ?currency= are still on the redirect URL (the Worker puts
        them there when it creates the session) and are deliberately NOT read
@@ -334,19 +339,11 @@
     var sessionCode = document.getElementById("thankYouSessionCode");
     if (isValidSession && sessionRow && sessionCode) {
       sessionCode.textContent = sessionId;
-      /* The short number, derived exactly as the confirmation email derives
-         it (workers/routes/stripe-webhook.js shortOrderRef) and as
-         orders.html shows it: the last 8 letters and digits, upper-cased. */
-      var orderNumberEl = document.getElementById("thankYouOrderNumber");
-      if (orderNumberEl) {
-        orderNumberEl.textContent =
-          "#" +
-          sessionId
-            .replace(/[^A-Za-z0-9]/g, "")
-            .slice(-8)
-            .toUpperCase();
-      }
       sessionRow.hidden = false;
+      var ordersLink = document.getElementById("thankYouOrdersLink");
+      if (ordersLink && typeof ordersLink.setAttribute === "function") {
+        ordersLink.setAttribute("href", "orders.html?session_id=" + encodeURIComponent(sessionId));
+      }
 
       /* The `amount` in the URL was computed when the Worker CREATED the
          session -- before Stripe applied any promotion code typed on the
@@ -553,7 +550,7 @@
           }
           showCopyResult(
             "Select & copy",
-            "Copying is not available here. The order reference is selected; copy it by hand."
+            "Copying is not available here. Your confirmation code is selected; copy it by hand."
           );
         }
         copyBtn.addEventListener("click", function () {
@@ -561,30 +558,12 @@
             navigator.clipboard
               .writeText(sessionId)
               .then(function () {
-                showCopyResult("Copied!", "Order reference copied to the clipboard.");
+                showCopyResult("Copied!", "Confirmation code copied to the clipboard.");
               })
               .catch(selectReferenceText);
           } else {
             selectReferenceText();
           }
-        });
-      }
-
-      /* Pre-fill the reference when the lookup opens, and put the cursor
-         in the email field. It used to auto-submit here too, but the lookup
-         needs the checkout email as well and that is never known on this
-         page, so every click on the primary button opened straight into a
-         red "Enter the email you used at checkout." The shopper types one
-         thing and presses one button; that is the whole flow. */
-      var trackBtn = document.getElementById("openOrderStatusBtn");
-      if (trackBtn) {
-        trackBtn.addEventListener("click", function () {
-          setTimeout(function () {
-            var orderInput = document.getElementById("order-id-input");
-            var emailInput = document.getElementById("order-email-input");
-            if (orderInput && sessionId) orderInput.value = sessionId;
-            if (emailInput) emailInput.focus();
-          }, 100);
         });
       }
     }

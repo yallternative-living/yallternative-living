@@ -236,6 +236,8 @@ productsData.products.forEach((p) => {
 console.log("\n--- 5. Stylesheet Classes Verification ---");
 const stylesCssPath = path.join(ROOT, "assets/css/styles.css");
 const stylesCss = fs.readFileSync(stylesCssPath, "utf8");
+const pdpCssPath = path.join(ROOT, "assets/css/pdp.css");
+const pdpCss = fs.readFileSync(pdpCssPath, "utf8");
 const expectedClasses = [
   ".pdp-accordion",
   ".pdp-accordion-summary",
@@ -246,6 +248,14 @@ const expectedClasses = [
   ".pdp-layout",
   ".scent-notes-grid",
   ".scent-note-card",
+  ".announcement-accent-whiskey",
+  ".announcement-accent-moss",
+  ".announcement-accent-lavender",
+  ".announcement-accent-rust",
+  ".pdp-batch-date",
+  ".badge-batch-date"
+];
+const expectedPdpClasses = [
   ".pdp-ritual-section",
   ".pdp-ritual-header",
   ".pdp-ritual-title",
@@ -256,17 +266,14 @@ const expectedClasses = [
   ".pdp-ritual-footer",
   ".pdp-ritual-total-price",
   ".pdp-ritual-shipping-badge",
-  ".pdp-ritual-add-btn",
-  ".announcement-accent-whiskey",
-  ".announcement-accent-moss",
-  ".announcement-accent-lavender",
-  ".announcement-accent-rust",
-  ".pdp-batch-date",
-  ".badge-batch-date"
+  ".pdp-ritual-add-btn"
 ];
 
 expectedClasses.forEach((cls) => {
   assert(stylesCss.includes(cls), `styles.css contains required class '${cls}'`);
+});
+expectedPdpClasses.forEach((cls) => {
+  assert(pdpCss.includes(cls), `pdp.css contains required class '${cls}'`);
 });
 
 const cartCssPath = path.join(ROOT, "assets/css/cart.css");

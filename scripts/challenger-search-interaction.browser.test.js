@@ -386,7 +386,9 @@ function recordFail(msg) {
           `dialogOpen=${!!document.querySelector("dialog[open]")}`
         );
       });
-      throw new Error(`#globalSearchTrigger never became clickable within 10s: ${geometry}`);
+      throw new Error(`#globalSearchTrigger never became clickable within 10s: ${geometry}`, {
+        cause: e
+      });
     }
     await page.click("#globalSearchTrigger");
     await page.waitForSelector("#global-search-modal[open]", { visible: true, timeout: 10000 });

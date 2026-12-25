@@ -334,20 +334,50 @@ async function run() {
       },
       batch: (statements) => raceDb.batch(statements)
     };
-    await rejects(
-      () =>
-        inv.reserveInventory(staleDb, "cs_loser", [
-          { productId: "boxable-soak", qty: 1 },
-          { productId: "single-tee", qty: 1 }
-        ]),
+    let raceErr = null;
+    try {
+      await inv.reserveInventory(staleDb, "cs_loser", [
+        { productId: "boxable-soak", qty: 1 },
+        { productId: "single-tee", qty: 1 }
+      ]);
+    } catch (err) {
+      raceErr = err;
+    }
+    eq(
+      raceErr && raceErr.code,
       "insufficient_stock",
       "race: the write that finds the unit gone is refused by the CHECK constraint"
+    );
+    eq(raceErr && raceErr.productId, "single-tee", "...and names the product that ran out");
+    assert(
+      raceErr && raceErr.cause instanceof Error,
+      "...and preserves the underlying D1 constraint error on err.cause"
     );
     const tee = (await inv.readAvailability(raceDb, ["single-tee"])).get("single-tee");
     eq([tee.onHand, tee.reserved], [1, 1], "...the rival's hold stands, once");
     eq((await inv.holdRows(raceDb, "cs_loser")).length, 0, "...and the loser's batch left no row");
     const soakAfter = (await inv.readAvailability(raceDb, ["boxable-soak"])).get("boxable-soak");
     eq(soakAfter.reserved, 0, "...not even for the product that had room");
+
+    // Duplicate session id (UNIQUE constraint) preserves the underlying D1 error on err.cause.
+    await inv.reserveInventory(raceDb, "cs_dup", [{ productId: "boxable-soak", qty: 1 }]);
+    let dupErr = null;
+    try {
+      await inv.reserveInventory(raceDb, "cs_dup", [{ productId: "boxable-soak", qty: 1 }]);
+    } catch (err) {
+      dupErr = err;
+    }
+    eq(dupErr && dupErr.code, "hold_exists", "duplicate session hold is refused as hold_exists");
+    assert(
+      dupErr && dupErr.cause instanceof Error,
+      "...and preserves the underlying D1 unique error on err.cause"
+    );
+
+    const directCause = new Error("synthetic db failure");
+    const directInvErr = new inv.InventoryError("hold_exists", "Already held", "single-tee", {
+      cause: directCause
+    });
+    assert(directInvErr.cause === directCause, "InventoryError forwards options.cause to super()");
 
     await rejects(
       () => inv.reserveInventory(db, "", [{ productId: "single-tee", qty: 1 }]),

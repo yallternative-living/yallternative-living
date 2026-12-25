@@ -1,0 +1,592 @@
+/* ---- orders.html: self-serve claim badges & drawer (assets/js/orders.js) ---- */
+
+.orders-claim-badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 0 0 12px;
+}
+
+.orders-claim-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 10px;
+  border-radius: var(--radius);
+  border: 1px solid var(--hide);
+  background: var(--ink);
+  color: var(--paper);
+  font-size: 0.82rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.orders-claim-badge-ref {
+  color: var(--whiskey);
+  letter-spacing: 0.02em;
+}
+
+.orders-claim-dialog {
+  width: min(600px, calc(100vw - 24px));
+  max-height: calc(100vh - 32px);
+  padding: 0;
+  border: 1px solid var(--hide);
+  border-radius: var(--radius-lg);
+  background: var(--ink-2);
+  color: var(--paper);
+  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.45);
+  overflow: hidden;
+}
+
+.orders-claim-dialog::backdrop {
+  background: rgba(10, 8, 6, 0.72);
+  backdrop-filter: blur(2px);
+}
+
+.orders-claim-dialog[open] {
+  display: flex;
+  flex-direction: column;
+}
+
+.orders-claim-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 18px 22px 14px;
+  border-bottom: 1px solid var(--hide);
+}
+
+.orders-claim-header h2 {
+  margin: 0 0 4px;
+  font-size: 1.25rem;
+}
+
+.orders-claim-subtitle {
+  margin: 0;
+  font-size: 0.88rem;
+  color: var(--paper-dim);
+}
+
+.orders-claim-close {
+  flex-shrink: 0;
+  min-width: 44px;
+  min-height: 44px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid var(--control-border);
+  border-radius: var(--radius);
+  background: transparent;
+  color: var(--paper);
+  font-size: 1.4rem;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.orders-claim-close:hover,
+.orders-claim-close:focus-visible {
+  border-color: var(--whiskey);
+  color: var(--whiskey);
+}
+
+.orders-claim-body {
+  padding: 18px 22px 22px;
+  overflow-y: auto;
+}
+
+.orders-claim-field {
+  margin-bottom: 16px;
+}
+
+.orders-claim-field label,
+.orders-claim-fieldset legend {
+  display: block;
+  margin-bottom: 6px;
+  font-weight: 600;
+  font-size: 0.92rem;
+}
+
+.orders-claim-field select,
+.orders-claim-field textarea,
+.orders-claim-field input[type="file"] {
+  width: 100%;
+  padding: 10px 12px;
+  border: 1px solid var(--control-border);
+  border-radius: var(--radius);
+  background: var(--ink);
+  color: var(--paper);
+  font: inherit;
+  min-height: 44px;
+}
+
+.orders-claim-field textarea {
+  min-height: 88px;
+  resize: vertical;
+}
+
+.orders-claim-fieldset {
+  margin: 0 0 16px;
+  padding: 12px 14px;
+  border: 1px solid var(--hide);
+  border-radius: var(--radius);
+  background: var(--ink);
+}
+
+.orders-claim-item-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  padding: 8px 0;
+  border-top: 1px solid var(--hide);
+}
+
+.orders-claim-item-row:first-of-type {
+  border-top: 0;
+  padding-top: 2px;
+}
+
+.orders-claim-item-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  flex: 1 1 200px;
+  cursor: pointer;
+  font-weight: 500;
+  margin: 0;
+}
+
+.orders-claim-item-check input[type="checkbox"] {
+  width: 20px;
+  height: 20px;
+  flex-shrink: 0;
+  accent-color: var(--whiskey);
+}
+
+.orders-claim-item-qty {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.88rem;
+  color: var(--paper-dim);
+}
+
+.orders-claim-item-qty select {
+  width: auto;
+  min-width: 64px;
+  min-height: 44px;
+  padding: 6px 10px;
+  border: 1px solid var(--control-border);
+  border-radius: var(--radius);
+  background: var(--ink-2);
+  color: var(--paper);
+  font: inherit;
+}
+
+.orders-claim-policy {
+  margin: 0 0 16px;
+  padding: 12px 14px;
+  border: 1px solid var(--hide);
+  border-radius: var(--radius);
+  background: var(--ink);
+  font-size: 0.88rem;
+  line-height: 1.5;
+}
+
+.orders-claim-policy p {
+  margin: 0 0 8px;
+}
+
+.orders-claim-policy p:last-child {
+  margin-bottom: 0;
+}
+
+.orders-claim-hint {
+  margin: 6px 0 0;
+  font-size: 0.83rem;
+  color: var(--paper-dim);
+}
+
+.orders-claim-photo-list {
+  list-style: none;
+  margin: 10px 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.orders-claim-photo-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 6px 10px;
+  border: 1px solid var(--hide);
+  border-radius: var(--radius);
+  background: var(--ink);
+  font-size: 0.85rem;
+}
+
+.orders-claim-photo-remove {
+  min-height: 36px;
+  padding: 4px 10px;
+  border: 1px solid var(--control-border);
+  border-radius: var(--radius);
+  background: transparent;
+  color: var(--paper);
+  font: inherit;
+  font-size: 0.8rem;
+  cursor: pointer;
+}
+
+.orders-claim-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 14px;
+  margin-top: 18px;
+}
+
+.orders-claim-actions .btn {
+  min-height: 44px;
+}
+
+.orders-claim-success {
+  padding: 14px 16px;
+  border: 1px solid var(--hide);
+  border-radius: var(--radius);
+  background: var(--ink);
+}
+
+.orders-claim-success-ref {
+  font-size: 1.15rem;
+  font-weight: 700;
+  color: var(--whiskey);
+  font-variant-numeric: tabular-nums;
+  margin: 8px 0;
+}
+
+@media print {
+  .orders-claim-dialog,
+  .orders-claim-btn,
+  .orders-claim-badges {
+    display: none !important;
+  }
+}
+
+/* Consolidated receipt-code lookup panel on /orders.html (#177) */
+.orders-divider {
+  border: 0;
+  border-top: 1px solid var(--hide);
+  margin: 26px 0 20px;
+}
+
+.orders-receipt-lookup {
+  margin: 0;
+}
+
+.orders-receipt-summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 44px;
+  padding: 6px 0;
+  list-style: none;
+  cursor: pointer;
+  font-size: 0.78rem;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--paper-dim);
+  border-radius: var(--radius-sm);
+  transition: color 0.18s ease;
+}
+
+.orders-receipt-summary::-webkit-details-marker {
+  display: none;
+}
+
+.orders-receipt-summary:hover,
+.orders-receipt-summary:focus-visible {
+  color: var(--paper);
+}
+
+.orders-receipt-summary:focus-visible {
+  outline: 2px solid var(--crimson);
+  outline-offset: 4px;
+}
+
+.orders-receipt-chevron {
+  flex-shrink: 0;
+  transition: transform 0.2s ease;
+}
+
+.orders-receipt-lookup[open] > .orders-receipt-summary .orders-receipt-chevron {
+  transform: rotate(180deg);
+}
+
+.orders-receipt-body {
+  padding-top: 6px;
+}
+
+.orders-receipt-hint {
+  font-size: 0.85rem;
+  line-height: 1.5;
+  margin: 0 0 18px;
+}
+
+/* =============== ORDER STATUS & PACKING SLIP (Milestone 6: R6) =============== */
+.hero-order-status {
+  padding: 56px 0 64px;
+}
+
+.order-status-header {
+  margin-bottom: 32px;
+}
+
+.order-status-header h1 {
+  margin: 8px 0 12px;
+}
+
+.order-lookup-card {
+  background: var(--ink-2);
+  border: 1px solid var(--hide);
+  border-radius: var(--radius-lg);
+  padding: 28px;
+  margin-bottom: 32px;
+  box-shadow: 0 4px 20px rgba(0, 0, 0, 0.2);
+}
+
+.order-status-page-form .form-actions {
+  margin-top: 16px;
+}
+
+.order-status-result-section {
+  display: flex;
+  flex-direction: column;
+  gap: 28px;
+  margin-top: 16px;
+}
+.order-status-next {
+  margin: 0;
+  color: var(--paper-dim);
+}
+
+/* orders.js lifts the result above the email card when the page was opened
+   from the emailed link, so the answer is the first thing on screen. */
+.order-status-result-section.is-first {
+  margin: 0 0 24px;
+}
+.order-status-result-section :is(h2, p)[tabindex="-1"]:focus {
+  outline: none;
+}
+
+
+/* ---- orders.html: the passwordless order history (assets/js/orders.js) ---- */
+.orders-confirm {
+  margin: 0;
+  padding: 16px 18px;
+  border: 1px solid var(--hide);
+  border-radius: var(--radius);
+  background: var(--ink);
+}
+
+.orders-list-heading {
+  margin-bottom: 8px;
+}
+
+.orders-loyalty {
+  padding: 14px 16px;
+  border: 1px solid var(--hide);
+  border-radius: var(--radius-md);
+  background: var(--ink-2);
+  margin-bottom: 8px;
+}
+
+.orders-loyalty p {
+  margin: 0;
+}
+
+.orders-loyalty-balance {
+  font-weight: 700;
+}
+
+.orders-list {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+.orders-card {
+  background: var(--ink-2);
+  border: 1px solid var(--hide);
+  border-radius: var(--radius-lg);
+  padding: 22px 24px;
+}
+
+.orders-card-head {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 8px 16px;
+  margin-bottom: 12px;
+}
+
+.orders-card-title {
+  margin: 0;
+  font-size: 1.15rem;
+}
+
+.orders-card-ref {
+  margin: -6px 0 12px;
+  font-size: 0.85rem;
+  color: var(--paper-dim);
+  font-variant-numeric: tabular-nums;
+}
+
+.orders-status {
+  font-size: 0.85rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--whiskey);
+}
+
+.orders-items {
+  list-style: none;
+  margin: 0 0 12px;
+  padding: 0;
+}
+
+.orders-item {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 4px 16px;
+  padding: 8px 0;
+  border-top: 1px solid var(--hide);
+}
+
+.orders-item-qty {
+  color: var(--paper-dim);
+  white-space: nowrap;
+}
+
+.orders-total {
+  margin: 0 0 14px;
+  font-weight: 700;
+}
+
+.orders-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 14px;
+}
+/* "Order status" and "Need help?" were 26px-tall text links, and Reorder /
+   Print Receipt 39px, side by side on a phone: every one now gives a thumb
+   44px without changing how it looks. */
+.orders-actions > a:not(.btn) {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+}
+.orders-actions .btn,
+#ordersTryAnotherBtn {
+  min-height: 44px;
+}
+
+.orders-reorder-note,
+.orders-notice {
+  margin: 12px 0 0;
+}
+
+.order-actions-group .btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 16px;
+  font-size: 0.88rem;
+  font-weight: 600;
+}
+
+
+/* =====================================================================
+   ORDERS PRINT RECEIPT (@media print)
+   When a single order card is marked data-print-active="true", hide
+   sibling orders and site chrome so printing outputs a clean receipt.
+   ===================================================================== */
+
+@media print {
+  .yl-compare-bar,
+  dialog.yl-compare-modal {
+    display: none !important;
+  }
+
+  body:has(.order-card[data-print-active="true"]),
+  body:has(.orders-card[data-print-active="true"]) {
+    background: #ffffff !important;
+    color: #000000 !important;
+  }
+
+  body:has(.order-card[data-print-active="true"]) .site-header,
+  body:has(.order-card[data-print-active="true"]) .site-footer,
+  body:has(.order-card[data-print-active="true"]) .announcement-bar,
+  body:has(.order-card[data-print-active="true"]) .order-status-header,
+  body:has(.order-card[data-print-active="true"]) .order-lookup-card,
+  body:has(.order-card[data-print-active="true"]) .orders-list-heading,
+  body:has(.order-card[data-print-active="true"]) .orders-loyalty,
+  body:has(.order-card[data-print-active="true"]) .orders-actions,
+  body:has(.order-card[data-print-active="true"]) .order-actions-group,
+  body:has(.order-card[data-print-active="true"]) .orders-reorder-note,
+  body:has(.order-card[data-print-active="true"]) .order-card:not([data-print-active="true"]),
+  body:has(.order-card[data-print-active="true"]) .orders-card:not([data-print-active="true"]),
+  body:has(.orders-card[data-print-active="true"]) .site-header,
+  body:has(.orders-card[data-print-active="true"]) .site-footer,
+  body:has(.orders-card[data-print-active="true"]) .announcement-bar,
+  body:has(.orders-card[data-print-active="true"]) .order-status-header,
+  body:has(.orders-card[data-print-active="true"]) .order-lookup-card,
+  body:has(.orders-card[data-print-active="true"]) .orders-list-heading,
+  body:has(.orders-card[data-print-active="true"]) .orders-loyalty,
+  body:has(.orders-card[data-print-active="true"]) .orders-actions,
+  body:has(.orders-card[data-print-active="true"]) .order-actions-group,
+  body:has(.orders-card[data-print-active="true"]) .orders-reorder-note,
+  body:has(.orders-card[data-print-active="true"]) .order-card:not([data-print-active="true"]),
+  body:has(.orders-card[data-print-active="true"]) .orders-card:not([data-print-active="true"]) {
+    display: none !important;
+  }
+
+  .order-card[data-print-active="true"],
+  .orders-card[data-print-active="true"] {
+    display: block !important;
+    background: #ffffff !important;
+    color: #000000 !important;
+    border: 1px solid #333333 !important;
+    border-radius: 0 !important;
+    box-shadow: none !important;
+    padding: 20pt !important;
+    margin: 0 !important;
+    page-break-inside: avoid;
+    break-inside: avoid;
+  }
+
+  .order-card[data-print-active="true"] *,
+  .orders-card[data-print-active="true"] * {
+    background: transparent !important;
+    color: #000000 !important;
+    box-shadow: none !important;
+    text-shadow: none !important;
+  }
+
+  .order-card[data-print-active="true"] .orders-item,
+  .orders-card[data-print-active="true"] .orders-item {
+    border-top-color: #cccccc !important;
+  }
+}
+

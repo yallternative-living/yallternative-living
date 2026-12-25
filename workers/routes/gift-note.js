@@ -25,50 +25,17 @@
 
 import { STRIPE_API_BASE, STRIPE_API_VERSION } from "./stripe.js";
 import { escapeHtml } from "./http.js";
+import {
+  MIN_SECRET_LENGTH,
+  bytesToBase64Url,
+  hmacSha256,
+  isUsableSecret,
+  timingSafeEqualStrings
+} from "../state/crypto.js";
 
 const SESSION_ID_RE = /^cs_(live|test)_[A-Za-z0-9]{8,}$/;
 const DEFAULT_LINK_TTL_SECONDS = 180 * 24 * 60 * 60;
-const encoder = new TextEncoder();
-
-function bytesToBase64Url(bytes) {
-  let s = "";
-  for (let i = 0; i < bytes.length; i++) s += String.fromCharCode(bytes[i]);
-  return btoa(s).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
-}
-
-/** The floor every HMAC secret on this Worker enforces (state/magic-link.js, state/retention.js). */
-const MIN_SECRET_LENGTH = 16;
-
-function isUsableSecret(secret) {
-  return typeof secret === "string" && secret.length >= MIN_SECRET_LENGTH;
-}
-
-async function hmac(secret, message) {
-  // Same guard as hmacKey() in state/magic-link.js: a short secret is a
-  // configuration error, never something to sign with.
-  if (!isUsableSecret(secret)) {
-    throw new TypeError(
-      `gift-note: MAGIC_LINK_SECRET must be a string of at least ${MIN_SECRET_LENGTH} characters.`
-    );
-  }
-  const key = await crypto.subtle.importKey(
-    "raw",
-    encoder.encode(secret),
-    { name: "HMAC", hash: "SHA-256" },
-    false,
-    ["sign"]
-  );
-  return bytesToBase64Url(
-    new Uint8Array(await crypto.subtle.sign("HMAC", key, encoder.encode(message)))
-  );
-}
-
-function timingSafeEqual(a, b) {
-  if (typeof a !== "string" || typeof b !== "string" || a.length !== b.length) return false;
-  let diff = 0;
-  for (let i = 0; i < a.length; i++) diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
-  return diff === 0;
-}
+const GIFT_NOTE_SECRET_ERROR = `gift-note: MAGIC_LINK_SECRET must be a string of at least ${MIN_SECRET_LENGTH} characters.`;
 
 /**
  * Mint the print link for a session. Used by the webhook when it emails the
@@ -85,7 +52,9 @@ export async function giftNoteLink(secret, sessionId, siteOrigin, opts = {}) {
   }
   const now = Math.floor((opts.now || Date.now()) / 1000);
   const exp = now + Math.max(60, Number(opts.ttlSeconds) || DEFAULT_LINK_TTL_SECONDS);
-  const sig = await hmac(secret, `gift-note|${sessionId}|${exp}`);
+  const sig = bytesToBase64Url(
+    await hmacSha256(secret, `gift-note|${sessionId}|${exp}`, GIFT_NOTE_SECRET_ERROR)
+  );
   const base = String(siteOrigin || "").replace(/\/+$/, "");
   return `${base}/api/gift-note?session_id=${encodeURIComponent(sessionId)}&t=${exp}.${sig}`;
 }
@@ -95,8 +64,10 @@ async function verifyGiftNoteToken(secret, sessionId, token, now = Date.now()) {
   if (!m) return false;
   const exp = Number(m[1]);
   if (!Number.isFinite(exp) || exp * 1000 < now) return false;
-  const expected = await hmac(secret, `gift-note|${sessionId}|${exp}`);
-  return timingSafeEqual(expected, m[2]);
+  const expected = bytesToBase64Url(
+    await hmacSha256(secret, `gift-note|${sessionId}|${exp}`, GIFT_NOTE_SECRET_ERROR)
+  );
+  return timingSafeEqualStrings(expected, m[2]);
 }
 
 /** Does this session carry anything worth printing? Shared with the webhook. */

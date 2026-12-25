@@ -1,0 +1,304 @@
+/* ==========================================================================
+   Milestone 4: Apothecary Journal & Content Hub Enhancements
+   ========================================================================== */
+
+/* Journal index cards (journal.html). The headline is the card's one link and
+   its ::after is stretched over the whole card, so the photo, the headline
+   and the blank space between them all open the post without a second link
+   (and a second, identical accessible name) wrapped round the image. The
+   topic pills and the Read Post button sit above that layer so they keep
+   their own clicks. */
+.journal-card {
+  position: relative;
+}
+.journal-card-link::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+}
+.journal-card .journal-tags,
+.journal-card .card-foot-row .btn {
+  position: relative;
+  z-index: 1;
+}
+/* A post headline, not a product name: the shared card title is 1.02rem
+   (0.9rem under 600px), which put a 14.4px headline over a 14.08px excerpt
+   on a phone. Two classes, so it also beats the nested max-width rule. */
+.journal-card .card-body h3 {
+  font-size: 1.15rem;
+  line-height: 1.3;
+}
+
+/* Reading Time & Metadata in Journal Cards */
+.journal-card-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 0.5rem;
+}
+
+.journal-reading-time {
+  font-size: 0.78rem;
+  color: var(--paper-dim);
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-weight: 500;
+}
+
+.journal-clock-icon {
+  flex-shrink: 0;
+  stroke: var(--whiskey);
+}
+
+:root[data-theme="light"] .journal-clock-icon {
+  stroke: var(--whiskey-dim);
+}
+
+/* Topical Tag Chips */
+.journal-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0.6rem 0;
+}
+
+.journal-tag,
+.journal-tag-pill {
+  font-family: inherit;
+  font-size: 0.72rem;
+  padding: 3px 9px;
+  background: rgba(214, 155, 92, 0.12);
+  color: var(--whiskey);
+  border: 1px solid rgba(214, 155, 92, 0.25);
+  border-radius: var(--radius-full, 9999px);
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  cursor: pointer;
+  transition:
+    background 0.15s ease,
+    border-color 0.15s ease,
+    color 0.15s ease;
+  line-height: 1.3;
+  text-decoration: none;
+  display: inline-block;
+}
+
+.journal-tag:hover,
+.journal-tag:focus-visible {
+  background: rgba(214, 155, 92, 0.25);
+  border-color: var(--whiskey);
+  color: var(--paper);
+}
+
+:root[data-theme="light"] .journal-tag,
+:root[data-theme="light"] .journal-tag-pill {
+  color: var(--whiskey-dim);
+  background: rgba(138, 92, 48, 0.1);
+  border-color: rgba(138, 92, 48, 0.2);
+}
+
+:root[data-theme="light"] .journal-tag:hover,
+:root[data-theme="light"] .journal-tag:focus-visible {
+  background: rgba(138, 92, 48, 0.18);
+  border-color: var(--whiskey-dim);
+  color: var(--paper);
+}
+
+/* Tag Filter Active Banner */
+.journal-filter-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  background: var(--ink-2);
+  border: 1px solid var(--hide);
+  border-radius: var(--radius-md, 8px);
+  padding: 10px 16px;
+  margin-bottom: 1.5rem;
+  font-size: 0.9rem;
+  color: var(--paper);
+}
+
+.journal-filter-banner strong {
+  color: var(--whiskey);
+}
+
+/* Journal Detail View Meta & Tags */
+.journal-detail .meta {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  font-size: 0.9rem;
+  color: var(--paper-dim);
+  margin-bottom: 1rem;
+}
+
+.journal-meta-sep {
+  color: var(--hide);
+}
+
+.journal-detail-tags {
+  margin-bottom: 1.5rem;
+}
+
+/* Inline "Featured in this Article" Mini-Product Card */
+.journal-featured-card {
+  margin: 2.5rem 0 1.5rem;
+  background: var(--ink-2);
+  border: 1px solid rgba(214, 155, 92, 0.35);
+  border-radius: var(--radius-lg, 12px);
+  box-shadow: var(--shadow);
+  overflow: hidden;
+  transition:
+    border-color 0.2s ease,
+    box-shadow 0.2s ease;
+}
+
+.journal-featured-card:hover {
+  border-color: var(--whiskey);
+}
+
+.journal-featured-inner {
+  padding: 1.5rem;
+}
+
+.journal-featured-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 1rem;
+  padding-bottom: 0.75rem;
+  border-bottom: 1px solid var(--hide);
+}
+
+.journal-featured-pill {
+  font-size: 0.75rem;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  font-weight: 700;
+  color: var(--whiskey);
+}
+
+:root[data-theme="light"] .journal-featured-pill {
+  color: var(--whiskey-dim);
+}
+
+/* :is(h2, h3, h4): the built post pages emit this label as an <h2> (the
+   in-page fallback in main.js emits <h4>), so on every real post page the
+   rule missed and the generic label "Small-Batch Botanical Care" rendered
+   as a 38px display headline over a 20px product name. */
+.journal-featured-header :is(h2, h3, h4) {
+  margin: 0;
+  font-family: var(--font-body);
+  letter-spacing: normal;
+  line-height: 1.4;
+  font-size: 0.85rem;
+  color: var(--paper-dim);
+  font-weight: 500;
+}
+
+.journal-featured-body {
+  display: flex;
+  gap: 1.25rem;
+  align-items: center;
+  flex-wrap: wrap;
+}
+
+.journal-featured-thumb {
+  width: 96px;
+  height: 96px;
+  border-radius: var(--radius-md, 8px);
+  object-fit: cover;
+  border: 1px solid var(--hide);
+  flex-shrink: 0;
+}
+
+.journal-featured-details {
+  flex: 1 1 240px;
+  min-width: 0;
+}
+
+.journal-featured-badges {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin-bottom: 4px;
+}
+
+.journal-featured-cat,
+.journal-featured-scent {
+  font-size: 0.7rem;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  font-weight: 700;
+  padding: 2px 7px;
+  border-radius: var(--radius-sm, 4px);
+  background: var(--ink-1, #120e0b);
+  border: 1px solid var(--hide);
+  color: var(--paper-dim);
+}
+
+.journal-featured-scent {
+  color: var(--whiskey);
+  border-color: rgba(214, 155, 92, 0.3);
+}
+
+:root[data-theme="light"] .journal-featured-scent {
+  color: var(--whiskey-dim);
+  border-color: rgba(138, 92, 48, 0.3);
+}
+
+.journal-featured-title {
+  margin: 4px 0 6px;
+  font-family: var(--font-heading, "Gloock", Georgia, serif);
+  font-size: 1.25rem;
+  line-height: 1.25;
+}
+
+.journal-featured-title a {
+  color: var(--paper);
+  text-decoration: none;
+  transition: color 0.15s ease;
+}
+
+.journal-featured-title a:hover {
+  color: var(--whiskey);
+}
+
+.journal-featured-blurb {
+  font-size: 0.85rem;
+  color: var(--paper-dim);
+  margin: 0 0 12px;
+  line-height: 1.45;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.journal-featured-action {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  flex-wrap: wrap;
+}
+
+.journal-featured-price {
+  font-size: 1.15rem;
+  font-weight: 700;
+  color: var(--paper);
+}
+
+.journal-featured-action .btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 16px;
+  font-size: 0.85rem;
+  font-weight: 700;
+}

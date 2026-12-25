@@ -35,6 +35,7 @@
 import { escapeHtml, json } from "./http.js";
 import {
   buyerEmailOf,
+  createTaxTransactionFromCalculation,
   deleteCoupon,
   findSessionByPaymentIntent,
   STRIPE_API_BASE,
@@ -59,8 +60,10 @@ import {
   renderQuoteWell
 } from "./email-shell.js";
 import { giftCardLedger, LedgerError } from "../state/gift-card-ledger.js";
+import { commitPromoRedemption, releasePromoRedemption } from "../state/promo-redemptions.js";
 import {
   creditLoyaltyForOrder,
+  retentionConfig,
   scheduleOrderSequence,
   scheduleRecoveryEmail
 } from "./retention-emails.js";
@@ -89,6 +92,7 @@ import {
 } from "./inventory.js";
 import { buildOrderPaidPayload, sendToUmami } from "./analytics.js";
 import { claimAnalyticsSend, ORDER_PAID, releaseAnalyticsSend } from "../state/analytics-sends.js";
+import { hexToBytes } from "../state/crypto.js";
 
 /** Stripe tolerates clock drift but nothing older than this, to block replay. */
 export const WEBHOOK_TOLERANCE_SECONDS = 300;
@@ -102,14 +106,6 @@ const REPLY_TO = CANONICAL_ORDERS_EMAIL;
 
 // Logged once per isolate when the optional D1 claim table is not bound.
 let warnedNoStateDb = false;
-
-function hexToBytes(hex) {
-  if (typeof hex !== "string" || hex.length === 0 || hex.length % 2 !== 0) return null;
-  if (!/^[0-9a-fA-F]+$/.test(hex)) return null;
-  const out = new Uint8Array(hex.length / 2);
-  for (let i = 0; i < out.length; i++) out[i] = parseInt(hex.substr(i * 2, 2), 16);
-  return out;
-}
 
 /**
  * Verify the `Stripe-Signature` header and return the parsed event.
@@ -527,7 +523,13 @@ export function ownerOrderEmail(session, items, opts = {}) {
   const totals = session.total_details || {};
   const totalCents = Number(session.amount_total);
   const giftCardCents = Math.max(0, Number(metadata.gift_card_amount_applied_cents || 0));
-  const discountCents = Math.max(0, Number(totals.amount_discount || 0) - giftCardCents);
+  const giftCardShipCents = Math.max(0, Number(metadata.gift_card_shipping_applied_cents || 0));
+  const giftCardGoodsCents = Math.max(0, giftCardCents - giftCardShipCents);
+  const explicitPromoCents = Number(metadata.promo_discount_cents);
+  const discountCents =
+    Number.isFinite(explicitPromoCents) && explicitPromoCents > 0
+      ? Math.round(explicitPromoCents)
+      : Math.max(0, Number(totals.amount_discount || 0) - giftCardGoodsCents);
   const shippingCents = Number(totals.amount_shipping || 0);
   const taxCents = Number(totals.amount_tax || 0);
   const discountCode = oneLine(metadata.discount_code);
@@ -857,7 +859,13 @@ export function buyerOrderConfirmationEmail(session, items, opts = {}) {
   const totals = (session && session.total_details) || {};
   const totalCents = Number(session && session.amount_total);
   const giftCardCents = Math.max(0, Number(metadata.gift_card_amount_applied_cents || 0));
-  const discountCents = Math.max(0, Number(totals.amount_discount || 0) - giftCardCents);
+  const giftCardShipCents = Math.max(0, Number(metadata.gift_card_shipping_applied_cents || 0));
+  const giftCardGoodsCents = Math.max(0, giftCardCents - giftCardShipCents);
+  const explicitPromoCents = Number(metadata.promo_discount_cents);
+  const discountCents =
+    Number.isFinite(explicitPromoCents) && explicitPromoCents > 0
+      ? Math.round(explicitPromoCents)
+      : Math.max(0, Number(totals.amount_discount || 0) - giftCardGoodsCents);
   const shippingCents = Number(totals.amount_shipping || 0);
   const taxCents = Number(totals.amount_tax || 0);
   const discountCode = oneLine(metadata.discount_code);
@@ -1112,73 +1120,146 @@ export async function emailBuyerOrderConfirmation(session, env, ctx, opts = {}) 
 }
 
 /**
- * The card the shopper spent, settled.
+ * Extracts the ordered list of gift card redemptions from Stripe session
+ * metadata. Reads the compact JSON array `gift_card_redemptions` when present,
+ * falling back to legacy single-card `gift_card_redeemed_code` metadata.
  *
- * The reservation was taken when the session was created (see gift-card
- * redemption in handleCheckout() in workers/checkout.js); paying turns it into
- * a permanent debit. `commit` is idempotent, so a redelivery moves no money.
+ * @param {object} metadata
+ * @returns {Array<{code: string, appliedCents: number, goodsCents: number, shippingCents: number}>}
+ */
+export function parseGiftCardRedemptions(metadata) {
+  const md = metadata || {};
+  if (typeof md.gift_card_redemptions === "string" && md.gift_card_redemptions.trim()) {
+    try {
+      const parsed = JSON.parse(md.gift_card_redemptions);
+      if (Array.isArray(parsed)) {
+        const list = parsed
+          .map((item) => {
+            const code = typeof (item && item.c) === "string" ? item.c.trim() : "";
+            const appliedCents = Math.round(Number(item && item.a) || 0);
+            const goodsCents = Math.round(Number(item && item.g) || 0);
+            const shippingCents = Math.round(Number(item && item.s) || 0);
+            if (!code || !(appliedCents > 0)) return null;
+            return {
+              code,
+              appliedCents,
+              goodsCents: goodsCents >= 0 ? goodsCents : appliedCents,
+              shippingCents: shippingCents >= 0 ? shippingCents : 0
+            };
+          })
+          .filter(Boolean);
+        if (list.length) return list;
+      }
+    } catch {
+      /* fall through to legacy single-card keys */
+    }
+  }
+  const code = typeof md.gift_card_redeemed_code === "string" ? md.gift_card_redeemed_code.trim() : "";
+  const appliedCents = Math.round(Number(md.gift_card_amount_applied_cents || 0));
+  if (!code || !(appliedCents > 0)) return [];
+  const shippingCents = Math.max(0, Math.round(Number(md.gift_card_shipping_applied_cents || 0)));
+  const goodsCents = Math.max(0, appliedCents - shippingCents);
+  return [{ code, appliedCents, goodsCents, shippingCents }];
+}
+
+/**
+ * The card(s) the shopper spent, settled.
  *
- * A missing reservation is logged and NOT retried. It means the money was
- * discounted without a hold -- which this code path cannot produce, since a
- * failed hold expires the session before anyone can pay it -- and retrying
- * forever would only bury the anomaly under three days of 500s.
+ * Reservations were taken when the session was created (workers/checkout.js);
+ * paying turns each one into a permanent debit. `commit` is idempotent, so a
+ * redelivery moves no money. Also commits D1 promo redemption tracking when a
+ * promo code was folded into a combined ephemeral coupon.
  */
 async function settleRedemption(session, env) {
   // The router already defers an unpaid session; this is belt to that brace.
   if (!isFulfillable(session)) return null;
   const metadata = session.metadata || {};
-  const code = metadata.gift_card_redeemed_code;
-  const appliedCents = Number(metadata.gift_card_amount_applied_cents || 0);
-  if (!code || !(appliedCents > 0)) return null;
 
-  // Settle the hold against what Stripe ACTUALLY discounted, not against
-  // what checkout asked for. With a card applied `allow_promotion_codes` is
-  // off, so the session's only discount is the gift-card coupon and
-  // `total_details.amount_discount` is exactly the card's share. A session
-  // that does not carry the figure settles the full hold, as before.
+  // Commit D1 promo redemption tracking for stacked promo+gift-card orders.
+  if (metadata.promo_id && env && env.STATE_DB) {
+    try {
+      await commitPromoRedemption(env.STATE_DB, session.id, {
+        promoId: metadata.promo_id,
+        couponId: metadata.promo_coupon_id || null,
+        code: metadata.discount_code || ""
+      });
+    } catch (err) {
+      console.error("stripe-webhook: D1 promo_redemptions commit failed:", err && err.message);
+    }
+  }
+
+  const redemptions = parseGiftCardRedemptions(metadata);
+  if (!redemptions.length) return null;
+
   const totals = session.total_details || {};
   const discounted = Number(totals.amount_discount);
-  const settleCents =
-    Number.isFinite(discounted) && discounted >= 0 && discounted < appliedCents
-      ? Math.round(discounted)
-      : undefined;
+  const promoDiscountCents = Math.max(0, Math.round(Number(metadata.promo_discount_cents || 0)));
+  const totalGcGoodsCents = redemptions.reduce((sum, r) => sum + r.goodsCents, 0);
+  const expectedGoodsCouponCents = promoDiscountCents + totalGcGoodsCents;
 
-  const ledger = giftCardLedger(env, code);
-  let committed;
-  try {
-    committed =
-      settleCents === undefined
-        ? await ledger.commit({ sessionId: session.id })
-        : await ledger.commit({ sessionId: session.id, cents: settleCents });
-  } catch (err) {
-    if (err instanceof LedgerError && err.code === "reservation_not_found") {
-      console.error(
-        `Gift card ${maskGiftCardCode(code)} was applied to ${session.id} with no reservation on the ledger`
-      );
-      return null;
+  // Determine per-card settle amounts. If Stripe applied less goods discount
+  // than expected, trim the shortfall from the last card's goods share back
+  // (shipping shares were applied directly on shipping_options[0]).
+  let goodsShortfall =
+    Number.isFinite(discounted) && discounted >= 0 && discounted < expectedGoodsCouponCents
+      ? Math.min(totalGcGoodsCents, Math.round(expectedGoodsCouponCents - discounted))
+      : 0;
+  const settleAmounts = redemptions.map((r) => r.appliedCents);
+  for (let i = redemptions.length - 1; i >= 0 && goodsShortfall > 0; i--) {
+    const trim = Math.min(redemptions[i].goodsCents, goodsShortfall);
+    settleAmounts[i] = Math.max(0, settleAmounts[i] - trim);
+    goodsShortfall -= trim;
+  }
+
+  const results = [];
+  for (let i = 0; i < redemptions.length; i++) {
+    const entry = redemptions[i];
+    const targetCents = settleAmounts[i];
+    const hasTrim = targetCents < entry.appliedCents;
+    const ledger = giftCardLedger(env, entry.code);
+    let committed;
+    try {
+      committed = hasTrim
+        ? await ledger.commit({ sessionId: session.id, cents: targetCents })
+        : await ledger.commit({ sessionId: session.id });
+    } catch (err) {
+      if (err instanceof LedgerError && err.code === "reservation_not_found") {
+        console.error(
+          `Gift card ${maskGiftCardCode(entry.code)} was applied to ${session.id} with no reservation on the ledger`
+        );
+        continue;
+      }
+      throw err;
     }
-    throw err;
-  }
-  if (committed.alreadyCommitted) return committed;
-  if (settleCents !== undefined && committed.releasedCents > 0) {
-    console.warn(
-      `Gift card ${maskGiftCardCode(ledger.code)}: held ${appliedCents}c for ${session.id}, Stripe applied ` +
-        `${committed.cents}c; ${committed.releasedCents}c returned to the card`
-    );
-  }
-  if (!(committed.cents > 0)) return committed;
+    results.push({ code: ledger.code, ...committed });
+    if (committed.alreadyCommitted) continue;
+    if (hasTrim && committed.releasedCents > 0) {
+      console.warn(
+        `Gift card ${maskGiftCardCode(ledger.code)}: held ${entry.appliedCents}c for ${session.id}, Stripe applied ` +
+          `${committed.cents}c; ${committed.releasedCents}c returned to the card`
+      );
+    }
+    if (!(committed.cents > 0)) continue;
 
-  const snapshot = await ledger.getBalance();
-  const to = snapshot.recipientEmail || buyerEmailOf(session);
-  if (to) {
-    const body = balanceUpdateEmailBody(ledger.code, committed.cents, snapshot.balanceCents);
-    await sendEmail(
-      env,
-      { from: fromAddress(env), to, reply_to: REPLY_TO, ...body },
-      `gift-balance-email-${session.id}-${ledger.code}`
-    );
+    const snapshot = await ledger.getBalance();
+    const to = snapshot.recipientEmail || buyerEmailOf(session);
+    if (to) {
+      const body = balanceUpdateEmailBody(ledger.code, committed.cents, snapshot.balanceCents);
+      await sendEmail(
+        env,
+        { from: fromAddress(env), to, reply_to: REPLY_TO, ...body },
+        `gift-balance-email-${session.id}-${ledger.code}`
+      );
+    }
   }
-  return committed;
+
+  if (!results.length) return null;
+  if (redemptions.length === 1) return results[0];
+  return {
+    cards: results,
+    cents: results.reduce((sum, r) => sum + Number(r.cents || 0), 0),
+    alreadyCommitted: results.every((r) => r.alreadyCommitted)
+  };
 }
 
 /**
@@ -1298,12 +1379,34 @@ async function issuePurchasedCards(session, env, ctx) {
 async function handleSessionExpired(session, env) {
   const metadata = session.metadata || {};
   const results = {};
-  const code = metadata.gift_card_redeemed_code;
-  if (code) {
-    results.release = await giftCardLedger(env, code).release({
+  const redemptions = parseGiftCardRedemptions(metadata);
+  const codesToRelease = redemptions.length
+    ? redemptions.map((r) => r.code)
+    : metadata.gift_card_redeemed_code
+      ? [metadata.gift_card_redeemed_code]
+      : [];
+  if (codesToRelease.length === 1) {
+    results.release = await giftCardLedger(env, codesToRelease[0]).release({
       sessionId: session.id,
       reason: "session_expired"
     });
+  } else if (codesToRelease.length > 1) {
+    results.releases = [];
+    for (const code of codesToRelease) {
+      const rel = await giftCardLedger(env, code).release({
+        sessionId: session.id,
+        reason: "session_expired"
+      });
+      results.releases.push({ code, ...rel });
+    }
+    results.release = results.releases[0];
+  }
+  if (metadata.promo_id && env && env.STATE_DB) {
+    try {
+      results.promoReleased = await releasePromoRedemption(env.STATE_DB, session.id);
+    } catch (err) {
+      console.error("stripe-webhook: D1 promo_redemptions release failed:", err && err.message);
+    }
   }
   if (metadata.gift_card_ephemeral_coupon_id) {
     results.couponDeleted = await deleteCoupon(env, metadata.gift_card_ephemeral_coupon_id);
@@ -1338,18 +1441,37 @@ async function handleChargeRefunded(charge, env) {
       : charge.payment_intent;
   if (!paymentIntentId) return null;
 
-  const session = await findSessionByPaymentIntent(env, paymentIntentId);
-  if (!session) return null;
+  let session = await findSessionByPaymentIntent(env, paymentIntentId);
+  if (!session) {
+    // Express Checkout charges directly against a PaymentIntent with no
+    // Checkout Session behind it. Fetch the PaymentIntent directly; throw on
+    // non-404 / network failure so Stripe retries instead of losing a refund.
+    const piRes = await fetch(
+      `${STRIPE_API_BASE}/payment_intents/${encodeURIComponent(paymentIntentId)}`,
+      {
+        headers: {
+          Authorization: `Bearer ${env.STRIPE_SECRET_KEY}`,
+          "Stripe-Version": STRIPE_API_VERSION
+        }
+      }
+    );
+    if (!piRes || (!piRes.ok && piRes.status !== 404)) {
+      throw new Error(`Could not look up the payment intent ${paymentIntentId} for refund`);
+    }
+    if (piRes.status === 404) return null;
+    const pi = await piRes.json();
+    if (!isExpressPaymentIntent(pi)) return null;
+    session = pi;
+  }
 
   const metadata = session.metadata || {};
-  const code = metadata.gift_card_redeemed_code;
-  const appliedCents = Number(metadata.gift_card_amount_applied_cents || 0);
-  if (!code || !(appliedCents > 0)) return null;
+  const redemptions = parseGiftCardRedemptions(metadata);
+  if (!redemptions.length) return null;
   // Stripe recovered sessions copy the original session's metadata even though
   // the ephemeral gift-card coupon was deleted on expiry, so the buyer paid
   // full price by card — never "restore" a gift card that was not redeemed.
   if (session.recovered_from) {
-    return { code, restoredCents: 0, recoveredSession: true };
+    return { code: redemptions[0].code, restoredCents: 0, recoveredSession: true };
   }
 
   const refundedCents = Number(charge.amount_refunded || 0);
@@ -1358,54 +1480,65 @@ async function handleChargeRefunded(charge, env) {
   const fullyRefunded =
     charge.refunded === true || (Number.isFinite(chargedCents) && refundedCents >= chargedCents);
   if (!fullyRefunded) {
-    return { code, restoredCents: 0, partialRefund: true, refundedCents };
+    return { code: redemptions[0].code, restoredCents: 0, partialRefund: true, refundedCents };
   }
-  const restorableCents = appliedCents;
 
-  const ledger = giftCardLedger(env, code);
-  const history = await ledger.history();
-  const alreadyRestored = (history.ledger || [])
-    .filter(
-      (row) =>
-        row.kind === "restore" &&
-        typeof row.external_id === "string" &&
-        (row.external_id === charge.id || row.external_id.startsWith(`${charge.id}-`))
-    )
-    .reduce((sum, row) => sum + Number(row.delta_cents || 0), 0);
+  const restoredResults = [];
+  for (const entry of redemptions) {
+    const restorableCents = entry.appliedCents;
+    const ledger = giftCardLedger(env, entry.code);
+    const history = await ledger.history();
+    const alreadyRestored = (history.ledger || [])
+      .filter(
+        (row) =>
+          row.kind === "restore" &&
+          typeof row.external_id === "string" &&
+          (row.external_id === charge.id || row.external_id.startsWith(`${charge.id}-`))
+      )
+      .reduce((sum, row) => sum + Number(row.delta_cents || 0), 0);
 
-  const deltaCents = restorableCents - alreadyRestored;
-  if (deltaCents <= 0) return { code: ledger.code, restoredCents: 0, alreadyRestored: true };
-
-  // The key carries the cumulative restorable total, so a redelivery of the
-  // same refund is an exact no-op while a LARGER later refund is a new claim
-  // for its own difference. Passing `sessionId` lets the ledger verify a
-  // committed reservation exists for this session and cap total restores so
-  // refunds can never mint stored value above what was actually redeemed.
-  const result = await ledger.restore({
-    chargeId: `${charge.id}-${restorableCents}`,
-    cents: deltaCents,
-    sessionId: session.id
-  });
-  const actualRestoredCents =
-    result && typeof result.restoredCents === "number" ? result.restoredCents : deltaCents;
-
-  const to =
-    result.recipientEmail || (charge.billing_details && charge.billing_details.email) || null;
-  if (result.restored && actualRestoredCents > 0 && to) {
-    const body = refundEmailBody(ledger.code, actualRestoredCents, result.balanceCents);
-    try {
-      await sendEmail(
-        env,
-        { from: fromAddress(env), to, reply_to: REPLY_TO, ...body },
-        `gift-refund-email-${charge.id}-${restorableCents}`
-      );
-    } catch (err) {
-      // The money is back on the card; an unsent notice is not worth replaying
-      // the whole event for.
-      console.warn("Non-fatal: refund notification email failed:", err && err.message);
+    const deltaCents = restorableCents - alreadyRestored;
+    if (deltaCents <= 0) {
+      restoredResults.push({ code: ledger.code, restoredCents: 0, alreadyRestored: true });
+      continue;
     }
+
+    const result = await ledger.restore({
+      chargeId: `${charge.id}-${restorableCents}`,
+      cents: deltaCents,
+      sessionId: session.id
+    });
+    const actualRestoredCents =
+      result && typeof result.restoredCents === "number" ? result.restoredCents : deltaCents;
+
+    const to =
+      result.recipientEmail || (charge.billing_details && charge.billing_details.email) || null;
+    if (result.restored && actualRestoredCents > 0 && to) {
+      const body = refundEmailBody(ledger.code, actualRestoredCents, result.balanceCents);
+      try {
+        await sendEmail(
+          env,
+          { from: fromAddress(env), to, reply_to: REPLY_TO, ...body },
+          redemptions.length === 1
+            ? `gift-refund-email-${charge.id}-${restorableCents}`
+            : `gift-refund-email-${charge.id}-${ledger.code}-${restorableCents}`
+        );
+      } catch (err) {
+        console.warn("Non-fatal: refund notification email failed:", err && err.message);
+      }
+    }
+    restoredResults.push({
+      code: ledger.code,
+      restoredCents: deltaCents,
+      balanceCents: result.balanceCents
+    });
   }
-  return { code: ledger.code, restoredCents: deltaCents, balanceCents: result.balanceCents };
+
+  if (redemptions.length === 1) return restoredResults[0];
+  return {
+    cards: restoredResults,
+    restoredCents: restoredResults.reduce((sum, r) => sum + Number(r.restoredCents || 0), 0)
+  };
 }
 
 /**
@@ -1479,9 +1612,9 @@ async function recordAndSchedule(session, env, ctx, now = Date.now()) {
  */
 async function persistOrder(session, env) {
   if (!env.STATE_DB) return null;
-  // A session id that is not one is nothing a Stripe retry can fix: skip,
-  // loudly, rather than fail the webhook over it.
-  if (typeof session.id !== "string" || !/^cs_[A-Za-z0-9_]+$/.test(session.id)) {
+  // A session id (cs_*) or express PaymentIntent id (pi_*) is valid; anything
+  // else is nothing a Stripe retry can fix.
+  if (typeof session.id !== "string" || !/^(cs|pi)_[A-Za-z0-9_]+$/.test(session.id)) {
     console.warn("order-history: no usable session id; nothing recorded");
     return { recorded: false, reason: "no-session-id" };
   }
@@ -1608,7 +1741,7 @@ async function reportRevenue(session, env, ctx) {
      same money twice -- an analytics send is not idempotent at the far end,
      and an overstated Revenue report is worse than a missing row because it
      looks right. */
-  let claimed = false;
+  let claimed;
   try {
     claimed = await claimAnalyticsSend(env.STATE_DB, ORDER_PAID, session.id);
   } catch (err) {
@@ -1864,6 +1997,203 @@ export async function handlePaymentIntentFailed(paymentIntent, env, ctx) {
 }
 
 /**
+ * Identifies PaymentIntents created by POST /api/express-checkout (as opposed
+ * to Checkout Sessions, which are already fulfilled on checkout.session.completed).
+ */
+function isExpressPaymentIntent(pi) {
+  return Boolean(
+    pi &&
+      typeof pi.id === "string" &&
+      pi.id.startsWith("pi_") &&
+      pi.metadata &&
+      pi.metadata.yl_checkout_flow === "express"
+  );
+}
+
+/**
+ * Reconstructs Stripe-like line items from compact `metadata.yl_items` stored
+ * on an express PaymentIntent so order persistence and confirmation emails work
+ * identically to Checkout Sessions.
+ */
+function parseExpressLineItems(metadata) {
+  const raw = metadata && metadata.yl_items;
+  if (!raw || typeof raw !== "string") return [];
+  try {
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed
+      .filter((entry) => entry && typeof entry === "object")
+      .map((entry) => {
+        const qty = Math.max(1, Number(entry.q) || 1);
+        const unitAmount = Math.max(0, Number(entry.a) || 0);
+        return {
+          description: String(entry.n || entry.id || "Item"),
+          quantity: qty,
+          amount_subtotal: unitAmount * qty,
+          amount_total: unitAmount * qty,
+          price: {
+            unit_amount: unitAmount,
+            product: {
+              name: String(entry.n || entry.id || "Item"),
+              metadata: {
+                yl_product_id: String(entry.id || ""),
+                yl_variant: String(entry.v || ""),
+                yl_kind: String(entry.k || "product")
+              }
+            }
+          }
+        };
+      });
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * Adapts a succeeded express PaymentIntent into the Checkout Session shape
+ * consumed by the idempotent fulfillment steps below.
+ */
+function expressPaymentIntentToSession(pi) {
+  const meta = (pi && pi.metadata) || {};
+  const latestCharge =
+    pi && pi.latest_charge && typeof pi.latest_charge === "object" ? pi.latest_charge : null;
+  const billingDetails = (latestCharge && latestCharge.billing_details) || {};
+  const shipping = (pi && pi.shipping) || null;
+  const email =
+    (typeof pi.receipt_email === "string" && pi.receipt_email.trim()) ||
+    (typeof billingDetails.email === "string" && billingDetails.email.trim()) ||
+    "";
+  const name =
+    (shipping && typeof shipping.name === "string" && shipping.name.trim()) ||
+    (typeof billingDetails.name === "string" && billingDetails.name.trim()) ||
+    "";
+  const amountTotal = Number(pi.amount_received || pi.amount || 0);
+  const subtotalMeta = Number.parseInt(meta.yl_subtotal_cents, 10);
+  const promoDiscount = Number.parseInt(meta.promo_discount_cents || meta.yl_discount_cents, 10) || 0;
+  const redemptions = parseGiftCardRedemptions(meta);
+  const totalGcGoodsCents = redemptions.reduce((sum, r) => sum + r.goodsCents, 0);
+  const shippingCents = Number.parseInt(meta.yl_shipping_cents, 10) || 0;
+  const taxCents = Number.parseInt(meta.yl_tax_cents, 10) || 0;
+
+  return {
+    id: pi.id,
+    payment_intent: pi.id,
+    payment_status: "paid",
+    status: "complete",
+    created: pi.created,
+    currency: pi.currency || "usd",
+    amount_total: amountTotal,
+    amount_subtotal: Number.isFinite(subtotalMeta) ? subtotalMeta : amountTotal,
+    metadata: meta,
+    customer_email: email || null,
+    customer_details: {
+      email: email || null,
+      name: name || null,
+      address: billingDetails.address || (shipping && shipping.address) || null
+    },
+    shipping_details: shipping,
+    total_details: {
+      amount_discount: promoDiscount + totalGcGoodsCents,
+      amount_shipping: shippingCents,
+      amount_tax: taxCents
+    },
+    line_items: {
+      data: parseExpressLineItems(meta),
+      has_more: false
+    }
+  };
+}
+
+/**
+ * Shared idempotent fulfillment pipeline for both paid Checkout Sessions and
+ * succeeded Express Checkout PaymentIntents.
+ */
+async function fulfillPaidSession(session, env, ctx, outcome, failures) {
+  try {
+    outcome.redemption = await settleRedemption(session, env);
+  } catch (err) {
+    if (err instanceof LedgerError && err.code === "reservation_not_active") {
+      const heldRedemptions = parseGiftCardRedemptions(session.metadata);
+      const maskedCards = heldRedemptions.length
+        ? heldRedemptions.map((r) => maskGiftCardCode(r.code)).join(", ")
+        : maskGiftCardCode((session.metadata && session.metadata.gift_card_redeemed_code) || "");
+      outcome.redemption = { failed: err.code, halted: true };
+      alertOwner(env, ctx, {
+        key: `gift-card-commit-conflict:${session.id}`,
+        subject: "Order held — gift card reservation was no longer active when payment cleared",
+        details: {
+          "checkout session": session.id,
+          "gift card": maskedCards,
+          error: err.message,
+          "what to do":
+            "Verify the gift-card balance and payment in Stripe before packing or refunding."
+        }
+      });
+      return { halted: true };
+    }
+    failures.push(`redemption: ${err && err.message}`);
+  }
+  try {
+    outcome.inventory = await commitInventoryForSession(session, env, ctx);
+  } catch (err) {
+    failures.push(`inventory: ${err && err.message}`);
+  }
+  try {
+    outcome.issued = await issuePurchasedCards(session, env, ctx);
+  } catch (err) {
+    failures.push(`gift-card issue: ${err && err.message}`);
+  }
+  try {
+    outcome.retention = await recordAndSchedule(session, env, ctx);
+  } catch (err) {
+    failures.push(`retention: ${err && err.message}`);
+  }
+  try {
+    outcome.loyalty = await creditPoints(session, env, ctx);
+  } catch (err) {
+    failures.push(`loyalty: ${err && err.message}`);
+  }
+  try {
+    outcome.orderHistory = await persistOrder(session, env);
+  } catch (err) {
+    failures.push(`order-history: ${err && err.message}`);
+  }
+  try {
+    outcome.giftNote = await emailGiftNoteLink(session, env);
+  } catch (err) {
+    failures.push(`gift-note: ${err && err.message}`);
+  }
+  try {
+    outcome.sizeConfirmation = await emailSizeConfirmation(session, env, ctx);
+  } catch (err) {
+    failures.push(`size-confirmation: ${err && err.message}`);
+  }
+  try {
+    outcome.ownerNotice = await emailOwnerOrderNotice(session, env, ctx);
+  } catch (err) {
+    console.warn("Non-fatal: owner order email threw (ignored):", err && err.message);
+    outcome.ownerNotice = { ok: false, reason: "threw" };
+  }
+  try {
+    const loyaltyPoints =
+      outcome.loyalty && Number(outcome.loyalty.points) > 0 ? Number(outcome.loyalty.points) : 0;
+    outcome.buyerConfirmation = await emailBuyerOrderConfirmation(session, env, ctx, {
+      loyaltyPoints
+    });
+  } catch (err) {
+    console.warn("Non-fatal: buyer order confirmation threw (ignored):", err && err.message);
+    outcome.buyerConfirmation = { ok: false, reason: "threw" };
+  }
+  try {
+    outcome.revenue = await reportRevenue(session, env, ctx);
+  } catch (err) {
+    console.error("analytics: revenue reporting threw (ignored):", err && err.message);
+    outcome.revenue = { sent: false, reason: "threw" };
+  }
+  return { halted: false };
+}
+
+/**
  * Runs the sub-handlers for one verified event. Each is isolated: a failure is
  * collected, not propagated immediately, so one broken step cannot stop the
  * others from running. Anything collected is re-thrown at the end so Stripe
@@ -1879,33 +2209,14 @@ export async function processStripeEvent(event, env, ctx) {
     event.type === "checkout.session.async_payment_succeeded"
   ) {
     const session = event.data.object || {};
-    /* Fulfil on PAYMENT, not on completion. `payment_method_types` is left to
-       the Dashboard (checkout.js), so a delayed-notification method there
-       (ACH, SEPA) completes the session with `payment_status: "unpaid"` and
-       the money arrives -- or does not -- days later as
-       `async_payment_succeeded` / `async_payment_failed`. Minting a gift card
-       or debiting a redeemed one on "completed" alone would hand out stored
-       value before the cash cleared, with nothing to claw it back. So an
-       unpaid completion is recorded and skipped in full; the success event
-       carries the same session, now paid, and runs the same steps. Every
-       step below is idempotent, so a card payment (paid at completion, no
-       async event ever sent) and an async one land in the same place. */
     if (!isFulfillable(session)) {
       outcome.deferred = `payment-status-${session.payment_status || "unknown"}`;
       console.warn(`Session ${session.id} completed ${outcome.deferred}; fulfilment deferred`);
-      // The same shape the steps below would have reported had they run and
-      // declined, so callers reading `revenue.sent` or `ownerNotice.skipped`
-      // see one answer for "not paid" whichever guard said so.
       outcome.redemption = null;
       outcome.issued = [];
       outcome.ownerNotice = { skipped: outcome.deferred };
       outcome.buyerConfirmation = { skipped: outcome.deferred };
       outcome.revenue = { sent: false, reason: outcome.deferred };
-      /* The one step that DOES run on an unpaid completion: the units this
-         session holds must still be held when the money clears, days from
-         now -- not released by the 35-minute sweep, which handed 10 paid
-         seats back to the shop (red team, 2026-10-09). A failure here is
-         worth a redelivery, like the commit below. */
       try {
         outcome.inventory = await holdForDelayedPayment(session, env);
       } catch (err) {
@@ -1916,13 +2227,31 @@ export async function processStripeEvent(event, env, ctx) {
       // Match the 14-day inventory hold on the gift-card ledger too: otherwise
       // the 24h DO alarm credits the card back while ACH/SEPA is still clearing,
       // letting the buyer double-spend the gift card before payment settles.
-      const deferredCode = session.metadata && session.metadata.gift_card_redeemed_code;
-      if (deferredCode && env.GIFT_CARD_LEDGER) {
+      const deferredRedemptions = parseGiftCardRedemptions(session.metadata);
+      const deferredCodes = deferredRedemptions.length
+        ? deferredRedemptions.map((r) => r.code)
+        : session.metadata && session.metadata.gift_card_redeemed_code
+          ? [session.metadata.gift_card_redeemed_code]
+          : [];
+      if (deferredCodes.length && env.GIFT_CARD_LEDGER) {
         try {
-          outcome.giftCardHold = await giftCardLedger(env, deferredCode).extend({
-            sessionId: session.id,
-            ttlMs: ASYNC_PAYMENT_HOLD_MS
-          });
+          if (deferredCodes.length === 1) {
+            outcome.giftCardHold = await giftCardLedger(env, deferredCodes[0]).extend({
+              sessionId: session.id,
+              ttlMs: ASYNC_PAYMENT_HOLD_MS
+            });
+          } else {
+            outcome.giftCardHolds = [];
+            for (const c of deferredCodes) {
+              outcome.giftCardHolds.push(
+                await giftCardLedger(env, c).extend({
+                  sessionId: session.id,
+                  ttlMs: ASYNC_PAYMENT_HOLD_MS
+                })
+              );
+            }
+            outcome.giftCardHold = outcome.giftCardHolds[0];
+          }
         } catch (err) {
           const error = new Error(`gift-card-hold: ${err && err.message}`);
           error.partial = outcome;
@@ -1931,111 +2260,50 @@ export async function processStripeEvent(event, env, ctx) {
       }
       return outcome;
     }
-    try {
-      outcome.redemption = await settleRedemption(session, env);
-    } catch (err) {
-      if (err instanceof LedgerError && err.code === "reservation_not_active") {
-        // Terminal: the gift-card hold already expired or was released (e.g.,
-        // delayed payment cleared after balance was spent elsewhere). Halt
-        // automatic fulfillment and alert the owner instead of shipping unpaid
-        // value or triggering a 3-day 500 retry storm.
-        const badCode = (session.metadata && session.metadata.gift_card_redeemed_code) || "";
-        outcome.redemption = { failed: err.code, halted: true };
-        alertOwner(env, ctx, {
-          key: `gift-card-commit-conflict:${session.id}`,
-          subject: "Order held — gift card reservation was no longer active when payment cleared",
-          details: {
-            "checkout session": session.id,
-            "gift card": maskGiftCardCode(badCode),
-            error: err.message,
-            "what to do":
-              "Verify the gift-card balance and payment in Stripe before packing or refunding."
-          }
-        });
-        return outcome;
+    const res = await fulfillPaidSession(session, env, ctx, outcome, failures);
+    if (res && res.halted) return outcome;
+  } else if (event.type === "payment_intent.succeeded") {
+    const pi = event.data.object || {};
+    if (!isExpressPaymentIntent(pi)) {
+      outcome.ignored = true;
+    } else {
+      const expressSession = expressPaymentIntentToSession(pi);
+      const res = await fulfillPaidSession(expressSession, env, ctx, outcome, failures);
+      if (res && res.halted) return outcome;
+      const calcId = pi.metadata && pi.metadata.yl_tax_calculation_id;
+      if (calcId) {
+        const txRes = await createTaxTransactionFromCalculation(
+          env,
+          calcId,
+          pi.id,
+          `tax-tx:${pi.id}`
+        );
+        outcome.taxTransaction = txRes;
+        if (!txRes.ok && txRes.retryable) {
+          failures.push(`tax-transaction: ${txRes.error || txRes.status || "retryable"}`);
+        }
       }
-      failures.push(`redemption: ${err && err.message}`);
     }
-    /* The units this order held leave the shelf (routes/inventory.js).
-       Pushed to `failures` on purpose: the commit is idempotent, so a D1
-       blip is worth a Stripe redelivery -- an order that never decrements
-       is exactly the oversell the ledger exists to stop. */
-    try {
-      outcome.inventory = await commitInventoryForSession(session, env, ctx);
-    } catch (err) {
-      failures.push(`inventory: ${err && err.message}`);
-    }
-    try {
-      outcome.issued = await issuePurchasedCards(session, env, ctx);
-    } catch (err) {
-      failures.push(`gift-card issue: ${err && err.message}`);
-    }
-    try {
-      outcome.retention = await recordAndSchedule(session, env, ctx);
-    } catch (err) {
-      failures.push(`retention: ${err && err.message}`);
-    }
-    try {
-      outcome.loyalty = await creditPoints(session, env, ctx);
-    } catch (err) {
-      failures.push(`loyalty: ${err && err.message}`);
-    }
-    /* Pushed to `failures` on purpose: the write is idempotent, so a D1 blip
-       is worth a redelivery -- an order missing from the customer's history
-       is exactly what the orders page exists to stop. */
-    try {
-      outcome.orderHistory = await persistOrder(session, env);
-    } catch (err) {
-      failures.push(`order-history: ${err && err.message}`);
-    }
-    try {
-      outcome.giftNote = await emailGiftNoteLink(session, env);
-    } catch (err) {
-      failures.push(`gift-note: ${err && err.message}`);
-    }
-    try {
-      outcome.sizeConfirmation = await emailSizeConfirmation(session, env, ctx);
-    } catch (err) {
-      failures.push(`size-confirmation: ${err && err.message}`);
-    }
-    /* Deliberately NOT pushed to `failures`, for the same reason as the
-       revenue step below: the owner's copy is a courtesy on top of Stripe's
-       own merchant notice, and a lost one must never make Stripe replay the
-       money path. The work itself runs behind ctx.waitUntil and swallows its
-       own failures; the catch is here because "does not throw" is a promise
-       the next edit could break. After the gift-card steps on purpose: the
-       cards are minted and the buyer told before anything is queued. */
-    try {
-      outcome.ownerNotice = await emailOwnerOrderNotice(session, env, ctx);
-    } catch (err) {
-      console.warn("Non-fatal: owner order email threw (ignored):", err && err.message);
-      outcome.ownerNotice = { ok: false, reason: "threw" };
-    }
-    /* First-party branded confirmation email to the buyer. Deliberately NOT
-       pushed to `failures` so a Resend hiccup never replays inventory or
-       gift-card commits. Runs after `emailOwnerOrderNotice` and shares the
-       memoized Stripe line-items read. */
-    try {
-      const loyaltyPoints =
-        outcome.loyalty && Number(outcome.loyalty.points) > 0 ? Number(outcome.loyalty.points) : 0;
-      outcome.buyerConfirmation = await emailBuyerOrderConfirmation(session, env, ctx, {
-        loyaltyPoints
-      });
-    } catch (err) {
-      console.warn("Non-fatal: buyer order confirmation threw (ignored):", err && err.message);
-      outcome.buyerConfirmation = { ok: false, reason: "threw" };
-    }
-    /* Deliberately NOT pushed to `failures`. Every other step above is part of
-       fulfilling the order, so a failure there should make Stripe redeliver.
-       This one is a number on a dashboard: it must never be the reason the
-       money path runs again. reportRevenue does not throw, and the catch is
-       here anyway because "does not throw" is a promise the next edit could
-       break. */
-    try {
-      outcome.revenue = await reportRevenue(session, env, ctx);
-    } catch (err) {
-      console.error("analytics: revenue reporting threw (ignored):", err && err.message);
-      outcome.revenue = { sent: false, reason: "threw" };
+  } else if (event.type === "payment_intent.canceled") {
+    const pi = event.data.object || {};
+    if (!isExpressPaymentIntent(pi)) {
+      outcome.ignored = true;
+    } else {
+      try {
+        outcome.expired = await handleSessionExpired(pi, env);
+      } catch (err) {
+        failures.push(`canceled: ${err && err.message}`);
+      }
+      try {
+        outcome.inventory = await releaseInventoryForSession(
+          pi,
+          env,
+          "payment_intent_canceled",
+          ctx
+        );
+      } catch (err) {
+        failures.push(`inventory: ${err && err.message}`);
+      }
     }
   } else if (event.type === "payment_intent.updated") {
     /* NOTE: Stripe does not send this event -- a metadata edit on a
@@ -2086,9 +2354,18 @@ export async function processStripeEvent(event, env, ctx) {
       failures.push(`inventory: ${err && err.message}`);
     }
     try {
-      // Only when Stripe issued a recovery URL, the shopper left an address,
-      // AND they opted in to promotional email in Checkout's own consent box.
-      outcome.recovery = env.STATE_DB ? await scheduleRecoveryEmail(env.STATE_DB, session) : null;
+      // Only when Stripe issued a recovery URL (or checkout.js recorded a
+      // storefront recovery_cart fallback for tracked-stock carts), the
+      // shopper left an address, AND they opted in to promotional email in
+      // Checkout's own consent box.
+      outcome.recovery = env.STATE_DB
+        ? await scheduleRecoveryEmail(
+            env.STATE_DB,
+            session,
+            Date.now(),
+            retentionConfig(env).siteOrigin
+          )
+        : null;
     } catch (err) {
       failures.push(`recovery: ${err && err.message}`);
     }

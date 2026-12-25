@@ -457,95 +457,70 @@ function createStaticServer(port = 8082) {
       }
     }
 
-    // 6. Test Order Status Modal & Timeline (R2)
-    console.log("--- Testing Order Status Modal (R2) ---");
+    // 6. Test Consolidated Order Status on orders.html (R2)
+    console.log("--- Testing Consolidated Order Status on orders.html (R2) ---");
     for (const targetPage of ["thank-you.html", "shop.html"]) {
       await page.goto(`${url}/${targetPage}`, { waitUntil: "networkidle2" });
-      await page
-        .waitForFunction("typeof window.YALLTERNATIVE === 'object'", { timeout: 10000 })
-        .catch(() => null);
-      await page
-        .waitForSelector('[data-action="open-order-status"], #openOrderStatusBtn', {
-          timeout: 5000
-        })
-        .catch(() => null);
-      const openBtn = await page.$('[data-action="open-order-status"], #openOrderStatusBtn');
-      if (openBtn) {
-        await page.evaluate((btn) => btn.click(), openBtn);
-        await page.waitForSelector("#order-status-modal", { visible: true, timeout: 5000 });
-
-        const orderInput = await page.$("#order-id-input");
-        const orderEmailInput = await page.$("#order-email-input");
-        if (orderInput && orderEmailInput) {
-          // Wait for thank-you.js 100ms focus timer to settle before typing
-          await new Promise((r) => setTimeout(r, 200));
-          // Audit H-6: the lookup now takes BOTH the Stripe session id and the
-          // email used at checkout, and posts them to /api/order-status. A
-          // reference on its own is refused client-side, so both are typed
-          // here or nothing is ever submitted.
-          await orderInput.type("cs_test_123456789");
-          await orderEmailInput.type("shopper@example.com");
-          await page.click("#order-lookup-btn");
-          /* 30s, not 10s: the lookup itself is one fetch with no retries,
-             but inside the full integration run (several Chromiums at once)
-             this step lost the race on two of four runs and passed alone
-             every time. The assertion below still fails if nothing renders. */
-          await page.waitForSelector(
-            "#order-timeline-container .timeline-step, #order-timeline-container .order-lookup-unavailable",
-            {
-              visible: true,
-              timeout: 30000
-            }
-          );
-          /* Back to main's acceptance set. The translator branch added
-             .order-status-not-found and .order-status-rate-limited here, which
-             means a lookup that finds nothing now satisfies a test whose whole
-             point is that a rendered 3-step timeline OR an explicit
-             "unavailable" state appears. "The server told us nothing" is the
-             outcome this is supposed to catch, not a passing state. */
-          const hasResult = await page.evaluate(() => {
-            /* eslint-disable no-undef */
-            const steps = document.querySelectorAll(
-              "#order-timeline-container .timeline-step"
-            ).length;
-            const unavailable = document.querySelector(
-              "#order-timeline-container .order-lookup-unavailable"
-            );
-            return steps >= 3 || unavailable !== null;
-            /* eslint-enable no-undef */
-          });
-          if (hasResult) {
-            console.log(`✅ Order status lookup response rendered on ${targetPage}.`);
-          } else {
-            console.log(`❌ Order status lookup response missing on ${targetPage}.`);
-            exitCode = 1;
-          }
-        } else {
-          console.log(
-            `❌ #order-id-input / #order-email-input not found in the order status modal on ${targetPage}.`
-          );
-          exitCode = 1;
-        }
-
-        // Test Escape key close
-        await page.keyboard.press("Escape");
-        await new Promise((r) => setTimeout(r, 400));
-        const isClosed = await page.evaluate(() => {
-          /* eslint-disable no-undef */
-          const modal = document.querySelector("#order-status-modal");
-          return !modal || !modal.hasAttribute("open");
-          /* eslint-enable no-undef */
-        });
-        if (isClosed) {
-          console.log(`✅ Order status modal closed via Escape key on ${targetPage}.`);
-        } else {
-          console.log(`❌ Order status modal failed to close via Escape key on ${targetPage}.`);
-          exitCode = 1;
-        }
+      const modalGone = await page.evaluate(() => {
+        /* eslint-disable no-undef */
+        return (
+          !document.getElementById("order-status-modal") &&
+          !document.getElementById("openOrderStatusBtn")
+        );
+        /* eslint-enable no-undef */
+      });
+      if (modalGone) {
+        console.log(`✅ Retired order-status modal and trigger are absent on ${targetPage}.`);
       } else {
-        console.log(`❌ Order status trigger button not found on ${targetPage}.`);
+        console.log(`❌ Retired order-status modal or trigger still present on ${targetPage}.`);
         exitCode = 1;
       }
+    }
+    await page.goto(`${url}/orders.html`, { waitUntil: "networkidle2" });
+    await page.waitForFunction(
+      () => {
+        /* eslint-disable no-undef */
+        const btn = document.getElementById("orderLookupSubmitBtn");
+        return Boolean(btn && !btn.disabled);
+        /* eslint-enable no-undef */
+      },
+      { timeout: 10000 }
+    );
+    await page.$eval("#ordersReceiptLookup summary", (el) =>
+      el.scrollIntoView({ behavior: "instant", block: "center" })
+    );
+    await page.click("#ordersReceiptLookup summary");
+    await page.waitForSelector("#orderQueryInput", { visible: true, timeout: 5000 });
+    await page.type("#orderQueryInput", "cs_test_123456789");
+    await page.type("#orderEmailInput", "shopper@example.com");
+    /* Cancel any in-flight focus-triggered smooth scroll (html has
+       scroll-behavior: smooth) so Puppeteer's mouse.click lands on the button
+       even under heavy CI load. */
+    await page.$eval("#orderLookupSubmitBtn", (el) =>
+      el.scrollIntoView({ behavior: "instant", block: "center" })
+    );
+    await page.click("#orderLookupSubmitBtn");
+    await page.waitForSelector(
+      "#orderTimelineContainer .timeline-step, #orderTimelineContainer .order-lookup-unavailable",
+      {
+        visible: true,
+        timeout: 30000
+      }
+    );
+    const hasResult = await page.evaluate(() => {
+      /* eslint-disable no-undef */
+      const steps = document.querySelectorAll("#orderTimelineContainer .timeline-step").length;
+      const unavailable = document.querySelector(
+        "#orderTimelineContainer .order-lookup-unavailable"
+      );
+      return steps >= 3 || unavailable !== null;
+      /* eslint-enable no-undef */
+    });
+    if (hasResult) {
+      console.log("✅ Order status lookup response rendered on orders.html.");
+    } else {
+      console.log("❌ Order status lookup response missing on orders.html.");
+      exitCode = 1;
     }
 
     // 7. Test Alt-Points Loyalty System (R3)
@@ -844,7 +819,19 @@ function createStaticServer(port = 8082) {
     // modal's, on thank-you.html and shop.html).
     const lookupForm = await page.$("#orderStatusPageForm, form.order-status-page-form");
     if (lookupForm) {
+      await page.waitForFunction(
+        () => {
+          /* eslint-disable no-undef */
+          const btn = document.getElementById("orderLookupSubmitBtn");
+          return Boolean(btn && !btn.disabled);
+          /* eslint-enable no-undef */
+        },
+        { timeout: 10000 }
+      );
       await page.type("#orderEmailInput", "someone@example.com");
+      await page.$eval("#orderLookupSubmitBtn", (el) =>
+        el.scrollIntoView({ behavior: "instant", block: "center" })
+      );
       await page.click("#orderLookupSubmitBtn");
       let handoff = null;
       try {

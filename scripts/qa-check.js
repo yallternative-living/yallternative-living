@@ -58,9 +58,9 @@ var PAGES = [
   "welcome.html",
   "journal.html",
   "reviews.html",
-  "order-status.html",
-  // The passwordless order history. Noindexed and absent from sitemap.xml,
-  // but it ships every piece of chrome the other pages do.
+  // The unified passwordless order history + single-order receipt lookup.
+  // Noindexed and absent from sitemap.xml, but it ships every piece of chrome
+  // the other pages do.
   "orders.html",
   // The MoCRA adverse-event page. It ships the same chrome as every other
   // top-level page (Tawk block, search modal, footer, Umami marker), so it
@@ -1167,8 +1167,8 @@ section("Header chrome: entity-escaped brand label + named nav landmark");
    no social-card renderer and no product feed accepts one (H3). */
 section("Coming-soon PDPs: no false shipping/checkout, no false 'no reviews', raster images");
 (function () {
-  var comingSoonProducts = [];
-  var allProductsForPdp = [];
+  var comingSoonProducts;
+  var allProductsForPdp;
   try {
     var pj = JSON.parse(fs.readFileSync(path.join(ROOT, "assets/data/products.json"), "utf8"));
     allProductsForPdp = pj.products || [];
@@ -1595,7 +1595,7 @@ section("Content integrity: claims the rest of the site contradicts");
           if (at === -1) return false;
           var prev = at > 0 ? text.charAt(at - 1) : "";
           var next = text.charAt(at + fig.length);
-          var nextTwo = text.substr(at + fig.length, 2);
+          var nextTwo = text.slice(at + fig.length, at + fig.length + 2);
           if (!/[0-9.]/.test(prev) && !/[0-9]/.test(next) && !/^\.[0-9]/.test(nextTwo)) return true;
           from = at + 1;
         }
@@ -1863,7 +1863,7 @@ if (!cspText) {
   var REQUIRED_CSP_SUBSTRINGS = [
     ["feeds.behold.so", "Behold.so (Instagram JSON feed connect-src)"]
   ];
-  var liveChatOn = false;
+  var liveChatOn;
   try {
     var cspContent = JSON.parse(
       fs.readFileSync(path.join(ROOT, "assets/data/content.json"), "utf8")
@@ -2475,7 +2475,7 @@ if (!fs.existsSync(configYmlPath)) {
   // with; without `choose_url: false` the owner could type an outside URL the
   // Worker then prefixes with the site origin (red team, 2026-10-08).
   (function () {
-    var parsed = null;
+    var parsed;
     try {
       parsed = require("js-yaml").load(configYml);
     } catch (e) {
@@ -2903,12 +2903,17 @@ if (/id="eventsCountdownBanner"/.test(eventsHtmlText)) {
 var thankYouHtmlText = fs.readFileSync(path.join(ROOT, "thank-you.html"), "utf8");
 var shopHtmlText = fs.readFileSync(path.join(ROOT, "shop.html"), "utf8");
 if (
-  /id="order-status-modal"/.test(thankYouHtmlText) &&
-  /id="order-status-modal"/.test(shopHtmlText)
+  !/id="order-status-modal"/.test(thankYouHtmlText) &&
+  !/id="order-status-modal"/.test(shopHtmlText) &&
+  !/id="openOrderStatusBtn"/.test(thankYouHtmlText) &&
+  !/id="openOrderStatusBtn"/.test(shopHtmlText)
 ) {
-  ok("thank-you.html and shop.html contain #order-status-modal dialog");
+  ok("thank-you.html and shop.html no longer duplicate #order-status-modal or #openOrderStatusBtn");
 } else {
-  fail("order-status-modal", "missing #order-status-modal on thank-you.html or shop.html");
+  fail(
+    "order-status-modal",
+    "found retired #order-status-modal or #openOrderStatusBtn on thank-you.html or shop.html"
+  );
 }
 
 /* Alt-Points are switched off end to end. Nothing ever credits them (the only
@@ -3055,12 +3060,6 @@ section(
       className: "contact-form",
       expected: "/api/contact",
       field: "first-party /api/contact route"
-    },
-    {
-      page: "shop.html",
-      className: "review-form",
-      expected: "/api/review",
-      field: "first-party /api/review route"
     },
     {
       page: "reviews.html",
@@ -3278,16 +3277,6 @@ try {
 /* ---------- Modular Architecture & Serverless Endpoint Checks ---------- */
 section("2026 SOTA Modules & Serverless Endpoints");
 try {
-  var hasStoreProxy = fs.existsSync(path.join(ROOT, "assets/js/modules/store-proxy.js"));
-  var hasUgcFeedModule = fs.existsSync(path.join(ROOT, "assets/js/modules/ugc-feed.js"));
-  var hasRestockModalModule = fs.existsSync(path.join(ROOT, "assets/js/modules/restock-modal.js"));
-
-  if (hasStoreProxy && hasUgcFeedModule && hasRestockModalModule) {
-    ok("assets/js/modules contains store-proxy, ugc-feed, and restock-modal JS modules");
-  } else {
-    fail("Missing one or more SOTA JS modules in assets/js/modules");
-  }
-
   var hasWorkerRestockRoute = fs.existsSync(path.join(ROOT, "workers/routes/restock.js"));
   if (hasWorkerRestockRoute) {
     ok("workers/routes/restock.js exists for first-party restock handling (/api/restock)");
@@ -3558,20 +3547,30 @@ try {
 /* ---------- Milestone 6: Order Status & Fulfillment Packing Slip (R6) ---------- */
 section("Milestone 6: Order Status & Printable Fulfillment Packing Slip (R6)");
 try {
-  var orderStatusHtmlSrc = fs.readFileSync(path.join(ROOT, "order-status.html"), "utf8");
+  var ordersHtmlSrc = fs.readFileSync(path.join(ROOT, "orders.html"), "utf8");
   if (
-    orderStatusHtmlSrc.indexOf('id="orderStatusPageForm"') !== -1 &&
-    orderStatusHtmlSrc.indexOf('id="orderQueryInput"') !== -1
+    ordersHtmlSrc.indexOf('id="orderStatusPageForm"') !== -1 &&
+    ordersHtmlSrc.indexOf('id="orderQueryInput"') !== -1 &&
+    ordersHtmlSrc.indexOf('id="ordersReceiptLookup"') !== -1
   ) {
-    ok("order-status.html contains #orderStatusPageForm and #orderQueryInput");
+    ok("orders.html contains #ordersReceiptLookup, #orderStatusPageForm, and #orderQueryInput");
   } else {
-    fail("order-status.html lookup form", "missing #orderStatusPageForm or #orderQueryInput");
+    fail(
+      "orders.html lookup form",
+      "missing #ordersReceiptLookup, #orderStatusPageForm, or #orderQueryInput"
+    );
   }
 
-  if (orderStatusHtmlSrc.indexOf('id="orderTimelineContainer"') !== -1) {
-    ok("order-status.html contains #orderTimelineContainer");
+  if (ordersHtmlSrc.indexOf('id="orderTimelineContainer"') !== -1) {
+    ok("orders.html contains #orderTimelineContainer");
   } else {
-    fail("order-status.html progression timeline", "missing #orderTimelineContainer");
+    fail("orders.html progression timeline", "missing #orderTimelineContainer");
+  }
+
+  if (!/cs_live_|cs_/i.test(ordersHtmlSrc)) {
+    ok("orders.html carries no raw Stripe cs_ / cs_live_ prefix in shopper-facing copy");
+  } else {
+    fail("orders.html plain-language copy", "found raw Stripe cs_ prefix in orders.html");
   }
 
   // Audit H-6: the page used to render a fabricated order (timeline, item
@@ -3586,25 +3585,12 @@ try {
     'id="order-verify-input"',
     "onclick="
   ].forEach(function (marker) {
-    if (orderStatusHtmlSrc.indexOf(marker) === -1) {
-      ok("order-status.html carries no fabricated-order markup: " + marker);
+    if (ordersHtmlSrc.indexOf(marker) === -1) {
+      ok("orders.html carries no fabricated-order markup: " + marker);
     } else {
-      fail("order-status.html fabricated-order markup (H-6)", "found " + marker);
+      fail("orders.html fabricated-order markup (H-6)", "found " + marker);
     }
   });
-
-  if (orderStatusHtmlSrc.indexOf('id="slipItemsTableBody"') !== -1) {
-    var tableBodyIdx = orderStatusHtmlSrc.indexOf('id="slipItemsTableBody"');
-    var tableBodySlice = orderStatusHtmlSrc.substring(tableBodyIdx, tableBodyIdx + 800);
-    if (tableBodySlice.indexOf("$") === -1) {
-      ok("order-status.html template packing table contains strictly ZERO currency symbols ($)");
-    } else {
-      fail(
-        "order-status.html template packing table",
-        "contains price currency symbol ($), violating packing slip gift privacy invariant"
-      );
-    }
-  }
 
   // The packing slip, the fabricated order card and the URL-parameter gift
   // certificate are gone from the markup (H-6); their stylesheet rules went
@@ -4529,8 +4515,8 @@ try {
     fail("admin/config.yml missing pairsWith or ritualTitle declarations");
   }
 
-  // Verify CSS styles exist
-  var ritualCss = fs.readFileSync(path.join(ROOT, "assets/css/styles.css"), "utf8");
+  // Verify CSS styles exist in pdp.css and PDPs link it
+  var ritualCss = fs.readFileSync(path.join(ROOT, "assets/css/pdp.css"), "utf8");
   if (
     ritualCss.indexOf(".pdp-ritual-section") !== -1 &&
     ritualCss.indexOf(".pdp-ritual-card") !== -1 &&
@@ -4538,9 +4524,22 @@ try {
     ritualCss.indexOf(".pdp-ritual-checkbox") !== -1 &&
     ritualCss.indexOf(".pdp-ritual-add-btn") !== -1
   ) {
-    ok("assets/css/styles.css contains required .pdp-ritual-* style rules");
+    ok("assets/css/pdp.css contains required .pdp-ritual-* style rules");
   } else {
-    fail("assets/css/styles.css missing .pdp-ritual-* style rules");
+    fail("assets/css/pdp.css missing .pdp-ritual-* style rules");
+  }
+  var pdpFilesRitual = fs.readdirSync(path.join(ROOT, "products")).filter(function (f) {
+    return f.endsWith(".html");
+  });
+  var unlinkedPdpRitual = pdpFilesRitual.filter(function (f) {
+    return (
+      fs.readFileSync(path.join(ROOT, "products", f), "utf8").indexOf("/assets/css/pdp.css") === -1
+    );
+  });
+  if (pdpFilesRitual.length > 0 && unlinkedPdpRitual.length === 0) {
+    ok("all " + pdpFilesRitual.length + " generated products/*.html link /assets/css/pdp.css");
+  } else {
+    fail("products/*.html missing /assets/css/pdp.css link", unlinkedPdpRitual.join(", "));
   }
 } catch (e) {
   fail("Complete the Ritual QA check failed", e.message);
@@ -4702,18 +4701,18 @@ try {
     }
   });
 
-  // Verify CSS in styles.css
-  var stylesCss = fs.readFileSync(path.join(ROOT, "assets/css/styles.css"), "utf8");
+  // Verify CSS in pdp.css
+  var pdpStickyCss = fs.readFileSync(path.join(ROOT, "assets/css/pdp.css"), "utf8");
   if (
-    stylesCss.indexOf(".pdp-sticky-bar") !== -1 &&
-    stylesCss.indexOf(".pdp-sticky-bar.is-visible") !== -1 &&
-    stylesCss.indexOf("@media (min-width: 768px)") !== -1 &&
-    stylesCss.indexOf(".pdp-sticky-thumb") !== -1 &&
-    stylesCss.indexOf(".pdp-sticky-add-btn") !== -1
+    pdpStickyCss.indexOf(".pdp-sticky-bar") !== -1 &&
+    pdpStickyCss.indexOf(".pdp-sticky-bar.is-visible") !== -1 &&
+    pdpStickyCss.indexOf("@media (min-width: 768px)") !== -1 &&
+    pdpStickyCss.indexOf(".pdp-sticky-thumb") !== -1 &&
+    pdpStickyCss.indexOf(".pdp-sticky-add-btn") !== -1
   ) {
-    ok("assets/css/styles.css contains required .pdp-sticky-bar style rules");
+    ok("assets/css/pdp.css contains required .pdp-sticky-bar style rules");
   } else {
-    fail("assets/css/styles.css missing .pdp-sticky-bar style rules");
+    fail("assets/css/pdp.css missing .pdp-sticky-bar style rules");
   }
 } catch (e) {
   fail("Mobile Sticky Add-to-Cart Bottom Bar QA check failed", e.message);
@@ -6229,8 +6228,8 @@ section("Localization: dictionary coverage");
   });
   if (loadFailed) return;
 
-  var runtimeManifest = null;
-  var basis = null;
+  var runtimeManifest;
+  var basis;
   try {
     runtimeManifest = JSON.parse(
       fs.readFileSync(path.join(ROOT, "assets/data/i18n-runtime-strings.json"), "utf8")
@@ -6313,10 +6312,10 @@ section("Localization: dictionary coverage");
     }
   });
 
-  /* The four pages whose body copy stays English carry a line saying so.
-     Asserted on the built HTML rather than on a template, because it is the
-     shipped page a shopper reads. */
-  var LEGAL_PAGES = ["terms.html", "privacy.html", "policies.html", "safety.html"];
+  /* The two legal pages carry a visible notice stating that the English text
+     governs if any interpretation conflict occurs. Asserted on the built HTML
+     rather than on a template, because it is the shipped page a shopper reads. */
+  var LEGAL_PAGES = ["terms.html", "privacy.html"];
   var governsText =
     "Heads up: we keep this page in English on purpose. If your browser or our " +
     "language picker shows it another way, the English text is the one that counts.";

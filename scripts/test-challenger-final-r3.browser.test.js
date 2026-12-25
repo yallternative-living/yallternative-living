@@ -347,30 +347,25 @@ async function runEmpiricalChallengerTests() {
        ========================================================================= */
     console.log("\n--- 3. Testing Order Status Lookup (real endpoint, H-6) ---");
 
-    // 3.1 Open order status modal
+    // 3.1 Verify retired modal is gone from shop.html and receipt lookup panel opens on orders.html
     await page.goto(`${baseUrl}/shop.html`, { waitUntil: "networkidle0" });
+    const shopModalGone = await page.evaluate(
+      () =>
+        !document.getElementById("order-status-modal") &&
+        !document.getElementById("openOrderStatusBtn")
+    );
+    assert(shopModalGone, "Retired order-status modal is removed from shop.html");
 
-    // Open modal via button or global helper
-    await page.evaluate(() => {
-      const orderBtn =
-        document.getElementById("openOrderStatusBtn") ||
-        document.querySelector('[data-open-modal="order-status-modal"]');
-      if (orderBtn) {
-        orderBtn.click();
-      } else if (typeof window.openOrderStatusModal === "function") {
-        window.openOrderStatusModal();
-      }
-    });
+    await page.goto(`${baseUrl}/orders.html`, { waitUntil: "networkidle0" });
+    await page.click("#ordersReceiptLookup summary");
     await new Promise((r) => setTimeout(r, 150));
 
-    const modalVisible = await page.evaluate(() => {
-      const modal =
-        document.getElementById("order-status-modal") ||
-        document.getElementById("orderStatusModal");
-      return modal && (modal.open || !modal.hidden || modal.classList.contains("open"));
+    const panelVisible = await page.evaluate(() => {
+      const details = document.getElementById("ordersReceiptLookup");
+      return Boolean(details && details.open);
     });
-    assert(modalVisible, "Order status modal opened");
-    pass("Order status modal opens on shop.html.");
+    assert(panelVisible, "Order receipt lookup panel opened on orders.html");
+    pass("Order receipt lookup panel opens on orders.html.");
 
     // 3.2 The fabricated furniture is gone from the markup entirely.
     const fabricatedFurniture = await page.evaluate(() => {
@@ -385,33 +380,33 @@ async function runEmpiricalChallengerTests() {
     });
     assert(
       fabricatedFurniture.length === 0,
-      `Order status modal carries no fabricated-order markup (found: ${fabricatedFurniture.join(", ") || "none"})`
+      `orders.html carries no fabricated-order markup (found: ${fabricatedFurniture.join(", ") || "none"})`
     );
     pass("Fabricated order items breakdown, reorder button and packing slip are gone (H-6).");
 
     // 3.3 Both fields exist, and a reference alone will not run a lookup.
     const lookupFields = await page.evaluate(() => {
       return {
-        reference: Boolean(document.getElementById("order-id-input")),
-        email: Boolean(document.getElementById("order-email-input"))
+        reference: Boolean(document.getElementById("orderQueryInput")),
+        email: Boolean(document.getElementById("orderEmailInput"))
       };
     });
-    assert(lookupFields.reference, "Order status lookup asks for the order reference");
+    assert(lookupFields.reference, "Order status lookup asks for the receipt code");
     assert(
       lookupFields.email,
       "Order status lookup asks for the email used at checkout (a session id is not authorisation)"
     );
 
     const refOnly = await page.evaluate(async () => {
-      const input = document.getElementById("order-id-input");
-      const email = document.getElementById("order-email-input");
+      const input = document.getElementById("orderQueryInput");
+      const email = document.getElementById("orderEmailInput");
       if (input) input.value = "cs_test_orderEmpirical123";
       if (email) email.value = "";
-      const form = document.getElementById("orderStatusForm");
+      const form = document.getElementById("orderStatusPageForm");
       if (form) form.dispatchEvent(new Event("submit", { cancelable: true, bubbles: true }));
       await new Promise((r) => setTimeout(r, 200));
-      const err = document.getElementById("orderLookupError");
-      const results = document.getElementById("order-timeline-container");
+      const err = document.getElementById("orderStatusError");
+      const results = document.getElementById("orderTimelineContainer");
       return {
         errored: Boolean(err && !err.hidden && err.textContent.length > 0),
         rendered: Boolean(results && !results.hidden)
@@ -426,17 +421,17 @@ async function runEmpiricalChallengerTests() {
     // 3.4 With both fields filled and no Worker reachable, the lookup hands
     //     off to a person and asserts nothing about an order.
     await page.evaluate(() => {
-      const input = document.getElementById("order-id-input");
-      const email = document.getElementById("order-email-input");
+      const input = document.getElementById("orderQueryInput");
+      const email = document.getElementById("orderEmailInput");
       if (input) input.value = "cs_test_orderEmpirical123";
       if (email) email.value = "empirical@example.com";
-      const form = document.getElementById("orderStatusForm");
+      const form = document.getElementById("orderStatusPageForm");
       if (form) form.dispatchEvent(new Event("submit", { cancelable: true, bubbles: true }));
     });
 
     let handoffFound = false;
     try {
-      await page.waitForSelector("#order-timeline-container .order-lookup-unavailable", {
+      await page.waitForSelector("#orderTimelineContainer .order-lookup-unavailable", {
         visible: true,
         timeout: 8000
       });
@@ -450,7 +445,7 @@ async function runEmpiricalChallengerTests() {
     );
 
     const lookupOutcome = await page.evaluate(() => {
-      const container = document.getElementById("order-timeline-container");
+      const container = document.getElementById("orderTimelineContainer");
       const handoff = container ? container.querySelector(".order-lookup-unavailable") : null;
       return {
         hasContact: handoff ? /mailto:|contact\.html/.test(handoff.innerHTML) : false,

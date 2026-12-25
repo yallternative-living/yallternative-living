@@ -95,7 +95,7 @@ function readNav(page) {
  */
 async function waitForSpanishNav(page, timeoutMs) {
   const deadline = Date.now() + timeoutMs;
-  let last = [];
+  let last;
   for (;;) {
     last = await readNav(page);
     if (last.includes("Tienda")) return last;
