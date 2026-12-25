@@ -5087,9 +5087,11 @@ function buildSiteData() {
 
   /* ---------- 4d) shop.html static product grid pre-render ----------
      Ensures Wave-1 crawlers (Googlebot initial HTML fetch, Bing, AI search
-     agents) see all 20 product cards, prices, descriptions, and canonical
-     links to products/<id>.html directly in #shopGrid, matching shop.html's
-     ItemList JSON-LD 1-for-1 before client-side JS hydration. */
+     agents) see all product cards, prices, descriptions, and canonical links
+     to products/<id>.html directly in #shopGrid, matching shop.html's ItemList
+     JSON-LD 1-for-1, AND ships the full interactive cardHTML structure so
+     main.js can hydrate #shopGrid in place on default unfiltered loads without
+     replacing .card-media nodes or stalling mobile LCP. */
   (function prerenderShopCatalogGrid() {
     let shopHtmlForGrid;
     try {
@@ -5111,14 +5113,613 @@ function buildSiteData() {
         return p.comingSoon;
       })
     );
+    const CARD_IMAGE_SIZES = "(max-width: 980px) 50vw, 33vw";
+    const LOW_STOCK_THRESHOLD = 5;
+    const VARIANT_LABEL_MIRROR_CHARS = 20;
+    const WISH_HEART_SVG =
+      '<svg class="yl-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
+      '<path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z"/></svg>';
+    const COMPARE_ICON_SVG =
+      '<svg class="yl-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg>';
+    const TAG_LABELS = {
+      vegan:
+        '<svg class="yl-icon" viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 20A7 7 0 0 1 9.8 6.1C15.5 5 17 4.48 19 2c1 2 2 4.18 2 8 0 5.5-4.78 10-10 10Z"></path><path d="M2 21c0-3 1.85-5.36 5.08-6C9.5 14.52 12 13 13 12"></path></svg>Vegan',
+      unscented:
+        '<svg class="yl-icon" viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17.7 7.7a2.5 2.5 0 1 1 1.8 4.3H2"/><path d="M9.6 4.6A2 2 0 1 1 11 8H2"/><path d="M12.6 19.4A2 2 0 1 0 14 16H2"/></svg>Unscented',
+      "essential-oil-free":
+        '<svg class="yl-icon" viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22a7 7 0 0 0 7-7c0-2-1-3.9-3-5.5s-3.5-4-4-6.5c-.5 2.5-2 4.9-4 6.5C6 11.1 5 13 5 15a7 7 0 0 0 7 7z"/></svg>EO-Free',
+      "sensitive-safe":
+        '<svg class="yl-icon" viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="m9 12 2 2 4-4"/></svg>Sensitive Safe',
+      "cruelty-free":
+        '<svg class="yl-icon" viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z"/></svg>Cruelty-Free',
+      organic:
+        '<svg class="yl-icon" viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 20A7 7 0 0 1 9.8 6.1C15.5 5 17 4.48 19 2c1 2 2 3.5 1 9.8a7 7 0 0 1-9 8.2Z"/><path d="M19 2c-2.26 4.33-5.27 7.14-8 10"/></svg>Organic',
+      "locally-sourced":
+        '<svg class="yl-icon" viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z"/><circle cx="12" cy="10" r="3"/></svg>Locally Sourced',
+      "instant-delivery":
+        '<svg class="yl-icon" viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>Instant delivery'
+    };
+    const volumeRules = (CATALOG.volumePricing || []).filter(function (r) {
+      return r && r.enabled !== false;
+    });
+    const loyaltyCfg = {
+      name: SITE_CONFIG.loyaltyPointsName || "Alt-Points",
+      rate:
+        Number(SITE_CONFIG.loyaltyPointsPerDollar) > 0
+          ? Number(SITE_CONFIG.loyaltyPointsPerDollar)
+          : 1,
+      emoji: SITE_CONFIG.loyaltyBadgeEmoji || "★",
+      enabled: SITE_CONFIG.enableLoyaltyPoints !== false
+    };
+    const enableAlerts = SITE_CONFIG.enableRestockAlerts !== false;
+    const enableIngredients = SITE_CONFIG.enableIngredientsModal !== false;
+
+    function i18nVars(vars) {
+      return escapeHtml(JSON.stringify(vars));
+    }
+    function normVariant(label) {
+      return String(label == null ? "" : label)
+        .trim()
+        .toLowerCase()
+        .replace(/\s+/g, "");
+    }
+    function cardHasPicker(p) {
+      if (!p || p.id === "yallternative-gift-card") return false;
+      if (p.comingSoon || isSoldOut(p)) return false;
+      return !!(p.variants && Array.isArray(p.variants.options) && p.variants.options.length);
+    }
+    function cardDefaultOpt(p) {
+      if (!cardHasPicker(p)) return null;
+      for (let i = 0; i < p.variants.options.length; i++) {
+        const o = p.variants.options[i];
+        if (o && !o.soldOut) return o;
+      }
+      return null;
+    }
+    function lowestBuyable(p) {
+      const opts = p.variants && Array.isArray(p.variants.options) ? p.variants.options : [];
+      const open = opts.filter(function (o) {
+        return o && !o.soldOut;
+      });
+      const pool = open.length ? open : opts;
+      if (!pool.length) return p.price;
+      return Math.min.apply(
+        null,
+        pool.map(function (o) {
+          return p.price + (Number(o.priceDelta) || 0);
+        })
+      );
+    }
+    function pricePrefixFrom(p) {
+      const low = lowestBuyable(p);
+      return typeof low === "number" && low < p.price - 0.001 ? low : null;
+    }
+    function cardDisplayPrice(p) {
+      const opt = cardDefaultOpt(p);
+      if (opt) return p.price + (Number(opt.priceDelta) || 0);
+      const from = pricePrefixFrom(p);
+      return from === null ? p.price : from;
+    }
+    function priceFromHtml(amount) {
+      const price = formatMoney(amount);
+      return (
+        '<span data-i18n-tpl="tpl.priceFrom" data-i18n-vars="' +
+        i18nVars({ price: price }) +
+        '">From ' +
+        price +
+        "</span>"
+      );
+    }
+    function cardPriceHtml(p) {
+      const opt = cardDefaultOpt(p);
+      if (opt) {
+        const delta = Number(opt.priceDelta) || 0;
+        let html = '<span class="price">' + formatMoney(p.price + delta);
+        if (!delta && p.sale && typeof p.originalPrice === "number" && p.originalPrice > p.price) {
+          html += ' <s class="original-price">' + formatMoney(p.originalPrice) + "</s>";
+        }
+        return html + "</span>";
+      }
+      if (p.id === "yallternative-gift-card") {
+        return '<span class="price">' + priceFromHtml(p.price) + "</span>";
+      }
+      const from = pricePrefixFrom(p);
+      let html =
+        '<span class="price">' + (from === null ? formatMoney(p.price) : priceFromHtml(from));
+      if (p.sale && typeof p.originalPrice === "number" && p.originalPrice > p.price) {
+        html += ' <s class="original-price">' + formatMoney(p.originalPrice) + "</s>";
+      }
+      return html + "</span>";
+    }
+    function qualifiesForVolume(p, rule, selectedLabel) {
+      const normQ = normVariant(rule.qualifyingVariant);
+      const id = String(p.id || "");
+      if (id === "miracle-balm") return false;
+      if (id === "sleep-salve") return true;
+      const opts = p.variants && Array.isArray(p.variants.options) ? p.variants.options : [];
+      if (opts.length > 0) {
+        if (selectedLabel !== undefined && selectedLabel !== null) {
+          return normVariant(selectedLabel) === normQ;
+        }
+        return opts.some(function (opt) {
+          return normVariant(opt.label) === normQ;
+        });
+      }
+      const text = (
+        String(p.name || "") +
+        " " +
+        String(p.blurb || "") +
+        " " +
+        String(p.description || "")
+      )
+        .toLowerCase()
+        .replace(/\s+/g, "");
+      return text.indexOf(normQ) !== -1;
+    }
+    function matchingVolumeRule(p, selectedLabel) {
+      if (!p || !p.category) return null;
+      for (let i = 0; i < volumeRules.length; i++) {
+        const r = volumeRules[i];
+        if (r.category !== p.category) continue;
+        if (typeof p.price === "number" && Number.isFinite(Number(r.unitPrice))) {
+          if (Number(r.unitPrice) >= p.price) continue;
+        }
+        if (r.qualifyingVariant && !qualifiesForVolume(p, r, selectedLabel)) continue;
+        return r;
+      }
+      return null;
+    }
+    function cardFlagHtml(p) {
+      if (p.comingSoon) return '<span class="card-flag card-flag-soon">Coming Soon</span>';
+      if (isSoldOut(p)) return '<span class="card-flag card-flag-sold-out">Sold out</span>';
+      if (p.sale && p.sale.label) {
+        return '<span class="card-flag card-flag-sale">' + escapeHtml(p.sale.label) + "</span>";
+      }
+      if (Array.isArray(p.tags) && p.tags.indexOf("bestseller") !== -1) {
+        return '<span class="card-flag card-flag-bestseller">Bestseller</span>';
+      }
+      return "";
+    }
+    function lowStockHtml(n) {
+      return (
+        '<span class="stock-badge low-stock" data-i18n-tpl="tpl.onlyLeft" data-i18n-vars="' +
+        i18nVars({ count: n }) +
+        '">Only ' +
+        n +
+        " left</span>"
+      );
+    }
+    function stockBadgeHtml(p) {
+      if (p.comingSoon) {
+        return p.estimatedBatchDate && typeof p.estimatedBatchDate === "string"
+          ? '<span class="stock-badge badge-batch-date">Batch: ' +
+              escapeHtml(p.estimatedBatchDate) +
+              "</span>"
+          : "";
+      }
+      if (typeof p.stock !== "number" || isSoldOut(p)) return "";
+      if (p.stockByOption === true) {
+        const left = selectedStock(p);
+        const inner =
+          typeof left === "number" && left > 0 && left <= LOW_STOCK_THRESHOLD
+            ? lowStockHtml(left)
+            : "";
+        return '<span class="card-size-stock">' + inner + "</span>";
+      }
+      if (p.stock <= LOW_STOCK_THRESHOLD) return lowStockHtml(p.stock);
+      return "";
+    }
+    function ratingHtml(p) {
+      if (!p.rating || !(p.rating.count >= 1)) return "";
+      const full = Math.max(0, Math.min(5, Math.round(p.rating.value)));
+      let stars = "";
+      for (let i = 0; i < 5; i++) stars += i < full ? "★" : "☆";
+      const reviewWord = p.rating.count === 1 ? "review" : "reviews";
+      const valueText = p.rating.value.toFixed(1);
+      const plural = p.rating.count === 1 ? "One" : "Other";
+      const ratingVars = i18nVars({ value: valueText, count: p.rating.count });
+      return (
+        '<div class="card-rating">' +
+        '<span aria-hidden="true">' +
+        stars +
+        "</span>" +
+        '<span class="card-rating-count" aria-hidden="true" data-i18n-tpl="tpl.cardRatingVisible' +
+        plural +
+        '" data-i18n-vars="' +
+        ratingVars +
+        '">' +
+        valueText +
+        " &middot; " +
+        p.rating.count +
+        " " +
+        reviewWord +
+        "</span>" +
+        '<span class="sr-only" data-i18n-tpl="tpl.cardRatingSr' +
+        plural +
+        '" data-i18n-vars="' +
+        ratingVars +
+        '">Rated ' +
+        valueText +
+        " out of 5 stars, " +
+        p.rating.count +
+        " " +
+        reviewWord +
+        "</span>" +
+        "</div>"
+      );
+    }
+    function tagPillsHtml(p) {
+      const tags = (p.tags || []).filter(function (t) {
+        return t !== "bestseller";
+      });
+      if (!tags.length) return "";
+      return (
+        '<div class="tag-pills">' +
+        tags
+          .map(function (t) {
+            return '<span class="tag-pill">' + (TAG_LABELS[t] || escapeHtml(t)) + "</span>";
+          })
+          .join("") +
+        "</div>"
+      );
+    }
+    function ingredientsHtml(p) {
+      if (!enableIngredients || !p.ingredients || !p.ingredients.length) return "";
+      const label =
+        (p.ingredientsLabel && p.ingredientsLabel.trim()) ||
+        (p.category === "apparel" || p.category === "potions" ? "Materials" : "Ingredients");
+      const items = p.ingredients
+        .map(function (i) {
+          return "<li>" + escapeHtml(i) + "</li>";
+        })
+        .join("");
+      const note = p.ingredientsNote
+        ? '<p class="ingredients-note">' + escapeHtml(p.ingredientsNote) + "</p>"
+        : "";
+      return (
+        '<details class="card-ingredients">' +
+        "<summary>" +
+        escapeHtml(label) +
+        "</summary>" +
+        "<ul>" +
+        items +
+        "</ul>" +
+        note +
+        '<p class="ingredients-caveat">Have a sensitivity or allergy? Double-check this list before use, and message us with any questions.</p>' +
+        "</details>"
+      );
+    }
+    function variantSelectHtml(p) {
+      if (!cardHasPicker(p)) return "";
+      let firstAvailableSelected = false;
+      let selectedLabel = "";
+      let longestLabel = 0;
+      const pricesDiffer = p.variants.options.some(function (o) {
+        return o && Number(o.priceDelta);
+      });
+      const options = p.variants.options
+        .map(function (o) {
+          const delta = o.priceDelta || 0;
+          let priceSuffix = "";
+          let stateAttrs = "";
+          longestLabel = Math.max(longestLabel, String(o.label || "").length);
+          if (o.soldOut) {
+            stateAttrs = ' disabled aria-disabled="true"';
+            priceSuffix = " — sold out";
+          } else {
+            if (pricesDiffer && typeof p.price === "number") {
+              priceSuffix = " \u00b7 " + formatMoney(p.price + (Number(delta) || 0));
+            }
+            if (!firstAvailableSelected) {
+              firstAvailableSelected = true;
+              selectedLabel = String(o.label || "");
+              stateAttrs = " selected";
+            }
+          }
+          return (
+            '<option value="' +
+            escapeHtml(o.label) +
+            '" data-delta="' +
+            delta +
+            '"' +
+            stateAttrs +
+            ">" +
+            escapeHtml(o.label) +
+            priceSuffix +
+            "</option>"
+          );
+        })
+        .join("");
+      const selectId = "variant-select-" + escapeHtml(p.id);
+      return (
+        '<label class="variant-select-wrap" for="' +
+        selectId +
+        '">' +
+        '<span class="variant-select-label">' +
+        escapeHtml(p.variants.name) +
+        "</span>" +
+        '<select class="variant-select" id="' +
+        selectId +
+        '" name="variant" data-base-price="' +
+        p.price +
+        '" data-i18n-tpl-aria-label="tpl.variantFor" data-i18n-vars="' +
+        i18nVars({ variant: p.variants.name, product: p.name }) +
+        '" aria-label="' +
+        escapeHtml(p.variants.name) +
+        " for " +
+        escapeHtml(p.name) +
+        '">' +
+        options +
+        "</select>" +
+        (longestLabel > VARIANT_LABEL_MIRROR_CHARS
+          ? '<span class="variant-selected-full" aria-hidden="true">' +
+            escapeHtml(selectedLabel) +
+            "</span>"
+          : "") +
+        "</label>"
+      );
+    }
+    function cardAddToCartHtml(p) {
+      if (p.id === "yallternative-gift-card") {
+        return '<a href="#gift-cards" class="btn btn-outline btn-sm">Configure Card</a>';
+      }
+      const options = p.variants && Array.isArray(p.variants.options) ? p.variants.options : [];
+      const availableOptions = options.filter(function (o) {
+        return !o.soldOut;
+      });
+      if (p.comingSoon) {
+        if (enableAlerts) {
+          return (
+            '<button type="button" class="btn btn-ghost btn-sm yl-notify-toggle" data-notify-for="' +
+            escapeHtml(p.id) +
+            '" aria-expanded="false">Notify Me When in Stock</button>'
+          );
+        }
+        return '<button type="button" class="btn btn-outline btn-sm" disabled aria-disabled="true">Coming Soon</button>';
+      }
+      if (isSoldOut(p)) {
+        if (enableAlerts) {
+          return (
+            '<button type="button" class="btn btn-ghost btn-sm yl-notify-toggle" data-notify-for="' +
+            escapeHtml(p.id) +
+            '" aria-expanded="false">Notify Me When in Stock</button>'
+          );
+        }
+        return '<button type="button" class="btn btn-outline btn-sm" disabled aria-disabled="true">Sold Out</button>';
+      }
+      let variantAttrs = "";
+      if (availableOptions.length) {
+        const optionsStr = availableOptions
+          .map(function (o) {
+            const delta = o.priceDelta || 0;
+            const sign = delta < 0 ? "-" : "+";
+            return escapeHtml(o.label) + "[" + sign + Math.abs(delta).toFixed(2) + "]";
+          })
+          .join("|");
+        variantAttrs =
+          ' data-item-custom1-name="' +
+          escapeHtml(p.variants.name) +
+          '" data-item-custom1-options="' +
+          optionsStr +
+          '" data-item-custom1-value="' +
+          escapeHtml(availableOptions[0].label) +
+          '"';
+      }
+      const capLeft = selectedStock(p);
+      const stockAttrs =
+        typeof capLeft === "number" && capLeft > 0
+          ? ' data-item-max-quantity="' + capLeft + '"'
+          : "";
+      return (
+        '<button type="button" class="btn btn-primary btn-sm yl-add-item"' +
+        ' data-item-id="' +
+        escapeHtml(p.id) +
+        '" data-item-name="' +
+        escapeHtml(p.name) +
+        '" data-item-price="' +
+        p.price.toFixed(2) +
+        '" data-item-description="' +
+        escapeHtml(p.blurb || "") +
+        '" data-item-image="' +
+        escapeHtml(p.image || "") +
+        '" data-item-categories="' +
+        escapeHtml(p.category || "") +
+        '"' +
+        variantAttrs +
+        stockAttrs +
+        ">Add to Cart</button>"
+      );
+    }
+    function cardGalleryStaticHtml(p, idx) {
+      const isLcp = idx === 0;
+      const mediaHtml = pictureFromManifest(p.image, MANIFEST, {
+        alt: (p.imageAlt && String(p.imageAlt).trim()) || p.name,
+        width: 600,
+        height: 510,
+        loading: isLcp ? "eager" : "lazy",
+        fetchpriority: isLcp ? "high" : undefined,
+        sizes: CARD_IMAGE_SIZES
+      });
+      const extra = Array.isArray(p.images) ? p.images : [];
+      const allImages = [p.image].concat(extra);
+      const linkOpen =
+        '<a class="card-media-link" href="products/' +
+        escapeHtml(p.id) +
+        '.html" tabindex="-1" aria-hidden="true">';
+      if (allImages.length <= 1) {
+        return linkOpen + mediaHtml + "</a>";
+      }
+      const slides = allImages
+        .map(function (imgPath, i) {
+          if (i === 0) {
+            return '<div class="card-gallery-slide active" data-idx="0">' + mediaHtml + "</div>";
+          }
+          return (
+            '<div class="card-gallery-slide" data-idx="' +
+            i +
+            '" data-image="' +
+            escapeHtml(imgPath) +
+            '"></div>'
+          );
+        })
+        .join("");
+      const dots = allImages
+        .map(function (_, i) {
+          return (
+            '<button type="button" class="card-gallery-dot' +
+            (i === 0 ? " active" : "") +
+            '" data-idx="' +
+            i +
+            '" tabindex="' +
+            (i === 0 ? "0" : "-1") +
+            '" data-i18n-tpl-aria-label="tpl.viewPhotoOf" data-i18n-vars="' +
+            i18nVars({ n: i + 1, total: allImages.length, product: p.name }) +
+            '" aria-label="View photo ' +
+            (i + 1) +
+            " of " +
+            allImages.length +
+            " for " +
+            escapeHtml(p.name) +
+            '" aria-pressed="' +
+            (i === 0 ? "true" : "false") +
+            '"></button>'
+          );
+        })
+        .join("");
+      return (
+        '<div class="card-gallery" data-count="' +
+        allImages.length +
+        '" data-product-id="' +
+        escapeHtml(p.id) +
+        '">' +
+        linkOpen +
+        slides +
+        "</a>" +
+        '<div class="card-gallery-dots">' +
+        dots +
+        "</div></div>"
+      );
+    }
+
     const cardsHtml = shopOrder
       .map(function (p, idx) {
-        return renderStaticProductCardHtml(p, MANIFEST, CATEGORY_LABEL, { eager: idx < 4 });
+        const catLabel = CATEGORY_LABEL[p.category] || p.category || "";
+        const unavailable = !!p.comingSoon || isSoldOut(p);
+        const shownPrice = cardDisplayPrice(p);
+        const defaultOpt = cardDefaultOpt(p);
+        const vRule = unavailable
+          ? null
+          : matchingVolumeRule(p, defaultOpt ? defaultOpt.label : undefined);
+        let volumeNoteHtml = "";
+        if (vRule) {
+          const promoFormatted =
+            vRule.label || vRule.minQuantity + "+ for " + formatMoney(vRule.unitPrice) + " each";
+          volumeNoteHtml =
+            '<p class="volume-pricing-note" data-i18n-tpl="tpl.volumeNote" data-i18n-vars="' +
+            i18nVars({
+              base: formatMoney(shownPrice),
+              min: String(vRule.minQuantity),
+              price: formatMoney(vRule.unitPrice)
+            }) +
+            '">' +
+            formatMoney(shownPrice) +
+            " each · " +
+            escapeHtml(promoFormatted) +
+            " (Mix &amp; Match)</p>";
+        }
+        const pointsBadgeHtml = loyaltyCfg.enabled
+          ? '<span class="alt-points-badge">' +
+            escapeHtml(loyaltyCfg.emoji) +
+            ' Earn <span class="pts-val">' +
+            Math.floor(shownPrice * loyaltyCfg.rate) +
+            "</span> " +
+            escapeHtml(loyaltyCfg.name) +
+            "</span>"
+          : "";
+        const compareBtnHtml =
+          p.id !== "yallternative-gift-card"
+            ? '<button class="card-compare-btn" type="button" data-id="' +
+              escapeHtml(p.id) +
+              '" data-compare-id="' +
+              escapeHtml(p.id) +
+              '" aria-pressed="false" aria-label="' +
+              escapeHtml("Compare " + p.name) +
+              '">' +
+              COMPARE_ICON_SVG +
+              "<span>Compare</span></button>"
+            : "";
+        const wishBtnHtml =
+          '<button class="wish-btn" type="button" data-id="' +
+          escapeHtml(p.id) +
+          '" aria-pressed="false" data-i18n-tpl-aria-label="tpl.saveForLater" data-i18n-vars="' +
+          i18nVars({ product: p.name }) +
+          '" aria-label="' +
+          escapeHtml("Save " + p.name + " for later") +
+          '">' +
+          WISH_HEART_SVG +
+          "</button>";
+        return (
+          '        <article class="card reveal' +
+          (unavailable ? " card-unavailable" : "") +
+          '" data-id="' +
+          escapeHtml(p.id) +
+          '" data-category="' +
+          escapeHtml(p.category || "") +
+          '">\n' +
+          '          <div class="card-media">' +
+          cardGalleryStaticHtml(p, idx) +
+          cardFlagHtml(p) +
+          wishBtnHtml +
+          "</div>\n" +
+          '          <div class="card-body">\n' +
+          '            <div class="card-topline"><span class="card-cat">' +
+          escapeHtml(catLabel) +
+          "</span>" +
+          compareBtnHtml +
+          "</div>\n" +
+          '            <h3><a class="card-title-link" href="products/' +
+          escapeHtml(p.id) +
+          '.html">' +
+          escapeHtml(p.name) +
+          "</a></h3>\n" +
+          (ratingHtml(p) ? "            " + ratingHtml(p) + "\n" : "") +
+          '            <p class="card-blurb">' +
+          escapeHtml(p.blurb || "") +
+          "</p>\n" +
+          (tagPillsHtml(p) ? "            " + tagPillsHtml(p) + "\n" : "") +
+          (ingredientsHtml(p) ? "            " + ingredientsHtml(p) + "\n" : "") +
+          '            <div class="card-foot">\n' +
+          (variantSelectHtml(p) ? "              " + variantSelectHtml(p) + "\n" : "") +
+          (volumeNoteHtml ? "              " + volumeNoteHtml + "\n" : "") +
+          (pointsBadgeHtml
+            ? '              <div class="card-meta">' + pointsBadgeHtml + "</div>\n"
+            : "") +
+          '              <div class="card-foot-row">\n' +
+          '                <div class="card-price-block">' +
+          cardPriceHtml(p) +
+          stockBadgeHtml(p) +
+          "</div>\n" +
+          "                " +
+          cardAddToCartHtml(p) +
+          "\n" +
+          "              </div>\n" +
+          "            </div>\n" +
+          "          </div>\n" +
+          "        </article>"
+        );
       })
       .join("\n");
-    const updatedShopGrid = shopHtmlForGrid.replace(shopCatalogRe, function (m, start, end) {
+    let updatedShopGrid = shopHtmlForGrid.replace(shopCatalogRe, function (m, start, end) {
       return start + "\n" + cardsHtml + "\n        " + end;
     });
+    const shopPreloadRe =
+      /(<!-- SHOP_LCP_PRELOAD:START -->)[\s\S]*?(<!-- SHOP_LCP_PRELOAD:END -->)/;
+    if (shopPreloadRe.test(updatedShopGrid) && shopOrder.length && shopOrder[0].image) {
+      const preloadTag = preloadFromManifest(shopOrder[0].image, MANIFEST, CARD_IMAGE_SIZES).trim();
+      updatedShopGrid = updatedShopGrid.replace(shopPreloadRe, function (m, start, end) {
+        return start + "\n" + preloadTag + "\n" + end;
+      });
+    }
     if (updatedShopGrid !== shopHtmlForGrid) writeFile("shop.html", updatedShopGrid);
   })();
 
