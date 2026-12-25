@@ -208,7 +208,13 @@ import { checkRateLimit } from "./state/rate-limit.js";
 // three Netlify functions, all reading and writing the same Stripe objects,
 // each with its own copy of the string. The functions are retired and the
 // version is pinned once, in routes/stripe.js.
-import { STRIPE_API_VERSION, deleteCoupon, expireSession, stripePost } from "./routes/stripe.js";
+import {
+  STRIPE_API_VERSION,
+  cancelPaymentIntent,
+  deleteCoupon,
+  expireSession,
+  stripePost
+} from "./routes/stripe.js";
 import { isGiftCardCode } from "./routes/gift-cards.js";
 import {
   ALERT_WINDOW_MS,
@@ -1911,6 +1917,8 @@ export function routeOf(pathname) {
 }
 
 const ROUTES = {
+  "/express-checkout": (request, env, origin, ctx) =>
+    handleExpressCheckout(request, env, ctx, origin),
   "/gift-card-balance": handleGiftCardBalance,
   // "Does this code work, and for how much?" (routes/promo-preview.js). The
   // pricer is handed in rather than imported there, so the route file and
@@ -2950,6 +2958,573 @@ async function handleCheckout(request, env, ctx, origin) {
       console.error("Checkout failed:", err && err.stack ? err.stack : err);
       return json({ error: "Checkout failed. Please try again." }, 400, origin, env);
     }
+  }
+}
+
+/**
+ * Normalize a client-supplied shipping or billing address from Stripe Express
+ * Checkout Element (`shippingaddresschange` / `confirm`).
+ */
+function normalizeExpressAddress(raw) {
+  if (!raw || typeof raw !== "object") return null;
+  const country = String(raw.country || "")
+    .trim()
+    .toUpperCase()
+    .slice(0, 2);
+  const state = String(raw.state || "")
+    .trim()
+    .slice(0, 40);
+  const postalCode = String(raw.postal_code || raw.postalCode || "")
+    .trim()
+    .slice(0, 20);
+  const city = String(raw.city || "")
+    .trim()
+    .slice(0, 80);
+  const line1 = String(raw.line1 || "")
+    .trim()
+    .slice(0, 120);
+  const line2 = String(raw.line2 || "")
+    .trim()
+    .slice(0, 120);
+  if (!country && !postalCode && !state) return null;
+  return { country, state, postal_code: postalCode, city, line1, line2 };
+}
+
+/**
+ * Calls Stripe Tax Calculations API when Stripe Tax is active and a destination
+ * address is available so Express Checkout Element shows exact destination tax
+ * before `stripe.confirmPayment` runs.
+ */
+async function calculateExpressTax(env, lineItems, discountCents, shippingCents, address, source) {
+  if (!address || !address.country) return { taxCents: 0, calculationId: null };
+  const taxableLines = lineItems.filter((li) => !li.noTax && li.unitAmount > 0 && li.qty > 0);
+  const grossTaxable = taxableLines.reduce((sum, li) => sum + li.unitAmount * li.qty, 0);
+  if (grossTaxable <= 0 && !(shippingCents > 0)) return { taxCents: 0, calculationId: null };
+
+  const params = new URLSearchParams();
+  params.append("currency", "usd");
+  params.append("customer_details[address][country]", address.country);
+  if (address.state) params.append("customer_details[address][state]", address.state);
+  if (address.postal_code) {
+    params.append("customer_details[address][postal_code]", address.postal_code);
+  }
+  if (address.city) params.append("customer_details[address][city]", address.city);
+  if (address.line1) params.append("customer_details[address][line1]", address.line1);
+  params.append("customer_details[address_source]", source === "billing" ? "billing" : "shipping");
+
+  let remainingDiscount = Math.min(Math.max(0, Math.round(discountCents || 0)), grossTaxable);
+  let idx = 0;
+  taxableLines.forEach((li, i) => {
+    const lineGross = li.unitAmount * li.qty;
+    let lineDiscount = 0;
+    if (remainingDiscount > 0 && grossTaxable > 0) {
+      lineDiscount =
+        i === taxableLines.length - 1
+          ? remainingDiscount
+          : Math.min(remainingDiscount, Math.round((remainingDiscount * lineGross) / grossTaxable));
+      remainingDiscount -= lineDiscount;
+    }
+    const netAmount = Math.max(0, lineGross - lineDiscount);
+    params.append(`line_items[${idx}][amount]`, String(netAmount));
+    params.append(`line_items[${idx}][reference]`, truncate(li.productId || li.name || `L${idx}`, 64));
+    params.append(`line_items[${idx}][tax_behavior]`, "exclusive");
+    if (li.taxCode) params.append(`line_items[${idx}][tax_code]`, li.taxCode);
+    idx++;
+  });
+  if (idx === 0) return { taxCents: 0, calculationId: null };
+
+  if (shippingCents > 0) {
+    params.append("shipping_cost[amount]", String(shippingCents));
+    params.append("shipping_cost[tax_behavior]", "exclusive");
+    params.append("shipping_cost[tax_code]", TAX_CODE_SHIPPING);
+  }
+
+  const calc = await stripePost(env, "/tax/calculations", params);
+  if (!calc || typeof calc.tax_amount_exclusive !== "number") {
+    return { taxCents: 0, calculationId: null };
+  }
+  return {
+    taxCents: Math.max(0, Math.round(calc.tax_amount_exclusive)),
+    calculationId: typeof calc.id === "string" ? calc.id : null
+  };
+}
+
+function buildExpressShippingRates(hasPhysicalItems, shippingCents) {
+  if (!hasPhysicalItems) return [];
+  if (shippingCents === 0) {
+    return [
+      {
+        id: "free-shipping",
+        displayName: "Free shipping",
+        amount: 0
+      }
+    ];
+  }
+  return [
+    {
+      id: "standard-shipping",
+      displayName: "Standard shipping",
+      amount: shippingCents
+    }
+  ];
+}
+
+function buildExpressDisplayLineItems(lineItems, discountCents, giftCardDiscountCents, shippingCents, taxCents) {
+  const out = lineItems.map((li) => ({
+    name: li.qty > 1 ? `${li.name} x${li.qty}` : li.name,
+    amount: li.unitAmount * li.qty
+  }));
+  if (discountCents > 0) out.push({ name: "Promo discount", amount: -discountCents });
+  if (giftCardDiscountCents > 0) out.push({ name: "Gift card", amount: -giftCardDiscountCents });
+  if (shippingCents > 0) out.push({ name: "Shipping", amount: shippingCents });
+  if (taxCents > 0) out.push({ name: "Sales tax", amount: taxCents });
+  return out;
+}
+
+/**
+ * Compact JSON summary of express line items stored in PaymentIntent metadata
+ * (Stripe metadata values cap at 500 chars) so stripe-webhook.js can persist
+ * order history and send itemized confirmation emails without a Checkout Session.
+ */
+function serializeExpressItems(lineItems) {
+  const compact = lineItems.map((li) => ({
+    id: li.productId || "",
+    n: truncate(li.name || "", 60),
+    q: li.qty,
+    a: li.unitAmount,
+    v: li.variant ? truncate(li.variant, 40) : "",
+    k: li.kind || "product"
+  }));
+  let raw = JSON.stringify(compact);
+  if (raw.length <= 490) return raw;
+  const slim = compact.map((c) => ({ id: c.id, n: truncate(c.n, 28), q: c.q, a: c.a }));
+  raw = JSON.stringify(slim);
+  return raw.length <= 490 ? raw : "";
+}
+
+/**
+ * POST /api/express-checkout
+ *
+ * Server-authoritative backend for Stripe Express Checkout Element (deferred-
+ * intent payment mode) mounted in the cart drawer and on product pages.
+ *
+ * Supports two actions:
+ *   - `action: "quote"`  recalculates catalog pricing, bundle/volume discounts,
+ *     shipping ($10 flat / free at $40 threshold), promo code, gift card, and
+ *     destination-based Stripe Tax on `shippingaddresschange` / `shippingratechange`
+ *     without reserving stock or creating a PaymentIntent.
+ *   - `action: "create"` (default) runs the same server-authoritative pricing,
+ *     creates a PaymentIntent (`automatic_payment_methods[enabled]=true`),
+ *     reserves inventory via `reserveForCheckout`, and holds any gift card on
+ *     the GiftCardLedger Durable Object before returning `client_secret`.
+ */
+async function handleExpressCheckout(request, env, ctx, origin) {
+  let limit = { success: true, source: "none" };
+  try {
+    limit = await checkRateLimit(env, `checkout:${clientIp(request)}`, {
+      ...CHECKOUT_RATE_LIMIT,
+      failOpen: true
+    });
+  } catch (err) {
+    console.error("express-checkout rate limit unavailable, failing open:", err);
+  }
+  if (!limit.success) {
+    return json(
+      { error: "Too many checkout attempts. Please wait a minute and try again." },
+      429,
+      origin,
+      env
+    );
+  }
+
+  let createdPiId = null;
+  try {
+    const body = await request.json();
+    const action =
+      body && typeof body.action === "string" && body.action.trim().toLowerCase() === "quote"
+        ? "quote"
+        : "create";
+    const items = body && body.items;
+    if (!Array.isArray(items) || items.length === 0) {
+      return json({ error: "Cart is empty or invalid." }, 400, origin, env);
+    }
+    if (items.length > MAX_LINE_ITEMS) {
+      return json({ error: "Too many line items." }, 400, origin, env);
+    }
+
+    const rawPickup = body && (body.pickupMarket || body.pickup_market);
+    if (rawPickup && typeof rawPickup === "string" && rawPickup.trim()) {
+      throw new ClientError(
+        "Market pick-up orders use standard Checkout so we can pin the market location."
+      );
+    }
+
+    const catalog = await loadCatalog(env, ctx);
+    const metadata = { yl_checkout_flow: "express" };
+
+    const rawDiscount =
+      body && (body.discount_code !== undefined ? body.discount_code : body.discountCode);
+    if (rawDiscount && typeof rawDiscount === "string") {
+      const cleanDiscount = rawDiscount
+        // eslint-disable-next-line no-control-regex
+        .replace(/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/g, "")
+        .trim()
+        .toUpperCase();
+      if (cleanDiscount) metadata.discount_code = truncate(cleanDiscount, 100);
+    }
+
+    const availability = await availabilityForCheckout(env, catalog);
+    const allocation = allocateStock(items, catalog, availability);
+    if (uncountedTickets(allocation, availability).length) {
+      throw new ClientError(TICKETS_UNCOUNTED_MESSAGE, 503);
+    }
+
+    const { lineItems, retentionProductIds, retentionCategories } = buildLineItems(
+      catalog,
+      items,
+      allocation,
+      env,
+      metadata,
+      availability
+    );
+
+    const uniqueRetentionIds = Array.from(new Set(retentionProductIds));
+    const uniqueRetentionCategories = Array.from(new Set(retentionCategories));
+    if (uniqueRetentionIds.length) {
+      metadata.retention_product_ids = truncate(uniqueRetentionIds.join(","), 490);
+    }
+    if (uniqueRetentionCategories.length) {
+      metadata.retention_categories = truncate(uniqueRetentionCategories.join(","), 490);
+    }
+
+    const totalCents = lineItems.reduce((sum, li) => sum + li.unitAmount * li.qty, 0);
+    const physicalSubtotalCents = lineItems
+      .filter((li) => !li.isGiftCard && !li.isTicket)
+      .reduce((sum, li) => sum + li.unitAmount * li.qty, 0);
+    const hasPhysicalItems = physicalSubtotalCents > 0;
+    metadata.yl_has_physical = hasPhysicalItems ? "true" : "false";
+
+    const shippingAddress = normalizeExpressAddress(body && (body.shippingAddress || body.shipping_address));
+    const billingAddress = normalizeExpressAddress(body && (body.billingAddress || body.billing_address));
+
+    if (hasPhysicalItems && shippingAddress && shippingAddress.country && shippingAddress.country !== "US") {
+      throw new ClientError("We currently ship physical orders within the United States only.", 400);
+    }
+
+    const freeShippingThresholdCents = resolveFreeShippingThresholdCents(catalog);
+    const flatShippingRateCents = 1000;
+    const qualifiesForFreeShipping =
+      freeShippingThresholdCents > 0 && physicalSubtotalCents >= freeShippingThresholdCents;
+    const shippingCents =
+      hasPhysicalItems && !qualifiesForFreeShipping ? flatShippingRateCents : 0;
+
+    if (physicalSubtotalCents >= resolveFreeGiftThresholdCents(catalog)) {
+      metadata.free_gift = "true";
+      lineItems.push({
+        name: FREE_GIFT_LINE_NAME,
+        image: null,
+        description: null,
+        unitAmount: 0,
+        qty: 1,
+        isGiftCard: false,
+        taxCode: null,
+        noTax: true
+      });
+    }
+
+    const isGift = Boolean(
+      body &&
+        (body.is_gift_order === true ||
+          body.is_gift_order === "true" ||
+          body.isGiftOrder === true ||
+          body.isGiftOrder === "true")
+    );
+    if (isGift && hasPhysicalItems) {
+      metadata.is_gift_order = "true";
+      const rawGiftMessage =
+        body && (body.gift_message !== undefined ? body.gift_message : body.giftMessage);
+      if (typeof rawGiftMessage === "string") {
+        metadata.gift_message = rawGiftMessage
+          // eslint-disable-next-line no-control-regex
+          .replace(/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/g, "")
+          .trim()
+          .slice(0, 500);
+      } else {
+        metadata.gift_message = "";
+      }
+    }
+
+    const cartHasGiftCardProduct = lineItems.some((li) => li.isGiftCard);
+    const rawGiftCard = body && (body.giftCardCode || body.gift_card_code);
+    let appliedGiftCardDiscountCents = 0;
+    let appliedGiftCardCode = null;
+
+    if (rawGiftCard && typeof rawGiftCard === "string") {
+      if (cartHasGiftCardProduct) {
+        throw new ClientError(
+          "Gift cards cannot be used to buy another gift card. Remove the gift card code or check out separately.",
+          400
+        );
+      }
+      if (metadata.discount_code) {
+        throw new ClientError(PROMO_COPY.gift_card_conflict, 400, {
+          promo: { code: metadata.discount_code, applied: false, reason: "gift_card_conflict" }
+        });
+      }
+      if (!isGiftCardCode(rawGiftCard)) {
+        throw new ClientError("That gift card code doesn't look right. Please check it.");
+      }
+      if (!env.GIFT_CARD_LEDGER) {
+        throw new ClientError("Gift cards are temporarily unavailable. Please try again shortly.");
+      }
+      const ledger = giftCardLedger(env, rawGiftCard);
+      let snapshot;
+      try {
+        snapshot = await ledger.getBalance();
+      } catch (err) {
+        if (err instanceof LedgerError) snapshot = null;
+        else throw err;
+      }
+      let availableCents = snapshot && snapshot.issued ? snapshot.balanceCents : 0;
+      if (
+        action === "create" &&
+        snapshot &&
+        snapshot.issued &&
+        snapshot.pendingCents > 0 &&
+        availableCents < totalCents
+      ) {
+        availableCents = await reclaimUnpaidHolds(
+          env,
+          ledger,
+          availableCents,
+          priorSessionIds(body)
+        );
+      }
+      if (!(availableCents > 0)) {
+        throw new ClientError("That gift card has no balance left.");
+      }
+      appliedGiftCardDiscountCents = Math.min(totalCents, availableCents);
+      const dueAfterCardCents = totalCents - appliedGiftCardDiscountCents + shippingCents;
+      if (dueAfterCardCents > 0 && dueAfterCardCents < STRIPE_MIN_CHARGE_CENTS) {
+        appliedGiftCardDiscountCents = Math.max(
+          0,
+          totalCents + shippingCents - STRIPE_MIN_CHARGE_CENTS
+        );
+      }
+      if (appliedGiftCardDiscountCents > 0) {
+        appliedGiftCardCode = ledger.code;
+        metadata.gift_card_redeemed_code = ledger.code;
+        metadata.gift_card_amount_applied_cents = String(appliedGiftCardDiscountCents);
+        metadata.gift_card_original_balance_cents = String(availableCents);
+      }
+    }
+
+    let promoDiscountCents = 0;
+    let promoOutcome = null;
+    if (metadata.discount_code) {
+      const promoCode = metadata.discount_code;
+      const promoCodesOn = (await loadSiteSettings(env, ctx)).enablePromoCodes !== false;
+      const refuse = (reason, message) => {
+        throw new ClientError(message, 400, {
+          promo: { code: promoCode, applied: false, reason }
+        });
+      };
+      if (cartHasGiftCardProduct) {
+        refuse("gift_card_purchase", PROMO_COPY.gift_card_purchase);
+      } else if (!promoCodesOn) {
+        refuse("disabled", PROMO_COPY.disabled);
+      } else {
+        const found = await findPromotionCode(env, promoCode);
+        if (found === null) {
+          throw new ClientError(PROMO_COPY.unavailable, 503, {
+            promo: { code: promoCode, applied: false, reason: "unavailable" }
+          });
+        }
+        const verdict = found
+          ? evaluatePromotion(found, totalCents)
+          : { valid: false, reason: "unknown", error: PROMO_COPY.unknown };
+        if (!verdict.valid) {
+          throw new ClientError(verdict.error, 400, {
+            promo: {
+              code: promoCode,
+              applied: false,
+              reason: verdict.reason,
+              ...(verdict.minimumAmountCents ? { minimumAmountCents: verdict.minimumAmountCents } : {})
+            }
+          });
+        }
+        if (await welcomeCodeOwnerHasOrdered(env, found)) {
+          throw new ClientError(PROMO_COPY.first_order_only, 400, {
+            promo: { code: promoCode, applied: false, reason: "rejected" }
+          });
+        }
+        promoDiscountCents = Math.min(totalCents, Math.max(0, Number(verdict.estimatedDiscountCents) || 0));
+        metadata.discount_code = truncate(verdict.code || promoCode, 100);
+        promoOutcome = {
+          code: metadata.discount_code,
+          applied: true,
+          estimatedDiscountCents: promoDiscountCents
+        };
+      }
+    }
+
+    const totalDiscountCents = promoDiscountCents + appliedGiftCardDiscountCents;
+    const taxEnabled = await isTaxEnabled(env, ctx);
+    let taxCents = 0;
+    let taxCalculationId = null;
+    const taxAddress = hasPhysicalItems ? shippingAddress : billingAddress || shippingAddress;
+    if (taxEnabled && taxAddress && taxAddress.country) {
+      const taxCalc = await calculateExpressTax(
+        env,
+        lineItems,
+        totalDiscountCents,
+        shippingCents,
+        taxAddress,
+        hasPhysicalItems ? "shipping" : "billing"
+      );
+      taxCents = taxCalc.taxCents;
+      taxCalculationId = taxCalc.calculationId;
+    }
+
+    const amountCents = Math.max(0, totalCents - totalDiscountCents) + shippingCents + taxCents;
+    const shippingRates = buildExpressShippingRates(hasPhysicalItems, shippingCents);
+    const displayLineItems = buildExpressDisplayLineItems(
+      lineItems,
+      promoDiscountCents,
+      appliedGiftCardDiscountCents,
+      shippingCents,
+      taxCents
+    );
+
+    if (action === "quote") {
+      return json(
+        {
+          ok: true,
+          amountCents,
+          subtotalCents: totalCents,
+          discountCents: promoDiscountCents,
+          giftCardDiscountCents: appliedGiftCardDiscountCents,
+          shippingCents,
+          taxCents,
+          taxCalculationId,
+          currency: "usd",
+          hasPhysicalItems,
+          shippingRates,
+          lineItems: displayLineItems,
+          ...(promoOutcome ? { promo: promoOutcome } : {})
+        },
+        200,
+        origin,
+        env
+      );
+    }
+
+    if (amountCents < STRIPE_MIN_CHARGE_CENTS) {
+      throw new ClientError(
+        "Use standard Checkout to complete orders covered in full by a gift card or discount.",
+        400
+      );
+    }
+
+    metadata.yl_subtotal_cents = String(totalCents);
+    metadata.yl_shipping_cents = String(shippingCents);
+    metadata.yl_tax_cents = String(taxCents);
+    if (promoDiscountCents > 0) metadata.yl_discount_cents = String(promoDiscountCents);
+    if (taxCalculationId) metadata.yl_tax_calculation_id = truncate(taxCalculationId, 120);
+    const serializedItems = serializeExpressItems(lineItems);
+    if (serializedItems) metadata.yl_items = serializedItems;
+
+    if (Object.keys(metadata).length > MAX_METADATA_KEYS) {
+      throw new ClientError("Please split orders of more than 12 gift cards into separate checkouts.");
+    }
+
+    const params = new URLSearchParams();
+    params.append("amount", String(amountCents));
+    params.append("currency", "usd");
+    params.append("automatic_payment_methods[enabled]", "true");
+
+    const rawEmail = body && (body.email || body.receiptEmail || body.receipt_email);
+    if (typeof rawEmail === "string" && rawEmail.trim() && rawEmail.includes("@")) {
+      params.append("receipt_email", truncate(stripControlChars(rawEmail).trim(), 250));
+    }
+    if (hasPhysicalItems && shippingAddress && shippingAddress.country) {
+      const shipName =
+        (body && typeof body.shippingName === "string" && body.shippingName.trim()) ||
+        (body && typeof body.name === "string" && body.name.trim()) ||
+        "Express Checkout Customer";
+      params.append("shipping[name]", truncate(stripControlChars(shipName), 200));
+      params.append("shipping[address][country]", shippingAddress.country);
+      if (shippingAddress.state) params.append("shipping[address][state]", shippingAddress.state);
+      if (shippingAddress.postal_code) {
+        params.append("shipping[address][postal_code]", shippingAddress.postal_code);
+      }
+      if (shippingAddress.city) params.append("shipping[address][city]", shippingAddress.city);
+      if (shippingAddress.line1) params.append("shipping[address][line1]", shippingAddress.line1);
+      if (shippingAddress.line2) params.append("shipping[address][line2]", shippingAddress.line2);
+    }
+    Object.keys(metadata).forEach((key) => {
+      params.append(`metadata[${key}]`, metadata[key]);
+    });
+
+    const pi = await stripePost(env, "/payment_intents", params);
+    if (!pi || !pi.id || !pi.client_secret) {
+      throw new Error("Stripe rejected the express PaymentIntent");
+    }
+    createdPiId = pi.id;
+
+    const checkoutHolds = holdsFromAllocation(items, allocation, CUSTOM_BOX_ID);
+    const held = await reserveForCheckout(env, pi.id, checkoutHolds);
+    if (!held.ok) {
+      await cancelPaymentIntent(env, pi.id).catch(() => {});
+      if (held.uncounted) throw new ClientError(TICKETS_UNCOUNTED_MESSAGE, 503);
+      throw new ClientError(`Sold out: ${held.name}`, 400, unavailableDetails(held.refusal));
+    }
+
+    if (appliedGiftCardCode && appliedGiftCardDiscountCents > 0) {
+      try {
+        await giftCardLedger(env, appliedGiftCardCode).reserve({
+          sessionId: pi.id,
+          cents: appliedGiftCardDiscountCents
+        });
+      } catch (err) {
+        if (!(err instanceof LedgerError)) throw err;
+        await cancelPaymentIntent(env, pi.id).catch(() => {});
+        await releaseInventoryForSession({ id: pi.id }, env, "gift-card-unwind").catch(() => {});
+        throw new ClientError("That gift card balance changed; please re-apply it.", 409);
+      }
+    }
+
+    return json(
+      {
+        clientSecret: pi.client_secret,
+        client_secret: pi.client_secret,
+        paymentIntentId: pi.id,
+        amountCents,
+        subtotalCents: totalCents,
+        discountCents: promoDiscountCents,
+        giftCardDiscountCents: appliedGiftCardDiscountCents,
+        shippingCents,
+        taxCents,
+        taxCalculationId,
+        currency: "usd",
+        hasPhysicalItems,
+        shippingRates,
+        lineItems: displayLineItems,
+        ...(promoOutcome ? { promo: promoOutcome } : {})
+      },
+      200,
+      origin,
+      env
+    );
+  } catch (err) {
+    if (createdPiId && !(err instanceof ClientError)) {
+      await cancelPaymentIntent(env, createdPiId).catch(() => {});
+    }
+    if (err instanceof ClientError) {
+      return json(clientErrorBody(err), err.status || 400, origin, env);
+    }
+    console.error("Express checkout failed:", err && err.stack ? err.stack : err);
+    return json({ error: "Express checkout failed. Please try again." }, 400, origin, env);
   }
 }
 

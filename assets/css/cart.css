@@ -631,7 +631,8 @@
   }
   /* When the dock has something to say (a refusal, the Undo notice) the
      payment-method badges give up their row to it. */
-  .yl-cart-foot-dock:has(.yl-cart-error, .yl-cart-undo-notice) > .yl-cart-trust-badges {
+  .yl-cart-foot-dock:has(.yl-cart-error, .yl-cart-undo-notice) > .yl-cart-trust-badges,
+  .yl-cart-foot-dock:has(.yl-cart-error, .yl-cart-undo-notice) > .yl-cart-express-slot {
     display: none;
   }
   /* cart.js marks a dock that has outgrown the drawer; it then scrolls with
@@ -691,9 +692,19 @@
     grid-area: checkout;
     min-height: 48px;
   }
-  .yl-cart-foot-dock > .yl-cart-trust-badges {
+  .yl-cart-foot-dock > .yl-cart-trust-badges,
+  .yl-cart-foot-dock > .yl-cart-express-slot {
     grid-area: badges;
   }
+}
+.yl-cart-trust-badges[hidden] {
+  display: none !important;
+}
+.yl-cart-express-slot:not([hidden]) {
+  margin-top: 6px;
+}
+.pdp-express-mount:not([hidden]) {
+  margin: 10px 0 6px;
 }
 .yl-cart-upsell {
   margin-bottom: 12px;

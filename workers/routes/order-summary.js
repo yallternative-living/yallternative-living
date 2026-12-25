@@ -44,6 +44,7 @@ import { STRIPE_API_BASE, STRIPE_API_VERSION } from "./stripe.js";
 export const ORDER_SUMMARY_RATE_LIMIT = { limit: 10, period: 60 };
 
 const SESSION_ID_RE = /^cs_(live|test)_[A-Za-z0-9]{8,255}$/;
+const PAYMENT_INTENT_ID_RE = /^pi_[A-Za-z0-9_]{8,255}$/;
 
 const NOT_FOUND_BODY = { found: false, error: "not_found" };
 
@@ -61,8 +62,12 @@ export async function handleOrderSummary(request, env, origin) {
   }
 
   const body = await readJson(request, "Please provide a session ID.");
-  const sessionId = String(body.sessionId || body.session_id || "").trim();
-  if (!SESSION_ID_RE.test(sessionId)) {
+  const rawId = String(
+    body.sessionId || body.session_id || body.paymentIntentId || body.payment_intent || ""
+  ).trim();
+  const isSession = SESSION_ID_RE.test(rawId);
+  const isPaymentIntent = !isSession && PAYMENT_INTENT_ID_RE.test(rawId);
+  if (!isSession && !isPaymentIntent) {
     return json({ found: false, error: "invalid_session_id" }, 400, origin, env);
   }
 
@@ -70,6 +75,62 @@ export async function handleOrderSummary(request, env, origin) {
   if (!key) throw new Error("order-summary: STRIPE_SECRET_KEY is not configured.");
 
   const doFetch = (env && env.fetchImpl) || fetch;
+  if (isPaymentIntent) {
+    const res = await doFetch(`${STRIPE_API_BASE}/payment_intents/${encodeURIComponent(rawId)}`, {
+      method: "GET",
+      headers: { Authorization: `Bearer ${key}`, "Stripe-Version": STRIPE_API_VERSION }
+    });
+    if (!res || !res.ok) {
+      if (res && (res.status === 404 || res.status === 400)) {
+        return json(NOT_FOUND_BODY, 404, origin, env);
+      }
+      throw new Error(`order-summary: Stripe returned ${res ? res.status : "no response"}.`);
+    }
+    const pi = await res.json();
+    const meta = (pi && pi.metadata) || {};
+    if (
+      !pi ||
+      pi.error ||
+      pi.id !== rawId ||
+      pi.status !== "succeeded" ||
+      meta.yl_checkout_flow !== "express"
+    ) {
+      return json(NOT_FOUND_BODY, 404, origin, env);
+    }
+    const giftCardApplied = Number.parseInt(meta.gift_card_amount_applied_cents, 10);
+    const promoDiscount = Number.parseInt(meta.yl_discount_cents, 10);
+    const subtotalMeta = Number.parseInt(meta.yl_subtotal_cents, 10);
+    const hasPhysical = meta.yl_has_physical !== "false";
+    const fulfillment = meta.pickup_market ? "pickup" : hasPhysical ? "ship" : "digital";
+    const totalDiscount =
+      (Number.isFinite(promoDiscount) && promoDiscount > 0 ? promoDiscount : 0) +
+      (Number.isFinite(giftCardApplied) && giftCardApplied > 0 ? giftCardApplied : 0);
+
+    return json(
+      {
+        found: true,
+        sessionId: pi.id,
+        paymentIntentId: pi.id,
+        status: "complete",
+        paymentStatus: "paid",
+        amountTotalCents: centsOrNull(pi.amount_received || pi.amount),
+        amountSubtotalCents: Number.isFinite(subtotalMeta)
+          ? subtotalMeta
+          : centsOrNull(pi.amount_received || pi.amount),
+        amountDiscountCents: totalDiscount,
+        giftCardAppliedCents:
+          Number.isFinite(giftCardApplied) && giftCardApplied > 0 ? giftCardApplied : 0,
+        createdAt: Number.isFinite(pi.created) ? pi.created : null,
+        currency: typeof pi.currency === "string" ? pi.currency.slice(0, 8) : "usd",
+        fulfillment
+      },
+      200,
+      origin,
+      env
+    );
+  }
+
+  const sessionId = rawId;
   const res = await doFetch(
     `${STRIPE_API_BASE}/checkout/sessions/${encodeURIComponent(sessionId)}`,
     {

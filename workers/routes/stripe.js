@@ -105,6 +105,19 @@ export async function expireSession(env, sessionId) {
 }
 
 /**
+ * Cancel a PaymentIntent that must not be paid (e.g., when an inventory or
+ * gift-card hold fails after PaymentIntent creation in Express Checkout).
+ */
+export async function cancelPaymentIntent(env, paymentIntentId) {
+  if (!paymentIntentId) return false;
+  const res = await fetch(
+    `${STRIPE_API_BASE}/payment_intents/${encodeURIComponent(paymentIntentId)}/cancel`,
+    { method: "POST", headers: authHeaders(env) }
+  );
+  return Boolean(res && res.ok);
+}
+
+/**
  * The Checkout Session behind a PaymentIntent. A charge carries no session
  * metadata, so this is how a refund finds what the gift card actually paid.
  *

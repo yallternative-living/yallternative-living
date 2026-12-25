@@ -596,11 +596,15 @@ function run() {
      not a fix for the disclosure itself. */
   var ADMIN_ROBOTS_TAG = "noindex, nofollow, noarchive";
 
+  var paymentPolicy = stripeOn
+    ? 'payment=(self "https://js.stripe.com" "https://checkout.stripe.com")'
+    : "payment=(self)";
+
   var otherHeaders = [
     ["X-Frame-Options", "DENY"],
     ["X-Content-Type-Options", "nosniff"],
     ["Referrer-Policy", "strict-origin-when-cross-origin"],
-    ["Permissions-Policy", "geolocation=(), microphone=(), camera=(), usb=(), payment=(self)"],
+    ["Permissions-Policy", "geolocation=(), microphone=(), camera=(), usb=(), " + paymentPolicy],
     // HSTS is safe to ship now (only takes effect over real HTTPS, which
     // every realistic static host serves by default) but actually being
     // added to browsers' preload list is a separate, manual step at

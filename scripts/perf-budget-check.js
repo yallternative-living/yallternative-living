@@ -38,7 +38,8 @@ const CORE_INITIAL_JS_CSS_GZ_BUDGET_KB = 185;
    left out of the core total, which is what EVERY page downloads. */
 const PAGE_BUDGETS_GZ_KB = {
   "assets/js/shop-tools.js": 8.5,
-  "assets/js/embedded-checkout.js": 2
+  "assets/js/embedded-checkout.js": 2,
+  "assets/js/express-checkout.js": 6
 };
 
 async function measureAsset(rel) {
