@@ -153,6 +153,7 @@
         var res = out.res;
         var data = out.data;
         var clientSecret = data?.clientSecret || data?.client_secret;
+        if (res?.ok) ctx.rememberCheckoutSession?.(data);
         if (res?.ok && stripePk && clientSecret) {
           return openEmbeddedCheckout(clientSecret, data.url || "", ctx).then((result) => {
             if (result?.mode === "hosted" || result?.mode === "hosted-fallback") {
