@@ -1633,6 +1633,7 @@
     giftMessage: "",
     isPickup: false,
     pickupMarket: "",
+    optionsOpen: null,
     storageNotice: "",
     shareCartNotice: ""
   };
@@ -2275,7 +2276,7 @@
 
   /* ---------------- Drawer UI ---------------- */
 
-  var drawer, itemsEl, footEl, liveEl, dispatchEl, dispatchLiveEl, seasonalNoticeEl;
+  var drawer, itemsEl, footEl, liveEl, dispatchEl, dispatchLiveEl, seasonalNoticeEl, milestonesEl;
   var lastDispatchMessage = null;
   /* Whatever had focus when the drawer opened -- the cart button, an Add to
      Cart button -- so close can hand it back instead of dumping the shopper
@@ -2309,11 +2310,13 @@
       "</div>" +
       '<div class="yl-cart-seasonal-notice" id="yl-cart-seasonal-notice" role="region" aria-label="Seasonal announcement" style="display:none;"></div>' +
       '<div class="yl-cart-dispatch-banner" id="yl-cart-dispatch-banner"></div>' +
+      '<div class="yl-cart-milestones-slot" id="yl-cart-milestones-slot" style="display:none;"></div>' +
       '<div class="yl-cart-items" id="yl-cart-items"></div>' +
       '<div class="yl-cart-foot" id="yl-cart-foot"></div>';
     document.body.appendChild(drawer);
     seasonalNoticeEl = drawer.querySelector("#yl-cart-seasonal-notice");
     dispatchEl = drawer.querySelector("#yl-cart-dispatch-banner");
+    milestonesEl = drawer.querySelector("#yl-cart-milestones-slot");
     itemsEl = drawer.querySelector("#yl-cart-items");
     footEl = drawer.querySelector("#yl-cart-foot");
 
@@ -3063,6 +3066,10 @@
       }
     }
     if (!state.items.length) {
+      if (milestonesEl) {
+        milestonesEl.innerHTML = "";
+        milestonesEl.style.display = "none";
+      }
       /* An empty drawer used to be a dead end: the sentence and nothing to
          tap (2026-09-04 rendered audit, every viewport). On shop.html the
          shopper is already looking at the catalogue, so the way out is to
@@ -3352,6 +3359,9 @@
                   : m.icon === "heart"
                     ? '<svg class="yl-cart-icon" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z"></path></svg>'
                     : '<svg class="yl-cart-icon" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 18V6a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2v11a1 1 0 0 0 1 1h2"></path><circle cx="7" cy="18" r="2"></circle><circle cx="17" cy="18" r="2"></circle><path d="M15 18H9"></path><path d="M19 18h2a1 1 0 0 0 1-1v-3.65a1 1 0 0 0-.22-.62l-3.48-4.35A1 1 0 0 0 17.52 8H14v10Z"></path></svg>';
+            var shortLabel = String(m.reward || "")
+              .replace(/^Free\s+Tracked\s+Shipping$/i, "Free shipping")
+              .replace(/^Free\s+Handcrafted\s+/i, "Free ");
             return (
               '<div class="yl-cart-milestone-pin' +
               (isReached ? " is-reached" : "") +
@@ -3363,7 +3373,11 @@
               pinIcon +
               "<span>$" +
               m.threshold +
-              "</span></div>"
+              "</span>" +
+              (shortLabel
+                ? '<span class="yl-cart-milestone-label">' + escapeHtml(shortLabel) + "</span>"
+                : "") +
+              "</div>"
             );
           })
           .join("");
@@ -3395,6 +3409,10 @@
         pinsHTML +
         "</div>" +
         "</div>";
+    }
+    if (milestonesEl) {
+      milestonesEl.innerHTML = shipHTML;
+      milestonesEl.style.display = shipHTML ? "block" : "none";
     }
 
     var siteCfg = (root.YL_CONTENT && root.YL_CONTENT.site) || {};
@@ -3775,25 +3793,63 @@
        scroll area a floor on a desktop-sized drawer; on a phone it drops the
        split entirely for one drawer-wide scroller with the dock pinned. */
     var trustBadgesHTML =
-      '<div class="yl-cart-trust-badges" role="group" aria-label="Accepted payment methods" style="display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:4px;margin-top:4px;font-size:10px;line-height:1.25;color:var(--paper-dim);">' +
-      '  <span class="yl-pay-badge" style="display:inline-flex;align-items:center;padding:1px 5px;border:1px solid var(--hide);border-radius:3px;font-weight:600;color:var(--paper);">Apple Pay</span>' +
-      '  <span class="yl-pay-badge" style="display:inline-flex;align-items:center;padding:1px 5px;border:1px solid var(--hide);border-radius:3px;font-weight:600;color:var(--paper);">Google Pay</span>' +
-      '  <span class="yl-pay-badge" style="display:inline-flex;align-items:center;padding:1px 5px;border:1px solid var(--hide);border-radius:3px;font-weight:600;color:var(--paper);">Link</span>' +
-      '  <span class="yl-pay-badge" style="display:inline-flex;align-items:center;padding:1px 5px;border:1px solid var(--hide);border-radius:3px;font-weight:600;color:var(--paper);">Cards</span>' +
-      '  <span class="yl-pay-trust-copy">Secure checkout via Stripe</span>' +
+      '<div class="yl-cart-trust-badges" role="group" aria-label="Accepted payment methods">' +
+      '<span class="yl-pay-badge">Apple Pay</span>' +
+      '<span class="yl-pay-badge">Google Pay</span>' +
+      '<span class="yl-pay-badge">Link</span>' +
+      '<span class="yl-pay-badge">Cards</span>' +
+      '<span class="yl-pay-trust-copy">Secure checkout via Stripe</span>' +
+      "</div>";
+
+    var activeOpts = [];
+    if (state.appliedGiftCards.length) {
+      activeOpts.push(
+        state.appliedGiftCards.length > 1
+          ? "Gift cards (" + state.appliedGiftCards.length + ")"
+          : "Gift card"
+      );
+    }
+    if (state.appliedPromo) activeOpts.push("Promo");
+    if (state.isGiftOrder || (state.giftMessage && state.giftMessage.trim())) {
+      activeOpts.push("Gift");
+    }
+    if (hasPhysical && state.isPickup) activeOpts.push("Pickup");
+    var hasActiveOption =
+      activeOpts.length > 0 || state.giftCardOpen || state.promoOpen || !!state.shareCartNotice;
+    var optionsExpanded = state.optionsOpen === null ? hasActiveOption : !!state.optionsOpen;
+    var orderOptionsHTML =
+      '<div class="yl-cart-options-wrap' +
+      (optionsExpanded ? " is-open" : "") +
+      '">' +
+      '<button type="button" class="yl-cart-options-toggle" aria-expanded="' +
+      (optionsExpanded ? "true" : "false") +
+      '" aria-controls="yl-cart-options-panel">' +
+      '<span class="yl-cart-options-head">' +
+      '<span class="yl-cart-options-title">Order options &amp; codes</span>' +
+      '<span class="yl-cart-options-sub">Gift card, promo, gift note, pickup, share</span>' +
+      "</span>" +
+      (activeOpts.length
+        ? '<span class="yl-cart-options-badge">' + escapeHtml(activeOpts.join(" · ")) + "</span>"
+        : "") +
+      '<svg class="yl-cart-icon yl-cart-options-chevron" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="9 18 15 12 9 6"></polyline></svg>' +
+      "</button>" +
+      '<div class="yl-cart-options-panel" id="yl-cart-options-panel"' +
+      (optionsExpanded ? "" : " hidden") +
+      ">" +
+      codesHTML +
+      (hasPhysical ? pickupHTML : "") +
+      giftOrderHTML +
+      shareCartHTML +
+      "</div>" +
       "</div>";
 
     var savedFootScroll = captureFootScroll();
     footEl.innerHTML =
       '<div class="yl-cart-foot-scroll">' +
-      codesHTML +
-      (hasPhysical ? pickupHTML : "") +
-      giftOrderHTML +
-      shipHTML +
+      orderOptionsHTML +
       volumeNudgesHTML +
       upsellHTML() +
       loyaltyHTML +
-      shareCartHTML +
       '<p class="yl-cart-note">Shipping &amp; sales tax finalized at checkout.</p>' +
       "</div>" +
       '<div class="yl-cart-foot-dock">' +
@@ -3813,6 +3869,15 @@
       "</div>";
     restoreFootScroll(savedFootScroll);
     syncDockHeight();
+
+    var optionsToggleBtn = footEl.querySelector(".yl-cart-options-toggle");
+    if (optionsToggleBtn) {
+      optionsToggleBtn.addEventListener("click", function () {
+        state.optionsOpen = !optionsExpanded;
+        render();
+        restoreFooterFocus(".yl-cart-options-toggle");
+      });
+    }
 
     var checkoutBtn = footEl.querySelector(".yl-cart-checkout");
     if (checkoutBtn) {
@@ -3937,6 +4002,7 @@
     if (giftOrderCb) {
       giftOrderCb.addEventListener("change", function () {
         state.isGiftOrder = giftOrderCb.checked;
+        state.optionsOpen = true;
         save();
         render();
         restoreFooterFocus("#yl-cart-giftorder-checkbox");
@@ -3992,6 +4058,7 @@
     if (pickupCb) {
       pickupCb.addEventListener("change", function () {
         state.isPickup = pickupCb.checked;
+        state.optionsOpen = true;
         if (pickupContainer) {
           pickupContainer.style.display = state.isPickup ? "block" : "none";
         }
@@ -4251,6 +4318,11 @@
       });
     }
     if (!p) return;
+    var beforeCard = upsellCard(p.id);
+    var beforeTop =
+      beforeCard && typeof beforeCard.getBoundingClientRect === "function"
+        ? beforeCard.getBoundingClientRect().top
+        : null;
     state.items = addToList(state.items, {
       id: p.id,
       name: p.name,
@@ -4269,6 +4341,16 @@
     state.upsellHoldTimer = setTimeout(releaseUpsellHold, UPSELL_HOLD_MS);
     save();
     render();
+    var afterCard = upsellCard(p.id);
+    if (
+      beforeTop !== null &&
+      afterCard &&
+      drawer &&
+      typeof afterCard.getBoundingClientRect === "function"
+    ) {
+      var shift = afterCard.getBoundingClientRect().top - beforeTop;
+      if (Math.abs(shift) > 1) drawer.scrollTop += shift;
+    }
     /* Focus stays on the card that was pressed (now reading "Added"), and
        the line it created is brought into view: on a phone the list is above
        the suggestions, so the add used to happen off screen. Not at once,
@@ -5002,6 +5084,7 @@
     state.appliedPromo = null;
     state.promoOpen = false;
     state.promoError = "";
+    state.optionsOpen = null;
     state.storageNotice = "";
     save();
     render();
