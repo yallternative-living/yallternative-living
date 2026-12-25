@@ -174,9 +174,6 @@ const PAYMENT_INTENT_RE = /^pi_[A-Za-z0-9]{1,255}$/;
 /** Stripe Checkout Session ids, for $0 / gift-card-covered orders with no PaymentIntent. */
 const SESSION_ID_RE = /^cs_[A-Za-z0-9_]{1,255}$/;
 
-/** Cap one unfulfilled list page (kept exported for compatibility). */
-export const MAX_UNFULFILLED_ORDERS = 100;
-
 /** Cap one admin orders list page across any scope. */
 export const MAX_FULFILLMENT_ORDERS = 200;
 

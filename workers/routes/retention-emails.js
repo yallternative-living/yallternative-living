@@ -263,8 +263,6 @@ function pointsLineText(pointsUrl) {
 /** Fallback intros when the matching `site.automations.*` CMS field is blank. */
 export const DEFAULT_USAGE_GUIDE_INTRO =
   "Here's how to actually use the thing, before you just smell it and put it on a shelf. (We see you. We do it too.)";
-export const DEFAULT_REVIEW_REQUEST_INTRO =
-  "You've had it a little while now, so: tell us the truth. Good, bad, or \"it's fine, I guess.\" We can take it, and the next person reading the page genuinely needs to know.";
 export const DEFAULT_RECOVERY_INTRO =
   "No judgment — checkout is a whole ordeal sometimes. Everything's still where you left it, and this link picks it right back up.";
 

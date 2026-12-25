@@ -37,9 +37,6 @@
 const STRIPE_API_VERSION = "2026-06-24.dahlia";
 const STRIPE_API_BASE = "https://api.stripe.com/v1";
 
-/** Metadata keys the merchant sets on the PaymentIntent to drive the status page. */
-export const FULFILMENT_KEYS = ["fulfillment_status", "tracking_url", "shipped_at"];
-
 const NOT_FOUND = Object.freeze({ found: false, error: "not_found" });
 
 function isSessionId(value) {
