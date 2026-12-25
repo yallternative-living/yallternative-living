@@ -56,9 +56,6 @@
 /** Stripe Checkout Sessions live at most 24h; a reservation must not outlive one. */
 export const RESERVATION_TTL_MS = 24 * 60 * 60 * 1000;
 
-/** Ledger entry kinds. `delta_cents` is always the effect on the spendable balance. */
-export const LEDGER_KINDS = ["issue", "reserve", "commit", "release", "expire", "restore"];
-
 export const GIFT_CARD_SCHEMA = [
   `CREATE TABLE IF NOT EXISTS card (
      code             TEXT    PRIMARY KEY,

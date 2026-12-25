@@ -78,14 +78,6 @@ export async function recordOrderEmail(db, kind, id, now = Date.now()) {
   return (res && res.meta && res.meta.changes) === 1;
 }
 
-/** @returns {Promise<object|null>} the raw row, for debugging and tests. */
-export async function getOrderEmail(db, kind, id) {
-  return db
-    .prepare("SELECT * FROM order_emails WHERE send_key = ?")
-    .bind(recordKey(kind, id))
-    .first();
-}
-
 /**
  * Cron housekeeping.
  *

@@ -104,8 +104,6 @@ export const MAX_SEED_STOCK = 1000000;
 /** seed_stock marker for a row whose product the owner stopped tracking. */
 export const UNTRACKED_SEED = -1;
 
-export const HOLD_STATES = ["active", "committed", "released", "restocked"];
-
 /** Below D1's 100-parameter limit per statement, with room for the fixed binds. */
 const BIND_CHUNK = 90;
 
@@ -117,11 +115,6 @@ export class InventoryError extends Error {
     this.code = code;
     this.productId = productId || null;
   }
-}
-
-/** True when the catalog tracks a count for this entry (a finite numeric `stock`). */
-export function isTracked(entry) {
-  return Boolean(entry) && typeof entry.stock === "number" && Number.isFinite(entry.stock);
 }
 
 /**
