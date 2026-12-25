@@ -230,7 +230,20 @@ async function run() {
   await test("gift-card.js inline fallback aborts stalled lookup and restores button when YL_FETCH_JSON is absent", async () => {
     const giftCardSrc = fs.readFileSync(path.join(ROOT, "assets/js/gift-card.js"), "utf8");
     const listeners = {};
-    const btn = { disabled: false, textContent: "Check Balance" };
+    const btn = {
+      disabled: false,
+      textContent: "Check Balance",
+      _attrs: {},
+      setAttribute(name, value) {
+        this._attrs[name] = String(value);
+      },
+      getAttribute(name) {
+        return Object.prototype.hasOwnProperty.call(this._attrs, name) ? this._attrs[name] : null;
+      },
+      removeAttribute(name) {
+        delete this._attrs[name];
+      }
+    };
     const resultEl = { hidden: true, innerHTML: "" };
     const inputEl = { value: "YALL-ABCD-EFGH-JKLM" };
     const formEl = {
@@ -299,11 +312,20 @@ async function run() {
 
     assert.strictEqual(typeof listeners.submit, "function", "submit handler registered");
     listeners.submit({ preventDefault() {} });
-    assert.strictEqual(btn.disabled, true, "button disables during request");
+    assert.strictEqual(
+      btn.getAttribute("aria-disabled"),
+      "true",
+      "button marks aria-disabled=true during request"
+    );
+    assert.strictEqual(btn.disabled, false, "button stays focusable (not disabled) during request");
 
     await new Promise((r) => setTimeout(r, 40));
     assert.strictEqual(aborted, true, "inline fallback aborts stalled request");
-    assert.strictEqual(btn.disabled, false, "button re-enables after timeout abort");
+    assert.strictEqual(
+      btn.getAttribute("aria-disabled"),
+      null,
+      "button clears aria-disabled after timeout abort"
+    );
     assert.strictEqual(btn.textContent, "Check Balance", "button label restored");
     assert.ok(resultEl.innerHTML.includes("Network error"), "error notice rendered");
   });

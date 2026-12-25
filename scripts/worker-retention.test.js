@@ -2698,12 +2698,12 @@ async function testShipNotice() {
   const orderEmails = await import("../workers/state/order-emails.js");
 
   /* --- the status vocabulary, against the page that shares it ------------ */
-  const mainJs = fs.readFileSync(path.join(ROOT, "assets", "js", "main.js"), "utf8");
-  const plainWords = mainJs.slice(
-    mainJs.indexOf("function orderStatusPlainWords"),
-    mainJs.indexOf("function formatOrderAmount")
+  const orderStatusJs = fs.readFileSync(path.join(ROOT, "assets", "js", "order-status.js"), "utf8");
+  const plainWords = orderStatusJs.slice(
+    orderStatusJs.indexOf("function orderStatusPlainWords"),
+    orderStatusJs.indexOf("function formatOrderAmount")
   );
-  assert(plainWords.length > 100, "orderStatusPlainWords was actually found in main.js");
+  assert(plainWords.length > 100, "orderStatusPlainWords was actually found in order-status.js");
   for (const status of mod.SHIPPED_STATUSES) {
     assert(
       plainWords.includes(`"${status}"`),

@@ -61,7 +61,7 @@ const rootFlag = args.indexOf("--root");
 const ROOT = rootFlag !== -1 ? path.resolve(args[rootFlag + 1]) : path.resolve(__dirname, "..");
 
 const JS_TARGET = "es2020";
-const JS_DIRS = ["assets/js", "assets/js/locales"];
+const JS_DIRS = ["assets/js", "assets/js/modules", "assets/js/locales"];
 const CSS_DIRS = ["assets/css"];
 /* Paths that must come out of this script byte-identical. sw.js is not under
    any of the directories above, but it is listed so a future re-organisation

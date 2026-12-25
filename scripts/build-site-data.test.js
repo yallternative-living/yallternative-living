@@ -535,8 +535,12 @@ assert(
     JSON.parse(b.replace(/^<script[^>]*>/, "").replace(/<\/script>$/, ""))
   );
   assert(
-    parsed.some((ld) => ld["@type"] === "Product" && ld.offers),
-    "PDP carries Product JSON-LD with offers"
+    parsed.some(
+      (ld) =>
+        (ld["@type"] === "Product" && ld.offers) ||
+        (ld["@type"] === "ProductGroup" && Array.isArray(ld.hasVariant) && ld.hasVariant.length > 1)
+    ),
+    "PDP carries Product or ProductGroup JSON-LD with offers"
   );
   assert(
     parsed.some((ld) => ld["@type"] === "BreadcrumbList"),
@@ -655,12 +659,12 @@ assert(
   );
 })();
 
-/* "Size & fit guide" beside an apparel page's size pills. The fit notes live
-   in a closed accordion well below them and nothing said so. */
+/* "Fit notes & sizing help" (uncharted) vs "Size & fit guide" (charted)
+   beside an apparel page's size pills. */
 (function () {
   const tee = {
     id: "fit-tee",
-    name: "Fit Tee",
+    name: "Y'allternative Fit Tee",
     category: "apparel",
     price: 30,
     image: "assets/img/x.jpg",
@@ -673,12 +677,15 @@ assert(
     "https://yallternativeliving.com",
     "Apparel"
   );
-  const link = '<a class="pdp-size-guide-link" href="#pdpFitGuide">Size &amp; fit guide</a>';
+  const link = '<a class="pdp-size-guide-link" href="#pdpFitGuide">Fit notes &amp; sizing help</a>';
   const group = teePdp.slice(
     teePdp.indexOf('<fieldset class="pdp-variant-group'),
     teePdp.indexOf("</fieldset>")
   );
-  assert(group.indexOf(link) !== -1, "apparel PDP: the size & fit link sits in the size group");
+  assert(
+    group.indexOf(link) !== -1 && group.indexOf("Size &amp; fit guide") === -1,
+    "uncharted apparel PDP: renders Fit notes & sizing help instead of Size & fit guide"
+  );
   assert(
     group.indexOf(link) > group.lastIndexOf('type="radio"') &&
       group.indexOf("<legend>") < group.indexOf(link) &&
@@ -695,6 +702,17 @@ assert(
       teePdp
     ),
     "the link's target is the How to Wear & Fit accordion"
+  );
+  const expectedMailto =
+    'href="mailto:hello@yallternativeliving.com?subject=Measurement%20request%3A%20Y&#39;allternative%20Fit%20Tee"';
+  assert(
+    teePdp.indexOf('class="pdp-fit-help"') !== -1 &&
+      teePdp.indexOf("Need exact measurements?") !== -1 &&
+      teePdp.indexOf(expectedMailto) !== -1 &&
+      teePdp.indexOf('href="../contact.html">Contact form</a>') !== -1 &&
+      teePdp.indexOf("customer covers exchange shipping") !== -1 &&
+      teePdp.indexOf('href="../policies.html">Full shipping &amp; returns policy</a>') !== -1,
+    "uncharted apparel PDP: includes measurement-inquiry fallback with encoded/escaped mailto, contact link, and exchange-shipping policy notice"
   );
   assert(
     /value="S"[^>]* data-sold-out="true">/.test(group) &&
@@ -715,13 +733,16 @@ assert(
   assert(
     chartedPdp.indexOf('href="#pdpSizeChart">Size &amp; fit guide</a>') !== -1 &&
       chartedPdp.indexOf('<section class="pdp-size-chart" id="pdpSizeChart"') !== -1 &&
-      chartedPdp.indexOf('id="pdpFitGuide"') === -1,
-    "a product with a size chart links to the chart instead of the accordion"
+      chartedPdp.indexOf('id="pdpFitGuide"') === -1 &&
+      chartedPdp.indexOf('class="pdp-fit-help"') === -1,
+    "a product with a size chart links to the chart as Size & fit guide and omits the uncharted fallback"
   );
 
   assert(
-    deltaPdp.indexOf("pdp-size-guide-link") === -1 && deltaPdp.indexOf('id="pdpFitGuide"') === -1,
-    "a non-apparel PDP with a Size picker gets no size & fit link and no stray target id"
+    deltaPdp.indexOf("pdp-size-guide-link") === -1 &&
+      deltaPdp.indexOf('id="pdpFitGuide"') === -1 &&
+      deltaPdp.indexOf('class="pdp-fit-help"') === -1,
+    "a non-apparel PDP with a Size picker gets no fit link, no stray target id, and no sizing fallback"
   );
   const bare = Object.assign({}, tee, { id: "fit-tee-bare" });
   delete bare.usageGuide;
@@ -856,18 +877,20 @@ eq(
   "generateProductJsonLd derives aggregateRating from productReviews when product.rating is unset"
 );
 
-// Variant-price product JSON-LD
+// Multi-variant product JSON-LD -> ProductGroup with hasVariant
 const variantProd = {
   id: "potion-var",
   name: "Magic Potion",
   category: "potions",
   price: 20.0,
+  blurb: "Hand-poured in a 2 oz bottle.",
   image: "assets/img/potion.jpg",
   variants: {
+    name: "Size",
     options: [
-      { label: "1oz", priceDelta: -5.0 },
-      { label: "2oz", priceDelta: 0 },
-      { label: "4oz", priceDelta: 10.0 }
+      { label: "1 oz", priceDelta: -5.0 },
+      { label: "2 oz", priceDelta: 0 },
+      { label: "4 oz", priceDelta: 10.0, soldOut: true }
     ]
   },
   rating: {
@@ -881,10 +904,36 @@ const variantLd = buildScript.generateProductJsonLd(
   "https://yallternativeliving.com",
   "Potions & Mists"
 );
-eq(variantLd.offers["@type"], "AggregateOffer", "Variant product generates AggregateOffer schema");
-eq(variantLd.offers.lowPrice, "15.00", "AggregateOffer lowPrice matches min variant");
-eq(variantLd.offers.highPrice, "30.00", "AggregateOffer highPrice matches max variant");
-eq(variantLd.offers.offerCount, 3, "AggregateOffer offerCount matches option count");
+eq(variantLd["@type"], "ProductGroup", "Multi-variant product generates ProductGroup schema");
+eq(variantLd.productGroupID, "potion-var", "ProductGroup productGroupID matches product id");
+eq(
+  variantLd.variesBy,
+  ["https://schema.org/size"],
+  "Size variant maps variesBy to https://schema.org/size"
+);
+eq(variantLd.hasVariant.length, 3, "ProductGroup hasVariant matches option count");
+eq(variantLd.hasVariant[0]["@type"], "Product", "hasVariant entries have @type Product");
+eq(variantLd.hasVariant[0].sku, "potion-var-1-oz", "hasVariant sku matches feed g:id format");
+eq(
+  variantLd.hasVariant[0].url,
+  "https://yallternativeliving.com/products/potion-var.html?variant=1%20oz",
+  "hasVariant url includes encoded ?variant= parameter"
+);
+eq(variantLd.hasVariant[0].size, "1 oz", "Size variant attaches size property on hasVariant");
+eq(
+  variantLd.hasVariant[0].description,
+  "Hand-poured in a 1 oz bottle.",
+  "Size variant substitutes active size in hasVariant description"
+);
+eq(variantLd.hasVariant[0].offers["@type"], "Offer", "hasVariant carries individual Offer");
+eq(variantLd.hasVariant[0].offers.price, "15.00", "hasVariant Offer price matches min variant");
+eq(variantLd.hasVariant[1].offers.price, "20.00", "hasVariant Offer price matches base variant");
+eq(variantLd.hasVariant[2].offers.price, "30.00", "hasVariant Offer price matches max variant");
+eq(
+  variantLd.hasVariant[2].offers.availability,
+  "https://schema.org/OutOfStock",
+  "soldOut variant Offer reports OutOfStock"
+);
 eq(
   variantLd.aggregateRating,
   {
@@ -894,7 +943,36 @@ eq(
     bestRating: "5",
     worstRating: "1"
   },
-  "generateProductJsonLd attaches AggregateRating when rating data exists"
+  "generateProductJsonLd attaches AggregateRating at the ProductGroup level"
+);
+
+// Non-Size multi-variant (e.g., Gift Card with Amount) omits variesBy, size, shippingDetails, and returnPolicy
+const giftCardGroupLd = buildScript.generateProductJsonLd(
+  {
+    id: "yallternative-gift-card",
+    name: "Digital Gift Card",
+    category: "gift-cards",
+    price: 10,
+    image: "assets/img/gift-card.png",
+    variants: {
+      name: "Amount",
+      options: [
+        { label: "Preset $10", priceDelta: 0 },
+        { label: "Preset $50", priceDelta: 40 }
+      ]
+    }
+  },
+  "https://yallternativeliving.com",
+  "Gift Cards"
+);
+eq(giftCardGroupLd["@type"], "ProductGroup", "Gift card with multiple amounts emits ProductGroup");
+eq(giftCardGroupLd.variesBy, undefined, "Amount variant omits unsupported variesBy property");
+eq(giftCardGroupLd.hasVariant[0].size, undefined, "Amount variant omits size property");
+assert(
+  giftCardGroupLd.hasVariant.every(
+    (v) => !v.offers.shippingDetails && !v.offers.hasMerchantReturnPolicy
+  ),
+  "Gift card omits shippingDetails and hasMerchantReturnPolicy on every variant Offer"
 );
 
 // Out of stock product
@@ -3062,6 +3140,230 @@ assert(
   } finally {
     if (fs.existsSync(draftPath)) fs.unlinkSync(draftPath);
   }
+})();
+
+// ---------------------------------------------------------------------------
+// Static discovery pre-rendering: index.html #featuredGrid, reviews.html,
+// and shop.html #bundlesList
+// ---------------------------------------------------------------------------
+(function () {
+  const catalog = JSON.parse(
+    fs.readFileSync(path.join(__dirname, "../assets/data/products.json"), "utf8")
+  );
+  const reviewsDoc = JSON.parse(
+    fs.readFileSync(path.join(__dirname, "../assets/data/site-reviews.json"), "utf8")
+  );
+  const allReviews = reviewsDoc.reviews || [];
+  const featuredProducts = (catalog.products || []).filter(function (p) {
+    return p && p.featured === true;
+  });
+
+  // 1. index.html #featuredGrid
+  const indexHtml = fs.readFileSync(path.join(__dirname, "../index.html"), "utf8");
+  const featuredMatch = /<!-- HOME_FEATURED:START -->([\s\S]*?)<!-- HOME_FEATURED:END -->/.exec(
+    indexHtml
+  );
+  assert(!!featuredMatch, "index.html contains HOME_FEATURED markers inside #featuredGrid");
+  const featuredInner = featuredMatch ? featuredMatch[1] : "";
+  assert(featuredProducts.length > 0, "catalog has featured products to pre-render");
+  featuredProducts.forEach(function (p) {
+    assert(
+      featuredInner.indexOf('href="products/' + p.id + '.html"') !== -1,
+      "index.html #featuredGrid pre-renders canonical link for featured product " + p.id
+    );
+  });
+  assert(
+    featuredInner.indexOf('loading="eager"') === -1 &&
+      featuredInner.indexOf('fetchpriority="high"') === -1,
+    "index.html #featuredGrid keeps all featured product images lazy-loaded (never eager/high)"
+  );
+  assert(
+    featuredInner.indexOf('loading="lazy"') !== -1,
+    "index.html #featuredGrid explicitly marks images loading=lazy"
+  );
+
+  // 2. reviews.html #reviewsDistribution, #reviewsGrid, <noscript>, and JSON-LD
+  const reviewsHtml = fs.readFileSync(path.join(__dirname, "../reviews.html"), "utf8");
+  const distMatch =
+    /<!--YL:reviews\.distribution-->([\s\S]*?)<!--\/YL:reviews\.distribution-->/.exec(reviewsHtml);
+  assert(!!distMatch, "reviews.html contains YL:reviews.distribution markers");
+  assert(
+    distMatch && distMatch[1].indexOf('class="review-distribution"') !== -1,
+    "reviews.html #reviewsDistribution pre-renders the rating distribution bar"
+  );
+
+  const listMatch = /<!--YL:reviews\.list-->([\s\S]*?)<!--\/YL:reviews\.list-->/.exec(reviewsHtml);
+  assert(!!listMatch, "reviews.html contains YL:reviews.list markers");
+  const listInner = listMatch ? listMatch[1] : "";
+  const renderedCardCount = (listInner.match(/class="quote-card review-card reveal"/g) || [])
+    .length;
+  eq(
+    renderedCardCount,
+    allReviews.length,
+    "reviews.html #reviewsGrid pre-renders all " + allReviews.length + " site reviews"
+  );
+  assert(
+    listInner.indexOf('href="products/sleep-salve.html"') !== -1,
+    "reviews.html #reviewsGrid links reviews to products/<id>.html"
+  );
+  assert(
+    reviewsHtml.indexOf("Keyword search and star rating filters require JavaScript") !== -1,
+    "reviews.html <noscript> explains filters require JS while static reviews remain readable"
+  );
+
+  const ldMatch = /<!--YL:reviews\.jsonLd-->([\s\S]*?)<!--\/YL:reviews\.jsonLd-->/.exec(
+    reviewsHtml
+  );
+  assert(!!ldMatch, "reviews.html contains YL:reviews.jsonLd markers");
+  const ldScriptMatch =
+    ldMatch && /<script type="application\/ld\+json">([\s\S]*?)<\/script>/.exec(ldMatch[1]);
+  assert(!!ldScriptMatch, "reviews.html YL:reviews.jsonLd contains a JSON-LD script block");
+  const reviewsLd = ldScriptMatch ? JSON.parse(ldScriptMatch[1]) : {};
+  const graph = Array.isArray(reviewsLd["@graph"]) ? reviewsLd["@graph"] : [];
+  assert(
+    graph.some(function (n) {
+      return n["@type"] === "WebPage";
+    }),
+    "reviews.html JSON-LD includes WebPage"
+  );
+  assert(
+    graph.some(function (n) {
+      return n["@type"] === "BreadcrumbList";
+    }),
+    "reviews.html JSON-LD includes BreadcrumbList"
+  );
+  const biz = graph.find(function (n) {
+    return n["@type"] === "LocalBusiness";
+  });
+  assert(
+    !!(biz && biz.aggregateRating && biz.aggregateRating["@type"] === "AggregateRating"),
+    "reviews.html JSON-LD includes AggregateRating"
+  );
+  eq(
+    biz && biz.aggregateRating && biz.aggregateRating.reviewCount,
+    allReviews.length,
+    "reviews.html JSON-LD AggregateRating reviewCount matches site-reviews.json"
+  );
+  eq(
+    biz && Array.isArray(biz.review) ? biz.review.length : 0,
+    allReviews.length,
+    "reviews.html JSON-LD includes all " + allReviews.length + " Review entities"
+  );
+
+  // 3. renderReviewCardHtmlStatic edge cases: verified buyer badge + HTML escaping + clamping
+  const unverifiedCard = buildScript.renderReviewCardHtmlStatic(
+    {
+      name: "Alice <script>alert(1)</script>",
+      rating: 99,
+      text: 'Great "salve" & <b>soothing</b>',
+      date: "2026-09-08",
+      verifiedBuyer: false,
+      ownerReply: "Thanks <img src=x onerror=alert(1)>"
+    },
+    { id: "sleep-salve", name: "Sleep Salve" }
+  );
+  assert(
+    unverifiedCard.indexOf("badge-verified") === -1,
+    "renderReviewCardHtmlStatic omits verified buyer badge when verifiedBuyer is false and no orderRef"
+  );
+  assert(
+    unverifiedCard.indexOf("<script>") === -1 && unverifiedCard.indexOf("<img ") === -1,
+    "renderReviewCardHtmlStatic escapes HTML in reviewer name, text, and ownerReply"
+  );
+  assert(
+    unverifiedCard.indexOf("★★★★★") !== -1 && unverifiedCard.indexOf("Rated 5 out of 5") !== -1,
+    "renderReviewCardHtmlStatic clamps out-of-range ratings to 5"
+  );
+  const orderRefCard = buildScript.renderReviewCardHtmlStatic(
+    { name: "Bob", rating: 4, text: "Nice", orderRef: "ORD-123" },
+    null
+  );
+  assert(
+    orderRefCard.indexOf("badge-verified") !== -1,
+    "renderReviewCardHtmlStatic renders verified buyer badge when orderRef is present"
+  );
+
+  // 4. shop.html #bundlesList + renderShopBundlesHtml edge cases
+  const shopHtml = fs.readFileSync(path.join(__dirname, "../shop.html"), "utf8");
+  const bundlesMatch = /<!-- SHOP_BUNDLES:START -->([\s\S]*?)<!-- SHOP_BUNDLES:END -->/.exec(
+    shopHtml
+  );
+  assert(!!bundlesMatch, "shop.html contains SHOP_BUNDLES markers inside #bundlesList");
+  const bundlesInner = bundlesMatch ? bundlesMatch[1] : "";
+  const productsById = {};
+  (catalog.products || []).forEach(function (p) {
+    productsById[p.id] = p;
+  });
+  const availableBundles = (catalog.bundles || []).filter(function (b) {
+    return (b.productIds || []).every(function (id) {
+      const p = productsById[id];
+      return p && !(p.comingSoon === true || p.stock === 0 || p.inStock === false);
+    });
+  });
+  assert(availableBundles.length > 0, "catalog has available gift bundles to pre-render");
+  availableBundles.forEach(function (b) {
+    assert(
+      bundlesInner.indexOf('data-bundle-id="' + b.id + '"') !== -1,
+      "shop.html #bundlesList pre-renders available bundle " + b.id
+    );
+  });
+
+  // Skip bundles with missing, comingSoon, or sold-out members
+  const syntheticBundlesHtml = buildScript.renderShopBundlesHtml(
+    [
+      {
+        id: "missing-member",
+        name: "Missing",
+        productIds: ["does-not-exist"],
+        discountPercent: 10
+      },
+      { id: "coming-soon-member", name: "Soon", productIds: ["cs-item"], discountPercent: 10 },
+      { id: "sold-out-member", name: "Empty", productIds: ["zero-stock"], discountPercent: 10 },
+      {
+        id: "good-set",
+        name: "Good <Set>",
+        productIds: ["ok-item"],
+        discountPercent: 10,
+        blurb: "Nice & cozy"
+      }
+    ],
+    {
+      "cs-item": {
+        id: "cs-item",
+        name: "Soon Item",
+        price: 10,
+        comingSoon: true,
+        image: "assets/img/logo.png"
+      },
+      "zero-stock": {
+        id: "zero-stock",
+        name: "Zero",
+        price: 10,
+        stock: 0,
+        image: "assets/img/logo.png"
+      },
+      "ok-item": {
+        id: "ok-item",
+        name: "OK Item",
+        price: 20,
+        stock: 5,
+        image: "assets/img/logo.png"
+      }
+    },
+    {}
+  );
+  assert(
+    syntheticBundlesHtml.indexOf("missing-member") === -1 &&
+      syntheticBundlesHtml.indexOf("coming-soon-member") === -1 &&
+      syntheticBundlesHtml.indexOf("sold-out-member") === -1,
+    "renderShopBundlesHtml skips bundles with missing, comingSoon, or sold-out members"
+  );
+  assert(
+    syntheticBundlesHtml.indexOf('data-bundle-id="good-set"') !== -1 &&
+      syntheticBundlesHtml.indexOf("$18") !== -1 &&
+      syntheticBundlesHtml.indexOf("Good &lt;Set&gt;") !== -1,
+    "renderShopBundlesHtml computes discounted price and escapes bundle fields"
+  );
 })();
 
 console.log(`\nbuild-site-data.test.js: ${passed} passed, ${failed} failed`);

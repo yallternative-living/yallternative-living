@@ -173,6 +173,218 @@ if (!fs.existsSync(cssPath)) {
   else fail("styles.css brace mismatch", openCount + " open vs " + closeCount + " close");
 }
 
+/* ---------- 2b) CSS Safari / WebKit parity ----------
+   Safari < 18 ignores unprefixed `backdrop-filter`, and iOS toolbars expand
+   and collapse the visible viewport so `100vh`-only `max-height` ceilings clip
+   bottom controls unless paired with a `100dvh` override. Parse each CSS block
+   with a stack so nested `@media` / `&` rules inside a selector never hide the
+   parent block's own declarations. */
+section("CSS Safari / WebKit parity");
+(function checkCssSafariParity() {
+  function parseCssBlocks(source) {
+    var blocks = [];
+    var stack = [];
+    var buf = "";
+    var line = 1;
+    var parenDepth = 0;
+    var quote = null;
+
+    function flushDecl(target, raw) {
+      var text = raw.trim();
+      if (!text) return;
+      var colon = text.indexOf(":");
+      if (colon === -1) return;
+      target.declarations.push({
+        prop: text.slice(0, colon).trim().toLowerCase(),
+        val: text
+          .slice(colon + 1)
+          .trim()
+          .replace(/\s+/g, " ")
+      });
+    }
+
+    for (var i = 0; i < source.length; i++) {
+      var ch = source[i];
+      var next = source[i + 1];
+
+      if (quote) {
+        buf += ch;
+        if (ch === "\n") line++;
+        if (ch === "\\" && next !== undefined) {
+          buf += next;
+          if (next === "\n") line++;
+          i++;
+        } else if (ch === quote) {
+          quote = null;
+        }
+        continue;
+      }
+
+      if (ch === "/" && next === "*") {
+        i += 2;
+        while (i < source.length && !(source[i] === "*" && source[i + 1] === "/")) {
+          if (source[i] === "\n") line++;
+          i++;
+        }
+        i++;
+        continue;
+      }
+
+      if (ch === '"' || ch === "'") {
+        quote = ch;
+        buf += ch;
+        continue;
+      }
+
+      if (ch === "\n") {
+        line++;
+        buf += ch;
+        continue;
+      }
+
+      if (ch === "(") {
+        parenDepth++;
+        buf += ch;
+        continue;
+      }
+      if (ch === ")") {
+        if (parenDepth > 0) parenDepth--;
+        buf += ch;
+        continue;
+      }
+
+      if (parenDepth === 0 && ch === ";") {
+        if (stack.length) flushDecl(stack[stack.length - 1], buf);
+        buf = "";
+        continue;
+      }
+
+      if (parenDepth === 0 && ch === "{") {
+        stack.push({
+          selector: buf.trim().replace(/\s+/g, " "),
+          startLine: line,
+          declarations: []
+        });
+        buf = "";
+        continue;
+      }
+
+      if (parenDepth === 0 && ch === "}") {
+        if (stack.length) {
+          var closed = stack.pop();
+          flushDecl(closed, buf);
+          blocks.push(closed);
+        }
+        buf = "";
+        continue;
+      }
+
+      buf += ch;
+    }
+
+    return blocks;
+  }
+
+  var parityFiles = ["assets/css/styles.css", "assets/css/cart.css"];
+  var backdropBlocksChecked = 0;
+  var vhMaxHeightBlocksChecked = 0;
+  var unprefixedBackdrop = [];
+  var vhOnlyMaxHeight = [];
+
+  parityFiles.forEach(function (rel) {
+    var full = path.join(ROOT, rel);
+    if (!fs.existsSync(full)) {
+      fail(rel, "missing");
+      return;
+    }
+    var src = fs.readFileSync(full, "utf8");
+    var blocks = parseCssBlocks(src);
+    blocks.forEach(function (block) {
+      var label = rel + ":" + block.startLine + " (" + (block.selector || "<anonymous>") + ")";
+      var backdropDecls = block.declarations.filter(function (d) {
+        return d.prop === "backdrop-filter";
+      });
+      if (backdropDecls.length) {
+        backdropBlocksChecked++;
+        var webkitBackdropDecls = block.declarations.filter(function (d) {
+          return d.prop === "-webkit-backdrop-filter";
+        });
+        backdropDecls.forEach(function (bd) {
+          var matched = webkitBackdropDecls.some(function (wd) {
+            return wd.val === bd.val;
+          });
+          if (!matched) {
+            unprefixedBackdrop.push(
+              label +
+                " has backdrop-filter: " +
+                bd.val +
+                " without matching -webkit-backdrop-filter"
+            );
+          }
+        });
+      }
+
+      var maxHeightDecls = block.declarations.filter(function (d) {
+        return d.prop === "max-height";
+      });
+      for (var j = 0; j < maxHeightDecls.length; j++) {
+        if (/\b100vh\b/i.test(maxHeightDecls[j].val)) {
+          vhMaxHeightBlocksChecked++;
+          var hasDvhAfter = false;
+          for (var k = j + 1; k < maxHeightDecls.length; k++) {
+            if (/\b100dvh\b/i.test(maxHeightDecls[k].val)) {
+              hasDvhAfter = true;
+              break;
+            }
+          }
+          if (!hasDvhAfter) {
+            vhOnlyMaxHeight.push(
+              label +
+                " declares max-height: " +
+                maxHeightDecls[j].val +
+                " without a 100dvh override"
+            );
+          }
+        }
+      }
+    });
+  });
+
+  if (!backdropBlocksChecked) {
+    fail(
+      "CSS backdrop-filter parity scan",
+      "0 backdrop-filter blocks found -- the parser or stylesheets changed and nothing was checked"
+    );
+  } else if (unprefixedBackdrop.length) {
+    unprefixedBackdrop.forEach(function (msg) {
+      fail("missing -webkit-backdrop-filter", msg);
+    });
+  } else {
+    ok(
+      "all " +
+        backdropBlocksChecked +
+        " backdrop-filter blocks across styles.css & cart.css carry matching -webkit-backdrop-filter"
+    );
+  }
+
+  if (!vhMaxHeightBlocksChecked) {
+    fail(
+      "CSS 100vh max-height parity scan",
+      "0 100vh max-height blocks found -- the parser or stylesheets changed and nothing was checked"
+    );
+  } else if (vhOnlyMaxHeight.length) {
+    vhOnlyMaxHeight.forEach(function (msg) {
+      fail("100vh max-height without 100dvh override", msg);
+    });
+  } else {
+    ok(
+      "all " +
+        vhMaxHeightBlocksChecked +
+        " 100vh max-height blocks across styles.css & cart.css carry a 100dvh override"
+    );
+  }
+})();
+
 /* ---------- 3) JSON-LD validity ---------- */
 section("JSON-LD validity");
 /* Every shipped page: the top-level ones AND the generated product and
@@ -874,7 +1086,10 @@ var PAIRS = [
   ["ink", "whiskey", 4.5, "badge/button text on whiskey fill (e.g. cart badge)"],
   ["paper-dim", "ink", 4.5, "muted body text on primary background"],
   ["paper-dim", "ink-2", 4.5, "muted body text on card background"],
-  ["paper-dim", "footer-bg", 4.5, "muted footer text on footer background"]
+  ["paper-dim", "footer-bg", 4.5, "muted footer text on footer background"],
+  ["control-border", "ink", 3.0, "interactive control border on primary background"],
+  ["control-border", "ink-2", 3.0, "interactive control border on card background"],
+  ["control-border", "ink-3", 3.0, "interactive control border on raised control surface"]
 ];
 
 [
@@ -1279,8 +1494,13 @@ section("Coming-soon PDPs: no false shipping/checkout, no false 'no reviews', ra
       } catch (e) {
         return;
       }
-      if (!parsed || parsed["@type"] !== "Product") return;
+      if (!parsed || (parsed["@type"] !== "Product" && parsed["@type"] !== "ProductGroup")) return;
       var imgs = [].concat(parsed.image || []);
+      if (Array.isArray(parsed.hasVariant)) {
+        parsed.hasVariant.forEach(function (v) {
+          if (v && v.image) imgs = imgs.concat(v.image);
+        });
+      }
       imgs.forEach(function (u) {
         if (/\.svg$/i.test(String(u))) svgInSocial.push(p.id + " JSON-LD image " + u);
       });
@@ -2987,6 +3207,7 @@ section("Every CMS feature switch is wired to real code");
     [
       "assets/js/main.js",
       "assets/js/shop-tools.js",
+      "assets/js/order-status.js",
       "assets/js/cart.js",
       "scripts/build-site-data.js"
     ]
@@ -3707,7 +3928,8 @@ try {
 
   var missingTriggers = [];
   var missingModals = [];
-  var missingScripts = [];
+  var eagerSearchScripts = [];
+  var eagerWebMcpScripts = [];
   var emojiViolations = [];
   var emojiRegex = /[\u{1F300}-\u{1F9FF}\u{2600}-\u{26FF}\u{2700}-\u{27BF}]/u;
 
@@ -3731,8 +3953,12 @@ try {
       missingModals.push(relPath);
     }
 
-    if (htmlContent.indexOf("search-data.js") === -1) {
-      missingScripts.push(relPath);
+    if (/<script[^>]+src="[^"]*search-data\.js[^"]*"/i.test(htmlContent)) {
+      eagerSearchScripts.push(relPath);
+    }
+
+    if (/<script[^>]+src="[^"]*webmcp-tools\.js[^"]*"/i.test(htmlContent)) {
+      eagerWebMcpScripts.push(relPath);
     }
 
     var modalStart = htmlContent.indexOf('id="global-search-modal"');
@@ -3775,13 +4001,58 @@ try {
     );
   }
 
-  if (missingScripts.length === 0) {
-    ok("All " + allPagesToVerify.length + " pages include search-data.js script tag");
+  if (eagerSearchScripts.length === 0) {
+    ok(
+      "Zero of " +
+        allPagesToVerify.length +
+        " pages eagerly load search-data.js (loaded on demand via ensureSearchIndexLoaded)"
+    );
   } else {
     fail(
-      "Pages missing search-data.js script",
-      missingScripts.slice(0, 5).join(", ") +
-        (missingScripts.length > 5 ? " and " + (missingScripts.length - 5) + " more" : "")
+      "Pages eagerly loading search-data.js",
+      eagerSearchScripts.slice(0, 5).join(", ") +
+        (eagerSearchScripts.length > 5 ? " and " + (eagerSearchScripts.length - 5) + " more" : "")
+    );
+  }
+
+  if (eagerWebMcpScripts.length === 0) {
+    ok(
+      "Zero of " +
+        allPagesToVerify.length +
+        " pages eagerly load webmcp-tools.js (feature-gated via ensureWebMcpLoaded)"
+    );
+  } else {
+    fail(
+      "Pages eagerly loading webmcp-tools.js",
+      eagerWebMcpScripts.slice(0, 5).join(", ") +
+        (eagerWebMcpScripts.length > 5 ? " and " + (eagerWebMcpScripts.length - 5) + " more" : "")
+    );
+  }
+
+  var mainJsForLazyLoad = fs.readFileSync(path.join(ROOT, "assets/js/main.js"), "utf8");
+  if (
+    mainJsForLazyLoad.indexOf("function ensureSearchIndexLoaded") !== -1 &&
+    mainJsForLazyLoad.indexOf("/assets/js/search-data.js?v=2.0") !== -1
+  ) {
+    ok(
+      "assets/js/main.js lazy-loads /assets/js/search-data.js?v=2.0 via ensureSearchIndexLoaded()"
+    );
+  } else {
+    fail(
+      "assets/js/main.js search lazy-loader",
+      "missing ensureSearchIndexLoaded() for /assets/js/search-data.js?v=2.0"
+    );
+  }
+
+  if (
+    mainJsForLazyLoad.indexOf("function ensureWebMcpLoaded") !== -1 &&
+    mainJsForLazyLoad.indexOf("/assets/js/webmcp-tools.js?v=2.0") !== -1
+  ) {
+    ok("assets/js/main.js feature-gates /assets/js/webmcp-tools.js?v=2.0 via ensureWebMcpLoaded()");
+  } else {
+    fail(
+      "assets/js/main.js WebMCP loader",
+      "missing ensureWebMcpLoaded() for /assets/js/webmcp-tools.js?v=2.0"
     );
   }
 
@@ -3872,19 +4143,78 @@ try {
         fail(prod.id + ": PDP JSON-LD block does not parse", err.message);
       }
     });
+    var prodOpts =
+      prod.variants && Array.isArray(prod.variants.options)
+        ? prod.variants.options.filter(function (o) {
+            return o && o.label;
+          })
+        : [];
+    var isMultiVariant = prodOpts.length > 1;
+    var expectedSchemaType = isMultiVariant ? "ProductGroup" : "Product";
     var productLd = pdpLd.find(function (ld) {
-      return ld["@type"] === "Product";
+      return ld["@type"] === "Product" || ld["@type"] === "ProductGroup";
     });
     var crumbLd = pdpLd.find(function (ld) {
       return ld["@type"] === "BreadcrumbList";
     });
     if (!productLd) {
-      fail(prod.id + ": PDP must carry Product JSON-LD", blocks.length + " block(s) found");
+      fail(
+        prod.id + ": PDP must carry " + expectedSchemaType + " JSON-LD",
+        blocks.length + " block(s) found"
+      );
+    } else if (productLd["@type"] !== expectedSchemaType) {
+      fail(
+        prod.id + ": PDP must carry " + expectedSchemaType + " JSON-LD",
+        "got @type " + productLd["@type"]
+      );
+    } else if (isMultiVariant) {
+      var groupUrlOk =
+        productLd.url === "https://yallternativeliving.com/products/" + prod.id + ".html";
+      var groupIdOk = productLd.productGroupID === prod.id;
+      var variantsArr = Array.isArray(productLd.hasVariant) ? productLd.hasVariant : [];
+      var digitalGroup = prod.id === "yallternative-gift-card";
+      var allVariantsOk =
+        variantsArr.length === prodOpts.length &&
+        variantsArr.every(function (v) {
+          var o = (v && v.offers) || {};
+          var vShippingOk = digitalGroup
+            ? !o.shippingDetails && !o.hasMerchantReturnPolicy
+            : Array.isArray(o.shippingDetails) && !!o.hasMerchantReturnPolicy;
+          return (
+            v &&
+            v["@type"] === "Product" &&
+            typeof v.sku === "string" &&
+            v.sku.length > 0 &&
+            typeof v.url === "string" &&
+            v.url.indexOf("?variant=") !== -1 &&
+            o["@type"] === "Offer" &&
+            typeof o.price === "string" &&
+            !!o.availability &&
+            vShippingOk
+          );
+        });
+      if (groupUrlOk && groupIdOk && allVariantsOk) {
+        ok(
+          prod.id +
+            ": PDP ProductGroup JSON-LD has productGroupID and " +
+            variantsArr.length +
+            " priced hasVariant offers"
+        );
+      } else {
+        fail(
+          prod.id + ": PDP ProductGroup JSON-LD incomplete",
+          JSON.stringify({
+            url: productLd.url,
+            productGroupID: productLd.productGroupID,
+            hasVariantCount: variantsArr.length,
+            expectedVariants: prodOpts.length,
+            allVariantsOk: allVariantsOk
+          })
+        );
+      }
     } else {
       var pdpOffers = productLd.offers || {};
-      var pdpPriceOk =
-        (pdpOffers["@type"] === "Offer" && typeof pdpOffers.price === "string") ||
-        (pdpOffers["@type"] === "AggregateOffer" && typeof pdpOffers.lowPrice === "string");
+      var pdpPriceOk = pdpOffers["@type"] === "Offer" && typeof pdpOffers.price === "string";
       var pdpUrlOk =
         productLd.url === "https://yallternativeliving.com/products/" + prod.id + ".html";
       var digital = prod.id === "yallternative-gift-card";
@@ -6141,30 +6471,55 @@ section("Milestone 4: Self-Hosted Localization Suite & Static QA Invariants");
   var merchantFeedPath = path.join(ROOT, "merchant-feed.xml");
   if (fs.existsSync(merchantFeedPath)) {
     var merchantFeedContent = fs.readFileSync(merchantFeedPath, "utf8");
-    var itemMatches = merchantFeedContent.match(/<item>/g) || [];
+    var itemBlocks = merchantFeedContent.match(/<item>[\s\S]*?<\/item>/g) || [];
     var hasCombinedSizes = /<g:size>[^<]*\/[^<]*<\/g:size>/.test(merchantFeedContent);
     var hasItemGroups = merchantFeedContent.indexOf("<g:item_group_id>") !== -1;
+    var apparelMissingAttrs = itemBlocks.filter(function (block) {
+      if (
+        block.indexOf("<g:google_product_category>Apparel &amp; Accessories") === -1 &&
+        block.indexOf("<g:google_product_category>Apparel & Accessories") === -1
+      ) {
+        return false;
+      }
+      return (
+        block.indexOf("<g:age_group>") === -1 ||
+        block.indexOf("<g:gender>") === -1 ||
+        block.indexOf("<g:color>") === -1
+      );
+    });
+    var keychainWithSize = itemBlocks.filter(function (block) {
+      return (
+        block.indexOf("<g:item_group_id>protection-keychain</g:item_group_id>") !== -1 &&
+        block.indexOf("<g:size>") !== -1
+      );
+    });
     if (
       merchantFeedContent.indexOf('xmlns:g="http://base.google.com/ns/1.0"') !== -1 &&
-      itemMatches.length >= 21 &&
+      itemBlocks.length >= 21 &&
       hasItemGroups &&
       !hasCombinedSizes &&
+      apparelMissingAttrs.length === 0 &&
+      keychainWithSize.length === 0 &&
       merchantFeedContent.indexOf("yallternative-gift-card") === -1
     ) {
       ok(
         "merchant-feed.xml emits " +
-          itemMatches.length +
-          " spec-compliant per-variant items with item_group_id and excludes the digital gift card"
+          itemBlocks.length +
+          " spec-compliant per-variant items with item_group_id, apparel attributes, and excludes the digital gift card"
       );
     } else {
       fail(
         "merchant-feed.xml",
         "failed GMC variant spec check (items=" +
-          itemMatches.length +
+          itemBlocks.length +
           ", item_group_id=" +
           hasItemGroups +
           ", combinedSizes=" +
           hasCombinedSizes +
+          ", apparelMissingAttrs=" +
+          apparelMissingAttrs.length +
+          ", keychainWithSize=" +
+          keychainWithSize.length +
           ")"
       );
     }

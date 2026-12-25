@@ -2476,6 +2476,11 @@ eq(
   "61px",
   "the bar publishes its measured height for whatever else is pinned to the bottom edge"
 );
+eq(
+  mockDocument.documentElement.style.scrollPaddingBottom || "",
+  "",
+  "syncStickyReserve leaves scroll-padding-bottom to CSS tokens rather than writing inline styles"
+);
 
 // A sliver of the button peeking in is not a usable button: the bar stays.
 observerCb([
@@ -2727,6 +2732,10 @@ eq(main.safeImageSrc(null), "", "safeImageSrc handles null");
    omission that reads as harmless in review, so assert the call is present at
    the sink rather than only testing the helper in isolation. */
 const mainJsSource = fs404.readFileSync(path404.join(repoRoot, "assets/js/main.js"), "utf8");
+const orderStatusJsSource = fs404.readFileSync(
+  path404.join(repoRoot, "assets/js/order-status.js"),
+  "utf8"
+);
 
 assert(
   mainJsSource.indexOf("(TAG_LABELS[t] || attrEsc(t))") !== -1,
@@ -2996,8 +3005,8 @@ mockWindow.YL_CONTENT = {
 mockWindow.YL_CONTENT = savedContent;
 ["enableOrderStatusLookup", "enableCountdownTicker", "enableApothecaryQuiz"].forEach((flag) => {
   assert(
-    mainJsSource.indexOf('siteFlagEnabled("' + flag + '")') !== -1,
-    `main.js actually reads ${flag}`
+    (mainJsSource + "\n" + orderStatusJsSource).indexOf('siteFlagEnabled("' + flag + '")') !== -1,
+    `main.js / order-status.js actually reads ${flag}`
   );
 });
 const contentJson = JSON.parse(
@@ -3195,8 +3204,8 @@ assert(
    The branch-by-branch behaviour lives in scripts/order-status-engine.test.js;
    what is asserted here is the shape of the module itself. */
 assert(
-  mainJsSource.indexOf('var ORDER_STATUS_ENDPOINT = "/api/order-status"') !== -1,
-  "main.js posts the lookup to the Worker route, same-origin via the /api/* proxy"
+  orderStatusJsSource.indexOf('var ORDER_STATUS_ENDPOINT = "/api/order-status"') !== -1,
+  "order-status.js posts the lookup to the Worker route, same-origin via the /api/* proxy"
 );
 ["sampleOrderItems", "slipItemsTableBody", "slipGiftMessageText", "reorderPastOrderBtn"].forEach(
   (needle) => {
@@ -4556,6 +4565,25 @@ eq(
     hostGrid.innerHTML.includes('href="https://www.instagram.com/p/abc/"'),
     true,
     "renderUgcFeed: an https instagram.com permalink keeps its View Post link"
+  );
+  eq(
+    hostGrid.innerHTML.includes('class="ugc-post-link" aria-label='),
+    false,
+    "renderUgcFeed: .ugc-post-link omits hardcoded aria-label so accessible name comes from DOM text"
+  );
+  eq(
+    hostGrid.innerHTML.includes(
+      'class="ugc-post-link">View Post <span aria-hidden="true">&#8599;</span>'
+    ),
+    true,
+    "renderUgcFeed: .ugc-post-link puts visible label first and hides decorative arrow from AT"
+  );
+  eq(
+    hostGrid.innerHTML.includes(
+      '<span class="sr-only" data-i18n-tpl="tpl.ugcPostContext" data-i18n-vars="{&quot;handle&quot;:&quot;@yallternativeliving&quot;}"> by @yallternativeliving (opens in new tab)</span></a>'
+    ),
+    true,
+    "renderUgcFeed: .ugc-post-link includes translated sr-only context with handle and new-tab notice"
   );
 
   // 6. Behold fetch guard: skip live requests on non-production hosts and

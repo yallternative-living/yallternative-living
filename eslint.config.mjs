@@ -37,6 +37,7 @@ export default [
   },
   {
     files: [
+      "scripts/a11y-focus-live.browser.test.js",
       "scripts/announcement-bar-crowding.browser.test.js",
       "scripts/cart-drawer-layout.browser.test.js",
       "scripts/cart-entry-points.browser.test.js",

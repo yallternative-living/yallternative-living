@@ -33,14 +33,33 @@
   var bundleMembersAvailable = utils.bundleMembersAvailable;
   var getLoyaltyConfig = utils.getLoyaltyConfig;
 
-  /* First-4-cards-eager applies only when the grid is showing its default,
+  var a11y =
+    (typeof window !== "undefined" && window.YL_A11y) ||
+    (typeof module !== "undefined" && module.exports && typeof require === "function"
+      ? require("./modules/a11y-focus-live.js")
+      : null);
+
+  function focusElementFallback(candidates, allowProgrammatic) {
+    if (a11y && a11y.focusFallback) {
+      return a11y.focusFallback(candidates, { allowProgrammatic: !!allowProgrammatic });
+    }
+    var list = Array.isArray(candidates) ? candidates : [candidates];
+    for (var i = 0; i < list.length; i++) {
+      var item = typeof list[i] === "string" ? qs(list[i]) : list[i];
+      if (!item || !item.focus || item.isConnected === false || item.hidden) continue;
+      if (allowProgrammatic && item.tabIndex < 0) item.setAttribute("tabindex", "-1");
+      item.focus();
+      return true;
+    }
+    return false;
+  }
+
+  /* First-card-eager applies only when the grid is showing its default,
      unfiltered order (state.filter === "all" in buildFilters, or the plain
      renderCards(shopGrid, data.products) call with no filter UI at all) --
-     that's the only time "first N cards" reliably means "the ones actually
-     above the fold on initial load." A filtered/sorted re-render already
-     happened after a deliberate user interaction, well after LCP, so it
-     always renders lazy. */
-  var EAGER_CARD_COUNT = 4;
+     restricting fetchpriority="high" to card 1 prevents cards 2..N from
+     competing with the mobile LCP image. */
+  var EAGER_CARD_COUNT = 1;
 
   /* Bilingual Spanish -> English apothecary search aliases (normalized via NFD
      diacritic stripping in tokenizeQuery). Runs strictly AFTER medicalQueryRoute
@@ -526,6 +545,11 @@
 
   /* ---------- Mobile nav ---------- */
   var syncOpenNavSheet = null;
+  var hdrListeners = [];
+  var hdrBottom = -1;
+  var hdrRaf = 0;
+  var hdrRO = null;
+  var hdrHint = 0;
   var navToggle = qs(".nav-toggle");
   var navLinks = qs(".nav-links");
   if (navToggle && navLinks) {
@@ -2013,11 +2037,9 @@
    */
   function cardGalleryHTML(p, opts) {
     opts = opts || {};
-    // eager: true is only ever passed for the first handful of cards on
-    // an initial, unfiltered page load (see renderCards) -- those are the
-    // ones actually above the fold and likely to be the page's real LCP
-    // element, so they should never be loading="lazy" (which hides them
-    // from the browser's preload scanner until JS finishes running).
+    // eager: true is only passed for the first card on an initial,
+    // unfiltered load (see renderCards) so only the LCP candidate gets
+    // fetchpriority="high" and loading="eager".
     var firstSlideOpts = opts.eager
       ? { width: 600, height: 510, loading: "eager", fetchpriority: "high" }
       : { width: 600, height: 510 };
@@ -3252,12 +3274,24 @@
   }
 
   /**
-   * Updates the text content of the header wishlist count badge.
+   * Updates the text content of the header wishlist count badge and keeps
+   * #wishToggle's aria-label aligned with the visible badge text (WCAG 2.5.3).
    */
   function updateWishBadge() {
     var badge = byId("wishCount");
     var count = getWishlist().length;
     if (badge) badge.textContent = count > 0 ? String(count) : "";
+    var toggle = document.getElementById("wishToggle");
+    if (toggle) {
+      var base =
+        toggle.getAttribute("data-base-aria-label") ||
+        toggle.getAttribute("aria-label") ||
+        "Open your saved items";
+      if (!toggle.getAttribute("data-base-aria-label")) {
+        toggle.setAttribute("data-base-aria-label", base);
+      }
+      toggle.setAttribute("aria-label", count > 0 ? base + ", " + count : base);
+    }
   }
 
   /* Cross-tab state synchronization for Wishlist, Recently Viewed & Theme */
@@ -3285,6 +3319,7 @@
     btn.id = "wishToggle";
     btn.type = "button";
     btn.setAttribute("aria-label", "Open your saved items");
+    btn.setAttribute("data-base-aria-label", "Open your saved items");
     btn.setAttribute("aria-expanded", "false");
     btn.setAttribute("aria-controls", "wishDrawer");
     btn.innerHTML = wishHeartSVG + '<span class="badge" id="wishCount" aria-live="polite"></span>';
@@ -3297,17 +3332,19 @@
     var backdrop = document.createElement("div");
     backdrop.className = "wish-backdrop";
     backdrop.id = "wishBackdrop";
-    var drawer = document.createElement("aside");
+    var drawer = document.createElement("div");
     drawer.className = "wish-drawer";
     drawer.id = "wishDrawer";
-    drawer.setAttribute("aria-label", "Saved items");
+    drawer.setAttribute("role", "dialog");
+    drawer.setAttribute("aria-modal", "true");
+    drawer.setAttribute("aria-labelledby", "wishDrawerTitle");
     /* Same off-canvas-but-still-in-the-DOM issue as the mobile nav below:
        closed just moves the drawer off-screen via transform, so its
        close/checkout/remove buttons stay tabbable and screen-reader-
        visible unless explicitly made inert while closed. */
     drawer.setAttribute("inert", "");
     drawer.innerHTML =
-      '<div class="wish-drawer-head"><h3>Saved For Later</h3>' +
+      '<div class="wish-drawer-head"><h3 id="wishDrawerTitle">Saved For Later</h3>' +
       '<button class="wish-drawer-close" id="wishClose" type="button" aria-label="Close saved items">&times;</button></div>' +
       '<div class="wish-drawer-body" id="wishBody"></div>' +
       '<div class="wish-drawer-foot">' +
@@ -3318,6 +3355,17 @@
     document.body.appendChild(drawer);
     backdrop.addEventListener("click", closeWishDrawer);
     byId("wishClose").addEventListener("click", closeWishDrawer);
+    /* Close and release background inert before cart.js's document-level click
+       handler opens #yl-cart-drawer, so the cart drawer is never left inert. */
+    drawer.addEventListener("click", function (e) {
+      if (
+        e.target &&
+        typeof e.target.closest === "function" &&
+        e.target.closest("[data-yl-cart-open], .yl-add-item, [data-yl-add]")
+      ) {
+        closeWishDrawer();
+      }
+    });
   }
 
   var DIALOG_FOCUSABLE_SELECTOR =
@@ -3402,6 +3450,28 @@
       trapDialogTabFocus(e, drawer);
     }
   });
+  function setWishBackgroundInert(on) {
+    var body = document.body;
+    var kids = body && body.children ? body.children : null;
+    if (!kids || typeof kids.length !== "number") return;
+    var drawer = document.getElementById("wishDrawer");
+    var backdrop = document.getElementById("wishBackdrop");
+    Array.prototype.forEach.call(kids, function (el) {
+      if (!el || typeof el.setAttribute !== "function") return;
+      if (el === drawer || el === backdrop) return;
+      var tag = el.tagName;
+      if (tag === "SCRIPT" || tag === "STYLE" || tag === "LINK" || tag === "TEMPLATE") return;
+      if (on) {
+        if (!el.hasAttribute("inert")) {
+          el.setAttribute("inert", "");
+          el.setAttribute("data-wish-inert", "1");
+        }
+      } else if (el.getAttribute("data-wish-inert") === "1") {
+        el.removeAttribute("inert");
+        el.removeAttribute("data-wish-inert");
+      }
+    });
+  }
   function openWishDrawer() {
     ensureWishDrawer();
     renderWishDrawer();
@@ -3410,6 +3480,7 @@
     var d = byId("wishDrawer");
     d.classList.add("open");
     d.removeAttribute("inert");
+    setWishBackgroundInert(true);
     var wishToggle = byId("wishToggle");
     if (wishToggle) wishToggle.setAttribute("aria-expanded", "true");
     var closeBtn = byId("wishClose");
@@ -3424,6 +3495,7 @@
       d.classList.remove("open");
       d.setAttribute("inert", "");
     }
+    setWishBackgroundInert(false);
     var wishToggle = byId("wishToggle");
     if (wishToggle) wishToggle.setAttribute("aria-expanded", "false");
     // Setting `inert` blurs focus out from under a keyboard user if it was
@@ -3499,7 +3571,25 @@
       e.preventDefault();
       toggleWish(btn.getAttribute("data-id"));
     } else if (removeBtn) {
+      var drawer = document.getElementById("wishDrawer");
+      var drawerOpen = !!(drawer && drawer.classList.contains("open"));
+      var body = document.getElementById("wishBody");
+      var removeIdx = -1;
+      if (drawerOpen && body) {
+        var beforeBtns = Array.prototype.slice.call(body.querySelectorAll(".wish-remove"));
+        removeIdx = beforeBtns.indexOf(removeBtn);
+      }
       toggleWish(removeBtn.getAttribute("data-id"));
+      if (drawerOpen && body) {
+        var afterBtns = body.querySelectorAll(".wish-remove");
+        if (afterBtns.length) {
+          var nextIdx = removeIdx >= 0 ? Math.min(removeIdx, afterBtns.length - 1) : 0;
+          afterBtns[nextIdx].focus();
+        } else {
+          var closeBtn = document.getElementById("wishClose");
+          if (closeBtn) closeBtn.focus();
+        }
+      }
     }
   });
   initWishNavButton();
@@ -3999,6 +4089,10 @@
     if (hp && hp.value.trim() !== "") {
       state.form.hidden = true;
       if (state.successMsg) state.successMsg.hidden = false;
+      focusElementFallback(
+        [byId("restockDoneBtn"), state.successMsg, byId("closeRestockModalBtn")],
+        true
+      );
       return;
     }
 
@@ -4072,6 +4166,10 @@
           resetFormTurnstile(state.form);
           state.form.hidden = true;
           if (state.successMsg) state.successMsg.hidden = false;
+          focusElementFallback(
+            [byId("restockDoneBtn"), state.successMsg, byId("closeRestockModalBtn")],
+            true
+          );
           /* Restock Alert: fires only on a real, confirmed /api/restock submit --
              never on the honeypot's fake-success branch above, and never when
              the endpoint isn't configured (handled by the early return above
@@ -5250,6 +5348,7 @@
     var bundlesSection = qs(".bundles-section");
     if (!bundlesList) return;
     if (!data.bundles || !data.bundles.length) {
+      bundlesList.innerHTML = "";
       if (bundlesSection) bundlesSection.style.display = "none";
       return;
     }
@@ -5265,6 +5364,7 @@
     );
 
     if (!filteredBundles.length) {
+      bundlesList.innerHTML = "";
       if (bundlesSection) bundlesSection.style.display = "none";
       return;
     }
@@ -5608,6 +5708,87 @@
     wireReveal(container, eagerFirst);
   }
 
+  function directStaticCards(container) {
+    if (!container || typeof container.querySelectorAll !== "function") return [];
+    return Array.prototype.filter.call(
+      container.querySelectorAll("article.card[data-id]"),
+      function (el) {
+        return el.parentNode === container;
+      }
+    );
+  }
+
+  function canHydrateStaticCards(container, products) {
+    if (!products || !products.length) return false;
+    var cards = directStaticCards(container);
+    if (cards.length !== products.length) return false;
+    for (var i = 0; i < products.length; i++) {
+      if (cards[i].getAttribute("data-id") !== products[i].id) return false;
+    }
+    return true;
+  }
+
+  function hydrateStaticCards(container, products) {
+    var cards = directStaticCards(container);
+    var loyalty = getLoyaltyConfig();
+    var compareIds = getCompareIds();
+    for (var i = 0; i < products.length; i++) {
+      var p = products[i];
+      var card = cards[i];
+      if (!card) continue;
+      var cBtn = card.querySelector(".card-compare-btn");
+      if (cBtn) {
+        var cmp = compareIds.indexOf(p.id) !== -1;
+        cBtn.classList.toggle("is-comparing", cmp);
+        cBtn.setAttribute("aria-pressed", cmp ? "true" : "false");
+        cBtn.setAttribute(
+          "aria-label",
+          cmp ? "Remove " + p.name + " from comparison" : "Compare " + p.name
+        );
+        var cSpan = cBtn.querySelector("span");
+        if (cSpan) cSpan.textContent = cmp ? "Comparing" : "Compare";
+      }
+      var foot = card.querySelector(".card-foot");
+      if (foot) {
+        var metaHtml =
+          getDispatchBadgeHTML(p) +
+          (loyalty.enabled
+            ? '<span class="alt-points-badge">' +
+              attrEsc(loyalty.emoji) +
+              ' Earn <span class="pts-val">' +
+              Math.floor(cardDisplayPrice(p) * loyalty.rate) +
+              "</span> " +
+              attrEsc(loyalty.name) +
+              "</span>"
+            : "");
+        var metaEl = foot.querySelector(".card-meta");
+        if (metaHtml) {
+          if (!metaEl) {
+            metaEl = document.createElement("div");
+            metaEl.className = "card-meta";
+            var footRow = foot.querySelector(".card-foot-row");
+            foot.insertBefore(metaEl, footRow || null);
+          }
+          metaEl.innerHTML = metaHtml;
+        } else if (metaEl && metaEl.parentNode) {
+          metaEl.parentNode.removeChild(metaEl);
+        }
+        if (p.stockByOption === true) {
+          var priceBlock = foot.querySelector(".card-price-block");
+          if (priceBlock) priceBlock.innerHTML = cardPriceHTML(p) + stockBadgeHTML(p);
+          var addBtn = foot.querySelector(".yl-add-item");
+          var defOpt = cardDefaultOption(p);
+          var cap = sizeStockLeft(p, defOpt ? defOpt.label : null);
+          if (addBtn && typeof cap === "number" && cap > 0) {
+            addBtn.setAttribute("data-item-max-quantity", String(cap));
+          }
+        }
+      }
+    }
+    syncWishButtons();
+    wireReveal(container, true);
+  }
+
   /* ---------- Customer Reviews Engine & Filter Helpers (reviews.html & shop.html) ---------- */
   function formatReviewDate(iso) {
     if (!/^\d{4}-\d{2}-\d{2}$/.test(iso || "")) return "";
@@ -5840,8 +6021,8 @@
        on-page pool (see reviewDistributionHTML's own comment for why it
        does not track the search/rating filters below). */
     var distHtml = reviewDistributionHTML(allReviews);
+    var distContainer = byId("reviewsDistribution");
     if (distHtml) {
-      var distContainer = byId("reviewsDistribution");
       if (!distContainer) {
         distContainer = document.createElement("div");
         distContainer.id = "reviewsDistribution";
@@ -5850,6 +6031,8 @@
         }
       }
       distContainer.innerHTML = distHtml;
+    } else if (distContainer) {
+      distContainer.innerHTML = "";
     }
 
     var currentRating = "all";
@@ -5926,6 +6109,7 @@
           });
         }
         updateView();
+        focusElementFallback([searchInput, qs(".review-rating-chips button")]);
       });
     }
 
@@ -5945,706 +6129,25 @@
   }
   initReviewsEngine();
 
-  /* ---------- Milestone 6: Dedicated Order Status Page Controller ---------- */
-  function maskEmail(email) {
-    var parts = String(email).split("@");
-    if (parts.length !== 2) return email;
-    var user = parts[0];
-    var domain = parts[1];
-    var maskedUser = user.length > 2 ? user[0] + "***" + user.slice(-1) : user + "*";
-    var dParts = domain.split(".");
-    var dName = dParts[0];
-    var dExt = dParts.slice(1).join(".");
-    var maskedDomain =
-      (dName.length > 2 ? dName[0] + "***" + dName.slice(-1) : dName) + (dExt ? "." + dExt : "");
-    return maskedUser + "@" + maskedDomain;
-  }
-
-  function parseOrderStatusQuery(val) {
-    var str = String(val || "").trim();
-    if (!str) return null;
-    var isSessionId = /^cs_[a-zA-Z0-9_]+/i.test(str);
-    var isEmail = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(str);
-    var isOrderRef = /^(YL-|ORD-)[a-zA-Z0-9_-]+/i.test(str);
-    if (!isSessionId && !isEmail && !isOrderRef) return null;
-    return {
-      query: str,
-      isSessionId: isSessionId,
-      isEmail: isEmail,
-      isOrderRef: isOrderRef,
-      displayId: isEmail ? maskEmail(str) : str.length > 28 ? str.substring(0, 28) + "..." : str
-    };
-  }
-
-  /* ---------- Order status: the real lookup ----------
-     History. The page used to answer any syntactically plausible string with
-     "Order Confirmed, payment processed securely via Stripe", a four-step
-     fulfilment timeline, a hardcoded two-item order and a printable packing
-     slip -- none of it fetched from anywhere, all of it fabricated for
-     whatever the visitor typed (audit H-6). That was replaced by an honest
-     "we look this one up by hand" contact route, which is still the answer
-     whenever the lookup cannot speak.
-
-     What exists now. workers/routes/order-status.js is a real endpoint:
-     POST /api/order-status {sessionId, email} against the Stripe Checkout
-     Session, same-origin through the Netlify /api/* proxy, answered
-     no-store. So the page asks it, and reports exactly what comes back.
-
-     AUTHORISATION IS THE WORKER'S JOB. The email is not "verified" here and
-     never was -- this side only checks that the two fields are the right
-     SHAPE before spending a request. The Worker compares the email against
-     `customer_details.email` on the session and answers a byte-identical
-     404 for a wrong email and for a session that does not exist, so nothing
-     on this page can be used to test whether a `cs_...` is real.
-
-     RENDERING. Everything the Worker sends is written with textContent (or
-     an attribute set through safeLinkUrl), never innerHTML -- a line item
-     name comes from Stripe, which takes it from the catalog, and the
-     tracking URL comes from merchant-typed PaymentIntent metadata. See
-     renderOrderStatusResult below; scripts/order-status-engine.test.js
-     greps its source to keep it that way. */
-  var ORDER_STATUS_ENDPOINT = "/api/order-status";
-
-  /* The reference printed on the thank-you page. Stripe's own shape, pinned
-     tighter than the Worker's `cs_[A-Za-z0-9_]{8,255}` so a half-pasted id
-     is caught before it costs a request. */
-  function isStripeSessionId(value) {
-    return /^cs_(live|test)_[A-Za-z0-9]+$/.test(String(value == null ? "" : value).trim());
-  }
-
-  /* Deliberately a shape check, not a validity check: the only authority on
-     whether this address belongs to the order is Stripe, and it is asked. */
-  function isLookupEmail(value) {
-    var str = String(value == null ? "" : value).trim();
-    return str.length <= 254 && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(str);
-  }
-
-  function isShortOrderNumber(value) {
-    return /^#?[A-Za-z0-9]{8}$/.test(String(value == null ? "" : value).trim());
-  }
-
-  /**
-   * Client-side gate on the two fields. Returns the request body on success,
-   * or the field to focus and the message to show on failure.
-   */
-  function validateOrderLookup(reference, email) {
-    var ref = String(reference == null ? "" : reference).trim();
-    var mail = String(email == null ? "" : email).trim();
-    if (!ref && !mail) {
-      return {
-        ok: false,
-        field: "reference",
-        message:
-          "Enter the 8-character order number or receipt code from your confirmation email and the email you ordered with."
-      };
+  /* ---------- Milestone 6: Dedicated Order Status Page Controller ----------
+     Extracted to assets/js/order-status.js (loaded only by orders.html). */
+  var orderStatus = (function () {
+    var make = window.YL_ORDER_STATUS;
+    if (!make && typeof module !== "undefined" && module.exports && typeof require === "function") {
+      make = require("./order-status.js");
     }
-    if (!ref) {
-      return {
-        ok: false,
-        field: "reference",
-        message:
-          "Enter your 8-character order number (like #A1B2C3D4) or full receipt code from your confirmation email."
-      };
-    }
-    if (!isStripeSessionId(ref) && !isShortOrderNumber(ref)) {
-      return {
-        ok: false,
-        field: "reference",
-        message:
-          "That doesn't look like an order number or receipt code. Enter the 8-character #XXXXXXXX order number or full code from your confirmation page or email."
-      };
-    }
-    if (!mail) {
-      return { ok: false, field: "email", message: "Enter the email you used at checkout." };
-    }
-    if (!isLookupEmail(mail)) {
-      return {
-        ok: false,
-        field: "email",
-        message: "Enter the email address you used at checkout."
-      };
-    }
-    return { ok: true, sessionId: ref, email: mail };
-  }
-
-  /**
-   * Stripe's `status`/`payment_status` and the merchant's fulfilment key, in
-   * plain words. Deliberately coarse: four sentences a customer can act on,
-   * rather than repeating an API enum at them.
-   */
-  function orderStatusPlainWords(order) {
-    var o = order || {};
-    var session = String(o.status || "").toLowerCase();
-    var payment = String(o.paymentStatus || "").toLowerCase();
-    var fulfilment = String((o.fulfillment || {}).status || "").toLowerCase();
-    var delivery = String(o.delivery || "").toLowerCase();
-    if (session === "expired") return "Expired / not completed";
-    if (payment !== "paid" && payment !== "no_payment_required") return "Payment pending";
-    /* The money going back outranks where the parcel is. */
-    if (String(o.refund || "").toLowerCase() === "full") return "Refunded";
-    /* A payment the card issuer is reviewing is not "being packed", and
-       promising it a ship date was wrong. Once it has shipped, where the
-       parcel is remains the useful answer. */
-    if (
-      o.disputed === true &&
-      fulfilment !== "delivered" &&
-      fulfilment !== "shipped" &&
-      fulfilment !== "fulfilled"
-    ) {
-      return "On hold";
-    }
-    /* orders.html says "Delivered" for this status; this page said "Shipped"
-       for the same order. */
-    if (fulfilment === "delivered") return "Delivered";
-    if (fulfilment === "shipped" || fulfilment === "fulfilled") {
-      return delivery === "pickup" ? "Picked up" : delivery === "digital" ? "Sent" : "Shipped";
-    }
-    if (delivery === "pickup") return "Paid, market pick-up";
-    if (delivery === "digital") return "Paid, delivered by email";
-    return "Paid, being packed";
-  }
-
-  /**
-   * The sentence under the status heading: what happens next, in the terms
-   * the rest of the site already promises (the FAQ and shipping policy's
-   * "1-3 business days", the refund policy's "5-10 business days"). "" when
-   * there is nothing true to add. The heading alone ("Paid, being packed")
-   * left a shopper to guess whether that meant today or next week.
-   */
-  function orderStatusNextStep(order) {
-    var o = order || {};
-    var words = orderStatusPlainWords(o);
-    var market = typeof o.pickupMarket === "string" ? o.pickupMarket.trim() : "";
-    if (words === "Refunded") {
-      return "This order was refunded. Refunds usually land back on the way you paid within 5\u201310 business days.";
-    }
-    if (words === "On hold") {
-      return "This payment is under review with the card issuer, so the order is on hold. Email orders@yallternativeliving.com and a person will sort it out.";
-    }
-    var next = "";
-    if (words === "Paid, market pick-up") {
-      next =
-        (market ? "Pick-up at " + market + ". " : "") +
-        "We'll have it packed and waiting at our table, no shipping needed.";
-    } else if (words === "Paid, delivered by email") {
-      next =
-        "Nothing to ship: this order is delivered by email. Check the inbox, and the spam folder if it is hiding.";
-    } else if (words === "Paid, being packed") {
-      next =
-        "Most orders ship in 1\u20133 business days. We'll email tracking the moment it leaves Landrum.";
-    }
-    /* Said in every state, not only when nothing else is: a part refund on
-       an order still being packed went unmentioned. */
-    if (String(o.refund || "").toLowerCase() === "partial") {
-      next = (next ? next + " " : "") + "Part of this order was refunded.";
-    }
-    return next;
-  }
-
-  /** Cents + ISO currency -> "$42" / "$42.50" for USD (formatMoney, like every other
-      price on the site); Intl for other currencies, with a plain fallback when Intl
-      has no data for the code. */
-  function formatOrderAmount(cents, currency) {
-    var value = Number(cents);
-    if (!isFinite(value)) return "";
-    var code = String(currency || "usd").toUpperCase();
-    if (code === "USD") return formatMoney(value / 100);
-    try {
-      return new Intl.NumberFormat(undefined, { style: "currency", currency: code }).format(
-        value / 100
-      );
-    } catch (e) {
-      void e;
-      return code + " " + (value / 100).toFixed(2);
-    }
-  }
-
-  /** Stripe sends `created` as Unix seconds. Rendered in the visitor's zone. */
-  function formatOrderPlacedAt(placedAt) {
-    var seconds = Number(placedAt);
-    if (!isFinite(seconds) || seconds <= 0) return "";
-    var date = new Date(seconds * 1000);
-    if (isNaN(date.getTime())) return "";
-    try {
-      return date.toLocaleDateString(localStorage.getItem("yl-lang") === "es" ? "es" : undefined, {
-        year: "numeric",
-        month: "long",
-        day: "numeric"
-      });
-    } catch (e) {
-      void e;
-      return date.toISOString().slice(0, 10);
-    }
-  }
-
-  /**
-   * Writes the Worker's answer into `container`.
-   *
-   * NOTHING HERE MAY USE innerHTML. Every string below originates on the
-   * other side of a network boundary -- line item names come from Stripe,
-   * which takes them from the catalog, and `trackingUrl` from PaymentIntent
-   * metadata a human types -- so each one is set with textContent and the
-   * single href goes through safeLinkUrl, which drops `javascript:` (and its
-   * whitespace-obfuscated cousins) to "". scripts/order-status-engine.test.js
-   * asserts on the source of this function that the string does not appear.
-   */
-  function renderOrderStatusResult(container, order) {
-    if (!container) return null;
-    var doc = container.ownerDocument || document;
-    container.textContent = "";
-
-    var card = doc.createElement("div");
-    card.className = "order-status-result";
-    card.setAttribute("role", "status");
-
-    var heading = doc.createElement("h2");
-    heading.className = "order-status-result-heading";
-    heading.textContent = orderStatusPlainWords(order);
-    card.appendChild(heading);
-
-    var nextStep = orderStatusNextStep(order);
-    if (nextStep) {
-      var nextP = doc.createElement("p");
-      nextP.className = "order-status-next";
-      var market = /^Pick-up at (.+)\. We'll have it/.exec(nextStep);
-      if (market) setTpl(nextP, nextStep, "tpl.statusPickup", { market: market[1] });
-      else nextP.textContent = nextStep;
-      card.appendChild(nextP);
-    }
-
-    var rawTracking = (order && order.fulfillment && order.fulfillment.trackingUrl) || "";
-    var trackingUrl = safeLinkUrl(rawTracking);
-    if (trackingUrl) {
-      var trackP = doc.createElement("p");
-      var trackA = doc.createElement("a");
-      trackA.className = "btn btn-primary";
-      trackA.setAttribute("href", trackingUrl);
-      trackA.setAttribute("rel", "noopener noreferrer");
-      trackA.setAttribute("target", "_blank");
-      trackA.textContent = "Track this shipment";
-      trackP.appendChild(trackA);
-      card.appendChild(trackP);
-    }
-
-    var placed = formatOrderPlacedAt(order && order.placedAt);
-    if (placed) {
-      var placedP = doc.createElement("p");
-      placedP.className = "order-status-placed";
-      setTpl(placedP, "Placed " + placed, "orders.placedOn", { date: placed });
-      card.appendChild(placedP);
-    }
-
-    var items = (order && order.items) || [];
-    if (items.length) {
-      var itemsHeading = doc.createElement("h3");
-      itemsHeading.textContent = "What's in it";
-      card.appendChild(itemsHeading);
-      var list = doc.createElement("ul");
-      list.className = "order-status-items";
-      for (var i = 0; i < items.length; i++) {
-        var item = items[i] || {};
-        var qty = Number(item.quantity);
-        var li = doc.createElement("li");
-        li.textContent =
-          String(item.name == null ? "Item" : item.name) +
-          " × " +
-          (isFinite(qty) && qty > 0 ? qty : 1);
-        list.appendChild(li);
-      }
-      card.appendChild(list);
-    }
-
-    var total = formatOrderAmount(
-      order && (order.amountTotalCents != null ? order.amountTotalCents : order.amountTotal),
-      order && order.currency
-    );
-    if (total) {
-      var totalP = doc.createElement("p");
-      totalP.className = "order-status-total";
-      setTpl(totalP, "Order total: " + total, "tpl.orderTotal", { total: total });
-      card.appendChild(totalP);
-    }
-
-    /* City and state only. The Worker never sends the street or the phone,
-       and this must not start implying that it does. */
-    var shipping = (order && order.shipping) || null;
-    if (shipping && (shipping.city || shipping.state)) {
-      var where = [shipping.city, shipping.state]
-        .filter(function (part) {
-          return !!part;
-        })
-        .join(", ");
-      var shipP = doc.createElement("p");
-      shipP.className = "order-status-shipping";
-      setTpl(shipP, "Shipping to " + where, "tpl.shippingTo", { place: where });
-      card.appendChild(shipP);
-    }
-
-    container.appendChild(card);
-    return card;
-  }
-
-  /** The request itself, shared by the dedicated page and the modal. */
-  function orderStatusLookupRequest(sessionId, email, fetchImpl) {
-    var doFetch =
-      fetchImpl ||
-      (typeof window !== "undefined" && typeof window.fetch === "function"
-        ? function () {
-            return window.fetch.apply(window, arguments);
-          }
-        : null);
-    if (!doFetch) return Promise.reject(new Error("fetch unavailable"));
-    /* POSTed, never GETed: a reference in the query string is kept in
-       history, sent on in Referer and logged by every proxy in the path. */
-    return doFetch(ORDER_STATUS_ENDPOINT, {
-      method: "POST",
-      headers: { "Content-Type": "application/json", Accept: "application/json" },
-      body: JSON.stringify({ sessionId: sessionId, email: email })
-    }).then(function (res) {
-      var status = res && typeof res.status === "number" ? res.status : 0;
-      if (!res || typeof res.json !== "function") return { status: status, data: null };
-      return res.json().then(
-        function (data) {
-          return { status: status, data: data };
-        },
-        function () {
-          return { status: status, data: null };
-        }
-      );
+    if (typeof make !== "function") return null;
+    return make({
+      byId: byId,
+      attrEsc: attrEsc,
+      safeLinkUrl: safeLinkUrl,
+      formatMoney: formatMoney,
+      setTpl: setTpl,
+      siteFlagEnabled: siteFlagEnabled,
+      trapDialogTabFocus: trapDialogTabFocus
     });
-  }
-
-  /**
-   * Drives one lookup end to end for whichever controller owns the fields.
-   *
-   * @param {object} ctx referenceInput, emailInput, errorEl, resultContainer,
-   *   resultSection, submitBtn, submitLabel, fetchImpl.
-   * @returns {Promise<string>} the branch taken -- "invalid", "found",
-   *   "not_found", "rate_limited" or "unavailable" -- so callers and tests
-   *   can assert on it without reading the DOM back.
-   */
-  function runOrderStatusLookup(ctx) {
-    var opts = ctx || {};
-    var referenceInput = opts.referenceInput || null;
-    var emailInput = opts.emailInput || null;
-    var errorEl = opts.errorEl || null;
-    var container = opts.resultContainer || null;
-    var section = opts.resultSection || null;
-    var btn = opts.submitBtn || null;
-    var btnLabel = opts.submitLabel || (btn && btn.textContent) || "";
-    // The button carries an icon; restoring only its text wiped the SVG
-    // after the first lookup (2026-12 audit).
-    /* The page's own caller passes submitLabel, which used to switch this
-       off and so wiped the icon anyway; the label is now only the fallback
-       for a button with no markup to keep (or one caught mid-lookup). */
-    var btnMarkup = btn && !btn.disabled && typeof btn.innerHTML === "string" ? btn.innerHTML : "";
-
-    /* `field` is the input the message is about, when it is about one: it
-       gets aria-invalid so the red border and the screen reader agree with
-       the words. A Worker's 400 names no field, so none is marked. */
-    function showError(message, field) {
-      if (errorEl) {
-        errorEl.textContent = message;
-        errorEl.hidden = false;
-      }
-      if (field && typeof field.setAttribute === "function") {
-        field.setAttribute("aria-invalid", "true");
-        /* ...and the message becomes part of the field's description, so it
-           is read with the field and not only once as an alert. */
-        if (errorEl && errorEl.id && typeof field.getAttribute === "function") {
-          var described = String(field.getAttribute("aria-describedby") || "");
-          if ((" " + described + " ").indexOf(" " + errorEl.id + " ") === -1) {
-            field.setAttribute("aria-describedby", (described + " " + errorEl.id).trim());
-          }
-        }
-      }
-    }
-    function clearInvalid() {
-      [referenceInput, emailInput].forEach(function (input) {
-        if (input && typeof input.removeAttribute === "function") {
-          input.removeAttribute("aria-invalid");
-          if (errorEl && errorEl.id && typeof input.getAttribute === "function") {
-            var kept = String(input.getAttribute("aria-describedby") || "")
-              .split(/\s+/)
-              .filter(function (id) {
-                return id && id !== errorEl.id;
-              })
-              .join(" ");
-            if (kept) input.setAttribute("aria-describedby", kept);
-            else input.removeAttribute("aria-describedby");
-          }
-        }
-      });
-    }
-
-    function reveal() {
-      if (section) section.hidden = false;
-      if (container) container.hidden = false;
-    }
-
-    function clearResult() {
-      if (section) section.hidden = true;
-      if (container) {
-        container.hidden = true;
-        container.textContent = "";
-      }
-    }
-
-    /* The result sits under the form AND a paragraph, so on a 1280x800
-       screen and on every phone it rendered entirely below the fold:
-       pressing "Look up this order" appeared to do nothing. The first fix
-       scrolled the section into view with block:"nearest" BEFORE anything
-       was rendered into it, which brought an empty box's top edge to the
-       bottom of the screen -- one pixel of the answer (rendered-page audit,
-       2026-12-11). So: render first, then bring the answer's TOP to the top
-       (html's scroll-padding keeps it clear of the sticky header) and put
-       focus on its first line, which is also what gets it read out. */
-    function land() {
-      var shown = section || container;
-      if (!shown) return;
-      if (typeof shown.scrollIntoView === "function") shown.scrollIntoView({ block: "start" });
-      var first =
-        container && typeof container.querySelector === "function"
-          ? container.querySelector("h2, p")
-          : null;
-      if (first && typeof first.focus === "function") {
-        if (typeof first.setAttribute === "function") first.setAttribute("tabindex", "-1");
-        try {
-          first.focus({ preventScroll: true });
-        } catch (_e) {
-          /* focus is a courtesy here; the answer is on screen either way */
-        }
-      }
-    }
-
-    function containerDoc() {
-      return (container && container.ownerDocument) || document;
-    }
-
-    /* Everything the visitor typed stays theirs: the reference is echoed
-       into the mail subject exactly as entered, and the email they gave is
-       never written back to the screen at all. */
-    function handOff(reference) {
-      reveal();
-      if (container) container.innerHTML = orderStatusFallbackHTML(reference || "");
-      land();
-    }
-
-    var typedReference = referenceInput ? String(referenceInput.value || "").trim() : "";
-
-    var check = validateOrderLookup(
-      referenceInput ? referenceInput.value : "",
-      emailInput ? emailInput.value : ""
-    );
-    clearInvalid();
-    if (!check.ok) {
-      clearResult();
-      var focusTarget = check.field === "email" ? emailInput : referenceInput;
-      showError(check.message, focusTarget);
-      if (focusTarget && typeof focusTarget.focus === "function") focusTarget.focus();
-      return Promise.resolve("invalid");
-    }
-    if (errorEl) errorEl.hidden = true;
-
-    if (btn) {
-      btn.disabled = true;
-      btn.textContent = "Looking up…";
-    }
-    function restoreButton() {
-      if (btn) {
-        btn.disabled = false;
-        if (btnMarkup) btn.innerHTML = btnMarkup;
-        else btn.textContent = btnLabel;
-      }
-    }
-
-    return orderStatusLookupRequest(check.sessionId, check.email, opts.fetchImpl).then(
-      function (out) {
-        restoreButton();
-        var status = out ? out.status : 0;
-        var data = (out && out.data) || null;
-
-        if (status === 200 && data && data.found === true) {
-          reveal();
-          renderOrderStatusResult(container, data);
-          land();
-          return "found";
-        }
-        if (status === 404) {
-          reveal();
-          if (container) {
-            var doc = containerDoc();
-            container.textContent = "";
-            var miss = doc.createElement("p");
-            miss.className = "order-status-not-found";
-            miss.textContent = "We couldn't find an order with that reference and email.";
-            container.appendChild(miss);
-            var wrap = doc.createElement("div");
-            container.appendChild(wrap);
-            wrap.innerHTML = orderStatusNotFoundHelpHTML(typedReference);
-          }
-          land();
-          return "not_found";
-        }
-        if (status === 429) {
-          reveal();
-          if (container) {
-            var rateDoc = containerDoc();
-            container.textContent = "";
-            var rateP = rateDoc.createElement("p");
-            rateP.className = "order-status-rate-limited";
-            rateP.setAttribute("role", "status");
-            rateP.textContent = "Too many lookups; try again in a minute.";
-            container.appendChild(rateP);
-          }
-          land();
-          return "rate_limited";
-        }
-        /* A 400 is the Worker refusing what was typed, and it says why:
-           show that instead of claiming the order system is unreachable. */
-        if (status === 400 && data && typeof data.error === "string" && data.error.trim()) {
-          clearResult();
-          showError(data.error.trim());
-          return "invalid";
-        }
-        /* 500, 503, a proxy that answered HTML, a body that was not JSON:
-           the site cannot say anything true about the order, so it says so
-           and hands over to a person. */
-        handOff(typedReference);
-        return "unavailable";
-      },
-      function () {
-        restoreButton();
-        handOff(typedReference);
-        return "unavailable";
-      }
-    );
-  }
-
-  /* ---------- Order status: the contact hand-off ----------
-     Shown whenever the lookup cannot speak -- the switch is off, the Worker
-     is unreachable, or it answered something this page cannot read. The
-     reference is pre-filled into the mail subject so the customer does not
-     have to retype it, and the reply window is stated up front. */
-  function orderStatusMailtoHref(reference) {
-    var subject = reference ? "Order status: " + reference : "Order status request";
-    return "mailto:orders@yallternativeliving.com?subject=" + attrEsc(encodeURIComponent(subject));
-  }
-
-  /* A 404 is an answer, not an outage: the Worker looked and nothing
-     matched that reference AND that email. The most likely cause is the
-     email (a different address from the one typed at checkout comes back
-     as not found on purpose), so say that -- the "we couldn't reach the
-     order system" hand-off below used to render here too and told the
-     shopper the lookup was down when it had just worked. */
-  function orderStatusNotFoundHelpHTML(reference) {
-    var safeRef = attrEsc(reference || "");
-    return (
-      '<div class="order-lookup-help" role="status">' +
-      "<h2>Double-check and try again</h2>" +
-      "<p>Use either the 8-character order number (like <code>#A1B2C3D4</code>) from your " +
-      "confirmation email or the full receipt code from your confirmation page " +
-      "(if you just checked out moments ago, try the full receipt code). " +
-      "The email address has to be the one typed at checkout &mdash; a different " +
-      "address, even your own, comes back as not found.</p>" +
-      "<p>Still stuck? " +
-      (safeRef ? "Send us <strong>" + safeRef + "</strong> " : "Send us your receipt code ") +
-      "and the email you paid with, and a real person will check where it stands " +
-      "<strong>within two business days</strong>.</p>" +
-      '<p><a class="btn btn-primary" href="' +
-      orderStatusMailtoHref(reference) +
-      '">Email us about this order</a></p>' +
-      "</div>"
-    );
-  }
-
-  function orderStatusFallbackHTML(reference) {
-    var safeRef = attrEsc(reference || "");
-    return (
-      '<div class="order-lookup-unavailable" role="status">' +
-      "<h2>We look this one up by hand</h2>" +
-      "<p>We couldn&rsquo;t reach the order system just now &mdash; every batch is made and boxed " +
-      "by one person, and that same person can check on it directly. " +
-      (safeRef ? "Send us <strong>" + safeRef + "</strong> " : "Send us your order reference ") +
-      "and we&rsquo;ll check where it stands and write back " +
-      "<strong>within two business days</strong>.</p>" +
-      '<p><a class="btn btn-primary" href="' +
-      orderStatusMailtoHref(reference) +
-      '">Email us about this order</a></p>' +
-      '<p class="muted">Prefer to write it yourself? We\'re at ' +
-      '<a href="mailto:orders@yallternativeliving.com">orders@yallternativeliving.com</a>.</p>' +
-      "</div>"
-    );
-  }
-
-  function initOrderStatusPage() {
-    var form = byId("orderStatusPageForm");
-    var input = byId("orderQueryInput");
-    var emailInput = byId("orderEmailInput");
-    var errorDiv = byId("orderStatusError");
-    var resultSection = byId("orderStatusResultSection");
-    var lookupCard = byId("orderStatusLookupCard");
-    var timelineContainer = byId("orderTimelineContainer");
-
-    if (!form && !timelineContainer) return;
-
-    /* content.json's switch used to be read by nothing at all, so turning the
-       tool off in /admin left it fully working. Off now means: no form, and
-       the contact route shown in its place rather than a dead page. */
-    if (!siteFlagEnabled("enableOrderStatusLookup")) {
-      if (lookupCard) {
-        lookupCard.hidden = true;
-        lookupCard.setAttribute("hidden", "");
-      }
-      if (resultSection) resultSection.hidden = false;
-      if (timelineContainer) timelineContainer.innerHTML = orderStatusFallbackHTML("");
-      return;
-    }
-
-    if (form) {
-      /* Shipped disabled: with JavaScript off the form would GET itself and
-         put the shopper's email in the URL (verify-D M-1). */
-      var pageSubmitBtn = byId("orderLookupSubmitBtn");
-      if (pageSubmitBtn) pageSubmitBtn.disabled = false;
-      form.addEventListener("submit", function (e) {
-        e.preventDefault();
-        runOrderStatusLookup({
-          referenceInput: input,
-          emailInput: emailInput,
-          errorEl: errorDiv,
-          resultContainer: timelineContainer,
-          resultSection: resultSection,
-          submitBtn: byId("orderLookupSubmitBtn"),
-          submitLabel: "Look up this order"
-        });
-      });
-    }
-
-    /* Only the Stripe session id may pre-fill, and it never submits -- the
-       email is the other half of the credential and has to be typed by
-       whoever has it. `?email=` and `?q=` used to be reflected into the
-       field and looked up on load, which put a customer's address on screen
-       (and into any screenshot or shared link) without them typing it. */
-    try {
-      if (typeof window !== "undefined" && window.location && window.location.search) {
-        var urlParams = new URLSearchParams(window.location.search);
-        var sessionParam = urlParams.get("session_id");
-        if (sessionParam && input && /^cs_[a-zA-Z0-9_]+$/.test(sessionParam)) {
-          input.value = sessionParam;
-          var receiptDetails = document.getElementById("ordersReceiptLookup");
-          if (receiptDetails) {
-            receiptDetails.open = true;
-            if (typeof receiptDetails.setAttribute === "function") {
-              receiptDetails.setAttribute("open", "");
-            }
-          }
-        }
-      }
-    } catch (e) {
-      void e;
-    }
-  }
-  initOrderStatusPage();
+  })();
+  if (orderStatus) orderStatus.initOrderStatusPage();
 
   /* ---------- Events page: render from events-data.js ---------- */
   var upcomingEl = byId("upcomingEvents");
@@ -6783,15 +6286,17 @@
               })
               .join("") +
             "</div>" +
-            '<button class="carousel-arrow carousel-prev" aria-label="Previous appearance">&#8249;</button>' +
-            '<button class="carousel-arrow carousel-next" aria-label="Next appearance">&#8250;</button>' +
+            '<button type="button" class="carousel-arrow carousel-prev" aria-label="Previous appearance">&#8249;</button>' +
+            '<button type="button" class="carousel-arrow carousel-next" aria-label="Next appearance">&#8250;</button>' +
             '<div class="carousel-dots">' +
             displayPast
               .map(function (_, i) {
                 return (
-                  '<button class="carousel-dot' +
+                  '<button type="button" class="carousel-dot' +
                   (i === 0 ? " active" : "") +
-                  '" aria-label="Go to slide ' +
+                  '"' +
+                  (i === 0 ? ' aria-current="true"' : "") +
+                  ' aria-label="Go to slide ' +
                   (i + 1) +
                   '" data-i18n-tpl-aria-label="tpl.goToSlide"' +
                   i18nVarsAttr({ n: i + 1 }) +
@@ -6801,6 +6306,7 @@
                 );
               })
               .join("") +
+            '<button type="button" class="carousel-pause" aria-pressed="false" aria-label="Pause slide rotation">&#10074;&#10074;</button>' +
             "</div>";
 
           if (sortedPast.length > 3) {
@@ -6916,60 +6422,121 @@
      each run used to add another matchMedia("change") listener that kept a
      closure over the previous, now-detached cards alive. Bound once. */
   var pastEventsMqlBound = false;
+  var pastEventsMqlHandler = null;
+  var pastEventsActiveAutoplay = null;
 
   function setupPastEventsRotation(container) {
     var inner = container.querySelector(".events-carousel-inner");
     var cards = container.querySelectorAll(".event-card");
     var dots = container.querySelectorAll(".carousel-dot");
+    var pauseBtn = container.querySelector(".carousel-pause");
     if (!inner || cards.length <= 1) return;
 
+    if (pastEventsActiveAutoplay) {
+      pastEventsActiveAutoplay.stop();
+    }
+
     var currentIndex = 0;
-    var paused = false;
+    var reducedMotion = !!(
+      window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches
+    );
+    var userPaused = reducedMotion;
+    var interactionPaused = false;
 
     var autoplay = createAutoplayManager(function () {
       if (!container.querySelector(".events-carousel-inner")) {
         autoplay.stop();
         return;
       }
-      if (!paused) goToIndex(currentIndex + 1);
+      if (!userPaused && !interactionPaused) goToIndex(currentIndex + 1);
     }, 4000);
+    pastEventsActiveAutoplay = autoplay;
+
+    function syncPauseButton() {
+      if (!pauseBtn) return;
+      pauseBtn.setAttribute("aria-pressed", userPaused ? "true" : "false");
+      pauseBtn.setAttribute(
+        "aria-label",
+        userPaused ? "Resume slide rotation" : "Pause slide rotation"
+      );
+      pauseBtn.textContent = userPaused ? "\u25B6" : "\u275A\u275A";
+    }
+
+    function syncSlideState() {
+      for (var i = 0; i < cards.length; i++) {
+        var isActive = i === currentIndex;
+        cards[i].classList.toggle("active", isActive);
+        if (isActive) {
+          cards[i].removeAttribute("inert");
+          cards[i].removeAttribute("aria-hidden");
+        } else {
+          cards[i].setAttribute("inert", "");
+          cards[i].setAttribute("aria-hidden", "true");
+        }
+      }
+      for (var j = 0; j < dots.length; j++) {
+        var isDotActive = j === currentIndex;
+        dots[j].classList.toggle("active", isDotActive);
+        if (isDotActive) {
+          dots[j].setAttribute("aria-current", "true");
+        } else {
+          dots[j].removeAttribute("aria-current");
+        }
+      }
+    }
 
     function goToIndex(index) {
       if (!container.querySelector(".events-carousel-inner")) return;
-      cards[currentIndex].classList.remove("active");
-      if (dots[currentIndex]) dots[currentIndex].classList.remove("active");
-
       currentIndex = getWrappedIndex(index, cards.length);
-
-      cards[currentIndex].classList.add("active");
-      if (dots[currentIndex]) dots[currentIndex].classList.add("active");
+      syncSlideState();
       inner.style.transform = "translateX(-" + currentIndex * 100 + "%)";
     }
 
     function enterCarouselMode() {
       currentIndex = 0;
       inner.style.transform = "translateX(0)";
-      for (var i = 0; i < cards.length; i++) cards[i].classList.remove("active");
-      cards[0].classList.add("active");
-      for (var j = 0; j < dots.length; j++) dots[j].classList.remove("active");
-      if (dots[0]) dots[0].classList.add("active");
-      autoplay.start();
+      syncSlideState();
+      if (!userPaused) {
+        autoplay.start();
+      } else {
+        autoplay.stop();
+      }
     }
 
     function exitCarouselMode() {
       autoplay.stop();
       inner.style.transform = "";
-      for (var i = 0; i < cards.length; i++) cards[i].classList.remove("active");
+      for (var i = 0; i < cards.length; i++) {
+        cards[i].classList.remove("active");
+        cards[i].removeAttribute("inert");
+        cards[i].removeAttribute("aria-hidden");
+      }
     }
 
     var mql = window.matchMedia("(max-width: 768px)");
+    pastEventsMqlHandler = function () {
+      if (mql.matches) {
+        enterCarouselMode();
+      } else {
+        exitCarouselMode();
+      }
+    };
     if (!pastEventsMqlBound) {
       pastEventsMqlBound = true;
       mql.addEventListener("change", function () {
-        if (mql.matches) {
-          enterCarouselMode();
-        } else {
-          exitCarouselMode();
+        if (pastEventsMqlHandler) pastEventsMqlHandler();
+      });
+    }
+
+    if (pauseBtn) {
+      syncPauseButton();
+      pauseBtn.addEventListener("click", function () {
+        userPaused = !userPaused;
+        syncPauseButton();
+        if (userPaused) {
+          autoplay.stop();
+        } else if (mql.matches) {
+          autoplay.start();
         }
       });
     }
@@ -6977,10 +6544,10 @@
     setupCarouselInteraction(
       container,
       function () {
-        paused = true;
+        interactionPaused = true;
       },
       function () {
-        paused = false;
+        interactionPaused = false;
       }
     );
 
@@ -6990,11 +6557,11 @@
       inner,
       function (delta) {
         goToIndex(currentIndex + delta);
-        autoplay.start();
+        if (!userPaused) autoplay.start();
       },
       function (index) {
         goToIndex(index);
-        autoplay.start();
+        if (!userPaused) autoplay.start();
       }
     );
 
@@ -9424,6 +8991,19 @@
              empty grid. matchesQuery() has already returned nothing for every
              product, so this branch exists for the grid markup, not the list. */
           grid.innerHTML = "";
+        } else if (
+          isFirstRender &&
+          state.filter === "all" &&
+          state.concern === "all" &&
+          state.scent === "all" &&
+          !state.tags.length &&
+          !state.excl.length &&
+          !state.inStock &&
+          !q &&
+          (!state.sort || state.sort === "featured" || state.sort === "default") &&
+          canHydrateStaticCards(grid, sortedProducts)
+        ) {
+          hydrateStaticCards(grid, sortedProducts);
         } else {
           renderCards(grid, sortedProducts, { eagerFirst: isFirstRender });
         }
@@ -9854,6 +9434,13 @@
       });
     }
 
+    function warmShopSearch() {
+      if (window.YL_SEARCH_INDEX) return;
+      ensureSearchIndexLoaded().then(function () {
+        if (window.YL_SEARCH_INDEX && state.query.trim()) render();
+      });
+    }
+
     if (searchInput) {
       // Light debounce -- purely a courtesy against re-rendering on every
       // keystroke of a fast typist; even with ~20 products it's imperceptible
@@ -9861,7 +9448,9 @@
       var debounceTimer;
       var analyticsTimer;
       var lastTrackedQuery = "";
+      searchInput.addEventListener("focus", warmShopSearch);
       searchInput.addEventListener("input", function () {
+        warmShopSearch();
         clearTimeout(debounceTimer);
         clearTimeout(analyticsTimer);
         var value = searchInput.value;
@@ -9895,6 +9484,7 @@
         }, 1500);
       });
       searchInput.addEventListener("search", function () {
+        warmShopSearch();
         clearTimeout(debounceTimer);
         state.query = searchInput.value;
         renderFromUser();
@@ -9908,6 +9498,7 @@
       if (searchForm) {
         searchForm.addEventListener("submit", function (e) {
           e.preventDefault();
+          warmShopSearch();
           // Enter filters now rather than waiting out the input debounce.
           clearTimeout(debounceTimer);
           state.query = searchInput.value;
@@ -9998,6 +9589,7 @@
         if (urlQuery && searchInput) {
           searchInput.value = String(urlQuery).slice(0, 120);
           state.query = searchInput.value;
+          if (state.query.trim()) warmShopSearch();
         }
       } catch {
         /* Ignore search param parsing failure */
@@ -10150,30 +9742,22 @@
         });
       }
 
-      /* The row sticks just under the site header; the header's height is
-         measured, not assumed, because it changes with the announcement bar
-         and with the language a shopper picks. */
-      function syncBarTop() {
-        var header = qs(".site-header");
-        if (!header) return;
-        /* Where the header's bottom edge sits once it is STUCK, which is not
-           where it is now: on a phone the announcement bar scrolls away, so
-           at load the header is 46px lower than it will be when this row
-           sticks under it. Its sticky inset plus its height is the same
-           number in both states. */
-        var stuckTop = 0;
-        if (typeof window.getComputedStyle === "function") {
-          stuckTop = parseFloat(window.getComputedStyle(header).top) || 0;
+      var lastShopBarTop = -1;
+      function applyBarTop(bottom) {
+        if (!phoneMQ.matches) return;
+        if (bottom > 0 && bottom < 200 && bottom !== lastShopBarTop) {
+          lastShopBarTop = bottom;
+          controls.style.setProperty("--shop-bar-top", bottom + "px");
         }
-        var height = header.offsetHeight || header.getBoundingClientRect().height || 0;
-        var bottom = Math.max(0, Math.round(stuckTop + height));
-        if (bottom > 0 && bottom < 200) controls.style.setProperty("--shop-bar-top", bottom + "px");
       }
 
       function applyViewport() {
         if (phoneMQ.matches) {
           moveIn();
-          syncBarTop();
+          if (hdrBottom >= 0) {
+            applyBarTop(hdrBottom);
+            scheduleHeaderBottom();
+          }
         } else {
           moveOut();
         }
@@ -10290,24 +9874,9 @@
         });
       }
 
+      watchHeaderBottom(applyBarTop);
       applyViewport();
       phoneMQ.addEventListener("change", applyViewport);
-      var barTopTimer;
-      window.addEventListener(
-        "resize",
-        function () {
-          clearTimeout(barTopTimer);
-          barTopTimer = setTimeout(function () {
-            if (phoneMQ.matches) syncBarTop();
-          }, 120);
-        },
-        { passive: true }
-      );
-      /* The announcement bar is measured by main.js after fonts settle and
-         the header can grow with it; re-read once everything has loaded. */
-      window.addEventListener("load", function () {
-        if (phoneMQ.matches) syncBarTop();
-      });
     }
     initShopFilterSheet();
 
@@ -10364,32 +9933,78 @@
      rule does -- the moment the segment would push the bar past one line,
      at ANY width. The ≤1100px rule stays as the floor for browsers without
      JS or before this first runs. */
+  function onRaf(fn) {
+    return window.requestAnimationFrame ? window.requestAnimationFrame(fn) : (fn(), 0);
+  }
+  function entryH(entries, el) {
+    var e = entries && entries[0];
+    var b = e && e.borderBoxSize;
+    b = Array.isArray(b) ? b[0] : b;
+    var h =
+      (b && b.blockSize) ||
+      (e && e.contentRect && e.contentRect.height) ||
+      (el && el.offsetHeight) ||
+      0;
+    return h > 0 ? Math.round(h) : 0;
+  }
+
+  var crowdingRaf = 0;
+  var lastCrowdingKey = "";
+  var cachedSegW = 0;
+  var cachedSegN = 0;
+
+  function skipCrowding(bar) {
+    return (
+      !bar ||
+      (bar.classList && bar.classList.contains("is-alternating")) ||
+      (window.matchMedia
+        ? window.matchMedia("(max-width: 1100px)").matches
+        : window.innerWidth <= 1100)
+    );
+  }
+
   function updateAnnouncementCrowding() {
     var bar = byId("yl-countdown-ticker");
-    if (!bar) return;
-    var segEl = bar.querySelector(".announcement-segment");
-    if (!segEl) return; // nothing folded in on this page -- nothing to crowd
-    var contentEl = bar.querySelector(".announcement-content");
-    if (!contentEl) return;
-    // Measure from a clean, uncrowded state each time: the event name may
-    // have gotten SHORTER since the last check (a countdown reaching single
-    // digits, or a soft-nav to a different upcoming event).
-    /* Like against like. The first version compared bar.scrollHeight (which
-       carries the bar's min-height and padding) with the bare 14px line box
-       of .announcement-content, so 38 > 18 was always true and the segment
-       was hidden at every width on the home page (live audit 2026-09-03).
-       The one-line baseline is the BAR's own height with the segment hidden
-       -- the countdown alone always fits one line above 1100px -- and the
-       question is whether showing the segment makes the bar taller. */
-    bar.classList.add("is-crowded");
-    var oneLineHeight = bar.offsetHeight;
-    bar.classList.remove("is-crowded");
-    // A few px of slack for sub-pixel rounding between the two measurements,
-    // not a magic line-height guess.
-    if (oneLineHeight > 0 && bar.scrollHeight > oneLineHeight + 4) {
-      bar.classList.add("is-crowded");
-    }
-    void contentEl;
+    if (skipCrowding(bar) || crowdingRaf) return;
+    var keyOf = function () {
+      return (window.innerWidth || 0) + "|" + (bar.textContent || "");
+    };
+    if (keyOf() === lastCrowdingKey) return;
+    crowdingRaf = onRaf(function () {
+      crowdingRaf = 0;
+      if (skipCrowding(bar)) return;
+      var segs = bar.querySelectorAll(".announcement-segment");
+      var contentEl = segs.length && bar.querySelector(".announcement-content");
+      var curKey = keyOf();
+      if (!contentEl || curKey === lastCrowdingKey) return;
+      var cs = window.getComputedStyle && window.getComputedStyle(bar);
+      var avail =
+        (bar.clientWidth || (bar.getBoundingClientRect && bar.getBoundingClientRect().width) || 0) -
+        (cs ? (parseFloat(cs.paddingLeft) || 0) + (parseFloat(cs.paddingRight) || 0) : 0);
+      if (avail <= 0) return;
+      lastCrowdingKey = curKey;
+      var gap = cs ? parseFloat(cs.columnGap) || parseFloat(cs.gap) || 0 : 0;
+      var wasCrowded = bar.classList.contains("is-crowded");
+      var cRect = contentEl.getBoundingClientRect();
+      var segW = 0;
+      var segN = segs.length;
+      var wrapped = false;
+      if (!wasCrowded) {
+        for (var i = 0; i < segN; i++) {
+          var r = segs[i].getBoundingClientRect();
+          segW += r.width;
+          if (r.width > 0 && Math.abs(r.top - cRect.top) > 4) wrapped = true;
+        }
+        if (segW > 0) {
+          cachedSegW = segW;
+          cachedSegN = segN;
+        }
+      } else if (cachedSegW > 0 && cachedSegN === segN) {
+        segW = cachedSegW;
+      }
+      var crowded = wrapped || cRect.width + segW + gap * segN > avail - 4;
+      if (crowded !== wasCrowded) bar.classList.toggle("is-crowded", crowded);
+    });
   }
   (function () {
     var resizeTimer = null;
@@ -10403,42 +10018,72 @@
     );
   })();
 
-  /* The header sticks directly BELOW the bar (`.announcement-bar + .site-header
-     { top: var(--announcement-h) }` in styles.css), so the token has to be the
-     bar's real rendered height, not a per-breakpoint guess: the bar's height
-     follows how its copy wraps, and the same 375px viewport renders it at 38px
-     on shop.html (one line of the shipping message) and 61px on index.html
-     (the countdown wraps). A guess either shows a strip of page between bar
-     and header or hides the bar's last line under the header -- measured
-     2026-09-04 with the 61px literal on shop.html at 375px: bar 0-38, header
-     from 61, a 23px gap. The literals in styles.css stay as the fallback for
-     no-JS visitors and for the blank strip on pages that have no bar, where
-     there is nothing to measure. */
-  function syncAnnouncementHeight(bar) {
+  function flushHeaderBottom() {
+    hdrRaf = 0;
+    var header = qs(".site-header");
+    if (!header) return;
+    var cs = window.getComputedStyle && window.getComputedStyle(header);
+    var bottom = 0;
+    if (!cs) {
+      bottom = header.getBoundingClientRect
+        ? Math.max(0, Math.round(header.getBoundingClientRect().bottom))
+        : 0;
+    } else if (cs.position === "sticky" || cs.position === "fixed") {
+      var h =
+        hdrHint ||
+        header.offsetHeight ||
+        (header.getBoundingClientRect && header.getBoundingClientRect().height) ||
+        0;
+      bottom = Math.max(0, Math.round((parseFloat(cs.top) || 0) + h));
+    }
+    hdrHint = 0;
+    if (bottom === hdrBottom) return;
+    hdrBottom = bottom;
+    hdrListeners.forEach(function (fn) {
+      fn(bottom);
+    });
+  }
+
+  function scheduleHeaderBottom(hHint) {
+    if (hHint > 0) hdrHint = hHint;
+    if (hdrListeners.length && !hdrRaf) hdrRaf = onRaf(flushHeaderBottom);
+  }
+
+  function watchHeaderBottom(fn) {
+    hdrListeners.push(fn);
+    if (hdrBottom >= 0) fn(hdrBottom);
+    var header = qs(".site-header");
+    if (!header || hdrRO) return;
+    if ("ResizeObserver" in window) {
+      hdrRO = new ResizeObserver(function (entries) {
+        scheduleHeaderBottom(entryH(entries, header));
+      });
+      hdrRO.observe(header);
+    } else {
+      scheduleHeaderBottom();
+    }
+    window.addEventListener("resize", scheduleHeaderBottom, { passive: true });
+  }
+
+  var lastAnnH = -1;
+  function applyAnnouncementHeight(h) {
     var root = document.documentElement;
-    if (!bar || !bar.offsetHeight || !root || !root.style || !root.style.setProperty) return;
-    root.style.setProperty("--announcement-h", bar.offsetHeight + "px");
+    if (!h || h === lastAnnH || !root || !root.style || !root.style.setProperty) return;
+    lastAnnH = h;
+    root.style.setProperty("--announcement-h", h + "px");
     if (syncOpenNavSheet) syncOpenNavSheet();
+    scheduleHeaderBottom();
   }
   function watchAnnouncementHeight(bar) {
     if (!bar) return;
-    syncAnnouncementHeight(bar);
-    /* Re-measure whenever the bar's box changes: a resize, the crowding
-       class hiding a segment, the countdown copy getting longer or shorter,
-       the web font arriving. ResizeObserver sees all of those; the resize
-       event is the fallback where it does not exist. */
+    var sync = function (entries) {
+      applyAnnouncementHeight(entryH(entries, bar));
+    };
     if ("ResizeObserver" in window) {
-      new ResizeObserver(function () {
-        syncAnnouncementHeight(bar);
-      }).observe(bar);
+      new ResizeObserver(sync).observe(bar);
     } else {
-      window.addEventListener(
-        "resize",
-        function () {
-          syncAnnouncementHeight(bar);
-        },
-        { passive: true }
-      );
+      onRaf(sync);
+      window.addEventListener("resize", sync, { passive: true });
     }
   }
 
@@ -10830,12 +10475,15 @@
               "</a>";
           }
           var postLink = safeUrl(post.url);
+          var postHandle = post.handle || "@yallternativeliving";
           var linkHtml = postLink
             ? '<a href="' +
               attrEsc(postLink) +
-              '" target="_blank" rel="noopener noreferrer" class="ugc-post-link" aria-label="View Post by ' +
-              attrEsc(post.handle || "@yallternativeliving") +
-              ' (opens in new tab)">View Post &#8599;<span class="sr-only"> (opens in new tab)</span></a>'
+              '" target="_blank" rel="noopener noreferrer" class="ugc-post-link">View Post <span aria-hidden="true">&#8599;</span><span class="sr-only" data-i18n-tpl="tpl.ugcPostContext" data-i18n-vars="' +
+              i18nVarsAttr({ handle: postHandle }) +
+              '"> by ' +
+              attrEsc(postHandle) +
+              " (opens in new tab)</span></a>"
             : "";
 
           var isReel = Boolean(post.isReel || post.mediaType === "VIDEO");
@@ -12020,98 +11668,7 @@
   }
   if (siteFlagEnabled("enableCountdownTicker")) initCountdownTicker();
 
-  /* ---------- R2: Order Status Lookup Modal Controller ---------- */
-  function initOrderStatusModal() {
-    var modal = byId("order-status-modal");
-    if (!modal) return;
-
-    var lastFocusedElement = null;
-
-    function openModal() {
-      lastFocusedElement = document.activeElement;
-      if (typeof modal.showModal === "function") {
-        modal.showModal();
-      } else {
-        modal.setAttribute("open", "");
-      }
-      setTimeout(function () {
-        var input = byId("order-id-input");
-        if (input) input.focus();
-      }, 50);
-    }
-
-    function closeModal() {
-      if (typeof modal.close === "function") {
-        modal.close();
-      } else {
-        modal.removeAttribute("open");
-      }
-      if (lastFocusedElement && typeof lastFocusedElement.focus === "function") {
-        lastFocusedElement.focus();
-      }
-    }
-
-    document.addEventListener("click", function (e) {
-      var trigger = e.target.closest(
-        '[data-action="open-order-status"], #openOrderStatusBtn, a[href="#order-status"]'
-      );
-      if (trigger) {
-        e.preventDefault();
-        /* The build hides the trigger with CSS when the switch is off, but a
-           page built before the switch flipped still ships the button. Refuse
-           to open rather than trust the stylesheet. */
-        if (siteFlagEnabled("enableOrderStatusLookup")) openModal();
-      }
-      var closeBtn = e.target.closest(
-        '[data-action="close-order-status"], #closeOrderStatusModalBtn'
-      );
-      if (closeBtn) {
-        e.preventDefault();
-        closeModal();
-      }
-    });
-
-    modal.addEventListener("click", function (e) {
-      if (e.target === modal) {
-        closeModal();
-      }
-    });
-
-    modal.addEventListener("keydown", function (e) {
-      if (e.key === "Escape") {
-        e.preventDefault();
-        closeModal();
-        return;
-      }
-      if (e.key === "Tab") {
-        trapDialogTabFocus(e, modal);
-      }
-    });
-
-    var form = byId("orderStatusForm");
-    var resultsContainer = byId("order-timeline-container");
-    var errorSpan = byId("orderLookupError");
-
-    if (form) {
-      form.addEventListener("submit", function (e) {
-        e.preventDefault();
-        /* One lookup function, two mounts. The modal and the dedicated page
-           differ only in which elements they hand over -- validation, the
-           request, the four response branches and the escaping rules are all
-           runOrderStatusLookup's, so the two can never drift into saying
-           different things about the same order. */
-        runOrderStatusLookup({
-          referenceInput: byId("order-id-input"),
-          emailInput: byId("order-email-input"),
-          errorEl: errorSpan,
-          resultContainer: resultsContainer,
-          submitBtn: byId("order-lookup-btn"),
-          submitLabel: "Look Up Order"
-        });
-      });
-    }
-  }
-  initOrderStatusModal();
+  if (orderStatus) orderStatus.initOrderStatusModal();
 
   /* ---------- R4: Apothecary Recommendation Quiz Controller ---------- */
 
@@ -13278,6 +12835,14 @@
       if (chipsSection) chipsSection.hidden = true;
       if (clearBtn) clearBtn.hidden = false;
 
+      if (!window.YL_SEARCH_INDEX && !searchIndexLoadPromise) {
+        ensureSearchIndexLoaded().then(function () {
+          if (window.YL_SEARCH_INDEX && modal.hasAttribute("open") && input && input.value.trim()) {
+            triggerSearch(input.value);
+          }
+        });
+      }
+
       /* searchGlobal() routes the query itself and reports what it found, so
          the modal reads the answer instead of deriving it a second time from
          the same list. The note is still rendered here, before anything else
@@ -13898,7 +13463,7 @@
       }
     });
 
-    // Global keyboard shortcuts: Cmd+K / Ctrl+K and guarded /
+    // Global keyboard shortcut: Cmd+K / Ctrl+K
     document.addEventListener("keydown", function (e) {
       var isMac =
         typeof navigator !== "undefined" && /(Mac|iPhone|iPod|iPad)/i.test(navigator.platform);
@@ -13909,23 +13474,6 @@
         if (modal.hasAttribute("open")) {
           closeModal();
         } else {
-          openModal();
-        }
-        return;
-      }
-
-      if (e.key === "/") {
-        var activeTag = document.activeElement ? document.activeElement.tagName.toLowerCase() : "";
-        var isEditable =
-          document.activeElement &&
-          (activeTag === "input" ||
-            activeTag === "textarea" ||
-            activeTag === "select" ||
-            document.activeElement.isContentEditable);
-        var anyDialogOpen = !!qs("dialog[open]");
-
-        if (!isEditable && !anyDialogOpen) {
-          e.preventDefault();
           openModal();
         }
       }
@@ -15054,14 +14602,13 @@
          Zero height means no bar, so no reserve. */
       if (!h) {
         document.body.style.paddingBottom = "";
-        document.documentElement.style.scrollPaddingBottom = "";
         document.documentElement.style.removeProperty("--pdp-sticky-h");
         return;
       }
       document.body.style.paddingBottom = h + 12 + "px";
-      document.documentElement.style.scrollPaddingBottom = h + 24 + "px";
       /* For whatever else is pinned to the bottom edge (styles.css lifts the
-         compare tray and the update toast by this much while the bar shows). */
+         compare tray and the update toast, and reserves root scroll-padding-bottom,
+         using this measured height). */
       document.documentElement.style.setProperty("--pdp-sticky-h", h + "px");
     }
 
@@ -15103,25 +14650,11 @@
       }
     }
 
-    function stickyHeaderBottom() {
-      var header = qs(".site-header");
-      if (!header || !header.getBoundingClientRect) return 0;
-      var cs = typeof getComputedStyle === "function" ? getComputedStyle(header) : null;
-      if (cs && cs.position !== "sticky" && cs.position !== "fixed") return 0;
-      /* Its bottom edge once STUCK, not where it is at load: on a phone the
-         announcement bar above it scrolls away, so the rect at load is 38px
-         lower and the sticky bar came in while the real button was still in
-         full view. Sticky inset plus height is the same in both states (see
-         syncBarTop on the shop). */
-      if (!cs) return Math.max(0, Math.round(header.getBoundingClientRect().bottom));
-      var stuckTop = parseFloat(cs.top) || 0;
-      var height = header.offsetHeight || header.getBoundingClientRect().height || 0;
-      return Math.max(0, Math.round(stuckTop + height));
-    }
-
-    function observePrimaryCta() {
+    function observePrimaryCta(headerBottom) {
       if (!primaryCta || typeof IntersectionObserver === "undefined") return;
-      var headerBottom = stickyHeaderBottom();
+      if (typeof headerBottom !== "number" || headerBottom < 0) {
+        headerBottom = hdrBottom >= 0 ? hdrBottom : 0;
+      }
       if (ctaObserver && headerBottom === observedHeaderBottom) return;
       if (ctaObserver) ctaObserver.disconnect();
       observedHeaderBottom = headerBottom;
@@ -15143,14 +14676,14 @@
           if (replaced) {
             primaryCta = findPrimaryCta();
             observedHeaderBottom = -1;
-            observePrimaryCta();
+            observePrimaryCta(hdrBottom >= 0 ? hdrBottom : 0);
           }
         },
         { threshold: [0, 0.6], rootMargin: "-" + headerBottom + "px 0px 0px 0px" }
       );
       ctaObserver.observe(primaryCta);
     }
-    observePrimaryCta();
+    watchHeaderBottom(observePrimaryCta);
     /* Selling out swaps the page's button. If the old one was off screen the
        observer had nothing more to report, and the bar stayed up over the new
        one: two "Sold Out" at once (live audit 2026-12-11). */
@@ -15159,15 +14692,13 @@
       if (primaryCta && primaryCta.isConnected && primaryCta === next) return;
       primaryCta = next;
       observedHeaderBottom = -1;
-      observePrimaryCta();
+      observePrimaryCta(hdrBottom >= 0 ? hdrBottom : 0);
     };
 
     window.addEventListener(
       "resize",
       function () {
         syncStickyReserve();
-        /* The header is a different height either side of its breakpoint. */
-        observePrimaryCta();
       },
       { passive: true }
     );
@@ -15689,7 +15220,10 @@
   function initProductCompare() {
     if (typeof document === "undefined" || !document.body) return;
     var compareBar = null;
+    var compareSummaryEl = null;
+    var compareOpenBtnEl = null;
     var compareModal = null;
+    var compareModalOpener = null;
 
     function resolveCompareProducts() {
       var pMap = getProductMap();
@@ -15712,6 +15246,12 @@
       });
     }
 
+    function updateCompareLiveText(text) {
+      if (!compareSummaryEl) return;
+      if (a11y && a11y.updateLiveRegion) a11y.updateLiveRegion(compareSummaryEl, text);
+      else if (compareSummaryEl.textContent !== text) compareSummaryEl.textContent = text;
+    }
+
     function ensureCompareBar() {
       if (compareBar) return compareBar;
       compareBar = document.createElement("div");
@@ -15720,6 +15260,14 @@
       compareBar.setAttribute("role", "region");
       compareBar.setAttribute("aria-label", "Product comparison tray");
       compareBar.hidden = true;
+      compareBar.innerHTML =
+        '<span class="yl-compare-bar-summary" role="status" aria-live="polite" aria-atomic="true"></span>' +
+        '<div class="yl-compare-bar-actions">' +
+        '  <button type="button" class="btn btn-primary btn-sm yl-compare-open-btn"></button>' +
+        '  <button type="button" class="btn btn-outline btn-sm yl-compare-clear-btn">Clear</button>' +
+        "</div>";
+      compareSummaryEl = compareBar.querySelector(".yl-compare-bar-summary");
+      compareOpenBtnEl = compareBar.querySelector(".yl-compare-open-btn");
       document.body.appendChild(compareBar);
 
       compareBar.addEventListener("click", function (e) {
@@ -15728,11 +15276,33 @@
           return;
         }
         if (e.target.closest(".yl-compare-clear-btn")) {
+          var wasInBar = !!(document.activeElement && compareBar.contains(document.activeElement));
           clearCompareIds();
           syncCompareUI();
+          if (wasInBar) focusElementFallback(".card-compare-btn");
         }
       });
       return compareBar;
+    }
+
+    function restoreCompareModalFocus() {
+      var opener = compareModalOpener;
+      compareModalOpener = null;
+      if (a11y && a11y.restoreFocus) {
+        a11y.restoreFocus(opener, { fallback: [".yl-compare-open-btn", ".card-compare-btn"] });
+      } else {
+        focusElementFallback([opener, ".yl-compare-open-btn", ".card-compare-btn"]);
+      }
+    }
+
+    function closeCompareModal() {
+      if (!compareModal) return;
+      if (typeof compareModal.close === "function") {
+        if (compareModal.open || compareModal.hasAttribute("open")) compareModal.close();
+      } else {
+        compareModal.removeAttribute("open");
+      }
+      restoreCompareModalFocus();
     }
 
     function ensureCompareModal() {
@@ -15752,23 +15322,37 @@
         "</div>";
       document.body.appendChild(compareModal);
 
+      compareModal.addEventListener("close", function () {
+        restoreCompareModalFocus();
+      });
+
       compareModal.addEventListener("click", function (e) {
         if (e.target === compareModal || e.target.closest(".yl-compare-close-btn")) {
-          if (typeof compareModal.close === "function") compareModal.close();
-          else compareModal.removeAttribute("open");
+          closeCompareModal();
           return;
         }
         var removeBtn = e.target.closest("[data-compare-remove]");
         if (removeBtn) {
+          var currentRemoveBtns = Array.prototype.slice.call(
+            compareModal.querySelectorAll("[data-compare-remove]")
+          );
+          var removedIdx = currentRemoveBtns.indexOf(removeBtn);
           toggleCompareId(removeBtn.getAttribute("data-compare-remove"));
           syncCompareUI();
           var remaining = resolveCompareProducts();
           if (remaining.length < 2) {
-            if (typeof compareModal.close === "function") compareModal.close();
-            else compareModal.removeAttribute("open");
+            closeCompareModal();
           } else {
             var body = compareModal.querySelector("#ylCompareModalBody");
             if (body) body.innerHTML = renderCompareTableHtml(remaining);
+            var nextRemoveBtns = compareModal.querySelectorAll("[data-compare-remove]");
+            var nextTarget =
+              nextRemoveBtns.length > 0
+                ? nextRemoveBtns[
+                    Math.min(removedIdx >= 0 ? removedIdx : 0, nextRemoveBtns.length - 1)
+                  ]
+                : null;
+            focusElementFallback([nextTarget, compareModal.querySelector(".yl-compare-close-btn")]);
           }
         }
       });
@@ -15778,6 +15362,12 @@
     function openCompareModal() {
       var products = resolveCompareProducts();
       if (products.length < 2) return;
+      compareModalOpener =
+        document.activeElement &&
+        document.activeElement !== document.body &&
+        document.activeElement !== document.documentElement
+          ? document.activeElement
+          : null;
       var modal = ensureCompareModal();
       var body = modal.querySelector("#ylCompareModalBody");
       if (body) body.innerHTML = renderCompareTableHtml(products);
@@ -15789,23 +15379,24 @@
       syncCompareButtons();
       var ids = getCompareIds();
       if (ids.length < 2) {
-        if (compareBar) compareBar.hidden = true;
+        if (compareBar) {
+          var wasInBar = !!(document.activeElement && compareBar.contains(document.activeElement));
+          compareBar.hidden = true;
+          updateCompareLiveText("");
+          if (wasInBar) {
+            focusElementFallback(".card-compare-btn");
+          }
+        }
         return;
       }
       var bar = ensureCompareBar();
       bar.hidden = false;
-      bar.innerHTML =
-        '<span class="yl-compare-bar-summary" role="status">' +
-        (full ? "3 is the most you can compare. Take one out first." : ids.length + " picked") +
-        "</span>" +
-        '<div class="yl-compare-bar-actions">' +
-        '  <button type="button" class="btn btn-primary btn-sm yl-compare-open-btn">Compare (' +
-        ids.length +
-        "/" +
-        COMPARE_MAX +
-        ")</button>" +
-        '  <button type="button" class="btn btn-outline btn-sm yl-compare-clear-btn">Clear</button>' +
-        "</div>";
+      if (compareOpenBtnEl) {
+        compareOpenBtnEl.textContent = "Compare (" + ids.length + "/" + COMPARE_MAX + ")";
+      }
+      updateCompareLiveText(
+        full ? "3 is the most you can compare. Take one out first." : ids.length + " picked"
+      );
     }
 
     document.addEventListener("click", function (e) {
@@ -16154,6 +15745,34 @@
     }
   })();
 
+  /* ---------- Feature-gated WebMCP loader ----------
+     Only WebMCP-enabled agent browsers expose modelContext.registerTool on
+     document or navigator (matching getModelContext() in webmcp-tools.js).
+     Standard browsers skip downloading webmcp-tools.js entirely. */
+  function ensureWebMcpLoaded(env) {
+    var doc = (env && env.document) || (typeof document !== "undefined" ? document : null);
+    var nav = (env && env.navigator) || (typeof navigator !== "undefined" ? navigator : null);
+    var win = (env && env.window) || (typeof window !== "undefined" ? window : null);
+    var mc = (doc && doc.modelContext) || (nav && nav.modelContext);
+    if (!mc || typeof mc.registerTool !== "function" || (win && win.YL_WEBMCP)) return false;
+    if (
+      !doc ||
+      typeof doc.createElement !== "function" ||
+      (typeof doc.querySelector === "function" &&
+        doc.querySelector('script[src*="webmcp-tools.js"]'))
+    ) {
+      return false;
+    }
+    var parent = doc.head || doc.body || doc.documentElement;
+    if (!parent || typeof parent.appendChild !== "function") return false;
+    var s = doc.createElement("script");
+    s.src = "/assets/js/webmcp-tools.js?v=2.0";
+    s.async = true;
+    parent.appendChild(s);
+    return true;
+  }
+  ensureWebMcpLoaded();
+
   /* ---------- Node.js / Unit Test Export ---------- */
   if (typeof module !== "undefined" && module.exports) {
     module.exports = {
@@ -16245,22 +15864,22 @@
       renderReviewCardHtml: renderReviewCardHtml,
       reviewDistributionHTML: reviewDistributionHTML,
       ratingHTML: ratingHTML,
-      parseOrderStatusQuery: parseOrderStatusQuery,
-      maskEmail: maskEmail,
-      initOrderStatusPage: initOrderStatusPage,
-      initOrderStatusModal: initOrderStatusModal,
-      orderStatusFallbackHTML: orderStatusFallbackHTML,
-      ORDER_STATUS_ENDPOINT: ORDER_STATUS_ENDPOINT,
-      isStripeSessionId: isStripeSessionId,
-      isLookupEmail: isLookupEmail,
-      validateOrderLookup: validateOrderLookup,
-      orderStatusPlainWords: orderStatusPlainWords,
-      orderStatusNextStep: orderStatusNextStep,
-      formatOrderAmount: formatOrderAmount,
-      formatOrderPlacedAt: formatOrderPlacedAt,
-      renderOrderStatusResult: renderOrderStatusResult,
-      orderStatusLookupRequest: orderStatusLookupRequest,
-      runOrderStatusLookup: runOrderStatusLookup,
+      parseOrderStatusQuery: orderStatus.parseOrderStatusQuery,
+      maskEmail: orderStatus.maskEmail,
+      initOrderStatusPage: orderStatus.initOrderStatusPage,
+      initOrderStatusModal: orderStatus.initOrderStatusModal,
+      orderStatusFallbackHTML: orderStatus.orderStatusFallbackHTML,
+      ORDER_STATUS_ENDPOINT: orderStatus.ORDER_STATUS_ENDPOINT,
+      isStripeSessionId: orderStatus.isStripeSessionId,
+      isLookupEmail: orderStatus.isLookupEmail,
+      validateOrderLookup: orderStatus.validateOrderLookup,
+      orderStatusPlainWords: orderStatus.orderStatusPlainWords,
+      orderStatusNextStep: orderStatus.orderStatusNextStep,
+      formatOrderAmount: orderStatus.formatOrderAmount,
+      formatOrderPlacedAt: orderStatus.formatOrderPlacedAt,
+      renderOrderStatusResult: orderStatus.renderOrderStatusResult,
+      orderStatusLookupRequest: orderStatus.orderStatusLookupRequest,
+      runOrderStatusLookup: orderStatus.runOrderStatusLookup,
       siteFlagEnabled: siteFlagEnabled,
       searchGlobal: searchGlobal,
       medicalQueryRoute: medicalQueryRoute,
@@ -16273,6 +15892,7 @@
       SPANISH_SEARCH_PHRASES: SPANISH_SEARCH_PHRASES,
       replaceSpanishSearchPhrases: replaceSpanishSearchPhrases,
       ensureSearchIndexLoaded: ensureSearchIndexLoaded,
+      ensureWebMcpLoaded: ensureWebMcpLoaded,
       getRecentSearches: getRecentSearches,
       recordRecentSearch: recordRecentSearch,
       clearRecentSearches: clearRecentSearches,
@@ -16309,6 +15929,7 @@
       initApothecaryQuiz: shopTools.initApothecaryQuiz,
       analyticsBeforeSend: analyticsBeforeSend,
       analyticsAllowedQuery: analyticsAllowedQuery,
+      setupPastEventsRotation: setupPastEventsRotation,
       _resetState: function () {
         wishCache = null;
         wishSet = null;
@@ -16319,6 +15940,12 @@
         if (tokenQueryCache) tokenQueryCache.clear();
         if (expandCache) expandCache.clear();
         if (searchResultCache) searchResultCache.clear();
+        if (pastEventsActiveAutoplay) {
+          pastEventsActiveAutoplay.stop();
+          pastEventsActiveAutoplay = null;
+        }
+        pastEventsMqlBound = false;
+        pastEventsMqlHandler = null;
       }
     };
   }

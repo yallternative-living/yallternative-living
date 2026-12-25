@@ -28,8 +28,6 @@ const BUDGETS_GZ_KB = {
   "assets/js/main.js": 75,
   "assets/js/cart.js": 28,
   "assets/js/telemetry.js": 6,
-  "assets/js/webmcp-tools.js": 6,
-  "assets/js/search-data.js": 22,
   "assets/js/products-data.js": 20
 };
 
@@ -44,7 +42,10 @@ const PAGE_BUDGETS_GZ_KB = {
   "assets/css/safety.css": 3,
   "assets/css/shop.css": 4,
   "assets/js/buy-now.js": 3,
+  "assets/js/search-data.js": 22,
+  "assets/js/webmcp-tools.js": 6,
   "assets/js/shop-tools.js": 8.5,
+  "assets/js/order-status.js": 5,
   "assets/js/embedded-checkout.js": 2,
   "assets/js/express-checkout.js": 6
 };

@@ -235,6 +235,12 @@
     "pdp.patchTest": "Pautas para la prueba del parche",
     "pdp.howToWearFit": "Cómo usarlo y ajuste",
     "pdp.sizeFitGuide": "Guía de tallas y ajuste",
+    "pdp.fitNotesSizingHelp": "Notas de ajuste y ayuda con tallas",
+    "pdp.needExactMeasurements": "¿Necesitas medidas exactas?",
+    "pdp.measurementsNotListed": "Las medidas exactas de pecho y largo aún no están publicadas para esta prenda. Escríbenos y mediremos tu talla antes de que hagas tu pedido.",
+    "pdp.emailForMeasurements": "Enviar correo para medidas",
+    "pdp.contactForm": "Formulario de contacto",
+    "pdp.exchangeShippingNotice": "Cambios de ropa sin usar dentro de 14 días (el cliente cubre el envío del cambio).",
     "pdp.garmentCare": "Cuidado y lavado de la prenda",
     "pdp.materialSkinSafety": "Materiales y seguridad para la piel",
     "pdp.madeIn": "Hecho en",
@@ -839,7 +845,7 @@
     "auto.verifiedBuyer.73a425": "Comprador verificado",
     "auto.verifiedCustomer.759b59": "Cliente verificado",
     "auto.vibe.becbde": "Vibra",
-    "auto.viewPost.996d8e": "Ver publicación ↗",
+    "auto.viewPost.996d8e": "Ver publicación",
     "auto.whatsIncluded.9af1d4": "Qué incluye",
     "auto.workshop.13b8fe": "Taller",
     "auto.orderAheadPickUp.baf029": "Pide con anticipación / Recoge aquí",
@@ -1484,7 +1490,8 @@
     "tpl.err_box_invalid_choice": "«{key}» no es una opción que esta caja necesite.",
     "tpl.err_box_missing_choice": "Elige una opción de {variant} para {product} en tu caja.",
     "tpl.err_box_unavailable_choice": "Esa opción de {variant} de {product} no puede ir en una caja.",
-    "tpl.err_box_member_sold_out": "{product} ({variant}) está agotado, así que no podemos armar la caja de esa manera."
+    "tpl.err_box_member_sold_out": "{product} ({variant}) está agotado, así que no podemos armar la caja de esa manera.",
+    "tpl.ugcPostContext": " de {handle} (se abre en una pestaña nueva)"
   }
 };
 
