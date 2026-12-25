@@ -2639,7 +2639,7 @@
         }
         old.parentNode.replaceChild(fresh, old);
         if (refocus) {
-          var again = null;
+          var again;
           try {
             again = fresh.querySelector(refocus);
           } catch {
@@ -10429,7 +10429,7 @@
     ) {
       return false;
     }
-    var host = "";
+    var host;
     try {
       host = (typeof window !== "undefined" && window.location && window.location.hostname) || "";
     } catch {
@@ -15079,7 +15079,7 @@
       }
     }
 
-    var rawParam = "";
+    var rawParam;
     try {
       rawParam = new URLSearchParams(window.location.search || "").get("variant") || "";
     } catch {

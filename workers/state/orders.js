@@ -329,7 +329,7 @@ export async function listOrders(db, emailHash, limit = MAX_ORDERS_LISTED) {
     .bind(String(emailHash || ""), cap)
     .all();
   return ((res && res.results) || []).map((row) => {
-    let items = [];
+    let items;
     try {
       items = normalizeLineItems(JSON.parse(row.line_items_json || "[]"));
     } catch {

@@ -103,7 +103,7 @@ function optionLabels(entry) {
  */
 export async function loadOrderCatalog(env, ctx) {
   const catalog = { byId: new Map(), byName: new Map() };
-  let raw = null;
+  let raw;
   try {
     raw = await loadSiteJson(env, ctx, "/assets/data/products.json");
   } catch (err) {

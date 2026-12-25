@@ -1164,8 +1164,8 @@ section("Header chrome: entity-escaped brand label + named nav landmark");
    no social-card renderer and no product feed accepts one (H3). */
 section("Coming-soon PDPs: no false shipping/checkout, no false 'no reviews', raster images");
 (function () {
-  var comingSoonProducts = [];
-  var allProductsForPdp = [];
+  var comingSoonProducts;
+  var allProductsForPdp;
   try {
     var pj = JSON.parse(fs.readFileSync(path.join(ROOT, "assets/data/products.json"), "utf8"));
     allProductsForPdp = pj.products || [];
@@ -1860,7 +1860,7 @@ if (!cspText) {
   var REQUIRED_CSP_SUBSTRINGS = [
     ["feeds.behold.so", "Behold.so (Instagram JSON feed connect-src)"]
   ];
-  var liveChatOn = false;
+  var liveChatOn;
   try {
     var cspContent = JSON.parse(
       fs.readFileSync(path.join(ROOT, "assets/data/content.json"), "utf8")
@@ -2472,7 +2472,7 @@ if (!fs.existsSync(configYmlPath)) {
   // with; without `choose_url: false` the owner could type an outside URL the
   // Worker then prefixes with the site origin (red team, 2026-10-08).
   (function () {
-    var parsed = null;
+    var parsed;
     try {
       parsed = require("js-yaml").load(configYml);
     } catch (e) {
@@ -6216,8 +6216,8 @@ section("Localization: dictionary coverage");
   });
   if (loadFailed) return;
 
-  var runtimeManifest = null;
-  var basis = null;
+  var runtimeManifest;
+  var basis;
   try {
     runtimeManifest = JSON.parse(
       fs.readFileSync(path.join(ROOT, "assets/data/i18n-runtime-strings.json"), "utf8")

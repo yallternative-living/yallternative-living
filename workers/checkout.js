@@ -870,7 +870,7 @@ function resolveBoxVariantChoices(catalog, productIds, rawChoices) {
   for (const m of members) {
     const variantName = (m.product.variants && m.product.variants.name) || "Option";
     const requested = choices[m.productId];
-    let opt = null;
+    let opt;
     if (requested === undefined || requested === null || requested === "") {
       if (m.open.length !== 1) {
         throw new ClientError(
@@ -3189,7 +3189,7 @@ export default {
         // `inventory hold sweep` (35-minute hold TTL) ALWAYS runs hourly.
         const RETENTION_SWEEPS_JOB = "retention-sweeps";
         const todayNy = nyClock(now).day;
-        let runRetentionSweeps = true;
+        let runRetentionSweeps;
         let retentionGateFailed = false;
         try {
           runRetentionSweeps = (await getJobState(env.STATE_DB, RETENTION_SWEEPS_JOB)) !== todayNy;

@@ -189,7 +189,7 @@ export function notificationUrl(env) {
  * read must not stop market sales from counting down.
  */
 export async function squareSyncEnabled(env, ctx) {
-  let site = {};
+  let site;
   try {
     site = await loadSiteSettings(env, ctx);
   } catch {
@@ -272,7 +272,7 @@ export async function squareFetch(env, path, { method = "GET", body } = {}) {
     init.signal = AbortSignal.timeout(SQUARE_TIMEOUT_MS);
   }
   const res = await fetch(`${squareApiBase(env)}${path}`, init);
-  let data = null;
+  let data;
   try {
     data = await res.json();
   } catch {

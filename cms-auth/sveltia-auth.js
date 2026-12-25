@@ -441,7 +441,7 @@ async function handleCallback(request, env) {
   const hostname = env[cfg.hostnameEnv] || cfg.defaultHostname;
 
   let token = "";
-  let tokenError = "";
+  let tokenError;
   try {
     const res = await fetch(`https://${hostname}${cfg.tokenPath}`, {
       method: "POST",
@@ -495,7 +495,7 @@ async function handleCallback(request, env) {
  * @return {!Promise<!Response>} Response indicating whether token revocation succeeded with GitHub.
  */
 async function handleRevoke(request, env) {
-  let body = {};
+  let body;
   try {
     body = await request.json();
   } catch (e) {

@@ -4150,7 +4150,7 @@ if (eventLdEnabled && runtimeEventLd.length) {
     "events.html carries a static #yl-event-jsonld block for the upcoming markets"
   );
   if (staticEventLdMatch) {
-    let staticParsed = null;
+    let staticParsed;
     try {
       staticParsed = JSON.parse(staticEventLdMatch[1].split("<\\/").join("</"));
     } catch (e) {

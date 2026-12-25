@@ -643,7 +643,8 @@ function normalizeTerm(entry, category) {
         "Claim term " +
           JSON.stringify(entry.term) +
           " has an invalid `pattern`: " +
-          (err && err.message ? err.message : String(err))
+          (err && err.message ? err.message : String(err)),
+        { cause: err }
       );
     }
     out.pattern = entry.pattern;

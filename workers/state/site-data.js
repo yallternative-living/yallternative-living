@@ -59,8 +59,8 @@ async function loadSiteJsonWithAge(env, ctx, pathname) {
  */
 export async function loadProductIndex(env, ctx) {
   const index = new Map();
-  let catalog = null;
-  let fetchedAt = null;
+  let catalog;
+  let fetchedAt;
   try {
     ({ data: catalog, fetchedAt } = await loadSiteJsonWithAge(
       env,
@@ -177,7 +177,7 @@ export async function loadProductIndex(env, ctx) {
  * @returns {Promise<object>}
  */
 export async function loadSiteSettings(env, ctx) {
-  let content = null;
+  let content;
   try {
     content = await loadSiteJson(env, ctx, "/assets/data/content.json");
   } catch (err) {
@@ -221,7 +221,7 @@ export async function loadPointsPerDollar(env, ctx) {
  */
 export async function loadEvents(env, ctx) {
   const empty = { upcoming: [], past: [] };
-  let data = null;
+  let data;
   try {
     data = await loadSiteJson(env, ctx, "/assets/data/events.json");
   } catch (err) {

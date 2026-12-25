@@ -174,7 +174,7 @@ const outputs = ["_headers", "netlify.toml"].map((f) => ({
   before: fs.readFileSync(path.join(ROOT, f), "utf8")
 }));
 let exitCode = 0;
-let output = "";
+let output;
 try {
   fs.writeFileSync(
     tempPage,

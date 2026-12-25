@@ -275,7 +275,7 @@ function startServer() {
           raw += chunk;
         });
         req.on("end", () => {
-          let body = {};
+          let body;
           try {
             body = JSON.parse(raw || "{}");
           } catch (_) {

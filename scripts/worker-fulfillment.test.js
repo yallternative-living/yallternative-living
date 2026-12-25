@@ -1164,7 +1164,7 @@ async function main() {
 
   async function expectClientError(body, label) {
     const before = stripeCalls.length;
-    let status = null;
+    let status;
     try {
       const res = await handleFulfillOrder(request(AUTH, body), env, ORIGIN);
       status = res.status;

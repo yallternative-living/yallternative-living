@@ -1601,7 +1601,7 @@ async function reportRevenue(session, env, ctx) {
      same money twice -- an analytics send is not idempotent at the far end,
      and an overstated Revenue report is worse than a missing row because it
      looks right. */
-  let claimed = false;
+  let claimed;
   try {
     claimed = await claimAnalyticsSend(env.STATE_DB, ORDER_PAID, session.id);
   } catch (err) {

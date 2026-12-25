@@ -400,7 +400,7 @@ async function post(env, ctx, event, { signature } = {}) {
     body
   });
   const res = await worker.fetch(req, env, ctx);
-  let json = null;
+  let json;
   try {
     json = await res.json();
   } catch {
@@ -1285,7 +1285,7 @@ async function run() {
 
     // A SKU fixed in Square maps within the hour, and the row's push memo resets.
     squareVariations.V_CANDLE.sku = "bug-spray";
-    out = await route.runSquareReconcile(env, ctx);
+    await route.runSquareReconcile(env, ctx);
     eq(
       (await sync.catalogRows(env.STATE_DB, ["V_CANDLE"])).get("V_CANDLE").productId,
       "bug-spray",
