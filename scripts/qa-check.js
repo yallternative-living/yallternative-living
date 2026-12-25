@@ -1279,8 +1279,13 @@ section("Coming-soon PDPs: no false shipping/checkout, no false 'no reviews', ra
       } catch (e) {
         return;
       }
-      if (!parsed || parsed["@type"] !== "Product") return;
+      if (!parsed || (parsed["@type"] !== "Product" && parsed["@type"] !== "ProductGroup")) return;
       var imgs = [].concat(parsed.image || []);
+      if (Array.isArray(parsed.hasVariant)) {
+        parsed.hasVariant.forEach(function (v) {
+          if (v && v.image) imgs = imgs.concat(v.image);
+        });
+      }
       imgs.forEach(function (u) {
         if (/\.svg$/i.test(String(u))) svgInSocial.push(p.id + " JSON-LD image " + u);
       });
@@ -3872,19 +3877,78 @@ try {
         fail(prod.id + ": PDP JSON-LD block does not parse", err.message);
       }
     });
+    var prodOpts =
+      prod.variants && Array.isArray(prod.variants.options)
+        ? prod.variants.options.filter(function (o) {
+            return o && o.label;
+          })
+        : [];
+    var isMultiVariant = prodOpts.length > 1;
+    var expectedSchemaType = isMultiVariant ? "ProductGroup" : "Product";
     var productLd = pdpLd.find(function (ld) {
-      return ld["@type"] === "Product";
+      return ld["@type"] === "Product" || ld["@type"] === "ProductGroup";
     });
     var crumbLd = pdpLd.find(function (ld) {
       return ld["@type"] === "BreadcrumbList";
     });
     if (!productLd) {
-      fail(prod.id + ": PDP must carry Product JSON-LD", blocks.length + " block(s) found");
+      fail(
+        prod.id + ": PDP must carry " + expectedSchemaType + " JSON-LD",
+        blocks.length + " block(s) found"
+      );
+    } else if (productLd["@type"] !== expectedSchemaType) {
+      fail(
+        prod.id + ": PDP must carry " + expectedSchemaType + " JSON-LD",
+        "got @type " + productLd["@type"]
+      );
+    } else if (isMultiVariant) {
+      var groupUrlOk =
+        productLd.url === "https://yallternativeliving.com/products/" + prod.id + ".html";
+      var groupIdOk = productLd.productGroupID === prod.id;
+      var variantsArr = Array.isArray(productLd.hasVariant) ? productLd.hasVariant : [];
+      var digitalGroup = prod.id === "yallternative-gift-card";
+      var allVariantsOk =
+        variantsArr.length === prodOpts.length &&
+        variantsArr.every(function (v) {
+          var o = (v && v.offers) || {};
+          var vShippingOk = digitalGroup
+            ? !o.shippingDetails && !o.hasMerchantReturnPolicy
+            : Array.isArray(o.shippingDetails) && !!o.hasMerchantReturnPolicy;
+          return (
+            v &&
+            v["@type"] === "Product" &&
+            typeof v.sku === "string" &&
+            v.sku.length > 0 &&
+            typeof v.url === "string" &&
+            v.url.indexOf("?variant=") !== -1 &&
+            o["@type"] === "Offer" &&
+            typeof o.price === "string" &&
+            !!o.availability &&
+            vShippingOk
+          );
+        });
+      if (groupUrlOk && groupIdOk && allVariantsOk) {
+        ok(
+          prod.id +
+            ": PDP ProductGroup JSON-LD has productGroupID and " +
+            variantsArr.length +
+            " priced hasVariant offers"
+        );
+      } else {
+        fail(
+          prod.id + ": PDP ProductGroup JSON-LD incomplete",
+          JSON.stringify({
+            url: productLd.url,
+            productGroupID: productLd.productGroupID,
+            hasVariantCount: variantsArr.length,
+            expectedVariants: prodOpts.length,
+            allVariantsOk: allVariantsOk
+          })
+        );
+      }
     } else {
       var pdpOffers = productLd.offers || {};
-      var pdpPriceOk =
-        (pdpOffers["@type"] === "Offer" && typeof pdpOffers.price === "string") ||
-        (pdpOffers["@type"] === "AggregateOffer" && typeof pdpOffers.lowPrice === "string");
+      var pdpPriceOk = pdpOffers["@type"] === "Offer" && typeof pdpOffers.price === "string";
       var pdpUrlOk =
         productLd.url === "https://yallternativeliving.com/products/" + prod.id + ".html";
       var digital = prod.id === "yallternative-gift-card";
@@ -6091,30 +6155,55 @@ section("Milestone 4: Self-Hosted Localization Suite & Static QA Invariants");
   var merchantFeedPath = path.join(ROOT, "merchant-feed.xml");
   if (fs.existsSync(merchantFeedPath)) {
     var merchantFeedContent = fs.readFileSync(merchantFeedPath, "utf8");
-    var itemMatches = merchantFeedContent.match(/<item>/g) || [];
+    var itemBlocks = merchantFeedContent.match(/<item>[\s\S]*?<\/item>/g) || [];
     var hasCombinedSizes = /<g:size>[^<]*\/[^<]*<\/g:size>/.test(merchantFeedContent);
     var hasItemGroups = merchantFeedContent.indexOf("<g:item_group_id>") !== -1;
+    var apparelMissingAttrs = itemBlocks.filter(function (block) {
+      if (
+        block.indexOf("<g:google_product_category>Apparel &amp; Accessories") === -1 &&
+        block.indexOf("<g:google_product_category>Apparel & Accessories") === -1
+      ) {
+        return false;
+      }
+      return (
+        block.indexOf("<g:age_group>") === -1 ||
+        block.indexOf("<g:gender>") === -1 ||
+        block.indexOf("<g:color>") === -1
+      );
+    });
+    var keychainWithSize = itemBlocks.filter(function (block) {
+      return (
+        block.indexOf("<g:item_group_id>protection-keychain</g:item_group_id>") !== -1 &&
+        block.indexOf("<g:size>") !== -1
+      );
+    });
     if (
       merchantFeedContent.indexOf('xmlns:g="http://base.google.com/ns/1.0"') !== -1 &&
-      itemMatches.length >= 21 &&
+      itemBlocks.length >= 21 &&
       hasItemGroups &&
       !hasCombinedSizes &&
+      apparelMissingAttrs.length === 0 &&
+      keychainWithSize.length === 0 &&
       merchantFeedContent.indexOf("yallternative-gift-card") === -1
     ) {
       ok(
         "merchant-feed.xml emits " +
-          itemMatches.length +
-          " spec-compliant per-variant items with item_group_id and excludes the digital gift card"
+          itemBlocks.length +
+          " spec-compliant per-variant items with item_group_id, apparel attributes, and excludes the digital gift card"
       );
     } else {
       fail(
         "merchant-feed.xml",
         "failed GMC variant spec check (items=" +
-          itemMatches.length +
+          itemBlocks.length +
           ", item_group_id=" +
           hasItemGroups +
           ", combinedSizes=" +
           hasCombinedSizes +
+          ", apparelMissingAttrs=" +
+          apparelMissingAttrs.length +
+          ", keychainWithSize=" +
+          keychainWithSize.length +
           ")"
       );
     }

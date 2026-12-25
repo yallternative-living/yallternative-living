@@ -797,6 +797,73 @@ async function testLiveFeeds() {
       "a comingSoon product is out of stock, as its page says: it cannot be ordered yet"
     );
 
+    // 4c. Pure buildMerchantFeedXml checks for apparel attributes on keychains & size-neutral variant descriptions
+    const { buildMerchantFeedXml } = await import("../workers/routes/live-feeds.js");
+    const liveFeedXml = buildMerchantFeedXml(
+      {
+        categories: [
+          { id: "salves", label: "Salves" },
+          { id: "potions", label: "Potions" }
+        ],
+        products: [
+          {
+            id: "frankincense-salve",
+            name: "Frankincense Salve",
+            category: "salves",
+            price: 20,
+            blurb: "Hand-mixed in a 2 oz tin in Landrum, SC.",
+            image: "assets/img/frankincense-salve.jpg",
+            inStock: true,
+            variants: {
+              name: "Size",
+              options: [
+                { label: "2 oz", priceDelta: 0 },
+                { label: "1 oz", priceDelta: -6 }
+              ]
+            }
+          },
+          {
+            id: "protection-keychain",
+            name: "Protection Potion Keychain",
+            category: "potions",
+            price: 8,
+            blurb: "Mini spell jar clipped to a keyring.",
+            image: "assets/img/protection-keychain.jpg",
+            inStock: true,
+            variants: {
+              name: "Blend",
+              options: [
+                { label: "Black Lava Salt & Rosemary", priceDelta: 0 },
+                { label: "Black Lava Salt & Myrrh", priceDelta: 0 }
+              ]
+            }
+          }
+        ]
+      },
+      null,
+      SITE
+    );
+    const liveItems = liveFeedXml.match(/<item>[\s\S]*?<\/item>/g) || [];
+    const live1oz = liveItems.find((b) => b.includes("<g:id>frankincense-salve-1-oz</g:id>"));
+    assert(
+      live1oz && live1oz.includes("in a 1 oz tin") && !live1oz.includes("2 oz"),
+      "live feed substitutes active 1 oz size into frankincense-salve-1-oz description"
+    );
+    const liveKeychains = liveItems.filter((b) =>
+      b.includes("<g:item_group_id>protection-keychain</g:item_group_id>")
+    );
+    assert(
+      liveKeychains.length === 2 &&
+        liveKeychains.every(
+          (b) =>
+            b.includes("<g:age_group>adult</g:age_group>") &&
+            b.includes("<g:gender>unisex</g:gender>") &&
+            b.includes("<g:color>Black</g:color>") &&
+            !b.includes("<g:size>")
+        ),
+      "live feed emits apparel attributes on protection-keychain and omits blend text from g:size"
+    );
+
     // POST rejected with 405
     for (const p of ["/api/catalog.json", "/api/merchant-feed.xml"]) {
       const postRes = await worker.fetch(

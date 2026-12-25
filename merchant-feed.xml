@@ -35,7 +35,7 @@
       <g:id>frankincense-salve-1-oz</g:id>
       <g:item_group_id>frankincense-salve</g:item_group_id>
       <g:title>Y&#39;all Heal Now Miracle Frankincense Salve - 1 oz</g:title>
-      <g:description>One little tin, a whole lot of jobs: dry cuticles, rough heels, wind-chapped patches, post-shave dryness. Whatever&#39;s rough, this goes on it. Calendula, arnica, and five essential oils in a beeswax-shea base, mixed by hand in a 2 oz tin in Landrum, SC.</g:description>
+      <g:description>One little tin, a whole lot of jobs: dry cuticles, rough heels, wind-chapped patches, post-shave dryness. Whatever&#39;s rough, this goes on it. Calendula, arnica, and five essential oils in a beeswax-shea base, mixed by hand in a 1 oz tin in Landrum, SC.</g:description>
       <g:link>https://yallternativeliving.com/products/frankincense-salve.html?variant=1%20oz</g:link>
       <g:image_link>https://yallternativeliving.com/assets/img/frankincense-salve.jpg</g:image_link>
       <g:additional_image_link>https://yallternativeliving.com/assets/img/frankincense-salve-alt1.jpg</g:additional_image_link>
@@ -460,7 +460,6 @@
       <g:condition>new</g:condition>
       <g:product_type>Body &amp; Skin</g:product_type>
       <g:google_product_category>Health &amp; Beauty &gt; Personal Care &gt; Cosmetics &gt; Skin Care</g:google_product_category>
-      <g:size>Seduction</g:size>
       <g:shipping>
         <g:country>US</g:country>
         <g:price>10.00 USD</g:price>
@@ -487,7 +486,6 @@
       <g:condition>new</g:condition>
       <g:product_type>Body &amp; Skin</g:product_type>
       <g:google_product_category>Health &amp; Beauty &gt; Personal Care &gt; Cosmetics &gt; Skin Care</g:google_product_category>
-      <g:size>Y&#39;all Means All</g:size>
       <g:shipping>
         <g:country>US</g:country>
         <g:price>10.00 USD</g:price>
@@ -514,7 +512,6 @@
       <g:condition>new</g:condition>
       <g:product_type>Body &amp; Skin</g:product_type>
       <g:google_product_category>Health &amp; Beauty &gt; Personal Care &gt; Cosmetics &gt; Skin Care</g:google_product_category>
-      <g:size>Coconut Barefoot &amp; Dangerous</g:size>
       <g:shipping>
         <g:country>US</g:country>
         <g:price>10.00 USD</g:price>
@@ -631,7 +628,7 @@
       <g:id>lavender-soak-24-oz</g:id>
       <g:item_group_id>lavender-soak</g:item_group_id>
       <g:title>Lavender Epsom Salt Soak - 24 oz</g:title>
-      <g:description>Relaxation with a side of rebellion: lavender, black pepper, cedarwood, and bergamot dissolved into a 10 oz bag of Epsom salt and baking soda. Run the bath, toss in a scoop, take up all the space you want.</g:description>
+      <g:description>Relaxation with a side of rebellion: lavender, black pepper, cedarwood, and bergamot dissolved into a 24 oz bag of Epsom salt and baking soda. Run the bath, toss in a scoop, take up all the space you want.</g:description>
       <g:link>https://yallternativeliving.com/products/lavender-soak.html?variant=24%20oz</g:link>
       <g:image_link>https://yallternativeliving.com/assets/img/lavender-soak.jpg</g:image_link>
       <g:additional_image_link>https://yallternativeliving.com/assets/img/lavender-soak-alt1.jpg</g:additional_image_link>
@@ -669,7 +666,9 @@
       <g:condition>new</g:condition>
       <g:product_type>Potions &amp; Spellwork</g:product_type>
       <g:google_product_category>Apparel &amp; Accessories &gt; Handbag &amp; Wallet Accessories &gt; Keychains</g:google_product_category>
-      <g:size>Black Lava &amp; Pink Himalayan Salt (Protection + Self Love)</g:size>
+      <g:age_group>adult</g:age_group>
+      <g:gender>unisex</g:gender>
+      <g:color>Black</g:color>
       <g:shipping>
         <g:country>US</g:country>
         <g:price>10.00 USD</g:price>
@@ -695,7 +694,9 @@
       <g:condition>new</g:condition>
       <g:product_type>Potions &amp; Spellwork</g:product_type>
       <g:google_product_category>Apparel &amp; Accessories &gt; Handbag &amp; Wallet Accessories &gt; Keychains</g:google_product_category>
-      <g:size>Black Lava Salt &amp; Rosemary (Protect + Purify)</g:size>
+      <g:age_group>adult</g:age_group>
+      <g:gender>unisex</g:gender>
+      <g:color>Black</g:color>
       <g:shipping>
         <g:country>US</g:country>
         <g:price>10.00 USD</g:price>
@@ -721,7 +722,9 @@
       <g:condition>new</g:condition>
       <g:product_type>Potions &amp; Spellwork</g:product_type>
       <g:google_product_category>Apparel &amp; Accessories &gt; Handbag &amp; Wallet Accessories &gt; Keychains</g:google_product_category>
-      <g:size>Black Lava Salt &amp; Myrrh (Protect + Guard)</g:size>
+      <g:age_group>adult</g:age_group>
+      <g:gender>unisex</g:gender>
+      <g:color>Black</g:color>
       <g:shipping>
         <g:country>US</g:country>
         <g:price>10.00 USD</g:price>

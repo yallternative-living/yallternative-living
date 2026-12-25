@@ -60,20 +60,52 @@ const sampleProducts = [
     price: 25,
     image: "assets/img/gift-card.jpg",
     inStock: true
+  },
+  {
+    id: "frankincense-salve",
+    name: "Frankincense Salve",
+    category: "salves",
+    price: 20,
+    blurb: "Mixed by hand in a 2 oz tin in Landrum, SC.",
+    image: "assets/img/frankincense-salve.jpg",
+    inStock: true,
+    variants: {
+      name: "Size",
+      options: [
+        { label: "2 oz", priceDelta: 0 },
+        { label: "1 oz", priceDelta: -6 }
+      ]
+    }
+  },
+  {
+    id: "protection-keychain",
+    name: "Protection Potion Keychain",
+    category: "potions",
+    price: 8,
+    blurb: "Mini spell jar clipped to a sturdy keyring.",
+    image: "assets/img/protection-keychain.jpg",
+    inStock: true,
+    variants: {
+      name: "Blend",
+      options: [
+        { label: "Black Lava & Pink Himalayan Salt", priceDelta: 0 },
+        { label: "Black Lava Salt & Rosemary", priceDelta: 0 }
+      ]
+    }
   }
 ];
 
 const xml = generateMerchantFeed(
   sampleProducts,
-  { apparel: "Apparel", salves: "Salves" },
+  { apparel: "Apparel", salves: "Salves", potions: "Potions" },
   "https://yallternativeliving.com",
   { freeShippingThreshold: 40 }
 );
 
 const items = xml.match(/<item>[\s\S]*?<\/item>/g) || [];
 assert(
-  items.length === 4,
-  "emits 3 variant items for tee + 1 single item for salve (excludes gift card)"
+  items.length === 8,
+  "emits 3 tee + 1 sleep salve + 2 frankincense salve + 2 keychain items (excludes gift card)"
 );
 assert(
   xml.indexOf("yallternative-gift-card") === -1,
@@ -95,6 +127,25 @@ assert(
 assert(
   xml.indexOf("<g:availability>out_of_stock</g:availability>") !== -1,
   "marks soldOut variant as out_of_stock"
+);
+const salve1ozItem = items.find((i) => i.includes("<g:id>frankincense-salve-1-oz</g:id>"));
+assert(
+  salve1ozItem && salve1ozItem.includes("in a 1 oz tin") && !salve1ozItem.includes("2 oz"),
+  "substitutes active 1 oz size into frankincense-salve-1-oz description"
+);
+const keychainItems = items.filter((i) =>
+  i.includes("<g:item_group_id>protection-keychain</g:item_group_id>")
+);
+assert(
+  keychainItems.length === 2 &&
+    keychainItems.every(
+      (i) =>
+        i.includes("<g:age_group>adult</g:age_group>") &&
+        i.includes("<g:gender>unisex</g:gender>") &&
+        i.includes("<g:color>Black</g:color>") &&
+        !i.includes("<g:size>")
+    ),
+  "protection-keychain emits US apparel attributes and omits blend labels from g:size"
 );
 
 console.log("Testing OG card text wrapping helper...");
