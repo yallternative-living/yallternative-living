@@ -24,126 +24,101 @@
     }
   ];
 
+  function isFn(x) {
+    return typeof x === "function";
+  }
+
   function resolveGlobal(name) {
-    if (typeof window !== "undefined" && window && window[name]) return window[name];
-    if (root && root[name]) return root[name];
-    if (typeof globalThis !== "undefined" && globalThis) {
-      if (globalThis.window && globalThis.window[name]) return globalThis.window[name];
-      if (globalThis[name]) return globalThis[name];
-    }
-    return null;
+    return (
+      (typeof window !== "undefined" && window && window[name]) ||
+      (root && root[name]) ||
+      (typeof globalThis !== "undefined" && globalThis[name]) ||
+      null
+    );
   }
 
   /* ---------- Catalog & pricing helpers ---------- */
 
-  var productMapCache = null;
-  var productMapProductsRef = null;
-  var productMapBundlesRef = null;
+  var mapCache = null;
 
   function resetProductMapCache() {
-    productMapCache = null;
-    productMapProductsRef = null;
-    productMapBundlesRef = null;
+    mapCache = null;
   }
 
   function getProductMap(catalog) {
     var cat = catalog || resolveGlobal("YL_PRODUCTS");
     var products = (cat && cat.products) || [];
     var bundles = (cat && cat.bundles) || [];
-    var expectedCount = products.length + bundles.length * 2;
     if (
-      !productMapCache ||
-      productMapProductsRef !== products ||
-      productMapBundlesRef !== bundles ||
-      productMapCache.size !== expectedCount
+      !mapCache ||
+      mapCache.p !== products ||
+      mapCache.b !== bundles ||
+      mapCache.m.size !== products.length + bundles.length * 2
     ) {
-      productMapCache = new Map();
-      productMapProductsRef = products;
-      productMapBundlesRef = bundles;
-      products.forEach(function (p) {
-        if (p && p.id) {
-          productMapCache.set(p.id, p);
-        }
-      });
-      bundles.forEach(function (b) {
+      var m = new Map();
+      products.forEach((p) => p && p.id && m.set(p.id, p));
+      bundles.forEach((b) => {
         if (b && b.id) {
-          productMapCache.set(b.id, b);
-          productMapCache.set("bundle-" + b.id, b);
+          m.set(b.id, b);
+          m.set("bundle-" + b.id, b);
         }
       });
+      mapCache = { p: products, b: bundles, m: m };
     }
-    return productMapCache;
+    return mapCache.m;
   }
 
   function todayInEastern() {
+    var d = new Date();
     try {
-      var parts = new Intl.DateTimeFormat("en-CA", {
-        timeZone: "America/New_York",
-        year: "numeric",
-        month: "2-digit",
-        day: "2-digit"
-      }).formatToParts(new Date());
-      var map = {};
-      parts.forEach(function (pt) {
-        map[pt.type] = pt.value;
-      });
-      if (map.year && map.month && map.day) {
-        return map.year + "-" + map.month + "-" + map.day;
-      }
+      var s = new Intl.DateTimeFormat("en-CA", { timeZone: "America/New_York" }).format(d);
+      if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return s;
     } catch {
       /* fallback below */
     }
-    return new Date().toISOString().slice(0, 10);
+    return d.toISOString().slice(0, 10);
   }
 
   function getVolumePricingRules(catalog) {
     var cat = catalog || resolveGlobal("YL_PRODUCTS");
-    if (cat && Array.isArray(cat.volumePricing)) {
-      return cat.volumePricing.filter(function (r) {
-        return r && r.enabled !== false;
-      });
-    }
-    if (cat && cat.shop && Array.isArray(cat.shop.volumePricing)) {
-      return cat.shop.volumePricing.filter(function (r) {
-        return r && r.enabled !== false;
-      });
-    }
-    return DEFAULT_VOLUME_PRICING;
+    var list = cat && (cat.volumePricing || (cat.shop && cat.shop.volumePricing));
+    return Array.isArray(list)
+      ? list.filter((r) => r && r.enabled !== false)
+      : DEFAULT_VOLUME_PRICING;
   }
 
   function bundlePriceFor(bundle, baseSum, deltaSum) {
-    var deltas = Number(deltaSum) || 0;
-    var fixed = bundle && bundle.price;
-    if (typeof fixed === "number" && isFinite(fixed) && fixed > 0) {
-      return Math.round((fixed + deltas) * 100) / 100;
-    }
-    var pct = (bundle && bundle.discountPercent) || 0;
-    return Math.round(((Number(baseSum) || 0) + deltas) * (1 - pct / 100) * 100) / 100;
+    var d = Number(deltaSum) || 0;
+    var f = bundle && bundle.price;
+    var raw =
+      typeof f === "number" && isFinite(f) && f > 0
+        ? f + d
+        : ((Number(baseSum) || 0) + d) * (1 - ((bundle && bundle.discountPercent) || 0) / 100);
+    return Math.round(raw * 100) / 100;
   }
 
   function bundleMembersAvailable(bundle, pMap) {
     if (!bundle || !Array.isArray(bundle.productIds)) return true;
     var map = pMap === undefined ? getProductMap() : pMap;
-    return bundle.productIds.every(function (id) {
-      var p = map && typeof map.get === "function" ? map.get(id) : null;
-      return !p || !(p.comingSoon === true || p.stock === 0 || p.inStock === false);
+    return bundle.productIds.every((id) => {
+      var p = map && isFn(map.get) ? map.get(id) : null;
+      return !p || (p.comingSoon !== true && p.stock !== 0 && p.inStock !== false);
     });
   }
 
   function rootAbsImage(src) {
     var s = String(src || "").trim();
-    if (!s) return "";
-    if (/^(?:[a-z]+:)?\/\//i.test(s) || s.charAt(0) === "/" || s.indexOf("data:") === 0) return s;
-    return "/" + s.replace(/^(?:\.\.\/)+/, "").replace(/^\.\//, "");
+    return !s || /^(?:[a-z]+:\/\/|\/|data:)/i.test(s) ? s : "/" + s.replace(/^(?:\.\.?\/)+/, "");
   }
 
   function getLoyaltyConfig(content) {
     var src = content || resolveGlobal("YL_CONTENT");
     var site = (src && src.site) || {};
+    var rate = Number(site.loyaltyPointsPerDollar);
     return {
       name: site.loyaltyPointsName || "Alt-Points",
       singular: site.loyaltyPointsSingular || "Alt-Point",
-      rate: Number(site.loyaltyPointsPerDollar) > 0 ? Number(site.loyaltyPointsPerDollar) : 1,
+      rate: rate > 0 ? rate : 1,
       emoji: site.loyaltyBadgeEmoji || "★",
       enabled: site.enableLoyaltyPoints !== false
     };
@@ -151,47 +126,33 @@
 
   /* ---------- Formatting, parsing & safety helpers ---------- */
 
+  var HTML_ESC = {
+    "&": "&amp;",
+    "<": "&lt;",
+    ">": "&gt;",
+    '"': "&quot;",
+    "'": "&#39;",
+    "`": "&#96;"
+  };
+
   function escapeHtml(str) {
-    if (str == null) return "";
-    return String(str)
-      .replace(/&/g, "&amp;")
-      .replace(/</g, "&lt;")
-      .replace(/>/g, "&gt;")
-      .replace(/"/g, "&quot;")
-      .replace(/'/g, "&#39;")
-      .replace(/`/g, "&#96;");
+    return str == null ? "" : String(str).replace(/[&<>"'`]/g, (c) => HTML_ESC[c]);
   }
 
   function safeLinkUrl(url) {
-    if (!url) return "";
-    var raw = String(url);
-    var cleaned = "";
-    for (var i = 0; i < raw.length; i++) {
-      var code = raw.charCodeAt(i);
-      if (code > 32 && code !== 127) cleaned += raw.charAt(i);
-    }
-    if (!cleaned) return "";
+    // eslint-disable-next-line no-control-regex
+    var cleaned = url ? String(url).replace(/[\x00-\x20\x7f]/g, "") : "";
     var scheme = /^([a-zA-Z][a-zA-Z0-9+.-]*):/.exec(cleaned);
-    if (scheme) {
-      var name = scheme[1].toLowerCase();
-      if (name !== "http" && name !== "https" && name !== "mailto") return "";
-      return cleaned;
-    }
-    return cleaned;
+    return !cleaned || (scheme && !/^(?:https?|mailto)$/i.test(scheme[1])) ? "" : cleaned;
   }
 
   function normalizeGiftCardCode(code) {
     var raw = String(code == null ? "" : code)
       .toUpperCase()
       .replace(/[^A-Z0-9]/g, "");
-    if (!raw) return "";
-    if (raw.indexOf("YALL") !== 0) return raw;
+    if (!raw || raw.indexOf("YALL") !== 0) return raw;
     var body = raw.slice(4);
-    if (!body) return raw;
-    if (body.length === 12) {
-      return "YALL-" + body.slice(0, 4) + "-" + body.slice(4, 8) + "-" + body.slice(8);
-    }
-    return "YALL-" + body;
+    return body ? "YALL-" + (body.length === 12 ? body.replace(/(.{4})(?=.)/g, "$1-") : body) : raw;
   }
 
   var DEFAULT_TIMEOUT_MS = 15000;
@@ -202,108 +163,52 @@
    * reject HTTP 200 HTML proxy/captive-portal responses.
    */
   function readJsonWithFlag(res) {
-    if (!res) return Promise.resolve({ isJson: false, data: null });
-    if (typeof res.json === "function") {
-      var parsed;
-      try {
-        parsed = res.json();
-      } catch {
-        return Promise.resolve({ isJson: false, data: null });
+    var bad = () => ({ isJson: false, data: null });
+    var ok = (data) => ({ isJson: true, data });
+    try {
+      if (res && isFn(res.json)) return Promise.resolve(res.json()).then(ok, bad);
+      if (res && isFn(res.text)) {
+        return Promise.resolve(res.text())
+          .then((raw) => (typeof raw === "string" && raw.trim() ? ok(JSON.parse(raw)) : bad()))
+          .catch(bad);
       }
-      return Promise.resolve(parsed).then(
-        function (data) {
-          return { isJson: true, data: data };
-        },
-        function () {
-          return { isJson: false, data: null };
-        }
-      );
+    } catch {
+      /* fall through */
     }
-    if (typeof res.text === "function") {
-      var textPromise;
-      try {
-        textPromise = res.text();
-      } catch {
-        return Promise.resolve({ isJson: false, data: null });
-      }
-      return Promise.resolve(textPromise).then(
-        function (raw) {
-          if (typeof raw !== "string" || !raw.trim()) {
-            return { isJson: false, data: null };
-          }
-          try {
-            return { isJson: true, data: JSON.parse(raw) };
-          } catch {
-            return { isJson: false, data: null };
-          }
-        },
-        function () {
-          return { isJson: false, data: null };
-        }
-      );
-    }
-    return Promise.resolve({ isJson: false, data: null });
-  }
-
-  function resolveFetch(opts) {
-    if (opts && typeof opts.fetch === "function") return opts.fetch;
-    if (typeof window !== "undefined" && window && typeof window.fetch === "function") {
-      return window.fetch.bind(window);
-    }
-    if (root && typeof root.fetch === "function") return root.fetch.bind(root);
-    if (typeof fetch === "function") return fetch;
-    return null;
-  }
-
-  function resolveAbortController() {
-    if (typeof window !== "undefined" && window && typeof window.AbortController === "function") {
-      return window.AbortController;
-    }
-    if (root && typeof root.AbortController === "function") return root.AbortController;
-    if (typeof AbortController === "function") return AbortController;
-    return null;
+    return Promise.resolve(bad());
   }
 
   function fetchWithTimeoutJson(url, options, timeoutMs) {
     var srcOpts = options && typeof options === "object" ? options : {};
-    var fetchFn = resolveFetch(srcOpts);
-    if (!fetchFn) {
-      return Promise.reject(new Error("fetch unavailable"));
-    }
+    var host =
+      (typeof window !== "undefined" && window && isFn(window.fetch) && window) ||
+      (root && isFn(root.fetch) && root);
+    var fetchFn = isFn(srcOpts.fetch)
+      ? srcOpts.fetch
+      : host
+        ? host.fetch.bind(host)
+        : resolveGlobal("fetch");
+    if (!isFn(fetchFn)) return Promise.reject(new Error("fetch unavailable"));
 
-    var ms =
-      typeof timeoutMs === "number" && isFinite(timeoutMs) && timeoutMs > 0
-        ? timeoutMs
-        : typeof srcOpts.timeoutMs === "number" &&
-            isFinite(srcOpts.timeoutMs) &&
-            srcOpts.timeoutMs > 0
-          ? srcOpts.timeoutMs
-          : DEFAULT_TIMEOUT_MS;
+    var rawMs = timeoutMs > 0 && isFinite(timeoutMs) ? timeoutMs : srcOpts.timeoutMs;
+    var ms = rawMs > 0 && isFinite(rawMs) ? +rawMs : DEFAULT_TIMEOUT_MS;
 
-    var init = {};
-    var keys = Object.keys(srcOpts);
-    for (var i = 0; i < keys.length; i++) {
-      var k = keys[i];
-      if (k !== "timeoutMs" && k !== "fetch") {
-        init[k] = srcOpts[k];
-      }
-    }
+    var init = Object.assign({}, srcOpts);
+    delete init.timeoutMs;
+    delete init.fetch;
 
-    var AbortCtrl = resolveAbortController();
-    var controller = AbortCtrl ? new AbortCtrl() : null;
-    var externalSignal = init.signal;
-    var onExternalAbort = null;
+    var AbortCtrl = resolveGlobal("AbortController");
+    var ctrl = isFn(AbortCtrl) ? new AbortCtrl() : null;
+    var sig = init.signal;
+    var onAbort = null;
 
-    if (controller) {
-      init.signal = controller.signal;
-      if (externalSignal) {
-        if (externalSignal.aborted) {
-          controller.abort();
-        } else if (typeof externalSignal.addEventListener === "function") {
-          onExternalAbort = function () {
-            controller.abort();
-          };
-          externalSignal.addEventListener("abort", onExternalAbort, { once: true });
+    if (ctrl) {
+      init.signal = ctrl.signal;
+      if (sig) {
+        if (sig.aborted) ctrl.abort();
+        else if (isFn(sig.addEventListener)) {
+          onAbort = () => ctrl.abort();
+          sig.addEventListener("abort", onAbort, { once: true });
         }
       }
     }
@@ -311,83 +216,58 @@
     return new Promise(function (resolve, reject) {
       var settled = false;
       var timer = null;
+      var setT = resolveGlobal("setTimeout");
+      var clrT = resolveGlobal("clearTimeout");
 
-      function cleanup() {
-        if (timer !== null && typeof clearTimeout === "function") {
-          clearTimeout(timer);
-          timer = null;
-        }
-        if (
-          externalSignal &&
-          onExternalAbort &&
-          typeof externalSignal.removeEventListener === "function"
-        ) {
-          externalSignal.removeEventListener("abort", onExternalAbort);
-          onExternalAbort = null;
-        }
-      }
-
-      function finishResolve(val) {
+      function done(fn, val) {
         if (settled) return;
         settled = true;
-        cleanup();
-        resolve(val);
+        if (timer !== null && isFn(clrT)) clrT(timer);
+        if (sig && onAbort && isFn(sig.removeEventListener)) {
+          sig.removeEventListener("abort", onAbort);
+        }
+        fn(val);
       }
 
-      function finishReject(err) {
-        if (settled) return;
-        settled = true;
-        cleanup();
-        reject(err);
-      }
-
-      if (typeof setTimeout === "function") {
-        timer = setTimeout(function () {
-          if (controller) {
-            try {
-              controller.abort();
-            } catch {
-              // ignore abort errors from custom controllers
-            }
+      if (isFn(setT)) {
+        timer = setT(function () {
+          try {
+            if (ctrl) ctrl.abort();
+          } catch {
+            /* ignore */
           }
-          var timeoutErr = new Error("Request timed out after " + ms + "ms");
-          timeoutErr.name = "AbortError";
-          timeoutErr.isTimeout = true;
-          finishReject(timeoutErr);
+          done(
+            reject,
+            Object.assign(new Error("Request timed out after " + ms + "ms"), {
+              name: "AbortError",
+              isTimeout: true
+            })
+          );
         }, ms);
       }
 
-      var req;
       try {
-        req = fetchFn(url, init);
-      } catch (syncErr) {
-        finishReject(syncErr);
-        return;
+        Promise.resolve(fetchFn(url, init)).then(
+          (res) =>
+            readJsonWithFlag(res).then((parsed) =>
+              done(resolve, {
+                res,
+                ok: !!(res && res.ok),
+                status: res && typeof res.status === "number" ? res.status : 0,
+                data: parsed.data,
+                isJson: parsed.isJson
+              })
+            ),
+          (err) => done(reject, err)
+        );
+      } catch (err) {
+        done(reject, err);
       }
-
-      Promise.resolve(req).then(
-        function (res) {
-          return readJsonWithFlag(res).then(function (parsed) {
-            finishResolve({
-              res: res,
-              ok: !!(res && res.ok),
-              status: res && typeof res.status === "number" ? res.status : 0,
-              data: parsed.data,
-              isJson: parsed.isJson
-            });
-          });
-        },
-        function (err) {
-          finishReject(err);
-        }
-      );
     });
   }
 
   function readJsonSafely(res) {
-    return readJsonWithFlag(res).then(function (parsed) {
-      return parsed.isJson ? parsed.data : null;
-    });
+    return readJsonWithFlag(res).then((p) => (p.isJson ? p.data : null));
   }
 
   function money(n) {
@@ -395,30 +275,84 @@
     return cents % 100 === 0 ? "$" + cents / 100 : "$" + (cents / 100).toFixed(2);
   }
 
+  function workshopSpotsGiven(v) {
+    return typeof v === "number" || (typeof v === "string" && v.trim() !== "");
+  }
+
+  function workshopSellsOnSite(w) {
+    if (!w || typeof w !== "object" || (typeof w.ticketUrl === "string" && w.ticketUrl.trim())) {
+      return false;
+    }
+    var p = +w.price;
+    var s = +w.spots;
+    return workshopSpotsGiven(w.spots) && isFinite(p) && p > 0 && Number.isInteger(s) && s >= 0;
+  }
+
+  function classifyWorkshopTicket(ev, opts) {
+    var e = ev || {};
+    var o = opts || {};
+    var p = +e.price;
+    var ok = isFinite(p) && p > 0;
+    var onSite = o.requireId
+      ? Boolean(e.ticketId && ok && workshopSpotsGiven(e.spots))
+      : workshopSellsOnSite(e);
+    var s = +e.spots;
+    var intS = Number.isInteger(s) ? s : null;
+    var left = onSite
+      ? typeof e.liveSpots === "number"
+        ? e.liveSpots
+        : s === 0
+          ? 0
+          : o.useCms
+            ? intS
+            : null
+      : null;
+    var url = !onSite && e.ticketUrl ? (o.safeUrl || safeLinkUrl)(e.ticketUrl) : "";
+    return {
+      state: onSite
+        ? left === 0
+          ? "sold-out"
+          : left !== null && left <= (o.lowStock > 0 ? o.lowStock : 5)
+            ? "low-stock"
+            : "available"
+        : url
+          ? "external"
+          : "coming-soon",
+      price: p,
+      priceText: ok ? money(p) : "",
+      left,
+      maxQty: onSite ? (left !== null ? left : intS) : null,
+      ticketUrl: url || ""
+    };
+  }
+
   var fetchJsonApi = {
-    DEFAULT_TIMEOUT_MS: DEFAULT_TIMEOUT_MS,
-    fetchWithTimeoutJson: fetchWithTimeoutJson,
+    DEFAULT_TIMEOUT_MS,
+    fetchWithTimeoutJson,
     readJsonSafely: readJsonWithFlag
   };
 
   var api = {
-    DEFAULT_VOLUME_PRICING: DEFAULT_VOLUME_PRICING,
-    DEFAULT_TIMEOUT_MS: DEFAULT_TIMEOUT_MS,
-    resetProductMapCache: resetProductMapCache,
-    getProductMap: getProductMap,
-    todayInEastern: todayInEastern,
-    getVolumePricingRules: getVolumePricingRules,
-    bundlePriceFor: bundlePriceFor,
-    bundleMembersAvailable: bundleMembersAvailable,
-    rootAbsImage: rootAbsImage,
-    getLoyaltyConfig: getLoyaltyConfig,
-    escapeHtml: escapeHtml,
-    safeLinkUrl: safeLinkUrl,
-    normalizeGiftCardCode: normalizeGiftCardCode,
-    readJsonSafely: readJsonSafely,
-    readJsonWithFlag: readJsonWithFlag,
-    fetchWithTimeoutJson: fetchWithTimeoutJson,
-    money: money,
+    DEFAULT_VOLUME_PRICING,
+    DEFAULT_TIMEOUT_MS,
+    resetProductMapCache,
+    getProductMap,
+    todayInEastern,
+    getVolumePricingRules,
+    bundlePriceFor,
+    bundleMembersAvailable,
+    rootAbsImage,
+    getLoyaltyConfig,
+    escapeHtml,
+    safeLinkUrl,
+    normalizeGiftCardCode,
+    readJsonSafely,
+    readJsonWithFlag,
+    fetchWithTimeoutJson,
+    money,
+    workshopSpotsGiven,
+    workshopSellsOnSite,
+    classifyWorkshopTicket,
     YL_FETCH_JSON: fetchJsonApi
   };
 

@@ -84,6 +84,7 @@ const renderMarkdown = require("../assets/js/markdown.js").renderMarkdown;
 const { ANALYTICS_LOADER_PATH } = require("./lib/analytics-proxy");
 const { extractJsLiterals } = require("./lib/js-literals");
 const cmsRules = require("../admin/cms-validation-rules.js");
+const { workshopSpotsGiven, workshopSellsOnSite } = require("../assets/js/storefront-utils.js");
 const ROOT = path.join(__dirname, "..");
 
 /* Read + parse one of the canonical assets/data/*.json source files.
@@ -2186,24 +2187,8 @@ function assignEventIds(events) {
 const ISO_DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
 
 /* "Tickets available" was actually filled in: a number, or a string with
-   something in it. A blank CMS number field saves as null or "", and
-   Number(null) / Number("") are 0 -- so a workshop whose spots were not
-   typed yet sold out on the card and in checkout while the warning below
-   said "Tickets coming soon" (red team, 2026-10-09). Mirror of
-   workers/state/tickets.js spotsGiven(). */
-function workshopSpotsGiven(value) {
-  if (typeof value === "number") return true;
-  return typeof value === "string" && value.trim() !== "";
-}
-
-function workshopSellsOnSite(w) {
-  if (!w || typeof w !== "object") return false;
-  if (typeof w.ticketUrl === "string" && w.ticketUrl.trim()) return false;
-  if (!workshopSpotsGiven(w.spots)) return false;
-  const price = Number(w.price);
-  const spots = Number(w.spots);
-  return Number.isFinite(price) && price > 0 && Number.isInteger(spots) && spots >= 0;
-}
+   something in it. Shared with assets/js/main.js and admin/preview-templates.js
+   via assets/js/storefront-utils.js (mirror of workers/state/tickets.js). */
 
 /* Folds events.json's `workshops` into `upcoming`, so everything that reads
    the calendar -- the events page, the countdown, search, Event JSON-LD, the

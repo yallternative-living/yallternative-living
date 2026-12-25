@@ -32,6 +32,7 @@
   var bundlePriceFor = utils.bundlePriceFor;
   var bundleMembersAvailable = utils.bundleMembersAvailable;
   var getLoyaltyConfig = utils.getLoyaltyConfig;
+  var classifyWorkshopTicket = utils.classifyWorkshopTicket;
 
   var a11y =
     (typeof window !== "undefined" && window.YL_A11y) ||
@@ -7749,37 +7750,29 @@
      out the button (a CMS count of 0 is the one static exception: nothing was
      ever on sale). Returns `{ info, cta }`. */
   function workshopTicketHTML(ev) {
-    var price = Number(ev.price);
-    var priceText = isFinite(price) && price > 0 ? formatTicketPrice(price) : "";
+    var ticket = classifyWorkshopTicket(ev, {
+      requireId: true,
+      lowStock: LOW_STOCK_THRESHOLD,
+      safeUrl: safeUrl
+    });
+    var priceText = ticket.priceText;
     var info = priceText
       ? '<p class="event-price"><strong>' + priceText + "</strong> per person</p>"
       : "";
-    /* A blank "Tickets available" (null or "") is not 0 spots -- it is not
-       on sale yet. The build gives such a workshop no ticketId
-       (workshopSpotsGiven) and the Worker will not sell it
-       (workers/state/tickets.js spotsGiven); this keeps an entry that
-       carries a ticketId anyway from reading Number(null) as "Sold out". */
-    var spotsBlank =
-      ev.spots === null ||
-      ev.spots === undefined ||
-      (typeof ev.spots === "string" && ev.spots.trim() === "");
-    if (ev.ticketId && priceText && !spotsBlank) {
-      var cmsSpots = Number(ev.spots);
-      var left = typeof ev.liveSpots === "number" ? ev.liveSpots : cmsSpots === 0 ? 0 : null;
-      if (left === 0) {
-        return {
-          info: info + '<p class="event-spots sold-out">Sold out</p>',
-          cta: '<button type="button" class="btn btn-primary btn-sm btn-block" disabled>Sold Out</button>'
-        };
-      }
-      if (left !== null && left <= LOW_STOCK_THRESHOLD) {
+    if (ticket.state === "sold-out") {
+      return {
+        info: info + '<p class="event-spots sold-out">Sold out</p>',
+        cta: '<button type="button" class="btn btn-primary btn-sm btn-block" disabled>Sold Out</button>'
+      };
+    }
+    if (ticket.state === "low-stock" || ticket.state === "available") {
+      if (ticket.state === "low-stock") {
         info +=
           '<p class="event-spots low-stock">Only ' +
-          left +
-          (left === 1 ? " spot" : " spots") +
+          ticket.left +
+          (ticket.left === 1 ? " spot" : " spots") +
           " left</p>";
       }
-      var maxQty = left !== null ? left : Number.isInteger(cmsSpots) ? cmsSpots : null;
       return {
         info: info,
         cta:
@@ -7789,11 +7782,11 @@
           '" data-item-name="' +
           attrEsc("Ticket: " + ev.name) +
           '" data-item-price="' +
-          attrEsc(String(price)) +
+          attrEsc(String(ticket.price)) +
           '" data-item-image="' +
           attrEsc(ev.image || TICKET_IMAGE) +
           '" data-item-categories="workshops"' +
-          (maxQty !== null ? ' data-item-max-quantity="' + maxQty + '"' : "") +
+          (ticket.maxQty !== null ? ' data-item-max-quantity="' + ticket.maxQty + '"' : "") +
           (priceText
             ? ' data-i18n-tpl="tpl.buyTickets"' + i18nVarsAttr({ price: priceText })
             : "") +
@@ -7802,13 +7795,12 @@
           "</button>"
       };
     }
-    var outside = safeUrl(ev.ticketUrl);
-    if (outside) {
+    if (ticket.state === "external") {
       return {
         info: info,
         cta:
           '<a class="btn btn-primary btn-sm btn-block" href="' +
-          attrEsc(outside) +
+          attrEsc(ticket.ticketUrl) +
           '" target="_blank" rel="noopener noreferrer">' +
           (priceText
             ? '<span data-i18n-tpl="tpl.getTickets"' +
