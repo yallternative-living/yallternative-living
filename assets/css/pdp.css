@@ -416,6 +416,7 @@ a.pdp-ritual-item-name:focus-visible {
   padding: 0 26px 0 10px;
   font-size: 0.82rem;
   white-space: nowrap;
+  text-overflow: ellipsis;
   -webkit-appearance: none;
   -moz-appearance: none;
   appearance: none;
@@ -441,6 +442,13 @@ a.pdp-ritual-item-name:focus-visible {
   cursor: pointer;
 }
 
+@media (max-width: 768px), (pointer: coarse) {
+  .pdp-sticky-variant-select {
+    /* 16px floor prevents iOS Safari from auto-zooming the viewport on focus. */
+    font-size: max(16px, 1rem);
+  }
+}
+
 @media (max-width: 420px) {
   .pdp-sticky-bar {
     /* Bottom padding keeps the safe-area inset: the shorthand that used to
@@ -461,7 +469,7 @@ a.pdp-ritual-item-name:focus-visible {
     min-width: 56px;
     max-width: 96px;
     padding: 0 22px 0 8px;
-    font-size: 0.78rem;
+    font-size: max(16px, 1rem);
   }
   .pdp-sticky-add-btn {
     padding: 0 10px;
