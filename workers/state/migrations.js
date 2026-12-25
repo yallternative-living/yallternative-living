@@ -57,8 +57,12 @@
  * off the shelf, so a second payment on the same order or a redelivered
  * webhook moves nothing, and the SKU -> product map the register's items
  * resolve through.
+ * v11 (2026-12-24) added `variant` to restock_signups with
+ * UNIQUE (product_id, variant, email) and index (product_id, variant, notified_at),
+ * rebuilding any pre-v11 restock_signups table in place so existing rows are
+ * preserved with variant = '' while dropping the legacy UNIQUE (product_id, email).
  */
-export const SCHEMA_VERSION = 10;
+export const SCHEMA_VERSION = 11;
 
 /** Verbatim from workers/schema.sql. Keep the two in sync -- worker-state.test.js compares every statement. */
 export const SCHEMA_STATEMENTS = [
@@ -169,16 +173,17 @@ export const SCHEMA_STATEMENTS = [
    )`,
   `CREATE INDEX IF NOT EXISTS adverse_events_triage ON adverse_events (serious, status, created_at)`,
   `CREATE INDEX IF NOT EXISTS adverse_events_created_at ON adverse_events (created_at)`,
-  // v4: automation tables (see workers/schema.sql for the rationale)
+  // v4 / v11: automation tables (see workers/schema.sql for the rationale)
   `CREATE TABLE IF NOT EXISTS restock_signups (
   id           TEXT PRIMARY KEY,
   product_id   TEXT NOT NULL,
+  variant      TEXT NOT NULL DEFAULT '',
   email        TEXT NOT NULL,
   created_at   INTEGER NOT NULL,
   notified_at  INTEGER,
-  UNIQUE (product_id, email)
+  UNIQUE (product_id, variant, email)
 )`,
-  `CREATE INDEX IF NOT EXISTS restock_signups_pending ON restock_signups (product_id, notified_at)`,
+  `CREATE INDEX IF NOT EXISTS restock_signups_pending ON restock_signups (product_id, variant, notified_at)`,
   `CREATE TABLE IF NOT EXISTS market_alert_subscribers (
   email          TEXT PRIMARY KEY,
   created_at     INTEGER NOT NULL,
@@ -320,6 +325,34 @@ export async function applyMigrations(db, now = Date.now()) {
   const row = await db.prepare("SELECT version FROM schema_version WHERE id = 1").first();
   if (row && Number(row.version) >= SCHEMA_VERSION) {
     return { applied: false, version: Number(row.version) };
+  }
+
+  // v11 upgrade: SQLite cannot drop UNIQUE(product_id, email) with ALTER TABLE,
+  // so rebuild any pre-v11 restock_signups table before SCHEMA_STATEMENTS runs.
+  const restockCols = await db.prepare("PRAGMA table_info(restock_signups)").all();
+  const colList = (restockCols && restockCols.results) || [];
+  if (colList.length > 0 && !colList.some((c) => c && c.name === "variant")) {
+    await db
+      .prepare(
+        `CREATE TABLE IF NOT EXISTS restock_signups_v11 (
+  id           TEXT PRIMARY KEY,
+  product_id   TEXT NOT NULL,
+  variant      TEXT NOT NULL DEFAULT '',
+  email        TEXT NOT NULL,
+  created_at   INTEGER NOT NULL,
+  notified_at  INTEGER,
+  UNIQUE (product_id, variant, email)
+)`
+      )
+      .run();
+    await db
+      .prepare(
+        `INSERT OR IGNORE INTO restock_signups_v11 (id, product_id, variant, email, created_at, notified_at)
+         SELECT id, product_id, '', email, created_at, notified_at FROM restock_signups`
+      )
+      .run();
+    await db.prepare("DROP TABLE restock_signups").run();
+    await db.prepare("ALTER TABLE restock_signups_v11 RENAME TO restock_signups").run();
   }
 
   for (const statement of SCHEMA_STATEMENTS.slice(1)) {

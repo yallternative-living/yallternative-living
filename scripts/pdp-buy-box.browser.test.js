@@ -498,7 +498,12 @@ async function run() {
         const target = link ? document.querySelector(link.getAttribute("href")) : null;
         const r = link ? link.getBoundingClientRect() : null;
         return {
-          radios: radios.map((x) => ({ value: x.value, disabled: x.disabled, checked: x.checked })),
+          radios: radios.map((x) => ({
+            value: x.value,
+            disabled: x.disabled,
+            soldOut: x.getAttribute("data-sold-out") === "true",
+            checked: x.checked
+          })),
           linkText: link ? link.textContent.trim() : null,
           linkHeight: r ? Math.round(r.height) : 0,
           targetTag: target ? target.tagName : null,
@@ -506,10 +511,10 @@ async function run() {
         };
       });
       check(
-        "every sold-out size is disabled and none of them is the selected one",
+        "every sold-out size is marked data-sold-out (selectable) and none is preselected",
         s.radios.length === soldOut.length + open.length &&
           soldOut.every((label) =>
-            s.radios.some((r) => r.value === label && r.disabled && !r.checked)
+            s.radios.some((r) => r.value === label && r.soldOut && !r.disabled && !r.checked)
           ),
         JSON.stringify(s.radios)
       );

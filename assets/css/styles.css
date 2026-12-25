@@ -10792,8 +10792,15 @@ a.pdp-ritual-item-name:focus-visible {
 }
 .pdp-variant-option.is-sold-out {
   opacity: 0.55;
-  cursor: not-allowed;
+  cursor: pointer;
   text-decoration: line-through;
+}
+.pdp-variant-option.is-sold-out:has(input:checked) {
+  opacity: 0.9;
+}
+.pdp-actions [hidden],
+.pdp-sticky-bar [hidden] {
+  display: none;
 }
 /* "Size & fit guide", on the row of the size pills it explains (apparel). */
 .pdp-size-guide-link {
