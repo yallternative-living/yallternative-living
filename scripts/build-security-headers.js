@@ -211,7 +211,7 @@ function turnstileEnabled() {
      safety.html -- printed on the packaging; it keeps the status=200
                     rewrite below so the printed URL never even redirects.
      404.html    -- gets its own status=404 rules instead (finding L6). */
-var CLEAN_URL_SKIP = ["index.html", "safety.html", "404.html"];
+var CLEAN_URL_SKIP = ["index.html", "safety.html", "404.html", "order-status.html"];
 
 function shippedHtmlPages() {
   var pages = [];
@@ -278,7 +278,6 @@ var PAGES = [
   "faq.html",
   "journal.html",
   "reviews.html",
-  "order-status.html",
   "orders.html",
   "policies.html",
   "terms.html",
@@ -989,6 +988,20 @@ function run() {
     '  from = "/404.html"\n' +
     '  to = "/404.html"\n' +
     "  status = 404\n" +
+    "  force = true\n\n" +
+    "# Order status lookup consolidated into Your Orders (/orders.html).\n" +
+    "# Permanent 301 redirects preserve query strings (e.g. ?session_id=...) so\n" +
+    "# existing receipt and shipping email links land directly in the expanded\n" +
+    "# receipt code lookup panel.\n" +
+    "[[redirects]]\n" +
+    '  from = "/order-status.html"\n' +
+    '  to = "/orders.html"\n' +
+    "  status = 301\n" +
+    "  force = true\n\n" +
+    "[[redirects]]\n" +
+    '  from = "/order-status"\n' +
+    '  to = "/orders.html"\n' +
+    "  status = 301\n" +
     "  force = true\n\n" +
     // ---- extensionless twins 301 to the canonical .html (finding M8) ----
     // One explicit rule per shipped page, never a "/*" splat: a catch-all

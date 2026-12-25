@@ -8930,6 +8930,67 @@ dialog.restock-alert-modal {
   margin-top: 16px;
 }
 
+.orders-divider {
+  border: 0;
+  border-top: 1px solid var(--hide);
+  margin: 26px 0 20px;
+}
+
+.orders-receipt-lookup {
+  margin: 0;
+}
+
+.orders-receipt-summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 44px;
+  padding: 6px 0;
+  list-style: none;
+  cursor: pointer;
+  font-size: 0.78rem;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--paper-dim);
+  border-radius: var(--radius-sm);
+  transition: color 0.18s ease;
+}
+
+.orders-receipt-summary::-webkit-details-marker {
+  display: none;
+}
+
+.orders-receipt-summary:hover,
+.orders-receipt-summary:focus-visible {
+  color: var(--paper);
+}
+
+.orders-receipt-summary:focus-visible {
+  outline: 2px solid var(--crimson);
+  outline-offset: 4px;
+}
+
+.orders-receipt-chevron {
+  flex-shrink: 0;
+  transition: transform 0.2s ease;
+}
+
+.orders-receipt-lookup[open] > .orders-receipt-summary .orders-receipt-chevron {
+  transform: rotate(180deg);
+}
+
+.orders-receipt-body {
+  padding-top: 6px;
+}
+
+.orders-receipt-hint {
+  font-size: 0.85rem;
+  line-height: 1.5;
+  margin: 0 0 18px;
+}
+
 .order-status-result-section {
   display: flex;
   flex-direction: column;

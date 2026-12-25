@@ -5822,28 +5822,28 @@
       return {
         ok: false,
         field: "reference",
-        message: "Enter the reference from your confirmation page and the email you ordered with."
+        message:
+          "Enter the receipt code from your confirmation email and the email you ordered with."
       };
     }
     if (!ref) {
       return {
         ok: false,
         field: "reference",
-        message: "Enter the reference from your confirmation page (it starts with cs_)."
+        message: "Enter the receipt code from your confirmation page or receipt email."
       };
     }
     /* "#A1B2C3D4" is the short number our confirmation email leads with
        (the last 8 characters of the reference). The lookup needs the whole
-       reference, and the email's own button already carries it, so point
+       receipt code, and the email's own button already carries it, so point
        there rather than call the shopper's number wrong (2026-12 audit). */
     if (/^#?[A-Za-z0-9]{8}$/.test(ref)) {
       return {
         ok: false,
         field: "reference",
         message:
-          "That's the short order number from our email. Use the email's " +
-          "\u201cCheck your order status\u201d button, or enter the full reference " +
-          "(it starts with cs_) from your confirmation page."
+          "That's the short order number from your email. Use the link in your order email, " +
+          "paste your full receipt code, or request all your orders by email above."
       };
     }
     if (!isStripeSessionId(ref)) {
@@ -5851,8 +5851,8 @@
         ok: false,
         field: "reference",
         message:
-          "That doesn't look like an order reference. It starts with cs_ and is on your " +
-          "confirmation page and receipt email."
+          "That doesn't look like a receipt code. Paste the full code from your confirmation " +
+          "page or receipt email, or use email lookup above."
       };
     }
     if (!mail) {
@@ -6183,6 +6183,14 @@
       if (container) container.hidden = false;
     }
 
+    function clearResult() {
+      if (section) section.hidden = true;
+      if (container) {
+        container.hidden = true;
+        container.textContent = "";
+      }
+    }
+
     /* The result sits under the form AND a paragraph, so on a 1280x800
        screen and on every phone it rendered entirely below the fold:
        pressing "Look up this order" appeared to do nothing. The first fix
@@ -6231,6 +6239,7 @@
     );
     clearInvalid();
     if (!check.ok) {
+      clearResult();
       var focusTarget = check.field === "email" ? emailInput : referenceInput;
       showError(check.message, focusTarget);
       if (focusTarget && typeof focusTarget.focus === "function") focusTarget.focus();
@@ -6295,6 +6304,7 @@
         /* A 400 is the Worker refusing what was typed, and it says why:
            show that instead of claiming the order system is unreachable. */
         if (status === 400 && data && typeof data.error === "string" && data.error.trim()) {
+          clearResult();
           showError(data.error.trim());
           return "invalid";
         }
@@ -6333,12 +6343,12 @@
     return (
       '<div class="order-lookup-help" role="status">' +
       "<h2>Double-check and try again</h2>" +
-      "<p>The reference starts with <code>cs_live_</code> and is on your confirmation page; " +
-      "the &ldquo;Check your order status&rdquo; button in our order email fills it in for you. " +
+      "<p>Double-check the receipt code from your confirmation page or receipt email &mdash; " +
+      "the button in your order email fills it in for you. " +
       "The email address has to be the one typed at checkout &mdash; a different " +
       "address, even your own, comes back as not found.</p>" +
       "<p>Still stuck? " +
-      (safeRef ? "Send us <strong>" + safeRef + "</strong> " : "Send us your order reference ") +
+      (safeRef ? "Send us <strong>" + safeRef + "</strong> " : "Send us your receipt code ") +
       "and the email you paid with, and a real person will check where it stands " +
       "<strong>within two business days</strong>.</p>" +
       '<p><a class="btn btn-primary" href="' +
@@ -6421,6 +6431,13 @@
         var sessionParam = urlParams.get("session_id");
         if (sessionParam && input && /^cs_[a-zA-Z0-9_]+$/.test(sessionParam)) {
           input.value = sessionParam;
+          var receiptDetails = document.getElementById("ordersReceiptLookup");
+          if (receiptDetails) {
+            receiptDetails.open = true;
+            if (typeof receiptDetails.setAttribute === "function") {
+              receiptDetails.setAttribute("open", "");
+            }
+          }
         }
       }
     } catch (e) {
@@ -9857,8 +9874,7 @@
       var moves = [
         { node: document.getElementById("filterRow"), slot: "shopSheetCategorySlot" },
         { node: document.getElementById("concernFilterWrap"), slot: "shopSheetConcernSlot" },
-        { node: document.querySelector(".shop-toolbar .shop-sort"), slot: "shopSheetSortSlot" },
-        { node: document.getElementById("openOrderStatusBtn"), slot: "shopOrderStatusSlot" }
+        { node: document.querySelector(".shop-toolbar .shop-sort"), slot: "shopSheetSortSlot" }
       ].filter(function (m) {
         return m.node && document.getElementById(m.slot);
       });

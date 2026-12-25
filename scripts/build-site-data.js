@@ -5666,7 +5666,6 @@ function buildSiteData() {
     "welcome.html",
     "journal.html",
     "reviews.html",
-    "order-status.html",
     "orders.html",
     "safety.html"
   ].forEach(function (page) {
@@ -5780,7 +5779,6 @@ function buildSiteData() {
     { loc: "events.html", priority: "0.7" },
     { loc: "about.html", priority: "0.7" },
     { loc: "reviews.html", priority: "0.8" },
-    { loc: "order-status.html", priority: "0.7" },
     { loc: "contact.html", priority: "0.6" },
     { loc: "faq.html", priority: "0.6" },
     // The MoCRA adverse-event page. Low priority for search, but it MUST be in
@@ -6528,8 +6526,8 @@ function buildSiteData() {
         // The section, and the link to it above the product grid.
         enableApothecaryQuiz: "#apothecary-quiz-section, .shop-quiz-entry",
         enableCountdownTicker: "#yl-countdown-ticker",
-        enableOrderStatusLookup: "#order-status-modal, #openOrderStatusBtn",
-        // The links TO orders.html (footer, thank-you, order-status). The
+        enableOrderStatusLookup: "#orderStatusLookupCard",
+        // The links TO orders.html (footer, thank-you). The
         // page itself reads the same switch at runtime (assets/js/orders.js)
         // and shows the contact hand-off; the Worker refuses both endpoints.
         enableOrderHistory: ".orders-history-link"

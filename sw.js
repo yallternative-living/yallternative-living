@@ -5,7 +5,7 @@
  */
 
 /** @const {string} Cache name key, updated on assets release. */
-const CACHE_NAME = "yallternative-cache-vafc0a9a0f463";
+const CACHE_NAME = "yallternative-cache-v498b8e8e5b62";
 
 /**
  * The site not-found page is deliberately NOT on this list. A host answers a
@@ -42,7 +42,6 @@ const ASSETS_TO_CACHE = [
   '/privacy.html',
   /* The not-found page is deliberately absent -- see the note above. */
   '/reviews.html',
-  '/order-status.html',
   '/orders.html',
   '/thank-you.html',
   '/welcome.html',

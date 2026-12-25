@@ -2750,30 +2750,39 @@
     },
     {
       "key": "status.needBoth",
-      "text": "Enter the reference from your confirmation page and the email you ordered with.",
+      "text": "Enter the receipt code from your confirmation email and the email you ordered with.",
       "source": "assets/js/main.js",
       "verify": [
-        "Enter the reference from your confirmation page and the email you ordered with."
+        "Enter the receipt code from your confirmation email and the email you ordered with."
       ],
-      "note": "live audit 2026-12-11"
+      "note": "consolidated order lookup"
     },
     {
       "key": "status.needRef",
-      "text": "Enter the reference from your confirmation page (it starts with cs_).",
+      "text": "Enter the receipt code from your confirmation page or receipt email.",
       "source": "assets/js/main.js",
       "verify": [
-        "Enter the reference from your confirmation page (it starts with cs_)."
+        "Enter the receipt code from your confirmation page or receipt email."
       ],
-      "note": "live audit 2026-12-11"
+      "note": "consolidated order lookup"
+    },
+    {
+      "key": "status.shortRef",
+      "text": "That's the short order number from your email. Use the link in your order email, paste your full receipt code, or request all your orders by email above.",
+      "source": "assets/js/main.js",
+      "verify": [
+        "That's the short order number from your email."
+      ],
+      "note": "consolidated order lookup"
     },
     {
       "key": "status.badRef",
-      "text": "That doesn't look like an order reference. It starts with cs_ and is on your confirmation page and receipt email.",
+      "text": "That doesn't look like a receipt code. Paste the full code from your confirmation page or receipt email, or use email lookup above.",
       "source": "assets/js/main.js",
       "verify": [
-        "That doesn't look like an order reference."
+        "That doesn't look like a receipt code."
       ],
-      "note": "live audit 2026-12-11"
+      "note": "consolidated order lookup"
     },
     {
       "key": "status.needEmail",
@@ -2821,22 +2830,14 @@
       "note": "live audit 2026-12-11"
     },
     {
-      "key": "status.refStarts",
-      "text": "The reference starts with",
+      "key": "status.refHelp",
+      "text": "Double-check the receipt code from your confirmation page or receipt email — the button in your order email fills it in for you. The email address has to be the one typed at checkout — a different address, even your own, comes back as not found.",
       "source": "assets/js/main.js",
       "verify": [
-        "The reference starts with"
-      ],
-      "note": "live audit 2026-12-11"
-    },
-    {
-      "key": "status.refWhere",
-      "text": "and is on your confirmation page; the “Check your order status” button in our order email fills it in for you. The email address has to be the one typed at checkout — a different address, even your own, comes back as not found.",
-      "source": "assets/js/main.js",
-      "verify": [
+        "Double-check the receipt code from your confirmation page or receipt email",
         "comes back as not found."
       ],
-      "note": "live audit 2026-12-11"
+      "note": "consolidated order lookup"
     },
     {
       "key": "status.stuckSend",

@@ -334,19 +334,11 @@
     var sessionCode = document.getElementById("thankYouSessionCode");
     if (isValidSession && sessionRow && sessionCode) {
       sessionCode.textContent = sessionId;
-      /* The short number, derived exactly as the confirmation email derives
-         it (workers/routes/stripe-webhook.js shortOrderRef) and as
-         orders.html shows it: the last 8 letters and digits, upper-cased. */
-      var orderNumberEl = document.getElementById("thankYouOrderNumber");
-      if (orderNumberEl) {
-        orderNumberEl.textContent =
-          "#" +
-          sessionId
-            .replace(/[^A-Za-z0-9]/g, "")
-            .slice(-8)
-            .toUpperCase();
-      }
       sessionRow.hidden = false;
+      var ordersLink = document.getElementById("thankYouOrdersLink");
+      if (ordersLink && typeof ordersLink.setAttribute === "function") {
+        ordersLink.setAttribute("href", "orders.html?session_id=" + encodeURIComponent(sessionId));
+      }
 
       /* The `amount` in the URL was computed when the Worker CREATED the
          session -- before Stripe applied any promotion code typed on the
@@ -553,7 +545,7 @@
           }
           showCopyResult(
             "Select & copy",
-            "Copying is not available here. The order reference is selected; copy it by hand."
+            "Copying is not available here. Your confirmation code is selected; copy it by hand."
           );
         }
         copyBtn.addEventListener("click", function () {
@@ -561,30 +553,12 @@
             navigator.clipboard
               .writeText(sessionId)
               .then(function () {
-                showCopyResult("Copied!", "Order reference copied to the clipboard.");
+                showCopyResult("Copied!", "Confirmation code copied to the clipboard.");
               })
               .catch(selectReferenceText);
           } else {
             selectReferenceText();
           }
-        });
-      }
-
-      /* Pre-fill the reference when the lookup opens, and put the cursor
-         in the email field. It used to auto-submit here too, but the lookup
-         needs the checkout email as well and that is never known on this
-         page, so every click on the primary button opened straight into a
-         red "Enter the email you used at checkout." The shopper types one
-         thing and presses one button; that is the whole flow. */
-      var trackBtn = document.getElementById("openOrderStatusBtn");
-      if (trackBtn) {
-        trackBtn.addEventListener("click", function () {
-          setTimeout(function () {
-            var orderInput = document.getElementById("order-id-input");
-            var emailInput = document.getElementById("order-email-input");
-            if (orderInput && sessionId) orderInput.value = sessionId;
-            if (emailInput) emailInput.focus();
-          }, 100);
         });
       }
     }

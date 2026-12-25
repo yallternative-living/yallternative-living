@@ -184,7 +184,7 @@
       "name": "How will I know when my order ships, and how do I check on it?",
       "acceptedAnswer": {
         "@type": "Answer",
-        "text": "Stripe emails your receipt right after you pay, and your thank-you page shows your order reference. When we mark your box shipped you'll get an \"on its way\" email, with a tracking link when the carrier gives us one. No account needed: check a single order on our order status page with that reference and your email, or see everything you've ever ordered on Your Orders, where we email you a one-time link that expires in 24 hours."
+        "text": "Stripe emails your receipt right after you pay, and your thank-you page shows your confirmation code. When we mark your box shipped you'll get an \"on its way\" email, with a tracking link when the carrier gives us one. No account needed: visit Your Orders to get a one-time email link for all your past orders (expires in 24 hours), or check a single order right away with your receipt code and checkout email."
       }
     },
     {
@@ -327,7 +327,6 @@
               <option value="name-asc">Name: A to Z</option>
             </select>
           </span>
-          <button type="button" class="btn btn-outline btn-sm" id="openOrderStatusBtn" data-action="open-order-status">Track Order Status</button>
         </div>
       </div>
       </div>
@@ -708,11 +707,6 @@
       <!-- Under the grid, not over it: at 390px this note was 108px of small
            print between the search row and the first product. -->
       <p class="shop-policy-note">Ships from Landrum, SC (US only for now). Opened salves, scrubs, and soaks are final sale for hygiene reasons. Unworn apparel and sealed items can be exchanged. Anything arrive wrong or damaged? <a href="contact.html">Email us</a> and we'll make it right.</p>
-      <!-- Phone-only home for #openOrderStatusBtn: on <=767px main.js moves
-           the button here, under the grid, so it is not part of the wall
-           above the first product; it moves back into .shop-sort when the
-           viewport grows. -->
-      <div class="shop-order-status-slot" id="shopOrderStatusSlot"></div>
     </div>
   </section>
 
@@ -1148,7 +1142,7 @@
         <details class="faq-accordion-item">
           <summary class="faq-accordion-summary">How will I know when my order ships, and how do I check on it?</summary>
           <div class="faq-accordion-content">
-            <p>Stripe emails your receipt right after you pay, and your thank-you page shows your order reference. When we mark your box shipped you&#39;ll get an &quot;on its way&quot; email, with a tracking link when the carrier gives us one. No account needed: check a single order on our <a href="order-status.html">order status page</a> with that reference and your email, or see everything you&#39;ve ever ordered on <a href="orders.html">Your Orders</a>, where we email you a one-time link that expires in 24 hours.</p>
+            <p>Stripe emails your receipt right after you pay, and your thank-you page shows your confirmation code. When we mark your box shipped you&#39;ll get an &quot;on its way&quot; email, with a tracking link when the carrier gives us one. No account needed: visit <a href="orders.html">Your Orders</a> to get a one-time email link for all your past orders (expires in 24 hours), or check a single order right away with your receipt code and checkout email.</p>
           </div>
         </details>
         <details class="faq-accordion-item">
@@ -1170,35 +1164,6 @@
       </div>
     </div>
   </section>
-
-  <!-- ORDER STATUS LOOKUP MODAL -->
-  <dialog id="order-status-modal" class="order-status-modal gift-modal" role="dialog" aria-modal="true" aria-labelledby="orderStatusModalTitle">
-    <button type="button" class="gift-modal-close" id="closeOrderStatusModalBtn" data-action="close-order-status" aria-label="Close dialog">&times;</button>
-    
-    <div class="gift-modal-header">
-      <h2 id="orderStatusModalTitle">Look Up Order Status</h2>
-      <p class="muted">Enter the reference from your confirmation page and the email you used at checkout.</p>
-    </div>
-
-    <!-- Both fields go to POST /api/order-status. The email is NOT checked
-         here -- the Worker compares it against the address on the Stripe
-         session, and answers a wrong email exactly as it answers a reference
-         that does not exist. -->
-    <form id="orderStatusForm" class="order-status-form" novalidate style="margin-top: 1rem;">
-      <div class="field" style="margin-bottom: 0.75rem;">
-        <label for="order-id-input">Order Reference</label>
-        <input type="text" id="order-id-input" name="reference" placeholder="cs_live_..." autocomplete="off" spellcheck="false" required>
-      </div>
-      <div class="field" style="margin-bottom: 0.75rem;">
-        <label for="order-email-input">Email used at checkout</label>
-        <input type="email" id="order-email-input" name="email" placeholder="you@example.com" autocomplete="email" required>
-        <span class="field-error" id="orderLookupError" role="alert" aria-live="assertive" hidden style="color: var(--crimson); font-size: 0.85rem; margin-top: 4px;"></span>
-      </div>
-      <button type="submit" id="order-lookup-btn" class="btn btn-primary btn-block" style="margin-top: 1rem;">Look Up Order</button>
-    </form>
-
-    <div id="order-timeline-container" class="order-status-results" aria-live="polite" style="margin-top: 1.5rem;" hidden></div>
-  </dialog>
 
   <!-- RESTOCK ALERT MODAL -->
   <dialog id="restock-alert-modal" class="restock-alert-modal gift-modal" role="dialog" aria-modal="true" aria-labelledby="restockModalTitle">
@@ -1269,7 +1234,6 @@
           <li><a href="/faq.html">FAQ</a></li>
           <li><a href="/reviews.html">Customer Reviews</a></li>
           <li><a href="/orders.html" class="orders-history-link">Your Orders</a></li>
-          <li><a href="/order-status.html">Order Status</a></li>
           <li><a href="/contact.html">Contact</a></li>
         </ul>
       </div>

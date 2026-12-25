@@ -144,15 +144,10 @@
 
         <div class="thank-you-session-row" id="thankYouSessionRow" hidden>
           <div class="session-label-group">
-            <!-- The short number is the one the confirmation email leads
-                 with; the long reference under it is what Order Status asks
-                 for, and what the Copy button copies. -->
-            <span class="session-label">Order Number</span>
-            <span class="order-number" id="thankYouOrderNumber"></span>
-            <span class="session-label session-label-ref">Full reference</span>
+            <span class="session-label">Confirmation code</span>
             <code class="session-code" id="thankYouSessionCode"></code>
           </div>
-          <button type="button" class="btn-copy-ref" id="copyRefBtn" aria-label="Copy the full order reference" title="Copy the full reference">
+          <button type="button" class="btn-copy-ref" id="copyRefBtn" aria-label="Copy your confirmation code" title="Copy confirmation code">
             <svg class="yl-icon" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path></svg>
             <span class="copy-text">Copy</span>
           </button>
@@ -195,17 +190,13 @@
 
       <div class="thank-you-actions-wrap">
         <div class="hero-actions center thank-you-actions">
-          <button type="button" class="btn btn-primary" id="openOrderStatusBtn" data-action="open-order-status">
-            <svg class="yl-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 14 14"/></svg>
-            Track Order Status
-          </button>
+          <a class="btn btn-primary orders-history-link" id="thankYouOrdersLink" href="orders.html">
+            <svg class="yl-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 8V21H3V8"/><path d="M1 3h22v5H1z"/><path d="M10 12h4"/></svg>
+            Your Orders
+          </a>
           <a class="btn btn-outline" href="shop.html">
             <svg class="yl-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="8" cy="21" r="1"/><circle cx="19" cy="21" r="1"/><path d="M2.05 2.05h2l2.66 12.42a2 2 0 0 0 2 1.58h9.78a2 2 0 0 0 1.95-1.57l1.65-7.43H5.12"/></svg>
             Keep Shopping
-          </a>
-          <a class="btn btn-outline orders-history-link" href="orders.html">
-            <svg class="yl-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 8V21H3V8"/><path d="M1 3h22v5H1z"/><path d="M10 12h4"/></svg>
-            All Your Orders
           </a>
         </div>
         <div class="thank-you-sub-actions">
@@ -282,35 +273,6 @@
     </div>
   </section>
 
-  <!-- ORDER STATUS LOOKUP MODAL -->
-  <dialog id="order-status-modal" class="order-status-modal gift-modal" role="dialog" aria-modal="true" aria-labelledby="orderStatusModalTitle">
-    <button type="button" class="gift-modal-close" id="closeOrderStatusModalBtn" data-action="close-order-status" aria-label="Close dialog">&times;</button>
-    
-    <div class="gift-modal-header">
-      <h2 id="orderStatusModalTitle">Look Up Order Status</h2>
-      <p class="muted">Enter the reference from your confirmation page and the email you used at checkout.</p>
-    </div>
-
-    <!-- Both fields go to POST /api/order-status. The email is NOT checked
-         here -- the Worker compares it against the address on the Stripe
-         session, and answers a wrong email exactly as it answers a reference
-         that does not exist. -->
-    <form id="orderStatusForm" class="order-status-form" novalidate style="margin-top: 1rem;">
-      <div class="field" style="margin-bottom: 0.75rem;">
-        <label for="order-id-input">Order Reference</label>
-        <input type="text" id="order-id-input" name="reference" placeholder="cs_live_..." autocomplete="off" spellcheck="false" required>
-      </div>
-      <div class="field" style="margin-bottom: 0.75rem;">
-        <label for="order-email-input">Email used at checkout</label>
-        <input type="email" id="order-email-input" name="email" placeholder="you@example.com" autocomplete="email" required>
-        <span class="field-error" id="orderLookupError" role="alert" aria-live="assertive" hidden style="color: var(--crimson); font-size: 0.85rem; margin-top: 4px;"></span>
-      </div>
-      <button type="submit" id="order-lookup-btn" class="btn btn-primary btn-block" style="margin-top: 1rem;">Look Up Order</button>
-    </form>
-
-    <div id="order-timeline-container" class="order-status-results" aria-live="polite" style="margin-top: 1.5rem;" hidden></div>
-  </dialog>
-
   <h2 class="sr-only">Site Navigation</h2>
 </main>
 <footer class="site-footer">
@@ -336,7 +298,6 @@
           <li><a href="/faq.html">FAQ</a></li>
           <li><a href="/reviews.html">Customer Reviews</a></li>
           <li><a href="/orders.html" class="orders-history-link">Your Orders</a></li>
-          <li><a href="/order-status.html">Order Status</a></li>
           <li><a href="/contact.html">Contact</a></li>
         </ul>
       </div>

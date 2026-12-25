@@ -526,10 +526,7 @@
 
     if (order.sessionId) {
       var status = el("a", "orders-status-link", tr("orders.statusLink", null, "Order status"));
-      status.setAttribute(
-        "href",
-        "order-status.html?session_id=" + encodeURIComponent(order.sessionId)
-      );
+      status.setAttribute("href", "orders.html?session_id=" + encodeURIComponent(order.sessionId));
       actions.appendChild(status);
     }
 
