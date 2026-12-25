@@ -399,11 +399,15 @@ topLevelPages.forEach((pageName) => {
     );
   });
 
-  it(`${pageName} loads search-data.js`, () => {
+  it(`${pageName} omits eager search-data.js and webmcp-tools.js script tags`, () => {
     const html = fs.readFileSync(pagePath, "utf8");
     assert.ok(
-      html.includes("search-data.js"),
-      `${pageName} must include search-data.js script tag`
+      !/<script[^>]+src="[^"]*search-data\.js[^"]*"/i.test(html),
+      `${pageName} must NOT include an eager search-data.js script tag`
+    );
+    assert.ok(
+      !/<script[^>]+src="[^"]*webmcp-tools\.js[^"]*"/i.test(html),
+      `${pageName} must NOT include an eager webmcp-tools.js script tag`
     );
   });
 
@@ -450,7 +454,14 @@ pdpFiles.forEach((pdpFile) => {
       html.includes('id="global-search-modal"'),
       `${pdpFile} must contain #global-search-modal`
     );
-    assert.ok(html.includes("assets/js/search-data.js"), `${pdpFile} must load search-data.js`);
+    assert.ok(
+      !/<script[^>]+src="[^"]*search-data\.js[^"]*"/i.test(html),
+      `${pdpFile} must NOT include an eager search-data.js script tag`
+    );
+    assert.ok(
+      !/<script[^>]+src="[^"]*webmcp-tools\.js[^"]*"/i.test(html),
+      `${pdpFile} must NOT include an eager webmcp-tools.js script tag`
+    );
     assert.ok(
       !/[🌿⚡💧🦟🎁📅]/u.test(
         html.match(/<dialog id="global-search-modal"[\s\S]*?<\/dialog>/)?.[0] || ""
@@ -1233,6 +1244,180 @@ it("main.js no-results chips follow window.YL_CONTENT.search and fall back to th
     p.autoKeywords = saved.get(p.id);
   });
 }
+
+// --- SECTION 14: On-Demand Search Index & Feature-Gated WebMCP Loader ---
+console.log("\n--- 14. On-Demand Search Index & Feature-Gated WebMCP Loader ---");
+
+it("Zero storefront HTML pages (root, products, journal) eagerly include search-data.js or webmcp-tools.js", () => {
+  const rootHtml = fs
+    .readdirSync(ROOT)
+    .filter((f) => f.endsWith(".html"))
+    .map((f) => path.join(ROOT, f));
+  const productHtml = fs
+    .readdirSync(path.join(ROOT, "products"))
+    .filter((f) => f.endsWith(".html"))
+    .map((f) => path.join(ROOT, "products", f));
+  const journalDir = path.join(ROOT, "journal");
+  const journalHtml = fs.existsSync(journalDir)
+    ? fs
+        .readdirSync(journalDir)
+        .filter((f) => f.endsWith(".html"))
+        .map((f) => path.join(journalDir, f))
+    : [];
+  const allHtml = rootHtml.concat(productHtml, journalHtml);
+  assert.ok(allHtml.length >= 40, `Expected >= 40 storefront HTML files, found ${allHtml.length}`);
+
+  const eagerSearch = [];
+  const eagerWebMcp = [];
+  allHtml.forEach((filePath) => {
+    const html = fs.readFileSync(filePath, "utf8");
+    const rel = path.relative(ROOT, filePath);
+    if (/<script[^>]+src="[^"]*search-data\.js[^"]*"/i.test(html)) eagerSearch.push(rel);
+    if (/<script[^>]+src="[^"]*webmcp-tools\.js[^"]*"/i.test(html)) eagerWebMcp.push(rel);
+  });
+
+  assert.deepStrictEqual(
+    eagerSearch,
+    [],
+    `Storefront HTML must not eagerly load search-data.js: ${eagerSearch.join(", ")}`
+  );
+  assert.deepStrictEqual(
+    eagerWebMcp,
+    [],
+    `Storefront HTML must not eagerly load webmcp-tools.js: ${eagerWebMcp.join(", ")}`
+  );
+});
+
+it("ensureWebMcpLoaded injects /assets/js/webmcp-tools.js?v=2.0 when navigator.modelContext.registerTool exists", () => {
+  const appended = [];
+  const mockDoc = {
+    head: {
+      appendChild: (el) => {
+        appended.push(el);
+      }
+    },
+    querySelector: () => null,
+    createElement: (tag) => ({ tagName: tag.toUpperCase(), src: "", async: false })
+  };
+
+  const loaded = mainJs.ensureWebMcpLoaded({
+    document: mockDoc,
+    navigator: { modelContext: { registerTool: () => {} } },
+    window: {}
+  });
+
+  assert.strictEqual(loaded, true, "ensureWebMcpLoaded should return true when supported");
+  assert.strictEqual(appended.length, 1, "should append exactly one script element");
+  assert.strictEqual(appended[0].src, "/assets/js/webmcp-tools.js?v=2.0");
+  assert.strictEqual(appended[0].async, true, "injected WebMCP script must be async");
+});
+
+it("ensureWebMcpLoaded also supports document.modelContext.registerTool and skips duplicates", () => {
+  const appended = [];
+  const mockDoc = {
+    modelContext: { registerTool: () => {} },
+    head: {
+      appendChild: (el) => {
+        appended.push(el);
+      }
+    },
+    querySelector: () => (appended.length ? appended[0] : null),
+    createElement: (tag) => ({ tagName: tag.toUpperCase(), src: "", async: false })
+  };
+
+  assert.strictEqual(
+    mainJs.ensureWebMcpLoaded({ document: mockDoc, navigator: {}, window: {} }),
+    true
+  );
+  assert.strictEqual(
+    mainJs.ensureWebMcpLoaded({ document: mockDoc, navigator: {}, window: {} }),
+    false,
+    "should not inject duplicate webmcp-tools.js script"
+  );
+  assert.strictEqual(appended.length, 1);
+
+  const appended2 = [];
+  assert.strictEqual(
+    mainJs.ensureWebMcpLoaded({
+      document: {
+        head: { appendChild: (el) => appended2.push(el) },
+        querySelector: () => null,
+        createElement: (tag) => ({ tagName: tag.toUpperCase(), src: "", async: false })
+      },
+      navigator: { modelContext: { registerTool: () => {} } },
+      window: { YL_WEBMCP: {} }
+    }),
+    false,
+    "should skip injection when window.YL_WEBMCP is already loaded"
+  );
+  assert.strictEqual(appended2.length, 0);
+});
+
+it("ensureWebMcpLoaded injects nothing when modelContext.registerTool is absent", () => {
+  const appended = [];
+  const mockDoc = {
+    head: {
+      appendChild: (el) => {
+        appended.push(el);
+      }
+    },
+    querySelector: () => null,
+    createElement: (tag) => ({ tagName: tag.toUpperCase(), src: "", async: false })
+  };
+
+  assert.strictEqual(
+    mainJs.ensureWebMcpLoaded({ document: mockDoc, navigator: {}, window: {} }),
+    false
+  );
+  assert.strictEqual(
+    mainJs.ensureWebMcpLoaded({
+      document: mockDoc,
+      navigator: { modelContext: {} },
+      window: {}
+    }),
+    false
+  );
+  assert.strictEqual(appended.length, 0, "must not inject any script when WebMCP is unsupported");
+});
+
+it("ensureSearchIndexLoaded injects /assets/js/search-data.js?v=2.0 on demand when index is absent", () => {
+  const savedIndex = global.window.YL_SEARCH_INDEX;
+  const savedDoc = global.document;
+  const appended = [];
+  try {
+    delete global.window.YL_SEARCH_INDEX;
+    global.document = {
+      head: {
+        appendChild: (el) => {
+          appended.push(el);
+          global.window.YL_SEARCH_INDEX = savedIndex;
+          if (el._listeners && el._listeners.load) {
+            el._listeners.load();
+          }
+        }
+      },
+      querySelector: () => null,
+      createElement: (tag) => ({
+        tagName: tag.toUpperCase(),
+        src: "",
+        async: false,
+        _listeners: {},
+        addEventListener: function (ev, fn) {
+          this._listeners[ev] = fn;
+        }
+      })
+    };
+
+    const p = mainJs.ensureSearchIndexLoaded();
+    assert.ok(p && typeof p.then === "function", "ensureSearchIndexLoaded must return a Promise");
+    assert.strictEqual(appended.length, 1, "should inject search-data.js script once");
+    assert.strictEqual(appended[0].src, "/assets/js/search-data.js?v=2.0");
+    assert.strictEqual(appended[0].async, true, "injected search-data.js script must be async");
+  } finally {
+    global.window.YL_SEARCH_INDEX = savedIndex;
+    global.document = savedDoc;
+  }
+});
 
 console.log(`\n==================================================`);
 console.log(`Global Search Tests: ${passed} passed, ${failed} failed.`);

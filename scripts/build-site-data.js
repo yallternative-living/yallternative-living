@@ -9693,7 +9693,6 @@ function renderProductPdpHtml(
     '  <script src="/assets/js/content-data.js?v=2.0" defer></script>\n' +
     '  <script src="/assets/js/products-data.js?v=2.0" defer></script>\n' +
     '  <script src="/assets/js/events-data.js?v=2.0" defer></script>\n' +
-    '  <script src="/assets/js/search-data.js?v=2.0" defer></script>\n' +
     '  <script src="/assets/js/image-manifest.js?v=2.0" defer></script>\n' +
     '  <script src="/assets/js/site-reviews-data.js?v=2.0" defer></script>\n' +
     '  <script src="/assets/js/storefront-utils.js?v=2.0" defer></script>\n' +
@@ -9706,7 +9705,6 @@ function renderProductPdpHtml(
       ? '  <script src="/assets/js/gift-card.js" defer></script>\n'
       : "") +
     '  <script src="/assets/js/telemetry.js?v=2.0" defer></script>\n' +
-    '  <script src="/assets/js/webmcp-tools.js?v=2.0" defer></script>\n' +
     /* Live chat, same deferred loader the hand-written pages carry. It was
        missing from all 20 PDPs -- the pages where a shopper actually has a
        question (audit C, finding L3). */
@@ -10651,7 +10649,6 @@ function renderJournalPostHtml(post, journalData, domain, ctx) {
     '  <script src="/assets/js/content-data.js?v=2.0" defer></script>\n' +
     '  <script src="/assets/js/products-data.js?v=2.0" defer></script>\n' +
     '  <script src="/assets/js/events-data.js?v=2.0" defer></script>\n' +
-    '  <script src="/assets/js/search-data.js?v=2.0" defer></script>\n' +
     '  <script src="/assets/js/image-manifest.js?v=2.0" defer></script>\n' +
     '  <script src="/assets/js/storefront-utils.js?v=2.0" defer></script>\n' +
     '  <script src="/assets/js/modules/a11y-focus-live.js?v=2.0" defer></script>\n' +
@@ -10659,7 +10656,6 @@ function renderJournalPostHtml(post, journalData, domain, ctx) {
     '  <script src="/assets/js/main.js?v=2.0" defer></script>\n' +
     '  <script src="/assets/js/cart.js" defer></script>\n' +
     '  <script src="/assets/js/telemetry.js?v=2.0" defer></script>\n' +
-    '  <script src="/assets/js/webmcp-tools.js?v=2.0" defer></script>\n' +
     renderTawkChatHtml(c.site) +
     "</body>\n" +
     "</html>\n"
