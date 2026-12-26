@@ -408,7 +408,8 @@
     var url = rawUrl.replace(/[\x00-\x1f\x7f]/g, "").trim();
     if (!url || url.startsWith("//")) return "";
     if (/^(?:https?:\/\/|mailto:)/i.test(url) || url.startsWith("/")) return url;
-    if (/^[a-zA-Z0-9._/-]+(?:#[a-zA-Z0-9._-]+)?$/.test(url)) return "/" + url;
+    if (/^[a-zA-Z0-9._/-]+(?:\?[a-zA-Z0-9._&=%+-]+)?(?:#[a-zA-Z0-9._-]+)?$/.test(url))
+      return "/" + url;
     return "";
   }
 
