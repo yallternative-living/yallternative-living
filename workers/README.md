@@ -149,7 +149,7 @@ about its beta status.
 > paths cannot drift apart.
 
 1. `npm i -g wrangler` and `wrangler login`.
-2. Inspect the committed `wrangler.toml` (do NOT run `cp wrangler.toml.example wrangler.toml`, which would overwrite committed production bindings such as D1 database IDs and Durable Objects), and confirm `SITE_ORIGIN`.
+2. Inspect the committed `workers/wrangler.toml` directly (the single Wrangler configuration reference, containing all production bindings such as D1 database IDs and Durable Objects), and confirm `SITE_ORIGIN`.
 3. `wrangler secret put STRIPE_SECRET_KEY` (use a **restricted** key with
    Checkout Sessions + Coupons + Promotion Codes **write**, since
    `workers/routes/stripe-webhook.js` creates those, plus Customers write and Tax
@@ -185,10 +185,10 @@ Workers Builds "open beta," not GA, and this exact flow has not been
 run against this project's real Cloudflare/GitHub accounts, treat it
 as "try this," not a guarantee.
 
-1. ~~Create a real `wrangler.toml` from `wrangler.toml.example` and commit
-   it.~~ **Done**, see `workers/wrangler.toml`, whose header comment
-   repeats the dashboard steps below so they're findable from the file
-   itself.
+1. ~~Create and commit `workers/wrangler.toml`.~~ **Done** — inspect
+   `workers/wrangler.toml` directly as the single Wrangler configuration
+   reference; its header comment repeats the dashboard steps below so they're
+   findable from the file itself.
 2. Cloudflare dashboard -> **Workers & Pages -> Create -> Import a
    repository** (button wording may have shifted, look for anything
    offering to connect a GitHub repo) -> authorize GitHub -> select this
@@ -560,16 +560,37 @@ and the codes are what customers actually type.
 
 **Vars** (`[vars]` in `workers/wrangler.toml`, none of them secret):
 
-| Var                         | Default                                                                      | What it does                                                                                                                                                                                              |
-| --------------------------- | ---------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `STRIPE_WELCOME_COUPON_ID`  | `"bp6jmXLh"` (set in `workers/wrangler.toml`)                                | If ever unset -> `/api/welcome-code` answers `configured: false` and `welcome.html` falls back to the CMS `site.welcomeCode`. That fallback is the ONLY remaining use of that field.                      |
-| `STRIPE_BIRTHDAY_COUPON_ID` | `"xOE7mT0X"` (set in `workers/wrangler.toml`)                                | If ever unset -> the birthday cron logs and mints nothing.                                                                                                                                                |
-| `STRIPE_LOYALTY_COUPON_ID`  | falls back to the birthday coupon                                            | Unset with no birthday coupon -> points accrue but never pay out.                                                                                                                                         |
-| `LOYALTY_REDEEM_THRESHOLD`  | `100`                                                                        | Points that trigger an automatic payout.                                                                                                                                                                  |
-| `LOYALTY_REWARD_CENTS`      | `500`                                                                        | What a payout is worth. Must match the coupon's own amount.                                                                                                                                               |
-| `RETENTION_FROM_EMAIL`      | falls back to `GIFT_CARD_FROM_EMAIL`                                         | Verified Resend sender for the retention sends.                                                                                                                                                           |
-| `SAFETY_REPORT_EMAIL`       | falls back to `RESTOCK_NOTIFY_EMAIL`, then `safety@yallternativeliving.com` | Where MoCRA reaction reports are emailed.                                                                                                                                                                 |
-| `UMAMI_WEBSITE_ID`          | set (same value as the CMS)                                                  | The Umami website the webhook books each paid order's revenue against ("Order Paid", `routes/analytics.js`). Unset -> the webhook logs once and books nothing; the site's own page views are unaffected. |
+| Var                               | Default / Fallback                                                                                                          | What it does                                                                                                                                                                                                    |
+| --------------------------------- | --------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `SITE_ORIGIN`                     | `"https://yallternativeliving.com"` (set in `workers/wrangler.toml`; staging overrides to the preview URL)                  | Canonical storefront origin used for CORS, catalog fetches, email links, and default webhook/Turnstile URLs.                                                                                                    |
+| `ORDER_NOTIFY_EMAIL`              | `"orders@yallternativeliving.com"` (set in `workers/wrangler.toml`); falls back to `RESTOCK_NOTIFY_EMAIL`, then route default | Shop mailbox receiving per-order fulfillment copies, printable gift-note links, self-service change requests, low-stock alerts, and the daily order digest.                                                     |
+| `RESTOCK_NOTIFY_EMAIL`            | `"shop@yallternativeliving.com"` (set in `workers/wrangler.toml`)                                                           | Where `POST /api/restock` signup alerts go; also the secondary fallback for order, review, safety, and operational alert emails.                                                                                |
+| `CONTACT_NOTIFY_EMAIL`            | `"hello@yallternativeliving.com"` (set in `workers/wrangler.toml`)                                                          | Where `POST /api/contact` inquiries are emailed (`workers/routes/contact.js`).                                                                                                                                  |
+| `REVIEW_NOTIFY_EMAIL`             | `"shop@yallternativeliving.com"` (set in `workers/wrangler.toml`); falls back to `RESTOCK_NOTIFY_EMAIL`, then `shop@yallternativeliving.com` | Where `POST /api/review` submissions are emailed (`workers/routes/contact.js`).                                                                                                                                 |
+| `SAFETY_REPORT_EMAIL`             | `"safety@yallternativeliving.com"` (set in `workers/wrangler.toml`); falls back to `RESTOCK_NOTIFY_EMAIL`, then `safety@yallternativeliving.com` | Where MoCRA adverse-event reports (`POST /api/safety-report`) and monthly reaction exports are emailed.                                                                                                         |
+| `ALERT_NOTIFY_EMAIL`              | unset; falls back to CMS alert email, then `ORDER_NOTIFY_EMAIL`, then `RESTOCK_NOTIFY_EMAIL`, then `hello@yallternativeliving.com` | Optional dedicated recipient for operational/webhook alerts (`workers/routes/alerts.js`).                                                                                                                       |
+| `CONTACT_FROM_EMAIL`              | unset; falls back to `RESEND_FROM_EMAIL`, then `FROM_EMAIL`, then `"Y'allternative Living <hello@yallternativeliving.com>"` | Optional verified Resend sender for `POST /api/contact` and `POST /api/review` notifications and confirmations (`workers/routes/contact.js`).                                                                   |
+| `RESTOCK_FROM_EMAIL`              | unset; signup alerts fall back to `GIFT_CARD_FROM_EMAIL`, then `"Y'allternative Living <orders@yallternativeliving.com>"`; low-stock alerts fall back to `fromAddress(env)` | Optional verified Resend sender for restock signup notifications and low-stock alert emails (`workers/routes/restock.js`).                                                                                      |
+| `GIFT_CARD_FROM_EMAIL`            | unset; falls back to `RESEND_FROM_EMAIL`, then `FROM_EMAIL`, then `"Y'allternative Living <gifts@yallternativeliving.com>"` | Optional verified Resend sender for gift-card emails and general transactional sends via `fromAddress(env)` (`workers/routes/gift-cards.js`).                                                                   |
+| `RETENTION_FROM_EMAIL`            | unset; falls back to `fromAddress(env)` (`GIFT_CARD_FROM_EMAIL` -> `RESEND_FROM_EMAIL` -> `FROM_EMAIL` -> default)          | Optional verified Resend sender for retention/marketing sends (`workers/routes/retention-emails.js`).                                                                                                           |
+| `RESEND_FROM_EMAIL`               | unset; falls back to `FROM_EMAIL`, then each route's default sender                                                         | Optional shared fallback verified Resend sender checked after route-specific `*_FROM_EMAIL` vars (`workers/routes/gift-cards.js`, `workers/routes/contact.js`).                                                 |
+| `FROM_EMAIL`                      | unset; falls back to each route's hardcoded default sender                                                                  | Optional lowest-priority shared fallback Resend sender checked after `RESEND_FROM_EMAIL` (`workers/routes/gift-cards.js`, `workers/routes/contact.js`).                                                         |
+| `SHOP_POSTAL_ADDRESS`             | unset; defaults to `"Y'allternative Living, Landrum, SC"`                                                                   | Physical postal address rendered in the CAN-SPAM footer of retention/marketing emails (`workers/routes/retention-emails.js`).                                                                                   |
+| `TURNSTILE_HOSTNAMES`             | `"yallternativeliving.com,www.yallternativeliving.com"` (set in `workers/wrangler.toml`); if unset, derives apex + `www.` from `SITE_ORIGIN` (loopback hosts are refused unless explicitly listed) | Comma-separated allowlist of frontend hostnames accepted from Cloudflare Turnstile `siteverify` responses (`workers/routes/turnstile.js`).                                                                      |
+| `GITHUB_REPO`                     | `"yallternative-living/yallternative-living"` (set in `workers/wrangler.toml`)                                              | Public `owner/repo` checked live against GitHub for `permissions.push` on fulfillment dashboard requests (`workers/routes/fulfillment.js`).                                                                     |
+| `UMAMI_WEBSITE_ID`                | set in `workers/wrangler.toml` (same value as `assets/data/content.json` `site.umamiWebsiteId`)                             | The Umami website the webhook books each paid order's revenue against ("Order Paid", `routes/analytics.js`). Unset -> the webhook logs once and books nothing; the site's own page views are unaffected.        |
+| `STRIPE_TAX_ENABLED`              | unset (auto-detected hourly from Stripe Tax Settings); staging sets `"false"`                                               | Optional override for Stripe automatic sales tax (`"true"` forces on without checking, `"false"` acts as a kill switch; `workers/checkout.js`).                                                                 |
+| `STRIPE_WELCOME_COUPON_ID`        | `"bp6jmXLh"` (set in `workers/wrangler.toml`)                                                                               | If ever unset -> `/api/welcome-code` answers `configured: false` and `welcome.html` falls back to the CMS `site.welcomeCode`. That fallback is the ONLY remaining use of that field.                            |
+| `STRIPE_BIRTHDAY_COUPON_ID`       | `"xOE7mT0X"` (set in `workers/wrangler.toml`)                                                                               | If ever unset -> the birthday cron logs and mints nothing.                                                                                                                                                      |
+| `STRIPE_LOYALTY_COUPON_ID`        | unset; falls back to `STRIPE_BIRTHDAY_COUPON_ID`                                                                            | Unset with no birthday coupon -> points accrue but never pay out.                                                                                                                                               |
+| `LOYALTY_REDEEM_THRESHOLD`        | `"100"` (set in `workers/wrangler.toml`)                                                                                    | Points that trigger an automatic loyalty payout.                                                                                                                                                                |
+| `LOYALTY_REWARD_CENTS`            | `"500"` (set in `workers/wrangler.toml`)                                                                                    | What a loyalty payout is worth in cents. Must match the coupon's own amount.                                                                                                                                    |
+| `KIT_FORM_ID`                     | `"9867317"` (set in `workers/wrangler.toml`, matches `site.kitFormAction`)                                                  | Public Kit newsletter form ID. With `KIT_API_KEY`, attaches new subscribers to this form via Kit v4; without `KIT_API_KEY`, `/api/newsletter-signup` submits to Kit's public form endpoint (503 if neither set). |
+| `KIT_DOUBLE_OPT_IN`               | unset (`"false"`)                                                                                                           | Optional `"true"` flag to defer welcome-code minting on `/api/newsletter-signup` until `/api/kit-webhook` receives `subscriber.subscriber_activate` (also deferred automatically if Kit reports `inactive`).    |
+| `ORDER_DIGEST_WHEN_EMPTY`         | unset (`"false"`)                                                                                                           | Optional `"true"` flag to send the daily order digest email even when zero new orders arrived in the window (`workers/routes/order-digest.js`).                                                                 |
+| `SQUARE_LOCATION_ID`              | unset (optional; comment in `workers/wrangler.toml`)                                                                        | Square POS location ID that live inventory counts are pushed to. Without it, register sales still decrement D1 stock, but counts are not pushed back to Square.                                                 |
+| `SQUARE_ENVIRONMENT`              | unset (defaults to `"production"` -> `https://connect.squareup.com`)                                                        | Set to `"sandbox"` (e.g. on staging) to point Square API calls at `https://connect.squareupsandbox.com` (`workers/routes/square-webhook.js`).                                                                   |
+| `SQUARE_WEBHOOK_NOTIFICATION_URL` | unset; defaults to `${SITE_ORIGIN}/api/square-webhook`                                                                      | Optional explicit notification URL registered in Square Developer Dashboard for webhook signature verification (`workers/routes/square-webhook.js`).                                                           |
 
 `UMAMI_WEBSITE_ID` is the one var that is deliberately duplicated from the site
 (`assets/data/content.json` → `site.umamiWebsiteId`). The Worker has no
@@ -972,23 +993,42 @@ Developer Dashboard, and the fields read are the stable ones.
 ### 3. Set the secrets
 
 In the Cloudflare dashboard (the Worker -> Settings -> Variables and Secrets), or
-with the CLI. Never as `[vars]`, never in a committed file:
+with the CLI. Never as `[vars]` (except `GITHUB_CLIENT_ID`, which is a public
+OAuth client ID), and never store secret values in a committed file:
+
+**Required secrets (core checkout, webhooks, email delivery, and signed links):**
 
 ```bash
-npx wrangler secret put STRIPE_SECRET_KEY      # Checkout Sessions, Coupons, Customers write; Tax Settings read
-npx wrangler secret put STRIPE_WEBHOOK_SECRET  # from step 4 -- also keys the gift-card code derivation
-npx wrangler secret put RESEND_API_KEY         # from the verified Resend account
-npx wrangler secret put MAGIC_LINK_SECRET      # 32+ random chars; signs unsubscribe and points links
-npx wrangler secret put SQUARE_WEBHOOK_SIGNATURE_KEY  # from step 4b -- verifies Square's signature; without it /api/square-webhook is a 404
-npx wrangler secret put SQUARE_ACCESS_TOKEN           # from 2g -- reads orders, payments and the catalogue, writes stock counts
+npx wrangler secret put STRIPE_SECRET_KEY      # required -- Checkout Sessions, Coupons, Promotion Codes, Customers write; Tax Settings read
+npx wrangler secret put STRIPE_WEBHOOK_SECRET  # required -- from step 4; also keys gift-card code derivation
+npx wrangler secret put RESEND_API_KEY         # required -- from the verified Resend account
+npx wrangler secret put MAGIC_LINK_SECRET      # required -- 32+ random chars; signs unsubscribe, points, order-history, and gift-note links
 ```
 
-Optional vars: `RESTOCK_NOTIFY_EMAIL` (where restock alerts go; defaults to
-`shop@yallternativeliving.com`), `SAFETY_REPORT_EMAIL` (where MoCRA reaction
-reports go; falls back to `RESTOCK_NOTIFY_EMAIL`, then `safety@yallternativeliving.com`),
-`GIFT_CARD_FROM_EMAIL` and `RETENTION_FROM_EMAIL` (different verified Resend
-senders), plus the retention vars in step 2b (`STRIPE_*_COUPON_ID`,
-`LOYALTY_REDEEM_THRESHOLD`, `LOYALTY_REWARD_CENTS`).
+**Optional / feature-gated secrets (set only when enabling the feature):**
+
+```bash
+npx wrangler secret put SQUARE_WEBHOOK_SIGNATURE_KEY  # optional (2g) -- verifies Square's signature; without it /api/square-webhook answers 404
+npx wrangler secret put SQUARE_ACCESS_TOKEN           # optional (2g) -- reads Square orders, payments, and catalogue; writes stock counts
+npx wrangler secret put TURNSTILE_SECRET_KEY          # optional -- enables Cloudflare Turnstile verification on public forms (skipped when unset; TURNSTILE_SECRET is also accepted as a legacy fallback alias)
+npx wrangler secret put KIT_API_KEY                   # optional -- Kit v4 API key for /api/newsletter-signup and active-subscriber check in /api/welcome-code (falls back to public form with KIT_FORM_ID when unset)
+npx wrangler secret put KIT_WEBHOOK_SECRET            # optional -- authenticates POST /api/kit-webhook for double opt-in (route answers 404 when unset)
+npx wrangler secret put GITHUB_CLIENT_SECRET          # optional -- pairs with GITHUB_CLIENT_ID (var or secret) to restrict fulfillment dashboard auth to CMS OAuth app tokens only (set both or neither; id alone fails closed with 503)
+```
+
+> Note on Turnstile and GitHub OAuth app pinning: `TURNSTILE_SECRET` is a
+> legacy fallback alias read by `workers/routes/turnstile.js` and
+> `workers/routes/health.js` if `TURNSTILE_SECRET_KEY` is unset; prefer
+> `TURNSTILE_SECRET_KEY` for new setups. `GITHUB_CLIENT_ID` is not secret and
+> may be set as a plain dashboard variable alongside the secret
+> `GITHUB_CLIENT_SECRET`; leave both unset while signing in to the CMS with a
+> pasted fine-grained token.
+
+Non-secret configuration (`SITE_ORIGIN`, notification recipients, verified
+Resend sender overrides, `TURNSTILE_HOSTNAMES`, `SHOP_POSTAL_ADDRESS`,
+`GITHUB_REPO`, `KIT_FORM_ID`, `KIT_DOUBLE_OPT_IN`, Square vars, and retention
+coupons/thresholds) lives in `[vars]` in `workers/wrangler.toml` and is
+documented in the **Vars** table in step 2c above.
 
 `MAGIC_LINK_SECRET` is also the salt for the `ip_hash` column on
 `adverse_events`. Rotating it means older and newer rows hash the same visitor

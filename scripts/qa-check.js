@@ -110,6 +110,13 @@ if (HYGIENE_ONLY) {
     requireCoreDocs: ROOT === DEFAULT_ROOT
   });
 
+  section("Worker config hygiene (all active env.* keys documented in workers/README.md)");
+  repoHygiene.runWorkerConfigHygiene(ROOT, {
+    ok: ok,
+    fail: fail,
+    requireWorkerFiles: ROOT === DEFAULT_ROOT
+  });
+
   console.log("\n" + "=".repeat(50));
   console.log(passCount + " checks passed, " + failures.length + " failed.");
   if (failures.length) {
@@ -3673,6 +3680,13 @@ repoHygiene.runGitBlobSizeGate(ROOT, {
   ok: ok,
   fail: fail,
   maxBlobBytes: MAX_BLOB_BYTES
+});
+
+section("Worker config hygiene (all active env.* keys documented in workers/README.md)");
+repoHygiene.runWorkerConfigHygiene(ROOT, {
+  ok: ok,
+  fail: fail,
+  requireWorkerFiles: ROOT === DEFAULT_ROOT
 });
 
 /* ---------- Deploy build needs devDependencies / Checkout proxy ----------
