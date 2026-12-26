@@ -73,8 +73,19 @@ const THEME_STYLES =
  * @param {string} [opts.heading]    main serif H1 (escaped automatically; omit to render own heading)
  * @param {string} opts.bodyHtml     trusted/escaped HTML for the email body
  * @param {string} [opts.footerHtml] trusted/escaped HTML for the footer cell
+ * @param {string} [opts.lang]       BCP-47 document language tag (defaults to "en")
  */
-export function renderEmailShell({ preheader = "", heading = "", bodyHtml = "", footerHtml } = {}) {
+export function renderEmailShell({
+  preheader = "",
+  heading = "",
+  bodyHtml = "",
+  footerHtml,
+  lang = "en"
+} = {}) {
+  const safeLang =
+    typeof lang === "string" && /^[a-z]{2,3}(?:-[a-zA-Z0-9]{2,8})*$/.test(lang.trim())
+      ? lang.trim()
+      : "en";
   const safePreheader = preheader
     ? `<div style="display:none;max-height:0;max-width:0;overflow:hidden;opacity:0;mso-hide:all;font-size:1px;line-height:1px;color:#f1e9d8;">${escapeHtml(preheader)}&nbsp;&zwnj;&nbsp;&zwnj;&nbsp;&zwnj;&nbsp;&zwnj;&nbsp;&zwnj;</div>`
     : "";
@@ -85,7 +96,7 @@ export function renderEmailShell({ preheader = "", heading = "", bodyHtml = "", 
     footerHtml !== undefined && footerHtml !== null ? footerHtml : DEFAULT_FOOTER_HTML;
 
   return (
-    '<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8">' +
+    `<!DOCTYPE html><html lang="${escapeHtml(safeLang)}"><head><meta charset="UTF-8">` +
     '<meta name="viewport" content="width=device-width,initial-scale=1.0">' +
     '<meta name="color-scheme" content="light dark">' +
     '<meta name="supported-color-schemes" content="light dark">' +

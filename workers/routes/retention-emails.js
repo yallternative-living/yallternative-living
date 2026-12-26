@@ -61,20 +61,28 @@ import {
   renderEmailShell
 } from "./email-shell.js";
 import { alertOwner } from "./alerts.js";
-import { createPromotionCode } from "./stripe.js";
-import { loadPointsPerDollar, loadProductIndex, loadSiteSettings } from "../state/site-data.js";
+import { createPromotionCode, deactivatePromotionCode, stripeGet } from "./stripe.js";
+import {
+  loadPointsPerDollar,
+  loadProductIndex,
+  loadSiteSettings,
+  normalizeLoyaltyConfig
+} from "../state/site-data.js";
 import { balance, credit, debit } from "../state/loyalty.js";
 import { signToken } from "../state/magic-link.js";
-import { getOrderLineItems } from "../state/orders.js";
+import { getOrderLineItems, hasOrders } from "../state/orders.js";
+import { checkRateLimit } from "../state/rate-limit.js";
 import { availableCounts, trackedProductsOf } from "../state/inventory.js";
 import { isOptionCounted, optionKey, optionsOf } from "../state/stock-units.js";
 import { isVariantInStock, stockLevel } from "./restock.js";
 import {
   birthdaysOn,
+  canonicalEmailForDedupe,
   dueEmails,
   enqueueEmail,
   getOrderSignal,
   getQueuedEmail,
+  getWelcomeCode,
   hashEmail,
   isSuppressed,
   isValidEmailTopic,
@@ -85,6 +93,7 @@ import {
   rememberContact,
   reorderedProductIdsAfter,
   rescheduleQueuedEmail,
+  saveWelcomeCode,
   topicForEmailKind,
   unsubscribeId,
   unsubscribeToken
@@ -329,16 +338,18 @@ export function shopDateParts(now = Date.now()) {
  * Omitted entirely when no token could be minted -- a dead link is worse than
  * no link.
  */
-function pointsLine(pointsUrl) {
-  if (!pointsUrl) return "";
+function pointsLine(pointsUrl, loyaltyConfig) {
+  const loyalty = normalizeLoyaltyConfig(loyaltyConfig);
+  if (!pointsUrl || !loyalty.enabled) return "";
   return emailP(
-    `Curious what your Alt-Points are up to? ${emailLink(pointsUrl, "Check your balance")}.`,
+    `Curious what your ${escapeHtml(loyalty.name)} are up to? ${emailLink(pointsUrl, "Check your balance")}.`,
     { muted: true }
   );
 }
 
-function pointsLineText(pointsUrl) {
-  return pointsUrl ? `Check your Alt-Points balance: ${pointsUrl}\n` : "";
+function pointsLineText(pointsUrl, loyaltyConfig) {
+  const loyalty = normalizeLoyaltyConfig(loyaltyConfig);
+  return pointsUrl && loyalty.enabled ? `Check your ${loyalty.name} balance: ${pointsUrl}\n` : "";
 }
 
 /** Fallback intros when the matching `site.automations.*` CMS field is blank. */
@@ -355,7 +366,7 @@ export const DEFAULT_REPLENISHMENT_INTRO =
  * The copy comes from `usageGuide` in products.json -- the same object the
  * product page renders -- so the email cannot drift from the label.
  */
-export function usageGuideEmail(products, siteOrigin, pointsUrl, intro) {
+export function usageGuideEmail(products, siteOrigin, pointsUrl, intro, loyaltyConfig) {
   const named = products.filter((p) => p && p.usageGuide);
   const lead = named[0] || products[0] || { name: "order", id: "" };
   const customIntro = typeof intro === "string" ? intro.trim() : "";
@@ -385,7 +396,7 @@ export function usageGuideEmail(products, siteOrigin, pointsUrl, intro) {
     emailP(escapeHtml(customIntro || DEFAULT_USAGE_GUIDE_INTRO)) +
     sections +
     renderEmailButton(`${siteOrigin}/faq.html`, "More answers") +
-    pointsLine(pointsUrl) +
+    pointsLine(pointsUrl, loyaltyConfig) +
     emailP("Questions about anything in this box? Just hit reply — a real person reads it.", {
       muted: true,
       margin: "0"
@@ -412,7 +423,7 @@ export function usageGuideEmail(products, siteOrigin, pointsUrl, intro) {
       })
       .join("\n") +
     `\nMore answers: ${siteOrigin}/faq.html\n` +
-    pointsLineText(pointsUrl) +
+    pointsLineText(pointsUrl, loyaltyConfig) +
     "Questions? Just hit reply — a real person reads it.";
 
   return { subject: `How to get the most out of your ${lead.name}`, html, text };
@@ -482,8 +493,12 @@ export function buildReplenishmentCartParam(items) {
  * with a one-click `/shop.html?cart=<compact>&replenish=1` reorder link.
  * No automatic discount code and no login required.
  */
-export function replenishmentEmail(items, reorderUrl, siteOrigin, intro) {
+export function replenishmentEmail(items, reorderUrl, siteOrigin, intro, unavailableItems = []) {
   const list = (Array.isArray(items) ? items : []).filter((it) => it && it.name);
+  const unavailable = (Array.isArray(unavailableItems) ? unavailableItems : []).filter(
+    (it) => it && it.name
+  );
+  const origin = String(siteOrigin || "").replace(/\/+$/, "");
   const lead = list[0] || { name: "order" };
   const customIntro = typeof intro === "string" ? intro.trim() : "";
   const leadCopy = customIntro || DEFAULT_REPLENISHMENT_INTRO;
@@ -496,12 +511,33 @@ export function replenishmentEmail(items, reorderUrl, siteOrigin, intro) {
     })
     .join("");
 
+  const unavailableHtml = unavailable.length
+    ? emailP(
+        "Heads up — we left these out of your one-click cart because the exact option you ordered is currently sold out. Visit the product page to check other options or join the restock list:",
+        { margin: "0 0 8px" }
+      ) +
+      `<ul style="margin:0 0 18px;padding-left:20px;color:#2b2118;font-size:14px;line-height:1.6;">` +
+      unavailable
+        .map((it) => {
+          const label = it.variant ? `${it.name} (${it.variant})` : it.name;
+          const href = it.id ? `${origin}/products/${encodeURIComponent(it.id)}.html` : "";
+          return `<li style="margin-bottom:6px;">${escapeHtml(label)}${
+            href
+              ? ` — <a href="${escapeHtml(href)}" style="color:#b65c32;text-decoration:underline;">View product</a>`
+              : ""
+          }</li>`;
+        })
+        .join("") +
+      `</ul>`
+    : "";
+
   const bodyHtml =
     emailP(escapeHtml(leadCopy)) +
     (listItemsHtml
       ? `<ul style="margin:0 0 18px;padding-left:20px;color:#2b2118;font-size:15px;line-height:1.6;">${listItemsHtml}</ul>`
       : "") +
     renderEmailButton(reorderUrl, "Restock my cart") +
+    unavailableHtml +
     emailP(
       "Small-batch stock moves fast, so availability is checked again at checkout. Still got plenty left? Ignore this and carry on — no hard feelings.",
       { muted: true, margin: "0" }
@@ -526,11 +562,24 @@ export function replenishmentEmail(items, reorderUrl, siteOrigin, intro) {
     })
     .join("\n");
 
+  const unavailableText = unavailable.length
+    ? "Currently sold out (not added to your cart — check the product page for other options or a restock alert):\n" +
+      unavailable
+        .map((it) => {
+          const label = it.variant ? `${it.name} (${it.variant})` : it.name;
+          const href = it.id ? `${origin}/products/${encodeURIComponent(it.id)}.html` : "";
+          return href ? `- ${label}: ${href}` : `- ${label}`;
+        })
+        .join("\n") +
+      "\n\n"
+    : "";
+
   const text =
     "Running low, y'all?\n\n" +
     `${leadCopy}\n\n` +
     (textItems ? `${textItems}\n\n` : "") +
     `Restock your cart in one click: ${reorderUrl}\n\n` +
+    unavailableText +
     "Small-batch stock moves fast, so availability is checked again at checkout. Still got plenty left? Ignore this and carry on — no hard feelings.";
 
   return { subject: `Running low on your ${lead.name}?`, html, text };
@@ -678,12 +727,21 @@ export function birthdayChangeEmail(monthDay, confirmUrl) {
 }
 
 /** Loyalty payout: the points turned into a code without anyone asking. */
-export function loyaltyRewardEmail(code, amountCents, pointsSpent, siteOrigin, pointsUrl) {
+export function loyaltyRewardEmail(
+  code,
+  amountCents,
+  pointsSpent,
+  siteOrigin,
+  pointsUrl,
+  loyaltyConfig
+) {
+  const loyalty = normalizeLoyaltyConfig(loyaltyConfig);
+  const unit = pointsSpent === 1 ? loyalty.singular : loyalty.name;
   const amount = (amountCents / 100).toFixed(2);
   const shopUrl = `${siteOrigin}/shop.html?promo=${encodeURIComponent(code)}`;
   const bodyHtml =
     emailP(
-      `That&#39;s ${escapeHtml(String(pointsSpent))} Alt-Points cashed in. No account to log into, no balance to babysit — we did it for you.`
+      `That&#39;s ${escapeHtml(String(pointsSpent))} ${escapeHtml(unit)} cashed in. No account to log into, no balance to babysit — we did it for you.`
     ) +
     renderCodeWell({
       label: "Your reward code",
@@ -691,7 +749,7 @@ export function loyaltyRewardEmail(code, amountCents, pointsSpent, siteOrigin, p
       subline: "One use, yours only, good for 30 days."
     }) +
     renderEmailButton(shopUrl, "Spend it") +
-    pointsLine(pointsUrl) +
+    pointsLine(pointsUrl, loyalty) +
     emailP(
       "Tap the button above to apply it automatically. Points keep adding up from here; the next code turns up on its own.",
       {
@@ -700,15 +758,15 @@ export function loyaltyRewardEmail(code, amountCents, pointsSpent, siteOrigin, p
       }
     );
   const html = renderEmailShell({
-    preheader: `Your ${pointsSpent} Alt-Points turned into $${amount} off.`,
+    preheader: `Your ${pointsSpent} ${unit} turned into $${amount} off.`,
     heading: `You just earned $${amount} off`,
     bodyHtml
   });
   const text =
-    `You just earned $${amount} off — ${pointsSpent} Alt-Points cashed in.\n\n` +
+    `You just earned $${amount} off — ${pointsSpent} ${unit} cashed in.\n\n` +
     `Code: ${code}\nOne use, yours only, good for 30 days. Tap the link below to apply it automatically.\n\n${shopUrl}\n` +
-    pointsLineText(pointsUrl);
-  return { subject: `Your Alt-Points just turned into $${amount} off`, html, text };
+    pointsLineText(pointsUrl, loyalty);
+  return { subject: `Your ${loyalty.name} just turned into $${amount} off`, html, text };
 }
 
 /* -------------------------------------------------------------- the sender */
@@ -1008,17 +1066,19 @@ async function renderQueuedEmail(env, ctx, row, productIndex, site, liveCounts =
   const automations =
     (site && site.automations && typeof site.automations === "object" && site.automations) || {};
 
+  const loyalty = normalizeLoyaltyConfig(site);
+
   if (row.kind === "usage-guide") {
     // Savanna's switch, read here rather than at enqueue time so turning it off
     // stops the guides already queued behind it.
     if (!usageGuideEnabled(site)) return null;
     if (!products.some((p) => p && p.usageGuide)) return null;
-    const loyaltyOn = site && site.enableLoyaltyPoints === true;
     return usageGuideEmail(
       products,
       config.siteOrigin,
-      loyaltyOn ? await pointsUrlFor(config, row.email) : null,
-      automations.usageGuideIntro
+      loyalty.enabled ? await pointsUrlFor(config, row.email) : null,
+      automations.usageGuideIntro,
+      loyalty
     );
   }
   if (row.kind === "review-request") {
@@ -1074,11 +1134,19 @@ async function renderQueuedEmail(env, ctx, row, productIndex, site, liveCounts =
     }
 
     const inStockLines = [];
+    const unavailableLines = [];
     for (const line of candidateLines) {
-      if (line.variant && isConsumableInStock(line.product, line.variant, liveCounts)) {
+      const hasVariants = optionsOf(line.product).length > 0;
+      if (line.variant) {
+        if (isConsumableInStock(line.product, line.variant, liveCounts)) {
+          inStockLines.push(line);
+        } else {
+          unavailableLines.push(line);
+        }
+      } else if (!hasVariants && isConsumableInStock(line.product, "", liveCounts)) {
         inStockLines.push(line);
-      } else if (isConsumableInStock(line.product, "", liveCounts)) {
-        inStockLines.push({ ...line, variant: "" });
+      } else {
+        unavailableLines.push(line);
       }
     }
     if (!inStockLines.length) return null;
@@ -1091,7 +1159,8 @@ async function renderQueuedEmail(env, ctx, row, productIndex, site, liveCounts =
       inStockLines,
       reorderUrl,
       config.siteOrigin,
-      automations.replenishmentEmailIntro
+      automations.replenishmentEmailIntro,
+      unavailableLines
     );
   }
   if (row.kind === "recovery") {
@@ -1114,11 +1183,133 @@ async function renderQueuedEmail(env, ctx, row, productIndex, site, liveCounts =
       Number(payload.amountCents) || 500,
       Number(payload.points) || 0,
       config.siteOrigin,
-      await pointsUrlFor(config, row.email)
+      loyalty.enabled ? await pointsUrlFor(config, row.email) : null,
+      loyalty
     );
   }
   console.error(`retention: queued row ${row.id} has unknown kind "${row.kind}"`);
   return null;
+}
+
+/** Welcome emails one address may be sent per hour, whoever is asking. */
+export const WELCOME_CODE_EMAIL_RATE_LIMIT = { limit: 3, period: 3600 };
+
+/** Magic-link purpose and TTL (45 days, matching the promo code lifetime) for inbox claim links. */
+export const WELCOME_CLAIM_PURPOSE = "welcome-claim";
+export const WELCOME_CLAIM_TTL_SECONDS = WELCOME_CODE_DAYS * 24 * 60 * 60;
+
+/**
+ * Idempotently mints a single-use 45-day Stripe Promotion Code for an eligible
+ * first-time subscriber and sends one welcome email containing both the code
+ * and a signed claim link to `welcome.html?t=<token>`.
+ *
+ * Shared by POST /api/newsletter-signup, POST /api/welcome-code,
+ * POST /api/kit-webhook, and the queued `welcome-code` recovery drain.
+ *
+ * @returns {Promise<{ok: boolean, status?: number, error?: string, skipped?: string, sent?: boolean}>}
+ */
+export async function mintAndSendWelcomeCode(env, email, canonical, config, opts = {}) {
+  const now = Number.isFinite(Number(opts.now)) ? Number(opts.now) : Date.now();
+  const hash = await hashEmail(canonical);
+  if (!opts.skipRateLimit) {
+    const perAddress = await checkRateLimit(env, `welcome-code-mail:${hash}`, {
+      ...WELCOME_CODE_EMAIL_RATE_LIMIT,
+      failOpen: true
+    });
+    if (!perAddress.success) return { ok: true, sent: false, skipped: "rate_limited" };
+  }
+
+  // Stop before minting a Stripe Promotion Code if the address cannot receive
+  // lifecycle mail (unsubscribed, bounced, or manual lock).
+  if (await isSuppressed(env.STATE_DB, email, "lifecycle")) {
+    return { ok: true, sent: false, skipped: "suppressed" };
+  }
+
+  let stored = await getWelcomeCode(env.STATE_DB, canonical);
+  if (!stored) {
+    // First order only, in the Worker's own records: Stripe's restriction
+    // cannot see a returning shopper (see retention.js header).
+    const exact = await hashEmail(email);
+    if ((await hasOrders(env.STATE_DB, exact)) || (await hasOrders(env.STATE_DB, hash))) {
+      return { ok: true, sent: false, skipped: "existing_customer" };
+    }
+    const expiresAt = Math.floor(now / 1000) + WELCOME_CODE_DAYS * 86400;
+    const promo = await createPromotionCode(
+      env,
+      {
+        couponId: config.welcomeCouponId,
+        maxRedemptions: 1,
+        expiresAt,
+        firstTimeTransaction: true,
+        metadata: { purpose: "welcome", email_hash: hash, order_email_hash: exact }
+      },
+      // Same address, same key, same code -- even if two tabs race.
+      `welcome-${hash}`
+    );
+    if (!promo) {
+      console.error("welcome-code: Stripe refused the promotion code");
+      return {
+        ok: false,
+        status: 502,
+        error: "We could not make your code just now. Please try again shortly."
+      };
+    }
+    await saveWelcomeCode(env.STATE_DB, {
+      email: canonical,
+      code: promo.code,
+      promoId: promo.id,
+      expiresAt: promo.expiresAt || expiresAt
+    });
+    // Re-read rather than trusting the mint: if two tabs raced, the INSERT OR
+    // IGNORE above kept the first code and this sends that one.
+    stored = (await getWelcomeCode(env.STATE_DB, canonical)) || {
+      code: promo.code,
+      expiresAt: promo.expiresAt || expiresAt
+    };
+  }
+
+  const { token } = await signToken(config.signingSecret, {
+    email: canonical,
+    purpose: WELCOME_CLAIM_PURPOSE,
+    ttlSeconds: WELCOME_CLAIM_TTL_SECONDS,
+    maxTtlSeconds: WELCOME_CLAIM_TTL_SECONDS
+  });
+  const claimUrl = `${config.siteOrigin}/welcome.html?t=${encodeURIComponent(token)}`;
+  const message = welcomeCodeEmail(stored.code, config.siteOrigin, claimUrl);
+
+  let sent;
+  try {
+    sent = await sendMarketingEmail(env, env.STATE_DB, {
+      to: email,
+      topic: "lifecycle",
+      subject: message.subject,
+      html: message.html,
+      text: message.text,
+      // One send per address per hour at most (the limiter above), and a
+      // Resend retry inside that hour is the same email, not a second one.
+      idempotencyKey:
+        opts.idempotencyKey || `welcome-code-${hash.slice(0, 24)}-${Math.floor(now / 3600000)}`
+    });
+  } catch (err) {
+    console.error("welcome-code: the email could not be sent:", err && err.message);
+    sent = { ok: false };
+  }
+  // A suppressed address (unsubscribed or bounced) is told the same thing as
+  // everyone else: it is not a subscriber, and saying so would say who is.
+  if (sent && sent.ok) {
+    return { ok: true, sent: true };
+  }
+  if (sent && sent.reason === "suppressed") {
+    return { ok: true, sent: false, skipped: "suppressed" };
+  }
+  console.error(
+    `welcome-code: the welcome email was not sent (${(sent && (sent.reason || sent.status)) || "error"})`
+  );
+  return {
+    ok: false,
+    status: 502,
+    error: "We could not send your code just now. Please try again shortly."
+  };
 }
 
 /**
@@ -1127,6 +1318,15 @@ async function renderQueuedEmail(env, ctx, row, productIndex, site, liveCounts =
  *
  * @returns {Promise<{processed: number, sent: number, skipped: number, failed: number}>}
  */
+function payloadOf(row) {
+  try {
+    const parsed = JSON.parse((row && row.payload) || "{}");
+    return parsed && typeof parsed === "object" ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
 export async function drainEmailQueue(env, ctx, now = Date.now(), limit = 25) {
   const db = env.STATE_DB;
   const summary = { processed: 0, sent: 0, skipped: 0, failed: 0 };
@@ -1151,29 +1351,73 @@ export async function drainEmailQueue(env, ctx, now = Date.now(), limit = 25) {
 
   for (const row of rows) {
     summary.processed++;
-    const message = await renderQueuedEmail(env, ctx, row, productIndex, site, liveCounts);
-    if (!message) {
-      await markEmailSkipped(db, row.id, now);
-      summary.skipped++;
-      continue;
-    }
-    const topic = topicForEmailKind(row.kind);
-    if (!topic) {
-      await markEmailSkipped(db, row.id, now);
-      summary.skipped++;
-      continue;
-    }
     let result;
-    try {
-      result = await sendMarketingEmail(env, db, {
-        ...message,
-        to: row.email,
-        topic,
-        idempotencyKey: row.id
-      });
-    } catch (err) {
-      console.error(`retention: send failed for ${row.id}:`, err && err.message);
-      result = { ok: false };
+    if (row.kind === "welcome-code") {
+      const config = retentionConfig(env);
+      let email;
+      let canonical;
+      try {
+        email = normalizeEmail(row.email);
+        const payload = payloadOf(row);
+        canonical =
+          typeof payload.canonical === "string" && payload.canonical.trim()
+            ? payload.canonical.trim()
+            : canonicalEmailForDedupe(email);
+      } catch {
+        await markEmailSkipped(db, row.id, now);
+        summary.skipped++;
+        continue;
+      }
+      if (
+        !config.welcomeCouponId ||
+        !env.STRIPE_SECRET_KEY ||
+        !config.signingSecret ||
+        !env.RESEND_API_KEY
+      ) {
+        result = { ok: false };
+      } else {
+        try {
+          const minted = await mintAndSendWelcomeCode(env, email, canonical, config, {
+            idempotencyKey: row.id,
+            now,
+            skipRateLimit: true
+          });
+          if (minted.ok && minted.sent) {
+            result = { ok: true };
+          } else if (minted.ok) {
+            result = { ok: false, skipped: true };
+          } else {
+            result = { ok: false };
+          }
+        } catch (err) {
+          console.error(`retention: welcome-code drain failed for ${row.id}:`, err && err.message);
+          result = { ok: false };
+        }
+      }
+    } else {
+      const message = await renderQueuedEmail(env, ctx, row, productIndex, site, liveCounts);
+      if (!message) {
+        await markEmailSkipped(db, row.id, now);
+        summary.skipped++;
+        continue;
+      }
+      const topic = topicForEmailKind(row.kind);
+      if (!topic) {
+        await markEmailSkipped(db, row.id, now);
+        summary.skipped++;
+        continue;
+      }
+      try {
+        result = await sendMarketingEmail(env, db, {
+          ...message,
+          to: row.email,
+          topic,
+          idempotencyKey: row.id
+        });
+      } catch (err) {
+        console.error(`retention: send failed for ${row.id}:`, err && err.message);
+        result = { ok: false };
+      }
     }
     if (result.ok) {
       await markEmailSent(db, row.id, now);
@@ -1374,6 +1618,8 @@ export async function payOutLoyalty(env, db, args, now = Date.now()) {
       email,
       payload: {
         code: promo.code,
+        promoId: promo.id,
+        orderId,
         amountCents: config.loyaltyRewardCents,
         points: config.loyaltyThreshold
       },
@@ -1382,6 +1628,93 @@ export async function payOutLoyalty(env, db, args, now = Date.now()) {
     now
   );
   return { paid: true, code: promo.code, points: config.loyaltyThreshold };
+}
+
+/**
+ * Claws back earned Alt-Points (and deactivates any unredeemed `$5` reward
+ * promo code triggered by the same order) on a full refund or chargeback.
+ * Idempotent per `sessionId`.
+ */
+export async function revokeLoyaltyForOrder(env, sessionId, reason = "refund", now = Date.now()) {
+  const db = env && env.STATE_DB;
+  const sid = String(sessionId || "").trim();
+  if (!db || !sid) return { revoked: false };
+
+  const revokeRef = `loyalty-revoke:${sid}`;
+  const already = await db
+    .prepare("SELECT 1 FROM loyalty_ledger WHERE ref_id = ? LIMIT 1")
+    .bind(revokeRef)
+    .first();
+  if (already) return { revoked: false, duplicate: true };
+
+  const earned = await db
+    .prepare("SELECT email, points FROM loyalty_ledger WHERE order_id = ? AND points > 0 LIMIT 1")
+    .bind(sid)
+    .first();
+  if (!earned || !earned.email || !(Number(earned.points) > 0)) {
+    return { revoked: false, reason: "no_credit" };
+  }
+
+  let promoDeactivated = false;
+  let restoredPayoutPoints = 0;
+  const rewardRow = await db
+    .prepare("SELECT id, status, payload FROM email_queue WHERE kind = 'loyalty-reward' AND id LIKE ? LIMIT 1")
+    .bind(`%:${sid}`)
+    .first();
+  if (rewardRow) {
+    if (rewardRow.status === "pending") {
+      await markEmailSkipped(db, rewardRow.id, now);
+    }
+    const qPayload = payloadOf(rewardRow);
+    const promoId = typeof qPayload.promoId === "string" ? qPayload.promoId.trim() : "";
+    let unredeemed = rewardRow.status === "pending";
+    if (promoId && env.STRIPE_SECRET_KEY) {
+      try {
+        const promoObj = await stripeGet(env, `/promotion_codes/${encodeURIComponent(promoId)}`);
+        if (promoObj && Number(promoObj.times_redeemed || 0) === 0) {
+          unredeemed = true;
+          promoDeactivated = await deactivatePromotionCode(env, promoId);
+        }
+      } catch (err) {
+        console.warn(`loyalty: could not deactivate reward promo ${promoId}:`, err && err.message);
+      }
+    }
+    if (unredeemed && (promoDeactivated || rewardRow.status === "pending")) {
+      const payoutDebit = await db
+        .prepare("SELECT points FROM loyalty_ledger WHERE ref_id = ? AND points < 0 LIMIT 1")
+        .bind(`loyalty-${sid}`)
+        .first();
+      const restorePts = payoutDebit ? Math.abs(Number(payoutDebit.points) || 0) : 0;
+      if (restorePts > 0) {
+        const restoreRef = `loyalty-payout-restore:${sid}`;
+        const existingRestore = await db
+          .prepare("SELECT 1 FROM loyalty_ledger WHERE ref_id = ? LIMIT 1")
+          .bind(restoreRef)
+          .first();
+        if (!existingRestore) {
+          await db
+            .prepare(
+              `INSERT INTO loyalty_ledger (email, points, order_id, reason, ref_id, created_at)
+               VALUES (?, ?, NULL, 'payout_restored', ?, ?)`
+            )
+            .bind(earned.email, restorePts, restoreRef, now)
+            .run();
+          restoredPayoutPoints = restorePts;
+        }
+      }
+    }
+  }
+
+  const revokePts = Math.round(Number(earned.points));
+  await db
+    .prepare(
+      `INSERT INTO loyalty_ledger (email, points, order_id, reason, ref_id, created_at)
+       VALUES (?, ?, NULL, ?, ?, ?)`
+    )
+    .bind(earned.email, -revokePts, String(reason || "refund").slice(0, 64), revokeRef, now)
+    .run();
+
+  return { revoked: true, pointsReversed: revokePts, promoDeactivated, restoredPayoutPoints };
 }
 
 /* ------------------------------------------------------ abandoned checkout */

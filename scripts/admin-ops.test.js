@@ -390,9 +390,17 @@ assert(
 );
 assert(
   /<script\s+src="preview-templates\.js"\s+defer><\/script>/.test(adminHtml) &&
+    /<script\s+src="admin-session\.js"\s+defer><\/script>/.test(adminHtml) &&
     /<script\s+src="cms-labels\.js"\s+defer><\/script>/.test(adminHtml) &&
     /<script\s+src="fulfillment\.js"\s+defer><\/script>/.test(adminHtml),
-  "admin/index.html preserves preview-templates.js, cms-labels.js, and fulfillment.js"
+  "admin/index.html preserves preview-templates.js, admin-session.js, cms-labels.js, and fulfillment.js"
+);
+assert(
+  adminHtml.indexOf('<script src="admin-session.js" defer></script>') <
+    adminHtml.indexOf('<script src="cms-labels.js" defer></script>') &&
+    adminHtml.indexOf('<script src="admin-session.js" defer></script>') <
+      adminHtml.indexOf('<script src="fulfillment.js" defer></script>'),
+  "admin/index.html loads admin-session.js before cms-labels.js and fulfillment.js"
 );
 const inlineScripts = adminHtml.match(/<script(?![^>]*\bsrc=)[^>]*>[\s\S]*?<\/script>/gi) || [];
 assert(inlineScripts.length === 0, "admin/index.html contains zero inline <script> tags");
@@ -753,5 +761,1397 @@ eq(
   "Need help? link falls back to /contact.html when sessionId is missing"
 );
 
-console.log(`\nadmin-ops.test.js: ${passed} passed, ${failed} failed`);
-process.exit(failed ? 1 : 0);
+/* ============================================================================
+   6. Unified Stale Session Recovery (admin-session.js, fulfillment.js, cms-labels.js)
+   ============================================================================ */
+console.log("--- 6. Unified Stale Session Recovery (401 / 403 / Signed-Out / Inline / Sync) ---");
+
+const adminSession = require("../admin/admin-session.js");
+
+// 6a. Direct unit tests for admin/admin-session.js
+{
+  const mem = {};
+  const fakeStorage = {
+    getItem: (k) => (Object.prototype.hasOwnProperty.call(mem, k) ? mem[k] : null),
+    setItem: (k, v) => {
+      mem[k] = String(v);
+    },
+    removeItem: (k) => {
+      delete mem[k];
+    }
+  };
+  const throwingStorage = {
+    getItem: () => {
+      throw new Error("SecurityError");
+    },
+    removeItem: () => {
+      throw new Error("SecurityError");
+    }
+  };
+
+  eq(
+    adminSession.readSveltiaToken(fakeStorage),
+    null,
+    "readSveltiaToken returns null when storage is empty"
+  );
+  mem["sveltia-cms.user"] = JSON.stringify({ login: "savanna", token: "  gho_tok_123  " });
+  eq(
+    adminSession.readSveltiaToken(fakeStorage),
+    "gho_tok_123",
+    "readSveltiaToken trims and returns the stored GitHub token"
+  );
+  eq(
+    adminSession.readSveltiaToken(throwingStorage),
+    null,
+    "readSveltiaToken returns null safely when localStorage throws"
+  );
+  eq(
+    adminSession.clearStaleSveltiaSession(throwingStorage),
+    false,
+    "clearStaleSveltiaSession returns false safely when localStorage throws"
+  );
+  eq(
+    adminSession.clearStaleSveltiaSession(fakeStorage),
+    true,
+    "clearStaleSveltiaSession removes sveltia-cms.user cleanly"
+  );
+  eq(
+    mem["sveltia-cms.user"],
+    undefined,
+    "sveltia-cms.user is absent after clearStaleSveltiaSession"
+  );
+
+  // resetSessionAndReload executes beforeReload -> clear -> reload in order
+  const order = [];
+  mem["sveltia-cms.user"] = JSON.stringify({ token: "gho_stale" });
+  const fakeWin = {
+    location: {
+      assign: (url) => order.push("assign:" + url)
+    }
+  };
+  adminSession.resetSessionAndReload({
+    storage: {
+      removeItem: (k) => {
+        order.push("remove:" + k);
+        delete mem[k];
+      }
+    },
+    window: fakeWin,
+    beforeReload: () => order.push("beforeReload")
+  });
+  eq(
+    order.join(","),
+    "beforeReload,remove:sveltia-cms.user,assign:/admin/",
+    "resetSessionAndReload runs beforeReload, clears sveltia-cms.user, then assigns /admin/"
+  );
+
+  // Even if beforeReload throws, clear and reload still run
+  let assignedAfterThrow = null;
+  mem["sveltia-cms.user"] = JSON.stringify({ token: "gho_stale2" });
+  adminSession.resetSessionAndReload({
+    storage: fakeStorage,
+    window: {
+      location: {
+        assign: (u) => {
+          assignedAfterThrow = u;
+        }
+      }
+    },
+    beforeReload: () => {
+      throw new Error("cleanup boom");
+    }
+  });
+  eq(
+    mem["sveltia-cms.user"],
+    undefined,
+    "resetSessionAndReload still clears storage if beforeReload throws"
+  );
+  eq(
+    assignedAfterThrow,
+    "/admin/",
+    "resetSessionAndReload still navigates to /admin/ if beforeReload throws"
+  );
+
+  // Custom event broadcast + unsubscribe
+  const listeners = new Map();
+  const fakeEventTarget = {
+    addEventListener(type, fn) {
+      if (!listeners.has(type)) listeners.set(type, []);
+      listeners.get(type).push(fn);
+    },
+    removeEventListener(type, fn) {
+      const list = listeners.get(type) || [];
+      const idx = list.indexOf(fn);
+      if (idx !== -1) list.splice(idx, 1);
+    },
+    dispatchEvent(ev) {
+      const list = (listeners.get(ev.type) || []).slice();
+      list.forEach((fn) => fn(ev));
+      return true;
+    }
+  };
+  const received = [];
+  const unsub = adminSession.onSessionExpired((ev) => received.push(ev.detail), fakeEventTarget);
+  adminSession.notifySessionExpired(
+    { source: "fulfillment", status: 401, token: "gho_old" },
+    fakeEventTarget
+  );
+  eq(received.length, 1, "onSessionExpired receives broadcast event");
+  eq(received[0].source, "fulfillment", "expired event preserves source");
+  eq(received[0].status, 401, "expired event preserves status 401");
+  unsub();
+  adminSession.notifySessionExpired(
+    { source: "fulfillment", status: 401, token: "gho_old" },
+    fakeEventTarget
+  );
+  eq(received.length, 1, "unsubscribe stops further session-expired callbacks");
+}
+
+// 6b. VM-based Orders & Fulfillment + Publish Now integration tests
+function createFulfillmentHarness({ initialToken, fetchImpl, autoOpen = false }) {
+  const storageMap = {};
+  if (initialToken) {
+    storageMap["sveltia-cms.user"] = JSON.stringify({ login: "savanna", token: initialToken });
+  }
+  let removeItemCalls = 0;
+  let assignedUrls = [];
+  let reloadCalls = 0;
+
+  function makeEl(tag, id) {
+    const attrs = new Map();
+    const listeners = new Map();
+    const children = [];
+    let _innerHTML = "";
+    let _textContent = "";
+    const el = {
+      tagName: String(tag || "div").toUpperCase(),
+      id: id || "",
+      className: "",
+      type: "",
+      value: "",
+      hidden: false,
+      disabled: false,
+      style: {},
+      children,
+      dataset: {},
+      get innerHTML() {
+        return _innerHTML;
+      },
+      set innerHTML(val) {
+        _innerHTML = String(val || "");
+        children.length = 0;
+        const VOID_TAGS = new Set(["input", "br", "hr", "img", "meta", "link"]);
+        const stack = [el];
+        const tokenRe = /<(\/?)([a-zA-Z][\w-]*)([^>]*?)(\/?)>|([^<]+)/g;
+        let m;
+        while ((m = tokenRe.exec(_innerHTML)) !== null) {
+          const parent = stack[stack.length - 1];
+          if (m[5] !== undefined) {
+            const text = m[5].trim();
+            if (text && parent) {
+              parent._rawText = (parent._rawText ? parent._rawText + " " : "") + text;
+            }
+            continue;
+          }
+          const isClose = m[1] === "/";
+          const tagName = m[2].toLowerCase();
+          const attrStr = m[3] || "";
+          const isSelfClose = m[4] === "/" || VOID_TAGS.has(tagName);
+          if (isClose) {
+            for (let i = stack.length - 1; i > 0; i--) {
+              if (stack[i].tagName.toLowerCase() === tagName) {
+                stack.length = i;
+                break;
+              }
+            }
+            continue;
+          }
+          const child = makeEl(tagName);
+          const attrRe = /([\w-]+)(?:="([^"]*)")?/g;
+          let am;
+          while ((am = attrRe.exec(attrStr)) !== null) {
+            const k = am[1];
+            const v = am[2] !== undefined ? am[2] : "";
+            if (k === "id") child.id = v;
+            else if (k === "class") child.className = v;
+            else if (k === "type") child.type = v;
+            else if (k === "value") child.value = v;
+            else if (k === "hidden") child.hidden = true;
+            child.setAttribute(k, v);
+          }
+          child.parentNode = parent;
+          parent.children.push(child);
+          if (!isSelfClose) {
+            stack.push(child);
+          }
+        }
+      },
+      get textContent() {
+        if (children.length > 0 && !_textContent) {
+          return children.map((c) => c.textContent).join(" ");
+        }
+        return _textContent || this._rawText || "";
+      },
+      set textContent(val) {
+        _textContent = String(val || "");
+        this._rawText = _textContent;
+        children.length = 0;
+      },
+      setAttribute(k, v) {
+        attrs.set(k, String(v));
+        if (k === "id") this.id = String(v);
+        if (k === "class") this.className = String(v);
+      },
+      getAttribute(k) {
+        return attrs.has(k) ? attrs.get(k) : null;
+      },
+      hasAttribute(k) {
+        return attrs.has(k);
+      },
+      removeAttribute(k) {
+        attrs.delete(k);
+      },
+      appendChild(child) {
+        if (child && child._isFragment) {
+          (child.children || []).forEach((c) => {
+            c.parentNode = el;
+            children.push(c);
+          });
+        } else if (child) {
+          child.parentNode = el;
+          children.push(child);
+        }
+        return child;
+      },
+      remove() {
+        if (this.parentNode && Array.isArray(this.parentNode.children)) {
+          const idx = this.parentNode.children.indexOf(this);
+          if (idx !== -1) this.parentNode.children.splice(idx, 1);
+          this.parentNode = null;
+        }
+      },
+      focus() {
+        mockDoc.activeElement = this;
+      },
+      getClientRects() {
+        return this.hidden ? [] : [{}];
+      },
+      contains(target) {
+        if (target === el) return true;
+        return children.some((c) => c.contains && c.contains(target));
+      },
+      closest(sel) {
+        let cur = this;
+        const cls = sel && sel.startsWith(".") ? sel.slice(1) : null;
+        while (cur) {
+          if (
+            cls &&
+            typeof cur.className === "string" &&
+            cur.className.split(/\s+/).includes(cls)
+          ) {
+            return cur;
+          }
+          cur = cur.parentNode || null;
+        }
+        return null;
+      },
+      addEventListener(type, fn) {
+        if (!listeners.has(type)) listeners.set(type, []);
+        listeners.get(type).push(fn);
+      },
+      dispatchEvent(ev) {
+        const list = (listeners.get(ev.type) || []).slice();
+        list.forEach((fn) => fn(ev));
+      },
+      click() {
+        this.dispatchEvent({
+          type: "click",
+          target: this,
+          preventDefault() {}
+        });
+      },
+      submit() {
+        this.dispatchEvent({
+          type: "submit",
+          target: this,
+          preventDefault() {}
+        });
+      },
+      querySelectorAll(sel) {
+        const out = [];
+        const matchNode = (node) => {
+          if (!node || !node.getAttribute) return false;
+          if (sel === "[data-fulfillment-close]")
+            return node.hasAttribute("data-fulfillment-close");
+          if (sel === "[data-fulfillment-reset-session]") {
+            return node.hasAttribute("data-fulfillment-reset-session");
+          }
+          if (sel === '[role="tab"]') return node.getAttribute("role") === "tab";
+          if (sel === "[data-status-filter]") return node.hasAttribute("data-status-filter");
+          if (sel === "[data-inventory-filter]") return node.hasAttribute("data-inventory-filter");
+          if (sel === ".card") return node.className.split(/\s+/).includes("card");
+          if (sel === ".inventory-row") {
+            return node.className.split(/\s+/).includes("inventory-row");
+          }
+          if (sel === ".inventory-step-btn") {
+            return node.className.split(/\s+/).includes("inventory-step-btn");
+          }
+          if (sel === ".card-error") return node.className.split(/\s+/).includes("card-error");
+          if (sel === ".inventory-row-feedback") {
+            return node.className.split(/\s+/).includes("inventory-row-feedback");
+          }
+          if (sel === ".fulfillment-inline-recovery-btn") {
+            return node.className.split(/\s+/).includes("fulfillment-inline-recovery-btn");
+          }
+          if (sel === ".inventory-save-btn") {
+            return node.className.split(/\s+/).includes("inventory-save-btn");
+          }
+          if (sel === ".inventory-available-badge") {
+            return node.className.split(/\s+/).includes("inventory-available-badge");
+          }
+          if (sel === ".inventory-updated") {
+            return node.className.split(/\s+/).includes("inventory-updated");
+          }
+          if (sel === ".btn-print-slip") {
+            return node.className.split(/\s+/).includes("btn-print-slip");
+          }
+          if (sel === ".btn-copy-email") {
+            return node.className.split(/\s+/).includes("btn-copy-email");
+          }
+          if (sel === ".error-msg") {
+            return node.className.split(/\s+/).includes("error-msg");
+          }
+          if (sel === ".empty-state") {
+            return node.className.split(/\s+/).includes("empty-state");
+          }
+          if (sel === "caption") return node.tagName === "CAPTION";
+          if (sel === "thead th") {
+            return (
+              node.tagName === "TH" &&
+              node.parentNode &&
+              node.parentNode.tagName === "TR" &&
+              node.parentNode.parentNode &&
+              node.parentNode.parentNode.tagName === "THEAD"
+            );
+          }
+          if (sel === "tbody th") {
+            return (
+              node.tagName === "TH" &&
+              node.parentNode &&
+              node.parentNode.tagName === "TR" &&
+              node.parentNode.parentNode &&
+              node.parentNode.parentNode.tagName === "TBODY"
+            );
+          }
+          if (sel === "tbody td") {
+            return (
+              node.tagName === "TD" &&
+              node.parentNode &&
+              node.parentNode.tagName === "TR" &&
+              node.parentNode.parentNode &&
+              node.parentNode.parentNode.tagName === "TBODY"
+            );
+          }
+          if (sel === "form") return node.tagName === "FORM";
+          if (sel === "tbody") return node.tagName === "TBODY";
+          if (sel === 'input[name="onHand"]') {
+            return node.tagName === "INPUT" && node.getAttribute("name") === "onHand";
+          }
+          if (sel === 'input[name="tracking"]') {
+            return node.tagName === "INPUT" && node.getAttribute("name") === "tracking";
+          }
+          if (sel === 'select[name="status"]') {
+            return node.tagName === "SELECT" && node.getAttribute("name") === "status";
+          }
+          if (sel === 'button[type="submit"]') {
+            return node.tagName === "BUTTON" && node.type === "submit";
+          }
+          return false;
+        };
+        (function walk(node) {
+          for (const c of node.children || []) {
+            if (matchNode(c)) out.push(c);
+            walk(c);
+          }
+        })(el);
+        return out;
+      },
+      querySelector(sel) {
+        return this.querySelectorAll(sel)[0] || null;
+      }
+    };
+    return el;
+  }
+
+  const els = {
+    app: makeEl("div", "app"),
+    "fulfillment-workspace": makeEl("div", "fulfillment-workspace"),
+    "fulfillment-toggle": makeEl("button", "fulfillment-toggle"),
+    "fulfillment-badge": makeEl("span", "fulfillment-badge"),
+    "fulfillment-workspace-summary": makeEl("p", "fulfillment-workspace-summary"),
+    "fulfillment-refresh": makeEl("button", "fulfillment-refresh"),
+    "fulfillment-close": makeEl("button", "fulfillment-close"),
+    "fulfillment-status-live": makeEl("div", "fulfillment-status-live"),
+    "fulfillment-filter-bar": makeEl("div", "fulfillment-filter-bar"),
+    "fulfillment-filter": makeEl("input", "fulfillment-filter"),
+    "fulfillment-filter-count": makeEl("span", "fulfillment-filter-count"),
+    "fulfillment-status-chips": makeEl("div", "fulfillment-status-chips"),
+    "inventory-filter-chips": makeEl("div", "inventory-filter-chips"),
+    "inventory-sort-low": makeEl("button", "inventory-sort-low"),
+    "inventory-print-prep": makeEl("button", "inventory-print-prep"),
+    "fulfillment-copy-markets": makeEl("button", "fulfillment-copy-markets"),
+    "fulfillment-export-csv": makeEl("button", "fulfillment-export-csv"),
+    "packing-slip-sheet": makeEl("section", "packing-slip-sheet")
+  };
+  els["fulfillment-workspace"].hidden = true;
+  els["packing-slip-sheet"].hidden = true;
+  els["fulfillment-close"].setAttribute("data-fulfillment-close", "");
+
+  const backdrop = makeEl("div");
+  backdrop.className = "fulfillment-workspace__backdrop";
+  backdrop.setAttribute("data-fulfillment-close", "");
+
+  const tabUnfulfilled = makeEl("button", "fulfillment-tab-unfulfilled");
+  tabUnfulfilled.setAttribute("role", "tab");
+  tabUnfulfilled.setAttribute("data-tab", "unfulfilled");
+  const tabAll = makeEl("button", "fulfillment-tab-all");
+  tabAll.setAttribute("role", "tab");
+  tabAll.setAttribute("data-tab", "all");
+  const tabInventory = makeEl("button", "fulfillment-tab-inventory");
+  tabInventory.setAttribute("role", "tab");
+  tabInventory.setAttribute("data-tab", "inventory");
+
+  els["fulfillment-workspace"].appendChild(backdrop);
+  els["fulfillment-workspace"].appendChild(els["fulfillment-close"]);
+  els["fulfillment-workspace"].appendChild(tabUnfulfilled);
+  els["fulfillment-workspace"].appendChild(tabAll);
+  els["fulfillment-workspace"].appendChild(tabInventory);
+  els["fulfillment-workspace"].appendChild(els.app);
+
+  const docListeners = new Map();
+  const winListeners = new Map();
+
+  const mockBody = makeEl("body");
+  mockBody.appendChild(els["fulfillment-workspace"]);
+
+  const mockDoc = {
+    body: mockBody,
+    hidden: false,
+    activeElement: null,
+    getElementById(id) {
+      if (els[id]) return els[id];
+      return findAll(els.app, (n) => n.id === id)[0] || null;
+    },
+    createElement(tag) {
+      return makeEl(tag);
+    },
+    createTextNode(text) {
+      return { nodeType: 3, textContent: String(text) };
+    },
+    createDocumentFragment() {
+      return {
+        _isFragment: true,
+        children: [],
+        appendChild(c) {
+          this.children.push(c);
+          return c;
+        }
+      };
+    },
+    addEventListener(type, fn) {
+      if (!docListeners.has(type)) docListeners.set(type, []);
+      docListeners.get(type).push(fn);
+    },
+    dispatchEvent(ev) {
+      (docListeners.get(ev.type) || []).slice().forEach((fn) => fn(ev));
+    }
+  };
+
+  const mockWin = {
+    document: mockDoc,
+    localStorage: {
+      getItem: (k) => (Object.prototype.hasOwnProperty.call(storageMap, k) ? storageMap[k] : null),
+      setItem: (k, v) => {
+        storageMap[k] = String(v);
+      },
+      removeItem: (k) => {
+        removeItemCalls += 1;
+        delete storageMap[k];
+      }
+    },
+    location: {
+      pathname: "/admin/",
+      search: autoOpen ? "?panel=fulfillment" : "",
+      hash: "",
+      href: "https://yallternativeliving.com/admin/",
+      assign(url) {
+        assignedUrls.push(url);
+      },
+      reload() {
+        reloadCalls += 1;
+      },
+      replace(url) {
+        assignedUrls.push(url);
+      }
+    },
+    history: {
+      replaceState() {}
+    },
+    addEventListener(type, fn) {
+      if (!winListeners.has(type)) winListeners.set(type, []);
+      winListeners.get(type).push(fn);
+    },
+    removeEventListener(type, fn) {
+      const list = winListeners.get(type) || [];
+      const idx = list.indexOf(fn);
+      if (idx !== -1) list.splice(idx, 1);
+    },
+    dispatchEvent(ev) {
+      (winListeners.get(ev.type) || []).slice().forEach((fn) => fn(ev));
+      return true;
+    },
+    CustomEvent: function CustomEvent(type, init) {
+      this.type = type;
+      this.detail = init ? init.detail : null;
+    }
+  };
+
+  class MockAbortController {
+    constructor() {
+      this.aborted = false;
+      this.signal = { aborted: false };
+    }
+    abort() {
+      this.aborted = true;
+      this.signal.aborted = true;
+    }
+  }
+  class MockMutationObserver {
+    observe() {}
+    disconnect() {}
+  }
+
+  const sandbox = {
+    window: mockWin,
+    document: mockDoc,
+    fetch: fetchImpl,
+    AbortController: MockAbortController,
+    MutationObserver: MockMutationObserver,
+    CustomEvent: mockWin.CustomEvent,
+    URL,
+    URLSearchParams,
+    Intl,
+    navigator: {},
+    setTimeout,
+    clearTimeout,
+    console
+  };
+
+  const sessionSrc = fs.readFileSync(path.join(ROOT, "admin/admin-session.js"), "utf8");
+  const fulfillmentSrc = fs.readFileSync(path.join(ROOT, "admin/fulfillment.js"), "utf8");
+  vm.runInNewContext(sessionSrc, sandbox, { filename: "admin/admin-session.js" });
+  vm.runInNewContext(fulfillmentSrc, sandbox, { filename: "admin/fulfillment.js" });
+
+  return {
+    els,
+    backdrop,
+    tabInventory,
+    storageMap,
+    mockWin,
+    mockDoc,
+    getRemoveItemCalls: () => removeItemCalls,
+    getAssignedUrls: () => assignedUrls,
+    getReloadCalls: () => reloadCalls
+  };
+}
+
+async function flushMicrotasks() {
+  await new Promise((resolve) => setTimeout(resolve, 25));
+}
+
+async function runSessionRecoveryTests() {
+  // Scenario A: 401 expired token on workspace open -> Sign In Again clears storage, wipes PII, reloads /admin/, emits event
+  {
+    const expiredEvents = [];
+    const h = createFulfillmentHarness({
+      initialToken: "gho_expired_401",
+      fetchImpl: async () => ({
+        ok: false,
+        status: 401,
+        json: async () => ({ error: "Invalid token" })
+      })
+    });
+    h.mockWin.YL_ADMIN_SESSION.onSessionExpired((ev) => expiredEvents.push(ev.detail));
+    h.els["packing-slip-sheet"].hidden = false;
+    h.els["packing-slip-sheet"].innerHTML = "<div>Customer PII</div>";
+
+    h.els["fulfillment-toggle"].click();
+    await flushMicrotasks();
+
+    assert(
+      h.els.app.innerHTML.includes("Your sign-in has expired"),
+      "401 on workspace open renders EXPIRED_HEADING"
+    );
+    const resetBtn = h.els.app.querySelector("[data-fulfillment-reset-session]");
+    assert(Boolean(resetBtn), "401 on workspace open renders a session-reset recovery button");
+    eq(
+      resetBtn && resetBtn.getAttribute("data-fulfillment-reset-session"),
+      "expired",
+      "401 recovery button carries data-fulfillment-reset-session='expired'"
+    );
+    assert(
+      resetBtn && resetBtn.textContent.includes("Sign In Again"),
+      "401 recovery button is labeled Sign In Again"
+    );
+    eq(
+      expiredEvents.length,
+      1,
+      "401 in Orders & Fulfillment emits yl:admin-session-expired for same-tab Publish Now sync"
+    );
+    eq(expiredEvents[0].source, "fulfillment", "expired event source is fulfillment");
+
+    resetBtn.click();
+    eq(
+      h.els["packing-slip-sheet"].hidden,
+      true,
+      "clicking Sign In Again hides any open packing slip before reload"
+    );
+    eq(
+      h.els["packing-slip-sheet"].innerHTML,
+      "",
+      "clicking Sign In Again clears packing slip PII before reload"
+    );
+    eq(h.els.app.innerHTML, "", "clicking Sign In Again wipes rendered workspace content");
+    eq(
+      h.storageMap["sveltia-cms.user"],
+      undefined,
+      "clicking Sign In Again removes localStorage['sveltia-cms.user']"
+    );
+    eq(h.getAssignedUrls()[0], "/admin/", "clicking Sign In Again navigates to /admin/");
+  }
+
+  // Scenario B: 403 wrong account on workspace open -> Switch Account / Sign In clears storage and reloads /admin/
+  {
+    const h = createFulfillmentHarness({
+      initialToken: "gho_wrong_acct_403",
+      fetchImpl: async () => ({
+        ok: false,
+        status: 403,
+        json: async () => ({ error: "Forbidden" })
+      })
+    });
+    h.els["fulfillment-toggle"].click();
+    await flushMicrotasks();
+
+    assert(
+      h.els.app.innerHTML.includes("This account cannot manage orders"),
+      "403 on workspace open renders NO_ACCESS_HEADING"
+    );
+    const switchBtn = h.els.app.querySelector("[data-fulfillment-reset-session]");
+    assert(Boolean(switchBtn), "403 on workspace open renders a session-reset recovery button");
+    eq(
+      switchBtn && switchBtn.getAttribute("data-fulfillment-reset-session"),
+      "forbidden",
+      "403 recovery button carries data-fulfillment-reset-session='forbidden'"
+    );
+    assert(
+      switchBtn && switchBtn.textContent.includes("Switch Account / Sign In"),
+      "403 recovery button is labeled Switch Account / Sign In"
+    );
+
+    switchBtn.click();
+    eq(
+      h.storageMap["sveltia-cms.user"],
+      undefined,
+      "clicking Switch Account / Sign In removes localStorage['sveltia-cms.user']"
+    );
+    eq(h.getAssignedUrls()[0], "/admin/", "clicking Switch Account / Sign In navigates to /admin/");
+  }
+
+  // Scenario C: Signed-out state (no stored token) -> Go to CMS Sign-In closes modal without reload or removeItem
+  {
+    const h = createFulfillmentHarness({
+      initialToken: null,
+      fetchImpl: async () => {
+        throw new Error("should not fetch when signed out");
+      }
+    });
+    h.els["fulfillment-toggle"].click();
+    await flushMicrotasks();
+
+    assert(
+      h.els.app.innerHTML.includes("Sign in to view orders"),
+      "signed-out workspace open renders SIGNED_OUT_HEADING"
+    );
+    const signInLink = h.els.app.querySelector("[data-fulfillment-close]");
+    assert(Boolean(signInLink), "signed-out state renders Go to CMS Sign-In close link");
+    eq(
+      h.els.app.querySelector("[data-fulfillment-reset-session]"),
+      null,
+      "signed-out state does NOT render a session-reset button"
+    );
+
+    signInLink.click();
+    eq(
+      h.els["fulfillment-workspace"].hidden,
+      true,
+      "clicking Go to CMS Sign-In when signed out closes #fulfillment-workspace"
+    );
+    eq(
+      h.getRemoveItemCalls(),
+      0,
+      "signed-out Go to CMS Sign-In never calls localStorage.removeItem"
+    );
+    eq(h.getAssignedUrls().length, 0, "signed-out Go to CMS Sign-In does not reload /admin/");
+  }
+
+  // Scenario D: Normal close controls (Back to CMS, backdrop, Escape) never clear token or reload
+  {
+    const h = createFulfillmentHarness({
+      initialToken: "gho_valid_tok",
+      fetchImpl: async () => ({
+        ok: true,
+        status: 200,
+        json: async () => ({ orders: [], truncated: false })
+      })
+    });
+    // Back to CMS button
+    h.els["fulfillment-toggle"].click();
+    await flushMicrotasks();
+    h.els["fulfillment-close"].click();
+    eq(h.els["fulfillment-workspace"].hidden, true, "Back to CMS closes workspace");
+
+    // Backdrop click
+    h.els["fulfillment-toggle"].click();
+    await flushMicrotasks();
+    h.backdrop.click();
+    eq(h.els["fulfillment-workspace"].hidden, true, "Backdrop click closes workspace");
+
+    // Escape key
+    h.els["fulfillment-toggle"].click();
+    await flushMicrotasks();
+    h.mockDoc.dispatchEvent({ type: "keydown", key: "Escape", preventDefault() {} });
+    eq(h.els["fulfillment-workspace"].hidden, true, "Escape key closes workspace");
+
+    assert(
+      Boolean(h.storageMap["sveltia-cms.user"]),
+      "Normal close controls preserve localStorage['sveltia-cms.user']"
+    );
+    eq(h.getRemoveItemCalls(), 0, "Normal close controls never call localStorage.removeItem");
+    eq(h.getAssignedUrls().length, 0, "Normal close controls never reload /admin/");
+  }
+
+  // Scenario E: Inline 401 and 403 during Mark Shipped order update
+  for (const statusCode of [401, 403]) {
+    const expiredEvents = [];
+    const h = createFulfillmentHarness({
+      initialToken: "gho_midwork_tok",
+      fetchImpl: async (url) => {
+        if (String(url).includes("/api/unfulfilled-orders")) {
+          return {
+            ok: true,
+            status: 200,
+            json: async () => ({
+              orders: [
+                {
+                  session_id: "cs_live_inline0001",
+                  payment_intent: "pi_inline0001",
+                  created: 1764288000,
+                  status: "processing",
+                  customer_name: "River Customer",
+                  customer_email: "river@example.com",
+                  items: [{ name: "Sleep Salve", quantity: 1 }],
+                  amount_total: 2400
+                }
+              ],
+              truncated: false
+            })
+          };
+        }
+        return {
+          ok: false,
+          status: statusCode,
+          json: async () => ({ error: statusCode === 401 ? "Expired" : "Forbidden" })
+        };
+      }
+    });
+    h.mockWin.YL_ADMIN_SESSION.onSessionExpired((ev) => expiredEvents.push(ev.detail));
+    h.els["fulfillment-toggle"].click();
+    await flushMicrotasks();
+
+    const orderForm = h.els.app.querySelector("form");
+    assert(Boolean(orderForm), `inline ${statusCode} order test renders an order update form`);
+    orderForm.submit();
+    await flushMicrotasks();
+
+    const cardError = h.els.app.querySelector(".card-error");
+    const recoveryBtn = cardError && cardError.querySelector(".fulfillment-inline-recovery-btn");
+    assert(
+      cardError && !cardError.hidden && Boolean(recoveryBtn),
+      `inline ${statusCode} on Mark Shipped renders actionable recovery button in .card-error`
+    );
+    eq(
+      expiredEvents.length,
+      statusCode === 401 ? 1 : 0,
+      `inline ${statusCode} on Mark Shipped emits expired event iff 401`
+    );
+
+    recoveryBtn.click();
+    eq(
+      h.storageMap["sveltia-cms.user"],
+      undefined,
+      `clicking inline ${statusCode} order recovery button clears sveltia-cms.user`
+    );
+    eq(
+      h.getAssignedUrls()[0],
+      "/admin/",
+      `clicking inline ${statusCode} order recovery button navigates to /admin/`
+    );
+  }
+
+  // Scenario F: Inline 401 and 403 during Live Inventory Save
+  for (const statusCode of [401, 403]) {
+    const expiredEvents = [];
+    const h = createFulfillmentHarness({
+      initialToken: "gho_inv_tok",
+      fetchImpl: async (url, init) => {
+        if (String(url).includes("/api/unfulfilled-orders")) {
+          return { ok: true, status: 200, json: async () => ({ orders: [], truncated: false }) };
+        }
+        if (
+          String(url).includes("/api/fulfillment/inventory") &&
+          (!init || init.method !== "POST")
+        ) {
+          return {
+            ok: true,
+            status: 200,
+            json: async () => ({
+              inventory: [
+                {
+                  productId: "sleep-salve",
+                  name: "Sleep Salve",
+                  onHand: 8,
+                  reserved: 1,
+                  available: 7,
+                  restockWaiting: 0
+                }
+              ],
+              restockSummary: []
+            })
+          };
+        }
+        return {
+          ok: false,
+          status: statusCode,
+          json: async () => ({ error: statusCode === 401 ? "Expired" : "Forbidden" })
+        };
+      }
+    });
+    h.mockWin.YL_ADMIN_SESSION.onSessionExpired((ev) => expiredEvents.push(ev.detail));
+    h.els["fulfillment-toggle"].click();
+    await flushMicrotasks();
+    h.tabInventory.click();
+    await flushMicrotasks();
+
+    const invForm = h.els.app.querySelector("form");
+    assert(Boolean(invForm), `inline ${statusCode} inventory test renders an inventory edit form`);
+    invForm.submit();
+    await flushMicrotasks();
+
+    const feedback = h.els.app.querySelector(".inventory-row-feedback");
+    const recoveryBtn = feedback && feedback.querySelector(".fulfillment-inline-recovery-btn");
+    assert(
+      feedback && !feedback.hidden && Boolean(recoveryBtn),
+      `inline ${statusCode} on Live Inventory Save renders actionable recovery button in .inventory-row-feedback`
+    );
+    eq(
+      expiredEvents.length,
+      statusCode === 401 ? 1 : 0,
+      `inline ${statusCode} on Live Inventory Save emits expired event iff 401`
+    );
+
+    recoveryBtn.click();
+    eq(
+      h.storageMap["sveltia-cms.user"],
+      undefined,
+      `clicking inline ${statusCode} inventory recovery button clears sveltia-cms.user`
+    );
+    eq(
+      h.getAssignedUrls()[0],
+      "/admin/",
+      `clicking inline ${statusCode} inventory recovery button navigates to /admin/`
+    );
+  }
+
+  // Scenario G: Same-tab 401 in fulfillment immediately moves cms-labels Publish Now into 'expired' mode
+  {
+    const cmsLabels = require("../admin/cms-labels.js");
+    const savedWindow = global.window;
+    const savedDocument = global.document;
+    const savedFetch = global.fetch;
+    try {
+      const store = {
+        "sveltia-cms.user": JSON.stringify({ login: "savanna", token: "gho_sync_401" })
+      };
+      const winListeners = new Map();
+      const makePubEl = () => {
+        const attrs = new Map();
+        return {
+          hidden: true,
+          disabled: false,
+          textContent: "",
+          appendChild(child) {
+            this.textContent += child.textContent || "";
+          },
+          setAttribute(k, v) {
+            attrs.set(k, String(v));
+          },
+          getAttribute(k) {
+            return attrs.has(k) ? attrs.get(k) : null;
+          },
+          removeAttribute(k) {
+            attrs.delete(k);
+          },
+          addEventListener() {}
+        };
+      };
+      const pubEls = {
+        "publish-now-control": makePubEl(),
+        "publish-now-btn": makePubEl(),
+        "publish-now-label": makePubEl(),
+        "publish-now-badge": makePubEl(),
+        "publish-now-status": makePubEl()
+      };
+      global.document = {
+        visibilityState: "visible",
+        getElementById: (id) => pubEls[id] || null,
+        createTextNode: (t) => ({ textContent: String(t) }),
+        createElement: () => makePubEl(),
+        addEventListener() {}
+      };
+      global.window = {
+        location: { hostname: "yallternativeliving.com", hash: "" },
+        localStorage: {
+          getItem: (k) => (Object.prototype.hasOwnProperty.call(store, k) ? store[k] : null),
+          removeItem: (k) => {
+            delete store[k];
+          }
+        },
+        YL_ADMIN_SESSION: adminSession,
+        addEventListener(type, fn) {
+          if (!winListeners.has(type)) winListeners.set(type, []);
+          winListeners.get(type).push(fn);
+        },
+        removeEventListener() {},
+        dispatchEvent(ev) {
+          (winListeners.get(ev.type) || []).slice().forEach((fn) => fn(ev));
+          return true;
+        }
+      };
+      global.fetch = async () => ({ ok: true, status: 200, json: async () => [] });
+
+      cmsLabels.publishState.mode = "ready";
+      cmsLabels.publishState.expiredToken = "";
+      cmsLabels.initPublishNow();
+
+      adminSession.notifySessionExpired(
+        { source: "fulfillment", status: 401, token: "gho_sync_401" },
+        global.window
+      );
+
+      eq(
+        cmsLabels.publishState.mode,
+        "expired",
+        "401 event from fulfillment.js immediately transitions Publish Now to 'expired' mode without polling"
+      );
+      eq(
+        pubEls["publish-now-label"].textContent,
+        "Session expired",
+        "Publish Now button label updates immediately to 'Session expired'"
+      );
+      eq(
+        pubEls["publish-now-btn"].getAttribute("data-state"),
+        "expired",
+        "Publish Now button data-state updates immediately to 'expired'"
+      );
+    } finally {
+      cmsLabels.clearPublishTimers();
+      cmsLabels.publishState.mode = "idle";
+      cmsLabels.publishState.expiredToken = "";
+      global.window = savedWindow;
+      global.document = savedDocument;
+      global.fetch = savedFetch;
+    }
+  }
+
+  // Scenario H: WCAG 2.2 admin fulfillment & inventory accessibility requirements
+  {
+    console.log("--- 7. Admin Fulfillment & Inventory WCAG 2.2 Accessibility Checks ---");
+
+    // 7a. admin/index.html #fulfillment-filter-count live region attributes
+    const adminHtml = fs.readFileSync(path.join(ROOT, "admin/index.html"), "utf8");
+    assert(
+      /<span[^>]*id="fulfillment-filter-count"[^>]*role="status"[^>]*aria-live="polite"/.test(
+        adminHtml
+      ),
+      'admin/index.html #fulfillment-filter-count carries role="status" and aria-live="polite"'
+    );
+
+    // 7b. showError() exposes role="alert" on .error-msg
+    {
+      const h = createFulfillmentHarness({
+        initialToken: "gho_err_tok",
+        fetchImpl: async () => ({
+          ok: false,
+          status: 500,
+          json: async () => ({ error: "Database unavailable" })
+        })
+      });
+      h.els["fulfillment-toggle"].click();
+      await flushMicrotasks();
+      const errBox = h.els.app.querySelector(".error-msg");
+      eq(
+        errBox && errBox.getAttribute("role"),
+        "alert",
+        'showError() renders .error-msg with role="alert"'
+      );
+    }
+
+    // 7c. Tracking URL validation (aria-invalid + aria-describedby), copy email live status,
+    //     and focus order on card removal (next card -> previous card -> empty state)
+    {
+      const clipboardWrites = [];
+      const h = createFulfillmentHarness({
+        initialToken: "gho_focus_tok",
+        fetchImpl: async (url) => {
+          if (String(url).includes("/api/unfulfilled-orders")) {
+            return {
+              ok: true,
+              status: 200,
+              json: async () => ({
+                orders: [
+                  {
+                    session_id: "cs_live_order_001",
+                    payment_intent: "pi_001",
+                    created: 1764288000,
+                    status: "processing",
+                    customer_name: "Alex First",
+                    customer_email: "alex@example.com",
+                    items: [{ name: "Miracle Balm", quantity: 1 }],
+                    amount_total: 2400
+                  },
+                  {
+                    session_id: "cs_live_order_002",
+                    payment_intent: "pi_002",
+                    created: 1764289000,
+                    status: "processing",
+                    customer_name: "Sam Second",
+                    customer_email: "sam@example.com",
+                    items: [{ name: "Sleep Salve", quantity: 1 }],
+                    amount_total: 2600
+                  }
+                ],
+                truncated: false
+              })
+            };
+          }
+          return { ok: true, status: 200, json: async () => ({ ok: true }) };
+        }
+      });
+      // Inject clipboard mock
+      h.mockWin.navigator = {
+        clipboard: {
+          writeText: async (text) => {
+            clipboardWrites.push(text);
+          }
+        }
+      };
+
+      h.els["fulfillment-toggle"].click();
+      await flushMicrotasks();
+
+      const cards = h.els.app.querySelectorAll(".card");
+      eq(cards.length, 2, "renders 2 unfulfilled order cards for focus-order test");
+
+      // Copy email button must not have static aria-label="Copy customer email"
+      const copyBtn = cards[0].querySelector(".btn-copy-email");
+      assert(Boolean(copyBtn), "renders .btn-copy-email for order with email");
+      eq(
+        copyBtn.getAttribute("aria-label"),
+        null,
+        ".btn-copy-email does not override visible text with a static aria-label"
+      );
+      copyBtn.click();
+      await flushMicrotasks();
+      assert(
+        h.els["fulfillment-status-live"].textContent.includes("copy") ||
+          h.els["fulfillment-status-live"].textContent.includes("Copied"),
+        "clicking .btn-copy-email announces status via #fulfillment-status-live"
+      );
+
+      // Invalid tracking URL sets aria-invalid & aria-describedby pointing to .card-error id
+      const form1 = cards[0].querySelector("form");
+      const tracking1 = cards[0].querySelector('input[name="tracking"]');
+      const err1 = cards[0].querySelector(".card-error");
+      tracking1.value = "9400123456789";
+      form1.submit();
+      eq(
+        tracking1.getAttribute("aria-invalid"),
+        "true",
+        'invalid tracking URL sets aria-invalid="true"'
+      );
+      assert(
+        Boolean(err1 && err1.id) && tracking1.getAttribute("aria-describedby") === err1.id,
+        "invalid tracking URL sets aria-describedby matching unique .card-error ID"
+      );
+
+      // Valid input clears aria-invalid and aria-describedby
+      tracking1.value = "https://tools.usps.com/go/TrackConfirmAction?tLabels=9400123456789";
+      tracking1.dispatchEvent({ type: "input", target: tracking1 });
+      eq(
+        tracking1.getAttribute("aria-invalid"),
+        null,
+        "valid tracking URL input clears aria-invalid"
+      );
+      eq(
+        tracking1.getAttribute("aria-describedby"),
+        null,
+        "valid tracking URL input clears aria-describedby"
+      );
+
+      // Fulfilling first card moves focus into second card (never document.body)
+      form1.submit();
+      await new Promise((r) => setTimeout(r, 320));
+      assert(
+        cards[1].contains(h.mockDoc.activeElement),
+        "fulfilling first order card moves focus into next sibling .card"
+      );
+
+      // Fulfilling last remaining card moves focus to .empty-state
+      const form2 = cards[1].querySelector("form");
+      form2.submit();
+      await new Promise((r) => setTimeout(r, 320));
+      const emptyState = h.els.app.querySelector(".empty-state");
+      assert(
+        Boolean(emptyState) && h.mockDoc.activeElement === emptyState,
+        "fulfilling final order card moves focus to .empty-state container"
+      );
+    }
+
+    // 7d. Semantic inventory table, non-color stock labels, product-specific Save label,
+    //     and inventory validation aria-invalid / aria-describedby / role=alert -> role=status
+    {
+      eq(fulfillment.inventoryStatusLabel(0), "Sold out", "inventoryStatusLabel(0) -> Sold out");
+      eq(fulfillment.inventoryStatusLabel(3), "Low", "inventoryStatusLabel(3) -> Low");
+      eq(fulfillment.inventoryStatusLabel(12), "In stock", "inventoryStatusLabel(12) -> In stock");
+      eq(
+        fulfillment.formatInventoryAvailableBadge(0),
+        "0 · Sold out",
+        "formatInventoryAvailableBadge(0) includes numeric count and text status"
+      );
+
+      const h = createFulfillmentHarness({
+        initialToken: "gho_inv_wcag_tok",
+        fetchImpl: async (url, init) => {
+          if (String(url).includes("/api/unfulfilled-orders")) {
+            return { ok: true, status: 200, json: async () => ({ orders: [], truncated: false }) };
+          }
+          if (
+            String(url).includes("/api/fulfillment/inventory") &&
+            (!init || init.method !== "POST")
+          ) {
+            return {
+              ok: true,
+              status: 200,
+              json: async () => ({
+                inventory: [
+                  {
+                    productId: "miracle-balm",
+                    name: "Miracle Balm",
+                    onHand: 3,
+                    reserved: 0,
+                    available: 3,
+                    restockWaiting: 0
+                  },
+                  {
+                    productId: "sleep-salve",
+                    name: "Sleep Salve",
+                    onHand: 0,
+                    reserved: 0,
+                    available: 0,
+                    restockWaiting: 2
+                  }
+                ],
+                restockSummary: []
+              })
+            };
+          }
+          return {
+            ok: true,
+            status: 200,
+            json: async () => ({ onHand: 12, available: 12 })
+          };
+        }
+      });
+
+      h.els["fulfillment-toggle"].click();
+      await flushMicrotasks();
+      h.tabInventory.click();
+      await flushMicrotasks();
+
+      const caption = h.els.app.querySelector("caption");
+      assert(Boolean(caption && caption.textContent.trim()), "inventory table renders a <caption>");
+
+      const colHeaders = h.els.app.querySelectorAll("thead th");
+      eq(colHeaders.length, 6, "inventory table renders 6 column headers");
+      assert(
+        colHeaders.every((th) => th.getAttribute("scope") === "col"),
+        'all inventory table <thead> <th> cells carry scope="col"'
+      );
+
+      const rowHeaders = h.els.app.querySelectorAll("tbody th");
+      eq(rowHeaders.length, 2, "inventory table renders <th scope=row> for each product row");
+      assert(
+        rowHeaders.every((th) => th.getAttribute("scope") === "row"),
+        'all inventory product cells carry scope="row"'
+      );
+
+      const saveBtns = h.els.app.querySelectorAll(".inventory-save-btn");
+      assert(
+        saveBtns[0] &&
+          saveBtns[0].getAttribute("aria-label") === "Save on-hand stock for Miracle Balm",
+        'inventory Save button has product-specific aria-label starting with "Save"'
+      );
+
+      const badges = h.els.app.querySelectorAll(".inventory-available-badge");
+      assert(
+        badges[0] && badges[0].textContent.includes("Low"),
+        "low-stock .inventory-available-badge includes explicit Low text label"
+      );
+      assert(
+        badges[1] && badges[1].textContent.includes("Sold out"),
+        "out-of-stock .inventory-available-badge includes explicit Sold out text label"
+      );
+
+      // Invalid stock submission sets aria-invalid, aria-describedby, and role="alert"
+      const invForm = h.els.app.querySelector("form");
+      const invInput = h.els.app.querySelector('input[name="onHand"]');
+      const invFeedback = h.els.app.querySelector(".inventory-row-feedback");
+      invInput.value = "-5";
+      invForm.submit();
+      eq(
+        invInput.getAttribute("aria-invalid"),
+        "true",
+        'invalid stock sets aria-invalid="true" on onHand input'
+      );
+      assert(
+        Boolean(invFeedback && invFeedback.id) &&
+          invInput.getAttribute("aria-describedby") === invFeedback.id,
+        "invalid stock sets aria-describedby referencing unique .inventory-row-feedback ID"
+      );
+      eq(
+        invFeedback.getAttribute("role"),
+        "alert",
+        'invalid stock switches .inventory-row-feedback to role="alert"'
+      );
+
+      // Valid save clears aria-invalid / aria-describedby and switches feedback to role="status"
+      invInput.value = "12";
+      invForm.submit();
+      await flushMicrotasks();
+      eq(invInput.getAttribute("aria-invalid"), null, "valid stock save clears aria-invalid");
+      eq(
+        invInput.getAttribute("aria-describedby"),
+        null,
+        "valid stock save clears aria-describedby"
+      );
+      eq(
+        invFeedback.getAttribute("role"),
+        "status",
+        'successful stock save sets .inventory-row-feedback back to role="status"'
+      );
+      assert(
+        badges[0].textContent.includes("In stock"),
+        "updated .inventory-available-badge includes In stock text label"
+      );
+
+      // Mobile card labels on inventory cells
+      const labeledCells = h.els.app.querySelectorAll("tbody td");
+      assert(
+        labeledCells.length >= 5 &&
+          labeledCells.some((td) => td.getAttribute("data-label") === "On Hand") &&
+          labeledCells.some((td) => td.getAttribute("data-label") === "Reserved") &&
+          labeledCells.some((td) => td.getAttribute("data-label") === "Available") &&
+          labeledCells.some((td) => td.getAttribute("data-label") === "Waitlist") &&
+          labeledCells.some((td) => td.getAttribute("data-label") === "Updated"),
+        "inventory table cells include data-label attributes for mobile stacked card layout"
+      );
+    }
+
+    // 7d. Mobile fulfillment redesign markup & CSS contract
+    assert(
+      /id="fulfillment-actions-menu"/.test(adminHtml) &&
+        /id="fulfillment-more-btn"/.test(adminHtml) &&
+        /aria-controls="fulfillment-secondary-actions"/.test(adminHtml) &&
+        /id="fulfillment-secondary-actions"/.test(adminHtml),
+      "admin/index.html groups secondary header actions into collapsible mobile menu"
+    );
+
+    const mobileMediaIdx = adminCss.indexOf("@media (max-width: 600px)");
+    const mobileCss = mobileMediaIdx !== -1 ? adminCss.slice(mobileMediaIdx) : "";
+    assert(
+      mobileCss.includes("font-size: 16px") &&
+        mobileCss.includes(".fulfillment-filter-input") &&
+        mobileCss.includes(".fulfillment-form input") &&
+        mobileCss.includes(".fulfillment-form select") &&
+        mobileCss.includes(".inventory-input"),
+      "admin/admin.css sets 16px font-size on all four fulfillment input/select classes below 600px"
+    );
+    assert(
+      mobileCss.includes("min-height: 44px") &&
+        mobileCss.includes("min-width: 44px") &&
+        mobileCss.includes(".fulfillment-btn--ghost") &&
+        mobileCss.includes(".fulfillment-chip") &&
+        mobileCss.includes(".btn-copy-email") &&
+        mobileCss.includes(".btn-print-slip") &&
+        mobileCss.includes(".inventory-step-btn") &&
+        mobileCss.includes(".inventory-save-btn") &&
+        mobileCss.includes(".fulfillment-inline-recovery-btn") &&
+        mobileCss.includes(".btn-retry"),
+      "admin/admin.css enforces 44x44px touch targets on all fulfillment controls below 600px"
+    );
+    assert(
+      mobileCss.includes(".fulfillment-status-chips") &&
+        mobileCss.includes("flex-wrap: nowrap") &&
+        mobileCss.includes("overflow-x: auto") &&
+        mobileCss.includes("tr.inventory-row[hidden]"),
+      "admin/admin.css makes status chips single-row scrollable and keeps filtered inventory cards hidden on mobile"
+    );
+
+    // 7e. Round 3 regression guards: late-mounted app-shell inert helper, WebKit WebP CSP, and Market Prep table class
+    const fulfillmentSrc = fs.readFileSync(path.join(ROOT, "admin/fulfillment.js"), "utf8");
+    const headersFile = fs.readFileSync(path.join(ROOT, "_headers"), "utf8");
+    assert(
+      fulfillmentSrc.includes("syncInertBackgroundChildren") &&
+        /if\s*\(isOpen\)\s*syncInertBackgroundChildren\(\)/.test(fulfillmentSrc),
+      "admin/fulfillment.js re-syncs inert onto late-mounted Sveltia children while open"
+    );
+    assert(
+      fulfillmentSrc.includes('class="slip-table slip-table--prep"') &&
+        adminCss.includes(".slip-table:not(.slip-table--prep)"),
+      "Market-Day Prep sheet avoids packing-slip 72px right-aligned Notes column"
+    );
+    assert(
+      headersFile.includes("https://unpkg.com/@jsquash/webp@1.5.0/"),
+      "_headers /admin/* CSP allows @jsquash/webp@1.5.0 for WebKit WebP encoding"
+    );
+  }
+
+  console.log(`\nadmin-ops.test.js: ${passed} passed, ${failed} failed`);
+  process.exit(failed ? 1 : 0);
+}
+
+runSessionRecoveryTests().catch((err) => {
+  console.error("admin-ops.test.js crashed:", err);
+  process.exit(1);
+});

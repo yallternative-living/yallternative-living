@@ -219,6 +219,34 @@
     var pickupIcsEl = document.getElementById("thankYouPickupIcs");
     var pickupFallbackEl = document.getElementById("thankYouPickupFallback");
 
+    function tr(key, vars, fallback) {
+      var t = typeof window !== "undefined" ? window.YL_T : null;
+      if (typeof t !== "function") return fallback;
+      try {
+        var out = t(key, vars || {});
+        return typeof out === "string" && out && out !== key ? out : fallback;
+      } catch {
+        return fallback;
+      }
+    }
+
+    var confirmedState = null;
+
+    function renderLoyaltyEarned(loyaltyCfg, earnedPts) {
+      if (!loyaltyRowEl) return;
+      if (earnedPts > 0 && loyaltyEarnedEl) {
+        var ptsUnit = earnedPts === 1 ? loyaltyCfg.singular : loyaltyCfg.name;
+        loyaltyEarnedEl.textContent = tr(
+          "tpl.thankYouEarnedPoints",
+          { emoji: loyaltyCfg.emoji, points: String(earnedPts), unit: ptsUnit },
+          loyaltyCfg.emoji + " You earned " + earnedPts + " " + ptsUnit + " on this order"
+        );
+        loyaltyRowEl.hidden = false;
+      } else {
+        loyaltyRowEl.hidden = true;
+      }
+    }
+
     function hidePickupCard() {
       if (pickupDetailsEl) pickupDetailsEl.hidden = true;
       if (pickupFallbackEl) pickupFallbackEl.hidden = true;
@@ -261,15 +289,24 @@
             ? helpers.generateAppleMapsDirUrl(ev)
             : "";
         if (gMaps && aMaps && pickupGoogleMapsEl && pickupAppleMapsEl) {
+          var dirVars = JSON.stringify({ event: evName });
+          var gFallback = "Get directions to " + evName + " on Google Maps";
+          var aFallback = "Get directions to " + evName + " on Apple Maps";
           pickupGoogleMapsEl.setAttribute("href", gMaps);
+          pickupGoogleMapsEl.setAttribute("data-i18n-tpl-aria-label", "tpl.directionsGoogle");
+          pickupGoogleMapsEl.setAttribute("data-i18n-vars", dirVars);
+          pickupGoogleMapsEl.__ylOriginalAriaLabel = gFallback;
           pickupGoogleMapsEl.setAttribute(
             "aria-label",
-            "Get directions to " + evName + " on Google Maps"
+            tr("tpl.directionsGoogle", { event: evName }, gFallback)
           );
           pickupAppleMapsEl.setAttribute("href", aMaps);
+          pickupAppleMapsEl.setAttribute("data-i18n-tpl-aria-label", "tpl.directionsApple");
+          pickupAppleMapsEl.setAttribute("data-i18n-vars", dirVars);
+          pickupAppleMapsEl.__ylOriginalAriaLabel = aFallback;
           pickupAppleMapsEl.setAttribute(
             "aria-label",
-            "Get directions to " + evName + " on Apple Maps"
+            tr("tpl.directionsApple", { event: evName }, aFallback)
           );
           pickupDirectionsEl.hidden = false;
         } else {
@@ -317,33 +354,41 @@
         ? "Nothing was charged, so Stripe won't send a receipt: your confirmation comes by " +
           "email from us at Y'allternative Living"
         : "Your receipt is on its way by email from Stripe";
+      var key;
+      var fallback;
       if (kind === "pickup") {
         if (hasPickupDetails) {
-          return (
+          key = covered
+            ? "thankYou.ledePickupWithDetailsCovered"
+            : "thankYou.ledePickupWithDetails";
+          fallback =
             "Your order is in. We'll have it packed and waiting at our table\u2014your pick-up " +
             "details, directions, and calendar links are below. " +
             receipt +
-            ", and we've included the market details in your confirmation from us too."
-          );
+            ", and we've included the market details in your confirmation from us too.";
+        } else {
+          key = covered ? "thankYou.ledePickupCovered" : "thankYou.ledePickup";
+          fallback =
+            "Your order is in. We'll have it packed and waiting at our table at the market you " +
+            "picked, no shipping needed. " +
+            receipt +
+            ", and the market, date and hours are in your confirmation from us.";
         }
-        return (
-          "Your order is in. We'll have it packed and waiting at our table at the market you " +
-          "picked, no shipping needed. " +
+      } else if (kind === "digital") {
+        key = covered ? "thankYou.ledeDigitalCovered" : "thankYou.ledeDigital";
+        fallback =
+          "Your order is in, and there's nothing to ship: it's delivered by email. " +
           receipt +
-          ", and the market, date and hours are in your confirmation from us."
-        );
+          ".";
+      } else {
+        key = covered ? "thankYou.freeOrderLede" : "thankYou.ledeShip";
+        fallback =
+          "Your order is in and headed for the workbench in Landrum, SC. Most orders ship in " +
+          "1\u20133 business days. " +
+          receipt +
+          ", and we'll send tracking the moment it ships.";
       }
-      if (kind === "digital") {
-        return (
-          "Your order is in, and there's nothing to ship: it's delivered by email. " + receipt + "."
-        );
-      }
-      return (
-        "Your order is in and headed for the workbench in Landrum, SC. Most orders ship in " +
-        "1\u20133 business days. " +
-        receipt +
-        ", and we'll send tracking the moment it ships."
-      );
+      return tr(key, null, fallback);
     }
     function showTimelineFor(kind) {
       var digital = kind === "digital";
@@ -611,32 +656,44 @@
             }
             if (amountGroup) amountGroup.hidden = false;
 
-            /* Earned Alt-Points match workers/routes/retention-emails.js:
-               whole dollars * rate, shown only after /api/order-summary
-               confirms a paid order. */
-            if (loyaltyRowEl) {
-              var loyaltyCfg =
-                typeof utils.getLoyaltyConfig === "function"
-                  ? utils.getLoyaltyConfig()
-                  : {
-                      enabled: false,
-                      rate: 1,
-                      name: "Alt-Points",
-                      singular: "Alt-Point",
-                      emoji: "★"
-                    };
-              var earnedPts = loyaltyCfg.enabled
-                ? Math.floor(Math.floor(summary.amountTotalCents / 100) * loyaltyCfg.rate)
-                : 0;
-              if (earnedPts > 0 && loyaltyEarnedEl) {
-                var ptsUnit = earnedPts === 1 ? loyaltyCfg.singular : loyaltyCfg.name;
-                loyaltyEarnedEl.textContent =
-                  loyaltyCfg.emoji + " You earned " + earnedPts + " " + ptsUnit + " on this order";
-                loyaltyRowEl.hidden = false;
-              } else {
-                loyaltyRowEl.hidden = true;
-              }
-            }
+            /* Earned Alt-Points match workers/routes/stripe-webhook.js and
+               workers/routes/retention-emails.js: net goods (subtotal minus
+               discount, excluding shipping and tax), whole dollars * rate,
+               shown only after /api/order-summary confirms a paid order. */
+            var loyaltyCfg =
+              typeof utils.getLoyaltyConfig === "function"
+                ? utils.getLoyaltyConfig()
+                : {
+                    enabled: false,
+                    rate: 1,
+                    name: "Alt-Points",
+                    singular: "Alt-Point",
+                    emoji: "★"
+                  };
+            var hasSubtotal =
+              summary.amountSubtotalCents !== undefined && summary.amountSubtotalCents !== null;
+            var netGoodsCents = hasSubtotal
+              ? Math.max(
+                  0,
+                  (Number(summary.amountSubtotalCents) || 0) -
+                    Math.max(0, Number(summary.amountDiscountCents) || 0)
+                )
+              : Number(summary.amountTotalCents) || 0;
+            var earnedPts =
+              typeof utils.loyaltyPointsForCents === "function"
+                ? utils.loyaltyPointsForCents(netGoodsCents, loyaltyCfg)
+                : loyaltyCfg.enabled
+                  ? Math.floor(Math.floor(Math.max(0, netGoodsCents) / 100) * loyaltyCfg.rate)
+                  : 0;
+            renderLoyaltyEarned(loyaltyCfg, earnedPts);
+            confirmedState = {
+              kind: kind,
+              covered: covered,
+              savedPickupMarket: savedPickupMarket,
+              loyaltyCfg: loyaltyCfg,
+              earnedPts: earnedPts,
+              createdAt: Number(summary.createdAt) || 0
+            };
 
             /* Nothing charged (a gift card covered it all): Stripe sends no
                  receipt for $0, and there was no payment to secure. The order
@@ -754,13 +811,37 @@
       }
     }
 
+    if (typeof document !== "undefined" && typeof document.addEventListener === "function") {
+      document.addEventListener("yl-language-changed", function () {
+        if (!confirmedState) return;
+        var hasPickup = renderPickupDetails(confirmedState.kind, confirmedState.savedPickupMarket);
+        if (ledeEl) {
+          ledeEl.textContent = nextStepsLede(
+            confirmedState.kind,
+            confirmedState.covered,
+            hasPickup
+          );
+        }
+        renderLoyaltyEarned(confirmedState.loyaltyCfg, confirmedState.earnedPts);
+        if (dateEl && confirmedState.createdAt > 0) {
+          dateEl.textContent = dayOf(new Date(confirmedState.createdAt * 1000));
+        }
+      });
+    }
+
     /* Today until the order itself says when it was placed. */
     var dateEl = document.getElementById("thankYouDate");
     if (dateEl) dateEl.textContent = dayOf(new Date());
     function dayOf(d) {
       var spanish = false;
       try {
-        spanish = localStorage.getItem("yl-lang") === "es";
+        var lang =
+          typeof window !== "undefined" &&
+          window.YL_TRANSLATOR &&
+          typeof window.YL_TRANSLATOR.getCurrentLanguage === "function"
+            ? window.YL_TRANSLATOR.getCurrentLanguage()
+            : localStorage.getItem("yl-lang");
+        spanish = lang === "es";
       } catch {
         /* Storage refused: English, like the rest of the page. */
       }

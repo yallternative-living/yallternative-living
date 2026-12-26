@@ -978,4 +978,297 @@ console.log(
   );
 })();
 
+// 16. Spanish localization: Intl dates, fallback, card byline, distribution, composable banner, and mergeReviewPhotos
+(function testSpanishReviewLocalization() {
+  var esPhrases = JSON.parse(
+    fs.readFileSync(path.join(__dirname, "../assets/data/locales/es.json"), "utf8")
+  ).phrases;
+
+  function mockEsT(key, vars) {
+    var tpl = esPhrases[key];
+    if (!tpl) return key;
+    return tpl.replace(/\{(\w+)\}/g, function (_, k) {
+      return vars && vars[k] !== undefined ? String(vars[k]) : "{" + k + "}";
+    });
+  }
+
+  var prevTx = global.window.YL_TRANSLATOR;
+  var prevT = global.window.YL_T;
+  global.window.YL_TRANSLATOR = {
+    getCurrentLanguage: function () {
+      return "es";
+    }
+  };
+  global.window.YL_T = mockEsT;
+
+  try {
+    // 16a. Intl.DateTimeFormat in Spanish
+    var esJan = main.formatReviewDate("2026-01-15");
+    var esAug = main.formatReviewDate("2026-08-31");
+    var esDec = main.formatReviewDate("2026-12-25");
+    assert.ok(
+      esJan.toLowerCase().includes("ene") && esJan.includes("2026"),
+      "Spanish Jan: " + esJan
+    );
+    assert.ok(
+      esAug.toLowerCase().includes("ago") && esAug.includes("2026"),
+      "Spanish Aug: " + esAug
+    );
+    assert.ok(
+      esDec.toLowerCase().includes("dic") && esDec.includes("2026"),
+      "Spanish Dec: " + esDec
+    );
+
+    // 16b. Fallback to English month abbreviations when Intl throws
+    var origDtf = Intl.DateTimeFormat;
+    Intl.DateTimeFormat = function () {
+      throw new Error("Intl unavailable");
+    };
+    try {
+      assert.strictEqual(
+        main.formatReviewDate("2026-08-31"),
+        "Aug 2026",
+        "Falls back to English month abbreviation when Intl.DateTimeFormat fails"
+      );
+    } finally {
+      Intl.DateTimeFormat = origDtf;
+    }
+
+    // 16c. renderReviewCardHtml in Spanish: fallback author + Etsy suffix + Spanish date
+    var esAnonCard = main.renderReviewCardHtml(
+      { rating: 5, text: "Muy bueno", date: "2026-12-01" },
+      null,
+      { isPdp: true }
+    );
+    assert.ok(esAnonCard.includes("Un cliente"), "Spanish fallback author: " + esAnonCard);
+    assert.ok(esAnonCard.toLowerCase().includes("dic"), "Spanish date on card: " + esAnonCard);
+
+    var esEtsyCard = main.renderReviewCardHtml(
+      { name: "Cassie (Etsy)", rating: 5, text: "Great", date: "2026-09-08" },
+      null,
+      { isPdp: true }
+    );
+    assert.ok(
+      esEtsyCard.includes("publicada en Etsy") && !esEtsyCard.includes("posted on Etsy"),
+      "Spanish Etsy attribution on PDP card: " + esEtsyCard
+    );
+
+    // 16d. reviewDistributionHTML in Spanish
+    var esDist = main.reviewDistributionHTML([{ rating: 5 }, { rating: 4 }]);
+    assert.ok(
+      esDist.includes("Desglose de calificaciones de 2 reseñas") &&
+        esDist.includes("1 de 5 estrellas"),
+      "Spanish distribution aria-label: " + esDist
+    );
+
+    // 16e. mergeReviewPhotos returns all 5 Spanish validation messages
+    var rType = main.mergeReviewPhotos([], [{ name: "a.gif", type: "image/gif", size: 100 }]);
+    assert.strictEqual(rType.error, esPhrases["reviews.photoInvalidType"]);
+    var rEmpty = main.mergeReviewPhotos([], [{ name: "a.jpg", type: "image/jpeg", size: 0 }]);
+    assert.strictEqual(rEmpty.error, esPhrases["reviews.photoEmpty"]);
+    var rSize = main.mergeReviewPhotos(
+      [],
+      [{ name: "a.jpg", type: "image/jpeg", size: 5 * 1024 * 1024 }]
+    );
+    assert.strictEqual(rSize.error, esPhrases["reviews.photoTooLarge"]);
+    var rMax = main.mergeReviewPhotos(
+      [
+        { name: "1.jpg", type: "image/jpeg", size: 100 },
+        { name: "2.jpg", type: "image/jpeg", size: 100 },
+        { name: "3.jpg", type: "image/jpeg", size: 100 }
+      ],
+      [{ name: "4.jpg", type: "image/jpeg", size: 100 }]
+    );
+    assert.strictEqual(rMax.error, mockEsT("tpl.reviewPhotoMaxCount", { max: 3 }));
+    var rTotal = main.mergeReviewPhotos(
+      [
+        { name: "1.jpg", type: "image/jpeg", size: 4 * 1024 * 1024 },
+        { name: "2.jpg", type: "image/jpeg", size: 4 * 1024 * 1024 }
+      ],
+      [{ name: "3.jpg", type: "image/jpeg", size: 3 * 1024 * 1024 }]
+    );
+    assert.strictEqual(rTotal.error, esPhrases["reviews.photoTotalTooLarge"]);
+  } finally {
+    global.window.YL_TRANSLATOR = prevTx;
+    global.window.YL_T = prevT;
+  }
+  console.log(
+    "  ✓ Spanish localization formats Intl dates, falls back safely, localizes cards/distribution, and translates all 5 mergeReviewPhotos errors"
+  );
+})();
+
+// 17. Photo filter pill count & disabled state + sort option disabling (hub & PDP, 0 vs >=1 photos)
+(function testPhotoFilterAndSortState() {
+  var makeEngine = require("../assets/js/reviews-engine.js");
+
+  // 17a. Static reviews.html & generated PDPs emit disabled zero-count photo controls
+  var hubHtml = fs.readFileSync(path.join(__dirname, "..", "reviews.html"), "utf8");
+  assert.ok(
+    hubHtml.indexOf('<option value="photos" disabled>Sort: With photos first</option>') !== -1,
+    "reviews.html disables the photos sort option when 0 reviews have photos"
+  );
+  assert.ok(
+    hubHtml.indexOf(
+      'data-photo-filter="true" aria-pressed="false" disabled aria-disabled="true" aria-label="With photos, 0 reviews">With photos (0)</button>'
+    ) !== -1,
+    "reviews.html renders With photos (0) with disabled, aria-disabled='true', and aria-label"
+  );
+
+  var pdpHtml = fs.readFileSync(
+    path.join(__dirname, "..", "products/frankincense-salve.html"),
+    "utf8"
+  );
+  assert.ok(
+    pdpHtml.indexOf('<option value="photos" disabled>Sort: With photos first</option>') !== -1,
+    "Generated PDP disables the photos sort option when 0 reviews have photos"
+  );
+  assert.ok(
+    pdpHtml.indexOf(
+      'data-photo-filter="true" aria-pressed="false" disabled aria-disabled="true" aria-label="With photos, 0 reviews">With photos (0)</button>'
+    ) !== -1,
+    "Generated PDP renders With photos (0) with disabled, aria-disabled='true', and aria-label"
+  );
+
+  // 17b. Client bindReviewSurface disables controls at 0 photos and enables them at >=1 photos
+  function runWithDataset(reviews, isPdp) {
+    var grid = createMockElement("div");
+    if (isPdp) grid.setAttribute("data-product-id", "frankincense-salve");
+    var chipRow = createMockElement("div");
+    var sortSelect = createMockElement("select");
+    sortSelect.value = "photos";
+    var photoOpt = createMockElement("option");
+    photoOpt.value = "photos";
+    photoOpt.disabled = !isPdp;
+    sortSelect.querySelector = function (sel) {
+      return sel === 'option[value="photos"]' ? photoOpt : null;
+    };
+    var pdpContainer = createMockElement("section");
+    pdpContainer.querySelector = function (sel) {
+      return sel === ".review-rating-chips" ? chipRow : null;
+    };
+
+    var elements = isPdp
+      ? {
+          pdpReviewsGrid: grid,
+          pdpReviews: pdpContainer,
+          pdpReviewSort: sortSelect,
+          pdpReviewsCountBanner: createMockElement("div"),
+          pdpReviewsEmptyState: createMockElement("div")
+        }
+      : {
+          reviewsGrid: grid,
+          reviewSortSelect: sortSelect,
+          reviewsCountBanner: createMockElement("div"),
+          reviewsEmptyState: createMockElement("div")
+        };
+
+    var prevReviews = global.window.YL_SITE_REVIEWS;
+    var prevProds = global.window.YL_PRODUCTS;
+    global.window.YL_SITE_REVIEWS = reviews;
+    global.window.YL_PRODUCTS = {
+      products: [{ id: "frankincense-salve", name: "Frankincense Salve" }]
+    };
+    try {
+      var eng = makeEngine({
+        byId: function (id) {
+          return elements[id] || null;
+        },
+        qs: function (sel) {
+          return !isPdp && sel === ".review-rating-chips" ? chipRow : null;
+        },
+        attrEsc: function (s) {
+          return String(s == null ? "" : s);
+        },
+        rootAbsLink: function (p) {
+          return "/" + p;
+        },
+        i18nVarsAttr: function (v) {
+          return JSON.stringify(v);
+        },
+        setTpl: function (el, text) {
+          el.textContent = text;
+        },
+        wireReveal: function () {},
+        focusElementFallback: function () {}
+      });
+      eng.initReviewsEngine();
+    } finally {
+      global.window.YL_SITE_REVIEWS = prevReviews;
+      global.window.YL_PRODUCTS = prevProds;
+    }
+    return { chipHtml: chipRow.innerHTML, photoOpt: photoOpt, sortSelect: sortSelect };
+  }
+
+  var noPhotoReviews = [
+    {
+      id: "np1",
+      productId: "frankincense-salve",
+      name: "Alex",
+      rating: 5,
+      text: "Great salve",
+      date: "2026-06-01"
+    }
+  ];
+  var zeroHub = runWithDataset(noPhotoReviews, false);
+  assert.ok(
+    zeroHub.chipHtml.indexOf(
+      'data-photo-filter="true" aria-pressed="false" disabled aria-disabled="true" aria-label="With photos, 0 reviews">With photos (0)</button>'
+    ) !== -1,
+    "Hub bindReviewSurface disables With photos (0) with aria-disabled and aria-label"
+  );
+  assert.strictEqual(
+    zeroHub.photoOpt.disabled,
+    true,
+    "Hub bindReviewSurface disables photos sort option when count is 0"
+  );
+  assert.strictEqual(
+    zeroHub.sortSelect.value,
+    "newest",
+    "Hub bindReviewSurface resets sort value from disabled photos to newest"
+  );
+
+  var zeroPdp = runWithDataset(noPhotoReviews, true);
+  assert.strictEqual(
+    zeroPdp.photoOpt.disabled,
+    true,
+    "PDP bindReviewSurface disables photos sort option when count is 0"
+  );
+
+  var withPhotoReviews = [
+    {
+      id: "wp1",
+      productId: "frankincense-salve",
+      name: "Sam",
+      rating: 5,
+      text: "Lovely texture",
+      date: "2026-07-01",
+      photos: [{ src: "/assets/img/reviews/sample.jpg", alt: "Salve jar" }]
+    },
+    noPhotoReviews[0]
+  ];
+  var oneHub = runWithDataset(withPhotoReviews, false);
+  assert.ok(
+    oneHub.chipHtml.indexOf(
+      'data-photo-filter="true" aria-pressed="false" aria-label="With photos, 1 review">With photos (1)</button>'
+    ) !== -1,
+    "Hub bindReviewSurface enables With photos (1) when a review includes valid photos"
+  );
+  assert.strictEqual(
+    oneHub.photoOpt.disabled,
+    false,
+    "Hub bindReviewSurface enables photos sort option when count >= 1"
+  );
+
+  var onePdp = runWithDataset(withPhotoReviews, true);
+  assert.strictEqual(
+    onePdp.photoOpt.disabled,
+    false,
+    "PDP bindReviewSurface enables photos sort option when count >= 1"
+  );
+
+  console.log(
+    "  ✓ Photo filter pill count/disabled state and photos sort option sync for 0 and >=1 photo reviews"
+  );
+})();
+
 console.log("\nAll reviews-engine unit tests passed successfully!");

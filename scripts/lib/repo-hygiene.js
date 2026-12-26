@@ -504,6 +504,171 @@ function runMarkdownDocIntegrity(root, { ok, fail, requireCoreDocs = false } = {
   }
 }
 
+/**
+ * Explicit allowlist for Worker `env.VAR_NAME` reads that are internal test
+ * helpers or deprecated aliases intentionally omitted from operator docs.
+ * Keep empty unless a key genuinely must not appear in `workers/README.md`.
+ */
+const DEFAULT_WORKER_ENV_ALLOWLIST = new Set();
+
+/**
+ * Strips single-line (`//`) and block (`/* ... *\/`) JS comments while leaving
+ * string/template literals intact so prose comments mentioning `env.FOO` do
+ * not trigger false positives.
+ *
+ * @param {string} source
+ * @returns {string}
+ */
+function stripJsComments(source) {
+  return source.replace(
+    /"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|`(?:\\.|[^`\\])*`|\/\/[^\r\n]*|\/\*[\s\S]*?\*\//g,
+    (match) => {
+      if (match.startsWith("//") || match.startsWith("/*")) {
+        return match.replace(/[^\r\n]/g, " ");
+      }
+      return match;
+    }
+  );
+}
+
+/**
+ * Recursively lists `.js` files under `dir` (POSIX relative paths from `root`).
+ *
+ * @param {string} root
+ * @param {string} relDir
+ * @returns {string[]}
+ */
+function listWorkerJsFiles(root, relDir) {
+  const absDir = path.join(root, relDir);
+  if (!fs.existsSync(absDir)) return [];
+  const out = [];
+  const entries = fs.readdirSync(absDir, { withFileTypes: true });
+  entries.sort((a, b) => a.name.localeCompare(b.name));
+  for (let i = 0; i < entries.length; i++) {
+    const entry = entries[i];
+    const rel = relDir + "/" + entry.name;
+    if (entry.isDirectory()) {
+      out.push(...listWorkerJsFiles(root, rel));
+    } else if (entry.isFile() && entry.name.endsWith(".js")) {
+      out.push(rel);
+    }
+  }
+  return out;
+}
+
+/**
+ * Scans `workers/checkout.js`, `workers/routes/`, and `workers/state/` for
+ * uppercase `env.VAR_NAME` (and `env?.VAR_NAME`, plus local `const alias = env`
+ * aliases such as `const e = env || {}`) property reads.
+ *
+ * @param {string} root
+ * @returns {{ files: string[], keys: Map<string, string[]> }}
+ */
+function collectWorkerEnvReads(root) {
+  const files = [];
+  if (fs.existsSync(path.join(root, "workers/checkout.js"))) {
+    files.push("workers/checkout.js");
+  }
+  files.push(...listWorkerJsFiles(root, "workers/routes"));
+  files.push(...listWorkerJsFiles(root, "workers/state"));
+
+  const keys = new Map();
+  const aliasDeclRe = /\b(?:const|let|var)\s+([A-Za-z_$][A-Za-z0-9_$]*)\s*=\s*env\b/g;
+
+  for (let i = 0; i < files.length; i++) {
+    const rel = files[i];
+    const raw = fs.readFileSync(path.join(root, rel), "utf8");
+    const code = stripJsComments(raw);
+
+    const envNames = new Set(["env"]);
+    let aliasMatch;
+    aliasDeclRe.lastIndex = 0;
+    while ((aliasMatch = aliasDeclRe.exec(code))) {
+      envNames.add(aliasMatch[1]);
+    }
+
+    const propRe = new RegExp(
+      "\\b(?:" + Array.from(envNames).join("|") + ")\\s*(?:\\?\\.)?\\.\\s*([A-Z][A-Z0-9_]{2,})\\b",
+      "g"
+    );
+
+    const lines = code.split(/\r?\n/);
+    for (let lineIdx = 0; lineIdx < lines.length; lineIdx++) {
+      const line = lines[lineIdx];
+      let m;
+      propRe.lastIndex = 0;
+      while ((m = propRe.exec(line))) {
+        const key = m[1];
+        if (!keys.has(key)) keys.set(key, []);
+        keys.get(key).push(rel + ":" + (lineIdx + 1));
+      }
+    }
+  }
+
+  return { files, keys };
+}
+
+/**
+ * Verifies that every active `env.VAR_NAME` read across `workers/checkout.js`,
+ * `workers/routes/`, and `workers/state/` is documented in `workers/README.md`
+ * (unless explicitly listed in `allowlist`).
+ */
+function runWorkerConfigHygiene(root, { ok, fail, allowlist, requireWorkerFiles = false } = {}) {
+  try {
+    const { files, keys } = collectWorkerEnvReads(root);
+    if (!files.length) {
+      if (requireWorkerFiles) {
+        fail(
+          "Worker config hygiene",
+          "no Worker JS files found under workers/checkout.js, workers/routes/, or workers/state/"
+        );
+      } else {
+        ok("Worker config hygiene: no Worker files in fixture (skipped)");
+      }
+      return;
+    }
+
+    const readmePath = path.join(root, "workers/README.md");
+    if (!fs.existsSync(readmePath)) {
+      fail("workers/README.md exists", "missing workers/README.md to document Worker env keys");
+      return;
+    }
+
+    const readme = fs.readFileSync(readmePath, "utf8");
+    const allow = allowlist instanceof Set ? allowlist : DEFAULT_WORKER_ENV_ALLOWLIST;
+    const missing = [];
+    const sortedKeys = Array.from(keys.keys()).sort();
+
+    for (let i = 0; i < sortedKeys.length; i++) {
+      const key = sortedKeys[i];
+      if (allow.has(key)) continue;
+      const keyRe = new RegExp("\\b" + key + "\\b");
+      if (!keyRe.test(readme)) {
+        missing.push({ key, locs: keys.get(key) });
+      }
+    }
+
+    if (missing.length) {
+      missing.forEach(({ key, locs }) => {
+        fail(
+          "undocumented Worker env key: " + key,
+          "read in " + locs.slice(0, 3).join(", ") + " -- document it in workers/README.md"
+        );
+      });
+    } else {
+      ok(
+        "Worker config hygiene: all " +
+          sortedKeys.length +
+          " active env keys across " +
+          files.length +
+          " Worker files are documented in workers/README.md"
+      );
+    }
+  } catch (e) {
+    fail("Worker config hygiene", e.message);
+  }
+}
+
 module.exports = {
   RIVAL_LOCKFILES,
   FORBIDDEN_TRACKED_PATTERNS,
@@ -511,12 +676,16 @@ module.exports = {
   DEFAULT_MAX_BLOB_BYTES,
   DEFAULT_ALLOWLIST_MAX_BYTES,
   DEFAULT_BLOB_SIZE_ALLOWLIST,
+  DEFAULT_WORKER_ENV_ALLOWLIST,
   CORE_DOCS,
   listTrackedFiles,
   slugifyHeading,
   extractMarkdownAnchors,
+  stripJsComments,
+  collectWorkerEnvReads,
   runLockfileHygiene,
   runTrackedArtifactHygiene,
   runGitBlobSizeGate,
-  runMarkdownDocIntegrity
+  runMarkdownDocIntegrity,
+  runWorkerConfigHygiene
 };

@@ -647,6 +647,146 @@ async function run() {
         "/api/contact never attaches uploaded files to Resend"
       );
     }
+
+    console.log(
+      "11. Wholesale & custom bulk topic routing, structured fields, and WHOLESALE_NOTIFY_EMAIL fallback"
+    );
+    {
+      // 11a. Wholesale inquiry with WHOLESALE_NOTIFY_EMAIL bound
+      mockResend([{ status: 200 }, { status: 200 }]);
+      const wholesaleEnv = {
+        ...baseEnv(),
+        WHOLESALE_NOTIFY_EMAIL: "wholesale@yallternativeliving.com"
+      };
+      const wholesaleRes = await worker.fetch(
+        makeFormRequest(
+          "/api/contact",
+          {
+            topic: "wholesale",
+            name: "Morgan",
+            _replyto: "buyer@blue-ridge-shop.example",
+            organization: "Blue Ridge Goods <b>Co</b>",
+            quantity: "48 jars",
+            target_date: "October 2026",
+            product_interest: "Sleep Salve, Lavender Soak",
+            message: "Looking for opening stockist pricing and case packs."
+          },
+          { ip: "198.51.100.60" }
+        ),
+        wholesaleEnv
+      );
+      eq(wholesaleRes.status, 200, "wholesale contact returns 200");
+      eq(await wholesaleRes.json(), { ok: true, sent: true }, "wholesale contact reports sent");
+      eq(resendCalls.length, 2, "wholesale contact sends owner notification + fixed confirmation");
+      eq(
+        resendCalls[0].body.to,
+        ["wholesale@yallternativeliving.com"],
+        "wholesale inquiry routes to WHOLESALE_NOTIFY_EMAIL when bound"
+      );
+      eq(
+        resendCalls[0].body.subject,
+        "[Wholesale / Retail Stockist] New message from Morgan",
+        "wholesale notification subject is prefixed with topic label"
+      );
+      ok(
+        resendCalls[0].body.text.includes("Topic: Wholesale / Retail Stockist") &&
+          resendCalls[0].body.text.includes("Business / Event: Blue Ridge Goods <b>Co</b>") &&
+          resendCalls[0].body.text.includes("Est. Quantity: 48 jars") &&
+          resendCalls[0].body.text.includes("Target Date: October 2026") &&
+          resendCalls[0].body.text.includes("Products of Interest: Sleep Salve, Lavender Soak"),
+        "wholesale plain-text notification includes all labeled scope rows"
+      );
+      ok(
+        resendCalls[0].body.html.includes("Blue Ridge Goods &lt;b&gt;Co&lt;/b&gt;") &&
+          resendCalls[0].body.html.includes("48 jars") &&
+          resendCalls[0].body.html.includes("October 2026") &&
+          resendCalls[0].body.html.includes("Sleep Salve, Lavender Soak"),
+        "wholesale HTML notification escapes and includes all structured fields"
+      );
+      eq(
+        resendCalls[1].body.reply_to,
+        "wholesale@yallternativeliving.com",
+        "wholesale confirmation reply_to points to WHOLESALE_NOTIFY_EMAIL"
+      );
+      eq(
+        resendCalls[1].body.text,
+        CONFIRMATIONS.contact.text,
+        "wholesale confirmation remains fixed-text without echoing user input"
+      );
+      ok(
+        !resendCalls[1].body.html.includes("Blue Ridge") &&
+          !resendCalls[1].body.html.includes("48 jars"),
+        "wholesale confirmation HTML never echoes organization or quantity"
+      );
+
+      // 11b. Custom/event bulk inquiry falls back to CONTACT_NOTIFY_EMAIL when WHOLESALE_NOTIFY_EMAIL unset
+      mockResend([{ status: 200 }, { status: 200 }]);
+      const customRes = await worker.fetch(
+        makeFormRequest(
+          "/api/contact",
+          {
+            topic: "custom",
+            name: "Jamie",
+            _replyto: "jamie@example.com",
+            organization: "Pride Market Table",
+            quantity: "60 lip balms",
+            target_date: "June 2026",
+            product_interest: "Custom scent lip balms",
+            message: "Can we do custom labels?"
+          },
+          { ip: "198.51.100.61" }
+        ),
+        baseEnv()
+      );
+      eq(customRes.status, 200, "custom bulk contact returns 200");
+      eq(
+        resendCalls[0].body.to,
+        ["hello@yallternativeliving.com"],
+        "custom bulk falls back to CONTACT_NOTIFY_EMAIL when WHOLESALE_NOTIFY_EMAIL is unset"
+      );
+      eq(
+        resendCalls[0].body.subject,
+        "[Custom Order / Event Bulk] New message from Jamie",
+        "custom bulk subject is prefixed with Custom Order / Event Bulk"
+      );
+      ok(
+        resendCalls[0].body.text.includes("Topic: Custom Order / Event Bulk") &&
+          resendCalls[0].body.text.includes("Business / Event: Pride Market Table"),
+        "custom bulk notification includes labeled rows"
+      );
+
+      // 11c. General inquiry stays routed to CONTACT_NOTIFY_EMAIL even when WHOLESALE_NOTIFY_EMAIL is bound
+      mockResend([{ status: 200 }, { status: 200 }]);
+      const generalRes = await worker.fetch(
+        makeFormRequest(
+          "/api/contact",
+          {
+            topic: "general",
+            name: "Casey",
+            _replyto: "casey@example.com",
+            message: "Checking on order #YL-1042"
+          },
+          { ip: "198.51.100.62" }
+        ),
+        wholesaleEnv
+      );
+      eq(generalRes.status, 200, "general contact returns 200");
+      eq(
+        resendCalls[0].body.to,
+        ["hello@yallternativeliving.com"],
+        "general inquiry routes to CONTACT_NOTIFY_EMAIL even when WHOLESALE_NOTIFY_EMAIL is bound"
+      );
+      eq(
+        resendCalls[0].body.subject,
+        "[General / Order Support] New message from Casey",
+        "general inquiry with topic=general prefixes subject with General / Order Support"
+      );
+      ok(
+        !resendCalls[0].body.text.includes("Business / Event:") &&
+          !resendCalls[0].body.text.includes("Est. Quantity:"),
+        "general inquiry omits blank optional bulk rows"
+      );
+    }
   } finally {
     global.fetch = originalFetch;
   }

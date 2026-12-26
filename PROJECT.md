@@ -3,10 +3,11 @@
 ## Architecture
 - **Tech Stack**: 100% Static HTML/CSS/JS with zero runtime framework dependencies.
 - **Data Pipeline**:
-  - Single Source of Truth in `assets/data/`: `content.json`, `products.json`, `events.json`, `site-reviews.json`, `journal/*.json` (one post per file), `quiz.json`, `social-feed.json`.
+  - Single Source of Truth in `assets/data/`: `content.json`, `products/*.json` (one file per product), `catalog-config.json` (product order, volume pricing, sales, bundles, FAQ, concerns, categories, and shop settings), `events.json`, `site-reviews.json`, `journal/*.json` (one post per file), `quiz.json`, `social-feed.json`.
   - Sveltia CMS configuration in `admin/config.yml`.
-  - Compiler `scripts/build-site-data.js` transforms JSON files into derived JS data objects (`assets/js/*-data.js`), replaces HTML comment markers (`<!--YL:...-->`), compiles `assets/data/footer.html` into 16 built static HTML pages (`offline.html` omits a footer), compiles `products/*.html`, and updates SEO/discovery files (`sitemap.xml`, `llms.txt`).
+  - Compiler `scripts/build-site-data.js` (`loadCatalog()`) compiles and overwrites `assets/data/products.json` (and `assets/data/product-draft-refs.json`) from `assets/data/products/*.json` and `assets/data/catalog-config.json`, transforms JSON files into derived JS data objects (`assets/js/*-data.js`), replaces HTML comment markers (`<!--YL:...-->`), compiles `assets/data/footer.html` into 16 built static HTML pages (`offline.html` omits a footer), compiles `products/*.html`, and updates SEO/discovery files (`sitemap.xml`, `llms.txt`).
   - Client-side runtime in `assets/js/main.js` and `assets/js/cart.js`.
+  - For the canonical npm scripts, minifier scope, and CI workflow inventory, see [AGENTS.md](AGENTS.md#3-maintenance-scripts--verification-pipeline).
 
 ## Feature Inventory
 | # | Feature | Description | Milestone | Source | Status |
@@ -16,7 +17,7 @@
 | 3 | Social Media Profile URLs in CMS & Footer | Owner-controlled profile URLs (Instagram, TikTok, Facebook, Etsy, Pinterest, YouTube) in `content.json.site.social` and `admin/config.yml`, dynamically compiled into `footer.html`, all static HTML pages, Schema.org `sameAs` JSON-LD, and `llms.txt`. | M1 | R2 | DONE |
 | 4 | Global Ritual Defaults | Fallback title and subtitle in `content.json.site.ritualDefaults` and `admin/config.yml`, consumed by `build-site-data.js` and `main.js` when product `ritualTitle` is omitted. | M1, M2 | R3 | DONE |
 | 5 | Pre-Order Batch Dates Merchandising | Optional `estimatedBatchDate` field in `products.json` and `admin/config.yml`, rendered on PDPs, catalog cards, and reflected in Schema.org `PreOrder` availability. | M1, M2 | R3 | DONE |
-| 6 | Apothecary Product Quiz Schema & Dynamic Engine | Decouple questions, symptom options, recommendation maps, and scoring weights into `assets/data/quiz.json` (merged into `YL_CONTENT.quiz` by the build, and `admin/config.yml`), dynamically rendered by `main.js` with full backward compatibility and 100% test contract preservation. | M1, M2 | R4 | DONE |
+| 6 | Apothecary Product Quiz Schema & Dynamic Engine | Decouple questions, symptom options, recommendation maps, and scoring weights into `assets/data/quiz.json` (merged into `YL_CONTENT.quiz` by the build, and `admin/config.yml`), dynamically rendered by `assets/js/shop-tools.js` with full backward compatibility and 100% test contract preservation. | M1, M2 | R4 | DONE |
 | 7 | Static QA Assertions & Unit Test Expansion | Expand `scripts/qa-check.js` with assertions for new CMS fields, regex guards, contrast tokens, social link sanitization, and referential integrity. Expand `scripts/build-site-data.test.js`, `scripts/main.test.js`, `scripts/cart.test.js`, `scripts/pdp-merchandising.test.js`. | M3 | QA Gates | DONE |
 | 8 | E2E Integration, a11y & Adversarial Verification | Full Puppeteer integration verification, axe-core WCAG 2.2 AA scans across all pages in light/dark themes, lint, format check, and forensic audit. | M4 | QA Gates | DONE |
 
@@ -51,22 +52,29 @@
    - `youtube`: string (URL, optional)
 4. **`site.ritualDefaults`**:
    - `title`: string ("Botanical Pairing")
-   - `subtitle`: string ("Pair this item with complementary botanicals crafted to work together.")
+   - `subtitle`: string ("Goods that pair well with this one.")
 5. **`products[].estimatedBatchDate`**:
    - string (e.g. "Late October 2026", optional)
 6. **`assets/data/quiz.json`** (merged into `YL_CONTENT.quiz` by the build):
+   - `eyebrow`: string
    - `title`: string
    - `subtitle`: string
-   - `eyebrow`: string
-   - `steps`: array of step objects with `step` (int), `id` (string), `heading` (string), `paramName` (string), `options` (array of objects with `value`, `label`, `description`, `recommendedProductIds`, `categories`, `matchBundles`, `matchFeatured`, `scoreWeight`).
+   - `buttonText`: string
+   - `modalTitle`: string
+   - `modalSubtitle`: string
+   - `questions`: array of question objects with `id` (string), `name` (string), `step` (int), `title` (string), and `options` (array of objects with `value`, `shopConcern`, `label`, `description`, `recommendedProductIds`, `recommendedBundleIds`, `categories`, `matchBundles`, `matchFeatured`, `scoreWeight`).
 
 ## Code Layout
 - `admin/config.yml`: Sveltia CMS schema definitions and widgets.
 - `assets/data/content.json`: Canonical content store.
-- `assets/data/products.json`: Canonical product catalog.
+- `assets/data/products/*.json`: Canonical per-product data files (one file per product).
+- `assets/data/catalog-config.json`: Canonical catalog-level configuration (order, pricing, sales, bundles, FAQ, concerns, categories, shop settings).
+- `assets/data/products.json`: Compiled product catalog artifact overwritten by `loadCatalog()` in `scripts/build-site-data.js` (generated — do not hand-edit).
 - `assets/data/footer.html`: Canonical footer markup template.
 - `scripts/build-site-data.js`: Compiler pipeline.
-- `assets/js/main.js`: Core client controller and quiz engine.
+- `assets/js/main.js`: Core client controller.
+- `assets/js/shop-tools.js`: Shop-only tools (custom box builder and apothecary quiz engine).
+- `assets/js/shared-cart.js`: Shop-only shared cart URL parser (`?cart=`).
 - `assets/js/cart.js`: Cart drawer controller and notice rendering.
 - `assets/css/styles.css`: Sitewide styles, announcement accents, quiz styles.
 - `assets/css/cart.css`: Cart drawer styles and seasonal notice styles.
@@ -195,7 +203,9 @@ selectors are excluded from both halves). Re-derive, never quote:
   2026-10-23: copy the scripts render from data (event cards, the cart
   drawer, bundle blurbs) is a literal in `assets/js/*.js`, and before that it
   could only be keyed through a hand-written manifest entry. The 58% dead-entry
-  rate this section used to report is 0% today (895 keys, 0 orphaned).
+  rate this section used to report is 0% today: `validateDictionaryCoverage`
+  enforces 0 orphaned entries across `assets/data/locales/en.json` on every
+  build.
 - **What is still deferred, and why.** `npm run i18n:new` reports strings the
   site shows that the dictionary lacks. On 2026-10-23, 126 were deferred: 69
   assembled at runtime from a template plus data ("+ Add $14", "Get directions
@@ -254,25 +264,35 @@ coverage first.
 
 ### `assets/js/locales-data.js`
 ```javascript
-window.YL_LOCALES = {
-  en: { meta: { code: "en", name: "English", dir: "ltr" }, phrases: { "nav.shop": "Shop", ... } },
-  es: { meta: { code: "es", name: "Español", dir: "ltr" }, phrases: { ... } }
-};
+// Browser globals initialized by assets/js/locales-data.js:
+// Per-locale phrase tables live in assets/js/locales/{en,es}.js, which register
+// their { meta, phrases } payloads into window.YL_LOCALES on demand.
+window.YL_LOCALES = window.YL_LOCALES || {};
+
+window.YL_LOCALE_MANIFEST = [
+  { code: "en", name: "English", dir: "ltr", src: "/assets/js/locales/en.js" },
+  { code: "es", name: "Español", dir: "ltr", src: "/assets/js/locales/es.js" }
+];
 
 // NOTE the real shape: protectedTerms + categories + rules.
 // An earlier draft of this document documented `{ protectedTerms, terms }`,
 // which does not exist.
 window.YL_BRAND_GLOSSARY = {
   protectedTerms: [ "Y'allternative Living", "Porch Sweep", "Calendula officinalis", ... ],
-  categories: { brand: [...], products: [...], bundles: [...], idioms: [...], botanicals: [...] },
+  categories: { brand: [...], products: [...], bundles: [...], venues: [...], idioms: [...], botanicals: [...] },
   rules: {
     preserveProtectedTerms: true,
     neverTranslateBrandName: true,
     preserveINCI: true,
     preserveProprietaryScents: true,
-    preserveFolkloreIdioms: true
+    preserveFolkloreIdioms: true,
+    preserveINCIScope: "ingredient-lists-only",
+    notes: { preserveINCI: "...", neverTranslateBrandName: "..." }
   }
 };
+
+// CommonJS exports (for Node tests):
+// module.exports = { LOCALE_MANIFEST, BRAND_GLOSSARY, YL_LOCALE_MANIFEST, YL_BRAND_GLOSSARY };
 ```
 
 ### `assets/js/translator.js` API

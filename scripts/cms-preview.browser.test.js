@@ -317,6 +317,31 @@ async function run() {
     const page = await browser.newPage();
     await page.evaluateOnNewDocument((port) => {
       window.__YL_GITHUB_API_BASE__ = `http://localhost:${port}/mock-github`;
+      window.__YL_TEST_CMS_LISTENERS__ = { preSave: [], postSave: [] };
+      let cmsRef;
+      Object.defineProperty(window, "CMS", {
+        configurable: true,
+        enumerable: true,
+        get() {
+          return cmsRef;
+        },
+        set(val) {
+          cmsRef = val;
+          if (val && typeof val.registerEventListener === "function" && !val.__ylTestWrapped) {
+            const orig = val.registerEventListener.bind(val);
+            val.registerEventListener = function (listener) {
+              if (listener && listener.name && typeof listener.handler === "function") {
+                if (!window.__YL_TEST_CMS_LISTENERS__[listener.name]) {
+                  window.__YL_TEST_CMS_LISTENERS__[listener.name] = [];
+                }
+                window.__YL_TEST_CMS_LISTENERS__[listener.name].push(listener.handler);
+              }
+              return orig(listener);
+            };
+            val.__ylTestWrapped = true;
+          }
+        }
+      });
     }, PORT);
     page.on("console", (msg) => {
       if (msg.type() === "error") {
@@ -448,14 +473,30 @@ async function run() {
     }
     console.log("  ✓ All 8 CMS preview templates render cleanly in Dark and Light themes");
 
-    // 2. Signed-out open -> 0 API calls, background inert, Tab trapped, Escape closes
-    await page.click("#fulfillment-toggle");
+    // 2. Signed-out state -> #fulfillment-toggle is hidden, and ?panel=fulfillment opens
+    // the signed-out dialog with 0 API calls, background inert, Tab trapped, Escape closes
+    const signedOutToggle = await page.evaluate(() => {
+      const toggle = document.getElementById("fulfillment-toggle");
+      return {
+        hidden: Boolean(toggle && toggle.hidden),
+        display: toggle ? window.getComputedStyle(toggle).display : ""
+      };
+    });
+    if (!signedOutToggle.hidden || signedOutToggle.display !== "none") {
+      throw new Error(
+        `#fulfillment-toggle must be hidden when signed out, got: ${JSON.stringify(signedOutToggle)}`
+      );
+    }
+    await page.goto(`http://localhost:${PORT}/admin/index.html?panel=fulfillment`, {
+      waitUntil: "networkidle2",
+      timeout: 20000
+    });
     await page.waitForSelector("#fulfillment-workspace:not([hidden])", { timeout: 5000 });
     const modalState = await page.evaluate(() => {
       const toggle = document.getElementById("fulfillment-toggle");
       const appText = document.getElementById("app").textContent;
       return {
-        toggleInert: Boolean(toggle && toggle.inert),
+        toggleInert: Boolean(toggle && (toggle.inert || toggle.closest("[inert]"))),
         appText
       };
     });
@@ -485,7 +526,10 @@ async function run() {
     await page.keyboard.press("Escape");
     const restoredAfterEsc = await page.evaluate(() => ({
       hidden: document.getElementById("fulfillment-workspace").hidden,
-      toggleInert: Boolean(document.getElementById("fulfillment-toggle").inert)
+      toggleInert: (() => {
+        const t = document.getElementById("fulfillment-toggle");
+        return Boolean(t && (t.inert || t.closest("[inert]")));
+      })()
     }));
     if (!restoredAfterEsc.hidden || restoredAfterEsc.toggleInert) {
       throw new Error(
@@ -506,8 +550,16 @@ async function run() {
     });
     await page.waitForFunction(
       () => {
+        const t = document.getElementById("fulfillment-toggle");
         const b = document.getElementById("fulfillment-badge");
-        return b && !b.hidden && b.textContent.trim() === "2";
+        return (
+          t &&
+          !t.hidden &&
+          window.getComputedStyle(t).display !== "none" &&
+          b &&
+          !b.hidden &&
+          b.textContent.trim() === "2"
+        );
       },
       { timeout: 5000 }
     );
@@ -566,8 +618,45 @@ async function run() {
       "  ✓ Publish Now shows live pending count (3), dispatches immediate workflow, and stays visible as a compact bar inside editors"
     );
 
-    // 3c. Unsaved-changes guard intercepts Back arrow when Save is enabled, lets clean exits through
-    const guardCheck = await page.evaluate(() => {
+    // 3c. Unsaved-changes guard: Save & Leave completion, preSave cancellation, and browser Back interception
+    const guardCheck = await page.evaluate(async () => {
+      const waitTick = (ms = 60) => new Promise((r) => setTimeout(r, ms));
+      const firePostSave = () => {
+        const list =
+          (window.__YL_TEST_CMS_LISTENERS__ && window.__YL_TEST_CMS_LISTENERS__.postSave) || [];
+        list.forEach((fn) => fn({ entry: {} }));
+      };
+      const fireInvalidPreSave = async () => {
+        const list =
+          (window.__YL_TEST_CMS_LISTENERS__ && window.__YL_TEST_CMS_LISTENERS__.preSave) || [];
+        let threw = false;
+        const mockContext = {
+          products: [],
+          catalogConfig: { categories: [{ id: "salves", label: "Salves" }] },
+          events: { upcoming: [], past: [] },
+          reviews: { reviews: [] },
+          content: {},
+          quiz: {}
+        };
+        for (const fn of list) {
+          try {
+            await fn(
+              {
+                entry: {
+                  collection: "products",
+                  slug: "invalid-product",
+                  data: { id: "invalid-product", name: "", price: -1 }
+                }
+              },
+              { context: mockContext }
+            );
+          } catch (_) {
+            threw = true;
+          }
+        }
+        return threw;
+      };
+
       let backFired = 0;
       let saveFired = 0;
       const bar = document.createElement("div");
@@ -589,51 +678,130 @@ async function run() {
       bar.appendChild(saveBtn);
       document.body.appendChild(bar);
 
+      // Build real history entries: collection list -> dirty entry editor
+      window.location.hash = "#/collections/products";
+      await waitTick();
       window.location.hash = "#/collections/products/entries/beard-salve";
-      window.dispatchEvent(new window.HashChangeEvent("hashchange"));
+      await waitTick();
 
-      // Dirty Back click -> blocked, opens dialog
-      backBtn.click();
       const dlg = document.getElementById("unsaved-guard-dialog");
+      const postSaveRegistered =
+        ((window.__YL_TEST_CMS_LISTENERS__ && window.__YL_TEST_CMS_LISTENERS__.postSave) || [])
+          .length > 0;
+
+      // 1) Dirty Back click -> blocked, opens dialog
+      backBtn.click();
       const openedOnDirty = Boolean(dlg && dlg.open);
       const backBlockedOnDirty = backFired === 0;
 
-      // "Save & Leave" -> closes dialog and clicks real Save button
+      // 2) "Save & Leave" -> closes dialog, clicks Save, waits for postSave, then exits
       document.getElementById("unsaved-guard-save").click();
       const savedViaGuard = saveFired === 1 && !dlg.open;
+      const stayedBeforePostSave = backFired === 0;
+      firePostSave();
+      const exitedAfterPostSave = backFired === 1 && !dlg.open;
 
-      // Dirty Back click again -> "Leave Without Saving" fires Back handler cleanly
+      // 3) "Save & Leave" blocked by preSave validation -> stays on editor even if postSave fires later
+      backBtn.click();
+      document.getElementById("unsaved-guard-save").click();
+      const validationBlockedSave = await fireInvalidPreSave();
+      const validationBannerVisible = !document.getElementById("cms-validation-banner").hidden;
+      firePostSave();
+      const stayedAfterValidationError = backFired === 1 && !dlg.open;
+      const dismissBtn = document.querySelector("#cms-validation-banner button");
+      if (dismissBtn) dismissBtn.click();
+
+      // 4) Dirty Back click again -> "Leave Without Saving" fires Back handler cleanly
       backBtn.click();
       document.getElementById("unsaved-guard-leave").click();
-      const leftViaGuard = backFired === 1 && !dlg.open;
+      const leftViaGuard = backFired === 2 && !dlg.open;
+      await waitTick(80);
 
-      // Clean editor (Save disabled) -> Back exits immediately with no dialog
+      // 5) Browser Back hash navigation on dirty editor -> intercepted, restores hash, opens dialog
+      let dialogOpenCount = 0;
+      const origShowModal = dlg.showModal.bind(dlg);
+      dlg.showModal = function () {
+        dialogOpenCount += 1;
+        return origShowModal();
+      };
+
+      window.history.back();
+      await waitTick(120);
+      const backHashRestored =
+        window.location.hash === "#/collections/products/entries/beard-salve";
+      const backHashOpenedOnce = Boolean(dlg.open) && dialogOpenCount === 1;
+
+      // Keep Editing keeps user on the editor route
+      document.getElementById("unsaved-guard-stay").click();
+      await waitTick();
+      const stayedOnKeepEditing =
+        !dlg.open && window.location.hash === "#/collections/products/entries/beard-salve";
+
+      // Browser Back again -> Leave Without Saving navigates to destination hash
+      window.history.back();
+      await waitTick(120);
+      const backPromptedAgain = Boolean(dlg.open) && dialogOpenCount === 2;
+      document.getElementById("unsaved-guard-leave").click();
+      await waitTick(120);
+      const navigatedOnHashLeave = !dlg.open && window.location.hash === "#/collections/products";
+
+      // Re-enter dirty editor -> Browser Back -> Save & Leave navigates to destination hash after postSave
+      window.location.hash = "#/collections/products/entries/beard-salve";
+      await waitTick(120);
+      window.history.back();
+      await waitTick(120);
+      document.getElementById("unsaved-guard-save").click();
+      await waitTick();
+      const hashStayedBeforePostSave =
+        !dlg.open && window.location.hash === "#/collections/products/entries/beard-salve";
+      firePostSave();
+      await waitTick(120);
+      const hashNavigatedAfterPostSave =
+        !dlg.open && window.location.hash === "#/collections/products";
+
+      // 6) Clean editor (Save disabled) -> Back button AND browser Back exit immediately with no dialog
+      window.location.hash = "#/collections/products/entries/beard-salve";
+      await waitTick(120);
       saveBtn.disabled = true;
       backBtn.click();
-      const cleanExitedImmediately = backFired === 2 && !dlg.open;
+      const cleanExitedImmediately = backFired === 3 && !dlg.open;
+      window.history.back();
+      await waitTick(120);
+      const cleanHashExitedImmediately =
+        !dlg.open && window.location.hash === "#/collections/products";
 
+      dlg.showModal = origShowModal;
       bar.remove();
       window.location.hash = "#/collections";
       window.dispatchEvent(new window.HashChangeEvent("hashchange"));
       return {
+        postSaveRegistered,
         openedOnDirty,
         backBlockedOnDirty,
         savedViaGuard,
+        stayedBeforePostSave,
+        exitedAfterPostSave,
+        validationBlockedSave,
+        validationBannerVisible,
+        stayedAfterValidationError,
         leftViaGuard,
-        cleanExitedImmediately
+        backHashRestored,
+        backHashOpenedOnce,
+        stayedOnKeepEditing,
+        backPromptedAgain,
+        navigatedOnHashLeave,
+        hashStayedBeforePostSave,
+        hashNavigatedAfterPostSave,
+        cleanExitedImmediately,
+        cleanHashExitedImmediately
       };
     });
-    if (
-      !guardCheck.openedOnDirty ||
-      !guardCheck.backBlockedOnDirty ||
-      !guardCheck.savedViaGuard ||
-      !guardCheck.leftViaGuard ||
-      !guardCheck.cleanExitedImmediately
-    ) {
+    const failedGuardChecks = Object.entries(guardCheck).filter(([, ok]) => !ok);
+    if (failedGuardChecks.length > 0) {
       throw new Error(`Unsaved-changes guard check failed: ${JSON.stringify(guardCheck)}`);
     }
     console.log(
-      "  ✓ Unsaved-changes guard prompts on Back when dirty, supports Save & Leave / Leave Without Saving, and skips when clean"
+      "  ✓ Unsaved-changes guard completes Save & Leave on postSave, stays on validation errors, guards browser Back hash nav, and skips when clean"
     );
 
     // 3d. Real-time product variant QA guard flags missing priceDelta=0 live and clears once fixed
@@ -946,11 +1114,16 @@ async function run() {
 
     const afterRace = await page.evaluate(() => ({
       appText: document.getElementById("app").textContent,
-      badgeHidden: document.getElementById("fulfillment-badge").hidden
+      badgeHidden: document.getElementById("fulfillment-badge").hidden,
+      toggleHidden: document.getElementById("fulfillment-toggle").hidden
     }));
-    if (afterRace.appText.includes("secret-pii@example.com") || !afterRace.badgeHidden) {
+    if (
+      afterRace.appText.includes("secret-pii@example.com") ||
+      !afterRace.badgeHidden ||
+      !afterRace.toggleHidden
+    ) {
       throw new Error(
-        `In-flight fetch re-painted PII after sign-out: ${JSON.stringify(afterRace)}`
+        `In-flight fetch re-painted PII or left toggle visible after sign-out: ${JSON.stringify(afterRace)}`
       );
     }
     console.log("  ✓ In-flight fetch aborted/discarded on sign-out (zero PII re-paint)");
@@ -973,6 +1146,15 @@ async function run() {
       waitUntil: "networkidle2",
       timeout: 20000
     });
+    // Step 7 signed out; restore signed-in session so authenticated CMS views show #fulfillment-toggle
+    await page.evaluate(() => {
+      localStorage.setItem(
+        "sveltia-cms.user",
+        JSON.stringify({ login: "savanna", token: "gho_test_valid_token" })
+      );
+      window.dispatchEvent(new StorageEvent("storage", { key: "sveltia-cms.user" }));
+    });
+    await page.waitForSelector("#fulfillment-toggle:not([hidden])", { timeout: 5000 });
 
     const mobileViewports = [
       { width: 320, height: 568 },
@@ -1018,12 +1200,15 @@ async function run() {
 
               const fulfillment = document.getElementById("fulfillment-toggle");
               const helpLink = document.getElementById("admin-help-link");
+              const overlayDock = document.getElementById("cms-overlay-dock");
               const publishControl = document.getElementById("publish-now-control");
               const publishBtn = document.getElementById("publish-now-btn");
               const publishStatus = document.getElementById("publish-now-status");
               const bannerStack = document.querySelector(".cms-banner-stack");
+              const claimsBanner = document.getElementById("cms-claims-banner");
               const validationBanner = document.getElementById("cms-validation-banner");
 
+              claimsBanner.hidden = true;
               publishControl.hidden = pubMode === "hidden";
               publishStatus.hidden = pubMode !== "status";
               publishStatus.textContent =
@@ -1032,10 +1217,14 @@ async function run() {
                   : "";
               validationBanner.hidden = false;
               validationBanner.innerHTML =
-                '<div class="cms-error-card__header"><p class="cms-error-card__title">Check before saving</p></div>' +
+                '<div class="cms-error-card__header"><p class="cms-error-card__title">Check before saving</p>' +
+                '<button type="button" class="cms-error-card__dismiss" aria-label="Dismiss">✕</button></div>' +
                 '<ul class="cms-error-card__list"><li class="cms-error-card__item"><p class="cms-error-card__msg">Price must be greater than $0.</p></li></ul>';
 
+              const dismissBtn = validationBanner.querySelector(".cms-error-card__dismiss");
+
               const rectOf = (el) => {
+                if (!el) return null;
                 const style = window.getComputedStyle(el);
                 if (el.hidden || style.display === "none") return null;
                 const r = el.getBoundingClientRect();
@@ -1064,25 +1253,44 @@ async function run() {
 
               const fRect = rectOf(fulfillment);
               const hRect = rectOf(helpLink);
+              const dockRect = rectOf(overlayDock);
               const pRect = rectOf(publishControl);
+              const pBtnRect = rectOf(publishBtn);
               const bRect = rectOf(bannerStack);
               const vRect = rectOf(validationBanner);
+              const dRect = rectOf(dismissBtn);
 
               return {
+                dockView: overlayDock ? overlayDock.getAttribute("data-cms-view") : null,
                 bannerView: bannerStack.getAttribute("data-cms-view"),
+                dockContainsBoth: Boolean(
+                  overlayDock &&
+                  overlayDock.contains(bannerStack) &&
+                  overlayDock.contains(publishControl)
+                ),
+                dockPointerEvents: overlayDock
+                  ? window.getComputedStyle(overlayDock).pointerEvents
+                  : null,
                 controlPointerEvents: window.getComputedStyle(publishControl).pointerEvents,
                 btnPointerEvents: window.getComputedStyle(publishBtn).pointerEvents,
+                dismissPointerEvents: dismissBtn
+                  ? window.getComputedStyle(dismissBtn).pointerEvents
+                  : null,
                 fRect,
                 hRect,
+                dockRect,
                 pRect,
+                pBtnRect,
                 bRect,
                 vRect,
+                dRect,
                 fOverlapsH: overlaps(fRect, hRect),
                 fOverlapsP: overlaps(fRect, pRect),
                 fOverlapsB: overlaps(fRect, bRect),
                 hOverlapsP: overlaps(hRect, pRect),
                 hOverlapsB: overlaps(hRect, bRect),
                 pOverlapsB: overlaps(pRect, bRect),
+                bannerToPublishGap: pRect && bRect ? pRect.top - bRect.bottom : null,
                 bottomNavTop: vpHeight - 56
               };
             },
@@ -1090,14 +1298,24 @@ async function run() {
           );
 
           const label = `${vp.width}x${vp.height} ${vc.expectedView} publish=${mode}`;
+          if (!check.dockContainsBoth || check.dockView !== vc.expectedView) {
+            throw new Error(
+              `[${label}] Expected #cms-overlay-dock to contain banners & publish control with data-cms-view='${vc.expectedView}', got ${JSON.stringify({ dockContainsBoth: check.dockContainsBoth, dockView: check.dockView })}`
+            );
+          }
           if (check.bannerView !== vc.expectedView) {
             throw new Error(
               `[${label}] Expected .cms-banner-stack data-cms-view='${vc.expectedView}', got '${check.bannerView}'`
             );
           }
-          if (check.controlPointerEvents !== "none" || check.btnPointerEvents !== "auto") {
+          if (
+            check.dockPointerEvents !== "none" ||
+            check.controlPointerEvents !== "none" ||
+            check.btnPointerEvents !== "auto" ||
+            check.dismissPointerEvents !== "auto"
+          ) {
             throw new Error(
-              `[${label}] Expected pointer-events none/auto on publish control/btn, got ${check.controlPointerEvents}/${check.btnPointerEvents}`
+              `[${label}] Expected pointer-events none/none/auto/auto on dock/control/btn/dismiss, got ${check.dockPointerEvents}/${check.controlPointerEvents}/${check.btnPointerEvents}/${check.dismissPointerEvents}`
             );
           }
           if (vc.expectFulfillmentVisible && !check.fRect) {
@@ -1109,6 +1327,18 @@ async function run() {
           if (!check.hRect) {
             throw new Error(`[${label}] Expected .admin-help-link to be visible`);
           }
+          for (const [ctrlName, ctrlRect] of [
+            ["#fulfillment-toggle", check.fRect],
+            ["#admin-help-link", check.hRect],
+            ["#publish-now-btn", check.pRect ? check.pBtnRect : null],
+            [".cms-error-card__dismiss", check.dRect]
+          ]) {
+            if (ctrlRect && (ctrlRect.width < 44 || ctrlRect.height < 44)) {
+              throw new Error(
+                `[${label}] Mobile tap target ${ctrlName} below 44x44px: ${ctrlRect.width.toFixed(1)}x${ctrlRect.height.toFixed(1)}`
+              );
+            }
+          }
           if (
             check.fOverlapsH ||
             check.fOverlapsP ||
@@ -1119,6 +1349,11 @@ async function run() {
           ) {
             throw new Error(
               `[${label}] Overlay bounding-box overlap detected: ${JSON.stringify(check)}`
+            );
+          }
+          if (check.bannerToPublishGap !== null && check.bannerToPublishGap < 7.5) {
+            throw new Error(
+              `[${label}] Expected >= 8px gap between .cms-banner-stack and #publish-now-control, got ${check.bannerToPublishGap.toFixed(1)}px`
             );
           }
           if (vc.hasBottomNav) {
@@ -1144,14 +1379,130 @@ async function run() {
       }
     }
 
-    // Desktop editor specificity check: status visible must keep .cms-banner-stack at bottom: 58px
-    // and keep #admin-help-link visible as a compact bottom-left pill with zero overlap
+    // 8b. 375x812 multi-line publish error + dual banners + simulated visualViewport keyboard offset
+    await page.setViewport({ width: 375, height: 812 });
+    const mobileStress = await page.evaluate(() => {
+      window.location.hash = "#/collections/products/entries/sleep-salve";
+      window.dispatchEvent(new window.HashChangeEvent("hashchange"));
+
+      const overlayDock = document.getElementById("cms-overlay-dock");
+      const helpLink = document.getElementById("admin-help-link");
+      const publishControl = document.getElementById("publish-now-control");
+      const publishStatus = document.getElementById("publish-now-status");
+      const publishBtn = document.getElementById("publish-now-btn");
+      const bannerStack = document.querySelector(".cms-banner-stack");
+      const claimsBanner = document.getElementById("cms-claims-banner");
+      const validationBanner = document.getElementById("cms-validation-banner");
+
+      publishControl.hidden = false;
+      publishStatus.hidden = false;
+      publishStatus.setAttribute("data-tone", "error");
+      publishStatus.textContent =
+        "Publish check failed: Sleep Salve variant priceDelta must include a base 0 option before the storefront build can deploy your saved edits.";
+      claimsBanner.hidden = false;
+      claimsBanner.innerHTML =
+        '<div class="cms-error-card__header"><p class="cms-error-card__title">Claims heads-up</p>' +
+        '<button type="button" class="cms-error-card__dismiss" aria-label="Dismiss">✕</button></div>' +
+        '<ul class="cms-error-card__list"><li class="cms-error-card__item"><p class="cms-error-card__msg">Avoid medical claims in description.</p></li></ul>';
+      validationBanner.hidden = false;
+      validationBanner.innerHTML =
+        '<div class="cms-error-card__header"><p class="cms-error-card__title">Check before saving</p>' +
+        '<button type="button" class="cms-error-card__dismiss" aria-label="Dismiss">✕</button></div>' +
+        '<ul class="cms-error-card__list"><li class="cms-error-card__item"><p class="cms-error-card__msg">Price must be greater than $0.</p></li></ul>';
+
+      const rectOf = (el) => {
+        const r = el.getBoundingClientRect();
+        return {
+          top: r.top,
+          right: r.right,
+          bottom: r.bottom,
+          left: r.left,
+          width: r.width,
+          height: r.height
+        };
+      };
+      const overlaps = (a, b) =>
+        a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
+
+      const beforeDock = rectOf(overlayDock);
+      const beforeP = rectOf(publishControl);
+      const beforeB = rectOf(bannerStack);
+      const beforeH = rectOf(helpLink);
+      const beforeBtn = rectOf(publishBtn);
+      const beforeStatus = rectOf(publishStatus);
+
+      // Simulate virtual keyboard shrinking visualViewport.height from 812 -> 480 (332px inset)
+      let keyboardOffsetCss = "";
+      let afterDock = null;
+      let afterP = null;
+      let afterB = null;
+      let restoredOffsetCss = "";
+      if (window.visualViewport) {
+        Object.defineProperty(window.visualViewport, "height", {
+          configurable: true,
+          get: () => 480
+        });
+        window.visualViewport.dispatchEvent(new window.Event("resize"));
+        keyboardOffsetCss = window
+          .getComputedStyle(document.documentElement)
+          .getPropertyValue("--cms-keyboard-offset")
+          .trim();
+        afterDock = rectOf(overlayDock);
+        afterP = rectOf(publishControl);
+        afterB = rectOf(bannerStack);
+        delete window.visualViewport.height;
+        window.visualViewport.dispatchEvent(new window.Event("resize"));
+        restoredOffsetCss = window
+          .getComputedStyle(document.documentElement)
+          .getPropertyValue("--cms-keyboard-offset")
+          .trim();
+      }
+      claimsBanner.hidden = true;
+
+      return {
+        beforeDock,
+        beforeP,
+        beforeB,
+        beforeH,
+        beforeBtn,
+        beforeStatusHeight: beforeStatus.height,
+        beforeGap: beforeP.top - beforeB.bottom,
+        beforeOverlaps:
+          overlaps(beforeP, beforeB) || overlaps(beforeH, beforeP) || overlaps(beforeH, beforeB),
+        keyboardOffsetCss,
+        afterDock,
+        afterGap: afterP && afterB ? afterP.top - afterB.bottom : null,
+        afterOverlaps: afterP && afterB ? overlaps(afterP, afterB) : false,
+        restoredOffsetCss
+      };
+    });
+    if (
+      mobileStress.beforeOverlaps ||
+      mobileStress.beforeGap < 7.5 ||
+      mobileStress.beforeDock.top < 0 ||
+      mobileStress.beforeStatusHeight < 48 ||
+      mobileStress.keyboardOffsetCss !== "332px" ||
+      !mobileStress.afterDock ||
+      mobileStress.afterDock.bottom >= mobileStress.beforeDock.bottom - 300 ||
+      mobileStress.afterDock.top < 0 ||
+      mobileStress.afterOverlaps ||
+      mobileStress.afterGap < 7.5 ||
+      mobileStress.restoredOffsetCss !== "0px"
+    ) {
+      throw new Error(
+        `375x812 multi-line + visualViewport keyboard check failed: ${JSON.stringify(mobileStress)}`
+      );
+    }
+
+    // Desktop editor check: unified dock keeps .cms-banner-stack >= 8px above #publish-now-control
+    // and keeps #admin-help-link visible as a compact bottom-left pill with zero overlap
     await page.setViewport({ width: 1280, height: 800 });
     const desktopEditor = await page.evaluate(() => {
       window.location.hash = "#/collections/products/entries/sleep-salve";
       window.dispatchEvent(new window.HashChangeEvent("hashchange"));
 
       const helpLink = document.getElementById("admin-help-link");
+      const overlayDock = document.getElementById("cms-overlay-dock");
       const publishControl = document.getElementById("publish-now-control");
       const publishStatus = document.getElementById("publish-now-status");
       const bannerStack = document.querySelector(".cms-banner-stack");
@@ -1169,8 +1520,9 @@ async function run() {
       const boxOverlaps = (a, b) =>
         a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
       return {
+        dockView: overlayDock ? overlayDock.getAttribute("data-cms-view") : null,
         bannerView: bannerStack.getAttribute("data-cms-view"),
-        bannerBottomCss: window.getComputedStyle(bannerStack).bottom,
+        bannerToPublishGap: pRect.top - bRect.bottom,
         helpDisplay: hStyle.display,
         helpHeight: hRect.height,
         helpLeft: hRect.left,
@@ -1179,19 +1531,18 @@ async function run() {
       };
     });
     if (
+      desktopEditor.dockView !== "editor" ||
       desktopEditor.bannerView !== "editor" ||
-      desktopEditor.bannerBottomCss !== "58px" ||
+      desktopEditor.bannerToPublishGap < 7.5 ||
       desktopEditor.helpDisplay === "none" ||
       desktopEditor.helpHeight < 32 ||
       desktopEditor.helpLeft > 24 ||
       desktopEditor.overlaps
     ) {
-      throw new Error(
-        `Desktop editor banner specificity check failed: ${JSON.stringify(desktopEditor)}`
-      );
+      throw new Error(`Desktop editor banner dock check failed: ${JSON.stringify(desktopEditor)}`);
     }
     console.log(
-      "  ✓ Mobile overlay stacking (320x568, 375x812, 390x844) & desktop editor banner specificity verified"
+      "  ✓ Mobile overlay dock (320x568, 375x812, 390x844), 44x44px tap targets, keyboard offset & desktop editor verified"
     );
 
     // 9. Zero unexpected console errors

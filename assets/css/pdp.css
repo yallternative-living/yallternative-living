@@ -566,6 +566,7 @@ a.pdp-ritual-item-name:focus-visible {
 .pdp-sticky-variant-group {
   margin: 10px 0 0;
   gap: 8px;
+  min-width: 0;
 }
 
 .pdp-sticky-add-btn {
@@ -665,6 +666,12 @@ a.pdp-ritual-item-name:focus-visible {
 
 :root[data-theme="light"] .pdp-bundle-jump-arrow {
   color: var(--whiskey-dim, #8f4c14);
+}
+
+.pdp-bundle-jump[hidden],
+.pdp-bundles-section[hidden],
+.pdp-bundles-section .card[hidden] {
+  display: none;
 }
 
 .pdp-bundles-section {

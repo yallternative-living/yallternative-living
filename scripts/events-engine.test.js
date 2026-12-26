@@ -1109,6 +1109,231 @@ assert(
   "both #toggleAllPastEvents buttons declare explicit type='button'"
 );
 
+// Regression tests: every dynamically rendered event/workshop control emits a
+// valid data-i18n-vars="..." JSON attribute that assets/js/translator.js
+// parses and substitutes in Spanish (es).
+{
+  function decodeHtmlEntities(str) {
+    return String(str)
+      .replace(/&quot;/g, '"')
+      .replace(/&#39;/g, "'")
+      .replace(/&lt;/g, "<")
+      .replace(/&gt;/g, ">")
+      .replace(/&amp;/g, "&");
+  }
+
+  function parseElementTagFromHtml(html, attrMatcher) {
+    const tagRe = /<([a-zA-Z0-9-]+)\b([^>]*)>/g;
+    let match;
+    while ((match = tagRe.exec(html)) !== null) {
+      const tagName = match[1];
+      const attrSrc = match[2];
+      if (!attrMatcher.test(attrSrc)) continue;
+      const node = createMockElement(tagName);
+      node.nodeType = 1;
+      node.childNodes = [];
+      const attrRe = /([a-zA-Z0-9:-]+)="([^"]*)"/g;
+      let am;
+      while ((am = attrRe.exec(attrSrc)) !== null) {
+        node.setAttribute(am[1], decodeHtmlEntities(am[2]));
+      }
+      const closeIdx = html.indexOf("</" + tagName + ">", match.index + match[0].length);
+      if (closeIdx !== -1) {
+        node.textContent = decodeHtmlEntities(
+          html.slice(match.index + match[0].length, closeIdx).replace(/<[^>]*>/g, "")
+        );
+      }
+      return node;
+    }
+    return null;
+  }
+
+  require("../assets/js/locales/en.js");
+  require("../assets/js/locales/es.js");
+  const translator = require("../assets/js/translator.js");
+
+  // 1. Past-events carousel dots (tpl.goToSlide) & #toggleAllPastEvents (tpl.allPastPopups)
+  const pastSamples = [1, 2, 3, 4].map((n) => ({
+    id: "i18n-past-" + n,
+    date: "2026-0" + n + "-01",
+    dateLabel: "Date " + n,
+    name: "Past Market " + n,
+    type: "Pop-Up Market",
+    location: "Greenville, SC"
+  }));
+  const appendedContainers = [];
+  const pastContainer = createMockElement("div");
+  pastContainer.appendChild = (child) => {
+    appendedContainers.push(child);
+    return child;
+  };
+  main.renderPastEventsCarousel(pastContainer, pastSamples);
+
+  const dotEl = parseElementTagFromHtml(
+    pastContainer.innerHTML,
+    /data-i18n-tpl-aria-label="tpl\.goToSlide"/
+  );
+  assert(Boolean(dotEl), "carousel dot renders with data-i18n-tpl-aria-label='tpl.goToSlide'");
+  assert(
+    dotEl && dotEl.hasAttribute("data-i18n-vars"),
+    "carousel dot emits a data-i18n-vars attribute"
+  );
+  eq(
+    dotEl ? JSON.parse(dotEl.getAttribute("data-i18n-vars")) : null,
+    { n: 1 },
+    "carousel dot data-i18n-vars parses to { n: 1 }"
+  );
+  translator.translateNode(dotEl, "es");
+  eq(
+    dotEl.getAttribute("aria-label"),
+    "Ir a la diapositiva 1",
+    "translator.js substitutes {n} in Spanish for carousel dot aria-label"
+  );
+
+  const toggleHtml = appendedContainers.map((c) => c.innerHTML).join("");
+  const toggleEl = parseElementTagFromHtml(toggleHtml, /id="toggleAllPastEvents"/);
+  assert(Boolean(toggleEl), "#toggleAllPastEvents renders in past-events footer");
+  assert(
+    toggleEl && toggleEl.hasAttribute("data-i18n-vars"),
+    "#toggleAllPastEvents emits a data-i18n-vars attribute"
+  );
+  eq(
+    toggleEl ? JSON.parse(toggleEl.getAttribute("data-i18n-vars")) : null,
+    { count: 4 },
+    "#toggleAllPastEvents data-i18n-vars parses to { count: 4 }"
+  );
+  translator.translateNode(toggleEl, "es");
+  eq(
+    toggleEl.textContent,
+    "Ver todos los mercados anteriores (4)",
+    "translator.js substitutes {count} in Spanish for #toggleAllPastEvents"
+  );
+
+  // 2. On-site workshop ticket button (tpl.buyTickets)
+  const onsiteWorkshopHtml = main.eventCardHTML({
+    id: "i18n-onsite-workshop",
+    kind: "workshop",
+    date: "2099-10-18",
+    dateLabel: "October 18, 2099",
+    name: "Herbcraft & Potions",
+    type: "Workshop",
+    location: "Landrum, SC",
+    ticketId: "ws-herbcraft",
+    price: 45,
+    spots: 12
+  });
+  const buyTicketsEl = parseElementTagFromHtml(
+    onsiteWorkshopHtml,
+    /data-i18n-tpl="tpl\.buyTickets"/
+  );
+  assert(Boolean(buyTicketsEl), "on-site workshop emits data-i18n-tpl='tpl.buyTickets'");
+  assert(
+    buyTicketsEl && buyTicketsEl.hasAttribute("data-i18n-vars"),
+    "on-site workshop ticket button emits a data-i18n-vars attribute"
+  );
+  eq(
+    buyTicketsEl ? JSON.parse(buyTicketsEl.getAttribute("data-i18n-vars")) : null,
+    { price: "$45" },
+    "on-site workshop data-i18n-vars parses to { price: '$45' }"
+  );
+  translator.translateNode(buyTicketsEl, "es");
+  eq(
+    buyTicketsEl.textContent,
+    "Comprar boletos — $45",
+    "translator.js substitutes {price} in Spanish for tpl.buyTickets"
+  );
+
+  // 3. External workshop ticket button (tpl.getTickets)
+  const externalWorkshopHtml = main.eventCardHTML({
+    id: "i18n-external-workshop",
+    kind: "workshop",
+    date: "2099-11-08",
+    dateLabel: "November 8, 2099",
+    name: "Tincture Making 101",
+    type: "Workshop",
+    location: "Greenville, SC",
+    ticketUrl: "https://example.com/tickets",
+    price: 35
+  });
+  const getTicketsEl = parseElementTagFromHtml(
+    externalWorkshopHtml,
+    /data-i18n-tpl="tpl\.getTickets"/
+  );
+  assert(Boolean(getTicketsEl), "external workshop emits data-i18n-tpl='tpl.getTickets'");
+  assert(
+    getTicketsEl && getTicketsEl.hasAttribute("data-i18n-vars"),
+    "external workshop ticket span emits a data-i18n-vars attribute"
+  );
+  eq(
+    getTicketsEl ? JSON.parse(getTicketsEl.getAttribute("data-i18n-vars")) : null,
+    { price: "$35" },
+    "external workshop data-i18n-vars parses to { price: '$35' }"
+  );
+  translator.translateNode(getTicketsEl, "es");
+  eq(
+    getTicketsEl.textContent,
+    "Conseguir boletos — $35",
+    "translator.js substitutes {price} in Spanish for tpl.getTickets"
+  );
+
+  // 4. Google Maps & Apple Maps direction links (tpl.directionsGoogle, tpl.directionsApple)
+  const mapEventHtml = main.eventCardHTML({
+    id: "i18n-map-event",
+    date: "2099-09-20",
+    dateLabel: "September 20, 2099",
+    name: "Y'all's Night Market",
+    type: "Night Market",
+    location: "Spartanburg, SC"
+  });
+  const googleMapsEl = parseElementTagFromHtml(
+    mapEventHtml,
+    /data-i18n-tpl-aria-label="tpl\.directionsGoogle"/
+  );
+  assert(
+    Boolean(googleMapsEl),
+    "map directions emit data-i18n-tpl-aria-label='tpl.directionsGoogle'"
+  );
+  assert(
+    googleMapsEl && googleMapsEl.hasAttribute("data-i18n-vars"),
+    "Google Maps link emits a data-i18n-vars attribute"
+  );
+  eq(
+    googleMapsEl ? JSON.parse(googleMapsEl.getAttribute("data-i18n-vars")) : null,
+    { event: "Y'all's Night Market" },
+    "Google Maps data-i18n-vars parses to { event: \"Y'all's Night Market\" }"
+  );
+  translator.translateNode(googleMapsEl, "es");
+  eq(
+    googleMapsEl.getAttribute("aria-label"),
+    "Cómo llegar a Y'all's Night Market con Google Maps",
+    "translator.js substitutes {event} in Spanish for tpl.directionsGoogle"
+  );
+
+  const appleMapsEl = parseElementTagFromHtml(
+    mapEventHtml,
+    /data-i18n-tpl-aria-label="tpl\.directionsApple"/
+  );
+  assert(
+    Boolean(appleMapsEl),
+    "map directions emit data-i18n-tpl-aria-label='tpl.directionsApple'"
+  );
+  assert(
+    appleMapsEl && appleMapsEl.hasAttribute("data-i18n-vars"),
+    "Apple Maps link emits a data-i18n-vars attribute"
+  );
+  eq(
+    appleMapsEl ? JSON.parse(appleMapsEl.getAttribute("data-i18n-vars")) : null,
+    { event: "Y'all's Night Market" },
+    "Apple Maps data-i18n-vars parses to { event: \"Y'all's Night Market\" }"
+  );
+  translator.translateNode(appleMapsEl, "es");
+  eq(
+    appleMapsEl.getAttribute("aria-label"),
+    "Cómo llegar a Y'all's Night Market con Apple Maps",
+    "translator.js substitutes {event} in Spanish for tpl.directionsApple"
+  );
+}
+
 const eventsHtmlSource = fs.readFileSync(path.join(__dirname, "..", "events.html"), "utf8");
 assert(
   eventsHtmlSource.indexOf('<h2 id="recentAppearancesHeading">') !== -1 &&

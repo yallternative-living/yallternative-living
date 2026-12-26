@@ -245,6 +245,54 @@ function validateImageDir(imgDir) {
   return { sources: sources, collidingPairs: collidingPairs };
 }
 
+/**
+ * Finds stray generated files inside `assets/img/` using the image manifest
+ * and `resolveSourceImages` instead of filename-suffix heuristics.
+ *
+ * - Any `.avif` file in `assets/img/` is always flagged (AVIFs are always
+ *   generated variants and belong in `assets/img-optimized/`).
+ * - Any `.webp` file in `assets/img/` that `resolveSourceImages` registers as
+ *   a source AND is recorded as a source key in `manifest` (`assets/img/<f>`)
+ *   is allowed (including numeric-suffix Sveltia uploads like `img-480.webp`
+ *   or `photo-jpg-192.webp`).
+ * - Any `.webp` file in `assets/img/` that is neither skipped (`shouldSkip`)
+ *   nor present as a registered source key in `manifest` is flagged.
+ *
+ * @param {!Array<string>} dirEntries Non-directory filenames in `assets/img/`.
+ * @param {!Object<string, !Object>} manifest Loaded `YL_IMAGES` manifest object.
+ * @return {!Array<{file: string, reason: string}>}
+ */
+function findStrayFilesInImgDir(dirEntries, manifest) {
+  const entries = Array.isArray(dirEntries) ? dirEntries : [];
+  const manifestObj = manifest && typeof manifest === "object" ? manifest : {};
+  const registeredSources = new Set(
+    resolveSourceImages(entries).map(function (s) {
+      return s.filename;
+    })
+  );
+  const stray = [];
+  entries.forEach(function (f) {
+    if (/\.avif$/i.test(f)) {
+      stray.push({
+        file: f,
+        reason: "stray .avif file (move/regenerate variants into assets/img-optimized/)"
+      });
+      return;
+    }
+    if (/\.webp$/i.test(f) && !shouldSkip(f)) {
+      const key = "assets/img/" + f;
+      if (!registeredSources.has(f) || !Object.prototype.hasOwnProperty.call(manifestObj, key)) {
+        stray.push({
+          file: f,
+          reason:
+            "unregistered .webp inside assets/img/ (run npm run optimize-images or move variants into assets/img-optimized/)"
+        });
+      }
+    }
+  });
+  return stray;
+}
+
 function variantPrefixMatches(entry, expectedPrefix) {
   if (!entry || !entry.variants) return false;
   const avif = entry.variants.avif || [];
@@ -823,6 +871,7 @@ if (typeof module !== "undefined" && module.exports) {
     shouldSkip,
     resolveSourceImages,
     validateImageDir,
+    findStrayFilesInImgDir,
     variantPrefixMatches,
     optimizeOne,
     writeManifest,

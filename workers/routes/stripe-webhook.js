@@ -32,7 +32,10 @@
  * marketing discount is Stripe's business, not the ledger's.
  */
 
-import { escapeHtml, json } from "./http.js";
+import { ClientError, escapeHtml, json } from "./http.js";
+import { readBoundedRequest } from "./photo-uploads.js";
+
+const MAX_WEBHOOK_BYTES = 1024 * 1024;
 import {
   buyerEmailOf,
   createTaxTransactionFromCalculation,
@@ -65,11 +68,13 @@ import { giftCardLedger, LedgerError } from "../state/gift-card-ledger.js";
 import {
   commitPromoRedemption,
   countPromoRedemptions,
+  extendPromoRedemption,
   releasePromoRedemption
 } from "../state/promo-redemptions.js";
 import {
   creditLoyaltyForOrder,
   retentionConfig,
+  revokeLoyaltyForOrder,
   scheduleOrderSequence,
   scheduleRecoveryEmail
 } from "./retention-emails.js";
@@ -91,7 +96,7 @@ import { deliveryKindOf } from "../state/stripe-orders.js";
 import { giftNoteLink, giftNotesOf } from "./gift-note.js";
 import { loadOrderCatalog, productsNeedingChoice, sizeConfirmationEmail } from "./order-digest.js";
 import { emailShipNotice } from "./ship-notice.js";
-import { loadEvents, loadSiteSettings } from "../state/site-data.js";
+import { loadEvents, loadSiteSettings, normalizeLoyaltyConfig } from "../state/site-data.js";
 import { claimEvent, getEvent, markEventDone, releaseEvent } from "../state/webhook-events.js";
 import { alertOwner, maskGiftCardCode } from "./alerts.js";
 import { ensureSchema } from "../state/migrations.js";
@@ -953,6 +958,9 @@ export function buyerOrderConfirmationEmail(session, items, opts = {}) {
   const isGift = metadata.is_gift_order === "true" || notes.length > 0;
   const buyerName = oneLine(session && session.customer_details && session.customer_details.name);
   const loyaltyPoints = Math.max(0, Math.floor(Number(opts.loyaltyPoints) || 0));
+  const loyalty = normalizeLoyaltyConfig(opts.loyalty || opts.site);
+  const showLoyalty = loyalty.enabled && loyaltyPoints > 0;
+  const loyaltyUnit = loyaltyPoints === 1 ? loyalty.singular : loyalty.name;
   const totalDisplay = Number.isFinite(totalCents) ? dollars(totalCents) : "";
 
   const sessionId = String((session && session.id) || "");
@@ -1070,9 +1078,9 @@ export function buyerOrderConfirmationEmail(session, items, opts = {}) {
   }
   textParts.push(fulfillmentText, "");
 
-  if (loyaltyPoints > 0) {
+  if (showLoyalty) {
     textParts.push(
-      `Alt-Points earned: +${loyaltyPoints} ${loyaltyPoints === 1 ? "point" : "points"} credited to your email.`,
+      `${loyalty.name} earned: +${loyaltyPoints} ${loyaltyUnit} credited to your email.`,
       ""
     );
   }
@@ -1121,12 +1129,11 @@ export function buyerOrderConfirmationEmail(session, items, opts = {}) {
       "</table>"
     : "";
 
-  const htmlLoyalty =
-    loyaltyPoints > 0
-      ? emailP(
-          `<strong>Alt-Points earned:</strong> You picked up <strong>+${escapeHtml(String(loyaltyPoints))} ${loyaltyPoints === 1 ? "point" : "points"}</strong> on this order.`
-        )
-      : "";
+  const htmlLoyalty = showLoyalty
+    ? emailP(
+        `<strong>${escapeHtml(loyalty.name)} earned:</strong> You picked up <strong>+${escapeHtml(String(loyaltyPoints))} ${escapeHtml(loyaltyUnit)}</strong> on this order.`
+      )
+    : "";
 
   const htmlGift = isGift
     ? emailP(
@@ -1192,8 +1199,11 @@ async function sendBuyerOrderConfirmation(session, env, ctx, to, opts) {
         console.warn("Non-fatal: failed to load events for pickup email:", err && err.message);
       }
     }
+    const loyalty = normalizeLoyaltyConfig(site);
     const body = buyerOrderConfirmationEmail(session, items, {
       ...(opts || {}),
+      loyalty,
+      loyaltyPoints: loyalty.enabled ? opts && opts.loyaltyPoints : 0,
       pickupEvent,
       intro: automations.orderConfirmationIntro,
       truncated,
@@ -1750,6 +1760,11 @@ async function handleChargeRefunded(charge, env, ctx) {
   }
 
   const revoked = await revokePurchasedGiftCards(session, env, ctx, "order_refunded", charge.id);
+  try {
+    await revokeLoyaltyForOrder(env, session.id, "order_refunded");
+  } catch (err) {
+    console.warn("stripe-webhook: refund loyalty revoke failed:", err && err.message);
+  }
   if (!redemptions.length) {
     return revoked.cancelledDeliveries > 0 || revoked.voided.length > 0 ? { revoked } : null;
   }
@@ -2144,6 +2159,11 @@ export async function handleDisputeCreated(dispute, env, ctx) {
       if (disputedSession) {
         await revokePurchasedGiftCards(disputedSession, env, ctx, "order_disputed", disputeId);
       }
+      const loyaltyOrderId =
+        (disputedSession && disputedSession.id) || (order && order.session_id) || "";
+      if (loyaltyOrderId) {
+        await revokeLoyaltyForOrder(env, loyaltyOrderId, "order_disputed");
+      }
     } catch (err) {
       console.warn("stripe-webhook: dispute gift-card revoke failed:", err && err.message);
     }
@@ -2330,8 +2350,11 @@ function isExpressPaymentIntent(pi) {
  * identically to Checkout Sessions.
  */
 function parseExpressLineItems(metadata) {
-  const raw = metadata && metadata.yl_items;
-  if (!raw || typeof raw !== "string") return [];
+  const m = metadata || {};
+  const raw = [m.yl_items, m.yl_items_1, m.yl_items_2, m.yl_items_3, m.yl_items_4]
+    .filter((v) => typeof v === "string" && v.length > 0)
+    .join("");
+  if (!raw) return [];
   try {
     const parsed = JSON.parse(raw);
     if (!Array.isArray(parsed)) return [];
@@ -2340,18 +2363,22 @@ function parseExpressLineItems(metadata) {
       .map((entry) => {
         const qty = Math.max(1, Number(entry.q) || 1);
         const unitAmount = Math.max(0, Number(entry.a) || 0);
+        const baseName = String(entry.n || entry.id || "Item");
+        const variant = typeof entry.v === "string" ? entry.v.trim() : "";
+        const fullName =
+          variant && !baseName.endsWith(` (${variant})`) ? `${baseName} (${variant})` : baseName;
         return {
-          description: String(entry.n || entry.id || "Item"),
+          description: fullName,
           quantity: qty,
           amount_subtotal: unitAmount * qty,
           amount_total: unitAmount * qty,
           price: {
             unit_amount: unitAmount,
             product: {
-              name: String(entry.n || entry.id || "Item"),
+              name: fullName,
               metadata: {
                 yl_product_id: String(entry.id || ""),
-                yl_variant: String(entry.v || ""),
+                yl_variant: variant,
                 yl_kind: String(entry.k || "product")
               }
             }
@@ -2440,6 +2467,29 @@ async function fulfillPaidSession(session, env, ctx, outcome, failures) {
       (meta.yl_ship_zip5 && actualZip5 !== String(meta.yl_ship_zip5));
     if (mismatch) {
       outcome.shippingTampered = true;
+      // Payment is already captured: settle gift-card holds, inventory holds,
+      // and the orders row before halting fulfillment/emails so a 24h DO alarm
+      // cannot refund an already-spent gift card and a 35m TTL cannot reopen a
+      // single-use promo code.
+      try {
+        outcome.redemption = await settleRedemption(session, env);
+      } catch (err) {
+        if (err instanceof LedgerError && err.code === "reservation_not_active") {
+          outcome.redemption = { failed: err.code, halted: true };
+        } else {
+          failures.push(`redemption: ${err && err.message}`);
+        }
+      }
+      try {
+        outcome.inventory = await commitInventoryForSession(session, env, ctx);
+      } catch (err) {
+        failures.push(`inventory: ${err && err.message}`);
+      }
+      try {
+        outcome.orderHistory = await persistOrder(session, env);
+      } catch (err) {
+        failures.push(`order-history: ${err && err.message}`);
+      }
       alertOwner(env, ctx, {
         key: `express-shipping-tampered:${session.id}`,
         subject: "Express order held — shipping address changed during payment confirmation",
@@ -2569,6 +2619,13 @@ export async function processStripeEvent(event, env, ctx) {
         error.partial = outcome;
         throw error;
       }
+      if (env.STATE_DB) {
+        await extendPromoRedemption(env.STATE_DB, session.id, ASYNC_PAYMENT_HOLD_MS).catch(
+          (err) => {
+            console.warn("stripe-webhook: extendPromoRedemption failed:", err && err.message);
+          }
+        );
+      }
       // Match the 14-day inventory hold on the gift-card ledger too: otherwise
       // the 24h DO alarm credits the card back while ACH/SEPA is still clearing,
       // letting the buyer double-spend the gift card before payment settles.
@@ -2612,7 +2669,28 @@ export async function processStripeEvent(event, env, ctx) {
     if (!isExpressPaymentIntent(pi)) {
       outcome.ignored = true;
     } else {
-      const expressSession = expressPaymentIntentToSession(pi);
+      let hydratedPi = pi;
+      if (
+        !pi.receipt_email &&
+        typeof pi.latest_charge === "string" &&
+        pi.latest_charge.trim() &&
+        env &&
+        env.STRIPE_SECRET_KEY
+      ) {
+        try {
+          const ch = await stripeGet(
+            env,
+            `/charges/${encodeURIComponent(pi.latest_charge.trim())}`
+          );
+          if (ch && typeof ch === "object") hydratedPi = { ...pi, latest_charge: ch };
+        } catch (err) {
+          console.warn(
+            `stripe-webhook: could not expand latest_charge ${pi.latest_charge}:`,
+            err && err.message
+          );
+        }
+      }
+      const expressSession = expressPaymentIntentToSession(hydratedPi);
       const res = await fulfillPaidSession(expressSession, env, ctx, outcome, failures);
       if (res && res.halted) return outcome;
       const calcId = pi.metadata && pi.metadata.yl_tax_calculation_id;
@@ -2786,14 +2864,27 @@ export async function handleStripeWebhook(request, env, origin, ctx) {
     );
   }
 
-  const rawBody = await request.text();
+  const sigHeader = request.headers.get("Stripe-Signature");
+  if (!sigHeader) {
+    return json({ error: "Invalid signature" }, 400, origin, env);
+  }
+  let rawBody;
+  try {
+    const bounded = await readBoundedRequest(
+      request,
+      MAX_WEBHOOK_BYTES,
+      "Webhook payload too large."
+    );
+    rawBody = await bounded.text();
+  } catch (err) {
+    if (err instanceof ClientError) {
+      return json({ error: err.message }, err.status || 413, origin, env);
+    }
+    return json({ error: "Invalid signature" }, 400, origin, env);
+  }
   let event;
   try {
-    event = await verifyStripeSignature(
-      rawBody,
-      request.headers.get("Stripe-Signature"),
-      env.STRIPE_WEBHOOK_SECRET
-    );
+    event = await verifyStripeSignature(rawBody, sigHeader, env.STRIPE_WEBHOOK_SECRET);
   } catch (err) {
     // Real reason to the log, fixed string to the caller.
     console.error("Webhook signature verification failed:", err && err.message);

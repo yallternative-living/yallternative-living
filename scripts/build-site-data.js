@@ -75,7 +75,7 @@ const crypto = require("crypto");
 /* The Markdown renderer for journal post text -- the SAME file journal.html
    loads in the browser, so a post renders identically on its static page
    and in the in-page fallback (see the header of assets/js/markdown.js). */
-const renderMarkdown = require("../assets/js/markdown.js").renderMarkdown;
+const { renderMarkdown, markdownToPlainText } = require("../assets/js/markdown.js");
 /* The first-party analytics paths. Shared with build-security-headers.js,
    which emits the proxy rules these paths depend on -- a mismatch between the
    two would load a tracker that posts into a 404, so they come from one file.
@@ -90,7 +90,11 @@ const {
   TOP_PAGES
 } = require("./lib/site-metadata.js");
 const cmsRules = require("../admin/cms-validation-rules.js");
-const { workshopSpotsGiven, workshopSellsOnSite } = require("../assets/js/workshop-utils.js");
+const { workshopSellsOnSite } = require("../assets/js/workshop-utils.js");
+const {
+  resolveVariantSalePricing,
+  getMatchingVolumeRule
+} = require("../assets/js/product-card-utils.js");
 const ROOT = path.join(__dirname, "..");
 
 /* Read + parse one of the canonical assets/data/*.json source files.
@@ -567,6 +571,96 @@ function applyFreeShippingToCatalog(catalog) {
   return catalog;
 }
 
+const DEFAULT_FREE_GIFT_THRESHOLD = 60;
+const DEFAULT_FREE_GIFT_NAME = "Free Handcrafted Pocket Salve";
+
+function normalizeFreeGiftName(raw) {
+  const trimmed = String(raw || "").trim();
+  if (!trimmed) return DEFAULT_FREE_GIFT_NAME;
+  return /^free /i.test(trimmed) ? trimmed : "Free " + trimmed;
+}
+
+function freeGiftConfig(shop) {
+  const raw = shop ? shop.freeGift : undefined;
+  if (raw === false) {
+    return { threshold: 0, name: DEFAULT_FREE_GIFT_NAME, explicit: true };
+  }
+  if (raw && typeof raw === "object") {
+    if (raw.enabled === false) {
+      return { threshold: 0, name: normalizeFreeGiftName(raw.name), explicit: true };
+    }
+    const rawT = raw.threshold;
+    const n = rawT === null || rawT === undefined || rawT === "" ? NaN : Number(rawT);
+    const threshold = Number.isFinite(n) ? Math.max(n, 0) : DEFAULT_FREE_GIFT_THRESHOLD;
+    return { threshold: threshold, name: normalizeFreeGiftName(raw.name), explicit: true };
+  }
+  const tiers = shop && Array.isArray(shop.shippingMilestones) ? shop.shippingMilestones : [];
+  for (let i = 0; i < tiers.length; i++) {
+    const t = tiers[i];
+    if (!t) continue;
+    const reward = String(t.reward || "").trim();
+    const isShipping = /shipping|postage/i.test(reward);
+    const isGift = !isShipping && (t.icon === "gift" || /salve|gift/i.test(reward));
+    const dollars = Number(t.threshold);
+    if (isGift && Number.isFinite(dollars) && dollars > 0) {
+      return { threshold: dollars, name: normalizeFreeGiftName(reward), explicit: false };
+    }
+  }
+  return { threshold: DEFAULT_FREE_GIFT_THRESHOLD, name: DEFAULT_FREE_GIFT_NAME, explicit: false };
+}
+
+/**
+ * Keeps `shop.shippingMilestones` in sync with `shop.freeGift` (mirroring
+ * `applyFreeShippingToCatalog`). When the dedicated free gift setting is off
+ * (`threshold <= 0`), any gift tier is stripped; when active, the gift tier's
+ * threshold and reward label are updated (or appended if missing).
+ */
+function applyFreeGiftToCatalog(catalog) {
+  if (!catalog || !catalog.shop || typeof catalog.shop !== "object") return catalog;
+  const cfg = freeGiftConfig(catalog.shop);
+  if (!cfg.explicit) return catalog;
+  const tiers = Array.isArray(catalog.shop.shippingMilestones)
+    ? catalog.shop.shippingMilestones
+    : [];
+  const isShippingTier = function (t) {
+    return Boolean(t) && /shipping|postage/i.test(String(t.reward || ""));
+  };
+  const isGiftTier = function (t) {
+    return (
+      Boolean(t) &&
+      !isShippingTier(t) &&
+      (t.icon === "gift" || /salve|gift/i.test(String(t.reward || "")))
+    );
+  };
+  if (cfg.threshold <= 0) {
+    catalog.shop.shippingMilestones = tiers.filter(function (t) {
+      return !isGiftTier(t);
+    });
+    return catalog;
+  }
+  let updated = false;
+  const next = tiers.map(function (t) {
+    if (!updated && isGiftTier(t)) {
+      updated = true;
+      return Object.assign({}, t, {
+        threshold: cfg.threshold,
+        reward: cfg.name,
+        icon: "gift"
+      });
+    }
+    return t;
+  });
+  if (!updated) {
+    next.push({
+      threshold: cfg.threshold,
+      reward: cfg.name,
+      icon: "gift"
+    });
+  }
+  catalog.shop.shippingMilestones = next;
+  return catalog;
+}
+
 /** The announcement bar, likewise: 0 clears a free-shipping promise from it. */
 function applyFreeShippingToAnnouncement(announcement, dollars) {
   if (!announcement || !announcement.text) return;
@@ -708,6 +802,7 @@ function loadCatalog() {
     shop: config.shop || {}
   };
   applyFreeShippingToCatalog(catalog);
+  applyFreeGiftToCatalog(catalog);
   const compiledJson = JSON.stringify(catalog, null, 2) + "\n";
   const existing = fs.existsSync(path.join(ROOT, "assets/data/products.json"))
     ? fs.readFileSync(path.join(ROOT, "assets/data/products.json"), "utf8")
@@ -1115,17 +1210,12 @@ function enrichedQuerySynonyms(enrichment, productIds) {
 }
 /* ==== END search-enrichment merge ==== */
 
-/* Render one FAQ answer: HTML-escape first, then turn [text](url) into a
-   real link with the URL run through safeLinkUrl(). A javascript: URL used
-   to be emitted verbatim here (Low finding in the audit -- only the CSP
-   stopped it executing); now the link is dropped and the text survives. The
-   answer is escaped BEFORE the Markdown pass, so `url` is already
-   attribute-safe by the time it reaches the href. */
+/* Render one FAQ answer through the shared Markdown pipeline
+   (assets/js/markdown.js). HTML is escaped first and every link URL is
+   checked with safeLinkUrl(); headings start at <h3> so they sit cleanly
+   below the <h2> question/section headings on faq.html and shop.html. */
 function renderFaqAnswerHtml(answer) {
-  return escapeHtml(answer).replace(/\[([^\]]+)\]\(([^)]+)\)/g, function (m, text, url) {
-    const href = safeLinkUrl(url);
-    return href ? '<a href="' + href + '">' + text + "</a>" : text;
-  });
+  return renderMarkdown(answer, { headingLevel: 3 });
 }
 
 /* ---------- Localization ----------
@@ -2306,20 +2396,12 @@ function mergeWorkshopsIntoUpcoming(events) {
     seen.set(id, w.name);
     const merged = Object.assign({}, w, { id: id, kind: "workshop" });
     if (workshopSellsOnSite(w)) merged.ticketId = "ticket-" + id;
-    /* Half set up is not an error -- the card says "Tickets coming soon" --
-       but say so, so it isn't a mystery why there is no Buy button. */
-    const hasOutside = typeof w.ticketUrl === "string" && w.ticketUrl.trim();
-    const hasPrice = Number(w.price) > 0;
-    const hasSpots = workshopSpotsGiven(w.spots) && Number.isInteger(Number(w.spots));
-    if (!hasOutside && hasPrice !== hasSpots) {
-      console.warn(
-        '[workshops] "' +
-          (w.name || id) +
-          '" has ' +
-          (hasPrice ? "a price but no Tickets available" : "Tickets available but no price") +
-          ' -- it shows "Tickets coming soon" until both are filled in.'
-      );
-    }
+    /* Reuse the shared CMS workshop ticketing validator so CI build logs and
+       the CMS pre-save banner report the exact same diagnostics. */
+    const ticketIssues = cmsRules.validateWorkshopTicketing({ workshops: [merged] });
+    ticketIssues.forEach(function (issue) {
+      console.warn("[workshops] " + issue.message + " " + issue.fix);
+    });
     if (typeof w.image === "string" && w.image.trim()) {
       const rel = w.image.trim().replace(/^\/+/, "");
       if (/^[a-z][a-z0-9+.-]*:|^\/\//i.test(w.image.trim())) {
@@ -2924,14 +3006,16 @@ const PDP_TITLE_MAX = 60;
 function pdpPageTitle(name, seoTitle) {
   const override = String(seoTitle == null ? "" : seoTitle).trim();
   if (override) {
-    return override.includes("|") ? override : pdpPageTitle(override);
+    return override.includes("|")
+      ? truncateForMeta(override, PDP_TITLE_MAX)
+      : pdpPageTitle(override);
   }
   const clean = String(name == null ? "" : name).trim();
-  if (/y'?allternative/i.test(clean)) return clean;
+  if (/y'?allternative/i.test(clean)) return truncateForMeta(clean, PDP_TITLE_MAX);
   const full = clean + " | Y'allternative Living";
   if (full.length <= PDP_TITLE_MAX) return full;
   const short = clean + " | Y'allternative";
-  return short.length <= PDP_TITLE_MAX ? short : clean;
+  return short.length <= PDP_TITLE_MAX ? short : truncateForMeta(clean, PDP_TITLE_MAX);
 }
 
 /* ---------- raster stand-ins for the coming-soon SVG (audit C, H3) ----------
@@ -3643,14 +3727,18 @@ function buildSiteData() {
   writeFile("assets/js/journal-data.js", journalDataJs);
 
   /* Small compiled reference index of non-draft journal posts' featuredProductId
-     so /admin can show inbound journal notices when saving a product as a draft
-     (even while site.enableJournal is off). */
+     and SERP fields so /admin can show inbound journal notices and check
+     cross-entry SERP uniqueness (even while site.enableJournal is off). */
   const journalRefs = {
     posts: ((JOURNAL && JOURNAL.posts) || [])
       .map(function (post) {
         return {
           id: post.id,
           title: post.title || post.id,
+          seoTitle: post.seoTitle || "",
+          seoDescription: post.seoDescription || "",
+          excerpt: post.excerpt || "",
+          summary: post.summary || "",
           featuredProductId: post.featuredProductId || ""
         };
       })
@@ -3865,7 +3953,7 @@ function buildSiteData() {
     return {
       id: "faq-" + idx,
       question: f.question,
-      answer: f.answer,
+      answer: markdownToPlainText(f.answer),
       category: f.category || "General",
       keywords: Array.isArray(f.keywords) ? f.keywords : [],
       url: "faq.html#faq-" + idx
@@ -4637,7 +4725,7 @@ function buildSiteData() {
       : [];
   if (giftCardOptions.length) {
     giftCardOptions.forEach(function (o) {
-      if (!/^Preset \$\d+(?:\.\d{1,2})?$/.test(String(o.label))) {
+      if (!cmsRules.GIFT_CARD_OPTION_LABEL_RE.test(String(o.label))) {
         console.error(
           "\n[build] Gift card variant label '" +
             o.label +
@@ -4738,7 +4826,7 @@ function buildSiteData() {
         name: item.question,
         acceptedAnswer: {
           "@type": "Answer",
-          text: item.answer.replace(/\[([^\]]+)\]\([^)]+\)/g, "$1")
+          text: markdownToPlainText(item.answer)
         }
       };
     })
@@ -4776,9 +4864,9 @@ function buildSiteData() {
           escQuestion +
           "</summary>\n" +
           '          <div class="faq-accordion-content">\n' +
-          "            <p>" +
+          "            " +
           renderedAnswer +
-          "</p>\n" +
+          "\n" +
           "          </div>\n" +
           "        </details>"
         );
@@ -4808,7 +4896,7 @@ function buildSiteData() {
         name: item.question,
         acceptedAnswer: {
           "@type": "Answer",
-          text: item.answer.replace(/\[([^\]]+)\]\([^)]+\)/g, "$1")
+          text: markdownToPlainText(item.answer)
         }
       };
     })
@@ -4838,9 +4926,9 @@ function buildSiteData() {
       "          <h2>" +
       escapeHtml(item.question) +
       "</h2>\n" +
-      "          <p>" +
+      "          " +
       renderedAnswer +
-      "</p>\n" +
+      "\n" +
       "        </div>";
     return i < FAQ.length - 1 ? block + '\n        <hr class="rule">\n' : block;
   }).join("\n");
@@ -5487,26 +5575,12 @@ function buildSiteData() {
     const volumeRules = (CATALOG.volumePricing || []).filter(function (r) {
       return r && r.enabled !== false;
     });
-    const loyaltyCfg = {
-      name: SITE_CONFIG.loyaltyPointsName || "Alt-Points",
-      rate:
-        Number(SITE_CONFIG.loyaltyPointsPerDollar) > 0
-          ? Number(SITE_CONFIG.loyaltyPointsPerDollar)
-          : 1,
-      emoji: SITE_CONFIG.loyaltyBadgeEmoji || "★",
-      enabled: SITE_CONFIG.enableLoyaltyPoints !== false
-    };
+    const loyaltyCfg = normalizeLoyaltyConfig(SITE_CONFIG);
     const enableAlerts = SITE_CONFIG.enableRestockAlerts !== false;
     const enableIngredients = SITE_CONFIG.enableIngredientsModal !== false;
 
     function i18nVars(vars) {
       return escapeHtml(JSON.stringify(vars));
-    }
-    function normVariant(label) {
-      return String(label == null ? "" : label)
-        .trim()
-        .toLowerCase()
-        .replace(/\s+/g, "");
     }
     function cardHasPicker(p) {
       if (!p || p.id === "yallternative-gift-card") return false;
@@ -5558,10 +5632,10 @@ function buildSiteData() {
     function cardPriceHtml(p) {
       const opt = cardDefaultOpt(p);
       if (opt) {
-        const delta = Number(opt.priceDelta) || 0;
-        let html = '<span class="price">' + formatMoney(p.price + delta);
-        if (!delta && p.sale && typeof p.originalPrice === "number" && p.originalPrice > p.price) {
-          html += ' <s class="original-price">' + formatMoney(p.originalPrice) + "</s>";
+        const vp = resolveVariantSalePricing(p.price, p.originalPrice, opt.priceDelta, !!p.sale);
+        let html = '<span class="price">' + formatMoney(vp.price);
+        if (vp.showStrike) {
+          html += ' <s class="original-price">' + formatMoney(vp.originalPrice) + "</s>";
         }
         return html + "</span>";
       }
@@ -5576,43 +5650,8 @@ function buildSiteData() {
       }
       return html + "</span>";
     }
-    function qualifiesForVolume(p, rule, selectedLabel) {
-      const normQ = normVariant(rule.qualifyingVariant);
-      const id = String(p.id || "");
-      if (id === "miracle-balm") return false;
-      if (id === "sleep-salve") return true;
-      const opts = p.variants && Array.isArray(p.variants.options) ? p.variants.options : [];
-      if (opts.length > 0) {
-        if (selectedLabel !== undefined && selectedLabel !== null) {
-          return normVariant(selectedLabel) === normQ;
-        }
-        return opts.some(function (opt) {
-          return normVariant(opt.label) === normQ;
-        });
-      }
-      const text = (
-        String(p.name || "") +
-        " " +
-        String(p.blurb || "") +
-        " " +
-        String(p.description || "")
-      )
-        .toLowerCase()
-        .replace(/\s+/g, "");
-      return text.indexOf(normQ) !== -1;
-    }
     function matchingVolumeRule(p, selectedLabel) {
-      if (!p || !p.category) return null;
-      for (let i = 0; i < volumeRules.length; i++) {
-        const r = volumeRules[i];
-        if (r.category !== p.category) continue;
-        if (typeof p.price === "number" && Number.isFinite(Number(r.unitPrice))) {
-          if (Number(r.unitPrice) >= p.price) continue;
-        }
-        if (r.qualifyingVariant && !qualifiesForVolume(p, r, selectedLabel)) continue;
-        return r;
-      }
-      return null;
+      return getMatchingVolumeRule(p, volumeRules, selectedLabel);
     }
     function cardFlagHtml(p) {
       if (p.comingSoon) return '<span class="card-flag card-flag-soon">Coming Soon</span>';
@@ -5981,12 +6020,19 @@ function buildSiteData() {
             escapeHtml(promoFormatted) +
             " (Mix &amp; Match)</p>";
         }
+        const shownPts = Math.floor(shownPrice * loyaltyCfg.rate);
         const pointsBadgeHtml = loyaltyCfg.enabled
-          ? '<span class="alt-points-badge">' +
+          ? '<span class="alt-points-badge" data-i18n-tpl="tpl.earnPoints" data-i18n-vars="' +
+            i18nVars({
+              emoji: loyaltyCfg.emoji,
+              points: String(shownPts),
+              unit: loyaltyCfg.name
+            }) +
+            '">' +
             escapeHtml(loyaltyCfg.emoji) +
-            ' Earn <span class="pts-val">' +
-            Math.floor(shownPrice * loyaltyCfg.rate) +
-            "</span> " +
+            " Earn " +
+            shownPts +
+            " " +
             escapeHtml(loyaltyCfg.name) +
             "</span>"
           : "";
@@ -6072,6 +6118,16 @@ function buildSiteData() {
       const preloadTag = preloadFromManifest(shopOrder[0].image, MANIFEST, CARD_IMAGE_SIZES).trim();
       updatedShopGrid = updatedShopGrid.replace(shopPreloadRe, function (m, start, end) {
         return start + "\n" + preloadTag + "\n" + end;
+      });
+    }
+    const shopLoyaltyRe =
+      /(<!-- SHOP_LOYALTY_CALLOUT:START -->)[\s\S]*?(<!-- SHOP_LOYALTY_CALLOUT:END -->)/;
+    if (shopLoyaltyRe.test(updatedShopGrid)) {
+      const loyaltyCalloutHtml = renderShopLoyaltyCalloutHtml(SITE_CONFIG);
+      updatedShopGrid = updatedShopGrid.replace(shopLoyaltyRe, function (m, start, end) {
+        return (
+          start + (loyaltyCalloutHtml ? "\n" + loyaltyCalloutHtml + "\n      " : "\n      ") + end
+        );
       });
     }
     if (updatedShopGrid !== shopHtmlForGrid) writeFile("shop.html", updatedShopGrid);
@@ -6161,6 +6217,7 @@ function buildSiteData() {
       })
       .join("\n");
 
+    const photoCount = countReviewsWithPhotosStatic(siteReviews);
     let updated = reviewsHtml.replace(reLd, function (m, open, close) {
       return open + "\n" + ldTag + "\n" + close;
     });
@@ -6170,6 +6227,22 @@ function buildSiteData() {
     updated = updated.replace(reList, function (m, open, close) {
       return open + (listHtml ? "\n" + listHtml + "\n        " : "\n        ") + close;
     });
+    updated = updated.replace(
+      /<option value="photos"(?:\s+disabled)?>Sort: With photos first<\/option>/,
+      function () {
+        return (
+          '<option value="photos"' +
+          (photoCount === 0 ? " disabled" : "") +
+          ">Sort: With photos first</option>"
+        );
+      }
+    );
+    updated = updated.replace(
+      /<button class="filter-pill" type="button" data-photo-filter="true"[^>]*>With photos(?:\s*\(\d+\))?<\/button>/,
+      function () {
+        return renderPhotoFilterPillStatic(photoCount);
+      }
+    );
     if (updated !== reviewsHtml) writeFile("reviews.html", updated);
   })();
 
@@ -6527,7 +6600,8 @@ function buildSiteData() {
     const html = fs.readFileSync(pagePath, "utf8");
     let updated = html;
 
-    const title = escapeHtml(journal.title || "Root & Ritual");
+    const rawTitle = journal.title || "Root & Ritual";
+    const title = escapeHtml(rawTitle);
     const lede = escapeHtml(
       journal.lede || "Stories, science, and small-batch updates straight from the kitchen."
     );
@@ -6553,12 +6627,13 @@ function buildSiteData() {
     // journal in /admin used to update the h1 while the browser tab title,
     // Google's search-result title, and the Facebook/Twitter share preview
     // all silently kept saying "Apothecary Journal." Keep the same
-    // "<name> | Y'allternative Living" suffix these tags already use.
+    // "<name> | Y'allternative Living" suffix these tags already use, and
+    // clamp via pdpPageTitle before escapeHtml so decoded <title> stays <= 60.
     // Function-form replacements, never string ones: a title containing "$&"
     // (or $1, $', $`) would otherwise be read as a substitution pattern and
     // splice the whole match back into the page. Same reason the marker
     // replacements above use callbacks.
-    const titleTag = title + " | Y'allternative Living";
+    const titleTag = escapeHtml(pdpPageTitle(rawTitle));
     updated = updated.replace(/<title>[\s\S]*?<\/title>/, function () {
       return "<title>" + titleTag + "</title>";
     });
@@ -6583,11 +6658,21 @@ function buildSiteData() {
     const reLd = /(<!--YL:journal\.jsonLd-->)[\s\S]*?(<!--\/YL:journal\.jsonLd-->)/;
     if (reLd.test(updated)) {
       const ld = journalPublished ? generateJournalJsonLd(journal, DOMAIN, PRODUCTS_BY_ID) : null;
-      const ldTag = ld
-        ? '<script type="application/ld+json">\n' +
-          escapeJsonForScript(JSON.stringify(ld, null, 2)) +
+      const crumbLd = generateJournalIndexBreadcrumbJsonLd(journal, DOMAIN);
+      const blocks = [];
+      if (ld) {
+        blocks.push(
+          '<script type="application/ld+json">\n' +
+            escapeJsonForScript(JSON.stringify(ld, null, 2)) +
+            "\n</script>"
+        );
+      }
+      blocks.push(
+        '<script type="application/ld+json">\n' +
+          escapeJsonForScript(JSON.stringify(crumbLd, null, 2)) +
           "\n</script>"
-        : "";
+      );
+      const ldTag = blocks.join("\n");
       updated = updated.replace(reLd, function (m, p1, p2) {
         return p1 + ldTag + p2;
       });
@@ -9345,10 +9430,10 @@ function renderStickyBarHtml(product, categoryLabel, imageManifest) {
       price +
       '" data-variant-name="' +
       escapeHtml(vName) +
-      '" aria-label="Select variant">\n' +
-      '            <span class="pdp-sticky-variant-trigger-text">' +
+      '">\n' +
+      '            <span class="pdp-sticky-variant-trigger-text"><span>' +
       escapeHtml(vName) +
-      ': <strong class="pdp-sticky-variant-value">' +
+      '</span>: <strong class="pdp-sticky-variant-value">' +
       escapeHtml(initialLabel) +
       "</strong></span>\n" +
       '            <svg class="pdp-sticky-variant-chevron" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg>\n' +
@@ -9947,9 +10032,17 @@ function renderPdpPurchaseHtml(p, categoryLabel) {
       '              <p class="field-error pdp-gift-field-error" id="giftSenderNameError" role="alert" hidden></p>\n' +
       "            </div>\n" +
       "          </div>\n" +
-      '          <div class="field">\n' +
-      '            <label for="giftMessage">Personal Message <span class="optional-tag">(Optional)</span></label>\n' +
-      '            <textarea id="giftMessage" name="gift_message" rows="2" placeholder="Write a warm note for the recipient..."></textarea>\n' +
+      '          <div class="gift-fields-grid gift-optional-grid">\n' +
+      '            <div class="field">\n' +
+      '              <label for="giftMessage">Personal Message <span class="optional-tag">(Optional)</span></label>\n' +
+      '              <textarea id="giftMessage" name="gift_message" rows="1" placeholder="Write a warm note for the recipient..."></textarea>\n' +
+      "            </div>\n" +
+      '            <div class="field">\n' +
+      '              <label for="giftDeliverOn">Send on <span class="optional-tag">(Optional)</span></label>\n' +
+      '              <input type="date" id="giftDeliverOn" name="deliver_on" aria-label="Send on" autocomplete="off" aria-describedby="giftDeliverOnNote giftDeliverOnError">\n' +
+      '              <p class="field-error pdp-gift-field-error" id="giftDeliverOnError" role="alert" hidden></p>\n' +
+      "            </div>\n" +
+      '            <p class="muted" id="giftDeliverOnNote">Leave blank to send right away, or pick a future date up to 365 days ahead (9:00 AM ET).</p>\n' +
       "          </div>\n" +
       "        </div>\n" +
       '        <div class="pdp-actions gift-card-actions">\n' +
@@ -9972,12 +10065,15 @@ function renderPdpPurchaseHtml(p, categoryLabel) {
       '            data-item-custom3-value=""\n' +
       '            data-item-custom4-name="Message"\n' +
       '            data-item-custom4-required="false"\n' +
-      '            data-item-custom4-value="">\n' +
+      '            data-item-custom4-value=""\n' +
+      '            data-item-custom5-name="Send On"\n' +
+      '            data-item-custom5-required="false"\n' +
+      '            data-item-custom5-value="">\n' +
       '            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" class="pdp-gift-btn-icon"><rect x="3" y="8" width="18" height="13" rx="2"/><path d="M12 8v13"/><path d="M19 12v7a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2v-7"/><path d="M7.5 8a2.5 2.5 0 0 1 0-5A4.8 8 0 0 1 12 8a4.8 8 0 0 1 4.5-5 2.5 2.5 0 0 1 0 5"/></svg>\n' +
       '            <span id="addGiftCardBtnText">Add $25 Gift Card to Cart</span>\n' +
       "          </button>\n" +
       "        </div>\n" +
-      '        <p class="pdp-express muted">Delivered by email within minutes of checkout. Never expires.</p>\n'
+      '        <p class="pdp-express muted">Delivered by email within minutes of checkout, or scheduled for a future date at 9:00 AM ET. Never expires.</p>\n'
     );
   }
   const pdpCompareBtn =
@@ -10274,7 +10370,9 @@ function renderPdpReviewsHtml(p, reviews, options) {
         escapeHtml(r.name || "Customer") +
         "</cite>" +
         (dateLabel ? ' <span class="muted">&middot; ' + dateLabel + "</span>" : "") +
-        (fromEtsy ? ' <span class="muted">&middot; posted on Etsy</span>' : "") +
+        (fromEtsy
+          ? ' <span class="muted">&middot; <span data-i18n="reviews.postedOnEtsy">posted on Etsy</span></span>'
+          : "") +
         "</footer>\n" +
         ownerReplyHtml +
         "          </article>"
@@ -10331,7 +10429,9 @@ function renderPdpReviewsHtml(p, reviews, options) {
       if (v >= 1 && v <= 5) starCounts[v - 1]++;
     });
     let chipHtml =
-      '<button class="filter-pill active" type="button" data-rating="all" aria-pressed="true">All ratings (' +
+      '<button class="filter-pill active" type="button" data-rating="all" aria-pressed="true" data-i18n-tpl="tpl.reviewsAll" data-i18n-vars="' +
+      i18nVarsAttr({ count: count }) +
+      '">All ratings (' +
       count +
       ")</button>";
     for (let star = 5; star >= 1; star--) {
@@ -10341,7 +10441,11 @@ function renderPdpReviewsHtml(p, reviews, options) {
         star +
         '" aria-pressed="false"' +
         (sc === 0 ? ' disabled aria-disabled="true"' : "") +
-        ' aria-label="' +
+        ' data-i18n-tpl-aria-label="' +
+        (sc === 1 ? "tpl.reviewsStarAriaOne" : "tpl.reviewsStarAria") +
+        '" data-i18n-vars="' +
+        i18nVarsAttr({ star: star, count: sc }) +
+        '" aria-label="' +
         star +
         " star, " +
         sc +
@@ -10352,8 +10456,8 @@ function renderPdpReviewsHtml(p, reviews, options) {
         sc +
         ")</button>";
     }
-    chipHtml +=
-      '<button class="filter-pill" type="button" data-photo-filter="true" aria-pressed="false">With photos</button>';
+    const photoCount = countReviewsWithPhotosStatic(mine);
+    chipHtml += renderPhotoFilterPillStatic(photoCount);
 
     controlsHtml =
       '      <div class="pdp-reviews-controls">\n' +
@@ -10367,7 +10471,9 @@ function renderPdpReviewsHtml(p, reviews, options) {
       '              <option value="newest">Sort: Newest first</option>\n' +
       '              <option value="highest">Sort: Highest rated</option>\n' +
       '              <option value="lowest">Sort: Lowest rated</option>\n' +
-      '              <option value="photos">Sort: With photos first</option>\n' +
+      '              <option value="photos"' +
+      (photoCount === 0 ? " disabled" : "") +
+      ">Sort: With photos first</option>\n" +
       "            </select>\n" +
       "          </div>\n" +
       "        </div>\n" +
@@ -10771,7 +10877,7 @@ function renderSiteHeaderHtml(manifest, opts) {
     '      <ul class="nav-links" id="navLinks">\n' +
     '        <li><a href="/index.html">Home</a></li>\n' +
     '        <li><a href="/shop.html"' +
-    (active === "shop" ? ' class="active"' : "") +
+    (active === "shop" ? ' class="active" aria-current="page"' : "") +
     ">Shop</a></li>\n" +
     '        <li><a href="/events.html">Events</a></li>\n' +
     '        <li><a href="/about.html">Our Story</a></li>\n' +
@@ -10782,7 +10888,7 @@ function renderSiteHeaderHtml(manifest, opts) {
        of this header. */
     (o.enableJournal
       ? '        <li><a href="/journal.html"' +
-        (active === "journal" ? ' class="active"' : "") +
+        (active === "journal" ? ' class="active" aria-current="page"' : "") +
         ">Journal</a></li>\n"
       : "") +
     "      </ul>\n" +
@@ -10991,6 +11097,23 @@ function renderProductPdpHtml(
     product.id === "yallternative-gift-card"
       ? '<span id="giftCardAmountDisplay" aria-live="polite">$<span class="pdp-price-value">25</span></span>'
       : '$<span class="pdp-price-value">' + formatMoney(selectedPrice).slice(1) + "</span>";
+  const siteCfg = c.site || {};
+  const loyaltyCfg = {
+    name: siteCfg.loyaltyPointsName || "Alt-Points",
+    rate: Number(siteCfg.loyaltyPointsPerDollar) > 0 ? Number(siteCfg.loyaltyPointsPerDollar) : 1,
+    emoji: siteCfg.loyaltyBadgeEmoji || "★",
+    enabled: siteCfg.enableLoyaltyPoints !== false
+  };
+  const pdpBadgePrice = product.id === "yallternative-gift-card" ? 25 : selectedPrice;
+  const pdpPointsBadgeHtml = loyaltyCfg.enabled
+    ? '          <span class="alt-points-badge">' +
+      escapeHtml(loyaltyCfg.emoji) +
+      ' Earn <span class="pts-val">' +
+      Math.floor(Math.floor(pdpBadgePrice) * loyaltyCfg.rate) +
+      "</span> " +
+      escapeHtml(loyaltyCfg.name) +
+      "</span>\n"
+    : "";
   const volumeDealHtml = renderPdpVolumeDealHtml(product, c.volumePricing);
 
   const pdpAvailability = schemaAvailability(product);
@@ -11251,6 +11374,7 @@ function renderProductPdpHtml(
     (product.originalPrice
       ? '          <span class="original-price">' + formatMoney(product.originalPrice) + "</span>\n"
       : "") +
+    pdpPointsBadgeHtml +
     "        </div>\n" +
     volumeDealHtml +
     stockBadge +
@@ -11691,6 +11815,19 @@ function renderJournalTagButtonsHtml(tags) {
   );
 }
 
+function renderJournalReadingTimeSpanHtml(raw) {
+  const text = String(raw || "");
+  const m = /^(\d+)\s+min\s+read$/i.exec(text.trim());
+  if (!m) return escapeHtml(text);
+  return (
+    '<span data-i18n-tpl="tpl.journalReadTime" data-i18n-vars="' +
+    i18nVarsAttr({ mins: Number(m[1]) }) +
+    '">' +
+    escapeHtml(text) +
+    "</span>"
+  );
+}
+
 /* One card. The photo is decorative next to the headline (alt=""), and the
    headline's link is stretched over the whole card in CSS
    (.journal-card-link::after), so the photo and the title are one link with
@@ -11717,18 +11854,23 @@ function renderJournalCardHtml(post, index) {
       ' decoding="async">' +
       "</picture></div>";
   }
+  const formattedDate = formatJournalDate(post.date);
   return (
     '<article class="card journal-card reveal">' +
     media +
     '<div class="card-body">' +
     '<div class="journal-card-meta">' +
-    '<span class="card-cat">Published ' +
-    escapeHtml(formatJournalDate(post.date)) +
+    '<span class="card-cat" data-post-date="' +
+    escapeHtml(String(post.date || "")) +
+    '" data-i18n-tpl="tpl.journalPublished" data-i18n-vars="' +
+    i18nVarsAttr({ date: formattedDate }) +
+    '">Published ' +
+    escapeHtml(formattedDate) +
     "</span>" +
     '<span class="journal-reading-time">' +
     JOURNAL_CLOCK_ICON_SVG +
     " " +
-    escapeHtml(journalReadingTime(post)) +
+    renderJournalReadingTimeSpanHtml(journalReadingTime(post)) +
     "</span>" +
     "</div>" +
     '<h3><a class="journal-card-link" href="' +
@@ -11840,6 +11982,23 @@ function generateJournalPostJsonLd(post, domainUrl, productsById) {
     { "@context": "https://schema.org" },
     journalPostingNode(post, dom, productsById)
   );
+}
+
+function generateJournalIndexBreadcrumbJsonLd(journalData, domainUrl) {
+  const dom = (domainUrl || SITE_ORIGIN).replace(/\/+$/, "");
+  return {
+    "@context": "https://schema.org",
+    "@type": "BreadcrumbList",
+    itemListElement: [
+      { "@type": "ListItem", position: 1, name: "Home", item: dom + "/" },
+      {
+        "@type": "ListItem",
+        position: 2,
+        name: (journalData && journalData.title) || "Root & Ritual",
+        item: dom + "/journal.html"
+      }
+    ]
+  };
 }
 
 function generateJournalBreadcrumbJsonLd(post, journalData, domainUrl) {
@@ -12255,7 +12414,11 @@ function renderJournalPostHtml(post, journalData, domain, ctx) {
     escapeHtml(rawTitle) +
     "</h1>\n" +
     '        <div class="meta">\n' +
-    '          <span class="journal-detail-date">Published on <time datetime="' +
+    '          <span class="journal-detail-date" data-post-date="' +
+    escapeHtml(dateIso) +
+    '" data-i18n-tpl="tpl.journalPublishedOn" data-i18n-vars="' +
+    i18nVarsAttr({ date: formatJournalDate(post.date) }) +
+    '">Published on <time datetime="' +
     escapeHtml(dateIso) +
     '">' +
     escapeHtml(formatJournalDate(post.date)) +
@@ -12264,7 +12427,7 @@ function renderJournalPostHtml(post, journalData, domain, ctx) {
     '          <span class="journal-reading-time">' +
     clockSvg +
     " " +
-    escapeHtml(readTime) +
+    renderJournalReadingTimeSpanHtml(readTime) +
     "</span>\n" +
     "        </div>\n" +
     (tagsHtml ? '        <div class="journal-detail-tags">' + tagsHtml + "</div>\n" : "") +
@@ -12533,7 +12696,9 @@ function renderBundleCardHtml(b, productsById, manifest, opts) {
   }
   const catHeaderHtml =
     o.showSavingsBadge && discountPct > 0
-      ? '<div class="pdp-bundle-cat-row"><span class="card-cat">Gift Set</span><span class="bundle-savings-badge">Save ' +
+      ? '<div class="pdp-bundle-cat-row"><span class="card-cat">Gift Set</span><span class="bundle-savings-badge" data-i18n-tpl="tpl.bundleSavePct" data-i18n-vars="' +
+        escapeHtml(JSON.stringify({ pct: discountPct })) +
+        '">Save ' +
         discountPct +
         "%</span></div>"
       : '<span class="card-cat">Gift Set</span>';
@@ -12541,7 +12706,7 @@ function renderBundleCardHtml(b, productsById, manifest, opts) {
   const shopLinkHtml = o.showShopLink
     ? '<a class="pdp-bundle-shop-link" href="../shop.html#set-' +
       escapeHtml(b.id) +
-      '">View in Gift Sets</a>'
+      '" data-i18n-tpl="pdp.viewInGiftSets">View in Gift Sets</a>'
     : "";
   return (
     '        <article class="card bundle-card' +
@@ -12604,6 +12769,59 @@ function renderBundleCardHtml(b, productsById, manifest, opts) {
     "</div>" +
     "</div>" +
     "</article>"
+  );
+}
+
+/**
+ * Normalizes CMS loyalty settings into a consistent contract matching
+ * `getLoyaltyConfig()` in `assets/js/storefront-utils.js` and
+ * `normalizeLoyaltyConfig()` in `workers/state/site-data.js`.
+ */
+function normalizeLoyaltyConfig(siteConfig) {
+  const s = siteConfig && typeof siteConfig === "object" ? siteConfig : {};
+  const rawName = typeof s.loyaltyPointsName === "string" ? s.loyaltyPointsName.trim() : "";
+  const rawSingular =
+    typeof s.loyaltyPointsSingular === "string" ? s.loyaltyPointsSingular.trim() : "";
+  const rawEmoji = typeof s.loyaltyBadgeEmoji === "string" ? s.loyaltyBadgeEmoji.trim() : "";
+  const parsedRate = Number(s.loyaltyPointsPerDollar);
+  return {
+    name: rawName || "Alt-Points",
+    singular: rawSingular || "Alt-Point",
+    rate: Number.isFinite(parsedRate) && parsedRate > 0 ? parsedRate : 1,
+    emoji: rawEmoji || "★",
+    enabled: s.enableLoyaltyPoints !== false
+  };
+}
+
+/**
+ * Renders the build-managed #shopLoyaltyCallout banner for shop.html from
+ * SITE_CONFIG rewards settings. Returns "" when loyalty is disabled so the
+ * banner is omitted at build time with zero layout shift.
+ */
+function renderShopLoyaltyCalloutHtml(siteConfig) {
+  const loyalty = normalizeLoyaltyConfig(siteConfig);
+  if (!loyalty.enabled) return "";
+  const rateText = String(loyalty.rate);
+  const unit = loyalty.rate === 1 ? loyalty.singular : loyalty.name;
+  const safeName = escapeHtml(loyalty.name);
+  const safeUnit = escapeHtml(unit);
+  const safeRate = escapeHtml(rateText);
+  return (
+    '      <div class="shop-loyalty-callout" id="shopLoyaltyCallout" role="note">\n' +
+    '        <svg class="yl-icon shop-loyalty-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>\n' +
+    '        <p class="shop-loyalty-text">\n' +
+    "          <strong>" +
+    safeName +
+    " Rewards:</strong> Earn " +
+    safeRate +
+    " " +
+    safeUnit +
+    " per whole dollar—hit 100 " +
+    safeName +
+    " and a $5 off code lands in your inbox automatically. No account needed.\n" +
+    '          <a href="orders.html">Check balance</a>\n' +
+    "        </p>\n" +
+    "      </div>"
   );
 }
 
@@ -12681,16 +12899,17 @@ function getPdpBundleSavings(product, bundles, productsById, shop, allProducts, 
     isProductCustomBoxEligible(product, cfg)
   ) {
     const minItems = Number(cfg.minItems) || 3;
+    const maxItems = Number(cfg.maxItems) || 5;
     const pool = Array.isArray(allProducts) ? allProducts : null;
     const poolCount = pool
       ? pool.filter(function (q) {
           return isProductCustomBoxEligible(q, cfg);
         }).length
       : minItems;
-    if (poolCount >= minItems) {
+    if (minItems <= maxItems && poolCount >= minItems) {
       customBox = {
         minItems: minItems,
-        maxItems: Number(cfg.maxItems) || 5,
+        maxItems: maxItems,
         discountPercent: Number(cfg.discountPercent) || 10
       };
     }
@@ -12731,26 +12950,47 @@ function renderPdpBundleJumpHtml(product, savings) {
   const boxPct = customBox ? customBox.discountPercent : 0;
 
   let text;
+  let tplKey;
+  let tplVars;
   if (bundles.length && customBox) {
     const topPct = Math.max(maxBundlePct, boxPct);
     const hasRange = maxBundlePct !== minBundlePct || (boxPct > 0 && boxPct !== topPct);
     const setPhrase = bundles.length === 1 ? "a gift set" : bundles.length + " gift sets";
     text = "Save " + (hasRange ? "up to " : "") + topPct + "% in " + setPhrase + " or a custom box";
+    tplKey = hasRange
+      ? bundles.length === 1
+        ? "tpl.pdpJumpUpToOneOrBox"
+        : "tpl.pdpJumpUpToManyOrBox"
+      : bundles.length === 1
+        ? "tpl.pdpJumpOneOrBox"
+        : "tpl.pdpJumpManyOrBox";
+    tplVars = bundles.length === 1 ? { pct: topPct } : { pct: topPct, count: bundles.length };
   } else if (bundles.length) {
+    const hasRange = maxBundlePct !== minBundlePct;
     const setPhrase = bundles.length === 1 ? "a gift set" : bundles.length + " gift sets";
-    text =
-      "Save " +
-      (maxBundlePct !== minBundlePct ? "up to " : "") +
-      maxBundlePct +
-      "% in " +
-      setPhrase;
+    text = "Save " + (hasRange ? "up to " : "") + maxBundlePct + "% in " + setPhrase;
+    tplKey = hasRange
+      ? bundles.length === 1
+        ? "tpl.pdpJumpUpToOne"
+        : "tpl.pdpJumpUpToMany"
+      : bundles.length === 1
+        ? "tpl.pdpJumpOne"
+        : "tpl.pdpJumpMany";
+    tplVars =
+      bundles.length === 1 ? { pct: maxBundlePct } : { pct: maxBundlePct, count: bundles.length };
   } else {
     text = "Save " + boxPct + "% in a Pick & Mix custom box";
+    tplKey = "tpl.pdpJumpBox";
+    tplVars = { pct: boxPct };
   }
 
   return (
     '        <a class="pdp-bundle-jump" href="#pdpBundlesSection">' +
-    "<span>" +
+    '<span data-i18n-tpl="' +
+    tplKey +
+    '" data-i18n-vars="' +
+    escapeHtml(JSON.stringify(tplVars)) +
+    '">' +
     escapeHtml(text) +
     "</span>" +
     '<svg class="pdp-bundle-jump-arrow" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="12" y1="5" x2="12" y2="19"/><polyline points="19 12 12 19 5 12"/></svg>' +
@@ -12793,12 +13033,22 @@ function renderPdpBundlesSectionHtml(product, savings, productsById, manifest) {
       '<div class="card-body">' +
       '<div class="pdp-bundle-cat-row">' +
       '<span class="card-cat">Build Your Own Box</span>' +
-      '<span class="bundle-savings-badge">Save ' +
+      '<span class="bundle-savings-badge" data-i18n-tpl="tpl.bundleSavePct" data-i18n-vars="' +
+      escapeHtml(JSON.stringify({ pct: customBox.discountPercent })) +
+      '">Save ' +
       customBox.discountPercent +
       "%</span>" +
       "</div>" +
-      "<h3>Pick &amp; Mix Custom Box</h3>" +
-      "<p>Start your " +
+      '<h3 data-i18n-tpl="pdp.customBoxTitle">Pick &amp; Mix Custom Box</h3>' +
+      '<p data-i18n-tpl="tpl.pdpCustomBoxDesc" data-i18n-vars="' +
+      escapeHtml(
+        JSON.stringify({
+          range: rangeText,
+          product: product.name,
+          pct: customBox.discountPercent
+        })
+      ) +
+      '">Start your ' +
       escapeHtml(rangeText) +
       "-item box with " +
       escapeHtml(product.name) +
@@ -12808,7 +13058,7 @@ function renderPdpBundlesSectionHtml(product, savings, productsById, manifest) {
       '<div class="card-foot">' +
       '<a class="btn btn-secondary btn-sm pdp-custom-box-link" href="' +
       escapeHtml(boxHref) +
-      '">Start Custom Box</a>' +
+      '" data-i18n-tpl="pdp.startCustomBox">Start Custom Box</a>' +
       "</div>" +
       "</div>" +
       "</article>";
@@ -12829,15 +13079,33 @@ function renderPdpBundlesSectionHtml(product, savings, productsById, manifest) {
           " with companion apothecary goods in a Pick & Mix custom box for " +
           customBox.discountPercent +
           "% off.";
+  const subKey =
+    bundles.length && customBox
+      ? "tpl.pdpBundlesSubBoth"
+      : bundles.length
+        ? "tpl.pdpBundlesSubSets"
+        : "tpl.pdpBundlesSubBox";
+  const subVars =
+    bundles.length && customBox
+      ? { product: product.name }
+      : bundles.length
+        ? { product: product.name }
+        : { product: product.name, pct: customBox.discountPercent };
 
   return (
     '    <section class="pdp-bundles-section section-tight" id="pdpBundlesSection" aria-labelledby="pdpBundlesHeading">\n' +
     '      <div class="pdp-bundles-header">\n' +
-    '        <span class="eyebrow">Bundle &amp; Save</span>\n' +
-    '        <h2 id="pdpBundlesHeading" class="pdp-bundles-title">Save on ' +
+    '        <span class="eyebrow" data-i18n-tpl="pdp.bundleAndSave">Bundle &amp; Save</span>\n' +
+    '        <h2 id="pdpBundlesHeading" class="pdp-bundles-title" data-i18n-tpl="tpl.pdpSaveOn" data-i18n-vars="' +
+    escapeHtml(JSON.stringify({ product: product.name })) +
+    '">Save on ' +
     escapeHtml(product.name) +
     "</h2>\n" +
-    '        <p class="pdp-bundles-sub">' +
+    '        <p class="pdp-bundles-sub" data-i18n-tpl="' +
+    subKey +
+    '" data-i18n-vars="' +
+    escapeHtml(JSON.stringify(subVars)) +
+    '">' +
     escapeHtml(subtitle) +
     "</p>\n" +
     "      </div>\n" +
@@ -12953,6 +13221,27 @@ function normalizeReviewPhotosStatic(photos, reviewerName, productName) {
       alt: entry.customAlt || fallbackAlt
     };
   });
+}
+
+function countReviewsWithPhotosStatic(reviews) {
+  let n = 0;
+  (Array.isArray(reviews) ? reviews : []).forEach(function (r) {
+    if (normalizeReviewPhotosStatic(r && r.photos).length > 0) n++;
+  });
+  return n;
+}
+
+function renderPhotoFilterPillStatic(photoCount) {
+  return (
+    '<button class="filter-pill" type="button" data-photo-filter="true" aria-pressed="false"' +
+    (photoCount === 0 ? ' disabled aria-disabled="true"' : "") +
+    ' aria-label="With photos, ' +
+    photoCount +
+    (photoCount === 1 ? " review" : " reviews") +
+    '">With photos (' +
+    photoCount +
+    ")</button>"
+  );
 }
 
 function renderReviewPhotosHtmlStatic(r, product, indent) {
@@ -13506,6 +13795,8 @@ if (typeof module !== "undefined" && module.exports) {
     freeShippingDollars,
     withFreeShippingFigure,
     applyFreeShippingToCatalog,
+    freeGiftConfig,
+    applyFreeGiftToCatalog,
     applyFreeShippingToAnnouncement,
     isOptionCounted,
     normalizeOptionStock,
@@ -13543,11 +13834,13 @@ if (typeof module !== "undefined" && module.exports) {
     jsonLdScriptBlock: jsonLdScriptBlock,
     clampRating: clampRating,
     truncateForMeta: truncateForMeta,
+    pdpPageTitle: pdpPageTitle,
     schemaAvailability: schemaAvailability,
     stripXmlControlChars: stripXmlControlChars,
     validateSiteIds: validateSiteIds,
     renderTawkChatHtml: renderTawkChatHtml,
     renderFaqAnswerHtml: renderFaqAnswerHtml,
+    markdownToPlainText: markdownToPlainText,
     safeLinkUrl: safeLinkUrl,
     safeUrl: safeUrl,
     slugify: slugify,
@@ -13635,6 +13928,8 @@ if (typeof module !== "undefined" && module.exports) {
     compileProductAllergens: compileProductAllergens,
     resolveIngredientsLabel: resolveIngredientsLabel,
     renderStaticProductCardHtml: renderStaticProductCardHtml,
+    normalizeLoyaltyConfig: normalizeLoyaltyConfig,
+    renderShopLoyaltyCalloutHtml: renderShopLoyaltyCalloutHtml,
     renderBundleCardHtml: renderBundleCardHtml,
     renderShopBundlesHtml: renderShopBundlesHtml,
     isProductCustomBoxEligible: isProductCustomBoxEligible,

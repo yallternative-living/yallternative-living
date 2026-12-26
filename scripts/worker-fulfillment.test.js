@@ -76,7 +76,8 @@ function makeLimiter(denyAfter = Infinity) {
 function request(headers, body) {
   return {
     headers: new Map(headers || []),
-    json: async () => body
+    json: async () => body,
+    arrayBuffer: async () => new TextEncoder().encode(JSON.stringify(body)).buffer
   };
 }
 
@@ -1242,7 +1243,8 @@ async function main() {
           headers: new Map(AUTH),
           json: async () => {
             throw new SyntaxError("bad");
-          }
+          },
+          arrayBuffer: async () => new TextEncoder().encode("{bad").buffer
         };
         status = (await handleFulfillOrder(broken, env, ORIGIN)).status;
       } catch (err) {

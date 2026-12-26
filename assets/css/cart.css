@@ -65,10 +65,12 @@
        `visibility: hidden` takes it out; the transition above holds it visible
        for the length of the slide, so the close animation still plays. */
   visibility: hidden;
+  pointer-events: none;
 }
 .yl-cart-drawer:popover-open {
   translate: 0 0;
   visibility: visible;
+  pointer-events: auto;
   box-shadow: -8px 0 40px rgba(0, 0, 0, 0.5);
 
   /* `visibility` is deliberately ABSENT from this transition list, and that
@@ -120,6 +122,7 @@
   translate: 0 0;
   z-index: 9999;
   visibility: visible;
+  pointer-events: auto;
   box-shadow: -8px 0 40px rgba(0, 0, 0, 0.5);
 
   /* Same omission, same reason, for the no-Popover-API path. */
@@ -360,6 +363,64 @@
   margin-top: 2px;
   overflow-wrap: break-word;
   word-break: break-word;
+}
+.yl-cart-deliver {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-top: 4px;
+}
+.yl-cart-deliver-label {
+  font-size: 0.72rem;
+  color: var(--paper-dim);
+}
+.yl-cart-deliver-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.yl-cart-deliver-input,
+.yl-cart-deliver-now {
+  min-height: 36px;
+  padding: 4px 10px;
+  font-size: 0.8rem;
+  font-family: inherit;
+  color: var(--paper);
+  background: var(--ink-3);
+  border: 1px solid var(--control-border);
+  border-radius: var(--radius-sm, 6px);
+}
+.yl-cart-deliver-input {
+  min-width: 0;
+  flex: 1 1 130px;
+}
+.yl-cart-deliver.is-invalid .yl-cart-deliver-input {
+  border-color: var(--error);
+}
+.yl-cart-deliver-now {
+  cursor: pointer;
+  white-space: nowrap;
+  font-weight: 600;
+}
+.yl-cart-deliver-now:hover {
+  border-color: var(--whiskey);
+  color: var(--whiskey);
+}
+.yl-cart-deliver-input:focus-visible,
+.yl-cart-deliver-now:focus-visible {
+  outline: 2px solid var(--whiskey);
+  outline-offset: 2px;
+}
+.yl-cart-deliver-alert {
+  margin: 2px 0 0;
+  padding: 6px 8px;
+  border: 1px solid var(--error);
+  border-radius: var(--radius-sm, 6px);
+  background: oklch(from var(--error) l c h / 0.12);
+  color: var(--paper);
+  font-size: 0.75rem;
+  line-height: 1.35;
 }
 .yl-cart-badge {
   display: inline-block;
@@ -1675,6 +1736,25 @@
   line-height: 1.4;
   text-align: center;
 }
+.yl-cart-recovery {
+  text-align: left;
+  color: var(--paper);
+}
+.yl-cart-recovery p {
+  margin: 0;
+}
+.yl-cart-recovery ul {
+  margin: 6px 0 0;
+  padding-left: 18px;
+}
+.yl-cart-recovery li {
+  margin: 4px 0;
+}
+.yl-cart-recovery a {
+  color: var(--whiskey);
+  text-decoration: underline;
+  font-weight: 600;
+}
 
 /* "Removed X." with its Undo. The button was the browser's default grey
    48x21 chip in the middle of a centred sentence; it is a 44px control now,
@@ -2048,9 +2128,199 @@ html:has(.yl-embedded-checkout-dialog[open]) {
   }
 
   .yl-cart-drawer :focus-visible,
-  .yl-embedded-checkout-dialog :focus-visible {
+  .yl-embedded-checkout-dialog :focus-visible,
+  .yl-promo-banner :focus-visible {
     outline: 2px solid Highlight !important;
     outline-offset: 2px !important;
     box-shadow: none;
   }
+
+  .yl-promo-banner {
+    border: 2px solid CanvasText;
+    background: Canvas;
+    color: CanvasText;
+    box-shadow: none;
+  }
+
+  .yl-promo-banner-remove,
+  .yl-promo-banner-dismiss {
+    border: 1px solid ButtonText;
+    background: ButtonFace;
+    color: ButtonText;
+  }
+}
+
+/* ==========================================================
+   Storefront Promo Status Banner & PDP Promo Note
+   ========================================================== */
+
+.yl-promo-banner {
+  position: fixed;
+  left: 50%;
+  transform: translateX(-50%);
+  bottom: calc(16px + env(safe-area-inset-bottom, 0px));
+  z-index: 89;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  width: min(560px, calc(100vw - 24px));
+  padding: 10px 12px 10px 14px;
+  border-radius: var(--radius, 8px);
+  border: 1px solid oklch(from var(--whiskey) l c h / 0.55);
+  background: var(--charcoal, #1e1a17);
+  color: var(--paper, #f5efe6);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+  font-size: 0.84rem;
+  line-height: 1.35;
+}
+
+.yl-promo-banner-body {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+  min-width: 0;
+}
+
+.yl-promo-banner-code {
+  display: inline-block;
+  padding: 2px 7px;
+  border-radius: 4px;
+  background: oklch(from var(--whiskey) l c h / 0.18);
+  border: 1px solid oklch(from var(--whiskey) l c h / 0.45);
+  color: var(--whiskey, #d9a05b);
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  font-size: 0.78rem;
+}
+
+.yl-promo-banner-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: 0 0 auto;
+}
+
+.yl-promo-banner-remove,
+.yl-promo-banner-dismiss {
+  min-height: 32px;
+  min-width: 32px;
+  padding: 4px 10px;
+  border-radius: 6px;
+  border: 1px solid var(--hide, rgba(255, 255, 255, 0.22));
+  background: transparent;
+  color: var(--paper, #f5efe6);
+  font-size: 0.78rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.yl-promo-banner-dismiss {
+  padding: 4px 8px;
+  font-size: 1.05rem;
+  line-height: 1;
+}
+
+.yl-promo-banner-remove:hover,
+.yl-promo-banner-dismiss:hover {
+  border-color: var(--whiskey, #d9a05b);
+  color: var(--whiskey, #d9a05b);
+}
+
+.yl-promo-banner :focus-visible {
+  outline: 2px solid var(--whiskey, #d9a05b);
+  outline-offset: 2px;
+}
+
+[data-theme="light"] .yl-promo-banner {
+  background: var(--paper, #fbf7f0);
+  color: var(--ink, #1e1815);
+  border-color: oklch(from var(--whiskey) l c h / 0.65);
+  box-shadow: 0 6px 20px rgba(30, 24, 21, 0.16);
+}
+
+[data-theme="light"] .yl-promo-banner-code {
+  color: var(--ink, #1e1815);
+  background: oklch(from var(--whiskey) l c h / 0.22);
+}
+
+[data-theme="light"] .yl-promo-banner-remove,
+[data-theme="light"] .yl-promo-banner-dismiss {
+  color: var(--ink, #1e1815);
+  border-color: rgba(30, 24, 21, 0.28);
+}
+
+body:has(.pdp-sticky-bar.is-visible) .yl-promo-banner {
+  bottom: calc(var(--pdp-sticky-h, 64px) + 14px + env(safe-area-inset-bottom, 0px));
+}
+
+body:has(.pdp-sticky-variant-sheet:not([hidden])) .yl-promo-banner {
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+}
+
+body:has(.yl-compare-bar:not([hidden])) .yl-promo-banner {
+  bottom: calc(96px + env(safe-area-inset-bottom, 0px));
+}
+
+body:has(.pdp-sticky-bar.is-visible):has(.yl-compare-bar:not([hidden])) .yl-promo-banner {
+  bottom: calc(var(--pdp-sticky-h, 64px) + 96px + env(safe-area-inset-bottom, 0px));
+}
+
+@media (max-width: 600px) {
+  .yl-promo-banner {
+    padding: 8px 10px 8px 12px;
+    gap: 8px;
+    font-size: 0.8rem;
+  }
+}
+
+.yl-buy-now-promo-note {
+  margin: 8px 0 0;
+  padding: 10px 12px;
+  border-radius: var(--radius, 8px);
+  border: 1px solid oklch(from var(--whiskey) l c h / 0.45);
+  background: oklch(from var(--whiskey) l c h / 0.1);
+  color: var(--paper);
+  font-size: 0.84rem;
+  line-height: 1.45;
+  flex-basis: 100%;
+  width: 100%;
+}
+
+.yl-buy-now-promo-msg {
+  margin: 0;
+  color: var(--paper);
+}
+
+.yl-buy-now-promo-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.yl-buy-now-promo-btn {
+  min-height: 44px;
+  padding: 8px 14px;
+  border-radius: var(--radius, 8px);
+  border: 1px solid oklch(from var(--whiskey) l c h / 0.6);
+  background: transparent;
+  color: var(--paper);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.yl-buy-now-promo-confirm {
+  background: var(--whiskey);
+  border-color: var(--whiskey);
+  color: var(--ink);
+}
+
+.yl-buy-now-promo-btn:focus-visible {
+  outline: 2px solid var(--whiskey);
+  outline-offset: 2px;
 }

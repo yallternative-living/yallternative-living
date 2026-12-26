@@ -30,7 +30,8 @@
  * only `"market"` for non-bounced addresses without altering other topics.
  */
 
-import { clientIp, escapeHtml, json, readJson } from "./http.js";
+import { ClientError, clientIp, escapeHtml, json, readJson } from "./http.js";
+import { MAX_TEXT_FORM_BYTES, readBoundedRequest } from "./photo-uploads.js";
 import { checkRateLimit } from "../state/rate-limit.js";
 import { ensureSchema } from "../state/migrations.js";
 import { claimDaily, nyClock, setJobState, withD1Retry } from "../state/job-state.js";
@@ -81,14 +82,19 @@ export const DEFAULT_REMINDER_INTRO =
  * @returns {Promise<{data: object, isForm: boolean}>}
  */
 async function readBody(request) {
+  const bounded = await readBoundedRequest(
+    request,
+    MAX_TEXT_FORM_BYTES,
+    "Request body is too large."
+  );
   const type = String(request.headers.get("Content-Type") || "").toLowerCase();
   if (type.includes("application/x-www-form-urlencoded") || type.includes("multipart/form-data")) {
-    const form = await request.formData();
+    const form = await bounded.formData();
     const data = {};
     for (const [key, value] of form.entries()) data[key] = typeof value === "string" ? value : "";
     return { data, isForm: true };
   }
-  return { data: await readJson(request, "Invalid request payload."), isForm: false };
+  return { data: await readJson(bounded, "Invalid request payload."), isForm: false };
 }
 
 /**
@@ -99,7 +105,39 @@ async function readBody(request) {
  * else's address.
  */
 export async function handleMarketAlerts(request, env, origin) {
-  const { data, isForm } = await readBody(request);
+  const limit = await checkRateLimit(env, `market-alerts:${await clientIp(request, env)}`, {
+    ...MARKET_ALERT_RATE_LIMIT,
+    failOpen: true
+  });
+  if (!limit.success) {
+    const isJson = String(request.headers.get("Content-Type") || "").toLowerCase().includes("json");
+    if (isJson) {
+      return json(
+        { error: "Too many requests. Please wait a minute and try again." },
+        429,
+        origin,
+        env
+      );
+    }
+    const siteOrigin = (env && env.SITE_ORIGIN) || "https://yallternativeliving.com";
+    return new Response(null, {
+      status: 303,
+      headers: {
+        Location: `${siteOrigin}/events.html?market-alerts=error#eventsMarketAlertTitle`,
+        "Cache-Control": "no-store"
+      }
+    });
+  }
+  let parsed;
+  try {
+    parsed = await readBody(request);
+  } catch (err) {
+    if (err instanceof ClientError) {
+      return json({ error: err.message }, err.status || 400, origin, env);
+    }
+    return json({ error: "Invalid request payload." }, 400, origin, env);
+  }
+  const { data, isForm } = parsed;
   const siteOrigin = (env && env.SITE_ORIGIN) || "https://yallternativeliving.com";
 
   const done = (payload, status) => {
@@ -128,14 +166,6 @@ export async function handleMarketAlerts(request, env, origin) {
     email = normalizeEmail(data.email || data.email_address);
   } catch {
     return done({ error: "Please enter a valid email address." }, 400);
-  }
-
-  const limit = await checkRateLimit(env, `market-alerts:${await clientIp(request, env)}`, {
-    ...MARKET_ALERT_RATE_LIMIT,
-    failOpen: true
-  });
-  if (!limit.success) {
-    return done({ error: "Too many requests. Please wait a minute and try again." }, 429);
   }
 
   const turnstileToken =

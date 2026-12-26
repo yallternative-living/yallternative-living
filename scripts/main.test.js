@@ -3049,6 +3049,82 @@ assert(
   "sticky add button still carries the base price after switching back"
 );
 
+// PDP Alt-Points badge updates on variant and #pdpQty changes
+(function testPdpPointsBadgeUpdates() {
+  const prevGetById = mockDocument.getElementById;
+  const prevQs = mockDocument.querySelector;
+  const prevQsa = mockDocument.querySelectorAll;
+  const prevContent = mockWindow.YL_CONTENT;
+  try {
+    const pdpLayoutEl = createMockElement("article");
+    const pdpBadgeEl = createMockElement("span");
+    const pdpPtsValEl = createMockElement("span");
+    pdpPtsValEl.textContent = "13";
+    pdpBadgeEl.querySelector = (sel) => (sel === ".pts-val" ? pdpPtsValEl : null);
+    const pdpQtyEl = createMockElement("input");
+    pdpQtyEl.id = "pdpQty";
+    pdpQtyEl.value = "1";
+    pdpQtyEl.setAttribute("max", "10");
+
+    mockWindow.YL_CONTENT = { site: { enableLoyaltyPoints: true, loyaltyPointsPerDollar: 1 } };
+    mockDocument.getElementById = (id) => {
+      if (id === "pdpQty") return pdpQtyEl;
+      if (id === "pdpAddToCart") return testMainAddBtn;
+      return prevGetById(id);
+    };
+    mockDocument.querySelector = (sel) => {
+      if (sel === ".pdp-price-row .alt-points-badge") return pdpBadgeEl;
+      if (sel === ".pdp-layout") return pdpLayoutEl;
+      return prevQs(sel);
+    };
+    mockDocument.querySelectorAll = (sel) => {
+      if (sel === ".pdp-qty-btn[data-qty-step]") return [];
+      return prevQsa(sel);
+    };
+
+    // Variant change to 4oz ($19.99) updates badge to 19
+    testStickyVariantSelect.selectedIndex = 1;
+    testStickyVariantSelect.value = "4oz";
+    if (testStickyVariantSelect._listeners["change"]) {
+      testStickyVariantSelect._listeners["change"].forEach((fn) => fn());
+    }
+    eq(pdpPtsValEl.textContent, "19", "PDP variant change to $19.99 updates .pts-val to 19");
+
+    // Wire #pdpQty via initPdpEnhancements and change qty to 3 -> Math.floor(19.99 * 3) = 59
+    if (typeof main.initPdpEnhancements === "function") {
+      main.initPdpEnhancements();
+      pdpQtyEl.value = "3";
+      if (pdpQtyEl._listeners["change"]) {
+        pdpQtyEl._listeners["change"].forEach((fn) => fn());
+      }
+      eq(pdpPtsValEl.textContent, "59", "PDP #pdpQty change to 3 at $19.99 updates .pts-val to 59");
+
+      // Custom rate 2 -> Math.floor(Math.floor(19.99 * 3) * 2) = 118
+      mockWindow.YL_CONTENT = { site: { enableLoyaltyPoints: true, loyaltyPointsPerDollar: 2 } };
+      if (pdpQtyEl._listeners["change"]) {
+        pdpQtyEl._listeners["change"].forEach((fn) => fn());
+      }
+      eq(
+        pdpPtsValEl.textContent,
+        "118",
+        "PDP #pdpQty change multiplies floored total by custom loyalty rate"
+      );
+
+      // Disabled loyalty hides the PDP badge
+      mockWindow.YL_CONTENT = { site: { enableLoyaltyPoints: false } };
+      if (pdpQtyEl._listeners["change"]) {
+        pdpQtyEl._listeners["change"].forEach((fn) => fn());
+      }
+      assert(pdpBadgeEl.hidden === true, "PDP .alt-points-badge hides when loyalty is disabled");
+    }
+  } finally {
+    mockDocument.getElementById = prevGetById;
+    mockDocument.querySelector = prevQs;
+    mockDocument.querySelectorAll = prevQsa;
+    mockWindow.YL_CONTENT = prevContent;
+  }
+})();
+
 // Gift card PDP: sticky bar links to #giftCardConfigurator and observes it with threshold: 0
 const gcStickyBarEl = createMockElement("div");
 gcStickyBarEl.id = "pdpStickyBar";
@@ -5807,6 +5883,95 @@ eq(
         html.includes('data-image="assets/img/beard-salve.jpg"') &&
         html.includes('data-alt="Close-up of whipped salve texture"'),
       "cardGalleryHTML supports both legacy string entries and paired { photo, alt } objects in products.images"
+    );
+  })();
+
+  // Wholesale & custom bulk topic-routed contact intake
+  (function testWholesaleContactIntake() {
+    eq(main.normalizeContactTopic("wholesale"), "wholesale", "normalizes wholesale topic");
+    eq(main.normalizeContactTopic("WHOLESALE"), "wholesale", "normalizes uppercase wholesale");
+    eq(main.normalizeContactTopic("custom"), "custom", "normalizes custom topic");
+    eq(main.normalizeContactTopic("bulk"), "custom", "maps bulk alias to custom topic");
+    eq(main.normalizeContactTopic("general"), "general", "normalizes general topic");
+    eq(
+      main.normalizeContactTopic("<script>alert(1)</script>"),
+      "general",
+      "falls back to general for unknown/hostile topic"
+    );
+
+    const topicSel = createMockElement("select");
+    topicSel.value = "general";
+    const orgInput = createMockElement("input");
+    const qtyInput = createMockElement("input");
+    const bulkWrap = createMockElement("fieldset");
+    bulkWrap.hidden = true;
+    bulkWrap.querySelectorAll = () => [orgInput, qtyInput];
+    const form = createMockElement("form");
+    form.querySelector = (sel) => {
+      if (sel.includes("topic")) return topicSel;
+      if (sel.includes("contactBulkFields")) return bulkWrap;
+      return null;
+    };
+
+    eq(
+      main.syncContactTopic(form, "?topic=wholesale"),
+      "wholesale",
+      "syncContactTopic selects wholesale from ?topic=wholesale"
+    );
+    eq(topicSel.value, "wholesale", "syncContactTopic updates topic select value");
+    eq(bulkWrap.hidden, false, "syncContactTopic expands bulk fields for wholesale");
+    eq(orgInput.disabled, false, "syncContactTopic enables bulk inputs when visible");
+    eq(
+      main.getContactFallbackEmail(form),
+      "wholesale@yallternativeliving.com",
+      "getContactFallbackEmail returns wholesale@ when wholesale topic is active"
+    );
+
+    eq(
+      main.syncContactTopic(form, "?topic=custom"),
+      "custom",
+      "syncContactTopic selects custom from ?topic=custom"
+    );
+    eq(bulkWrap.hidden, false, "syncContactTopic keeps bulk fields visible for custom");
+    eq(
+      main.getContactFallbackEmail(form),
+      "wholesale@yallternativeliving.com",
+      "getContactFallbackEmail returns wholesale@ when custom topic is active"
+    );
+
+    topicSel.value = "general";
+    eq(main.syncContactTopic(form), "general", "syncContactTopic returns general when switched");
+    eq(bulkWrap.hidden, true, "syncContactTopic hides bulk fields for general");
+    eq(orgInput.disabled, true, "syncContactTopic disables bulk inputs when hidden");
+    eq(
+      main.getContactFallbackEmail(form),
+      "hello@yallternativeliving.com",
+      "getContactFallbackEmail returns hello@ when general topic is active"
+    );
+
+    const shopHtml = fsTest.readFileSync(pathTest.join(projectRoot, "shop.html"), "utf8");
+    const faqHtml = fsTest.readFileSync(pathTest.join(projectRoot, "faq.html"), "utf8");
+    assert(
+      shopHtml.includes('href="contact.html?topic=wholesale"') &&
+        shopHtml.includes("mailto:wholesale@yallternativeliving.com?subject="),
+      "shop.html CTA links primary button to contact.html?topic=wholesale and secondary link to mailto:wholesale@ with subject"
+    );
+    assert(
+      contactHtml.includes('id="topic"') &&
+        contactHtml.includes('id="contactBulkFields"') &&
+        contactHtml.includes('name="organization"') &&
+        contactHtml.includes('name="quantity"') &&
+        contactHtml.includes('name="target_date"') &&
+        contactHtml.includes('name="product_interest"') &&
+        contactHtml.includes("mailto:hello@yallternativeliving.com") &&
+        contactHtml.includes("mailto:wholesale@yallternativeliving.com?subject="),
+      "contact.html includes topic selector, optional bulk fields, and both hello@ and wholesale@ links"
+    );
+    assert(
+      faqHtml.includes('href="contact.html?topic=wholesale"') &&
+        faqHtml.includes("wholesale@yallternativeliving.com") &&
+        !faqHtml.includes("Instagram DMs"),
+      "faq.html routes custom/bulk buyers to contact.html?topic=wholesale and wholesale@ without Instagram DMs"
     );
   })();
 

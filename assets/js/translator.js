@@ -482,6 +482,14 @@
       if (!Object.prototype.hasOwnProperty.call(vars, name)) return match;
       var raw = vars[name];
       if (raw === null || raw === undefined) return match;
+      if (Array.isArray(raw)) {
+        return raw
+          .map(function (item) {
+            var v = String(item);
+            return targetLang && targetLang !== "en" ? lookupPhrase(v, targetLang) : v;
+          })
+          .join(" / ");
+      }
       var value = String(raw);
       return targetLang && targetLang !== "en" ? lookupPhrase(value, targetLang) : value;
     });

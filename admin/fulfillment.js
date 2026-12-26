@@ -509,9 +509,9 @@
       '<header class="slip-header">' +
       "<div>" +
       '<h1 class="slip-brand">Y&#039;allternative Living</h1>' +
-      '<p class="slip-tagline">Market-Day Prep &amp; Restock Checklist</p>' +
+      '<p class="slip-subtitle">Market-Day Prep &amp; Restock Checklist</p>' +
       "</div>" +
-      '<div class="slip-doc-label">' +
+      '<div class="slip-badge">' +
       escapeHtml(printedDate) +
       "</div>" +
       "</header>" +
@@ -529,7 +529,7 @@
       "</p>" +
       "</div>" +
       "</div>" +
-      '<table class="slip-table">' +
+      '<table class="slip-table slip-table--prep">' +
       "<thead><tr><th>Product</th><th>Available</th><th>Waitlist</th><th>Pack Qty</th><th>Notes</th></tr></thead>" +
       "<tbody>" +
       rowsHtml +
@@ -619,6 +619,18 @@
     return { count: combined.length, text: lines.join("\n") };
   }
 
+  function inventoryStatusLabel(available) {
+    var n = Number(available);
+    if (!Number.isFinite(n) || n <= 0) return "Sold out";
+    if (n <= 5) return "Low";
+    return "In stock";
+  }
+
+  function formatInventoryAvailableBadge(available) {
+    var n = Number.isFinite(Number(available)) ? Math.max(0, Math.round(Number(available))) : 0;
+    return String(n) + " · " + inventoryStatusLabel(n);
+  }
+
   var exportedHelpers = {
     CSV_HEADERS: CSV_HEADERS,
     escapeHtml: escapeHtml,
@@ -642,6 +654,8 @@
     matchesInventoryFilter: matchesInventoryFilter,
     sortInventoryItems: sortInventoryItems,
     clampStockDelta: clampStockDelta,
+    inventoryStatusLabel: inventoryStatusLabel,
+    formatInventoryAvailableBadge: formatInventoryAvailableBadge,
     buildMarketPrepSheetHtml: buildMarketPrepSheetHtml,
     easternTodayIso: easternTodayIso,
     buildMarketSocialPost: buildMarketSocialPost
@@ -684,6 +698,9 @@
   var inventorySortLowBtn = document.getElementById("inventory-sort-low");
   var inventoryPrintPrepBtn = document.getElementById("inventory-print-prep");
   var copyMarketsBtn = document.getElementById("fulfillment-copy-markets");
+  var actionsMenuEl = document.getElementById("fulfillment-actions-menu");
+  var moreMenuBtn = document.getElementById("fulfillment-more-btn");
+  var secondaryActionsEl = document.getElementById("fulfillment-secondary-actions");
   var exportCsvBtn = document.getElementById("fulfillment-export-csv");
   var packingSlipEl = document.getElementById("packing-slip-sheet");
   var tabButtons = workspace
@@ -699,19 +716,32 @@
   /** Where Sveltia CMS keeps the signed-in user. See readGitHubToken(). */
   var USER_STORAGE_KEY = "sveltia-cms.user";
 
+  function getAdminSession() {
+    if (typeof window !== "undefined" && window && window.YL_ADMIN_SESSION) {
+      return window.YL_ADMIN_SESSION;
+    }
+    return null;
+  }
+
   var SIGN_IN_LINK =
     '<a href="/admin/" class="fulfillment-btn fulfillment-btn--primary" data-fulfillment-close>Go to CMS Sign-In</a>';
 
+  var SIGN_IN_AGAIN_BUTTON =
+    '<button type="button" class="fulfillment-btn fulfillment-btn--primary" data-fulfillment-reset-session="expired">Sign In Again</button>';
+
+  var SWITCH_ACCOUNT_BUTTON =
+    '<button type="button" class="fulfillment-btn fulfillment-btn--primary" data-fulfillment-reset-session="forbidden">Switch Account / Sign In</button>';
+
   var EMPTY_UNFULFILLED_STATE =
-    '<div class="empty-state"><h3>All caught up!</h3>' +
+    '<div class="empty-state" tabindex="-1"><h2>All caught up!</h2>' +
     "<p>There are no orders waiting to be fulfilled.</p></div>";
 
   var EMPTY_ALL_ORDERS_STATE =
-    '<div class="empty-state"><h3>No orders yet</h3>' +
+    '<div class="empty-state" tabindex="-1"><h2>No orders yet</h2>' +
     "<p>Completed storefront orders will appear here once they arrive.</p></div>";
 
   var EMPTY_INVENTORY_STATE =
-    '<div class="empty-state"><h3>No tracked inventory items</h3>' +
+    '<div class="empty-state" tabindex="-1"><h2>No tracked inventory items</h2>' +
     "<p>Products with stock counts configured will appear here.</p></div>";
 
   // Plain-English copy: a shop owner reads this page, not a developer. The
@@ -745,6 +775,8 @@
   var isOpen = false;
   var activeTab = "unfulfilled";
   var activeStatusFilter = "all";
+  var cardErrorSeq = 0;
+  var inventoryFeedbackSeq = 0;
   var activeInventoryFilter = "all";
   var sortInventoryLowFirst = false;
   var pendingCount = null;
@@ -772,6 +804,10 @@
    * @returns {string|null} the token, or null whenever there is not a usable one
    */
   function readGitHubToken() {
+    var session = getAdminSession();
+    if (session && typeof session.readSveltiaToken === "function") {
+      return session.readSveltiaToken();
+    }
     var raw;
     try {
       raw = window.localStorage.getItem(USER_STORAGE_KEY);
@@ -788,6 +824,56 @@
     }
     if (!user || typeof user.token !== "string" || !user.token) return null;
     return user.token;
+  }
+
+  function notifyAdminSessionExpired(status, token) {
+    if (status !== 401) return;
+    var session = getAdminSession();
+    if (session && typeof session.notifySessionExpired === "function") {
+      session.notifySessionExpired({
+        source: "fulfillment",
+        status: 401,
+        token: token || ""
+      });
+    }
+  }
+
+  function wipeWorkspacePii() {
+    abortActiveFetch();
+    lastLoadedAt = null;
+    cachedOrders = { unfulfilled: [], all: [] };
+    cachedInventory = { items: [], restockSummary: [] };
+    if (packingSlipEl) {
+      packingSlipEl.hidden = true;
+      packingSlipEl.innerHTML = "";
+    }
+    updateBadgeUI(null, false);
+    updateToolbarAndSummary(activeTab, null, false);
+    setLiveMessage("");
+    container.innerHTML = "";
+  }
+
+  function handleSessionReset() {
+    var session = getAdminSession();
+    if (session && typeof session.resetSessionAndReload === "function") {
+      session.resetSessionAndReload({ beforeReload: wipeWorkspacePii });
+      return;
+    }
+    wipeWorkspacePii();
+    try {
+      window.localStorage.removeItem(USER_STORAGE_KEY);
+    } catch (e) {
+      /* Storage unavailable */
+    }
+    if (window.location) {
+      if (typeof window.location.assign === "function") {
+        window.location.assign("/admin/");
+      } else if (typeof window.location.reload === "function") {
+        window.location.reload();
+      } else {
+        window.location.href = "/admin/";
+      }
+    }
   }
 
   /**
@@ -992,8 +1078,9 @@
         if (!emptyInvEl) {
           emptyInvEl = document.createElement("div");
           emptyInvEl.className = "empty-state fulfillment-filter-empty";
+          emptyInvEl.setAttribute("tabindex", "-1");
           emptyInvEl.innerHTML =
-            "<h3>No matching products</h3><p>Try clearing the filter or searching another name.</p>";
+            "<h2>No matching products</h2><p>Try clearing the filter or searching another name.</p>";
           container.appendChild(emptyInvEl);
         }
       } else if (emptyInvEl) {
@@ -1026,8 +1113,9 @@
       if (!emptyFilterEl) {
         emptyFilterEl = document.createElement("div");
         emptyFilterEl.className = "empty-state fulfillment-filter-empty";
+        emptyFilterEl.setAttribute("tabindex", "-1");
         emptyFilterEl.innerHTML =
-          "<h3>No matching orders</h3><p>Try a different status filter, email, product name, or order ref.</p>";
+          "<h2>No matching orders</h2><p>Try a different status filter, email, product name, or order ref.</p>";
         container.appendChild(emptyFilterEl);
       }
     } else if (emptyFilterEl) {
@@ -1070,29 +1158,42 @@
     }
   }
 
+  function syncInertBackgroundChildren() {
+    if (!isOpen || !workspace || !document.body) return;
+    var children = document.body.children;
+    for (var i = 0; i < children.length; i++) {
+      var el = children[i];
+      if (
+        el === workspace ||
+        el === packingSlipEl ||
+        el.tagName === "SCRIPT" ||
+        el.tagName === "STYLE"
+      ) {
+        continue;
+      }
+      var alreadyTracked = false;
+      for (var k = 0; k < inertNodes.length; k++) {
+        if (inertNodes[k].el === el) {
+          alreadyTracked = true;
+          break;
+        }
+      }
+      if (alreadyTracked) continue;
+      inertNodes.push({
+        el: el,
+        hadInert: Boolean(el.inert),
+        prevAriaHidden: el.getAttribute("aria-hidden")
+      });
+      el.inert = true;
+      el.setAttribute("aria-hidden", "true");
+    }
+  }
+
   function setBackgroundInert(makeInert) {
     if (!workspace || !document.body) return;
     if (makeInert) {
       inertNodes = [];
-      var children = document.body.children;
-      for (var i = 0; i < children.length; i++) {
-        var el = children[i];
-        if (
-          el === workspace ||
-          el === packingSlipEl ||
-          el.tagName === "SCRIPT" ||
-          el.tagName === "STYLE"
-        ) {
-          continue;
-        }
-        inertNodes.push({
-          el: el,
-          hadInert: Boolean(el.inert),
-          prevAriaHidden: el.getAttribute("aria-hidden")
-        });
-        el.inert = true;
-        el.setAttribute("aria-hidden", "true");
-      }
+      syncInertBackgroundChildren();
     } else {
       for (var j = 0; j < inertNodes.length; j++) {
         var item = inertNodes[j];
@@ -1149,11 +1250,26 @@
     }
   }
 
+  function isHeaderMenuOpen() {
+    return Boolean(actionsMenuEl && actionsMenuEl.classList.contains("is-open"));
+  }
+
+  function setHeaderMenuOpen(open, restoreFocus) {
+    if (!actionsMenuEl || !moreMenuBtn) return;
+    var next = Boolean(open);
+    actionsMenuEl.classList.toggle("is-open", next);
+    moreMenuBtn.setAttribute("aria-expanded", next ? "true" : "false");
+    if (!next && restoreFocus && isElementVisible(moreMenuBtn)) {
+      moreMenuBtn.focus();
+    }
+  }
+
   function switchTab(nextTab, shouldFocus) {
     if (nextTab !== "unfulfilled" && nextTab !== "all" && nextTab !== "inventory") {
       return;
     }
     if (nextTab === activeTab && !shouldFocus) return;
+    setHeaderMenuOpen(false, false);
     activeTab = nextTab;
     if (filterInput) filterInput.value = "";
     if (filterCountEl) filterCountEl.textContent = "";
@@ -1187,6 +1303,7 @@
 
   function closeWorkspace() {
     if (!workspace || !isOpen) return;
+    setHeaderMenuOpen(false, false);
     isOpen = false;
     workspace.hidden = true;
     setBackgroundInert(false);
@@ -1216,30 +1333,52 @@
     }
   }
 
+  function wireSessionResetButtons(root) {
+    if (!root) return;
+    var buttons = root.querySelectorAll("[data-fulfillment-reset-session]");
+    for (var i = 0; i < buttons.length; i++) {
+      buttons[i].addEventListener("click", function (event) {
+        event.preventDefault();
+        handleSessionReset();
+      });
+    }
+  }
+
   /**
-   * The signed-out / wrong-account state: an explanation, a way back to the
-   * CMS sign-in right underneath, and a button that re-runs the load once
-   * signed in.
+   * Renders the signed-out, expired (401), or wrong-account (403) state.
+   * Signed-out simply closes the modal to reveal Sveltia's login screen underneath;
+   * expired (401) and forbidden (403) wipe PII, clear the stale token, and reload /admin/.
    */
-  function showSignInNeeded(heading, message) {
+  function showSignInNeeded(heading, message, options) {
+    var mode = (options && options.mode) || "signed-out";
+    var primaryAction = SIGN_IN_LINK;
+    if (mode === "expired") {
+      primaryAction = SIGN_IN_AGAIN_BUTTON;
+    } else if (mode === "forbidden") {
+      primaryAction = SWITCH_ACCOUNT_BUTTON;
+    }
     updateBadgeUI(null, false);
     updateToolbarAndSummary(activeTab, null, false);
     container.innerHTML =
-      '<div class="empty-state"><h3>' +
+      '<div class="empty-state" tabindex="-1"><h2>' +
       escapeHtml(heading) +
-      "</h3><p>" +
+      "</h2><p>" +
       escapeHtml(message) +
       '</p><div class="empty-state__actions">' +
-      SIGN_IN_LINK +
+      primaryAction +
       '<button type="button" id="retry-btn" class="btn-retry">Check again</button>' +
       "</div></div>";
     wireRetry(start);
-    wireCloseLinks(container);
+    if (mode === "signed-out") {
+      wireCloseLinks(container);
+    } else {
+      wireSessionResetButtons(container);
+    }
   }
 
   function showError(message) {
     container.innerHTML =
-      '<div class="error-msg"><span>Error: ' +
+      '<div class="error-msg" role="alert"><span>Error: ' +
       escapeHtml(message) +
       '</span><button type="button" id="retry-btn" class="btn-retry">Retry</button></div>';
     wireRetry(start);
@@ -1269,9 +1408,10 @@
   function showFailure(err) {
     var status = err && err.status;
     if (status === 401) {
-      showSignInNeeded(EXPIRED_HEADING, EXPIRED_TEXT);
+      notifyAdminSessionExpired(401, readGitHubToken());
+      showSignInNeeded(EXPIRED_HEADING, EXPIRED_TEXT, { mode: "expired" });
     } else if (status === 403) {
-      showSignInNeeded(NO_ACCESS_HEADING, NO_ACCESS_TEXT);
+      showSignInNeeded(NO_ACCESS_HEADING, NO_ACCESS_TEXT, { mode: "forbidden" });
     } else if (status === 429) {
       showError(BUSY_TEXT);
     } else {
@@ -1286,6 +1426,37 @@
     if (status === 403) return NO_ACCESS_TEXT;
     if (status === 429) return BUSY_TEXT;
     return err && err.message ? err.message : GENERIC_TEXT;
+  }
+
+  /**
+   * Renders an inline mutation error (order status update or live inventory save).
+   * For 401/403 responses, includes an actionable session recovery button that
+   * clears the stale token and reloads /admin/, and notifies Publish Now on 401.
+   */
+  function renderInlineFailure(targetEl, err) {
+    if (!targetEl) return;
+    var status = err && err.status;
+    targetEl.textContent = "";
+    var msgSpan = document.createElement("span");
+    msgSpan.className = "fulfillment-inline-error-text";
+    msgSpan.textContent = failureMessage(err);
+    targetEl.appendChild(msgSpan);
+    if (status === 401 || status === 403) {
+      if (status === 401) {
+        notifyAdminSessionExpired(401, readGitHubToken());
+      }
+      var btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "fulfillment-btn fulfillment-btn--primary fulfillment-inline-recovery-btn";
+      btn.setAttribute("data-fulfillment-reset-session", status === 403 ? "forbidden" : "expired");
+      btn.textContent = status === 403 ? "Switch Account / Sign In" : "Sign In Again";
+      btn.addEventListener("click", function (event) {
+        event.preventDefault();
+        handleSessionReset();
+      });
+      targetEl.appendChild(btn);
+    }
+    targetEl.hidden = false;
   }
 
   function itemsHtml(order) {
@@ -1476,14 +1647,14 @@
         "</a></div>";
     }
 
+    var cardErrorId = "card-error-" + String(++cardErrorSeq);
+
     card.innerHTML =
       '<div class="card-header">' +
       '<div class="order-customer"><strong>' +
       escapeHtml(emailText) +
       "</strong>" +
-      (canCopyEmail
-        ? '<button type="button" class="btn-copy-email" aria-label="Copy customer email">Copy</button>'
-        : "") +
+      (canCopyEmail ? '<button type="button" class="btn-copy-email">Copy</button>' : "") +
       "<span>&bull; " +
       escapeHtml(amountFormatted) +
       "</span></div>" +
@@ -1513,7 +1684,9 @@
       "</ul>" +
       giftHtml +
       fulfillmentAreaHtml +
-      '<div class="card-error" role="alert" hidden></div>' +
+      '<div id="' +
+      escapeHtml(cardErrorId) +
+      '" class="card-error" role="alert" hidden></div>' +
       "</div>";
 
     var copyBtn = card.querySelector(".btn-copy-email");
@@ -1523,6 +1696,11 @@
         if (copyResetTimer) clearTimeout(copyResetTimer);
         copyTextToClipboard(emailText).then(function (ok) {
           copyBtn.textContent = ok ? "Copied!" : "Copy failed";
+          setLiveMessage(
+            ok
+              ? "Copied customer email " + emailText + " to clipboard."
+              : "Could not copy customer email to clipboard."
+          );
           copyResetTimer = setTimeout(function () {
             copyResetTimer = null;
             copyBtn.textContent = "Copy";
@@ -1539,9 +1717,24 @@
     }
 
     var form = card.querySelector("form");
+    var trackingInput = card.querySelector('input[name="tracking"]');
     var select = card.querySelector('select[name="status"]');
     var submitBtn = card.querySelector('button[type="submit"]');
     var cardError = card.querySelector(".card-error");
+
+    if (trackingInput) {
+      trackingInput.addEventListener("input", function () {
+        var val = trackingInput.value ? trackingInput.value.trim() : "";
+        if (!val || /^https?:\/\//i.test(val)) {
+          trackingInput.removeAttribute("aria-invalid");
+          trackingInput.removeAttribute("aria-describedby");
+          if (cardError && !cardError.hidden) {
+            cardError.textContent = "";
+            cardError.hidden = true;
+          }
+        }
+      });
+    }
 
     if (select && submitBtn) {
       select.addEventListener("change", function () {
@@ -1552,6 +1745,10 @@
     if (form) {
       form.addEventListener("submit", function (event) {
         event.preventDefault();
+        if (trackingInput) {
+          trackingInput.removeAttribute("aria-invalid");
+          trackingInput.removeAttribute("aria-describedby");
+        }
         if (cardError) {
           cardError.textContent = "";
           cardError.hidden = true;
@@ -1568,6 +1765,55 @@
     return card;
   }
 
+  function findCardPrimaryControl(cardEl) {
+    if (!cardEl || typeof cardEl.querySelectorAll !== "function") return null;
+    var candidates = cardEl.querySelectorAll(FOCUSABLE_SELECTOR);
+    for (var i = 0; i < candidates.length; i++) {
+      if (isElementVisible(candidates[i])) return candidates[i];
+    }
+    return (
+      cardEl.querySelector(".btn-print-slip") ||
+      cardEl.querySelector('input[name="tracking"]') ||
+      cardEl.querySelector('button[type="submit"]') ||
+      null
+    );
+  }
+
+  function resolveNextCardFocusTarget(removedCard) {
+    if (!container || !removedCard) return null;
+    var cards = Array.prototype.slice.call(container.querySelectorAll(".card"));
+    var idx = cards.indexOf(removedCard);
+    if (idx === -1) return null;
+    for (var i = idx + 1; i < cards.length; i++) {
+      if (!cards[i].hidden) {
+        var nextCtrl = findCardPrimaryControl(cards[i]);
+        if (nextCtrl) return nextCtrl;
+      }
+    }
+    for (var j = idx - 1; j >= 0; j--) {
+      if (!cards[j].hidden) {
+        var prevCtrl = findCardPrimaryControl(cards[j]);
+        if (prevCtrl) return prevCtrl;
+      }
+    }
+    return null;
+  }
+
+  function focusEmptyStateFallback() {
+    if (!container) return;
+    var emptyEl = container.querySelector(".empty-state");
+    if (emptyEl && typeof emptyEl.focus === "function") {
+      if (!emptyEl.hasAttribute("tabindex")) {
+        emptyEl.setAttribute("tabindex", "-1");
+      }
+      emptyEl.focus();
+      return;
+    }
+    if (typeof container.focus === "function") {
+      container.focus();
+    }
+  }
+
   function submitOrder(form, order, paymentIntent, sessionId, cardError) {
     var button = form.querySelector('button[type="submit"]');
     var input = form.querySelector('input[name="tracking"]');
@@ -1580,8 +1826,19 @@
         cardError.textContent = TRACKING_HINT_ERROR;
         cardError.hidden = false;
       }
-      if (input) input.focus();
+      if (input) {
+        input.setAttribute("aria-invalid", "true");
+        if (cardError && cardError.id) {
+          input.setAttribute("aria-describedby", cardError.id);
+        }
+        input.focus();
+      }
       return;
+    }
+
+    if (input) {
+      input.removeAttribute("aria-invalid");
+      input.removeAttribute("aria-describedby");
     }
 
     var payload = {
@@ -1628,32 +1885,55 @@
           if (pendingCount && pendingCount > 0) {
             updateBadgeUI(pendingCount - 1, pendingTruncated);
           }
+          var allNextTarget = resolveNextCardFocusTarget(card);
+          var replacement = null;
           if (card) {
-            var replacement = renderOrder(order, { showStatusBadge: true });
+            replacement = renderOrder(order, { showStatusBadge: true });
             card.replaceWith(replacement);
           }
           applyActiveFilter();
+          if (replacement && !replacement.hidden) {
+            var repCtrl = findCardPrimaryControl(replacement);
+            if (repCtrl && typeof repCtrl.focus === "function") {
+              repCtrl.focus();
+              return;
+            }
+          }
+          if (allNextTarget && typeof allNextTarget.focus === "function") {
+            allNextTarget.focus();
+          } else {
+            focusEmptyStateFallback();
+          }
           return;
         }
 
         if (card) card.style.opacity = "0.45";
         setTimeout(function () {
           if (renderSeq !== fetchSeq || !readGitHubToken()) return;
+          var nextFocusTarget = resolveNextCardFocusTarget(card);
           if (card) card.remove();
           cachedOrders.unfulfilled = cachedOrders.unfulfilled.filter(function (o) {
             return o !== order;
           });
           var remaining = container.querySelectorAll(".card").length;
           updateToolbarAndSummary("unfulfilled", remaining, false);
-          if (remaining === 0) container.innerHTML = EMPTY_UNFULFILLED_STATE;
-          else applyActiveFilter();
+          if (remaining === 0) {
+            container.innerHTML = EMPTY_UNFULFILLED_STATE;
+            focusEmptyStateFallback();
+          } else {
+            applyActiveFilter();
+            if (nextFocusTarget && typeof nextFocusTarget.focus === "function") {
+              nextFocusTarget.focus();
+            } else {
+              focusEmptyStateFallback();
+            }
+          }
         }, 250);
       })
       .catch(function (err) {
         if (renderSeq !== fetchSeq || !readGitHubToken()) return;
         if (cardError) {
-          cardError.textContent = failureMessage(err);
-          cardError.hidden = false;
+          renderInlineFailure(cardError, err);
         }
         button.disabled = false;
         button.textContent = STATUS_LABELS[chosenStatus] || "Mark Shipped";
@@ -1708,13 +1988,14 @@
     var table = document.createElement("table");
     table.className = "inventory-table";
     table.innerHTML =
+      "<caption>Live inventory stock counts</caption>" +
       "<thead><tr>" +
-      "<th>Product</th>" +
-      "<th>On Hand</th>" +
-      "<th>Reserved</th>" +
-      "<th>Available</th>" +
-      "<th>Waitlist</th>" +
-      "<th>Updated</th>" +
+      '<th scope="col">Product</th>' +
+      '<th scope="col">On Hand</th>' +
+      '<th scope="col">Reserved</th>' +
+      '<th scope="col">Available</th>' +
+      '<th scope="col">Waitlist</th>' +
+      '<th scope="col">Updated</th>' +
       "</tr></thead>" +
       "<tbody></tbody>";
 
@@ -1736,6 +2017,7 @@
         ? Math.max(0, Math.round(Number(item.restockWaiting)))
         : 0;
       var updated = item && item.updatedAt ? formatOrderDate(item.updatedAt) : "—";
+      var feedbackId = "inventory-feedback-" + String(++inventoryFeedbackSeq);
 
       var tr = document.createElement("tr");
       tr.className = "inventory-row";
@@ -1743,15 +2025,15 @@
       tr.setAttribute("data-available", String(available));
       tr.setAttribute("data-waitlist", String(restockWaiting));
       tr.innerHTML =
-        "<td>" +
+        '<th scope="row" class="inventory-cell inventory-cell--product">' +
         '<span class="inventory-product-name">' +
         escapeHtml(name) +
         "</span>" +
         '<span class="inventory-product-id">' +
         escapeHtml(productId) +
         "</span>" +
-        "</td>" +
-        "<td>" +
+        "</th>" +
+        '<td class="inventory-cell inventory-cell--onhand" data-label="On Hand">' +
         '<form class="inventory-edit-form" novalidate>' +
         '<input type="number" name="onHand" class="inventory-input" min="0" max="10000" step="1" inputmode="numeric" value="' +
         escapeHtml(String(onHand)) +
@@ -1764,26 +2046,30 @@
         '<button type="button" class="inventory-step-btn" data-step="10" aria-label="Add 10 to ' +
         escapeHtml(name) +
         '">+10</button>' +
-        '<button type="submit" class="fulfillment-btn fulfillment-btn--primary inventory-save-btn">Save</button>' +
+        '<button type="submit" class="fulfillment-btn fulfillment-btn--primary inventory-save-btn" aria-label="Save on-hand stock for ' +
+        escapeHtml(name) +
+        '">Save</button>' +
         "</form>" +
-        '<span class="inventory-row-feedback" role="status" aria-live="polite" hidden></span>' +
+        '<span id="' +
+        escapeHtml(feedbackId) +
+        '" class="inventory-row-feedback" role="status" aria-live="polite" hidden></span>' +
         "</td>" +
-        '<td><span class="inventory-count inventory-count--reserved">' +
+        '<td class="inventory-cell inventory-cell--reserved" data-label="Reserved"><span class="inventory-count inventory-count--reserved">' +
         escapeHtml(String(reserved)) +
         "</span></td>" +
-        '<td><span class="inventory-count inventory-available-badge ' +
+        '<td class="inventory-cell inventory-cell--available" data-label="Available"><span class="inventory-count inventory-available-badge ' +
         inventoryBadgeClass(available) +
         '">' +
-        escapeHtml(String(available)) +
+        escapeHtml(formatInventoryAvailableBadge(available)) +
         "</span></td>" +
-        "<td>" +
+        '<td class="inventory-cell inventory-cell--waitlist" data-label="Waitlist">' +
         (restockWaiting > 0
           ? '<span class="inventory-waitlist-badge">' +
             escapeHtml(String(restockWaiting)) +
             " waiting</span>"
           : '<span class="inventory-waitlist-none">—</span>') +
         "</td>" +
-        '<td class="inventory-updated">' +
+        '<td class="inventory-cell inventory-cell--updated inventory-updated" data-label="Updated">' +
         escapeHtml(updated) +
         "</td>";
 
@@ -1794,6 +2080,24 @@
       var feedbackEl = tr.querySelector(".inventory-row-feedback");
       var availableBadge = tr.querySelector(".inventory-available-badge");
       var updatedCell = tr.querySelector(".inventory-updated");
+
+      if (input) {
+        input.addEventListener("input", function () {
+          if (input.getAttribute("aria-invalid") !== "true") return;
+          var val = String(input.value).trim();
+          var parsed = Number(val);
+          if (/^\d+$/.test(val) && Number.isInteger(parsed) && parsed >= 0 && parsed <= 10000) {
+            input.removeAttribute("aria-invalid");
+            input.removeAttribute("aria-describedby");
+            if (feedbackEl) {
+              feedbackEl.setAttribute("role", "status");
+              feedbackEl.setAttribute("aria-live", "polite");
+              feedbackEl.textContent = "";
+              feedbackEl.hidden = true;
+            }
+          }
+        });
+      }
 
       stepBtns.forEach(function (stepBtn) {
         stepBtn.addEventListener("click", function () {
@@ -1861,21 +2165,42 @@
     if (!/^\d+$/.test(raw)) {
       if (feedbackEl) {
         feedbackEl.className = "inventory-row-feedback inventory-row-feedback--error";
+        feedbackEl.setAttribute("role", "alert");
+        feedbackEl.removeAttribute("aria-live");
         feedbackEl.textContent = "Enter a whole number from 0 to 10,000.";
         feedbackEl.hidden = false;
       }
-      if (input) input.focus();
+      if (input) {
+        input.setAttribute("aria-invalid", "true");
+        if (feedbackEl && feedbackEl.id) {
+          input.setAttribute("aria-describedby", feedbackEl.id);
+        }
+        input.focus();
+      }
       return;
     }
     var nextOnHand = Number(raw);
     if (!Number.isInteger(nextOnHand) || nextOnHand < 0 || nextOnHand > 10000) {
       if (feedbackEl) {
         feedbackEl.className = "inventory-row-feedback inventory-row-feedback--error";
+        feedbackEl.setAttribute("role", "alert");
+        feedbackEl.removeAttribute("aria-live");
         feedbackEl.textContent = "Stock must be between 0 and 10,000.";
         feedbackEl.hidden = false;
       }
-      if (input) input.focus();
+      if (input) {
+        input.setAttribute("aria-invalid", "true");
+        if (feedbackEl && feedbackEl.id) {
+          input.setAttribute("aria-describedby", feedbackEl.id);
+        }
+        input.focus();
+      }
       return;
+    }
+
+    if (input) {
+      input.removeAttribute("aria-invalid");
+      input.removeAttribute("aria-describedby");
     }
 
     var previousAvailable = Number.isFinite(Number(item && item.available))
@@ -1895,6 +2220,8 @@
     }
     saveBtn.textContent = "Saving...";
     if (feedbackEl) {
+      feedbackEl.setAttribute("role", "status");
+      feedbackEl.setAttribute("aria-live", "polite");
       feedbackEl.textContent = "";
       feedbackEl.hidden = true;
     }
@@ -1928,7 +2255,7 @@
         if (rowEl) rowEl.setAttribute("data-available", String(savedAvailable));
 
         if (availableBadge) {
-          availableBadge.textContent = String(savedAvailable);
+          availableBadge.textContent = formatInventoryAvailableBadge(savedAvailable);
           availableBadge.className =
             "inventory-count inventory-available-badge " + inventoryBadgeClass(savedAvailable);
         }
@@ -1937,6 +2264,8 @@
         }
         if (feedbackEl) {
           feedbackEl.className = "inventory-row-feedback inventory-row-feedback--ok";
+          feedbackEl.setAttribute("role", "status");
+          feedbackEl.setAttribute("aria-live", "polite");
           feedbackEl.textContent =
             previousAvailable <= 0 && savedAvailable > 0 && restockWaiting > 0
               ? "Saved — " + restockWaiting + " waitlisted will be emailed automatically"
@@ -1954,8 +2283,9 @@
         }
         if (feedbackEl) {
           feedbackEl.className = "inventory-row-feedback inventory-row-feedback--error";
-          feedbackEl.textContent = failureMessage(err);
-          feedbackEl.hidden = false;
+          feedbackEl.setAttribute("role", "alert");
+          feedbackEl.removeAttribute("aria-live");
+          renderInlineFailure(feedbackEl, err);
         }
       })
       .finally(function () {
@@ -2028,6 +2358,9 @@
           return;
         }
         if (silent && !isOpen) {
+          if (err && err.status === 401) {
+            notifyAdminSessionExpired(401, readGitHubToken());
+          }
           updateBadgeUI(null, false);
           return;
         }
@@ -2089,6 +2422,11 @@
       });
   }
 
+  function syncToggleVisibility(hasToken) {
+    if (!toggleBtn) return;
+    toggleBtn.hidden = !hasToken;
+  }
+
   /**
    * Entry point, and what "Check again" / "Refresh" / tab switches re-run.
    * No token means no request at all -- just the sign-in state.
@@ -2096,6 +2434,7 @@
   function start() {
     var token = readGitHubToken();
     lastObservedToken = token;
+    syncToggleVisibility(Boolean(token));
     if (!token) {
       abortActiveFetch();
       showSignInNeeded(SIGNED_OUT_HEADING, SIGNED_OUT_TEXT);
@@ -2121,24 +2460,13 @@
    */
   function syncAuthState() {
     var currentToken = readGitHubToken();
+    syncToggleVisibility(Boolean(currentToken));
     if (currentToken === lastObservedToken) return;
     lastObservedToken = currentToken;
     if (!currentToken) {
-      abortActiveFetch();
-      lastLoadedAt = null;
-      cachedOrders = { unfulfilled: [], all: [] };
-      cachedInventory = { items: [], restockSummary: [] };
-      if (packingSlipEl) {
-        packingSlipEl.hidden = true;
-        packingSlipEl.innerHTML = "";
-      }
-      updateBadgeUI(null, false);
-      updateToolbarAndSummary(activeTab, null, false);
-      setLiveMessage("");
+      wipeWorkspacePii();
       if (isOpen) {
-        showSignInNeeded(SIGNED_OUT_HEADING, SIGNED_OUT_TEXT);
-      } else {
-        container.innerHTML = "";
+        showSignInNeeded(SIGNED_OUT_HEADING, SIGNED_OUT_TEXT, { mode: "signed-out" });
       }
       return;
     }
@@ -2288,9 +2616,37 @@
       });
     }
 
+    if (moreMenuBtn && actionsMenuEl) {
+      moreMenuBtn.addEventListener("click", function (event) {
+        event.stopPropagation();
+        setHeaderMenuOpen(!isHeaderMenuOpen(), false);
+      });
+    }
+
+    if (secondaryActionsEl) {
+      secondaryActionsEl.addEventListener("click", function (event) {
+        if (!event || !event.target || !event.target.closest("button, a")) return;
+        if (isHeaderMenuOpen()) {
+          setHeaderMenuOpen(false, true);
+        }
+      });
+    }
+
+    document.addEventListener("click", function (event) {
+      if (!isHeaderMenuOpen()) return;
+      if (actionsMenuEl && !actionsMenuEl.contains(event.target)) {
+        setHeaderMenuOpen(false, false);
+      }
+    });
+
     document.addEventListener("keydown", function (event) {
       if (!isOpen) return;
       if (event.key === "Escape") {
+        if (isHeaderMenuOpen()) {
+          event.preventDefault();
+          setHeaderMenuOpen(false, true);
+          return;
+        }
         event.preventDefault();
         closeWorkspace();
         return;
@@ -2321,6 +2677,18 @@
         syncAuthState();
       }
     });
+    var adminSession = getAdminSession();
+    if (adminSession && typeof adminSession.onSessionExpired === "function") {
+      adminSession.onSessionExpired(function (event) {
+        var detail = event && event.detail ? event.detail : {};
+        if (detail.source === "fulfillment") return;
+        wipeWorkspacePii();
+        syncToggleVisibility(Boolean(readGitHubToken()));
+        if (isOpen) {
+          showSignInNeeded(EXPIRED_HEADING, EXPIRED_TEXT, { mode: "expired" });
+        }
+      });
+    }
     window.addEventListener("focus", syncAuthState);
     document.addEventListener("visibilitychange", function () {
       if (!document.hidden) syncAuthState();
@@ -2328,6 +2696,7 @@
 
     var authCheckTimer = null;
     var observer = new MutationObserver(function () {
+      if (isOpen) syncInertBackgroundChildren();
       if (authCheckTimer !== null) return;
       authCheckTimer = setTimeout(function () {
         authCheckTimer = null;
@@ -2348,6 +2717,7 @@
       (params && params.get("panel") === "fulfillment") || window.location.hash === "#fulfillment";
 
     lastObservedToken = readGitHubToken();
+    syncToggleVisibility(Boolean(lastObservedToken));
     if (shouldAutoOpen) {
       openWorkspace();
     } else if (lastObservedToken) {

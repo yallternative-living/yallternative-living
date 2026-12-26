@@ -125,10 +125,99 @@ const SURFACES = {
     page: "shop.html",
     open: (page) => openQuizModal(page),
     root: "#apothecary-quiz-modal, #apothecary-quiz-section"
+  },
+  "quiz-results": {
+    page: "shop.html",
+    open: async (page) => {
+      await openQuizModal(page);
+      await page.evaluate(() => {
+        const steps = document.querySelectorAll("#apothecary-quiz-section .quiz-step");
+        steps.forEach((step) => {
+          const first = step.querySelector('input[type="radio"]');
+          if (first) {
+            first.checked = true;
+            first.dispatchEvent(new Event("change", { bubbles: true }));
+          }
+        });
+        const submit = document.getElementById("quiz-submit-btn");
+        if (submit) submit.click();
+      });
+      await pause(600);
+    },
+    root: "#quiz-results-container"
+  },
+  "shared-wishlist": {
+    page: "shop.html?wishlist=sleep-salve,lavender-soak",
+    open: async (page) => {
+      await pause(500);
+      await page.evaluate(() => {
+        const d = document.getElementById("wishDrawer");
+        if (d && !d.classList.contains("open")) {
+          const t = document.getElementById("wishToggle");
+          if (t) t.click();
+        }
+      });
+      await pause(500);
+    },
+    root: "#wishDrawer"
+  },
+  "ritual-cta": {
+    page: "products/sleep-salve.html",
+    open: async (page) => {
+      await page.evaluate(() => {
+        const cbs = document.querySelectorAll(
+          "#pdpRitualSection .pdp-ritual-checkbox:not([disabled])"
+        );
+        if (cbs.length) {
+          cbs[0].checked = false;
+          cbs[0].dispatchEvent(new Event("change", { bubbles: true }));
+        }
+      });
+      await pause(400);
+    },
+    root: "#pdpRitualSection"
+  },
+  "cart-promo": {
+    page: "shop.html",
+    open: async (page) => {
+      await page.evaluate(async () => {
+        window.YL_CONTENT = window.YL_CONTENT || {};
+        window.YL_CONTENT.site = window.YL_CONTENT.site || {};
+        window.YL_CONTENT.site.enableDispatchCountdown = false;
+        if (!window.YLCart) return;
+        window.YLCart.clear();
+        await window.YLCart.checkAndApplyPromoCode("YALL10");
+        window.YLCart.open();
+      });
+      await pause(600);
+    },
+    root: "#yl-cart-drawer"
+  },
+  "gift-card-balance": {
+    page: "shop.html",
+    open: async (page) => {
+      await page.evaluate(() => {
+        const tab = document.getElementById("tabCheckGiftCardBalance");
+        if (tab) tab.click();
+        const form = document.getElementById("giftCardBalanceForm");
+        const input = document.getElementById("giftCardBalanceInput");
+        if (input) input.value = "";
+        if (form) form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+      });
+      await pause(500);
+    },
+    root: "#giftCardBalancePanel"
   }
 };
 
-const PAGES = ["index.html", "shop.html", "products/sleep-salve.html", "faq.html"];
+const PAGES = [
+  "index.html",
+  "shop.html",
+  "products/sleep-salve.html",
+  "faq.html",
+  "404.html",
+  "welcome.html"
+];
 
 async function load(browser, boundPort, pageName) {
   const page = await browser.newPage();

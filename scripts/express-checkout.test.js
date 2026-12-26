@@ -677,6 +677,186 @@ async function run() {
     }
   );
 
+  await checkAsync(
+    "POST /api/express-checkout fails closed on Stripe Tax errors (400 address rejection, 5xx/network/malformed -> 503) for create and quote",
+    async () => {
+      const origFetch = global.fetch;
+      let piCalls = 0;
+      let taxHandler = async () => new Response(JSON.stringify({}), { status: 500 });
+      try {
+        global.fetch = makeFetchMock(async (url, opts) => {
+          if (url.includes("/v1/tax/calculations")) {
+            return taxHandler(url, opts);
+          }
+          if (url.includes("/v1/payment_intents")) {
+            piCalls++;
+            return new Response(
+              JSON.stringify({
+                id: `pi_should_not_create_${piCalls}`,
+                client_secret: `pi_should_not_create_${piCalls}_secret`
+              }),
+              { status: 200 }
+            );
+          }
+          return null;
+        });
+
+        const taxOnEnv = {
+          SITE_ORIGIN: SITE,
+          STRIPE_SECRET_KEY: "sk_test_express",
+          STRIPE_TAX_ENABLED: "true"
+        };
+        const makeReq = (body) =>
+          new Request(`${SITE}/api/express-checkout`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json", Origin: SITE },
+            body: JSON.stringify(body)
+          });
+
+        // 1. Stripe Tax 400 (customer_tax_location_invalid) on create -> 400 and zero PaymentIntent calls
+        taxHandler = async () =>
+          new Response(
+            JSON.stringify({
+              error: {
+                type: "invalid_request_error",
+                code: "customer_tax_location_invalid",
+                message: "The customer's location is invalid."
+              }
+            }),
+            { status: 400 }
+          );
+        const resCreate400 = await worker.fetch(
+          makeReq({
+            action: "create",
+            items: [{ id: sampleProduct.id, qty: 1 }],
+            shippingAddress: { country: "US", state: "TX", postal_code: "78701" }
+          }),
+          taxOnEnv,
+          { waitUntil() {} }
+        );
+        const dataCreate400 = await resCreate400.json();
+        assert.strictEqual(resCreate400.status, 400, JSON.stringify(dataCreate400));
+        assert.strictEqual(dataCreate400.taxError, true);
+        assert.strictEqual(dataCreate400.errorCode, "customer_tax_location_invalid");
+        assert.strictEqual(piCalls, 0, "must not create PaymentIntent on Stripe Tax 400");
+
+        // 2. Stripe Tax 400 on quote -> 400 with taxError instead of silently quoting $0 tax
+        const resQuote400 = await worker.fetch(
+          makeReq({
+            action: "quote",
+            items: [{ id: sampleProduct.id, qty: 1 }],
+            shippingAddress: { country: "US", state: "TX", postal_code: "78701" }
+          }),
+          taxOnEnv,
+          { waitUntil() {} }
+        );
+        const dataQuote400 = await resQuote400.json();
+        assert.strictEqual(resQuote400.status, 400, JSON.stringify(dataQuote400));
+        assert.strictEqual(dataQuote400.taxError, true);
+        assert.strictEqual(dataQuote400.errorCode, "customer_tax_location_invalid");
+
+        // 3. Stripe Tax 500 on create -> 503 and zero PaymentIntent calls
+        taxHandler = async () =>
+          new Response(
+            JSON.stringify({ error: { type: "api_error", message: "Internal error" } }),
+            { status: 500 }
+          );
+        const resCreate500 = await worker.fetch(
+          makeReq({
+            action: "create",
+            items: [{ id: sampleProduct.id, qty: 1 }],
+            shippingAddress: { country: "US", state: "SC", postal_code: "29356" }
+          }),
+          taxOnEnv,
+          { waitUntil() {} }
+        );
+        const dataCreate500 = await resCreate500.json();
+        assert.strictEqual(resCreate500.status, 503, JSON.stringify(dataCreate500));
+        assert.strictEqual(dataCreate500.taxError, true);
+        assert.strictEqual(piCalls, 0, "must not create PaymentIntent on Stripe Tax 500");
+
+        // 4. Stripe Tax 500 on quote -> 503 with taxError
+        const resQuote500 = await worker.fetch(
+          makeReq({
+            action: "quote",
+            items: [{ id: sampleProduct.id, qty: 1 }],
+            shippingAddress: { country: "US", state: "SC", postal_code: "29356" }
+          }),
+          taxOnEnv,
+          { waitUntil() {} }
+        );
+        const dataQuote500 = await resQuote500.json();
+        assert.strictEqual(resQuote500.status, 503, JSON.stringify(dataQuote500));
+        assert.strictEqual(dataQuote500.taxError, true);
+
+        // 5. Stripe Tax network error on create -> 503 and zero PaymentIntent calls
+        taxHandler = async () => {
+          throw new Error("ECONNRESET");
+        };
+        const resCreateNet = await worker.fetch(
+          makeReq({
+            action: "create",
+            items: [{ id: sampleProduct.id, qty: 1 }],
+            shippingAddress: { country: "US", state: "SC", postal_code: "29356" }
+          }),
+          taxOnEnv,
+          { waitUntil() {} }
+        );
+        const dataCreateNet = await resCreateNet.json();
+        assert.strictEqual(resCreateNet.status, 503, JSON.stringify(dataCreateNet));
+        assert.strictEqual(dataCreateNet.taxError, true);
+        assert.strictEqual(piCalls, 0, "must not create PaymentIntent on Stripe Tax network error");
+
+        // 6. Stripe Tax malformed 200 payload (missing calculation id) -> 503 and zero PaymentIntent calls
+        taxHandler = async () =>
+          new Response(JSON.stringify({ tax_amount_exclusive: 120 }), { status: 200 });
+        const resCreateBadPayload = await worker.fetch(
+          makeReq({
+            action: "create",
+            items: [{ id: sampleProduct.id, qty: 1 }],
+            shippingAddress: { country: "US", state: "SC", postal_code: "29356" }
+          }),
+          taxOnEnv,
+          { waitUntil() {} }
+        );
+        const dataCreateBadPayload = await resCreateBadPayload.json();
+        assert.strictEqual(resCreateBadPayload.status, 503, JSON.stringify(dataCreateBadPayload));
+        assert.strictEqual(dataCreateBadPayload.taxError, true);
+        assert.strictEqual(dataCreateBadPayload.errorCode, "invalid_tax_response");
+        assert.strictEqual(piCalls, 0, "must not create PaymentIntent on malformed tax response");
+
+        // 7. Gift-card-only order with valid billingAddress and $0 Stripe Tax still succeeds
+        taxHandler = async () =>
+          new Response(JSON.stringify({ id: "taxcalc_gc_zero", tax_amount_exclusive: 0 }), {
+            status: 200
+          });
+        const resGiftCardOk = await worker.fetch(
+          makeReq({
+            action: "create",
+            items: [
+              {
+                id: "yallternative-gift-card",
+                qty: 1,
+                variant: "Preset $25",
+                giftRecipientEmail: "friend@example.com"
+              }
+            ],
+            billingAddress: { country: "US", state: "SC", postal_code: "29356" }
+          }),
+          taxOnEnv,
+          { waitUntil() {} }
+        );
+        const dataGiftCardOk = await resGiftCardOk.json();
+        assert.strictEqual(resGiftCardOk.status, 200, JSON.stringify(dataGiftCardOk));
+        assert.strictEqual(dataGiftCardOk.taxCents, 0);
+        assert.strictEqual(dataGiftCardOk.taxCalculationId, "taxcalc_gc_zero");
+        assert.strictEqual(piCalls, 1, "creates PaymentIntent for valid $0-tax gift-card order");
+      } finally {
+        global.fetch = origFetch;
+      }
+    }
+  );
+
   // -------------------------------------------------------------------------
   // 3. Webhook payment_intent.succeeded & payment_intent.canceled
   // -------------------------------------------------------------------------
@@ -2700,6 +2880,1477 @@ async function run() {
           html.includes("&mdash; Taylor"),
           "rendered gift note signs with buyer first name"
         );
+      } finally {
+        global.fetch = origFetch;
+      }
+    }
+  );
+
+  // -------------------------------------------------------------------------
+  // 8. Billing Address Collection, Error & Reconciliation Parity, PDP Net Totals
+  // -------------------------------------------------------------------------
+  console.log("\n--- 8. Billing Address, Error Parity & PDP Net Totals ---");
+
+  check(
+    "hasTaxableExpressItems matches calculateExpressTax taxable-line and shipping rules",
+    () => {
+      assert.strictEqual(
+        workerMod.hasTaxableExpressItems([{ unitAmount: 2500, qty: 1, noTax: true }], 0),
+        false,
+        "noTax: true item with $0 shipping is non-taxable"
+      );
+      assert.strictEqual(
+        workerMod.hasTaxableExpressItems([{ unitAmount: 0, qty: 1, noTax: false }], 0),
+        false,
+        "$0 item with $0 shipping is non-taxable"
+      );
+      assert.strictEqual(
+        workerMod.hasTaxableExpressItems([{ unitAmount: 2500, qty: 1, noTax: true }], 1000),
+        true,
+        "positive shipping makes order taxable even if lines are noTax"
+      );
+      assert.strictEqual(
+        workerMod.hasTaxableExpressItems([{ unitAmount: 2500, qty: 1, noTax: false }], 0),
+        true,
+        "positive taxable line makes order taxable"
+      );
+    }
+  );
+
+  await checkAsync(
+    "Worker emits structured errorCode values for express validation errors",
+    async () => {
+      const origFetch = global.fetch;
+      try {
+        global.fetch = makeFetchMock();
+        const env = {
+          SITE_ORIGIN: SITE,
+          STRIPE_SECRET_KEY: "sk_test_express",
+          STRIPE_TAX_ENABLED: "true"
+        };
+
+        // Non-US shipping
+        const resNonUs = await worker.fetch(
+          new Request(`${SITE}/api/express-checkout`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json", Origin: SITE },
+            body: JSON.stringify({
+              action: "quote",
+              items: [{ id: sampleProduct.id, qty: 1 }],
+              shippingAddress: { country: "CA", state: "ON", postal_code: "M5V" }
+            })
+          }),
+          env,
+          { waitUntil() {} }
+        );
+        const dataNonUs = await resNonUs.json();
+        assert.strictEqual(resNonUs.status, 400);
+        assert.strictEqual(dataNonUs.errorCode, "express_us_shipping_only");
+
+        // Market pickup
+        const resPickup = await worker.fetch(
+          new Request(`${SITE}/api/express-checkout`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json", Origin: SITE },
+            body: JSON.stringify({
+              action: "create",
+              items: [{ id: sampleProduct.id, qty: 1 }],
+              pickupMarket: "Landrum Farmers Market"
+            })
+          }),
+          env,
+          { waitUntil() {} }
+        );
+        const dataPickup = await resPickup.json();
+        assert.strictEqual(resPickup.status, 400);
+        assert.strictEqual(dataPickup.errorCode, "express_pickup_unsupported");
+
+        // Missing digital billing tax address
+        const resBillingTax = await worker.fetch(
+          new Request(`${SITE}/api/express-checkout`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json", Origin: SITE },
+            body: JSON.stringify({
+              action: "create",
+              items: [
+                {
+                  id: "yallternative-gift-card",
+                  qty: 1,
+                  variant: "Preset $25",
+                  giftRecipientEmail: "friend@example.com"
+                }
+              ]
+            })
+          }),
+          env,
+          { waitUntil() {} }
+        );
+        const dataBillingTax = await resBillingTax.json();
+        assert.strictEqual(resBillingTax.status, 400);
+        assert.strictEqual(dataBillingTax.errorCode, "express_billing_tax_address_required");
+
+        // Sub-minimum charge (< 50 cents)
+        const ledger = await makeRealLedger("YALL-FULL-COVR-9999", 5000);
+        const resBelowMin = await worker.fetch(
+          new Request(`${SITE}/api/express-checkout`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json", Origin: SITE },
+            body: JSON.stringify({
+              action: "create",
+              items: [{ id: sampleProduct.id, qty: 1 }],
+              giftCardCode: "YALL-FULL-COVR-9999",
+              shippingAddress: { country: "US", state: "SC", postal_code: "29356" }
+            })
+          }),
+          { ...env, STRIPE_TAX_ENABLED: "false", GIFT_CARD_LEDGER: ledger },
+          { waitUntil() {} }
+        );
+        const dataBelowMin = await resBelowMin.json();
+        assert.strictEqual(resBelowMin.status, 400);
+        assert.strictEqual(dataBelowMin.errorCode, "express_below_minimum");
+      } finally {
+        global.fetch = origFetch;
+      }
+    }
+  );
+
+  await checkAsync(
+    "Client click resolves billingAddressRequired: true for digital orders, submits billingAddress on confirm, and handles post-tax delta fallback",
+    async () => {
+      const origWindow = global.window;
+      const origFetch = global.fetch;
+      const listeners = {};
+      const updatedAmounts = [];
+      let updateShouldThrow = false;
+      let confirmShouldError = false;
+      let postedCreateBody = null;
+      let redirectedTo = null;
+      const errors = [];
+      let paymentFailedCalls = 0;
+
+      try {
+        global.window = {
+          location: { origin: SITE },
+          Stripe: () => ({
+            elements: () => ({
+              submit: async () => ({}),
+              update: (u) => {
+                if (updateShouldThrow) throw new Error("Cannot update after submit");
+                if (typeof u.amount === "number") updatedAmounts.push(u.amount);
+              },
+              create: () => ({
+                on: (ev, cb) => {
+                  listeners[ev] = cb;
+                },
+                mount: () => {},
+                unmount: () => {},
+                destroy: () => {}
+              })
+            }),
+            confirmPayment: async () => {
+              if (confirmShouldError) {
+                return { error: { message: "Amount mismatch" } };
+              }
+              return { paymentIntent: { status: "succeeded" } };
+            }
+          })
+        };
+        Object.defineProperty(global.window, "location", {
+          configurable: true,
+          get: () => ({ origin: SITE }),
+          set: (val) => {
+            redirectedTo = val;
+          }
+        });
+
+        delete require.cache[require.resolve(path.join(ROOT, "assets/js/express-checkout.js"))];
+        const freshClient = require(path.join(ROOT, "assets/js/express-checkout.js"));
+
+        // Digital order: click resolves billingAddressRequired: true, shippingAddressRequired: false
+        await freshClient.mount({
+          surface: "cart",
+          pk: "pk_test_digital",
+          mountEl: { hidden: true },
+          fallbackEl: { hidden: false },
+          amountCents: 2500,
+          hasPhysicalItems: false,
+          getPayload: () => ({
+            items: [
+              {
+                id: "yallternative-gift-card",
+                qty: 1,
+                variant: "Preset $25",
+                giftRecipientEmail: "friend@example.com"
+              }
+            ]
+          }),
+          onError: (msg) => errors.push(msg)
+        });
+
+        let digitalClick = null;
+        listeners.click({ resolve: (r) => (digitalClick = r) });
+        assert.strictEqual(
+          digitalClick.billingAddressRequired,
+          true,
+          "digital order requires billing address"
+        );
+        assert.strictEqual(
+          digitalClick.shippingAddressRequired,
+          false,
+          "digital order does not require shipping address"
+        );
+
+        // Confirm submits billingDetails.address and succeeds when amount unchanged
+        global.fetch = async (_url, opts) => {
+          postedCreateBody = JSON.parse(opts.body);
+          return {
+            ok: true,
+            status: 200,
+            json: async () => ({
+              clientSecret: "pi_dig_1_secret",
+              paymentIntentId: "pi_dig_1",
+              amountCents: 2500
+            })
+          };
+        };
+        listeners.confirm({
+          billingDetails: {
+            email: "buyer@example.com",
+            name: "Alex",
+            address: { country: "US", state: "SC", postal_code: "29356" }
+          },
+          paymentFailed: () => {
+            paymentFailedCalls++;
+          }
+        });
+        await new Promise((r) => setTimeout(r, 20));
+        assert.deepStrictEqual(postedCreateBody.billingAddress, {
+          country: "US",
+          state: "SC",
+          postal_code: "29356"
+        });
+        assert.strictEqual(redirectedTo, `${SITE}/thank-you.html?payment_intent=pi_dig_1`);
+        assert.strictEqual(paymentFailedCalls, 0);
+
+        // Post-tax delta on digital create: confirmPayment error surfaces clear fallback message
+        confirmShouldError = true;
+        global.fetch = async () => ({
+          ok: true,
+          status: 200,
+          json: async () => ({
+            clientSecret: "pi_dig_tax_secret",
+            paymentIntentId: "pi_dig_tax",
+            amountCents: 2675,
+            taxCents: 175
+          })
+        });
+        listeners.confirm({
+          billingDetails: {
+            email: "buyer@example.com",
+            address: { country: "US", state: "SC", postal_code: "29356" }
+          },
+          paymentFailed: () => {
+            paymentFailedCalls++;
+          }
+        });
+        await new Promise((r) => setTimeout(r, 20));
+        assert.strictEqual(updatedAmounts[updatedAmounts.length - 1], 2675);
+        assert.strictEqual(paymentFailedCalls, 1);
+        assert(
+          /sales tax/i.test(errors[errors.length - 1]) &&
+            /standard Checkout/i.test(errors[errors.length - 1]),
+          `expected post-tax fallback message, got: ${errors[errors.length - 1]}`
+        );
+
+        // Post-tax delta where elements.update throws also surfaces clear fallback message
+        updateShouldThrow = true;
+        confirmShouldError = false;
+        global.fetch = async () => ({
+          ok: true,
+          status: 200,
+          json: async () => ({
+            clientSecret: "pi_dig_tax2_secret",
+            paymentIntentId: "pi_dig_tax2",
+            amountCents: 2700,
+            taxCents: 200
+          })
+        });
+        listeners.confirm({
+          billingDetails: {
+            email: "buyer@example.com",
+            address: { country: "US", state: "SC", postal_code: "29356" }
+          },
+          paymentFailed: () => {
+            paymentFailedCalls++;
+          }
+        });
+        await new Promise((r) => setTimeout(r, 20));
+        assert.strictEqual(paymentFailedCalls, 2);
+        assert(/sales tax/i.test(errors[errors.length - 1]));
+
+        freshClient.unmount("cart");
+      } finally {
+        global.window = origWindow;
+        global.fetch = origFetch;
+      }
+    }
+  );
+
+  await checkAsync(
+    "shippingaddresschange and shippingratechange invoke onError with localized Worker error before ev.reject()",
+    async () => {
+      const origWindow = global.window;
+      const origFetch = global.fetch;
+      const listeners = {};
+      const events = [];
+
+      try {
+        global.window = {
+          location: { origin: SITE },
+          Stripe: () => ({
+            elements: () => ({
+              update: () => {},
+              create: () => ({
+                on: (ev, cb) => {
+                  listeners[ev] = cb;
+                },
+                mount: () => {},
+                unmount: () => {},
+                destroy: () => {}
+              })
+            })
+          })
+        };
+
+        delete require.cache[require.resolve(path.join(ROOT, "assets/js/express-checkout.js"))];
+        const freshClient = require(path.join(ROOT, "assets/js/express-checkout.js"));
+
+        await freshClient.mount({
+          surface: "cart",
+          pk: "pk_test_quote_err",
+          mountEl: { hidden: true },
+          fallbackEl: { hidden: false },
+          amountCents: 3000,
+          hasPhysicalItems: true,
+          getPayload: () => ({ items: [{ id: sampleProduct.id, qty: 1 }] }),
+          formatError: (_res, data) =>
+            data && data.errorCode === "express_us_shipping_only"
+              ? "Solo enviamos dentro de EE. UU."
+              : data && data.error,
+          onError: (msg) => events.push({ type: "error", msg })
+        });
+
+        // 1. shippingaddresschange HTTP 400 with errorCode -> localized error before reject
+        global.fetch = async () => ({
+          ok: false,
+          status: 400,
+          json: async () => ({
+            error: "We currently ship physical orders within the United States only.",
+            errorCode: "express_us_shipping_only"
+          })
+        });
+        listeners.shippingaddresschange({
+          address: { country: "CA", state: "ON", postal_code: "M5V" },
+          resolve: () => {
+            throw new Error("should not resolve");
+          },
+          reject: () => events.push({ type: "reject" })
+        });
+        await new Promise((r) => setTimeout(r, 20));
+        assert.deepStrictEqual(events, [
+          { type: "error", msg: "Solo enviamos dentro de EE. UU." },
+          { type: "reject" }
+        ]);
+
+        // 2. shippingratechange HTTP 400 -> error before reject
+        events.length = 0;
+        global.fetch = async () => ({
+          ok: false,
+          status: 400,
+          json: async () => ({ error: "Shipping rate unavailable." })
+        });
+        listeners.shippingratechange({
+          shippingRate: { id: "bad-rate" },
+          resolve: () => {
+            throw new Error("should not resolve");
+          },
+          reject: () => events.push({ type: "reject" })
+        });
+        await new Promise((r) => setTimeout(r, 20));
+        assert.deepStrictEqual(events, [
+          { type: "error", msg: "Shipping rate unavailable." },
+          { type: "reject" }
+        ]);
+
+        freshClient.unmount("cart");
+      } finally {
+        global.window = origWindow;
+        global.fetch = origFetch;
+      }
+    }
+  );
+
+  await checkAsync(
+    "confirm failures route through shared buy-now.js refusal handler to reconcile 409 gift cards, promos, unavailable items, and shortened quantities (and preserve state on 5xx)",
+    async () => {
+      const origWindow = global.window;
+      const origFetch = global.fetch;
+      const listeners = {};
+      const errors = [];
+      let renderCount = 0;
+      let saveCount = 0;
+
+      delete require.cache[require.resolve(path.join(ROOT, "assets/js/buy-now.js"))];
+      const buyNowMod = require(path.join(ROOT, "assets/js/buy-now.js"));
+
+      try {
+        global.window = {
+          location: { origin: SITE },
+          Stripe: () => ({
+            elements: () => ({
+              submit: async () => ({}),
+              update: () => {},
+              create: () => ({
+                on: (ev, cb) => {
+                  listeners[ev] = cb;
+                },
+                mount: () => {},
+                unmount: () => {},
+                destroy: () => {}
+              })
+            })
+          })
+        };
+
+        delete require.cache[require.resolve(path.join(ROOT, "assets/js/express-checkout.js"))];
+        const freshClient = require(path.join(ROOT, "assets/js/express-checkout.js"));
+
+        const state = {
+          items: [
+            { id: "miracle-balm", name: "Miracle Balm", variantLabel: "", qty: 3 },
+            { id: "frankincense-salve", name: "Frankincense Salve", variantLabel: "2 oz", qty: 1 }
+          ],
+          appliedGiftCards: [
+            { code: "YALL-1111-2222-3333", balance: 10 },
+            { code: "YALL-4444-5555-6666", balance: 5 }
+          ],
+          appliedPromo: { code: "EXPIRED10", percentOff: 10 },
+          promoOpen: false,
+          promoError: "",
+          giftCardOpen: true,
+          giftCardError: ""
+        };
+
+        const makeCtx = (checkoutItems) => ({
+          state,
+          checkoutItems,
+          save: () => saveCount++,
+          render: () => renderCount++,
+          track: () => {},
+          trackCheckoutFailed: () => {},
+          lineKey: (it) => `${it.id}::${it.variantLabel || ""}`,
+          catalogProduct: () => null,
+          tr: (_k, _p, fallback) => fallback,
+          serverErrorCopy: (_c, _p, fallback) => fallback,
+          genericCheckoutError: () => "Checkout unavailable right now.",
+          giftCardConflict: "That gift card balance changed; please re-apply it.",
+          promoReasonClass: (r) => r,
+          isFatalPromoReason: (r) => r === "expired" || r === "unknown" || r === "rejected",
+          promoCopy: (r) => `Promo ${r}`
+        });
+
+        await freshClient.mount({
+          surface: "cart",
+          pk: "pk_test_reconcile",
+          mountEl: { hidden: true },
+          fallbackEl: { hidden: false },
+          amountCents: 3000,
+          hasPhysicalItems: true,
+          getPayload: () => ({
+            items: state.items.map((it) => ({
+              id: it.id,
+              qty: it.qty,
+              variant: it.variantLabel
+            }))
+          }),
+          onRefusal: (res, data, payload) =>
+            buyNowMod.handleCheckoutRefusal(res, data, makeCtx(payload && payload.items)).message,
+          onError: (msg) => errors.push(msg)
+        });
+
+        const triggerConfirm = async (status, data) => {
+          global.fetch = async () => ({
+            ok: false,
+            status,
+            json: async () => data
+          });
+          let pf = 0;
+          listeners.confirm({
+            billingDetails: { email: "buyer@example.com" },
+            shippingAddress: { address: { country: "US", state: "SC", postal_code: "29356" } },
+            paymentFailed: () => pf++
+          });
+          await new Promise((r) => setTimeout(r, 20));
+          assert.strictEqual(pf, 1, `paymentFailed called once for status ${status}`);
+        };
+
+        // 1. 503 transient promo error MUST NOT clear promo or gift cards
+        await triggerConfirm(503, {
+          error: "Promo check temporarily unavailable.",
+          promo: { code: "EXPIRED10", applied: false, reason: "unavailable" }
+        });
+        assert(state.appliedPromo, "503 preserves appliedPromo");
+        assert.strictEqual(state.appliedGiftCards.length, 2, "503 preserves appliedGiftCards");
+
+        // 2. 409 gift card conflict clears ONLY the conflicted gift card
+        await triggerConfirm(409, {
+          error: "Gift card YALL-1111-2222-3333 balance changed; please check and re-apply it.",
+          errorCode: "gift_card_conflict",
+          giftCardCode: "YALL-1111-2222-3333"
+        });
+        assert.deepStrictEqual(
+          state.appliedGiftCards.map((c) => c.code),
+          ["YALL-4444-5555-6666"],
+          "409 removes conflicted gift card only"
+        );
+        assert(renderCount >= 2 && saveCount >= 1);
+
+        // 3. 400 fatal promo rejection clears appliedPromo and opens promo input
+        await triggerConfirm(400, {
+          error: "That code has expired.",
+          promo: { code: "EXPIRED10", applied: false, reason: "expired" }
+        });
+        assert.strictEqual(state.appliedPromo, null, "expired promo cleared");
+        assert.strictEqual(state.promoOpen, true, "promo section opened");
+
+        // 4. 400 shortened lowers quantity in state.items
+        await triggerConfirm(400, {
+          error: "Only 1 left.",
+          shortened: [{ line: 0, id: "miracle-balm", qty: 1 }]
+        });
+        assert.strictEqual(state.items[0].qty, 1, "shortened lowers qty from 3 to 1");
+        assert(/Only 1 left/.test(errors[errors.length - 1]));
+
+        // 5. 400 unavailable removes sold-out line
+        await triggerConfirm(400, {
+          error: "Sold out: Frankincense Salve",
+          unavailable: [{ id: "frankincense-salve", variant: "2 oz", reason: "sold_out" }]
+        });
+        assert.strictEqual(state.items.length, 1, "unavailable line removed from cart");
+        assert.strictEqual(state.items[0].id, "miracle-balm");
+        assert(/Sold out: Frankincense Salve/.test(errors[errors.length - 1]));
+
+        freshClient.unmount("cart");
+      } finally {
+        global.window = origWindow;
+        global.fetch = origFetch;
+      }
+    }
+  );
+
+  await checkAsync(
+    "syncPdp computes net amountCents after promos and gift cards, unmounts below 50c, and excludes gift card SKU purchases",
+    async () => {
+      const origWindow = global.window;
+      const origDoc = global.document;
+      const createdAmounts = [];
+      const updatedAmounts = [];
+      let unmountCount = 0;
+
+      try {
+        global.window = {
+          location: { origin: SITE },
+          Stripe: () => ({
+            elements: (cfg) => {
+              createdAmounts.push(cfg.amount);
+              return {
+                update: (u) => {
+                  if (typeof u.amount === "number") updatedAmounts.push(u.amount);
+                },
+                create: () => ({
+                  on: () => {},
+                  mount: () => {},
+                  unmount: () => {
+                    unmountCount++;
+                  },
+                  destroy: () => {}
+                })
+              };
+            }
+          })
+        };
+        global.document = { documentElement: { getAttribute: () => "dark" } };
+
+        delete require.cache[require.resolve(path.join(ROOT, "assets/js/express-checkout.js"))];
+        const freshClient = require(path.join(ROOT, "assets/js/express-checkout.js"));
+
+        const mountEl = { hidden: true };
+        const fallbackEl = { hidden: false };
+        const buyBtn = {
+          disabled: false,
+          hidden: false,
+          dataset: { itemPrice: "20.00" },
+          getAttribute: (k) => (k === "data-item-price" ? "20.00" : null)
+        };
+
+        let activeGcCents = 1500;
+        let currentItemId = "frankincense-salve";
+        const computeNetAmountCents = (item, sub, ship) => {
+          if (item && item.id === "yallternative-gift-card") return sub + ship;
+          return Math.max(0, sub + ship - activeGcCents);
+        };
+
+        // 1. $20 item + $10 shipping - $15 gift card = 1500 cents
+        const resPartial = await freshClient.syncPdp({
+          pk: "pk_test_pdp_net",
+          mountEl,
+          buyNowBtn: buyBtn,
+          fallbackEl,
+          readBuyNowItem: () => ({ id: currentItemId, qty: 1 }),
+          computeNetAmountCents
+        });
+        assert.strictEqual(resPartial.mounted, true);
+        assert.strictEqual(createdAmounts[0], 1500, "$20 + $10 - $15 GC = 1500 cents");
+
+        // 2. $30 gift card covers $20 item + $10 shipping -> net 0 -> unmounts & shows fallback
+        activeGcCents = 3000;
+        const resCovered = await freshClient.syncPdp({
+          pk: "pk_test_pdp_net",
+          mountEl,
+          buyNowBtn: buyBtn,
+          fallbackEl,
+          readBuyNowItem: () => ({ id: currentItemId, qty: 1 }),
+          computeNetAmountCents
+        });
+        assert.strictEqual(resCovered.mounted, false, "unmounts when GC covers 100%");
+        assert.strictEqual(unmountCount, 1);
+        assert.strictEqual(mountEl.hidden, true);
+        assert.strictEqual(fallbackEl.hidden, false);
+
+        // 3. Gift card SKU purchase excludes gift card balance subtraction -> mounts at $25 (2500c)
+        currentItemId = "yallternative-gift-card";
+        buyBtn.dataset.itemPrice = "25.00";
+        buyBtn.getAttribute = (k) => (k === "data-item-price" ? "25.00" : null);
+        const resGcSku = await freshClient.syncPdp({
+          pk: "pk_test_pdp_net",
+          mountEl,
+          buyNowBtn: buyBtn,
+          fallbackEl,
+          readBuyNowItem: () => ({ id: currentItemId, qty: 1 }),
+          computeNetAmountCents
+        });
+        assert.strictEqual(resGcSku.mounted, true);
+        assert.strictEqual(
+          createdAmounts[createdAmounts.length - 1],
+          2500,
+          "gift card SKU ignores active gift card balance"
+        );
+        freshClient.unmount("pdp");
+      } finally {
+        global.window = origWindow;
+        global.document = origDoc;
+      }
+    }
+  );
+
+  await checkAsync(
+    "PDP Express Checkout validates staged promo via resolvePdpPromo (attaches when eligible, omits + notices when under minimum)",
+    async () => {
+      const origWindow = global.window;
+      const origDoc = global.document;
+      const origFetch = global.fetch;
+      const listeners = {};
+      const apiCalls = [];
+      const notices = [];
+      try {
+        global.fetch = async (url, init) => {
+          const body = JSON.parse((init && init.body) || "{}");
+          apiCalls.push({ url: String(url), body });
+          return {
+            ok: true,
+            status: 200,
+            json: async () => ({
+              ok: true,
+              amountCents: 2400,
+              shippingCents: 1000,
+              shippingRates: [{ id: "standard-shipping", displayName: "Standard", amount: 1000 }]
+            })
+          };
+        };
+        const fakeEl = {
+          on(ev, fn) {
+            listeners[ev] = fn;
+          },
+          mount() {},
+          unmount() {}
+        };
+        const fakeElements = {
+          create: () => fakeEl,
+          update() {},
+          submit: async () => ({})
+        };
+        global.window = {
+          Stripe: () => ({
+            elements: () => fakeElements,
+            confirmPayment: async () => ({})
+          }),
+          location: { origin: SITE, pathname: "/product.html" },
+          YL_CONTENT: { site: { checkoutApiUrl: SITE + "/api/checkout" } }
+        };
+        const mountEl = {
+          hidden: true,
+          innerHTML: "",
+          dataset: {},
+          classList: { toggle() {}, add() {}, remove() {} },
+          querySelector: () => null,
+          appendChild() {}
+        };
+        const buyNowBtn = {
+          disabled: false,
+          hidden: false,
+          dataset: { itemId: "beard-salve", itemPrice: "14.00", itemQuantity: "1" },
+          getAttribute: (k) =>
+            k === "data-item-price" ? "14.00" : k === "data-item-id" ? "beard-salve" : null
+        };
+        global.document = {
+          documentElement: { getAttribute: () => "dark" },
+          querySelector: () => null,
+          getElementById: (id) =>
+            id === "pdpExpressCheckout" ? mountEl : id === "pdpBuyNow" ? buyNowBtn : null
+        };
+        delete require.cache[require.resolve(path.join(ROOT, "assets/js/express-checkout.js"))];
+        const freshClient = require(path.join(ROOT, "assets/js/express-checkout.js"));
+
+        let promoMode = "under-min";
+        await freshClient.syncPdp({
+          pk: "pk_test_pdp_promo",
+          mountEl,
+          buyNowBtn,
+          fallbackEl: { hidden: true },
+          readBuyNowItem: () => ({ id: "beard-salve", qty: 1 }),
+          buildBuyNowPayload: (it, opts) => ({
+            items: [{ id: it.id, qty: it.qty }],
+            ...(opts && opts.discountCode ? { discountCode: opts.discountCode } : {})
+          }),
+          resolvePdpPromo: async () =>
+            promoMode === "eligible"
+              ? { discountCode: "BDAY5", notice: "" }
+              : {
+                  discountCode: "",
+                  notice: "BDAY5 needs a $20 minimum — continuing without it."
+                },
+          onNotice: (msg) => notices.push(msg)
+        });
+
+        // 1. Under minimum: quote omits discountCode and calls onNotice
+        await new Promise((done, fail) => {
+          listeners.shippingaddresschange({
+            address: { country: "US", state: "SC", postal_code: "29356" },
+            resolve: () => done(),
+            reject: () => fail(new Error("unexpected reject"))
+          });
+        });
+        assert.strictEqual(
+          apiCalls[0].body.discountCode,
+          undefined,
+          "under-minimum express quote omits discountCode"
+        );
+        assert.ok(
+          notices.some((m) => m.includes("$20 minimum")),
+          "under-minimum express quote reports inline notice"
+        );
+
+        // 2. Eligible: quote attaches validated discountCode
+        promoMode = "eligible";
+        apiCalls.length = 0;
+        await new Promise((done, fail) => {
+          listeners.shippingaddresschange({
+            address: { country: "US", state: "SC", postal_code: "29356" },
+            resolve: () => done(),
+            reject: () => fail(new Error("unexpected reject"))
+          });
+        });
+        assert.strictEqual(
+          apiCalls[0].body.discountCode,
+          "BDAY5",
+          "eligible express quote attaches validated discountCode"
+        );
+      } finally {
+        global.window = origWindow;
+        global.document = origDoc;
+        global.fetch = origFetch;
+      }
+    }
+  );
+
+  await checkAsync(
+    "PDP Express Checkout rejects wallet confirm on requiresConfirmation, updates Elements to full price, allows confirmed retry, and resets on qty/variant/promo change",
+    async () => {
+      const origWindow = global.window;
+      const origDoc = global.document;
+      const origFetch = global.fetch;
+      const listeners = {};
+      const apiCalls = [];
+      const updatedAmounts = [];
+      let confirmPaymentCalls = 0;
+      let lastGate = null;
+      let confirmFullPriceFn = null;
+      let clearedCount = 0;
+      try {
+        global.fetch = async (url, init) => {
+          const body = JSON.parse((init && init.body) || "{}");
+          apiCalls.push({ url: String(url), body });
+          return {
+            ok: true,
+            status: 200,
+            json: async () => ({
+              ok: true,
+              clientSecret: "pi_confirmed_full_secret",
+              paymentIntentId: "pi_confirmed_full",
+              amountCents: 2400
+            })
+          };
+        };
+        const fakeEl = {
+          on(ev, fn) {
+            listeners[ev] = fn;
+          },
+          mount() {},
+          unmount() {}
+        };
+        const fakeElements = {
+          create: () => fakeEl,
+          update(u) {
+            if (u && typeof u.amount === "number") updatedAmounts.push(u.amount);
+          },
+          submit: async () => ({})
+        };
+        global.window = {
+          Stripe: () => ({
+            elements: () => fakeElements,
+            confirmPayment: async () => {
+              confirmPaymentCalls++;
+              return {};
+            }
+          }),
+          location: { origin: SITE, pathname: "/product.html" },
+          YL_CONTENT: { site: { checkoutApiUrl: SITE + "/api/checkout" } }
+        };
+        const mountEl = {
+          hidden: true,
+          innerHTML: "",
+          dataset: {},
+          classList: { toggle() {}, add() {}, remove() {} },
+          querySelector: () => null,
+          appendChild() {}
+        };
+        let qty = 1;
+        let variant = "1 oz";
+        let promoKey = "SAVE20:0|";
+        const buyNowBtn = {
+          disabled: false,
+          hidden: false,
+          dataset: {
+            itemId: "frankincense-salve",
+            itemPrice: "20.00",
+            itemCustom1Options: "2 oz[+0.00]|1 oz[-6.00]",
+            itemCustom1Value: "1 oz",
+            itemQuantity: "1"
+          },
+          getAttribute: () => null
+        };
+        global.document = {
+          documentElement: { getAttribute: () => "dark" },
+          querySelector: () => null,
+          getElementById: (id) =>
+            id === "pdpExpressCheckout" ? mountEl : id === "pdpBuyNow" ? buyNowBtn : null
+        };
+        delete require.cache[require.resolve(path.join(ROOT, "assets/js/express-checkout.js"))];
+        const freshClient = require(path.join(ROOT, "assets/js/express-checkout.js"));
+
+        const syncOpts = {
+          pk: "pk_test_pdp_gate",
+          mountEl,
+          buyNowBtn,
+          fallbackEl: { hidden: true },
+          readBuyNowItem: () => ({ id: "frankincense-salve", variantLabel: variant, qty }),
+          // Simulate initially discounted total (e.g. 20% off $14 = $11.20 + $10 ship = 2120c)
+          // vs undiscounted full price ($14 + $10 ship = 2400c when noPromo=true).
+          computeNetAmountCents: (_it, sub, ship, noPromo) =>
+            noPromo ? sub + ship : Math.round(sub * 0.8) + ship,
+          getPromoKey: () => promoKey,
+          buildBuyNowPayload: (it, opts) => ({
+            items: [{ id: it.id, qty: it.qty, variant: it.variantLabel }],
+            ...(opts && opts.discountCode ? { discountCode: opts.discountCode } : {})
+          }),
+          resolvePdpPromo: async () => ({
+            discountCode: null,
+            notice: "That code has expired.",
+            requiresConfirmation: true
+          }),
+          onPromoConfirmation: (gate, confirmFn) => {
+            lastGate = gate;
+            confirmFullPriceFn = confirmFn;
+          },
+          onClearNotice: () => {
+            clearedCount++;
+          }
+        };
+
+        await freshClient.syncPdp(syncOpts);
+
+        // 1. First confirm: rejected before create/confirmPayment, Elements updated to 2400c
+        let failedReason = null;
+        listeners.confirm({
+          paymentFailed: (r) => {
+            failedReason = r && r.reason;
+          },
+          shippingAddress: {
+            name: "Alex",
+            address: { country: "US", state: "SC", postal_code: "29356" }
+          },
+          billingDetails: { email: "buyer@example.com" }
+        });
+        await new Promise((r) => setTimeout(r, 20));
+        assert.strictEqual(failedReason, "fail", "rejects wallet sheet before confirmation");
+        assert.strictEqual(
+          apiCalls.length,
+          0,
+          "does not POST /api/express-checkout before confirm"
+        );
+        assert.strictEqual(confirmPaymentCalls, 0, "does not call stripe.confirmPayment");
+        assert.strictEqual(
+          updatedAmounts[updatedAmounts.length - 1],
+          2400,
+          "updates Stripe Elements amount to undiscounted 2400c total"
+        );
+        assert.ok(
+          lastGate && lastGate.promoRes.notice.includes("expired"),
+          "surfaces inline confirmation gate"
+        );
+        assert.strictEqual(
+          typeof confirmFullPriceFn,
+          "function",
+          "provides confirmFullPrice action"
+        );
+
+        // 2. Confirm full price -> retry confirm succeeds with discountCode omitted
+        confirmFullPriceFn();
+        failedReason = null;
+        listeners.confirm({
+          paymentFailed: (r) => {
+            failedReason = r && r.reason;
+          },
+          shippingAddress: {
+            name: "Alex",
+            address: { country: "US", state: "SC", postal_code: "29356" }
+          },
+          billingDetails: { email: "buyer@example.com" }
+        });
+        await new Promise((r) => setTimeout(r, 20));
+        assert.strictEqual(failedReason, null, "confirmed retry does not fail wallet sheet");
+        assert.strictEqual(apiCalls.length, 1, "confirmed retry posts to /api/express-checkout");
+        assert.strictEqual(
+          apiCalls[0].body.discountCode,
+          undefined,
+          "confirmed retry omits discountCode"
+        );
+        assert.strictEqual(confirmPaymentCalls, 1, "confirmed retry calls stripe.confirmPayment");
+
+        // 3. Changing quantity resets confirmation state -> next confirm requires confirmation again
+        qty = 2;
+        buyNowBtn.dataset.itemQuantity = "2";
+        await freshClient.syncPdp(syncOpts);
+        assert.strictEqual(clearedCount, 1, "changing qty clears previous confirmation notice");
+        apiCalls.length = 0;
+        failedReason = null;
+        listeners.confirm({
+          paymentFailed: (r) => {
+            failedReason = r && r.reason;
+          },
+          shippingAddress: {
+            name: "Alex",
+            address: { country: "US", state: "SC", postal_code: "29356" }
+          },
+          billingDetails: { email: "buyer@example.com" }
+        });
+        await new Promise((r) => setTimeout(r, 20));
+        assert.strictEqual(
+          failedReason,
+          "fail",
+          "changing qty invalidates prior full-price confirmation"
+        );
+        assert.strictEqual(apiCalls.length, 0, "blocked until shopper confirms new total");
+
+        // 4. Confirm, then change variant -> resets confirmation state
+        confirmFullPriceFn();
+        variant = "2 oz";
+        buyNowBtn.dataset.itemCustom1Value = "2 oz";
+        await freshClient.syncPdp(syncOpts);
+        assert.strictEqual(clearedCount, 2, "changing variant clears previous confirmation notice");
+        failedReason = null;
+        listeners.confirm({
+          paymentFailed: (r) => {
+            failedReason = r && r.reason;
+          },
+          shippingAddress: {
+            name: "Alex",
+            address: { country: "US", state: "SC", postal_code: "29356" }
+          },
+          billingDetails: { email: "buyer@example.com" }
+        });
+        await new Promise((r) => setTimeout(r, 20));
+        assert.strictEqual(
+          failedReason,
+          "fail",
+          "changing variant invalidates prior full-price confirmation"
+        );
+
+        // 5. Confirm, then change active promo state -> resets confirmation state
+        confirmFullPriceFn();
+        promoKey = "OTHER10:4000|";
+        await freshClient.syncPdp(syncOpts);
+        assert.strictEqual(clearedCount, 3, "changing promo state clears confirmation notice");
+        failedReason = null;
+        listeners.confirm({
+          paymentFailed: (r) => {
+            failedReason = r && r.reason;
+          },
+          shippingAddress: {
+            name: "Alex",
+            address: { country: "US", state: "SC", postal_code: "29356" }
+          },
+          billingDetails: { email: "buyer@example.com" }
+        });
+        await new Promise((r) => setTimeout(r, 20));
+        assert.strictEqual(
+          failedReason,
+          "fail",
+          "changing active promo state invalidates prior full-price confirmation"
+        );
+      } finally {
+        global.window = origWindow;
+        global.document = origDoc;
+        global.fetch = origFetch;
+      }
+    }
+  );
+
+  await checkAsync(
+    "Round 3: shippingTampered settles GC/inventory/order while halting fulfillment and alerting owner",
+    async () => {
+      const origFetch = global.fetch;
+      const resendPayloads = [];
+      const db = makeMemoryD1();
+      const { applyMigrations } = await import(
+        pathToFileURL(path.join(ROOT, "workers/state/migrations.js")).href
+      );
+      await applyMigrations(db);
+      const { reserveInventory } = await import(
+        pathToFileURL(path.join(ROOT, "workers/state/inventory.js")).href
+      );
+      const { reservePromoRedemption, countPromoRedemptions } = await import(
+        pathToFileURL(path.join(ROOT, "workers/state/promo-redemptions.js")).href
+      );
+      const webhookModLocal = await import(
+        pathToFileURL(path.join(ROOT, "workers/routes/stripe-webhook.js")).href
+      );
+      const ledger = await makeRealLedger("YALL-TAMP-TEST-2345", 500);
+      const piId = "pi_test_tampered_001";
+      const env = {
+        SITE_ORIGIN: SITE,
+        STRIPE_SECRET_KEY: "sk_test_express",
+        STRIPE_TAX_ENABLED: "false",
+        RESEND_API_KEY: "re_test_tampered",
+        OWNER_NOTIFY_EMAIL: "owner@example.com",
+        STATE_DB: db,
+        GIFT_CARD_LEDGER: ledger
+      };
+      await giftCardLedger(env, "YALL-TAMP-TEST-2345").reserve({
+        sessionId: piId,
+        cents: 500
+      });
+      await db
+        .prepare(
+          "INSERT INTO inventory (product_id, on_hand, reserved, seed_stock, seed_at, synced_at, updated_at) VALUES (?, 2, 0, 2, 1, 1, 1)"
+        )
+        .bind(sampleProduct.id)
+        .run();
+      await reserveInventory(db, piId, [{ productId: sampleProduct.id, qty: 1 }]);
+      await reservePromoRedemption(db, {
+        sessionId: piId,
+        promoId: "promo_TAMP1",
+        couponId: "cpn_TAMP1",
+        code: "TAMP1",
+        maxPromoRedemptions: 1
+      });
+      try {
+        global.fetch = makeFetchMock(async (url, opts) => {
+          if (url.includes("/v1/promotion_codes/promo_TAMP1")) {
+            if (opts && opts.method === "POST") {
+              return new Response(JSON.stringify({ id: "promo_TAMP1", active: false }), {
+                status: 200
+              });
+            }
+            return new Response(
+              JSON.stringify({
+                id: "promo_TAMP1",
+                max_redemptions: 1,
+                active: true,
+                coupon: { id: "cpn_TAMP1" }
+              }),
+              { status: 200 }
+            );
+          }
+          if (url.includes("api.resend.com")) {
+            resendPayloads.push(JSON.parse(opts.body));
+            return new Response(JSON.stringify({ id: "email_tamper_alert" }), { status: 200 });
+          }
+          return null;
+        });
+        const outcome = await webhookModLocal.processStripeEvent(
+          {
+            id: "evt_tampered_001",
+            type: "payment_intent.succeeded",
+            data: {
+              object: {
+                id: piId,
+                amount: Math.round(sampleProduct.price * 100) + 1000,
+                amount_received: Math.round(sampleProduct.price * 100) + 1000,
+                currency: "usd",
+                receipt_email: "buyer@example.com",
+                shipping: {
+                  name: "Alex Buyer",
+                  address: {
+                    country: "CA",
+                    state: "ON",
+                    postal_code: "M5V 2T6",
+                    city: "Toronto",
+                    line1: "1 Queen St"
+                  }
+                },
+                metadata: {
+                  yl_checkout_flow: "express",
+                  yl_has_physical: "true",
+                  yl_ship_country: "US",
+                  yl_ship_state: "SC",
+                  yl_ship_zip5: "29356",
+                  gift_card_redeemed_code: "YALL-TAMP-TEST-2345",
+                  gift_card_redemptions: JSON.stringify([
+                    { c: "YALL-TAMP-TEST-2345", a: 500, g: 500, s: 0 }
+                  ]),
+                  promo_id: "promo_TAMP1",
+                  promo_coupon_id: "cpn_TAMP1",
+                  yl_items: JSON.stringify([
+                    {
+                      id: sampleProduct.id,
+                      n: sampleProduct.name,
+                      q: 1,
+                      a: Math.round(sampleProduct.price * 100),
+                      k: "product"
+                    }
+                  ])
+                }
+              }
+            }
+          },
+          env,
+          { waitUntil() {} }
+        );
+        assert.strictEqual(outcome.shippingTampered, true, "flags shippingTampered");
+        assert.ok(outcome.redemption, "settles gift card redemption even when halted");
+        assert.ok(outcome.inventory, "commits inventory hold even when halted");
+        assert.ok(outcome.orderHistory, "records paid order even when halted");
+        const bal = await giftCardLedger(env, "YALL-TAMP-TEST-2345").getBalance();
+        assert.strictEqual(bal.balanceCents, 0, "gift card balance is committed, not left active");
+        const orderRow = await db
+          .prepare("SELECT session_id, status FROM orders WHERE session_id = ?")
+          .bind(piId)
+          .first();
+        assert.ok(orderRow, "tampered paid order is persisted in D1 orders");
+        const invRow = await db
+          .prepare("SELECT state FROM inventory_holds WHERE session_id = ?")
+          .bind(piId)
+          .first();
+        assert.strictEqual(invRow && invRow.state, "committed", "inventory hold is committed");
+        const promoRow = await db
+          .prepare("SELECT state FROM promo_redemptions WHERE session_id = ?")
+          .bind(piId)
+          .first();
+        assert.strictEqual(
+          promoRow && promoRow.state,
+          "committed",
+          "promo redemption committed so single-use code stays closed"
+        );
+        assert.strictEqual(
+          (await countPromoRedemptions(db, "promo_TAMP1")).promoCount,
+          1,
+          "committed promo counts toward redemption cap"
+        );
+        assert.ok(
+          resendPayloads.some((p) =>
+            String(p.subject || "").includes("shipping address changed during payment confirmation")
+          ),
+          "owner alert email sent for tampered express shipping"
+        );
+        const queued = await db
+          .prepare("SELECT COUNT(*) AS n FROM email_queue WHERE id LIKE ?")
+          .bind(`%:${piId}`)
+          .first();
+        assert.strictEqual(Number(queued.n), 0, "no post-purchase emails queued when halted");
+      } finally {
+        global.fetch = origFetch;
+      }
+    }
+  );
+
+  await checkAsync(
+    "Round 3: pi_* promo hold stays active past 35m until sweepStalePromoHolds cancels and releases it",
+    async () => {
+      const db = makeMemoryD1();
+      const { applyMigrations } = await import(
+        pathToFileURL(path.join(ROOT, "workers/state/migrations.js")).href
+      );
+      await applyMigrations(db);
+      const { reservePromoRedemption, countPromoRedemptions, sweepStalePromoHolds } = await import(
+        pathToFileURL(path.join(ROOT, "workers/state/promo-redemptions.js")).href
+      );
+      const t0 = 1_700_000_000_000;
+      await reservePromoRedemption(
+        db,
+        {
+          sessionId: "pi_async_hold_001",
+          promoId: "promo_ASYNC1",
+          couponId: "cpn_ASYNC1",
+          code: "ASYNC1",
+          maxPromoRedemptions: 1
+        },
+        t0
+      );
+      const at40m = t0 + 40 * 60 * 1000;
+      assert.strictEqual(
+        (await countPromoRedemptions(db, "promo_ASYNC1", "cpn_ASYNC1", at40m)).promoCount,
+        1,
+        "pi_* hold stays counted at +40m"
+      );
+      const second = await reservePromoRedemption(
+        db,
+        {
+          sessionId: "pi_async_hold_002",
+          promoId: "promo_ASYNC1",
+          couponId: "cpn_ASYNC1",
+          code: "ASYNC1",
+          maxPromoRedemptions: 1
+        },
+        at40m
+      );
+      assert.strictEqual(second.ok, false, "second redemption blocked at +40m");
+
+      const canceled = [];
+      const swept = await sweepStalePromoHolds(db, at40m, 35 * 60 * 1000, {
+        beforeRelease: async (sid) => {
+          canceled.push(sid);
+          return true;
+        }
+      });
+      assert.deepStrictEqual(canceled, ["pi_async_hold_001"], "sweep cancels stale pi_*");
+      assert.strictEqual(swept.released, 1, "sweep releases stale hold");
+      assert.strictEqual(
+        (await countPromoRedemptions(db, "promo_ASYNC1", "cpn_ASYNC1", at40m)).promoCount,
+        0,
+        "promo count returns to 0 after sweep release"
+      );
+    }
+  );
+
+  await checkAsync(
+    "Round 3: reclaimPriorBrowserSessions rejects bare foreign pi_ ID and honors signed reclaimToken",
+    async () => {
+      const origFetch = global.fetch;
+      const canceledIds = [];
+      let piSeq = 0;
+      try {
+        global.fetch = makeFetchMock(async (url, opts) => {
+          if (url.includes("/v1/payment_intents/pi_victim_999/cancel")) {
+            canceledIds.push("pi_victim_999");
+            return new Response(JSON.stringify({ id: "pi_victim_999", status: "canceled" }), {
+              status: 200
+            });
+          }
+          if (url.includes("/v1/payment_intents/pi_victim_999")) {
+            return new Response(
+              JSON.stringify({
+                id: "pi_victim_999",
+                status: "requires_payment_method",
+                metadata: { yl_checkout_flow: "express" }
+              }),
+              { status: 200 }
+            );
+          }
+          if (
+            url.includes("/v1/payment_intents/pi_test_own_") &&
+            url.includes("/cancel") &&
+            opts.method === "POST"
+          ) {
+            const m = /pi_test_own_\d+/.exec(url);
+            if (m) canceledIds.push(m[0]);
+            return new Response(JSON.stringify({ id: m ? m[0] : "", status: "canceled" }), {
+              status: 200
+            });
+          }
+          if (
+            url.includes("/v1/payment_intents/pi_test_own_") &&
+            (!opts || opts.method !== "POST")
+          ) {
+            const m = /pi_test_own_\d+/.exec(url);
+            return new Response(
+              JSON.stringify({
+                id: m ? m[0] : "",
+                status: "requires_payment_method",
+                metadata: { yl_checkout_flow: "express" }
+              }),
+              { status: 200 }
+            );
+          }
+          if (url.includes("/v1/payment_intents") && opts && opts.method === "POST") {
+            piSeq++;
+            return new Response(
+              JSON.stringify({
+                id: `pi_test_own_${piSeq}`,
+                client_secret: `pi_test_own_${piSeq}_secret`
+              }),
+              { status: 200 }
+            );
+          }
+          return null;
+        });
+
+        const env = {
+          SITE_ORIGIN: SITE,
+          STRIPE_SECRET_KEY: "sk_test_express",
+          STRIPE_WEBHOOK_SECRET: "whsec_reclaim_round3",
+          STRIPE_TAX_ENABLED: "false"
+        };
+        const addr = { country: "US", state: "SC", postal_code: "29356" };
+
+        const r1 = await worker.fetch(
+          new Request(`${SITE}/api/express-checkout`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json", Origin: SITE },
+            body: JSON.stringify({
+              action: "create",
+              items: [{ id: sampleProduct.id, qty: 1 }],
+              priorSessions: ["pi_victim_999"],
+              shippingAddress: addr
+            })
+          }),
+          env,
+          { waitUntil() {} }
+        );
+        const d1 = await r1.json();
+        assert.strictEqual(r1.status, 200);
+        assert.ok(
+          typeof d1.reclaimToken === "string" && /^[0-9a-f]{64}$/i.test(d1.reclaimToken),
+          "create returns 64-hex HMAC reclaimToken"
+        );
+        assert.strictEqual(
+          canceledIds.includes("pi_victim_999"),
+          false,
+          "bare foreign pi_ without reclaimToken is never canceled"
+        );
+
+        const r2 = await worker.fetch(
+          new Request(`${SITE}/api/express-checkout`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json", Origin: SITE },
+            body: JSON.stringify({
+              action: "create",
+              items: [{ id: sampleProduct.id, qty: 1 }],
+              priorSessions: [d1.paymentIntentId],
+              priorSessionTokens: { [d1.paymentIntentId]: d1.reclaimToken },
+              shippingAddress: addr
+            })
+          }),
+          env,
+          { waitUntil() {} }
+        );
+        assert.strictEqual(r2.status, 200);
+        assert.strictEqual(
+          canceledIds.includes(d1.paymentIntentId),
+          true,
+          "own prior pi_ with valid reclaimToken is canceled"
+        );
+      } finally {
+        global.fetch = origFetch;
+      }
+    }
+  );
+
+  await checkAsync(
+    "Round 3: yl_items preserves distinct long protection-keychain variants and rejects unknown action",
+    async () => {
+      const origFetch = global.fetch;
+      let capturedMeta = null;
+      const keychain = catalogJson.products.find((p) => p.id === "protection-keychain");
+      assert.ok(keychain && keychain.variants && keychain.variants.options.length >= 2);
+      const v1 = keychain.variants.options[0].label;
+      const v2 = keychain.variants.options[1].label;
+      try {
+        global.fetch = makeFetchMock(async (url, opts) => {
+          if (url.includes("/v1/payment_intents") && opts && opts.method === "POST") {
+            const params = new URLSearchParams(opts.body);
+            capturedMeta = {};
+            for (const [k, v] of params.entries()) {
+              if (k.startsWith("metadata[")) capturedMeta[k.slice(9, -1)] = v;
+            }
+            return new Response(
+              JSON.stringify({ id: "pi_keychain_001", client_secret: "pi_keychain_001_secret" }),
+              { status: 200 }
+            );
+          }
+          return null;
+        });
+        const env = {
+          SITE_ORIGIN: SITE,
+          STRIPE_SECRET_KEY: "sk_test_express",
+          STRIPE_TAX_ENABLED: "false"
+        };
+        const badRes = await worker.fetch(
+          new Request(`${SITE}/api/express-checkout`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json", Origin: SITE },
+            body: JSON.stringify({
+              action: "refund",
+              items: [{ id: sampleProduct.id, qty: 1 }]
+            })
+          }),
+          env,
+          { waitUntil() {} }
+        );
+        assert.strictEqual(badRes.status, 400, "unknown express action returns 400");
+
+        const res = await worker.fetch(
+          new Request(`${SITE}/api/express-checkout`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json", Origin: SITE },
+            body: JSON.stringify({
+              action: "create",
+              items: [
+                { id: "protection-keychain", qty: 1, variant: v1 },
+                { id: "protection-keychain", qty: 1, variant: v2 }
+              ],
+              shippingAddress: { country: "US", state: "SC", postal_code: "29356" }
+            })
+          }),
+          env,
+          { waitUntil() {} }
+        );
+        assert.strictEqual(res.status, 200);
+        const parsed = JSON.parse(capturedMeta.yl_items || "[]");
+        assert.strictEqual(parsed.length, 2, "both keychain variants serialized");
+        assert.strictEqual(parsed[0].v, v1, "first long keychain variant preserved verbatim");
+        assert.strictEqual(parsed[1].v, v2, "second long keychain variant preserved verbatim");
+        assert.notStrictEqual(parsed[0].v, parsed[1].v, "variants remain distinct");
       } finally {
         global.fetch = origFetch;
       }

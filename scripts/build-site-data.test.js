@@ -620,6 +620,65 @@ assert(
   deltaPdp.indexOf('<span class="pdp-price-value">19.99</span>') !== -1,
   "visible headline price is the pre-selected option's price (2oz at 19.99); the range lives in JSON-LD"
 );
+(function testPdpLoyaltyBadge() {
+  const priceRowMatch = deltaPdp.match(/<div class="pdp-price-row">([\s\S]*?)<\/div>/);
+  assert(
+    priceRowMatch &&
+      priceRowMatch[1].indexOf('<span class="alt-points-badge">') !== -1 &&
+      priceRowMatch[1].indexOf('<span class="pts-val">19</span>') !== -1,
+    "renderProductPdpHtml renders .alt-points-badge inside .pdp-price-row with default variant earn count"
+  );
+  const customPdp = buildScript.renderProductPdpHtml(
+    deltaProd,
+    "https://yallternativeliving.com",
+    "Salves & Balms",
+    {},
+    {},
+    null,
+    {
+      site: {
+        enableLoyaltyPoints: true,
+        loyaltyPointsPerDollar: 2,
+        loyaltyPointsName: "Hex Points",
+        loyaltyBadgeEmoji: "🌙"
+      }
+    }
+  );
+  assert(
+    customPdp.indexOf(
+      '<span class="alt-points-badge">🌙 Earn <span class="pts-val">38</span> Hex Points</span>'
+    ) !== -1,
+    "renderProductPdpHtml respects custom loyalty rate, name, and emoji"
+  );
+  const disabledPdp = buildScript.renderProductPdpHtml(
+    deltaProd,
+    "https://yallternativeliving.com",
+    "Salves & Balms",
+    {},
+    {},
+    null,
+    { site: { enableLoyaltyPoints: false } }
+  );
+  assert(
+    disabledPdp.indexOf("alt-points-badge") === -1,
+    "renderProductPdpHtml omits .alt-points-badge when enableLoyaltyPoints is false"
+  );
+  const repoRoot = path.resolve(__dirname, "..");
+  const pdpFiles = fs
+    .readdirSync(path.join(repoRoot, "products"))
+    .filter((f) => f.endsWith(".html"));
+  assert(pdpFiles.length >= 10, "generated products/*.html directory is populated");
+  const missingBadge = pdpFiles.filter((f) => {
+    const html = fs.readFileSync(path.join(repoRoot, "products", f), "utf8");
+    const row = html.match(/<div class="pdp-price-row">([\s\S]*?)<\/div>/);
+    return !row || row[1].indexOf('class="alt-points-badge"') === -1;
+  });
+  eq(
+    missingBadge,
+    [],
+    "every generated products/*.html contains .alt-points-badge inside .pdp-price-row"
+  );
+})();
 
 /* The buy box comes before the description, in the SOURCE. The description
    used to sit between the price and the size pills, which put Add to Cart
@@ -1592,31 +1651,74 @@ const longMeta = buildScript.truncateForMeta("word ".repeat(60), 155);
 assert(longMeta.length <= 155, "truncateForMeta respects the 155-character limit");
 assert(/word\u2026$/.test(longMeta), "truncateForMeta cuts at a word boundary");
 
-/* ---------- FAQ markdown links ---------- */
+/* ---------- FAQ markdown rendering, JSON-LD & search plain text ---------- */
 eq(
   buildScript.renderFaqAnswerHtml("See the [events page](events.html) for dates."),
-  'See the <a href="events.html">events page</a> for dates.',
-  "FAQ markdown keeps a legitimate relative link"
+  '<p>See the <a href="events.html">events page</a> for dates.</p>',
+  "FAQ markdown keeps a legitimate relative link inside a paragraph block"
 );
 eq(
   buildScript.renderFaqAnswerHtml("Click [here](javascript:alert%281%29) now."),
-  "Click here now.",
+  "<p>Click here now.</p>",
   "FAQ markdown drops a javascript: link and keeps the text"
 );
 eq(
   buildScript.renderFaqAnswerHtml("[x](data:text/html;base64,PHNjcmlwdD4=)"),
-  "x",
+  "<p>x</p>",
   "FAQ markdown drops a data: link"
 );
 eq(
   buildScript.renderFaqAnswerHtml("[y](JaVaScRiPt:alert%281%29)"),
-  "y",
+  "<p>y</p>",
   "FAQ markdown scheme check is case-insensitive"
 );
 assert(
   buildScript.renderFaqAnswerHtml("<img src=x onerror=alert(1)>").indexOf("<img") === -1,
   "FAQ answers are HTML-escaped before the markdown pass"
 );
+(function faqMarkdownBlocksAndPlainText() {
+  const richFaq = [
+    "Intro with **bold** and _italic_ plus [Your Orders](orders.html).",
+    "",
+    "- First **bullet** item",
+    "- Second _bullet_ item",
+    "",
+    "1. Step one",
+    "2. Step two",
+    "",
+    "## Subheading",
+    "### Deeper heading",
+    "",
+    "Final paragraph with [bad link](javascript:alert(1))."
+  ].join("\n");
+  const rendered = buildScript.renderFaqAnswerHtml(richFaq);
+  eq(
+    rendered,
+    '<p>Intro with <strong>bold</strong> and <em>italic</em> plus <a href="orders.html">Your Orders</a>.</p>' +
+      "<ul><li>First <strong>bullet</strong> item</li><li>Second <em>bullet</em> item</li></ul>" +
+      "<ol><li>Step one</li><li>Step two</li></ol>" +
+      "<h3>Subheading</h3><h4>Deeper heading</h4>" +
+      "<p>Final paragraph with bad link.</p>",
+    "renderFaqAnswerHtml renders paragraphs, emphasis, lists, nested h3/h4 headings, and safe links"
+  );
+  assert(
+    !/<p>\s*<(?:p|ul|ol|h[1-6]|hr)\b/.test(rendered),
+    "renderFaqAnswerHtml never nests block elements inside <p>"
+  );
+  const plain = buildScript.markdownToPlainText(richFaq);
+  eq(
+    plain,
+    "Intro with bold and italic plus Your Orders. First bullet item Second bullet item Step one Step two Subheading Deeper heading Final paragraph with bad link.",
+    "markdownToPlainText strips Markdown formatting and link URLs for JSON-LD and search"
+  );
+  assert(
+    !plain.includes("**") &&
+      !plain.includes("_italic_") &&
+      !plain.includes("orders.html") &&
+      !plain.includes("javascript:"),
+    "FAQ plain text leaks zero Markdown markers or link URLs"
+  );
+})();
 
 /* ---------- feed.xml determinism + XML legality ---------- */
 eq(
@@ -2077,7 +2179,7 @@ assert(
     }
     return false;
   }
-  const base = { lavender: ["lavendar"], sleep: ["insomnia", "bedtime"] };
+  const base = { lavender: ["lavendar"], sleep: ["wind down", "bedtime"] };
 
   let merged = buildScript.buildSearchSynonyms(base, undefined);
   eq(merged, base, "buildSearchSynonyms: no extras returns the defaults");
@@ -2086,7 +2188,7 @@ assert(
 
   merged = buildScript.buildSearchSynonyms(base, [
     { key: "Bath Tea", terms: ["Tub tea", "bath sachet", " "] },
-    { key: "sleep", terms: ["lights out", "insomnia"] }
+    { key: "sleep", terms: ["lights out", "wind down"] }
   ]);
   eq(
     merged.bath_tea,
@@ -2095,7 +2197,7 @@ assert(
   );
   eq(
     merged.sleep,
-    ["insomnia", "bedtime", "lights out"],
+    ["wind down", "bedtime", "lights out"],
     "buildSearchSynonyms: existing key gains new terms without duplicates"
   );
 
@@ -2117,16 +2219,30 @@ assert(
   assert(
     throwsMatching(
       () => buildScript.buildSearchSynonyms(base, [{ key: "wound care", terms: ["a"] }]),
-      /treatment claim/
+      /medical, condition, or pest router term/
     ),
     "buildSearchSynonyms: a claim word in the key is refused"
   );
   assert(
     throwsMatching(
       () => buildScript.buildSearchSynonyms(base, [{ key: "salve", terms: ["eczema treatment"] }]),
-      /treatment claim/
+      /medical, condition, or pest router term/
     ),
     "buildSearchSynonyms: a claim word in a term is refused"
+  );
+  assert(
+    throwsMatching(
+      () => buildScript.buildSearchSynonyms(base, [{ key: "sleep", terms: ["insomnia"] }]),
+      /medical, condition, or pest router term/
+    ),
+    "buildSearchSynonyms: named condition router word (insomnia) is refused"
+  );
+  assert(
+    throwsMatching(
+      () => buildScript.buildSearchSynonyms(base, [{ key: "salve", terms: ["baby safe"] }]),
+      /substantiation claim/
+    ),
+    "buildSearchSynonyms: substantiation claim (baby safe) is refused"
   );
 
   const notes = buildScript.resolveSafetyNotes({ stopUse: "  Stop if it stings. ", patchTest: "" });
@@ -3157,12 +3273,18 @@ assert(
     "pager links to the older post, escaped"
   );
   assert(
-    html.indexOf('<a href="/journal.html" class="active">Journal</a>') !== -1,
-    "header marks Journal as the active section"
+    html.indexOf('<a href="/journal.html" class="active" aria-current="page">Journal</a>') !== -1,
+    "header marks Journal as the active section with aria-current=page"
   );
   assert(
-    html.indexOf('class="active">Shop') === -1,
+    html.indexOf('class="active" aria-current="page">Shop') === -1 &&
+      html.indexOf('class="active">Shop') === -1,
     "header does not mark Shop active on a journal page"
+  );
+  assert(
+    html.indexOf('data-i18n-tpl="tpl.journalPublishedOn"') !== -1 &&
+      html.indexOf('data-i18n-tpl="tpl.journalReadTime"') !== -1,
+    "static journal post page annotates date and reading time with data-i18n-tpl"
   );
   assert(html.indexOf("#post-") === -1, "journal page emits no fragment address");
   assert(
@@ -4327,6 +4449,84 @@ assert(
     "the Spanish sentences follow the threshold"
   );
 
+  /* Dedicated free gift setting syncs shop.shippingMilestones cleanly. */
+  const giftCatalog = (freeGift, milestones) =>
+    buildScript.applyFreeGiftToCatalog({
+      shop: {
+        freeShippingThreshold: 40,
+        ...(freeGift !== undefined ? { freeGift } : {}),
+        shippingMilestones: milestones || [
+          { threshold: 40, reward: "Free Tracked Shipping", icon: "truck" },
+          { threshold: 60, reward: "Free Handcrafted Pocket Salve", icon: "gift" }
+        ]
+      }
+    });
+
+  const giftRenamed = giftCatalog({ threshold: 75, name: "Free Lavender Lip Balm" });
+  eq(
+    giftRenamed.shop.shippingMilestones,
+    [
+      { threshold: 40, reward: "Free Tracked Shipping", icon: "truck" },
+      { threshold: 75, reward: "Free Lavender Lip Balm", icon: "gift" }
+    ],
+    "applyFreeGiftToCatalog updates existing gift tier threshold and reward label"
+  );
+
+  const giftPrefixNormalized = giftCatalog({ threshold: 80, name: "Cedarwood Lip Balm" });
+  eq(
+    giftPrefixNormalized.shop.shippingMilestones[1].reward,
+    "Free Cedarwood Lip Balm",
+    "applyFreeGiftToCatalog prefixes 'Free ' when omitted from gift name"
+  );
+
+  const giftOff = giftCatalog({ threshold: 0, name: "Free Handcrafted Pocket Salve" });
+  eq(
+    giftOff.shop.shippingMilestones,
+    [{ threshold: 40, reward: "Free Tracked Shipping", icon: "truck" }],
+    "applyFreeGiftToCatalog strips the gift tier when threshold is 0, keeping free shipping"
+  );
+
+  const giftAppended = giftCatalog({ threshold: 65, name: "Free Ritual Sample" }, [
+    { threshold: 40, reward: "Free Tracked Shipping", icon: "truck" }
+  ]);
+  eq(
+    giftAppended.shop.shippingMilestones,
+    [
+      { threshold: 40, reward: "Free Tracked Shipping", icon: "truck" },
+      { threshold: 65, reward: "Free Ritual Sample", icon: "gift" }
+    ],
+    "applyFreeGiftToCatalog appends a gift tier when active and none exists"
+  );
+
+  const giftWithCustomTier = giftCatalog({ threshold: 0, name: "Free Pocket Salve" }, [
+    { threshold: 40, reward: "Free Tracked Shipping", icon: "truck" },
+    { threshold: 60, reward: "Free Handcrafted Pocket Salve", icon: "gift" },
+    { threshold: 100, reward: "VIP Sticker Pack", icon: "sparkle" }
+  ]);
+  eq(
+    giftWithCustomTier.shop.shippingMilestones,
+    [
+      { threshold: 40, reward: "Free Tracked Shipping", icon: "truck" },
+      { threshold: 100, reward: "VIP Sticker Pack", icon: "sparkle" }
+    ],
+    "applyFreeGiftToCatalog leaves non-gift custom milestones untouched when turning gift off"
+  );
+
+  const legacyNoFreeGift = giftCatalog(undefined, [
+    { threshold: 40, reward: "Free Tracked Shipping", icon: "truck" },
+    { threshold: 65, reward: "Free Handcrafted Pocket Salve", icon: "gift" }
+  ]);
+  eq(
+    legacyNoFreeGift.shop.shippingMilestones[1].threshold,
+    65,
+    "applyFreeGiftToCatalog preserves legacy milestones when shop.freeGift is absent"
+  );
+  eq(
+    buildScript.freeGiftConfig({ freeGift: { threshold: "", name: "" } }),
+    { threshold: 60, name: "Free Handcrafted Pocket Salve", explicit: true },
+    "freeGiftConfig defaults blank threshold/name to $60 and Free Handcrafted Pocket Salve"
+  );
+
   /* A rating stays only while a listing or a review backs it. */
   const rated = [
     { id: "listed", rating: { value: 5 }, etsyUrl: "https://www.etsy.com/listing/111/x" },
@@ -4446,6 +4646,271 @@ assert(
     "site-metadata.TOP_PAGES includes safety.html"
   );
   assert(Object.isFrozen(siteMetadata.TOP_PAGES), "site-metadata.TOP_PAGES is frozen");
+})();
+
+/* SERP <title> clamping via pdpPageTitle and HTML renderers */
+(function testSerpTitleClamping() {
+  const decodeTitle = (html) => {
+    const m = html.match(/<title>([\s\S]*?)<\/title>/);
+    assert(Boolean(m), "rendered HTML contains a <title> tag");
+    return m[1]
+      .replace(/&#39;/g, "'")
+      .replace(/&quot;/g, '"')
+      .replace(/&amp;/g, "&")
+      .replace(/&lt;/g, "<")
+      .replace(/&gt;/g, ">")
+      .replace(/\s+/g, " ")
+      .trim();
+  };
+
+  // Short titles keep full brand suffix verbatim
+  eq(
+    buildScript.pdpPageTitle("Root & Ritual"),
+    "Root & Ritual | Y'allternative Living",
+    "pdpPageTitle preserves short journal title with full brand suffix"
+  );
+  eq(
+    buildScript.pdpPageTitle("Sleep Salve"),
+    "Sleep Salve | Y'allternative Living",
+    "pdpPageTitle preserves short product name with full brand suffix"
+  );
+
+  // Medium titles fall back to shorter brand suffix
+  const mediumName = "Small-Batch Appalachian Cedarwood & Pine"; // 40 chars (+24 = 64 > 60, +17 = 57 <= 60)
+  eq(
+    buildScript.pdpPageTitle(mediumName),
+    mediumName + " | Y'allternative",
+    "pdpPageTitle uses shorter brand suffix when full suffix exceeds 60 chars"
+  );
+
+  // Exact 60-character boundary is preserved verbatim without ellipsis
+  const exact60 = "Small-Batch Botanical Salve Crafted for Appalachian Evenings";
+  eq(exact60.length, 60, "test fixture exact60 is 60 characters");
+  eq(
+    buildScript.pdpPageTitle(exact60),
+    exact60,
+    "pdpPageTitle keeps exact 60-char primary title without truncation"
+  );
+  const exact60WithPipe = "Appalachian Botanical Care & Rituals | Y'allternative Living";
+  eq(exact60WithPipe.length, 60, "test fixture exact60WithPipe is 60 characters");
+  eq(
+    buildScript.pdpPageTitle("Short Name", exact60WithPipe),
+    exact60WithPipe,
+    "pdpPageTitle keeps exact 60-char seoTitle with pipe verbatim"
+  );
+
+  // Over-60 primary title (including brand-containing title) is clamped to <= 60 with ellipsis
+  const longPrimary65 = "Appalachian Botanical Comfort Salve With Slow Infused Calendula Oil";
+  assert(longPrimary65.length > 60, "test fixture longPrimary65 exceeds 60 chars");
+  const clampedPrimary = buildScript.pdpPageTitle(longPrimary65);
+  assert(
+    clampedPrimary.length <= 60 && clampedPrimary.endsWith("\u2026"),
+    "pdpPageTitle clamps over-60 primary title to <= 60 chars with ellipsis"
+  );
+
+  const longBrandTitle = "Y'allternative Living Small-Batch Appalachian Botanical Comfort Salve";
+  assert(longBrandTitle.length > 60, "test fixture longBrandTitle exceeds 60 chars");
+  const clampedBrand = buildScript.pdpPageTitle(longBrandTitle);
+  assert(
+    clampedBrand.length <= 60 && clampedBrand.endsWith("\u2026"),
+    "pdpPageTitle clamps over-60 brand-containing title to <= 60 chars"
+  );
+
+  // Over-60 seoTitle override (with and without "|") is clamped to <= 60
+  const longSeoPipe = "Handcrafted Appalachian Botanical Comfort Salve | Y'allternative Living";
+  const clampedSeoPipe = buildScript.pdpPageTitle("Short", longSeoPipe);
+  assert(
+    clampedSeoPipe.length <= 60 && clampedSeoPipe.endsWith("\u2026"),
+    "pdpPageTitle clamps over-60 seoTitle containing pipe to <= 60 chars"
+  );
+
+  const longSeoNoPipe = "Handcrafted Appalachian Botanical Comfort Salve For Quiet Evenings";
+  const clampedSeoNoPipe = buildScript.pdpPageTitle("Short", longSeoNoPipe);
+  assert(
+    clampedSeoNoPipe.length <= 60 && clampedSeoNoPipe.endsWith("\u2026"),
+    "pdpPageTitle clamps over-60 seoTitle without pipe to <= 60 chars"
+  );
+
+  // Valid seoTitle overrides long primary title
+  eq(
+    buildScript.pdpPageTitle(longPrimary65, "Calendula Comfort Salve"),
+    "Calendula Comfort Salve | Y'allternative Living",
+    "pdpPageTitle prefers short seoTitle override over long primary title"
+  );
+
+  // HTML entities (& and ') are measured on decoded text before escapeHtml
+  const ampTitle = "Pine & Cedar & Sage & Moss & Fern & Birch & Elderberry Botanical Salve";
+  const clampedAmp = buildScript.pdpPageTitle(ampTitle);
+  assert(clampedAmp.length <= 60, "pdpPageTitle clamps raw ampersand title to <= 60 decoded chars");
+
+  // End-to-end HTML rendering for product page and journal post page
+  const prodHtmlLong = buildScript.renderProductPdpHtml(
+    {
+      id: "long-title-salve",
+      name: longPrimary65,
+      price: 18,
+      category: "salves",
+      image: "assets/img/logo.png",
+      description: "Small-batch botanical salve.",
+      inStock: true
+    },
+    "https://yallternativeliving.com",
+    "Salves",
+    {},
+    { salves: "Salves" },
+    {}
+  );
+  const decodedProdTitle = decodeTitle(prodHtmlLong);
+  assert(
+    decodedProdTitle.length <= 60 && decodedProdTitle.endsWith("\u2026"),
+    "renderProductPdpHtml clamps over-60 product name in <title> to <= 60 decoded chars"
+  );
+
+  const prodHtmlSeoLong = buildScript.renderProductPdpHtml(
+    {
+      id: "long-seo-salve",
+      name: "Short Salve",
+      seoTitle: longSeoPipe,
+      price: 18,
+      category: "salves",
+      image: "assets/img/logo.png",
+      description: "Small-batch botanical salve.",
+      inStock: true
+    },
+    "https://yallternativeliving.com",
+    "Salves",
+    {},
+    { salves: "Salves" },
+    {}
+  );
+  const decodedProdSeoTitle = decodeTitle(prodHtmlSeoLong);
+  assert(
+    decodedProdSeoTitle.length <= 60 && decodedProdSeoTitle.endsWith("\u2026"),
+    "renderProductPdpHtml clamps over-60 seoTitle in <title> to <= 60 decoded chars"
+  );
+
+  const postHtmlLong = buildScript.renderJournalPostHtml(
+    {
+      id: "long-journal-post",
+      title: "Why Slow-Infused Appalachian Botanical Oils Take Six Full Weeks",
+      date: "2026-10-01",
+      excerpt: "Notes from the apothecary bench.",
+      content: "Slow infusions reward patience."
+    },
+    { title: "Root & Ritual" },
+    "https://yallternativeliving.com"
+  );
+  const decodedPostTitle = decodeTitle(postHtmlLong);
+  assert(
+    decodedPostTitle.length <= 60 && decodedPostTitle.endsWith("\u2026"),
+    "renderJournalPostHtml clamps over-60 post title in <title> to <= 60 decoded chars"
+  );
+
+  const postHtmlSeoLong = buildScript.renderJournalPostHtml(
+    {
+      id: "long-seo-journal-post",
+      title: "Short Post",
+      seoTitle: longSeoPipe,
+      date: "2026-10-01",
+      excerpt: "Notes from the apothecary bench.",
+      content: "Slow infusions reward patience."
+    },
+    { title: "Root & Ritual" },
+    "https://yallternativeliving.com"
+  );
+  const decodedPostSeoTitle = decodeTitle(postHtmlSeoLong);
+  assert(
+    decodedPostSeoTitle.length <= 60 && decodedPostSeoTitle.endsWith("\u2026"),
+    "renderJournalPostHtml clamps over-60 seoTitle in <title> to <= 60 decoded chars"
+  );
+})();
+
+/* Shared loyalty config & #shopLoyaltyCallout build rendering */
+(function testShopLoyaltyCallout() {
+  const defaults = buildScript.normalizeLoyaltyConfig({});
+  eq(defaults.enabled, true, "normalizeLoyaltyConfig defaults enabled to true");
+  eq(defaults.name, "Alt-Points", "normalizeLoyaltyConfig defaults name to Alt-Points");
+  eq(defaults.singular, "Alt-Point", "normalizeLoyaltyConfig defaults singular to Alt-Point");
+  eq(defaults.rate, 1, "normalizeLoyaltyConfig defaults rate to 1");
+  eq(defaults.emoji, "★", "normalizeLoyaltyConfig defaults emoji to ★");
+
+  const blankFallback = buildScript.normalizeLoyaltyConfig({
+    loyaltyPointsName: "   ",
+    loyaltyPointsSingular: "",
+    loyaltyPointsPerDollar: 0,
+    loyaltyBadgeEmoji: "  "
+  });
+  eq(blankFallback.name, "Alt-Points", "blank loyaltyPointsName falls back to Alt-Points");
+  eq(blankFallback.singular, "Alt-Point", "blank loyaltyPointsSingular falls back to Alt-Point");
+  eq(blankFallback.rate, 1, "non-positive loyaltyPointsPerDollar falls back to 1");
+  eq(blankFallback.emoji, "★", "blank loyaltyBadgeEmoji falls back to ★");
+
+  const defaultHtml = buildScript.renderShopLoyaltyCalloutHtml({});
+  assert(
+    defaultHtml.includes('id="shopLoyaltyCallout"'),
+    "default callout renders #shopLoyaltyCallout"
+  );
+  assert(
+    defaultHtml.includes(
+      "<strong>Alt-Points Rewards:</strong> Earn 1 Alt-Point per whole dollar—hit 100 Alt-Points"
+    ),
+    "default callout renders singular 1 Alt-Point and 100 Alt-Points"
+  );
+
+  const customPluralHtml = buildScript.renderShopLoyaltyCalloutHtml({
+    enableLoyaltyPoints: true,
+    loyaltyPointsName: "Porch Points",
+    loyaltyPointsSingular: "Porch Point",
+    loyaltyPointsPerDollar: 2
+  });
+  assert(
+    customPluralHtml.includes(
+      "<strong>Porch Points Rewards:</strong> Earn 2 Porch Points per whole dollar—hit 100 Porch Points"
+    ),
+    "custom callout interpolates custom plural name and rate 2"
+  );
+
+  const customSingularHtml = buildScript.renderShopLoyaltyCalloutHtml({
+    enableLoyaltyPoints: true,
+    loyaltyPointsName: "Porch Points",
+    loyaltyPointsSingular: "Porch Point",
+    loyaltyPointsPerDollar: 1
+  });
+  assert(
+    customSingularHtml.includes(
+      "<strong>Porch Points Rewards:</strong> Earn 1 Porch Point per whole dollar—hit 100 Porch Points"
+    ),
+    "custom callout uses singular name when rate is 1"
+  );
+
+  const fractionalHtml = buildScript.renderShopLoyaltyCalloutHtml({
+    loyaltyPointsName: "Porch Points",
+    loyaltyPointsSingular: "Porch Point",
+    loyaltyPointsPerDollar: 1.5
+  });
+  assert(
+    fractionalHtml.includes("Earn 1.5 Porch Points per whole dollar"),
+    "fractional rate uses plural points name"
+  );
+
+  const disabledHtml = buildScript.renderShopLoyaltyCalloutHtml({
+    enableLoyaltyPoints: false,
+    loyaltyPointsName: "Porch Points"
+  });
+  eq(disabledHtml, "", "enableLoyaltyPoints: false omits #shopLoyaltyCallout completely");
+
+  const xssHtml = buildScript.renderShopLoyaltyCalloutHtml({
+    loyaltyPointsName: '<img src=x onerror="alert(1)"> & Points',
+    loyaltyPointsSingular: "<b>Point</b>",
+    loyaltyPointsPerDollar: 1
+  });
+  assert(
+    !xssHtml.includes("<img") &&
+      !xssHtml.includes("<b>Point</b>") &&
+      xssHtml.includes("&lt;img src=x onerror=&quot;alert(1)&quot;&gt; &amp; Points") &&
+      xssHtml.includes("&lt;b&gt;Point&lt;/b&gt;"),
+    "renderShopLoyaltyCalloutHtml escapes custom CMS strings"
+  );
 })();
 
 console.log(`\nbuild-site-data.test.js: ${passed} passed, ${failed} failed`);

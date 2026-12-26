@@ -2250,6 +2250,263 @@ function testDocsAndPages() {
   assert(/enableOrderHistory/.test(ordersJs), "orders.js honours the CMS switch");
 }
 
+async function testRound3OrderAndHttpGuards() {
+  console.log("\n5b. Round 3 order delivery, change-request echo, body cap & unsubscribe Origin");
+  const { recordOrderRow, findOrderForEmailHash } = await import("../workers/state/orders.js");
+  const {
+    recordGiftCardDelivery,
+    markGiftCardDeliverySent,
+    fulfillDigitalOrderIfAllGiftCardsSent
+  } = await import("../workers/state/gift-card-deliveries.js");
+  const { hashEmail, unsubscribeToken } = await import("../workers/state/retention.js");
+  const { default: worker } = await import("../workers/checkout.js");
+
+  const env = await makeEnv();
+  const db = env.STATE_DB;
+  const now = Date.now();
+  const buyerEmail = "round3buyer@example.com";
+  const emailHash = await hashEmail(buyerEmail);
+  const pickupSession = "cs_test_round3_pickup";
+  const digitalSession = "cs_test_round3_digital";
+  const shipSession = "cs_test_round3_ship";
+
+  await recordOrderRow(db, {
+    sessionId: pickupSession,
+    email: buyerEmail,
+    created: now,
+    amountTotal: 1800,
+    currency: "usd",
+    status: "processing",
+    delivery: "pickup",
+    items: [{ name: "Sleep Salve", quantity: 1 }]
+  });
+  await recordOrderRow(db, {
+    sessionId: digitalSession,
+    email: buyerEmail,
+    created: now,
+    amountTotal: 2500,
+    currency: "usd",
+    status: "processing",
+    delivery: "digital",
+    items: [{ name: "Digital Gift Card", quantity: 1 }]
+  });
+  await recordOrderRow(db, {
+    sessionId: shipSession,
+    email: buyerEmail,
+    created: now,
+    amountTotal: 2800,
+    currency: "usd",
+    status: "processing",
+    delivery: "shipping",
+    items: [{ name: "Y'all Tank Top (M)", quantity: 1 }]
+  });
+  await db
+    .prepare(
+      "INSERT INTO order_signals (order_id, email, email_hash, placed_at) VALUES (?, ?, ?, ?)"
+    )
+    .bind(shipSession, buyerEmail, emailHash, now)
+    .run();
+
+  const pickupOrder = await findOrderForEmailHash(db, pickupSession, emailHash);
+  eq(
+    pickupOrder && pickupOrder.delivery,
+    "pickup",
+    "findOrderForEmailHash returns delivery=pickup"
+  );
+
+  const origFetch = global.fetch;
+  const resendSent = [];
+  global.fetch = async (url, init) => {
+    const u = String(url);
+    if (u.includes("/assets/data/content.json")) {
+      return new Response(JSON.stringify({ site: { enableOrderHistory: true } }), { status: 200 });
+    }
+    if (u.includes("/v1/checkout/sessions/")) {
+      const m = /cs_test_round3_[a-z]+/.exec(u);
+      const sid = m ? m[0] : "";
+      return new Response(
+        JSON.stringify({
+          id: sid,
+          status: "complete",
+          payment_status: "paid",
+          created: Math.floor(now / 1000),
+          amount_total: sid === digitalSession ? 2500 : sid === pickupSession ? 1800 : 2800,
+          currency: "usd",
+          customer_details: { email: buyerEmail },
+          metadata: {}
+        }),
+        { status: 200 }
+      );
+    }
+    if (u.includes("api.resend.com")) {
+      resendSent.push(JSON.parse(init.body));
+      return new Response(JSON.stringify({ id: "email_rt3" }), { status: 200 });
+    }
+    return new Response("{}", { status: 404 });
+  };
+  try {
+    const getClaim = async (sessionId) => {
+      const res = await worker.fetch(
+        new Request(`${SITE}/api/order-status`, {
+          method: "POST",
+          headers: {
+            Origin: SITE,
+            "Content-Type": "application/json",
+            "X-Forwarded-For": freshIp()
+          },
+          body: JSON.stringify({ sessionId, email: buyerEmail })
+        }),
+        env,
+        {}
+      );
+      const data = await res.json();
+      return data.claimToken;
+    };
+
+    const pickupToken = await getClaim(pickupSession);
+    const pickupEditRes = await worker.fetch(
+      new Request(`${SITE}/api/orders/change-request`, {
+        method: "POST",
+        headers: {
+          Origin: SITE,
+          Authorization: `Bearer ${pickupToken}`,
+          "Content-Type": "application/json",
+          "X-Forwarded-For": freshIp()
+        },
+        body: JSON.stringify({
+          session_id: pickupSession,
+          request_type: "edit_address",
+          shipping_address: {
+            name: "Alex Buyer",
+            line1: "100 Main St",
+            city: "Landrum",
+            state: "SC",
+            postal_code: "29356"
+          }
+        })
+      }),
+      env,
+      {}
+    );
+    eq(pickupEditRes.status, 409, "pickup order rejects edit_address with 409");
+
+    // Digital gift card order fulfills once all delivery rows are sent, then rejects cancel_order with 409
+    await recordGiftCardDelivery(db, {
+      sessionId: digitalSession,
+      unitKey: "gc_0",
+      buyerEmailHash: emailHash,
+      amountCents: 2500,
+      recipientEmail: "friend@example.com",
+      deliverAt: now - 1000,
+      status: "scheduled"
+    });
+    await markGiftCardDeliverySent(db, digitalSession, "gc_0", now);
+    const fulfillOut = await fulfillDigitalOrderIfAllGiftCardsSent(db, digitalSession, now);
+    eq(fulfillOut.fulfilled, true, "digital order transitions to fulfilled when all GCs sent");
+    const digitalRow = await db
+      .prepare("SELECT status FROM orders WHERE session_id = ?")
+      .bind(digitalSession)
+      .first();
+    eq(digitalRow && digitalRow.status, "fulfilled", "D1 orders.status updated to fulfilled");
+
+    // Reset back to processing with sent GC to verify cancel_order guard independently of status
+    await db
+      .prepare("UPDATE orders SET status = 'processing' WHERE session_id = ?")
+      .bind(digitalSession)
+      .run();
+    const digitalToken = await getClaim(digitalSession);
+    const digitalCancelRes = await worker.fetch(
+      new Request(`${SITE}/api/orders/change-request`, {
+        method: "POST",
+        headers: {
+          Origin: SITE,
+          Authorization: `Bearer ${digitalToken}`,
+          "Content-Type": "application/json",
+          "X-Forwarded-For": freshIp()
+        },
+        body: JSON.stringify({
+          session_id: digitalSession,
+          request_type: "cancel_order"
+        })
+      }),
+      env,
+      {}
+    );
+    eq(digitalCancelRes.status, 409, "digital order with sent GC rejects cancel_order with 409");
+
+    // Shipping edit_address echoes destination address + Not you? warning in buyer confirmation email
+    const shipToken = await getClaim(shipSession);
+    const shipEditRes = await worker.fetch(
+      new Request(`${SITE}/api/orders/change-request`, {
+        method: "POST",
+        headers: {
+          Origin: SITE,
+          Authorization: `Bearer ${shipToken}`,
+          "Content-Type": "application/json",
+          "X-Forwarded-For": freshIp()
+        },
+        body: JSON.stringify({
+          session_id: shipSession,
+          request_type: "edit_address",
+          shipping_address: {
+            name: "Taylor Buyer",
+            line1: "789 Oak Ave",
+            city: "Landrum",
+            state: "SC",
+            postal_code: "29356"
+          }
+        })
+      }),
+      env,
+      {}
+    );
+    eq(shipEditRes.status, 201, "shipping order edit_address returns 201");
+    const buyerEmailPayload = resendSent.find((p) => {
+      const to = Array.isArray(p.to) ? p.to : [p.to];
+      return to.includes(buyerEmail);
+    });
+    assert(Boolean(buyerEmailPayload), "buyer confirmation email sent via Resend");
+    assert(
+      buyerEmailPayload &&
+        String(buyerEmailPayload.html || "").includes("789 Oak Ave") &&
+        String(buyerEmailPayload.html || "").includes("Not you?"),
+      "buyer confirmation email echoes replacement address and Not you? warning"
+    );
+
+    // Oversized JSON body returns 413
+    const hugeBody = JSON.stringify({ email: "a@example.com", pad: "x".repeat(70 * 1024) });
+    const bigRes = await worker.fetch(
+      new Request(`${SITE}/api/orders/request-link`, {
+        method: "POST",
+        headers: { Origin: SITE, "Content-Type": "application/json", "X-Forwarded-For": freshIp() },
+        body: hugeBody
+      }),
+      env,
+      {}
+    );
+    eq(bigRes.status, 413, "oversized POST /api/orders/request-link returns 413");
+
+    // RFC 8058 POST /api/unsubscribe succeeds with Origin: null
+    const unsubToken = await unsubscribeToken(SIGNING_SECRET, buyerEmail);
+    const unsubRes = await worker.fetch(
+      new Request(`${SITE}/api/unsubscribe?t=${encodeURIComponent(unsubToken)}`, {
+        method: "POST",
+        headers: {
+          Origin: "null",
+          "Content-Type": "application/x-www-form-urlencoded",
+          "X-Forwarded-For": freshIp()
+        },
+        body: "List-Unsubscribe=One-Click"
+      }),
+      env,
+      {}
+    );
+    eq(unsubRes.status, 200, "RFC 8058 POST /api/unsubscribe succeeds with Origin: null");
+  } finally {
+    global.fetch = origFetch;
+  }
+}
+
 /* ==========================================================================
    Runner
    ========================================================================== */
@@ -2262,6 +2519,7 @@ function testDocsAndPages() {
   await testList();
   await testOrderStatusClaimTokenAndEnrichment();
   await testExpressPaymentIntentPostPurchase();
+  await testRound3OrderAndHttpGuards();
   testDocsAndPages();
 
   const { resetSchemaMemo } = await import("../workers/state/migrations.js");

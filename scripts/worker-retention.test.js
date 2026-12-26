@@ -291,7 +291,7 @@ function post(pathname, body, headers = {}) {
     headers: {
       "Content-Type": isString ? "application/x-www-form-urlencoded" : "application/json",
       Origin: SITE,
-      "X-Forwarded-For": freshIp(),
+      "CF-Connecting-IP": freshIp(),
       ...headers
     },
     body: isString ? body : JSON.stringify(body)
@@ -749,6 +749,102 @@ async function testTemplates() {
     "the loyalty email explains the button/link applies the code automatically"
   );
   assert(reward.text.includes("100 Alt-Points"), "it says what was spent");
+
+  // Shared loyalty config normalization + custom/disabled/XSS retention email copy
+  const siteDataMod = await import("../workers/state/site-data.js");
+  const defaultCfg = siteDataMod.normalizeLoyaltyConfig({});
+  eq(defaultCfg.enabled, true, "site-data normalizeLoyaltyConfig defaults enabled to true");
+  eq(defaultCfg.name, "Alt-Points", "site-data normalizeLoyaltyConfig defaults name");
+  eq(defaultCfg.singular, "Alt-Point", "site-data normalizeLoyaltyConfig defaults singular");
+  eq(defaultCfg.rate, 1, "site-data normalizeLoyaltyConfig defaults rate to 1");
+  const blankCfg = siteDataMod.normalizeLoyaltyConfig({
+    enableLoyaltyPoints: false,
+    loyaltyPointsName: "   ",
+    loyaltyPointsSingular: "",
+    loyaltyPointsPerDollar: -2
+  });
+  eq(
+    blankCfg.enabled,
+    false,
+    "site-data normalizeLoyaltyConfig respects enableLoyaltyPoints: false"
+  );
+  eq(blankCfg.name, "Alt-Points", "blank loyaltyPointsName falls back to Alt-Points");
+  eq(blankCfg.singular, "Alt-Point", "blank loyaltyPointsSingular falls back to Alt-Point");
+  eq(blankCfg.rate, 1, "negative loyaltyPointsPerDollar falls back to 1");
+
+  const customLoyalty = {
+    enableLoyaltyPoints: true,
+    loyaltyPointsName: "Porch Points",
+    loyaltyPointsSingular: "Porch Point",
+    loyaltyPointsPerDollar: 2
+  };
+  const customUsage = mod.usageGuideEmail(
+    [{ id: "sleep-salve", name: "Sleep Salve", usageGuide: mockCatalog.products[0].usageGuide }],
+    SITE,
+    `${SITE}/thank-you.html#points=tok`,
+    "",
+    customLoyalty
+  );
+  assert(
+    customUsage.html.includes("Curious what your Porch Points are up to?") &&
+      customUsage.text.includes("Check your Porch Points balance:") &&
+      !customUsage.html.includes("Alt-Points") &&
+      !customUsage.text.includes("Alt-Points"),
+    "usageGuideEmail interpolates custom loyalty points name in HTML and text"
+  );
+
+  const disabledUsage = mod.usageGuideEmail(
+    [{ id: "sleep-salve", name: "Sleep Salve", usageGuide: mockCatalog.products[0].usageGuide }],
+    SITE,
+    `${SITE}/thank-you.html#points=tok`,
+    "",
+    { enableLoyaltyPoints: false, loyaltyPointsName: "Porch Points" }
+  );
+  assert(
+    !disabledUsage.html.includes("Check your balance") && !disabledUsage.text.includes("balance:"),
+    "usageGuideEmail omits points balance link when enableLoyaltyPoints is false"
+  );
+
+  const customReward = mod.loyaltyRewardEmail(
+    "LOYAL2",
+    500,
+    100,
+    SITE,
+    `${SITE}/thank-you.html#points=tok2`,
+    customLoyalty
+  );
+  assert(
+    customReward.subject === "Your Porch Points just turned into $5.00 off" &&
+      customReward.html.includes("Your 100 Porch Points turned into $5.00 off.") &&
+      customReward.html.includes("100 Porch Points cashed in.") &&
+      customReward.html.includes("Curious what your Porch Points are up to?") &&
+      customReward.text.includes("100 Porch Points cashed in.") &&
+      customReward.text.includes("Check your Porch Points balance:") &&
+      !customReward.html.includes("Alt-Points") &&
+      !customReward.text.includes("Alt-Points"),
+    "loyaltyRewardEmail interpolates custom points name in subject, preheader, HTML, and text"
+  );
+
+  const singularReward = mod.loyaltyRewardEmail("LOYAL3", 500, 1, SITE, "", customLoyalty);
+  assert(
+    singularReward.html.includes("1 Porch Point cashed in.") &&
+      singularReward.text.includes("1 Porch Point cashed in."),
+    "loyaltyRewardEmail uses singular points name when pointsSpent is 1"
+  );
+
+  const xssReward = mod.loyaltyRewardEmail(
+    "LOYAL4",
+    500,
+    100,
+    SITE,
+    `${SITE}/thank-you.html#points=tok4`,
+    { loyaltyPointsName: '<img src=x onerror="alert(1)"> & Points' }
+  );
+  assert(
+    !xssReward.html.includes("<img src=x") &&
+      xssReward.html.includes("&lt;img src=x onerror=&quot;alert(1)&quot;&gt; &amp; Points"),
+    "loyaltyRewardEmail escapes custom points name in HTML body, preheader, and pointsLine"
+  );
 
   const recovery = mod.recoveryEmail("https://checkout.stripe.com/c/pay/recover_1");
   assert(
@@ -1676,7 +1772,7 @@ async function testRoutes() {
       headers: {
         Origin: SITE,
         "Content-Type": "application/x-www-form-urlencoded",
-        "X-Forwarded-For": freshIp()
+        "CF-Connecting-IP": freshIp()
       },
       body: new URLSearchParams({ email_address: "nojs@example.com", footer_website: "" })
     });
@@ -1740,7 +1836,7 @@ async function testRoutes() {
         post(
           "/api/newsletter-signup",
           { email_address: `ip${i}@example.com` },
-          { "X-Forwarded-For": sameIp }
+          { "CF-Connecting-IP": sameIp }
         ),
         abuseEnv,
         noCtx
@@ -1900,6 +1996,246 @@ async function testRoutes() {
     eq(calls.resend.length, 0, "does not email welcome code when Kit is unconfigured");
   });
 
+  // Typed error payloads on /api/newsletter-signup (400 invalid_email, 429 rate_limited, 503 service_unavailable)
+  const typedErrEnv = await makeEnv({ KIT_API_KEY: "kit_test_key" });
+  await withMocks(async () => {
+    const badRes = await worker.fetch(
+      post("/api/newsletter-signup", { email_address: "not-an-email" }),
+      typedErrEnv,
+      noCtx
+    );
+    const badBody = await badRes.json();
+    eq(badRes.status, 400, "invalid email returns 400");
+    eq(badBody.code, "invalid_email", "invalid email returns code: invalid_email");
+    assert(
+      typeof badBody.error === "string" && badBody.error.length > 0,
+      "invalid email includes error text"
+    );
+
+    const rlIp = freshIp();
+    let rlRes;
+    for (let i = 0; i < NEWSLETTER_SIGNUP_RATE_LIMIT.limit + 1; i++) {
+      rlRes = await worker.fetch(
+        post(
+          "/api/newsletter-signup",
+          { email_address: `rl${i}@example.com` },
+          { "CF-Connecting-IP": rlIp }
+        ),
+        typedErrEnv,
+        noCtx
+      );
+    }
+    const rlBody = await rlRes.json();
+    eq(rlRes.status, 429, "rate-limited signup returns 429");
+    eq(rlBody.code, "rate_limited", "rate-limited signup returns code: rate_limited");
+    assert(
+      typeof rlBody.error === "string" && rlBody.error.length > 0,
+      "rate-limited signup includes error text"
+    );
+
+    const noDbEnv = await makeEnv({ KIT_API_KEY: "kit_test_key", STATE_DB: undefined });
+    const noDbRes = await worker.fetch(
+      post("/api/newsletter-signup", { email_address: "nodb@example.com" }),
+      noDbEnv,
+      noCtx
+    );
+    const noDbBody = await noDbRes.json();
+    eq(noDbRes.status, 503, "missing STATE_DB returns 503");
+    eq(noDbBody.code, "service_unavailable", "missing STATE_DB returns code: service_unavailable");
+  });
+
+  await withMocks(
+    async () => {
+      const kitDownRes = await worker.fetch(
+        post("/api/newsletter-signup", { email_address: "kitdown@example.com" }),
+        typedErrEnv,
+        noCtx
+      );
+      const kitDownBody = await kitDownRes.json();
+      eq(kitDownRes.status, 503, "Kit outage returns 503");
+      eq(kitDownBody.code, "service_unavailable", "Kit outage returns code: service_unavailable");
+    },
+    { kitDown: true }
+  );
+
+  // Progressive-enhancement plain-HTML form error and queued-recovery responses
+  const formErrEnv = await makeEnv({ KIT_API_KEY: "kit_test_key" });
+  const makeFormPost = (fields, ip = freshIp()) =>
+    new Request(`${SITE}/api/newsletter-signup`, {
+      method: "POST",
+      headers: {
+        Origin: SITE,
+        "Content-Type": "application/x-www-form-urlencoded",
+        "CF-Connecting-IP": ip
+      },
+      body: new URLSearchParams(fields)
+    });
+  await withMocks(async () => {
+    const badForm = await worker.fetch(
+      makeFormPost({ email_address: "bad-address", footer_website: "" }),
+      formErrEnv,
+      noCtx
+    );
+    eq(badForm.status, 400, "plain-HTML invalid email returns 400");
+    assert(
+      (badForm.headers.get("Content-Type") || "").includes("text/html"),
+      "plain-HTML invalid email returns HTML"
+    );
+
+    const noDbFormEnv = await makeEnv({ KIT_API_KEY: "kit_test_key", STATE_DB: undefined });
+    const unavailForm = await worker.fetch(
+      makeFormPost({ email_address: "ok@example.com", footer_website: "" }),
+      noDbFormEnv,
+      noCtx
+    );
+    eq(unavailForm.status, 503, "plain-HTML missing STATE_DB returns 503");
+    assert(
+      (unavailForm.headers.get("Content-Type") || "").includes("text/html"),
+      "plain-HTML missing STATE_DB returns HTML"
+    );
+  });
+
+  // Queued welcome-code recovery when Stripe fails during signup
+  const stripeOutageEnv = await makeEnv({ KIT_API_KEY: "kit_test_key" });
+  const retentionEmails = await import("../workers/routes/retention-emails.js");
+  const retentionState = await import("../workers/state/retention.js");
+  await withMocks(
+    async (calls) => {
+      const res = await worker.fetch(
+        post("/api/newsletter-signup", { email_address: "StripeDown@Example.com" }),
+        stripeOutageEnv,
+        noCtx
+      );
+      const body = await res.json();
+      eq(res.status, 200, "Stripe failure after Kit subscribe still returns HTTP 200");
+      eq(
+        body,
+        {
+          success: true,
+          message: NEWSLETTER_SIGNED_UP_MESSAGE,
+          welcomeDelivery: "queued"
+        },
+        "Stripe failure returns neutral confirmation with welcomeDelivery: queued"
+      );
+      eq(calls.kit.length, 1, "Kit subscription succeeded");
+      eq(calls.promoBodies.length, 1, "attempted synchronous Stripe mint");
+      eq(calls.resend.length, 0, "did not send email when Stripe failed");
+
+      // Second signup attempt during outage is idempotent (still one queue row)
+      const dupRes = await worker.fetch(
+        post("/api/newsletter-signup", { email_address: "stripedown+alias@example.com" }),
+        stripeOutageEnv,
+        noCtx
+      );
+      eq(dupRes.status, 200, "duplicate signup during outage still returns 200");
+      const queuedRows = await retentionState.dueEmails(
+        stripeOutageEnv.STATE_DB,
+        Date.now() + 60000
+      );
+      eq(queuedRows.length, 1, "enqueues exactly one idempotent welcome-code row");
+      eq(queuedRows[0].kind, "welcome-code", "queued row has kind welcome-code");
+    },
+    { promoFails: true }
+  );
+
+  // Hourly drain recovers the queued welcome-code row once Stripe is healthy
+  await withMocks(async (calls) => {
+    const drain = await retentionEmails.drainEmailQueue(
+      stripeOutageEnv,
+      noCtx,
+      Date.now() + 60000,
+      25
+    );
+    eq(drain.sent, 1, "drainEmailQueue mints and sends the queued welcome-code row");
+    eq(calls.promoBodies.length, 1, "drain mints one Stripe promotion code");
+    eq(calls.resend.length, 1, "drain sends one welcome email");
+    assert(
+      calls.resend[0].message.html.includes("MINTED1") &&
+        calls.resend[0].message.html.includes("welcome.html?t="),
+      "recovered welcome email includes minted code and signed claim link"
+    );
+    const remaining = await retentionState.dueEmails(stripeOutageEnv.STATE_DB, Date.now() + 60000);
+    eq(remaining.length, 0, "recovered welcome-code row is marked sent and no longer due");
+
+    const secondDrain = await retentionEmails.drainEmailQueue(
+      stripeOutageEnv,
+      noCtx,
+      Date.now() + 120000,
+      25
+    );
+    eq(secondDrain.processed, 0, "repeated drain is a no-op");
+  });
+
+  // Queued welcome-code recovery when Resend fails during signup (reuses minted code) + HTML form
+  const resendOutageEnv = await makeEnv({ KIT_API_KEY: "kit_test_key" });
+  await withMocks(
+    async (calls) => {
+      const formRes = await worker.fetch(
+        makeFormPost({ email_address: "ResendDown@Example.com", footer_website: "" }),
+        resendOutageEnv,
+        noCtx
+      );
+      eq(formRes.status, 200, "plain-HTML signup during Resend outage still returns 200");
+      assert(
+        (formRes.headers.get("Content-Type") || "").includes("text/html"),
+        "plain-HTML signup during Resend outage returns HTML confirmation"
+      );
+      eq(calls.promoBodies.length, 1, "Stripe minted the code before Resend failed");
+    },
+    { resendFails: true }
+  );
+  await withMocks(async (calls) => {
+    const drain = await retentionEmails.drainEmailQueue(
+      resendOutageEnv,
+      noCtx,
+      Date.now() + 60000,
+      25
+    );
+    eq(drain.sent, 1, "drain recovers the Resend-failed welcome-code row");
+    eq(calls.promoBodies.length, 0, "drain reuses the already-minted Stripe code");
+    eq(calls.resend.length, 1, "drain delivers the welcome email");
+    assert(
+      calls.resend[0].message.html.includes("MINTED1"),
+      "delivered email carries the originally minted code"
+    );
+  });
+
+  // 5-attempt owner alert policy for persistently failing welcome-code queue rows
+  const { resetAlertMemo } = await import("../workers/routes/alerts.js");
+  resetAlertMemo();
+  const alertEnv = await makeEnv({
+    KIT_API_KEY: "kit_test_key",
+    ALERT_NOTIFY_EMAIL: "owner@yallternativeliving.com"
+  });
+  const pendingPromises = [];
+  const alertCtx = { waitUntil: (p) => pendingPromises.push(p) };
+  await withMocks(
+    async (calls) => {
+      const res = await worker.fetch(
+        post("/api/newsletter-signup", { email_address: "exhaust@example.com" }),
+        alertEnv,
+        alertCtx
+      );
+      eq(res.status, 200, "initial signup with Stripe down returns 200 queued");
+      const baseNow = Date.now() + 60000;
+      for (let attempt = 0; attempt < retentionState.MAX_SEND_ATTEMPTS; attempt++) {
+        await retentionEmails.drainEmailQueue(alertEnv, alertCtx, baseNow + attempt * 1000, 25);
+      }
+      await Promise.allSettled(pendingPromises);
+      const stillDue = await retentionState.dueEmails(alertEnv.STATE_DB, baseNow + 999999);
+      eq(stillDue.length, 0, "welcome-code row is marked failed after 5 failed attempts");
+      const ownerAlerts = calls.resend.filter(
+        (c) => c.message.to === "owner@yallternativeliving.com"
+      );
+      eq(
+        ownerAlerts.length,
+        1,
+        "owner receives one alert email after 5 failed welcome-code drain attempts"
+      );
+    },
+    { promoFails: true }
+  );
+
   // workers/wrangler.toml KIT_FORM_ID stays in sync with assets/data/content.json site.kitFormAction
   const wranglerToml = fs.readFileSync(path.join(ROOT, "workers", "wrangler.toml"), "utf8");
   const contentJson = JSON.parse(
@@ -1934,7 +2270,7 @@ async function testRoutes() {
       method: "POST",
       headers: {
         "Content-Type": "application/x-www-form-urlencoded",
-        "X-Forwarded-For": freshIp()
+        "CF-Connecting-IP": freshIp()
       },
       body: "List-Unsubscribe=One-Click"
     });
@@ -1950,7 +2286,7 @@ async function testRoutes() {
     const junk = await worker.fetch(
       new Request(`${SITE}/api/unsubscribe?t=${"a".repeat(32)}.${"b".repeat(32)}`, {
         method: "POST",
-        headers: { "X-Forwarded-For": freshIp() }
+        headers: { "CF-Connecting-IP": freshIp() }
       }),
       unsubEnv,
       noCtx
@@ -1960,7 +2296,7 @@ async function testRoutes() {
     const none = await worker.fetch(
       new Request(`${SITE}/api/unsubscribe`, {
         method: "POST",
-        headers: { "X-Forwarded-For": freshIp() }
+        headers: { "CF-Connecting-IP": freshIp() }
       }),
       unsubEnv,
       noCtx
@@ -1977,7 +2313,7 @@ async function testRoutes() {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
-        "X-Forwarded-For": freshIp()
+        "CF-Connecting-IP": freshIp()
       },
       body: JSON.stringify({ token: jsonToken })
     });
@@ -1996,7 +2332,7 @@ async function testRoutes() {
           method: "POST",
           headers: {
             "Content-Type": "application/x-www-form-urlencoded",
-            "X-Forwarded-For": "203.0.113.99"
+            "CF-Connecting-IP": "203.0.113.99"
           },
           body: "List-Unsubscribe=One-Click"
         }),
@@ -2123,7 +2459,7 @@ async function testRoutes() {
     const url = link[0].replace(/&amp;/g, "&");
 
     const scan = await worker.fetch(
-      new Request(url, { method: "GET", headers: { "X-Forwarded-For": freshIp() } }),
+      new Request(url, { method: "GET", headers: { "CF-Connecting-IP": freshIp() } }),
       fixEnv,
       noCtx
     );
@@ -2137,7 +2473,7 @@ async function testRoutes() {
         headers: {
           Origin: SITE,
           "Content-Type": "application/x-www-form-urlencoded",
-          "X-Forwarded-For": freshIp()
+          "CF-Connecting-IP": freshIp()
         },
         body: ""
       }),
@@ -2155,7 +2491,7 @@ async function testRoutes() {
     const replay = await worker.fetch(
       new Request(url, {
         method: "POST",
-        headers: { Origin: SITE, "X-Forwarded-For": freshIp() },
+        headers: { Origin: SITE, "CF-Connecting-IP": freshIp() },
         body: ""
       }),
       fixEnv,
@@ -2166,7 +2502,7 @@ async function testRoutes() {
     const forged = await worker.fetch(
       new Request(`${SITE}/api/birthday-club/confirm?t=v1.e30.AAAA`, {
         method: "POST",
-        headers: { Origin: SITE, "X-Forwarded-For": freshIp() },
+        headers: { Origin: SITE, "CF-Connecting-IP": freshIp() },
         body: ""
       }),
       fixEnv,
@@ -2192,7 +2528,7 @@ async function testRoutes() {
     const wrong = await worker.fetch(
       new Request(`${SITE}/api/birthday-club/confirm?t=${encodeURIComponent(pointsTok.token)}`, {
         method: "POST",
-        headers: { Origin: SITE, "X-Forwarded-For": freshIp() },
+        headers: { Origin: SITE, "CF-Connecting-IP": freshIp() },
         body: ""
       }),
       fixEnv,
@@ -3360,6 +3696,81 @@ async function testFrontEnd() {
     esLocale["tpl.welcomeCodeCopied"].replace("{code}", "YALL10"),
     "copy status announces localized code copied message"
   );
+
+  // 4) claimWithToken localizes loading, HTTP 429, invalid-link (403), and network errors
+  //    and re-renders them live on yl-language-changed
+  let resolvePendingToken;
+  const loadingRun = runWelcomeSandbox({
+    search: "?t=pending_token",
+    fetchImpl: () =>
+      new Promise((resolve) => {
+        resolvePendingToken = resolve;
+      })
+  });
+  eq(
+    loadingRun.elements.welcomeCodeStatus.textContent,
+    "Loading your welcome code...",
+    "claimWithToken shows English loading copy before language switch"
+  );
+  loadingRun.win.YL_T = loadingRun.translateEs;
+  loadingRun.doc.dispatch("yl-language-changed");
+  eq(
+    loadingRun.elements.welcomeCodeStatus.textContent,
+    esLocale["welcome.loadingCode"],
+    "yl-language-changed re-renders claimWithToken loading copy in Spanish"
+  );
+  resolvePendingToken({
+    ok: false,
+    status: 403,
+    json: () => Promise.resolve({ error: "That welcome link is not valid any more." })
+  });
+  await new Promise((r) => setImmediate(r));
+  eq(
+    loadingRun.elements.welcomeCodeStatus.textContent,
+    esLocale["welcome.invalidLink"],
+    "claimWithToken 403 invalid link uses localized Spanish copy instead of raw Worker English"
+  );
+
+  const rateLimitedTokenRun = runWelcomeSandbox({
+    search: "?t=slow_token",
+    fetchImpl: () =>
+      Promise.resolve({
+        ok: false,
+        status: 429,
+        json: () => Promise.resolve({ error: "Too many requests." })
+      })
+  });
+  await new Promise((r) => setImmediate(r));
+  eq(
+    rateLimitedTokenRun.elements.welcomeCodeStatus.textContent,
+    "A few tries in a row; give it a minute and try again.",
+    "claimWithToken 429 starts in English"
+  );
+  rateLimitedTokenRun.win.YL_T = rateLimitedTokenRun.translateEs;
+  rateLimitedTokenRun.doc.dispatch("yl-language-changed");
+  eq(
+    rateLimitedTokenRun.elements.welcomeCodeStatus.textContent,
+    esLocale["welcome.slow"],
+    "yl-language-changed re-renders claimWithToken 429 copy in Spanish"
+  );
+
+  const networkErrTokenRun = runWelcomeSandbox({
+    search: "?t=offline_token",
+    fetchImpl: () => Promise.reject(new Error("offline"))
+  });
+  await new Promise((r) => setImmediate(r));
+  eq(
+    networkErrTokenRun.elements.welcomeCodeStatus.textContent,
+    "We couldn't reach the server. Enter your email below to try again.",
+    "claimWithToken network error starts in English"
+  );
+  networkErrTokenRun.win.YL_T = networkErrTokenRun.translateEs;
+  networkErrTokenRun.doc.dispatch("yl-language-changed");
+  eq(
+    networkErrTokenRun.elements.welcomeCodeStatus.textContent,
+    esLocale["welcome.tokenDown"],
+    "yl-language-changed re-renders claimWithToken network error copy in Spanish"
+  );
 }
 
 /* ==========================================================================
@@ -4060,6 +4471,160 @@ async function testReplenishmentFlow() {
     { catalog: catalogWithStock }
   );
 
+  // --- strict variant matching: sold-out ordered variant skips when no exact item is in stock ---
+  const strictVariantCatalog = {
+    products: [
+      {
+        id: "frankincense-salve",
+        name: "Frankincense Salve",
+        category: "salves",
+        inStock: true,
+        stock: 10,
+        variants: {
+          name: "Size",
+          options: [
+            { label: "2 oz", priceDelta: 0, soldOut: false },
+            { label: "1 oz", priceDelta: -6, soldOut: true }
+          ]
+        }
+      },
+      {
+        id: "sleep-salve",
+        name: "Hush Y'all Magnesium Arnica Sleep Salve",
+        category: "salves",
+        inStock: true,
+        stock: 10
+      }
+    ],
+    bundles: []
+  };
+
+  const soldOutVarEnv = await makeEnv();
+  await ordersState.recordOrderRow(
+    soldOutVarEnv.STATE_DB,
+    {
+      sessionId: "cs_rep_soldout_var",
+      email: "soldout-var@example.com",
+      created: now,
+      amountTotal: 2800,
+      items: [
+        {
+          name: "Frankincense Salve",
+          quantity: 2,
+          unitCents: 1400,
+          productId: "frankincense-salve",
+          variant: "1 oz",
+          kind: "product"
+        }
+      ]
+    },
+    now
+  );
+  await state.enqueueEmail(
+    soldOutVarEnv.STATE_DB,
+    {
+      id: "replenishment:cs_rep_soldout_var",
+      kind: "replenishment",
+      email: "soldout-var@example.com",
+      payload: {
+        orderId: "cs_rep_soldout_var",
+        productIds: "frankincense-salve",
+        placedAt: now
+      },
+      sendAfter: now + 40 * DAY
+    },
+    now
+  );
+  await withMocks(
+    async (calls) => {
+      const summary = await mod.drainEmailQueue(soldOutVarEnv, noCtx, now + 50 * DAY);
+      eq(
+        summary.skipped,
+        1,
+        "sold-out ordered variant skips replenishment even when another variant is in stock"
+      );
+      eq(
+        calls.resend.length,
+        0,
+        "never emits empty-variant reorder link when ordered variant is sold out"
+      );
+    },
+    { catalog: strictVariantCatalog }
+  );
+
+  // --- mixed replenishment: 1 exact in-stock item + 1 sold-out variant discloses sold-out item with /products/<id>.html ---
+  const mixedVarEnv = await makeEnv();
+  await ordersState.recordOrderRow(
+    mixedVarEnv.STATE_DB,
+    {
+      sessionId: "cs_rep_mixed_var",
+      email: "mixed-var@example.com",
+      created: now,
+      amountTotal: 4800,
+      items: [
+        {
+          name: "Hush Y'all Magnesium Arnica Sleep Salve",
+          quantity: 1,
+          unitCents: 2000,
+          productId: "sleep-salve",
+          variant: "",
+          kind: "product"
+        },
+        {
+          name: "Frankincense Salve",
+          quantity: 2,
+          unitCents: 1400,
+          productId: "frankincense-salve",
+          variant: "1 oz",
+          kind: "product"
+        }
+      ]
+    },
+    now
+  );
+  await state.enqueueEmail(
+    mixedVarEnv.STATE_DB,
+    {
+      id: "replenishment:cs_rep_mixed_var",
+      kind: "replenishment",
+      email: "mixed-var@example.com",
+      payload: {
+        orderId: "cs_rep_mixed_var",
+        productIds: "sleep-salve,frankincense-salve",
+        placedAt: now
+      },
+      sendAfter: now + 40 * DAY
+    },
+    now
+  );
+  await withMocks(
+    async (calls) => {
+      const summary = await mod.drainEmailQueue(mixedVarEnv, noCtx, now + 50 * DAY);
+      eq(summary.sent, 1, "mixed exact-in-stock + sold-out-variant replenishment email sends");
+      const msg = calls.resend[0].message;
+      const expectedReorder = `${SITE}/shop.html?cart=${encodeURIComponent("sleep-salve:1")}&replenish=1`;
+      assert(
+        msg.text.includes(expectedReorder) &&
+          msg.html.includes(expectedReorder.replace(/&/g, "&amp;")),
+        "mixed replenishment reorderUrl includes only the exact in-stock item"
+      );
+      assert(
+        !msg.text.includes("frankincense-salve%3A2") && !msg.text.includes("frankincense-salve:2"),
+        "mixed replenishment reorderUrl never includes sold-out variant with empty variant"
+      );
+      const expectedProductUrl = `${SITE}/products/frankincense-salve.html`;
+      assert(
+        msg.html.includes("Frankincense Salve (1 oz)") && msg.html.includes(expectedProductUrl),
+        "mixed replenishment HTML discloses sold-out variant with /products/<id>.html link"
+      );
+      assert(
+        msg.text.includes("Frankincense Salve (1 oz)") && msg.text.includes(expectedProductUrl),
+        "mixed replenishment plain text discloses sold-out variant with /products/<id>.html link"
+      );
+    },
+    { catalog: strictVariantCatalog }
+  );
+
   // --- skip when customer already reordered the same SKU ------------------
   const reorderEnv = await makeEnv();
   await state.recordOrder(
@@ -4352,7 +4917,7 @@ async function testTopicPreferenceCenter() {
         headers: {
           "Content-Type": "application/x-www-form-urlencoded",
           Accept: "text/html",
-          "X-Forwarded-For": freshIp()
+          "CF-Connecting-IP": freshIp()
         },
         body: "action=save&topics=restock&topics=market"
       }),
@@ -4390,7 +4955,7 @@ async function testTopicPreferenceCenter() {
         method: "POST",
         headers: {
           "Content-Type": "application/x-www-form-urlencoded",
-          "X-Forwarded-For": freshIp()
+          "CF-Connecting-IP": freshIp()
         },
         body: "action=unsubscribe_all&topics=restock&topics=market"
       }),
@@ -4408,7 +4973,7 @@ async function testTopicPreferenceCenter() {
         method: "POST",
         headers: {
           "Content-Type": "application/x-www-form-urlencoded",
-          "X-Forwarded-For": freshIp()
+          "CF-Connecting-IP": freshIp()
         },
         body: "action=save&topics=restock"
       }),
@@ -4422,7 +4987,7 @@ async function testTopicPreferenceCenter() {
         method: "POST",
         headers: {
           "Content-Type": "application/x-www-form-urlencoded",
-          "X-Forwarded-For": freshIp()
+          "CF-Connecting-IP": freshIp()
         },
         body: "List-Unsubscribe=One-Click"
       }),
@@ -4446,7 +5011,7 @@ async function testTopicPreferenceCenter() {
         method: "POST",
         headers: {
           "Content-Type": "application/x-www-form-urlencoded",
-          "X-Forwarded-For": freshIp()
+          "CF-Connecting-IP": freshIp()
         },
         body: "action=save&topics=lifecycle&topics=restock&topics=market&topics=birthday"
       }),
@@ -4633,6 +5198,581 @@ async function testRedTeamSuppressionAndLoyalty() {
     120,
     "lifecycle-suppressed user retains full Alt-Points balance"
   );
+
+  // mintAndSendWelcomeCode stops before calling Stripe for a suppressed address
+  let promoFetchCalls = 0;
+  const origFetch = globalThis.fetch;
+  globalThis.fetch = async (url) => {
+    if (String(url).includes("/v1/promotion_codes")) promoFetchCalls++;
+    throw new Error(`unexpected fetch in suppressed welcome test: ${url}`);
+  };
+  try {
+    await retention.suppressEmail(env.STATE_DB, "bounced-welcome@example.com", "bounce", now);
+    const welcomeRes = await emails.mintAndSendWelcomeCode(
+      { ...env, STRIPE_SECRET_KEY: "sk_test_dummy", RESEND_API_KEY: "re_test_dummy" },
+      "bounced-welcome@example.com",
+      "bounced-welcome@example.com",
+      {
+        welcomeCouponId: "coupon_welcome_test",
+        signingSecret: "secret_test_signing_key_1234567890",
+        siteOrigin: "https://yallternativeliving.com"
+      },
+      { now, skipRateLimit: true }
+    );
+    eq(
+      welcomeRes,
+      { ok: true, sent: false, skipped: "suppressed" },
+      "mintAndSendWelcomeCode returns suppressed without minting a code"
+    );
+    eq(promoFetchCalls, 0, "no Stripe /v1/promotion_codes request for suppressed address");
+  } finally {
+    globalThis.fetch = origFetch;
+  }
+}
+
+async function testPreferenceCenterHardening() {
+  console.log("\n16. Preference center hardening: HTML errors, bounce UX, store links, ES/EN");
+  const { default: worker } = await import("../workers/checkout.js");
+  const state = await import("../workers/state/retention.js");
+  const { renderEmailShell } = await import("../workers/routes/email-shell.js");
+
+  // --- renderEmailShell lang option ---
+  assert(
+    renderEmailShell({ heading: "Hi", bodyHtml: "<p>Test</p>" }).includes('<html lang="en">'),
+    'renderEmailShell defaults to lang="en"'
+  );
+  assert(
+    renderEmailShell({ heading: "Hola", bodyHtml: "<p>Prueba</p>", lang: "es" }).includes(
+      '<html lang="es">'
+    ),
+    'renderEmailShell emits lang="es" when requested'
+  );
+  assert(
+    renderEmailShell({ heading: "Hi", bodyHtml: "<p>Test</p>", lang: 'es" onclick="x' }).includes(
+      '<html lang="en">'
+    ),
+    'renderEmailShell falls back to lang="en" on invalid lang tags'
+  );
+
+  const assertPreferenceHtml = (res, html, expectedLang, label) => {
+    const ct = res.headers.get("Content-Type") || "";
+    const csp = res.headers.get("Content-Security-Policy") || "";
+    assert(ct.includes("text/html"), `${label}: returns text/html`);
+    assert(csp.includes("default-src 'none'"), `${label}: preserves strict default-src 'none' CSP`);
+    assert(csp.includes("form-action 'self'"), `${label}: preserves form-action 'self' CSP`);
+    eq(res.headers.get("Cache-Control"), "no-store", `${label}: sets Cache-Control: no-store`);
+    assert(
+      (res.headers.get("X-Robots-Tag") || "").includes("noindex"),
+      `${label}: sets X-Robots-Tag noindex`
+    );
+    assert(!/<script\b/i.test(html), `${label}: contains zero JavaScript`);
+    assert(
+      html.includes(`<html lang="${expectedLang}">`),
+      `${label}: sets <html lang="${expectedLang}">`
+    );
+    assert(html.includes("/shop.html"), `${label}: includes /shop.html storefront link`);
+    assert(html.includes("/index.html"), `${label}: includes /index.html storefront link`);
+  };
+
+  const env = await makeEnv();
+  const db = env.STATE_DB;
+
+  const activeEmail = "bilingual-shopper@example.com";
+  const activeToken = await state.unsubscribeToken(SIGNING_SECRET, activeEmail);
+  await state.rememberContact(
+    db,
+    await state.unsubscribeId(SIGNING_SECRET, activeEmail),
+    activeEmail
+  );
+  await state.setEmailPreferences(db, activeEmail, {
+    lifecycle: true,
+    restock: false,
+    market: true,
+    birthday: false
+  });
+
+  const bouncedEmail = "hard-bounced-shopper@example.com";
+  const bouncedToken = await state.unsubscribeToken(SIGNING_SECRET, bouncedEmail);
+  await state.rememberContact(
+    db,
+    await state.unsubscribeId(SIGNING_SECRET, bouncedEmail),
+    bouncedEmail
+  );
+  await state.suppressEmail(db, bouncedEmail, "bounce");
+
+  await withMocks(async () => {
+    // --- 1. Browser POST HTML errors on 400, 429, 503, 500 ---
+    const badTokenPost = await worker.fetch(
+      new Request(`${SITE}/api/unsubscribe?t=${"a".repeat(32)}.${"b".repeat(32)}`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/x-www-form-urlencoded",
+          Accept: "text/html,application/xhtml+xml",
+          "CF-Connecting-IP": freshIp()
+        },
+        body: "action=save&topics=restock"
+      }),
+      env,
+      noCtx
+    );
+    eq(badTokenPost.status, 400, "browser POST with invalid token returns 400");
+    const badTokenHtml = await badTokenPost.text();
+    assertPreferenceHtml(badTokenPost, badTokenHtml, "en", "POST 400 invalid token");
+    assert(
+      badTokenHtml.includes("hello@yallternativeliving.com"),
+      "POST 400 HTML includes support email"
+    );
+
+    const missingTokenPost = await worker.fetch(
+      new Request(`${SITE}/api/unsubscribe`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/x-www-form-urlencoded",
+          Accept: "text/html",
+          "CF-Connecting-IP": freshIp()
+        },
+        body: "action=save"
+      }),
+      env,
+      noCtx
+    );
+    eq(missingTokenPost.status, 400, "browser POST with missing token returns 400");
+    const missingTokenHtml = await missingTokenPost.text();
+    assertPreferenceHtml(missingTokenPost, missingTokenHtml, "en", "POST 400 missing token");
+
+    // 429 rate limit for browser POST
+    const rlIp = "203.0.113.201";
+    let rlHtmlRes;
+    for (let i = 0; i < 22; i++) {
+      rlHtmlRes = await worker.fetch(
+        new Request(`${SITE}/api/unsubscribe?t=${encodeURIComponent(activeToken)}`, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/x-www-form-urlencoded",
+            Accept: "text/html",
+            "CF-Connecting-IP": rlIp
+          },
+          body: "action=save&topics=lifecycle"
+        }),
+        env,
+        noCtx
+      );
+    }
+    eq(rlHtmlRes.status, 429, "browser POST hitting rate limit returns 429");
+    const rlHtml = await rlHtmlRes.text();
+    assertPreferenceHtml(rlHtmlRes, rlHtml, "en", "POST 429 rate limit");
+    assert(
+      rlHtml.includes("hello@yallternativeliving.com"),
+      "POST 429 HTML includes support email"
+    );
+    assert(
+      rlHtml.includes(`/api/unsubscribe?t=${encodeURIComponent(activeToken)}`),
+      "POST 429 HTML includes safe back link preserving token"
+    );
+
+    // 503 missing STATE_DB for browser POST and GET
+    const noDbEnv = { ...env, STATE_DB: undefined };
+    const noDbPost = await worker.fetch(
+      new Request(`${SITE}/api/unsubscribe?t=${encodeURIComponent(activeToken)}`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/x-www-form-urlencoded",
+          Accept: "text/html",
+          "CF-Connecting-IP": freshIp()
+        },
+        body: "action=save&topics=lifecycle"
+      }),
+      noDbEnv,
+      noCtx
+    );
+    eq(noDbPost.status, 503, "browser POST with missing STATE_DB returns 503");
+    const noDbPostHtml = await noDbPost.text();
+    assertPreferenceHtml(noDbPost, noDbPostHtml, "en", "POST 503 missing STATE_DB");
+    assert(
+      noDbPostHtml.includes("hello@yallternativeliving.com"),
+      "POST 503 HTML includes support email"
+    );
+
+    const noDbGet = await worker.fetch(
+      new Request(`${SITE}/api/unsubscribe?t=${encodeURIComponent(activeToken)}`, {
+        method: "GET"
+      }),
+      noDbEnv,
+      noCtx
+    );
+    eq(noDbGet.status, 503, "GET with missing STATE_DB returns 503");
+    assertPreferenceHtml(noDbGet, await noDbGet.text(), "en", "GET 503 missing STATE_DB");
+
+    const badGet = await worker.fetch(
+      new Request(`${SITE}/api/unsubscribe?t=invalid-token`, { method: "GET" }),
+      env,
+      noCtx
+    );
+    eq(badGet.status, 400, "GET with invalid token returns 400");
+    assertPreferenceHtml(badGet, await badGet.text(), "en", "GET 400 invalid token");
+
+    // 500 unexpected DB exception on GET and POST (top-level checkout.js catch blocks)
+    const brokenDb = {
+      prepare() {
+        throw new Error("simulated D1 outage");
+      }
+    };
+    const brokenEnv = { ...env, STATE_DB: brokenDb };
+    const errGet = await worker.fetch(
+      new Request(`${SITE}/api/unsubscribe?t=${encodeURIComponent(activeToken)}`, {
+        method: "GET"
+      }),
+      brokenEnv,
+      noCtx
+    );
+    eq(errGet.status, 500, "GET with unexpected DB failure returns 500");
+    const errGetHtml = await errGet.text();
+    assertPreferenceHtml(errGet, errGetHtml, "en", "GET 500 unexpected error");
+    assert(
+      errGetHtml.includes("hello@yallternativeliving.com"),
+      "GET 500 HTML includes support email"
+    );
+
+    const errPost = await worker.fetch(
+      new Request(`${SITE}/api/unsubscribe?t=${encodeURIComponent(activeToken)}`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/x-www-form-urlencoded",
+          Accept: "text/html",
+          "CF-Connecting-IP": freshIp()
+        },
+        body: "action=save&topics=lifecycle"
+      }),
+      brokenEnv,
+      noCtx
+    );
+    eq(errPost.status, 500, "browser POST with unexpected DB failure returns 500");
+    const errPostHtml = await errPost.text();
+    assertPreferenceHtml(errPost, errPostHtml, "en", "POST 500 unexpected error");
+    assert(
+      errPostHtml.includes("hello@yallternativeliving.com"),
+      "POST 500 HTML includes support email"
+    );
+
+    // JSON POST with unexpected DB failure still returns 500 JSON
+    const errJsonPost = await worker.fetch(
+      new Request(`${SITE}/api/unsubscribe`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "CF-Connecting-IP": freshIp()
+        },
+        body: JSON.stringify({ token: activeToken, action: "save", topics: ["lifecycle"] })
+      }),
+      brokenEnv,
+      noCtx
+    );
+    eq(errJsonPost.status, 500, "JSON POST with unexpected DB failure returns 500");
+    assert(
+      (errJsonPost.headers.get("Content-Type") || "").includes("application/json"),
+      "JSON POST 500 stays application/json"
+    );
+    const errJsonBody = await errJsonPost.json();
+    assert(typeof errJsonBody.error === "string", "JSON POST 500 has error field");
+
+    // --- 2. JSON & RFC 8058 One-Click payloads include bounced & updated flags ---
+    const jsonSaveRes = await worker.fetch(
+      new Request(`${SITE}/api/unsubscribe`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "CF-Connecting-IP": freshIp()
+        },
+        body: JSON.stringify({
+          token: activeToken,
+          action: "save",
+          topics: ["lifecycle", "market"]
+        })
+      }),
+      env,
+      noCtx
+    );
+    eq(jsonSaveRes.status, 200, "JSON POST action=save returns 200");
+    const jsonSaveBody = await jsonSaveRes.json();
+    eq(jsonSaveBody.success, true, "JSON save reports success: true");
+    eq(jsonSaveBody.bounced, false, "JSON save reports bounced: false");
+    eq(jsonSaveBody.updated, true, "JSON save reports updated: true");
+
+    const oneClickJsonRes = await worker.fetch(
+      new Request(`${SITE}/api/unsubscribe?t=${encodeURIComponent(activeToken)}`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/x-www-form-urlencoded",
+          "CF-Connecting-IP": freshIp()
+        },
+        body: "List-Unsubscribe=One-Click"
+      }),
+      env,
+      noCtx
+    );
+    eq(oneClickJsonRes.status, 200, "RFC 8058 One-Click returns 200");
+    assert(
+      (oneClickJsonRes.headers.get("Content-Type") || "").includes("application/json"),
+      "RFC 8058 One-Click returns JSON"
+    );
+    const oneClickBody = await oneClickJsonRes.json();
+    eq(oneClickBody.success, true, "RFC 8058 One-Click reports success: true");
+    eq(oneClickBody.bounced, false, "RFC 8058 One-Click reports bounced: false");
+    eq(oneClickBody.updated, true, "RFC 8058 One-Click reports updated: true");
+
+    // --- 3. Hard-bounced GET and POST states ---
+    const bounceGet = await worker.fetch(
+      new Request(`${SITE}/api/unsubscribe?t=${encodeURIComponent(bouncedToken)}`, {
+        method: "GET"
+      }),
+      env,
+      noCtx
+    );
+    eq(bounceGet.status, 200, "GET for hard-bounced address returns 200");
+    const bounceGetHtml = await bounceGet.text();
+    assertPreferenceHtml(bounceGet, bounceGetHtml, "en", "GET bounced");
+    assert(!bounceGetHtml.includes('type="checkbox"'), "GET bounced renders no topic checkboxes");
+    assert(!/<form\b/i.test(bounceGetHtml), "GET bounced renders no preference form");
+    assert(!bounceGetHtml.includes(bouncedEmail), "GET bounced never leaks raw email address");
+    assert(
+      bounceGetHtml.includes("Email delivery is paused"),
+      "GET bounced explains delivery pause"
+    );
+    assert(
+      bounceGetHtml.includes("mailto:hello@yallternativeliving.com"),
+      "GET bounced links to hello@yallternativeliving.com"
+    );
+
+    const bouncePostSaveHtmlRes = await worker.fetch(
+      new Request(`${SITE}/api/unsubscribe?t=${encodeURIComponent(bouncedToken)}`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/x-www-form-urlencoded",
+          Accept: "text/html",
+          "CF-Connecting-IP": freshIp()
+        },
+        body: "action=save&topics=lifecycle&topics=restock"
+      }),
+      env,
+      noCtx
+    );
+    eq(bouncePostSaveHtmlRes.status, 200, "browser POST save for hard-bounced address returns 200");
+    const bouncePostSaveHtml = await bouncePostSaveHtmlRes.text();
+    assertPreferenceHtml(bouncePostSaveHtmlRes, bouncePostSaveHtml, "en", "POST save bounced");
+    assert(
+      !bouncePostSaveHtml.includes("You're off the list") &&
+        !bouncePostSaveHtml.includes("You&#39;re off the list"),
+      "POST bounced never displays You're off the list"
+    );
+    assert(
+      bouncePostSaveHtml.includes("Email delivery is paused"),
+      "POST bounced explains bounce pause in HTML"
+    );
+    assert(
+      bouncePostSaveHtml.includes("mailto:hello@yallternativeliving.com"),
+      "POST bounced HTML links to hello@yallternativeliving.com"
+    );
+
+    const bouncePostUnsubHtmlRes = await worker.fetch(
+      new Request(`${SITE}/api/unsubscribe?t=${encodeURIComponent(bouncedToken)}`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/x-www-form-urlencoded",
+          Accept: "text/html",
+          "CF-Connecting-IP": freshIp()
+        },
+        body: "action=unsubscribe_all"
+      }),
+      env,
+      noCtx
+    );
+    const bouncePostUnsubHtml = await bouncePostUnsubHtmlRes.text();
+    assert(
+      !bouncePostUnsubHtml.includes("You're off the list") &&
+        !bouncePostUnsubHtml.includes("You&#39;re off the list"),
+      "POST unsubscribe_all for bounced address never displays You're off the list"
+    );
+    assert(
+      bouncePostUnsubHtml.includes("Email delivery is paused"),
+      "POST unsubscribe_all for bounced address explains bounce pause"
+    );
+
+    const bouncePostJsonRes = await worker.fetch(
+      new Request(`${SITE}/api/unsubscribe`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "CF-Connecting-IP": freshIp()
+        },
+        body: JSON.stringify({ token: bouncedToken, action: "save", topics: ["lifecycle"] })
+      }),
+      env,
+      noCtx
+    );
+    eq(bouncePostJsonRes.status, 200, "JSON POST for hard-bounced address returns 200");
+    const bouncePostJson = await bouncePostJsonRes.json();
+    eq(bouncePostJson.bounced, true, "JSON POST for bounced address returns bounced: true");
+    eq(bouncePostJson.updated, false, "JSON POST for bounced address returns updated: false");
+    eq(
+      await state.suppressionReason(db, bouncedEmail),
+      "bounce",
+      "hard bounce row remains untouched in D1"
+    );
+
+    // --- 4. Bilingual English & Spanish rendering and token-preserving toggle ---
+    const esQueryGet = await worker.fetch(
+      new Request(`${SITE}/api/unsubscribe?t=${encodeURIComponent(activeToken)}&lang=es`, {
+        method: "GET"
+      }),
+      env,
+      noCtx
+    );
+    eq(esQueryGet.status, 200, "GET ?lang=es returns 200");
+    const esQueryHtml = await esQueryGet.text();
+    assertPreferenceHtml(esQueryGet, esQueryHtml, "es", "GET ?lang=es");
+    assert(esQueryHtml.includes("Preferencias de correo"), "Spanish heading rendered");
+    assert(
+      esQueryHtml.includes("Seguimiento de pedidos y lealtad") &&
+        esQueryHtml.includes("Alertas de reposición") &&
+        esQueryHtml.includes("Recordatorios de mercados locales") &&
+        esQueryHtml.includes("Recompensas del club de cumpleaños"),
+      "All four Spanish topic labels rendered"
+    );
+    assert(
+      esQueryHtml.includes("Guardar preferencias") &&
+        esQueryHtml.includes("Cancelar suscripción a todos los correos"),
+      "Spanish action buttons rendered"
+    );
+    assert(
+      esQueryHtml.includes("Empieza a comprar") && esQueryHtml.includes("Volver al inicio"),
+      "Spanish storefront links rendered"
+    );
+    assert(
+      esQueryHtml.includes(`/api/unsubscribe?t=${encodeURIComponent(activeToken)}&amp;lang=en`),
+      "Spanish page language toggle points to lang=en and preserves token"
+    );
+
+    // Accept-Language: es fallback
+    const esHeaderGet = await worker.fetch(
+      new Request(`${SITE}/api/unsubscribe?t=${encodeURIComponent(activeToken)}`, {
+        method: "GET",
+        headers: { "Accept-Language": "es-MX,es;q=0.9,en;q=0.5" }
+      }),
+      env,
+      noCtx
+    );
+    const esHeaderHtml = await esHeaderGet.text();
+    assertPreferenceHtml(esHeaderGet, esHeaderHtml, "es", "GET Accept-Language: es");
+    assert(esHeaderHtml.includes("Preferencias de correo"), "Accept-Language: es renders Spanish");
+
+    // Explicit ?lang=en overrides Accept-Language: es
+    const enOverrideGet = await worker.fetch(
+      new Request(`${SITE}/api/unsubscribe?t=${encodeURIComponent(activeToken)}&lang=en`, {
+        method: "GET",
+        headers: { "Accept-Language": "es" }
+      }),
+      env,
+      noCtx
+    );
+    const enOverrideHtml = await enOverrideGet.text();
+    assertPreferenceHtml(enOverrideGet, enOverrideHtml, "en", "GET ?lang=en override");
+    assert(enOverrideHtml.includes("Email preferences"), "?lang=en overrides Accept-Language: es");
+    assert(
+      enOverrideHtml.includes(`/api/unsubscribe?t=${encodeURIComponent(activeToken)}&amp;lang=es`),
+      "English page language toggle points to lang=es and preserves token"
+    );
+
+    // Spanish POST save confirmation
+    const esSavePost = await worker.fetch(
+      new Request(`${SITE}/api/unsubscribe?t=${encodeURIComponent(activeToken)}&lang=es`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/x-www-form-urlencoded",
+          Accept: "text/html",
+          "CF-Connecting-IP": freshIp()
+        },
+        body: "action=save&topics=restock"
+      }),
+      env,
+      noCtx
+    );
+    eq(esSavePost.status, 200, "Spanish POST save returns 200");
+    const esSaveHtml = await esSavePost.text();
+    assertPreferenceHtml(esSavePost, esSaveHtml, "es", "POST save Spanish");
+    assert(esSaveHtml.includes("Preferencias guardadas"), "Spanish saved heading rendered");
+    assert(esSaveHtml.includes("Alertas de reposición"), "Spanish saved topic label rendered");
+
+    // Spanish POST unsubscribe_all confirmation
+    const esUnsubPost = await worker.fetch(
+      new Request(`${SITE}/api/unsubscribe?t=${encodeURIComponent(activeToken)}&lang=es`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/x-www-form-urlencoded",
+          Accept: "text/html",
+          "CF-Connecting-IP": freshIp()
+        },
+        body: "action=unsubscribe_all"
+      }),
+      env,
+      noCtx
+    );
+    const esUnsubHtml = await esUnsubPost.text();
+    assertPreferenceHtml(esUnsubPost, esUnsubHtml, "es", "POST unsubscribe_all Spanish");
+    assert(esUnsubHtml.includes("Ya saliste de la lista"), "Spanish unsubscribed heading rendered");
+
+    // Spanish bounce notice
+    const esBounceGet = await worker.fetch(
+      new Request(`${SITE}/api/unsubscribe?t=${encodeURIComponent(bouncedToken)}&lang=es`, {
+        method: "GET"
+      }),
+      env,
+      noCtx
+    );
+    const esBounceHtml = await esBounceGet.text();
+    assertPreferenceHtml(esBounceGet, esBounceHtml, "es", "GET bounced Spanish");
+    assert(
+      esBounceHtml.includes("El envío de correos está en pausa"),
+      "Spanish bounce heading rendered"
+    );
+
+    // Spanish error page (400 invalid token) and 500 via Accept-Language: es
+    const esBadPost = await worker.fetch(
+      new Request(`${SITE}/api/unsubscribe?t=bad&lang=es`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/x-www-form-urlencoded",
+          Accept: "text/html",
+          "CF-Connecting-IP": freshIp()
+        },
+        body: "action=save"
+      }),
+      env,
+      noCtx
+    );
+    eq(esBadPost.status, 400, "Spanish POST invalid token returns 400");
+    const esBadHtml = await esBadPost.text();
+    assertPreferenceHtml(esBadPost, esBadHtml, "es", "POST 400 Spanish");
+    assert(esBadHtml.includes("Este enlace no es válido"), "Spanish 400 heading rendered");
+
+    const esErrPost = await worker.fetch(
+      new Request(`${SITE}/api/unsubscribe?t=${encodeURIComponent(activeToken)}`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/x-www-form-urlencoded",
+          Accept: "text/html",
+          "Accept-Language": "es",
+          "CF-Connecting-IP": freshIp()
+        },
+        body: "action=save&topics=restock"
+      }),
+      brokenEnv,
+      noCtx
+    );
+    eq(esErrPost.status, 500, "Spanish POST 500 returns 500");
+    const esErrHtml = await esErrPost.text();
+    assertPreferenceHtml(esErrPost, esErrHtml, "es", "POST 500 Spanish");
+    assert(esErrHtml.includes("Algo salió mal"), "Spanish 500 heading rendered");
+  });
 }
 
 (async () => {
@@ -4650,6 +5790,7 @@ async function testRedTeamSuppressionAndLoyalty() {
   await testUsageGuideControls();
   await testReplenishmentFlow();
   await testTopicPreferenceCenter();
+  await testPreferenceCenterHardening();
   await testRedTeamSuppressionAndLoyalty();
   testConfig();
   await testFrontEnd();

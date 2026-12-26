@@ -45,15 +45,40 @@ export async function stripeGet(env, pathAndQuery) {
  * @returns {Promise<object|null>} parsed body, or null when Stripe refused
  */
 export async function stripePost(env, pathname, params, idempotencyKey) {
+  const result = await stripePostDetailed(env, pathname, params, idempotencyKey);
+  return result.ok ? result.data : null;
+}
+
+/**
+ * POST form-encoded params to Stripe while preserving HTTP status and Stripe
+ * error code so callers can distinguish client rejections (400/422) from
+ * upstream outages (5xx/429/network failures).
+ *
+ * @param {object} env
+ * @param {string} pathname
+ * @param {URLSearchParams|object} params
+ * @param {string} [idempotencyKey]
+ * @returns {Promise<{ok: boolean, status: number, data: object|null, errorCode: string|null}>}
+ */
+export async function stripePostDetailed(env, pathname, params, idempotencyKey) {
   const body = params instanceof URLSearchParams ? params : new URLSearchParams(params);
   const headers = authHeaders(env, { "Content-Type": "application/x-www-form-urlencoded" });
   if (idempotencyKey) headers["Idempotency-Key"] = idempotencyKey;
-  const res = await fetch(`${STRIPE_API_BASE}${pathname}`, {
-    method: "POST",
-    headers,
-    body: body.toString()
-  });
-  if (!res) return null;
+  let res;
+  try {
+    res = await fetch(`${STRIPE_API_BASE}${pathname}`, {
+      method: "POST",
+      headers,
+      body: body.toString()
+    });
+  } catch (err) {
+    console.error(
+      `stripe: POST ${pathname} network failure:`,
+      err && err.message ? err.message : err
+    );
+    return { ok: false, status: 0, data: null, errorCode: "network_error" };
+  }
+  if (!res) return { ok: false, status: 0, data: null, errorCode: "no_response" };
   const parsed = await res.json().catch(() => null);
   if (!res.ok || (parsed && parsed.error)) {
     // Log Stripe's own reason server-side. Returning a bare null made every
@@ -64,9 +89,14 @@ export async function stripePost(env, pathname, params, idempotencyKey) {
       `stripe: POST ${pathname} refused (${res.status})`,
       parsed && parsed.error ? JSON.stringify(parsed.error).slice(0, 400) : "(no body)"
     );
-    return null;
+    const errObj = parsed && parsed.error;
+    const errorCode =
+      (errObj && typeof errObj.code === "string" && errObj.code) ||
+      (errObj && typeof errObj.type === "string" && errObj.type) ||
+      null;
+    return { ok: false, status: res.status, data: parsed, errorCode };
   }
-  return parsed;
+  return { ok: true, status: res.status, data: parsed, errorCode: null };
 }
 
 /**

@@ -584,6 +584,82 @@ eq(
   "parseSharedCartParam handles malformed token"
 );
 
+// Strict variant matching & structured lostDetails
+{
+  const strictCatalog = {
+    products: [
+      {
+        id: "frankincense-salve",
+        name: "Frankincense Salve",
+        price: 20,
+        category: "salves",
+        stock: 5,
+        variants: {
+          name: "Size",
+          options: [
+            { label: "2 oz", priceDelta: 0 },
+            { label: "1 oz", priceDelta: -6, soldOut: true }
+          ]
+        }
+      },
+      {
+        id: "yallternative-gift-card",
+        name: "Gift Card",
+        price: 25,
+        category: "gifts"
+      }
+    ],
+    bundles: []
+  };
+
+  const missingVariant = cart.parseSharedCartParam("frankincense-salve:2", strictCatalog);
+  eq(missingVariant.length, 0, "strict variant rule omits variantless variant-bearing product");
+  eq(missingVariant.lost, 1, "missing variant increments numeric lost count");
+  eq(
+    missingVariant.lostDetails,
+    [
+      {
+        id: "frankincense-salve",
+        name: "Frankincense Salve",
+        requestedVariant: "",
+        reason: "variant_required"
+      }
+    ],
+    "missing variant records variant_required in lostDetails"
+  );
+
+  const soldOutVariant = cart.parseSharedCartParam("frankincense-salve:2:1 oz", strictCatalog);
+  eq(soldOutVariant.length, 0, "strict variant rule omits sold-out requested variant");
+  eq(soldOutVariant.lost, 1, "sold-out variant increments numeric lost count");
+  eq(
+    soldOutVariant.lostDetails,
+    [
+      {
+        id: "frankincense-salve",
+        name: "Frankincense Salve",
+        requestedVariant: "1 oz",
+        reason: "sold_out"
+      }
+    ],
+    "sold-out variant records requestedVariant and sold_out in lostDetails"
+  );
+
+  const mixedReasons = cart.parseSharedCartParam(
+    "yallternative-gift-card:1:Preset $25,frankincense-salve:1:4 oz,unknown-sku:1",
+    strictCatalog
+  );
+  eq(mixedReasons.length, 0, "gift card, unknown variant, and unknown SKU are omitted");
+  eq(mixedReasons.lost, 3, "lost equals lostDetails.length across mixed reasons");
+  eq(mixedReasons.lostDetails.length, 3, "lostDetails records all 3 omitted entries");
+  eq(mixedReasons.lostDetails[0].reason, "gift_card", "gift card records gift_card reason");
+  eq(
+    mixedReasons.lostDetails[1].reason,
+    "unavailable",
+    "unknown variant records unavailable reason"
+  );
+  eq(mixedReasons.lostDetails[2].reason, "unavailable", "unknown SKU records unavailable reason");
+}
+
 // 4. Alt-Points Loyalty Wallet storage helpers
 const mockStorageMap = new Map();
 global.localStorage = {

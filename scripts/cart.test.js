@@ -876,18 +876,46 @@ assert(
    ========================================================== */
 {
   const internals = require("../assets/js/cart.js");
-  const { resolveFreeGiftThresholdCents } = require("../workers/checkout.js");
+  const { resolveFreeGift, resolveFreeGiftThresholdCents } = require("../workers/checkout.js");
   eq(typeof internals.freeGiftFor, "function", "cart.js exports freeGiftFor");
   eq(
     typeof resolveFreeGiftThresholdCents,
     "function",
     "the Worker exports its free gift threshold to compare against"
   );
+  eq(typeof resolveFreeGift, "function", "the Worker exports resolveFreeGift");
 
   const SHOPS = [
-    ["no shop settings at all", undefined],
+    ["no shop settings at all (legacy fallback)", undefined],
     [
-      "the shipped milestones",
+      "dedicated freeGift default",
+      {
+        freeGift: { threshold: 60, name: "Free Handcrafted Pocket Salve" },
+        shippingMilestones: [
+          { threshold: 40, reward: "Free Tracked Shipping", icon: "truck" },
+          { threshold: 60, reward: "Free Handcrafted Pocket Salve", icon: "gift" }
+        ]
+      }
+    ],
+    [
+      "dedicated freeGift renamed & raised threshold",
+      {
+        freeGift: { threshold: 75, name: "Free Lavender Lip Balm" },
+        shippingMilestones: [
+          { threshold: 40, reward: "Free Tracked Shipping", icon: "truck" },
+          { threshold: 50, reward: "Free Unrelated Milestone", icon: "gift" }
+        ]
+      }
+    ],
+    [
+      "dedicated freeGift without Free prefix",
+      {
+        freeGift: { threshold: 55, name: "Lavender Lip Balm" },
+        shippingMilestones: []
+      }
+    ],
+    [
+      "legacy shipped milestones (no freeGift field)",
       {
         shippingMilestones: [
           { threshold: 40, reward: "Free Tracked Shipping", icon: "truck" },
@@ -896,7 +924,7 @@ assert(
       }
     ],
     [
-      "a raised gift milestone",
+      "legacy raised gift milestone",
       {
         shippingMilestones: [
           { threshold: 50, reward: "Free Tracked Shipping", icon: "truck" },
@@ -905,17 +933,18 @@ assert(
       }
     ],
     [
-      "a gift milestone named only by its reward",
+      "legacy gift milestone named only by its reward",
       { shippingMilestones: [{ threshold: 45.5, reward: "A little gift from us" }] }
     ],
     [
-      "a malformed gift milestone",
+      "legacy malformed gift milestone",
       { shippingMilestones: [{ threshold: "soon", reward: "Free Pocket Salve", icon: "gift" }] }
     ]
   ];
   SHOPS.forEach(([label, shop]) => {
     mockWindow.YL_PRODUCTS = shop ? { products: [], shop } : null;
     const cents = resolveFreeGiftThresholdCents(shop ? { shop } : null);
+    const workerGift = resolveFreeGift(shop ? { shop } : null);
     const dollars = cents / 100;
     eq(
       internals.freeGiftFor(dollars - 0.01),
@@ -928,11 +957,44 @@ assert(
       dollars,
       `free gift, ${label}: exactly the Worker's $${dollars} earns it`
     );
+    eq(
+      earned && earned.name,
+      workerGift && workerGift.name,
+      `free gift, ${label}: cart drawer gift name matches Worker (${earned && earned.name})`
+    );
     assert(
       earned && /^Free /.test(earned.name) && !/^Free Free/.test(earned.name),
       `free gift, ${label}: the line is named "Free ..." once (${earned && earned.name})`
     );
   });
+
+  /* Dedicated freeGift disabled (threshold: 0): never falls back to $60 or milestones. */
+  mockWindow.YL_PRODUCTS = {
+    products: [],
+    shop: {
+      freeShippingThreshold: 40,
+      freeGift: { threshold: 0, name: "Free Handcrafted Pocket Salve" },
+      shippingMilestones: [
+        { threshold: 40, reward: "Free Tracked Shipping", icon: "truck" },
+        { threshold: 50, reward: "Mystery Gift Perk", icon: "gift" }
+      ]
+    }
+  };
+  eq(
+    resolveFreeGiftThresholdCents({ shop: mockWindow.YL_PRODUCTS.shop }),
+    0,
+    "disabled freeGift: Worker resolves threshold to 0"
+  );
+  eq(
+    resolveFreeGift({ shop: mockWindow.YL_PRODUCTS.shop }),
+    null,
+    "disabled freeGift: Worker resolveFreeGift returns null"
+  );
+  eq(
+    internals.freeGiftFor(150),
+    null,
+    "disabled freeGift: cart freeGiftFor returns null even at $150 with gift-icon milestone"
+  );
 
   /* In the drawer: a line of its own once earned, never before, never for
      a cart with nothing to ship, and never one of the shopper's lines. */
@@ -964,6 +1026,47 @@ assert(
     eq(overTop.indexOf(giftLines[0]), overTop.length - 1, "...after the shopper's own lines");
   }
   eq(YLCart.items().length, 1, "...and the cart itself still holds one line");
+
+  /* Drawer with freeGift disabled hides gift line even above $60. */
+  mockWindow.YL_PRODUCTS = {
+    products: [],
+    shop: {
+      freeShippingThreshold: 40,
+      freeGift: { threshold: 0, name: "Free Handcrafted Pocket Salve" },
+      shippingMilestones: [{ threshold: 40, reward: "Free Tracked Shipping", icon: "truck" }]
+    }
+  };
+  const disabledHtml = giftCart([
+    { id: "physical-item", qty: 3, price: 30, name: "Physical Item" }
+  ]);
+  assert(
+    !disabledHtml.includes("yl-cart-gift-line"),
+    "drawer hides free gift line when shop.freeGift.threshold is 0"
+  );
+
+  /* Drawer with renamed freeGift renders the configured name at the new threshold. */
+  mockWindow.YL_PRODUCTS = {
+    products: [],
+    shop: {
+      freeShippingThreshold: 40,
+      freeGift: { threshold: 75, name: "Free Lavender Lip Balm" },
+      shippingMilestones: [
+        { threshold: 40, reward: "Free Tracked Shipping", icon: "truck" },
+        { threshold: 75, reward: "Free Lavender Lip Balm", icon: "gift" }
+      ]
+    }
+  };
+  const underRenamed = giftCart([
+    { id: "physical-item", qty: 1, price: 70, name: "Physical Item" }
+  ]);
+  assert(!underRenamed.includes("yl-cart-gift-line"), "renamed freeGift not shown below $75");
+  const overRenamed = giftCart([{ id: "physical-item", qty: 1, price: 75, name: "Physical Item" }]);
+  assert(
+    overRenamed.includes("yl-cart-gift-line") && overRenamed.includes("Free Lavender Lip Balm"),
+    "renamed freeGift renders 'Free Lavender Lip Balm' at $75"
+  );
+
+  mockWindow.YL_PRODUCTS = null;
   const cardsOnly = giftCart([
     {
       id: "yallternative-gift-card",
@@ -1195,6 +1298,68 @@ const replenishedAgain = YLCart.restoreCartFromUrl(
 assert(replenishedAgain, "replenish=1 returns true on repeat open");
 eq(YLCart.items().length, 2, "replenish=1 does not duplicate matching lines");
 eq(YLCart.count(), 3, "replenish=1 does not double quantities on repeat open");
+
+// 3d. Stale replenishment link recovery notice (sold-out variant -> drawer opens, names item, links to /products/<id>.html, omits gift-card copy, announces)
+{
+  storage.clear();
+  YLCart.init({ force: true });
+  const salve = mockWindow.YL_PRODUCTS.products.find((p) => p.id === "frankincense-salve");
+  const prevOptions = salve.variants.options.slice();
+  salve.variants.options.push({ name: "1oz", priceDelta: -6, soldOut: true });
+  try {
+    const staleResult = YLCart.restoreCartFromUrl("?cart=frankincense-salve:2:1oz&replenish=1");
+    eq(staleResult, false, "stale replenish=1 link with sold-out variant returns false");
+    eq(YLCart.count(), 0, "stale replenish=1 link does not substitute another variant");
+    const drawerEl = mockDocument.body.children.find((child) => child.id === "yl-cart-drawer");
+    const itemsSlot = drawerEl.querySelector("#yl-cart-items");
+    assert(
+      itemsSlot.innerHTML.includes("yl-cart-recovery"),
+      "stale replenish=1 link renders dedicated recovery notice block"
+    );
+    assert(
+      !/gift card/i.test(itemsSlot.innerHTML),
+      "stale replenish=1 recovery notice omits gift card wording"
+    );
+    assert(
+      itemsSlot.innerHTML.includes("Frankincense Salve (1oz)") &&
+        itemsSlot.innerHTML.includes('href="/products/frankincense-salve.html"'),
+      "stale replenish=1 recovery notice displays product + variant and links to /products/frankincense-salve.html"
+    );
+    const liveRegion = mockDocument.body.children.find(
+      (child) => child.getAttribute && child.getAttribute("aria-live") === "polite"
+    );
+    assert(
+      liveRegion && liveRegion.textContent.includes("Frankincense Salve (1oz)"),
+      "stale replenish=1 link announces recovery summary via live region"
+    );
+
+    // Mixed replenish link: adds exact in-stock item + renders recovery block for sold-out variant
+    const mixedResult = YLCart.restoreCartFromUrl(
+      "?cart=lavender-soak:1,frankincense-salve:2:1oz&replenish=1"
+    );
+    eq(
+      mixedResult,
+      true,
+      "mixed replenish=1 link returns true when at least one exact item is in stock"
+    );
+    eq(YLCart.count(), 1, "mixed replenish=1 link adds only the exact in-stock item");
+    const mixedFoot = drawerEl.querySelector("#yl-cart-foot");
+    assert(
+      mixedFoot.innerHTML.includes("yl-cart-recovery") &&
+        mixedFoot.innerHTML.includes("Frankincense Salve (1oz)") &&
+        mixedFoot.innerHTML.includes('href="/products/frankincense-salve.html"') &&
+        !/gift card/i.test(
+          mixedFoot.innerHTML.slice(
+            mixedFoot.innerHTML.indexOf("yl-cart-recovery"),
+            mixedFoot.innerHTML.indexOf("yl-cart-breakdown")
+          )
+        ),
+      "mixed replenish=1 link renders recovery notice in footer dock without gift-card wording"
+    );
+  } finally {
+    salve.variants.options = prevOptions;
+  }
+}
 
 mockWindow.YL_CONTENT.site.enableShareCart = true;
 mockWindow.location = prevLocation;
@@ -2390,7 +2555,7 @@ assert(
       "Seasonal notice renders configured text"
     );
     assert(
-      seasonalEl.innerHTML.includes('href="events.html"'),
+      seasonalEl.innerHTML.includes('href="/events.html"'),
       "Seasonal notice renders link when provided"
     );
     assert(
@@ -3310,6 +3475,518 @@ assert(
         "...and in-memory fallback still auto-applies on addItem()"
       );
 
+      // 11) minimum_not_met preserves pendingPromo + minimumAmountCents, and crossing $20 auto-applies
+      global.sessionStorage = mockSessionStorage;
+      YLCart.clear();
+      sessionMap.clear();
+      linkPreviewCalls.length = 0;
+      global.fetch = (url, opts) => {
+        const body = JSON.parse(opts.body);
+        linkPreviewCalls.push({ url, body });
+        if (String(url).includes("/api/promo-preview")) {
+          const total = (body.items || []).reduce((s, it) => s + (it.qty || 1) * 1400, 0);
+          if (body.code === "BDAY5" && total < 2000) {
+            return Promise.resolve({
+              ok: true,
+              status: 200,
+              json: async () => ({
+                valid: false,
+                reason: "minimum_not_met",
+                minimumAmountCents: 2000,
+                error: "This code needs a subtotal of at least $20."
+              })
+            });
+          }
+          if (body.code === "BDAY5") {
+            return Promise.resolve({
+              ok: true,
+              status: 200,
+              json: async () => ({
+                valid: true,
+                code: "BDAY5",
+                kind: "amount",
+                amountOffCents: 500,
+                minimumAmountCents: 2000,
+                estimatedDiscountCents: 500
+              })
+            });
+          }
+        }
+        return Promise.resolve({
+          ok: true,
+          status: 200,
+          json: async () => ({ url: "https://checkout.stripe.com/test" })
+        });
+      };
+      mockWindow.location = { pathname: "/shop.html", search: "?promo=BDAY5", hash: "" };
+      YLCart.init({ force: true });
+      await flush();
+      YLCart.addItem({ id: "salve-14", name: "Salve 14", price: 14, qty: 1 });
+      await flush();
+      eq(
+        sessionMap.get("yl_pending_welcome_promo"),
+        "BDAY5",
+        "minimum_not_met keeps BDAY5 staged in sessionStorage"
+      );
+      eq(
+        sessionMap.get("yl_pending_promo_min"),
+        "2000",
+        "minimum_not_met stores minimumAmountCents alongside staged code"
+      );
+      eq(
+        mockLocalStorage.getItem("yl_applied_promo"),
+        null,
+        "under-$20 cart does not apply BDAY5 yet"
+      );
+      foot = drawerFootHTML();
+      assert(
+        foot.includes("BDAY5") && foot.includes("$6") && foot.includes("$20 minimum"),
+        "drawer shows staged BDAY5 with remaining $6 shortfall and $20 minimum"
+      );
+      // Second $14 add pushes subtotal to $28 -> auto-applies BDAY5
+      YLCart.addItem({ id: "salve-14b", name: "Salve 14B", price: 14, qty: 1 });
+      await flush();
+      eq(
+        sessionMap.get("yl_pending_welcome_promo"),
+        undefined,
+        "crossing $20 clears staged BDAY5 after apply"
+      );
+      eq(
+        JSON.parse(mockLocalStorage.getItem("yl_applied_promo")).code,
+        "BDAY5",
+        "crossing $20 auto-applies BDAY5"
+      );
+
+      // 12) Removing a gift card from a mixed cart auto-applies previously staged promo
+      YLCart.clear();
+      sessionMap.clear();
+      linkPreviewCalls.length = 0;
+      mockWindow.location = { pathname: "/shop.html", search: "?promo=BDAY5", hash: "" };
+      YLCart.init({ force: true });
+      await flush();
+      YLCart.addItems([
+        { id: "salve-14", name: "Salve 14", price: 14, qty: 2 },
+        { id: "yallternative-gift-card", name: "Gift Card", price: 25, qty: 1 }
+      ]);
+      await flush();
+      eq(
+        sessionMap.get("yl_pending_welcome_promo"),
+        "BDAY5",
+        "mixed cart with gift card keeps BDAY5 staged"
+      );
+      eq(mockLocalStorage.getItem("yl_applied_promo"), null, "...and does not apply yet");
+      const drawerEl12 = mockDocument.body.children.find((el) => el.id === "yl-cart-drawer");
+      const itemsEl = drawerEl12 ? drawerEl12.querySelector("#yl-cart-items") : null;
+      const gcKeyMatch = (itemsEl ? itemsEl.innerHTML : "").match(
+        /data-cart-action="remove"[^>]*data-key="([^"]*yallternative-gift-card[^"]*)"/
+      );
+      assert(!!gcKeyMatch, "gift card remove button is rendered with data-key");
+      const gcKey = gcKeyMatch[1];
+      const fakeGcBtn = {
+        getAttribute: (k) => (k === "data-cart-action" ? "remove" : k === "data-key" ? gcKey : null)
+      };
+      (drawerEl12._listeners.click || []).forEach((fn) =>
+        fn({
+          type: "click",
+          target: {
+            closest: (sel) => (sel === "[data-cart-action]" ? fakeGcBtn : null)
+          },
+          preventDefault() {},
+          stopPropagation() {}
+        })
+      );
+      await flush();
+      eq(
+        JSON.parse(mockLocalStorage.getItem("yl_applied_promo"))?.code,
+        "BDAY5",
+        "removing the gift card auto-applies staged BDAY5 on remaining eligible items"
+      );
+
+      // 13) buildBuyNowPayload never forwards discountCode on gift cards
+      const gcPayload = YLCart.buildBuyNowPayload(
+        { id: "yallternative-gift-card", name: "Gift Card", price: 25, qty: 1 },
+        { discountCode: "BDAY5" }
+      );
+      eq(
+        gcPayload.discountCode,
+        undefined,
+        "buildBuyNowPayload never attaches discountCode to gift cards"
+      );
+
+      // 14) PDP buyNow validates staged promo: under-min pauses with confirmation gate, eligible attaches discountCode
+      YLCart.clear();
+      sessionMap.clear();
+      sessionMap.set("yl_pending_welcome_promo", "BDAY5");
+      const checkoutBodies = [];
+      let pdpPreviewCalls = 0;
+      global.fetch = (url, opts) => {
+        const body = JSON.parse(opts.body);
+        if (String(url).includes("/api/promo-preview")) {
+          pdpPreviewCalls++;
+          const qty = (body.items && body.items[0] && body.items[0].qty) || 1;
+          const is25 = body.items && body.items[0] && body.items[0].id === "item-25";
+          if (body.code === "EXPIRED10") {
+            return Promise.resolve({
+              ok: true,
+              status: 200,
+              json: async () => ({
+                valid: false,
+                reason: "expired",
+                error: "That code has expired."
+              })
+            });
+          }
+          if (!is25 && qty < 2) {
+            return Promise.resolve({
+              ok: true,
+              status: 200,
+              json: async () => ({
+                valid: false,
+                reason: "minimum_not_met",
+                minimumAmountCents: 2000,
+                error: "This code needs a subtotal of at least $20."
+              })
+            });
+          }
+          return Promise.resolve({
+            ok: true,
+            status: 200,
+            json: async () => ({
+              valid: true,
+              code: body.code || "BDAY5",
+              kind: "amount",
+              amountOffCents: 500,
+              minimumAmountCents: 2000,
+              estimatedDiscountCents: 500
+            })
+          });
+        }
+        checkoutBodies.push(body);
+        return Promise.resolve({
+          ok: true,
+          status: 200,
+          json: async () => ({ url: "https://checkout.stripe.com/ok" })
+        });
+      };
+      // Under-minimum $14 item: pauses checkout, restores button, renders inline notice with confirm + add-to-cart controls
+      const findByClass = (node, cls) => {
+        if (!node) return null;
+        if (node.className && node.className.split(" ").includes(cls)) return node;
+        for (const ch of node.children || []) {
+          const hit = findByClass(ch, cls);
+          if (hit) return hit;
+        }
+        return null;
+      };
+      const pdpParent = createMockElement("div");
+      const origAppend = pdpParent.appendChild;
+      pdpParent.appendChild = (ch) => {
+        ch.parentNode = pdpParent;
+        return origAppend(ch);
+      };
+      pdpParent.removeChild = (ch) => {
+        const idx = pdpParent.children.indexOf(ch);
+        if (idx >= 0) pdpParent.children.splice(idx, 1);
+        ch.parentNode = null;
+        return ch;
+      };
+      pdpParent.querySelector = (sel) => findByClass(pdpParent, sel.replace(/^\./, ""));
+      const pdpBtn14 = createMockElement("button");
+      pdpBtn14.textContent = "Buy Now";
+      pdpBtn14.parentNode = pdpParent;
+      pdpBtn14.dataset = { itemId: "item-14", itemName: "Salve 14", itemQuantity: "1" };
+      pdpParent.appendChild(pdpBtn14);
+      await YLCart.buyNow(pdpBtn14, pdpBtn14);
+      eq(checkoutBodies.length, 0, "under-minimum PDP Buy Now pauses before posting checkout");
+      eq(pdpBtn14.disabled, false, "...restores Buy Now button enabled");
+      eq(pdpBtn14.textContent, "Buy Now", "...restores Buy Now button label");
+      const note14 = findByClass(pdpParent, "yl-buy-now-promo-note");
+      assert(
+        findByClass(note14, "yl-buy-now-promo-msg")?.textContent.includes("$20"),
+        "...renders an inline status note explaining the $20 minimum"
+      );
+      const confirm14 = findByClass(note14, "yl-buy-now-promo-confirm");
+      const add14 = findByClass(note14, "yl-buy-now-promo-add");
+      assert(!!confirm14, "...includes a Continue at full price action");
+      assert(!!add14, "...includes an Add to cart recovery action");
+      eq(
+        sessionMap.get("yl_pending_welcome_promo"),
+        "BDAY5",
+        "...while keeping BDAY5 staged in sessionStorage"
+      );
+      // Clicking "Continue at full price" submits checkout with discountCode omitted
+      confirm14._fire("click");
+      await flush();
+      eq(checkoutBodies.length, 1, "confirming full price posts to /api/checkout");
+      eq(
+        checkoutBodies[0].discountCode,
+        undefined,
+        "...omitting discountCode so /api/checkout never returns HTTP 400"
+      );
+
+      // Eligible $25 item: simulate return from hosted checkout (pageshow) then verify discountCode
+      (windowListeners.pageshow || []).forEach((fn) => fn({ type: "pageshow", persisted: true }));
+      checkoutBodies.length = 0;
+      const pdpBtn25 = createMockElement("button");
+      pdpBtn25.dataset = { itemId: "item-25", itemName: "Salve 25", itemQuantity: "1" };
+      await YLCart.buyNow(pdpBtn25, pdpBtn25);
+      eq(checkoutBodies.length, 1, "eligible PDP Buy Now posts to /api/checkout");
+      eq(
+        checkoutBodies[0].discountCode,
+        "BDAY5",
+        "...and attaches the validated staged discountCode"
+      );
+      (windowListeners.pageshow || []).forEach((fn) => fn({ type: "pageshow", persisted: true }));
+
+      // 15) Applied cart promo with higher minimum ($40) fails locally with 0 /api/promo-preview calls, pauses Buy Now, preserves cart promo
+      mockWindow.YL_PRODUCTS = {
+        products: [
+          { id: "item-14", name: "Salve 14", price: 14 },
+          { id: "item-25", name: "Salve 25", price: 25 }
+        ]
+      };
+      YLCart.clear();
+      sessionMap.clear();
+      YLCart.addItem({ id: "item-25", name: "Salve 25", price: 25, qty: 2 });
+      YLCart.applyPromoCode({
+        valid: true,
+        code: "SAVE40",
+        kind: "percent",
+        percentOff: 20,
+        minimumAmountCents: 4000,
+        estimatedDiscountCents: 1000
+      });
+      await flush();
+      checkoutBodies.length = 0;
+      pdpPreviewCalls = 0;
+      await YLCart.buyNow(pdpBtn14, pdpBtn14);
+      eq(
+        pdpPreviewCalls,
+        0,
+        "applied promo under local minimumAmountCents consumes 0 /api/promo-preview calls"
+      );
+      eq(checkoutBodies.length, 0, "applied promo under minimum pauses Buy Now before checkout");
+      const noteApplied = findByClass(pdpParent, "yl-buy-now-promo-note");
+      assert(
+        findByClass(noteApplied, "yl-buy-now-promo-msg")?.textContent.includes("$40"),
+        "...shows inline $40 minimum notice"
+      );
+      eq(
+        JSON.parse(mockLocalStorage.getItem("yl_applied_promo"))?.code,
+        "SAVE40",
+        "...preserves applied cart promo in cart state"
+      );
+      // Confirm full price -> posts without discountCode and keeps cart promo intact
+      findByClass(noteApplied, "yl-buy-now-promo-confirm")._fire("click");
+      await flush();
+      eq(checkoutBodies.length, 1, "confirmed full-price Buy Now posts to /api/checkout");
+      eq(checkoutBodies[0].discountCode, undefined, "...with discountCode omitted");
+      eq(
+        JSON.parse(mockLocalStorage.getItem("yl_applied_promo"))?.code,
+        "SAVE40",
+        "...and cart promo SAVE40 remains applied in the drawer"
+      );
+      (windowListeners.pageshow || []).forEach((fn) => fn({ type: "pageshow", persisted: true }));
+
+      // Add-to-cart recovery action adds item to cart and preserves applied promo
+      await YLCart.buyNow(pdpBtn14, pdpBtn14);
+      const addRecBtn = findByClass(
+        findByClass(pdpParent, "yl-buy-now-promo-note"),
+        "yl-buy-now-promo-add"
+      );
+      assert(!!addRecBtn, "recovery notice exposes Add to cart button");
+      addRecBtn._fire("click");
+      await flush();
+      eq(
+        JSON.parse(mockLocalStorage.getItem("yl_applied_promo"))?.code,
+        "SAVE40",
+        "Add to cart recovery keeps SAVE40 applied"
+      );
+
+      // 16) Expired staged promo pauses Buy Now, clears staged code, and requires confirmation
+      YLCart.clear();
+      sessionMap.clear();
+      sessionMap.set("yl_pending_welcome_promo", "EXPIRED10");
+      checkoutBodies.length = 0;
+      pdpPreviewCalls = 0;
+      await YLCart.buyNow(pdpBtn14, pdpBtn14);
+      eq(checkoutBodies.length, 0, "expired staged promo pauses Buy Now instead of redirecting");
+      eq(sessionMap.get("yl_pending_welcome_promo"), undefined, "...clears expired staged promo");
+      assert(
+        !!findByClass(findByClass(pdpParent, "yl-buy-now-promo-note"), "yl-buy-now-promo-confirm"),
+        "...shows confirmation control for expired staged promo"
+      );
+
+      // 17) Single-item preview results are cached per item, qty, and code
+      YLCart.clear();
+      sessionMap.clear();
+      YLCart.addItem({ id: "item-25", name: "Salve 25", price: 25, qty: 2 });
+      YLCart.applyPromoCode({
+        valid: true,
+        code: "NOMIN10",
+        kind: "percent",
+        percentOff: 10,
+        minimumAmountCents: 0,
+        estimatedDiscountCents: 500
+      });
+      await flush();
+      pdpPreviewCalls = 0;
+      checkoutBodies.length = 0;
+      await YLCart.buyNow(pdpBtn25, pdpBtn25);
+      (windowListeners.pageshow || []).forEach((fn) => fn({ type: "pageshow", persisted: true }));
+      await YLCart.buyNow(pdpBtn25, pdpBtn25);
+      eq(
+        pdpPreviewCalls,
+        1,
+        "repeated Buy Now for same item/qty/code reuses cached preview result"
+      );
+      (windowListeners.pageshow || []).forEach((fn) => fn({ type: "pageshow", persisted: true }));
+
+      // Clean up staged promo in memory and storage so later suites start clean
+      const banner14 = mockDocument.body.children.find((el) => el.id === "yl-promo-banner");
+      const bannerRm14 = banner14 ? banner14.querySelector(".yl-promo-banner-remove") : null;
+      if (bannerRm14) bannerRm14._fire("click");
+      sessionMap.clear();
+
+      // 15) Promo banner height var (--promo-banner-h), focus recovery, and dismiss announcement
+      {
+        const promoBannerMod = require("../assets/js/promo-banner.js");
+        const origStyle = mockDocument.documentElement.style;
+        const origGetById = mockDocument.getElementById;
+        const origDocQs = mockDocument.querySelector;
+        const origActive = mockDocument.activeElement;
+        const origBodyAppend = mockDocument.body.appendChild;
+        const cssVars = new Map();
+        mockDocument.documentElement.style = {
+          setProperty: (k, v) => cssVars.set(k, String(v)),
+          removeProperty: (k) => cssVars.delete(k)
+        };
+        const mountedNodes = [];
+        const mainLandmark = createMockElement("main");
+        mainLandmark.focus = () => {
+          mockDocument.activeElement = mainLandmark;
+        };
+        const makeTrackable = (node) => {
+          const origAppend = node.appendChild;
+          node.appendChild = (ch) => {
+            ch.parentNode = node;
+            return origAppend(ch);
+          };
+          node.removeChild = (ch) => {
+            const idx = node.children.indexOf(ch);
+            if (idx !== -1) node.children.splice(idx, 1);
+            ch.parentNode = null;
+          };
+          node.contains = (target) => {
+            if (!target) return false;
+            if (target === node) return true;
+            return node.children.some((c) => c === target || (c.contains && c.contains(target)));
+          };
+          return node;
+        };
+        makeTrackable(mainLandmark);
+        const origCreate = mockDocument.createElement;
+        mockDocument.createElement = (tag) => {
+          const el = makeTrackable(origCreate(tag));
+          if (tag === "div") el.offsetHeight = 64;
+          el.focus = () => {
+            mockDocument.activeElement = el;
+          };
+          return el;
+        };
+        mockDocument.querySelector = (sel) => (sel === "main" ? mainLandmark : null);
+        mockDocument.getElementById = (id) =>
+          mountedNodes.find((n) => n.id === id) ||
+          mainLandmark.children.find((n) => n.id === id) ||
+          null;
+        mockDocument.body.appendChild = (ch) => {
+          ch.parentNode = mockDocument.body;
+          mountedNodes.push(ch);
+          return origBodyAppend(ch);
+        };
+
+        const announcements = [];
+        let removePromoCalls = 0;
+        const makeCtx = () => ({
+          state: { items: [], appliedPromo: null },
+          siteConf: () => ({ enablePromoCodes: true }),
+          subtotal: () => 0,
+          pendingPromo: () => "BDAY5",
+          promoGiftCardPurchaseNotice: () => "",
+          promoDiscountFor: () => 0,
+          tr: (_k, _v, fb) => fb,
+          announce: (msg) => announcements.push(msg),
+          removePromo: (focusToggle) => {
+            removePromoCalls++;
+            eq(focusToggle, false, "banner remove calls removePromo(false)");
+            promoBannerMod.sync(null);
+          }
+        });
+
+        promoBannerMod.clearDismissed();
+        promoBannerMod.sync(makeCtx());
+        const bannerEl = mockDocument.getElementById("yl-promo-banner");
+        assert(!!bannerEl, "promo-banner.sync mounts #yl-promo-banner");
+        eq(
+          cssVars.get("--promo-banner-h"),
+          "64px",
+          "sync sets --promo-banner-h on documentElement"
+        );
+
+        const dismissBtn = findByClass(bannerEl, "yl-promo-banner-dismiss");
+        assert(!!dismissBtn, "banner renders .yl-promo-banner-dismiss");
+        mockDocument.activeElement = dismissBtn;
+        dismissBtn._fire("click");
+        eq(
+          mockDocument.getElementById("yl-promo-banner"),
+          null,
+          "clicking dismiss removes #yl-promo-banner"
+        );
+        eq(
+          cssVars.has("--promo-banner-h"),
+          false,
+          "clicking dismiss clears --promo-banner-h from documentElement"
+        );
+        assert(
+          mockDocument.activeElement && mockDocument.activeElement !== mockDocument.body,
+          "clicking dismiss while focused inside banner moves focus off document.body"
+        );
+        eq(
+          announcements[announcements.length - 1],
+          "Promo banner dismissed",
+          "clicking dismiss announces Promo banner dismissed"
+        );
+
+        // Re-mount and test remove button focus recovery + --promo-banner-h cleanup
+        promoBannerMod.clearDismissed();
+        promoBannerMod.sync(makeCtx());
+        const bannerEl2 = mockDocument.getElementById("yl-promo-banner");
+        eq(cssVars.get("--promo-banner-h"), "64px", "re-sync sets --promo-banner-h");
+        const removeBtn = findByClass(bannerEl2, "yl-promo-banner-remove");
+        assert(!!removeBtn, "banner renders .yl-promo-banner-remove");
+        mockDocument.activeElement = removeBtn;
+        removeBtn._fire("click");
+        eq(removePromoCalls, 1, "clicking remove invokes ctx.removePromo(false)");
+        eq(
+          cssVars.has("--promo-banner-h"),
+          false,
+          "clicking remove clears --promo-banner-h from documentElement"
+        );
+        assert(
+          mockDocument.activeElement && mockDocument.activeElement !== mockDocument.body,
+          "clicking remove while focused inside banner moves focus off document.body"
+        );
+
+        // Restore mockDocument overrides
+        mockDocument.documentElement.style = origStyle;
+        mockDocument.getElementById = origGetById;
+        mockDocument.querySelector = origDocQs;
+        mockDocument.createElement = origCreate;
+        mockDocument.activeElement = origActive;
+        mockDocument.body.appendChild = origBodyAppend;
+        promoBannerMod.clearDismissed();
+      }
+
       // Restore mocks
       global.sessionStorage = origSessionStorage;
       mockWindow.location = origLocation;
@@ -3440,6 +4117,108 @@ assert(
       );
       YLCart.close();
       assert(!landmark.hasAttribute("inert"), "...and closes cleanly again");
+
+      /* ---- Shared modal-to-cart handoff contract --------------------------- */
+      {
+        const origQuerySelector = mockDocument.querySelector;
+        let activeDialog = null;
+        mockDocument.querySelector = (sel) => {
+          if (sel === "dialog[open]") {
+            return activeDialog && (activeDialog.open || activeDialog.hasAttribute("open"))
+              ? activeDialog
+              : null;
+          }
+          return origQuerySelector ? origQuerySelector.call(mockDocument, sel) : null;
+        };
+
+        // 1. Blocking modal without opt-out closes synchronously and hands off opener
+        const trigger = focusable(createMockElement("button"));
+        const modal = createMockElement("dialog");
+        modal.open = true;
+        modal.setAttribute("open", "");
+        modal._ylOpener = trigger;
+        const innerBtn = focusable(createMockElement("button"));
+        modal.appendChild(innerBtn);
+        modal.close = () => {
+          modal.open = false;
+          modal.removeAttribute("open");
+        };
+        activeDialog = modal;
+        mockDocument.activeElement = innerBtn;
+
+        const openedFromModal = YLCart.open();
+        eq(openedFromModal, true, "openDrawer returns true after closing a blocking modal dialog");
+        assert(
+          !modal.open && !modal.hasAttribute("open"),
+          "...blocking dialog closed synchronously"
+        );
+        assert(modal._ylCartHandoff === true, "...marks dialog with _ylCartHandoff flag");
+        assert(
+          mockDocument.activeElement === closeBtn,
+          "...moves focus into the cart drawer close button"
+        );
+        assert(landmark.hasAttribute("inert"), "...marks background inert");
+        YLCart.close();
+        assert(
+          mockDocument.activeElement === trigger,
+          "...closing the drawer restores focus to the dismissed modal's page trigger"
+        );
+        assert(!landmark.hasAttribute("inert"), "...and clears inert on close");
+
+        // 2. Opt-out modal (data-yl-keep-open-on-cart) stays open and suppresses drawer
+        const searchModal = createMockElement("dialog");
+        searchModal.open = true;
+        searchModal.setAttribute("open", "");
+        searchModal.setAttribute("data-yl-keep-open-on-cart", "1");
+        const searchBtn = focusable(createMockElement("button"));
+        searchBtn.textContent = "+ Add";
+        searchBtn.closest = (sel) => (sel === "[data-yl-keep-open-on-cart]" ? searchModal : null);
+        searchModal.appendChild(searchBtn);
+        activeDialog = searchModal;
+        mockDocument.activeElement = searchBtn;
+
+        const suppressedOptOut = YLCart.open();
+        eq(
+          suppressedOptOut,
+          false,
+          "openDrawer returns false when dialog opts out via data-yl-keep-open-on-cart"
+        );
+        assert(searchModal.open, "...opt-out dialog remains open");
+        YLCart.addItem({ id: "search-probe", name: "Search Probe", price: 9 });
+        eq(
+          searchBtn.textContent,
+          "+ Add",
+          "...does not clobber button text inside an opt-out dialog managing its own inline state"
+        );
+
+        // 3. Unclosable modal without opt-out suppresses drawer and triggers fallback confirmation
+        const stuckModal = createMockElement("dialog");
+        stuckModal.open = true;
+        stuckModal.setAttribute("open", "");
+        stuckModal.close = () => {
+          /* intentionally refuses to close */
+        };
+        const fallbackBtn = focusable(createMockElement("button"));
+        fallbackBtn.textContent = "Add to Cart";
+        fallbackBtn.closest = () => null;
+        stuckModal.appendChild(fallbackBtn);
+        activeDialog = stuckModal;
+        mockDocument.activeElement = fallbackBtn;
+
+        YLCart.addItem({ id: "fallback-probe", name: "Fallback Probe", price: 11 });
+        eq(
+          fallbackBtn.textContent,
+          "✓ Added",
+          "suppressed add without opt-out shows brief fallback confirmation on trigger button"
+        );
+        assert(
+          fallbackBtn.classList.contains("is-added"),
+          "...and applies is-added class to the trigger button"
+        );
+
+        activeDialog = null;
+        mockDocument.querySelector = origQuerySelector;
+      }
 
       const kids = mockDocument.body.children;
       [landmark, alreadyInert].forEach((el) => kids.splice(kids.indexOf(el), 1));
@@ -4593,6 +5372,72 @@ assert(
         storedWish,
         ["existing-item", "backroad-soak"],
         "Save for later falls back to idempotent yl-wishlist localStorage write when YL_WISHLIST is absent"
+      );
+    }
+
+    // ------------------------------------------------------------------
+    // Live bundle availability guard on addItem()
+    // ------------------------------------------------------------------
+    {
+      mockWindow.YL_PRODUCTS = {
+        products: [
+          {
+            id: "salve-ok",
+            name: "Salve OK",
+            price: 20,
+            stock: 5,
+            variants: {
+              name: "Size",
+              options: [
+                { label: "2 oz", priceDelta: 0 },
+                { label: "1 oz", priceDelta: -6, soldOut: true }
+              ]
+            }
+          },
+          { id: "soak-out", name: "Soak Out", price: 16, stock: 0 },
+          { id: "balm-ok", name: "Balm OK", price: 14, stock: 4 }
+        ],
+        bundles: [
+          { id: "sold-out-set", name: "Sold Out Set", productIds: ["salve-ok", "soak-out"] },
+          { id: "live-set", name: "Live Set", productIds: ["salve-ok", "balm-ok"] }
+        ]
+      };
+      storage.clear();
+      YLCart.init({ force: true });
+
+      YLCart.addItem({
+        id: "bundle-sold-out-set",
+        name: "Sold Out Set",
+        price: 30,
+        bundleVariants: { "salve-ok": "2 oz" },
+        qty: 1
+      });
+      eq(YLCart.items().length, 0, "addItem blocks bundle-* when a member product has stock === 0");
+
+      YLCart.addItem({
+        id: "bundle-live-set",
+        name: "Live Set",
+        price: 30,
+        bundleVariants: { "salve-ok": "1 oz" },
+        qty: 1
+      });
+      eq(
+        YLCart.items().length,
+        0,
+        "addItem blocks bundle-* when a selected variant option is soldOut"
+      );
+
+      YLCart.addItem({
+        id: "bundle-live-set",
+        name: "Live Set",
+        price: 30,
+        bundleVariants: { "salve-ok": "2 oz" },
+        qty: 1
+      });
+      eq(
+        YLCart.items().length,
+        1,
+        "addItem permits bundle-* when all members and selected variant options are available"
       );
     }
 

@@ -267,6 +267,220 @@ async function run() {
         }
       }
     );
+
+    await checkAsync(
+      "/products/frankincense-salve.html subtracts active promo from PDP Express Checkout and surfaces quote errors on page",
+      async () => {
+        const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+        const page = await context.newPage();
+        try {
+          await page.addInitScript(() => {
+            localStorage.setItem(
+              "yl_applied_promo",
+              JSON.stringify({
+                code: "SAVE20",
+                kind: "percent",
+                percentOff: 20,
+                checkedAt: Date.now()
+              })
+            );
+            window.__stripeLog = { created: [], updated: [], mountCount: 0, listeners: {} };
+            window.Stripe = function () {
+              return {
+                elements: function (cfg) {
+                  window.__stripeLog.created.push(cfg);
+                  return {
+                    update: function (u) {
+                      window.__stripeLog.updated.push(u);
+                    },
+                    create: function () {
+                      return {
+                        on: function (ev, cb) {
+                          window.__stripeLog.listeners[ev] = cb;
+                        },
+                        mount: function (el) {
+                          window.__stripeLog.mountCount++;
+                          if (el) {
+                            el.innerHTML =
+                              '<div class="mock-express-btn" style="padding:10px;border:1px solid #888;border-radius:6px;text-align:center;font-weight:600;">Mock Express Checkout</div>';
+                          }
+                          if (typeof window.__stripeLog.listeners.ready === "function") {
+                            window.__stripeLog.listeners.ready({
+                              availablePaymentMethods: { applePay: true }
+                            });
+                          }
+                        },
+                        unmount: function () {},
+                        destroy: function () {}
+                      };
+                    }
+                  };
+                }
+              };
+            };
+          });
+
+          await page.route("**/*", (route) => {
+            const url = route.request().url();
+            if (url === baseUrl + "/sw.js") return route.abort();
+            if (url.startsWith(baseUrl + "/assets/js/content-data.js")) {
+              return route.fetch().then(async (res) => {
+                const body = await res.text();
+                await route.fulfill({
+                  status: res.status(),
+                  contentType: "application/javascript",
+                  body:
+                    body +
+                    '\nif (window.YL_CONTENT && window.YL_CONTENT.site) { window.YL_CONTENT.site.stripePublishableKey = "pk_test_pdp_browser_check"; }\n'
+                });
+              });
+            }
+            if (url.startsWith(baseUrl + "/api/express-checkout")) {
+              return route.fulfill({
+                status: 400,
+                contentType: "application/json",
+                body: JSON.stringify({
+                  error: "We currently ship physical orders within the United States only.",
+                  errorCode: "express_us_shipping_only"
+                })
+              });
+            }
+            if (url.startsWith(baseUrl + "/api/")) {
+              return route.fulfill({ status: 200, contentType: "application/json", body: "{}" });
+            }
+            if (url.startsWith(baseUrl) || url.startsWith("data:")) return route.continue();
+            return route.abort();
+          });
+
+          await page.goto(baseUrl + "/products/frankincense-salve.html", {
+            waitUntil: "networkidle"
+          });
+          await page.waitForFunction(
+            () => window.__stripeLog && window.__stripeLog.mountCount >= 1,
+            null,
+            { timeout: 10000 }
+          );
+
+          const initial = await page.evaluate(() => window.__stripeLog.created[0].amount);
+          assert.strictEqual(
+            initial,
+            2600,
+            "20% promo on $20 salve ($16) + $10 shipping = 2600 cents"
+          );
+
+          // Trigger shippingaddresschange error -> displays on-page error & calls ev.reject()
+          const quoteResult = await page.evaluate(
+            () =>
+              new Promise((resolve) => {
+                window.__stripeLog.listeners.shippingaddresschange({
+                  address: { country: "CA", state: "ON", postal_code: "M5V" },
+                  resolve: () => resolve({ rejected: false }),
+                  reject: () => {
+                    const errEl = document.querySelector(".yl-buy-now-error");
+                    resolve({
+                      rejected: true,
+                      errorText: errEl ? errEl.textContent : ""
+                    });
+                  }
+                });
+              })
+          );
+          assert.strictEqual(quoteResult.rejected, true, "ev.reject() called on quote error");
+          assert(
+            /United States only/i.test(quoteResult.errorText),
+            `expected on-page quote error, got: ${quoteResult.errorText}`
+          );
+
+          if (process.env.SAVE_SCREENSHOTS === "1") {
+            await page.screenshot({ path: "/tmp/pdp-express-promo-quote-error.png" });
+          }
+        } finally {
+          await context.close();
+        }
+      }
+    );
+
+    await checkAsync(
+      "/products/frankincense-salve.html unmounts PDP Express Checkout when a $30 gift card covers $20 item + $10 shipping",
+      async () => {
+        const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+        const page = await context.newPage();
+        try {
+          await page.addInitScript(() => {
+            localStorage.setItem(
+              "yl_applied_gift_card",
+              JSON.stringify([{ code: "YALL-TEST-3000-ABCD", balance: 30, valid: true }])
+            );
+            window.__stripeLog = { created: [], mountCount: 0 };
+            window.Stripe = function () {
+              return {
+                elements: function (cfg) {
+                  window.__stripeLog.created.push(cfg);
+                  return {
+                    update: function () {},
+                    create: function () {
+                      return {
+                        on: function () {},
+                        mount: function () {
+                          window.__stripeLog.mountCount++;
+                        },
+                        unmount: function () {},
+                        destroy: function () {}
+                      };
+                    }
+                  };
+                }
+              };
+            };
+          });
+
+          await page.route("**/*", (route) => {
+            const url = route.request().url();
+            if (url === baseUrl + "/sw.js") return route.abort();
+            if (url.startsWith(baseUrl + "/assets/js/content-data.js")) {
+              return route.fetch().then(async (res) => {
+                const body = await res.text();
+                await route.fulfill({
+                  status: res.status(),
+                  contentType: "application/javascript",
+                  body:
+                    body +
+                    '\nif (window.YL_CONTENT && window.YL_CONTENT.site) { window.YL_CONTENT.site.stripePublishableKey = "pk_test_pdp_browser_check"; }\n'
+                });
+              });
+            }
+            if (url.startsWith(baseUrl + "/api/")) {
+              return route.fulfill({ status: 200, contentType: "application/json", body: "{}" });
+            }
+            if (url.startsWith(baseUrl) || url.startsWith("data:")) return route.continue();
+            return route.abort();
+          });
+
+          await page.goto(baseUrl + "/products/frankincense-salve.html", {
+            waitUntil: "networkidle"
+          });
+          await page.waitForFunction(() => Boolean(window.YL_EXPRESS_CHECKOUT), null, {
+            timeout: 10000
+          });
+          await page.waitForTimeout(150);
+
+          const state = await page.evaluate(() => ({
+            mountCount: window.__stripeLog.mountCount,
+            expressHidden: document.getElementById("pdpExpressCheckout").hidden,
+            buyNowHidden: document.getElementById("pdpBuyNow").hidden
+          }));
+          assert.strictEqual(state.mountCount, 0, "does not mount when $30 GC covers $30 total");
+          assert.strictEqual(state.expressHidden, true, "#pdpExpressCheckout stays hidden");
+          assert.strictEqual(state.buyNowHidden, false, "fallback Buy Now button stays visible");
+
+          if (process.env.SAVE_SCREENSHOTS === "1") {
+            await page.screenshot({ path: "/tmp/pdp-express-gc-covered-fallback.png" });
+          }
+        } finally {
+          await context.close();
+        }
+      }
+    );
   } finally {
     await browser.close();
     server.close();

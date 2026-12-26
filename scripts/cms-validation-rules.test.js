@@ -12,6 +12,8 @@ const yaml = require("js-yaml");
 
 const ROOT = path.resolve(__dirname, "..");
 const rules = require("../admin/cms-validation-rules.js");
+const queryPolicy = require("../admin/search-query-policy.js");
+const searchRules = require("./lib/search-enrichment-rules.js");
 const cmsLabels = require("../admin/cms-labels.js");
 
 console.log("Running Shared CMS Validation Rules Test Suite...");
@@ -22,12 +24,47 @@ console.log("Running Shared CMS Validation Rules Test Suite...");
 console.log("--- 1. Browser window.CmsValidationRules & Node module.exports ---");
 {
   const src = fs.readFileSync(path.join(ROOT, "admin/cms-validation-rules.js"), "utf8");
+  const policySrc = fs.readFileSync(path.join(ROOT, "admin/search-query-policy.js"), "utf8");
+  const workshopUtilsSrc = fs.readFileSync(path.join(ROOT, "assets/js/workshop-utils.js"), "utf8");
   const sandbox = { window: {} };
+  sandbox.globalThis = sandbox;
+  vm.runInNewContext(workshopUtilsSrc, sandbox);
+  vm.runInNewContext(policySrc, sandbox);
   vm.runInNewContext(src, sandbox);
   assert(
+    sandbox.window.YL_WORKSHOP_UTILS &&
+      typeof sandbox.window.YL_WORKSHOP_UTILS.workshopSellsOnSite === "function",
+    "assets/js/workshop-utils.js must attach YL_WORKSHOP_UTILS to window in browsers"
+  );
+  assert(
+    sandbox.window.SearchQueryPolicy &&
+      typeof sandbox.window.SearchQueryPolicy.containsPhrase === "function",
+    "admin/search-query-policy.js must attach SearchQueryPolicy to window in browsers"
+  );
+  assert(
     sandbox.window.CmsValidationRules &&
-      typeof sandbox.window.CmsValidationRules.validateEntry === "function",
-    "admin/cms-validation-rules.js must attach CmsValidationRules to window in browsers"
+      typeof sandbox.window.CmsValidationRules.validateEntry === "function" &&
+      typeof sandbox.window.CmsValidationRules.validateWorkshopTicketing === "function",
+    "admin/cms-validation-rules.js must attach CmsValidationRules (including validateWorkshopTicketing) to window in browsers"
+  );
+  assert(
+    sandbox.window.CmsValidationRules.validateWorkshopTicketing({
+      workshops: [{ name: "Browser Workshop", price: 60 }]
+    }).some((i) => i.ruleId === "workshop-ticket-missing-spots" && i.severity === "warning"),
+    "Browser window.CmsValidationRules.validateWorkshopTicketing must flag missing spots as a warning"
+  );
+  assert(
+    sandbox.window.CmsValidationRules.validateSearchExtraSynonyms([
+      { key: "salve", terms: ["eczema", "baby safe", "anti-inflammatory"] }
+    ]).filter((i) => i.ruleId === "search-synonyms-banned-term").length === 3,
+    "Browser window.CmsValidationRules.validateSearchExtraSynonyms must enforce shared SearchQueryPolicy"
+  );
+  assert.strictEqual(
+    sandbox.window.CmsValidationRules.validateSearchExtraSynonyms([
+      { key: "salve", terms: ["dry skin", "manicure"] }
+    ]).length,
+    0,
+    "Browser window.CmsValidationRules.validateSearchExtraSynonyms must allow valid lay phrases and preserve whole-word boundaries"
   );
   assert.strictEqual(
     typeof rules.validateEntry,
@@ -301,9 +338,11 @@ const SAMPLE_CONTEXT = {
     badVolIssues.some((i) => i.ruleId === "volume-pricing-unit-price"),
     "unitPrice <= 0 fails"
   );
+  const dupVolIssue = badVolIssues.find((i) => i.ruleId === "volume-pricing-id-duplicate");
+  assert(dupVolIssue, "Duplicate deal id fails");
   assert(
-    badVolIssues.some((i) => i.ruleId === "volume-pricing-id-duplicate"),
-    "Duplicate deal id fails"
+    dupVolIssue.message.includes("Volume pricing rule #2:"),
+    "volume-pricing-id-duplicate must use 1-based rule number matching Multi-buy deal #2"
   );
   assert(
     badVolIssues.some((i) => i.ruleId === "volume-pricing-variant-oz"),
@@ -327,6 +366,15 @@ const SAMPLE_CONTEXT = {
   );
   const blankIdIssue = blankVolIssues.find((i) => i.ruleId === "volume-pricing-id-required");
   assert(blankIdIssue, "Blank volumePricing.id emits volume-pricing-id-required");
+  assert(
+    blankIdIssue.message.includes("Volume pricing rule #1:"),
+    "volume-pricing-id-required must use 1-based rule number matching Multi-buy deal #1"
+  );
+  const blankNameIssue = blankVolIssues.find((i) => i.ruleId === "volume-pricing-name");
+  assert(
+    blankNameIssue && blankNameIssue.message.includes("Volume pricing rule '#1':"),
+    "volume-pricing-name must use 1-based fallback tag '#1' when id is blank"
+  );
   assert(
     /Deal name/i.test(blankIdIssue.fix) && !/Enter a unique short ID/i.test(blankIdIssue.fix),
     "volume-pricing-id-required fix hint must direct editors to Deal name rather than read-only Deal ID"
@@ -410,26 +458,137 @@ const SAMPLE_CONTEXT = {
   );
 }
 
-// Rule 9: Banned treatment terms in search.extraSynonyms
+// Rule 9: Restricted query-side terms in search.extraSynonyms (CMS <-> CI parity)
 {
   assert.strictEqual(
-    rules.validateSearchExtraSynonyms([{ key: "bath_tea", terms: ["tub tea", "herbal soak"] }])
-      .length,
+    searchRules.MEDICAL_QUERY_TERMS,
+    queryPolicy.MEDICAL_QUERY_TERMS,
+    "search-enrichment-rules.js and admin/search-query-policy.js must share MEDICAL_QUERY_TERMS"
+  );
+  assert.strictEqual(
+    searchRules.QUERY_SIDE_SUBSTANTIATION_WORDS,
+    queryPolicy.QUERY_SIDE_SUBSTANTIATION_WORDS,
+    "search-enrichment-rules.js and admin/search-query-policy.js must share QUERY_SIDE_SUBSTANTIATION_WORDS"
+  );
+  assert.strictEqual(
+    queryPolicy.MEDICAL_QUERY_TERMS.length,
+    40,
+    "MEDICAL_QUERY_TERMS must contain all 40 router terms"
+  );
+  assert.strictEqual(
+    queryPolicy.QUERY_SIDE_SUBSTANTIATION_WORDS.length,
+    25,
+    "QUERY_SIDE_SUBSTANTIATION_WORDS must contain all 25 substantiation terms"
+  );
+
+  // Allowed lay sensory and whole-word-boundary phrases must pass both CMS and CI.
+  const allowedLayTerms = [
+    "dry skin",
+    "tub tea",
+    "herbal soak",
+    "manicure",
+    "itchy skin",
+    "sore feet",
+    "can't sleep",
+    "porch nights"
+  ];
+  assert.strictEqual(
+    rules.validateSearchExtraSynonyms([{ key: "bath_tea", terms: allowedLayTerms }]).length,
     0,
-    "Clean synonyms pass"
+    "Clean lay sensory synonyms and whole-word-safe terms (manicure) pass CMS validation"
   );
-  assert(
-    rules
-      .validateSearchExtraSynonyms([{ key: "salve", terms: ["eczema treatment"] }])
-      .some((i) => i.ruleId === "search-synonyms-banned-term"),
-    "Banned term in synonym terms fails"
+  assert.doesNotThrow(
+    () => searchRules.assertQuerySideClean("bath_tea", allowedLayTerms),
+    "Clean lay sensory synonyms and whole-word-safe terms (manicure) pass CI assertQuerySideClean"
   );
-  assert(
-    rules
-      .validateSearchExtraSynonyms([{ key: "wound care", terms: ["balm"] }])
-      .some((i) => i.ruleId === "search-synonyms-banned-term"),
-    "Banned term in synonym key fails"
-  );
+
+  // Every single one of the 40 MEDICAL_QUERY_TERMS must fail both CMS (key + terms) and CI.
+  queryPolicy.MEDICAL_QUERY_TERMS.forEach((entry) => {
+    const term = entry.term;
+    const termIssues = rules.validateSearchExtraSynonyms([{ key: "salve", terms: [term] }]);
+    const termBanned = termIssues.filter(
+      (i) => i.ruleId === "search-synonyms-banned-term" && i.severity === "error"
+    );
+    assert(
+      termBanned.length > 0,
+      'CMS validateSearchExtraSynonyms must reject MEDICAL_QUERY_TERMS word "' + term + '" in terms'
+    );
+    assert(
+      termBanned.some((i) => /medical, condition, or pest router term/i.test(i.message)),
+      'CMS error for "' + term + '" must identify it as a medical/condition/pest router term'
+    );
+
+    const keyIssues = rules.validateSearchExtraSynonyms([{ key: term, terms: ["balm"] }]);
+    assert(
+      keyIssues.some((i) => i.ruleId === "search-synonyms-banned-term" && i.severity === "error"),
+      'CMS validateSearchExtraSynonyms must reject MEDICAL_QUERY_TERMS word "' + term + '" in key'
+    );
+
+    assert.throws(
+      () => searchRules.assertQuerySideClean("salve", [term]),
+      'CI assertQuerySideClean must reject MEDICAL_QUERY_TERMS word "' + term + '"'
+    );
+  });
+
+  // Every single one of the 25 QUERY_SIDE_SUBSTANTIATION_WORDS must fail both CMS (key + terms) and CI.
+  queryPolicy.QUERY_SIDE_SUBSTANTIATION_WORDS.forEach((term) => {
+    const termIssues = rules.validateSearchExtraSynonyms([{ key: "salve", terms: [term] }]);
+    const termBanned = termIssues.filter(
+      (i) => i.ruleId === "search-synonyms-banned-term" && i.severity === "error"
+    );
+    assert(
+      termBanned.length > 0,
+      'CMS validateSearchExtraSynonyms must reject QUERY_SIDE_SUBSTANTIATION_WORDS term "' +
+        term +
+        '" in terms'
+    );
+    assert(
+      termBanned.some((i) => /substantiation claim/i.test(i.message)),
+      'CMS error for "' + term + '" must identify it as a substantiation claim'
+    );
+
+    const keyIssues = rules.validateSearchExtraSynonyms([{ key: term, terms: ["balm"] }]);
+    assert(
+      keyIssues.some((i) => i.ruleId === "search-synonyms-banned-term" && i.severity === "error"),
+      'CMS validateSearchExtraSynonyms must reject QUERY_SIDE_SUBSTANTIATION_WORDS term "' +
+        term +
+        '" in key'
+    );
+
+    assert.throws(
+      () => searchRules.assertQuerySideClean("salve", [term]),
+      'CI assertQuerySideClean must reject QUERY_SIDE_SUBSTANTIATION_WORDS term "' + term + '"'
+    );
+  });
+
+  // Phrase-aware matching for multi-word, hyphenated, and embedded phrases.
+  [
+    { key: "salve", terms: ["eczema treatment"], expectTerm: "eczema" },
+    { key: "wound care", terms: ["balm"], expectTerm: "wound" },
+    { key: "salve", terms: ["joint pain"], expectTerm: "pain" },
+    { key: "salve", terms: ["anti-inflammatory balm"], expectTerm: "anti-inflammatory" },
+    { key: "anti-inflammatory", terms: ["balm"], expectTerm: "anti-inflammatory" },
+    { key: "salve", terms: ["baby safe balm"], expectTerm: "baby safe" },
+    { key: "baby-safe", terms: ["balm"], expectTerm: "baby-safe" },
+    { key: "salve", terms: ["non-toxic soak"], expectTerm: "non-toxic" },
+    { key: "salve", terms: ["all natural butter"], expectTerm: "all natural" },
+    { key: "salve", terms: ["fda approved salve"], expectTerm: "fda approved" }
+  ].forEach((tc) => {
+    const found = rules
+      .validateSearchExtraSynonyms([{ key: tc.key, terms: tc.terms }])
+      .filter((i) => i.ruleId === "search-synonyms-banned-term" && i.severity === "error");
+    assert(
+      found.length > 0,
+      'CMS must reject phrase case key="' + tc.key + '" terms=' + JSON.stringify(tc.terms)
+    );
+    assert(
+      found.some((i) => i.message.includes('"' + tc.expectTerm + '"')),
+      'CMS message should name "' +
+        tc.expectTerm +
+        '", got: ' +
+        found.map((i) => i.message).join(" | ")
+    );
+  });
 }
 
 // Rule 10: Event and workshop endDate >= date
@@ -457,6 +616,267 @@ const SAMPLE_CONTEXT = {
       })
       .some((i) => i.ruleId === "event-date-order"),
     "Workshop with endDate < date fails"
+  );
+}
+
+// Rule 10b: Workshop ticketing validation (valid, advisory warnings, blocking errors)
+{
+  // Valid combinations: zero errors and zero warnings
+  const validEventsCases = [
+    {
+      label: "Active on-site workshop (price + spots)",
+      workshop: { name: "On-Site Class", date: "2026-11-10", price: 60, spots: 12 }
+    },
+    {
+      label: "Sold-out on-site workshop (price + spots: 0)",
+      workshop: { name: "Sold Out Class", date: "2026-11-10", price: 45, spots: 0 }
+    },
+    {
+      label: "Intentional Tickets coming soon (all three blank)",
+      workshop: {
+        name: "Coming Soon Class",
+        date: "2026-11-10",
+        price: "",
+        spots: "",
+        ticketUrl: ""
+      }
+    },
+    {
+      label: "Intentional Tickets coming soon (all three omitted)",
+      workshop: { name: "Draft Announcement", date: "2026-11-10" }
+    },
+    {
+      label: "External workshop with price badge and no spots",
+      workshop: {
+        name: "Yuletide Gathering",
+        date: "2026-12-11",
+        price: 60,
+        ticketUrl: "https://checkout.square.site/merchant/TEST/checkout/ABC"
+      }
+    },
+    {
+      label: "External workshop without price badge and no spots",
+      workshop: {
+        name: "External RSVP",
+        date: "2026-12-12",
+        ticketUrl: "https://eventbrite.com/e/123"
+      }
+    }
+  ];
+  for (const tc of validEventsCases) {
+    const res = rules.validateEntry("events", { workshops: [tc.workshop] });
+    assert.strictEqual(
+      res.valid,
+      true,
+      `${tc.label}: must pass validateEntry (errors: ${JSON.stringify(res.errors)})`
+    );
+    assert.strictEqual(
+      res.warnings.length,
+      0,
+      `${tc.label}: must produce zero warnings (got: ${JSON.stringify(res.warnings)})`
+    );
+  }
+
+  // Advisory warnings (non-blocking: valid === true, warnings.length > 0)
+  const priceNoSpots = rules.validateEntry("events", {
+    workshops: [{ name: "Potions Night", date: "2026-11-15", price: 60, spots: "" }]
+  });
+  assert.strictEqual(priceNoSpots.valid, true, "Price without spots must not block save");
+  assert.strictEqual(priceNoSpots.errors.length, 0);
+  assert(
+    priceNoSpots.warnings.some(
+      (w) =>
+        w.ruleId === "workshop-ticket-missing-spots" &&
+        w.fieldPath === "workshops.0.spots" &&
+        w.message.includes("Potions Night")
+    ),
+    "Price without spots must emit workshop-ticket-missing-spots warning naming the workshop"
+  );
+
+  const spotsNoPrice = rules.validateEntry("events", {
+    workshops: [{ name: "Salve Making", date: "2026-11-16", spots: 10 }]
+  });
+  assert.strictEqual(spotsNoPrice.valid, true, "Spots without price must not block save");
+  assert.strictEqual(spotsNoPrice.errors.length, 0);
+  assert(
+    spotsNoPrice.warnings.some(
+      (w) =>
+        w.ruleId === "workshop-ticket-missing-price" &&
+        w.fieldPath === "workshops.0.price" &&
+        w.message.includes("Salve Making")
+    ),
+    "Spots without price must emit workshop-ticket-missing-price warning naming the workshop"
+  );
+
+  const externalOverridesSpots = rules.validateEntry("events", {
+    workshops: [
+      {
+        name: "Candle Pouring",
+        date: "2026-11-17",
+        price: 55,
+        spots: 15,
+        ticketUrl: "https://square.link/u/candle"
+      }
+    ]
+  });
+  assert.strictEqual(
+    externalOverridesSpots.valid,
+    true,
+    "External link + spots must emit warning without blocking save"
+  );
+  assert.strictEqual(externalOverridesSpots.errors.length, 0);
+  assert(
+    externalOverridesSpots.warnings.some(
+      (w) =>
+        w.ruleId === "workshop-ticket-external-overrides-spots" &&
+        w.fieldPath === "workshops.0.ticketUrl" &&
+        w.message.includes("Candle Pouring")
+    ),
+    "External link + spots must emit workshop-ticket-external-overrides-spots warning"
+  );
+
+  // Blocking errors (valid === false, errors.length > 0)
+  const blockingCases = [
+    {
+      label: "Zero price",
+      workshop: { name: "Zero Price Class", date: "2026-11-20", price: 0, spots: 10 },
+      ruleId: "workshop-ticket-price-invalid",
+      fieldPath: "workshops.0.price"
+    },
+    {
+      label: "Negative price",
+      workshop: { name: "Negative Price Class", date: "2026-11-20", price: -25, spots: 10 },
+      ruleId: "workshop-ticket-price-invalid",
+      fieldPath: "workshops.0.price"
+    },
+    {
+      label: "Negative spots",
+      workshop: { name: "Negative Spots Class", date: "2026-11-20", price: 50, spots: -3 },
+      ruleId: "workshop-ticket-spots-invalid",
+      fieldPath: "workshops.0.spots"
+    },
+    {
+      label: "Fractional spots (number)",
+      workshop: { name: "Half Spot Class", date: "2026-11-20", price: 50, spots: 4.5 },
+      ruleId: "workshop-ticket-spots-invalid",
+      fieldPath: "workshops.0.spots"
+    },
+    {
+      label: "Fractional spots (string)",
+      workshop: { name: "String Fraction Class", date: "2026-11-20", price: 50, spots: "2.5" },
+      ruleId: "workshop-ticket-spots-invalid",
+      fieldPath: "workshops.0.spots"
+    },
+    {
+      label: "Unsafe ticketUrl (javascript:)",
+      workshop: {
+        name: "Unsafe Link Class",
+        date: "2026-11-20",
+        price: 50,
+        ticketUrl: "javascript:alert(1)"
+      },
+      ruleId: "workshop-ticket-url-unsafe",
+      fieldPath: "workshops.0.ticketUrl"
+    },
+    {
+      label: "Unsafe ticketUrl (ftp:)",
+      workshop: {
+        name: "FTP Link Class",
+        date: "2026-11-20",
+        ticketUrl: "ftp://example.com/tickets"
+      },
+      ruleId: "workshop-ticket-url-unsafe",
+      fieldPath: "workshops.0.ticketUrl"
+    }
+  ];
+  for (const tc of blockingCases) {
+    const res = rules.validateEntry("events", { workshops: [tc.workshop] });
+    assert.strictEqual(res.valid, false, `${tc.label}: must block save (valid === false)`);
+    assert(
+      res.errors.some(
+        (e) =>
+          e.ruleId === tc.ruleId &&
+          e.fieldPath === tc.fieldPath &&
+          e.message.includes(tc.workshop.name) &&
+          e.fix.length > 0
+      ),
+      `${tc.label}: must emit ${tc.ruleId} error naming the workshop with fix instruction`
+    );
+  }
+
+  // End-to-end preSave hook for events: warning does not block save; error blocks save
+  const eventsWarnBanner = {
+    hidden: true,
+    innerHTML: "",
+    textContent: "",
+    children: [],
+    setAttribute() {},
+    removeAttribute() {},
+    appendChild(child) {
+      this.children.push(child);
+    },
+    querySelector() {
+      return null;
+    }
+  };
+  let warnThrew = false;
+  try {
+    cmsLabels.handlePreSaveValidate(
+      {
+        entry: {
+          collection: "_singletons",
+          slug: "events",
+          data: {
+            workshops: [{ name: "Potions Night", date: "2026-11-15", price: 60, spots: "" }]
+          }
+        }
+      },
+      {
+        context: SAMPLE_CONTEXT,
+        banner: eventsWarnBanner,
+        hash: "#/collections/_singletons/entries/events"
+      }
+    );
+  } catch {
+    warnThrew = true;
+  }
+  assert.strictEqual(
+    warnThrew,
+    false,
+    "handlePreSaveValidate must allow saving workshops with advisory ticketing warnings"
+  );
+
+  let errorBlocked = false;
+  let errorMsg = "";
+  try {
+    cmsLabels.handlePreSaveValidate(
+      {
+        entry: {
+          collection: "_singletons",
+          slug: "events",
+          data: {
+            workshops: [{ name: "Broken Price Class", date: "2026-11-15", price: 0, spots: 10 }]
+          }
+        }
+      },
+      {
+        context: SAMPLE_CONTEXT,
+        banner: eventsWarnBanner,
+        hash: "#/collections/_singletons/entries/events"
+      }
+    );
+  } catch (err) {
+    errorBlocked = true;
+    errorMsg = err.message;
+  }
+  assert.strictEqual(
+    errorBlocked,
+    true,
+    "handlePreSaveValidate must block saving workshops with invalid ticket values"
+  );
+  assert(
+    errorMsg.includes("Save blocked") && errorMsg.includes("Broken Price Class"),
+    "Blocked workshop pre-save error must name the workshop: " + errorMsg
   );
 }
 
@@ -817,6 +1237,29 @@ console.log(
   for (const badLabel of ["2oz", "2  oz", "2 OZ", "4 oz | promo", "4 oz [+$2]"]) {
     assert(!labelRe.test(badLabel), `Variant label pattern must reject "${badLabel}"`);
   }
+  assert(
+    typeof labelField.hint === "string" && labelField.hint.includes("Preset $"),
+    "products.variants.options.label hint must document the Preset $ format for gift cards"
+  );
+
+  // squareSkus non-whitespace pattern and uniqueness hint
+  const squareSkusField = productsCol.fields.find((f) => f.name === "squareSkus");
+  assert(squareSkusField, "products.squareSkus field must exist in admin/config.yml");
+  assert(
+    typeof squareSkusField.hint === "string" && /unique/i.test(squareSkusField.hint),
+    "products.squareSkus hint must document cross-catalog uniqueness"
+  );
+  assert(
+    squareSkusField.field && Array.isArray(squareSkusField.field.pattern),
+    "products.squareSkus.field must define a non-whitespace pattern"
+  );
+  const squareSkuRe = new RegExp(squareSkusField.field.pattern[0]);
+  for (const okSku of ["SQ-123", "lavender-soak/24-oz", " SKU-1 "]) {
+    assert(squareSkuRe.test(okSku), `squareSkus pattern must accept "${okSku}"`);
+  }
+  for (const badSku of ["", "   ", "\t\n"]) {
+    assert(!squareSkuRe.test(badSku), `squareSkus pattern must reject ${JSON.stringify(badSku)}`);
+  }
 
   const storeCfg = config.singletons.find((s) => s.name === "storeConfig");
   const volList = storeCfg.fields.find((f) => f.name === "volumePricing");
@@ -833,12 +1276,40 @@ console.log(
 
   // admin/index.html script order & CSP
   const adminHtml = fs.readFileSync(path.join(ROOT, "admin/index.html"), "utf8");
+  const policyTagIdx = adminHtml.indexOf('<script src="search-query-policy.js" defer></script>');
   const rulesTagIdx = adminHtml.indexOf('<script src="cms-validation-rules.js" defer></script>');
   const labelsTagIdx = adminHtml.indexOf('<script src="cms-labels.js" defer></script>');
+  assert(policyTagIdx !== -1, "admin/index.html must load search-query-policy.js with defer");
   assert(rulesTagIdx !== -1, "admin/index.html must load cms-validation-rules.js with defer");
+  assert(
+    policyTagIdx < rulesTagIdx,
+    "search-query-policy.js must load before cms-validation-rules.js in admin/index.html"
+  );
   assert(
     rulesTagIdx < labelsTagIdx,
     "cms-validation-rules.js must load before cms-labels.js in admin/index.html"
+  );
+
+  // admin/config.yml hints for product keywords & search.extraSynonyms must not
+  // direct editors to put eczema, insomnia, or symptom/condition names into Extra search words.
+  const keywordsField = productsCol && productsCol.fields.find((f) => f.name === "keywords");
+  const contentFile = config.singletons.find((s) => s.name === "content");
+  const searchObj = contentFile && contentFile.fields.find((f) => f.name === "search");
+  const extraSynField = searchObj && searchObj.fields.find((f) => f.name === "extraSynonyms");
+  assert(
+    keywordsField &&
+      typeof keywordsField.hint === "string" &&
+      !/\beczema\b/i.test(keywordsField.hint) &&
+      !/\binsomnia\b/i.test(keywordsField.hint),
+    "admin/config.yml product keywords hint must not direct editors to put eczema or insomnia in Extra search words"
+  );
+  assert(
+    extraSynField &&
+      typeof extraSynField.hint === "string" &&
+      !/\beczema\b/i.test(extraSynField.hint) &&
+      !/\binsomnia\b/i.test(extraSynField.hint) &&
+      !/symptom words are fine/i.test(extraSynField.hint),
+    "admin/config.yml search.extraSynonyms hint must not claim symptom words are fine or name eczema/insomnia as allowed"
   );
 
   // scripts/qa-check.js and scripts/build-site-data.js both import the shared module
@@ -867,6 +1338,14 @@ console.log(
   assert(
     buildSrc.includes("cmsRules.validateProductVeganConflict"),
     "scripts/build-site-data.js must invoke cmsRules.validateProductVeganConflict"
+  );
+  assert(
+    buildSrc.includes("cmsRules.GIFT_CARD_OPTION_LABEL_RE"),
+    "scripts/build-site-data.js must reuse cmsRules.GIFT_CARD_OPTION_LABEL_RE"
+  );
+  assert(
+    qaSrc.includes("cmsRules.normalizeSquareSku"),
+    "scripts/qa-check.js must reuse cmsRules.normalizeSquareSku"
   );
   for (const fnName of [
     "cmsRules.validateProductIngredients",
@@ -1660,6 +2139,20 @@ console.log("--- 6. Testing 7 consolidated CI content checks & client/CI parity 
     liveQuizRes.valid,
     true,
     `Live quiz must pass validateEntry: ${JSON.stringify(liveQuizRes.errors)}`
+  );
+  const liveEvents = JSON.parse(
+    fs.readFileSync(path.join(ROOT, "assets/data/events.json"), "utf8")
+  );
+  const liveEventsRes = rules.validateEntry("events", liveEvents, liveCtx);
+  assert.strictEqual(
+    liveEventsRes.valid,
+    true,
+    `Live events.json must pass validateEntry: ${JSON.stringify(liveEventsRes.errors)}`
+  );
+  assert.strictEqual(
+    liveEventsRes.warnings.length,
+    0,
+    `Live events.json must produce zero warnings: ${JSON.stringify(liveEventsRes.warnings)}`
   );
   const liveReviewsRes = rules.validateEntry("reviews", liveReviews, liveCtx);
   assert.strictEqual(
@@ -2682,6 +3175,1480 @@ console.log("--- 20. Customer Reviews verifiedBuyer default & validateReviews --
     );
   }
   console.log("✓ Social Feed Backup validation verified");
+
+  // -------------------------------------------------------------------------
+  // Gift Card Option Label & Square SKU Pre-Save Validation
+  // -------------------------------------------------------------------------
+  console.log("--- Gift Card option labels & Square SKUs validation ---");
+  {
+    assert(
+      rules.GIFT_CARD_OPTION_LABEL_RE instanceof RegExp,
+      "GIFT_CARD_OPTION_LABEL_RE must be exported as a RegExp"
+    );
+    assert.strictEqual(
+      typeof rules.normalizeSquareSku,
+      "function",
+      "normalizeSquareSku must be exported as a function"
+    );
+    assert.strictEqual(
+      typeof rules.validateProductSquareSkus,
+      "function",
+      "validateProductSquareSkus must be exported as a function"
+    );
+
+    // 1. Gift card option labels
+    const validGiftCardById = {
+      id: "yallternative-gift-card",
+      name: "Digital Gift Card",
+      category: "other",
+      price: 10,
+      variants: {
+        name: "Amount",
+        options: [
+          { label: "Preset $10", priceDelta: 0 },
+          { label: "Preset $25.50", priceDelta: 15.5 },
+          { label: "Preset $100", priceDelta: 90 }
+        ]
+      }
+    };
+    assert.strictEqual(
+      rules.validateProductVariants(validGiftCardById).length,
+      0,
+      "Valid Preset $ labels on yallternative-gift-card must pass"
+    );
+
+    const invalidGiftCardById = {
+      id: "yallternative-gift-card",
+      name: "Digital Gift Card",
+      category: "gift-cards",
+      price: 10,
+      variants: {
+        name: "Amount",
+        options: [
+          { label: "Preset $10", priceDelta: 0 },
+          { label: "$75", priceDelta: 65 }
+        ]
+      }
+    };
+    const invalidGcIssues = rules.validateProduct(invalidGiftCardById, SAMPLE_CONTEXT);
+    assert(
+      invalidGcIssues.some(
+        (i) =>
+          i.ruleId === "variant-label-gift-card-preset" &&
+          i.severity === "error" &&
+          i.fieldPath === "variants.options.1.label"
+      ),
+      "Invalid '$75' gift card label must emit variant-label-gift-card-preset error"
+    );
+
+    const invalidGiftCardByCategory = {
+      id: "holiday-gift-card",
+      name: "Holiday Gift Card",
+      category: "gift-cards",
+      price: 25,
+      variants: {
+        name: "Amount",
+        options: [
+          { label: "preset $25", priceDelta: 0 },
+          { label: "50", priceDelta: 25 }
+        ]
+      }
+    };
+    const invalidCatGcIssues = rules.validateProductVariants(invalidGiftCardByCategory);
+    assert.strictEqual(
+      invalidCatGcIssues.filter((i) => i.ruleId === "variant-label-gift-card-preset").length,
+      2,
+      "Both malformed labels on category=gift-cards must emit variant-label-gift-card-preset"
+    );
+
+    // Non-gift-card product with "$75" or regular labels is unaffected
+    const nonGiftCardProduct = {
+      id: "frankincense-salve",
+      name: "Frankincense Salve",
+      category: "salves",
+      price: 20,
+      variants: {
+        name: "Option",
+        options: [
+          { label: "2 oz", priceDelta: 0 },
+          { label: "$75", priceDelta: 55 }
+        ]
+      }
+    };
+    assert.strictEqual(
+      rules
+        .validateProductVariants(nonGiftCardProduct)
+        .filter((i) => i.ruleId === "variant-label-gift-card-preset").length,
+      0,
+      "Non-gift-card products must not trigger gift card label validation"
+    );
+
+    // Live yallternative-gift-card.json passes
+    const liveGiftCard = JSON.parse(
+      fs.readFileSync(path.join(ROOT, "assets/data/products/yallternative-gift-card.json"), "utf8")
+    );
+    const liveGcIssues = rules.validateProductVariants(liveGiftCard);
+    assert.strictEqual(
+      liveGcIssues.length,
+      0,
+      "Live yallternative-gift-card.json must pass validateProductVariants: " +
+        JSON.stringify(liveGcIssues)
+    );
+
+    // 2. normalizeSquareSku
+    assert.strictEqual(rules.normalizeSquareSku("  My   SKU-1  "), "my sku-1");
+    assert.strictEqual(rules.normalizeSquareSku(null), "");
+    assert.strictEqual(rules.normalizeSquareSku(undefined), "");
+
+    // 3. validateProductSquareSkus
+    const skuCtx = {
+      products: [
+        {
+          id: "frankincense-salve",
+          name: "Frankincense Salve",
+          price: 20,
+          category: "salves",
+          squareSkus: ["FS-MAIN", "FS-2OZ"]
+        },
+        {
+          id: "sleep-salve",
+          name: "Sleep Salve",
+          price: 20,
+          category: "salves",
+          squareSkus: ["SLEEP-REG"]
+        }
+      ],
+      productsById: {
+        "frankincense-salve": {
+          id: "frankincense-salve",
+          name: "Frankincense Salve",
+          price: 20,
+          category: "salves",
+          squareSkus: ["FS-MAIN", "FS-2OZ"]
+        },
+        "sleep-salve": {
+          id: "sleep-salve",
+          name: "Sleep Salve",
+          price: 20,
+          category: "salves",
+          squareSkus: ["SLEEP-REG"]
+        },
+        "beard-salve": {
+          id: "beard-salve",
+          name: "Beard Salve",
+          price: 14,
+          category: "salves",
+          squareSkus: ["BEARD-ONLY"]
+        }
+      },
+      draftProductsById: {
+        "draft-salve": {
+          id: "draft-salve",
+          name: "Draft Salve",
+          draft: true,
+          squareSkus: ["DRAFT-SKU"]
+        }
+      },
+      bundles: [
+        {
+          id: "salve-duo",
+          name: "Salve Duo",
+          productIds: ["frankincense-salve", "sleep-salve"],
+          price: 35,
+          squareSkus: ["BUNDLE-DUO"]
+        }
+      ]
+    };
+
+    // Omitted or empty squareSkus passes
+    assert.strictEqual(
+      rules.validateProductSquareSkus({ id: "frankincense-salve" }, skuCtx).length,
+      0,
+      "Product without squareSkus must pass"
+    );
+    assert.strictEqual(
+      rules.validateProductSquareSkus({ id: "frankincense-salve", squareSkus: [] }, skuCtx).length,
+      0,
+      "Product with empty squareSkus array must pass"
+    );
+
+    // Non-array squareSkus fails
+    for (const badList of ["SKU-1", null, 42, { a: 1 }]) {
+      const res = rules.validateProductSquareSkus(
+        { id: "frankincense-salve", squareSkus: badList },
+        skuCtx
+      );
+      assert(
+        res.some((i) => i.ruleId === "square-skus-array" && i.severity === "error"),
+        `Non-array squareSkus (${JSON.stringify(badList)}) must emit square-skus-array error`
+      );
+    }
+
+    // Blank and non-string entries fail
+    const blankRes = rules.validateProductSquareSkus(
+      { id: "frankincense-salve", squareSkus: ["", "   ", 123, null] },
+      skuCtx
+    );
+    assert.strictEqual(
+      blankRes.filter((i) => i.ruleId === "square-sku-blank" && i.severity === "error").length,
+      4,
+      "Blank and non-string squareSkus entries must each emit square-sku-blank error"
+    );
+
+    // Exact ID collision (product and bundle, case/whitespace insensitive)
+    const exactIdRes = rules.validateProductSquareSkus(
+      { id: "frankincense-salve", squareSkus: ["  SLEEP-SALVE  ", "salve-duo"] },
+      skuCtx
+    );
+    assert.strictEqual(
+      exactIdRes.filter((i) => i.ruleId === "square-sku-matches-id" && i.severity === "error")
+        .length,
+      2,
+      "Exact match to another product or bundle ID must emit square-sku-matches-id error"
+    );
+
+    // Prefix ID collision before /, :, |, and whitespace
+    const prefixRes = rules.validateProductSquareSkus(
+      {
+        id: "frankincense-salve",
+        squareSkus: [
+          "sleep-salve/4oz",
+          "sleep-salve:large",
+          "sleep-salve|2oz",
+          "sleep-salve jar",
+          "SALVE-DUO/gift"
+        ]
+      },
+      skuCtx
+    );
+    assert.strictEqual(
+      prefixRes.filter((i) => i.ruleId === "square-sku-prefix-collision" && i.severity === "error")
+        .length,
+      5,
+      "Prefix matching another product or bundle ID before /, :, |, or whitespace must emit square-sku-prefix-collision"
+    );
+
+    // Cross-product (products + productsById) and bundle duplicates
+    const dupRes = rules.validateProductSquareSkus(
+      {
+        id: "frankincense-salve",
+        squareSkus: ["  sleep-reg ", "beard-only", "BUNDLE-DUO"]
+      },
+      skuCtx
+    );
+    assert.strictEqual(
+      dupRes.filter((i) => i.ruleId === "square-sku-duplicate" && i.severity === "error").length,
+      3,
+      "Duplicate SKUs from products, productsById, and bundles must emit square-sku-duplicate error"
+    );
+
+    // Self-matching product.id and own existing SKUs must NOT collide
+    const selfRes = rules.validateProductSquareSkus(
+      {
+        id: "frankincense-salve",
+        squareSkus: ["frankincense-salve", "frankincense-salve/4-oz", "FS-MAIN", "NEW-UNIQUE-SKU"]
+      },
+      skuCtx
+    );
+    assert.strictEqual(
+      selfRes.length,
+      0,
+      "Self-matching product.id and own SKUs must not trigger collisions: " +
+        JSON.stringify(selfRes)
+    );
+
+    // Draft products in draftProductsById must NOT trigger false collisions
+    const draftRes = rules.validateProductSquareSkus(
+      {
+        id: "frankincense-salve",
+        squareSkus: ["draft-salve", "draft-salve/2oz", "DRAFT-SKU"]
+      },
+      skuCtx
+    );
+    assert.strictEqual(
+      draftRes.length,
+      0,
+      "Draft products in draftProductsById must not trigger false collisions: " +
+        JSON.stringify(draftRes)
+    );
+
+    // Offline / missing catalog context still blocks non-array and blank entries, skips cross-catalog lookups
+    const offlineBlankRes = rules.validateProductSquareSkus(
+      { id: "frankincense-salve", squareSkus: ["   ", "sleep-salve", "SLEEP-REG"] },
+      Object.assign({}, skuCtx, { liveDataUnavailable: true })
+    );
+    assert.strictEqual(
+      offlineBlankRes.length,
+      1,
+      "Offline mode must still block blank SKU and skip cross-catalog collisions"
+    );
+    assert.strictEqual(offlineBlankRes[0].ruleId, "square-sku-blank");
+
+    const noCtxRes = rules.validateProductSquareSkus(
+      { id: "frankincense-salve", squareSkus: ["", "sleep-salve"] },
+      {}
+    );
+    assert.strictEqual(noCtxRes.length, 1);
+    assert.strictEqual(noCtxRes[0].ruleId, "square-sku-blank");
+
+    // End-to-end via validateProduct / validateEntry("products", ...)
+    const entryRes = rules.validateEntry(
+      "products",
+      {
+        id: "frankincense-salve",
+        name: "Frankincense Salve",
+        price: 20,
+        category: "salves",
+        ingredients: "Olive oil",
+        squareSkus: ["sleep-salve/2oz"]
+      },
+      skuCtx
+    );
+    assert.strictEqual(entryRes.valid, false, "validateEntry must block colliding squareSkus");
+    assert(
+      entryRes.errors.some((e) => e.ruleId === "square-sku-prefix-collision"),
+      "validateEntry must surface square-sku-prefix-collision error"
+    );
+  }
+  console.log("✓ Gift card option labels and Square SKUs validation verified");
+  // ---------------------------------------------------------------------------
+  // 21. Unified media validation: pre-save image paths, library accept, publish
+  // ---------------------------------------------------------------------------
+  console.log("--- 21. Unified media validation (preSave, config.yml, cms-publish.yml) ---");
+  {
+    const EXPECTED_ACCEPT = "image/jpeg,image/png,image/webp,image/heic,image/heif";
+    const parsedConfig = yaml.load(fs.readFileSync(path.join(ROOT, "admin/config.yml"), "utf8"));
+    const mediaLibCfg =
+      parsedConfig &&
+      parsedConfig.media_libraries &&
+      parsedConfig.media_libraries.default &&
+      parsedConfig.media_libraries.default.config;
+    assert.strictEqual(
+      mediaLibCfg && mediaLibCfg.accept,
+      EXPECTED_ACCEPT,
+      "admin/config.yml media_libraries.default.config.accept must match the field-level accept filter"
+    );
+    assert.strictEqual(
+      mediaLibCfg &&
+        mediaLibCfg.transformations &&
+        mediaLibCfg.transformations.raster_image &&
+        mediaLibCfg.transformations.raster_image.format,
+      "webp",
+      "admin/config.yml must preserve browser-side raster_image -> webp conversion"
+    );
+
+    // Valid image paths (with or without leading slash, including numeric-suffix WebP)
+    for (const validPath of [
+      "assets/img/beard-salve.jpg",
+      "/assets/img/beard-salve.jpeg",
+      "assets/img/logo.png",
+      "/assets/img/img-480.webp",
+      "/assets/img/hero-800.webp",
+      "/assets/img/photo-jpg-192.webp",
+      ""
+    ]) {
+      assert.strictEqual(
+        rules.validateImagePath(validPath, "Main photo", "image").length,
+        0,
+        "Expected valid image path to pass: " + JSON.stringify(validPath)
+      );
+    }
+
+    // Disallowed extensions (.gif, .svg, .avif, .pdf, no extension)
+    for (const badExtPath of [
+      "/assets/img/anim.gif",
+      "assets/img/vector.svg",
+      "/assets/img/modern.avif",
+      "/assets/img/doc.pdf",
+      "/assets/img/no-extension"
+    ]) {
+      const issues = rules.validateImagePath(badExtPath, "Main photo", "image");
+      assert.strictEqual(issues.length, 1, "Expected 1 error for " + badExtPath);
+      assert.strictEqual(issues[0].ruleId, "media-image-extension");
+      assert.strictEqual(issues[0].severity, "error");
+      assert(
+        !/qa-check|optimize-images|cms-publish|\\\./i.test(issues[0].message + " " + issues[0].fix),
+        "Error message must be plain English without internal script names or regexes"
+      );
+    }
+
+    // Unconverted HEIC/HEIF
+    for (const heicPath of ["/assets/img/IMG_1234.heic", "/assets/img/IMG_1234.HEIF"]) {
+      const issues = rules.validateImagePath(heicPath, "Main photo", "image");
+      assert.strictEqual(issues.length, 1, "Expected 1 error for " + heicPath);
+      assert.strictEqual(issues[0].ruleId, "media-image-heic");
+      assert.strictEqual(issues[0].severity, "error");
+    }
+
+    // Uppercase allowed extensions must be blocked to match cms-publish.yml lowercase allow-list
+    for (const upperPath of ["/assets/img/IMG_1234.JPG", "assets/img/photo.WEBP"]) {
+      const issues = rules.validateImagePath(upperPath, "Main photo", "image");
+      assert.strictEqual(issues.length, 1, "Expected 1 error for " + upperPath);
+      assert.strictEqual(issues[0].ruleId, "media-image-extension-case");
+      assert.strictEqual(issues[0].severity, "error");
+    }
+
+    // Paths outside /assets/img/ (external URL, subfolder, traversal, img-optimized)
+    for (const outsidePath of [
+      "https://example.com/photo.jpg",
+      "//assets/img/photo.jpg",
+      "/assets/img/nested/photo.jpg",
+      "/assets/img/../photo.jpg",
+      "/assets/img-optimized/photo-480.webp",
+      "/assets/other/photo.jpg"
+    ]) {
+      const issues = rules.validateImagePath(outsidePath, "Main photo", "image");
+      assert.strictEqual(issues.length, 1, "Expected 1 error for " + outsidePath);
+      assert.strictEqual(issues[0].ruleId, "media-image-path");
+      assert.strictEqual(issues[0].severity, "error");
+    }
+
+    // validateEntry blocks invalid images across all image-bearing CMS targets
+    const prodBadImg = rules.validateEntry(
+      "products",
+      {
+        id: "test-salve",
+        name: "Test Salve",
+        category: "salves",
+        price: 18,
+        image: "/assets/img/hero-800.webp",
+        images: [{ photo: "/assets/img/bad.gif" }],
+        ingredients: ["Shea butter"]
+      },
+      SAMPLE_CONTEXT
+    );
+    assert.strictEqual(prodBadImg.valid, false, "Product gallery .gif must fail validateEntry");
+    assert(
+      prodBadImg.errors.some(
+        (e) => e.ruleId === "media-image-extension" && e.fieldPath === "images.0.photo"
+      ),
+      "Product gallery .gif error must report images.0.photo"
+    );
+
+    const journalBadImg = rules.validateEntry("journal", {
+      slug: "test-post",
+      title: "Test Post",
+      image: "/assets/img/raw.heic"
+    });
+    assert.strictEqual(journalBadImg.valid, false, "Journal .heic image must fail validateEntry");
+    assert(journalBadImg.errors.some((e) => e.ruleId === "media-image-heic"));
+
+    const eventsBadImg = rules.validateEntry("events", {
+      upcoming: [{ title: "Market", image: "/assets/img/sub/flyer.jpg" }],
+      workshops: [{ title: "Balm Class", image: "/assets/img/ticket.svg" }]
+    });
+    assert.strictEqual(eventsBadImg.valid, false, "Events invalid images must fail validateEntry");
+    assert(
+      eventsBadImg.errors.some(
+        (e) => e.ruleId === "media-image-path" && e.fieldPath === "upcoming.0.image"
+      ) &&
+        eventsBadImg.errors.some(
+          (e) => e.ruleId === "media-image-extension" && e.fieldPath === "workshops.0.image"
+        ),
+      "Events validation must catch both upcoming and workshop invalid images"
+    );
+
+    const reviewsBadImg = rules.validateEntry("reviews", {
+      reviews: [{ name: "Alex", photos: [{ photo: "/assets/img/review.avif" }] }]
+    });
+    assert.strictEqual(reviewsBadImg.valid, false, "Review .avif photo must fail validateEntry");
+
+    const contentBadImg = rules.validateEntry("content", {
+      home: { heroImage: "https://cdn.example.com/hero.jpg" }
+    });
+    assert.strictEqual(
+      contentBadImg.valid,
+      false,
+      "Content external heroImage URL must fail validateEntry"
+    );
+
+    const socialBadImg = rules.validateEntry("socialFeed", {
+      posts: [{ id: "ugc-1", image: "/assets/img/post.gif" }]
+    });
+    assert.strictEqual(socialBadImg.valid, false, "Social feed .gif must fail validateEntry");
+
+    // Pre-save hook in admin/cms-labels.js blocks Save and populates banner
+    const mockBanner = {
+      hidden: true,
+      innerHTML: "",
+      textContent: "",
+      children: [],
+      setAttribute() {},
+      removeAttribute() {},
+      appendChild(child) {
+        this.children.push(child);
+      },
+      querySelector() {
+        return null;
+      }
+    };
+    let preSaveBlocked = false;
+    let preSaveErrorMsg = "";
+    try {
+      cmsLabels.handlePreSaveValidate(
+        {
+          entry: {
+            collection: "products",
+            slug: "test-salve",
+            data: {
+              id: "test-salve",
+              name: "Test Salve",
+              category: "salves",
+              price: 18,
+              image: "/assets/img/bad-upload.svg",
+              ingredients: ["Shea butter"]
+            }
+          }
+        },
+        {
+          context: SAMPLE_CONTEXT,
+          banner: mockBanner,
+          hash: "#/collections/products/entries/test-salve"
+        }
+      );
+    } catch (err) {
+      preSaveBlocked = true;
+      preSaveErrorMsg = err.message;
+    }
+    assert.strictEqual(
+      preSaveBlocked,
+      true,
+      "handlePreSaveValidate must block Save when an entry references a .svg image"
+    );
+    assert(
+      preSaveErrorMsg.includes("Save blocked") && preSaveErrorMsg.includes("unsupported file type"),
+      "Pre-save error must explain unsupported file type in plain English: " + preSaveErrorMsg
+    );
+
+    // Numeric-suffix .webp passes preSave cleanly
+    let numericPreSavePassed = true;
+    try {
+      cmsLabels.handlePreSaveValidate(
+        {
+          entry: {
+            collection: "products",
+            slug: "test-salve",
+            data: {
+              id: "test-salve",
+              name: "Test Salve",
+              category: "salves",
+              price: 18,
+              image: "/assets/img/img-480.webp",
+              ingredients: ["Shea butter"]
+            }
+          }
+        },
+        {
+          context: SAMPLE_CONTEXT,
+          banner: mockBanner,
+          hash: "#/collections/products/entries/test-salve"
+        }
+      );
+    } catch {
+      numericPreSavePassed = false;
+    }
+    assert.strictEqual(
+      numericPreSavePassed,
+      true,
+      "handlePreSaveValidate must allow numeric-suffix .webp paths like /assets/img/img-480.webp"
+    );
+
+    // Verify .github/workflows/cms-publish.yml lists all four allowed extensions in rejection message
+    const cmsPublishSrc = fs.readFileSync(
+      path.join(ROOT, ".github/workflows/cms-publish.yml"),
+      "utf8"
+    );
+    assert(
+      /assets\/img\)\s*\n\s*case "\$1" in \*\.jpg \| \*\.jpeg \| \*\.png \| \*\.webp\) return 0 ;; esac/.test(
+        cmsPublishSrc
+      ),
+      "cms-publish.yml is_allowed_path must stay aligned on lowercase .jpg, .jpeg, .png, .webp directly under assets/img"
+    );
+    assert(
+      cmsPublishSrc.includes("lowercase .jpg, .jpeg, .png, or .webp"),
+      "cms-publish.yml rejection message must list all four allowed extensions (.jpg, .jpeg, .png, .webp)"
+    );
+  }
+  console.log("✓ Unified media validation verified");
+  // ---------------------------------------------------------------------------
+  // SERP title length checks (product name/seoTitle, journal title/seoTitle, content journal.title)
+  // ---------------------------------------------------------------------------
+  console.log("--- Testing SERP title length validation rules ---");
+  {
+    assert.strictEqual(rules.SERP_TITLE_MAX, 60, "SERP_TITLE_MAX must be exported as 60");
+
+    const exact60 = "Small-Batch Botanical Salve Crafted for Appalachian Evenings";
+    const over60 = "Small-Batch Botanical Salve Crafted for Quiet Appalachian Evenings";
+    assert.strictEqual(exact60.length, 60);
+    assert(over60.length > 60);
+
+    // 1. Products: short & exact 60 pass with 0 title issues
+    const shortProd = rules.validateEntry(
+      "products",
+      {
+        id: "test-salve",
+        name: "Cedarwood Salve",
+        price: 18,
+        category: "salves",
+        ingredients: ["Olive oil", "Beeswax"]
+      },
+      SAMPLE_CONTEXT
+    );
+    assert.strictEqual(shortProd.valid, true, "Short product name passes");
+    assert.strictEqual(
+      shortProd.issues.filter((i) => i.ruleId.includes("title")).length,
+      0,
+      "Short product name emits no SERP title issues"
+    );
+
+    const exact60Prod = rules.validateEntry(
+      "products",
+      {
+        id: "exact-salve",
+        name: exact60,
+        price: 18,
+        category: "salves",
+        ingredients: ["Olive oil", "Beeswax"]
+      },
+      SAMPLE_CONTEXT
+    );
+    assert.strictEqual(exact60Prod.valid, true, "Exact 60-char product name passes");
+    assert.strictEqual(
+      exact60Prod.issues.filter((i) => i.ruleId.includes("title")).length,
+      0,
+      "Exact 60-char product name emits no SERP title issues"
+    );
+
+    // Over-60 product name with blank seoTitle -> warning (non-blocking)
+    const longProd = rules.validateEntry(
+      "products",
+      {
+        id: "long-salve",
+        name: over60,
+        seoTitle: "",
+        price: 18,
+        category: "salves",
+        ingredients: ["Olive oil", "Beeswax"]
+      },
+      SAMPLE_CONTEXT
+    );
+    assert.strictEqual(
+      longProd.valid,
+      true,
+      "Over-60 product name without seoTitle does not block"
+    );
+    assert.strictEqual(longProd.errors.length, 0);
+    assert(
+      longProd.warnings.some(
+        (w) => w.ruleId === "product-title-serp-length" && w.fieldPath === "name"
+      ),
+      "Over-60 product name without seoTitle emits product-title-serp-length warning"
+    );
+
+    // Over-60 product name with valid <=60 seoTitle -> 0 title issues
+    const longProdWithSeo = rules.validateEntry(
+      "products",
+      {
+        id: "long-salve-seo",
+        name: over60,
+        seoTitle: exact60,
+        price: 18,
+        category: "salves",
+        ingredients: ["Olive oil", "Beeswax"]
+      },
+      SAMPLE_CONTEXT
+    );
+    assert.strictEqual(longProdWithSeo.valid, true);
+    assert.strictEqual(
+      longProdWithSeo.issues.filter((i) => i.ruleId.includes("title")).length,
+      0,
+      "Valid <=60 seoTitle suppresses primary title warning on product"
+    );
+
+    // Over-60 product seoTitle -> blocking error
+    const longProdSeoErr = rules.validateEntry(
+      "products",
+      {
+        id: "long-seo-salve",
+        name: "Short Salve",
+        seoTitle: over60,
+        price: 18,
+        category: "salves",
+        ingredients: ["Olive oil", "Beeswax"]
+      },
+      SAMPLE_CONTEXT
+    );
+    assert.strictEqual(longProdSeoErr.valid, false, "Over-60 product seoTitle must block save");
+    assert(
+      longProdSeoErr.errors.some(
+        (e) => e.ruleId === "product-seo-title-too-long" && e.fieldPath === "seoTitle"
+      ),
+      "Over-60 product seoTitle emits product-seo-title-too-long error"
+    );
+
+    // 2. Journal posts: exact 60 passes, over-60 primary warns, valid seoTitle suppresses, over-60 seoTitle errors
+    const exact60Post = rules.validateEntry(
+      "journal",
+      { id: "exact-post", title: exact60 },
+      SAMPLE_CONTEXT
+    );
+    assert.strictEqual(exact60Post.valid, true);
+    assert.strictEqual(exact60Post.issues.length, 0, "Exact 60-char journal post title passes");
+
+    const longPost = rules.validateEntry(
+      "journal",
+      { id: "long-post", title: over60 },
+      SAMPLE_CONTEXT
+    );
+    assert.strictEqual(
+      longPost.valid,
+      true,
+      "Over-60 journal post title is a non-blocking warning"
+    );
+    assert.strictEqual(longPost.errors.length, 0);
+    assert(
+      longPost.warnings.some(
+        (w) => w.ruleId === "journal-title-serp-length" && w.fieldPath === "title"
+      ),
+      "Over-60 journal post title emits journal-title-serp-length warning"
+    );
+
+    const longPostWithSeo = rules.validateEntry(
+      "journal",
+      { id: "long-post-seo", title: over60, seoTitle: exact60 },
+      SAMPLE_CONTEXT
+    );
+    assert.strictEqual(longPostWithSeo.valid, true);
+    assert.strictEqual(
+      longPostWithSeo.issues.length,
+      0,
+      "Valid <=60 seoTitle suppresses primary title warning on journal post"
+    );
+
+    const longPostSeoErr = rules.validateEntry(
+      "journal",
+      { id: "long-post-seo-err", title: over60, seoTitle: over60 },
+      SAMPLE_CONTEXT
+    );
+    assert.strictEqual(longPostSeoErr.valid, false, "Over-60 journal seoTitle must block save");
+    assert(
+      longPostSeoErr.errors.some(
+        (e) => e.ruleId === "journal-seo-title-too-long" && e.fieldPath === "seoTitle"
+      ),
+      "Over-60 journal seoTitle emits journal-seo-title-too-long error"
+    );
+    assert.strictEqual(
+      longPostSeoErr.warnings.filter((w) => w.ruleId === "journal-title-serp-length").length,
+      0,
+      "When seoTitle is populated, primary title warning is not emitted alongside seoTitle error"
+    );
+
+    // 3. Content singleton journal.title: exact 60 passes, over-60 warns
+    const exact60Content = rules.validateEntry("content", { journal: { title: exact60 } });
+    assert.strictEqual(exact60Content.valid, true);
+    assert.strictEqual(exact60Content.issues.length, 0, "Exact 60-char journal.title passes");
+
+    const longContent = rules.validateEntry("content", { journal: { title: over60 } });
+    assert.strictEqual(longContent.valid, true, "Over-60 journal.title is a non-blocking warning");
+    assert.strictEqual(longContent.errors.length, 0);
+    assert(
+      longContent.warnings.some(
+        (w) => w.ruleId === "content-journal-title-serp-length" && w.fieldPath === "journal.title"
+      ),
+      "Over-60 journal.title emits content-journal-title-serp-length warning"
+    );
+  }
+  console.log("✓ SERP title length validation rules verified");
+
+  // --- 22. Build-Your-Own Box (shop.customBox) validation ---
+  console.log("--- 22. Build-Your-Own Box (shop.customBox) validation ---");
+  {
+    assert.strictEqual(
+      typeof rules.validateCustomBox,
+      "function",
+      "CmsValidationRules must export validateCustomBox"
+    );
+    assert.strictEqual(
+      typeof rules.isCustomBoxEligibleProduct,
+      "function",
+      "CmsValidationRules must export isCustomBoxEligibleProduct"
+    );
+    assert.strictEqual(
+      typeof rules.countEligibleCustomBoxProducts,
+      "function",
+      "CmsValidationRules must export countEligibleCustomBoxProducts"
+    );
+
+    const sampleCats = ["salves", "body", "soaks", "potions", "ritual", "apparel", "gift-cards"];
+    const sampleProducts = [
+      { id: "p-salve-1", category: "salves", inStock: true, stock: 5 },
+      {
+        id: "p-body-1",
+        category: "body",
+        inStock: true,
+        variants: {
+          name: "Scent",
+          options: [
+            { label: "Cedar", priceDelta: 0, soldOut: true },
+            { label: "Clove", priceDelta: 2, soldOut: false }
+          ]
+        }
+      },
+      { id: "p-soak-1", category: "soaks", inStock: true },
+      { id: "p-soldout", category: "salves", inStock: false },
+      { id: "p-zero-stock", category: "salves", inStock: true, stock: 0 },
+      { id: "p-coming", category: "salves", inStock: true, comingSoon: true },
+      { id: "p-draft", category: "salves", inStock: true, draft: true },
+      {
+        id: "p-all-variants-out",
+        category: "salves",
+        inStock: true,
+        variants: {
+          name: "Size",
+          options: [{ label: "2 oz", soldOut: true }]
+        }
+      },
+      { id: "yallternative-gift-card", category: "salves", inStock: true },
+      { id: "p-tee", category: "apparel", inStock: true }
+    ];
+
+    const validBox = {
+      minItems: 3,
+      maxItems: 5,
+      discountPercent: 10,
+      eligibleCategories: ["salves", "body", "soaks", "potions", "ritual"]
+    };
+
+    assert.strictEqual(
+      rules.countEligibleCustomBoxProducts(sampleProducts, validBox),
+      3,
+      "countEligibleCustomBoxProducts counts only sellable eligible products (including open upgraded variants)"
+    );
+    assert.strictEqual(
+      rules.validateCustomBox(validBox, sampleCats, sampleProducts).length,
+      0,
+      "Valid customBox with 3 eligible products passes with zero issues"
+    );
+
+    // Inverted minItems > maxItems via validateEntry("storeConfig", ...)
+    const invertedResult = rules.validateEntry(
+      "storeConfig",
+      {
+        categories: sampleCats.map((id) => ({ id, label: id })),
+        shop: {
+          customBox: {
+            minItems: 6,
+            maxItems: 4,
+            discountPercent: 10,
+            eligibleCategories: ["salves", "body", "soaks"]
+          }
+        }
+      },
+      { products: sampleProducts }
+    );
+    assert.strictEqual(
+      invertedResult.valid,
+      false,
+      "Saving storeConfig with minItems: 6 and maxItems: 4 must fail validation"
+    );
+    const invErr = invertedResult.errors.find((e) => e.ruleId === "custom-box-range-inverted");
+    assert(invErr, "Inverted range emits custom-box-range-inverted blocking error");
+    assert(
+      /Minimum items in a box/i.test(invErr.message) &&
+        /Maximum items in a box/i.test(invErr.message) &&
+        !/minItems|maxItems/.test(invErr.message),
+      "Inverted range message uses plain-language CMS labels without raw JSON keys"
+    );
+
+    // Out-of-bounds min/max/discount & non-integer limits
+    const boundsIssues = rules.validateCustomBox(
+      {
+        minItems: 1,
+        maxItems: 21,
+        discountPercent: 95,
+        eligibleCategories: ["salves"]
+      },
+      sampleCats,
+      sampleProducts
+    );
+    assert(boundsIssues.some((i) => i.ruleId === "custom-box-min-items" && i.severity === "error"));
+    assert(boundsIssues.some((i) => i.ruleId === "custom-box-max-items" && i.severity === "error"));
+    assert(
+      boundsIssues.some((i) => i.ruleId === "custom-box-discount-percent" && i.severity === "error")
+    );
+
+    const floatIssues = rules.validateCustomBox(
+      {
+        minItems: 2.5,
+        maxItems: 4.5,
+        discountPercent: -1,
+        eligibleCategories: ["salves"]
+      },
+      sampleCats,
+      sampleProducts
+    );
+    assert(floatIssues.some((i) => i.ruleId === "custom-box-min-items" && i.severity === "error"));
+    assert(floatIssues.some((i) => i.ruleId === "custom-box-max-items" && i.severity === "error"));
+    assert(
+      floatIssues.some((i) => i.ruleId === "custom-box-discount-percent" && i.severity === "error")
+    );
+
+    // Unknown category ID
+    const unknownCatResult = rules.validateEntry(
+      "storeConfig",
+      {
+        categories: sampleCats.map((id) => ({ id, label: id })),
+        shop: {
+          customBox: {
+            minItems: 2,
+            maxItems: 4,
+            discountPercent: 10,
+            eligibleCategories: ["salves", "body", "ghost-category"]
+          }
+        }
+      },
+      { products: sampleProducts }
+    );
+    assert.strictEqual(unknownCatResult.valid, false, "Unknown category ID must block save");
+    assert(
+      unknownCatResult.errors.some(
+        (e) => e.ruleId === "custom-box-unknown-category" && e.message.includes("ghost-category")
+      ),
+      "Unknown category emits custom-box-unknown-category error naming the invalid ID"
+    );
+
+    // Insufficient eligible products when live product data is available
+    const narrowResult = rules.validateEntry(
+      "storeConfig",
+      {
+        categories: sampleCats.map((id) => ({ id, label: id })),
+        shop: {
+          customBox: {
+            minItems: 3,
+            maxItems: 5,
+            discountPercent: 10,
+            eligibleCategories: ["salves"]
+          }
+        }
+      },
+      { products: sampleProducts }
+    );
+    assert.strictEqual(
+      narrowResult.valid,
+      false,
+      "Fewer than minItems sellable eligible products must block save when live products exist"
+    );
+    assert(
+      narrowResult.errors.some((e) => e.ruleId === "custom-box-insufficient-products"),
+      "Insufficient eligible pool emits custom-box-insufficient-products error"
+    );
+
+    // Non-blocking warning when live product data is unavailable
+    const offlineResult = rules.validateEntry(
+      "storeConfig",
+      {
+        categories: sampleCats.map((id) => ({ id, label: id })),
+        shop: {
+          customBox: {
+            minItems: 3,
+            maxItems: 5,
+            discountPercent: 10,
+            eligibleCategories: ["salves"]
+          }
+        }
+      },
+      { products: [], liveDataUnavailable: true }
+    );
+    assert.strictEqual(
+      offlineResult.valid,
+      true,
+      "Unavailable live product data must emit a non-blocking warning instead of blocking save"
+    );
+    assert(
+      offlineResult.warnings.some((w) => w.ruleId === "custom-box-eligible-pool-unverified"),
+      "Unavailable live product data emits custom-box-eligible-pool-unverified warning"
+    );
+
+    // Production catalog-config.json must pass with zero warnings or errors
+    const prodConfig = JSON.parse(
+      fs.readFileSync(path.join(ROOT, "assets/data/catalog-config.json"), "utf8")
+    );
+    const prodCatalog = JSON.parse(
+      fs.readFileSync(path.join(ROOT, "assets/data/products.json"), "utf8")
+    );
+    const prodCatIds = (prodConfig.categories || []).map((c) => c && c.id).filter(Boolean);
+    const prodBoxIssues = rules.validateCustomBox(
+      prodConfig.shop && prodConfig.shop.customBox,
+      prodCatIds,
+      prodCatalog.products || []
+    );
+    assert.strictEqual(
+      prodBoxIssues.length,
+      0,
+      "Production catalog-config.json customBox must pass with zero issues"
+    );
+  }
+  console.log("✓ Build-Your-Own Box validation rules verified");
+
+  // ---------------------------------------------------------------------------
+  // SERP 155-char blurb limits & cross-entry SERP uniqueness
+  // ---------------------------------------------------------------------------
+  console.log("--- Testing SERP 155-char blurb limits and cross-entry uniqueness ---");
+  {
+    const siteMeta = require("./lib/site-metadata.js");
+    assert.strictEqual(rules.SERP_DESC_MAX, 155, "SERP_DESC_MAX must be exported as 155");
+
+    // 1. Parity with scripts/lib/site-metadata.js#truncateForMeta
+    const longSample =
+      "Small-batch botanical salve crafted in the Appalachian foothills with raw shea butter, cold-pressed olive oil, lavender, chamomile, beeswax, and soothing magnesium for evening rest.";
+    assert.strictEqual(
+      rules.truncateForMeta(longSample, 155),
+      siteMeta.truncateForMeta(longSample, 155),
+      "truncateForMeta in cms-validation-rules.js must match scripts/lib/site-metadata.js"
+    );
+    assert(rules.truncateForMeta(longSample, 155).length <= 155);
+
+    // 2. resolveSerpTitle mirrors build-site-data.js#pdpPageTitle
+    assert.strictEqual(
+      rules.resolveSerpTitle("Sleep Salve", ""),
+      "Sleep Salve | Y'allternative Living"
+    );
+    assert.strictEqual(
+      rules.resolveSerpTitle("Y'allternative Gift Card", ""),
+      "Y'allternative Gift Card"
+    );
+    assert.strictEqual(
+      rules.resolveSerpTitle("Sleep Salve", "Custom Tab | Brand"),
+      "Custom Tab | Brand"
+    );
+
+    // 3. Explicit product description & journal seoDescription <= 155 pass; > 155 block
+    const exact155 = "A".repeat(155);
+    const over155 = "A".repeat(156);
+
+    const exactProdDesc = rules.validateEntry(
+      "products",
+      {
+        id: "exact-desc-prod",
+        name: "Exact Desc Salve",
+        description: exact155,
+        price: 18,
+        category: "salves",
+        ingredients: ["Olive oil", "Beeswax"]
+      },
+      SAMPLE_CONTEXT
+    );
+    assert.strictEqual(exactProdDesc.valid, true, "Exact 155-char product description must pass");
+
+    const overProdDesc = rules.validateEntry(
+      "products",
+      {
+        id: "over-desc-prod",
+        name: "Over Desc Salve",
+        description: over155,
+        price: 18,
+        category: "salves",
+        ingredients: ["Olive oil", "Beeswax"]
+      },
+      SAMPLE_CONTEXT
+    );
+    assert.strictEqual(overProdDesc.valid, false, "Over-155 product description must block save");
+    assert(
+      overProdDesc.errors.some(
+        (e) => e.ruleId === "product-serp-description-too-long" && e.fieldPath === "description"
+      ),
+      "Over-155 product description emits product-serp-description-too-long error"
+    );
+
+    const overJournalDesc = rules.validateEntry(
+      "journal",
+      {
+        id: "over-desc-post",
+        title: "Over Desc Journal Post",
+        seoDescription: over155
+      },
+      SAMPLE_CONTEXT
+    );
+    assert.strictEqual(
+      overJournalDesc.valid,
+      false,
+      "Over-155 journal seoDescription must block save"
+    );
+    assert(
+      overJournalDesc.errors.some(
+        (e) => e.ruleId === "journal-serp-description-too-long" && e.fieldPath === "seoDescription"
+      ),
+      "Over-155 journal seoDescription emits journal-serp-description-too-long error"
+    );
+
+    // 4. Fallback product blurb & journal excerpt/summary > 155 emit non-blocking warnings
+    const longFallbackProd = rules.validateEntry(
+      "products",
+      {
+        id: "long-blurb-prod",
+        name: "Long Blurb Salve",
+        blurb: longSample,
+        price: 18,
+        category: "salves",
+        ingredients: ["Olive oil", "Beeswax"]
+      },
+      SAMPLE_CONTEXT
+    );
+    assert.strictEqual(
+      longFallbackProd.valid,
+      true,
+      "Over-155 fallback product blurb must warn without blocking"
+    );
+    assert(
+      longFallbackProd.warnings.some(
+        (w) => w.ruleId === "product-blurb-serp-length" && w.fieldPath === "blurb"
+      ),
+      "Over-155 fallback product blurb emits product-blurb-serp-length warning"
+    );
+
+    const suppressedFallbackProd = rules.validateEntry(
+      "products",
+      {
+        id: "long-blurb-with-desc",
+        name: "Suppressed Blurb Salve",
+        blurb: longSample,
+        description: "Short custom search blurb for this salve.",
+        price: 18,
+        category: "salves",
+        ingredients: ["Olive oil", "Beeswax"]
+      },
+      SAMPLE_CONTEXT
+    );
+    assert.strictEqual(suppressedFallbackProd.valid, true);
+    assert.strictEqual(
+      suppressedFallbackProd.warnings.filter((w) => w.ruleId === "product-blurb-serp-length")
+        .length,
+      0,
+      "Explicit <=155 product description suppresses fallback blurb warning"
+    );
+
+    const longFallbackJournal = rules.validateEntry(
+      "journal",
+      {
+        id: "long-excerpt-post",
+        title: "Long Excerpt Post",
+        excerpt: longSample
+      },
+      SAMPLE_CONTEXT
+    );
+    assert.strictEqual(
+      longFallbackJournal.valid,
+      true,
+      "Over-155 fallback journal excerpt must warn without blocking"
+    );
+    assert(
+      longFallbackJournal.warnings.some(
+        (w) => w.ruleId === "journal-excerpt-serp-length" && w.fieldPath === "excerpt"
+      ),
+      "Over-155 fallback journal excerpt emits journal-excerpt-serp-length warning"
+    );
+
+    const longSummaryJournal = rules.validateEntry(
+      "journal",
+      {
+        id: "long-summary-post",
+        title: "Long Summary Post",
+        summary: longSample
+      },
+      SAMPLE_CONTEXT
+    );
+    assert.strictEqual(longSummaryJournal.valid, true);
+    assert(
+      longSummaryJournal.warnings.some(
+        (w) => w.ruleId === "journal-excerpt-serp-length" && w.fieldPath === "summary"
+      ),
+      "Over-155 fallback journal summary emits journal-excerpt-serp-length warning"
+    );
+
+    // 5. Cross-entry SERP uniqueness (product vs product, journal vs journal, product vs journal)
+    const sharedPrefix =
+      "Whipped small-batch botanical salve crafted in the Appalachian foothills with raw shea butter, cold-pressed olive oil, lavender, chamomile, beeswax, and soothing cedarwood";
+    const serpCtx = {
+      products: [
+        {
+          id: "sleep-salve",
+          name: "Sleep Salve",
+          blurb: sharedPrefix + " for bedtime rituals.",
+          price: 20,
+          category: "salves"
+        },
+        {
+          id: "draft-salve",
+          name: "Draft Only Salve",
+          blurb: "Draft only blurb text.",
+          draft: true,
+          price: 20,
+          category: "salves"
+        }
+      ],
+      productsById: {
+        "sleep-salve": {
+          id: "sleep-salve",
+          name: "Sleep Salve",
+          blurb: sharedPrefix + " for bedtime rituals.",
+          price: 20,
+          category: "salves"
+        }
+      },
+      journalPosts: [
+        {
+          id: "bedtime-ritual-notes",
+          title: "Bedtime Ritual Notes",
+          seoTitle: "",
+          seoDescription: "",
+          excerpt: "Quiet evening routines with botanical salves and warm tea.",
+          summary: ""
+        }
+      ]
+    };
+
+    // Duplicate title: product vs product
+    const dupProdTitle = rules.validateEntry(
+      "products",
+      {
+        id: "sleep-salve-copy",
+        name: "Sleep Salve",
+        blurb: "Unique short product blurb.",
+        price: 20,
+        category: "salves",
+        ingredients: ["Olive oil", "Beeswax"]
+      },
+      serpCtx
+    );
+    assert.strictEqual(dupProdTitle.valid, false, "Duplicate product title must block save");
+    const dupProdTitleErr = dupProdTitle.errors.find(
+      (e) => e.ruleId === "product-serp-title-duplicate"
+    );
+    assert(dupProdTitleErr, "Must emit product-serp-title-duplicate error");
+    assert(
+      dupProdTitleErr.message.includes("Sleep Salve") &&
+        dupProdTitleErr.message.includes("sleep-salve"),
+      "Error message must name conflicting product"
+    );
+
+    // Duplicate truncated description: two blurbs > 155 sharing the same opening 155 chars
+    const dupTruncDesc = rules.validateEntry(
+      "products",
+      {
+        id: "cedar-salve",
+        name: "Cedar Salve",
+        blurb: sharedPrefix + " for trail recovery.",
+        price: 20,
+        category: "salves",
+        ingredients: ["Olive oil", "Beeswax"]
+      },
+      serpCtx
+    );
+    assert.strictEqual(
+      dupTruncDesc.valid,
+      false,
+      "Duplicate 155-char truncated description must block save"
+    );
+    const dupDescErr = dupTruncDesc.errors.find(
+      (e) => e.ruleId === "product-serp-description-duplicate"
+    );
+    assert(dupDescErr, "Must emit product-serp-description-duplicate error");
+    assert(
+      dupDescErr.message.includes("Sleep Salve") && dupDescErr.fix.includes("Sleep Salve"),
+      "Duplicate description error and fix text must name conflicting entry"
+    );
+
+    // Cross-collection collision: journal post colliding with product title & description
+    const journalVsProduct = rules.validateEntry(
+      "journal",
+      {
+        id: "sleep-salve",
+        title: "Sleep Salve",
+        seoDescription: rules.truncateForMeta(sharedPrefix + " for bedtime rituals.", 155)
+      },
+      serpCtx
+    );
+    assert.strictEqual(
+      journalVsProduct.valid,
+      false,
+      "Journal post sharing product SERP title/description must block even with same slug"
+    );
+    assert(
+      journalVsProduct.errors.some((e) => e.ruleId === "journal-serp-title-duplicate"),
+      "Journal post emits journal-serp-title-duplicate against product"
+    );
+    assert(
+      journalVsProduct.errors.some((e) => e.ruleId === "journal-serp-description-duplicate"),
+      "Journal post emits journal-serp-description-duplicate against product"
+    );
+
+    // Cross-collection collision: product colliding with journal post
+    const productVsJournal = rules.validateEntry(
+      "products",
+      {
+        id: "bedtime-kit",
+        name: "Bedtime Ritual Notes",
+        description: "Quiet evening routines with botanical salves and warm tea.",
+        price: 22,
+        category: "salves",
+        ingredients: ["Olive oil", "Beeswax"]
+      },
+      serpCtx
+    );
+    assert.strictEqual(
+      productVsJournal.valid,
+      false,
+      "Product colliding with journal post SERP title/description must block"
+    );
+    assert(
+      productVsJournal.errors.some(
+        (e) =>
+          e.ruleId === "product-serp-title-duplicate" && e.message.includes("Bedtime Ritual Notes")
+      ),
+      "Product title collision names conflicting journal post"
+    );
+    assert(
+      productVsJournal.errors.some(
+        (e) =>
+          e.ruleId === "product-serp-description-duplicate" &&
+          e.message.includes("Bedtime Ritual Notes")
+      ),
+      "Product description collision names conflicting journal post"
+    );
+
+    // Self-edit bypass: editing existing product or journal post with same id must NOT collide with itself
+    const selfProductEdit = rules.validateEntry(
+      "products",
+      {
+        id: "sleep-salve",
+        name: "Sleep Salve",
+        blurb: sharedPrefix + " for bedtime rituals.",
+        price: 20,
+        category: "salves",
+        ingredients: ["Olive oil", "Beeswax"]
+      },
+      serpCtx
+    );
+    assert.strictEqual(
+      selfProductEdit.valid,
+      true,
+      "Editing existing product must skip self-match"
+    );
+
+    const selfJournalEdit = rules.validateEntry(
+      "journal",
+      {
+        id: "bedtime-ritual-notes",
+        title: "Bedtime Ritual Notes",
+        excerpt: "Quiet evening routines with botanical salves and warm tea."
+      },
+      serpCtx
+    );
+    assert.strictEqual(
+      selfJournalEdit.valid,
+      true,
+      "Editing existing journal post must skip self-match"
+    );
+
+    // Draft bypass: draft entry skips duplicate checks, and draft siblings are ignored
+    const draftDupProd = rules.validateEntry(
+      "products",
+      {
+        id: "sleep-salve-draft-copy",
+        name: "Sleep Salve",
+        blurb: sharedPrefix + " for bedtime rituals.",
+        draft: true,
+        price: 20,
+        category: "salves",
+        ingredients: ["Olive oil", "Beeswax"]
+      },
+      serpCtx
+    );
+    assert.strictEqual(draftDupProd.valid, true, "Draft product must bypass duplicate SERP checks");
+
+    const draftDupJournal = rules.validateEntry(
+      "journal",
+      {
+        id: "bedtime-draft-copy",
+        title: "Bedtime Ritual Notes",
+        excerpt: "Quiet evening routines with botanical salves and warm tea.",
+        draft: true
+      },
+      serpCtx
+    );
+    assert.strictEqual(
+      draftDupJournal.valid,
+      true,
+      "Draft journal post must bypass duplicate SERP checks"
+    );
+
+    const vsDraftSibling = rules.validateEntry(
+      "products",
+      {
+        id: "live-salve-new",
+        name: "Draft Only Salve",
+        blurb: "Draft only blurb text.",
+        price: 20,
+        category: "salves",
+        ingredients: ["Olive oil", "Beeswax"]
+      },
+      serpCtx
+    );
+    assert.strictEqual(
+      vsDraftSibling.valid,
+      true,
+      "Live entry must not collide with a draft sibling in context"
+    );
+
+    // liveDataUnavailable bypass: do not false-block when sibling data is unavailable
+    const offlineDup = rules.validateEntry(
+      "products",
+      {
+        id: "offline-copy",
+        name: "Sleep Salve",
+        blurb: sharedPrefix + " for bedtime rituals.",
+        price: 20,
+        category: "salves",
+        ingredients: ["Olive oil", "Beeswax"]
+      },
+      Object.assign({}, serpCtx, { liveDataUnavailable: true })
+    );
+    assert.strictEqual(
+      offlineDup.valid,
+      true,
+      "liveDataUnavailable: true must skip duplicate SERP checks"
+    );
+
+    // 6. admin/config.yml enforces maxlength: 155 on product description and journal seoDescription
+    const configYml = fs.readFileSync(path.join(ROOT, "admin/config.yml"), "utf8");
+    assert(
+      /name:\s*description[\s\S]{0,220}maxlength:\s*155/.test(configYml),
+      "admin/config.yml product description must set maxlength: 155"
+    );
+    assert(
+      /name:\s*seoDescription[\s\S]{0,220}maxlength:\s*155/.test(configYml),
+      "admin/config.yml journal seoDescription must set maxlength: 155"
+    );
+
+    // 7. assets/data/journal-refs.json exports seoTitle, seoDescription, excerpt, and summary
+    const journalRefs = JSON.parse(
+      fs.readFileSync(path.join(ROOT, "assets/data/journal-refs.json"), "utf8")
+    );
+    assert(
+      Array.isArray(journalRefs.posts) && journalRefs.posts.length > 0,
+      "journal-refs.json must contain published journal posts"
+    );
+    for (const jp of journalRefs.posts) {
+      for (const field of ["seoTitle", "seoDescription", "excerpt", "summary"]) {
+        assert.strictEqual(
+          typeof jp[field],
+          "string",
+          `journal-refs.json post "${jp.id}" must export string field "${field}"`
+        );
+      }
+    }
+  }
+  console.log("✓ SERP 155-char blurb limits and cross-entry uniqueness verified");
   console.log("==================================================");
   console.log("Shared CMS Validation Rules: All tests passed.");
   console.log("==================================================");

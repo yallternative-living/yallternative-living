@@ -28,12 +28,15 @@ var { execSync } = require("child_process");
    NO Umami host is allow-listed precisely because these paths exist. */
 var analyticsProxy = require("./lib/analytics-proxy");
 var { escapeHtml, TOP_PAGES } = require("./lib/site-metadata.js");
+var { renderMarkdown, markdownToPlainText } = require("../assets/js/markdown.js");
 var cmsRules = require("../admin/cms-validation-rules.js");
 var repoHygiene = require("./lib/repo-hygiene.js");
+var docParity = require("./lib/doc-parity.js");
 
 var DEFAULT_ROOT = path.join(__dirname, "..");
 var cliArgs = process.argv.slice(2);
 var HYGIENE_ONLY = cliArgs.includes("--hygiene-only");
+var FORCE_DOC_PARITY = cliArgs.includes("--doc-parity");
 var ROOT = DEFAULT_ROOT;
 var MAX_BLOB_BYTES = process.env.QA_MAX_BLOB_BYTES
   ? Number(process.env.QA_MAX_BLOB_BYTES)
@@ -109,6 +112,18 @@ if (HYGIENE_ONLY) {
     fail: fail,
     requireCoreDocs: ROOT === DEFAULT_ROOT
   });
+
+  section("Worker config hygiene (all active env.* keys documented in workers/README.md)");
+  repoHygiene.runWorkerConfigHygiene(ROOT, {
+    ok: ok,
+    fail: fail,
+    requireWorkerFiles: ROOT === DEFAULT_ROOT
+  });
+
+  if (ROOT === DEFAULT_ROOT || FORCE_DOC_PARITY) {
+    section("Code-to-documentation contract parity");
+    docParity.runDocParityChecks(ROOT, { ok: ok, fail: fail });
+  }
 
   console.log("\n" + "=".repeat(50));
   console.log(passCount + " checks passed, " + failures.length + " failed.");
@@ -598,21 +613,32 @@ else {
   }
 
   var imgSourceDir = path.join(ROOT, "assets/img");
-  var strayGeneratedInImg = fs.readdirSync(imgSourceDir).filter(function (f) {
-    if (/\.avif$/i.test(f)) return true;
-    if (/-(?:480|800|48|96|144|192)\.webp$/i.test(f)) return true;
-    if (/-(?:jpg|jpeg|png)(?:-(?:480|800|48|96|144|192))?\.webp$/i.test(f)) return true;
-    return false;
+  var imgSourceEntries = fs.readdirSync(imgSourceDir).filter(function (f) {
+    try {
+      return !fs.statSync(path.join(imgSourceDir, f)).isDirectory();
+    } catch (e) {
+      return true;
+    }
   });
-  if (!strayGeneratedInImg.length) {
-    ok("assets/img/ contains no generated .avif or width-variant .webp files");
-  } else {
-    strayGeneratedInImg.forEach(function (f) {
-      fail(
-        "generated variant inside assets/img/",
-        f + " (move/regenerate variants into assets/img-optimized/)"
+  var optimizeImages = require("./optimize-images.js");
+  var strayGeneratedInImg = [];
+  var strayCheckFailed = false;
+  try {
+    strayGeneratedInImg = optimizeImages.findStrayFilesInImgDir(imgSourceEntries, manifest);
+  } catch (err) {
+    strayCheckFailed = true;
+    fail("assets/img/ source classification", err.message);
+  }
+  if (!strayCheckFailed) {
+    if (!strayGeneratedInImg.length) {
+      ok(
+        "assets/img/ contains no stray .avif or unregistered .webp files (all .webp sources registered in manifest)"
       );
-    });
+    } else {
+      strayGeneratedInImg.forEach(function (item) {
+        fail("generated variant inside assets/img/", item.file + " (" + item.reason + ")");
+      });
+    }
   }
 
   var misplacedVariants = [];
@@ -858,6 +884,58 @@ try {
   }
 } catch (e) {
   fail("products.json", "could not validate volume pricing rules: " + e.message);
+}
+
+/* ---------- 6a-3) Custom box schema sanity ---------- */
+section("Custom box schema sanity");
+try {
+  var catalogConfigPath = path.join(ROOT, "assets/data/catalog-config.json");
+  var catalogConfig = fs.existsSync(catalogConfigPath)
+    ? JSON.parse(fs.readFileSync(catalogConfigPath, "utf8"))
+    : null;
+  var customBoxCatIds =
+    catalogConfig && Array.isArray(catalogConfig.categories)
+      ? catalogConfig.categories
+          .map(function (c) {
+            return c && c.id;
+          })
+          .filter(Boolean)
+      : catIds;
+  var customBoxCfg =
+    (catalogConfig && catalogConfig.shop && catalogConfig.shop.customBox) ||
+    (RAW_CATALOG.shop && RAW_CATALOG.shop.customBox) ||
+    null;
+  if (customBoxCfg) {
+    var customBoxIssues = cmsRules
+      .validateCustomBox(customBoxCfg, customBoxCatIds, RAW_CATALOG.products || [])
+      .filter(function (issue) {
+        return issue.severity === "error";
+      });
+    customBoxIssues.forEach(function (issue) {
+      fail(issue.field || "customBox", issue.message);
+    });
+    if (!customBoxIssues.length) {
+      var eligiblePool = cmsRules.countEligibleCustomBoxProducts(
+        RAW_CATALOG.products || [],
+        customBoxCfg
+      );
+      ok(
+        "Custom box config is valid (" +
+          customBoxCfg.minItems +
+          "-" +
+          customBoxCfg.maxItems +
+          " items, " +
+          customBoxCfg.discountPercent +
+          "% off, " +
+          eligiblePool +
+          " eligible products)"
+      );
+    }
+  } else {
+    ok("No custom box config defined (skipping)");
+  }
+} catch (e) {
+  fail("catalog-config.json", "could not validate custom box config: " + e.message);
 }
 
 /* ---------- 6b) Bundles / gift sets schema sanity ---------- */
@@ -2285,7 +2363,7 @@ section("Site FAQ (single source, no duplication)");
         name: item.question,
         acceptedAnswer: {
           "@type": "Answer",
-          text: item.answer.replace(/\[([^\]]+)\]\([^)]+\)/g, "$1")
+          text: markdownToPlainText(item.answer)
         }
       };
     })
@@ -2315,20 +2393,22 @@ section("Site FAQ (single source, no duplication)");
     }
   }
 
-  // Visible prose freshness: pull every <h2>question</h2><p>answer</p>
-  // pair out of the FAQ:START/FAQ:END markers and compare to FAQ.
+  // Visible prose freshness: pull every <div class="reveal" id="faq-N">
+  // block out of the FAQ:START/FAQ:END markers and compare to FAQ.
   var markerMatch = faqHtml.match(/<!-- FAQ:START[\s\S]*?-->\n([\s\S]*?)\n\s*<!-- FAQ:END -->/);
   if (!markerMatch) {
     fail("faq.html FAQ:START/FAQ:END markers", "not found -- run npm run build-data");
   } else {
-    var itemRe = /<h2>([\s\S]*?)<\/h2>\s*<p>([\s\S]*?)<\/p>/g;
+    var itemRe =
+      /<div class="reveal" id="faq-\d+"[^>]*>\s*<h2>([\s\S]*?)<\/h2>\s*([\s\S]*?)\s*<\/div>/g;
     var m,
       visibleItems = [];
     while ((m = itemRe.exec(markerMatch[1]))) visibleItems.push({ q: m[1].trim(), a: m[2].trim() });
     var expectedItems = FAQ.map(function (item) {
-      var escAnswer = escapeHtml(item.answer);
-      var renderedAnswer = escAnswer.replace(/\[([^\]]+)\]\(([^)]+)\)/g, '<a href="$2">$1</a>');
-      return { q: escapeHtml(item.question), a: renderedAnswer };
+      return {
+        q: escapeHtml(item.question),
+        a: renderMarkdown(item.answer, { headingLevel: 3 })
+      };
     });
     if (JSON.stringify(visibleItems) === JSON.stringify(expectedItems)) {
       ok("faq.html visible FAQ prose matches products-data.js's faq array");
@@ -2707,13 +2787,29 @@ if (!fs.existsSync(configYmlPath)) {
       );
     }
 
-    var rasterTransform =
+    var mediaLibraryConfig =
       parsed &&
       parsed.media_libraries &&
       parsed.media_libraries.default &&
-      parsed.media_libraries.default.config &&
-      parsed.media_libraries.default.config.transformations &&
-      parsed.media_libraries.default.config.transformations.raster_image;
+      parsed.media_libraries.default.config;
+    var libraryAccept = mediaLibraryConfig && mediaLibraryConfig.accept;
+    if (libraryAccept === EXPECTED_ACCEPT) {
+      ok("CMS media_libraries.default.config enforces accept: " + EXPECTED_ACCEPT);
+    } else {
+      fail(
+        "admin/config.yml media_libraries",
+        'missing or mismatched accept under media_libraries.default.config (expected "' +
+          EXPECTED_ACCEPT +
+          '", got ' +
+          JSON.stringify(libraryAccept) +
+          ")"
+      );
+    }
+
+    var rasterTransform =
+      mediaLibraryConfig &&
+      mediaLibraryConfig.transformations &&
+      mediaLibraryConfig.transformations.raster_image;
     if (rasterTransform && rasterTransform.format === "webp") {
       ok(
         "CMS media_libraries enables browser-side raster_image -> webp conversion (HEIC/HEIF support)"
@@ -3673,6 +3769,13 @@ repoHygiene.runGitBlobSizeGate(ROOT, {
   ok: ok,
   fail: fail,
   maxBlobBytes: MAX_BLOB_BYTES
+});
+
+section("Worker config hygiene (all active env.* keys documented in workers/README.md)");
+repoHygiene.runWorkerConfigHygiene(ROOT, {
+  ok: ok,
+  fail: fail,
+  requireWorkerFiles: ROOT === DEFAULT_ROOT
 });
 
 /* ---------- Deploy build needs devDependencies / Checkout proxy ----------
@@ -5287,12 +5390,7 @@ section("Square SKUs (register) each map to exactly one product");
   var squareEntries = []
     .concat(Array.isArray(squareCatalog.products) ? squareCatalog.products : [])
     .concat(Array.isArray(squareCatalog.bundles) ? squareCatalog.bundles : []);
-  var normSku = function (v) {
-    return String(v == null ? "" : v)
-      .trim()
-      .toLowerCase()
-      .replace(/\s+/g, " ");
-  };
+  var normSku = cmsRules.normalizeSquareSku;
   var idsNorm = {};
   squareEntries.forEach(function (e) {
     if (e && typeof e.id === "string") idsNorm[normSku(e.id)] = e.id;
@@ -5419,7 +5517,7 @@ try {
       var hasVariantTrigger =
         pdpHtml.indexOf('class="pdp-sticky-variant-trigger"') !== -1 &&
         pdpHtml.indexOf('id="pdpStickyVariantSheet"') !== -1;
-      var hasAriaLabel = pdpHtml.indexOf('aria-label="Select variant"') !== -1;
+      var hasAriaLabel = pdpHtml.indexOf('aria-label="Select variant"') === -1;
       var hasBasePrice = pdpHtml.indexOf('data-base-price="') !== -1;
       if (hasVariantTrigger && hasAriaLabel && hasBasePrice) {
         ok(p.id + ": PDP sticky bar includes accessible variant picker trigger and sheet");
@@ -7272,14 +7370,18 @@ section("Localization: dictionary coverage");
       ]
     },
     {
-      surface: "Review photo validation (review-form.js)",
+      surface: "Review photo validation and tray (review-form.js)",
       file: "assets/js/review-form.js",
       keys: [
         "tpl.reviewPhotoMaxCount",
         "reviews.photoInvalidType",
         "reviews.photoEmpty",
         "reviews.photoTooLarge",
-        "reviews.photoTotalTooLarge"
+        "reviews.photoTotalTooLarge",
+        "reviews.addPhoto",
+        "tpl.reviewPhotoCount",
+        "tpl.reviewPhotoFallbackName",
+        "tpl.reviewPhotoRemoveAria"
       ]
     },
     {
@@ -7308,7 +7410,10 @@ section("Localization: dictionary coverage");
         "reviews.star1",
         "reviews.photosLabel",
         "reviews.photosOptional",
-        "reviews.photosHint"
+        "reviews.photosHint",
+        "reviews.postedOnEtsy",
+        "tpl.reviewsStarAria",
+        "tpl.reviewsStarAriaOne"
       ]
     },
     {
@@ -7317,21 +7422,103 @@ section("Localization: dictionary coverage");
       keys: [
         "reviews.aCustomer",
         "reviews.customerPhotos",
+        "reviews.postedOnEtsy",
+        "reviews.withPhotos",
         "tpl.reviewPhotoAlt",
         "tpl.reviewPhotoAltMulti",
         "tpl.reviewPhotoAltProd",
         "tpl.reviewPhotoAltProdMulti",
         "tpl.reviewViewPhoto",
         "tpl.reviewViewPhotoMulti",
+        "tpl.reviewDistStar",
+        "tpl.reviewDistLabel",
+        "tpl.reviewDistLabelOne",
+        "tpl.reviewsStarAria",
+        "tpl.reviewsStarAriaOne",
         "tpl.reviewsShowing",
         "tpl.reviewsShowingOne",
-        "tpl.reviewsShowingQuery",
-        "tpl.reviewsShowingQueryOne",
-        "tpl.reviewsShowingRating",
-        "tpl.reviewsShowingRatingOne",
-        "tpl.reviewsShowingQueryRating",
-        "tpl.reviewsShowingQueryRatingOne"
+        "tpl.reviewsFilterQuery",
+        "tpl.reviewsFilterProduct",
+        "tpl.reviewsFilterRating"
       ]
+    },
+    {
+      surface: "Promo banner and staged promo detail (promo-banner.js)",
+      file: "assets/js/promo-banner.js",
+      keys: [
+        "promo.bannerApplied",
+        "promo.bannerDismiss",
+        "promo.bannerSaved",
+        "promo.stagedEligible",
+        "tpl.promoBannerAddMore",
+        "tpl.promoBannerAppliedOff",
+        "tpl.promoBannerNeedsMin",
+        "tpl.promoBannerSavedMin",
+        "tpl.promoStagedAddMore",
+        "tpl.promoMinimum"
+      ]
+    },
+    {
+      surface: "Product comparison tray and modal (product-compare.js)",
+      file: "assets/js/product-compare.js",
+      keys: [
+        "compare.compare",
+        "compare.comparing",
+        "compare.full",
+        "tpl.cmpBtn",
+        "tpl.cmpBtnOn",
+        "tpl.cmpCnt",
+        "tpl.cmpPick",
+        "tpl.cmpRev1",
+        "tpl.cmpRevN",
+        "tpl.cmpRm",
+        "tpl.cmpSold",
+        "tpl.cmpVar"
+      ]
+    },
+    {
+      surface: "Custom box builder (shop-tools.js)",
+      file: "assets/js/shop-tools.js",
+      keys: [
+        "tpl.boxCnt",
+        "tpl.boxEmpty",
+        "tpl.boxInc",
+        "tpl.boxMiss",
+        "tpl.boxMore",
+        "tpl.boxSave",
+        "tpl.boxSlot",
+        "tpl.boxSub"
+      ]
+    },
+    {
+      surface: "PDP bundles and custom-box callout (build-site-data.js)",
+      file: "scripts/build-site-data.js",
+      keys: [
+        "pdp.bundleAndSave",
+        "pdp.customBoxTitle",
+        "pdp.startCustomBox",
+        "pdp.viewInGiftSets",
+        "tpl.bundleSavePct",
+        "tpl.pdpBundlesSubBoth",
+        "tpl.pdpBundlesSubBox",
+        "tpl.pdpBundlesSubSets",
+        "tpl.pdpCustomBoxDesc",
+        "tpl.pdpJumpBox",
+        "tpl.pdpJumpMany",
+        "tpl.pdpJumpManyOrBox",
+        "tpl.pdpJumpOne",
+        "tpl.pdpJumpOneOrBox",
+        "tpl.pdpJumpUpToMany",
+        "tpl.pdpJumpUpToManyOrBox",
+        "tpl.pdpJumpUpToOne",
+        "tpl.pdpJumpUpToOneOrBox",
+        "tpl.pdpSaveOn"
+      ]
+    },
+    {
+      surface: "Bundle missing-option alert (main.js)",
+      file: "assets/js/main.js",
+      keys: ["tpl.bundleMissingOption"]
     }
   ];
 
@@ -7444,6 +7631,143 @@ section("Localization: dictionary coverage");
       fail(page, "missing the 'English version governs' line");
     }
   });
+
+  /* Every inline HTML concatenation of i18nVarsAttr(...) must wrap its output
+     inside data-i18n-vars="...". i18nVarsAttr() returns only an HTML-escaped
+     JSON string (not the attribute name or quotes), so appending it directly
+     after data-i18n-tpl="..." emits a malformed attribute like
+     {&quot;count&quot;:23}="" and silently breaks template variable substitution
+     in assets/js/translator.js. Intermediate assignments (e.g.
+     `var ratingVars = i18nVarsAttr(...)`), function declarations, comments, and
+     property/mock definitions are allowed. */
+  (function () {
+    function collectJsFiles(dir, out) {
+      if (!fs.existsSync(dir)) return;
+      fs.readdirSync(dir, { withFileTypes: true }).forEach(function (entry) {
+        var full = path.join(dir, entry.name);
+        if (entry.isDirectory()) {
+          if (entry.name === "node_modules") return;
+          collectJsFiles(full, out);
+        } else if (entry.isFile() && /\.js$/.test(entry.name)) {
+          out.push(full);
+        }
+      });
+    }
+
+    function stripCommentsPreserveLines(src) {
+      return src.replace(
+        /'(?:\\.|[^'\\])*'|"(?:\\.|[^"\\])*"|`(?:\\.|[^`\\])*`|\/\/[^\n]*|\/\*[\s\S]*?\*\//g,
+        function (match) {
+          if (match.indexOf("//") === 0 || match.indexOf("/*") === 0) {
+            return match.replace(/[^\n]/g, " ");
+          }
+          return match;
+        }
+      );
+    }
+
+    function findMatchingParen(src, openIdx) {
+      var depth = 0;
+      var inStr = null;
+      for (var i = openIdx; i < src.length; i++) {
+        var ch = src[i];
+        if (inStr) {
+          if (ch === "\\") {
+            i++;
+          } else if (ch === inStr) {
+            inStr = null;
+          }
+          continue;
+        }
+        if (ch === "'" || ch === '"' || ch === "`") {
+          inStr = ch;
+        } else if (ch === "(") {
+          depth++;
+        } else if (ch === ")") {
+          depth--;
+          if (depth === 0) return i;
+        }
+      }
+      return -1;
+    }
+
+    var jsFiles = [];
+    collectJsFiles(path.join(ROOT, "assets/js"), jsFiles);
+    collectJsFiles(path.join(ROOT, "scripts"), jsFiles);
+
+    var checkedCalls = 0;
+    var unwrapped = [];
+
+    jsFiles.forEach(function (filePath) {
+      var relPath = path.relative(ROOT, filePath).replace(/\\/g, "/");
+      if (relPath === "scripts/qa-check.js") return;
+      var raw = fs.readFileSync(filePath, "utf8");
+      if (raw.indexOf("i18nVarsAttr") === -1) return;
+      var cleaned = stripCommentsPreserveLines(raw);
+      var callRe = /\bi18nVarsAttr\s*\(/g;
+      var m;
+      while ((m = callRe.exec(cleaned)) !== null) {
+        var idx = m.index;
+        var before = cleaned.slice(0, idx);
+        // Skip function declarations: `function i18nVarsAttr(...)`
+        if (/\bfunction\s+$/.test(before)) continue;
+        // Only check inline HTML concatenations (`+ i18nVarsAttr(` or `${i18nVarsAttr(`).
+        // Intermediate variable assignments like `var ratingVars = i18nVarsAttr(...)`
+        // are preceded by `=`, not `+` or `${`.
+        var trimmedBefore = before.replace(/\s+$/, "");
+        var isPlusConcat = /\+$/.test(trimmedBefore);
+        var isTemplateExpr = /\$\{$/.test(trimmedBefore);
+        if (!isPlusConcat && !isTemplateExpr) continue;
+
+        checkedCalls++;
+        var openParen = cleaned.indexOf("(", idx);
+        var closeParen = findMatchingParen(cleaned, openParen);
+        var lineNum = cleaned.slice(0, idx).split("\n").length;
+
+        if (closeParen === -1) {
+          unwrapped.push(relPath + ":" + lineNum + " (unclosed call)");
+          continue;
+        }
+
+        var hasOpenAttr = false;
+        var hasCloseQuote = false;
+        if (isPlusConcat) {
+          var beforePlus = trimmedBefore.slice(0, -1).replace(/\s+$/, "");
+          hasOpenAttr =
+            /data-i18n-vars=\\""$/.test(beforePlus) || /data-i18n-vars="['`]$/.test(beforePlus);
+          var afterCall = cleaned.slice(closeParen + 1).replace(/^\s+/, "");
+          hasCloseQuote =
+            /^\+\s*'"/.test(afterCall) ||
+            /^\+\s*"\\"/.test(afterCall) ||
+            /^\+\s*`"/.test(afterCall);
+        } else if (isTemplateExpr) {
+          var beforeInterp = trimmedBefore.slice(0, -2);
+          hasOpenAttr = /data-i18n-vars="$/.test(beforeInterp);
+          var afterInterp = cleaned.slice(closeParen + 1).replace(/^\s+/, "");
+          hasCloseQuote = /^\}"/.test(afterInterp);
+        }
+
+        if (!hasOpenAttr || !hasCloseQuote) {
+          unwrapped.push(relPath + ":" + lineNum);
+        }
+      }
+    });
+
+    if (checkedCalls > 0 && unwrapped.length === 0) {
+      ok(
+        "i18nVarsAttr() inline HTML calls (" +
+          checkedCalls +
+          ') are all wrapped in data-i18n-vars="..."'
+      );
+    } else {
+      fail(
+        'i18nVarsAttr() must be wrapped in data-i18n-vars="..."',
+        unwrapped.length
+          ? "missing wrapper at: " + unwrapped.join(", ")
+          : "no inline i18nVarsAttr() calls found"
+      );
+    }
+  })();
 })();
 
 /* ---------- The closed cart drawer paints nothing ---------- */

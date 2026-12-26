@@ -16,8 +16,16 @@ import { ensureSchema } from "./migrations.js";
 export const PROMO_HOLD_TTL_MS = 35 * 60 * 1000;
 
 /**
+ * Maximum hold window for unexpiring PaymentIntents (`pi_*`) and delayed
+ * async payments (ACH/SEPA), matching ASYNC_PAYMENT_HOLD_MS in inventory.js.
+ */
+export const ASYNC_PROMO_HOLD_MS = 14 * 24 * 60 * 60 * 1000;
+
+/**
  * Counts committed + non-stale active redemptions in D1 for a promotion code
- * and its underlying coupon.
+ * and its underlying coupon. Express Checkout PaymentIntents (`pi_*`) have no
+ * Stripe-side `expires_at`, so they remain counted for up to
+ * `ASYNC_PROMO_HOLD_MS` until explicitly canceled/released.
  *
  * @param {object} db D1 binding
  * @param {string} promoId Stripe promotion_code id
@@ -29,13 +37,14 @@ export async function countPromoRedemptions(db, promoId, couponId = null, now = 
   if (!db || !promoId) return { promoCount: 0, couponCount: 0 };
   await ensureSchema(db);
   const cutoff = now - PROMO_HOLD_TTL_MS;
+  const asyncCutoff = now - ASYNC_PROMO_HOLD_MS;
   const promoRow = await db
     .prepare(
       `SELECT COUNT(*) AS n FROM promo_redemptions
         WHERE promo_id = ?
-          AND (state = 'committed' OR (state = 'active' AND created_at > ?))`
+          AND (state = 'committed' OR (state = 'active' AND (created_at > ? OR (session_id LIKE 'pi_%' AND created_at > ?))))`
     )
-    .bind(String(promoId), cutoff)
+    .bind(String(promoId), cutoff, asyncCutoff)
     .first();
   let couponCount = 0;
   if (couponId) {
@@ -43,9 +52,9 @@ export async function countPromoRedemptions(db, promoId, couponId = null, now = 
       .prepare(
         `SELECT COUNT(*) AS n FROM promo_redemptions
           WHERE coupon_id = ?
-            AND (state = 'committed' OR (state = 'active' AND created_at > ?))`
+            AND (state = 'committed' OR (state = 'active' AND (created_at > ? OR (session_id LIKE 'pi_%' AND created_at > ?))))`
       )
-      .bind(String(couponId), cutoff)
+      .bind(String(couponId), cutoff, asyncCutoff)
       .first();
     couponCount = Number(couponRow && couponRow.n) || 0;
   }
@@ -163,6 +172,7 @@ export async function reservePromoRedemption(db, args, now = Date.now()) {
   }
 
   const cutoff = now - PROMO_HOLD_TTL_MS;
+  const asyncCutoff = now - ASYNC_PROMO_HOLD_MS;
   const predicates = [];
   const bindings = [sessionId, promoId, couponId, code, now, now];
 
@@ -171,9 +181,16 @@ export async function reservePromoRedemption(db, args, now = Date.now()) {
       `(SELECT COUNT(*) FROM promo_redemptions
          WHERE promo_id = ?
            AND session_id != ?
-           AND (state = 'committed' OR (state = 'active' AND created_at > ?))) + ? < ?`
+           AND (state = 'committed' OR (state = 'active' AND (created_at > ? OR (session_id LIKE 'pi_%' AND created_at > ?))))) + ? < ?`
     );
-    bindings.push(promoId, sessionId, cutoff, Number(args.stripePromoTimesRedeemed || 0), maxPromo);
+    bindings.push(
+      promoId,
+      sessionId,
+      cutoff,
+      asyncCutoff,
+      Number(args.stripePromoTimesRedeemed || 0),
+      maxPromo
+    );
   }
 
   if (hasCouponCap) {
@@ -182,12 +199,13 @@ export async function reservePromoRedemption(db, args, now = Date.now()) {
         `(SELECT COUNT(*) FROM promo_redemptions
            WHERE coupon_id = ?
              AND session_id != ?
-             AND (state = 'committed' OR (state = 'active' AND created_at > ?))) + ? < ?`
+             AND (state = 'committed' OR (state = 'active' AND (created_at > ? OR (session_id LIKE 'pi_%' AND created_at > ?))))) + ? < ?`
       );
       bindings.push(
         couponId,
         sessionId,
         cutoff,
+        asyncCutoff,
         Number(args.stripeCouponTimesRedeemed || 0),
         maxCoupon
       );
@@ -282,4 +300,79 @@ export async function releasePromoRedemption(db, sessionId, now = Date.now()) {
     .bind(now, String(sessionId))
     .run();
   return { released: Boolean(res && res.meta && res.meta.changes > 0) };
+}
+
+/**
+ * Extends an active promo hold (e.g. for delayed ACH/SEPA clearing) so it
+ * stays counted until the async payment succeeds or fails. Idempotent: only
+ * advances rows whose `created_at` has not already been pushed past `now`.
+ */
+export async function extendPromoRedemption(
+  db,
+  sessionId,
+  ttlMs = ASYNC_PROMO_HOLD_MS,
+  now = Date.now()
+) {
+  if (!db || !sessionId) return { extended: false };
+  await ensureSchema(db);
+  const extendedCreatedAt = now + Math.max(0, Number(ttlMs) - PROMO_HOLD_TTL_MS);
+  const res = await db
+    .prepare(
+      `UPDATE promo_redemptions
+          SET created_at = ?, updated_at = ?
+        WHERE session_id = ? AND state = 'active' AND created_at <= ?`
+    )
+    .bind(extendedCreatedAt, now, String(sessionId), now)
+    .run();
+  return { extended: Boolean(res && res.meta && res.meta.changes > 0) };
+}
+
+/**
+ * Releases stale active promo holds (including untracked Express Checkout
+ * PaymentIntents with no `inventory_holds` row). Calls `beforeRelease(id)`
+ * first; returning `false` leaves the hold active for retry.
+ */
+export async function sweepStalePromoHolds(
+  db,
+  now = Date.now(),
+  ttlMs = PROMO_HOLD_TTL_MS,
+  options = {}
+) {
+  if (!db) return { released: 0, skipped: 0 };
+  await ensureSchema(db);
+  const cutoff = now - ttlMs;
+  const rows = await db
+    .prepare(
+      `SELECT session_id FROM promo_redemptions
+        WHERE state = 'active' AND created_at <= ?
+        ORDER BY created_at ASC
+        LIMIT 100`
+    )
+    .bind(cutoff)
+    .all();
+  const list = (rows && rows.results) || [];
+  let released = 0;
+  let skipped = 0;
+  const beforeRelease =
+    options && typeof options.beforeRelease === "function" ? options.beforeRelease : null;
+  for (const row of list) {
+    const sid = row && row.session_id ? String(row.session_id) : "";
+    if (!sid) continue;
+    if (beforeRelease) {
+      const ok = await beforeRelease(sid);
+      if (ok === false) {
+        skipped++;
+        continue;
+      }
+    }
+    const res = await db
+      .prepare(
+        `UPDATE promo_redemptions SET state = 'released', updated_at = ?
+          WHERE session_id = ? AND state = 'active'`
+      )
+      .bind(now, sid)
+      .run();
+    if (res && res.meta && res.meta.changes > 0) released++;
+  }
+  return { released, skipped };
 }

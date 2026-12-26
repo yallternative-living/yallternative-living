@@ -19,6 +19,9 @@ export const GIFT_CARD_RESEND_COOLDOWN_SECONDS = Math.floor(GIFT_CARD_RESEND_COO
 /** Maximum failed cron delivery attempts before marking `failed` and alerting the owner. */
 export const MAX_DELIVERY_ATTEMPTS = 5;
 
+/** Order statuses that block sending or resending gift card deliveries. */
+export const BLOCKED_GIFT_CARD_ORDER_STATUSES = new Set(["refunded", "disputed", "disputed_lost"]);
+
 function isNoSuchTable(err) {
   return /no such table/i.test(String((err && err.message) || err));
 }
@@ -29,29 +32,95 @@ function toEpochSeconds(ms) {
 }
 
 /**
- * Formats a D1 row into the buyer-safe API shape (never includes any gift code).
+ * Evaluates buyer actionability for a gift card delivery given its own state
+ * and its parent order context (order status + pending `cancel_order` hold).
+ *
+ * Accepts either a raw D1 row (`resend_count`) or a camelCase/serialized
+ * delivery object (`resendCount`).
+ *
+ * @param {object} delivery
+ * @param {{ orderStatus?: string, hasPendingCancel?: boolean }} [context]
+ * @returns {{ canAct: boolean, blockedReason: string|null, requiresConfirmation: boolean }}
+ */
+export function evaluateGiftCardDeliveryEligibility(delivery, context = {}) {
+  const d = delivery || {};
+  const ctx = context || {};
+  const status = String(d.status || "scheduled").toLowerCase();
+  const orderStatus = String(ctx.orderStatus || "").toLowerCase();
+  const hasPendingCancel = Boolean(ctx.hasPendingCancel);
+  const resendCount = Number(d.resendCount != null ? d.resendCount : d.resend_count) || 0;
+  const maxResends = Number(d.maxResends) || MAX_GIFT_CARD_RESENDS;
+
+  if (status === "cancelled") {
+    return { canAct: false, blockedReason: "cancelled", requiresConfirmation: false };
+  }
+  if (orderStatus === "refunded") {
+    return { canAct: false, blockedReason: "order_refunded", requiresConfirmation: false };
+  }
+  if (orderStatus === "disputed" || orderStatus === "disputed_lost") {
+    return { canAct: false, blockedReason: "order_disputed", requiresConfirmation: false };
+  }
+  if (hasPendingCancel) {
+    return { canAct: false, blockedReason: "pending_cancel", requiresConfirmation: false };
+  }
+  if (status === "sent" && resendCount >= maxResends) {
+    return { canAct: false, blockedReason: "resend_limit_reached", requiresConfirmation: false };
+  }
+  if (status === "scheduled") {
+    return { canAct: true, blockedReason: null, requiresConfirmation: true };
+  }
+  return { canAct: true, blockedReason: null, requiresConfirmation: false };
+}
+
+/**
+ * Attaches/recomputes server eligibility fields on an already-serialized
+ * buyer-safe gift card delivery object.
+ *
+ * @param {object} card
+ * @param {{ orderStatus?: string, hasPendingCancel?: boolean }} [context]
+ * @returns {object|null}
+ */
+export function withGiftCardDeliveryEligibility(card, context = {}) {
+  if (!card) return null;
+  const eligibility = evaluateGiftCardDeliveryEligibility(card, context);
+  return {
+    ...card,
+    canAct: eligibility.canAct,
+    blockedReason: eligibility.blockedReason,
+    requiresConfirmation: eligibility.requiresConfirmation
+  };
+}
+
+/**
+ * Formats a D1 row (or camelCase delivery record with ms timestamps) into the
+ * buyer-safe API shape (never includes any gift code).
  * Timestamps are epoch SECONDS to match `GET /api/orders`.
  *
  * @param {object} row
- * @returns {object}
+ * @param {{ orderStatus?: string, hasPendingCancel?: boolean }} [context]
+ * @returns {object|null}
  */
-export function serializeGiftCardDelivery(row) {
+export function serializeGiftCardDelivery(row, context = {}) {
   if (!row) return null;
-  return {
-    sessionId: row.session_id,
-    unitKey: row.unit_key,
-    amountCents: Number(row.amount_cents) || 0,
-    recipientEmail: row.recipient_email || "",
-    senderName: row.sender_name || "",
-    deliverOn: row.deliver_on || null,
-    deliverAt: toEpochSeconds(row.deliver_at),
+  const base = {
+    sessionId: row.session_id != null ? row.session_id : row.sessionId,
+    unitKey: row.unit_key != null ? row.unit_key : row.unitKey,
+    amountCents: Number(row.amount_cents != null ? row.amount_cents : row.amountCents) || 0,
+    recipientEmail:
+      (row.recipient_email != null ? row.recipient_email : row.recipientEmail) || "",
+    senderName: (row.sender_name != null ? row.sender_name : row.senderName) || "",
+    deliverOn: (row.deliver_on != null ? row.deliver_on : row.deliverOn) || null,
+    deliverAt: toEpochSeconds(row.deliver_at != null ? row.deliver_at : row.deliverAt),
     status: row.status || "scheduled",
-    sentAt: toEpochSeconds(row.sent_at),
-    resendCount: Number(row.resend_count) || 0,
-    lastResentAt: toEpochSeconds(row.last_resent_at),
+    sentAt: toEpochSeconds(row.sent_at != null ? row.sent_at : row.sentAt),
+    resendCount: Number(row.resend_count != null ? row.resend_count : row.resendCount) || 0,
+    lastResentAt: toEpochSeconds(
+      row.last_resent_at != null ? row.last_resent_at : row.lastResentAt
+    ),
     maxResends: MAX_GIFT_CARD_RESENDS,
     cooldownSeconds: GIFT_CARD_RESEND_COOLDOWN_SECONDS
   };
+  return withGiftCardDeliveryEligibility(base, context);
 }
 
 /**
@@ -185,7 +254,7 @@ export async function markGiftCardDeliverySent(db, sessionId, unitKey, now = Dat
           SET status = 'sent',
               sent_at = COALESCE(sent_at, ?),
               updated_at = ?
-        WHERE session_id = ? AND unit_key = ? AND status != 'sent'`
+        WHERE session_id = ? AND unit_key = ? AND status IN ('scheduled', 'failed')`
     )
     .bind(now, now, text(sessionId, 255).trim(), text(unitKey, 64).trim())
     .run();
@@ -344,20 +413,65 @@ export async function findGiftCardDelivery(db, sessionId, unitKey, buyerEmailHas
  * @param {number} [now]
  * @returns {Promise<object|null>}
  */
-export async function recordGiftCardResend(db, sessionId, unitKey, now = Date.now()) {
+/**
+ * Transitions a digital-only order from `processing` to `fulfilled` once every
+ * scheduled gift card on that order has been marked `sent`.
+ */
+export async function fulfillDigitalOrderIfAllGiftCardsSent(db, sessionId, now = Date.now()) {
+  if (!db) return { fulfilled: false };
+  const sid = text(sessionId, 255).trim();
+  if (!sid) return { fulfilled: false };
+  const res = await db
+    .prepare(
+      `UPDATE orders
+          SET status = 'fulfilled', updated_at = ?
+        WHERE session_id = ?
+          AND delivery = 'digital'
+          AND status = 'processing'
+          AND NOT EXISTS (
+            SELECT 1 FROM gift_card_deliveries
+             WHERE session_id = orders.session_id
+               AND status IN ('scheduled', 'failed')
+          )`
+    )
+    .bind(now, sid)
+    .run();
+  return { fulfilled: Boolean(res && res.meta && res.meta.changes > 0) };
+}
+
+export async function recordGiftCardResend(
+  db,
+  sessionId,
+  unitKey,
+  now = Date.now(),
+  context = {},
+  options = {}
+) {
   if (!db) return null;
   const sid = text(sessionId, 255).trim();
   const ukey = text(unitKey, 64).trim();
-  await db
+  const expectedCount =
+    options && Number.isInteger(options.expectedCount) ? options.expectedCount : null;
+  const cooldownCutoff =
+    options && Number.isFinite(options.cooldownCutoff)
+      ? options.cooldownCutoff
+      : now - GIFT_CARD_RESEND_COOLDOWN_MS;
+  const res = await db
     .prepare(
       `UPDATE gift_card_deliveries
           SET resend_count = resend_count + 1,
               last_resent_at = ?,
               updated_at = ?
-        WHERE session_id = ? AND unit_key = ?`
+        WHERE session_id = ?
+          AND unit_key = ?
+          AND status = 'sent'
+          AND resend_count < ?
+          AND (? IS NULL OR resend_count = ?)
+          AND (last_resent_at IS NULL OR last_resent_at <= ?)`
     )
-    .bind(now, now, sid, ukey)
+    .bind(now, now, sid, ukey, MAX_GIFT_CARD_RESENDS, expectedCount, expectedCount, cooldownCutoff)
     .run();
+  if (Number((res && res.meta && res.meta.changes) || 0) !== 1) return null;
   const row = await db
     .prepare(
       `SELECT session_id, unit_key, amount_cents, recipient_email, sender_name,
@@ -367,7 +481,7 @@ export async function recordGiftCardResend(db, sessionId, unitKey, now = Date.no
     )
     .bind(sid, ukey)
     .first();
-  return serializeGiftCardDelivery(row);
+  return serializeGiftCardDelivery(row, context);
 }
 
 /**
@@ -376,9 +490,10 @@ export async function recordGiftCardResend(db, sessionId, unitKey, now = Date.no
  * @param {object} db D1 binding
  * @param {string} sessionId
  * @param {string} unitKey
+ * @param {{ orderStatus?: string, hasPendingCancel?: boolean }} [context]
  * @returns {Promise<object|null>}
  */
-export async function getSerializedGiftCardDelivery(db, sessionId, unitKey) {
+export async function getSerializedGiftCardDelivery(db, sessionId, unitKey, context = {}) {
   if (!db) return null;
   const row = await db
     .prepare(
@@ -389,7 +504,7 @@ export async function getSerializedGiftCardDelivery(db, sessionId, unitKey) {
     )
     .bind(text(sessionId, 255).trim(), text(unitKey, 64).trim())
     .first();
-  return serializeGiftCardDelivery(row);
+  return serializeGiftCardDelivery(row, context);
 }
 
 /**

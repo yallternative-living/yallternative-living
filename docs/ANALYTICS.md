@@ -132,13 +132,13 @@ would be counted twice.
 
 ### Page views
 
-**`orders.html` sends nothing of its own.** The order-history page
-(`assets/js/orders.js`) fires no event: not on the link request, not on the
-list, not on Reorder. Its pageview is recorded like any other, and the
-one-time `?token=` it opens with never reaches the tracker twice over, the
-tracker drops the query string before sending (`data-exclude-search`, below),
-and the page removes the token from the address bar before it settles. The
-token itself carries a hash of the address, never the address.
+**`orders.html` deliberately omits the analytics tracker.** The order-history page
+(`assets/js/orders.js`) fires no events and loads neither `porch-light.js` nor
+Umami, so no pageview or performance event is recorded on it. Omitting the
+tracker isolates one-time magic-link `?token=` query parameters from same-origin
+`/porch-light/` `Referer` headers (matching `orders.html`). In addition, the
+page removes the token from the address bar before it settles, and the token
+itself carries a hash of the address, never the address.
 
 One per page load, automatically, plus one **performance** event per page load
 (`data-performance="true"`) carrying Core Web Vitals, LCP, INP, CLS, FCP, TTFB
@@ -176,7 +176,7 @@ They identify a click, not a person, and nothing here ever links them to one.
 
 ### Events
 
-Twenty-three from the browser, one from the server.
+Twenty-five from the browser, one from the server.
 
 | Event                | Properties                             | Fires when                                             |
 | -------------------- | -------------------------------------- | ------------------------------------------------------ |
@@ -190,7 +190,7 @@ Twenty-three from the browser, one from the server.
 | `Gift Card Applied`  |, | A gift card is successfully applied to a cart          |
 | `Promo Code Applied` |, | A promo code checks out against `/api/promo-preview` and is applied to a cart (the code itself is never sent) |
 | `Promo Code Rejected`| `reason`                               | A promo code is refused, by the preview, by a re-check after the cart changed, or by checkout |
-| `Checkout Start`     | `itemCount`, `subtotalCents`, `isPickup` | The checkout POST leaves the browser                 |
+| `Checkout Start`     | Cart: `itemCount`, `subtotalCents`, `isPickup`; Buy Now: `itemCount`, `isBuyNow` (`true`) | The checkout POST leaves the browser (cart drawer or express Buy Now) |
 | `Checkout Failed`    | `reason`                               | The Worker or the network refused the checkout         |
 | `Purchase`           | **none**                               | The funnel's last step, after `/api/order-summary` confirms the order is paid and complete |
 | `Order Paid`         | `revenue`, `currency`                  | **Sent by the Stripe webhook, not the browser.** The money |
@@ -199,24 +199,28 @@ Twenty-three from the browser, one from the server.
 | `Newsletter Signup`  |, | The Kit redirect lands back with `?subscribed=1`       |
 | `Restock Alert`      | `product`                              | A confirmed back-in-stock signup                       |
 | `Market Alert Signup`|, | A confirmed market-reminder signup                     |
+| `Event Shared`       | `event` (id)                           | The share button on an upcoming event card (`events.html`) is used |
 | `Outbound Click`     | `destination`                          | A link to Etsy / Instagram / TikTok / Facebook / elsewhere |
 | `404`                | `path`                                 | A dead link was followed                               |
 | `PWA Installed`      |, | The site is installed as an app                        |
 | `App Updated`        |, | The "new version" prompt is accepted                   |
 | `Language Changed`   | `language`                             | The translator switches language                       |
+| `Web Vitals`         | `rating`, `bfcache`, `path`, plus available `lcp` (`lcpTtfb`, `lcpLoadDelay`, `lcpRenderDelay`, `lcpEl`), `inp` (`loafScript`), `cls` (`clsEl`), `fcp`, `ttfb` | Once per page load on `pagehide` or `visibilitychange` (`hidden`), sent by `assets/js/telemetry.js` on production hosts only |
 
-`Checkout Failed`'s `reason` is one of a fixed set, `timeout`, `gift-card`,
-`promo-code`, `network`, `no-session-url`, `rejected`, `rate-limited`,
-`server-error`, or `http-<status>`. It is never the server's own error text,
-because that text can quote something the shopper typed.
+`Checkout Failed`'s `reason` is one of a fixed set, `unknown`, `timeout`,
+`gift-card`, `promo-code`, `unavailable`, `network`, `no-session-url`,
+`rejected`, `rate-limited`, `server-error`, or `http-<status>`. It is never the
+server's own error text, because that text can quote something the shopper
+typed.
 
 `Promo Code Rejected`'s `reason` is likewise a closed set the drawer maps the
 Worker's answer onto, `unknown`, `expired`, `minimum_not_met`,
 `not_applicable`, `malformed`, `gift_card` (a gift-card string typed into the
-promo box), `gift_card_conflict` (one discount per order), `disabled` (the CMS
-switch), `rate_limited`, `unavailable`, `cart_invalid`, `rejected` (Stripe
-refused the code at session creation), `network`, or `other`. The code the
-shopper typed is never a property.
+promo box), `gift_card_purchase` (promo codes cannot be applied to carts
+containing a gift card), `disabled` (the CMS switch), `rate_limited`,
+`unavailable`, `cart_invalid`, `rejected` (Stripe refused the code at session
+creation), `network`, or `other`. The code the shopper typed is never a
+property.
 
 **No event carries an email address, a name, an address, a gift message, a gift
 card code, an order reference or a search query.** This is enforced in code, not
@@ -225,6 +229,45 @@ property whose key or value looks personal, and `scripts/analytics.test.js` fail
 the build if a call site starts passing one. The server-side `Order Paid` event
 is pinned the same way by `scripts/worker-analytics.test.js`, which asserts the
 payload contains no address, no name and not even the Stripe session id.
+
+### Client telemetry and runtime error reporting (`assets/js/telemetry.js`)
+
+Alongside Umami, `assets/js/telemetry.js` runs two zero-dependency browser
+collectors:
+
+- **Core Web Vitals (`Web Vitals`).** Uses guarded `PerformanceObserver`
+  listeners to capture LCP (with TTFB, resource load delay, element render
+  delay, and a non-PII element selector), INP (with the longest LoAF script
+  name), CLS (with shifted element selector), FCP, TTFB, and `bfcache` restores.
+  Flushes once per page load on `pagehide` or `visibilitychange` (`hidden`) via
+  `window.umami.track("Web Vitals", payload)`.
+- **Runtime JS error beacons (`POST /api/client-report`).** Listens for
+  `window` `error` and `unhandledrejection` events and sends `{ kind: "error",
+  message, source, line, col, path }` to `/api/client-report` (handled by
+  `workers/routes/client-report.js`).
+
+Both collectors share the same safety and privacy guardrails:
+
+- **Production-host gating.** Reporting runs only on
+  `yallternativeliving.com` and `www.yallternativeliving.com`, and is disabled
+  when `navigator.webdriver` is true (so local dev, deploy previews, and
+  automated browser tests never send beacons).
+- **Transport with fallback.** Error beacons use `navigator.sendBeacon` first
+  and fall back to `fetch("/api/client-report", { method: "POST", keepalive:
+  true })` when `sendBeacon` is unavailable or returns `false`.
+- **PII scrubbing, deduplication, and session cap.** Before leaving the browser,
+  messages and URLs are scrubbed of emails, query strings, fragments, embedded
+  credentials, bearer tokens, JWTs, and Stripe IDs. Errors are deduplicated per
+  session on `message|source|line` and capped at **5 reports per session**
+  (`MAX_ERROR_REPORTS = 5`).
+- **Worker intake (`workers/routes/client-report.js`).** Accepts both
+  first-party JSON telemetry and W3C Reporting API v1
+  (`application/reports+json`) batches, enforces an Origin allowlist, an
+  8,192-byte body ceiling, and **per-IP rate limiting** (30 reports/minute,
+  failing open so a limiter blip never causes secondary client errors),
+  re-scrubs URLs and free-text fields server-side, logs structured JSON with a
+  correlation fingerprint to Cloudflare Workers Observability, and triggers
+  deduped owner alerts for critical cart/checkout errors.
 
 ### Watch the event budget
 
@@ -411,8 +454,10 @@ Chrome User-Agent, so a test run would otherwise have posted hundreds of real
 page views into the production dataset. `scripts/analytics.test.js` fails if the
 attribute goes missing.
 
-**Pages that are never counted:** `offline.html` (the no-network fallback) and
-`/admin` (the CMS carries no tracker at all).
+**Pages that are never counted:** `offline.html` (the no-network fallback),
+`orders.html` (deliberately omits the analytics tracker to isolate magic-link
+query parameters from `/porch-light/` `Referer` headers), and `/admin` (the CMS
+carries no tracker at all).
 
 ## 6. If the dashboard goes quiet
 

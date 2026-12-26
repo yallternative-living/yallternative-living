@@ -11,62 +11,87 @@ node scripts/self-host-fonts.js
 This writes `assets/fonts/gloock-400.woff2`, `dm-sans-400.woff2`,
 `dm-sans-500.woff2`, `dm-sans-700.woff2`.
 
-## 2. Add @font-face + a metric-matched fallback
+## 2. Add @font-face + metric-matched fallbacks
 
-Replace the `@font-face { font-family: 'CleanAmpersand'; ... }` block near the
-top of `assets/css/styles.css` (and set the `--font-*` variables) with:
+Keep the `@font-face { font-family: "CleanAmpersand"; ... }` block near the top
+of `assets/css/styles.css` intact—it is scoped to `unicode-range: U+0026` so
+the `&` glyph stays clean and remains first in both font stacks. Declare the
+self-hosted `@font-face` rules (using paths relative to `assets/css/styles.css`),
+the calibrated fallback faces, and the `--font-*` stacks:
 
 ```css
+/* Retained near the top of assets/css/styles.css */
 @font-face {
-  font-family: 'Gloock';
-  src: url('/assets/fonts/gloock-400.woff2') format('woff2');
+  font-family: "CleanAmpersand";
+  src: local("DM Sans"), local("Helvetica Neue"), local("Arial"), sans-serif;
+  unicode-range: U+0026; /* Match ONLY the & character */
+}
+
+/* Self-hosted webfonts + metric-matched fallbacks (assets/css/styles.css) */
+@font-face {
+  font-family: "Gloock";
+  src: url("../fonts/gloock-400.woff2") format("woff2");
   font-weight: 400;
   font-style: normal;
   font-display: swap;
 }
 @font-face {
-  font-family: 'DM Sans';
-  src: url('/assets/fonts/dm-sans-400.woff2') format('woff2');
-  font-weight: 400; font-style: normal; font-display: swap;
+  font-family: "DM Sans";
+  src: url("../fonts/dm-sans-400.woff2") format("woff2");
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
 }
 @font-face {
-  font-family: 'DM Sans';
-  src: url('/assets/fonts/dm-sans-500.woff2') format('woff2');
-  font-weight: 500; font-style: normal; font-display: swap;
+  font-family: "DM Sans";
+  src: url("../fonts/dm-sans-500.woff2") format("woff2");
+  font-weight: 500;
+  font-style: normal;
+  font-display: swap;
 }
 @font-face {
-  font-family: 'DM Sans';
-  src: url('/assets/fonts/dm-sans-700.woff2') format('woff2');
-  font-weight: 700; font-style: normal; font-display: swap;
+  font-family: "DM Sans";
+  src: url("../fonts/dm-sans-700.woff2") format("woff2");
+  font-weight: 700;
+  font-style: normal;
+  font-display: swap;
 }
-
-/* Metric-matched fallback: sized to line up with DM Sans so text doesn't
-   reflow when the real font loads. Generate exact override numbers for your
-   fonts with @capsizecss/core `createFontStack()` or the Fontaine plugin —
-   the values below are a sensible DM-Sans-vs-Arial starting point. */
 @font-face {
-  font-family: 'DM Sans Fallback';
-  src: local('Arial');
-  ascent-override: 92%;
-  descent-override: 24%;
+  font-family: "DM Sans Fallback";
+  src: local("Arial"), local("Helvetica Neue"), local("Liberation Sans");
+  size-adjust: 103.8%;
+  ascent-override: 99%;
+  descent-override: 31%;
   line-gap-override: 0%;
-  size-adjust: 100%;
+}
+@font-face {
+  font-family: "Gloock Fallback";
+  src: local("Georgia"), local("Times New Roman"), local("Liberation Serif");
+  size-adjust: 101.5%;
+  ascent-override: 98%;
+  descent-override: 23%;
+  line-gap-override: 0%;
 }
 
 :root {
-  --font-display: 'Gloock', Georgia, serif;
-  --font-body: 'DM Sans', 'DM Sans Fallback', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  --font-display: "CleanAmpersand", "Gloock", "Gloock Fallback", "Georgia", serif;
+  --font-body:
+    "CleanAmpersand", "DM Sans", "DM Sans Fallback", -apple-system, BlinkMacSystemFont, "Segoe UI",
+    sans-serif;
 }
 ```
 
-> For pixel-perfect zero-CLS numbers, run the fonts through
-> `npx @capsizecss/core` (or the Fontaine plugin), it reads the actual font
-> metrics and emits the exact `ascent-override` / `descent-override` /
-> `size-adjust`. The starting values above already remove most of the shift.
+> The `DM Sans Fallback` (`size-adjust: 103.8%`, `ascent-override: 99%`,
+> `descent-override: 31%`) and `Gloock Fallback` (`size-adjust: 101.5%`,
+> `ascent-override: 98%`, `descent-override: 23%`) overrides above are
+> calibrated against real rendered copy across the site so the swap from
+> fallback to webfont does not reflow paragraphs or headings. Re-measure
+> against real copy (or run `@capsizecss/core` / Fontaine as a starting point)
+> if the font families ever change.
 
-## 3. Swap the `<head>` links on every page
+## 3. Remove Google Fonts `<head>` links (and do not add font preloads)
 
-In each HTML file, delete the four Google Fonts lines:
+In each HTML file, remove the Google Fonts `<link>` tags:
 
 ```html
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -76,13 +101,14 @@ In each HTML file, delete the four Google Fonts lines:
 <noscript><link rel="stylesheet" href="https://fonts.googleapis.com/css2?..."></noscript>
 ```
 
-…and add one preload for the body font (the one used above the fold), before
-the stylesheet link:
-
-```html
-<link rel="preload" as="font" type="font/woff2"
-      href="/assets/fonts/dm-sans-400.woff2" crossorigin>
-```
+No replacement `<link>` tag is needed in `<head>`, and **`index.html`
+deliberately omits `<link rel="preload" as="font">`**: a high-priority font
+preload measurably delayed first paint by ~70ms on a throttled mobile profile
+and competed with the render-blocking stylesheet and the homepage hero LCP
+image preload. With `font-display: swap` and the metric-matched `DM Sans
+Fallback` and `Gloock Fallback` rules in `assets/css/styles.css`, fonts swap in
+without layout shift and without racing the hero LCP image (see also
+`docs/DEVELOPMENT.md` §15).
 
 ## 4. Update the CSP
 

@@ -576,7 +576,46 @@ async function run() {
       await page.click("#yl-cart-drawer .yl-cart-checkout");
       await waitForPosts(posts, 1);
       check(
-        "a cart with no gift card sends no session ids at all",
+        "a physical cart with no gift card still names recent sessions so held stock can be reclaimed",
+        posts.length === 1 &&
+          JSON.stringify((posts[0] || {}).priorSessions) ===
+            JSON.stringify(["cs_test_fiveMinutesOld01"]),
+        JSON.stringify(posts)
+      );
+      await close();
+    }
+    {
+      const now = Date.now();
+      const { page, posts, close } = await openPage(browser, base, "/shop.html", PHONE, {
+        storage: {
+          "yl-cart-v1": JSON.stringify({
+            version: 1,
+            items: [
+              {
+                id: "yallternative-gift-card",
+                lineId: "gc-line-1",
+                name: "Digital Gift Card",
+                price: 25,
+                variantLabel: "Preset $25",
+                variantDelta: 0,
+                giftRecipientEmail: "friend@example.com",
+                giftSenderName: "Savanna",
+                maxQty: 1,
+                qty: 1
+              }
+            ]
+          }),
+          "yl-checkout-sessions": JSON.stringify([
+            { id: "cs_test_fiveMinutesOld01", at: now - 5 * 60 * 1000 }
+          ])
+        }
+      });
+      await page.click(".cart-toggle");
+      await sleep(400);
+      await page.click("#yl-cart-drawer .yl-cart-checkout");
+      await waitForPosts(posts, 1);
+      check(
+        "a gift-card purchase cart sends no prior session ids at all",
         posts.length === 1 && !("priorSessions" in (posts[0] || {})),
         JSON.stringify(posts)
       );

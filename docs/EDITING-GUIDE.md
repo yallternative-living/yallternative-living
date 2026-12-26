@@ -10,7 +10,7 @@ Nothing in this dashboard touches customer credit card numbers or sensitive paym
 
 ## 1. Your Dashboard Overview: The Editor at `/admin`
 
-Whenever you want to make changes to the live site, open **yourdomain.com/admin** in any web browser and log in (see [How to Log In](#2-how-to-log-in) below).
+Whenever you want to make changes to the live site, open **yallternativeliving.com/admin** in any web browser and log in (see [How to Log In](#2-how-to-log-in) below).
 
 Your dashboard is organized into clean, partitioned sections in the left sidebar:
 
@@ -39,7 +39,7 @@ Your dashboard is organized into clean, partitioned sections in the left sidebar
 
 ## 2. How to Log In
 
-Go to `yallternativeliving.com/admin` and press **Sign in with GitHub**. The browser remembers you after that.
+Go to `yallternativeliving.com/admin` and press **Sign in with GitHub** (or **Sign in with Token** if you're using an access token). The browser remembers you after that.
 
 ---
 
@@ -295,9 +295,8 @@ shop *presents* them:
 
 | Setting | Where to Find It | What It Controls |
 |---|---|---|
-| **Accept promo codes in the cart** | `Site Settings` → `Switches & branding` → `Shop · Accept promo codes in the cart` | ON (the default) adds a "Have a code?" box to the cart, beside the gift card one. The shop checks the code with Stripe the moment it is typed and shows the discount and the new total *before* checkout, so nobody finds out on the payment page. OFF hides the box; Stripe's own code field on the payment page still works. Codes never apply to a gift card purchase, and can't be combined with a gift card. |
-| **Promo code prompt** | same screen -> `Shop · Promo code prompt` | The words on that box ("Have a code?"). Keep it short -- it shares a row with the gift card prompt. |
-| **Promo code + gift card notice** | same screen -> `Shop · Promo code + gift card notice` | The sentence shown when someone has a gift card applied and enters a promo code too. Stripe allows **one** discount per order, so the code waits (it is kept, greyed out) until the gift card is removed. |
+| **Accept promo codes in the cart** | `Site Settings` → `Switches & branding` → `Shop · Accept promo codes in the cart` | ON (the default) adds an "Add promo code" box to the cart, beside the gift card one. The shop checks the code with Stripe the moment it is typed and shows the discount and the new total *before* checkout, so nobody finds out on the payment page. OFF hides the box; Stripe's own code field on the payment page still works. Promo codes stack with up to 5 gift cards at checkout, though they never apply to a gift card purchase or shipping. |
+| **Promo code prompt** | same screen -> `Shop · Promo code prompt` | The words on that box ("Add promo code"). Keep it short -- it shares a row with the gift card prompt. |
 
 Things worth knowing:
 
@@ -463,8 +462,8 @@ Whenever you post photos or reels on Instagram, they automatically appear on the
    - Apothecary Journal Blog (while it is off, the nav link, the page, the post pages, the
      RSS feed and the search index all stay empty until you switch it on)
    - UGC Social Feed
-4. Also under **Site Settings**, in the **Emails to me** group, is
-   **Where shop alerts go**. The checkout system watches itself: if an order
+4. Also under **Site Settings → Switches & branding**, look for
+   **Emails to me · Where shop alerts go**. The checkout system watches itself: if an order
    doesn't register after a payment goes through, if sales tax could not be switched on for an order,
    if an hourly job died, or if an email to a customer could not be sent after
    several tries, it emails a short plain-English alert saying what broke, the
@@ -477,12 +476,13 @@ Whenever you post photos or reels on Instagram, they automatically appear on the
    **Two switches in that panel do less than their labels suggest.**
 
    - **Show Customer Rewards Points** (`enableLoyaltyPoints`, and the four
-     related "Rewards Currency" fields). Points are credited server-side from
-     every paid order and paid out automatically as a discount code at the
-     threshold, whatever this switch says; the earn message, the cart counter
-     and the redeem button stay removed. What the switch DOES control is
-     whether the customer's balance is shown on the **Your Orders** page
-     (Walkthrough 5c) -- off hides it there.
+     related "Rewards" fields). Points are credited server-side from every paid
+     order and paid out automatically as a $5 discount code at 100 points,
+     whatever this switch says. What the switch DOES control is the
+     customer-facing display: whether the cart shows the points-earned preview
+     card (how many points the order will earn, plus a link to check their
+     balance) and whether the customer's balance is shown on the **Your Orders**
+     page (`/orders.html`, Walkthrough 5c) -- off hides both.
    - **Show Order Lookup Tool** (`enableOrderStatusLookup`). Order lookup is
      now consolidated into **Your Orders** (`/orders.html`), and `/order-status`
      and `/order-status.html` permanently redirect (301) there (`netlify.toml`);
@@ -493,24 +493,25 @@ When traveling between pop-up markets, taking time off for the holidays, or expe
 1. Open **Site Settings → Switches & branding**.
 2. Scroll down to **Seasonal Hiatus & Shipping Delay Notice (Turn on/off)**.
 3. Check **Turn on seasonal notice** to make it visible.
-4. Configure where it appears:
-   - **Show in top header bar**: Puts the announcement directly in the top bar on every page (on the homepage it loops with the countdown ticker; on other pages it forms a prominent top banner).
-   - **Show in shopping cart drawer**: Displays an amber warning banner at the top of the slide-out cart so shoppers see it before checking out.
-5. Customize the wording:
-   - **Headline** (e.g. *Holiday Break & Shipping Notice*)
-   - **Message** (e.g. *Orders placed after Dec 18 will ship Jan 5...*)
-6. **When you return:** Uncheck **Turn on seasonal notice** and click **Save**. The notice disappears completely from both the header and cart drawer, while your message stays saved in the form so you don't have to retype it next time!
+4. Customize the wording and optional link:
+   - **Notice message** (e.g. *Orders placed after Dec 18 will ship Jan 5...*)
+   - **Notice link (optional)** (e.g. `events.html`, if you want shoppers to click through to a page)
+5. Configure where it appears:
+   - **Show in cart drawer**: Displays an amber warning banner at the top of the slide-out cart so shoppers see it before checking out.
+   - **Show banner at top of site**: Puts the announcement directly in the top bar on every page (on the homepage it loops with the countdown ticker; on other pages it forms a prominent top banner).
+6. When you return: uncheck **Turn on seasonal notice** and click **Save**. The notice disappears completely from both the header and cart drawer, while your message stays saved in the form so you don't have to retype it next time!
 
 #### G. Interactive Apothecary Product Quiz
 Shoppers on the Shop page can take a 3-step quiz to find their personalized product match.
 1. Open **Quiz** in the sidebar.
-2. Edit quiz headers:
-   - **Quiz eyebrow**, **Quiz headline**, and **Quiz subtitle**.
+2. Edit quiz banner headers:
+   - **Banner eyebrow**, **Banner title**, and **Banner subtitle**.
 3. Edit questions & options:
-   - For each option, you can easily select:
-     - **Hero Products (multi-select chips)**: Specific products to recommend when chosen.
-     - **Store Vibes (multi-select chips)**: Which vibe filters this choice boosts (e.g., Wind-Down & Relaxation, Sore Muscles).
-     - **Target Categories (multi-select chips)**: Boosts specific categories (e.g., salves, soaks).
+   - For each answer, you can select:
+     - **Shop shelf this answer opens**: Which vibe shelf the shop link opens (e.g., Wind-Down & Relaxation, Sore Muscles; used by the first question).
+     - **Recommended products**: Specific products to recommend when chosen.
+     - **Recommended gift sets**: Curated gift sets to recommend when chosen.
+     - **Recommended categories**: Whole categories this answer counts towards (e.g., salves, soaks).
 4. All technical plumbing (DOM IDs, input names, scoring weights) is managed automatically behind the scenes!
 
 ---
@@ -569,7 +570,7 @@ The dashboard gives you control over your entire catalog, promotions, pricing, m
 | **Publish blog post** | `Journal` → Add post with visual editor | Live blog article with calculated read time |
 | **Update hero / About story** | `Site Settings` | Text and photos update across homepage & About |
 | **Toggle site features** | `Site Settings` → `Switches & branding` | Turn quiz, rewards, ticker, or pickup on/off |
-| **Make a promo code** | Stripe → `Products` → `Coupons` → `New` → then `Promotion codes` → `New` (see SETUP-GUIDE Step 3E) | Customers can type it in the cart's "Have a code?" box and see the discount before checkout |
+| **Make a promo code** | Stripe → `Products` → `Coupons` → `New` → then `Promotion codes` → `New` (see SETUP-GUIDE Step 3E) | Customers can type it in the cart's "Add promo code" box and see the discount before checkout |
 | **Turn the cart's code box off** | `Site Settings` → `Switches & branding` → untick `Shop · Accept promo codes in the cart` | The box disappears; Stripe's own code field at checkout still works |
 | **Edit the "how to use it" email** | `Products` → Click product → `Usage & care` | Same copy the product page shows and the after-delivery email sends |
 | **Turn that email off, or move it** | `Site Settings` → `Switches & branding` → `Emails to customers · …` | Switch it off entirely, or change how many days after shipping it goes |

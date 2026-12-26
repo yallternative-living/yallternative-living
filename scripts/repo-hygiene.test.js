@@ -240,6 +240,59 @@ console.log("\n1. scripts/qa-check.js --hygiene-only fixture tests");
   }
 }
 
+{
+  const dir = makeCleanHygieneFixture();
+  try {
+    writeFile(
+      dir,
+      "workers/README.md",
+      "# Worker Config\n\n" +
+        "This Worker README exceeds one hundred characters and documents `EXAMPLE_DOCUMENTED_VAR` for operators.\n"
+    );
+    writeFile(
+      dir,
+      "workers/routes/sample.js",
+      'export function handler(env) { return env.EXAMPLE_DOCUMENTED_VAR || ""; }\n'
+    );
+    git(dir, ["add", "workers/README.md", "workers/routes/sample.js"]);
+    const passRes = runHygieneOnly(dir);
+    assert(
+      passRes.status === 0,
+      "passes --hygiene-only when all Worker env.* keys are documented in workers/README.md",
+      passRes.stdout + passRes.stderr
+    );
+
+    writeFile(
+      dir,
+      "workers/routes/sample.js",
+      'export function handler(env) { return env.EXAMPLE_DOCUMENTED_VAR || env.EXAMPLE_TEST_VAR || ""; }\n'
+    );
+    git(dir, ["add", "workers/routes/sample.js"]);
+    const failRes = runHygieneOnly(dir);
+    assert(
+      failRes.status === 1 && failRes.stdout.includes("EXAMPLE_TEST_VAR"),
+      "fails --hygiene-only when workers/routes/ introduces an undocumented env.EXAMPLE_TEST_VAR",
+      failRes.stdout
+    );
+
+    const repoHygiene = require("./lib/repo-hygiene.js");
+    const allowlistFailures = [];
+    const allowlistPasses = [];
+    repoHygiene.runWorkerConfigHygiene(dir, {
+      ok: (label) => allowlistPasses.push(label),
+      fail: (label, detail) => allowlistFailures.push(label + ": " + detail),
+      allowlist: new Set(["EXAMPLE_TEST_VAR"])
+    });
+    assert(
+      allowlistFailures.length === 0 && allowlistPasses.length === 1,
+      "exempts explicitly allowlisted Worker env keys in runWorkerConfigHygiene",
+      allowlistFailures.join("; ")
+    );
+  } finally {
+    cleanup(dir);
+  }
+}
+
 /* ---------- 2) netlify.toml [build] ignore command tests ---------- */
 console.log("\n2. netlify.toml [build] ignore command behavior");
 

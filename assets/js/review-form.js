@@ -25,42 +25,75 @@
     var MAX_REVIEW_TOTAL_PHOTO_BYTES = 10 * 1024 * 1024;
     var ALLOWED_REVIEW_PHOTO_TYPES = ["image/jpeg", "image/png", "image/webp"];
 
-    function validateReviewPhotos(files) {
-      var list = files && typeof files.length === "number" ? Array.from(files) : [];
-      if (list.length === 0) return "";
-      if (list.length > MAX_REVIEW_PHOTOS) {
-        return tr(
-          "tpl.reviewPhotoMaxCount",
-          { max: MAX_REVIEW_PHOTOS },
-          "You can attach up to " + MAX_REVIEW_PHOTOS + " photos per review."
-        );
+    var PHOTO_ERRORS = {
+      type: {
+        key: "reviews.photoInvalidType",
+        vars: null,
+        fallback: "Photos must be JPEG, PNG, or WebP images."
+      },
+      empty: {
+        key: "reviews.photoEmpty",
+        vars: null,
+        fallback: "One of the selected photos is empty."
+      },
+      size: {
+        key: "reviews.photoTooLarge",
+        vars: null,
+        fallback: "Each photo must be 4 MB or smaller."
+      },
+      max: {
+        key: "tpl.reviewPhotoMaxCount",
+        vars: { max: MAX_REVIEW_PHOTOS },
+        fallback: "You can attach up to " + MAX_REVIEW_PHOTOS + " photos per review."
+      },
+      total: {
+        key: "reviews.photoTotalTooLarge",
+        vars: null,
+        fallback: "Total photo size must be 10 MB or smaller."
       }
+    };
+
+    function formatPhotoError(spec) {
+      return spec ? tr(spec.key, spec.vars, spec.fallback) : "";
+    }
+
+    function getLang() {
+      return typeof window !== "undefined" &&
+        window.YL_TRANSLATOR &&
+        typeof window.YL_TRANSLATOR.getCurrentLanguage === "function"
+        ? window.YL_TRANSLATOR.getCurrentLanguage() || "en"
+        : "en";
+    }
+
+    function markLocalized(el) {
+      if (!el || typeof el.setAttribute !== "function") return;
+      var lang = getLang();
+      if (lang && lang !== "en") el.setAttribute("data-yl-localized", lang);
+      else if (typeof el.removeAttribute === "function") el.removeAttribute("data-yl-localized");
+    }
+
+    function validateReviewPhotosSpec(files) {
+      var list = files && typeof files.length === "number" ? Array.from(files) : [];
+      if (list.length === 0) return null;
+      if (list.length > MAX_REVIEW_PHOTOS) return PHOTO_ERRORS.max;
       var total = 0;
       for (var i = 0; i < list.length; i++) {
         var f = list[i];
         var mime = String((f && f.type) || "")
           .trim()
           .toLowerCase();
-        if (ALLOWED_REVIEW_PHOTO_TYPES.indexOf(mime) === -1) {
-          return tr("reviews.photoInvalidType", null, "Photos must be JPEG, PNG, or WebP images.");
-        }
+        if (ALLOWED_REVIEW_PHOTO_TYPES.indexOf(mime) === -1) return PHOTO_ERRORS.type;
         var size = Number(f && f.size) || 0;
-        if (size <= 0) {
-          return tr("reviews.photoEmpty", null, "One of the selected photos is empty.");
-        }
-        if (size > MAX_REVIEW_PHOTO_BYTES) {
-          return tr("reviews.photoTooLarge", null, "Each photo must be 4 MB or smaller.");
-        }
+        if (size <= 0) return PHOTO_ERRORS.empty;
+        if (size > MAX_REVIEW_PHOTO_BYTES) return PHOTO_ERRORS.size;
         total += size;
-        if (total > MAX_REVIEW_TOTAL_PHOTO_BYTES) {
-          return tr(
-            "reviews.photoTotalTooLarge",
-            null,
-            "Total photo size must be 10 MB or smaller."
-          );
-        }
+        if (total > MAX_REVIEW_TOTAL_PHOTO_BYTES) return PHOTO_ERRORS.total;
       }
-      return "";
+      return null;
+    }
+
+    function validateReviewPhotos(files) {
+      return formatPhotoError(validateReviewPhotosSpec(files));
     }
 
     function formatReviewPhotoSize(bytes) {
@@ -81,34 +114,39 @@
         total += Number(existing[k] && existing[k].size) || 0;
       }
       var added = [];
-      var firstError = "";
+      var firstErrorSpec = null;
       for (var i = 0; i < incoming.length; i++) {
         var f = incoming[i];
         var mime = String((f && f.type) || "")
           .trim()
           .toLowerCase();
         var size = Number(f && f.size) || 0;
-        var err = "";
+        var errSpec = null;
         if (ALLOWED_REVIEW_PHOTO_TYPES.indexOf(mime) === -1) {
-          err = "Photos must be JPEG, PNG, or WebP images.";
+          errSpec = PHOTO_ERRORS.type;
         } else if (size <= 0) {
-          err = "One of the selected photos is empty.";
+          errSpec = PHOTO_ERRORS.empty;
         } else if (size > MAX_REVIEW_PHOTO_BYTES) {
-          err = "Each photo must be 4 MB or smaller.";
+          errSpec = PHOTO_ERRORS.size;
         } else if (existing.length >= MAX_REVIEW_PHOTOS) {
-          err = "You can attach up to " + MAX_REVIEW_PHOTOS + " photos per review.";
+          errSpec = PHOTO_ERRORS.max;
         } else if (total + size > MAX_REVIEW_TOTAL_PHOTO_BYTES) {
-          err = "Total photo size must be 10 MB or smaller.";
+          errSpec = PHOTO_ERRORS.total;
         }
-        if (err) {
-          if (!firstError) firstError = err;
+        if (errSpec) {
+          if (!firstErrorSpec) firstErrorSpec = errSpec;
           continue;
         }
         existing.push(f);
         added.push(f);
         total += size;
       }
-      return { files: existing, added: added, error: firstError };
+      return {
+        files: existing,
+        added: added,
+        error: formatPhotoError(firstErrorSpec),
+        errorSpec: firstErrorSpec
+      };
     }
 
     function buildReviewFormData(form, managedFiles) {
@@ -138,6 +176,7 @@
       if (errEl) {
         errEl.textContent = msg || "";
         errEl.hidden = !msg;
+        markLocalized(errEl);
       }
       if (photoInput) {
         if (msg) photoInput.setAttribute("aria-invalid", "true");
@@ -209,11 +248,17 @@
 
         var photoInput = form.querySelector('input[type="file"][name="photos"]');
         var selectedPhotos = [];
+        var activePhotoError = null;
         activeReviewPhotoPools.push(selectedPhotos);
         var statusCountEl = null;
         var statusSizeEl = null;
         var trayEl = null;
         var hintId = photoInput ? photoInput.getAttribute("aria-describedby") || "" : "";
+
+        function setPhotoError(spec) {
+          activePhotoError = spec || null;
+          setReviewPhotoError(form, photoInput, formatPhotoError(activePhotoError));
+        }
 
         function clearSelectedPhotos() {
           for (var i = 0; i < selectedPhotos.length; i++) {
@@ -231,8 +276,12 @@
             totalBytes += Number(selectedPhotos[i].file && selectedPhotos[i].file.size) || 0;
           }
           if (statusCountEl) {
-            statusCountEl.textContent =
-              selectedPhotos.length + " of " + MAX_REVIEW_PHOTOS + " photos";
+            statusCountEl.textContent = tr(
+              "tpl.reviewPhotoCount",
+              { count: selectedPhotos.length, max: MAX_REVIEW_PHOTOS },
+              selectedPhotos.length + " of " + MAX_REVIEW_PHOTOS + " photos"
+            );
+            markLocalized(statusCountEl);
           }
           if (statusSizeEl) {
             statusSizeEl.textContent = formatReviewPhotoSize(totalBytes) + " / 10 MB";
@@ -241,7 +290,9 @@
 
           selectedPhotos.forEach(function (entry, idx) {
             var file = entry.file;
-            var fileName = (file && file.name) || "Photo " + (idx + 1);
+            var fileName =
+              (file && file.name) ||
+              tr("tpl.reviewPhotoFallbackName", { index: idx + 1 }, "Photo " + (idx + 1));
             var sizeLabel = formatReviewPhotoSize(file && file.size);
 
             var slot = document.createElement("div");
@@ -259,7 +310,10 @@
             var removeBtn = document.createElement("button");
             removeBtn.type = "button";
             removeBtn.className = "review-photo-remove";
-            removeBtn.setAttribute("aria-label", "Remove " + fileName);
+            removeBtn.setAttribute(
+              "aria-label",
+              tr("tpl.reviewPhotoRemoveAria", { name: fileName }, "Remove " + fileName)
+            );
             var glyph = document.createElement("span");
             glyph.className = "review-photo-remove-glyph";
             glyph.setAttribute("aria-hidden", "true");
@@ -268,7 +322,7 @@
             removeBtn.addEventListener("click", function () {
               var removed = selectedPhotos.splice(idx, 1)[0];
               revokeReviewPhotoUrl(removed);
-              setReviewPhotoError(form, photoInput, "");
+              setPhotoError(null);
               renderPhotoTray();
               var focusTarget =
                 trayEl.querySelectorAll(".review-photo-remove")[idx] ||
@@ -303,13 +357,17 @@
             addBtn.className = "review-photo-add";
             if (hintId) addBtn.setAttribute("aria-describedby", hintId);
             addBtn.innerHTML =
-              '<svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M5 12h14"/></svg><span>Add photo</span>';
+              '<svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M5 12h14"/></svg>';
+            var addLabelSpan = document.createElement("span");
+            addLabelSpan.textContent = tr("reviews.addPhoto", null, "Add photo");
+            addBtn.appendChild(addLabelSpan);
             addBtn.addEventListener("click", function () {
               if (photoInput && typeof photoInput.click === "function") photoInput.click();
             });
             addSlot.appendChild(addBtn);
             trayEl.appendChild(addSlot);
           }
+          markLocalized(trayEl);
         }
 
         if (photoInput && photoInput.parentNode) {
@@ -345,14 +403,23 @@
               selectedPhotos.push({ file: f, url: url });
             }
             photoInput.value = "";
-            setReviewPhotoError(form, photoInput, merged.error);
+            setPhotoError(merged.errorSpec);
             renderPhotoTray();
           });
+
+          if (typeof document !== "undefined" && typeof document.addEventListener === "function") {
+            document.addEventListener("yl-language-changed", function () {
+              renderPhotoTray();
+              if (activePhotoError) {
+                setReviewPhotoError(form, photoInput, formatPhotoError(activePhotoError));
+              }
+            });
+          }
         }
 
         form.addEventListener("reset", function () {
           clearSelectedPhotos();
-          setReviewPhotoError(form, photoInput, "");
+          setPhotoError(null);
           if (charCounter && maxLen > 0) {
             charCounter.textContent = "0 / " + maxLen;
           }
@@ -373,9 +440,9 @@
             return entry.file;
           });
           if (photoInput) {
-            var photoErr = validateReviewPhotos(managedFiles);
-            setReviewPhotoError(form, photoInput, photoErr);
-            if (photoErr) {
+            var photoErrSpec = validateReviewPhotosSpec(managedFiles);
+            setPhotoError(photoErrSpec);
+            if (photoErrSpec) {
               e.preventDefault();
               var focusEl =
                 (trayEl && trayEl.querySelector(".review-photo-add")) ||
@@ -413,7 +480,7 @@
               if (result.ok && body && body.sent === true) {
                 var oldFallback = form.querySelector(".form-fallback-note");
                 if (oldFallback) oldFallback.remove();
-                setReviewPhotoError(form, photoInput, "");
+                setPhotoError(null);
                 if (wrap) {
                   wrap.classList.add("is-submitted");
                   if (typeof wrap.scrollIntoView === "function") {

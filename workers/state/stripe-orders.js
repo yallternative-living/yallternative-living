@@ -174,18 +174,26 @@ function readPaymentIntentShipping(pi) {
 }
 
 function readPaymentIntentItems(metadata) {
-  const raw = metadata && metadata.yl_items;
-  if (!raw || typeof raw !== "string") return [];
+  const m = metadata || {};
+  const raw = [m.yl_items, m.yl_items_1, m.yl_items_2, m.yl_items_3, m.yl_items_4]
+    .filter((v) => typeof v === "string" && v.length > 0)
+    .join("");
+  if (!raw) return [];
   try {
     const parsed = JSON.parse(raw);
     if (!Array.isArray(parsed)) return [];
     return parsed
       .filter((entry) => entry && typeof entry === "object")
       .slice(0, 50)
-      .map((entry) => ({
-        name: trimText(String(entry.n || entry.id || "Item"), 120),
-        quantity: Math.max(1, Number(entry.q) || 1)
-      }));
+      .map((entry) => {
+        const base = String(entry.n || entry.id || "Item");
+        const variant = typeof entry.v === "string" ? entry.v.trim() : "";
+        const full = variant && !base.endsWith(` (${variant})`) ? `${base} (${variant})` : base;
+        return {
+          name: trimText(full, 120),
+          quantity: Math.max(1, Number(entry.q) || 1)
+        };
+      });
   } catch {
     return [];
   }

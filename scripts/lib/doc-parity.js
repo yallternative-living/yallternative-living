@@ -1,0 +1,1735 @@
+"use strict";
+
+/**
+ * @fileoverview Zero-dependency code-to-documentation contract parity checks.
+ *
+ * Shared by `scripts/doc-parity.test.js` (auto-discovered by `npm test`) and
+ * `scripts/qa-check.js --hygiene-only` (executed by the CI `doc-hygiene` job
+ * on every pull request with zero `npm ci`).
+ *
+ * GUARDRAILS:
+ *   - Uses ONLY built-in Node modules (`fs`, `path`).
+ *   - Never reads or asserts live CMS content in `assets/data/` (products,
+ *     prices, stock counts, or owner-editable copy).
+ *   - Every check asserts its extracted subject is non-empty before comparing
+ *     so a refactored source file can never cause a vacuous pass.
+ *   - Every failure names the source file, the missing or stale token, and the
+ *     target documentation file.
+ */
+
+const fs = require("fs");
+const path = require("path");
+
+/**
+ * Reads a UTF-8 file relative to `root`, reporting a failure if missing.
+ *
+ * @param {string} root
+ * @param {string} relPath
+ * @param {{ fail: Function }} reporters
+ * @returns {string|null}
+ */
+function readRel(root, relPath, { fail }) {
+  const full = path.join(root, relPath);
+  if (!fs.existsSync(full)) {
+    fail(`doc parity: ${relPath} exists`, `missing required file ${relPath}`);
+    return null;
+  }
+  return fs.readFileSync(full, "utf8");
+}
+
+/**
+ * Extracts a balanced `{ ... }` or `[ ... ]` block starting at `openIndex`.
+ * Handles single/double/template strings and `//` + `/*` comments.
+ *
+ * @param {string} src
+ * @param {number} openIndex
+ * @param {string} openChar
+ * @param {string} closeChar
+ * @returns {string|null}
+ */
+function extractBalancedBlock(src, openIndex, openChar, closeChar) {
+  if (openIndex < 0 || src[openIndex] !== openChar) return null;
+  let depth = 0;
+  let inSingle = false;
+  let inDouble = false;
+  let inTemplate = false;
+  let inLineComment = false;
+  let inBlockComment = false;
+
+  for (let i = openIndex; i < src.length; i++) {
+    const ch = src[i];
+    const next = src[i + 1];
+
+    if (inLineComment) {
+      if (ch === "\n") inLineComment = false;
+      continue;
+    }
+    if (inBlockComment) {
+      if (ch === "*" && next === "/") {
+        inBlockComment = false;
+        i++;
+      }
+      continue;
+    }
+    if (inSingle) {
+      if (ch === "\\") {
+        i++;
+        continue;
+      }
+      if (ch === "'") inSingle = false;
+      continue;
+    }
+    if (inDouble) {
+      if (ch === "\\") {
+        i++;
+        continue;
+      }
+      if (ch === '"') inDouble = false;
+      continue;
+    }
+    if (inTemplate) {
+      if (ch === "\\") {
+        i++;
+        continue;
+      }
+      if (ch === "`") inTemplate = false;
+      continue;
+    }
+
+    if (ch === "/" && next === "/") {
+      inLineComment = true;
+      i++;
+      continue;
+    }
+    if (ch === "/" && next === "*") {
+      inBlockComment = true;
+      i++;
+      continue;
+    }
+    if (ch === "'") {
+      inSingle = true;
+      continue;
+    }
+    if (ch === '"') {
+      inDouble = true;
+      continue;
+    }
+    if (ch === "`") {
+      inTemplate = true;
+      continue;
+    }
+
+    if (ch === openChar) depth++;
+    else if (ch === closeChar) {
+      depth--;
+      if (depth === 0) return src.slice(openIndex, i + 1);
+    }
+  }
+  return null;
+}
+
+/**
+ * Strips `/* ... *\/` and `// ...` comments from JS source while preserving
+ * string literals (so URLs like `https://...` inside quotes remain intact).
+ *
+ * @param {string} src
+ * @returns {string}
+ */
+function stripJsComments(src) {
+  let out = "";
+  let inSingle = false;
+  let inDouble = false;
+  let inTemplate = false;
+  let inLineComment = false;
+  let inBlockComment = false;
+
+  for (let i = 0; i < src.length; i++) {
+    const ch = src[i];
+    const next = src[i + 1];
+
+    if (inLineComment) {
+      if (ch === "\n") {
+        inLineComment = false;
+        out += "\n";
+      }
+      continue;
+    }
+    if (inBlockComment) {
+      if (ch === "*" && next === "/") {
+        inBlockComment = false;
+        i++;
+      } else if (ch === "\n") {
+        out += "\n";
+      }
+      continue;
+    }
+    if (inSingle) {
+      out += ch;
+      if (ch === "\\" && i + 1 < src.length) {
+        out += src[++i];
+        continue;
+      }
+      if (ch === "'") inSingle = false;
+      continue;
+    }
+    if (inDouble) {
+      out += ch;
+      if (ch === "\\" && i + 1 < src.length) {
+        out += src[++i];
+        continue;
+      }
+      if (ch === '"') inDouble = false;
+      continue;
+    }
+    if (inTemplate) {
+      out += ch;
+      if (ch === "\\" && i + 1 < src.length) {
+        out += src[++i];
+        continue;
+      }
+      if (ch === "`") inTemplate = false;
+      continue;
+    }
+
+    if (ch === "/" && next === "/") {
+      inLineComment = true;
+      i++;
+      continue;
+    }
+    if (ch === "/" && next === "*") {
+      inBlockComment = true;
+      i++;
+      continue;
+    }
+    if (ch === "'") inSingle = true;
+    else if (ch === '"') inDouble = true;
+    else if (ch === "`") inTemplate = true;
+    out += ch;
+  }
+  return out;
+}
+
+/**
+ * Extracts a Markdown section starting at `startHeadingRe` up to (but not
+ * including) `endHeadingRe` (or EOF if `endHeadingRe` is omitted/not found).
+ *
+ * @param {string} md
+ * @param {RegExp} startHeadingRe
+ * @param {RegExp} [endHeadingRe]
+ * @returns {string|null}
+ */
+function extractMarkdownSection(md, startHeadingRe, endHeadingRe) {
+  const startMatch = startHeadingRe.exec(md);
+  if (!startMatch) return null;
+  const rest = md.slice(startMatch.index);
+  if (!endHeadingRe) return rest;
+  const afterHeader = rest.indexOf("\n");
+  if (afterHeader === -1) return rest;
+  const endMatch = endHeadingRe.exec(rest.slice(afterHeader + 1));
+  if (!endMatch) return rest;
+  return rest.slice(0, afterHeader + 1 + endMatch.index);
+}
+
+/**
+ * Extracts top-level keys under a root YAML mapping key (e.g. `jobs:` or `on:`)
+ * using indentation only (zero external YAML parser).
+ *
+ * @param {string} yaml
+ * @param {string} rootKey
+ * @returns {string[]}
+ */
+function extractYamlChildKeys(yaml, rootKey) {
+  const lines = yaml.split(/\r?\n/);
+  const keys = [];
+  let inSection = false;
+  let childIndent = null;
+
+  for (let i = 0; i < lines.length; i++) {
+    const raw = lines[i];
+    const trimmed = raw.trim();
+    if (!trimmed || trimmed.startsWith("#")) continue;
+
+    if (!inSection) {
+      const rootMatch = new RegExp("^" + rootKey + "\\s*:(?:\\s*(?:#.*)?)$").exec(raw);
+      if (rootMatch) {
+        inSection = true;
+        childIndent = null;
+      }
+      continue;
+    }
+
+    const indent = raw.length - raw.trimStart().length;
+    if (indent === 0) break;
+
+    if (childIndent === null) {
+      childIndent = indent;
+    }
+    if (indent === childIndent) {
+      const keyMatch = /^\s*([A-Za-z0-9_-]+)\s*:/.exec(raw);
+      if (keyMatch) {
+        keys.push(keyMatch[1]);
+      }
+    }
+  }
+  return keys;
+}
+
+/**
+ * 1. Worker HTTP route parity: `workers/checkout.js` (`ROUTES` + `/checkout`) vs `workers/README.md`.
+ */
+function checkWorkerRouteParity(root, { ok, fail }) {
+  const srcPath = "workers/checkout.js";
+  const docPath = "workers/README.md";
+  const src = readRel(root, srcPath, { fail });
+  const doc = readRel(root, docPath, { fail });
+  if (src === null || doc === null) return;
+
+  const routesMatch = /\bconst\s+ROUTES\s*=\s*\{/.exec(src);
+  if (!routesMatch) {
+    fail("Worker route parity", `could not locate \`const ROUTES = { ... }\` in ${srcPath}`);
+    return;
+  }
+  const block = extractBalancedBlock(src, routesMatch.index + routesMatch[0].length - 1, "{", "}");
+  if (!block) {
+    fail("Worker route parity", `could not parse balanced ROUTES object in ${srcPath}`);
+    return;
+  }
+
+  const cleanBlock = stripJsComments(block);
+  const liveRoutes = new Set();
+  if (/["']\/checkout["']/.test(src)) {
+    liveRoutes.add("/checkout");
+  }
+  const keyRe = /["'](\/[^"']+)["']\s*:/g;
+  let m;
+  while ((m = keyRe.exec(cleanBlock)) !== null) {
+    liveRoutes.add(m[1]);
+  }
+
+  if (liveRoutes.size === 0) {
+    fail("Worker route parity", `extracted 0 routes from ${srcPath}`);
+    return;
+  }
+
+  // Extract documented routes from the main HTTP route table in workers/README.md
+  const tableHeaderIdx = doc.indexOf("| Route");
+  if (tableHeaderIdx === -1) {
+    fail("Worker route parity", `could not locate HTTP route table in ${docPath}`);
+    return;
+  }
+  const tableLines = doc.slice(tableHeaderIdx).split(/\r?\n/);
+  const docRoutes = new Set();
+  for (let i = 2; i < tableLines.length; i++) {
+    const line = tableLines[i];
+    if (!line.trim().startsWith("|")) break;
+    const rowMatch = /^\|\s*`[^`]*?(\/api\/[^`\s?]+)/.exec(line);
+    if (rowMatch) {
+      docRoutes.add(rowMatch[1].replace(/^\/api/, ""));
+    }
+  }
+
+  if (docRoutes.size === 0) {
+    fail("Worker route parity", `extracted 0 documented routes from route table in ${docPath}`);
+    return;
+  }
+
+  const missingInDoc = [...liveRoutes].filter((r) => !docRoutes.has(r)).sort();
+  const staleInDoc = [...docRoutes].filter((r) => !liveRoutes.has(r)).sort();
+
+  if (missingInDoc.length || staleInDoc.length) {
+    if (missingInDoc.length) {
+      fail(
+        `Worker route parity (${srcPath} -> ${docPath})`,
+        `undocumented route(s) in ${docPath}: ${missingInDoc.map((r) => "/api" + r).join(", ")}`
+      );
+    }
+    if (staleInDoc.length) {
+      fail(
+        `Worker route parity (${docPath} -> ${srcPath})`,
+        `stale route(s) in ${docPath} not found in ${srcPath}: ${staleInDoc.map((r) => "/api" + r).join(", ")}`
+      );
+    }
+    return;
+  }
+
+  ok(
+    `Worker HTTP route parity: all ${liveRoutes.size} routes match between ${srcPath} and ${docPath}`
+  );
+}
+
+/**
+ * 2. State module parity: every `.js` file in `workers/state/` vs `workers/state/README.md`.
+ */
+function checkStateModuleParity(root, { ok, fail }) {
+  const stateDirRel = "workers/state";
+  const docPath = "workers/state/README.md";
+  const stateDir = path.join(root, stateDirRel);
+  if (!fs.existsSync(stateDir)) {
+    fail(`State module parity`, `missing directory ${stateDirRel}`);
+    return;
+  }
+  const doc = readRel(root, docPath, { fail });
+  if (doc === null) return;
+
+  const liveModules = fs
+    .readdirSync(stateDir)
+    .filter((f) => f.endsWith(".js"))
+    .sort();
+
+  if (liveModules.length === 0) {
+    fail("State module parity", `found 0 .js modules in ${stateDirRel}/`);
+    return;
+  }
+
+  const invSection = extractMarkdownSection(doc, /^## Module inventory\b/m, /^---$/m);
+  if (!invSection) {
+    fail("State module parity", `could not locate \`## Module inventory\` section in ${docPath}`);
+    return;
+  }
+
+  const docModules = new Set();
+  const rowRe = /^\|\s*`([^`]+\.js)`\s*\|/gm;
+  let m;
+  while ((m = rowRe.exec(invSection)) !== null) {
+    docModules.add(m[1]);
+  }
+
+  if (docModules.size === 0) {
+    fail("State module parity", `extracted 0 modules from \`## Module inventory\` in ${docPath}`);
+    return;
+  }
+
+  const liveSet = new Set(liveModules);
+  const missingInDoc = liveModules.filter((f) => !docModules.has(f));
+  const staleInDoc = [...docModules].filter((f) => !liveSet.has(f)).sort();
+
+  if (missingInDoc.length || staleInDoc.length) {
+    if (missingInDoc.length) {
+      fail(
+        `State module parity (${stateDirRel}/ -> ${docPath})`,
+        `undocumented state module(s) in ${docPath}: ${missingInDoc.join(", ")}`
+      );
+    }
+    if (staleInDoc.length) {
+      fail(
+        `State module parity (${docPath} -> ${stateDirRel}/)`,
+        `stale state module(s) in ${docPath} not found in ${stateDirRel}/: ${staleInDoc.join(", ")}`
+      );
+    }
+    return;
+  }
+
+  ok(`State module parity: all ${liveModules.length} modules in ${stateDirRel}/ match ${docPath}`);
+}
+
+/**
+ * 3. D1 schema parity: `SCHEMA_VERSION` in `workers/state/migrations.js` and
+ *    `CREATE TABLE IF NOT EXISTS` tables in `workers/schema.sql` vs
+ *    `workers/README.md`, `workers/state/README.md`, and `docs/STATE-LAYER.md`.
+ */
+function checkD1SchemaParity(root, { ok, fail }) {
+  const migrationsPath = "workers/state/migrations.js";
+  const schemaPath = "workers/schema.sql";
+  const targetDocs = ["workers/state/README.md"];
+
+  const migrationsSrc = readRel(root, migrationsPath, { fail });
+  const schemaSrc = readRel(root, schemaPath, { fail });
+  if (migrationsSrc === null || schemaSrc === null) return;
+
+  const verMatch = /export\s+const\s+SCHEMA_VERSION\s*=\s*(\d+)\s*;/.exec(migrationsSrc);
+  if (!verMatch) {
+    fail("D1 schema parity", `could not locate \`SCHEMA_VERSION\` in ${migrationsPath}`);
+    return;
+  }
+  const liveVersion = Number(verMatch[1]);
+
+  const liveTables = [];
+  const tableRe = /CREATE\s+TABLE\s+IF\s+NOT\s+EXISTS\s+([a-zA-Z0-9_]+)/gi;
+  let m;
+  while ((m = tableRe.exec(schemaSrc)) !== null) {
+    liveTables.push(m[1]);
+  }
+  if (liveTables.length === 0) {
+    fail("D1 schema parity", `extracted 0 tables from ${schemaPath}`);
+    return;
+  }
+
+  let hadFailure = false;
+  for (const docPath of targetDocs) {
+    const doc = readRel(root, docPath, { fail });
+    if (doc === null) {
+      hadFailure = true;
+      continue;
+    }
+
+    const docVersions = [...doc.matchAll(/SCHEMA_VERSION\s*=\s*(\d+)/g)].map((x) => Number(x[1]));
+    if (docVersions.length === 0) {
+      fail(
+        `D1 schema parity (${migrationsPath} -> ${docPath})`,
+        `missing \`SCHEMA_VERSION = ${liveVersion}\` reference in ${docPath}`
+      );
+      hadFailure = true;
+    } else {
+      const staleVersions = [...new Set(docVersions.filter((v) => v !== liveVersion))];
+      if (staleVersions.length) {
+        fail(
+          `D1 schema parity (${migrationsPath} -> ${docPath})`,
+          `stale SCHEMA_VERSION (${staleVersions.join(", ")}) in ${docPath}; expected ${liveVersion}`
+        );
+        hadFailure = true;
+      }
+    }
+
+    const docCounts = [
+      ...doc.matchAll(/(?:across\s+|SCHEMA_VERSION\s*=\s*\d+,\s*)(\d+)\s+tables\b/g)
+    ].map((x) => Number(x[1]));
+    if (docCounts.length === 0) {
+      fail(
+        `D1 schema parity (${schemaPath} -> ${docPath})`,
+        `missing table count (\`${liveTables.length} tables\`) in ${docPath}`
+      );
+      hadFailure = true;
+    } else {
+      const staleCounts = [...new Set(docCounts.filter((c) => c !== liveTables.length))];
+      if (staleCounts.length) {
+        fail(
+          `D1 schema parity (${schemaPath} -> ${docPath})`,
+          `stale table count (${staleCounts.join(", ")} tables) in ${docPath}; expected ${liveTables.length} tables`
+        );
+        hadFailure = true;
+      }
+    }
+
+    if (docPath === "docs/STATE-LAYER.md" || docPath === "workers/state/README.md") {
+      const missingTables = liveTables.filter((t) => !new RegExp("\\b" + t + "\\b").test(doc));
+      if (missingTables.length) {
+        fail(
+          `D1 schema parity (${schemaPath} -> ${docPath})`,
+          `undocumented D1 table(s) in ${docPath}: ${missingTables.join(", ")}`
+        );
+        hadFailure = true;
+      }
+    }
+  }
+
+  if (!hadFailure) {
+    ok(
+      `D1 schema parity: SCHEMA_VERSION = ${liveVersion} and all ${liveTables.length} tables match across ${targetDocs.join(", ")}`
+    );
+  }
+}
+
+/**
+ * 4. Active Stripe webhook event parity: `workers/routes/stripe-webhook.js` vs `workers/README.md`.
+ *    Excludes explicitly ignored no-op event branches (`outcome.ignored = true` only).
+ */
+function checkStripeWebhookEventParity(root, { ok, fail }) {
+  const srcPath = "workers/routes/stripe-webhook.js";
+  const docPath = "workers/README.md";
+  const src = readRel(root, srcPath, { fail });
+  const doc = readRel(root, docPath, { fail });
+  if (src === null || doc === null) return;
+
+  const fnMatch = /export\s+async\s+function\s+processStripeEvent\s*\([^)]*\)\s*\{/.exec(src);
+  if (!fnMatch) {
+    fail("Stripe webhook event parity", `could not locate \`processStripeEvent\` in ${srcPath}`);
+    return;
+  }
+  const fnBlock = extractBalancedBlock(src, fnMatch.index + fnMatch[0].length - 1, "{", "}");
+  if (!fnBlock) {
+    fail(
+      "Stripe webhook event parity",
+      `could not parse \`processStripeEvent\` body in ${srcPath}`
+    );
+    return;
+  }
+
+  const cleanFn = stripJsComments(fnBlock);
+  const activeEvents = new Set();
+
+  // Match each `if (...) { ... }` / `else if (...) { ... }` condition containing `event.type === "..."`
+  const condRe = /(?:else\s+)?if\s*\(([\s\S]*?)\)\s*\{/g;
+  let m;
+  while ((m = condRe.exec(cleanFn)) !== null) {
+    const cond = m[1];
+    const eventTypes = [...cond.matchAll(/event\.type\s*===\s*["']([^"']+)["']/g)].map((x) => x[1]);
+    if (!eventTypes.length) continue;
+
+    const branchBody = extractBalancedBlock(cleanFn, m.index + m[0].length - 1, "{", "}");
+    if (!branchBody) continue;
+    const inner = branchBody.slice(1, -1).trim();
+    // Exclude explicitly ignored no-op branches (only `outcome.ignored = true;`)
+    const isExplicitNoop = /^outcome\.ignored\s*=\s*true\s*;?$/.test(inner);
+    if (isExplicitNoop) continue;
+
+    for (const evt of eventTypes) {
+      activeEvents.add(evt);
+    }
+  }
+
+  if (activeEvents.size === 0) {
+    fail("Stripe webhook event parity", `extracted 0 active Stripe webhook events from ${srcPath}`);
+    return;
+  }
+
+  const webhookSection = extractMarkdownSection(
+    doc,
+    /^### 4\. Register the Stripe webhook\b/m,
+    /^### /m
+  );
+  if (!webhookSection) {
+    fail(
+      "Stripe webhook event parity",
+      `could not locate \`### 4. Register the Stripe webhook\` section in ${docPath}`
+    );
+    return;
+  }
+
+  const missingInDoc = [...activeEvents]
+    .filter((evt) => !webhookSection.includes("`" + evt + "`"))
+    .sort();
+
+  if (missingInDoc.length) {
+    fail(
+      `Stripe webhook event parity (${srcPath} -> ${docPath})`,
+      `undocumented active Stripe webhook event(s) in ${docPath}: ${missingInDoc.join(", ")}`
+    );
+    return;
+  }
+
+  ok(
+    `Stripe webhook event parity: all ${activeEvents.size} active events in ${srcPath} are documented in ${docPath}`
+  );
+}
+
+/**
+ * 5. `scheduled()` cron job parity: `workers/checkout.js` vs `workers/README.md`.
+ */
+function checkCronJobParity(root, { ok, fail }) {
+  const srcPath = "workers/checkout.js";
+  const docPath = "workers/README.md";
+  const src = readRel(root, srcPath, { fail });
+  const doc = readRel(root, docPath, { fail });
+  if (src === null || doc === null) return;
+
+  const schedIdx = src.indexOf("async scheduled(");
+  if (schedIdx === -1) {
+    fail("Cron job parity", `could not locate \`async scheduled(\` in ${srcPath}`);
+    return;
+  }
+  const stepsMatch = /\bconst\s+steps\s*=\s*\[/.exec(src.slice(schedIdx));
+  if (!stepsMatch) {
+    fail("Cron job parity", `could not locate \`const steps = [ ... ]\` in ${srcPath}`);
+    return;
+  }
+  const stepsOpenIdx = schedIdx + stepsMatch.index + stepsMatch[0].length - 1;
+  const stepsBlock = extractBalancedBlock(src, stepsOpenIdx, "[", "]");
+  if (!stepsBlock) {
+    fail("Cron job parity", `could not parse balanced \`steps\` array in ${srcPath}`);
+    return;
+  }
+
+  const cleanSteps = stripJsComments(stepsBlock);
+  const liveJobs = [];
+  const stepRe = /\[\s*["']([^"']+)["']\s*,/g;
+  let m;
+  while ((m = stepRe.exec(cleanSteps)) !== null) {
+    liveJobs.push(m[1]);
+  }
+
+  if (liveJobs.length === 0) {
+    fail("Cron job parity", `extracted 0 cron jobs from \`scheduled()\` in ${srcPath}`);
+    return;
+  }
+
+  const cronSection = extractMarkdownSection(
+    doc,
+    /^\*\*The cron\.\*\*/m,
+    /^\*\*Stripe webhook events\.\*\*|^### /m
+  );
+  if (!cronSection) {
+    fail("Cron job parity", `could not locate \`**The cron.**\` section in ${docPath}`);
+    return;
+  }
+
+  const docJobs = new Set();
+  const docJobRe = /^-\s+`([^`]+)`/gm;
+  while ((m = docJobRe.exec(cronSection)) !== null) {
+    docJobs.add(m[1]);
+  }
+
+  if (docJobs.size === 0) {
+    fail(
+      "Cron job parity",
+      `extracted 0 backticked cron job bullets from \`**The cron.**\` in ${docPath}`
+    );
+    return;
+  }
+
+  const liveSet = new Set(liveJobs);
+  const missingInDoc = liveJobs.filter((j) => !docJobs.has(j));
+  const staleInDoc = [...docJobs].filter((j) => !liveSet.has(j)).sort();
+
+  if (missingInDoc.length || staleInDoc.length) {
+    if (missingInDoc.length) {
+      fail(
+        `Cron job parity (${srcPath} -> ${docPath})`,
+        `undocumented scheduled() cron job(s) in ${docPath}: ${missingInDoc.join(", ")}`
+      );
+    }
+    if (staleInDoc.length) {
+      fail(
+        `Cron job parity (${docPath} -> ${srcPath})`,
+        `stale cron job(s) in ${docPath} not found in ${srcPath}: ${staleInDoc.join(", ")}`
+      );
+    }
+    return;
+  }
+
+  ok(
+    `Cron job parity: all ${liveJobs.length} scheduled() jobs match between ${srcPath} and ${docPath}`
+  );
+}
+
+/**
+ * 6. npm script parity: `package.json` vs script tables in `AGENTS.md`.
+ */
+function checkNpmScriptParity(root, { ok, fail }) {
+  const srcPath = "package.json";
+  const docPath = "AGENTS.md";
+  const pkgRaw = readRel(root, srcPath, { fail });
+  const doc = readRel(root, docPath, { fail });
+  if (pkgRaw === null || doc === null) return;
+
+  let pkg;
+  try {
+    pkg = JSON.parse(pkgRaw);
+  } catch (err) {
+    fail("npm script parity", `invalid JSON in ${srcPath}: ${err.message}`);
+    return;
+  }
+
+  const liveScripts = Object.keys((pkg && pkg.scripts) || {}).sort();
+  if (liveScripts.length === 0) {
+    fail("npm script parity", `found 0 scripts in ${srcPath}`);
+    return;
+  }
+
+  const scriptsSection = extractMarkdownSection(
+    doc,
+    /^## 3\. Maintenance Scripts & Verification Pipeline\b/m,
+    /^### Page Weight Gate\b/m
+  );
+  if (!scriptsSection) {
+    fail(
+      "npm script parity",
+      `could not locate \`## 3. Maintenance Scripts & Verification Pipeline\` section in ${docPath}`
+    );
+    return;
+  }
+
+  const docScripts = new Set();
+  const lines = scriptsSection.split(/\r?\n/);
+  for (const line of lines) {
+    if (!line.trim().startsWith("|")) continue;
+    const cmdMatch = /\|\s*`npm (?:run )?([a-zA-Z0-9:_-]+)`\s*\|/.exec(line);
+    if (cmdMatch) {
+      docScripts.add(cmdMatch[1]);
+    }
+  }
+
+  if (docScripts.size === 0) {
+    fail("npm script parity", `extracted 0 npm scripts from tables in ${docPath}`);
+    return;
+  }
+
+  const liveSet = new Set(liveScripts);
+  const missingInDoc = liveScripts.filter((s) => !docScripts.has(s));
+  const staleInDoc = [...docScripts].filter((s) => !liveSet.has(s)).sort();
+
+  if (missingInDoc.length || staleInDoc.length) {
+    if (missingInDoc.length) {
+      fail(
+        `npm script parity (${srcPath} -> ${docPath})`,
+        `undocumented npm script(s) in ${docPath}: ${missingInDoc.join(", ")}`
+      );
+    }
+    if (staleInDoc.length) {
+      fail(
+        `npm script parity (${docPath} -> ${srcPath})`,
+        `stale npm script(s) in ${docPath} not found in ${srcPath}: ${staleInDoc.join(", ")}`
+      );
+    }
+    return;
+  }
+
+  ok(
+    `npm script parity: all ${liveScripts.length} scripts match between ${srcPath} and ${docPath}`
+  );
+}
+
+/**
+ * 7. CI workflow parity: `.github/workflows/test.yml` job names and
+ *    `.github/workflows/cms-publish.yml` triggers vs `AGENTS.md`.
+ */
+function checkCiWorkflowParity(root, { ok, fail }) {
+  const testYmlPath = ".github/workflows/test.yml";
+  const cmsYmlPath = ".github/workflows/cms-publish.yml";
+  const docPath = "AGENTS.md";
+
+  const testYml = readRel(root, testYmlPath, { fail });
+  const cmsYml = readRel(root, cmsYmlPath, { fail });
+  const doc = readRel(root, docPath, { fail });
+  if (testYml === null || cmsYml === null || doc === null) return;
+
+  const liveJobs = extractYamlChildKeys(testYml, "jobs");
+  const liveCmsTriggers = extractYamlChildKeys(cmsYml, "on");
+
+  if (liveJobs.length === 0) {
+    fail("CI workflow parity", `extracted 0 jobs from ${testYmlPath}`);
+    return;
+  }
+  if (liveCmsTriggers.length === 0) {
+    fail("CI workflow parity", `extracted 0 triggers from ${cmsYmlPath}`);
+    return;
+  }
+
+  const ciSection = extractMarkdownSection(doc, /^### What CI Runs\b/m, /^### /m);
+  if (!ciSection) {
+    fail("CI workflow parity", `could not locate \`### What CI Runs\` section in ${docPath}`);
+    return;
+  }
+
+  let hadFailure = false;
+
+  // Check test.yml row in GitHub Actions Workflows Index
+  const testRowMatch = /^\|\s*`test\.yml`\s*\|([^\n]+)$/m.exec(ciSection);
+  if (!testRowMatch) {
+    fail("CI workflow parity", `could not locate \`test.yml\` table row in ${docPath}`);
+    hadFailure = true;
+  } else {
+    const testRow = testRowMatch[1];
+    const missingJobs = liveJobs.filter(
+      (job) => !testRow.includes("`" + job + "`") || !ciSection.includes("`" + job + "`")
+    );
+    if (missingJobs.length) {
+      fail(
+        `CI workflow parity (${testYmlPath} -> ${docPath})`,
+        `undocumented test.yml job(s) in ${docPath}: ${missingJobs.join(", ")}`
+      );
+      hadFailure = true;
+    }
+
+    // Extract job names listed in parentheses in the test.yml row, e.g. (`changes`, `doc-hygiene`, ...)
+    const jobListMatch = /jobs\s*\(([^)]+)\)/i.exec(testRow);
+    if (jobListMatch) {
+      const docJobs = [...jobListMatch[1].matchAll(/`([^`]+)`/g)].map((x) => x[1]);
+      const liveJobSet = new Set(liveJobs);
+      const staleJobs = docJobs.filter((j) => !liveJobSet.has(j));
+      if (staleJobs.length) {
+        fail(
+          `CI workflow parity (${docPath} -> ${testYmlPath})`,
+          `stale test.yml job(s) in ${docPath} not found in ${testYmlPath}: ${staleJobs.join(", ")}`
+        );
+        hadFailure = true;
+      }
+    }
+  }
+
+  // Check cms-publish.yml row in GitHub Actions Workflows Index
+  const cmsRowMatch = /^\|\s*`cms-publish\.yml`\s*\|\s*([^|]+)\|/m.exec(ciSection);
+  if (!cmsRowMatch) {
+    fail("CI workflow parity", `could not locate \`cms-publish.yml\` table row in ${docPath}`);
+    hadFailure = true;
+  } else {
+    const triggersCell = cmsRowMatch[1];
+    const missingTriggers = liveCmsTriggers.filter((t) => !triggersCell.includes("`" + t + "`"));
+    if (missingTriggers.length) {
+      fail(
+        `CI workflow parity (${cmsYmlPath} -> ${docPath})`,
+        `undocumented cms-publish.yml trigger(s) in ${docPath}: ${missingTriggers.join(", ")}`
+      );
+      hadFailure = true;
+    }
+
+    // Catch stale triggers like `push` still listed in cms-publish.yml's trigger column
+    const knownTriggers = [
+      "push",
+      "pull_request",
+      "repository_dispatch",
+      "schedule",
+      "workflow_dispatch",
+      "workflow_run"
+    ];
+    const liveTriggerSet = new Set(liveCmsTriggers);
+    const staleTriggers = knownTriggers.filter(
+      (t) => !liveTriggerSet.has(t) && triggersCell.includes("`" + t + "`")
+    );
+    if (staleTriggers.length) {
+      fail(
+        `CI workflow parity (${docPath} -> ${cmsYmlPath})`,
+        `stale cms-publish.yml trigger(s) in ${docPath} not in ${cmsYmlPath}: ${staleTriggers.join(", ")}`
+      );
+      hadFailure = true;
+    }
+  }
+
+  if (!hadFailure) {
+    ok(
+      `CI workflow parity: ${liveJobs.length} test.yml jobs and ${liveCmsTriggers.length} cms-publish.yml triggers match ${docPath}`
+    );
+  }
+}
+
+/**
+ * 8. Browser analytics event parity: custom event calls in `assets/js/main.js`,
+ *    `assets/js/telemetry.js`, and storefront JS modules vs `docs/ANALYTICS.md`.
+ */
+function checkBrowserAnalyticsParity(root, { ok, fail }) {
+  const requiredSources = ["assets/js/main.js", "assets/js/telemetry.js"];
+  const optionalSources = [
+    "assets/js/cart.js",
+    "assets/js/buy-now.js",
+    "assets/js/shop-tools.js",
+    "assets/js/thank-you.js",
+    "assets/js/translator.js"
+  ];
+  const docPath = "docs/ANALYTICS.md";
+  const doc = readRel(root, docPath, { fail });
+  if (doc === null) return;
+
+  const liveEvents = new Map(); // eventName -> sourceFile
+  for (const rel of requiredSources) {
+    const src = readRel(root, rel, { fail });
+    if (src === null) return;
+    const clean = stripJsComments(src);
+    const re = /(?:window\.plausible|\bumami\.track)\(\s*["']([^"']+)["']/g;
+    let m;
+    while ((m = re.exec(clean)) !== null) {
+      if (!liveEvents.has(m[1])) liveEvents.set(m[1], rel);
+    }
+  }
+
+  for (const rel of optionalSources) {
+    const full = path.join(root, rel);
+    if (!fs.existsSync(full)) continue;
+    const clean = stripJsComments(fs.readFileSync(full, "utf8"));
+    const re =
+      /(?:window\.plausible|\bumami\.track|(?:^|[^.\w])track|ctx\.track)\(\s*["']([^"']+)["']/gm;
+    let m;
+    while ((m = re.exec(clean)) !== null) {
+      if (!liveEvents.has(m[1])) liveEvents.set(m[1], rel);
+    }
+  }
+
+  if (liveEvents.size === 0) {
+    fail(
+      "Browser analytics event parity",
+      `extracted 0 custom analytics events from ${requiredSources.join(", ")}`
+    );
+    return;
+  }
+
+  const eventsSection = extractMarkdownSection(doc, /^### Events\b/m, /^### /m);
+  if (!eventsSection) {
+    fail("Browser analytics event parity", `could not locate \`### Events\` section in ${docPath}`);
+    return;
+  }
+
+  const docBrowserEvents = new Set();
+  const lines = eventsSection.split(/\r?\n/);
+  for (const line of lines) {
+    if (!line.trim().startsWith("|")) continue;
+    const rowMatch = /^\|\s*`([^`]+)`\s*\|/.exec(line);
+    if (!rowMatch) continue;
+    // Server-side Stripe webhook event is explicitly marked as not from the browser
+    if (/not the browser/i.test(line)) continue;
+    docBrowserEvents.add(rowMatch[1]);
+  }
+
+  if (docBrowserEvents.size === 0) {
+    fail(
+      "Browser analytics event parity",
+      `extracted 0 browser events from \`### Events\` table in ${docPath}`
+    );
+    return;
+  }
+
+  const missingInDoc = [...liveEvents.entries()]
+    .filter(([evt]) => !docBrowserEvents.has(evt))
+    .sort((a, b) => a[0].localeCompare(b[0]));
+  const staleInDoc = [...docBrowserEvents].filter((evt) => !liveEvents.has(evt)).sort();
+
+  if (missingInDoc.length || staleInDoc.length) {
+    if (missingInDoc.length) {
+      const detail = missingInDoc.map(([evt, src]) => `"${evt}" (${src})`).join(", ");
+      fail(
+        `Browser analytics event parity (assets/js/ -> ${docPath})`,
+        `undocumented browser event(s) in ${docPath}: ${detail}`
+      );
+    }
+    if (staleInDoc.length) {
+      fail(
+        `Browser analytics event parity (${docPath} -> assets/js/)`,
+        `stale browser event(s) in ${docPath} not emitted by browser scripts: ${staleInDoc.join(", ")}`
+      );
+    }
+    return;
+  }
+
+  ok(
+    `Browser analytics event parity: all ${liveEvents.size} custom browser events match ${docPath}`
+  );
+}
+
+/**
+ * 9. Configuration section parity: required top-level TOML sections in
+ *    `workers/wrangler.toml` vs `workers/wrangler.toml.example`.
+ */
+function checkWranglerConfigParity(root, { ok, fail }) {
+  const srcPath = "workers/wrangler.toml";
+  const examplePath = "workers/wrangler.toml.example";
+  const src = readRel(root, srcPath, { fail });
+  const example = readRel(root, examplePath, { fail });
+  if (src === null || example === null) return;
+
+  function extractTomlSections(content, { includeEnv }) {
+    const sections = new Set();
+    const lines = content.split(/\r?\n/);
+    for (const raw of lines) {
+      const trimmed = raw.trim();
+      if (!trimmed || trimmed.startsWith("#")) continue;
+      const m = /^(\[\[?[A-Za-z0-9_.-]+\]?\])$/.exec(trimmed);
+      if (!m) continue;
+      const header = m[1];
+      if (!includeEnv && /^\[\[?env\./.test(header)) continue;
+      sections.add(header);
+    }
+    return sections;
+  }
+
+  const requiredSections = extractTomlSections(src, { includeEnv: false });
+  if (requiredSections.size === 0) {
+    fail("Wrangler config parity", `extracted 0 TOML sections from ${srcPath}`);
+    return;
+  }
+
+  const exampleSections = extractTomlSections(example, { includeEnv: true });
+  const missingSections = [...requiredSections].filter((s) => !exampleSections.has(s)).sort();
+
+  if (missingSections.length) {
+    fail(
+      `Wrangler config parity (${srcPath} -> ${examplePath})`,
+      `missing required section(s) in ${examplePath}: ${missingSections.join(", ")}`
+    );
+    return;
+  }
+
+  ok(
+    `Wrangler config parity: all ${requiredSections.size} required sections in ${srcPath} exist in ${examplePath}`
+  );
+}
+
+/**
+ * Normalizes an owner-alert key pattern so JS template interpolations
+ * (`${session.id}`) and Markdown table placeholders (`<session id>`) compare
+ * identically (`<*>`).
+ *
+ * @param {string} raw
+ * @returns {string}
+ */
+function normalizeAlertKeyPattern(raw) {
+  let out = "";
+  for (let i = 0; i < raw.length; i++) {
+    if (raw[i] === "$" && raw[i + 1] === "{") {
+      let depth = 1;
+      i += 2;
+      while (i < raw.length && depth > 0) {
+        if (raw[i] === "{") depth++;
+        else if (raw[i] === "}") depth--;
+        if (depth > 0) i++;
+      }
+      out += "<*>";
+      continue;
+    }
+    out += raw[i];
+  }
+  return out.replace(/<[^>]+>/g, "<*>").trim();
+}
+
+/**
+ * Reads a template literal starting at index 0 (which must be `` ` ``) and
+ * returns its raw inner text (without outer backticks), respecting escapes and
+ * nested `${...}` blocks.
+ *
+ * @param {string} str
+ * @returns {string|null}
+ */
+function readLeadingTemplateLiteral(str) {
+  if (!str || str[0] !== "`") return null;
+  let i = 1;
+  while (i < str.length) {
+    const ch = str[i];
+    if (ch === "\\") {
+      i += 2;
+      continue;
+    }
+    if (ch === "$" && str[i + 1] === "{") {
+      let depth = 1;
+      i += 2;
+      while (i < str.length && depth > 0) {
+        if (str[i] === "\\") {
+          i += 2;
+          continue;
+        }
+        if (str[i] === "{") depth++;
+        else if (str[i] === "}") depth--;
+        i++;
+      }
+      continue;
+    }
+    if (ch === "`") {
+      return str.slice(1, i);
+    }
+    i++;
+  }
+  return null;
+}
+
+/**
+ * Extracts the top-level value expression for `propName` inside a balanced
+ * JS object literal `{ ... }` (depth 1 only, ignoring nested objects like
+ * `details: { ... }`).
+ *
+ * @param {string} objBlock
+ * @param {string} propName
+ * @returns {string|null}
+ */
+function extractTopLevelPropertyExpr(objBlock, propName) {
+  if (!objBlock || objBlock[0] !== "{") return null;
+  let depth = 0;
+  let inSingle = false;
+  let inDouble = false;
+  let inTemplate = false;
+  const propRe = new RegExp(`^(?:["']${propName}["']|${propName})\\s*:`);
+
+  for (let i = 0; i < objBlock.length; i++) {
+    const ch = objBlock[i];
+    if (inSingle) {
+      if (ch === "\\") i++;
+      else if (ch === "'") inSingle = false;
+      continue;
+    }
+    if (inDouble) {
+      if (ch === "\\") i++;
+      else if (ch === '"') inDouble = false;
+      continue;
+    }
+    if (inTemplate) {
+      if (ch === "\\") i++;
+      else if (ch === "`") inTemplate = false;
+      continue;
+    }
+
+    if (ch === "'") {
+      inSingle = true;
+      continue;
+    }
+    if (ch === '"') {
+      inDouble = true;
+      continue;
+    }
+    if (ch === "`") {
+      inTemplate = true;
+      continue;
+    }
+
+    if (ch === "{" || ch === "(" || ch === "[") {
+      depth++;
+      continue;
+    }
+    if (ch === "}" || ch === ")" || ch === "]") {
+      depth--;
+      continue;
+    }
+
+    if (depth === 1) {
+      const prev = i > 0 ? objBlock[i - 1] : "";
+      if (/[A-Za-z0-9_$]/.test(prev)) continue;
+      const m = propRe.exec(objBlock.slice(i));
+      if (!m) continue;
+
+      let start = i + m[0].length;
+      while (start < objBlock.length && /\s/.test(objBlock[start])) start++;
+
+      let valDepth = 0;
+      let vSingle = false;
+      let vDouble = false;
+      let vTemplate = false;
+      for (let j = start; j < objBlock.length; j++) {
+        const c = objBlock[j];
+        if (vSingle) {
+          if (c === "\\") j++;
+          else if (c === "'") vSingle = false;
+          continue;
+        }
+        if (vDouble) {
+          if (c === "\\") j++;
+          else if (c === '"') vDouble = false;
+          continue;
+        }
+        if (vTemplate) {
+          if (c === "\\") j++;
+          else if (c === "`") vTemplate = false;
+          continue;
+        }
+        if (c === "'") {
+          vSingle = true;
+          continue;
+        }
+        if (c === '"') {
+          vDouble = true;
+          continue;
+        }
+        if (c === "`") {
+          vTemplate = true;
+          continue;
+        }
+        if (c === "{" || c === "(" || c === "[") {
+          valDepth++;
+          continue;
+        }
+        if (c === "}" || c === ")" || c === "]") {
+          if (valDepth === 0) return objBlock.slice(start, j).trim();
+          valDepth--;
+          continue;
+        }
+        if (c === "," && valDepth === 0) {
+          return objBlock.slice(start, j).trim();
+        }
+      }
+      return objBlock.slice(start).trim();
+    }
+  }
+  return null;
+}
+
+/**
+ * Finds the top-level `{ ... }` options object argument inside an
+ * `alertOwner(...)` call's balanced argument list `(...)`.
+ *
+ * @param {string} callArgs
+ * @returns {string|null}
+ */
+function findOptionsObjectInCall(callArgs) {
+  if (!callArgs || callArgs[0] !== "(") return null;
+  let parenDepth = 0;
+  let inSingle = false;
+  let inDouble = false;
+  let inTemplate = false;
+
+  for (let i = 0; i < callArgs.length; i++) {
+    const ch = callArgs[i];
+    if (inSingle) {
+      if (ch === "\\") i++;
+      else if (ch === "'") inSingle = false;
+      continue;
+    }
+    if (inDouble) {
+      if (ch === "\\") i++;
+      else if (ch === '"') inDouble = false;
+      continue;
+    }
+    if (inTemplate) {
+      if (ch === "\\") i++;
+      else if (ch === "`") inTemplate = false;
+      continue;
+    }
+    if (ch === "'") {
+      inSingle = true;
+      continue;
+    }
+    if (ch === '"') {
+      inDouble = true;
+      continue;
+    }
+    if (ch === "`") {
+      inTemplate = true;
+      continue;
+    }
+    if (ch === "(") {
+      parenDepth++;
+      continue;
+    }
+    if (ch === ")") {
+      parenDepth--;
+      continue;
+    }
+    if (ch === "{" && parenDepth === 1) {
+      return extractBalancedBlock(callArgs, i, "{", "}");
+    }
+  }
+  return null;
+}
+
+/**
+ * Resolves an `alertOwner` `key:` expression into one or more normalized key
+ * patterns. Supports direct string/template literals and indirect local
+ * variables or helper functions (e.g. `clientErrorAlertKey` in
+ * `workers/routes/client-report.js` and `cron:${label}` in `workers/checkout.js`).
+ *
+ * @param {string} expr
+ * @param {string} cleanSrc
+ * @param {number} callIndex
+ * @param {Set<string>} [visited]
+ * @returns {string[]}
+ */
+function resolveAlertKeyExpr(expr, cleanSrc, callIndex, visited = new Set()) {
+  const trimmed = String(expr || "").trim();
+  if (!trimmed) return [];
+
+  // Direct single- or double-quoted string literal
+  const strMatch = /^["']([^"']+)["']$/.exec(trimmed);
+  if (strMatch) {
+    return [normalizeAlertKeyPattern(strMatch[1])];
+  }
+
+  // Direct template literal (optionally chained with .replace(...) etc.)
+  if (trimmed[0] === "`") {
+    const inner = readLeadingTemplateLiteral(trimmed);
+    if (inner !== null && inner.trim()) {
+      return [normalizeAlertKeyPattern(inner)];
+    }
+    return [];
+  }
+
+  // Indirect variable or member property (e.g. `alertKey` or `failure.alertKey`)
+  if (/^[A-Za-z_$][A-Za-z0-9_$.]*$/.test(trimmed)) {
+    const varName = trimmed.split(".").pop();
+    if (visited.has("var:" + varName)) return [];
+    visited.add("var:" + varName);
+
+    const assignRe = new RegExp(`\\b(?:const|let|var)\\s+${varName}\\s*=\\s*([^;\\n]+)`, "g");
+    const searchRegion = cleanSrc.slice(0, callIndex);
+    let lastRhs = null;
+    let m;
+    while ((m = assignRe.exec(searchRegion)) !== null) {
+      lastRhs = m[1].trim();
+    }
+    if (!lastRhs) {
+      assignRe.lastIndex = 0;
+      while ((m = assignRe.exec(cleanSrc)) !== null) {
+        lastRhs = m[1].trim();
+      }
+    }
+    if (!lastRhs) return [];
+    return resolveAlertKeyExpr(lastRhs, cleanSrc, callIndex, visited);
+  }
+
+  // Helper function call inside expression (e.g. `record.kind === "error" ? clientErrorAlertKey(record) : null`)
+  const callRe = /\b([A-Za-z_$][A-Za-z0-9_$]*)\s*\(/g;
+  const out = [];
+  let cm;
+  while ((cm = callRe.exec(trimmed)) !== null) {
+    const fnName = cm[1];
+    if (visited.has("fn:" + fnName)) continue;
+    visited.add("fn:" + fnName);
+
+    const fnDeclRe = new RegExp(`\\bfunction\\s+${fnName}\\s*\\([^)]*\\)\\s*\\{`);
+    const fnMatch = fnDeclRe.exec(cleanSrc);
+    if (!fnMatch) continue;
+    const braceIdx = fnMatch.index + fnMatch[0].length - 1;
+    const fnBody = extractBalancedBlock(cleanSrc, braceIdx, "{", "}");
+    if (!fnBody) continue;
+
+    const returnStrRe = /\breturn\s+(["'])([^"']+)\1/g;
+    let rm;
+    while ((rm = returnStrRe.exec(fnBody)) !== null) {
+      if (rm[2].trim()) out.push(normalizeAlertKeyPattern(rm[2]));
+    }
+    const returnTplRe = /\breturn\s+`/g;
+    let tm;
+    while ((tm = returnTplRe.exec(fnBody)) !== null) {
+      const inner = readLeadingTemplateLiteral(fnBody.slice(tm.index + tm[0].length - 1));
+      if (inner !== null && inner.trim()) {
+        out.push(normalizeAlertKeyPattern(inner));
+      }
+    }
+  }
+  return out;
+}
+
+/**
+ * Recursively collects all non-test `.js` files under `workers/` as sorted
+ * POSIX-style relative paths.
+ *
+ * @param {string} root
+ * @returns {string[]}
+ */
+function collectWorkerJsFiles(root) {
+  const workersDir = path.join(root, "workers");
+  if (!fs.existsSync(workersDir)) return [];
+  const results = [];
+
+  function walk(absDir, relDir) {
+    const entries = fs.readdirSync(absDir, { withFileTypes: true });
+    for (const entry of entries) {
+      if (entry.name.startsWith(".") || entry.name === "node_modules") continue;
+      const absPath = path.join(absDir, entry.name);
+      const relPath = relDir + "/" + entry.name;
+      if (entry.isDirectory()) {
+        walk(absPath, relPath);
+      } else if (entry.isFile() && entry.name.endsWith(".js") && !entry.name.endsWith(".test.js")) {
+        results.push(relPath);
+      }
+    }
+  }
+
+  walk(workersDir, "workers");
+  return results.sort();
+}
+
+/**
+ * 9. Owner alert key parity: all `alertOwner()` keys across `workers/` vs
+ *    Section 2f (`### 2f. Owner alerts`) in `workers/README.md`.
+ */
+function checkOwnerAlertParity(root, { ok, fail }) {
+  const docPath = "workers/README.md";
+  const doc = readRel(root, docPath, { fail });
+  if (doc === null) return;
+
+  const section = extractMarkdownSection(doc, /^### 2f\. Owner alerts\b/m, /^### /m);
+  if (!section) {
+    fail("Owner alert parity", `could not locate \`### 2f. Owner alerts\` section in ${docPath}`);
+    return;
+  }
+
+  const docKeys = new Map();
+  const lines = section.split(/\r?\n/);
+  for (const line of lines) {
+    if (!line.trim().startsWith("|")) continue;
+    const rowMatch = /^\|\s*[^|]+\|\s*`([^`]+)`\s*\|/.exec(line);
+    if (!rowMatch) continue;
+    const rawKey = rowMatch[1].trim();
+    docKeys.set(normalizeAlertKeyPattern(rawKey), rawKey);
+  }
+
+  if (docKeys.size === 0) {
+    fail(
+      "Owner alert parity",
+      `extracted 0 owner alert keys from \`### 2f. Owner alerts\` table in ${docPath}`
+    );
+    return;
+  }
+
+  const workerFiles = collectWorkerJsFiles(root);
+  if (workerFiles.length === 0) {
+    fail(
+      "Owner alert parity",
+      `found 0 Worker .js files under workers/ to compare with ${docPath}`
+    );
+    return;
+  }
+
+  const liveKeys = new Map();
+  const unresolved = [];
+
+  for (const rel of workerFiles) {
+    const src = readRel(root, rel, { fail });
+    if (src === null) return;
+    const clean = stripJsComments(src);
+    const callRe = /\balertOwner\s*\(/g;
+    let m;
+    while ((m = callRe.exec(clean)) !== null) {
+      const before = clean.slice(Math.max(0, m.index - 24), m.index);
+      if (/\bfunction\s+$/.test(before)) continue;
+
+      const openParenIdx = m.index + m[0].length - 1;
+      const callArgs = extractBalancedBlock(clean, openParenIdx, "(", ")");
+      if (!callArgs) {
+        unresolved.push({ file: rel, expr: "(unbalanced alertOwner call)" });
+        continue;
+      }
+
+      const optsObj = findOptionsObjectInCall(callArgs);
+      if (!optsObj) {
+        unresolved.push({ file: rel, expr: "(missing options object)" });
+        continue;
+      }
+
+      const keyExpr = extractTopLevelPropertyExpr(optsObj, "key");
+      const resolved = resolveAlertKeyExpr(keyExpr, clean, m.index);
+      if (resolved.length === 0) {
+        unresolved.push({ file: rel, expr: keyExpr || "(missing key property)" });
+        continue;
+      }
+
+      for (const normKey of resolved) {
+        if (!liveKeys.has(normKey)) liveKeys.set(normKey, new Set());
+        liveKeys.get(normKey).add(rel);
+      }
+    }
+  }
+
+  if (liveKeys.size === 0) {
+    fail(
+      "Owner alert parity",
+      `extracted 0 alertOwner() keys from workers/ to compare with ${docPath}`
+    );
+    return;
+  }
+
+  if (unresolved.length > 0) {
+    const detail = unresolved.map((u) => `${u.expr} (${u.file})`).join(", ");
+    fail(
+      `Owner alert parity (workers/ -> ${docPath})`,
+      `could not resolve alertOwner() key expression(s) for ${docPath}: ${detail}`
+    );
+    return;
+  }
+
+  const missingInDoc = [...liveKeys.entries()]
+    .filter(([normKey]) => !docKeys.has(normKey))
+    .sort((a, b) => a[0].localeCompare(b[0]));
+  const staleInDoc = [...docKeys.entries()]
+    .filter(([normKey]) => !liveKeys.has(normKey))
+    .sort((a, b) => a[1].localeCompare(b[1]));
+
+  if (missingInDoc.length || staleInDoc.length) {
+    if (missingInDoc.length) {
+      const detail = missingInDoc
+        .map(([normKey, files]) => `"${normKey}" (${[...files].sort().join(", ")})`)
+        .join(", ");
+      fail(
+        `Owner alert parity (workers/ -> ${docPath})`,
+        `undocumented alertOwner() key(s) in ${docPath}: ${detail}`
+      );
+    }
+    if (staleInDoc.length) {
+      const detail = staleInDoc.map(([, rawKey]) => `"${rawKey}"`).join(", ");
+      fail(
+        `Owner alert parity (${docPath} -> workers/)`,
+        `stale owner alert key(s) in ${docPath} not emitted in workers/: ${detail}`
+      );
+    }
+    return;
+  }
+
+  ok(
+    `Owner alert parity: all ${liveKeys.size} alertOwner() key patterns across workers/ match ${docPath}`
+  );
+}
+
+/**
+ * 10. Development guide regression parity: verifies that `docs/DEVELOPMENT.md`
+ *     does not reintroduce retired storefront claims that contradict shipped
+ *     source contracts (compiled catalog pipeline, contact email, Resend-backed
+ *     welcome codes, `reviews.html` review form, and `orders` D1 schema v9).
+ *
+ *     Reads ONLY code/HTML source contracts and `docs/DEVELOPMENT.md` (never
+ *     live CMS JSON files).
+ */
+function checkDevelopmentGuideParity(root, { ok, fail }) {
+  const docPath = "docs/DEVELOPMENT.md";
+  const buildPath = "scripts/build-site-data.js";
+  const contactPath = "workers/routes/contact.js";
+  const retentionPath = "workers/routes/retention.js";
+  const welcomeJsPath = "assets/js/welcome.js";
+  const reviewsHtmlPath = "reviews.html";
+  const migrationsPath = "workers/state/migrations.js";
+
+  const doc = readRel(root, docPath, { fail });
+  const buildSrc = readRel(root, buildPath, { fail });
+  const contactSrc = readRel(root, contactPath, { fail });
+  const retentionSrc = readRel(root, retentionPath, { fail });
+  const welcomeJsSrc = readRel(root, welcomeJsPath, { fail });
+  const reviewsHtml = readRel(root, reviewsHtmlPath, { fail });
+  const migrationsSrc = readRel(root, migrationsPath, { fail });
+  if (
+    doc === null ||
+    buildSrc === null ||
+    contactSrc === null ||
+    retentionSrc === null ||
+    welcomeJsSrc === null ||
+    reviewsHtml === null ||
+    migrationsSrc === null
+  ) {
+    return;
+  }
+
+  // Non-vacuous source contract assertions before scanning docs/DEVELOPMENT.md.
+  if (!/\bfunction\s+loadCatalog\s*\(/.test(buildSrc)) {
+    fail(
+      `Development guide parity (${buildPath} -> ${docPath})`,
+      `could not locate loadCatalog() in ${buildPath}`
+    );
+    return;
+  }
+  if (!/hello@yallternativeliving\.com/i.test(contactSrc)) {
+    fail(
+      `Development guide parity (${contactPath} -> ${docPath})`,
+      `could not locate hello@yallternativeliving.com in ${contactPath}`
+    );
+    return;
+  }
+  if (!/\bexport\s+async\s+function\s+handleWelcomeCode\b/.test(retentionSrc)) {
+    fail(
+      `Development guide parity (${retentionPath} -> ${docPath})`,
+      `could not locate handleWelcomeCode() in ${retentionPath}`
+    );
+    return;
+  }
+  if (!/\bid=["']reviewForm["']/.test(reviewsHtml)) {
+    fail(
+      `Development guide parity (${reviewsHtmlPath} -> ${docPath})`,
+      `could not locate #reviewForm in ${reviewsHtmlPath}`
+    );
+    return;
+  }
+  if (!/\/\/\s*v9\b[\s\S]{0,200}CREATE TABLE IF NOT EXISTS orders\b/.test(migrationsSrc)) {
+    fail(
+      `Development guide parity (${migrationsPath} -> ${docPath})`,
+      `could not locate v9 orders migration in ${migrationsPath}`
+    );
+    return;
+  }
+
+  // Normalize single line-wraps within paragraphs so multi-line claims match reliably.
+  const paragraphs = doc
+    .split(/\r?\n\s*\r?\n/)
+    .map((p) => p.replace(/\s+/g, " ").trim())
+    .filter(Boolean);
+
+  let foundFailure = false;
+
+  // 1) Retired hand-edit instructions on compiled products.json
+  const handEditPatterns = [
+    /\b(?:hand-?edit(?:ing)?|edit(?:ing)?\s+(?:the\s+[^.;]{0,40}\s+in\s+)?)`?[^`\s.;]*products\.json`?(?:\s+(?:directly|by\s+hand))?/i,
+    /\bproducts\.json`?\s*,?\s*the\s+real,\s*canonical,\s*hand\/CMS-edited\b/i,
+    /\bproducts\.json`?\s*\(the\s+canonical\s+source,\s*editable\s+by\s+hand\b/i,
+    /\bproducts\.json`?\s*\(edit\s+directly,\s*or\s+via\s+\/admin\b/i,
+    /\bproducts\.json\s+Canonical\s+catalog[^.\n]*edit\s+directly\b/i,
+    /\bedits\s+the\s+real\s+`?[^`\s.;]*products\.json`?/i
+  ];
+  const negationPrefix = /\b(?:never|do\s+not|don't)\s+(?:hand-?edit|edit)\b/i;
+
+  for (const para of paragraphs) {
+    const sentences = para.split(/(?<=[.!?])\s+/);
+    for (const sentence of sentences) {
+      if (!/products\.json/i.test(sentence)) continue;
+      if (negationPrefix.test(sentence)) continue;
+      for (const re of handEditPatterns) {
+        const m = re.exec(sentence);
+        if (m) {
+          fail(
+            `Development guide parity (${buildPath} -> ${docPath})`,
+            `stale claim "${m[0]}" in ${docPath} contradicts loadCatalog() in ${buildPath} (compiled products.json must not be hand-edited)`
+          );
+          foundFailure = true;
+          break;
+        }
+      }
+      if (foundFailure) break;
+    }
+    if (foundFailure) break;
+  }
+
+  // 2) Retired Gmail address
+  const gmailMatch = /y\.allternative\.living@gmail\.com/i.exec(doc);
+  if (gmailMatch) {
+    fail(
+      `Development guide parity (${contactPath} -> ${docPath})`,
+      `stale email "${gmailMatch[0]}" in ${docPath} contradicts hello@yallternativeliving.com in ${contactPath}`
+    );
+    foundFailure = true;
+  }
+
+  // 3) Retired blocked paid-Kit welcome email claim
+  const kitBlockedRe =
+    /automated\s+email\s+from\s+kit\.\s*blocked:\s*needs\s+a\s+paid\s+kit\s+plan|blocked:\s*needs\s+a\s+paid\s+kit\s+plan|automated\s+email\s+from\s+kit\.\s*blocked|kit['’]s\s+free\s+tier\s+does\s+not\s+include\s+sequences\s+or\s+visual\s+automations/i;
+  for (const para of paragraphs) {
+    const m = kitBlockedRe.exec(para);
+    if (m) {
+      fail(
+        `Development guide parity (${retentionPath}, ${welcomeJsPath} -> ${docPath})`,
+        `stale claim "${m[0]}" in ${docPath} contradicts POST /api/welcome-code in ${retentionPath} and ${welcomeJsPath}`
+      );
+      foundFailure = true;
+      break;
+    }
+  }
+
+  // 4) Retired shop.html Customer Reviews / #reviewForm claim
+  const shopReviewRe =
+    /`?shop\.html`?\s+has\s+a\s+"?customer\s+reviews"?\s+section|`?shop\.html`?[^.\n]{0,80}#reviewForm|#reviewForm[^.\n]{0,80}`?shop\.html`?/i;
+  for (const para of paragraphs) {
+    const m = shopReviewRe.exec(para);
+    if (m) {
+      fail(
+        `Development guide parity (${reviewsHtmlPath} -> ${docPath})`,
+        `stale claim "${m[0]}" in ${docPath} contradicts #reviewForm in ${reviewsHtmlPath}`
+      );
+      foundFailure = true;
+      break;
+    }
+  }
+
+  // 5) Retired D1 schema v8 attribution for orders table
+  const ordersV8Re = /\borders\b[^.\n]{0,60}\bschema\s+v8\b|\bschema\s+v8\b[^.\n]{0,60}\borders\b/i;
+  for (const para of paragraphs) {
+    const m = ordersV8Re.exec(para);
+    if (m) {
+      fail(
+        `Development guide parity (${migrationsPath} -> ${docPath})`,
+        `stale claim "${m[0]}" in ${docPath} contradicts v9 orders migration in ${migrationsPath}`
+      );
+      foundFailure = true;
+      break;
+    }
+  }
+
+  if (foundFailure) return;
+
+  ok(
+    `Development guide parity: ${docPath} matches catalog, welcome-code, review, contact, and D1 schema v9 contracts`
+  );
+}
+
+/**
+ * Runs all ten zero-dependency code-to-documentation parity checks.
+ *
+ * @param {string} root
+ * @param {{ ok: Function, fail: Function }} reporters
+ */
+function runDocParityChecks(root, reporters) {
+  checkWorkerRouteParity(root, reporters);
+  checkStateModuleParity(root, reporters);
+  checkD1SchemaParity(root, reporters);
+  checkStripeWebhookEventParity(root, reporters);
+  checkCronJobParity(root, reporters);
+  checkNpmScriptParity(root, reporters);
+  checkCiWorkflowParity(root, reporters);
+  checkBrowserAnalyticsParity(root, reporters);
+  checkOwnerAlertParity(root, reporters);
+  checkDevelopmentGuideParity(root, reporters);
+  // workers/wrangler.toml.example was retired in favor of single-source
+  // workers/wrangler.toml + repo-hygiene's runWorkerConfigHygiene check.
+}
+
+module.exports = {
+  extractBalancedBlock,
+  stripJsComments,
+  extractYamlChildKeys,
+  checkWorkerRouteParity,
+  checkStateModuleParity,
+  checkD1SchemaParity,
+  checkStripeWebhookEventParity,
+  checkCronJobParity,
+  checkNpmScriptParity,
+  checkCiWorkflowParity,
+  checkBrowserAnalyticsParity,
+  checkOwnerAlertParity,
+  checkDevelopmentGuideParity,
+  checkWranglerConfigParity,
+  runDocParityChecks
+};

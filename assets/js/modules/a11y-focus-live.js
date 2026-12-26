@@ -23,17 +23,37 @@
     return true;
   }
 
+  function isProgrammaticOnlyTag(el) {
+    if (!el || typeof el.tagName !== "string") return false;
+    if (typeof el.hasAttribute === "function" && el.hasAttribute("tabindex")) return false;
+    if (typeof el.tabIndex === "number" && el.tabIndex >= 0) return false;
+    if (el.isContentEditable) return false;
+    if (typeof el.getAttribute === "function") {
+      var ce = el.getAttribute("contenteditable");
+      if (ce === "" || ce === "true" || ce === "plaintext-only") return false;
+    }
+    var tag = el.tagName.toUpperCase();
+    if (
+      tag === "BUTTON" ||
+      tag === "SELECT" ||
+      tag === "TEXTAREA" ||
+      tag === "SUMMARY" ||
+      tag === "IFRAME"
+    ) {
+      return false;
+    }
+    if (tag === "INPUT") return String(el.type || "").toLowerCase() === "hidden";
+    if (tag === "A" || tag === "AREA") {
+      return !(el.href || (typeof el.hasAttribute === "function" && el.hasAttribute("href")));
+    }
+    return true;
+  }
+
   function isFocusable(el) {
     if (!el || typeof el.focus !== "function") return false;
     if (el.isConnected === false) return false;
-    if (el.disabled || el.hidden) return false;
-    if (typeof el.getAttribute === "function") {
-      if (el.getAttribute("aria-hidden") === "true") return false;
-      if (el.hasAttribute && el.hasAttribute("inert")) return false;
-    }
-    if (typeof el.closest === "function") {
-      if (el.closest("[hidden], [inert], [aria-hidden='true']")) return false;
-    }
+    if (el.disabled || isElementInertOrHidden(el)) return false;
+    if (isProgrammaticOnlyTag(el)) return false;
     if (typeof el.getClientRects === "function" && el.getClientRects().length === 0) {
       return false;
     }
@@ -180,11 +200,10 @@
       } else if (
         allowProgrammatic &&
         el.isConnected !== false &&
-        !el.hidden &&
+        !isElementInertOrHidden(el) &&
         typeof el.setAttribute === "function" &&
         typeof el.focus === "function"
       ) {
-        if (typeof el.closest === "function" && el.closest("[hidden], [inert]")) continue;
         el.setAttribute("tabindex", "-1");
         if (focusQuietly(el)) return true;
       }
@@ -589,10 +608,379 @@
     return false;
   }
 
+  function hasManagedInertAttr(el) {
+    var attrs = el && el.attributes;
+    if (!attrs) return false;
+    for (var i = 0; i < attrs.length; i++) {
+      var n = attrs[i] && attrs[i].name;
+      if (n && /^data-.*-inert$/.test(n) && attrs[i].value === "1") return true;
+    }
+    return false;
+  }
+
+  function setSiblingsInert(on, exemptEls, markerAttr) {
+    if (typeof document === "undefined") return;
+    var kids = document.body?.children;
+    if (!kids || typeof kids.length !== "number") return;
+    var attr = markerAttr || "data-yl-inert";
+    var exempt = Array.isArray(exemptEls) ? exemptEls : [];
+    Array.from(kids).forEach(function (el) {
+      if (!el?.setAttribute || exempt.indexOf(el) !== -1) return;
+      var tag = el.tagName;
+      if (tag === "SCRIPT" || tag === "STYLE" || tag === "LINK" || tag === "TEMPLATE") return;
+      if (on) {
+        if (el.hasAttribute("inert") && !hasManagedInertAttr(el)) return;
+        el.setAttribute("inert", "");
+        el.setAttribute(attr, "1");
+      } else if (el.getAttribute(attr) === "1") {
+        el.removeAttribute(attr);
+        if (!hasManagedInertAttr(el)) el.removeAttribute("inert");
+      }
+    });
+  }
+
+  function pickOpener(opener, container) {
+    if (opener && typeof opener.focus === "function") return opener;
+    if (typeof document === "undefined") return null;
+    var active = document.activeElement;
+    if (
+      active &&
+      typeof active.focus === "function" &&
+      active !== document.body &&
+      !(container && typeof container.contains === "function" && container.contains(active))
+    ) {
+      return active;
+    }
+    return null;
+  }
+
+  function restoreOpener(opener) {
+    if (!opener || typeof opener.focus !== "function") return false;
+    if (typeof document !== "undefined" && document.contains && !document.contains(opener)) {
+      return false;
+    }
+    return focusQuietly(opener);
+  }
+
+  function hasOtherModalDialog(container) {
+    try {
+      var dlg =
+        typeof document !== "undefined" && typeof document.querySelector === "function"
+          ? document.querySelector("dialog[open]")
+          : null;
+      return !!dlg && dlg !== container;
+    } catch {
+      return false;
+    }
+  }
+
+  function handoffModalDialog(container, keepOpenAttr) {
+    try {
+      var attr = keepOpenAttr || "data-yl-keep-open-on-cart";
+      var dlg =
+        typeof document !== "undefined" && typeof document.querySelector === "function"
+          ? document.querySelector("dialog[open]")
+          : null;
+      if (!dlg || dlg === container) return { blocked: false, opener: null, dialog: null };
+      if (dlg.hasAttribute && dlg.hasAttribute(attr)) {
+        return { blocked: true, opener: null, dialog: dlg };
+      }
+      var saved = dlg._ylOpener;
+      var opener =
+        saved &&
+        typeof saved.focus === "function" &&
+        saved !== document.body &&
+        !(dlg.contains && dlg.contains(saved)) &&
+        !(container && container.contains && container.contains(saved))
+          ? saved
+          : null;
+      dlg._ylCartHandoff = true;
+      try {
+        if (typeof dlg.close === "function") dlg.close();
+        else if (dlg.removeAttribute) dlg.removeAttribute("open");
+      } catch {
+        if (dlg.removeAttribute) dlg.removeAttribute("open");
+      }
+      if (
+        dlg.open ||
+        (dlg.hasAttribute && dlg.hasAttribute("open")) ||
+        hasOtherModalDialog(container)
+      ) {
+        dlg._ylCartHandoff = false;
+        return { blocked: true, opener: null, dialog: dlg };
+      }
+      return { blocked: false, opener: opener, dialog: dlg };
+    } catch {
+      return { blocked: false, opener: null, dialog: null };
+    }
+  }
+
+  function flashInlineConfirm(btn, keepOpenAttr) {
+    var attr = keepOpenAttr || "data-yl-keep-open-on-cart";
+    var t = btn || (typeof document !== "undefined" ? document.activeElement : null);
+    if (
+      !t ||
+      (t.tagName !== "BUTTON" && t.getAttribute?.("role") !== "button") ||
+      t.classList?.contains("is-added") ||
+      t.closest?.("[" + attr + "]")
+    ) {
+      return false;
+    }
+    var orig = t.textContent;
+    t.classList?.add("is-added");
+    t.textContent = "✓ Added";
+    setTimeout(function () {
+      t.classList?.remove("is-added");
+      if (t.textContent === "✓ Added") t.textContent = orig;
+    }, 1200);
+    return true;
+  }
+
+  function focusWithRetry(target, isOpen, attemptsLeft, schedule) {
+    if (!isOpen() || !target || typeof target.focus !== "function") return;
+    if (typeof document !== "undefined" && document.activeElement === target) return;
+    focusQuietly(target);
+    if (typeof document !== "undefined" && document.activeElement === target) return;
+    var left = typeof attemptsLeft === "number" ? attemptsLeft : 2;
+    if (left > 0 && typeof schedule === "function") {
+      schedule(function () {
+        focusWithRetry(target, isOpen, left - 1, schedule);
+      });
+    }
+  }
+
+  function focusIsIn(selector) {
+    var active = typeof document !== "undefined" ? document.activeElement : null;
+    if (!active || active === document.body) return true;
+    return !!(active.closest && active.closest(selector));
+  }
+
+  function prefersReducedMotion() {
+    try {
+      return !!(
+        typeof window !== "undefined" &&
+        window.matchMedia &&
+        window.matchMedia("(prefers-reduced-motion: reduce)").matches
+      );
+    } catch {
+      return false;
+    }
+  }
+
+  function scrollIntoViewRespectingMotion(el) {
+    if (!el || typeof el.scrollIntoView !== "function") return;
+    try {
+      el.scrollIntoView({ block: "nearest", behavior: prefersReducedMotion() ? "auto" : "smooth" });
+    } catch {
+      el.scrollIntoView();
+    }
+  }
+
+  function captureScroll(els) {
+    return els.map(function (el) {
+      return typeof el?.scrollTop === "number" ? el.scrollTop : 0;
+    });
+  }
+
+  function restoreScroll(els, saved) {
+    if (!saved) return;
+    els.forEach(function (el, i) {
+      if (el && saved[i]) el.scrollTop = saved[i];
+    });
+  }
+
+  function createResizeWatcher(cb) {
+    var obs = null;
+    var tracked = [];
+    return function (els) {
+      if (typeof ResizeObserver !== "function") return;
+      obs = obs || new ResizeObserver(cb);
+      els.forEach(function (next, i) {
+        if (tracked[i] === next) return;
+        if (tracked[i]) obs.unobserve(tracked[i]);
+        if (next) obs.observe(next);
+        tracked[i] = next || null;
+      });
+    };
+  }
+
+  function markScrollGutter(win, isLocked) {
+    if (typeof document === "undefined") return;
+    var html = !isLocked ? document.documentElement : null;
+    if (!html || !html.setAttribute) return;
+    var w = win || (typeof window !== "undefined" ? window : null);
+    var gutter =
+      w && w.innerWidth > 0 && html.clientWidth > 0 ? w.innerWidth - html.clientWidth : 0;
+    if (gutter > 0) {
+      html.setAttribute("data-yl-scroll-gutter", "");
+      html.style?.setProperty?.("--yl-scroll-gutter", gutter + "px");
+    } else {
+      html.removeAttribute?.("data-yl-scroll-gutter");
+      html.style?.removeProperty?.("--yl-scroll-gutter");
+    }
+  }
+
+  function showPopoverOrAttr(el) {
+    if (!el) return;
+    try {
+      if (el.showPopover) el.showPopover();
+      else el.setAttribute("data-open", "true");
+    } catch {
+      el.setAttribute("data-open", "true");
+    }
+  }
+
+  function hidePopoverOrAttr(el) {
+    if (!el) return;
+    try {
+      if (el.hidePopover) el.hidePopover();
+      else el.removeAttribute("data-open");
+    } catch {
+      el.removeAttribute("data-open");
+    }
+  }
+
+  function bindPopoverDrawer(drawer, onOpen, onClose) {
+    if (!drawer || typeof drawer.addEventListener !== "function") return;
+    drawer.addEventListener("beforetoggle", function (e) {
+      if (e && e.newState === "closed" && onClose) onClose();
+    });
+    drawer.addEventListener("toggle", function (e) {
+      var next = e && e.newState;
+      if (next === "open" && onOpen) onOpen();
+      else if (next === "closed" && onClose) onClose();
+    });
+    drawer.addEventListener("keydown", function (e) {
+      if (e.key === "Escape" && onClose) onClose();
+      else if (e.key === "Tab") trapTabFocus(e, drawer);
+    });
+  }
+
+  function findActionControl(container, key, action) {
+    var nodes = container?.querySelectorAll?.("[data-cart-action]") || [];
+    for (var i = 0; i < nodes.length; i++) {
+      var n = nodes[i];
+      if (n?.getAttribute?.("data-key") === key && n.getAttribute("data-cart-action") === action) {
+        return n;
+      }
+    }
+    return null;
+  }
+
+  function restoreActionFocus(container, key, action, orders) {
+    var list = (orders && orders[action]) || ["remove", "inc", "dec"];
+    for (var i = 0; i < list.length; i++) {
+      var el = findActionControl(container, key, list[i]);
+      if (isFocusable(el)) return focusQuietly(el);
+    }
+    return false;
+  }
+
+  function createDockHeightSync(maxShare) {
+    var share = typeof maxShare === "number" ? maxShare : 0.6;
+    var activeDrawer = null;
+    var activeDock = null;
+    var watch = createResizeWatcher(function () {
+      sync(activeDrawer, activeDock);
+    });
+    function sync(drawer, dock) {
+      activeDrawer = drawer;
+      activeDock = dock;
+      if (!drawer?.style?.setProperty || !dock) return;
+      watch([drawer, dock]);
+      var h = dock.offsetHeight || 0;
+      if (h > 0) drawer.style.setProperty("--yl-cart-dock-h", h + "px");
+      else drawer.style.removeProperty("--yl-cart-dock-h");
+      drawer.toggleAttribute?.(
+        "data-yl-dock-tall",
+        h > 0 && (drawer.clientHeight || 0) > 0 && h > drawer.clientHeight * share
+      );
+    }
+    return sync;
+  }
+
+  function trapDialogTabFocus(e, container, selector) {
+    if (!e || e.key !== "Tab" || !container || typeof container.querySelectorAll !== "function") {
+      return;
+    }
+    var all = Array.from(container.querySelectorAll(selector));
+    var focusables = all.filter(function (el) {
+      if (!el || el.disabled || el.hasAttribute?.("disabled")) return false;
+      if (
+        el.tagName === "INPUT" &&
+        (el.type === "hidden" || el.getAttribute?.("type") === "hidden")
+      ) {
+        return false;
+      }
+      if (
+        el.hidden ||
+        el.hasAttribute?.("hidden") ||
+        el.getAttribute?.("aria-hidden") === "true"
+      ) {
+        return false;
+      }
+      if (
+        (typeof el.tabIndex === "number" && el.tabIndex < 0) ||
+        el.getAttribute?.("tabindex") === "-1"
+      ) {
+        return false;
+      }
+      if (
+        typeof el.closest === "function" &&
+        el.closest("[hidden], [style*='display: none'], .is-hidden")
+      ) {
+        return false;
+      }
+      return true;
+    });
+    if (!focusables.length) {
+      e.preventDefault();
+      return;
+    }
+    var first = focusables[0];
+    var last = focusables[focusables.length - 1];
+    if (focusables.length === 1) {
+      e.preventDefault();
+      first.focus();
+      return;
+    }
+    var active = typeof document !== "undefined" ? document.activeElement : null;
+    if (e.shiftKey) {
+      if (active === first || !focusables.includes(active)) {
+        e.preventDefault();
+        last.focus();
+      }
+    } else if (active === last || !focusables.includes(active)) {
+      e.preventDefault();
+      first.focus();
+    }
+  }
+
   var api = {
     focusQuietly: focusQuietly,
     isFocusable: isFocusable,
     trapTabFocus: trapTabFocus,
+    setSiblingsInert: setSiblingsInert,
+    pickOpener: pickOpener,
+    restoreOpener: restoreOpener,
+    hasOtherModalDialog: hasOtherModalDialog,
+    handoffModalDialog: handoffModalDialog,
+    flashInlineConfirm: flashInlineConfirm,
+    focusWithRetry: focusWithRetry,
+    focusIsIn: focusIsIn,
+    prefersReducedMotion: prefersReducedMotion,
+    scrollIntoViewRespectingMotion: scrollIntoViewRespectingMotion,
+    captureScroll: captureScroll,
+    restoreScroll: restoreScroll,
+    createResizeWatcher: createResizeWatcher,
+    markScrollGutter: markScrollGutter,
+    showPopoverOrAttr: showPopoverOrAttr,
+    hidePopoverOrAttr: hidePopoverOrAttr,
+    bindPopoverDrawer: bindPopoverDrawer,
+    findActionControl: findActionControl,
+    restoreActionFocus: restoreActionFocus,
+    createDockHeightSync: createDockHeightSync,
+    trapDialogTabFocus: trapDialogTabFocus,
     buildSelector: buildSelector,
     captureFocus: captureFocus,
     restoreFocus: restoreFocus,

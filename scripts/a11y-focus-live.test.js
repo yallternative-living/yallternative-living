@@ -513,5 +513,120 @@ test("main.js no longer binds a bare / global search shortcut", () => {
   assert.ok(mainSrc.includes("isCmdK"), "Ctrl+K / Cmd+K shortcut retained");
 });
 
+test("isFocusable rejects bare <main>/<div> without tabindex so restoreFocus stamps tabindex=-1", () => {
+  const attrs = {};
+  const mainEl = {
+    nodeType: 1,
+    tagName: "MAIN",
+    isConnected: true,
+    focusCalled: false,
+    getAttribute: (k) => (k in attrs ? attrs[k] : null),
+    hasAttribute: (k) => k in attrs,
+    setAttribute: (k, v) => {
+      attrs[k] = String(v);
+    },
+    getClientRects: () => [{}],
+    focus() {
+      this.focusCalled = true;
+    }
+  };
+  const divEl = {
+    nodeType: 1,
+    tagName: "DIV",
+    isConnected: true,
+    getAttribute: () => null,
+    hasAttribute: () => false,
+    getClientRects: () => [{}],
+    focus() {}
+  };
+  const btnEl = {
+    nodeType: 1,
+    tagName: "BUTTON",
+    isConnected: true,
+    getAttribute: () => null,
+    hasAttribute: () => false,
+    getClientRects: () => [{}],
+    focus() {}
+  };
+
+  assert.strictEqual(a11y.isFocusable(mainEl), false, "<main> without tabindex is not focusable");
+  assert.strictEqual(a11y.isFocusable(divEl), false, "<div> without tabindex is not focusable");
+  assert.strictEqual(a11y.isFocusable(btnEl), true, "<button> is focusable");
+
+  const restored = a11y.restoreFocus(null, {
+    fallback: [mainEl],
+    allowProgrammatic: true
+  });
+  assert.strictEqual(restored, true, "restoreFocus falls back to <main>");
+  assert.strictEqual(attrs.tabindex, "-1", "restoreFocus stamps tabindex='-1' on <main>");
+  assert.strictEqual(mainEl.focusCalled, true, "restoreFocus calls focus() on <main>");
+  assert.strictEqual(
+    a11y.isFocusable(mainEl),
+    true,
+    "<main tabindex='-1'> is programmatically focusable"
+  );
+});
+
+test("setSiblingsInert keeps inert until all overlapping data-*-inert claims are released", () => {
+  const src = fs.readFileSync(path.join(ROOT, "assets/js/modules/a11y-focus-live.js"), "utf8");
+  const makeNode = (tagName) => {
+    const attrs = {};
+    return {
+      tagName,
+      get attributes() {
+        return Object.keys(attrs).map((name) => ({ name, value: attrs[name] }));
+      },
+      hasAttribute: (k) => k in attrs,
+      getAttribute: (k) => (k in attrs ? attrs[k] : null),
+      setAttribute: (k, v) => {
+        attrs[k] = String(v);
+      },
+      removeAttribute: (k) => {
+        delete attrs[k];
+      }
+    };
+  };
+  const main = makeNode("MAIN");
+  const nav = makeNode("NAV");
+  const wish = makeNode("ASIDE");
+  const externalInert = makeNode("SECTION");
+  externalInert.setAttribute("inert", "");
+  const sandbox = {
+    window: {},
+    document: { body: { children: [main, nav, wish, externalInert] } }
+  };
+  sandbox.window = sandbox;
+  vm.runInNewContext(src, sandbox, { filename: "a11y-focus-live.js" });
+  const api = sandbox.YL_A11y;
+
+  api.setSiblingsInert(true, [nav], "data-nav-inert");
+  assert.strictEqual(main.hasAttribute("inert"), true);
+  assert.strictEqual(main.getAttribute("data-nav-inert"), "1");
+  assert.strictEqual(externalInert.hasAttribute("data-nav-inert"), false);
+
+  api.setSiblingsInert(true, [wish], "data-wish-inert");
+  assert.strictEqual(main.getAttribute("data-nav-inert"), "1");
+  assert.strictEqual(main.getAttribute("data-wish-inert"), "1");
+  assert.strictEqual(nav.getAttribute("data-wish-inert"), "1");
+
+  api.setSiblingsInert(false, [nav], "data-nav-inert");
+  assert.strictEqual(main.getAttribute("data-nav-inert"), null);
+  assert.strictEqual(main.getAttribute("data-wish-inert"), "1");
+  assert.strictEqual(
+    main.hasAttribute("inert"),
+    true,
+    "main remains inert while wish claim is still active"
+  );
+
+  api.setSiblingsInert(false, [wish], "data-wish-inert");
+  assert.strictEqual(main.hasAttribute("inert"), false, "main un-inerts after final claim drops");
+  assert.strictEqual(nav.hasAttribute("inert"), false);
+  assert.strictEqual(
+    externalInert.hasAttribute("inert"),
+    true,
+    "pre-existing unmanaged inert attribute is never clobbered"
+  );
+});
+
 console.log(`\nSummary: ${passed} passed, ${failed} failed.`);
 if (failed > 0) process.exit(1);

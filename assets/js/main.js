@@ -8,6 +8,18 @@
 /* global module, require */
 (function () {
   "use strict";
+  var _S = {
+    a: 'viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"',
+    b: 'viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"',
+    pin: '<path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z"></path><circle cx="12" cy="10" r="3"></circle>',
+    cart: '<circle cx="8" cy="21" r="1"/><circle cx="19" cy="21" r="1"/><path d="M2.05 2.05h2l2.66 12.42a2 2 0 0 0 2 1.58h9.78a2 2 0 0 0 1.95-1.57l1.65-7.43H5.12"/>',
+    bolt: '<polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"></polygon>',
+    search:
+      '<circle cx="11" cy="11" r="8"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line>',
+    bag: '<path d="M6 2L3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4z"/><line x1="3" y1="6" x2="21" y2="6"/><path d="M16 10a4 4 0 0 1-8 0"/>',
+    book: '<path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"/><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"/>',
+    help: '<circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><line x1="12" y1="17" x2="12.01" y2="17"/>'
+  };
   function byId(id) {
     return document.getElementById(id);
   }
@@ -28,21 +40,22 @@
     (typeof module !== "undefined" && module.exports && typeof require === "function"
       ? require("./storefront-utils.js")
       : {});
+  var cardUtils =
+    (typeof window !== "undefined" && window.YL_CARD_UTILS) ||
+    (typeof module !== "undefined" && module.exports && typeof require === "function"
+      ? require("./product-card-utils.js")
+      : utils);
   var todayInEastern = utils.todayInEastern;
   var attrEsc = utils.escapeHtml;
   var safeLinkUrl = utils.safeLinkUrl;
-  var instagramPermalink = utils.instagramPermalink;
+  var instagramPermalink = utils.instagramPermalink || cardUtils.instagramPermalink;
   var rootAbsImage = utils.rootAbsImage;
   var getVolumePricingRules = utils.getVolumePricingRules;
   var getProductMap = utils.getProductMap;
   var bundlePriceFor = utils.bundlePriceFor;
   var bundleMembersAvailable = utils.bundleMembersAvailable;
   var getLoyaltyConfig = utils.getLoyaltyConfig;
-  var cardUtils =
-    (typeof window !== "undefined" && window.YL_CARD_UTILS) ||
-    (typeof module !== "undefined" && module.exports && typeof require === "function"
-      ? require("./product-card-utils.js")
-      : utils);
+  var loyaltyPointsForPrice = utils.loyaltyPointsForPrice;
   var isSoldOutProduct =
     cardUtils.isSoldOutProduct ||
     function () {
@@ -63,6 +76,8 @@
     function () {
       return null;
     };
+  var resolveVariantSalePricing = cardUtils.resolveVariantSalePricing;
+  var matchVolumeRule = cardUtils.getMatchingVolumeRule;
   var workshopUtils =
     (typeof window !== "undefined" && window.YL_WORKSHOP_UTILS) ||
     (typeof module !== "undefined" && module.exports && typeof require === "function"
@@ -77,18 +92,9 @@
       : null);
 
   function focusElementFallback(candidates, allowProgrammatic) {
-    if (a11y && a11y.focusFallback) {
-      return a11y.focusFallback(candidates, { allowProgrammatic: !!allowProgrammatic });
-    }
-    var list = Array.isArray(candidates) ? candidates : [candidates];
-    for (var i = 0; i < list.length; i++) {
-      var item = typeof list[i] === "string" ? qs(list[i]) : list[i];
-      if (!item || !item.focus || item.isConnected === false || item.hidden) continue;
-      if (allowProgrammatic && item.tabIndex < 0) item.setAttribute("tabindex", "-1");
-      item.focus();
-      return true;
-    }
-    return false;
+    return a11y?.focusFallback
+      ? a11y.focusFallback(candidates, { allowProgrammatic: !!allowProgrammatic })
+      : false;
   }
 
   /* First three cards load eagerly when the grid is showing its default,
@@ -160,7 +166,7 @@
   };
 
   var SPANISH_SEARCH_PHRASE_ENTRIES = Object.keys(SPANISH_SEARCH_PHRASES)
-    .map(function (phrase) {
+    .map((phrase) => {
       return {
         source: phrase.split(/\s+/).filter(Boolean),
         target: SPANISH_SEARCH_PHRASES[phrase].split(/\s+/).filter(Boolean)
@@ -308,7 +314,7 @@
     var kept = [];
     try {
       var params = new URLSearchParams(search || "");
-      ANALYTICS_ALLOWED_PARAMS.forEach(function (key) {
+      ANALYTICS_ALLOWED_PARAMS.forEach((key) => {
         var value = params.get(key);
         if (value) kept.push(encodeURIComponent(key) + "=" + encodeURIComponent(value));
       });
@@ -373,7 +379,7 @@
         if (refQueryAt !== -1) payload.referrer = ref.slice(0, refQueryAt);
       }
       if (payload.data && typeof payload.data === "object") {
-        Object.keys(payload.data).forEach(function (key) {
+        Object.keys(payload.data).forEach((key) => {
           if (ANALYTICS_BLOCKED_KEY.test(key) || analyticsValueIsPersonal(payload.data[key])) {
             delete payload.data[key];
           }
@@ -397,9 +403,9 @@
     if (typeof document.addEventListener !== "function") return;
     document.addEventListener(
       "prerenderingchange",
-      function () {
+      () => {
         try {
-          if (window.umami && typeof window.umami.track === "function") window.umami.track();
+          window.umami?.track?.();
         } catch {
           /* best-effort */
         }
@@ -457,7 +463,7 @@
     if (!tracker) return false;
     var queued = analyticsQueue;
     analyticsQueue = [];
-    queued.forEach(function (entry) {
+    queued.forEach((entry) => {
       try {
         tracker.track(entry[0], entry[1]);
       } catch {
@@ -541,7 +547,7 @@
     if (toggle) toggle.setAttribute("aria-checked", theme === "light" ? "true" : "false");
     var allToggles = qsa(".theme-toggle");
     if (allToggles && allToggles.length) {
-      allToggles.forEach(function (btn) {
+      allToggles.forEach((btn) => {
         btn.setAttribute("aria-checked", theme === "light" ? "true" : "false");
       });
     }
@@ -612,9 +618,9 @@
          Everything outside the header is made inert while it is open, and
          only what this code made inert is released on close (an element
          that was inert for its own reasons stays that way). */
-      var header = typeof navLinks.closest === "function" ? navLinks.closest("header") : null;
+      var header = navLinks?.closest?.("header") ?? null;
       var bodyChildren = document.body && document.body.children ? document.body.children : [];
-      Array.from(bodyChildren).forEach(function (el) {
+      [...bodyChildren].forEach((el) => {
         if (el === header || (header && header.contains(el))) return;
         if (el.tagName === "SCRIPT" || el.tagName === "STYLE" || el.tagName === "LINK") return;
         if (navMQ.matches && open) {
@@ -675,13 +681,13 @@
     }
     syncOpenNavSheet = function () {
       if (!navLinks.classList.contains("open")) return;
-      var header = typeof navLinks.closest === "function" ? navLinks.closest("header") : null;
+      var header = navLinks?.closest?.("header") ?? null;
       syncNavSheet(navMQ.matches, header);
     };
     if (typeof window.addEventListener === "function") {
       window.addEventListener(
         "resize",
-        function () {
+        () => {
           if (navLinks.classList.contains("open")) syncNavInert();
         },
         { passive: true }
@@ -690,7 +696,7 @@
     if (window.visualViewport && typeof window.visualViewport.addEventListener === "function") {
       window.visualViewport.addEventListener(
         "resize",
-        function () {
+        () => {
           if (navLinks.classList.contains("open")) syncNavInert();
         },
         { passive: true }
@@ -698,9 +704,13 @@
     }
     syncNavInert();
     var menuIconSVG =
-      '<svg class="yl-icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="3" y1="12" x2="21" y2="12"></line><line x1="3" y1="6" x2="21" y2="6"></line><line x1="3" y1="18" x2="21" y2="18"></line></svg>';
+      '<svg class="yl-icon" width="20" height="20" ' +
+      _S.a +
+      '><line x1="3" y1="12" x2="21" y2="12"></line><line x1="3" y1="6" x2="21" y2="6"></line><line x1="3" y1="18" x2="21" y2="18"></line></svg>';
     var closeIconSVG =
-      '<svg class="yl-icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>';
+      '<svg class="yl-icon" width="20" height="20" ' +
+      _S.a +
+      '><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>';
 
     function closeNav() {
       navLinks.classList.remove("open");
@@ -710,7 +720,7 @@
       syncNavInert();
     }
 
-    navToggle.addEventListener("click", function () {
+    navToggle.addEventListener("click", () => {
       var open = navLinks.classList.toggle("open");
       navToggle.setAttribute("aria-expanded", open ? "true" : "false");
       navToggle.setAttribute("aria-label", open ? "Close menu" : "Open menu");
@@ -763,7 +773,7 @@
           { hash: "soaks", label: "Soaks" },
           { hash: "gift-sets", label: "Gift Sets" },
           { hash: "apparel", label: "Apparel" }
-        ].forEach(function (cat) {
+        ].forEach((cat) => {
           var chip = document.createElement("a");
           chip.href = rootAbsLink("shop.html#" + cat.hash);
           chip.textContent = cat.label;
@@ -777,7 +787,7 @@
       heading.setAttribute("aria-hidden", "true");
       heading.textContent = "More";
       navLinks.appendChild(heading);
-      extras.forEach(function (item) {
+      extras.forEach((item) => {
         var li = document.createElement("li");
         li.className = "nav-secondary";
         var a = document.createElement("a");
@@ -813,7 +823,7 @@
         '<svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="icon-moon"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg>' +
         '<svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="icon-sun"><circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/></svg>' +
         "</span>";
-      mobileThemeBtn.addEventListener("click", function () {
+      mobileThemeBtn.addEventListener("click", () => {
         var next = currentTheme() === "light" ? "dark" : "light";
         try {
           localStorage.setItem("yl-theme", next);
@@ -858,7 +868,7 @@
                 return "en";
               }
             })()) || "en";
-      langs.forEach(function (l) {
+      langs.forEach((l) => {
         var opt = document.createElement("option");
         opt.value = l.code;
         opt.textContent = l.name;
@@ -905,7 +915,7 @@
           }
         }
       });
-      document.addEventListener("yl-language-changed", function (e) {
+      document.addEventListener("yl-language-changed", (e) => {
         if (e.detail && e.detail.lang) {
           langSelect.value = e.detail.lang;
         }
@@ -917,7 +927,7 @@
       navLinks.appendChild(prefsLi);
     })();
 
-    navLinks.querySelectorAll("a").forEach(function (a) {
+    navLinks.querySelectorAll("a").forEach((a) => {
       a.addEventListener("click", closeNav);
     });
 
@@ -926,12 +936,12 @@
        inert-everything-else approach keeps Tab inside the header, but the
        header is not the drawer -- so wrap explicitly, the same way the
        wishlist and restock dialogs do. */
-    document.addEventListener("keydown", function (e) {
+    document.addEventListener("keydown", (e) => {
       if (e.key !== "Tab") return;
       if (!navLinks.classList.contains("open")) return;
       var stops = [].slice
         .call(navLinks.querySelectorAll("a, button, select"))
-        .filter(function (el) {
+        .filter((el) => {
           return !el.hasAttribute("hidden") && el.getAttribute("aria-hidden") !== "true";
         })
         .concat([navToggle]);
@@ -946,13 +956,13 @@
         first.focus();
       }
     });
-    document.addEventListener("keydown", function (e) {
+    document.addEventListener("keydown", (e) => {
       if (e.key === "Escape" && navLinks.classList.contains("open")) {
         closeNav();
         navToggle.focus();
       }
     });
-    document.addEventListener("click", function (e) {
+    document.addEventListener("click", (e) => {
       if (
         navLinks.classList.contains("open") &&
         !navLinks.contains(e.target) &&
@@ -977,7 +987,7 @@
     if (!sharedRevealIO && "IntersectionObserver" in window && !window.navigator.webdriver) {
       sharedRevealIO = new IntersectionObserver(
         function (entries) {
-          entries.forEach(function (entry) {
+          entries.forEach((entry) => {
             if (entry.isIntersecting && revealIsDue(entry)) {
               /* Drop the armed class rather than relying on `.in` winning the
                  cascade. Both selectors have equal specificity, so today `.in`
@@ -1070,7 +1080,7 @@
       var supportsPaintTiming =
         typeof PerformanceObserver !== "undefined" &&
         PerformanceObserver.supportedEntryTypes &&
-        PerformanceObserver.supportedEntryTypes.indexOf("paint") !== -1;
+        PerformanceObserver.supportedEntryTypes.includes("paint");
       if (!supportsPaintTiming) return true;
       var entries = performance.getEntriesByType("paint");
       var firstPaintTime = null;
@@ -1105,7 +1115,7 @@
     var io =
       "IntersectionObserver" in window && !window.navigator.webdriver ? getRevealObserver() : null;
     if (!io) {
-      els.forEach(function (el) {
+      els.forEach((el) => {
         el.classList.add("in");
       });
       return;
@@ -1116,11 +1126,11 @@
     var fold = window.innerHeight || document.documentElement.clientHeight;
     var tops = [];
     if (protectVisible) {
-      els.forEach(function (el) {
+      els.forEach((el) => {
         tops.push(el.getBoundingClientRect().top);
       });
     }
-    els.forEach(function (el, i) {
+    els.forEach((el, i) => {
       el.style.setProperty("--i", i % 8);
       if (protectVisible && tops[i] < fold) {
         el.classList.add("in");
@@ -1156,7 +1166,7 @@
 
       /* Guard for an unconfigured placeholder action URL: never show the
          subscribed-confirmation state when no request was actually sent. */
-      if (form.action.indexOf("YOUR_KIT_FORM_ACTION_URL") !== -1) {
+      if (form.action.includes("YOUR_KIT_FORM_ACTION_URL")) {
         e.preventDefault();
         showFormFallback(
           form,
@@ -1207,27 +1217,79 @@
       })
         .then(function (result) {
           var data = result.data;
+          var isObj = !!data && typeof data === "object" && !Array.isArray(data);
           var hasError =
-            !data ||
-            typeof data !== "object" ||
-            Array.isArray(data) ||
+            !isObj ||
             Boolean(data.error) ||
             (Array.isArray(data.errors) ? data.errors.length > 0 : Boolean(data.errors)) ||
             data.ok === false ||
             data.success === false ||
             data.status === "error";
           if (!result.ok || !result.isJson || hasError) {
-            throw new Error("Signup rejected: " + result.status);
+            restoreButton();
+            var code = isObj && typeof data.code === "string" ? data.code : "";
+            var serverError = isObj && typeof data.error === "string" ? data.error.trim() : "";
+            var fbMsg, fbMail;
+            if (code === "invalid_email") {
+              fbMsg = tr(
+                "footer.signupInvalidEmail",
+                {},
+                serverError || "Please enter a valid email address."
+              );
+            } else if (code === "rate_limited" || result.status === 429) {
+              fbMsg = tr(
+                "footer.signupRateLimited",
+                {},
+                serverError || "Too many tries in a row. Please wait a minute and try again."
+              );
+            } else if (
+              code !== "service_unavailable" &&
+              result.status >= 400 &&
+              result.status < 500
+            ) {
+              fbMsg =
+                serverError ||
+                tr("footer.signupInvalidEmail", {}, "Please enter a valid email address.");
+            } else {
+              fbMsg =
+                tr(
+                  "footer.signupUnavailable",
+                  {},
+                  "Newsletter signup is temporarily unavailable. Email us and we'll add you:"
+                ) + " ";
+              fbMail = HELLO_EMAIL;
+            }
+            showFormFallback(form, fbMsg, fbMail);
+            return;
           }
           var oldFallback = form.querySelector(".form-fallback-note");
           if (oldFallback) oldFallback.remove();
           var box = form.closest(".footer-signup");
           if (box) {
             box.classList.add("is-subscribed");
-            focusConfirmation(box.querySelector(".footer-signup-confirm"));
+            var confirmEl = box.querySelector(".footer-signup-confirm");
+            if (confirmEl && data.welcomeDelivery === "queued") {
+              var queuedText = tr(
+                "footer.signupQueued",
+                {},
+                "You're on the list, y'all! Your welcome code email is queued and on its way."
+              );
+              var glyph =
+                typeof confirmEl.querySelector === "function"
+                  ? confirmEl.querySelector(".glyph")
+                  : null;
+              confirmEl.textContent = "";
+              if (glyph && typeof confirmEl.appendChild === "function") {
+                confirmEl.appendChild(glyph);
+                confirmEl.appendChild(document.createTextNode(" " + queuedText));
+              } else {
+                confirmEl.textContent = queuedText;
+              }
+            }
+            focusConfirmation(confirmEl);
           }
         })
-        .catch(function () {
+        .catch(() => {
           /* Deliberately not falling back to form.submit() here. That fired a
              real full-page POST, dumping the visitor on Kit's own site with no
              way back. Say plainly that it did not go through and hand over a
@@ -1235,7 +1297,11 @@
           restoreButton();
           showFormFallback(
             form,
-            "That didn't go through, so you haven't been subscribed. Email us and we'll add you: ",
+            tr(
+              "footer.signupNetworkError",
+              {},
+              "We couldn't reach the server, so you haven't been subscribed. Email us and we'll add you:"
+            ) + " ",
             "hello@yallternativeliving.com"
           );
         });
@@ -1273,12 +1339,12 @@
      Fallback for the no-JS / native-POST path when Kit's "redirect after
      subscribing" setting returns a visitor with ?subscribed=1. Swaps the
      footer signup box to a thank-you state, then cleans the URL. */
-  if (window.location.search.indexOf("subscribed=1") !== -1) {
+  if (window.location.search.includes("subscribed=1")) {
     var signupBoxes = qsa(".footer-signup");
-    signupBoxes.forEach(function (box) {
+    signupBoxes.forEach((box) => {
       box.classList.add("is-subscribed");
     });
-    if (typeof window.plausible === "function") {
+    if (window.plausible) {
       window.plausible("Newsletter Signup");
     }
     if (window.history && window.history.replaceState) {
@@ -1300,6 +1366,13 @@
       }
       if (target) {
         e.preventDefault();
+        giftModal._ylOpener =
+          document.activeElement &&
+          document.activeElement !== document.body &&
+          document.activeElement !== document.documentElement
+            ? document.activeElement
+            : target;
+        giftModal._ylCartHandoff = false;
         giftModal.showModal();
         /* Focus the first amount preset, not the email field two-thirds of
            the way down: focusing the field scrolled the dialog so its title,
@@ -1327,14 +1400,14 @@
     // 2. Close modal via close button
     var closeBtn = byId("closeGiftModalBtn");
     if (closeBtn) {
-      closeBtn.addEventListener("click", function () {
+      closeBtn.addEventListener("click", () => {
         giftModal.close();
       });
     }
 
     // 3. Fallback light-dismiss for older browsers that lack native closedby support
     if (typeof HTMLDialogElement !== "undefined" && !("closedBy" in HTMLDialogElement.prototype)) {
-      giftModal.addEventListener("click", function (event) {
+      giftModal.addEventListener("click", (event) => {
         if (event.target !== giftModal) return;
         var rect = giftModal.getBoundingClientRect();
         var isDialogContent =
@@ -1348,8 +1421,20 @@
       });
     }
 
-    // 4. Automatically open if hash matches on load
+    // 4. Restore opener focus on close (unless handing off to the Cart Drawer)
+    giftModal.addEventListener("close", () => {
+      if (!giftModal._ylCartHandoff && a11y && typeof a11y.restoreFocus === "function") {
+        a11y.restoreFocus(giftModal._ylOpener, {
+          fallback: ['a[href="#gift-cards"]', ".cart-toggle"]
+        });
+      }
+      giftModal._ylCartHandoff = false;
+    });
+
+    // 5. Automatically open if hash matches on load
     if (window.location.hash === "#gift-cards") {
+      giftModal._ylOpener = null;
+      giftModal._ylCartHandoff = false;
       giftModal.showModal();
     }
   }
@@ -1363,7 +1448,7 @@
      confirmation, the way safety.js and orders.js already do. */
   function focusConfirmation(el) {
     if (!el || typeof el.focus !== "function") return;
-    if (typeof el.setAttribute === "function") el.setAttribute("tabindex", "-1");
+    el?.setAttribute?.("tabindex", "-1");
     try {
       el.focus({ preventScroll: true });
     } catch {
@@ -1485,7 +1570,7 @@
     if (
       retryBtn &&
       !retryBtn.disabled &&
-      typeof retryBtn.focus === "function" &&
+      retryBtn?.focus &&
       (!active || active === document.body)
     ) {
       retryBtn.focus({ preventScroll: true });
@@ -1517,7 +1602,7 @@
       orderRef = "";
     }
     if (!orderRef) return "";
-    Array.from(forms).forEach(function (form) {
+    [...forms].forEach(function (form) {
       if (!form || typeof form.querySelector !== "function") return;
       var orderInput = form.querySelector('input[name="order"], input[name="order_ref"], #order');
       if (orderInput && !String(orderInput.value || "").trim()) {
@@ -1532,9 +1617,50 @@
     return orderRef;
   }
 
+  var WHOLESALE_EMAIL = "wholesale@yallternativeliving.com";
+  var HELLO_EMAIL = "hello@yallternativeliving.com";
+
+  var normalizeContactTopic = (raw) => {
+    var v = typeof raw === "string" ? raw.trim().toLowerCase() : "";
+    return /^(wholesale|stockist|retail)$/.test(v)
+      ? "wholesale"
+      : /^(custom|bulk|event)$/.test(v)
+        ? "custom"
+        : "general";
+  };
+  var isWholesaleTopic = (t) => t === "wholesale" || t === "custom";
+  var getContactFallbackEmail = (form) => {
+    var sel = form?.querySelector?.('select[name="topic"], #topic');
+    return sel && isWholesaleTopic(normalizeContactTopic(sel.value))
+      ? WHOLESALE_EMAIL
+      : HELLO_EMAIL;
+  };
+  function syncContactTopic(form, searchStr) {
+    var sel = form?.querySelector?.('select[name="topic"], #topic');
+    if (!form?.querySelector) return "general";
+    if (searchStr) {
+      try {
+        var rt = new URLSearchParams(searchStr).get("topic");
+        if (rt && sel) sel.value = normalizeContactTopic(rt);
+      } catch {
+        // Ignore malformed query string
+      }
+    }
+    var active = sel ? normalizeContactTopic(sel.value) : "general";
+    var showBulk = isWholesaleTopic(active);
+    var bulk = form.querySelector("#contactBulkFields, .contact-bulk-fields");
+    if (bulk) {
+      bulk.hidden = !showBulk;
+      bulk.querySelectorAll?.("input, textarea, select").forEach((el) => {
+        el.disabled = !showBulk;
+      });
+    }
+    return active;
+  }
+
   var contactForms = qsa(".contact-form");
-  if (window.location.search.indexOf("sent=1") !== -1) {
-    contactForms.forEach(function (form) {
+  if (window.location.search.includes("sent=1")) {
+    contactForms.forEach((form) => {
       var col = form.closest(".contact-form-col");
       if (col) col.classList.add("is-submitted");
     });
@@ -1544,14 +1670,22 @@
   }
   prefillContactOrderRef(contactForms, window.location.search);
   contactForms.forEach(function (form) {
+    syncContactTopic(form, window.location.search);
+    var topicSel = form.querySelector('select[name="topic"], #topic');
+    if (topicSel) {
+      topicSel.addEventListener("change", () => {
+        syncContactTopic(form);
+      });
+    }
     form.addEventListener("submit", function (e) {
       var col = form.closest(".contact-form-col");
-      if (form.action.indexOf("YOUR_FORM_ID") !== -1) {
+      var fallbackEmail = getContactFallbackEmail(form);
+      if (form.action.includes("YOUR_FORM_ID")) {
         e.preventDefault();
         showFormFallback(
           form,
           "This form isn't connected yet, so your message wasn't sent. Please email us directly at ",
-          "hello@yallternativeliving.com"
+          fallbackEmail
         );
         return;
       }
@@ -1569,7 +1703,7 @@
         submitBtn.textContent = submitLabel;
       };
       waitForFormTurnstile(form)
-        .then(function () {
+        .then(() => {
           return callFetchWithTimeoutJson(form.action, {
             method: "POST",
             body: new FormData(form),
@@ -1593,6 +1727,7 @@
               focusConfirmation(col.querySelector(".contact-form-confirm"));
             }
             form.reset();
+            syncContactTopic(form);
             resetFormTurnstile(form);
             restoreBtn();
           } else {
@@ -1602,17 +1737,17 @@
               form,
               (body && body.error) ||
                 "Could not send your message right now. Please email us directly at ",
-              "hello@yallternativeliving.com"
+              fallbackEmail
             );
           }
         })
-        .catch(function () {
+        .catch(() => {
           resetFormTurnstile(form);
           restoreBtn();
           showFormFallback(
             form,
             "Could not send your message right now. Please email us directly at ",
-            "hello@yallternativeliving.com"
+            fallbackEmail
           );
         });
     });
@@ -1626,7 +1761,9 @@
      Etsy or anywhere else. */
   var WISH_KEY = "yl-wishlist";
   var wishHeartSVG =
-    '<svg class="yl-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
+    '<svg class="yl-icon" width="16" height="16" ' +
+    _S.b +
+    ">" +
     '<path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z"/></svg>';
 
   /* ---------- shared: today's date in the shop's own timezone ----------
@@ -1710,6 +1847,47 @@
    */
   function i18nVarsAttr(vars) {
     return attrEsc(JSON.stringify(vars));
+  }
+
+  function i18nTplAttr(k, v, a) {
+    return (
+      " data-i18n-tpl" +
+      (a === 1 ? "-aria-label" : a || "") +
+      '="' +
+      k +
+      '"' +
+      (v ? ' data-i18n-vars="' + i18nVarsAttr(v) + '"' : "")
+    );
+  }
+
+  function i18nTr(k, v, fb) {
+    var t = typeof window !== "undefined" ? window.YL_T : null;
+    var r = t?.(k, v) || "";
+    return r && r !== k ? r : fb;
+  }
+
+  function variantAttrs(p, noVal) {
+    var v = p && p.variants;
+    var open = Array.isArray(v && v.options)
+      ? v.options.filter((o) => {
+          return o && !o.soldOut;
+        })
+      : [];
+    if (!open.length) return "";
+    return (
+      ' data-item-custom1-name="' +
+      attrEsc(v.name || "Option") +
+      '" data-item-custom1-options="' +
+      attrEsc(
+        open
+          .map((o) => {
+            var d = +o.priceDelta || 0;
+            return o.label + "[" + (d < 0 ? "-" : "+") + Math.abs(d).toFixed(2) + "]";
+          })
+          .join("|")
+      ) +
+      (noVal ? '"' : '" data-item-custom1-value="' + attrEsc(open[0].label) + '"')
+    );
   }
 
   /* ---------- shared: "$20" for whole dollars, "$21.60" only when there are cents ----------
@@ -1839,7 +2017,7 @@
     return String(text)
       .replace(/\r\n?/g, "\n")
       .split("\n\n")
-      .map(function (p) {
+      .map((p) => {
         return "<p>" + attrEsc(p) + "</p>";
       })
       .join("");
@@ -1856,14 +2034,14 @@
     var startX = 0;
     el.addEventListener(
       "touchstart",
-      function (e) {
+      (e) => {
         startX = e.changedTouches[0].screenX;
       },
       { passive: true }
     );
     el.addEventListener(
       "touchend",
-      function (e) {
+      (e) => {
         var diff = e.changedTouches[0].screenX - startX;
         if (Math.abs(diff) <= SWIPE_THRESHOLD_PX) return;
         if (diff < 0) onSwipeLeft();
@@ -1955,7 +2133,7 @@
     var sourcesFull = "";
     if (avifVariants && avifVariants.length) {
       var avifSrcset = avifVariants
-        .map(function (v) {
+        .map((v) => {
           return attrEsc(rootAbsImage(v.file)) + " " + v.width + "w";
         })
         .join(", ");
@@ -1964,7 +2142,7 @@
     }
     if (webpVariants && webpVariants.length) {
       var webpSrcset = webpVariants
-        .map(function (v) {
+        .map((v) => {
           return attrEsc(rootAbsImage(v.file)) + " " + v.width + "w";
         })
         .join(", ");
@@ -2036,10 +2214,10 @@
     var extra = Array.isArray(p.images) ? p.images : [];
     var allImages = [{ photo: p.image, alt: p.imageAlt || "" }].concat(
       extra
-        .map(function (it) {
+        .map((it) => {
           return { photo: imgItemSrc(it), alt: imgItemAlt(it) };
         })
-        .filter(function (it) {
+        .filter((it) => {
           return Boolean(it.photo);
         })
     );
@@ -2058,7 +2236,7 @@
       return linkOpen + pictureHTML(p, firstSlideOpts) + "</a>";
     }
     var slides = allImages
-      .map(function (item, i) {
+      .map((item, i) => {
         if (i === 0) {
           var o = Object.assign({}, firstSlideOpts, { imagePath: item.photo });
           return (
@@ -2081,7 +2259,7 @@
        keydown listener by the dot click handler). Four dots per card used to
        be four stops on every one of 22 cards. */
     var dots = allImages
-      .map(function (_, i) {
+      .map((_, i) => {
         return (
           '<button type="button" class="card-gallery-dot' +
           (i === 0 ? " active" : "") +
@@ -2207,7 +2385,7 @@
     var variantAttrs = "";
     var availableOptions =
       p.variants && Array.isArray(p.variants.options)
-        ? p.variants.options.filter(function (o) {
+        ? p.variants.options.filter((o) => {
             return !o.soldOut;
           })
         : [];
@@ -2220,7 +2398,7 @@
           : null;
     if (availableOptions.length && selectedOpt) {
       var optionsStr = availableOptions
-        .map(function (o) {
+        .map((o) => {
           var delta = o.priceDelta || 0;
           var sign = delta < 0 ? "-" : "+";
           return attrEsc(o.label) + "[" + sign + Math.abs(delta).toFixed(2) + "]";
@@ -2337,74 +2515,14 @@
      is a common, reasonable urgency-signal convention (roughly the point a
      shopper should worry it might sell out before they act), not a magic
      number tied to real analytics. */
-  function normalizeVariantLabel(label) {
-    return String(label == null ? "" : label)
-      .trim()
-      .toLowerCase()
-      .replace(/\s+/g, "");
-  }
 
-  /* Deliberately in step with itemMatchesRule() in assets/js/cart.js, which is
-     itself byte-identical to the copy in workers/checkout.js. The badge's own
-     version used to be looser -- no text match, no miracle-balm/sleep-salve
-     cases, no price comparison -- so a variantless salve, or one priced under
-     the tier, was badged "2+ for $14.99 ea" on the card while the cart and
-     Stripe both refused to honour it.
-
-     `selectedVariantLabel` is the option the shopper currently has chosen. The
-     cart matches an item's own variantLabel, so the card must too: with 1oz
-     selected, a 2oz-only tier does not apply and the badge must go. Omit it to
-     ask the looser "could any option qualify" question the initial render
-     needs. */
-  function productQualifiesForVolumeRule(p, rule, selectedVariantLabel) {
-    var normQ = normalizeVariantLabel(rule.qualifyingVariant);
-    var id = String(p.id || "");
-    if (id === "miracle-balm") return false;
-    if (id === "sleep-salve") return true;
-
-    var options = p.variants && Array.isArray(p.variants.options) ? p.variants.options : [];
-    if (options.length > 0) {
-      if (selectedVariantLabel !== undefined && selectedVariantLabel !== null) {
-        return normalizeVariantLabel(selectedVariantLabel) === normQ;
-      }
-      return options.some(function (opt) {
-        return normalizeVariantLabel(opt.label) === normQ;
-      });
-    }
-
-    /* No variants at all: cart.js falls back to a text match on the product's
-       own copy, so a salve with "2oz" in its name or blurb qualifies. */
-    var text = (
-      String(p.name || "") +
-      " " +
-      String(p.blurb || "") +
-      " " +
-      String(p.description || "")
-    )
-      .toLowerCase()
-      .replace(/\s+/g, "");
-    return text.indexOf(normQ) !== -1;
-  }
-
+  /* Volume-rule matching lives in assets/js/product-card-utils.js so the
+     storefront, static build, and Sveltia CMS preview stay in step with
+     itemMatchesRule() in assets/js/cart.js / workers/checkout.js. */
   function getMatchingVolumeRule(p, selectedVariantLabel) {
-    if (!p || !p.category) return null;
-    var rules = getVolumePricingRules();
-    for (var i = 0; i < rules.length; i++) {
-      var r = rules[i];
-      if (r.category !== p.category) continue;
-      /* A tier that is not cheaper than the product is not a deal: the Worker
-         charges min(base, unitPrice), so a salve at or under the tier price
-         pays the same either way and the badge would advertise a discount
-         nobody receives. */
-      if (typeof p.price === "number" && isFinite(Number(r.unitPrice))) {
-        if (Number(r.unitPrice) >= p.price) continue;
-      }
-      if (r.qualifyingVariant && !productQualifiesForVolumeRule(p, r, selectedVariantLabel)) {
-        continue;
-      }
-      return r;
-    }
-    return null;
+    return matchVolumeRule
+      ? matchVolumeRule(p, getVolumePricingRules(), selectedVariantLabel)
+      : null;
   }
 
   var LOW_STOCK_THRESHOLD = 5;
@@ -2451,7 +2569,7 @@
     var options = Array.isArray(p.variants.options) ? p.variants.options : [];
     var chosen = null;
     var firstOpen = null;
-    options.forEach(function (o) {
+    options.forEach((o) => {
       if (!o) return;
       if (label !== null && label !== undefined && o.label === label) chosen = o;
       if (!firstOpen && !o.soldOut) firstOpen = o;
@@ -2515,7 +2633,7 @@
     var live = payload && payload.products;
     var changed = [];
     if (!live || typeof live !== "object" || !Array.isArray(products)) return changed;
-    products.forEach(function (p) {
+    products.forEach((p) => {
       if (!p || !p.id || typeof p.stock !== "number") return;
       var row = live[p.id];
       if (!row || row.tracked !== true) return;
@@ -2547,7 +2665,7 @@
     }
     var options = p.variants && Array.isArray(p.variants.options) ? p.variants.options : [];
     var moved = false;
-    options.forEach(function (o) {
+    options.forEach((o) => {
       if (!o || typeof o.stock !== "number") return;
       var v = liveOptions[o.label];
       if (typeof v !== "number" || !isFinite(v) || v < 0) return;
@@ -2587,7 +2705,7 @@
     var buyBtn = doc.getElementById("pdpBuyNow");
     if (!actions || (!addBtn && !buyBtn)) return;
     var stickyAdd = doc.querySelector("#pdpStickyBar .pdp-sticky-add-btn.yl-add-item");
-    [actions.querySelector(".pdp-qty"), addBtn, buyBtn, stickyAdd].forEach(function (el) {
+    [actions.querySelector(".pdp-qty"), addBtn, buyBtn, stickyAdd].forEach((el) => {
       if (el) el.hidden = soldOut;
     });
     var notifyBtn = doc.getElementById("pdpVariantNotifyBtn");
@@ -2643,59 +2761,47 @@
      size selected, the first size still on sale takes its place (firing
      `change`, so the price, the add buttons and the sticky bar follow as they
      do for a tap). */
+  function markOptionSoldOut(radio, sold, lock) {
+    var label = radio.closest?.("label");
+    var small = label?.querySelector("small");
+    if (sold) {
+      radio.setAttribute("data-sold-out", "true");
+      if (lock) {
+        radio.disabled = true;
+        radio.setAttribute("aria-disabled", "true");
+      }
+      if (!label) return;
+      label.classList.add("is-sold-out");
+      if (!small) {
+        small = document.createElement("small");
+        label.querySelector("span")?.append?.(document.createTextNode(" "), small);
+      }
+      small.className = "";
+      small.textContent = "sold out";
+    } else if (radio.getAttribute("data-sold-out")) {
+      radio.removeAttribute("data-sold-out");
+      if (lock) {
+        radio.disabled = false;
+        radio.removeAttribute("aria-disabled");
+      }
+      label?.classList.remove("is-sold-out");
+      if (small?.textContent?.trim() === "sold out") small.remove();
+    }
+  }
+
   function syncPdpSoldOutOptions(p) {
     var group = qs(".pdp-details .pdp-variant-group");
-    if (!group || !p || !p.variants || !Array.isArray(p.variants.options)) return;
+    if (!group || !p?.variants?.options?.length) return;
     var stickyGroup = qs("#pdpStickyBar .pdp-sticky-variant-group");
-    var radios = group.querySelectorAll('input[type="radio"]');
     var displaced = false;
-    Array.from(radios).forEach(function (radio) {
-      var opt = null;
-      p.variants.options.forEach(function (o) {
-        if (o && o.label === radio.value) opt = o;
+    group.querySelectorAll('input[type="radio"]').forEach((radio) => {
+      var opt = p.variants.options.find((o) => o && o.label === radio.value);
+      if (!opt?.soldOut || radio.getAttribute("data-sold-out") === "true") return;
+      markOptionSoldOut(radio, true);
+      stickyGroup?.querySelectorAll('input[type="radio"]').forEach((sRadio) => {
+        if (sRadio.value === radio.value) markOptionSoldOut(sRadio, true);
       });
-      if (!opt || !opt.soldOut || radio.getAttribute("data-sold-out") === "true") return;
-      radio.setAttribute("data-sold-out", "true");
-      if (stickyGroup) {
-        Array.from(stickyGroup.querySelectorAll('input[type="radio"]')).forEach(function (sRadio) {
-          if (sRadio.value !== radio.value) return;
-          sRadio.setAttribute("data-sold-out", "true");
-          var sLabel = sRadio.closest ? sRadio.closest("label") : null;
-          if (sLabel) {
-            sLabel.classList.add("is-sold-out");
-            var sSmall = sLabel.querySelector("small");
-            if (!sSmall) {
-              sSmall = document.createElement("small");
-              var sText = sLabel.querySelector("span");
-              if (sText) {
-                sText.appendChild(document.createTextNode(" "));
-                sText.appendChild(sSmall);
-              }
-            }
-            sSmall.textContent = "sold out";
-            sSmall.classList.remove("pdp-variant-price");
-          }
-        });
-      }
-      var label = radio.closest ? radio.closest("label") : null;
-      if (label) {
-        label.classList.add("is-sold-out");
-        var small = label.querySelector("small");
-        if (!small) {
-          small = document.createElement("small");
-          var text = label.querySelector("span");
-          if (text) {
-            text.appendChild(document.createTextNode(" "));
-            text.appendChild(small);
-          }
-        }
-        small.className = "";
-        small.textContent = "sold out";
-      }
-      if (radio.checked) {
-        radio.checked = false;
-        displaced = true;
-      }
+      if (radio.checked) displaced = !(radio.checked = false);
     });
     if (!displaced) return;
     var next = group.querySelector(
@@ -2759,7 +2865,7 @@
   var liveReadPending = false;
 
   function tellStockChanged(ids) {
-    stockListeners.forEach(function (listener) {
+    stockListeners.forEach((listener) => {
       listener(ids);
     });
     if (window.YLCart && typeof window.YLCart.refreshStock === "function") {
@@ -2791,19 +2897,19 @@
        A 429 is the rate limiter and is not retried. */
     var read = function (attempt) {
       fetch(LIVE_INVENTORY_URL, { headers: { Accept: "application/json" }, cache: "no-store" })
-        .then(function (res) {
+        .then((res) => {
           if (res && res.ok) return res.json();
           if (attempt === 0 && res && res.status !== 429) throw new Error("retry");
           return null;
         })
-        .then(function (payload) {
+        .then((payload) => {
           liveReadPending = false;
           if (!payload) return;
           var changed = applyLiveInventory(payload, products);
           if (payload.products) writeLiveSnapshot(payload);
           if (changed.length) tellStockChanged(changed);
         })
-        .catch(function () {
+        .catch(() => {
           /* Second failure: the static catalog stands. */
           if (attempt === 0) setTimeout(read, LIVE_INVENTORY_RETRY_MS, 1);
           else liveReadPending = false;
@@ -2822,7 +2928,7 @@
       var p = map.get(id);
       if (!p) return;
       var cards = qsa('article.card[data-id="' + cssAttrEsc(id) + '"]');
-      Array.from(cards).forEach(function (old) {
+      [...cards].forEach(function (old) {
         var holder = document.createElement("div");
         holder.innerHTML = cardHTML(p, { eager: true });
         var fresh = holder.firstElementChild;
@@ -2848,7 +2954,7 @@
           } catch {
             again = null;
           }
-          if (again && typeof again.focus === "function") again.focus({ preventScroll: true });
+          again?.focus?.({ preventScroll: true });
         }
       });
     });
@@ -2878,18 +2984,18 @@
          nothing is wired to the choice: that page waits for a publish. */
       var asks = qsa(".pdp-cta-btn.yl-notify-toggle, .pdp-sticky-add-btn.yl-notify-toggle");
       if (left <= 0 || p.variants || p.inStock === false || !asks.length) return;
-      asks.forEach(function (ask) {
+      asks.forEach((ask) => {
         ask.outerHTML = addToCartHTML(
           p,
           ask.classList.contains("pdp-cta-btn") ? "btn-lg pdp-cta-btn" : "pdp-sticky-add-btn"
         );
       });
-      qsa(".pdp-express, .pdp-details .stock-badge.sold-out").forEach(function (el) {
+      qsa(".pdp-express, .pdp-details .stock-badge.sold-out").forEach((el) => {
         el.remove();
       });
     }
     if (p.stock <= 0) {
-      Array.from(buttons).forEach(function (btn) {
+      buttons.forEach((btn) => {
         var inert = document.createElement("button");
         inert.type = "button";
         inert.className = btn.className
@@ -2902,16 +3008,14 @@
         btn.parentNode.replaceChild(inert, btn);
       });
       if (qtyInput) qtyInput.disabled = true;
-      Array.from(qsa(".pdp-qty-btn")).forEach(function (b) {
-        b.disabled = true;
-      });
+      qsa(".pdp-qty-btn").forEach((b) => (b.disabled = true));
       /* Buy Now was left live beside a disabled "Sold Out": it posts straight
          to checkout, which refuses the line, so the shopper got an error
          after "Redirecting..." (live audit 2026-12-09, cream deodorant). A
          page the BUILD knows is sold out offers the restock list in that
          spot; a page the LEDGER says is sold out now does the same. */
       var buyNow = byId("pdpBuyNow");
-      if (buyNow && buyNow.parentNode && p.id) {
+      if (buyNow?.parentNode && p.id) {
         var notify = document.createElement("button");
         notify.type = "button";
         notify.className = "btn btn-outline btn-lg pdp-buy-now-btn yl-notify-toggle";
@@ -2920,9 +3024,7 @@
         buyNow.parentNode.replaceChild(notify, buyNow);
       }
     } else if (left <= 0) {
-      var checkedSold = document.querySelector(
-        '.pdp-details .pdp-variant-group input[type="radio"]:checked'
-      );
+      var checkedSold = qs('.pdp-details .pdp-variant-group input[type="radio"]:checked');
       syncPdpVariantActions(checkedSold ? checkedSold.value : "", true);
     } else {
       /* Two numbers, kept apart on purpose. The LINE's cap is the shelf:
@@ -2932,12 +3034,13 @@
          to be written onto the button as the line cap too, so a line added
          here stopped at 10 and the same line after a reload went to 173. */
       var cap = Math.min(left, 10);
-      Array.from(buttons).forEach(function (btn) {
+      buttons.forEach((btn) => {
         btn.setAttribute("data-item-max-quantity", String(left));
         // The button carries its own quantity too; a stale 5 over a cap of 2
         // only worked because cart.js re-clamps -- keep them in step anyway.
-        var want = parseInt(btn.getAttribute("data-item-quantity"), 10);
-        if (want > cap) btn.setAttribute("data-item-quantity", String(cap));
+        if (parseInt(btn.getAttribute("data-item-quantity"), 10) > cap) {
+          btn.setAttribute("data-item-quantity", String(cap));
+        }
       });
       if (qtyInput) {
         qtyInput.setAttribute("max", String(cap));
@@ -2948,10 +3051,8 @@
        batch") stayed on screen next to the live badge, so a sold-out page
        read "Only 5 left" and "Sold out" at once. The live number replaces
        it, whatever it says. */
-    Array.from(qsa(".pdp-details .stock-badge.low-stock")).forEach(function (staticBadge) {
-      if (!staticBadge.closest(".pdp-live-stock") && staticBadge.parentNode) {
-        staticBadge.parentNode.removeChild(staticBadge);
-      }
+    qsa(".pdp-details .stock-badge.low-stock").forEach((b) => {
+      if (!b.closest(".pdp-live-stock")) b.remove();
     });
     if (actions) {
       /* The live badge is a SIBLING of .pdp-actions (inserted before it
@@ -2971,6 +3072,7 @@
       }
       if (badge) badge.innerHTML = html;
     }
+    syncPdpBundlesSection(p);
   }
 
   /* Price with an honest markdown: when a category sale is active
@@ -2989,14 +3091,14 @@
   function lowestBuyablePrice(p) {
     if (!p || typeof p.price !== "number") return null;
     var opts = p.variants && Array.isArray(p.variants.options) ? p.variants.options : [];
-    var open = opts.filter(function (o) {
+    var open = opts.filter((o) => {
       return o && !o.soldOut;
     });
     var pool = open.length ? open : opts;
     if (!pool.length) return p.price;
     return Math.min.apply(
       null,
-      pool.map(function (o) {
+      pool.map((o) => {
         return p.price + (Number(o.priceDelta) || 0);
       })
     );
@@ -3052,10 +3154,20 @@
   function cardPriceHTML(p, variantLabel) {
     var opt = (variantLabel ? findVariantOption(p, variantLabel) : null) || cardDefaultOption(p);
     if (!opt) return priceHTML(p);
-    var delta = Number(opt.priceDelta) || 0;
-    var html = '<span class="price">' + formatMoney(p.price + delta);
-    if (!delta && p.sale && typeof p.originalPrice === "number" && p.originalPrice > p.price) {
-      html += ' <s class="original-price">' + formatMoney(p.originalPrice) + "</s>";
+    var vp = resolveVariantSalePricing
+      ? resolveVariantSalePricing(p.price, p.originalPrice, opt.priceDelta, !!p.sale)
+      : {
+          price: p.price + (Number(opt.priceDelta) || 0),
+          showStrike:
+            !(Number(opt.priceDelta) || 0) &&
+            !!p.sale &&
+            typeof p.originalPrice === "number" &&
+            p.originalPrice > p.price,
+          originalPrice: p.originalPrice
+        };
+    var html = '<span class="price">' + formatMoney(vp.price);
+    if (vp.showStrike) {
+      html += ' <s class="original-price">' + formatMoney(vp.originalPrice) + "</s>";
     }
     return html + "</span>";
   }
@@ -3071,12 +3183,12 @@
     if (!p.variants || !Array.isArray(p.variants.options) || !p.variants.options.length) return "";
     var firstAvailableSelected = false;
     var basePrice = typeof p.price === "number" ? p.price : 0;
-    var pricesDiffer = p.variants.options.some(function (o) {
+    var pricesDiffer = p.variants.options.some((o) => {
       return o && Number(o.priceDelta);
     });
     var radioName = "variant-" + attrEsc(p.id);
     var options = p.variants.options
-      .map(function (o) {
+      .map((o) => {
         var delta = Number(o.priceDelta) || 0;
         var stateAttrs = "";
         var suffixHtml = "";
@@ -3211,7 +3323,7 @@
         if (pdpSel && typeof pdpSel.value === "string") return pdpSel.value.trim();
       }
     }
-    var attr = typeof btn.getAttribute === "function" ? btn.getAttribute("data-variant") : "";
+    var attr = btn?.getAttribute?.("data-variant") ?? "";
     return attr ? attr.trim() : "";
   }
 
@@ -3228,7 +3340,7 @@
         var raw = localStorage.getItem(WISH_KEY);
         var parsed = raw ? JSON.parse(raw) : [];
         if (Array.isArray(parsed)) {
-          hadLegacyStrings = parsed.some(function (x) {
+          hadLegacyStrings = parsed.some((x) => {
             return typeof x === "string";
           });
           wishCache = normalizeWishlist(parsed);
@@ -3380,7 +3492,7 @@
     if (!cleanId) return false;
     var cleanVariant = typeof variantLabel === "string" ? variantLabel.trim() : "";
     var list = getWishlist().slice();
-    var exists = list.some(function (e) {
+    var exists = list.some((e) => {
       return (
         e.id === cleanId &&
         (e.variantLabel === cleanVariant ||
@@ -3392,7 +3504,7 @@
       wishUndoState = null;
       saveWishlist(list);
       syncWishButtons(cleanId);
-      if (typeof window.plausible === "function") {
+      if (window.plausible) {
         window.plausible("Wishlist Add", { props: { product: cleanId } });
       }
     } else {
@@ -3419,7 +3531,7 @@
     var entries = normalizeWishlist(items !== undefined ? items : getWishlist());
     if (!entries.length) return "";
     var compact = entries
-      .map(function (it) {
+      .map((it) => {
         return it.variantLabel ? it.id + ":" + it.variantLabel : it.id;
       })
       .join(",");
@@ -3541,7 +3653,7 @@
 
   function saveAllSharedWishlist() {
     if (!sharedWishlist.length) return false;
-    var prevList = getWishlist().map(function (entry) {
+    var prevList = getWishlist().map((entry) => {
       return { id: entry.id, variantLabel: entry.variantLabel };
     });
     var prevShared = sharedWishlist.slice();
@@ -3569,7 +3681,7 @@
     wishUndoState = null;
     sharedWishlist = snap.sharedItems.slice();
     sharedWishlistMeta = snap.sharedMeta;
-    wishStatusMessage = "Restored your saved list.";
+    wishStatusMessage = { k: "wish.restoredList", f: "Restored your saved list." };
     saveWishlist(snap.prevList);
     syncWishButtons();
     return true;
@@ -3588,7 +3700,7 @@
     if (!cleanId) return false;
     var cleanVariant = typeof variantLabel === "string" ? variantLabel.trim() : "";
     var p = getProductMap().get(cleanId);
-    sharedWishlist = sharedWishlist.filter(function (entry) {
+    sharedWishlist = sharedWishlist.filter((entry) => {
       return !(entry.id === cleanId && (entry.variantLabel || "") === cleanVariant);
     });
     if (
@@ -3600,7 +3712,9 @@
     ) {
       sharedWishlistMeta = null;
     }
-    wishStatusMessage = p ? "Saved " + p.name + " to your list." : "Saved item to your list.";
+    wishStatusMessage = p
+      ? { k: "tpl.wishSavedItem", v: { product: p.name }, f: "Saved " + p.name + " to your list." }
+      : { k: "wish.savedItemFallback", f: "Saved item to your list." };
     addWish(cleanId, cleanVariant);
     return true;
   }
@@ -3615,19 +3729,37 @@
     if (badge) badge.textContent = count > 0 ? String(count) : "";
     var toggle = document.getElementById("wishToggle");
     if (toggle) {
-      var base =
+      var enBase =
         toggle.getAttribute("data-base-aria-label") ||
         toggle.getAttribute("aria-label") ||
         "Open your saved items";
       if (!toggle.getAttribute("data-base-aria-label")) {
-        toggle.setAttribute("data-base-aria-label", base);
+        toggle.setAttribute("data-base-aria-label", enBase);
+      }
+      var lang =
+        window.YL_TRANSLATOR && typeof window.YL_TRANSLATOR.getCurrentLanguage === "function"
+          ? window.YL_TRANSLATOR.getCurrentLanguage()
+          : "en";
+      var base =
+        lang &&
+        lang !== "en" &&
+        window.YL_TRANSLATOR &&
+        typeof window.YL_TRANSLATOR.t === "function"
+          ? window.YL_TRANSLATOR.t("nav.savedItems", enBase)
+          : enBase;
+      if (lang && lang !== "en") {
+        toggle.setAttribute("data-yl-localized", lang);
+        delete toggle.__ylOriginalAriaLabel;
+      } else {
+        toggle.removeAttribute("data-yl-localized");
+        delete toggle.__ylOriginalAriaLabel;
       }
       toggle.setAttribute("aria-label", count > 0 ? base + ", " + count : base);
     }
   }
 
   /* Cross-tab state synchronization for Wishlist, Recently Viewed & Theme */
-  window.addEventListener("storage", function (e) {
+  window.addEventListener("storage", (e) => {
     if (e.key === WISH_KEY) {
       wishCache = null;
       wishSet = null;
@@ -3635,8 +3767,8 @@
       updateWishBadge();
       renderWishDrawer();
       syncWishButtons();
-    } else if (e.key === RECENTLY_VIEWED_KEY) {
-      recentlyViewedCache = null;
+    } else if (e.key === "yl-recently-viewed" && browsingExtras) {
+      browsingExtras._reset();
       getRecentlyViewed();
       renderRecentlyViewedCarousel();
     } else if (e.key === "yl-theme" && (e.newValue === "dark" || e.newValue === "light")) {
@@ -3724,8 +3856,8 @@
     var wishCopyTimer = null;
     var selectShareInput = function () {
       if (!wishShareInput) return;
-      if (typeof wishShareInput.focus === "function") wishShareInput.focus();
-      if (typeof wishShareInput.select === "function") wishShareInput.select();
+      wishShareInput?.focus?.();
+      wishShareInput?.select?.();
     };
     var copyViaClipboard = function (url, onOk, onFail) {
       if (navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
@@ -3782,9 +3914,16 @@
         noteEl.__ylOriginalText = noteEn;
       }
       syncWishShareLabel();
+      var wishBodyEl = byId("wishBody");
+      if (wishBodyEl && (wishBodyEl.innerHTML || (drawer && drawer.classList.contains("open")))) {
+        renderWishDrawer();
+      }
     }
     syncWishDrawerChrome();
-    document.addEventListener("yl-language-changed", syncWishDrawerChrome);
+    document.addEventListener("yl-language-changed", function () {
+      syncWishDrawerChrome();
+      updateWishBadge();
+    });
     if (wishShareBtn) {
       wishShareBtn.addEventListener("click", function () {
         var url = generateShareWishlistUrl(getWishlist());
@@ -3829,7 +3968,7 @@
         copyViaClipboard(url, markCopied, function () {
           var ok = false;
           try {
-            ok = !!(typeof document.execCommand === "function" && document.execCommand("copy"));
+            ok = !!document.execCommand?.("copy");
           } catch {
             /* ignore */
           }
@@ -3857,70 +3996,10 @@
     'button:not(:disabled), a[href], input:not([type="hidden"]):not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex]:not(:disabled)';
 
   function trapDialogTabFocus(e, container) {
-    if (!e || e.key !== "Tab" || !container || typeof container.querySelectorAll !== "function") {
-      return;
-    }
-    var allFocusables = Array.from(container.querySelectorAll(DIALOG_FOCUSABLE_SELECTOR));
-    var focusables = allFocusables.filter(function (el) {
-      if (!el) return false;
-      if (el.disabled || (typeof el.hasAttribute === "function" && el.hasAttribute("disabled"))) {
-        return false;
-      }
-      if (
-        el.tagName === "INPUT" &&
-        (el.type === "hidden" ||
-          (typeof el.getAttribute === "function" && el.getAttribute("type") === "hidden"))
-      ) {
-        return false;
-      }
-      if (
-        el.hidden ||
-        (typeof el.hasAttribute === "function" && el.hasAttribute("hidden")) ||
-        (typeof el.getAttribute === "function" && el.getAttribute("aria-hidden") === "true")
-      ) {
-        return false;
-      }
-      if (
-        (typeof el.tabIndex === "number" && el.tabIndex < 0) ||
-        (typeof el.getAttribute === "function" && el.getAttribute("tabindex") === "-1")
-      ) {
-        return false;
-      }
-      if (
-        typeof el.closest === "function" &&
-        el.closest("[hidden], [style*='display: none'], .is-hidden")
-      ) {
-        return false;
-      }
-      return true;
-    });
-    if (focusables.length === 0) {
-      e.preventDefault();
-      return;
-    }
-    var first = focusables[0];
-    var last = focusables[focusables.length - 1];
-
-    if (focusables.length === 1) {
-      e.preventDefault();
-      first.focus();
-      return;
-    }
-
-    if (e.shiftKey) {
-      if (document.activeElement === first || !focusables.includes(document.activeElement)) {
-        e.preventDefault();
-        last.focus();
-      }
-    } else {
-      if (document.activeElement === last || !focusables.includes(document.activeElement)) {
-        e.preventDefault();
-        first.focus();
-      }
-    }
+    a11y?.trapDialogTabFocus?.(e, container, DIALOG_FOCUSABLE_SELECTOR);
   }
 
-  document.addEventListener("keydown", function (e) {
+  document.addEventListener("keydown", (e) => {
     var drawer = byId("wishDrawer");
     if (!drawer) return;
     if (e.key === "Escape") {
@@ -3936,26 +4015,7 @@
     }
   });
   function setWishBackgroundInert(on) {
-    var body = document.body;
-    var kids = body && body.children ? body.children : null;
-    if (!kids || typeof kids.length !== "number") return;
-    var drawer = document.getElementById("wishDrawer");
-    var backdrop = document.getElementById("wishBackdrop");
-    Array.from(kids).forEach(function (el) {
-      if (!el || typeof el.setAttribute !== "function") return;
-      if (el === drawer || el === backdrop) return;
-      var tag = el.tagName;
-      if (tag === "SCRIPT" || tag === "STYLE" || tag === "LINK" || tag === "TEMPLATE") return;
-      if (on) {
-        if (!el.hasAttribute("inert")) {
-          el.setAttribute("inert", "");
-          el.setAttribute("data-wish-inert", "1");
-        }
-      } else if (el.getAttribute("data-wish-inert") === "1") {
-        el.removeAttribute("inert");
-        el.removeAttribute("data-wish-inert");
-      }
-    });
+    a11y?.setSiblingsInert?.(on, [byId("wishDrawer"), byId("wishBackdrop")], "data-wish-inert");
   }
   function openWishDrawer() {
     ensureWishDrawer();
@@ -4000,25 +4060,43 @@
     if (!meta) return "";
     var u = meta.unavailableCount || 0;
     var d = meta.defaultedVariantCount || 0;
-    var unavailMsg = function (prefix) {
-      return (
-        (prefix || "") +
+    var unavailMsg = function (all) {
+      if (all && u > 1) {
+        return tr(
+          "tpl.wishSharedAllUnavailableOther",
+          { count: u },
+          "All " + u + " items in this link are no longer available."
+        );
+      }
+      return tr(
+        u === 1 ? "tpl.wishSharedUnavailableOne" : "tpl.wishSharedUnavailableOther",
+        { count: u },
         u +
-        (u === 1 ? " item in this link is" : " items in this link are") +
-        " no longer available."
+          (u === 1 ? " item in this link is" : " items in this link are") +
+          " no longer available."
       );
     };
     if (!sharedCount) {
-      if (u > 0) return unavailMsg(u > 1 ? "All " : "");
-      return meta.emptyInvalid ? "The items in this shared link are no longer available." : "";
+      if (u > 0) return unavailMsg(true);
+      return meta.emptyInvalid
+        ? tr(
+            "wish.sharedAllUnavailable",
+            null,
+            "The items in this shared link are no longer available."
+          )
+        : "";
     }
     var parts = [];
-    if (u > 0) parts.push(unavailMsg(""));
+    if (u > 0) parts.push(unavailMsg(false));
     if (d > 0) {
       parts.push(
-        d +
-          (d === 1 ? " item\u2019s option was" : " items\u2019 options were") +
-          " unavailable and defaulted to the standard option."
+        tr(
+          d === 1 ? "tpl.wishSharedDefaultedOne" : "tpl.wishSharedDefaultedOther",
+          { count: d },
+          d +
+            (d === 1 ? " item\u2019s option was" : " items\u2019 options were") +
+            " unavailable and defaulted to the standard option."
+        )
       );
     }
     return parts.join(" ");
@@ -4026,7 +4104,7 @@
 
   function resolveWishItems(entries, pMap) {
     return entries
-      .map(function (entry) {
+      .map((entry) => {
         var product = pMap.get(entry.id);
         return product ? { product: product, variantLabel: entry.variantLabel || "" } : null;
       })
@@ -4043,20 +4121,32 @@
       : "";
     var itemLabel = v ? p.name + " (" + v + ")" : p.name;
     var secondaryBtn = isShared
-      ? '<button class="wish-text-btn wish-save-one" type="button" aria-label="Save ' +
-        attrEsc(itemLabel) +
-        ' to saved items" data-id="' +
+      ? '<button class="wish-text-btn wish-save-one" type="button" aria-label="' +
+        attrEsc(
+          tr("tpl.wishSaveToSaved", { product: itemLabel }, "Save " + itemLabel + " to saved items")
+        ) +
+        '" data-id="' +
         attrEsc(p.id) +
         '" data-variant="' +
         attrEsc(v) +
-        '">Save</button>'
-      : '<button class="wish-remove" type="button" aria-label="Remove ' +
-        attrEsc(itemLabel) +
-        ' from saved items" data-id="' +
+        '">' +
+        attrEsc(tr("wish.save", null, "Save")) +
+        "</button>"
+      : '<button class="wish-remove" type="button" aria-label="' +
+        attrEsc(
+          tr(
+            "tpl.removeFromSaved",
+            { product: itemLabel },
+            "Remove " + itemLabel + " from saved items"
+          )
+        ) +
+        '" data-id="' +
         attrEsc(p.id) +
         '" data-variant="' +
         attrEsc(v) +
-        '">Remove</button>';
+        '">' +
+        attrEsc(tr("orders.claimRemovePhoto", null, "Remove")) +
+        "</button>";
     return (
       '<div class="wish-item">' +
       pictureHTML(p, { single: true, width: 64, height: 64 }) +
@@ -4091,6 +4181,12 @@
     var hasSharedSection = !!(sharedItems.length || noticeText);
     var hasUndoBar = !!wishUndoState;
 
+    var statusText = wishStatusMessage
+      ? typeof wishStatusMessage === "string"
+        ? wishStatusMessage
+        : tr(wishStatusMessage.k, wishStatusMessage.v || null, wishStatusMessage.f)
+      : "";
+
     if (!items.length && !hasSharedSection && !hasUndoBar) {
       if (foot) foot.hidden = true;
       var loc = typeof window !== "undefined" && window.location;
@@ -4100,15 +4196,27 @@
         /\/shop\.html$/.test(loc.pathname)
       );
       body.innerHTML =
-        (wishStatusMessage
+        (statusText
           ? '<p class="wish-status-note muted" role="status" aria-live="polite">' +
-            attrEsc(wishStatusMessage) +
+            attrEsc(statusText) +
             "</p>"
           : "") +
-        '<div class="wish-empty"><span class="glyph" aria-hidden="true"><svg class="yl-icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z"/></svg></span><p>Nothing saved yet. Tap the heart on anything in the shop to keep it here.</p>' +
+        '<div class="wish-empty"><span class="glyph" aria-hidden="true"><svg class="yl-icon" width="20" height="20" ' +
+        _S.b +
+        '><path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z"/></svg></span><p>' +
+        attrEsc(
+          tr(
+            "wish.empty",
+            null,
+            "Nothing saved yet. Tap the heart on anything in the shop to keep it here."
+          )
+        ) +
+        "</p>" +
         (onShop
           ? ""
-          : '<a class="btn btn-outline btn-sm wish-empty-cta" href="/shop.html">Browse shop</a>') +
+          : '<a class="btn btn-outline btn-sm wish-empty-cta" href="/shop.html">' +
+            attrEsc(tr("wish.browseShop", null, "Browse shop")) +
+            "</a>") +
         "</div>";
       return;
     }
@@ -4116,13 +4224,14 @@
     if (foot) foot.hidden = !items.length;
     var html = "";
     if (hasSharedSection) {
-      var sharedHeading = sharedItems.length
-        ? "Shared With You (" +
-          sharedItems.length +
-          " " +
-          (sharedItems.length === 1 ? "item" : "items") +
-          ")"
-        : "Shared With You";
+      var sn = sharedItems.length;
+      var sharedHeading = sn
+        ? tr(
+            sn === 1 ? "tpl.wishSharedWithYouOne" : "tpl.wishSharedWithYouOther",
+            { count: sn },
+            "Shared With You (" + sn + " " + (sn === 1 ? "item" : "items") + ")"
+          )
+        : tr("wish.sharedWithYou", null, "Shared With You");
       html +=
         '<section class="wish-shared-card" aria-labelledby="wishSharedHeading">' +
         '<div class="wish-shared-head">' +
@@ -4130,20 +4239,24 @@
         attrEsc(sharedHeading) +
         "</h4>" +
         '<div class="wish-shared-actions">' +
-        (sharedItems.length
-          ? '<button class="btn btn-primary btn-sm wish-save-all" type="button">Save All to My List</button>'
+        (sn
+          ? '<button class="btn btn-primary btn-sm wish-save-all" type="button">' +
+            attrEsc(tr("wish.saveAll", null, "Save All to My List")) +
+            "</button>"
           : "") +
-        '<button class="wish-text-btn wish-dismiss" type="button">Dismiss</button>' +
+        '<button class="wish-text-btn wish-dismiss" type="button">' +
+        attrEsc(tr("wish.dismiss", null, "Dismiss")) +
+        "</button>" +
         "</div></div>" +
         (noticeText
           ? '<p class="wish-notice" role="status" aria-live="polite">' +
             attrEsc(noticeText) +
             "</p>"
           : "") +
-        (sharedItems.length
+        (sn
           ? '<div class="wish-shared-list">' +
             sharedItems
-              .map(function (item) {
+              .map((item) => {
                 return wishItemHTML(item, true);
               })
               .join("") +
@@ -4153,45 +4266,56 @@
         '<hr class="wish-divider">';
     }
     if (hasUndoBar) {
+      var ac = wishUndoState.addedCount;
       var undoText =
-        wishUndoState.addedCount > 0
-          ? "Saved " +
-            wishUndoState.addedCount +
-            " shared " +
-            (wishUndoState.addedCount === 1 ? "item" : "items") +
-            " to your list."
-          : "All shared items were already in your list.";
+        ac > 0
+          ? tr(
+              ac === 1 ? "tpl.wishSavedSharedOne" : "tpl.wishSavedSharedOther",
+              { count: ac },
+              "Saved " + ac + " shared " + (ac === 1 ? "item" : "items") + " to your list."
+            )
+          : tr("wish.allSharedAlreadySaved", null, "All shared items were already in your list.");
       html +=
         '<div class="wish-undo-bar" role="status" aria-live="polite">' +
         "<span>" +
         attrEsc(undoText) +
         "</span>" +
-        '<button class="wish-text-btn wish-undo" type="button">Undo</button>' +
+        '<button class="wish-text-btn wish-undo" type="button">' +
+        attrEsc(tr("cart.undo", null, "Undo")) +
+        "</button>" +
         "</div>";
-    } else if (wishStatusMessage) {
+    } else if (statusText) {
       html +=
         '<p class="wish-status-note muted" role="status" aria-live="polite">' +
-        attrEsc(wishStatusMessage) +
+        attrEsc(statusText) +
         "</p>";
     }
 
     if (hasSharedSection || hasUndoBar) {
       html +=
         '<section class="wish-saved-section" aria-labelledby="wishSavedHeading">' +
-        '<h4 class="wish-section-label" id="wishSavedHeading">Your Saved Items (' +
-        items.length +
-        ")</h4>" +
+        '<h4 class="wish-section-label" id="wishSavedHeading">' +
+        attrEsc(
+          tr(
+            "tpl.wishYourSavedItems",
+            { count: items.length },
+            "Your Saved Items (" + items.length + ")"
+          )
+        ) +
+        "</h4>" +
         (items.length
           ? items
-              .map(function (item) {
+              .map((item) => {
                 return wishItemHTML(item, false);
               })
               .join("")
-          : '<p class="wish-saved-empty muted">No personal items saved yet.</p>') +
+          : '<p class="wish-saved-empty muted">' +
+            attrEsc(tr("wish.noPersonalSaved", null, "No personal items saved yet.")) +
+            "</p>") +
         "</section>";
     } else {
       html += items
-        .map(function (item) {
+        .map((item) => {
           return wishItemHTML(item, false);
         })
         .join("");
@@ -4203,7 +4327,7 @@
     var el = (body && body.querySelector(sel)) || byId("wishClose");
     if (el) el.focus();
   }
-  document.addEventListener("click", function (e) {
+  document.addEventListener("click", (e) => {
     var btn = e.target.closest(".wish-btn");
     var removeBtn = e.target.closest(".wish-remove");
     var saveAllBtn = e.target.closest(".wish-save-all");
@@ -4311,7 +4435,9 @@
     dialog.innerHTML =
       '<div class="lightbox-toolbar">' +
       '  <button type="button" class="pdp-zoom-btn" id="lightboxZoomBtn" aria-pressed="false" aria-label="Zoom image">' +
-      '    <svg class="yl-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/><line x1="11" y1="8" x2="11" y2="14"/><line x1="8" y1="11" x2="14" y2="11"/></svg>' +
+      '    <svg class="yl-icon" width="18" height="18" ' +
+      _S.a +
+      '><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/><line x1="11" y1="8" x2="11" y2="14"/><line x1="8" y1="11" x2="14" y2="11"/></svg>' +
       '    <span class="pdp-zoom-label">Zoom</span>' +
       "  </button>" +
       '  <button type="button" class="lightbox-close" aria-label="Close lightbox">&times;</button>' +
@@ -4443,7 +4569,7 @@
 
       // Update dots
       var dots = dotsContainer.querySelectorAll(".lightbox-dot");
-      dots.forEach(function (dot, i) {
+      dots.forEach((dot, i) => {
         var isActive = i === currentIndex;
         dot.classList.toggle("active", isActive);
         if (isActive) {
@@ -4455,24 +4581,24 @@
     }
 
     if (zoomBtn) {
-      zoomBtn.addEventListener("click", function (e) {
+      zoomBtn.addEventListener("click", (e) => {
         e.stopPropagation();
         setZoom(!isZoomed);
       });
     }
 
     if (stageEl) {
-      stageEl.addEventListener("dblclick", function (e) {
+      stageEl.addEventListener("dblclick", (e) => {
         e.stopPropagation();
         setZoom(!isZoomed, e.clientX, e.clientY);
       });
-      stageEl.addEventListener("pointermove", function (e) {
+      stageEl.addEventListener("pointermove", (e) => {
         if (!isZoomed) return;
         updateZoomOrigin(e.clientX, e.clientY);
       });
       stageEl.addEventListener(
         "touchend",
-        function (e) {
+        (e) => {
           var now = Date.now();
           if (now - lastTapTime > 0 && now - lastTapTime < 320) {
             var touch = e.changedTouches && e.changedTouches[0];
@@ -4492,25 +4618,35 @@
 
     dialog.addEventListener("close", function () {
       setZoom(false);
+      var op = dialog._ylOpener;
+      dialog._ylOpener = null;
+      if (dialog._ylCartHandoff) {
+        dialog._ylCartHandoff = false;
+        return;
+      }
+      if (op && typeof op.focus === "function" && document.contains(op)) {
+        if (window.YL_A11y && window.YL_A11y.restoreOpener) window.YL_A11y.restoreOpener(op);
+        else op.focus();
+      }
     });
 
-    dialog.querySelector(".lightbox-close").addEventListener("click", function () {
+    dialog.querySelector(".lightbox-close").addEventListener("click", () => {
       setZoom(false);
       dialog.close();
     });
 
-    dialog.querySelector(".lightbox-prev").addEventListener("click", function (e) {
+    dialog.querySelector(".lightbox-prev").addEventListener("click", (e) => {
       e.stopPropagation();
       showImage(currentIndex - 1);
     });
 
-    dialog.querySelector(".lightbox-next").addEventListener("click", function (e) {
+    dialog.querySelector(".lightbox-next").addEventListener("click", (e) => {
       e.stopPropagation();
       showImage(currentIndex + 1);
     });
 
     // Close when clicking the backdrop
-    dialog.addEventListener("click", function (e) {
+    dialog.addEventListener("click", (e) => {
       var rect = dialog.getBoundingClientRect();
       var isInDialog =
         e.clientX >= rect.left &&
@@ -4523,7 +4659,7 @@
     });
 
     // Keyboard navigation (Arrow keys)
-    dialog.addEventListener("keydown", function (e) {
+    dialog.addEventListener("keydown", (e) => {
       if (e.key === "ArrowLeft") {
         e.preventDefault();
         showImage(currentIndex - 1);
@@ -4557,7 +4693,7 @@
           Array.isArray(window.YL_SEARCH_INDEX.products)
         ) {
           currentProduct =
-            window.YL_SEARCH_INDEX.products.find(function (p) {
+            window.YL_SEARCH_INDEX.products.find((p) => {
               return p && p.id === productId;
             }) || null;
         }
@@ -4581,7 +4717,7 @@
           dot.type = "button";
           dot.className = "lightbox-dot";
           dot.setAttribute("aria-label", "Go to image " + (i + 1));
-          dot.addEventListener("click", function (e) {
+          dot.addEventListener("click", (e) => {
             e.stopPropagation();
             showImage(i);
           });
@@ -4599,7 +4735,7 @@
           var pMap = getProductMap();
           var prod = pMap ? pMap.get(productId) : null;
           if (!prod && window.YL_SEARCH_INDEX && Array.isArray(window.YL_SEARCH_INDEX.products)) {
-            prod = window.YL_SEARCH_INDEX.products.find(function (p) {
+            prod = window.YL_SEARCH_INDEX.products.find((p) => {
               return p && p.id === productId;
             });
           }
@@ -4620,6 +4756,14 @@
         }
       }
 
+      if (!dialog.open) {
+        var ae = document.activeElement;
+        dialog._ylOpener =
+          ae && ae !== document.body && ae !== document.documentElement && !dialog.contains(ae)
+            ? ae
+            : byId("pdpGalleryOpen") || null;
+        dialog._ylCartHandoff = false;
+      }
       showImage(startIdx);
       dialog.showModal();
     };
@@ -4629,7 +4773,7 @@
      Delegated so it works for cards rendered now, later (re-filtered/
      re-sorted), or added by any future page -- no per-card listener
      bookkeeping needed. */
-  document.addEventListener("click", function (e) {
+  document.addEventListener("click", (e) => {
     /* Dots only. A click on the photo itself is a real link to the product
        page now (.card-media-link, see cardGalleryHTML); the lightbox it used
        to open belongs to the product page's gallery. */
@@ -4640,10 +4784,10 @@
     var idx = dot.getAttribute("data-idx");
     var targetSlide = gallery.querySelector('.card-gallery-slide[data-idx="' + idx + '"]');
     hydrateGallerySlide(gallery, targetSlide);
-    gallery.querySelectorAll(".card-gallery-slide").forEach(function (slide) {
+    gallery.querySelectorAll(".card-gallery-slide").forEach((slide) => {
       slide.classList.toggle("active", slide.getAttribute("data-idx") === idx);
     });
-    gallery.querySelectorAll(".card-gallery-dot").forEach(function (d) {
+    gallery.querySelectorAll(".card-gallery-dot").forEach((d) => {
       var active = d === dot;
       d.classList.toggle("active", active);
       d.setAttribute("aria-pressed", active ? "true" : "false");
@@ -4664,6 +4808,12 @@
       attrEsc: attrEsc,
       cssAttrEsc: cssAttrEsc,
       i18nVarsAttr: i18nVarsAttr,
+      i18nTplAttr: i18nTplAttr,
+      i18nTr: i18nTr,
+      variantAttrs: variantAttrs,
+      onLang: function (fn) {
+        document.addEventListener("yl-language-changed", fn);
+      },
       formatMoney: formatMoney,
       pictureHTML: pictureHTML,
       wireReveal: wireReveal,
@@ -4673,6 +4823,7 @@
       getProductMap: getProductMap,
       bundlePriceFor: bundlePriceFor,
       getLoyaltyConfig: getLoyaltyConfig,
+      loyaltyPointsForPrice: loyaltyPointsForPrice,
       quizParamName: quizParamName,
       onStockChange: function (listener) {
         stockListeners.push(listener);
@@ -4842,14 +4993,14 @@
     };
 
     var restockPayload = {};
-    new FormData(state.form).forEach(function (value, key) {
+    new FormData(state.form).forEach((value, key) => {
       restockPayload[key] = typeof value === "string" ? value : "";
     });
     var restockToken = restockPayload["cf-turnstile-response"]
       ? Promise.resolve(restockPayload["cf-turnstile-response"])
       : waitForFormTurnstile(state.form);
     restockToken
-      .then(function (restockTs) {
+      .then((restockTs) => {
         if (restockTs) restockPayload["cf-turnstile-response"] = restockTs;
         return callFetchWithTimeoutJson(restockEndpoint, {
           method: "POST",
@@ -4890,7 +5041,7 @@
           );
         }
       })
-      .catch(function () {
+      .catch(() => {
         resetFormTurnstile(state.form);
         restoreRestockBtn();
         showFormFallback(
@@ -4902,7 +5053,7 @@
   }
 
   function setupRestockAlertModalTriggers(state) {
-    document.addEventListener("click", function (e) {
+    document.addEventListener("click", (e) => {
       var toggle = e.target.closest(".yl-notify-toggle");
       if (toggle) {
         e.preventDefault();
@@ -4921,18 +5072,18 @@
       }
     });
 
-    state.modal.addEventListener("click", function (e) {
+    state.modal.addEventListener("click", (e) => {
       if (e.target === state.modal) {
         closeRestockModal(state);
       }
     });
 
-    state.modal.addEventListener("keydown", function (e) {
+    state.modal.addEventListener("keydown", (e) => {
       handleRestockModalKeydown(e, state);
     });
 
     if (state.form) {
-      state.form.addEventListener("submit", function (e) {
+      state.form.addEventListener("submit", (e) => {
         handleRestockFormSubmit(e, state);
       });
     }
@@ -4963,7 +5114,7 @@
      the click handler, so it covers cards re-rendered after a filter/sort. */
   document.addEventListener("keydown", function (e) {
     if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
-    var dot = e.target && e.target.closest ? e.target.closest(".card-gallery-dot") : null;
+    var dot = e.target?.closest?.(".card-gallery-dot");
     if (!dot || !dot.parentNode) return;
     var dots = Array.from(dot.parentNode.querySelectorAll(".card-gallery-dot")).filter(
       function (d) {
@@ -4992,11 +5143,11 @@
       gallery.querySelector('.card-gallery-slide[data-idx="' + idx + '"]')
     );
   }
-  document.addEventListener("mouseover", function (e) {
+  document.addEventListener("mouseover", (e) => {
     var dot = e.target.closest(".card-gallery-dot");
     if (dot) prefetchGallerySlide(dot);
   });
-  document.addEventListener("focusin", function (e) {
+  document.addEventListener("focusin", (e) => {
     var dot = e.target.closest(".card-gallery-dot");
     if (dot) prefetchGallerySlide(dot);
   });
@@ -5008,14 +5159,14 @@
      both the visible price and the Add to Cart button's data-item-price /
      data-item-custom1-value up to date before the shopper can click
      Add to Cart. */
-  document.addEventListener("change", function (e) {
-    var pill = e.target && e.target.closest ? e.target.closest(".variant-pill-input") : null;
+  document.addEventListener("change", (e) => {
+    var pill = e.target?.closest?.(".variant-pill-input");
     if (pill) {
       var group = pill.closest(".variant-pill-group");
       if (group) syncVariantSelection(group, pill);
       return;
     }
-    var select = e.target && e.target.closest ? e.target.closest(".variant-select") : null;
+    var select = e.target?.closest?.(".variant-select");
     if (!select) return;
     syncVariantSelection(select);
   });
@@ -5025,7 +5176,7 @@
   }
 
   function restoreVariantSelection(control) {
-    var card = typeof control.closest === "function" ? control.closest(".card") : null;
+    var card = control?.closest?.(".card") ?? null;
     var addBtn = card ? card.querySelector(".yl-add-item") : null;
     var carried = addBtn ? addBtn.getAttribute("data-item-custom1-value") : null;
     if (control.options) {
@@ -5080,15 +5231,15 @@
     var priceEl = card.querySelector(".card-foot .price");
     if (priceEl) priceEl.textContent = formatMoney(newPrice);
     var loyalty = getLoyaltyConfig();
-    var pointsValEl = card.querySelector(".alt-points-badge .pts-val");
-    if (pointsValEl) {
-      pointsValEl.textContent = Math.floor(newPrice * loyalty.rate);
-    } else {
-      var pointsTag = card.querySelector(".alt-points-badge");
-      if (pointsTag) {
-        pointsTag.textContent =
-          loyalty.emoji + " Earn " + Math.floor(newPrice * loyalty.rate) + " " + loyalty.name;
-      }
+    var pointsTag = card.querySelector(".alt-points-badge");
+    if (pointsTag) {
+      var nextPts = loyaltyPointsForPrice(newPrice, 1, loyalty);
+      var ptsUnit = nextPts === 1 && loyalty.singular ? loyalty.singular : loyalty.name;
+      setTpl(pointsTag, loyalty.emoji + " Earn " + nextPts + " " + ptsUnit, "tpl.earnPoints", {
+        emoji: loyalty.emoji,
+        points: String(nextPts),
+        unit: ptsUnit
+      });
     }
     var addBtn = card.querySelector(".yl-add-item");
     if (addBtn) {
@@ -5194,8 +5345,8 @@
      for the install today; this counts the ones who do it from the browser's
      own menu, which is the only way to find out whether it is worth prompting. */
   if (typeof window.addEventListener === "function") {
-    window.addEventListener("appinstalled", function () {
-      if (typeof window.plausible === "function") window.plausible("PWA Installed");
+    window.addEventListener("appinstalled", () => {
+      if (window.plausible) window.plausible("PWA Installed");
     });
   }
 
@@ -5205,7 +5356,7 @@
      alongside it is exactly what is needed to find the broken link. The path
      only: the query string is scrubbed before anything is sent. */
   if (document.body && document.body.getAttribute("data-yl-page") === "404") {
-    if (typeof window.plausible === "function") {
+    if (window.plausible) {
       window.plausible("404", { props: { path: window.location.pathname } });
     }
   }
@@ -5263,14 +5414,14 @@
   function tagPillsHTML(p) {
     /* "bestseller" is worn as the flag on the photo (cardFlagHTML); as a pill
        it printed the raw tag, lower-case, among the attribute pills. */
-    var tags = (p.tags || []).filter(function (t) {
+    var tags = (p.tags || []).filter((t) => {
       return t !== "bestseller";
     });
     if (!tags.length) return "";
     return (
       '<div class="tag-pills">' +
       tags
-        .map(function (t) {
+        .map((t) => {
           /* TAG_LABELS covers the tags the shop uses today, but `tags` is a
              free-text list in /admin: an unlisted tag fell through to the raw
              value and landed in the card on the home and shop pages. */
@@ -5431,8 +5582,8 @@
     var asName = " " + tokens.join(" ") + " ";
     if (
       tokens.length > 1 &&
-      ((window.YL_PRODUCTS && window.YL_PRODUCTS.products) || []).some(function (p) {
-        return p && (" " + medicalTokens(p.name).join(" ") + " ").indexOf(asName) !== -1;
+      ((window.YL_PRODUCTS && window.YL_PRODUCTS.products) || []).some((p) => {
+        return p && (" " + medicalTokens(p.name).join(" ") + " ").includes(asName);
       })
     ) {
       return null;
@@ -5440,7 +5591,7 @@
 
     var covered = new Array(tokens.length);
     var found = [];
-    list.forEach(function (term) {
+    list.forEach((term) => {
       var needle = medicalTokens(term);
       if (!needle.length || needle.length > tokens.length) return;
       for (var i = 0; i + needle.length <= tokens.length; i++) {
@@ -5452,21 +5603,21 @@
           }
         }
         if (!hit) continue;
-        if (found.indexOf(term) === -1) found.push(term);
+        if (!found.includes(term)) found.push(term);
         for (var k = 0; k < needle.length; k++) covered[i + k] = true;
       }
     });
     if (!found.length) return null;
 
-    var remaining = tokens.filter(function (_t, i) {
+    var remaining = tokens.filter((_t, i) => {
       return !covered[i];
     });
 
     var shelf = null;
     MEDICAL_QUERY_SHELVES.forEach(function (candidate) {
       if (shelf) return;
-      var match = candidate.terms.some(function (term) {
-        return found.indexOf(term) !== -1;
+      var match = candidate.terms.some((term) => {
+        return found.includes(term);
       });
       if (match) shelf = candidate;
     });
@@ -5637,7 +5788,7 @@
        own order under "featured". */
     var buyable = [];
     var later = [];
-    arr.forEach(function (p) {
+    arr.forEach((p) => {
       (p && p.comingSoon ? later : buyable).push(p);
     });
     return buyable.concat(later);
@@ -5645,7 +5796,7 @@
 
   function pickFeatured(products) {
     if (!Array.isArray(products)) return [];
-    return products.filter(function (p) {
+    return products.filter((p) => {
       return p.featured === true;
     });
   }
@@ -5653,19 +5804,17 @@
   function pickNotFoundPopular(products, limit) {
     if (!Array.isArray(products)) return [];
     var max = typeof limit === "number" ? limit : 3;
-    var available = products.filter(function (p) {
+    var available = products.filter((p) => {
       return p && !p.comingSoon && !isSoldOutProduct(p);
     });
-    var bestsellers = available.filter(function (p) {
-      return (
-        p.bestseller === true || (Array.isArray(p.tags) && p.tags.indexOf("bestseller") !== -1)
-      );
+    var bestsellers = available.filter((p) => {
+      return p.bestseller === true || (Array.isArray(p.tags) && p.tags.includes("bestseller"));
     });
-    var featured = available.filter(function (p) {
-      return p.featured === true && bestsellers.indexOf(p) === -1;
+    var featured = available.filter((p) => {
+      return p.featured === true && !bestsellers.includes(p);
     });
-    var rest = available.filter(function (p) {
-      return bestsellers.indexOf(p) === -1 && featured.indexOf(p) === -1;
+    var rest = available.filter((p) => {
+      return !bestsellers.includes(p) && !featured.includes(p);
     });
     return bestsellers.concat(featured, rest).slice(0, max);
   }
@@ -5699,28 +5848,25 @@
      bundle records in products.json still only list ids -- and the same
      derivation runs server-side in workers/checkout.js, which rejects an
      unknown or sold-out choice before Stripe is ever called. */
+  function getProdFrom(id, src, pMap) {
+    return src?.get ? src.get(id) : src?.[id] || pMap.get(id);
+  }
+
   function bundleVariantMembers(bundle, productsById) {
-    if (!bundle || !Array.isArray(bundle.productIds)) return [];
+    if (!Array.isArray(bundle?.productIds)) return [];
     var pMap = getProductMap();
-    var isMap = productsById && typeof productsById.get === "function";
-    var members = [];
-    bundle.productIds.forEach(function (id) {
-      var p = isMap
-        ? productsById.get(id)
-        : productsById && productsById[id]
-          ? productsById[id]
-          : pMap.get(id);
-      if (!p || !p.variants || !Array.isArray(p.variants.options) || !p.variants.options.length) {
-        return;
+    return bundle.productIds.reduce(function (members, id) {
+      var p = getProdFrom(id, productsById, pMap);
+      if (p?.variants?.options?.length) {
+        members.push({
+          productId: id,
+          product: p,
+          variantName: p.variants.name || "Option",
+          options: p.variants.options
+        });
       }
-      members.push({
-        productId: id,
-        product: p,
-        variantName: p.variants.name || "Option",
-        options: p.variants.options
-      });
-    });
-    return members;
+      return members;
+    }, []);
   }
 
   /* A set's price is either set outright (`price`) or worked out as a
@@ -5739,11 +5885,11 @@
       .map(function (m) {
         var radioName = "bundle-variant-" + bundle.id + "-" + m.productId;
         var memberBase = m.product && typeof m.product.price === "number" ? m.product.price : 0;
-        var pricesDiffer = m.options.some(function (o) {
+        var pricesDiffer = m.options.some((o) => {
           return o && Number(o.priceDelta);
         });
         var options = m.options
-          .map(function (o) {
+          .map((o) => {
             var delta = Number(o.priceDelta) || 0;
             var suffixHtml = o.soldOut
               ? " <small>sold out</small>"
@@ -5816,122 +5962,168 @@
      filter entirely: all eight showed under every scent (2026-12 audit). */
   function bundleMatchesScent(b, scent, pMap) {
     if (!scent || scent === "all") return true;
-    if (!b || !Array.isArray(b.productIds)) return false;
-    var scents = [];
-    b.productIds.forEach(function (id) {
-      var p = pMap && typeof pMap.get === "function" ? pMap.get(id) : null;
-      var sc = p && typeof p.scent === "string" ? p.scent.trim() : "";
-      if (sc) scents.push(sc);
-    });
-    if (!scents.length) return false;
-    if (scent === "Unscented") {
-      return scents.every(function (sc) {
-        return sc === "Unscented";
-      });
-    }
-    return scents.indexOf(scent) !== -1;
-  }
-
-  function matchList(arr, req, negate) {
-    if (!req || !req.length) return true;
-    var list = arr || [];
-    return negate
-      ? !req.some(function (v) {
-          return list.indexOf(v) !== -1;
-        })
-      : req.every(function (v) {
-          return list.indexOf(v) !== -1;
-        });
-  }
-
-  function bundleMatchesAttributes(b, tags, excl, pMap) {
-    if ((!tags || !tags.length) && (!excl || !excl.length)) return true;
-    if (!b || !Array.isArray(b.productIds)) return false;
-    var members = b.productIds
-      .map(function (id) {
-        return pMap && pMap.get ? pMap.get(id) : null;
+    if (!Array.isArray(b?.productIds)) return false;
+    var scents = b.productIds
+      .map((id) => {
+        var sc = pMap?.get?.(id)?.scent;
+        return typeof sc === "string" ? sc.trim() : "";
       })
       .filter(Boolean);
-    if (tags && tags.length) {
-      var topical = members.filter(function (p) {
-        return p.category !== "apparel" && p.category !== "gift-cards" && p.category !== "potions";
-      });
-      if (
-        !topical.length ||
-        !topical.every(function (p) {
-          return matchList(p.tags, tags);
-        })
-      )
-        return false;
-    }
     return (
-      !excl ||
-      !excl.length ||
-      members.every(function (p) {
-        return matchList(p.allergens, excl, 1);
-      })
+      !!scents.length &&
+      (scent === "Unscented" ? scents.every((s) => s === "Unscented") : scents.includes(scent))
+    );
+  }
+
+  var matchList = (arr, req, negate) =>
+    !req?.length ||
+    (negate
+      ? !req.some((v) => (arr || []).includes(v))
+      : req.every((v) => (arr || []).includes(v)));
+
+  function bundleMatchesAttributes(b, tags, excl, pMap) {
+    if (!tags?.length && !excl?.length) return true;
+    if (!Array.isArray(b?.productIds)) return false;
+    var members = b.productIds.map((id) => pMap?.get?.(id)).filter(Boolean);
+    if (tags?.length) {
+      var topical = members.filter(
+        (p) => p.category !== "apparel" && p.category !== "gift-cards" && p.category !== "potions"
+      );
+      if (!topical.length || !topical.every((p) => matchList(p.tags, tags))) return false;
+    }
+    return !excl?.length || members.every((p) => matchList(p.allergens, excl, 1));
+  }
+
+  function isBundleAvailable(b, pMap) {
+    return !!(
+      b &&
+      bundleMembersAvailable(b, pMap) &&
+      bundleVariantMembers(b, pMap).every((m) => m.options.some((o) => o && !o.soldOut))
+    );
+  }
+
+  function pdpProductBuyable(p) {
+    return (
+      !p ||
+      (!p.comingSoon &&
+        p.inStock !== false &&
+        !(typeof p.stock === "number" && p.stock <= 0) &&
+        (!p.variants?.options?.length || p.variants.options.some((o) => o && !o.soldOut)))
+    );
+  }
+
+  function syncBundleCardOptions(card, pMap) {
+    var displaced;
+    card.querySelectorAll(".bundle-variant-radio").forEach((radio) => {
+      var opt = pMap
+        .get(radio.getAttribute("data-product-id"))
+        ?.variants?.options?.find((o) => o && o.label === radio.value);
+      if (!opt) return;
+      if (opt.soldOut && radio.checked) displaced = !(radio.checked = false);
+      markOptionSoldOut(radio, !!opt.soldOut, true);
+    });
+    if (displaced) refreshBundleCardPrice(card);
+  }
+
+  function syncPdpBundlesSection(p) {
+    var section = byId("pdpBundlesSection");
+    if (!section) return;
+    var pMap = getProductMap();
+    var vis = [];
+    section.querySelectorAll(".bundle-card[data-bundle-id]").forEach((card) => {
+      var b = pMap.get(card.getAttribute("data-bundle-id"));
+      var ok = !b || isBundleAvailable(b, pMap);
+      card.hidden = !ok;
+      if (ok) {
+        syncBundleCardOptions(card, pMap);
+        if (b) vis.push(b);
+      }
+    });
+    var boxCard = section.querySelector(".pdp-custom-box-card");
+    var hasBox = !!(
+      boxCard && pdpProductBuyable(p || pMap.get(boxCard.getAttribute("data-custom-box-product")))
+    );
+    if (boxCard) boxCard.hidden = !hasBox;
+    var jump = qs(".pdp-bundle-jump");
+    var hide = !vis.length && !hasBox;
+    section.hidden = hide;
+    if (jump) jump.hidden = hide;
+    var span = !hide && jump?.querySelector("span");
+    if (!span) return;
+    var pcts = vis.map((b) => +b.discountPercent || 0).filter(Boolean);
+    var maxP = Math.max(0, ...pcts);
+    var minP = pcts.length ? Math.min(...pcts) : 0;
+    var boxP = hasBox ? +window.YL_PRODUCTS?.shop?.customBox?.discountPercent || 10 : 0;
+    var n = vis.length;
+    var topP = n && hasBox ? Math.max(maxP, boxP) : n ? maxP : boxP;
+    var hasRange = n && (maxP !== minP || (hasBox && boxP && boxP !== topP));
+    var sets = n === 1 ? "a gift set" : n + " gift sets";
+    var jumpKey =
+      n && hasBox
+        ? hasRange
+          ? n === 1
+            ? "tpl.pdpJumpUpToOneOrBox"
+            : "tpl.pdpJumpUpToManyOrBox"
+          : n === 1
+            ? "tpl.pdpJumpOneOrBox"
+            : "tpl.pdpJumpManyOrBox"
+        : n
+          ? hasRange
+            ? n === 1
+              ? "tpl.pdpJumpUpToOne"
+              : "tpl.pdpJumpUpToMany"
+            : n === 1
+              ? "tpl.pdpJumpOne"
+              : "tpl.pdpJumpMany"
+          : "tpl.pdpJumpBox";
+    setTpl(
+      span,
+      "Save " +
+        (hasRange ? "up to " : "") +
+        topP +
+        "% in " +
+        (n && hasBox ? sets + " or a custom box" : n ? sets : "a Pick & Mix custom box"),
+      jumpKey,
+      n > 1 ? { pct: topP, count: n } : { pct: topP }
     );
   }
 
   function filterBundlesList(bundles, pMap, q, concern, scent, tags, excl, expandedTokens) {
     var c = (concern || "all").trim();
-    return (bundles || []).filter(function (b) {
+    return (bundles || []).filter((b) => {
       if (
-        !bundleMembersAvailable(b, pMap) ||
+        !isBundleAvailable(b, pMap) ||
         !bundleMatchesScent(b, scent, pMap) ||
-        !bundleMatchesAttributes(b, tags, excl, pMap)
+        !bundleMatchesAttributes(b, tags, excl, pMap) ||
+        (c !== "all" && !b.concerns?.includes(c))
       )
         return false;
-      if (c !== "all" && (!Array.isArray(b.concerns) || !b.concerns.includes(c))) return false;
       if (!q) return true;
       var haystack = (
         b.name +
         " " +
         b.blurb +
         " " +
-        b.productIds
-          .map(function (id) {
-            var p = pMap.get(id);
-            return p ? p.name : "";
-          })
-          .join(" ")
+        b.productIds.map((id) => pMap.get(id)?.name || "").join(" ")
       ).toLowerCase();
-      if (haystack.indexOf(q) !== -1) return true;
-      if (!expandedTokens) return false;
-      var hasToken = false;
-      expandedTokens.forEach(function (tok) {
-        if (haystack.indexOf(tok) !== -1) hasToken = true;
-      });
-      return hasToken;
+      return (
+        haystack.includes(q) ||
+        !!(expandedTokens && [...expandedTokens].some((t) => haystack.includes(t)))
+      );
     });
   }
 
   function bundlesHTML(bundles, productsById) {
     var pMap = getProductMap();
-    var isMap = productsById && typeof productsById.get === "function";
     return bundles
-      .map(function (b) {
-        var items = b.productIds
-          .map(function (id) {
-            if (isMap) {
-              return productsById.get(id);
-            }
-            return productsById && productsById[id] ? productsById[id] : pMap.get(id);
-          })
-          .filter(Boolean);
+      .map((b) => {
+        var items = b.productIds.map((id) => getProdFrom(id, productsById, pMap)).filter(Boolean);
         if (items.length !== b.productIds.length) return ""; // a referenced product went missing -- skip rather than show a broken card
-        var fullPrice = items.reduce(function (sum, p) {
-          var original = p.originalPrice || p.price;
-          return sum + original;
-        }, 0);
+        var fullPrice = items.reduce((sum, p) => sum + (p.originalPrice || p.price), 0);
         var bundlePrice = bundlePriceFor(b, fullPrice, 0);
         var members = bundleVariantMembers(b, productsById);
         var firstImage = items[0].image;
-        var includesList = items
-          .map(function (p) {
-            return "<li>" + attrEsc(p.name) + "</li>";
-          })
-          .join("");
+        var includesList = items.map((p) => "<li>" + attrEsc(p.name) + "</li>").join("");
         return (
           '<article class="card bundle-card reveal" data-bundle-id="' +
           attrEsc(b.id) +
@@ -6005,7 +6197,7 @@
     var missing = null;
     var missingFields = [];
     var deltaSum = 0;
-    Array.from(groups).forEach(function (grp) {
+    [...groups].forEach((grp) => {
       var checked = grp.querySelector('input[type="radio"]:checked');
       if (!checked || !checked.value || checked.disabled) {
         if (!missing) missing = grp;
@@ -6049,8 +6241,8 @@
     return sel;
   }
 
-  document.addEventListener("change", function (e) {
-    var radio = e.target && e.target.closest ? e.target.closest(".bundle-variant-radio") : null;
+  document.addEventListener("change", (e) => {
+    var radio = e.target?.closest?.(".bundle-variant-radio");
     if (!radio) return;
     var field = radio.closest(".bundle-variant-field");
     if (field) field.classList.remove("is-missing");
@@ -6064,26 +6256,52 @@
     }
   });
 
+  function formatBundleMissingError(option) {
+    return i18nTr(
+      "tpl.bundleMissingOption",
+      { option: option },
+      "Choose " + option + " before adding this set."
+    );
+  }
+
+  document.addEventListener("yl-language-changed", () => {
+    qsa(".bundle-card .bundle-variant-error:not([hidden])").forEach((err) => {
+      var missing = err.closest(".bundle-card")?.querySelector(".bundle-variant-field.is-missing");
+      if (!missing) return;
+      var label = missing.querySelector(".bundle-variant-label");
+      err.textContent = formatBundleMissingError(label ? label.textContent : "an option");
+    });
+  });
+
   document.addEventListener("click", function (e) {
-    var btn = e.target && e.target.closest ? e.target.closest(".bundle-add-btn") : null;
+    var btn = e.target?.closest?.(".bundle-add-btn");
     if (!btn) return;
     var card = btn.closest(".bundle-card");
     if (!card) return;
     e.preventDefault();
+    var pMap = getProductMap();
+    var bundle = pMap.get(card.getAttribute("data-bundle-id") || btn.getAttribute("data-item-id"));
+    syncBundleCardOptions(card, pMap);
+    var err = card.querySelector(".bundle-variant-error");
+    if (bundle && !isBundleAvailable(bundle, pMap)) {
+      if (err) {
+        err.textContent = "This gift set is currently sold out.";
+        err.hidden = false;
+      }
+      return;
+    }
     var sel = refreshBundleCardPrice(card);
     if (!sel) return;
-    var err = card.querySelector(".bundle-variant-error");
     if (sel.missing) {
       /* Refuse the add and say which choice is outstanding, rather than
          disabling a button with no explanation. role="alert" on the notice
          means a screen reader hears it without moving focus off the set. */
-      card.querySelectorAll(".bundle-variant-field[data-product-id]").forEach(function (f) {
-        f.classList.toggle("is-missing", sel.missingFields.indexOf(f) !== -1);
+      card.querySelectorAll(".bundle-variant-field[data-product-id]").forEach((f) => {
+        f.classList.toggle("is-missing", sel.missingFields.includes(f));
       });
       var label = sel.missing.querySelector(".bundle-variant-label");
       if (err) {
-        err.textContent =
-          "Choose " + (label ? label.textContent : "an option") + " before adding this set.";
+        err.textContent = formatBundleMissingError(label ? label.textContent : "an option");
         err.hidden = false;
       }
       var firstRadio = sel.missing.querySelector('input[type="radio"]:not(:disabled)');
@@ -6135,7 +6353,7 @@
     }
     if (bundlesSection) bundlesSection.style.display = "";
     var bundleSig = filteredBundles
-      .map(function (b) {
+      .map((b) => {
         return b.id;
       })
       .join("|");
@@ -6231,7 +6449,7 @@
       (p.ingredientsLabel && p.ingredientsLabel.trim()) ||
       (p.category === "apparel" || p.category === "potions" ? "Materials" : "Ingredients");
     var items = p.ingredients
-      .map(function (i) {
+      .map((i) => {
         return "<li>" + attrEsc(i) + "</li>";
       })
       .join("");
@@ -6264,8 +6482,7 @@
     }
     if (!dispatch) return "";
     var status = dispatch.status();
-    var zapIcon =
-      '<svg class="yl-icon" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"></polygon></svg>';
+    var zapIcon = '<svg class="yl-icon" width="13" height="13" ' + _S.a + ">" + _S.bolt + "</svg>";
     var text = status.shipsToday
       ? "Order within " + status.hoursRemaining + "h " + status.minutesRemaining + "m to ship today"
       : "Ships " +
@@ -6284,21 +6501,30 @@
     );
   }
 
+  function renderPointsBadgeHTML(price, loyalty) {
+    if (!loyalty || !loyalty.enabled) return "";
+    var pts = loyaltyPointsForPrice(price, 1, loyalty);
+    var unit = pts === 1 && loyalty.singular ? loyalty.singular : loyalty.name;
+    return (
+      '<span class="alt-points-badge" data-i18n-tpl="tpl.earnPoints" data-i18n-vars="' +
+      i18nVarsAttr({ emoji: loyalty.emoji, points: String(pts), unit: unit }) +
+      '">' +
+      attrEsc(loyalty.emoji) +
+      " Earn " +
+      pts +
+      " " +
+      attrEsc(unit) +
+      "</span>"
+    );
+  }
+
   function cardHTML(p, opts) {
     opts = opts || {};
     var loyalty = getLoyaltyConfig();
     var shownPrice = cardDisplayPrice(p);
     var defaultOpt = cardDefaultOption(p);
     var unavailable = !!p.comingSoon || isSoldOutProduct(p);
-    var pointsBadgeHTML = loyalty.enabled
-      ? '<span class="alt-points-badge">' +
-        attrEsc(loyalty.emoji) +
-        ' Earn <span class="pts-val">' +
-        Math.floor(shownPrice * loyalty.rate) +
-        "</span> " +
-        attrEsc(loyalty.name) +
-        "</span>"
-      : "";
+    var pointsBadgeHTML = renderPointsBadgeHTML(shownPrice, loyalty);
     var dispatchHTML = getDispatchBadgeHTML(p);
     var catLabel =
       {
@@ -6318,7 +6544,11 @@
        (2026-12 shop audit). styles.css hides it on a phone's two-column
        card, where three products side by side do not fit a screen anyway. */
     var compareHTML = "";
-    if (p.id !== "yallternative-gift-card") {
+    if (
+      p.id !== "yallternative-gift-card" &&
+      (productCompare ||
+        (typeof window !== "undefined" && typeof window.YL_PRODUCT_COMPARE === "function"))
+    ) {
       var comparing = isInCompare(p.id);
       compareHTML =
         '<button class="card-compare-btn' +
@@ -6332,7 +6562,9 @@
         '" aria-label="' +
         (comparing ? "Comparing " + attrEsc(p.name) : "Compare " + attrEsc(p.name)) +
         '">' +
-        '<svg class="yl-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg>' +
+        '<svg class="yl-icon" width="14" height="14" ' +
+        _S.a +
+        '><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg>' +
         "<span>" +
         (comparing ? "Comparing" : "Compare") +
         "</span></button>";
@@ -6446,14 +6678,18 @@
            "we couldn't find anything" message was invisible. Only ever visible
            on a zero-result search, which is why it survived this long. */
         '<div class="yl-no-results" style="grid-column: 1 / -1; text-align: center; padding: 3rem 1.5rem; background: var(--ink-2); border: 1px dashed var(--hide); border-radius: var(--radius-md); margin: 1rem 0;">' +
-        '  <span style="display: flex; justify-content: center; margin-bottom: 0.75rem;"><svg class="yl-icon" width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="color: var(--whiskey);"><circle cx="11" cy="11" r="8"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line><line x1="8" y1="11" x2="14" y2="11"></line></svg></span>' +
+        '  <span style="display: flex; justify-content: center; margin-bottom: 0.75rem;"><svg class="yl-icon" width="36" height="36" ' +
+        _S.b +
+        ' style="color: var(--whiskey);">' +
+        _S.search +
+        '<line x1="8" y1="11" x2="14" y2="11"></line></svg></span>' +
         '  <h3 style="font-family: var(--font-display); margin-bottom: 0.5rem; color: var(--whiskey);">No Apothecary Items Found</h3>' +
         '  <p style="color: var(--paper-dim); max-width: 420px; margin: 0 auto 1.25rem; font-size: 0.9rem;">We couldn\'t find any salves, soaks, or goods matching your search or active filter.</p>' +
         '  <button type="button" class="btn btn-outline btn-sm" id="resetFiltersBtn">Reset Filters & Search</button>' +
         "</div>";
       var resetBtn = container.querySelector("#resetFiltersBtn");
       if (resetBtn) {
-        resetBtn.addEventListener("click", function () {
+        resetBtn.addEventListener("click", () => {
           var searchInput = byId("shopSearch") || byId("shopSearch");
           if (searchInput) {
             searchInput.value = "";
@@ -6477,7 +6713,7 @@
       return;
     }
     container.innerHTML = products
-      .map(function (p, i) {
+      .map((p, i) => {
         return cardHTML(p, {
           eager: eagerFirst && i < EAGER_CARD_COUNT,
           highPriority: eagerFirst && i === 0
@@ -6489,7 +6725,7 @@
 
   function directStaticCards(container) {
     if (!container || typeof container.querySelectorAll !== "function") return [];
-    return Array.from(container.querySelectorAll("article.card[data-id]")).filter(function (el) {
+    return Array.from(container.querySelectorAll("article.card[data-id]")).filter((el) => {
       return el.parentNode === container;
     });
   }
@@ -6514,7 +6750,7 @@
       if (!card) continue;
       var cBtn = card.querySelector(".card-compare-btn");
       if (cBtn) {
-        var cmp = compareIds.indexOf(p.id) !== -1;
+        var cmp = compareIds.includes(p.id);
         cBtn.classList.toggle("is-comparing", cmp);
         cBtn.setAttribute("aria-pressed", cmp ? "true" : "false");
         cBtn.setAttribute("aria-label", cmp ? "Comparing " + p.name : "Compare " + p.name);
@@ -6524,16 +6760,7 @@
       var foot = card.querySelector(".card-foot");
       if (foot) {
         var metaHtml =
-          getDispatchBadgeHTML(p) +
-          (loyalty.enabled
-            ? '<span class="alt-points-badge">' +
-              attrEsc(loyalty.emoji) +
-              ' Earn <span class="pts-val">' +
-              Math.floor(cardDisplayPrice(p) * loyalty.rate) +
-              "</span> " +
-              attrEsc(loyalty.name) +
-              "</span>"
-            : "");
+          getDispatchBadgeHTML(p) + renderPointsBadgeHTML(cardDisplayPrice(p), loyalty);
         var metaEl = foot.querySelector(".card-meta");
         if (metaHtml) {
           if (!metaEl) {
@@ -6651,7 +6878,7 @@
     var past = [];
 
     // Auto-promote upcoming events in the past to the past array
-    rawUpcoming.forEach(function (ev) {
+    rawUpcoming.forEach((ev) => {
       // Multi-day events stay listed through their final day (endDate); the
       // countdown still targets the start date so it counts down to opening.
       var evCutoff = ev.endDate || ev.date;
@@ -6662,7 +6889,7 @@
       }
     });
 
-    rawPast.forEach(function (ev) {
+    rawPast.forEach((ev) => {
       past.push(ev);
     });
 
@@ -6670,13 +6897,13 @@
       // Decorate-sort-undecorate: parse each date once (O(n)) instead of
       // allocating two Date objects on every comparison (O(n log n)).
       var sortedUpcoming = upcoming
-        .map(function (ev) {
+        .map((ev) => {
           return { ev: ev, t: new Date(ev.date).getTime() };
         })
         .sort(function (a, b) {
           return a.t - b.t;
         })
-        .map(function (x) {
+        .map((x) => {
           return x.ev;
         });
       /* Workshops & classes get their own section (#upcomingWorkshops) when
@@ -6685,12 +6912,12 @@
          booked right above one. */
       var workshopsEl = byId("upcomingWorkshops");
       var workshopList = workshopsEl
-        ? sortedUpcoming.filter(function (ev) {
+        ? sortedUpcoming.filter((ev) => {
             return ev && ev.kind === "workshop";
           })
         : [];
       var marketList = workshopsEl
-        ? sortedUpcoming.filter(function (ev) {
+        ? sortedUpcoming.filter((ev) => {
             return !(ev && ev.kind === "workshop");
           })
         : sortedUpcoming;
@@ -6703,7 +6930,7 @@
            (same rule as renderWorkshops and .event-empty below; caught by
            scripts/reveal-check.js). */
         upcomingEl.innerHTML = marketList
-          .map(function (ev) {
+          .map((ev) => {
             return eventCardHTML(ev, { noReveal: true });
           })
           .join("");
@@ -6744,13 +6971,13 @@
       // Decorate-sort-undecorate: parse each date once (O(n)) instead of
       // allocating two Date objects on every comparison (O(n log n)).
       var sortedPast = past
-        .map(function (ev) {
+        .map((ev) => {
           return { ev: ev, t: new Date(ev.date || "1970-01-01").getTime() };
         })
         .sort(function (a, b) {
           return b.t - a.t;
         })
-        .map(function (x) {
+        .map((x) => {
           return x.ev;
         });
 
@@ -6766,7 +6993,7 @@
       pastEl.innerHTML =
         '<div class="events-carousel-inner">' +
         displayPast
-          .map(function (ev, index) {
+          .map((ev, index) => {
             var cardHtml = eventCardHTML(ev, { past: true })
               .replace(/^<article\b/, "<div")
               .replace(/<\/article>$/, "</div>");
@@ -6795,7 +7022,7 @@
         '<button type="button" class="carousel-arrow carousel-next" aria-label="Next appearance">&#8250;</button>' +
         '<div class="carousel-dots">' +
         displayPast
-          .map(function (_, i) {
+          .map((_, i) => {
             return (
               '<button type="button" class="carousel-dot' +
               (i === 0 ? " active" : "") +
@@ -6803,9 +7030,9 @@
               (i === 0 ? ' aria-current="true"' : "") +
               ' aria-label="Go to slide ' +
               (i + 1) +
-              '" data-i18n-tpl-aria-label="tpl.goToSlide"' +
+              '" data-i18n-tpl-aria-label="tpl.goToSlide" data-i18n-vars="' +
               i18nVarsAttr({ n: i + 1 }) +
-              ' data-index="' +
+              '" data-index="' +
               i +
               '"></button>'
             );
@@ -6821,9 +7048,9 @@
         btnContainer.style.textAlign = "center";
         btnContainer.style.marginTop = "32px";
         btnContainer.innerHTML =
-          '<button type="button" class="btn btn-outline btn-sm" id="toggleAllPastEvents" data-i18n-tpl="tpl.allPastPopups"' +
+          '<button type="button" class="btn btn-outline btn-sm" id="toggleAllPastEvents" data-i18n-tpl="tpl.allPastPopups" data-i18n-vars="' +
           i18nVarsAttr({ count: sortedPast.length }) +
-          ">See All Past Pop-ups (" +
+          '">See All Past Pop-ups (' +
           sortedPast.length +
           ")</button>";
         pastEl.appendChild(btnContainer);
@@ -6840,7 +7067,7 @@
           pastEl.innerHTML =
             '<div class="grid grid-3">' +
             sortedPast
-              .map(function (ev) {
+              .map((ev) => {
                 return eventCardHTML(ev, { past: true });
               })
               .join("") +
@@ -6852,7 +7079,7 @@
           // Bind event to go back to carousel and restore focus to the replacement toggle
           var showCarouselBtn = pastEl.querySelector("#toggleAllPastEvents");
           if (showCarouselBtn) {
-            showCarouselBtn.addEventListener("click", function () {
+            showCarouselBtn.addEventListener("click", () => {
               renderPastEventsCarousel(pastEl, sortedPast, { restoreFocus: true });
             });
             if (typeof showCarouselBtn.focus === "function") {
@@ -6890,12 +7117,12 @@
     var prev = container.querySelector(".carousel-prev");
     var next = container.querySelector(".carousel-next");
     if (prev) {
-      prev.addEventListener("click", function () {
+      prev.addEventListener("click", () => {
         onRelativeNav(-1);
       });
     }
     if (next) {
-      next.addEventListener("click", function () {
+      next.addEventListener("click", () => {
         onRelativeNav(1);
       });
     }
@@ -7061,14 +7288,14 @@
     };
     if (!pastEventsMqlBound) {
       pastEventsMqlBound = true;
-      mql.addEventListener("change", function () {
+      mql.addEventListener("change", () => {
         if (pastEventsMqlHandler) pastEventsMqlHandler();
       });
     }
 
     if (pauseBtn) {
       syncPauseButton();
-      pauseBtn.addEventListener("click", function () {
+      pauseBtn.addEventListener("click", () => {
         userPaused = !userPaused;
         syncPauseButton();
         if (userPaused) {
@@ -7192,7 +7419,7 @@
     /* An aside is not the event's hours: "11am-3pm (rain date Dec 12, 1pm)"
        used to export an entry ending at 1pm, the last clock in the label. */
     var plain = {};
-    Object.keys(ev).forEach(function (k) {
+    Object.keys(ev).forEach((k) => {
       plain[k] = ev[k];
     });
     plain.dateLabel = String(ev.dateLabel || "").replace(/\([^)]*\)/g, " ");
@@ -7220,7 +7447,7 @@
     var dates = getCalendarDates(ev);
     var times = getCalendarTimes(ev);
     var title =
-      ev.name && ev.name.indexOf("Y'allternative") !== -1
+      ev.name && ev.name.includes("Y'allternative")
         ? ev.name
         : "Y'allternative Living at " + (ev.name || "Pop-Up Market");
     var details =
@@ -7295,7 +7522,7 @@
     if (!ev) return "";
     var dates = getCalendarDates(ev);
     var title =
-      ev.name && ev.name.indexOf("Y'allternative") !== -1
+      ev.name && ev.name.includes("Y'allternative")
         ? ev.name
         : "Y'allternative Living at " + (ev.name || "Pop-Up Market");
     var slug = (ev.id || ev.name || "event")
@@ -7378,23 +7605,19 @@
     if (ev.address) {
       var addr = String(ev.address).trim();
       var addrParts = [];
-      if (ev.venue && addr.indexOf(ev.venue) === -1) {
+      if (ev.venue && !addr.includes(ev.venue)) {
         addrParts.push(String(ev.venue).trim());
       }
       addrParts.push(addr);
-      if (ev.location && addr.indexOf(ev.location) === -1) {
+      if (ev.location && !addr.includes(ev.location)) {
         addrParts.push(ev.location);
       }
-      if (
-        ev.zip &&
-        addr.indexOf(ev.zip) === -1 &&
-        (!ev.location || ev.location.indexOf(ev.zip) === -1)
-      ) {
+      if (ev.zip && !addr.includes(ev.zip) && (!ev.location || !ev.location.includes(ev.zip))) {
         addrParts.push(ev.zip);
       }
       return addrParts.join(", ");
     }
-    if (ev.note && ev.zip && ev.note.indexOf(ev.zip) !== -1) {
+    if (ev.note && ev.zip && ev.note.includes(ev.zip)) {
       var match = ev.note.match(/^([^.]+?\b\d{5}\b)/);
       if (match) return match[1].trim();
     }
@@ -7405,7 +7628,7 @@
       parts.push(ev.name);
     }
     if (ev.location) parts.push(ev.location);
-    if (ev.zip && (!ev.location || ev.location.indexOf(ev.zip) === -1)) parts.push(ev.zip);
+    if (ev.zip && (!ev.location || !ev.location.includes(ev.zip))) parts.push(ev.zip);
     return parts.length ? parts.join(", ") : "Landrum, SC";
   }
 
@@ -7433,7 +7656,7 @@
     if (!ev || !ev.note || !ev.zip) return "";
     var note = String(ev.note);
     if (!/^\d/.test(note.trim())) return "";
-    if (note.indexOf(ev.zip) === -1) return "";
+    if (!note.includes(ev.zip)) return "";
     var match = note.match(/^([^.]+?\b\d{5}\b)/);
     if (!match) return "";
     var full = match[1].trim();
@@ -7456,7 +7679,7 @@
         timeZone: "America/New_York",
         timeZoneName: "shortOffset"
       }).formatToParts(dateObj);
-      var tzPart = parts.find(function (p) {
+      var tzPart = parts.find((p) => {
         return p.type === "timeZoneName";
       });
       var raw = tzPart ? tzPart.value : "";
@@ -7621,7 +7844,7 @@
      can't build a valid startDate for (no name, no parseable date) rather
      than emitting broken structured data for it. */
   function buildEventsJsonLd(events) {
-    return (Array.isArray(events) ? events : []).map(buildEventJsonLd).filter(function (ld) {
+    return (Array.isArray(events) ? events : []).map(buildEventJsonLd).filter((ld) => {
       return !!ld;
     });
   }
@@ -7756,7 +7979,7 @@
 
     if (!form || !form.addEventListener) return;
 
-    form.addEventListener("submit", function (e) {
+    form.addEventListener("submit", (e) => {
       e.preventDefault();
       var emailInput = form.querySelector('input[name="email"]');
       var honeypot = form.querySelector('input[name="website_hp"]');
@@ -7781,7 +8004,7 @@
 
       var marketPayload = { email: email };
       waitForFormTurnstile(form)
-        .then(function (marketTs) {
+        .then((marketTs) => {
           if (marketTs) marketPayload["cf-turnstile-response"] = marketTs;
           return callFetchWithTimeoutJson(form.action, {
             method: "POST",
@@ -7789,7 +8012,7 @@
             body: JSON.stringify(marketPayload)
           });
         })
-        .then(function (result) {
+        .then((result) => {
           var body =
             result.isJson && result.data && typeof result.data === "object" ? result.data : {};
           resetFormTurnstile(form);
@@ -7808,7 +8031,7 @@
             /* Confirmed saves only -- never the honeypot branch, never a
                refusal. No properties: the only thing anyone could attach here
                is the address that was just typed in. */
-            if (typeof window.plausible === "function") {
+            if (window.plausible) {
               window.plausible("Market Alert Signup");
             }
           } else {
@@ -7819,7 +8042,7 @@
             );
           }
         })
-        .catch(function () {
+        .catch(() => {
           resetFormTurnstile(form);
           if (button) {
             button.disabled = false;
@@ -7862,7 +8085,7 @@
         label.toLowerCase() === decodedLower ||
         (decodedLower.length >= 4 &&
           ev.location &&
-          ev.location.toLowerCase().indexOf(decodedLower) !== -1)
+          ev.location.toLowerCase().includes(decodedLower))
       ) {
         return {
           event: ev,
@@ -7928,7 +8151,11 @@
         notice.innerHTML =
           '<div class="container">' +
           '<div class="pickup-notice-inner">' +
-          '<span><svg class="yl-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="vertical-align:-2px; margin-right:6px;"><path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z"></path><circle cx="12" cy="10" r="3"></circle></svg><strong>Pre-order booth pickup activated:</strong> ' +
+          '<span><svg class="yl-icon" width="16" height="16" ' +
+          _S.a +
+          ' style="vertical-align:-2px; margin-right:6px;">' +
+          _S.pin +
+          "</svg><strong>Pre-order booth pickup activated:</strong> " +
           attrEsc(result.marketName) +
           " (Free Local Pickup pre-selected)</span>" +
           '<button type="button" class="btn btn-outline btn-sm" id="dismissPickupNotice" aria-label="Dismiss pickup notice">✕</button>' +
@@ -7954,7 +8181,7 @@
         if (notice.parentNode) {
           var dismissBtn = notice.querySelector("#dismissPickupNotice");
           if (dismissBtn) {
-            dismissBtn.addEventListener("click", function () {
+            dismissBtn.addEventListener("click", () => {
               notice.remove();
             });
           }
@@ -8007,7 +8234,7 @@
         var release = function () {
           if (!live) return;
           live = false;
-          USER_SCROLL.forEach(function (evt) {
+          USER_SCROLL.forEach((evt) => {
             window.removeEventListener(evt, release);
           });
           root.style.scrollBehavior = priorBehavior;
@@ -8027,7 +8254,7 @@
           }
         };
         root.style.scrollBehavior = "auto";
-        USER_SCROLL.forEach(function (evt) {
+        USER_SCROLL.forEach((evt) => {
           window.addEventListener(evt, release, { passive: true });
         });
         if (!place() || typeof window.requestAnimationFrame !== "function") {
@@ -8106,7 +8333,7 @@
           var cLower = c.toLowerCase();
           if (zipStr && c === zipStr) continue;
           if (/^[A-Z]{2}\s+\d{5}$/i.test(c)) continue;
-          if (locStr && (locStr.indexOf(cLower) !== -1 || cLower.indexOf(locStr) !== -1)) continue;
+          if (locStr && (locStr.includes(cLower) || cLower.includes(locStr))) continue;
           if (/^(?:NC|SC|GA|TN|VA)\b/i.test(c) && /\d{5}/.test(c)) continue;
           remaining.push(c);
         }
@@ -8132,7 +8359,7 @@
       var locParts = ev.location.split(/\s*,\s*/);
       for (var j = 0; j < locParts.length; j++) {
         var lp = locParts[j].trim();
-        if (lp && street.indexOf(lp) !== -1) {
+        if (lp && street.includes(lp)) {
           /* `(?!\w)`, not `\b`: after a piece ending in punctuation --
              "Asheville (NC)" -- `\b` needs a word character next, so at the
              end of the street it never matched and the city showed twice.
@@ -8213,7 +8440,9 @@
           '" data-item-categories="workshops"' +
           (ticket.maxQty !== null ? ' data-item-max-quantity="' + ticket.maxQty + '"' : "") +
           (priceText
-            ? ' data-i18n-tpl="tpl.buyTickets"' + i18nVarsAttr({ price: priceText })
+            ? ' data-i18n-tpl="tpl.buyTickets" data-i18n-vars="' +
+              i18nVarsAttr({ price: priceText }) +
+              '"'
             : "") +
           ">Buy Tickets — " +
           priceText +
@@ -8228,9 +8457,9 @@
           attrEsc(ticket.ticketUrl) +
           '" target="_blank" rel="noopener noreferrer">' +
           (priceText
-            ? '<span data-i18n-tpl="tpl.getTickets"' +
+            ? '<span data-i18n-tpl="tpl.getTickets" data-i18n-vars="' +
               i18nVarsAttr({ price: priceText }) +
-              ">Get Tickets — " +
+              '">Get Tickets — ' +
               priceText +
               "</span>"
             : "Get Tickets") +
@@ -8272,7 +8501,7 @@
   function shareEvent(ev, btn) {
     var url = eventShareUrl(ev);
     var text = eventShareText(ev);
-    if (typeof window.plausible === "function") {
+    if (window.plausible) {
       window.plausible("Event Shared", { props: { event: ev.id || "" } });
     }
     function copied() {
@@ -8298,7 +8527,7 @@
     if (navigator.share) {
       navigator
         .share({ title: ev.name + " · Y'allternative Living", text: text, url: url })
-        .catch(function (err) {
+        .catch((err) => {
           /* Dismissed (AbortError): nothing to do. Anything else -- a
              NotAllowedError in an in-app browser or an iframe, say -- means
              the share sheet never opened, so copy the link instead of
@@ -8314,8 +8543,8 @@
   function wireEventShare(container, list) {
     if (!container || container.getAttribute("data-share-wired") === "1") return;
     container.setAttribute("data-share-wired", "1");
-    container.addEventListener("click", function (e) {
-      var btn = e.target && e.target.closest ? e.target.closest(".event-share-btn") : null;
+    container.addEventListener("click", (e) => {
+      var btn = e.target?.closest?.(".event-share-btn");
       if (!btn) return;
       var id = btn.getAttribute("data-share-event");
       for (var i = 0; i < list.length; i++) {
@@ -8363,7 +8592,7 @@
     ["wheel", "touchstart", "pointerdown", "keydown"].forEach(function (type) {
       window.addEventListener(
         type,
-        function () {
+        () => {
           touched = true;
         },
         { passive: true }
@@ -8397,7 +8626,7 @@
     var section = byId("workshopsSection");
     function draw() {
       container.innerHTML = list
-        .map(function (ev) {
+        .map((ev) => {
           return eventCardHTML(ev, { noReveal: true });
         })
         .join("");
@@ -8405,19 +8634,19 @@
     draw();
     if (section) section.hidden = !list.length;
     wireEventShare(container, list);
-    var selling = list.filter(function (ev) {
+    var selling = list.filter((ev) => {
       return ev && ev.ticketId;
     });
     if (!selling.length || !liveStockEnabled()) return;
     fetch(LIVE_INVENTORY_URL, { headers: { Accept: "application/json" }, cache: "no-store" })
-      .then(function (res) {
+      .then((res) => {
         return res && res.ok ? res.json() : null;
       })
       .then(function (payload) {
         var live = payload && payload.products;
         if (!live || typeof live !== "object") return;
         var moved = false;
-        selling.forEach(function (ev) {
+        selling.forEach((ev) => {
           var row = live[ev.ticketId];
           /* Only a number is a count -- the same rule applyLiveInventory
              keeps for products: a broken answer never sells out a night. */
@@ -8428,7 +8657,7 @@
         });
         if (moved) draw();
       })
-      .catch(function () {
+      .catch(() => {
         /* The cards stand as drawn. */
       });
   }
@@ -8438,7 +8667,7 @@
   function workshopDetailsHTML(ev) {
     var items = Array.isArray(ev.includes)
       ? ev.includes
-          .map(function (it) {
+          .map((it) => {
             return typeof it === "string" ? it.trim() : "";
           })
           .filter(Boolean)
@@ -8449,7 +8678,7 @@
         '<p class="event-includes-label">What\'s included</p>' +
         '<ul class="event-includes">' +
         items
-          .map(function (it) {
+          .map((it) => {
             return "<li>" + attrEsc(it) + "</li>";
           })
           .join("") +
@@ -8527,7 +8756,11 @@
         ' btn-sm btn-block" href="shop.html?pickup_market=' +
         pickupParam +
         '#shop-catalog">' +
-        '<svg class="yl-icon" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="8" cy="21" r="1"/><circle cx="19" cy="21" r="1"/><path d="M2.05 2.05h2l2.66 12.42a2 2 0 0 0 2 1.58h9.78a2 2 0 0 0 1.95-1.57l1.65-7.43H5.12"/></svg> ' +
+        '<svg class="yl-icon" width="12" height="12" ' +
+        _S.a +
+        ">" +
+        _S.cart +
+        "</svg> " +
         // A workshop has no booth: the order is picked up at the night itself.
         (ev.kind === "workshop"
           ? "Order Ahead / Pick Up Here"
@@ -8539,7 +8772,9 @@
         '<a class="event-cal-btn" href="' +
         attrEsc(gCalUrl) +
         '" target="_blank" rel="noopener noreferrer" title="Add to Google Calendar">' +
-        '<svg class="yl-icon" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"></rect><line x1="16" y1="2" x2="16" y2="6"></line><line x1="8" y1="2" x2="8" y2="6"></line><line x1="3" y1="10" x2="21" y2="10"></line></svg> ' +
+        '<svg class="yl-icon" width="12" height="12" ' +
+        _S.a +
+        '><rect x="3" y="4" width="18" height="18" rx="2" ry="2"></rect><line x1="16" y1="2" x2="16" y2="6"></line><line x1="8" y1="2" x2="8" y2="6"></line><line x1="3" y1="10" x2="21" y2="10"></line></svg> ' +
         '<span class="cal-btn-visible" aria-hidden="true">Google Calendar</span>' +
         '<span class="sr-only">Add to Google Calendar<span class="sr-only"> (opens in new tab)</span></span>' +
         "</a>" +
@@ -8548,7 +8783,9 @@
         '" download="' +
         attrEsc(icsFilename) +
         '" title="iCal / Apple Calendar (.ics)">' +
-        '<svg class="yl-icon" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg> ' +
+        '<svg class="yl-icon" width="12" height="12" ' +
+        _S.a +
+        '><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg> ' +
         '<span class="cal-btn-visible" aria-hidden="true">Apple / iCal</span>' +
         '<span class="sr-only">iCal / Apple Calendar (.ics)</span>' +
         "</a>" +
@@ -8567,7 +8804,9 @@
         : '<button type="button" class="event-share-btn" data-share-event="' +
           attrEsc(ev.id || "") +
           '" title="Share">' +
-          '<svg class="yl-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="18" cy="5" r="3"></circle><circle cx="6" cy="12" r="3"></circle><circle cx="18" cy="19" r="3"></circle><line x1="8.59" y1="13.51" x2="15.42" y2="17.49"></line><line x1="15.41" y1="6.51" x2="8.59" y2="10.49"></line></svg>' +
+          '<svg class="yl-icon" width="16" height="16" ' +
+          _S.a +
+          '><circle cx="18" cy="5" r="3"></circle><circle cx="6" cy="12" r="3"></circle><circle cx="18" cy="19" r="3"></circle><line x1="8.59" y1="13.51" x2="15.42" y2="17.49"></line><line x1="15.41" y1="6.51" x2="8.59" y2="10.49"></line></svg>' +
           '<span class="sr-only event-share-label">Share ' +
           attrEsc(ev.name || "this event") +
           "</span>" +
@@ -8582,11 +8821,17 @@
       '<p class="event-date"><time datetime="' +
       (attrEsc(ev.date) || "") +
       '">' +
-      '<svg class="yl-icon" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"></rect><line x1="16" y1="2" x2="16" y2="6"></line><line x1="8" y1="2" x2="8" y2="6"></line><line x1="3" y1="10" x2="21" y2="10"></line></svg> ' +
+      '<svg class="yl-icon" width="13" height="13" ' +
+      _S.a +
+      '><rect x="3" y="4" width="18" height="18" rx="2" ry="2"></rect><line x1="16" y1="2" x2="16" y2="6"></line><line x1="8" y1="2" x2="8" y2="6"></line><line x1="3" y1="10" x2="21" y2="10"></line></svg> ' +
       attrEsc(eventDateLabelWithTime(ev)) +
       "</time></p>" +
       (ev.location
-        ? '<p class="event-location"><span class="event-venue-name"><svg class="yl-icon" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z"></path><circle cx="12" cy="10" r="3"></circle></svg> ' +
+        ? '<p class="event-location"><span class="event-venue-name"><svg class="yl-icon" width="13" height="13" ' +
+          _S.a +
+          ">" +
+          _S.pin +
+          "</svg> " +
           attrEsc(ev.location) +
           "</span></p>"
         : "") +
@@ -8597,15 +8842,15 @@
           attrEsc(gMapsUrl) +
           '" target="_blank" rel="noopener noreferrer" aria-label="Get directions to ' +
           attrEsc(ev.name) +
-          ' on Google Maps" data-i18n-tpl-aria-label="tpl.directionsGoogle"' +
+          ' on Google Maps" data-i18n-tpl-aria-label="tpl.directionsGoogle" data-i18n-vars="' +
           i18nVarsAttr({ event: ev.name }) +
-          '>Google Maps<span class="sr-only"> directions (opens in new tab)</span></a> · <a class="event-map-link" href="' +
+          '">Google Maps<span class="sr-only"> directions (opens in new tab)</span></a> · <a class="event-map-link" href="' +
           attrEsc(appleMapsUrl) +
           '" target="_blank" rel="noopener noreferrer" aria-label="Get directions to ' +
           attrEsc(ev.name) +
-          ' on Apple Maps" data-i18n-tpl-aria-label="tpl.directionsApple"' +
+          ' on Apple Maps" data-i18n-tpl-aria-label="tpl.directionsApple" data-i18n-vars="' +
           i18nVarsAttr({ event: ev.name }) +
-          '>Apple Maps<span class="sr-only"> directions (opens in new tab)</span></a></p>') +
+          '">Apple Maps<span class="sr-only"> directions (opens in new tab)</span></a></p>') +
       (note ? '<p class="event-desc">' + attrEsc(note) + "</p>" : "") +
       (isWorkshop && !isPast ? workshopDetailsHTML(ev) : "") +
       ticket.info +
@@ -8649,7 +8894,7 @@
     var pills = [
       '<button class="filter-pill active" type="button" data-filter="all" aria-pressed="true">All</button>'
     ].concat(
-      categories.map(function (c) {
+      categories.map((c) => {
         return (
           '<button class="filter-pill" type="button" data-filter="' +
           attrEsc(c.id) +
@@ -8665,7 +8910,7 @@
       var concernPills = [
         '<button class="concern-pill active" type="button" data-concern="all" aria-pressed="true">All Vibes</button>'
       ].concat(
-        concerns.map(function (c) {
+        concerns.map((c) => {
           return (
             '<button class="concern-pill" type="button" data-concern="' +
             attrEsc(c.id) +
@@ -8682,11 +8927,11 @@
     }
 
     var catLabel = {};
-    categories.forEach(function (c) {
+    categories.forEach((c) => {
       catLabel[c.id] = c.label;
     });
     var concernLabel = {};
-    concerns.forEach(function (c) {
+    concerns.forEach((c) => {
       concernLabel[c.id] = c.name;
     });
 
@@ -8710,7 +8955,7 @@
     if (attrWrap && siteCfg.enableAllergenFilters === false) attrWrap.hidden = true;
     function syncBtns(root, attr, list) {
       if (!root) return;
-      root.querySelectorAll("[" + attr + "]").forEach(function (b) {
+      root.querySelectorAll("[" + attr + "]").forEach((b) => {
         var on = list.indexOf(b.getAttribute(attr)) !== -1;
         b.classList.toggle("active", on);
         b.setAttribute("aria-pressed", on ? "true" : "false");
@@ -8741,11 +8986,11 @@
       // Collect distinct scents with a Set (O(1) membership) instead of
       // Array.indexOf on every product (which made this O(n^2)).
       var seenScents = new Set();
-      allProducts.forEach(function (p) {
+      allProducts.forEach((p) => {
         var s = (p.scent || "").trim();
         if (s) seenScents.add(s);
       });
-      var scents = Array.from(seenScents);
+      var scents = [...seenScents];
       scents.sort(function (a, b) {
         // "Unscented" is a fallback rather than a scent -- keep it last.
         if (a === b) return 0;
@@ -8762,12 +9007,12 @@
         scentSelect.innerHTML =
           '<option value="all">Any</option>' +
           scents
-            .map(function (s) {
+            .map((s) => {
               return '<option value="' + attrEsc(s) + '">' + attrEsc(s) + "</option>";
             })
             .join("");
 
-        scentSelect.addEventListener("change", function () {
+        scentSelect.addEventListener("change", () => {
           if (scentSelect.value === state.scent) return;
           state.scent = scentSelect.value;
           renderFromUser();
@@ -8790,7 +9035,11 @@
       var wrap = document.createElement("div");
       wrap.innerHTML =
         '<div class="yl-no-results" style="grid-column: 1 / -1; text-align: center; padding: 3rem 1.5rem; background: var(--ink-2); border: 1px dashed var(--hide); border-radius: var(--radius-md); margin: 1rem 0;">' +
-        '  <span style="display: flex; justify-content: center; margin-bottom: 0.75rem;"><svg class="yl-icon" width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="color: var(--whiskey);"><circle cx="11" cy="11" r="8"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line><line x1="8" y1="11" x2="14" y2="11"></line></svg></span>' +
+        '  <span style="display: flex; justify-content: center; margin-bottom: 0.75rem;"><svg class="yl-icon" width="36" height="36" ' +
+        _S.b +
+        ' style="color: var(--whiskey);">' +
+        _S.search +
+        '<line x1="8" y1="11" x2="14" y2="11"></line></svg></span>' +
         '  <h3 style="font-family: var(--font-display); margin-bottom: 0.5rem; color: var(--whiskey);">No Apothecary Items Found</h3>' +
         '  <p style="color: var(--paper-dim); max-width: 420px; margin: 0 auto 1.25rem; font-size: 0.9rem;">We couldn\'t find any salves, soaks, or goods matching your search or active filter.</p>' +
         '  <button type="button" class="btn btn-outline btn-sm" id="resetFiltersBtn">Reset Filters & Search</button>' +
@@ -8815,7 +9064,7 @@
         return false;
       }
       hydrateStaticCards(container, products);
-      directStaticCards(container).forEach(function (card) {
+      directStaticCards(container).forEach((card) => {
         var id = card.getAttribute("data-id");
         if (id) cardCache.set(id, card);
       });
@@ -8877,15 +9126,12 @@
         if (p) {
           var cBtn = card.querySelector(".card-compare-btn");
           if (cBtn) {
-            var cmp = compareIds.indexOf(p.id) !== -1;
+            var cmp = compareIds.includes(p.id);
             var wasCmp = cBtn.classList.contains("is-comparing");
             if (cmp !== wasCmp) {
               cBtn.classList.toggle("is-comparing", cmp);
               cBtn.setAttribute("aria-pressed", cmp ? "true" : "false");
-              cBtn.setAttribute(
-                "aria-label",
-                cmp ? "Remove " + p.name + " from comparison" : "Compare " + p.name
-              );
+              cBtn.setAttribute("aria-label", cmp ? "Comparing " + p.name : "Compare " + p.name);
               var cSpan = cBtn.querySelector("span");
               if (cSpan) cSpan.textContent = cmp ? "Comparing" : "Compare";
             }
@@ -9402,7 +9648,7 @@
         if (!SYNONYM_MAP.has(termNorm)) {
           SYNONYM_MAP.set(termNorm, new Set());
         }
-        group.forEach(function (sibling) {
+        group.forEach((sibling) => {
           if (sibling !== term) {
             SYNONYM_MAP.get(termNorm).add(sibling.toLowerCase().trim());
           }
@@ -9460,7 +9706,7 @@
         .filter(Boolean);
       var phraseReplaced = replaceSpanishSearchPhrases(rawTokens);
       var effectiveQ = phraseReplaced.changed ? phraseReplaced.tokens.join(" ") : q;
-      var tokens = phraseReplaced.tokens.filter(function (w) {
+      var tokens = phraseReplaced.tokens.filter((w) => {
         return w.length > 1 && !STOPWORDS.has(w);
       });
       var expandedTokens = new Set(tokens);
@@ -9469,9 +9715,9 @@
       var directAndSpanishTokens = tokens.slice();
       tokens.forEach(function (t) {
         if (Object.prototype.hasOwnProperty.call(SPANISH_SEARCH_ALIASES, t)) {
-          SPANISH_SEARCH_ALIASES[t].split(" ").forEach(function (enTok) {
+          SPANISH_SEARCH_ALIASES[t].split(" ").forEach((enTok) => {
             expandedTokens.add(enTok);
-            if (directAndSpanishTokens.indexOf(enTok) === -1) directAndSpanishTokens.push(enTok);
+            if (!directAndSpanishTokens.includes(enTok)) directAndSpanishTokens.push(enTok);
           });
         }
       });
@@ -9479,7 +9725,7 @@
       directAndSpanishTokens.forEach(function (t) {
         if (SYNONYM_MAP.has(t)) {
           SYNONYM_MAP.get(t).forEach(function (syn) {
-            syn.split(/\s+/).forEach(function (st) {
+            syn.split(/\s+/).forEach((st) => {
               expandedTokens.add(st);
             });
           });
@@ -9487,8 +9733,8 @@
       });
 
       Object.keys(CATEGORY_TERMS).forEach(function (cat) {
-        if (effectiveQ.indexOf(cat) !== -1 || directAndSpanishTokens.includes(cat)) {
-          CATEGORY_TERMS[cat].forEach(function (targetId) {
+        if (effectiveQ.includes(cat) || directAndSpanishTokens.includes(cat)) {
+          CATEGORY_TERMS[cat].forEach((targetId) => {
             hypernymTargets.add(targetId);
           });
         }
@@ -9513,7 +9759,7 @@
       var q = qContext.exact;
       var concernNames = Array.isArray(p.concerns)
         ? p.concerns
-            .map(function (cid) {
+            .map((cid) => {
               return concernLabel[cid] || cid;
             })
             .join(" ")
@@ -9545,15 +9791,15 @@
       var onSale = !(p.comingSoon || p.stock === 0);
 
       // 1. Exact Substring Match Guarantee (Floored >= 2.0, Ranked Top)
-      if (haystack.indexOf(q) !== -1) {
+      if (haystack.includes(q)) {
         isExact = true;
         score += 2.0;
         /* More than any pile of synonyms can add: typing a product's own
            name put another product first (live audit 2026-12-11). One word
            of it only does that for something on sale today, so "spell" still
            leads with the one that can be bought. */
-        if (p.name && p.name.toLowerCase().indexOf(q) !== -1) {
-          score += onSale || q.indexOf(" ") !== -1 ? 20 : 3;
+        if (p.name && p.name.toLowerCase().includes(q)) {
+          score += onSale || q.includes(" ") ? 20 : 3;
         }
       }
 
@@ -9564,12 +9810,12 @@
 
       // 3. Token & Synonym Coverage
       var matchedTokens = 0;
-      qContext.expandedTokens.forEach(function (tok) {
-        if (haystack.indexOf(tok) !== -1) {
+      qContext.expandedTokens.forEach((tok) => {
+        if (haystack.includes(tok)) {
           matchedTokens++;
           score += 0.5;
-          if (p.name && p.name.toLowerCase().indexOf(tok) !== -1) score += 1.0;
-          if (keywordList.indexOf(tok) !== -1) score += 0.8;
+          if (p.name && p.name.toLowerCase().includes(tok)) score += 1.0;
+          if (keywordList.includes(tok)) score += 0.8;
         }
       });
 
@@ -9595,7 +9841,7 @@
           .toLowerCase()
           .replace(/[^a-z0-9\s]/g, " ")
           .split(/\s+/)
-          .filter(function (w) {
+          .filter((w) => {
             return w.length >= 4 && w.length <= 24;
           });
         var fuzzyTokens = qContext.tokens.slice(0, 6);
@@ -9713,24 +9959,24 @@
         var filtered =
           state.filter === "all"
             ? allProducts
-            : allProducts.filter(function (p) {
+            : allProducts.filter((p) => {
                 return p.category === state.filter;
               });
 
         if (state.concern && state.concern !== "all") {
-          filtered = filtered.filter(function (p) {
+          filtered = filtered.filter((p) => {
             return Array.isArray(p.concerns) && p.concerns.includes(state.concern);
           });
         }
 
         if (state.scent && state.scent !== "all") {
-          filtered = filtered.filter(function (p) {
+          filtered = filtered.filter((p) => {
             return (p.scent || "") === state.scent;
           });
         }
 
         if (state.tags.length || state.excl.length || state.inStock) {
-          filtered = filtered.filter(function (p) {
+          filtered = filtered.filter((p) => {
             return (
               (!state.inStock ||
                 !(p.comingSoon === true || p.stock === 0 || p.inStock === false)) &&
@@ -9741,7 +9987,7 @@
         }
 
         var scoredList = [];
-        filtered.forEach(function (p) {
+        filtered.forEach((p) => {
           var res = matchesQuery(p, qCtx);
           if (res.matched) {
             scoredList.push({ product: p, score: res.score });
@@ -9753,11 +9999,11 @@
           scoredList.sort(function (a, b) {
             return b.score - a.score;
           });
-          sortedProducts = scoredList.map(function (item) {
+          sortedProducts = scoredList.map((item) => {
             return item.product;
           });
         } else {
-          var matchedProds = scoredList.map(function (item) {
+          var matchedProds = scoredList.map((item) => {
             return item.product;
           });
           sortedProducts = sortProducts(matchedProds, state.sort);
@@ -9808,7 +10054,7 @@
             var categoryTotal =
               state.filter === "all"
                 ? allProducts.length
-                : allProducts.filter(function (p) {
+                : allProducts.filter((p) => {
                     return p && p.category === state.filter;
                   }).length;
             setTpl(
@@ -9828,7 +10074,7 @@
       }
       var eyebrowProductCount = byId("eyebrowProductCount");
       if (eyebrowProductCount) {
-        var activeHandmade = allProducts.filter(function (p) {
+        var activeHandmade = allProducts.filter((p) => {
           return !p.comingSoon && p.id !== "yallternative-gift-card";
         }).length;
         eyebrowProductCount.textContent = activeHandmade;
@@ -9974,10 +10220,10 @@
         chips.push({ kind: "concern", label: concernLabel[state.concern] || state.concern });
       }
       if (state.scent !== "all") chips.push({ kind: "scent", label: state.scent });
-      state.tags.forEach(function (t) {
+      state.tags.forEach((t) => {
         chips.push({ kind: "tag", value: t, label: btnLabel(tagRow, "data-tag", t) });
       });
-      state.excl.forEach(function (a) {
+      state.excl.forEach((a) => {
         chips.push({
           kind: "allergen",
           value: a,
@@ -9994,7 +10240,7 @@
       if (q) chips.push({ kind: "q", label: "“" + q + "”" });
       /* The badge counts filters, not the search: the search box is always
          on screen next to the button, so its own text is its indicator. */
-      var filterCount = chips.filter(function (c) {
+      var filterCount = chips.filter((c) => {
         return c.kind !== "q";
       }).length;
       if (filterCountBadge) {
@@ -10011,7 +10257,7 @@
       if (!activeFiltersWrap || !activeFiltersList) return;
       activeFiltersWrap.hidden = chips.length === 0;
       activeFiltersList.innerHTML = chips
-        .map(function (c) {
+        .map((c) => {
           var id = "shopChipLabel-" + c.kind + (c.value ? "-" + c.value : "");
           /* aria-labelledby: the hidden shared "Remove" span first, then the
              chip's own label -- "Remove Salves & Balms" -- with no string
@@ -10058,7 +10304,7 @@
     }
 
     if (activeFiltersList) {
-      activeFiltersList.addEventListener("click", function (e) {
+      activeFiltersList.addEventListener("click", (e) => {
         var chip = e.target.closest(".shop-chip[data-chip]");
         if (!chip) return;
         clearOneFilter(chip.getAttribute("data-chip"), chip.getAttribute("data-chip-value"));
@@ -10068,7 +10314,7 @@
       });
     }
 
-    row.addEventListener("click", function (e) {
+    row.addEventListener("click", (e) => {
       var btn = e.target.closest(".filter-pill");
       if (!btn) return;
       var nextFilter = btn.getAttribute("data-filter");
@@ -10079,7 +10325,7 @@
     });
 
     if (concernRow) {
-      concernRow.addEventListener("click", function (e) {
+      concernRow.addEventListener("click", (e) => {
         var btn = e.target.closest(".concern-pill");
         if (!btn) return;
         var nextConcern = btn.getAttribute("data-concern");
@@ -10096,7 +10342,7 @@
       else list.splice(idx, 1);
     }
     if (tagRow) {
-      tagRow.addEventListener("click", function (e) {
+      tagRow.addEventListener("click", (e) => {
         var b = e.target.closest("[data-tag],#inStockToggleBtn");
         if (!b) return;
         if (b === inStockBtn) state.inStock = !state.inStock;
@@ -10106,7 +10352,7 @@
       });
     }
     if (allergenRow) {
-      allergenRow.addEventListener("click", function (e) {
+      allergenRow.addEventListener("click", (e) => {
         var b = e.target.closest("[data-exclude-allergen]");
         if (!b) return;
         toggleListValue(state.excl, b.getAttribute("data-exclude-allergen"));
@@ -10116,7 +10362,7 @@
     }
 
     function selectHasOption(select, value) {
-      return Array.from(select.options || []).some(function (o) {
+      return [...(select.options || [])].some((o) => {
         return o.value === value;
       });
     }
@@ -10148,10 +10394,10 @@
         setOrDrop("sort", state.sort, !sortSelect || state.sort === sortSelect.options[0].value);
         setOrDrop("q", String(state.query || "").trim(), !String(state.query || "").trim());
         var hash = window.location.hash.replace("#", "");
-        var hashIsCategory = categories.some(function (c) {
+        var hashIsCategory = categories.some((c) => {
           return c.id === hash;
         });
-        var hashIsConcern = concerns.some(function (c) {
+        var hashIsConcern = concerns.some((c) => {
           return c.id === hash;
         });
         var query = params.toString();
@@ -10189,7 +10435,7 @@
     }
 
     if (grid) {
-      grid.addEventListener("click", function (e) {
+      grid.addEventListener("click", (e) => {
         var btn = e.target.closest("#resetFiltersBtn");
         if (btn) {
           handleResetFilters();
@@ -10203,7 +10449,7 @@
     }
 
     if (sortSelect) {
-      sortSelect.addEventListener("change", function () {
+      sortSelect.addEventListener("change", () => {
         if (sortSelect.value === state.sort) return;
         state.sort = sortSelect.value;
         renderFromUser();
@@ -10212,7 +10458,7 @@
 
     function warmShopSearch() {
       if (window.YL_SEARCH_INDEX) return;
-      ensureSearchIndexLoaded().then(function () {
+      ensureSearchIndexLoaded().then(() => {
         if (window.YL_SEARCH_INDEX && state.query.trim()) render();
       });
     }
@@ -10259,7 +10505,7 @@
           }
         }, 1500);
       });
-      searchInput.addEventListener("search", function () {
+      searchInput.addEventListener("search", () => {
         warmShopSearch();
         clearTimeout(debounceTimer);
         state.query = searchInput.value;
@@ -10315,7 +10561,7 @@
           searchParams.get("concern");
         if (
           urlConcern &&
-          concerns.some(function (c) {
+          concerns.some((c) => {
             return c.id === urlConcern;
           })
         ) {
@@ -10326,7 +10572,7 @@
         var urlCat = searchParams.get("category") || searchParams.get("filter");
         if (
           urlCat &&
-          categories.some(function (c) {
+          categories.some((c) => {
             return c.id === urlCat;
           })
         ) {
@@ -10349,9 +10595,9 @@
         var readListParam = function (key, root, attr, dest) {
           var raw = searchParams.get(key);
           if (!raw || !root) return;
-          raw.split(",").forEach(function (v) {
+          raw.split(",").forEach((v) => {
             v = v.trim();
-            if (v && root.querySelector("[" + attr + '="' + v + '"]') && dest.indexOf(v) === -1)
+            if (v && root.querySelector("[" + attr + '="' + v + '"]') && !dest.includes(v))
               dest.push(v);
           });
         };
@@ -10381,12 +10627,12 @@
       var hash = window.location.hash.replace("#", "");
       var hashIsCategory =
         hash &&
-        categories.some(function (c) {
+        categories.some((c) => {
           return c.id === hash;
         });
       var hashIsConcern =
         hash &&
-        concerns.some(function (c) {
+        concerns.some((c) => {
           return c.id === hash;
         });
 
@@ -10413,14 +10659,14 @@
       return !!(hashIsCategory || hashIsConcern);
     }
     applyHashFilter();
-    window.addEventListener("hashchange", function () {
+    window.addEventListener("hashchange", () => {
       if (applyHashFilter()) render();
       showSetFromHash();
     });
     /* Back and Forward change the query, not the hash (syncShopUrl turns
        #soaks into ?category=soaks), so the URL went back and the products
        stayed where they were (live audit 2026-12-11). */
-    window.addEventListener("popstate", function () {
+    window.addEventListener("popstate", () => {
       clearFilters();
       if (sortSelect) {
         sortSelect.selectedIndex = 0;
@@ -10438,7 +10684,7 @@
       var wanted = /^#(?:set|bundle)-([a-z0-9-]+)$/.exec(window.location.hash);
       if (!wanted) return;
       var find = function () {
-        return Array.from(qsa('[data-bundle-id="' + wanted[1] + '"]')).filter(function (el) {
+        return Array.from(qsa('[data-bundle-id="' + wanted[1] + '"]')).filter((el) => {
           return el.offsetParent !== null;
         })[0];
       };
@@ -10490,10 +10736,10 @@
         { node: byId("filterRow"), slot: "shopSheetCategorySlot" },
         { node: qs("#shopControls .shop-sort"), slot: "shopSheetSortSlot" },
         { node: byId("shopCount"), slot: "shopMobileCountSlot" }
-      ].filter(function (m) {
+      ].filter((m) => {
         return m.node && byId(m.slot);
       });
-      moves.forEach(function (m) {
+      moves.forEach((m) => {
         m.home = m.node.parentNode;
         m.next = m.node.nextSibling;
       });
@@ -10503,7 +10749,7 @@
       function moveIn() {
         if (onPhone) return;
         onPhone = true;
-        moves.forEach(function (m) {
+        moves.forEach((m) => {
           byId(m.slot).appendChild(m.node);
         });
       }
@@ -10511,7 +10757,7 @@
         if (!onPhone) return;
         onPhone = false;
         if (sheet.open) closeSheet();
-        moves.forEach(function (m) {
+        moves.forEach((m) => {
           if (m.next && m.next.parentNode === m.home) m.home.insertBefore(m.node, m.next);
           else m.home.appendChild(m.node);
         });
@@ -10542,13 +10788,14 @@
       var isOpen = false;
 
       function setExpanded(open) {
-        [filterOpenBtn, sortOpenBtn].forEach(function (b) {
+        [filterOpenBtn, sortOpenBtn].forEach((b) => {
           if (b) b.setAttribute("aria-expanded", open ? "true" : "false");
         });
       }
 
       function openSheet(trigger, focusTarget) {
         lastTrigger = trigger || document.activeElement;
+        sheet._ylOpener = lastTrigger;
         if (typeof sheet.showModal === "function") {
           if (!sheet.open) sheet.showModal();
         } else {
@@ -10587,27 +10834,26 @@
         setExpanded(false);
         var back = lastTrigger;
         lastTrigger = null;
-        /* The phone triggers are display:none at desktop widths, so after a
-           rotate-with-sheet-open the trigger cannot take focus; the search
-           box (always visible) is the nearest sensible landing. */
-        if (
-          back &&
-          typeof back.focus === "function" &&
-          document.contains(back) &&
-          back.offsetParent !== null
-        ) {
-          /* preventScroll: handing focus back to the sticky Filter button
-             walked the page 6px (scroll-padding) every time the sheet
-             closed, changed or not. */
-          try {
-            back.focus({ preventScroll: true });
-          } catch {
-            back.focus();
+        var handedOff =
+          a11y && typeof a11y.hasOtherModalDialog === "function" && a11y.hasOtherModalDialog(sheet);
+        if (!handedOff) {
+          /* The phone triggers are display:none at desktop widths, so after a
+             rotate-with-sheet-open the trigger cannot take focus; the search
+             box (always visible) is the nearest sensible landing. */
+          if (back && back?.focus && document.contains(back) && back.offsetParent !== null) {
+            /* preventScroll: handing focus back to the sticky Filter button
+               walked the page 6px (scroll-padding) every time the sheet
+               closed, changed or not. */
+            try {
+              back.focus({ preventScroll: true });
+            } catch {
+              back.focus();
+            }
+          } else {
+            var landing = byId("shopSearch");
+            if (landing && typeof landing.focus === "function")
+              landing.focus({ preventScroll: true });
           }
-        } else {
-          var landing = byId("shopSearch");
-          if (landing && typeof landing.focus === "function")
-            landing.focus({ preventScroll: true });
         }
         if (anchorWhenSheetCloses) {
           anchorWhenSheetCloses = false;
@@ -10627,7 +10873,7 @@
       /* Escape fires `cancel` then `close`; close() fires `close`; either
          way the one `close` handler restores scroll and focus. */
       sheet.addEventListener("close", afterClose);
-      sheet.addEventListener("click", function (e) {
+      sheet.addEventListener("click", (e) => {
         /* A click on the dialog element itself is a click on the backdrop:
            every real control is inside the header/body/footer wrappers. */
         if (e.target === sheet) closeSheet();
@@ -10635,7 +10881,7 @@
       if (closeBtn) closeBtn.addEventListener("click", closeSheet);
       if (applyBtn) applyBtn.addEventListener("click", closeSheet);
 
-      filterOpenBtn.addEventListener("click", function () {
+      filterOpenBtn.addEventListener("click", () => {
         if (sheet.open) {
           closeSheet();
           return;
@@ -10643,7 +10889,7 @@
         openSheet(filterOpenBtn, closeBtn);
       });
       if (sortOpenBtn) {
-        sortOpenBtn.addEventListener("click", function () {
+        sortOpenBtn.addEventListener("click", () => {
           if (sheet.open) {
             closeSheet();
             return;
@@ -10667,7 +10913,7 @@
     var ledeMoreBtn = byId("shopLedeMoreBtn");
     var ledeEl = byId("shopLede");
     if (ledeMoreBtn && ledeEl) {
-      ledeMoreBtn.addEventListener("click", function () {
+      ledeMoreBtn.addEventListener("click", () => {
         ledeEl.classList.add("is-expanded");
         ledeMoreBtn.hidden = true;
         ledeEl.setAttribute("tabindex", "-1");
@@ -10788,7 +11034,7 @@
     var resizeTimer = null;
     window.addEventListener(
       "resize",
-      function () {
+      () => {
         clearTimeout(resizeTimer);
         resizeTimer = setTimeout(updateAnnouncementCrowding, 150);
       },
@@ -10817,7 +11063,7 @@
     hdrHint = 0;
     if (bottom === hdrBottom) return;
     hdrBottom = bottom;
-    hdrListeners.forEach(function (fn) {
+    hdrListeners.forEach((fn) => {
       fn(bottom);
     });
   }
@@ -10935,7 +11181,7 @@
         } else {
           sSeg.textContent = seasonalMessage;
         }
-        if (typeof sSeg.insertBefore === "function") sSeg.insertBefore(sSep, sSeg.firstChild);
+        if (sSeg.insertBefore) sSeg.insertBefore(sSep, sSeg.firstChild);
         else existing.appendChild(sSep);
         existing.appendChild(sSeg);
       }
@@ -10955,7 +11201,7 @@
         }
         /* The separator travels with its segment so a wrap never strands it; a
            minimal test DOM may lack insertBefore, so fall back to the old order. */
-        if (typeof seg.insertBefore === "function") seg.insertBefore(sep, seg.firstChild);
+        if (seg.insertBefore) seg.insertBefore(sep, seg.firstChild);
         else existing.appendChild(sep);
         existing.appendChild(seg);
       }
@@ -11075,7 +11321,7 @@
           /* Umami sends with keepalive:true, so this survives the reload that
              follows on the very next line -- and the reload is not waiting on
              it either way. */
-          if (typeof window.plausible === "function") window.plausible("App Updated");
+          if (window.plausible) window.plausible("App Updated");
           window.location.reload();
         });
         toast.appendChild(updateBtn);
@@ -11086,7 +11332,7 @@
         dismissBtn.style.marginLeft = "6px";
         dismissBtn.setAttribute("aria-label", "Dismiss");
         dismissBtn.textContent = "\u00d7";
-        dismissBtn.addEventListener("click", function () {
+        dismissBtn.addEventListener("click", () => {
           if (toast && toast.parentNode) toast.parentNode.removeChild(toast);
         });
         toast.appendChild(dismissBtn);
@@ -11234,7 +11480,7 @@
       if (!posts || posts.length === 0) return;
       sectionElem.style.display = "block";
       gridElem.innerHTML = posts
-        .map(function (post) {
+        .map((post) => {
           var altText =
             (post.imageAlt && String(post.imageAlt).trim()) ||
             post.altText ||
@@ -11249,7 +11495,9 @@
               '" class="ugc-product-tag" aria-label="View ' +
               attrEsc(post.productName) +
               ' in shop">' +
-              '  <svg class="yl-icon" aria-hidden="true" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 2L3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4z"/><line x1="3" y1="6" x2="21" y2="6"/><path d="M16 10a4 4 0 0 1-8 0"/></svg> ' +
+              '  <svg class="yl-icon" aria-hidden="true" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">' +
+              _S.bag +
+              "</svg> " +
               attrEsc(post.productName) +
               "</a>";
           }
@@ -11346,7 +11594,7 @@
 
     if (feedId && shouldFetchLiveSocialFeed()) {
       fetch("https://feeds.behold.so/" + encodeURIComponent(feedId))
-        .then(function (res) {
+        .then((res) => {
           if (!res.ok) throw new Error("Behold fetch failed: " + res.status);
           return res.json();
         })
@@ -11358,7 +11606,7 @@
           }
           var defaultUsername = (data && data.username) || "yallternativeliving";
           var normalized = rawPosts
-            .map(function (p) {
+            .map((p) => {
               var isReel = Boolean(p.isReel || p.mediaType === "VIDEO");
               var img =
                 (p.sizes && p.sizes.medium && p.sizes.medium.mediaUrl) ||
@@ -11393,12 +11641,12 @@
                 mediaType: p.mediaType
               };
             })
-            .filter(function (post) {
+            .filter((post) => {
               return Boolean(post.image);
             });
           renderCards(normalized.slice(0, 6));
         })
-        .catch(function () {
+        .catch(() => {
           fallbackToStaticFeed();
         });
     } else {
@@ -11427,6 +11675,34 @@
     });
   })();
   if (journalEngine.initJournalEngine) journalEngine.initJournalEngine();
+  if (!byId("journalApp") && typeof document !== "undefined" && document.querySelectorAll) {
+    var syncStaticJournalDates = () => {
+      var nodes = document.querySelectorAll("[data-post-date]");
+      if (!nodes.length) return;
+      var tx = window?.YL_TRANSLATOR;
+      var lang = tx?.getCurrentLanguage?.() || "en";
+      var loc = lang === "es" ? "es" : "en-US";
+      nodes.forEach((el) => {
+        var iso = el.getAttribute("data-post-date");
+        var d = iso && new Date(iso + (/^\d{4}-\d{2}-\d{2}$/.test(iso) ? "T00:00:00Z" : ""));
+        if (!d || isNaN(d.getTime())) return;
+        el.setAttribute(
+          "data-i18n-vars",
+          JSON.stringify({
+            date: d.toLocaleDateString(loc, {
+              month: "long",
+              day: "numeric",
+              year: "numeric",
+              timeZone: "UTC"
+            })
+          })
+        );
+        tx?.translateNode?.(el, lang);
+      });
+    };
+    syncStaticJournalDates();
+    document.addEventListener("yl-language-changed", syncStaticJournalDates);
+  }
 
   /* ---------- Speculation Rules (instant navigations) ----------
      Browser-level speculative prerender/prefetch based on user intent.
@@ -11668,7 +11944,7 @@
   function pickNextEvent(list, todayStr, nowMs) {
     var now = typeof nowMs === "number" ? nowMs : Date.now();
     var best = null;
-    (list || []).forEach(function (evt) {
+    (list || []).forEach((evt) => {
       if (!evt || !evt.date) return;
       /* Same cutoff the events.html list uses (see the auto-promote block
          above): a multi-day market stays the "next" pop-up through its final
@@ -11725,7 +12001,7 @@
               [MIN, m]
             ]
           : [[MIN, m]];
-    return units.map(function (u, i) {
+    return units.map((u, i) => {
       var n = u[1];
       return {
         unit: u[0][0],
@@ -11762,7 +12038,7 @@
     if (!parts.length) return "Less than a minute until " + details;
     return (
       parts
-        .map(function (p, i) {
+        .map((p, i) => {
           return (
             '<span id="yl-countdown-' +
             p.unit +
@@ -11781,7 +12057,7 @@
   function countdownBannerTime(parts) {
     if (!parts.length) return "Less than a minute";
     return parts
-      .map(function (p) {
+      .map((p) => {
         return p.value + " " + p.word;
       })
       .join(", ");
@@ -11851,7 +12127,7 @@
         ? '<span class="ticker-emoji" aria-hidden="true" style="margin-right: 4px;">' +
           attrEsc(nextEvt.emoji) +
           "</span>"
-        : '<svg class="yl-icon" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"></polygon></svg> ';
+        : '<svg class="yl-icon" width="13" height="13" ' + _S.a + ">" + _S.bolt + "</svg> ";
 
       if (rem <= 0) {
         if (tickerContainer) {
@@ -11944,12 +12220,18 @@
           '  <p class="countdown-card-title">' +
           countdownCardName(nextEvt) +
           "</p>" +
-          '  <p class="event-timer-clock" style="font-size: 1.1rem; margin: 0.2rem 0 0.4rem;"><svg class="yl-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"></circle><polyline points="12 6 12 12 14 14"></polyline></svg> <strong>' +
+          '  <p class="event-timer-clock" style="font-size: 1.1rem; margin: 0.2rem 0 0.4rem;"><svg class="yl-icon" width="16" height="16" ' +
+          _S.a +
+          '><circle cx="12" cy="12" r="10"></circle><polyline points="12 6 12 12 14 14"></polyline></svg> <strong>' +
           timeStr +
           "</strong> until " +
           nextKindWord +
           "</p>" +
-          '  <p class="event-location" style="font-size: 0.85rem; color: var(--paper-dim); margin: 0;"><svg class="yl-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z"></path><circle cx="12" cy="10" r="3"></circle></svg> ' +
+          '  <p class="event-location" style="font-size: 0.85rem; color: var(--paper-dim); margin: 0;"><svg class="yl-icon" width="14" height="14" ' +
+          _S.a +
+          ">" +
+          _S.pin +
+          "</svg> " +
           attrEsc([nextEvt.venue, nextEvt.location].filter(Boolean).join(", ") || "Upstate, SC") +
           "</p>" +
           /* The day and hours, as the card below words them. The banner
@@ -11979,7 +12261,7 @@
       }
       /* update() rewrites both regions, which destroyed the link someone
          had tabbed to and dropped their focus to <body> every 30 seconds. */
-      var holder = [tickerContainer, bannerContainer].filter(function (region) {
+      var holder = [tickerContainer, bannerContainer].filter((region) => {
         return (
           region &&
           document.activeElement &&
@@ -12230,11 +12512,11 @@
     normalizedTokens.forEach(function (norm) {
       if (!norm) return;
       expanded.add(norm);
-      if (seedTokens.indexOf(norm) === -1) seedTokens.push(norm);
+      if (!seedTokens.includes(norm)) seedTokens.push(norm);
       if (Object.prototype.hasOwnProperty.call(SPANISH_SEARCH_ALIASES, norm)) {
         tokenizeQuery(SPANISH_SEARCH_ALIASES[norm]).forEach(function (enTok) {
           expanded.add(enTok);
-          if (seedTokens.indexOf(enTok) === -1) seedTokens.push(enTok);
+          if (!seedTokens.includes(enTok)) seedTokens.push(enTok);
         });
       }
     });
@@ -12290,7 +12572,7 @@
       matchReverse(autoMap, token);
     });
 
-    var result = Array.from(expanded);
+    var result = [...expanded];
     if (canCache && expandCache.size < 2000) {
       expandCache.set(cacheKey, result);
     }
@@ -12317,7 +12599,7 @@
         score += directWeight * 3;
       } else if (targetTokens.includes(tok)) {
         score += directWeight * 2;
-      } else if (tok.length > 2 && lower.indexOf(tok) !== -1) {
+      } else if (tok.length > 2 && lower.includes(tok)) {
         score += directWeight;
       }
     });
@@ -12328,7 +12610,7 @@
         score += synWeight * 3;
       } else if (targetTokens.includes(tok)) {
         score += synWeight * 2;
-      } else if (tok.length > 2 && lower.indexOf(tok) !== -1) {
+      } else if (tok.length > 2 && lower.includes(tok)) {
         score += synWeight;
       }
     });
@@ -12463,7 +12745,7 @@
 
       // "coming soon" / "preorder" / "waitlist" intent: the flag is a boolean, not text,
       // so give upcoming products a direct hit when the query is about what's next.
-      if (prod.comingSoon && expandedTokens.indexOf("soon") !== -1) {
+      if (prod.comingSoon && expandedTokens.includes("soon")) {
         score += 20;
       }
 
@@ -12605,7 +12887,7 @@
            (2026-12 audit). */
         var eventKeywords = "market booth pop-up festival in-person calendar craft show fair pride";
         var keywordHit = queryTokens.some(function (tok) {
-          return eventKeywords.split(" ").indexOf(tok) !== -1;
+          return eventKeywords.split(" ").includes(tok);
         });
         if (keywordHit) score += 16;
         /* ...and synonyms only rank an event, never qualify one: "deodorant"
@@ -12901,7 +13183,9 @@
         return (
           '<button type="button" class="search-chip" data-search-query="' +
           escapeSearchHtml(c.query) +
-          '"><svg class="yl-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
+          '"><svg class="yl-icon" width="16" height="16" ' +
+          _S.a +
+          ">" +
           SEARCH_CHIP_ICONS[c.icon] +
           "</svg><span>" +
           escapeSearchHtml(c.label) +
@@ -12918,7 +13202,9 @@
   function renderNoResultsHtml(query) {
     return (
       '<div class="search-empty-state">' +
-      '  <svg class="yl-icon search-empty-icon" width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>' +
+      '  <svg class="yl-icon search-empty-icon" width="36" height="36" ' +
+      _S.b +
+      '><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>' +
       '  <h3 class="search-empty-title">No potion found for &ldquo;' +
       escapeSearchHtml(query) +
       "&rdquo;</h3>" +
@@ -13041,6 +13327,7 @@
   function initGlobalSearchModal() {
     var modal = byId("global-search-modal");
     if (!modal) return;
+    modal.setAttribute("data-yl-keep-open-on-cart", "1");
 
     var input = byId("globalSearchInput");
     var clearBtn = byId("globalSearchClearBtn");
@@ -13064,6 +13351,15 @@
     });
 
     function openModal(initialQuery) {
+      if (window.YLCart && typeof window.YLCart.close === "function") window.YLCart.close();
+      if (typeof closeWishDrawer === "function") closeWishDrawer();
+      var openNav = qs(".nav-links.open");
+      if (openNav) {
+        var navToggleBtn = qs(".nav-toggle");
+        if (navToggleBtn && typeof navToggleBtn.click === "function") navToggleBtn.click();
+      }
+      modal.removeAttribute("inert");
+      modal._ylCartHandoff = false;
       lastFocusedElement = document.activeElement;
       window.YL_REFRESH_STOCK();
       if (typeof modal.showModal === "function") {
@@ -13122,13 +13418,7 @@
       }
     }
 
-    function closeModal() {
-      if (typeof modal.close === "function") {
-        modal.close();
-      } else {
-        modal.removeAttribute("open");
-      }
-
+    function onSearchModalClosed() {
       var triggers = qsa("#globalSearchTrigger, [data-action='open-global-search']");
       triggers.forEach(function (btn) {
         btn.setAttribute("aria-expanded", "false");
@@ -13149,10 +13439,27 @@
         input.setAttribute("aria-expanded", "false");
       }
 
-      if (lastFocusedElement && typeof lastFocusedElement.focus === "function") {
+      if (
+        !modal._ylCartHandoff &&
+        lastFocusedElement &&
+        typeof lastFocusedElement.focus === "function"
+      ) {
         lastFocusedElement.focus();
       }
+      lastFocusedElement = null;
+      modal._ylCartHandoff = false;
     }
+
+    function closeModal() {
+      if (typeof modal.close === "function") {
+        modal.close();
+      } else {
+        modal.removeAttribute("open");
+      }
+      onSearchModalClosed();
+    }
+
+    modal.addEventListener("close", onSearchModalClosed);
 
     function triggerSearch(query) {
       var trimmed = (query || "").trim();
@@ -13294,7 +13601,11 @@
         html +=
           '  <div class="search-section-header" role="row" id="search-section-products-title">';
         html +=
-          '    <span role="gridcell"><svg class="yl-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 2L3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4z"/><line x1="3" y1="6" x2="21" y2="6"/><path d="M16 10a4 4 0 0 1-8 0"/></svg> Products</span>';
+          '    <span role="gridcell"><svg class="yl-icon" width="16" height="16" ' +
+          _S.a +
+          ">" +
+          _S.bag +
+          "</svg> Products</span>";
         html +=
           '    <span class="search-section-count" role="gridcell">' +
           results.products.length +
@@ -13463,7 +13774,11 @@
         html +=
           '  <div class="search-section-header" role="row" id="search-section-journal-title">';
         html +=
-          '    <span role="gridcell"><svg class="yl-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"/><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"/></svg> ' +
+          '    <span role="gridcell"><svg class="yl-icon" width="16" height="16" ' +
+          _S.a +
+          ">" +
+          _S.book +
+          "</svg> " +
           escapeSearchHtml(jTitle) +
           "</span>";
         html +=
@@ -13486,7 +13801,11 @@
           html += '  <div class="search-item-cell" role="gridcell">';
           html += '    <a href="' + attrEsc(rootAbsLink(art.url)) + '" class="search-item-main">';
           html +=
-            '    <div class="search-faq-icon" aria-hidden="true"><svg class="yl-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"/><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"/></svg></div>';
+            '    <div class="search-faq-icon" aria-hidden="true"><svg class="yl-icon" width="18" height="18" ' +
+            _S.a +
+            ">" +
+            _S.book +
+            "</svg></div>";
           html += '    <div class="search-item-info">';
           html += '      <h4 class="search-item-title">' + escapeSearchHtml(art.title) + "</h4>";
           html += '      <div class="search-item-meta">';
@@ -13516,7 +13835,9 @@
         html += '<div class="search-results-section" role="rowgroup">';
         html += '  <div class="search-section-header" role="row" id="search-section-events-title">';
         html +=
-          '    <span role="gridcell"><svg class="yl-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg> Markets &amp; Events</span>';
+          '    <span role="gridcell"><svg class="yl-icon" width="16" height="16" ' +
+          _S.a +
+          '><rect x="3" y="4" width="18" height="18" rx="2" ry="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg> Markets &amp; Events</span>';
         html +=
           '    <span class="search-section-count" role="gridcell">' +
           results.events.length +
@@ -13578,7 +13899,11 @@
         html += '<div class="search-results-section" role="rowgroup">';
         html += '  <div class="search-section-header" role="row" id="search-section-faq-title">';
         html +=
-          '    <span role="gridcell"><svg class="yl-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg> FAQ &amp; Help</span>';
+          '    <span role="gridcell"><svg class="yl-icon" width="16" height="16" ' +
+          _S.a +
+          ">" +
+          _S.help +
+          "</svg> FAQ &amp; Help</span>";
         html +=
           '    <span class="search-section-count" role="gridcell">' +
           results.faq.length +
@@ -13599,7 +13924,11 @@
           html += '  <div class="search-item-cell" role="gridcell">';
           html += '    <a href="' + attrEsc(rootAbsLink(f.url)) + '" class="search-item-main">';
           html +=
-            '    <div class="search-faq-icon" aria-hidden="true"><svg class="yl-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg></div>';
+            '    <div class="search-faq-icon" aria-hidden="true"><svg class="yl-icon" width="18" height="18" ' +
+            _S.a +
+            ">" +
+            _S.help +
+            "</svg></div>";
           html += '    <div class="search-item-info">';
           html += '      <h4 class="search-item-title">' + escapeSearchHtml(f.question) + "</h4>";
           if (f.category) {
@@ -14110,421 +14439,93 @@
   }
   initGlobalSearchModal();
 
-  /* ==================== SPECULATIVE HOVER PREFETCH CONTROLLER (M3) ==================== */
-  function initHoverPrefetch() {
-    if (typeof document === "undefined" || typeof window === "undefined") {
-      return {
-        prefetchUrl: function () {},
-        getPrefetchedUrls: function () {
-          return [];
-        },
-        isPrefetched: function () {
-          return false;
-        },
-        clearPrefetchCache: function () {},
-        _canPrefetch: function () {
-          return false;
-        },
-        _getCleanCandidateUrl: function () {
-          return null;
-        }
-      };
+  /* ---------- Speculative hover prefetch & Recently Viewed (assets/js/browsing-extras.js) ---------- */
+  var browsingExtras = null;
+  function ensureBrowsingExtras(fn) {
+    if (!browsingExtras && typeof fn === "function") {
+      browsingExtras = fn({
+        byId: byId,
+        qs: qs,
+        attrEsc: attrEsc,
+        formatMoney: formatMoney,
+        getProductMap: getProductMap,
+        safeImageSrc: safeImageSrc,
+        rootAbsImage: rootAbsImage
+      });
     }
-
-    var prefetchedUrls = new Set();
-    var hoverTimer = null;
-    var currentCandidateUrl = null;
-    var DEBOUNCE_MS = 65;
-
-    function canPrefetch() {
-      var conn = navigator.connection;
-      if (conn) {
-        if (conn.saveData === true) return false;
-        var et = String(conn.effectiveType || "").toLowerCase();
-        if (et === "slow-2g" || et === "2g" || et === "3g") return false;
-      }
-      return true;
-    }
-
-    function getCleanCandidateUrl(linkEl) {
-      if (!linkEl) return null;
-      var href = linkEl.getAttribute("href");
-      if (!href || typeof href !== "string") return null;
-      var trimmed = href.trim();
-      if (
-        !trimmed ||
-        trimmed.startsWith("#") ||
-        trimmed.startsWith("javascript:") ||
-        trimmed.startsWith("mailto:") ||
-        trimmed.startsWith("tel:") ||
-        trimmed.startsWith("blob:") ||
-        trimmed.startsWith("data:")
-      ) {
-        return null;
-      }
-      if (linkEl.getAttribute("rel") && linkEl.getAttribute("rel").includes("nofollow")) {
-        return null;
-      }
-      if (linkEl.hasAttribute("download") || linkEl.hasAttribute("data-no-prefetch")) {
-        return null;
-      }
-
-      try {
-        var resolved = new URL(linkEl.href, window.location.href);
-        if (resolved.origin !== window.location.origin) return null;
-        if (
-          resolved.pathname.startsWith("/api/") ||
-          resolved.pathname.startsWith("/admin") ||
-          resolved.pathname.startsWith("/.netlify/")
-        ) {
-          return null;
-        }
-        if (
-          resolved.pathname === window.location.pathname &&
-          resolved.search === window.location.search
-        ) {
-          return null;
-        }
-        return resolved.pathname + resolved.search;
-      } catch {
-        return null;
-      }
-    }
-
-    function prefetchUrl(url) {
-      if (!url || typeof url !== "string" || prefetchedUrls.has(url) || !canPrefetch()) {
-        return false;
-      }
-      prefetchedUrls.add(url);
-
-      try {
-        /* Always <link rel=prefetch>, never a per-URL inline speculationrules
-           script: the hash-based CSP refuses that (Chrome ignores
-           'inline-speculation-rules' once hashes are listed), every refusal
-           posted a CSP report -- one per hovered or focused link -- and the
-           prefetch never happened (2026-12 audit). The page's own hashed
-           document rules still cover speculation-capable browsers. */
-        var link = document.createElement("link");
-        link.rel = "prefetch";
-        link.href = url;
-        link.as = "document";
-        document.head.appendChild(link);
-        return true;
-      } catch {
-        return false;
-      }
-    }
-
-    function onPointerEnter(e) {
-      if (!e.target || typeof e.target.closest !== "function") return;
-      var link = e.target.closest("a[href]");
-      if (!link) return;
-      var url = getCleanCandidateUrl(link);
-      if (!url || prefetchedUrls.has(url)) return;
-
-      if (hoverTimer) {
-        clearTimeout(hoverTimer);
-        hoverTimer = null;
-      }
-      currentCandidateUrl = url;
-      hoverTimer = setTimeout(function () {
-        if (currentCandidateUrl === url) {
-          prefetchUrl(url);
-        }
-      }, DEBOUNCE_MS);
-    }
-
-    function onPointerLeave(e) {
-      if (!e.target || typeof e.target.closest !== "function") return;
-      var link = e.target.closest("a[href]");
-      if (link) {
-        if (hoverTimer) {
-          clearTimeout(hoverTimer);
-          hoverTimer = null;
-        }
-        currentCandidateUrl = null;
-      }
-    }
-
-    document.addEventListener("pointerenter", onPointerEnter, { capture: true, passive: true });
-    document.addEventListener("pointerleave", onPointerLeave, { capture: true, passive: true });
-    document.addEventListener("focusin", onPointerEnter, { capture: true, passive: true });
-    document.addEventListener("focusout", onPointerLeave, { capture: true, passive: true });
-
-    return {
-      prefetchUrl: prefetchUrl,
-      getPrefetchedUrls: function () {
-        return Array.from(prefetchedUrls);
-      },
-      isPrefetched: function (url) {
-        return prefetchedUrls.has(url);
-      },
-      clearPrefetchCache: function () {
-        prefetchedUrls.clear();
-        if (hoverTimer) {
-          clearTimeout(hoverTimer);
-          hoverTimer = null;
-        }
-        currentCandidateUrl = null;
-      },
-      _canPrefetch: canPrefetch,
-      _getCleanCandidateUrl: getCleanCandidateUrl
-    };
+    return browsingExtras;
   }
-
-  /* ---------- Recently Viewed Products (localStorage + scroll-snap carousel) ---------- */
-  var RECENTLY_VIEWED_KEY = "yl-recently-viewed";
-  var MAX_RECENTLY_VIEWED = 8;
-  var recentlyViewedCache = null;
-
-  /**
-   * Retrieves the current list of recently viewed product objects from cache / localStorage.
-   *
-   * @return {!Array<!Object>} Array of recently viewed product objects.
-   */
+  if (typeof window !== "undefined" && window.YL_BROWSING_EXTRAS) {
+    ensureBrowsingExtras(window.YL_BROWSING_EXTRAS);
+  } else if (typeof module !== "undefined" && module.exports && typeof require === "function") {
+    ensureBrowsingExtras(require("./browsing-extras.js"));
+  }
   function getRecentlyViewed() {
-    if (recentlyViewedCache !== null) return recentlyViewedCache;
-    try {
-      var raw = localStorage.getItem(RECENTLY_VIEWED_KEY);
-      recentlyViewedCache = raw ? JSON.parse(raw) : [];
-      if (!Array.isArray(recentlyViewedCache)) recentlyViewedCache = [];
-    } catch {
-      recentlyViewedCache = [];
-    }
-    return recentlyViewedCache;
+    return browsingExtras ? browsingExtras.getRecentlyViewed() : [];
   }
-
-  /**
-   * Records a product visit in localStorage["yl-recently-viewed"].
-   * Deduplicates by product ID, unshifts to index 0, caps at 8 items.
-   * Handles private browsing mode / storage quota errors safely.
-   *
-   * @param {!Object} product The product details to record.
-   * @return {!Array<!Object>} The updated list of recently viewed items.
-   */
   function recordRecentlyViewed(product) {
-    if (!product || typeof product !== "object" || !product.id) {
-      return getRecentlyViewed();
-    }
-    var list = getRecentlyViewed().slice();
-    list = list.filter(function (item) {
-      return item && item.id !== product.id;
-    });
-    var entry = {
-      id: String(product.id),
-      name: product.name ? String(product.name) : String(product.id),
-      price: typeof product.price === "number" ? product.price : parseFloat(product.price) || 0,
-      image: product.image ? String(product.image).replace(/^\.\.\//, "") : "",
-      category: product.category ? String(product.category) : "",
-      timestamp: typeof product.timestamp === "number" ? product.timestamp : Date.now()
-    };
-    if (product.priceRange) {
-      entry.priceRange = String(product.priceRange);
-    }
-    list.unshift(entry);
-    if (list.length > MAX_RECENTLY_VIEWED) {
-      list = list.slice(0, MAX_RECENTLY_VIEWED);
-    }
-    recentlyViewedCache = list;
-    try {
-      localStorage.setItem(RECENTLY_VIEWED_KEY, JSON.stringify(list));
-    } catch {
-      /* storage unavailable or quota exceeded */
-    }
-    return list;
+    return browsingExtras ? browsingExtras.recordRecentlyViewed(product) : [];
   }
-
-  /**
-   * Renders the Recently Viewed Carousel into #recently-viewed-section (shop.html)
-   * or #pdpRecentlyViewedSection (PDP pages) if >= 2 items are available.
-   */
   function renderRecentlyViewedCarousel() {
-    var shopSection = byId("recently-viewed-section");
-    var pdpSection = byId("pdpRecentlyViewedSection");
-    if (!shopSection && !pdpSection) return;
-
+    if (browsingExtras) browsingExtras.renderRecentlyViewedCarousel();
+  }
+  function initHoverPrefetch() {
+    if (browsingExtras) return browsingExtras.initHoverPrefetch();
+    return {
+      prefetchUrl: function () {
+        return false;
+      },
+      getPrefetchedUrls: function () {
+        return [];
+      },
+      isPrefetched: function () {
+        return false;
+      },
+      clearPrefetchCache: function () {},
+      _canPrefetch: function () {
+        return false;
+      },
+      _getCleanCandidateUrl: function () {
+        return null;
+      }
+    };
+  }
+  function initRecentlyViewed() {
+    if (typeof document === "undefined") return;
     var isPdp =
-      (typeof document !== "undefined" &&
-        document.body &&
-        document.body.classList.contains("pdp-page")) ||
-      (!!pdpSection && !shopSection);
-    var currentPdpId = "";
+      (document.body && document.body.classList.contains("pdp-page")) || !!qs(".pdp-layout");
     if (
       isPdp &&
       typeof window !== "undefined" &&
       window.location &&
       typeof window.location.pathname === "string"
     ) {
-      currentPdpId = window.location.pathname
+      var pathId = window.location.pathname
         .split("/")
         .pop()
         .replace(".html", "")
         .replace(/^[#/]/, "");
-    }
-
-    /* Every id here becomes "products/<id>.html" below. The list comes out
-       of localStorage, which another script on the origin (or the visitor)
-       can write, so an id is only usable if it looks like the product slugs
-       the build actually emits. Anything else is dropped, not escaped into a
-       link that goes nowhere. */
-    var list = getRecentlyViewed().filter(function (item) {
-      return item && typeof item.id === "string" && /^[a-z0-9-]+$/.test(item.id);
-    });
-    var displayList = list;
-    if (isPdp && currentPdpId) {
-      displayList = list.filter(function (item) {
-        return item && item.id !== currentPdpId;
-      });
-    }
-
-    var targetSection = isPdp ? pdpSection || shopSection : shopSection;
-    if (!targetSection) return;
-
-    var track =
-      targetSection.querySelector(".recently-viewed-track") ||
-      targetSection.querySelector("#recentlyViewedTrack") ||
-      targetSection.querySelector("#pdpRecentlyViewedTrack");
-
-    if (displayList.length < 2) {
-      targetSection.hidden = true;
-      targetSection.setAttribute("hidden", "");
-      if (track) track.innerHTML = "";
-      return;
-    }
-
-    targetSection.hidden = false;
-    targetSection.removeAttribute("hidden");
-    if (!track) return;
-
-    var catLabels = {
-      apparel: "Apparel",
-      salves: "Salves & Balms",
-      body: "Body & Skin",
-      soaks: "Soaks",
-      potions: "Potions & Spellwork",
-      ritual: "Ritual & Home",
-      "gift-cards": "Gift Cards"
-    };
-
-    var html = displayList
-      .map(function (item) {
-        var cat = catLabels[item.category] || item.category || "Handmade";
-        var imgSrc = item.image || "assets/img/logo.png";
-        if (
-          isPdp &&
-          !imgSrc.startsWith("http") &&
-          !imgSrc.startsWith("../") &&
-          !imgSrc.startsWith("/")
-        ) {
-          imgSrc = "../" + imgSrc;
-        }
-        var pdpUrl = (isPdp ? "" : "products/") + attrEsc(item.id) + ".html";
-        var priceDisplay = item.priceRange ? attrEsc(item.priceRange) : formatMoney(item.price);
-
-        var liveRvMap = getProductMap();
-        var liveRvProd = liveRvMap ? liveRvMap.get(item.id) : null;
-        var trustedImg = liveRvProd && liveRvProd.image ? liveRvProd.image : safeImageSrc(imgSrc);
-        return (
-          '<div class="card recently-viewed-card" data-id="' +
-          attrEsc(item.id) +
-          '">' +
-          '  <div class="recently-viewed-media">' +
-          '    <a href="' +
-          pdpUrl +
-          '" tabindex="-1" aria-hidden="true">' +
-          '      <img class="recently-viewed-img" src="' +
-          attrEsc(rootAbsImage(trustedImg)) +
-          '" alt="' +
-          attrEsc(item.name) +
-          '" width="240" height="240" loading="lazy">' +
-          "    </a>" +
-          "  </div>" +
-          '  <div class="recently-viewed-body">' +
-          '    <span class="recently-viewed-cat">' +
-          attrEsc(cat) +
-          "</span>" +
-          '    <h3 class="recently-viewed-title"><a href="' +
-          pdpUrl +
-          '">' +
-          attrEsc(item.name) +
-          "</a></h3>" +
-          '    <div class="recently-viewed-foot">' +
-          '      <span class="price">' +
-          priceDisplay +
-          "</span>" +
-          '      <a href="' +
-          pdpUrl +
-          '" class="btn btn-outline btn-sm recently-viewed-btn">View</a>' +
-          "    </div>" +
-          "  </div>" +
-          "</div>"
-        );
-      })
-      .join("");
-
-    track.innerHTML = html;
-  }
-
-  /**
-   * Initializes recently viewed recording on PDP and renders carousels.
-   */
-  function initRecentlyViewed() {
-    if (typeof document === "undefined") return;
-
-    var isPdp =
-      (document.body && document.body.classList.contains("pdp-page")) || !!qs(".pdp-layout");
-
-    if (isPdp) {
-      var pathId = "";
-      if (
-        typeof window !== "undefined" &&
-        window.location &&
-        typeof window.location.pathname === "string"
-      ) {
-        pathId = window.location.pathname
-          .split("/")
-          .pop()
-          .replace(".html", "")
-          .replace(/^[#/]/, "");
-      }
-      /* Product View: fires once per PDP load, with the product id so a
-         real dashboard can build a "viewed but never added to cart" funnel
-         step alongside the existing Add to Cart / Checkout Start / Purchase
-         events. window.plausible is the Umami adapter defined at the top of
-         this file -- always present once main.js has run, guarded here the
-         same way every other call site is (absent under file://, or with an
-         ad/tracker blocker) so a missing adapter never throws or blocks the
-         page. */
       if (pathId && typeof window.plausible === "function") {
         window.plausible("Product View", { props: { product: pathId } });
       }
-
-      var pMap = getProductMap();
-      var prod = pMap.get(pathId);
-      if (!prod && window.YL_SEARCH_INDEX && Array.isArray(window.YL_SEARCH_INDEX.products)) {
-        prod = window.YL_SEARCH_INDEX.products.find(function (p) {
-          return p && p.id === pathId;
-        });
-      }
-      if (prod) {
-        recordRecentlyViewed(prod);
-      } else if (pathId) {
-        var titleEl = qs(".pdp-title") || qs("h1");
-        var priceEl = qs(".pdp-price");
-        var imgEl = qs(".pdp-main-image");
-        var catEl = qs(".pdp-details .eyebrow");
-        var domProduct = {
-          id: pathId,
-          name: titleEl ? titleEl.textContent.trim() : pathId,
-          price: priceEl ? parseFloat(priceEl.textContent.replace(/[^0-9.]/g, "")) || 0 : 0,
-          image: imgEl ? imgEl.getAttribute("src") : "",
-          category: catEl ? catEl.textContent.trim().toLowerCase() : ""
-        };
-        recordRecentlyViewed(domProduct);
-      }
     }
-
-    renderRecentlyViewedCarousel();
+    if (browsingExtras) {
+      browsingExtras.initRecentlyViewed();
+      return;
+    }
+    if (!qs("script[data-yl-browsing-extras]")) {
+      var s = document.createElement("script");
+      s.src = "/assets/js/browsing-extras.js?v=2.0";
+      s.async = true;
+      s.setAttribute("data-yl-browsing-extras", "1");
+      s.onload = function () {
+        if (ensureBrowsingExtras(window.YL_BROWSING_EXTRAS)) {
+          browsingExtras.initRecentlyViewed();
+          browsingExtras.initHoverPrefetch();
+        }
+      };
+      (document.head || document.body || document.documentElement).appendChild(s);
+    }
   }
 
   /**
@@ -14641,8 +14642,7 @@
       var pageThisCb = pageRitual
         ? pageRitual.querySelector(".pdp-ritual-checkbox[disabled]")
         : null;
-      var pageThisRow =
-        pageThisCb && pageThisCb.closest ? pageThisCb.closest(".pdp-ritual-item") : null;
+      var pageThisRow = pageThisCb?.closest?.(".pdp-ritual-item");
       var pagePid = pageThisRow ? pageThisRow.getAttribute("data-product-id") : null;
       if (pagePid === product.id) {
         var pdpRadio = qs('.pdp-variant-group input[type="radio"]:checked');
@@ -14814,8 +14814,14 @@
       '<button type="button" class="btn btn-primary btn-sm pdp-ritual-add-btn" data-ritual-ids="' +
       attrEsc(allIds) +
       '">' +
-      '<svg class="yl-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="8" cy="21" r="1"/><circle cx="19" cy="21" r="1"/><path d="M2.05 2.05h2l2.66 12.42a2 2 0 0 0 2 1.58h9.78a2 2 0 0 0 1.95-1.57l1.65-7.43H5.12"/></svg>' +
-      '<span>Add All to Cart · <span class="ritual-btn-price">' +
+      '<svg class="yl-icon" width="16" height="16" ' +
+      _S.a +
+      ">" +
+      _S.cart +
+      "</svg>" +
+      "<span>" +
+      attrEsc(tr("pdp.addAllToCart", null, "Add All to Cart")) +
+      ' · <span class="ritual-btn-price">' +
       formatMoney(total) +
       "</span></span>" +
       "</button>" +
@@ -14868,7 +14874,7 @@
     }
     if (!chosen) {
       var thisItem = section ? section.querySelector(".pdp-ritual-checkbox[disabled]") : null;
-      var thisRow = thisItem && thisItem.closest ? thisItem.closest(".pdp-ritual-item") : null;
+      var thisRow = thisItem?.closest?.(".pdp-ritual-item");
       var current = thisRow ? thisRow.getAttribute("data-product-id") : null;
       var radio = qs('.pdp-variant-group input[type="radio"]:checked');
       if (radio && document.body.classList.contains("pdp-page") && current === product.id) {
@@ -14895,6 +14901,13 @@
   }
 
   var pdpRitualRefresh = null;
+  var modalRitualRefresh = null;
+  if (typeof document !== "undefined" && typeof document.addEventListener === "function") {
+    document.addEventListener("yl-language-changed", function () {
+      if (pdpRitualRefresh) pdpRitualRefresh();
+      if (modalRitualRefresh) modalRitualRefresh();
+    });
+  }
 
   function initPdpRitualSection(containerEl) {
     if (typeof document === "undefined") return;
@@ -14916,7 +14929,7 @@
     function syncThisItemSelectFromPdp() {
       if (containerEl || !document.body.classList.contains("pdp-page")) return;
       var thisCb = section.querySelector(".pdp-ritual-checkbox[disabled]");
-      var thisRow = thisCb && thisCb.closest ? thisCb.closest(".pdp-ritual-item") : null;
+      var thisRow = thisCb?.closest?.(".pdp-ritual-item");
       var thisGroup = thisRow ? thisRow.querySelector(".pdp-ritual-variant-group") : null;
       if (!thisGroup) return;
       var radio = qs('.pdp-details .pdp-variant-group input[type="radio"]:checked');
@@ -14934,7 +14947,7 @@
        sold out leaves the block; if this product has, the block goes. */
     function priceItems() {
       var pMap = getProductMap();
-      checkboxes = Array.from(checkboxes).filter(function (cb) {
+      checkboxes = [...checkboxes].filter(function (cb) {
         var row = cb.closest(".pdp-ritual-item");
         var product = row && pMap ? pMap.get(row.getAttribute("data-product-id")) : null;
         if (!product) return true;
@@ -14983,31 +14996,26 @@
 
       if (addBtn) {
         var iconSvg =
-          '<svg class="yl-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="8" cy="21" r="1"/><circle cx="19" cy="21" r="1"/><path d="M2.05 2.05h2l2.66 12.42a2 2 0 0 0 2 1.58h9.78a2 2 0 0 0 1.95-1.57l1.65-7.43H5.12"/></svg>';
-        if (count === totalAvailable) {
-          addBtn.innerHTML =
-            iconSvg +
-            '<span>Add All to Cart · <span class="ritual-btn-price">' +
-            formatMoney(sum) +
-            "</span></span>";
-        } else if (count > 1) {
-          addBtn.innerHTML =
-            iconSvg +
-            "<span>Add Selected (" +
-            count +
-            ') to Cart · <span class="ritual-btn-price">' +
-            formatMoney(sum) +
-            "</span></span>";
-        } else if (count === 1) {
-          addBtn.innerHTML =
-            iconSvg +
-            '<span>Add Item to Cart · <span class="ritual-btn-price">' +
-            formatMoney(sum) +
-            "</span></span>";
-        } else {
-          addBtn.innerHTML =
-            iconSvg + '<span>Select Items · <span class="ritual-btn-price">$0</span></span>';
-        }
+          '<svg class="yl-icon" width="18" height="18" ' + _S.a + ">" + _S.cart + "</svg>";
+        var label =
+          count === totalAvailable
+            ? tr("pdp.addAllToCart", null, "Add All to Cart")
+            : count > 1
+              ? tr(
+                  "tpl.addSelectedToCart",
+                  { count: count },
+                  "Add Selected (" + count + ") to Cart"
+                )
+              : count === 1
+                ? tr("pdp.addItemToCart", null, "Add Item to Cart")
+                : tr("pdp.selectItems", null, "Select Items");
+        addBtn.innerHTML =
+          iconSvg +
+          "<span>" +
+          attrEsc(label) +
+          ' · <span class="ritual-btn-price">' +
+          (count > 0 ? formatMoney(sum) : "$0") +
+          "</span></span>";
         addBtn.disabled = count === 0;
       }
 
@@ -15066,6 +15074,10 @@
       qsa('.pdp-details .pdp-variant-group input[type="radio"]').forEach(function (radio) {
         radio.addEventListener("change", updateTotals);
       });
+    } else {
+      modalRitualRefresh = function () {
+        if (section.isConnected) updateTotals();
+      };
     }
 
     if (addBtn) {
@@ -15197,7 +15209,7 @@
           (stickyGroup && stickyGroup.querySelector('input[type="radio"]:checked')) ||
           (stickyGroup && stickyGroup.querySelector('input[type="radio"]')) ||
           stickySheetClose;
-        if (target && typeof target.focus === "function") target.focus();
+        target?.focus?.();
       } else if (restoreFocus && typeof stickyTrigger.focus === "function") {
         stickyTrigger.focus();
       }
@@ -15325,12 +15337,17 @@
           e.preventDefault();
           setStickySheetOpen(false, true);
         } else if ((e.key === "Enter" || e.key === " ") && e.target && e.target.type === "radio") {
+          e.preventDefault();
+          if (!e.target.disabled && !e.target.checked) {
+            e.target.checked = true;
+            syncVariant(e.target, stickyGroup, mainSelect);
+          }
           setStickySheetOpen(false, true);
         }
       });
       document.addEventListener("click", function (e) {
         if (stickySheet.hidden) return;
-        if (stickyBar.contains(e.target)) return;
+        if (stickySheet.contains(e.target) || stickyTrigger.contains(e.target)) return;
         setStickySheetOpen(false, false);
       });
     }
@@ -15342,11 +15359,17 @@
         syncVariant(radio, stickyGroup, mainSelect);
       });
       stickyGroup.addEventListener("click", function (e) {
-        var opt = e.target && e.target.closest ? e.target.closest(".pdp-variant-option") : null;
-        if (!opt || !stickySheet || stickySheet.hidden) return;
-        if (e.target && e.target.type === "radio") {
-          setStickySheetOpen(false, true);
+        if (!(e.detail > 0) || !stickySheet || stickySheet.hidden) return;
+        var opt = e.target?.closest?.(".pdp-variant-option");
+        if (!opt) return;
+        var radio = opt.querySelector ? opt.querySelector('input[type="radio"]') : null;
+        if (!radio || radio.disabled) return;
+        if (typeof e.preventDefault === "function") e.preventDefault();
+        if (!radio.checked) {
+          radio.checked = true;
+          syncVariant(radio, stickyGroup, mainSelect);
         }
+        setStickySheetOpen(false, true);
       });
     }
 
@@ -15472,6 +15495,43 @@
     }
   }
 
+  function syncPdpPointsBadge(unitPrice, qty) {
+    var doc = document;
+    var badge = doc.querySelector(".pdp-price-row .alt-points-badge");
+    if (!badge) return;
+    var loyalty = getLoyaltyConfig();
+    if (!loyalty.enabled) {
+      badge.hidden = true;
+      return;
+    }
+    badge.hidden = false;
+    var price = unitPrice;
+    if (typeof price !== "number" || !isFinite(price)) {
+      var priceEl =
+        doc.querySelector(".pdp-details .pdp-price") || doc.querySelector(".pdp-price-row .price");
+      var valEl =
+        priceEl && typeof priceEl.querySelector === "function"
+          ? priceEl.querySelector(".pdp-price-value")
+          : null;
+      var rawText = valEl || priceEl ? String((valEl || priceEl).textContent || "") : "";
+      price = parseFloat(rawText.replace(/[^0-9.]/g, "")) || 0;
+      if (!price) {
+        var addBtn = byId("pdpAddToCart") || doc.querySelector(".pdp-details .yl-add-item");
+        price = parseFloat(addBtn && addBtn.getAttribute("data-item-price")) || 0;
+      }
+    }
+    var qtyEl = byId("pdpQty");
+    var q =
+      typeof qty === "number" && isFinite(qty) ? qty : parseInt(qtyEl && qtyEl.value, 10) || 1;
+    var pts = loyaltyPointsForPrice(price, q, loyalty);
+    var ptsVal = typeof badge.querySelector === "function" ? badge.querySelector(".pts-val") : null;
+    if (ptsVal) {
+      ptsVal.textContent = String(pts);
+    } else {
+      badge.textContent = loyalty.emoji + " Earn " + pts + " " + loyalty.name;
+    }
+  }
+
   function updatePdpVariantDom(val, newPrice, basePrice, optImg, soldOut, updateUrl) {
     var doc = document;
     var formattedPrice = formatMoney(newPrice);
@@ -15484,6 +15544,7 @@
       if (priceVal) priceVal.textContent = formattedPrice.slice(1);
       else mainPrice.textContent = formattedPrice;
     }
+    syncPdpPointsBadge(newPrice);
     var stickyBar = doc.getElementById("pdpStickyBar");
     var stickyPrice = stickyBar && stickyBar.querySelector(".pdp-sticky-price");
     if (stickyPrice) stickyPrice.textContent = formattedPrice;
@@ -15514,8 +15575,7 @@
       if (mainImgEl) mainImgEl.src = optImg;
     }
     syncPdpVariantActions(val, Boolean(soldOut));
-    var pdpWishBtn =
-      typeof doc.querySelector === "function" ? doc.querySelector(".pdp-wish-btn[data-id]") : null;
+    var pdpWishBtn = doc?.querySelector?.(".pdp-wish-btn[data-id]") ?? null;
     if (pdpWishBtn) syncWishButtons(pdpWishBtn.getAttribute("data-id"));
     if (updateUrl) syncPdpVariantUrl(val);
   }
@@ -15599,7 +15659,7 @@
     }
 
     if (mainSelect && mainSelect.options) {
-      var opts = Array.from(mainSelect.options);
+      var opts = [...mainSelect.options];
       var matchedOpt = matchVariantOption(opts, rawParam);
       if (matchedOpt) {
         mainSelect.value = matchedOpt.value;
@@ -15643,6 +15703,12 @@
     return make({
       qsa: qsa,
       attrEsc: attrEsc,
+      i18nTplAttr: i18nTplAttr,
+      i18nTr: i18nTr,
+      variantAttrs: variantAttrs,
+      onLang: function (fn) {
+        document.addEventListener("yl-language-changed", fn);
+      },
       rootAbsLink: rootAbsLink,
       rootAbsImage: rootAbsImage,
       getProductMap: getProductMap,
@@ -15668,10 +15734,9 @@
   function initViewTransitionTrigger() {
     if (typeof document === "undefined") return;
     document.addEventListener("click", function (e) {
-      var link =
-        e.target && e.target.closest ? e.target.closest(".card-title-link, .card-media a") : null;
+      var link = e.target?.closest?.(".card-title-link, .card-media a");
       if (!link) return;
-      var card = typeof link.closest === "function" ? link.closest(".card") : null;
+      var card = link?.closest?.(".card") ?? null;
       var cardImg =
         card && typeof card.querySelector === "function"
           ? card.querySelector(".card-media img")
@@ -15697,7 +15762,7 @@
   function initPdpPage() {
     /* The PDP heart is static markup (aria-pressed="false"); reflect the
        saved state on load or the first tap silently un-saves the item. */
-    if (typeof syncWishButtons === "function") syncWishButtons();
+    syncWishButtons?.();
     if (typeof document === "undefined") return;
     var layout = qs(".pdp-layout");
     if (!layout) return;
@@ -15727,7 +15792,9 @@
         .forEach(function (buyBtn) {
           buyBtn.setAttribute("data-item-quantity", String(q));
         });
+      syncPdpPointsBadge(undefined, q);
     }
+    syncPdpPointsBadge();
     if (qtyInput) {
       qtyInput.addEventListener("change", function () {
         applyQty(parseInt(qtyInput.value, 10));
@@ -15905,7 +15972,9 @@
     var products = (window.YL_PRODUCTS && window.YL_PRODUCTS.products) || [];
     if (!pdpId || !products.length) return;
     fetchLiveInventory(products, function () {
-      applyLiveStockToPdp(getProductMap().get(pdpId));
+      var cur = getProductMap().get(pdpId);
+      applyLiveStockToPdp(cur);
+      syncPdpBundlesSection(cur);
       if (pdpCtaRewatch) pdpCtaRewatch();
       // "You might also like" is built with the page: mark what has since gone.
       qsa(".related-card").forEach(function (card) {
@@ -16179,6 +16248,9 @@
       initPdpVariantDeepLink: initPdpVariantDeepLink,
       sanitizeOrderRef: sanitizeOrderRef,
       prefillContactOrderRef: prefillContactOrderRef,
+      normalizeContactTopic: normalizeContactTopic,
+      syncContactTopic: syncContactTopic,
+      getContactFallbackEmail: getContactFallbackEmail,
       getCompareIds: productCompare ? productCompare.getCompareIds : getCompareIds,
       toggleCompareId: productCompare ? productCompare.toggleCompareId : null,
       clearCompareIds: productCompare ? productCompare.clearCompareIds : null,
@@ -16223,9 +16295,9 @@
         wishUndoState = null;
         wishStatusMessage = "";
         cachedTheme = null;
-        if (typeof utils.resetProductMapCache === "function") utils.resetProductMapCache();
+        utils?.resetProductMapCache?.();
         searchIndexCache = null;
-        recentlyViewedCache = null;
+        if (browsingExtras && browsingExtras._reset) browsingExtras._reset();
         if (tokenQueryCache) tokenQueryCache.clear();
         if (expandCache) expandCache.clear();
         if (searchResultCache) searchResultCache.clear();

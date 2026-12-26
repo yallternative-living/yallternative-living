@@ -206,6 +206,7 @@ import {
   isAllowedOrigin,
   json,
   preflight,
+  readJson,
   stripControlChars
 } from "./routes/http.js";
 import { checkRateLimit } from "./state/rate-limit.js";
@@ -216,9 +217,11 @@ import { checkRateLimit } from "./state/rate-limit.js";
 import {
   STRIPE_API_VERSION,
   cancelPaymentIntent,
+  stripeGet,
   deleteCoupon,
   expireSession,
-  stripePost
+  stripePost,
+  stripePostDetailed
 } from "./routes/stripe.js";
 import { isGiftCardCode } from "./routes/gift-cards.js";
 import {
@@ -271,14 +274,17 @@ import {
   handleNewsletterSignup,
   handleUnsubscribe,
   handleUnsubscribeGet,
-  handleWelcomeCode
+  handleWelcomeCode,
+  renderUnsubscribeErrorResponse,
+  wantsUnsubscribeHtml
 } from "./routes/retention.js";
 import { giftCardLedger, LedgerError, normalizeCode } from "./state/gift-card-ledger.js";
 import {
   hasPromoRedemptionCap,
   isPromoExhaustedInD1,
   releasePromoRedemption,
-  reservePromoRedemption
+  reservePromoRedemption,
+  sweepStalePromoHolds
 } from "./state/promo-redemptions.js";
 // Read-only and degrading (an unreachable content.json reads as "codes on"),
 // so the money path gains no new way to fail from it.
@@ -1487,29 +1493,74 @@ function validateGiftRecipientEmail(raw) {
   return clean;
 }
 
-// The cart drawer's milestone meter promises a free pocket salve once the
-// physical subtotal clears the top shipping milestone. Read the number from
-// the same CMS-editable list the meter renders from (products.json
-// shop.shippingMilestones) so raising it in /admin moves the promise and what
-// Stripe puts on the order together; fall back to the $60 the copy has always
-// quoted when the field is missing or malformed.
+// Automatic free gift resolution. Reads the dedicated CMS-editable
+// `shop.freeGift` object ({ threshold, name }) so editors can disable (0),
+// rename, or change the threshold without icon/keyword guessing. Only falls
+// back to the legacy `shop.shippingMilestones` scan and $60 pocket salve
+// default when `shop.freeGift` is completely absent from an older products.json.
 const DEFAULT_FREE_GIFT_THRESHOLD_CENTS = 6000; // $60.00
+const DEFAULT_FREE_GIFT_NAME = "Free Handcrafted Pocket Salve";
 const FREE_GIFT_LINE_NAME = "Free Handcrafted Pocket Salve (gift)";
 
-function resolveFreeGiftThresholdCents(catalog) {
-  const milestones =
-    catalog && catalog.shop && Array.isArray(catalog.shop.shippingMilestones)
-      ? catalog.shop.shippingMilestones
-      : [];
+function normalizeFreeGiftName(raw) {
+  const trimmed = String(raw || "").trim();
+  if (!trimmed) return DEFAULT_FREE_GIFT_NAME;
+  return /^free /i.test(trimmed) ? trimmed : `Free ${trimmed}`;
+}
+
+function formatFreeGiftLineName(name) {
+  const normalized = normalizeFreeGiftName(name);
+  return /\(gift\)\s*$/i.test(normalized) ? normalized : `${normalized} (gift)`;
+}
+
+function resolveFreeGift(catalog) {
+  const shop = catalog && catalog.shop && typeof catalog.shop === "object" ? catalog.shop : null;
+  const fg = shop ? shop.freeGift : undefined;
+  if (fg === false) return null;
+  if (fg && typeof fg === "object") {
+    if (fg.enabled === false) return null;
+    const raw = fg.threshold;
+    let thresholdCents;
+    if (raw === null || raw === undefined || raw === "") {
+      thresholdCents = DEFAULT_FREE_GIFT_THRESHOLD_CENTS;
+    } else {
+      const dollars = Number(raw);
+      if (!Number.isFinite(dollars)) {
+        thresholdCents = DEFAULT_FREE_GIFT_THRESHOLD_CENTS;
+      } else if (dollars <= 0) {
+        return null;
+      } else {
+        thresholdCents = Math.round(dollars * 100);
+      }
+    }
+    const name = normalizeFreeGiftName(fg.name);
+    return { thresholdCents, name, lineName: formatFreeGiftLineName(name) };
+  }
+  const milestones = shop && Array.isArray(shop.shippingMilestones) ? shop.shippingMilestones : [];
   for (const m of milestones) {
     if (!m) continue;
-    const isGiftMilestone = m.icon === "gift" || /salve|gift/i.test(String(m.reward || ""));
+    const reward = String(m.reward || "").trim();
+    const isGiftMilestone = m.icon === "gift" || /salve|gift/i.test(reward);
     const dollars = Number(m.threshold);
     if (isGiftMilestone && Number.isFinite(dollars) && dollars > 0) {
-      return Math.round(dollars * 100);
+      const name = normalizeFreeGiftName(reward);
+      return {
+        thresholdCents: Math.round(dollars * 100),
+        name,
+        lineName: formatFreeGiftLineName(name)
+      };
     }
   }
-  return DEFAULT_FREE_GIFT_THRESHOLD_CENTS;
+  return {
+    thresholdCents: DEFAULT_FREE_GIFT_THRESHOLD_CENTS,
+    name: DEFAULT_FREE_GIFT_NAME,
+    lineName: FREE_GIFT_LINE_NAME
+  };
+}
+
+function resolveFreeGiftThresholdCents(catalog) {
+  const gift = resolveFreeGift(catalog);
+  return gift ? gift.thresholdCents : 0;
 }
 
 // Build-your-own box. The shopper picks their own mix, so unlike a bundle
@@ -2259,6 +2310,172 @@ async function reclaimUnpaidHolds(env, ledger, availableCents, ownSessionIds) {
   return after && after.issued ? after.balanceCents : availableCents;
 }
 
+function reclaimSigningSecret(env) {
+  return (
+    (env && (env.STRIPE_WEBHOOK_SECRET || env.MAGIC_LINK_SECRET || env.STRIPE_SECRET_KEY)) || ""
+  );
+}
+
+function constantTimeEq(a, b) {
+  if (typeof a !== "string" || typeof b !== "string" || a.length !== b.length) return false;
+  let diff = 0;
+  for (let i = 0; i < a.length; i++) diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  return diff === 0;
+}
+
+async function signReclaimToken(env, sessionId) {
+  const secret = reclaimSigningSecret(env);
+  if (!secret || typeof sessionId !== "string" || !sessionId) return "";
+  try {
+    const enc = new TextEncoder();
+    const key = await crypto.subtle.importKey(
+      "raw",
+      enc.encode(secret),
+      { name: "HMAC", hash: "SHA-256" },
+      false,
+      ["sign"]
+    );
+    const sig = await crypto.subtle.sign("HMAC", key, enc.encode(`yl-reclaim-v1:${sessionId}`));
+    return Array.from(new Uint8Array(sig))
+      .map((b) => b.toString(16).padStart(2, "0"))
+      .join("");
+  } catch {
+    return "";
+  }
+}
+
+async function verifyReclaimToken(env, sessionId, token) {
+  if (typeof token !== "string" || !/^[0-9a-f]{64}$/i.test(token)) return false;
+  const expected = await signReclaimToken(env, sessionId);
+  return expected.length === 64 && constantTimeEq(expected, token.toLowerCase());
+}
+
+function extractPresentedGiftCards(body) {
+  const codes = new Set();
+  if (!body || typeof body !== "object") return codes;
+  const candidates = [];
+  if (typeof body.gift_card_code === "string") candidates.push(body.gift_card_code);
+  if (typeof body.giftCardCode === "string") candidates.push(body.giftCardCode);
+  if (Array.isArray(body.gift_card_codes)) candidates.push(...body.gift_card_codes);
+  if (Array.isArray(body.giftCardCodes)) candidates.push(...body.giftCardCodes);
+  for (const raw of candidates) {
+    if (typeof raw !== "string" || !raw.trim()) continue;
+    try {
+      codes.add(normalizeCode(raw));
+    } catch {
+      /* ignore invalid code strings */
+    }
+  }
+  return codes;
+}
+
+function priorSessionTokensOf(body) {
+  const raw = body && (body.priorSessionTokens || body.prior_session_tokens);
+  return raw && typeof raw === "object" && !Array.isArray(raw) ? raw : null;
+}
+
+function metadataGiftCardCodes(metadata) {
+  const codes = new Set();
+  if (!metadata || typeof metadata !== "object") return codes;
+  if (typeof metadata.gift_card_redeemed_code === "string") {
+    try {
+      codes.add(normalizeCode(metadata.gift_card_redeemed_code));
+    } catch {
+      /* ignore */
+    }
+  }
+  if (typeof metadata.gift_card_redemptions === "string") {
+    try {
+      const arr = JSON.parse(metadata.gift_card_redemptions);
+      if (Array.isArray(arr)) {
+        for (const r of arr) {
+          if (r && typeof r.c === "string") {
+            try {
+              codes.add(normalizeCode(r.c));
+            } catch {
+              /* ignore */
+            }
+          }
+        }
+      }
+    } catch {
+      /* ignore malformed metadata */
+    }
+  }
+  return codes;
+}
+
+/**
+ * Releases unpaid prior checkout sessions/PaymentIntents started by this same
+ * browser BEFORE `availabilityForCheckout` runs so a declined wallet retry
+ * never self-locks last-in-stock items or single-use promo codes.
+ * Requires either a valid HMAC `reclaimToken` matching the session ID or
+ * proof of possession of a gift card held on that unpaid session.
+ */
+async function reclaimPriorBrowserSessions(
+  env,
+  ownSessionIds,
+  priorSessionTokens = null,
+  presentedGiftCards = null
+) {
+  if (!ownSessionIds || ownSessionIds.size === 0 || !env || !env.STRIPE_SECRET_KEY) return;
+  const hasPresentedCards = presentedGiftCards && presentedGiftCards.size > 0;
+  for (const id of ownSessionIds) {
+    try {
+      const tokenAuthorized = Boolean(
+        priorSessionTokens && (await verifyReclaimToken(env, id, priorSessionTokens[id]))
+      );
+      if (!tokenAuthorized && !hasPresentedCards) continue;
+      const isPi = id.startsWith("pi_");
+      const obj = await stripeGet(
+        env,
+        isPi
+          ? `/payment_intents/${encodeURIComponent(id)}`
+          : `/checkout/sessions/${encodeURIComponent(id)}`
+      );
+      if (!obj || typeof obj !== "object") continue;
+      if (!tokenAuthorized) {
+        const heldCodes = metadataGiftCardCodes(obj.metadata);
+        let sharesCard = false;
+        for (const code of heldCodes) {
+          if (presentedGiftCards.has(code)) {
+            sharesCard = true;
+            break;
+          }
+        }
+        if (!sharesCard) continue;
+      }
+      const canCancel = isPi
+        ? obj.metadata &&
+          obj.metadata.yl_checkout_flow === "express" &&
+          (obj.status === "requires_payment_method" ||
+            obj.status === "requires_confirmation" ||
+            obj.status === "requires_action")
+        : obj.status === "open" && obj.payment_status === "unpaid";
+      if (!canCancel) continue;
+      const stopped = isPi ? await cancelPaymentIntent(env, id) : await expireSession(env, id);
+      if (!stopped) continue;
+      if (!isPi && obj.metadata && obj.metadata.gift_card_ephemeral_coupon_id) {
+        await deleteCoupon(env, obj.metadata.gift_card_ephemeral_coupon_id).catch(() => {});
+      }
+      if (env.STATE_DB) {
+        await releaseInventoryForSession({ id }, env, "superseded").catch(() => {});
+        await releasePromoRedemption(env.STATE_DB, id).catch(() => {});
+      }
+      if (env.GIFT_CARD_LEDGER && obj.metadata) {
+        const codes = metadataGiftCardCodes(obj.metadata);
+        for (const code of codes) {
+          await giftCardLedger(env, code)
+            .release({ sessionId: id, reason: "superseded" })
+            .catch(() => {});
+        }
+      }
+    } catch (err) {
+      console.warn(`checkout: reclaimPriorBrowserSessions skipped ${id}:`, err && err.message);
+    }
+  }
+}
+
 async function handleCheckout(request, env, ctx, origin) {
   {
     // `failOpen` covers a missing backend; a backend that THROWS (a Durable
@@ -2287,7 +2504,7 @@ async function handleCheckout(request, env, ctx, origin) {
     let appliedGiftCardCouponId = null;
     let sessionCreated = false;
     try {
-      const body = await request.json();
+      const body = await readJson(request, "Checkout failed. Please try again.");
       const items = body && body.items;
       if (!Array.isArray(items) || items.length === 0) {
         return json(
@@ -2395,6 +2612,12 @@ async function handleCheckout(request, env, ctx, origin) {
       // The count is the inventory ledger's live one where it has it
       // (routes/inventory.js; null when the ledger cannot answer, and then
       // the catalog's own `stock` caps exactly as it did before the ledger).
+      await reclaimPriorBrowserSessions(
+        env,
+        priorSessionIds(body),
+        priorSessionTokensOf(body),
+        extractPresentedGiftCards(body)
+      );
       const availability = await availabilityForCheckout(env, catalog);
       const allocation = allocateStock(items, catalog, availability);
       // Products fall back to their static `stock` when the ledger cannot
@@ -2464,10 +2687,11 @@ async function handleCheckout(request, env, ctx, origin) {
       // shopper saw and nobody downstream did. A $0 line item makes it part
       // of the order proper. No tax code: a promotional $0 line has no
       // taxable value, and taxing zero is still zero.
-      if (physicalSubtotalCents >= resolveFreeGiftThresholdCents(catalog)) {
+      const freeGift = resolveFreeGift(catalog);
+      if (freeGift && freeGift.thresholdCents > 0 && physicalSubtotalCents >= freeGift.thresholdCents) {
         metadata.free_gift = "true";
         lineItems.push({
-          name: FREE_GIFT_LINE_NAME,
+          name: freeGift.lineName,
           image: null,
           description: null,
           unitAmount: 0,
@@ -3196,7 +3420,6 @@ async function handleCheckout(request, env, ctx, origin) {
             reservedCards.push(card);
           }
         } catch (err) {
-          if (!(err instanceof LedgerError)) throw err;
           for (const prev of reservedCards) {
             try {
               await giftCardLedger(env, prev.code).release({
@@ -3270,6 +3493,7 @@ async function handleCheckout(request, env, ctx, origin) {
               }
             });
           }
+          if (!(err instanceof LedgerError)) throw err;
           console.warn(
             `Gift card ${maskGiftCardCode(appliedGiftCardCode)} could not be held for ${session.id}: ${err.code}`
           );
@@ -3284,6 +3508,7 @@ async function handleCheckout(request, env, ctx, origin) {
         }
       }
 
+      const sessionReclaimToken = await signReclaimToken(env, session.id);
       if (isEmbedded) {
         return json(
           {
@@ -3291,6 +3516,7 @@ async function handleCheckout(request, env, ctx, origin) {
             sessionId: session.id,
             id: session.id,
             uiMode: "embedded",
+            ...(sessionReclaimToken ? { reclaimToken: sessionReclaimToken } : {}),
             ...(promoOutcome ? { promo: promoOutcome } : {})
           },
           200,
@@ -3300,7 +3526,12 @@ async function handleCheckout(request, env, ctx, origin) {
       }
 
       return json(
-        { url: session.url, ...(promoOutcome ? { promo: promoOutcome } : {}) },
+        {
+          url: session.url,
+          sessionId: session.id,
+          ...(sessionReclaimToken ? { reclaimToken: sessionReclaimToken } : {}),
+          ...(promoOutcome ? { promo: promoOutcome } : {})
+        },
         200,
         origin,
         env
@@ -3365,16 +3596,28 @@ function normalizeExpressAddress(raw) {
   return { country, state, postal_code: postalCode, city, line1, line2 };
 }
 
+function hasTaxableExpressItems(lineItems, chargeShippingCents) {
+  return (
+    (Array.isArray(lineItems) &&
+      lineItems.some((li) => li && !li.noTax && li.unitAmount > 0 && li.qty > 0)) ||
+    chargeShippingCents > 0
+  );
+}
+
 /**
  * Calls Stripe Tax Calculations API when Stripe Tax is active and a destination
  * address is available so Express Checkout Element shows exact destination tax
  * before `stripe.confirmPayment` runs.
  */
 async function calculateExpressTax(env, lineItems, discountCents, shippingCents, address, source) {
-  if (!address || !address.country) return { taxCents: 0, calculationId: null };
+  if (!address || !address.country) {
+    return { ok: true, skipped: true, taxCents: 0, calculationId: null };
+  }
+  if (!hasTaxableExpressItems(lineItems, shippingCents)) {
+    return { ok: true, skipped: true, taxCents: 0, calculationId: null };
+  }
   const taxableLines = lineItems.filter((li) => !li.noTax && li.unitAmount > 0 && li.qty > 0);
   const grossTaxable = taxableLines.reduce((sum, li) => sum + li.unitAmount * li.qty, 0);
-  if (grossTaxable <= 0 && !(shippingCents > 0)) return { taxCents: 0, calculationId: null };
 
   const params = new URLSearchParams();
   params.append("currency", "usd");
@@ -3406,7 +3649,7 @@ async function calculateExpressTax(env, lineItems, discountCents, shippingCents,
     if (li.taxCode) params.append(`line_items[${idx}][tax_code]`, li.taxCode);
     idx++;
   });
-  if (idx === 0) return { taxCents: 0, calculationId: null };
+  if (idx === 0) return { ok: true, skipped: true, taxCents: 0, calculationId: null };
 
   if (shippingCents > 0) {
     params.append("shipping_cost[amount]", String(shippingCents));
@@ -3414,13 +3657,39 @@ async function calculateExpressTax(env, lineItems, discountCents, shippingCents,
     params.append("shipping_cost[tax_code]", TAX_CODE_SHIPPING);
   }
 
-  const calc = await stripePost(env, "/tax/calculations", params);
-  if (!calc || typeof calc.tax_amount_exclusive !== "number") {
-    return { taxCents: 0, calculationId: null };
+  const result = await stripePostDetailed(env, "/tax/calculations", params);
+  if (!result.ok) {
+    return {
+      ok: false,
+      skipped: false,
+      taxCents: 0,
+      calculationId: null,
+      status: result.status,
+      errorCode: result.errorCode
+    };
+  }
+  const calc = result.data;
+  if (
+    !calc ||
+    typeof calc.tax_amount_exclusive !== "number" ||
+    !Number.isFinite(calc.tax_amount_exclusive) ||
+    typeof calc.id !== "string" ||
+    !calc.id.trim()
+  ) {
+    return {
+      ok: false,
+      skipped: false,
+      taxCents: 0,
+      calculationId: null,
+      status: 503,
+      errorCode: "invalid_tax_response"
+    };
   }
   return {
+    ok: true,
+    skipped: false,
     taxCents: Math.max(0, Math.round(calc.tax_amount_exclusive)),
-    calculationId: typeof calc.id === "string" ? calc.id : null
+    calculationId: calc.id.trim()
   };
 }
 
@@ -3459,24 +3728,37 @@ function buildExpressDisplayLineItems(lineItems, discountCents, giftCardDiscount
 }
 
 /**
- * Compact JSON summary of express line items stored in PaymentIntent metadata
- * (Stripe metadata values cap at 500 chars) so stripe-webhook.js can persist
- * order history and send itemized confirmation emails without a Checkout Session.
+ * Compact JSON summary of express line items chunked across up to 5 Stripe
+ * metadata keys (`yl_items`, `yl_items_1`..`yl_items_4`, <=490 chars each) so
+ * paid variant sizes/blends and gift-card kinds are never stripped or dropped.
  */
-function serializeExpressItems(lineItems) {
-  const compact = lineItems.map((li) => ({
-    id: li.productId || "",
-    n: truncate(li.name || "", 60),
-    q: li.qty,
-    a: li.unitAmount,
-    v: li.variant ? truncate(li.variant, 40) : "",
-    k: li.kind || "product"
-  }));
-  let raw = JSON.stringify(compact);
-  if (raw.length <= 490) return raw;
-  const slim = compact.map((c) => ({ id: c.id, n: truncate(c.n, 28), q: c.q, a: c.a }));
-  raw = JSON.stringify(slim);
-  return raw.length <= 490 ? raw : "";
+function serializeExpressItemsChunks(lineItems) {
+  const compact = lineItems.map((li) => {
+    const variant = li.variant ? truncate(li.variant, 80) : "";
+    let baseName = li.name || "";
+    if (li.variant && baseName.endsWith(` (${li.variant})`)) {
+      baseName = baseName.slice(0, -(li.variant.length + 3));
+    }
+    return {
+      id: li.productId || "",
+      n: truncate(baseName, 60),
+      q: li.qty,
+      a: li.unitAmount,
+      v: variant,
+      k: li.kind || "product"
+    };
+  });
+  const raw = JSON.stringify(compact);
+  const chunks = [];
+  for (let i = 0; i < raw.length; i += 490) {
+    chunks.push(raw.slice(i, i + 490));
+  }
+  if (chunks.length > 5) return null;
+  const out = {};
+  chunks.forEach((chunk, idx) => {
+    out[idx === 0 ? "yl_items" : `yl_items_${idx}`] = chunk;
+  });
+  return out;
 }
 
 /**
@@ -3507,7 +3789,10 @@ async function handleExpressCheckout(request, env, ctx, origin) {
   }
   if (!limit.success) {
     return json(
-      { error: "Too many checkout attempts. Please wait a minute and try again." },
+      {
+        error: "Too many checkout attempts. Please wait a minute and try again.",
+        errorCode: "checkout_rate_limited"
+      },
       429,
       origin,
       env
@@ -3516,23 +3801,45 @@ async function handleExpressCheckout(request, env, ctx, origin) {
 
   let createdPiId = null;
   try {
-    const body = await request.json();
-    const action =
-      body && typeof body.action === "string" && body.action.trim().toLowerCase() === "quote"
-        ? "quote"
-        : "create";
+    const body = await readJson(request, "Express checkout failed. Please try again.");
+    const rawAction =
+      body && body.action !== undefined && body.action !== null ? body.action : "create";
+    if (typeof rawAction !== "string") {
+      throw new ClientError("Unsupported express checkout action.", 400, {
+        errorCode: "express_invalid_action"
+      });
+    }
+    const normalizedAction = rawAction.trim().toLowerCase() || "create";
+    if (normalizedAction !== "create" && normalizedAction !== "quote") {
+      throw new ClientError("Unsupported express checkout action.", 400, {
+        errorCode: "express_invalid_action"
+      });
+    }
+    const action = normalizedAction;
     const items = body && body.items;
     if (!Array.isArray(items) || items.length === 0) {
-      return json({ error: "Cart is empty or invalid." }, 400, origin, env);
+      return json(
+        { error: "Cart is empty or invalid.", errorCode: "cart_empty" },
+        400,
+        origin,
+        env
+      );
     }
     if (items.length > MAX_LINE_ITEMS) {
-      return json({ error: "Too many line items." }, 400, origin, env);
+      return json(
+        { error: "Too many line items.", errorCode: "cart_too_many_items" },
+        400,
+        origin,
+        env
+      );
     }
 
     const rawPickup = body && (body.pickupMarket || body.pickup_market);
     if (rawPickup && typeof rawPickup === "string" && rawPickup.trim()) {
       throw new ClientError(
-        "Market pick-up orders use standard Checkout so we can pin the market location."
+        "Market pick-up orders use standard Checkout so we can pin the market location.",
+        400,
+        { errorCode: "express_pickup_unsupported" }
       );
     }
 
@@ -3550,10 +3857,18 @@ async function handleExpressCheckout(request, env, ctx, origin) {
       if (cleanDiscount) metadata.discount_code = truncate(cleanDiscount, 100);
     }
 
+    if (action === "create") {
+      await reclaimPriorBrowserSessions(
+        env,
+        priorSessionIds(body),
+        priorSessionTokensOf(body),
+        extractPresentedGiftCards(body)
+      );
+    }
     const availability = await availabilityForCheckout(env, catalog);
     const allocation = allocateStock(items, catalog, availability);
     if (uncountedTickets(allocation, availability).length) {
-      throw new ClientError(TICKETS_UNCOUNTED_MESSAGE, 503);
+      throw new ClientError(TICKETS_UNCOUNTED_MESSAGE, 503, { errorCode: "tickets_uncounted" });
     }
 
     const { lineItems, retentionProductIds, retentionCategories } = buildLineItems(
@@ -3564,6 +3879,7 @@ async function handleExpressCheckout(request, env, ctx, origin) {
       metadata,
       availability
     );
+    if (body.exactQuantities === true) assertQuantitiesMet(items, allocation, lineItems);
 
     const uniqueRetentionIds = Array.from(new Set(retentionProductIds));
     const uniqueRetentionCategories = Array.from(new Set(retentionCategories));
@@ -3585,7 +3901,9 @@ async function handleExpressCheckout(request, env, ctx, origin) {
     const billingAddress = normalizeExpressAddress(body && (body.billingAddress || body.billing_address));
 
     if (hasPhysicalItems && shippingAddress && shippingAddress.country && shippingAddress.country !== "US") {
-      throw new ClientError("We currently ship physical orders within the United States only.", 400);
+      throw new ClientError("We currently ship physical orders within the United States only.", 400, {
+        errorCode: "express_us_shipping_only"
+      });
     }
     if (
       action === "create" &&
@@ -3598,7 +3916,8 @@ async function handleExpressCheckout(request, env, ctx, origin) {
     ) {
       throw new ClientError(
         "A complete US shipping address (2-letter state and valid ZIP code) is required for express checkout.",
-        400
+        400,
+        { errorCode: "express_shipping_address_required" }
       );
     }
 
@@ -3609,10 +3928,11 @@ async function handleExpressCheckout(request, env, ctx, origin) {
     const shippingCents =
       hasPhysicalItems && !qualifiesForFreeShipping ? flatShippingRateCents : 0;
 
-    if (physicalSubtotalCents >= resolveFreeGiftThresholdCents(catalog)) {
+    const freeGift = resolveFreeGift(catalog);
+    if (freeGift && freeGift.thresholdCents > 0 && physicalSubtotalCents >= freeGift.thresholdCents) {
       metadata.free_gift = "true";
       lineItems.push({
-        name: FREE_GIFT_LINE_NAME,
+        name: freeGift.lineName,
         image: null,
         description: null,
         unitAmount: 0,
@@ -3816,7 +4136,11 @@ async function handleExpressCheckout(request, env, ctx, origin) {
         runningAvailable += availableCents;
       }
 
-      const totalGcAppliedCents = Math.min(maxCoverableCents, runningAvailable);
+      let totalGcAppliedCents = Math.min(maxCoverableCents, runningAvailable);
+      const dueAfterCardsCents = maxCoverableCents - totalGcAppliedCents;
+      if (dueAfterCardsCents > 0 && dueAfterCardsCents < STRIPE_MIN_CHARGE_CENTS) {
+        totalGcAppliedCents = Math.max(0, maxCoverableCents - STRIPE_MIN_CHARGE_CENTS);
+      }
       appliedGiftCardDiscountCents = totalGcAppliedCents;
       gcGoodsAppliedCents = Math.min(remainingGoodsCents, totalGcAppliedCents);
       gcShippingAppliedCents = totalGcAppliedCents - gcGoodsAppliedCents;
@@ -3869,20 +4193,26 @@ async function handleExpressCheckout(request, env, ctx, origin) {
     let taxCalculationId = null;
     const taxAddress = hasPhysicalItems ? shippingAddress : billingAddress || shippingAddress;
     if (taxEnabled) {
+      const hasTaxableItems = hasTaxableExpressItems(lineItems, chargeShippingCents);
       const hasRequiredTaxAddress = Boolean(
         taxAddress &&
           taxAddress.country &&
           (taxAddress.country !== "US" || taxAddress.postal_code)
       );
-      if (action === "create" && !hasRequiredTaxAddress) {
+      if (action === "create" && hasTaxableItems && !hasRequiredTaxAddress) {
         throw new ClientError(
           hasPhysicalItems
             ? "A valid US shipping address with ZIP code is required to calculate sales tax."
             : "A valid billing address is required to calculate sales tax.",
-          400
+          400,
+          {
+            errorCode: hasPhysicalItems
+              ? "express_shipping_tax_address_required"
+              : "express_billing_tax_address_required"
+          }
         );
       }
-      if (taxAddress && taxAddress.country) {
+      if (hasTaxableItems && taxAddress && taxAddress.country) {
         const taxCalc = await calculateExpressTax(
           env,
           lineItems,
@@ -3891,6 +4221,28 @@ async function handleExpressCheckout(request, env, ctx, origin) {
           taxAddress,
           hasPhysicalItems ? "shipping" : "billing"
         );
+        if (!taxCalc.ok || (!taxCalc.skipped && !taxCalc.calculationId)) {
+          if (taxCalc.status === 400 || taxCalc.status === 422) {
+            throw new ClientError(
+              hasPhysicalItems
+                ? "We couldn't calculate sales tax for that shipping address. Please check your street, state, and ZIP code and try again."
+                : "We couldn't calculate sales tax for that billing address. Please check your address and try again.",
+              400,
+              {
+                taxError: true,
+                errorCode: taxCalc.errorCode || "tax_address_invalid"
+              }
+            );
+          }
+          throw new ClientError(
+            "Sales tax calculation is temporarily unavailable. Please try again in a moment.",
+            503,
+            {
+              taxError: true,
+              errorCode: taxCalc.errorCode || "tax_unavailable"
+            }
+          );
+        }
         taxCents = taxCalc.taxCents;
         taxCalculationId = taxCalc.calculationId;
       }
@@ -3939,7 +4291,8 @@ async function handleExpressCheckout(request, env, ctx, origin) {
     if (amountCents < STRIPE_MIN_CHARGE_CENTS) {
       throw new ClientError(
         "Use standard Checkout to complete orders covered in full by a gift card or discount.",
-        400
+        400,
+        { errorCode: "express_below_minimum" }
       );
     }
 
@@ -3965,8 +4318,14 @@ async function handleExpressCheckout(request, env, ctx, origin) {
       }
     }
     if (taxCalculationId) metadata.yl_tax_calculation_id = truncate(taxCalculationId, 120);
-    const serializedItems = serializeExpressItems(lineItems);
-    if (serializedItems) metadata.yl_items = serializedItems;
+    const serializedItemChunks = serializeExpressItemsChunks(lineItems);
+    if (!serializedItemChunks) {
+      throw new ClientError(
+        "This cart has too many items for Express Checkout. Please use standard Checkout.",
+        400
+      );
+    }
+    Object.assign(metadata, serializedItemChunks);
 
     if (Object.keys(metadata).length > MAX_METADATA_KEYS) {
       throw new ClientError(
@@ -4074,7 +4433,6 @@ async function handleExpressCheckout(request, env, ctx, origin) {
           reservedCards.push(card);
         }
       } catch (err) {
-        if (!(err instanceof LedgerError)) throw err;
         for (const prev of reservedCards) {
           await giftCardLedger(env, prev.code)
             .release({ sessionId: pi.id, reason: "checkout_unwind" })
@@ -4085,6 +4443,7 @@ async function handleExpressCheckout(request, env, ctx, origin) {
         }
         await cancelPaymentIntent(env, pi.id).catch(() => {});
         await releaseInventoryForSession({ id: pi.id }, env, "gift-card-unwind").catch(() => {});
+        if (!(err instanceof LedgerError)) throw err;
         const conflictMsg =
           orderedToReserve.length === 1
             ? "That gift card balance changed; please re-apply it."
@@ -4096,11 +4455,13 @@ async function handleExpressCheckout(request, env, ctx, origin) {
       }
     }
 
+    const piReclaimToken = await signReclaimToken(env, pi.id);
     return json(
       {
         clientSecret: pi.client_secret,
         client_secret: pi.client_secret,
         paymentIntentId: pi.id,
+        ...(piReclaimToken ? { reclaimToken: piReclaimToken } : {}),
         amountCents,
         subtotalCents: totalCents,
         discountCents: promoDiscountCents,
@@ -4128,7 +4489,12 @@ async function handleExpressCheckout(request, env, ctx, origin) {
       return json(clientErrorBody(err), err.status || 400, origin, env);
     }
     console.error("Express checkout failed:", err && err.stack ? err.stack : err);
-    return json({ error: "Express checkout failed. Please try again." }, 400, origin, env);
+    return json(
+      { error: "Express checkout failed. Please try again.", errorCode: "express_checkout_failed" },
+      400,
+      origin,
+      env
+    );
   }
 }
 
@@ -4259,7 +4625,7 @@ export default {
         return await handleUnsubscribeGet(request, env, origin);
       } catch (err) {
         console.error("unsubscribe GET failed:", err && err.stack ? err.stack : err);
-        return json({ error: "Unsubscribe is temporarily unavailable." }, 500, origin, env);
+        return renderUnsubscribeErrorResponse(request, env, 500);
       }
     }
     // Same shape for the birthday-change link (routes/retention.js): the GET
@@ -4287,9 +4653,12 @@ export default {
       return json({ error: "Method Not Allowed" }, 405, origin, env);
     }
     // Reject cross-site callers outright. A request with NO Origin header is
-    // allowed through: that is server-to-server traffic, which is what Stripe's
-    // webhook is -- and it authenticates with a signature, not an origin.
-    if (origin && !isAllowedOrigin(origin, env)) {
+    // allowed through (server-to-server traffic such as Stripe's webhook), and
+    // stateless HMAC-token-authenticated email actions (/unsubscribe,
+    // /birthday-club/confirm) are exempted so webmail / Origin: null form posts
+    // are still honored.
+    const TOKEN_AUTH_POST_ROUTES = new Set(["/unsubscribe", "/birthday-club/confirm"]);
+    if (origin && !TOKEN_AUTH_POST_ROUTES.has(route) && !isAllowedOrigin(origin, env)) {
       return json({ error: "Forbidden origin" }, 403, origin, env);
     }
 
@@ -4299,9 +4668,15 @@ export default {
       return await ROUTES[route](request, env, origin, ctx);
     } catch (err) {
       if (err instanceof ClientError) {
+        if (route === "/unsubscribe" && wantsUnsubscribeHtml(request)) {
+          return renderUnsubscribeErrorResponse(request, env, err.status || 400);
+        }
         return json(clientErrorBody(err), err.status || 400, origin, env);
       }
       console.error(`Route ${route} failed:`, err && err.stack ? err.stack : err);
+      if (route === "/unsubscribe" && wantsUnsubscribeHtml(request)) {
+        return renderUnsubscribeErrorResponse(request, env, 500);
+      }
       return json({ error: "Something went wrong. Please try again." }, 500, origin, env);
     }
   },
@@ -4470,30 +4845,33 @@ export default {
              (workers/state/inventory.js). */
           [
             "inventory hold sweep",
-            retrySweep("inventory hold sweep", async () =>
-              (await import("./state/inventory.js")).sweepStaleHolds(
+            retrySweep("inventory hold sweep", async () => {
+              const beforeRelease = async (sessionId) => {
+                if (typeof sessionId === "string" && sessionId.startsWith("pi_")) {
+                  const canceled = await cancelPaymentIntent(env, sessionId);
+                  if (!canceled) {
+                    console.warn(
+                      `inventory hold sweep: could not cancel stale PaymentIntent ${sessionId}; leaving hold active`
+                    );
+                    return false;
+                  }
+                }
+                if (env.STATE_DB) {
+                  await releasePromoRedemption(env.STATE_DB, sessionId).catch(() => {});
+                }
+                return true;
+              };
+              const inv = await (await import("./state/inventory.js")).sweepStaleHolds(
                 env.STATE_DB,
                 undefined,
                 undefined,
-                {
-                  beforeRelease: async (sessionId) => {
-                    if (typeof sessionId === "string" && sessionId.startsWith("pi_")) {
-                      const canceled = await cancelPaymentIntent(env, sessionId);
-                      if (!canceled) {
-                        console.warn(
-                          `inventory hold sweep: could not cancel stale PaymentIntent ${sessionId}; leaving hold active`
-                        );
-                        return false;
-                      }
-                    }
-                    if (env.STATE_DB) {
-                      await releasePromoRedemption(env.STATE_DB, sessionId).catch(() => {});
-                    }
-                    return true;
-                  }
-                }
-              )
-            )
+                { beforeRelease }
+              );
+              const promo = await sweepStalePromoHolds(env.STATE_DB, undefined, undefined, {
+                beforeRelease
+              });
+              return { ...inv, promoReleased: promo.released, promoSkipped: promo.skipped };
+            })
           ],
           /* The market register (routes/square-webhook.js): re-read Square's
              item list so a SKU fixed in the Square Dashboard maps within the
@@ -4672,6 +5050,7 @@ export {
   findVariantOption,
   hasVariantOptions,
   validateGiftRecipientEmail,
+  resolveFreeGift,
   resolveFreeGiftThresholdCents,
   FREE_GIFT_LINE_NAME,
   resolveBundlePriceDollars,
@@ -4681,5 +5060,6 @@ export {
   resolveFreeShippingThresholdCents,
   isQualifying2ozSalve,
   itemMatchesVolumeRule,
-  getVolumePricingRules
+  getVolumePricingRules,
+  hasTaxableExpressItems
 };

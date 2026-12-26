@@ -2512,6 +2512,7 @@ section {
 @media (min-width: 768px) {
   .reviews-filter-container {
     flex-direction: row;
+    flex-wrap: wrap;
     align-items: center;
     justify-content: space-between;
   }
@@ -2591,6 +2592,9 @@ section {
   flex-wrap: wrap;
   align-items: center;
   gap: 10px;
+  max-width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
 }
 
 .reviews-select {
@@ -2603,6 +2607,9 @@ section {
   font-size: 0.84rem;
   font-weight: 500;
   min-height: 36px;
+  max-width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
   cursor: pointer;
   transition: border-color 0.2s ease;
 
@@ -2613,6 +2620,18 @@ section {
   &:focus-visible {
     outline: 2px solid var(--whiskey);
     outline-offset: 2px;
+  }
+}
+
+@media (max-width: 768px) {
+  .reviews-select-group,
+  .reviews-select {
+    width: 100%;
+  }
+  .reviews-select {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 }
 
@@ -2939,6 +2958,18 @@ section {
   font-size: 0.78rem;
   color: var(--paper-dim);
 }
+.footer-bottom > span:has(a) {
+  line-height: 28px;
+}
+.footer-bottom a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 24px;
+  line-height: 1.2;
+  /* Keep each legal link on a single line so wrapped rows remain discrete
+     targets (WCAG 2.2 SC 2.5.8 / Technique C42). */
+  white-space: nowrap;
+}
 @media (max-width: 600px) {
   .footer-bottom {
     padding-right: 76px;
@@ -2949,7 +2980,7 @@ section {
 /* Touch: every footer link is a 44px row. They were 20px of text on a 30px
    pitch (the legal row 16px), twenty of them, at the bottom of the page
    where a thumb is least precise (rendered-page audit, 2026-12-11). A mouse
-   keeps the tighter list. */
+   keeps the tighter list while legal links still clear the 24px AA minimum. */
 @media (pointer: coarse) {
   .footer-grid li {
     margin-bottom: 0;
@@ -2965,10 +2996,7 @@ section {
     line-height: 44px;
   }
   .footer-bottom a {
-    padding-block: 14px;
-    /* "Terms of / Service" across two 44px lines was two targets for one
-       link; a link moves to the next line whole. */
-    white-space: nowrap;
+    min-height: 44px;
   }
   .footer-signup-form .btn {
     min-height: 44px;
@@ -3439,8 +3467,8 @@ section {
   left: 0;
   width: 22px;
   height: 22px;
-  border-radius: 50%;
-  border: 2px solid oklch(from var(--paper-dim) calc(l - 0.1) c h);
+  border-radius: 5px;
+  border: 2px solid var(--control-border);
   background: var(--ink-1);
   display: flex;
   align-items: center;
@@ -3450,6 +3478,11 @@ section {
   z-index: 1;
 
   .custom-box-option:hover & {
+    border-color: var(--whiskey);
+  }
+
+  .custom-box-checkbox-wrap input:focus-visible + & {
+    box-shadow: var(--focus-ring-shadow);
     border-color: var(--whiskey);
   }
 
@@ -3595,6 +3628,37 @@ section {
 
 .contact-form-col {
   scroll-margin-top: 120px;
+}
+
+.contact-bulk-fields {
+  border: 1px solid var(--hide);
+  border-radius: var(--radius);
+  background: var(--ink-2);
+  padding: 16px 18px 6px;
+  margin: 0 0 18px;
+}
+
+.contact-bulk-legend {
+  padding: 0 6px;
+  font-size: 0.88rem;
+  font-weight: 600;
+  color: var(--paper);
+}
+
+.contact-bulk-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0 14px;
+}
+
+@media (max-width: 600px) {
+  .contact-bulk-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.contact-email-subhead {
+  margin-top: 16px;
 }
 
 .contact-form-confirm {
@@ -4619,6 +4683,10 @@ section {
   border-radius: var(--radius-lg);
   padding: 44px 36px;
 
+  @media (max-width: 640px) {
+    padding: 32px 20px;
+  }
+
   & .glyph {
     font-size: 1.8rem;
     color: var(--whiskey);
@@ -4660,7 +4728,10 @@ section {
   }
   & .events-market-alert-form .btn {
     min-height: 44px;
-    white-space: nowrap;
+    white-space: normal;
+    max-width: 100%;
+    text-align: center;
+    line-height: 1.3;
   }
   & .events-market-alert-consent {
     flex: 1 1 100%;
@@ -4884,6 +4955,35 @@ nav.page-index details[open] > summary::after {
 .safety-form-wrap h2[id],
 .contact-faq > [id] {
   scroll-margin-top: var(--space-4);
+}
+.contact-faq [data-faq-category] p + p,
+.contact-faq [data-faq-category] ul,
+.contact-faq [data-faq-category] ol {
+  margin-top: 0.75em;
+}
+.contact-faq [data-faq-category] ul,
+.contact-faq [data-faq-category] ol {
+  margin-bottom: 0.75em;
+  padding-left: 1.35em;
+}
+.contact-faq [data-faq-category] ul {
+  list-style: disc;
+}
+.contact-faq [data-faq-category] ol {
+  list-style: decimal;
+}
+.contact-faq [data-faq-category] li + li {
+  margin-top: 0.3em;
+}
+.contact-faq [data-faq-category] h3,
+.contact-faq [data-faq-category] h4 {
+  margin: 1em 0 0.35em;
+  font-size: 1rem;
+  font-weight: 700;
+  line-height: 1.35;
+}
+.contact-faq [data-faq-category] > :last-child {
+  margin-bottom: 0;
 }
 
 /* Progressive-enhancement FAQ search and category filter toolbar (faq.html). */
@@ -5753,6 +5853,12 @@ hr.rule {
   align-items: center;
   gap: 14px;
   margin-top: 28px;
+}
+.shop-cta-btn-row {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 12px;
 }
 .shop-cta-secondary {
   font-size: 0.88rem;
@@ -7432,12 +7538,45 @@ dialog.gift-modal::backdrop {
   padding-top: 16px;
 }
 
-.faq-accordion-content p {
+.faq-accordion-content p,
+.faq-accordion-content ul,
+.faq-accordion-content ol {
   margin: 0 0 0.8em;
 }
 
-.faq-accordion-content p:last-child {
-  margin: 0;
+.faq-accordion-content ul,
+.faq-accordion-content ol {
+  padding-left: 1.35em;
+}
+
+.faq-accordion-content ul {
+  list-style: disc;
+}
+
+.faq-accordion-content ol {
+  list-style: decimal;
+}
+
+.faq-accordion-content li + li {
+  margin-top: 0.3em;
+}
+
+.faq-accordion-content h3,
+.faq-accordion-content h4 {
+  margin: 1em 0 0.4em;
+  font-size: 1rem;
+  font-weight: 700;
+  color: var(--paper);
+}
+
+.faq-accordion-content hr {
+  border: 0;
+  border-top: 1px solid var(--hide);
+  margin: 1em 0;
+}
+
+.faq-accordion-content > :last-child {
+  margin-bottom: 0;
 }
 
 .faq-accordion-content a {
@@ -8198,6 +8337,24 @@ dialog.restock-alert-modal {
   background: var(--ink);
   min-height: 44px;
 }
+.pdp-gc {
+  gap: 12px;
+}
+.pdp-gc textarea {
+  height: 44px;
+  padding: 10px 14px;
+}
+.pdp-gc .gift-optional-grid {
+  gap: 6px 14px;
+}
+.pdp-gc .gift-optional-grid > #giftDeliverOnNote {
+  grid-column: 1 / -1;
+  font-size: 0.8rem;
+  margin: 0;
+}
+.pdp-layout-gc .gift-card-actions {
+  margin-top: 2px;
+}
 .pdp-layout-gc h2 {
   font-size: 1.25rem;
   margin: 0;
@@ -8336,8 +8493,13 @@ dialog.restock-alert-modal {
 
 .pdp-price-row {
   display: flex;
+  flex-wrap: wrap;
   align-items: baseline;
   gap: 0.75rem;
+}
+
+.pdp-price-row .alt-points-badge {
+  margin-top: 0;
 }
 
 .pdp-price {
@@ -9897,7 +10059,7 @@ dialog.global-search-modal::backdrop {
   flex-wrap: wrap;
   gap: 10px;
 }
-.pdp-variant-group legend {
+.pdp-variant-group legend:not(.sr-only) {
   width: 100%;
   font-size: 0.8rem;
   text-transform: uppercase;
@@ -10389,6 +10551,14 @@ html:has(.announcement-bar) {
 html:has(.yl-compare-bar:not([hidden])) {
   --sticky-bottom-offset: calc(112px + env(safe-area-inset-bottom, 0px));
 }
+html:has(.yl-promo-banner) {
+  --sticky-bottom-offset: calc(var(--promo-banner-h, 96px) + 28px + env(safe-area-inset-bottom, 0px));
+}
+html:has(.yl-compare-bar:not([hidden])):has(.yl-promo-banner) {
+  --sticky-bottom-offset: calc(
+    var(--promo-banner-h, 96px) + 112px + env(safe-area-inset-bottom, 0px)
+  );
+}
 @media (max-width: 767px) {
   html:has(.shop-controls) {
     --sticky-top-offset: 144px;
@@ -10401,9 +10571,27 @@ html:has(.yl-compare-bar:not([hidden])) {
       var(--pdp-sticky-h, 61px) + 24px + env(safe-area-inset-bottom, 0px)
     );
   }
+  html:has(.pdp-sticky-bar):has(.yl-promo-banner) {
+    --sticky-bottom-offset: calc(
+      max(var(--pdp-sticky-h, 61px), var(--promo-banner-h, 96px)) + 28px +
+        env(safe-area-inset-bottom, 0px)
+    );
+  }
   html:has(.pdp-sticky-bar.is-visible):has(.yl-compare-bar:not([hidden])) {
     --sticky-bottom-offset: calc(
       var(--pdp-sticky-h, 61px) + 96px + env(safe-area-inset-bottom, 0px)
+    );
+  }
+  html:has(.pdp-sticky-bar.is-visible):has(.yl-promo-banner) {
+    --sticky-bottom-offset: calc(
+      var(--pdp-sticky-h, 64px) + var(--promo-banner-h, 96px) + 28px +
+        env(safe-area-inset-bottom, 0px)
+    );
+  }
+  html:has(.pdp-sticky-bar.is-visible):has(.yl-compare-bar:not([hidden])):has(.yl-promo-banner) {
+    --sticky-bottom-offset: calc(
+      var(--pdp-sticky-h, 64px) + var(--promo-banner-h, 96px) + 112px +
+        env(safe-area-inset-bottom, 0px)
     );
   }
 }

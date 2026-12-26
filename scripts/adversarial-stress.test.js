@@ -307,7 +307,7 @@ async function main() {
   console.log("\n--- R4: Share Cart URL Robustness ---");
 
   runTest("R4.1: parseSharedCartParam handles valid single and multi-item strings", () => {
-    const cartStr = "frankincense-salve:2,lavender-soak:1";
+    const cartStr = "frankincense-salve:2:2 oz,lavender-soak:1:10 oz";
     const items = cart.parseSharedCartParam(cartStr, catalogData);
     assert.strictEqual(items.length, 2);
     assert.strictEqual(items[0].id, "frankincense-salve");
@@ -340,7 +340,7 @@ async function main() {
     "R4.4: parseSharedCartParam filters out non-existent product IDs and prototype injection",
     () => {
       const maliciousStr =
-        "fake-prod-999:2,__proto__:1,constructor:1,toString:1,valueOf:1,frankincense-salve:1";
+        "fake-prod-999:2,__proto__:1,constructor:1,toString:1,valueOf:1,frankincense-salve:1:2 oz";
       const items = cart.parseSharedCartParam(maliciousStr, catalogData);
       assert.strictEqual(items.length, 1);
       assert.strictEqual(items[0].id, "frankincense-salve");
@@ -352,23 +352,26 @@ async function main() {
     "R4.5: parseSharedCartParam clamps negative, zero, NaN, fractional, and huge quantities",
     () => {
       // Negative -> clamps to 1
-      const negItems = cart.parseSharedCartParam("frankincense-salve:-5", catalogData);
+      const negItems = cart.parseSharedCartParam("frankincense-salve:-5:2 oz", catalogData);
       assert.strictEqual(negItems[0].qty, 1);
 
       // Zero -> clamps to 1
-      const zeroItems = cart.parseSharedCartParam("frankincense-salve:0", catalogData);
+      const zeroItems = cart.parseSharedCartParam("frankincense-salve:0:2 oz", catalogData);
       assert.strictEqual(zeroItems[0].qty, 1);
 
       // Non-numeric / NaN -> clamps to 1
-      const nanItems = cart.parseSharedCartParam("frankincense-salve:invalid_qty", catalogData);
+      const nanItems = cart.parseSharedCartParam(
+        "frankincense-salve:invalid_qty:2 oz",
+        catalogData
+      );
       assert.strictEqual(nanItems[0].qty, 1);
 
       // Fractional -> parseInt truncates
-      const fracItems = cart.parseSharedCartParam("frankincense-salve:3.75", catalogData);
+      const fracItems = cart.parseSharedCartParam("frankincense-salve:3.75:2 oz", catalogData);
       assert.strictEqual(fracItems[0].qty, 3);
 
       // Huge -> clamped to MAX_QTY (99)
-      const hugeItems = cart.parseSharedCartParam("frankincense-salve:999999", catalogData);
+      const hugeItems = cart.parseSharedCartParam("frankincense-salve:999999:2 oz", catalogData);
       assert.strictEqual(hugeItems[0].qty, 99);
     }
   );
@@ -376,7 +379,7 @@ async function main() {
   runTest(
     "R4.6: parseSharedCartParam handles malformed tokens, commas, and rejects spoofed variants",
     () => {
-      const messyStr = ", ,frankincense-salve:1, ,lavender-soak:2:Extra:Colon:Payload, ,";
+      const messyStr = ", ,frankincense-salve:1:2 oz, ,lavender-soak:2:Extra:Colon:Payload, ,";
       const items = cart.parseSharedCartParam(messyStr, catalogData);
       assert.strictEqual(items.length, 1);
       assert.strictEqual(items[0].id, "frankincense-salve");
