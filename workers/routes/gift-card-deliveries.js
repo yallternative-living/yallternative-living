@@ -20,6 +20,7 @@
 import { ClientError, cleanText, json, readJson } from "./http.js";
 import { findOrderForEmailHash } from "../state/orders.js";
 import {
+  evaluateGiftCardDeliveryEligibility,
   findGiftCardDelivery,
   getSerializedGiftCardDelivery,
   GIFT_CARD_RESEND_COOLDOWN_MS,
@@ -181,13 +182,15 @@ export async function handleGiftCardResend(request, env, origin, ctx) {
     validateFields: (fields) => {
       const sessionId = cleanText(fields.session_id || fields.sessionId, 255);
       const unitKey = cleanText(fields.unit_key || fields.unitKey, 64);
+      const confirmEarlySend =
+        fields.confirm_early_send === true || fields.confirmEarlySend === true;
       if (!sessionId || !/^(cs|pi)_[A-Za-z0-9_]+$/.test(sessionId)) {
         throw new ClientError("A valid order reference is required.", 400);
       }
       if (!unitKey || !/^\d+-\d+$/.test(unitKey)) {
         throw new ClientError("A valid gift card unit identifier is required.", 400);
       }
-      return { sessionId, unitKey, actionType: "gift_card_resend" };
+      return { sessionId, unitKey, confirmEarlySend, actionType: "gift_card_resend" };
     },
     findOrder: (db, sessionId, emailHash) => findOrderForEmailHash(db, sessionId, emailHash),
     prepareRecord: async (db, { order, validated }) => {
@@ -199,28 +202,10 @@ export async function handleGiftCardResend(request, env, origin, ctx) {
           }
         };
       }
-      if (
-        order.status === "refunded" ||
-        order.status === "disputed" ||
-        order.status === "disputed_lost" ||
-        (await hasPendingCancelRequest(db, validated.sessionId))
-      ) {
-        return {
-          conflict: {
-            status: 409,
-            body: {
-              error:
-                "Gift cards on a refunded, disputed, or cancelling order cannot be sent or resent."
-            }
-          }
-        };
-      }
-      const delivery = await findGiftCardDelivery(
-        db,
-        validated.sessionId,
-        validated.unitKey,
-        order.emailHash
-      );
+      const [delivery, pendingCancel] = await Promise.all([
+        findGiftCardDelivery(db, validated.sessionId, validated.unitKey, order.emailHash),
+        hasPendingCancelRequest(db, validated.sessionId)
+      ]);
       if (!delivery) {
         return {
           conflict: {
@@ -229,40 +214,64 @@ export async function handleGiftCardResend(request, env, origin, ctx) {
           }
         };
       }
-      if (delivery.status === "cancelled") {
-        return {
-          conflict: {
-            status: 409,
-            body: { error: "This gift card delivery has been cancelled." }
-          }
-        };
-      }
-      const now = Date.now();
-      if (delivery.status === "sent") {
-        if (delivery.resendCount >= MAX_GIFT_CARD_RESENDS) {
+      const eligibilityContext = {
+        orderStatus: order.status,
+        hasPendingCancel: pendingCancel
+      };
+      const eligibility = evaluateGiftCardDeliveryEligibility(delivery, eligibilityContext);
+      const serializedDelivery = serializeGiftCardDelivery(delivery, eligibilityContext);
+
+      if (!eligibility.canAct) {
+        if (eligibility.blockedReason === "resend_limit_reached") {
           return {
             conflict: {
               status: 429,
               body: {
                 error: `This gift card has reached the maximum of ${MAX_GIFT_CARD_RESENDS} resends. Please contact us if you still need help.`,
                 code: "resend_limit_reached",
-                delivery: serializeGiftCardDelivery({
-                  session_id: delivery.sessionId,
-                  unit_key: delivery.unitKey,
-                  amount_cents: delivery.amountCents,
-                  recipient_email: delivery.recipientEmail,
-                  sender_name: delivery.senderName,
-                  deliver_on: delivery.deliverOn,
-                  deliver_at: delivery.deliverAt,
-                  status: delivery.status,
-                  sent_at: delivery.sentAt,
-                  resend_count: delivery.resendCount,
-                  last_resent_at: delivery.lastResentAt
-                })
+                delivery: serializedDelivery
               }
             }
           };
         }
+        if (eligibility.blockedReason === "cancelled") {
+          return {
+            conflict: {
+              status: 409,
+              body: {
+                error: "This gift card delivery has been cancelled.",
+                code: "cancelled",
+                delivery: serializedDelivery
+              }
+            }
+          };
+        }
+        return {
+          conflict: {
+            status: 409,
+            body: {
+              error:
+                "Gift cards on a refunded, disputed, or cancelling order cannot be sent or resent.",
+              code: eligibility.blockedReason,
+              delivery: serializedDelivery
+            }
+          }
+        };
+      }
+      if (eligibility.requiresConfirmation && !validated.confirmEarlySend) {
+        return {
+          conflict: {
+            status: 400,
+            body: {
+              error: "Please confirm that you want to send this scheduled gift card early.",
+              code: "confirm_early_send_required",
+              delivery: serializedDelivery
+            }
+          }
+        };
+      }
+      const now = Date.now();
+      if (delivery.status === "sent") {
         if (
           delivery.lastResentAt &&
           now - delivery.lastResentAt < GIFT_CARD_RESEND_COOLDOWN_MS
@@ -277,16 +286,17 @@ export async function handleGiftCardResend(request, env, origin, ctx) {
               body: {
                 error: "Please wait a few minutes before resending this gift card again.",
                 code: "resend_cooldown",
-                retryAfterSeconds
+                retryAfterSeconds,
+                delivery: serializedDelivery
               }
             }
           };
         }
       }
-      return { delivery };
+      return { delivery, eligibilityContext };
     },
     execute: async ({ env: execEnv, origin: execOrigin, site, validated, prepared, now }) => {
-      const { delivery } = prepared;
+      const { delivery, eligibilityContext } = prepared;
       const isEarlyOrRetrySend = delivery.status === "scheduled" || delivery.status === "failed";
       const automations =
         (site && site.automations && typeof site.automations === "object" && site.automations) ||
@@ -354,14 +364,16 @@ export async function handleGiftCardResend(request, env, origin, ctx) {
         updated = await getSerializedGiftCardDelivery(
           execEnv.STATE_DB,
           validated.sessionId,
-          validated.unitKey
+          validated.unitKey,
+          eligibilityContext
         );
       } else {
         updated = await recordGiftCardResend(
           execEnv.STATE_DB,
           validated.sessionId,
           validated.unitKey,
-          now
+          now,
+          eligibilityContext
         );
       }
 

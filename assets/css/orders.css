@@ -878,7 +878,8 @@
 
   .yl-copy-btn,
   .yl-track-btn,
-  .orders-gift-resend-btn {
+  .orders-gift-resend-btn,
+  .orders-gift-confirm {
     display: none !important;
   }
 
@@ -981,6 +982,52 @@
 .orders-gift-status.is-failed {
   border-color: var(--error, var(--rose-text));
   color: var(--error, var(--rose-text));
+}
+
+.orders-gift-status.is-cancelled,
+.orders-gift-status.is-paused {
+  border-color: var(--hide);
+  color: var(--paper-dim);
+}
+
+.orders-gift-block-note {
+  margin: 6px 0 0;
+  font-size: 0.82rem;
+  color: var(--paper-dim);
+}
+
+.orders-gift-resend-btn {
+  min-height: 44px;
+}
+
+.orders-gift-resend-btn[hidden],
+.orders-gift-confirm[hidden] {
+  display: none;
+}
+
+.orders-gift-confirm {
+  flex: 1 0 100%;
+  margin-top: 4px;
+  padding: 10px 12px;
+  border: 1px solid var(--whiskey);
+  border-radius: var(--radius);
+  background: var(--panel, var(--ink));
+}
+
+.orders-gift-confirm-text {
+  margin: 0 0 8px;
+  font-size: 0.86rem;
+  color: var(--paper);
+}
+
+.orders-gift-confirm-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.orders-gift-confirm-actions button {
+  min-height: 44px;
 }
 
 .orders-gift-resend-meta {
