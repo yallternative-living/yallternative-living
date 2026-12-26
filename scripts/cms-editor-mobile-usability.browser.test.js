@@ -17,8 +17,12 @@ const ROOT_DIR = path.resolve(__dirname, "..");
 
 const MOCK_REPO_FILES = [
   "assets/data/products/cleansing-spray.json",
+  "assets/data/journal/magnesium-salve-benefits.json",
   "assets/data/catalog-config.json",
+  "assets/data/events.json",
   "assets/data/content.json",
+  "assets/data/quiz.json",
+  "assets/data/social-feed.json",
   "assets/img/logo.png"
 ];
 
@@ -194,6 +198,102 @@ async function waitForVisibleInput(page, selector, timeout = 12000) {
     { timeout },
     selector
   );
+}
+
+async function auditControlFamilies(page, routeLabel) {
+  return page.evaluate((currentRoute) => {
+    const shell = document.querySelector(".app-shell");
+    if (!shell) return { hasShell: false, route: currentRoute };
+
+    const visible = (el) => {
+      const r = el.getBoundingClientRect();
+      return r.width > 0 && r.height > 0;
+    };
+
+    const listHeaderLabels = [
+      "Reorder Item",
+      "Move Up",
+      "Move Down",
+      "List Item Options",
+      "Remove"
+    ];
+    const listHeaderSelector = listHeaderLabels
+      .map((lbl) => `button[aria-label="${lbl}"]`)
+      .join(", ");
+
+    const listHeaderButtons = Array.from(shell.querySelectorAll(listHeaderSelector))
+      .filter(visible)
+      .map((el) => {
+        const r = el.getBoundingClientRect();
+        return { label: el.getAttribute("aria-label"), width: r.width, height: r.height };
+      });
+
+    const addButtons = Array.from(shell.querySelectorAll(".toolbar.bottom.add button"))
+      .filter(visible)
+      .map((el) => {
+        const r = el.getBoundingClientRect();
+        return { text: el.textContent.trim(), width: r.width, height: r.height };
+      });
+
+    const removeImageButtons = Array.from(
+      shell.querySelectorAll('button[aria-label="Remove Image"]')
+    )
+      .filter(visible)
+      .map((el) => {
+        const r = el.getBoundingClientRect();
+        return { label: el.getAttribute("aria-label"), width: r.width, height: r.height };
+      });
+
+    const todayButtons = Array.from(
+      shell.querySelectorAll(
+        '.field-wrapper button[data-label="Today"], input[type="date"] + button, input[type="datetime-local"] + button'
+      )
+    )
+      .filter(visible)
+      .map((el) => {
+        const r = el.getBoundingClientRect();
+        return { text: el.textContent.trim(), width: r.width, height: r.height };
+      });
+
+    const checkboxes = Array.from(shell.querySelectorAll('button[role="checkbox"]'))
+      .filter(visible)
+      .map((el) => {
+        const r = el.getBoundingClientRect();
+        const bef = window.getComputedStyle(el, "::before");
+        return {
+          width: r.width,
+          height: r.height,
+          indicatorWidth: parseFloat(bef.width) || 0,
+          indicatorHeight: parseFloat(bef.height) || 0
+        };
+      });
+
+    const radios = Array.from(shell.querySelectorAll('.sui.radio button[role="radio"]'))
+      .filter(visible)
+      .map((el) => {
+        const r = el.getBoundingClientRect();
+        const aft = window.getComputedStyle(el, "::after");
+        return {
+          width: r.width,
+          height: r.height,
+          indicatorWidth: parseFloat(aft.width) || 0,
+          indicatorHeight: parseFloat(aft.height) || 0
+        };
+      });
+
+    return {
+      hasShell: true,
+      route: currentRoute,
+      scrollWidth: document.documentElement.scrollWidth,
+      innerWidth: window.innerWidth,
+      listHeaderButtons,
+      addButtons,
+      removeImageButtons,
+      todayButtons,
+      checkboxes,
+      radios
+    };
+  }, routeLabel);
 }
 
 async function verifyMobileViewport(browser, baseUrl, tree, viewport) {
@@ -384,6 +484,226 @@ async function verifyMobileViewport(browser, baseUrl, tree, viewport) {
       throw new Error(`[${label}] Number steppers below 44x44px: ${JSON.stringify(badSteppers)}`);
     }
 
+    // 1b. Category combobox popup options (>= 44px tall, zero overflow)
+    await page.click('.app-shell [role="combobox"]');
+    await page.waitForSelector('.app-shell dialog.sui.modal.popup [role="option"]', {
+      timeout: 8000
+    });
+    await new Promise((r) => setTimeout(r, 250));
+    const comboboxPopupAudit = await page.evaluate(() => {
+      const opts = Array.from(
+        document.querySelectorAll('.app-shell dialog.sui.modal.popup [role="option"]')
+      )
+        .filter((el) => {
+          const r = el.getBoundingClientRect();
+          return r.width > 0 && r.height > 0;
+        })
+        .map((el) => {
+          const r = el.getBoundingClientRect();
+          return { text: el.textContent.trim(), width: r.width, height: r.height };
+        });
+      return {
+        opts,
+        scrollWidth: document.documentElement.scrollWidth,
+        innerWidth: window.innerWidth
+      };
+    });
+    if (comboboxPopupAudit.opts.length < 1) {
+      throw new Error(`[${label}] Expected visible Category [role="option"] rows in popup`);
+    }
+    const badOptions = comboboxPopupAudit.opts.filter((o) => o.height < 43.5);
+    if (badOptions.length > 0) {
+      throw new Error(
+        `[${label}] Category popup [role="option"] rows below 44px: ${JSON.stringify(badOptions)}`
+      );
+    }
+    if (comboboxPopupAudit.scrollWidth > comboboxPopupAudit.innerWidth + 1) {
+      throw new Error(`[${label}] Horizontal overflow with Category combobox popup open`);
+    }
+    await page.keyboard.press("Escape");
+    await new Promise((r) => setTimeout(r, 250));
+
+    // 1c. Editor More menu popup items (>= 44px tall, zero overflow)
+    await page.click('.app-shell [role="toolbar"] button[aria-label="Show Editor Options"]');
+    await page.waitForSelector('.app-shell dialog.sui.modal.popup [role="menuitem"]', {
+      timeout: 8000
+    });
+    await new Promise((r) => setTimeout(r, 250));
+    const editorMenuAudit = await page.evaluate(() => {
+      const items = Array.from(
+        document.querySelectorAll('.app-shell dialog.sui.modal.popup [role="menuitem"]')
+      )
+        .filter((el) => {
+          const r = el.getBoundingClientRect();
+          return r.width > 0 && r.height > 0;
+        })
+        .map((el) => {
+          const r = el.getBoundingClientRect();
+          return { text: el.textContent.trim(), width: r.width, height: r.height };
+        });
+      return {
+        items,
+        scrollWidth: document.documentElement.scrollWidth,
+        innerWidth: window.innerWidth
+      };
+    });
+    if (editorMenuAudit.items.length < 1) {
+      throw new Error(`[${label}] Expected visible Editor More [role="menuitem"] rows in popup`);
+    }
+    const badMenuItems = editorMenuAudit.items.filter((m) => m.height < 43.5);
+    if (badMenuItems.length > 0) {
+      throw new Error(
+        `[${label}] Editor More [role="menuitem"] rows below 44px: ${JSON.stringify(badMenuItems)}`
+      );
+    }
+    if (editorMenuAudit.scrollWidth > editorMenuAudit.innerWidth + 1) {
+      throw new Error(`[${label}] Horizontal overflow with Editor More menu open`);
+    }
+    await page.keyboard.press("Escape");
+    await new Promise((r) => setTimeout(r, 250));
+
+    // 1d. Media Picker modal dialog buttons (>= 44x44px) & search bar width (> 200px, >= 16px)
+    const openedMediaPicker = await page.evaluate(() => {
+      const btn = Array.from(document.querySelectorAll(".app-shell button")).find(
+        (b) =>
+          b.getAttribute("aria-label") === "Replace Image" ||
+          (b.textContent || "").trim() === "Replace"
+      );
+      if (!btn) return false;
+      btn.click();
+      return true;
+    });
+    if (!openedMediaPicker) {
+      throw new Error(`[${label}] Could not find Replace Image button to open Media Picker`);
+    }
+    await page.waitForSelector(".app-shell dialog.sui.modal.dialog .filter-tools", {
+      timeout: 8000
+    });
+    await new Promise((r) => setTimeout(r, 400));
+    const mediaPickerAudit = await page.evaluate(() => {
+      const dlg = document.querySelector(".app-shell dialog.sui.modal.dialog");
+      if (!dlg) return { found: false };
+      const visible = (el) => {
+        const r = el.getBoundingClientRect();
+        return r.width > 0 && r.height > 0;
+      };
+      const allBtns = Array.from(
+        dlg.querySelectorAll(".filter-tools button, .footer button")
+      ).filter(visible);
+      const findBtn = (match) => {
+        const el = allBtns.find(match);
+        if (!el) return null;
+        const r = el.getBoundingClientRect();
+        return { width: r.width, height: r.height };
+      };
+      const requiredButtons = {
+        "Switch to List View": findBtn(
+          (b) => b.getAttribute("aria-label") === "Switch to List View"
+        ),
+        "New Folder": findBtn((b) => b.getAttribute("aria-label") === "New Folder"),
+        Upload: findBtn((b) => (b.textContent || "").includes("Upload")),
+        Insert: findBtn((b) => (b.textContent || "").trim() === "Insert"),
+        Cancel: findBtn((b) => (b.textContent || "").trim() === "Cancel")
+      };
+      const searchInput = dlg.querySelector('input[role="searchbox"], .search-bar input');
+      const searchRect = searchInput ? searchInput.getBoundingClientRect() : null;
+      const searchFontSize = searchInput
+        ? parseFloat(window.getComputedStyle(searchInput).fontSize)
+        : 0;
+      return {
+        found: true,
+        requiredButtons,
+        searchWidth: searchRect ? searchRect.width : 0,
+        searchHeight: searchRect ? searchRect.height : 0,
+        searchFontSize,
+        scrollWidth: document.documentElement.scrollWidth,
+        innerWidth: window.innerWidth
+      };
+    });
+    if (!mediaPickerAudit.found) {
+      throw new Error(`[${label}] Media Picker dialog did not open`);
+    }
+    for (const [btnName, rect] of Object.entries(mediaPickerAudit.requiredButtons)) {
+      if (!rect || rect.width < 43.5 || rect.height < 43.5) {
+        throw new Error(
+          `[${label}] Media Picker button "${btnName}" missing or below 44x44px: ${JSON.stringify(rect)}`
+        );
+      }
+    }
+    if (mediaPickerAudit.searchWidth <= 200 || mediaPickerAudit.searchFontSize < 16) {
+      throw new Error(
+        `[${label}] Media Picker search input failed >200px width / >=16px font: width=${mediaPickerAudit.searchWidth}, fontSize=${mediaPickerAudit.searchFontSize}`
+      );
+    }
+    if (mediaPickerAudit.scrollWidth > mediaPickerAudit.innerWidth + 1) {
+      throw new Error(`[${label}] Horizontal overflow with Media Picker open`);
+    }
+    await page.keyboard.press("Escape");
+    await new Promise((r) => setTimeout(r, 250));
+
+    // 1e. Save-error alertdialog OK button (>= 44x44px, zero overflow)
+    const originalProductName = await page.evaluate(() => {
+      const inp = document.querySelector('.app-shell input[role="textbox"]');
+      const orig = inp.value;
+      inp.value = "";
+      inp.dispatchEvent(new Event("input", { bubbles: true }));
+      inp.dispatchEvent(new Event("change", { bubbles: true }));
+      return orig;
+    });
+    await new Promise((r) => setTimeout(r, 200));
+    await page.evaluate(() => {
+      const saveBtn = Array.from(
+        document.querySelectorAll('.app-shell [role="toolbar"] button')
+      ).find((b) => b.textContent.trim() === "Save");
+      if (saveBtn) saveBtn.click();
+    });
+    await page.waitForSelector('.app-shell dialog[role="alertdialog"] .footer button', {
+      timeout: 8000
+    });
+    await new Promise((r) => setTimeout(r, 250));
+    const alertDialogAudit = await page.evaluate(() => {
+      const dlg = document.querySelector('.app-shell dialog[role="alertdialog"]');
+      if (!dlg) return { found: false };
+      const okBtn = Array.from(dlg.querySelectorAll(".footer button")).find(
+        (b) => (b.textContent || "").trim() === "OK"
+      );
+      const r = okBtn ? okBtn.getBoundingClientRect() : null;
+      return {
+        found: true,
+        ok: r ? { width: r.width, height: r.height } : null,
+        scrollWidth: document.documentElement.scrollWidth,
+        innerWidth: window.innerWidth
+      };
+    });
+    if (
+      !alertDialogAudit.found ||
+      !alertDialogAudit.ok ||
+      alertDialogAudit.ok.width < 43.5 ||
+      alertDialogAudit.ok.height < 43.5
+    ) {
+      throw new Error(
+        `[${label}] Save-error alertdialog OK button missing or below 44x44px: ${JSON.stringify(alertDialogAudit)}`
+      );
+    }
+    if (alertDialogAudit.scrollWidth > alertDialogAudit.innerWidth + 1) {
+      throw new Error(`[${label}] Horizontal overflow with alertdialog open`);
+    }
+    await page.click('.app-shell dialog[role="alertdialog"] .footer button');
+    await new Promise((r) => setTimeout(r, 250));
+    // Restore original Name value so subsequent navigation does not trigger unsaved-changes prompts
+    await page.evaluate((orig) => {
+      const inp = document.querySelector('.app-shell input[role="textbox"]');
+      if (inp) {
+        inp.value = orig;
+        inp.dispatchEvent(new Event("input", { bubbles: true }));
+        inp.dispatchEvent(new Event("change", { bubbles: true }));
+      }
+    }, originalProductName);
+    await new Promise((r) => setTimeout(r, 200));
+
+    // Audit checkboxes on products before leaving
+    const productControls = await auditControlFamilies(page, "products/cleansing-spray");
+
     // 2. Open ProductPreview pane on mobile and verify theme toggles & card layout
     await page.click('.app-shell [role="toolbar"] button[aria-label="Preview"]');
     await page.waitForFunction(
@@ -471,9 +791,14 @@ async function verifyMobileViewport(browser, baseUrl, tree, viewport) {
           const r = el.getBoundingClientRect();
           return { label: el.getAttribute("aria-label"), width: r.width, height: r.height };
         });
+      const globalToolbar = document.querySelector(
+        '.app-shell [role="toolbar"][aria-label="Global"]'
+      );
+      const globalToolbarHeight = globalToolbar ? globalToolbar.getBoundingClientRect().height : 0;
       return {
         inputs,
         navBtns,
+        globalToolbarHeight,
         scrollWidth: document.documentElement.scrollWidth,
         innerWidth: window.innerWidth
       };
@@ -492,6 +817,11 @@ async function verifyMobileViewport(browser, baseUrl, tree, viewport) {
     if (collectionsAudit.navBtns.some((b) => b.width < 43.5 || b.height < 43.5)) {
       throw new Error(
         `[${label}] Global toolbar buttons below 44x44px on #/collections: ${JSON.stringify(collectionsAudit.navBtns)}`
+      );
+    }
+    if (collectionsAudit.globalToolbarHeight < 55 || collectionsAudit.globalToolbarHeight > 58) {
+      throw new Error(
+        `[${label}] Global bottom toolbar height must remain 56px to avoid overlay collisions, got ${collectionsAudit.globalToolbarHeight}px`
       );
     }
     if (collectionsAudit.scrollWidth > collectionsAudit.innerWidth + 1) {
@@ -532,8 +862,100 @@ async function verifyMobileViewport(browser, baseUrl, tree, viewport) {
       throw new Error(`[${label}] Horizontal overflow on #/assets`);
     }
 
-    // 5. ContentPreview (12 .cms-section-tab pills + 2 .cms-preview-theme-btn toggles)
-    await navigateHash(page, "#/collections/_singletons/entries/content");
+    // 5. Audit all five control families across events, socialFeed, storeConfig, quiz, journal, and content
+    const multiRouteAudits = [productControls];
+    const routesToAudit = [
+      { name: "events", hash: "#/collections/_singletons/entries/events" },
+      { name: "socialFeed", hash: "#/collections/_singletons/entries/socialFeed" },
+      { name: "storeConfig", hash: "#/collections/_singletons/entries/storeConfig" },
+      { name: "quiz", hash: "#/collections/_singletons/entries/quiz" },
+      { name: "journal", hash: "#/collections/journal/entries/magnesium-salve-benefits" },
+      { name: "content", hash: "#/collections/_singletons/entries/content" }
+    ];
+    for (const route of routesToAudit) {
+      await navigateHash(page, route.hash);
+      await page.waitForSelector(
+        '.app-shell [role="toolbar"] button[aria-label="Cancel Editing"]',
+        {
+          timeout: 12000
+        }
+      );
+      await new Promise((r) => setTimeout(r, 450));
+      multiRouteAudits.push(await auditControlFamilies(page, route.name));
+    }
+
+    const totals = {
+      listHeaderButtons: 0,
+      addButtons: 0,
+      removeImageButtons: 0,
+      todayButtons: 0,
+      checkboxes: 0,
+      radios: 0
+    };
+    for (const audit of multiRouteAudits) {
+      if (!audit.hasShell) {
+        throw new Error(`[${label}] Sveltia .app-shell missing on ${audit.route}`);
+      }
+      if (audit.scrollWidth > audit.innerWidth + 1) {
+        throw new Error(
+          `[${label}] Horizontal overflow on ${audit.route}: scrollWidth=${audit.scrollWidth} > innerWidth=${audit.innerWidth}`
+        );
+      }
+      for (const [group, items] of [
+        ["listHeaderButtons", audit.listHeaderButtons],
+        ["addButtons", audit.addButtons],
+        ["removeImageButtons", audit.removeImageButtons],
+        ["todayButtons", audit.todayButtons],
+        ["checkboxes", audit.checkboxes],
+        ["radios", audit.radios]
+      ]) {
+        totals[group] += items.length;
+        const bad = items.filter((item) => item.width < 43.5 || item.height < 43.5);
+        if (bad.length > 0) {
+          throw new Error(
+            `[${label}] ${audit.route} ${group} below 44x44px: ${JSON.stringify(bad)}`
+          );
+        }
+      }
+      const badCheckboxIndicator = audit.checkboxes.filter(
+        (c) =>
+          c.indicatorWidth < 19 ||
+          c.indicatorWidth > 21 ||
+          c.indicatorHeight < 19 ||
+          c.indicatorHeight > 21
+      );
+      if (badCheckboxIndicator.length > 0) {
+        throw new Error(
+          `[${label}] ${audit.route} checkbox 20x20px indicator distorted: ${JSON.stringify(badCheckboxIndicator)}`
+        );
+      }
+      const badRadioIndicator = audit.radios.filter(
+        (r) =>
+          r.indicatorWidth < 19 ||
+          r.indicatorWidth > 21 ||
+          r.indicatorHeight < 19 ||
+          r.indicatorHeight > 21
+      );
+      if (badRadioIndicator.length > 0) {
+        throw new Error(
+          `[${label}] ${audit.route} radio 20x20px indicator distorted: ${JSON.stringify(badRadioIndicator)}`
+        );
+      }
+    }
+    if (
+      totals.listHeaderButtons < 4 ||
+      totals.addButtons < 2 ||
+      totals.removeImageButtons < 1 ||
+      totals.todayButtons < 1 ||
+      totals.checkboxes < 1 ||
+      totals.radios < 1
+    ) {
+      throw new Error(
+        `[${label}] Expected non-zero coverage across all control families, got ${JSON.stringify(totals)}`
+      );
+    }
+
+    // 6. ContentPreview (already on #/collections/_singletons/entries/content)
     await page.waitForSelector('.app-shell [role="toolbar"] button[aria-label="Preview"]', {
       timeout: 12000
     });
@@ -656,12 +1078,14 @@ async function verifyDesktopBaseline(browser, baseUrl, tree) {
       const backBtn = document.querySelector(
         '.app-shell [role="toolbar"] button[aria-label="Cancel Editing"]'
       );
+      const checkbox = document.querySelector('.app-shell button[role="checkbox"]');
       const iframe = document.querySelector("iframe");
       const themeBtn = iframe.contentDocument.querySelector(".cms-preview-theme-btn");
       return {
         inputFontSize: parseFloat(window.getComputedStyle(input).fontSize),
         inputHeight: input.getBoundingClientRect().height,
         backHeight: backBtn.getBoundingClientRect().height,
+        checkboxHeight: checkbox ? checkbox.getBoundingClientRect().height : 0,
         themeBtnHeight: themeBtn.getBoundingClientRect().height
       };
     });
@@ -670,6 +1094,8 @@ async function verifyDesktopBaseline(browser, baseUrl, tree) {
       desktop.inputFontSize !== 15 ||
       desktop.inputHeight > 36 ||
       desktop.backHeight > 36 ||
+      desktop.checkboxHeight === 0 ||
+      desktop.checkboxHeight > 24 ||
       desktop.themeBtnHeight > 32
     ) {
       throw new Error(`Desktop 1280x800 baseline altered unexpectedly: ${JSON.stringify(desktop)}`);
