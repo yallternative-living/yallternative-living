@@ -11,6 +11,7 @@ import { ClientError } from "./http.js";
 export const MAX_PHOTO_BYTES = 4 * 1024 * 1024;
 export const MAX_TOTAL_PHOTO_BYTES = 10 * 1024 * 1024;
 export const MAX_PHOTO_REQUEST_BYTES = 11 * 1024 * 1024;
+export const MAX_TEXT_FORM_BYTES = 64 * 1024;
 
 export const ALLOWED_PHOTO_MIMES = ["image/jpeg", "image/png", "image/webp"];
 
@@ -86,6 +87,57 @@ export function assertPhotoRequestSize(request, maxBytes = MAX_PHOTO_REQUEST_BYT
       413
     );
   }
+}
+
+/**
+ * Buffers a Request body up to `maxBytes` via stream reader so chunked or
+ * Content-Length-omitted requests cannot exhaust Worker isolate memory.
+ *
+ * @param {Request} request
+ * @param {number} maxBytes
+ * @param {string} [tooLargeMessage]
+ * @returns {Promise<Response>}
+ */
+export async function readBoundedRequest(request, maxBytes, tooLargeMessage) {
+  const message =
+    tooLargeMessage ||
+    "Uploaded photos exceed the 10 MB total size limit. Please upload smaller photos.";
+  const contentLength = Number(request.headers.get("Content-Length") || 0);
+  if (Number.isFinite(contentLength) && contentLength > maxBytes) {
+    throw new ClientError(message, 413);
+  }
+  const ct = request.headers.get("Content-Type");
+  const headers = ct ? { "Content-Type": ct } : undefined;
+  if (!request.body || typeof request.body.getReader !== "function") {
+    const buf = new Uint8Array(await request.arrayBuffer());
+    if (buf.byteLength > maxBytes) throw new ClientError(message, 413);
+    return new Response(buf, { headers });
+  }
+  const reader = request.body.getReader();
+  const chunks = [];
+  let total = 0;
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    if (!value) continue;
+    total += value.byteLength;
+    if (total > maxBytes) {
+      try {
+        await reader.cancel();
+      } catch {
+        /* ignore cancel errors */
+      }
+      throw new ClientError(message, 413);
+    }
+    chunks.push(value);
+  }
+  const merged = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    merged.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return new Response(merged, { headers });
 }
 
 /**

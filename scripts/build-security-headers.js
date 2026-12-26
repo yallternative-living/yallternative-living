@@ -626,7 +626,12 @@ function run() {
     ["Reporting-Endpoints", 'default="/api/client-report"']
   ];
 
-  var SENSITIVE_NO_REFERRER_PAGES = ["/orders.html", "/thank-you.html", "/order-status.html"];
+  var SENSITIVE_NO_REFERRER_PAGES = [
+    "/orders.html",
+    "/thank-you.html",
+    "/order-status.html",
+    "/welcome.html"
+  ];
 
   // ---------- _headers (Netlify / Cloudflare Pages) ----------
   // More specific paths win over "/*" for the SAME header key on both
