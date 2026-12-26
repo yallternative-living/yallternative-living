@@ -676,6 +676,80 @@ body.shop-sheet-open {
   #shopMobileCountSlot:empty {
     display: flex;
   }
+
+  /* Build Your Own Box: pin progress summary & Add CTA to the bottom of the
+     mobile viewport while scrolling inside .custom-box-card. Uses sticky
+     (not fixed) so #custom-box-section keeps `contain: layout style` and
+     the bar releases cleanly when the section scrolls out of view. */
+  .custom-box-card {
+    padding: 1.25rem 1rem 0;
+  }
+  .custom-box-option {
+    min-height: 44px;
+    scroll-margin-top: var(--sticky-top-offset, 144px);
+    scroll-margin-bottom: calc(140px + env(safe-area-inset-bottom, 0px));
+  }
+  .custom-box-choices,
+  .custom-box-choice-group,
+  .custom-box-choice-error {
+    scroll-margin-top: var(--sticky-top-offset, 144px);
+    scroll-margin-bottom: calc(140px + env(safe-area-inset-bottom, 0px));
+  }
+  .custom-box-foot {
+    position: sticky;
+    bottom: 0;
+    z-index: 85;
+    margin: 0 -1rem;
+    padding: 0.55rem 0.85rem calc(0.55rem + env(safe-area-inset-bottom, 0px));
+    flex-direction: column;
+    align-items: stretch;
+    gap: 0.45rem;
+    background: var(--ink-2);
+    border: 0;
+    border-top: 1px solid var(--hide);
+    border-radius: 0 0 var(--radius-xl) var(--radius-xl);
+    box-shadow: 0 -8px 24px rgba(0, 0, 0, 0.42);
+  }
+  :root[data-theme="light"] .custom-box-foot {
+    box-shadow: 0 -8px 22px rgba(60, 40, 20, 0.16);
+  }
+  body:has(.yl-compare-bar:not([hidden])) .custom-box-foot {
+    bottom: calc(84px + env(safe-area-inset-bottom, 0px));
+  }
+  .custom-box-summary {
+    font-size: 0.78rem;
+    gap: 0.3rem 0.4rem;
+    line-height: 1.3;
+  }
+  .custom-box-count-pill,
+  .custom-box-saving {
+    font-size: 0.7rem;
+    padding: 0.1rem 0.42rem;
+  }
+  .custom-box-price-tag {
+    font-size: 0.88rem;
+    & strong {
+      font-size: 0.98rem;
+    }
+  }
+  .custom-box-full-price {
+    font-size: 0.78rem;
+  }
+  .custom-box-empty-msg {
+    font-size: 0.8rem;
+  }
+  .custom-box-btn {
+    width: 100%;
+    min-height: 44px;
+    padding: 0.55rem 1rem;
+    justify-content: center;
+    font-size: 0.9rem;
+  }
+}
+@media (max-width: 767px) and (prefers-color-scheme: light) {
+  :root:not([data-theme="dark"]):not([data-theme="light"]) .custom-box-foot {
+    box-shadow: 0 -8px 22px rgba(60, 40, 20, 0.16);
+  }
 }
 /* Isolate layout/style recalculations without collapsing off-screen geometry
    (content-visibility: auto on variable-height sections causes overlap blind spots in axe). */
@@ -696,6 +770,14 @@ body.shop-sheet-open {
   }
   .shop-controls .shop-search input {
     padding-inline: 34px 2px;
+  }
+  .custom-box-foot {
+    padding: 0.5rem 0.75rem calc(0.5rem + env(safe-area-inset-bottom, 0px));
+    gap: 0.35rem;
+  }
+  .custom-box-summary {
+    font-size: 0.75rem;
+    gap: 0.25rem 0.35rem;
   }
 }
 
