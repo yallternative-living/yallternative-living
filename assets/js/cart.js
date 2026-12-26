@@ -1602,8 +1602,8 @@
       var liveBundle = catalogBundle(it.id);
       if (liveBundle) {
         var checkedBundle = checkBundleChoices(liveBundle, it.bundleVariants, true);
-        if (!checkedBundle) return dropped++;
-        if (checkedBundle.hasMembers) it.bundleVariants = checkedBundle.picked;
+        if (checkedBundle === null) return dropped++;
+        if (checkedBundle) it.bundleVariants = checkedBundle;
         else delete it.bundleVariants;
       }
       var liveTicket = String(it.id).startsWith(TICKET_ID_PREFIX)
@@ -3785,37 +3785,43 @@
 
   /* ---------------- Cart operations ---------------- */
 
+  var soldOutNotice = (item) =>
+    tr("tpl.cartSoldOut", { item }, item + " is sold out, so it couldn't go in your cart.");
+
   function checkBundleChoices(liveBundle, bundleVariants, requirePicked) {
     if (!bundleMembersAvailable(liveBundle)) return null;
-    var members = bundleVariantMembersFor(liveBundle);
-    var picked = normalizeBundleVariants(bundleVariants) || {};
-    if (
-      members.some((m) => {
-        var label = picked[m.productId];
-        if (!label && !requirePicked) return !m.options.some((o) => o && !o.soldOut);
-        var chosenOpt = label ? m.options.find((o) => o && o.label === label) : null;
-        return !chosenOpt || chosenOpt.soldOut;
-      })
-    ) {
-      return null;
-    }
-    return { picked, hasMembers: !!members.length };
+    var members = bundleVariantMembersFor(liveBundle),
+      picked = normalizeBundleVariants(bundleVariants) || {};
+    return members.some((m) => {
+      var label = picked[m.productId];
+      if (!label && !requirePicked) return !m.options.some((o) => o && !o.soldOut);
+      var opt = label && m.options.find((o) => o?.label === label);
+      return !opt || opt.soldOut;
+    })
+      ? null
+      : members.length
+        ? picked
+        : false;
   }
 
   var bundleAddBlocked = (item) => {
     var liveBundle = catalogBundle(item?.id);
-    if (!liveBundle || checkBundleChoices(liveBundle, item.bundleVariants)) return false;
-    var label = liveBundle.name || item.name || "This set";
+    if (!liveBundle || checkBundleChoices(liveBundle, item.bundleVariants) !== null) return false;
     ensureDrawer();
     openDrawer();
-    showNotice(
-      tr(
-        "tpl.cartSoldOut",
-        { item: label },
-        label + " is sold out, so it couldn't go in your cart."
-      )
-    );
+    showNotice(soldOutNotice(liveBundle.name || item.name || "This set"));
     return true;
+  };
+
+  var commitAdd = (line, askedQty, label) => {
+    applyOptionStock(line);
+    var before = lineQty(line);
+    state.items = addToList(state.items, line);
+    save();
+    render();
+    openDrawer();
+    if (!noteStockCap(line, askedQty, before)) announceAdded(label);
+    applyPendingPromo();
   };
 
   var addItemFromButton = (btn) => {
@@ -3863,14 +3869,7 @@
       item.giftDeliverOn = d.itemCustom5Value || "";
       item.maxQty = 1; // 1 card per line item ensures recipient isolation
     }
-    applyOptionStock(item);
-    var before = lineQty(item);
-    state.items = addToList(state.items, item);
-    save();
-    render();
-    openDrawer();
-    if (!noteStockCap(item, startQty, before)) announceAdded(item.name);
-    applyPendingPromo();
+    commitAdd(item, startQty, item.name);
   };
 
   /* True when "+" can add nothing: the product's stock, counted across all
@@ -4430,13 +4429,7 @@
     if (room === null || now < room) return "";
     var what = line.name || "this";
     if (line.stockKey && line.variantLabel) what += " (" + line.variantLabel + ")";
-    if (line.stockKey && line.maxQty === 0) {
-      return tr(
-        "tpl.cartSoldOut",
-        { item: what },
-        what + " is sold out, so it couldn't go in your cart."
-      );
-    }
+    if (line.stockKey && line.maxQty === 0) return soldOutNotice(what);
     if (line.maxQty > 0 && unitsOf(state.items, line) >= line.maxQty) {
       return tr(
         "tpl.cartAllInCart",
@@ -4523,15 +4516,7 @@
     var line = makeCartLine(item);
     var addBundleChoices = normalizeBundleVariants(item.bundleVariants);
     if (addBundleChoices) line.bundleVariants = addBundleChoices;
-    var askedQty = line.qty;
-    applyOptionStock(line);
-    var before = lineQty(line);
-    state.items = addToList(state.items, line);
-    save();
-    render();
-    openDrawer();
-    if (!noteStockCap(line, askedQty, before)) announceAdded(item.name);
-    applyPendingPromo();
+    commitAdd(line, line.qty, item.name);
   };
 
   var addItems = (itemsArray) => {

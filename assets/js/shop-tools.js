@@ -11,6 +11,9 @@
     prodImg = (p, i = p?.images?.[0]) =>
       p?.image || (typeof i == "string" ? i : i?.photo || "").trim(),
     discPrice = (sum, pct) => Math.round(sum * (1 - (+pct || 0) / 100) * 100) / 100,
+    GIFT_ID = "yallternative-gift-card",
+    openOpts = (p) =>
+      isArr(p?.variants?.options) ? p.variants.options.filter((o) => o && !o.soldOut) : [],
     CHECK_SVG =
       '<svg class="yl-icon" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>',
     optStr = (opts) =>
@@ -76,7 +79,7 @@
               !p.comingSoon &&
               p.inStock !== false &&
               p.stock !== 0 &&
-              p.id !== "yallternative-gift-card" &&
+              p.id !== GIFT_ID &&
               (!hasVariants(p) || boxOpenOptions(p).length) &&
               (!eligibleCats.length || eligibleCats.includes(p.category))
           ),
@@ -87,27 +90,14 @@
       }
       section.hidden = false;
 
-      var chosen = [];
-      // productId -> the option label picked for it (scent, blend or size).
-      var choices = {};
-      var eligibleMap = new Map(eligible.map((x) => [x.id, x]));
-
-      var loc = window.location || {};
-      var sid = loc.search && new URLSearchParams(loc.search).get("box");
-      var sidNotice = "";
-      var updateSidNotice = () => {
-        if (!sid || eligibleMap.has(sid)) {
-          sidNotice = "";
-          return;
-        }
-        var preProd = (data.products || []).find((p) => p && p.id === sid);
-        sidNotice = preProd
-          ? preProd.name +
-            " is currently sold out and couldn\u2019t be preselected. Pick from the in-stock items below."
-          : "";
-      };
+      var chosen = [],
+        // productId -> the option label picked for it (scent, blend or size).
+        choices = {},
+        mapEligible = () => new Map(eligible.map((x) => [x.id, x])),
+        eligibleMap = mapEligible(),
+        loc = window.location || {},
+        sid = loc.search && new URLSearchParams(loc.search).get("box");
       if (sid && eligibleMap.has(sid)) chosen.push(sid);
-      updateSidNotice();
 
       var formatDelta = (d) => {
         var n = +d || 0;
@@ -286,6 +276,7 @@
           }
         }
 
+        var preProd = sid && !eligibleMap.has(sid) && getProductMap().get(sid);
         card.innerHTML =
           '<div class="custom-box-head">' +
           '<span class="eyebrow custom-box-badge">Build Your Own Box</span>' +
@@ -305,20 +296,21 @@
           '<div class="custom-box-tracker" role="group" aria-label="Box progress">' +
           trackerHtml +
           "</div>" +
-          (sidNotice
+          (preProd
             ? '<p class="bundle-variant-error custom-box-notice" role="alert">' +
-              attrEsc(sidNotice) +
-              "</p>"
+              attrEsc(preProd.name) +
+              " is currently sold out and couldn\u2019t be preselected. Pick from the in-stock items below.</p>"
             : "") +
           "</div>" +
           '<ul class="custom-box-options" aria-labelledby="customBoxHeading">' +
           eligible
             .map((p) => {
-              var isOn = chosenSet.has(p.id);
-              var atLimit = !isOn && count >= maxItems;
-              var imgUrl = prodImg(p);
-              var catLabel = p.category ? p.category.toUpperCase() : "";
-              var boxItemId = "custom-box-item-" + attrEsc(p.id);
+              var isOn = chosenSet.has(p.id),
+                atLimit = !isOn && count >= maxItems,
+                imgUrl = prodImg(p),
+                eid = attrEsc(p.id),
+                ename = attrEsc(p.name),
+                boxItemId = "custom-box-item-" + eid;
               return (
                 '<li><label class="custom-box-option' +
                 (isOn ? " is-chosen" : "") +
@@ -333,15 +325,17 @@
                 "</div>" +
                 '<div class="custom-box-option-body">' +
                 '<span class="custom-box-option-name">' +
-                attrEsc(p.name) +
+                ename +
                 "</span>" +
-                (catLabel
-                  ? '<span class="custom-box-option-cat">' + attrEsc(catLabel) + "</span>"
+                (p.category
+                  ? '<span class="custom-box-option-cat">' +
+                    attrEsc(p.category.toUpperCase()) +
+                    "</span>"
                   : "") +
                 "</div>" +
                 '<div class="custom-box-option-meta">' +
                 '<span class="custom-box-option-price" data-product-id="' +
-                attrEsc(p.id) +
+                eid +
                 '">' +
                 formatMoney(itemPrice(p)) +
                 "</span>" +
@@ -349,9 +343,9 @@
                 '<input type="checkbox" id="' +
                 boxItemId +
                 '" name="custom_box_items" value="' +
-                attrEsc(p.id) +
+                eid +
                 '" aria-label="Include ' +
-                attrEsc(p.name) +
+                ename +
                 '"' +
                 (isOn ? " checked" : "") +
                 (atLimit ? " disabled" : "") +
@@ -377,7 +371,7 @@
           (ready ? " is-ready" : "") +
           '" id="customBoxAdd"' +
           (ready ? "" : ' disabled aria-disabled="true"') +
-          '><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 2L3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4z"/><line x1="3" y1="6" x2="21" y2="6"/><path d="M16 10a4 4 0 0 1-8 0"/></svg> Add Box to Cart</button>' +
+          '><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 2L3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4z"/><line x1="3" y1="6" x2="21" y2="6"/><path d="M16 10a4 4 0 0 1-8 0"/></svg> Add Box to Cart</button>' +
           "</div>";
       };
 
@@ -461,9 +455,8 @@
       onStockChange(() => {
         eligible = eligibleNow();
         section.hidden = eligible.length < minItems;
-        eligibleMap = new Map(eligible.map((x) => [x.id, x]));
+        eligibleMap = mapEligible();
         chosen = chosen.filter((id) => eligibleMap.has(id));
-        updateSidNotice();
         var focused = card.contains(document.activeElement) ? document.activeElement.id : "";
         render();
         var again = focused && byId(focused);
@@ -562,14 +555,11 @@
       /* True when a single product has more than one option still on sale:
          the shopper has to choose, and does so on the result itself (see
          quizVariantPickerHTML). */
-      var quizNeedsChoice = (p) =>
-        !p?.isBundle &&
-        isArr(p?.variants?.options) &&
-        p.variants.options.filter((o) => o && !o.soldOut).length > 1;
+      var quizNeedsChoice = (p) => !p?.isBundle && openOpts(p).length > 1;
 
       var quizVariantAttrs = (p) => {
-        var v = p?.variants;
-        var open = isArr(v?.options) ? v.options.filter((o) => o && !o.soldOut) : [];
+        var v = p?.variants,
+          open = openOpts(p);
         if (!open.length) return "";
         return (
           ' data-item-custom1-name="' +
@@ -688,22 +678,18 @@
              dialog hands focus back to whatever opened it, and when this waited
              50ms that happened AFTER the drawer had taken focus, leaving a
              keyboard user behind the open cart. */
-          if (e.target.closest(".yl-add-item") || e.target.closest("a[href]")) {
-            closeQuizModal();
-            return;
-          }
+          if (e.target.closest("#quizRetakeBtn")) return resetQuiz();
+          if (e.target.closest(".yl-add-item, a[href]")) return closeQuizModal();
           /* Add to Cart before a size / scent / blend is chosen. The button is
              not a `.yl-add-item` yet (see quizVariantPickerHTML), so cart.js has
              ignored this click; say what is missing and go to it. */
-          var pendingAdd = e.target.closest(".quiz-rec-add");
-          if (pendingAdd) {
-            var hint = qs(results, ".quiz-rec-hint");
-            var group = qs(results, ".quiz-rec-variants");
+          if (e.target.closest(".quiz-rec-add")) {
+            var hint = qs(results, ".quiz-rec-hint"),
+              group = qs(results, ".quiz-rec-variants");
             if (hint) hint.textContent = "Pick one above to add it to your cart.";
             if (group) {
               group.classList.add("is-missing");
-              var firstOpen = qs(group, "input[type='radio']:not(:disabled)");
-              if (firstOpen) firstOpen.focus();
+              qs(group, 'input[type="radio"]:not(:disabled)')?.focus();
             }
           }
         });
@@ -759,6 +745,15 @@
       var QUIZ_ADVANCE_MS = 220;
       var quizAdvanceTimer = null;
       quizSection.addEventListener("click", (e) => {
+        var nextBtn = e.target.closest(".quiz-next-step");
+        if (nextBtn) {
+          var fromIdx = quizStepEls().indexOf(nextBtn.closest(".quiz-step"));
+          if (fromIdx !== -1 && quizAnswer(fromIdx) === null) return;
+          return showQuizStep(byId("quiz-step-" + nextBtn.getAttribute("data-next")));
+        }
+        var prevBtn = e.target.closest(".quiz-prev-step");
+        if (prevBtn) return showQuizStep(byId("quiz-step-" + prevBtn.getAttribute("data-prev")));
+        if (e.target.closest("#quiz-submit-btn")) return showQuizResults();
         if (!(e.detail > 0) || Date.now() - quizScreenShownAt < 350) return;
         var card = e.target.closest(".quiz-option-card");
         if (!card) return;
@@ -782,19 +777,6 @@
         radio.checked = true;
         syncQuizControls();
         advanceQuizFrom(radio.closest(".quiz-step"));
-      });
-
-      // Dynamic Step Navigation (works for any number of steps)
-      quizSection.addEventListener("click", (e) => {
-        var nextBtn = e.target.closest(".quiz-next-step");
-        if (nextBtn) {
-          var fromIdx = quizStepEls().indexOf(nextBtn.closest(".quiz-step"));
-          if (fromIdx !== -1 && quizAnswer(fromIdx) === null) return;
-          return showQuizStep(byId("quiz-step-" + nextBtn.getAttribute("data-next")));
-        }
-        var prevBtn = e.target.closest(".quiz-prev-step");
-        if (prevBtn) showQuizStep(byId("quiz-step-" + prevBtn.getAttribute("data-prev")));
-        else if (e.target.closest("#quiz-submit-btn")) showQuizResults();
       });
 
       /* The inline size / scent / blend picker of a result that has a choice to
@@ -860,12 +842,13 @@
         }
 
         var catalog = window.YL_PRODUCTS?.products || [],
-          bundles = window.YL_PRODUCTS?.bundles || [];
+          bundles = window.YL_PRODUCTS?.bundles || [],
+          pMap = getProductMap();
         var allItems = catalog.concat(
           bundles.map((b) => {
             /* A set is on sale while everything in it is (the Worker refuses
                it otherwise), so it ranks like any sold-out product. */
-            var short = (b.productIds || []).some((id) => isOff(getProductMap().get(id)));
+            var short = (b.productIds || []).some((id) => isOff(pMap.get(id)));
             return Object.assign({}, b, { isBundle: true, stock: short ? 0 : undefined });
           })
         );
@@ -947,7 +930,6 @@
             ? "Picked for your answers: " + picks + "."
             : "Picked based on your answers.";
 
-        var pMap = getProductMap();
         var quizItemImage = (item) =>
           prodImg(item) ||
           prodImg(item.isBundle && isArr(item.productIds) && pMap.get(item.productIds[0])) ||
@@ -997,7 +979,7 @@
         });
 
         if (results) {
-          var isCardItem = (it) => it.id === "yallternative-gift-card";
+          var isCardItem = (it) => it.id === GIFT_ID;
           var itemPriceHtml = (it, priceVal) => {
             var isCard = isCardItem(it),
               fl = it.isBundle || isCard ? null : pricePrefixFrom(it);
@@ -1125,9 +1107,6 @@
               props: { result: match?.id || "unknown" }
             });
           }
-
-          var retakeBtn = byId("quizRetakeBtn");
-          retakeBtn && retakeBtn.addEventListener("click", resetQuiz);
         }
       };
 
@@ -1154,9 +1133,9 @@
     resolveBoxChoices
   }) => {
     var parsePairs = (str, strict) => {
-      var ids = [];
-      var picked = {};
-      if (str.charAt(0) !== "~") return strict ? null : { ids, picked };
+      var ids = [],
+        picked = {};
+      if (str[0] !== "~") return strict ? null : { ids, picked };
       for (var pair of str.slice(1).split("|")) {
         var eq = pair.indexOf("=");
         if (eq === -1) {
@@ -1176,37 +1155,37 @@
       }
       return { ids, picked };
     };
+    var parseQty = (raw, max) => clampQty(isNaN(raw) ? 1 : raw, max);
 
     /* Parse a compact shared cart query parameter string and validate against catalog. */
     var parseSharedCartParam = (cartStr, catalog) => {
-      if (!cartStr || typeof cartStr !== "string") return [];
+      if (!cartStr || typeof cartStr != "string") return [];
       var pMap = new Map();
       (isArr(catalog.products) ? catalog.products : []).forEach((p) => p?.id && pMap.set(p.id, p));
       (isArr(catalog.bundles) ? catalog.bundles : []).forEach(
         (b) => b?.id && pMap.set(b.id, b).set("bundle-" + b.id, b)
       );
 
-      var tokens = cartStr.split(",");
-      var items = [];
-      var lostDetails = [];
-      var addLost = (id, name, requestedVariant, reason) => {
-        lostDetails.push({
-          id: id || "",
-          name: name || "",
-          requestedVariant: requestedVariant || "",
-          reason: reason || "unavailable"
-        });
-      };
-      tokens.forEach((t) => {
+      var items = [],
+        lostDetails = [],
+        addLost = (id, name, requestedVariant, reason) => {
+          lostDetails.push({
+            id: id || "",
+            name: name || "",
+            requestedVariant: requestedVariant || "",
+            reason: reason || "unavailable"
+          });
+        };
+      cartStr.split(",").forEach((t) => {
         var token = t.trim();
         if (!token) return;
-        var parts = token.split(":");
-        var id = parts[0];
-        var variantLabel = parts.slice(2).join(":") || "";
+        var parts = token.split(":"),
+          id = parts[0],
+          variantLabel = parts.slice(2).join(":") || "";
         if (!id) return addLost("", "", variantLabel);
         var rawQty = parseInt(parts[1], 10);
         if (id === "custom-box") {
-          var box = sharedBox(variantLabel, rawQty, catalog);
+          var box = sharedBox(variantLabel, rawQty, catalog, pMap);
           if (box) items.push(box);
           else addLost(id, "Build-Your-Own Box");
           return;
@@ -1217,18 +1196,18 @@
         /* Gift set: "~pid=Label|pid=Label"; reject unknown/sold-out/missing choices. */
         var sharedBundle = isArr(product.productIds) && !product.variants ? product : null;
         if (sharedBundle) {
-          var members = bundleVariantMembersFor(sharedBundle, catalog);
-          var picked = parsePairs(variantLabel, false).picked;
-          var fail = "";
+          var members = bundleVariantMembersFor(sharedBundle, catalog),
+            picked = parsePairs(variantLabel, false).picked,
+            fail = "";
           members.forEach((m) => {
-            var c = picked[m.productId];
-            var o = c && m.options.find((x) => x?.label === c);
+            var c = picked[m.productId],
+              o = c && m.options.find((x) => x?.label === c);
             fail =
               fail || (!c ? "variant_required" : !o ? "unavailable" : o.soldOut ? "sold_out" : "");
           });
           if (fail) return addLost(sharedBundle.id, sharedBundle.name, "", fail);
-          var bundleChoices = members.length ? normalizeBundleVariants(picked) : null;
-          var bundleFirst = pMap.get(sharedBundle.productIds[0]);
+          var bundleChoices = members.length ? normalizeBundleVariants(picked) : null,
+            bundleFirst = pMap.get(sharedBundle.productIds[0]);
           items.push({
             id: "bundle-" + sharedBundle.id,
             name: sharedBundle.name,
@@ -1240,7 +1219,7 @@
             variantDelta: 0,
             bundleVariants: bundleChoices,
             maxQty: null,
-            qty: clampQty(isNaN(rawQty) ? 1 : rawQty, null)
+            qty: parseQty(rawQty, null)
           });
           return;
         }
@@ -1257,11 +1236,10 @@
                 : "sold_out"
           );
         }
-        var maxQty = product.stock > 0 ? product.stock : null;
-        var qty = clampQty(isNaN(rawQty) ? 1 : rawQty, maxQty);
-        var basePrice = Number(product.price) || 0;
-        var variantDelta = 0;
-        var opts = product.variants?.options;
+        var maxQty = product.stock > 0 ? product.stock : null,
+          qty = parseQty(rawQty, maxQty),
+          variantDelta = 0,
+          opts = product.variants?.options;
         if (isArr(opts) && opts.length) {
           var opt =
             variantLabel &&
@@ -1283,14 +1261,14 @@
         items.push({
           id: product.id,
           name: product.name,
-          price: basePrice,
+          price: Number(product.price) || 0,
           image: product.image || "",
           category: product.category || "",
           variantName: variantLabel ? product.variants?.name || "Option" : "",
-          variantLabel: variantLabel,
-          variantDelta: variantDelta,
-          maxQty: maxQty,
-          qty: qty
+          variantLabel,
+          variantDelta,
+          maxQty,
+          qty
         });
       });
       items.lostDetails = lostDetails;
@@ -1301,25 +1279,30 @@
     /* A build-your-own box: "~id=Scent|id=" in the order it was packed, held
        to the rules the builder and the Worker keep. Null if it cannot be
        rebuilt exactly. */
-    var sharedBox = (field, rawQty, catalog) => {
-      var cfg = catalog.shop?.customBox;
-      var parsed = cfg && parsePairs(field, true);
+    var sharedBox = (field, rawQty, catalog, pMap) => {
+      var cfg = catalog.shop?.customBox,
+        parsed = cfg && parsePairs(field, true);
       if (!parsed) return null;
       var { ids, picked } = parsed;
-      if (new Set(ids).size !== ids.length) return null;
-      if (ids.length < (cfg.minItems || 3) || ids.length > (cfg.maxItems || 5)) return null;
+      if (
+        new Set(ids).size !== ids.length ||
+        ids.length < (cfg.minItems || 3) ||
+        ids.length > (cfg.maxItems || 5)
+      ) {
+        return null;
+      }
       var choices = resolveBoxChoices(ids, picked, catalog);
       if (choices.missing.length) return null;
-      var pickedChoices = choices.choices || {};
-      var sum = 0;
-      var cats = cfg.eligibleCategories || [];
-      var members = ids.map((id) => {
-        var p = catalog.products.find((x) => x?.id === id);
-        if (!p || id === GIFT_CARD_ID || isUnavailableProduct(p)) return null;
-        if (cats.length && !cats.includes(p.category)) return null;
-        sum += Math.max(0, (+p.price || 0) + optionDelta(p, pickedChoices[String(id)]));
-        return p;
-      });
+      var pickedChoices = choices.choices || {},
+        sum = 0,
+        cats = cfg.eligibleCategories || [],
+        members = ids.map((id) => {
+          var p = pMap.get(id);
+          if (!p || id === GIFT_CARD_ID || isUnavailableProduct(p)) return null;
+          if (cats.length && !cats.includes(p.category)) return null;
+          sum += Math.max(0, (+p.price || 0) + optionDelta(p, pickedChoices[String(id)]));
+          return p;
+        });
       if (members.includes(null)) return null;
       var line = {
         id: "custom-box",
@@ -1329,7 +1312,7 @@
         variantLabel: "",
         variantDelta: 0,
         boxProductIds: ids,
-        qty: clampQty(isNaN(rawQty) ? 1 : rawQty, null)
+        qty: parseQty(rawQty, null)
       };
       if (choices.choices) line.bundleVariants = choices.choices;
       return line;
