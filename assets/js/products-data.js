@@ -1975,6 +1975,10 @@ window.YL_PRODUCTS = {
     "rating": 4.9,
     "reviewCount": 35,
     "freeShippingThreshold": 40,
+    "freeGift": {
+      "threshold": 60,
+      "name": "Free Handcrafted Pocket Salve"
+    },
     "shippingMilestones": [
       {
         "threshold": 40,

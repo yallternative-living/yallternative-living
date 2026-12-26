@@ -75,7 +75,7 @@ const crypto = require("crypto");
 /* The Markdown renderer for journal post text -- the SAME file journal.html
    loads in the browser, so a post renders identically on its static page
    and in the in-page fallback (see the header of assets/js/markdown.js). */
-const renderMarkdown = require("../assets/js/markdown.js").renderMarkdown;
+const { renderMarkdown, markdownToPlainText } = require("../assets/js/markdown.js");
 /* The first-party analytics paths. Shared with build-security-headers.js,
    which emits the proxy rules these paths depend on -- a mismatch between the
    two would load a tracker that posts into a 404, so they come from one file.
@@ -91,6 +91,10 @@ const {
 } = require("./lib/site-metadata.js");
 const cmsRules = require("../admin/cms-validation-rules.js");
 const { workshopSpotsGiven, workshopSellsOnSite } = require("../assets/js/workshop-utils.js");
+const {
+  resolveVariantSalePricing,
+  getMatchingVolumeRule
+} = require("../assets/js/product-card-utils.js");
 const ROOT = path.join(__dirname, "..");
 
 /* Read + parse one of the canonical assets/data/*.json source files.
@@ -567,6 +571,96 @@ function applyFreeShippingToCatalog(catalog) {
   return catalog;
 }
 
+const DEFAULT_FREE_GIFT_THRESHOLD = 60;
+const DEFAULT_FREE_GIFT_NAME = "Free Handcrafted Pocket Salve";
+
+function normalizeFreeGiftName(raw) {
+  const trimmed = String(raw || "").trim();
+  if (!trimmed) return DEFAULT_FREE_GIFT_NAME;
+  return /^free /i.test(trimmed) ? trimmed : "Free " + trimmed;
+}
+
+function freeGiftConfig(shop) {
+  const raw = shop ? shop.freeGift : undefined;
+  if (raw === false) {
+    return { threshold: 0, name: DEFAULT_FREE_GIFT_NAME, explicit: true };
+  }
+  if (raw && typeof raw === "object") {
+    if (raw.enabled === false) {
+      return { threshold: 0, name: normalizeFreeGiftName(raw.name), explicit: true };
+    }
+    const rawT = raw.threshold;
+    const n = rawT === null || rawT === undefined || rawT === "" ? NaN : Number(rawT);
+    const threshold = Number.isFinite(n) ? Math.max(n, 0) : DEFAULT_FREE_GIFT_THRESHOLD;
+    return { threshold: threshold, name: normalizeFreeGiftName(raw.name), explicit: true };
+  }
+  const tiers = shop && Array.isArray(shop.shippingMilestones) ? shop.shippingMilestones : [];
+  for (let i = 0; i < tiers.length; i++) {
+    const t = tiers[i];
+    if (!t) continue;
+    const reward = String(t.reward || "").trim();
+    const isShipping = /shipping|postage/i.test(reward);
+    const isGift = !isShipping && (t.icon === "gift" || /salve|gift/i.test(reward));
+    const dollars = Number(t.threshold);
+    if (isGift && Number.isFinite(dollars) && dollars > 0) {
+      return { threshold: dollars, name: normalizeFreeGiftName(reward), explicit: false };
+    }
+  }
+  return { threshold: DEFAULT_FREE_GIFT_THRESHOLD, name: DEFAULT_FREE_GIFT_NAME, explicit: false };
+}
+
+/**
+ * Keeps `shop.shippingMilestones` in sync with `shop.freeGift` (mirroring
+ * `applyFreeShippingToCatalog`). When the dedicated free gift setting is off
+ * (`threshold <= 0`), any gift tier is stripped; when active, the gift tier's
+ * threshold and reward label are updated (or appended if missing).
+ */
+function applyFreeGiftToCatalog(catalog) {
+  if (!catalog || !catalog.shop || typeof catalog.shop !== "object") return catalog;
+  const cfg = freeGiftConfig(catalog.shop);
+  if (!cfg.explicit) return catalog;
+  const tiers = Array.isArray(catalog.shop.shippingMilestones)
+    ? catalog.shop.shippingMilestones
+    : [];
+  const isShippingTier = function (t) {
+    return Boolean(t) && /shipping|postage/i.test(String(t.reward || ""));
+  };
+  const isGiftTier = function (t) {
+    return (
+      Boolean(t) &&
+      !isShippingTier(t) &&
+      (t.icon === "gift" || /salve|gift/i.test(String(t.reward || "")))
+    );
+  };
+  if (cfg.threshold <= 0) {
+    catalog.shop.shippingMilestones = tiers.filter(function (t) {
+      return !isGiftTier(t);
+    });
+    return catalog;
+  }
+  let updated = false;
+  const next = tiers.map(function (t) {
+    if (!updated && isGiftTier(t)) {
+      updated = true;
+      return Object.assign({}, t, {
+        threshold: cfg.threshold,
+        reward: cfg.name,
+        icon: "gift"
+      });
+    }
+    return t;
+  });
+  if (!updated) {
+    next.push({
+      threshold: cfg.threshold,
+      reward: cfg.name,
+      icon: "gift"
+    });
+  }
+  catalog.shop.shippingMilestones = next;
+  return catalog;
+}
+
 /** The announcement bar, likewise: 0 clears a free-shipping promise from it. */
 function applyFreeShippingToAnnouncement(announcement, dollars) {
   if (!announcement || !announcement.text) return;
@@ -708,6 +802,7 @@ function loadCatalog() {
     shop: config.shop || {}
   };
   applyFreeShippingToCatalog(catalog);
+  applyFreeGiftToCatalog(catalog);
   const compiledJson = JSON.stringify(catalog, null, 2) + "\n";
   const existing = fs.existsSync(path.join(ROOT, "assets/data/products.json"))
     ? fs.readFileSync(path.join(ROOT, "assets/data/products.json"), "utf8")
@@ -1115,17 +1210,12 @@ function enrichedQuerySynonyms(enrichment, productIds) {
 }
 /* ==== END search-enrichment merge ==== */
 
-/* Render one FAQ answer: HTML-escape first, then turn [text](url) into a
-   real link with the URL run through safeLinkUrl(). A javascript: URL used
-   to be emitted verbatim here (Low finding in the audit -- only the CSP
-   stopped it executing); now the link is dropped and the text survives. The
-   answer is escaped BEFORE the Markdown pass, so `url` is already
-   attribute-safe by the time it reaches the href. */
+/* Render one FAQ answer through the shared Markdown pipeline
+   (assets/js/markdown.js). HTML is escaped first and every link URL is
+   checked with safeLinkUrl(); headings start at <h3> so they sit cleanly
+   below the <h2> question/section headings on faq.html and shop.html. */
 function renderFaqAnswerHtml(answer) {
-  return escapeHtml(answer).replace(/\[([^\]]+)\]\(([^)]+)\)/g, function (m, text, url) {
-    const href = safeLinkUrl(url);
-    return href ? '<a href="' + href + '">' + text + "</a>" : text;
-  });
+  return renderMarkdown(answer, { headingLevel: 3 });
 }
 
 /* ---------- Localization ----------
@@ -2946,14 +3036,16 @@ const PDP_TITLE_MAX = 60;
 function pdpPageTitle(name, seoTitle) {
   const override = String(seoTitle == null ? "" : seoTitle).trim();
   if (override) {
-    return override.includes("|") ? override : pdpPageTitle(override);
+    return override.includes("|")
+      ? truncateForMeta(override, PDP_TITLE_MAX)
+      : pdpPageTitle(override);
   }
   const clean = String(name == null ? "" : name).trim();
-  if (/y'?allternative/i.test(clean)) return clean;
+  if (/y'?allternative/i.test(clean)) return truncateForMeta(clean, PDP_TITLE_MAX);
   const full = clean + " | Y'allternative Living";
   if (full.length <= PDP_TITLE_MAX) return full;
   const short = clean + " | Y'allternative";
-  return short.length <= PDP_TITLE_MAX ? short : clean;
+  return short.length <= PDP_TITLE_MAX ? short : truncateForMeta(clean, PDP_TITLE_MAX);
 }
 
 /* ---------- raster stand-ins for the coming-soon SVG (audit C, H3) ----------
@@ -3887,7 +3979,7 @@ function buildSiteData() {
     return {
       id: "faq-" + idx,
       question: f.question,
-      answer: f.answer,
+      answer: markdownToPlainText(f.answer),
       category: f.category || "General",
       keywords: Array.isArray(f.keywords) ? f.keywords : [],
       url: "faq.html#faq-" + idx
@@ -4659,7 +4751,7 @@ function buildSiteData() {
       : [];
   if (giftCardOptions.length) {
     giftCardOptions.forEach(function (o) {
-      if (!/^Preset \$\d+(?:\.\d{1,2})?$/.test(String(o.label))) {
+      if (!cmsRules.GIFT_CARD_OPTION_LABEL_RE.test(String(o.label))) {
         console.error(
           "\n[build] Gift card variant label '" +
             o.label +
@@ -4760,7 +4852,7 @@ function buildSiteData() {
         name: item.question,
         acceptedAnswer: {
           "@type": "Answer",
-          text: item.answer.replace(/\[([^\]]+)\]\([^)]+\)/g, "$1")
+          text: markdownToPlainText(item.answer)
         }
       };
     })
@@ -4798,9 +4890,9 @@ function buildSiteData() {
           escQuestion +
           "</summary>\n" +
           '          <div class="faq-accordion-content">\n' +
-          "            <p>" +
+          "            " +
           renderedAnswer +
-          "</p>\n" +
+          "\n" +
           "          </div>\n" +
           "        </details>"
         );
@@ -4830,7 +4922,7 @@ function buildSiteData() {
         name: item.question,
         acceptedAnswer: {
           "@type": "Answer",
-          text: item.answer.replace(/\[([^\]]+)\]\([^)]+\)/g, "$1")
+          text: markdownToPlainText(item.answer)
         }
       };
     })
@@ -4860,9 +4952,9 @@ function buildSiteData() {
       "          <h2>" +
       escapeHtml(item.question) +
       "</h2>\n" +
-      "          <p>" +
+      "          " +
       renderedAnswer +
-      "</p>\n" +
+      "\n" +
       "        </div>";
     return i < FAQ.length - 1 ? block + '\n        <hr class="rule">\n' : block;
   }).join("\n");
@@ -5509,26 +5601,12 @@ function buildSiteData() {
     const volumeRules = (CATALOG.volumePricing || []).filter(function (r) {
       return r && r.enabled !== false;
     });
-    const loyaltyCfg = {
-      name: SITE_CONFIG.loyaltyPointsName || "Alt-Points",
-      rate:
-        Number(SITE_CONFIG.loyaltyPointsPerDollar) > 0
-          ? Number(SITE_CONFIG.loyaltyPointsPerDollar)
-          : 1,
-      emoji: SITE_CONFIG.loyaltyBadgeEmoji || "★",
-      enabled: SITE_CONFIG.enableLoyaltyPoints !== false
-    };
+    const loyaltyCfg = normalizeLoyaltyConfig(SITE_CONFIG);
     const enableAlerts = SITE_CONFIG.enableRestockAlerts !== false;
     const enableIngredients = SITE_CONFIG.enableIngredientsModal !== false;
 
     function i18nVars(vars) {
       return escapeHtml(JSON.stringify(vars));
-    }
-    function normVariant(label) {
-      return String(label == null ? "" : label)
-        .trim()
-        .toLowerCase()
-        .replace(/\s+/g, "");
     }
     function cardHasPicker(p) {
       if (!p || p.id === "yallternative-gift-card") return false;
@@ -5580,10 +5658,10 @@ function buildSiteData() {
     function cardPriceHtml(p) {
       const opt = cardDefaultOpt(p);
       if (opt) {
-        const delta = Number(opt.priceDelta) || 0;
-        let html = '<span class="price">' + formatMoney(p.price + delta);
-        if (!delta && p.sale && typeof p.originalPrice === "number" && p.originalPrice > p.price) {
-          html += ' <s class="original-price">' + formatMoney(p.originalPrice) + "</s>";
+        const vp = resolveVariantSalePricing(p.price, p.originalPrice, opt.priceDelta, !!p.sale);
+        let html = '<span class="price">' + formatMoney(vp.price);
+        if (vp.showStrike) {
+          html += ' <s class="original-price">' + formatMoney(vp.originalPrice) + "</s>";
         }
         return html + "</span>";
       }
@@ -5598,43 +5676,8 @@ function buildSiteData() {
       }
       return html + "</span>";
     }
-    function qualifiesForVolume(p, rule, selectedLabel) {
-      const normQ = normVariant(rule.qualifyingVariant);
-      const id = String(p.id || "");
-      if (id === "miracle-balm") return false;
-      if (id === "sleep-salve") return true;
-      const opts = p.variants && Array.isArray(p.variants.options) ? p.variants.options : [];
-      if (opts.length > 0) {
-        if (selectedLabel !== undefined && selectedLabel !== null) {
-          return normVariant(selectedLabel) === normQ;
-        }
-        return opts.some(function (opt) {
-          return normVariant(opt.label) === normQ;
-        });
-      }
-      const text = (
-        String(p.name || "") +
-        " " +
-        String(p.blurb || "") +
-        " " +
-        String(p.description || "")
-      )
-        .toLowerCase()
-        .replace(/\s+/g, "");
-      return text.indexOf(normQ) !== -1;
-    }
     function matchingVolumeRule(p, selectedLabel) {
-      if (!p || !p.category) return null;
-      for (let i = 0; i < volumeRules.length; i++) {
-        const r = volumeRules[i];
-        if (r.category !== p.category) continue;
-        if (typeof p.price === "number" && Number.isFinite(Number(r.unitPrice))) {
-          if (Number(r.unitPrice) >= p.price) continue;
-        }
-        if (r.qualifyingVariant && !qualifiesForVolume(p, r, selectedLabel)) continue;
-        return r;
-      }
-      return null;
+      return getMatchingVolumeRule(p, volumeRules, selectedLabel);
     }
     function cardFlagHtml(p) {
       if (p.comingSoon) return '<span class="card-flag card-flag-soon">Coming Soon</span>';
@@ -6094,6 +6137,16 @@ function buildSiteData() {
       const preloadTag = preloadFromManifest(shopOrder[0].image, MANIFEST, CARD_IMAGE_SIZES).trim();
       updatedShopGrid = updatedShopGrid.replace(shopPreloadRe, function (m, start, end) {
         return start + "\n" + preloadTag + "\n" + end;
+      });
+    }
+    const shopLoyaltyRe =
+      /(<!-- SHOP_LOYALTY_CALLOUT:START -->)[\s\S]*?(<!-- SHOP_LOYALTY_CALLOUT:END -->)/;
+    if (shopLoyaltyRe.test(updatedShopGrid)) {
+      const loyaltyCalloutHtml = renderShopLoyaltyCalloutHtml(SITE_CONFIG);
+      updatedShopGrid = updatedShopGrid.replace(shopLoyaltyRe, function (m, start, end) {
+        return (
+          start + (loyaltyCalloutHtml ? "\n" + loyaltyCalloutHtml + "\n      " : "\n      ") + end
+        );
       });
     }
     if (updatedShopGrid !== shopHtmlForGrid) writeFile("shop.html", updatedShopGrid);
@@ -6566,7 +6619,8 @@ function buildSiteData() {
     const html = fs.readFileSync(pagePath, "utf8");
     let updated = html;
 
-    const title = escapeHtml(journal.title || "Root & Ritual");
+    const rawTitle = journal.title || "Root & Ritual";
+    const title = escapeHtml(rawTitle);
     const lede = escapeHtml(
       journal.lede || "Stories, science, and small-batch updates straight from the kitchen."
     );
@@ -6592,12 +6646,13 @@ function buildSiteData() {
     // journal in /admin used to update the h1 while the browser tab title,
     // Google's search-result title, and the Facebook/Twitter share preview
     // all silently kept saying "Apothecary Journal." Keep the same
-    // "<name> | Y'allternative Living" suffix these tags already use.
+    // "<name> | Y'allternative Living" suffix these tags already use, and
+    // clamp via pdpPageTitle before escapeHtml so decoded <title> stays <= 60.
     // Function-form replacements, never string ones: a title containing "$&"
     // (or $1, $', $`) would otherwise be read as a substitution pattern and
     // splice the whole match back into the page. Same reason the marker
     // replacements above use callbacks.
-    const titleTag = title + " | Y'allternative Living";
+    const titleTag = escapeHtml(pdpPageTitle(rawTitle));
     updated = updated.replace(/<title>[\s\S]*?<\/title>/, function () {
       return "<title>" + titleTag + "</title>";
     });
@@ -12762,6 +12817,59 @@ function renderBundleCardHtml(b, productsById, manifest, opts) {
 }
 
 /**
+ * Normalizes CMS loyalty settings into a consistent contract matching
+ * `getLoyaltyConfig()` in `assets/js/storefront-utils.js` and
+ * `normalizeLoyaltyConfig()` in `workers/state/site-data.js`.
+ */
+function normalizeLoyaltyConfig(siteConfig) {
+  const s = siteConfig && typeof siteConfig === "object" ? siteConfig : {};
+  const rawName = typeof s.loyaltyPointsName === "string" ? s.loyaltyPointsName.trim() : "";
+  const rawSingular =
+    typeof s.loyaltyPointsSingular === "string" ? s.loyaltyPointsSingular.trim() : "";
+  const rawEmoji = typeof s.loyaltyBadgeEmoji === "string" ? s.loyaltyBadgeEmoji.trim() : "";
+  const parsedRate = Number(s.loyaltyPointsPerDollar);
+  return {
+    name: rawName || "Alt-Points",
+    singular: rawSingular || "Alt-Point",
+    rate: Number.isFinite(parsedRate) && parsedRate > 0 ? parsedRate : 1,
+    emoji: rawEmoji || "★",
+    enabled: s.enableLoyaltyPoints !== false
+  };
+}
+
+/**
+ * Renders the build-managed #shopLoyaltyCallout banner for shop.html from
+ * SITE_CONFIG rewards settings. Returns "" when loyalty is disabled so the
+ * banner is omitted at build time with zero layout shift.
+ */
+function renderShopLoyaltyCalloutHtml(siteConfig) {
+  const loyalty = normalizeLoyaltyConfig(siteConfig);
+  if (!loyalty.enabled) return "";
+  const rateText = String(loyalty.rate);
+  const unit = loyalty.rate === 1 ? loyalty.singular : loyalty.name;
+  const safeName = escapeHtml(loyalty.name);
+  const safeUnit = escapeHtml(unit);
+  const safeRate = escapeHtml(rateText);
+  return (
+    '      <div class="shop-loyalty-callout" id="shopLoyaltyCallout" role="note">\n' +
+    '        <svg class="yl-icon shop-loyalty-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>\n' +
+    '        <p class="shop-loyalty-text">\n' +
+    "          <strong>" +
+    safeName +
+    " Rewards:</strong> Earn " +
+    safeRate +
+    " " +
+    safeUnit +
+    " per whole dollar—hit 100 " +
+    safeName +
+    " and a $5 off code lands in your inbox automatically. No account needed.\n" +
+    '          <a href="orders.html">Check balance</a>\n' +
+    "        </p>\n" +
+    "      </div>"
+  );
+}
+
+/**
  * Static gift set / bundle cards for shop.html (#bundlesList), matching
  * bundlesHTML() and bundleMembersAvailable() in assets/js/main.js.
  */
@@ -13681,6 +13789,8 @@ if (typeof module !== "undefined" && module.exports) {
     freeShippingDollars,
     withFreeShippingFigure,
     applyFreeShippingToCatalog,
+    freeGiftConfig,
+    applyFreeGiftToCatalog,
     applyFreeShippingToAnnouncement,
     isOptionCounted,
     normalizeOptionStock,
@@ -13718,11 +13828,13 @@ if (typeof module !== "undefined" && module.exports) {
     jsonLdScriptBlock: jsonLdScriptBlock,
     clampRating: clampRating,
     truncateForMeta: truncateForMeta,
+    pdpPageTitle: pdpPageTitle,
     schemaAvailability: schemaAvailability,
     stripXmlControlChars: stripXmlControlChars,
     validateSiteIds: validateSiteIds,
     renderTawkChatHtml: renderTawkChatHtml,
     renderFaqAnswerHtml: renderFaqAnswerHtml,
+    markdownToPlainText: markdownToPlainText,
     safeLinkUrl: safeLinkUrl,
     safeUrl: safeUrl,
     slugify: slugify,
@@ -13810,6 +13922,8 @@ if (typeof module !== "undefined" && module.exports) {
     compileProductAllergens: compileProductAllergens,
     resolveIngredientsLabel: resolveIngredientsLabel,
     renderStaticProductCardHtml: renderStaticProductCardHtml,
+    normalizeLoyaltyConfig: normalizeLoyaltyConfig,
+    renderShopLoyaltyCalloutHtml: renderShopLoyaltyCalloutHtml,
     renderBundleCardHtml: renderBundleCardHtml,
     renderShopBundlesHtml: renderShopBundlesHtml,
     isProductCustomBoxEligible: isProductCustomBoxEligible,

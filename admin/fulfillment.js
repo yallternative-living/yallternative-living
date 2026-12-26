@@ -699,8 +699,21 @@
   /** Where Sveltia CMS keeps the signed-in user. See readGitHubToken(). */
   var USER_STORAGE_KEY = "sveltia-cms.user";
 
+  function getAdminSession() {
+    if (typeof window !== "undefined" && window && window.YL_ADMIN_SESSION) {
+      return window.YL_ADMIN_SESSION;
+    }
+    return null;
+  }
+
   var SIGN_IN_LINK =
     '<a href="/admin/" class="fulfillment-btn fulfillment-btn--primary" data-fulfillment-close>Go to CMS Sign-In</a>';
+
+  var SIGN_IN_AGAIN_BUTTON =
+    '<button type="button" class="fulfillment-btn fulfillment-btn--primary" data-fulfillment-reset-session="expired">Sign In Again</button>';
+
+  var SWITCH_ACCOUNT_BUTTON =
+    '<button type="button" class="fulfillment-btn fulfillment-btn--primary" data-fulfillment-reset-session="forbidden">Switch Account / Sign In</button>';
 
   var EMPTY_UNFULFILLED_STATE =
     '<div class="empty-state"><h3>All caught up!</h3>' +
@@ -772,6 +785,10 @@
    * @returns {string|null} the token, or null whenever there is not a usable one
    */
   function readGitHubToken() {
+    var session = getAdminSession();
+    if (session && typeof session.readSveltiaToken === "function") {
+      return session.readSveltiaToken();
+    }
     var raw;
     try {
       raw = window.localStorage.getItem(USER_STORAGE_KEY);
@@ -788,6 +805,56 @@
     }
     if (!user || typeof user.token !== "string" || !user.token) return null;
     return user.token;
+  }
+
+  function notifyAdminSessionExpired(status, token) {
+    if (status !== 401) return;
+    var session = getAdminSession();
+    if (session && typeof session.notifySessionExpired === "function") {
+      session.notifySessionExpired({
+        source: "fulfillment",
+        status: 401,
+        token: token || ""
+      });
+    }
+  }
+
+  function wipeWorkspacePii() {
+    abortActiveFetch();
+    lastLoadedAt = null;
+    cachedOrders = { unfulfilled: [], all: [] };
+    cachedInventory = { items: [], restockSummary: [] };
+    if (packingSlipEl) {
+      packingSlipEl.hidden = true;
+      packingSlipEl.innerHTML = "";
+    }
+    updateBadgeUI(null, false);
+    updateToolbarAndSummary(activeTab, null, false);
+    setLiveMessage("");
+    container.innerHTML = "";
+  }
+
+  function handleSessionReset() {
+    var session = getAdminSession();
+    if (session && typeof session.resetSessionAndReload === "function") {
+      session.resetSessionAndReload({ beforeReload: wipeWorkspacePii });
+      return;
+    }
+    wipeWorkspacePii();
+    try {
+      window.localStorage.removeItem(USER_STORAGE_KEY);
+    } catch (e) {
+      /* Storage unavailable */
+    }
+    if (window.location) {
+      if (typeof window.location.assign === "function") {
+        window.location.assign("/admin/");
+      } else if (typeof window.location.reload === "function") {
+        window.location.reload();
+      } else {
+        window.location.href = "/admin/";
+      }
+    }
   }
 
   /**
@@ -1216,12 +1283,30 @@
     }
   }
 
+  function wireSessionResetButtons(root) {
+    if (!root) return;
+    var buttons = root.querySelectorAll("[data-fulfillment-reset-session]");
+    for (var i = 0; i < buttons.length; i++) {
+      buttons[i].addEventListener("click", function (event) {
+        event.preventDefault();
+        handleSessionReset();
+      });
+    }
+  }
+
   /**
-   * The signed-out / wrong-account state: an explanation, a way back to the
-   * CMS sign-in right underneath, and a button that re-runs the load once
-   * signed in.
+   * Renders the signed-out, expired (401), or wrong-account (403) state.
+   * Signed-out simply closes the modal to reveal Sveltia's login screen underneath;
+   * expired (401) and forbidden (403) wipe PII, clear the stale token, and reload /admin/.
    */
-  function showSignInNeeded(heading, message) {
+  function showSignInNeeded(heading, message, options) {
+    var mode = (options && options.mode) || "signed-out";
+    var primaryAction = SIGN_IN_LINK;
+    if (mode === "expired") {
+      primaryAction = SIGN_IN_AGAIN_BUTTON;
+    } else if (mode === "forbidden") {
+      primaryAction = SWITCH_ACCOUNT_BUTTON;
+    }
     updateBadgeUI(null, false);
     updateToolbarAndSummary(activeTab, null, false);
     container.innerHTML =
@@ -1230,11 +1315,15 @@
       "</h3><p>" +
       escapeHtml(message) +
       '</p><div class="empty-state__actions">' +
-      SIGN_IN_LINK +
+      primaryAction +
       '<button type="button" id="retry-btn" class="btn-retry">Check again</button>' +
       "</div></div>";
     wireRetry(start);
-    wireCloseLinks(container);
+    if (mode === "signed-out") {
+      wireCloseLinks(container);
+    } else {
+      wireSessionResetButtons(container);
+    }
   }
 
   function showError(message) {
@@ -1269,9 +1358,10 @@
   function showFailure(err) {
     var status = err && err.status;
     if (status === 401) {
-      showSignInNeeded(EXPIRED_HEADING, EXPIRED_TEXT);
+      notifyAdminSessionExpired(401, readGitHubToken());
+      showSignInNeeded(EXPIRED_HEADING, EXPIRED_TEXT, { mode: "expired" });
     } else if (status === 403) {
-      showSignInNeeded(NO_ACCESS_HEADING, NO_ACCESS_TEXT);
+      showSignInNeeded(NO_ACCESS_HEADING, NO_ACCESS_TEXT, { mode: "forbidden" });
     } else if (status === 429) {
       showError(BUSY_TEXT);
     } else {
@@ -1286,6 +1376,37 @@
     if (status === 403) return NO_ACCESS_TEXT;
     if (status === 429) return BUSY_TEXT;
     return err && err.message ? err.message : GENERIC_TEXT;
+  }
+
+  /**
+   * Renders an inline mutation error (order status update or live inventory save).
+   * For 401/403 responses, includes an actionable session recovery button that
+   * clears the stale token and reloads /admin/, and notifies Publish Now on 401.
+   */
+  function renderInlineFailure(targetEl, err) {
+    if (!targetEl) return;
+    var status = err && err.status;
+    targetEl.textContent = "";
+    var msgSpan = document.createElement("span");
+    msgSpan.className = "fulfillment-inline-error-text";
+    msgSpan.textContent = failureMessage(err);
+    targetEl.appendChild(msgSpan);
+    if (status === 401 || status === 403) {
+      if (status === 401) {
+        notifyAdminSessionExpired(401, readGitHubToken());
+      }
+      var btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "fulfillment-btn fulfillment-btn--primary fulfillment-inline-recovery-btn";
+      btn.setAttribute("data-fulfillment-reset-session", status === 403 ? "forbidden" : "expired");
+      btn.textContent = status === 403 ? "Switch Account / Sign In" : "Sign In Again";
+      btn.addEventListener("click", function (event) {
+        event.preventDefault();
+        handleSessionReset();
+      });
+      targetEl.appendChild(btn);
+    }
+    targetEl.hidden = false;
   }
 
   function itemsHtml(order) {
@@ -1652,8 +1773,7 @@
       .catch(function (err) {
         if (renderSeq !== fetchSeq || !readGitHubToken()) return;
         if (cardError) {
-          cardError.textContent = failureMessage(err);
-          cardError.hidden = false;
+          renderInlineFailure(cardError, err);
         }
         button.disabled = false;
         button.textContent = STATUS_LABELS[chosenStatus] || "Mark Shipped";
@@ -1954,8 +2074,7 @@
         }
         if (feedbackEl) {
           feedbackEl.className = "inventory-row-feedback inventory-row-feedback--error";
-          feedbackEl.textContent = failureMessage(err);
-          feedbackEl.hidden = false;
+          renderInlineFailure(feedbackEl, err);
         }
       })
       .finally(function () {
@@ -2028,6 +2147,9 @@
           return;
         }
         if (silent && !isOpen) {
+          if (err && err.status === 401) {
+            notifyAdminSessionExpired(401, readGitHubToken());
+          }
           updateBadgeUI(null, false);
           return;
         }
@@ -2124,21 +2246,9 @@
     if (currentToken === lastObservedToken) return;
     lastObservedToken = currentToken;
     if (!currentToken) {
-      abortActiveFetch();
-      lastLoadedAt = null;
-      cachedOrders = { unfulfilled: [], all: [] };
-      cachedInventory = { items: [], restockSummary: [] };
-      if (packingSlipEl) {
-        packingSlipEl.hidden = true;
-        packingSlipEl.innerHTML = "";
-      }
-      updateBadgeUI(null, false);
-      updateToolbarAndSummary(activeTab, null, false);
-      setLiveMessage("");
+      wipeWorkspacePii();
       if (isOpen) {
-        showSignInNeeded(SIGNED_OUT_HEADING, SIGNED_OUT_TEXT);
-      } else {
-        container.innerHTML = "";
+        showSignInNeeded(SIGNED_OUT_HEADING, SIGNED_OUT_TEXT, { mode: "signed-out" });
       }
       return;
     }
@@ -2321,6 +2431,17 @@
         syncAuthState();
       }
     });
+    var adminSession = getAdminSession();
+    if (adminSession && typeof adminSession.onSessionExpired === "function") {
+      adminSession.onSessionExpired(function (event) {
+        var detail = event && event.detail ? event.detail : {};
+        if (detail.source === "fulfillment") return;
+        wipeWorkspacePii();
+        if (isOpen) {
+          showSignInNeeded(EXPIRED_HEADING, EXPIRED_TEXT, { mode: "expired" });
+        }
+      });
+    }
     window.addEventListener("focus", syncAuthState);
     document.addEventListener("visibilitychange", function () {
       if (!document.hidden) syncAuthState();

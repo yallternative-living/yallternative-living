@@ -82,10 +82,9 @@ backend:
   # doesn't exist anymore, which would make every /admin login fail).
   repo: yallternative-living/yallternative-living
   branch: main
-  # 1-click GitHub OAuth sign-in via the Cloudflare OAuth worker in cms-auth/.
-  # Restricting auth_methods to [oauth] keeps the login screen to a single
-  # foolproof "Sign In with GitHub" button (no manual PAT button to trip over).
-  auth_methods: [oauth]
+  # Allow both 1-click GitHub OAuth sign-in (via cms-auth/) and Personal Access
+  # Token sign-in ("Sign In with Token") so /admin always has a fallback login path.
+  auth_methods: [oauth, token]
   # base_url = the "Sign in with GitHub" login service for /admin.
   # Deployed on Cloudflare Workers (cms-auth/ directory).
   base_url: https://yallternative-cms-auth.y-allternative-living.workers.dev
@@ -144,6 +143,7 @@ media_libraries:
       folders: [global]
       slugify_filename: true
       max_file_size: 26214400 # 25 MB (25 * 1024 * 1024)
+      accept: "image/jpeg,image/png,image/webp,image/heic,image/heif"
       transformations:
         raster_image:
           format: webp
@@ -253,7 +253,7 @@ collections:
         label: "Product name"
         widget: string
         comment: "A product name counts as a health claim. Avoid words like heal, cure, relief, recovery, sleep, treat or repel, and any condition name. 'Comfort Salve' or 'Reset Soak' get the idea across without the legal risk."
-        hint: "Shown on the card, the product page, the cart and search. Renaming keeps the product's web link safe, but remember to update Etsy, your jar/bottle label photos, and any FAQ or Journal mentions (Spanish text updates separately)."
+        hint: "Shown on the card, the product page, the cart and search. Keep under 60 characters for Google results (or set a shorter custom Google / tab title below). Renaming keeps the product's web link safe, but remember to update Etsy, your jar/bottle label photos, and any FAQ or Journal mentions (Spanish text updates separately)."
       - name: draft
         label: "Save as draft"
         widget: boolean
@@ -363,7 +363,7 @@ collections:
                 pattern:
                   - "^(?!.*\\d(?! oz\\b)\\s*[oO][zZ]\\b)[^\\[\\]|]+$"
                   - "Do not use [ ] or |, and write ounce sizes with one space and lowercase oz (e.g. 2 oz)."
-                hint: "e.g. 8 oz or Lavender. Don't use [ ] or | — they break the cart."
+                hint: "e.g. 8 oz, Lavender, or Preset $25 for gift cards (gift card options must start with Preset $). Don't use [ ] or | — they break the cart."
               - {
                   name: priceDelta,
                   label: "Price difference",
@@ -703,7 +703,7 @@ collections:
         minimize_collapsed: true
         required: false
         summary: "{{fields.keyword}}"
-        hint: "Extra words customers might type: occasions, uses, ingredient names, misspellings (e.g. post-hike, cane sugar, stocking stuffer). These are published with the product, so keep symptoms and conditions like eczema or insomnia OUT — put those under Site Settings → Search settings → Extra search words, which only translate what a customer typed."
+        hint: "Extra words customers might type: occasions, uses, ingredient names, misspellings (e.g. post-hike, cane sugar, stocking stuffer). Named conditions, medical/treatment words, pest names, and unsubstantiated claims (like natural, organic, clean, safe) are blocked on both product keywords and Extra search words. Use Site Settings → Search settings → Extra search words only for everyday lay sensory phrases (e.g. itchy skin, dry patches, sore feet, can't sleep, porch nights)."
         field: { name: keyword, label: Keyword, widget: string }
 
       # --- 5. Register & external links (rarely touched) ---
@@ -721,9 +721,17 @@ collections:
           e.g. lavender-soak) and it is matched automatically — one SKU
           per size is fine, written as lavender-soak/24-oz. Only list
           SKUs here if your Square items already have SKUs you'd rather
-          not retype. When a sale at the register can't be matched, you
+          not retype. Each SKU must be non-blank, unique across all
+          products and bundles, and must not match or start with another
+          product's ID. When a sale at the register can't be matched, you
           get an email saying which item.
-        field: { name: sku, label: "Square SKU", widget: string }
+        field:
+          name: sku
+          label: "Square SKU"
+          widget: string
+          pattern:
+            - "^.*\\S.*$"
+            - "Square SKU cannot be blank."
       # Optional Google Shopping MPN code; left declared as hidden so Sveltia
       # preserves any existing value instead of dropping it on save. Defaults
       # to the product ID at build time when blank.
@@ -820,7 +828,7 @@ collections:
           name: title,
           label: "Title",
           widget: string,
-          hint: "Headline shown on the Journal list and top of the post. Also sets the post's URL the first time you save."
+          hint: "Headline shown on the Journal list and top of the post. Also sets the post's URL the first time you save. Keep under 60 characters for Google results, or set a shorter custom Google / tab title below."
         }
       - {
           name: draft,
@@ -966,6 +974,32 @@ singletons:
               before_input: "$",
               hint: "Orders at or above this amount ship free, e.g. 40. The cart, the FAQ, the policy page and the announcement bar follow this number. Set to 0 to turn free shipping off."
             }
+          - name: freeGift
+            label: "Free gift"
+            widget: object
+            required: false
+            collapsed: false
+            hint: "Automatic $0 gift added to the cart drawer and Stripe Checkout once physical items reach this amount. Set the threshold to 0 to turn the free gift off."
+            fields:
+              - {
+                  name: threshold,
+                  label: "Free gift threshold",
+                  widget: number,
+                  value_type: int,
+                  min: 0,
+                  max: 1000,
+                  before_input: "$",
+                  default: 60,
+                  hint: "Physical order subtotal that unlocks the free gift, e.g. 60. Set to 0 to turn the free gift off."
+                }
+              - {
+                  name: name,
+                  label: "Free gift name",
+                  widget: string,
+                  required: false,
+                  default: "Free Handcrafted Pocket Salve",
+                  hint: "Shown in the cart drawer, milestone bar, and Stripe Checkout receipt, e.g. Free Handcrafted Pocket Salve."
+                }
           - name: shippingMilestones
             label: "Cart reward tiers"
             widget: list
@@ -973,7 +1007,7 @@ singletons:
             required: false
             collapsed: true
             summary: "${{fields.threshold}} — {{fields.reward}}"
-            hint: "Perks unlocked as the cart grows, e.g. $40 free shipping, $60 free pocket salve."
+            hint: "Perks unlocked as the cart grows. Free shipping and free gift tiers automatically stay in sync with the dedicated settings above."
             fields:
               - {
                   name: threshold,
@@ -1261,9 +1295,9 @@ singletons:
             label: Answer
             widget: markdown
             modes: [rich_text]
-            buttons: [link]
+            buttons: [bold, italic, link, bulleted-list, numbered-list]
             editor_components: []
-            hint: "Plain-English answer shown when the question is expanded. Highlight words and click the link button in the toolbar to link to another page (e.g. events.html or orders.html)."
+            hint: "Plain-English answer shown when the question is expanded. Use the toolbar for bold, italic, lists, and links to other pages (e.g. events.html or orders.html). Leave a blank line between paragraphs."
 
       - name: concerns
         label: "Vibe filters"
@@ -3070,7 +3104,12 @@ singletons:
         summary: "journal page heading and intro"
         hint: "The heading and intro line above the list of posts, plus the small links on each post's own page."
         fields:
-          - { name: title, label: "Page title", widget: string, hint: "e.g. Root & Ritual" }
+          - {
+              name: title,
+              label: "Page title",
+              widget: string,
+              hint: "e.g. Root & Ritual. Keep under 60 characters so Google search results and browser tabs don't truncate it."
+            }
           - {
               name: lede,
               label: "Intro line",
@@ -3139,7 +3178,7 @@ singletons:
             collapsed: true
             minimize_collapsed: true
             summary: "{{fields.key}}: {{fields.terms}}"
-            hint: "When a customer types any word in a group, the search also looks for the group's key word — e.g. key 'bath tea', words 'tub tea, bath sachet'. Type normal words with spaces (like 'dry skin' or 'bug spray'). These only translate what a customer typed and never appear on a product, so symptom words are fine here; wound, infection, cure and treat are still rejected when the site publishes."
+            hint: "When a customer types any word in a group, the search also looks for the group's key word — e.g. key 'bath tea', words 'tub tea, herbal soak'. Type normal words with spaces (like 'dry skin', 'itchy skin', 'sore feet', or 'porch nights'). Only everyday lay sensory phrases are allowed here: named conditions, medical/treatment words, pest or repellency words, and substantiation claims (like natural, organic, clean, or baby safe) are blocked on save and publish."
             fields:
               - { name: key, label: "Key word the search should look for", widget: string }
               - name: terms

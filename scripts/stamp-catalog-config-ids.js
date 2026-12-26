@@ -2,33 +2,37 @@
 "use strict";
 
 /**
- * @fileoverview Stamps missing IDs for categories, concerns, bundles, and
- * volumePricing in assets/data/catalog-config.json before
+ * @fileoverview Stamps missing and duplicate IDs for categories, concerns,
+ * bundles, and volumePricing in assets/data/catalog-config.json before
  * scripts/build-site-data.js runs.
  *
  * The CMS marks all four storeConfig ID fields `readonly: true` so editors
  * never hand-edit slugs that nine relation widgets and live URLs depend on.
- * While admin/cms-labels.js generates these IDs during preSave, a cached tab,
- * an unchained listener, or a direct JSON edit can still commit a blank ID.
- * This script persists those missing IDs back into catalog-config.json using
- * the same slugification, collision suffixing, and fallback prefixes as
+ * While admin/cms-labels.js generates and deduplicates these IDs during
+ * preSave, a cached tab, an unchained listener, or a direct JSON edit can
+ * still commit a blank or duplicated ID. This script persists unique IDs back
+ * into catalog-config.json using the same slugification, collision suffixing,
+ * fallback prefixes, and deterministic keeper rule as admin/cms-labels.js and
  * scripts/build-site-data.js.
  *
  * Rules:
- *   - Every existing non-empty ID is preserved untouched.
+ *   - Every existing unique non-empty ID is preserved untouched.
  *   - Blank (missing, null, or whitespace-only) IDs are stamped with a unique
  *     slug derived from label/name (or the section fallback prefix).
- *   - Malformed JSON, non-object roots, non-array sections, non-string IDs,
- *     and duplicate non-empty IDs fail fast rather than silently overwriting
- *     an owned ID.
- *   - Idempotent: if all IDs are already present, the file is not rewritten.
+ *   - Duplicate non-empty IDs keep one deterministic owner (preferring the
+ *     item whose derived slug matches the existing ID, falling back to the
+ *     first occurrence) and restamp every other duplicate with a unique slug.
+ *   - Malformed JSON, non-object roots, non-array sections, and non-string
+ *     IDs fail fast.
+ *   - Idempotent: if all IDs are already present and unique, the file is not
+ *     rewritten.
  *
  * Run: node scripts/stamp-catalog-config-ids.js [--file <catalog-config.json>]
  */
 
 const fs = require("fs");
 const path = require("path");
-const { generateUniqueId } = require("./build-site-data.js");
+const { slugify, generateUniqueId } = require("./build-site-data.js");
 
 const DEFAULT_CATALOG_CONFIG_PATH = path.join(__dirname, "../assets/data/catalog-config.json");
 
@@ -60,11 +64,11 @@ function isPlainObject(v) {
 }
 
 /**
- * Stamps missing IDs in `configPath` for categories, concerns, bundles, and
- * volumePricing.
+ * Stamps missing and duplicate IDs in `configPath` for categories, concerns,
+ * bundles, and volumePricing.
  *
  * @param {string} [configPath] Path to catalog-config.json.
- * @return {{stamped: Array<{section: string, index: number, id: string}>, changed: boolean}}
+ * @return {{stamped: Array<{section: string, index: number, id: string, previousId?: string}>, changed: boolean}}
  */
 function stampCatalogConfigIds(configPath = DEFAULT_CATALOG_CONFIG_PATH) {
   const raw = fs.readFileSync(configPath, "utf8");
@@ -88,6 +92,8 @@ function stampCatalogConfigIds(configPath = DEFAULT_CATALOG_CONFIG_PATH) {
     }
 
     const used = new Set();
+    const keeperIndexById = new Map();
+    const keeperMatchesById = new Map();
     for (let i = 0; i < list.length; i++) {
       const item = list[i];
       if (!isPlainObject(item)) continue;
@@ -99,24 +105,33 @@ function stampCatalogConfigIds(configPath = DEFAULT_CATALOG_CONFIG_PATH) {
       }
       const trimmed = item.id.trim();
       if (!trimmed) continue;
-      if (used.has(trimmed)) {
-        throw new Error(`Duplicate ${section.key} id "${trimmed}" in ${configPath}.`);
-      }
       used.add(trimmed);
+      const matchesSlug = slugify(section.sourceFn(item)) === trimmed;
+      if (!keeperIndexById.has(trimmed)) {
+        keeperIndexById.set(trimmed, i);
+        keeperMatchesById.set(trimmed, matchesSlug);
+      } else if (!keeperMatchesById.get(trimmed) && matchesSlug) {
+        keeperIndexById.set(trimmed, i);
+        keeperMatchesById.set(trimmed, true);
+      }
     }
 
+    const kept = new Set();
     for (let i = 0; i < list.length; i++) {
       const item = list[i];
       if (!isPlainObject(item)) continue;
-      const isBlank =
-        item.id === undefined ||
-        item.id === null ||
-        (typeof item.id === "string" && item.id.trim() === "");
-      if (!isBlank) continue;
+      const trimmed = typeof item.id === "string" ? item.id.trim() : "";
+      if (trimmed && keeperIndexById.get(trimmed) === i && !kept.has(trimmed)) {
+        kept.add(trimmed);
+        continue;
+      }
 
       const nextId = generateUniqueId(used, section.sourceFn(item), section.fallbackPrefix, i);
+      kept.add(nextId);
       list[i] = Object.assign({ id: nextId }, item, { id: nextId });
-      report.stamped.push({ section: section.key, index: i, id: nextId });
+      const entry = { section: section.key, index: i, id: nextId };
+      if (trimmed) entry.previousId = trimmed;
+      report.stamped.push(entry);
       report.changed = true;
     }
   }
@@ -145,7 +160,15 @@ if (require.main === module) {
     const configPath = fileFromArgv(process.argv.slice(2));
     const report = stampCatalogConfigIds(configPath);
     for (const s of report.stamped) {
-      console.log(`Stamped ${s.section}[${s.index}] id "${s.id}" in ${path.basename(configPath)}.`);
+      if (s.previousId) {
+        console.log(
+          `Restamped duplicate ${s.section}[${s.index}] id "${s.previousId}" -> "${s.id}" in ${path.basename(configPath)}.`
+        );
+      } else {
+        console.log(
+          `Stamped ${s.section}[${s.index}] id "${s.id}" in ${path.basename(configPath)}.`
+        );
+      }
     }
     if (!report.changed) {
       console.log("Every catalog-config entry already has a valid id.");

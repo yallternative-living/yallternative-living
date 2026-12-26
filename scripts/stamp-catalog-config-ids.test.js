@@ -145,28 +145,95 @@ withTempDir((dir) => {
 });
 console.log("✓ Malformed JSON fails fast");
 
-// 4. Fails fast on duplicate non-empty IDs without modifying disk
+// 4. Restamps duplicate non-empty IDs across all four lists using deterministic keeper selection
 withTempDir((dir) => {
   const filePath = path.join(dir, "catalog-config.json");
   writeJson(filePath, {
     categories: [
       { id: "salves", label: "Salves" },
       { id: "salves", label: "Salves Copy" }
+    ],
+    concerns: [
+      { id: "dry-skin", name: "Winter Dryness" },
+      { id: "dry-skin", name: "Dry Skin" }
+    ],
+    // add_to_top: true puts the renamed duplicate copy at index 0 above the original
+    bundles: [
+      { id: "starter-set", name: "Holiday Gift Box" },
+      { id: "starter-set", name: "Starter Set" },
+      { id: "porch-set", name: "Porch Set" },
+      { id: "porch-set", name: "Porch Set" }
+    ],
+    volumePricing: [
+      { id: "salves-2oz", name: "2 oz Salve Multi-Buy", label: "2+ for $15" },
+      { id: "salves-2oz", name: "4 oz Salve Multi-Buy", label: "2+ for $25" }
     ]
   });
-  const beforeBytes = fs.readFileSync(filePath, "utf8");
+
+  const report = stampCatalogConfigIds(filePath);
+  assert.strictEqual(report.changed, true, "Duplicate IDs must trigger restamping");
+  assert.strictEqual(report.stamped.length, 5, "Must restamp all 5 duplicate non-keeper entries");
+  assert(
+    report.stamped.every((s) => Boolean(s.previousId)),
+    "Restamped duplicate entries must record previousId"
+  );
+
+  const updated = readJson(filePath);
+  assert.deepStrictEqual(
+    updated.categories.map((c) => c.id),
+    ["salves", "salves-copy"],
+    "Normal list duplicate keeps original matching slug and restamps copy"
+  );
+  assert.deepStrictEqual(
+    updated.concerns.map((c) => c.id),
+    ["winter-dryness", "dry-skin"],
+    "add_to_top duplicate preserves original item whose derived slug matches existing ID"
+  );
+  assert.deepStrictEqual(
+    updated.bundles.map((b) => b.id),
+    ["holiday-gift-box", "starter-set", "porch-set", "porch-set-2"],
+    "add_to_top bundle copy renamed gets fresh slug while original keeps starter-set; tied slugs keep first occurrence"
+  );
+  assert.deepStrictEqual(
+    updated.volumePricing.map((v) => v.id),
+    ["salves-2oz", "4-oz-salve-multi-buy"],
+    "Non-matching legacy volumePricing ID ties fall back to first occurrence and restamp copy"
+  );
+
+  // Second run must be a no-op
+  const bytesAfterRestamp = fs.readFileSync(filePath, "utf8");
+  const second = stampCatalogConfigIds(filePath);
+  assert.strictEqual(second.changed, false, "Second run after restamping must be idempotent");
+  assert.strictEqual(second.stamped.length, 0);
+  assert.strictEqual(fs.readFileSync(filePath, "utf8"), bytesAfterRestamp);
+});
+console.log("✓ Duplicate non-empty IDs restamped deterministically across all four lists");
+
+// 4b. Still fails fast on non-array sections and non-string IDs without modifying disk
+withTempDir((dir) => {
+  const badSectionPath = path.join(dir, "bad-section.json");
+  writeJson(badSectionPath, { volumePricing: "not-an-array" });
   assert.throws(
-    () => stampCatalogConfigIds(filePath),
-    /Duplicate categories id "salves"/,
-    "Duplicate non-empty IDs must fail fast"
+    () => stampCatalogConfigIds(badSectionPath),
+    /Expected "volumePricing" to be an array/,
+    "Non-array section must fail fast"
+  );
+
+  const badIdPath = path.join(dir, "bad-id.json");
+  writeJson(badIdPath, { bundles: [{ id: 123, name: "Starter Set" }] });
+  const beforeBytes = fs.readFileSync(badIdPath, "utf8");
+  assert.throws(
+    () => stampCatalogConfigIds(badIdPath),
+    /Invalid non-string id in "bundles" at index 0/,
+    "Non-string ID must fail fast"
   );
   assert.strictEqual(
-    fs.readFileSync(filePath, "utf8"),
+    fs.readFileSync(badIdPath, "utf8"),
     beforeBytes,
-    "File must remain unmodified when duplicate ID check fails"
+    "File must remain unmodified when non-string ID check fails"
   );
 });
-console.log("✓ Duplicate non-empty IDs fail fast without overwriting owned IDs");
+console.log("✓ Non-array sections and non-string IDs fail fast");
 
 // 5. Real assets/data/catalog-config.json is preserved byte-for-byte unchanged
 withTempDir((dir) => {
@@ -187,14 +254,17 @@ withTempDir((dir) => {
 });
 console.log("✓ Real assets/data/catalog-config.json verified untouched");
 
-// 6. CLI execution with --file
+// 6. CLI execution with --file (blank and duplicate IDs)
 withTempDir((dir) => {
   const filePath = path.join(dir, "catalog-config.json");
   writeJson(filePath, {
     categories: [{ id: "", label: "Candles" }],
     concerns: [],
     bundles: [],
-    volumePricing: []
+    volumePricing: [
+      { id: "salves-2oz", name: "2 oz Salve Multi-Buy", label: "2+ for $15" },
+      { id: "salves-2oz", name: "4 oz Salve Multi-Buy", label: "2+ for $25" }
+    ]
   });
   const script = path.join(__dirname, "stamp-catalog-config-ids.js");
   const out = execFileSync(process.execPath, [script, "--file", filePath], { encoding: "utf8" });
@@ -202,7 +272,18 @@ withTempDir((dir) => {
     out.includes('Stamped categories[0] id "candles" in catalog-config.json.'),
     "CLI must log stamped category ID"
   );
-  assert.strictEqual(readJson(filePath).categories[0].id, "candles");
+  assert(
+    out.includes(
+      'Restamped duplicate volumePricing[1] id "salves-2oz" -> "4-oz-salve-multi-buy" in catalog-config.json.'
+    ),
+    "CLI must log restamped duplicate volumePricing ID"
+  );
+  const updated = readJson(filePath);
+  assert.strictEqual(updated.categories[0].id, "candles");
+  assert.deepStrictEqual(
+    updated.volumePricing.map((v) => v.id),
+    ["salves-2oz", "4-oz-salve-multi-buy"]
+  );
 });
 console.log("✓ CLI execution verified");
 

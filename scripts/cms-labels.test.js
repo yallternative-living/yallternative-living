@@ -419,8 +419,8 @@ assert.strictEqual(
 );
 assert.deepStrictEqual(
   config.backend && config.backend.auth_methods,
-  ["oauth"],
-  "backend.auth_methods must be [oauth] for single-button GitHub sign-in"
+  ["oauth", "token"],
+  "backend.auth_methods must be [oauth, token] so /admin offers both GitHub OAuth and token sign-in"
 );
 assert.deepStrictEqual(
   config.media_libraries &&
@@ -826,6 +826,15 @@ assert.deepStrictEqual(
     assert(
       !/sign in with token/i.test(setupGuide),
       'docs/SETUP-GUIDE.md must not instruct "Sign in with Token" when auth_methods is [oauth]'
+    );
+  } else if (
+    Array.isArray(authMethods) &&
+    authMethods.includes("oauth") &&
+    authMethods.includes("token")
+  ) {
+    assert(
+      setupGuide.includes("Sign in with GitHub") && /sign in with token/i.test(setupGuide),
+      'docs/SETUP-GUIDE.md must document both "Sign in with GitHub" and "Sign in with Token" when auth_methods is [oauth, token]'
     );
   }
   assert(
@@ -2135,6 +2144,7 @@ assert(
 
 const faqField = byName(storeFields, "faq");
 const faqAnswerField = byName(faqField && faqField.fields, "answer");
+const expectedFaqButtons = ["bold", "italic", "link", "bulleted-list", "numbered-list"];
 assert(
   faqAnswerField &&
     faqAnswerField.widget === "markdown" &&
@@ -2142,11 +2152,10 @@ assert(
     faqAnswerField.modes.length === 1 &&
     faqAnswerField.modes[0] === "rich_text" &&
     Array.isArray(faqAnswerField.buttons) &&
-    faqAnswerField.buttons.length === 1 &&
-    faqAnswerField.buttons[0] === "link" &&
+    JSON.stringify(faqAnswerField.buttons) === JSON.stringify(expectedFaqButtons) &&
     Array.isArray(faqAnswerField.editor_components) &&
     faqAnswerField.editor_components.length === 0,
-  "storeConfig.faq.*.answer must be a link-only rich_text markdown widget"
+  "storeConfig.faq.*.answer must be a rich_text markdown widget exposing bold, italic, link, bulleted-list, and numbered-list"
 );
 
 const productOrderField = byName(storeFields, "productOrder");
@@ -2368,6 +2377,85 @@ assert.strictEqual(
   ensureAutoIdsInValue(nextCatalogConfig),
   nextCatalogConfig,
   "ensureAutoIdsInValue returns original storeConfig reference when all IDs already exist"
+);
+
+// Duplicate non-empty IDs across volumePricing, bundles (including add_to_top), concerns, and categories
+const immDuplicatedStoreConfig = makeImmMap({
+  categories: makeImmList([
+    makeImmMap({ id: "salves", label: "Salves" }),
+    makeImmMap({ id: "salves", label: "Salves Copy" })
+  ]),
+  concerns: makeImmList([
+    makeImmMap({ id: "dry-skin", name: "Winter Dryness" }),
+    makeImmMap({ id: "dry-skin", name: "Dry Skin" })
+  ]),
+  // bundles has add_to_top: true — copy inserted at index 0 and renamed must not steal original ID
+  bundles: makeImmList([
+    makeImmMap({ id: "starter-set", name: "Holiday Gift Box" }),
+    makeImmMap({ id: "starter-set", name: "Starter Set" }),
+    makeImmMap({ id: "porch-set", name: "Porch Set" }),
+    makeImmMap({ id: "porch-set", name: "Porch Set" })
+  ]),
+  volumePricing: makeImmList([
+    makeImmMap({ id: "salves-2oz", name: "2 oz Salve Multi-Buy", label: "2+ for $15" }),
+    makeImmMap({ id: "salves-2oz", name: "4 oz Salve Multi-Buy", label: "2+ for $25" })
+  ])
+});
+const nextDedupedStoreConfig = ensureAutoIdsInValue(immDuplicatedStoreConfig);
+assert.strictEqual(
+  nextDedupedStoreConfig.get("categories").get(0).get("id"),
+  "salves",
+  "keeps original category ID when duplicate copy is appended"
+);
+assert.strictEqual(
+  nextDedupedStoreConfig.get("categories").get(1).get("id"),
+  "salves-copy",
+  "restamps duplicated category copy with fresh slug"
+);
+assert.strictEqual(
+  nextDedupedStoreConfig.get("concerns").get(0).get("id"),
+  "winter-dryness",
+  "restamps renamed top-inserted concern copy instead of stealing original ID"
+);
+assert.strictEqual(
+  nextDedupedStoreConfig.get("concerns").get(1).get("id"),
+  "dry-skin",
+  "preserves original concern ID whose derived slug matches"
+);
+assert.strictEqual(
+  nextDedupedStoreConfig.get("bundles").get(0).get("id"),
+  "holiday-gift-box",
+  "add_to_top duplicated bundle renamed at index 0 gets fresh slug"
+);
+assert.strictEqual(
+  nextDedupedStoreConfig.get("bundles").get(1).get("id"),
+  "starter-set",
+  "add_to_top original bundle at index 1 keeps its published ID"
+);
+assert.strictEqual(
+  nextDedupedStoreConfig.get("bundles").get(2).get("id"),
+  "porch-set",
+  "when duplicated bundle slugs tie, first occurrence keeps the ID"
+);
+assert.strictEqual(
+  nextDedupedStoreConfig.get("bundles").get(3).get("id"),
+  "porch-set-2",
+  "when duplicated bundle slugs tie, second occurrence gets a suffixed slug"
+);
+assert.strictEqual(
+  nextDedupedStoreConfig.get("volumePricing").get(0).get("id"),
+  "salves-2oz",
+  "keeps original volumePricing ID on normal list"
+);
+assert.strictEqual(
+  nextDedupedStoreConfig.get("volumePricing").get(1).get("id"),
+  "4-oz-salve-multi-buy",
+  "restamps duplicated volumePricing deal with fresh slug"
+);
+assert.strictEqual(
+  ensureAutoIdsInValue(nextDedupedStoreConfig),
+  nextDedupedStoreConfig,
+  "ensureAutoIdsInValue returns original reference once duplicates are resolved"
 );
 
 // Product payloads carry concerns as a string array; ensureAutoIdsInValue must return original reference
@@ -2606,6 +2694,44 @@ assert(
       cmsPublishParsed.jobs["batch-and-publish"].needs.includes("debounce")),
   "cms-publish.yml batch-and-publish job must depend on debounce"
 );
+assert.strictEqual(
+  cmsPublishParsed.name,
+  "CMS Auto-Publisher",
+  "cms-publish.yml must keep workflow name 'CMS Auto-Publisher' for workflow_run listeners"
+);
+assert(
+  typeof cmsPublishParsed["run-name"] === "string" &&
+    cmsPublishParsed["run-name"].includes("cms-publish-now") &&
+    cmsPublishParsed["run-name"].includes("inputs.immediate") &&
+    /Immediate/.test(cmsPublishParsed["run-name"]) &&
+    /Batched/.test(cmsPublishParsed["run-name"]),
+  "cms-publish.yml must declare a dynamic run-name distinguishing immediate runs from batched runs"
+);
+const mergeStep = cmsPublishParsed.jobs["batch-and-publish"].steps.find(
+  (s) => s && s.id === "merge-cms"
+);
+const cleanupStep = cmsPublishParsed.jobs["batch-and-publish"].steps.find(
+  (s) => s && s.name === "Push to Main & Clean Up CMS Branches"
+);
+assert(
+  mergeStep &&
+    typeof mergeStep.run === "string" &&
+    mergeStep.run.includes("noop_branches+=(") &&
+    mergeStep.run.includes("noop_branches=${noop_branches[*]:-}") &&
+    mergeStep.run.includes("stale_count=$((stale_count + 1))"),
+  "cms-publish.yml merge-cms step must track path_count == 0 branches in noop_branches and trigger has_stale"
+);
+assert(
+  cleanupStep &&
+    cleanupStep.env &&
+    String(cleanupStep.env.NOOP_BRANCHES || "").includes("steps.merge-cms.outputs.noop_branches") &&
+    typeof cleanupStep.run === "string" &&
+    cleanupStep.run.includes("noop_branch_set") &&
+    cleanupStep.run.includes("noop_branch_sha") &&
+    cleanupStep.run.includes('--force-with-lease="refs/heads/${remote_name}:${fetched_sha}"') &&
+    cleanupStep.run.includes('"$head_oid" = "$expected_noop_sha"'),
+  "cms-publish.yml cleanup step must delete no-op branches with --force-with-lease against fetched SHA and close PRs only when headRefOid matches"
+);
 
 // 8c. workflow_run triggers in claims-review.yml and search-enrich.yml
 for (const wfFile of ["claims-review.yml", "search-enrich.yml"]) {
@@ -2653,6 +2779,54 @@ assert.strictEqual(
   ),
   "publishing",
   "In-progress batch-and-publish job must classify as 'publishing'"
+);
+assert.strictEqual(
+  classifyActiveRunMode(
+    [{ name: "Debounce Window (Batching Consecutive Saves)", status: "in_progress" }],
+    "ready",
+    {
+      name: "CMS Auto-Publisher (Batched)",
+      display_title: "CMS Auto-Publisher (Batched)"
+    }
+  ),
+  "waiting",
+  "Active debounce job on a batched run must classify as 'waiting'"
+);
+assert.strictEqual(
+  classifyActiveRunMode(
+    [{ name: "Debounce Window (Batching Consecutive Saves)", status: "in_progress" }],
+    "ready",
+    {
+      name: "CMS Auto-Publisher (Immediate)",
+      display_title: "CMS Auto-Publisher (Immediate)"
+    }
+  ),
+  "publishing",
+  "Active debounce job on an immediate run must classify as 'publishing'"
+);
+assert.strictEqual(
+  classifyActiveRunMode(
+    [{ name: "Debounce Window (Batching Consecutive Saves)", status: "in_progress" }],
+    "waiting",
+    {
+      name: "CMS Auto-Publisher (Immediate)",
+      display_title: "CMS Auto-Publisher (Immediate)"
+    }
+  ),
+  "publishing",
+  "Immediate run metadata must override 'waiting' fallback mode"
+);
+assert.strictEqual(
+  classifyActiveRunMode(
+    [{ name: "Debounce Window (Batching Consecutive Saves)", status: "in_progress" }],
+    "publishing",
+    {
+      name: "CMS Auto-Publisher (Batched)",
+      display_title: "CMS Auto-Publisher (Batched)"
+    }
+  ),
+  "publishing",
+  "Active 'publishing' state must never downgrade back to 'waiting'"
 );
 assert.strictEqual(
   shouldAutoDispatchSave({
@@ -3138,6 +3312,291 @@ assert(
       "Publish Now",
       "Recovered session must restore 'Publish Now' button label"
     );
+
+    // 8h. Immediate publish stays in 'publishing' mode while debounce job starts up
+    clearPublishTimers();
+    publishState.mode = "publishing";
+    publishState.inFlight = false;
+    publishState.pendingCount = 1;
+    publishState.pendingFingerprint = "cms/products/salve@abc123";
+    publishState.dispatchedAt = Date.now();
+    publishState.dispatchedCount = 1;
+    publishState.saveTriggered = false;
+    global.fetch = async (url) => {
+      if (url.includes("/git/matching-refs/heads/cms/")) {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => [{ ref: "refs/heads/cms/products/salve", object: { sha: "abc123" } }]
+        };
+      }
+      if (url.includes("/actions/runs/501/jobs")) {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            jobs: [{ name: "Debounce Window (Batching Consecutive Saves)", status: "in_progress" }]
+          })
+        };
+      }
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          workflow_runs: [
+            {
+              id: 501,
+              name: "CMS Auto-Publisher (Immediate)",
+              display_title: "CMS Auto-Publisher (Immediate)",
+              status: "in_progress",
+              created_at: new Date().toISOString()
+            }
+          ]
+        })
+      };
+    };
+    await cmsLabels.refreshPublishStatus();
+    assert.strictEqual(
+      publishState.mode,
+      "publishing",
+      "Immediate publish must stay in 'publishing' mode while debounce job checks branches"
+    );
+    assert.strictEqual(
+      els["publish-now-btn"].disabled,
+      true,
+      "#publish-now-btn must stay disabled during immediate publish startup"
+    );
+
+    // 8i. Partial-completion recovery: successful run with remaining cms/* branches exits
+    // publishing/waiting into 'ready' on the next poll and schedules auto-dispatch for mid-run save
+    clearPublishTimers();
+    store["yl.cms.lastAutoDispatchFp"] = "cms/products/salve@old111";
+    publishState.mode = "publishing";
+    publishState.inFlight = false;
+    publishState.dispatchedAt = Date.now() - 10000;
+    publishState.dispatchedCount = 1;
+    publishState.saveTriggered = true;
+    global.fetch = async (url) => {
+      if (url.includes("/git/matching-refs/heads/cms/")) {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => [{ ref: "refs/heads/cms/products/salve", object: { sha: "new222" } }]
+        };
+      }
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          workflow_runs: [
+            {
+              id: 502,
+              name: "CMS Auto-Publisher (Immediate)",
+              status: "completed",
+              conclusion: "success",
+              created_at: new Date(publishState.dispatchedAt + 1000).toISOString()
+            }
+          ]
+        })
+      };
+    };
+    await cmsLabels.refreshPublishStatus();
+    assert.strictEqual(
+      publishState.mode,
+      "ready",
+      "Completed successful run with remaining branches must exit 'publishing' into 'ready' immediately"
+    );
+    assert.strictEqual(
+      publishState.dispatchedAt,
+      0,
+      "Partial-completion recovery must reset dispatchedAt"
+    );
+    assert.strictEqual(
+      els["publish-now-btn"].disabled,
+      false,
+      "#publish-now-btn must unlock on the next poll after partial completion"
+    );
+    assert(
+      publishState.autoDispatchTimer !== null,
+      "Partial-completion recovery must schedule auto-batch dispatch when a mid-run save is pending"
+    );
+
+    // Also verify exiting 'waiting' into 'ready' when a recent run completes with success
+    clearPublishTimers();
+    publishState.mode = "waiting";
+    publishState.inFlight = false;
+    publishState.dispatchedAt = Date.now() - 10000;
+    publishState.saveTriggered = false;
+    await cmsLabels.refreshPublishStatus();
+    assert.strictEqual(
+      publishState.mode,
+      "ready",
+      "Completed successful run with remaining branches must also exit 'waiting' into 'ready'"
+    );
+
+    // 8j. triggerAutoBatchDispatch non-2xx HTTP rollback & HTTP 401 expired-session handling
+    clearPublishTimers();
+    delete store["yl.cms.lastAutoDispatchFp"];
+    publishState.mode = "ready";
+    publishState.pendingCount = 1;
+    publishState.pendingFingerprint = "cms/products/salve@fp503";
+    publishState.saveTriggered = true;
+    global.fetch = async () => ({ ok: false, status: 503 });
+
+    const failedAuto = await triggerAutoBatchDispatch(false);
+    assert.strictEqual(failedAuto, false, "HTTP 503 auto-dispatch must return false");
+    assert.strictEqual(
+      store["yl.cms.lastAutoDispatchFp"],
+      undefined,
+      "Non-2xx auto-dispatch must clear AUTO_DISPATCH_FP_KEY"
+    );
+    assert.strictEqual(
+      publishState.saveTriggered,
+      true,
+      "Non-2xx auto-dispatch must restore saveTriggered so later polls retry"
+    );
+
+    // Subsequent retry succeeds once GitHub recovers
+    global.fetch = async () => ({ ok: true, status: 204 });
+    const retriedAuto = await triggerAutoBatchDispatch(false);
+    assert.strictEqual(
+      retriedAuto,
+      true,
+      "Cleared fingerprint and restored saveTriggered must allow retry to succeed"
+    );
+    assert.strictEqual(publishState.mode, "waiting", "Successful retry must enter 'waiting' mode");
+
+    // HTTP 401 clears fingerprint and enters expired-session mode
+    clearPublishTimers();
+    delete store["yl.cms.lastAutoDispatchFp"];
+    publishState.mode = "ready";
+    publishState.pendingCount = 1;
+    publishState.pendingFingerprint = "cms/products/salve@fp401";
+    publishState.saveTriggered = true;
+    global.fetch = async () => ({ ok: false, status: 401 });
+
+    const unauthAuto = await triggerAutoBatchDispatch(false);
+    assert.strictEqual(unauthAuto, false, "HTTP 401 auto-dispatch must return false");
+    assert.strictEqual(
+      store["yl.cms.lastAutoDispatchFp"],
+      undefined,
+      "HTTP 401 auto-dispatch must clear AUTO_DISPATCH_FP_KEY"
+    );
+    assert.strictEqual(
+      publishState.mode,
+      "expired",
+      "HTTP 401 auto-dispatch must call enterExpiredSessionMode"
+    );
+    assert.strictEqual(
+      els["publish-now-label"].textContent,
+      "Session expired",
+      "HTTP 401 auto-dispatch must render 'Session expired'"
+    );
+
+    // 8k. initPublishNow Save split-button [role="menuitem"] detection on editor routes
+    clearPublishTimers();
+    const savedLocation = global.location;
+    const docListeners = {};
+    const winListeners = {};
+    const btnListeners = {};
+    els["publish-now-btn"].addEventListener = (type, fn) => {
+      btnListeners[type] = fn;
+    };
+    global.window.addEventListener = (type, fn) => {
+      winListeners[type] = fn;
+    };
+    global.document.addEventListener = (type, fn) => {
+      docListeners[type] = fn;
+    };
+    global.location = { hash: "#/collections/products/entries/sleep-salve" };
+    global.fetch = async (url) => {
+      if (url.includes("/git/matching-refs/heads/cms/")) {
+        return { ok: true, status: 200, json: async () => [] };
+      }
+      return { ok: true, status: 200, json: async () => ({ workflow_runs: [] }) };
+    };
+
+    try {
+      cmsLabels.initPublishNow();
+      assert.strictEqual(
+        typeof docListeners.click,
+        "function",
+        "initPublishNow must register a document click listener"
+      );
+
+      const makeMenuItem = (text, { disabled = false, role = "menuitem" } = {}) => {
+        const item = {
+          id: "",
+          disabled: false,
+          textContent: text,
+          getAttribute: (attr) => {
+            if (attr === "role") return role;
+            if (attr === "aria-disabled") return disabled ? "true" : null;
+            return null;
+          },
+          closest: (sel) => {
+            if (sel.includes('[role="menuitem"]') && role === "menuitem") return item;
+            return null;
+          }
+        };
+        return item;
+      };
+
+      // Clicking a Save split-button menuitem on an editor route triggers saveTriggered + post-save timers
+      clearPublishTimers();
+      publishState.saveTriggered = false;
+      const saveAndClose = makeMenuItem("Save and close");
+      docListeners.click({ target: saveAndClose });
+      assert.strictEqual(
+        publishState.saveTriggered,
+        true,
+        "Clicking [role='menuitem'] 'Save and close' on editor route must set saveTriggered"
+      );
+      assert.strictEqual(
+        publishState.postSaveTimers.length,
+        3,
+        "Clicking [role='menuitem'] 'Save and close' must schedule post-save refreshes"
+      );
+
+      // Clicking a nested span inside a Save menuitem also triggers
+      clearPublishTimers();
+      publishState.saveTriggered = false;
+      const saveAndDup = makeMenuItem("Save and duplicate");
+      const nestedSpan = {
+        closest: (sel) => (sel.includes('[role="menuitem"]') ? saveAndDup : null)
+      };
+      docListeners.click({ target: nestedSpan });
+      assert.strictEqual(
+        publishState.saveTriggered,
+        true,
+        "Clicking child inside [role='menuitem'] 'Save and duplicate' must set saveTriggered"
+      );
+      assert.strictEqual(
+        publishState.postSaveTimers.length,
+        3,
+        "Clicking child inside [role='menuitem'] Save action must schedule post-save refreshes"
+      );
+
+      // Disabled menuitem, non-Save menuitem, and non-editor route must not trigger
+      clearPublishTimers();
+      publishState.saveTriggered = false;
+      docListeners.click({ target: makeMenuItem("Save and close", { disabled: true }) });
+      docListeners.click({ target: makeMenuItem("Delete Entry") });
+      global.location = { hash: "#/collections/products" };
+      docListeners.click({ target: makeMenuItem("Save and close") });
+      assert.strictEqual(
+        publishState.saveTriggered,
+        false,
+        "Disabled, non-Save, or non-editor [role='menuitem'] clicks must not set saveTriggered"
+      );
+      assert.strictEqual(
+        publishState.postSaveTimers.length,
+        0,
+        "Ignored [role='menuitem'] clicks must not schedule post-save refreshes"
+      );
+    } finally {
+      global.location = savedLocation;
+    }
   } finally {
     clearPublishTimers();
     publishState.mode = "idle";
@@ -3440,6 +3899,55 @@ assert(
           ]
         }),
         { banner, hash: "#/collections/_singletons/entries/storeConfig" }
+      );
+
+      // Duplicated bundle (add_to_top copy at index 0) and duplicated multi-buy deal -> auto-restamps and succeeds
+      await handlePreSaveValidate(
+        makeEntryEvent("_singletons", "storeConfig", {
+          shop: { freeShippingThreshold: 50 },
+          categories: [{ id: "salves", label: "Salves" }],
+          concerns: [{ id: "sleep", name: "Sleep" }],
+          bundles: [
+            {
+              id: "night-set",
+              name: "Night Set Deluxe",
+              productIds: ["sleep-salve", "moon-balm"],
+              price: 30
+            },
+            {
+              id: "night-set",
+              name: "Night Set",
+              productIds: ["sleep-salve", "moon-balm"],
+              price: 29
+            }
+          ],
+          volumePricing: [
+            {
+              id: "salves-2oz",
+              name: "2 oz Salve Multi-Buy",
+              category: "salves",
+              minQuantity: 2,
+              unitPrice: 10,
+              label: "2+ for $10",
+              enabled: true
+            },
+            {
+              id: "salves-2oz",
+              name: "4 oz Salve Multi-Buy",
+              category: "salves",
+              minQuantity: 2,
+              unitPrice: 12,
+              label: "2+ for $12",
+              enabled: true
+            }
+          ]
+        }),
+        { banner, hash: "#/collections/_singletons/entries/storeConfig" }
+      );
+      assert.strictEqual(
+        banner.hidden,
+        true,
+        "Store Settings save with duplicated bundle and multi-buy deal IDs must auto-restamp and succeed without Save blocked"
       );
 
       // Reference nonexistent product in bundle -> still throws blocking error
@@ -4271,6 +4779,275 @@ assert(
         5,
         "Once all branches succeed, unchanged refs must not trigger extra /contents/ calls"
       );
+
+      // 9h. Preview bridge: merged overlays forward explicit arrays to window.YL_CMS_PREVIEWS.setCatalogData
+      const { recordSessionSave } = cmsLabels;
+      assert.strictEqual(
+        typeof recordSessionSave,
+        "function",
+        "cms-labels.js must export recordSessionSave"
+      );
+
+      invalidateValidationContext();
+      const previewCalls = [];
+      let liveBridgeProducts = [
+        {
+          id: "sleep-salve",
+          name: "Sleep Salve",
+          category: "salves",
+          price: 18,
+          inStock: true,
+          ingredients: ["Shea Butter"]
+        },
+        {
+          id: "old-balm",
+          name: "Old Balm",
+          category: "salves",
+          price: 14,
+          inStock: true,
+          ingredients: ["Beeswax"]
+        }
+      ];
+      let liveBridgeSales = [{ category: "salves", percentOff: 15, label: "Salve Sale" }];
+      let liveBridgeCategories = [{ id: "salves", label: "Salves & Balms" }];
+      let liveBridgeBundles = [
+        {
+          id: "night-ritual-set",
+          name: "Night Ritual Set",
+          productIds: ["sleep-salve", "old-balm"],
+          discountPercent: 10
+        }
+      ];
+      let bridgeRefs = [];
+      const bridgeContentsCalls = [];
+
+      const bridgeGhStore = {
+        "sveltia-cms.user": JSON.stringify({ token: "ghp_preview_bridge_token" })
+      };
+      global.window = {
+        location: { hostname: "localhost" },
+        navigator: { webdriver: false },
+        __YL_GITHUB_API_BASE__: "http://localhost:8999/mock-gh",
+        localStorage: {
+          getItem: (k) =>
+            Object.prototype.hasOwnProperty.call(bridgeGhStore, k) ? bridgeGhStore[k] : null,
+          setItem: (k, v) => {
+            bridgeGhStore[k] = String(v);
+          },
+          removeItem: (k) => {
+            delete bridgeGhStore[k];
+          }
+        },
+        YL_CMS_PREVIEWS: {
+          setCatalogData: (payload) => {
+            previewCalls.push(payload);
+          }
+        }
+      };
+      global.document = {
+        visibilityState: "visible",
+        getElementById: () => null
+      };
+
+      global.fetch = async (url) => {
+        if (url === "/assets/data/products.json") {
+          return { ok: true, status: 200, json: async () => ({ products: liveBridgeProducts }) };
+        }
+        if (url === "/assets/data/catalog-config.json") {
+          return {
+            ok: true,
+            status: 200,
+            json: async () => ({
+              shop: { freeShippingThreshold: 40 },
+              categories: liveBridgeCategories,
+              sales: liveBridgeSales,
+              bundles: liveBridgeBundles,
+              concerns: [{ id: "sleep", name: "Sleep" }]
+            })
+          };
+        }
+        if (url.startsWith("/assets/data/")) {
+          const live = makeLivePayloads(40);
+          return { ok: true, status: 200, json: async () => live[url] || {} };
+        }
+        if (url.includes("/git/matching-refs/heads/cms/")) {
+          return { ok: true, status: 200, json: async () => bridgeRefs };
+        }
+        if (url.includes("/actions/workflows/cms-publish.yml/runs")) {
+          return { ok: true, status: 200, json: async () => ({ workflow_runs: [] }) };
+        }
+        if (url.includes("/contents/")) {
+          bridgeContentsCalls.push(url);
+          if (url.includes("assets/data/products/branch-potion.json")) {
+            return {
+              ok: true,
+              status: 200,
+              json: async () => ({
+                encoding: "base64",
+                content: encodeB64({
+                  id: "branch-potion",
+                  name: "Branch Potion",
+                  category: "potions",
+                  price: 22,
+                  inStock: true
+                })
+              })
+            };
+          }
+          if (url.includes("assets/data/products/old-balm.json")) {
+            return { ok: false, status: 404, json: async () => ({ message: "Not Found" }) };
+          }
+          if (url.includes("assets/data/products/sleep-salve.json")) {
+            return {
+              ok: true,
+              status: 200,
+              json: async () => ({
+                encoding: "base64",
+                content: encodeB64({
+                  id: "sleep-salve",
+                  name: "Sleep Salve",
+                  category: "salves",
+                  price: 18,
+                  draft: true
+                })
+              })
+            };
+          }
+        }
+        return { ok: false, status: 404, json: async () => null };
+      };
+
+      // Initial loadValidationContext pushes live arrays
+      await loadValidationContext();
+      assert.strictEqual(
+        previewCalls.length,
+        1,
+        "loadValidationContext must push initial snapshot"
+      );
+      assert(
+        Array.isArray(previewCalls[0].categories) &&
+          Array.isArray(previewCalls[0].sales) &&
+          Array.isArray(previewCalls[0].bundles) &&
+          Array.isArray(previewCalls[0].products),
+        "Snapshot must pass explicit arrays for categories, sales, bundles, and products"
+      );
+      assert.strictEqual(previewCalls[0].products.length, 2);
+      assert.strictEqual(previewCalls[0].sales.length, 1);
+      assert.strictEqual(previewCalls[0].bundles[0].name, "Night Ritual Set");
+
+      // recordSessionSave: add product, draft product, clear all sales
+      recordSessionSave("products", {
+        id: "session-oil",
+        name: "Session Shimmer Oil",
+        category: "body",
+        price: 24,
+        inStock: true
+      });
+      const afterAdd = previewCalls[previewCalls.length - 1];
+      assert(
+        afterAdd.products.some((p) => p.id === "session-oil" && p.name === "Session Shimmer Oil"),
+        "recordSessionSave product addition must push new product to previews"
+      );
+
+      recordSessionSave("products", {
+        id: "session-oil",
+        name: "Session Shimmer Oil",
+        category: "body",
+        price: 24,
+        draft: true
+      });
+      const afterDraft = previewCalls[previewCalls.length - 1];
+      assert(
+        !afterDraft.products.some((p) => p.id === "session-oil"),
+        "Drafting a product via recordSessionSave must exclude it from preview products"
+      );
+
+      recordSessionSave("storeConfig", {
+        shop: { freeShippingThreshold: 40 },
+        categories: [{ id: "salves", label: "Botanical Salves" }],
+        sales: [],
+        bundles: [
+          { id: "night-ritual-set", name: "Renamed Night Ritual", productIds: ["sleep-salve"] }
+        ]
+      });
+      const afterConfig = previewCalls[previewCalls.length - 1];
+      assert.deepStrictEqual(
+        afterConfig.sales,
+        [],
+        "Clearing all sales must push explicit empty sales array to previews"
+      );
+      assert.strictEqual(afterConfig.categories[0].label, "Botanical Salves");
+      assert.strictEqual(afterConfig.bundles[0].name, "Renamed Night Ritual");
+
+      // syncPendingBranchOverlayFromRefs: adds branch-potion, deletes old-balm (404), drafts sleep-salve
+      bridgeRefs = [
+        { ref: "refs/heads/cms/products/branch-potion", object: { sha: "sha-bp-1" } },
+        { ref: "refs/heads/cms/products/old-balm", object: { sha: "sha-ob-del" } },
+        { ref: "refs/heads/cms/products/sleep-salve", object: { sha: "sha-ss-draft" } }
+      ];
+      await syncPendingBranchOverlayFromRefs(bridgeRefs);
+      const afterPending = previewCalls[previewCalls.length - 1];
+      assert(
+        afterPending.products.some((p) => p.id === "branch-potion"),
+        "Pending branch product addition must appear in preview snapshot"
+      );
+      assert(
+        !afterPending.products.some((p) => p.id === "old-balm"),
+        "Pending branch 404 deletion must remove product from preview snapshot"
+      );
+      assert(
+        !afterPending.products.some((p) => p.id === "sleep-salve"),
+        "Pending branch draft: true must remove product from preview snapshot"
+      );
+
+      // Publish completion: invalidates overlays and reloads fresh live catalog into previews without /contents/ calls
+      const contentsBeforePublish = bridgeContentsCalls.length;
+      const callsBeforePublish = previewCalls.length;
+      liveBridgeProducts = [
+        {
+          id: "published-elixir",
+          name: "Published Elixir",
+          category: "potions",
+          price: 28,
+          inStock: true
+        }
+      ];
+      liveBridgeSales = [];
+      liveBridgeBundles = [
+        { id: "fresh-bundle", name: "Fresh Bundle", productIds: ["published-elixir"] }
+      ];
+      bridgeRefs = [];
+      clearPublishTimers();
+      publishState.inFlight = false;
+      publishState.mode = "publishing";
+      publishState.pendingCount = 3;
+      await refreshPublishStatus();
+      await loadValidationContext();
+      assert(
+        previewCalls.length > callsBeforePublish,
+        "Publish completion must push refreshed live catalog snapshot into previews"
+      );
+      const afterPublish = previewCalls[previewCalls.length - 1];
+      assert.deepStrictEqual(
+        afterPublish.products.map((p) => p.id),
+        ["published-elixir"],
+        "Publish completion must replace stale session/branch overlays with fresh live products"
+      );
+      assert.strictEqual(afterPublish.bundles[0].name, "Fresh Bundle");
+      assert.strictEqual(
+        bridgeContentsCalls.length,
+        contentsBeforePublish,
+        "Publish completion reload must not fire extra GitHub /contents/ calls"
+      );
+
+      // Guard when window.YL_CMS_PREVIEWS is absent (must not throw)
+      delete global.window.YL_CMS_PREVIEWS;
+      recordSessionSave("products", {
+        id: "no-preview-obj",
+        name: "No Preview Obj",
+        category: "salves",
+        price: 12
+      });
     } finally {
       clearPublishTimers();
       publishState.mode = "idle";
