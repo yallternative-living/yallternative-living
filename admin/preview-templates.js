@@ -2221,6 +2221,24 @@
     }
   ];
 
+  var SITE_AUTOMATION_EMAILS = [
+    { key: "orderConfirmationIntro", label: "Order confirmation email" },
+    { key: "shipNoticeIntro", label: "Shipping & tracking email" },
+    { key: "usageGuideIntro", label: "Post-delivery 'how to use it' email" },
+    { key: "reviewRequestIntro", label: "Review request email" },
+    { key: "replenishmentEmailIntro", label: "Replenishment reminder email" },
+    { key: "restockEmailIntro", label: "Back-in-stock alert email" },
+    { key: "marketReminderIntro", label: "Day-before market reminder email" },
+    { key: "sizeConfirmationIntro", label: "Bundle / gift-set size check email" },
+    { key: "recoveryEmailIntro", label: "Abandoned cart reminder email" },
+    { key: "birthdayEmailIntro", label: "Birthday club email" },
+    {
+      key: "giftCardRecipientNote",
+      label: "Gift card delivery email — extra note from the shop"
+    },
+    { key: "orderLinkIntro", label: "Order history login link email" }
+  ];
+
   function safeObj(val) {
     return val && typeof val === "object" && !Array.isArray(val) ? val : {};
   }
@@ -2234,6 +2252,7 @@
     var seasonal = safeObj(site.seasonalNotice);
     var ritual = safeObj(site.ritualDefaults);
     var social = safeObj(site.social);
+    var automations = safeObj(site.automations);
     var socialKeys = Object.keys(social)
       .filter(function (k) {
         return typeof social[k] === "string" && social[k].trim();
@@ -2353,6 +2372,33 @@
                   );
                 })
               )
+            );
+          })
+        )
+      ),
+      h(
+        "section",
+        { className: "cms-section-card", "data-content-card": "automations" },
+        h("div", { className: "cms-section-eyebrow" }, "Automated Email Messages"),
+        h("h3", { className: "cms-section-subtitle" }, "Customer Email Openings"),
+        h(
+          "div",
+          { className: "cms-card-grid" },
+          SITE_AUTOMATION_EMAILS.map(function (item) {
+            var copy = safeString(automations[item.key]);
+            var isCustom = copy.length > 0;
+            return h(
+              "div",
+              {
+                className: "cms-mini-card",
+                key: item.key,
+                "data-automation-key": item.key,
+                "data-automation-custom": isCustom ? "true" : "false"
+              },
+              h("strong", null, item.label),
+              isCustom
+                ? h("p", { className: "cms-mini-card-copy" }, copy)
+                : h("p", { className: "cms-muted-note" }, "Using built-in default wording.")
             );
           })
         )

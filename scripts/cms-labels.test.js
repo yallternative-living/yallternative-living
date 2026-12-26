@@ -1611,6 +1611,110 @@ assert.deepStrictEqual(
   "site.instagramFeedId must show conditionally only when enableSocialFeed is true"
 );
 
+// Native Sveltia condition guards on email delay and promo prompt inputs
+const usageDelayField = byName(siteFields, "usageGuideDelayDays");
+assert.deepStrictEqual(
+  usageDelayField && usageDelayField.condition,
+  { field: "enableUsageGuideEmails", eq: true },
+  "site.usageGuideDelayDays must show conditionally only when enableUsageGuideEmails is true"
+);
+const replenishmentDelayField = byName(siteFields, "replenishmentDelayDays");
+assert.deepStrictEqual(
+  replenishmentDelayField && replenishmentDelayField.condition,
+  { field: "enableReplenishmentEmails", eq: true },
+  "site.replenishmentDelayDays must show conditionally only when enableReplenishmentEmails is true"
+);
+const promoPromptField = byName(siteFields, "promoCodePrompt");
+assert.deepStrictEqual(
+  promoPromptField && promoPromptField.condition,
+  { field: "enablePromoCodes", eq: true },
+  "site.promoCodePrompt must show conditionally only when enablePromoCodes is true"
+);
+
+// enableMarketReminders uses customer prefix and sits contiguously with customer email switches
+const marketRemindersField = byName(siteFields, "enableMarketReminders");
+assert.strictEqual(
+  marketRemindersField && marketRemindersField.label,
+  "Emails to customers · Remind subscribers before a market",
+  "site.enableMarketReminders must use the 'Emails to customers ·' label prefix"
+);
+const visibleSiteFields = siteFields.filter((f) => f && f.widget !== "hidden");
+const customerEmailIndices = visibleSiteFields
+  .map((f, idx) =>
+    typeof f.label === "string" && f.label.startsWith("Emails to customers ·") ? idx : -1
+  )
+  .filter((idx) => idx !== -1);
+assert.strictEqual(
+  customerEmailIndices.length,
+  5,
+  "Expected 5 'Emails to customers ·' fields in content.site"
+);
+assert.strictEqual(
+  customerEmailIndices[customerEmailIndices.length - 1] - customerEmailIndices[0] + 1,
+  customerEmailIndices.length,
+  "All 'Emails to customers ·' fields must sit in one contiguous block"
+);
+const customerEmailNames = customerEmailIndices.map((idx) => visibleSiteFields[idx].name);
+for (const expectedName of [
+  "enableUsageGuideEmails",
+  "usageGuideDelayDays",
+  "enableReplenishmentEmails",
+  "replenishmentDelayDays",
+  "enableMarketReminders"
+]) {
+  assert(
+    customerEmailNames.includes(expectedName),
+    `Customer email block must include ${expectedName}`
+  );
+}
+
+// enablePromoCodes and promoCodePrompt sit contiguously in the Shop toggle group
+const shopIndices = visibleSiteFields
+  .map((f, idx) =>
+    typeof f.label === "string" && (f.label.startsWith("Shop ·") || f.label.startsWith("Rewards ·"))
+      ? idx
+      : -1
+  )
+  .filter((idx) => idx !== -1);
+assert(shopIndices.length >= 14, "Expected at least 14 Shop/Rewards fields in content.site");
+assert.strictEqual(
+  shopIndices[shopIndices.length - 1] - shopIndices[0] + 1,
+  shopIndices.length,
+  "All 'Shop ·' (and conditional 'Rewards ·') fields must sit contiguously"
+);
+const shopFieldNames = shopIndices.map((idx) => visibleSiteFields[idx].name);
+assert(
+  shopFieldNames.includes("enablePromoCodes") && shopFieldNames.includes("promoCodePrompt"),
+  "enablePromoCodes and promoCodePrompt must sit inside the contiguous Shop toggle group"
+);
+
+// Preserve all 9 hidden integration keys in content.site and 3 hidden operational keys in site.automations
+for (const hiddenSiteKey of [
+  "stripePublishableKey",
+  "turnstileSiteKey",
+  "kitFormAction",
+  "tawkToPropertyId",
+  "tawkToWidgetId",
+  "formspreeContactId",
+  "formspreeReviewId",
+  "formspreeRestockId",
+  "umamiWebsiteId"
+]) {
+  const hf = byName(siteFields, hiddenSiteKey);
+  assert(
+    hf && hf.widget === "hidden",
+    `content.site.${hiddenSiteKey} must remain declared with widget: hidden`
+  );
+}
+const automationsObject = byName(siteFields, "automations");
+for (const hiddenAutoKey of ["lowStockThreshold", "orderDigestHour", "marketReminderHour"]) {
+  const haf = byName(automationsObject && automationsObject.fields, hiddenAutoKey);
+  assert(
+    haf && haf.widget === "hidden",
+    `content.site.automations.${hiddenAutoKey} must remain declared with widget: hidden`
+  );
+}
+
 const dispatchField = byName(siteFields, "dispatch");
 assert(
   dispatchField &&
@@ -1731,6 +1835,32 @@ assert(
     Array.isArray(productOrderField.field.display_fields) &&
     productOrderField.field.display_fields.includes("name"),
   "storeConfig.productOrder must be a relation list referencing products by id and displaying name"
+);
+assert.strictEqual(
+  productOrderField.summary,
+  undefined,
+  "storeConfig.productOrder must not override relation display names with summary: '{{fields.id}}'"
+);
+assert.strictEqual(
+  productOrderField.collapsed,
+  false,
+  "storeConfig.productOrder must keep rows expanded (collapsed: false) so product names are visible during reordering"
+);
+
+// Collapsed photo lists must define summary templates with alt -> photo fallback
+const productImagesField = byName(productsCollection.fields, "images");
+assert.strictEqual(
+  productImagesField && productImagesField.summary,
+  "{{fields.alt || fields.photo}}",
+  "products.images must declare summary: '{{fields.alt || fields.photo}}'"
+);
+const reviewsSingleton = config.singletons.find((s) => s && s.name === "reviews");
+const reviewsListField = byName(reviewsSingleton && reviewsSingleton.fields, "reviews");
+const reviewPhotosField = byName(reviewsListField && reviewsListField.fields, "photos");
+assert.strictEqual(
+  reviewPhotosField && reviewPhotosField.summary,
+  "{{fields.alt || fields.photo}}",
+  "reviews.reviews.photos must declare summary: '{{fields.alt || fields.photo}}'"
 );
 
 const searchObject = ((contentSingleton && contentSingleton.fields) || []).find(
