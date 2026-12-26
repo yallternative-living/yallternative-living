@@ -2252,6 +2252,133 @@ assert.strictEqual(
   "",
   "parsePublishAnnotations must ignore generic exit-code boilerplate when no real annotations exist"
 );
+
+// 8e-2. Post-merge gate annotations (isolated branch, multi-branch fallback, direct gate scripts)
+{
+  const layoutBranch = parsePublishAnnotations([
+    {
+      annotation_level: "failure",
+      title: "CMS branch failed text-layout gate",
+      message:
+        'origin/cms/pages/faq was NOT merged: text-layout gate failed (Page: faq.html - orphaned last lines 4/3 budget (faq.html @375px ("Long heading"))). Other valid CMS branches still publish; fix this entry in /admin and save again.'
+    },
+    {
+      annotation_level: "failure",
+      title: "CMS branch(es) rejected",
+      message: "Not merged: origin/cms/pages/faq."
+    }
+  ]);
+  assert(
+    layoutBranch.includes('"faq"') &&
+      layoutBranch.includes("text layout check failed") &&
+      layoutBranch.includes("faq.html") &&
+      layoutBranch.includes("Shorten or adjust the wording"),
+    `parsePublishAnnotations must format isolated text-layout failure cleanly, got: ${layoutBranch}`
+  );
+
+  const a11yBranch = parsePublishAnnotations([
+    {
+      annotation_level: "failure",
+      title: "CMS branch failed accessibility gate",
+      message:
+        "origin/cms/products/wild-salve was NOT merged: accessibility gate failed (Page: products/wild-salve.html - 1 accessibility violation(s): image-alt). Other valid CMS branches still publish; fix this entry in /admin and save again."
+    }
+  ]);
+  assert(
+    a11yBranch.includes('"wild-salve"') &&
+      a11yBranch.includes("accessibility check failed") &&
+      a11yBranch.includes("image-alt"),
+    `parsePublishAnnotations must format isolated accessibility failure cleanly, got: ${a11yBranch}`
+  );
+
+  const smokeBranch = parsePublishAnnotations([
+    {
+      annotation_level: "failure",
+      title: "CMS branch failed smoke test gate",
+      message:
+        "origin/cms/singletons/content was NOT merged: smoke test gate failed (Page: index.html - broken internal link). Other valid CMS branches still publish; fix this entry in /admin and save again."
+    }
+  ]);
+  assert(
+    smokeBranch.includes('"content"') &&
+      smokeBranch.includes("site smoke check failed") &&
+      smokeBranch.includes("broken internal link"),
+    `parsePublishAnnotations must format isolated smoke failure cleanly, got: ${smokeBranch}`
+  );
+
+  const unitBranch = parsePublishAnnotations([
+    {
+      annotation_level: "failure",
+      title: "CMS branch failed unit & QA gate",
+      message:
+        "origin/cms/products/pine-balm was NOT merged: unit & QA gate failed (Page: shop.html - Static QA gate: invalid price). Other valid CMS branches still publish; fix this entry in /admin and save again."
+    }
+  ]);
+  assert(
+    unitBranch.includes('"pine-balm"') &&
+      unitBranch.includes("automated QA check failed") &&
+      unitBranch.includes("invalid price"),
+    `parsePublishAnnotations must format isolated unit & QA failure cleanly, got: ${unitBranch}`
+  );
+
+  const multiIsolated = parsePublishAnnotations([
+    {
+      annotation_level: "failure",
+      title: "CMS branch failed text-layout gate",
+      message:
+        "origin/cms/pages/faq was NOT merged: text-layout gate failed (Page: faq.html - orphaned last lines 4/3 budget). Other valid CMS branches still publish; fix this entry in /admin and save again."
+    },
+    {
+      annotation_level: "failure",
+      title: "CMS branch failed accessibility gate",
+      message:
+        "origin/cms/pages/about was NOT merged: accessibility gate failed (Page: about.html - color-contrast). Other valid CMS branches still publish; fix this entry in /admin and save again."
+    }
+  ]);
+  assert(
+    multiIsolated.includes('"faq"') && multiIsolated.includes("(+ 1 more)"),
+    `parsePublishAnnotations must summarize multiple isolated branch failures, got: ${multiIsolated}`
+  );
+
+  const batchFallback = parsePublishAnnotations([
+    {
+      annotation_level: "failure",
+      title: "CMS batch failed text-layout gate",
+      message:
+        "No branches were published: text-layout gate failed (Page: faq.html - orphaned last lines 5/3 budget). Automatic isolation stopped after reaching the retry budget (4/4 attempts). Branches: origin/cms/pages/faq origin/cms/products/wild-salve."
+    },
+    {
+      annotation_level: "failure",
+      title: "CMS branch(es) rejected",
+      message: "Not merged: origin/cms/pages/faq origin/cms/products/wild-salve."
+    }
+  ]);
+  assert(
+    batchFallback.includes('"faq"') &&
+      batchFallback.includes('"wild-salve"') &&
+      batchFallback.includes("text layout check failed") &&
+      batchFallback.includes("Multiple drafts could not be isolated automatically"),
+    `parsePublishAnnotations must format multi-branch batch fallback cleanly, got: ${batchFallback}`
+  );
+
+  const directGates = [
+    ["Text-layout gate failed", "text layout check failed", "Page: faq.html - clipped text"],
+    ["Accessibility gate failed", "accessibility check failed", "Page: reviews.html - contrast"],
+    ["Smoke test gate failed", "site smoke check failed", "Page: shop.html - missing asset"],
+    ["Unit & QA gate failed", "automated QA check failed", "Page: site-wide - Static QA failed"]
+  ];
+  directGates.forEach(([title, expectedLabel, message]) => {
+    const parsed = parsePublishAnnotations([
+      { annotation_level: "failure", title, message },
+      { annotation_level: "failure", title: "", message: "Process completed with exit code 1." }
+    ]);
+    assert(
+      parsed.includes(expectedLabel) && parsed.includes(message),
+      `parsePublishAnnotations must format direct "${title}" annotation, got: ${parsed}`
+    );
+  });
+}
+
 assert(
   !DEFAULT_FAILED_PUBLISH_MESSAGE.includes("Price difference = 0"),
   "DEFAULT_FAILED_PUBLISH_MESSAGE must not hardcode a Price difference = 0 guess"

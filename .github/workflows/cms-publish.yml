@@ -353,6 +353,8 @@ jobs:
             echo "has_changes=false" >> "$GITHUB_OUTPUT"
             echo "has_stale=false" >> "$GITHUB_OUTPUT"
             echo "rejected=" >> "$GITHUB_OUTPUT"
+            echo "base_head=" >> "$GITHUB_OUTPUT"
+            echo "merged_branches=" >> "$GITHUB_OUTPUT"
             exit 0
           fi
 
@@ -364,6 +366,7 @@ jobs:
           stale_count=0
           rejected_branches=""
           admitted_branches=()
+          merged_branches=()
           raw_diff=$(mktemp)
           prev_events=$(mktemp)
           qa_log=$(mktemp)
@@ -486,7 +489,8 @@ jobs:
             echo "::group::Validating combined CMS batch (${#admitted_branches[@]} branch(es))"
             if run_content_qa; then
               clean_working_tree
-              merged_count=${#admitted_branches[@]}
+              merged_branches=("${admitted_branches[@]}")
+              merged_count=${#merged_branches[@]}
               echo "  PASS     combined content QA passed for all $merged_count admitted branch(es)"
               echo "::endgroup::"
             else
@@ -525,7 +529,8 @@ jobs:
                     fallback_qa_runs=$((fallback_qa_runs + 1))
                     if run_content_qa; then
                       clean_working_tree
-                      merged_count=${#subset[@]}
+                      merged_branches=("${subset[@]}")
+                      merged_count=${#merged_branches[@]}
                       loo_resolved=true
                       echo "  ISOLATED omitting $omitted resolved content QA; keeping $merged_count branch(es)"
                       echo "::error title=CMS branch failed content QA::$omitted was NOT merged: content QA failed (${batch_qa_reasons}). Other valid CMS branches still publish; fix this entry in /admin and save again."
@@ -661,7 +666,12 @@ jobs:
                     done
                   fi
 
-                  merged_count=${#accepted_branches[@]}
+                  if [ "${#accepted_branches[@]}" -gt 0 ]; then
+                    merged_branches=("${accepted_branches[@]}")
+                  else
+                    merged_branches=()
+                  fi
+                  merged_count=${#merged_branches[@]}
                   echo "::endgroup::"
                 fi
               fi
@@ -689,16 +699,24 @@ jobs:
           if [ "$merged_count" -eq 0 ]; then
             echo "No CMS branch passed the gate with changes; nothing to publish."
             echo "has_changes=false" >> "$GITHUB_OUTPUT"
+            echo "base_head=${base_head}" >> "$GITHUB_OUTPUT"
+            echo "merged_branches=" >> "$GITHUB_OUTPUT"
             exit 0
           fi
 
           echo "Merged $merged_count CMS branch(es) into main."
           echo "has_changes=true" >> "$GITHUB_OUTPUT"
+          echo "base_head=${base_head}" >> "$GITHUB_OUTPUT"
+          echo "merged_branches=${merged_branches[*]}" >> "$GITHUB_OUTPUT"
 
       - name: Compile Data & Run Sanity Gates
+        id: sanity-gates
         if: steps.merge-cms.outputs.has_changes == 'true'
         # No GITHUB_TOKEN / GH_TOKEN here on purpose: this step executes code from the
         # merged tree and must not be able to push or call the GitHub API.
+        env:
+          BASE_HEAD: ${{ steps.merge-cms.outputs.base_head }}
+          MERGED_BRANCHES: ${{ steps.merge-cms.outputs.merged_branches }}
         run: |
           set -euo pipefail
           # Writes a blank workshop id once (the slug already in use), so a later
@@ -708,11 +726,11 @@ jobs:
           # below with the build output.
           echo "Stamping workshop ids..."
           PREVIOUS_EVENTS=$(mktemp)
-          trap 'rm -f "$PREVIOUS_EVENTS"' EXIT
+          GATE_LOG=$(mktemp)
+          trap 'rm -f "$PREVIOUS_EVENTS" "$GATE_LOG"' EXIT
           git show origin/main:assets/data/events.json > "$PREVIOUS_EVENTS"
           node scripts/stamp-workshop-ids.js --previous "$PREVIOUS_EVENTS"
           rm -f "$PREVIOUS_EVENTS"
-          trap - EXIT
 
           echo "Validating media naming and optimizing new images..."
           node scripts/optimize-images.js
@@ -738,13 +756,49 @@ jobs:
           fi
 
           echo "Running fast smoke gate..."
-          node scripts/smoke-test.js
+          set +e
+          node scripts/smoke-test.js >"$GATE_LOG" 2>&1
+          smoke_rc=$?
+          set -e
+          if [ "$smoke_rc" -ne 0 ]; then
+            sed 's/^::error /  [gate-error] /' "$GATE_LOG"
+            node scripts/cms-post-merge-isolation.js \
+              --stage sanity \
+              --failed-gate smoke \
+              --base-head "$BASE_HEAD" \
+              --branches "$MERGED_BRANCHES" \
+              --log "$GATE_LOG" \
+              --output "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          cat "$GATE_LOG"
 
           echo "Running the unit pool and the static QA assertion gate..."
-          npm test
+          set +e
+          npm test >"$GATE_LOG" 2>&1
+          test_rc=$?
+          set -e
+          if [ "$test_rc" -ne 0 ]; then
+            sed 's/^::error /  [gate-error] /' "$GATE_LOG"
+            node scripts/cms-post-merge-isolation.js \
+              --stage sanity \
+              --failed-gate unit-qa \
+              --base-head "$BASE_HEAD" \
+              --branches "$MERGED_BRANCHES" \
+              --log "$GATE_LOG" \
+              --output "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          cat "$GATE_LOG"
+
+          echo "has_changes=true" >> "$GITHUB_OUTPUT"
+          echo "merged_branches=${MERGED_BRANCHES}" >> "$GITHUB_OUTPUT"
+          echo "rejected=" >> "$GITHUB_OUTPUT"
+          echo "isolation_halted=false" >> "$GITHUB_OUTPUT"
 
       - name: Accessibility & Text-Layout Gates
-        if: steps.merge-cms.outputs.has_changes == 'true'
+        id: browser-gates
+        if: steps.sanity-gates.outputs.has_changes == 'true'
         # The two browser gates content can fail (step 6 in the header says which, and
         # why the rest are left to test.yml). Same rule as the step above: no token
         # here. The job-level skip switches keep `npm ci` light; this step installs the
@@ -752,16 +806,59 @@ jobs:
         env:
           PUPPETEER_SKIP_DOWNLOAD: "false"
           PUPPETEER_SKIP_CHROMIUM_DOWNLOAD: "false"
+          BASE_HEAD: ${{ steps.merge-cms.outputs.base_head }}
+          MERGED_BRANCHES: ${{ steps.sanity-gates.outputs.merged_branches }}
         run: |
           set -euo pipefail
+          GATE_LOG=$(mktemp)
+          trap 'rm -f "$GATE_LOG"' EXIT
           node node_modules/puppeteer/install.mjs
-          node scripts/a11y-check.js
-          node scripts/text-layout.browser.test.js
+
+          echo "Running accessibility gate..."
+          set +e
+          node scripts/a11y-check.js >"$GATE_LOG" 2>&1
+          a11y_rc=$?
+          set -e
+          if [ "$a11y_rc" -ne 0 ]; then
+            sed 's/^::error /  [gate-error] /' "$GATE_LOG"
+            node scripts/cms-post-merge-isolation.js \
+              --stage browser \
+              --failed-gate a11y \
+              --base-head "$BASE_HEAD" \
+              --branches "$MERGED_BRANCHES" \
+              --log "$GATE_LOG" \
+              --output "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          cat "$GATE_LOG"
+
+          echo "Running text-layout gate..."
+          set +e
+          node scripts/text-layout.browser.test.js >"$GATE_LOG" 2>&1
+          layout_rc=$?
+          set -e
+          if [ "$layout_rc" -ne 0 ]; then
+            sed 's/^::error /  [gate-error] /' "$GATE_LOG"
+            node scripts/cms-post-merge-isolation.js \
+              --stage browser \
+              --failed-gate text-layout \
+              --base-head "$BASE_HEAD" \
+              --branches "$MERGED_BRANCHES" \
+              --log "$GATE_LOG" \
+              --output "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          cat "$GATE_LOG"
+
+          echo "has_changes=true" >> "$GITHUB_OUTPUT"
+          echo "merged_branches=${MERGED_BRANCHES}" >> "$GITHUB_OUTPUT"
+          echo "rejected=" >> "$GITHUB_OUTPUT"
+          echo "isolation_halted=false" >> "$GITHUB_OUTPUT"
 
       - name: Push to Main & Clean Up CMS Branches
-        if: steps.merge-cms.outputs.has_changes == 'true' || steps.merge-cms.outputs.has_stale == 'true'
+        if: steps.browser-gates.outputs.has_changes == 'true' || steps.merge-cms.outputs.has_stale == 'true'
         env:
-          HAS_CHANGES: ${{ steps.merge-cms.outputs.has_changes }}
+          HAS_CHANGES: ${{ steps.browser-gates.outputs.has_changes }}
           # Token is scoped to this step only (explicit push auth + `gh pr close`).
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -831,7 +928,7 @@ jobs:
           echo "Publication complete. Netlify will now build once for this entire editing session."
 
       - name: Notify IndexNow of Updated Sitemap URLs
-        if: steps.merge-cms.outputs.has_changes == 'true'
+        if: steps.browser-gates.outputs.has_changes == 'true'
         continue-on-error: true
         run: |
           set -euo pipefail
@@ -840,10 +937,26 @@ jobs:
       - name: Fail On Rejected CMS Branches
         # Runs after publishing so the good branches went live first and the
         # run is still red for any branch that did not pass the gate.
-        if: always() && steps.merge-cms.outputs.rejected != ''
+        if: >-
+          always() && (
+            steps.merge-cms.outputs.rejected != '' ||
+            steps.sanity-gates.outputs.rejected != '' ||
+            steps.browser-gates.outputs.rejected != '' ||
+            steps.sanity-gates.outputs.isolation_halted == 'true' ||
+            steps.browser-gates.outputs.isolation_halted == 'true'
+          )
         env:
-          REJECTED: ${{ steps.merge-cms.outputs.rejected }}
+          MERGE_REJECTED: ${{ steps.merge-cms.outputs.rejected }}
+          SANITY_REJECTED: ${{ steps.sanity-gates.outputs.rejected }}
+          BROWSER_REJECTED: ${{ steps.browser-gates.outputs.rejected }}
         run: |
           set -euo pipefail
-          echo "::error title=CMS branch(es) rejected::Not merged: ${REJECTED}. Each failed content QA, touched files outside the content allow-list (or added a symlink/submodule), conflicted with main, or shared no history with main (see the merge step log). Everything else that passed was published. Fix or delete the rejected branch(es); they were left in place."
+          COMBINED="${MERGE_REJECTED} ${SANITY_REJECTED} ${BROWSER_REJECTED}"
+          REJECTED=$(printf '%s' "$COMBINED" | tr ' ' '\n' | awk 'NF && !seen[$0]++' | tr '\n' ' ')
+          REJECTED="${REJECTED% }"
+          if [ -n "$REJECTED" ]; then
+            echo "::error title=CMS branch(es) rejected::Not merged: ${REJECTED}. Each failed content QA, a post-merge quality gate (smoke, unit/QA, accessibility, or text-layout), touched files outside the content allow-list (or added a symlink/submodule), conflicted with main, or shared no history with main (see the step logs). Everything else that passed was published. Fix or delete the rejected branch(es); they were left in place."
+          else
+            echo "::error title=CMS branch(es) rejected::One or more CMS drafts could not be published after a post-merge quality gate failed (see the step logs)."
+          fi
           exit 1

@@ -426,6 +426,7 @@
     if (!failures.length) return "";
 
     var specific = [];
+    var batchFailures = [];
     var summaryAnn = null;
     var other = [];
     for (var k = 0; k < failures.length; k++) {
@@ -439,9 +440,37 @@
         summaryAnn = item;
       } else if (/^CMS branch /i.test(title)) {
         specific.push(item);
+      } else if (/^CMS batch failed /i.test(title)) {
+        batchFailures.push(item);
       } else {
         other.push(item);
       }
+    }
+
+    var POST_MERGE_GATE_GUIDANCE = {
+      "text-layout gate": {
+        label: "text layout check",
+        fix: "Shorten or adjust the wording and save again."
+      },
+      "accessibility gate": {
+        label: "accessibility check",
+        fix: "Fix the contrast, alt text, or heading issue and save again."
+      },
+      "smoke test gate": {
+        label: "site smoke check",
+        fix: "Review this entry and save again."
+      },
+      "unit & qa gate": {
+        label: "automated QA check",
+        fix: "Fix this entry and save again."
+      }
+    };
+
+    function cleanGateReason(rawReason) {
+      return String(rawReason || "")
+        .replace(/^(?:[✗✘×]|FAIL:?|Error:?|\[build\])\s*/i, "")
+        .replace(/\s+/g, " ")
+        .trim();
     }
 
     function formatSpecificBranchAnnotation(ann) {
@@ -456,11 +485,29 @@
       if (title === "CMS branch failed content QA") {
         var qaMatch = msg.match(/content QA failed \((.+?)\)\.\s*Other valid CMS branches/i);
         var reason = qaMatch ? qaMatch[1] : msg.replace(/^\S+\s+was NOT merged:\s*/i, "");
-        reason = reason
-          .replace(/^(?:[✗✘×]|FAIL:?|Error:?|\[build\])\s*/i, "")
-          .replace(/\s+/g, " ")
-          .trim();
-        return subject + ": " + truncateText(reason, 200) + ". Fix it and save again.";
+        return (
+          subject + ": " + truncateText(cleanGateReason(reason), 200) + ". Fix it and save again."
+        );
+      }
+      var postMergeMatch = title.match(/^CMS branch failed (.+)$/i);
+      if (postMergeMatch) {
+        var gateKey = postMergeMatch[1].trim().toLowerCase();
+        var gateInfo = POST_MERGE_GATE_GUIDANCE[gateKey];
+        if (gateInfo) {
+          var detailMatch = msg.match(/failed \((.+?)\)\.\s*Other valid CMS branches/i);
+          var gateReason = detailMatch
+            ? detailMatch[1]
+            : msg.replace(/^\S+\s+was NOT merged:\s*/i, "");
+          return (
+            subject +
+            ": " +
+            gateInfo.label +
+            " failed (" +
+            truncateText(cleanGateReason(gateReason), 200) +
+            "). " +
+            gateInfo.fix
+          );
+        }
       }
       if (title === "CMS branch conflicts with main") {
         return (
@@ -480,6 +527,58 @@
       return subject + ": " + truncateText(msg, 200);
     }
 
+    function formatBatchFailureAnnotation(ann) {
+      var title = String(ann.title || "").trim();
+      var msg = String(ann.message || "")
+        .replace(/\s+/g, " ")
+        .trim();
+      var gateMatch = title.match(/^CMS batch failed (.+)$/i);
+      var gateKey = gateMatch ? gateMatch[1].trim().toLowerCase() : "";
+      var gateInfo = POST_MERGE_GATE_GUIDANCE[gateKey] || {
+        label: gateKey || "automated site check",
+        fix: "Fix the affected drafts and save again."
+      };
+      var detailMatch = msg.match(/failed \((.+?)\)\./i);
+      var reason = detailMatch ? cleanGateReason(detailMatch[1]) : cleanGateReason(msg);
+      var branchesMatch = msg.match(/\bBranches:\s*([^.]+)\.?$/i);
+      var names = branchesMatch
+        ? branchesMatch[1].trim().split(/\s+/).map(formatCmsBranchLabel).filter(Boolean)
+        : [];
+      var subject = names.length
+        ? 'Publish stopped for "' + names.join('", "') + '"'
+        : "Publish stopped";
+      return (
+        subject +
+        ": " +
+        gateInfo.label +
+        " failed (" +
+        truncateText(reason, 180) +
+        "). Multiple drafts could not be isolated automatically; review them and save again."
+      );
+    }
+
+    function formatDirectGateAnnotation(ann) {
+      var title = String(ann.title || "").trim();
+      var msg = cleanGateReason(ann.message);
+      var directMatch = title.match(/^(.+?)\s+failed$/i);
+      if (directMatch) {
+        var gateKey = directMatch[1].trim().toLowerCase();
+        var gateInfo = POST_MERGE_GATE_GUIDANCE[gateKey];
+        if (gateInfo) {
+          return (
+            "Publish stopped: " +
+            gateInfo.label +
+            " failed (" +
+            truncateText(msg, 200) +
+            "). " +
+            gateInfo.fix
+          );
+        }
+      }
+      var otherMsg = truncateText(msg, 200);
+      return title ? title + ": " + otherMsg : otherMsg;
+    }
+
     if (specific.length > 0) {
       var primary = formatSpecificBranchAnnotation(specific[0]);
       if (specific.length > 1) {
@@ -488,11 +587,12 @@
       return primary;
     }
 
+    if (batchFailures.length > 0) {
+      return formatBatchFailureAnnotation(batchFailures[0]);
+    }
+
     if (other.length > 0) {
-      var firstOther = other[0];
-      var otherTitle = String(firstOther.title || "").trim();
-      var otherMsg = truncateText(firstOther.message, 200);
-      return otherTitle ? otherTitle + ": " + otherMsg : otherMsg;
+      return formatDirectGateAnnotation(other[0]);
     }
 
     if (summaryAnn) {
@@ -501,11 +601,7 @@
         .trim();
       var listMatch = sumMsg.match(/^Not merged:\s*([^.]+)\./i);
       if (listMatch && listMatch[1]) {
-        var names = listMatch[1]
-          .trim()
-          .split(/\s+/)
-          .map(formatCmsBranchLabel)
-          .filter(Boolean);
+        var names = listMatch[1].trim().split(/\s+/).map(formatCmsBranchLabel).filter(Boolean);
         if (names.length) {
           return (
             'Publish stopped for "' +
@@ -2388,7 +2484,8 @@
     extraPayloads
   ) {
     var extra = extraPayloads && typeof extraPayloads === "object" ? extraPayloads : {};
-    var products = (productsJson && Array.isArray(productsJson.products) ? productsJson.products : []);
+    var products =
+      productsJson && Array.isArray(productsJson.products) ? productsJson.products : [];
     var productsById = {};
     for (var i = 0; i < products.length; i++) {
       if (products[i] && products[i].id) productsById[products[i].id] = products[i];
@@ -2797,9 +2894,7 @@
    */
   function normalizeDecimalsInValue(value, keyName) {
     if (typeof value === "string") {
-      return shouldSkipDecimalField(keyName, value)
-        ? value
-        : normalizeLeadingZeroDecimals(value);
+      return shouldSkipDecimalField(keyName, value) ? value : normalizeLeadingZeroDecimals(value);
     }
     if (!value || typeof value !== "object") return value;
     if (Array.isArray(value)) {
@@ -2878,7 +2973,9 @@
 
   function isRecordLike(value) {
     if (!value || typeof value !== "object" || Array.isArray(value)) return false;
-    return isImmutableCollection(value) || Object.prototype.toString.call(value) === "[object Object]";
+    return (
+      isImmutableCollection(value) || Object.prototype.toString.call(value) === "[object Object]"
+    );
   }
 
   function getField(obj, key) {
@@ -3110,7 +3207,8 @@
     if (!rules || typeof rules.validateEntry !== "function") return;
     var result = rules.validateEntry(target, plainData, ctx);
     var banner =
-      bannerEl || (typeof document !== "undefined" ? document.getElementById("cms-validation-banner") : null);
+      bannerEl ||
+      (typeof document !== "undefined" ? document.getElementById("cms-validation-banner") : null);
     var route =
       typeof routeHash === "string"
         ? routeHash
