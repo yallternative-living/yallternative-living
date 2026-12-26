@@ -788,18 +788,69 @@ async function run() {
           const r = el.getBoundingClientRect();
           return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
         }, sel);
-      const doubleTap = async (sel, gapMs) => {
+      /* Observe the screen transition in-page and fire the second click in the
+         MutationObserver microtask rather than waiting for waitForFunction + a
+         second CDP touchscreen.tap: under 4-worker shard load, the CDP
+         round-trips alone can exceed QUIZ_SETTLE_MS (350ms), causing tap 2 to
+         land after the settle window expires. Installing the observer before
+         tap 1 and dispatching a pointer click (detail: 1) on
+         elementFromPoint(at.x, at.y) exercises the exact same capture-phase
+         settle guard and DOM target under the finger with zero CDP jitter. */
+      const doubleTap = async (sel, nextStepId) => {
         const at = await centre(sel);
         if (!at) throw new Error("nothing to tap at " + sel);
+        await page.evaluate(
+          (pt, stepId) => {
+            window.__ylDoubleTapDone = new Promise((resolve, reject) => {
+              const modal = document.getElementById("apothecary-quiz-modal");
+              const isReady = () => {
+                if (stepId) {
+                  const el = document.getElementById(stepId);
+                  return !!el && el.getClientRects().length > 0;
+                }
+                return !!document.querySelector("#quiz-results-container .quiz-recommended-card");
+              };
+              const timer = setTimeout(() => {
+                obs.disconnect();
+                reject(new Error("doubleTap: timed out waiting for next quiz screen"));
+              }, 4000);
+              const obs = new window.MutationObserver(() => {
+                if (!isReady()) return;
+                clearTimeout(timer);
+                obs.disconnect();
+                const hit = document.elementFromPoint(pt.x, pt.y);
+                if (hit) {
+                  hit.dispatchEvent(
+                    new window.MouseEvent("click", {
+                      bubbles: true,
+                      cancelable: true,
+                      view: window,
+                      detail: 1,
+                      clientX: pt.x,
+                      clientY: pt.y
+                    })
+                  );
+                }
+                resolve(!!hit);
+              });
+              obs.observe(modal, {
+                attributes: true,
+                attributeFilter: ["style", "class", "hidden"],
+                childList: true,
+                subtree: true
+              });
+            });
+          },
+          at,
+          nextStepId || null
+        );
         await page.touchscreen.tap(at.x, at.y);
-        await sleep(gapMs);
-        await page.touchscreen.tap(at.x, at.y);
+        await page.evaluate(() => window.__ylDoubleTapDone);
       };
       const steps = await page.evaluate(
         () => document.querySelectorAll("#apothecary-quiz-modal .quiz-step").length
       );
-      await doubleTap("#quiz-step-1 .quiz-option-card", 300);
-      await waitForStep(page, "quiz-step-2");
+      await doubleTap("#quiz-step-1 .quiz-option-card", "quiz-step-2");
       await sleep(500);
       const q2 = await readQuiz(page);
       check(
@@ -820,8 +871,7 @@ async function run() {
       );
       const lastSel = `#quiz-step-${steps} .quiz-option-card:nth-of-type(${Math.min(3, lastCards)})`;
       const lastPoint = await centre(lastSel);
-      await doubleTap(lastSel, 300);
-      await waitForResult(page);
+      await doubleTap(lastSel, null);
       await sleep(600);
       const result = await page.evaluate((pt) => {
         const root = document.getElementById("quiz-results-container");

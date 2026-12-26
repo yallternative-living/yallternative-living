@@ -17,7 +17,7 @@
   & input {
     width: 100%;
     background: var(--ink);
-    border: 1px solid var(--hide);
+    border: 1px solid var(--control-border);
     color: var(--paper);
     padding: 12px 14px 12px 40px;
     border-radius: 30px;
@@ -146,7 +146,7 @@
 
 .concern-pill {
   position: relative;
-  border: 1px solid var(--hide);
+  border: 1px solid var(--control-border);
   background: var(--ink-2);
   color: var(--paper-dim);
   padding: 4px 11px;
@@ -221,7 +221,7 @@
       url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6'%3E%3Cpath d='M0 0l5 6 5-6z' fill='%2393571b'/%3E%3C/svg%3E")
       no-repeat right 14px center;
     background-size: 10px 6px;
-    border: 1px solid var(--hide);
+    border: 1px solid var(--control-border);
     color: var(--paper);
     padding: 9px 32px 9px 14px;
     border-radius: var(--radius);
@@ -273,16 +273,6 @@
   }
 }
 
-.shop-order-status-slot {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  margin: 16px 0 0;
-}
-.shop-order-status-slot:empty {
-  display: none;
-}
-
 .shop-active-filters {
   display: flex;
   flex-wrap: wrap;
@@ -301,7 +291,7 @@
   gap: 6px;
   min-height: 44px;
   padding: 0 14px;
-  border: 1px solid var(--hide);
+  border: 1px solid var(--control-border);
   border-radius: 30px;
   background: var(--ink-2);
   color: var(--paper);
@@ -386,7 +376,7 @@
   }
 }
 .shop-chip-clear {
-  border-color: var(--hide);
+  border-color: var(--control-border);
   background: transparent;
   color: var(--paper-dim);
   text-decoration: underline;
@@ -638,16 +628,6 @@ body.shop-sheet-open {
   }
   .shop-mobile-btn {
     padding: 0 12px;
-  }
-  .shop-order-status-slot {
-    display: block;
-    margin: 20px 0 0;
-    & .btn {
-      width: 100%;
-    }
-  }
-  .shop-order-status-slot:empty {
-    display: none;
   }
 }
 @media (max-width: 359px) {

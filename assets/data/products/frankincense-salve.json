@@ -3,14 +3,21 @@
   "name": "Y'all Heal Now Miracle Frankincense Salve",
   "description": "",
   "featured": true,
+  "bestseller": true,
   "category": "salves",
   "price": 20,
   "originalPrice": null,
   "image": "assets/img/frankincense-salve.jpg",
   "images": [
-    "assets/img/frankincense-salve-alt1.jpg",
-    "assets/img/frankincense-salve-alt2.jpg",
-    "assets/img/frankincense-salve-alt3.jpg"
+    {
+      "photo": "assets/img/frankincense-salve-alt1.jpg"
+    },
+    {
+      "photo": "assets/img/frankincense-salve-alt2.jpg"
+    },
+    {
+      "photo": "assets/img/frankincense-salve-alt3.jpg"
+    }
   ],
   "blurb": "One little tin, a whole lot of jobs: dry cuticles, rough heels, wind-chapped patches, post-shave dryness. Whatever's rough, this goes on it. Calendula, arnica, and five essential oils in a beeswax-shea base, mixed by hand in a 2 oz tin in Landrum, SC.",
   "etsyUrl": "https://www.etsy.com/listing/4398130795/yall-heal-now-miracle-frankincense-salve",
@@ -44,9 +51,7 @@
       }
     ]
   },
-  "tags": [
-    "bestseller"
-  ],
+  "tags": [],
   "allergens": [
     "tree-nuts",
     "beeswax",

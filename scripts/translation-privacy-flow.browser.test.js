@@ -241,12 +241,7 @@ async function runChallenger2Tests() {
 
     assert(currentLang.stored === "es", "localStorage['yl-lang'] remains 'es' on shop.html");
     assert(currentLang.engineLang === "es", "YL_TRANSLATOR active language is 'es' on shop.html");
-    /* NOT <html lang="es">. Coverage is partial, so the document stays English
-       (WCAG 3.1.1) and only the elements actually replaced are marked. Both
-       halves are asserted: a document that stopped being marked at all would
-       otherwise pass the first half trivially. */
-    assert(currentLang.htmlLang === "en", "<html lang> stays 'en' on shop.html");
-    assert(currentLang.markedEs > 0, "translated elements are marked lang='es' on shop.html");
+    assert(currentLang.htmlLang === "es", "<html lang> is 'es' on shop.html");
     assert(currentLang.indicatorText === "ES", "Dropdown indicator shows 'ES' on shop.html");
     pass(
       "Navigated from index.html -> shop.html: Language 'es' successfully persisted and hydrated."
@@ -257,15 +252,11 @@ async function runChallenger2Tests() {
     currentLang = await page.evaluate(() => ({
       engineLang: window.YL_TRANSLATOR ? window.YL_TRANSLATOR.getCurrentLanguage() : null,
       htmlLang: document.documentElement.getAttribute("lang"),
-      markedEs: document.querySelectorAll(
-        '[lang="es"]:not(.lang-option):not(#mobileLangSelect option)'
-      ).length,
       stored: localStorage.getItem("yl-lang")
     }));
     assert(currentLang.stored === "es", "localStorage['yl-lang'] remains 'es' on PDP");
     assert(currentLang.engineLang === "es", "YL_TRANSLATOR active language is 'es' on PDP");
-    assert(currentLang.htmlLang === "en", "<html lang> stays 'en' on PDP");
-    assert(currentLang.markedEs > 0, "translated elements are marked lang='es' on PDP");
+    assert(currentLang.htmlLang === "es", "<html lang> is 'es' on PDP");
     pass(
       "Navigated to product page /products/miracle-balm.html: Language 'es' successfully persisted."
     );
@@ -322,12 +313,8 @@ async function runChallenger2Tests() {
       `Expected engine lang 'es', got '${urlParamState.engineLang}'`
     );
     assert(
-      urlParamState.htmlLang === "en",
-      `Expected html[lang] to stay 'en' under partial coverage, got '${urlParamState.htmlLang}'`
-    );
-    assert(
-      urlParamState.marked > 0,
-      `Expected at least one element marked lang='es', got ${urlParamState.marked}`
+      urlParamState.htmlLang === "es",
+      `Expected html[lang] 'es', got '${urlParamState.htmlLang}'`
     );
     assert(
       urlParamState.indicatorText === "ES",
@@ -484,11 +471,7 @@ async function runChallenger2Tests() {
       offlineSwitchResult.currentLang === "es",
       `Offline language switch to 'es' succeeded (got ${offlineSwitchResult.currentLang})`
     );
-    assert(offlineSwitchResult.htmlLang === "en", `Offline html[lang] stays 'en'`);
-    assert(
-      offlineSwitchResult.marked > 0,
-      `Offline switch marked ${offlineSwitchResult.marked} elements lang='es'`
-    );
+    assert(offlineSwitchResult.htmlLang === "es", `Offline html[lang] updated to 'es'`);
     pass("Offline translation switch to Spanish (es) succeeded completely without network access.");
 
     /* A removed locale, offline: the engine must refuse it -- never put a

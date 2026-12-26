@@ -7,7 +7,7 @@
   "price": 10,
   "image": "assets/img/gift-card.png",
   "images": [],
-  "blurb": "Can't decide what they'd love? Let them pick. Emailed straight to them and good on anything in the shop except other gift cards (can't be stacked with promo codes).",
+  "blurb": "Can't decide what they'd love? Let them pick. Emailed straight to them, stacks with promo codes, and works on anything in the shop except other gift cards.",
   "variants": {
     "name": "Amount",
     "options": [
@@ -42,9 +42,10 @@
   ],
   "allergens": [],
   "concerns": [],
+  "inStock": true,
   "scentProfile": null,
   "usageGuide": {
-    "howToApply": "Enter your gift card code in the cart at yallternativeliving.com to use it on your order (can't be used to buy another gift card or stacked with promo codes).",
+    "howToApply": "Enter your gift card code in the cart at yallternativeliving.com to use it on your order. Stacks with promo codes, though it can't be used to buy another gift card.",
     "storage": "Sent straight to their inbox. Save or print the code so you've got it handy.",
     "patchTest": "Store credit that never expires. Good on anything in the shop except other gift cards."
   },

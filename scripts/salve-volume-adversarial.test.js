@@ -7,7 +7,7 @@
 const assert = require("assert");
 const cart = require("../assets/js/cart.js");
 const checkout = require("../workers/checkout.js");
-const catalogData = require("../assets/data/products.json");
+const catalogData = require("./fixtures/catalog/products.json");
 
 function eq(actual, expected, msg) {
   assert.strictEqual(actual, expected, msg);

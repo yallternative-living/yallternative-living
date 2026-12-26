@@ -6,9 +6,15 @@
   "stock": 26,
   "image": "assets/img/hand-scrub.jpg",
   "images": [
-    "assets/img/hand-scrub-alt1.jpg",
-    "assets/img/hand-scrub-alt2.jpg",
-    "assets/img/hand-scrub-alt3.jpg"
+    {
+      "photo": "assets/img/hand-scrub-alt1.jpg"
+    },
+    {
+      "photo": "assets/img/hand-scrub-alt2.jpg"
+    },
+    {
+      "photo": "assets/img/hand-scrub-alt3.jpg"
+    }
   ],
   "blurb": "Bourbon & Grit Backroad Degreaser is our 4 oz hand scrub with a warm bourbon vanilla scent. Pumice, pink salt, and sugar tackle the grime, while coconut and olive oils give hard-working hands a little love.",
   "etsyUrl": "https://www.etsy.com/listing/4342208406/bourbon-vanilla-hand-scrub-exfoliating",
@@ -42,6 +48,7 @@
     "dry-skin",
     "sore-muscles"
   ],
+  "inStock": true,
   "scentProfile": {
     "top": "Distiller's Bourbon, Brown Sugar",
     "heart": "Warm Tahitian Vanilla",

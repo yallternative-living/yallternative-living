@@ -6,9 +6,15 @@
   "stock": 18,
   "image": "assets/img/bug-spray.jpg",
   "images": [
-    "assets/img/bug-spray-alt1.jpg",
-    "assets/img/bug-spray-alt2.jpg",
-    "assets/img/bug-spray-alt3.jpg"
+    {
+      "photo": "assets/img/bug-spray-alt1.jpg"
+    },
+    {
+      "photo": "assets/img/bug-spray-alt2.jpg"
+    },
+    {
+      "photo": "assets/img/bug-spray-alt3.jpg"
+    }
   ],
   "blurb": "Tell the mosquitoes to buzz off, naturally. Citronella, lemongrass, and four other essential oils in a 2 oz amber spray, no DEET, no sticky residue, just Southern summer survival.",
   "etsyUrl": "https://www.etsy.com/shop/YallternativeLivinCO",
@@ -32,6 +38,7 @@
   "concerns": [
     "outdoor-defense"
   ],
+  "inStock": true,
   "scentProfile": {
     "top": "Lemongrass, Citronella",
     "heart": "Rosemary, Peppermint",

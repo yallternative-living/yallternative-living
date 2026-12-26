@@ -25,6 +25,7 @@
   --ink-2: #1e1815; /* raised panel */
   --ink-3: #262019; /* card / border fill */
   --hide: #4a3a2e; /* border / rule (raised contrast) */
+  --control-border: #857364; /* interactive control border (>= 3:1 AA) */
   --paper: #f3ead9; /* warm off-white text */
   --paper-dim: #cfc0a8; /* muted body text on dark */
   --whiskey: #d69b5c; /* amber accent */
@@ -51,6 +52,9 @@
   --error: #e65c5c;
   --success: #5ca86c;
   --focus-ring: var(--whiskey);
+  --focus-ring-shadow: 0 0 0 2px var(--ink), 0 0 0 4px var(--focus-ring);
+  --focus-ring-shadow-inset:
+    inset 0 0 0 2px var(--focus-ring), inset 0 0 0 4px var(--ink);
 
   --shadow: 0 12px 30px -12px rgba(0, 0, 0, 0.55);
   /* Fully opaque -- a frosted/translucent header let the hero's radial
@@ -59,6 +63,10 @@
      header reads more polished and renders identically everywhere. */
   --nav-bg: rgb(23, 19, 15);
   --footer-bg: #0f0c0a; /* a touch darker than --ink for depth */
+
+  /* Shared root scroll-padding offsets for sticky/fixed chrome (WCAG 2.4.11) */
+  --sticky-top-offset: 80px;
+  --sticky-bottom-offset: 0px;
 }
 
 :root[data-theme="light"] {
@@ -68,6 +76,7 @@
   --ink-2: #f1e9d8; /* raised panel */
   --ink-3: #ece2cd; /* card fill */
   --hide: #c4a880; /* border / rule (raised contrast) */
+  --control-border: #877052; /* interactive control border (>= 3:1 AA) */
   --paper: #221a14; /* near-black warm text */
   --paper-dim: #5b4d3d; /* muted body text on light */
   /* #a8631f (the original "darkened for AA contrast" amber) still fell
@@ -116,6 +125,7 @@
     --ink-2: #f1e9d8;
     --ink-3: #ece2cd;
     --hide: #c4a880;
+    --control-border: #877052;
     --paper: #221a14;
     --paper-dim: #5b4d3d;
     --whiskey: #7f4a13;
@@ -652,10 +662,12 @@ section {
      oklch drifts the hue, and the light-theme header rendered pink over the
      cream page. srgb keeps the colour and only lowers its alpha. */
   background: color-mix(in srgb, var(--nav-bg) 75%, transparent);
+  -webkit-backdrop-filter: blur(16px);
   backdrop-filter: blur(16px);
   border-bottom: 1px solid color-mix(in srgb, var(--hide) 40%, transparent);
   transition:
     background 0.3s ease,
+    -webkit-backdrop-filter 0.3s ease,
     backdrop-filter 0.3s ease,
     padding 0.3s ease;
   padding-top: env(safe-area-inset-top, 0px);
@@ -710,6 +722,11 @@ section {
     width: 44px;
     height: 44px;
     flex-shrink: 0;
+  }
+
+  /* At 200% text the links squeezed the deer to a sliver. */
+  @media (min-width: 1201px) {
+    min-width: 44px;
   }
 
   & img.logo-mobile {
@@ -809,7 +826,8 @@ section {
 .nav-links {
   display: flex;
   align-items: center;
-  gap: 34px;
+  /* 34px at normal text size, closing up as the reader's text grows. */
+  gap: calc(50px - 1rem);
 
   @media (max-width: 1200px) {
     gap: 20px;
@@ -881,12 +899,14 @@ section {
   }
 
   @media (max-width: 1024px) {
-    /* `.site-header` carries backdrop-filter, making it the fixed containing
-       block for `.nav-links`. Anchoring at `top: 100%` sits flush under the
-       header regardless of header or announcement-bar height, while
-       max-height keeps the scrollable drawer inside the viewport so bottom
-       controls (Appearance, Language) are never clipped off-screen. */
-    position: fixed;
+    /* `.site-header` is `position: sticky` and `.nav` is unpositioned, so
+       `.site-header` is the containing block for `position: absolute` in every
+       browser regardless of `backdrop-filter` support (including Safari < 18).
+       Anchoring at `top: 100%` sits flush under the header regardless of
+       header or announcement-bar height, while max-height keeps the scrollable
+       drawer inside the viewport so bottom controls (Appearance, Language) are
+       never clipped off-screen. */
+    position: absolute;
     top: 100%;
     left: 0;
     right: 0;
@@ -1072,7 +1092,7 @@ section {
 .nav-mobile-lang-select {
   background: var(--ink-3);
   color: var(--paper);
-  border: 1px solid var(--hide);
+  border: 1px solid var(--control-border);
   border-radius: var(--radius, 6px);
   padding: 6px 12px;
   /* 16px, not 0.9rem: iOS Safari zooms the page into any form control
@@ -1116,7 +1136,7 @@ section {
 .nav-toggle {
   display: none;
   background: none;
-  border: 1px solid var(--hide);
+  border: 1px solid var(--control-border);
   color: var(--paper);
   position: relative;
   width: 40px;
@@ -1146,7 +1166,7 @@ section {
   width: 50px;
   height: 28px;
   border-radius: 28px;
-  border: 1px solid var(--hide);
+  border: 1px solid var(--control-border);
   background: var(--ink-3);
   cursor: pointer;
   flex-shrink: 0;
@@ -1346,7 +1366,7 @@ section {
 
   & .btn-outline {
     background-color: transparent;
-    border-color: var(--hide);
+    border-color: var(--control-border);
   }
 }
 
@@ -2030,11 +2050,13 @@ section {
   min-height: 44px;
   padding: 10px 12px;
   border-radius: var(--radius);
-  border: 1px solid var(--hide);
+  border: 1px solid var(--control-border);
   background: var(--ink-2);
   color: var(--paper);
   font-family: inherit;
   font-size: 0.86rem;
+  white-space: nowrap;
+  text-overflow: ellipsis;
   cursor: pointer;
 }
 
@@ -2369,13 +2391,14 @@ section {
     url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6'%3E%3Cpath d='M0 0l5 6 5-6z' fill='%2393571b'/%3E%3C/svg%3E")
     no-repeat right 12px center;
   background-size: 10px 6px;
-  border: 1px solid var(--hide);
+  border: 1px solid var(--control-border);
   color: var(--paper);
   min-height: 44px;
   padding: 8px 30px 8px 12px;
   border-radius: var(--radius);
   font-family: var(--font-body);
   font-size: 0.8rem;
+  white-space: nowrap;
   text-overflow: ellipsis;
   cursor: pointer;
 
@@ -2383,6 +2406,17 @@ section {
     outline: 2px solid var(--whiskey);
     outline-offset: 1px;
     border-color: var(--whiskey);
+  }
+}
+
+@media (max-width: 768px), (pointer: coarse) {
+  .variant-select,
+  .bundle-variant-select,
+  .pdp-sticky-variant-select {
+    /* 16px floor prevents iOS Safari from auto-zooming the viewport on focus. */
+    font-size: max(16px, 1rem);
+    white-space: nowrap;
+    text-overflow: ellipsis;
   }
 }
 
@@ -2570,7 +2604,7 @@ section {
   width: 100%;
   padding: 10px 14px 10px 42px !important;
   background: var(--ink-2);
-  border: 1px solid var(--hide);
+  border: 1px solid var(--control-border);
   border-radius: var(--radius-md, 8px);
   color: var(--paper);
   /* 1rem/16px: `.search-input-wrap input[type="text"]` (this element wrapped
@@ -2599,6 +2633,70 @@ section {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
+}
+
+.reviews-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 16px;
+}
+
+.reviews-hub-chips {
+  margin-top: -8px;
+}
+
+.reviews-select-group {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+.reviews-select {
+  appearance: auto;
+  background: var(--ink-2);
+  color: var(--paper);
+  border: 1px solid var(--control-border);
+  border-radius: 20px;
+  padding: 7px 14px;
+  font-size: 0.84rem;
+  font-weight: 500;
+  min-height: 36px;
+  cursor: pointer;
+  transition: border-color 0.2s ease;
+
+  &:hover,
+  &:focus-visible {
+    border-color: var(--whiskey);
+  }
+  &:focus-visible {
+    outline: 2px solid var(--whiskey);
+    outline-offset: 2px;
+  }
+}
+
+@media (max-width: 768px), (pointer: coarse) {
+  .reviews-select {
+    min-height: 44px;
+    font-size: 1rem;
+  }
+}
+
+.filter-pill:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+  transform: none;
+}
+
+.pdp-reviews-distribution {
+  margin-top: 16px;
+}
+
+.pdp-reviews-controls {
+  margin-bottom: 20px;
 }
 
 .review-card-top {
@@ -3006,23 +3104,6 @@ section {
       }
     }
 
-    /* The birthday hint has to carry two things -- the MM/DD format and the
-       fact that the field is optional -- and it is the only visible label the
-       field has (the <label> is sr-only). At the shared 220px it was cut
-       mid-word in English ("Birthday: MM/DD (Optione") and in every other
-       locale, which reads as a broken input rather than a hint. Give this one
-       field the room the sentence needs, and let a locale that still runs long
-       (French spells it "Anniversaire : MM/JJ (Facultatif)") end in an ellipsis
-       instead of a severed word. Below 700px the form is a single column and
-       the min-width is dropped, so this only applies to the desktop row. */
-    & .footer-birthday-field {
-      min-width: 264px;
-
-      & input {
-        text-overflow: ellipsis;
-      }
-    }
-
     & .btn {
       @media (max-width: 700px) {
         width: 100%;
@@ -3088,7 +3169,7 @@ section {
   & select {
     width: 100%;
     background: var(--ink);
-    border: 1px solid var(--hide);
+    border: 1px solid var(--control-border);
     color: var(--paper);
     padding: 13px 14px;
     border-radius: var(--radius);
@@ -3133,7 +3214,7 @@ section {
     min-height: 48px;
     padding: 12px 14px;
     background: var(--ink);
-    border: 1px solid var(--hide);
+    border: 1px solid var(--control-border);
     border-radius: var(--radius);
     color: var(--paper);
     font-family: var(--font-body);
@@ -3255,7 +3336,6 @@ section {
     opacity: 0.8;
   }
 
-  & .custom-box-slot-thumb,
   & picture img {
     width: 20px;
     height: 20px;
@@ -3285,7 +3365,7 @@ section {
   gap: 0.85rem;
   padding: 0.85rem 1rem;
   background: var(--ink-3);
-  border: 1px solid var(--hide);
+  border: 1px solid var(--control-border);
   border-radius: var(--radius-md);
   cursor: pointer;
   transition:
@@ -3706,7 +3786,7 @@ section {
 
 .filter-pill {
   position: relative;
-  border: 1px solid var(--hide);
+  border: 1px solid var(--control-border);
   background: transparent;
   color: var(--paper-dim);
   padding: 6px 14px;
@@ -3802,6 +3882,7 @@ section {
   height: 38px;
   border-radius: 50%;
   background: rgba(20, 16, 14, 0.55);
+  -webkit-backdrop-filter: blur(3px);
   backdrop-filter: blur(3px);
   border: 1px solid rgba(255, 255, 255, 0.3);
   display: flex;
@@ -3847,7 +3928,7 @@ section {
 .wish-toggle {
   position: relative;
   background: none;
-  border: 1px solid var(--hide);
+  border: 1px solid var(--control-border);
   color: var(--paper);
   width: 42px;
   height: 42px;
@@ -3903,7 +3984,7 @@ section {
 .cart-toggle {
   position: relative;
   background: none;
-  border: 1px solid var(--hide);
+  border: 1px solid var(--control-border);
   color: var(--paper);
   width: 42px;
   height: 42px;
@@ -4054,6 +4135,10 @@ section {
     font-weight: 700;
     margin: 0 0 4px;
   }
+  & .wish-item-variant {
+    font-size: 0.8rem;
+    margin: 0 0 4px;
+  }
   & .price {
     font-size: 0.95rem;
   }
@@ -4083,17 +4168,116 @@ section {
   flex: 1 1 100%;
 }
 
-.wish-remove {
+.wish-remove,
+.wish-text-btn {
   background: none;
   border: none;
   color: var(--paper-dim);
   font-size: 0.78rem;
   text-decoration: underline;
+  text-underline-offset: 2px;
   cursor: pointer;
-  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 8px 10px;
   &:hover {
     color: var(--rose-text);
   }
+}
+
+.wish-shared-card {
+  background: var(--ink-3);
+  border: 1px solid var(--hide);
+  border-radius: var(--radius-lg);
+  padding: 14px 16px;
+  margin-top: 12px;
+}
+
+.wish-shared-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.wish-shared-title {
+  margin: 0;
+  font-family: var(--font-body);
+  font-size: 0.92rem;
+  font-weight: 700;
+  color: var(--paper);
+}
+
+.wish-shared-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.wish-save-all {
+  min-height: 44px;
+  padding: 8px 12px;
+  font-size: 0.78rem;
+}
+
+.wish-notice,
+.wish-status-note {
+  font-size: 0.8rem;
+  line-height: 1.45;
+  color: var(--paper-dim);
+  margin: 8px 0 0;
+}
+
+.wish-shared-list {
+  margin-top: 8px;
+  & .wish-item:last-child {
+    border-bottom: none;
+    padding-bottom: 0;
+  }
+}
+
+.wish-divider {
+  border: none;
+  border-top: 1px solid var(--hide);
+  margin: 18px 0 14px;
+}
+
+.wish-saved-section {
+  padding: 0;
+}
+
+.wish-section-label {
+  margin: 0 0 4px;
+  font-family: var(--font-body);
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--paper-dim);
+}
+
+.wish-saved-empty {
+  font-size: 0.84rem;
+  margin: 8px 0 12px;
+}
+
+.wish-undo-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  background: var(--ink-3);
+  border: 1px solid var(--hide);
+  border-radius: var(--radius);
+  padding: 6px 12px;
+  margin: 12px 0 14px;
+  font-size: 0.82rem;
+  color: var(--paper);
 }
 
 .wish-empty {
@@ -4117,10 +4301,46 @@ section {
 .wish-drawer-foot {
   padding: 18px 24px calc(18px + env(safe-area-inset-bottom, 0px));
   border-top: 1px solid var(--hide);
+  & .wish-share-btn {
+    margin-top: 8px;
+  }
   & p {
     font-size: 0.78rem;
     margin: 10px 0 0;
   }
+}
+
+.wish-share-fallback {
+  margin-top: 10px;
+}
+
+.wish-share-fallback-row {
+  display: flex;
+  gap: 8px;
+  align-items: stretch;
+}
+
+.wish-share-input {
+  flex: 1;
+  min-width: 0;
+  min-height: 44px;
+  padding: 8px 10px;
+  font-size: 0.8rem;
+  color: var(--paper);
+  background: var(--ink);
+  border: 1px solid var(--control-border);
+  border-radius: var(--radius);
+}
+
+.wish-share-copy-btn {
+  min-width: 64px;
+  min-height: 44px;
+  flex-shrink: 0;
+}
+
+.wish-share-status {
+  margin: 6px 0 0;
+  font-size: 0.76rem;
 }
 
 /* =============== WELCOME PAGE (post-confirm discount) =============== */
@@ -4277,7 +4497,8 @@ section {
 
 /* Hide carousel controls on wide screens */
 .carousel-arrow,
-.carousel-dots {
+.carousel-dots,
+.carousel-pause {
   display: none;
 }
 
@@ -4311,7 +4532,7 @@ section {
     transform: translateY(-60%);
     background: var(--ink-2);
     color: var(--paper);
-    border: 1px solid var(--hide);
+    border: 1px solid var(--control-border);
     width: 36px;
     height: 36px;
     border-radius: 50%;
@@ -4349,6 +4570,7 @@ section {
   .carousel-dots {
     display: flex;
     justify-content: center;
+    align-items: center;
     gap: 0;
     margin-top: 16px;
   }
@@ -4390,6 +4612,35 @@ section {
   .carousel-dot:hover::before {
     border-color: var(--paper);
   }
+  .carousel-pause {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 28px;
+    height: 28px;
+    margin-left: 8px;
+    padding: 0 6px;
+    border-radius: 999px;
+    border: 1px solid var(--hide);
+    background: var(--ink-2);
+    color: var(--paper);
+    font-size: 0.7rem;
+    line-height: 1;
+    cursor: pointer;
+    transition:
+      background 0.2s,
+      border-color 0.2s,
+      color 0.2s;
+  }
+  .carousel-pause:hover,
+  .carousel-pause[aria-pressed="true"] {
+    border-color: var(--whiskey);
+    color: var(--whiskey);
+  }
+  .carousel-pause:focus-visible {
+    outline: 2px solid var(--whiskey);
+    outline-offset: 2px;
+  }
 }
 
 /* SW update toast */
@@ -4422,12 +4673,13 @@ section {
 .event-empty {
   grid-column: 1 / -1;
   text-align: center;
-  max-width: 560px;
+  max-width: 600px;
+  width: 100%;
   margin: 0 auto;
   background: var(--ink-2);
-  border: 1px dashed var(--hide);
+  border: 1.5px dashed var(--hide);
   border-radius: var(--radius-lg);
-  padding: 56px 32px;
+  padding: 44px 36px;
 
   & .glyph {
     font-size: 1.8rem;
@@ -4436,9 +4688,75 @@ section {
     margin-bottom: 14px;
   }
   & h3 {
-    font-family: var(--font-body);
+    font-family: var(--font-display);
+    font-size: clamp(1.45rem, 2.4vw, 1.75rem);
     font-weight: 700;
-    margin-bottom: 10px;
+    margin: 0 0 12px;
+  }
+  & .event-empty-copy {
+    color: var(--paper-dim);
+    max-width: 460px;
+    margin: 0 auto 24px;
+    line-height: 1.6;
+  }
+  & .events-market-alert-form {
+    position: relative;
+    max-width: 520px;
+  }
+  & .events-market-alert-title {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+    border: 0;
+  }
+  & .events-market-alert-form input[type="email"] {
+    background: var(--ink);
+    min-height: 44px;
+    flex: 1 1 190px;
+    min-width: 0;
+  }
+  & .events-market-alert-form .btn {
+    min-height: 44px;
+    white-space: nowrap;
+  }
+  & .events-market-alert-consent {
+    flex: 1 1 100%;
+    font-size: 0.78rem;
+    margin: 4px 0 0;
+  }
+  & #eventsMarketAlertStatus {
+    flex: 1 1 100%;
+    margin: 6px 0 0;
+    font-size: 0.88rem;
+  }
+  & .event-empty-links {
+    margin-top: 28px;
+    padding-top: 22px;
+    border-top: 1px solid var(--hide);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 10px;
+    font-size: 0.88rem;
+    color: var(--paper-dim);
+  }
+  & .event-empty-shop-link {
+    color: var(--paper-dim);
+    text-decoration: underline;
+    text-underline-offset: 3px;
+  }
+  & .event-empty-shop-link:hover,
+  & .event-empty-shop-link:focus-visible {
+    color: var(--paper);
+  }
+  & .events-invite-organizer {
+    margin: 0;
+    font-size: 0.88rem;
   }
 }
 
@@ -4628,6 +4946,82 @@ nav.page-index details[open] > summary::after {
 .safety-form-wrap h2[id],
 .contact-faq > [id] {
   scroll-margin-top: var(--space-4);
+}
+
+/* Progressive-enhancement FAQ search and category filter toolbar (faq.html). */
+.faq-filters {
+  margin: 0 0 var(--space-6);
+  padding: var(--space-4) var(--space-5);
+  background: var(--ink-2);
+  border: 1px solid var(--hide);
+  border-radius: var(--radius-lg);
+
+  &[hidden] {
+    display: none;
+  }
+}
+.faq-filter-search {
+  margin-bottom: var(--space-3);
+}
+.faq-search-input {
+  width: 100%;
+  min-height: 44px;
+  padding: 10px 14px;
+  font-family: var(--font-body);
+  font-size: 1rem;
+  color: var(--paper);
+  background: var(--ink);
+  border: 1px solid var(--control-border);
+  border-radius: var(--radius-md);
+
+  &::placeholder {
+    color: var(--paper-dim);
+  }
+  &:focus-visible {
+    outline: 2px solid var(--whiskey);
+    outline-offset: 2px;
+    border-color: var(--whiskey);
+  }
+}
+.faq-filter-pills {
+  gap: 8px;
+  margin-bottom: var(--space-3);
+
+  & .filter-pill {
+    min-height: 45px;
+    padding: 8px 16px;
+    white-space: normal;
+    text-align: center;
+    line-height: 1.25;
+  }
+}
+.faq-filter-count {
+  margin: 0;
+  font-size: 0.88rem;
+  color: var(--paper-dim);
+}
+.faq-empty {
+  margin-top: var(--space-4);
+  padding: var(--space-5);
+  background: var(--ink);
+  border: 1px solid var(--hide);
+  border-radius: var(--radius-md);
+  text-align: center;
+
+  &[hidden] {
+    display: none;
+  }
+  & p {
+    margin: 0 0 var(--space-4);
+    color: var(--paper);
+    font-size: 1rem;
+  }
+}
+.faq-empty-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  justify-content: center;
 }
 
 .back-to-top {
@@ -4932,15 +5326,13 @@ hr.rule {
     }
   }
 
-  @media (max-width: 1100px) {
-    &.is-fallback-countdown:not(.is-alternating) {
-      & .announcement-content,
-      & .announcement-sep {
-        display: none;
-      }
-      & .announcement-segment {
-        display: inline;
-      }
+  &.is-fallback-countdown:not(.is-alternating) {
+    & .announcement-content,
+    & .announcement-sep {
+      display: none;
+    }
+    & .announcement-segment {
+      display: inline;
     }
   }
 
@@ -5076,35 +5468,6 @@ hr.rule {
   overflow-wrap: break-word;
 }
 
-/* ── Cart shipping progress bar ───────────────────────── */
-.shipping-progress {
-  padding: 0.75rem 1rem;
-  font-size: 0.8rem;
-  font-family: var(--font-body);
-  text-align: center;
-  border-bottom: 1px solid oklch(from var(--paper) l c h / 0.1);
-}
-
-.shipping-progress__bar {
-  height: 6px;
-  border-radius: 3px;
-  background: oklch(from var(--paper) l c h / 0.12);
-  margin-top: 0.5rem;
-  overflow: hidden;
-}
-
-.shipping-progress__fill {
-  height: 100%;
-  border-radius: 3px;
-  background: var(--whiskey);
-  transition: width 0.4s ease;
-}
-
-.shipping-progress--done {
-  color: var(--whiskey);
-  font-weight: 600;
-}
-
 /* ── Product tag pills ────────────────────────────────── */
 .tag-pills {
   display: flex;
@@ -5142,7 +5505,7 @@ hr.rule {
 .lang-toggle {
   position: relative;
   background: none;
-  border: 1px solid var(--hide);
+  border: 1px solid var(--control-border);
   color: var(--paper);
   height: 42px;
   border-radius: 21px;
@@ -5209,6 +5572,7 @@ hr.rule {
      glyph cut in half (audit 2026-09-04). With the bottom edge on-screen the
      cut-off row reads as "scroll", and the thin scrollbar says so too. */
   max-height: min(calc(100vh - 130px), 420px);
+  max-height: min(calc(100dvh - 130px), 420px);
   overflow-y: auto;
   overscroll-behavior: contain;
   scrollbar-width: thin;
@@ -5665,6 +6029,7 @@ dialog.gift-modal::backdrop {
   border: 1px solid rgba(214, 155, 92, 0.45);
   padding: 1.8cqi 4cqi;
   border-radius: 6px;
+  -webkit-backdrop-filter: blur(4px);
   backdrop-filter: blur(4px);
   text-shadow: 0 1px 4px rgba(0, 0, 0, 0.8);
   margin: 0;
@@ -5680,12 +6045,30 @@ dialog.gift-modal::backdrop {
   gap: 16px;
   text-align: left;
 }
+.gift-amount-fieldset {
+  border: 0;
+  padding: 0;
+  margin: 0;
+  min-inline-size: 0;
+}
 .gift-section-label {
   display: block;
+  padding: 0;
   font-size: 0.92rem;
   font-weight: 700;
   color: var(--paper);
   margin-bottom: 10px;
+}
+.gift-balance-label {
+  flex: 1 0 100%;
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: var(--paper);
+  text-align: left;
+}
+#checkBalanceSubmitBtn[aria-disabled="true"] {
+  opacity: 0.65;
+  cursor: progress;
 }
 .preset-grid {
   display: grid;
@@ -5699,7 +6082,7 @@ dialog.gift-modal::backdrop {
 }
 .preset-btn {
   background: var(--ink-3);
-  border: 1px solid var(--hide);
+  border: 1px solid var(--control-border);
   color: var(--paper);
   border-radius: var(--radius, 8px);
   /* 4px horizontal was tight enough that "Custom" (54.8px unwrapped) missed
@@ -5784,16 +6167,18 @@ dialog.gift-modal::backdrop {
 .custom-amount-input-wrap input {
   padding: 10px 14px 10px 26px;
   background: var(--ink-2);
-  border: 1px solid var(--hide);
+  border: 1px solid var(--control-border);
   color: var(--paper);
   border-radius: var(--radius, 8px);
   font-size: 1rem;
   font-weight: 600;
   width: 100%;
 }
-.custom-amount-input-wrap input:focus {
-  outline: none;
+.custom-amount-input-wrap input:focus-visible {
+  outline: 2px solid transparent;
+  outline-offset: 2px;
   border-color: var(--whiskey);
+  box-shadow: var(--focus-ring-shadow);
 }
 
 .gift-fields-grid {
@@ -5824,7 +6209,7 @@ dialog.gift-modal::backdrop {
   width: 100%;
   padding: 10px 14px;
   background: var(--ink-2);
-  border: 1px solid var(--hide);
+  border: 1px solid var(--control-border);
   border-radius: var(--radius, 8px);
   color: var(--paper);
   font-size: 0.9rem;
@@ -6072,7 +6457,7 @@ dialog.gift-modal::backdrop {
   height: 36px;
   padding: 0;
   border-radius: 9999px;
-  border: 1px solid var(--hide);
+  border: 1px solid var(--control-border);
   background: var(--ink-2);
   color: var(--whiskey);
   cursor: pointer;
@@ -6251,7 +6636,7 @@ dialog.gift-modal::backdrop {
   min-width: 0;
   padding: 6px 8px;
   border-radius: 9999px;
-  border: 1px solid var(--hide);
+  border: 1px solid var(--control-border);
   background: var(--ink-2);
   color: var(--paper);
   font-size: 0.74rem;
@@ -6312,6 +6697,141 @@ dialog.gift-modal::backdrop {
   justify-content: center;
   padding: 60px 0;
 }
+.not-found-hero {
+  min-height: auto;
+  padding: clamp(3rem, 6vw, 4.75rem) 0 clamp(2.5rem, 4.5vw, 3.5rem);
+}
+.not-found-search {
+  max-width: 460px;
+  margin: 1.75rem auto 1rem;
+}
+.not-found-search-trigger {
+  width: 100%;
+  min-height: 48px;
+  padding: 0 16px;
+  border-radius: 999px;
+  background: var(--ink-2);
+  border: 1px solid var(--control-border);
+  color: var(--paper-dim);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  font-family: var(--font-body, inherit);
+  font-size: 0.92rem;
+  text-align: left;
+  cursor: pointer;
+  transition:
+    border-color 0.15s ease,
+    color 0.15s ease,
+    background 0.15s ease;
+}
+.not-found-search-trigger:hover,
+.not-found-search-trigger:focus-visible {
+  border-color: var(--whiskey);
+  color: var(--paper);
+}
+.not-found-search-trigger:focus-visible {
+  outline: 2px solid transparent;
+  box-shadow: var(--focus-ring-shadow);
+}
+.not-found-search-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+.not-found-search-label svg {
+  color: var(--whiskey);
+  flex-shrink: 0;
+}
+.not-found-search-kbd {
+  padding: 2px 7px;
+  border-radius: 6px;
+  background: var(--ink-3);
+  border: 1px solid var(--hide);
+  color: var(--paper-dim);
+  font-size: 0.72rem;
+  font-weight: 600;
+  line-height: 1.4;
+  flex-shrink: 0;
+}
+.not-found-chips {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  max-width: 640px;
+  margin: 0 auto 2rem;
+}
+.not-found-chips .search-chip {
+  width: auto;
+  min-height: 36px;
+  padding: 7px 14px;
+  font-size: 0.82rem;
+}
+.not-found-links {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 4px 10px;
+  margin-top: 1.5rem;
+  font-size: 0.86rem;
+  color: var(--paper-dim);
+}
+.not-found-links a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 28px;
+  padding: 2px 4px;
+  color: var(--paper-dim);
+  text-decoration: none;
+  transition: color 0.15s ease;
+}
+.not-found-links a:hover,
+.not-found-links a:focus-visible {
+  color: var(--whiskey);
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+.not-found-sep {
+  color: var(--hide);
+  user-select: none;
+}
+.not-found-popular {
+  padding: 0 0 clamp(3rem, 6vw, 5rem);
+}
+.not-found-popular > .container {
+  border-top: 1px solid var(--hide);
+  padding-top: clamp(2.25rem, 4vw, 3.25rem);
+}
+.not-found-popular-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 1rem;
+  margin-bottom: 1.75rem;
+}
+.not-found-popular-head h2 {
+  margin: 0;
+  font-size: clamp(1.5rem, 2.6vw, 1.95rem);
+}
+.not-found-view-all {
+  display: inline-flex;
+  align-items: center;
+  min-height: 28px;
+  color: var(--whiskey);
+  font-size: 0.88rem;
+  font-weight: 600;
+  text-decoration: none;
+}
+.not-found-view-all:hover,
+.not-found-view-all:focus-visible {
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
 
 /* Lightbox modal — always sits over a dark photo scrim so controls use the
    non-flipping light ink token (--on-fill) across both dark and light themes. */
@@ -6325,6 +6845,7 @@ dialog.gift-modal::backdrop {
   gap: 24px;
   max-width: 100vw;
   max-height: 100vh;
+  max-height: 100dvh;
   width: 100%;
   height: 100%;
   justify-content: center;
@@ -6337,6 +6858,7 @@ dialog.gift-modal::backdrop {
 }
 .lightbox-modal::backdrop {
   background: rgba(13, 9, 10, 0.85);
+  -webkit-backdrop-filter: blur(10px);
   backdrop-filter: blur(10px);
 }
 .lightbox-content {
@@ -6576,7 +7098,7 @@ dialog.gift-modal::backdrop {
      options stop looking like discrete choices. Lift the card off the panel
      and give it a border with actual presence. */
   background: oklch(from var(--ink-3) calc(l + 0.02) c h) !important;
-  border-color: var(--hide) !important;
+  border-color: var(--control-border) !important;
 }
 
 .quiz-option-card:hover,
@@ -6735,6 +7257,7 @@ dialog.gift-modal::backdrop {
   gap: 6px;
   padding: 4px 10px;
   background: rgba(23, 19, 15, 0.85);
+  -webkit-backdrop-filter: blur(8px);
   backdrop-filter: blur(8px);
   color: #f3ead9;
   font-size: 0.72rem;
@@ -6799,14 +7322,6 @@ dialog.gift-modal::backdrop {
   gap: 2px;
 }
 
-.ugc-author-name {
-  font-family: var(--font-display);
-  font-size: 1.1rem;
-  font-weight: 600;
-  color: var(--paper);
-  line-height: 1.2;
-}
-
 .ugc-author-handle {
   font-size: 0.82rem;
   color: var(--paper-dim);
@@ -6825,7 +7340,8 @@ dialog.gift-modal::backdrop {
   text-overflow: ellipsis;
 }
 
-.ugc-post-link {
+.ugc-post-link,
+.ugc-product-link {
   display: inline-flex;
   align-items: center;
   gap: 4px;
@@ -6841,12 +7357,14 @@ dialog.gift-modal::backdrop {
     transform 0.2s ease;
 }
 
-.ugc-post-link:hover {
+.ugc-post-link:hover,
+.ugc-product-link:hover {
   color: var(--paper);
   transform: translateX(2px);
 }
 
-.ugc-post-link:focus-visible {
+.ugc-post-link:focus-visible,
+.ugc-product-link:focus-visible {
   outline: 2px solid var(--focus-ring);
   outline-offset: 2px;
 }
@@ -7257,18 +7775,6 @@ dialog.restock-alert-modal {
   white-space: nowrap;
   max-width: 360px;
 }
-/* The short number the email leads with, large enough to read to someone
-   over the phone; the long reference sits under it as small print. */
-.order-number {
-  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-  font-size: 1.15rem;
-  font-weight: 700;
-  letter-spacing: 0.04em;
-  color: var(--paper);
-}
-.session-label-ref {
-  margin-top: 8px;
-}
 .thank-you-retry {
   display: flex;
   flex-direction: column;
@@ -7293,7 +7799,7 @@ dialog.restock-alert-modal {
   padding: 6px 12px;
   border-radius: 6px;
   background: var(--ink-2);
-  border: 1px solid var(--hide);
+  border: 1px solid var(--control-border);
   color: var(--paper);
   font-size: 0.75rem;
   font-weight: 600;
@@ -7481,27 +7987,6 @@ dialog.restock-alert-modal {
 /* ── Order Status Modal & Timeline ────── */
 .order-status-modal {
   max-width: 620px;
-}
-.order-status-form .field {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-.order-status-form input {
-  width: 100%;
-  padding: 11px 14px;
-  background: var(--ink-3);
-  border: 1px solid var(--hide);
-  border-radius: var(--radius, 8px);
-  color: var(--paper);
-  /* 1rem, not 0.92rem: under 16px iOS Safari zooms the page on focus, and
-     the same two fields on order-status.html are already 16px. */
-  font-size: 1rem;
-}
-.order-status-form input:focus {
-  outline: none;
-  border-color: var(--whiskey);
-  box-shadow: 0 0 0 3px oklch(from var(--whiskey) l c h / 0.15);
 }
 
 .timeline-step {
@@ -8057,6 +8542,105 @@ dialog.restock-alert-modal {
   margin: 0;
 }
 
+.pdp-fit-help {
+  margin-top: 14px;
+  padding: 16px;
+  background: var(--ink);
+  border: 1px solid var(--hide);
+  border-radius: var(--radius-sm);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.pdp-fit-help-title {
+  font-family: var(--font-display);
+  font-size: 1.05rem;
+  font-weight: 600;
+  color: var(--paper);
+  line-height: 1.3;
+}
+
+.pdp-fit-help-copy {
+  color: var(--paper-dim);
+  font-size: 0.88rem;
+  line-height: 1.55;
+}
+
+.pdp-fit-help-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 20px;
+}
+
+.pdp-fit-help-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 0 2px;
+  font-size: 0.88rem;
+  font-weight: 500;
+  color: var(--paper-dim);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  transition: color 0.2s ease;
+}
+
+.pdp-fit-help-link:hover {
+  color: var(--paper);
+}
+
+.pdp-fit-help-link--primary {
+  color: var(--whiskey);
+}
+
+:root[data-theme="light"] .pdp-fit-help-link--primary {
+  color: var(--whiskey-dim);
+}
+
+.pdp-fit-help-link--primary:hover {
+  color: var(--paper);
+}
+
+.pdp-fit-help-link:focus-visible,
+.pdp-fit-help-policy-link:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+
+.pdp-fit-help-policy {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--hide);
+  font-size: 0.82rem;
+  color: var(--paper-dim);
+  line-height: 1.45;
+}
+
+.pdp-fit-help-policy-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  color: var(--paper);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  font-weight: 500;
+  transition: color 0.2s ease;
+}
+
+.pdp-fit-help-policy-link:hover {
+  color: var(--whiskey);
+}
+
+:root[data-theme="light"] .pdp-fit-help-policy-link:hover {
+  color: var(--whiskey-dim);
+}
+
 /* PDP Call to Action */
 .pdp-actions {
   margin-top: 0.5rem;
@@ -8091,8 +8675,6 @@ dialog.restock-alert-modal {
 }
 .order-status-page-form [aria-invalid="true"],
 .order-status-page-form .search-input-wrap input[aria-invalid="true"],
-.order-status-form [aria-invalid="true"],
-.order-status-form .search-input-wrap input[aria-invalid="true"],
 .bday-signup-form [aria-invalid="true"],
 .restock-alert-form [aria-invalid="true"] {
   border-color: var(--error);
@@ -8110,7 +8692,6 @@ dialog.restock-alert-modal {
   .site-footer,
   .nav,
   .order-lookup-card,
-  .order-items-container,
   .order-status-header,
   .hero-actions,
   .btn,
@@ -8141,7 +8722,7 @@ dialog.restock-alert-modal {
 .nav-search-btn {
   position: relative;
   background: none;
-  border: 1px solid var(--hide);
+  border: 1px solid var(--control-border);
   color: var(--paper);
   width: 42px;
   height: 42px;
@@ -8278,18 +8859,20 @@ dialog.global-search-modal::backdrop {
   width: 100%;
   min-width: 0;
   border: none;
-  outline: none;
   background: transparent;
   font-family: var(--font-sans, inherit);
   font-size: 1rem;
   color: var(--paper);
-  padding: 10px 4px;
+  padding: 10px 8px;
+  border-radius: 6px;
   text-overflow: ellipsis;
 }
 
-.global-search-input:focus,
 .global-search-input:focus-visible {
-  outline: none;
+  outline: 2px solid transparent;
+  outline-offset: 2px;
+  border-radius: 6px;
+  box-shadow: var(--focus-ring-shadow-inset);
 }
 
 /* The dialog has its own clear and close buttons; WebKit's built-in cancel
@@ -8303,7 +8886,6 @@ dialog.global-search-modal::backdrop {
 
 .global-search-input::placeholder {
   color: var(--paper-dim);
-  opacity: 0.75;
 }
 
 .global-search-clear-btn {
@@ -8415,7 +8997,7 @@ dialog.global-search-modal::backdrop {
   font-size: 0.84rem;
   font-family: var(--font-sans, inherit);
   background: var(--ink-3);
-  border: 1px solid var(--hide);
+  border: 1px solid var(--control-border);
   color: var(--paper);
   cursor: pointer;
   transition:
@@ -8439,7 +9021,13 @@ dialog.global-search-modal::backdrop {
   border-color: var(--whiskey);
   background: oklch(from var(--whiskey) l c h / 0.15);
   color: var(--whiskey);
-  outline: none;
+}
+
+.search-chip:focus-visible {
+  outline: 2px solid transparent;
+  outline-offset: 2px;
+  border-radius: 999px;
+  box-shadow: var(--focus-ring-shadow);
 }
 
 /* --- Results Listbox & Sections --- */
@@ -8734,7 +9322,7 @@ dialog.global-search-modal::backdrop {
   justify-content: center;
   padding: 4px 10px;
   border-radius: var(--radius-pill, 999px);
-  border: 1px solid var(--hide);
+  border: 1px solid var(--control-border);
   background: var(--ink-3);
   color: var(--paper);
   font-family: var(--font-sans, inherit);
@@ -9267,7 +9855,7 @@ dialog.global-search-modal::backdrop {
   align-items: center;
   min-height: 44px;
   padding: 0 16px;
-  border: 1.5px solid var(--hide);
+  border: 1.5px solid var(--control-border);
   border-radius: 999px;
   background: var(--ink-2);
   color: var(--paper);
@@ -9311,7 +9899,8 @@ dialog.global-search-modal::backdrop {
 .pdp-sticky-bar [hidden] {
   display: none;
 }
-/* "Size & fit guide", on the row of the size pills it explains (apparel). */
+/* "Size & fit guide" (charted) or "Fit notes & sizing help" (uncharted),
+   on the row of the size pills it explains (apparel). */
 .pdp-size-guide-link {
   display: inline-flex;
   align-items: center;
@@ -9342,7 +9931,7 @@ dialog.global-search-modal::backdrop {
 .pdp-qty {
   display: inline-flex;
   align-items: stretch;
-  border: 1.5px solid var(--hide);
+  border: 1.5px solid var(--control-border);
   border-radius: 999px;
   overflow: hidden;
   background: var(--ink-2);
@@ -9387,7 +9976,7 @@ dialog.global-search-modal::backdrop {
   right: auto;
   width: 48px;
   min-height: 48px;
-  border: 1.5px solid var(--hide);
+  border: 1.5px solid var(--control-border);
   border-radius: 999px;
   background: var(--ink-2);
   color: var(--paper);
@@ -9422,6 +10011,9 @@ dialog.global-search-modal::backdrop {
   .pdp-actions .pdp-cta-btn {
     flex: 1 1 150px;
     min-width: 0;
+  }
+  .pdp-actions.gift-card-actions .pdp-cta-btn {
+    flex: 0 0 auto;
   }
   .pdp-actions .pdp-wish-btn {
     flex: 0 0 48px;
@@ -9599,12 +10191,6 @@ dialog.global-search-modal::backdrop {
   color: var(--whiskey);
   text-decoration: underline;
 }
-/* A sticky bar must never cover a focused control (WCAG 2.4.11). */
-@media (max-width: 767px) {
-  body.pdp-page {
-    scroll-padding-bottom: 96px;
-  }
-}
 @media (prefers-reduced-motion: reduce) {
   .pdp-thumb,
   .pdp-variant-option,
@@ -9715,21 +10301,44 @@ body:not(:has(.announcement-bar)) {
   padding-top: var(--injected-bar-h);
 }
 
-/* Now that the chrome really sticks, an in-page jump (#pdpReviews from the
-   review email, an FAQ link, a skip link) must land below it, not under it.
-   80px covers the header at every width measured (73px desktop, 65px phone)
-   with a little to spare; the bar's own height is added only when it exists. */
+/* Root scroll-padding clears sticky/fixed chrome for anchor jumps and keyboard
+   focus (WCAG 2.2 SC 2.4.11, Technique C43). */
 html {
-  scroll-padding-top: 80px;
+  scroll-padding-top: var(--sticky-top-offset);
+  scroll-padding-bottom: var(--sticky-bottom-offset);
 }
 html:has(.announcement-bar) {
-  scroll-padding-top: calc(var(--announcement-h) + 80px);
+  --sticky-top-offset: calc(var(--announcement-h) + 80px);
 }
-/* On phones the bar is not pinned (see .announcement-bar), so a jump only
-   has the header to clear. */
+html:has(.yl-compare-bar:not([hidden])) {
+  --sticky-bottom-offset: calc(112px + env(safe-area-inset-bottom, 0px));
+}
+@media (max-width: 767px) {
+  html:has(.shop-controls) {
+    --sticky-top-offset: 144px;
+  }
+  html:has(.announcement-bar):has(.shop-controls) {
+    --sticky-top-offset: calc(var(--announcement-h) + 144px);
+  }
+  html:has(.pdp-sticky-bar) {
+    --sticky-bottom-offset: calc(
+      var(--pdp-sticky-h, 61px) + 24px + env(safe-area-inset-bottom, 0px)
+    );
+  }
+  html:has(.pdp-sticky-bar.is-visible):has(.yl-compare-bar:not([hidden])) {
+    --sticky-bottom-offset: calc(
+      var(--pdp-sticky-h, 61px) + 96px + env(safe-area-inset-bottom, 0px)
+    );
+  }
+}
+/* On phones the announcement bar is not pinned, so only header (and sticky
+   shop controls on shop.html) need top clearance. */
 @media (max-width: 600px), (max-height: 500px) {
   html:has(.announcement-bar) {
-    scroll-padding-top: 80px;
+    --sticky-top-offset: 80px;
+  }
+  html:has(.announcement-bar):has(.shop-controls) {
+    --sticky-top-offset: 144px;
   }
 }
 
@@ -9747,6 +10356,35 @@ html:has(.announcement-bar) {
 @media (min-width: 768px) {
   .shop-toolbar:has(#filterRow:empty) {
     min-height: 36px;
+  }
+}
+
+/* Spanish, whose labels wrap to more lines (shop.html's head script sets the
+   attribute before first paint). */
+html[data-yl-lang="es"] {
+  @media (min-width: 768px) and (max-width: 1111px) {
+    & .shop-sort {
+      min-height: 87px;
+      align-content: flex-start;
+    }
+  }
+  @media (min-width: 984px) {
+    & #filterRow {
+      min-height: 62px;
+      align-content: flex-start;
+    }
+    & .shop-toolbar:has(#filterRow:empty) {
+      min-height: 169px;
+    }
+  }
+  @media (min-width: 984px) and (max-width: 1167px) {
+    & .shop-toolbar:has(#filterRow:empty) {
+      min-height: 212px;
+    }
+    & #concernFilterRow {
+      min-height: 66px;
+      align-content: flex-start;
+    }
   }
 }
 
@@ -9805,16 +10443,16 @@ html:has(.announcement-bar) {
    close to the reservation, so the ladders below are sized to the measured
    render rather than rounded up -- over-reserving here would trade a
    downward shift for an equally expensive upward one. */
-#eventsCountdownBanner:empty {
+#eventsCountdownBanner:not([hidden]):empty {
   min-height: 191px;
 }
 @media (min-width: 432px) {
-  #eventsCountdownBanner:empty {
+  #eventsCountdownBanner:not([hidden]):empty {
     min-height: 162px;
   }
 }
 @media (min-width: 712px) {
-  #eventsCountdownBanner:empty {
+  #eventsCountdownBanner:not([hidden]):empty {
     min-height: 167px;
   }
 }
@@ -9959,6 +10597,195 @@ html:has(.announcement-bar) {
   color: var(--paper-dim);
 }
 
+/* Customer review photo thumbnails & upload validation error */
+.review-photos {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 12px 0;
+}
+.review-photo-btn {
+  padding: 0;
+  width: 72px;
+  height: 72px;
+  flex: 0 0 auto;
+  border: 1px solid var(--hide);
+  border-radius: var(--radius-md, 8px);
+  overflow: hidden;
+  background: var(--ink-3);
+  cursor: pointer;
+  transition:
+    transform 0.15s ease,
+    border-color 0.15s ease;
+}
+.review-photo-btn:hover,
+.review-photo-btn:focus-visible {
+  border-color: var(--whiskey);
+  transform: translateY(-1px);
+}
+.review-photo-btn:focus-visible {
+  outline: 2px solid var(--whiskey);
+  outline-offset: 2px;
+}
+.review-photo-btn img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.review-photo-error {
+  margin: 6px 0 0;
+  font-size: 0.85rem;
+  color: var(--error);
+}
+.review-char-count {
+  margin: 4px 0 0;
+  text-align: right;
+  font-size: 0.78rem;
+  color: var(--paper-dim);
+}
+.field input.review-photo-native-input,
+.review-photo-native-input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+}
+.review-photo-status {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 2px 0 8px;
+  font-size: 0.8rem;
+  color: var(--paper-dim);
+}
+.review-photo-tray {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+  margin: 0 0 8px;
+}
+.review-photo-tray button {
+  grid-column: auto;
+  justify-self: stretch;
+}
+.review-photo-slot {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.review-photo-thumb {
+  position: relative;
+  aspect-ratio: 1 / 1;
+  width: 100%;
+  border-radius: var(--radius-md, 8px);
+  overflow: hidden;
+  border: 1px solid var(--hide);
+  background: var(--ink-3);
+}
+.review-photo-img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.review-photo-remove {
+  position: absolute;
+  top: 0;
+  right: 0;
+  width: 44px;
+  height: 44px;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+.review-photo-remove-glyph {
+  width: 24px;
+  height: 24px;
+  border-radius: 999px;
+  background: rgba(23, 19, 15, 0.86);
+  color: var(--on-fill);
+  border: 1px solid rgba(243, 234, 217, 0.35);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 1rem;
+  line-height: 1;
+  transition: background-color 0.15s ease;
+}
+.review-photo-remove:hover .review-photo-remove-glyph {
+  background: #17130f;
+}
+.review-photo-remove:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: -2px;
+  border-radius: var(--radius-md, 8px);
+}
+.review-photo-meta {
+  display: flex;
+  align-items: baseline;
+  gap: 4px;
+  margin-top: 5px;
+  font-size: 0.74rem;
+  line-height: 1.3;
+  color: var(--paper-dim);
+  min-width: 0;
+}
+.review-photo-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+.review-photo-size {
+  flex: 0 0 auto;
+  white-space: nowrap;
+}
+.review-photo-add {
+  aspect-ratio: 1 / 1;
+  width: 100%;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 8px;
+  border: 2px dashed var(--control-border);
+  border-radius: var(--radius-md, 8px);
+  background: var(--ink);
+  color: var(--paper);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  font: inherit;
+  font-size: 0.78rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition:
+    background-color 0.15s ease,
+    border-color 0.15s ease;
+}
+.review-photo-add:hover {
+  background: var(--ink-3);
+  border-color: var(--whiskey);
+}
+.review-photo-add:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
 /* Global search "no results" suggestion row (main.js renderNoResultsHtml) --
    sits under the popular-search chips, links to the full shop and contact. */
 .search-empty-links {
@@ -9982,12 +10809,6 @@ html:has(.announcement-bar) {
    market date" capture, rendered under the upcoming events list by main.js
    (eventInviteOrganizerHTML / eventEmailCaptureHTML). .events-market-alert-
    form's honeypot div reuses the shared .form-hp rule defined above. */
-.events-followup-panel {
-  margin-top: 32px;
-  padding-top: 24px;
-  border-top: 1px solid var(--hide);
-  text-align: center;
-}
 .events-invite-organizer {
   color: var(--paper-dim);
   /* `auto` inline margins on purpose: the fit-content rule near .cta-band
@@ -10014,7 +10835,7 @@ html:has(.announcement-bar) {
   flex: 1 1 220px;
   padding: 10px 14px;
   background: var(--ink-2);
-  border: 1px solid var(--hide);
+  border: 1px solid var(--control-border);
   border-radius: var(--radius-md, 8px);
   color: var(--paper);
   font-size: 0.9rem;
@@ -10592,7 +11413,6 @@ section:has(> .container > #upcomingEvents[hidden]) .countdown-card {
   content: "\2212";
 }
 
-.pdp-size-chart-wrap,
 .pdp-size-chart-scroll {
   overflow-x: auto;
   -webkit-overflow-scrolling: touch;
@@ -10743,7 +11563,7 @@ section:has(> .container > #upcomingEvents[hidden]) .countdown-card {
   min-height: 28px;
   padding: 2px var(--space-3);
   border-radius: 999px;
-  border: 1px solid var(--hide);
+  border: 1px solid var(--control-border);
   background: var(--ink-3);
   color: var(--paper);
   font-family: var(--font-body);
@@ -10815,35 +11635,6 @@ body:has(.yl-cart-drawer[data-open="true"]) .yl-compare-bar {
   opacity: 0;
   visibility: hidden;
   pointer-events: none;
-}
-
-.yl-compare-bar-items {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: var(--space-2);
-  flex: 1 1 240px;
-  min-width: 0;
-}
-
-.yl-compare-bar-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-2);
-  padding: var(--space-1) var(--space-3);
-  border-radius: 999px;
-  background: var(--ink-3);
-  border: 1px solid var(--hide);
-  color: var(--paper);
-  font-size: var(--font-size-xs);
-  font-weight: 600;
-  max-width: 200px;
-}
-
-.yl-compare-bar-chip span {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .yl-compare-bar-actions {
@@ -10925,7 +11716,7 @@ dialog.yl-compare-modal::backdrop {
 .yl-compare-modal-close:hover {
   color: var(--paper);
   background: var(--ink-3);
-  border-color: var(--hide);
+  border-color: var(--control-border);
 }
 
 .yl-compare-modal-body,
@@ -11607,11 +12398,6 @@ dialog.yl-compare-modal::backdrop {
   text-decoration: underline;
 }
 
-.section-cta-center {
-  text-align: center;
-  margin-top: var(--space-8);
-}
-
 /* .btn-row was used in the markup and defined nowhere: index.html's two
    closing buttons sat flush against each other. */
 .btn-row {
@@ -11619,13 +12405,6 @@ dialog.yl-compare-modal::backdrop {
   flex-wrap: wrap;
   align-items: center;
   gap: 12px;
-}
-.btn-row-center {
-  justify-content: center;
-}
-
-.is-hidden-initially {
-  display: none;
 }
 
 /* =====================================================================
@@ -11663,9 +12442,7 @@ dialog.yl-compare-modal::backdrop {
   }
 
   .card,
-  .pdp-card,
   .orders-card,
-  .order-card,
   .pdp-size-chart,
   .pdp-trust,
   .btn-outline,
@@ -11709,7 +12486,6 @@ dialog.yl-compare-modal::backdrop {
   .wish-btn,
   .pdp-wish-btn,
   .yl-buy-now,
-  .yl-checkout-btn,
   .yl-add-item,
   .card-compare-btn,
   .pdp-zoom-btn,
@@ -11741,13 +12517,11 @@ dialog.yl-compare-modal::backdrop {
   }
 
   .card,
-  .pdp-card,
   .event-card,
   .review-card,
   .quote-card,
   .journal-card,
   .orders-card,
-  .order-card,
   .order-lookup-card,
   .countdown-card,
   .review-form-wrap,
@@ -11774,8 +12548,7 @@ dialog.yl-compare-modal::backdrop {
   .ticker-badge,
   .journal-tag,
   .journal-tag-pill,
-  .alt-points-badge,
-  .yl-compare-bar-chip {
+  .alt-points-badge {
     border: 1px solid CanvasText;
     background: Canvas;
     color: CanvasText;

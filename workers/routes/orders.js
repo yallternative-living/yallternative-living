@@ -52,7 +52,7 @@
  * answer 404 and the page shows the contact hand-off instead of a form.
  */
 
-import { ClientError, clientIp, escapeHtml, json, readJson } from "./http.js";
+import { ClientError, bearerToken, clientIp, escapeHtml, json, readJson } from "./http.js";
 import { checkRateLimit } from "../state/rate-limit.js";
 import { ensureSchema } from "../state/migrations.js";
 import {
@@ -66,6 +66,7 @@ import { balance } from "../state/loyalty.js";
 import { hashEmail, normalizeEmail, suppressionReason } from "../state/retention.js";
 import { emailForHash, hasOrders, listOrders, MAX_ORDERS_LISTED } from "../state/orders.js";
 import { listClaimsForOrders } from "../state/claims.js";
+import { listChangeRequestsForOrders } from "../state/change-requests.js";
 import { ORDER_CLAIM_TOKEN_PURPOSE, ORDER_CLAIM_TOKEN_TTL_SECONDS } from "./claims.js";
 import { loadSiteSettings } from "../state/site-data.js";
 import { fromAddress, sendEmail } from "./gift-cards.js";
@@ -277,12 +278,10 @@ export async function handleOrdersList(request, env, origin, ctx) {
   }
 
   const queryToken = new URL(request.url).searchParams.get("token") || "";
-  const authHeader = request.headers.get("Authorization") || "";
-  const bearerMatch = /^Bearer\s+(\S+)$/i.exec(authHeader.trim());
-  const bearerToken = bearerMatch ? bearerMatch[1] : "";
+  const headerToken = bearerToken(request);
 
   const usingMagicLink = queryToken.length > 0;
-  const token = usingMagicLink ? queryToken : bearerToken;
+  const token = usingMagicLink ? queryToken : headerToken;
   const purpose = usingMagicLink ? ORDERS_TOKEN_PURPOSE : ORDERS_SESSION_PURPOSE;
   const check = await verifyToken(config.signingSecret, token, { purpose });
   // One message for every refusal: expired, tampered, wrong purpose, a points
@@ -298,20 +297,27 @@ export async function handleOrdersList(request, env, origin, ctx) {
   // two concurrent reads is harmless, while a D1 error AFTER the burn would
   // spend the link on the page's "try again" -- which would then be a 403.
   const orders = await listOrders(env.STATE_DB, emailHash, MAX_ORDERS_LISTED);
-  const claims = await listClaimsForOrders(
-    env.STATE_DB,
-    emailHash,
-    orders.map((o) => o.sessionId)
-  );
+  const sessionIds = orders.map((o) => o.sessionId);
+  const [claims, changeRequests] = await Promise.all([
+    listClaimsForOrders(env.STATE_DB, emailHash, sessionIds),
+    listChangeRequestsForOrders(env.STATE_DB, emailHash, sessionIds)
+  ]);
   const claimsBySession = new Map();
   for (const claim of claims) {
     const bucket = claimsBySession.get(claim.sessionId);
     if (bucket) bucket.push(claim);
     else claimsBySession.set(claim.sessionId, [claim]);
   }
+  const changeRequestsBySession = new Map();
+  for (const req of changeRequests) {
+    const bucket = changeRequestsBySession.get(req.sessionId);
+    if (bucket) bucket.push(req);
+    else changeRequestsBySession.set(req.sessionId, [req]);
+  }
   const ordersWithClaims = orders.map((order) => ({
     ...order,
-    claims: claimsBySession.get(order.sessionId) || []
+    claims: claimsBySession.get(order.sessionId) || [],
+    changeRequests: changeRequestsBySession.get(order.sessionId) || []
   }));
 
   let loyalty = null;
@@ -351,6 +357,7 @@ export async function handleOrdersList(request, env, origin, ctx) {
     orders: ordersWithClaims,
     loyalty,
     claims,
+    changeRequests,
     claimToken: claimSession.token,
     claimTokenExpiresAt: claimSession.expiresAt
   };

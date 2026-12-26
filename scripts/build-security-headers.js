@@ -288,15 +288,14 @@ var PAGES = [
   // inline scripts are never checked, which is exactly the gap this list was
   // widened to close for faq/journal/reviews/order-status.
   "safety.html",
-  "offline.html",
-  "products/backroad-soak.html"
+  "offline.html"
 ];
 
 /* Every page whose inline scripts the CSP has to cover. The static list
-   above is the top-level site; the 19 generated product pages are globbed
-   because they are created by build-site-data.js from products.json -- a CMS
-   commit can add one, and only backroad-soak.html used to be checked, so an
-   inline script on any of the other 18 was hashed by nobody.
+   above is the top-level site; the generated product pages are globbed
+   because they are created by build-site-data.js from products.json, and a CMS
+   commit can add or delete any of them. Naming one here (backroad-soak.html,
+   until 2026-12-11) meant deleting that product stopped the publish.
 
    SECURITY_HEADERS_EXTRA_PAGES (env, path.delimiter-separated) appends pages
    that live OUTSIDE the site tree -- absolute paths are fine. It can only
@@ -358,7 +357,7 @@ function findUnapprovedHashes(pageScripts, baseline) {
   Object.keys(pageScripts).forEach(function (page) {
     (pageScripts[page] || []).forEach(function (body) {
       var hash = "sha256-" + sha256Base64(body);
-      if (baseline && Object.prototype.hasOwnProperty.call(baseline, hash)) return;
+      if (baseline && Object.hasOwn(baseline, hash)) return;
       if (seen[hash]) {
         seen[hash].pages.push(page);
         return;
@@ -567,13 +566,21 @@ function run() {
   // These four are well-known font CDNs and this is the /admin-only policy, not
   // the public-site CSP. If a future Sveltia release names another origin,
   // watch the /admin console for "Refused to load..." and add it here.
+  // Sveltia CMS converts uploaded .heic/.heif images to WebP in the browser by
+  // dynamically loading @discourse/heic@1.0.0 inside a `blob:` module Web
+  // Worker and instantiating its Emscripten WASM decoder (`heic_dec.wasm`).
+  // Without an explicit `worker-src`, browsers fall back to `script-src`
+  // (which omits `blob:`) and block the worker; without `'wasm-unsafe-eval'`,
+  // `WebAssembly.instantiate()` fails with a CompileError. `'wasm-unsafe-eval'`
+  // permits WebAssembly compilation only -- arbitrary JS `eval()` stays blocked.
   var adminCsp = [
     "default-src 'self'",
-    "script-src 'self' https://unpkg.com/@sveltia/cms@5.1.0/dist/ https://unpkg.com/immutable@5.2.1/ https://unpkg.com/@sindresorhus/transliterate@3.1.0/ https://unpkg.com/exifr@7.1.3/ https://unpkg.com/@discourse/heic@1.0.0/ https://unpkg.com/turndown@7.2.5/ https://unpkg.com/dayjs@1.11.23/",
+    "script-src 'self' 'wasm-unsafe-eval' https://unpkg.com/@sveltia/cms@5.1.0/dist/ https://unpkg.com/immutable@5.2.1/ https://unpkg.com/@sindresorhus/transliterate@3.1.0/ https://unpkg.com/exifr@7.1.3/ https://unpkg.com/@discourse/heic@1.0.0/ https://unpkg.com/turndown@7.2.5/ https://unpkg.com/dayjs@1.11.23/",
     "style-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net https://fonts.googleapis.com",
     "img-src 'self' data: blob: https://*.githubusercontent.com",
     "font-src 'self' data: https://cdn.jsdelivr.net https://fonts.gstatic.com",
     "connect-src 'self' blob: data: https://unpkg.com/@sveltia/cms@5.1.0/ https://unpkg.com/@sveltia/cms/ https://unpkg.com/immutable@5.2.1/ https://unpkg.com/@sindresorhus/transliterate@3.1.0/ https://unpkg.com/exifr@7.1.3/ https://unpkg.com/@discourse/heic@1.0.0/ https://unpkg.com/turndown@7.2.5/ https://unpkg.com/dayjs@1.11.23/ https://cdn.jsdelivr.net https://api.github.com https://*.githubusercontent.com https://www.githubstatus.com",
+    "worker-src 'self' blob:",
     "manifest-src 'self' blob:",
     "media-src blob:",
     "frame-src 'self' blob:",
@@ -637,6 +644,8 @@ function run() {
     headersFile += "  Cache-Control: no-store\n";
     headersFile += "  Cross-Origin-Resource-Policy: same-origin\n";
   });
+  headersFile += "\n/assets/img-optimized/*\n";
+  headersFile += "  Cache-Control: public, max-age=31536000, immutable\n";
   headersFile += "\n/admin/*\n";
   headersFile += "  Content-Security-Policy: " + adminCsp + "\n";
   headersFile += "  X-Robots-Tag: " + ADMIN_ROBOTS_TAG + "\n";
@@ -1036,12 +1045,25 @@ function run() {
         );
       })
       .join("") +
+    // Unforced and last of the page rules: Netlify serves a page that exists
+    // before it looks at this one, so only an address with no product behind
+    // it any more (a deleted one in a bookmark, a search result, a printed QR
+    // code) gets here. 302, because a product can come back.
+    "# A product page that is gone sends the shopper to the shop, not a 404.\n" +
+    "[[redirects]]\n" +
+    '  from = "/products/*"\n' +
+    '  to = "/shop.html"\n' +
+    "  status = 302\n\n" +
     "# Long-lived caching for hashed/never-changing assets. Pages themselves\n" +
     "# (index.html, shop.html, etc.) intentionally aren't cached long here --\n" +
     "# Netlify already serves them with an ETag + must-revalidate by default,\n" +
     "# so browsers re-check on every visit and always get the latest deploy.\n" +
     "[[headers]]\n" +
     '  for = "/assets/img/*"\n' +
+    "  [headers.values]\n" +
+    '    Cache-Control = "public, max-age=31536000, immutable"\n\n' +
+    "[[headers]]\n" +
+    '  for = "/assets/img-optimized/*"\n' +
     "  [headers.values]\n" +
     '    Cache-Control = "public, max-age=31536000, immutable"\n\n' +
     "[[headers]]\n" +

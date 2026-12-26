@@ -635,6 +635,7 @@ async function run() {
     for (const target of [
       { vp: PHONE, path: "/shop.html", grid: "#shopGrid" },
       { vp: SMALL_PHONE, path: "/shop.html", grid: "#shopGrid" },
+      { vp: PHONE, path: "/index.html", grid: "#featuredGrid" },
       { vp: SMALL_PHONE, path: "/index.html", grid: "#featuredGrid" }
     ]) {
       console.log(`\n3. Two compact columns on a phone [${target.path} ${target.vp.name}]`);
@@ -647,6 +648,91 @@ async function run() {
         const b = cards[1].getBoundingClientRect();
         const shown = (el) => !!el && el.offsetParent !== null;
         const heights = cards.map((c) => Math.round(c.getBoundingClientRect().height));
+        const rowsByTop = new Map();
+        for (const c of cards) {
+          const cr = c.getBoundingClientRect();
+          const foot = c.querySelector(".card-foot");
+          const fr = foot ? foot.getBoundingClientRect() : null;
+          const btn = foot
+            ? Array.from(foot.querySelectorAll(".card-foot-row > .btn")).find(shown)
+            : null;
+          const br = btn ? btn.getBoundingClientRect() : null;
+          const rowKey = Math.round(cr.top / 4) * 4;
+          if (!rowsByTop.has(rowKey)) rowsByTop.set(rowKey, []);
+          rowsByTop.get(rowKey).push({
+            id: c.getAttribute("data-id"),
+            hasIngredients: !!c.querySelector(".card-ingredients"),
+            isAddBtn: !!(btn && btn.classList.contains("yl-add-item")),
+            footMarginTop: foot ? parseFloat(getComputedStyle(foot).marginTop) || 0 : 0,
+            footBottom: fr ? fr.bottom : null,
+            bottomGap: fr ? cr.bottom - fr.bottom : null,
+            btnTop: br ? br.top : null,
+            btnBottom: br ? br.bottom : null
+          });
+        }
+        const pairRows = Array.from(rowsByTop.values()).filter((r) => r.length >= 2);
+        const misalignedFoot = [];
+        const misalignedAddTop = [];
+        const misalignedBtnBottom = [];
+        const floatingGaps = [];
+        let apothecaryPairRows = 0;
+        let nonApothecaryPairRows = 0;
+        let autoMarginApothecary = 0;
+        for (const row of pairRows) {
+          if (row.some((item) => item.hasIngredients)) apothecaryPairRows++;
+          if (row.some((item) => !item.hasIngredients)) nonApothecaryPairRows++;
+          for (const item of row) {
+            if (item.hasIngredients && item.footMarginTop > 0) autoMarginApothecary++;
+          }
+          const footBottoms = row.map((item) => item.footBottom).filter((v) => v !== null);
+          if (footBottoms.length >= 2) {
+            const spread = Math.max(...footBottoms) - Math.min(...footBottoms);
+            if (spread > 1.5) {
+              misalignedFoot.push({ ids: row.map((i) => i.id), spread: Number(spread.toFixed(2)) });
+            }
+          }
+          const gaps = row.map((item) => item.bottomGap).filter((v) => v !== null);
+          if (gaps.length >= 2) {
+            const gapSpread = Math.max(...gaps) - Math.min(...gaps);
+            if (gapSpread > 1.5 || Math.max(...gaps) > 14.5) {
+              floatingGaps.push({
+                ids: row.map((i) => i.id),
+                gaps: gaps.map((v) => Number(v.toFixed(1)))
+              });
+            }
+          }
+          if (row.every((item) => item.isAddBtn && item.btnTop !== null)) {
+            const addTops = row.map((item) => item.btnTop);
+            const spread = Math.max(...addTops) - Math.min(...addTops);
+            if (spread > 1.5) {
+              misalignedAddTop.push({
+                ids: row.map((i) => i.id),
+                spread: Number(spread.toFixed(2))
+              });
+            }
+          }
+          const btnBottoms = row.map((item) => item.btnBottom).filter((v) => v !== null);
+          if (btnBottoms.length >= 2) {
+            const spread = Math.max(...btnBottoms) - Math.min(...btnBottoms);
+            if (spread > 1.5) {
+              misalignedBtnBottom.push({
+                ids: row.map((i) => i.id),
+                spread: Number(spread.toFixed(2))
+              });
+            }
+          }
+        }
+        const soloCard = g.querySelector(":scope > .card[data-id]:last-child:nth-child(2n + 1)");
+        const soloBanner = soloCard
+          ? {
+              id: soloCard.getAttribute("data-id"),
+              flexDir: getComputedStyle(soloCard).flexDirection,
+              bodyJustify: getComputedStyle(soloCard.querySelector(".card-body")).justifyContent,
+              footMarginTop: parseFloat(
+                getComputedStyle(soloCard.querySelector(".card-foot")).marginTop
+              )
+            }
+          : null;
         return {
           cards: cards.length,
           sameRow: Math.abs(a.top - b.top) < 2,
@@ -669,7 +755,16 @@ async function run() {
           overflowing: cards.filter((c) => c.scrollWidth > c.clientWidth + 1).length,
           tagRows: cards.filter(
             (c) => Array.from(c.querySelectorAll(".tag-pill")).filter(shown).length > 1
-          ).length
+          ).length,
+          pairRowCount: pairRows.length,
+          apothecaryPairRows,
+          nonApothecaryPairRows,
+          autoMarginApothecary,
+          misalignedFoot,
+          misalignedAddTop,
+          misalignedBtnBottom,
+          floatingGaps,
+          soloBanner
         };
       }, target.grid);
       check("the grid has at least two cards", layout !== null);
@@ -679,6 +774,36 @@ async function run() {
           layout.sameRow && layout.sideBySide,
           JSON.stringify(layout)
         );
+        check(
+          "every 2-column row aligns .card-foot and CTA buttons across apothecary and non-apothecary rows",
+          layout.pairRowCount >= 2 &&
+            layout.apothecaryPairRows > 0 &&
+            layout.nonApothecaryPairRows > 0 &&
+            layout.autoMarginApothecary > 0 &&
+            layout.misalignedFoot.length === 0 &&
+            layout.misalignedAddTop.length === 0 &&
+            layout.misalignedBtnBottom.length === 0 &&
+            layout.floatingGaps.length === 0,
+          JSON.stringify({
+            pairRowCount: layout.pairRowCount,
+            apothecaryPairRows: layout.apothecaryPairRows,
+            nonApothecaryPairRows: layout.nonApothecaryPairRows,
+            autoMarginApothecary: layout.autoMarginApothecary,
+            misalignedFoot: layout.misalignedFoot,
+            misalignedAddTop: layout.misalignedAddTop,
+            misalignedBtnBottom: layout.misalignedBtnBottom,
+            floatingGaps: layout.floatingGaps
+          })
+        );
+        if (target.grid === "#featuredGrid" && layout.soloBanner) {
+          check(
+            "a solo last-row banner card in #featuredGrid keeps horizontal layout with margin-top: 0 on .card-foot",
+            layout.soloBanner.flexDir === "row" &&
+              layout.soloBanner.bodyJustify === "center" &&
+              layout.soloBanner.footMarginTop === 0,
+            JSON.stringify(layout.soloBanner)
+          );
+        }
         if (target.path === "/shop.html") {
           check(
             "the first row's photos are on the first screen",
@@ -1209,7 +1334,12 @@ async function run() {
           const allGone = opts.length > 0 && opts.every((o) => o && o.soldOut);
           if ((typeof p.stock === "number" && p.stock <= 0) || allGone) return "Sold out";
           if (p.sale && p.sale.label) return p.sale.label;
-          if (Array.isArray(p.tags) && p.tags.indexOf("bestseller") !== -1) return "Bestseller";
+          if (
+            p.bestseller === true ||
+            (Array.isArray(p.tags) && p.tags.indexOf("bestseller") !== -1)
+          ) {
+            return "Bestseller";
+          }
           return "";
         };
         const cards = Array.from(document.querySelectorAll("#shopGrid > .card[data-id]"));

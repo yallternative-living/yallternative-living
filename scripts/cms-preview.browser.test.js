@@ -334,16 +334,120 @@ async function run() {
       timeout: 20000
     });
 
-    // 1. Verify Sveltia CMS globals
+    // 1. Verify Sveltia CMS globals, shared markdown parser, and all 8 preview templates
     const registration = await page.evaluate(() => ({
       hasCMS: typeof window.CMS !== "undefined",
       hasCreateClass: typeof window.createClass === "function",
-      hasH: typeof window.h === "function"
+      hasH: typeof window.h === "function",
+      hasUtils: typeof window.YL_UTILS === "object" && window.YL_UTILS !== null,
+      hasMarkdownParse:
+        typeof window.YL_MARKDOWN === "object" &&
+        typeof window.YL_MARKDOWN.parseMarkdown === "function",
+      previewKeys: window.YL_CMS_PREVIEWS
+        ? [
+            "products",
+            "journal",
+            "storeConfig",
+            "events",
+            "reviews",
+            "content",
+            "quiz",
+            "socialFeed"
+          ].filter((k) => typeof window.YL_CMS_PREVIEWS[k] === "function")
+        : []
     }));
-    if (!registration.hasCMS || !registration.hasCreateClass || !registration.hasH) {
-      throw new Error(`Missing expected Sveltia CMS globals: ${JSON.stringify(registration)}`);
+    if (
+      !registration.hasCMS ||
+      !registration.hasCreateClass ||
+      !registration.hasH ||
+      !registration.hasUtils ||
+      !registration.hasMarkdownParse ||
+      registration.previewKeys.length !== 8
+    ) {
+      throw new Error(`Missing expected CMS/preview globals: ${JSON.stringify(registration)}`);
     }
-    console.log("  ✓ Sveltia CMS globals and helper functions present");
+    console.log(
+      "  ✓ Sveltia CMS globals, shared YL_MARKDOWN.parseMarkdown, and all 8 preview templates present"
+    );
+
+    // 1b. Render all 8 preview templates in both Dark and Light themes using real React/Sveltia h()
+    const previewRenderCheck = await page.evaluate(async () => {
+      // Wait briefly for catalog-config.json & products.json fetch to settle
+      await new Promise((r) => setTimeout(r, 200));
+      const previews = window.YL_CMS_PREVIEWS;
+      const samples = {
+        products: {
+          name: "Backroad Recovery Soak",
+          category: "soaks",
+          price: 16,
+          sale: { price: 12, label: "Spring Sale" },
+          tags: ["vegan", "bestseller"],
+          variants: {
+            name: "Size",
+            options: [
+              { label: "10 oz", priceDelta: 0, stock: 0 },
+              { label: "20 oz", priceDelta: 6, stock: 3 }
+            ]
+          },
+          scentProfile: { top: "Peppermint", intensity: "Strong", intensityScore: 4 },
+          usageGuide: { howToApply: "Add to warm tub." }
+        },
+        journal: {
+          title: "Botanical Notes",
+          date: "2026-12-01",
+          featuredProductId: "sleep-salve",
+          content: "Mix _lavender_ and __shea__.\n\n***\n\n+ Step one"
+        },
+        storeConfig: {
+          shop: { name: "Y'allternative Living", rating: 4.9, reviewCount: 35 },
+          categories: [{ id: "soaks", label: "Soaks" }]
+        },
+        events: {
+          upcoming: [{ name: "Night Market", dateLabel: "May 1", location: "Landrum, SC" }]
+        },
+        reviews: {
+          reviews: [{ name: "Valerie", rating: 5, text: "Amazing salve!", verifiedBuyer: true }]
+        },
+        content: {
+          site: { announcement: { enabled: true, text: "Free shipping $40+" } },
+          home: { heroTitle: "Self-Care For Bold Hearts" }
+        },
+        quiz: {
+          title: "Find Your Match",
+          questions: [{ title: "Step 1", options: [{ label: "Gothic Calm" }] }]
+        },
+        socialFeed: {
+          posts: [{ image: "assets/img/shea-butter.jpg", caption: "Fresh batch!", handle: "@yall" }]
+        }
+      };
+
+      const results = {};
+      for (const [key, data] of Object.entries(samples)) {
+        const Comp = previews[key];
+        const inst = new Comp({ entry: { data } });
+        if (typeof inst.componentDidMount === "function") inst.componentDidMount();
+        const darkTree = inst.render();
+        inst.state = Object.assign({}, inst.state, { previewTheme: "light" });
+        const lightTree = inst.render();
+        if (typeof inst.componentWillUnmount === "function") inst.componentWillUnmount();
+        results[key] = {
+          darkOk: Boolean(
+            darkTree && darkTree.props && darkTree.props["data-preview-theme"] === "dark"
+          ),
+          lightOk: Boolean(
+            lightTree && lightTree.props && lightTree.props["data-preview-theme"] === "light"
+          )
+        };
+      }
+      return results;
+    });
+    const failedTemplates = Object.entries(previewRenderCheck).filter(
+      ([, r]) => !r.darkOk || !r.lightOk
+    );
+    if (failedTemplates.length > 0) {
+      throw new Error(`Preview template render check failed: ${JSON.stringify(failedTemplates)}`);
+    }
+    console.log("  ✓ All 8 CMS preview templates render cleanly in Dark and Light themes");
 
     // 2. Signed-out open -> 0 API calls, background inert, Tab trapped, Escape closes
     await page.click("#fulfillment-toggle");
@@ -441,21 +545,26 @@ async function run() {
         `Unexpected Publish Now dispatch payload: ${JSON.stringify(apiLog.githubDispatchCalls)}`
       );
     }
-    const editorViewAttr = await page.evaluate(() => {
+    const editorViewCheck = await page.evaluate(() => {
       window.location.hash = "#/collections/products/entries/beard-salve";
       window.dispatchEvent(new window.HashChangeEvent("hashchange"));
-      const attrInEditor = document
-        .getElementById("publish-now-control")
-        .getAttribute("data-cms-view");
+      const el = document.getElementById("publish-now-control");
+      const attrInEditor = el.getAttribute("data-cms-view");
+      const displayInEditor = window.getComputedStyle(el).display;
       window.location.hash = "#/collections";
       window.dispatchEvent(new window.HashChangeEvent("hashchange"));
-      return attrInEditor;
+      return { attrInEditor, displayInEditor };
     });
-    if (editorViewAttr !== "editor") {
-      throw new Error(`Expected Publish Now data-cms-view="editor", got ${editorViewAttr}`);
+    if (editorViewCheck.attrInEditor !== "editor") {
+      throw new Error(
+        `Expected Publish Now data-cms-view="editor", got ${editorViewCheck.attrInEditor}`
+      );
+    }
+    if (editorViewCheck.displayInEditor === "none") {
+      throw new Error("Publish Now compact status bar must remain visible inside entry editors");
     }
     console.log(
-      "  ✓ Publish Now shows live pending count (3), dispatches immediate workflow, and hides inside editors"
+      "  ✓ Publish Now shows live pending count (3), dispatches immediate workflow, and stays visible as a compact bar inside editors"
     );
 
     // 3c. Unsaved-changes guard intercepts Back arrow when Save is enabled, lets clean exits through
@@ -858,6 +967,232 @@ async function run() {
     }
     console.log(
       "  ✓ Legacy /admin/fulfillment.html redirects cleanly into unified /admin/?panel=fulfillment"
+    );
+
+    // 8b. Mobile overlay vertical stacking & desktop editor banner specificity regression checks
+    await page.goto(`http://localhost:${PORT}/admin/index.html`, {
+      waitUntil: "networkidle2",
+      timeout: 20000
+    });
+
+    const mobileViewports = [
+      { width: 320, height: 568 },
+      { width: 375, height: 812 },
+      { width: 390, height: 844 }
+    ];
+    const viewCases = [
+      {
+        hash: "#/collections",
+        expectedView: "home",
+        expectFulfillmentVisible: true,
+        hasBottomNav: true
+      },
+      {
+        hash: "#/collections/products",
+        expectedView: "collection-list",
+        expectFulfillmentVisible: false,
+        hasBottomNav: true
+      },
+      {
+        hash: "#/workflow",
+        expectedView: "workflow",
+        expectFulfillmentVisible: false,
+        hasBottomNav: true
+      },
+      {
+        hash: "#/collections/products/entries/sleep-salve",
+        expectedView: "editor",
+        expectFulfillmentVisible: false,
+        hasBottomNav: false
+      }
+    ];
+    const publishModes = ["hidden", "visible", "status"];
+
+    for (const vp of mobileViewports) {
+      await page.setViewport(vp);
+      for (const vc of viewCases) {
+        for (const mode of publishModes) {
+          const check = await page.evaluate(
+            ({ hash, mode: pubMode, vpHeight }) => {
+              window.location.hash = hash;
+              window.dispatchEvent(new window.HashChangeEvent("hashchange"));
+
+              const fulfillment = document.getElementById("fulfillment-toggle");
+              const helpLink = document.getElementById("admin-help-link");
+              const publishControl = document.getElementById("publish-now-control");
+              const publishBtn = document.getElementById("publish-now-btn");
+              const publishStatus = document.getElementById("publish-now-status");
+              const bannerStack = document.querySelector(".cms-banner-stack");
+              const validationBanner = document.getElementById("cms-validation-banner");
+
+              publishControl.hidden = pubMode === "hidden";
+              publishStatus.hidden = pubMode !== "status";
+              publishStatus.textContent =
+                pubMode === "status"
+                  ? "Changes saved — auto-publishing in ~3 min. Click Publish Now to publish right away."
+                  : "";
+              validationBanner.hidden = false;
+              validationBanner.innerHTML =
+                '<div class="cms-error-card__header"><p class="cms-error-card__title">Check before saving</p></div>' +
+                '<ul class="cms-error-card__list"><li class="cms-error-card__item"><p class="cms-error-card__msg">Price must be greater than $0.</p></li></ul>';
+
+              const rectOf = (el) => {
+                const style = window.getComputedStyle(el);
+                if (el.hidden || style.display === "none") return null;
+                const r = el.getBoundingClientRect();
+                return {
+                  top: r.top,
+                  right: r.right,
+                  bottom: r.bottom,
+                  left: r.left,
+                  width: r.width,
+                  height: r.height
+                };
+              };
+              const overlaps = (a, b) =>
+                Boolean(
+                  a &&
+                  b &&
+                  a.width > 0 &&
+                  a.height > 0 &&
+                  b.width > 0 &&
+                  b.height > 0 &&
+                  a.left < b.right &&
+                  a.right > b.left &&
+                  a.top < b.bottom &&
+                  a.bottom > b.top
+                );
+
+              const fRect = rectOf(fulfillment);
+              const hRect = rectOf(helpLink);
+              const pRect = rectOf(publishControl);
+              const bRect = rectOf(bannerStack);
+              const vRect = rectOf(validationBanner);
+
+              return {
+                bannerView: bannerStack.getAttribute("data-cms-view"),
+                controlPointerEvents: window.getComputedStyle(publishControl).pointerEvents,
+                btnPointerEvents: window.getComputedStyle(publishBtn).pointerEvents,
+                fRect,
+                hRect,
+                pRect,
+                bRect,
+                vRect,
+                fOverlapsH: overlaps(fRect, hRect),
+                fOverlapsP: overlaps(fRect, pRect),
+                fOverlapsB: overlaps(fRect, bRect),
+                hOverlapsP: overlaps(hRect, pRect),
+                hOverlapsB: overlaps(hRect, bRect),
+                pOverlapsB: overlaps(pRect, bRect),
+                bottomNavTop: vpHeight - 56
+              };
+            },
+            { hash: vc.hash, mode, vpHeight: vp.height }
+          );
+
+          const label = `${vp.width}x${vp.height} ${vc.expectedView} publish=${mode}`;
+          if (check.bannerView !== vc.expectedView) {
+            throw new Error(
+              `[${label}] Expected .cms-banner-stack data-cms-view='${vc.expectedView}', got '${check.bannerView}'`
+            );
+          }
+          if (check.controlPointerEvents !== "none" || check.btnPointerEvents !== "auto") {
+            throw new Error(
+              `[${label}] Expected pointer-events none/auto on publish control/btn, got ${check.controlPointerEvents}/${check.btnPointerEvents}`
+            );
+          }
+          if (vc.expectFulfillmentVisible && !check.fRect) {
+            throw new Error(`[${label}] Expected .fulfillment-link to be visible`);
+          }
+          if (!vc.expectFulfillmentVisible && check.fRect) {
+            throw new Error(`[${label}] Expected .fulfillment-link to be hidden`);
+          }
+          if (!check.hRect) {
+            throw new Error(`[${label}] Expected .admin-help-link to be visible`);
+          }
+          if (
+            check.fOverlapsH ||
+            check.fOverlapsP ||
+            check.fOverlapsB ||
+            check.hOverlapsP ||
+            check.hOverlapsB ||
+            check.pOverlapsB
+          ) {
+            throw new Error(
+              `[${label}] Overlay bounding-box overlap detected: ${JSON.stringify(check)}`
+            );
+          }
+          if (vc.hasBottomNav) {
+            for (const [name, rect] of [
+              ["fulfillment", check.fRect],
+              ["helpLink", check.hRect],
+              ["publishControl", check.pRect],
+              ["bannerStack", check.bRect]
+            ]) {
+              if (rect && rect.bottom > check.bottomNavTop + 0.5) {
+                throw new Error(
+                  `[${label}] ${name} (bottom=${rect.bottom.toFixed(1)}) overlaps 56px bottom nav (top=${check.bottomNavTop})`
+                );
+              }
+            }
+          }
+          if (!check.vRect || check.vRect.height > 240.5 || check.vRect.top < 0) {
+            throw new Error(
+              `[${label}] Validation banner height/top out of bounds: ${JSON.stringify(check.vRect)}`
+            );
+          }
+        }
+      }
+    }
+
+    // Desktop editor specificity check: status visible must keep .cms-banner-stack at bottom: 58px
+    // and keep #admin-help-link visible as a compact bottom-left pill with zero overlap
+    await page.setViewport({ width: 1280, height: 800 });
+    const desktopEditor = await page.evaluate(() => {
+      window.location.hash = "#/collections/products/entries/sleep-salve";
+      window.dispatchEvent(new window.HashChangeEvent("hashchange"));
+
+      const helpLink = document.getElementById("admin-help-link");
+      const publishControl = document.getElementById("publish-now-control");
+      const publishStatus = document.getElementById("publish-now-status");
+      const bannerStack = document.querySelector(".cms-banner-stack");
+      const validationBanner = document.getElementById("cms-validation-banner");
+
+      publishControl.hidden = false;
+      publishStatus.hidden = false;
+      publishStatus.textContent = "Changes saved — auto-publishing in ~3 min.";
+      validationBanner.hidden = false;
+
+      const hStyle = window.getComputedStyle(helpLink);
+      const hRect = helpLink.getBoundingClientRect();
+      const pRect = publishControl.getBoundingClientRect();
+      const bRect = bannerStack.getBoundingClientRect();
+      const boxOverlaps = (a, b) =>
+        a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
+      return {
+        bannerView: bannerStack.getAttribute("data-cms-view"),
+        bannerBottomCss: window.getComputedStyle(bannerStack).bottom,
+        helpDisplay: hStyle.display,
+        helpHeight: hRect.height,
+        helpLeft: hRect.left,
+        overlaps:
+          boxOverlaps(pRect, bRect) || boxOverlaps(hRect, pRect) || boxOverlaps(hRect, bRect)
+      };
+    });
+    if (
+      desktopEditor.bannerView !== "editor" ||
+      desktopEditor.bannerBottomCss !== "58px" ||
+      desktopEditor.helpDisplay === "none" ||
+      desktopEditor.helpHeight < 32 ||
+      desktopEditor.helpLeft > 24 ||
+      desktopEditor.overlaps
+    ) {
+      throw new Error(
+        `Desktop editor banner specificity check failed: ${JSON.stringify(desktopEditor)}`
+      );
+    }
+    console.log(
+      "  ✓ Mobile overlay stacking (320x568, 375x812, 390x844) & desktop editor banner specificity verified"
     );
 
     // 9. Zero unexpected console errors

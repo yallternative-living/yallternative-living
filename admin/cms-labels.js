@@ -58,6 +58,10 @@
   var AUTO_DISPATCH_DELAY_MS = 10000;
   var DISPATCH_TIMEOUT_MS = 6 * 60 * 1000;
   var FAILED_RUN_WINDOW_MS = 24 * 60 * 60 * 1000;
+  var WAITING_STATUS_MESSAGE =
+    "Waiting 3 min to batch saved edits — tap Publish Now to publish right away.";
+  var DEFAULT_FAILED_PUBLISH_MESSAGE =
+    "Automated site check stopped this publish. Open View details to see the log, then fix and save again.";
 
   var TOOLTIP_BY_LABEL = {
     Save: "Saves your edit. Waits 3 min to batch together, then takes ~5–10 min to go live — or tap 'Publish Now' to push live right away.",
@@ -357,8 +361,259 @@
     if (typeof opts.fingerprint !== "string" || !opts.fingerprint) return false;
     if (opts.fingerprint === opts.lastDispatchedFp) return false;
     if (opts.activeRun) return false;
-    if (opts.mode === "dispatching" || opts.mode === "publishing") return false;
+    if (opts.mode === "dispatching" || opts.mode === "publishing" || opts.mode === "waiting") {
+      return false;
+    }
     return true;
+  }
+
+  function classifyActiveRunMode(jobs, fallbackMode) {
+    if (Array.isArray(jobs) && jobs.length > 0) {
+      var debounceActive = false;
+      for (var i = 0; i < jobs.length; i++) {
+        var job = jobs[i];
+        if (!job) continue;
+        var name = String(job.name || "");
+        var status = String(job.status || "");
+        var isDebounce = /debounce/i.test(name);
+        var isPublish = !isDebounce && /batch|publish/i.test(name);
+        if (isPublish && (status === "in_progress" || status === "completed")) {
+          return "publishing";
+        }
+        if (isDebounce && isActiveRunStatus(status)) {
+          debounceActive = true;
+        }
+      }
+      if (debounceActive) return "waiting";
+    }
+    return fallbackMode === "waiting" ? "waiting" : "publishing";
+  }
+
+  function formatCmsBranchLabel(rawBranch) {
+    var clean = String(rawBranch || "")
+      .trim()
+      .replace(/^origin\//, "")
+      .replace(/^cms\//, "");
+    if (!clean) return "";
+    var parts = clean.split("/");
+    return parts[parts.length - 1] || clean;
+  }
+
+  function truncateText(text, maxLen) {
+    var s = String(text || "")
+      .replace(/\s+/g, " ")
+      .trim();
+    if (s.length <= maxLen) return s;
+    return s.slice(0, maxLen - 1).trimEnd() + "…";
+  }
+
+  function parsePublishAnnotations(annotations) {
+    if (!Array.isArray(annotations) || !annotations.length) return "";
+    var failures = [];
+    for (var i = 0; i < annotations.length; i++) {
+      var ann = annotations[i];
+      if (!ann || typeof ann.message !== "string" || !ann.message.trim()) continue;
+      if (ann.annotation_level === "failure") failures.push(ann);
+    }
+    if (!failures.length) {
+      for (var j = 0; j < annotations.length; j++) {
+        var anyAnn = annotations[j];
+        if (anyAnn && typeof anyAnn.message === "string" && anyAnn.message.trim()) {
+          failures.push(anyAnn);
+        }
+      }
+    }
+    if (!failures.length) return "";
+
+    var specific = [];
+    var batchFailures = [];
+    var summaryAnn = null;
+    var other = [];
+    for (var k = 0; k < failures.length; k++) {
+      var item = failures[k];
+      var title = String(item.title || "").trim();
+      var msg = String(item.message || "")
+        .replace(/\s+/g, " ")
+        .trim();
+      if (/^Process completed with exit code \d+\.?$/i.test(msg)) continue;
+      if (title === "CMS branch(es) rejected") {
+        summaryAnn = item;
+      } else if (/^CMS branch /i.test(title)) {
+        specific.push(item);
+      } else if (/^CMS batch failed /i.test(title)) {
+        batchFailures.push(item);
+      } else {
+        other.push(item);
+      }
+    }
+
+    var POST_MERGE_GATE_GUIDANCE = {
+      "text-layout gate": {
+        label: "text layout check",
+        fix: "Shorten or adjust the wording and save again."
+      },
+      "accessibility gate": {
+        label: "accessibility check",
+        fix: "Fix the contrast, alt text, or heading issue and save again."
+      },
+      "smoke test gate": {
+        label: "site smoke check",
+        fix: "Review this entry and save again."
+      },
+      "unit & qa gate": {
+        label: "automated QA check",
+        fix: "Fix this entry and save again."
+      }
+    };
+
+    function cleanGateReason(rawReason) {
+      return String(rawReason || "")
+        .replace(/^(?:[✗✘×]|FAIL:?|Error:?|\[build\])\s*/i, "")
+        .replace(/\s+/g, " ")
+        .trim();
+    }
+
+    function formatSpecificBranchAnnotation(ann) {
+      var title = String(ann.title || "").trim();
+      var msg = String(ann.message || "")
+        .replace(/\s+/g, " ")
+        .trim();
+      var branchMatch = msg.match(/^(\S+)\s+was NOT merged\b/i);
+      var entry = branchMatch ? formatCmsBranchLabel(branchMatch[1]) : "";
+      var subject = entry ? 'Publish stopped for "' + entry + '"' : "Publish stopped";
+
+      if (title === "CMS branch failed content QA") {
+        var qaMatch = msg.match(/content QA failed \((.+?)\)\.\s*Other valid CMS branches/i);
+        var reason = qaMatch ? qaMatch[1] : msg.replace(/^\S+\s+was NOT merged:\s*/i, "");
+        return (
+          subject + ": " + truncateText(cleanGateReason(reason), 200) + ". Fix it and save again."
+        );
+      }
+      var postMergeMatch = title.match(/^CMS branch failed (.+)$/i);
+      if (postMergeMatch) {
+        var gateKey = postMergeMatch[1].trim().toLowerCase();
+        var gateInfo = POST_MERGE_GATE_GUIDANCE[gateKey];
+        if (gateInfo) {
+          var detailMatch = msg.match(/failed \((.+?)\)\.\s*Other valid CMS branches/i);
+          var gateReason = detailMatch
+            ? detailMatch[1]
+            : msg.replace(/^\S+\s+was NOT merged:\s*/i, "");
+          return (
+            subject +
+            ": " +
+            gateInfo.label +
+            " failed (" +
+            truncateText(cleanGateReason(gateReason), 200) +
+            "). " +
+            gateInfo.fix
+          );
+        }
+      }
+      if (title === "CMS branch conflicts with main") {
+        return (
+          subject +
+          ": it conflicts with a newer change on the live site. Save your edit again or discard the old draft."
+        );
+      }
+      if (title === "CMS branch touches non-content files") {
+        return subject + ": this draft includes non-content files that can't be auto-published.";
+      }
+      if (title === "CMS branch carries a skip token") {
+        return subject + ": a commit message contains a CI or deploy skip tag.";
+      }
+      if (title === "CMS branch shares no history with main") {
+        return subject + ": this draft is out of sync with the live site.";
+      }
+      return subject + ": " + truncateText(msg, 200);
+    }
+
+    function formatBatchFailureAnnotation(ann) {
+      var title = String(ann.title || "").trim();
+      var msg = String(ann.message || "")
+        .replace(/\s+/g, " ")
+        .trim();
+      var gateMatch = title.match(/^CMS batch failed (.+)$/i);
+      var gateKey = gateMatch ? gateMatch[1].trim().toLowerCase() : "";
+      var gateInfo = POST_MERGE_GATE_GUIDANCE[gateKey] || {
+        label: gateKey || "automated site check",
+        fix: "Fix the affected drafts and save again."
+      };
+      var detailMatch = msg.match(/failed \((.+?)\)\./i);
+      var reason = detailMatch ? cleanGateReason(detailMatch[1]) : cleanGateReason(msg);
+      var branchesMatch = msg.match(/\bBranches:\s*([^.]+)\.?$/i);
+      var names = branchesMatch
+        ? branchesMatch[1].trim().split(/\s+/).map(formatCmsBranchLabel).filter(Boolean)
+        : [];
+      var subject = names.length
+        ? 'Publish stopped for "' + names.join('", "') + '"'
+        : "Publish stopped";
+      return (
+        subject +
+        ": " +
+        gateInfo.label +
+        " failed (" +
+        truncateText(reason, 180) +
+        "). Multiple drafts could not be isolated automatically; review them and save again."
+      );
+    }
+
+    function formatDirectGateAnnotation(ann) {
+      var title = String(ann.title || "").trim();
+      var msg = cleanGateReason(ann.message);
+      var directMatch = title.match(/^(.+?)\s+failed$/i);
+      if (directMatch) {
+        var gateKey = directMatch[1].trim().toLowerCase();
+        var gateInfo = POST_MERGE_GATE_GUIDANCE[gateKey];
+        if (gateInfo) {
+          return (
+            "Publish stopped: " +
+            gateInfo.label +
+            " failed (" +
+            truncateText(msg, 200) +
+            "). " +
+            gateInfo.fix
+          );
+        }
+      }
+      var otherMsg = truncateText(msg, 200);
+      return title ? title + ": " + otherMsg : otherMsg;
+    }
+
+    if (specific.length > 0) {
+      var primary = formatSpecificBranchAnnotation(specific[0]);
+      if (specific.length > 1) {
+        return primary + " (+ " + (specific.length - 1) + " more)";
+      }
+      return primary;
+    }
+
+    if (batchFailures.length > 0) {
+      return formatBatchFailureAnnotation(batchFailures[0]);
+    }
+
+    if (other.length > 0) {
+      return formatDirectGateAnnotation(other[0]);
+    }
+
+    if (summaryAnn) {
+      var sumMsg = String(summaryAnn.message || "")
+        .replace(/\s+/g, " ")
+        .trim();
+      var listMatch = sumMsg.match(/^Not merged:\s*([^.]+)\./i);
+      if (listMatch && listMatch[1]) {
+        var names = listMatch[1].trim().split(/\s+/).map(formatCmsBranchLabel).filter(Boolean);
+        if (names.length) {
+          return (
+            'Publish stopped for "' +
+            names.join('", "') +
+            '": an automated site check rejected this save.'
+          );
+        }
+      }
+      return truncateText(sumMsg, 200);
+    }
+
+    return "";
   }
 
   function isBlockingFailedRun(run, nowMs) {
@@ -568,19 +823,22 @@
 
   function syncFulfillmentLink() {
     if (typeof document === "undefined" || typeof location === "undefined") return;
-    var link = document.querySelector(".fulfillment-link");
-    if (link) {
+    [".fulfillment-link", ".admin-help-link"].forEach(function (selector) {
+      var link = document.querySelector(selector);
+      if (!link) return;
       var state = resolveCmsViewState(location.hash);
       if (link.getAttribute("data-cms-view") !== state) {
         link.setAttribute("data-cms-view", state);
       }
-    }
+    });
+    var publishView = resolvePublishNowViewState(location.hash);
     var publishControl = document.getElementById("publish-now-control");
-    if (publishControl) {
-      var publishView = resolvePublishNowViewState(location.hash);
-      if (publishControl.getAttribute("data-cms-view") !== publishView) {
-        publishControl.setAttribute("data-cms-view", publishView);
-      }
+    if (publishControl && publishControl.getAttribute("data-cms-view") !== publishView) {
+      publishControl.setAttribute("data-cms-view", publishView);
+    }
+    var bannerStack = document.querySelector(".cms-banner-stack");
+    if (bannerStack && bannerStack.getAttribute("data-cms-view") !== publishView) {
+      bannerStack.setAttribute("data-cms-view", publishView);
     }
   }
 
@@ -588,7 +846,7 @@
      Immediate Publish ("Publish Now") & Auto-Batch Dispatch controller
      ======================================================================== */
   var publishState = {
-    mode: "idle", // "idle" | "ready" | "dispatching" | "publishing" | "success" | "error"
+    mode: "idle", // "idle" | "ready" | "waiting" | "dispatching" | "publishing" | "success" | "error"
     pendingCount: 0,
     pendingFingerprint: "",
     saveTriggered: false,
@@ -597,6 +855,8 @@
     statusMessage: "",
     statusTone: "",
     failedRunUrl: "",
+    failedRunId: 0,
+    failedAnnotationMessage: "",
     pollTimer: null,
     successTimer: null,
     autoDispatchTimer: null,
@@ -695,6 +955,15 @@
       badgeEl.hidden = count <= 0;
       badgeEl.textContent = String(count);
       btn.setAttribute("title", "Starting immediate batch publish on GitHub Actions…");
+    } else if (publishState.mode === "waiting") {
+      btn.disabled = false;
+      labelEl.textContent = "Publish Now";
+      badgeEl.hidden = count <= 0;
+      badgeEl.textContent = String(count);
+      btn.setAttribute(
+        "title",
+        "Waiting 3 min to batch saved edits — tap Publish Now to skip the wait and publish immediately."
+      );
     } else if (publishState.mode === "publishing") {
       btn.disabled = true;
       var activeCount = count > 0 ? count : publishState.dispatchedCount;
@@ -768,7 +1037,9 @@
     }
     if (!canUseGitHubApi(window) || !readSveltiaToken()) return;
     var delay =
-      publishState.mode === "publishing" || publishState.mode === "dispatching"
+      publishState.mode === "publishing" ||
+      publishState.mode === "dispatching" ||
+      publishState.mode === "waiting"
         ? ACTIVE_POLL_MS
         : IDLE_POLL_MS;
     publishState.pollTimer = setTimeout(function () {
@@ -822,10 +1093,10 @@
     return fetch(req.url, req.init)
       .then(function (res) {
         if (res.ok || res.status === 204) {
-          publishState.mode = "publishing";
+          publishState.mode = "waiting";
           publishState.dispatchedAt = Date.now();
           publishState.dispatchedCount = publishState.pendingCount;
-          publishState.statusMessage = "Auto-publishing saved edits after a 3-min batching window…";
+          publishState.statusMessage = WAITING_STATUS_MESSAGE;
           publishState.statusTone = "";
           renderPublishControl();
           scheduleNextPublishPoll();
@@ -868,6 +1139,65 @@
           return { ok: false, status: res.status, data: null };
         });
     });
+  }
+
+  function fetchRunJobs(apiBase, repo, runId, token) {
+    if (!runId) return Promise.resolve([]);
+    var jobsUrl =
+      apiBase + "/repos/" + repo + "/actions/runs/" + encodeURIComponent(String(runId)) + "/jobs";
+    return githubGetJson(jobsUrl, token)
+      .then(function (res) {
+        return res.ok && res.data && Array.isArray(res.data.jobs) ? res.data.jobs : [];
+      })
+      .catch(function () {
+        return [];
+      });
+  }
+
+  function fetchRunFailureMessage(apiBase, repo, runId, token) {
+    if (!runId) return Promise.resolve("");
+    if (publishState.failedRunId === runId && publishState.failedAnnotationMessage) {
+      return Promise.resolve(publishState.failedAnnotationMessage);
+    }
+    return fetchRunJobs(apiBase, repo, runId, token)
+      .then(function (jobs) {
+        if (!jobs.length) return "";
+        var targetJobs = jobs.filter(function (j) {
+          return j && j.conclusion === "failure";
+        });
+        if (!targetJobs.length) targetJobs = jobs;
+        var requests = targetJobs.slice(0, 3).map(function (job) {
+          var annUrl =
+            apiBase +
+            "/repos/" +
+            repo +
+            "/check-runs/" +
+            encodeURIComponent(String(job.id)) +
+            "/annotations";
+          return githubGetJson(annUrl, token)
+            .then(function (res) {
+              return res.ok && Array.isArray(res.data) ? res.data : [];
+            })
+            .catch(function () {
+              return [];
+            });
+        });
+        return Promise.all(requests).then(function (lists) {
+          var combined = [];
+          for (var i = 0; i < lists.length; i++) {
+            combined = combined.concat(lists[i]);
+          }
+          var parsed = parsePublishAnnotations(combined);
+          if (parsed) {
+            publishState.failedRunId = runId;
+            publishState.failedAnnotationMessage = parsed;
+          }
+          return parsed;
+        });
+      })
+      .catch(function () {
+        return "";
+      });
   }
 
   function refreshPublishStatus() {
@@ -921,6 +1251,23 @@
           clearAutoDispatchTimer();
           publishState.saveTriggered = false;
           writeLastAutoDispatchedFp("");
+          latestPendingRefs = null;
+          latestPendingRefsAt = 0;
+          if (pendingBranchFingerprint) {
+            pendingBranchFingerprint = "";
+            pendingBranchOverlay = createEmptyValidationOverlay();
+            pendingBranchPayloadCache = {};
+            rebuildCachedValidationContext();
+          }
+        } else {
+          latestPendingRefs = Array.isArray(refsRes.data) ? refsRes.data : null;
+          latestPendingRefsAt = latestPendingRefs ? Date.now() : 0;
+          if (fp && fp !== pendingBranchFingerprint) {
+            // Defer /contents/ fetches until pre-save validation actually runs so
+            // background publish-status polling never fires extra GitHub API calls.
+            cachedValidationContext = null;
+            validationContextPromise = null;
+          }
         }
 
         var runs =
@@ -949,19 +1296,34 @@
           }
         }
 
-        if (activeRun && (summary.count > 0 || publishState.mode === "publishing")) {
+        if (
+          activeRun &&
+          (summary.count > 0 ||
+            publishState.mode === "publishing" ||
+            publishState.mode === "waiting")
+        ) {
           clearAutoDispatchTimer();
-          publishState.mode = "publishing";
-          publishState.failedRunUrl = "";
-          publishState.statusMessage =
-            "Running site checks and publishing all pending edits in one batch…";
-          publishState.statusTone = "";
-        } else if (publishState.mode === "publishing") {
+          return fetchRunJobs(apiBase, repoSlug, activeRun.id, token).then(function (jobs) {
+            if (seq !== publishState.pollSeq) return;
+            var activeMode = classifyActiveRunMode(jobs, publishState.mode);
+            publishState.mode = activeMode;
+            publishState.failedRunUrl = "";
+            publishState.statusMessage =
+              activeMode === "waiting"
+                ? WAITING_STATUS_MESSAGE
+                : "Running site checks and publishing all pending edits in one batch…";
+            publishState.statusTone = "";
+            renderPublishControl();
+          });
+        } else if (publishState.mode === "publishing" || publishState.mode === "waiting") {
           if (summary.count === 0) {
+            invalidateValidationContext();
             publishState.mode = "success";
             publishState.dispatchedAt = 0;
             publishState.dispatchedCount = 0;
             publishState.failedRunUrl = "";
+            publishState.failedRunId = 0;
+            publishState.failedAnnotationMessage = "";
             publishState.statusMessage =
               "Your edits were merged and are deploying to yallternativeliving.com (~1 min).";
             publishState.statusTone = "success";
@@ -978,16 +1340,23 @@
           } else if (
             recentFinishedRun &&
             recentFinishedRun.conclusion &&
-            recentFinishedRun.conclusion !== "success"
+            recentFinishedRun.conclusion !== "success" &&
+            recentFinishedRun.conclusion !== "cancelled" &&
+            recentFinishedRun.conclusion !== "skipped"
           ) {
-            publishState.mode = "error";
-            publishState.dispatchedAt = 0;
-            publishState.failedRunUrl = isSafeGitHubRunUrl(recentFinishedRun.html_url, repoSlug)
-              ? recentFinishedRun.html_url
-              : "";
-            publishState.statusMessage =
-              "Automated site check stopped this publish. Check saved fields (e.g. a Size option with Price difference = 0), then tap Retry Publish.";
-            publishState.statusTone = "error";
+            return fetchRunFailureMessage(apiBase, repoSlug, recentFinishedRun.id, token).then(
+              function (annotationMsg) {
+                if (seq !== publishState.pollSeq) return;
+                publishState.mode = "error";
+                publishState.dispatchedAt = 0;
+                publishState.failedRunUrl = isSafeGitHubRunUrl(recentFinishedRun.html_url, repoSlug)
+                  ? recentFinishedRun.html_url
+                  : "";
+                publishState.statusMessage = annotationMsg || DEFAULT_FAILED_PUBLISH_MESSAGE;
+                publishState.statusTone = "error";
+                renderPublishControl();
+              }
+            );
           } else if (
             publishState.dispatchedAt > 0 &&
             Date.now() - publishState.dispatchedAt > DISPATCH_TIMEOUT_MS
@@ -1003,13 +1372,21 @@
             publishState.saveTriggered && fp && fp !== readLastAutoDispatchedFp()
           );
           if (!publishState.saveTriggered && isBlockingFailedRun(latestCompletedRun)) {
-            publishState.mode = "error";
-            publishState.failedRunUrl = isSafeGitHubRunUrl(latestCompletedRun.html_url, repoSlug)
-              ? latestCompletedRun.html_url
-              : "";
-            publishState.statusMessage =
-              "The last auto-publish stopped at a site check. Check your saved edit (e.g. a Size option with Price difference = 0), then tap Retry Publish.";
-            publishState.statusTone = "error";
+            return fetchRunFailureMessage(apiBase, repoSlug, latestCompletedRun.id, token).then(
+              function (annotationMsg) {
+                if (seq !== publishState.pollSeq) return;
+                publishState.mode = "error";
+                publishState.failedRunUrl = isSafeGitHubRunUrl(
+                  latestCompletedRun.html_url,
+                  repoSlug
+                )
+                  ? latestCompletedRun.html_url
+                  : "";
+                publishState.statusMessage = annotationMsg || DEFAULT_FAILED_PUBLISH_MESSAGE;
+                publishState.statusTone = "error";
+                renderPublishControl();
+              }
+            );
           } else if (publishState.mode !== "error" || isFreshSave) {
             publishState.mode = "ready";
             publishState.failedRunUrl = "";
@@ -1616,17 +1993,821 @@
     }
   }
 
+  var preSaveBannerState = {
+    active: false,
+    route: ""
+  };
+
+  function getValidationRules() {
+    if (typeof window !== "undefined" && window.CmsValidationRules) {
+      return window.CmsValidationRules;
+    }
+    if (typeof require === "function") {
+      try {
+        return require("./cms-validation-rules.js");
+      } catch (e) {
+        return null;
+      }
+    }
+    return null;
+  }
+
+  /**
+   * Converts Immutable.js Maps/Lists (Sveltia CMS preSave payloads) into plain
+   * JS objects/arrays so shared pure validators can inspect them cleanly.
+   */
+  function toPlainValue(value) {
+    if (value === null || value === undefined || typeof value !== "object") return value;
+    if (typeof value.toJS === "function") {
+      try {
+        return value.toJS();
+      } catch (e) {
+        // Fall through to manual traversal
+      }
+    }
+    if (Array.isArray(value)) {
+      return value.map(toPlainValue);
+    }
+    if (typeof value.forEach === "function" && typeof value.get === "function") {
+      var isIndexed = typeof value.size === "number" && typeof value.push === "function";
+      if (isIndexed) {
+        var list = [];
+        value.forEach(function (v) {
+          list.push(toPlainValue(v));
+        });
+        return list;
+      }
+      var obj = {};
+      value.forEach(function (v, k) {
+        obj[k] = toPlainValue(v);
+      });
+      return obj;
+    }
+    if (Object.prototype.toString.call(value) !== "[object Object]") return value;
+    var out = {};
+    var keys = Object.keys(value);
+    for (var i = 0; i < keys.length; i++) {
+      out[keys[i]] = toPlainValue(value[keys[i]]);
+    }
+    return out;
+  }
+
+  function resolvePreSaveTarget(event, hash) {
+    var entry = event && event.entry;
+    var collection = "";
+    var slug = "";
+    if (entry) {
+      collection = String(
+        typeof entry.get === "function" ? entry.get("collection") || "" : entry.collection || ""
+      ).trim();
+      slug = String(
+        typeof entry.get === "function" ? entry.get("slug") || "" : entry.slug || ""
+      ).trim();
+    }
+    if (collection === "products") return "products";
+    if (collection === "journal") return "journal";
+    if (collection === "_singletons" || collection === "singletons") {
+      if (
+        slug === "storeConfig" ||
+        slug === "events" ||
+        slug === "content" ||
+        slug === "quiz" ||
+        slug === "reviews"
+      ) {
+        return slug;
+      }
+    }
+    if (
+      collection === "storeConfig" ||
+      collection === "events" ||
+      collection === "content" ||
+      collection === "quiz" ||
+      collection === "reviews"
+    ) {
+      return collection;
+    }
+    var h =
+      typeof hash === "string"
+        ? hash.trim()
+        : typeof location !== "undefined" && typeof location.hash === "string"
+          ? location.hash.trim()
+          : "";
+    if (/^#\/collections\/products\/(?:entries\/.+|new)(?:$|\?)/.test(h)) return "products";
+    if (/^#\/collections\/journal\/(?:entries\/.+|new)(?:$|\?)/.test(h)) return "journal";
+    var sngMatch = /^#\/collections\/_singletons\/entries\/([A-Za-z0-9_-]+)/.exec(h);
+    if (sngMatch) return sngMatch[1];
+    return "";
+  }
+
+  var PENDING_PRODUCT_SLUG_RE = /^[A-Za-z0-9][A-Za-z0-9_-]*$/;
+  var PENDING_SINGLETON_FILES = {
+    storeConfig: "assets/data/catalog-config.json",
+    reviews: "assets/data/site-reviews.json",
+    content: "assets/data/content.json"
+  };
+
+  function createEmptyValidationOverlay() {
+    return {
+      productsById: {},
+      deletedProductIds: {},
+      storeConfig: null,
+      reviews: null,
+      content: null
+    };
+  }
+
+  var cachedValidationContext = null;
+  var validationContextPromise = null;
+  var cachedLivePayloads = null;
+  var livePayloadsPromise = null;
+  var pendingBranchOverlay = createEmptyValidationOverlay();
+  var pendingBranchFingerprint = "";
+  var pendingBranchPayloadCache = {};
+  var latestPendingRefs = null;
+  var latestPendingRefsAt = 0;
+  var sessionValidationOverlay = createEmptyValidationOverlay();
+  var validationContextGen = 0;
+
+  function resolvePendingBranchTarget(branchName) {
+    if (typeof branchName !== "string") return null;
+    var clean = branchName.trim().replace(/^refs\/heads\//, "");
+    if (clean.indexOf("cms/") !== 0) return null;
+    var rest = clean.slice("cms/".length);
+    if (!rest || rest.indexOf("..") !== -1) return null;
+
+    if (rest.indexOf("products/") === 0) {
+      var slug = rest.slice("products/".length);
+      if (!PENDING_PRODUCT_SLUG_RE.test(slug)) return null;
+      return {
+        kind: "products",
+        slug: slug,
+        path: "assets/data/products/" + slug + ".json"
+      };
+    }
+
+    var singletonName = "";
+    if (rest.indexOf("_singletons/") === 0) {
+      singletonName = rest.slice("_singletons/".length);
+    } else if (rest.indexOf("singletons/") === 0) {
+      singletonName = rest.slice("singletons/".length);
+    } else if (rest.indexOf("/") === -1) {
+      singletonName = rest;
+    }
+
+    if (
+      singletonName &&
+      Object.prototype.hasOwnProperty.call(PENDING_SINGLETON_FILES, singletonName)
+    ) {
+      return {
+        kind: singletonName,
+        slug: singletonName,
+        path: PENDING_SINGLETON_FILES[singletonName]
+      };
+    }
+    return null;
+  }
+
+  function decodeBase64Utf8(rawBase64) {
+    if (typeof rawBase64 !== "string") return "";
+    var clean = rawBase64.replace(/\s+/g, "");
+    if (!clean) return "";
+    if (typeof Buffer !== "undefined" && typeof Buffer.from === "function") {
+      return Buffer.from(clean, "base64").toString("utf8");
+    }
+    if (typeof atob === "function") {
+      var binary = atob(clean);
+      if (typeof TextDecoder === "function" && typeof Uint8Array === "function") {
+        var bytes = new Uint8Array(binary.length);
+        for (var i = 0; i < binary.length; i++) {
+          bytes[i] = binary.charCodeAt(i);
+        }
+        return new TextDecoder("utf-8").decode(bytes);
+      }
+      var pct = "";
+      for (var j = 0; j < binary.length; j++) {
+        var hex = binary.charCodeAt(j).toString(16);
+        pct += "%" + (hex.length < 2 ? "0" + hex : hex);
+      }
+      return decodeURIComponent(pct);
+    }
+    return "";
+  }
+
+  function parseGitHubContentsJson(contentsData, target) {
+    if (!contentsData || typeof contentsData !== "object") return null;
+    if (typeof contentsData.content !== "string") return null;
+    var text;
+    try {
+      var enc = typeof contentsData.encoding === "string" ? contentsData.encoding.toLowerCase() : "base64";
+      text = enc === "utf-8" || enc === "utf8" ? contentsData.content : decodeBase64Utf8(contentsData.content);
+    } catch (e) {
+      return null;
+    }
+    if (!text || !text.trim()) return null;
+    var parsed;
+    try {
+      parsed = JSON.parse(text);
+    } catch (e) {
+      return null;
+    }
+    if (!parsed || typeof parsed !== "object") return null;
+    if (target && target.kind === "products") {
+      if (Array.isArray(parsed)) return null;
+      if (!parsed.id && target.slug) {
+        parsed = Object.assign({}, parsed, { id: target.slug });
+      }
+    } else if (target && target.kind !== "reviews" && Array.isArray(parsed)) {
+      return null;
+    }
+    return parsed;
+  }
+
+  function fetchPendingBranchPayload(apiBase, repo, branchName, sha, target, token) {
+    var cacheKey = branchName + "@" + (sha || "");
+    if (sha && Object.prototype.hasOwnProperty.call(pendingBranchPayloadCache, cacheKey)) {
+      return Promise.resolve(pendingBranchPayloadCache[cacheKey]);
+    }
+    var refParam = encodeURIComponent(sha || branchName);
+    var url = apiBase + "/repos/" + repo + "/contents/" + target.path + "?ref=" + refParam;
+    return githubGetJson(url, token)
+      .then(function (res) {
+        if (!res || !res.ok) {
+          if (res && res.status === 404) {
+            var missingEntry = {
+              kind: target.kind,
+              slug: target.slug,
+              deleted: target.kind === "products",
+              data: null
+            };
+            if (sha) pendingBranchPayloadCache[cacheKey] = missingEntry;
+            return missingEntry;
+          }
+          return null;
+        }
+        var parsed = parseGitHubContentsJson(res.data, target);
+        var entry = {
+          kind: target.kind,
+          slug: target.slug,
+          deleted: false,
+          data: parsed
+        };
+        if (sha) pendingBranchPayloadCache[cacheKey] = entry;
+        return entry;
+      })
+      .catch(function () {
+        return null;
+      });
+  }
+
+  function mergePayloadsWithOverlays(livePayloads, pendingOverlay, sessionOverlay) {
+    var live = livePayloads || {
+      productsJson: null,
+      configJson: null,
+      reviewsJson: null,
+      contentJson: null,
+      extraPayloads: null,
+      offline: true
+    };
+    var pending = pendingOverlay || createEmptyValidationOverlay();
+    var session = sessionOverlay || createEmptyValidationOverlay();
+
+    var baseProducts =
+      live.productsJson && Array.isArray(live.productsJson.products)
+        ? live.productsJson.products
+        : [];
+    var mergedProducts = [];
+    var indexById = {};
+
+    for (var i = 0; i < baseProducts.length; i++) {
+      var prod = baseProducts[i];
+      if (!prod) continue;
+      if (prod.id && pending.deletedProductIds[prod.id]) continue;
+      if (prod.id) indexById[prod.id] = mergedProducts.length;
+      mergedProducts.push(prod);
+    }
+
+    function applyProductMap(map) {
+      if (!map || typeof map !== "object") return;
+      var ids = Object.keys(map);
+      for (var k = 0; k < ids.length; k++) {
+        var id = ids[k];
+        var item = map[id];
+        if (!item || typeof item !== "object") continue;
+        if (Object.prototype.hasOwnProperty.call(indexById, id)) {
+          mergedProducts[indexById[id]] = item;
+        } else {
+          indexById[id] = mergedProducts.length;
+          mergedProducts.push(item);
+        }
+      }
+    }
+
+    applyProductMap(pending.productsById);
+    applyProductMap(session.productsById);
+
+    var mergedProductsJson = live.productsJson
+      ? Object.assign({}, live.productsJson, { products: mergedProducts })
+      : mergedProducts.length > 0
+        ? { products: mergedProducts }
+        : null;
+    var mergedConfigJson = session.storeConfig || pending.storeConfig || live.configJson;
+    var mergedReviewsJson = session.reviews || pending.reviews || live.reviewsJson;
+    var mergedContentJson = session.content || pending.content || live.contentJson;
+
+    return buildValidationContextFromPayloads(
+      mergedProductsJson,
+      mergedConfigJson,
+      mergedReviewsJson,
+      live.offline,
+      mergedContentJson,
+      live.extraPayloads
+    );
+  }
+
+  function rebuildCachedValidationContext() {
+    if (!cachedLivePayloads) return null;
+    cachedValidationContext = mergePayloadsWithOverlays(
+      cachedLivePayloads,
+      pendingBranchOverlay,
+      sessionValidationOverlay
+    );
+    return cachedValidationContext;
+  }
+
+  function syncPendingBranchOverlayFromRefs(refs, options) {
+    var opts = options || {};
+    var gen = validationContextGen;
+    var fp = fingerprintPendingRefs(refs);
+    if (!fp) {
+      pendingBranchFingerprint = "";
+      pendingBranchOverlay = createEmptyValidationOverlay();
+      pendingBranchPayloadCache = {};
+      rebuildCachedValidationContext();
+      return Promise.resolve(pendingBranchOverlay);
+    }
+    if (fp === pendingBranchFingerprint && opts.force !== true) {
+      return Promise.resolve(pendingBranchOverlay);
+    }
+
+    var apiBase =
+      opts.apiBase ||
+      (typeof window !== "undefined" ? resolveGitHubApiBase(window) : GITHUB_API_DEFAULT);
+    var repo = opts.repo || repoSlug;
+    var token = opts.token || readSveltiaToken();
+    if (!token) return Promise.resolve(pendingBranchOverlay);
+
+    var activeKeys = {};
+    var tasks = [];
+    for (var i = 0; i < refs.length; i++) {
+      var refObj = refs[i];
+      var refName = refObj && typeof refObj.ref === "string" ? refObj.ref : "";
+      if (refName.indexOf("refs/heads/cms/") !== 0) continue;
+      var branchName = refName.slice("refs/heads/".length);
+      var target = resolvePendingBranchTarget(branchName);
+      if (!target) continue;
+      var sha =
+        refObj.object && typeof refObj.object.sha === "string" ? refObj.object.sha.trim() : "";
+      if (sha) activeKeys[branchName + "@" + sha] = true;
+      tasks.push(fetchPendingBranchPayload(apiBase, repo, branchName, sha, target, token));
+    }
+
+    return Promise.all(tasks).then(function (entries) {
+      if (gen !== validationContextGen) return pendingBranchOverlay;
+      var nextOverlay = createEmptyValidationOverlay();
+      for (var j = 0; j < entries.length; j++) {
+        var entry = entries[j];
+        if (!entry) continue;
+        if (entry.kind === "products") {
+          if (entry.deleted && entry.slug) {
+            nextOverlay.deletedProductIds[entry.slug] = true;
+          } else if (entry.data && entry.data.id) {
+            nextOverlay.productsById[entry.data.id] = entry.data;
+          }
+        } else if (entry.data) {
+          if (entry.kind === "storeConfig") nextOverlay.storeConfig = entry.data;
+          else if (entry.kind === "reviews") nextOverlay.reviews = entry.data;
+          else if (entry.kind === "content") nextOverlay.content = entry.data;
+        }
+      }
+      var cachedKeys = Object.keys(pendingBranchPayloadCache);
+      for (var c = 0; c < cachedKeys.length; c++) {
+        if (!activeKeys[cachedKeys[c]]) {
+          delete pendingBranchPayloadCache[cachedKeys[c]];
+        }
+      }
+      pendingBranchOverlay = nextOverlay;
+      pendingBranchFingerprint = fp;
+      rebuildCachedValidationContext();
+      return pendingBranchOverlay;
+    });
+  }
+
+  function loadPendingBranchOverlay() {
+    if (typeof window === "undefined" || !canUseGitHubApi(window)) {
+      return Promise.resolve(pendingBranchOverlay);
+    }
+    if (typeof fetch !== "function") {
+      return Promise.resolve(pendingBranchOverlay);
+    }
+    var token = readSveltiaToken();
+    if (!token) {
+      return Promise.resolve(pendingBranchOverlay);
+    }
+    var apiBase = resolveGitHubApiBase(window);
+    if (latestPendingRefs && Date.now() - latestPendingRefsAt < 60000) {
+      return syncPendingBranchOverlayFromRefs(latestPendingRefs, {
+        apiBase: apiBase,
+        repo: repoSlug,
+        token: token
+      }).catch(function () {
+        return pendingBranchOverlay;
+      });
+    }
+    var refsUrl = apiBase + "/repos/" + repoSlug + "/git/matching-refs/heads/cms/";
+    return githubGetJson(refsUrl, token)
+      .then(function (refsRes) {
+        if (!refsRes || !refsRes.ok || !Array.isArray(refsRes.data)) {
+          return pendingBranchOverlay;
+        }
+        latestPendingRefs = refsRes.data;
+        latestPendingRefsAt = Date.now();
+        return syncPendingBranchOverlayFromRefs(refsRes.data, {
+          apiBase: apiBase,
+          repo: repoSlug,
+          token: token
+        });
+      })
+      .catch(function () {
+        return pendingBranchOverlay;
+      });
+  }
+
+  function recordSessionSave(target, plainData) {
+    if (!target || !plainData || typeof plainData !== "object") return;
+    if (target === "products") {
+      if (typeof plainData.id === "string" && plainData.id.trim()) {
+        sessionValidationOverlay.productsById[plainData.id.trim()] = plainData;
+        delete sessionValidationOverlay.deletedProductIds[plainData.id.trim()];
+      }
+    } else if (target === "storeConfig") {
+      sessionValidationOverlay.storeConfig = plainData;
+    } else if (target === "reviews") {
+      sessionValidationOverlay.reviews = plainData;
+    } else if (target === "content") {
+      sessionValidationOverlay.content = plainData;
+    } else {
+      return;
+    }
+    rebuildCachedValidationContext();
+  }
+
+  function invalidateValidationContext() {
+    validationContextGen += 1;
+    cachedValidationContext = null;
+    validationContextPromise = null;
+    cachedLivePayloads = null;
+    livePayloadsPromise = null;
+    pendingBranchOverlay = createEmptyValidationOverlay();
+    pendingBranchFingerprint = "";
+    pendingBranchPayloadCache = {};
+    latestPendingRefs = null;
+    latestPendingRefsAt = 0;
+    sessionValidationOverlay = createEmptyValidationOverlay();
+  }
+
+  function buildValidationContextFromPayloads(
+    productsJson,
+    configJson,
+    reviewsJson,
+    offline,
+    contentJson,
+    extraPayloads
+  ) {
+    var extra = extraPayloads && typeof extraPayloads === "object" ? extraPayloads : {};
+    var products =
+      productsJson && Array.isArray(productsJson.products) ? productsJson.products : [];
+    var productsById = {};
+    for (var i = 0; i < products.length; i++) {
+      if (products[i] && products[i].id) productsById[products[i].id] = products[i];
+    }
+    var bundles =
+      (configJson && Array.isArray(configJson.bundles) ? configJson.bundles : null) ||
+      (productsJson && Array.isArray(productsJson.bundles) ? productsJson.bundles : []);
+    var bundlesById = {};
+    for (var b = 0; b < bundles.length; b++) {
+      if (bundles[b] && bundles[b].id) bundlesById[bundles[b].id] = bundles[b];
+    }
+    var categories =
+      (configJson && Array.isArray(configJson.categories) ? configJson.categories : null) ||
+      (productsJson && Array.isArray(productsJson.categories) ? productsJson.categories : []);
+    var categoriesById = {};
+    var categoryIds = [];
+    for (var c = 0; c < categories.length; c++) {
+      if (categories[c] && categories[c].id) {
+        categoriesById[categories[c].id] = categories[c];
+        categoryIds.push(categories[c].id);
+      }
+    }
+    var concerns =
+      (configJson && Array.isArray(configJson.concerns) ? configJson.concerns : null) ||
+      (productsJson && Array.isArray(productsJson.concerns) ? productsJson.concerns : []);
+    var concernsById = {};
+    for (var v = 0; v < concerns.length; v++) {
+      if (concerns[v] && concerns[v].id) concernsById[concerns[v].id] = concerns[v];
+    }
+    var productOrder =
+      configJson && Array.isArray(configJson.productOrder) ? configJson.productOrder : [];
+    var siteReviews =
+      reviewsJson && Array.isArray(reviewsJson.reviews)
+        ? reviewsJson.reviews
+        : Array.isArray(reviewsJson)
+          ? reviewsJson
+          : [];
+    var reviewedProductIds = {};
+    for (var r = 0; r < siteReviews.length; r++) {
+      if (siteReviews[r] && siteReviews[r].productId) {
+        reviewedProductIds[siteReviews[r].productId] = true;
+      }
+    }
+    var rawThreshold =
+      configJson && configJson.shop && configJson.shop.freeShippingThreshold !== undefined
+        ? configJson.shop.freeShippingThreshold
+        : productsJson && productsJson.shop && productsJson.shop.freeShippingThreshold !== undefined
+          ? productsJson.shop.freeShippingThreshold
+          : null;
+    var parsedThreshold =
+      rawThreshold === null || rawThreshold === undefined || rawThreshold === ""
+        ? null
+        : Number(rawThreshold);
+    var freeShippingThreshold =
+      parsedThreshold !== null && isFinite(parsedThreshold) ? Math.max(parsedThreshold, 0) : null;
+    var announcementText =
+      contentJson &&
+      contentJson.site &&
+      contentJson.site.announcement &&
+      typeof contentJson.site.announcement.text === "string"
+        ? contentJson.site.announcement.text
+        : null;
+    var quizJson = extra.quizJson && typeof extra.quizJson === "object" ? extra.quizJson : null;
+    var journalRefsJson = extra.journalRefsJson;
+    var journalPosts =
+      journalRefsJson && Array.isArray(journalRefsJson.posts)
+        ? journalRefsJson.posts
+        : Array.isArray(journalRefsJson)
+          ? journalRefsJson
+          : [];
+    var socialFeedJson = extra.socialFeedJson;
+    var socialFeedPosts =
+      socialFeedJson && Array.isArray(socialFeedJson.posts)
+        ? socialFeedJson.posts
+        : Array.isArray(socialFeedJson)
+          ? socialFeedJson
+          : [];
+    var draftProductRefsJson = extra.draftProductRefsJson;
+    var draftProducts =
+      draftProductRefsJson && Array.isArray(draftProductRefsJson.drafts)
+        ? draftProductRefsJson.drafts
+        : Array.isArray(draftProductRefsJson)
+          ? draftProductRefsJson
+          : [];
+    var draftProductsById = {};
+    for (var d = 0; d < draftProducts.length; d++) {
+      if (draftProducts[d] && draftProducts[d].id) {
+        draftProductsById[draftProducts[d].id] = draftProducts[d];
+      }
+    }
+    return {
+      products: products,
+      productsById: productsById,
+      draftProductsById: draftProductsById,
+      bundles: bundles,
+      bundlesById: bundlesById,
+      categoriesById: categoriesById,
+      categoryIds: categoryIds,
+      concernsById: concernsById,
+      productOrder: productOrder,
+      siteReviews: siteReviews,
+      reviewedProductIds: reviewedProductIds,
+      quiz: quizJson,
+      journalPosts: journalPosts,
+      socialFeedPosts: socialFeedPosts,
+      etsyListingIds: null,
+      freeShippingThreshold: freeShippingThreshold,
+      announcementText: announcementText,
+      liveDataUnavailable: Boolean(offline)
+    };
+  }
+
+  function loadLiveValidationPayloads() {
+    if (cachedLivePayloads) return Promise.resolve(cachedLivePayloads);
+    if (livePayloadsPromise) return livePayloadsPromise;
+    var gen = validationContextGen;
+    var anyFailed = false;
+    function fetchJsonSafe(url, optional) {
+      return fetch(url, { cache: "no-store" })
+        .then(function (res) {
+          if (!res || !res.ok) {
+            if (!optional) anyFailed = true;
+            return null;
+          }
+          return res.json();
+        })
+        .catch(function () {
+          if (!optional) anyFailed = true;
+          return null;
+        });
+    }
+    livePayloadsPromise = Promise.all([
+      fetchJsonSafe("/assets/data/products.json"),
+      fetchJsonSafe("/assets/data/catalog-config.json"),
+      fetchJsonSafe("/assets/data/site-reviews.json"),
+      fetchJsonSafe("/assets/data/content.json"),
+      fetchJsonSafe("/assets/data/quiz.json"),
+      fetchJsonSafe("/assets/data/journal-refs.json"),
+      fetchJsonSafe("/assets/data/social-feed.json"),
+      fetchJsonSafe("/assets/data/product-draft-refs.json", true)
+    ]).then(function (results) {
+      var payloads = {
+        productsJson: results[0],
+        configJson: results[1],
+        reviewsJson: results[2],
+        contentJson: results[3],
+        extraPayloads: {
+          quizJson: results[4],
+          journalRefsJson: results[5],
+          socialFeedJson: results[6],
+          draftProductRefsJson: results[7]
+        },
+        offline: anyFailed
+      };
+      if (gen === validationContextGen) {
+        cachedLivePayloads = payloads;
+        livePayloadsPromise = null;
+      }
+      return payloads;
+    });
+    return livePayloadsPromise;
+  }
+
+  function loadValidationContext() {
+    if (cachedValidationContext) return Promise.resolve(cachedValidationContext);
+    if (validationContextPromise) return validationContextPromise;
+    var gen = validationContextGen;
+    validationContextPromise = Promise.all([
+      loadLiveValidationPayloads(),
+      loadPendingBranchOverlay()
+    ]).then(function (results) {
+      var livePayloads = results[0];
+      var ctx = mergePayloadsWithOverlays(
+        livePayloads,
+        pendingBranchOverlay,
+        sessionValidationOverlay
+      );
+      if (gen === validationContextGen) {
+        cachedValidationContext = ctx;
+        validationContextPromise = null;
+      }
+      return ctx;
+    });
+    return validationContextPromise;
+  }
+
+  /**
+   * Renders plain-language error or warning cards into #cms-validation-banner
+   * using safe DOM APIs (zero innerHTML, strict CSP compliance).
+   */
+  function renderValidationBanner(banner, issues, options) {
+    if (!banner) return;
+    var opts = options || {};
+    var list = Array.isArray(issues) ? issues : [];
+    var doc = banner.ownerDocument || (typeof document !== "undefined" ? document : null);
+
+    while (banner.firstChild) banner.removeChild(banner.firstChild);
+
+    if (!list.length) {
+      banner.hidden = true;
+      if (banner.classList) banner.classList.remove("cms-validation-banner--warn");
+      return;
+    }
+
+    var isWarningOnly = list.every(function (item) {
+      return item && item.severity !== "error";
+    });
+    if (banner.classList) {
+      if (isWarningOnly) banner.classList.add("cms-validation-banner--warn");
+      else banner.classList.remove("cms-validation-banner--warn");
+    }
+
+    if (!doc || typeof doc.createElement !== "function") {
+      banner.textContent = list
+        .map(function (item) {
+          return item.field + ": " + item.message + (item.fix ? " " + item.fix : "");
+        })
+        .join(" ");
+      banner.hidden = false;
+      return;
+    }
+
+    var header = doc.createElement("div");
+    header.className = "cms-error-card__header";
+
+    var title = doc.createElement("p");
+    title.className = "cms-error-card__title";
+    if (opts.title) {
+      title.textContent = opts.title;
+    } else if (isWarningOnly) {
+      title.textContent =
+        list.length === 1
+          ? "Heads-up (still lets you save):"
+          : list.length + " heads-up notes (still lets you save):";
+    } else {
+      title.textContent =
+        list.length === 1
+          ? "Save blocked — fix 1 issue before saving:"
+          : "Save blocked — fix " + list.length + " issues before saving:";
+    }
+    header.appendChild(title);
+
+    if (opts.dismissible) {
+      var dismissBtn = doc.createElement("button");
+      dismissBtn.type = "button";
+      dismissBtn.className = "cms-error-card__dismiss";
+      dismissBtn.textContent = "Dismiss";
+      dismissBtn.setAttribute("aria-label", "Dismiss validation message");
+      dismissBtn.addEventListener("click", function () {
+        preSaveBannerState.active = false;
+        renderValidationBanner(banner, []);
+      });
+      header.appendChild(dismissBtn);
+    }
+    banner.appendChild(header);
+
+    var ul = doc.createElement("ul");
+    ul.className = "cms-error-card__list";
+
+    for (var i = 0; i < list.length; i++) {
+      var issue = list[i] || {};
+      var li = doc.createElement("li");
+      li.className = "cms-error-card__item";
+
+      if (issue.field) {
+        var fieldBadge = doc.createElement("span");
+        fieldBadge.className = "cms-error-card__field";
+        fieldBadge.textContent = issue.field;
+        li.appendChild(fieldBadge);
+      }
+
+      var msg = doc.createElement("p");
+      msg.className = "cms-error-card__msg";
+      msg.textContent = issue.message || "";
+      li.appendChild(msg);
+
+      if (issue.fix) {
+        var fix = doc.createElement("p");
+        fix.className = "cms-error-card__fix";
+        fix.textContent = "How to fix: " + issue.fix;
+        li.appendChild(fix);
+      }
+
+      ul.appendChild(li);
+    }
+
+    banner.appendChild(ul);
+    banner.hidden = false;
+  }
+
+  function clearPreSaveBannerOnEdit() {
+    if (!preSaveBannerState.active) return;
+    preSaveBannerState.active = false;
+    syncVariantValidationBanner();
+  }
+
   function syncVariantValidationBanner() {
     if (typeof document === "undefined") return;
     var banner = document.getElementById("cms-validation-banner");
     if (!banner) return;
+    var currentHash = typeof location !== "undefined" ? String(location.hash || "") : "";
+    if (preSaveBannerState.active) {
+      if (preSaveBannerState.route === currentHash) return;
+      preSaveBannerState.active = false;
+    }
     var warning = inspectProductVariantInputs(document);
     if (warning) {
-      if (banner.textContent !== warning) banner.textContent = warning;
-      banner.hidden = false;
+      renderValidationBanner(
+        banner,
+        [
+          {
+            ruleId: "live-variant-check",
+            severity: "error",
+            field: "Variants (Sizes / Scents)",
+            message: warning,
+            fix: "Update the variant fields above before clicking Save."
+          }
+        ],
+        { title: "Variant issue detected:" }
+      );
     } else {
-      banner.textContent = "";
-      banner.hidden = true;
+      renderValidationBanner(banner, []);
     }
   }
 
@@ -1718,9 +2899,7 @@
    */
   function normalizeDecimalsInValue(value, keyName) {
     if (typeof value === "string") {
-      return shouldSkipDecimalField(keyName, value)
-        ? value
-        : normalizeLeadingZeroDecimals(value);
+      return shouldSkipDecimalField(keyName, value) ? value : normalizeLeadingZeroDecimals(value);
     }
     if (!value || typeof value !== "object") return value;
     if (Array.isArray(value)) {
@@ -1761,6 +2940,257 @@
     return nextObj || value;
   }
 
+  function slugify(text) {
+    if (!text) return "";
+    return String(text)
+      .toLowerCase()
+      .trim()
+      .replace(/['’]/g, "")
+      .replace(/[^a-z0-9]+/g, "-")
+      .replace(/^-+|-+$/g, "");
+  }
+
+  function generateUniqueId(existingSet, rawName, fallbackPrefix, index) {
+    var base = slugify(rawName) || fallbackPrefix + "-" + (index + 1);
+    var candidate = base;
+    var counter = 2;
+    while (existingSet.has(candidate)) {
+      candidate = base + "-" + counter;
+      counter++;
+    }
+    existingSet.add(candidate);
+    return candidate;
+  }
+
+  function isImmutableCollection(value) {
+    return (
+      Boolean(value) &&
+      typeof value === "object" &&
+      typeof value.get === "function" &&
+      typeof value.set === "function" &&
+      typeof value.forEach === "function"
+    );
+  }
+
+  function isListLike(value) {
+    return Array.isArray(value) || isImmutableCollection(value);
+  }
+
+  function isRecordLike(value) {
+    if (!value || typeof value !== "object" || Array.isArray(value)) return false;
+    return (
+      isImmutableCollection(value) || Object.prototype.toString.call(value) === "[object Object]"
+    );
+  }
+
+  function getField(obj, key) {
+    if (!isRecordLike(obj)) return undefined;
+    return isImmutableCollection(obj) ? obj.get(key) : obj[key];
+  }
+
+  function setField(obj, key, val) {
+    if (isImmutableCollection(obj)) return obj.set(key, val);
+    var copy = Object.assign({}, obj);
+    copy[key] = val;
+    return copy;
+  }
+
+  function getListItems(list) {
+    if (Array.isArray(list)) return list;
+    var items = [];
+    list.forEach(function (item) {
+      items.push(item);
+    });
+    return items;
+  }
+
+  function updateListItems(list, mapper) {
+    if (!isListLike(list)) return list;
+    var items = getListItems(list);
+    var changed = false;
+    if (Array.isArray(list)) {
+      var nextArr = null;
+      for (var i = 0; i < items.length; i++) {
+        var nextItem = mapper(items[i], i, items);
+        if (nextItem !== items[i]) {
+          if (!nextArr) nextArr = items.slice();
+          nextArr[i] = nextItem;
+          changed = true;
+        }
+      }
+      return changed ? nextArr : list;
+    }
+    var out = list;
+    for (var j = 0; j < items.length; j++) {
+      var updated = mapper(items[j], j, items);
+      if (updated !== items[j]) {
+        out = out.set(j, updated);
+        changed = true;
+      }
+    }
+    return changed ? out : list;
+  }
+
+  function ensureListAutoIds(list, idKey, sourceFn, fallbackPrefix) {
+    if (!isListLike(list)) return list;
+    var items = getListItems(list);
+    var used = new Set();
+    for (var i = 0; i < items.length; i++) {
+      var existing = getField(items[i], idKey);
+      if (typeof existing === "string" && existing.trim()) {
+        used.add(existing.trim());
+      }
+    }
+    return updateListItems(list, function (item, idx) {
+      if (!isRecordLike(item)) return item;
+      var current = getField(item, idKey);
+      if (typeof current === "string" && current.trim()) return item;
+      var nextId = generateUniqueId(used, sourceFn(item, idx), fallbackPrefix, idx);
+      return setField(item, idKey, nextId);
+    });
+  }
+
+  function ensureQuizAutoIds(questionsList) {
+    if (!isListLike(questionsList)) return questionsList;
+    var questions = getListItems(questionsList);
+    var usedQuestionIds = new Set();
+    var usedQuestionNames = new Set();
+    for (var i = 0; i < questions.length; i++) {
+      var qId = getField(questions[i], "id");
+      var qName = getField(questions[i], "name");
+      if (typeof qId === "string" && qId.trim()) usedQuestionIds.add(qId.trim());
+      if (typeof qName === "string" && qName.trim()) usedQuestionNames.add(qName.trim());
+    }
+    return updateListItems(questionsList, function (q, qIdx) {
+      if (!isRecordLike(q)) return q;
+      var nextQ = q;
+      var idVal = getField(nextQ, "id");
+      if (!(typeof idVal === "string" && idVal.trim())) {
+        idVal = generateUniqueId(usedQuestionIds, getField(nextQ, "title"), "question", qIdx);
+        nextQ = setField(nextQ, "id", idVal);
+      }
+      var nameVal = getField(nextQ, "name");
+      if (!(typeof nameVal === "string" && nameVal.trim())) {
+        nameVal = generateUniqueId(usedQuestionNames, "quiz-" + idVal, "quiz-question", qIdx);
+        nextQ = setField(nextQ, "name", nameVal);
+      }
+      var options = getField(nextQ, "options");
+      if (isListLike(options)) {
+        var nextOptions = ensureListAutoIds(
+          options,
+          "value",
+          function (opt) {
+            return getField(opt, "label");
+          },
+          "option"
+        );
+        if (nextOptions !== options) {
+          nextQ = setField(nextQ, "options", nextOptions);
+        }
+      }
+      return nextQ;
+    });
+  }
+
+  /**
+   * Auto-generates unique lowercase slugs for blank IDs in volumePricing,
+   * categories, concerns, bundles, socialFeed.posts, and quiz.questions
+   * (and options) during preSave.
+   * Preserves existing non-empty IDs and returns the original reference when
+   * nothing changes.
+   */
+  function ensureAutoIdsInValue(data) {
+    if (!isRecordLike(data)) return data;
+    var out = data;
+
+    var volumePricing = getField(out, "volumePricing");
+    if (isListLike(volumePricing)) {
+      var nextVolume = ensureListAutoIds(
+        volumePricing,
+        "id",
+        function (rule) {
+          return getField(rule, "name") || getField(rule, "label");
+        },
+        "deal"
+      );
+      if (nextVolume !== volumePricing) {
+        out = setField(out, "volumePricing", nextVolume);
+      }
+    }
+
+    var categories = getField(out, "categories");
+    if (isListLike(categories)) {
+      var nextCategories = ensureListAutoIds(
+        categories,
+        "id",
+        function (cat) {
+          return getField(cat, "label");
+        },
+        "category"
+      );
+      if (nextCategories !== categories) {
+        out = setField(out, "categories", nextCategories);
+      }
+    }
+
+    var concerns = getField(out, "concerns");
+    if (isListLike(concerns)) {
+      var nextConcerns = ensureListAutoIds(
+        concerns,
+        "id",
+        function (concern) {
+          return getField(concern, "name");
+        },
+        "concern"
+      );
+      if (nextConcerns !== concerns) {
+        out = setField(out, "concerns", nextConcerns);
+      }
+    }
+
+    var bundles = getField(out, "bundles");
+    if (isListLike(bundles)) {
+      var nextBundles = ensureListAutoIds(
+        bundles,
+        "id",
+        function (bundle) {
+          return getField(bundle, "name");
+        },
+        "bundle"
+      );
+      if (nextBundles !== bundles) {
+        out = setField(out, "bundles", nextBundles);
+      }
+    }
+
+    var posts = getField(out, "posts");
+    if (isListLike(posts)) {
+      var nextPosts = ensureListAutoIds(
+        posts,
+        "id",
+        function (post) {
+          var caption = getField(post, "caption");
+          var snippet = typeof caption === "string" ? caption.slice(0, 30) : "";
+          return snippet || getField(post, "productName");
+        },
+        "social"
+      );
+      if (nextPosts !== posts) {
+        out = setField(out, "posts", nextPosts);
+      }
+    }
+
+    var questions = getField(out, "questions");
+    if (isListLike(questions)) {
+      var nextQuestions = ensureQuizAutoIds(questions);
+      if (nextQuestions !== questions) {
+        out = setField(out, "questions", nextQuestions);
+      }
+    }
+
+    return out;
+  }
+
   function handlePreSaveNormalizeDecimals(event) {
     try {
       var entry = event && event.entry;
@@ -1768,12 +3198,103 @@
       var data = typeof entry.get === "function" ? entry.get("data") : entry.data;
       if (!data) return;
       var nextData = normalizeDecimalsInValue(data, "");
+      nextData = ensureAutoIdsInValue(nextData);
       if (nextData !== data) return nextData;
     } catch (err) {
       if (typeof console !== "undefined" && console.warn) {
-        console.warn("cms: decimal normalization skipped:", err && err.message);
+        console.warn("cms: preSave normalization skipped:", err && err.message);
       }
     }
+  }
+
+  function runPreSaveValidation(target, plainData, ctx, bannerEl, routeHash) {
+    var rules = getValidationRules();
+    if (!rules || typeof rules.validateEntry !== "function") return;
+    var result = rules.validateEntry(target, plainData, ctx);
+    var banner =
+      bannerEl ||
+      (typeof document !== "undefined" ? document.getElementById("cms-validation-banner") : null);
+    var route =
+      typeof routeHash === "string"
+        ? routeHash
+        : typeof location !== "undefined"
+          ? String(location.hash || "")
+          : "";
+
+    if (result.errors && result.errors.length > 0) {
+      if (banner) {
+        preSaveBannerState.active = true;
+        preSaveBannerState.route = route;
+        renderValidationBanner(banner, result.errors, { dismissible: true });
+      }
+      var summary = result.errors
+        .map(function (err) {
+          return (err.field ? err.field + ": " : "") + err.message;
+        })
+        .join(" | ");
+      var error = new Error("Save blocked — " + summary);
+      error.validationIssues = result.errors;
+      throw error;
+    }
+
+    if (result.warnings && result.warnings.length > 0) {
+      if (banner) {
+        preSaveBannerState.active = true;
+        preSaveBannerState.route = route;
+        renderValidationBanner(banner, result.warnings, { dismissible: true });
+      }
+      return;
+    }
+
+    if (banner) {
+      preSaveBannerState.active = false;
+      renderValidationBanner(banner, []);
+    }
+  }
+
+  /**
+   * Blocking preSave listener registered after handlePreSaveNormalizeDecimals.
+   * Normalizes leading-zero decimals and populates blank auto-IDs before
+   * running the shared validation rules so both sync and chained preSave
+   * pipelines validate normalized, auto-ID-populated data.
+   */
+  function handlePreSaveValidate(event, options) {
+    var opts = options || {};
+    var entry = event && event.entry;
+    if (!entry) return;
+    var target = resolvePreSaveTarget(event, opts.hash);
+    if (!target) return;
+
+    var rawData = typeof entry.get === "function" ? entry.get("data") : entry.data;
+    if (!rawData) return;
+
+    var plainData = normalizeDecimalsInValue(toPlainValue(rawData), "");
+    plainData = ensureAutoIdsInValue(plainData);
+    if (target === "products" && plainData && typeof plainData === "object" && !plainData.id) {
+      var slug = typeof entry.get === "function" ? entry.get("slug") : entry.slug;
+      if (slug && typeof slug === "string") {
+        plainData = Object.assign({}, plainData, { id: slug });
+      }
+    }
+
+    if (opts.context) {
+      return runPreSaveValidation(target, plainData, opts.context, opts.banner, opts.hash);
+    }
+    if (cachedValidationContext) {
+      runPreSaveValidation(
+        target,
+        plainData,
+        cachedValidationContext,
+        opts.banner,
+        opts.hash
+      );
+      recordSessionSave(target, plainData);
+      return;
+    }
+    return loadValidationContext().then(function (ctx) {
+      runPreSaveValidation(target, plainData, ctx, opts.banner, opts.hash);
+      recordSessionSave(target, plainData);
+    });
   }
 
   function registerDecimalNormalizer(cms) {
@@ -1786,8 +3307,101 @@
     return true;
   }
 
+  var PRODUCT_ID_RE = /^[a-z0-9][a-z0-9-]{0,80}$/;
+
+  function getEntryProp(obj, key) {
+    if (!obj || typeof obj !== "object") return undefined;
+    return typeof obj.get === "function" ? obj.get(key) : obj[key];
+  }
+
+  /**
+   * Derives a valid lowercase product ID slug from a product name, matching
+   * PRODUCT_ID_RE in scripts/build-site-data.js.
+   */
+  function slugifyProductId(name) {
+    if (!name || typeof name !== "string") return "";
+    var normalized = typeof name.normalize === "function" ? name.normalize("NFKD") : name;
+    var slug = normalized
+      .replace(/[\u0300-\u036f]/g, "")
+      .toLowerCase()
+      .trim()
+      .replace(/['’]/g, "")
+      .replace(/[^a-z0-9]+/g, "-")
+      .replace(/^-+|-+$/g, "")
+      .slice(0, 81)
+      .replace(/-+$/g, "");
+    return PRODUCT_ID_RE.test(slug) ? slug : "";
+  }
+
+  function isNewProductEntry(entry) {
+    if (!entry) return false;
+    var collection = getEntryProp(entry, "collection");
+    if (collection !== "products") return false;
+    var newRecord = getEntryProp(entry, "newRecord");
+    if (newRecord === true) return true;
+    if (newRecord === false) return false;
+    var slug = getEntryProp(entry, "slug");
+    var entryPath = getEntryProp(entry, "path");
+    return (
+      (!slug || (typeof slug === "string" && !slug.trim())) &&
+      (!entryPath || (typeof entryPath === "string" && !entryPath.trim()))
+    );
+  }
+
+  /**
+   * Syncs `id` from `name` when saving a new or duplicated product entry so
+   * Sveltia's `slug: "{{id}}"` writes a matching filename and ID. Existing
+   * published entries are left untouched to protect live URLs, bundles, and reviews.
+   */
+  function handlePreSaveSyncProductId(event) {
+    try {
+      var entry = event && event.entry;
+      if (!isNewProductEntry(entry)) return;
+      var data = getEntryProp(entry, "data");
+      if (!data) return;
+      var name = getEntryProp(data, "name");
+      var derivedId = slugifyProductId(name);
+      if (!derivedId) return;
+      var currentId = getEntryProp(data, "id");
+      if (currentId === derivedId) return;
+      if (typeof data.set === "function") {
+        return data.set("id", derivedId);
+      }
+      if (Object.prototype.toString.call(data) === "[object Object]") {
+        return Object.assign({}, data, { id: derivedId });
+      }
+    } catch (err) {
+      if (typeof console !== "undefined" && console.warn) {
+        console.warn("cms: product id sync skipped:", err && err.message);
+      }
+    }
+  }
+
+  function registerProductIdSync(cms) {
+    var api = cms || (typeof window !== "undefined" ? window.CMS : null);
+    if (!api || typeof api.registerEventListener !== "function") return false;
+    api.registerEventListener({
+      name: "preSave",
+      handler: handlePreSaveSyncProductId
+    });
+    return true;
+  }
+
+  function registerPreSaveValidator(cms) {
+    var api = cms || (typeof window !== "undefined" ? window.CMS : null);
+    if (!api || typeof api.registerEventListener !== "function") return false;
+    api.registerEventListener({
+      name: "preSave",
+      handler: handlePreSaveValidate
+    });
+    return true;
+  }
+
   if (typeof document !== "undefined") {
     registerDecimalNormalizer();
+    registerProductIdSync();
+    registerPreSaveValidator();
+    loadValidationContext();
     syncFulfillmentLink();
     window.addEventListener("hashchange", syncFulfillmentLink);
     Promise.all([loadLabels(), loadJournalSwitch()]).then(function () {
@@ -1802,6 +3416,8 @@
         attributeFilter: ["open"]
       });
       window.addEventListener("hashchange", schedule);
+      document.addEventListener("input", clearPreSaveBannerOnEdit, true);
+      document.addEventListener("change", clearPreSaveBannerOnEdit, true);
       document.addEventListener("input", syncVariantValidationBanner, true);
       document.addEventListener("change", syncVariantValidationBanner, true);
       document.addEventListener("input", syncClaimsWarningBanner, true);
@@ -1817,15 +3433,31 @@
       dismissSendForReviewDialog: dismissSendForReviewDialog,
       resolveCmsViewState: resolveCmsViewState,
       resolvePublishNowViewState: resolvePublishNowViewState,
+      syncFulfillmentLink: syncFulfillmentLink,
       isEntryEditorRoute: isEntryEditorRoute,
       isProductEditorRoute: isProductEditorRoute,
       inspectProductVariantInputs: inspectProductVariantInputs,
       findClaimTermsInText: findClaimTermsInText,
       inspectProductClaimInputs: inspectProductClaimInputs,
+      toPlainValue: toPlainValue,
+      resolvePreSaveTarget: resolvePreSaveTarget,
+      resolvePendingBranchTarget: resolvePendingBranchTarget,
+      buildValidationContextFromPayloads: buildValidationContextFromPayloads,
+      loadValidationContext: loadValidationContext,
+      syncPendingBranchOverlayFromRefs: syncPendingBranchOverlayFromRefs,
+      invalidateValidationContext: invalidateValidationContext,
+      resetValidationContextCache: invalidateValidationContext,
+      renderValidationBanner: renderValidationBanner,
       normalizeLeadingZeroDecimals: normalizeLeadingZeroDecimals,
       normalizeDecimalsInValue: normalizeDecimalsInValue,
+      ensureAutoIdsInValue: ensureAutoIdsInValue,
       handlePreSaveNormalizeDecimals: handlePreSaveNormalizeDecimals,
+      handlePreSaveValidate: handlePreSaveValidate,
       registerDecimalNormalizer: registerDecimalNormalizer,
+      slugifyProductId: slugifyProductId,
+      handlePreSaveSyncProductId: handlePreSaveSyncProductId,
+      registerProductIdSync: registerProductIdSync,
+      registerPreSaveValidator: registerPreSaveValidator,
       hasUnsavedEditorChanges: hasUnsavedEditorChanges,
       parseRepoConfig: parseRepoConfig,
       canUseGitHubApi: canUseGitHubApi,
@@ -1834,12 +3466,23 @@
       summarizePendingRefs: summarizePendingRefs,
       fingerprintPendingRefs: fingerprintPendingRefs,
       shouldAutoDispatchSave: shouldAutoDispatchSave,
+      classifyActiveRunMode: classifyActiveRunMode,
+      formatCmsBranchLabel: formatCmsBranchLabel,
+      parsePublishAnnotations: parsePublishAnnotations,
       isBlockingFailedRun: isBlockingFailedRun,
       isSafeGitHubRunUrl: isSafeGitHubRunUrl,
       buildDispatchRequest: buildDispatchRequest,
       classifyPublishError: classifyPublishError,
+      publishState: publishState,
+      triggerAutoBatchDispatch: triggerAutoBatchDispatch,
+      triggerImmediatePublish: triggerImmediatePublish,
+      renderPublishControl: renderPublishControl,
+      refreshPublishStatus: refreshPublishStatus,
+      clearPublishTimers: clearPublishTimers,
       PUBLISH_NOW_EVENT: PUBLISH_NOW_EVENT,
       EDIT_SAVED_EVENT: EDIT_SAVED_EVENT,
+      WAITING_STATUS_MESSAGE: WAITING_STATUS_MESSAGE,
+      DEFAULT_FAILED_PUBLISH_MESSAGE: DEFAULT_FAILED_PUBLISH_MESSAGE,
       GROUP_LABEL: GROUP_LABEL,
       REVIEW_PROMPT_TEXT: REVIEW_PROMPT_TEXT,
       REVIEW_PROMPT_REPLACEMENT: REVIEW_PROMPT_REPLACEMENT,

@@ -91,10 +91,23 @@ global.window = {
   h: createMockH()
 };
 
+const fs = require("fs");
+const path = require("path");
+const yaml = require("js-yaml");
+
 const {
   ProductPreview,
   JournalPreview,
-  sanitizeImageUrl
+  StoreConfigPreview,
+  EventsPreview,
+  ReviewsPreview,
+  ContentPreview,
+  QuizPreview,
+  SocialFeedPreview,
+  ALL_PREVIEWS,
+  sanitizeImageUrl,
+  setCatalogData,
+  resetCatalogData
 } = require("../admin/preview-templates.js");
 
 let passed = 0;
@@ -511,6 +524,841 @@ runTest("ProductPreview syncs preview iframe document data-theme on Light/Dark s
   inst.render();
   assert.strictEqual(themeAttr, "light");
 });
+
+runTest(
+  "ProductPreview strips legacy 'bestseller' from tag pills while keeping Bestseller badge",
+  () => {
+    const inst = new ProductPreview({
+      entry: {
+        data: {
+          name: "Miracle Balm",
+          price: 8,
+          tags: ["bestseller", "unscented", "sensitive-safe"]
+        }
+      }
+    });
+    const vdom = inst.render();
+    const pills = findNodesByClass(vdom, "tag-pill").map((p) => extractText(p));
+    assert.deepStrictEqual(
+      pills,
+      ["Unscented", "Sensitive Skin Safe"],
+      "Preview tag pills must strip 'bestseller' just like tagPillsHTML() on the storefront"
+    );
+    const badges = findNodesByClass(vdom, "bestseller-badge").map((b) => extractText(b));
+    assert.deepStrictEqual(
+      badges,
+      ["Bestseller"],
+      "Legacy 'bestseller' tag should still render the Bestseller badge"
+    );
+  }
+);
+
+runTest(
+  "ProductPreview renders Bestseller badge from boolean bestseller without a tag pill",
+  () => {
+    const inst = new ProductPreview({
+      entry: {
+        data: {
+          name: "Frankincense Salve",
+          price: 20,
+          bestseller: true,
+          tags: ["instant-delivery"]
+        }
+      }
+    });
+    const vdom = inst.render();
+    const pills = findNodesByClass(vdom, "tag-pill").map((p) => extractText(p));
+    assert.deepStrictEqual(
+      pills,
+      ["Instant Delivery"],
+      "Preview tag pills should render valid tags without adding Bestseller"
+    );
+    const badges = findNodesByClass(vdom, "bestseller-badge").map((b) => extractText(b));
+    assert.deepStrictEqual(
+      badges,
+      ["Bestseller"],
+      "Boolean bestseller: true should render the Bestseller badge"
+    );
+  }
+);
+
+// --- SECTION 7: STOREFRONT PARITY (PRODUCT & JOURNAL) ---
+console.log("\n7. Storefront Parity (Product & Journal Previews):");
+
+runTest(
+  "ProductPreview computes sale pricing from data.sale.price and strikes original price",
+  () => {
+    resetCatalogData();
+    const inst = new ProductPreview({
+      entry: {
+        data: {
+          name: "Frankincense Salve",
+          price: 20,
+          sale: { price: 15, label: "Spring Sale" }
+        }
+      }
+    });
+    const vdom = inst.render();
+    const text = extractText(vdom);
+    assert(text.includes("$15.00"), "Sale price $15.00 must be displayed");
+    const strikes = findNodesByType(vdom, "s");
+    assert.strictEqual(strikes.length, 1, "Original price must render in <s> tag");
+    assert.strictEqual(extractText(strikes[0]), "$20.00");
+    assert(text.includes("Spring Sale"), "Sale label badge must render");
+  }
+);
+
+runTest("ProductPreview applies active category sales from catalog-config.json", () => {
+  resetCatalogData();
+  setCatalogData({
+    categories: [{ id: "soaks", label: "Soaks" }],
+    sales: [{ category: "soaks", percentOff: 25, label: "25% Off Soaks" }]
+  });
+  const inst = new ProductPreview({
+    entry: {
+      data: {
+        name: "Backroad Soak",
+        category: "soaks",
+        price: 16
+      }
+    }
+  });
+  const vdom = inst.render();
+  const text = extractText(vdom);
+  assert(text.includes("Soaks"), "Dynamic category label 'Soaks' must be used");
+  assert(!text.includes("Bath Soaks"), "Stale hardcoded 'Bath Soaks' must not appear");
+  assert(text.includes("$12.00"), "25% off $16 must compute to $12.00");
+  const strikes = findNodesByType(vdom, "s");
+  assert.strictEqual(strikes.length, 1);
+  assert.strictEqual(extractText(strikes[0]), "$16.00");
+  assert(text.includes("25% Off Soaks"), "Category sale label must render");
+  resetCatalogData();
+});
+
+runTest("ProductPreview marks variant with opt.stock === 0 as sold out and disables button", () => {
+  const inst = new ProductPreview({
+    entry: {
+      data: {
+        name: "Rainbow Stag Tee",
+        price: 28,
+        variants: {
+          name: "Size",
+          options: [
+            { label: "S", priceDelta: 0, stock: 0 },
+            { label: "M", priceDelta: 0, stock: 4 }
+          ]
+        }
+      }
+    }
+  });
+  const vdom = inst.render();
+  const options = findNodesByType(vdom, "option");
+  assert.strictEqual(options.length, 2);
+  assert.strictEqual(options[0].props.disabled, true, "Zero-stock variant must be disabled");
+  assert(extractText(options[0]).includes("sold out"), "Zero-stock option shows sold out suffix");
+  assert.strictEqual(options[1].props.disabled, false, "In-stock variant stays enabled");
+  const buttons = findNodesByType(vdom, "button").filter((b) =>
+    (b.props.className || "").split(" ").includes("btn")
+  );
+  assert.strictEqual(buttons[0].props.disabled, true, "Selected zero-stock option disables button");
+  assert.strictEqual(extractText(buttons[0]), "Sold Out");
+
+  // Switch to M (stock: 4) -> enabled + low stock badge
+  inst.setState({ selectedVariantIndex: 1 });
+  const vdomM = inst.render();
+  assert(extractText(vdomM).includes("Only 4 left"), "Low-stock variant shows Only 4 left");
+  const buttonsM = findNodesByType(vdomM, "button").filter((b) =>
+    (b.props.className || "").split(" ").includes("btn")
+  );
+  assert.strictEqual(buttonsM[0].props.disabled, false, "In-stock variant enables button");
+});
+
+runTest(
+  "ProductPreview triggers Bestseller from boolean bestseller or tags, excludes bestseller pill",
+  () => {
+    // 1. data.bestseller = true WITHOUT tag -> Bestseller badge shown (matches #211)
+    const instBoolOnly = new ProductPreview({
+      entry: { data: { name: "Test Salve", price: 15, bestseller: true, tags: ["vegan"] } }
+    });
+    const vdomBoolOnly = instBoolOnly.render();
+    assert.strictEqual(
+      findNodesByClass(vdomBoolOnly, "bestseller-badge").length,
+      1,
+      "data.bestseller: true must render Bestseller badge"
+    );
+
+    // 2. tags includes 'bestseller' -> Bestseller badge shown, NOT in tag pills
+    const instTagged = new ProductPreview({
+      entry: { data: { name: "Test Salve", price: 15, tags: ["vegan", "bestseller"] } }
+    });
+    const vdomTagged = instTagged.render();
+    assert.strictEqual(
+      findNodesByClass(vdomTagged, "bestseller-badge").length,
+      1,
+      "tags:['bestseller'] must render Bestseller badge"
+    );
+    const pills = findNodesByClass(vdomTagged, "tag-pill");
+    assert.strictEqual(pills.length, 1, "bestseller must be excluded from tag pills");
+    assert.strictEqual(extractText(pills[0]), "Vegan");
+  }
+);
+
+runTest(
+  "ProductPreview renders collapsible PDP details (scentProfile, usageGuide, sizeChart, allergens, pairsWith)",
+  () => {
+    setCatalogData({
+      products: [{ id: "frankincense-salve", name: "Frankincense Salve", price: 18 }]
+    });
+    const inst = new ProductPreview({
+      entry: {
+        data: {
+          name: "Backroad Soak",
+          price: 16,
+          scentProfile: {
+            top: "Peppermint",
+            heart: "Lavender",
+            base: "Cedarwood",
+            intensity: "Strong",
+            intensityScore: 4
+          },
+          usageGuide: {
+            howToApply: "Add 1/2 cup to warm water.",
+            storage: "Keep dry.",
+            patchTest: "Test on forearm."
+          },
+          sizeChart: {
+            fitNote: "Relaxed fit",
+            rows: [{ size: "M", chest: "38-41 in", length: "29 in", notes: "Unisex" }]
+          },
+          allergens: ["essential-oils", "toString"],
+          pairsWith: ["frankincense-salve", "unknown-id"]
+        }
+      }
+    });
+    const vdom = inst.render();
+    const pdp = findNodesByClass(vdom, "cms-pdp-details");
+    assert.strictEqual(pdp.length, 1, "Collapsible PDP details section must render");
+    const pdpText = extractText(pdp[0]);
+    assert(pdpText.includes("Peppermint"), "scentProfile top note rendered");
+    assert(pdpText.includes("Add 1/2 cup to warm water."), "usageGuide howToApply rendered");
+    assert(pdpText.includes("Relaxed fit"), "sizeChart fitNote rendered");
+    assert(pdpText.includes("38-41 in"), "sizeChart row rendered");
+    assert(pdpText.includes("Essential Oils"), "allergen mapped cleanly");
+    assert(!pdpText.includes("[Function"), "prototype-safe allergen lookup");
+    assert(pdpText.includes("Frankincense Salve"), "pairsWith resolves product name");
+    assert(pdpText.includes("unknown-id"), "pairsWith falls back to raw ID");
+    resetCatalogData();
+  }
+);
+
+runTest(
+  "JournalPreview renders _italic_, __bold__, *** divider, + bullets, and featuredProductId card",
+  () => {
+    setCatalogData({
+      categories: [{ id: "salves", label: "Salves & Balms" }],
+      products: [
+        {
+          id: "sleep-salve",
+          name: "Hush Y'all Sleep Salve",
+          category: "salves",
+          scent: "Lavender & Cedar",
+          price: 18,
+          blurb: "Magnesium & arnica bedtime salve.",
+          image: "assets/img/sleep-salve.jpg"
+        }
+      ]
+    });
+    const inst = new JournalPreview({
+      entry: {
+        data: {
+          title: "Herbal Rituals",
+          featuredProductId: "sleep-salve",
+          content: "Use _calendula_ and __beeswax__.\n\n***\n\n+ First herb\n+ Second herb"
+        }
+      }
+    });
+    const vdom = inst.render();
+    assert(
+      findNodesByType(vdom, "em").some((n) => extractText(n) === "calendula"),
+      "_italic_ must render as <em>"
+    );
+    assert(
+      findNodesByType(vdom, "strong").some((n) => extractText(n) === "beeswax"),
+      "__bold__ must render as <strong>"
+    );
+    assert.strictEqual(findNodesByType(vdom, "hr").length, 1, "*** must render as <hr>");
+    const lis = findNodesByType(vdom, "li");
+    assert.strictEqual(lis.length, 2, "+ bullets must render as <li> items");
+    const featured = findNodesByClass(vdom, "cms-journal-featured");
+    assert.strictEqual(featured.length, 1, "featuredProductId must render featured product card");
+    const featText = extractText(featured[0]);
+    assert(featText.includes("Hush Y'all Sleep Salve"), "Featured product name rendered");
+    assert(featText.includes("$18.00"), "Featured product price rendered");
+    resetCatalogData();
+  }
+);
+
+// --- SECTION 8: ALL SIX SINGLETON PREVIEWS & ADVERSARIAL HARDENING ---
+console.log("\n8. All Six Singleton Previews & Adversarial Hardening:");
+
+const SINGLETON_CASES = [
+  {
+    name: "StoreConfigPreview",
+    Comp: StoreConfigPreview,
+    sample: {
+      shop: {
+        name: "Y'allternative Living",
+        rating: 4.9,
+        reviewCount: 35,
+        freeShippingThreshold: 40
+      },
+      sales: [{ category: "salves", percentOff: 15, label: "Salve Sale" }],
+      categories: [{ id: "soaks", label: "Soaks" }],
+      bundles: [{ name: "Starter Set", price: 40, productIds: ["a", "b"], blurb: "Great trio." }],
+      faq: [{ question: "Where do you ship?", answer: "From Landrum, SC." }]
+    },
+    expectText: ["Y'allternative Living", "Salve Sale", "Starter Set", "Where do you ship?"]
+  },
+  {
+    name: "EventsPreview",
+    Comp: EventsPreview,
+    sample: {
+      upcoming: [
+        {
+          name: "Night Market",
+          dateLabel: "Oct 31",
+          venue: "Landrum Depot",
+          location: "Landrum, SC"
+        }
+      ],
+      workshops: [
+        { name: "Potion Night", price: 50, ticketUrl: "javascript:alert(1)", includes: ["Herbs"] }
+      ],
+      past: [{ name: "Spring Fair", dateLabel: "Apr 10" }]
+    },
+    expectText: ["Night Market", "Potion Night", "$50", "Spring Fair"]
+  },
+  {
+    name: "ReviewsPreview",
+    Comp: ReviewsPreview,
+    sample: {
+      reviews: [
+        {
+          name: "Valerie",
+          rating: 99,
+          text: "Love this salve!",
+          verifiedBuyer: true,
+          ownerReply: "Thank you!"
+        }
+      ]
+    },
+    expectText: ["Valerie", "Love this salve!", "Verified Buyer", "Thank you!"]
+  },
+  {
+    name: "ContentPreview",
+    Comp: ContentPreview,
+    sample: {
+      site: {
+        announcement: { enabled: true, text: "Free shipping $40+" },
+        seasonalNotice: { enabled: true, text: "Holiday cutoff Dec 18" },
+        newsletterTitle: "Join The Inner Circle",
+        welcomeCode: "YALL10"
+      },
+      home: {
+        heroTitle: "Bold Self-Care",
+        heroImage: "javascript:alert(1)",
+        badges: { badge1Title: "Small Batch", badge1Text: "Made by hand." }
+      }
+    },
+    expectText: ["Free shipping $40+", "Holiday cutoff Dec 18", "Bold Self-Care", "YALL10"]
+  },
+  {
+    name: "QuizPreview",
+    Comp: QuizPreview,
+    sample: {
+      eyebrow: "Matchmaker",
+      title: "Find Your Match",
+      buttonText: "Start Quiz",
+      questions: [
+        { title: "Step 1", options: [{ label: "Gothic Calm", description: "Lavender & cedar" }] }
+      ]
+    },
+    expectText: ["Matchmaker", "Find Your Match", "Start Quiz", "Gothic Calm"]
+  },
+  {
+    name: "SocialFeedPreview",
+    Comp: SocialFeedPreview,
+    sample: {
+      posts: [
+        {
+          image: "javascript:alert(1)",
+          caption: "Fresh pour!",
+          handle: "@yallternativeliving",
+          productName: "Sleep Salve"
+        }
+      ]
+    },
+    expectText: ["Fresh pour!", "@yallternativeliving", "Sleep Salve"]
+  }
+];
+
+SINGLETON_CASES.forEach(({ name, Comp, sample, expectText }) => {
+  runTest(`${name} renders storefront data cleanly in Dark and Light themes`, () => {
+    const inst = new Comp({ entry: { data: sample } });
+    const darkVdom = inst.render();
+    assert.strictEqual(darkVdom.props["data-preview-theme"], "dark");
+    const text = extractText(darkVdom);
+    expectText.forEach((needle) => {
+      assert(text.includes(needle), `${name} must render '${needle}'`);
+    });
+    // Ensure malicious image URLs are sanitized to placeholder
+    findNodesByType(darkVdom, "img").forEach((img) => {
+      assert(
+        !String(img.props.src || "")
+          .toLowerCase()
+          .includes("javascript:"),
+        `${name} must block javascript: image URLs`
+      );
+    });
+    // Ensure zero interactive <form> or <iframe> elements
+    assert.strictEqual(
+      findNodesByType(darkVdom, "form").length,
+      0,
+      `${name} must render no <form>`
+    );
+    assert.strictEqual(
+      findNodesByType(darkVdom, "iframe").length,
+      0,
+      `${name} must render no <iframe>`
+    );
+    // Switch to Light theme
+    inst.setState({ previewTheme: "light" });
+    const lightVdom = inst.render();
+    assert.strictEqual(lightVdom.props["data-preview-theme"], "light");
+  });
+
+  runTest(`${name} resists null/corrupt entry without throwing`, () => {
+    const instNull = new Comp({ entry: null });
+    assert(instNull.render() !== null, `${name} handles null entry`);
+    const instCorrupt = new Comp({
+      entry: {
+        data: { shop: "bad", reviews: "bad", upcoming: 42, posts: [null, 123], questions: [null] }
+      }
+    });
+    assert(instCorrupt.render() !== null, `${name} handles corrupt field types`);
+  });
+});
+
+// --- SECTION 9: CMS CONFIG COVERAGE & ZERO dangerouslySetInnerHTML ---
+console.log("\n9. CMS Config Coverage & Security Invariants:");
+
+runTest(
+  "All 8 CMS sections in admin/config.yml enable live preview and have registered templates",
+  () => {
+    const cfg = yaml.load(fs.readFileSync(path.join(__dirname, "../admin/config.yml"), "utf8"));
+    const sections = []
+      .concat(cfg.collections || [])
+      .concat((cfg.singletons || []).filter((s) => s && s.name));
+    assert.strictEqual(
+      sections.length,
+      8,
+      "Expected 8 CMS sections (2 collections + 6 singletons)"
+    );
+    sections.forEach((sec) => {
+      const previewEnabled = !(sec.editor && sec.editor.preview === false);
+      assert(previewEnabled, `CMS section '${sec.name}' must have editor.preview enabled`);
+      assert(
+        typeof ALL_PREVIEWS[sec.name] === "function",
+        `CMS section '${sec.name}' must have a registered preview template`
+      );
+    });
+  }
+);
+
+runTest("admin/preview-templates.js contains zero dangerouslySetInnerHTML", () => {
+  const src = fs
+    .readFileSync(path.join(__dirname, "../admin/preview-templates.js"), "utf8")
+    .replace(/\/\*[\s\S]*?\*\/|\/\/.*/g, "");
+  assert(!src.includes("dangerouslySetInnerHTML"), "Must never use dangerouslySetInnerHTML");
+});
+
+// --- SECTION 10: SITE SETTINGS PARITY, WORKSHOP TICKETING & JOURNAL DRAFT ---
+console.log("\n10. Site Settings Section/Flag Parity, Workshop Ticketing & Journal Draft:");
+
+function findNodesByProp(node, propName, propValue) {
+  const matches = [];
+  if (!node || typeof node !== "object") return matches;
+  if (
+    node.props &&
+    Object.prototype.hasOwnProperty.call(node.props, propName) &&
+    (propValue === undefined || node.props[propName] === propValue)
+  ) {
+    matches.push(node);
+  }
+  if (Array.isArray(node.children)) {
+    node.children.forEach((child) => {
+      matches.push(...findNodesByProp(child, propName, propValue));
+    });
+  }
+  return matches;
+}
+
+runTest(
+  "ContentPreview covers all 11 top-level content sections in admin/config.yml with working tabs",
+  () => {
+    const cfg = yaml.load(fs.readFileSync(path.join(__dirname, "../admin/config.yml"), "utf8"));
+    const contentSingleton = (cfg.singletons || []).find((s) => s && s.name === "content");
+    assert(contentSingleton, "content singleton must exist in admin/config.yml");
+    const schemaSections = (contentSingleton.fields || []).map((f) => f.name);
+    assert(schemaSections.length >= 11, "Expected at least 11 top-level content sections");
+
+    const realContent = JSON.parse(
+      fs.readFileSync(path.join(__dirname, "../assets/data/content.json"), "utf8")
+    );
+    const inst = new ContentPreview({ entry: { data: realContent } });
+    const allVdom = inst.render();
+
+    const tabs = findNodesByProp(allVdom, "data-section-tab");
+    const tabIds = tabs.map((t) => t.props["data-section-tab"]);
+    assert(tabIds.includes("all"), "ContentPreview must render an 'all' overview tab");
+
+    schemaSections.forEach((secName) => {
+      assert(
+        tabIds.includes(secName),
+        `ContentPreview must render a section tab for '${secName}' from admin/config.yml`
+      );
+      const rendered = findNodesByProp(allVdom, "data-content-section", secName);
+      assert.strictEqual(
+        rendered.length,
+        1,
+        `ContentPreview overview must render section '${secName}'`
+      );
+    });
+
+    // Clicking an individual tab filters down to just that section
+    const aboutTab = tabs.find((t) => t.props["data-section-tab"] === "about");
+    aboutTab.props.onClick();
+    const aboutOnlyVdom = inst.render();
+    const visibleSections = findNodesByProp(aboutOnlyVdom, "data-content-section").map(
+      (n) => n.props["data-content-section"]
+    );
+    assert.deepStrictEqual(
+      visibleSections,
+      ["about"],
+      "Selecting the About tab must display only the about section"
+    );
+  }
+);
+
+runTest(
+  "ContentPreview reflects edits in all 11 sections and never shadows about.bioHeading",
+  () => {
+    const sample = {
+      site: { footerTagline: "Unique Footer Marker 101" },
+      home: {
+        heroTitle: "Unique Home Hero 102",
+        story: { title: "Home Story Heading Should Not Shadow Bio" }
+      },
+      about: {
+        heroTitle: "Unique About Hero 103",
+        bioHeading: "Unique Bio Heading 104",
+        bio: "Unique Bio Copy 105",
+        bioImage: "assets/img/unisex-tshirt.jpg",
+        secondaryImage: "assets/img/beard-salve.jpg",
+        community: { title: "Unique About Community 106", quote: "Unique Quote 107" },
+        closing: { title: "Unique About Closing 108" }
+      },
+      shop: { heroTitle: "Unique Shop Hero 109" },
+      events: { heroTitle: "Unique Events Hero 110" },
+      orders: { headline: "Unique Orders Headline 111", buttonText: "Send Magic Link 112" },
+      contact: { heroTitle: "Unique Contact Hero 113", email: "hi@example.com" },
+      faq: { heroTitle: "Unique FAQ Hero 114" },
+      journal: { title: "Unique Journal Title 115", backLabel: "Back Marker 116" },
+      search: {
+        chipsTitle: "Unique Search Title 117",
+        popularChips: [{ label: "Unique Chip 118", query: "salve" }]
+      },
+      legal: {
+        privacy: { intro: "Unique Privacy Intro 119", lastUpdated: "Dec 25, 2026" },
+        terms: { intro: "Unique Terms Intro 120" },
+        policies: { intro: "Unique Policies Intro 121" }
+      }
+    };
+    const inst = new ContentPreview({ entry: { data: sample } });
+    const text = extractText(inst.render());
+    [
+      "Unique Footer Marker 101",
+      "Unique Home Hero 102",
+      "Home Story Heading Should Not Shadow Bio",
+      "Unique About Hero 103",
+      "Unique Bio Heading 104",
+      "Unique Bio Copy 105",
+      "Unique About Community 106",
+      "Unique Quote 107",
+      "Unique About Closing 108",
+      "Unique Shop Hero 109",
+      "Unique Events Hero 110",
+      "Unique Orders Headline 111",
+      "Send Magic Link 112",
+      "Unique Contact Hero 113",
+      "hi@example.com",
+      "Unique FAQ Hero 114",
+      "Unique Journal Title 115",
+      "Back Marker 116",
+      "Unique Search Title 117",
+      "Unique Chip 118",
+      "Unique Privacy Intro 119",
+      "Unique Terms Intro 120",
+      "Unique Policies Intro 121"
+    ].forEach((needle) => {
+      assert(text.includes(needle), `ContentPreview must render '${needle}'`);
+    });
+  }
+);
+
+runTest(
+  "ContentPreview renders all 24 enable* flags plus showLiveStock from admin/config.yml with accurate on/off states",
+  () => {
+    const cfg = yaml.load(fs.readFileSync(path.join(__dirname, "../admin/config.yml"), "utf8"));
+    const contentSingleton = (cfg.singletons || []).find((s) => s && s.name === "content");
+    const siteField = (contentSingleton.fields || []).find((f) => f && f.name === "site");
+    const schemaFlags = (siteField.fields || [])
+      .filter((f) => f && (f.name.startsWith("enable") || f.name === "showLiveStock"))
+      .map((f) => f.name);
+    const enableOnly = schemaFlags.filter((n) => n.startsWith("enable"));
+    assert(enableOnly.length >= 24, "Expected at least 24 enable* flags in admin/config.yml");
+
+    // All ON
+    const allOnSite = {};
+    schemaFlags.forEach((k) => {
+      allOnSite[k] = true;
+    });
+    const vdomOn = new ContentPreview({ entry: { data: { site: allOnSite } } }).render();
+    schemaFlags.forEach((flagKey) => {
+      const nodes = findNodesByProp(vdomOn, "data-flag-key", flagKey);
+      assert.strictEqual(
+        nodes.length,
+        1,
+        `ContentPreview must render switch pill for '${flagKey}'`
+      );
+      assert.strictEqual(
+        nodes[0].props["data-flag-on"],
+        "true",
+        `Switch '${flagKey}' must report on when set to true`
+      );
+    });
+
+    // All OFF
+    const allOffSite = {};
+    schemaFlags.forEach((k) => {
+      allOffSite[k] = false;
+    });
+    const vdomOff = new ContentPreview({ entry: { data: { site: allOffSite } } }).render();
+    schemaFlags.forEach((flagKey) => {
+      const nodes = findNodesByProp(vdomOff, "data-flag-key", flagKey);
+      assert.strictEqual(
+        nodes[0].props["data-flag-on"],
+        "false",
+        `Switch '${flagKey}' must report off when set to false`
+      );
+      assert(
+        String(nodes[0].props.className || "").includes("is-muted"),
+        `Switch '${flagKey}' must have is-muted class when off`
+      );
+    });
+  }
+);
+
+runTest(
+  "EventsPreview renders all workshop ticketing states, endDate ranges, and sanitized images",
+  () => {
+    const inst = new EventsPreview({
+      getAsset: (p) => ({ url: "/resolved/" + p }),
+      entry: {
+        data: {
+          upcoming: [
+            {
+              name: "Autumn Weekend Market",
+              date: "2026-10-17",
+              endDate: "2026-10-18",
+              image: "assets/img/market.jpg",
+              imageAlt: "Outdoor market table"
+            }
+          ],
+          workshops: [
+            {
+              name: "Sold Out Salve Class",
+              date: "2026-11-01",
+              price: 45,
+              spots: 0,
+              image: "assets/img/salve-class.jpg",
+              imageAlt: "Salve pouring jars"
+            },
+            {
+              name: "Low Stock Soak Class",
+              date: "2026-11-08",
+              endDate: "2026-11-09",
+              dateLabel: "Sun Nov 8",
+              price: 55,
+              spots: 3
+            },
+            {
+              name: "Final Spot Class",
+              date: "2026-11-12",
+              price: 40,
+              spots: 1
+            },
+            {
+              name: "Open Spots Class",
+              date: "2026-11-15",
+              price: 60,
+              spots: 12
+            },
+            {
+              name: "External Ticket Class",
+              date: "2026-11-22",
+              price: 35,
+              ticketUrl: "https://square.link/u/workshop"
+            },
+            {
+              name: "Coming Soon Blank Spots",
+              date: "2026-11-29",
+              price: 50,
+              spots: ""
+            },
+            {
+              name: "Evil Image Workshop",
+              date: "2026-12-06",
+              image: "javascript:alert(1)"
+            }
+          ]
+        }
+      }
+    });
+
+    const vdom = inst.render();
+    const cards = findNodesByClass(vdom, "cms-event-card");
+    const cardByName = (needle) => cards.find((c) => extractText(c).includes(needle));
+
+    // Upcoming multi-day market + resolved image
+    const marketCard = cardByName("Autumn Weekend Market");
+    assert(
+      extractText(marketCard).includes("2026-10-17 – 2026-10-18"),
+      "Multi-day date range rendered"
+    );
+    const marketImgs = findNodesByType(marketCard, "img");
+    assert.strictEqual(marketImgs.length, 1, "Market image thumbnail rendered");
+    assert.strictEqual(marketImgs[0].props.src, "/resolved/assets/img/market.jpg");
+    assert.strictEqual(marketImgs[0].props.alt, "Outdoor market table");
+
+    // Sold Out (spots === 0)
+    const soldOutCard = cardByName("Sold Out Salve Class");
+    assert(extractText(soldOutCard).includes("Sold Out"), "spots: 0 renders Sold Out button");
+    assert(extractText(soldOutCard).includes("Sold out"), "spots: 0 renders Sold out notice");
+    assert(
+      !extractText(soldOutCard).includes("Buy Tickets"),
+      "spots: 0 must not render Buy Tickets"
+    );
+    const soldOutImgs = findNodesByType(soldOutCard, "img");
+    assert.strictEqual(soldOutImgs[0].props.src, "/resolved/assets/img/salve-class.jpg");
+    assert.strictEqual(soldOutImgs[0].props.alt, "Salve pouring jars");
+
+    // Low stock (spots === 3) + endDate appended to dateLabel
+    const lowStockCard = cardByName("Low Stock Soak Class");
+    assert(
+      extractText(lowStockCard).includes("Only 3 spots left"),
+      "spots: 3 renders low-stock notice"
+    );
+    assert(
+      extractText(lowStockCard).includes("Buy Tickets — $55"),
+      "spots: 3 renders Buy Tickets CTA"
+    );
+    assert(
+      extractText(lowStockCard).includes("2026-11-09"),
+      "endDate rendered alongside dateLabel"
+    );
+
+    // Singular low stock (spots === 1)
+    const oneSpotCard = cardByName("Final Spot Class");
+    assert(extractText(oneSpotCard).includes("Only 1 spot left"), "spots: 1 uses singular 'spot'");
+    assert(
+      extractText(oneSpotCard).includes("Buy Tickets — $40"),
+      "spots: 1 renders Buy Tickets CTA"
+    );
+
+    // Normal stock (spots === 12)
+    const openCard = cardByName("Open Spots Class");
+    assert(
+      extractText(openCard).includes("Buy Tickets — $60"),
+      "spots: 12 renders Buy Tickets CTA"
+    );
+    assert(!extractText(openCard).includes("Only 12"), "spots: 12 does not show low-stock warning");
+
+    // External ticketUrl
+    const extCard = cardByName("External Ticket Class");
+    assert(
+      extractText(extCard).includes("Get Tickets — $35"),
+      "Valid ticketUrl renders Get Tickets CTA"
+    );
+
+    // Blank spots -> Tickets coming soon
+    const soonCard = cardByName("Coming Soon Blank Spots");
+    assert(
+      extractText(soonCard).includes("Tickets coming soon"),
+      "Blank spots renders Tickets coming soon"
+    );
+    assert(
+      !extractText(soonCard).includes("Sold Out") && !extractText(soonCard).includes("Buy Tickets"),
+      "Blank spots must never render Sold Out or Buy Tickets"
+    );
+
+    // Malicious image URL sanitized
+    const evilCard = cardByName("Evil Image Workshop");
+    const evilImgs = findNodesByType(evilCard, "img");
+    assert.strictEqual(evilImgs.length, 1);
+    assert(
+      !String(evilImgs[0].props.src || "")
+        .toLowerCase()
+        .includes("javascript:"),
+      "Malicious workshop image URL must be sanitized"
+    );
+  }
+);
+
+runTest(
+  "JournalPreview renders Draft banner when data.draft is true and omits it otherwise",
+  () => {
+    const draftVdom = new JournalPreview({
+      entry: { data: { title: "Unfinished Draft", draft: true, content: "Still writing..." } }
+    }).render();
+    const draftBanners = findNodesByClass(draftVdom, "cms-banner-draft");
+    assert.strictEqual(draftBanners.length, 1, "Draft post must render cms-banner-draft banner");
+    const bannerText = extractText(draftBanners[0]);
+    assert(bannerText.includes("Draft"), "Draft banner must state Draft");
+    assert(
+      bannerText.includes("RSS") && bannerText.includes("sitemap"),
+      "Draft banner must explain visibility exclusion"
+    );
+
+    const pubFalseVdom = new JournalPreview({
+      entry: { data: { title: "Published Post", draft: false, content: "Live!" } }
+    }).render();
+    assert.strictEqual(
+      findNodesByClass(pubFalseVdom, "cms-banner-draft").length,
+      0,
+      "draft: false must omit Draft banner"
+    );
+
+    const pubAbsentVdom = new JournalPreview({
+      entry: { data: { title: "Legacy Published Post", content: "Live!" } }
+    }).render();
+    assert.strictEqual(
+      findNodesByClass(pubAbsentVdom, "cms-banner-draft").length,
+      0,
+      "Absent draft field must omit Draft banner"
+    );
+  }
+);
 
 console.log(`\nRed-Team Test Summary: ${passed} passed, ${failed} failed.\n`);
 

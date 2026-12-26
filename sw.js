@@ -5,7 +5,7 @@
  */
 
 /** @const {string} Cache name key, updated on assets release. */
-const CACHE_NAME = "yallternative-cache-v3056a3865d5e";
+const CACHE_NAME = "yallternative-cache-vb03dc4473c2a";
 
 /**
  * The site not-found page is deliberately NOT on this list. A host answers a
@@ -54,14 +54,23 @@ const ASSETS_TO_CACHE = [
   '/assets/css/shop.css',
   '/assets/js/dispatch.js',
   '/assets/js/storefront-utils.js',
+  '/assets/js/modules/a11y-focus-live.js',
   '/assets/js/main.js',
   '/assets/js/porch-light.js',
   '/assets/js/telemetry.js',
   '/assets/js/webmcp-tools.js',
   '/assets/js/cart.js',
   '/assets/js/buy-now.js',
+  '/assets/js/express-checkout.js',
+  '/assets/js/faq-filter.js',
+  '/assets/js/reviews-engine.js',
+  '/assets/js/journal-engine.js',
+  '/assets/js/product-compare.js',
+  '/assets/js/workshop-utils.js',
   '/assets/js/thank-you.js',
   '/assets/js/orders.js',
+  '/assets/js/order-fulfillment.js',
+  '/assets/js/order-status.js',
   '/assets/js/markdown.js',
   '/assets/js/shop-tools.js',
   '/assets/js/safety.js',
@@ -118,12 +127,12 @@ const ASSETS_TO_CACHE = [
   // spent 201KB of every install budget on a 48px icon (live audit
   // 2026-09-02, H-1). A DPR-4 screen picks logo-192.* and gets it from the
   // runtime stale-while-revalidate cache instead.
-  '/assets/img/logo-48.avif',
-  '/assets/img/logo-96.avif',
-  '/assets/img/logo-144.avif',
-  '/assets/img/logo-48.webp',
-  '/assets/img/logo-96.webp',
-  '/assets/img/logo-144.webp',
+  '/assets/img-optimized/logo-48.avif',
+  '/assets/img-optimized/logo-96.avif',
+  '/assets/img-optimized/logo-144.avif',
+  '/assets/img-optimized/logo-48.webp',
+  '/assets/img-optimized/logo-96.webp',
+  '/assets/img-optimized/logo-144.webp',
   '/assets/img/favicon-32.png',
   '/assets/img/favicon-192.png',
   '/assets/img/favicon-192-maskable.png',

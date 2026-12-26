@@ -117,12 +117,13 @@ var main = require("../assets/js/main.js");
 
 console.log("Running Reviews Engine Unit Tests (Milestone 5: Reviews Search & Filter)...\n");
 
-var reviewsData = JSON.parse(
+var liveReviews = JSON.parse(
   fs.readFileSync(path.join(__dirname, "../assets/data/site-reviews.json"), "utf8")
-);
-var reviews = reviewsData.reviews;
+).reviews;
+// A fixed copy: see scripts/fixtures/catalog/README.md.
+var reviews = require("./fixtures/catalog/site-reviews.json").reviews;
 
-/* The live file now holds only the reviews actually left on Etsy, so the
+/* The copy holds only the reviews actually left on Etsy, so the
    filter behaviour is exercised on those plus a fixed set of synthetic
    reviews (every star value, a keyword, a product-name hit) that no data
    edit can remove. Schema assertions below still run on the live file. */
@@ -418,8 +419,203 @@ assert.strictEqual(
 );
 console.log("  ✓ reviewDistributionHTML computes a 5-to-1 star breakdown from the visible pool");
 
-// 11. site-reviews.json Schema Assertions
-reviews.forEach(function (r, idx) {
+// 10e. validateReviewPhotos - client-side file validation
+assert.strictEqual(main.validateReviewPhotos([]), "", "0 photos is valid");
+assert.strictEqual(
+  main.validateReviewPhotos([
+    { type: "image/jpeg", size: 500000 },
+    { type: "image/png", size: 500000 },
+    { type: "image/webp", size: 500000 }
+  ]),
+  "",
+  "Up to 3 valid JPEG/PNG/WebP photos within limits pass"
+);
+assert.ok(
+  main
+    .validateReviewPhotos([
+      { type: "image/jpeg", size: 1000 },
+      { type: "image/jpeg", size: 1000 },
+      { type: "image/jpeg", size: 1000 },
+      { type: "image/jpeg", size: 1000 }
+    ])
+    .indexOf("up to 3 photos") !== -1,
+  "More than 3 photos returns max-count error"
+);
+assert.ok(
+  main.validateReviewPhotos([{ type: "image/gif", size: 1000 }]).indexOf("JPEG, PNG, or WebP") !==
+    -1,
+  "Unsupported MIME type returns format error"
+);
+assert.ok(
+  main.validateReviewPhotos([{ type: "image/jpeg", size: 0 }]).indexOf("empty") !== -1,
+  "Empty file returns empty error"
+);
+assert.ok(
+  main.validateReviewPhotos([{ type: "image/jpeg", size: 4 * 1024 * 1024 + 1 }]).indexOf("4 MB") !==
+    -1,
+  "Single file > 4 MB returns per-photo size error"
+);
+assert.ok(
+  main
+    .validateReviewPhotos([
+      { type: "image/jpeg", size: 3.6 * 1024 * 1024 },
+      { type: "image/jpeg", size: 3.6 * 1024 * 1024 },
+      { type: "image/jpeg", size: 3.6 * 1024 * 1024 }
+    ])
+    .indexOf("10 MB") !== -1,
+  "Total size > 10 MB returns total-size error"
+);
+console.log("  ✓ validateReviewPhotos enforces count, MIME, empty, 4 MB, and 10 MB rules");
+
+// 10e-2. formatReviewPhotoSize, mergeReviewPhotos, and buildReviewFormData
+assert.strictEqual(main.formatReviewPhotoSize(0), "0 MB", "0 bytes formats as 0 MB");
+assert.strictEqual(main.formatReviewPhotoSize(500), "1 KB", "Small byte counts round up to 1 KB");
+assert.strictEqual(
+  main.formatReviewPhotoSize(512 * 1024),
+  "512 KB",
+  "Sub-megabyte files format in KB"
+);
+assert.strictEqual(
+  main.formatReviewPhotoSize(1.8 * 1024 * 1024),
+  "1.8 MB",
+  "Megabyte files format to 1 decimal place"
+);
+
+var photoA = { name: "bath-soak-jar.jpg", type: "image/jpeg", size: 1.8 * 1024 * 1024 };
+var photoB = { name: "backroad-label.png", type: "image/png", size: 1.3 * 1024 * 1024 };
+var photoC = { name: "extra-jar.webp", type: "image/webp", size: 500 * 1024 };
+var photoD = { name: "fourth.jpg", type: "image/jpeg", size: 500 * 1024 };
+var badPdf = { name: "receipt.pdf", type: "application/pdf", size: 200 * 1024 };
+var hugeImg = { name: "huge.jpg", type: "image/jpeg", size: 6 * 1024 * 1024 };
+var emptyImg = { name: "empty.png", type: "image/png", size: 0 };
+
+var m1 = main.mergeReviewPhotos([], [photoA]);
+assert.strictEqual(m1.files.length, 1, "First pick adds 1 photo");
+assert.strictEqual(m1.added.length, 1, "First pick reports 1 added");
+assert.strictEqual(m1.error, "", "Valid first pick returns no error");
+
+var m2 = main.mergeReviewPhotos(m1.files, [photoB]);
+assert.strictEqual(m2.files.length, 2, "Second pick appends without overwriting first");
+assert.strictEqual(m2.files[0], photoA, "First photo remains intact");
+assert.strictEqual(m2.files[1], photoB, "Second photo is appended");
+assert.strictEqual(m2.error, "", "Valid second pick returns no error");
+
+var mBad = main.mergeReviewPhotos(m2.files, [badPdf]);
+assert.strictEqual(mBad.files.length, 2, "Unsupported MIME rejected without clearing valid picks");
+assert.strictEqual(mBad.added.length, 0, "Unsupported MIME adds nothing");
+assert.ok(mBad.error.indexOf("JPEG, PNG, or WebP") !== -1, "Unsupported MIME returns format error");
+
+var mHuge = main.mergeReviewPhotos(m2.files, [hugeImg, photoC]);
+assert.strictEqual(mHuge.files.length, 3, "Valid photo in same batch is kept while >4MB rejected");
+assert.strictEqual(mHuge.added.length, 1, "Only valid photo reported as added");
+assert.ok(mHuge.error.indexOf("4 MB") !== -1, "Oversized photo returns 4 MB error");
+
+var mEmpty = main.mergeReviewPhotos(m2.files, [emptyImg]);
+assert.strictEqual(mEmpty.files.length, 2, "Empty file rejected without clearing valid picks");
+assert.ok(mEmpty.error.indexOf("empty") !== -1, "Empty file returns empty error");
+
+var mFourth = main.mergeReviewPhotos([photoA, photoB, photoC], [photoD]);
+assert.strictEqual(mFourth.files.length, 3, "4th photo rejected while keeping 3 valid picks");
+assert.ok(mFourth.error.indexOf("up to 3 photos") !== -1, "4th photo returns max-count error");
+
+var mTotal = main.mergeReviewPhotos(
+  [
+    { name: "big1.jpg", type: "image/jpeg", size: 4 * 1024 * 1024 },
+    { name: "big2.jpg", type: "image/jpeg", size: 4 * 1024 * 1024 }
+  ],
+  [{ name: "big3.jpg", type: "image/jpeg", size: 3 * 1024 * 1024 }]
+);
+assert.strictEqual(mTotal.files.length, 2, "Total >10 MB rejected while keeping existing picks");
+assert.ok(mTotal.error.indexOf("10 MB") !== -1, "Total >10 MB returns total-size error");
+
+var savedFormData = global.FormData;
+var mockFdEntries = [];
+global.FormData = function MockFormData() {
+  this._entries = [["photos", "stale-raw-input"]];
+  this.delete = function (key) {
+    this._entries = this._entries.filter(function (pair) {
+      return pair[0] !== key;
+    });
+  };
+  this.append = function (key, val) {
+    this._entries.push([key, val]);
+  };
+  mockFdEntries = this._entries;
+};
+var builtFd = main.buildReviewFormData({}, [photoA, photoB]);
+global.FormData = savedFormData;
+assert.strictEqual(builtFd._entries.length, 2, "buildReviewFormData replaces raw photos entry");
+assert.strictEqual(builtFd._entries[0][0], "photos", "First managed entry uses key 'photos'");
+assert.strictEqual(builtFd._entries[0][1], photoA, "First managed file is appended");
+assert.strictEqual(builtFd._entries[1][1], photoB, "Second managed file is appended");
+void mockFdEntries;
+console.log(
+  "  ✓ formatReviewPhotoSize, mergeReviewPhotos, and buildReviewFormData handle incremental selection and FormData"
+);
+
+// 10f. renderReviewCardHtml - optional customer photos & backward compatibility
+var reviewNoPhotosHtml = main.renderReviewCardHtml(
+  { name: "NoPic", rating: 5, text: "Great stuff" },
+  { id: "sleep-salve", name: "Sleep Salve" }
+);
+assert.strictEqual(
+  reviewNoPhotosHtml.indexOf("review-photos"),
+  -1,
+  "Reviews without photos render no empty .review-photos container"
+);
+
+var reviewWithPhotosHtml = main.renderReviewCardHtml(
+  {
+    name: "PhotoFan",
+    rating: 5,
+    text: "Look how rich this balm is!",
+    photos: [
+      { photo: "/assets/img/sleep-salve.jpg", alt: "Open jar on nightstand" },
+      { photo: "assets/img/frankincense-salve.jpg" },
+      { photo: "javascript:alert(1)", alt: "XSS attempt" }
+    ]
+  },
+  { id: "sleep-salve", name: "Sleep Salve" }
+);
+assert.ok(
+  reviewWithPhotosHtml.indexOf('class="review-photos"') !== -1,
+  "Reviews with photos render .review-photos container"
+);
+assert.ok(
+  reviewWithPhotosHtml.indexOf('data-photo-src="/assets/img/sleep-salve.jpg"') !== -1,
+  "Root-relative photo path is preserved"
+);
+assert.ok(
+  reviewWithPhotosHtml.indexOf('data-photo-src="/assets/img/frankincense-salve.jpg"') !== -1,
+  "Relative assets/ photo path is normalized with leading slash"
+);
+assert.ok(
+  reviewWithPhotosHtml.indexOf('alt="Open jar on nightstand"') !== -1,
+  "Custom alt text is rendered on thumbnail image"
+);
+assert.ok(
+  reviewWithPhotosHtml.indexOf('loading="lazy"') !== -1,
+  "Review photo thumbnails are lazy-loaded"
+);
+assert.strictEqual(
+  reviewWithPhotosHtml.indexOf("javascript:"),
+  -1,
+  "Unsafe javascript: photo URLs are stripped"
+);
+console.log(
+  "  ✓ renderReviewCardHtml renders lazy-loaded, sanitized review photo thumbnails and omits empty containers"
+);
+
+// 11. Review schema, as the pages load it: the editor leaves a new review's id
+// blank and the build fills it in.
+const builtReviewsJs = fs
+  .readFileSync(path.join(__dirname, "../assets/js/site-reviews-data.js"), "utf8")
+  .split("window.YL_SITE_REVIEWS = ")[1]
+  .trim()
+  .replace(/;$/, "");
+const builtReviews = [].concat(JSON.parse(builtReviewsJs).reviews || JSON.parse(builtReviewsJs));
+assert.strictEqual(builtReviews.length, liveReviews.length, "every review reaches the pages");
+builtReviews.forEach(function (r, idx) {
   assert.ok(r.id && typeof r.id === "string", "Review " + idx + " must have a string id");
   assert.ok(r.name && typeof r.name === "string", "Review " + idx + " must have a string name");
   assert.ok(
@@ -428,14 +624,162 @@ reviews.forEach(function (r, idx) {
   );
   assert.ok(r.text && typeof r.text === "string", "Review " + idx + " must have non-empty text");
   assert.ok(
-    typeof r.verifiedBuyer === "boolean",
-    "Review " + idx + " must declare verifiedBuyer boolean"
+    r.verifiedBuyer === undefined || typeof r.verifiedBuyer === "boolean",
+    "Review " + idx + ": verifiedBuyer is a switch, or left alone (which means no badge)"
   );
 });
 console.log(
-  "  ✓ site-reviews.json passes schema assertions (all " +
-    reviews.length +
-    " reviews declare verifiedBuyer boolean)"
+  "  ✓ site-reviews.json passes schema assertions (all " + liveReviews.length + " reviews)"
+);
+
+// 12. filterReviews - productId, photosOnly, and sortBy options
+var sortFixtures = [
+  {
+    id: "s-1",
+    productId: "sleep-salve",
+    name: "Alpha",
+    rating: 4,
+    text: "Nice",
+    date: "2026-09-01"
+  },
+  {
+    id: "s-2",
+    productId: "sleep-salve",
+    name: "Beta",
+    rating: 5,
+    text: "Great",
+    date: "2026-05-01",
+    photos: ["/assets/img/sleep-salve.jpg"]
+  },
+  {
+    id: "s-3",
+    productId: "bug-spray",
+    name: "Gamma",
+    rating: 2,
+    text: "Too strong",
+    date: "2026-10-01"
+  }
+];
+
+var byProd = main.filterReviews(sortFixtures, "", "all", productsById, {
+  productId: "sleep-salve"
+});
+assert.strictEqual(byProd.length, 2, "productId filter scopes to sleep-salve");
+assert.ok(
+  byProd.every(function (r) {
+    return r.productId === "sleep-salve";
+  })
+);
+
+var withPhotosOnly = main.filterReviews(sortFixtures, "", "all", productsById, {
+  photosOnly: true
+});
+assert.strictEqual(withPhotosOnly.length, 1, "photosOnly filter returns only reviews with photos");
+assert.strictEqual(withPhotosOnly[0].id, "s-2");
+
+var newestSorted = main.filterReviews(sortFixtures, "", "all", productsById, { sortBy: "newest" });
+assert.deepStrictEqual(
+  newestSorted.map(function (r) {
+    return r.id;
+  }),
+  ["s-3", "s-1", "s-2"],
+  "sortBy 'newest' orders by date descending"
+);
+
+var highestSorted = main.filterReviews(sortFixtures, "", "all", productsById, {
+  sortBy: "highest"
+});
+assert.deepStrictEqual(
+  highestSorted.map(function (r) {
+    return r.id;
+  }),
+  ["s-2", "s-1", "s-3"],
+  "sortBy 'highest' orders by rating descending"
+);
+
+var lowestSorted = main.filterReviews(sortFixtures, "", "all", productsById, { sortBy: "lowest" });
+assert.deepStrictEqual(
+  lowestSorted.map(function (r) {
+    return r.id;
+  }),
+  ["s-3", "s-1", "s-2"],
+  "sortBy 'lowest' orders by rating ascending"
+);
+
+var photosFirstSorted = main.filterReviews(sortFixtures, "", "all", productsById, {
+  sortBy: "photos"
+});
+assert.strictEqual(
+  photosFirstSorted[0].id,
+  "s-2",
+  "sortBy 'photos' places reviews with photos first"
+);
+console.log("  ✓ filterReviews supports productId, photosOnly, and all 4 sort orders");
+
+// 13. renderReviewCardHtml PDP mode omits product link and appends 'posted on Etsy'
+var pdpCardHtml = main.renderReviewCardHtml(
+  {
+    id: "pdp-1",
+    name: "Cassie (Etsy)",
+    rating: 5,
+    text: "Helped my hands.",
+    date: "2026-09-08",
+    verifiedBuyer: true,
+    ownerReply: "So happy to hear it!"
+  },
+  { id: "frankincense-salve", name: "Frankincense Salve" },
+  { isPdp: true }
+);
+assert.strictEqual(
+  pdpCardHtml.indexOf("review-product-link"),
+  -1,
+  "PDP review card omits redundant product link"
+);
+assert.ok(
+  pdpCardHtml.indexOf("posted on Etsy") !== -1,
+  "PDP review card appends 'posted on Etsy' for Etsy reviewers"
+);
+assert.ok(
+  pdpCardHtml.indexOf("Reply from Savanna") !== -1 &&
+    pdpCardHtml.indexOf("So happy to hear it!") !== -1,
+  "PDP review card renders ownerReply block"
+);
+console.log("  ✓ renderReviewCardHtml PDP mode formats byline and ownerReply cleanly");
+
+// 14. Generated product pages render all 4 owner replies, star distribution bars, controls, and reviews-engine.js
+var pdpReplyTargets = [
+  { file: "products/frankincense-salve.html", expectedReplies: 2 },
+  { file: "products/hand-scrub.html", expectedReplies: 1 },
+  { file: "products/bug-spray.html", expectedReplies: 1 }
+];
+pdpReplyTargets.forEach(function (t) {
+  var html = fs.readFileSync(path.join(__dirname, "..", t.file), "utf8");
+  var replyMatches = html.match(/class="review-owner-reply"/g) || [];
+  assert.strictEqual(
+    replyMatches.length,
+    t.expectedReplies,
+    t.file + " renders " + t.expectedReplies + " ownerReply block(s)"
+  );
+  assert.ok(
+    html.indexOf('id="pdpReviewsDistribution"') !== -1 &&
+      html.indexOf('class="review-distribution"') !== -1,
+    t.file + " pre-renders the 5-to-1 star distribution bar"
+  );
+  assert.ok(
+    html.indexOf('id="pdpReviewSort"') !== -1 &&
+      html.indexOf('data-photo-filter="true"') !== -1 &&
+      html.indexOf('id="pdpReviewsCountBanner"') !== -1,
+    t.file + " pre-renders PDP sort, photo filter, and count banner controls"
+  );
+  var engineIdx = html.indexOf('/assets/js/reviews-engine.js?v=2.0" defer>');
+  var mainIdx = html.indexOf('/assets/js/main.js?v=2.0" defer>');
+  assert.ok(
+    engineIdx !== -1 && mainIdx !== -1 && engineIdx < mainIdx,
+    t.file + " loads reviews-engine.js with defer before main.js"
+  );
+});
+console.log(
+  "  ✓ Generated PDPs render all 4 owner replies, star distribution bars, controls, and reviews-engine.js"
 );
 
 console.log("\nAll reviews-engine unit tests passed successfully!");

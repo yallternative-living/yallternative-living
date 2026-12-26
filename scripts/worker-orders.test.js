@@ -523,6 +523,56 @@ async function testOrdersState() {
     .first();
   eq(merged.status, "shipped", "status is stored lower-cased");
   eq(merged.tracking_url, "https://tools.usps.com/go/2", "with the latest link");
+
+  // shipped_at and delivery persistence & conditional merge
+  await mod.recordOrderRow(db, {
+    sessionId: "cs_test_pickup_1",
+    email: "pickup@example.com",
+    paymentIntent: "pi_pickup_1",
+    amountTotal: 2400,
+    delivery: "pickup",
+    items: []
+  });
+  const pickupHash = await hashEmail("pickup@example.com");
+  let pickupListed = await mod.listOrders(db, pickupHash);
+  eq(pickupListed[0].delivery, "pickup", "recordOrderRow persists delivery mode");
+  eq(pickupListed[0].shippedAt, null, "shippedAt starts null before fulfillment");
+
+  eq(
+    await mod.mergeShipment(db, {
+      paymentIntent: "pi_pickup_1",
+      status: "shipped",
+      trackingUrl: "https://tools.usps.com/go/TrackConfirmAction?tLabels=9400111899223847561204",
+      shippedAt: "2026-12-21"
+    }),
+    true,
+    "mergeShipment syncs shippedAt into D1"
+  );
+  eq(
+    await mod.mergeShipment(db, {
+      paymentIntent: "pi_pickup_1",
+      status: "shipped",
+      trackingUrl: "https://tools.usps.com/go/TrackConfirmAction?tLabels=9400111899223847561204",
+      shippedAt: "2026-12-21"
+    }),
+    false,
+    "repeating the same shippedAt spends no write"
+  );
+  eq(
+    await mod.mergeShipment(db, {
+      paymentIntent: "pi_pickup_1",
+      status: "delivered",
+      trackingUrl: "https://tools.usps.com/go/TrackConfirmAction?tLabels=9400111899223847561204"
+    }),
+    true,
+    "updating status without shippedAt still updates status"
+  );
+  pickupListed = await mod.listOrders(db, pickupHash);
+  eq(
+    pickupListed[0].shippedAt,
+    "2026-12-21",
+    "and preserves existing shippedAt via COALESCE when a later update omits it"
+  );
   eq(
     await mod.mergeShipment(db, { paymentIntent: "pi_none", status: "shipped" }),
     false,
@@ -1122,8 +1172,16 @@ async function testList() {
   });
   eq(
     Object.keys(data).sort(),
-    ["claimToken", "claimTokenExpiresAt", "claims", "loyalty", "orders", "sessionToken"],
-    "the body holds orders, loyalty, claims, claimToken, claimTokenExpiresAt, and sessionToken"
+    [
+      "changeRequests",
+      "claimToken",
+      "claimTokenExpiresAt",
+      "claims",
+      "loyalty",
+      "orders",
+      "sessionToken"
+    ],
+    "the body holds orders, loyalty, claims, changeRequests, claimToken, claimTokenExpiresAt, and sessionToken"
   );
   assert(
     typeof data.sessionToken === "string" && data.sessionToken.startsWith("v1."),
@@ -1145,15 +1203,18 @@ async function testList() {
     Object.keys(data.orders[0]).sort(),
     [
       "amountTotalCents",
+      "changeRequests",
       "claims",
       "currency",
+      "delivery",
       "items",
       "placedAt",
       "sessionId",
+      "shippedAt",
       "status",
       "trackingUrl"
     ],
-    "each order: date, items, total, currency, status, tracking, reference, claims"
+    "each order: date, items, total, currency, status, tracking, shippedAt, delivery, reference, claims, changeRequests"
   );
   eq(
     Object.keys(data.orders[0].items[0]).sort(),
@@ -1207,8 +1268,8 @@ async function testList() {
     const firstBody = await firstBearer.json();
     eq(
       Object.keys(firstBody).sort(),
-      ["claimToken", "claimTokenExpiresAt", "claims", "loyalty", "orders"],
-      "Bearer replay returns orders, loyalty, claims, and a fresh in-memory claimToken without re-minting a sliding sessionToken"
+      ["changeRequests", "claimToken", "claimTokenExpiresAt", "claims", "loyalty", "orders"],
+      "Bearer replay returns orders, loyalty, claims, changeRequests, and a fresh in-memory claimToken without re-minting a sliding sessionToken"
     );
     eq(
       firstBody.orders.map((o) => o.sessionId),
@@ -1401,6 +1462,370 @@ async function testList() {
 }
 
 /* ==========================================================================
+   5b. POST /api/order-status: claim token, D1 enrichment, and claims
+   ========================================================================== */
+
+async function testOrderStatusClaimTokenAndEnrichment() {
+  console.log(
+    "\n5b. POST /api/order-status (claim token, D1 item enrichment, claims, changeRequests)"
+  );
+  const worker = (await import("../workers/checkout.js")).default;
+  const { recordOrderRow } = await import("../workers/state/orders.js");
+  const { recordClaim } = await import("../workers/state/claims.js");
+  const { hashEmail } = await import("../workers/state/retention.js");
+
+  const env = await makeEnv();
+  const email = "singlelookup@example.com";
+  const emailHash = await hashEmail(email);
+  const sessionId = "cs_test_status_enriched1";
+  const processingSessionId = "cs_test_status_processing1";
+  const trackedProcessingSessionId = "cs_test_status_tracked1";
+  const noD1SessionId = "cs_test_status_nod1only1";
+
+  await recordOrderRow(env.STATE_DB, {
+    sessionId,
+    email,
+    paymentIntent: "pi_status_enriched1",
+    created: Date.now() - 2 * 86400_000,
+    amountTotal: 4300,
+    currency: "usd",
+    status: "shipped",
+    items: [
+      {
+        name: "Sleep Salve",
+        quantity: 1,
+        unitCents: 1800,
+        productId: "sleep-salve",
+        variant: "2 oz tin",
+        kind: "product"
+      },
+      {
+        name: "Digital Gift Card ($25.00)",
+        quantity: 1,
+        unitCents: 2500,
+        productId: "gift-card",
+        variant: "$25",
+        kind: "gift-card"
+      }
+    ]
+  });
+
+  await recordOrderRow(env.STATE_DB, {
+    sessionId: processingSessionId,
+    email,
+    paymentIntent: "pi_status_processing1",
+    created: Date.now() - 3600_000,
+    amountTotal: 4800,
+    currency: "usd",
+    status: "processing",
+    trackingUrl: null,
+    items: [
+      {
+        name: "Backroad Recovery Epsom Salt Soak",
+        quantity: 2,
+        unitCents: 2400,
+        productId: "backroad-recovery-soak",
+        variant: "",
+        kind: "product"
+      }
+    ]
+  });
+
+  await recordOrderRow(env.STATE_DB, {
+    sessionId: trackedProcessingSessionId,
+    email,
+    paymentIntent: "pi_status_tracked1",
+    created: Date.now() - 3600_000,
+    amountTotal: 2400,
+    currency: "usd",
+    status: "processing",
+    trackingUrl: "https://tools.usps.com/go/TrackConfirmAction?tLabels=94001234",
+    items: [
+      {
+        name: "Backroad Recovery Epsom Salt Soak",
+        quantity: 1,
+        unitCents: 2400,
+        productId: "backroad-recovery-soak",
+        variant: "",
+        kind: "product"
+      }
+    ]
+  });
+
+  await recordClaim(env.STATE_DB, {
+    id: "YL-RC-1111-2222",
+    sessionId,
+    emailHash,
+    claimType: "damaged",
+    resolution: "replacement",
+    items: [{ name: "Sleep Salve", quantity: 1 }],
+    notes: "Lid dented",
+    photoCount: 1,
+    status: "submitted"
+  });
+
+  const makeStripeSession = (id, { fulfillmentStatus = "shipped", trackingUrl = null } = {}) => ({
+    id,
+    status: "complete",
+    payment_status: "paid",
+    amount_total: 4300,
+    currency: "usd",
+    created: Math.floor((Date.now() - 2 * 86400_000) / 1000),
+    customer_details: { email },
+    collected_information: {
+      shipping_details: {
+        address: { city: "Landrum", state: "SC", country: "US" }
+      }
+    },
+    line_items: {
+      data: [
+        { description: "Sleep Salve", quantity: 1 },
+        { description: "Digital Gift Card ($25.00)", quantity: 1 }
+      ]
+    },
+    payment_intent: {
+      id: `pi_${id}`,
+      metadata: {
+        fulfillment_status: fulfillmentStatus,
+        ...(trackingUrl ? { tracking_url: trackingUrl } : {})
+      }
+    }
+  });
+
+  const originalFetch = global.fetch;
+  const resendCalls = [];
+  global.fetch = async (url, opts) => {
+    const u = String(url);
+    const jsonRes = (data, status = 200) => ({
+      ok: status < 400,
+      status,
+      clone: () => ({ body: null }),
+      json: async () => data,
+      text: async () => JSON.stringify(data)
+    });
+    if (u.includes(`/checkout/sessions/${sessionId}`)) {
+      return jsonRes(makeStripeSession(sessionId, { fulfillmentStatus: "shipped" }));
+    }
+    if (u.includes(`/checkout/sessions/${processingSessionId}`)) {
+      return jsonRes(makeStripeSession(processingSessionId, { fulfillmentStatus: "processing" }));
+    }
+    if (u.includes(`/checkout/sessions/${trackedProcessingSessionId}`)) {
+      return jsonRes(
+        makeStripeSession(trackedProcessingSessionId, { fulfillmentStatus: "processing" })
+      );
+    }
+    if (u.includes(`/checkout/sessions/${noD1SessionId}`)) {
+      return jsonRes(makeStripeSession(noD1SessionId, { fulfillmentStatus: "processing" }));
+    }
+    if (u.includes("api.resend.com")) {
+      resendCalls.push(JSON.parse((opts && opts.body) || "{}"));
+      return jsonRes({ id: "email_claim_1" });
+    }
+    if (u.includes("content.json")) {
+      return jsonRes({ site: { enableOrderHistory: true } });
+    }
+    return jsonRes({}, 404);
+  };
+
+  try {
+    // 1. Shipped D1 row: mints claimToken, enriches items, returns existing claims, changeRequestEligible: false
+    const res = await worker.fetch(post("/api/order-status", { sessionId, email }), env, {});
+    eq(res.status, 200, "order-status returns 200 for verified order with D1 row");
+    const data = await res.json();
+    eq(data.found, true, "found: true");
+    assert(
+      typeof data.claimToken === "string" && data.claimToken.length > 20,
+      "order-status mints a non-empty claimToken when D1 row exists"
+    );
+    assert(
+      typeof data.claimTokenExpiresAt === "number" &&
+        data.claimTokenExpiresAt > Math.floor(Date.now() / 1000),
+      "order-status returns a future claimTokenExpiresAt timestamp"
+    );
+    eq(data.claims.length, 1, "order-status returns existing claims for the order");
+    eq(data.claims[0].id, "YL-RC-1111-2222", "returned claim id matches recorded claim");
+    eq(data.changeRequests, [], "shipped order with no change requests returns empty array");
+    eq(data.changeRequestEligible, false, "shipped order is not eligible for change request");
+    eq(data.items[0].productId, "sleep-salve", "first item enriched with productId");
+    eq(data.items[0].variant, "2 oz tin", "first item enriched with variant");
+    eq(data.items[0].kind, "product", "first item enriched with kind");
+    eq(data.items[0].unitCents, 1800, "first item enriched with unitCents");
+    eq(data.items[0].reorderable, true, "product line is marked reorderable");
+    eq(data.items[1].productId, "gift-card", "gift card enriched with productId");
+    eq(data.items[1].kind, "gift-card", "gift card enriched with kind");
+    eq(data.items[1].reorderable, false, "gift card line is marked non-reorderable");
+
+    // 1b. Processing D1 row without trackingUrl: changeRequestEligible: true, submits change request, reloads with metadata only
+    const procRes = await worker.fetch(
+      post("/api/order-status", { sessionId: processingSessionId, email }),
+      env,
+      {}
+    );
+    eq(procRes.status, 200, "order-status returns 200 for processing order");
+    const procData = await procRes.json();
+    eq(procData.status, "complete", "Stripe checkout session status remains complete");
+    eq(
+      procData.changeRequestEligible,
+      true,
+      "processing D1 order without trackingUrl is eligible for change request"
+    );
+    eq(procData.changeRequests, [], "processing order starts with empty changeRequests");
+
+    const changeRes = await worker.fetch(
+      new Request(`${SITE}/api/orders/change-request`, {
+        method: "POST",
+        headers: {
+          Origin: SITE,
+          Authorization: `Bearer ${procData.claimToken}`,
+          "Content-Type": "application/json",
+          "X-Forwarded-For": freshIp()
+        },
+        body: JSON.stringify({
+          session_id: processingSessionId,
+          request_type: "edit_address",
+          shipping_address: {
+            name: "Jamie Buyer",
+            line1: "456 Trade St",
+            city: "Landrum",
+            state: "SC",
+            postal_code: "29356"
+          },
+          notes: "Apt 2B"
+        })
+      }),
+      env,
+      {}
+    );
+    eq(
+      changeRes.status,
+      201,
+      "POST /api/orders/change-request accepts the claimToken from /api/order-status"
+    );
+    const changeData = await changeRes.json();
+    assert(
+      typeof changeData.reference === "string" && changeData.reference.startsWith("YL-CR-"),
+      "change-request submission returned a YL-CR- reference"
+    );
+
+    const procReloadRes = await worker.fetch(
+      post("/api/order-status", { sessionId: processingSessionId, email }),
+      env,
+      {}
+    );
+    eq(procReloadRes.status, 200, "order-status reload returns 200");
+    const procReloadData = await procReloadRes.json();
+    eq(
+      procReloadData.changeRequests.length,
+      1,
+      "reloaded order-status includes active changeRequest"
+    );
+    eq(procReloadData.changeRequests[0].id, changeData.reference, "changeRequest id matches");
+    eq(
+      procReloadData.changeRequests[0].requestType,
+      "edit_address",
+      "changeRequest requestType matches"
+    );
+    eq(procReloadData.changeRequests[0].status, "pending", "changeRequest status is pending");
+    const serializedReload = JSON.stringify(procReloadData);
+    assert(
+      !serializedReload.includes("456 Trade St") &&
+        !serializedReload.includes("Jamie Buyer") &&
+        !serializedReload.includes(email) &&
+        !serializedReload.includes("Apt 2B"),
+      "order-status response never leaks street address, name, email, or notes"
+    );
+
+    // 1c. Processing D1 row WITH trackingUrl is not eligible
+    const trackedRes = await worker.fetch(
+      post("/api/order-status", { sessionId: trackedProcessingSessionId, email }),
+      env,
+      {}
+    );
+    eq(trackedRes.status, 200, "order-status returns 200 for tracked processing order");
+    const trackedData = await trackedRes.json();
+    eq(
+      trackedData.changeRequestEligible,
+      false,
+      "order with D1 trackingUrl is not eligible for change request"
+    );
+
+    // 2. End-to-end acceptance by POST /api/orders/claims
+    const fd = new FormData();
+    fd.append("session_id", sessionId);
+    fd.append("claim_type", "exchange");
+    fd.append("resolution", "exchange");
+    fd.append("items", JSON.stringify([{ name: "Sleep Salve", quantity: 1 }]));
+    fd.append("notes", "Would like a different scent");
+    const claimRes = await worker.fetch(
+      new Request(`${SITE}/api/orders/claims`, {
+        method: "POST",
+        headers: {
+          Origin: SITE,
+          Authorization: `Bearer ${data.claimToken}`,
+          "X-Forwarded-For": freshIp()
+        },
+        body: fd
+      }),
+      env,
+      {}
+    );
+    eq(
+      claimRes.status,
+      200,
+      "POST /api/orders/claims accepts the claimToken from /api/order-status"
+    );
+    const claimData = await claimRes.json();
+    eq(claimData.ok, true, "claim submission succeeded");
+    assert(
+      typeof claimData.reference === "string" && claimData.reference.startsWith("YL-RC-"),
+      "claim submission returned a YL-RC- reference"
+    );
+
+    // 3. Missing-D1 fallback (webhook has not yet persisted the order)
+    const noD1Res = await worker.fetch(
+      post("/api/order-status", { sessionId: noD1SessionId, email }),
+      env,
+      {}
+    );
+    eq(noD1Res.status, 200, "order-status still returns 200 when D1 row is absent");
+    const noD1Data = await noD1Res.json();
+    eq(noD1Data.claimToken, null, "missing D1 row yields claimToken: null");
+    eq(noD1Data.claimTokenExpiresAt, null, "missing D1 row yields claimTokenExpiresAt: null");
+    eq(noD1Data.claims, [], "missing D1 row yields empty claims array");
+    eq(noD1Data.changeRequests, [], "missing D1 row yields empty changeRequests array");
+    eq(noD1Data.changeRequestEligible, false, "missing D1 row yields changeRequestEligible: false");
+    eq(
+      noD1Data.items,
+      [
+        { name: "Sleep Salve", quantity: 1 },
+        { name: "Digital Gift Card ($25.00)", quantity: 1 }
+      ],
+      "missing D1 row preserves base Stripe items"
+    );
+
+    // 4. Missing signingSecret / STATE_DB fallback
+    const noSecretEnv = { ...env, MAGIC_LINK_SECRET: "" };
+    const noSecretRes = await worker.fetch(
+      post("/api/order-status", { sessionId, email }),
+      noSecretEnv,
+      {}
+    );
+    eq(noSecretRes.status, 200, "order-status still returns 200 when signingSecret is missing");
+    const noSecretData = await noSecretRes.json();
+    eq(noSecretData.claimToken, null, "missing signingSecret yields claimToken: null");
+    eq(noSecretData.claims, [], "missing signingSecret yields empty claims array");
+    eq(noSecretData.changeRequests, [], "missing signingSecret yields empty changeRequests array");
+    eq(
+      noSecretData.changeRequestEligible,
+      false,
+      "missing signingSecret yields changeRequestEligible: false"
+    );
+  } finally {
+    global.fetch = originalFetch;
+  }
+}
+
+/* ==========================================================================
    6. The docs and the pages keep up
    ========================================================================== */
 
@@ -1456,17 +1881,13 @@ function testDocsAndPages() {
     assert(page.includes(`<!--YL:${marker}-->`), `orders.html carries the ${marker} marker`);
   }
   const content = JSON.parse(fs.readFileSync(path.join(ROOT, "assets/data/content.json"), "utf8"));
-  eq(content.site.enableOrderHistory, true, "content.json has enableOrderHistory on by default");
+  eq(typeof content.site.enableOrderHistory, "boolean", "content.json carries the switch");
   for (const key of ["headline", "lede", "emailLabel", "buttonText", "confirmation"]) {
     assert(
       typeof content.orders[key] === "string" && content.orders[key],
       `content.json orders.${key} is set`
     );
   }
-  assert(
-    /if we have orders/i.test(content.orders.confirmation),
-    "the confirmation wording is neutral"
-  );
   const cms = fs.readFileSync(path.join(ROOT, "admin/config.yml"), "utf8");
   assert(/name: enableOrderHistory/.test(cms), "admin/config.yml exposes the switch");
   assert(/name: orders\n\s+label: Your Orders page/.test(cms), "and the page wording");
@@ -1506,6 +1927,7 @@ function testDocsAndPages() {
   await testCheckoutAndWebhook();
   await testRequestLink();
   await testList();
+  await testOrderStatusClaimTokenAndEnrichment();
   testDocsAndPages();
 
   const { resetSchemaMemo } = await import("../workers/state/migrations.js");

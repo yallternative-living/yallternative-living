@@ -12,16 +12,9 @@ const path = require("path");
 const assert = require("assert");
 
 const ROOT = path.resolve(__dirname, "..");
-
-/* The Journal is a CMS switch. With site.enableJournal false the build leaves
-   journal entries out of search-data.js altogether, so every journal
-   expectation below is derived from the flag rather than hardcoded -- a test
-   that assumes one setting fails the moment the shop owner flips it, and
-   passing for that reason tells us nothing about the search engine. */
 const siteConfig = JSON.parse(
   fs.readFileSync(path.join(ROOT, "assets", "data", "content.json"), "utf8")
 );
-const JOURNAL_ENABLED = !!(siteConfig.site && siteConfig.site.enableJournal);
 
 // Setup mock DOM environment for Node execution
 function createMockElement(tagName = "div") {
@@ -88,7 +81,7 @@ global.localStorage = mockWindow.localStorage;
 global.navigator = { userAgent: "node" };
 
 // Load search index data
-require(path.join(ROOT, "assets", "js", "search-data.js"));
+require(path.join(ROOT, "scripts", "fixtures", "catalog", "search-data.js"));
 
 const mainJs = require(path.join(ROOT, "assets", "js", "main.js"));
 /* Surface 4's word list, read rather than re-typed: the compliance section
@@ -133,18 +126,7 @@ it("search index contains products, journal, events, faq, and synonyms", () => {
     `products count expected >= 19, got ${index.products.length}`
   );
   assert.ok(Array.isArray(index.journal), "journal must be an array");
-  if (JOURNAL_ENABLED) {
-    assert.ok(
-      index.journal.length >= 2,
-      `journal count expected >= 2, got ${index.journal.length}`
-    );
-  } else {
-    assert.strictEqual(
-      index.journal.length,
-      0,
-      `journal is switched off, so the index must carry no articles, got ${index.journal.length}`
-    );
-  }
+  assert.ok(index.journal.length >= 2, `journal count expected >= 2, got ${index.journal.length}`);
   assert.ok(Array.isArray(index.events), "events must be an array");
   assert.ok(index.events.length >= 4, `events count expected >= 4, got ${index.events.length}`);
   assert.ok(Array.isArray(index.faq), "faq must be an array");
@@ -399,11 +381,15 @@ topLevelPages.forEach((pageName) => {
     );
   });
 
-  it(`${pageName} loads search-data.js`, () => {
+  it(`${pageName} omits eager search-data.js and webmcp-tools.js script tags`, () => {
     const html = fs.readFileSync(pagePath, "utf8");
     assert.ok(
-      html.includes("search-data.js"),
-      `${pageName} must include search-data.js script tag`
+      !/<script[^>]+src="[^"]*search-data\.js[^"]*"/i.test(html),
+      `${pageName} must NOT include an eager search-data.js script tag`
+    );
+    assert.ok(
+      !/<script[^>]+src="[^"]*webmcp-tools\.js[^"]*"/i.test(html),
+      `${pageName} must NOT include an eager webmcp-tools.js script tag`
     );
   });
 
@@ -450,7 +436,14 @@ pdpFiles.forEach((pdpFile) => {
       html.includes('id="global-search-modal"'),
       `${pdpFile} must contain #global-search-modal`
     );
-    assert.ok(html.includes("assets/js/search-data.js"), `${pdpFile} must load search-data.js`);
+    assert.ok(
+      !/<script[^>]+src="[^"]*search-data\.js[^"]*"/i.test(html),
+      `${pdpFile} must NOT include an eager search-data.js script tag`
+    );
+    assert.ok(
+      !/<script[^>]+src="[^"]*webmcp-tools\.js[^"]*"/i.test(html),
+      `${pdpFile} must NOT include an eager webmcp-tools.js script tag`
+    );
     assert.ok(
       !/[🌿⚡💧🦟🎁📅]/u.test(
         html.match(/<dialog id="global-search-modal"[\s\S]*?<\/dialog>/)?.[0] || ""
@@ -1037,7 +1030,6 @@ it("main.js and the build share an identical search-chip icon set", () => {
 
 it("content.json search.popularChips is valid CMS copy and names no condition", () => {
   const chips = (siteConfig.search && siteConfig.search.popularChips) || [];
-  assert.ok(chips.length >= 3, "expected at least three popular chips in content.json");
   chips.forEach((c) => {
     assert.ok(c.label && c.query, "chip needs label and query: " + JSON.stringify(c));
     assert.ok(buildModule.SEARCH_CHIP_ICONS[c.icon], "unknown chip icon: " + c.icon);
@@ -1052,8 +1044,10 @@ it("content.json search.popularChips is valid CMS copy and names no condition", 
   const cfg = buildModule.getSearchConfig(siteConfig);
   assert.deepStrictEqual(
     cfg.popularChips.map((c) => c.query),
-    chips.map((c) => c.query.trim()),
-    "getSearchConfig() must keep the CMS chip order"
+    chips.length
+      ? chips.slice(0, 8).map((c) => c.query.trim())
+      : buildModule.DEFAULT_SEARCH_CHIPS.map((c) => c.query),
+    "getSearchConfig() must keep the CMS chip order, and an empty list means the built-in chips"
   );
   // And falls back to the built-in six when the CMS list is empty or missing.
   assert.deepStrictEqual(
@@ -1179,6 +1173,15 @@ it("main.js no-results chips follow window.YL_CONTENT.search and fall back to th
     assert.ok(applied >= 19, `expected >= 19 enriched products, got ${applied}`);
   });
 
+  const savedAutoSyns = index.autoSynonyms;
+  index.autoSynonyms = {
+    sleep: ["bedtime bath", "night soak", "nighttime soak", "bedtime lotion", "night owl"],
+    goth: ["goth charm", "goth keychain", "goth spell bottle"]
+  };
+  if (typeof mainJs._resetRuntimeCachesForTest === "function") {
+    mainJs._resetRuntimeCachesForTest();
+  }
+
   /* The curated rankings the bot's first run overturned. Each one is a query
      whose winner the owner's own words decide. */
   [
@@ -1199,6 +1202,14 @@ it("main.js no-results chips follow window.YL_CONTENT.search and fall back to th
         `'${query}' should still rank ${expected} first, got [${ids.slice(0, 4).join(", ")}]`
       );
     });
+  });
+
+  it("bot autoSynonyms still provide reverse recall when shopper types a bot phrase", () => {
+    const ids = (mainJs.searchGlobal("night owl").products || []).map((prod) => prod.id);
+    assert.ok(
+      ids.indexOf("sleep-salve") !== -1,
+      `'night owl' should surface sleep-salve via reverse autoSynonyms, got [${ids.slice(0, 5).join(", ")}]`
+    );
   });
 
   /* ...and the other half of the bargain: a shopper who types the words only
@@ -1232,7 +1243,280 @@ it("main.js no-results chips follow window.YL_CONTENT.search and fall back to th
   products.forEach(function (p) {
     p.autoKeywords = saved.get(p.id);
   });
+  index.autoSynonyms = savedAutoSyns;
+  if (typeof mainJs._resetRuntimeCachesForTest === "function") {
+    mainJs._resetRuntimeCachesForTest();
+  }
 }
+
+// --- SECTION 14: On-Demand Search Index & Feature-Gated WebMCP Loader ---
+console.log("\n--- 14. On-Demand Search Index & Feature-Gated WebMCP Loader ---");
+
+it("Zero storefront HTML pages (root, products, journal) eagerly include search-data.js or webmcp-tools.js", () => {
+  const rootHtml = fs
+    .readdirSync(ROOT)
+    .filter((f) => f.endsWith(".html"))
+    .map((f) => path.join(ROOT, f));
+  const productHtml = fs
+    .readdirSync(path.join(ROOT, "products"))
+    .filter((f) => f.endsWith(".html"))
+    .map((f) => path.join(ROOT, "products", f));
+  const journalDir = path.join(ROOT, "journal");
+  const journalHtml = fs.existsSync(journalDir)
+    ? fs
+        .readdirSync(journalDir)
+        .filter((f) => f.endsWith(".html"))
+        .map((f) => path.join(journalDir, f))
+    : [];
+  const allHtml = rootHtml.concat(productHtml, journalHtml);
+  assert.ok(allHtml.length >= 40, `Expected >= 40 storefront HTML files, found ${allHtml.length}`);
+
+  const eagerSearch = [];
+  const eagerWebMcp = [];
+  allHtml.forEach((filePath) => {
+    const html = fs.readFileSync(filePath, "utf8");
+    const rel = path.relative(ROOT, filePath);
+    if (/<script[^>]+src="[^"]*search-data\.js[^"]*"/i.test(html)) eagerSearch.push(rel);
+    if (/<script[^>]+src="[^"]*webmcp-tools\.js[^"]*"/i.test(html)) eagerWebMcp.push(rel);
+  });
+
+  assert.deepStrictEqual(
+    eagerSearch,
+    [],
+    `Storefront HTML must not eagerly load search-data.js: ${eagerSearch.join(", ")}`
+  );
+  assert.deepStrictEqual(
+    eagerWebMcp,
+    [],
+    `Storefront HTML must not eagerly load webmcp-tools.js: ${eagerWebMcp.join(", ")}`
+  );
+});
+
+it("ensureWebMcpLoaded injects /assets/js/webmcp-tools.js?v=2.0 when navigator.modelContext.registerTool exists", () => {
+  const appended = [];
+  const mockDoc = {
+    head: {
+      appendChild: (el) => {
+        appended.push(el);
+      }
+    },
+    querySelector: () => null,
+    createElement: (tag) => ({ tagName: tag.toUpperCase(), src: "", async: false })
+  };
+
+  const loaded = mainJs.ensureWebMcpLoaded({
+    document: mockDoc,
+    navigator: { modelContext: { registerTool: () => {} } },
+    window: {}
+  });
+
+  assert.strictEqual(loaded, true, "ensureWebMcpLoaded should return true when supported");
+  assert.strictEqual(appended.length, 1, "should append exactly one script element");
+  assert.strictEqual(appended[0].src, "/assets/js/webmcp-tools.js?v=2.0");
+  assert.strictEqual(appended[0].async, true, "injected WebMCP script must be async");
+});
+
+it("ensureWebMcpLoaded also supports document.modelContext.registerTool and skips duplicates", () => {
+  const appended = [];
+  const mockDoc = {
+    modelContext: { registerTool: () => {} },
+    head: {
+      appendChild: (el) => {
+        appended.push(el);
+      }
+    },
+    querySelector: () => (appended.length ? appended[0] : null),
+    createElement: (tag) => ({ tagName: tag.toUpperCase(), src: "", async: false })
+  };
+
+  assert.strictEqual(
+    mainJs.ensureWebMcpLoaded({ document: mockDoc, navigator: {}, window: {} }),
+    true
+  );
+  assert.strictEqual(
+    mainJs.ensureWebMcpLoaded({ document: mockDoc, navigator: {}, window: {} }),
+    false,
+    "should not inject duplicate webmcp-tools.js script"
+  );
+  assert.strictEqual(appended.length, 1);
+
+  const appended2 = [];
+  assert.strictEqual(
+    mainJs.ensureWebMcpLoaded({
+      document: {
+        head: { appendChild: (el) => appended2.push(el) },
+        querySelector: () => null,
+        createElement: (tag) => ({ tagName: tag.toUpperCase(), src: "", async: false })
+      },
+      navigator: { modelContext: { registerTool: () => {} } },
+      window: { YL_WEBMCP: {} }
+    }),
+    false,
+    "should skip injection when window.YL_WEBMCP is already loaded"
+  );
+  assert.strictEqual(appended2.length, 0);
+});
+
+it("ensureWebMcpLoaded injects nothing when modelContext.registerTool is absent", () => {
+  const appended = [];
+  const mockDoc = {
+    head: {
+      appendChild: (el) => {
+        appended.push(el);
+      }
+    },
+    querySelector: () => null,
+    createElement: (tag) => ({ tagName: tag.toUpperCase(), src: "", async: false })
+  };
+
+  assert.strictEqual(
+    mainJs.ensureWebMcpLoaded({ document: mockDoc, navigator: {}, window: {} }),
+    false
+  );
+  assert.strictEqual(
+    mainJs.ensureWebMcpLoaded({
+      document: mockDoc,
+      navigator: { modelContext: {} },
+      window: {}
+    }),
+    false
+  );
+  assert.strictEqual(appended.length, 0, "must not inject any script when WebMCP is unsupported");
+});
+
+it("ensureSearchIndexLoaded injects /assets/js/search-data.js?v=2.0 on demand when index is absent", () => {
+  const savedIndex = global.window.YL_SEARCH_INDEX;
+  const savedDoc = global.document;
+  const appended = [];
+  try {
+    delete global.window.YL_SEARCH_INDEX;
+    global.document = {
+      head: {
+        appendChild: (el) => {
+          appended.push(el);
+          global.window.YL_SEARCH_INDEX = savedIndex;
+          if (el._listeners && el._listeners.load) {
+            el._listeners.load();
+          }
+        }
+      },
+      querySelector: () => null,
+      createElement: (tag) => ({
+        tagName: tag.toUpperCase(),
+        src: "",
+        async: false,
+        _listeners: {},
+        addEventListener: function (ev, fn) {
+          this._listeners[ev] = fn;
+        }
+      })
+    };
+
+    const p = mainJs.ensureSearchIndexLoaded();
+    assert.ok(p && typeof p.then === "function", "ensureSearchIndexLoaded must return a Promise");
+    assert.strictEqual(appended.length, 1, "should inject search-data.js script once");
+    assert.strictEqual(appended[0].src, "/assets/js/search-data.js?v=2.0");
+    assert.strictEqual(appended[0].async, true, "injected search-data.js script must be async");
+  } finally {
+    global.window.YL_SEARCH_INDEX = savedIndex;
+    global.document = savedDoc;
+  }
+});
+
+it("404.html exposes inline search trigger and popular search chips inside main", () => {
+  const html = fs.readFileSync(path.join(ROOT, "404.html"), "utf8");
+  const mainMatch = /<main\b[^>]*>([\s\S]*?)<\/main>/.exec(html);
+  assert.ok(mainMatch, "404.html must contain <main>");
+  const mainHtml = mainMatch[1];
+  assert.ok(
+    mainHtml.includes('data-action="open-global-search"'),
+    "404.html <main> must contain inline open-global-search trigger"
+  );
+  const inlineChips = mainHtml.match(/class="search-chip"[^>]*data-search-query="[^"]+"/g) || [];
+  assert.ok(
+    inlineChips.length >= 5,
+    `404.html <main> must contain at least 5 inline .search-chip buttons, got ${inlineChips.length}`
+  );
+});
+
+it("clicking an inline .search-chip opens closed #global-search-modal with the chip query", () => {
+  const savedDoc = global.document;
+  const savedRefresh = global.window.YL_REFRESH_STOCK;
+  const clickListeners = [];
+  const modal = createMockElement("dialog");
+  let showModalCalls = 0;
+  modal.showModal = () => {
+    showModalCalls++;
+    modal.setAttribute("open", "");
+  };
+  modal.close = () => {
+    modal.removeAttribute("open");
+  };
+  const input = createMockElement("input");
+  input.value = "";
+  input.focus = () => {};
+  input.select = () => {};
+  const clearBtn = createMockElement("button");
+  const closeBtn = createMockElement("button");
+  const chipsSection = createMockElement("div");
+  const resultsList = createMockElement("div");
+  const resultCount = createMockElement("div");
+  const byIdMap = {
+    "global-search-modal": modal,
+    globalSearchInput: input,
+    globalSearchClearBtn: clearBtn,
+    globalSearchCloseBtn: closeBtn,
+    globalSearchChipsSection: chipsSection,
+    globalSearchResultsList: resultsList,
+    globalSearchResultCount: resultCount
+  };
+  try {
+    global.window.YL_REFRESH_STOCK = () => {};
+    global.document = {
+      documentElement: createMockElement("html"),
+      body: createMockElement("body"),
+      activeElement: null,
+      getElementById: (id) => byIdMap[id] || null,
+      querySelector: () => null,
+      querySelectorAll: () => [],
+      createElement: (tag) => createMockElement(tag),
+      addEventListener: (ev, fn) => {
+        if (ev === "click") clickListeners.push(fn);
+      }
+    };
+
+    mainJs.initGlobalSearchModal();
+    assert.ok(clickListeners.length > 0, "initGlobalSearchModal must bind document click handler");
+
+    const chip = createMockElement("button");
+    chip.setAttribute("data-search-query", "soak");
+    let prevented = false;
+    clickListeners[clickListeners.length - 1]({
+      target: {
+        closest: (sel) => (sel === ".search-chip" ? chip : null)
+      },
+      preventDefault: () => {
+        prevented = true;
+      }
+    });
+
+    assert.strictEqual(prevented, true, "inline chip click must prevent default");
+    assert.strictEqual(showModalCalls, 1, "inline chip click must open closed global search modal");
+    assert.strictEqual(
+      modal.hasAttribute("open"),
+      true,
+      "modal must be open after inline chip click"
+    );
+    assert.strictEqual(input.value, "soak", "input must be populated with chip query");
+    assert.ok(
+      resultsList.innerHTML.includes("Backroad"),
+      "search results must render for the chip query"
+    );
+  } finally {
+    global.document = savedDoc;
+    global.window.YL_REFRESH_STOCK = savedRefresh;
+  }
+});
 
 console.log(`\n==================================================`);
 console.log(`Global Search Tests: ${passed} passed, ${failed} failed.`);

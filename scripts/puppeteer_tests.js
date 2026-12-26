@@ -363,7 +363,7 @@ function createStaticServer(port = 8082) {
         upcoming: [],
         hero: "Stay tuned for new confirmed market dates! | Handcrafted in Landrum, SC",
         spans: { days: false, hours: false, minutes: false },
-        banner: "Check back soon for upcoming market appearances!"
+        bannerHidden: true
       }
     ];
     for (const state of tickerStates) {
@@ -415,8 +415,12 @@ function createStaticServer(port = 8082) {
           .catch(() => null);
 
         await tickerPage.goto(`${url}/events.html`, { waitUntil: "networkidle2" });
-        const bannerText = await tickerPage
-          .$eval("#eventsCountdownBanner", (el) => el.textContent.replace(/\s+/g, " ").trim())
+        const bannerInfo = await tickerPage
+          .$eval("#eventsCountdownBanner", (el) => ({
+            text: el.textContent.replace(/\s+/g, " ").trim(),
+            hidden: el.hidden === true,
+            height: Math.round(el.getBoundingClientRect().height)
+          }))
           .catch(() => null);
 
         const problems = [];
@@ -440,17 +444,27 @@ function createStaticServer(port = 8082) {
             }
           }
         }
-        if (bannerText === null) {
+        if (bannerInfo === null) {
           problems.push("#eventsCountdownBanner missing on events.html");
-        } else if (!bannerText.includes(state.banner)) {
-          problems.push(`banner read "${bannerText}", expected it to contain "${state.banner}"`);
+        } else if (state.bannerHidden) {
+          if (!bannerInfo.hidden || bannerInfo.height !== 0 || bannerInfo.text !== "") {
+            problems.push(
+              `expected #eventsCountdownBanner hidden with 0 height (got hidden=${bannerInfo.hidden}, height=${bannerInfo.height}, text="${bannerInfo.text}")`
+            );
+          }
+        } else if (!bannerInfo.text.includes(state.banner)) {
+          problems.push(
+            `banner read "${bannerInfo.text}", expected it to contain "${state.banner}"`
+          );
         }
 
         if (problems.length) {
           console.log(`❌ Countdown ticker, ${state.label}: ${problems.join("; ")}.`);
           exitCode = 1;
         } else {
-          console.log(`✅ Countdown ticker, ${state.label}: "${hero.text}" / "${state.banner}".`);
+          console.log(
+            `✅ Countdown ticker, ${state.label}: "${hero.text}" / "${state.bannerHidden ? "hidden" : state.banner}".`
+          );
         }
       } finally {
         await context.close();
@@ -1028,22 +1042,24 @@ function createStaticServer(port = 8082) {
     );
     console.log("✅ Cmd+K / Ctrl+K keyboard shortcut toggles search modal closed.");
 
-    // 9.3 Guarded Slash (/) Shortcut
-    console.log("  -- 9.3 Guarded Slash (/) Shortcut --");
-    // When body is focused, pressing / opens modal
+    // 9.3 Bare Slash (/) Does Not Hijack Input (WCAG 2.2 SC 2.1.4)
+    console.log("  -- 9.3 Bare Slash (/) Disabled (WCAG 2.2 SC 2.1.4) --");
+    // When body is focused, pressing bare '/' must NOT open modal
     // eslint-disable-next-line no-undef
     await page.evaluate(() => document.body.focus());
     await page.keyboard.press("Slash");
-    await page.waitForSelector("#global-search-modal[open]", { visible: true, timeout: 5000 });
-    console.log("✅ Unfocused '/' keypress opens search modal.");
-
-    // Close modal
-    await page.keyboard.press("Escape");
-    await page.waitForFunction(
-      // eslint-disable-next-line no-undef
-      () => !document.getElementById("global-search-modal").hasAttribute("open"),
-      { timeout: 5000 }
-    );
+    const slashOnBodyModalClosed = await page.evaluate(() => {
+      /* eslint-disable no-undef */
+      const modal = document.getElementById("global-search-modal");
+      return !modal || (!modal.hasAttribute("open") && !modal.open);
+      /* eslint-enable no-undef */
+    });
+    if (slashOnBodyModalClosed) {
+      console.log("✅ Unfocused '/' keypress does not open search modal (WCAG 2.1.4).");
+    } else {
+      console.log("❌ Unfocused '/' keypress unexpectedly opened search modal.");
+      exitCode = 1;
+    }
 
     // Focus an input and verify '/' does NOT open modal and enters '/' in input.
     // The main page may still be on order-status.html from the H-6 block, and
@@ -1552,22 +1568,18 @@ function createStaticServer(port = 8082) {
 
     // 10.4 Select Spanish (es)
     await page.click('.lang-option[data-lang="es"]');
-    /* Waits on the per-element marks, not on <html lang>: the document stays
-       English on purpose while coverage is partial (WCAG 3.1.1). */
     await page.waitForFunction(
       () =>
         /* eslint-disable-next-line no-undef */
-        document.querySelector('[lang="es"]:not(.lang-option):not(#mobileLangSelect option)') !==
-        null,
+        document.documentElement.getAttribute("lang") === "es",
       { timeout: 3000 }
     );
 
     const esState = await page.evaluate(() => {
       /* eslint-disable no-undef */
       const docLang = document.documentElement.getAttribute("lang");
-      const markedEs = document.querySelectorAll(
-        '[lang="es"]:not(.lang-option):not(#mobileLangSelect option)'
-      ).length;
+      const dropdownLabel = document.getElementById("langDropdown")?.getAttribute("aria-label");
+      const toggleLabel = document.querySelector(".lang-toggle")?.getAttribute("aria-label");
       const savedLang = localStorage.getItem("yl-lang");
       const currentCode = document.querySelector(".lang-current-code")?.textContent;
       const navLinks = Array.from(document.querySelectorAll(".nav-links a")).map((a) =>
@@ -1578,20 +1590,30 @@ function createStaticServer(port = 8082) {
         document.querySelector(".brand")?.textContent.trim() ||
         "";
       const cookies = document.cookie;
-      return { docLang, markedEs, savedLang, currentCode, navLinks, brandLogo, cookies };
+      return {
+        docLang,
+        dropdownLabel,
+        toggleLabel,
+        savedLang,
+        currentCode,
+        navLinks,
+        brandLogo,
+        cookies
+      };
       /* eslint-enable no-undef */
     });
 
     if (
-      esState.docLang === "en" &&
-      esState.markedEs > 0 &&
+      esState.docLang === "es" &&
+      esState.dropdownLabel === "Seleccionar idioma" &&
+      esState.toggleLabel === "Seleccionar idioma, idioma actual ES, Español" &&
       esState.savedLang === "es" &&
       esState.currentCode === "ES" &&
       esState.navLinks.includes("Tienda") &&
       esState.brandLogo.includes("Y'allternative")
     ) {
       console.log(
-        `✅ Spanish translation verified in-place: <html lang> still en, ${esState.markedEs} elements marked lang=es, code=ES, 'Tienda' translated, brand preserved.`
+        "✅ Spanish translation verified in-place: <html lang='es'>, localized switcher ARIA labels, code=ES, 'Tienda' translated, brand preserved."
       );
     } else {
       console.log("❌ Spanish translation state mismatch:", esState);
@@ -1614,34 +1636,31 @@ function createStaticServer(port = 8082) {
     await page.click(".lang-toggle");
     await page.waitForSelector(".lang-dropdown.open", { timeout: 3000 });
     await page.click('.lang-option[data-lang="en"]');
-    /* Restoring English means the marks come OFF again -- a leftover lang
-       attribute is a wrong announcement outliving its translation. */
     await page.waitForFunction(
       () =>
         /* eslint-disable-next-line no-undef */
-        document.querySelector('[lang="es"]:not(.lang-option):not(#mobileLangSelect option)') ===
-        null,
+        document.documentElement.getAttribute("lang") === "en",
       { timeout: 3000 }
     );
 
     const enState = await page.evaluate(() => {
       /* eslint-disable no-undef */
       const docLang = document.documentElement.getAttribute("lang");
-      const markedEs = document.querySelectorAll(
-        '[lang="es"]:not(.lang-option):not(#mobileLangSelect option)'
+      const leftoverMarks = document.querySelectorAll(
+        "body [lang]:not(.lang-option):not(#mobileLangSelect option)"
       ).length;
       const savedLang = localStorage.getItem("yl-lang");
       const currentCode = document.querySelector(".lang-current-code")?.textContent;
       const navLinks = Array.from(document.querySelectorAll(".nav-links a")).map((a) =>
         a.textContent.trim()
       );
-      return { docLang, markedEs, savedLang, currentCode, navLinks };
+      return { docLang, leftoverMarks, savedLang, currentCode, navLinks };
       /* eslint-enable no-undef */
     });
 
     if (
       enState.docLang === "en" &&
-      enState.markedEs === 0 &&
+      enState.leftoverMarks === 0 &&
       enState.savedLang === "en" &&
       enState.currentCode === "EN" &&
       enState.navLinks.includes("Shop")
@@ -1922,23 +1941,27 @@ function createStaticServer(port = 8082) {
         const click = await pdp.evaluate(async () => {
           const modal = document.querySelector("#lightboxRitualWrap #modalRitualSection");
           const page = document.getElementById("pdpRitualSection");
-          const labels = modal.querySelectorAll("label.pdp-ritual-item");
-          const label = Array.from(labels).find((l) => {
-            const cb = l.querySelector(".pdp-ritual-checkbox");
+          const tiles = modal.querySelectorAll(".pdp-ritual-item");
+          const tile = Array.from(tiles).find((t) => {
+            const cb = t.querySelector(".pdp-ritual-checkbox");
             return cb && !cb.disabled;
           });
-          if (!label) return { missing: true };
-          const own = label.querySelector(".pdp-ritual-checkbox");
-          const pid = label.getAttribute("data-product-id");
+          if (!tile) return { missing: true };
+          const own = tile.querySelector(".pdp-ritual-checkbox");
+          const pid = tile.getAttribute("data-product-id");
           const pageRow = page.querySelector('.pdp-ritual-item[data-product-id="' + pid + '"]');
           const pageBox = pageRow && pageRow.querySelector(".pdp-ritual-checkbox");
           const total = () => modal.querySelector(".pdp-ritual-total-price").textContent.trim();
           const before = { own: own.checked, page: pageBox && pageBox.checked, total: total() };
-          (label.querySelector(".pdp-ritual-item-name") || label).click();
+          const nameEl = tile.querySelector(".pdp-ritual-item-name");
+          if (nameEl) nameEl.click();
+          const afterNameClick = own.checked;
+          own.click();
           await new Promise((r) => setTimeout(r, 200));
           return {
             pid,
             before,
+            afterNameClick,
             after: { own: own.checked, page: pageBox && pageBox.checked, total: total() },
             pageBoxFound: !!pageBox
           };
@@ -1947,15 +1970,16 @@ function createStaticServer(port = 8082) {
           !click.missing &&
           click.pageBoxFound &&
           click.before.own === true &&
+          click.afterNameClick === true &&
           click.after.own === false &&
           click.after.page === click.before.page &&
           click.after.total !== click.before.total
         ) {
           console.log(
-            `✅ Lightbox label toggles its own ${click.pid} box (total ${click.before.total} -> ${click.after.total}); the page's box is untouched.`
+            `✅ Lightbox checkbox toggles its own ${click.pid} box (total ${click.before.total} -> ${click.after.total}); name click and page box are untouched.`
           );
         } else {
-          console.log("❌ Lightbox ritual label toggled the wrong checkbox:", click);
+          console.log("❌ Lightbox ritual checkbox interaction failed:", click);
           exitCode = 1;
         }
       } catch (e) {

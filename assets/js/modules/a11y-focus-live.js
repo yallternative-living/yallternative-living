@@ -1,0 +1,334 @@
+/* global module */
+/**
+ * @fileoverview Shared focus restoration and persistent live-region helper
+ * for Y'allternative Living storefront scripts.
+ *
+ * Loaded with `defer` before `main.js` and `cart.js` (exposing `window.YL_A11y`)
+ * and `require()`d in Node unit tests with zero DOM side effects on load.
+ */
+(function (root) {
+  "use strict";
+
+  function focusQuietly(el) {
+    if (!el || typeof el.focus !== "function") return false;
+    try {
+      el.focus({ preventScroll: true });
+    } catch {
+      try {
+        el.focus();
+      } catch {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  function isFocusable(el) {
+    if (!el || typeof el.focus !== "function") return false;
+    if (el.isConnected === false) return false;
+    if (el.disabled || el.hidden) return false;
+    if (typeof el.getAttribute === "function") {
+      if (el.getAttribute("aria-hidden") === "true") return false;
+      if (el.hasAttribute && el.hasAttribute("inert")) return false;
+    }
+    if (typeof el.closest === "function") {
+      if (el.closest("[hidden], [inert], [aria-hidden='true']")) return false;
+    }
+    if (typeof el.getClientRects === "function" && el.getClientRects().length === 0) {
+      return false;
+    }
+    if (typeof window !== "undefined" && typeof window.getComputedStyle === "function") {
+      try {
+        var style = window.getComputedStyle(el);
+        if (style && (style.display === "none" || style.visibility === "hidden")) {
+          return false;
+        }
+      } catch {
+        /* ignore computed style errors in synthetic DOMs */
+      }
+    }
+    return true;
+  }
+
+  function escapeSelectorValue(value) {
+    var str = String(value == null ? "" : value);
+    if (typeof CSS !== "undefined" && CSS && typeof CSS.escape === "function") {
+      return CSS.escape(str);
+    }
+    return str.replace(/([!"#$%&'()*+,./:;<=>?@[\\\]^`{|}~\s])/g, "\\$1");
+  }
+
+  function escapeAttrValue(value) {
+    return String(value == null ? "" : value)
+      .replace(/\\/g, "\\\\")
+      .replace(/"/g, '\\"');
+  }
+
+  function buildSelector(el) {
+    if (!el || el.nodeType !== 1) return "";
+    if (el.id) return "#" + escapeSelectorValue(el.id);
+
+    var tag = el.tagName ? el.tagName.toLowerCase() : "";
+    if (typeof el.getAttribute === "function") {
+      var cartAction = el.getAttribute("data-cart-action");
+      var cartKey = el.getAttribute("data-key");
+      if (cartAction && cartKey) {
+        return (
+          '[data-cart-action="' +
+          escapeAttrValue(cartAction) +
+          '"][data-key="' +
+          escapeAttrValue(cartKey) +
+          '"]'
+        );
+      }
+      var gcCode = el.getAttribute("data-gc-code");
+      if (gcCode) {
+        return '[data-gc-code="' + escapeAttrValue(gcCode) + '"]';
+      }
+      var compareRemove = el.getAttribute("data-compare-remove");
+      if (compareRemove) {
+        return '[data-compare-remove="' + escapeAttrValue(compareRemove) + '"]';
+      }
+      var name = el.getAttribute("name");
+      if (name && tag) {
+        return tag + '[name="' + escapeAttrValue(name) + '"]';
+      }
+    }
+
+    if (typeof el.className === "string" && el.className.trim()) {
+      var classes = el.className
+        .trim()
+        .split(/\s+/)
+        .filter(Boolean)
+        .map(function (c) {
+          return "." + escapeSelectorValue(c);
+        })
+        .join("");
+      if (classes) return (tag || "") + classes;
+    }
+
+    return tag;
+  }
+
+  function captureFocus(container) {
+    if (typeof document === "undefined") return null;
+    var active = document.activeElement;
+    if (!active || active === document.body || active === document.documentElement) {
+      return null;
+    }
+    if (container && typeof container.contains === "function" && !container.contains(active)) {
+      return null;
+    }
+    var tagName = active.tagName ? active.tagName.toLowerCase() : "";
+    var type = typeof active.type === "string" ? active.type.toLowerCase() : "";
+    var isTextInput =
+      tagName === "textarea" ||
+      (tagName === "input" && /^(text|email|search|tel|url|password)$/.test(type));
+
+    var selectionStart = null;
+    var selectionEnd = null;
+    if (isTextInput) {
+      try {
+        selectionStart = typeof active.selectionStart === "number" ? active.selectionStart : null;
+        selectionEnd = typeof active.selectionEnd === "number" ? active.selectionEnd : null;
+      } catch {
+        selectionStart = null;
+        selectionEnd = null;
+      }
+    }
+
+    return {
+      element: active,
+      id: active.id || "",
+      selector: buildSelector(active),
+      tagName: tagName,
+      type: type,
+      isTextInput: isTextInput,
+      value: isTextInput ? active.value : undefined,
+      selectionStart: selectionStart,
+      selectionEnd: selectionEnd
+    };
+  }
+
+  function resolveCandidate(candidate, queryRoot) {
+    if (!candidate) return null;
+    if (typeof candidate === "string") {
+      if (!queryRoot || typeof queryRoot.querySelector !== "function") return null;
+      try {
+        return queryRoot.querySelector(candidate);
+      } catch {
+        return null;
+      }
+    }
+    if (typeof candidate === "object" && typeof candidate.focus === "function") {
+      return candidate;
+    }
+    return null;
+  }
+
+  function focusFallback(candidates, options) {
+    var opts = options && typeof options === "object" ? options : {};
+    var queryRoot = opts.root || (typeof document !== "undefined" ? document : null);
+    var allowProgrammatic = !!opts.allowProgrammatic;
+    var list = Array.isArray(candidates) ? candidates : [candidates];
+
+    for (var i = 0; i < list.length; i++) {
+      var el = resolveCandidate(list[i], queryRoot);
+      if (!el) continue;
+      if (isFocusable(el)) {
+        if (focusQuietly(el)) return true;
+      } else if (
+        allowProgrammatic &&
+        el.isConnected !== false &&
+        !el.hidden &&
+        typeof el.setAttribute === "function" &&
+        typeof el.focus === "function"
+      ) {
+        if (typeof el.closest === "function" && el.closest("[hidden], [inert]")) continue;
+        el.setAttribute("tabindex", "-1");
+        if (focusQuietly(el)) return true;
+      }
+    }
+    return false;
+  }
+
+  function restoreFocus(target, options) {
+    var opts = options && typeof options === "object" ? options : {};
+    var queryRoot = opts.root || (typeof document !== "undefined" ? document : null);
+    var el = null;
+
+    if (target && typeof target === "object" && typeof target.focus !== "function") {
+      if (
+        target.id &&
+        typeof document !== "undefined" &&
+        typeof document.getElementById === "function"
+      ) {
+        var byIdEl = document.getElementById(target.id);
+        if (
+          byIdEl &&
+          (!opts.root || (typeof opts.root.contains === "function" && opts.root.contains(byIdEl)))
+        ) {
+          el = byIdEl;
+        }
+      }
+      if (!el && target.selector) {
+        el = resolveCandidate(target.selector, queryRoot);
+      }
+      if (!el && target.element && target.element.isConnected !== false) {
+        el = target.element;
+      }
+      if (el && isFocusable(el)) {
+        if (target.isTextInput && el !== target.element && typeof target.value === "string") {
+          el.value = target.value;
+        }
+        var focused = focusQuietly(el);
+        if (
+          focused &&
+          target.isTextInput &&
+          target.selectionStart !== null &&
+          typeof el.setSelectionRange === "function"
+        ) {
+          try {
+            el.setSelectionRange(target.selectionStart, target.selectionEnd);
+          } catch {
+            /* ignore inputs that disallow selection ranges */
+          }
+        }
+        if (focused) return true;
+      }
+    } else if (target) {
+      el = resolveCandidate(target, queryRoot);
+      if (el && isFocusable(el)) {
+        if (focusQuietly(el)) return true;
+      }
+    }
+
+    if (opts.fallback) {
+      return focusFallback(opts.fallback, opts);
+    }
+    return false;
+  }
+
+  function ensureLiveRegion(options) {
+    if (typeof document === "undefined") return null;
+    var opts = options && typeof options === "object" ? options : {};
+    if (opts.id && typeof document.getElementById === "function") {
+      var existing = document.getElementById(opts.id);
+      if (existing) return existing;
+    }
+    var tag = opts.tagName || "span";
+    var el = document.createElement(tag);
+    if (opts.id) el.id = opts.id;
+    if (opts.className) el.className = opts.className;
+    el.setAttribute("role", opts.role || "status");
+    el.setAttribute("aria-live", opts.live || "polite");
+    el.setAttribute("aria-atomic", opts.atomic === false ? "false" : "true");
+    var parent = opts.parent || document.body;
+    if (parent && typeof parent.appendChild === "function") {
+      parent.appendChild(el);
+    }
+    return el;
+  }
+
+  function updateLiveRegion(regionEl, text) {
+    if (!regionEl) return false;
+    var next = text == null ? "" : String(text);
+    if (regionEl.textContent !== next) {
+      regionEl.textContent = next;
+    }
+    return true;
+  }
+
+  function trapTabFocus(e, container) {
+    if (!e || e.key !== "Tab" || !container || typeof container.querySelectorAll !== "function") {
+      return false;
+    }
+    var focusables = Array.from(
+      container.querySelectorAll(
+        'button, a[href], input, select, textarea, [tabindex]:not([tabindex="-1"])'
+      )
+    ).filter(isFocusable);
+    if (!focusables.length) return false;
+    var first = focusables[0];
+    var last = focusables[focusables.length - 1];
+    if (e.shiftKey) {
+      if (document.activeElement === first) {
+        e.preventDefault();
+        last.focus();
+        return true;
+      }
+    } else if (document.activeElement === last) {
+      e.preventDefault();
+      first.focus();
+      return true;
+    }
+    return false;
+  }
+
+  var api = {
+    focusQuietly: focusQuietly,
+    isFocusable: isFocusable,
+    trapTabFocus: trapTabFocus,
+    buildSelector: buildSelector,
+    captureFocus: captureFocus,
+    restoreFocus: restoreFocus,
+    focusFallback: focusFallback,
+    ensureLiveRegion: ensureLiveRegion,
+    updateLiveRegion: updateLiveRegion
+  };
+
+  if (root) {
+    root.YL_A11y = api;
+  }
+  if (typeof module !== "undefined" && module.exports) {
+    module.exports = api;
+  }
+})(
+  typeof window !== "undefined"
+    ? window
+    : typeof self !== "undefined"
+      ? self
+      : typeof globalThis !== "undefined"
+        ? globalThis
+        : this
+);

@@ -372,12 +372,305 @@ async function run() {
           headers: { "Content-Type": "application/json", Origin: SITE },
           body: JSON.stringify({
             items: [{ id: sampleProduct.id, qty: 1 }],
-            giftCardCode: "YALL-ABCD-EFGH-2345"
+            giftCardCode: "YALL-ABCD-EFGH-2345",
+            shippingAddress: { country: "US", state: "SC", postal_code: "29356" }
           })
         });
         const res = await worker.fetch(req, env, { waitUntil() {} });
         assert.strictEqual(res.status, 409, "returns 409 on gift-card ledger conflict");
         assert.strictEqual(canceledPi, true, "cancels created PaymentIntent on unwind");
+      } finally {
+        global.fetch = origFetch;
+      }
+    }
+  );
+
+  await checkAsync(
+    "POST /api/express-checkout create rejects omitted or incomplete US shippingAddress for physical orders without calling Stripe",
+    async () => {
+      const origFetch = global.fetch;
+      let stripePiCalled = false;
+      try {
+        global.fetch = makeFetchMock(async (url) => {
+          if (url.includes("/v1/payment_intents")) {
+            stripePiCalled = true;
+            return new Response(
+              JSON.stringify({ id: "pi_should_never_create", client_secret: "secret" }),
+              { status: 200 }
+            );
+          }
+          return null;
+        });
+
+        const invalidCases = [
+          {
+            label: "omitted shippingAddress",
+            body: { action: "create", items: [{ id: "miracle-balm", qty: 1 }] }
+          },
+          {
+            label: "empty object {}",
+            body: {
+              action: "create",
+              items: [{ id: sampleProduct.id, qty: 1 }],
+              shippingAddress: {}
+            }
+          },
+          {
+            label: "whitespace-only fields",
+            body: {
+              action: "create",
+              items: [{ id: sampleProduct.id, qty: 1 }],
+              shippingAddress: { country: "  ", state: " ", postal_code: "   " }
+            }
+          },
+          {
+            label: "missing postal_code",
+            body: {
+              action: "create",
+              items: [{ id: sampleProduct.id, qty: 1 }],
+              shippingAddress: { country: "US", state: "SC" }
+            }
+          },
+          {
+            label: "missing state",
+            body: {
+              action: "create",
+              items: [{ id: sampleProduct.id, qty: 1 }],
+              shippingAddress: { country: "US", postal_code: "29356" }
+            }
+          },
+          {
+            label: "missing country",
+            body: {
+              action: "create",
+              items: [{ id: sampleProduct.id, qty: 1 }],
+              shippingAddress: { state: "SC", postal_code: "29356" }
+            }
+          },
+          {
+            label: "non-US country",
+            body: {
+              action: "create",
+              items: [{ id: sampleProduct.id, qty: 1 }],
+              shippingAddress: { country: "CA", state: "ON", postal_code: "M5V" }
+            }
+          }
+        ];
+
+        for (const taxFlag of ["true", "false"]) {
+          const env = {
+            SITE_ORIGIN: SITE,
+            STRIPE_SECRET_KEY: "sk_test_express",
+            STRIPE_TAX_ENABLED: taxFlag
+          };
+          for (const tc of invalidCases) {
+            const req = new Request(`${SITE}/api/express-checkout`, {
+              method: "POST",
+              headers: { "Content-Type": "application/json", Origin: SITE },
+              body: JSON.stringify(tc.body)
+            });
+            const res = await worker.fetch(req, env, { waitUntil() {} });
+            const data = await res.json();
+            assert.strictEqual(
+              res.status,
+              400,
+              `expected 400 for ${tc.label} (tax=${taxFlag}), got ${res.status}: ${JSON.stringify(data)}`
+            );
+            assert(
+              typeof data.error === "string" && data.error.length > 0,
+              `expected shopper error message for ${tc.label}`
+            );
+          }
+        }
+        assert.strictEqual(stripePiCalled, false, "/v1/payment_intents must never be called");
+      } finally {
+        global.fetch = origFetch;
+      }
+    }
+  );
+
+  await checkAsync(
+    "POST /api/express-checkout quote allows omitted or partial US shippingAddress without street lines",
+    async () => {
+      const origFetch = global.fetch;
+      try {
+        global.fetch = makeFetchMock();
+        const env = {
+          SITE_ORIGIN: SITE,
+          STRIPE_SECRET_KEY: "sk_test_express",
+          STRIPE_TAX_ENABLED: "false"
+        };
+
+        const reqNoAddr = new Request(`${SITE}/api/express-checkout`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json", Origin: SITE },
+          body: JSON.stringify({
+            action: "quote",
+            items: [{ id: sampleProduct.id, qty: 1 }]
+          })
+        });
+        const resNoAddr = await worker.fetch(reqNoAddr, env, { waitUntil() {} });
+        const dataNoAddr = await resNoAddr.json();
+        assert.strictEqual(resNoAddr.status, 200, JSON.stringify(dataNoAddr));
+        assert.strictEqual(dataNoAddr.ok, true);
+
+        const reqPartial = new Request(`${SITE}/api/express-checkout`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json", Origin: SITE },
+          body: JSON.stringify({
+            action: "quote",
+            items: [{ id: sampleProduct.id, qty: 1 }],
+            shippingAddress: { country: "US", state: "SC" }
+          })
+        });
+        const resPartial = await worker.fetch(reqPartial, env, { waitUntil() {} });
+        const dataPartial = await resPartial.json();
+        assert.strictEqual(resPartial.status, 200, JSON.stringify(dataPartial));
+        assert.strictEqual(dataPartial.ok, true);
+      } finally {
+        global.fetch = origFetch;
+      }
+    }
+  );
+
+  await checkAsync(
+    "POST /api/express-checkout digital-only create does not require shippingAddress, but fails closed on missing billingAddress when Stripe Tax is enabled",
+    async () => {
+      const origFetch = global.fetch;
+      let taxCalls = 0;
+      let lastTaxSource = null;
+      let piCalls = 0;
+      try {
+        global.fetch = makeFetchMock(async (url, opts) => {
+          if (url.includes("/v1/tax/calculations")) {
+            taxCalls++;
+            const p = new URLSearchParams(opts.body);
+            lastTaxSource = p.get("customer_details[address_source]");
+            return new Response(
+              JSON.stringify({ id: "taxcalc_digital_1", tax_amount_exclusive: 0 }),
+              { status: 200 }
+            );
+          }
+          if (url.includes("/v1/payment_intents")) {
+            piCalls++;
+            return new Response(
+              JSON.stringify({
+                id: `pi_digital_${piCalls}`,
+                client_secret: `pi_digital_${piCalls}_secret`
+              }),
+              { status: 200 }
+            );
+          }
+          return null;
+        });
+
+        const giftCardItem = {
+          id: "yallternative-gift-card",
+          qty: 1,
+          variant: "Preset $25",
+          giftRecipientEmail: "friend@example.com"
+        };
+
+        // 1. Tax disabled: digital-only succeeds without shippingAddress or billingAddress
+        const resTaxOff = await worker.fetch(
+          new Request(`${SITE}/api/express-checkout`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json", Origin: SITE },
+            body: JSON.stringify({ action: "create", items: [giftCardItem] })
+          }),
+          {
+            SITE_ORIGIN: SITE,
+            STRIPE_SECRET_KEY: "sk_test_express",
+            STRIPE_TAX_ENABLED: "false"
+          },
+          { waitUntil() {} }
+        );
+        assert.strictEqual(resTaxOff.status, 200, "digital-only create succeeds with tax disabled");
+        assert.strictEqual(piCalls, 1);
+
+        // 2. Tax enabled, missing billingAddress -> 400 and no PaymentIntent
+        const taxOnEnv = {
+          SITE_ORIGIN: SITE,
+          STRIPE_SECRET_KEY: "sk_test_express",
+          STRIPE_TAX_ENABLED: "true"
+        };
+        const resMissingTaxAddr = await worker.fetch(
+          new Request(`${SITE}/api/express-checkout`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json", Origin: SITE },
+            body: JSON.stringify({ action: "create", items: [giftCardItem] })
+          }),
+          taxOnEnv,
+          { waitUntil() {} }
+        );
+        assert.strictEqual(
+          resMissingTaxAddr.status,
+          400,
+          "rejects missing billingAddress when tax enabled"
+        );
+        assert.strictEqual(piCalls, 1, "does not create PaymentIntent when tax address is missing");
+
+        // 3. Tax enabled, US billingAddress missing postal_code -> 400 and no PaymentIntent
+        const resMissingZip = await worker.fetch(
+          new Request(`${SITE}/api/express-checkout`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json", Origin: SITE },
+            body: JSON.stringify({
+              action: "create",
+              items: [giftCardItem],
+              billingAddress: { country: "US", state: "SC" }
+            })
+          }),
+          taxOnEnv,
+          { waitUntil() {} }
+        );
+        assert.strictEqual(
+          resMissingZip.status,
+          400,
+          "rejects US billingAddress without postal_code"
+        );
+        assert.strictEqual(piCalls, 1);
+
+        // 4. Tax enabled, complete US billingAddress -> 200 and calculates tax with billing source
+        const resUsBilling = await worker.fetch(
+          new Request(`${SITE}/api/express-checkout`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json", Origin: SITE },
+            body: JSON.stringify({
+              action: "create",
+              items: [giftCardItem],
+              billingAddress: { country: "US", state: "SC", postal_code: "29356" }
+            })
+          }),
+          taxOnEnv,
+          { waitUntil() {} }
+        );
+        assert.strictEqual(resUsBilling.status, 200, "succeeds with complete US billingAddress");
+        assert.strictEqual(taxCalls, 1);
+        assert.strictEqual(lastTaxSource, "billing");
+        assert.strictEqual(piCalls, 2);
+
+        // 5. Tax enabled, non-US billingAddress (country only) -> 200 for digital-only
+        const resCaBilling = await worker.fetch(
+          new Request(`${SITE}/api/express-checkout`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json", Origin: SITE },
+            body: JSON.stringify({
+              action: "create",
+              items: [giftCardItem],
+              billingAddress: { country: "CA" }
+            })
+          }),
+          taxOnEnv,
+          { waitUntil() {} }
+        );
+        assert.strictEqual(
+          resCaBilling.status,
+          200,
+          "allows non-US billingAddress for digital-only"
+        );
+        assert.strictEqual(taxCalls, 2);
+        assert.strictEqual(piCalls, 3);
       } finally {
         global.fetch = origFetch;
       }
@@ -811,6 +1104,7 @@ async function run() {
         };
 
         // 1. First create reserves D1 promo redemption
+        const validUsShipping = { country: "US", state: "SC", postal_code: "29356" };
         const r1 = await worker.fetch(
           new Request(`${SITE}/api/express-checkout`, {
             method: "POST",
@@ -818,7 +1112,8 @@ async function run() {
             body: JSON.stringify({
               action: "create",
               items: [{ id: sampleProduct.id, qty: 1 }],
-              discountCode: "EXPONE"
+              discountCode: "EXPONE",
+              shippingAddress: validUsShipping
             })
           }),
           env,
@@ -859,7 +1154,8 @@ async function run() {
             body: JSON.stringify({
               action: "create",
               items: [{ id: sampleProduct.id, qty: 1 }],
-              discountCode: "EXPONE"
+              discountCode: "EXPONE",
+              shippingAddress: validUsShipping
             })
           }),
           env,
@@ -896,7 +1192,8 @@ async function run() {
             body: JSON.stringify({
               action: "create",
               items: [{ id: sampleProduct.id, qty: 1 }],
-              discountCode: "EXPONE"
+              discountCode: "EXPONE",
+              shippingAddress: validUsShipping
             })
           }),
           env,
@@ -931,6 +1228,209 @@ async function run() {
           { waitUntil() {} }
         );
         assert.strictEqual((await countPromoRedemptions(db, "promo_EXPONE")).promoCount, 1);
+      } finally {
+        global.fetch = origFetch;
+      }
+    }
+  );
+
+  await checkAsync(
+    "Atomic D1 promo_redemptions prevents concurrent Express create race for max_redemptions=1",
+    async () => {
+      const origFetch = global.fetch;
+      const rawDb = await makeFreshStateDb();
+      const promo = makePromoMock("RACEONE", { percent: 10, maxRedemptions: 1 });
+
+      // Async-hop D1 wrapper so non-atomic SELECT+INSERT interleaves across requests.
+      const hop = () => new Promise((resolve) => setTimeout(resolve, 5));
+      const wrapStmt = (stmt) => ({
+        bind(...args) {
+          return wrapStmt(stmt.bind(...args));
+        },
+        async run() {
+          await hop();
+          return stmt.run();
+        },
+        async first(col) {
+          await hop();
+          return stmt.first(col);
+        },
+        async all() {
+          await hop();
+          return stmt.all();
+        }
+      });
+      const asyncDb = {
+        prepare(sql) {
+          return wrapStmt(rawDb.prepare(sql));
+        },
+        batch(stmts) {
+          return rawDb.batch(stmts);
+        }
+      };
+
+      const canceledPis = [];
+      let piSeq = 0;
+      try {
+        global.fetch = makeFetchMock(async (url, opts) => {
+          if (url.includes("/v1/promotion_codes")) {
+            return new Response(JSON.stringify({ data: [promo] }), { status: 200 });
+          }
+          if (
+            url.includes("/v1/payment_intents") &&
+            opts &&
+            opts.method === "POST" &&
+            !url.includes("/cancel")
+          ) {
+            piSeq++;
+            return new Response(
+              JSON.stringify({
+                id: `pi_test_race_${piSeq}`,
+                client_secret: `pi_test_race_${piSeq}_secret`
+              }),
+              { status: 200 }
+            );
+          }
+          if (url.includes("/cancel")) {
+            canceledPis.push(url);
+            return new Response(JSON.stringify({ id: "pi_canceled", status: "canceled" }), {
+              status: 200
+            });
+          }
+          return null;
+        });
+
+        const env = {
+          SITE_ORIGIN: SITE,
+          STRIPE_SECRET_KEY: "sk_test_express",
+          STRIPE_TAX_ENABLED: "false",
+          STATE_DB: asyncDb
+        };
+        const makeReq = () =>
+          new Request(`${SITE}/api/express-checkout`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json", Origin: SITE },
+            body: JSON.stringify({
+              action: "create",
+              items: [{ id: sampleProduct.id, qty: 1 }],
+              discountCode: "RACEONE",
+              shippingAddress: { country: "US", state: "SC", postal_code: "29356" }
+            })
+          });
+
+        const [res1, res2] = await Promise.all([
+          worker.fetch(makeReq(), env, { waitUntil() {} }),
+          worker.fetch(makeReq(), env, { waitUntil() {} })
+        ]);
+        const [body1, body2] = await Promise.all([res1.json(), res2.json()]);
+        const pairs = [
+          { status: res1.status, body: body1 },
+          { status: res2.status, body: body2 }
+        ];
+        const winners = pairs.filter((p) => p.status === 200);
+        const losers = pairs.filter((p) => p.status === 400);
+        assert.strictEqual(winners.length, 1, `expected 1 winner, got ${JSON.stringify(pairs)}`);
+        assert.strictEqual(losers.length, 1, `expected 1 loser, got ${JSON.stringify(pairs)}`);
+        assert.strictEqual(losers[0].body.promo && losers[0].body.promo.reason, "expired");
+        assert.strictEqual(canceledPis.length, 1, "rejected PaymentIntent must be canceled");
+
+        const rowsRes = await rawDb
+          .prepare("SELECT session_id, state FROM promo_redemptions WHERE promo_id = ?")
+          .bind("promo_RACEONE")
+          .all();
+        const activeRows = (rowsRes.results || []).filter((r) => r.state === "active");
+        assert.strictEqual(
+          activeRows.length,
+          1,
+          "promo_redemptions must have exactly 1 active row"
+        );
+      } finally {
+        global.fetch = origFetch;
+      }
+    }
+  );
+
+  await checkAsync(
+    "Express checkout fails closed and cancels PaymentIntent when D1 reserve throws for capped promo",
+    async () => {
+      const origFetch = global.fetch;
+      const rawDb = await makeFreshStateDb();
+      const promo = makePromoMock("D1ERR1", { percent: 10, maxRedemptions: 1 });
+
+      // Fail only on INSERT INTO promo_redemptions so pre-check passes and reserve throws.
+      const failingDb = {
+        prepare(sql) {
+          if (/INSERT INTO promo_redemptions/i.test(sql)) {
+            return {
+              bind() {
+                return {
+                  async run() {
+                    throw new Error("D1_ERROR: database is locked");
+                  }
+                };
+              }
+            };
+          }
+          return rawDb.prepare(sql);
+        },
+        batch(stmts) {
+          return rawDb.batch(stmts);
+        }
+      };
+
+      const canceledPis = [];
+      try {
+        global.fetch = makeFetchMock(async (url, opts) => {
+          if (url.includes("/v1/promotion_codes")) {
+            return new Response(JSON.stringify({ data: [promo] }), { status: 200 });
+          }
+          if (
+            url.includes("/v1/payment_intents") &&
+            opts &&
+            opts.method === "POST" &&
+            !url.includes("/cancel")
+          ) {
+            return new Response(
+              JSON.stringify({
+                id: "pi_test_d1_err",
+                client_secret: "pi_test_d1_err_secret"
+              }),
+              { status: 200 }
+            );
+          }
+          if (url.includes("/cancel")) {
+            canceledPis.push(url);
+            return new Response(JSON.stringify({ id: "pi_test_d1_err", status: "canceled" }), {
+              status: 200
+            });
+          }
+          return null;
+        });
+
+        const env = {
+          SITE_ORIGIN: SITE,
+          STRIPE_SECRET_KEY: "sk_test_express",
+          STRIPE_TAX_ENABLED: "false",
+          STATE_DB: failingDb
+        };
+        const res = await worker.fetch(
+          new Request(`${SITE}/api/express-checkout`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json", Origin: SITE },
+            body: JSON.stringify({
+              action: "create",
+              items: [{ id: sampleProduct.id, qty: 1 }],
+              discountCode: "D1ERR1",
+              shippingAddress: { country: "US", state: "SC", postal_code: "29356" }
+            })
+          }),
+          env,
+          { waitUntil() {} }
+        );
+        const body = await res.json();
+        assert.strictEqual(res.status, 503, `expected 503 on D1 error, got ${res.status}`);
+        assert.strictEqual(body.promo && body.promo.reason, "unavailable");
+        assert.strictEqual(canceledPis.length, 1, "PaymentIntent must be canceled on D1 error");
       } finally {
         global.fetch = origFetch;
       }
@@ -1177,7 +1677,8 @@ async function run() {
               action: "create",
               items: [{ id: sampleProduct.id, qty: 1 }],
               giftCardCodes: [codeC],
-              priorSessions: ["pi_prior_abandoned"]
+              priorSessions: ["pi_prior_abandoned"],
+              shippingAddress: { country: "US", state: "SC", postal_code: "29356" }
             })
           }),
           { ...env, STRIPE_TAX_ENABLED: "false" },
@@ -1367,7 +1868,8 @@ async function run() {
             body: JSON.stringify({
               action: "create",
               items: [{ id: sampleProduct.id, qty: 1 }],
-              giftCardCodes: [cardFull]
+              giftCardCodes: [cardFull],
+              shippingAddress: { country: "US", state: "SC", postal_code: "29356" }
             })
           }),
           { ...env, STRIPE_TAX_ENABLED: "false" },
@@ -1428,7 +1930,8 @@ async function run() {
               action: "create",
               items: [{ id: sampleProduct.id, qty: 1 }],
               discountCode: "RACE10",
-              giftCardCodes: [card2, card1]
+              giftCardCodes: [card2, card1],
+              shippingAddress: { country: "US", state: "SC", postal_code: "29356" }
             })
           }),
           { ...env, STATE_DB: db2, STRIPE_TAX_ENABLED: "false" },
@@ -1532,6 +2035,532 @@ async function run() {
       } finally {
         global.window = origWindow;
         global.fetch = origFetch;
+      }
+    }
+  );
+
+  // -------------------------------------------------------------------------
+  // 7. Mount Lifecycle, PDP Sold-Out Sync, Theme Observer & SW Precache
+  // -------------------------------------------------------------------------
+  console.log("\n--- 7. Mount Lifecycle, PDP Stock Sync, Theme Observer & SW Precache ---");
+
+  await checkAsync(
+    "mount() keeps mountEl visible with data-express-loading during element.mount() and clears on ready/loaderror",
+    async () => {
+      const origWindow = global.window;
+      const origDoc = global.document;
+      const listeners = {};
+      let mountHiddenAtCall = null;
+      let mountLoadingAttrAtCall = null;
+      let mountCount = 0;
+      let destroyCount = 0;
+      const updates = [];
+
+      try {
+        global.window = {
+          location: { origin: SITE },
+          Stripe: () => ({
+            elements: () => ({
+              update: (u) => updates.push(u),
+              create: () => ({
+                on: (ev, cb) => {
+                  listeners[ev] = cb;
+                },
+                mount: (el) => {
+                  mountCount++;
+                  mountHiddenAtCall = el.hidden;
+                  mountLoadingAttrAtCall = el.getAttribute("data-express-loading");
+                },
+                unmount: () => {},
+                destroy: () => {
+                  destroyCount++;
+                }
+              })
+            })
+          })
+        };
+
+        delete require.cache[require.resolve(path.join(ROOT, "assets/js/express-checkout.js"))];
+        const freshClient = require(path.join(ROOT, "assets/js/express-checkout.js"));
+
+        const attrs = new Map();
+        const mountEl = {
+          hidden: true,
+          setAttribute: (k, v) => attrs.set(k, String(v)),
+          getAttribute: (k) => (attrs.has(k) ? attrs.get(k) : null),
+          removeAttribute: (k) => attrs.delete(k)
+        };
+        const fallbackEl = { hidden: false };
+
+        await freshClient.mount({
+          surface: "cart",
+          pk: "pk_test_loading",
+          mountEl,
+          fallbackEl,
+          amountCents: 3000
+        });
+
+        assert.strictEqual(mountCount, 1, "mounted once");
+        assert.strictEqual(mountHiddenAtCall, false, "mountEl.hidden is false during mount()");
+        assert.strictEqual(
+          mountLoadingAttrAtCall,
+          "true",
+          "mountEl has data-express-loading='true' during mount()"
+        );
+        assert.strictEqual(fallbackEl.hidden, false, "fallback remains visible while loading");
+
+        // Re-syncing before ready keeps loading state and updates amount in place
+        await freshClient.mount({
+          surface: "cart",
+          pk: "pk_test_loading",
+          mountEl,
+          fallbackEl,
+          amountCents: 4500
+        });
+        assert.strictEqual(mountCount, 1, "did not remount on amount update");
+        assert.strictEqual(destroyCount, 0, "did not destroy on amount update");
+        assert.deepStrictEqual(updates, [{ amount: 4500 }]);
+        assert.strictEqual(mountEl.hidden, false, "remains unhidden while awaiting ready");
+        assert.strictEqual(mountEl.getAttribute("data-express-loading"), "true");
+
+        // ready with wallet -> visible, loading cleared, fallback hidden
+        listeners.ready({ availablePaymentMethods: { googlePay: true } });
+        assert.strictEqual(mountEl.hidden, false);
+        assert.strictEqual(mountEl.getAttribute("data-express-loading"), null);
+        assert.strictEqual(fallbackEl.hidden, true);
+
+        // loaderror -> hidden, loading cleared, fallback visible
+        listeners.loaderror();
+        assert.strictEqual(mountEl.hidden, true);
+        assert.strictEqual(mountEl.getAttribute("data-express-loading"), null);
+        assert.strictEqual(fallbackEl.hidden, false);
+
+        freshClient.unmount("cart");
+      } finally {
+        global.window = origWindow;
+        global.document = origDoc;
+      }
+    }
+  );
+
+  await checkAsync(
+    "syncPdp hides & unmounts on hidden/disabled/aria-hidden and watchPdp observes hidden attribute",
+    async () => {
+      const origWindow = global.window;
+      const origDoc = global.document;
+      const origMO = global.MutationObserver;
+      let mountCount = 0;
+      let unmountCount = 0;
+      const observedConfigs = [];
+
+      try {
+        global.window = {
+          location: { origin: SITE },
+          Stripe: () => ({
+            elements: () => ({
+              update: () => {},
+              create: () => ({
+                on: () => {},
+                mount: () => {
+                  mountCount++;
+                },
+                unmount: () => {
+                  unmountCount++;
+                },
+                destroy: () => {}
+              })
+            })
+          })
+        };
+
+        const mountAttrs = new Map();
+        const mountEl = {
+          hidden: true,
+          setAttribute: (k, v) => mountAttrs.set(k, String(v)),
+          getAttribute: (k) => (mountAttrs.has(k) ? mountAttrs.get(k) : null),
+          removeAttribute: (k) => mountAttrs.delete(k)
+        };
+        const fallbackEl = { hidden: false };
+        const buyAttrs = new Map([["data-item-price", "30.00"]]);
+        const buyBtn = {
+          disabled: false,
+          hidden: false,
+          dataset: { itemPrice: "30.00" },
+          getAttribute: (k) => (buyAttrs.has(k) ? buyAttrs.get(k) : null),
+          setAttribute: (k, v) => buyAttrs.set(k, String(v))
+        };
+        const actionsEl = {};
+
+        global.MutationObserver = class MockMO {
+          constructor(cb) {
+            this.cb = cb;
+          }
+          observe(target, cfg) {
+            observedConfigs.push({ target, cfg, cb: this.cb });
+          }
+          disconnect() {}
+        };
+        global.document = {
+          documentElement: { getAttribute: () => "dark" },
+          querySelector: (sel) => (sel === ".pdp-actions" ? actionsEl : null),
+          getElementById: (id) =>
+            id === "pdpExpressCheckout" ? mountEl : id === "pdpBuyNow" ? buyBtn : null
+        };
+
+        delete require.cache[require.resolve(path.join(ROOT, "assets/js/express-checkout.js"))];
+        const freshClient = require(path.join(ROOT, "assets/js/express-checkout.js"));
+
+        const pdpOpts = {
+          pk: "pk_test_pdp",
+          mountEl,
+          buyNowBtn: buyBtn,
+          fallbackEl,
+          readBuyNowItem: () => ({ id: "tank-top", qty: 1 })
+        };
+
+        freshClient.watchPdp(pdpOpts);
+        await new Promise((r) => setTimeout(r, 15));
+        assert.strictEqual(mountCount, 1, "mounts when PDP variant is purchasable");
+        const pdpObs = observedConfigs.find((o) => o.target === actionsEl);
+        assert(pdpObs, "observes .pdp-actions");
+        assert(
+          pdpObs.cfg.attributeFilter.includes("hidden"),
+          "watchPdp attributeFilter includes 'hidden'"
+        );
+
+        // Simulate syncPdpVariantActions setting buyBtn.hidden = true
+        buyBtn.hidden = true;
+        pdpObs.cb();
+        await new Promise((r) => setTimeout(r, 15));
+        assert.strictEqual(unmountCount, 1, "unmounts PDP controller when buyBtn.hidden is true");
+        assert.strictEqual(mountEl.hidden, true, "hides #pdpExpressCheckout on sold-out variant");
+
+        // Switch back to in-stock
+        buyBtn.hidden = false;
+        await freshClient.syncPdp(pdpOpts);
+        assert.strictEqual(mountCount, 2, "remounts when switching back to in-stock variant");
+
+        // aria-hidden="true" also unmounts
+        buyBtn.setAttribute("aria-hidden", "true");
+        await freshClient.syncPdp(pdpOpts);
+        assert.strictEqual(unmountCount, 2, "unmounts when aria-hidden='true'");
+        assert.strictEqual(mountEl.hidden, true);
+      } finally {
+        global.window = origWindow;
+        global.document = origDoc;
+        global.MutationObserver = origMO;
+      }
+    }
+  );
+
+  await checkAsync(
+    "data-theme MutationObserver updates Stripe Elements appearance in place with zero remounts",
+    async () => {
+      const origWindow = global.window;
+      const origDoc = global.document;
+      const origMO = global.MutationObserver;
+      const updates = [];
+      let mountCount = 0;
+      let themeCb = null;
+      let currentTheme = "dark";
+
+      try {
+        global.window = {
+          location: { origin: SITE },
+          Stripe: () => ({
+            elements: (cfg) => {
+              assert.deepStrictEqual(cfg.appearance, { theme: "night" });
+              return {
+                update: (u) => updates.push(u),
+                create: () => ({
+                  on: () => {},
+                  mount: () => {
+                    mountCount++;
+                  },
+                  unmount: () => {},
+                  destroy: () => {}
+                })
+              };
+            }
+          })
+        };
+        const docEl = {
+          getAttribute: (k) => (k === "data-theme" ? currentTheme : null)
+        };
+        global.document = { documentElement: docEl };
+        global.MutationObserver = class MockMO {
+          constructor(cb) {
+            themeCb = cb;
+          }
+          observe() {}
+          disconnect() {}
+        };
+
+        delete require.cache[require.resolve(path.join(ROOT, "assets/js/express-checkout.js"))];
+        const freshClient = require(path.join(ROOT, "assets/js/express-checkout.js"));
+
+        await freshClient.mount({
+          surface: "cart",
+          pk: "pk_test_theme",
+          mountEl: { hidden: true },
+          fallbackEl: { hidden: false },
+          amountCents: 2500
+        });
+        assert.strictEqual(mountCount, 1);
+        assert(typeof themeCb === "function", "registered data-theme MutationObserver");
+
+        currentTheme = "light";
+        themeCb();
+        currentTheme = "dark";
+        themeCb();
+
+        assert.strictEqual(mountCount, 1, "zero remounts on theme toggles");
+        assert.deepStrictEqual(updates, [
+          { appearance: { theme: "stripe" } },
+          { appearance: { theme: "night" } }
+        ]);
+        freshClient.unmount("cart");
+      } finally {
+        global.window = origWindow;
+        global.document = origDoc;
+        global.MutationObserver = origMO;
+      }
+    }
+  );
+
+  check("sw.js ASSETS_TO_CACHE includes /assets/js/express-checkout.js", () => {
+    const swSrc = fs.readFileSync(path.join(ROOT, "sw.js"), "utf8");
+    assert(
+      swSrc.includes("'/assets/js/express-checkout.js'"),
+      "sw.js precaches /assets/js/express-checkout.js"
+    );
+  });
+
+  await checkAsync(
+    "syncPdp applies positive and negative variant price deltas, free-shipping threshold, missing/malformed options, and zero-floor clamping",
+    async () => {
+      const origWindow = global.window;
+      const origDoc = global.document;
+      const origMO = global.MutationObserver;
+      const createdAmounts = [];
+      const updatedAmounts = [];
+      const listeners = {};
+      const observedConfigs = [];
+      let mountCount = 0;
+      let unmountCount = 0;
+
+      try {
+        global.window = {
+          location: { origin: SITE },
+          Stripe: () => ({
+            elements: (cfg) => {
+              createdAmounts.push(cfg.amount);
+              return {
+                update: (u) => {
+                  if (typeof u.amount === "number") updatedAmounts.push(u.amount);
+                },
+                create: () => ({
+                  on: (ev, cb) => {
+                    listeners[ev] = cb;
+                  },
+                  mount: () => {
+                    mountCount++;
+                  },
+                  unmount: () => {
+                    unmountCount++;
+                  },
+                  destroy: () => {}
+                })
+              };
+            }
+          })
+        };
+
+        global.MutationObserver = class MockMO {
+          constructor(cb) {
+            this.cb = cb;
+          }
+          observe(target, cfg) {
+            observedConfigs.push({ target, cfg, cb: this.cb });
+          }
+          disconnect() {}
+        };
+
+        const mountAttrs = new Map();
+        const mountEl = {
+          hidden: true,
+          setAttribute: (k, v) => mountAttrs.set(k, String(v)),
+          getAttribute: (k) => (mountAttrs.has(k) ? mountAttrs.get(k) : null),
+          removeAttribute: (k) => mountAttrs.delete(k)
+        };
+        const fallbackEl = { hidden: false };
+        const actionsEl = {};
+
+        function makeBuyBtn(initialAttrs) {
+          const map = new Map(Object.entries(initialAttrs));
+          const dataset = {};
+          const syncDataset = () => {
+            dataset.itemPrice = map.get("data-item-price") || "";
+            dataset.itemCustom1Options = map.get("data-item-custom1-options") || "";
+            dataset.itemCustom1Value = map.get("data-item-custom1-value") || "";
+          };
+          syncDataset();
+          return {
+            disabled: false,
+            hidden: false,
+            dataset,
+            getAttribute: (k) => (map.has(k) ? map.get(k) : null),
+            setAttribute: (k, v) => {
+              map.set(k, String(v));
+              syncDataset();
+            }
+          };
+        }
+
+        // 1. Negative delta (Frankincense Salve: 2 oz = $20, 1 oz = $14 -> 3000c to 2400c)
+        const salveBtn = makeBuyBtn({
+          "data-item-price": "20.00",
+          "data-item-custom1-options": "2 oz[+0.00]|1 oz[-6.00]",
+          "data-item-custom1-value": "2 oz"
+        });
+        global.document = {
+          documentElement: { getAttribute: () => "dark" },
+          querySelector: (sel) => (sel === ".pdp-actions" ? actionsEl : null),
+          getElementById: (id) =>
+            id === "pdpExpressCheckout" ? mountEl : id === "pdpBuyNow" ? salveBtn : null
+        };
+
+        delete require.cache[require.resolve(path.join(ROOT, "assets/js/express-checkout.js"))];
+        const freshClient = require(path.join(ROOT, "assets/js/express-checkout.js"));
+
+        let currentQty = 1;
+        let currentVariantLabel = "2 oz";
+        const salveOpts = {
+          pk: "pk_test_pdp_deltas",
+          mountEl,
+          buyNowBtn: salveBtn,
+          fallbackEl,
+          readBuyNowItem: () => ({
+            id: "frankincense-salve",
+            qty: currentQty,
+            variantLabel: currentVariantLabel
+          })
+        };
+
+        freshClient.watchPdp(salveOpts);
+        await new Promise((r) => setTimeout(r, 15));
+        assert.strictEqual(mountCount, 1, "mounted once for 2 oz salve");
+        assert.strictEqual(createdAmounts[0], 3000, "2 oz ($20) + $10 shipping = 3000 cents");
+
+        const pdpObs = observedConfigs.find((o) => o.target === actionsEl);
+        assert(pdpObs, "watchPdp observes .pdp-actions");
+        assert(
+          pdpObs.cfg.attributeFilter.includes("data-item-custom1-options"),
+          "watchPdp attributeFilter includes 'data-item-custom1-options'"
+        );
+
+        // Switch to 1 oz (-6.00 delta) -> updates in place to 2400 cents without remounting
+        salveBtn.setAttribute("data-item-custom1-value", "1 oz");
+        currentVariantLabel = "1 oz";
+        pdpObs.cb();
+        await new Promise((r) => setTimeout(r, 15));
+        assert.strictEqual(mountCount, 1, "no remount on negative-delta variant switch");
+        assert.strictEqual(
+          updatedAmounts[updatedAmounts.length - 1],
+          2400,
+          "1 oz ($14) + $10 shipping = 2400 cents"
+        );
+
+        // Fallback to data-item-custom1-value when item.variantLabel is omitted
+        salveBtn.setAttribute("data-item-custom1-value", "2 oz");
+        currentVariantLabel = "";
+        await freshClient.syncPdp(salveOpts);
+        assert.strictEqual(
+          updatedAmounts[updatedAmounts.length - 1],
+          3000,
+          "reads data-item-custom1-value when item.variantLabel is omitted"
+        );
+
+        // 2. Positive delta crossing 4000-cent free-shipping threshold (Backroad Soak: 10 oz $10, 24 oz $18)
+        salveBtn.setAttribute("data-item-price", "10.00");
+        salveBtn.setAttribute("data-item-custom1-options", "10 oz[+0.00]|24 oz[+8.00]");
+        salveBtn.setAttribute("data-item-custom1-value", "24 oz");
+        currentVariantLabel = "24 oz";
+        currentQty = 1;
+        await freshClient.syncPdp(salveOpts);
+        assert.strictEqual(
+          updatedAmounts[updatedAmounts.length - 1],
+          2800,
+          "1 x 24 oz ($18) + $10 shipping = 2800 cents"
+        );
+        let clickResolve = null;
+        listeners.click({
+          resolve: (r) => {
+            clickResolve = r;
+          }
+        });
+        assert.strictEqual(
+          clickResolve.shippingRates[0].id,
+          "standard-shipping",
+          "1 x 24 oz uses standard shipping"
+        );
+        assert.strictEqual(clickResolve.shippingRates[0].amount, 1000);
+
+        // Increase qty to 3 -> 3 x $18 = $54 (>= $40 threshold -> Free shipping, 5400 cents)
+        currentQty = 3;
+        await freshClient.syncPdp(salveOpts);
+        assert.strictEqual(
+          updatedAmounts[updatedAmounts.length - 1],
+          5400,
+          "3 x 24 oz ($54) crosses free-shipping threshold -> 5400 cents"
+        );
+        clickResolve = null;
+        listeners.click({
+          resolve: (r) => {
+            clickResolve = r;
+          }
+        });
+        assert.strictEqual(
+          clickResolve.shippingRates[0].id,
+          "free-shipping",
+          "3 x 24 oz resolves free-shipping rate"
+        );
+        assert.strictEqual(clickResolve.shippingRates[0].amount, 0);
+
+        // 3. Missing or malformed data-item-custom1-options keeps base data-item-price
+        currentQty = 1;
+        salveBtn.setAttribute("data-item-price", "22.00");
+        salveBtn.setAttribute("data-item-custom1-options", "malformed-option|broken[abc]");
+        salveBtn.setAttribute("data-item-custom1-value", "broken");
+        currentVariantLabel = "broken";
+        await freshClient.syncPdp(salveOpts);
+        assert.strictEqual(
+          updatedAmounts[updatedAmounts.length - 1],
+          3200,
+          "malformed options return 0 delta -> 2200 + 1000 shipping = 3200 cents"
+        );
+
+        salveBtn.setAttribute("data-item-custom1-options", "");
+        await freshClient.syncPdp(salveOpts);
+        assert.strictEqual(
+          updatedAmounts[updatedAmounts.length - 1],
+          3200,
+          "missing options keep 3200 cents"
+        );
+
+        // 4. Zero-floor clamping: negative delta exceeding basePrice clamps to 0 and unmounts (< 50 cents)
+        salveBtn.setAttribute("data-item-price", "10.00");
+        salveBtn.setAttribute("data-item-custom1-options", "Regular[+0.00]|Promo[-15.00]");
+        salveBtn.setAttribute("data-item-custom1-value", "Promo");
+        currentVariantLabel = "Promo";
+        const clampedRes = await freshClient.syncPdp(salveOpts);
+        assert.strictEqual(clampedRes.mounted, false, "unmounts when clamped effective price is 0");
+        assert.strictEqual(unmountCount, 1, "called element.unmount() on zero-floor clamp");
+        assert.strictEqual(mountEl.hidden, true, "hides mountEl when clamped below 50 cents");
+      } finally {
+        global.window = origWindow;
+        global.document = origDoc;
+        global.MutationObserver = origMO;
       }
     }
   );

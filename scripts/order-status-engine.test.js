@@ -1132,6 +1132,463 @@ console.log("  ✓ Both the reference and the email are required and shape-check
   );
   console.log("  ✓ The echoed reference is escaped");
 
+  // 13. Action bar, claim & change-request badges, and fallbacks in renderOrderStatusResult
+  console.log("\n  --- 13. Testing action bar, claim badges, and missing-token/page fallbacks ---");
+  const actionLog = [];
+  mockWindow.YL_ORDERS_PAGE = {
+    shortOrderRef(sid) {
+      return String(sid || "")
+        .slice(-8)
+        .toUpperCase();
+    },
+    setClaimToken(token) {
+      actionLog.push(["setClaimToken", token]);
+    },
+    isEligibleForChangeRequest(order) {
+      if (!order || !order.sessionId) return false;
+      if (order.trackingUrl || (order.fulfillment && order.fulfillment.trackingUrl)) return false;
+      if (typeof order.changeRequestEligible === "boolean") return order.changeRequestEligible;
+      return (
+        String(
+          (order.fulfillment && order.fulfillment.status) || order.status || ""
+        ).toLowerCase() === "processing"
+      );
+    },
+    paintClaimBadges(el, claims, changeRequests) {
+      actionLog.push(["paintClaimBadges", el.className, claims, changeRequests]);
+      const changes = Array.isArray(changeRequests) ? changeRequests : [];
+      const list = Array.isArray(claims) ? claims : [];
+      if (changes.length || list.length) {
+        el.hidden = false;
+        changes.forEach((req) => {
+          const badge = mockDocument.createElement("span");
+          badge.className = "orders-claim-badge orders-change-badge";
+          badge.textContent = req.id;
+          el.appendChild(badge);
+        });
+        list.forEach((c) => {
+          const badge = mockDocument.createElement("span");
+          badge.className = "orders-claim-badge";
+          badge.textContent = c.id;
+          el.appendChild(badge);
+        });
+      }
+    },
+    reorder(order, noteEl) {
+      actionLog.push(["reorder", order.sessionId, noteEl.className]);
+      noteEl.textContent = "Added to your cart.";
+    },
+    printOrderCard(cardEl) {
+      actionLog.push(["printOrderCard", cardEl.className]);
+    },
+    openChangeRequestDrawer(order, badgesEl, btnEl) {
+      actionLog.push([
+        "openChangeRequestDrawer",
+        order.sessionId,
+        badgesEl.className,
+        btnEl.className
+      ]);
+    },
+    openClaimDrawer(order, badgesEl, btnEl) {
+      actionLog.push(["openClaimDrawer", order.sessionId, badgesEl.className, btnEl.className]);
+    }
+  };
+
+  const enrichedOrder = Object.assign({}, PAID_ORDER, {
+    claimToken: "tok_claim_abc123",
+    claimTokenExpiresAt: Date.now() + 3600000,
+    claims: [{ id: "YL-RC-9999-8888", claimType: "damaged", status: "submitted" }],
+    changeRequests: [{ id: "YL-CR-ABCD-1234", requestType: "edit_address", status: "pending" }],
+    changeRequestEligible: true
+  });
+  const actionContainer = createMockElement("div");
+  main.renderOrderStatusResult(actionContainer, enrichedOrder);
+
+  assert.deepStrictEqual(
+    actionLog[0],
+    ["setClaimToken", "tok_claim_abc123"],
+    "renderOrderStatusResult passes claimToken to window.YL_ORDERS_PAGE.setClaimToken"
+  );
+  assert.strictEqual(
+    actionLog[1][0],
+    "paintClaimBadges",
+    "renderOrderStatusResult paints existing claim badges"
+  );
+  assert.deepStrictEqual(
+    actionLog[1][3],
+    enrichedOrder.changeRequests,
+    "renderOrderStatusResult passes order.changeRequests as 3rd argument to paintClaimBadges"
+  );
+  const badgeSpans = findByTag(actionContainer, "SPAN");
+  assert.strictEqual(
+    badgeSpans.filter((el) =>
+      String(el.className || "")
+        .split(/\s+/)
+        .includes("orders-change-badge")
+    ).length,
+    1,
+    "Existing change-request badge is rendered inside the result card"
+  );
+  assert.strictEqual(
+    badgeSpans.filter((el) =>
+      String(el.className || "")
+        .split(/\s+/)
+        .includes("orders-claim-badge")
+    ).length,
+    2,
+    "Both change-request and claim badges are rendered inside the result card"
+  );
+
+  const findBtn = (root, cls) =>
+    findByTag(root, "BUTTON").filter((b) =>
+      String(b.className || "")
+        .split(/\s+/)
+        .includes(cls)
+    );
+
+  const actionBar = findByClass(actionContainer, "orders-actions");
+  assert.strictEqual(actionBar.length, 1, "Result card renders an .orders-actions bar");
+  const reorderBtns = findBtn(actionContainer, "orders-reorder-btn");
+  const printBtns = findBtn(actionContainer, "orders-print-btn");
+  const changeBtns = findBtn(actionContainer, "orders-change-btn");
+  const claimBtns = findBtn(actionContainer, "orders-claim-btn");
+  assert.strictEqual(reorderBtns.length, 1, "Renders Reorder button");
+  assert.strictEqual(reorderBtns[0].textContent, "Reorder", "Reorder label matches");
+  assert.strictEqual(printBtns.length, 1, "Renders Print Receipt button");
+  assert.strictEqual(printBtns[0].textContent, "Print Receipt", "Print Receipt label matches");
+  assert.strictEqual(
+    changeBtns.length,
+    1,
+    "Renders Cancel or edit address button when eligible and claimToken is present"
+  );
+  assert.strictEqual(
+    changeBtns[0].textContent,
+    "Cancel or edit address",
+    "Cancel or edit address label matches"
+  );
+  assert.strictEqual(
+    changeBtns[0].getAttribute("aria-label"),
+    "Cancel or edit address for order E_ABC123",
+    "Cancel or edit address carries accessible aria-label"
+  );
+  assert.strictEqual(claimBtns.length, 1, "Renders claim button when claimToken is present");
+  assert.strictEqual(
+    claimBtns[0].textContent,
+    "Request exchange or report damage",
+    "Claim button label matches"
+  );
+
+  reorderBtns[0].dispatchEvent({ type: "click" });
+  printBtns[0].dispatchEvent({ type: "click" });
+  changeBtns[0].dispatchEvent({ type: "click" });
+  claimBtns[0].dispatchEvent({ type: "click" });
+
+  assert.deepStrictEqual(
+    actionLog.slice(2),
+    [
+      ["reorder", "cs_live_abc123", "orders-reorder-note"],
+      ["printOrderCard", "order-status-result"],
+      [
+        "openChangeRequestDrawer",
+        "cs_live_abc123",
+        "orders-claim-badges",
+        "btn btn-outline btn-sm orders-change-btn"
+      ],
+      [
+        "openClaimDrawer",
+        "cs_live_abc123",
+        "orders-claim-badges",
+        "btn btn-outline btn-sm orders-claim-btn"
+      ]
+    ],
+    "Action bar buttons wire to reorder, printOrderCard, openChangeRequestDrawer, and openClaimDrawer"
+  );
+  const reorderNote = findByClass(actionContainer, "orders-reorder-note")[0];
+  assert.strictEqual(reorderNote.hidden, false, "Clicking Reorder reveals the status note");
+
+  // Shipped / ineligible order hides Cancel or edit address but keeps claim, Reorder, Print Receipt
+  const shippedOrderContainer = createMockElement("div");
+  main.renderOrderStatusResult(
+    shippedOrderContainer,
+    Object.assign({}, enrichedOrder, {
+      changeRequestEligible: false,
+      fulfillment: {
+        status: "shipped",
+        trackingUrl: "https://tools.usps.com/go/TrackConfirmAction?tLabels=9400123",
+        shippedAt: "2026-03-16"
+      }
+    })
+  );
+  assert.strictEqual(
+    findBtn(shippedOrderContainer, "orders-change-btn").length,
+    0,
+    "Shipped order hides Cancel or edit address button"
+  );
+  assert.strictEqual(
+    findBtn(shippedOrderContainer, "orders-claim-btn").length,
+    1,
+    "Shipped order still renders Request exchange or report damage"
+  );
+
+  // Missing-token fallback hides change & claim buttons and skips setClaimToken
+  actionLog.length = 0;
+  const noTokenContainer = createMockElement("div");
+  main.renderOrderStatusResult(
+    noTokenContainer,
+    Object.assign({}, PAID_ORDER, {
+      claimToken: null,
+      claims: [],
+      changeRequests: [],
+      changeRequestEligible: true
+    })
+  );
+  assert.strictEqual(
+    actionLog.some((e) => e[0] === "setClaimToken"),
+    false,
+    "Missing claimToken does not call setClaimToken"
+  );
+  assert.strictEqual(
+    findBtn(noTokenContainer, "orders-change-btn").length,
+    0,
+    "Missing claimToken hides the change-request button"
+  );
+  assert.strictEqual(
+    findBtn(noTokenContainer, "orders-claim-btn").length,
+    0,
+    "Missing claimToken hides the claim button"
+  );
+  assert.strictEqual(
+    findBtn(noTokenContainer, "orders-reorder-btn").length,
+    1,
+    "Missing claimToken still renders Reorder"
+  );
+  assert.strictEqual(
+    findBtn(noTokenContainer, "orders-print-btn").length,
+    1,
+    "Missing claimToken still renders Print Receipt"
+  );
+
+  // Missing YL_ORDERS_PAGE fallback omits reorder/change/claim and falls back to window.print()
+  delete mockWindow.YL_ORDERS_PAGE;
+  let windowPrintCalls = 0;
+  mockWindow.print = () => {
+    windowPrintCalls++;
+  };
+  const fallbackContainer = createMockElement("div");
+  main.renderOrderStatusResult(fallbackContainer, enrichedOrder);
+  assert.strictEqual(
+    findBtn(fallbackContainer, "orders-reorder-btn").length,
+    0,
+    "Without orders.js, Reorder button is omitted safely"
+  );
+  assert.strictEqual(
+    findBtn(fallbackContainer, "orders-change-btn").length,
+    0,
+    "Without orders.js, Cancel or edit address button is omitted safely"
+  );
+  assert.strictEqual(
+    findBtn(fallbackContainer, "orders-claim-btn").length,
+    0,
+    "Without orders.js, claim button is omitted safely"
+  );
+  const fallbackPrintBtns = findBtn(fallbackContainer, "orders-print-btn");
+  assert.strictEqual(
+    fallbackPrintBtns.length,
+    1,
+    "Without orders.js, Print Receipt button still renders"
+  );
+  fallbackPrintBtns[0].dispatchEvent({ type: "click" });
+  assert.strictEqual(windowPrintCalls, 1, "Without orders.js, Print Receipt calls window.print()");
+  delete mockWindow.print;
+  console.log("  ✓ Action bar, claim badges, and missing-token/page fallbacks behave as expected");
+
+  // 14. Shared fulfillment stepper, carrier parsing, exception banners & copy feedback
+  console.log("\n  --- 14. Testing shared fulfillment stepper & carrier card ---");
+  const fsMod = require("fs");
+  const pathMod = require("path");
+  const fulfillmentMod = require("../assets/js/order-fulfillment.js");
+  const fulfillmentSrc = fsMod.readFileSync(
+    pathMod.join(__dirname, "../assets/js/order-fulfillment.js"),
+    "utf8"
+  );
+  assert.strictEqual(
+    /innerHTML/.test(fulfillmentSrc),
+    false,
+    "assets/js/order-fulfillment.js must never mention or use innerHTML"
+  );
+
+  // Carrier URL parsing (USPS, UPS, FedEx, DHL, custom, hostile)
+  const usps = fulfillmentMod.parseTrackingInfo(
+    "https://tools.usps.com/go/TrackConfirmAction?tLabels=9400111899223847561204"
+  );
+  assert.strictEqual(usps.carrier, "USPS", "Parses USPS carrier");
+  assert.strictEqual(usps.trackingNumber, "9400111899223847561204", "Extracts USPS number");
+
+  const ups = fulfillmentMod.parseTrackingInfo(
+    "https://www.ups.com/track?loc=en_US&tracknum=1Z999AA10123456784"
+  );
+  assert.strictEqual(ups.carrier, "UPS", "Parses UPS carrier");
+  assert.strictEqual(ups.trackingNumber, "1Z999AA10123456784", "Extracts UPS number");
+
+  const fedex = fulfillmentMod.parseTrackingInfo(
+    "https://www.fedex.com/fedextrack/?trknbr=794644790138"
+  );
+  assert.strictEqual(fedex.carrier, "FedEx", "Parses FedEx carrier");
+  assert.strictEqual(fedex.trackingNumber, "794644790138", "Extracts FedEx number");
+
+  const dhl = fulfillmentMod.parseTrackingInfo(
+    "https://www.dhl.com/us-en/home/tracking.html?tracking-id=1234567890"
+  );
+  assert.strictEqual(dhl.carrier, "DHL", "Parses DHL carrier");
+  assert.strictEqual(dhl.trackingNumber, "1234567890", "Extracts DHL number");
+
+  const custom = fulfillmentMod.parseTrackingInfo("https://track.pirateship.com/custom-parcel");
+  assert.strictEqual(custom.carrier, "", "Unknown carrier URL does not invent carrier");
+  assert.strictEqual(custom.trackingNumber, "", "Unknown carrier URL does not invent number");
+  assert.strictEqual(
+    custom.url,
+    "https://track.pirateship.com/custom-parcel",
+    "Unknown carrier URL still keeps sanitized tracking link"
+  );
+
+  assert.strictEqual(
+    fulfillmentMod.parseTrackingInfo("javascript:alert(1)"),
+    null,
+    "Hostile javascript: tracking URL is rejected"
+  );
+
+  // Mode-aware steppers (ship, pickup, digital, legacy null)
+  const shipModel = fulfillmentMod.buildFulfillmentModel({
+    status: "shipped",
+    delivery: "ship",
+    shippedAt: "2026-12-21",
+    placedAt: 1797638400,
+    trackingUrl: "https://tools.usps.com/go/TrackConfirmAction?tLabels=9400111899223847561204"
+  });
+  assert.strictEqual(shipModel.kind, "stepper");
+  assert.strictEqual(shipModel.steps.length, 4, "Ship order renders 4-stage stepper");
+  assert.strictEqual(shipModel.steps[0].state, "complete");
+  assert.strictEqual(shipModel.steps[1].state, "complete");
+  assert.strictEqual(shipModel.steps[2].state, "current");
+  assert.strictEqual(shipModel.steps[3].state, "next");
+
+  const pickupModel = fulfillmentMod.buildFulfillmentModel({
+    status: "processing",
+    delivery: "pickup",
+    pickupMarket: "Landrum Farmers Market"
+  });
+  assert.strictEqual(pickupModel.kind, "stepper");
+  assert.strictEqual(pickupModel.steps.length, 3, "Pickup order renders 3-stage stepper");
+  assert.strictEqual(pickupModel.steps[2].labelEn, "Market Pick-Up");
+  assert.strictEqual(pickupModel.steps[2].subEn, "Landrum Farmers Market");
+
+  const digitalModel = fulfillmentMod.buildFulfillmentModel({
+    status: "fulfilled",
+    delivery: "digital"
+  });
+  assert.strictEqual(digitalModel.kind, "stepper");
+  assert.strictEqual(digitalModel.steps.length, 2, "Digital order renders 2-stage stepper");
+  assert.strictEqual(digitalModel.steps[1].labelEn, "Delivered by Email");
+  assert.strictEqual(digitalModel.steps[1].state, "complete");
+
+  const legacyNullModel = fulfillmentMod.buildFulfillmentModel({
+    status: "processing",
+    delivery: null,
+    shippedAt: null
+  });
+  assert.strictEqual(legacyNullModel.kind, "stepper");
+  assert.strictEqual(legacyNullModel.delivery, "ship", "Null delivery degrades to ship");
+  assert.strictEqual(legacyNullModel.steps.length, 4);
+
+  // Exception banners replace stepper for refunded, cancelled, disputed, expired, unpaid
+  const exceptionCases = [
+    { status: "refunded", expected: "refunded" },
+    { status: "cancelled", expected: "cancelled" },
+    { status: "disputed", expected: "disputed" },
+    { status: "disputed_lost", expected: "refunded" },
+    {
+      status: "expired",
+      paymentStatus: "unpaid",
+      fulfillment: { status: "processing" },
+      expected: "expired"
+    },
+    {
+      status: "complete",
+      paymentStatus: "unpaid",
+      fulfillment: { status: "processing" },
+      expected: "unpaid"
+    }
+  ];
+  for (const ex of exceptionCases) {
+    const m = fulfillmentMod.buildFulfillmentModel(ex);
+    assert.strictEqual(
+      m.kind,
+      "banner",
+      `Exception state ${ex.expected} renders banner instead of stepper`
+    );
+    assert.strictEqual(m.code, ex.expected);
+  }
+
+  // Copy button + aria-live="polite" announcement
+  let copiedValue = "";
+  const origNav = global.navigator;
+  Object.defineProperty(global, "navigator", {
+    configurable: true,
+    value: {
+      clipboard: {
+        writeText: (val) => {
+          copiedValue = val;
+          return Promise.resolve();
+        }
+      }
+    }
+  });
+  const shippedContainer = createMockElement("div");
+  main.renderOrderStatusResult(shippedContainer, {
+    found: true,
+    sessionId: "cs_live_ship99",
+    status: "complete",
+    paymentStatus: "paid",
+    amountTotal: 5600,
+    currency: "usd",
+    placedAt: 1797638400,
+    delivery: "ship",
+    fulfillment: {
+      status: "shipped",
+      shippedAt: "2026-12-21",
+      trackingUrl: "https://tools.usps.com/go/TrackConfirmAction?tLabels=9400111899223847561204"
+    },
+    items: [{ name: "Magnesium Moon Salve", quantity: 1 }]
+  });
+  assert.ok(
+    shippedContainer.textContent.includes("USPS"),
+    "Rendered result shows parsed carrier badge"
+  );
+  assert.ok(
+    shippedContainer.textContent.includes("9400111899223847561204"),
+    "Rendered result shows extracted tracking number"
+  );
+  assert.ok(
+    shippedContainer.textContent.includes("2026"),
+    "Rendered result shows formatted shippedAt date"
+  );
+  const copyBtns = findByClass(shippedContainer, "yl-copy-btn");
+  const liveEls = findByClass(shippedContainer, "sr-only yl-copy-live");
+  assert.strictEqual(copyBtns.length, 1, "Copy button renders on carrier card");
+  assert.strictEqual(liveEls.length, 1, "Accessible aria-live region renders on carrier card");
+  assert.strictEqual(liveEls[0].getAttribute("aria-live"), "polite");
+  copyBtns[0].dispatchEvent({ type: "click" });
+  await new Promise((r) => setTimeout(r, 10));
+  assert.strictEqual(copiedValue, "9400111899223847561204", "Clicking Copy copies tracking number");
+  assert.strictEqual(copyBtns[0].textContent, "Copied", "Copy button updates to Copied");
+  assert.strictEqual(
+    liveEls[0].textContent,
+    "Tracking number copied",
+    "aria-live polite region announces copy confirmation"
+  );
+  Object.defineProperty(global, "navigator", { configurable: true, value: origNav });
+  console.log("  ✓ Shared fulfillment stepper, carrier parser, banners, and copy feedback pass");
+
   console.log("\nAll order-status-engine unit tests passed successfully!\n");
 })().catch((err) => {
   console.error("\n✗ Order status engine test failed:\n");

@@ -1021,6 +1021,13 @@ assert(
     { when: "", where: "Landrum, SC" },
     "a market with no venue or town falls back to Landrum, as the label does"
   );
+  eq(
+    ["ticketUrl", "price"].map(
+      (k) => internals.pickupDetailFor(Object.assign({ [k]: 35 }, market)).where
+    ),
+    Array(2).fill("The Depot, Landrum, SC. Ticket holders only."),
+    "a ticketed workshop says who can collect there"
+  );
   eq(internals.pickupDetailFor(null), { when: "", where: "" }, "no market, no detail");
 }
 
@@ -1165,6 +1172,29 @@ assert(
       drawerFoot.innerHTML.includes("couldn&#39;t add")),
   "recovery=1 surfaces lost-item notice when a line cannot be restored"
 );
+
+// 3c. Replenishment Cart URL Hydration (?cart=...&replenish=1)
+storage.clear();
+YLCart.init({ force: true });
+lastReplacedUrl = null;
+const replenishedDisabledShare = YLCart.restoreCartFromUrl(
+  "?cart=lavender-soak:2,frankincense-salve:1:2oz&replenish=1&utm_source=replenish"
+);
+assert(replenishedDisabledShare, "replenish=1 restores cart even when enableShareCart is false");
+eq(YLCart.count(), 3, "replenish=1 restores exact consumable quantities");
+assert(
+  lastReplacedUrl &&
+    !lastReplacedUrl.includes("cart=") &&
+    !lastReplacedUrl.includes("replenish=") &&
+    lastReplacedUrl.includes("utm_source=replenish"),
+  "replenish=1 strips cart and replenish params while preserving other query params"
+);
+const replenishedAgain = YLCart.restoreCartFromUrl(
+  "?cart=lavender-soak:2,frankincense-salve:1:2oz&replenish=1"
+);
+assert(replenishedAgain, "replenish=1 returns true on repeat open");
+eq(YLCart.items().length, 2, "replenish=1 does not duplicate matching lines");
+eq(YLCart.count(), 3, "replenish=1 does not double quantities on repeat open");
 
 mockWindow.YL_CONTENT.site.enableShareCart = true;
 mockWindow.location = prevLocation;
@@ -1980,6 +2010,39 @@ assert(
       errorText(),
       "Sold out: Frankincense Salve (2oz) was removed from your cart.",
       "...and the notice carries the option label"
+    );
+
+    /* Fewer left than the cart holds: the line comes down to what there is
+       and the drawer says so. The Worker used to sell the smaller order
+       without a word (2026-12-11). */
+    YLCart.add({ id: "keep-soak", name: "Keep Soak", price: 10, qty: 2 });
+    let sentBody = null;
+    const refuseShort = (shortened) => async (url, opts) => {
+      sentBody = JSON.parse(opts.body);
+      return {
+        ok: false,
+        status: 400,
+        json: async () => ({ error: "Only 2 left of Keep Soak.", shortened })
+      };
+    };
+    for (const [shortened, qty, why] of [
+      [[null, { line: 7, id: "keep-soak", qty: 1 }], 3, "a line number that is not in the cart"],
+      [[{ line: 0, id: "other", qty: 1 }], 3, "an id that does not match its line"],
+      [[{ line: 0, id: "keep-soak", qty: 9 }], 3, "a larger number than was asked for"],
+      [[{ line: 0, id: "keep-soak", qty: 2 }], 2, "what is left"]
+    ]) {
+      global.fetch = refuseShort(shortened);
+      checkoutButton()._listeners = {};
+      YLCart.open();
+      checkoutButton()._fire("click");
+      await new Promise((r) => setTimeout(r, 0));
+      await new Promise((r) => setTimeout(r, 0));
+      eq(YLCart.items()[0].qty, qty, "shortened by " + why + ": the cart holds " + qty);
+    }
+    eq(sentBody.exactQuantities, true, "checkout asks to be told, not cut short");
+    assert(
+      /^Only 2 left of .*your cart now has 2 instead of 3/.test(errorText()),
+      "the drawer says what changed and why -- got " + errorText()
     );
 
     /* A hostile body is data, never markup or a crash: an entry with no id,
@@ -2981,6 +3044,274 @@ assert(
         "...and the discount is re-estimated locally (10% of $110)"
       );
 
+      // ---- Auto-apply promo links (?promo= / ?code=), URL scrubbing, and staging ----
+      const sessionMap = new Map();
+      const mockSessionStorage = {
+        getItem: (k) => (sessionMap.has(k) ? sessionMap.get(k) : null),
+        setItem: (k, v) => sessionMap.set(k, String(v)),
+        removeItem: (k) => sessionMap.delete(k),
+        clear: () => sessionMap.clear()
+      };
+      const origSessionStorage = global.sessionStorage;
+      const origLocation = mockWindow.location;
+      const origHistory = mockWindow.history;
+      const origCatalog = mockWindow.YL_PRODUCTS;
+      global.sessionStorage = mockSessionStorage;
+      const replacedUrls = [];
+      mockWindow.history = {
+        replaceState: (_s, _t, url) => {
+          replacedUrls.push(url);
+          const qIdx = String(url).indexOf("?");
+          mockWindow.location.search = qIdx === -1 ? "" : String(url).slice(qIdx);
+        }
+      };
+
+      const flush = async () => {
+        await new Promise((r) => setTimeout(r, 0));
+        await new Promise((r) => setTimeout(r, 0));
+      };
+
+      // 1) Empty cart + ?promo=WELCOME10 -> scrubbed, staged in sessionStorage, no preview request
+      YLCart.clear();
+      sessionMap.clear();
+      replacedUrls.length = 0;
+      const linkPreviewCalls = [];
+      global.fetch = (url, opts) => {
+        linkPreviewCalls.push({ url, body: JSON.parse(opts.body) });
+        const code = JSON.parse(opts.body).code;
+        if (code === "BADCODE") {
+          return Promise.resolve({
+            ok: true,
+            status: 200,
+            json: async () => ({
+              valid: false,
+              reason: "expired",
+              error: "That code has expired or has already been used."
+            })
+          });
+        }
+        return Promise.resolve({
+          ok: true,
+          status: 200,
+          json: async () => ({
+            valid: true,
+            code,
+            kind: "percent",
+            percentOff: 10,
+            estimatedDiscountCents: 200
+          })
+        });
+      };
+      mockWindow.location = {
+        pathname: "/shop.html",
+        search: "?promo=welcome10&sort=price",
+        hash: "#grid"
+      };
+      YLCart.init({ force: true });
+      await flush();
+      eq(
+        replacedUrls[0],
+        "/shop.html?sort=price#grid",
+        "?promo= is scrubbed from the URL while preserving other params and hash"
+      );
+      eq(
+        sessionMap.get("yl_pending_welcome_promo"),
+        "WELCOME10",
+        "empty cart stages normalized ?promo= code in sessionStorage"
+      );
+      eq(linkPreviewCalls.length, 0, "empty cart does not call /api/promo-preview");
+
+      // First addItem() consumes staged code and auto-applies it
+      YLCart.addItem({ id: "physical-item", name: "Physical Item", price: 20, qty: 1 });
+      await flush();
+      eq(linkPreviewCalls.length, 1, "first addItem() validates the staged code");
+      eq(linkPreviewCalls[0].body.code, "WELCOME10", "...sending the normalized staged code");
+      eq(sessionMap.get("yl_pending_welcome_promo"), undefined, "...and clears the staged key");
+      eq(
+        JSON.parse(mockLocalStorage.getItem("yl_applied_promo")).code,
+        "WELCOME10",
+        "...and applies the promo code"
+      );
+      foot = drawerFootHTML();
+      assert(
+        foot.includes("Promo code WELCOME10 applied"),
+        "auto-applied promo shows confirmation notice banner"
+      );
+
+      // 2) Non-empty cart + ?code=FIVEOFF -> scrubbed and applied immediately
+      replacedUrls.length = 0;
+      linkPreviewCalls.length = 0;
+      mockWindow.location = { pathname: "/shop.html", search: "?code=fiveoff", hash: "" };
+      YLCart.init({ force: true });
+      await flush();
+      eq(replacedUrls[0], "/shop.html", "?code= alias is scrubbed from the URL");
+      eq(linkPreviewCalls.length, 1, "non-empty cart validates ?code= immediately on init");
+      eq(
+        JSON.parse(mockLocalStorage.getItem("yl_applied_promo")).code,
+        "FIVEOFF",
+        "...and applies FIVEOFF immediately"
+      );
+
+      // 3) Malformed ?promo= preserves existing state.appliedPromo
+      replacedUrls.length = 0;
+      linkPreviewCalls.length = 0;
+      mockWindow.location = { pathname: "/shop.html", search: "?promo=!!!", hash: "" };
+      YLCart.init({ force: true });
+      await flush();
+      eq(replacedUrls[0], "/shop.html", "malformed ?promo= is still scrubbed from the URL");
+      eq(linkPreviewCalls.length, 0, "malformed ?promo= makes no preview request");
+      eq(
+        JSON.parse(mockLocalStorage.getItem("yl_applied_promo")).code,
+        "FIVEOFF",
+        "malformed ?promo= preserves existing applied promo"
+      );
+
+      // 4) Staged invalid code -> rejected on addItems(), opens promo box, shows curated error, clears staged key
+      YLCart.clear();
+      sessionMap.clear();
+      linkPreviewCalls.length = 0;
+      mockWindow.location = { pathname: "/shop.html", search: "?promo=badcode", hash: "" };
+      YLCart.init({ force: true });
+      YLCart.addItems([{ id: "physical-item", name: "Physical Item", price: 20, qty: 1 }]);
+      await flush();
+      eq(sessionMap.get("yl_pending_welcome_promo"), undefined, "rejected staged code clears key");
+      eq(mockLocalStorage.getItem("yl_applied_promo"), null, "rejected staged code is not applied");
+      foot = drawerFootHTML();
+      assert(
+        foot.includes("yl-cart-promo-msg") && foot.includes("expired"),
+        "rejected staged code opens promo section with curated promoCopy() error"
+      );
+
+      // 5) addCustomBox() consumes staged code
+      YLCart.clear();
+      sessionMap.clear();
+      linkPreviewCalls.length = 0;
+      sessionMap.set("yl_pending_welcome_promo", "BOX10");
+      YLCart.addCustomBox({ productIds: ["p1", "p2", "p3"], price: 30 });
+      await flush();
+      eq(
+        JSON.parse(mockLocalStorage.getItem("yl_applied_promo")).code,
+        "BOX10",
+        "addCustomBox() auto-applies staged promo code"
+      );
+
+      // 6) restoreCartFromUrl() consumes staged code
+      YLCart.clear();
+      sessionMap.clear();
+      linkPreviewCalls.length = 0;
+      mockWindow.YL_PRODUCTS = {
+        products: [{ id: "sleep-salve", name: "Sleep Salve", price: 18, inStock: true }]
+      };
+      sessionMap.set("yl_pending_welcome_promo", "RESTORE10");
+      mockWindow.location = { pathname: "/shop.html", search: "?cart=sleep-salve:1", hash: "" };
+      YLCart.restoreCartFromUrl("?cart=sleep-salve:1");
+      await flush();
+      eq(
+        JSON.parse(mockLocalStorage.getItem("yl_applied_promo")).code,
+        "RESTORE10",
+        "restoreCartFromUrl() auto-applies staged promo code"
+      );
+
+      // 7) Gift-card-only cart keeps staged code paused with promoGiftCardPurchaseNotice()
+      YLCart.clear();
+      sessionMap.clear();
+      linkPreviewCalls.length = 0;
+      mockWindow.location = { pathname: "/shop.html", search: "?promo=GCWAIT", hash: "" };
+      YLCart.init({ force: true });
+      YLCart.addItem({ id: "yallternative-gift-card", name: "Gift Card", price: 25, qty: 1 });
+      await flush();
+      eq(
+        linkPreviewCalls.length,
+        0,
+        "gift-card-only cart pauses staged promo without preview call"
+      );
+      eq(
+        sessionMap.get("yl_pending_welcome_promo"),
+        "GCWAIT",
+        "gift-card-only cart keeps staged code in sessionStorage"
+      );
+      foot = drawerFootHTML();
+      assert(
+        foot.includes("buy gift cards"),
+        "gift-card-only cart displays promoGiftCardPurchaseNotice()"
+      );
+
+      // 8) Manual apply / remove clears staged code
+      YLCart.clear();
+      sessionMap.clear();
+      sessionMap.set("yl_pending_welcome_promo", "STAGED1");
+      YLCart.addItem({ id: "physical-item", name: "Physical Item", price: 20, qty: 1 });
+      await flush();
+      sessionMap.set("yl_pending_welcome_promo", "STAGED2");
+      YLCart.applyPromoCode({ valid: true, code: "MANUAL10", kind: "percent", percentOff: 10 });
+      eq(
+        sessionMap.get("yl_pending_welcome_promo"),
+        undefined,
+        "applyPromoCode clears any staged code"
+      );
+      sessionMap.set("yl_pending_welcome_promo", "STAGED3");
+      const rmPromoBtn = drawerFoot().querySelector(".yl-cart-promo-remove");
+      rmPromoBtn._listeners = {};
+      YLCart.open();
+      rmPromoBtn._fire("click");
+      eq(
+        sessionMap.get("yl_pending_welcome_promo"),
+        undefined,
+        "removing a promo code clears any staged code"
+      );
+
+      // 9) site.enablePromoCodes === false ignores ?promo=
+      YLCart.clear();
+      sessionMap.clear();
+      linkPreviewCalls.length = 0;
+      mockWindow.YL_CONTENT = { site: { enablePromoCodes: false } };
+      mockWindow.location = { pathname: "/shop.html", search: "?promo=DISABLED10", hash: "" };
+      YLCart.init({ force: true });
+      await flush();
+      eq(
+        sessionMap.get("yl_pending_welcome_promo"),
+        undefined,
+        "enablePromoCodes false does not stage ?promo="
+      );
+      eq(linkPreviewCalls.length, 0, "enablePromoCodes false makes no preview request");
+      mockWindow.YL_CONTENT = { site: { loyaltyPointsPerDollar: 1 } };
+
+      // 10) sessionStorage unavailable does not throw
+      YLCart.clear();
+      linkPreviewCalls.length = 0;
+      global.sessionStorage = {
+        getItem: () => {
+          throw new Error("SecurityError");
+        },
+        setItem: () => {
+          throw new Error("SecurityError");
+        },
+        removeItem: () => {
+          throw new Error("SecurityError");
+        }
+      };
+      mockWindow.location = { pathname: "/shop.html", search: "?promo=MEMONLY10", hash: "" };
+      let storageThrew = false;
+      try {
+        YLCart.init({ force: true });
+        YLCart.addItem({ id: "physical-item", name: "Physical Item", price: 20, qty: 1 });
+        await flush();
+      } catch {
+        storageThrew = true;
+      }
+      eq(storageThrew, false, "unavailable sessionStorage never throws");
+      eq(
+        JSON.parse(mockLocalStorage.getItem("yl_applied_promo")).code,
+        "MEMONLY10",
+        "...and in-memory fallback still auto-applies on addItem()"
+      );
+
+      // Restore mocks
+      global.sessionStorage = origSessionStorage;
+      mockWindow.location = origLocation;
+      mockWindow.history = origHistory;
+      mockWindow.YL_PRODUCTS = origCatalog;
+
       delete mockWindow.plausible;
       mockWindow.YL_CONTENT = savedContent;
       global.fetch = undefined;
@@ -3777,6 +4108,488 @@ assert(
       );
 
       delete mockWindow.YL_T;
+    }
+
+    // =========================================================================
+    // Ranked Cart Upsells: Multi-Variant Inclusion, Pairings, Milestones & Variants
+    // =========================================================================
+    {
+      console.log("\n--- Ranked Cart Upsells (Pairings, Milestones & Variants) ---");
+      const drawerEl = mockDocument.body.children.find((el) => el.id === "yl-cart-drawer");
+      const footEl = drawerEl.querySelector("#yl-cart-foot");
+
+      const upsellIdsFromFoot = () => {
+        const html = footEl.innerHTML || "";
+        return [...html.matchAll(/data-upsell-add="([^"]+)"/g)].map((m) => m[1]);
+      };
+      const upsellVariantsFromFoot = () => {
+        const html = footEl.innerHTML || "";
+        const map = {};
+        for (const m of html.matchAll(
+          /data-upsell-add="([^"]+)"(?:\s+data-upsell-variant="([^"]*)")?/g
+        )) {
+          map[m[1]] = m[2] || "";
+        }
+        return map;
+      };
+
+      const testCatalog = {
+        shop: {
+          freeShippingThreshold: 40,
+          shippingMilestones: [
+            { threshold: 40, reward: "Free Tracked Shipping", icon: "truck" },
+            { threshold: 60, reward: "Free Handcrafted Pocket Salve", icon: "gift" }
+          ]
+        },
+        products: [
+          {
+            id: "base-item",
+            name: "Base Item",
+            price: 28,
+            stock: 10,
+            featured: false,
+            pairsWith: ["paired-variant", "paired-plain"]
+          },
+          {
+            id: "second-item",
+            name: "Second Item",
+            price: 14,
+            stock: 10,
+            featured: false,
+            pairsWith: ["paired-variant"]
+          },
+          {
+            id: "paired-variant",
+            name: "Paired Variant Salve",
+            price: 20,
+            stock: 10,
+            featured: true,
+            variants: {
+              name: "Size",
+              options: [
+                { label: "1 oz", priceDelta: -6, stock: 5 },
+                { label: "2 oz", priceDelta: 0, stock: 0 },
+                { label: "4 oz", priceDelta: 10, stock: 4 }
+              ]
+            }
+          },
+          {
+            id: "paired-plain",
+            name: "Paired Plain Scrub",
+            price: 12,
+            stock: 10,
+            featured: false
+          },
+          {
+            id: "soldout-variants",
+            name: "All Sold Out Tee",
+            price: 30,
+            stock: 5,
+            featured: true,
+            variants: {
+              name: "Size",
+              options: [
+                { label: "S", priceDelta: 0, soldOut: true, stock: 0 },
+                { label: "M", priceDelta: 0, stock: 0 }
+              ]
+            }
+          },
+          {
+            id: "gap-12-fit",
+            name: "Twelve Dollar Soak",
+            price: 12,
+            stock: 10,
+            featured: false,
+            variants: {
+              name: "Size",
+              options: [
+                { label: "10 oz", priceDelta: 0, stock: 5 },
+                { label: "24 oz", priceDelta: 8, stock: 3 }
+              ]
+            }
+          },
+          {
+            id: "gap-18-fit",
+            name: "Eighteen Dollar Butter",
+            price: 18,
+            stock: 10,
+            featured: false,
+            variants: {
+              name: "Size",
+              options: [
+                { label: "4 oz", priceDelta: 0, stock: 4 },
+                { label: "8 oz", priceDelta: 5, stock: 2 }
+              ]
+            }
+          },
+          {
+            id: "featured-high",
+            name: "Featured Oil",
+            price: 25,
+            stock: 10,
+            featured: true
+          },
+          {
+            id: "cheap-short",
+            name: "Cheap Balm",
+            price: 8,
+            stock: 10,
+            featured: false
+          },
+          {
+            id: "yallternative-gift-card",
+            name: "Digital Gift Card",
+            price: 10,
+            featured: true,
+            variants: {
+              name: "Amount",
+              options: [{ label: "Preset $10", priceDelta: 0 }]
+            }
+          }
+        ]
+      };
+
+      mockWindow.YL_PRODUCTS = testCatalog;
+
+      // 1. Multi-variant inclusion, sold-out variant exclusion, gift card exclusion, & pairsWith ranking
+      YLCart.clear();
+      YLCart.addItems([
+        { id: "base-item", name: "Base Item", price: 28, qty: 1 },
+        { id: "second-item", name: "Second Item", price: 14, qty: 1 }
+      ]);
+      // Subtotal = $42 -> gap to $60 free gift is $18.
+      // pairsWith counts: paired-variant (2 matches), paired-plain (1 match).
+      // Remaining non-paired: gap-18-fit ($18, closes $18 gap with 0 diff) beats featured-high ($25, +$7).
+      const idsAfterPair = upsellIdsFromFoot();
+      eq(
+        idsAfterPair.join(","),
+        "paired-variant,paired-plain,gap-18-fit",
+        "Upsells rank by pairsWith match count (2 -> 1), then $60 milestone gap ($18 exact fit)"
+      );
+      assert(
+        !idsAfterPair.includes("soldout-variants"),
+        "Multi-variant product with all options sold out/0 stock is excluded"
+      );
+      assert(
+        !idsAfterPair.includes("yallternative-gift-card"),
+        "Digital gift card remains excluded from upsells"
+      );
+
+      // Default variant skips 2 oz (stock: 0 on option-counted product) and falls back to first available (1 oz, -6 => $14)
+      const variantsMap = upsellVariantsFromFoot();
+      eq(
+        variantsMap["paired-variant"],
+        "1 oz",
+        "Default option skips stock <= 0 on option-counted product and picks first available option"
+      );
+      assert(
+        footEl.innerHTML.includes("+ Add $14") &&
+          footEl.innerHTML.includes('class="yl-cart-upsell-variant"') &&
+          footEl.innerHTML.includes('aria-label="Size for Paired Variant Salve"'),
+        "Multi-variant upsell renders effective default price and accessible sibling <select>"
+      );
+      assert(
+        !footEl.innerHTML.includes("<button[^>]*><select") &&
+          footEl.innerHTML.includes('class="yl-cart-upsell-wrap"'),
+        "Variant <select> is rendered outside <button> inside .yl-cart-upsell-wrap"
+      );
+
+      // 2. $40 free-shipping milestone gap ranking (no pairsWith on cart item)
+      YLCart.clear();
+      YLCart.addItem({ id: "cheap-short", name: "Cheap Balm", price: 28, qty: 1 });
+      // Subtotal = $28 -> $12 gap to $40 free shipping.
+      // Candidates closing $12 gap: paired-plain ($12, diff 0), gap-12-fit ($12, diff 0), paired-variant ($14, diff 2)
+      const idsGap40 = upsellIdsFromFoot();
+      eq(idsGap40[0], "paired-plain", "$40 milestone gap ($12) ranks $12 closing candidate first");
+      eq(
+        idsGap40[1],
+        "gap-12-fit",
+        "$40 milestone gap ($12) ranks second $12 multi-variant candidate next"
+      );
+      eq(
+        upsellVariantsFromFoot()["gap-12-fit"],
+        "10 oz",
+        "Default variant prefers first available priceDelta === 0 option (10 oz)"
+      );
+
+      // 3. All milestones unlocked (>= $60) skips milestone gap scoring -> falls back to pairsWith, featured, catalog order
+      YLCart.clear();
+      YLCart.addItem({ id: "cheap-short", name: "Cheap Balm", price: 65, qty: 1 });
+      const idsUnlocked = upsellIdsFromFoot();
+      eq(
+        idsUnlocked.slice(0, 2).join(","),
+        "paired-variant,featured-high",
+        "When all milestones are unlocked, upsells fall back to featured then catalog order"
+      );
+
+      // 4. Local pickup skips milestone gap scoring -> falls back to featured then catalog order
+      YLCart.clear();
+      storage.set("yl_cart_is_pickup", "true");
+      YLCart.init({ force: true });
+      YLCart.addItem({ id: "cheap-short", name: "Cheap Balm", price: 28, qty: 1 });
+      const idsPickup = upsellIdsFromFoot();
+      eq(
+        idsPickup.slice(0, 2).join(","),
+        "paired-variant,featured-high",
+        "When local pickup is selected, milestone gap scoring is skipped"
+      );
+      storage.delete("yl_cart_is_pickup");
+      YLCart.init({ force: true });
+
+      // 5. Changing <select> updates sibling button price & data-upsell-variant, and clicking adds variant metadata
+      YLCart.clear();
+      YLCart.addItem({ id: "cheap-short", name: "Cheap Balm", price: 28, qty: 1 });
+      const mockLabel = createMockElement("span");
+      mockLabel.textContent = "+ Add $12.00";
+      const mockBtn = createMockElement("button");
+      mockBtn.setAttribute("data-upsell-add", "gap-12-fit");
+      mockBtn.setAttribute("data-upsell-variant", "10 oz");
+      mockBtn.querySelector = (sel) => (sel === ".yl-cart-upsell-add" ? mockLabel : null);
+      mockBtn.closest = (sel) => (sel === "[data-upsell-add]" ? mockBtn : null);
+      const mockWrap = createMockElement("div");
+      mockWrap.querySelector = (sel) => (sel === "[data-upsell-add]" ? mockBtn : null);
+      const mockOpt24 = createMockElement("option");
+      mockOpt24.setAttribute("data-price", "20");
+      const mockSelect = createMockElement("select");
+      mockSelect.value = "24 oz";
+      mockSelect.selectedIndex = 1;
+      mockSelect.options = [createMockElement("option"), mockOpt24];
+      mockSelect.closest = (sel) =>
+        sel === ".yl-cart-upsell-variant"
+          ? mockSelect
+          : sel === ".yl-cart-upsell-wrap"
+            ? mockWrap
+            : null;
+
+      // Fire delegated change listener on drawer
+      (drawerEl._listeners.change || []).forEach((fn) => fn({ target: mockSelect }));
+      eq(
+        mockBtn.getAttribute("data-upsell-variant"),
+        "24 oz",
+        "Changing upsell <select> updates sibling button data-upsell-variant"
+      );
+      eq(
+        mockLabel.textContent,
+        "+ Add $20",
+        "Changing upsell <select> updates sibling button price label"
+      );
+
+      // Fire delegated click listener on drawer to add the selected 24 oz variant
+      (drawerEl._listeners.click || []).forEach((fn) => fn({ target: mockBtn }));
+      const addedLine = YLCart.items().find((it) => it.id === "gap-12-fit");
+      assert(!!addedLine, "Clicking multi-variant upsell adds item to cart");
+      eq(addedLine.variantName, "Size", "Added upsell item preserves variantName");
+      eq(addedLine.variantLabel, "24 oz", "Added upsell item preserves selected variantLabel");
+      eq(addedLine.variantDelta, 8, "Added upsell item preserves selected variantDelta");
+      eq(
+        addedLine.stockKey,
+        "gap-12-fit::24-oz",
+        "Added option-counted upsell item enforces per-option stockKey via applyOptionStock"
+      );
+      eq(addedLine.maxQty, 3, "Added option-counted upsell item enforces per-option maxQty");
+    }
+
+    /* ==========================================================
+       Inline Variant Switcher & Save for Later
+       ========================================================== */
+    {
+      mockWindow.YL_PRODUCTS = {
+        products: [
+          {
+            id: "frankincense-salve",
+            name: "Frankincense Magnesium Salve",
+            price: 20,
+            image: "/assets/images/frankincense.jpg",
+            variants: {
+              name: "Size",
+              options: [
+                { label: "2 oz Tin", priceDelta: 0, stock: 5 },
+                { label: "1 oz Travel Tin", priceDelta: -6, stock: 3 },
+                { label: "4 oz Jar", priceDelta: 12, soldOut: true }
+              ]
+            }
+          },
+          {
+            id: "backroad-soak",
+            name: "Backroad Bath Soak",
+            price: 16,
+            image: "/assets/images/soak.jpg",
+            variants: {
+              name: "Size",
+              options: [
+                { label: "8 oz Pouch", priceDelta: 0, stock: 10 },
+                { label: "16 oz Pouch", priceDelta: 8, stock: 4 }
+              ]
+            }
+          },
+          {
+            id: "night-set",
+            name: "Night Ritual Set",
+            price: 34,
+            image: "/assets/images/set.jpg",
+            bundleMembers: ["frankincense-salve", "backroad-soak"]
+          }
+        ]
+      };
+      storage.clear();
+      YLCart.init({ force: true });
+      YLCart.addItem({
+        id: "frankincense-salve",
+        name: "Frankincense Magnesium Salve",
+        price: 20,
+        variantName: "Size",
+        variantLabel: "2 oz Tin",
+        variantDelta: 0,
+        qty: 1
+      });
+      YLCart.addItem({
+        id: "backroad-soak",
+        name: "Backroad Bath Soak",
+        price: 16,
+        variantName: "Size",
+        variantLabel: "8 oz Pouch",
+        variantDelta: 0,
+        qty: 1
+      });
+      YLCart.addItem({
+        id: "yallternative-gift-card",
+        name: "Gift Card",
+        price: 50,
+        variantName: "Amount",
+        variantLabel: "Preset $50",
+        qty: 1
+      });
+      YLCart.addItem({
+        id: "custom-box",
+        name: "Build-Your-Own Box",
+        price: 45,
+        boxProductIds: ["frankincense-salve", "backroad-soak"],
+        qty: 1
+      });
+      YLCart.addItem({
+        id: "night-set",
+        name: "Night Ritual Set",
+        price: 34,
+        bundleVariants: { "frankincense-salve": "2 oz Tin" },
+        qty: 1
+      });
+
+      const html = drawerItemsHTML();
+      assert(
+        html.includes('class="yl-cart-variant-select"') &&
+          html.includes('data-cart-action="variant"'),
+        "Multi-variant catalog items render inline <select> with data-cart-action=variant"
+      );
+      assert(
+        html.includes("1 oz Travel Tin (-$6)"),
+        "Negative priceDelta is formatted as (-$6) in option label"
+      );
+      assert(
+        html.includes("16 oz Pouch (+$8)"),
+        "Positive priceDelta is formatted as (+$8) in option label"
+      );
+      assert(
+        html.includes('value="4 oz Jar" disabled>4 oz Jar (+$12) (Sold out)</option>'),
+        "Sold-out option is disabled with (Sold out) suffix"
+      );
+      assert(
+        html.includes("Amount: $50") &&
+          !html.includes('data-cart-action="variant" data-key="yallternative-gift-card') &&
+          !html.includes('data-cart-action="save" data-key="yallternative-gift-card'),
+        "Gift card keeps static Amount display and omits variant <select> and Save for later"
+      );
+      assert(
+        !html.includes('data-cart-action="save" data-key="custom-box'),
+        "Custom box omits Save for later button"
+      );
+      assert(
+        !html.includes('data-cart-action="variant" data-key="night-set'),
+        "Composite bundle with bundleVariants keeps static display instead of <select>"
+      );
+
+      const fireOnDrawer = (type, target) => {
+        (drawer._listeners[type] || [])
+          .slice()
+          .forEach((fn) =>
+            fn({ type, target, preventDefault: () => {}, stopPropagation: () => {} })
+          );
+      };
+
+      // Trigger delegated change on drawer to switch frankincense-salve to 1 oz Travel Tin
+      const salveKey = "frankincense-salve|2 oz Tin";
+      const fakeSelect = {
+        value: "1 oz Travel Tin",
+        getAttribute: (a) =>
+          a === "data-key" ? salveKey : a === "data-cart-action" ? "variant" : null,
+        closest: (s) => (s === '[data-cart-action="variant"]' ? fakeSelect : null)
+      };
+      fireOnDrawer("change", fakeSelect);
+      const updatedSalve = YLCart.items().find((i) => i.id === "frankincense-salve");
+      eq(
+        updatedSalve && updatedSalve.variantLabel,
+        "1 oz Travel Tin",
+        "Delegated change event updates cart line variantLabel"
+      );
+      eq(
+        updatedSalve && updatedSalve.variantDelta,
+        -6,
+        "Delegated change event updates cart line variantDelta"
+      );
+
+      // Save for later uses window.YL_WISHLIST.add(id) when present
+      const wishAdded = [];
+      mockWindow.YL_WISHLIST = {
+        add: (id) => {
+          wishAdded.push(id);
+          return true;
+        }
+      };
+      const nextSalveKey = "frankincense-salve|1 oz Travel Tin";
+      const fakeSaveBtn = {
+        getAttribute: (a) =>
+          a === "data-key" ? nextSalveKey : a === "data-cart-action" ? "save" : null,
+        closest: (s) => (s === "[data-cart-action]" ? fakeSaveBtn : null)
+      };
+      fireOnDrawer("click", fakeSaveBtn);
+      eq(wishAdded, ["frankincense-salve"], "Save for later calls window.YL_WISHLIST.add(id)");
+      assert(
+        !YLCart.items().some((i) => i.id === "frankincense-salve"),
+        "Save for later removes the line from the cart"
+      );
+      assert(
+        drawerFootHTML().includes("Saved Frankincense Magnesium Salve for later."),
+        "Save for later displays Saved-for-later Undo notice"
+      );
+
+      // Undo restores the saved line
+      const fakeUndoBtn = {
+        getAttribute: (a) => (a === "data-cart-action" ? "undo" : null),
+        closest: (s) => (s === "[data-cart-action]" ? fakeUndoBtn : null)
+      };
+      fireOnDrawer("click", fakeUndoBtn);
+      assert(
+        YLCart.items().some(
+          (i) => i.id === "frankincense-salve" && i.variantLabel === "1 oz Travel Tin"
+        ),
+        "Undo restores the saved-for-later line with its variant"
+      );
+
+      // Fallback to localStorage yl-wishlist when window.YL_WISHLIST is absent
+      delete mockWindow.YL_WISHLIST;
+      mockLocalStorage.setItem("yl-wishlist", JSON.stringify(["existing-item"]));
+      const soakKey = "backroad-soak|8 oz Pouch";
+      const fakeSaveSoak = {
+        getAttribute: (a) =>
+          a === "data-key" ? soakKey : a === "data-cart-action" ? "save" : null,
+        closest: (s) => (s === "[data-cart-action]" ? fakeSaveSoak : null)
+      };
+      fireOnDrawer("click", fakeSaveSoak);
+      const storedWish = JSON.parse(mockLocalStorage.getItem("yl-wishlist") || "[]");
+      eq(
+        storedWish,
+        ["existing-item", "backroad-soak"],
+        "Save for later falls back to idempotent yl-wishlist localStorage write when YL_WISHLIST is absent"
+      );
     }
 
     // Clean up

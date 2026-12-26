@@ -50,8 +50,8 @@
 <!-- Preload the hero photo (this page's LCP element) ahead of stylesheets
      so the browser fetches it immediately at high priority. -->
 <link rel="preload" as="image" type="image/avif" fetchpriority="high"
-      href="assets/img/hero-apothecary.avif"
-      imagesrcset="assets/img/hero-apothecary-480.avif 480w, assets/img/hero-apothecary-800.avif 800w, assets/img/hero-apothecary.avif 1200w"
+      href="assets/img-optimized/hero-apothecary.avif"
+      imagesrcset="assets/img-optimized/hero-apothecary-480.avif 480w, assets/img-optimized/hero-apothecary-800.avif 800w, assets/img-optimized/hero-apothecary.avif 1200w"
       imagesizes="(max-width: 900px) 90vw, 44vw">
 <link rel="stylesheet" href="assets/css/styles.css?v=2.0">
 <link rel="stylesheet" href="assets/css/cart.css">
@@ -185,8 +185,8 @@
 <header class="site-header">
   <nav class="nav" aria-label="Main Navigation">
     <a class="brand" href="index.html" aria-label="Y&#39;allternative Living home">
-      <picture><source type="image/avif" srcset="/assets/img/logo-48.avif 48w, /assets/img/logo-96.avif 96w, /assets/img/logo-144.avif 144w, /assets/img/logo-192.avif 192w" sizes="48px"><source type="image/webp" srcset="/assets/img/logo-48.webp 48w, /assets/img/logo-96.webp 96w, /assets/img/logo-144.webp 144w, /assets/img/logo-192.webp 192w" sizes="48px"><img src="/assets/img/logo.png" alt="Y&#39;allternative Living icon" width="48" height="48" decoding="async" class="logo-desktop"></picture>
-      <picture><source type="image/avif" srcset="/assets/img/logo-48.avif 48w, /assets/img/logo-96.avif 96w, /assets/img/logo-144.avif 144w, /assets/img/logo-192.avif 192w" sizes="48px"><source type="image/webp" srcset="/assets/img/logo-48.webp 48w, /assets/img/logo-96.webp 96w, /assets/img/logo-144.webp 144w, /assets/img/logo-192.webp 192w" sizes="48px"><img src="/assets/img/logo.png" alt="Y&#39;allternative Living logo" width="48" height="48" decoding="async" class="logo-mobile"></picture>
+      <picture><source type="image/avif" srcset="/assets/img-optimized/logo-48.avif 48w, /assets/img-optimized/logo-96.avif 96w, /assets/img-optimized/logo-144.avif 144w, /assets/img-optimized/logo-192.avif 192w" sizes="48px"><source type="image/webp" srcset="/assets/img-optimized/logo-48.webp 48w, /assets/img-optimized/logo-96.webp 96w, /assets/img-optimized/logo-144.webp 144w, /assets/img-optimized/logo-192.webp 192w" sizes="48px"><img src="/assets/img/logo.png" alt="Y&#39;allternative Living icon" width="48" height="48" decoding="async" class="logo-desktop"></picture>
+      <picture><source type="image/avif" srcset="/assets/img-optimized/logo-48.avif 48w, /assets/img-optimized/logo-96.avif 96w, /assets/img-optimized/logo-144.avif 144w, /assets/img-optimized/logo-192.avif 192w" sizes="48px"><source type="image/webp" srcset="/assets/img-optimized/logo-48.webp 48w, /assets/img-optimized/logo-96.webp 96w, /assets/img-optimized/logo-144.webp 144w, /assets/img-optimized/logo-192.webp 192w" sizes="48px"><img src="/assets/img/logo.png" alt="Y&#39;allternative Living logo" width="48" height="48" decoding="async" class="logo-mobile"></picture>
       <span class="brand-word">Y'allternative <small>Living</small></span>
     </a>
     <ul class="nav-links" id="navLinks">
@@ -240,8 +240,8 @@
       <div class="hero-art reveal">
         <!--YL:home.heroImage-->
           <picture>
-            <source type="image/avif" srcset="assets/img/hero-apothecary-480.avif 480w, assets/img/hero-apothecary-800.avif 800w, assets/img/hero-apothecary.avif 1200w" sizes="(max-width: 900px) 90vw, 44vw">
-            <source type="image/webp" srcset="assets/img/hero-apothecary-480.webp 480w, assets/img/hero-apothecary-800.webp 800w, assets/img/hero-apothecary.webp 1200w" sizes="(max-width: 900px) 90vw, 44vw">
+            <source type="image/avif" srcset="assets/img-optimized/hero-apothecary-480.avif 480w, assets/img-optimized/hero-apothecary-800.avif 800w, assets/img-optimized/hero-apothecary.avif 1200w" sizes="(max-width: 900px) 90vw, 44vw">
+            <source type="image/webp" srcset="assets/img-optimized/hero-apothecary-480.webp 480w, assets/img-optimized/hero-apothecary-800.webp 800w, assets/img-optimized/hero-apothecary.webp 1200w" sizes="(max-width: 900px) 90vw, 44vw">
             <img src="assets/img/hero-apothecary.jpg" alt="Y'allternative Living handmade small-batch apothecary salve, shimmer body oil, and botanicals crafted in Landrum, SC" width="1200" height="896" sizes="(max-width: 900px) 90vw, 44vw" fetchpriority="high" decoding="async">
           </picture>
           <!--/YL:home.heroImage-->
@@ -325,7 +325,107 @@
         <h2><!--YL:home.featured.title-->Small Batch, Big Feels<!--/YL:home.featured.title--></h2>
         <p><!--YL:home.featured.text-->The stuff y&#39;all keep coming back for, from the flagship tee to the salve that keeps dry skin soft and evening wind-downs cozy.<!--/YL:home.featured.text--></p>
       </div>
-      <div id="featuredGrid" class="grid grid-3 stagger"></div>
+      <div id="featuredGrid" class="grid grid-3 stagger">
+        <!-- HOME_FEATURED:START -->
+        <article class="card" data-id="frankincense-salve" data-category="salves">
+          <div class="card-media"><a class="card-media-link" href="products/frankincense-salve.html" tabindex="-1" aria-hidden="true"><picture><source type="image/avif" srcset="/assets/img-optimized/frankincense-salve-480.avif 480w, /assets/img-optimized/frankincense-salve-800.avif 800w, /assets/img-optimized/frankincense-salve.avif 1400w" sizes="(max-width: 600px) 90vw, (max-width: 980px) 45vw, 30vw"><source type="image/webp" srcset="/assets/img-optimized/frankincense-salve-480.webp 480w, /assets/img-optimized/frankincense-salve-800.webp 800w, /assets/img-optimized/frankincense-salve.webp 1400w" sizes="(max-width: 600px) 90vw, (max-width: 980px) 45vw, 30vw"><img src="/assets/img/frankincense-salve.jpg" alt="Y&#39;all Heal Now Miracle Frankincense Salve" width="600" height="510" loading="lazy" decoding="async"></picture><picture><source type="image/avif" srcset="/assets/img-optimized/frankincense-salve-alt1-480.avif 480w, /assets/img-optimized/frankincense-salve-alt1-800.avif 800w, /assets/img-optimized/frankincense-salve-alt1.avif 900w" sizes="(max-width: 600px) 90vw, (max-width: 980px) 45vw, 30vw"><source type="image/webp" srcset="/assets/img-optimized/frankincense-salve-alt1-480.webp 480w, /assets/img-optimized/frankincense-salve-alt1-800.webp 800w, /assets/img-optimized/frankincense-salve-alt1.webp 900w" sizes="(max-width: 600px) 90vw, (max-width: 980px) 45vw, 30vw"><img src="/assets/img/frankincense-salve-alt1.jpg" alt="" width="600" height="510" loading="lazy" decoding="async" class="card-media-alt"></picture></a></div>
+          <div class="card-body">
+            <span class="card-cat">Salves &amp; Balms</span>
+            <h3><a class="card-title-link" href="products/frankincense-salve.html">Y&#39;all Heal Now Miracle Frankincense Salve</a></h3>
+            <p class="card-blurb">One little tin, a whole lot of jobs: dry cuticles, rough heels, wind-chapped patches, post-shave dryness. Whatever&#39;s rough, this goes on it. Calendula, arnica, and five essential oils in a beeswax-shea base, mixed by hand in a 2 oz tin in Landrum, SC.</p>
+            <div class="card-foot">
+              <div class="card-foot-row">
+                <span class="price">$14 &ndash; $20</span>
+                <button type="button" class="card-compare-btn" data-compare-id="frankincense-salve" aria-pressed="false" aria-label="Compare Y&#39;all Heal Now Miracle Frankincense Salve">Compare</button>
+              </div>
+            </div>
+          </div>
+        </article>
+        <article class="card" data-id="backroad-soak" data-category="soaks">
+          <div class="card-media"><a class="card-media-link" href="products/backroad-soak.html" tabindex="-1" aria-hidden="true"><picture><source type="image/avif" srcset="/assets/img-optimized/backroad-soak-480.avif 480w, /assets/img-optimized/backroad-soak-800.avif 800w, /assets/img-optimized/backroad-soak.avif 1053w" sizes="(max-width: 600px) 90vw, (max-width: 980px) 45vw, 30vw"><source type="image/webp" srcset="/assets/img-optimized/backroad-soak-480.webp 480w, /assets/img-optimized/backroad-soak-800.webp 800w, /assets/img-optimized/backroad-soak.webp 1053w" sizes="(max-width: 600px) 90vw, (max-width: 980px) 45vw, 30vw"><img src="/assets/img/backroad-soak.jpg" alt="Backroad Recovery Epsom Salt Soak" width="600" height="510" loading="lazy" decoding="async"></picture><picture><source type="image/avif" srcset="/assets/img-optimized/backroad-soak-alt1-480.avif 480w, /assets/img-optimized/backroad-soak-alt1-800.avif 800w, /assets/img-optimized/backroad-soak-alt1.avif 900w" sizes="(max-width: 600px) 90vw, (max-width: 980px) 45vw, 30vw"><source type="image/webp" srcset="/assets/img-optimized/backroad-soak-alt1-480.webp 480w, /assets/img-optimized/backroad-soak-alt1-800.webp 800w, /assets/img-optimized/backroad-soak-alt1.webp 900w" sizes="(max-width: 600px) 90vw, (max-width: 980px) 45vw, 30vw"><img src="/assets/img/backroad-soak-alt1.jpg" alt="" width="600" height="510" loading="lazy" decoding="async" class="card-media-alt"></picture></a></div>
+          <div class="card-body">
+            <span class="card-cat">Soaks</span>
+            <h3><a class="card-title-link" href="products/backroad-soak.html">Backroad Recovery Epsom Salt Soak</a></h3>
+            <p class="card-blurb">Peppermint, lavender, black pepper, and ylang ylang for whatever the backroads (or the day) put you through. Stir a scoop into a warm bath, soak 20 to 30 minutes, come out looser than you went in.</p>
+            <div class="card-foot">
+              <div class="card-foot-row">
+                <span class="price">$10 &ndash; $18</span>
+                <button type="button" class="card-compare-btn" data-compare-id="backroad-soak" aria-pressed="false" aria-label="Compare Backroad Recovery Epsom Salt Soak">Compare</button>
+              </div>
+            </div>
+          </div>
+        </article>
+        <article class="card" data-id="unisex-tshirt" data-category="apparel">
+          <div class="card-media"><a class="card-media-link" href="products/unisex-tshirt.html" tabindex="-1" aria-hidden="true"><picture><source type="image/avif" srcset="/assets/img-optimized/unisex-tshirt-480.avif 480w, /assets/img-optimized/unisex-tshirt-800.avif 800w, /assets/img-optimized/unisex-tshirt.avif 1050w" sizes="(max-width: 600px) 90vw, (max-width: 980px) 45vw, 30vw"><source type="image/webp" srcset="/assets/img-optimized/unisex-tshirt-480.webp 480w, /assets/img-optimized/unisex-tshirt-800.webp 800w, /assets/img-optimized/unisex-tshirt.webp 1050w" sizes="(max-width: 600px) 90vw, (max-width: 980px) 45vw, 30vw"><img src="/assets/img/unisex-tshirt.jpg" alt="Y&#39;allternative Living Unisex T-Shirt" width="600" height="510" loading="lazy" decoding="async"></picture><picture><source type="image/avif" srcset="/assets/img-optimized/unisex-tshirt-alt1-480.avif 480w, /assets/img-optimized/unisex-tshirt-alt1-800.avif 800w, /assets/img-optimized/unisex-tshirt-alt1.avif 903w" sizes="(max-width: 600px) 90vw, (max-width: 980px) 45vw, 30vw"><source type="image/webp" srcset="/assets/img-optimized/unisex-tshirt-alt1-480.webp 480w, /assets/img-optimized/unisex-tshirt-alt1-800.webp 800w, /assets/img-optimized/unisex-tshirt-alt1.webp 903w" sizes="(max-width: 600px) 90vw, (max-width: 980px) 45vw, 30vw"><img src="/assets/img/unisex-tshirt-alt1.jpg" alt="" width="600" height="510" loading="lazy" decoding="async" class="card-media-alt"></picture></a></div>
+          <div class="card-body">
+            <span class="card-cat">Apparel</span>
+            <h3><a class="card-title-link" href="products/unisex-tshirt.html">Y&#39;allternative Living Unisex T-Shirt</a></h3>
+            <p class="card-blurb">The shirt that started the whole shop: a rainbow stag under a crescent moon, screen-printed on soft cotton cut to actually fit everybody. Original artwork, zero mass-production. Wear it to the market, wear it to Pride, wear it everywhere in between.</p>
+            <div class="card-foot">
+              <div class="card-foot-row">
+                <span class="price">$31</span>
+                <button type="button" class="card-compare-btn" data-compare-id="unisex-tshirt" aria-pressed="false" aria-label="Compare Y&#39;allternative Living Unisex T-Shirt">Compare</button>
+              </div>
+            </div>
+          </div>
+        </article>
+        <article class="card" data-id="beard-salve" data-category="body">
+          <div class="card-media"><a class="card-media-link" href="products/beard-salve.html" tabindex="-1" aria-hidden="true"><picture><source type="image/avif" srcset="/assets/img-optimized/beard-salve-480.avif 480w, /assets/img-optimized/beard-salve-800.avif 800w, /assets/img-optimized/beard-salve.avif 1400w" sizes="(max-width: 600px) 90vw, (max-width: 980px) 45vw, 30vw"><source type="image/webp" srcset="/assets/img-optimized/beard-salve-480.webp 480w, /assets/img-optimized/beard-salve-800.webp 800w, /assets/img-optimized/beard-salve.webp 1400w" sizes="(max-width: 600px) 90vw, (max-width: 980px) 45vw, 30vw"><img src="/assets/img/beard-salve.jpg" alt="Bourbon Beard Salve" width="600" height="510" loading="lazy" decoding="async"></picture><picture><source type="image/avif" srcset="/assets/img-optimized/beard-salve-alt1-480.avif 480w, /assets/img-optimized/beard-salve-alt1-800.avif 800w, /assets/img-optimized/beard-salve-alt1.avif 1588w" sizes="(max-width: 600px) 90vw, (max-width: 980px) 45vw, 30vw"><source type="image/webp" srcset="/assets/img-optimized/beard-salve-alt1-480.webp 480w, /assets/img-optimized/beard-salve-alt1-800.webp 800w, /assets/img-optimized/beard-salve-alt1.webp 1588w" sizes="(max-width: 600px) 90vw, (max-width: 980px) 45vw, 30vw"><img src="/assets/img/beard-salve-alt1.jpg" alt="" width="600" height="510" loading="lazy" decoding="async" class="card-media-alt"></picture></a></div>
+          <div class="card-body">
+            <span class="card-cat">Body &amp; Skin</span>
+            <h3><a class="card-title-link" href="products/beard-salve.html">Bourbon Beard Salve</a></h3>
+            <p class="card-blurb">A 2 oz tin that softens coarse facial hair, calms the dry skin underneath, and smells like a stiff drink and cedarwood instead of a drugstore aisle. Light hold, zero grease, genuinely good gift material.</p>
+            <div class="card-foot">
+              <div class="card-foot-row">
+                <span class="price">$14</span>
+                <button type="button" class="card-compare-btn" data-compare-id="beard-salve" aria-pressed="false" aria-label="Compare Bourbon Beard Salve">Compare</button>
+              </div>
+            </div>
+          </div>
+        </article>
+        <article class="card" data-id="shimmer-oil" data-category="body">
+          <div class="card-media"><a class="card-media-link" href="products/shimmer-oil.html" tabindex="-1" aria-hidden="true"><picture><source type="image/avif" srcset="/assets/img-optimized/shimmer-oil-480.avif 480w, /assets/img-optimized/shimmer-oil-800.avif 800w, /assets/img-optimized/shimmer-oil.avif 1400w" sizes="(max-width: 600px) 90vw, (max-width: 980px) 45vw, 30vw"><source type="image/webp" srcset="/assets/img-optimized/shimmer-oil-480.webp 480w, /assets/img-optimized/shimmer-oil-800.webp 800w, /assets/img-optimized/shimmer-oil.webp 1400w" sizes="(max-width: 600px) 90vw, (max-width: 980px) 45vw, 30vw"><img src="/assets/img/shimmer-oil.jpg" alt="Shimmer Body Oil" width="600" height="510" loading="lazy" decoding="async"></picture><picture><source type="image/avif" srcset="/assets/img-optimized/shimmer-oil-alt1-480.avif 480w, /assets/img-optimized/shimmer-oil-alt1-800.avif 800w, /assets/img-optimized/shimmer-oil-alt1.avif 846w" sizes="(max-width: 600px) 90vw, (max-width: 980px) 45vw, 30vw"><source type="image/webp" srcset="/assets/img-optimized/shimmer-oil-alt1-480.webp 480w, /assets/img-optimized/shimmer-oil-alt1-800.webp 800w, /assets/img-optimized/shimmer-oil-alt1.webp 846w" sizes="(max-width: 600px) 90vw, (max-width: 980px) 45vw, 30vw"><img src="/assets/img/shimmer-oil-alt1.jpg" alt="" width="600" height="510" loading="lazy" decoding="async" class="card-media-alt"></picture></a></div>
+          <div class="card-body">
+            <span class="card-cat">Body &amp; Skin</span>
+            <h3><a class="card-title-link" href="products/shimmer-oil.html">Shimmer Body Oil</a></h3>
+            <p class="card-blurb">Cedarwood, sweet orange, and patchouli under a black-gold shimmer that photographs as good as it feels. That&#39;s the Seduction blend, one of three scents this comes in. Lightweight, fast-absorbing, and built for festivals, Pride, and anywhere else you plan on shining harder than everyone around you.</p>
+            <div class="card-foot">
+              <div class="card-foot-row">
+                <span class="price">$19</span>
+                <button type="button" class="card-compare-btn" data-compare-id="shimmer-oil" aria-pressed="false" aria-label="Compare Shimmer Body Oil">Compare</button>
+              </div>
+            </div>
+          </div>
+        </article>
+        <article class="card" data-id="protection-keychain" data-category="potions">
+          <div class="card-media"><a class="card-media-link" href="products/protection-keychain.html" tabindex="-1" aria-hidden="true"><picture><source type="image/avif" srcset="/assets/img-optimized/protection-keychain-480.avif 480w, /assets/img-optimized/protection-keychain-800.avif 800w, /assets/img-optimized/protection-keychain.avif 933w" sizes="(max-width: 600px) 90vw, (max-width: 980px) 45vw, 30vw"><source type="image/webp" srcset="/assets/img-optimized/protection-keychain-480.webp 480w, /assets/img-optimized/protection-keychain-800.webp 800w, /assets/img-optimized/protection-keychain.webp 933w" sizes="(max-width: 600px) 90vw, (max-width: 980px) 45vw, 30vw"><img src="/assets/img/protection-keychain.jpg" alt="Protection Potion Keychain" width="600" height="510" loading="lazy" decoding="async"></picture><picture><source type="image/avif" srcset="/assets/img-optimized/protection-keychain-alt1-480.avif 480w, /assets/img-optimized/protection-keychain-alt1.avif 800w" sizes="(max-width: 600px) 90vw, (max-width: 980px) 45vw, 30vw"><source type="image/webp" srcset="/assets/img-optimized/protection-keychain-alt1-480.webp 480w, /assets/img-optimized/protection-keychain-alt1.webp 800w" sizes="(max-width: 600px) 90vw, (max-width: 980px) 45vw, 30vw"><img src="/assets/img/protection-keychain-alt1.jpg" alt="" width="600" height="510" loading="lazy" decoding="async" class="card-media-alt"></picture></a></div>
+          <div class="card-body">
+            <span class="card-cat">Potions &amp; Spellwork</span>
+            <h3><a class="card-title-link" href="products/protection-keychain.html">Protection Potion Keychain</a></h3>
+            <p class="card-blurb">A mini spell jar, wax-sealed and clipped to a sturdy keyring. Pick your blend below. Five inches of everyday witchy armor for your keys, bag, or backpack.</p>
+            <div class="card-foot">
+              <div class="card-foot-row">
+                <span class="price">$8</span>
+                <button type="button" class="card-compare-btn" data-compare-id="protection-keychain" aria-pressed="false" aria-label="Compare Protection Potion Keychain">Compare</button>
+              </div>
+            </div>
+          </div>
+        </article>
+        <article class="card" data-id="yallternative-gift-card" data-category="gift-cards">
+          <div class="card-media"><a class="card-media-link" href="products/yallternative-gift-card.html" tabindex="-1" aria-hidden="true"><picture><source type="image/avif" srcset="/assets/img-optimized/gift-card-480.avif 480w, /assets/img-optimized/gift-card-800.avif 800w, /assets/img-optimized/gift-card.avif 1024w" sizes="(max-width: 600px) 90vw, (max-width: 980px) 45vw, 30vw"><source type="image/webp" srcset="/assets/img-optimized/gift-card-480.webp 480w, /assets/img-optimized/gift-card-800.webp 800w, /assets/img-optimized/gift-card.webp 1024w" sizes="(max-width: 600px) 90vw, (max-width: 980px) 45vw, 30vw"><img src="/assets/img/gift-card.png" alt="Digital Gift Card" width="600" height="510" loading="lazy" decoding="async"></picture></a></div>
+          <div class="card-body">
+            <span class="card-cat">Gift Cards</span>
+            <h3><a class="card-title-link" href="products/yallternative-gift-card.html">Digital Gift Card</a></h3>
+            <p class="card-blurb">Can&#39;t decide what they&#39;d love? Let them pick. Emailed straight to them, stacks with promo codes, and works on anything in the shop except other gift cards.</p>
+            <div class="card-foot">
+              <div class="card-foot-row">
+                <span class="price">$10 &ndash; $500</span>
+              </div>
+            </div>
+          </div>
+        </article>
+        <!-- HOME_FEATURED:END -->
+      </div>
       <p class="grid-action">
         <a class="btn btn-whiskey" href="shop.html">Shop Salves, Soaks & More</a>
       </p>
@@ -338,8 +438,8 @@
       <div class="img-frame reveal">
         <!--YL:home.featureImage-->
           <picture>
-            <source type="image/avif" srcset="assets/img/shea-butter-480.avif 480w, assets/img/shea-butter-800.avif 800w, assets/img/shea-butter.avif 1400w" sizes="(max-width: 900px) 92vw, 46vw">
-            <source type="image/webp" srcset="assets/img/shea-butter-480.webp 480w, assets/img/shea-butter-800.webp 800w, assets/img/shea-butter.webp 1400w" sizes="(max-width: 900px) 92vw, 46vw">
+            <source type="image/avif" srcset="assets/img-optimized/shea-butter-480.avif 480w, assets/img-optimized/shea-butter-800.avif 800w, assets/img-optimized/shea-butter.avif 1400w" sizes="(max-width: 900px) 92vw, 46vw">
+            <source type="image/webp" srcset="assets/img-optimized/shea-butter-480.webp 480w, assets/img-optimized/shea-butter-800.webp 800w, assets/img-optimized/shea-butter.webp 1400w" sizes="(max-width: 900px) 92vw, 46vw">
             <img src="assets/img/shea-butter.jpg" alt="Handmade shea butter body care from Y'allternative Living" width="600" height="400" loading="lazy" decoding="async">
           </picture>
           <!--/YL:home.featureImage-->
@@ -423,7 +523,7 @@
       <div class="footer-brand">
         <div class="brand">
 <!--YL:site.logoDesktop-->
-          <picture><source type="image/avif" srcset="/assets/img/logo-48.avif 48w, /assets/img/logo-96.avif 96w, /assets/img/logo-144.avif 144w, /assets/img/logo-192.avif 192w" sizes="48px"><source type="image/webp" srcset="/assets/img/logo-48.webp 48w, /assets/img/logo-96.webp 96w, /assets/img/logo-144.webp 144w, /assets/img/logo-192.webp 192w" sizes="48px"><img src="/assets/img/logo.png" alt="Y&#39;allternative Living icon" width="48" height="48" loading="lazy" decoding="async" class="logo-desktop"></picture>
+          <picture><source type="image/avif" srcset="/assets/img-optimized/logo-48.avif 48w, /assets/img-optimized/logo-96.avif 96w, /assets/img-optimized/logo-144.avif 144w, /assets/img-optimized/logo-192.avif 192w" sizes="48px"><source type="image/webp" srcset="/assets/img-optimized/logo-48.webp 48w, /assets/img-optimized/logo-96.webp 96w, /assets/img-optimized/logo-144.webp 144w, /assets/img-optimized/logo-192.webp 192w" sizes="48px"><img src="/assets/img/logo.png" alt="Y&#39;allternative Living icon" width="48" height="48" loading="lazy" decoding="async" class="logo-desktop"></picture>
 <!--/YL:site.logoDesktop-->
           <span class="brand-word">Y'allternative <small>Living</small></span>
         </div>
@@ -566,14 +666,15 @@
 <script src="assets/js/products-data.js?v=2.0" defer></script>
 <script src="assets/js/events-data.js?v=2.0" defer></script>
 <script src="assets/js/social-feed-data.js?v=2.0" defer></script>
-<script src="assets/js/search-data.js?v=2.0" defer></script>
 <script src="assets/js/image-manifest.js?v=2.0" defer></script>
 <script src="assets/js/storefront-utils.js?v=2.0" defer></script>
+<script src="assets/js/workshop-utils.js?v=2.0" defer></script>
+<script src="assets/js/modules/a11y-focus-live.js?v=2.0" defer></script>
 <script src="assets/js/dispatch.js?v=2.0" defer></script>
+<script src="assets/js/product-compare.js?v=2.0" defer></script>
 <script src="assets/js/main.js?v=2.0" defer></script>
 <script src="assets/js/cart.js" defer></script>
 <script src="assets/js/telemetry.js?v=2.0" defer></script>
-<script src="assets/js/webmcp-tools.js?v=2.0" defer></script>
 <!-- Live chat (Tawk.to) -- placeholder, inert until real IDs are set.
      Free live-chat widget: https://www.tawk.to -- see DEVELOPMENT.md section 19.
      Replace YOUR_TAWKTO_PROPERTY_ID/YOUR_TAWKTO_WIDGET_ID below with the

@@ -58,6 +58,7 @@ const path = require("path");
 const puppeteer = require("puppeteer");
 const { createStaticServer: createSiteServer, listenLoopback } = require("./serve.js");
 const { shardFrom, sliceUnits } = require("./integration-shards.js");
+const { emitWorkflowError, extractMentionedPages } = require("./lib/gh-annotations.js");
 
 const PORT = 8084;
 const ROOT = path.resolve(__dirname, "..");
@@ -81,12 +82,12 @@ function createStaticServer(port) {
    generated-directory entry ("journal/*.html [dark]") for a page under that
    directory, else the default. */
 function baselineFor(label) {
-  if (Object.prototype.hasOwnProperty.call(INCOMPLETE_BASELINE, label)) {
+  if (Object.hasOwn(INCOMPLETE_BASELINE, label)) {
     return INCOMPLETE_BASELINE[label];
   }
   const m = /^([^/]+)\/[^ ]+\.html (\[\w+\])$/.exec(label);
   const wildcard = m ? `${m[1]}/*.html ${m[2]}` : null;
-  if (wildcard && Object.prototype.hasOwnProperty.call(INCOMPLETE_BASELINE, wildcard)) {
+  if (wildcard && Object.hasOwn(INCOMPLETE_BASELINE, wildcard)) {
     return INCOMPLETE_BASELINE[wildcard];
   }
   return INCOMPLETE_BASELINE_DEFAULT;
@@ -112,15 +113,42 @@ function collectPages() {
    to any page not named. Raising a number here is a claim that a new piece of
    the UI cannot be machine-checked -- make it deliberately, with a reason. */
 const INCOMPLETE_BASELINE_DEFAULT = 0;
+/* Read off two full runs on 2026-12-11: this catalogue, and one with every
+   coming-soon product launched, one sold out, one on sale and a new one added
+   with only its required fields. The base is the header and footer, 1 or 2
+   nodes on all 23 pages of both. */
+const PRODUCT_PAGE_PIN = {
+  base: 2,
+  perElement: [
+    { selector: ".stars", allowance: 1 },
+    // Add to Cart itself, and the stepper beside it (one contrast node, and a
+    // label-content-name-mismatch node for each of its two glyph buttons).
+    { selector: "#pdpAddToCart", allowance: 4 },
+    // The ritual button's label and its price.
+    { selector: "#pdpRitualAddBtn", allowance: 2 },
+    { selector: ".btn-primary.btn-lg:not(#pdpAddToCart)", allowance: 1 },
+    // Gift-card balance lookup submit button embedded on the gift card PDP (#176).
+    { selector: "#checkBalanceSubmitBtn", allowance: 1 },
+    { selector: "a.btn-outline.btn-sm", allowance: 1 }
+  ]
+};
 /* 2026-09-02: every scan carrying the language picker rose by exactly one
    node: the toggle gained aria-controls="langDropdown" (audit fix 14), and
    axe reports "unable to determine if aria-controls referenced ID exists
    while using aria-haspopup" as needs-review, the same verdict it already
    gives #globalSearchTrigger. The dropdown is in the DOM at init, so the
    reference is valid; the numbers below were re-read off a full run. */
+const NOT_FOUND_PAGE_PIN = {
+  base: 19,
+  perElement: [
+    { selector: "#notFoundPopularGrid .card-rating", allowance: 1 },
+    { selector: "#notFoundPopularGrid select", allowance: 1 },
+    { selector: "#notFoundPopularGrid .card .btn", allowance: 1 }
+  ]
+};
 const INCOMPLETE_BASELINE = {
-  "404.html [dark]": 11,
-  "404.html [light]": 11,
+  "404.html [dark]": NOT_FOUND_PAGE_PIN,
+  "404.html [light]": NOT_FOUND_PAGE_PIN,
   "about.html [dark]": 14,
   "about.html [light]": 14,
   "contact.html [dark]": 17,
@@ -195,51 +223,13 @@ const INCOMPLETE_BASELINE = {
   "policies.html [light]": 19,
   "privacy.html [dark]": 19,
   "privacy.html [light]": 19,
-  "products/backroad-soak.html [dark]": 18,
-  "products/backroad-soak.html [light]": 18,
-  "products/bath-tea.html [dark]": 9,
-  "products/bath-tea.html [light]": 9,
-  "products/beard-salve.html [dark]": 15,
-  "products/beard-salve.html [light]": 15,
-  "products/bug-spray.html [dark]": 21,
-  "products/bug-spray.html [light]": 21,
-  "products/cleansing-spray.html [dark]": 13,
-  "products/cleansing-spray.html [light]": 13,
-  "products/cream-deodorant.html [dark]": 18,
-  "products/cream-deodorant.html [light]": 18,
-  "products/frankincense-salve.html [dark]": 27,
-  "products/frankincense-salve.html [light]": 27,
-  "products/hand-scrub.html [dark]": 24,
-  "products/hand-scrub.html [light]": 24,
-  /* Coming-soon PDP: same template and the same 16 nodes as porch-sweep-spray. */
-  "products/hot-unbothered-spell-bottle.html [dark]": 16,
-  "products/hot-unbothered-spell-bottle.html [light]": 16,
-  "products/lavender-soak.html [dark]": 19,
-  "products/lavender-soak.html [light]": 19,
-  "products/miracle-balm.html [dark]": 19,
-  "products/miracle-balm.html [light]": 19,
-  "products/not-today-satan-spell-bottle.html [dark]": 16,
-  "products/not-today-satan-spell-bottle.html [light]": 16,
-  "products/porch-sweep-spray.html [dark]": 16,
-  "products/porch-sweep-spray.html [light]": 16,
-  "products/protection-keychain.html [dark]": 22,
-  "products/protection-keychain.html [light]": 22,
-  "products/shea-butter.html [dark]": 22,
-  "products/shea-butter.html [light]": 22,
-  "products/shimmer-oil.html [dark]": 17,
-  "products/shimmer-oil.html [light]": 17,
-  "products/sleep-salve.html [dark]": 22,
-  "products/sleep-salve.html [light]": 22,
-  "products/sugar-scrub.html [dark]": 21,
-  "products/sugar-scrub.html [light]": 21,
-  "products/tank-top.html [dark]": 17,
-  "products/tank-top.html [light]": 17,
-  "products/unisex-tshirt.html [dark]": 17,
-  "products/unisex-tshirt.html [light]": 17,
-  "products/whipped-body-butter.html [dark]": 20,
-  "products/whipped-body-butter.html [light]": 20,
-  "products/yallternative-gift-card.html [dark]": 16,
-  "products/yallternative-gift-card.html [light]": 16,
+  /* The product pages are one entry per THEME, like the journal posts, plus
+     an allowance for each control axe cannot decide. One flat number per
+     product failed the publish when a coming-soon product launched (its page
+     gains the stepper and Add to Cart), when a review was added (one more row
+     of stars) and for every new product, whose default was 0. */
+  "products/*.html [dark]": PRODUCT_PAGE_PIN,
+  "products/*.html [light]": PRODUCT_PAGE_PIN,
   "reviews.html [dark]": 40,
   "reviews.html [light]": 40,
   "safety.html [dark]": 13,
@@ -261,8 +251,8 @@ const INCOMPLETE_BASELINE = {
      it cannot for the button next to it. */
   "thank-you.html [dark]": 16,
   "thank-you.html [light]": 16,
-  "welcome.html [dark]": 14,
-  "welcome.html [light]": 14
+  "welcome.html [dark]": 7,
+  "welcome.html [light]": 7
 };
 
 /* ---------------------------------------------------------------------------
@@ -287,6 +277,19 @@ const INCOMPLETE_BASELINE = {
    checking (AGENTS.md). `assertPresent` below is the only way to reach an
    element here. */
 const INTERACTIVE_VIEWPORT = { width: 390, height: 844 };
+
+/* The product page whose cart drawer is opened: any one that can be bought
+   today. It was miracle-balm by name, so deleting it or selling out of it in
+   /admin failed the publish. */
+const BUYABLE_PRODUCT_PAGE = (() => {
+  const catalog = JSON.parse(fs.readFileSync(path.join(ROOT, "assets/data/products.json"), "utf8"));
+  const buyable = catalog.products.filter(
+    (p) => p.category !== "gift-cards" && !p.comingSoon && p.inStock !== false && p.stock !== 0
+  );
+  const pick = buyable.find((p) => p.id === "miracle-balm") || buyable[0];
+  if (!pick) throw new Error("No product can be bought, so no cart drawer can be scanned.");
+  return `products/${pick.id}.html`;
+})();
 
 const OPEN_HELPERS = `
   function assertPresent(selector, what) {
@@ -354,7 +357,7 @@ const INTERACTIVE_STATES = [
   },
   {
     name: "cart drawer open @390",
-    pages: ["shop.html", "products/miracle-balm.html"],
+    pages: ["shop.html", BUYABLE_PRODUCT_PAGE],
     settle: 700,
     open: `
       ${OPEN_HELPERS}
@@ -374,6 +377,112 @@ const INTERACTIVE_STATES = [
         "#yl-cart-drawer button, #yl-cart-drawer a[href], #yl-cart-drawer input," +
         " #yl-cart-drawer select, #yl-cart-drawer textarea"
       ).length + " controls";
+    `
+  },
+  {
+    name: "wishlist drawer open @390",
+    pages: ["shop.html"],
+    settle: 400,
+    open: `
+      ${OPEN_HELPERS}
+      var wishBtn = assertPresent(".wish-btn[data-id]", "a wishlist save button");
+      wishBtn.click();
+      var toggle = assertPresent("#wishToggle", "the wishlist drawer toggle");
+      toggle.click();
+      var drawer = assertPresent("#wishDrawer.open", "the wishlist drawer, open");
+      if (drawer.getAttribute("role") !== "dialog") {
+        throw new Error("expected #wishDrawer role=dialog, got " + drawer.getAttribute("role"));
+      }
+      if (drawer.getAttribute("aria-modal") !== "true") {
+        throw new Error(
+          "expected #wishDrawer aria-modal=true, got " + drawer.getAttribute("aria-modal")
+        );
+      }
+      assertAll("#wishDrawer .wish-remove", 1, "saved item remove buttons");
+      var main = assertPresent("main", "the page main landmark");
+      if (!main.hasAttribute("inert")) {
+        throw new Error("expected background <main> to be inert while #wishDrawer is open");
+      }
+      return "wishlist open, " + document.querySelectorAll(
+        "#wishDrawer button, #wishDrawer a[href], #wishDrawer input," +
+        " #wishDrawer select, #wishDrawer textarea"
+      ).length + " controls";
+    `
+  },
+  {
+    name: "gift card balance open @390",
+    pages: ["shop.html"],
+    settle: 400,
+    open: `
+      ${OPEN_HELPERS}
+      var modal = assertPresent("#giftCardModal", "the gift card modal");
+      if (!modal.open) {
+        var card = document.querySelector('.card[data-id="yallternative-gift-card"]');
+        if (card) card.click();
+        else if (typeof modal.showModal === "function") modal.showModal();
+      }
+      assertPresent("#giftCardModal[open]", "the gift card modal, open");
+      var tab = assertPresent("#tabCheckGiftCardBalance", "the Check Balance tab");
+      tab.click();
+      var panel = assertPresent("#giftCardBalancePanel", "the Check Balance panel");
+      var input = assertPresent("#giftCardBalanceInput", "the gift card balance input");
+      if (panel.hidden || getComputedStyle(panel).display === "none") {
+        throw new Error("the Check Balance panel did not become visible");
+      }
+      if (input.getBoundingClientRect().width <= 0) {
+        throw new Error("the gift card balance input is not visible");
+      }
+      if (tab.getAttribute("aria-selected") !== "true") {
+        throw new Error("the Check Balance tab did not set aria-selected=true");
+      }
+      return "gift card balance open";
+    `
+  },
+  {
+    name: "spanish @390",
+    pages: ["index.html", "shop.html"],
+    storage: { "yl-lang": "es" },
+    settle: 400,
+    open: `
+      ${OPEN_HELPERS}
+      var activeLang = document.documentElement.getAttribute("data-yl-lang");
+      if (activeLang !== "es") {
+        throw new Error("expected Spanish mode (data-yl-lang='es'), found " + JSON.stringify(activeLang));
+      }
+      var docLang = document.documentElement.getAttribute("lang");
+      if (docLang !== "es") {
+        throw new Error("expected documentElement lang='es', found " + JSON.stringify(docLang));
+      }
+      var ugcCards = assertAll(".ugc-card", 1, "UGC cards");
+      var postLinks = document.querySelectorAll(".ugc-post-link");
+      for (var i = 0; i < postLinks.length; i++) {
+        var link = postLinks[i];
+        if (link.hasAttribute("aria-label")) {
+          throw new Error("expected .ugc-post-link without hardcoded aria-label");
+        }
+        var effectiveLang = (link.closest("[lang]") || document.documentElement).getAttribute("lang");
+        if (effectiveLang !== "es") {
+          throw new Error("expected .ugc-post-link effective lang='es', found " + JSON.stringify(effectiveLang));
+        }
+        var srCtx = link.querySelector(".sr-only");
+        var srLang = ((srCtx && srCtx.closest("[lang]")) || document.documentElement).getAttribute("lang");
+        if (srLang !== "es") {
+          throw new Error("expected .ugc-post-link .sr-only effective lang='es', found " + JSON.stringify(srLang));
+        }
+        var text = (link.textContent || "").replace(/\\s+/g, " ").trim();
+        if (text.indexOf("Ver publicación") !== 0) {
+          throw new Error("expected translated .ugc-post-link text starting with 'Ver publicación', got " + JSON.stringify(text));
+        }
+      }
+      var productLinks = document.querySelectorAll(".ugc-product-link");
+      for (var j = 0; j < productLinks.length; j++) {
+        var pLink = productLinks[j];
+        var pHref = pLink.getAttribute("href") || "";
+        if (!/^shop\\.html#[a-z0-9-]+$/i.test(pHref)) {
+          throw new Error("expected .ugc-product-link href to point to shop.html#<id>, got " + JSON.stringify(pHref));
+        }
+      }
+      return "es mode, " + ugcCards.length + " ugc cards, " + postLinks.length + " ugc post links, " + productLinks.length + " ugc product links";
     `
   }
 ];
@@ -436,14 +545,52 @@ const INTERACTIVE_INCOMPLETE_BASELINE = {
      the product page 10 (it has no breadcrumb over a gradient). */
   "shop.html [dark] {cart drawer open @390}": 11,
   "shop.html [light] {cart drawer open @390}": 11,
+  "products/*.html [dark] {cart drawer open @390}": 10,
+  "products/*.html [light] {cart drawer open @390}": 10,
   "products/miracle-balm.html [dark] {cart drawer open @390}": 10,
-  "products/miracle-balm.html [light] {cart drawer open @390}": 10
+  "products/miracle-balm.html [light] {cart drawer open @390}": 10,
+  /* Measured on 390x844 with #wishDrawer open and one saved item: 5 nodes in
+     both themes (color-contrast including the new .wish-share-btn / variant
+     label, label-content-name-mismatch on the × close glyph, and
+     link-in-text-block; 0 violations). */
+  "shop.html [dark] {wishlist drawer open @390}": 5,
+  "shop.html [light] {wishlist drawer open @390}": 5,
+  /* Measured 2026-12-24: with #giftCardModal open on the Check Balance tab,
+     axe reports 5 undecidable nodes in both dark and light themes (the
+     modal's symbol-only × close button under label-content-name-mismatch,
+     plus obscured/backdrop color-contrast and link-in-text-block nodes;
+     0 violations). */
+  "shop.html [dark] {gift card balance open @390}": 5,
+  "shop.html [light] {gift card balance open @390}": 5,
+  /* Spanish-mode mobile scans carry the same at-rest chrome and UGC cards as
+     {mobile @390} (measured 38 on index.html and 84 on shop.html with 3 UGC
+     cards: base 35 + 3 and base 81 + 3). */
+  "index.html [dark] {spanish @390}": {
+    base: 35,
+    perElement: [{ selector: ".ugc-card", allowance: 1 }]
+  },
+  "index.html [light] {spanish @390}": {
+    base: 35,
+    perElement: [{ selector: ".ugc-card", allowance: 1 }]
+  },
+  "shop.html [dark] {spanish @390}": {
+    base: 81,
+    perElement: [{ selector: ".ugc-card", allowance: 1 }]
+  },
+  "shop.html [light] {spanish @390}": {
+    base: 81,
+    perElement: [{ selector: ".ugc-card", allowance: 1 }]
+  }
 };
 const INTERACTIVE_INCOMPLETE_DEFAULT = 0;
 
 function interactiveBaselineFor(label) {
-  if (Object.prototype.hasOwnProperty.call(INTERACTIVE_INCOMPLETE_BASELINE, label)) {
+  if (Object.hasOwn(INTERACTIVE_INCOMPLETE_BASELINE, label)) {
     return INTERACTIVE_INCOMPLETE_BASELINE[label];
+  }
+  const wildcard = label.replace(/^products\/[^ ]+\.html /, "products/*.html ");
+  if (Object.hasOwn(INTERACTIVE_INCOMPLETE_BASELINE, wildcard)) {
+    return INTERACTIVE_INCOMPLETE_BASELINE[wildcard];
   }
   return INTERACTIVE_INCOMPLETE_DEFAULT;
 }
@@ -459,7 +606,15 @@ function budgetFor(label) {
 /* Runs axe on whatever is currently on `page` and records the result under
    `label`. Shared by both phases so they cannot drift apart. Returns the
    number of violations found. */
-async function scanAndRecord(page, label, axeSource, incompleteByPage, pin, skipRules = []) {
+async function scanAndRecord(
+  page,
+  label,
+  axeSource,
+  incompleteByPage,
+  pin,
+  skipRules = [],
+  violationDetails = null
+) {
   await page.evaluate(axeSource);
   const result = await page.evaluate(
     async (tags, skip) => {
@@ -504,6 +659,16 @@ async function scanAndRecord(page, label, axeSource, incompleteByPage, pin, skip
   if (!result.violations.length) return 0;
   console.log(`  ✗ ${label} -- ${result.violations.length} violation(s):`);
   result.violations.forEach((v) => {
+    if (Array.isArray(violationDetails)) {
+      violationDetails.push({
+        label,
+        page: label.split(" ")[0],
+        id: v.id,
+        impact: v.impact,
+        help: v.help,
+        nodes: v.nodes.length
+      });
+    }
     console.log(`      [${v.impact}] ${v.id}: ${v.help}`);
     console.log(`        ${v.helpUrl}`);
     v.nodes.slice(0, 5).forEach((n) => console.log(`        -> ${n.target.join(", ")}`));
@@ -518,6 +683,7 @@ async function scanAndRecord(page, label, axeSource, incompleteByPage, pin, skip
   const pages = collectPages();
   if (!pages.length) {
     console.error("No HTML pages found to scan -- aborting rather than reporting a false pass.");
+    emitWorkflowError("Accessibility gate failed", "Page: site-wide - No HTML pages found to scan");
     process.exit(1);
   }
 
@@ -526,6 +692,10 @@ async function scanAndRecord(page, label, axeSource, incompleteByPage, pin, skip
   const interactiveScanCount = INTERACTIVE_STATES.reduce((n, st) => n + st.pages.length, 0);
   if (!INTERACTIVE_STATES.length || !interactiveScanCount) {
     console.error("No interactive states to scan -- aborting rather than reporting a false pass.");
+    emitWorkflowError(
+      "Accessibility gate failed",
+      "Page: site-wide - No interactive states configured to scan"
+    );
     process.exit(1);
   }
 
@@ -538,6 +708,7 @@ async function scanAndRecord(page, label, axeSource, incompleteByPage, pin, skip
     shard = shardFrom(process.argv.slice(2), process.env, "A11Y_SHARD");
   } catch (err) {
     console.error(`Accessibility gate: ${err.message}`);
+    emitWorkflowError("Accessibility gate failed", `Page: site-wide - ${err.message}`);
     process.exit(1);
   }
   const pageUnit = (pageName) => `page ${pageName}`;
@@ -547,6 +718,10 @@ async function scanAndRecord(page, label, axeSource, incompleteByPage, pin, skip
     .concat(INTERACTIVE_STATES.flatMap((st) => st.pages.map((p) => stateUnit(st, p))));
   if (new Set(allUnits).size !== allUnits.length) {
     console.error("The accessibility gate lists a page or interactive state twice.");
+    emitWorkflowError(
+      "Accessibility gate failed",
+      "Page: site-wide - Duplicate page or interactive state in accessibility scan list"
+    );
     process.exit(1);
   }
   const mine = new Set(sliceUnits(allUnits, shard));
@@ -559,6 +734,10 @@ async function scanAndRecord(page, label, axeSource, incompleteByPage, pin, skip
     console.error(
       `Shard ${shard.index}/${shard.total} of the accessibility gate has nothing to scan -- ` +
         "aborting rather than reporting a false pass."
+    );
+    emitWorkflowError(
+      "Accessibility gate failed",
+      `Page: site-wide - Shard ${shard.index}/${shard.total} has nothing to scan`
     );
     process.exit(1);
   }
@@ -583,6 +762,7 @@ async function scanAndRecord(page, label, axeSource, incompleteByPage, pin, skip
   });
 
   let violationCount = 0;
+  const violationDetails = [];
   /* label -> { rules: [...], nodes: n }, filled in the scan loop and checked
      against INCOMPLETE_BASELINE once every page has been scanned. */
   const incompleteByPage = {};
@@ -670,7 +850,9 @@ async function scanAndRecord(page, label, axeSource, incompleteByPage, pin, skip
               label,
               axeSource,
               incompleteByPage,
-              baselineFor(label)
+              baselineFor(label),
+              [],
+              violationDetails
             );
             if (found) violationCount += found;
             else console.log(`  ✓ ${label}`);
@@ -725,13 +907,22 @@ async function scanAndRecord(page, label, axeSource, incompleteByPage, pin, skip
           const page = await context.newPage();
           try {
             await page.setViewport(INTERACTIVE_VIEWPORT);
-            await page.evaluateOnNewDocument((t) => {
-              try {
-                window.localStorage.setItem("yl-theme", t);
-              } catch {
-                /* storage unavailable -- the attribute set after load still applies */
-              }
-            }, theme);
+            await page.evaluateOnNewDocument(
+              (t, extraStorage) => {
+                try {
+                  window.localStorage.setItem("yl-theme", t);
+                  if (extraStorage) {
+                    Object.keys(extraStorage).forEach((k) => {
+                      window.localStorage.setItem(k, extraStorage[k]);
+                    });
+                  }
+                } catch {
+                  /* storage unavailable -- the attribute set after load still applies */
+                }
+              },
+              theme,
+              state.storage || null
+            );
             await page.goto(`http://127.0.0.1:${boundPort}/${pageName}`, {
               waitUntil: "networkidle2",
               timeout: 30000
@@ -762,7 +953,8 @@ async function scanAndRecord(page, label, axeSource, incompleteByPage, pin, skip
               axeSource,
               incompleteByPage,
               interactiveBaselineFor(label),
-              state.skipPageRules || []
+              state.skipPageRules || [],
+              violationDetails
             );
             if (found) violationCount += found;
             else console.log(`  ✓ ${label} -- ${note}`);
@@ -818,6 +1010,12 @@ async function scanAndRecord(page, label, axeSource, incompleteByPage, pin, skip
         "and only then raise INCOMPLETE_BASELINE in scripts/a11y-check.js."
     );
     console.log("==================================================");
+    const affectedPages = extractMentionedPages(overBudget);
+    const pageLabel = affectedPages.length ? affectedPages.join(", ") : "site-wide";
+    emitWorkflowError(
+      "Accessibility gate failed",
+      `Page: ${pageLabel} - Incomplete accessibility budget exceeded: ${overBudget.slice(0, 2).join("; ")}${overBudget.length > 2 ? ` (+${overBudget.length - 2} more)` : ""}`
+    );
     process.exit(1);
   }
 
@@ -830,6 +1028,10 @@ async function scanAndRecord(page, label, axeSource, incompleteByPage, pin, skip
       `Accessibility gate FAILED: ${scanTotal} scans were recorded but ${plannedScans} were planned${shardNote}.`
     );
     console.log("==================================================");
+    emitWorkflowError(
+      "Accessibility gate failed",
+      `Page: site-wide - Only ${scanTotal} of ${plannedScans} accessibility scans completed${shardNote}`
+    );
     process.exit(1);
   }
   if (violationCount) {
@@ -839,6 +1041,16 @@ async function scanAndRecord(page, label, axeSource, incompleteByPage, pin, skip
         `${myInteractiveCount * THEMES.length} interactive-state scans).${shardNote}`
     );
     console.log("==================================================");
+    const affectedPages = Array.from(new Set(violationDetails.map((d) => d.page))).slice(0, 3);
+    const pageLabel = affectedPages.length ? affectedPages.join(", ") : "site-wide";
+    const summary = violationDetails
+      .slice(0, 3)
+      .map((d) => `${d.id} (${d.help}) on ${d.label}`)
+      .join("; ");
+    emitWorkflowError(
+      "Accessibility gate failed",
+      `Page: ${pageLabel} - ${violationCount} accessibility violation(s): ${summary}${violationDetails.length > 3 ? ` (+${violationDetails.length - 3} more)` : ""}`
+    );
     process.exit(1);
   }
   console.log(
@@ -850,5 +1062,9 @@ async function scanAndRecord(page, label, axeSource, incompleteByPage, pin, skip
   process.exit(0);
 })().catch((err) => {
   console.error("Accessibility gate crashed:", err);
+  emitWorkflowError(
+    "Accessibility gate failed",
+    `Page: site-wide - Accessibility gate crashed: ${err && err.message ? err.message : String(err)}`
+  );
   process.exit(1);
 });

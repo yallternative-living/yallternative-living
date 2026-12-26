@@ -83,6 +83,14 @@ const renderMarkdown = require("../assets/js/markdown.js").renderMarkdown;
    still agree. */
 const { ANALYTICS_LOADER_PATH } = require("./lib/analytics-proxy");
 const { extractJsLiterals } = require("./lib/js-literals");
+const {
+  escapeHtml,
+  truncateForMeta,
+  productImageSrc,
+  TOP_PAGES
+} = require("./lib/site-metadata.js");
+const cmsRules = require("../admin/cms-validation-rules.js");
+const { workshopSpotsGiven, workshopSellsOnSite } = require("../assets/js/workshop-utils.js");
 const ROOT = path.join(__dirname, "..");
 
 /* Read + parse one of the canonical assets/data/*.json source files.
@@ -342,26 +350,259 @@ function compileProductAllergens(p, sourceRel) {
     if (ib !== -1) return 1;
     return a.localeCompare(b);
   });
-  const tags = Array.isArray(p && p.tags) ? p.tags : [];
-  if (tags.includes("vegan")) {
-    const conflicts = [];
-    if (compiled.includes("beeswax") || /\bbeeswax\b|\bcera\s+alba\b/i.test(ingredientsText)) {
-      conflicts.push("beeswax");
-    }
-    if (compiled.includes("lanolin") || /\blanolin\b/i.test(ingredientsText)) {
-      conflicts.push("lanolin");
-    }
-    if (conflicts.length) {
-      throw new Error(
-        "[build] " +
-          (sourceRel || (p && p.id) || "product") +
-          ": product tagged 'vegan' cannot include animal-derived allergen(s): " +
-          conflicts.join(", ") +
-          ". Remove the 'vegan' tag or fix the ingredients/allergens."
-      );
-    }
+  const veganIssues = cmsRules.validateProductVeganConflict(p, {
+    compiledAllergens: compiled
+  });
+  if (veganIssues.length) {
+    throw new Error(
+      "[build] " +
+        (sourceRel || (p && p.id) || "product") +
+        ": " +
+        veganIssues[0].message +
+        " " +
+        veganIssues[0].fix
+    );
   }
   return compiled;
+}
+
+/* A product's own rating is typed in /admin (from Etsy); the reviews beside it
+   are added one at a time. Once the site holds more reviews of a product than
+   the typed count, the typed pair is out of date and the page would claim "2
+   reviews" over three of them, so both figures come from the reviews. */
+function refreshOutgrownRatings(products, reviews) {
+  products.forEach(function (p) {
+    if (!p.rating || typeof p.rating !== "object") return;
+    const mine = (reviews || []).filter(function (r) {
+      return r && r.productId === p.id && Number(r.rating) >= 1;
+    });
+    if (mine.length <= Number(p.rating.count)) return;
+    const total = mine.reduce(function (sum, r) {
+      return sum + Number(r.rating);
+    }, 0);
+    p.rating = Object.assign({}, p.rating, {
+      value: Math.round((total / mine.length) * 10) / 10,
+      count: mine.length
+    });
+  });
+  return products;
+}
+
+/* Deleting a product in /admin leaves its id behind wherever it was picked:
+   other products' "Pairs well with", the gift sets, the quiz answers, a
+   journal post's featured product. The build used to stop there, so the delete
+   never published and nothing in the editor said why. Every one of those
+   fields is a picker, so an id with no product is a removed product:
+     - a pairing, a quiz pick or a featured product just goes, and a review
+       of it stays up as a review of the shop;
+     - a gift set comes off the shop whole. Its name, price and description
+       were written for what was in it, and selling it one item short would be
+       a different set at the old price. It returns when it is edited.
+   Changes what the site is built from, never the files /admin holds, and
+   returns one line per change for the build log. */
+function dropRemovedProducts(source) {
+  const notes = [];
+  const products = source.products || [];
+  const live = {};
+  products.forEach(function (p) {
+    live[p.id] = true;
+  });
+  products.forEach(function (p) {
+    if (!Array.isArray(p.pairsWith)) return;
+    const kept = p.pairsWith.filter(function (id) {
+      return live[id];
+    });
+    if (kept.length === p.pairsWith.length) return;
+    notes.push("'" + p.id + "' no longer pairs with a removed product");
+    if (kept.length) p.pairsWith = kept;
+    else delete p.pairsWith;
+  });
+  const bundles = (source.bundles || []).filter(function (b) {
+    const gone = (Array.isArray(b.productIds) ? b.productIds : []).filter(function (id) {
+      return !live[id];
+    });
+    if (!gone.length) return true;
+    notes.push(
+      "gift set '" +
+        (b.name || b.id) +
+        "' is OFF the shop: it contains " +
+        gone.join(", ") +
+        ", which was removed. Choose its products again under Gift bundles to bring it back"
+    );
+    return false;
+  });
+  const sets = {};
+  bundles.forEach(function (b) {
+    sets[b.id] = true;
+  });
+  /* Categories and vibes can be deleted too, and a quiz answer may point at
+     one. The answer stays and stops pointing. Skipped when the caller has no
+     such list to judge by. */
+  const idsOf = function (list) {
+    return Array.isArray(list) && list.length
+      ? new Set(
+          list.map(function (entry) {
+            return entry && entry.id;
+          })
+        )
+      : null;
+  };
+  const categoryIds = idsOf(source.categories);
+  const concernIds = idsOf(source.concerns);
+  ((source.quiz && source.quiz.questions) || []).forEach(function (q) {
+    ((q && q.options) || []).forEach(function (opt) {
+      if (!opt) return;
+      const answer = "quiz answer '" + (opt.label || opt.value) + "'";
+      [
+        ["categories", categoryIds, "category"],
+        ["concerns", concernIds, "vibe"]
+      ].forEach(function (rule) {
+        if (!rule[1] || !Array.isArray(opt[rule[0]])) return;
+        const kept = opt[rule[0]].filter(function (id) {
+          return rule[1].has(id);
+        });
+        if (kept.length === opt[rule[0]].length) return;
+        notes.push(answer + " skips a removed " + rule[2]);
+        opt[rule[0]] = kept;
+      });
+      if (concernIds && opt.shopConcern && !concernIds.has(opt.shopConcern)) {
+        notes.push(answer + " opens the whole shop: its vibe was removed");
+        opt.shopConcern = "";
+      }
+      [
+        ["recommendedProductIds", Object.assign({}, live, sets)],
+        ["recommendedBundleIds", sets]
+      ].forEach(function (pair) {
+        if (!opt || !Array.isArray(opt[pair[0]])) return;
+        const kept = opt[pair[0]].filter(function (id) {
+          return pair[1][id];
+        });
+        if (kept.length === opt[pair[0]].length) return;
+        notes.push("quiz answer '" + (opt.label || opt.value) + "' skips a removed product or set");
+        opt[pair[0]] = kept;
+      });
+    });
+  });
+  /* The review stays, word for word, as one about the shop. */
+  (source.reviews || []).forEach(function (r) {
+    if (!r || !r.productId || live[r.productId]) return;
+    notes.push("the review '" + r.id + "' is shown without its product");
+    delete r.productId;
+  });
+  (source.posts || []).forEach(function (post) {
+    if (!post.featuredProductId || live[post.featuredProductId]) return;
+    notes.push("journal post '" + (post.title || post.id) + "' features no product now");
+    post.featuredProductId = "";
+  });
+  return { bundles: bundles, notes: notes };
+}
+
+function warnRemovedProducts(notes) {
+  notes.forEach(function (note) {
+    console.warn("[build] WARNING removed product: " + note + ".");
+  });
+}
+
+/* The free-shipping amount, read the way the Worker reads it
+   (resolveFreeShippingThresholdCents): blank means $40, 0 means switched off. */
+function freeShippingDollars(shop) {
+  const raw = shop ? shop.freeShippingThreshold : undefined;
+  const n = raw === null || raw === undefined || raw === "" ? NaN : Number(raw);
+  return Number.isFinite(n) ? Math.max(n, 0) : 40;
+}
+
+/* "orders of $40 or more", "shipping at $40+", and the same in Spanish. */
+const FREE_SHIPPING_FIGURE =
+  /((?:orders of|shipping at|[oó]rdenes de|pedidos de|a partir de) )\$\d+(?:\.\d{1,2})?(?= or more| o más|\+)/gi;
+
+/** `text` with its free-shipping figure set to `dollars`. */
+function withFreeShippingFigure(text, dollars) {
+  return String(text || "").replace(FREE_SHIPPING_FIGURE, function (m, lead) {
+    return lead + formatMoney(dollars);
+  });
+}
+
+/**
+ * The owner sets one number. The cart's shipping tier and the FAQ repeat it, and
+ * a copy left behind advertises free shipping the checkout then charges for. So
+ * both follow the number; when it is 0, the tier and the free-shipping question
+ * come off the site.
+ */
+function applyFreeShippingToCatalog(catalog) {
+  const dollars = freeShippingDollars(catalog.shop);
+  const tiers = catalog.shop && catalog.shop.shippingMilestones;
+  const isShippingTier = function (t) {
+    return Boolean(t) && /shipping|postage/i.test(String(t.reward || ""));
+  };
+  if (Array.isArray(tiers)) {
+    catalog.shop.shippingMilestones = tiers
+      .filter(function (t) {
+        return dollars > 0 || !isShippingTier(t);
+      })
+      .map(function (t) {
+        return isShippingTier(t) ? Object.assign({}, t, { threshold: dollars }) : t;
+      });
+  }
+  catalog.faq = (catalog.faq || [])
+    .filter(function (f) {
+      return dollars > 0 || !/free shipping/i.test(String((f && f.question) || ""));
+    })
+    .map(function (f) {
+      return dollars > 0 && f
+        ? Object.assign({}, f, { answer: withFreeShippingFigure(f.answer, dollars) })
+        : f;
+    });
+  return catalog;
+}
+
+/** The announcement bar, likewise: 0 clears a free-shipping promise from it. */
+function applyFreeShippingToAnnouncement(announcement, dollars) {
+  if (!announcement || !announcement.text) return;
+  const promises = announcement.text.search(FREE_SHIPPING_FIGURE) !== -1;
+  if (!promises) return;
+  announcement.text = dollars > 0 ? withFreeShippingFigure(announcement.text, dollars) : "";
+}
+
+/** Etsy listing ids in scripts/etsy-snapshot.json, or null when it is unreadable. */
+function etsyListingIds() {
+  const snapPath = path.join(__dirname, "etsy-snapshot.json");
+  if (!fs.existsSync(snapPath)) return null;
+  try {
+    return new Set(
+      (JSON.parse(fs.readFileSync(snapPath, "utf8")).listings || [])
+        .filter((l) => l && l.listingId)
+        .map((l) => String(l.listingId))
+    );
+  } catch (e) {
+    console.warn("[build] Warning: could not read scripts/etsy-snapshot.json: " + e.message);
+    return null;
+  }
+}
+
+/**
+ * A product's aggregateRating goes to Google. It is legitimate when the product
+ * has a live Etsy listing in the snapshot, or at least one review on the site.
+ * Anything else is a figure nobody can check.
+ */
+function ratingIsBacked(product, reviews, listingIds) {
+  const listing = /\/listing\/(\d+)(?:\/|$)/.exec(String(product.etsyUrl || ""));
+  if (listing && (listingIds === null || listingIds.has(listing[1]))) return true;
+  return (reviews || []).some((r) => r && r.productId === product.id);
+}
+
+/**
+ * Takes unbacked ratings off. Deleting a product's last review used to stop the
+ * build, and with it the owner's publish; the page now goes without stars.
+ */
+function dropUnbackedRatings(products, reviews, listingIds) {
+  return products.filter(function (p) {
+    if (!p.rating || ratingIsBacked(p, reviews, listingIds)) return false;
+    delete p.rating;
+    console.warn(
+      "[build] WARNING " + p.id + ": its rating is left off; no Etsy listing or review backs it."
+    );
+    return true;
+  });
 }
 
 function loadCatalog() {
@@ -371,7 +612,7 @@ function loadCatalog() {
     return readJson("assets/data/products.json");
   }
   const config = readJson("assets/data/catalog-config.json");
-  const products = productFiles.map(function (rel) {
+  const allEntries = productFiles.map(function (rel) {
     const p = readJson(rel);
     const fileId = path.basename(rel, ".json");
     if (!p.id) p.id = fileId;
@@ -390,9 +631,47 @@ function loadCatalog() {
           "). Rename the file or fix the id."
       );
     }
-    p.allergens = compileProductAllergens(p, rel);
-    return p;
+    return { product: p, rel: rel };
   });
+  const draftRefs = allEntries
+    .filter(function (entry) {
+      return entry.product.draft === true;
+    })
+    .map(function (entry) {
+      return {
+        id: entry.product.id,
+        name: entry.product.name || entry.product.id
+      };
+    })
+    .sort(function (a, b) {
+      return String(a.id).localeCompare(String(b.id));
+    });
+  const draftRefsJson = JSON.stringify({ drafts: draftRefs }, null, 2) + "\n";
+  const draftRefsPath = path.join(ROOT, "assets/data/product-draft-refs.json");
+  const existingDraftRefs = fs.existsSync(draftRefsPath)
+    ? fs.readFileSync(draftRefsPath, "utf8")
+    : "";
+  if (draftRefsJson !== existingDraftRefs) {
+    fs.writeFileSync(draftRefsPath, draftRefsJson, "utf8");
+    console.log(
+      "[build] compiled assets/data/product-draft-refs.json from " +
+        draftRefs.length +
+        " draft product files"
+    );
+  }
+  const products = allEntries
+    .filter(function (entry) {
+      return entry.product.draft !== true;
+    })
+    .map(function (entry) {
+      entry.product.allergens = compileProductAllergens(entry.product, entry.rel);
+      return entry.product;
+    });
+  if (fs.existsSync(path.join(ROOT, "assets/data/site-reviews.json"))) {
+    const reviews = readJson("assets/data/site-reviews.json").reviews;
+    refreshOutgrownRatings(products, reviews);
+    dropUnbackedRatings(products, reviews, etsyListingIds());
+  }
   const order = Array.isArray(config.productOrder) ? config.productOrder : [];
   if (order.length) {
     products.sort(function (a, b) {
@@ -404,16 +683,19 @@ function loadCatalog() {
       return a.id.localeCompare(b.id);
     });
   }
+  const cleaned = dropRemovedProducts({ products: products, bundles: config.bundles });
+  warnRemovedProducts(cleaned.notes);
   const catalog = {
     products: products,
     volumePricing: config.volumePricing || [],
     sales: config.sales || [],
-    bundles: config.bundles || [],
+    bundles: cleaned.bundles,
     faq: config.faq || [],
     concerns: config.concerns || [],
     categories: config.categories || [],
     shop: config.shop || {}
   };
+  applyFreeShippingToCatalog(catalog);
   const compiledJson = JSON.stringify(catalog, null, 2) + "\n";
   const existing = fs.existsSync(path.join(ROOT, "assets/data/products.json"))
     ? fs.readFileSync(path.join(ROOT, "assets/data/products.json"), "utf8")
@@ -429,11 +711,15 @@ function loadCatalog() {
 
 function loadJournal(content) {
   const wording = (content && content.journal) || {};
-  const posts = listJournalFiles().map(function (rel) {
-    const post = readJson(rel);
-    post.id = path.basename(rel, ".json");
-    return post;
-  });
+  const posts = listJournalFiles()
+    .map(function (rel) {
+      const post = readJson(rel);
+      post.id = path.basename(rel, ".json");
+      return post;
+    })
+    .filter(function (post) {
+      return post.draft !== true;
+    });
   posts.sort(function (a, b) {
     return (
       String(b.date || "").localeCompare(String(a.date || "")) ||
@@ -453,24 +739,6 @@ function loadJournal(content) {
     },
     posts: posts
   };
-}
-
-function escapeHtml(s) {
-  // Escapes the full set of HTML-significant characters, not just &/</>.
-  // This runs on data pulled from assets/data/*.json (editable via the
-  // Sveltia CMS at /admin) and lands in both text nodes AND attribute
-  // values (meta content="...", href="...", og:* tags) -- so a stray
-  // unescaped `"` in, say, a product description can break out of an
-  // attribute and inject a new one (e.g. content="foo" onmouseover="...").
-  // Quotes and backticks must be escaped too, matching attrEsc() in
-  // assets/js/main.js and escapeHtml()/escapeAttr() in assets/js/cart.js.
-  return String(s == null ? "" : s)
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;")
-    .replace(/'/g, "&#39;")
-    .replace(/`/g, "&#96;");
 }
 
 /* Serializes vars for a data-i18n-vars attribute (see the "TEMPLATES" section
@@ -680,19 +948,7 @@ function renderSearchChipsHtml(chips, indent) {
    is why symptom words are acceptable here and not in product keywords --
    but the build still refuses the handful of words that would read as a
    treatment claim anywhere. */
-const SEARCH_SYNONYM_BANNED = [
-  "wound",
-  "infection",
-  "psoriasis",
-  "cure",
-  "cures",
-  "treats",
-  "treatment",
-  "diagnose",
-  "prescription",
-  "medicine",
-  "medical"
-];
+const SEARCH_SYNONYM_BANNED = cmsRules.SEARCH_SYNONYM_BANNED;
 
 function buildSearchSynonyms(defaults, extra) {
   const out = {};
@@ -700,19 +956,14 @@ function buildSearchSynonyms(defaults, extra) {
     out[k] = defaults[k].slice();
   });
   if (extra === undefined || extra === null) return out;
-  if (!Array.isArray(extra)) {
-    throw new Error("content.json search.extraSynonyms must be a list of { key, terms } entries");
+  const synIssues = cmsRules.validateSearchExtraSynonyms(extra).filter(function (issue) {
+    return issue.severity === "error";
+  });
+  if (synIssues.length) {
+    throw new Error(synIssues[0].message);
   }
-  extra.forEach(function (entry, i) {
-    if (!entry || typeof entry.key !== "string") {
-      throw new Error("search.extraSynonyms[" + i + "] needs a key");
-    }
-    const key = entry.key
-      .trim()
-      .toLowerCase()
-      .replace(/[^a-z0-9\s_]/g, "")
-      .replace(/\s+/g, "_");
-    if (!key) throw new Error("search.extraSynonyms[" + i + "] has an empty key");
+  extra.forEach(function (entry) {
+    const key = cmsRules.normalizeSynonymKey(entry.key);
     const terms = (Array.isArray(entry.terms) ? entry.terms : [])
       .filter(function (t) {
         return typeof t === "string" && t.trim();
@@ -720,21 +971,6 @@ function buildSearchSynonyms(defaults, extra) {
       .map(function (t) {
         return t.trim().toLowerCase().slice(0, 60);
       });
-    if (!terms.length)
-      throw new Error("search.extraSynonyms[" + i + "] (" + key + ") has no words");
-    [key.replace(/_/g, " ")].concat(terms).forEach(function (t) {
-      t.split(/\s+/).forEach(function (w) {
-        if (SEARCH_SYNONYM_BANNED.indexOf(w) !== -1) {
-          throw new Error(
-            'search.extraSynonyms: "' +
-              t +
-              '" (' +
-              key +
-              ") reads as a treatment claim and is refused"
-          );
-        }
-      });
-    });
     out[key] = (out[key] || []).concat(
       terms.filter(function (t) {
         return (out[key] || []).indexOf(t) === -1;
@@ -1103,35 +1339,274 @@ function digestEnglish(value) {
   return crypto.createHash("sha1").update(value, "utf8").digest("hex").slice(0, 10);
 }
 
-/* Rules 1 and 4 are WARNINGS for `auto.*` keys and hard failures for everything
-   else. The reasoning, because this is a real if narrow relaxation of a gate
-   that was written strict on purpose:
+/* Rules 1 and 4 and runtime manifest fragment verification are WARNINGS for
+   CMS-owned keys and CMS-sourced manifest entries, and hard failures for
+   code-owned UI chrome. The reasoning, because this is a real if narrow
+   relaxation of a gate that was written strict on purpose:
 
    `auto.*` keys are minted by scripts/i18n-new-strings.js from CMS-authored
-   copy -- they follow the CMS, not a human typing into en.json. (They were
-   filled by a Gemini bot, scripts/i18n-translate.js, until it was retired on
-   2026-10-23; they are translated by hand now.) The owner edits a blurb in the
-   CMS at /admin; that commit lands on main; Netlify builds it immediately,
-   BEFORE anyone has re-translated it.
-   For one deploy cycle the old English is unreachable (rule 1) and the recorded
-   digest is stale (rule 4), both at once, for a key nobody typed. Under the old
-   gate that is a FAILED DEPLOY and a failed-deploy email for every product edit
-   -- and the owner cannot tell "expected, the translation is behind" from "the
-   site is broken". The cost of warning instead is one deploy showing a stale or English
-   string, and assets/js/translator.js already falls back to English on any text
-   it cannot match, so nothing renders wrong; it renders untranslated.
+   copy, and CMS_OWNED_KEYS holds the hand-named keys in en.json whose English
+   copy also comes from CMS-editable files (content.json, quiz.json,
+   catalog-config.json, products/*.json, events.json, site-reviews.json,
+   social-feed.json, journal/*.json). The owner edits a blurb, announcement,
+   hero headline, FAQ, or quiz option in Sveltia CMS at /admin; that branch
+   runs scripts/build-site-data.js and lands on main BEFORE anyone has
+   re-translated it (and cms-publish.yml deliberately withholds locale files
+   from CMS branches). For that deploy cycle the old English is unreachable
+   (rule 1), the recorded digest may be stale (rule 4), or a CMS-sourced
+   runtime manifest verify fragment no longer matches the edited JSON. Under
+   a hard gate that rolls back the CMS publish -- and the owner cannot tell
+   "expected, the translation is behind" from "the site is broken". The cost
+   of warning instead is one deploy showing a stale or English string, and
+   assets/js/translator.js already falls back to English on any text it cannot
+   match, so nothing renders wrong; it renders untranslated until a maintainer
+   runs `npm run i18n:new -- --write` and adds Spanish translations.
 
-   Hand-authored keys keep the hard gate unchanged. Those are the ones a human
-   edits without a bot watching, and an unreachable one is the exact bug the
-   rule was written for: 120 of the first dictionary's 206 values matched
-   nothing on any page. Rules 2 and 3 stay hard for every key, bot-minted
-   included -- a locale missing a key, or carrying English in a locale slot, is
-   never a timing artefact. */
+   Code-owned keys keep the hard gate unchanged: those are the static UI
+   labels in HTML/JS that a developer edits in code, and an unreachable one is
+   the exact bug the rule was written for (120 of the first dictionary's 206
+   values matched nothing on any page). Rules 2 and 3 stay hard for every key,
+   CMS-owned included -- a locale missing a key, carrying an extra key, or
+   carrying English in a locale slot is never a timing artefact. */
+const CMS_DATA_FILES = new Set([
+  "assets/data/catalog-config.json",
+  "assets/data/content.json",
+  "assets/data/events.json",
+  "assets/data/products.json",
+  "assets/data/quiz.json",
+  "assets/data/site-reviews.json",
+  "assets/data/social-feed.json"
+]);
+
+function isCmsDataSource(relPath) {
+  if (typeof relPath !== "string") return false;
+  const normalized = relPath.replace(/\\/g, "/");
+  if (CMS_DATA_FILES.has(normalized)) return true;
+  return /^assets\/data\/(?:products|journal)\/[^/]+\.json$/.test(normalized);
+}
+
+const CMS_OWNED_KEYS = new Set([
+  "announcement.shipping",
+  "box.catBody",
+  "box.catPotions",
+  "box.catSalves",
+  "box.catSoaks",
+  "cart.apply",
+  "cart.catSoak",
+  "cart.freePocketSalve",
+  "cart.freeTrackedShipping",
+  "cart.havePromoCode",
+  "cart.remove",
+  "contact.customOrders",
+  "contact.messageHint",
+  "faq.comingSoon",
+  "faq.gotQuestions",
+  "faq.qCustom",
+  "faq.qFreeShipping",
+  "faq.qMeet",
+  "faq.qReturn",
+  "faq.qShelfLife",
+  "faq.qShipFrom",
+  "faq.qUnscented",
+  "faq.title",
+  "faq.whenShip",
+  "gift.lede",
+  "home.badge1Text",
+  "home.badge1Title",
+  "home.badge2Text",
+  "home.badge2Title",
+  "home.badge3Text",
+  "home.badge3Title",
+  "home.badge4Text",
+  "home.badge4Title",
+  "home.communityInAction",
+  "home.communityText",
+  "home.communityTitle",
+  "home.faqIntro",
+  "home.featuredEyebrow",
+  "home.featuredText",
+  "home.featuredTitle",
+  "home.findUsInPerson",
+  "home.heroText",
+  "home.heroTitle",
+  "home.howYallUse",
+  "home.madeByHandTitle",
+  "home.popUpInTheWild",
+  "home.reviewsEyebrowEtsy",
+  "home.ugcText",
+  "home.whatYallAreSaying",
+  "nav.ourStory",
+  "orderStatus.emailUsedColon",
+  "orderStatus.eyebrow",
+  "pdp.customerReviews",
+  "pdp.essentialOilsWarning",
+  "pdp.externalUseOnly",
+  "pdp.hadAReaction",
+  "pdp.intensityMedium",
+  "pdp.intensityStrong",
+  "pdp.nutAllergyNote",
+  "pdp.patchTestNote",
+  "pdp.shippingNote",
+  "pdp.stopIfIrritation",
+  "quiz.eyebrow",
+  "quiz.modalEyebrow",
+  "quiz.modalSubtitle",
+  "quiz.needApparel",
+  "quiz.needApparelDesc",
+  "quiz.needHydration",
+  "quiz.needHydrationDesc",
+  "quiz.needSalve",
+  "quiz.needSalveDesc",
+  "quiz.needSoaks",
+  "quiz.needSoaksDesc",
+  "quiz.purposeBath",
+  "quiz.purposeBathDesc",
+  "quiz.purposeGift",
+  "quiz.purposeGiftDesc",
+  "quiz.purposeSelf",
+  "quiz.purposeSelfDesc",
+  "quiz.start",
+  "quiz.step1",
+  "quiz.step2",
+  "quiz.step3",
+  "quiz.subtitle",
+  "quiz.threeQuestions",
+  "quiz.title",
+  "quiz.vibeEveryday",
+  "quiz.vibeEverydayDesc",
+  "quiz.vibeGothic",
+  "quiz.vibeGothicDesc",
+  "quiz.vibeHexing",
+  "quiz.vibeHexingDesc",
+  "quiz.vibeRest",
+  "quiz.vibeRestDesc",
+  "reviews.pageHeading",
+  "reviews.yourNamePlaceholder",
+  "search.bathSoaks",
+  "search.bedtime",
+  "search.bugDefense",
+  "search.drySkin",
+  "search.popUpMarkets",
+  "search.popularTitle",
+  "shop.allergenHeading",
+  "shop.apparel",
+  "shop.bestseller",
+  "shop.bodySkin",
+  "shop.concernGlow",
+  "shop.concernLongDay",
+  "shop.concernOutdoor",
+  "shop.concernWindDown",
+  "shop.formulaHeading",
+  "shop.giftCards",
+  "shop.giftSets",
+  "shop.inStockOnly",
+  "shop.potionsSpellwork",
+  "shop.ritualHome",
+  "shop.salvesBalms",
+  "shop.soaks",
+  "shop.sort",
+  "shop.title",
+  "shop.unscented",
+  "tpl.variantAmount",
+  "tpl.variantBlend",
+  "tpl.variantScent",
+  "tpl.variantSize"
+]);
+
 function isBotManagedKey(key) {
   return String(key).indexOf("auto.") === 0;
 }
 
-function validateDictionaryCoverage(locales, runtimeManifest, basisDoc) {
+function isCmsOwnedKey(key, runtimeManifest) {
+  const k = String(key);
+  if (isBotManagedKey(k) || CMS_OWNED_KEYS.has(k)) return true;
+  if (runtimeManifest && Array.isArray(runtimeManifest.strings)) {
+    return runtimeManifest.strings.some(function (entry) {
+      return entry && entry.key === k && isCmsDataSource(entry.source);
+    });
+  }
+  return false;
+}
+
+/* The same holds for a hand-written key whose English is text the owner types
+   in /admin: the homepage headline, the quiz, the category names. Rewording
+   any of them failed this gate, so the save never published (found by making
+   the edits, 2026-12-11: 127 keys). They cannot be recognised afterwards --
+   the old wording is gone by then -- so each good build records which keys
+   those are in CMS_KEYS_PATH, and the next one knows. A key leaves the list
+   only when it leaves the dictionary. */
+const CMS_KEYS_PATH = "assets/data/i18n-cms-keys.json";
+
+/* Sentences this build writes around a number the owner sets (the free
+   shipping amount): in no CMS file word for word, and hers all the same. */
+const CMS_NUMBER_KEYS = ["pdp.shippingNote"];
+
+/** Every string the CMS can edit, from the files admin/config.yml writes. */
+function cmsAuthoredStrings() {
+  const out = [];
+  const walk = function (value) {
+    if (typeof value === "string") out.push(value);
+    else if (value && typeof value === "object") Object.values(value).forEach(walk);
+  };
+  const files = ["content", "catalog-config", "events", "quiz", "site-reviews"].map(function (n) {
+    return "assets/data/" + n + ".json";
+  });
+  ["products", "journal"].forEach(function (dir) {
+    const abs = path.join(ROOT, "assets/data", dir);
+    if (!fs.existsSync(abs)) return;
+    fs.readdirSync(abs).forEach(function (f) {
+      if (f.endsWith(".json")) files.push("assets/data/" + dir + "/" + f);
+    });
+  });
+  files.forEach(function (rel) {
+    const abs = path.join(ROOT, rel);
+    if (fs.existsSync(abs)) walk(JSON.parse(fs.readFileSync(abs, "utf8")));
+  });
+  return out;
+}
+
+/** The recorded keys still in the dictionary, plus those CMS text matches now. */
+function cmsOwnedKeys(enPhrases, recorded, authored) {
+  const whole = new Set(authored);
+  const known = new Set(recorded.concat(CMS_NUMBER_KEYS));
+  return Object.keys(enPhrases)
+    .filter(function (key) {
+      if (isBotManagedKey(key)) return false;
+      if (known.has(key)) return true;
+      /* The page adds "Note: " to the ingredients note the CMS holds. */
+      const value = enPhrases[key].replace(/^Note: /, "");
+      if (whole.has(value)) return true;
+      /* Part of a longer answer; short words would match by accident. */
+      return (
+        value.length > 14 &&
+        authored.some(function (text) {
+          return text.indexOf(value) !== -1;
+        })
+      );
+    })
+    .sort();
+}
+
+/** Reads the record, brings it up to date on disk, and returns it as a Set. */
+function syncCmsOwnedKeys(enPhrases) {
+  const abs = path.join(ROOT, CMS_KEYS_PATH);
+  const doc = JSON.parse(fs.readFileSync(abs, "utf8"));
+  const keys = cmsOwnedKeys(enPhrases, doc.keys, cmsAuthoredStrings());
+  if (JSON.stringify(keys) !== JSON.stringify(doc.keys)) {
+    doc.keys = keys;
+    fs.writeFileSync(abs, JSON.stringify(doc, null, 2) + "\n", "utf8");
+  }
+  return new Set(keys);
+}
+
+function validateDictionaryCoverage(locales, runtimeManifest, basisDoc, cmsKeys, translatedFrom) {
+  const followsCms = function (key) {
+    return (
+      isCmsOwnedKey(key, runtimeManifest) ||
+      cmsManifestKeys.has(key) ||
+      Boolean(cmsKeys && cmsKeys.has(key))
+    );
+  };
   const problems = [];
   const warnings = [];
   const enPhrases = locales.en.phrases;
@@ -1164,7 +1639,7 @@ function validateDictionaryCoverage(locales, runtimeManifest, basisDoc) {
      the finished string is a literal nowhere. */
   const sourceCache = {};
   function readSource(rel) {
-    if (!Object.prototype.hasOwnProperty.call(sourceCache, rel)) {
+    if (!Object.hasOwn(sourceCache, rel)) {
       const p = path.join(ROOT, rel);
       if (fs.existsSync(p)) {
         const raw = fs.readFileSync(p, "utf8");
@@ -1175,7 +1650,10 @@ function validateDictionaryCoverage(locales, runtimeManifest, basisDoc) {
     }
     return sourceCache[rel];
   }
+  const cmsManifestKeys = new Set();
   manifestStrings.forEach(function (entry) {
+    const isCmsEntry = isCmsDataSource(entry.source);
+    if (isCmsEntry && entry.key) cmsManifestKeys.add(entry.key);
     const cached = entry.source ? readSource(entry.source) : null;
     if (cached === null) {
       problems.push(
@@ -1194,14 +1672,24 @@ function validateDictionaryCoverage(locales, runtimeManifest, basisDoc) {
       return src.indexOf(frag) === -1 && decoded.indexOf(frag) === -1;
     });
     if (missing.length) {
-      problems.push(
+      const detail =
         "runtime manifest entry '" +
-          entry.key +
-          "' no longer matches " +
-          entry.source +
-          " -- missing " +
-          JSON.stringify(missing)
-      );
+        entry.key +
+        "' no longer matches " +
+        entry.source +
+        " -- missing " +
+        JSON.stringify(missing);
+      const owned = isCmsEntry || (cmsKeys && entry.source.indexOf("assets/data/") === 0);
+      if (owned) {
+        warnings.push(
+          "CMS-sourced " +
+            detail +
+            ". Expected after a CMS copy edit until translations and " +
+            "i18n-runtime-strings.json are synced."
+        );
+      } else {
+        problems.push(detail);
+      }
     }
   });
 
@@ -1212,17 +1700,25 @@ function validateDictionaryCoverage(locales, runtimeManifest, basisDoc) {
   }
   const scripts = collectShippedScripts();
   const pages = htmlPages.concat(scripts);
+  /* Copy a page shows only in some state of the catalogue ("Notify me when it
+     launches", with nothing left to launch) is on no page today and still in
+     the template that writes it. */
+  const template = fs.readFileSync(path.join(ROOT, "scripts/build-site-data.js"), "utf8");
+  const templateText = decodeHtmlEntities(template);
   const unreachable = [];
-  const unreachableBotKeys = [];
+  const unreachableCmsKeys = [];
   keys.forEach(function (key) {
     const value = enPhrases[key];
     if (runtimeTexts.has(value)) return;
     const found = pages.some(function (page) {
       return page.text.indexOf(value) !== -1;
     });
-    if (found) return;
-    if (isBotManagedKey(key)) unreachableBotKeys.push(key + " = " + JSON.stringify(value));
-    else unreachable.push(key + " = " + JSON.stringify(value));
+    if (found || template.indexOf(value) !== -1 || templateText.indexOf(value) !== -1) return;
+    if (followsCms(key)) {
+      unreachableCmsKeys.push(key + " = " + JSON.stringify(value));
+    } else {
+      unreachable.push(key + " = " + JSON.stringify(value));
+    }
   });
   if (unreachable.length) {
     problems.push(
@@ -1232,13 +1728,13 @@ function validateDictionaryCoverage(locales, runtimeManifest, basisDoc) {
         unreachable.join("\n    ")
     );
   }
-  if (unreachableBotKeys.length) {
+  if (unreachableCmsKeys.length) {
     warnings.push(
-      unreachableBotKeys.length +
-        " auto.* value(s) appear nowhere in the built site -- the CMS copy they were " +
-        "minted from was edited or removed. `npm run i18n:new -- --write` prunes them and " +
-        "mints the new copy for translation:\n    " +
-        unreachableBotKeys.join("\n    ")
+      unreachableCmsKeys.length +
+        " CMS-owned key(s) appear nowhere in the built site -- the CMS copy they came " +
+        "from was edited or removed. `npm run i18n:new -- --write` prunes the auto.* " +
+        "ones and mints the new copy; re-word the others in locales/en.json and es.json:\n    " +
+        unreachableCmsKeys.join("\n    ")
     );
   }
 
@@ -1263,7 +1759,7 @@ function validateDictionaryCoverage(locales, runtimeManifest, basisDoc) {
       }
     });
     const extra = Object.keys(phrases).filter(function (k) {
-      return !Object.prototype.hasOwnProperty.call(enPhrases, k);
+      return !Object.hasOwn(enPhrases, k);
     });
     if (missing.length) {
       /* The `auto.` prefix is minted by scripts/i18n-new-strings.js, so a run
@@ -1321,15 +1817,15 @@ function validateDictionaryCoverage(locales, runtimeManifest, basisDoc) {
     );
   }
   const stale = [];
-  const staleBotKeys = [];
+  const staleCmsKeys = [];
   keys.forEach(function (key) {
     const recorded = basis[key];
-    const actual = digestEnglish(enPhrases[key]);
+    const actual = digestEnglish((translatedFrom || enPhrases)[key]);
     let detail = null;
     if (recorded === undefined) detail = key + " (no recorded basis)";
     else if (recorded !== actual) detail = key + " -> " + JSON.stringify(enPhrases[key]);
     if (!detail) return;
-    if (isBotManagedKey(key)) staleBotKeys.push(detail);
+    if (followsCms(key)) staleCmsKeys.push(detail);
     else stale.push(detail);
   });
   if (stale.length) {
@@ -1341,13 +1837,13 @@ function validateDictionaryCoverage(locales, runtimeManifest, basisDoc) {
         stale.join("\n    ")
     );
   }
-  if (staleBotKeys.length) {
+  if (staleCmsKeys.length) {
     warnings.push(
-      staleBotKeys.length +
-        " bot-minted auto.* key(s) whose English drifted from its recorded basis. Expected " +
+      staleCmsKeys.length +
+        " CMS-owned key(s) whose English drifted from its recorded basis. Expected " +
         "after a CMS copy edit until the key is re-translated by hand and its digest " +
         "re-recorded:\n    " +
-        staleBotKeys.join("\n    ")
+        staleCmsKeys.join("\n    ")
     );
   }
 
@@ -1420,6 +1916,20 @@ const SITE_ID_RULES = [
     re: /^[A-Za-z0-9_-]{1,64}$/,
     placeholders: ["YOUR_FORMSPREE_FORM_ID"],
     describe: "letters, digits, underscore and hyphen only, 1-64 characters"
+  },
+  {
+    key: "stripePublishableKey",
+    re: /^pk_(?:live|test)_[A-Za-z0-9]{10,128}$/,
+    placeholders: [],
+    describe:
+      "empty or a Stripe publishable key starting with pk_live_ or pk_test_ (never sk_live_, sk_test_, rk_live_, or rk_test_)"
+  },
+  {
+    key: "turnstileSiteKey",
+    re: /^(?:0x4|[1-3]x)[A-Za-z0-9_-]{16,64}$/,
+    placeholders: [],
+    describe:
+      "empty or a Cloudflare Turnstile site key (0x4... or 1x/2x/3x test key, 18-67 characters)"
   }
 ];
 
@@ -1433,7 +1943,21 @@ function validateSiteIds(site) {
     // optional in /admin and the sinks below already handle the empty case.
     if (str === "") return;
     if (rule.placeholders.indexOf(str) !== -1) return;
+    if (rule.key === "stripePublishableKey" && /^(?:sk|rk)_(?:live|test)_/i.test(str)) {
+      const prefix = str.slice(0, 8);
+      problems.push(
+        '  - site.stripePublishableKey starts with secret/restricted key prefix "' +
+          prefix +
+          '..."\n      allowed: ' +
+          rule.describe +
+          " — remove this secret key from content.json and rotate it in Stripe immediately"
+      );
+      return;
+    }
     if (!rule.re.test(str)) {
+      const placeholderNote = rule.placeholders.length
+        ? " (or the placeholder " + rule.placeholders[0] + ")"
+        : "";
       problems.push(
         "  - site." +
           rule.key +
@@ -1441,9 +1965,7 @@ function validateSiteIds(site) {
           str +
           '"\n      allowed: ' +
           rule.describe +
-          " (or the placeholder " +
-          rule.placeholders[0] +
-          ")"
+          placeholderNote
       );
     }
   });
@@ -1528,6 +2050,76 @@ function generateUniqueId(existingSet, rawName, fallbackPrefix, index) {
   return candidate;
 }
 
+function assignVolumePricingIds(volumePricing) {
+  const rules = Array.isArray(volumePricing) ? volumePricing : [];
+  const usedIds = new Set();
+  rules.forEach(function (rule) {
+    if (rule && typeof rule.id === "string" && rule.id.trim()) {
+      usedIds.add(rule.id.trim());
+    }
+  });
+  rules.forEach(function (rule, idx) {
+    if (!rule || typeof rule !== "object") return;
+    if (!rule.id || !String(rule.id).trim()) {
+      rule.id = generateUniqueId(usedIds, rule.name || rule.label, "deal", idx);
+    }
+  });
+  return rules;
+}
+
+function assignSocialFeedIds(socialFeed) {
+  const posts = socialFeed && Array.isArray(socialFeed.posts) ? socialFeed.posts : [];
+  const usedIds = new Set();
+  posts.forEach(function (post) {
+    if (post && typeof post.id === "string" && post.id.trim()) {
+      usedIds.add(post.id.trim());
+    }
+  });
+  posts.forEach(function (post, idx) {
+    if (!post || typeof post !== "object") return;
+    if (!post.id || !String(post.id).trim()) {
+      const captionSnippet = post.caption ? String(post.caption).slice(0, 30) : "";
+      post.id = generateUniqueId(usedIds, captionSnippet || post.productName, "social", idx);
+    }
+  });
+  return posts;
+}
+
+function assignQuizIds(quiz) {
+  if (!quiz || !Array.isArray(quiz.questions)) return quiz;
+  const usedQuestionIds = new Set();
+  const usedQuestionNames = new Set();
+  quiz.questions.forEach(function (q) {
+    if (!q || typeof q !== "object") return;
+    if (typeof q.id === "string" && q.id.trim()) usedQuestionIds.add(q.id.trim());
+    if (typeof q.name === "string" && q.name.trim()) usedQuestionNames.add(q.name.trim());
+  });
+  quiz.questions.forEach(function (q, qIdx) {
+    if (!q || typeof q !== "object") return;
+    if (!q.id || !String(q.id).trim()) {
+      q.id = generateUniqueId(usedQuestionIds, q.title, "question", qIdx);
+    }
+    if (!q.name || !String(q.name).trim()) {
+      q.name = generateUniqueId(usedQuestionNames, "quiz-" + q.id, "quiz-question", qIdx);
+    }
+    if (Array.isArray(q.options)) {
+      const usedOptionValues = new Set();
+      q.options.forEach(function (opt) {
+        if (opt && typeof opt.value === "string" && opt.value.trim()) {
+          usedOptionValues.add(opt.value.trim());
+        }
+      });
+      q.options.forEach(function (opt, optIdx) {
+        if (!opt || typeof opt !== "object") return;
+        if (!opt.value || !String(opt.value).trim()) {
+          opt.value = generateUniqueId(usedOptionValues, opt.label, "option", optIdx);
+        }
+      });
+    }
+  });
+  return quiz;
+}
+
 /* Unlike products/bundles/reviews/social posts, events.json has never had
    its own id auto-generation -- a blank id shipped "events.html#undefined"
    (search results, the ICS UID and the event card's own `id` attribute all
@@ -1609,24 +2201,8 @@ function assignEventIds(events) {
 const ISO_DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
 
 /* "Tickets available" was actually filled in: a number, or a string with
-   something in it. A blank CMS number field saves as null or "", and
-   Number(null) / Number("") are 0 -- so a workshop whose spots were not
-   typed yet sold out on the card and in checkout while the warning below
-   said "Tickets coming soon" (red team, 2026-10-09). Mirror of
-   workers/state/tickets.js spotsGiven(). */
-function workshopSpotsGiven(value) {
-  if (typeof value === "number") return true;
-  return typeof value === "string" && value.trim() !== "";
-}
-
-function workshopSellsOnSite(w) {
-  if (!w || typeof w !== "object") return false;
-  if (typeof w.ticketUrl === "string" && w.ticketUrl.trim()) return false;
-  if (!workshopSpotsGiven(w.spots)) return false;
-  const price = Number(w.price);
-  const spots = Number(w.spots);
-  return Number.isFinite(price) && price > 0 && Number.isInteger(spots) && spots >= 0;
-}
+   something in it. Shared with assets/js/main.js and admin/preview-templates.js
+   via assets/js/workshop-utils.js (mirror of workers/state/tickets.js). */
 
 /* Folds events.json's `workshops` into `upcoming`, so everything that reads
    the calendar -- the events page, the countdown, search, Event JSON-LD, the
@@ -1645,32 +2221,12 @@ function workshopSellsOnSite(w) {
    that format below, and a market's free-form dates are not this check's
    business. Past entries are a record and are left alone. */
 function assertEventDateRanges(events) {
-  const check = function (evt, kind) {
-    if (!evt || typeof evt !== "object") return;
-    const start = String(evt.date || "");
-    const end = String(evt.endDate || "");
-    if (!ISO_DAY_RE.test(start) || !ISO_DAY_RE.test(end) || end >= start) return;
-    throw new Error(
-      "The " +
-        kind +
-        ' "' +
-        (evt.name || evt.id || "(no name)") +
-        '" in assets/data/events.json ends before it starts: its End date (' +
-        end +
-        ") is earlier than its Date (" +
-        start +
-        "). Fix the End date in the CMS (Markets & Pop-Ups) -- the same day as the Date " +
-        "for a one-day " +
-        kind +
-        ", or a later one -- or clear it."
-    );
-  };
-  (Array.isArray(events.upcoming) ? events.upcoming : []).forEach(function (evt) {
-    check(evt, evt && evt.kind === "workshop" ? "workshop" : "event");
+  const issues = cmsRules.validateEventDateRanges(events).filter(function (issue) {
+    return issue.severity === "error";
   });
-  (Array.isArray(events.workshops) ? events.workshops : []).forEach(function (w) {
-    check(w, "workshop");
-  });
+  if (issues.length) {
+    throw new Error(issues[0].message + " " + issues[0].fix);
+  }
 }
 
 function mergeWorkshopsIntoUpcoming(events) {
@@ -1793,21 +2349,7 @@ function mergeWorkshopsIntoUpcoming(events) {
    being a saving. Returns null (and lets the caller fail loudly) if a
    bundle references a product ID that doesn't exist. */
 function bundlePricing(b, productsMap) {
-  const map = productsMap || PRODUCTS_BY_ID || {};
-  const missing = b.productIds.filter(function (id) {
-    return !map[id];
-  });
-  if (missing.length) return null;
-  const fullPrice = b.productIds.reduce(function (sum, id) {
-    const original = map[id].originalPrice || map[id].price;
-    return sum + original;
-  }, 0);
-  const fixed = b.price;
-  const bundlePrice =
-    typeof fixed === "number" && Number.isFinite(fixed) && fixed > 0
-      ? Math.round(fixed * 100) / 100
-      : Math.round(fullPrice * (1 - (b.discountPercent || 0) / 100) * 100) / 100;
-  return { fullPrice: fullPrice, bundlePrice: bundlePrice };
+  return cmsRules.bundlePricing(b, productsMap || PRODUCTS_BY_ID || {});
 }
 
 /* A hand-set bundle price is a number somebody typed, so it can quietly stop
@@ -1816,42 +2358,19 @@ function bundlePricing(b, productsMap) {
    and one that has drifted to a huge discount is usually a typo. Fail the
    build on the first, warn on the second. MIN/MAX bracket the 5-20% the
    handmade market actually runs at. */
-const BUNDLE_DISCOUNT_MIN_PCT = 5;
-const BUNDLE_DISCOUNT_MAX_PCT = 20;
+const BUNDLE_DISCOUNT_MIN_PCT = cmsRules.BUNDLE_DISCOUNT_MIN_PCT;
+const BUNDLE_DISCOUNT_MAX_PCT = cmsRules.BUNDLE_DISCOUNT_MAX_PCT;
 function assertBundlePricesSane(bundles, productsMap) {
-  (bundles || []).forEach(function (b) {
-    const pricing = bundlePricing(b, productsMap);
-    if (!pricing) return; // referential integrity is reported separately
-    const { fullPrice, bundlePrice } = pricing;
-    if (!(bundlePrice < fullPrice)) {
-      throw new Error(
-        'Bundle "' +
-          b.id +
-          '" costs $' +
-          bundlePrice.toFixed(2) +
-          " but its parts add up to $" +
-          fullPrice.toFixed(2) +
-          " -- a gift set must be cheaper than buying the pieces separately.\n" +
-          "        Lower the bundle's price in products.json (or /admin) and rebuild."
-      );
+  const issues = cmsRules.validateBundles(bundles || [], {
+    productsById: productsMap || PRODUCTS_BY_ID || {},
+    includeBundleDiscountWarnings: true
+  });
+  issues.forEach(function (issue) {
+    if (issue.ruleId === "bundle-price-inversion") {
+      throw new Error(issue.message + "\n        " + issue.fix);
     }
-    const pct = ((fullPrice - bundlePrice) / fullPrice) * 100;
-    if (pct < BUNDLE_DISCOUNT_MIN_PCT || pct > BUNDLE_DISCOUNT_MAX_PCT) {
-      console.warn(
-        '[build] Bundle "' +
-          b.id +
-          '" now saves ' +
-          pct.toFixed(1) +
-          "% ($" +
-          bundlePrice.toFixed(2) +
-          " of $" +
-          fullPrice.toFixed(2) +
-          "), outside the usual " +
-          BUNDLE_DISCOUNT_MIN_PCT +
-          "-" +
-          BUNDLE_DISCOUNT_MAX_PCT +
-          "%. Check the price is still what you meant."
-      );
+    if (issue.ruleId === "bundle-discount-range") {
+      console.warn("[build] " + issue.message);
     }
   });
 }
@@ -2005,25 +2524,13 @@ function generateAppleMapsDirUrl(ev) {
 function validatePairsWith(products, productsMap) {
   const map = productsMap || PRODUCTS_BY_ID || {};
   (products || []).forEach(function (p) {
-    if (p.pairsWith !== undefined && p.pairsWith !== null) {
-      if (!Array.isArray(p.pairsWith)) {
-        throw new Error("Product '" + (p.id || "unknown") + "' pairsWith must be an array");
-      }
-      p.pairsWith.forEach(function (pairedId) {
-        if (pairedId === p.id) {
-          throw new Error("Product '" + p.id + "' cannot pair with itself in pairsWith");
-        }
-        if (!map[pairedId]) {
-          throw new Error(
-            "Product '" + p.id + "' pairsWith references unknown product ID: '" + pairedId + "'"
-          );
-        }
+    const issues = cmsRules
+      .validatePairsWithProduct(p, { productsById: map })
+      .filter(function (issue) {
+        return issue.severity === "error";
       });
-      if (p.ritualTitle !== undefined && p.ritualTitle !== null) {
-        if (typeof p.ritualTitle !== "string" || !p.ritualTitle.trim()) {
-          throw new Error("Product '" + p.id + "' ritualTitle must be a non-empty string");
-        }
-      }
+    if (issues.length) {
+      throw new Error(issues[0].message);
     }
   });
   return true;
@@ -2144,114 +2651,20 @@ function getActiveSocialUrls(social) {
 
 function validateQuizData(quiz, productsMap, categoriesMap, bundlesMap, concernsMap) {
   if (!quiz) return true;
-  const questions = quiz.questions || quiz.steps || [];
-  if (!Array.isArray(questions)) {
-    throw new Error("Quiz questions must be an array");
-  }
-
-  const pMap = productsMap || {};
-  const cMap = categoriesMap || {};
-  const bMap = bundlesMap || {};
-  const vMap = concernsMap || {};
-
-  questions.forEach(function (q, qIdx) {
-    if (!q || typeof q !== "object") {
-      throw new Error("Quiz question at index " + qIdx + " must be an object");
-    }
-    const options = q.options || [];
-    if (!Array.isArray(options)) {
-      throw new Error("Quiz question '" + (q.id || qIdx) + "' options must be an array");
-    }
-    options.forEach(function (opt, optIdx) {
-      if (!opt || typeof opt !== "object") {
-        throw new Error(
-          "Quiz question '" + (q.id || qIdx) + "' option at index " + optIdx + " must be an object"
-        );
-      }
-      if (Array.isArray(opt.recommendedProductIds)) {
-        opt.recommendedProductIds.forEach(function (id) {
-          if (!pMap[id] && !bMap[id]) {
-            throw new Error(
-              "Quiz option '" +
-                (opt.value || optIdx) +
-                "' in question '" +
-                (q.id || qIdx) +
-                "' references unknown product/bundle ID: '" +
-                id +
-                "'"
-            );
-          }
-        });
-      }
-      if (Array.isArray(opt.recommendedBundleIds)) {
-        opt.recommendedBundleIds.forEach(function (id) {
-          if (!bMap[id]) {
-            throw new Error(
-              "Quiz option '" +
-                (opt.value || optIdx) +
-                "' in question '" +
-                (q.id || qIdx) +
-                "' references unknown gift set ID: '" +
-                id +
-                "'"
-            );
-          }
-        });
-      }
-      if (Array.isArray(opt.categories)) {
-        opt.categories.forEach(function (cat) {
-          if (cMap && Object.keys(cMap).length && !cMap[cat]) {
-            throw new Error(
-              "Quiz option '" +
-                (opt.value || optIdx) +
-                "' in question '" +
-                (q.id || qIdx) +
-                "' references unknown category ID: '" +
-                cat +
-                "'"
-            );
-          }
-        });
-      }
-      if (Array.isArray(opt.concerns)) {
-        opt.concerns.forEach(function (con) {
-          if (vMap && Object.keys(vMap).length && !vMap[con]) {
-            throw new Error(
-              "Quiz option '" +
-                (opt.value || optIdx) +
-                "' in question '" +
-                (q.id || qIdx) +
-                "' references unknown concern/vibe ID: '" +
-                con +
-                "'"
-            );
-          }
-        });
-      }
-      /* `shopConcern` is the shop shelf a /shop.html?vibe=<answer> link opens
-         (main.js quizVibeShopConcern). A shelf id that no longer exists -- a
-         vibe filter renamed or removed under Shop & Catalog Settings -- would
-         make that link silently show the whole shop, so it fails here with
-         the answer named instead. Blank means "no shelf" and is fine. */
-      const shopConcern = opt.shopConcern;
-      if (shopConcern != null && shopConcern !== "") {
-        if (
-          typeof shopConcern !== "string" ||
-          (vMap && Object.keys(vMap).length && !vMap[shopConcern])
-        ) {
-          throw new Error(
-            "Quiz option '" +
-              (opt.value || optIdx) +
-              "' in question '" +
-              (q.id || qIdx) +
-              "' opens unknown shop shelf (shopConcern): '" +
-              shopConcern +
-              "'"
-          );
-        }
-      }
+  const issues = cmsRules
+    .validateQuizReferences(quiz, {
+      productsById: productsMap || {},
+      categoriesById: categoriesMap || {},
+      bundlesById: bundlesMap || {},
+      concernsById: concernsMap || {},
+      strictRefs: true
+    })
+    .filter(function (issue) {
+      return issue.severity === "error";
     });
-  });
+  if (issues.length) {
+    throw new Error(issues[0].message);
+  }
   return true;
 }
 
@@ -2545,21 +2958,19 @@ function rasterImagePath(imagePath, kind) {
   return SITE_OG_IMAGE;
 }
 
-/* Meta descriptions are cut to <=155 characters at a word boundary.
-   Google truncates around 155-160 and the raw product blurbs run to 304, so
-   20 of them were being cut mid-word by the search engine instead (Medium
-   finding in the audit's SEO section). The visible on-page description is
-   never truncated -- only what goes into <meta>/og:/twitter: tags. */
-function truncateForMeta(text, maxLen) {
-  const limit = maxLen || 155;
-  const clean = String(text == null ? "" : text)
-    .replace(/\s+/g, " ")
-    .trim();
-  if (clean.length <= limit) return clean;
-  const slice = clean.slice(0, limit - 1);
-  const lastSpace = slice.lastIndexOf(" ");
-  const base = lastSpace > 0 ? slice.slice(0, lastSpace) : slice;
-  return base.replace(/[\s,;:.!?-]+$/, "") + "\u2026";
+/**
+ * Extracts editor-authored alt text from a paired `{ photo, alt }` gallery
+ * entry, falling back to `fallback` when blank or when given a legacy string.
+ *
+ * @param {string|!Object|null|undefined} item Gallery entry.
+ * @param {string=} fallback Fallback alt text.
+ * @return {string}
+ */
+function productImageAlt(item, fallback) {
+  if (item && typeof item === "object" && typeof item.alt === "string" && item.alt.trim()) {
+    return item.alt.trim();
+  }
+  return fallback || "";
 }
 
 let PRODUCTS_BY_ID = {};
@@ -2673,6 +3084,19 @@ function buildSiteData() {
   const CATALOG = loadCatalog();
   normalizeOptionStock(CATALOG.products);
   const PRODUCTS = CATALOG.products;
+  /* The one product the shop's code names: gift card balances, checkout and
+     the market register all rest on it, so it can be switched off, not deleted. */
+  if (
+    !PRODUCTS.some(function (p) {
+      return p.id === "yallternative-gift-card";
+    })
+  ) {
+    throw new Error(
+      "[build] The gift card was deleted. Gift cards already sold depend on it, so it has " +
+        "to stay: restore assets/data/products/yallternative-gift-card.json and untick " +
+        "'In stock' to stop selling it."
+    );
+  }
   const BUNDLES = CATALOG.bundles || [];
   const FAQ = CATALOG.faq || [];
   // Markets/Pride dates: assets/data/events.json is now the canonical, CMS-edited
@@ -2707,12 +3131,35 @@ function buildSiteData() {
   CONTENT.shop = CONTENT.shop || {};
   CONTENT.shop.filterUi = resolveShopFilterUi(CONTENT.shop.filterUi);
   const JOURNAL = loadJournal(CONTENT);
+  warnRemovedProducts(
+    dropRemovedProducts({
+      products: PRODUCTS,
+      bundles: BUNDLES,
+      quiz: CONTENT.quiz,
+      categories: CATALOG.categories,
+      concerns: CATALOG.concerns,
+      reviews: SITE_REVIEWS,
+      posts: JOURNAL.posts
+    }).notes
+  );
   const BRAND_GLOSSARY = readJson("assets/data/brand-glossary.json");
   const LOCALES = {};
   SUPPORTED_LOCALES.forEach(function (lang) {
     LOCALES[lang] = readJson("assets/data/locales/" + lang + ".json");
   });
   validateLocalesAndGlossary(LOCALES, BRAND_GLOSSARY);
+  /* Translations are checked against the English they were written from, so
+     that copy is taken before the owner's number goes into both languages. */
+  const TRANSLATED_FROM = Object.assign({}, LOCALES.en.phrases);
+  const FREE_SHIPPING = freeShippingDollars(CATALOG.shop);
+  applyFreeShippingToAnnouncement(CONTENT.site && CONTENT.site.announcement, FREE_SHIPPING);
+  if (FREE_SHIPPING > 0) {
+    Object.values(LOCALES).forEach(function (doc) {
+      Object.keys(doc.phrases || {}).forEach(function (key) {
+        doc.phrases[key] = withFreeShippingFigure(doc.phrases[key], FREE_SHIPPING);
+      });
+    });
+  }
   const I18N_RUNTIME_STRINGS = readJson("assets/data/i18n-runtime-strings.json");
   const I18N_TRANSLATION_BASIS = readJson("assets/data/i18n-translation-basis.json");
 
@@ -2880,15 +3327,13 @@ function buildSiteData() {
    ("magnesium-body-butter", "pine-tar-salve"), so journal.html rendered a
    featured-product card for nothing at all. */
   ((JOURNAL && JOURNAL.posts) || []).forEach(function (post) {
-    if (post.featuredProductId && !PRODUCTS_BY_ID[post.featuredProductId]) {
-      console.error(
-        "\n[build] Journal post '" +
-          (post.id || post.title) +
-          "' has featuredProductId '" +
-          post.featuredProductId +
-          "', which is not a product in products.json.\n" +
-          "        Set it to a real product id (or clear the field) and rebuild.\n"
-      );
+    const jIssues = cmsRules
+      .validateJournalPost(post, { productsById: PRODUCTS_BY_ID })
+      .filter(function (issue) {
+        return issue.severity === "error";
+      });
+    if (jIssues.length) {
+      console.error("\n[build] " + jIssues[0].message + "\n        " + jIssues[0].fix + "\n");
       process.exit(1);
     }
   });
@@ -2905,30 +3350,22 @@ function buildSiteData() {
   SITE_REVIEWS.forEach(function (r) {
     if (r && r.productId) REVIEWED_PRODUCT_IDS[r.productId] = true;
   });
-  let ETSY_LISTING_IDS = null;
-  try {
-    const snapPath = path.join(__dirname, "etsy-snapshot.json");
-    if (fs.existsSync(snapPath)) {
-      const snap = JSON.parse(fs.readFileSync(snapPath, "utf8"));
-      ETSY_LISTING_IDS = {};
-      (snap.listings || []).forEach(function (l) {
-        if (l && l.listingId) ETSY_LISTING_IDS[String(l.listingId)] = true;
-      });
-    }
-  } catch (e) {
-    console.warn("[build] Warning: could not read scripts/etsy-snapshot.json: " + e.message);
-    ETSY_LISTING_IDS = null;
-  }
+  const ETSY_LISTING_IDS = etsyListingIds();
+  const ETSY_LISTING_MAP = ETSY_LISTING_IDS
+    ? Object.fromEntries(Array.from(ETSY_LISTING_IDS, (id) => [id, true]))
+    : null;
   const unbackedRatings = [];
   PRODUCTS.forEach(function (p) {
     if (!p.rating) return;
-    const listingMatch = /\/listing\/(\d+)(?:\/|$)/.exec(String(p.etsyUrl || ""));
-    const hasEtsyListing =
-      ETSY_LISTING_IDS === null
-        ? !!listingMatch // no snapshot to check against -- don't fail on it
-        : !!(listingMatch && ETSY_LISTING_IDS[listingMatch[1]]);
-    const hasSiteReview = !!REVIEWED_PRODUCT_IDS[p.id];
-    if (!hasEtsyListing && !hasSiteReview) {
+    const rIssues = cmsRules
+      .validateProductRating(p, {
+        reviewedProductIds: REVIEWED_PRODUCT_IDS,
+        etsyListingIds: ETSY_LISTING_MAP
+      })
+      .filter(function (issue) {
+        return issue.ruleId === "product-rating-unbacked" && issue.severity === "error";
+      });
+    if (rIssues.length) {
       unbackedRatings.push(p.id + " (" + p.name + ")");
     }
   });
@@ -2984,6 +3421,7 @@ function buildSiteData() {
   /* Before any derived file is written: a bad bundle price must not leave
      products-data.js rewritten while the HTML, sitemap and feed are stale. */
   assertBundlePricesSane(BUNDLES, PRODUCTS_BY_ID);
+  assignQuizIds(CONTENT.quiz);
   try {
     validateQuizData(CONTENT.quiz, PRODUCTS_BY_ID, CATEGORIES_BY_ID, BUNDLES_BY_ID, CONCERNS_BY_ID);
   } catch (e) {
@@ -2991,70 +3429,24 @@ function buildSiteData() {
     process.exit(1);
   }
 
-  /* 5e. Volume-pricing sanity.
+  /* 5e. Volume-pricing ID fallback & sanity.
    The rule advertises "N+ for $unitPrice each", so a qualifying product whose
    own price is already at or below unitPrice makes the badge a lie (and the
    Worker's min(base, rule) means the shopper is charged the lower one
    anyway). Matching mirrors itemMatchesVolumeRule() in workers/checkout.js:
    whitespace-stripped, case-insensitive, variant labels first and the
    product's own text only when it has no variants. */
-  (CATALOG.volumePricing || []).forEach(function (rule) {
-    if (!rule || rule.enabled === false) return;
-    const normQ = String(rule.qualifyingVariant || "")
-      .trim()
-      .toLowerCase()
-      .replace(/\s+/g, "");
-    PRODUCTS.forEach(function (p) {
-      if (p.category !== rule.category) return;
-      let qualifies = true;
-      if (normQ) {
-        const options = (p.variants && p.variants.options) || [];
-        if (options.length) {
-          qualifies = options.some(function (o) {
-            return String(o.label).trim().toLowerCase().replace(/\s+/g, "") === normQ;
-          });
-        } else {
-          const text = (
-            String(p.name || "") +
-            " " +
-            String(p.blurb || "") +
-            " " +
-            String(p.description || "")
-          )
-            .toLowerCase()
-            .replace(/\s+/g, "");
-          qualifies = text.indexOf(normQ) !== -1;
-        }
-      }
-      if (!qualifies) return;
-      if (typeof rule.unitPrice === "number" && !(p.price > rule.unitPrice)) {
-        console.warn(
-          "[build] Warning: '" +
-            p.id +
-            "' qualifies for volume rule '" +
-            (rule.id || rule.name) +
-            "' but its price ($" +
-            Number(p.price).toFixed(2) +
-            ") is not above the rule unit price ($" +
-            rule.unitPrice.toFixed(2) +
-            '), so "' +
-            (rule.label || "the multi-buy offer") +
-            '" offers no saving.'
-        );
+  assignVolumePricingIds(CATALOG.volumePricing);
+  cmsRules
+    .validateVolumePricing(CATALOG.volumePricing || [], null, PRODUCTS)
+    .forEach(function (issue) {
+      if (issue.ruleId === "volume-pricing-no-saving") {
+        console.warn("[build] Warning: " + issue.message);
       }
     });
-  });
 
   /* 6. Process Social Feed & Guards */
-  const USED_SOCIAL_IDS = new Set();
-  ((SOCIAL_FEED && SOCIAL_FEED.posts) || []).forEach(function (post, idx) {
-    if (!post.id) {
-      const captionSnippet = post.caption ? post.caption.slice(0, 30) : "";
-      post.id = generateUniqueId(USED_SOCIAL_IDS, captionSnippet, "social", idx);
-    } else {
-      USED_SOCIAL_IDS.add(post.id);
-    }
-  });
+  assignSocialFeedIds(SOCIAL_FEED);
 
   /* 6b. Process Event IDs & Guards (see ensureEventId above). Runs before
      archiving so a market that's about to move to "past" already carries
@@ -3241,6 +3633,24 @@ function buildSiteData() {
     ";\n";
   writeFile("assets/js/journal-data.js", journalDataJs);
 
+  /* Small compiled reference index of non-draft journal posts' featuredProductId
+     so /admin can show inbound journal notices when saving a product as a draft
+     (even while site.enableJournal is off). */
+  const journalRefs = {
+    posts: ((JOURNAL && JOURNAL.posts) || [])
+      .map(function (post) {
+        return {
+          id: post.id,
+          title: post.title || post.id,
+          featuredProductId: post.featuredProductId || ""
+        };
+      })
+      .sort(function (a, b) {
+        return String(a.id).localeCompare(String(b.id));
+      })
+  };
+  writeFile("assets/data/journal-refs.json", JSON.stringify(journalRefs, null, 2) + "\n");
+
   const socialFeedDataJs =
     "/**\n" +
     " * @fileoverview Auto-generated Social Feed data.\n" +
@@ -3367,6 +3777,7 @@ function buildSiteData() {
       comingSoon: !!p.comingSoon,
       estimatedBatchDate: p.estimatedBatchDate || null,
       featured: !!p.featured,
+      bestseller: !!p.bestseller,
       blurb: p.blurb || p.description || "",
       ingredients: Array.isArray(p.ingredients) ? p.ingredients : [],
       ingredientsLabel: resolveIngredientsLabel(p),
@@ -4018,18 +4429,20 @@ function buildSiteData() {
   };
 
   /* ==== BEGIN search-enrichment merge ====
-     Two passes of the SAME function, owner first so her terms lead every key
-     and the bot only ever appends. The second pass is what makes the banned-word
-     guard apply to the bot exactly as it applies to the CMS; the try/catch only
-     renames the file in the message, and rethrows. */
+     Owner synonyms stay in `index.synonyms` (bidirectional curated ranking).
+     Bot querySynonyms go through the SAME buildSearchSynonyms() and
+     assertQuerySideClean() checks so banned/medical words still throw and
+     veto, then ship separately in `index.autoSynonyms` so the client uses
+     them for reverse recall only and never lets bot phrases pollute forward
+     expansion of curated queries like "sleep" or "goth". */
   const ownerSynonyms = buildSearchSynonyms(
     searchSynonymDefaults,
     (CONTENT.search || {}).extraSynonyms
   );
-  let searchSynonyms;
+  const autoSynonyms = {};
   try {
-    searchSynonyms = buildSearchSynonyms(
-      ownerSynonyms,
+    const botSynonyms = buildSearchSynonyms(
+      {},
       enrichedQuerySynonyms(
         SEARCH_ENRICHMENT,
         PRODUCTS.map(function (p) {
@@ -4037,6 +4450,13 @@ function buildSiteData() {
         })
       )
     );
+    Object.keys(botSynonyms).forEach(function (key) {
+      const owned = new Set(ownerSynonyms[key] || []);
+      const extras = botSynonyms[key].filter(function (term) {
+        return !owned.has(term);
+      });
+      if (extras.length) autoSynonyms[key] = extras;
+    });
   } catch (e) {
     throw new Error(
       SEARCH_ENRICHMENT_PATH +
@@ -4047,6 +4467,7 @@ function buildSiteData() {
       { cause: e }
     );
   }
+  const searchSynonyms = ownerSynonyms;
   /* ==== END search-enrichment merge ==== */
 
   /* ==== BEGIN medical-query router (surface 4) ====
@@ -4118,6 +4539,9 @@ function buildSiteData() {
   Object.keys(searchSynonyms).forEach(function (key) {
     searchRules.assertQuerySideClean(key, searchSynonyms[key]);
   });
+  Object.keys(autoSynonyms).forEach(function (key) {
+    searchRules.assertQuerySideClean(key, autoSynonyms[key]);
+  });
   /* ==== END medical-query router ==== */
 
   const searchIndex = {
@@ -4127,6 +4551,7 @@ function buildSiteData() {
     events: searchEvents,
     faq: searchFaq,
     synonyms: searchSynonyms,
+    autoSynonyms: autoSynonyms,
     medicalQueryTerms: medicalQueryTerms
   };
 
@@ -4169,9 +4594,11 @@ function buildSiteData() {
     // rasterImagePath() also swaps the coming-soon SVG for its PNG twin:
     // schema.org Product images must be raster (audit C, finding H3), and
     // the PDP's own Product JSON-LD does the same, so the two agree.
-    const allPhotos = [p.image].concat(Array.isArray(p.images) ? p.images : []).map(function (img) {
-      return rasterImagePath(img, "product");
-    });
+    const allPhotos = [p.image]
+      .concat(Array.isArray(p.images) ? p.images.map(productImageSrc).filter(Boolean) : [])
+      .map(function (img) {
+        return rasterImagePath(img, "product");
+      });
     const imageField =
       allPhotos.length > 1
         ? allPhotos.map(function (img) {
@@ -4209,11 +4636,9 @@ function buildSiteData() {
             itemCondition: "https://schema.org/NewCondition",
             merchantReturnLink: DOMAIN + "/policies.html"
           };
-    const freeShipFloor =
-      CATALOG.shop && Number(CATALOG.shop.freeShippingThreshold) > 0
-        ? Number(CATALOG.shop.freeShippingThreshold)
-        : 40;
-    const qualifiesFreeShip = p.id === "yallternative-gift-card" || range.low >= freeShipFloor;
+    const freeShipFloor = freeShippingDollars(CATALOG.shop);
+    const qualifiesFreeShip =
+      p.id === "yallternative-gift-card" || (freeShipFloor > 0 && range.low >= freeShipFloor);
     const itemShippingDetails = [
       {
         "@type": "OfferShippingDetails",
@@ -4559,12 +4984,15 @@ function buildSiteData() {
 
   const faqVisibleHtml = FAQ.map(function (item, i) {
     const renderedAnswer = renderFaqAnswerHtml(item.answer);
+    const category = (item.category && String(item.category).trim()) || "General";
     /* id="faq-N" is the anchor the search index links to (faq.html#faq-N,
        see the searchFaq entries above); without it every FAQ search result
        landed at the top of the page. */
     const block =
       '        <div class="reveal" id="faq-' +
       i +
+      '" data-faq-category="' +
+      escapeHtml(category) +
       '">\n' +
       "          <h2>" +
       escapeHtml(item.question) +
@@ -4583,6 +5011,79 @@ function buildSiteData() {
   }
   faqHtml = faqHtml.replace(faqMarkerRe, function (m, start, end) {
     return start + "\n" + faqVisibleHtml + "\n        " + end;
+  });
+
+  /* Progressive-enhancement filter toolbar above FAQ:START. Ships hidden so
+     visitors without JavaScript see all 24 Q&A blocks and the collapsed
+     nav.page-index without dead controls; main.js unhides it on init. */
+  const faqFiltersRe = /(<!-- FAQ_FILTERS:START -->)[\s\S]*?(<!-- FAQ_FILTERS:END -->)/;
+  if (!faqFiltersRe.test(faqHtml)) {
+    throw new Error(
+      "Could not find the FAQ_FILTERS:START/FAQ_FILTERS:END markers in faq.html -- aborting so the filter toolbar is not silently dropped."
+    );
+  }
+  const faqCategories = [];
+  FAQ.forEach(function (item) {
+    const cat = item.category && String(item.category).trim();
+    if (cat && faqCategories.indexOf(cat) === -1) {
+      faqCategories.push(cat);
+    }
+  });
+  const faqCategoryKeyMap = {
+    "Shipping & Markets": "faq.catShippingMarkets",
+    "Returns & Orders": "faq.catReturnsOrders",
+    "Payments & Gift Cards": "faq.catPaymentsGiftCards",
+    "Products & Ingredients": "faq.catProductsIngredients"
+  };
+  const faqFilterPillsHtml = [
+    '          <button type="button" class="filter-pill active" data-faq-filter="all" aria-pressed="true" data-i18n="shop.all">All</button>'
+  ]
+    .concat(
+      faqCategories.map(function (cat) {
+        const escCat = escapeHtml(cat);
+        const catKey = faqCategoryKeyMap[cat];
+        const i18nAttr = catKey ? ' data-i18n="' + catKey + '"' : "";
+        return (
+          '          <button type="button" class="filter-pill" data-faq-filter="' +
+          escCat +
+          '" aria-pressed="false"' +
+          i18nAttr +
+          ">" +
+          escCat +
+          "</button>"
+        );
+      })
+    )
+    .join("\n");
+  const faqCountTpl = FAQ.length === 1 ? "tpl.faqShowingOne" : "tpl.faqShowing";
+  const faqCountLabel =
+    "Showing " + FAQ.length + " of " + FAQ.length + (FAQ.length === 1 ? " question" : " questions");
+  const faqFiltersHtml =
+    '      <div class="faq-filters" id="faqFilters" hidden>\n' +
+    '        <div class="faq-filter-search">\n' +
+    '          <label class="sr-only" for="faqSearchInput" data-i18n="faq.searchLabel">Search frequently asked questions</label>\n' +
+    '          <input type="search" id="faqSearchInput" name="faq-search" class="faq-search-input" placeholder="Search questions (e.g. shipping, returns, almond, gift card)..." data-i18n-placeholder="faq.searchPlaceholder" autocomplete="off">\n' +
+    "        </div>\n" +
+    '        <div class="filter-row faq-filter-pills" role="group" aria-label="Filter questions by topic" data-i18n-aria-label="faq.filterByTopic">\n' +
+    faqFilterPillsHtml +
+    "\n        </div>\n" +
+    '        <p class="faq-filter-count" id="faqFilterCount" aria-live="polite" aria-atomic="true" data-i18n-tpl="' +
+    faqCountTpl +
+    '" data-i18n-vars="' +
+    i18nVarsAttr({ visible: FAQ.length, total: FAQ.length }) +
+    '">' +
+    faqCountLabel +
+    "</p>\n" +
+    '        <div class="faq-empty" id="faqEmptyState" hidden>\n' +
+    '          <p data-i18n="faq.noMatch">No questions match your filter.</p>\n' +
+    '          <div class="faq-empty-actions">\n' +
+    '            <button type="button" class="btn btn-outline" id="faqResetBtn" data-i18n="faq.showAll">Show all questions</button>\n' +
+    '            <a class="btn btn-primary" href="contact.html" data-i18n="faq.contactUs">Contact Us</a>\n' +
+    "          </div>\n" +
+    "        </div>\n" +
+    "      </div>";
+  faqHtml = faqHtml.replace(faqFiltersRe, function (m, start, end) {
+    return start + "\n" + faqFiltersHtml + "\n      " + end;
   });
 
   /* The question index under the hero: the same questions, in the same
@@ -5087,9 +5588,11 @@ function buildSiteData() {
 
   /* ---------- 4d) shop.html static product grid pre-render ----------
      Ensures Wave-1 crawlers (Googlebot initial HTML fetch, Bing, AI search
-     agents) see all 20 product cards, prices, descriptions, and canonical
-     links to products/<id>.html directly in #shopGrid, matching shop.html's
-     ItemList JSON-LD 1-for-1 before client-side JS hydration. */
+     agents) see all product cards, prices, descriptions, and canonical links
+     to products/<id>.html directly in #shopGrid, matching shop.html's ItemList
+     JSON-LD 1-for-1, AND ships the full interactive cardHTML structure so
+     main.js can hydrate #shopGrid in place on default unfiltered loads without
+     replacing .card-media nodes or stalling mobile LCP. */
   (function prerenderShopCatalogGrid() {
     let shopHtmlForGrid;
     try {
@@ -5111,87 +5614,605 @@ function buildSiteData() {
         return p.comingSoon;
       })
     );
+    const CARD_IMAGE_SIZES = "(max-width: 980px) 50vw, 33vw";
+    const LOW_STOCK_THRESHOLD = 5;
+    const VARIANT_LABEL_MIRROR_CHARS = 20;
+    const WISH_HEART_SVG =
+      '<svg class="yl-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
+      '<path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z"/></svg>';
+    const COMPARE_ICON_SVG =
+      '<svg class="yl-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg>';
+    const TAG_LABELS = {
+      vegan:
+        '<svg class="yl-icon" viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 20A7 7 0 0 1 9.8 6.1C15.5 5 17 4.48 19 2c1 2 2 4.18 2 8 0 5.5-4.78 10-10 10Z"></path><path d="M2 21c0-3 1.85-5.36 5.08-6C9.5 14.52 12 13 13 12"></path></svg>Vegan',
+      unscented:
+        '<svg class="yl-icon" viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17.7 7.7a2.5 2.5 0 1 1 1.8 4.3H2"/><path d="M9.6 4.6A2 2 0 1 1 11 8H2"/><path d="M12.6 19.4A2 2 0 1 0 14 16H2"/></svg>Unscented',
+      "essential-oil-free":
+        '<svg class="yl-icon" viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22a7 7 0 0 0 7-7c0-2-1-3.9-3-5.5s-3.5-4-4-6.5c-.5 2.5-2 4.9-4 6.5C6 11.1 5 13 5 15a7 7 0 0 0 7 7z"/></svg>EO-Free',
+      "sensitive-safe":
+        '<svg class="yl-icon" viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="m9 12 2 2 4-4"/></svg>Sensitive Safe',
+      "cruelty-free":
+        '<svg class="yl-icon" viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z"/></svg>Cruelty-Free',
+      organic:
+        '<svg class="yl-icon" viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 20A7 7 0 0 1 9.8 6.1C15.5 5 17 4.48 19 2c1 2 2 3.5 1 9.8a7 7 0 0 1-9 8.2Z"/><path d="M19 2c-2.26 4.33-5.27 7.14-8 10"/></svg>Organic',
+      "locally-sourced":
+        '<svg class="yl-icon" viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z"/><circle cx="12" cy="10" r="3"/></svg>Locally Sourced',
+      "instant-delivery":
+        '<svg class="yl-icon" viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>Instant delivery'
+    };
+    const volumeRules = (CATALOG.volumePricing || []).filter(function (r) {
+      return r && r.enabled !== false;
+    });
+    const loyaltyCfg = {
+      name: SITE_CONFIG.loyaltyPointsName || "Alt-Points",
+      rate:
+        Number(SITE_CONFIG.loyaltyPointsPerDollar) > 0
+          ? Number(SITE_CONFIG.loyaltyPointsPerDollar)
+          : 1,
+      emoji: SITE_CONFIG.loyaltyBadgeEmoji || "★",
+      enabled: SITE_CONFIG.enableLoyaltyPoints !== false
+    };
+    const enableAlerts = SITE_CONFIG.enableRestockAlerts !== false;
+    const enableIngredients = SITE_CONFIG.enableIngredientsModal !== false;
+
+    function i18nVars(vars) {
+      return escapeHtml(JSON.stringify(vars));
+    }
+    function normVariant(label) {
+      return String(label == null ? "" : label)
+        .trim()
+        .toLowerCase()
+        .replace(/\s+/g, "");
+    }
+    function cardHasPicker(p) {
+      if (!p || p.id === "yallternative-gift-card") return false;
+      if (p.comingSoon || isSoldOut(p)) return false;
+      return !!(p.variants && Array.isArray(p.variants.options) && p.variants.options.length);
+    }
+    function cardDefaultOpt(p) {
+      if (!cardHasPicker(p)) return null;
+      for (let i = 0; i < p.variants.options.length; i++) {
+        const o = p.variants.options[i];
+        if (o && !o.soldOut) return o;
+      }
+      return null;
+    }
+    function lowestBuyable(p) {
+      const opts = p.variants && Array.isArray(p.variants.options) ? p.variants.options : [];
+      const open = opts.filter(function (o) {
+        return o && !o.soldOut;
+      });
+      const pool = open.length ? open : opts;
+      if (!pool.length) return p.price;
+      return Math.min.apply(
+        null,
+        pool.map(function (o) {
+          return p.price + (Number(o.priceDelta) || 0);
+        })
+      );
+    }
+    function pricePrefixFrom(p) {
+      const low = lowestBuyable(p);
+      return typeof low === "number" && low < p.price - 0.001 ? low : null;
+    }
+    function cardDisplayPrice(p) {
+      const opt = cardDefaultOpt(p);
+      if (opt) return p.price + (Number(opt.priceDelta) || 0);
+      const from = pricePrefixFrom(p);
+      return from === null ? p.price : from;
+    }
+    function priceFromHtml(amount) {
+      const price = formatMoney(amount);
+      return (
+        '<span data-i18n-tpl="tpl.priceFrom" data-i18n-vars="' +
+        i18nVars({ price: price }) +
+        '">From ' +
+        price +
+        "</span>"
+      );
+    }
+    function cardPriceHtml(p) {
+      const opt = cardDefaultOpt(p);
+      if (opt) {
+        const delta = Number(opt.priceDelta) || 0;
+        let html = '<span class="price">' + formatMoney(p.price + delta);
+        if (!delta && p.sale && typeof p.originalPrice === "number" && p.originalPrice > p.price) {
+          html += ' <s class="original-price">' + formatMoney(p.originalPrice) + "</s>";
+        }
+        return html + "</span>";
+      }
+      if (p.id === "yallternative-gift-card") {
+        return '<span class="price">' + priceFromHtml(p.price) + "</span>";
+      }
+      const from = pricePrefixFrom(p);
+      let html =
+        '<span class="price">' + (from === null ? formatMoney(p.price) : priceFromHtml(from));
+      if (p.sale && typeof p.originalPrice === "number" && p.originalPrice > p.price) {
+        html += ' <s class="original-price">' + formatMoney(p.originalPrice) + "</s>";
+      }
+      return html + "</span>";
+    }
+    function qualifiesForVolume(p, rule, selectedLabel) {
+      const normQ = normVariant(rule.qualifyingVariant);
+      const id = String(p.id || "");
+      if (id === "miracle-balm") return false;
+      if (id === "sleep-salve") return true;
+      const opts = p.variants && Array.isArray(p.variants.options) ? p.variants.options : [];
+      if (opts.length > 0) {
+        if (selectedLabel !== undefined && selectedLabel !== null) {
+          return normVariant(selectedLabel) === normQ;
+        }
+        return opts.some(function (opt) {
+          return normVariant(opt.label) === normQ;
+        });
+      }
+      const text = (
+        String(p.name || "") +
+        " " +
+        String(p.blurb || "") +
+        " " +
+        String(p.description || "")
+      )
+        .toLowerCase()
+        .replace(/\s+/g, "");
+      return text.indexOf(normQ) !== -1;
+    }
+    function matchingVolumeRule(p, selectedLabel) {
+      if (!p || !p.category) return null;
+      for (let i = 0; i < volumeRules.length; i++) {
+        const r = volumeRules[i];
+        if (r.category !== p.category) continue;
+        if (typeof p.price === "number" && Number.isFinite(Number(r.unitPrice))) {
+          if (Number(r.unitPrice) >= p.price) continue;
+        }
+        if (r.qualifyingVariant && !qualifiesForVolume(p, r, selectedLabel)) continue;
+        return r;
+      }
+      return null;
+    }
+    function cardFlagHtml(p) {
+      if (p.comingSoon) return '<span class="card-flag card-flag-soon">Coming Soon</span>';
+      if (isSoldOut(p)) return '<span class="card-flag card-flag-sold-out">Sold out</span>';
+      if (p.sale && p.sale.label) {
+        return '<span class="card-flag card-flag-sale">' + escapeHtml(p.sale.label) + "</span>";
+      }
+      if (p.bestseller === true || (Array.isArray(p.tags) && p.tags.indexOf("bestseller") !== -1)) {
+        return '<span class="card-flag card-flag-bestseller">Bestseller</span>';
+      }
+      return "";
+    }
+    function lowStockHtml(n) {
+      return (
+        '<span class="stock-badge low-stock" data-i18n-tpl="tpl.onlyLeft" data-i18n-vars="' +
+        i18nVars({ count: n }) +
+        '">Only ' +
+        n +
+        " left</span>"
+      );
+    }
+    function stockBadgeHtml(p) {
+      if (p.comingSoon) {
+        return p.estimatedBatchDate && typeof p.estimatedBatchDate === "string"
+          ? '<span class="stock-badge badge-batch-date">Batch: ' +
+              escapeHtml(p.estimatedBatchDate) +
+              "</span>"
+          : "";
+      }
+      if (typeof p.stock !== "number" || isSoldOut(p)) return "";
+      if (p.stockByOption === true) {
+        const left = selectedStock(p);
+        const inner =
+          typeof left === "number" && left > 0 && left <= LOW_STOCK_THRESHOLD
+            ? lowStockHtml(left)
+            : "";
+        return '<span class="card-size-stock">' + inner + "</span>";
+      }
+      if (p.stock <= LOW_STOCK_THRESHOLD) return lowStockHtml(p.stock);
+      return "";
+    }
+    function ratingHtml(p) {
+      if (!p.rating || !(p.rating.count >= 1)) return "";
+      const full = Math.max(0, Math.min(5, Math.round(p.rating.value)));
+      let stars = "";
+      for (let i = 0; i < 5; i++) stars += i < full ? "★" : "☆";
+      const reviewWord = p.rating.count === 1 ? "review" : "reviews";
+      const valueText = p.rating.value.toFixed(1);
+      const plural = p.rating.count === 1 ? "One" : "Other";
+      const ratingVars = i18nVars({ value: valueText, count: p.rating.count });
+      return (
+        '<div class="card-rating">' +
+        '<span aria-hidden="true">' +
+        stars +
+        "</span>" +
+        '<span class="card-rating-count" aria-hidden="true" data-i18n-tpl="tpl.cardRatingVisible' +
+        plural +
+        '" data-i18n-vars="' +
+        ratingVars +
+        '">' +
+        valueText +
+        " &middot; " +
+        p.rating.count +
+        " " +
+        reviewWord +
+        "</span>" +
+        '<span class="sr-only" data-i18n-tpl="tpl.cardRatingSr' +
+        plural +
+        '" data-i18n-vars="' +
+        ratingVars +
+        '">Rated ' +
+        valueText +
+        " out of 5 stars, " +
+        p.rating.count +
+        " " +
+        reviewWord +
+        "</span>" +
+        "</div>"
+      );
+    }
+    function tagPillsHtml(p) {
+      const tags = (p.tags || []).filter(function (t) {
+        return t !== "bestseller";
+      });
+      if (!tags.length) return "";
+      return (
+        '<div class="tag-pills">' +
+        tags
+          .map(function (t) {
+            return '<span class="tag-pill">' + (TAG_LABELS[t] || escapeHtml(t)) + "</span>";
+          })
+          .join("") +
+        "</div>"
+      );
+    }
+    function ingredientsHtml(p) {
+      if (!enableIngredients || !p.ingredients || !p.ingredients.length) return "";
+      const label =
+        (p.ingredientsLabel && p.ingredientsLabel.trim()) ||
+        (p.category === "apparel" || p.category === "potions" ? "Materials" : "Ingredients");
+      const items = p.ingredients
+        .map(function (i) {
+          return "<li>" + escapeHtml(i) + "</li>";
+        })
+        .join("");
+      const note = p.ingredientsNote
+        ? '<p class="ingredients-note">' + escapeHtml(p.ingredientsNote) + "</p>"
+        : "";
+      return (
+        '<details class="card-ingredients">' +
+        "<summary>" +
+        escapeHtml(label) +
+        "</summary>" +
+        "<ul>" +
+        items +
+        "</ul>" +
+        note +
+        '<p class="ingredients-caveat">Have a sensitivity or allergy? Double-check this list before use, and message us with any questions.</p>' +
+        "</details>"
+      );
+    }
+    function variantSelectHtml(p) {
+      if (!cardHasPicker(p)) return "";
+      let firstAvailableSelected = false;
+      let selectedLabel = "";
+      let longestLabel = 0;
+      const pricesDiffer = p.variants.options.some(function (o) {
+        return o && Number(o.priceDelta);
+      });
+      const options = p.variants.options
+        .map(function (o) {
+          const delta = o.priceDelta || 0;
+          let priceSuffix = "";
+          let stateAttrs = "";
+          longestLabel = Math.max(longestLabel, String(o.label || "").length);
+          if (o.soldOut) {
+            stateAttrs = ' disabled aria-disabled="true"';
+            priceSuffix = " — sold out";
+          } else {
+            if (pricesDiffer && typeof p.price === "number") {
+              priceSuffix = " \u00b7 " + formatMoney(p.price + (Number(delta) || 0));
+            }
+            if (!firstAvailableSelected) {
+              firstAvailableSelected = true;
+              selectedLabel = String(o.label || "");
+              stateAttrs = " selected";
+            }
+          }
+          return (
+            '<option value="' +
+            escapeHtml(o.label) +
+            '" data-delta="' +
+            delta +
+            '"' +
+            stateAttrs +
+            ">" +
+            escapeHtml(o.label) +
+            priceSuffix +
+            "</option>"
+          );
+        })
+        .join("");
+      const selectId = "variant-select-" + escapeHtml(p.id);
+      return (
+        '<label class="variant-select-wrap" for="' +
+        selectId +
+        '">' +
+        '<span class="variant-select-label">' +
+        escapeHtml(p.variants.name) +
+        "</span>" +
+        '<select class="variant-select" id="' +
+        selectId +
+        '" name="variant" data-base-price="' +
+        p.price +
+        '" data-i18n-tpl-aria-label="tpl.variantFor" data-i18n-vars="' +
+        i18nVars({ variant: p.variants.name, product: p.name }) +
+        '" aria-label="' +
+        escapeHtml(p.variants.name) +
+        " for " +
+        escapeHtml(p.name) +
+        '">' +
+        options +
+        "</select>" +
+        (longestLabel > VARIANT_LABEL_MIRROR_CHARS
+          ? '<span class="variant-selected-full" aria-hidden="true">' +
+            escapeHtml(selectedLabel) +
+            "</span>"
+          : "") +
+        "</label>"
+      );
+    }
+    function cardAddToCartHtml(p) {
+      if (p.id === "yallternative-gift-card") {
+        return '<a href="#gift-cards" class="btn btn-outline btn-sm">Configure Card</a>';
+      }
+      const options = p.variants && Array.isArray(p.variants.options) ? p.variants.options : [];
+      const availableOptions = options.filter(function (o) {
+        return !o.soldOut;
+      });
+      if (p.comingSoon) {
+        if (enableAlerts) {
+          return (
+            '<button type="button" class="btn btn-ghost btn-sm yl-notify-toggle" data-notify-for="' +
+            escapeHtml(p.id) +
+            '" aria-expanded="false">Notify Me When in Stock</button>'
+          );
+        }
+        return '<button type="button" class="btn btn-outline btn-sm" disabled aria-disabled="true">Coming Soon</button>';
+      }
+      if (isSoldOut(p)) {
+        if (enableAlerts) {
+          return (
+            '<button type="button" class="btn btn-ghost btn-sm yl-notify-toggle" data-notify-for="' +
+            escapeHtml(p.id) +
+            '" aria-expanded="false">Notify Me When in Stock</button>'
+          );
+        }
+        return '<button type="button" class="btn btn-outline btn-sm" disabled aria-disabled="true">Sold Out</button>';
+      }
+      let variantAttrs = "";
+      if (availableOptions.length) {
+        const optionsStr = availableOptions
+          .map(function (o) {
+            const delta = o.priceDelta || 0;
+            const sign = delta < 0 ? "-" : "+";
+            return escapeHtml(o.label) + "[" + sign + Math.abs(delta).toFixed(2) + "]";
+          })
+          .join("|");
+        variantAttrs =
+          ' data-item-custom1-name="' +
+          escapeHtml(p.variants.name) +
+          '" data-item-custom1-options="' +
+          optionsStr +
+          '" data-item-custom1-value="' +
+          escapeHtml(availableOptions[0].label) +
+          '"';
+      }
+      const capLeft = selectedStock(p);
+      const stockAttrs =
+        typeof capLeft === "number" && capLeft > 0
+          ? ' data-item-max-quantity="' + capLeft + '"'
+          : "";
+      return (
+        '<button type="button" class="btn btn-primary btn-sm yl-add-item"' +
+        ' data-item-id="' +
+        escapeHtml(p.id) +
+        '" data-item-name="' +
+        escapeHtml(p.name) +
+        '" data-item-price="' +
+        p.price.toFixed(2) +
+        '" data-item-description="' +
+        escapeHtml(p.blurb || "") +
+        '" data-item-image="' +
+        escapeHtml(p.image || "") +
+        '" data-item-categories="' +
+        escapeHtml(p.category || "") +
+        '"' +
+        variantAttrs +
+        stockAttrs +
+        ">Add to Cart</button>"
+      );
+    }
+    function cardGalleryStaticHtml(p, idx) {
+      const isLcp = idx === 0;
+      const mediaHtml = pictureFromManifest(p.image, MANIFEST, {
+        alt: (p.imageAlt && String(p.imageAlt).trim()) || p.name,
+        width: 600,
+        height: 510,
+        loading: isLcp ? "eager" : "lazy",
+        fetchpriority: isLcp ? "high" : undefined,
+        sizes: CARD_IMAGE_SIZES
+      });
+      const extra = Array.isArray(p.images) ? p.images : [];
+      const allImages = [{ photo: p.image, alt: p.imageAlt || "" }].concat(
+        extra
+          .map(function (it) {
+            return { photo: productImageSrc(it), alt: productImageAlt(it, "") };
+          })
+          .filter(function (it) {
+            return Boolean(it.photo);
+          })
+      );
+      const linkOpen =
+        '<a class="card-media-link" href="products/' +
+        escapeHtml(p.id) +
+        '.html" tabindex="-1" aria-hidden="true">';
+      if (allImages.length <= 1) {
+        return linkOpen + mediaHtml + "</a>";
+      }
+      const slides = allImages
+        .map(function (item, i) {
+          if (i === 0) {
+            return '<div class="card-gallery-slide active" data-idx="0">' + mediaHtml + "</div>";
+          }
+          return (
+            '<div class="card-gallery-slide" data-idx="' +
+            i +
+            '" data-image="' +
+            escapeHtml(item.photo) +
+            '"' +
+            (item.alt ? ' data-alt="' + escapeHtml(item.alt) + '"' : "") +
+            "></div>"
+          );
+        })
+        .join("");
+      const dots = allImages
+        .map(function (_, i) {
+          return (
+            '<button type="button" class="card-gallery-dot' +
+            (i === 0 ? " active" : "") +
+            '" data-idx="' +
+            i +
+            '" tabindex="' +
+            (i === 0 ? "0" : "-1") +
+            '" data-i18n-tpl-aria-label="tpl.viewPhotoOf" data-i18n-vars="' +
+            i18nVars({ n: i + 1, total: allImages.length, product: p.name }) +
+            '" aria-label="View photo ' +
+            (i + 1) +
+            " of " +
+            allImages.length +
+            " for " +
+            escapeHtml(p.name) +
+            '" aria-pressed="' +
+            (i === 0 ? "true" : "false") +
+            '"></button>'
+          );
+        })
+        .join("");
+      return (
+        '<div class="card-gallery" data-count="' +
+        allImages.length +
+        '" data-product-id="' +
+        escapeHtml(p.id) +
+        '">' +
+        linkOpen +
+        slides +
+        "</a>" +
+        '<div class="card-gallery-dots">' +
+        dots +
+        "</div></div>"
+      );
+    }
+
     const cardsHtml = shopOrder
       .map(function (p, idx) {
-        const range = variantPriceRange(p);
-        const priceText =
-          range.low === range.high
-            ? formatMoney(range.low)
-            : formatMoney(range.low) + " &ndash; " + formatMoney(range.high);
         const catLabel = CATEGORY_LABEL[p.category] || p.category || "";
-        const badge = p.comingSoon
-          ? '<span class="stock-badge coming-soon">Coming Soon</span>'
-          : isSoldOut(p)
-            ? '<span class="stock-badge sold-out">Sold Out</span>'
-            : "";
-        const mediaHtml = pictureFromManifest(p.image, MANIFEST, {
-          alt: (p.imageAlt && String(p.imageAlt).trim()) || p.name,
-          width: 600,
-          height: 510,
-          loading: idx < 4 ? "eager" : "lazy",
-          fetchpriority: idx < 4 ? "high" : undefined,
-          sizes: "(max-width: 600px) 90vw, (max-width: 980px) 45vw, 30vw"
-        });
-        const altImg = Array.isArray(p.images)
-          ? p.images.find(function (im) {
-              return im && im !== p.image;
-            })
-          : null;
-        const altMediaHtml = altImg
-          ? pictureFromManifest(altImg, MANIFEST, {
-              alt: "",
-              width: 600,
-              height: 510,
-              loading: "lazy",
-              className: "card-media-alt",
-              sizes: "(max-width: 600px) 90vw, (max-width: 980px) 45vw, 30vw"
-            })
+        const unavailable = !!p.comingSoon || isSoldOut(p);
+        const shownPrice = cardDisplayPrice(p);
+        const defaultOpt = cardDefaultOpt(p);
+        const vRule = unavailable
+          ? null
+          : matchingVolumeRule(p, defaultOpt ? defaultOpt.label : undefined);
+        let volumeNoteHtml = "";
+        if (vRule) {
+          const promoFormatted =
+            vRule.label || vRule.minQuantity + "+ for " + formatMoney(vRule.unitPrice) + " each";
+          volumeNoteHtml =
+            '<p class="volume-pricing-note" data-i18n-tpl="tpl.volumeNote" data-i18n-vars="' +
+            i18nVars({
+              base: formatMoney(shownPrice),
+              min: String(vRule.minQuantity),
+              price: formatMoney(vRule.unitPrice)
+            }) +
+            '">' +
+            formatMoney(shownPrice) +
+            " each · " +
+            escapeHtml(promoFormatted) +
+            " (Mix &amp; Match)</p>";
+        }
+        const pointsBadgeHtml = loyaltyCfg.enabled
+          ? '<span class="alt-points-badge">' +
+            escapeHtml(loyaltyCfg.emoji) +
+            ' Earn <span class="pts-val">' +
+            Math.floor(shownPrice * loyaltyCfg.rate) +
+            "</span> " +
+            escapeHtml(loyaltyCfg.name) +
+            "</span>"
           : "";
         const compareBtnHtml =
           p.id !== "yallternative-gift-card"
-            ? '                <button type="button" class="card-compare-btn" data-compare-id="' +
+            ? '<button class="card-compare-btn" type="button" data-id="' +
+              escapeHtml(p.id) +
+              '" data-compare-id="' +
               escapeHtml(p.id) +
               '" aria-pressed="false" aria-label="' +
               escapeHtml("Compare " + p.name) +
-              '">Compare</button>\n'
+              '">' +
+              COMPARE_ICON_SVG +
+              "<span>Compare</span></button>"
             : "";
+        const wishBtnHtml =
+          '<button class="wish-btn" type="button" data-id="' +
+          escapeHtml(p.id) +
+          '" aria-pressed="false" data-i18n-tpl-aria-label="tpl.saveForLater" data-i18n-vars="' +
+          i18nVars({ product: p.name }) +
+          '" aria-label="' +
+          escapeHtml("Save " + p.name + " for later") +
+          '">' +
+          WISH_HEART_SVG +
+          "</button>";
         return (
-          '        <article class="card" data-id="' +
+          '        <article class="card reveal' +
+          (unavailable ? " card-unavailable" : "") +
+          '" data-id="' +
           escapeHtml(p.id) +
           '" data-category="' +
           escapeHtml(p.category || "") +
           '">\n' +
-          /* The photo is a link here too, as in main.js's cardHTML: without
-           JS not one of the 22 photos led anywhere. Same destination as the
-           title link, so it is out of the tab order and unannounced. */
-          '          <div class="card-media"><a class="card-media-link" href="products/' +
-          escapeHtml(p.id) +
-          '.html" tabindex="-1" aria-hidden="true">' +
-          mediaHtml +
-          altMediaHtml +
-          "</a></div>\n" +
+          '          <div class="card-media">' +
+          cardGalleryStaticHtml(p, idx) +
+          cardFlagHtml(p) +
+          wishBtnHtml +
+          "</div>\n" +
           '          <div class="card-body">\n' +
-          '            <span class="card-cat">' +
+          '            <div class="card-topline"><span class="card-cat">' +
           escapeHtml(catLabel) +
-          "</span>\n" +
+          "</span>" +
+          compareBtnHtml +
+          "</div>\n" +
           '            <h3><a class="card-title-link" href="products/' +
           escapeHtml(p.id) +
           '.html">' +
           escapeHtml(p.name) +
           "</a></h3>\n" +
-          /* .card-blurb, like main.js's cardHTML: the phone's two-column card
-           hides the description, and this pre-render is what paints until
-           main.js replaces it, so it has to answer to the same rule. */
+          (ratingHtml(p) ? "            " + ratingHtml(p) + "\n" : "") +
           '            <p class="card-blurb">' +
           escapeHtml(p.blurb || "") +
           "</p>\n" +
-          (badge ? "            " + badge + "\n" : "") +
+          (tagPillsHtml(p) ? "            " + tagPillsHtml(p) + "\n" : "") +
+          (ingredientsHtml(p) ? "            " + ingredientsHtml(p) + "\n" : "") +
           '            <div class="card-foot">\n' +
+          (variantSelectHtml(p) ? "              " + variantSelectHtml(p) + "\n" : "") +
+          (volumeNoteHtml ? "              " + volumeNoteHtml + "\n" : "") +
+          (pointsBadgeHtml
+            ? '              <div class="card-meta">' + pointsBadgeHtml + "</div>\n"
+            : "") +
           '              <div class="card-foot-row">\n' +
-          '                <span class="price">' +
-          priceText +
-          "</span>\n" +
-          compareBtnHtml +
+          '                <div class="card-price-block">' +
+          cardPriceHtml(p) +
+          stockBadgeHtml(p) +
+          "</div>\n" +
+          "                " +
+          cardAddToCartHtml(p) +
+          "\n" +
           "              </div>\n" +
           "            </div>\n" +
           "          </div>\n" +
@@ -5199,10 +6220,114 @@ function buildSiteData() {
         );
       })
       .join("\n");
-    const updatedShopGrid = shopHtmlForGrid.replace(shopCatalogRe, function (m, start, end) {
+    let updatedShopGrid = shopHtmlForGrid.replace(shopCatalogRe, function (m, start, end) {
       return start + "\n" + cardsHtml + "\n        " + end;
     });
+    const shopPreloadRe =
+      /(<!-- SHOP_LCP_PRELOAD:START -->)[\s\S]*?(<!-- SHOP_LCP_PRELOAD:END -->)/;
+    if (shopPreloadRe.test(updatedShopGrid) && shopOrder.length && shopOrder[0].image) {
+      const preloadTag = preloadFromManifest(shopOrder[0].image, MANIFEST, CARD_IMAGE_SIZES).trim();
+      updatedShopGrid = updatedShopGrid.replace(shopPreloadRe, function (m, start, end) {
+        return start + "\n" + preloadTag + "\n" + end;
+      });
+    }
     if (updatedShopGrid !== shopHtmlForGrid) writeFile("shop.html", updatedShopGrid);
+  })();
+
+  /* ---------- 4e) index.html static featured products pre-render ----------
+     Pre-renders #featuredGrid matching pickFeatured() in assets/js/main.js so
+     crawlers see canonical links to products/<id>.html on the homepage without
+     JS. Images stay loading="lazy" so they never compete with the hero LCP. */
+  (function prerenderHomeFeaturedGrid() {
+    const homeHtml = readText("index.html", "index.html page");
+    const homeFeaturedRe = /(<!-- HOME_FEATURED:START -->)[\s\S]*?(<!-- HOME_FEATURED:END -->)/;
+    if (!homeFeaturedRe.test(homeHtml)) {
+      throw new Error(
+        "Could not find the HOME_FEATURED:START/END markers inside #featuredGrid in index.html -- aborting so the homepage is not shipped with an empty featured grid."
+      );
+    }
+    const featured = PRODUCTS.filter(function (p) {
+      return p && p.featured === true;
+    });
+    const cardsHtml = featured
+      .map(function (p) {
+        return renderStaticProductCardHtml(p, MANIFEST, CATEGORY_LABEL, { eager: false });
+      })
+      .join("\n");
+    const updatedHome = homeHtml.replace(homeFeaturedRe, function (m, start, end) {
+      return start + (cardsHtml ? "\n" + cardsHtml + "\n        " : "\n        ") + end;
+    });
+    if (updatedHome !== homeHtml) writeFile("index.html", updatedHome);
+  })();
+
+  /* ---------- 4f) shop.html static gift sets / bundles pre-render ----------
+     Pre-renders #bundlesList from CATALOG.bundles using the same availability
+     and pricing rules as assets/js/main.js, skipping bundles with missing or
+     unavailable members. */
+  (function prerenderShopBundles() {
+    const shopHtml = readText("shop.html", "shop.html page");
+    const shopBundlesRe = /(<!-- SHOP_BUNDLES:START -->)[\s\S]*?(<!-- SHOP_BUNDLES:END -->)/;
+    if (!shopBundlesRe.test(shopHtml)) {
+      throw new Error(
+        "Could not find the SHOP_BUNDLES:START/END markers inside #bundlesList in shop.html -- aborting so gift sets are not shipped as an empty container."
+      );
+    }
+    const bundlesHtml = renderShopBundlesHtml(CATALOG.bundles, PRODUCTS_BY_ID, MANIFEST);
+    const updatedShop = shopHtml.replace(shopBundlesRe, function (m, start, end) {
+      return start + (bundlesHtml ? "\n" + bundlesHtml + "\n        " : "\n        ") + end;
+    });
+    if (updatedShop !== shopHtml) writeFile("shop.html", updatedShop);
+  })();
+
+  /* ---------- 4g) reviews.html static pre-render + JSON-LD ----------
+     Pre-renders #reviewsDistribution, #reviewsGrid (all reviews sorted newest
+     first with product links), and WebPage + BreadcrumbList + AggregateRating
+     + Review JSON-LD directly into reviews.html. */
+  (function prerenderReviewsPage() {
+    const reviewsHtml = readText("reviews.html", "reviews.html page");
+    const reLd = /(<!--YL:reviews\.jsonLd-->)[\s\S]*?(<!--\/YL:reviews\.jsonLd-->)/;
+    const reDist = /(<!--YL:reviews\.distribution-->)[\s\S]*?(<!--\/YL:reviews\.distribution-->)/;
+    const reList = /(<!--YL:reviews\.list-->)[\s\S]*?(<!--\/YL:reviews\.list-->)/;
+    if (!reLd.test(reviewsHtml)) {
+      throw new Error(
+        "Could not find the YL:reviews.jsonLd markers in reviews.html -- aborting so structured review data is not omitted."
+      );
+    }
+    if (!reDist.test(reviewsHtml)) {
+      throw new Error(
+        "Could not find the YL:reviews.distribution markers inside #reviewsDistribution in reviews.html -- aborting so the rating distribution is not shipped empty."
+      );
+    }
+    if (!reList.test(reviewsHtml)) {
+      throw new Error(
+        "Could not find the YL:reviews.list markers inside #reviewsGrid in reviews.html -- aborting so the review wall is not shipped as an empty container."
+      );
+    }
+    const siteReviews = (readJson("assets/data/site-reviews.json").reviews || [])
+      .slice()
+      .sort(function (a, b) {
+        return String((b && b.date) || "").localeCompare(String((a && a.date) || ""));
+      });
+    const ldObj = generateReviewsPageJsonLd(siteReviews, PRODUCTS_BY_ID, DOMAIN);
+    const ldTag = jsonLdScriptBlock(ldObj);
+    const distHtml = renderReviewsDistributionHtml(siteReviews);
+    const listHtml = siteReviews
+      .map(function (r) {
+        const product = r && r.productId ? PRODUCTS_BY_ID[r.productId] : null;
+        return "        " + renderReviewCardHtmlStatic(r, product);
+      })
+      .join("\n");
+
+    let updated = reviewsHtml.replace(reLd, function (m, open, close) {
+      return open + "\n" + ldTag + "\n" + close;
+    });
+    updated = updated.replace(reDist, function (m, open, close) {
+      return open + distHtml + close;
+    });
+    updated = updated.replace(reList, function (m, open, close) {
+      return open + (listHtml ? "\n" + listHtml + "\n        " : "\n        ") + close;
+    });
+    if (updated !== reviewsHtml) writeFile("reviews.html", updated);
   })();
 
   /* Page copy is keyed by page name at the top of content.json, except the
@@ -5229,7 +6354,7 @@ function buildSiteData() {
           walk(v, prefix + "." + k);
           return;
         }
-        __flat.push({ dotted: prefix + "." + k, leaf: k, value: v });
+        __flat.push({ dotted: prefix + "." + k, leaf: k, value: v, parent: obj });
       });
     })(section, pageKey);
     __flat.forEach(function (entry) {
@@ -5256,6 +6381,10 @@ function buildSiteData() {
         // backslashes, whitespace). A real image path never needs them.
         const imgPath = raw.replace(/^\/+/, "").replace(/["'`<>()\\\s]/g, "");
         const imgManifestEntry = MANIFEST[imgPath];
+        const rawCustomAlt =
+          entry.parent && typeof entry.parent[key + "Alt"] === "string"
+            ? entry.parent[key + "Alt"].trim()
+            : "";
 
         const reHtml = new RegExp("(<!--" + m + "-->)[\\s\\S]*?(<!--/" + m + "-->)");
         const reCss = new RegExp(
@@ -5272,13 +6401,31 @@ function buildSiteData() {
             const imgTagMatch = match.match(/<img\s+[^>]+>/i);
             let imgTag = imgTagMatch ? imgTagMatch[0] : "";
 
-            // Replace ONLY the src attribute of the <img> tag, leaving all other custom/native attributes untouched
+            // Replace src (and alt when editor-authored alt text is present),
+            // preserving existing fallback alt and all other attributes when blank.
             if (imgTag) {
               imgTag = imgTag.replace(/(\bsrc=['"])[^'"]*(['"])/i, function (m, p1, p2) {
                 return p1 + imgPath + p2;
               });
+              if (rawCustomAlt) {
+                const escapedAlt = escapeHtml(rawCustomAlt);
+                if (/\balt=(['"])[^'"]*\1/i.test(imgTag)) {
+                  imgTag = imgTag.replace(/\balt=(['"])[^'"]*\1/i, function () {
+                    return 'alt="' + escapedAlt + '"';
+                  });
+                } else {
+                  imgTag = imgTag.replace(/<img\s+/i, function () {
+                    return '<img alt="' + escapedAlt + '" ';
+                  });
+                }
+              }
             } else {
-              imgTag = '<img src="' + imgPath + '">';
+              imgTag =
+                '<img src="' +
+                imgPath +
+                '"' +
+                (rawCustomAlt ? ' alt="' + escapeHtml(rawCustomAlt) + '"' : "") +
+                ">";
             }
 
             const isPicture = /<picture/i.test(match);
@@ -5435,9 +6582,7 @@ function buildSiteData() {
        0 or less means free shipping is switched off, which /admin offers in
        so many words ("Set to 0 to turn free shipping off"). This used to
        throw on 0, so that documented choice failed the build. */
-    const raw = CATALOG.shop ? CATALOG.shop.freeShippingThreshold : undefined;
-    const asNumber = raw === null || raw === undefined || raw === "" ? NaN : Number(raw);
-    const threshold = Number.isFinite(asNumber) ? Math.max(asNumber, 0) : 40;
+    const threshold = freeShippingDollars(CATALOG.shop);
     const dollars = "$" + (Number.isInteger(threshold) ? String(threshold) : threshold.toFixed(2));
     const sentences = {
       "shop.shippingGlance":
@@ -5452,7 +6597,8 @@ function buildSiteData() {
             dollars +
             " or more (before tax) ship free within the United States. Under " +
             dollars +
-            ", a flat $10 shipping charge is added at checkout."
+            ", a flat $10 shipping charge is added at checkout. The free-shipping line in the " +
+            "cart tracks your subtotal so there are no surprises on the final screen."
           : "A flat $10 shipping charge is added at checkout to every order shipped within the United States."
     };
     const before = readText("policies.html", "policies.html page");
@@ -5696,6 +6842,18 @@ function buildSiteData() {
    without any yearly rebuild. */
   let logoDesktop = (CONTENT.site && CONTENT.site.logoDesktop) || "assets/img/logo.png";
   let logoMobile = (CONTENT.site && CONTENT.site.logoMobile) || "assets/img/logo.jpg";
+  const logoDesktopAlt =
+    CONTENT.site && typeof CONTENT.site.logoDesktopAlt === "string"
+      ? CONTENT.site.logoDesktopAlt.trim()
+      : "";
+  const logoMobileAlt =
+    CONTENT.site && typeof CONTENT.site.logoMobileAlt === "string"
+      ? CONTENT.site.logoMobileAlt.trim()
+      : "";
+  const siteOgImageAlt =
+    CONTENT.site && typeof CONTENT.site.ogImageAlt === "string"
+      ? CONTENT.site.ogImageAlt.trim()
+      : "";
   logoDesktop = logoDesktop.replace(/^\/+/, "");
   logoMobile = logoMobile.replace(/^\/+/, "");
 
@@ -5704,7 +6862,14 @@ function buildSiteData() {
   // Inject logo path into footer template using outer comment tag
   const reFooterLogo = /(<!--YL:site\.logoDesktop-->)[\s\S]*?(<!--\/YL:site\.logoDesktop-->)/;
   FOOTER_INNER = FOOTER_INNER.replace(reFooterLogo, function (match, open, close) {
-    return open + logoPictureHtml(logoDesktop, MANIFEST, "desktop", { loading: "lazy" }) + close;
+    return (
+      open +
+      logoPictureHtml(logoDesktop, MANIFEST, "desktop", {
+        loading: "lazy",
+        alt: logoDesktopAlt || undefined
+      }) +
+      close
+    );
   });
 
   // Inject social row into footer template using outer comment tag
@@ -5728,26 +6893,15 @@ function buildSiteData() {
   }
 
   const FOOTER_BLOCK = '<footer class="site-footer">\n' + FOOTER_INNER + "\n</footer>";
+  /* welcome.html is the post-signup confirmation page, so omit the redundant
+     #footerSignup newsletter card while keeping the rest of the shared footer
+     in sync with assets/data/footer.html. */
+  const FOOTER_SIGNUP_RE =
+    /\n\s*<!-- NEWSLETTER SIGNUP[\s\S]*?<div class="footer-signup[^"]*" id="footerSignup">[\s\S]*?<\/form>\s*<\/div>\s*\n+/;
+  const FOOTER_BLOCK_NO_SIGNUP = FOOTER_BLOCK.replace(FOOTER_SIGNUP_RE, "\n\n");
   const FOOTER_RE = /<footer class="site-footer">[\s\S]*?<\/footer>/;
 
-  [
-    "index.html",
-    "shop.html",
-    "about.html",
-    "contact.html",
-    "events.html",
-    "faq.html",
-    "privacy.html",
-    "terms.html",
-    "policies.html",
-    "404.html",
-    "thank-you.html",
-    "welcome.html",
-    "journal.html",
-    "reviews.html",
-    "orders.html",
-    "safety.html"
-  ].forEach(function (page) {
+  TOP_PAGES.forEach(function (page) {
     const filePath = path.join(ROOT, page);
     if (!fs.existsSync(filePath)) return;
     let html;
@@ -5771,7 +6925,10 @@ function buildSiteData() {
        an already-generated one. Paths inside are root-absolute: 404.html is
        served at the requested URL (audit C-5), so a document-relative logo
        path 404s under /products/. */
-    html = replaceLogoBlocks(html, logoDesktop, logoMobile, MANIFEST);
+    html = replaceLogoBlocks(html, logoDesktop, logoMobile, MANIFEST, {
+      desktopAlt: logoDesktopAlt || undefined,
+      mobileAlt: logoMobileAlt || undefined
+    });
 
     // Determine page-specific OG image
     let pageKey = page.replace(".html", "");
@@ -5801,14 +6958,29 @@ function buildSiteData() {
           return "content=" + q + ogImageUrl + q;
         });
       }
+      if (
+        siteOgImageAlt &&
+        /\b(?:property|name)=['"](?:og:image:alt|twitter:image:alt)['"]/i.test(match)
+      ) {
+        return match.replace(/\bcontent=(['"])[^'"]*\1/i, function (m, q) {
+          return "content=" + q + escapeHtml(siteOgImageAlt) + q;
+        });
+      }
       return match;
     });
+    if (siteOgImageAlt && !/\bproperty=['"]og:image:alt['"]/i.test(html)) {
+      const escapedOgAlt = escapeHtml(siteOgImageAlt);
+      html = html.replace(/(<meta\s+[^>]*\bproperty=['"]og:image['"][^>]*>)/i, function (m) {
+        return m + '\n  <meta property="og:image:alt" content="' + escapedOgAlt + '">';
+      });
+    }
 
     // Dynamic Schema.org sameAs injection (see injectSameAs).
     html = injectSameAs(html, getActiveSocialUrls(CONTENT.site && CONTENT.site.social));
 
+    const pageFooter = page === "welcome.html" ? FOOTER_BLOCK_NO_SIGNUP : FOOTER_BLOCK;
     const updated = html.replace(FOOTER_RE, function () {
-      return FOOTER_BLOCK;
+      return pageFooter;
     });
     if (updated !== html) writeFile(page, updated);
   });
@@ -5834,7 +7006,10 @@ function buildSiteData() {
         }
       });
     };
-    listJournalFiles()
+    const publishedJournalFiles = ((JOURNAL && JOURNAL.posts) || []).map(function (post) {
+      return JOURNAL_DIR + "/" + post.id + ".json";
+    });
+    publishedJournalFiles
       .concat(["assets/data/events.json", "assets/data/site-reviews.json"])
       .forEach((f) => {
         const p = path.join(ROOT, f);
@@ -5933,7 +7108,7 @@ function buildSiteData() {
   const gitDateCache = {};
   function gitLastModified(file) {
     if (!historyComplete) return "";
-    if (Object.prototype.hasOwnProperty.call(gitDateCache, file)) return gitDateCache[file];
+    if (Object.hasOwn(gitDateCache, file)) return gitDateCache[file];
     let out;
     try {
       out = require("child_process")
@@ -5971,7 +7146,9 @@ function buildSiteData() {
     "shop.html": ["assets/data/products.json", "assets/data/site-reviews.json"],
     "events.html": ["assets/data/events.json"],
     "reviews.html": ["assets/data/site-reviews.json"],
-    "journal.html": listJournalFiles()
+    "journal.html": ((JOURNAL && JOURNAL.posts) || []).map(function (post) {
+      return JOURNAL_DIR + "/" + post.id + ".json";
+    })
   };
   const sitemapXml =
     '<?xml version="1.0" encoding="UTF-8"?>\n' +
@@ -6193,9 +7370,8 @@ function buildSiteData() {
       location: "Landrum, SC, US",
       currency: "USD",
       shipping_countries: ["US"],
-      free_shipping_threshold_usd: Number(
-        (CATALOG.shop && CATALOG.shop.freeShippingThreshold) || 40
-      ),
+      /* Left out of the file when free shipping is off. */
+      free_shipping_threshold_usd: freeShippingDollars(CATALOG.shop) || undefined,
       url: DOMAIN + "/",
       shop_url: DOMAIN + "/shop.html",
       policies_url: DOMAIN + "/policies.html",
@@ -6740,7 +7916,13 @@ function buildSiteData() {
                use, so all three carry the identical variant ladder. */
             return (
               "<!--YL:site.logoDesktop-->\n          " +
-              logoPictureHtml(String(site[key]), MANIFEST, "desktop", { loading: "lazy" }) +
+              logoPictureHtml(String(site[key]), MANIFEST, "desktop", {
+                loading: "lazy",
+                alt:
+                  typeof site.logoDesktopAlt === "string" && site.logoDesktopAlt.trim()
+                    ? site.logoDesktopAlt.trim()
+                    : undefined
+              }) +
               "\n<!--/YL:site.logoDesktop-->"
             );
           }
@@ -6871,6 +8053,13 @@ function buildSiteData() {
   (function generateProductOgPages() {
     // Real, indexable product pages (see the renderProductPdpHtml header).
     PRODUCTS.forEach(function (product) {
+      if (product.category === "apparel" && pdpFitGuideTarget(product) !== "pdpSizeChart") {
+        console.warn(
+          '[build] WARNING: apparel product "' +
+            product.id +
+            '" omits sizeChart.rows; rendering fit-notes & measurement-inquiry fallback.'
+        );
+      }
       const categoryLabel = CATEGORY_LABEL[product.category] || product.category || "Apothecary";
       let html = renderProductPdpHtml(
         product,
@@ -6947,6 +8136,16 @@ function buildSiteData() {
       }
       writeFile("products/" + product.id + ".md", mdLines.join("\n") + "\n");
     });
+    /* A removed or drafted product's page goes with it. Left behind it stayed
+       live, with an Add to Cart button for something checkout refuses; its old
+       address now lands on the shop (netlify.toml, "/products/*"). */
+    const productsDir = path.join(ROOT, "products");
+    if (fs.existsSync(productsDir)) {
+      productPagesToPrune(fs.readdirSync(productsDir), PRODUCTS).forEach(function (f) {
+        fs.unlinkSync(path.join(productsDir, f));
+        console.log("[build] Removed stale product page products/" + f);
+      });
+    }
   })();
 
   /* ---------- journal/<slug>.html: one static page per published post ----
@@ -7126,7 +8325,13 @@ function buildSiteData() {
   /* Runs LAST, against the HTML this build just wrote -- a dictionary entry is
      only "reachable" with respect to the pages that actually shipped, so
      checking it against the previous build's output would prove nothing. */
-  validateDictionaryCoverage(LOCALES, I18N_RUNTIME_STRINGS, I18N_TRANSLATION_BASIS);
+  validateDictionaryCoverage(
+    LOCALES,
+    I18N_RUNTIME_STRINGS,
+    I18N_TRANSLATION_BASIS,
+    syncCmsOwnedKeys(TRANSLATED_FROM),
+    TRANSLATED_FROM
+  );
 
   console.log(
     "\nDone. Regenerated derived files + page copy from the JSON sources in assets/data/."
@@ -7177,13 +8382,41 @@ function generateProductReviewNodes(productReviews) {
     });
 }
 
+function variantFeedId(sku, label) {
+  const varSlug = String(label || "")
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "");
+  // Google's limit is 50; workers/routes/live-feeds.js cuts the same way.
+  return (String(sku || "") + "-" + (varSlug || "opt")).slice(0, 50);
+}
+
+function variantDescription(baseDesc, activeLabel, allOptions, isSizeVariant) {
+  let text = String(baseDesc || "");
+  if (!text || !isSizeVariant) return text;
+  const active = String(activeLabel || "").trim();
+  const sizePattern = /^\d+(?:\.\d+)?\s*(?:oz|fl\s*oz|ml|g|lb|lbs)$/i;
+  if (!sizePattern.test(active)) return text;
+  (Array.isArray(allOptions) ? allOptions : []).forEach(function (opt) {
+    const other = String((opt && opt.label) || "").trim();
+    if (!other || other.toLowerCase() === active.toLowerCase() || !sizePattern.test(other)) return;
+    const escaped = other.replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/\s+/g, "\\s+");
+    text = text.replace(new RegExp("\\b" + escaped + "\\b", "gi"), function () {
+      return active;
+    });
+  });
+  return text;
+}
+
 function generateProductJsonLd(product, domain, categoryLabel, productReviews) {
   const dom = (domain || "https://yallternativeliving.com").replace(/\/+$/, "");
   const prodId = (product && product.id) || "product";
   const prodName = (product && product.name) || "";
   const prodDesc = (product && (product.description || product.blurb)) || "";
   const prodUrl = dom + "/products/" + prodId + ".html";
-  const catLabel = categoryLabel || (product && product.category) || "Apothecary";
+  const catSlug = String((product && product.category) || "");
+  const catLabel = categoryLabel || catSlug || "Apothecary";
   const sku = (product && product.sku) || prodId;
   const mpn = (product && product.mpn) || sku;
 
@@ -7198,7 +8431,8 @@ function generateProductJsonLd(product, domain, categoryLabel, productReviews) {
     images.push(mainImg);
   }
   if (product && Array.isArray(product.images)) {
-    product.images.forEach(function (img) {
+    product.images.forEach(function (imgItem) {
+      const img = productImageSrc(imgItem);
       if (img) {
         const fullImg = /^https?:\/\//i.test(img)
           ? img
@@ -7232,7 +8466,7 @@ function generateProductJsonLd(product, domain, categoryLabel, productReviews) {
   // than left behind to contradict it.
   const FINAL_SALE_CATEGORIES = ["salves", "body", "soaks", "ritual", "potions"];
   const returnPolicy =
-    FINAL_SALE_CATEGORIES.indexOf((product && product.category) || "") !== -1
+    FINAL_SALE_CATEGORIES.indexOf(catSlug) !== -1
       ? {
           "@type": "MerchantReturnPolicy",
           applicableCountry: "US",
@@ -7250,41 +8484,39 @@ function generateProductJsonLd(product, domain, categoryLabel, productReviews) {
           merchantReturnLink: dom + "/policies.html"
         };
 
-  // Offer calculation (AggregateOffer for variant price range vs Offer for single price)
-  const range = variantPriceRange(product || {});
-
-  // Shipping Details (Flat $10 under threshold, Free at $40+ or digital gift cards)
-  const qualifiesFreeShipping =
-    (product && product.id === "yallternative-gift-card") || range.low >= 40;
-  const shippingDetails = [
-    {
-      "@type": "OfferShippingDetails",
-      shippingRate: {
-        "@type": "MonetaryAmount",
-        value: qualifiesFreeShipping ? "0.00" : "10.00",
-        currency: "USD"
-      },
-      shippingDestination: {
-        "@type": "DefinedRegion",
-        addressCountry: "US"
-      },
-      deliveryTime: {
-        "@type": "ShippingDeliveryTime",
-        handlingTime: {
-          "@type": "QuantitativeValue",
-          minValue: 1,
-          maxValue: 3,
-          unitCode: "DAY"
+  function buildShippingDetails(priceAmount) {
+    const qualifiesFreeShipping = prodId === "yallternative-gift-card" || priceAmount >= 40;
+    return [
+      {
+        "@type": "OfferShippingDetails",
+        shippingRate: {
+          "@type": "MonetaryAmount",
+          value: qualifiesFreeShipping ? "0.00" : "10.00",
+          currency: "USD"
         },
-        transitTime: {
-          "@type": "QuantitativeValue",
-          minValue: 2,
-          maxValue: 5,
-          unitCode: "DAY"
+        shippingDestination: {
+          "@type": "DefinedRegion",
+          addressCountry: "US"
+        },
+        deliveryTime: {
+          "@type": "ShippingDeliveryTime",
+          handlingTime: {
+            "@type": "QuantitativeValue",
+            minValue: 1,
+            maxValue: 3,
+            unitCode: "DAY"
+          },
+          transitTime: {
+            "@type": "QuantitativeValue",
+            minValue: 2,
+            maxValue: 5,
+            unitCode: "DAY"
+          }
         }
       }
-    }
-  ];
+    ];
+  }
+
   const seller = {
     "@type": "Organization",
     "@id": dom + "/#business",
@@ -7299,26 +8531,97 @@ function generateProductJsonLd(product, domain, categoryLabel, productReviews) {
       "YallternativeLivinCO"
     ]
   };
+  const brand = {
+    "@type": "Brand",
+    name: "Y'allternative Living"
+  };
 
-  let offers;
-  if (range.low !== range.high) {
-    offers = {
-      "@type": "AggregateOffer",
-      lowPrice: range.low.toFixed(2),
-      highPrice: range.high.toFixed(2),
-      priceCurrency: "USD",
-      offerCount: range.offerCount,
-      validFrom: "2026-01-01",
-      priceValidUntil: "2027-12-31",
-      itemCondition: "https://schema.org/NewCondition",
-      availability: availability,
-      url: prodUrl,
-      seller: seller,
-      hasMerchantReturnPolicy: returnPolicy,
-      shippingDetails: shippingDetails
+  const variantOptions =
+    product && product.variants && Array.isArray(product.variants.options)
+      ? product.variants.options.filter(function (o) {
+          return o && o.label;
+        })
+      : [];
+  const isMultiVariant = variantOptions.length > 1;
+  const isApparel = catSlug === "apparel" || catSlug === "wear";
+  const variantKind = String((product && product.variants && product.variants.name) || "")
+    .trim()
+    .toLowerCase();
+  const isSizeVariant = variantKind === "size" || isApparel;
+
+  let jsonLd;
+  if (isMultiVariant) {
+    const VARIES_BY_MAP = {
+      size: "https://schema.org/size",
+      color: "https://schema.org/color",
+      material: "https://schema.org/material",
+      pattern: "https://schema.org/pattern"
     };
+    const mappedVariesBy = VARIES_BY_MAP[variantKind];
+
+    jsonLd = {
+      "@context": "https://schema.org",
+      "@type": "ProductGroup",
+      name: prodName,
+      description: prodDesc,
+      image: images,
+      url: prodUrl,
+      productGroupID: prodId,
+      category: catLabel,
+      brand: brand
+    };
+    if (mappedVariesBy) {
+      jsonLd.variesBy = [mappedVariesBy];
+    }
+
+    jsonLd.hasVariant = variantOptions.map(function (opt) {
+      const label = String(opt.label).trim();
+      const variantSku = variantFeedId(sku, label);
+      const variantUrl = prodUrl + "?variant=" + encodeURIComponent(label);
+      const unitPrice = Math.max(
+        0,
+        Number((product && product.price) || 0) + (Number(opt.priceDelta) || 0)
+      );
+      const variantAvail = opt.soldOut ? "https://schema.org/OutOfStock" : availability;
+
+      const variantOffer = {
+        "@type": "Offer",
+        price: unitPrice.toFixed(2),
+        priceCurrency: "USD",
+        validFrom: "2026-01-01",
+        priceValidUntil: "2027-12-31",
+        itemCondition: "https://schema.org/NewCondition",
+        availability: variantAvail,
+        url: variantUrl,
+        seller: seller
+      };
+      // A digital gift card is emailed, never shipped or returned; advertising a
+      // shipping rate and a return window on it was audit finding DI-19.
+      if (prodId !== "yallternative-gift-card") {
+        variantOffer.hasMerchantReturnPolicy = returnPolicy;
+        variantOffer.shippingDetails = buildShippingDetails(unitPrice);
+      }
+
+      const variantNode = {
+        "@type": "Product",
+        name: prodName + " - " + label,
+        description: variantDescription(prodDesc, label, variantOptions, isSizeVariant),
+        image: images,
+        url: variantUrl,
+        sku: variantSku,
+        mpn: variantSku,
+        category: catLabel,
+        brand: brand
+      };
+      if (isSizeVariant) {
+        variantNode.size = label;
+      }
+      variantNode.offers = variantOffer;
+      return variantNode;
+    });
   } else {
-    offers = {
+    const range = variantPriceRange(product || {});
+    const offers = {
       "@type": "Offer",
       price: range.low.toFixed(2),
       priceCurrency: "USD",
@@ -7329,32 +8632,29 @@ function generateProductJsonLd(product, domain, categoryLabel, productReviews) {
       url: prodUrl,
       seller: seller,
       hasMerchantReturnPolicy: returnPolicy,
-      shippingDetails: shippingDetails
+      shippingDetails: buildShippingDetails(range.low)
+    };
+    // A digital gift card is emailed, never shipped or returned; advertising a
+    // shipping rate and a return window on it was audit finding DI-19.
+    if (prodId === "yallternative-gift-card") {
+      delete offers.shippingDetails;
+      delete offers.hasMerchantReturnPolicy;
+    }
+
+    jsonLd = {
+      "@context": "https://schema.org",
+      "@type": "Product",
+      name: prodName,
+      description: prodDesc,
+      image: images,
+      url: prodUrl,
+      sku: sku,
+      mpn: mpn,
+      category: catLabel,
+      brand: brand,
+      offers: offers
     };
   }
-  // A digital gift card is emailed, never shipped or returned; advertising a
-  // shipping rate and a return window on it was audit finding DI-19.
-  if (prodId === "yallternative-gift-card") {
-    delete offers.shippingDetails;
-    delete offers.hasMerchantReturnPolicy;
-  }
-
-  const jsonLd = {
-    "@context": "https://schema.org",
-    "@type": "Product",
-    name: prodName,
-    description: prodDesc,
-    image: images,
-    url: prodUrl,
-    sku: sku,
-    mpn: mpn,
-    category: catLabel,
-    brand: {
-      "@type": "Brand",
-      name: "Y'allternative Living"
-    },
-    offers: offers
-  };
 
   const reviewNodes = generateProductReviewNodes(productReviews);
 
@@ -7565,14 +8865,35 @@ function renderUsageAccordionsHtml(product) {
       ? "Terms &amp; Gift Guarantee"
       : "Patch Test Guidelines";
 
+  const isUnchartedApparelFit = pdpFitGuideTarget(product) === "pdpFitGuide";
+  const mailtoHref =
+    "mailto:hello@yallternativeliving.com?subject=" +
+    encodeURIComponent("Measurement request: " + (product.name || "Apparel"));
+  const fitHelpHtml = isUnchartedApparelFit
+    ? '            <div class="pdp-fit-help">\n' +
+      '              <p class="pdp-fit-help-title">Need exact measurements?</p>\n' +
+      '              <p class="pdp-fit-help-copy">Exact chest and length measurements aren&#39;t listed for this garment yet. Reach out and we will measure your size before you order.</p>\n' +
+      '              <div class="pdp-fit-help-actions">\n' +
+      '                <a class="pdp-fit-help-link pdp-fit-help-link--primary" href="' +
+      escapeHtml(mailtoHref) +
+      '">Email for measurements</a>\n' +
+      '                <a class="pdp-fit-help-link" href="../contact.html">Contact form</a>\n' +
+      "              </div>\n" +
+      '              <p class="pdp-fit-help-policy">\n' +
+      "                <span>Unworn apparel exchanges within 14 days (customer covers exchange shipping).</span>\n" +
+      '                <a class="pdp-fit-help-policy-link" href="../policies.html">Full shipping &amp; returns policy</a>\n' +
+      "              </p>\n" +
+      "            </div>\n"
+    : "";
+
   return (
     /* role="group": the aria-label on a bare <div> is prohibited on the
        generic role and was being dropped (audit C, finding M7). */
     '      <div class="pdp-accordions-group" role="group" aria-label="Product usage, care, and safety guidelines">\n' +
-    /* The id is the target of the "Size & fit guide" link beside an apparel
-       page's size pills (renderVariantControlHtml). */
+    /* The id is the target of the "Fit notes & sizing help" link beside an
+       uncharted apparel page's size pills (renderVariantControlHtml). */
     '        <details class="pdp-accordion"' +
-    (pdpFitGuideTarget(product) === "pdpFitGuide" ? ' id="pdpFitGuide"' : "") +
+    (isUnchartedApparelFit ? ' id="pdpFitGuide"' : "") +
     ">\n" +
     '          <summary class="pdp-accordion-summary"><span>' +
     howToLabel +
@@ -7581,6 +8902,7 @@ function renderUsageAccordionsHtml(product) {
     "            <p>" +
     escapeHtml(ug.howToApply || "") +
     "</p>\n" +
+    fitHelpHtml +
     "          </div>\n" +
     "        </details>\n" +
     '        <details class="pdp-accordion">\n' +
@@ -7642,9 +8964,88 @@ function renderRitualSectionHtml(
     return "";
   }
 
-  let totalBundlePrice = typeof product.price === "number" ? product.price : 0;
+  function defaultRitualOption(p) {
+    if (!p || !p.variants || !Array.isArray(p.variants.options) || !p.variants.options.length) {
+      return null;
+    }
+    return (
+      p.variants.options.find(function (o) {
+        return o && !o.soldOut;
+      }) || null
+    );
+  }
+
+  function ritualEffectivePrice(p) {
+    const base = typeof p.price === "number" ? p.price : 0;
+    const def = defaultRitualOption(p);
+    const delta = def && Number.isFinite(Number(def.priceDelta)) ? Number(def.priceDelta) : 0;
+    return Math.max(0, base + delta);
+  }
+
+  function renderRitualVariantHtml(p) {
+    if (!p || !p.variants || !Array.isArray(p.variants.options) || !p.variants.options.length) {
+      return "";
+    }
+    const vName = p.variants.name || "Option";
+    const selectId = "ritual-variant-" + p.id;
+    let firstSelected = false;
+    const optionsHtml = p.variants.options
+      .map(function (o) {
+        const delta = Number.isFinite(Number(o.priceDelta)) ? Number(o.priceDelta) : 0;
+        const deltaSuffix =
+          delta > 0
+            ? " (+" + formatMoney(delta) + ")"
+            : delta < 0
+              ? " (-" + formatMoney(Math.abs(delta)) + ")"
+              : "";
+        let stateAttrs = "";
+        let soldOutSuffix = "";
+        if (o.soldOut) {
+          stateAttrs = " disabled";
+          soldOutSuffix = " \u2014 sold out";
+        } else if (!firstSelected) {
+          firstSelected = true;
+          stateAttrs = " selected";
+        }
+        return (
+          '              <option value="' +
+          escapeHtml(o.label) +
+          '" data-delta="' +
+          delta +
+          '"' +
+          stateAttrs +
+          ">" +
+          escapeHtml(o.label + deltaSuffix + soldOutSuffix) +
+          "</option>"
+        );
+      })
+      .join("\n");
+
+    return (
+      '          <div class="pdp-ritual-variant-wrap">\n' +
+      '            <label class="pdp-ritual-variant-label" for="' +
+      escapeHtml(selectId) +
+      '">' +
+      escapeHtml(vName) +
+      "</label>\n" +
+      '            <select class="pdp-ritual-variant-select" id="' +
+      escapeHtml(selectId) +
+      '" name="ritual_variant_' +
+      escapeHtml(p.id) +
+      '" data-product-id="' +
+      escapeHtml(p.id) +
+      '">\n' +
+      optionsHtml +
+      "\n" +
+      "            </select>\n" +
+      "          </div>\n"
+    );
+  }
+
+  const mainPrice = ritualEffectivePrice(product);
+  let totalBundlePrice = mainPrice;
   pairedProducts.forEach(function (p) {
-    totalBundlePrice += typeof p.price === "number" ? p.price : 0;
+    totalBundlePrice += ritualEffectivePrice(p);
   });
 
   const formattedTotal = formatMoney(totalBundlePrice);
@@ -7661,26 +9062,17 @@ function renderRitualSectionHtml(
 
   // Main product (checked by default, disabled checkbox)
   itemsHtml +=
-    '        <label class="pdp-ritual-item is-checked" for="ritual-item-' +
-    escapeHtml(product.id) +
-    '" data-product-id="' +
+    '        <div class="pdp-ritual-item is-checked" data-product-id="' +
     escapeHtml(product.id) +
     '">\n' +
-    '          <input type="checkbox" id="ritual-item-' +
-    escapeHtml(product.id) +
-    '" name="ritual_item_' +
-    escapeHtml(product.id) +
-    '" class="pdp-ritual-checkbox" checked disabled aria-label="Include ' +
-    escapeHtml(product.name) +
-    ' (Current product)" data-price="' +
-    (typeof product.price === "number" ? product.price.toFixed(2) : "0.00") +
-    '">\n' +
-    '          <div class="pdp-ritual-item-thumb">\n' +
+    '          <div class="pdp-ritual-item-body">\n' +
+    '            <div class="pdp-ritual-item-head">\n' +
+    '              <div class="pdp-ritual-item-thumb">\n' +
     /* 54px thumb over the manifest's 480w variant, not the 1400px original
        (live audit 2026-09-02, H-2 -- the bare <img> here and the sticky-bar
        one were the whole reason every product page fetched a full-size JPEG
        it never displayed). */
-    "            " +
+    "                " +
     pictureFromManifest(String(product.image), manifest, {
       alt: "",
       width: 54,
@@ -7689,39 +9081,43 @@ function renderRitualSectionHtml(
       sizes: "54px"
     }) +
     "\n" +
-    "          </div>\n" +
-    '          <div class="pdp-ritual-item-details">\n' +
-    '            <span class="pdp-ritual-item-tag">This Item</span>\n' +
-    '            <span class="pdp-ritual-item-name">' +
+    "              </div>\n" +
+    '              <input type="checkbox" id="ritual-item-' +
+    escapeHtml(product.id) +
+    '" name="ritual_item_' +
+    escapeHtml(product.id) +
+    '" class="pdp-ritual-checkbox" checked disabled aria-label="Include ' +
+    escapeHtml(product.name) +
+    ' (Current product)" data-price="' +
+    mainPrice.toFixed(2) +
+    '">\n' +
+    "            </div>\n" +
+    '            <div class="pdp-ritual-item-details">\n' +
+    '              <span class="pdp-ritual-item-tag">This Item</span>\n' +
+    '              <span class="pdp-ritual-item-name">' +
     escapeHtml(product.name) +
     "</span>\n" +
-    '            <span class="pdp-ritual-item-price">' +
-    formatMoney(product.price) +
+    '              <span class="pdp-ritual-item-price">' +
+    formatMoney(mainPrice) +
     "</span>\n" +
+    "            </div>\n" +
     "          </div>\n" +
-    "        </label>\n";
+    renderRitualVariantHtml(product) +
+    "        </div>\n";
 
   // Paired products
   pairedProducts.forEach(function (paired, idx) {
     const pairedCatLabel = catMap[paired.category] || paired.category || "Pairing";
+    const pairedPrice = ritualEffectivePrice(paired);
     itemsHtml +=
       '        <span class="pdp-ritual-plus" aria-hidden="true">+</span>\n' +
-      '        <label class="pdp-ritual-item is-checked" for="ritual-item-' +
-      escapeHtml(paired.id) +
-      '" data-product-id="' +
+      '        <div class="pdp-ritual-item is-checked" data-product-id="' +
       escapeHtml(paired.id) +
       '">\n' +
-      '          <input type="checkbox" id="ritual-item-' +
-      escapeHtml(paired.id) +
-      '" name="ritual_item_' +
-      escapeHtml(paired.id) +
-      '" class="pdp-ritual-checkbox" checked aria-label="Include ' +
-      escapeHtml(paired.name) +
-      '" data-price="' +
-      (typeof paired.price === "number" ? paired.price.toFixed(2) : "0.00") +
-      '">\n' +
-      '          <div class="pdp-ritual-item-thumb">\n' +
-      "            " +
+      '          <div class="pdp-ritual-item-body">\n' +
+      '            <div class="pdp-ritual-item-head">\n' +
+      '              <div class="pdp-ritual-item-thumb">\n' +
+      "                " +
       pictureFromManifest(String(paired.image), manifest, {
         alt: "",
         width: 54,
@@ -7730,31 +9126,43 @@ function renderRitualSectionHtml(
         sizes: "54px"
       }) +
       "\n" +
-      "          </div>\n" +
-      '          <div class="pdp-ritual-item-details">\n' +
+      "              </div>\n" +
+      '              <input type="checkbox" id="ritual-item-' +
+      escapeHtml(paired.id) +
+      '" name="ritual_item_' +
+      escapeHtml(paired.id) +
+      '" class="pdp-ritual-checkbox" checked aria-label="Include ' +
+      escapeHtml(paired.name) +
+      '" data-price="' +
+      pairedPrice.toFixed(2) +
+      '">\n' +
+      "            </div>\n" +
+      '            <div class="pdp-ritual-item-details">\n' +
       /* "Step 2: Body & Skin" -- the step number varies per product, so this
          needs its own template even though {category} (pairedCatLabel) is
          ALSO an ordinary dictionary phrase and gets translated on its own
          merits: renderTemplate() in translator.js runs every substituted var
          back through the normal phrase lookup, so the category comes back
          translated for free. */
-      '            <span class="pdp-ritual-item-tag" data-i18n-tpl="tpl.ritualStepTag" data-i18n-vars="' +
+      '              <span class="pdp-ritual-item-tag" data-i18n-tpl="tpl.ritualStepTag" data-i18n-vars="' +
       i18nVarsAttr({ n: idx + 2, category: pairedCatLabel }) +
       '">Step ' +
       (idx + 2) +
       ": " +
       escapeHtml(pairedCatLabel) +
       "</span>\n" +
-      '            <a href="' +
+      '              <a href="' +
       escapeHtml(paired.id) +
       '.html" class="pdp-ritual-item-name">' +
       escapeHtml(paired.name) +
       "</a>\n" +
-      '            <span class="pdp-ritual-item-price">' +
-      formatMoney(paired.price) +
+      '              <span class="pdp-ritual-item-price">' +
+      formatMoney(pairedPrice) +
       "</span>\n" +
+      "            </div>\n" +
       "          </div>\n" +
-      "        </label>\n";
+      renderRitualVariantHtml(paired) +
+      "        </div>\n";
   });
 
   const unlocksFreeShipping = totalBundlePrice >= 40;
@@ -7966,7 +9374,7 @@ function renderStickyBarHtml(product, categoryLabel, imageManifest) {
     escapeHtml(p.name) +
     "</p>\n" +
     '          <p class="pdp-sticky-price">' +
-    (p.id === "yallternative-gift-card" ? "$10 &ndash; $500" : formatMoney(p.price)) +
+    (p.id === "yallternative-gift-card" ? "$25" : formatMoney(p.price)) +
     "</p>\n" +
     "        </div>\n" +
     (product.id === "yallternative-gift-card" || product.comingSoon ? "" : variantWrapHtml) +
@@ -8073,8 +9481,9 @@ const LOGO_ALT_MOBILE = "Y'allternative Living logo";
  */
 function logoPictureHtml(logoPath, manifest, variant, opts) {
   const o = opts || {};
+  const customAlt = typeof o.alt === "string" && o.alt.trim() ? o.alt.trim() : "";
   return pictureFromManifest(logoPath, manifest, {
-    alt: variant === "mobile" ? LOGO_ALT_MOBILE : LOGO_ALT_DESKTOP,
+    alt: customAlt || (variant === "mobile" ? LOGO_ALT_MOBILE : LOGO_ALT_DESKTOP),
     width: 48,
     height: 48,
     // 48px is the intrinsic box; the CSS paints it at 44 (32 on phones), so
@@ -8094,7 +9503,8 @@ function logoPictureHtml(logoPath, manifest, variant, opts) {
 const LOGO_BLOCK_RE = /(?:<picture>(?:<source\b[^>]*>)*)?<img\s+[^>]*>(?:<\/picture>)?/gi;
 
 /** Rewrites every header/footer logo block in a page to the responsive form. */
-function replaceLogoBlocks(html, logoDesktop, logoMobile, manifest) {
+function replaceLogoBlocks(html, logoDesktop, logoMobile, manifest, opts) {
+  const o = opts || {};
   return html.replace(LOGO_BLOCK_RE, function (block) {
     const imgMatch = block.match(/<img\s+[^>]*>/i);
     if (!imgMatch) return block;
@@ -8110,7 +9520,8 @@ function replaceLogoBlocks(html, logoDesktop, logoMobile, manifest) {
       manifest,
       isMobile ? "mobile" : "desktop",
       {
-        loading: lazy
+        loading: lazy,
+        alt: isMobile ? o.mobileAlt : o.desktopAlt
       }
     );
   });
@@ -8234,8 +9645,22 @@ function starsHtml(value) {
 }
 
 function renderPdpGalleryHtml(p, manifest) {
-  const images = [p.image].concat(Array.isArray(p.images) ? p.images : []).filter(Boolean);
   const mainAlt = (p.imageAlt && String(p.imageAlt).trim()) || p.name;
+  const galleryItems = [];
+  if (p.image) {
+    galleryItems.push({ src: p.image, alt: mainAlt });
+  }
+  if (Array.isArray(p.images)) {
+    p.images.forEach(function (item) {
+      const src = productImageSrc(item);
+      if (src) {
+        galleryItems.push({ src: src, alt: productImageAlt(item, "") });
+      }
+    });
+  }
+  const images = galleryItems.map(function (it) {
+    return it.src;
+  });
   const main = pictureFromManifest(images[0], manifest, {
     alt: mainAlt,
     width: 800,
@@ -8250,13 +9675,16 @@ function renderPdpGalleryHtml(p, manifest) {
   if (images.length > 1) {
     thumbs =
       '        <div class="pdp-thumbs" role="group" aria-label="Product photos">\n' +
-      images
-        .map(function (img, i) {
+      galleryItems
+        .map(function (item, i) {
+          const img = item.src;
+          const altAttr = item.alt ? '" data-alt="' + escapeHtml(item.alt) : "";
           return (
             '          <button type="button" class="pdp-thumb' +
             (i === 0 ? " is-active" : "") +
             '" data-image="' +
             escapeHtml(rootImage(img)) +
+            altAttr +
             '" data-idx="' +
             i +
             '" aria-label="Show photo ' +
@@ -8364,11 +9792,11 @@ function renderVariantControlHtml(p) {
      group, after the radios, so it is never read as part of the group's
      name. */
   const fitTarget = pdpFitGuideTarget(p);
+  const fitLabel =
+    fitTarget === "pdpSizeChart" ? "Size &amp; fit guide" : "Fit notes &amp; sizing help";
   const fitLink =
     fitTarget && name === "Size"
-      ? '\n          <a class="pdp-size-guide-link" href="#' +
-        fitTarget +
-        '">Size &amp; fit guide</a>'
+      ? '\n          <a class="pdp-size-guide-link" href="#' + fitTarget + '">' + fitLabel + "</a>"
       : "";
   return (
     '        <fieldset class="pdp-variant-group variant-group" data-base-price="' +
@@ -8441,7 +9869,8 @@ function renderPdpPurchaseHtml(p, categoryLabel) {
       "            </div>\n" +
       '            <div class="field">\n' +
       '              <label for="giftSenderName">Your Name <span class="required-star" aria-hidden="true">*</span></label>\n' +
-      '              <input type="text" id="giftSenderName" name="sender_name" aria-label="Your Name" placeholder="Your Name" required autocomplete="name">\n' +
+      '              <input type="text" id="giftSenderName" name="sender_name" aria-label="Your Name" placeholder="Your Name" required autocomplete="name" aria-describedby="giftSenderNameError">\n' +
+      '              <p class="field-error pdp-gift-field-error" id="giftSenderNameError" role="alert" hidden></p>\n' +
       "            </div>\n" +
       "          </div>\n" +
       '          <div class="field">\n' +
@@ -8576,7 +10005,7 @@ function renderPdpVolumeDealHtml(p, volumePricing) {
 }
 
 function renderPdpTrustHtml(p, shop) {
-  const threshold = shop && shop.freeShippingThreshold ? shop.freeShippingThreshold : 40;
+  const threshold = freeShippingDollars(shop);
   const isDigital = p.id === "yallternative-gift-card";
   /* A coming-soon product has no checkout, no dispatch clock and no return
      window running -- but the physical strip below was rendering anyway, so
@@ -8615,9 +10044,10 @@ function renderPdpTrustHtml(p, shop) {
       : [
           [
             "truck",
-            "Free tracked shipping at " +
-              formatMoney(threshold) +
-              "+ · ships from Landrum, SC in 1&ndash;3 business days"
+            (threshold > 0
+              ? "Free tracked shipping at " + formatMoney(threshold) + "+"
+              : "Flat $10 tracked shipping") +
+              " · ships from Landrum, SC in 1&ndash;3 business days"
           ],
           [
             "refresh",
@@ -8730,6 +10160,12 @@ function renderPdpReviewsHtml(p, reviews, options) {
           });
         }
       }
+      const isVerified = Boolean(r.orderRef) || r.verifiedBuyer === true;
+      const ownerReplyHtml = r.ownerReply
+        ? '            <div class="review-owner-reply"><p class="review-owner-reply-label">Reply from Savanna</p><p>' +
+          escapeHtml(r.ownerReply) +
+          "</p></div>\n"
+        : "";
       return (
         '          <article class="quote-card review-card">\n' +
         '            <div class="review-card-top">\n' +
@@ -8739,19 +10175,21 @@ function renderPdpReviewsHtml(p, reviews, options) {
         '              <span class="sr-only">Rated ' +
         Number(r.rating) +
         " out of 5</span>\n" +
-        (r.verifiedBuyer
+        (isVerified
           ? '              <span class="badge badge-verified">Verified buyer</span>\n'
           : "") +
         "            </div>\n" +
         '            <blockquote class="review-text">' +
         escapeHtml(r.text) +
         "</blockquote>\n" +
+        renderReviewPhotosHtmlStatic(r, p, "            ") +
         '            <footer class="review-meta"><cite>' +
         escapeHtml(r.name || "Customer") +
         "</cite>" +
         (dateLabel ? ' <span class="muted">&middot; ' + dateLabel + "</span>" : "") +
         (fromEtsy ? ' <span class="muted">&middot; posted on Etsy</span>' : "") +
         "</footer>\n" +
+        ownerReplyHtml +
         "          </article>"
       );
     })
@@ -8791,6 +10229,72 @@ function renderPdpReviewsHtml(p, reviews, options) {
       ? '        <p class="pdp-reviews-disclosure muted"><small>Reviews marked &ldquo;posted on Etsy&rdquo; were left on our Etsy shop and are reproduced in the reviewer&rsquo;s own words, unedited.</small></p>\n'
       : "";
 
+  const distHtml =
+    count && !opts.suppressSummary
+      ? '      <div class="pdp-reviews-distribution" id="pdpReviewsDistribution">' +
+        renderReviewsDistributionHtml(mine) +
+        "</div>\n"
+      : "";
+
+  let controlsHtml = "";
+  if (count) {
+    const starCounts = [0, 0, 0, 0, 0];
+    mine.forEach(function (r) {
+      const v = Math.round(clampRating(r && r.rating, 0));
+      if (v >= 1 && v <= 5) starCounts[v - 1]++;
+    });
+    let chipHtml =
+      '<button class="filter-pill active" type="button" data-rating="all" aria-pressed="true">All ratings (' +
+      count +
+      ")</button>";
+    for (let star = 5; star >= 1; star--) {
+      const sc = starCounts[star - 1];
+      chipHtml +=
+        '<button class="filter-pill" type="button" data-rating="' +
+        star +
+        '" aria-pressed="false"' +
+        (sc === 0 ? ' disabled aria-disabled="true"' : "") +
+        ' aria-label="' +
+        star +
+        " star, " +
+        sc +
+        (sc === 1 ? " review" : " reviews") +
+        '">' +
+        star +
+        "★ (" +
+        sc +
+        ")</button>";
+    }
+    chipHtml +=
+      '<button class="filter-pill" type="button" data-photo-filter="true" aria-pressed="false">With photos</button>';
+
+    controlsHtml =
+      '      <div class="pdp-reviews-controls">\n' +
+      '        <div class="reviews-toolbar">\n' +
+      '          <div class="filter-row review-rating-chips" role="group" aria-label="Filter reviews by star rating">' +
+      chipHtml +
+      "</div>\n" +
+      '          <div class="reviews-select-group">\n' +
+      '            <label for="pdpReviewSort" class="sr-only">Sort reviews</label>\n' +
+      '            <select id="pdpReviewSort" name="pdp_review_sort" class="reviews-select">\n' +
+      '              <option value="newest">Sort: Newest first</option>\n' +
+      '              <option value="highest">Sort: Highest rated</option>\n' +
+      '              <option value="lowest">Sort: Lowest rated</option>\n' +
+      '              <option value="photos">Sort: With photos first</option>\n' +
+      "            </select>\n" +
+      "          </div>\n" +
+      "        </div>\n" +
+      '        <div class="reviews-count-banner" id="pdpReviewsCountBanner" aria-live="polite">Showing ' +
+      count +
+      (count === 1 ? " review" : " reviews") +
+      "</div>\n" +
+      '        <div id="pdpReviewsEmptyState" class="reviews-empty-state" hidden>\n' +
+      "          <p>No reviews found matching your selected filters.</p>\n" +
+      '          <button type="button" class="btn btn-sm btn-outline" id="pdpReviewsResetBtn">Clear Filters</button>\n' +
+      "        </div>\n" +
+      "      </div>\n";
+  }
+
   return (
     '    <section class="pdp-reviews" id="pdpReviews" aria-labelledby="pdpReviewsHeading">\n' +
     '      <div class="section-head">\n' +
@@ -8798,7 +10302,15 @@ function renderPdpReviewsHtml(p, reviews, options) {
     summary +
     disclosure +
     "      </div>\n" +
-    (count ? '      <div class="grid grid-3 reviews-list">\n' + cards + "\n      </div>\n" : "") +
+    distHtml +
+    controlsHtml +
+    (count
+      ? '      <div id="pdpReviewsGrid" class="grid grid-3 reviews-list" data-product-id="' +
+        escapeHtml(p.id) +
+        '">\n' +
+        cards +
+        "\n      </div>\n"
+      : "") +
     '      <div class="review-form-wrap">\n' +
     /* data-i18n-tpl points translator.js at tpl.writeReviewOf ("Write a
        review of {product}"); the whole-node text matcher could never match
@@ -8811,7 +10323,7 @@ function renderPdpReviewsHtml(p, reviews, options) {
     "</h3>\n" +
     '        <p class="review-form-confirm" id="reviewFormConfirm" role="status" aria-live="polite"><span class="glyph" aria-hidden="true"><svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" class="icon-check"><polyline points="20 6 9 17 4 12"/></svg></span><span>Thanks, y\'all! Your review\'s been sent in. Savanna reads every one before it\'s posted, so it might take a few days to show up.</span></p>\n' +
     '        <p class="contact-form-error" id="reviewFormError" role="alert">Couldn\'t send your review right now — please double-check all required fields and try again, or email <a href="mailto:hello@yallternativeliving.com">hello@yallternativeliving.com</a>.</p>\n' +
-    '        <form class="review-form" id="reviewForm" action="/api/review" method="post">\n' +
+    '        <form class="review-form" id="reviewForm" action="/api/review" method="post" enctype="multipart/form-data">\n' +
     '          <input type="hidden" name="productId" id="reviewProductId" value="' +
     escapeHtml(p.id) +
     '">\n' +
@@ -8820,14 +10332,15 @@ function renderPdpReviewsHtml(p, reviews, options) {
     '">\n' +
     '          <div class="form-grid">\n' +
     '            <div class="field"><label for="review_name">Name or handle</label><input type="text" id="review_name" name="name" required autocomplete="name" placeholder="Your name or @handle"></div>\n' +
-    '            <div class="field"><label for="review_email">Email <small class="muted">(never published)</small></label><input type="email" id="review_email" name="email" required autocomplete="email" placeholder="you@email.com"></div>\n' +
+    '            <div class="field"><label for="review_email">Email <small class="muted">(never published)</small></label><input type="email" id="review_email" name="email" autocomplete="email" placeholder="you@email.com"></div>\n' +
     "          </div>\n" +
-    '          <div class="field"><label for="review_rating">Rating</label><select id="review_rating" name="rating" required><option value="">Select a rating</option><option value="5">★★★★★ (5: loved it)</option><option value="4">★★★★☆ (4: really good)</option><option value="3">★★★☆☆ (3: it\'s fine)</option><option value="2">★★☆☆☆ (2: not great)</option><option value="1">★☆☆☆☆ (1: disappointed)</option></select></div>\n' +
+    '          <div class="field"><label for="review_rating">Rating</label><select id="review_rating" name="rating" required><option value="" data-i18n="reviews.selectRating">Select a rating</option><option value="5" data-i18n="reviews.star5">★★★★★ (5: loved it)</option><option value="4" data-i18n="reviews.star4">★★★★☆ (4: really good)</option><option value="3" data-i18n="reviews.star3">★★★☆☆ (3: it\'s fine)</option><option value="2" data-i18n="reviews.star2">★★☆☆☆ (2: not great)</option><option value="1" data-i18n="reviews.star1">★☆☆☆☆ (1: disappointed)</option></select></div>\n' +
     '          <div class="field field-wide"><label for="review_text">Your review</label><textarea id="review_text" name="review" rows="4" required maxlength="1000" placeholder="' +
     (p.id === "yallternative-gift-card"
       ? "How was sending or redeeming your gift card?"
       : "How did it feel, smell, or hold up?") +
     '"></textarea></div>\n' +
+    '          <div class="field field-wide"><label for="review_photos"><span data-i18n="reviews.photosLabel">Photos</span> <small class="muted" data-i18n="reviews.photosOptional">(optional, up to 3)</small></label><input type="file" id="review_photos" name="photos" accept="image/jpeg,image/png,image/webp" multiple aria-describedby="review_photos_hint"><p id="review_photos_hint" class="review-form-note" data-i18n="reviews.photosHint">Optional: JPEG, PNG, or WebP. Up to 3 photos, max 4 MB each (10 MB total). Reviewed before publishing.</p><p id="review_photos_error" class="review-photo-error" role="alert" hidden></p></div>\n' +
     '          <button class="btn btn-primary" type="submit">Submit review</button>\n' +
     '          <div class="form-hp" aria-hidden="true" inert>\n' +
     '            <label for="review_website">Leave this field blank</label>\n' +
@@ -9005,7 +10518,7 @@ function renderPdpSafetyHtml(p, safetyOverrides) {
   // Always visible (not an accordion): safety copy should never be a click away.
   return (
     '      <section class="pdp-safety" aria-labelledby="pdpSafetyHeading">\n' +
-    '        <h3 id="pdpSafetyHeading" class="pdp-safety-title">Safety &amp; sensitivities</h3>\n' +
+    '        <h2 id="pdpSafetyHeading" class="pdp-safety-title">Safety &amp; sensitivities</h2>\n' +
     '        <ul class="pdp-safety-list">\n' +
     notes
       .map(function (n) {
@@ -9693,11 +11206,17 @@ function renderProductPdpHtml(
     '  <script src="/assets/js/content-data.js?v=2.0" defer></script>\n' +
     '  <script src="/assets/js/products-data.js?v=2.0" defer></script>\n' +
     '  <script src="/assets/js/events-data.js?v=2.0" defer></script>\n' +
-    '  <script src="/assets/js/search-data.js?v=2.0" defer></script>\n' +
     '  <script src="/assets/js/image-manifest.js?v=2.0" defer></script>\n' +
     '  <script src="/assets/js/site-reviews-data.js?v=2.0" defer></script>\n' +
     '  <script src="/assets/js/storefront-utils.js?v=2.0" defer></script>\n' +
+    '  <script src="/assets/js/modules/a11y-focus-live.js?v=2.0" defer></script>\n' +
     '  <script src="/assets/js/dispatch.js?v=2.0" defer></script>\n' +
+    ((c.reviews || []).some(function (r) {
+      return r && r.productId === product.id && Number(r.rating) >= 1;
+    })
+      ? '  <script src="/assets/js/reviews-engine.js?v=2.0" defer></script>\n'
+      : "") +
+    '  <script src="/assets/js/product-compare.js?v=2.0" defer></script>\n' +
     '  <script src="/assets/js/main.js?v=2.0" defer></script>\n' +
     '  <script src="/assets/js/cart.js" defer></script>\n' +
     '  <script src="/assets/js/buy-now.js" defer></script>\n' +
@@ -9705,7 +11224,6 @@ function renderProductPdpHtml(
       ? '  <script src="/assets/js/gift-card.js" defer></script>\n'
       : "") +
     '  <script src="/assets/js/telemetry.js?v=2.0" defer></script>\n' +
-    '  <script src="/assets/js/webmcp-tools.js?v=2.0" defer></script>\n' +
     /* Live chat, same deferred loader the hand-written pages carry. It was
        missing from all 20 PDPs -- the pages where a shopper actually has a
        question (audit C, finding L3). */
@@ -10650,18 +12168,33 @@ function renderJournalPostHtml(post, journalData, domain, ctx) {
     '  <script src="/assets/js/content-data.js?v=2.0" defer></script>\n' +
     '  <script src="/assets/js/products-data.js?v=2.0" defer></script>\n' +
     '  <script src="/assets/js/events-data.js?v=2.0" defer></script>\n' +
-    '  <script src="/assets/js/search-data.js?v=2.0" defer></script>\n' +
     '  <script src="/assets/js/image-manifest.js?v=2.0" defer></script>\n' +
     '  <script src="/assets/js/storefront-utils.js?v=2.0" defer></script>\n' +
+    '  <script src="/assets/js/modules/a11y-focus-live.js?v=2.0" defer></script>\n' +
     '  <script src="/assets/js/dispatch.js?v=2.0" defer></script>\n' +
     '  <script src="/assets/js/main.js?v=2.0" defer></script>\n' +
     '  <script src="/assets/js/cart.js" defer></script>\n' +
     '  <script src="/assets/js/telemetry.js?v=2.0" defer></script>\n' +
-    '  <script src="/assets/js/webmcp-tools.js?v=2.0" defer></script>\n' +
     renderTawkChatHtml(c.site) +
     "</body>\n" +
     "</html>\n"
   );
+}
+
+/* Which products/*.html and products/*.md files a build must remove: any
+   generated product page not belonging to a currently published product.
+   Pure so unit tests can exercise draft/removal pruning without disk state. */
+function productPagesToPrune(existingFiles, products) {
+  const keep = {};
+  (products || []).forEach(function (p) {
+    if (p && p.id) {
+      keep[p.id + ".html"] = true;
+      keep[p.id + ".md"] = true;
+    }
+  });
+  return (existingFiles || []).filter(function (f) {
+    return /\.(html|md)$/.test(f) && !keep[f];
+  });
 }
 
 /* Which journal/*.html files a build must leave behind: the published posts'
@@ -10675,6 +12208,594 @@ function journalPagesToPrune(existingFiles, posts, enabled) {
   return (existingFiles || []).filter(function (f) {
     return /\.html$/.test(f) && !keep[f];
   });
+}
+
+/**
+ * Static product card HTML shared by shop.html (#shopGrid) and index.html
+ * (#featuredGrid). Pass `{ eager: false }` on index.html so featured cards
+ * stay lazy-loaded and do not compete with the homepage hero image for LCP.
+ */
+function renderStaticProductCardHtml(p, manifest, categoryLabelMap, opts) {
+  const options = opts || {};
+  const eager = Boolean(options.eager);
+  const range = variantPriceRange(p);
+  const priceText =
+    range.low === range.high
+      ? formatMoney(range.low)
+      : formatMoney(range.low) + " &ndash; " + formatMoney(range.high);
+  const catLabel = (categoryLabelMap && categoryLabelMap[p.category]) || p.category || "";
+  const badge = p.comingSoon
+    ? '<span class="stock-badge coming-soon">Coming Soon</span>'
+    : isSoldOut(p)
+      ? '<span class="stock-badge sold-out">Sold Out</span>'
+      : "";
+  const mediaHtml = pictureFromManifest(p.image, manifest, {
+    alt: (p.imageAlt && String(p.imageAlt).trim()) || p.name,
+    width: 600,
+    height: 510,
+    loading: eager ? "eager" : "lazy",
+    fetchpriority: eager ? "high" : undefined,
+    sizes: "(max-width: 600px) 90vw, (max-width: 980px) 45vw, 30vw"
+  });
+  const altImg = Array.isArray(p.images)
+    ? p.images.map(productImageSrc).find(function (im) {
+        return im && im !== p.image;
+      })
+    : null;
+  const altMediaHtml = altImg
+    ? pictureFromManifest(altImg, manifest, {
+        alt: "",
+        width: 600,
+        height: 510,
+        loading: "lazy",
+        className: "card-media-alt",
+        sizes: "(max-width: 600px) 90vw, (max-width: 980px) 45vw, 30vw"
+      })
+    : "";
+  const compareBtnHtml =
+    p.id !== "yallternative-gift-card"
+      ? '                <button type="button" class="card-compare-btn" data-compare-id="' +
+        escapeHtml(p.id) +
+        '" aria-pressed="false" aria-label="' +
+        escapeHtml("Compare " + p.name) +
+        '">Compare</button>\n'
+      : "";
+  return (
+    '        <article class="card" data-id="' +
+    escapeHtml(p.id) +
+    '" data-category="' +
+    escapeHtml(p.category || "") +
+    '">\n' +
+    '          <div class="card-media"><a class="card-media-link" href="products/' +
+    escapeHtml(p.id) +
+    '.html" tabindex="-1" aria-hidden="true">' +
+    mediaHtml +
+    altMediaHtml +
+    "</a></div>\n" +
+    '          <div class="card-body">\n' +
+    '            <span class="card-cat">' +
+    escapeHtml(catLabel) +
+    "</span>\n" +
+    '            <h3><a class="card-title-link" href="products/' +
+    escapeHtml(p.id) +
+    '.html">' +
+    escapeHtml(p.name) +
+    "</a></h3>\n" +
+    '            <p class="card-blurb">' +
+    escapeHtml(p.blurb || "") +
+    "</p>\n" +
+    (badge ? "            " + badge + "\n" : "") +
+    '            <div class="card-foot">\n' +
+    '              <div class="card-foot-row">\n' +
+    '                <span class="price">' +
+    priceText +
+    "</span>\n" +
+    compareBtnHtml +
+    "              </div>\n" +
+    "            </div>\n" +
+    "          </div>\n" +
+    "        </article>"
+  );
+}
+
+/**
+ * Static gift set / bundle cards for shop.html (#bundlesList), matching
+ * bundlesHTML() and bundleMembersAvailable() in assets/js/main.js.
+ */
+function renderShopBundlesHtml(bundles, productsById, manifest) {
+  const map = productsById || {};
+  return (Array.isArray(bundles) ? bundles : [])
+    .map(function (b) {
+      if (!b || !Array.isArray(b.productIds) || !b.productIds.length) return "";
+      const items = [];
+      for (let i = 0; i < b.productIds.length; i++) {
+        const p = map[b.productIds[i]];
+        if (!p || p.comingSoon === true || p.stock === 0 || p.inStock === false) return "";
+        items.push(p);
+      }
+      const pricing = bundlePricing(b, map);
+      if (!pricing) return "";
+      const fullPrice = pricing.fullPrice;
+      const bundlePrice = pricing.bundlePrice;
+      const members = [];
+      items.forEach(function (p) {
+        if (p.variants && Array.isArray(p.variants.options) && p.variants.options.length) {
+          members.push({
+            productId: p.id,
+            product: p,
+            variantName: p.variants.name || "Option",
+            options: p.variants.options
+          });
+        }
+      });
+      const firstImage = items[0].image;
+      const mediaHtml = pictureFromManifest(firstImage, manifest, {
+        alt: b.name || "",
+        width: 600,
+        height: 510,
+        loading: "lazy",
+        sizes: "(max-width: 600px) 90vw, (max-width: 980px) 45vw, 30vw"
+      });
+      const includesList = items
+        .map(function (p) {
+          return "<li>" + escapeHtml(p.name) + "</li>";
+        })
+        .join("");
+      let pickerHtml = "";
+      if (members.length) {
+        const fields = members
+          .map(function (m) {
+            const selectId = "bundle-variant-" + b.id + "-" + m.productId;
+            const options = m.options
+              .map(function (o) {
+                const delta = Number(o.priceDelta) || 0;
+                const suffix = o.soldOut ? " \u2014 sold out" : "";
+                return (
+                  '<option value="' +
+                  escapeHtml(o.label) +
+                  '" data-delta="' +
+                  delta +
+                  '"' +
+                  (o.soldOut ? " disabled" : "") +
+                  ">" +
+                  escapeHtml(String(o.label || "") + suffix) +
+                  "</option>"
+                );
+              })
+              .join("");
+            return (
+              '<div class="bundle-variant-field">' +
+              '<label class="bundle-variant-label" for="' +
+              escapeHtml(selectId) +
+              '" data-i18n-tpl="tpl.bundleVariantLabel" data-i18n-vars="' +
+              escapeHtml(JSON.stringify({ product: m.product.name, variant: m.variantName })) +
+              '">' +
+              escapeHtml(m.product.name) +
+              " \u2014 " +
+              escapeHtml(m.variantName) +
+              "</label>" +
+              '<select class="bundle-variant-select" id="' +
+              escapeHtml(selectId) +
+              '" name="' +
+              escapeHtml(selectId) +
+              '" data-product-id="' +
+              escapeHtml(m.productId) +
+              '" data-variant-name="' +
+              escapeHtml(m.variantName) +
+              '" required aria-required="true">' +
+              '<option value="">Choose ' +
+              escapeHtml(m.variantName.toLowerCase()) +
+              "\u2026</option>" +
+              options +
+              "</select>" +
+              "</div>"
+            );
+          })
+          .join("");
+        pickerHtml =
+          '<div class="bundle-variants">' +
+          '<p class="bundle-variants-hint">' +
+          (members.length > 1
+            ? "This set needs a choice for each of these before it can go in the cart."
+            : "This set needs a choice before it can go in the cart.") +
+          "</p>" +
+          fields +
+          '<p class="bundle-variant-error" role="alert" hidden></p>' +
+          "</div>";
+      }
+      return (
+        '        <article class="card bundle-card reveal" data-bundle-id="' +
+        escapeHtml(b.id) +
+        '">' +
+        '<div class="card-media">' +
+        mediaHtml +
+        "</div>" +
+        '<div class="card-body">' +
+        '<span class="card-cat">Gift Set</span>' +
+        "<h3>" +
+        escapeHtml(b.name) +
+        "</h3>" +
+        "<p>" +
+        escapeHtml(b.blurb || "") +
+        "</p>" +
+        '<ul class="bundle-includes">' +
+        includesList +
+        "</ul>" +
+        pickerHtml +
+        '<div class="card-foot">' +
+        '<div class="card-foot-row">' +
+        '<span class="price"><span class="bundle-price-now">' +
+        formatMoney(bundlePrice) +
+        '</span> <s class="bundle-full-price">' +
+        formatMoney(fullPrice) +
+        "</s></span>" +
+        '<button type="button" class="btn btn-primary btn-sm ' +
+        (members.length ? "bundle-add-btn" : "yl-add-item") +
+        '"' +
+        ' data-item-id="bundle-' +
+        escapeHtml(b.id) +
+        '"' +
+        ' data-item-name="' +
+        escapeHtml(b.name) +
+        '"' +
+        ' data-item-price="' +
+        bundlePrice.toFixed(2) +
+        '"' +
+        ' data-item-description="' +
+        escapeHtml(b.blurb || "") +
+        '"' +
+        ' data-item-image="' +
+        escapeHtml(firstImage || "") +
+        '"' +
+        ' data-bundle-full-price="' +
+        fullPrice.toFixed(2) +
+        '"' +
+        ' data-bundle-discount="' +
+        (Number(b.discountPercent) || 0) +
+        '"' +
+        (typeof b.price === "number" && Number.isFinite(b.price) && b.price > 0
+          ? ' data-bundle-price="' + b.price.toFixed(2) + '"'
+          : "") +
+        ' data-item-categories="bundle">Add Set to Cart</button>' +
+        "</div>" +
+        "</div>" +
+        "</div>" +
+        "</article>"
+      );
+    })
+    .filter(Boolean)
+    .join("\n");
+}
+
+function formatReviewDateStatic(iso) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(iso || ""));
+  if (!m) return "";
+  const months = [
+    "Jan",
+    "Feb",
+    "Mar",
+    "Apr",
+    "May",
+    "Jun",
+    "Jul",
+    "Aug",
+    "Sep",
+    "Oct",
+    "Nov",
+    "Dec"
+  ];
+  const mo = Number(m[2]) - 1;
+  if (mo < 0 || mo > 11) return "";
+  return months[mo] + " " + m[1];
+}
+
+/**
+ * Static rating distribution bar for reviews.html (#reviewsDistribution),
+ * matching reviewDistributionHTML() in assets/js/main.js.
+ */
+function renderReviewsDistributionHtml(reviews) {
+  const list = Array.isArray(reviews) ? reviews : [];
+  const counts = [0, 0, 0, 0, 0];
+  let total = 0;
+  list.forEach(function (r) {
+    const v = Math.round(clampRating(r && r.rating, 0));
+    if (v >= 1 && v <= 5) {
+      counts[v - 1]++;
+      total++;
+    }
+  });
+  if (!total) return "";
+  let rows = "";
+  const summaryParts = [];
+  for (let star = 5; star >= 1; star--) {
+    const count = counts[star - 1];
+    const pct = Math.round((count / total) * 100);
+    summaryParts.push(count + " " + star + "-star");
+    rows +=
+      '<div class="review-dist-row">' +
+      '<span class="review-dist-label">' +
+      star +
+      "★</span>" +
+      '<span class="review-dist-track"><span class="review-dist-fill" style="width:' +
+      pct +
+      '%"></span></span>' +
+      '<span class="review-dist-count">' +
+      count +
+      "</span>" +
+      "</div>";
+  }
+  return (
+    '<div class="review-distribution" role="img" aria-label="Rating breakdown out of ' +
+    total +
+    " " +
+    (total === 1 ? "review" : "reviews") +
+    ": " +
+    escapeHtml(summaryParts.join(", ")) +
+    '">' +
+    '<div aria-hidden="true">' +
+    rows +
+    "</div>" +
+    "</div>"
+  );
+}
+
+function normalizeReviewPhotosStatic(photos, reviewerName, productName) {
+  if (!Array.isArray(photos) || !photos.length) return [];
+  const raw = [];
+  for (let i = 0; i < photos.length && raw.length < 3; i++) {
+    const item = photos[i];
+    const rawSrc =
+      typeof item === "string"
+        ? item.trim()
+        : item && typeof item === "object"
+          ? String(item.photo || item.src || item.image || "").trim()
+          : "";
+    if (!rawSrc) continue;
+    let src = rawSrc;
+    if (/^assets\//i.test(src)) src = "/" + src;
+    if (!(/^\/(?!\/)/.test(src) || /^https?:\/\//i.test(src))) continue;
+    const customAlt =
+      item && typeof item === "object" && typeof item.alt === "string" ? item.alt.trim() : "";
+    raw.push({ src, customAlt });
+  }
+  const total = raw.length;
+  const who = String(reviewerName || "a customer").trim();
+  const prod = String(productName || "").trim();
+  return raw.map(function (entry, idx) {
+    const fallbackAlt =
+      "Customer photo by " +
+      who +
+      (prod ? " of " + prod : "") +
+      (total > 1 ? " (" + (idx + 1) + " of " + total + ")" : "");
+    return {
+      src: entry.src,
+      alt: entry.customAlt || fallbackAlt
+    };
+  });
+}
+
+function renderReviewPhotosHtmlStatic(r, product, indent) {
+  const photos = normalizeReviewPhotosStatic(r && r.photos, r && r.name, product && product.name);
+  if (!photos.length) return "";
+  const prefix = indent || "";
+  const suffix = indent ? "\n" : "";
+  const total = photos.length;
+  const buttons = photos
+    .map(function (photo, idx) {
+      const label =
+        "View customer photo" +
+        (total > 1 ? " " + (idx + 1) + " of " + total : "") +
+        ": " +
+        photo.alt;
+      return (
+        '<button type="button" class="review-photo-btn" data-photo-src="' +
+        escapeHtml(photo.src) +
+        '" data-photo-index="' +
+        idx +
+        '" aria-label="' +
+        escapeHtml(label) +
+        '"><img src="' +
+        escapeHtml(photo.src) +
+        '" alt="' +
+        escapeHtml(photo.alt) +
+        '" width="72" height="72" loading="lazy" decoding="async"></button>'
+      );
+    })
+    .join("");
+  return (
+    prefix +
+    '<div class="review-photos" role="group" aria-label="Customer photos">' +
+    buttons +
+    "</div>" +
+    suffix
+  );
+}
+
+/**
+ * Static review card for reviews.html (#reviewsGrid), matching
+ * renderReviewCardHtml() in assets/js/main.js.
+ */
+function renderReviewCardHtmlStatic(r, product) {
+  if (!r) return "";
+  const ratingValue = clampRating(r.rating, 0);
+  const full = Math.max(0, Math.min(5, Math.round(ratingValue)));
+  let stars = "";
+  for (let i = 0; i < 5; i++) stars += i < full ? "★" : "☆";
+
+  const isVerified = Boolean(r.orderRef) || r.verifiedBuyer === true;
+  const verifiedBadgeHtml = isVerified
+    ? '<span class="badge badge-verified" title="Verified Customer">' +
+      '<svg class="icon-badge-check" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2l3.09 2.22 3.79-.37 1.83 3.32 3.24 1.98-.79 3.72.79 3.72-3.24 1.98-1.83 3.32-3.79-.37L12 22l-3.09-2.22-3.79.37-1.83-3.32-3.24-1.98.79-3.72-.79-3.72 3.24-1.98 1.83-3.32 3.79.37L12 2z"/><polyline points="9 12 11 14 15 10"/></svg>' +
+      " Verified buyer</span>"
+    : "";
+
+  let productLabel = "";
+  if (product) {
+    productLabel =
+      typeof product.id === "string" && /^[a-z0-9][a-z0-9-]*$/.test(product.id)
+        ? '<a class="review-product-link" href="products/' +
+          escapeHtml(product.id) +
+          '.html">' +
+          escapeHtml(product.name) +
+          "</a>"
+        : escapeHtml(product.name);
+  }
+  const dateLabel = formatReviewDateStatic(r.date);
+  const byline =
+    escapeHtml(r.name || "A customer") +
+    (productLabel ? " · " + productLabel : "") +
+    (dateLabel ? " · " + escapeHtml(dateLabel) : "");
+
+  const photosHtml = renderReviewPhotosHtmlStatic(r, product);
+
+  const ownerReplyHtml = r.ownerReply
+    ? '<div class="review-owner-reply"><p class="review-owner-reply-label">Reply from Savanna</p><p>' +
+      escapeHtml(r.ownerReply) +
+      "</p></div>"
+    : "";
+
+  return (
+    '<div class="quote-card review-card reveal">' +
+    '<div class="review-card-top">' +
+    '<span class="stars" aria-hidden="true">' +
+    stars +
+    "</span>" +
+    '<span class="sr-only" data-i18n-tpl="tpl.reviewRatedSr" data-i18n-vars="' +
+    escapeHtml(JSON.stringify({ value: String(ratingValue) })) +
+    '">Rated ' +
+    escapeHtml(ratingValue) +
+    " out of 5 stars.</span>" +
+    verifiedBadgeHtml +
+    "</div>" +
+    "<p>&ldquo;" +
+    escapeHtml(r.text || "") +
+    "&rdquo;</p>" +
+    photosHtml +
+    "<footer>" +
+    byline +
+    "</footer>" +
+    ownerReplyHtml +
+    "</div>"
+  );
+}
+
+/**
+ * Structured data graph for reviews.html: WebPage, BreadcrumbList,
+ * LocalBusiness with AggregateRating, and all Review entities.
+ */
+function generateReviewsPageJsonLd(reviews, productsById, domainUrl) {
+  const dom = (domainUrl || "https://yallternativeliving.com").replace(/\/+$/, "");
+  const pageUrl = dom + "/reviews.html";
+  const map = productsById || {};
+  const validReviews = (Array.isArray(reviews) ? reviews : [])
+    .filter(function (r) {
+      return r && r.text && Number.isFinite(Number(r.rating));
+    })
+    .slice()
+    .sort(function (a, b) {
+      return String(b.date || "").localeCompare(String(a.date || ""));
+    });
+
+  const reviewNodes = validReviews.map(function (r) {
+    const product = r.productId && map[r.productId] ? map[r.productId] : null;
+    const node = {
+      "@type": "Review",
+      author: {
+        "@type": "Person",
+        name:
+          String(r.name || "Verified buyer")
+            .replace(/\s*\((?:etsy|site|website)\)\s*$/i, "")
+            .trim() || "Verified buyer"
+      },
+      reviewBody: String(r.text),
+      reviewRating: {
+        "@type": "Rating",
+        ratingValue: clampRating(Number(r.rating), 5),
+        bestRating: "5",
+        worstRating: "1"
+      },
+      itemReviewed: product
+        ? {
+            "@type": "Product",
+            name: String(product.name || ""),
+            url: dom + "/products/" + product.id + ".html"
+          }
+        : {
+            "@type": "LocalBusiness",
+            "@id": dom + "/#business",
+            name: "Y'allternative Living"
+          }
+    };
+    if (r.date && /^\d{4}-\d{2}-\d{2}/.test(String(r.date))) {
+      node.datePublished = String(r.date).slice(0, 10);
+    }
+    return node;
+  });
+
+  const businessNode = {
+    "@type": "LocalBusiness",
+    "@id": dom + "/#business",
+    name: "Y'allternative Living",
+    url: dom + "/",
+    logo: dom + "/assets/img/logo.png"
+  };
+
+  if (reviewNodes.length) {
+    const sum = reviewNodes.reduce(function (acc, n) {
+      return acc + Number(n.reviewRating.ratingValue);
+    }, 0);
+    const avg = Math.round((sum / reviewNodes.length) * 100) / 100;
+    businessNode.aggregateRating = {
+      "@type": "AggregateRating",
+      ratingValue: clampRating(avg, 5),
+      reviewCount: reviewNodes.length,
+      bestRating: "5",
+      worstRating: "1"
+    };
+    businessNode.review = reviewNodes;
+  }
+
+  return {
+    "@context": "https://schema.org",
+    "@graph": [
+      {
+        "@type": "WebPage",
+        "@id": pageUrl + "#webpage",
+        url: pageUrl,
+        name: "Customer Reviews | Y'allternative Living",
+        description:
+          "Read verified customer reviews and feedback for small-batch handmade self-care, salves, soaks, and apparel from Y'allternative Living.",
+        breadcrumb: { "@id": pageUrl + "#breadcrumb" },
+        mainEntity: { "@id": dom + "/#business" },
+        publisher: {
+          "@type": "Organization",
+          "@id": dom + "/#business",
+          name: "Y'allternative Living",
+          url: dom,
+          logo: dom + "/assets/img/logo.png"
+        }
+      },
+      {
+        "@type": "BreadcrumbList",
+        "@id": pageUrl + "#breadcrumb",
+        itemListElement: [
+          {
+            "@type": "ListItem",
+            position: 1,
+            name: "Home",
+            item: dom + "/"
+          },
+          {
+            "@type": "ListItem",
+            position: 2,
+            name: "Reviews",
+            item: pageUrl
+          }
+        ]
+      },
+      businessNode
+    ]
+  };
 }
 
 /**
@@ -10813,10 +12934,7 @@ function generateMerchantFeed(products, categoryLabelMap, domainUrl, shopConfig)
   const DOMAIN_URL = (domainUrl || "https://yallternativeliving.com").replace(/\/+$/, "");
   const catMap = categoryLabelMap || {};
   const list = Array.isArray(products) ? products : [];
-  const freeShipFloor =
-    shopConfig && Number(shopConfig.freeShippingThreshold) > 0
-      ? Number(shopConfig.freeShippingThreshold)
-      : 40;
+  const freeShipFloor = freeShippingDollars(shopConfig);
 
   const GOOGLE_CATEGORY_BY_SLUG = {
     apparel: "Apparel & Accessories > Clothing > Shirts & Tops",
@@ -10836,7 +12954,7 @@ function generateMerchantFeed(products, categoryLabelMap, domainUrl, shopConfig)
       const prodId = String(product.id);
       const sku = String(product.sku || prodId);
       const baseTitle = product.name || "Y'allternative Living Product";
-      const desc = xmlText(product.description || product.blurb || product.name || "");
+      const rawDesc = String(product.description || product.blurb || product.name || "");
       const baseLink = DOMAIN_URL + "/products/" + encodeURIComponent(prodId) + ".html";
 
       const images = [];
@@ -10847,7 +12965,8 @@ function generateMerchantFeed(products, categoryLabelMap, domainUrl, shopConfig)
         images.push(mainImg);
       }
       if (Array.isArray(product.images)) {
-        product.images.forEach(function (img) {
+        product.images.forEach(function (imgItem) {
+          const img = productImageSrc(imgItem);
           if (!img) return;
           const fullImg = /^https?:\/\//i.test(img)
             ? img
@@ -10891,6 +13010,7 @@ function generateMerchantFeed(products, categoryLabelMap, domainUrl, shopConfig)
       }
       const googleCategory = xmlText(googleCategoryRaw);
       const isApparel = catSlug === "apparel" || catSlug === "wear";
+      const isGoogleApparel = googleCategoryRaw.indexOf("Apparel & Accessories") === 0;
 
       const opts =
         product.variants && Array.isArray(product.variants.options)
@@ -10898,32 +13018,33 @@ function generateMerchantFeed(products, categoryLabelMap, domainUrl, shopConfig)
               return o && o.label;
             })
           : [];
+      const variantKind = String((product.variants && product.variants.name) || "")
+        .trim()
+        .toLowerCase();
+      const isSizeVariant = variantKind === "size" || isApparel;
 
       // Spec-compliant Google Merchant Center variant modeling:
       // Multi-variant products emit one <item> per variant sharing <g:item_group_id>,
-      // with individual <g:size>, exact variant price, and ?variant= deep-link URL.
+      // with individual <g:size> (when Size or clothing apparel), exact variant price,
+      // and ?variant= deep-link URL.
       const entries =
         opts.length > 1
           ? opts.map(function (opt) {
               const label = String(opt.label).trim();
-              const varSlug = label
-                .toLowerCase()
-                .replace(/[^a-z0-9]+/g, "-")
-                .replace(/^-|-$/g, "");
               const unitPrice = Math.max(
                 0,
                 Number(product.price || 0) + (Number(opt.priceDelta) || 0)
               );
               const varAvail = opt.soldOut ? "out_of_stock" : baseAvailability;
               return {
-                // Google's limit is 50; workers/routes/live-feeds.js cuts the same way.
-                id: (sku + "-" + (varSlug || "opt")).slice(0, 50),
+                id: variantFeedId(sku, label),
                 itemGroupId: prodId,
                 title: baseTitle + " - " + label,
+                description: variantDescription(rawDesc, label, opts, isSizeVariant),
                 link: baseLink + "?variant=" + encodeURIComponent(label),
                 availability: varAvail,
                 price: unitPrice,
-                size: label
+                size: isSizeVariant ? label : ""
               };
             })
           : [
@@ -10931,31 +13052,36 @@ function generateMerchantFeed(products, categoryLabelMap, domainUrl, shopConfig)
                 id: sku,
                 itemGroupId: null,
                 title: baseTitle,
+                description: rawDesc,
                 link: baseLink,
                 availability: baseAvailability,
                 price:
                   opts.length === 1
                     ? Math.max(0, Number(product.price || 0) + (Number(opts[0].priceDelta) || 0))
                     : Number(product.price || 0),
-                size: opts.length === 1 ? String(opts[0].label).trim() : product.size || ""
+                size:
+                  isSizeVariant && opts.length === 1
+                    ? String(opts[0].label).trim()
+                    : product.size || ""
               }
             ];
 
       return entries.map(function (entry) {
         const priceStr = entry.price.toFixed(2) + " USD";
-        const shippingRateStr = entry.price >= freeShipFloor ? "0.00 USD" : "10.00 USD";
+        const shippingRateStr =
+          freeShipFloor > 0 && entry.price >= freeShipFloor ? "0.00 USD" : "10.00 USD";
         const groupTag = entry.itemGroupId
           ? "      <g:item_group_id>" + xmlText(entry.itemGroupId) + "</g:item_group_id>\n"
           : "";
         let variantTags = "";
-        if (isApparel) {
-          variantTags =
+        if (isGoogleApparel) {
+          variantTags +=
             "      <g:age_group>adult</g:age_group>\n" +
             "      <g:gender>unisex</g:gender>\n" +
-            "      <g:color>Black</g:color>\n" +
-            (entry.size ? "      <g:size>" + xmlText(entry.size) + "</g:size>\n" : "");
-        } else if (entry.itemGroupId && entry.size) {
-          variantTags = "      <g:size>" + xmlText(entry.size) + "</g:size>\n";
+            "      <g:color>Black</g:color>\n";
+        }
+        if (entry.size) {
+          variantTags += "      <g:size>" + xmlText(entry.size) + "</g:size>\n";
         }
 
         return (
@@ -10968,7 +13094,7 @@ function generateMerchantFeed(products, categoryLabelMap, domainUrl, shopConfig)
           xmlText(entry.title) +
           "</g:title>\n" +
           "      <g:description>" +
-          desc +
+          xmlText(entry.description) +
           "</g:description>\n" +
           "      <g:link>" +
           xmlText(entry.link) +
@@ -11024,6 +13150,13 @@ function generateMerchantFeed(products, categoryLabelMap, domainUrl, shopConfig)
 
 if (typeof module !== "undefined" && module.exports) {
   module.exports = {
+    refreshOutgrownRatings,
+    dropRemovedProducts,
+    dropUnbackedRatings,
+    freeShippingDollars,
+    withFreeShippingFigure,
+    applyFreeShippingToCatalog,
+    applyFreeShippingToAnnouncement,
     isOptionCounted,
     normalizeOptionStock,
     selectedStock,
@@ -11069,6 +13202,9 @@ if (typeof module !== "undefined" && module.exports) {
     safeUrl: safeUrl,
     slugify: slugify,
     generateUniqueId: generateUniqueId,
+    assignVolumePricingIds: assignVolumePricingIds,
+    assignSocialFeedIds: assignSocialFeedIds,
+    assignQuizIds: assignQuizIds,
     ensureEventId: ensureEventId,
     bundlePricing: bundlePricing,
     variantPriceRange: variantPriceRange,
@@ -11095,6 +13231,7 @@ if (typeof module !== "undefined" && module.exports) {
     renderJournalFeaturedCardHtml: renderJournalFeaturedCardHtml,
     journalPostUrl: journalPostUrl,
     journalPostPath: journalPostPath,
+    productPagesToPrune: productPagesToPrune,
     journalPagesToPrune: journalPagesToPrune,
     formatJournalDate: formatJournalDate,
     renderMarkdown: renderMarkdown,
@@ -11118,7 +13255,12 @@ if (typeof module !== "undefined" && module.exports) {
     SUPPORTED_LOCALES: SUPPORTED_LOCALES,
     validateLocalesAndGlossary: validateLocalesAndGlossary,
     validateDictionaryCoverage: validateDictionaryCoverage,
+    cmsOwnedKeys: cmsOwnedKeys,
     isBotManagedKey: isBotManagedKey,
+    CMS_DATA_FILES: CMS_DATA_FILES,
+    CMS_OWNED_KEYS: CMS_OWNED_KEYS,
+    isCmsDataSource: isCmsDataSource,
+    isCmsOwnedKey: isCmsOwnedKey,
     IDENTICAL_BY_DESIGN: IDENTICAL_BY_DESIGN,
     decodeHtmlEntities: decodeHtmlEntities,
     collectBuiltHtml: collectBuiltHtml,
@@ -11139,6 +13281,16 @@ if (typeof module !== "undefined" && module.exports) {
     CANONICAL_ALLERGENS: CANONICAL_ALLERGENS,
     compileProductAllergens: compileProductAllergens,
     resolveIngredientsLabel: resolveIngredientsLabel,
+    renderStaticProductCardHtml: renderStaticProductCardHtml,
+    renderShopBundlesHtml: renderShopBundlesHtml,
+    renderReviewsDistributionHtml: renderReviewsDistributionHtml,
+    renderReviewCardHtmlStatic: renderReviewCardHtmlStatic,
+    generateReviewsPageJsonLd: generateReviewsPageJsonLd,
+    productImageSrc: productImageSrc,
+    productImageAlt: productImageAlt,
+    logoPictureHtml: logoPictureHtml,
+    replaceLogoBlocks: replaceLogoBlocks,
+    renderPdpGalleryHtml: renderPdpGalleryHtml,
     buildSiteData: buildSiteData
   };
 }

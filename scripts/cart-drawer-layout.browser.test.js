@@ -563,6 +563,164 @@ async function testPhoneSingleScroller(browser, base) {
   }
 }
 
+/* Desktop single-scroller layout (1280x800): one scroll band >= 500px between
+   sticky header and sticky dock, no focus parked under either sticky edge when
+   tabbing forward or backward, and dynamic ResizeObserver unpinning via
+   data-yl-dock-tall when the dock outgrows 60% of the drawer (e.g. 200% zoom). */
+async function testDesktopSingleScroller(browser, base) {
+  const tag = "1280x800 desktop single-scroller";
+  const page = await openCatalogueCart(browser, base, 1280, 800, { count: 3, pick: "any" });
+  const m = await page.evaluate(() => {
+    const drawer = document.getElementById("yl-cart-drawer");
+    const head = drawer && drawer.querySelector(".yl-cart-head");
+    const items = document.getElementById("yl-cart-items");
+    const foot = document.getElementById("yl-cart-foot");
+    const region = foot && foot.querySelector(".yl-cart-foot-scroll");
+    const dock = foot && foot.querySelector(".yl-cart-foot-dock");
+    if (!drawer || !head || !items || !foot || !region || !dock) return { missing: true };
+    const name = (el) => el.id || String(el.className).split(" ")[0] || el.tagName;
+    const scrollsDown = (el) =>
+      /(auto|scroll)/.test(getComputedStyle(el).overflowY) && el.scrollHeight > el.clientHeight + 1;
+    const scrollers = [drawer]
+      .concat(Array.from(drawer.querySelectorAll("*")))
+      .filter(scrollsDown)
+      .map(name);
+    const hb = head.getBoundingClientRect();
+    const db = dock.getBoundingClientRect();
+    const lines = Array.from(items.querySelectorAll(".yl-cart-line"));
+    return {
+      lines: lines.length,
+      footDisplay: getComputedStyle(foot).display,
+      itemsOverflow: getComputedStyle(items).overflowY,
+      regionOverflow: getComputedStyle(region).overflowY,
+      scrollers,
+      band: Math.round(db.top - hb.bottom),
+      dockH: dock.offsetHeight,
+      dockVar: parseFloat(drawer.style.getPropertyValue("--yl-cart-dock-h")) || 0
+    };
+  });
+  if (m.missing) {
+    check(`${tag}: drawer, header, items, footer, scroll region and dock exist`, false);
+    await page.close();
+    return;
+  }
+  check(`${tag}: 3-item cart renders 3 lines`, m.lines === 3, `lines=${m.lines}`);
+  check(
+    `${tag}: .yl-cart-foot uses display:contents and inner regions do not nest scrollers`,
+    m.footDisplay === "contents" && m.itemsOverflow === "visible" && m.regionOverflow === "visible",
+    JSON.stringify(m)
+  );
+  check(
+    `${tag}: only .yl-cart-drawer scrolls vertically`,
+    m.scrollers.length === 0 || (m.scrollers.length === 1 && m.scrollers[0] === "yl-cart-drawer"),
+    "scrollers: " + m.scrollers.join(", ")
+  );
+  check(
+    `${tag}: single scroll band is at least 500px (${m.band}px)`,
+    m.band >= 500,
+    `band=${m.band}`
+  );
+
+  // Expand options and Tab forward + Shift+Tab backward across all controls in the drawer.
+  await page.evaluate(() => {
+    const toggle = document.querySelector("#yl-cart-foot .yl-cart-options-toggle");
+    if (toggle && toggle.getAttribute("aria-expanded") === "false") toggle.click();
+  });
+  await sleep(150);
+  await page.focus("#yl-cart-drawer .yl-cart-close");
+  const focusViolations = [];
+  const checkActive = async (dir, step) => {
+    const res = await page.evaluate(() => {
+      const el = document.activeElement;
+      const drawer = document.getElementById("yl-cart-drawer");
+      if (!el || !drawer || !drawer.contains(el)) return null;
+      const head = drawer.querySelector(".yl-cart-head");
+      const dock = drawer.querySelector(".yl-cart-foot-dock");
+      if (head.contains(el) || dock.contains(el)) return null;
+      const r = el.getBoundingClientRect();
+      const hb = head.getBoundingClientRect();
+      const db = dock.getBoundingClientRect();
+      if (r.top < hb.bottom - 1 || r.bottom > db.top + 1) {
+        return {
+          el: el.tagName + "." + String(el.className).trim(),
+          top: Math.round(r.top),
+          bottom: Math.round(r.bottom),
+          headBottom: Math.round(hb.bottom),
+          dockTop: Math.round(db.top)
+        };
+      }
+      return null;
+    });
+    if (res) focusViolations.push({ dir, step, ...res });
+  };
+  for (let i = 0; i < 24; i++) {
+    await page.keyboard.press("Tab");
+    await sleep(25);
+    await checkActive("fwd", i);
+  }
+  for (let i = 0; i < 24; i++) {
+    await page.keyboard.down("Shift");
+    await page.keyboard.press("Tab");
+    await page.keyboard.up("Shift");
+    await sleep(25);
+    await checkActive("rev", i);
+  }
+  check(
+    `${tag}: Tab and Shift+Tab never park focus underneath sticky header or dock`,
+    focusViolations.length === 0,
+    JSON.stringify(focusViolations.slice(0, 3))
+  );
+
+  // Verify ResizeObserver updates --yl-cart-dock-h and unpins dock under 200% zoom on desktop.
+  await page.setViewport({ width: 1280, height: 520, deviceScaleFactor: 1 });
+  await page.evaluate(() => {
+    document.documentElement.style.fontSize = "200%";
+  });
+  await sleep(250);
+  const zoomed = await page.evaluate(() => {
+    const drawer = document.getElementById("yl-cart-drawer");
+    const dock = drawer && drawer.querySelector(".yl-cart-foot-dock");
+    return {
+      drawerH: drawer.clientHeight,
+      dockH: dock.offsetHeight,
+      dockVar: parseFloat(drawer.style.getPropertyValue("--yl-cart-dock-h")) || 0,
+      dockTall: drawer.hasAttribute("data-yl-dock-tall"),
+      dockPos: getComputedStyle(dock).position
+    };
+  });
+  check(
+    `${tag}: 200% zoom triggers ResizeObserver, updates --yl-cart-dock-h, and unpins tall dock`,
+    zoomed.dockTall === true &&
+      zoomed.dockPos === "static" &&
+      Math.abs(zoomed.dockH - zoomed.dockVar) <= 2,
+    JSON.stringify(zoomed)
+  );
+
+  await page.evaluate(() => {
+    document.documentElement.style.fontSize = "";
+  });
+  await page.setViewport({ width: 1280, height: 800, deviceScaleFactor: 1 });
+  await sleep(250);
+  const restored = await page.evaluate(() => {
+    const drawer = document.getElementById("yl-cart-drawer");
+    const dock = drawer && drawer.querySelector(".yl-cart-foot-dock");
+    return {
+      dockH: dock.offsetHeight,
+      dockVar: parseFloat(drawer.style.getPropertyValue("--yl-cart-dock-h")) || 0,
+      dockTall: drawer.hasAttribute("data-yl-dock-tall"),
+      dockPos: getComputedStyle(dock).position
+    };
+  });
+  check(
+    `${tag}: restoring 1280x800 re-pins the dock and refreshes --yl-cart-dock-h`,
+    restored.dockTall === false &&
+      restored.dockPos === "sticky" &&
+      Math.abs(restored.dockH - restored.dockVar) <= 2,
+    JSON.stringify(restored)
+  );
+  await page.close();
+}
+
 /* F8 + F12: 16px text and 44px of height on every field, 44px on every
    button, and a pick-up picker that says when and where. */
 async function testControlsAndPickup(browser, base) {
@@ -940,7 +1098,8 @@ async function testScrollbarGutter(base) {
         /* Control: switch the kept gutter off and the same measurement must
            see the page jump, or the "does not move" above proves nothing. */
         await page.addStyleTag({
-          content: "html[data-yl-scroll-gutter]{scrollbar-gutter:auto !important}"
+          content:
+            "html[data-yl-scroll-gutter]{scrollbar-gutter:auto !important;padding-right:0 !important}"
         });
         await page.evaluate(() => window.YLCart.open());
         await sleep(800);
@@ -1689,6 +1848,240 @@ async function testFreeGiftLine(browser, base) {
   await page.close();
 }
 
+async function testVariantSwitcherAndSaveForLater(browser, base) {
+  const tag = "variant switcher + save for later";
+  const page = await openCatalogueCart(browser, base, 1200, 800, { count: 1 });
+  const setup = await page.evaluate(() => {
+    window.YLCart.clear();
+    const prods = (window.YL_PRODUCTS && window.YL_PRODUCTS.products) || [];
+    const byId = (id) => prods.find((p) => p.id === id);
+    const salve = byId("frankincense-salve");
+    const soak = byId("backroad-soak");
+    const keychain = byId("protection-keychain");
+    if (!salve || !soak || !keychain) return { missing: true };
+    // Mark one option sold out on salve to test disabled + "(Sold out)" rendering
+    if (salve.variants && salve.variants.options && salve.variants.options.length >= 2) {
+      salve.variants.options.push({
+        label: "Test Sold Out Tin",
+        priceDelta: 5,
+        soldOut: true
+      });
+    }
+    const addOpt = (p, idx) => {
+      const opt = p.variants.options[idx];
+      window.YLCart.addItem({
+        id: p.id,
+        name: p.name,
+        price: p.price,
+        image: p.image,
+        variantName: p.variants.name,
+        variantLabel: opt.label,
+        variantDelta: opt.priceDelta || 0,
+        qty: 1
+      });
+    };
+    addOpt(salve, 0);
+    addOpt(soak, 0);
+    addOpt(keychain, 0);
+    window.YLCart.addItem({
+      id: "yallternative-gift-card",
+      name: "Gift Card",
+      price: 50,
+      variantName: "Amount",
+      variantLabel: "Preset $50",
+      qty: 1
+    });
+    window.YLCart.open();
+    return {
+      salveOpts: salve.variants.options.map((o) => ({
+        label: o.label,
+        delta: o.priceDelta || 0,
+        soldOut: !!o.soldOut
+      })),
+      soakOpts: soak.variants.options.map((o) => ({ label: o.label, delta: o.priceDelta || 0 }))
+    };
+  });
+  check(`${tag}: catalog products loaded`, !setup.missing);
+  await sleep(400);
+
+  const initial = await page.evaluate(() => {
+    const drawer = document.getElementById("yl-cart-drawer");
+    const selects = Array.from(drawer.querySelectorAll("select.yl-cart-variant-select"));
+    const saveBtns = Array.from(drawer.querySelectorAll("button.yl-cart-save-btn"));
+    const salveSel = selects.find((s) =>
+      (s.getAttribute("data-key") || "").startsWith("frankincense-salve|")
+    );
+    const soakSel = selects.find((s) =>
+      (s.getAttribute("data-key") || "").startsWith("backroad-soak|")
+    );
+    const disabledOpt = salveSel
+      ? Array.from(salveSel.options).find((o) => o.value === "Test Sold Out Tin")
+      : null;
+    const negOpt = salveSel
+      ? Array.from(salveSel.options).find((o) => /\(-\$/.test(o.textContent))
+      : null;
+    const posOpt = soakSel
+      ? Array.from(soakSel.options).find((o) => /\(\+\$/.test(o.textContent))
+      : null;
+    const overflow = drawer.scrollWidth > drawer.clientWidth + 1;
+    const gcSave = saveBtns.some((b) =>
+      (b.getAttribute("data-key") || "").startsWith("yallternative-gift-card")
+    );
+    return {
+      selectCount: selects.length,
+      saveCount: saveBtns.length,
+      gcSave,
+      overflow,
+      disabledSoldOut: !!(
+        disabledOpt &&
+        disabledOpt.disabled &&
+        /Sold out/i.test(disabledOpt.textContent)
+      ),
+      negOptText: negOpt ? negOpt.textContent : "",
+      posOptText: posOpt ? posOpt.textContent : "",
+      totalBefore: (drawer.querySelector(".yl-cart-total-due") || {}).textContent || ""
+    };
+  });
+  check(
+    `${tag}: renders 3 inline <select>s and 3 Save-for-later buttons (none on gift card)`,
+    initial.selectCount === 3 && initial.saveCount === 3 && !initial.gcSave,
+    JSON.stringify(initial)
+  );
+  check(
+    `${tag}: shows negative and positive priceDelta labels and disables sold-out option`,
+    !!initial.negOptText && !!initial.posOptText && initial.disabledSoldOut,
+    JSON.stringify(initial)
+  );
+  check(`${tag}: no horizontal overflow with long variant labels`, !initial.overflow);
+
+  // Switch backroad-soak to its positive-delta option and verify total + focus restoration
+  const switched = await page.evaluate(() => {
+    const drawer = document.getElementById("yl-cart-drawer");
+    const soakSel = Array.from(drawer.querySelectorAll("select.yl-cart-variant-select")).find((s) =>
+      (s.getAttribute("data-key") || "").startsWith("backroad-soak|")
+    );
+    const targetOpt = Array.from(soakSel.options).find(
+      (o) => !o.disabled && o.value !== soakSel.value
+    );
+    soakSel.focus();
+    soakSel.value = targetOpt.value;
+    soakSel.dispatchEvent(new Event("change", { bubbles: true }));
+    const active = document.activeElement;
+    return {
+      targetVal: targetOpt.value,
+      activeTag: active ? active.tagName : "",
+      activeAction: active ? active.getAttribute("data-cart-action") : "",
+      activeVal: active ? active.value : "",
+      totalAfter: (drawer.querySelector(".yl-cart-total-due") || {}).textContent || ""
+    };
+  });
+  check(
+    `${tag}: switching variant updates total and restores focus to line <select>`,
+    switched.activeTag === "SELECT" &&
+      switched.activeAction === "variant" &&
+      switched.activeVal === switched.targetVal &&
+      switched.totalAfter !== initial.totalBefore,
+    JSON.stringify(switched)
+  );
+
+  // Add another backroad-soak with original variant, then switch it to collide & merge
+  const merged = await page.evaluate(() => {
+    const soak = window.YL_PRODUCTS.products.find((p) => p.id === "backroad-soak");
+    const origOpt = soak.variants.options[0];
+    window.YLCart.addItem({
+      id: soak.id,
+      name: soak.name,
+      price: soak.price,
+      image: soak.image,
+      variantName: soak.variants.name,
+      variantLabel: origOpt.label,
+      variantDelta: origOpt.priceDelta || 0,
+      qty: 1
+    });
+    const drawer = document.getElementById("yl-cart-drawer");
+    const beforeLines = window.YLCart.items().filter((i) => i.id === "backroad-soak").length;
+    const origSel = drawer.querySelector(
+      'select.yl-cart-variant-select[data-key="backroad-soak|' + origOpt.label + '"]'
+    );
+    const targetOpt = soak.variants.options[1];
+    origSel.value = targetOpt.label;
+    origSel.dispatchEvent(new Event("change", { bubbles: true }));
+    const afterItems = window.YLCart.items().filter((i) => i.id === "backroad-soak");
+    return {
+      beforeLines,
+      afterLines: afterItems.length,
+      mergedQty: afterItems[0] ? afterItems[0].qty : 0
+    };
+  });
+  check(
+    `${tag}: switching into an existing variant merges both lines (qty 2)`,
+    merged.beforeLines === 2 && merged.afterLines === 1 && merged.mergedQty === 2,
+    JSON.stringify(merged)
+  );
+
+  // Save for later: adds to wishlist via window.YL_WISHLIST, updates #wishCount, removes line, focuses Undo, Undo works
+  const saved = await page.evaluate(() => {
+    const drawer = document.getElementById("yl-cart-drawer");
+    const btn = Array.from(drawer.querySelectorAll("button.yl-cart-save-btn")).find((b) =>
+      (b.getAttribute("data-key") || "").startsWith("frankincense-salve|")
+    );
+    const savedKey = btn.getAttribute("data-key") || "";
+    const savedVariant = savedKey.slice("frankincense-salve|".length);
+    btn.click();
+    const active = document.activeElement;
+    const wishCountEl = document.getElementById("wishCount");
+    const hasWish =
+      window.YL_WISHLIST && window.YL_WISHLIST.isWished("frankincense-salve", savedVariant);
+    const undoText = (drawer.querySelector(".yl-cart-undo-notice") || {}).textContent || "";
+    const inCartAfterSave = window.YLCart.items().some((i) => i.id === "frankincense-salve");
+    const undoBtn = drawer.querySelector('[data-cart-action="undo"]');
+    if (undoBtn) undoBtn.click();
+    const inCartAfterUndo = window.YLCart.items().some((i) => i.id === "frankincense-salve");
+    return {
+      hasWish,
+      wishCount: wishCountEl ? wishCountEl.textContent.trim() : "",
+      focusedUndo: !!(active && active.getAttribute("data-cart-action") === "undo"),
+      undoText,
+      inCartAfterSave,
+      inCartAfterUndo
+    };
+  });
+  check(
+    `${tag}: Save for later syncs wishlist (#wishCount), focuses Undo, and Undo restores cart line`,
+    saved.hasWish &&
+      saved.wishCount === "1" &&
+      saved.focusedUndo &&
+      /Saved .+ for later/i.test(saved.undoText) &&
+      !saved.inCartAfterSave &&
+      saved.inCartAfterUndo,
+    JSON.stringify(saved)
+  );
+  await page.close();
+
+  // Mobile 375x667 touch target verification (>= 44px height, >= 16px font on select, no overflow)
+  const mob = await openCatalogueCart(browser, base, 375, 667, { count: 2, pick: "options" });
+  const mobMetrics = await mob.evaluate(() => {
+    const drawer = document.getElementById("yl-cart-drawer");
+    const sel = drawer.querySelector("select.yl-cart-variant-select");
+    const save = drawer.querySelector("button.yl-cart-save-btn");
+    return {
+      overflow: drawer.scrollWidth > drawer.clientWidth + 1,
+      selH: sel ? Math.round(sel.getBoundingClientRect().height) : 0,
+      selFont: sel ? parseFloat(getComputedStyle(sel).fontSize) : 0,
+      saveH: save ? Math.round(save.getBoundingClientRect().height) : 0
+    };
+  });
+  check(
+    `${tag}: mobile 375x667 touch targets >= 44px, select font >= 16px, no overflow`,
+    !mobMetrics.overflow &&
+      mobMetrics.selH >= 44 &&
+      mobMetrics.selFont >= 16 &&
+      mobMetrics.saveH >= 44,
+    JSON.stringify(mobMetrics)
+  );
+  await mob.close();
+}
+
 async function run() {
   // serve.listenLoopback binds 127.0.0.1 on an ephemeral port (serve.test.js
   // asserts no harness calls listen() itself).
@@ -1880,12 +2273,14 @@ async function run() {
     }
 
     await testPhoneSingleScroller(browser, base);
+    await testDesktopSingleScroller(browser, base);
     await testControlsAndPickup(browser, base);
     await testScrollLock(browser, base);
     await testFocusAndUndo(browser, base);
     await testCheckoutFailure(browser, base);
     await testUpsells(browser, base);
     await testFreeGiftLine(browser, base);
+    await testVariantSwitcherAndSaveForLater(browser, base);
     /* These two launch browsers of their own (different flags). */
     await testScrollbarGutter(base);
     await testBackFromStripe(base);

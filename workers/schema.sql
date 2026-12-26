@@ -443,6 +443,8 @@ CREATE TABLE IF NOT EXISTS orders (
   status          TEXT NOT NULL,
   line_items_json TEXT NOT NULL,
   tracking_url    TEXT,
+  shipped_at      TEXT,
+  delivery        TEXT,
   updated_at      INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS orders_email_hash ON orders (email_hash, created);
@@ -539,4 +541,28 @@ CREATE TABLE IF NOT EXISTS promo_redemptions (
 );
 CREATE INDEX IF NOT EXISTS promo_redemptions_promo ON promo_redemptions (promo_id, state);
 CREATE INDEX IF NOT EXISTS promo_redemptions_coupon ON promo_redemptions (coupon_id, state);
+
+-- ---------------------------------------------------------------------------
+-- v14 (2026-12-25): order_change_requests -- authenticated pre-fulfillment
+-- cancel and shipping-address edit requests from /orders.html
+-- (workers/state/change-requests.js, workers/routes/change-requests.js).
+--
+-- Stores ONLY non-PII request metadata (reference id, session_id, email_hash,
+-- request_type, status, timestamps). Raw customer names, street addresses,
+-- raw email addresses, and free-text notes are NEVER written here: replacement
+-- shipping address details are delivered solely in the urgent Resend email to
+-- ORDER_NOTIFY_EMAIL.
+-- ---------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS order_change_requests (
+  id           TEXT PRIMARY KEY,
+  session_id   TEXT NOT NULL,
+  email_hash   TEXT NOT NULL,
+  request_type TEXT NOT NULL CHECK (request_type IN ('cancel_order','edit_address')),
+  status       TEXT NOT NULL DEFAULT 'pending',
+  created_at   INTEGER NOT NULL,
+  updated_at   INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS order_change_requests_session ON order_change_requests (session_id, created_at);
+CREATE INDEX IF NOT EXISTS order_change_requests_email_hash ON order_change_requests (email_hash, created_at);
+CREATE INDEX IF NOT EXISTS order_change_requests_status ON order_change_requests (status, created_at);
 

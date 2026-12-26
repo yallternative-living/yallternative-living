@@ -14,7 +14,7 @@ window.YL_SOCIAL_FEED = {
       "handle": "@yallternativeliving",
       "productId": "shea-butter",
       "productName": "Lavender Shea Body Butter",
-      "url": "https://www.instagram.com/yallternativeliving"
+      "url": ""
     },
     {
       "id": "ugc-2",
@@ -24,7 +24,7 @@ window.YL_SOCIAL_FEED = {
       "handle": "@yallternativeliving",
       "productId": "backroad-soak",
       "productName": "Backroad Recovery Epsom Salt Soak",
-      "url": "https://www.instagram.com/yallternativeliving"
+      "url": ""
     },
     {
       "id": "ugc-3",
@@ -34,7 +34,7 @@ window.YL_SOCIAL_FEED = {
       "handle": "@yallternativeliving",
       "productId": "sleep-salve",
       "productName": "Hush Y'all Magnesium Arnica Sleep Salve",
-      "url": "https://www.instagram.com/yallternativeliving"
+      "url": ""
     }
   ]
 };

@@ -25,6 +25,17 @@
 import { json, readJson, clientIp } from "./http.js";
 import { checkRateLimit } from "../state/rate-limit.js";
 import { lookupOrder } from "../state/stripe-orders.js";
+import { ensureSchema } from "../state/migrations.js";
+import { listClaimsForOrders } from "../state/claims.js";
+import {
+  findOrderForChangeRequest,
+  listChangeRequestsForOrders
+} from "../state/change-requests.js";
+import { REORDERABLE_KINDS } from "../state/orders.js";
+import { hashEmail, normalizeEmail } from "../state/retention.js";
+import { sealSubject, signToken } from "../state/magic-link.js";
+import { ORDER_CLAIM_TOKEN_PURPOSE, ORDER_CLAIM_TOKEN_TTL_SECONDS } from "./claims.js";
+import { retentionConfig } from "./retention-emails.js";
 
 export const ORDER_STATUS_RATE_LIMIT = { limit: 5, period: 60 };
 
@@ -32,6 +43,39 @@ const NOT_FOUND_BODY = {
   found: false,
   error: "not_found"
 };
+
+function mergeOrderItems(stripeItems, d1Items) {
+  const sItems = Array.isArray(stripeItems) ? stripeItems : [];
+  const dItems = Array.isArray(d1Items) ? d1Items : [];
+  if (!dItems.length) return sItems;
+  const used = new Set();
+  return sItems.map((item, idx) => {
+    let match = null;
+    const byIdx = dItems[idx];
+    if (byIdx && !used.has(idx) && byIdx.name === item.name) {
+      match = byIdx;
+      used.add(idx);
+    } else {
+      const foundIdx = dItems.findIndex((d, i) => !used.has(i) && d && d.name === item.name);
+      if (foundIdx !== -1) {
+        match = dItems[foundIdx];
+        used.add(foundIdx);
+      } else if (byIdx && !used.has(idx) && sItems.length === dItems.length) {
+        match = byIdx;
+        used.add(idx);
+      }
+    }
+    if (!match) return item;
+    return {
+      ...item,
+      productId: match.productId,
+      variant: match.variant,
+      kind: match.kind,
+      unitCents: match.unitCents,
+      reorderable: REORDERABLE_KINDS.includes(match.kind) && Boolean(match.productId)
+    };
+  });
+}
 
 export async function handleOrderStatus(request, env, origin) {
   const limit = await checkRateLimit(env, `order-status:${await clientIp(request, env)}`, {
@@ -61,6 +105,44 @@ export async function handleOrderStatus(request, env, origin) {
     return json({ ...NOT_FOUND_BODY }, 404, origin, env);
   }
 
+  let emailHash = "";
+  try {
+    emailHash = await hashEmail(normalizeEmail(body.email));
+  } catch {
+    // Invalid email cannot match a D1 order row; leave emailHash empty.
+  }
+
+  const config = retentionConfig(env);
+  let claimToken = null;
+  let claimTokenExpiresAt = null;
+  let claims = [];
+  let changeRequests = [];
+  let changeRequestEligible = false;
+  let items = order.items;
+
+  if (emailHash && env && env.STATE_DB && config.signingSecret) {
+    await ensureSchema(env.STATE_DB);
+    const d1Order = await findOrderForChangeRequest(env.STATE_DB, order.sessionId, emailHash);
+    if (d1Order) {
+      const claimSession = await signToken(config.signingSecret, {
+        subject: await sealSubject(config.signingSecret, emailHash),
+        purpose: ORDER_CLAIM_TOKEN_PURPOSE,
+        ttlSeconds: ORDER_CLAIM_TOKEN_TTL_SECONDS
+      });
+      claimToken = claimSession.token;
+      claimTokenExpiresAt = claimSession.expiresAt;
+      [claims, changeRequests] = await Promise.all([
+        listClaimsForOrders(env.STATE_DB, emailHash, [order.sessionId]),
+        listChangeRequestsForOrders(env.STATE_DB, emailHash, [order.sessionId])
+      ]);
+      items = mergeOrderItems(order.items, d1Order.items);
+      const hasTracking = Boolean(
+        d1Order.trackingUrl || (order.fulfilment && order.fulfilment.trackingUrl)
+      );
+      changeRequestEligible = d1Order.status === "processing" && !hasTracking;
+    }
+  }
+
   const shipTo = order.shipTo || null;
   return json(
     {
@@ -75,7 +157,7 @@ export async function handleOrderStatus(request, env, origin) {
       amountTotalCents: order.amountTotalCents,
       currency: order.currency,
       placedAt: order.placedAt,
-      items: order.items,
+      items,
       shipping: shipTo ? { city: shipTo.city, state: shipTo.state } : null,
       fulfillment: {
         status: order.fulfilment.status,
@@ -89,7 +171,12 @@ export async function handleOrderStatus(request, env, origin) {
       pickupMarket: order.pickupMarket,
       refund: order.refund,
       // true while the card issuer has a dispute open on the charge
-      disputed: order.disputed === true
+      disputed: order.disputed === true,
+      claimToken,
+      claimTokenExpiresAt,
+      claims,
+      changeRequests,
+      changeRequestEligible
     },
     200,
     origin,

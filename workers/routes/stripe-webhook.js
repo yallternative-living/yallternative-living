@@ -74,8 +74,10 @@ import {
   markOrderStatusByPaymentIntent,
   markRefunded,
   normalizeLineItems,
-  recordOrderRow
+  recordOrderRow,
+  shortOrderRef
 } from "../state/orders.js";
+import { deliveryKindOf } from "../state/stripe-orders.js";
 import { giftNoteLink, giftNotesOf } from "./gift-note.js";
 import { loadOrderCatalog, productsNeedingChoice, sizeConfirmationEmail } from "./order-digest.js";
 import { emailShipNotice } from "./ship-notice.js";
@@ -326,10 +328,8 @@ async function lineItemsFor(session, env) {
 }
 
 async function fetchLineItems(session, env) {
-  const controller = typeof AbortController === "function" ? new AbortController() : null;
-  const timer = controller
-    ? setTimeout(() => controller.abort(), OWNER_EMAIL_STRIPE_TIMEOUT_MS)
-    : null;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), OWNER_EMAIL_STRIPE_TIMEOUT_MS);
   const items = [];
   // `transient`: Stripe could not be asked (network, timeout, 5xx, 429) as
   // opposed to Stripe answering that there is nothing to read (a 4xx). Only
@@ -354,7 +354,7 @@ async function fetchLineItems(session, env) {
             Authorization: `Bearer ${env.STRIPE_SECRET_KEY}`,
             "Stripe-Version": STRIPE_API_VERSION
           },
-          signal: controller ? controller.signal : undefined
+          signal: controller.signal
         }
       );
       if (!res || !res.ok) {
@@ -377,7 +377,7 @@ async function fetchLineItems(session, env) {
     transient = true;
     return partial();
   } finally {
-    if (timer) clearTimeout(timer);
+    clearTimeout(timer);
   }
 }
 
@@ -784,10 +784,9 @@ export async function emailOwnerOrderNotice(session, env, ctx) {
 /* ------------------------------------------- first-party buyer confirmation */
 
 /** Short human-friendly order reference derived from the Stripe session id. */
-function shortOrderRef(sessionId) {
-  const clean = String(sessionId || "").replace(/[^A-Za-z0-9]/g, "");
-  if (!clean) return "ORDER";
-  return `#${clean.slice(-8).toUpperCase()}`;
+function formatOrderRef(sessionId) {
+  const ref = shortOrderRef(sessionId);
+  return ref ? `#${ref}` : "ORDER";
 }
 
 /**
@@ -850,7 +849,7 @@ export function buyerOrderConfirmationEmail(session, items, opts = {}) {
     /\/+$/,
     ""
   );
-  const ref = shortOrderRef(session && session.id);
+  const ref = formatOrderRef(session && session.id);
   const parsedLines = Array.isArray(items) && items.length ? describeLineItems(items) : null;
   const fallbackLines = parsedLines ? [] : metadataFallbackLines(session);
   const displayLines = parsedLines || fallbackLines;
@@ -1628,6 +1627,7 @@ async function persistOrder(session, env) {
   const isGiftCardOnly =
     normalized.length > 0 && normalized.every((line) => line.kind === "gift-card");
   const created = Number(session.created);
+  const delivery = isGiftCardOnly ? "digital" : deliveryKindOf(session);
   const row = await recordOrderRow(env.STATE_DB, {
     sessionId: session.id,
     email,
@@ -1636,6 +1636,7 @@ async function persistOrder(session, env) {
     amountTotal: Number(session.amount_total) || 0,
     currency: typeof session.currency === "string" ? session.currency : "usd",
     status: isGiftCardOnly ? "fulfilled" : "processing",
+    delivery,
     items: items || []
   });
   // Only a TRANSIENT failure is worth a redelivery: Stripe answering 4xx

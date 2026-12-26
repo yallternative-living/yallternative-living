@@ -1,0 +1,650 @@
+/**
+ * @fileoverview Unit tests for authenticated pre-fulfillment cancel & address edit requests:
+ *   - workers/state/change-requests.js  (D1: order_change_requests table, zero-PII)
+ *   - workers/routes/change-requests.js (POST /api/orders/change-request)
+ *   - workers/routes/orders.js          (GET /api/orders returns active changeRequests)
+ *   - workers/routes/fulfillment.js     (GET /api/fulfillment/orders returns fulfillment_hold)
+ *
+ * Driven through the REAL entrypoint (`workers/checkout.js`) against the
+ * node:sqlite D1 and Durable Object emulators.
+ *
+ * Run: node scripts/worker-change-requests.test.js
+ */
+
+const { DatabaseSync } = require("node:sqlite");
+const { makeD1, makeNamespace } = require("./lib/d1-emulator.js");
+
+let passed = 0;
+let failed = 0;
+
+function assert(condition, label) {
+  if (condition) passed++;
+  else {
+    failed++;
+    console.error(`  ✗ ${label}`);
+  }
+}
+
+function eq(actual, expected, label) {
+  const a = JSON.stringify(actual);
+  const e = JSON.stringify(expected);
+  if (a === e) passed++;
+  else {
+    failed++;
+    console.error(`  ✗ ${label}\n      expected ${e}\n      got      ${a}`);
+  }
+}
+
+const SIGNING_SECRET = "change-req-suite-signing-secret-0123456789";
+const SITE = "https://yallternativeliving.com";
+
+let ipCounter = 1;
+function freshIp() {
+  ipCounter += 1;
+  return `198.51.100.${(ipCounter % 240) + 1}`;
+}
+
+async function makeEnv(overrides = {}) {
+  const { GiftCardLedger } = await import("../workers/state/gift-card-ledger.js");
+  const { RateLimitCounter } = await import("../workers/state/rate-limit.js");
+  const { applyMigrations, resetSchemaMemo } = await import("../workers/state/migrations.js");
+  resetSchemaMemo();
+  const db = makeD1(new DatabaseSync(":memory:"));
+  await applyMigrations(db);
+  return {
+    SITE_ORIGIN: SITE,
+    STRIPE_SECRET_KEY: "sk_test_change",
+    STRIPE_WEBHOOK_SECRET: "whsec_change",
+    RESEND_API_KEY: "re_test_change",
+    MAGIC_LINK_SECRET: SIGNING_SECRET,
+    ORDER_NOTIFY_EMAIL: "orders@yallternativeliving.com",
+    STATE_DB: db,
+    GIFT_CARD_LEDGER: makeNamespace(GiftCardLedger),
+    RATE_LIMIT_COUNTER: makeNamespace(RateLimitCounter),
+    ...overrides
+  };
+}
+
+async function withMocks(fn, options = {}) {
+  const original = global.fetch;
+  const calls = { resend: [] };
+  global.fetch = async (url, opts) => {
+    const u = String(url);
+    const body = (opts && opts.body) || "";
+    const jsonRes = (data, status = 200, headers = {}) => ({
+      ok: status < 400,
+      status,
+      headers: {
+        get: (k) => headers[String(k || "").toLowerCase()] || null
+      },
+      clone: () => ({ body: null }),
+      json: async () => data,
+      text: async () => JSON.stringify(data)
+    });
+    if (u.includes("content.json")) {
+      return jsonRes(options.content || { site: { enableOrderHistory: true } });
+    }
+    if (u.includes("api.resend.com")) {
+      calls.resend.push({ message: JSON.parse(body), headers: (opts && opts.headers) || {} });
+      if (options.resendFails) return jsonRes({}, 500);
+      return jsonRes({ id: "email_cr_1" });
+    }
+    if (u.includes("api.github.com/user")) {
+      return new Response(JSON.stringify({ login: "shop-owner" }), {
+        status: 200,
+        headers: { "Content-Type": "application/json", "X-OAuth-Scopes": "repo" }
+      });
+    }
+    if (u.includes("api.github.com/repos/")) {
+      if (opts && opts.method && opts.method !== "GET") {
+        return new Response(JSON.stringify({ message: "Validation Failed" }), {
+          status: 422,
+          headers: { "Content-Type": "application/json" }
+        });
+      }
+      return new Response(JSON.stringify({ permissions: { push: true } }), {
+        status: 200,
+        headers: { "Content-Type": "application/json" }
+      });
+    }
+    return jsonRes({}, 404);
+  };
+  try {
+    return await fn(calls);
+  } finally {
+    global.fetch = original;
+  }
+}
+
+async function seedOrder(
+  env,
+  {
+    sessionId,
+    email,
+    status = "processing",
+    trackingUrl = null,
+    created = Date.now() - 3600_000,
+    items
+  }
+) {
+  const { recordOrderRow } = await import("../workers/state/orders.js");
+  const { hashEmail } = await import("../workers/state/retention.js");
+  const normalized = email.trim().toLowerCase();
+  const emailHash = await hashEmail(normalized);
+  await recordOrderRow(env.STATE_DB, {
+    sessionId,
+    email: normalized,
+    paymentIntent: `pi_${sessionId}`,
+    created,
+    amountTotal: 4200,
+    currency: "usd",
+    status,
+    trackingUrl,
+    items: items || [
+      {
+        name: "Y'all Heal Now Salve",
+        quantity: 2,
+        unitCents: 1800,
+        productId: "yall-heal-now",
+        variant: "",
+        kind: "product"
+      }
+    ]
+  });
+  await env.STATE_DB.prepare(
+    `INSERT OR IGNORE INTO order_signals (order_id, email, email_hash, product_ids, categories, placed_at)
+     VALUES (?, ?, ?, ?, ?, ?)`
+  )
+    .bind(sessionId, normalized, emailHash, "yall-heal-now", "salves", created)
+    .run();
+  return emailHash;
+}
+
+async function mintClaimToken(emailHash, options = {}) {
+  const { sealSubject, signToken } = await import("../workers/state/magic-link.js");
+  const { ORDER_CLAIM_TOKEN_PURPOSE } = await import("../workers/routes/claims.js");
+  const sealed = await sealSubject(SIGNING_SECRET, emailHash);
+  const { token } = await signToken(SIGNING_SECRET, {
+    subject: sealed,
+    purpose: options.purpose || ORDER_CLAIM_TOKEN_PURPOSE,
+    ttlSeconds: options.ttlSeconds !== undefined ? options.ttlSeconds : 3600,
+    now: options.now
+  });
+  return token;
+}
+
+async function mintOrdersToken(emailHash) {
+  const { sealSubject, signToken } = await import("../workers/state/magic-link.js");
+  const { ORDERS_TOKEN_PURPOSE } = await import("../workers/routes/orders.js");
+  const sealed = await sealSubject(SIGNING_SECRET, emailHash);
+  const { token } = await signToken(SIGNING_SECRET, {
+    subject: sealed,
+    purpose: ORDERS_TOKEN_PURPOSE,
+    ttlSeconds: 3600
+  });
+  return token;
+}
+
+function postChange(body, { token, ip, origin = SITE } = {}) {
+  const headers = {
+    Origin: origin,
+    "CF-Connecting-IP": ip || freshIp(),
+    "Content-Type": "application/json"
+  };
+  if (token) headers.Authorization = `Bearer ${token}`;
+  return new Request(`${SITE}/api/orders/change-request`, {
+    method: "POST",
+    headers,
+    body: JSON.stringify(body)
+  });
+}
+
+async function run() {
+  const worker = (await import("../workers/checkout.js")).default;
+  const noCtx = { waitUntil() {} };
+
+  /* 1. Schema version & table presence */
+  console.log("\n1. Schema version v14 & order_change_requests table");
+  {
+    const { SCHEMA_VERSION } = await import("../workers/state/migrations.js");
+    assert(SCHEMA_VERSION >= 14, "SCHEMA_VERSION bumped to at least 14");
+    const env = await makeEnv();
+    const cols = await env.STATE_DB.prepare("PRAGMA table_info(order_change_requests)").all();
+    const colNames = (cols.results || []).map((c) => c.name).sort();
+    eq(
+      colNames,
+      ["created_at", "email_hash", "id", "request_type", "session_id", "status", "updated_at"],
+      "order_change_requests holds ONLY non-PII columns (no address, name, email, or notes)"
+    );
+  }
+
+  /* 2. Auth & ownership checks (403) */
+  console.log("\n2. Authentication & ownership enforcement (403)");
+  {
+    const env = await makeEnv();
+    const aliceHash = await seedOrder(env, {
+      sessionId: "cs_test_cr_alice",
+      email: "alice@example.com"
+    });
+    const bobHash = await seedOrder(env, {
+      sessionId: "cs_test_cr_bob",
+      email: "bob@example.com"
+    });
+
+    const expiredToken = await mintClaimToken(aliceHash, {
+      ttlSeconds: 60,
+      now: Date.now() - 120_000
+    });
+    const wrongPurposeToken = await mintClaimToken(aliceHash, { purpose: "orders" });
+    const bobToken = await mintClaimToken(bobHash);
+
+    await withMocks(async () => {
+      const noAuth = await worker.fetch(
+        postChange({ session_id: "cs_test_cr_alice", request_type: "cancel_order" }),
+        env,
+        noCtx
+      );
+      eq(noAuth.status, 403, "missing token returns 403");
+
+      const expRes = await worker.fetch(
+        postChange(
+          { session_id: "cs_test_cr_alice", request_type: "cancel_order" },
+          { token: expiredToken }
+        ),
+        env,
+        noCtx
+      );
+      eq(expRes.status, 403, "expired token returns 403");
+
+      const wrongPurpose = await worker.fetch(
+        postChange(
+          { session_id: "cs_test_cr_alice", request_type: "cancel_order" },
+          { token: wrongPurposeToken }
+        ),
+        env,
+        noCtx
+      );
+      eq(wrongPurpose.status, 403, "wrong-purpose token returns 403");
+
+      const mismatch = await worker.fetch(
+        postChange(
+          { session_id: "cs_test_cr_alice", request_type: "cancel_order" },
+          { token: bobToken }
+        ),
+        env,
+        noCtx
+      );
+      eq(mismatch.status, 403, "mismatched email_hash returns 403");
+    });
+  }
+
+  /* 3. Validation (400) for request_type and US shipping address */
+  console.log("\n3. Client & server validation (400)");
+  {
+    const env = await makeEnv();
+    const aliceHash = await seedOrder(env, {
+      sessionId: "cs_test_cr_val",
+      email: "val@example.com"
+    });
+    const token = await mintClaimToken(aliceHash);
+
+    await withMocks(async () => {
+      const badType = await worker.fetch(
+        postChange({ session_id: "cs_test_cr_val", request_type: "swap_item" }, { token }),
+        env,
+        noCtx
+      );
+      eq(badType.status, 400, "invalid request_type returns 400");
+
+      const missingStreet = await worker.fetch(
+        postChange(
+          {
+            session_id: "cs_test_cr_val",
+            request_type: "edit_address",
+            shipping_address: { city: "Landrum", state: "SC", postal_code: "29356" }
+          },
+          { token }
+        ),
+        env,
+        noCtx
+      );
+      eq(missingStreet.status, 400, "edit_address without street returns 400");
+
+      const missingCity = await worker.fetch(
+        postChange(
+          {
+            session_id: "cs_test_cr_val",
+            request_type: "edit_address",
+            shipping_address: { line1: "123 Main St", state: "SC", postal_code: "29356" }
+          },
+          { token }
+        ),
+        env,
+        noCtx
+      );
+      eq(missingCity.status, 400, "edit_address without city returns 400");
+
+      const badState = await worker.fetch(
+        postChange(
+          {
+            session_id: "cs_test_cr_val",
+            request_type: "edit_address",
+            shipping_address: {
+              line1: "123 Main St",
+              city: "Landrum",
+              state: "ZZ",
+              postal_code: "29356"
+            }
+          },
+          { token }
+        ),
+        env,
+        noCtx
+      );
+      eq(badState.status, 400, "edit_address with invalid state returns 400");
+
+      const badZip = await worker.fetch(
+        postChange(
+          {
+            session_id: "cs_test_cr_val",
+            request_type: "edit_address",
+            shipping_address: {
+              line1: "123 Main St",
+              city: "Landrum",
+              state: "SC",
+              postal_code: "ABCDE"
+            }
+          },
+          { token }
+        ),
+        env,
+        noCtx
+      );
+      eq(badZip.status, 400, "edit_address with invalid ZIP returns 400");
+    });
+  }
+
+  /* 4. Status & tracking guard (409) */
+  console.log("\n4. Shipped / non-processing order rejection (409)");
+  {
+    const env = await makeEnv();
+    const emailHash = await seedOrder(env, {
+      sessionId: "cs_test_shipped",
+      email: "ship@example.com",
+      status: "shipped",
+      trackingUrl: "https://tools.usps.com/go/TrackConfirmAction?tLabels=9400123"
+    });
+    await seedOrder(env, {
+      sessionId: "cs_test_tracking_only",
+      email: "ship@example.com",
+      status: "processing",
+      trackingUrl: "https://tools.usps.com/go/TrackConfirmAction?tLabels=9400999"
+    });
+    await seedOrder(env, {
+      sessionId: "cs_test_refunded",
+      email: "ship@example.com",
+      status: "refunded"
+    });
+    const token = await mintClaimToken(emailHash);
+
+    await withMocks(async () => {
+      for (const sid of ["cs_test_shipped", "cs_test_tracking_only", "cs_test_refunded"]) {
+        const res = await worker.fetch(
+          postChange({ session_id: sid, request_type: "cancel_order" }, { token }),
+          env,
+          noCtx
+        );
+        eq(res.status, 409, `${sid} rejected with 409`);
+      }
+    });
+  }
+
+  /* 5. Valid cancel_order: 201, D1 row, cancels pending retention emails, Resend emails, duplicate 409 */
+  console.log("\n5. Valid cancel_order flow + email cancellation + duplicate 409");
+  {
+    const env = await makeEnv();
+    const emailHash = await seedOrder(env, {
+      sessionId: "cs_test_cancel_ok",
+      email: "buyer@example.com"
+    });
+    await env.STATE_DB.prepare(
+      `INSERT INTO email_queue (id, kind, email, payload, send_after, status, attempts, created_at)
+       VALUES (?, 'review-request', ?, ?, ?, 'pending', 0, ?)`
+    )
+      .bind(
+        "review-request:cs_test_cancel_ok",
+        "buyer@example.com",
+        JSON.stringify({ orderId: "cs_test_cancel_ok" }),
+        Date.now() + 86400_000,
+        Date.now()
+      )
+      .run();
+
+    const token = await mintClaimToken(emailHash);
+
+    await withMocks(async (calls) => {
+      const res = await worker.fetch(
+        postChange(
+          {
+            session_id: "cs_test_cancel_ok",
+            request_type: "cancel_order",
+            notes: "Ordered wrong scent by mistake"
+          },
+          { token }
+        ),
+        env,
+        noCtx
+      );
+      eq(res.status, 201, "cancel_order returns HTTP 201");
+      const data = await res.json();
+      assert(data.ok === true, "response ok=true");
+      assert(
+        /^YL-CR-[A-Z0-9]{4}-[A-Z0-9]{4}$/.test(data.reference),
+        "reference matches YL-CR-XXXX-XXXX"
+      );
+      eq(
+        data.changeRequest.requestType,
+        "cancel_order",
+        "changeRequest.requestType is cancel_order"
+      );
+      eq(data.changeRequest.status, "pending", "changeRequest.status is pending");
+      eq(data.emailed, true, "buyer confirmation email reported sent");
+
+      // D1 row check
+      const row = await env.STATE_DB.prepare("SELECT * FROM order_change_requests WHERE id = ?")
+        .bind(data.reference)
+        .first();
+      assert(Boolean(row), "row persisted in order_change_requests");
+      eq(row.session_id, "cs_test_cancel_ok", "session_id stored");
+      eq(row.email_hash, emailHash, "email_hash stored");
+      eq(row.request_type, "cancel_order", "request_type stored");
+
+      // Pending email cancelled
+      const queueRow = await env.STATE_DB.prepare("SELECT status FROM email_queue WHERE id = ?")
+        .bind("review-request:cs_test_cancel_ok")
+        .first();
+      eq(queueRow.status, "skipped", "pending review-request email marked skipped on cancel_order");
+
+      // Resend emails: owner urgent alert + buyer confirmation
+      eq(calls.resend.length, 2, "two Resend emails sent (owner + buyer)");
+      const ownerMail = calls.resend[0].message;
+      const buyerMail = calls.resend[1].message;
+      eq(
+        ownerMail.to,
+        "orders@yallternativeliving.com",
+        "owner email addressed to ORDER_NOTIFY_EMAIL"
+      );
+      eq(ownerMail.reply_to, "buyer@example.com", "owner email reply_to set to buyer email");
+      assert(ownerMail.subject.includes("URGENT"), "owner subject flagged URGENT");
+      assert(ownerMail.text.includes(data.reference), "owner email includes reference");
+      assert(
+        ownerMail.text.includes("Ordered wrong scent by mistake"),
+        "owner email includes notes"
+      );
+      eq(buyerMail.to, "buyer@example.com", "buyer confirmation sent to buyer");
+      assert(buyerMail.text.includes(data.reference), "buyer confirmation includes reference");
+
+      // Duplicate open request rejected with 409
+      const dup = await worker.fetch(
+        postChange({ session_id: "cs_test_cancel_ok", request_type: "cancel_order" }, { token }),
+        env,
+        noCtx
+      );
+      eq(dup.status, 409, "duplicate open request rejected with 409");
+      const dupBody = await dup.json();
+      eq(dupBody.reference, data.reference, "409 response includes existing reference");
+    });
+  }
+
+  /* 6. Valid edit_address: replacement address ONLY in owner email, NEVER in D1; GET /api/orders & GET /api/fulfillment/orders */
+  console.log(
+    "\n6. Valid edit_address + zero-PII D1 + GET /api/orders & GET /api/fulfillment/orders"
+  );
+  {
+    const env = await makeEnv();
+    const emailHash = await seedOrder(env, {
+      sessionId: "cs_test_addr_ok",
+      email: "mover@example.com"
+    });
+    await seedOrder(env, {
+      sessionId: "cs_test_no_hold",
+      email: "other@example.com"
+    });
+    const token = await mintClaimToken(emailHash);
+
+    await withMocks(async (calls) => {
+      const res = await worker.fetch(
+        postChange(
+          {
+            session_id: "cs_test_addr_ok",
+            request_type: "edit_address",
+            notes: "Forgot apt number",
+            shipping_address: {
+              name: "Alex Rivera",
+              line1: "742 Evergreen Terrace",
+              line2: "Apt 4B",
+              city: "Landrum",
+              state: "sc",
+              postal_code: "29356-1234"
+            }
+          },
+          { token }
+        ),
+        env,
+        noCtx
+      );
+      eq(res.status, 201, "edit_address returns HTTP 201");
+      const data = await res.json();
+      eq(data.changeRequest.requestType, "edit_address", "requestType is edit_address");
+
+      // Verify owner email has replacement address
+      const ownerMail = calls.resend[0].message;
+      assert(ownerMail.text.includes("742 Evergreen Terrace"), "owner email contains street line1");
+      assert(ownerMail.text.includes("Apt 4B"), "owner email contains line2");
+      assert(
+        ownerMail.text.includes("Landrum, SC 29356-1234"),
+        "owner email contains city/state/ZIP"
+      );
+      assert(ownerMail.text.includes("Alex Rivera"), "owner email contains recipient name");
+
+      // Verify ZERO PII in D1 order_change_requests
+      const allRows = await env.STATE_DB.prepare("SELECT * FROM order_change_requests").all();
+      const dumped = JSON.stringify(allRows.results || []);
+      assert(!dumped.includes("742 Evergreen"), "D1 does NOT store street address");
+      assert(!dumped.includes("Alex Rivera"), "D1 does NOT store recipient name");
+      assert(!dumped.includes("mover@example.com"), "D1 does NOT store raw email");
+      assert(!dumped.includes("Forgot apt"), "D1 does NOT store notes");
+
+      // Verify GET /api/orders returns active changeRequests
+      const ordersToken = await mintOrdersToken(emailHash);
+      const listRes = await worker.fetch(
+        new Request(`${SITE}/api/orders?token=${encodeURIComponent(ordersToken)}`, {
+          method: "GET",
+          headers: { Origin: SITE, "CF-Connecting-IP": freshIp() }
+        }),
+        env,
+        noCtx
+      );
+      eq(listRes.status, 200, "GET /api/orders succeeds");
+      const listData = await listRes.json();
+      eq(listData.orders[0].changeRequests.length, 1, "order carries active changeRequests");
+      eq(listData.orders[0].changeRequests[0].id, data.reference, "changeRequests includes ref");
+      eq(
+        listData.orders[0].changeRequests[0].requestType,
+        "edit_address",
+        "changeRequests includes requestType"
+      );
+
+      // Verify GET /api/fulfillment/orders includes fulfillment_hold flag
+      const fulRes = await worker.fetch(
+        new Request(`${SITE}/api/fulfillment/orders`, {
+          method: "GET",
+          headers: {
+            Origin: SITE,
+            Authorization: `Bearer gho_${"a".repeat(36)}`,
+            "CF-Connecting-IP": freshIp()
+          }
+        }),
+        env,
+        noCtx
+      );
+      eq(fulRes.status, 200, "GET /api/fulfillment/orders returns 200");
+      const fulData = await fulRes.json();
+      const held = fulData.orders.find((o) => o.session_id === "cs_test_addr_ok");
+      const unheld = fulData.orders.find((o) => o.session_id === "cs_test_no_hold");
+      assert(held && held.fulfillment_hold === true, "held order has fulfillment_hold=true");
+      assert(
+        held && held.change_request && held.change_request.id === data.reference,
+        "held order exposes change_request reference"
+      );
+      eq(held.change_request.request_type, "edit_address", "held order exposes request_type");
+      assert(
+        unheld && unheld.fulfillment_hold === false,
+        "unheld order has fulfillment_hold=false"
+      );
+      eq(unheld.change_request, null, "unheld order has change_request=null");
+    });
+  }
+
+  /* 7. Rate limits (IP & per-email_hash) return 429 */
+  console.log("\n7. Rate limiting (IP and per-email_hash -> 429)");
+  {
+    const env = await makeEnv();
+    const emailHash = await seedOrder(env, {
+      sessionId: "cs_test_rl_1",
+      email: "rl@example.com"
+    });
+    const token = await mintClaimToken(emailHash);
+    const fixedIp = "198.51.100.250";
+
+    await withMocks(async () => {
+      for (let i = 0; i < 5; i++) {
+        await worker.fetch(
+          postChange(
+            { session_id: "cs_test_rl_1", request_type: "swap_item" },
+            { token, ip: fixedIp }
+          ),
+          env,
+          noCtx
+        );
+      }
+      const sixth = await worker.fetch(
+        postChange(
+          { session_id: "cs_test_rl_1", request_type: "cancel_order" },
+          { token, ip: fixedIp }
+        ),
+        env,
+        noCtx
+      );
+      eq(sixth.status, 429, "6th request from same IP within 10m returns 429");
+    });
+  }
+
+  console.log(`\nworker-change-requests.test.js: ${passed} passed, ${failed} failed`);
+  if (failed > 0) process.exit(1);
+}
+
+run().catch((err) => {
+  console.error(err);
+  process.exit(1);
+});

@@ -159,7 +159,8 @@ eq(list[0].qty, 99, "addToList caps merged qty at 99");
    plus a top-level `locale`. The locale is the language the shopper is reading
    the shop in; the Worker validates it against the same six-code allow-list and
    forwards it as Stripe Checkout's `locale`, so a shopper browsing in Japanese
-   is not handed an English payment page. It is asserted here as part of the
+   is not handed an English payment page. `exactQuantities` asks the Worker to
+   refuse rather than sell fewer than the cart shows. It is asserted here as part of the
    payload SHAPE precisely so that adding another field to a checkout request
    stays a deliberate act -- everything in this object crosses the network. */
 eq(
@@ -172,6 +173,7 @@ eq(
       { id: "tank", qty: 2, variant: "M" },
       { id: "salve", qty: 1 }
     ],
+    exactQuantities: true,
     locale: "en"
   },
   "toCheckoutPayload shape (no prices leaked, language carried)"
@@ -227,6 +229,7 @@ eq(
       },
       { id: "tank-top", qty: 1, variant: "M" }
     ],
+    exactQuantities: true,
     locale: "en"
   },
   "toCheckoutPayload: gift metadata attached only to gift-card line"
@@ -1536,8 +1539,32 @@ else global.window.YL_PRODUCTS = savedWindowYlProducts;
       hidden: true,
       disabled: false,
       style: {},
-      classList: { add() {}, remove() {}, contains: () => false },
-      focus() {},
+      _attrs: {},
+      _focusCount: 0,
+      setAttribute(name, value) {
+        this._attrs[name] = String(value);
+      },
+      getAttribute(name) {
+        return Object.prototype.hasOwnProperty.call(this._attrs, name) ? this._attrs[name] : null;
+      },
+      removeAttribute(name) {
+        delete this._attrs[name];
+      },
+      classList: {
+        _set: new Set(),
+        add(...names) {
+          names.forEach((n) => this._set.add(n));
+        },
+        remove(...names) {
+          names.forEach((n) => this._set.delete(n));
+        },
+        contains(name) {
+          return this._set.has(name);
+        }
+      },
+      focus() {
+        this._focusCount += 1;
+      },
       close() {},
       click() {},
       _listeners: {},
@@ -1590,7 +1617,9 @@ else global.window.YL_PRODUCTS = savedWindowYlProducts;
     return new Promise((resolve) => setTimeout(resolve, 0)).then(() => ({
       calls,
       html: els.giftCardBalanceResult.innerHTML,
-      btn: els.checkBalanceSubmitBtn
+      btn: els.checkBalanceSubmitBtn,
+      input: els.giftCardBalanceInput,
+      result: els.giftCardBalanceResult
     }));
   }
 
@@ -1751,9 +1780,18 @@ else global.window.YL_PRODUCTS = savedWindowYlProducts;
     eq(
       dotless.bubbles,
       0,
-      '"mama@gmail": the browser has nothing to say, so its bubble is not asked for'
+      '"mama@gmail": native reportValidity() bubble is not called over the inline alert'
     );
-    eq(pressAdd("mama").bubbles, 1, '"mama": the browser agrees, and its bubble is shown too');
+    eq(
+      pressAdd("mama").bubbles,
+      0,
+      '"mama": native reportValidity() bubble is not called over the inline alert'
+    );
+    eq(
+      pressAdd("").bubbles,
+      0,
+      "empty email: native reportValidity() bubble is not called over the inline alert"
+    );
     eq(
       pressAdd("").errorText,
       "Add the recipient's email so we know where to send the card.",
@@ -1858,9 +1896,290 @@ else global.window.YL_PRODUCTS = savedWindowYlProducts;
         "gift-card.js writes no live markup from the endpoint's error"
       );
 
-      // An empty code never reaches the network.
+      // An empty/whitespace code never reaches the network, shows validation feedback,
+      // wires aria-invalid + aria-describedby, and focuses the input.
       const empty = await checkBalance("   ", okResponse());
       eq(empty.calls.length, 0, "gift-card.js makes no request for an empty code");
+      eq(empty.result.hidden, false, "gift-card.js reveals #giftCardBalanceResult on empty submit");
+      eq(
+        /enter a gift card code/i.test(empty.html),
+        true,
+        "gift-card.js renders explicit validation feedback for empty/whitespace input"
+      );
+      eq(
+        empty.input.getAttribute("aria-invalid"),
+        "true",
+        "gift-card.js sets aria-invalid=true on empty submit"
+      );
+      eq(
+        empty.input.getAttribute("aria-describedby"),
+        "giftCardBalanceResult",
+        "gift-card.js links aria-describedby=giftCardBalanceResult on empty submit"
+      );
+      eq(empty.input._focusCount, 1, "gift-card.js focuses #giftCardBalanceInput on empty submit");
+
+      // Invalid-format and not-found responses set aria-invalid + aria-describedby.
+      eq(
+        missing.input.getAttribute("aria-invalid"),
+        "true",
+        "gift-card.js sets aria-invalid=true on card-not-found response"
+      );
+      eq(
+        missing.input.getAttribute("aria-describedby"),
+        "giftCardBalanceResult",
+        "gift-card.js links aria-describedby on card-not-found response"
+      );
+      const badFormat = await checkBalance("NOTACODE", {
+        ok: false,
+        status: 400,
+        json: async () => ({ valid: false, error: "Invalid code format" })
+      });
+      eq(
+        badFormat.input.getAttribute("aria-invalid"),
+        "true",
+        "gift-card.js sets aria-invalid=true on invalid-format response"
+      );
+      eq(
+        badFormat.input.getAttribute("aria-describedby"),
+        "giftCardBalanceResult",
+        "gift-card.js links aria-describedby on invalid-format response"
+      );
+
+      // Valid balance clears aria-invalid and aria-describedby; editing input clears them too.
+      eq(
+        out.input.getAttribute("aria-invalid"),
+        null,
+        "gift-card.js keeps aria-invalid cleared on a valid balance"
+      );
+      eq(
+        out.input.getAttribute("aria-describedby"),
+        null,
+        "gift-card.js keeps aria-describedby cleared on a valid balance"
+      );
+      const inputHandlers = missing.input._listeners.input || [];
+      eq(inputHandlers.length > 0, true, "gift-card.js registers an input handler to clear errors");
+      inputHandlers[0]();
+      eq(
+        missing.input.getAttribute("aria-invalid"),
+        null,
+        "gift-card.js clears aria-invalid when user edits #giftCardBalanceInput"
+      );
+      eq(
+        missing.input.getAttribute("aria-describedby"),
+        null,
+        "gift-card.js clears aria-describedby when user edits #giftCardBalanceInput"
+      );
+
+      // In-flight gating uses aria-disabled (never disabled=true), ignores duplicate submits,
+      // and restores aria-disabled + label in both resolve and reject paths.
+      {
+        const els = {
+          giftCardBalanceForm: makeEl("giftCardBalanceForm"),
+          giftCardBalanceInput: makeEl("giftCardBalanceInput"),
+          giftCardBalanceResult: makeEl("giftCardBalanceResult"),
+          checkBalanceSubmitBtn: makeEl("checkBalanceSubmitBtn")
+        };
+        let resolveFetch;
+        let fetchCount = 0;
+        const sandbox = {
+          window: {},
+          document: {
+            querySelectorAll: () => [],
+            querySelector: () => null,
+            getElementById: (id) => els[id] || null
+          },
+          fetch: () => {
+            fetchCount += 1;
+            return new Promise((resolve) => {
+              resolveFetch = resolve;
+            });
+          },
+          Promise,
+          JSON,
+          Number,
+          String,
+          console
+        };
+        sandbox.window.document = sandbox.document;
+        vm.createContext(sandbox);
+        vm.runInContext(storefrontUtilsSrc, sandbox, { filename: "storefront-utils.js" });
+        vm.runInContext(giftCardSrc, sandbox, { filename: "gift-card.js" });
+
+        els.giftCardBalanceInput.value = "YALL-ABC1-DEF2-GH34";
+        const submit = els.giftCardBalanceForm._listeners.submit[0];
+        submit({ preventDefault() {} });
+
+        eq(
+          els.checkBalanceSubmitBtn.disabled,
+          false,
+          "gift-card.js never sets disabled=true on #checkBalanceSubmitBtn (preserves focus)"
+        );
+        eq(
+          els.checkBalanceSubmitBtn.getAttribute("aria-disabled"),
+          "true",
+          "gift-card.js sets aria-disabled=true while balance lookup is in flight"
+        );
+        eq(
+          els.checkBalanceSubmitBtn.textContent,
+          "Checking...",
+          "gift-card.js updates button text while in flight"
+        );
+
+        // Second submit while in flight is ignored.
+        submit({ preventDefault() {} });
+        eq(fetchCount, 1, "gift-card.js ignores duplicate submits while lookup is in flight");
+
+        resolveFetch(okResponse());
+        await new Promise((resolve) => setTimeout(resolve, 0));
+        eq(
+          els.checkBalanceSubmitBtn.getAttribute("aria-disabled"),
+          null,
+          "gift-card.js removes aria-disabled after lookup resolves"
+        );
+        eq(
+          els.checkBalanceSubmitBtn.textContent,
+          "Check Balance",
+          "gift-card.js restores button text after lookup resolves"
+        );
+      }
+
+      // Network failure also clears aria-disabled and restores button text.
+      {
+        const els = {
+          giftCardBalanceForm: makeEl("giftCardBalanceForm"),
+          giftCardBalanceInput: makeEl("giftCardBalanceInput"),
+          giftCardBalanceResult: makeEl("giftCardBalanceResult"),
+          checkBalanceSubmitBtn: makeEl("checkBalanceSubmitBtn")
+        };
+        const sandbox = {
+          window: {},
+          document: {
+            querySelectorAll: () => [],
+            querySelector: () => null,
+            getElementById: (id) => els[id] || null
+          },
+          fetch: () => Promise.reject(new Error("offline")),
+          Promise,
+          JSON,
+          Number,
+          String,
+          console
+        };
+        sandbox.window.document = sandbox.document;
+        vm.createContext(sandbox);
+        vm.runInContext(storefrontUtilsSrc, sandbox, { filename: "storefront-utils.js" });
+        vm.runInContext(giftCardSrc, sandbox, { filename: "gift-card.js" });
+
+        els.giftCardBalanceInput.value = "YALL-ABC1-DEF2-GH34";
+        els.giftCardBalanceForm._listeners.submit[0]({ preventDefault() {} });
+        await new Promise((resolve) => setTimeout(resolve, 0));
+        eq(
+          els.checkBalanceSubmitBtn.getAttribute("aria-disabled"),
+          null,
+          "gift-card.js removes aria-disabled after lookup rejects"
+        );
+        eq(
+          els.checkBalanceSubmitBtn.textContent,
+          "Check Balance",
+          "gift-card.js restores button text after lookup rejects"
+        );
+      }
+
+      // Tab switcher synchronizes aria-selected, tabindex, hidden, and ArrowLeft/ArrowRight keys.
+      {
+        const els = {
+          tabPurchaseGiftCard: makeEl("tabPurchaseGiftCard"),
+          tabCheckGiftCardBalance: makeEl("tabCheckGiftCardBalance"),
+          giftCardPurchasePanel: makeEl("giftCardPurchasePanel"),
+          giftCardBalancePanel: makeEl("giftCardBalancePanel"),
+          giftCardBalanceInput: makeEl("giftCardBalanceInput")
+        };
+        els.giftCardPurchasePanel.hidden = false;
+        els.giftCardBalancePanel.hidden = true;
+        const sandbox = {
+          window: {},
+          document: {
+            querySelectorAll: () => [],
+            querySelector: () => null,
+            getElementById: (id) => els[id] || null
+          },
+          Promise,
+          JSON,
+          Number,
+          String,
+          console
+        };
+        sandbox.window.document = sandbox.document;
+        vm.createContext(sandbox);
+        vm.runInContext(storefrontUtilsSrc, sandbox, { filename: "storefront-utils.js" });
+        vm.runInContext(giftCardSrc, sandbox, { filename: "gift-card.js" });
+
+        els.tabCheckGiftCardBalance._listeners.click[0]();
+        eq(
+          els.tabCheckGiftCardBalance.getAttribute("aria-selected"),
+          "true",
+          "clicking Check Balance sets aria-selected=true on Check Balance tab"
+        );
+        eq(
+          els.tabPurchaseGiftCard.getAttribute("aria-selected"),
+          "false",
+          "clicking Check Balance sets aria-selected=false on Purchase tab"
+        );
+        eq(
+          els.tabCheckGiftCardBalance.getAttribute("tabindex"),
+          "0",
+          "clicking Check Balance sets tabindex=0 on active tab"
+        );
+        eq(
+          els.tabPurchaseGiftCard.getAttribute("tabindex"),
+          "-1",
+          "clicking Check Balance sets tabindex=-1 on inactive tab"
+        );
+        eq(els.giftCardPurchasePanel.hidden, true, "Purchase panel is hidden when Balance is open");
+        eq(els.giftCardBalancePanel.hidden, false, "Balance panel is shown when Balance is open");
+        eq(
+          els.giftCardBalanceInput._focusCount,
+          1,
+          "clicking Check Balance focuses #giftCardBalanceInput"
+        );
+
+        let prevented = false;
+        els.tabCheckGiftCardBalance._listeners.keydown[0]({
+          key: "ArrowLeft",
+          preventDefault() {
+            prevented = true;
+          }
+        });
+        eq(prevented, true, "ArrowLeft prevents default on gift card tabs");
+        eq(
+          els.tabPurchaseGiftCard.getAttribute("aria-selected"),
+          "true",
+          "ArrowLeft from Check Balance activates Purchase tab"
+        );
+        eq(
+          els.tabCheckGiftCardBalance.getAttribute("aria-selected"),
+          "false",
+          "ArrowLeft from Check Balance deactivates Check Balance tab"
+        );
+        eq(els.tabPurchaseGiftCard._focusCount, 1, "ArrowLeft moves focus to Purchase tab");
+        eq(els.giftCardPurchasePanel.hidden, false, "Purchase panel is shown after ArrowLeft");
+        eq(els.giftCardBalancePanel.hidden, true, "Balance panel is hidden after ArrowLeft");
+
+        els.tabPurchaseGiftCard._listeners.keydown[0]({
+          key: "ArrowRight",
+          preventDefault() {}
+        });
+        eq(
+          els.tabCheckGiftCardBalance.getAttribute("aria-selected"),
+          "true",
+          "ArrowRight from Purchase activates Check Balance tab"
+        );
+        eq(
+          els.tabCheckGiftCardBalance._focusCount,
+          1,
+          "ArrowRight moves focus to Check Balance tab"
+        );
+      }
     })()
   );
 
@@ -2060,6 +2379,163 @@ eq(
   "a page without the calendar keeps a ticket line instead of guessing it is gone"
 );
 delete global.window.YL_PRODUCTS;
+
+/* ---- Inline cart variant switching (changeVariantInList) ---- */
+{
+  const salveProd = {
+    id: "frankincense-salve",
+    name: "Frankincense Magnesium Salve",
+    price: 20,
+    variants: {
+      name: "Size",
+      options: [
+        { label: "2 oz Tin", priceDelta: 0, stock: 5 },
+        { label: "1 oz Travel Tin", priceDelta: -6, stock: 3 },
+        { label: "4 oz Jar", priceDelta: 12, stock: 2, soldOut: true },
+        { label: "8 oz Bulk", priceDelta: 24, stock: 0 }
+      ]
+    }
+  };
+  const soakProd = {
+    id: "backroad-soak",
+    name: "Backroad Bath Soak",
+    price: 16,
+    variants: {
+      name: "Size",
+      options: [
+        { label: "8 oz Pouch", priceDelta: 0, stock: 10 },
+        { label: "16 oz Pouch", priceDelta: 8, stock: 4 }
+      ]
+    }
+  };
+
+  // Negative priceDelta switch updates variantLabel, variantDelta, and maxQty
+  const start = [
+    {
+      id: "frankincense-salve",
+      name: "Frankincense Magnesium Salve",
+      price: 20,
+      variantName: "Size",
+      variantLabel: "2 oz Tin",
+      variantDelta: 0,
+      qty: 2,
+      maxQty: 5
+    }
+  ];
+  const negRes = cart.changeVariantInList(
+    start,
+    cart.lineKey(start[0]),
+    "1 oz Travel Tin",
+    salveProd
+  );
+  eq(negRes.changed, true, "changeVariantInList switches to a negative-delta option");
+  eq(negRes.items.length, 1, "switching without collision keeps 1 line");
+  eq(negRes.items[0].variantLabel, "1 oz Travel Tin", "variantLabel updated");
+  eq(negRes.items[0].variantDelta, -6, "negative variantDelta applied");
+  eq(negRes.items[0].maxQty, 3, "per-option stock applied via applyOptionStock");
+  eq(cart.unitPrice(negRes.items[0], negRes.items), 14, "unitPrice reflects negative delta ($14)");
+
+  // Positive priceDelta switch
+  const soakStart = [
+    {
+      id: "backroad-soak",
+      name: "Backroad Bath Soak",
+      price: 16,
+      variantName: "Size",
+      variantLabel: "8 oz Pouch",
+      variantDelta: 0,
+      qty: 1,
+      maxQty: 10
+    }
+  ];
+  const posRes = cart.changeVariantInList(
+    soakStart,
+    cart.lineKey(soakStart[0]),
+    "16 oz Pouch",
+    soakProd
+  );
+  eq(posRes.changed, true, "changeVariantInList switches to a positive-delta option");
+  eq(posRes.items[0].variantDelta, 8, "positive variantDelta applied");
+  eq(cart.unitPrice(posRes.items[0], posRes.items), 24, "unitPrice reflects positive delta ($24)");
+
+  // Sold-out options (soldOut: true or stock: 0) are rejected
+  const soFlagRes = cart.changeVariantInList(start, cart.lineKey(start[0]), "4 oz Jar", salveProd);
+  eq(soFlagRes.changed, false, "changeVariantInList rejects soldOut:true option");
+  const soZeroRes = cart.changeVariantInList(start, cart.lineKey(start[0]), "8 oz Bulk", salveProd);
+  eq(soZeroRes.changed, false, "changeVariantInList rejects stock:0 option");
+
+  // Line merging on lineKey collision clamps combined qty via roomFor (stock = 3)
+  const twoLines = [
+    {
+      id: "frankincense-salve",
+      name: "Frankincense Magnesium Salve",
+      price: 20,
+      variantName: "Size",
+      variantLabel: "2 oz Tin",
+      variantDelta: 0,
+      qty: 2,
+      maxQty: 5
+    },
+    {
+      id: "frankincense-salve",
+      name: "Frankincense Magnesium Salve",
+      price: 20,
+      variantName: "Size",
+      variantLabel: "1 oz Travel Tin",
+      variantDelta: -6,
+      qty: 2,
+      maxQty: 3
+    }
+  ];
+  const merged = cart.changeVariantInList(
+    twoLines,
+    cart.lineKey(twoLines[0]),
+    "1 oz Travel Tin",
+    salveProd
+  );
+  eq(merged.changed, true, "changeVariantInList succeeds when merging into existing variant line");
+  eq(merged.items.length, 1, "duplicate lines collapse into one line");
+  eq(merged.items[0].qty, 3, "merged qty is clamped to per-option stock cap (2 + 2 -> 3)");
+  eq(merged.key, cart.lineKey(merged.items[0]), "returned key matches merged lineKey");
+
+  // Gift cards, custom boxes, and composite bundles are never switched
+  const gcLine = [
+    {
+      id: "yallternative-gift-card",
+      name: "Gift Card",
+      price: 25,
+      variantLabel: "Preset $25",
+      qty: 1
+    }
+  ];
+  eq(
+    cart.changeVariantInList(gcLine, cart.lineKey(gcLine[0]), "Preset $50", salveProd).changed,
+    false,
+    "changeVariantInList ignores gift cards"
+  );
+  const boxLine = [{ id: "custom-box", name: "Build-Your-Own Box", price: 45, qty: 1 }];
+  eq(
+    cart.changeVariantInList(boxLine, cart.lineKey(boxLine[0]), "1 oz Travel Tin", salveProd)
+      .changed,
+    false,
+    "changeVariantInList ignores custom boxes"
+  );
+  const bundleLine = [
+    {
+      id: "bundle-night",
+      name: "Night Ritual Set",
+      price: 34,
+      qty: 1,
+      bundleVariants: { "frankincense-salve": "2 oz Tin" }
+    }
+  ];
+  eq(
+    cart.changeVariantInList(bundleLine, cart.lineKey(bundleLine[0]), "1 oz Travel Tin", salveProd)
+      .changed,
+    false,
+    "changeVariantInList ignores composite bundle lines"
+  );
+}
 
 Promise.all(asyncChecks).then(
   () => {

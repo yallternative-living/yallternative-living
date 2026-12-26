@@ -144,32 +144,248 @@ async function runTests() {
   const webpFiles = result.variants.webp.map((v) => v.file);
 
   check(
-    avifFiles.includes("assets/img/mock-product-480.avif"),
-    "optimizeOne manifest includes 480w avif"
+    avifFiles.includes("assets/img-optimized/mock-product-480.avif"),
+    "optimizeOne manifest includes 480w avif in assets/img-optimized/"
   );
   check(
-    avifFiles.includes("assets/img/mock-product-800.avif"),
-    "optimizeOne manifest includes 800w avif"
+    avifFiles.includes("assets/img-optimized/mock-product-800.avif"),
+    "optimizeOne manifest includes 800w avif in assets/img-optimized/"
   );
   check(
-    avifFiles.includes("assets/img/mock-product.avif"),
-    "optimizeOne manifest includes full-size avif"
+    avifFiles.includes("assets/img-optimized/mock-product.avif"),
+    "optimizeOne manifest includes full-size avif in assets/img-optimized/"
   );
 
   check(
-    webpFiles.includes("assets/img/mock-product-480.webp"),
-    "optimizeOne manifest includes 480w webp"
+    webpFiles.includes("assets/img-optimized/mock-product-480.webp"),
+    "optimizeOne manifest includes 480w webp in assets/img-optimized/"
   );
   check(
-    webpFiles.includes("assets/img/mock-product-800.webp"),
-    "optimizeOne manifest includes 800w webp"
+    webpFiles.includes("assets/img-optimized/mock-product-800.webp"),
+    "optimizeOne manifest includes 800w webp in assets/img-optimized/"
   );
   check(
-    webpFiles.includes("assets/img/mock-product.webp"),
-    "optimizeOne manifest includes full-size webp"
+    webpFiles.includes("assets/img-optimized/mock-product.webp"),
+    "optimizeOne manifest includes full-size webp in assets/img-optimized/"
+  );
+  check(
+    mockedTasks.every((t) => t.outPath.includes("assets/img-optimized/")),
+    "optimizeOne writes all generated variants into assets/img-optimized/"
   );
 
   fs.statSync = originalStatSync;
+
+  /* 5. resolveSourceImages: collision-safe naming & standalone WebP detection */
+  const resolved = optimizeScript.resolveSourceImages([
+    "beard-salve.jpg",
+    "shea-butter.jpg",
+    "shea-butter.webp",
+    "sample.jpg",
+    "sample.png",
+    "iphone-photo.webp",
+    "logo.jpg",
+    "logo.png",
+    "favicon-32.png",
+    "favicon-custom.webp"
+  ]);
+  const byFile = Object.fromEntries(resolved.map((r) => [r.filename, r]));
+  check(
+    byFile["beard-salve.jpg"] &&
+      byFile["beard-salve.jpg"].variantPrefix === "beard-salve" &&
+      !byFile["beard-salve.jpg"].colliding,
+    "non-colliding .jpg preserves existing variant prefix without extension token"
+  );
+  check(
+    byFile["shea-butter.jpg"] &&
+      byFile["shea-butter.jpg"].variantPrefix === "shea-butter-jpg" &&
+      byFile["shea-butter.jpg"].colliding &&
+      byFile["shea-butter.webp"] &&
+      byFile["shea-butter.webp"].variantPrefix === "shea-butter-webp" &&
+      byFile["shea-butter.webp"].colliding,
+    "standalone .webp sharing a stem with an existing .jpg receives collision-safe variant prefixes"
+  );
+  check(
+    byFile["sample.jpg"] &&
+      byFile["sample.jpg"].variantPrefix === "sample-jpg" &&
+      byFile["sample.jpg"].colliding,
+    "colliding sample.jpg gets deterministic sample-jpg variant prefix"
+  );
+  check(
+    byFile["sample.png"] &&
+      byFile["sample.png"].variantPrefix === "sample-png" &&
+      byFile["sample.png"].colliding,
+    "colliding sample.png gets deterministic sample-png variant prefix"
+  );
+  check(
+    byFile["iphone-photo.webp"] &&
+      byFile["iphone-photo.webp"].variantPrefix === "iphone-photo" &&
+      !byFile["iphone-photo.webp"].colliding,
+    "standalone .webp source is discovered with its base prefix"
+  );
+  check(
+    !byFile["favicon-32.png"] && !byFile["favicon-custom.webp"],
+    "favicon* files (including .webp) are still skipped"
+  );
+  check(
+    byFile["logo.png"] &&
+      byFile["logo.png"].variantPrefix === "logo" &&
+      !byFile["logo.png"].colliding,
+    "skipped logo.jpg does not force a collision prefix onto logo.png"
+  );
+
+  let sameExtThrew = false;
+  try {
+    optimizeScript.resolveSourceImages(["dup.jpg", "dup.JPG"]);
+  } catch (e) {
+    sameExtThrew = /Basename collision/i.test(e.message);
+  }
+  check(sameExtThrew, "case-only same-extension collision (dup.jpg + dup.JPG) still throws");
+
+  /* 6. optimizeOne with collision prefix & standalone WebP source */
+  fs.statSync = () => ({ size: 51200 });
+  mockedTasks = [];
+  const jpgColl = await optimizeScript.optimizeOne("sample.jpg", { variantPrefix: "sample-jpg" });
+  const pngColl = await optimizeScript.optimizeOne("sample.png", { variantPrefix: "sample-png" });
+  const jpgAll = jpgColl.variants.avif.concat(jpgColl.variants.webp).map((v) => v.file);
+  const pngAll = pngColl.variants.avif.concat(pngColl.variants.webp).map((v) => v.file);
+  const overlap = jpgAll.filter((f) => pngAll.includes(f));
+  check(
+    overlap.length === 0 &&
+      jpgAll.includes("assets/img-optimized/sample-jpg-480.avif") &&
+      pngAll.includes("assets/img-optimized/sample-png-480.avif"),
+    "colliding sample.jpg and sample.png emit distinct, non-overlapping AVIF and WebP entries in assets/img-optimized/"
+  );
+
+  mockedTasks = [];
+  const webpRes = await optimizeScript.optimizeOne("iphone-photo.webp", {
+    variantPrefix: "iphone-photo"
+  });
+  check(
+    webpRes.variants.webp.some((v) => v.file === "assets/img/iphone-photo.webp") &&
+      webpRes.variants.webp.some((v) => v.file === "assets/img-optimized/iphone-photo-480.webp") &&
+      webpRes.variants.avif.some((v) => v.file === "assets/img-optimized/iphone-photo.avif") &&
+      !mockedTasks.some((t) => t.outPath.endsWith("/iphone-photo.webp")),
+    "standalone .webp source reuses itself for full-size WebP without overwriting in place and emits resized WebP + AVIF into assets/img-optimized/"
+  );
+  check(
+    optimizeScript.variantPrefixMatches(webpRes, "iphone-photo"),
+    "variantPrefixMatches accepts assets/img-optimized/ variants plus standalone .webp source fallback"
+  );
+  fs.statSync = originalStatSync;
+
+  /* 7. validateImageDir rejects unconverted .heic files and classifies same-stem .jpg + .webp */
+  const os = require("os");
+  const path = require("path");
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "yl-opt-test-"));
+  try {
+    fs.writeFileSync(path.join(tmpDir, "raw-iphone.heic"), "fake");
+    let heicRejected = false;
+    try {
+      optimizeScript.validateImageDir(tmpDir);
+    } catch (e) {
+      heicRejected = /Unconverted HEIC\/HEIF/i.test(e.message);
+    }
+    check(heicRejected, "validateImageDir rejects unconverted .heic files");
+
+    fs.unlinkSync(path.join(tmpDir, "raw-iphone.heic"));
+    fs.writeFileSync(path.join(tmpDir, "shea-butter.jpg"), "fake");
+    fs.writeFileSync(path.join(tmpDir, "shea-butter.webp"), "fake");
+    const report = optimizeScript.validateImageDir(tmpDir);
+    check(
+      report.sources.length === 2 &&
+        report.collidingPairs.length === 2 &&
+        report.collidingPairs.includes("shea-butter.jpg -> shea-butter-jpg") &&
+        report.collidingPairs.includes("shea-butter.webp -> shea-butter-webp"),
+      "validateImageDir passes same-stem shea-butter.jpg + shea-butter.webp with collision-safe prefixes"
+    );
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+
+  /* 8. Missing sharp fails in CI (non-Netlify) or with --require-sharp, degrades on Netlify/local */
+  const { spawnSync } = require("child_process");
+  const missingSharpLoader =
+    'const M = require("module");' +
+    "const orig = M.prototype.require;" +
+    "M.prototype.require = function (name) {" +
+    '  if (name === "sharp") { const e = new Error("Cannot find module sharp"); e.code = "MODULE_NOT_FOUND"; throw e; }' +
+    "  return orig.apply(this, arguments);" +
+    "};" +
+    'require("./scripts/optimize-images.js");';
+  const rootDir = path.join(__dirname, "..");
+
+  const ciEnv = { ...process.env, CI: "true" };
+  delete ciEnv.NETLIFY;
+  const ciRes = spawnSync(process.execPath, ["-e", missingSharpLoader], {
+    cwd: rootDir,
+    env: ciEnv,
+    encoding: "utf8"
+  });
+  check(
+    ciRes.status === 1 && /Error: \[optimize-images\] sharp is not installed/.test(ciRes.stderr),
+    "missing sharp exits 1 with Error message when CI=true and NETLIFY is unset"
+  );
+
+  const strictEnv = { ...process.env };
+  delete strictEnv.CI;
+  delete strictEnv.NETLIFY;
+  const strictRes = spawnSync(
+    process.execPath,
+    ["-e", missingSharpLoader, "--", "--require-sharp"],
+    {
+      cwd: rootDir,
+      env: strictEnv,
+      encoding: "utf8"
+    }
+  );
+  check(
+    strictRes.status === 1 &&
+      /Error: \[optimize-images\] sharp is not installed/.test(strictRes.stderr),
+    "missing sharp exits 1 when --require-sharp is passed"
+  );
+
+  const netlifyEnv = { ...process.env, CI: "true", NETLIFY: "true" };
+  const netlifyRes = spawnSync(process.execPath, ["-e", missingSharpLoader], {
+    cwd: rootDir,
+    env: netlifyEnv,
+    encoding: "utf8"
+  });
+  check(
+    netlifyRes.status === 0 && /skipping image optimization/.test(netlifyRes.stderr),
+    "missing sharp degrades gracefully (exit 0) when NETLIFY=true"
+  );
+
+  /* 9. Verify .github/workflows/cms-publish.yml runs incremental optimize-images.js */
+  const cmsWorkflow = fs.readFileSync(
+    path.join(rootDir, ".github", "workflows", "cms-publish.yml"),
+    "utf8"
+  );
+  const cmsWorkflowCode = cmsWorkflow
+    .split("\n")
+    .filter((line) => !/^\s*#/.test(line))
+    .join("\n");
+  check(
+    !cmsWorkflowCode.includes("optimize-images.js --check"),
+    "cms-publish.yml must not pass --check to optimize-images.js"
+  );
+  check(
+    /run_content_qa\(\)\s*\{[\s\S]*?node scripts\/optimize-images\.js &&\s*\n[\s\S]*?node scripts\/build-site-data\.js &&\s*\n[\s\S]*?node scripts\/qa-check\.js/.test(
+      cmsWorkflowCode
+    ),
+    "cms-publish.yml run_content_qa must run incremental optimize-images.js before build-site-data.js and qa-check.js"
+  );
+  check(
+    /Compile Data & Run Sanity Gates[\s\S]*?node scripts\/optimize-images\.js[\s\S]*?node scripts\/build-site-data\.js[\s\S]*?git add -A[\s\S]*?git commit/.test(
+      cmsWorkflowCode
+    ),
+    "cms-publish.yml compile step must run incremental optimize-images.js before build-site-data.js and git add -A && git commit"
+  );
+  check(
+    /clean_working_tree\(\)\s*\{[\s\S]*?git checkout -q -- \.[\s\S]*?git clean -q -fd/.test(
+      cmsWorkflowCode
+    ),
+    "cms-publish.yml must preserve clean_working_tree (git checkout -q -- . and git clean -q -fd)"
+  );
 
   console.log(`\noptimize-images.test.js: ${passed} passed, ${failed} failed`);
   process.exit(failed ? 1 : 0);

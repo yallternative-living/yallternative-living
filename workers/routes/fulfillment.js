@@ -87,6 +87,7 @@ import { ensureSchema } from "../state/migrations.js";
 import { loadProductIndex } from "../state/site-data.js";
 import { inventoryRows, syncFromCatalog, UNTRACKED_SEED } from "../state/inventory.js";
 import { pendingRestockCounts } from "../state/restock-signups.js";
+import { listOpenChangeRequestsBySessions } from "../state/change-requests.js";
 import { isOptionCounted, resolveUnit, splitUnitId, unitsOf } from "../state/stock-units.js";
 import { tellRegister } from "./inventory.js";
 
@@ -671,15 +672,32 @@ export async function handleUnfulfilledOrders(request, env, origin) {
   const truncated = rows.length > MAX_FULFILLMENT_ORDERS;
   const orders = truncated ? rows.slice(0, MAX_FULFILLMENT_ORDERS) : rows;
 
-  // Resolve all distinct email hashes in one batched D1 query instead of N+1.
-  const emailMap = await emailsForHashes(
-    env.STATE_DB,
-    orders.map((o) => o.email_hash).filter(Boolean)
-  );
+  // Resolve all distinct email hashes and any open pre-fulfillment hold
+  // requests in batched D1 queries instead of N+1 loops.
+  const [emailMap, holdMap] = await Promise.all([
+    emailsForHashes(
+      env.STATE_DB,
+      orders.map((o) => o.email_hash).filter(Boolean)
+    ),
+    listOpenChangeRequestsBySessions(
+      env.STATE_DB,
+      orders.map((o) => o.session_id).filter(Boolean)
+    )
+  ]);
   for (const order of orders) {
     if (order.email_hash) {
       order.email = emailMap.get(order.email_hash) || "(unknown)";
     }
+    const openReq = order.session_id ? holdMap.get(order.session_id) : null;
+    order.fulfillment_hold = Boolean(openReq);
+    order.change_request = openReq
+      ? {
+          id: openReq.id,
+          request_type: openReq.requestType,
+          status: openReq.status,
+          created_at: openReq.createdAt
+        }
+      : null;
   }
 
   // Customer emails just left the building: say to whom, in the Worker log.
@@ -939,6 +957,8 @@ export async function handleFulfillOrder(request, env, origin) {
     if (!trackingUrl) throw new ClientError("tracking_url must be an http(s) link.");
   }
 
+  const shippedAt = new Date().toISOString().split("T")[0]; // YYYY-MM-DD
+
   if (useSessionFallback) {
     if (!env.STATE_DB) return json({ error: "No database available" }, 503, origin, env);
     const existing = await env.STATE_DB.prepare(
@@ -953,15 +973,14 @@ export async function handleFulfillOrder(request, env, origin) {
     await mergeShipmentBySession(env.STATE_DB, {
       sessionId: rawSessionId,
       status,
-      trackingUrl: trackingUrl || null
+      trackingUrl: trackingUrl || null,
+      shippedAt
     });
     console.log(
       `fulfillment: ${login || "(unknown login)"} set ${rawSessionId} ($0/no-PI) to ${status}`
     );
     return json({ success: true }, 200, origin, env);
   }
-
-  const shippedAt = new Date().toISOString().split("T")[0]; // YYYY-MM-DD
 
   const params = new URLSearchParams();
   params.append("metadata[fulfillment_status]", status);
@@ -989,7 +1008,8 @@ export async function handleFulfillOrder(request, env, origin) {
       await mergeShipment(env.STATE_DB, {
         paymentIntent: rawPaymentIntent,
         status,
-        trackingUrl: trackingUrl || null
+        trackingUrl: trackingUrl || null,
+        shippedAt
       });
     } catch (err) {
       console.warn("fulfillment: Stripe updated but immediate D1 sync failed:", err && err.message);

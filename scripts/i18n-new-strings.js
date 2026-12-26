@@ -132,6 +132,12 @@ const { spawnSync } = require("child_process");
    which copy is stale. Requiring it is safe -- the module only builds when it
    is the main module. */
 const build = require("./build-site-data.js");
+const {
+  templateIsSpecificEnough,
+  buildTemplateMatchers,
+  matchingTemplateKey,
+  readJsonIfPresent
+} = require("./lib/i18n-tooling.js");
 
 const ROOT = path.resolve(__dirname, "..");
 const EXTRACTOR = path.join(__dirname, "extract-i18n-strings.js");
@@ -145,12 +151,6 @@ const MANIFEST_PATH = "assets/data/i18n-runtime-strings.json";
    Node-only unit pool; the browser half is proved by the run recorded in
    TEST_INFRA.md instead.
    --------------------------------------------------------------- */
-
-function readJsonIfPresent(rel) {
-  const p = path.isAbsolute(rel) ? rel : path.join(ROOT, rel);
-  if (!fs.existsSync(p)) return null;
-  return JSON.parse(fs.readFileSync(p, "utf8"));
-}
 
 /** camelCase slug from the first four alphabetic words of a string. */
 function slugFromText(text) {
@@ -197,59 +197,6 @@ function assignKeys(texts, existingKeys, digestFn) {
     taken.add(key);
     return { key: key, text: text };
   });
-}
-
-/**
- * True when a tpl.* template has enough literal text of its own to be worth
- * matching against. See buildTemplateMatchers for why that matters.
- */
-function templateIsSpecificEnough(template) {
-  const literal = template.replace(/\{\w+\}/g, "");
-  if (literal.replace(/\s+/g, " ").trim().length >= 8) return true;
-  /* Anchored at both ends by literal text, so it cannot swallow a sentence
-     that merely contains the connective. */
-  return !/^\{\w+\}/.test(template) && !/\{\w+\}$/.test(template);
-}
-
-/**
- * Regexes for the tpl.* phrases. Same construction as the one in
- * scripts/extract-i18n-strings.js (which is a hand-run script with no exports
- * to import): escape the literal parts, turn each {placeholder} into a capture
- * group. Without it every finished template string -- one per product, per
- * gift-card amount -- looks like untranslated copy forever.
- */
-function buildTemplateMatchers(enPhrases) {
-  const matchers = [];
-  Object.keys(enPhrases || {}).forEach(function (key) {
-    if (key.indexOf("tpl.") !== 0) return;
-    const template = enPhrases[key];
-    if (typeof template !== "string" || template.indexOf("{") === -1) return;
-    /* A template that is placeholders either side of a two-letter connective
-       matches almost anything: tpl.variantFor ("{variant} for {product}")
-       accepts "Aromatherapy mist for the threshold." and tpl.bundleVariantLabel
-       ("{product} - {variant}") accepts any sentence with an em dash. Treating
-       those as coverage hides real untranslated copy, which is the one failure
-       mode this tool must not have, so they are not used as matchers. The
-       strings they legitimately describe are labels built out of catalog atoms
-       and get skipped by isCatalogComposite instead. */
-    if (!templateIsSpecificEnough(template)) return;
-    const escaped = template.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-    const pattern = escaped.replace(/\\\{(\w+)\\\}/g, "(.+?)");
-    try {
-      matchers.push({ key: key, regex: new RegExp("^" + pattern + "$", "u") });
-    } catch {
-      /* An unbuildable pattern just means this key cannot be recognised here.
-         It still fails loud in validateDictionaryCoverage if it is truly dead. */
-    }
-  });
-  return matchers;
-}
-
-function matchingTemplateKey(matchers, text) {
-  for (let i = 0; i < matchers.length; i++) {
-    if (matchers[i].regex.test(text)) return matchers[i].key;
-  }
-  return null;
 }
 
 /** Split "A, B (C, D), E" on top-level commas only, so an INCI list inside
@@ -761,6 +708,7 @@ function buildContext(payload) {
   return {
     enDoc: enDoc,
     basisDoc: basisDoc,
+    manifest: manifest,
     enValues: new Set(Object.values(enDoc.phrases)),
     manifestTexts: new Set(
       (manifest.strings || []).map(function (s) {
@@ -865,16 +813,16 @@ function withoutKeys(doc, field, keys) {
 }
 
 /**
- * Orphaned keys this tool may delete: bot-style auto.* keys only. Their
- * English is reachable nowhere -- the CMS copy they were minted from was
- * edited or removed -- so no translation of them can ever show again. A
- * hand-authored key that went unreachable is a human decision (the copy may
- * be coming back) and is only reported. This was scripts/i18n-translate.js's
- * job until the Gemini translation bot was retired on 2026-10-23.
+ * Orphaned keys this tool may delete: CMS-owned keys (`auto.*` and manual
+ * keys whose source is a CMS-editable file). Their English is reachable
+ * nowhere -- the CMS copy they came from was edited or removed -- so no
+ * translation of them can ever show again. A code-owned key that went
+ * unreachable is a human decision (the copy may be coming back) and is only
+ * reported.
  */
-function prunableOrphans(report) {
+function prunableOrphans(report, runtimeManifest) {
   return (report.orphaned || []).filter(function (key) {
-    return String(key).indexOf("auto.") === 0;
+    return build.isCmsOwnedKey(key, runtimeManifest);
   });
 }
 
@@ -886,7 +834,7 @@ function applyWrite(report, ctx, digestFn) {
     .map(function (e) {
       return { key: e.key, text: e.en };
     });
-  const prune = new Set(prunableOrphans(report));
+  const prune = new Set(prunableOrphans(report, ctx && ctx.manifest));
   if (!entries.length && !prune.size) return { written: 0, pruned: 0 };
   writeJson(EN_PATH, appendPhrases(withoutKeys(ctx.enDoc, "phrases", prune), entries));
   writeJson(BASIS_PATH, appendBasis(withoutKeys(ctx.basisDoc, "basis", prune), entries, digestFn));
@@ -956,7 +904,9 @@ function runCli(argv) {
     }
     if (result.pruned) {
       console.error(
-        "Removed " + result.pruned + " orphaned auto.* key(s) from every dictionary and the basis."
+        "Removed " +
+          result.pruned +
+          " orphaned CMS-owned key(s) from every dictionary and the basis."
       );
     }
     if (result.written) {

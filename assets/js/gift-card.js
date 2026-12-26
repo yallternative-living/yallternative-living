@@ -19,6 +19,14 @@
   var readJson = utils.readJsonSafely;
   var escapeHtml = utils.escapeHtml;
 
+  function say(key, vars, english) {
+    var out =
+      typeof window !== "undefined" && typeof window.YL_T === "function"
+        ? window.YL_T(key, vars || {})
+        : "";
+    return out && out !== key ? out : english;
+  }
+
   var presetBtns = document.querySelectorAll(".preset-btn");
   var customAmountGroup = document.getElementById("customAmountGroup");
   var customGiftAmount = document.getElementById("customGiftAmount");
@@ -43,37 +51,133 @@
 
   // --- Tab Switcher Logic ---
   if (tabPurchase && tabCheckBalance && purchasePanel && balancePanel) {
-    tabPurchase.addEventListener("click", function () {
-      tabPurchase.classList.add("btn-primary", "active");
-      tabPurchase.classList.remove("btn-outline");
-      tabCheckBalance.classList.remove("btn-primary", "active");
-      tabCheckBalance.classList.add("btn-outline");
+    function setAttr(el, name, value) {
+      if (el && typeof el.setAttribute === "function") el.setAttribute(name, value);
+    }
 
-      purchasePanel.style.display = "";
-      balancePanel.style.display = "none";
+    function activateTab(mode, options) {
+      var opts = options || {};
+      var isBalance = mode === "balance";
+      var activeTab = isBalance ? tabCheckBalance : tabPurchase;
+      var inactiveTab = isBalance ? tabPurchase : tabCheckBalance;
+
+      activeTab.classList.add("btn-primary", "active");
+      activeTab.classList.remove("btn-outline");
+      setAttr(activeTab, "aria-selected", "true");
+      setAttr(activeTab, "tabindex", "0");
+
+      inactiveTab.classList.remove("btn-primary", "active");
+      inactiveTab.classList.add("btn-outline");
+      setAttr(inactiveTab, "aria-selected", "false");
+      setAttr(inactiveTab, "tabindex", "-1");
+
+      purchasePanel.hidden = isBalance;
+      purchasePanel.style.display = isBalance ? "none" : "";
+      balancePanel.hidden = !isBalance;
+      balancePanel.style.display = isBalance ? "block" : "none";
+
+      if (opts.focusTab && typeof activeTab.focus === "function") {
+        activeTab.focus();
+      } else if (
+        isBalance &&
+        opts.focusInput &&
+        balanceInput &&
+        typeof balanceInput.focus === "function"
+      ) {
+        balanceInput.focus();
+      }
+    }
+
+    tabPurchase.addEventListener("click", function () {
+      activateTab("purchase");
     });
 
     tabCheckBalance.addEventListener("click", function () {
-      tabCheckBalance.classList.add("btn-primary", "active");
-      tabCheckBalance.classList.remove("btn-outline");
-      tabPurchase.classList.remove("btn-primary", "active");
-      tabPurchase.classList.add("btn-outline");
+      activateTab("balance", { focusInput: true });
+    });
 
-      purchasePanel.style.display = "none";
-      balancePanel.style.display = "block";
-      if (balanceInput) balanceInput.focus();
+    function onTabKeydown(currentMode, e) {
+      var key = e && e.key;
+      if (key === "ArrowRight" || key === "ArrowLeft") {
+        if (typeof e.preventDefault === "function") e.preventDefault();
+        activateTab(currentMode === "purchase" ? "balance" : "purchase", { focusTab: true });
+      } else if (key === "Home") {
+        if (typeof e.preventDefault === "function") e.preventDefault();
+        activateTab("purchase", { focusTab: true });
+      } else if (key === "End") {
+        if (typeof e.preventDefault === "function") e.preventDefault();
+        activateTab("balance", { focusTab: true });
+      }
+    }
+
+    tabPurchase.addEventListener("keydown", function (e) {
+      onTabKeydown("purchase", e);
+    });
+    tabCheckBalance.addEventListener("keydown", function (e) {
+      onTabKeydown("balance", e);
     });
   }
 
   // --- Live Balance Lookup Logic ---
   if (balanceForm && balanceInput && balanceResult) {
+    var balanceLookupInFlight = false;
+
+    function setBalanceInputInvalid(msg) {
+      balanceResult.hidden = false;
+      balanceResult.innerHTML = errorBox(msg);
+      if (typeof balanceInput.setAttribute === "function") {
+        balanceInput.setAttribute("aria-invalid", "true");
+        balanceInput.setAttribute("aria-describedby", "giftCardBalanceResult");
+      }
+    }
+
+    function clearBalanceInputInvalid() {
+      if (typeof balanceInput.removeAttribute === "function") {
+        balanceInput.removeAttribute("aria-invalid");
+        balanceInput.removeAttribute("aria-describedby");
+      }
+    }
+
+    function finishBalanceLookup() {
+      balanceLookupInFlight = false;
+      if (checkBalanceBtn) {
+        if (typeof checkBalanceBtn.removeAttribute === "function") {
+          checkBalanceBtn.removeAttribute("aria-disabled");
+        }
+        checkBalanceBtn.textContent = "Check Balance";
+      }
+    }
+
+    if (typeof balanceInput.addEventListener === "function") {
+      balanceInput.addEventListener("input", clearBalanceInputInvalid);
+    }
+
+    if (checkBalanceBtn && typeof checkBalanceBtn.addEventListener === "function") {
+      checkBalanceBtn.addEventListener("click", function (e) {
+        if (balanceLookupInFlight && e && typeof e.preventDefault === "function") {
+          e.preventDefault();
+        }
+      });
+    }
+
     balanceForm.addEventListener("submit", function (e) {
       e.preventDefault();
+      if (balanceLookupInFlight) return;
+
       var rawCode = normalizeGiftCardCode(balanceInput.value);
-      if (!rawCode) return;
+      if (!rawCode) {
+        setBalanceInputInvalid("Please enter a gift card code (for example, YALL-XXXX-XXXX-XXXX).");
+        if (typeof balanceInput.focus === "function") balanceInput.focus();
+        return;
+      }
+
+      clearBalanceInputInvalid();
+      balanceLookupInFlight = true;
 
       if (checkBalanceBtn) {
-        checkBalanceBtn.disabled = true;
+        if (typeof checkBalanceBtn.setAttribute === "function") {
+          checkBalanceBtn.setAttribute("aria-disabled", "true");
+        }
         checkBalanceBtn.textContent = "Checking...";
       }
 
@@ -91,10 +195,7 @@
       })
         .then(function (out) {
           var data = out.isJson ? out.data : null;
-          if (checkBalanceBtn) {
-            checkBalanceBtn.disabled = false;
-            checkBalanceBtn.textContent = "Check Balance";
-          }
+          finishBalanceLookup();
 
           if (out.status === 429) {
             // Rate-limited, not rejected. "Not found" here would send the
@@ -106,6 +207,7 @@
               "We couldn't check the balance just now. Your card is fine; please try again in a moment."
             );
           } else if (data && data.valid && data.balance > 0) {
+            clearBalanceInputInvalid();
             // Server-supplied text, interpolated into innerHTML: escape it.
             var formatted = escapeHtml(data.formattedBalance || money(data.balance));
             var initial = data.initialAmount
@@ -175,13 +277,14 @@
               });
             }
           } else if (data && data.valid && data.balance === 0) {
+            clearBalanceInputInvalid();
             balanceResult.innerHTML =
               '<div style="background: var(--ink-2); border: 1px solid var(--hide); border-radius: var(--radius); padding: 14px; margin-top: 12px; text-align: center;">' +
               '  <p style="margin: 0; color: var(--rose-text); font-weight: 600;">Card Fully Redeemed</p>' +
               '  <p class="muted" style="font-size: 0.82rem; margin: 4px 0 0 0;">This gift code has a remaining balance of <strong>$0</strong>.</p>' +
               "</div>";
           } else {
-            balanceResult.innerHTML = errorBox(
+            setBalanceInputInvalid(
               data && typeof data.error === "string" && /format/i.test(data.error)
                 ? "That code doesn't look right. It should read YALL-XXXX-XXXX-XXXX (dashes optional)."
                 : "We couldn't find a gift card with that code. Check the code in your gift email and try again."
@@ -189,10 +292,7 @@
           }
         })
         .catch(function () {
-          if (checkBalanceBtn) {
-            checkBalanceBtn.disabled = false;
-            checkBalanceBtn.textContent = "Check Balance";
-          }
+          finishBalanceLookup();
           balanceResult.innerHTML = errorBox("Network error checking balance. Please try again.");
         });
     });
@@ -361,7 +461,14 @@
         : customGiftAmount && customGiftAmount.value
           ? parseInt(customGiftAmount.value, 10)
           : 25;
-    renderGiftButtonText(isNaN(initialAmount) ? 25 : initialAmount);
+    var resolvedAmount = isNaN(initialAmount) ? 25 : initialAmount;
+    if (resolvedAmount < 10) resolvedAmount = 10;
+    if (resolvedAmount > 500) resolvedAmount = 500;
+    var initialStickyPrice = document.querySelector("#pdpStickyBar .pdp-sticky-price");
+    if (initialStickyPrice) {
+      initialStickyPrice.textContent = "$" + resolvedAmount;
+    }
+    renderGiftButtonText(resolvedAmount);
   })();
 
   /**
@@ -413,11 +520,6 @@
 
   if (customGiftAmount) {
     var amountNote = document.getElementById("customGiftAmountNote");
-
-    function say(key, vars, english) {
-      var out = typeof window.YL_T === "function" ? window.YL_T(key, vars || {}) : "";
-      return out && out !== key ? out : english;
-    }
 
     /**
      * Updates helper text describing custom gift card denomination constraints.
@@ -500,6 +602,9 @@
   }
   if (giftSenderName) {
     giftSenderName.addEventListener("input", function () {
+      var err = document.getElementById("giftSenderNameError");
+      if (err) err.hidden = true;
+      giftSenderName.removeAttribute("aria-invalid");
       addGiftCardBtn.setAttribute("data-item-custom3-value", giftSenderName.value.trim());
     });
   }
@@ -524,30 +629,36 @@
     if (giftRecipientEmail && !recipientEmailOk(giftRecipientEmail.value)) {
       if (emailError) {
         emailError.textContent = giftRecipientEmail.value.trim()
-          ? "That doesn't look like an email address."
-          : "Add the recipient's email so we know where to send the card.";
+          ? say("gift.invalidEmail", null, "That doesn't look like an email address.")
+          : say(
+              "gift.missingEmail",
+              null,
+              "Add the recipient's email so we know where to send the card."
+            );
         emailError.hidden = false;
       }
       giftRecipientEmail.setAttribute("aria-invalid", "true");
       giftRecipientEmail.focus();
-      /* The browser's own bubble only when the browser agrees there is a
-         problem; for an address it accepts and the Worker does not
-         ("mama@gmail") reportValidity() would say nothing, and the message
-         above (role="alert", tied to the field by aria-describedby) is the
-         whole explanation. */
-      if (
-        typeof giftRecipientEmail.checkValidity === "function" &&
-        !giftRecipientEmail.checkValidity() &&
-        typeof giftRecipientEmail.reportValidity === "function"
-      ) {
-        giftRecipientEmail.reportValidity();
-      }
       e.stopPropagation();
       e.preventDefault();
       return;
     }
-    if (giftSenderName && !giftSenderName.checkValidity()) {
-      giftSenderName.reportValidity();
+    var senderError = document.getElementById("giftSenderNameError");
+    if (
+      giftSenderName &&
+      (!giftSenderName.value.trim() ||
+        (typeof giftSenderName.checkValidity === "function" && !giftSenderName.checkValidity()))
+    ) {
+      if (senderError) {
+        senderError.textContent = say(
+          "gift.missingSenderName",
+          null,
+          "Add your name so they know who the gift card is from."
+        );
+        senderError.hidden = false;
+      }
+      giftSenderName.setAttribute("aria-invalid", "true");
+      giftSenderName.focus();
       e.stopPropagation();
       e.preventDefault();
       return;

@@ -535,8 +535,12 @@ assert(
     JSON.parse(b.replace(/^<script[^>]*>/, "").replace(/<\/script>$/, ""))
   );
   assert(
-    parsed.some((ld) => ld["@type"] === "Product" && ld.offers),
-    "PDP carries Product JSON-LD with offers"
+    parsed.some(
+      (ld) =>
+        (ld["@type"] === "Product" && ld.offers) ||
+        (ld["@type"] === "ProductGroup" && Array.isArray(ld.hasVariant) && ld.hasVariant.length > 1)
+    ),
+    "PDP carries Product or ProductGroup JSON-LD with offers"
   );
   assert(
     parsed.some((ld) => ld["@type"] === "BreadcrumbList"),
@@ -655,12 +659,12 @@ assert(
   );
 })();
 
-/* "Size & fit guide" beside an apparel page's size pills. The fit notes live
-   in a closed accordion well below them and nothing said so. */
+/* "Fit notes & sizing help" (uncharted) vs "Size & fit guide" (charted)
+   beside an apparel page's size pills. */
 (function () {
   const tee = {
     id: "fit-tee",
-    name: "Fit Tee",
+    name: "Y'allternative Fit Tee",
     category: "apparel",
     price: 30,
     image: "assets/img/x.jpg",
@@ -673,12 +677,15 @@ assert(
     "https://yallternativeliving.com",
     "Apparel"
   );
-  const link = '<a class="pdp-size-guide-link" href="#pdpFitGuide">Size &amp; fit guide</a>';
+  const link = '<a class="pdp-size-guide-link" href="#pdpFitGuide">Fit notes &amp; sizing help</a>';
   const group = teePdp.slice(
     teePdp.indexOf('<fieldset class="pdp-variant-group'),
     teePdp.indexOf("</fieldset>")
   );
-  assert(group.indexOf(link) !== -1, "apparel PDP: the size & fit link sits in the size group");
+  assert(
+    group.indexOf(link) !== -1 && group.indexOf("Size &amp; fit guide") === -1,
+    "uncharted apparel PDP: renders Fit notes & sizing help instead of Size & fit guide"
+  );
   assert(
     group.indexOf(link) > group.lastIndexOf('type="radio"') &&
       group.indexOf("<legend>") < group.indexOf(link) &&
@@ -695,6 +702,17 @@ assert(
       teePdp
     ),
     "the link's target is the How to Wear & Fit accordion"
+  );
+  const expectedMailto =
+    'href="mailto:hello@yallternativeliving.com?subject=Measurement%20request%3A%20Y&#39;allternative%20Fit%20Tee"';
+  assert(
+    teePdp.indexOf('class="pdp-fit-help"') !== -1 &&
+      teePdp.indexOf("Need exact measurements?") !== -1 &&
+      teePdp.indexOf(expectedMailto) !== -1 &&
+      teePdp.indexOf('href="../contact.html">Contact form</a>') !== -1 &&
+      teePdp.indexOf("customer covers exchange shipping") !== -1 &&
+      teePdp.indexOf('href="../policies.html">Full shipping &amp; returns policy</a>') !== -1,
+    "uncharted apparel PDP: includes measurement-inquiry fallback with encoded/escaped mailto, contact link, and exchange-shipping policy notice"
   );
   assert(
     /value="S"[^>]* data-sold-out="true">/.test(group) &&
@@ -715,13 +733,16 @@ assert(
   assert(
     chartedPdp.indexOf('href="#pdpSizeChart">Size &amp; fit guide</a>') !== -1 &&
       chartedPdp.indexOf('<section class="pdp-size-chart" id="pdpSizeChart"') !== -1 &&
-      chartedPdp.indexOf('id="pdpFitGuide"') === -1,
-    "a product with a size chart links to the chart instead of the accordion"
+      chartedPdp.indexOf('id="pdpFitGuide"') === -1 &&
+      chartedPdp.indexOf('class="pdp-fit-help"') === -1,
+    "a product with a size chart links to the chart as Size & fit guide and omits the uncharted fallback"
   );
 
   assert(
-    deltaPdp.indexOf("pdp-size-guide-link") === -1 && deltaPdp.indexOf('id="pdpFitGuide"') === -1,
-    "a non-apparel PDP with a Size picker gets no size & fit link and no stray target id"
+    deltaPdp.indexOf("pdp-size-guide-link") === -1 &&
+      deltaPdp.indexOf('id="pdpFitGuide"') === -1 &&
+      deltaPdp.indexOf('class="pdp-fit-help"') === -1,
+    "a non-apparel PDP with a Size picker gets no fit link, no stray target id, and no sizing fallback"
   );
   const bare = Object.assign({}, tee, { id: "fit-tee-bare" });
   delete bare.usageGuide;
@@ -856,18 +877,20 @@ eq(
   "generateProductJsonLd derives aggregateRating from productReviews when product.rating is unset"
 );
 
-// Variant-price product JSON-LD
+// Multi-variant product JSON-LD -> ProductGroup with hasVariant
 const variantProd = {
   id: "potion-var",
   name: "Magic Potion",
   category: "potions",
   price: 20.0,
+  blurb: "Hand-poured in a 2 oz bottle.",
   image: "assets/img/potion.jpg",
   variants: {
+    name: "Size",
     options: [
-      { label: "1oz", priceDelta: -5.0 },
-      { label: "2oz", priceDelta: 0 },
-      { label: "4oz", priceDelta: 10.0 }
+      { label: "1 oz", priceDelta: -5.0 },
+      { label: "2 oz", priceDelta: 0 },
+      { label: "4 oz", priceDelta: 10.0, soldOut: true }
     ]
   },
   rating: {
@@ -881,10 +904,36 @@ const variantLd = buildScript.generateProductJsonLd(
   "https://yallternativeliving.com",
   "Potions & Mists"
 );
-eq(variantLd.offers["@type"], "AggregateOffer", "Variant product generates AggregateOffer schema");
-eq(variantLd.offers.lowPrice, "15.00", "AggregateOffer lowPrice matches min variant");
-eq(variantLd.offers.highPrice, "30.00", "AggregateOffer highPrice matches max variant");
-eq(variantLd.offers.offerCount, 3, "AggregateOffer offerCount matches option count");
+eq(variantLd["@type"], "ProductGroup", "Multi-variant product generates ProductGroup schema");
+eq(variantLd.productGroupID, "potion-var", "ProductGroup productGroupID matches product id");
+eq(
+  variantLd.variesBy,
+  ["https://schema.org/size"],
+  "Size variant maps variesBy to https://schema.org/size"
+);
+eq(variantLd.hasVariant.length, 3, "ProductGroup hasVariant matches option count");
+eq(variantLd.hasVariant[0]["@type"], "Product", "hasVariant entries have @type Product");
+eq(variantLd.hasVariant[0].sku, "potion-var-1-oz", "hasVariant sku matches feed g:id format");
+eq(
+  variantLd.hasVariant[0].url,
+  "https://yallternativeliving.com/products/potion-var.html?variant=1%20oz",
+  "hasVariant url includes encoded ?variant= parameter"
+);
+eq(variantLd.hasVariant[0].size, "1 oz", "Size variant attaches size property on hasVariant");
+eq(
+  variantLd.hasVariant[0].description,
+  "Hand-poured in a 1 oz bottle.",
+  "Size variant substitutes active size in hasVariant description"
+);
+eq(variantLd.hasVariant[0].offers["@type"], "Offer", "hasVariant carries individual Offer");
+eq(variantLd.hasVariant[0].offers.price, "15.00", "hasVariant Offer price matches min variant");
+eq(variantLd.hasVariant[1].offers.price, "20.00", "hasVariant Offer price matches base variant");
+eq(variantLd.hasVariant[2].offers.price, "30.00", "hasVariant Offer price matches max variant");
+eq(
+  variantLd.hasVariant[2].offers.availability,
+  "https://schema.org/OutOfStock",
+  "soldOut variant Offer reports OutOfStock"
+);
 eq(
   variantLd.aggregateRating,
   {
@@ -894,7 +943,36 @@ eq(
     bestRating: "5",
     worstRating: "1"
   },
-  "generateProductJsonLd attaches AggregateRating when rating data exists"
+  "generateProductJsonLd attaches AggregateRating at the ProductGroup level"
+);
+
+// Non-Size multi-variant (e.g., Gift Card with Amount) omits variesBy, size, shippingDetails, and returnPolicy
+const giftCardGroupLd = buildScript.generateProductJsonLd(
+  {
+    id: "yallternative-gift-card",
+    name: "Digital Gift Card",
+    category: "gift-cards",
+    price: 10,
+    image: "assets/img/gift-card.png",
+    variants: {
+      name: "Amount",
+      options: [
+        { label: "Preset $10", priceDelta: 0 },
+        { label: "Preset $50", priceDelta: 40 }
+      ]
+    }
+  },
+  "https://yallternativeliving.com",
+  "Gift Cards"
+);
+eq(giftCardGroupLd["@type"], "ProductGroup", "Gift card with multiple amounts emits ProductGroup");
+eq(giftCardGroupLd.variesBy, undefined, "Amount variant omits unsupported variesBy property");
+eq(giftCardGroupLd.hasVariant[0].size, undefined, "Amount variant omits size property");
+assert(
+  giftCardGroupLd.hasVariant.every(
+    (v) => !v.offers.shippingDetails && !v.offers.hasMerchantReturnPolicy
+  ),
+  "Gift card omits shippingDetails and hasMerchantReturnPolicy on every variant Offer"
 );
 
 // Out of stock product
@@ -1148,6 +1226,136 @@ assert(
   "the real content.json values pass validation"
 );
 assert(!siteIdsRejected({ umamiWebsiteId: "" }), "empty ids mean 'not configured'");
+assert(
+  !siteIdsRejected({
+    stripePublishableKey: "",
+    turnstileSiteKey: ""
+  }),
+  "empty stripePublishableKey and turnstileSiteKey pass validation"
+);
+assert(
+  !siteIdsRejected({
+    stripePublishableKey: "pk_live_51AbCdEfGhIjKlMnOpQrStUvWxYz1234567890",
+    turnstileSiteKey: "0x4AAAAAAGXyowaK4IwhuFdn"
+  }),
+  "valid pk_live_ Stripe key and 0x4... Turnstile key pass validation"
+);
+assert(
+  !siteIdsRejected({
+    stripePublishableKey: "pk_test_1234567890abcdef",
+    turnstileSiteKey: "1x00000000000000000000AA"
+  }),
+  "valid pk_test_ Stripe key and Cloudflare 1x test Turnstile key pass validation"
+);
+assert(
+  siteIdsRejected({ stripePublishableKey: "sk_live_51SecretKeyShouldNeverShip123456" }),
+  "build refuses a Stripe sk_live_ secret key"
+);
+assert(
+  siteIdsRejected({ stripePublishableKey: "sk_test_51SecretTestKeyShouldNeverShip123456" }),
+  "build refuses a Stripe sk_test_ secret key"
+);
+assert(
+  siteIdsRejected({ stripePublishableKey: "rk_live_51RestrictedKeyShouldNeverShip123456" }),
+  "build refuses a Stripe rk_live_ restricted key"
+);
+assert(
+  siteIdsRejected({ stripePublishableKey: "rk_test_51RestrictedTestKeyShouldNeverShip123456" }),
+  "build refuses a Stripe rk_test_ restricted key"
+);
+assert(
+  siteIdsRejected({ stripePublishableKey: "not-a-stripe-key" }),
+  "build refuses a malformed stripePublishableKey"
+);
+assert(
+  siteIdsRejected({ turnstileSiteKey: "not-a-turnstile-key" }),
+  "build refuses a malformed turnstileSiteKey"
+);
+assert(
+  siteIdsRejected({ turnstileSiteKey: '0x4AAAAAAGXyowaK4IwhuFdn" onclick="alert(1)' }),
+  "build refuses a Turnstile key carrying markup"
+);
+
+/* Build-time auto-slug fallbacks for volumePricing, socialFeed, and quiz */
+{
+  const rules = [
+    { id: "", name: "2 oz Salve Multi-Buy" },
+    { id: "salves-2oz", name: "2 oz Salve Multi-Buy" },
+    { id: "  ", name: "2 oz Salve Multi-Buy" }
+  ];
+  buildScript.assignVolumePricingIds(rules);
+  eq(
+    rules[0].id,
+    "2-oz-salve-multi-buy",
+    "assignVolumePricingIds generates slug for blank deal id"
+  );
+  eq(rules[1].id, "salves-2oz", "assignVolumePricingIds preserves existing deal id");
+  eq(rules[2].id, "2-oz-salve-multi-buy-2", "assignVolumePricingIds deduplicates deal ids");
+
+  const feed = {
+    posts: [
+      { id: "", caption: "Fresh lavender salve batch!" },
+      { id: "fresh-lavender-salve-batch", caption: "Existing post with same slug" },
+      { id: "", caption: "" }
+    ]
+  };
+  buildScript.assignSocialFeedIds(feed);
+  eq(
+    feed.posts[0].id,
+    "fresh-lavender-salve-batch-2",
+    "assignSocialFeedIds avoids colliding with existing id later in the list"
+  );
+  eq(
+    feed.posts[1].id,
+    "fresh-lavender-salve-batch",
+    "assignSocialFeedIds preserves existing post id"
+  );
+  eq(
+    feed.posts[2].id,
+    "social-3",
+    "assignSocialFeedIds falls back to social-<n> when caption empty"
+  );
+
+  const quiz = {
+    questions: [
+      {
+        id: "vibe",
+        name: "quiz-vibe",
+        title: "Step 1",
+        options: [
+          { value: "gothic-calm", label: "Southern Gothic Calm" },
+          { value: "", label: "Forest Dusk" }
+        ]
+      },
+      {
+        id: "",
+        name: "",
+        title: "Preferred Scent",
+        options: [
+          { value: "", label: "Woodsy & Earthy" },
+          { value: "", label: "Woodsy & Earthy" }
+        ]
+      }
+    ]
+  };
+  buildScript.assignQuizIds(quiz);
+  eq(quiz.questions[0].id, "vibe", "assignQuizIds preserves existing question id");
+  eq(quiz.questions[0].name, "quiz-vibe", "assignQuizIds preserves existing question name");
+  eq(
+    quiz.questions[0].options[0].value,
+    "gothic-calm",
+    "assignQuizIds preserves existing option value"
+  );
+  eq(quiz.questions[0].options[1].value, "forest-dusk", "assignQuizIds fills blank option value");
+  eq(quiz.questions[1].id, "preferred-scent", "assignQuizIds fills blank question id");
+  eq(quiz.questions[1].name, "quiz-preferred-scent", "assignQuizIds fills blank question name");
+  eq(quiz.questions[1].options[0].value, "woodsy-earthy", "assignQuizIds fills new option value");
+  eq(
+    quiz.questions[1].options[1].value,
+    "woodsy-earthy-2",
+    "assignQuizIds deduplicates option values within a question"
+  );
+}
 
 /* ---------- ratings, availability, meta truncation ---------- */
 eq(buildScript.clampRating(500, 5), 5, "clampRating caps a rating at 5");
@@ -1458,9 +1666,12 @@ assert(
     fs.readFileSync(path.join(__dirname, "../assets/data/quiz.json"), "utf8")
   );
   const shippedConcerns = {};
-  JSON.parse(
-    fs.readFileSync(path.join(__dirname, "../assets/data/catalog-config.json"), "utf8")
-  ).concerns.forEach(function (c) {
+  const shippedCatalog = JSON.parse(
+    fs.readFileSync(path.join(__dirname, "../assets/data/products.json"), "utf8")
+  );
+  // As the build does it: an answer whose vibe was deleted lets go of it first.
+  buildScript.dropRemovedProducts(Object.assign({ quiz: shippedQuiz }, shippedCatalog));
+  shippedCatalog.concerns.forEach(function (c) {
     shippedConcerns[c.id] = c;
   });
   assert(
@@ -2049,14 +2260,14 @@ assert(
 })();
 
 // ---------------------------------------------------------------------------
-// The dictionary gate's two speeds: hard for hand-authored keys, a warning for
-// the bot's own auto.* keys.
+// The dictionary gate's two speeds: hard for code-owned keys, a warning for
+// CMS-owned keys (`auto.*` and CMS-sourced manual keys / manifest entries).
 //
 // This is the one relaxation in validateDictionaryCoverage and it needs both
 // branches pinned, because the failure mode of getting it wrong is silent in
-// opposite directions: too strict and every CMS product edit emails the owner a
-// failed deploy; too loose and a dead hand-written dictionary entry ships
-// unnoticed, which is the exact bug rules 1 and 4 were written for.
+// opposite directions: too strict and every CMS copy edit rolls back the
+// publish; too loose and a dead code-owned UI string ships unnoticed, which
+// is the exact bug rules 1 and 4 were written for.
 //
 // Reachability is satisfied through the runtime manifest rather than by
 // hunting for a string that happens to be in a built page, so these cases do
@@ -2064,16 +2275,16 @@ assert(
 // ---------------------------------------------------------------------------
 (function dictionaryGateSpeeds() {
   const LANGS = ["es"];
-  const REACHABLE = "Free shipping on orders of $40 or more";
+  const REACHABLE = "Your Cart";
   const UNREACHABLE = "zzz this sentence is on no page and in no manifest zzz";
 
   /* A manifest entry the gate can verify: `source` must exist and every
-     `verify` fragment must still be in it. package.json is a committed file
-     whose name field is not going anywhere. */
+     `verify` fragment must still be in it. package.json is a committed
+     code-owned file whose name field is not going anywhere. */
   const manifest = {
     strings: [
       {
-        key: "announcement.shipping",
+        key: "cart.title",
         text: REACHABLE,
         source: "package.json",
         verify: ['"name"']
@@ -2104,7 +2315,7 @@ assert(
     return { basis: basis };
   }
 
-  function run(phrases, basisOverrides) {
+  function run(phrases, basisOverrides, customManifest) {
     const warned = [];
     const realWarn = console.warn;
     const realLog = console.log;
@@ -2116,7 +2327,7 @@ assert(
     try {
       buildScript.validateDictionaryCoverage(
         localesWith(phrases),
-        manifest,
+        customManifest || manifest,
         basisFor(phrases, basisOverrides)
       );
     } catch (err) {
@@ -2135,25 +2346,104 @@ assert(
     "isBotManagedKey recognises the auto.* namespace and nothing else"
   );
 
+  assert(
+    typeof buildScript.isCmsDataSource === "function" &&
+      buildScript.isCmsDataSource("assets/data/content.json") &&
+      buildScript.isCmsDataSource("assets/data/quiz.json") &&
+      buildScript.isCmsDataSource("assets/data/catalog-config.json") &&
+      buildScript.isCmsDataSource("assets/data/products.json") &&
+      buildScript.isCmsDataSource("assets/data/products/sleep-salve.json") &&
+      buildScript.isCmsDataSource("assets/data/journal/sample.json") &&
+      !buildScript.isCmsDataSource("assets/js/cart.js") &&
+      !buildScript.isCmsDataSource("assets/js/main.js") &&
+      !buildScript.isCmsDataSource("assets/data/locales/en.json") &&
+      !buildScript.isCmsDataSource("assets/data/i18n-runtime-strings.json") &&
+      !buildScript.isCmsDataSource("index.html"),
+    "isCmsDataSource classifies CMS-editable data files and excludes code and locale files"
+  );
+
+  assert(
+    typeof buildScript.isCmsOwnedKey === "function" &&
+      buildScript.isCmsOwnedKey("auto.x.aaaaaa") &&
+      buildScript.isCmsOwnedKey("home.heroTitle") &&
+      buildScript.isCmsOwnedKey("announcement.shipping") &&
+      buildScript.isCmsOwnedKey("pdp.shippingNote") &&
+      buildScript.isCmsOwnedKey("quiz.title") &&
+      buildScript.isCmsOwnedKey("faq.qShipFrom") &&
+      buildScript.isCmsOwnedKey("custom.cmsManifestKey", {
+        strings: [{ key: "custom.cmsManifestKey", source: "assets/data/content.json" }]
+      }) &&
+      !buildScript.isCmsOwnedKey("nav.shop") &&
+      !buildScript.isCmsOwnedKey("cart.title") &&
+      !buildScript.isCmsOwnedKey("cart.empty"),
+    "isCmsOwnedKey classifies auto.*, CMS-owned manual keys, and CMS manifest entries only"
+  );
+
   /* Control: a clean dictionary passes and warns about nothing. Without this
      every assertion below could be passing for the wrong reason. */
-  const clean = run({ "announcement.shipping": REACHABLE });
+  const clean = run({ "cart.title": REACHABLE });
   assert(clean.error === null, "a clean dictionary passes the gate");
   assert(clean.warned === "", "and produces no warning");
 
-  // Rule 1, hand-authored: unreachable is still a hard failure.
+  /* Text the owner edits in /admin. Rewording the homepage headline used to
+     fail this gate, so her save never published (2026-12-11). */
+  (function cmsOwnedText() {
+    const owned = buildScript.cmsOwnedKeys(
+      { "home.title": "New words", "home.old": "Gone", "nav.x": "Menu", "auto.a.b": "New words" },
+      ["home.old", "left.the.dictionary"],
+      ["New words", "The Menu is long"]
+    );
+    assert(
+      JSON.stringify(owned) === JSON.stringify(["home.old", "home.title"]),
+      "cmsOwnedKeys keeps a recorded key whose wording is gone, adds one the CMS holds, and " +
+        "claims neither a short word found inside other text nor a deleted key"
+    );
+    const phrases = { "announcement.shipping": REACHABLE, "home.title": UNREACHABLE };
+    const gate = function (cmsKeys) {
+      const realWarn = console.warn;
+      const realLog = console.log;
+      console.warn = console.log = function () {};
+      try {
+        buildScript.validateDictionaryCoverage(
+          localesWith(phrases),
+          manifest,
+          basisFor(phrases),
+          cmsKeys
+        );
+        return true;
+      } catch {
+        return false;
+      } finally {
+        console.warn = realWarn;
+        console.log = realLog;
+      }
+    };
+    assert(gate(new Set(["home.title"])), "reworded CMS text does not stop the build");
+    assert(!gate(new Set(["home.other"])), "...and any other unreachable key still does");
+    const recorded = require("../assets/data/i18n-cms-keys.json").keys;
+    assert(
+      ["home.heroTitle", "quiz.title", "announcement.shipping", "faq.whenShip"].every(
+        function (key) {
+          return recorded.includes(key);
+        }
+      ),
+      "the committed record holds the headline, the quiz, the announcement and the FAQ"
+    );
+  })();
+
+  // Rule 1, code-owned / hand-authored: unreachable is still a hard failure.
   const handUnreachable = run({
-    "announcement.shipping": REACHABLE,
+    "cart.title": REACHABLE,
     "nav.retired": UNREACHABLE
   });
   assert(
     handUnreachable.error !== null && handUnreachable.error.message.indexOf("nav.retired") !== -1,
-    "rule 1 still fails the build for an unreachable hand-authored key"
+    "rule 1 still fails the build for an unreachable code-owned key"
   );
 
   // Rule 1, bot-minted: unreachable is a warning that names the key.
   const botUnreachable = run({
-    "announcement.shipping": REACHABLE,
+    "cart.title": REACHABLE,
     "auto.retired.aaaaaa": UNREACHABLE
   });
   assert(botUnreachable.error === null, "rule 1 only warns for an unreachable auto.* key");
@@ -2162,41 +2452,125 @@ assert(
     "and the warning names the key rather than passing silently"
   );
 
-  // Rule 4, hand-authored: a stale digest is still a hard failure.
+  // Rule 1, CMS-owned manual key: unreachable is a warning that names the key.
+  const cmsManualUnreachable = run({
+    "cart.title": REACHABLE,
+    "home.heroTitle": UNREACHABLE
+  });
+  assert(
+    cmsManualUnreachable.error === null,
+    "rule 1 only warns for an unreachable CMS-owned manual key"
+  );
+  assert(
+    cmsManualUnreachable.warned.indexOf("home.heroTitle") !== -1,
+    "and the warning names the CMS-owned manual key"
+  );
+
+  // Rule 4, code-owned: a stale digest is still a hard failure.
   const handStale = run(
-    { "announcement.shipping": REACHABLE },
+    { "cart.title": REACHABLE },
     {
-      "announcement.shipping": "0000000000"
+      "cart.title": "0000000000"
     }
   );
   assert(
-    handStale.error !== null && handStale.error.message.indexOf("announcement.shipping") !== -1,
-    "rule 4 still fails the build for a hand-authored key whose English drifted"
+    handStale.error !== null && handStale.error.message.indexOf("cart.title") !== -1,
+    "rule 4 still fails the build for a code-owned key whose English drifted"
   );
 
   // Rule 4, bot-minted: a stale digest warns.
   const botStale = run(
-    { "announcement.shipping": REACHABLE, "auto.blurb.bbbbbb": REACHABLE },
+    { "cart.title": REACHABLE, "auto.blurb.bbbbbb": REACHABLE },
     { "auto.blurb.bbbbbb": "0000000000" }
   );
   assert(botStale.error === null, "rule 4 only warns for an auto.* key whose English drifted");
   assert(botStale.warned.indexOf("auto.blurb.bbbbbb") !== -1, "and the warning names that key too");
 
-  /* The combination the softening exists for: the owner edits a product blurb
-     in the CMS, so the old English is unreachable AND its digest is stale, on
-     the same key, in the same build, before the bot has run. */
+  // Rule 4, CMS-owned manual key: a stale digest warns.
+  const cmsManualStale = run(
+    { "cart.title": REACHABLE, "home.heroTitle": REACHABLE },
+    { "home.heroTitle": "0000000000" }
+  );
+  assert(
+    cmsManualStale.error === null,
+    "rule 4 only warns for a CMS-owned manual key whose English drifted"
+  );
+  assert(
+    cmsManualStale.warned.indexOf("home.heroTitle") !== -1,
+    "and the warning names that CMS-owned manual key too"
+  );
+
+  /* The combination the softening exists for: the owner edits copy in the CMS,
+     so the old English is unreachable AND its digest is stale, on the same key,
+     in the same build, before translations are synced. */
   const cmsEdit = run(
-    { "announcement.shipping": REACHABLE, "auto.blurb.cccccc": UNREACHABLE },
-    { "auto.blurb.cccccc": "0000000000" }
+    {
+      "cart.title": REACHABLE,
+      "auto.blurb.cccccc": UNREACHABLE,
+      "home.heroTitle": UNREACHABLE
+    },
+    { "auto.blurb.cccccc": "0000000000", "home.heroTitle": "0000000000" }
   );
   assert(
     cmsEdit.error === null,
-    "a CMS copy edit that trips rules 1 and 4 at once on a bot key does not fail the deploy"
+    "a CMS copy edit that trips rules 1 and 4 at once on CMS-owned keys does not fail the deploy"
   );
 
-  // Rules 2 and 3 stay hard for bot keys: those are never a timing artefact.
+  // Runtime manifest verification: CMS-sourced fragment mismatches warn; code-owned ones fail.
+  const cmsManifestMismatch = run(
+    {
+      "cart.title": REACHABLE,
+      "announcement.shipping": "Free shipping on orders of $40 or more",
+      "cart.freePocketSalve": "Free Handcrafted Pocket Salve"
+    },
+    null,
+    {
+      strings: [
+        manifest.strings[0],
+        {
+          key: "announcement.shipping",
+          text: "Free shipping on orders of $40 or more",
+          source: "assets/data/content.json",
+          verify: ["zzz edited announcement text no longer in content.json zzz"]
+        },
+        {
+          key: "cart.freePocketSalve",
+          text: "Free Handcrafted Pocket Salve",
+          source: "assets/data/products.json",
+          verify: ["zzz edited reward text no longer in products.json zzz"]
+        }
+      ]
+    }
+  );
+  assert(
+    cmsManifestMismatch.error === null,
+    "runtime manifest fragment mismatch warns (does not fail) for CMS-sourced entries"
+  );
+  assert(
+    cmsManifestMismatch.warned.indexOf("announcement.shipping") !== -1 &&
+      cmsManifestMismatch.warned.indexOf("cart.freePocketSalve") !== -1,
+    "and the manifest warning names the CMS-sourced entries"
+  );
+
+  const codeManifestMismatch = run({ "cart.title": REACHABLE }, null, {
+    strings: [
+      {
+        key: "cart.title",
+        text: REACHABLE,
+        source: "assets/js/cart.js",
+        verify: ["zzz missing code-owned UI string zzz"]
+      }
+    ]
+  });
+  assert(
+    codeManifestMismatch.error !== null &&
+      codeManifestMismatch.error.message.indexOf("cart.title") !== -1,
+    "runtime manifest fragment mismatch still fails the build for code-owned entries"
+  );
+
+  // Rules 2 and 3 stay hard for every key (auto.* and CMS-owned manual keys included).
   const missingLocale = (function () {
-    const phrases = { "announcement.shipping": REACHABLE, "auto.blurb.dddddd": REACHABLE };
+    const phrases = { "cart.title": REACHABLE, "auto.blurb.dddddd": REACHABLE };
     const locales = localesWith(phrases);
     locales.es.phrases["auto.blurb.dddddd"] = "";
     const realWarn = console.warn;
@@ -2219,8 +2593,33 @@ assert(
     "rule 2 is still a hard failure for an auto.* key missing a locale"
   );
 
+  const missingCmsManualLocale = (function () {
+    const phrases = { "cart.title": REACHABLE, "home.heroTitle": REACHABLE };
+    const locales = localesWith(phrases);
+    delete locales.es.phrases["home.heroTitle"];
+    const realWarn = console.warn;
+    const realLog = console.log;
+    console.warn = function () {};
+    console.log = function () {};
+    let error = null;
+    try {
+      buildScript.validateDictionaryCoverage(locales, manifest, basisFor(phrases));
+    } catch (err) {
+      error = err;
+    } finally {
+      console.warn = realWarn;
+      console.log = realLog;
+    }
+    return error;
+  })();
+  assert(
+    missingCmsManualLocale !== null &&
+      missingCmsManualLocale.message.indexOf("home.heroTitle") !== -1,
+    "rule 2 is still a hard failure for a CMS-owned manual key missing from es.json"
+  );
+
   const englishInLocale = (function () {
-    const phrases = { "announcement.shipping": REACHABLE, "auto.blurb.eeeeee": REACHABLE };
+    const phrases = { "cart.title": REACHABLE, "auto.blurb.eeeeee": REACHABLE };
     const locales = localesWith(phrases);
     locales.es.phrases["auto.blurb.eeeeee"] = REACHABLE;
     const realWarn = console.warn;
@@ -2241,6 +2640,31 @@ assert(
   assert(
     englishInLocale !== null && englishInLocale.message.indexOf("auto.blurb.eeeeee") !== -1,
     "rule 3 is still a hard failure for an auto.* key left in English"
+  );
+
+  const englishCmsManualInLocale = (function () {
+    const phrases = { "cart.title": REACHABLE, "home.heroTitle": REACHABLE };
+    const locales = localesWith(phrases);
+    locales.es.phrases["home.heroTitle"] = REACHABLE;
+    const realWarn = console.warn;
+    const realLog = console.log;
+    console.warn = function () {};
+    console.log = function () {};
+    let error = null;
+    try {
+      buildScript.validateDictionaryCoverage(locales, manifest, basisFor(phrases));
+    } catch (err) {
+      error = err;
+    } finally {
+      console.warn = realWarn;
+      console.log = realLog;
+    }
+    return error;
+  })();
+  assert(
+    englishCmsManualInLocale !== null &&
+      englishCmsManualInLocale.message.indexOf("home.heroTitle") !== -1,
+    "rule 3 is still a hard failure for a CMS-owned manual key left in English"
   );
 })();
 
@@ -2965,7 +3389,7 @@ assert(
   const faq = fs.readFileSync(path.join(__dirname, "../faq.html"), "utf8");
   const faqNav = /<!-- FAQ_INDEX:START -->([\s\S]*?)<!-- FAQ_INDEX:END -->/.exec(faq);
   const faqLinks = faqNav ? faqNav[1].match(/href="#faq-\d+"/g) || [] : [];
-  const faqBlocks = faq.match(/<div class="reveal" id="faq-\d+">/g) || [];
+  const faqBlocks = faq.match(/<div class="reveal" id="faq-\d+"[^>]*>/g) || [];
   assert(faqBlocks.length > 0, "faq.html has questions to index");
   eq(faqLinks.length, faqBlocks.length, "faq.html's index lists every question once");
   eq(
@@ -2976,6 +3400,35 @@ assert(
       return /id="([^"]+)"/.exec(b)[1];
     }),
     "faq.html's index is in the same order, with the same faq-N ids, as the questions"
+  );
+  assert(
+    faqBlocks.every(function (b) {
+      return /data-faq-category="[^"]+"/.test(b);
+    }),
+    "every faq.html question block carries a non-empty data-faq-category attribute"
+  );
+  const faqFiltersBlock = /<!-- FAQ_FILTERS:START -->([\s\S]*?)<!-- FAQ_FILTERS:END -->/.exec(faq);
+  assert(!!faqFiltersBlock, "faq.html has FAQ_FILTERS:START/END toolbar block");
+  assert(
+    faqFiltersBlock &&
+      /id="faqFilters"[^>]*\bhidden\b/.test(faqFiltersBlock[1]) &&
+      /id="faqSearchInput"/.test(faqFiltersBlock[1]) &&
+      /data-faq-filter="all"[^>]*aria-pressed="true"/.test(faqFiltersBlock[1]) &&
+      /id="faqFilterCount"[^>]*aria-live="polite"/.test(faqFiltersBlock[1]) &&
+      /id="faqEmptyState"[^>]*\bhidden\b/.test(faqFiltersBlock[1]) &&
+      /id="faqResetBtn"/.test(faqFiltersBlock[1]),
+    "faq.html FAQ_FILTERS toolbar ships hidden for no-JS progressive enhancement with search, pills, live count, and empty-state reset"
+  );
+  const compiledCatalog = JSON.parse(
+    fs.readFileSync(path.join(__dirname, "../assets/data/products.json"), "utf8")
+  );
+  assert(
+    Array.isArray(compiledCatalog.faq) &&
+      compiledCatalog.faq.length === faqBlocks.length &&
+      compiledCatalog.faq.every(function (f) {
+        return typeof f.category === "string" && f.category.trim().length > 0;
+      }),
+    "compiled products.json FAQ entries include non-empty category tags"
   );
 
   const social = {
@@ -3026,6 +3479,692 @@ assert(
       );
     }
   });
+})();
+
+// ---------------------------------------------------------------------------
+// Static discovery pre-rendering: index.html #featuredGrid, reviews.html,
+// and shop.html #bundlesList
+// ---------------------------------------------------------------------------
+(function () {
+  const catalog = JSON.parse(
+    fs.readFileSync(path.join(__dirname, "../assets/data/products.json"), "utf8")
+  );
+  const reviewsDoc = JSON.parse(
+    fs.readFileSync(path.join(__dirname, "../assets/data/site-reviews.json"), "utf8")
+  );
+  const allReviews = reviewsDoc.reviews || [];
+  const featuredProducts = (catalog.products || []).filter(function (p) {
+    return p && p.featured === true;
+  });
+
+  // 1. index.html #featuredGrid
+  const indexHtml = fs.readFileSync(path.join(__dirname, "../index.html"), "utf8");
+  const featuredMatch = /<!-- HOME_FEATURED:START -->([\s\S]*?)<!-- HOME_FEATURED:END -->/.exec(
+    indexHtml
+  );
+  assert(!!featuredMatch, "index.html contains HOME_FEATURED markers inside #featuredGrid");
+  const featuredInner = featuredMatch ? featuredMatch[1] : "";
+  assert(featuredProducts.length > 0, "catalog has featured products to pre-render");
+  featuredProducts.forEach(function (p) {
+    assert(
+      featuredInner.indexOf('href="products/' + p.id + '.html"') !== -1,
+      "index.html #featuredGrid pre-renders canonical link for featured product " + p.id
+    );
+  });
+  assert(
+    featuredInner.indexOf('loading="eager"') === -1 &&
+      featuredInner.indexOf('fetchpriority="high"') === -1,
+    "index.html #featuredGrid keeps all featured product images lazy-loaded (never eager/high)"
+  );
+  assert(
+    featuredInner.indexOf('loading="lazy"') !== -1,
+    "index.html #featuredGrid explicitly marks images loading=lazy"
+  );
+
+  // 2. reviews.html #reviewsDistribution, #reviewsGrid, <noscript>, and JSON-LD
+  const reviewsHtml = fs.readFileSync(path.join(__dirname, "../reviews.html"), "utf8");
+  const distMatch =
+    /<!--YL:reviews\.distribution-->([\s\S]*?)<!--\/YL:reviews\.distribution-->/.exec(reviewsHtml);
+  assert(!!distMatch, "reviews.html contains YL:reviews.distribution markers");
+  assert(
+    distMatch && distMatch[1].indexOf('class="review-distribution"') !== -1,
+    "reviews.html #reviewsDistribution pre-renders the rating distribution bar"
+  );
+
+  const listMatch = /<!--YL:reviews\.list-->([\s\S]*?)<!--\/YL:reviews\.list-->/.exec(reviewsHtml);
+  assert(!!listMatch, "reviews.html contains YL:reviews.list markers");
+  const listInner = listMatch ? listMatch[1] : "";
+  const renderedCardCount = (listInner.match(/class="quote-card review-card reveal"/g) || [])
+    .length;
+  eq(
+    renderedCardCount,
+    allReviews.length,
+    "reviews.html #reviewsGrid pre-renders all " + allReviews.length + " site reviews"
+  );
+  assert(
+    listInner.indexOf('href="products/sleep-salve.html"') !== -1,
+    "reviews.html #reviewsGrid links reviews to products/<id>.html"
+  );
+  assert(
+    reviewsHtml.indexOf("Keyword search and star rating filters require JavaScript") !== -1,
+    "reviews.html <noscript> explains filters require JS while static reviews remain readable"
+  );
+
+  const ldMatch = /<!--YL:reviews\.jsonLd-->([\s\S]*?)<!--\/YL:reviews\.jsonLd-->/.exec(
+    reviewsHtml
+  );
+  assert(!!ldMatch, "reviews.html contains YL:reviews.jsonLd markers");
+  const ldScriptMatch =
+    ldMatch && /<script type="application\/ld\+json">([\s\S]*?)<\/script>/.exec(ldMatch[1]);
+  assert(!!ldScriptMatch, "reviews.html YL:reviews.jsonLd contains a JSON-LD script block");
+  const reviewsLd = ldScriptMatch ? JSON.parse(ldScriptMatch[1]) : {};
+  const graph = Array.isArray(reviewsLd["@graph"]) ? reviewsLd["@graph"] : [];
+  assert(
+    graph.some(function (n) {
+      return n["@type"] === "WebPage";
+    }),
+    "reviews.html JSON-LD includes WebPage"
+  );
+  assert(
+    graph.some(function (n) {
+      return n["@type"] === "BreadcrumbList";
+    }),
+    "reviews.html JSON-LD includes BreadcrumbList"
+  );
+  const biz = graph.find(function (n) {
+    return n["@type"] === "LocalBusiness";
+  });
+  assert(
+    !!(biz && biz.aggregateRating && biz.aggregateRating["@type"] === "AggregateRating"),
+    "reviews.html JSON-LD includes AggregateRating"
+  );
+  eq(
+    biz && biz.aggregateRating && biz.aggregateRating.reviewCount,
+    allReviews.length,
+    "reviews.html JSON-LD AggregateRating reviewCount matches site-reviews.json"
+  );
+  eq(
+    biz && Array.isArray(biz.review) ? biz.review.length : 0,
+    allReviews.length,
+    "reviews.html JSON-LD includes all " + allReviews.length + " Review entities"
+  );
+
+  // 3. renderReviewCardHtmlStatic edge cases: verified buyer badge + HTML escaping + clamping
+  const unverifiedCard = buildScript.renderReviewCardHtmlStatic(
+    {
+      name: "Alice <script>alert(1)</script>",
+      rating: 99,
+      text: 'Great "salve" & <b>soothing</b>',
+      date: "2026-09-08",
+      verifiedBuyer: false,
+      ownerReply: "Thanks <img src=x onerror=alert(1)>"
+    },
+    { id: "sleep-salve", name: "Sleep Salve" }
+  );
+  assert(
+    unverifiedCard.indexOf("badge-verified") === -1,
+    "renderReviewCardHtmlStatic omits verified buyer badge when verifiedBuyer is false and no orderRef"
+  );
+  assert(
+    unverifiedCard.indexOf("<script>") === -1 && unverifiedCard.indexOf("<img ") === -1,
+    "renderReviewCardHtmlStatic escapes HTML in reviewer name, text, and ownerReply"
+  );
+  assert(
+    unverifiedCard.indexOf("★★★★★") !== -1 && unverifiedCard.indexOf("Rated 5 out of 5") !== -1,
+    "renderReviewCardHtmlStatic clamps out-of-range ratings to 5"
+  );
+  const orderRefCard = buildScript.renderReviewCardHtmlStatic(
+    { name: "Bob", rating: 4, text: "Nice", orderRef: "ORD-123" },
+    null
+  );
+  assert(
+    orderRefCard.indexOf("badge-verified") !== -1,
+    "renderReviewCardHtmlStatic renders verified buyer badge when orderRef is present"
+  );
+
+  // 4. shop.html #bundlesList + renderShopBundlesHtml edge cases
+  const shopHtml = fs.readFileSync(path.join(__dirname, "../shop.html"), "utf8");
+  const bundlesMatch = /<!-- SHOP_BUNDLES:START -->([\s\S]*?)<!-- SHOP_BUNDLES:END -->/.exec(
+    shopHtml
+  );
+  assert(!!bundlesMatch, "shop.html contains SHOP_BUNDLES markers inside #bundlesList");
+  const bundlesInner = bundlesMatch ? bundlesMatch[1] : "";
+  const productsById = {};
+  (catalog.products || []).forEach(function (p) {
+    productsById[p.id] = p;
+  });
+  const availableBundles = (catalog.bundles || []).filter(function (b) {
+    return (b.productIds || []).every(function (id) {
+      const p = productsById[id];
+      return p && !(p.comingSoon === true || p.stock === 0 || p.inStock === false);
+    });
+  });
+  assert(availableBundles.length > 0, "catalog has available gift bundles to pre-render");
+  availableBundles.forEach(function (b) {
+    assert(
+      bundlesInner.indexOf('data-bundle-id="' + b.id + '"') !== -1,
+      "shop.html #bundlesList pre-renders available bundle " + b.id
+    );
+  });
+
+  // Skip bundles with missing, comingSoon, or sold-out members
+  const syntheticBundlesHtml = buildScript.renderShopBundlesHtml(
+    [
+      {
+        id: "missing-member",
+        name: "Missing",
+        productIds: ["does-not-exist"],
+        discountPercent: 10
+      },
+      { id: "coming-soon-member", name: "Soon", productIds: ["cs-item"], discountPercent: 10 },
+      { id: "sold-out-member", name: "Empty", productIds: ["zero-stock"], discountPercent: 10 },
+      {
+        id: "good-set",
+        name: "Good <Set>",
+        productIds: ["ok-item"],
+        discountPercent: 10,
+        blurb: "Nice & cozy"
+      }
+    ],
+    {
+      "cs-item": {
+        id: "cs-item",
+        name: "Soon Item",
+        price: 10,
+        comingSoon: true,
+        image: "assets/img/logo.png"
+      },
+      "zero-stock": {
+        id: "zero-stock",
+        name: "Zero",
+        price: 10,
+        stock: 0,
+        image: "assets/img/logo.png"
+      },
+      "ok-item": {
+        id: "ok-item",
+        name: "OK Item",
+        price: 20,
+        stock: 5,
+        image: "assets/img/logo.png"
+      }
+    },
+    {}
+  );
+  assert(
+    syntheticBundlesHtml.indexOf("missing-member") === -1 &&
+      syntheticBundlesHtml.indexOf("coming-soon-member") === -1 &&
+      syntheticBundlesHtml.indexOf("sold-out-member") === -1,
+    "renderShopBundlesHtml skips bundles with missing, comingSoon, or sold-out members"
+  );
+  assert(
+    syntheticBundlesHtml.indexOf('data-bundle-id="good-set"') !== -1 &&
+      syntheticBundlesHtml.indexOf("$18") !== -1 &&
+      syntheticBundlesHtml.indexOf("Good &lt;Set&gt;") !== -1,
+    "renderShopBundlesHtml computes discounted price and escapes bundle fields"
+  );
+})();
+
+// Journal draft filtering: draft === true must be omitted by loadJournal while missing/false stay live
+(function testJournalDraftFiltering() {
+  const journalDir = path.join(__dirname, "../assets/data/journal");
+  const draftSlug = "_tmp-draft-unit-test";
+  const draftPath = path.join(journalDir, draftSlug + ".json");
+  const before = buildScript.loadJournal({});
+  try {
+    fs.writeFileSync(
+      draftPath,
+      JSON.stringify(
+        {
+          title: "Unfinished Draft Post",
+          draft: true,
+          date: "2026-12-24",
+          excerpt: "Should stay private.",
+          content: "Work in progress."
+        },
+        null,
+        2
+      )
+    );
+    const after = buildScript.loadJournal({});
+    eq(
+      after.posts.length,
+      before.posts.length,
+      "loadJournal excludes journal posts with draft: true"
+    );
+    assert(
+      !after.posts.some((p) => p.id === draftSlug),
+      "draft journal post id must not appear in loadJournal().posts"
+    );
+  } finally {
+    if (fs.existsSync(draftPath)) fs.unlinkSync(draftPath);
+  }
+})();
+
+// Product draft filtering, automatic reference cleanup, & stale product page pruning
+(function testProductDraftFilteringAndPruning() {
+  const productsDir = path.join(__dirname, "../assets/data/products");
+  const productsJsonPath = path.join(__dirname, "../assets/data/products.json");
+  const draftRefsPath = path.join(__dirname, "../assets/data/product-draft-refs.json");
+  const draftSlugA = "tmp-draft-product-a-unit-test";
+  const draftSlugB = "tmp-draft-product-b-unit-test";
+  const draftPathA = path.join(productsDir, draftSlugA + ".json");
+  const draftPathB = path.join(productsDir, draftSlugB + ".json");
+  const beforeProductsJson = fs.readFileSync(productsJsonPath, "utf8");
+  const hadDraftRefsBefore = fs.existsSync(draftRefsPath);
+  const beforeDraftRefsJson = hadDraftRefsBefore ? fs.readFileSync(draftRefsPath, "utf8") : null;
+  const before = buildScript.loadCatalog();
+  try {
+    fs.writeFileSync(
+      draftPathB,
+      JSON.stringify(
+        {
+          id: draftSlugB,
+          name: "Unfinished Draft Balm",
+          draft: true,
+          category: "salves",
+          price: 22,
+          description: "Private unpublished description"
+        },
+        null,
+        2
+      )
+    );
+    fs.writeFileSync(
+      draftPathA,
+      JSON.stringify(
+        {
+          id: draftSlugA,
+          name: "Unfinished Draft Salve",
+          draft: true,
+          category: "salves",
+          price: 18,
+          ingredients: ["Secret Herb"]
+        },
+        null,
+        2
+      )
+    );
+    const after = buildScript.loadCatalog();
+    eq(
+      after.products.length,
+      before.products.length,
+      "loadCatalog excludes products with draft: true"
+    );
+    assert(
+      !after.products.some((p) => p.id === draftSlugA || p.id === draftSlugB),
+      "draft product ids must not appear in loadCatalog().products"
+    );
+    const compiled = JSON.parse(fs.readFileSync(productsJsonPath, "utf8"));
+    assert(
+      !compiled.products.some((p) => p.id === draftSlugA || p.id === draftSlugB),
+      "draft product ids must not be written into assets/data/products.json"
+    );
+    const draftRefs = JSON.parse(fs.readFileSync(draftRefsPath, "utf8"));
+    assert(
+      Array.isArray(draftRefs.drafts),
+      "product-draft-refs.json must have a top-level drafts array"
+    );
+    const idxA = draftRefs.drafts.findIndex((d) => d.id === draftSlugA);
+    const idxB = draftRefs.drafts.findIndex((d) => d.id === draftSlugB);
+    assert(
+      idxA !== -1 && idxB !== -1 && idxA < idxB,
+      "product-draft-refs.json includes drafted products sorted deterministically by id"
+    );
+    eq(
+      JSON.stringify(Object.keys(draftRefs.drafts[idxA]).sort()),
+      JSON.stringify(["id", "name"]),
+      "product-draft-refs.json entries only include id and name"
+    );
+    eq(
+      draftRefs.drafts[idxA].name,
+      "Unfinished Draft Salve",
+      "product-draft-refs.json records draft product name"
+    );
+
+    // Toggling draft: false removes the product from product-draft-refs.json and includes it in products.json
+    fs.writeFileSync(
+      draftPathA,
+      JSON.stringify(
+        {
+          id: draftSlugA,
+          name: "Unfinished Draft Salve",
+          draft: false,
+          category: "salves",
+          price: 18
+        },
+        null,
+        2
+      )
+    );
+    const afterPublish = buildScript.loadCatalog();
+    assert(
+      afterPublish.products.some((p) => p.id === draftSlugA),
+      "toggling draft: false restores product into loadCatalog().products"
+    );
+    const draftRefsAfterPublish = JSON.parse(fs.readFileSync(draftRefsPath, "utf8"));
+    assert(
+      !draftRefsAfterPublish.drafts.some((d) => d.id === draftSlugA),
+      "toggling draft: false removes product from product-draft-refs.json"
+    );
+    assert(
+      draftRefsAfterPublish.drafts.some((d) => d.id === draftSlugB),
+      "remaining draft product stays in product-draft-refs.json"
+    );
+  } finally {
+    if (fs.existsSync(draftPathA)) fs.unlinkSync(draftPathA);
+    if (fs.existsSync(draftPathB)) fs.unlinkSync(draftPathB);
+    fs.writeFileSync(productsJsonPath, beforeProductsJson, "utf8");
+    if (hadDraftRefsBefore) {
+      fs.writeFileSync(draftRefsPath, beforeDraftRefsJson, "utf8");
+    } else if (fs.existsSync(draftRefsPath)) {
+      fs.unlinkSync(draftRefsPath);
+    }
+  }
+
+  eq(
+    JSON.stringify(
+      buildScript.productPagesToPrune(
+        [
+          "sleep-salve.html",
+          "sleep-salve.md",
+          "retired-item.html",
+          "retired-item.md",
+          "README.txt"
+        ],
+        [{ id: "sleep-salve" }]
+      )
+    ),
+    JSON.stringify(["retired-item.html", "retired-item.md"]),
+    "productPagesToPrune removes stale .html and .md files for drafted/removed products only"
+  );
+  eq(
+    JSON.stringify(buildScript.productPagesToPrune(["a.html", "a.md"], [{ id: "a" }])),
+    JSON.stringify([]),
+    "productPagesToPrune keeps active product .html and .md pages"
+  );
+})();
+
+/* ---------- paired { photo, alt } & legacy string products.images + logo alt fallbacks ---------- */
+(function () {
+  eq(
+    buildScript.productImageSrc("assets/img/foo.jpg"),
+    "assets/img/foo.jpg",
+    "productImageSrc handles legacy string gallery items"
+  );
+  eq(
+    buildScript.productImageSrc({ photo: "assets/img/bar.webp", alt: "Bar closeup" }),
+    "assets/img/bar.webp",
+    "productImageSrc extracts photo from paired { photo, alt } gallery items"
+  );
+  eq(
+    buildScript.productImageAlt("assets/img/foo.jpg", "Fallback alt"),
+    "Fallback alt",
+    "productImageAlt returns fallback for legacy string items"
+  );
+  eq(
+    buildScript.productImageAlt(
+      { photo: "assets/img/bar.webp", alt: "  Bar closeup  " },
+      "Fallback"
+    ),
+    "Bar closeup",
+    "productImageAlt returns trimmed editor-authored alt text when present"
+  );
+  eq(
+    buildScript.productImageAlt({ photo: "assets/img/bar.webp", alt: "   " }, "Fallback"),
+    "Fallback",
+    "productImageAlt preserves fallback when alt is blank"
+  );
+
+  const galleryHtml = buildScript.renderPdpGalleryHtml(
+    {
+      id: "test-prod",
+      name: "Test Salve",
+      image: "assets/img/sleep-salve.jpg",
+      imageAlt: "Main salve tin",
+      images: [
+        "assets/img/sleep-salve-alt1.jpg",
+        { photo: "assets/img/beard-salve.jpg", alt: "Open tin texture" }
+      ]
+    },
+    {}
+  );
+  assert(
+    galleryHtml.includes(
+      'data-images="/assets/img/sleep-salve.jpg|/assets/img/sleep-salve-alt1.jpg|/assets/img/beard-salve.jpg"'
+    ),
+    "renderPdpGalleryHtml supports mixed legacy strings and paired { photo, alt } gallery items"
+  );
+  assert(
+    galleryHtml.includes('data-alt="Open tin texture"'),
+    "renderPdpGalleryHtml emits data-alt on thumbnails with editor-authored alt text"
+  );
+
+  const customDesktopLogo = buildScript.logoPictureHtml("assets/img/logo.png", {}, "desktop", {
+    alt: "Custom brand mark"
+  });
+  assert(
+    customDesktopLogo.includes('alt="Custom brand mark"'),
+    "logoPictureHtml uses editor-authored desktop logo alt text when provided"
+  );
+  const fallbackDesktopLogo = buildScript.logoPictureHtml("assets/img/logo.png", {}, "desktop", {});
+  assert(
+    fallbackDesktopLogo.includes('alt="Y&#39;allternative Living icon"'),
+    "logoPictureHtml preserves default desktop logo alt fallback when blank"
+  );
+  const replacedLogos = buildScript.replaceLogoBlocks(
+    '<img class="logo-desktop" src="/assets/img/logo.png" alt="old"><img class="logo-mobile" src="/assets/img/logo.jpg" alt="old">',
+    "assets/img/logo.png",
+    "assets/img/logo.jpg",
+    {},
+    { desktopAlt: "Desktop custom", mobileAlt: "Mobile custom" }
+  );
+  assert(
+    replacedLogos.includes('alt="Desktop custom"') && replacedLogos.includes('alt="Mobile custom"'),
+    "replaceLogoBlocks wires both desktopAlt and mobileAlt overrides"
+  );
+})();
+
+/* A review added in /admin outgrows the typed rating beside it (2026-12-11:
+   the page claimed 2 reviews over three of them, and the publish was refused). */
+(function () {
+  const review = (productId, rating) => ({ productId, rating });
+  const rated = () => [{ id: "a", rating: { value: 5, count: 2 } }, { id: "b" }];
+  const grown = buildScript.refreshOutgrownRatings(rated(), [
+    review("a", 5),
+    review("a", 5),
+    review("a", 4),
+    review("b", 1)
+  ]);
+  eq(grown[0].rating.count, 3, "a third review makes a typed count of 2 read 3");
+  eq(grown[0].rating.value, 4.7, "and the average is the three reviews' own");
+  assert(grown[1].rating === undefined, "a product with no typed rating is given none");
+  const kept = buildScript.refreshOutgrownRatings(rated(), [review("a", 1)]);
+  eq(
+    JSON.stringify(kept[0].rating),
+    JSON.stringify({ value: 5, count: 2 }),
+    "a typed Etsy rating with more reviews than the site holds is left alone"
+  );
+})();
+
+/* Deleting a product in /admin (2026-12-11): every place that picked it has to
+   let go, and a gift set that held it must not be sold short. */
+(function () {
+  const products = [
+    { id: "a", pairsWith: ["gone", "b"] },
+    { id: "b", pairsWith: ["gone"] }
+  ];
+  const quiz = {
+    questions: [
+      {
+        options: [
+          {
+            value: "gift",
+            recommendedProductIds: ["gone", "a", "whole"],
+            recommendedBundleIds: ["broken", "whole"]
+          }
+        ]
+      }
+    ]
+  };
+  const posts = [
+    { id: "p", featuredProductId: "gone" },
+    { id: "q", featuredProductId: "a" }
+  ];
+  const reviews = [
+    { id: "r1", productId: "gone", text: "Loved it" },
+    { id: "r2", productId: "a" }
+  ];
+  /* One free-shipping number drives the cart tier, the FAQ and the bar. */
+  const shopWith = (amount) =>
+    buildScript.applyFreeShippingToCatalog({
+      shop: {
+        freeShippingThreshold: amount,
+        shippingMilestones: [
+          { threshold: 40, reward: "Free Tracked Shipping", icon: "truck" },
+          { threshold: 60, reward: "Free Pocket Salve", icon: "gift" }
+        ]
+      },
+      faq: [
+        {
+          question: "Do you offer free shipping?",
+          answer: "Yes! Orders of $40 or more ship free."
+        },
+        { question: "Gift cards?", answer: "From $10 to $500." }
+      ]
+    });
+  const at50 = shopWith(50);
+  eq(
+    at50.shop.shippingMilestones.map((m) => m.threshold),
+    [50, 60],
+    "the cart's free-shipping tier follows the threshold; the gift tier does not"
+  );
+  eq(
+    at50.faq.map((f) => f.answer),
+    ["Yes! Orders of $50 or more ship free.", "From $10 to $500."],
+    "the FAQ states the threshold, and other amounts are left alone"
+  );
+  const off = shopWith(0);
+  eq(
+    [off.shop.shippingMilestones.map((m) => m.reward), off.faq.map((f) => f.question)],
+    [["Free Pocket Salve"], ["Gift cards?"]],
+    "free shipping off: its tier and its question leave the site"
+  );
+  eq(buildScript.freeShippingDollars({ freeShippingThreshold: "" }), 40, "a blank amount is $40");
+  [
+    ["Free shipping on orders of $40 or more", 50, "Free shipping on orders of $50 or more"],
+    ["Free shipping on orders of $40 or more", 0, ""],
+    ["Holiday orders ship through December 20!", 0, "Holiday orders ship through December 20!"]
+  ].forEach(([text, amount, want]) => {
+    const bar = { text };
+    buildScript.applyFreeShippingToAnnouncement(bar, amount);
+    eq(bar.text, want, `announcement "${text}" at ${amount}`);
+  });
+  eq(
+    ["en pedidos de $40 o más", "Las órdenes de $40 o más", "a partir de $40+"].map((es) =>
+      buildScript.withFreeShippingFigure(es, 50)
+    ),
+    ["en pedidos de $50 o más", "Las órdenes de $50 o más", "a partir de $50+"],
+    "the Spanish sentences follow the threshold"
+  );
+
+  /* A rating stays only while a listing or a review backs it. */
+  const rated = [
+    { id: "listed", rating: { value: 5 }, etsyUrl: "https://www.etsy.com/listing/111/x" },
+    { id: "reviewed", rating: { value: 5 } },
+    { id: "bare", rating: { value: 5 } }
+  ];
+  buildScript.dropUnbackedRatings(rated, [{ productId: "reviewed" }], new Set(["111"]));
+  eq(
+    rated.filter((p) => p.rating).map((p) => p.id),
+    ["listed", "reviewed"],
+    "a rating nothing backs comes off the product instead of stopping the build"
+  );
+
+  const result = buildScript.dropRemovedProducts({
+    reviews,
+    products,
+    bundles: [
+      { id: "whole", name: "Whole", productIds: ["a", "b"] },
+      { id: "broken", name: "Broken Set", productIds: ["a", "b", "gone"] }
+    ],
+    quiz,
+    posts
+  });
+  eq(JSON.stringify(products[0].pairsWith), '["b"]', "a removed product leaves the pairings");
+  assert(
+    !("pairsWith" in products[1]),
+    "a product left with no pairing has none, not an empty one"
+  );
+  eq(
+    result.bundles.map((b) => b.id).join(),
+    "whole",
+    "a gift set that held a removed product comes off the shop whole"
+  );
+  const option = quiz.questions[0].options[0];
+  eq(option.recommendedProductIds.join(), "a,whole", "the quiz stops recommending it");
+  eq(option.recommendedBundleIds.join(), "whole", "and stops recommending that gift set");
+  eq(
+    JSON.stringify(reviews),
+    '[{"id":"r1","text":"Loved it"},{"id":"r2","productId":"a"}]',
+    "a review of it is kept, as one about the shop"
+  );
+  eq(posts.map((x) => x.featuredProductId).join(), ",a", "a journal post stops featuring it");
+  const shelved = {
+    questions: [
+      {
+        options: [
+          { label: "Calm", categories: ["soak", "gone"], concerns: ["gone"], shopConcern: "gone" }
+        ]
+      }
+    ]
+  };
+  buildScript.dropRemovedProducts({
+    products,
+    quiz: shelved,
+    categories: [{ id: "soak" }],
+    concerns: [{ id: "sleep" }]
+  });
+  eq(
+    JSON.stringify(shelved.questions[0].options[0]),
+    '{"label":"Calm","categories":["soak"],"concerns":[],"shopConcern":""}',
+    "a quiz answer stops pointing at a removed category or vibe"
+  );
+  assert(
+    result.notes.some((n) => /Broken Set/.test(n) && /OFF the shop/.test(n)),
+    "the build log names the gift set that went",
+    result.notes.join(" | ")
+  );
+  eq(
+    buildScript.dropRemovedProducts({ products, bundles: result.bundles, quiz, posts }).notes
+      .length,
+    0,
+    "with nothing removed, nothing changes and nothing is reported"
+  );
+})();
+
+/* Shared site-metadata module parity & TOP_PAGES contract */
+(function testSiteMetadataModule() {
+  const siteMetadata = require("./lib/site-metadata.js");
+  assert(
+    siteMetadata.escapeHtml === buildScript.escapeHtml,
+    "site-metadata.escapeHtml matches build-site-data.escapeHtml re-export"
+  );
+  assert(
+    siteMetadata.truncateForMeta === buildScript.truncateForMeta,
+    "site-metadata.truncateForMeta matches build-site-data.truncateForMeta re-export"
+  );
+  assert(
+    siteMetadata.productImageSrc === buildScript.productImageSrc,
+    "site-metadata.productImageSrc matches build-site-data.productImageSrc re-export"
+  );
+  assert(Array.isArray(siteMetadata.TOP_PAGES), "site-metadata.TOP_PAGES is an array");
+  eq(siteMetadata.TOP_PAGES.length, 16, "site-metadata.TOP_PAGES contains all 16 top-level pages");
+  assert(
+    siteMetadata.TOP_PAGES.includes("safety.html"),
+    "site-metadata.TOP_PAGES includes safety.html"
+  );
+  assert(Object.isFrozen(siteMetadata.TOP_PAGES), "site-metadata.TOP_PAGES is frozen");
 })();
 
 console.log(`\nbuild-site-data.test.js: ${passed} passed, ${failed} failed`);

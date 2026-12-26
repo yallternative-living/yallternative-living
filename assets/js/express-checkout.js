@@ -1,4 +1,4 @@
-/* global module */
+/* global module, require */
 /**
  * @fileoverview Stripe Express Checkout Element (Apple Pay, Google Pay, Link)
  * mounted on demand inside the cart drawer dock and product detail pages.
@@ -10,97 +10,22 @@
  */
 (function (root) {
   "use strict";
+  if (root && root.YL_EXPRESS_CHECKOUT && typeof module === "undefined") return;
 
+  var utils =
+    (root && root.YL_UTILS) ||
+    (typeof module !== "undefined" && module.exports && typeof require === "function"
+      ? require("./storefront-utils.js")
+      : {});
   var EXPRESS_URL = "/api/express-checkout";
   var STRIPE_MIN_CHARGE_CENTS = 50;
-  var CHECKOUT_SESSIONS_KEY = "yl-checkout-sessions";
-  var CHECKOUT_SESSION_TTL_MS = 24 * 60 * 60 * 1000;
-  var PRIOR_ID_RE = /^(cs|pi)_[A-Za-z0-9_]{6,255}$/;
-  var stripeJsPromise = null;
   var controllers = {};
+  var mountSeq = {};
   var pdpObserver = null;
-
-  function readPriorSessions() {
-    var now = Date.now();
-    try {
-      if (typeof root.localStorage === "undefined" || !root.localStorage) return [];
-      var list = JSON.parse(root.localStorage.getItem(CHECKOUT_SESSIONS_KEY) || "[]");
-      if (!Array.isArray(list)) return [];
-      return list
-        .filter(function (e) {
-          return (
-            e &&
-            typeof e.id === "string" &&
-            PRIOR_ID_RE.test(e.id) &&
-            typeof e.at === "number" &&
-            now - e.at < CHECKOUT_SESSION_TTL_MS
-          );
-        })
-        .slice(-3);
-    } catch {
-      return [];
-    }
-  }
-
-  function rememberPaymentIntent(id) {
-    if (typeof id !== "string" || !PRIOR_ID_RE.test(id)) return;
-    try {
-      if (typeof root.localStorage === "undefined" || !root.localStorage) return;
-      var list = readPriorSessions().filter(function (e) {
-        return e.id !== id;
-      });
-      list.push({ id: id, at: Date.now() });
-      root.localStorage.setItem(CHECKOUT_SESSIONS_KEY, JSON.stringify(list.slice(-3)));
-    } catch {
-      /* ignore private-mode storage failures */
-    }
-  }
-
-  function loadStripeJs() {
-    if (root && typeof root.Stripe === "function") {
-      return Promise.resolve(root.Stripe);
-    }
-    if (typeof window !== "undefined" && typeof window.Stripe === "function") {
-      return Promise.resolve(window.Stripe);
-    }
-    if (stripeJsPromise) return stripeJsPromise;
-    stripeJsPromise = new Promise(function (resolve, reject) {
-      if (typeof document === "undefined" || typeof document.createElement !== "function") {
-        stripeJsPromise = null;
-        reject(new Error("Stripe.js requires a browser document"));
-        return;
-      }
-      var existing =
-        typeof document.querySelector === "function"
-          ? document.querySelector('script[src="https://js.stripe.com/v3/"]')
-          : null;
-      var onLoaded = function () {
-        var ctor = (root && root.Stripe) || (typeof window !== "undefined" && window.Stripe);
-        if (typeof ctor === "function") {
-          resolve(ctor);
-        } else {
-          stripeJsPromise = null;
-          reject(new Error("Stripe.js loaded without Stripe global"));
-        }
-      };
-      var onFailed = function () {
-        stripeJsPromise = null;
-        reject(new Error("Failed to load Stripe.js"));
-      };
-      if (existing) {
-        existing.addEventListener("load", onLoaded, { once: true });
-        existing.addEventListener("error", onFailed, { once: true });
-        return;
-      }
-      var script = document.createElement("script");
-      script.src = "https://js.stripe.com/v3/";
-      script.async = true;
-      script.addEventListener("load", onLoaded, { once: true });
-      script.addEventListener("error", onFailed, { once: true });
-      (document.head || document.body || document.documentElement).appendChild(script);
-    });
-    return stripeJsPromise;
-  }
+  var lastPdpOpts = null;
+  var themeObserver = null;
+  var themeObservedEl = null;
+  var lastTheme = null;
 
   function hasAnyWallet(methods) {
     if (!methods || typeof methods !== "object") return false;
@@ -116,6 +41,49 @@
       if (attr === "light") theme = "stripe";
     }
     return { theme: theme };
+  }
+
+  function syncTheme() {
+    var appearance = buildAppearance();
+    if (lastTheme === appearance.theme) return;
+    lastTheme = appearance.theme;
+    Object.keys(controllers).forEach(function (key) {
+      var ctrl = controllers[key];
+      if (ctrl && ctrl.elements && typeof ctrl.elements.update === "function") {
+        try {
+          ctrl.elements.update({ appearance: appearance });
+        } catch {
+          /* ignore transient update error */
+        }
+      }
+    });
+  }
+
+  function watchTheme() {
+    if (
+      typeof MutationObserver !== "function" ||
+      typeof document === "undefined" ||
+      !document.documentElement
+    ) {
+      return;
+    }
+    if (themeObserver && themeObservedEl === document.documentElement) return;
+    if (themeObserver) {
+      try {
+        themeObserver.disconnect();
+      } catch {
+        /* ignore */
+      }
+      themeObserver = null;
+      themeObservedEl = null;
+    }
+    lastTheme = buildAppearance().theme;
+    themeObservedEl = document.documentElement;
+    themeObserver = new MutationObserver(syncTheme);
+    themeObserver.observe(themeObservedEl, {
+      attributes: true,
+      attributeFilter: ["data-theme"]
+    });
   }
 
   function postExpress(body) {
@@ -135,13 +103,29 @@
     });
   }
 
+  function setLoadingState(mountEl, fallbackEl) {
+    if (mountEl) {
+      mountEl.hidden = false;
+      if (typeof mountEl.setAttribute === "function") {
+        mountEl.setAttribute("data-express-loading", "true");
+      }
+    }
+    if (fallbackEl) fallbackEl.hidden = false;
+  }
+
   function setFallbackState(mountEl, fallbackEl, showExpress) {
-    if (mountEl) mountEl.hidden = !showExpress;
+    if (mountEl) {
+      if (typeof mountEl.removeAttribute === "function") {
+        mountEl.removeAttribute("data-express-loading");
+      }
+      mountEl.hidden = !showExpress;
+    }
     if (fallbackEl) fallbackEl.hidden = Boolean(showExpress);
   }
 
   function unmount(surface) {
     var key = surface || "cart";
+    mountSeq[key] = (mountSeq[key] || 0) + 1;
     var ctrl = controllers[key];
     if (!ctrl) return;
     if (ctrl.element) {
@@ -176,6 +160,19 @@
     ];
   }
 
+  function deltaForLabel(optionsStr, label) {
+    if (!optionsStr || !label) return 0;
+    var parts = String(optionsStr).split("|");
+    for (var i = 0; i < parts.length; i++) {
+      var m = parts[i].match(/^(.*)\[([+-])([0-9.]+)\]$/);
+      if (m && m[1] === label) {
+        var val = parseFloat(m[3]) || 0;
+        return m[2] === "-" ? -val : val;
+      }
+    }
+    return 0;
+  }
+
   /**
    * Mounts or updates Stripe Express Checkout Element in deferred-intent payment
    * mode for a given surface ("cart" or "pdp").
@@ -208,24 +205,33 @@
           /* ignore transient update error */
         }
       }
-      setFallbackState(mountEl, fallbackEl, existing.available);
+      if (existing.ready) {
+        setFallbackState(mountEl, fallbackEl, existing.available);
+      } else {
+        setLoadingState(mountEl, fallbackEl);
+      }
       return Promise.resolve({ mounted: true, available: existing.available });
     }
 
     unmount(surface);
-    setFallbackState(mountEl, fallbackEl, false);
+    var seq = (mountSeq[surface] = (mountSeq[surface] || 0) + 1);
+    setLoadingState(mountEl, fallbackEl);
 
-    return loadStripeJs()
+    return utils
+      .loadStripeJs()
       .then(function (StripeCtor) {
+        if (mountSeq[surface] !== seq) return { mounted: false };
         var stripe = StripeCtor(pk);
         if (!stripe || typeof stripe.elements !== "function") {
           throw new Error("Stripe Elements unavailable");
         }
+        var appearance = buildAppearance();
+        lastTheme = appearance.theme;
         var elements = stripe.elements({
           mode: "payment",
           amount: amountCents,
           currency: "usd",
-          appearance: buildAppearance()
+          appearance: appearance
         });
         var element = elements.create("expressCheckout", {
           buttonType: { applePay: "buy", googlePay: "buy" },
@@ -243,13 +249,16 @@
           element: element,
           amountCents: amountCents,
           available: false,
+          ready: false,
           lastShippingAddress: null,
           opts: opts
         };
         controllers[surface] = ctrl;
+        watchTheme();
 
         element.on("ready", function (ev) {
           var available = hasAnyWallet(ev && ev.availablePaymentMethods);
+          ctrl.ready = true;
           ctrl.available = available;
           setFallbackState(ctrl.mountEl, ctrl.opts.fallbackEl, available);
           if (typeof ctrl.opts.onReady === "function") {
@@ -258,6 +267,7 @@
         });
 
         element.on("loaderror", function () {
+          ctrl.ready = true;
           ctrl.available = false;
           setFallbackState(ctrl.mountEl, ctrl.opts.fallbackEl, false);
           if (typeof ctrl.opts.onReady === "function") {
@@ -417,9 +427,11 @@
                 (createBody.giftCardCode ||
                   (Array.isArray(createBody.giftCardCodes) && createBody.giftCardCodes.length))
               ) {
-                var earlier = readPriorSessions().map(function (e) {
-                  return e.id;
-                });
+                var earlier = utils
+                  .readCheckoutSessions(24 * 60 * 60 * 1000, undefined, root && root.localStorage)
+                  .map(function (e) {
+                    return e.id;
+                  });
                 if (earlier.length) createBody.priorSessions = earlier;
               }
               return postExpress(createBody);
@@ -436,7 +448,9 @@
                 );
                 return null;
               }
-              if (data.paymentIntentId) rememberPaymentIntent(data.paymentIntentId);
+              if (data.paymentIntentId) {
+                utils.rememberCheckoutSession(data.paymentIntentId, root && root.localStorage);
+              }
               var returnUrl = buildReturnUrl(data.paymentIntentId || "");
               return ctrl.stripe
                 .confirmPayment({
@@ -464,6 +478,7 @@
             });
         });
 
+        setLoadingState(mountEl, fallbackEl);
         element.mount(mountEl);
         return { mounted: true, available: ctrl.available };
       })
@@ -479,7 +494,10 @@
    * #pdpBuyNow's variant, price, quantity, and stock state.
    */
   function syncPdp(opts) {
-    opts = opts || {};
+    if (!opts) {
+      if (!lastPdpOpts) return Promise.resolve({ mounted: false });
+      opts = lastPdpOpts;
+    }
     var mountEl =
       opts.mountEl ||
       (typeof document !== "undefined" && document.getElementById("pdpExpressCheckout"));
@@ -491,7 +509,13 @@
         ? mountEl.parentNode.querySelector(".pdp-express")
         : null);
 
-    if (!mountEl || !buyBtn || buyBtn.disabled) {
+    var isUnpurchasable =
+      !mountEl ||
+      !buyBtn ||
+      buyBtn.disabled ||
+      buyBtn.hidden ||
+      (typeof buyBtn.getAttribute === "function" && buyBtn.getAttribute("aria-hidden") === "true");
+    if (isUnpurchasable) {
       unmount("pdp");
       setFallbackState(mountEl, fallbackEl, false);
       return Promise.resolve({ mounted: false });
@@ -504,18 +528,40 @@
       return Promise.resolve({ mounted: false });
     }
 
-    var unitPrice = parseFloat(
+    var basePrice = parseFloat(
       (buyBtn.dataset && buyBtn.dataset.itemPrice) ||
         (buyBtn.getAttribute && buyBtn.getAttribute("data-item-price")) ||
         "0"
     );
+    var optionsStr =
+      (buyBtn.dataset && buyBtn.dataset.itemCustom1Options) ||
+      (buyBtn.getAttribute && buyBtn.getAttribute("data-item-custom1-options")) ||
+      "";
+    var variantLabel =
+      item.variantLabel ||
+      (buyBtn.dataset && buyBtn.dataset.itemCustom1Value) ||
+      (buyBtn.getAttribute && buyBtn.getAttribute("data-item-custom1-value")) ||
+      "";
+    var delta = deltaForLabel(optionsStr, variantLabel);
+    var effectiveUnitPrice = Math.max(0, (isFinite(basePrice) ? basePrice : 0) + delta);
     var qty = Math.max(1, Number(item.qty) || 1);
-    var subtotalCents = Math.round((isFinite(unitPrice) ? unitPrice : 0) * 100) * qty;
+    var subtotalCents = Math.round(effectiveUnitPrice * 100) * qty;
     var isDigital =
-      item.id === "yallternative-gift-card" || String(item.id).indexOf("workshop-") === 0;
+      item.id === "yallternative-gift-card" ||
+      String(item.id).indexOf("workshop-") === 0 ||
+      String(item.id).indexOf("ticket-") === 0;
+    var isPickup =
+      typeof opts.isPickup === "function" ? Boolean(opts.isPickup()) : Boolean(opts.isPickup);
+    if (isPickup && !isDigital) {
+      unmount("pdp");
+      setFallbackState(mountEl, fallbackEl, false);
+      return Promise.resolve({ mounted: false });
+    }
     var thresholdCents = Math.round(Number(opts.freeShippingThresholdCents || 4000) || 0);
     var shippingCents =
-      !isDigital && !(thresholdCents > 0 && subtotalCents >= thresholdCents) ? 1000 : 0;
+      subtotalCents > 0 && !isDigital && !(thresholdCents > 0 && subtotalCents >= thresholdCents)
+        ? 1000
+        : 0;
     var amountCents = subtotalCents + shippingCents;
 
     return mount({
@@ -543,6 +589,7 @@
   }
 
   function watchPdp(opts) {
+    lastPdpOpts = opts;
     syncPdp(opts);
     if (pdpObserver) {
       try {
@@ -569,9 +616,12 @@
           "data-item-id",
           "data-item-price",
           "data-item-quantity",
+          "data-item-custom1-options",
           "data-item-custom1-value",
           "data-item-max-quantity",
-          "disabled"
+          "disabled",
+          "hidden",
+          "aria-hidden"
         ]
       });
     } else if (buyBtn) {
@@ -644,11 +694,15 @@
         : {
             pk: pkOrCfg,
             freeShippingThresholdCents: freeShippingThresholdCents,
+            isPickup: buyNowCtx && buyNowCtx.isPickup,
             readBuyNowItem: function (btn) {
               return buyNowMod.readItem(btn, buyNowCtx.startQtyFromAttr);
             },
             buildBuyNowPayload: function (item) {
-              return buyNowMod && buyNowCtx.buildBuyNowPayload(item, { uiMode: "" });
+              return (
+                buyNowMod &&
+                buyNowCtx.buildBuyNowPayload(item, { uiMode: "", includePickup: false })
+              );
             },
             onError: function (btn, msg) {
               buyNowMod.showError(btn, msg, buyNowCtx);
@@ -669,6 +723,7 @@
       mountEl: mountEl,
       buyNowBtn: buyBtn,
       freeShippingThresholdCents: cfg.freeShippingThresholdCents,
+      isPickup: cfg.isPickup,
       readBuyNowItem: cfg.readBuyNowItem,
       buildBuyNowPayload: cfg.buildBuyNowPayload,
       onError: function (msg) {
@@ -686,7 +741,7 @@
     initPdp: initPdp,
     syncPdp: syncPdp,
     watchPdp: watchPdp,
-    loadStripeJs: loadStripeJs
+    loadStripeJs: utils.loadStripeJs
   };
 
   root.YL_EXPRESS_CHECKOUT = api;

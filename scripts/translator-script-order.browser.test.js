@@ -212,21 +212,16 @@ async function main() {
           const a = Array.from(document.querySelectorAll("#navLinks a")).find(
             (x) => x.textContent.trim() === "Tienda"
           );
-          return a ? a.getAttribute("lang") : null;
+          const nearest = a ? a.closest("[lang]") : null;
+          return nearest ? nearest.getAttribute("lang") : null;
         })()
       }));
       check("engine reports es", state.current === "es", JSON.stringify(state));
       check("dictionaries did arrive", state.localesLoaded === true, JSON.stringify(state));
       check("header badge reads ES", state.badge === "ES", JSON.stringify(state));
-      /* Coverage is partial, so the DOCUMENT stays English (WCAG 3.1.1) and
-         only the replaced elements are marked. See translator.test.js. */
+      check('document lang synchronized to "es"', state.htmlLang === "es", JSON.stringify(state));
       check(
-        'document lang stays "en" while coverage is partial',
-        state.htmlLang === "en",
-        JSON.stringify(state)
-      );
-      check(
-        'the translated nav link is marked lang="es"',
+        'the translated nav link has effective lang="es"',
         state.shopLinkLang === "es",
         JSON.stringify(state)
       );

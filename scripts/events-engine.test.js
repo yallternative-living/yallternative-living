@@ -541,8 +541,21 @@ assert(
   Array.isArray(shippedEventsData.upcoming) && Array.isArray(shippedEventsData.past),
   "events.json exposes upcoming and past arrays"
 );
-shippedEventsData.upcoming.concat(shippedEventsData.past).forEach(function (ev) {
-  assert(!!ev.id && !!ev.date && !!ev.name, "every event in events.json has an id, date and name");
+/* What the pages load, not the file the editor saves: "Event ID" is blank on a
+   market the owner has just added, and the build fills it in. A past
+   appearance's date is optional in the editor. */
+const builtEvents = JSON.parse(
+  fs
+    .readFileSync(path.join(__dirname, "../assets/js/events-data.js"), "utf8")
+    .split("window.YL_EVENTS = ")[1]
+    .trim()
+    .replace(/;$/, "")
+);
+builtEvents.upcoming.forEach(function (ev) {
+  assert(!!ev.id && !!ev.date && !!ev.name, "every upcoming event has an id, date and name");
+});
+builtEvents.past.forEach(function (ev) {
+  assert(!!ev.id && !!ev.name, "every past event has an id and name");
 });
 
 const sampleEvent = eventsData.upcoming[0];
@@ -1057,6 +1070,208 @@ assert(
     main.eventEmailCaptureHTML(null) === captureHtml,
   "eventEmailCaptureHTML no longer depends on site config -- the route is always there"
 );
+
+/* -------------------------------------------------------------------------- */
+/* 10. Past Events carousel accessibility (WCAG 2.2 SC 2.2.2 / 2.4.3 / 4.1.2) */
+/* -------------------------------------------------------------------------- */
+console.log("\n10. Past Events carousel accessibility:");
+
+assert(
+  mainSource.indexOf('class="carousel-pause"') !== -1 &&
+    mainSource.indexOf('aria-pressed="false"') !== -1 &&
+    mainSource.indexOf('aria-label="Pause slide rotation"') !== -1,
+  "renderPastEventsCarousel emits a pause toggle button with initial aria-pressed and aria-label"
+);
+assert(
+  mainSource.indexOf('<button type="button" class="carousel-arrow carousel-prev"') !== -1 &&
+    mainSource.indexOf('<button type="button" class="carousel-arrow carousel-next"') !== -1 &&
+    mainSource.indexOf('<button type="button" class="carousel-dot') !== -1,
+  "carousel controls declare explicit type='button'"
+);
+assert(
+  mainSource.indexOf('aria-current="true"') !== -1 &&
+    mainSource.indexOf("(prefers-reduced-motion: reduce)") !== -1,
+  "carousel markup sets initial aria-current='true' and checks prefers-reduced-motion"
+);
+
+function createInteractiveMockEl(tagName) {
+  const el = createMockElement(tagName);
+  const listeners = new Map();
+  el.addEventListener = (type, fn) => {
+    if (!listeners.has(type)) listeners.set(type, []);
+    listeners.get(type).push(fn);
+  };
+  el.dispatch = (type, eventObj) => {
+    (listeners.get(type) || []).forEach((fn) => fn.call(el, eventObj || {}));
+  };
+  el.classList.toggle = function (name, force) {
+    if (force === undefined) {
+      if (this._list.has(name)) this._list.delete(name);
+      else this._list.add(name);
+    } else if (force) {
+      this._list.add(name);
+    } else {
+      this._list.delete(name);
+    }
+  };
+  return el;
+}
+
+function buildCarouselFixture() {
+  const container = createInteractiveMockEl("div");
+  const inner = createInteractiveMockEl("div");
+  const cards = [0, 1, 2].map(() => createInteractiveMockEl("article"));
+  const dots = [0, 1, 2].map((i) => {
+    const dot = createInteractiveMockEl("button");
+    dot.setAttribute("data-index", String(i));
+    if (i === 0) dot.setAttribute("aria-current", "true");
+    return dot;
+  });
+  const prevBtn = createInteractiveMockEl("button");
+  const nextBtn = createInteractiveMockEl("button");
+  const pauseBtn = createInteractiveMockEl("button");
+  pauseBtn.setAttribute("aria-pressed", "false");
+  pauseBtn.setAttribute("aria-label", "Pause slide rotation");
+
+  container.querySelector = (sel) => {
+    if (sel === ".events-carousel-inner") return inner;
+    if (sel === ".carousel-prev") return prevBtn;
+    if (sel === ".carousel-next") return nextBtn;
+    if (sel === ".carousel-pause") return pauseBtn;
+    return null;
+  };
+  container.querySelectorAll = (sel) => {
+    if (sel === ".event-card") return cards;
+    if (sel === ".carousel-dot") return dots;
+    return [];
+  };
+  return { container, inner, cards, dots, prevBtn, nextBtn, pauseBtn };
+}
+
+{
+  const origMatchMedia = mockWindow.matchMedia;
+  const origSetInterval = global.setInterval;
+  const origClearInterval = global.clearInterval;
+  let activeIntervals = 0;
+  let nextTimerId = 1;
+  global.setInterval = () => {
+    activeIntervals++;
+    return nextTimerId++;
+  };
+  global.clearInterval = () => {
+    if (activeIntervals > 0) activeIntervals--;
+  };
+
+  try {
+    // Case A: Mobile viewport without reduced motion
+    main._resetState();
+    let mobileMatches = true;
+    let reducedMotionMatches = false;
+    const mqlListeners = [];
+    mockWindow.matchMedia = (q) => {
+      if (q.indexOf("prefers-reduced-motion") !== -1) {
+        return { matches: reducedMotionMatches, addEventListener: () => {} };
+      }
+      return {
+        get matches() {
+          return mobileMatches;
+        },
+        addEventListener: (_ev, fn) => mqlListeners.push(fn)
+      };
+    };
+
+    const fx = buildCarouselFixture();
+    main.setupPastEventsRotation(fx.container);
+
+    eq(fx.cards[0].hasAttribute("inert"), false, "active slide 0 is not inert in mobile mode");
+    eq(
+      fx.cards[0].getAttribute("aria-hidden"),
+      null,
+      "active slide 0 has no aria-hidden in mobile mode"
+    );
+    eq(fx.cards[1].hasAttribute("inert"), true, "off-screen slide 1 is inert in mobile mode");
+    eq(
+      fx.cards[1].getAttribute("aria-hidden"),
+      "true",
+      "off-screen slide 1 has aria-hidden='true' in mobile mode"
+    );
+    eq(fx.cards[2].hasAttribute("inert"), true, "off-screen slide 2 is inert in mobile mode");
+    eq(fx.dots[0].getAttribute("aria-current"), "true", "dot 0 has aria-current='true' initially");
+    eq(fx.dots[1].getAttribute("aria-current"), null, "inactive dot 1 omits aria-current");
+    eq(fx.pauseBtn.getAttribute("aria-pressed"), "false", "pause button starts unpressed");
+    eq(activeIntervals, 1, "autoplay starts on mobile when reduced motion is off");
+
+    // Toggle pause -> stops autoplay and updates ARIA state
+    fx.pauseBtn.dispatch("click");
+    eq(fx.pauseBtn.getAttribute("aria-pressed"), "true", "clicking pause sets aria-pressed='true'");
+    eq(
+      fx.pauseBtn.getAttribute("aria-label"),
+      "Resume slide rotation",
+      "clicking pause updates aria-label to Resume slide rotation"
+    );
+    eq(activeIntervals, 0, "clicking pause stops the autoplay interval");
+
+    // Manual navigation while userPaused keeps autoplay stopped and syncs inert + aria-current
+    fx.nextBtn.dispatch("click");
+    eq(activeIntervals, 0, "clicking next while userPaused does not restart autoplay");
+    eq(fx.cards[0].hasAttribute("inert"), true, "slide 0 becomes inert after advancing to slide 1");
+    eq(
+      fx.cards[0].getAttribute("aria-hidden"),
+      "true",
+      "slide 0 gets aria-hidden='true' after advancing"
+    );
+    eq(fx.cards[1].hasAttribute("inert"), false, "slide 1 is no longer inert when active");
+    eq(fx.cards[1].getAttribute("aria-hidden"), null, "slide 1 has no aria-hidden when active");
+    eq(fx.dots[0].getAttribute("aria-current"), null, "dot 0 loses aria-current when inactive");
+    eq(
+      fx.dots[1].getAttribute("aria-current"),
+      "true",
+      "dot 1 gains aria-current='true' when active"
+    );
+
+    // Dot click while userPaused also keeps autoplay stopped
+    fx.dots[2].dispatch("click");
+    eq(activeIntervals, 0, "clicking a dot while userPaused does not restart autoplay");
+    eq(fx.cards[2].hasAttribute("inert"), false, "slide 2 is active after clicking dot 2");
+    eq(fx.dots[2].getAttribute("aria-current"), "true", "dot 2 has aria-current='true'");
+
+    // Leaving mobile mode strips inert and aria-hidden from all cards
+    mobileMatches = false;
+    mqlListeners.forEach((fn) => fn());
+    assert(
+      fx.cards.every((c) => !c.hasAttribute("inert") && c.getAttribute("aria-hidden") === null),
+      "exiting mobile mode strips inert and aria-hidden from all event cards"
+    );
+
+    // Case B: prefers-reduced-motion: reduce starts paused
+    main._resetState();
+    mobileMatches = true;
+    reducedMotionMatches = true;
+    const fxReduced = buildCarouselFixture();
+    main.setupPastEventsRotation(fxReduced.container);
+    eq(
+      fxReduced.pauseBtn.getAttribute("aria-pressed"),
+      "true",
+      "prefers-reduced-motion starts pause button with aria-pressed='true'"
+    );
+    eq(
+      fxReduced.pauseBtn.getAttribute("aria-label"),
+      "Resume slide rotation",
+      "prefers-reduced-motion sets aria-label to Resume slide rotation"
+    );
+    eq(activeIntervals, 0, "prefers-reduced-motion does not start autoplay");
+    eq(
+      fxReduced.cards[1].hasAttribute("inert"),
+      true,
+      "prefers-reduced-motion still marks off-screen slides inert in mobile mode"
+    );
+    main._resetState();
+  } finally {
+    mockWindow.matchMedia = origMatchMedia;
+    global.setInterval = origSetInterval;
+    global.clearInterval = origClearInterval;
+  }
+}
 
 console.log(`\nevents-engine.test.js: ${passed} passed, ${failed} failed.`);
 process.exit(failed ? 1 : 0);

@@ -31,8 +31,8 @@ window.YL_JOURNAL = {
       "readTime": "1 min read",
       "cardImage": {
         "src": "/assets/img/sleep-salve.jpg",
-        "avif": "/assets/img/sleep-salve-480.avif 480w, /assets/img/sleep-salve-800.avif 800w, /assets/img/sleep-salve.avif 1400w",
-        "webp": "/assets/img/sleep-salve-480.webp 480w, /assets/img/sleep-salve-800.webp 800w, /assets/img/sleep-salve.webp 1400w"
+        "avif": "/assets/img-optimized/sleep-salve-480.avif 480w, /assets/img-optimized/sleep-salve-800.avif 800w, /assets/img-optimized/sleep-salve.avif 1400w",
+        "webp": "/assets/img-optimized/sleep-salve-480.webp 480w, /assets/img-optimized/sleep-salve-800.webp 800w, /assets/img-optimized/sleep-salve.webp 1400w"
       }
     },
     {
@@ -52,8 +52,8 @@ window.YL_JOURNAL = {
       "readTime": "1 min read",
       "cardImage": {
         "src": "/assets/img/shea-butter.jpg",
-        "avif": "/assets/img/shea-butter-480.avif 480w, /assets/img/shea-butter-800.avif 800w, /assets/img/shea-butter.avif 1400w",
-        "webp": "/assets/img/shea-butter-480.webp 480w, /assets/img/shea-butter-800.webp 800w, /assets/img/shea-butter.webp 1400w"
+        "avif": "/assets/img-optimized/shea-butter-480.avif 480w, /assets/img-optimized/shea-butter-800.avif 800w, /assets/img-optimized/shea-butter.avif 1400w",
+        "webp": "/assets/img-optimized/shea-butter-480.webp 480w, /assets/img-optimized/shea-butter-800.webp 800w, /assets/img-optimized/shea-butter.webp 1400w"
       }
     }
   ]

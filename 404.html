@@ -70,8 +70,8 @@
 <header class="site-header">
   <nav class="nav" aria-label="Main Navigation">
     <a class="brand" href="/index.html" aria-label="Y&#39;allternative Living home">
-      <picture><source type="image/avif" srcset="/assets/img/logo-48.avif 48w, /assets/img/logo-96.avif 96w, /assets/img/logo-144.avif 144w, /assets/img/logo-192.avif 192w" sizes="48px"><source type="image/webp" srcset="/assets/img/logo-48.webp 48w, /assets/img/logo-96.webp 96w, /assets/img/logo-144.webp 144w, /assets/img/logo-192.webp 192w" sizes="48px"><img src="/assets/img/logo.png" alt="Y&#39;allternative Living icon" width="48" height="48" decoding="async" class="logo-desktop"></picture>
-      <picture><source type="image/avif" srcset="/assets/img/logo-48.avif 48w, /assets/img/logo-96.avif 96w, /assets/img/logo-144.avif 144w, /assets/img/logo-192.avif 192w" sizes="48px"><source type="image/webp" srcset="/assets/img/logo-48.webp 48w, /assets/img/logo-96.webp 96w, /assets/img/logo-144.webp 144w, /assets/img/logo-192.webp 192w" sizes="48px"><img src="/assets/img/logo.png" alt="Y&#39;allternative Living logo" width="48" height="48" decoding="async" class="logo-mobile"></picture>
+      <picture><source type="image/avif" srcset="/assets/img-optimized/logo-48.avif 48w, /assets/img-optimized/logo-96.avif 96w, /assets/img-optimized/logo-144.avif 144w, /assets/img-optimized/logo-192.avif 192w" sizes="48px"><source type="image/webp" srcset="/assets/img-optimized/logo-48.webp 48w, /assets/img-optimized/logo-96.webp 96w, /assets/img-optimized/logo-144.webp 144w, /assets/img-optimized/logo-192.webp 192w" sizes="48px"><img src="/assets/img/logo.png" alt="Y&#39;allternative Living icon" width="48" height="48" decoding="async" class="logo-desktop"></picture>
+      <picture><source type="image/avif" srcset="/assets/img-optimized/logo-48.avif 48w, /assets/img-optimized/logo-96.avif 96w, /assets/img-optimized/logo-144.avif 144w, /assets/img-optimized/logo-192.avif 192w" sizes="48px"><source type="image/webp" srcset="/assets/img-optimized/logo-48.webp 48w, /assets/img-optimized/logo-96.webp 96w, /assets/img-optimized/logo-144.webp 144w, /assets/img-optimized/logo-192.webp 192w" sizes="48px"><img src="/assets/img/logo.png" alt="Y&#39;allternative Living logo" width="48" height="48" decoding="async" class="logo-mobile"></picture>
       <span class="brand-word">Y'allternative <small>Living</small></span>
     </a>
     <ul class="nav-links" id="navLinks">
@@ -102,7 +102,7 @@
 <main id="main-content">
 
   <div class="hero-frame">
-  <section class="hero tight-hero">
+  <section class="hero tight-hero not-found-hero">
     <div class="container center">
       <span class="eyebrow">404</span>
       <h1>Well, This Trail Went Cold</h1>
@@ -110,15 +110,54 @@
         Whatever you were looking for isn't at this address. Maybe it moved,
         maybe it never existed, maybe a link's just a little rusty.
       </p>
+      <div class="not-found-search">
+        <button type="button" class="not-found-search-trigger" data-action="open-global-search" aria-haspopup="dialog" aria-expanded="false" aria-controls="global-search-modal">
+          <span class="not-found-search-label">
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+            <span>Search salves, soaks, FAQ…</span>
+          </span>
+          <kbd class="not-found-search-kbd" aria-hidden="true">&#8984;K</kbd>
+        </button>
+      </div>
+      <div class="not-found-chips" role="group" aria-label="Popular searches">
+        <button type="button" class="search-chip" data-search-query="sleep">Bedtime &amp; Wind-Down</button>
+        <button type="button" class="search-chip" data-search-query="soak">Bath Soaks</button>
+        <button type="button" class="search-chip" data-search-query="dry skin">Dry, Rough Skin</button>
+        <button type="button" class="search-chip" data-search-query="bug spray">Bug Defense</button>
+        <button type="button" class="search-chip" data-search-query="gift card">Gift Cards</button>
+      </div>
       <div class="hero-actions center">
         <a class="btn btn-primary" href="/index.html">Back To Home</a>
         <a class="btn btn-outline" href="/shop.html">Shop The Collection</a>
       </div>
+      <nav class="not-found-links" aria-label="Helpful recovery links">
+        <a href="/shop.html#salves">Salves &amp; Balms</a>
+        <span class="not-found-sep" aria-hidden="true">&middot;</span>
+        <a href="/shop.html#soaks">Soaks</a>
+        <span class="not-found-sep" aria-hidden="true">&middot;</span>
+        <a href="/shop.html#body">Body &amp; Skin</a>
+        <span class="not-found-sep" aria-hidden="true">&middot;</span>
+        <a href="/shop.html#apparel">Apparel</a>
+        <span class="not-found-sep" aria-hidden="true">&middot;</span>
+        <a href="/orders.html">Track Your Orders</a>
+        <span class="not-found-sep" aria-hidden="true">&middot;</span>
+        <a href="/faq.html">FAQ</a>
+        <span class="not-found-sep" aria-hidden="true">&middot;</span>
+        <a href="/contact.html">Contact</a>
+      </nav>
     </div>
   </section>
   </div>
 
-  <h2 class="sr-only">Site Navigation</h2>
+  <section class="not-found-popular" id="notFoundPopularSection" aria-labelledby="notFoundPopularTitle">
+    <div class="container">
+      <div class="not-found-popular-head">
+        <h2 id="notFoundPopularTitle">Popular Picks</h2>
+        <a class="not-found-view-all" href="/shop.html">View All &rarr;</a>
+      </div>
+      <div id="notFoundPopularGrid" class="grid grid-3 stagger"></div>
+    </div>
+  </section>
 </main>
 <footer class="site-footer">
   <div class="container">
@@ -126,7 +165,7 @@
       <div class="footer-brand">
         <div class="brand">
 <!--YL:site.logoDesktop-->
-          <picture><source type="image/avif" srcset="/assets/img/logo-48.avif 48w, /assets/img/logo-96.avif 96w, /assets/img/logo-144.avif 144w, /assets/img/logo-192.avif 192w" sizes="48px"><source type="image/webp" srcset="/assets/img/logo-48.webp 48w, /assets/img/logo-96.webp 96w, /assets/img/logo-144.webp 144w, /assets/img/logo-192.webp 192w" sizes="48px"><img src="/assets/img/logo.png" alt="Y&#39;allternative Living icon" width="48" height="48" loading="lazy" decoding="async" class="logo-desktop"></picture>
+          <picture><source type="image/avif" srcset="/assets/img-optimized/logo-48.avif 48w, /assets/img-optimized/logo-96.avif 96w, /assets/img-optimized/logo-144.avif 144w, /assets/img-optimized/logo-192.avif 192w" sizes="48px"><source type="image/webp" srcset="/assets/img-optimized/logo-48.webp 48w, /assets/img-optimized/logo-96.webp 96w, /assets/img-optimized/logo-144.webp 144w, /assets/img-optimized/logo-192.webp 192w" sizes="48px"><img src="/assets/img/logo.png" alt="Y&#39;allternative Living icon" width="48" height="48" loading="lazy" decoding="async" class="logo-desktop"></picture>
 <!--/YL:site.logoDesktop-->
           <span class="brand-word">Y'allternative <small>Living</small></span>
         </div>
@@ -268,13 +307,12 @@
 <script src="/assets/js/content-data.js?v=2.0" defer></script>
 <script src="/assets/js/events-data.js?v=2.0" defer></script>
 <script src="/assets/js/products-data.js?v=2.0" defer></script>
-<script src="/assets/js/search-data.js?v=2.0" defer></script>
 <script src="/assets/js/storefront-utils.js?v=2.0" defer></script>
+<script src="/assets/js/modules/a11y-focus-live.js?v=2.0" defer></script>
 <script src="/assets/js/dispatch.js?v=2.0" defer></script>
 <script src="/assets/js/main.js?v=2.0" defer></script>
 <script src="/assets/js/cart.js" defer></script>
 <script src="/assets/js/telemetry.js?v=2.0" defer></script>
-<script src="/assets/js/webmcp-tools.js?v=2.0" defer></script>
 <!-- Live chat (Tawk.to) -- placeholder, inert until real IDs are set.
      Free live-chat widget: https://www.tawk.to -- see DEVELOPMENT.md section 19.
      Replace YOUR_TAWKTO_PROPERTY_ID/YOUR_TAWKTO_WIDGET_ID below with the

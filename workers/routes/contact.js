@@ -35,10 +35,19 @@ import {
   renderEmailButton,
   renderEmailShell
 } from "./email-shell.js";
+import {
+  MAX_PHOTO_REQUEST_BYTES,
+  assertPhotoRequestSize,
+  encodeValidatedPhotos,
+  isPhotoFormEntry
+} from "./photo-uploads.js";
 
 export const DEFAULT_CONTACT_EMAIL = CANONICAL_HELLO_EMAIL;
 export const DEFAULT_REVIEW_EMAIL = CANONICAL_SHOP_EMAIL;
 export const DEFAULT_CONTACT_FROM = "Y'allternative Living <hello@yallternativeliving.com>";
+
+export const MAX_REVIEW_PHOTOS = 3;
+export const MAX_REVIEW_REQUEST_BYTES = MAX_PHOTO_REQUEST_BYTES;
 
 const MAX_FIELD = 5000;
 const MAX_EMAIL = 254;
@@ -101,7 +110,10 @@ export function buildConfirmationEmail(kind) {
   return { subject: conf.subject, html, text: conf.text };
 }
 
-export function buildNotificationEmail(kind, { name, email, product, rating, message }) {
+export function buildNotificationEmail(
+  kind,
+  { name, email, product, rating, message, photoCount = 0 }
+) {
   const subjectName = oneLine(name, MAX_SUBJECT_NAME);
   const starCount = kind === "review" && /^[1-5]$/.test(rating) ? Number(rating) : 0;
   const ratingDisplay = starCount
@@ -114,7 +126,16 @@ export function buildNotificationEmail(kind, { name, email, product, rating, mes
     ...(kind === "review"
       ? [
           ["Product", product || "General / whole shop", false],
-          ["Rating", ratingDisplay, false]
+          ["Rating", ratingDisplay, false],
+          ...(photoCount > 0
+            ? [
+                [
+                  "Photos",
+                  `${photoCount} ${photoCount === 1 ? "photo" : "photos"} attached (review before publishing)`,
+                  false
+                ]
+              ]
+            : [])
         ]
       : [])
   ].filter(([, val]) => val);
@@ -193,7 +214,11 @@ function pickField(data, names, maxLen = MAX_FIELD, multiline = false) {
   return "";
 }
 
-export async function parseSubmission(request) {
+export async function parseSubmission(request, options = {}) {
+  const includeFiles = Boolean(options && options.includeFiles);
+  if (includeFiles) {
+    assertPhotoRequestSize(request, MAX_REVIEW_REQUEST_BYTES);
+  }
   const ct = String(request.headers.get("Content-Type") || "").toLowerCase();
   if (ct.includes("application/json")) {
     let body;
@@ -202,7 +227,8 @@ export async function parseSubmission(request) {
     } catch (err) {
       throw new ClientError("Invalid form payload.", 400, undefined, { cause: err });
     }
-    return body && typeof body === "object" ? body : {};
+    const fields = body && typeof body === "object" ? body : {};
+    return includeFiles ? { fields, files: [] } : fields;
   }
   if (ct.includes("multipart/form-data") || ct.includes("application/x-www-form-urlencoded")) {
     let form;
@@ -212,12 +238,31 @@ export async function parseSubmission(request) {
       throw new ClientError("Invalid form submission.", 400, undefined, { cause: err });
     }
     const out = {};
+    const files = [];
     for (const [k, v] of form.entries()) {
-      if (typeof v === "string" && !(k in out)) out[k] = v;
+      if (typeof v === "string") {
+        if (!(k in out)) out[k] = v;
+      } else if (includeFiles && isPhotoFormEntry(k, v)) {
+        files.push(v);
+      }
     }
-    return out;
+    return includeFiles ? { fields: out, files } : out;
   }
   throw new ClientError("Unsupported content type.", 415);
+}
+
+/**
+ * Validates optional review photo uploads against count, size, MIME type,
+ * and magic bytes, returning Resend-ready base64 attachments.
+ */
+export async function validateAndEncodeReviewPhotos(files) {
+  const list = Array.isArray(files) ? files : [];
+  if (list.length === 0) return [];
+  if (list.length > MAX_REVIEW_PHOTOS) {
+    throw new ClientError(`You can attach up to ${MAX_REVIEW_PHOTOS} photos per review.`, 400);
+  }
+
+  return encodeValidatedPhotos(list, "review-photo");
 }
 
 function safeReturnUrl(request, env, kind, statusParam) {
@@ -269,8 +314,15 @@ async function handleSubmission(kind, request, env, origin) {
   };
 
   let data;
+  let uploadedFiles = [];
   try {
-    data = await parseSubmission(request);
+    if (kind === "review") {
+      const parsed = await parseSubmission(request, { includeFiles: true });
+      data = parsed.fields;
+      uploadedFiles = parsed.files;
+    } else {
+      data = await parseSubmission(request);
+    }
   } catch (err) {
     if (err instanceof ClientError) {
       return done({ ok: false, sent: false, error: err.message }, err.status || 400, "error");
@@ -338,6 +390,18 @@ async function handleSubmission(kind, request, env, origin) {
       400,
       "error"
     );
+  }
+
+  let attachments = [];
+  if (kind === "review" && uploadedFiles.length > 0) {
+    try {
+      attachments = await validateAndEncodeReviewPhotos(uploadedFiles);
+    } catch (err) {
+      if (err instanceof ClientError) {
+        return done({ ok: false, sent: false, error: err.message }, err.status || 400, "error");
+      }
+      throw err;
+    }
   }
 
   if (!env || !env.RESEND_API_KEY) {
@@ -425,7 +489,8 @@ async function handleSubmission(kind, request, env, origin) {
     email,
     product,
     rating,
-    message
+    message,
+    photoCount: attachments.length
   });
 
   // 1. Deliver to Savanna's inbox FIRST. Never confirm to the customer unless accepted.
@@ -437,7 +502,8 @@ async function handleSubmission(kind, request, env, origin) {
       ...(email ? { reply_to: email } : {}),
       subject: notification.subject,
       html: notification.html,
-      text: notification.text
+      text: notification.text,
+      ...(attachments.length > 0 ? { attachments } : {})
     });
   } catch (err) {
     console.error(`contact route (${kind}): notification send threw:`, err && err.message);

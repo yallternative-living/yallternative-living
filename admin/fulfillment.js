@@ -102,12 +102,10 @@
         ? currency.trim().toUpperCase()
         : "USD";
     try {
-      if (typeof Intl !== "undefined" && Intl.NumberFormat) {
-        return new Intl.NumberFormat("en-US", {
-          style: "currency",
-          currency: code
-        }).format(cents / 100);
-      }
+      return new Intl.NumberFormat("en-US", {
+        style: "currency",
+        currency: code
+      }).format(cents / 100);
     } catch (e) {
       /* fall back to USD prefix below */
     }
@@ -689,13 +687,13 @@
   var exportCsvBtn = document.getElementById("fulfillment-export-csv");
   var packingSlipEl = document.getElementById("packing-slip-sheet");
   var tabButtons = workspace
-    ? Array.prototype.slice.call(workspace.querySelectorAll('[role="tab"]'))
+    ? Array.from(workspace.querySelectorAll('[role="tab"]'))
     : [];
   var chipButtons = statusChipsWrap
-    ? Array.prototype.slice.call(statusChipsWrap.querySelectorAll("[data-status-filter]"))
+    ? Array.from(statusChipsWrap.querySelectorAll("[data-status-filter]"))
     : [];
   var inventoryChipButtons = inventoryChipsWrap
-    ? Array.prototype.slice.call(inventoryChipsWrap.querySelectorAll("[data-inventory-filter]"))
+    ? Array.from(inventoryChipsWrap.querySelectorAll("[data-inventory-filter]"))
     : [];
 
   /** Where Sveltia CMS keeps the signed-in user. See readGitHubToken(). */
@@ -1437,6 +1435,24 @@
         "</div>"
       : "";
 
+    var holdHtml = "";
+    if (order.fulfillment_hold) {
+      var cr = order.change_request && typeof order.change_request === "object" ? order.change_request : {};
+      var crLabel =
+        cr.request_type === "cancel_order"
+          ? "Cancellation requested"
+          : cr.request_type === "edit_address"
+            ? "Address update requested"
+            : "Change requested";
+      var crRef = cr.id ? " (" + escapeHtml(String(cr.id)) + ")" : "";
+      holdHtml =
+        '<div class="order-gift-note order-fulfillment-hold" role="status">' +
+        "<strong>HOLD SHIPMENT:</strong> " +
+        escapeHtml(crLabel) +
+        crRef +
+        " &mdash; check your inbox before packing or printing a label.</div>";
+    }
+
     var fulfillmentAreaHtml = "";
     if (canFulfill) {
       fulfillmentAreaHtml =
@@ -1490,6 +1506,7 @@
       "</div>" +
       "</div>" +
       '<div class="card-body">' +
+      holdHtml +
       contextHtml +
       '<ul class="items-list">' +
       itemsHtml(order) +
@@ -1773,7 +1790,7 @@
       var form = tr.querySelector("form");
       var input = tr.querySelector('input[name="onHand"]');
       var saveBtn = tr.querySelector(".inventory-save-btn");
-      var stepBtns = Array.prototype.slice.call(tr.querySelectorAll(".inventory-step-btn"));
+      var stepBtns = Array.from(tr.querySelectorAll(".inventory-step-btn"));
       var feedbackEl = tr.querySelector(".inventory-row-feedback");
       var availableBadge = tr.querySelector(".inventory-available-badge");
       var updatedCell = tr.querySelector(".inventory-updated");
@@ -1963,11 +1980,8 @@
     isLoading = true;
     if (refreshBtn) refreshBtn.disabled = true;
 
-    var fetchOpts = { headers: getAuthHeaders() };
-    if (typeof AbortController === "function") {
-      activeController = new AbortController();
-      fetchOpts.signal = activeController.signal;
-    }
+    activeController = new AbortController();
+    var fetchOpts = { headers: getAuthHeaders(), signal: activeController.signal };
 
     var primaryUrl =
       scope === "unfulfilled"
@@ -2034,11 +2048,8 @@
     isLoading = true;
     if (refreshBtn) refreshBtn.disabled = true;
 
-    var fetchOpts = { headers: getAuthHeaders() };
-    if (typeof AbortController === "function") {
-      activeController = new AbortController();
-      fetchOpts.signal = activeController.signal;
-    }
+    activeController = new AbortController();
+    var fetchOpts = { headers: getAuthHeaders(), signal: activeController.signal };
 
     fetch("/api/fulfillment/inventory", fetchOpts)
       .then(function (res) {

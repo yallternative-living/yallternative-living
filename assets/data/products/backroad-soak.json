@@ -7,9 +7,15 @@
   "stock": 16,
   "image": "assets/img/backroad-soak.jpg",
   "images": [
-    "assets/img/backroad-soak-alt1.jpg",
-    "assets/img/backroad-soak-alt2.jpg",
-    "assets/img/backroad-soak-alt3.jpg"
+    {
+      "photo": "assets/img/backroad-soak-alt1.jpg"
+    },
+    {
+      "photo": "assets/img/backroad-soak-alt2.jpg"
+    },
+    {
+      "photo": "assets/img/backroad-soak-alt3.jpg"
+    }
   ],
   "blurb": "Peppermint, lavender, black pepper, and ylang ylang for whatever the backroads (or the day) put you through. Stir a scoop into a warm bath, soak 20 to 30 minutes, come out looser than you went in.",
   "etsyUrl": "https://www.etsy.com/listing/4333988264/backroad-recovery-epsom-salt-soak",
@@ -50,6 +56,7 @@
     "sore-muscles",
     "sleep-relaxation"
   ],
+  "inStock": true,
   "scentProfile": {
     "top": "Peppermint, Rosemary",
     "heart": "Lavender, Ylang Ylang",

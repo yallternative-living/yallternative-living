@@ -127,11 +127,9 @@ export async function verifyTurnstileToken({ request, env, token, expectedAction
     const fetchOpts = {
       method: "POST",
       headers: { "Content-Type": "application/x-www-form-urlencoded" },
-      body: params
+      body: params,
+      signal: AbortSignal.timeout(TURNSTILE_TIMEOUT_MS)
     };
-    if (typeof AbortSignal !== "undefined" && typeof AbortSignal.timeout === "function") {
-      fetchOpts.signal = AbortSignal.timeout(TURNSTILE_TIMEOUT_MS);
-    }
     const res = await fetch(TURNSTILE_SITEVERIFY_URL, fetchOpts);
     if (!res || !res.ok) {
       throw new Error(`siteverify ${res ? res.status : "no-response"}`);

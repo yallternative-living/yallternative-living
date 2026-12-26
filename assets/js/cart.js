@@ -14,24 +14,73 @@
 (function (root) {
   "use strict";
 
+  var isArr = Array.isArray;
+  var isFn = (v) => typeof v === "function";
+  var siteConf = () => root.YL_CONTENT?.site || {};
   var utils =
     root.YL_UTILS ||
-    (typeof module !== "undefined" && module.exports && typeof require === "function"
+    (typeof module !== "undefined" && module.exports && isFn(require)
       ? require("./storefront-utils.js")
       : {});
-  var bundlePriceDollars = utils.bundlePriceFor;
-  var rootRelativeImage = utils.rootAbsImage;
-  var DEFAULT_VOLUME_PRICING = utils.DEFAULT_VOLUME_PRICING;
-  var getVolumePricingRules = utils.getVolumePricingRules;
-  var normalizeGiftCardCode = utils.normalizeGiftCardCode;
-  var money = utils.money;
-  var todayInEasternCart = utils.todayInEastern;
-  var bundleMembersAvailable = utils.bundleMembersAvailable;
-  var getLoyaltyConfig = utils.getLoyaltyConfig;
-  var getCartProductMap = utils.getProductMap;
-  var escapeHtml = utils.escapeHtml;
-  var escapeAttr = utils.escapeHtml;
+  var {
+    bundlePriceFor: bundlePriceDollars,
+    rootAbsImage: rootRelativeImage,
+    DEFAULT_VOLUME_PRICING,
+    getVolumePricingRules,
+    normalizeGiftCardCode,
+    money,
+    todayInEastern: todayInEasternCart,
+    bundleMembersAvailable,
+    getLoyaltyConfig,
+    getProductMap: getCartProductMap,
+    escapeHtml
+  } = utils;
+  var escapeAttr = escapeHtml;
+  var a11y =
+    root.YL_A11y ||
+    (typeof module !== "undefined" && module.exports && isFn(require)
+      ? require("./modules/a11y-focus-live.js")
+      : null);
 
+  var CART_SVGS = {
+    gift: '<polyline points="20 12 20 22 4 22 4 12"/><rect x="2" y="7" width="20" height="5"/><line x1="12" y1="22" x2="12" y2="7"/><path d="M12 7H7.5a2.5 2.5 0 0 1 0-5C11 2 12 7 12 7z"/><path d="M12 7h4.5a2.5 2.5 0 0 0 0-5C13 2 12 7 12 7z"/>',
+    giftBox:
+      '<rect x="3" y="8" width="18" height="4" rx="1"/><path d="M12 8v13"/><path d="M19 12v7a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2v-7"/><path d="M7.5 8a2.5 2.5 0 0 1 0-5A4.8 4.8 0 0 1 12 8a4.8 4.8 0 0 1 4.5-5 2.5 2.5 0 0 1 0 5Z"/>',
+    info: '<circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/>',
+    dTruck:
+      '<rect x="1" y="3" width="15" height="13"/><polygon points="16 8 20 8 23 11 23 16 16 16 16 8"/><circle cx="5.5" cy="18.5" r="2.5"/><circle cx="18.5" cy="18.5" r="2.5"/>',
+    trash:
+      '<polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/>',
+    sparkle:
+      '<path d="m12 3-1.912 5.813a2 2 0 0 1-1.275 1.275L3 12l5.813 1.912a2 2 0 0 1 1.275 1.275L12 21l1.912-5.813a2 2 0 0 1 1.275-1.275L21 12l-5.813-1.912a2 2 0 0 1-1.275-1.275L12 3Z"/>',
+    heart:
+      '<path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z"/>',
+    truck:
+      '<path d="M14 18V6a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2v11a1 1 0 0 0 1 1h2"/><circle cx="7" cy="18" r="2"/><circle cx="17" cy="18" r="2"/><path d="M15 18H9"/><path d="M19 18h2a1 1 0 0 0 1-1v-3.65a1 1 0 0 0-.22-.62l-3.48-4.35A1 1 0 0 0 17.52 8H14v10Z"/>',
+    pin: '<path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z"/><circle cx="12" cy="10" r="3"/>',
+    check: '<polyline points="20 6 9 17 4 12"/>',
+    leaf: '<path d="M11 20A7 7 0 0 1 9.8 6.1C15.5 5 17 4.48 19 2c1 2 2 4.18 2 8 0 5.5-4.78 10-10 10Z"/><path d="M2 21c0-3 1.85-5.36 5.08-6C9.5 14.52 12 13 13 12"/>',
+    star: '<polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/>',
+    share:
+      '<path d="M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8"/><polyline points="16 6 12 2 8 6"/><line x1="12" y1="2" x2="12" y2="15"/>',
+    chevron: '<polyline points="9 18 15 12 9 6"/>',
+    tag: '<path d="M20.59 13.41l-7.17 7.17a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82z"/><line x1="7" y1="7" x2="7.01" y2="7"/>'
+  };
+  function cartSvg(name, size, extraCls, strokeW) {
+    return (
+      '<svg class="yl-cart-icon' +
+      (extraCls ? " " + extraCls : "") +
+      '" width="' +
+      size +
+      '" height="' +
+      size +
+      '" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="' +
+      (strokeW || 2) +
+      '" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
+      (CART_SVGS[name] || "") +
+      "</svg>"
+    );
+  }
   var STORAGE_KEY = "yl-cart-v1";
   var CHECKOUT_URL = "/api/checkout"; // Cloudflare Worker route (workers/checkout.js)
   /* Same Worker, same-origin through the Netlify proxy. The legacy Netlify
@@ -130,9 +179,7 @@
     if (!clean) return "";
     return Object.keys(clean)
       .sort()
-      .map(function (pid) {
-        return pid + "=" + clean[pid];
-      })
+      .map((pid) => pid + "=" + clean[pid])
       .join(";");
   }
 
@@ -141,159 +188,99 @@
      else (nested objects, numbers, prototype junk) is discarded rather than
      carried into the checkout payload. */
   function normalizeBundleVariants(raw) {
-    if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
-    var out = Object.create(null);
-    var found = false;
-    Object.keys(raw).forEach(function (pid) {
-      var label = raw[pid];
-      if (typeof pid !== "string" || !pid.trim()) return;
-      if (typeof label !== "string" || !label.trim()) return;
-      out[pid] = label;
-      found = true;
-    });
-    if (!found) return null;
-    // A plain object, not the null-prototype accumulator: this gets
-    // JSON.stringify'd into the checkout body and stored in localStorage.
+    if (!raw || typeof raw !== "object" || isArr(raw)) return null;
     var plain = {};
-    Object.keys(out)
+    var found = 0;
+    Object.keys(raw)
       .sort()
-      .forEach(function (pid) {
-        plain[pid] = out[pid];
+      .forEach((pid) => {
+        var label = raw[pid];
+        if (typeof pid === "string" && pid.trim() && typeof label === "string" && label.trim()) {
+          plain[pid] = label;
+          found = 1;
+        }
       });
-    return plain;
+    return found ? plain : null;
   }
 
-  /* Which members of a gift set still need a choice, straight from the
-     catalog. The bundle records only list productIds, so a product that
-     grows an option starts being asked about here with no data migration --
-     and workers/checkout.js derives the same list server-side. */
   function bundleVariantMembersFor(bundle, catalog) {
-    if (!bundle || !Array.isArray(bundle.productIds)) return [];
-    var cat = catalog || getCatalog() || {};
-    var products = Array.isArray(cat.products) ? cat.products : [];
-    var byId = new Map();
-    products.forEach(function (p) {
-      if (p && p.id) byId.set(p.id, p);
-    });
-    var members = [];
-    bundle.productIds.forEach(function (id) {
-      var p = byId.get(id);
-      if (!p || !p.variants || !Array.isArray(p.variants.options) || !p.variants.options.length) {
-        return;
-      }
-      members.push({ productId: id, product: p, options: p.variants.options });
-    });
-    return members;
+    if (!isArr(bundle?.productIds)) return [];
+    var byId = getCartProductMap(catalog || getCatalog() || {});
+    return bundle.productIds
+      .map((id) => {
+        var p = byId.get(id);
+        return p?.variants?.options?.length
+          ? { productId: id, product: p, options: p.variants.options }
+          : null;
+      })
+      .filter(Boolean);
   }
 
-  /* BUILD-YOUR-OWN BOX CHOICES. A box member sold in scents, blends or sizes
-     needs one picked, exactly as a gift-set member does, or fulfilment has to
-     guess which Shimmer Oil goes in (2026-12 rendered audit). Only the options
-     that cost the same as the member's base price are offered: the Worker
-     prices a box from each member's base `price` (resolveCustomBoxCents in
-     workers/checkout.js) and adds no option delta, so offering the 8 oz shea
-     would hand out a $5 upgrade free, and the 1 oz frankincense would bill
-     the 2 oz price. A member left with ONE such option on sale has nothing
-     to choose and takes it; one with none on sale cannot go in a box. */
   function boxChoiceMembers(productIds, catalog) {
-    var ids = Array.isArray(productIds) ? productIds : [];
-    var cat = catalog || getCatalog() || {};
-    var products = Array.isArray(cat.products) ? cat.products : [];
-    var byId = new Map();
-    products.forEach(function (p) {
-      if (p && p.id) byId.set(p.id, p);
-    });
+    var byId = getCartProductMap(catalog || getCatalog() || {});
     var seen = {};
-    var members = [];
-    ids.forEach(function (rawId) {
-      var id = String(rawId);
-      if (seen[id]) return;
-      seen[id] = true;
-      var p = byId.get(id);
-      if (!p || !p.variants || !Array.isArray(p.variants.options) || !p.variants.options.length) {
-        return;
-      }
-      var boxable = p.variants.options.filter(function (o) {
-        return o && typeof o.label === "string" && o.label && !(Number(o.priceDelta) || 0);
-      });
-      members.push({
-        productId: id,
-        product: p,
-        variantName: p.variants.name || "Option",
-        options: boxable,
-        open: boxable.filter(function (o) {
-          return !o.soldOut;
-        })
-      });
-    });
-    return members;
+    return (isArr(productIds) ? productIds : [])
+      .map((rawId) => {
+        var id = String(rawId);
+        if (seen[id]) return null;
+        seen[id] = 1;
+        var p = byId.get(id);
+        if (!p?.variants?.options?.length) return null;
+        var options = p.variants.options.filter(
+          (o) => o && typeof o.label === "string" && o.label && !(Number(o.priceDelta) || 0)
+        );
+        return {
+          productId: id,
+          product: p,
+          variantName: p.variants.name || "Option",
+          options,
+          open: options.filter((o) => !o.soldOut)
+        };
+      })
+      .filter(Boolean);
   }
 
-  /* The choices a box goes in with: each picked label checked against the
-     member's boxable options still on sale, and a member with a single such
-     option filled in. `missing` lists the members still needing a choice (or
-     whose pick is unknown, sold out or priced differently) -- a box with any
-     is refused, never sent with a guess. */
   function resolveBoxChoices(productIds, picked, catalog) {
     var clean = normalizeBundleVariants(picked) || {};
     var members = boxChoiceMembers(productIds, catalog);
     var out = {};
     var missing = [];
-    members.forEach(function (m) {
+    members.forEach((m) => {
       var label = clean[m.productId];
       var opt = label
-        ? m.open.find(function (o) {
-            return o.label === label;
-          })
+        ? m.open.find((o) => o.label === label)
         : m.open.length === 1
           ? m.open[0]
           : null;
-      if (!opt) {
-        missing.push(m.productId);
-        return;
-      }
-      out[m.productId] = opt.label;
+      if (!opt) missing.push(m.productId);
+      else out[m.productId] = opt.label;
     });
-    return { choices: normalizeBundleVariants(out), missing: missing, members: members };
+    return { choices: normalizeBundleVariants(out), missing, members };
   }
 
-  /* The bundle behind a cart line id ("bundle-pride-set" or "pride-set"). */
   function catalogBundle(id) {
-    var cat = getCatalog() || {};
-    var bundles = Array.isArray(cat.bundles) ? cat.bundles : [];
-    var bare = String(id || "").indexOf("bundle-") === 0 ? String(id).slice(7) : String(id || "");
-    for (var i = 0; i < bundles.length; i++) {
-      if (bundles[i] && bundles[i].id === bare) return bundles[i];
-    }
-    return null;
+    var s = String(id || "");
+    var bare = s.startsWith("bundle-") ? s.slice(7) : s;
+    return (
+      (isArr(getCatalog()?.bundles) ? getCatalog().bundles : []).find((b) => b?.id === bare) || null
+    );
   }
 
-  /* A gift set is its members at a discount, so a member upgrade (e.g., the
-     24 oz soak) moves the set's price. Same arithmetic as bundlesHTML() in
-     main.js and resolveBundlePriceDollars() in workers/checkout.js -- the
-     Worker is the one that actually charges. */
   function bundleLinePrice(bundle, bundleVariants, catalog) {
-    if (!bundle || !Array.isArray(bundle.productIds)) return 0;
-    var cat = catalog || getCatalog() || {};
-    var products = Array.isArray(cat.products) ? cat.products : [];
-    var byId = new Map();
-    products.forEach(function (p) {
-      if (p && p.id) byId.set(p.id, p);
-    });
+    if (!isArr(bundle?.productIds)) return 0;
+    var byId = getCartProductMap(catalog || getCatalog() || {});
     var chosen = normalizeBundleVariants(bundleVariants) || {};
     var baseSum = 0;
     var deltaSum = 0;
-    for (var i = 0; i < bundle.productIds.length; i++) {
-      var p = byId.get(bundle.productIds[i]);
+    for (var id of bundle.productIds) {
+      var p = byId.get(id);
       if (!p) return 0;
       baseSum += p.originalPrice || p.price || 0;
-      var label = chosen[bundle.productIds[i]];
-      if (label && p.variants && Array.isArray(p.variants.options)) {
-        var opt = p.variants.options.find(function (o) {
-          return o && o.label === label;
-        });
-        if (opt && typeof opt.priceDelta === "number") deltaSum += opt.priceDelta;
-      }
+      var opt =
+        chosen[id] && isArr(p.variants?.options)
+          ? p.variants.options.find((o) => o?.label === chosen[id])
+          : null;
+      if (typeof opt?.priceDelta === "number") deltaSum += opt.priceDelta;
     }
     return bundlePriceDollars(bundle, baseSum, deltaSum);
   }
@@ -357,125 +344,70 @@
   }
 
   function getCatalog() {
-    if (typeof root !== "undefined" && root && root.YL_PRODUCTS) return root.YL_PRODUCTS;
-    if (typeof window !== "undefined" && window && window.YL_PRODUCTS) return window.YL_PRODUCTS;
-    var g = typeof globalThis !== "undefined" ? globalThis : null;
-    if (g && g.window && g.window.YL_PRODUCTS) return g.window.YL_PRODUCTS;
-    if (g && g.YL_PRODUCTS) return g.YL_PRODUCTS;
-    return null;
+    return root?.YL_PRODUCTS || globalThis.window?.YL_PRODUCTS || globalThis.YL_PRODUCTS || null;
   }
 
   function getItemCategory(item) {
-    if (!item || !item.id) return "";
-    var cat = "";
-    var catalog = getCatalog();
-    if (catalog && Array.isArray(catalog.products)) {
-      var found = catalog.products.find(function (p) {
-        return p && p.id === item.id;
-      });
-      if (found && found.category) cat = found.category;
-    }
-    if (!cat && item.category) {
-      cat = item.category;
-    }
-    if (!cat && (item.id === "frankincense-salve" || item.id === "sleep-salve")) {
-      cat = "salves";
-    }
-    return cat;
+    if (!item?.id) return "";
+    return (
+      catalogEntry(item.id)?.category ||
+      item.category ||
+      (item.id === "frankincense-salve" || item.id === "sleep-salve" ? "salves" : "")
+    );
   }
 
   function itemMatchesRule(item, rule) {
-    if (!item || !item.id || !rule || rule.enabled === false) return false;
-    var cat = getItemCategory(item);
-    if (cat !== rule.category) return false;
-
-    if (rule.qualifyingVariant) {
-      var normQ = String(rule.qualifyingVariant).trim().toLowerCase().replace(/\s+/g, "");
-      var v = item.variantLabel || item.variant;
-      if (v) {
-        var normV = String(v).trim().toLowerCase().replace(/\s+/g, "");
-        return normV === normQ;
-      }
-      var id = String(item.id);
-      if (id === "miracle-balm") return false;
-      if (id === "sleep-salve") return true;
-
-      var catalog = getCatalog();
-      var entry = null;
-      if (catalog && Array.isArray(catalog.products)) {
-        entry = catalog.products.find(function (p) {
-          return p && p.id === item.id;
-        });
-      }
-      if (entry) {
-        if (
-          entry.variants &&
-          Array.isArray(entry.variants.options) &&
-          entry.variants.options.length > 0
-        ) {
-          return false;
-        }
-        var text = (
-          String(entry.name || "") +
-          " " +
-          String(entry.blurb || "") +
-          " " +
-          String(entry.description || "")
-        )
-          .toLowerCase()
-          .replace(/\s+/g, "");
-        return text.indexOf(normQ) !== -1;
-      }
+    if (!item?.id || !rule || rule.enabled === false || getItemCategory(item) !== rule.category) {
       return false;
     }
-    return true;
+    if (!rule.qualifyingVariant) return true;
+    var norm = (s) =>
+      String(s || "")
+        .trim()
+        .toLowerCase()
+        .replace(/\s+/g, "");
+    var normQ = norm(rule.qualifyingVariant);
+    var v = item.variantLabel || item.variant;
+    if (v) return norm(v) === normQ;
+    if (String(item.id) === "miracle-balm") return false;
+    if (String(item.id) === "sleep-salve") return true;
+    var entry = catalogEntry(item.id);
+    if (!entry || entry.variants?.options?.length) return false;
+    return norm(
+      (entry.name || "") + " " + (entry.blurb || "") + " " + (entry.description || "")
+    ).includes(normQ);
   }
 
   function ruleQualifyingCount(rule, items) {
-    if (!Array.isArray(items) || !rule) return 0;
-    return items.reduce(function (sum, it) {
-      return sum + (itemMatchesRule(it, rule) ? Number(it.qty) || 1 : 0);
-    }, 0);
+    if (!isArr(items) || !rule) return 0;
+    return items.reduce(
+      (sum, it) => sum + (itemMatchesRule(it, rule) ? Number(it.qty) || 1 : 0),
+      0
+    );
   }
 
+  var salveRule = () =>
+    getVolumePricingRules().find((r) => r.category === "salves") || DEFAULT_VOLUME_PRICING[0];
+
   function isQualifying2ozSalve(item) {
-    var rules = getVolumePricingRules();
-    var salveRule =
-      rules.find(function (r) {
-        return r.category === "salves";
-      }) || DEFAULT_VOLUME_PRICING[0];
-    return itemMatchesRule(item, salveRule);
+    return itemMatchesRule(item, salveRule());
   }
 
   function qualifying2ozSalveCount(items) {
-    var rules = getVolumePricingRules();
-    var salveRule =
-      rules.find(function (r) {
-        return r.category === "salves";
-      }) || DEFAULT_VOLUME_PRICING[0];
-    return ruleQualifyingCount(salveRule, items);
+    return ruleQualifyingCount(salveRule(), items);
   }
 
   function getActiveRuleForItem(item, items) {
-    var rules = getVolumePricingRules();
     var matchedRule = null;
     var lowestPrice = null;
-    for (var i = 0; i < rules.length; i++) {
-      var r = rules[i];
-      if (itemMatchesRule(item, r)) {
-        var count = Array.isArray(items)
-          ? ruleQualifyingCount(r, items)
-          : item && item.qty
-            ? item.qty
-            : 1;
-        var minQ = typeof r.minQuantity === "number" ? r.minQuantity : 2;
-        if (count >= minQ) {
-          var price = Number(r.unitPrice);
-          if (lowestPrice === null || price < lowestPrice) {
-            lowestPrice = price;
-            matchedRule = r;
-          }
-        }
+    for (var r of getVolumePricingRules()) {
+      if (!itemMatchesRule(item, r)) continue;
+      var count = isArr(items) ? ruleQualifyingCount(r, items) : item?.qty || 1;
+      var minQ = typeof r.minQuantity === "number" ? r.minQuantity : 2;
+      var price = Number(r.unitPrice);
+      if (count >= minQ && (lowestPrice === null || price < lowestPrice)) {
+        lowestPrice = price;
+        matchedRule = r;
       }
     }
     return matchedRule;
@@ -507,9 +439,7 @@
    * @return {number} Subtotal in dollars rounded to two decimal places.
    */
   function subtotal(items) {
-    var raw = (items || []).reduce(function (sum, it) {
-      return sum + unitPrice(it, items) * it.qty;
-    }, 0);
+    var raw = (items || []).reduce((sum, it) => sum + unitPrice(it, items) * it.qty, 0);
     return Math.round(raw * 100) / 100;
   }
 
@@ -520,9 +450,7 @@
    * @return {number} Total unit count across all lines.
    */
   function totalCount(items) {
-    return (items || []).reduce(function (n, it) {
-      return n + it.qty;
-    }, 0);
+    return (items || []).reduce((n, it) => n + it.qty, 0);
   }
 
   /* Stock is counted per PRODUCT; a line is a product AND a size or scent.
@@ -554,28 +482,24 @@
   }
 
   function optionCounted(product) {
-    var options = product && product.variants && product.variants.options;
-    if (!Array.isArray(options) || !options.length) return false;
+    var options = product?.variants?.options;
+    if (!isArr(options) || !options.length) return false;
     var seen = {};
-    for (var i = 0; i < options.length; i++) {
-      var o = options[i];
-      if (!o || typeof o.label !== "string") return false;
+    return options.every((o) => {
+      if (!o || typeof o.label !== "string" || typeof o.stock !== "number" || !isFinite(o.stock)) {
+        return false;
+      }
       var key = stockOptionKey(o.label);
       if (!key || seen[key]) return false;
-      seen[key] = true;
-      if (typeof o.stock !== "number" || !isFinite(o.stock)) return false;
-    }
-    return true;
+      return (seen[key] = true);
+    });
   }
 
   function catalogEntry(id) {
-    var data = getCatalog();
-    var list = data && Array.isArray(data.products) ? data.products : [];
-    for (var i = 0; i < list.length; i++) {
-      if (list[i] && list[i].id === id) return list[i];
-    }
-    return null;
+    var list = getCatalog()?.products;
+    return isArr(list) ? list.find((p) => p && p.id === id) || null : null;
   }
+  var catalogProduct = catalogEntry;
 
   /* Points a line at the size it draws from: sets `stockKey` and replaces
      `maxQty` with that size's own count. Leaves every other line (a product
@@ -583,23 +507,13 @@
   function applyOptionStock(item, product) {
     if (!sharesStockAcrossLines(item)) return item;
     var p = product || catalogEntry(item.id);
-    if (!optionCounted(p)) {
-      if (item.stockKey) delete item.stockKey;
-      return item;
-    }
-    var wanted = stockOptionKey(item.variantLabel);
-    var opt = null;
-    for (var i = 0; i < p.variants.options.length; i++) {
-      if (stockOptionKey(p.variants.options[i].label) === wanted) opt = p.variants.options[i];
-    }
+    var wanted = optionCounted(p) ? stockOptionKey(item.variantLabel) : "";
+    var opt = wanted ? p.variants.options.find((o) => stockOptionKey(o.label) === wanted) : null;
     if (!opt) {
-      if (item.stockKey) delete item.stockKey;
+      delete item.stockKey;
       return item;
     }
     item.stockKey = item.id + "::" + wanted;
-    /* 0 is a count, not "untracked": a size whose shelf is empty takes no
-       more (roomFor reads a stockKey'd 0 as no room), the same refusal a
-       sold-out size gets. It used to become null -- no cap at all. */
     item.maxQty = opt.stock > 0 ? Math.floor(opt.stock) : 0;
     return item;
   }
@@ -617,19 +531,20 @@
      [{key, stock, per}] for a set or box line, null for any other line. */
   function compositeMembers(item) {
     if (!item || item.id === GIFT_CARD_ID) return null;
-    var ids = null;
-    if (item.id === "custom-box") {
-      ids = Array.isArray(item.boxProductIds) ? item.boxProductIds : [];
-    } else if (!catalogEntry(item.id)) {
-      var bundle = catalogBundle(item.id);
-      if (bundle && Array.isArray(bundle.productIds)) ids = bundle.productIds;
-    }
-    if (!ids) return null;
+    var ids =
+      item.id === "custom-box"
+        ? isArr(item.boxProductIds)
+          ? item.boxProductIds
+          : []
+        : !catalogEntry(item.id)
+          ? catalogBundle(item.id)?.productIds || null
+          : null;
+    if (!isArr(ids)) return null;
     var picked =
       item.bundleVariants && typeof item.bundleVariants === "object" ? item.bundleVariants : {};
     var byKey = {};
     var out = [];
-    ids.forEach(function (rawId) {
+    ids.forEach((rawId) => {
       var p = catalogEntry(String(rawId));
       if (!p) return;
       var key = null;
@@ -637,19 +552,12 @@
       if (optionCounted(p)) {
         var opts = p.variants.options;
         var want = stockOptionKey(picked[p.id]);
-        var opt = null;
-        for (var i = 0; i < opts.length; i++) {
-          if (want && stockOptionKey(opts[i].label) === want) opt = opts[i];
-        }
-        if (!opt) {
-          var open = opts.filter(function (o) {
-            return !o.soldOut;
-          });
-          var flat = function (o) {
-            return !o.priceDelta;
-          };
-          opt = open.filter(flat)[0] || open[0] || opts.filter(flat)[0] || opts[0];
-        }
+        var opt =
+          (want && opts.find((o) => stockOptionKey(o.label) === want)) ||
+          opts.find((o) => !o.soldOut && !o.priceDelta) ||
+          opts.find((o) => !o.soldOut) ||
+          opts.find((o) => !o.priceDelta) ||
+          opts[0];
         key = p.id + "::" + stockOptionKey(opt.label);
         stock = Math.max(0, Math.floor(opt.stock));
       } else if (typeof p.stock === "number" && isFinite(p.stock)) {
@@ -657,12 +565,8 @@
         stock = Math.max(0, Math.floor(p.stock));
       }
       if (key === null) return;
-      if (byKey[key]) {
-        byKey[key].per += 1;
-      } else {
-        byKey[key] = { key: key, stock: stock, per: 1 };
-        out.push(byKey[key]);
-      }
+      if (byKey[key]) byKey[key].per += 1;
+      else out.push((byKey[key] = { key, stock, per: 1 }));
     });
     return out;
   }
@@ -670,15 +574,12 @@
   /* Units of shelf `shelf` the lines of `list` hold, leaving out line `skip`. */
   function unitsOnShelf(list, shelf, skip) {
     var units = 0;
-    for (var i = 0; i < list.length; i++) {
-      var line = list[i];
+    for (var line of list) {
       if (!line || lineKey(line) === skip) continue;
       var qty = parseInt(line.qty, 10) || 0;
       var members = compositeMembers(line);
       if (members) {
-        for (var m = 0; m < members.length; m++) {
-          if (members[m].key === shelf) units += qty * members[m].per;
-        }
+        for (var m of members) if (m.key === shelf) units += qty * m.per;
       } else if (sharesStockAcrossLines(line) && stockKeyOf(line) === shelf) {
         units += qty;
       }
@@ -691,49 +592,31 @@
     var members = compositeMembers(item);
     if (members) {
       var room = null;
-      for (var m = 0; m < members.length; m++) {
-        var left = members[m].stock - unitsOnShelf(list, members[m].key, key);
-        var sets = Math.max(0, Math.floor(left / members[m].per));
+      for (var m of members) {
+        var sets = Math.max(0, Math.floor((m.stock - unitsOnShelf(list, m.key, key)) / m.per));
         room = room === null ? sets : Math.min(room, sets);
       }
       return room;
     }
-    // A size counted on its own whose count is 0 has no room at all.
-    if (item && item.stockKey && cap === 0) return 0;
+    if (item?.stockKey && cap === 0) return 0;
     if (!(cap > 0)) return null;
-    if (!sharesStockAcrossLines(item)) return cap;
-    return Math.max(0, cap - unitsOnShelf(list, stockKeyOf(item), key));
+    return sharesStockAcrossLines(item)
+      ? Math.max(0, cap - unitsOnShelf(list, stockKeyOf(item), key))
+      : cap;
   }
 
-  /**
-   * Merges a new item into an items array, combining quantities if the line key matches.
-   *
-   * @param {!Array<!Object>} items Current cart items list.
-   * @param {!Object} item The item to add.
-   * @return {!Array<!Object>} New items array containing the merged item.
-   */
+  var findLineIndex = (list, key, skipIdx) =>
+    list.findIndex((it, i) => i !== skipIdx && lineKey(it) === key);
+
   function addToList(items, item) {
     var list = items.slice();
     applyOptionStock(item);
-    var key = lineKey(item);
-    var found = null;
-    for (var i = 0; i < list.length; i++) {
-      if (lineKey(list[i]) === key) {
-        found = list[i];
-        break;
-      }
-    }
-    var room = roomFor(
-      list,
-      item,
-      item.maxQty || item.maxQty === 0 ? item.maxQty : found && found.maxQty
-    );
+    var idx = findLineIndex(list, lineKey(item));
+    var found = idx !== -1 ? list[idx] : null;
+    var cap = item.maxQty || item.maxQty === 0 ? item.maxQty : found?.maxQty;
+    var room = roomFor(list, item, cap);
     if (found) {
-      // room 0: the product's other lines already hold every unit, so this
-      // line keeps what it has rather than growing.
       if (room !== 0) found.qty = clampQty(found.qty + item.qty, room);
-      // A later add can supply a fresher maxQty (e.g. stock was updated
-      // between page loads); keep whichever is present.
       if (item.maxQty || item.maxQty === 0) found.maxQty = item.maxQty;
       if (item.stockKey) found.stockKey = item.stockKey;
     } else if (room !== 0) {
@@ -741,6 +624,54 @@
       list.push(item);
     }
     return list;
+  }
+
+  var isOptionSoldOut = (opt) => !!(opt && (opt.soldOut === true || opt.stock === 0));
+
+  function changeVariantInList(items, key, nextLabel, product) {
+    var list = (items || []).slice();
+    var idx = findLineIndex(list, key);
+    var orig = idx !== -1 ? list[idx] : null;
+    if (
+      !orig ||
+      orig.id === GIFT_CARD_ID ||
+      orig.id === "custom-box" ||
+      normalizeBundleVariants(orig.bundleVariants)
+    ) {
+      return { items: list, item: orig, key: key, changed: false };
+    }
+    var p = product || catalogEntry(orig.id);
+    var opts = p && p.variants && isArr(p.variants.options) ? p.variants.options : null;
+    var opt = opts && opts.length >= 2 ? opts.find((o) => o && o.label === nextLabel) : null;
+    if (!opt || isOptionSoldOut(opt) || orig.variantLabel === opt.label) {
+      return { items: list, item: orig, key: key, changed: false };
+    }
+    var updated = Object.assign({}, orig, {
+      variantLabel: opt.label,
+      variantDelta: Number(opt.priceDelta) || 0
+    });
+    applyOptionStock(updated, p);
+    var nextKey = lineKey(updated);
+    var existingIdx = findLineIndex(list, nextKey, idx);
+    var cap =
+      updated.maxQty || updated.maxQty === 0
+        ? updated.maxQty
+        : existingIdx !== -1
+          ? list[existingIdx].maxQty
+          : null;
+    list[idx] = updated;
+    var room = roomFor(list, updated, cap);
+    if (existingIdx !== -1) {
+      var existing = Object.assign({}, list[existingIdx]);
+      if (room !== 0) existing.qty = clampQty(existing.qty + updated.qty, room);
+      if (updated.maxQty || updated.maxQty === 0) existing.maxQty = updated.maxQty;
+      if (updated.stockKey) existing.stockKey = updated.stockKey;
+      list[existingIdx] = existing;
+      list.splice(idx, 1);
+      return { items: list, item: existing, key: nextKey, changed: true };
+    }
+    if (room !== null && room > 0) updated.qty = clampQty(updated.qty, room);
+    return { items: list, item: updated, key: nextKey, changed: true };
   }
 
   // The exact payload shape workers/checkout.js validates. Gift-card lines
@@ -770,40 +701,31 @@
      is refused here -- the English is always better than "tpl.something". */
   function tr(key, vars, fallbackEn) {
     var t = typeof window !== "undefined" ? window.YL_T : null;
-    if (typeof t !== "function") return fallbackEn;
-    var out;
+    if (!isFn(t)) return fallbackEn;
     try {
-      out = t(key, vars || {});
-    } catch (e) {
+      var out = t(key, vars || {});
+      return typeof out === "string" && out && out !== key ? out : fallbackEn;
+    } catch {
       return fallbackEn;
     }
-    return typeof out === "string" && out && out !== key ? out : fallbackEn;
   }
 
-  /* What language the shopper is reading the shop in, so Stripe Checkout does
-     not drop them back into English halfway through the funnel. Prefers the
-     translator's live value (which honours a ?lang= link for the current page)
-     and falls back to the same localStorage key translator.js writes. Anything
-     unrecognised, or storage that throws, yields "en". */
   function checkoutLocale() {
     var raw = null;
     try {
-      if (root.YL_TRANSLATOR && typeof root.YL_TRANSLATOR.getCurrentLanguage === "function") {
-        raw = root.YL_TRANSLATOR.getCurrentLanguage();
-      }
-    } catch (e) {
-      raw = null;
+      raw = root.YL_TRANSLATOR?.getCurrentLanguage?.() || null;
+    } catch {
+      /* ignore */
     }
     if (!raw) {
       try {
-        raw = root.localStorage ? root.localStorage.getItem("yl-lang") : null;
-      } catch (e) {
-        raw = null;
+        raw = root.localStorage?.getItem("yl-lang") || null;
+      } catch {
+        /* ignore */
       }
     }
-    if (typeof raw !== "string") return "en";
-    var code = raw.trim().toLowerCase();
-    return CHECKOUT_LOCALES.indexOf(code) !== -1 ? code : "en";
+    var code = typeof raw === "string" ? raw.trim().toLowerCase() : "";
+    return CHECKOUT_LOCALES.includes(code) ? code : "en";
   }
 
   var MAX_GIFT_CARDS = 5;
@@ -817,10 +739,10 @@
     discountCode
   ) {
     var payload = {
-      items: (items || []).map(function (it) {
+      items: (items || []).map((it) => {
         var o = { id: it.id, qty: it.qty };
         if (it.variantLabel) o.variant = it.variantLabel;
-        if (it.id === "custom-box" && Array.isArray(it.boxProductIds)) {
+        if (it.id === "custom-box" && isArr(it.boxProductIds)) {
           o.boxProductIds = it.boxProductIds.slice();
         }
         var bundleChoices = normalizeBundleVariants(it.bundleVariants);
@@ -832,46 +754,37 @@
         }
         return o;
       }),
+      /* Say so when there is less on the shelf than the cart asks for,
+         rather than selling a smaller order without a word. */
+      exactQuantities: true,
       locale: checkoutLocale()
     };
-    if (pickupMarket) {
-      payload.pickupMarket = pickupMarket;
-      payload.pickup_market = pickupMarket;
-    }
-    var rawCards = Array.isArray(giftCardCodes)
+    var setDual = (camel, snake, val) => {
+      payload[camel] = payload[snake] = val;
+    };
+    if (pickupMarket) setDual("pickupMarket", "pickup_market", pickupMarket);
+    var rawCards = isArr(giftCardCodes)
       ? giftCardCodes
-      : giftCardCodes && typeof giftCardCodes === "string"
+      : typeof giftCardCodes === "string" && giftCardCodes
         ? [giftCardCodes]
         : [];
     var cleanCards = [];
-    for (var ci = 0; ci < rawCards.length && cleanCards.length < MAX_GIFT_CARDS; ci++) {
-      var rawC = rawCards[ci];
-      if (typeof rawC !== "string") continue;
-      var cleanC = rawC.trim().toUpperCase();
-      if (cleanC && cleanCards.indexOf(cleanC) === -1) cleanCards.push(cleanC);
+    for (var rawC of rawCards) {
+      if (cleanCards.length >= MAX_GIFT_CARDS) break;
+      var cleanC = typeof rawC === "string" ? rawC.trim().toUpperCase() : "";
+      if (cleanC && !cleanCards.includes(cleanC)) cleanCards.push(cleanC);
     }
     if (cleanCards.length) {
-      payload.giftCardCodes = cleanCards;
-      payload.gift_card_codes = cleanCards;
-      payload.giftCardCode = cleanCards[0];
-      payload.gift_card_code = cleanCards[0];
+      setDual("giftCardCodes", "gift_card_codes", cleanCards);
+      setDual("giftCardCode", "gift_card_code", cleanCards[0]);
     }
     var cleanPromo = normalizePromoCode(discountCode);
-    var cartHoldsGiftCard = payload.items.some(function (o) {
-      return o && o.id === GIFT_CARD_ID;
-    });
-    if (cleanPromo && !cartHoldsGiftCard) {
-      payload.discountCode = cleanPromo;
-      payload.discount_code = cleanPromo;
+    if (cleanPromo && !payload.items.some((o) => o?.id === GIFT_CARD_ID)) {
+      setDual("discountCode", "discount_code", cleanPromo);
     }
     if (isGiftOrder) {
-      payload.isGiftOrder = true;
-      payload.is_gift_order = true;
-      if (giftMessage) {
-        var cleanMsg = String(giftMessage).slice(0, 500);
-        payload.giftMessage = cleanMsg;
-        payload.gift_message = cleanMsg;
-      }
+      setDual("isGiftOrder", "is_gift_order", true);
+      if (giftMessage) setDual("giftMessage", "gift_message", String(giftMessage).slice(0, 500));
     }
     return payload;
   }
@@ -882,27 +795,8 @@
      and checks out again needs the Worker to let the first one go. It only
      does that for a caller who can name the session, which is what this
      list is for: knowing the card's code is not enough. */
-  var CHECKOUT_SESSIONS_KEY = "yl-checkout-sessions";
-  var CHECKOUT_SESSION_TTL_MS = 35 * 60 * 1000;
   function recentCheckoutSessions(now) {
-    var at = typeof now === "number" ? now : Date.now();
-    try {
-      var list = JSON.parse(root.localStorage.getItem(CHECKOUT_SESSIONS_KEY) || "[]");
-      if (!Array.isArray(list)) return [];
-      return list
-        .filter(function (e) {
-          return (
-            e &&
-            typeof e.id === "string" &&
-            /^(cs|pi)_[A-Za-z0-9_]{6,255}$/.test(e.id) &&
-            typeof e.at === "number" &&
-            at - e.at < CHECKOUT_SESSION_TTL_MS
-          );
-        })
-        .slice(-3);
-    } catch {
-      return [];
-    }
+    return utils.readCheckoutSessions(35 * 60 * 1000, now, root.localStorage);
   }
   function rememberCheckoutSession(data) {
     /* The embedded answer carries the id; the hosted one is { url } and the
@@ -913,16 +807,7 @@
       var m = /(cs_(?:test|live)_[A-Za-z0-9]+)/.exec((data && data.url) || "");
       id = m ? m[1] : "";
     }
-    if (!/^(cs|pi)_[A-Za-z0-9_]{6,255}$/.test(id)) return;
-    try {
-      var list = recentCheckoutSessions().filter(function (e) {
-        return e.id !== id;
-      });
-      list.push({ id: id, at: Date.now() });
-      root.localStorage.setItem(CHECKOUT_SESSIONS_KEY, JSON.stringify(list.slice(-3)));
-    } catch {
-      /* private mode: the second checkout is refused, as it always was */
-    }
+    utils.rememberCheckoutSession(id, root.localStorage);
   }
 
   /* assets/js/dispatch.js, shared with the product cards. */
@@ -987,35 +872,30 @@
         new Error(tr("cart.giftCardEnterCode", null, "Please enter a gift card code."))
       );
     }
+    var downErr = () => new Error(tr("cart.giftCardDown", null, GIFT_CARD_UNAVAILABLE));
     return postJson(GIFT_CARD_BALANCE_URL, { code: clean }).then(
-      function (result) {
-        var res = result.res;
+      (result) => {
         var data = result.data;
         if (!result.ok) {
           if (result.status === 429) {
             throw new Error(tr("cart.giftCardThrottled", null, GIFT_CARD_THROTTLED));
           }
-          if (result.status >= 500 || !res) {
-            throw new Error(tr("cart.giftCardDown", null, GIFT_CARD_UNAVAILABLE));
-          }
+          if (result.status >= 500 || !result.res) throw downErr();
           throw new Error(
             serverErrorCopy(
-              data && data.errorCode,
-              data && data.errorParams,
-              (data && data.error) ||
+              data?.errorCode,
+              data?.errorParams,
+              data?.error ||
                 tr("cart.giftCardNotFoundShort", null, "Gift card code not found or exhausted.")
             )
           );
         }
-        if (!result.isJson || !data || typeof data !== "object") {
-          throw new Error(tr("cart.giftCardDown", null, GIFT_CARD_UNAVAILABLE));
-        }
+        if (!result.isJson || !data || typeof data !== "object") throw downErr();
         data.code = normalizeGiftCardCode(data.code) || clean;
         return data;
       },
-      function () {
-        /* fetch itself rejected: offline, DNS, a dropped connection, or timeout. */
-        throw new Error(tr("cart.giftCardDown", null, GIFT_CARD_UNAVAILABLE));
+      () => {
+        throw downErr();
       }
     );
   }
@@ -1033,7 +913,7 @@
   function generateShareCartUrl(items) {
     if (!items || !items.length) return "";
     var compact = items
-      .map(function (it) {
+      .map((it) => {
         var parts = [it.id, it.qty];
         /* Gift-set choices ride in the third field behind a "~" marker, as
            "~productId=Label|productId=Label". Each half is percent-encoded so
@@ -1046,7 +926,7 @@
           parts.push(
             "~" +
               (it.boxProductIds || Object.keys(bundleChoices))
-                .map(function (pid) {
+                .map((pid) => {
                   var label = (bundleChoices && bundleChoices[pid]) || "";
                   return encodeURIComponent(pid) + "=" + encodeURIComponent(label);
                 })
@@ -1066,114 +946,75 @@
      opens /shop.html (generateShareCartUrl), the one page that loads it.
      Null on any other page. */
   function parseSharedCartParam(cartStr, catalog) {
-    var make = root.YL_SHARED_CART;
-    if (!make && typeof module !== "undefined" && module.exports && typeof require === "function") {
-      make = require("./shop-tools.js").sharedCart;
-    }
-    if (typeof make !== "function") return null;
-    return make({
-      GIFT_CARD_ID: GIFT_CARD_ID,
-      normalizeBundleVariants: normalizeBundleVariants,
-      bundleVariantMembersFor: bundleVariantMembersFor,
-      bundleLinePrice: bundleLinePrice,
-      clampQty: clampQty,
-      isUnavailableProduct: isUnavailableProduct,
-      resolveBoxChoices: resolveBoxChoices
-    })(cartStr, catalog || getCatalog() || {});
+    var make =
+      root.YL_SHARED_CART ||
+      (typeof module !== "undefined" && module.exports && isFn(require)
+        ? require("./shop-tools.js").sharedCart
+        : null);
+    return isFn(make)
+      ? make({
+          GIFT_CARD_ID,
+          normalizeBundleVariants,
+          bundleVariantMembersFor,
+          bundleLinePrice,
+          clampQty,
+          isUnavailableProduct,
+          resolveBoxChoices
+        })(cartStr, catalog || getCatalog() || {})
+      : null;
   }
 
   var LOYALTY_STORAGE_KEY = "yl_loyalty_points";
-
-  /* Reading the global throws where storage is blocked; both callers catch. */
-  function pointsStorage() {
-    if (typeof localStorage !== "undefined") return localStorage;
-    return (root && root.localStorage) || null;
-  }
-
+  var pointsStorage = () =>
+    typeof localStorage !== "undefined" ? localStorage : root?.localStorage || null;
+  var cleanPts = (v) => {
+    var n = parseInt(v, 10);
+    return isNaN(n) || n < 0 ? 0 : n;
+  };
   function getWalletPoints() {
     try {
-      var storage = pointsStorage();
-      if (!storage) return 0;
-      var raw = storage.getItem(LOYALTY_STORAGE_KEY);
-      if (raw === null || raw === undefined) return 0;
-      var pts = parseInt(raw, 10);
-      return isNaN(pts) || pts < 0 ? 0 : pts;
+      return cleanPts(pointsStorage()?.getItem(LOYALTY_STORAGE_KEY));
     } catch {
       return 0;
     }
   }
-
   function setWalletPoints(pts) {
-    var n = parseInt(pts, 10);
-    var clean = isNaN(n) || n < 0 ? 0 : n;
+    var clean = cleanPts(pts);
     try {
-      var storage = pointsStorage();
-      if (storage) {
-        storage.setItem(LOYALTY_STORAGE_KEY, String(clean));
-      }
+      pointsStorage()?.setItem(LOYALTY_STORAGE_KEY, String(clean));
     } catch {
       /* storage unavailable */
     }
     return clean;
   }
 
-  /* products.json's `shop` block. `root` is the window in a browser; the
-     second look is for the Node tests, whose window arrives later. */
-  function shopConfig() {
-    return (
-      (root.YL_PRODUCTS && root.YL_PRODUCTS.shop) ||
-      (typeof window !== "undefined" && window.YL_PRODUCTS && window.YL_PRODUCTS.shop) ||
-      {}
-    );
-  }
+  var shopConfig = () =>
+    root.YL_PRODUCTS?.shop || (typeof window !== "undefined" && window.YL_PRODUCTS?.shop) || {};
 
-  /* Free-shipping threshold in dollars, from products.json
-     shop.freeShippingThreshold. Returns 0 when the owner has switched the
-     promise off in the CMS ("Set to 0 to disable", admin/config.yml) -- the
-     announcement bar in main.js and the Worker's shipping line
-     (workers/checkout.js resolveFreeShippingThresholdCents) read that same 0
-     the same way, so a disabled promise disappears everywhere instead of only
-     from the banner. Only a missing/non-numeric value falls back to the
-     default. */
   function freeShipThreshold() {
-    var shop = shopConfig();
-    var raw = shop.freeShippingThreshold;
-    if (raw === null || raw === undefined || raw === "") return DEFAULT_FREE_SHIP;
-    var dollars = Number(raw);
-    if (!isFinite(dollars)) return DEFAULT_FREE_SHIP;
-    return dollars > 0 ? dollars : 0;
+    var raw = shopConfig().freeShippingThreshold;
+    if (raw == null || raw === "") return DEFAULT_FREE_SHIP;
+    var n = Number(raw);
+    return isFinite(n) ? (n > 0 ? n : 0) : DEFAULT_FREE_SHIP;
   }
 
-  /* Multi-tier shipping and reward milestones from products.json
-     shop.shippingMilestones. Fall back to single-tier free shipping threshold
-     if missing or invalid. */
   function getShippingMilestones() {
-    var shop = shopConfig();
-    var raw = shop.shippingMilestones;
-    if (Array.isArray(raw) && raw.length > 0) {
-      var valid = [];
-      for (var i = 0; i < raw.length; i++) {
-        var item = raw[i];
-        if (item && typeof item === "object") {
-          var t = Number(item.threshold);
-          if (isFinite(t) && t > 0) {
-            valid.push({
-              threshold: t,
-              reward: String(item.reward || "Reward").trim(),
-              icon: String(item.icon || "truck").trim()
-            });
-          }
-        }
-      }
-      if (valid.length > 0) {
-        valid.sort(function (a, b) {
-          return a.threshold - b.threshold;
-        });
-        return valid;
-      }
+    var raw = shopConfig().shippingMilestones;
+    if (isArr(raw) && raw.length) {
+      var valid = raw
+        .filter(
+          (m) =>
+            m && typeof m === "object" && isFinite(Number(m.threshold)) && Number(m.threshold) > 0
+        )
+        .map((m) => ({
+          threshold: Number(m.threshold),
+          reward: String(m.reward || "Reward").trim(),
+          icon: String(m.icon || "truck").trim()
+        }))
+        .sort((a, b) => a.threshold - b.threshold);
+      if (valid.length) return valid;
     }
-    var defThreshold = freeShipThreshold();
-    return [{ threshold: defThreshold, reward: "Free Tracked Shipping", icon: "truck" }];
+    return [{ threshold: freeShipThreshold(), reward: "Free Tracked Shipping", icon: "truck" }];
   }
 
   /* The free pocket salve. workers/checkout.js adds it to the order as a $0
@@ -1189,7 +1030,7 @@
   var DEFAULT_FREE_GIFT_NAME = "Free Handcrafted Pocket Salve";
   function freeGiftFor(physSub) {
     var shop = shopConfig();
-    var raw = Array.isArray(shop.shippingMilestones) ? shop.shippingMilestones : [];
+    var raw = isArr(shop.shippingMilestones) ? shop.shippingMilestones : [];
     var threshold = DEFAULT_FREE_GIFT_THRESHOLD;
     var name = DEFAULT_FREE_GIFT_NAME;
     for (var i = 0; i < raw.length; i++) {
@@ -1208,137 +1049,79 @@
   }
 
   function calculateMilestoneStatus(physSub, milestones, isPickup) {
-    var list =
-      Array.isArray(milestones) && milestones.length > 0 ? milestones : getShippingMilestones();
+    var list = isArr(milestones) && milestones.length > 0 ? milestones : getShippingMilestones();
     var maxThreshold = list.length > 0 ? list[list.length - 1].threshold : 0;
+    var mk = (message, progressPercent, nextMilestone, remaining, isAllUnlocked, max) => ({
+      message,
+      progressPercent,
+      nextMilestone,
+      remaining,
+      isAllUnlocked,
+      milestones: list,
+      maxThreshold: max === undefined ? maxThreshold : max
+    });
 
     if (isPickup) {
-      return {
-        message: tr("cart.pickupSelected", null, "Local Market Pick-up Selected ($0 Shipping)"),
-        progressPercent: 100,
-        nextMilestone: null,
-        remaining: 0,
-        isAllUnlocked: true,
-        milestones: list,
-        maxThreshold: maxThreshold
-      };
+      return mk(
+        tr("cart.pickupSelected", null, "Local Market Pick-up Selected ($0 Shipping)"),
+        100,
+        null,
+        0,
+        true
+      );
     }
-
-    if (maxThreshold <= 0) {
-      return {
-        message: "",
-        progressPercent: 0,
-        nextMilestone: null,
-        remaining: 0,
-        isAllUnlocked: false,
-        milestones: list,
-        maxThreshold: 0
-      };
-    }
+    if (maxThreshold <= 0) return mk("", 0, null, 0, false, 0);
 
     var currentSub = Math.max(0, Number(physSub) || 0);
-    var nextMilestone = null;
-    var nextIndex = -1;
-
-    for (var i = 0; i < list.length; i++) {
-      if (currentSub < list[i].threshold) {
-        nextMilestone = list[i];
-        nextIndex = i;
-        break;
-      }
-    }
-
+    var nextIndex = list.findIndex((m) => currentSub < m.threshold);
+    var nextMilestone = nextIndex !== -1 ? list[nextIndex] : null;
     var pct = Math.min(100, Math.round((currentSub / maxThreshold) * 100));
 
     if (!nextMilestone) {
-      /* The reward names come from products.json shop.shippingMilestones (the
-         same list the pins and the countdown copy read, and the same list the
-         Worker adds the $0 gift line item from). Hardcoding the top reward
-         here meant renaming it in the CMS changed every string in the drawer
-         except this one, so the celebration promised a gift the order no
-         longer came with. */
-      var bonusRewards = list.slice(1).map(function (m) {
-        var label = String(m.reward || "").trim();
-        if (!label) return "";
-        return label.toLowerCase().indexOf("free ") === 0 ? label : "Free " + label;
-      });
-      /* Through t() like the two countdown branches below it, because this
-         is the line a shopper reads at the HIGHEST-value cart in the shop,
-         and it was the one line in the drawer that flipped back to English
-         the moment an order crossed $60 (audit 2026-09-04). Reward names are
-         CMS copy, substituted verbatim like a product name. */
-      var tAll = typeof window !== "undefined" ? window.YL_T : null;
-      var extras = bonusRewards.filter(Boolean).join(" + ");
-      var singleReward =
-        list[0].reward.toLowerCase().indexOf("free") === 0
-          ? list[0].reward.toLowerCase()
-          : list[0].reward;
-      var allMsg;
-      if (list.length > 1 && extras) {
-        allMsg =
-          typeof tAll === "function"
-            ? tAll("tpl.milestoneAllUnlocked", { rewards: extras })
-            : "🎉 All perks unlocked! Free Shipping + " + extras + "!";
-      } else if (list.length > 1) {
-        allMsg =
-          typeof tAll === "function"
-            ? tAll("cart.milestoneAllUnlockedShipping")
-            : "🎉 All perks unlocked! Free Shipping!";
-      } else {
-        allMsg =
-          typeof tAll === "function"
-            ? tAll("tpl.milestoneSingleUnlocked", { reward: singleReward })
-            : "🎉 You've unlocked " + singleReward + "!";
-      }
-      return {
-        message: allMsg,
-        progressPercent: 100,
-        nextMilestone: null,
-        remaining: 0,
-        isAllUnlocked: true,
-        milestones: list,
-        maxThreshold: maxThreshold
-      };
+      var extras = list
+        .slice(1)
+        .map((m) => {
+          var label = String(m.reward || "").trim();
+          return !label ? "" : /^free /i.test(label) ? label : "Free " + label;
+        })
+        .filter(Boolean)
+        .join(" + ");
+      var r0 = list[0].reward;
+      var singleReward = /^free/i.test(r0) ? r0.toLowerCase() : r0;
+      var allMsg =
+        list.length > 1 && extras
+          ? tr(
+              "tpl.milestoneAllUnlocked",
+              { rewards: extras },
+              "🎉 All perks unlocked! Free Shipping + " + extras + "!"
+            )
+          : list.length > 1
+            ? tr("cart.milestoneAllUnlockedShipping", null, "🎉 All perks unlocked! Free Shipping!")
+            : tr(
+                "tpl.milestoneSingleUnlocked",
+                { reward: singleReward },
+                "🎉 You've unlocked " + singleReward + "!"
+              );
+      return mk(allMsg, 100, null, 0, true);
     }
 
-    /* Both branches below carry a dollar amount AND a CMS-authored reward
-       name (products.json shop.shippingMilestones) in the middle, so no
-       single English phrase matches every amount/reward combination --
-       tpl.milestoneFirst / tpl.milestoneNext fill them in (see
-       translator.js's file header). The reward name itself is substituted
-       verbatim, the same as a product name: it is CMS copy, not a
-       dictionary phrase, so there is nothing for renderTemplate() to
-       translate it against. window.YL_T is undefined in this file's own
-       Node test harness (no DOM/window at all there), so the fallback
-       concatenation below is what those tests actually exercise. */
-    var t = typeof window !== "undefined" ? window.YL_T : null;
     var remaining = Math.round((nextMilestone.threshold - currentSub) * 100) / 100;
-    var msg;
-    if (nextIndex === 0) {
-      msg =
-        typeof t === "function"
-          ? t("tpl.milestoneFirst", { amount: money(remaining), reward: nextMilestone.reward })
-          : "Add " + money(remaining) + " for " + nextMilestone.reward + "!";
-    } else {
-      var rewardLabel = nextMilestone.reward;
-      if (rewardLabel.toLowerCase().indexOf("free ") !== 0) {
-        rewardLabel = "Free " + rewardLabel;
-      }
-      msg =
-        typeof t === "function"
-          ? t("tpl.milestoneNext", { amount: money(remaining), reward: rewardLabel })
-          : "Add " + money(remaining) + " more to unlock a " + rewardLabel + "!";
-    }
+    var rewardLabel = nextMilestone.reward;
+    if (nextIndex !== 0 && !/^free /i.test(rewardLabel)) rewardLabel = "Free " + rewardLabel;
+    var msg =
+      nextIndex === 0
+        ? tr(
+            "tpl.milestoneFirst",
+            { amount: money(remaining), reward: rewardLabel },
+            "Add " + money(remaining) + " for " + rewardLabel + "!"
+          )
+        : tr(
+            "tpl.milestoneNext",
+            { amount: money(remaining), reward: rewardLabel },
+            "Add " + money(remaining) + " more to unlock a " + rewardLabel + "!"
+          );
 
-    return {
-      message: msg,
-      progressPercent: pct,
-      nextMilestone: nextMilestone,
-      remaining: remaining,
-      isAllUnlocked: false,
-      milestones: list,
-      maxThreshold: maxThreshold
-    };
+    return mk(msg, pct, nextMilestone, remaining, false);
   }
 
   /* ---------------- Promo codes (pure, unit-testable in Node) ---------------- */
@@ -1406,112 +1189,82 @@
   /* The Worker's reasons are a closed set; anything else (a newer Worker, a
      mangled body) is reported as "other". This is what reaches analytics --
      never the code, never the server's sentence. */
-  var PROMO_REASONS = [
-    "unknown",
-    "expired",
-    "minimum_not_met",
-    "not_applicable",
-    "malformed",
-    "gift_card",
-    "gift_card_purchase",
-    "disabled",
+  var PROMO_FATAL_REASONS =
+    "unknown expired minimum_not_met not_applicable malformed gift_card gift_card_purchase disabled rejected".split(
+      " "
+    );
+  var PROMO_REASONS = PROMO_FATAL_REASONS.concat([
     "rate_limited",
     "unavailable",
     "cart_invalid",
-    "rejected",
     "network"
-  ];
-  function promoReasonClass(reason) {
-    return PROMO_REASONS.indexOf(reason) !== -1 ? reason : "other";
-  }
+  ]);
+  var promoReasonClass = (r) => (PROMO_REASONS.includes(r) ? r : "other");
+  var isFatalPromoReason = (r) => PROMO_FATAL_REASONS.includes(r);
 
-  /* Reasons after which the code is worthless and has to go: keeping it would
-     re-send the same dead code on every retry and fail the same way forever.
-     The others are the Worker or the network being unavailable -- the code
-     may well be fine, so it stays and the local estimate stands. */
-  var PROMO_FATAL_REASONS = [
-    "unknown",
-    "expired",
-    "minimum_not_met",
-    "not_applicable",
-    "malformed",
-    "gift_card",
-    "gift_card_purchase",
-    "disabled",
-    "rejected"
-  ];
-  function isFatalPromoReason(reason) {
-    return PROMO_FATAL_REASONS.indexOf(reason) !== -1;
-  }
-
-  /* Ask the Worker whether a code works for THIS cart. Resolves with the
-     verdict either way ({valid: true, ...} or {valid: false, reason, error});
-     rejects only when there is no verdict (network, throttle, non-JSON), with
-     `reason` set so the caller can still say something true. POSTed, like the
-     gift-card lookup: a code in a query string ends up in logs. */
   var PROMO_CHECK_TIMEOUT_MS = 15000;
   function checkPromoCode(code, items) {
     var clean = normalizePromoCode(code);
     if (!clean) return Promise.resolve({ valid: false, reason: "malformed" });
+    var err = (msg, reason) => Object.assign(new Error(msg), { reason });
     return postJson(
       PROMO_PREVIEW_URL,
       { code: clean, items: toCheckoutPayload(items).items },
       PROMO_CHECK_TIMEOUT_MS
     ).then(
-      function (r) {
-        if (r.status === 429) {
-          var throttled = new Error(GIFT_CARD_THROTTLED);
-          throttled.reason = "rate_limited";
-          throw throttled;
-        }
+      (r) => {
+        if (r.status === 429) throw err(GIFT_CARD_THROTTLED, "rate_limited");
         if (!r.ok || !r.data || typeof r.data !== "object") {
-          var down = new Error("Codes can't be checked right now.");
-          down.reason = "unavailable";
-          throw down;
+          throw err("Codes can't be checked right now.", "unavailable");
         }
         return r.data;
       },
-      function (err) {
-        var gone = new Error("Codes can't be checked right now.");
-        gone.reason = err && err.name === "AbortError" ? "unavailable" : "network";
-        throw gone;
+      (e) => {
+        throw err(
+          "Codes can't be checked right now.",
+          e?.name === "AbortError" ? "unavailable" : "network"
+        );
       }
     );
   }
 
   function getStripePublishableKey() {
-    var content =
-      root.YL_CONTENT ||
-      (typeof globalThis !== "undefined" &&
-        (globalThis.YL_CONTENT || (globalThis.window && globalThis.window.YL_CONTENT))) ||
-      null;
+    var content = root.YL_CONTENT || globalThis.YL_CONTENT || globalThis.window?.YL_CONTENT;
     var key =
-      content && content.site && typeof content.site.stripePublishableKey === "string"
+      typeof content?.site?.stripePublishableKey === "string"
         ? content.site.stripePublishableKey.trim()
         : "";
-    return key.indexOf("pk_") === 0 && key.length >= 10 ? key : "";
+    return key.startsWith("pk_") && key.length >= 10 ? key : "";
   }
 
   /**
    * Builds a single-item Buy Now /api/checkout payload without mutating cart state.
    * @param {!Object} item Single product line { id, name?, variant?|variantLabel?, qty? }.
-   * @param {Object=} opts Optional { uiMode }.
+   * @param {Object=} opts Optional { uiMode, pickupMarket, giftCardCodes, isGiftOrder, giftMessage, discountCode, priorSessions }.
    * @return {?Object}
    */
   function buildBuyNowPayload(item, opts) {
     if (!item || !item.id) return null;
+    var o = opts || {};
     var normalized = Object.assign({}, item, {
       id: String(item.id),
       qty: clampQty(item.qty || 1, item.maxQty),
       variantLabel: item.variantLabel || item.variant || ""
     });
-    var payload = toCheckoutPayload([normalized]);
+    var ships = !shipsNothing(normalized);
+    var payload = toCheckoutPayload(
+      [normalized],
+      ships ? o.pickupMarket || null : null,
+      normalized.id === GIFT_CARD_ID ? null : o.giftCardCodes || null,
+      Boolean(ships && o.isGiftOrder),
+      o.giftMessage,
+      o.discountCode
+    );
+    if (payload.giftCardCode && isArr(o.priorSessions) && o.priorSessions.length) {
+      payload.priorSessions = o.priorSessions.slice();
+    }
     var uiMode =
-      opts && typeof opts.uiMode === "string"
-        ? opts.uiMode
-        : getStripePublishableKey()
-          ? "embedded"
-          : "";
+      typeof o.uiMode === "string" ? o.uiMode : getStripePublishableKey() ? "embedded" : "";
     if (uiMode === "embedded") payload.uiMode = "embedded";
     return payload;
   }
@@ -1538,6 +1291,7 @@
       physicalSubtotal: physicalSubtotal,
       totalCount: totalCount,
       addToList: addToList,
+      changeVariantInList: changeVariantInList,
       optionCounted: optionCounted,
       stockOptionKey: stockOptionKey,
       applyOptionStock: applyOptionStock,
@@ -1588,35 +1342,31 @@
 
   /* ---------------- State + persistence ---------------- */
 
-  var state = {
-    items: [],
-    appliedGiftCards: [],
-    giftCardOpen: false,
-    giftCardError: "",
-    giftCardLoading: false,
-    appliedPromo: null,
-    promoOpen: false,
-    promoError: "",
-    promoLoading: false,
-    /* What is typed in the code box. render() rebuilds the footer's HTML, so
-       without this a refused code vanished from the box the moment its
-       error appeared, and the shopper had to retype it to fix a typo. */
-    promoDraft: "",
-    /* The same for the gift card box, which had no such memory: a refused
-       card code was wiped from the field along with the focus (2026-12
-       rendered audit). */
-    giftCardDraft: "",
-    /* While an upsell card says "Added" the row is frozen on the cards it
-       was showing: {ids: [...], added: {id: true}}. See addUpsell(). */
-    upsellHold: null,
-    isGiftOrder: false,
-    giftMessage: "",
-    isPickup: false,
-    pickupMarket: "",
-    optionsOpen: null,
-    storageNotice: "",
-    shareCartNotice: ""
-  };
+  function defaultState() {
+    return {
+      items: [],
+      appliedGiftCards: [],
+      giftCardOpen: false,
+      giftCardError: "",
+      giftCardLoading: false,
+      appliedPromo: null,
+      promoOpen: false,
+      promoError: "",
+      promoLoading: false,
+      promoDraft: "",
+      giftCardDraft: "",
+      upsellSlots: [],
+      upsellHold: null,
+      isGiftOrder: false,
+      giftMessage: "",
+      isPickup: false,
+      pickupMarket: "",
+      optionsOpen: null,
+      storageNotice: "",
+      shareCartNotice: ""
+    };
+  }
+  var state = defaultState();
 
   /* The gift card box's own controls (see the note where they are bound). */
   var GC_WRAP = ".yl-cart-giftcard-wrap:not(.yl-cart-promo-wrap)";
@@ -1627,6 +1377,8 @@
 
   var GC_STORAGE_KEY = "yl_applied_gift_card";
   var PROMO_STORAGE_KEY = "yl_applied_promo";
+  var PENDING_PROMO_KEY = "yl_pending_welcome_promo";
+  var pendingPromoMem = "";
   /* A stored code confirmed within this long is trusted on page load. */
   var PROMO_RECHECK_MS = 15 * 60 * 1000;
   var GIFT_ORDER_KEY = "yl_is_gift_order";
@@ -1694,15 +1446,20 @@
     var place = [];
     if (evt.venue) place.push(String(evt.venue));
     place.push(String(evt.location || "Landrum, SC"));
-    return { when: String(evt.dateLabel || ""), where: place.join(", ") };
+    var where = place.join(", ");
+    /* A workshop stays on the list for the people going to it; anyone else
+       would be turned away at the door. */
+    if (evt.ticketUrl || typeof evt.price === "number") {
+      where = tr("tpl.ticketHolders", { place: where }, where + ". Ticket holders only.");
+    }
+    return { when: String(evt.dateLabel || ""), where: where };
   }
 
   function upcomingPickupEvents() {
-    var list =
-      root.YL_EVENTS && Array.isArray(root.YL_EVENTS.upcoming) ? root.YL_EVENTS.upcoming : [];
+    var list = root.YL_EVENTS && isArr(root.YL_EVENTS.upcoming) ? root.YL_EVENTS.upcoming : [];
     if (!list.length) return [];
     var today = todayInEasternCart();
-    return list.filter(function (evt) {
+    return list.filter((evt) => {
       if (!evt) return false;
       // Over once its own hours say so, not at midnight (main.js reads them).
       if (typeof root.YL_EVENT_OVER === "function" && root.YL_EVENT_OVER(evt)) return false;
@@ -1722,21 +1479,17 @@
     try {
       wanted = decodeURIComponent(wanted);
     } catch {
-      /* keep the raw value */
+      /* keep raw */
     }
-    var upcoming = upcomingPickupEvents();
-    for (var i = 0; i < upcoming.length; i++) {
-      var evt = upcoming[i];
+    var hit = upcomingPickupEvents().find((evt) => {
       var label = pickupLabelFor(evt);
-      if (
+      return (
         (evt.id && String(evt.id).toLowerCase() === wanted) ||
         (evt.name && String(evt.name).toLowerCase() === wanted) ||
         label.toLowerCase() === wanted
-      ) {
-        return label;
-      }
-    }
-    return null;
+      );
+    });
+    return hit ? pickupLabelFor(hit) : null;
   }
 
   /* Cart storage was a bare JSON array, which left no room to say anything
@@ -1746,8 +1499,8 @@
   function parseStoredCart(raw) {
     if (!raw) return [];
     var parsed = JSON.parse(raw);
-    if (Array.isArray(parsed)) return parsed;
-    if (parsed && typeof parsed === "object" && Array.isArray(parsed.items)) return parsed.items;
+    if (isArr(parsed)) return parsed;
+    if (parsed && typeof parsed === "object" && isArr(parsed.items)) return parsed.items;
     return [];
   }
 
@@ -1758,23 +1511,23 @@
      crashed on, or POSTed to checkout only to be rejected. */
   function knownItemIds() {
     var catalog = getCatalog();
-    var products = catalog && Array.isArray(catalog.products) ? catalog.products : null;
+    var products = catalog && isArr(catalog.products) ? catalog.products : null;
     /* No catalog on this page (or not loaded yet) is not evidence that an
        item is gone -- validate ids only when there is something to validate
        against. */
     if (!products || !products.length) return null;
-    var bundles = catalog && Array.isArray(catalog.bundles) ? catalog.bundles : [];
+    var bundles = catalog && isArr(catalog.bundles) ? catalog.bundles : [];
     var ids = Object.create(null);
-    products.forEach(function (prod) {
+    products.forEach((prod) => {
       if (prod && prod.id) ids[prod.id] = true;
     });
-    bundles.forEach(function (b) {
+    bundles.forEach((b) => {
       if (b && b.id) {
         ids[b.id] = true;
         ids["bundle-" + b.id] = true;
       }
     });
-    PSEUDO_ITEM_IDS.forEach(function (id) {
+    PSEUDO_ITEM_IDS.forEach((id) => {
       ids[id] = true;
     });
     /* Workshop tickets are not catalog products: they are known from the
@@ -1784,7 +1537,7 @@
        workshop is over or off sale, and the drawer drops it then. */
     var upcoming = calendarUpcoming();
     if (upcoming) {
-      upcoming.forEach(function (ev) {
+      upcoming.forEach((ev) => {
         if (ev && typeof ev.ticketId === "string" && ev.ticketId) ids[ev.ticketId] = true;
       });
     } else {
@@ -1802,26 +1555,14 @@
   /* The calendar's upcoming list, or null on a page that has no calendar. */
   function calendarUpcoming() {
     var events = root.YL_EVENTS || (typeof window !== "undefined" && window.YL_EVENTS) || null;
-    return events && Array.isArray(events.upcoming) ? events.upcoming : null;
+    return events && isArr(events.upcoming) ? events.upcoming : null;
   }
 
   /* The upcoming workshop selling this ticket id on the site, or null. */
   function calendarTicket(id) {
-    var upcoming = calendarUpcoming() || [];
-    for (var i = 0; i < upcoming.length; i++) {
-      var ev = upcoming[i];
-      if (ev && ev.ticketId === id && Number(ev.price) > 0) return ev;
-    }
-    return null;
-  }
-
-  function catalogProduct(id) {
-    var data = window.YL_PRODUCTS;
-    var list = data && Array.isArray(data.products) ? data.products : [];
-    for (var i = 0; i < list.length; i++) {
-      if (list[i] && list[i].id === id) return list[i];
-    }
-    return null;
+    return (
+      (calendarUpcoming() || []).find((ev) => ev?.ticketId === id && Number(ev.price) > 0) || null
+    );
   }
 
   /* The three catalog fields that take a product off sale -- the same three
@@ -1835,41 +1576,25 @@
     var known = knownItemIds();
     var kept = [];
     var dropped = 0;
-    (Array.isArray(rawItems) ? rawItems : []).forEach(function (it) {
-      if (!it || typeof it !== "object" || Array.isArray(it)) {
-        dropped++;
-        return;
-      }
-      if (typeof it.id !== "string" || !it.id.trim()) {
-        dropped++;
-        return;
+    (isArr(rawItems) ? rawItems : []).forEach((it) => {
+      if (
+        !it ||
+        typeof it !== "object" ||
+        isArr(it) ||
+        typeof it.id !== "string" ||
+        !it.id.trim()
+      ) {
+        return dropped++;
       }
       var price = Number(it.price);
-      if (!isFinite(price) || price < 0) {
-        dropped++;
-        return;
-      }
-      if (!isKnownId(known, it.id)) {
-        dropped++;
-        return;
-      }
-      /* A share link or an old cart can carry a product that is not on sale:
-         coming soon, or a variant that has since sold out (verify-B H-3). */
+      if (!isFinite(price) || price < 0 || !isKnownId(known, it.id)) return dropped++;
       var live = catalogProduct(it.id);
-      if (isUnavailableProduct(live)) {
-        dropped++;
-        return;
-      }
+      if (isUnavailableProduct(live)) return dropped++;
       if (it.id === GIFT_CARD_ID) {
-        // Support both the 6 preset amounts and custom whole-dollar amounts
-        // ("Preset $37") within [$10, $500] so custom cards survive reload.
         var gcMatch = it.variantLabel
           ? /^Preset \$(\d+(?:\.\d{1,2})?)$/.exec(String(it.variantLabel).trim())
           : null;
-        if (it.variantLabel && !gcMatch) {
-          dropped++;
-          return;
-        }
+        if (it.variantLabel && !gcMatch) return dropped++;
         if (gcMatch) {
           var gcAmount = parseFloat(gcMatch[1]);
           if (
@@ -1877,28 +1602,22 @@
             gcAmount < GIFT_CARD_MIN_DOLLARS ||
             gcAmount > GIFT_CARD_MAX_DOLLARS
           ) {
-            dropped++;
-            return;
+            return dropped++;
           }
           price = gcAmount;
           it.variantDelta = 0;
           it.maxQty = 1;
         }
-      } else if (live && live.variants && Array.isArray(live.variants.options)) {
+      } else if (isArr(live?.variants?.options)) {
         var opt = it.variantLabel
-          ? live.variants.options.find(function (o) {
-              return o && o.label === it.variantLabel;
-            })
+          ? live.variants.options.find((o) => o && o.label === it.variantLabel)
           : null;
-        if (!opt || opt.soldOut) {
-          dropped++;
-          return;
-        }
+        if (!opt || opt.soldOut) return dropped++;
       }
-      if (it.id === "custom-box" && Array.isArray(it.boxProductIds) && it.boxProductIds.length) {
+      if (it.id === "custom-box" && isArr(it.boxProductIds) && it.boxProductIds.length) {
         var boxOk = true;
         var boxSum = 0;
-        it.boxProductIds.forEach(function (bid) {
+        it.boxProductIds.forEach((bid) => {
           var bp = catalogProduct(bid);
           if (!bp || isUnavailableProduct(bp)) {
             boxOk = false;
@@ -1906,112 +1625,58 @@
           }
           boxSum += Number(bp.price) || 0;
         });
-        if (!boxOk) {
-          dropped++;
-          return;
-        }
-        /* The scent/blend picked for each member, re-checked like a gift
-           set's: a box saved before the builder asked, or whose pick has
-           since sold out, is dropped rather than packed with a guess. */
+        if (!boxOk) return dropped++;
         var boxChoices = resolveBoxChoices(it.boxProductIds, it.bundleVariants);
-        if (boxChoices.missing.length) {
-          dropped++;
-          return;
-        }
+        if (boxChoices.missing.length) return dropped++;
         if (boxChoices.choices) it.bundleVariants = boxChoices.choices;
         else delete it.bundleVariants;
         var boxFirst = catalogProduct(it.boxProductIds[0]);
-        if (boxFirst && boxFirst.image) it.image = boxFirst.image;
-        var boxCfg =
-          typeof window !== "undefined" &&
-          window.YL_PRODUCTS &&
-          window.YL_PRODUCTS.shop &&
-          window.YL_PRODUCTS.shop.customBox;
-        var boxPct = boxCfg && Number(boxCfg.discountPercent) ? Number(boxCfg.discountPercent) : 0;
-        if (boxSum > 0) {
-          price = Math.round(boxSum * (1 - boxPct / 100) * 100) / 100;
-        }
+        if (boxFirst?.image) it.image = boxFirst.image;
+        var boxPct = Number(root.YL_PRODUCTS?.shop?.customBox?.discountPercent) || 0;
+        if (boxSum > 0) price = Math.round(boxSum * (1 - boxPct / 100) * 100) / 100;
       }
-      /* Same rule for a gift set: a saved Pride Set whose tee size has since
-         sold out -- or one saved before the set asked for a size at all --
-         is dropped rather than sent to a checkout that would reject it, or
-         (worse) shipped with fulfilment guessing the size. */
       var liveBundle = catalogBundle(it.id);
       if (liveBundle) {
-        /* A set whose member has sold out (or is not yet released) is not on
-           sale either: the Worker refuses it, so the shop stops offering it
-           (main.js bundleMembersAvailable) and a saved one is dropped here. */
-        if (!bundleMembersAvailable(liveBundle)) {
-          dropped++;
-          return;
-        }
+        if (!bundleMembersAvailable(liveBundle)) return dropped++;
         var members = bundleVariantMembersFor(liveBundle);
         var picked = normalizeBundleVariants(it.bundleVariants) || {};
-        var bundleOk = true;
-        members.forEach(function (m) {
-          var label = picked[m.productId];
-          var chosenOpt = label
-            ? m.options.find(function (o) {
-                return o && o.label === label;
-              })
-            : null;
-          if (!chosenOpt || chosenOpt.soldOut) bundleOk = false;
-        });
-        if (!bundleOk) {
-          dropped++;
-          return;
+        if (
+          members.some((m) => {
+            var label = picked[m.productId];
+            var chosenOpt = label ? m.options.find((o) => o && o.label === label) : null;
+            return !chosenOpt || chosenOpt.soldOut;
+          })
+        ) {
+          return dropped++;
         }
-        it.bundleVariants = members.length ? picked : null;
-        if (!it.bundleVariants) delete it.bundleVariants;
+        if (members.length) it.bundleVariants = picked;
+        else delete it.bundleVariants;
       }
-      /* Re-price from the live catalog. A saved cart carries the price that
-         was current when the line was added; the Worker charges today's.
-         Before this, a cart saved before a price change showed the old
-         number in the drawer and was billed the new one at Stripe (red-team
-         finding 1, 2026-09-03). The stored price only survives for a line
-         the catalog cannot vouch for, which `known` has already dropped. */
       var liveTicket = String(it.id).indexOf(TICKET_ID_PREFIX) === 0 ? calendarTicket(it.id) : null;
       if (liveBundle) {
         price = bundleLinePrice(liveBundle, it.bundleVariants, null) || price;
-        /* Name and picture too, as the set looks today (bundlesHTML shows
-           its first member's photo). */
         if (typeof liveBundle.name === "string" && liveBundle.name) it.name = liveBundle.name;
-        var setFirst = Array.isArray(liveBundle.productIds)
+        var setFirst = isArr(liveBundle.productIds)
           ? catalogProduct(liveBundle.productIds[0])
           : null;
-        if (setFirst && setFirst.image) it.image = setFirst.image;
+        if (setFirst?.image) it.image = setFirst.image;
       } else if (liveTicket) {
-        // A ticket is priced from its workshop on the calendar, as the Worker
-        // prices it (workers/state/tickets.js).
         price = Number(liveTicket.price);
       } else if (live && it.id !== GIFT_CARD_ID && typeof live.price === "number") {
         price = live.price;
-        /* The name and photo the line was saved with were left as they
-           were, so a product renamed or re-photographed in the CMS showed
-           its old self in the drawer until the line was re-added. */
         if (typeof live.name === "string" && live.name) it.name = live.name;
         if (typeof live.image === "string" && live.image) it.image = live.image;
-        if (live.variants && Array.isArray(live.variants.options) && it.variantLabel) {
-          var liveOpt = live.variants.options.find(function (o) {
-            return o && o.label === it.variantLabel;
-          });
-          it.variantDelta =
-            liveOpt && typeof liveOpt.priceDelta === "number" ? liveOpt.priceDelta : 0;
+        if (isArr(live.variants?.options) && it.variantLabel) {
+          var liveOpt = live.variants.options.find((o) => o && o.label === it.variantLabel);
+          it.variantDelta = typeof liveOpt?.priceDelta === "number" ? liveOpt.priceDelta : 0;
         }
         it.maxQty = typeof live.stock === "number" && live.stock > 0 ? live.stock : null;
-        // ...or the chosen size's own count, where sizes are counted apart.
         applyOptionStock(it, live);
       }
       it.price = price;
       it.qty = clampQty(it.qty, it.maxQty);
-      /* ...and across the product's other lines already kept: a stored cart
-         holding more sizes than the shelf has is trimmed in cart order, the
-         same order the Worker allocates in. */
       var room = roomFor(kept, it, it.maxQty);
-      if (room === 0) {
-        dropped += 1;
-        return;
-      }
+      if (room === 0) return dropped++;
       if (room !== null && it.qty > room) it.qty = room;
       kept.push(it);
     });
@@ -2022,14 +1687,12 @@
      out or lowered. A shopper used to find a line gone, or 20 turned into 8,
      with nothing on screen saying so (live audit 2026-12-11). */
   function recheckLines(raw) {
-    var list = Array.isArray(raw) ? raw : [];
-    var asked = list.map(function (it) {
-      return it ? Number(it.qty) : 0;
-    });
+    var list = isArr(raw) ? raw : [];
+    var asked = list.map((it) => (it ? Number(it.qty) : 0));
     var out = sanitizeStoredItems(list);
     var gone = [];
     var fewer = [];
-    list.forEach(function (it, i) {
+    list.forEach((it, i) => {
       if (!it || !it.name) return;
       var what = it.name + (it.variantLabel ? " (" + it.variantLabel + ")" : "");
       if (out.items.indexOf(it) === -1) gone.push(what);
@@ -2067,75 +1730,68 @@
     if (drawerIsOpen) render();
   }
 
+  function lsGet(k) {
+    try {
+      return localStorage.getItem(k);
+    } catch {
+      return null;
+    }
+  }
+
+  function lsPut(k, v) {
+    try {
+      if (v) localStorage.setItem(k, v);
+      else localStorage.removeItem(k);
+    } catch {
+      /* storage full / blocked */
+    }
+  }
+
   function load() {
     var dropped = 0;
     state.loadNotice = "";
+    var readJsonKey = (k, norm, fb) => {
+      try {
+        var raw = lsGet(k);
+        return norm(raw ? JSON.parse(raw) : null);
+      } catch {
+        return fb;
+      }
+    };
     try {
-      var cleaned = recheckLines(parseStoredCart(localStorage.getItem(STORAGE_KEY)));
+      var cleaned = recheckLines(parseStoredCart(lsGet(STORAGE_KEY)));
       state.items = cleaned.items;
       dropped = cleaned.dropped;
       state.loadNotice = cleaned.notice;
     } catch {
       state.items = [];
     }
-    try {
-      var rawGC = localStorage.getItem(GC_STORAGE_KEY);
-      state.appliedGiftCards = normalizeGiftCards(rawGC ? JSON.parse(rawGC) : null);
-    } catch {
-      state.appliedGiftCards = [];
-    }
-    try {
-      var rawPromo = localStorage.getItem(PROMO_STORAGE_KEY);
-      state.appliedPromo = normalizeAppliedPromo(rawPromo ? JSON.parse(rawPromo) : null);
-    } catch {
-      state.appliedPromo = null;
-    }
-    try {
-      state.isGiftOrder = localStorage.getItem(GIFT_ORDER_KEY) === "true";
-      state.giftMessage = localStorage.getItem(GIFT_MESSAGE_KEY) || "";
-    } catch {
-      state.isGiftOrder = false;
-      state.giftMessage = "";
-    }
-    /* Pick-up used to live only in memory, so choosing "collect at the market"
-       and then reloading (or coming back from a product page) silently put the
-       order back on shipping. It persists now -- and the stored market label is
-       re-checked against the events the site is currently advertising, because
-       the Worker validates that label too and a saved date that has since
-       passed would fail checkout with nothing on screen explaining why. */
-    try {
-      state.isPickup = localStorage.getItem(PICKUP_KEY) === "true";
-      state.pickupMarket = localStorage.getItem(PICKUP_MARKET_KEY) || "";
-    } catch {
-      state.isPickup = false;
-      state.pickupMarket = "";
-    }
+    state.appliedGiftCards = readJsonKey(GC_STORAGE_KEY, normalizeGiftCards, []);
+    state.appliedPromo = readJsonKey(PROMO_STORAGE_KEY, normalizeAppliedPromo, null);
+    state.isGiftOrder = lsGet(GIFT_ORDER_KEY) === "true";
+    state.giftMessage = lsGet(GIFT_MESSAGE_KEY) || "";
+    state.isPickup = lsGet(PICKUP_KEY) === "true";
+    state.pickupMarket = lsGet(PICKUP_MARKET_KEY) || "";
     var upcoming = upcomingPickupEvents();
-    var hasLoadedEvents = !!(root.YL_EVENTS && Array.isArray(root.YL_EVENTS.upcoming));
-    if (hasLoadedEvents && !upcoming.length) {
-      /* No live markets on the calendar: clear stale pickup so checkout never
-         silently flips from $0 pickup to $10 shipping on Stripe's page. */
+    if (isArr(root.YL_EVENTS?.upcoming) && !upcoming.length) {
       state.isPickup = false;
       state.pickupMarket = "";
-    } else if (state.pickupMarket && upcoming.length) {
-      var validLabels = upcoming.map(pickupLabelFor);
-      if (validLabels.indexOf(state.pickupMarket) === -1) {
-        state.pickupMarket = "";
-      }
+    } else if (
+      state.pickupMarket &&
+      upcoming.length &&
+      !upcoming.map(pickupLabelFor).includes(state.pickupMarket)
+    ) {
+      state.pickupMarket = "";
     }
-
     if (dropped > 0 || state.loadNotice) save();
   }
 
-  function isQuotaError(err) {
-    if (!err) return false;
-    return (
-      err.name === "QuotaExceededError" ||
+  var isQuotaError = (err) =>
+    !!err &&
+    (err.name === "QuotaExceededError" ||
       err.name === "NS_ERROR_DOM_QUOTA_REACHED" ||
       err.code === 22 ||
-      err.code === 1014
-    );
-  }
+      err.code === 1014);
 
   function save() {
     try {
@@ -2145,112 +1801,54 @@
       );
       state.storageNotice = "";
     } catch (err) {
-      /* Storage full or blocked -- the cart still works for this page view,
-         it just won't survive a reload. Say so once, quietly, rather than
-         letting the shopper discover it after closing the tab. */
       if (isQuotaError(err)) {
         state.storageNotice = "Cart saved for this visit only — this device's storage is full.";
       }
     }
-    try {
-      if (state.appliedGiftCards.length) {
-        localStorage.setItem(GC_STORAGE_KEY, JSON.stringify(state.appliedGiftCards));
-      } else {
-        localStorage.removeItem(GC_STORAGE_KEY);
-      }
-    } catch {
-      /* storage full / blocked */
-    }
-    try {
-      if (state.appliedPromo) {
-        localStorage.setItem(PROMO_STORAGE_KEY, JSON.stringify(state.appliedPromo));
-      } else {
-        localStorage.removeItem(PROMO_STORAGE_KEY);
-      }
-    } catch {
-      /* storage full / blocked */
-    }
-    try {
-      if (state.isGiftOrder) {
-        localStorage.setItem(GIFT_ORDER_KEY, "true");
-      } else {
-        localStorage.removeItem(GIFT_ORDER_KEY);
-      }
-      if (state.giftMessage) {
-        localStorage.setItem(GIFT_MESSAGE_KEY, state.giftMessage);
-      } else {
-        localStorage.removeItem(GIFT_MESSAGE_KEY);
-      }
-      if (state.isPickup) {
-        localStorage.setItem(PICKUP_KEY, "true");
-      } else {
-        localStorage.removeItem(PICKUP_KEY);
-      }
-      if (state.isPickup && state.pickupMarket) {
-        localStorage.setItem(PICKUP_MARKET_KEY, state.pickupMarket);
-      } else {
-        localStorage.removeItem(PICKUP_MARKET_KEY);
-      }
-    } catch {
-      /* storage full / blocked */
-    }
+    lsPut(
+      GC_STORAGE_KEY,
+      state.appliedGiftCards.length ? JSON.stringify(state.appliedGiftCards) : ""
+    );
+    lsPut(PROMO_STORAGE_KEY, state.appliedPromo ? JSON.stringify(state.appliedPromo) : "");
+    lsPut(GIFT_ORDER_KEY, state.isGiftOrder ? "true" : "");
+    lsPut(GIFT_MESSAGE_KEY, state.giftMessage);
+    lsPut(PICKUP_KEY, state.isPickup ? "true" : "");
+    lsPut(PICKUP_MARKET_KEY, state.isPickup && state.pickupMarket ? state.pickupMarket : "");
   }
 
-  /* Only ever store what the drawer and the Worker actually use. The balance
-     endpoint also returns formattedBalance, initialAmount and friends; none of
-     that belongs in localStorage, where it would go stale the moment the card
-     is spent anywhere else. */
   function normalizeGiftCard(gc) {
-    if (!gc || typeof gc !== "object") return null;
-    if (gc.valid === false) return null;
+    if (!gc || typeof gc !== "object" || gc.valid === false) return null;
     var code = typeof gc.code === "string" ? normalizeGiftCardCode(gc.code) : "";
     var balance = Number(gc.balance);
-    if (!code || !isFinite(balance) || balance <= 0) return null;
-    return { code: code, balance: Math.round(balance * 100) / 100, valid: true };
+    return code && isFinite(balance) && balance > 0
+      ? { code, balance: Math.round(balance * 100) / 100, valid: true }
+      : null;
   }
 
   function normalizeGiftCards(raw) {
-    var list = Array.isArray(raw) ? raw : raw ? [raw] : [];
     var out = [];
-    for (var i = 0; i < list.length && out.length < MAX_GIFT_CARDS; i++) {
-      var card = normalizeGiftCard(list[i]);
-      if (
-        card &&
-        !out.some(function (x) {
-          return x.code === card.code;
-        })
-      ) {
-        out.push(card);
-      }
-    }
+    (isArr(raw) ? raw : raw ? [raw] : []).forEach((x) => {
+      if (out.length >= MAX_GIFT_CARDS) return;
+      var card = normalizeGiftCard(x);
+      if (card && !out.some((c) => c.code === card.code)) out.push(card);
+    });
     return out;
   }
 
   // Unique-enough id for a single gift-card line (see lineKey() above) --
   // must be cryptographically secure to prevent ID guessing or collisions.
   function newLineId() {
-    if (root.crypto && typeof root.crypto.randomUUID === "function") {
-      try {
-        return root.crypto.randomUUID();
-      } catch {
-        /* fallback below */
+    var c = root.crypto;
+    try {
+      if (isFn(c?.randomUUID)) return c.randomUUID();
+      if (isFn(c?.getRandomValues)) {
+        return Array.from(c.getRandomValues(new Uint32Array(4)), (n) =>
+          n.toString(16).padStart(8, "0")
+        ).join("");
       }
+    } catch {
+      /* fall through */
     }
-    if (root.crypto && typeof root.crypto.getRandomValues === "function") {
-      try {
-        var array = new Uint32Array(4);
-        root.crypto.getRandomValues(array);
-        var hex = "";
-        for (var i = 0; i < array.length; i++) {
-          hex += ("00000000" + array[i].toString(16)).slice(-8);
-        }
-        return hex;
-      } catch {
-        /* fallback below */
-      }
-    }
-    // Math.random() is not cryptographically secure and could lead to ID guessing.
-    // If Web Crypto is unavailable, fail securely rather than generating a weak ID.
     throw new Error("Secure random number generation is not supported by this browser.");
   }
 
@@ -2318,48 +1916,19 @@
        (handleDrawerClosed() is idempotent), and it is still how an open is
        noticed. */
     if (typeof drawer.addEventListener === "function") {
-      drawer.addEventListener("beforetoggle", function (e) {
+      drawer.addEventListener("beforetoggle", (e) => {
         if (e && e.newState === "closed") handleDrawerClosed();
       });
-      drawer.addEventListener("toggle", function (e) {
+      drawer.addEventListener("toggle", (e) => {
         var next = e && e.newState;
         if (next === "open") handleDrawerOpened();
         else if (next === "closed") handleDrawerClosed();
       });
     }
 
-    drawer.addEventListener("keydown", function (e) {
-      if (e.key === "Escape") {
-        closeDrawer();
-        return;
-      }
-      if (e.key === "Tab") {
-        /* A disabled Apply button or a collapsed gift-note textarea still
-           matches the selector but cannot take focus, so trapping against
-           them dumped focus out of the drawer at exactly the wrong moment.
-           Keep only controls that can actually receive it. */
-        var focusables = Array.prototype.filter.call(
-          drawer.querySelectorAll(
-            'button, a[href], input, select, textarea, [tabindex]:not([tabindex="-1"])'
-          ),
-          isFocusable
-        );
-        if (!focusables.length) return;
-        var first = focusables[0];
-        var last = focusables[focusables.length - 1];
-
-        if (e.shiftKey) {
-          if (document.activeElement === first) {
-            e.preventDefault();
-            last.focus();
-          }
-        } else {
-          if (document.activeElement === last) {
-            e.preventDefault();
-            first.focus();
-          }
-        }
-      }
+    drawer.addEventListener("keydown", (e) => {
+      if (e.key === "Escape") closeDrawer();
+      else if (e.key === "Tab") a11y?.trapTabFocus?.(e, drawer);
     });
 
     /* Delegated from the DRAWER, not from .yl-cart-items. The undo button
@@ -2367,13 +1936,16 @@
        saw it: removing a line and clicking Undo did nothing, the notice
        stayed on screen, and the shopper had no signal it had failed (live
        audit H1). The drawer root contains both regions. */
-    drawer.addEventListener("click", function (e) {
+    drawer.addEventListener("click", (e) => {
       /* Upsell cards are handled here rather than by a listener on the row,
          because the row is replaced on its own when an "Added" card gives
          way to the next suggestion (see releaseUpsellHold). */
       var upsellBtn = e.target.closest("[data-upsell-add]");
       if (upsellBtn) {
-        addUpsell(upsellBtn.getAttribute("data-upsell-add"));
+        addUpsell(
+          upsellBtn.getAttribute("data-upsell-add"),
+          upsellBtn.getAttribute("data-upsell-variant") || ""
+        );
         return;
       }
       var btn = e.target.closest("[data-cart-action]");
@@ -2388,13 +1960,31 @@
         changeQty(key, 1);
       } else if (action === "dec") changeQty(key, -1);
       else if (action === "remove") removeLine(key);
+      else if (action === "save") saveForLater(key);
       else if (action === "undo") undoRemove();
       else if (action === "close") closeDrawer();
     });
 
+    drawer.addEventListener("change", (e) => {
+      var variantSel = e.target?.closest?.('[data-cart-action="variant"]');
+      if (variantSel) {
+        changeVariant(variantSel.getAttribute("data-key"), variantSel.value);
+        return;
+      }
+      var sel = e.target?.closest?.(".yl-cart-upsell-variant");
+      var btn = sel?.closest(".yl-cart-upsell-wrap")?.querySelector("[data-upsell-add]");
+      if (!btn || btn.classList.contains("is-added")) return;
+      btn.setAttribute("data-upsell-variant", sel.value);
+      var lbl = btn.querySelector(".yl-cart-upsell-add");
+      var price = Number(sel.options?.[sel.selectedIndex]?.getAttribute("data-price"));
+      if (lbl && isFinite(price)) {
+        lbl.textContent = tr("tpl.upsellAdd", { price: money(price) }, "+ Add " + money(price));
+      }
+    });
+
     /* A finger on the Undo notice is someone about to use it: start its
        clock again rather than pull it out from under them. */
-    drawer.addEventListener("pointerdown", function (e) {
+    drawer.addEventListener("pointerdown", (e) => {
       var onTarget = e.target && typeof e.target.closest === "function";
       /* A second tap on a card that already says "Added" is the double tap
          that card absorbs, not the shopper moving on. */
@@ -2404,104 +1994,44 @@
       if (!state.undoItem || !onTarget) return;
       if (e.target.closest(".yl-cart-undo-notice")) armUndoTimer(UNDO_MS);
     });
-    ["keydown", "wheel", "touchmove"].forEach(function (type) {
+    ["keydown", "wheel", "touchmove"].forEach((type) => {
       drawer.addEventListener(
         type,
-        function () {
+        () => {
           drawerTouchedAt = Date.now();
         },
         { passive: true }
       );
     });
 
-    // aria-live region for screen-reader cart announcements.
-    liveEl = document.createElement("div");
-    liveEl.className = "sr-only";
-    liveEl.setAttribute("aria-live", "polite");
-    document.body.appendChild(liveEl);
-
-    /* The dispatch countdown re-renders on every drawer render, and it used to
-       carry aria-live itself: replacing the node re-announced "Order in next
-       3h 04m..." after every quantity change. The visible badge is now inert
-       and this separate region -- which render() never rebuilds -- is written
-       to only when the message actually changes. */
-    dispatchLiveEl = document.createElement("div");
-    dispatchLiveEl.className = "sr-only";
-    dispatchLiveEl.setAttribute("aria-live", "polite");
-    document.body.appendChild(dispatchLiveEl);
+    var liveCfg = { tagName: "div", className: "sr-only", atomic: false };
+    liveEl = a11y?.ensureLiveRegion?.(liveCfg) || null;
+    dispatchLiveEl = a11y?.ensureLiveRegion?.(liveCfg) || null;
   }
 
-  function isFocusable(el) {
-    if (!el) return false;
-    if (el.disabled) return false;
-    if (el.hidden) return false;
-    if (typeof el.getAttribute === "function" && el.getAttribute("aria-hidden") === "true") {
-      return false;
-    }
-    /* Anything display:none (the collapsed gift-card form, the hidden market
-       picker) has no layout boxes. Environments without layout -- unit tests,
-       jsdom -- don't implement getClientRects, so absence of the method is
-       treated as "visible" rather than "hidden". */
-    if (typeof el.getClientRects === "function" && el.getClientRects().length === 0) return false;
-    return true;
-  }
+  var isFocusable = (el) =>
+    a11y?.isFocusable ? a11y.isFocusable(el) : !!(el && !el.disabled && !el.hidden);
+  var footQuery = (sel) => footEl?.querySelector?.(sel) || null;
+  var focusQuietly = (el) => (a11y?.focusQuietly ? a11y.focusQuietly(el) : false);
+  var restoreFooterFocus = (sel) => focusQuietly(footQuery(sel));
 
-  /* Re-render replaces every node in the footer, which drops focus to
-     <body> -- a keyboard user toggling pick-up lost their place and a screen
-     reader went silent. Put focus back on the control that was just used. */
-  function restoreFooterFocus(selector) {
-    if (!footEl) return;
-    focusQuietly(footEl.querySelector(selector));
-  }
-
-  /* focus() without the browser scrolling the control to wherever it likes:
-     every caller is handing focus BACK to something the shopper was already
-     looking at, or to a control in the always-visible dock. */
-  function focusQuietly(el) {
-    if (!el || typeof el.focus !== "function") return false;
-    try {
-      el.focus({ preventScroll: true });
-    } catch {
-      el.focus();
-    }
-    return true;
-  }
-
-  /* The line list is rebuilt with innerHTML too, and nothing put focus back:
-     pressing "+" on a line dropped a keyboard user to <body> after every
-     single step, so raising a quantity from 1 to 4 meant tabbing back into
-     the drawer three times (2026-12 rendered audit). A line's controls are
-     found by its key and action rather than by a selector built from the
-     key, which can hold anything a variant label can. */
   function lineControl(key, action) {
-    if (!itemsEl || typeof itemsEl.querySelectorAll !== "function") return null;
-    var nodes = itemsEl.querySelectorAll("[data-cart-action]");
-    for (var i = 0; i < nodes.length; i++) {
-      var node = nodes[i];
-      if (
-        node &&
-        typeof node.getAttribute === "function" &&
-        node.getAttribute("data-key") === key &&
-        node.getAttribute("data-cart-action") === action
-      ) {
-        return node;
-      }
-    }
-    return null;
+    return (
+      Array.from(itemsEl?.querySelectorAll?.("[data-cart-action]") || []).find(
+        (n) =>
+          n?.getAttribute?.("data-key") === key && n.getAttribute("data-cart-action") === action
+      ) || null
+    );
   }
 
-  /* Back on the control that was used; when that one cannot take focus any
-     more ("+" disables itself at the stock cap) the nearest one on the same
-     line, so focus never leaves the line the shopper is editing. */
   function restoreLineFocus(key, action) {
-    var order =
-      action === "inc"
-        ? ["inc", "dec", "remove"]
-        : action === "dec"
-          ? ["dec", "inc", "remove"]
-          : ["remove", "inc", "dec"];
-    for (var i = 0; i < order.length; i++) {
-      var el = lineControl(key, order[i]);
+    var order = {
+      variant: ["variant", "inc", "dec", "remove"],
+      inc: ["inc", "dec", "remove"],
+      dec: ["dec", "inc", "remove"]
+    }[action] || ["remove", "inc", "dec"];
+    for (var a of order) {
+      var el = lineControl(key, a);
       if (el && isFocusable(el)) return focusQuietly(el);
     }
     return false;
@@ -2509,10 +2039,7 @@
 
   /* The .yl-cart-line a key belongs to. */
   function lineElement(key) {
-    var control = lineControl(key, "remove");
-    return control && typeof control.closest === "function"
-      ? control.closest(".yl-cart-line")
-      : null;
+    return lineControl(key, "remove")?.closest?.(".yl-cart-line") || null;
   }
 
   /* True when keyboard focus is inside `selector` (or is nowhere at all,
@@ -2522,15 +2049,12 @@
   function focusIsIn(selector) {
     var active = typeof document !== "undefined" ? document.activeElement : null;
     if (!active || active === document.body) return true;
-    return typeof active.closest === "function" && !!active.closest(selector);
+    return !!active.closest?.(selector);
   }
 
   function prefersReducedMotion() {
     try {
-      return !!(
-        typeof root.matchMedia === "function" &&
-        root.matchMedia("(prefers-reduced-motion: reduce)").matches
-      );
+      return !!root.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
     } catch {
       return false;
     }
@@ -2539,7 +2063,7 @@
   /* Bring a control into view inside whichever box scrolls it, honouring
      prefers-reduced-motion (a smooth scroll is motion). */
   function revealInDrawer(el) {
-    if (!el || typeof el.scrollIntoView !== "function") return;
+    if (!el?.scrollIntoView) return;
     try {
       el.scrollIntoView({ block: "nearest", behavior: prefersReducedMotion() ? "auto" : "smooth" });
     } catch {
@@ -2559,31 +2083,36 @@
      re-measure whenever its box changes. */
   var DOCK_MAX_SHARE = 0.6;
   var dockObserver = null;
-  function watchDockHeight() {
-    if (dockObserver || !footEl || typeof ResizeObserver !== "function") return;
-    dockObserver = new ResizeObserver(function () {
-      syncDockHeight();
-    });
-    dockObserver.observe(footEl);
+  var observedDrawer = null;
+  var observedDock = null;
+  function watchDockHeight(dock) {
+    if (!drawer || typeof ResizeObserver !== "function") return;
+    if (!dockObserver) {
+      dockObserver = new ResizeObserver(() => {
+        syncDockHeight();
+      });
+    }
+    if (drawer !== observedDrawer) {
+      if (observedDrawer) dockObserver.unobserve(observedDrawer);
+      dockObserver.observe(drawer);
+      observedDrawer = drawer;
+    }
+    if (dock !== observedDock) {
+      if (observedDock) dockObserver.unobserve(observedDock);
+      if (dock) dockObserver.observe(dock);
+      observedDock = dock || null;
+    }
   }
 
   function syncDockHeight() {
-    watchDockHeight();
-    if (!drawer || !footEl || !drawer.style) return;
-    if (typeof drawer.style.setProperty !== "function") return;
-    var dock = footEl.querySelector(".yl-cart-foot-dock");
-    var h = dock && typeof dock.offsetHeight === "number" ? dock.offsetHeight : 0;
+    if (!drawer?.style?.setProperty || !footEl) return;
+    var dock = footQuery(".yl-cart-foot-dock");
+    watchDockHeight(dock);
+    var h = dock?.offsetHeight || 0;
     if (h > 0) drawer.style.setProperty("--yl-cart-dock-h", h + "px");
     else drawer.style.removeProperty("--yl-cart-dock-h");
-    /* A dock that has grown past most of the drawer (a long refusal plus the
-       Undo notice on a landscape phone: 239 of 375px; text at 200% on a
-       small one: taller than the screen) is no longer a dock, it is a wall.
-       cart.css stops pinning it and it scrolls with everything else. */
-    var room = typeof drawer.clientHeight === "number" ? drawer.clientHeight : 0;
-    var tall = h > 0 && room > 0 && h > room * DOCK_MAX_SHARE;
-    if (typeof drawer.toggleAttribute === "function") {
-      drawer.toggleAttribute("data-yl-dock-tall", tall);
-    }
+    var room = drawer.clientHeight || 0;
+    drawer.toggleAttribute?.("data-yl-dock-tall", h > 0 && room > 0 && h > room * DOCK_MAX_SHARE);
   }
 
   /* render() rebuilds the footer with innerHTML, and the element that
@@ -2596,37 +2125,27 @@
      after. The footer box and the drawer itself are included: on a short
      screen cart.css makes the whole drawer the one scroller. */
   function scrollTopOf(el) {
-    return el && typeof el.scrollTop === "number" ? el.scrollTop : 0;
+    return typeof el?.scrollTop === "number" ? el.scrollTop : 0;
   }
   function captureFootScroll() {
     if (!footEl) return null;
-    var region =
-      typeof footEl.querySelector === "function"
-        ? footEl.querySelector(".yl-cart-foot-scroll")
-        : null;
     return {
-      region: scrollTopOf(region),
+      region: scrollTopOf(footQuery(".yl-cart-foot-scroll")),
       foot: scrollTopOf(footEl),
       drawer: scrollTopOf(drawer)
     };
   }
   function restoreFootScroll(saved) {
     if (!saved || !footEl) return;
-    var region =
-      typeof footEl.querySelector === "function"
-        ? footEl.querySelector(".yl-cart-foot-scroll")
-        : null;
+    var region = footQuery(".yl-cart-foot-scroll");
     if (region && saved.region) region.scrollTop = saved.region;
     if (saved.foot) footEl.scrollTop = saved.foot;
     if (drawer && saved.drawer) drawer.scrollTop = saved.drawer;
   }
 
   function nextFrame(fn) {
-    if (typeof root.requestAnimationFrame === "function") {
-      root.requestAnimationFrame(fn);
-    } else if (typeof setTimeout === "function") {
-      setTimeout(fn, 16);
-    }
+    if (root.requestAnimationFrame) root.requestAnimationFrame(fn);
+    else if (typeof setTimeout === "function") setTimeout(fn, 16);
   }
 
   /* popover="auto" shows the drawer but leaves focus on whatever opened it
@@ -2649,40 +2168,19 @@
      focus() whose result is never checked is exactly how that shipped. */
   function focusDrawer(attemptsLeft) {
     if (!drawerIsOpen || !drawer) return;
-    var closeBtn =
-      typeof drawer.querySelector === "function" ? drawer.querySelector(".yl-cart-close") : null;
-    if (!closeBtn || typeof closeBtn.focus !== "function") return;
-    if (document.activeElement === closeBtn) return;
-    try {
-      closeBtn.focus({ preventScroll: true });
-    } catch {
-      closeBtn.focus();
-    }
+    var closeBtn = drawer.querySelector?.(".yl-cart-close");
+    if (!closeBtn?.focus || document.activeElement === closeBtn) return;
+    focusQuietly(closeBtn);
     if (document.activeElement === closeBtn) return;
     var left = typeof attemptsLeft === "number" ? attemptsLeft : 2;
-    if (left <= 0) return;
-    nextFrame(function () {
-      focusDrawer(left - 1);
-    });
+    if (left > 0) nextFrame(() => focusDrawer(left - 1));
   }
 
-  /* Everything on the page except the drawer's own machinery goes inert
-     while the drawer is open. `aria-modal="true"` promises a screen reader
-     that the page behind is unavailable; without inert that promise was a
-     lie in both directions -- a forward Tab from the cart button walked
-     ~200 background controls before reaching a drawer that sits at the end
-     of <body> (160 presses were not enough to get there), so Checkout was
-     effectively unreachable going forwards. Only what this code made inert
-     is released again, so an element inert for its own reasons stays that
-     way -- the same contract as syncNavInert() in main.js. */
   function setBackgroundInert(on) {
-    var body = document.body;
-    var kids = body && body.children ? body.children : null;
+    var kids = document.body?.children;
     if (!kids || typeof kids.length !== "number") return;
-    Array.prototype.forEach.call(kids, function (el) {
-      if (!el || typeof el.setAttribute !== "function") return;
-      // The panel itself and the two aria-live regions live in <body> too.
-      if (el === drawer || el === liveEl || el === dispatchLiveEl) return;
+    Array.from(kids).forEach((el) => {
+      if (!el?.setAttribute || el === drawer || el === liveEl || el === dispatchLiveEl) return;
       var tag = el.tagName;
       if (tag === "SCRIPT" || tag === "STYLE" || tag === "LINK" || tag === "TEMPLATE") return;
       if (on) {
@@ -2698,15 +2196,10 @@
   }
 
   function rememberOpener(opener) {
-    var candidate = opener && typeof opener.focus === "function" ? opener : null;
+    var candidate = opener?.focus ? opener : null;
     if (!candidate) {
       var active = document.activeElement;
-      if (
-        active &&
-        typeof active.focus === "function" &&
-        active !== document.body &&
-        !(drawer && typeof drawer.contains === "function" && drawer.contains(active))
-      ) {
+      if (active?.focus && active !== document.body && !drawer?.contains?.(active)) {
         candidate = active;
       }
     }
@@ -2716,35 +2209,18 @@
   function restoreOpenerFocus() {
     var opener = drawerOpener;
     drawerOpener = null;
-    if (!opener || typeof opener.focus !== "function") return;
-    // A line removed from the drawer can take its own Add button with it.
-    if (typeof document.contains === "function" && !document.contains(opener)) return;
-    try {
-      opener.focus({ preventScroll: true });
-    } catch {
-      opener.focus();
-    }
+    if (!opener?.focus) return;
+    if (document.contains && !document.contains(opener)) return;
+    focusQuietly(opener);
   }
 
-  /* An open modal <dialog> is already its own modal context: showModal() makes
-     the rest of the document inert at the browser level, so the page behind is
-     not reachable whatever this module does. It is also a place a shopper is
-     deliberately left standing -- the global search modal stays open after its
-     inline "+ Add" precisely so several things can be added in a row
-     (puppeteer_tests.js 9.7). Taking focus out of that list into the drawer,
-     and marking the dialog inert on the way past, would lose the shopper's
-     place in it and kill the modal's keyboard navigation outright. While one
-     is open the drawer stays a passive surface: it renders, it is on top, and
-     it leaves focus and the background exactly where they are. */
   function modalDialogOpen() {
-    if (!document || typeof document.querySelector !== "function") return false;
-    var dlg;
     try {
-      dlg = document.querySelector("dialog[open]");
+      var dlg = document?.querySelector?.("dialog[open]");
+      return !!dlg && dlg !== drawer;
     } catch {
       return false;
     }
-    return !!dlg && dlg !== drawer;
   }
 
   /* Whether THIS open took focus and the background, so close undoes exactly
@@ -2785,76 +2261,60 @@
      the typeof-focus test rather than stored. */
   /* cart.css locks page scroll while the drawer is open by hiding <html>'s
      overflow. Where the page has a classic scrollbar -- one that takes up
-     width -- hiding it widens the page and everything jumps sideways, so the
-     gutter is kept (scrollbar-gutter: stable) for as long as the lock holds.
-     Only CSS can keep it, but only a measurement can say whether there was
-     a scrollbar to keep: reserving a gutter on a phone, or on a page too
-     short to scroll, would be a jump of its own. Measured before the lock
-     goes on, never during (the scrollbar is already gone by then). */
+     width -- hiding it widens the page and everything jumps sideways, so its
+     width is measured before the lock goes on and held as padding-right via
+     --yl-scroll-gutter for as long as the lock holds (works across Chrome
+     160+, Firefox and Safari, where scrollbar-gutter: stable stops reserving
+     space once overflow becomes hidden). Where there was no scrollbar (phones,
+     overlay scrollbars, short pages) nothing is reserved. */
   function markScrollGutter() {
-    if (drawerIsOpen || typeof document === "undefined") return;
-    var html = document.documentElement;
-    if (!html || typeof html.setAttribute !== "function") return;
-    var viewportWidth = typeof root.innerWidth === "number" ? root.innerWidth : 0;
-    var contentWidth = typeof html.clientWidth === "number" ? html.clientWidth : 0;
-    if (viewportWidth > 0 && contentWidth > 0 && viewportWidth - contentWidth > 0) {
+    var html = !drawerIsOpen && typeof document !== "undefined" ? document.documentElement : null;
+    if (!html?.setAttribute) return;
+    var gutter =
+      root.innerWidth > 0 && html.clientWidth > 0 ? root.innerWidth - html.clientWidth : 0;
+    if (gutter > 0) {
       html.setAttribute("data-yl-scroll-gutter", "");
-    } else if (typeof html.removeAttribute === "function") {
-      html.removeAttribute("data-yl-scroll-gutter");
+      html.style?.setProperty?.("--yl-scroll-gutter", gutter + "px");
+    } else {
+      html.removeAttribute?.("data-yl-scroll-gutter");
+      html.style?.removeProperty?.("--yl-scroll-gutter");
     }
   }
 
   function openDrawer(opener) {
     ensureDrawer();
     render();
-    if (state.items.length && typeof root.YL_REFRESH_STOCK === "function") root.YL_REFRESH_STOCK();
-    /* A modal <dialog> makes everything outside it inert, a popover shown
-       over it included. Opened there the drawer looked ready and was dead:
-       on a phone, where search is a full-screen sheet, a tap on Checkout
-       went through to the search result underneath and navigated away. The
-       add has happened and the badge says so; the drawer waits for the
-       shopper to close the dialog and reach for it. */
+    if (state.items.length) root.YL_REFRESH_STOCK?.();
     if (modalDialogOpen()) return;
     rememberOpener(opener);
     markScrollGutter();
-    if (typeof drawer.showPopover === "function") {
-      try {
-        drawer.showPopover();
-      } catch {
-        drawer.setAttribute("data-open", "true");
-      }
-    } else {
+    try {
+      if (drawer.showPopover) drawer.showPopover();
+      else drawer.setAttribute("data-open", "true");
+    } catch {
       drawer.setAttribute("data-open", "true");
     }
-    /* The popover `toggle` event fires asynchronously, so do the open work
-       now and let that listener find it already done. */
     handleDrawerOpened();
   }
 
-  /* Netlify's redirect rule forces /shop onto /shop.html, so the pathname is
-     the whole test. The Node harness mocks window without a location. */
   function onShopPage() {
-    var loc = typeof window !== "undefined" && window.location;
-    var pathname = loc && typeof loc.pathname === "string" ? loc.pathname : "";
+    var pathname = typeof root.location?.pathname === "string" ? root.location.pathname : "";
     return /\/shop\.html$/.test(pathname);
   }
 
   function closeDrawer() {
     if (!drawer) return;
-    if (typeof drawer.hidePopover === "function") {
-      try {
-        drawer.hidePopover();
-      } catch {
-        drawer.removeAttribute("data-open");
-      }
-    } else {
+    try {
+      if (drawer.hidePopover) drawer.hidePopover();
+      else drawer.removeAttribute("data-open");
+    } catch {
       drawer.removeAttribute("data-open");
     }
     handleDrawerClosed();
   }
 
   function physicalSubtotal(items) {
-    var raw = (items || []).reduce(function (sum, it) {
+    var raw = (items || []).reduce((sum, it) => {
       if (shipsNothing(it)) return sum;
       return sum + unitPrice(it, items) * it.qty;
     }, 0);
@@ -2880,7 +2340,7 @@
         : 0;
 
     var buyingGC = buyingGiftCard();
-    var siteCfg = (root.YL_CONTENT && root.YL_CONTENT.site) || {};
+    var siteCfg = siteConf();
     var promoEnabled = siteCfg.enablePromoCodes !== false;
     var promoActive = promoEnabled && !!state.appliedPromo && !buyingGC;
     var promoDiscount = promoActive ? promoDiscountFor(state.appliedPromo, sub) : 0;
@@ -2891,26 +2351,19 @@
     var gcDiscountCents = 0;
     var gcShares = [];
     if (state.appliedGiftCards.length && !buyingGC) {
-      var totalAvailCents = 0;
-      for (var gi = 0; gi < state.appliedGiftCards.length; gi++) {
-        totalAvailCents += Math.max(
-          0,
-          Math.round((Number(state.appliedGiftCards[gi].balance) || 0) * 100)
-        );
-      }
+      var cardCents = (c) => Math.max(0, Math.round((Number(c.balance) || 0) * 100));
+      var totalAvailCents = state.appliedGiftCards.reduce((sum, c) => sum + cardCents(c), 0);
       gcDiscountCents = Math.min(maxCoverableCents, totalAvailCents);
       var dueAfterCardCents = maxCoverableCents - gcDiscountCents;
       if (dueAfterCardCents > 0 && dueAfterCardCents < 50) {
         gcDiscountCents = Math.max(0, maxCoverableCents - 50);
       }
       var leftToAlloc = gcDiscountCents;
-      for (var si = 0; si < state.appliedGiftCards.length; si++) {
-        var card = state.appliedGiftCards[si];
-        var avail = Math.max(0, Math.round((Number(card.balance) || 0) * 100));
-        var take = Math.min(avail, leftToAlloc);
+      gcShares = state.appliedGiftCards.map((card) => {
+        var take = Math.min(cardCents(card), leftToAlloc);
         leftToAlloc -= take;
-        gcShares.push({ code: card.code, balance: card.balance, applied: take / 100 });
-      }
+        return { code: card.code, balance: card.balance, applied: take / 100 };
+      });
     }
     var gcDiscount = gcDiscountCents / 100;
     return {
@@ -2932,25 +2385,45 @@
      must leave the field, its text and the caret where they were: the rest
      of a gift note went nowhere (live audit 2026-12-11). */
   function render() {
-    var el = typeof document !== "undefined" ? document.activeElement : null;
-    var typing =
-      el && el.id && footEl && footEl.contains(el) && /^(text|textarea|email)$/.test(el.type);
-    var value = typing && el.value;
-    var from = typing && el.selectionStart;
-    var to = typing && el.selectionEnd;
+    var cap = a11y && a11y.captureFocus && footEl ? a11y.captureFocus(footEl) : null;
     renderDrawer();
-    if (!typing) return;
-    var again = document.getElementById(el.id);
-    if (!again || again === el) return;
-    again.value = value;
-    focusQuietly(again);
-    if (from !== null && again.setSelectionRange) again.setSelectionRange(from, to);
+    if (cap && a11y.restoreFocus) a11y.restoreFocus(cap, { root: footEl });
+  }
+
+  function appliedBannerHTML(wrapCls, icon, code, balCls, bal, note, btnCls, attrs, aria, rm) {
+    return (
+      '<div class="yl-cart-giftcard-applied' +
+      wrapCls +
+      '"><div class="yl-cart-giftcard-applied-info"><span class="yl-cart-giftcard-applied-code">' +
+      cartSvg(icon, 14) +
+      " " +
+      escapeHtml(code) +
+      '</span><span class="yl-cart-giftcard-applied-bal' +
+      balCls +
+      '">' +
+      bal +
+      "</span>" +
+      note +
+      '</div><button type="button" class="yl-cart-giftcard-remove' +
+      btnCls +
+      '"' +
+      attrs +
+      ' aria-label="' +
+      aria +
+      '">' +
+      rm +
+      "</button></div>"
+    );
   }
 
   function appliedGiftCardBannerHTML(card, opts) {
-    var buyingGC = !!(opts && opts.buyingGC);
-    var showCheckoutNote = !!(opts && opts.showCheckoutNote);
-    var share = opts && Number(opts.share) > 0 ? Number(opts.share) : 0;
+    var buyingGC = !!opts?.buyingGC;
+    var share = Number(opts?.share) > 0 ? Number(opts.share) : 0;
+    var left = tr(
+      "tpl.cartCardLeft",
+      { amount: money(card.balance) },
+      money(card.balance) + " available"
+    );
     var balText = buyingGC
       ? tr(
           "cart.giftCardPaused",
@@ -2958,110 +2431,119 @@
           "Paused — gift cards cannot be used to buy another gift card."
         )
       : share > 0
-        ? money(share) +
-          " applied · " +
-          tr(
-            "tpl.cartCardLeft",
-            { amount: money(card.balance) },
-            money(card.balance) + " available"
-          )
-        : tr(
-            "tpl.cartCardLeft",
-            { amount: money(card.balance) },
-            money(card.balance) + " available"
-          );
-    return (
-      '<div class="yl-cart-giftcard-applied">' +
-      '  <div class="yl-cart-giftcard-applied-info">' +
-      '    <span class="yl-cart-giftcard-applied-code"><svg class="yl-cart-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 12 20 22 4 22 4 12"></polyline><rect x="2" y="7" width="20" height="5"></rect><line x1="12" y1="22" x2="12" y2="7"></line><path d="M12 7H7.5a2.5 2.5 0 0 1 0-5C11 2 12 7 12 7z"></path><path d="M12 7h4.5a2.5 2.5 0 0 0 0-5C13 2 12 7 12 7z"></path></svg> ' +
-      escapeHtml(card.code) +
-      "</span>" +
-      '    <span class="yl-cart-giftcard-applied-bal">' +
-      balText +
-      "</span>" +
-      (showCheckoutNote
-        ? '    <span class="yl-cart-giftcard-applied-note">Credit applies automatically at checkout</span>'
-        : "") +
-      "  </div>" +
-      '  <button type="button" class="yl-cart-giftcard-remove" data-gc-code="' +
-      escapeHtml(card.code) +
-      '" aria-label="Remove gift card ' +
-      escapeHtml(card.code) +
-      '">Remove</button>' +
-      "</div>"
+        ? money(share) + " applied · " + left
+        : left;
+    var codeEsc = escapeHtml(card.code);
+    return appliedBannerHTML(
+      "",
+      "gift",
+      card.code,
+      "",
+      balText,
+      opts?.showCheckoutNote
+        ? '<span class="yl-cart-giftcard-applied-note">Credit applies automatically at checkout</span>'
+        : "",
+      "",
+      ' data-gc-code="' + codeEsc + '"',
+      "Remove gift card " + codeEsc,
+      "Remove"
     );
+  }
+
+  function setSlot(el, html) {
+    if (!el) return;
+    el.innerHTML = html;
+    el.style.display = html ? "block" : "none";
+  }
+
+  function formatDelta(d) {
+    d = Number(d) || 0;
+    if (!d) return "";
+    var a = Math.abs(d);
+    return " (" + (d > 0 ? "+" : "-") + (a % 1 === 0 ? "$" + a : money(a)) + ")";
+  }
+
+  function bindGcRemove(container, focusSel, inItems) {
+    if (!container) return;
+    Array.from(container.querySelectorAll(GC_REMOVE)).forEach((btn) => {
+      btn.addEventListener("click", () => {
+        var code = btn.getAttribute("data-gc-code");
+        state.appliedGiftCards = code
+          ? state.appliedGiftCards.filter((c) => c && c.code !== code)
+          : [];
+        save();
+        render();
+        if (inItems) focusQuietly(itemsEl?.querySelector(focusSel));
+        else restoreFooterFocus(focusSel);
+        announce("Gift card removed");
+      });
+    });
+  }
+
+  function bindCodeInput(input, btn, draftKey, onSubmit) {
+    if (btn) btn.addEventListener("click", onSubmit);
+    if (input) {
+      input.addEventListener("input", () => {
+        state[draftKey] = input.value || "";
+      });
+      input.addEventListener("keydown", (e) => {
+        if (e.key === "Enter") {
+          e.preventDefault();
+          onSubmit();
+        }
+      });
+    }
   }
 
   function renderDrawer() {
     ensureDrawer();
     if (seasonalNoticeEl) {
-      var seasonalCfg =
-        root.YL_CONTENT && root.YL_CONTENT.site && root.YL_CONTENT.site.seasonalNotice;
-      if (seasonalCfg && seasonalCfg.enabled && seasonalCfg.showInCart && seasonalCfg.text) {
-        var noticeText = escapeHtml(seasonalCfg.text);
-        var noticeInner = seasonalCfg.link
-          ? '<a href="' +
-            escapeHtml(seasonalCfg.link) +
-            '" class="yl-cart-seasonal-link">' +
-            noticeText +
-            "</a>"
-          : noticeText;
-        seasonalNoticeEl.innerHTML =
-          '<div class="yl-cart-seasonal-content">' +
-          '<svg class="yl-cart-icon yl-icon" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"></circle><line x1="12" y1="8" x2="12" y2="12"></line><line x1="12" y1="16" x2="12.01" y2="16"></line></svg> ' +
-          "<span>" +
-          noticeInner +
-          "</span>" +
-          "</div>";
-        seasonalNoticeEl.style.display = "block";
-      } else {
-        seasonalNoticeEl.innerHTML = "";
-        seasonalNoticeEl.style.display = "none";
-      }
+      var seasonalCfg = siteConf().seasonalNotice;
+      var noticeInner =
+        seasonalCfg?.enabled && seasonalCfg.showInCart && seasonalCfg.text
+          ? seasonalCfg.link
+            ? '<a href="' +
+              escapeHtml(seasonalCfg.link) +
+              '" class="yl-cart-seasonal-link">' +
+              escapeHtml(seasonalCfg.text) +
+              "</a>"
+            : escapeHtml(seasonalCfg.text)
+          : "";
+      setSlot(
+        seasonalNoticeEl,
+        noticeInner
+          ? '<div class="yl-cart-seasonal-content">' +
+              cartSvg("info", 13, "yl-icon") +
+              " <span>" +
+              noticeInner +
+              "</span></div>"
+          : ""
+      );
     }
     if (dispatchEl) {
-      var dispatchEnabled =
-        !root.YL_CONTENT ||
-        !root.YL_CONTENT.site ||
-        root.YL_CONTENT.site.enableDispatchCountdown !== false;
-      var dispatchHasPhysical = state.items.some(function (it) {
-        return !shipsNothing(it);
-      });
+      var dispatchEnabled = siteConf().enableDispatchCountdown !== false;
+      var dispatchHasPhysical = state.items.some((it) => !shipsNothing(it));
+      var dMsg = "";
       if (dispatchEnabled && dispatchHasPhysical && calculateDispatchStatus) {
-        var status = calculateDispatchStatus();
-        dispatchEl.innerHTML =
+        dMsg = calculateDispatchStatus().message;
+        setSlot(
+          dispatchEl,
           '<div class="yl-cart-dispatch-badge">' +
-          '<svg class="yl-cart-icon yl-icon" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="1" y="3" width="15" height="13"></rect><polygon points="16 8 20 8 23 11 23 16 16 16 16 8"></polygon><circle cx="5.5" cy="18.5" r="2.5"></circle><circle cx="18.5" cy="18.5" r="2.5"></circle></svg> ' +
-          "<span>" +
-          escapeHtml(status.message) +
-          "</span>" +
-          "</div>";
-        dispatchEl.style.display = "block";
-        if (dispatchLiveEl && status.message !== lastDispatchMessage) {
-          lastDispatchMessage = status.message;
-          dispatchLiveEl.textContent = status.message;
-        }
+            cartSvg("dTruck", 13, "yl-icon") +
+            " <span>" +
+            escapeHtml(dMsg) +
+            "</span></div>"
+        );
       } else {
-        dispatchEl.innerHTML = "";
-        dispatchEl.style.display = "none";
-        if (dispatchLiveEl && lastDispatchMessage !== "") {
-          lastDispatchMessage = "";
-          dispatchLiveEl.textContent = "";
-        }
+        setSlot(dispatchEl, "");
+      }
+      if (dispatchLiveEl && dMsg !== lastDispatchMessage) {
+        lastDispatchMessage = dMsg;
+        dispatchLiveEl.textContent = dMsg;
       }
     }
     if (!state.items.length) {
-      if (milestonesEl) {
-        milestonesEl.innerHTML = "";
-        milestonesEl.style.display = "none";
-      }
-      /* An empty drawer used to be a dead end: the sentence and nothing to
-         tap (2026-09-04 rendered audit, every viewport). On shop.html the
-         shopper is already looking at the catalogue, so the way out is to
-         close the drawer -- a link to /shop.html there would reload the page
-         and throw away their filter and scroll position. Everywhere else
-         (home, product pages, journal) it is a link to the shop. Same label
-         both ways so the dictionary carries one key. */
+      setSlot(milestonesEl, "");
       var emptyCta = onShopPage()
         ? '<button type="button" class="btn btn-outline btn-sm yl-cart-empty-cta" data-cart-action="close">Keep browsing</button>'
         : '<a class="btn btn-outline btn-sm yl-cart-empty-cta" href="/shop.html">Keep browsing</a>';
@@ -3074,9 +2556,7 @@
         : emptyCta;
       var emptyGcHTML = hasGC
         ? state.appliedGiftCards
-            .map(function (c) {
-              return appliedGiftCardBannerHTML(c, { showCheckoutNote: true });
-            })
+            .map((c) => appliedGiftCardBannerHTML(c, { showCheckoutNote: true }))
             .join("")
         : "";
       itemsEl.innerHTML =
@@ -3090,37 +2570,19 @@
         '<p class="yl-cart-empty">Your cart is empty.</p>' +
         emptyActionsHTML +
         "</div>";
-      if (hasGC) {
-        Array.prototype.forEach.call(itemsEl.querySelectorAll(GC_REMOVE), function (btn) {
-          btn.addEventListener("click", function () {
-            var targetCode = btn.getAttribute("data-gc-code");
-            state.appliedGiftCards = targetCode
-              ? state.appliedGiftCards.filter(function (c) {
-                  return c && c.code !== targetCode;
-                })
-              : [];
-            save();
-            render();
-            if (itemsEl) focusQuietly(itemsEl.querySelector(".yl-cart-empty-cta"));
-            announce("Gift card removed");
-          });
-        });
-      }
-      /* Keep the Undo offer when the removed line was the LAST one. Clearing
-         the footer here used to drop the "Removed ... Undo" notice exactly
-         when a shopper had just lost their whole cart with one tap (verified
-         live 2026-09-02 after the H1 fix shipped: two-line carts could undo,
-         one-line carts could not). */
+      if (hasGC) bindGcRemove(itemsEl, ".yl-cart-empty-cta", true);
       footEl.innerHTML = state.undoItem
         ? '<div class="yl-cart-foot-scroll">' + undoNoticeHTML() + "</div>"
         : "";
       syncDockHeight();
+      if (lastExpressCtx) lastExpressCtx.totalDue = 0;
+      syncCartExpressCheckout();
       updateBadges();
       return;
     }
 
     var linesHTML = state.items
-      .map(function (it) {
+      .map((it) => {
         var key = lineKey(it);
         var uPrice = unitPrice(it, state.items);
         var line = uPrice * it.qty;
@@ -3138,10 +2600,10 @@
            there was no way to check what you had chosen. */
         var lineContents = "";
         var lineBundleChoices = normalizeBundleVariants(it.bundleVariants);
-        if (it.id === "custom-box" && Array.isArray(it.boxProductIds)) {
+        if (it.id === "custom-box" && isArr(it.boxProductIds)) {
           // Each product in the box, with the scent/size picked for it.
           lineContents = it.boxProductIds
-            .map(function (pid) {
+            .map((pid) => {
               var boxed = catalogProduct(pid);
               var picked = lineBundleChoices ? lineBundleChoices[pid] : "";
               return (boxed ? boxed.name : pid) + (picked ? " (" + picked + ")" : "");
@@ -3149,7 +2611,7 @@
             .join(" · ");
         } else if (lineBundleChoices) {
           lineContents = Object.keys(lineBundleChoices)
-            .map(function (pid) {
+            .map((pid) => {
               var member = catalogProduct(pid);
               return (member ? member.name : pid) + ": " + lineBundleChoices[pid];
             })
@@ -3179,7 +2641,7 @@
            two lines at roughly 2:1 against the drawer. --paper-dim is the
            site's muted *text* token and clears AA. */
         var recipientText = it.giftRecipientEmail
-          ? '<span class="yl-cart-recipient" style="display:block; font-size:0.75rem; color:var(--paper-dim);">' +
+          ? '<span class="yl-cart-recipient">' +
             escapeHtml(
               tr(
                 "tpl.cartRecipient",
@@ -3190,6 +2652,7 @@
             "</span>"
           : "";
 
+        var prod = catalogProduct(it.id);
         var productHref = "";
         if (it.id && String(it.id).indexOf(TICKET_ID_PREFIX) === 0) {
           productHref = "/events.html";
@@ -3197,7 +2660,7 @@
           it.id &&
           it.id !== "custom-box" &&
           String(it.id).indexOf("bundle-") !== 0 &&
-          catalogProduct(it.id)
+          prod
         ) {
           productHref = "/products/" + encodeURIComponent(it.id) + ".html";
         }
@@ -3208,6 +2671,75 @@
             escapeHtml(it.name) +
             "</a>"
           : '<span class="yl-cart-name">' + escapeHtml(it.name) + "</span>";
+
+        var variantOpts =
+          prod &&
+          prod.variants &&
+          isArr(prod.variants.options) &&
+          prod.variants.options.length >= 2 &&
+          it.id !== GIFT_CARD_ID &&
+          it.id !== "custom-box" &&
+          !lineBundleChoices
+            ? prod.variants.options
+            : null;
+        var variantHTML = "";
+        if (variantOpts) {
+          var soldOutTxt = tr("shop.soldOut", null, "Sold out");
+          var vName = prod.variants.name || "Variant";
+          var vAria = tr(
+            "tpl.variantFor",
+            { variant: vName, product: it.name },
+            vName + " for " + it.name
+          );
+          variantHTML =
+            '<select class="yl-cart-variant-select" name="cart-variant" data-cart-action="variant" data-key="' +
+            escapeAttr(key) +
+            '" aria-label="' +
+            escapeAttr(vAria) +
+            '">' +
+            variantOpts
+              .map((opt) => {
+                var so = isOptionSoldOut(opt);
+                var label =
+                  opt.label + formatDelta(opt.priceDelta) + (so ? " (" + soldOutTxt + ")" : "");
+                return (
+                  '<option value="' +
+                  escapeAttr(opt.label) +
+                  '"' +
+                  (opt.label === it.variantLabel ? " selected" : "") +
+                  (so ? " disabled" : "") +
+                  ">" +
+                  escapeHtml(label) +
+                  "</option>"
+                );
+              })
+              .join("") +
+            "</select>";
+        } else if (variantText) {
+          variantHTML =
+            '<span class="yl-cart-variant">' +
+            (isGiftCardAmount
+              ? escapeHtml(
+                  tr(
+                    "tpl.cartGiftCardAmount",
+                    { amount: money(uPrice) },
+                    "Amount: " + money(uPrice)
+                  )
+                )
+              : tr("tpl.cartVariant", { variant: variantText }, "Variant: " + variantText)) +
+            "</span>";
+        }
+        var canSave = !!(prod && it.id !== GIFT_CARD_ID && it.id !== "custom-box");
+        var saveLbl = canSave ? tr("cart.saveForLater", null, "Save for later") : "";
+        var saveBtnHTML = canSave
+          ? '<button type="button" class="yl-cart-save-btn" data-cart-action="save" data-key="' +
+            escapeAttr(key) +
+            '" aria-label="' +
+            escapeAttr(saveLbl + ": " + it.name) +
+            '">' +
+            escapeHtml(saveLbl) +
+            "</button>"
+          : "";
 
         return (
           '<div class="yl-cart-line yl-cart-item">' +
@@ -3220,22 +2752,10 @@
           '<button type="button" class="yl-cart-remove" data-cart-action="remove" data-key="' +
           escapeAttr(key) +
           '" aria-label="Remove item">' +
-          '<svg class="yl-cart-icon yl-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="3 6 5 6 21 6"></polyline><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path></svg>' +
+          cartSvg("trash", 14, "yl-icon") +
           "</button>" +
           "</div>" +
-          (variantText
-            ? '<span class="yl-cart-variant">' +
-              (isGiftCardAmount
-                ? escapeHtml(
-                    tr(
-                      "tpl.cartGiftCardAmount",
-                      { amount: money(uPrice) },
-                      "Amount: " + money(uPrice)
-                    )
-                  )
-                : tr("tpl.cartVariant", { variant: variantText }, "Variant: " + variantText)) +
-              "</span>"
-            : "") +
+          variantHTML +
           (lineContents
             ? '<span class="yl-cart-variant yl-cart-line-contents">' +
               escapeHtml(lineContents) +
@@ -3243,9 +2763,7 @@
             : "") +
           (recipientText || "") +
           (isDiscounted
-            ? '<span class="yl-cart-badge" style="display:inline-block; font-size:0.72rem; color:var(--whiskey); font-weight:600; margin-top:2px;">' +
-              escapeHtml(badgeLabel) +
-              "</span>"
+            ? '<span class="yl-cart-badge">' + escapeHtml(badgeLabel) + "</span>"
             : "") +
           '<div class="yl-cart-actions-row">' +
           '<div class="yl-cart-qty-pill">' +
@@ -3266,7 +2784,7 @@
           "</div>" +
           '<div class="yl-cart-price-block">' +
           (isDiscounted
-            ? '<div style="display:flex; align-items:baseline; gap:4px; justify-content:flex-end;"><s style="color:var(--paper-dim); font-size:0.85em;">' +
+            ? '<div class="yl-cart-price-discount-row"><s class="yl-cart-price-strike">' +
               money(baseUnitPrice * it.qty) +
               '</s><span class="yl-cart-line-total">' +
               money(line) +
@@ -3279,6 +2797,7 @@
             : "") +
           "</div>" +
           "</div>" +
+          saveBtnHTML +
           "</div>" +
           "</div>"
         );
@@ -3289,9 +2808,7 @@
     var physSub = physicalSubtotal(state.items);
     /* A gift-card-only cart has nothing to ship: no milestone bar, no
        pickup toggle, no dispatch countdown (verify-B H-5). */
-    var hasPhysical = state.items.some(function (it) {
-      return !shipsNothing(it);
-    });
+    var hasPhysical = state.items.some((it) => !shipsNothing(it));
     /* The free pocket salve the Worker adds at checkout, as the last line of
        the order it belongs to. Deliberately NOT a .yl-cart-line: it has no
        quantity, no remove button and no key, and nothing that counts or
@@ -3302,7 +2819,7 @@
       freeGiftHTML =
         '<div class="yl-cart-gift-line">' +
         '<span class="yl-cart-thumb yl-cart-gift-thumb" aria-hidden="true">' +
-        '<svg class="yl-cart-icon" width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="8" width="18" height="4" rx="1"></rect><path d="M12 8v13"></path><path d="M19 12v7a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2v-7"></path><path d="M7.5 8a2.5 2.5 0 0 1 0-5A4.8 4.8 0 0 1 12 8a4.8 4.8 0 0 1 4.5-5 2.5 2.5 0 0 1 0 5Z"></path></svg>' +
+        cartSvg("giftBox", 26, "", "1.6") +
         "</span>" +
         '<div class="yl-cart-details">' +
         '<span class="yl-cart-name">' +
@@ -3328,32 +2845,44 @@
       var pinsHTML = "";
       if (milestoneStatus.milestones && milestoneStatus.maxThreshold > 0) {
         pinsHTML = milestoneStatus.milestones
-          .map(function (m) {
+          .map((m) => {
             var pinPos = Math.min(
               100,
               Math.max(0, (m.threshold / milestoneStatus.maxThreshold) * 100)
             );
-            var isShippingMilestone =
-              m.icon === "truck" || /shipping/i.test(String(m.reward || ""));
-            var isReached = (state.isPickup && isShippingMilestone) || physSub >= m.threshold;
-            var pinIcon =
-              m.icon === "gift"
-                ? '<svg class="yl-cart-icon" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="8" width="18" height="4" rx="1"></rect><path d="M12 8v13"></path><path d="M19 12v7a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2v-7"></path><path d="M7.5 8a2.5 2.5 0 0 1 0-5A4.8 4.8 0 0 1 12 8a4.8 4.8 0 0 1 4.5-5 2.5 2.5 0 0 1 0 5Z"></path></svg>'
-                : m.icon === "sparkle"
-                  ? '<svg class="yl-cart-icon" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m12 3-1.912 5.813a2 2 0 0 1-1.275 1.275L3 12l5.813 1.912a2 2 0 0 1 1.275 1.275L12 21l1.912-5.813a2 2 0 0 1 1.275-1.275L21 12l-5.813-1.912a2 2 0 0 1-1.275-1.275L12 3Z"></path></svg>'
-                  : m.icon === "heart"
-                    ? '<svg class="yl-cart-icon" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z"></path></svg>'
-                    : '<svg class="yl-cart-icon" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 18V6a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2v11a1 1 0 0 0 1 1h2"></path><circle cx="7" cy="18" r="2"></circle><circle cx="17" cy="18" r="2"></circle><path d="M15 18H9"></path><path d="M19 18h2a1 1 0 0 0 1-1v-3.65a1 1 0 0 0-.22-.62l-3.48-4.35A1 1 0 0 0 17.52 8H14v10Z"></path></svg>';
-            var shortLabel = String(m.reward || "")
-              .replace(/^Free\s+Tracked\s+Shipping$/i, "Free shipping")
-              .replace(/^Free\s+Handcrafted\s+/i, "Free ");
+            var rawReward = String(m.reward || "");
+            var isReached =
+              (state.isPickup && (m.icon === "truck" || /shipping/i.test(rawReward))) ||
+              physSub >= m.threshold;
+            var pinIcon = cartSvg(
+              { gift: "giftBox", sparkle: "sparkle", heart: "heart" }[m.icon] || "truck",
+              12
+            );
+            var isFreeShip = /^Free\s+Tracked\s+Shipping$/i.test(rawReward);
+            var isSalve = /^Free\s+Handcrafted\s+Pocket\s+Salve$/i.test(rawReward);
+            var rewardTitle = isFreeShip
+              ? tr("cart.freeTrackedShipping", null, rawReward)
+              : isSalve
+                ? tr("cart.freePocketSalve", null, rawReward)
+                : rawReward;
+            var shortLabel = isFreeShip
+              ? tr("cart.milestoneFreeShipping", null, "Free shipping")
+              : isSalve
+                ? tr("cart.milestoneFreePocketSalve", null, "Free Pocket Salve")
+                : /^Free\s+Handcrafted\s+/i.test(rawReward)
+                  ? tr(
+                      "tpl.cartMilestoneFreeItem",
+                      { item: rawReward.replace(/^Free\s+Handcrafted\s+/i, "") },
+                      rawReward.replace(/^Free\s+Handcrafted\s+/i, "Free ")
+                    )
+                  : rawReward;
             return (
               '<div class="yl-cart-milestone-pin' +
               (isReached ? " is-reached" : "") +
               '" style="left:' +
               pinPos.toFixed(2) +
               '%" title="' +
-              escapeHtml(m.reward) +
+              escapeHtml(rewardTitle) +
               '">' +
               pinIcon +
               "<span>$" +
@@ -3369,12 +2898,12 @@
       }
 
       var headerIcon = state.isPickup
-        ? '<svg class="yl-cart-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z"></path><circle cx="12" cy="10" r="3"></circle></svg>'
+        ? cartSvg("pin", 14)
         : milestoneStatus.isAllUnlocked
-          ? '<svg class="yl-cart-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"></polyline></svg>'
+          ? cartSvg("check", 14)
           : milestoneStatus.nextMilestone && milestoneStatus.nextMilestone.icon === "gift"
-            ? '<svg class="yl-cart-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="8" width="18" height="4" rx="1"></rect><path d="M12 8v13"></path><path d="M19 12v7a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2v-7"></path><path d="M7.5 8a2.5 2.5 0 0 1 0-5A4.8 4.8 0 0 1 12 8a4.8 4.8 0 0 1 4.5-5 2.5 2.5 0 0 1 0 5Z"></path></svg>'
-            : '<svg class="yl-cart-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 18V6a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2v11a1 1 0 0 0 1 1h2"></path><circle cx="7" cy="18" r="2"></circle><circle cx="17" cy="18" r="2"></circle><path d="M15 18H9"></path><path d="M19 18h2a1 1 0 0 0 1-1v-3.65a1 1 0 0 0-.22-.62l-3.48-4.35A1 1 0 0 0 17.52 8H14v10Z"></path></svg>';
+            ? cartSvg("giftBox", 14)
+            : cartSvg("truck", 14);
 
       shipHTML =
         '<div class="yl-cart-milestones yl-cart-ship" role="progressbar" aria-valuenow="' +
@@ -3395,12 +2924,9 @@
         "</div>" +
         "</div>";
     }
-    if (milestonesEl) {
-      milestonesEl.innerHTML = shipHTML;
-      milestonesEl.style.display = shipHTML ? "block" : "none";
-    }
+    setSlot(milestonesEl, shipHTML);
 
-    var siteCfg = (root.YL_CONTENT && root.YL_CONTENT.site) || {};
+    var siteCfg = siteConf();
     var enableGiftOrders = siteCfg.enableGiftOrders !== false;
     var enableShareCart = siteCfg.enableShareCart !== false;
 
@@ -3415,28 +2941,24 @@
       var walletBalance = getWalletPoints();
       loyaltyHTML =
         '<div class="yl-cart-loyalty-card">' +
-        '  <div class="yl-cart-wallet-block">' +
-        '    <div class="yl-cart-wallet-header">' +
-        '      <span class="yl-cart-wallet-title">' +
+        '<div class="yl-cart-wallet-block">' +
+        '<div class="yl-cart-wallet-header">' +
+        '<span class="yl-cart-wallet-title">' +
         escapeHtml(loyalty.name) +
         " Wallet:</span>" +
-        '      <span class="yl-cart-wallet-balance" id="yl-loyalty-wallet-balance"><strong>' +
+        '<span class="yl-cart-wallet-balance" id="yl-loyalty-wallet-balance"><strong>' +
         walletBalance +
         "</strong> " +
         escapeHtml(loyalty.name) +
         "</span>" +
-        "    </div>" +
-        "  </div>" +
+        "</div>" +
+        "</div>" +
         "</div>";
     }
 
     var pickupHTML = "";
-    if (
-      !root.YL_CONTENT ||
-      !root.YL_CONTENT.site ||
-      root.YL_CONTENT.site.enableLocalPickup !== false
-    ) {
-      var eventsLoaded = !!(root.YL_EVENTS && Array.isArray(root.YL_EVENTS.upcoming));
+    if (siteCfg.enableLocalPickup !== false) {
+      var eventsLoaded = !!(root.YL_EVENTS && isArr(root.YL_EVENTS.upcoming));
       var upcomingEvts = upcomingPickupEvents();
 
       if (eventsLoaded && !upcomingEvts.length) {
@@ -3452,9 +2974,9 @@
              for anyone who just ticked the box (2026-12 audit). A workshop
              is still on the list for a ticket holder to pick. */
           var openMarket =
-            upcomingEvts.filter(function (evt) {
-              return evt && !evt.ticketUrl && typeof evt.price !== "number";
-            })[0] || upcomingEvts[0];
+            upcomingEvts.filter(
+              (evt) => evt && !evt.ticketUrl && typeof evt.price !== "number"
+            )[0] || upcomingEvts[0];
           state.pickupMarket = openMarket ? pickupLabelFor(openMarket) : FALLBACK_PICKUP_LABEL;
         }
 
@@ -3463,7 +2985,7 @@
            selected go in the detail line under the select. */
         var selectedPickupEvt = null;
         var optionsHTML = upcomingEvts
-          .map(function (evt) {
+          .map((evt) => {
             var label = pickupLabelFor(evt);
             if (state.pickupMarket === label) selectedPickupEvt = evt;
             return (
@@ -3494,26 +3016,26 @@
           '<div class="yl-cart-pickup-wrap' +
           (state.isPickup ? " is-active" : "") +
           '">' +
-          '  <label class="yl-cart-pickup-label" for="yl-cart-pickup-checkbox">' +
-          '    <input type="checkbox" name="pickup" id="yl-cart-pickup-checkbox"' +
+          '<label class="yl-cart-pickup-label" for="yl-cart-pickup-checkbox">' +
+          '<input type="checkbox" name="pickup" id="yl-cart-pickup-checkbox"' +
           (state.isPickup ? " checked" : "") +
-          "    >" +
-          '    <span class="yl-cart-pickup-custom-check" aria-hidden="true"></span>' +
-          '    <div class="yl-cart-pickup-text">' +
-          '      <span class="yl-cart-pickup-title">Local Market Pick-up (Free)</span>' +
-          '      <span class="yl-cart-pickup-sub">Skip shipping &amp; collect at our next market booth</span>' +
-          "    </div>" +
-          "  </label>" +
-          '  <div id="yl-cart-pickup-select-container" class="yl-cart-pickup-select-container"' +
+          ">" +
+          '<span class="yl-cart-pickup-custom-check" aria-hidden="true"></span>' +
+          '<div class="yl-cart-pickup-text">' +
+          '<span class="yl-cart-pickup-title">Local Market Pick-up (Free)</span>' +
+          '<span class="yl-cart-pickup-sub">Skip shipping &amp; collect at our next market booth</span>' +
+          "</div>" +
+          "</label>" +
+          '<div id="yl-cart-pickup-select-container" class="yl-cart-pickup-select-container"' +
           (state.isPickup ? ' style="display: block;"' : ' style="display: none;"') +
-          "  >" +
-          '    <label for="yl-cart-pickup-select" class="yl-cart-pickup-select-label">Choose Upcoming Market Location:</label>' +
-          '    <div class="yl-cart-select-wrap">' +
-          '      <select id="yl-cart-pickup-select" name="pickup_location" class="yl-cart-pickup-select" aria-describedby="yl-cart-pickup-detail">' +
+          ">" +
+          '<label for="yl-cart-pickup-select" class="yl-cart-pickup-select-label">Choose Upcoming Market Location:</label>' +
+          '<div class="yl-cart-select-wrap">' +
+          '<select id="yl-cart-pickup-select" name="pickup_location" class="yl-cart-pickup-select" aria-describedby="yl-cart-pickup-detail">' +
           optionsHTML +
-          "      </select>" +
-          "    </div>" +
-          '    <p class="yl-cart-pickup-detail" id="yl-cart-pickup-detail">' +
+          "</select>" +
+          "</div>" +
+          '<p class="yl-cart-pickup-detail" id="yl-cart-pickup-detail">' +
           '<span class="yl-cart-pickup-when">' +
           escapeHtml(pickupDetail.when) +
           "</span> " +
@@ -3521,7 +3043,7 @@
           escapeHtml(pickupDetail.where) +
           "</span>" +
           "</p>" +
-          "  </div>" +
+          "</div>" +
           "</div>";
       }
     }
@@ -3552,7 +3074,9 @@
             ? tr("cart.both", null, "both")
             : tr("tpl.allN", { n: String(minQ) }, "all " + minQ);
         nudgeMessages.push(
-          '<div class="yl-cart-salve-nudge"><svg class="yl-cart-icon" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 20A7 7 0 0 1 9.8 6.1C15.5 5 17 4.48 19 2c1 2 2 4.18 2 8 0 5.5-4.78 10-10 10Z"></path><path d="M2 21c0-3 1.85-5.36 5.08-6C9.5 14.52 12 13 13 12"></path></svg> <strong>' +
+          '<div class="yl-cart-salve-nudge">' +
+            cartSvg("leaf", 13) +
+            " <strong>" +
             escapeHtml(tr("cart.mixMatchLabel", null, "Mix & Match:")) +
             "</strong> " +
             escapeHtml(
@@ -3596,7 +3120,9 @@
               )
             : "";
         nudgeMessages.push(
-          '<div class="yl-cart-salve-nudge yl-cart-salve-nudge-active"><svg class="yl-cart-icon" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg> <strong>' +
+          '<div class="yl-cart-salve-nudge yl-cart-salve-nudge-active">' +
+            cartSvg("star", 13) +
+            " <strong>" +
             escapeHtml(tr("cart.mixMatchLabel", null, "Mix & Match:")) +
             "</strong> " +
             escapeHtml(
@@ -3620,20 +3146,22 @@
     if (enableGiftOrders && hasPhysical) {
       giftOrderHTML =
         '<div class="yl-cart-giftorder-wrap">' +
-        '  <label class="yl-cart-giftorder-label" for="yl-cart-giftorder-checkbox">' +
-        '    <input type="checkbox" id="yl-cart-giftorder-checkbox" name="gift_order"' +
+        '<label class="yl-cart-giftorder-label" for="yl-cart-giftorder-checkbox">' +
+        '<input type="checkbox" id="yl-cart-giftorder-checkbox" name="gift_order"' +
         (state.isGiftOrder ? " checked" : "") +
-        "    >" +
-        '    <span class="yl-cart-giftorder-custom-check" aria-hidden="true"></span>' +
-        '    <span class="yl-cart-giftorder-title"><svg class="yl-cart-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 12 20 22 4 22 4 12"></polyline><rect x="2" y="7" width="20" height="5"></rect><line x1="12" y1="22" x2="12" y2="7"></line><path d="M12 7H7.5a2.5 2.5 0 0 1 0-5C11 2 12 7 12 7z"></path><path d="M12 7h4.5a2.5 2.5 0 0 0 0-5C13 2 12 7 12 7z"></path></svg> This order is a gift</span>' +
-        "  </label>" +
-        '  <div class="yl-cart-giftmessage-container"' +
+        ">" +
+        '<span class="yl-cart-giftorder-custom-check" aria-hidden="true"></span>' +
+        '<span class="yl-cart-giftorder-title">' +
+        cartSvg("gift", 14) +
+        " This order is a gift</span>" +
+        "</label>" +
+        '<div class="yl-cart-giftmessage-container"' +
         (state.isGiftOrder ? ' style="display: block;"' : ' style="display: none;"') +
-        "  >" +
-        '    <textarea id="yl-cart-giftmessage-input" name="gift_message" class="yl-cart-giftmessage-input" placeholder="Add a free gift note for the packing slip (Max 500 characters)..." maxlength="500" rows="2" aria-label="Gift note message">' +
+        ">" +
+        '<textarea id="yl-cart-giftmessage-input" name="gift_message" class="yl-cart-giftmessage-input" placeholder="Add a free gift note for the packing slip (Max 500 characters)..." maxlength="500" rows="2" aria-label="Gift note message">' +
         escapeHtml(state.giftMessage || "") +
         "</textarea>" +
-        "  </div>" +
+        "</div>" +
         "</div>";
     }
 
@@ -3646,16 +3174,61 @@
     var estimatedTotal = totals.estimatedTotal;
     if (totals.promoActive) schedulePromoRevalidate();
 
-    var gcIcon =
-      '<svg class="yl-cart-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 12 20 22 4 22 4 12"></polyline><rect x="2" y="7" width="20" height="5"></rect><line x1="12" y1="22" x2="12" y2="7"></line><path d="M12 7H7.5a2.5 2.5 0 0 1 0-5C11 2 12 7 12 7z"></path><path d="M12 7h4.5a2.5 2.5 0 0 0 0-5C13 2 12 7 12 7z"></path></svg>';
+    var gcIcon = cartSvg("gift", 14);
     var gcRowsHTML = state.appliedGiftCards
-      .map(function (card, idx) {
+      .map((card, idx) => {
         return appliedGiftCardBannerHTML(card, {
           buyingGC: buyingGC,
           share: gcShares[idx] ? gcShares[idx].applied : 0
         });
       })
       .join("");
+    function codeFormHTML(open, isPromo, ph, max, aria, draft, err, loading, hint) {
+      var k = isPromo ? "promo" : "giftcard";
+      var x = (s) => (isPromo ? " yl-cart-promo-" + s : "");
+      var msgId = "yl-cart-" + k + "-msg";
+      return (
+        '<div class="yl-cart-giftcard-form' +
+        x("form") +
+        '" style="display:' +
+        (open ? "flex" : "none") +
+        ';"><div class="yl-cart-giftcard-input-row"><input type="text" id="yl-cart-' +
+        k +
+        '-input" name="' +
+        (isPromo ? "promo_code" : "gift_card_code") +
+        '" class="yl-cart-giftcard-input' +
+        x("input") +
+        '" placeholder="' +
+        ph +
+        '" maxlength="' +
+        max +
+        '" autocomplete="off" autocapitalize="characters" spellcheck="false" aria-label="' +
+        aria +
+        '" value="' +
+        escapeHtml(draft || "") +
+        '"' +
+        (err ? ' aria-invalid="true" aria-describedby="' + msgId + '"' : "") +
+        '><button type="button" class="yl-cart-giftcard-btn' +
+        x("btn") +
+        '"' +
+        (loading ? " disabled" : "") +
+        ">" +
+        (loading ? tr("cart.checking", null, "Checking…") : tr("cart.apply", null, "Apply")) +
+        "</button></div>" +
+        (hint || "") +
+        (err
+          ? '<div class="yl-cart-giftcard-msg' +
+            x("msg") +
+            '" id="' +
+            msgId +
+            '" role="alert">' +
+            escapeHtml(err) +
+            "</div>"
+          : "") +
+        "</div>"
+      );
+    }
+
     var gcFormHTML =
       state.appliedGiftCards.length < MAX_GIFT_CARDS
         ? '<button type="button" class="yl-cart-giftcard-toggle" aria-expanded="' +
@@ -3665,42 +3238,27 @@
           (state.appliedGiftCards.length ? " Add another gift card" : " Add gift card") +
           "</button>" +
           (!state.appliedGiftCards.length || state.giftCardOpen
-            ? '<div class="yl-cart-giftcard-form"' +
-              (state.giftCardOpen ? ' style="display: flex;"' : ' style="display: none;"') +
-              ">" +
-              '  <div class="yl-cart-giftcard-input-row">' +
-              '    <input type="text" id="yl-cart-giftcard-input" name="gift_card_code" class="yl-cart-giftcard-input" placeholder="YALL-XXXX-XXXX-XXXX" maxlength="24" autocomplete="off" autocapitalize="characters" spellcheck="false" aria-label="Gift card code" value="' +
-              escapeHtml(state.giftCardDraft || "") +
-              '"' +
-              (state.giftCardError
-                ? ' aria-invalid="true" aria-describedby="yl-cart-giftcard-msg"'
-                : "") +
-              ">" +
-              '    <button type="button" class="yl-cart-giftcard-btn"' +
-              (state.giftCardLoading ? " disabled" : "") +
-              ">" +
-              (state.giftCardLoading ? "Checking…" : "Apply") +
-              "</button>" +
-              "  </div>" +
-              (state.giftCardError
-                ? '  <div class="yl-cart-giftcard-msg" id="yl-cart-giftcard-msg" role="alert">' +
-                  escapeHtml(state.giftCardError) +
-                  "</div>"
-                : "") +
-              "</div>"
+            ? codeFormHTML(
+                state.giftCardOpen,
+                false,
+                "YALL-XXXX-XXXX-XXXX",
+                24,
+                "Gift card code",
+                state.giftCardDraft,
+                state.giftCardError,
+                state.giftCardLoading
+              )
             : "")
         : "";
     var giftCardHTML = '<div class="yl-cart-giftcard-wrap">' + gcRowsHTML + gcFormHTML + "</div>";
 
-    var promoHTML = enablePromoCodes ? promoSectionHTML(siteCfg, promoDiscount) : "";
+    var promoHTML = enablePromoCodes ? promoSectionHTML(siteCfg, promoDiscount, codeFormHTML) : "";
     var codesHTML = '<div class="yl-cart-codes">' + giftCardHTML + promoHTML + "</div>";
 
     var gcDiscountLinesHTML = gcShares
-      .filter(function (s) {
-        return s.applied > 0;
-      })
-      .map(function (s) {
-        return (
+      .filter((s) => s.applied > 0)
+      .map(
+        (s) =>
           '<div class="yl-cart-discount-line"><span>' +
           tr("cart.giftCardDiscount", null, "Gift Card Discount") +
           " (" +
@@ -3708,8 +3266,7 @@
           ")</span><strong>-" +
           money(s.applied) +
           "</strong></div>"
-        );
-      })
+      )
       .join("");
     var breakdownHTML =
       '<div class="yl-cart-breakdown">' +
@@ -3750,10 +3307,11 @@
            using voice control, which addresses a button by what it shows
            (WCAG 2.5.3; axe label-content-name-mismatch, surfaced once the
            footer had room to show this button). */
-        '  <button type="button" class="yl-cart-share-btn">' +
-        '    <svg class="yl-cart-icon yl-icon" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8"></path><polyline points="16 6 12 2 8 6"></polyline><line x1="12" y1="2" x2="12" y2="15"></line></svg> ' +
+        '<button type="button" class="yl-cart-share-btn">' +
+        cartSvg("share", 13, "yl-icon") +
+        " " +
         (state.shareCartNotice || "Share Cart with Friend") +
-        "  </button>" +
+        "</button>" +
         "</div>";
     }
 
@@ -3779,26 +3337,28 @@
        split entirely for one drawer-wide scroller with the dock pinned. */
     var trustBadgesHTML =
       '<div class="yl-cart-trust-badges" role="group" aria-label="Accepted payment methods">' +
-      '<span class="yl-pay-badge">Apple Pay</span>' +
-      '<span class="yl-pay-badge">Google Pay</span>' +
-      '<span class="yl-pay-badge">Link</span>' +
-      '<span class="yl-pay-badge">Cards</span>' +
-      '<span class="yl-pay-trust-copy">Secure checkout via Stripe</span>' +
-      "</div>";
+      ["Apple Pay", "Google Pay", "Link", "Cards"]
+        .map((b) => '<span class="yl-pay-badge">' + b + "</span>")
+        .join("") +
+      '<span class="yl-pay-trust-copy">Secure checkout via Stripe</span></div>';
 
     var activeOpts = [];
     if (state.appliedGiftCards.length) {
       activeOpts.push(
         state.appliedGiftCards.length > 1
-          ? "Gift cards (" + state.appliedGiftCards.length + ")"
-          : "Gift card"
+          ? tr(
+              "tpl.cartOptGiftCards",
+              { count: state.appliedGiftCards.length },
+              "Gift cards (" + state.appliedGiftCards.length + ")"
+            )
+          : tr("cart.optGiftCard", null, "Gift card")
       );
     }
-    if (state.appliedPromo) activeOpts.push("Promo");
+    if (state.appliedPromo) activeOpts.push(tr("cart.optPromo", null, "Promo"));
     if (state.isGiftOrder || (state.giftMessage && state.giftMessage.trim())) {
-      activeOpts.push("Gift");
+      activeOpts.push(tr("cart.optGift", null, "Gift"));
     }
-    if (hasPhysical && state.isPickup) activeOpts.push("Pickup");
+    if (hasPhysical && state.isPickup) activeOpts.push(tr("cart.optPickup", null, "Pickup"));
     var hasActiveOption =
       activeOpts.length > 0 || state.giftCardOpen || state.promoOpen || !!state.shareCartNotice;
     var optionsExpanded = state.optionsOpen === null ? hasActiveOption : !!state.optionsOpen;
@@ -3810,13 +3370,17 @@
       (optionsExpanded ? "true" : "false") +
       '" aria-controls="yl-cart-options-panel">' +
       '<span class="yl-cart-options-head">' +
-      '<span class="yl-cart-options-title">Order options &amp; codes</span>' +
-      '<span class="yl-cart-options-sub">Gift card, promo, gift note, pickup, share</span>' +
+      '<span class="yl-cart-options-title">' +
+      escapeHtml(tr("cart.optionsTitle", null, "Order options & codes")) +
+      "</span>" +
+      '<span class="yl-cart-options-sub">' +
+      escapeHtml(tr("cart.optionsSub", null, "Gift card, promo, gift note, pickup, share")) +
+      "</span>" +
       "</span>" +
       (activeOpts.length
         ? '<span class="yl-cart-options-badge">' + escapeHtml(activeOpts.join(" · ")) + "</span>"
         : "") +
-      '<svg class="yl-cart-icon yl-cart-options-chevron" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="9 18 15 12 9 6"></polyline></svg>' +
+      cartSvg("chevron", 14, "yl-cart-options-chevron") +
       "</button>" +
       '<div class="yl-cart-options-panel" id="yl-cart-options-panel"' +
       (optionsExpanded ? "" : " hidden") +
@@ -3829,15 +3393,13 @@
       "</div>";
 
     var savedFootScroll = captureFootScroll();
-    footEl.innerHTML =
-      '<div class="yl-cart-foot-scroll">' +
+    var scrollHTML =
       orderOptionsHTML +
       volumeNudgesHTML +
       upsellHTML() +
       loyaltyHTML +
-      '<p class="yl-cart-note">Shipping &amp; sales tax finalized at checkout.</p>' +
-      "</div>" +
-      '<div class="yl-cart-foot-dock">' +
+      '<p class="yl-cart-note">Shipping &amp; sales tax finalized at checkout.</p>';
+    var dockHeadHTML =
       storageNoticeHTML +
       breakdownHTML +
       estimatedTotalHTML +
@@ -3849,25 +3411,39 @@
       (checkoutInFlight || checkoutPhase === "redirecting" ? " disabled" : "") +
       ">" +
       escapeHtml(checkoutButtonLabel()) +
-      "</button>" +
-      '<div class="yl-cart-express-slot" hidden></div>' +
-      trustBadgesHTML +
-      "</div>";
+      "</button>";
+    var scrollEl = footQuery(".yl-cart-foot-scroll");
+    var dockEl = footQuery(".yl-cart-foot-dock");
+    var slot = footQuery(".yl-cart-express-slot");
+    if (scrollEl && slot && slot.parentNode === dockEl && slot.insertAdjacentHTML) {
+      scrollEl.innerHTML = scrollHTML;
+      while (dockEl.firstChild !== slot) dockEl.removeChild(dockEl.firstChild);
+      slot.insertAdjacentHTML("beforebegin", dockHeadHTML);
+    } else {
+      footEl.innerHTML =
+        '<div class="yl-cart-foot-scroll">' +
+        scrollHTML +
+        '</div><div class="yl-cart-foot-dock">' +
+        dockHeadHTML +
+        '<div class="yl-cart-express-slot" hidden></div>' +
+        trustBadgesHTML +
+        "</div>";
+    }
     restoreFootScroll(savedFootScroll);
     syncDockHeight();
     lastExpressCtx = { footEl: footEl, hasPhysical: hasPhysical, totalDue: estimatedTotal };
     syncCartExpressCheckout();
 
-    var optionsToggleBtn = footEl.querySelector(".yl-cart-options-toggle");
+    var optionsToggleBtn = footQuery(".yl-cart-options-toggle");
     if (optionsToggleBtn) {
-      optionsToggleBtn.addEventListener("click", function () {
+      optionsToggleBtn.addEventListener("click", () => {
         state.optionsOpen = !optionsExpanded;
         render();
         restoreFooterFocus(".yl-cart-options-toggle");
       });
     }
 
-    var checkoutBtn = footEl.querySelector(".yl-cart-checkout");
+    var checkoutBtn = footQuery(".yl-cart-checkout");
     if (checkoutBtn) {
       /* A render triggered while the checkout request is still in flight (a
          cross-tab storage event, a quantity change) used to hand back a fresh,
@@ -3883,9 +3459,9 @@
        gift card was applied (its own form gone) it matched only the promo
        one, which then ran a gift-card lookup on the promo code as well. The
        GC_* selectors name the gift card's own controls and nothing else. */
-    var gcToggleBtn = footEl.querySelector(GC_TOGGLE);
+    var gcToggleBtn = footQuery(GC_TOGGLE);
     if (gcToggleBtn) {
-      gcToggleBtn.addEventListener("click", function () {
+      gcToggleBtn.addEventListener("click", () => {
         state.giftCardOpen = !state.giftCardOpen;
         state.giftCardError = "";
         render();
@@ -3895,8 +3471,8 @@
       });
     }
 
-    var gcApplyBtn = footEl.querySelector(GC_APPLY);
-    var gcInput = footEl.querySelector(GC_INPUT);
+    var gcApplyBtn = footQuery(GC_APPLY);
+    var gcInput = footQuery(GC_INPUT);
     /* Every path through here re-renders, and every render replaces the
        field. A refused or mistyped code therefore came back as an EMPTY box
        with focus on <body>: retype all nineteen characters, after finding
@@ -3907,95 +3483,59 @@
       if (!gcInput) return;
       state.giftCardDraft = String(gcInput.value || "");
       var code = state.giftCardDraft.trim().toUpperCase();
-      if (!code) {
-        state.giftCardError = tr("cart.giftCardEnterCode", null, "Please enter a gift card code.");
+      var failGc = (msg, keepFocus) => {
+        state.giftCardError = msg;
         render();
-        restoreFooterFocus(GC_INPUT);
-        return;
-      }
-      var alreadyApplied = state.appliedGiftCards.some(function (c) {
-        return c.code === code;
-      });
-      if (!alreadyApplied && state.appliedGiftCards.length >= MAX_GIFT_CARDS) {
-        state.giftCardError = "You can apply up to " + MAX_GIFT_CARDS + " gift cards per order.";
-        render();
-        restoreFooterFocus(GC_INPUT);
-        return;
+        if (keepFocus) restoreFooterFocus(GC_INPUT);
+      };
+      if (!code)
+        return failGc(tr("cart.giftCardEnterCode", null, "Please enter a gift card code."), 1);
+      if (
+        !state.appliedGiftCards.some((c) => c.code === code) &&
+        state.appliedGiftCards.length >= MAX_GIFT_CARDS
+      ) {
+        return failGc("You can apply up to " + MAX_GIFT_CARDS + " gift cards per order.", 1);
       }
       state.giftCardLoading = true;
-      state.giftCardError = "";
-      render();
-      restoreFooterFocus(GC_INPUT);
+      failGc("", 1);
       checkGiftCardBalance(code)
-        .then(function (data) {
+        .then((data) => {
           state.giftCardLoading = false;
           var hadFocus = focusIsIn(GC_WRAP);
           if (applyGiftCard(data)) {
             state.giftCardDraft = "";
             if (hadFocus) restoreFooterFocus(GC_REMOVE);
           } else {
-            state.giftCardError = serverErrorCopy(
-              data && data.errorCode,
-              data && data.errorParams,
-              (data && data.error) ||
-                tr("cart.giftCardNotFoundShort", null, "Gift card code not found or exhausted.")
+            failGc(
+              serverErrorCopy(
+                data?.errorCode,
+                data?.errorParams,
+                data?.error ||
+                  tr("cart.giftCardNotFoundShort", null, "Gift card code not found or exhausted.")
+              ),
+              hadFocus
             );
-            render();
-            if (hadFocus) restoreFooterFocus(GC_INPUT);
           }
         })
-        .catch(function (err) {
+        .catch((err) => {
           state.giftCardLoading = false;
-          var hadFocus = focusIsIn(GC_WRAP);
-          state.giftCardError =
-            (err && err.message) ||
-            tr("cart.giftCardCheckFailed", null, "Could not check gift card balance.");
-          render();
-          if (hadFocus) restoreFooterFocus(GC_INPUT);
+          failGc(
+            err?.message ||
+              tr("cart.giftCardCheckFailed", null, "Could not check gift card balance."),
+            focusIsIn(GC_WRAP)
+          );
         });
     }
 
-    if (gcApplyBtn) {
-      gcApplyBtn.addEventListener("click", doApplyGC);
-    }
-    if (gcInput) {
-      gcInput.addEventListener("input", function () {
-        state.giftCardDraft = gcInput.value || "";
-      });
-      gcInput.addEventListener("keydown", function (e) {
-        if (e.key === "Enter") {
-          e.preventDefault();
-          doApplyGC();
-        }
-      });
-    }
-
-    var gcRemoveBtns = footEl.querySelectorAll(GC_REMOVE);
-    for (var ri = 0; ri < gcRemoveBtns.length; ri++) {
-      (function (btn) {
-        btn.addEventListener("click", function () {
-          var codeToRemove = btn.getAttribute("data-gc-code");
-          if (codeToRemove) {
-            state.appliedGiftCards = state.appliedGiftCards.filter(function (c) {
-              return c.code !== codeToRemove;
-            });
-          } else {
-            state.appliedGiftCards = [];
-          }
-          save();
-          render();
-          restoreFooterFocus(GC_TOGGLE);
-          announce("Gift card removed");
-        });
-      })(gcRemoveBtns[ri]);
-    }
+    bindCodeInput(gcInput, gcApplyBtn, "giftCardDraft", doApplyGC);
+    bindGcRemove(footEl, GC_TOGGLE, false);
 
     bindPromoControls();
 
-    var giftOrderCb = footEl.querySelector("#yl-cart-giftorder-checkbox");
-    var giftMsgInput = footEl.querySelector("#yl-cart-giftmessage-input");
+    var giftOrderCb = footQuery("#yl-cart-giftorder-checkbox");
+    var giftMsgInput = footQuery("#yl-cart-giftmessage-input");
     if (giftOrderCb) {
-      giftOrderCb.addEventListener("change", function () {
+      giftOrderCb.addEventListener("change", () => {
         state.isGiftOrder = giftOrderCb.checked;
         state.optionsOpen = true;
         save();
@@ -4007,15 +3547,15 @@
       });
     }
     if (giftMsgInput) {
-      giftMsgInput.addEventListener("input", function () {
+      giftMsgInput.addEventListener("input", () => {
         state.giftMessage = giftMsgInput.value.slice(0, 500);
         save();
       });
     }
 
-    var shareBtn = footEl.querySelector(".yl-cart-share-btn");
+    var shareBtn = footQuery(".yl-cart-share-btn");
     if (shareBtn) {
-      shareBtn.addEventListener("click", function () {
+      shareBtn.addEventListener("click", () => {
         var url = generateShareCartUrl(state.items);
         /* Fired here, on the click, rather than in the clipboard .then below:
            the link is produced either way -- when navigator.clipboard is
@@ -4025,17 +3565,17 @@
            ignored the rest. The item count only; the share URL encodes the
            cart contents and is not reported. */
         track("Cart Shared", { itemCount: totalCount(state.items) });
-        if (navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
+        if (navigator.clipboard?.writeText) {
           navigator.clipboard
             .writeText(url)
-            .catch(function () {
+            .catch(() => {
               prompt("Copy your cart share link:", url);
             })
-            .then(function () {
+            .then(() => {
               state.shareCartNotice = "Link Copied to Clipboard!";
               render();
               announce("Cart share link copied to clipboard");
-              setTimeout(function () {
+              setTimeout(() => {
                 state.shareCartNotice = "";
                 render();
               }, 3000);
@@ -4046,12 +3586,12 @@
       });
     }
 
-    var pickupCb = footEl.querySelector("#yl-cart-pickup-checkbox");
-    var pickupSelect = footEl.querySelector("#yl-cart-pickup-select");
-    var pickupContainer = footEl.querySelector("#yl-cart-pickup-select-container");
+    var pickupCb = footQuery("#yl-cart-pickup-checkbox");
+    var pickupSelect = footQuery("#yl-cart-pickup-select");
+    var pickupContainer = footQuery("#yl-cart-pickup-select-container");
 
     if (pickupCb) {
-      pickupCb.addEventListener("change", function () {
+      pickupCb.addEventListener("change", () => {
         state.isPickup = pickupCb.checked;
         state.optionsOpen = true;
         if (pickupContainer) {
@@ -4073,18 +3613,16 @@
     }
 
     if (pickupSelect) {
-      pickupSelect.addEventListener("change", function () {
+      pickupSelect.addEventListener("change", () => {
         state.pickupMarket = pickupSelect.value;
         save();
         /* The detail line follows the selection without a re-render, which
            would close the picker's own focus ring on a keyboard user. */
-        var chosen = null;
-        upcomingPickupEvents().forEach(function (evt) {
-          if (pickupLabelFor(evt) === state.pickupMarket) chosen = evt;
-        });
+        var chosen =
+          upcomingPickupEvents().find((evt) => pickupLabelFor(evt) === state.pickupMarket) || null;
         var detail = pickupDetailFor(chosen);
-        var whenEl = footEl.querySelector(".yl-cart-pickup-when");
-        var whereEl = footEl.querySelector(".yl-cart-pickup-where");
+        var whenEl = footQuery(".yl-cart-pickup-when");
+        var whereEl = footQuery(".yl-cart-pickup-where");
         if (whenEl) whenEl.textContent = detail.when;
         if (whereEl) whereEl.textContent = detail.where;
         announce("Pick-up market set to " + state.pickupMarket + ".");
@@ -4114,7 +3652,7 @@
      one (2026-12 rendered audit). */
   function productIdsInCart() {
     var held = {};
-    state.items.forEach(function (it) {
+    state.items.forEach((it) => {
       if (!it) return;
       held[it.id] = true;
       var members = null;
@@ -4124,8 +3662,8 @@
         var bundle = catalogBundle(it.id);
         if (bundle) members = bundle.productIds;
       }
-      if (Array.isArray(members)) {
-        members.forEach(function (id) {
+      if (isArr(members)) {
+        members.forEach((id) => {
           held[String(id)] = true;
         });
       }
@@ -4133,16 +3671,58 @@
     return held;
   }
 
-  /* Every product that could be suggested, in catalog order. */
+  function upsellOpts(p) {
+    var opts = p?.variants?.options;
+    if (!isArr(opts) || !opts.length) return null;
+    var counted = optionCounted(p);
+    return opts.filter((o) => o && !o.soldOut && (!counted || o.stock > 0));
+  }
+
+  function pickUpsellOpt(opts, want) {
+    if (!opts?.length) return null;
+    return (
+      (want && opts.find((o) => o.label === want)) || opts.find((o) => !o.priceDelta) || opts[0]
+    );
+  }
+
+  function upsellPrice(p, opt) {
+    return (Number(p.price) || 0) + (opt ? Number(opt.priceDelta) || 0 : 0);
+  }
+
+  /* Every product that could be suggested, ranked by cart pairings,
+     remaining shipping/gift milestone gap, featured flag, and catalog order. */
   function upsellCandidates() {
-    var catalog =
-      root.YL_PRODUCTS && Array.isArray(root.YL_PRODUCTS.products) ? root.YL_PRODUCTS.products : [];
+    var catalog = getCatalog()?.products || [];
     var inCart = productIdsInCart();
-    return catalog.filter(function (p) {
-      var hasVariant = p.variants && p.variants.options && p.variants.options.length;
-      var soldOut = p.stock === 0 || p.comingSoon;
-      return !hasVariant && !soldOut && !inCart[p.id] && p.id !== "yallternative-gift-card";
+    var pMap = getCartProductMap();
+    var pairs = {};
+    Object.keys(inCart).forEach((id) => {
+      (pMap.get(id)?.pairsWith || []).forEach((pid) => {
+        pairs[pid] = (pairs[pid] || 0) + 1;
+      });
     });
+    var ms = calculateMilestoneStatus(physicalSubtotal(state.items), null, state.isPickup);
+    var gap = !state.isPickup && ms && !ms.isAllUnlocked && ms.remaining > 0 ? ms.remaining : 0;
+    var ranked = [];
+    catalog.forEach((p, i) => {
+      if (!p || p.stock === 0 || p.comingSoon || inCart[p.id] || p.id === GIFT_CARD_ID) return;
+      var opts = upsellOpts(p);
+      if (opts && !opts.length) return;
+      var price = upsellPrice(p, pickUpsellOpt(opts));
+      ranked.push([
+        p,
+        pairs[p.id] || 0,
+        gap > 0 && price >= gap ? 1 : 0,
+        gap > 0 ? Math.abs(price - gap) : 0,
+        p.featured ? 1 : 0,
+        i
+      ]);
+    });
+    ranked.sort(
+      (a, b) =>
+        b[1] - a[1] || (gap > 0 ? b[2] - a[2] || a[3] - b[3] : 0) || b[4] - a[4] || a[5] - b[5]
+    );
+    return ranked.map((r) => r[0]);
   }
 
   /* The (up to three) cards on show, as [{product, added}]. A card keeps its
@@ -4154,51 +3734,75 @@
   function upsellSlots() {
     var candidates = upsellCandidates();
     var byId = {};
-    candidates.forEach(function (p) {
+    candidates.forEach((p) => {
       byId[p.id] = p;
     });
     var hold = state.upsellHold || {};
     var used = {};
-    var slots = (state.upsellSlots || []).map(function (id) {
+    var slots = (state.upsellSlots || []).map((id) => {
       if (!byId[id] && !hold[id]) return null;
       used[id] = true;
       return id;
     });
-    var pool = candidates.filter(function (p) {
-      return !used[p.id];
-    });
+    var pool = candidates.filter((p) => !used[p.id]);
     for (var i = 0; i < UPSELL_SLOTS; i++) {
       if (i >= slots.length) slots.push(null);
       if (slots[i] === null && pool.length) slots[i] = pool.shift().id;
     }
-    slots = slots
-      .filter(function (id) {
-        return id !== null;
-      })
-      .slice(0, UPSELL_SLOTS);
+    slots = slots.filter((id) => id !== null).slice(0, UPSELL_SLOTS);
     state.upsellSlots = slots;
     var pMap = getCartProductMap();
     return slots
-      .map(function (id) {
+      .map((id) => {
         return { product: byId[id] || pMap.get(id), added: !!hold[id] };
       })
-      .filter(function (slot) {
-        return !!slot.product;
-      });
+      .filter((slot) => !!slot.product);
   }
 
   function upsellHTML() {
     var picks = upsellSlots();
     if (!picks.length) return "";
+    var hold = state.upsellHold || {};
     var cards = picks
-      .map(function (slot) {
+      .map((slot) => {
         var p = slot.product;
+        var opts = upsellOpts(p);
+        var chosen = pickUpsellOpt(
+          opts,
+          slot.added && typeof hold[p.id] === "string" ? hold[p.id] : ""
+        );
+        var price = upsellPrice(p, chosen);
+        var selectHtml =
+          opts && opts.length > 1
+            ? '<select class="yl-cart-upsell-variant" aria-label="' +
+              escapeAttr(((p.variants && p.variants.name) || "Option") + " for " + p.name) +
+              '"' +
+              (slot.added ? " disabled" : "") +
+              ">" +
+              opts
+                .map(
+                  (o) =>
+                    '<option value="' +
+                    escapeAttr(o.label) +
+                    '" data-price="' +
+                    upsellPrice(p, o) +
+                    '"' +
+                    (chosen && o.label === chosen.label ? " selected" : "") +
+                    ">" +
+                    escapeHtml(o.label + formatDelta(o.priceDelta)) +
+                    "</option>"
+                )
+                .join("") +
+              "</select>"
+            : "";
         return (
+          '<div class="yl-cart-upsell-wrap">' +
           '<button type="button" class="yl-cart-upsell-item' +
           (slot.added ? " is-added" : "") +
           '" data-upsell-add="' +
           escapeAttr(p.id) +
           '"' +
+          (chosen ? ' data-upsell-variant="' + escapeAttr(chosen.label) + '"' : "") +
           /* aria-disabled, not disabled: a disabled button cannot keep the
              focus it was given, and this one was just pressed. addUpsell()
              ignores it while it reads "Added". */
@@ -4213,24 +3817,21 @@
           "</span>" +
           '<span class="yl-cart-upsell-add">' +
           (slot.added
-            ? '<svg class="yl-cart-icon" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"></polyline></svg> ' +
-              escapeHtml(tr("cart.upsellAdded", null, "Added"))
-            : escapeHtml(
-                tr(
-                  "tpl.upsellAdd",
-                  { price: money(Number(p.price) || 0) },
-                  "+ Add " + money(Number(p.price) || 0)
-                )
-              )) +
+            ? cartSvg("check", 12, "", 3) + " " + escapeHtml(tr("cart.upsellAdded", null, "Added"))
+            : escapeHtml(tr("tpl.upsellAdd", { price: money(price) }, "+ Add " + money(price)))) +
           "</span>" +
           "</div>" +
-          "</button>"
+          "</button>" +
+          selectHtml +
+          "</div>"
         );
       })
       .join("");
     return (
       '<div class="yl-cart-upsell">' +
-      '<p class="yl-cart-upsell-title"><svg class="yl-cart-icon yl-icon" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg> You Might Also Like</p>' +
+      '<p class="yl-cart-upsell-title">' +
+      cartSvg("star", 12, "yl-icon") +
+      " You Might Also Like</p>" +
       '<div class="yl-cart-upsell-list">' +
       cards +
       "</div>" +
@@ -4239,18 +3840,11 @@
   }
 
   function upsellCard(id) {
-    if (!footEl || typeof footEl.querySelectorAll !== "function") return null;
-    var cards = footEl.querySelectorAll("[data-upsell-add]");
-    for (var i = 0; i < cards.length; i++) {
-      if (
-        cards[i] &&
-        typeof cards[i].getAttribute === "function" &&
-        cards[i].getAttribute("data-upsell-add") === id
-      ) {
-        return cards[i];
-      }
-    }
-    return null;
+    return (
+      Array.from(footEl?.querySelectorAll?.("[data-upsell-add]") || []).find(
+        (c) => c?.getAttribute?.("data-upsell-add") === id
+      ) || null
+    );
   }
 
   /* The "Added" cards give way to the next suggestions. Only the upsell row
@@ -4263,106 +3857,73 @@
     if (state.upsellHoldTimer) clearTimeout(state.upsellHoldTimer);
     state.upsellHoldTimer = null;
     if (!footEl || !state.items.length) return;
-    var row = footEl.querySelector(".yl-cart-upsell");
-    if (!row || !row.parentNode || typeof document.createElement !== "function") return;
-    /* If focus is still on a card that is about to be replaced, it moves to
-       whatever takes that card's place, or failing that to the line the tap
-       created -- never to <body>. */
-    var active = document.activeElement;
-    var focusedId =
-      active && typeof active.getAttribute === "function"
-        ? active.getAttribute("data-upsell-add")
-        : null;
+    var row = footQuery(".yl-cart-upsell");
+    if (!row?.parentNode || !document.createElement) return;
+    var focusedId = document.activeElement?.getAttribute?.("data-upsell-add") || null;
     var focusedSlot =
       focusedId && held[focusedId] ? (state.upsellSlots || []).indexOf(focusedId) : -1;
     var html = upsellHTML();
     if (html) {
       var holder = document.createElement("div");
       holder.innerHTML = html;
-      var fresh = holder.firstChild;
-      if (fresh && typeof row.parentNode.replaceChild === "function") {
-        row.parentNode.replaceChild(fresh, row);
-      }
-    } else if (typeof row.parentNode.removeChild === "function") {
-      row.parentNode.removeChild(row);
+      if (holder.firstChild) row.parentNode.replaceChild?.(holder.firstChild, row);
+    } else {
+      row.parentNode.removeChild?.(row);
     }
     state.upsellSwapAt = Date.now();
     if (focusedSlot !== -1) {
       var nextId = (state.upsellSlots || [])[focusedSlot];
       if (!focusQuietly(nextId ? upsellCard(nextId) : null)) {
-        restoreLineFocus(lineKey({ id: focusedId, variantLabel: "" }), "inc");
+        var heldLabel = typeof held[focusedId] === "string" ? held[focusedId] : "";
+        restoreLineFocus(lineKey({ id: focusedId, variantLabel: heldLabel }), "inc");
       }
     }
   }
 
-  function addUpsell(id) {
-    /* Taps on a card that already says "Added" do nothing, and neither does
-       a tap in the instant after a card has been swapped for a different
-       product: that finger was aimed at what used to be there. */
-    if (state.upsellHold && state.upsellHold[id]) return;
+  function addUpsell(id, chosenLabel) {
+    if (state.upsellHold?.[id]) return;
     if (state.upsellSwapAt && Date.now() - state.upsellSwapAt < 400) return;
-    var pMap = getCartProductMap();
-    var p = pMap.get(id);
-    if (!p) {
-      var catalog =
-        root.YL_PRODUCTS && Array.isArray(root.YL_PRODUCTS.products)
-          ? root.YL_PRODUCTS.products
-          : [];
-      p = catalog.find(function (x) {
-        return x.id === id;
-      });
-    }
+    var p = getCartProductMap().get(id);
     if (!p) return;
-    var beforeCard = upsellCard(p.id);
-    var beforeTop =
-      beforeCard && typeof beforeCard.getBoundingClientRect === "function"
-        ? beforeCard.getBoundingClientRect().top
-        : null;
-    state.items = addToList(state.items, {
-      id: p.id,
-      name: p.name,
-      price: Number(p.price) || 0,
-      image: p.image || "",
-      category: p.category || "",
-      variantName: "",
-      variantLabel: "",
-      variantDelta: 0,
-      maxQty: typeof p.stock === "number" && p.stock > 0 ? p.stock : null,
-      qty: 1
-    });
+    var opts = upsellOpts(p);
+    var opt = opts ? pickUpsellOpt(opts, chosenLabel) : null;
+    if (opts && !opt) return;
+    var variantLabel = opt?.label || "";
+    var beforeTop = upsellCard(p.id)?.getBoundingClientRect?.().top ?? null;
+    state.items = addToList(
+      state.items,
+      makeCartLine({
+        id: p.id,
+        name: p.name,
+        price: p.price,
+        image: p.image,
+        category: p.category,
+        variantName: (opt && p.variants?.name) || "",
+        variantLabel,
+        variantDelta: opt?.priceDelta,
+        maxQty: typeof p.stock === "number" && p.stock > 0 ? p.stock : null
+      })
+    );
     state.upsellHold = state.upsellHold || {};
-    state.upsellHold[p.id] = true;
+    state.upsellHold[p.id] = variantLabel || true;
     if (state.upsellHoldTimer) clearTimeout(state.upsellHoldTimer);
     state.upsellHoldTimer = setTimeout(releaseUpsellHold, UPSELL_HOLD_MS);
     save();
     render();
-    var afterCard = upsellCard(p.id);
-    if (
-      beforeTop !== null &&
-      afterCard &&
-      drawer &&
-      typeof afterCard.getBoundingClientRect === "function"
-    ) {
-      var shift = afterCard.getBoundingClientRect().top - beforeTop;
+    var afterTop = upsellCard(p.id)?.getBoundingClientRect?.().top;
+    if (beforeTop !== null && drawer && typeof afterTop === "number") {
+      var shift = afterTop - beforeTop;
       if (Math.abs(shift) > 1) drawer.scrollTop += shift;
     }
-    /* Focus stays on the card that was pressed (now reading "Added"), and
-       the line it created is brought into view: on a phone the list is above
-       the suggestions, so the add used to happen off screen. Not at once,
-       though. Scrolling in the same instant would put some OTHER control
-       under a finger that is already coming down for a second tap, which is
-       the very thing the held card exists to prevent; so the view moves a
-       beat later, and not at all if the shopper has touched the drawer
-       again in the meantime. */
-    var newKey = lineKey({ id: p.id, variantLabel: "" });
+    var newKey = lineKey({ id: p.id, variantLabel: variantLabel });
     focusQuietly(upsellCard(p.id));
     var tappedAt = Date.now();
     drawerTouchedAt = 0;
-    setTimeout(function () {
-      if (drawerTouchedAt > tappedAt) return;
-      revealInDrawer(lineElement(newKey));
+    setTimeout(() => {
+      if (drawerTouchedAt <= tappedAt) revealInDrawer(lineElement(newKey));
     }, UPSELL_REVEAL_MS);
     announceAdded(p.name);
+    applyPendingPromo();
   }
 
   /* ---------------- Cart operations ---------------- */
@@ -4417,6 +3978,7 @@
     render();
     openDrawer();
     if (!noteStockCap(item, startQty, before)) announceAdded(item.name);
+    applyPendingPromo();
   }
 
   /* True when "+" can add nothing: the product's stock, counted across all
@@ -4460,6 +4022,48 @@
     );
   }
 
+  function changeVariant(key, nextLabel) {
+    var res = changeVariantInList(state.items, key, nextLabel);
+    if (!res.changed) {
+      render();
+      return;
+    }
+    state.items = res.items;
+    save();
+    render();
+    restoreLineFocus(res.key, "variant");
+    var total = money(cartTotals().estimatedTotal);
+    announce(
+      tr(
+        "tpl.cartVariantAnnounce",
+        { item: res.item.name, variant: res.item.variantLabel, total: total },
+        res.item.name + " updated to " + res.item.variantLabel + ", estimated total " + total
+      )
+    );
+  }
+
+  function saveForLater(key) {
+    var idx = findLineIndex(state.items, key);
+    var item = idx !== -1 ? state.items[idx] : null;
+    var id = item && item.id;
+    if (!id) return;
+    if (root.YL_WISHLIST?.add) {
+      root.YL_WISHLIST.add(id, item.variantLabel || "");
+    } else {
+      try {
+        var list = JSON.parse(localStorage.getItem("yl-wishlist") || "[]");
+        if (!isArr(list)) list = [];
+        if (list.indexOf(id) === -1) {
+          list.push(id);
+          localStorage.setItem("yl-wishlist", JSON.stringify(list));
+        }
+      } catch {
+        /* storage unavailable */
+      }
+    }
+    removeLine(key, true);
+  }
+
   /* How long a removed line can be brought back. The notice's clock is
      restarted, not run out, while someone is on it (see armUndoTimer). */
   var UNDO_MS = 8000;
@@ -4467,6 +4071,7 @@
 
   function undoNoticeHTML() {
     var name = (state.undoItem && state.undoItem.item && state.undoItem.item.name) || "item";
+    var saved = !!(state.undoItem && state.undoItem.saved);
     /* role="status": the notice is a message, and without a role it was a
        bare paragraph assistive tech had no reason to mention. The button is
        a real 44px control (cart.css); it was the browser's default grey
@@ -4474,7 +4079,11 @@
     return (
       '<p class="yl-cart-storage-notice yl-cart-undo-notice" role="status">' +
       '<span class="yl-cart-undo-text">' +
-      escapeHtml(tr("tpl.cartRemoved", { item: name }, "Removed " + name + ".")) +
+      escapeHtml(
+        saved
+          ? tr("tpl.cartSaved", { item: name }, "Saved " + name + " for later.")
+          : tr("tpl.cartRemoved", { item: name }, "Removed " + name + ".")
+      ) +
       "</span> " +
       '<button type="button" class="yl-cart-undo-btn" data-cart-action="undo">' +
       escapeHtml(tr("cart.undo", null, "Undo")) +
@@ -4488,15 +4097,13 @@
      it -- not focused, not hovered -- and checks again shortly if someone is. */
   function armUndoTimer(ms) {
     if (state.undoTimer) clearTimeout(state.undoTimer);
-    state.undoTimer = setTimeout(function () {
-      var notice = footEl ? footEl.querySelector(".yl-cart-undo-notice") : null;
+    state.undoTimer = setTimeout(() => {
+      var notice = footQuery(".yl-cart-undo-notice");
       var active = typeof document !== "undefined" ? document.activeElement : null;
       var inUse = false;
       if (notice) {
         try {
-          inUse =
-            (!!active && typeof notice.contains === "function" && notice.contains(active)) ||
-            (typeof notice.matches === "function" && notice.matches(":hover"));
+          inUse = !!(active && notice.contains?.(active)) || !!notice.matches?.(":hover");
         } catch {
           inUse = false;
         }
@@ -4514,29 +4121,28 @@
     }, ms);
   }
 
-  function removeLine(key) {
-    var idx = -1;
-    state.items.forEach(function (it, i) {
-      if (idx === -1 && lineKey(it) === key) idx = i;
-    });
+  function removeLine(key, saved) {
+    var idx = findLineIndex(state.items, key);
     var removed = idx !== -1 ? state.items[idx] : null;
     if (removed) {
-      /* Removal used to be instant and final; keep the line for one Undo. */
-      state.undoItem = { item: removed, index: idx };
+      state.undoItem = { item: removed, index: idx, saved: !!saved };
       armUndoTimer(UNDO_MS);
     }
-    state.items = state.items.filter(function (it) {
-      return lineKey(it) !== key;
-    });
+    state.items = state.items.filter((it) => lineKey(it) !== key);
     save();
     render();
     if (!removed) return;
-    /* The button that was pressed no longer exists. Undo is the one control
-       that is about the thing just done, so focus goes there (it is in the
-       dock, always on screen) and the removal is spoken. */
     restoreFooterFocus(".yl-cart-undo-btn");
     var name = removed.name || "Item";
-    announce(tr("tpl.cartRemovedAnnounce", { item: name }, "Removed " + name + ". Undo available"));
+    announce(
+      saved
+        ? tr(
+            "tpl.cartSavedAnnounce",
+            { item: name },
+            "Saved " + name + " for later. Undo available"
+          )
+        : tr("tpl.cartRemovedAnnounce", { item: name }, "Removed " + name + ". Undo available")
+    );
   }
 
   function undoRemove() {
@@ -4546,9 +4152,7 @@
     if (state.undoTimer) clearTimeout(state.undoTimer);
     state.undoTimer = null;
     var entryKey = lineKey(entry.item);
-    var exists = state.items.some(function (it) {
-      return lineKey(it) === entryKey;
-    });
+    var exists = state.items.some((it) => lineKey(it) === entryKey);
     /* Another size added since may hold the units this line had. */
     var asked = entry.item.qty;
     var before = lineQty(entry.item);
@@ -4589,25 +4193,8 @@
   var CHECKOUT_TIMEOUT_MS = 20000;
   var GENERIC_CHECKOUT_ERROR_EN =
     "Sorry, checkout isn't available right now. Please try again in a moment.";
-  var OFFLINE_CHECKOUT_ERROR_EN =
-    "Looks like you're offline. Check your connection, then try Checkout again.";
-  /* Read at the moment of failure, not at load: the shopper may have switched
-     language since cart.js ran, and this is the last thing they see when
-     payment does not go through -- in a role="alert" (audit 2026-09-04). */
   function genericCheckoutError() {
     return tr("cart.checkoutUnavailable", null, GENERIC_CHECKOUT_ERROR_EN);
-  }
-
-  /* "Try again in a moment" is the wrong advice for a phone with no signal:
-     the moment will not help, the connection will. navigator.onLine is only
-     trustworthy when it says false, and only that case is used -- for a
-     request that never got an answer, never for a refusal the Worker made. */
-  function networkCheckoutError(err) {
-    var unanswered = !err || typeof err.checkoutStatus !== "number" || err.checkoutStatus === 0;
-    var offline = typeof navigator !== "undefined" && navigator && navigator.onLine === false;
-    return unanswered && offline
-      ? tr("cart.checkoutOffline", null, OFFLINE_CHECKOUT_ERROR_EN)
-      : genericCheckoutError();
   }
 
   function checkoutButtonLabel() {
@@ -4619,7 +4206,7 @@
   /* The button's state belongs to the request, not to whichever render last
      drew it; this is the one place that writes it. */
   function syncCheckoutButton() {
-    var btn = footEl ? footEl.querySelector(".yl-cart-checkout") : null;
+    var btn = footQuery(".yl-cart-checkout");
     if (!btn) return;
     btn.disabled = checkoutInFlight || checkoutPhase === "redirecting";
     btn.textContent = checkoutButtonLabel();
@@ -4639,9 +4226,7 @@
     clearRedirectGuard();
     redirectGuardTimer = setTimeout(resetCheckoutUi, REDIRECT_GUARD_MS);
     /* Not a reason to keep a Node test process alive. */
-    if (redirectGuardTimer && typeof redirectGuardTimer.unref === "function") {
-      redirectGuardTimer.unref();
-    }
+    redirectGuardTimer?.unref?.();
   }
 
   /* Back from Stripe. A page restored from the back/forward cache is the
@@ -4663,10 +4248,10 @@
     if (typeof module !== "undefined" && module.exports && typeof require === "function") {
       return Promise.resolve(require("./" + name + ".js"));
     }
-    return new Promise(function (resolve, reject) {
+    return new Promise((resolve, reject) => {
       var s = document.createElement("script");
       s.src = "/assets/js/" + name + ".js";
-      s.onload = function () {
+      s.onload = () => {
         if (root[globalName]) resolve(root[globalName]);
         else reject(new Error("Unavailable"));
       };
@@ -4678,25 +4263,19 @@
   var lastExpressCtx = null;
 
   function buildCartCheckoutBody(includePickup) {
-    var ships = state.items.some(function (it) {
-      return !shipsNothing(it);
-    });
+    var ships = state.items.some((it) => !shipsNothing(it));
     var body = toCheckoutPayload(
       state.items,
       includePickup && state.isPickup && ships ? state.pickupMarket : null,
       state.appliedGiftCards.length && !buyingGiftCard()
-        ? state.appliedGiftCards.map(function (c) {
-            return c.code;
-          })
+        ? state.appliedGiftCards.map((c) => c.code)
         : null,
       state.isGiftOrder && ships,
       state.giftMessage,
       promoCodeToSend()
     );
     if (body.giftCardCode) {
-      var earlier = recentCheckoutSessions().map(function (e) {
-        return e.id;
-      });
+      var earlier = recentCheckoutSessions().map((e) => e.id);
       if (earlier.length) body.priorSessions = earlier;
     }
     return body;
@@ -4704,22 +4283,42 @@
 
   function buyNowCtx() {
     return {
-      setInFlight: function (v) {
+      setInFlight: (v) => {
         checkoutInFlight = !!v;
       },
       clearRedirectGuard: clearRedirectGuard,
       markRedirecting: markRedirecting,
-      clearRestore: function (fn) {
+      clearRestore: (fn) => {
         if (activeBuyNowRestore === fn) activeBuyNowRestore = null;
       },
       startQtyFromAttr: startQtyFromAttr,
-      buildBuyNowPayload: buildBuyNowPayload,
+      buildBuyNowPayload: (item, opts) => {
+        var o = opts || {};
+        var merged = Object.assign(
+          {
+            pickupMarket: o.includePickup !== false && state.isPickup ? state.pickupMarket : null,
+            giftCardCodes: state.appliedGiftCards.length
+              ? state.appliedGiftCards.map((c) => c.code)
+              : null,
+            isGiftOrder: state.isGiftOrder,
+            giftMessage: state.giftMessage,
+            discountCode: promoCodeToSend(),
+            priorSessions: recentCheckoutSessions().map((e) => e.id)
+          },
+          o
+        );
+        if (o.includePickup === false) merged.pickupMarket = null;
+        return buildBuyNowPayload(item, merged);
+      },
+      isPickup: () => !!state.isPickup,
+      rememberCheckoutSession: rememberCheckoutSession,
       getStripePublishableKey: getStripePublishableKey,
       postCheckout: postCheckout,
-      openEmbeddedCheckout: openEmbeddedCheckout,
-      checkoutRefusal: checkoutRefusal,
-      networkCheckoutError: networkCheckoutError,
-      checkoutFailureReason: checkoutFailureReason,
+      loadModule: loadModule,
+      closeDrawer: closeDrawer,
+      serverErrorCopy: serverErrorCopy,
+      genericCheckoutError: genericCheckoutError,
+      trackCheckoutFailed: trackCheckoutFailed,
       showCheckoutError: showCheckoutError,
       announce: announce,
       tr: tr,
@@ -4729,8 +4328,11 @@
 
   function syncCartExpressCheckout() {
     var pk = getStripePublishableKey();
+    if (root.YL_EXPRESS_CHECKOUT && root.YL_EXPRESS_CHECKOUT.syncPdp) {
+      root.YL_EXPRESS_CHECKOUT.syncPdp();
+    }
     if (!lastExpressCtx || (!pk && !root.YL_EXPRESS_CHECKOUT)) return;
-    var go = function (ex) {
+    var go = (ex) => {
       ex.syncCart(
         lastExpressCtx,
         pk,
@@ -4749,7 +4351,7 @@
     }
     loadModule("express-checkout", "YL_EXPRESS_CHECKOUT")
       .then(go)
-      .catch(function () {});
+      .catch(() => {});
   }
 
   function initPdpExpressCheckout() {
@@ -4766,59 +4368,16 @@
       loadModule("express-checkout", "YL_EXPRESS_CHECKOUT"),
       loadModule("buy-now", "YL_BUY_NOW")
     ])
-      .then(function (m) {
+      .then((m) => {
         m[0].initPdp(pk, Math.round(freeShipThreshold() * 100), m[1], buyNowCtx());
       })
-      .catch(function () {});
-  }
-
-  function openEmbeddedCheckout(clientSecret, fallbackUrl) {
-    var pk = getStripePublishableKey();
-    if (!pk || !clientSecret) {
-      if (fallbackUrl) {
-        window.location = fallbackUrl;
-        return Promise.resolve({ mode: "hosted" });
-      }
-      return Promise.reject(new Error("Checkout unavailable"));
-    }
-    return loadModule("embedded-checkout", "YL_EMBEDDED_CHECKOUT")
-      .then(function (embedded) {
-        return embedded.open({ pk: pk, clientSecret: clientSecret, onReady: closeDrawer });
-      })
-      .catch(function (err) {
-        if (fallbackUrl) {
-          window.location = fallbackUrl;
-          return { mode: "hosted-fallback" };
-        }
-        throw err;
-      });
+      .catch(() => {});
   }
 
   function postCheckout(body) {
-    return postJson(CHECKOUT_URL, body, CHECKOUT_TIMEOUT_MS).then(function (r) {
+    return postJson(CHECKOUT_URL, body, CHECKOUT_TIMEOUT_MS).then((r) => {
       return { res: r.res, data: r.data };
     });
-  }
-
-  /* What a refused checkout throws. `shopperMessage` is the Worker's own
-     text, taken only from the statuses that carry curated, shopper-safe
-     words. `checkoutStatus` lets the .catch tell an infrastructure failure
-     from a refusal the shopper caused; the server's message is never
-     reported, because it can quote what the shopper typed (a gift card code,
-     a promo code) and none of that belongs in a dashboard. */
-  function checkoutRefusal(res, data) {
-    var status = res ? res.status : 0;
-    var err = new Error("Checkout unavailable");
-    if (status === 400 || status === 409 || status === 429) {
-      var raw = data && typeof data.error === "string" ? data.error.trim() : "";
-      if (data && data.errorCode) {
-        err.shopperMessage = serverErrorCopy(data.errorCode, data.errorParams, raw);
-      } else if (raw) {
-        err.shopperMessage = raw;
-      }
-    }
-    err.checkoutStatus = status;
-    return err;
   }
 
   function checkout() {
@@ -4828,26 +4387,12 @@
     checkoutPhase = "starting";
     clearRedirectGuard();
     syncCheckoutButton();
-    /* The last attempt's refusal is about the last attempt. Left in place it
-       sat above a button saying "Starting checkout…", reading as the answer
-       to a request that had not been answered yet. */
     clearCheckoutError();
 
     var stripePk = getStripePublishableKey();
     var checkoutBody = buildCartCheckoutBody(true);
-    if (stripePk) {
-      checkoutBody.uiMode = "embedded";
-    }
+    if (stripePk) checkoutBody.uiMode = "embedded";
 
-    /* Checkout Start: fired at the moment the checkout POST actually goes
-       out (not on an earlier click that got swallowed by the in-flight
-       guard above), so a real dashboard can build the Add to Cart ->
-       Checkout Start -> Purchase funnel this shop didn't have visibility
-       into before -- see docs/research-2026-09-01/research-L-analytics.md
-       §3. window.plausible is the Umami adapter main.js defines at the top
-       of the page; guarded the same way every other call site in this
-       codebase is (absent under file://, or with an ad/tracker blocker),
-       so a missing adapter can never throw or block checkout itself. */
     track("Checkout Start", {
       itemCount: totalCount(state.items),
       subtotalCents: Math.round(subtotal(state.items) * 100),
@@ -4859,237 +4404,40 @@
       checkoutPhase = "";
     }
 
-    postCheckout(checkoutBody)
-      .then(function (out) {
-        var res = out.res;
-        var data = out.data;
-        /* A 200 whose `promo.applied` is false would land the shopper on a
-           full-price Stripe page after the drawer showed money coming off.
-           The Worker refuses such carts with a 400 now; this keeps an older
-           Worker from redirecting past the discount either way. */
-        var promoSkipped =
-          state.appliedPromo &&
-          data &&
-          data.promo &&
-          data.promo.applied === false &&
-          data.promo.reason;
-        var clientSecret = data && (data.clientSecret || data.client_secret);
-        if (res && res.ok) rememberCheckoutSession(data);
-        if (res && res.ok && stripePk && clientSecret && !promoSkipped) {
-          return openEmbeddedCheckout(clientSecret, data.url || "").then(function (result) {
-            settle();
-            if (result && (result.mode === "hosted" || result.mode === "hosted-fallback")) {
-              markRedirecting();
-              return result;
-            }
-            render();
-            return result;
-          });
-        }
-        if (res && res.ok && data && data.url && !promoSkipped) {
-          settle();
-          markRedirecting();
-          window.location = data.url;
-          return;
-        }
-        /* The Worker answers 400 with curated, shopper-safe text ("That gift
-           card has already been used", "Pick-up market is no longer
-           available"). Showing the house "try again in a moment" for those
-           told the shopper to retry something that will never succeed.
+    var postPromise = postCheckout(checkoutBody);
+    /* Prevent unhandled rejection if postPromise rejects before buy-now.js loads. */
+    postPromise.catch(() => {});
 
-           409 is the gift-card ledger refusing a stale balance: between the
-           lookup that applied this card and this click, another tab or
-           another holder of the same code spent it. It reads like a 400 to
-           the shopper -- their own words, Checkout usable again -- but the
-           card in state is worthless now and has to go with it, or every
-           retry re-sends the same dead code and fails the same way forever.
-
-           Any other status is an infrastructure problem whose message is not
-           ours to show. */
-        var err = checkoutRefusal(res, data);
-        var status = err.checkoutStatus;
-        if (status === 409) {
-          err.clearGiftCard = true;
-          err.clearGiftCardCode =
-            data && typeof data.giftCardCode === "string" ? data.giftCardCode : "";
-          if (!err.shopperMessage) {
-            err.shopperMessage = tr("cart.giftCardConflict", null, GIFT_CARD_CONFLICT);
-          }
-        }
-        /* The Worker looked the promo code up again and refused it, saying
-           why (workers/checkout.js `promo`). A dead code leaves state in the
-           .catch below; a Worker that could not ask Stripe (503) keeps it,
-           because the code may be fine and the next click can succeed. */
-        if (data && data.promo && data.promo.applied === false && data.promo.reason) {
-          err.promoReason = promoReasonClass(data.promo.reason);
-          err.clearPromo = isFatalPromoReason(data.promo.reason);
-          err.shopperMessage = promoCopy(data.promo.reason, data.promo);
-        }
-        /* An availability refusal also says WHICH line, structurally
-           (workers/checkout.js unavailableDetails). The .catch below removes
-           that line rather than leaving the shopper to work out, from the
-           message alone, what to take out before Checkout can succeed. */
-        if (status === 400 && data && Array.isArray(data.unavailable) && data.unavailable.length) {
-          err.unavailable = data.unavailable;
-        }
-        throw err;
-      })
-      .catch(function (err) {
-        settle();
-        if (err && err.clearGiftCard) {
-          if (err.clearGiftCardCode) {
-            state.appliedGiftCards = state.appliedGiftCards.filter(function (c) {
-              return c.code !== err.clearGiftCardCode;
-            });
-          } else {
-            state.appliedGiftCards = [];
-          }
-          state.giftCardOpen = false;
-          state.giftCardError = "";
-          save();
-        }
-        if (err && err.promoReason) {
-          track("Promo Code Rejected", { reason: err.promoReason });
-          if (err.clearPromo) {
-            /* The code is worthless now; the drawer keeps the sentence next
-               to the (reopened) code box so the shopper sees what happened. */
-            state.appliedPromo = null;
-            state.promoOpen = true;
-            state.promoError = err.shopperMessage || promoCopy("rejected");
-            save();
-          }
-        }
-        /* A line the Worker named as unsellable is removed here, persisted,
-           and reported by name; the shopper then clicks Checkout again
-           themselves. Never auto-retried: a checkout that ends on Stripe's
-           page must be the click the shopper made, not one the drawer made
-           for them after changing what is in the cart. */
-        var removedNotice = err && err.unavailable ? dropUnavailableLines(err.unavailable) : "";
-        /* render() re-enables the button from checkoutInFlight, so the drawer
-           recovers even if this render replaced the node the click came
-           from. */
-        render();
-        var msg = removedNotice || (err && err.shopperMessage) || networkCheckoutError(err);
-        announce(tr("tpl.checkoutErrorAnnounce", { message: msg }, "Checkout error: " + msg));
-        showCheckoutError(msg);
-        /* Checkout was disabled while it waited, which drops keyboard focus. */
+    var ctx = Object.assign(buyNowCtx(), {
+      state,
+      settle,
+      render,
+      save,
+      lineKey,
+      catalogProduct,
+      checkoutItems: checkoutBody.items,
+      giftCardConflict: GIFT_CARD_CONFLICT,
+      promoReasonClass,
+      isFatalPromoReason,
+      promoCopy,
+      restoreCheckoutFocus: () => {
         if (drawerIsOpen && document.activeElement === document.body) {
           restoreFooterFocus(".yl-cart-checkout");
         }
-        /* Checkout Failed closes the funnel's worst blind spot: Checkout Start
-           fires, Purchase never does, and until now nothing said whether the
-           shopper changed their mind or the Worker turned them away. The reason
-           is a CLASS, not a message -- a closed set of strings this file
-           chooses, so no server text and nothing the shopper typed can ride
-           along. */
-        track("Checkout Failed", { reason: checkoutFailureReason(err) });
+      }
+    });
+
+    loadModule("buy-now", "YL_BUY_NOW")
+      .then((bn) => bn.finishCartCheckout(postPromise, stripePk, ctx))
+      .catch(() => {
+        settle();
+        render();
+        showCheckoutError(genericCheckoutError());
       });
   }
 
-  /* Same cart line, whichever spelling of a gift-set id was used
-     ("bundle-pride-set" on the line, "pride-set" in the catalog, or the other
-     way round). */
-  function sameLineId(a, b) {
-    var x = String(a || "");
-    var y = String(b || "");
-    return x === y || "bundle-" + x === y || x === "bundle-" + y;
-  }
-
-  /* What the drawer says about a line it removed on the Worker's word. Plain
-     text only: it is written with textContent, never innerHTML. */
-  function removalNotice(item, refusal) {
-    var name = item.name || item.id;
-    if (item.variantLabel) name += " (" + item.variantLabel + ")";
-    if (refusal.reason === "coming_soon") {
-      return tr(
-        "tpl.cartRemovedComingSoon",
-        { item: name },
-        "Not available yet: " + name + " was removed from your cart."
-      );
-    }
-    if (refusal.reason === "member_unavailable") {
-      var member = typeof refusal.member === "string" ? catalogProduct(refusal.member) : null;
-      var memberName =
-        (member && member.name) ||
-        refusal.member ||
-        tr("cart.oneOfItsItems", null, "one of its items");
-      return tr(
-        "tpl.cartRemovedMemberUnavailable",
-        { item: name, member: memberName },
-        name + " was removed from your cart: " + memberName + " is unavailable."
-      );
-    }
-    return tr(
-      "tpl.cartRemovedSoldOut",
-      { item: name },
-      "Sold out: " + name + " was removed from your cart."
-    );
-  }
-
-  /**
-   * Remove the lines an availability refusal names (see unavailableDetails in
-   * workers/checkout.js), persist, and return the notice to show -- or "" when
-   * nothing in the cart matched, in which case the caller falls back to the
-   * Worker's own message. Each entry matches by line id; a `variant` narrows it
-   * to the line holding that option (a sold-out 4oz does not remove the 2oz),
-   * and for a build-your-own box a `member` narrows it to the boxes holding
-   * that product. There is no Undo for these: the line cannot be bought.
-   */
-  function dropUnavailableLines(list) {
-    var removedKeys = {};
-    var notices = [];
-    (Array.isArray(list) ? list : []).forEach(function (refusal) {
-      if (!refusal || typeof refusal !== "object" || typeof refusal.id !== "string") return;
-      var wantVariant =
-        typeof refusal.variant === "string" ? refusal.variant.trim().toLowerCase() : "";
-      var member = typeof refusal.member === "string" ? refusal.member : "";
-      state.items.forEach(function (it) {
-        if (!it || !sameLineId(it.id, refusal.id)) return;
-        if (wantVariant) {
-          var lineVar = String(it.variantLabel || "")
-            .trim()
-            .toLowerCase();
-          var bundleVarMatch = false;
-          if (it.bundleVariants && typeof it.bundleVariants === "object") {
-            if (member && it.bundleVariants[member]) {
-              bundleVarMatch =
-                String(it.bundleVariants[member]).trim().toLowerCase() === wantVariant;
-            } else {
-              bundleVarMatch = Object.keys(it.bundleVariants).some(function (k) {
-                return (
-                  String(it.bundleVariants[k] || "")
-                    .trim()
-                    .toLowerCase() === wantVariant
-                );
-              });
-            }
-          }
-          if (lineVar !== wantVariant && !bundleVarMatch) {
-            return;
-          }
-        }
-        if (
-          it.id === "custom-box" &&
-          member &&
-          Array.isArray(it.boxProductIds) &&
-          it.boxProductIds.indexOf(member) === -1
-        ) {
-          return;
-        }
-        var key = lineKey(it);
-        if (removedKeys[key]) return;
-        removedKeys[key] = true;
-        notices.push(removalNotice(it, refusal));
-      });
-    });
-    if (!notices.length) return "";
-    state.items = state.items.filter(function (it) {
-      return !removedKeys[lineKey(it)];
-    });
-    state.undoItem = null;
-    if (state.undoTimer) clearTimeout(state.undoTimer);
-    save();
-    return notices.join(" ");
+  function trackCheckoutFailed(err) {
+    track("Checkout Failed", { reason: checkoutFailureReason(err) });
   }
 
   /** Maps a checkout rejection onto a small, fixed set of reason labels. */
@@ -5098,14 +4446,13 @@
     if (err.name === "AbortError") return "timeout";
     if (err.clearGiftCard) return "gift-card";
     if (err.promoReason) return "promo-code";
-    if (err.unavailable) return "unavailable";
+    if (err.unavailable || err.shortened) return "unavailable";
     var status = err.checkoutStatus;
     if (typeof status !== "number" || status === 0) return "network";
-    if (status === 200) return "no-session-url";
-    if (status === 400) return "rejected";
-    if (status === 429) return "rate-limited";
     if (status >= 500) return "server-error";
-    return "http-" + status;
+    return (
+      { 200: "no-session-url", 400: "rejected", 429: "rate-limited" }[status] || "http-" + status
+    );
   }
 
   /* One guarded door for every analytics call in this file. window.plausible is
@@ -5124,24 +4471,7 @@
   }
 
   function clear() {
-    state.items = [];
-    /* Pick-up belonged to that order: left on, it quietly sent the next one
-       to a market the shopper never chose (live audit 2026-12-11). */
-    state.isPickup = false;
-    state.pickupMarket = "";
-    state.isGiftOrder = false;
-    state.giftMessage = "";
-    /* An emptied cart used to keep its applied gift card, so the next order
-       opened with someone else's (or an already-spent) code attached and a
-       discount line against a $0 subtotal. save() drops the key with it. */
-    state.appliedGiftCards = [];
-    state.giftCardOpen = false;
-    state.giftCardError = "";
-    state.appliedPromo = null;
-    state.promoOpen = false;
-    state.promoError = "";
-    state.optionsOpen = null;
-    state.storageNotice = "";
+    Object.assign(state, defaultState());
     save();
     render();
   }
@@ -5151,11 +4481,11 @@
   function updateBadges() {
     var count = totalCount(state.items);
     var badges = document.querySelectorAll(".cart-toggle .badge, [data-cart-count]");
-    badges.forEach(function (b) {
+    badges.forEach((b) => {
       b.textContent = count > 0 ? String(count) : "";
     });
     var toggles = document.querySelectorAll(".cart-toggle");
-    toggles.forEach(function (t) {
+    toggles.forEach((t) => {
       var base =
         t.getAttribute("data-base-aria-label") || t.getAttribute("aria-label") || "View your cart";
       if (!t.getAttribute("data-base-aria-label")) {
@@ -5195,9 +4525,7 @@
   /* How many of exactly this line the cart holds. */
   function lineQty(line) {
     var key = lineKey(line);
-    var found = state.items.filter(function (it) {
-      return lineKey(it) === key;
-    })[0];
+    var found = state.items.filter((it) => lineKey(it) === key)[0];
     return found ? found.qty : 0;
   }
 
@@ -5237,9 +4565,10 @@
      the one size's where sizes are counted apart (stockKeyOf). */
   function unitsOf(list, item) {
     var shelf = stockKeyOf(item);
-    return list.reduce(function (sum, it) {
-      return it && stockKeyOf(it) === shelf ? sum + (parseInt(it.qty, 10) || 0) : sum;
-    }, 0);
+    return list.reduce(
+      (sum, it) => (it && stockKeyOf(it) === shelf ? sum + (parseInt(it.qty, 10) || 0) : sum),
+      0
+    );
   }
 
   function announceAdded(name) {
@@ -5249,7 +4578,7 @@
 
   function showCheckoutError(msg) {
     if (!footEl) return;
-    var existing = footEl.querySelector(".yl-cart-error");
+    var existing = footQuery(".yl-cart-error");
     if (!existing) {
       existing = document.createElement("p");
       existing.className = "yl-cart-error";
@@ -5260,43 +4589,31 @@
          the drawer, so anything added under the button pushed the button up
          and out from under the finger; a slot above it grows into the
          scrolling area instead and Checkout stays exactly where it was. */
-      var slot = footEl.querySelector(".yl-cart-error-slot");
-      var dock = footEl.querySelector(".yl-cart-foot-dock");
-      if (slot && typeof slot.appendChild === "function") slot.appendChild(existing);
-      else if (dock && typeof dock.appendChild === "function") dock.appendChild(existing);
-      else footEl.appendChild(existing);
+      var slot = footQuery(".yl-cart-error-slot");
+      var dock = footQuery(".yl-cart-foot-dock");
+      (slot?.appendChild ? slot : dock?.appendChild ? dock : footEl).appendChild(existing);
     }
     existing.textContent = msg;
     syncDockHeight();
     /* Unpinned (see syncDockHeight), the dock can be below the fold: bring
        the refusal to the shopper rather than leave the tap unanswered. */
-    if (
-      drawer &&
-      typeof drawer.hasAttribute === "function" &&
-      drawer.hasAttribute("data-yl-dock-tall") &&
-      typeof existing.scrollIntoView === "function"
-    ) {
-      existing.scrollIntoView({ block: "nearest" });
+    if (drawer?.hasAttribute?.("data-yl-dock-tall")) {
+      existing.scrollIntoView?.({ block: "nearest" });
     }
   }
 
   function clearCheckoutError() {
-    if (!footEl) return;
-    var existing = footEl.querySelector(".yl-cart-error");
+    var existing = footQuery(".yl-cart-error");
     if (!existing) return;
     existing.textContent = "";
-    if (existing.parentNode && typeof existing.parentNode.removeChild === "function") {
-      existing.parentNode.removeChild(existing);
-    }
+    existing.parentNode?.removeChild?.(existing);
     syncDockHeight();
   }
 
   /* ---------------- Public add methods ---------------- */
 
-  function addItem(item) {
-    if (!item || !item.id) return;
-    ensureDrawer();
-    var line = {
+  function makeCartLine(item) {
+    return {
       id: item.id,
       name: item.name || item.id,
       price: Number(item.price) || 0,
@@ -5308,6 +4625,12 @@
       maxQty: item.maxQty || null,
       qty: Number(item.qty) > 0 ? Number(item.qty) : 1
     };
+  }
+
+  function addItem(item) {
+    if (!item || !item.id) return;
+    ensureDrawer();
+    var line = makeCartLine(item);
     var addBundleChoices = normalizeBundleVariants(item.bundleVariants);
     if (addBundleChoices) line.bundleVariants = addBundleChoices;
     var askedQty = line.qty;
@@ -5318,26 +4641,16 @@
     render();
     openDrawer();
     if (!noteStockCap(line, askedQty, before)) announceAdded(item.name);
+    applyPendingPromo();
   }
 
   function addItems(itemsArray) {
-    if (!Array.isArray(itemsArray) || !itemsArray.length) return;
+    if (!isArr(itemsArray) || !itemsArray.length) return;
     ensureDrawer();
     var capped = [];
-    itemsArray.forEach(function (item) {
+    itemsArray.forEach((item) => {
       if (!item || !item.id) return;
-      var line = {
-        id: item.id,
-        name: item.name || item.id,
-        price: Number(item.price) || 0,
-        image: item.image || "",
-        category: item.category || "",
-        variantName: item.variantName || "",
-        variantLabel: item.variantLabel || item.variant || "",
-        variantDelta: Number(item.variantDelta) || 0,
-        maxQty: item.maxQty || null,
-        qty: Number(item.qty) > 0 ? Number(item.qty) : 1
-      };
+      var line = makeCartLine(item);
       var asked = line.qty;
       var before = lineQty(line);
       state.items = addToList(state.items, line);
@@ -5349,6 +4662,7 @@
     openDrawer();
     if (capped.length) showNotice(capped.join(" "));
     else announce(itemsArray.length + " items added to cart");
+    applyPendingPromo();
   }
 
   /* ---------------- Promo codes (drawer) ---------------- */
@@ -5359,65 +4673,42 @@
      sends its own English in `error`; the dictionary entry for the reason is
      preferred so the sentence translates, and the Worker's text is the
      fallback for a reason this build does not know. */
+  var PROMO_COPY_MAP = {
+    unknown: ["cart.promoUnknown", "That code isn't valid."],
+    expired: ["cart.promoExpired", "That code has expired or has already been used."],
+    not_applicable: [
+      "cart.promoNotApplicable",
+      "That code doesn't apply to anything in this cart."
+    ],
+    malformed: ["cart.promoMalformed", "Codes are letters and numbers only, up to 40 characters."],
+    gift_card: [
+      "cart.promoLooksLikeGiftCard",
+      "That looks like a gift card. Enter it in the gift card box instead."
+    ],
+    disabled: ["cart.promoDisabled", "Promo codes aren't available right now."],
+    rate_limited: ["cart.promoThrottled", GIFT_CARD_THROTTLED],
+    rejected: ["cart.promoRejected", "That code couldn't be applied to this order."]
+  };
+
   function promoCopy(reason, verdict) {
     var fallback = verdict && typeof verdict.error === "string" ? verdict.error : "";
-    switch (reason) {
-      case "unknown":
-        return tr("cart.promoUnknown", null, fallback || "That code isn't valid.");
-      case "expired":
-        return tr(
-          "cart.promoExpired",
-          null,
-          fallback || "That code has expired or has already been used."
-        );
-      case "minimum_not_met": {
-        var minCents = verdict && Number(verdict.minimumAmountCents);
-        var amount = minCents > 0 ? money(minCents / 100) : "";
-        return tr(
-          "tpl.promoMinimum",
-          { amount: amount },
-          fallback || "This code needs a subtotal of at least " + amount + "."
-        );
-      }
-      case "not_applicable":
-        return tr(
-          "cart.promoNotApplicable",
-          null,
-          fallback || "That code doesn't apply to anything in this cart."
-        );
-      case "malformed":
-        return tr(
-          "cart.promoMalformed",
-          null,
-          fallback || "Codes are letters and numbers only, up to 40 characters."
-        );
-      case "gift_card":
-        return tr(
-          "cart.promoLooksLikeGiftCard",
-          null,
-          fallback || "That looks like a gift card. Enter it in the gift card box instead."
-        );
-      case "gift_card_purchase":
-        return promoGiftCardPurchaseNotice();
-      case "disabled":
-        return tr(
-          "cart.promoDisabled",
-          null,
-          fallback || "Promo codes aren't available right now."
-        );
-      case "rate_limited":
-        return tr("cart.promoThrottled", null, GIFT_CARD_THROTTLED);
-      case "cart_invalid":
-        return fallback || tr("cart.promoUnavailable", null, PROMO_UNAVAILABLE);
-      case "rejected":
-        return tr(
-          "cart.promoRejected",
-          null,
-          fallback || "That code couldn't be applied to this order."
-        );
-      default:
-        return tr("cart.promoUnavailable", null, fallback || PROMO_UNAVAILABLE);
+    if (reason === "minimum_not_met") {
+      var minCents = verdict && Number(verdict.minimumAmountCents);
+      var amount = minCents > 0 ? money(minCents / 100) : "";
+      return tr(
+        "tpl.promoMinimum",
+        { amount: amount },
+        fallback || "This code needs a subtotal of at least " + amount + "."
+      );
     }
+    if (reason === "gift_card_purchase") return promoGiftCardPurchaseNotice();
+    if (reason === "cart_invalid") {
+      return fallback || tr("cart.promoUnavailable", null, PROMO_UNAVAILABLE);
+    }
+    var pair = PROMO_COPY_MAP[reason];
+    return pair
+      ? tr(pair[0], null, fallback || pair[1])
+      : tr("cart.promoUnavailable", null, fallback || PROMO_UNAVAILABLE);
   }
   /* Codes never discount the shop's own gift cards (workers/routes/promo-
      preview.js explains the arbitrage). Not CMS-editable: it states a rule
@@ -5432,85 +4723,59 @@
   /* True while the cart holds the gift-card product: a code stays idle
      exactly as it does behind an applied card. */
   function buyingGiftCard() {
-    return state.items.some(function (it) {
-      return it && String(it.id) === GIFT_CARD_ID;
-    });
+    return state.items.some((it) => it && String(it.id) === GIFT_CARD_ID);
   }
 
   function promoCodeToSend() {
-    var siteCfg = (root.YL_CONTENT && root.YL_CONTENT.site) || {};
-    if (siteCfg.enablePromoCodes === false) return null;
-    if (!state.appliedPromo) return null;
-    return state.appliedPromo.code;
+    return siteConf().enablePromoCodes === false || !state.appliedPromo
+      ? null
+      : state.appliedPromo.code;
   }
 
-  function promoSectionHTML(siteCfg, promoDiscount) {
+  function promoSectionHTML(siteCfg, promoDiscount, codeFormHTML) {
     var prompt =
       typeof siteCfg.promoCodePrompt === "string" && siteCfg.promoCodePrompt.trim()
         ? siteCfg.promoCodePrompt.trim()
         : "Add promo code";
-    var tagIcon =
-      '<svg class="yl-cart-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20.59 13.41l-7.17 7.17a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82z"></path><line x1="7" y1="7" x2="7.01" y2="7"></line></svg>';
+    var tagIcon = cartSvg("tag", 14);
     var promo = state.appliedPromo;
     var buyingCard = buyingGiftCard();
     var html = '<div class="yl-cart-giftcard-wrap yl-cart-promo-wrap">';
-    if (promo && buyingCard) {
-      html +=
-        '<div class="yl-cart-giftcard-applied yl-cart-promo-applied yl-cart-promo-idle">' +
-        '  <div class="yl-cart-giftcard-applied-info">' +
-        '    <span class="yl-cart-giftcard-applied-code">' +
-        tagIcon +
-        " " +
-        escapeHtml(promo.code) +
-        "</span>" +
-        '    <span class="yl-cart-giftcard-applied-bal yl-cart-promo-notice">' +
-        escapeHtml(promoGiftCardPurchaseNotice()) +
-        "</span>" +
-        "  </div>" +
-        '  <button type="button" class="yl-cart-giftcard-remove yl-cart-promo-remove" aria-label="' +
-        escapeHtml(tr("cart.promoRemove", null, "Remove promo code")) +
-        '">' +
-        escapeHtml(tr("cart.remove", null, "Remove")) +
-        "</button>" +
-        "</div>";
-    } else if (promo) {
-      var terms =
-        promo.kind === "percent"
-          ? tr("tpl.promoPercentOff", { percent: promo.percentOff }, promo.percentOff + "% off")
-          : tr(
-              "tpl.promoAmountOff",
-              { amount: money(promo.amountOffCents / 100) },
-              money(promo.amountOffCents / 100) + " off"
-            );
-      var detail = terms;
-      if (promo.minimumAmountCents > 0 && !(promoDiscount > 0)) {
-        detail = tr(
-          "tpl.promoMinimum",
-          { amount: money(promo.minimumAmountCents / 100) },
-          "This code needs a subtotal of at least " + money(promo.minimumAmountCents / 100) + "."
-        );
-      } else if (promo.firstTimeOnly) {
-        detail += " · " + tr("cart.promoFirstOrder", null, "first order only");
-      }
-      html +=
-        '<div class="yl-cart-giftcard-applied yl-cart-promo-applied">' +
-        '  <div class="yl-cart-giftcard-applied-info">' +
-        '    <span class="yl-cart-giftcard-applied-code">' +
-        tagIcon +
-        " " +
-        escapeHtml(promo.code) +
-        "</span>" +
-        '    <span class="yl-cart-giftcard-applied-bal yl-cart-promo-terms">' +
-        escapeHtml(detail) +
-        "</span>" +
-        "  </div>" +
-        '  <button type="button" class="yl-cart-giftcard-remove yl-cart-promo-remove" aria-label="' +
-        escapeHtml(tr("cart.promoRemove", null, "Remove promo code")) +
-        '">' +
-        escapeHtml(tr("cart.remove", null, "Remove")) +
-        "</button>" +
-        "</div>";
+    if (promo) {
+      var detail = buyingCard
+        ? promoGiftCardPurchaseNotice()
+        : promo.minimumAmountCents > 0 && !(promoDiscount > 0)
+          ? tr(
+              "tpl.promoMinimum",
+              { amount: money(promo.minimumAmountCents / 100) },
+              "This code needs a subtotal of at least " +
+                money(promo.minimumAmountCents / 100) +
+                "."
+            )
+          : (promo.kind === "percent"
+              ? tr("tpl.promoPercentOff", { percent: promo.percentOff }, promo.percentOff + "% off")
+              : tr(
+                  "tpl.promoAmountOff",
+                  { amount: money(promo.amountOffCents / 100) },
+                  money(promo.amountOffCents / 100) + " off"
+                )) +
+            (promo.firstTimeOnly
+              ? " · " + tr("cart.promoFirstOrder", null, "first order only")
+              : "");
+      html += appliedBannerHTML(
+        " yl-cart-promo-applied" + (buyingCard ? " yl-cart-promo-idle" : ""),
+        "tag",
+        promo.code,
+        buyingCard ? " yl-cart-promo-notice" : " yl-cart-promo-terms",
+        escapeHtml(detail),
+        "",
+        " yl-cart-promo-remove",
+        "",
+        escapeHtml(tr("cart.promoRemove", null, "Remove promo code")),
+        escapeHtml(tr("cart.remove", null, "Remove"))
+      );
     } else {
+      var ph = escapeHtml(tr("cart.promoPlaceholder", null, "Promo code"));
       html +=
         '<button type="button" class="yl-cart-giftcard-toggle yl-cart-promo-toggle" aria-expanded="' +
         (state.promoOpen ? "true" : "false") +
@@ -5519,130 +4784,90 @@
         " " +
         escapeHtml(prompt) +
         "</button>" +
-        '<div class="yl-cart-giftcard-form yl-cart-promo-form"' +
-        (state.promoOpen ? ' style="display: flex;"' : ' style="display: none;"') +
-        ">" +
-        '  <div class="yl-cart-giftcard-input-row">' +
-        '    <input type="text" id="yl-cart-promo-input" name="promo_code" class="yl-cart-giftcard-input yl-cart-promo-input" placeholder="' +
-        escapeHtml(tr("cart.promoPlaceholder", null, "Promo code")) +
-        '" maxlength="48" autocomplete="off" autocapitalize="characters" spellcheck="false" aria-label="' +
-        escapeHtml(tr("cart.promoPlaceholder", null, "Promo code")) +
-        '" value="' +
-        escapeHtml(state.promoDraft || "") +
-        '"' +
-        (state.promoError ? ' aria-invalid="true" aria-describedby="yl-cart-promo-msg"' : "") +
-        ">" +
-        '    <button type="button" class="yl-cart-giftcard-btn yl-cart-promo-btn"' +
-        (state.promoLoading ? " disabled" : "") +
-        ">" +
-        (state.promoLoading
-          ? tr("cart.checking", null, "Checking…")
-          : tr("cart.apply", null, "Apply")) +
-        "</button>" +
-        "  </div>" +
-        (buyingCard
-          ? '  <div class="yl-cart-promo-hint">' +
-            escapeHtml(promoGiftCardPurchaseNotice()) +
-            "</div>"
-          : "") +
-        (state.promoError
-          ? '  <div class="yl-cart-giftcard-msg yl-cart-promo-msg" id="yl-cart-promo-msg" role="alert">' +
-            escapeHtml(state.promoError) +
-            "</div>"
-          : "") +
-        "</div>";
+        codeFormHTML(
+          state.promoOpen,
+          true,
+          ph,
+          48,
+          ph,
+          state.promoDraft,
+          state.promoError,
+          state.promoLoading,
+          buyingCard
+            ? '<div class="yl-cart-promo-hint">' +
+                escapeHtml(promoGiftCardPurchaseNotice()) +
+                "</div>"
+            : ""
+        );
     }
     return html + "</div>";
   }
 
   function bindPromoControls() {
     if (!footEl) return;
-    var toggle = footEl.querySelector(".yl-cart-promo-toggle");
+    var toggle = footQuery(".yl-cart-promo-toggle");
     if (toggle) {
-      toggle.addEventListener("click", function () {
+      toggle.addEventListener("click", () => {
         state.promoOpen = !state.promoOpen;
         state.promoError = "";
         render();
         restoreFooterFocus(state.promoOpen ? ".yl-cart-promo-input" : ".yl-cart-promo-toggle");
       });
     }
-    var applyBtn = footEl.querySelector(".yl-cart-promo-btn");
-    var input = footEl.querySelector(".yl-cart-promo-input");
+    var applyBtn = footQuery(".yl-cart-promo-btn");
+    var input = footQuery(".yl-cart-promo-input");
     function doApplyPromo() {
       if (!input) return;
       var raw = input.value;
-      /* Whatever was typed stays in the box, and focus stays on the box, on
-         EVERY way this can fail. The empty and malformed paths re-rendered
-         and left focus on <body>; only the Worker's refusals put it back. */
       state.promoDraft = String(raw || "");
-      if (!String(raw || "").trim()) {
-        state.promoError = tr("cart.promoEnterCode", null, "Please enter a promo code.");
+      var setPromoErr = (msg, reason) => {
+        if (reason) track("Promo Code Rejected", { reason: reason });
+        state.promoError = msg;
         render();
         restorePromoFocus();
-        return;
+      };
+      if (!state.promoDraft.trim()) {
+        return setPromoErr(tr("cart.promoEnterCode", null, "Please enter a promo code."));
       }
       var code = normalizePromoCode(raw);
-      if (!code) {
-        state.promoError = promoCopy("malformed");
-        track("Promo Code Rejected", { reason: "malformed" });
-        render();
-        restorePromoFocus();
-        return;
-      }
+      if (!code) return setPromoErr(promoCopy("malformed"), "malformed");
       state.promoLoading = true;
-      state.promoError = "";
-      render();
-      /* Apply is disabled while the code is checked and cannot hold focus;
-         the box can. */
-      restorePromoFocus();
+      pendingPromo("");
+      setPromoErr("");
+      var failPromo = (reason, data) => {
+        var hadFocus = focusIsIn(".yl-cart-promo-wrap");
+        state.promoError = promoCopy(reason, data);
+        track("Promo Code Rejected", { reason: reason });
+        var elsewhere = hadFocus ? "" : focusedFooterId();
+        render();
+        if (hadFocus) restorePromoFocus();
+        else if (elsewhere) restoreFooterFocus("#" + elsewhere);
+      };
       checkPromoCode(code, state.items)
-        .then(function (data) {
+        .then((data) => {
           state.promoLoading = false;
           var hadFocus = focusIsIn(".yl-cart-promo-wrap");
           if (applyPromoCode(data)) {
             if (hadFocus) restoreFooterFocus(".yl-cart-promo-remove");
           } else {
-            var reason = promoReasonClass(data && data.reason);
-            state.promoError = promoCopy(reason, data);
-            track("Promo Code Rejected", { reason: reason });
-            var elsewhere = hadFocus ? "" : focusedFooterId();
-            render();
-            if (hadFocus) restorePromoFocus();
-            else if (elsewhere) restoreFooterFocus("#" + elsewhere);
+            failPromo(promoReasonClass(data?.reason), data);
           }
         })
-        .catch(function (err) {
+        .catch((err) => {
           state.promoLoading = false;
-          var hadFocus = focusIsIn(".yl-cart-promo-wrap");
-          var reason = promoReasonClass(err && err.reason ? err.reason : "network");
-          state.promoError = promoCopy(reason);
-          track("Promo Code Rejected", { reason: reason });
-          var elsewhere = hadFocus ? "" : focusedFooterId();
-          render();
-          if (hadFocus) restorePromoFocus();
-          else if (elsewhere) restoreFooterFocus("#" + elsewhere);
+          failPromo(promoReasonClass(err?.reason || "network"));
         });
     }
-    if (applyBtn) applyBtn.addEventListener("click", doApplyPromo);
-    if (input) {
-      input.addEventListener("input", function () {
-        state.promoDraft = input.value || "";
-      });
-      input.addEventListener("keydown", function (e) {
-        if (e.key === "Enter") {
-          e.preventDefault();
-          doApplyPromo();
-        }
-      });
-    }
-    var removeBtn = footEl.querySelector(".yl-cart-promo-remove");
+    bindCodeInput(input, applyBtn, "promoDraft", doApplyPromo);
+    var removeBtn = footQuery(".yl-cart-promo-remove");
     if (removeBtn) {
-      removeBtn.addEventListener("click", function () {
+      removeBtn.addEventListener("click", () => {
         state.appliedPromo = null;
         state.promoOpen = false;
         state.promoError = "";
         state.promoDraft = "";
         promoCartSig = null;
+        pendingPromo("");
         save();
         render();
         restoreFooterFocus(".yl-cart-promo-toggle");
@@ -5671,6 +4896,7 @@
   function applyPromoCode(verdict) {
     var normalized = normalizeAppliedPromo(verdict);
     if (!normalized) return false;
+    pendingPromo("");
     state.appliedPromo = normalized;
     state.promoOpen = false;
     state.promoError = "";
@@ -5701,9 +4927,9 @@
   var promoRevalidateTimer = null;
   function cartSignature(items) {
     return (items || [])
-      .map(function (it) {
-        return [it.id, it.variantLabel || "", it.qty, (it.boxProductIds || []).join("+")].join(":");
-      })
+      .map((it) =>
+        [it.id, it.variantLabel || "", it.qty, (it.boxProductIds || []).join("+")].join(":")
+      )
       .join("|");
   }
   function schedulePromoRevalidate() {
@@ -5722,7 +4948,7 @@
     var promo = state.appliedPromo;
     if (!promo || buyingGiftCard() || !state.items.length) return;
     checkPromoCode(promo.code, state.items)
-      .then(function (data) {
+      .then((data) => {
         if (!state.appliedPromo || state.appliedPromo.code !== promo.code) return;
         if (data && data.valid) {
           state.appliedPromo = normalizeAppliedPromo(data) || state.appliedPromo;
@@ -5751,7 +4977,7 @@
         render();
         announce(state.promoError);
       })
-      .catch(function () {
+      .catch(() => {
         /* Throttled or offline: the local estimate stands and the Worker has
            the final word at checkout. */
       });
@@ -5765,19 +4991,10 @@
   function applyGiftCard(gc) {
     var normalized = normalizeGiftCard(gc);
     if (!normalized) return false;
-    var idx = -1;
-    for (var i = 0; i < state.appliedGiftCards.length; i++) {
-      if (state.appliedGiftCards[i].code === normalized.code) {
-        idx = i;
-        break;
-      }
-    }
-    if (idx !== -1) {
-      state.appliedGiftCards[idx] = normalized;
-    } else {
-      if (state.appliedGiftCards.length >= MAX_GIFT_CARDS) return false;
-      state.appliedGiftCards.push(normalized);
-    }
+    var idx = state.appliedGiftCards.findIndex((c) => c.code === normalized.code);
+    if (idx !== -1) state.appliedGiftCards[idx] = normalized;
+    else if (state.appliedGiftCards.length >= MAX_GIFT_CARDS) return false;
+    else state.appliedGiftCards.push(normalized);
     state.giftCardOpen = false;
     state.giftCardError = "";
     save();
@@ -5809,8 +5026,10 @@
 
     var params = new URLSearchParams(search);
     var isRecovery = params.get("recovery") === "1";
-    var siteCfg = (root.YL_CONTENT && root.YL_CONTENT.site) || {};
-    if (!isRecovery && siteCfg.enableShareCart === false) return false;
+    var isReplenish = params.get("replenish") === "1";
+    var isSystemCart = isRecovery || isReplenish;
+    var siteCfg = siteConf();
+    if (!isSystemCart && siteCfg.enableShareCart === false) return false;
 
     var cartParam = params.get("cart");
     if (!cartParam) return false;
@@ -5821,20 +5040,11 @@
       window.location.replace("/shop.html" + search);
       return false;
     }
-    var stripParams = function () {
-      if (typeof window !== "undefined" && window.history && window.history.replaceState) {
-        try {
-          params.delete("cart");
-          if (isRecovery) params.delete("recovery");
-          var newSearch = params.toString();
-          var newUrl =
-            window.location.pathname + (newSearch ? "?" + newSearch : "") + window.location.hash;
-          window.history.replaceState(null, "", newUrl);
-        } catch {
-          /* ignore */
-        }
-      }
-    };
+    var stripParams = () =>
+      stripQueryParams(
+        params,
+        ["cart"].concat(isRecovery ? ["recovery"] : [], isReplenish ? ["replenish"] : [])
+      );
     /* The other half of "Cart Shared": that event says a basket was sent, this
        one says somebody opened it. Without the pair, a shared cart looks like
        a dead end in the funnel even when it is the shop's best channel.
@@ -5852,7 +5062,7 @@
         )
       : "";
     if (!parsedItems.length) {
-      if (isRecovery) stripParams();
+      if (isSystemCart) stripParams();
       if (lost) {
         openDrawer();
         showNotice(lost);
@@ -5860,16 +5070,14 @@
       return false;
     }
 
-    if (isRecovery && state.items.length) {
+    if (isSystemCart && state.items.length) {
       var incomingKeys = Object.create(null);
-      parsedItems.forEach(function (item) {
+      parsedItems.forEach((item) => {
         incomingKeys[lineKey(item)] = true;
       });
-      state.items = state.items.filter(function (existing) {
-        return !incomingKeys[lineKey(existing)];
-      });
+      state.items = state.items.filter((existing) => !incomingKeys[lineKey(existing)]);
     }
-    parsedItems.forEach(function (item) {
+    parsedItems.forEach((item) => {
       state.items = addToList(state.items, item);
     });
     save();
@@ -5886,6 +5094,7 @@
         "! " +
         lost
     );
+    applyPendingPromo();
     return true;
   }
 
@@ -5895,13 +5104,13 @@
     if (root.YL_BUY_NOW) return root.YL_BUY_NOW.run(itemOrBtn, btnEl, ctx);
     checkoutInFlight = true;
     return loadModule("buy-now", "YL_BUY_NOW").then(
-      function (bn) {
+      (bn) => {
         checkoutInFlight = false;
         return bn.run(itemOrBtn, btnEl, ctx);
       },
-      function (err) {
+      () => {
         checkoutInFlight = false;
-        showCheckoutError(networkCheckoutError(err));
+        showCheckoutError(genericCheckoutError());
         return false;
       }
     );
@@ -5937,13 +5146,16 @@
       state.loadNotice = "";
     }
 
-    var siteCfg = (root.YL_CONTENT && root.YL_CONTENT.site) || {};
-    if (siteCfg.enableShareCart !== false) {
-      restoreCartFromUrl();
-    }
-
+    var siteCfg = siteConf();
+    var urlPromo = "";
     if (typeof window !== "undefined" && window.location && window.location.search) {
       var params = new URLSearchParams(window.location.search);
+      if (params.has("promo") || params.has("code")) {
+        if (siteCfg.enablePromoCodes !== false) {
+          urlPromo = normalizePromoCode(params.get("promo") || params.get("code") || "");
+        }
+        stripQueryParams(params, ["promo", "code"]);
+      }
       var market = params.get("pickup_market") || params.get("pickup");
       /* Only a market that is actually on the calendar switches pickup on,
          and it is stored under the same label the pickup <select> and the
@@ -5961,10 +5173,22 @@
       }
     }
 
+    if (urlPromo) pendingPromo(urlPromo);
+    restoreCartFromUrl();
+    if (siteCfg.enablePromoCodes !== false) {
+      var staged = pendingPromo();
+      if (urlPromo && staged === urlPromo) checkAndApplyPromoCode(urlPromo, 1);
+      else if (staged && state.items.length) applyPendingPromo();
+    }
+
+    document.addEventListener("yl-language-changed", () => {
+      if (drawerIsOpen) render();
+    });
+
     // Add to Cart (buttons keep their existing classes/attributes --
     // .yl-add-item is a holdover name for "the add-to-cart button class,"
     // not a reference to any particular cart backend).
-    document.addEventListener("click", function (e) {
+    document.addEventListener("click", (e) => {
       var buyNowBtn = e.target.closest(".yl-buy-now");
       if (buyNowBtn) {
         e.preventDefault();
@@ -5997,7 +5221,7 @@
        "this is a gift" in one tab left every other tab showing the old
        totals -- and a null key (localStorage.clear()) went unnoticed
        entirely. Re-read on anything load() reads. */
-    window.addEventListener("storage", function (e) {
+    window.addEventListener("storage", (e) => {
       if (!e || e.key === null || e.key === undefined || SYNCED_KEYS.indexOf(e.key) !== -1) {
         load();
         render();
@@ -6009,7 +5233,7 @@
        the document is revived exactly as it was frozen. Give Checkout back
        (resetCheckoutUi), and re-read the cart -- no `storage` event reaches
        a frozen page, so it may be stale by a whole purchase. */
-    window.addEventListener("pageshow", function (e) {
+    window.addEventListener("pageshow", (e) => {
       if (!e || !e.persisted) return;
       resetCheckoutUi();
       load();
@@ -6028,7 +5252,7 @@
      recomputes it from boxProductIds before charging anything, so a tampered
      value here can't change what the customer actually pays. */
   function addCustomBox(box) {
-    if (!box || !Array.isArray(box.productIds) || !box.productIds.length) return false;
+    if (!box || !isArr(box.productIds) || !box.productIds.length) return false;
     /* The scent/blend/size for each member that has one (initCustomBox asks;
        resolveBoxChoices fills in a member with only one boxable option). A
        box still missing one is refused here too -- a caller that skipped
@@ -6040,7 +5264,7 @@
       id: "custom-box",
       name: "Build-Your-Own Box (" + box.productIds.length + " items)",
       price: box.price,
-      image: (function () {
+      image: (() => {
         var first = box.productIds.length ? catalogProduct(box.productIds[0]) : null;
         return first && first.image ? first.image : "assets/img/gift-card.png";
       })(),
@@ -6059,19 +5283,90 @@
     openDrawer();
     if (noteStockCap(boxLine, 1, before)) return false;
     announce("Custom box added to cart.");
+    applyPendingPromo();
     return true;
   }
 
-  function checkAndApplyPromoCode(rawCode) {
+  function stripQueryParams(params, keys) {
+    try {
+      if (!window?.history?.replaceState) return;
+      keys.forEach((k) => params.delete(k));
+      var q = params.toString();
+      window.history.replaceState(
+        null,
+        "",
+        window.location.pathname + (q ? "?" + q : "") + window.location.hash
+      );
+    } catch {
+      /* ignore */
+    }
+  }
+
+  function pendingPromo(val) {
+    var set = arguments.length > 0;
+    if (set) pendingPromoMem = val || "";
+    try {
+      if (typeof sessionStorage !== "undefined") {
+        if (!set) return normalizePromoCode(sessionStorage.getItem(PENDING_PROMO_KEY) || "");
+        if (pendingPromoMem) sessionStorage.setItem(PENDING_PROMO_KEY, pendingPromoMem);
+        else sessionStorage.removeItem(PENDING_PROMO_KEY);
+      }
+    } catch {
+      /* storage unavailable */
+    }
+    return pendingPromoMem;
+  }
+
+  function applyPendingPromo() {
+    if (siteConf().enablePromoCodes === false) {
+      pendingPromo("");
+      return Promise.resolve(false);
+    }
+    var pending = pendingPromo();
+    return pending && state.items.length
+      ? checkAndApplyPromoCode(pending, 1)
+      : Promise.resolve(false);
+  }
+
+  function checkAndApplyPromoCode(rawCode, showErrors) {
+    if (siteConf().enablePromoCodes === false) return Promise.resolve(false);
     var code = normalizePromoCode(rawCode);
     if (!code) return Promise.resolve(false);
+    var buying = buyingGiftCard();
+    if (!state.items.length || buying) {
+      pendingPromo(code);
+      showNotice(
+        buying
+          ? promoGiftCardPurchaseNotice()
+          : "Promo code " + code + " saved — applies when you add an item."
+      );
+      return Promise.resolve(false);
+    }
+    pendingPromo("");
+    var fail = (reason, data) => {
+      if (!showErrors) return false;
+      state.promoOpen = true;
+      state.promoDraft = code;
+      state.promoError = promoCopy(reason, data);
+      state.optionsOpen = null;
+      track("Promo Code Rejected", { reason: reason });
+      render();
+      announce(state.promoError);
+      return false;
+    };
     return checkPromoCode(code, state.items)
-      .then(function (data) {
-        return applyPromoCode(data);
+      .then((data) => {
+        if (!applyPromoCode(data)) return fail(promoReasonClass(data?.reason), data);
+        var off = promoDiscountFor(state.appliedPromo, subtotal(state.items));
+        showNotice(
+          "Promo code " +
+            state.appliedPromo.code +
+            " applied" +
+            (off > 0 ? " (" + money(off) + " off)." : ".")
+        );
+        return true;
       })
-      .catch(function () {
-        return false;
-      });
+      .catch((err) => fail(promoReasonClass(err?.reason || "network")));
   }
 
   root.YLCart = {
@@ -6087,7 +5382,10 @@
     refreshStock: refreshStock,
     buyNow: buyNow,
     buildBuyNowPayload: buildBuyNowPayload,
-    openEmbeddedCheckout: openEmbeddedCheckout,
+    openEmbeddedCheckout: (clientSecret, fallbackUrl) =>
+      loadModule("buy-now", "YL_BUY_NOW").then((bn) =>
+        bn.openEmbeddedCheckout(clientSecret, fallbackUrl, buyNowCtx())
+      ),
     getStripePublishableKey: getStripePublishableKey,
     applyGiftCard: applyGiftCard,
     applyPromoCode: applyPromoCode,
@@ -6100,35 +5398,18 @@
     parseSharedCartParam: parseSharedCartParam,
     getShippingMilestones: getShippingMilestones,
     calculateMilestoneStatus: calculateMilestoneStatus,
-    count: function () {
-      return totalCount(state.items);
-    },
-    items: function () {
-      return state.items.slice();
-    }
+    count: () => totalCount(state.items),
+    items: () => state.items.slice()
   };
 
   // Self-initialize: including this script on a page is the only setup
   // required. Runs after DOM parsing (this script is loaded with `defer`,
   // so DOMContentLoaded may already have fired by the time we get here).
   if (document.readyState === "loading") {
-    document.addEventListener("DOMContentLoaded", function () {
+    document.addEventListener("DOMContentLoaded", () => {
       init();
-      consumePendingWelcomePromo();
     });
   } else {
     init();
-    consumePendingWelcomePromo();
-  }
-  function consumePendingWelcomePromo() {
-    try {
-      var pending = sessionStorage.getItem("yl_pending_welcome_promo");
-      if (pending) {
-        sessionStorage.removeItem("yl_pending_welcome_promo");
-        checkAndApplyPromoCode(pending);
-      }
-    } catch {
-      /* storage unavailable */
-    }
   }
 })(typeof window !== "undefined" ? window : this);

@@ -70,10 +70,28 @@ function isRasterImageUrl(url) {
 function variantSlug(label) {
   return (
     String(label || "")
+      .trim()
       .toLowerCase()
       .replace(/[^a-z0-9]+/g, "-")
-      .replace(/^-+|-+$/g, "") || "default"
+      .replace(/^-+|-+$/g, "") || "opt"
   );
+}
+
+function variantDescription(baseDesc, activeLabel, allOptions, isSizeVariant) {
+  let text = String(baseDesc || "");
+  if (!text || !isSizeVariant) return text;
+  const active = String(activeLabel || "").trim();
+  const sizePattern = /^\d+(?:\.\d+)?\s*(?:oz|fl\s*oz|ml|g|lb|lbs)$/i;
+  if (!sizePattern.test(active)) return text;
+  for (const opt of Array.isArray(allOptions) ? allOptions : []) {
+    const other = String((opt && opt.label) || "").trim();
+    if (!other || other.toLowerCase() === active.toLowerCase() || !sizePattern.test(other)) {
+      continue;
+    }
+    const escaped = other.replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/\s+/g, "\\s+");
+    text = text.replace(new RegExp(`\\b${escaped}\\b`, "gi"), () => active);
+  }
+  return text;
 }
 
 function freeShippingThresholdOf(catalog) {
@@ -266,7 +284,7 @@ export function buildMerchantFeedXml(catalog, liveMap, origin) {
     const prodId = String(product.id);
     const sku = String(product.sku || prodId);
     const baseName = String(product.name || "Y'allternative Living Product");
-    const desc = xmlText(product.description || product.blurb || baseName);
+    const rawDesc = String(product.description || product.blurb || baseName);
     const baseUrl = `${base}/products/${encodeURIComponent(prodId)}.html`;
     const catSlug = String(product.category || "");
     const productType = xmlText(categoryLabels[catSlug] || catSlug || "Apothecary");
@@ -286,7 +304,8 @@ export function buildMerchantFeedXml(catalog, liveMap, origin) {
     if (mainImg && isRasterImageUrl(mainImg)) images.push(mainImg);
     if (Array.isArray(product.images)) {
       for (const extra of product.images) {
-        const full = absImageUrl(base, extra);
+        const raw = typeof extra === "string" ? extra : extra && extra.photo;
+        const full = absImageUrl(base, raw);
         if (full && isRasterImageUrl(full) && !images.includes(full)) {
           images.push(full);
         }
@@ -305,13 +324,24 @@ export function buildMerchantFeedXml(catalog, liveMap, origin) {
 
     const stock = resolveProductStock(product, liveMap);
     const isApparel = catSlug === "apparel" || catSlug === "wear";
+    const isGoogleApparel = googleCategoryRaw.startsWith("Apparel & Accessories");
     const basePrice = Number(product.price || 0);
     const originalBasePrice =
       typeof product.originalPrice === "number" && product.originalPrice > basePrice
         ? product.originalPrice
         : null;
 
-    const emitItem = ({ id, groupId, title, link, price, salePrice, availability, sizeLabel }) => {
+    const emitItem = ({
+      id,
+      groupId,
+      title,
+      description,
+      link,
+      price,
+      salePrice,
+      availability,
+      sizeLabel
+    }) => {
       const effectivePrice = salePrice !== null ? salePrice : price;
       const shippingRate =
         freeShipFloor > 0 && effectivePrice >= freeShipFloor
@@ -322,7 +352,7 @@ export function buildMerchantFeedXml(catalog, liveMap, origin) {
       if (groupId) {
         variantTags += `      <g:item_group_id>${xmlText(groupId)}</g:item_group_id>\n`;
       }
-      if (isApparel) {
+      if (isGoogleApparel) {
         variantTags +=
           "      <g:age_group>adult</g:age_group>\n" +
           "      <g:gender>unisex</g:gender>\n" +
@@ -341,7 +371,7 @@ export function buildMerchantFeedXml(catalog, liveMap, origin) {
         "    <item>\n" +
           `      <g:id>${xmlText(id)}</g:id>\n` +
           `      <g:title>${xmlText(title)}</g:title>\n` +
-          `      <g:description>${desc}</g:description>\n` +
+          `      <g:description>${xmlText(description !== undefined ? description : rawDesc)}</g:description>\n` +
           `      <g:link>${xmlText(link)}</g:link>\n` +
           mainImageXml +
           additionalImagesXml +
@@ -394,6 +424,7 @@ export function buildMerchantFeedXml(catalog, liveMap, origin) {
           id: itemId,
           groupId: sku,
           title: `${baseName} — ${label}`,
+          description: variantDescription(rawDesc, label, options, isSizeVariant),
           link: `${baseUrl}?variant=${encodeURIComponent(label)}`,
           price: itemPrice,
           salePrice: itemSalePrice,

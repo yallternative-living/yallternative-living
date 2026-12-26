@@ -414,7 +414,7 @@ assert(
   const mdModule = require("../assets/js/markdown.js");
   const fsParity = require("fs");
   const pathParity = require("path");
-  const postsDir = pathParity.join(__dirname, "../assets/data/journal");
+  const postsDir = pathParity.join(__dirname, "fixtures/catalog/journal");
   const posts = fsParity
     .readdirSync(postsDir)
     .filter((f) => f.endsWith(".json"))
@@ -667,9 +667,34 @@ eq(
   "cardFlagHTML: a sale outranks the bestseller tag"
 );
 eq(
+  main.cardFlagHTML({ id: "x", price: 20, bestseller: true }),
+  '<span class="card-flag card-flag-bestseller">Bestseller</span>',
+  "cardFlagHTML renders the boolean bestseller toggle as the flag"
+);
+eq(
+  main.cardFlagHTML({ id: "x", price: 20, bestseller: false }),
+  "",
+  "cardFlagHTML renders nothing when bestseller is false"
+);
+eq(
+  main.cardFlagHTML({ ...onSale, comingSoon: true, bestseller: true }),
+  '<span class="card-flag card-flag-soon">Coming Soon</span>',
+  "cardFlagHTML: coming soon outranks a sale and boolean bestseller"
+);
+eq(
+  main.cardFlagHTML({ ...onSale, stock: 0, bestseller: true }),
+  '<span class="card-flag card-flag-sold-out">Sold out</span>',
+  "cardFlagHTML: sold out outranks a sale and boolean bestseller"
+);
+eq(
+  main.cardFlagHTML({ ...onSale, bestseller: true }),
+  '<span class="card-flag card-flag-sale">Healing Sale</span>',
+  "cardFlagHTML: a sale outranks boolean bestseller"
+);
+eq(
   main.cardFlagHTML({ id: "x", price: 20, tags: ["vegan", "bestseller"] }),
   '<span class="card-flag card-flag-bestseller">Bestseller</span>',
-  "cardFlagHTML renders the bestseller tag as the flag"
+  "cardFlagHTML renders the legacy bestseller tag as the flag"
 );
 eq(
   main.cardFlagHTML({ ...onSale, sale: { label: '<img src=x onerror="1">' } }),
@@ -1048,11 +1073,11 @@ eq(
   eq(mediaLinks.length, 1, "cardHTML wraps the photo in one link");
   eq(
     mediaLinks[0],
-    '<a class="card-media-link" href="products/frankincense-salve.html" tabindex="-1" aria-hidden="true">',
+    '<a class="card-media-link" href="/products/frankincense-salve.html" tabindex="-1" aria-hidden="true">',
     "the photo link goes to the product page and stays out of the tab order: the title is the announced link"
   );
   assert(
-    card.includes('<a class="card-title-link" href="products/frankincense-salve.html">'),
+    card.includes('<a class="card-title-link" href="/products/frankincense-salve.html">'),
     "the title links to the same page"
   );
   assert(
@@ -1218,19 +1243,41 @@ main.applyTheme("light");
 eq(main.currentTheme(), "light", "applyTheme sets light theme");
 eq(mockDocumentElement.getAttribute("data-theme"), "light", "applyTheme sets document data-theme");
 
-/* 5. getWishlist, saveWishlist, toggleWish */
+/* 5. getWishlist, saveWishlist, toggleWish & legacy migration */
 mockLocalStorage.clear();
 main._resetState();
 eq(main.getWishlist(), [], "getWishlist returns empty array initially");
 
 main.saveWishlist(["item-1", "item-2"]);
-eq(main.getWishlist(), ["item-1", "item-2"], "saveWishlist persists wishlist items");
+eq(
+  main.getWishlist(),
+  [
+    { id: "item-1", variantLabel: "" },
+    { id: "item-2", variantLabel: "" }
+  ],
+  "saveWishlist normalizes string IDs into { id, variantLabel } entries"
+);
 
 main.toggleWish("item-3");
-eq(main.getWishlist(), ["item-1", "item-2", "item-3"], "toggleWish adds item when absent");
+eq(
+  main.getWishlist(),
+  [
+    { id: "item-1", variantLabel: "" },
+    { id: "item-2", variantLabel: "" },
+    { id: "item-3", variantLabel: "" }
+  ],
+  "toggleWish adds item when absent"
+);
 
 main.toggleWish("item-1");
-eq(main.getWishlist(), ["item-2", "item-3"], "toggleWish removes item when present");
+eq(
+  main.getWishlist(),
+  [
+    { id: "item-2", variantLabel: "" },
+    { id: "item-3", variantLabel: "" }
+  ],
+  "toggleWish removes item when present"
+);
 
 main.saveWishlist("invalid-input");
 eq(main.getWishlist(), [], "saveWishlist normalizes non-array input");
@@ -1239,7 +1286,31 @@ mockLocalStorage.setItem("yl-wishlist", "invalid-json{");
 main._resetState();
 eq(main.getWishlist(), [], "getWishlist handles invalid JSON gracefully");
 
-/* 5b. isWished */
+// Legacy bare string IDs migrate seamlessly on read without losing items.
+mockLocalStorage.clear();
+mockLocalStorage.setItem(
+  "yl-wishlist",
+  JSON.stringify(["legacy-salve", "legacy-salve", "legacy-tee"])
+);
+main._resetState();
+eq(
+  main.getWishlist(),
+  [
+    { id: "legacy-salve", variantLabel: "" },
+    { id: "legacy-tee", variantLabel: "" }
+  ],
+  "getWishlist migrates and deduplicates legacy bare string IDs"
+);
+eq(
+  JSON.parse(mockLocalStorage.getItem("yl-wishlist")),
+  [
+    { id: "legacy-salve", variantLabel: "" },
+    { id: "legacy-tee", variantLabel: "" }
+  ],
+  "getWishlist persists migrated { id, variantLabel } format to localStorage"
+);
+
+/* 5b. isWished & variant-keyed toggleWish */
 mockLocalStorage.clear();
 main._resetState();
 main.saveWishlist(["salve-1", "soak-2"]);
@@ -1250,6 +1321,334 @@ main.toggleWish("salve-1");
 assert(!main.isWished("salve-1"), "isWished reflects removal after toggleWish");
 main.toggleWish("brand-new");
 assert(main.isWished("brand-new"), "isWished reflects addition after toggleWish");
+
+// Saving specific variants keys on both id and variantLabel without losing legacy entries.
+mockLocalStorage.clear();
+main._resetState();
+main.saveWishlist(["tshirt"]);
+main.toggleWish("tshirt", "XL");
+main.toggleWish("tshirt", "S");
+assert(main.isWished("tshirt"), "legacy bare entry remains wished");
+assert(main.isWished("tshirt", "XL"), "isWished returns true for saved variant XL");
+assert(main.isWished("tshirt", "S"), "isWished returns true for saved variant S");
+assert(!main.isWished("tshirt", "M"), "isWished returns false for unsaved variant M");
+main.toggleWish("tshirt", "XL");
+assert(!main.isWished("tshirt", "XL"), "toggleWish removes only targeted variant XL");
+assert(main.isWished("tshirt", "S"), "other saved variant S stays wished");
+assert(main.isWished("tshirt"), "legacy bare entry stays wished when variant removed");
+
+/* 5c. Variant-preserving addToCartHTML & cardPriceHTML */
+{
+  const multiVariantProduct = {
+    id: "salve-var",
+    name: "Frankincense Salve",
+    price: 20,
+    stockByOption: true,
+    variants: {
+      name: "Size",
+      options: [
+        { label: "2 oz", priceDelta: 0, stock: 5 },
+        { label: "1 oz", priceDelta: -6, stock: 2 },
+        { label: "4 oz", priceDelta: 12, soldOut: true, stock: 0 }
+      ]
+    }
+  };
+  const oneOzBtn = main.addToCartHTML(multiVariantProduct, "", { variantLabel: "1 oz" });
+  assert(
+    oneOzBtn.includes('data-item-custom1-value="1 oz"'),
+    "addToCartHTML preserves requested in-stock variantLabel"
+  );
+  assert(
+    oneOzBtn.includes('data-item-max-quantity="2"'),
+    "addToCartHTML computes sizeStockLeft for the requested variantLabel"
+  );
+  assert(
+    main.cardPriceHTML(multiVariantProduct, "1 oz").includes("$14"),
+    "cardPriceHTML renders adjusted price for saved variant"
+  );
+  assert(
+    main.cardPriceHTML(multiVariantProduct).includes("$20"),
+    "cardPriceHTML without variantLabel preserves default option price"
+  );
+
+  const soldOutVarBtn = main.addToCartHTML(multiVariantProduct, "", { variantLabel: "4 oz" });
+  assert(
+    soldOutVarBtn.includes("Sold Out") && soldOutVarBtn.includes("disabled"),
+    "addToCartHTML renders disabled Sold Out button when saved variant is soldOut"
+  );
+  assert(
+    !soldOutVarBtn.includes('data-item-custom1-value="2 oz"'),
+    "addToCartHTML does not silently fall back to a different variant when saved variant is soldOut"
+  );
+  assert(
+    soldOutVarBtn.includes('data-notify-variant="4 oz"'),
+    "addToCartHTML attaches data-notify-variant to restock alert toggle for sold-out saved variant"
+  );
+}
+
+/* 5d. Stateless ?wishlist= sharing & parsing */
+{
+  const prevLocation = mockWindow.location;
+  mockWindow.location = { origin: "https://yallternativeliving.com", pathname: "/shop.html" };
+  const shareUrl = main.generateShareWishlistUrl([
+    { id: "unisex-tshirt", variantLabel: "XL" },
+    { id: "frankincense-salve", variantLabel: "1 oz" },
+    { id: "plain-item", variantLabel: "" }
+  ]);
+  eq(
+    shareUrl,
+    "https://yallternativeliving.com/shop.html?wishlist=" +
+      encodeURIComponent("unisex-tshirt:XL,frankincense-salve:1 oz,plain-item"),
+    "generateShareWishlistUrl encodes IDs and variantLabels into /shop.html?wishlist="
+  );
+  eq(
+    main.generateShareWishlistUrl([]),
+    "",
+    "generateShareWishlistUrl returns empty string for empty list"
+  );
+
+  const testCatalog = {
+    products: [
+      {
+        id: "unisex-tshirt",
+        name: "Unisex T-Shirt",
+        price: 31,
+        variants: { name: "Size", options: [{ label: "S" }, { label: "XL" }] }
+      },
+      {
+        id: "frankincense-salve",
+        name: "Frankincense Salve",
+        price: 20,
+        variants: { name: "Size", options: [{ label: "2 oz" }, { label: "1 oz", priceDelta: -6 }] }
+      },
+      { id: "plain-item", name: "Plain Item", price: 12 }
+    ]
+  };
+  const paramVal = new URLSearchParams(shareUrl.split("?")[1]).get("wishlist");
+  eq(
+    main.parseSharedWishlistParam(paramVal, testCatalog),
+    [
+      { id: "unisex-tshirt", variantLabel: "XL" },
+      { id: "frankincense-salve", variantLabel: "1 oz" },
+      { id: "plain-item", variantLabel: "" }
+    ],
+    "parseSharedWishlistParam round-trips encoded wishlist items and variants"
+  );
+
+  // Rejects unknown IDs, prototype keys, and drops invalid variant labels while keeping valid items.
+  const malformed =
+    "__proto__:XL,constructor:S,prototype:M,unknown-id:XL,unisex-tshirt:INVALID_SIZE,frankincense-salve:1 oz,frankincense-salve:1 oz";
+  eq(
+    main.parseSharedWishlistParam(malformed, testCatalog),
+    [
+      { id: "unisex-tshirt", variantLabel: "" },
+      { id: "frankincense-salve", variantLabel: "1 oz" }
+    ],
+    "parseSharedWishlistParam rejects prototype keys/unknown IDs, drops invalid variant labels, and deduplicates"
+  );
+
+  // Caps token count to 50.
+  const hugeCatalog = {
+    products: Array.from({ length: 60 }, (_, idx) => ({
+      id: "p-" + idx,
+      name: "P " + idx,
+      price: 10
+    }))
+  };
+  const hugeParam = hugeCatalog.products.map((p) => p.id).join(",");
+  eq(
+    main.parseSharedWishlistParam(hugeParam, hugeCatalog).length,
+    50,
+    "parseSharedWishlistParam caps parsed tokens at 50"
+  );
+
+  // Metadata counts for unavailable products and defaulted variants (non-enumerable on returned array).
+  const malformedMeta = main.parseSharedWishlistParam(malformed, testCatalog);
+  eq(
+    malformedMeta.unavailableCount,
+    4,
+    "parseSharedWishlistParam tracks unavailableCount for prototype keys and unknown IDs"
+  );
+  eq(
+    malformedMeta.defaultedVariantCount,
+    1,
+    "parseSharedWishlistParam tracks defaultedVariantCount for unrecognized variant labels"
+  );
+  const allInvalid = main.parseSharedWishlistParam("not-a-real-item,also-fake:XL", testCatalog);
+  eq(allInvalid.length, 0, "all-invalid shared wishlist link returns empty array");
+  eq(allInvalid.unavailableCount, 2, "all-invalid shared wishlist link reports unavailableCount=2");
+  eq(
+    allInvalid.defaultedVariantCount,
+    0,
+    "all-invalid shared wishlist link reports defaultedVariantCount=0"
+  );
+
+  mockWindow.location = prevLocation;
+}
+
+/* 5e. Non-destructive shared wishlist preview, notices, save/undo, and dismiss */
+{
+  const prevProducts = mockWindow.YL_PRODUCTS;
+  const prevLocation = mockWindow.location;
+  const prevHistory = mockWindow.history;
+  const prevWishDrawer = elementsById.get("wishDrawer");
+  const prevWishCount = elementsById.get("wishCount");
+
+  mockWindow.YL_PRODUCTS = {
+    products: [
+      {
+        id: "frankincense-salve",
+        name: "Miracle Frankincense Salve",
+        price: 20,
+        img: "assets/img/salve.jpg",
+        category: "salves",
+        variants: {
+          name: "Size",
+          options: [
+            { label: "2 oz", priceDelta: 0 },
+            { label: "1 oz", priceDelta: -6 }
+          ]
+        }
+      },
+      {
+        id: "unisex-tshirt",
+        name: "Unisex T-Shirt",
+        price: 31,
+        img: "assets/img/shirt.jpg",
+        category: "apparel",
+        variants: { name: "Size", options: [{ label: "S" }, { label: "XL" }] }
+      },
+      {
+        id: "miracle-balm",
+        name: "Y'allternative Miracle Balm",
+        price: 8,
+        img: "assets/img/balm.jpg",
+        category: "salves"
+      }
+    ]
+  };
+  const mockDrawerEl = createMockElement("div");
+  const mockCountEl = createMockElement("span");
+  elementsById.set("wishDrawer", mockDrawerEl);
+  elementsById.set("wishCount", mockCountEl);
+
+  let replacedUrl = null;
+  mockWindow.history = {
+    replaceState: (_s, _t, url) => {
+      replacedUrl = url;
+    }
+  };
+
+  // Start with 1 personal saved item in localStorage.
+  mockLocalStorage.clear();
+  main._resetState();
+  main.toggleWish("miracle-balm", "");
+  const beforeStorage = mockLocalStorage.getItem("yl-wishlist");
+  eq(mockCountEl.textContent, "1", "initial personal wishlist count is 1");
+
+  // Open a shared link with 1 valid item, 1 defaulted variant, and 1 unavailable ID.
+  mockWindow.location = {
+    origin: "https://yallternativeliving.com",
+    pathname: "/shop.html",
+    search:
+      "?wishlist=" + encodeURIComponent("frankincense-salve:1 oz,unisex-tshirt:NOPE,bogus-id"),
+    hash: ""
+  };
+  const hydrated = main.hydrateSharedWishlist();
+  eq(hydrated, true, "hydrateSharedWishlist returns true for mixed shared link");
+  eq(replacedUrl, "/shop.html", "hydrateSharedWishlist strips ?wishlist= via replaceState");
+  eq(
+    mockLocalStorage.getItem("yl-wishlist"),
+    beforeStorage,
+    "hydrateSharedWishlist leaves localStorage unchanged until shopper clicks a save action"
+  );
+  eq(mockCountEl.textContent, "1", "header wishlist count stays unchanged on preview");
+  assert(mockDrawerEl.classList.contains("open"), "hydrateSharedWishlist opens #wishDrawer");
+  assert(
+    wishBodyEl.innerHTML.includes("Shared With You (2 items)") &&
+      wishBodyEl.innerHTML.includes("Save All to My List") &&
+      wishBodyEl.innerHTML.includes("Dismiss") &&
+      wishBodyEl.innerHTML.includes("Your Saved Items (1)"),
+    "drawer renders Shared With You preview card above Your Saved Items"
+  );
+  assert(
+    wishBodyEl.innerHTML.includes('role="status"') &&
+      wishBodyEl.innerHTML.includes('aria-live="polite"') &&
+      wishBodyEl.innerHTML.includes("1 item in this link is no longer available.") &&
+      wishBodyEl.innerHTML.includes("defaulted to the standard option"),
+    "drawer renders status notice for unavailable item and defaulted variant"
+  );
+
+  // Clicking Save All merges into localStorage, updates #wishCount, and displays Undo.
+  main.saveAllSharedWishlist();
+  eq(main.getWishlist().length, 3, "saveAllSharedWishlist merges shared items into wishlist");
+  eq(mockCountEl.textContent, "3", "saveAllSharedWishlist updates #wishCount");
+  assert(
+    wishBodyEl.innerHTML.includes("wish-undo") && wishBodyEl.innerHTML.includes("Undo"),
+    "saveAllSharedWishlist shows inline Undo control"
+  );
+
+  // Clicking Undo reverts localStorage to prior saved list and restores shared preview.
+  main.undoSaveAllSharedWishlist();
+  eq(
+    mockLocalStorage.getItem("yl-wishlist"),
+    beforeStorage,
+    "undoSaveAllSharedWishlist restores prior localStorage list"
+  );
+  eq(mockCountEl.textContent, "1", "undoSaveAllSharedWishlist restores #wishCount");
+  assert(
+    wishBodyEl.innerHTML.includes("Shared With You (2 items)"),
+    "undoSaveAllSharedWishlist restores Shared With You preview"
+  );
+
+  // Saving one shared item adds only that item and removes it from Shared With You.
+  main.saveOneSharedWishlistItem("frankincense-salve", "1 oz");
+  eq(main.getWishlist().length, 2, "saveOneSharedWishlistItem adds single item to personal list");
+  assert(
+    wishBodyEl.innerHTML.includes("Shared With You (1 item)") &&
+      wishBodyEl.innerHTML.includes("Your Saved Items (2)"),
+    "saveOneSharedWishlistItem moves item from Shared With You to Your Saved Items"
+  );
+
+  // Dismiss clears Shared With You without removing personal saved items.
+  main.dismissSharedWishlist();
+  assert(
+    !wishBodyEl.innerHTML.includes("Shared With You"),
+    "dismissSharedWishlist removes Shared With You section"
+  );
+  eq(main.getWishlist().length, 2, "dismissSharedWishlist preserves personal saved items");
+
+  // Fully invalid link still strips ?wishlist=, opens drawer, and shows unavailable notice.
+  replacedUrl = null;
+  mockDrawerEl.classList.remove("open");
+  mockWindow.location = {
+    origin: "https://yallternativeliving.com",
+    pathname: "/shop.html",
+    search: "?wishlist=not-a-real-item,also-fake:XL",
+    hash: ""
+  };
+  const hydratedInvalid = main.hydrateSharedWishlist();
+  eq(hydratedInvalid, true, "hydrateSharedWishlist handles fully invalid link");
+  eq(replacedUrl, "/shop.html", "fully invalid link still strips ?wishlist=");
+  assert(mockDrawerEl.classList.contains("open"), "fully invalid link opens #wishDrawer");
+  assert(
+    wishBodyEl.innerHTML.includes('role="status"') &&
+      wishBodyEl.innerHTML.includes('aria-live="polite"') &&
+      wishBodyEl.innerHTML.includes("All 2 items in this link are no longer available."),
+    "fully invalid link displays inline status notice"
+  );
+
+  // Restore mocks.
+  if (prevWishDrawer === undefined) elementsById.delete("wishDrawer");
+  else elementsById.set("wishDrawer", prevWishDrawer);
+  if (prevWishCount === undefined) elementsById.delete("wishCount");
+  else elementsById.set("wishCount", prevWishCount);
+  mockWindow.YL_PRODUCTS = prevProducts;
+  mockWindow.location = prevLocation;
+  mockWindow.history = prevHistory;
+  mockLocalStorage.clear();
+  main._resetState();
+}
 
 /* 6. renderWishDrawer */
 mockLocalStorage.clear();
@@ -1277,7 +1676,7 @@ main._resetState();
     "empty wish drawer omits Browse shop link on shop.html"
   );
 
-  // Saving an item restores .wish-drawer-foot.
+  // Saving an item restores .wish-drawer-foot and renders variant label, price, and data-variant.
   const prevProducts = mockWindow.YL_PRODUCTS;
   mockWindow.location = { pathname: "/index.html" };
   mockWindow.YL_PRODUCTS = {
@@ -1287,21 +1686,35 @@ main._resetState();
         name: "Wish Test Salve",
         price: 20,
         img: "assets/img/salve.jpg",
-        category: "salves"
+        category: "salves",
+        variants: {
+          name: "Size",
+          options: [
+            { label: "2 oz", priceDelta: 0 },
+            { label: "1 oz", priceDelta: -6 }
+          ]
+        }
       }
     ]
   };
   main._resetState();
-  main.toggleWish("wish-test-salve");
+  main.toggleWish("wish-test-salve", "1 oz");
   main.renderWishDrawer();
   eq(wishFootEl.hidden, false, "populated wish drawer shows .wish-drawer-foot");
   assert(
     wishBodyEl.innerHTML.includes("wish-item") && wishBodyEl.innerHTML.includes("Wish Test Salve"),
     "populated wish drawer renders saved item row"
   );
+  assert(
+    wishBodyEl.innerHTML.includes("Size: 1 oz") &&
+      wishBodyEl.innerHTML.includes("$14") &&
+      wishBodyEl.innerHTML.includes('data-item-custom1-value="1 oz"') &&
+      wishBodyEl.innerHTML.includes('data-variant="1 oz"'),
+    "populated wish drawer renders saved variant label, adjusted price, variant Add to Cart, and data-variant on Remove"
+  );
 
   // Removing the last saved item hides .wish-drawer-foot again.
-  main.toggleWish("wish-test-salve");
+  main.toggleWish("wish-test-salve", "1 oz");
   main.renderWishDrawer();
   eq(wishFootEl.hidden, true, "clearing the last saved item hides .wish-drawer-foot again");
 
@@ -2095,7 +2508,10 @@ eq(main.cssAttrEsc(null), "", "cssAttrEsc maps null to an empty string");
   eq(main.quizVibeShopConcern("gothic-calm", null), "", "no quiz data maps to nothing");
   eq(main.quizVibeShopConcern("", vibeQuiz), "", "an empty vibe maps to nothing");
   const shippedQuiz = JSON.parse(
-    require("fs").readFileSync(require("path").join(__dirname, "../assets/data/quiz.json"), "utf8")
+    require("fs").readFileSync(
+      require("path").join(__dirname, "fixtures/catalog/quiz.json"),
+      "utf8"
+    )
   );
   eq(
     main.quizVibeShopConcern("gothic-calm", shippedQuiz),
@@ -2476,6 +2892,11 @@ eq(
   "61px",
   "the bar publishes its measured height for whatever else is pinned to the bottom edge"
 );
+eq(
+  mockDocument.documentElement.style.scrollPaddingBottom || "",
+  "",
+  "syncStickyReserve leaves scroll-padding-bottom to CSS tokens rather than writing inline styles"
+);
 
 // A sliver of the button peeking in is not a usable button: the bar stays.
 observerCb([
@@ -2624,6 +3045,93 @@ assert(
   "sticky add button still carries the base price after switching back"
 );
 
+// Gift card PDP: sticky bar links to #giftCardConfigurator and observes it with threshold: 0
+const gcStickyBarEl = createMockElement("div");
+gcStickyBarEl.id = "pdpStickyBar";
+gcStickyBarEl.offsetHeight = 61;
+const gcStickyAnchorEl = createMockElement("a");
+gcStickyAnchorEl.setAttribute("href", "#giftCardConfigurator");
+gcStickyBarEl.querySelector = (sel) => {
+  if (sel === ".pdp-sticky-add-btn") return gcStickyAnchorEl;
+  return null;
+};
+const gcConfiguratorEl = createMockElement("div");
+gcConfiguratorEl.id = "giftCardConfigurator";
+gcConfiguratorEl.isConnected = true;
+const gcFallbackCtaEl = createMockElement("button");
+gcFallbackCtaEl.id = "addGiftCardBtn";
+gcFallbackCtaEl.isConnected = true;
+
+mockDocument.getElementById = (id) => {
+  if (id === "pdpStickyBar") return gcStickyBarEl;
+  if (id === "giftCardConfigurator") return gcConfiguratorEl;
+  return originalGetElementById(id);
+};
+mockDocument.querySelector = (sel) => {
+  if (sel === ".pdp-actions .pdp-cta-btn:not([hidden])" || sel === ".pdp-actions .pdp-cta-btn") {
+    return gcFallbackCtaEl;
+  }
+  if (sel === ".site-header") return testSiteHeaderEl;
+  return originalQuerySelector(sel);
+};
+
+observedEl = null;
+observerOptions = null;
+main.initPdpStickyBar();
+
+assert(
+  observedEl === gcConfiguratorEl,
+  "initPdpStickyBar observes #giftCardConfigurator when sticky anchor targets it"
+);
+eq(
+  observerOptions && observerOptions.threshold,
+  0,
+  "gift card sticky bar observer uses threshold 0 so partial above-the-fold visibility hides the bar"
+);
+
+mockWindow.innerWidth = 390;
+observerCb([
+  {
+    target: gcConfiguratorEl,
+    isIntersecting: true,
+    intersectionRatio: 0.25,
+    boundingClientRect: { top: 631 }
+  }
+]);
+assert(
+  !gcStickyBarEl.classList.contains("is-visible") &&
+    gcStickyBarEl.getAttribute("aria-hidden") === "true",
+  "gift card sticky bar stays hidden on mobile when #giftCardConfigurator intersects at scrollY=0"
+);
+
+observerCb([
+  {
+    target: gcConfiguratorEl,
+    isIntersecting: false,
+    intersectionRatio: 0,
+    boundingClientRect: { top: -400 }
+  }
+]);
+assert(
+  gcStickyBarEl.classList.contains("is-visible") &&
+    gcStickyBarEl.getAttribute("aria-hidden") === "false",
+  "gift card sticky bar becomes visible on mobile once #giftCardConfigurator leaves view"
+);
+
+mockWindow.innerWidth = 1024;
+observerCb([
+  {
+    target: gcConfiguratorEl,
+    isIntersecting: false,
+    intersectionRatio: 0,
+    boundingClientRect: { top: -400 }
+  }
+]);
+assert(
+  !gcStickyBarEl.classList.contains("is-visible"),
+  "gift card sticky bar stays hidden on desktop even when #giftCardConfigurator is off screen"
+);
+
 // Restore mockDocument
 mockDocument.getElementById = originalGetElementById;
 mockDocument.querySelector = originalQuerySelector;
@@ -2678,6 +3186,136 @@ assert(
   !/<!--YL:nav\.journal-->\s*<li><a[^>]*href="journal\.html"/.test(notFoundSrc),
   "404.html's Journal nav link, when present, is root-absolute"
 );
+assert(
+  notFoundSrc.indexOf('data-action="open-global-search"') !== -1 &&
+    notFoundSrc.indexOf('id="notFoundPopularGrid"') !== -1 &&
+    notFoundSrc.indexOf('<h2 class="sr-only">Site Navigation</h2>') === -1,
+  "404.html exposes inline search trigger, Popular Picks grid, and drops redundant sr-only heading"
+);
+[
+  "/shop.html#salves",
+  "/shop.html#soaks",
+  "/shop.html#body",
+  "/shop.html#apparel",
+  "/orders.html",
+  "/faq.html",
+  "/contact.html"
+].forEach(function (href) {
+  assert(
+    notFoundSrc.indexOf('href="' + href + '"') !== -1,
+    "404.html includes root-absolute recovery link " + href
+  );
+});
+
+{
+  const sampleCatalog = [
+    {
+      id: "sold-out-best",
+      name: "Sold Out Best",
+      category: "salves",
+      price: 18,
+      bestseller: true,
+      inStock: false,
+      stock: 0,
+      image: "assets/img/frankincense-salve.jpg",
+      blurb: "Sold out."
+    },
+    {
+      id: "soon-feat",
+      name: "Coming Soon Feat",
+      category: "soaks",
+      price: 12,
+      featured: true,
+      comingSoon: true,
+      image: "assets/img/backroad-soak.jpg",
+      blurb: "Coming soon."
+    },
+    {
+      id: "feat-one",
+      name: "Featured One",
+      category: "soaks",
+      price: 10,
+      featured: true,
+      inStock: true,
+      stock: 10,
+      image: "assets/img/backroad-soak.jpg",
+      blurb: "Featured soak."
+    },
+    {
+      id: "best-one",
+      name: "Best One",
+      category: "salves",
+      price: 20,
+      bestseller: true,
+      featured: true,
+      inStock: true,
+      stock: 5,
+      image: "assets/img/frankincense-salve.jpg",
+      blurb: "Top salve."
+    },
+    {
+      id: "best-two",
+      name: "Best Two",
+      category: "salves",
+      price: 8,
+      bestseller: true,
+      inStock: true,
+      stock: 9,
+      image: "assets/img/miracle-balm.jpg",
+      blurb: "Second best."
+    },
+    {
+      id: "feat-two",
+      name: "Featured Two",
+      category: "body",
+      price: 16,
+      featured: true,
+      inStock: true,
+      stock: 4,
+      image: "assets/img/beard-salve.jpg",
+      blurb: "Second featured."
+    }
+  ];
+  const picked = main.pickNotFoundPopular(sampleCatalog, 3);
+  eq(
+    picked.map(function (p) {
+      return p.id;
+    }),
+    ["best-one", "best-two", "feat-one"],
+    "pickNotFoundPopular orders in-stock bestsellers first, then featured, capped at 3"
+  );
+
+  const popularGridEl = { innerHTML: "", querySelector: () => null, querySelectorAll: () => [] };
+  const popularSectionEl = { hidden: false };
+  const renderedCount = main.renderNotFoundPopular(popularGridEl, popularSectionEl, {
+    products: sampleCatalog
+  });
+  eq(renderedCount, 3, "renderNotFoundPopular renders 3 popular cards");
+  eq(popularSectionEl.hidden, false, "renderNotFoundPopular keeps Popular Picks visible");
+  assert(
+    popularGridEl.innerHTML.indexOf('href="/products/best-one.html"') !== -1 &&
+      popularGridEl.innerHTML.indexOf('href="products/') === -1,
+    "renderNotFoundPopular emits root-absolute /products/<id>.html links"
+  );
+
+  eq(
+    main.renderNotFoundPopular(popularGridEl, popularSectionEl, null),
+    0,
+    "renderNotFoundPopular returns 0 when catalog data is missing"
+  );
+  eq(popularSectionEl.hidden, true, "renderNotFoundPopular hides section when catalog is missing");
+  eq(popularGridEl.innerHTML, "", "renderNotFoundPopular clears grid when catalog is missing");
+
+  popularSectionEl.hidden = false;
+  eq(
+    main.renderNotFoundPopular(popularGridEl, popularSectionEl, {
+      products: [sampleCatalog[0], sampleCatalog[1]]
+    }),
+    0,
+    "renderNotFoundPopular returns 0 when no products are in stock"
+  );
+  eq(popularSectionEl.hidden, true, "renderNotFoundPopular hides section when nothing is in stock");
+}
 
 const mainSrc = fs404.readFileSync(path404.join(repoRoot, "assets/js/main.js"), "utf8");
 assert(
@@ -2727,6 +3365,10 @@ eq(main.safeImageSrc(null), "", "safeImageSrc handles null");
    omission that reads as harmless in review, so assert the call is present at
    the sink rather than only testing the helper in isolation. */
 const mainJsSource = fs404.readFileSync(path404.join(repoRoot, "assets/js/main.js"), "utf8");
+const orderStatusJsSource = fs404.readFileSync(
+  path404.join(repoRoot, "assets/js/order-status.js"),
+  "utf8"
+);
 
 assert(
   mainJsSource.indexOf("(TAG_LABELS[t] || attrEsc(t))") !== -1,
@@ -2996,8 +3638,8 @@ mockWindow.YL_CONTENT = {
 mockWindow.YL_CONTENT = savedContent;
 ["enableOrderStatusLookup", "enableCountdownTicker", "enableApothecaryQuiz"].forEach((flag) => {
   assert(
-    mainJsSource.indexOf('siteFlagEnabled("' + flag + '")') !== -1,
-    `main.js actually reads ${flag}`
+    (mainJsSource + "\n" + orderStatusJsSource).indexOf('siteFlagEnabled("' + flag + '")') !== -1,
+    `main.js / order-status.js actually reads ${flag}`
   );
 });
 const contentJson = JSON.parse(
@@ -3195,8 +3837,8 @@ assert(
    The branch-by-branch behaviour lives in scripts/order-status-engine.test.js;
    what is asserted here is the shape of the module itself. */
 assert(
-  mainJsSource.indexOf('var ORDER_STATUS_ENDPOINT = "/api/order-status"') !== -1,
-  "main.js posts the lookup to the Worker route, same-origin via the /api/* proxy"
+  orderStatusJsSource.indexOf('var ORDER_STATUS_ENDPOINT = "/api/order-status"') !== -1,
+  "order-status.js posts the lookup to the Worker route, same-origin via the /api/* proxy"
 );
 ["sampleOrderItems", "slipItemsTableBody", "slipGiftMessageText", "reorderPastOrderBtn"].forEach(
   (needle) => {
@@ -4112,7 +4754,9 @@ elementsById.set("apothecary-quiz-section", quizSection);
 /* quizParamName: one rule, shared with the build. The shipped quiz keeps
    exactly the names its inputs already carry. */
 eq(
-  JSON.parse(fs404.readFileSync(path404.join(repoRoot, "assets/data/quiz.json"), "utf8"))
+  JSON.parse(
+    fs404.readFileSync(path404.join(repoRoot, "scripts/fixtures/catalog/quiz.json"), "utf8")
+  )
     .questions.map((q, i) => main.quizParamName(q, i))
     .join(","),
   "quiz-vibe,quiz-need,quiz-intent",
@@ -4557,6 +5201,143 @@ eq(
     true,
     "renderUgcFeed: an https instagram.com permalink keeps its View Post link"
   );
+  eq(
+    hostGrid.innerHTML.includes('class="ugc-post-link" aria-label='),
+    false,
+    "renderUgcFeed: .ugc-post-link omits hardcoded aria-label so accessible name comes from DOM text"
+  );
+  eq(
+    hostGrid.innerHTML.includes(
+      'class="ugc-post-link">View Post <span aria-hidden="true">&#8599;</span>'
+    ),
+    true,
+    "renderUgcFeed: .ugc-post-link puts visible label first and hides decorative arrow from AT"
+  );
+  eq(
+    hostGrid.innerHTML.includes(
+      '<span class="sr-only" data-i18n-tpl="tpl.ugcPostContext" data-i18n-vars="{&quot;handle&quot;:&quot;@yallternativeliving&quot;}"> by @yallternativeliving (opens in new tab)</span></a>'
+    ),
+    true,
+    "renderUgcFeed: .ugc-post-link includes translated sr-only context with handle and new-tab notice"
+  );
+
+  // 5b. Permalink gating: only individual /p/, /reel/, and /tv/ Instagram
+  //     permalinks earn a View Post link and Instagram/Reel badge. Profile-root
+  //     URLs and empty URLs omit both and render a Shop <product> footer link
+  //     when product metadata is present (or no footer link when absent).
+  eq(
+    main.instagramPermalink("https://www.instagram.com/yallternativeliving"),
+    "",
+    "instagramPermalink: rejects Instagram profile root URL"
+  );
+  eq(
+    main.instagramPermalink("https://instagram.com/yallternativeliving/"),
+    "",
+    "instagramPermalink: rejects trailing-slash profile root URL"
+  );
+  eq(
+    main.instagramPermalink("https://www.instagram.com/p/"),
+    "",
+    "instagramPermalink: rejects /p/ without a shortcode"
+  );
+  eq(
+    main.instagramPermalink("http://www.instagram.com/p/abc123"),
+    "",
+    "instagramPermalink: rejects non-https Instagram post URL"
+  );
+  eq(
+    main.instagramPermalink("https://www.instagram.com/p/DF12345/"),
+    "https://www.instagram.com/p/DF12345/",
+    "instagramPermalink: accepts https /p/ post permalink"
+  );
+  eq(
+    main.instagramPermalink("https://instagram.com/reel/DF99999?igsh=abc"),
+    "https://instagram.com/reel/DF99999?igsh=abc",
+    "instagramPermalink: accepts https /reel/ post permalink with query"
+  );
+  eq(
+    main.instagramPermalink("https://www.instagram.com/tv/XYZ_12-3/"),
+    "https://www.instagram.com/tv/XYZ_12-3/",
+    "instagramPermalink: accepts https /tv/ post permalink"
+  );
+
+  const prevContent = window.YL_CONTENT;
+  const prevSocialFeed = window.YL_SOCIAL_FEED;
+  const gateGrid = createMockElement("div");
+  const gateSection = createMockElement("section");
+  gateSection.style = { display: "none" };
+  window.YL_CONTENT = { site: { enableSocialFeed: true, instagramFeedId: "" } };
+  window.YL_SOCIAL_FEED = {
+    posts: [
+      {
+        id: "profile-root-with-product",
+        image: "assets/img/shea-butter.jpg",
+        caption: "Spotlight with profile root URL",
+        handle: "@yallternativeliving",
+        productId: "shea-butter",
+        productName: "Lavender Shea Body Butter",
+        url: "https://www.instagram.com/yallternativeliving"
+      },
+      {
+        id: "empty-url-no-product",
+        image: "assets/img/backroad-soak.jpg",
+        caption: "Plain spotlight without product metadata",
+        handle: "@yallternativeliving",
+        url: ""
+      },
+      {
+        id: "real-post-permalink",
+        image: "assets/img/sleep-salve.jpg",
+        caption: "Real Instagram post",
+        handle: "@yallternativeliving",
+        url: "https://www.instagram.com/p/RealPost123/"
+      },
+      {
+        id: "real-reel-permalink",
+        image: "assets/img/sleep-salve.jpg",
+        caption: "Real Instagram reel",
+        handle: "@yallternativeliving",
+        isReel: true,
+        url: "https://instagram.com/reel/RealReel456/"
+      }
+    ]
+  };
+  main.renderUgcFeed(gateGrid, gateSection);
+  window.YL_CONTENT = prevContent;
+  window.YL_SOCIAL_FEED = prevSocialFeed;
+
+  eq(
+    gateGrid.innerHTML.split('class="ugc-post-link"').length - 1,
+    2,
+    "renderUgcFeed: only real /p/ and /reel/ permalinks render .ugc-post-link"
+  );
+  eq(
+    gateGrid.innerHTML.split('class="ugc-media-badge"').length - 1,
+    2,
+    "renderUgcFeed: only real /p/ and /reel/ permalinks render .ugc-media-badge"
+  );
+  eq(
+    gateGrid.innerHTML.includes("https://www.instagram.com/yallternativeliving"),
+    false,
+    "renderUgcFeed: profile-root URL is never emitted as a card link"
+  );
+  eq(
+    gateGrid.innerHTML.split('class="ugc-product-link"').length - 1,
+    1,
+    "renderUgcFeed: static card with product metadata renders one .ugc-product-link"
+  );
+  eq(
+    gateGrid.innerHTML.includes(
+      '<a href="shop.html#shea-butter" class="ugc-product-link">Shop Lavender Shea Body Butter <span aria-hidden="true">&#8594;</span></a>'
+    ),
+    true,
+    "renderUgcFeed: static spotlight footer link points to shop.html#<productId>"
+  );
+  eq(
+    gateGrid.innerHTML.includes("Plain spotlight without product metadata</p>  </div>"),
+    true,
+    "renderUgcFeed: static card without URL or product metadata renders cleanly with no empty footer link"
+  );
 
   // 6. Behold fetch guard: skip live requests on non-production hosts and
   //    under automated browsers (webdriver) so local previews, CI, and audits
@@ -4653,11 +5434,10 @@ eq(
   const pathTest = require("path");
   const projectRoot = pathTest.resolve(__dirname, "..");
 
-  const productsData = JSON.parse(
-    fsTest.readFileSync(pathTest.join(projectRoot, "assets/data/products.json"), "utf8")
-  );
+  // A fixed copy: see scripts/fixtures/catalog/README.md.
+  const productsData = require("./fixtures/catalog/products.json");
   const autumnBundle = (productsData.bundles || []).find((b) => b.id === "frost-flannel-reset");
-  assert(!!autumnBundle, "Frost & Flannel Reset bundle exists in products.json");
+  assert(!!autumnBundle, "Frost & Flannel Reset bundle exists in the catalogue");
   eq(autumnBundle.name, "Frost & Flannel Reset", "Bundle name is Frost & Flannel Reset");
   eq(autumnBundle.price, 43, "Autumn bundle price is $43 (exceeding $40 free shipping)");
   eq(autumnBundle.discountPercent, 10, "Autumn bundle discountPercent is 10");
@@ -5004,6 +5784,25 @@ eq(
     } finally {
       mockDocument.activeElement = prevActive;
     }
+  })();
+
+  // Backward-compatible products.images rendering (legacy string + { photo, alt })
+  (function () {
+    const html = main.cardGalleryHTML({
+      id: "salve-test",
+      name: "Test Salve",
+      image: "assets/img/sleep-salve.jpg",
+      images: [
+        "assets/img/sleep-salve-alt1.jpg",
+        { photo: "assets/img/beard-salve.jpg", alt: "Close-up of whipped salve texture" }
+      ]
+    });
+    assert(
+      html.includes('data-image="assets/img/sleep-salve-alt1.jpg"') &&
+        html.includes('data-image="assets/img/beard-salve.jpg"') &&
+        html.includes('data-alt="Close-up of whipped salve texture"'),
+      "cardGalleryHTML supports both legacy string entries and paired { photo, alt } objects in products.images"
+    );
   })();
 
   await Promise.all(pendingAsync);

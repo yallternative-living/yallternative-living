@@ -38,7 +38,7 @@
   /* A scroll that reaches the end of anything in here stops here, instead of
      carrying on into the page behind the drawer. */
   overscroll-behavior: contain;
-  scroll-padding-top: 68px;
+  scroll-padding-top: 80px;
   scroll-padding-bottom: calc(var(--yl-cart-dock-h, 200px) + 16px);
 
   /* Slide-in transition (allow-discrete so it animates on show/hide). */
@@ -98,6 +98,7 @@
 }
 .yl-cart-drawer::backdrop {
   background: rgba(0, 0, 0, 0.55);
+  -webkit-backdrop-filter: blur(3px);
   backdrop-filter: blur(3px);
   opacity: 0;
   transition:
@@ -353,12 +354,29 @@
   word-break: break-word;
 }
 .yl-cart-recipient {
-  font-size: 0.76rem;
-  color: var(--whiskey);
+  font-size: 0.75rem;
+  color: var(--paper-dim);
   display: block;
   margin-top: 2px;
   overflow-wrap: break-word;
   word-break: break-word;
+}
+.yl-cart-badge {
+  display: inline-block;
+  font-size: 0.72rem;
+  color: var(--whiskey);
+  font-weight: 600;
+  margin-top: 2px;
+}
+.yl-cart-price-discount-row {
+  display: flex;
+  align-items: baseline;
+  gap: 4px;
+  justify-content: flex-end;
+}
+.yl-cart-price-strike {
+  color: var(--paper-dim);
+  font-size: 0.85em;
 }
 /* 44x44, the site's tap-target size: the trash icon's button was 22x22 on a
    phone, under WCAG 2.2's 24px minimum (2026-12 rendered audit). The
@@ -408,6 +426,52 @@
   color: var(--paper-dim);
   line-height: 1.2;
 }
+.yl-cart-variant-select {
+  max-width: 100%;
+  width: fit-content;
+  min-height: 36px;
+  padding: 4px 26px 4px 10px;
+  margin-top: 2px;
+  font-size: 0.82rem;
+  font-family: inherit;
+  color: var(--paper);
+  background-color: var(--ink-3);
+  border: 1px solid var(--control-border);
+  border-radius: var(--radius-sm, 6px);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.yl-cart-variant-select:focus-visible {
+  outline: 2px solid var(--whiskey);
+  outline-offset: 2px;
+}
+.yl-cart-save-btn {
+  align-self: flex-start;
+  background: none;
+  border: none;
+  padding: 10px 4px;
+  min-height: 44px;
+  min-width: 44px;
+  font-size: 0.78rem;
+  font-family: inherit;
+  color: var(--paper-dim);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  transition: color 0.15s ease;
+}
+.yl-cart-save-btn:hover {
+  color: var(--whiskey);
+}
+.yl-cart-save-btn:focus-visible {
+  outline: 2px solid var(--whiskey);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
 .yl-cart-actions-row {
   display: flex;
   align-items: center;
@@ -421,7 +485,7 @@
   display: inline-flex;
   align-items: center;
   background: var(--ink-3);
-  border: 1px solid var(--hide);
+  border: 1px solid var(--control-border);
   border-radius: 999px;
   padding: 2px;
   height: 36px;
@@ -478,6 +542,14 @@
     width: 44px;
     height: 44px;
   }
+  .yl-cart-variant-select {
+    min-height: 44px;
+    font-size: 16px;
+  }
+  .yl-cart-save-btn {
+    min-height: 44px;
+    min-width: 44px;
+  }
 }
 .yl-cart-price-block {
   text-align: right;
@@ -500,22 +572,11 @@
 /* Two regions (cart.js render()): `.yl-cart-foot-scroll` carries everything
    a shopper scrolls to, `.yl-cart-foot-dock` the money and the button: one
    compact row each for Subtotal, Shipping and any discount, the estimated
-   total they add up to, and Checkout. The dock once held Share Cart and the
-   fine print as well, with every row at display size -- ~289px pinned inside
-   a 62dvh cap -- and the scroll area came out 12px tall on a landscape
-   phone, 49px on an iPhone SE, so pick-up, the gift note and both code
-   fields could not be reached (red team, 2026-10-09). Then it held only the
-   total, which hid the shipping charge the total already included (2026-12
-   rendered audit). The rows are small on purpose, nothing interactive but
-   Checkout and Undo goes in, and the scroll area has a floor: if the floor
-   and the dock ever outgrow the drawer together, the footer itself scrolls
-   and the sticky dock rides along at its bottom. A phone does not split at
-   all: see the single-scroller block below. */
-/* It takes whatever the lines leave (flex-grow 1) instead of a fixed 62dvh
-   cap, so one line no longer leaves pick-up and the code fields scrolled out
-   of sight under an empty list. With a long cart both shrink in proportion
-   to their content, the lines no further than their one-line floor;
-   scripts/cart-drawer-layout.browser.test.js measures both at eight sizes. */
+   total they add up to, and Checkout. `display: contents` lifts both regions
+   into `.yl-cart-drawer`'s single flex column on every viewport so items and
+   footer controls share one continuous scrollport between the sticky header
+   and sticky dock without nested scroll clipping;
+   scripts/cart-drawer-layout.browser.test.js measures this across viewports. */
 .yl-cart-foot {
   display: contents;
   --yl-cart-foot-pad-b: calc(14px + env(safe-area-inset-bottom, 0px));
@@ -588,18 +649,8 @@
   display: none;
 }
 
-/* Phones (and short windows): no split at all. Two scrollers plus a dock
-   cannot share a phone screen -- on a landscape phone the item list got 32px
-   and the footer 12px, and on a portrait iPhone SE three boxes scrolled
-   inside one another: 211px of list showing 455px of lines, a 144px window
-   on 708px of footer, and a gift-card line clipped at the bottom with no
-   sign there was more (2026-12 rendered audit). So the whole drawer is ONE
-   scroller: a slim header pins to the top, the dock (the money and Checkout)
-   pins to the bottom, and the lines and every footer control scroll between
-   them in a single column, top to bottom. `display: contents` lifts the
-   footer's two regions into the drawer's own flex column, which is what lets
-   the dock stick to the drawer's scrollport at any scroll position rather
-   than only once the footer itself has scrolled into view. */
+/* Phones and short windows: tighter padding and compact header/dock spacing
+   within the same unified single-scroller drawer. */
 @media (max-width: 600px), (max-height: 500px) {
   .yl-cart-drawer {
     scroll-padding-top: 64px;
@@ -693,6 +744,14 @@
 .pdp-express-mount:not([hidden]) {
   margin: 10px 0 6px;
 }
+.yl-cart-express-slot[data-express-loading="true"],
+.pdp-express-mount[data-express-loading="true"] {
+  height: 0;
+  margin: 0;
+  overflow: hidden;
+  opacity: 0;
+  pointer-events: none;
+}
 .yl-cart-upsell {
   margin-bottom: 12px;
   position: relative;
@@ -744,7 +803,7 @@
   background: var(--hide);
   border-radius: 4px;
 }
-.yl-cart-upsell-item {
+.yl-cart-upsell-wrap {
   /* Longhand on purpose: a math function in the `flex` shorthand's basis
      slot is dropped as invalid by the engine, which is how these went back
      to sizing off their own content. */
@@ -758,6 +817,14 @@
      at two lines; this is what lets it. */
   min-width: 0;
   scroll-snap-align: start;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.yl-cart-upsell-item {
+  width: 100%;
+  flex: 1 1 auto;
+  min-width: 0;
   display: flex;
   align-items: center;
   gap: 10px;
@@ -774,6 +841,27 @@
     background 0.2s ease,
     box-shadow 0.2s ease;
   box-shadow: 0 2px 6px rgba(0, 0, 0, 0.2);
+}
+.yl-cart-upsell-variant {
+  width: 100%;
+  min-height: 44px;
+  padding: 6px 8px;
+  border: 1px solid var(--hide);
+  border-radius: 7px;
+  background: var(--ink-2);
+  color: var(--paper);
+  font: inherit;
+  font-size: 1rem;
+  cursor: pointer;
+  text-overflow: ellipsis;
+}
+.yl-cart-upsell-variant:focus-visible {
+  outline: 2px solid var(--whiskey);
+  outline-offset: 1px;
+}
+.yl-cart-upsell-variant:disabled {
+  opacity: 0.6;
+  cursor: default;
 }
 .yl-cart-upsell-item:hover {
   border-color: var(--whiskey);
@@ -856,12 +944,6 @@
   border-radius: 8px;
   overflow: hidden;
 }
-.yl-cart-loyalty-card .yl-cart-points {
-  margin-bottom: 0;
-  border: none;
-  border-bottom: 1px solid oklch(from var(--whiskey) l c h / 0.2);
-  border-radius: 0;
-}
 .yl-cart-wallet-block {
   padding: 8px 12px;
   background: oklch(from var(--whiskey) l c h / 0.04);
@@ -884,73 +966,8 @@
   color: var(--paper);
   font-size: 0.95rem;
 }
-.yl-cart-wallet-redeem-row {
-  display: flex;
-  gap: 8px;
-  margin-top: 8px;
-}
-.yl-cart-redeem-btn {
-  flex: 1 1 auto;
-  padding: 6px 10px;
-  font-size: 0.78rem;
-  font-weight: 600;
-  background: oklch(from var(--whiskey) l c h / 0.15);
-  border: 1px solid oklch(from var(--whiskey) l c h / 0.4);
-  color: var(--whiskey);
-  border-radius: 6px;
-  cursor: pointer;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 5px;
-  transition:
-    background 0.15s ease,
-    color 0.15s ease,
-    border-color 0.15s ease;
-}
-.yl-cart-redeem-btn:hover {
-  background: var(--whiskey);
-  color: var(--ink);
-  border-color: var(--whiskey);
-}
-.yl-cart-wallet-loading {
-  font-size: 0.76rem;
-  color: var(--whiskey);
-  font-style: italic;
-}
-.yl-cart-wallet-needed {
-  margin-top: 6px;
-  font-size: 0.72rem;
-  color: var(--paper-dim);
-  text-align: right;
-}
-.yl-cart-points-error {
-  margin-top: 6px;
-  font-size: 0.75rem;
-  color: var(--error);
-}
 
 /* Points & Nudges */
-.yl-cart-points {
-  font-size: 0.84rem;
-  color: var(--whiskey);
-  background: oklch(from var(--whiskey) l c h / 0.08);
-  border: 1px solid oklch(from var(--whiskey) l c h / 0.25);
-  border-radius: 8px;
-  padding: 8px 12px;
-  margin-bottom: 10px;
-  text-align: center;
-  font-weight: 600;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  line-height: 1.35;
-}
-.yl-cart-points strong {
-  color: var(--paper);
-  font-weight: 700;
-}
 .yl-cart-salve-nudge {
   font-size: 0.82rem;
   color: var(--paper);
@@ -1053,14 +1070,21 @@
   font-size: 1rem;
   background: var(--ink-2);
   color: var(--paper);
-  border: 1px solid var(--hide);
+  border: 1px solid var(--control-border);
   border-radius: 6px;
   cursor: pointer;
   transition: border-color 0.2s ease;
 }
-.yl-cart-pickup-select:focus {
-  outline: none;
+.yl-cart-pickup-select:focus-visible {
+  outline: 2px solid transparent;
+  outline-offset: 2px;
   border-color: var(--whiskey);
+  border-radius: 6px;
+  box-shadow: var(
+    --focus-ring-shadow,
+    0 0 0 2px var(--ink),
+    0 0 0 4px var(--focus-ring, var(--whiskey))
+  );
 }
 /* When and where, for the market chosen above. The option itself is only
    "Market, Dec 13": a full label was cut off mid-date on a phone. */
@@ -1303,18 +1327,6 @@
   align-items: center;
   gap: 6px;
 }
-.yl-cart-gift-toggle {
-  background: none;
-  border: none;
-  color: var(--whiskey);
-  font-size: 0.84rem;
-  font-weight: 600;
-  cursor: pointer;
-  padding: 0;
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-}
 .yl-cart-giftmessage-container {
   margin-top: 8px;
   padding-top: 8px;
@@ -1327,19 +1339,23 @@
   font-family: inherit;
   background: var(--ink-2);
   color: var(--paper);
-  border: 1px solid var(--hide);
+  border: 1px solid var(--control-border);
   border-radius: 6px;
   resize: vertical;
   min-height: 62px;
   line-height: 1.4;
-  transition:
-    border-color 0.2s ease,
-    box-shadow 0.2s ease;
+  transition: border-color 0.2s ease;
 }
-.yl-cart-giftmessage-input:focus {
-  outline: none;
+.yl-cart-giftmessage-input:focus-visible {
+  outline: 2px solid transparent;
+  outline-offset: 2px;
   border-color: var(--whiskey);
-  box-shadow: 0 0 0 2px oklch(from var(--whiskey) l c h / 0.25);
+  border-radius: 6px;
+  box-shadow: var(
+    --focus-ring-shadow,
+    0 0 0 2px var(--ink),
+    0 0 0 4px var(--focus-ring, var(--whiskey))
+  );
 }
 .yl-cart-giftmessage-input::placeholder {
   color: var(--paper-dim);
@@ -1394,12 +1410,19 @@
   text-transform: uppercase;
   background: var(--ink-2);
   color: var(--paper);
-  border: 1px solid var(--hide);
+  border: 1px solid var(--control-border);
   border-radius: 6px;
 }
-.yl-cart-giftcard-input:focus {
-  outline: none;
+.yl-cart-giftcard-input:focus-visible {
+  outline: 2px solid transparent;
+  outline-offset: 2px;
   border-color: var(--whiskey);
+  border-radius: 6px;
+  box-shadow: var(
+    --focus-ring-shadow,
+    0 0 0 2px var(--ink),
+    0 0 0 4px var(--focus-ring, var(--whiskey))
+  );
 }
 .yl-cart-giftcard-btn {
   flex: 0 0 auto;
@@ -1611,13 +1634,6 @@
   outline: 2px solid var(--whiskey);
   outline-offset: 2px;
 }
-.yl-cart-share-toast {
-  display: inline-block;
-  margin-top: 4px;
-  font-size: 0.75rem;
-  color: var(--whiskey);
-  font-weight: 600;
-}
 
 .yl-cart-note {
   margin: 8px 0 0;
@@ -1718,7 +1734,7 @@ html:has(.yl-cart-drawer[data-open="true"]) {
 html[data-yl-scroll-gutter]:has(.yl-cart-drawer:popover-open),
 html[data-yl-scroll-gutter]:has(.yl-cart-drawer[data-open="true"]),
 html[data-yl-scroll-gutter]:has(.yl-embedded-checkout-dialog[open]) {
-  scrollbar-gutter: stable;
+  padding-right: var(--yl-scroll-gutter, 0px);
 }
 
 /* ==========================================================
@@ -1769,22 +1785,10 @@ html[data-yl-scroll-gutter]:has(.yl-embedded-checkout-dialog[open]) {
   flex-shrink: 0;
 }
 
-.yl-cart-trust-note {
-  margin: 5px 0 0;
-  text-align: center;
-  font-size: 0.72rem;
-  line-height: 1.35;
-  color: var(--paper-dim);
-}
-
 @media (max-height: 500px) {
   .yl-cart-trust-badges {
     margin-top: 4px;
     gap: 4px;
-  }
-
-  .yl-cart-trust-note {
-    margin-top: 3px;
   }
 }
 
@@ -1840,15 +1844,6 @@ html:has(.yl-embedded-checkout-dialog[open]) {
   overflow: hidden;
 }
 
-.yl-embedded-checkout-inner {
-  display: flex;
-  flex-direction: column;
-  width: 100%;
-  max-height: min(92dvh, 880px);
-  min-height: 0;
-  overflow: hidden;
-}
-
 .yl-embedded-checkout-head {
   display: flex;
   align-items: center;
@@ -1890,7 +1885,7 @@ html:has(.yl-embedded-checkout-dialog[open]) {
 .yl-embedded-checkout-close:hover {
   color: var(--paper);
   background: var(--ink-3);
-  border-color: var(--hide);
+  border-color: var(--control-border);
 }
 
 .yl-embedded-checkout-close:focus-visible {
@@ -1915,11 +1910,6 @@ html:has(.yl-embedded-checkout-dialog[open]) {
     max-height: 100dvh;
     border-radius: 0;
     border: none;
-  }
-
-  .yl-embedded-checkout-inner {
-    height: 100%;
-    max-height: 100dvh;
   }
 
   .yl-embedded-checkout-head {
@@ -1979,11 +1969,9 @@ html:has(.yl-embedded-checkout-dialog[open]) {
   }
 
   .yl-cart-checkout,
-  .yl-checkout-btn,
   .yl-cart-close,
   .yl-cart-remove,
   .yl-cart-qty-pill button,
-  .yl-cart-redeem-btn,
   .yl-cart-giftcard-btn,
   .yl-cart-share-btn,
   .yl-cart-undo-btn,
@@ -2003,7 +1991,6 @@ html:has(.yl-embedded-checkout-dialog[open]) {
   .yl-cart-giftcard-wrap,
   .yl-cart-seasonal-content,
   .yl-cart-dispatch-badge,
-  .yl-cart-points,
   .yl-cart-salve-nudge,
   .yl-cart-storage-notice,
   .yl-cart-error,

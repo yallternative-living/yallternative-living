@@ -65,8 +65,15 @@
  * records behind /orders.html (workers/state/claims.js, workers/routes/claims.js).
  * v13 (2026-12-24) added promo_redemptions -- D1 redemption tracking for promo
  * codes folded into combined ephemeral Stripe coupons alongside gift cards.
+ * v14 (2026-12-25) added order_change_requests -- non-PII pre-fulfillment
+ * cancel and shipping-address edit requests behind /orders.html
+ * (workers/state/change-requests.js, workers/routes/change-requests.js).
+ * v15 (2026-12-25) added `shipped_at` and `delivery` (`ship`, `pickup`, or
+ * `digital`) to `orders` via additive SCHEMA_ALTERS so /orders.html renders
+ * the same mode-aware fulfillment stepper and shipped date across both lookup
+ * views without losing existing v14 rows.
  */
-export const SCHEMA_VERSION = 13;
+export const SCHEMA_VERSION = 15;
 
 /** Verbatim from workers/schema.sql. Keep the two in sync -- worker-state.test.js compares every statement. */
 export const SCHEMA_STATEMENTS = [
@@ -246,6 +253,8 @@ export const SCHEMA_STATEMENTS = [
   status          TEXT NOT NULL,
   line_items_json TEXT NOT NULL,
   tracking_url    TEXT,
+  shipped_at      TEXT,
+  delivery        TEXT,
   updated_at      INTEGER NOT NULL
 )`,
   `CREATE INDEX IF NOT EXISTS orders_email_hash ON orders (email_hash, created)`,
@@ -300,7 +309,20 @@ export const SCHEMA_STATEMENTS = [
   updated_at  INTEGER NOT NULL
 )`,
   `CREATE INDEX IF NOT EXISTS promo_redemptions_promo ON promo_redemptions (promo_id, state)`,
-  `CREATE INDEX IF NOT EXISTS promo_redemptions_coupon ON promo_redemptions (coupon_id, state)`
+  `CREATE INDEX IF NOT EXISTS promo_redemptions_coupon ON promo_redemptions (coupon_id, state)`,
+  // v14: pre-fulfillment cancel & shipping-address edit requests (see workers/schema.sql)
+  `CREATE TABLE IF NOT EXISTS order_change_requests (
+  id           TEXT PRIMARY KEY,
+  session_id   TEXT NOT NULL,
+  email_hash   TEXT NOT NULL,
+  request_type TEXT NOT NULL CHECK (request_type IN ('cancel_order','edit_address')),
+  status       TEXT NOT NULL DEFAULT 'pending',
+  created_at   INTEGER NOT NULL,
+  updated_at   INTEGER NOT NULL
+)`,
+  `CREATE INDEX IF NOT EXISTS order_change_requests_session ON order_change_requests (session_id, created_at)`,
+  `CREATE INDEX IF NOT EXISTS order_change_requests_email_hash ON order_change_requests (email_hash, created_at)`,
+  `CREATE INDEX IF NOT EXISTS order_change_requests_status ON order_change_requests (status, created_at)`
 ];
 
 /**
@@ -317,7 +339,9 @@ export const SCHEMA_STATEMENTS = [
  */
 export const SCHEMA_ALTERS = [
   `ALTER TABLE inventory ADD COLUMN seed_at INTEGER NOT NULL DEFAULT 0`,
-  `ALTER TABLE inventory ADD COLUMN synced_at INTEGER NOT NULL DEFAULT 0`
+  `ALTER TABLE inventory ADD COLUMN synced_at INTEGER NOT NULL DEFAULT 0`,
+  `ALTER TABLE orders ADD COLUMN shipped_at TEXT`,
+  `ALTER TABLE orders ADD COLUMN delivery TEXT`
 ];
 
 function isDuplicateColumn(err) {

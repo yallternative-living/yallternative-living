@@ -14,6 +14,14 @@
 (function (root) {
   "use strict";
 
+  function imgItemSrc(item) {
+    if (typeof item === "string") return item.trim();
+    if (item && typeof item === "object" && typeof item.photo === "string") {
+      return item.photo.trim();
+    }
+    return "";
+  }
+
   function shopTools(shared) {
     var attrEsc = shared.attrEsc;
     var cssAttrEsc = shared.cssAttrEsc;
@@ -222,7 +230,8 @@
             var chosenId = chosen[s];
             var chosenProd = eligibleMap.get(chosenId);
             var itemThumb =
-              (chosenProd && (chosenProd.image || (chosenProd.images && chosenProd.images[0]))) ||
+              (chosenProd &&
+                (chosenProd.image || (chosenProd.images && imgItemSrc(chosenProd.images[0])))) ||
               "";
             trackerHtml +=
               '<span class="custom-box-slot is-filled">' +
@@ -272,7 +281,7 @@
             .map(function (p) {
               var isOn = chosenSet.has(p.id);
               var atLimit = !isOn && count >= maxItems;
-              var imgUrl = p.image || (p.images && p.images[0]) || "";
+              var imgUrl = p.image || (p.images && imgItemSrc(p.images[0])) || "";
               var catLabel = p.category ? p.category.toUpperCase() : "";
               var boxItemId = "custom-box-item-" + attrEsc(p.id);
               return (
@@ -659,7 +668,7 @@
           : ["quiz-vibe", "quiz-need", "quiz-intent"];
 
       function quizStepEls() {
-        return Array.prototype.slice.call(quizSection.querySelectorAll(".quiz-step"));
+        return Array.from(quizSection.querySelectorAll(".quiz-step"));
       }
 
       /* The answer given to question `idx`, or null. No answer ships checked,
@@ -1093,8 +1102,10 @@
             item.isBundle && Array.isArray(item.productIds) && pMap.get(item.productIds[0]);
           return (
             item.image ||
-            (item.images && item.images[0]) ||
-            (firstBundleProduct && firstBundleProduct.image) ||
+            (item.images && imgItemSrc(item.images[0])) ||
+            (firstBundleProduct &&
+              (firstBundleProduct.image ||
+                (firstBundleProduct.images && imgItemSrc(firstBundleProduct.images[0])))) ||
             "assets/img/logo.png"
           );
         };

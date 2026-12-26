@@ -23,6 +23,8 @@ const fs = require("fs");
 const path = require("path");
 const vm = require("vm");
 const { execSync } = require("child_process");
+const { TOP_PAGES } = require("./lib/site-metadata.js");
+const { emitWorkflowError, extractMentionedPages } = require("./lib/gh-annotations.js");
 
 const ROOT = path.join(__dirname, "..");
 const TOTAL_START_TIME = Date.now();
@@ -589,23 +591,6 @@ function section(title) {
     pass(`Validated ${jsonParsedCount}/${canonicalFiles.length} canonical source JSON data files`);
 
     // 3. JSON-LD structured data validation across all routes
-    const TOP_PAGES = [
-      "index.html",
-      "shop.html",
-      "about.html",
-      "contact.html",
-      "events.html",
-      "faq.html",
-      "privacy.html",
-      "terms.html",
-      "policies.html",
-      "404.html",
-      "thank-you.html",
-      "welcome.html",
-      "journal.html",
-      "reviews.html",
-      "orders.html"
-    ];
     let jsonLdBlockCount = 0;
     const allHtmlPages = [...TOP_PAGES];
 
@@ -850,6 +835,13 @@ function section(title) {
   if (totalFailed > 0) {
     console.error(`\nSmoke test suite failed with ${totalFailed} error(s):`);
     failures.forEach((f) => console.error(`  ✗ ${f}`));
+    const pages = extractMentionedPages(failures);
+    const pageLabel = pages.length ? pages.join(", ") : "site-wide";
+    const summary = failures.slice(0, 3).join("; ");
+    emitWorkflowError(
+      "Smoke test gate failed",
+      `Page: ${pageLabel} - ${summary}${failures.length > 3 ? ` (+${failures.length - 3} more)` : ""}`
+    );
     process.exit(1);
   }
 
@@ -857,5 +849,9 @@ function section(title) {
   process.exit(0);
 })().catch((err) => {
   console.error("Fatal error during smoke test execution:", err);
+  emitWorkflowError(
+    "Smoke test gate failed",
+    `Page: site-wide - Fatal error: ${err && err.message ? err.message : String(err)}`
+  );
   process.exit(1);
 });

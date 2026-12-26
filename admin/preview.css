@@ -263,6 +263,14 @@ body {
   padding-left: 1.35em;
 }
 
+.cms-journal-body ul {
+  list-style: disc;
+}
+
+.cms-journal-body ol {
+  list-style: decimal;
+}
+
 .cms-journal-body li {
   margin-bottom: 0.35em;
 }
@@ -272,4 +280,677 @@ body {
   text-decoration: underline;
   cursor: default;
   pointer-events: none;
+}
+
+.cms-journal-body hr,
+.cms-journal-hr {
+  border: 0;
+  border-top: 1px solid var(--hide);
+  margin: 1.5em 0;
+}
+
+/* =========================================================
+   Collapsible PDP Detail Preview (below Product Card)
+   ========================================================= */
+
+.cms-pdp-details {
+  margin-top: 16px;
+  background: var(--card-bg);
+  color: var(--paper);
+  border: 1px solid var(--hide);
+  border-radius: 12px;
+  overflow: hidden;
+}
+
+.cms-pdp-summary {
+  padding: 12px 16px;
+  font-size: 0.78rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--whiskey);
+  cursor: pointer;
+  user-select: none;
+  background: var(--ink-2);
+}
+
+.cms-pdp-body {
+  padding: 14px 16px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.cms-pdp-block {
+  padding-top: 10px;
+  border-top: 1px solid var(--hide);
+}
+
+.cms-pdp-block:first-child {
+  padding-top: 0;
+  border-top: none;
+}
+
+.cms-pdp-heading {
+  margin: 0 0 6px;
+  font-size: 0.78rem;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--whiskey);
+}
+
+.cms-pdp-note-row,
+.cms-pdp-copy {
+  margin: 0 0 6px;
+  font-size: 0.86rem;
+  line-height: 1.5;
+  color: var(--paper);
+}
+
+.cms-pdp-intensity {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 6px;
+  font-size: 0.8rem;
+  color: var(--paper-dim);
+}
+
+.cms-intensity-dots {
+  display: inline-flex;
+  gap: 4px;
+}
+
+.cms-intensity-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--hide);
+}
+
+.cms-intensity-dot.is-filled {
+  background: var(--whiskey);
+}
+
+.cms-size-chart-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.78rem;
+  margin-top: 6px;
+}
+
+.cms-size-chart-table th,
+.cms-size-chart-table td {
+  text-align: left;
+  padding: 5px 6px;
+  border-bottom: 1px solid var(--hide);
+  color: var(--paper);
+}
+
+.cms-size-chart-table th {
+  color: var(--paper-dim);
+  font-weight: 700;
+  text-transform: uppercase;
+  font-size: 0.7rem;
+}
+
+.cms-pdp-chips,
+.cms-chip-list,
+.cms-stat-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.cms-allergen-pill,
+.cms-pair-pill,
+.cms-filter-chip,
+.cms-stat-pill {
+  font-size: 0.74rem;
+  font-weight: 600;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: var(--ink-3);
+  border: 1px solid var(--hide);
+  color: var(--paper);
+}
+
+.cms-stat-pill.is-muted {
+  opacity: 0.55;
+}
+
+.cms-badge-sale-chip {
+  font-size: 0.72rem;
+  font-weight: 700;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: rgba(122, 38, 58, 0.22);
+  border: 1px solid rgba(214, 155, 92, 0.45);
+  color: var(--whiskey);
+}
+
+/* =========================================================
+   Journal Featured Product Card
+   ========================================================= */
+
+.cms-journal-featured {
+  margin-top: 24px;
+  padding: 18px;
+  border-radius: 12px;
+  background: var(--ink-2);
+  border: 1px solid var(--hide);
+}
+
+.cms-journal-featured-header {
+  margin-bottom: 12px;
+}
+
+.cms-journal-featured-header h4 {
+  margin: 6px 0 0;
+  font-family: var(--font-heading, Georgia, serif);
+  font-size: 1.08rem;
+  color: var(--paper);
+}
+
+.cms-journal-featured-pill {
+  display: inline-block;
+  font-size: 0.68rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--whiskey);
+}
+
+.cms-journal-featured-body {
+  display: flex;
+  gap: 14px;
+  align-items: flex-start;
+}
+
+.cms-journal-featured-thumb {
+  width: 88px;
+  height: 88px;
+  border-radius: 10px;
+  object-fit: cover;
+  flex-shrink: 0;
+  border: 1px solid var(--hide);
+}
+
+.cms-journal-featured-details {
+  flex: 1;
+  min-width: 0;
+}
+
+.cms-journal-featured-badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 6px;
+}
+
+.cms-journal-featured-title {
+  margin: 0 0 6px;
+  font-size: 1rem;
+  color: var(--paper);
+}
+
+.cms-journal-featured-blurb,
+.cms-journal-featured-note {
+  margin: 0 0 10px;
+  font-size: 0.85rem;
+  line-height: 1.5;
+  color: var(--paper-dim);
+}
+
+.cms-journal-featured-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.cms-preview-inert-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: default;
+  pointer-events: none;
+  opacity: 0.9;
+}
+
+/* =========================================================
+   Singleton Preview Layouts (All 6 Singletons)
+   ========================================================= */
+
+.cms-singleton-preview {
+  width: 100%;
+  max-width: 640px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.cms-section-card {
+  background: var(--card-bg);
+  color: var(--paper);
+  border: 1px solid var(--hide);
+  border-radius: 14px;
+  padding: 20px 22px;
+  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.16);
+}
+
+.cms-section-eyebrow {
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--whiskey);
+  margin-bottom: 6px;
+}
+
+.cms-section-title {
+  margin: 0 0 12px;
+  font-family: var(--font-heading, Georgia, serif);
+  font-size: 1.38rem;
+  line-height: 1.25;
+  color: var(--paper);
+}
+
+.cms-section-subtitle {
+  margin: 0 0 10px;
+  font-family: var(--font-heading, Georgia, serif);
+  font-size: 1.1rem;
+  color: var(--paper);
+}
+
+.cms-subblock {
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid var(--hide);
+}
+
+.cms-muted-note {
+  margin: 8px 0 0;
+  font-size: 0.84rem;
+  line-height: 1.5;
+  color: var(--paper-dim);
+}
+
+.cms-card-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 12px;
+  margin-top: 10px;
+}
+
+.cms-mini-card,
+.cms-event-card,
+.cms-review-card {
+  background: var(--ink-2);
+  border: 1px solid var(--hide);
+  border-radius: 10px;
+  padding: 12px 14px;
+}
+
+.cms-mini-card-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 8px;
+  margin-bottom: 4px;
+}
+
+.cms-mini-card-meta {
+  font-size: 0.76rem;
+  color: var(--whiskey);
+  margin-bottom: 6px;
+}
+
+.cms-mini-card-copy {
+  margin: 6px 0 0;
+  font-size: 0.83rem;
+  line-height: 1.5;
+  color: var(--paper-dim);
+}
+
+.cms-milestone-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 12px;
+}
+
+.cms-milestone-item {
+  font-size: 0.84rem;
+  padding: 6px 10px;
+  border-radius: 8px;
+  background: var(--ink-2);
+  border: 1px solid var(--hide);
+}
+
+.cms-faq-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.cms-faq-item {
+  background: var(--ink-2);
+  border: 1px solid var(--hide);
+  border-radius: 8px;
+  padding: 8px 12px;
+  font-size: 0.85rem;
+}
+
+.cms-faq-item summary {
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.cms-faq-item p {
+  margin: 8px 0 2px;
+  color: var(--paper-dim);
+  line-height: 1.5;
+}
+
+.cms-event-card.is-past {
+  opacity: 0.78;
+}
+
+.cms-event-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+
+.cms-event-name {
+  margin: 0 0 4px;
+  font-size: 0.98rem;
+  color: var(--paper);
+}
+
+.cms-event-date {
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: var(--whiskey);
+  margin-bottom: 4px;
+}
+
+.cms-event-place {
+  font-size: 0.8rem;
+  color: var(--paper-dim);
+}
+
+.cms-event-includes {
+  margin: 8px 0 0;
+  padding-left: 1.15em;
+  font-size: 0.8rem;
+  color: var(--paper);
+}
+
+.cms-review-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 8px;
+}
+
+.cms-review-stars {
+  color: var(--whiskey);
+  letter-spacing: 0.05em;
+}
+
+.cms-review-quote {
+  margin: 0 0 8px;
+  font-size: 0.86rem;
+  line-height: 1.55;
+  color: var(--paper);
+}
+
+.cms-review-meta {
+  font-size: 0.76rem;
+  color: var(--paper-dim);
+}
+
+.cms-owner-reply {
+  margin-top: 8px;
+  padding: 8px 10px;
+  border-left: 3px solid var(--whiskey);
+  background: var(--ink-3);
+  border-radius: 6px;
+  font-size: 0.8rem;
+  color: var(--paper);
+}
+
+.cms-banner-bar {
+  padding: 10px 14px;
+  border-radius: 10px;
+  font-size: 0.84rem;
+  border: 1px solid var(--hide);
+}
+
+.cms-banner-announcement {
+  background: #7a263a;
+  color: #ffffff;
+  border-color: rgba(255, 255, 255, 0.16);
+}
+
+.cms-banner-seasonal {
+  background: rgba(214, 155, 92, 0.16);
+  color: var(--paper);
+  border-color: rgba(214, 155, 92, 0.45);
+}
+
+.cms-banner-draft {
+  background: rgba(214, 155, 92, 0.2);
+  color: var(--paper);
+  border: 1px solid rgba(214, 155, 92, 0.55);
+  border-radius: 0;
+  border-left: 0;
+  border-right: 0;
+  border-top: 0;
+  padding: 12px 18px;
+}
+
+.cms-preview-wrapper[data-preview-theme="light"] .cms-banner-draft {
+  background: #fff3dc;
+  color: #4a2e08;
+  border-color: #d69b5c;
+}
+
+.cms-section-tabs {
+  width: 100%;
+  max-width: 640px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 14px;
+}
+
+.cms-section-tab {
+  border: 1px solid var(--hide);
+  background: var(--ink-2);
+  color: var(--paper-dim);
+  font-family: inherit;
+  font-size: 0.74rem;
+  font-weight: 600;
+  padding: 5px 11px;
+  border-radius: 999px;
+  cursor: pointer;
+  transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+}
+
+.cms-section-tab:hover {
+  color: var(--paper);
+  border-color: var(--whiskey);
+}
+
+.cms-section-tab.is-active {
+  background: #7a263a;
+  border-color: #7a263a;
+  color: #ffffff;
+}
+
+.cms-content-group {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.cms-flag-groups {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.cms-flag-group-title {
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--paper-dim);
+  margin-bottom: 6px;
+}
+
+.cms-event-thumb {
+  width: 100%;
+  height: 140px;
+  object-fit: cover;
+  border-radius: 8px;
+  margin-bottom: 10px;
+  display: block;
+  border: 1px solid var(--hide);
+}
+
+.cms-event-spots {
+  margin: 10px 0 6px;
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: var(--paper-dim);
+}
+
+.cms-event-spots.is-low-stock {
+  color: var(--whiskey);
+}
+
+.cms-event-spots.is-sold-out {
+  color: #e06c75;
+}
+
+.cms-preview-wrapper[data-preview-theme="light"] .cms-event-spots.is-sold-out {
+  color: var(--error, #a82424);
+}
+
+.cms-preview-inert-btn.is-disabled {
+  opacity: 0.55;
+  filter: grayscale(0.4);
+}
+
+.cms-about-images {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+  gap: 10px;
+  margin: 10px 0;
+}
+
+.cms-about-thumb {
+  width: 100%;
+  max-height: 160px;
+  object-fit: cover;
+  border-radius: 8px;
+  border: 1px solid var(--hide);
+  display: block;
+}
+
+.cms-brand-logo-thumb {
+  max-height: 44px;
+  width: auto;
+  object-fit: contain;
+  display: block;
+}
+
+.cms-quote-box {
+  margin: 10px 0 0;
+  padding: 10px 14px;
+  border-left: 3px solid var(--whiskey);
+  background: var(--ink-2);
+  border-radius: 6px;
+  font-size: 0.85rem;
+  font-style: italic;
+  color: var(--paper-dim);
+}
+
+.cms-hero-img {
+  width: 100%;
+  max-height: 210px;
+  object-fit: cover;
+  border-radius: 10px;
+  margin-bottom: 14px;
+  display: block;
+}
+
+.cms-hero-title {
+  margin: 0 0 8px;
+  font-family: var(--font-heading, Georgia, serif);
+  font-size: 1.55rem;
+  line-height: 1.2;
+  color: var(--paper);
+}
+
+.cms-hero-sub {
+  margin: 0 0 12px;
+  font-size: 0.92rem;
+  line-height: 1.55;
+  color: var(--paper-dim);
+}
+
+.cms-quiz-step {
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid var(--hide);
+}
+
+.cms-quiz-step-title {
+  margin: 0 0 8px;
+  font-size: 0.94rem;
+  color: var(--paper);
+}
+
+.cms-social-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+  gap: 12px;
+}
+
+.cms-social-card {
+  background: var(--ink-2);
+  border: 1px solid var(--hide);
+  border-radius: 10px;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+
+.cms-social-img {
+  width: 100%;
+  aspect-ratio: 1 / 1;
+  object-fit: cover;
+  display: block;
+}
+
+.cms-social-body {
+  padding: 10px 12px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.cms-social-handle {
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: var(--whiskey);
 }

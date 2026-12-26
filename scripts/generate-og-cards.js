@@ -15,6 +15,7 @@
 const fs = require("fs");
 const path = require("path");
 const sharp = require("sharp");
+const { productImageSrc } = require("./lib/site-metadata.js");
 
 const ROOT = path.resolve(__dirname, "..");
 const OUT_DIR = path.join(ROOT, "assets/img/og");
@@ -50,6 +51,12 @@ function wrapLines(text, maxChars, maxLines) {
     lines[maxLines - 1] = lines[maxLines - 1].replace(/\W+$/, "").slice(0, maxChars - 1) + "…";
   }
   return lines;
+}
+
+function resolveProductImage(p) {
+  const firstGallery = p && Array.isArray(p.images) ? productImageSrc(p.images[0]) : "";
+  const primary = p && typeof p.image === "string" ? p.image.trim() : "";
+  return firstGallery || primary || "assets/img/og-image.jpg";
 }
 
 function resolveRasterPath(imgPath) {
@@ -197,7 +204,7 @@ async function generateAllOgCards() {
     if (avg && count > 0) metaParts.push(`★ ${avg} (${count} review${count === 1 ? "" : "s"})`);
     if (p.size) metaParts.push(p.size);
 
-    const img = (Array.isArray(p.images) && p.images[0]) || p.image || "assets/img/og-image.jpg";
+    const img = resolveProductImage(p);
     results.push(
       await composeCard({
         slug: p.id,
@@ -228,7 +235,14 @@ async function generateAllOgCards() {
   return results;
 }
 
-module.exports = { generateAllOgCards, composeCard, wrapLines };
+module.exports = {
+  generateAllOgCards,
+  composeCard,
+  wrapLines,
+  extractImagePath: productImageSrc,
+  resolveProductImage,
+  resolveRasterPath
+};
 
 if (require.main === module) {
   generateAllOgCards()

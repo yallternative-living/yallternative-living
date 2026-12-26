@@ -149,5 +149,50 @@ assert(writtenData.posts[0].id === "ugc-1", "Populates missing id");
 assert(writtenData.posts[0].handle === "@yallternativeliving", "Populates missing handle");
 restoreMocks();
 
+/* Test Case 5: Profile-root URLs trigger a warning while empty URLs and /p/ or /reel/ permalinks do not. */
+setupMocks();
+const urlCheckData = {
+  posts: [
+    {
+      id: "profile-post",
+      image: "assets/img/valid1.jpg",
+      url: "https://www.instagram.com/yallternativeliving"
+    },
+    {
+      id: "spotlight-post",
+      image: "assets/img/valid1.jpg",
+      url: ""
+    },
+    {
+      id: "real-post",
+      image: "assets/img/valid1.jpg",
+      url: "https://www.instagram.com/p/ABC123/"
+    },
+    {
+      id: "real-reel",
+      image: "assets/img/valid1.jpg",
+      url: "https://instagram.com/reel/XYZ789"
+    }
+  ]
+};
+fs.existsSync = (p) => {
+  if (p === feedPath) return true;
+  if (p.includes("valid1.jpg")) return true;
+  return originalExistsSync(p);
+};
+fs.readFileSync = (p, enc) => {
+  if (p === feedPath) return JSON.stringify(urlCheckData);
+  return originalReadFileSync(p, enc);
+};
+fs.writeFileSync = (p, data) => {
+  writes[p] = data;
+};
+syncSocialFeed();
+assert(
+  warns.length === 1 && warns[0].includes("profile root") && warns[0].includes("profile-post"),
+  "Warns when a static post URL points to an Instagram profile root instead of a specific post permalink"
+);
+restoreMocks();
+
 originalLog(`\nsync-social-feed.test.js: ${passed} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);
