@@ -13446,6 +13446,7 @@
       ) {
         lastFocusedElement.focus();
       }
+      lastFocusedElement = null;
       modal._ylCartHandoff = false;
     }
 
@@ -13454,8 +13455,8 @@
         modal.close();
       } else {
         modal.removeAttribute("open");
-        onSearchModalClosed();
       }
+      onSearchModalClosed();
     }
 
     modal.addEventListener("close", onSearchModalClosed);

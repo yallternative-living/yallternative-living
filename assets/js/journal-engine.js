@@ -312,7 +312,7 @@
             priceAttr +
             '" ' +
             '            data-item-image="' +
-            attrEsc(featImg) +
+            attrEsc(featProd.image) +
             '" ' +
             '            data-item-categories="' +
             attrEsc(featProd.category || "") +
