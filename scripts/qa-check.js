@@ -6996,6 +6996,164 @@ section("Localization: dictionary coverage");
     }
   });
 
+  /* Interactive storefront controls localization parity gate:
+     Every tracked FAQ, cart, wishlist, and review key must exist in both en.json
+     and es.json, differ from English in es.json, and remain wired in its target
+     interactive module. */
+  var INTERACTIVE_PARITY_SPECS = [
+    {
+      surface: "FAQ filter toolbar (build-site-data.js)",
+      file: "scripts/build-site-data.js",
+      keys: [
+        "faq.searchLabel",
+        "faq.searchPlaceholder",
+        "faq.filterByTopic",
+        "faq.catShippingMarkets",
+        "faq.catReturnsOrders",
+        "faq.catPaymentsGiftCards",
+        "faq.catProductsIngredients",
+        "faq.noMatch",
+        "faq.showAll",
+        "tpl.faqShowing",
+        "tpl.faqShowingOne"
+      ]
+    },
+    {
+      surface: "FAQ filter runtime (faq-filter.js)",
+      file: "assets/js/faq-filter.js",
+      keys: ["tpl.faqShowing", "tpl.faqShowingOne"]
+    },
+    {
+      surface: "Cart drawer milestones & options (cart.js)",
+      file: "assets/js/cart.js",
+      keys: [
+        "cart.freeTrackedShipping",
+        "cart.freePocketSalve",
+        "cart.milestoneFreeShipping",
+        "cart.milestoneFreePocketSalve",
+        "tpl.cartMilestoneFreeItem",
+        "cart.optionsTitle",
+        "cart.optionsSub",
+        "cart.optGiftCard",
+        "tpl.cartOptGiftCards",
+        "cart.optPromo",
+        "cart.optGift",
+        "cart.optPickup"
+      ]
+    },
+    {
+      surface: "Wishlist drawer & photo validation (main.js)",
+      file: "assets/js/main.js",
+      keys: [
+        "wish.title",
+        "wish.close",
+        "wish.viewCartCheckout",
+        "wish.share",
+        "wish.linkCopied",
+        "wish.copyPrompt",
+        "wish.storageNote",
+        "tpl.reviewPhotoMaxCount",
+        "reviews.photoInvalidType",
+        "reviews.photoEmpty",
+        "reviews.photoTooLarge",
+        "reviews.photoTotalTooLarge"
+      ]
+    },
+    {
+      surface: "Reviews page form (reviews.html)",
+      file: "reviews.html",
+      keys: [
+        "reviews.opt5Stars",
+        "reviews.opt4Stars",
+        "reviews.opt3Stars",
+        "reviews.opt2Stars",
+        "reviews.opt1Star",
+        "reviews.photosLabel",
+        "reviews.photosOptional",
+        "reviews.photosHint"
+      ]
+    },
+    {
+      surface: "Product review form generator (build-site-data.js)",
+      file: "scripts/build-site-data.js",
+      keys: [
+        "reviews.selectRating",
+        "reviews.star5",
+        "reviews.star4",
+        "reviews.star3",
+        "reviews.star2",
+        "reviews.star1",
+        "reviews.photosLabel",
+        "reviews.photosOptional",
+        "reviews.photosHint"
+      ]
+    },
+    {
+      surface: "Reviews engine (reviews-engine.js)",
+      file: "assets/js/reviews-engine.js",
+      keys: [
+        "reviews.aCustomer",
+        "reviews.customerPhotos",
+        "tpl.reviewPhotoAlt",
+        "tpl.reviewPhotoAltMulti",
+        "tpl.reviewPhotoAltProd",
+        "tpl.reviewPhotoAltProdMulti",
+        "tpl.reviewViewPhoto",
+        "tpl.reviewViewPhotoMulti",
+        "tpl.reviewsShowing",
+        "tpl.reviewsShowingOne",
+        "tpl.reviewsShowingQuery",
+        "tpl.reviewsShowingQueryOne",
+        "tpl.reviewsShowingRating",
+        "tpl.reviewsShowingRatingOne",
+        "tpl.reviewsShowingQueryRating",
+        "tpl.reviewsShowingQueryRatingOne"
+      ]
+    }
+  ];
+
+  var parityCheckedKeys = 0;
+  var parityFailures = [];
+  INTERACTIVE_PARITY_SPECS.forEach(function (spec) {
+    var srcPath = path.join(ROOT, spec.file);
+    var srcText = "";
+    try {
+      srcText = fs.readFileSync(srcPath, "utf8");
+    } catch (err) {
+      parityFailures.push(spec.surface + ": unreadable " + spec.file + " (" + err.message + ")");
+      return;
+    }
+    spec.keys.forEach(function (key) {
+      parityCheckedKeys++;
+      var enVal = locales.en.phrases[key];
+      var esVal = locales.es.phrases[key];
+      if (typeof enVal !== "string" || !enVal.trim()) {
+        parityFailures.push(spec.surface + ": '" + key + "' missing in en.json");
+      }
+      if (typeof esVal !== "string" || !esVal.trim()) {
+        parityFailures.push(spec.surface + ": '" + key + "' missing in es.json");
+      } else if (esVal === enVal) {
+        parityFailures.push(spec.surface + ": '" + key + "' in es.json is identical to English");
+      }
+      if (srcText.indexOf(key) === -1) {
+        parityFailures.push(spec.surface + ": '" + key + "' is no longer wired in " + spec.file);
+      }
+    });
+  });
+
+  if (parityCheckedKeys > 0 && parityFailures.length === 0) {
+    ok(
+      "interactive storefront localization parity: all " +
+        parityCheckedKeys +
+        " tracked FAQ/cart/wishlist/review key check(s) exist in es.json, differ from English, and are wired"
+    );
+  } else {
+    fail(
+      "interactive storefront localization parity",
+      parityFailures.length ? parityFailures.join("; ") : "no interactive parity keys were checked"
+    );
+  }
+
   /* The two legal pages carry a visible notice stating that the English text
      governs if any interpretation conflict occurs. Asserted on the built HTML
      rather than on a template, because it is the shipped page a shopper reads. */

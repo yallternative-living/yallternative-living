@@ -3146,16 +3146,30 @@
                   : m.icon === "heart"
                     ? cartSvg("heart", 12)
                     : cartSvg("truck", 12);
-            var shortLabel = String(m.reward || "")
-              .replace(/^Free\s+Tracked\s+Shipping$/i, "Free shipping")
-              .replace(/^Free\s+Handcrafted\s+/i, "Free ");
+            var rawReward = String(m.reward || "");
+            var rewardTitle = /^Free\s+Tracked\s+Shipping$/i.test(rawReward)
+              ? tr("cart.freeTrackedShipping", null, rawReward)
+              : /^Free\s+Handcrafted\s+Pocket\s+Salve$/i.test(rawReward)
+                ? tr("cart.freePocketSalve", null, rawReward)
+                : rawReward;
+            var shortLabel = /^Free\s+Tracked\s+Shipping$/i.test(rawReward)
+              ? tr("cart.milestoneFreeShipping", null, "Free shipping")
+              : /^Free\s+Handcrafted\s+Pocket\s+Salve$/i.test(rawReward)
+                ? tr("cart.milestoneFreePocketSalve", null, "Free Pocket Salve")
+                : /^Free\s+Handcrafted\s+/i.test(rawReward)
+                  ? tr(
+                      "tpl.cartMilestoneFreeItem",
+                      { item: rawReward.replace(/^Free\s+Handcrafted\s+/i, "") },
+                      rawReward.replace(/^Free\s+Handcrafted\s+/i, "Free ")
+                    )
+                  : rawReward;
             return (
               '<div class="yl-cart-milestone-pin' +
               (isReached ? " is-reached" : "") +
               '" style="left:' +
               pinPos.toFixed(2) +
               '%" title="' +
-              escapeHtml(m.reward) +
+              escapeHtml(rewardTitle) +
               '">' +
               pinIcon +
               "<span>$" +
@@ -3640,15 +3654,19 @@
     if (state.appliedGiftCards.length) {
       activeOpts.push(
         state.appliedGiftCards.length > 1
-          ? "Gift cards (" + state.appliedGiftCards.length + ")"
-          : "Gift card"
+          ? tr(
+              "tpl.cartOptGiftCards",
+              { count: state.appliedGiftCards.length },
+              "Gift cards (" + state.appliedGiftCards.length + ")"
+            )
+          : tr("cart.optGiftCard", null, "Gift card")
       );
     }
-    if (state.appliedPromo) activeOpts.push("Promo");
+    if (state.appliedPromo) activeOpts.push(tr("cart.optPromo", null, "Promo"));
     if (state.isGiftOrder || (state.giftMessage && state.giftMessage.trim())) {
-      activeOpts.push("Gift");
+      activeOpts.push(tr("cart.optGift", null, "Gift"));
     }
-    if (hasPhysical && state.isPickup) activeOpts.push("Pickup");
+    if (hasPhysical && state.isPickup) activeOpts.push(tr("cart.optPickup", null, "Pickup"));
     var hasActiveOption =
       activeOpts.length > 0 || state.giftCardOpen || state.promoOpen || !!state.shareCartNotice;
     var optionsExpanded = state.optionsOpen === null ? hasActiveOption : !!state.optionsOpen;
@@ -3660,8 +3678,12 @@
       (optionsExpanded ? "true" : "false") +
       '" aria-controls="yl-cart-options-panel">' +
       '<span class="yl-cart-options-head">' +
-      '<span class="yl-cart-options-title">Order options &amp; codes</span>' +
-      '<span class="yl-cart-options-sub">Gift card, promo, gift note, pickup, share</span>' +
+      '<span class="yl-cart-options-title">' +
+      escapeHtml(tr("cart.optionsTitle", null, "Order options & codes")) +
+      "</span>" +
+      '<span class="yl-cart-options-sub">' +
+      escapeHtml(tr("cart.optionsSub", null, "Gift card, promo, gift note, pickup, share")) +
+      "</span>" +
       "</span>" +
       (activeOpts.length
         ? '<span class="yl-cart-options-badge">' + escapeHtml(activeOpts.join(" · ")) + "</span>"
@@ -5510,12 +5532,16 @@
     }
 
     if (urlPromo) pendingPromo(urlPromo);
-    if (siteCfg.enableShareCart !== false) restoreCartFromUrl();
+    restoreCartFromUrl();
     if (siteCfg.enablePromoCodes !== false) {
       var staged = pendingPromo();
       if (urlPromo && staged === urlPromo) checkAndApplyPromoCode(urlPromo, 1);
       else if (staged && state.items.length) applyPendingPromo();
     }
+
+    document.addEventListener("yl-language-changed", () => {
+      if (drawerIsOpen) render();
+    });
 
     // Add to Cart (buttons keep their existing classes/attributes --
     // .yl-add-item is a holdover name for "the add-to-cart button class,"

@@ -5029,41 +5029,56 @@ function buildSiteData() {
       faqCategories.push(cat);
     }
   });
+  const faqCategoryKeyMap = {
+    "Shipping & Markets": "faq.catShippingMarkets",
+    "Returns & Orders": "faq.catReturnsOrders",
+    "Payments & Gift Cards": "faq.catPaymentsGiftCards",
+    "Products & Ingredients": "faq.catProductsIngredients"
+  };
   const faqFilterPillsHtml = [
-    '          <button type="button" class="filter-pill active" data-faq-filter="all" aria-pressed="true">All</button>'
+    '          <button type="button" class="filter-pill active" data-faq-filter="all" aria-pressed="true" data-i18n="shop.all">All</button>'
   ]
     .concat(
       faqCategories.map(function (cat) {
         const escCat = escapeHtml(cat);
+        const catKey = faqCategoryKeyMap[cat];
+        const i18nAttr = catKey ? ' data-i18n="' + catKey + '"' : "";
         return (
           '          <button type="button" class="filter-pill" data-faq-filter="' +
           escCat +
-          '" aria-pressed="false">' +
+          '" aria-pressed="false"' +
+          i18nAttr +
+          ">" +
           escCat +
           "</button>"
         );
       })
     )
     .join("\n");
+  const faqCountTpl = FAQ.length === 1 ? "tpl.faqShowingOne" : "tpl.faqShowing";
   const faqCountLabel =
     "Showing " + FAQ.length + " of " + FAQ.length + (FAQ.length === 1 ? " question" : " questions");
   const faqFiltersHtml =
     '      <div class="faq-filters" id="faqFilters" hidden>\n' +
     '        <div class="faq-filter-search">\n' +
-    '          <label class="sr-only" for="faqSearchInput">Search frequently asked questions</label>\n' +
-    '          <input type="search" id="faqSearchInput" name="faq-search" class="faq-search-input" placeholder="Search questions (e.g. shipping, returns, almond, gift card)..." autocomplete="off">\n' +
+    '          <label class="sr-only" for="faqSearchInput" data-i18n="faq.searchLabel">Search frequently asked questions</label>\n' +
+    '          <input type="search" id="faqSearchInput" name="faq-search" class="faq-search-input" placeholder="Search questions (e.g. shipping, returns, almond, gift card)..." data-i18n-placeholder="faq.searchPlaceholder" autocomplete="off">\n' +
     "        </div>\n" +
-    '        <div class="filter-row faq-filter-pills" role="group" aria-label="Filter questions by topic">\n' +
+    '        <div class="filter-row faq-filter-pills" role="group" aria-label="Filter questions by topic" data-i18n-aria-label="faq.filterByTopic">\n' +
     faqFilterPillsHtml +
     "\n        </div>\n" +
-    '        <p class="faq-filter-count" id="faqFilterCount" aria-live="polite" aria-atomic="true">' +
+    '        <p class="faq-filter-count" id="faqFilterCount" aria-live="polite" aria-atomic="true" data-i18n-tpl="' +
+    faqCountTpl +
+    '" data-i18n-vars="' +
+    i18nVarsAttr({ visible: FAQ.length, total: FAQ.length }) +
+    '">' +
     faqCountLabel +
     "</p>\n" +
     '        <div class="faq-empty" id="faqEmptyState" hidden>\n' +
-    "          <p>No questions match your filter.</p>\n" +
+    '          <p data-i18n="faq.noMatch">No questions match your filter.</p>\n' +
     '          <div class="faq-empty-actions">\n' +
-    '            <button type="button" class="btn btn-outline" id="faqResetBtn">Show all questions</button>\n' +
-    '            <a class="btn btn-primary" href="contact.html">Contact Us</a>\n' +
+    '            <button type="button" class="btn btn-outline" id="faqResetBtn" data-i18n="faq.showAll">Show all questions</button>\n' +
+    '            <a class="btn btn-primary" href="contact.html" data-i18n="faq.contactUs">Contact Us</a>\n' +
     "          </div>\n" +
     "        </div>\n" +
     "      </div>";
@@ -10319,13 +10334,13 @@ function renderPdpReviewsHtml(p, reviews, options) {
     '            <div class="field"><label for="review_name">Name or handle</label><input type="text" id="review_name" name="name" required autocomplete="name" placeholder="Your name or @handle"></div>\n' +
     '            <div class="field"><label for="review_email">Email <small class="muted">(never published)</small></label><input type="email" id="review_email" name="email" autocomplete="email" placeholder="you@email.com"></div>\n' +
     "          </div>\n" +
-    '          <div class="field"><label for="review_rating">Rating</label><select id="review_rating" name="rating" required><option value="">Select a rating</option><option value="5">★★★★★ (5: loved it)</option><option value="4">★★★★☆ (4: really good)</option><option value="3">★★★☆☆ (3: it\'s fine)</option><option value="2">★★☆☆☆ (2: not great)</option><option value="1">★☆☆☆☆ (1: disappointed)</option></select></div>\n' +
+    '          <div class="field"><label for="review_rating">Rating</label><select id="review_rating" name="rating" required><option value="" data-i18n="reviews.selectRating">Select a rating</option><option value="5" data-i18n="reviews.star5">★★★★★ (5: loved it)</option><option value="4" data-i18n="reviews.star4">★★★★☆ (4: really good)</option><option value="3" data-i18n="reviews.star3">★★★☆☆ (3: it\'s fine)</option><option value="2" data-i18n="reviews.star2">★★☆☆☆ (2: not great)</option><option value="1" data-i18n="reviews.star1">★☆☆☆☆ (1: disappointed)</option></select></div>\n' +
     '          <div class="field field-wide"><label for="review_text">Your review</label><textarea id="review_text" name="review" rows="4" required maxlength="1000" placeholder="' +
     (p.id === "yallternative-gift-card"
       ? "How was sending or redeeming your gift card?"
       : "How did it feel, smell, or hold up?") +
     '"></textarea></div>\n' +
-    '          <div class="field field-wide"><label for="review_photos">Photos <small class="muted">(optional, up to 3)</small></label><input type="file" id="review_photos" name="photos" accept="image/jpeg,image/png,image/webp" multiple aria-describedby="review_photos_hint"><p id="review_photos_hint" class="review-form-note">Optional: JPEG, PNG, or WebP. Up to 3 photos, max 4 MB each (10 MB total). Reviewed before publishing.</p><p id="review_photos_error" class="review-photo-error" role="alert" hidden></p></div>\n' +
+    '          <div class="field field-wide"><label for="review_photos"><span data-i18n="reviews.photosLabel">Photos</span> <small class="muted" data-i18n="reviews.photosOptional">(optional, up to 3)</small></label><input type="file" id="review_photos" name="photos" accept="image/jpeg,image/png,image/webp" multiple aria-describedby="review_photos_hint"><p id="review_photos_hint" class="review-form-note" data-i18n="reviews.photosHint">Optional: JPEG, PNG, or WebP. Up to 3 photos, max 4 MB each (10 MB total). Reviewed before publishing.</p><p id="review_photos_error" class="review-photo-error" role="alert" hidden></p></div>\n' +
     '          <button class="btn btn-primary" type="submit">Submit review</button>\n' +
     '          <div class="form-hp" aria-hidden="true" inert>\n' +
     '            <label for="review_website">Leave this field blank</label>\n' +
