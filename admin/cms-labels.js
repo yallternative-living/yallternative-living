@@ -1385,6 +1385,9 @@
         } else if (publishState.mode === "publishing" || publishState.mode === "waiting") {
           if (summary.count === 0) {
             invalidateValidationContext();
+            latestPendingRefs = [];
+            latestPendingRefsAt = Date.now();
+            loadValidationContext().catch(function () {});
             publishState.mode = "success";
             publishState.dispatchedAt = 0;
             publishState.dispatchedCount = 0;
@@ -2477,6 +2480,37 @@
     );
   }
 
+  function pushCatalogSnapshotToPreviews(ctx) {
+    if (
+      !ctx ||
+      typeof window === "undefined" ||
+      !window.YL_CMS_PREVIEWS ||
+      typeof window.YL_CMS_PREVIEWS.setCatalogData !== "function"
+    ) {
+      return false;
+    }
+    var categories = Array.isArray(ctx.categories) ? ctx.categories : [];
+    var sales = Array.isArray(ctx.sales) ? ctx.sales : [];
+    var bundles = Array.isArray(ctx.bundles) ? ctx.bundles : [];
+    var products = Array.isArray(ctx.products) ? ctx.products : [];
+    if (
+      ctx.liveDataUnavailable &&
+      !products.length &&
+      !categories.length &&
+      !sales.length &&
+      !bundles.length
+    ) {
+      return false;
+    }
+    window.YL_CMS_PREVIEWS.setCatalogData({
+      categories: categories,
+      sales: sales,
+      bundles: bundles,
+      products: products
+    });
+    return true;
+  }
+
   function rebuildCachedValidationContext() {
     if (!cachedLivePayloads) return null;
     cachedValidationContext = mergePayloadsWithOverlays(
@@ -2484,6 +2518,7 @@
       pendingBranchOverlay,
       sessionValidationOverlay
     );
+    pushCatalogSnapshotToPreviews(cachedValidationContext);
     return cachedValidationContext;
   }
 
@@ -2660,6 +2695,9 @@
     var categories =
       (configJson && Array.isArray(configJson.categories) ? configJson.categories : null) ||
       (productsJson && Array.isArray(productsJson.categories) ? productsJson.categories : []);
+    var sales =
+      (configJson && Array.isArray(configJson.sales) ? configJson.sales : null) ||
+      (productsJson && Array.isArray(productsJson.sales) ? productsJson.sales : []);
     var categoriesById = {};
     var categoryIds = [];
     for (var c = 0; c < categories.length; c++) {
@@ -2742,6 +2780,8 @@
       draftProductsById: draftProductsById,
       bundles: bundles,
       bundlesById: bundlesById,
+      categories: categories,
+      sales: sales,
       categoriesById: categoriesById,
       categoryIds: categoryIds,
       concernsById: concernsById,
@@ -2828,6 +2868,7 @@
       if (gen === validationContextGen) {
         cachedValidationContext = ctx;
         validationContextPromise = null;
+        pushCatalogSnapshotToPreviews(ctx);
       }
       return ctx;
     });
@@ -3607,6 +3648,7 @@
       buildValidationContextFromPayloads: buildValidationContextFromPayloads,
       loadValidationContext: loadValidationContext,
       syncPendingBranchOverlayFromRefs: syncPendingBranchOverlayFromRefs,
+      recordSessionSave: recordSessionSave,
       invalidateValidationContext: invalidateValidationContext,
       resetValidationContextCache: invalidateValidationContext,
       renderValidationBanner: renderValidationBanner,
