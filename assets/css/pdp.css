@@ -584,3 +584,172 @@ a.pdp-ritual-item-name:focus-visible {
   }
 }
 
+/* ==========================================================================
+   PDP Bundle Savings Jump Link & Inline Bundle / Custom-Box Section
+   ========================================================================== */
+.pdp-bundle-jump {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0.75rem 0 0.25rem;
+  padding: 10px 14px;
+  min-height: 44px;
+  border-radius: var(--radius-md, 8px);
+  border: 1px solid oklch(from var(--whiskey) l c h / 0.45);
+  background: var(--ink-2);
+  color: var(--paper);
+  font-size: 0.88rem;
+  font-weight: 600;
+  line-height: 1.35;
+  text-decoration: none;
+  transition: border-color 0.2s ease, background-color 0.2s ease;
+}
+
+.pdp-bundle-jump:hover,
+.pdp-bundle-jump:focus-visible {
+  border-color: var(--whiskey);
+  background: var(--ink-3);
+  text-decoration: underline;
+}
+
+.pdp-bundle-jump-arrow {
+  color: var(--whiskey);
+  flex-shrink: 0;
+}
+
+:root[data-theme="light"] .pdp-bundle-jump {
+  border-color: oklch(from var(--whiskey-dim, #8f4c14) l c h / 0.45);
+}
+
+:root[data-theme="light"] .pdp-bundle-jump-arrow {
+  color: var(--whiskey-dim, #8f4c14);
+}
+
+.pdp-bundles-section {
+  margin-top: 3rem;
+  padding-top: 2.25rem;
+  border-top: 1px solid var(--hide);
+  scroll-margin-top: 96px;
+}
+
+.pdp-bundles-header {
+  margin-bottom: 1.25rem;
+}
+
+.pdp-bundles-header .eyebrow {
+  color: var(--whiskey);
+  font-size: 0.78rem;
+  text-transform: uppercase;
+  letter-spacing: 0.12em;
+  font-weight: 700;
+  display: inline-block;
+  margin-bottom: 0.25rem;
+}
+
+:root[data-theme="light"] .pdp-bundles-header .eyebrow {
+  color: var(--whiskey-dim, #8f4c14);
+}
+
+.pdp-bundles-title {
+  font-family: var(--font-heading, serif);
+  font-size: 1.55rem;
+  margin: 0.25rem 0 0.4rem;
+  color: var(--paper);
+  line-height: 1.25;
+}
+
+.pdp-bundles-sub {
+  color: var(--paper-dim);
+  margin: 0;
+  font-size: 0.92rem;
+  line-height: 1.45;
+}
+
+.pdp-bundles-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(280px, 100%), 1fr));
+  gap: 20px;
+  align-items: stretch;
+}
+
+.pdp-bundle-cat-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.bundle-savings-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 9px;
+  border-radius: 999px;
+  font-size: 0.74rem;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  background: var(--whiskey);
+  color: #14110f;
+}
+
+:root[data-theme="light"] .bundle-savings-badge {
+  background: var(--whiskey-dim, #8f4c14);
+  color: #fffdf9;
+}
+
+.pdp-bundle-shop-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 36px;
+  margin-top: 6px;
+  font-size: 0.84rem;
+  font-weight: 600;
+  color: var(--whiskey);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+:root[data-theme="light"] .pdp-bundle-shop-link {
+  color: var(--whiskey-dim, #8f4c14);
+}
+
+.pdp-custom-box-card {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  border-style: dashed;
+  border-color: oklch(from var(--whiskey) l c h / 0.5);
+  background: var(--ink-2);
+}
+
+.pdp-custom-box-card .card-body {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  gap: 10px;
+}
+
+.pdp-custom-box-card .card-foot {
+  margin-top: auto;
+  padding-top: 12px;
+}
+
+.pdp-custom-box-link {
+  width: 100%;
+  min-height: 44px;
+  justify-content: center;
+  text-align: center;
+}
+
+@media (max-width: 600px) {
+  .pdp-bundles-grid {
+    grid-template-columns: 1fr;
+    gap: 16px;
+  }
+  .pdp-bundle-jump {
+    width: 100%;
+    justify-content: space-between;
+  }
+}
+
+

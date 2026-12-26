@@ -99,6 +99,10 @@
       var choices = {};
       var eligibleMap = new Map(eligible.map((x) => [x.id, x]));
 
+      var loc = window.location || {};
+      var sid = loc.search && new URLSearchParams(loc.search).get("box");
+      if (sid && eligibleMap.has(sid)) chosen.push(sid);
+
       var formatDelta = (d) => {
         var n = Number(d) || 0;
         return n
@@ -483,6 +487,9 @@
       });
 
       render();
+      if (loc.hash === "#custom-box-section" && section.scrollIntoView) {
+        section.scrollIntoView();
+      }
     };
 
     /**

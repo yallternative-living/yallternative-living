@@ -1,0 +1,288 @@
+/**
+ * @fileoverview Browser test for inline PDP bundle cards, variant validation,
+ * upgraded-variant price updates, cart additions, custom-box pre-seeding, and
+ * #set-<id> / #bundle-<id> deep linking on shop.html.
+ *
+ * Run: PUPPETEER_EXECUTABLE_PATH=/usr/bin/google-chrome node scripts/pdp-bundles.browser.test.js
+ */
+
+/* global document, window */
+"use strict";
+
+const path = require("path");
+const puppeteer = require("puppeteer");
+const { createStaticServer, listenLoopback } = require("./serve.js");
+
+const ROOT = path.resolve(__dirname, "..");
+let passed = 0;
+let failed = 0;
+
+function check(desc, ok, extra = "") {
+  if (ok) {
+    passed++;
+    console.log("  ✓ " + desc);
+  } else {
+    failed++;
+    console.error("  ✗ " + desc + (extra ? " -- " + extra : ""));
+  }
+}
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+async function newPage(browser, base) {
+  const ctx = await browser.createBrowserContext();
+  const page = await ctx.newPage();
+  await page.setViewport({ width: 1280, height: 800, deviceScaleFactor: 1 });
+  await page.setRequestInterception(true);
+  page.on("request", (req) => {
+    const url = req.url();
+    if (url === base + "/sw.js") return void req.abort("blockedbyclient").catch(() => {});
+    if (url.startsWith(base + "/api/")) {
+      return void req
+        .respond({ status: 200, contentType: "application/json", body: "{}" })
+        .catch(() => {});
+    }
+    const local = url.startsWith(base) || url.startsWith("data:");
+    (local ? req.continue() : req.abort("blockedbyclient")).catch(() => {});
+  });
+  return { ctx, page };
+}
+
+(async function run() {
+  const server = createStaticServer(ROOT);
+  await listenLoopback(server, 0);
+  const base = "http://127.0.0.1:" + server.address().port;
+  const launchOpts = {
+    headless: true,
+    args: ["--no-sandbox", "--disable-setuid-sandbox"]
+  };
+  if (process.env.PUPPETEER_EXECUTABLE_PATH) {
+    launchOpts.executablePath = process.env.PUPPETEER_EXECUTABLE_PATH;
+  }
+  const browser = await puppeteer.launch(launchOpts);
+
+  try {
+    console.log("1. Testing products/frankincense-salve.html bundle cards & cart flow...");
+    {
+      const { ctx, page } = await newPage(browser, base);
+      await page.goto(base + "/products/frankincense-salve.html", {
+        waitUntil: "networkidle2",
+        timeout: 45000
+      });
+
+      const pdpState = await page.evaluate(() => {
+        const jump = document.querySelector(".pdp-bundle-jump");
+        const section = document.getElementById("pdpBundlesSection");
+        const cards = section
+          ? Array.from(section.querySelectorAll(".bundle-card")).map((c) => ({
+              id: c.getAttribute("data-bundle-id"),
+              title: (c.querySelector("h3") || {}).textContent || "",
+              now: (c.querySelector(".bundle-price-now") || {}).textContent || "",
+              full: (c.querySelector(".bundle-full-price") || {}).textContent || "",
+              badge: (c.querySelector(".bundle-savings-badge") || {}).textContent || "",
+              selectCount: c.querySelectorAll(".bundle-variant-select").length
+            }))
+          : [];
+        const customBoxHref = (
+          document.querySelector("#pdpBundlesSection .pdp-custom-box-link") || {}
+        ).getAttribute
+          ? document.querySelector("#pdpBundlesSection .pdp-custom-box-link").getAttribute("href")
+          : null;
+        return {
+          jumpHref: jump ? jump.getAttribute("href") : null,
+          jumpText: jump ? jump.textContent.trim() : "",
+          hasRitual: Boolean(document.querySelector(".pdp-ritual-section")),
+          hasVolume: Boolean(document.querySelector(".pdp-volume-deal")),
+          cards,
+          customBoxHref
+        };
+      });
+
+      check(
+        "Jump link points to #pdpBundlesSection and mentions 15%",
+        pdpState.jumpHref === "#pdpBundlesSection" && pdpState.jumpText.includes("15%"),
+        JSON.stringify(pdpState)
+      );
+      check("Complete the Ritual section preserved", pdpState.hasRitual);
+      check("Volume pricing callout preserved", pdpState.hasVolume);
+      check(
+        "Renders 3 matching bundles on frankincense-salve.html",
+        pdpState.cards.length === 3,
+        JSON.stringify(pdpState.cards)
+      );
+
+      const byBundleId = Object.fromEntries(pdpState.cards.map((c) => [c.id, c]));
+      check(
+        "Grit & Grace Starter Set shows $40 and Save 10%",
+        byBundleId["starter-self-care-set"] &&
+          byBundleId["starter-self-care-set"].now === "$40" &&
+          byBundleId["starter-self-care-set"].badge === "Save 10%",
+        JSON.stringify(byBundleId["starter-self-care-set"])
+      );
+      check(
+        "Discovery Flight shows $46 and Save 15%",
+        byBundleId["discovery-flight"] &&
+          byBundleId["discovery-flight"].now === "$46" &&
+          byBundleId["discovery-flight"].badge === "Save 15%",
+        JSON.stringify(byBundleId["discovery-flight"])
+      );
+      check(
+        "Frost & Flannel Reset shows $43 and Save 10%",
+        byBundleId["frost-flannel-reset"] &&
+          byBundleId["frost-flannel-reset"].now === "$43" &&
+          byBundleId["frost-flannel-reset"].badge === "Save 10%",
+        JSON.stringify(byBundleId["frost-flannel-reset"])
+      );
+
+      /* Click Add Set to Cart with missing variants -> error alert, cart stays empty */
+      await page.click('#pdpBundlesSection [data-bundle-id="discovery-flight"] .bundle-add-btn');
+      await sleep(100);
+      const missingRes = await page.evaluate(() => {
+        const card = document.querySelector(
+          '#pdpBundlesSection [data-bundle-id="discovery-flight"]'
+        );
+        const err = card.querySelector(".bundle-variant-error");
+        const items = window.YLCart && window.YLCart.items ? window.YLCart.items() : [];
+        return {
+          errVisible: Boolean(err && !err.hidden && err.textContent.trim().length > 0),
+          cartLen: items.length
+        };
+      });
+      check(
+        "Missing variant shows error message and blocks cart add",
+        missingRes.errVisible && missingRes.cartLen === 0,
+        JSON.stringify(missingRes)
+      );
+
+      /* Select an upgraded variant (delta > 0) and complete all required picks */
+      const upgradeRes = await page.evaluate(() => {
+        const card = document.querySelector(
+          '#pdpBundlesSection [data-bundle-id="discovery-flight"]'
+        );
+        const selects = Array.from(card.querySelectorAll(".bundle-variant-select"));
+        const beforeNow = card.querySelector(".bundle-price-now").textContent;
+        selects.forEach((sel) => {
+          const upgraded = Array.from(sel.options).find(
+            (o) => o.value && !o.disabled && Number(o.getAttribute("data-delta")) > 0
+          );
+          const firstOpen = Array.from(sel.options).find((o) => o.value && !o.disabled);
+          sel.value = (upgraded || firstOpen).value;
+          sel.dispatchEvent(new Event("change", { bubbles: true }));
+        });
+        const afterNow = card.querySelector(".bundle-price-now").textContent;
+        const btnPrice = card.querySelector(".bundle-add-btn").getAttribute("data-item-price");
+        return { beforeNow, afterNow, btnPrice };
+      });
+      check(
+        "Upgraded variant updates displayed bundle price and data-item-price",
+        upgradeRes.beforeNow === "$46" &&
+          upgradeRes.afterNow !== "$46" &&
+          parseFloat(upgradeRes.btnPrice) > 46,
+        JSON.stringify(upgradeRes)
+      );
+
+      await page.click('#pdpBundlesSection [data-bundle-id="discovery-flight"] .bundle-add-btn');
+      await sleep(150);
+      const cartRes = await page.evaluate(() => {
+        const items = window.YLCart && window.YLCart.items ? window.YLCart.items() : [];
+        const line = items.find((i) => i.id === "bundle-discovery-flight");
+        return {
+          found: Boolean(line),
+          price: line ? line.price : 0,
+          variantKeys: line && line.bundleVariants ? Object.keys(line.bundleVariants) : []
+        };
+      });
+      check(
+        "Add Set to Cart adds bundle-discovery-flight to window.YLCart with variants & upgraded price",
+        cartRes.found && cartRes.price > 46 && cartRes.variantKeys.length >= 2,
+        JSON.stringify(cartRes)
+      );
+
+      /* Close cart drawer before clicking custom-box link */
+      await page.evaluate(() => {
+        if (window.YLCart && window.YLCart.close) window.YLCart.close();
+      });
+      await sleep(150);
+
+      /* Click custom-box link and verify pre-selection on shop.html */
+      await Promise.all([
+        page.waitForNavigation({ waitUntil: "networkidle2", timeout: 45000 }),
+        page.click("#pdpBundlesSection .pdp-custom-box-link")
+      ]);
+      await sleep(250);
+      const boxRes = await page.evaluate(() => {
+        const sec = document.getElementById("custom-box-section");
+        const cb = document.querySelector(
+          '#customBoxCard input[name="custom_box_items"][value="frankincense-salve"]'
+        );
+        const fixedChoice = document.querySelector("#customBoxCard .custom-box-choice-fixed");
+        return {
+          url: window.location.href,
+          visible: Boolean(sec && !sec.hidden),
+          checked: Boolean(cb && cb.checked),
+          fixedText: fixedChoice ? fixedChoice.textContent.trim() : ""
+        };
+      });
+      check(
+        "Custom-box link opens shop.html#custom-box-section with frankincense-salve pre-selected at base variant",
+        boxRes.url.includes("shop.html?box=frankincense-salve#custom-box-section") &&
+          boxRes.visible &&
+          boxRes.checked &&
+          boxRes.fixedText.includes("2 oz"),
+        JSON.stringify(boxRes)
+      );
+
+      await ctx.close();
+    }
+
+    console.log("2. Testing #set-<id> and #bundle-<id> deep links on shop.html...");
+    for (const hash of ["#set-discovery-flight", "#bundle-discovery-flight"]) {
+      const { ctx, page } = await newPage(browser, base);
+      await page.goto(base + "/shop.html" + hash, {
+        waitUntil: "networkidle2",
+        timeout: 45000
+      });
+      await sleep(250);
+      const res = await page.evaluate(() => {
+        const active = document.activeElement;
+        const card = document.querySelector('[data-bundle-id="discovery-flight"]');
+        const rect = card ? card.getBoundingClientRect() : null;
+        return {
+          activeBundleId: active ? active.getAttribute("data-bundle-id") : null,
+          inViewport: Boolean(rect && rect.top < window.innerHeight && rect.bottom > 0)
+        };
+      });
+      check(
+        `shop.html${hash} focuses and scrolls to discovery-flight card`,
+        res.activeBundleId === "discovery-flight" && res.inViewport,
+        JSON.stringify(res)
+      );
+      await ctx.close();
+    }
+
+    console.log("3. Testing omission on gift-card, coming-soon, and sold-out PDPs...");
+    for (const slug of ["yallternative-gift-card", "sugar-scrub", "cream-deodorant"]) {
+      const { ctx, page } = await newPage(browser, base);
+      await page.goto(base + "/products/" + slug + ".html", {
+        waitUntil: "networkidle2",
+        timeout: 45000
+      });
+      const omitted = await page.evaluate(() => ({
+        jump: Boolean(document.querySelector(".pdp-bundle-jump")),
+        section: Boolean(document.getElementById("pdpBundlesSection"))
+      }));
+      check(
+        `products/${slug}.html omits jump link and #pdpBundlesSection`,
+        !omitted.jump && !omitted.section,
+        JSON.stringify(omitted)
+      );
+      await ctx.close();
+    }
+  } finally {
+    await browser.close();
+    server.close();
+  }
+
+  console.log(`\nPDP bundle browser tests: ${passed} passed, ${failed} failed.`);
+  process.exit(failed ? 1 : 0);
+})();

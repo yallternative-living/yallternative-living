@@ -7928,6 +7928,7 @@ function buildSiteData() {
           footerInner: pdpFooterInner,
           reviews: SITE_REVIEWS,
           products: PRODUCTS,
+          bundles: BUNDLES,
           shop: CATALOG.shop || {},
           volumePricing: CATALOG.volumePricing || [],
           safetyNotes: (CONTENT.shop || {}).safetyNotes || null,
@@ -11002,6 +11003,21 @@ function renderProductPdpHtml(
   const freshnessBadgeHtml = renderFreshnessBadgeHtml(product);
   const scentProfileHtml = renderScentProfileHtml(product);
   const usageAccordionsHtml = renderUsageAccordionsHtml(product);
+  const pdpSavings = getPdpBundleSavings(
+    product,
+    c.bundles,
+    productsById,
+    shop,
+    c.products,
+    c.site
+  );
+  const bundleJumpHtml = renderPdpBundleJumpHtml(product, pdpSavings);
+  const bundlesSectionHtml = renderPdpBundlesSectionHtml(
+    product,
+    pdpSavings,
+    productsById,
+    manifest
+  );
   const ritualSectionHtml = renderRitualSectionHtml(
     product,
     productsById,
@@ -11200,6 +11216,7 @@ function renderProductPdpHtml(
     (product.comingSoon ? "" : renderVariantControlHtml(product)) +
     renderPdpPurchaseHtml(product, categoryLabel) +
     '        <div class="pdp-dispatch" id="pdpDispatch"></div>\n' +
+    bundleJumpHtml +
     '        <p class="pdp-blurb">' +
     pDesc +
     "</p>\n" +
@@ -11224,6 +11241,7 @@ function renderProductPdpHtml(
     renderPdpGoodToKnowHtml(product, sizeLabel) +
     "      </aside>\n" +
     "    </section>\n" +
+    bundlesSectionHtml +
     ritualSectionHtml +
     renderPdpReviewsHtml(product, c.reviews) +
     renderRelatedProductsHtml(product, c.products, categoryLabelMap, manifest) +
@@ -12344,172 +12362,428 @@ function renderStaticProductCardHtml(p, manifest, categoryLabelMap, opts) {
 }
 
 /**
+ * Render one static .bundle-card article shared by shop.html (#bundlesList)
+ * and eligible product pages (#pdpBundlesSection), matching bundlesHTML() and
+ * the delegated .bundle-variant-select / .bundle-add-btn listeners in main.js.
+ */
+function renderBundleCardHtml(b, productsById, manifest, opts) {
+  const o = opts || {};
+  const map = productsById || {};
+  if (!b || !Array.isArray(b.productIds) || !b.productIds.length) return "";
+  const items = [];
+  for (let i = 0; i < b.productIds.length; i++) {
+    const p = map[b.productIds[i]];
+    if (!p || p.comingSoon === true || isSoldOut(p)) return "";
+    items.push(p);
+  }
+  const pricing = bundlePricing(b, map);
+  if (!pricing) return "";
+  const fullPrice = pricing.fullPrice;
+  const bundlePrice = pricing.bundlePrice;
+  const discountPct =
+    Number(b.discountPercent) ||
+    (fullPrice > 0 ? Math.round((1 - bundlePrice / fullPrice) * 100) : 0);
+  const members = [];
+  items.forEach(function (p) {
+    if (p.variants && Array.isArray(p.variants.options) && p.variants.options.length) {
+      members.push({
+        productId: p.id,
+        product: p,
+        variantName: p.variants.name || "Option",
+        options: p.variants.options
+      });
+    }
+  });
+  const firstImage = items[0].image;
+  const mediaHtml = pictureFromManifest(firstImage, manifest, {
+    alt: b.name || "",
+    width: 600,
+    height: 510,
+    loading: "lazy",
+    sizes: "(max-width: 600px) 90vw, (max-width: 980px) 45vw, 30vw"
+  });
+  const includesList = items
+    .map(function (p) {
+      return "<li>" + escapeHtml(p.name) + "</li>";
+    })
+    .join("");
+  let pickerHtml = "";
+  if (members.length) {
+    const fields = members
+      .map(function (m) {
+        const selectId = "bundle-variant-" + b.id + "-" + m.productId;
+        const options = m.options
+          .map(function (opt) {
+            const delta = Number(opt.priceDelta) || 0;
+            const suffix = opt.soldOut ? " \u2014 sold out" : "";
+            return (
+              '<option value="' +
+              escapeHtml(opt.label) +
+              '" data-delta="' +
+              delta +
+              '"' +
+              (opt.soldOut ? " disabled" : "") +
+              ">" +
+              escapeHtml(String(opt.label || "") + suffix) +
+              "</option>"
+            );
+          })
+          .join("");
+        return (
+          '<div class="bundle-variant-field">' +
+          '<label class="bundle-variant-label" for="' +
+          escapeHtml(selectId) +
+          '" data-i18n-tpl="tpl.bundleVariantLabel" data-i18n-vars="' +
+          escapeHtml(JSON.stringify({ product: m.product.name, variant: m.variantName })) +
+          '">' +
+          escapeHtml(m.product.name) +
+          " \u2014 " +
+          escapeHtml(m.variantName) +
+          "</label>" +
+          '<select class="bundle-variant-select" id="' +
+          escapeHtml(selectId) +
+          '" name="' +
+          escapeHtml(selectId) +
+          '" data-product-id="' +
+          escapeHtml(m.productId) +
+          '" data-variant-name="' +
+          escapeHtml(m.variantName) +
+          '" required aria-required="true">' +
+          '<option value="">Choose ' +
+          escapeHtml(m.variantName.toLowerCase()) +
+          "\u2026</option>" +
+          options +
+          "</select>" +
+          "</div>"
+        );
+      })
+      .join("");
+    pickerHtml =
+      '<div class="bundle-variants">' +
+      '<p class="bundle-variants-hint">' +
+      (members.length > 1
+        ? "This set needs a choice for each of these before it can go in the cart."
+        : "This set needs a choice before it can go in the cart.") +
+      "</p>" +
+      fields +
+      '<p class="bundle-variant-error" role="alert" hidden></p>' +
+      "</div>";
+  }
+  const catHeaderHtml =
+    o.showSavingsBadge && discountPct > 0
+      ? '<div class="pdp-bundle-cat-row"><span class="card-cat">Gift Set</span><span class="bundle-savings-badge">Save ' +
+        discountPct +
+        "%</span></div>"
+      : '<span class="card-cat">Gift Set</span>';
+  const itemImageAttr = o.rootImagePath ? rootImage(firstImage || "") : firstImage || "";
+  const shopLinkHtml = o.showShopLink
+    ? '<a class="pdp-bundle-shop-link" href="../shop.html#set-' +
+      escapeHtml(b.id) +
+      '">View in Gift Sets</a>'
+    : "";
+  return (
+    '        <article class="card bundle-card' +
+    (o.reveal === false ? "" : " reveal") +
+    '" data-bundle-id="' +
+    escapeHtml(b.id) +
+    '">' +
+    '<div class="card-media">' +
+    mediaHtml +
+    "</div>" +
+    '<div class="card-body">' +
+    catHeaderHtml +
+    "<h3>" +
+    escapeHtml(b.name) +
+    "</h3>" +
+    "<p>" +
+    escapeHtml(b.blurb || "") +
+    "</p>" +
+    '<ul class="bundle-includes">' +
+    includesList +
+    "</ul>" +
+    pickerHtml +
+    '<div class="card-foot">' +
+    '<div class="card-foot-row">' +
+    '<span class="price"><span class="bundle-price-now">' +
+    formatMoney(bundlePrice) +
+    '</span> <s class="bundle-full-price">' +
+    formatMoney(fullPrice) +
+    "</s></span>" +
+    '<button type="button" class="btn btn-primary btn-sm ' +
+    (members.length ? "bundle-add-btn" : "yl-add-item") +
+    '"' +
+    ' data-item-id="bundle-' +
+    escapeHtml(b.id) +
+    '"' +
+    ' data-item-name="' +
+    escapeHtml(b.name) +
+    '"' +
+    ' data-item-price="' +
+    bundlePrice.toFixed(2) +
+    '"' +
+    ' data-item-description="' +
+    escapeHtml(b.blurb || "") +
+    '"' +
+    ' data-item-image="' +
+    escapeHtml(itemImageAttr) +
+    '"' +
+    ' data-bundle-full-price="' +
+    fullPrice.toFixed(2) +
+    '"' +
+    ' data-bundle-discount="' +
+    (Number(b.discountPercent) || 0) +
+    '"' +
+    (typeof b.price === "number" && Number.isFinite(b.price) && b.price > 0
+      ? ' data-bundle-price="' + b.price.toFixed(2) + '"'
+      : "") +
+    ' data-item-categories="bundle">Add Set to Cart</button>' +
+    "</div>" +
+    shopLinkHtml +
+    "</div>" +
+    "</div>" +
+    "</article>"
+  );
+}
+
+/**
  * Static gift set / bundle cards for shop.html (#bundlesList), matching
  * bundlesHTML() and bundleMembersAvailable() in assets/js/main.js.
  */
 function renderShopBundlesHtml(bundles, productsById, manifest) {
-  const map = productsById || {};
   return (Array.isArray(bundles) ? bundles : [])
     .map(function (b) {
-      if (!b || !Array.isArray(b.productIds) || !b.productIds.length) return "";
-      const items = [];
-      for (let i = 0; i < b.productIds.length; i++) {
-        const p = map[b.productIds[i]];
-        if (!p || p.comingSoon === true || p.stock === 0 || p.inStock === false) return "";
-        items.push(p);
-      }
-      const pricing = bundlePricing(b, map);
-      if (!pricing) return "";
-      const fullPrice = pricing.fullPrice;
-      const bundlePrice = pricing.bundlePrice;
-      const members = [];
-      items.forEach(function (p) {
-        if (p.variants && Array.isArray(p.variants.options) && p.variants.options.length) {
-          members.push({
-            productId: p.id,
-            product: p,
-            variantName: p.variants.name || "Option",
-            options: p.variants.options
-          });
-        }
-      });
-      const firstImage = items[0].image;
-      const mediaHtml = pictureFromManifest(firstImage, manifest, {
-        alt: b.name || "",
-        width: 600,
-        height: 510,
-        loading: "lazy",
-        sizes: "(max-width: 600px) 90vw, (max-width: 980px) 45vw, 30vw"
-      });
-      const includesList = items
-        .map(function (p) {
-          return "<li>" + escapeHtml(p.name) + "</li>";
-        })
-        .join("");
-      let pickerHtml = "";
-      if (members.length) {
-        const fields = members
-          .map(function (m) {
-            const selectId = "bundle-variant-" + b.id + "-" + m.productId;
-            const options = m.options
-              .map(function (o) {
-                const delta = Number(o.priceDelta) || 0;
-                const suffix = o.soldOut ? " \u2014 sold out" : "";
-                return (
-                  '<option value="' +
-                  escapeHtml(o.label) +
-                  '" data-delta="' +
-                  delta +
-                  '"' +
-                  (o.soldOut ? " disabled" : "") +
-                  ">" +
-                  escapeHtml(String(o.label || "") + suffix) +
-                  "</option>"
-                );
-              })
-              .join("");
-            return (
-              '<div class="bundle-variant-field">' +
-              '<label class="bundle-variant-label" for="' +
-              escapeHtml(selectId) +
-              '" data-i18n-tpl="tpl.bundleVariantLabel" data-i18n-vars="' +
-              escapeHtml(JSON.stringify({ product: m.product.name, variant: m.variantName })) +
-              '">' +
-              escapeHtml(m.product.name) +
-              " \u2014 " +
-              escapeHtml(m.variantName) +
-              "</label>" +
-              '<select class="bundle-variant-select" id="' +
-              escapeHtml(selectId) +
-              '" name="' +
-              escapeHtml(selectId) +
-              '" data-product-id="' +
-              escapeHtml(m.productId) +
-              '" data-variant-name="' +
-              escapeHtml(m.variantName) +
-              '" required aria-required="true">' +
-              '<option value="">Choose ' +
-              escapeHtml(m.variantName.toLowerCase()) +
-              "\u2026</option>" +
-              options +
-              "</select>" +
-              "</div>"
-            );
-          })
-          .join("");
-        pickerHtml =
-          '<div class="bundle-variants">' +
-          '<p class="bundle-variants-hint">' +
-          (members.length > 1
-            ? "This set needs a choice for each of these before it can go in the cart."
-            : "This set needs a choice before it can go in the cart.") +
-          "</p>" +
-          fields +
-          '<p class="bundle-variant-error" role="alert" hidden></p>' +
-          "</div>";
-      }
-      return (
-        '        <article class="card bundle-card reveal" data-bundle-id="' +
-        escapeHtml(b.id) +
-        '">' +
-        '<div class="card-media">' +
-        mediaHtml +
-        "</div>" +
-        '<div class="card-body">' +
-        '<span class="card-cat">Gift Set</span>' +
-        "<h3>" +
-        escapeHtml(b.name) +
-        "</h3>" +
-        "<p>" +
-        escapeHtml(b.blurb || "") +
-        "</p>" +
-        '<ul class="bundle-includes">' +
-        includesList +
-        "</ul>" +
-        pickerHtml +
-        '<div class="card-foot">' +
-        '<div class="card-foot-row">' +
-        '<span class="price"><span class="bundle-price-now">' +
-        formatMoney(bundlePrice) +
-        '</span> <s class="bundle-full-price">' +
-        formatMoney(fullPrice) +
-        "</s></span>" +
-        '<button type="button" class="btn btn-primary btn-sm ' +
-        (members.length ? "bundle-add-btn" : "yl-add-item") +
-        '"' +
-        ' data-item-id="bundle-' +
-        escapeHtml(b.id) +
-        '"' +
-        ' data-item-name="' +
-        escapeHtml(b.name) +
-        '"' +
-        ' data-item-price="' +
-        bundlePrice.toFixed(2) +
-        '"' +
-        ' data-item-description="' +
-        escapeHtml(b.blurb || "") +
-        '"' +
-        ' data-item-image="' +
-        escapeHtml(firstImage || "") +
-        '"' +
-        ' data-bundle-full-price="' +
-        fullPrice.toFixed(2) +
-        '"' +
-        ' data-bundle-discount="' +
-        (Number(b.discountPercent) || 0) +
-        '"' +
-        (typeof b.price === "number" && Number.isFinite(b.price) && b.price > 0
-          ? ' data-bundle-price="' + b.price.toFixed(2) + '"'
-          : "") +
-        ' data-item-categories="bundle">Add Set to Cart</button>' +
-        "</div>" +
-        "</div>" +
-        "</div>" +
-        "</article>"
-      );
+      return renderBundleCardHtml(b, productsById, manifest, { reveal: true });
     })
     .filter(Boolean)
     .join("\n");
+}
+
+/**
+ * Check whether a product qualifies for the Pick & Mix custom box under the
+ * same base-priced variant rule enforced by assets/js/shop-tools.js and
+ * workers/checkout.js.
+ */
+function isProductCustomBoxEligible(p, customBox) {
+  if (!p || !customBox) return false;
+  if (p.comingSoon || isSoldOut(p) || p.id === "yallternative-gift-card") return false;
+  const eligibleCats = Array.isArray(customBox.eligibleCategories)
+    ? customBox.eligibleCategories
+    : [];
+  if (eligibleCats.length && eligibleCats.indexOf(p.category) === -1) return false;
+  if (p.variants && Array.isArray(p.variants.options) && p.variants.options.length) {
+    const hasOpenBase = p.variants.options.some(function (opt) {
+      return (
+        opt &&
+        typeof opt.label === "string" &&
+        opt.label &&
+        !(Number(opt.priceDelta) || 0) &&
+        !opt.soldOut
+      );
+    });
+    if (!hasOpenBase) return false;
+  }
+  return true;
+}
+
+/**
+ * Compute matching curated bundles and custom-box eligibility for a PDP.
+ * Coming-soon, sold-out, and digital gift-card products are always omitted.
+ */
+function getPdpBundleSavings(product, bundles, productsById, shop, allProducts, site) {
+  const empty = { bundles: [], customBox: null, maxDiscount: 0 };
+  if (
+    !product ||
+    product.comingSoon ||
+    isSoldOut(product) ||
+    product.id === "yallternative-gift-card"
+  ) {
+    return empty;
+  }
+  const map = productsById || {};
+  const matching = (Array.isArray(bundles) ? bundles : []).filter(function (b) {
+    if (!b || !Array.isArray(b.productIds) || b.productIds.indexOf(product.id) === -1) {
+      return false;
+    }
+    for (let i = 0; i < b.productIds.length; i++) {
+      const m = map[b.productIds[i]];
+      if (!m || m.comingSoon === true || isSoldOut(m)) return false;
+    }
+    return Boolean(bundlePricing(b, map));
+  });
+
+  const cfg = shop && shop.customBox ? shop.customBox : null;
+  let customBox = null;
+  if (
+    cfg &&
+    !(site && site.enableCustomBoxBuilder === false) &&
+    isProductCustomBoxEligible(product, cfg)
+  ) {
+    const minItems = Number(cfg.minItems) || 3;
+    const pool = Array.isArray(allProducts) ? allProducts : null;
+    const poolCount = pool
+      ? pool.filter(function (q) {
+          return isProductCustomBoxEligible(q, cfg);
+        }).length
+      : minItems;
+    if (poolCount >= minItems) {
+      customBox = {
+        minItems: minItems,
+        maxItems: Number(cfg.maxItems) || 5,
+        discountPercent: Number(cfg.discountPercent) || 10
+      };
+    }
+  }
+
+  let maxDiscount = customBox ? customBox.discountPercent : 0;
+  matching.forEach(function (b) {
+    const pct = Number(b.discountPercent) || 0;
+    if (pct > maxDiscount) maxDiscount = pct;
+  });
+
+  return {
+    bundles: matching,
+    customBox: customBox,
+    maxDiscount: maxDiscount
+  };
+}
+
+/**
+ * Compact jump link placed below the PDP buy box so mobile above-the-fold CTA
+ * placement stays unchanged while direct visitors immediately see savings.
+ */
+function renderPdpBundleJumpHtml(product, savings) {
+  if (!product || !savings) return "";
+  const bundles = savings.bundles || [];
+  const customBox = savings.customBox;
+  if (!bundles.length && !customBox) return "";
+
+  const discounts = bundles
+    .map(function (b) {
+      return Number(b.discountPercent) || 0;
+    })
+    .filter(function (n) {
+      return n > 0;
+    });
+  const maxBundlePct = discounts.length ? Math.max.apply(null, discounts) : 0;
+  const minBundlePct = discounts.length ? Math.min.apply(null, discounts) : 0;
+  const boxPct = customBox ? customBox.discountPercent : 0;
+
+  let text;
+  if (bundles.length && customBox) {
+    const topPct = Math.max(maxBundlePct, boxPct);
+    const hasRange = maxBundlePct !== minBundlePct || (boxPct > 0 && boxPct !== topPct);
+    const setPhrase = bundles.length === 1 ? "a gift set" : bundles.length + " gift sets";
+    text = "Save " + (hasRange ? "up to " : "") + topPct + "% in " + setPhrase + " or a custom box";
+  } else if (bundles.length) {
+    const setPhrase = bundles.length === 1 ? "a gift set" : bundles.length + " gift sets";
+    text =
+      "Save " +
+      (maxBundlePct !== minBundlePct ? "up to " : "") +
+      maxBundlePct +
+      "% in " +
+      setPhrase;
+  } else {
+    text = "Save " + boxPct + "% in a Pick & Mix custom box";
+  }
+
+  return (
+    '        <a class="pdp-bundle-jump" href="#pdpBundlesSection">' +
+    "<span>" +
+    escapeHtml(text) +
+    "</span>" +
+    '<svg class="pdp-bundle-jump-arrow" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="12" y1="5" x2="12" y2="19"/><polyline points="19 12 12 19 5 12"/></svg>' +
+    "</a>\n"
+  );
+}
+
+/**
+ * Dedicated PDP savings section (#pdpBundlesSection) below .pdp-info listing
+ * every matching curated bundle card and an optional Pick & Mix custom-box card.
+ */
+function renderPdpBundlesSectionHtml(product, savings, productsById, manifest) {
+  if (!product || !savings) return "";
+  const bundles = savings.bundles || [];
+  const customBox = savings.customBox;
+  if (!bundles.length && !customBox) return "";
+
+  const bundleCards = bundles
+    .map(function (b) {
+      return renderBundleCardHtml(b, productsById, manifest, {
+        reveal: false,
+        showSavingsBadge: true,
+        rootImagePath: true,
+        showShopLink: true
+      });
+    })
+    .filter(Boolean);
+
+  let customBoxCard = "";
+  if (customBox) {
+    const rangeText =
+      customBox.maxItems > customBox.minItems
+        ? customBox.minItems + "\u2013" + customBox.maxItems
+        : String(customBox.minItems);
+    const boxHref = "../shop.html?box=" + encodeURIComponent(product.id) + "#custom-box-section";
+    customBoxCard =
+      '        <article class="card pdp-custom-box-card" data-custom-box-product="' +
+      escapeHtml(product.id) +
+      '">' +
+      '<div class="card-body">' +
+      '<div class="pdp-bundle-cat-row">' +
+      '<span class="card-cat">Build Your Own Box</span>' +
+      '<span class="bundle-savings-badge">Save ' +
+      customBox.discountPercent +
+      "%</span>" +
+      "</div>" +
+      "<h3>Pick &amp; Mix Custom Box</h3>" +
+      "<p>Start your " +
+      escapeHtml(rangeText) +
+      "-item box with " +
+      escapeHtml(product.name) +
+      " and take " +
+      customBox.discountPercent +
+      "% off the whole custom bundle.</p>" +
+      '<div class="card-foot">' +
+      '<a class="btn btn-secondary btn-sm pdp-custom-box-link" href="' +
+      escapeHtml(boxHref) +
+      '">Start Custom Box</a>' +
+      "</div>" +
+      "</div>" +
+      "</article>";
+  }
+
+  const allCards = bundleCards.concat(customBoxCard ? [customBoxCard] : []);
+  if (!allCards.length) return "";
+
+  const subtitle =
+    bundles.length && customBox
+      ? "Grab " +
+        product.name +
+        " inside a discounted gift set right here, or seed a Pick & Mix custom box with it."
+      : bundles.length
+        ? "Grab " + product.name + " inside a discounted gift set and add it straight to your cart."
+        : "Pair " +
+          product.name +
+          " with companion apothecary goods in a Pick & Mix custom box for " +
+          customBox.discountPercent +
+          "% off.";
+
+  return (
+    '    <section class="pdp-bundles-section section-tight" id="pdpBundlesSection" aria-labelledby="pdpBundlesHeading">\n' +
+    '      <div class="pdp-bundles-header">\n' +
+    '        <span class="eyebrow">Bundle &amp; Save</span>\n' +
+    '        <h2 id="pdpBundlesHeading" class="pdp-bundles-title">Save on ' +
+    escapeHtml(product.name) +
+    "</h2>\n" +
+    '        <p class="pdp-bundles-sub">' +
+    escapeHtml(subtitle) +
+    "</p>\n" +
+    "      </div>\n" +
+    '      <div class="pdp-bundles-grid">\n' +
+    allCards.join("\n") +
+    "\n      </div>\n" +
+    "    </section>\n"
+  );
 }
 
 function formatReviewDateStatic(iso) {
@@ -13299,7 +13573,12 @@ if (typeof module !== "undefined" && module.exports) {
     compileProductAllergens: compileProductAllergens,
     resolveIngredientsLabel: resolveIngredientsLabel,
     renderStaticProductCardHtml: renderStaticProductCardHtml,
+    renderBundleCardHtml: renderBundleCardHtml,
     renderShopBundlesHtml: renderShopBundlesHtml,
+    isProductCustomBoxEligible: isProductCustomBoxEligible,
+    getPdpBundleSavings: getPdpBundleSavings,
+    renderPdpBundleJumpHtml: renderPdpBundleJumpHtml,
+    renderPdpBundlesSectionHtml: renderPdpBundlesSectionHtml,
     renderReviewsDistributionHtml: renderReviewsDistributionHtml,
     renderReviewCardHtmlStatic: renderReviewCardHtmlStatic,
     generateReviewsPageJsonLd: generateReviewsPageJsonLd,
