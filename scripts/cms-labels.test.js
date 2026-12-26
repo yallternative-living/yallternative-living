@@ -318,12 +318,87 @@ assert.strictEqual(
   true,
   "ingredients list must be collapsed by default to keep product forms scannable"
 );
+assert.strictEqual(
+  ingredientsField.summary,
+  "{{fields.ingredient}}",
+  "ingredients list must define summary '{{fields.ingredient}}'"
+);
+assert.deepStrictEqual(
+  ingredientsField.field,
+  { name: "ingredient", label: "Ingredient", widget: "string" },
+  "ingredients list must declare a single child string field to prevent comma-splitting blends"
+);
 const keywordsField = productsCollection.fields.find((f) => f.name === "keywords");
 assert.strictEqual(
   keywordsField && keywordsField.collapsed,
   true,
   "keywords list must be collapsed by default"
 );
+assert.strictEqual(
+  keywordsField && keywordsField.summary,
+  "{{fields.keyword}}",
+  "keywords list must define summary '{{fields.keyword}}'"
+);
+assert.deepStrictEqual(
+  keywordsField && keywordsField.field,
+  { name: "keyword", label: "Keyword", widget: "string" },
+  "keywords list must declare a single child string field for row-based editing"
+);
+
+// Recursive schema guard: every widget: list in admin/config.yml must declare
+// field, fields, or types so Sveltia CMS never falls back to a comma-delimited input.
+{
+  const bareListPaths = [];
+  let inspectedListWidgets = 0;
+
+  const inspectFields = (fields, prefix) => {
+    if (!Array.isArray(fields)) return;
+    for (const f of fields) {
+      if (!f || typeof f !== "object") continue;
+      const fieldPath = prefix ? `${prefix}.${f.name || "<unnamed>"}` : f.name || "<unnamed>";
+      if (f.widget === "list") {
+        inspectedListWidgets += 1;
+        if (!f.field && !f.fields && !f.types) {
+          bareListPaths.push(fieldPath);
+        }
+      }
+      if (f.field) inspectFields([f.field], fieldPath);
+      if (f.fields) inspectFields(f.fields, fieldPath);
+      if (Array.isArray(f.types)) {
+        for (const t of f.types) {
+          if (t && t.fields) inspectFields(t.fields, `${fieldPath}[${t.name || "<unnamed>"}]`);
+        }
+      }
+    }
+  };
+
+  for (const col of config.collections || []) {
+    if (!col) continue;
+    if (col.fields) inspectFields(col.fields, `collections.${col.name}`);
+    if (Array.isArray(col.files)) {
+      for (const file of col.files) {
+        if (file && file.fields) {
+          inspectFields(file.fields, `collections.${col.name}.${file.name}`);
+        }
+      }
+    }
+  }
+  for (const singleton of config.singletons || []) {
+    if (singleton && singleton.fields) {
+      inspectFields(singleton.fields, `singletons.${singleton.name}`);
+    }
+  }
+
+  assert(
+    inspectedListWidgets >= 20,
+    `Expected recursive bare-list guard to inspect >= 20 list widgets, found ${inspectedListWidgets}`
+  );
+  assert.deepStrictEqual(
+    bareListPaths,
+    [],
+    `Found bare widget: list field(s) omitting field/fields/types in admin/config.yml: ${bareListPaths.join(", ")}`
+  );
+}
 assert(
   productsCollection.view_filters.some((f) => f.label === "Low Stock (1–5)"),
   "products collection must include a Low Stock (1–5) view filter"
@@ -1743,6 +1818,17 @@ assert(
     extraSynonymsField.hint.includes("spaces") &&
     !extraSynonymsField.hint.includes("Use underscores"),
   "content.search.extraSynonyms hint must instruct normal words with spaces instead of underscores"
+);
+const extraSynonymsTermsField = byName(extraSynonymsField && extraSynonymsField.fields, "terms");
+assert.strictEqual(
+  extraSynonymsTermsField && extraSynonymsTermsField.label_singular,
+  "Word",
+  "content.search.extraSynonyms[].terms must set label_singular: Word"
+);
+assert.deepStrictEqual(
+  extraSynonymsTermsField && extraSynonymsTermsField.field,
+  { name: "term", label: "Word or phrase", widget: "string" },
+  "content.search.extraSynonyms[].terms must declare a single child string field"
 );
 
 const quizSingleton = config.singletons.find((s) => s && s.name === "quiz");

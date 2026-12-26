@@ -1211,6 +1211,67 @@ console.log("--- 6. Testing 7 consolidated CI content checks & client/CI parity 
     "product-ingredients-format",
     "Non-exempt product with blank ingredient entry"
   );
+  // Balanced parenthetical blends (including comma-containing live blends) must pass
+  for (const balancedIngredients of [
+    [
+      "Epsom Salt",
+      "Essential Oils (Peppermint, Lavender, Black Pepper, Ylang Ylang, Cedar, Rosemary)"
+    ],
+    [
+      "Pumice",
+      "Surfactant Blend (Water, Sodium Lauryl Sulfate, Sodium Laureth Sulfate, C10-16 Alkyldimethylamine Oxide, Alcohol Denat., Sodium Chloride, Phenoxyethanol, Methylisothiazolinone, Fragrance)"
+    ],
+    ["Beeswax (Cera alba)", "Botanical Extract (Chamomile (German), Calendula)"]
+  ]) {
+    assert.strictEqual(
+      rules.validateProductIngredients({
+        id: "blend-test",
+        category: "soaks",
+        ingredients: balancedIngredients
+      }).length,
+      0,
+      `Balanced parenthetical ingredients must pass: ${JSON.stringify(balancedIngredients)}`
+    );
+  }
+  // Unbalanced parenthetical fragments (e.g. comma-split blends) must fail
+  for (const unbalancedIngredients of [
+    ["Epsom Salt", "Essential Oils (Peppermint", "Lavender", "Rosemary)"],
+    ["Epsom Salt", "Essential Oils (Peppermint"],
+    ["Epsom Salt", "Rosemary)"],
+    ["Epsom Salt", "Broken )( Blend"],
+    ["Epsom Salt", "Essential Oils (Peppermint, Lavender))"]
+  ]) {
+    const directIssues = rules.validateProductIngredients({
+      id: "split-blend",
+      category: "soaks",
+      ingredients: unbalancedIngredients
+    });
+    assert(
+      directIssues.some(
+        (i) =>
+          i.ruleId === "product-ingredients-unbalanced-parens" &&
+          i.severity === "error" &&
+          typeof i.fix === "string" &&
+          i.fix.trim().length > 0
+      ),
+      `validateProductIngredients must reject unbalanced parens: ${JSON.stringify(unbalancedIngredients)}`
+    );
+    assertBlockedWithFix(
+      rules.validateEntry(
+        "products",
+        {
+          id: "split-blend",
+          name: "Split Blend Soak",
+          category: "soaks",
+          price: 10,
+          ingredients: unbalancedIngredients
+        },
+        SAMPLE_CONTEXT
+      ),
+      "product-ingredients-unbalanced-parens",
+      `Unbalanced parenthetical ingredients: ${JSON.stringify(unbalancedIngredients)}`
+    );
+  }
   assertBlockedWithFix(
     rules.validateEntry(
       "products",
