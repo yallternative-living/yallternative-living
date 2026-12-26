@@ -4949,6 +4949,22 @@ assert(
         1,
         "addItem permits bundle-* when all members and selected variant options are available"
       );
+
+      // Variant member with all options sold out is blocked even without bundleVariants
+      mockWindow.YL_PRODUCTS.products[0].variants.options[0].soldOut = true;
+      storage.clear();
+      YLCart.init({ force: true });
+      YLCart.addItem({
+        id: "bundle-live-set",
+        name: "Live Set",
+        price: 30,
+        qty: 1
+      });
+      eq(
+        YLCart.items().length,
+        0,
+        "addItem blocks bundle-* when a variant member has zero open options"
+      );
     }
 
     // Clean up

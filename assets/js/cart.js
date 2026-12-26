@@ -1592,7 +1592,7 @@
       }
       var liveBundle = catalogBundle(it.id);
       if (liveBundle) {
-        var checkedBundle = checkBundleChoices(liveBundle, it.bundleVariants);
+        var checkedBundle = checkBundleChoices(liveBundle, it.bundleVariants, true);
         if (!checkedBundle) return dropped++;
         if (checkedBundle.hasMembers) it.bundleVariants = checkedBundle.picked;
         else delete it.bundleVariants;
@@ -3776,13 +3776,14 @@
 
   /* ---------------- Cart operations ---------------- */
 
-  function checkBundleChoices(liveBundle, bundleVariants) {
+  function checkBundleChoices(liveBundle, bundleVariants, requirePicked) {
     if (!bundleMembersAvailable(liveBundle)) return null;
     var members = bundleVariantMembersFor(liveBundle);
     var picked = normalizeBundleVariants(bundleVariants) || {};
     if (
       members.some((m) => {
         var label = picked[m.productId];
+        if (!label && !requirePicked) return !m.options.some((o) => o && !o.soldOut);
         var chosenOpt = label ? m.options.find((o) => o && o.label === label) : null;
         return !chosenOpt || chosenOpt.soldOut;
       })
