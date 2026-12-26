@@ -407,13 +407,17 @@
               <span class="pdp-ritual-item-price">$10</span>
             </div>
           </div>
-          <div class="pdp-ritual-variant-wrap">
-            <label class="pdp-ritual-variant-label" for="ritual-variant-lavender-soak">Size</label>
-            <select class="pdp-ritual-variant-select" id="ritual-variant-lavender-soak" name="ritual_variant_lavender-soak" data-product-id="lavender-soak">
-              <option value="10 oz" data-delta="0" selected>10 oz</option>
-              <option value="24 oz" data-delta="8">24 oz (+$8)</option>
-            </select>
-          </div>
+          <fieldset class="pdp-ritual-variant-wrap pdp-variant-group pdp-ritual-variant-group" data-product-id="lavender-soak">
+            <legend class="pdp-ritual-variant-label">Size</legend>
+            <label class="pdp-variant-option">
+              <input type="radio" class="pdp-ritual-variant-radio" name="ritual_variant_lavender-soak" value="10 oz" data-delta="0" data-product-id="lavender-soak" checked>
+              <span>10 oz <small class="pdp-variant-price">&middot; $10</small></span>
+            </label>
+            <label class="pdp-variant-option">
+              <input type="radio" class="pdp-ritual-variant-radio" name="ritual_variant_lavender-soak" value="24 oz" data-delta="8" data-product-id="lavender-soak">
+              <span>24 oz <small class="pdp-variant-price">&middot; $18</small></span>
+            </label>
+          </fieldset>
         </div>
         <span class="pdp-ritual-plus" aria-hidden="true">+</span>
         <div class="pdp-ritual-item is-checked" data-product-id="shea-butter">
@@ -430,13 +434,17 @@
               <span class="pdp-ritual-item-price">$18</span>
             </div>
           </div>
-          <div class="pdp-ritual-variant-wrap">
-            <label class="pdp-ritual-variant-label" for="ritual-variant-shea-butter">Size</label>
-            <select class="pdp-ritual-variant-select" id="ritual-variant-shea-butter" name="ritual_variant_shea-butter" data-product-id="shea-butter">
-              <option value="4 oz" data-delta="0" selected>4 oz</option>
-              <option value="8 oz" data-delta="5">8 oz (+$5)</option>
-            </select>
-          </div>
+          <fieldset class="pdp-ritual-variant-wrap pdp-variant-group pdp-ritual-variant-group" data-product-id="shea-butter">
+            <legend class="pdp-ritual-variant-label">Size</legend>
+            <label class="pdp-variant-option">
+              <input type="radio" class="pdp-ritual-variant-radio" name="ritual_variant_shea-butter" value="4 oz" data-delta="0" data-product-id="shea-butter" checked>
+              <span>4 oz <small class="pdp-variant-price">&middot; $18</small></span>
+            </label>
+            <label class="pdp-variant-option">
+              <input type="radio" class="pdp-ritual-variant-radio" name="ritual_variant_shea-butter" value="8 oz" data-delta="5" data-product-id="shea-butter">
+              <span>8 oz <small class="pdp-variant-price">&middot; $23</small></span>
+            </label>
+          </fieldset>
         </div>
         </div>
         <div class="pdp-ritual-footer">

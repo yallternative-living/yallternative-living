@@ -195,34 +195,35 @@ async function run() {
         await clickCentered(page, `#customBoxCard input[value="${id}"]`);
       }
       const picker = await page.evaluate(() => {
-        const sel = document.querySelector(
-          '#customBoxCard .custom-box-choice-select[data-product-id="shimmer-oil"]'
+        const grp = document.querySelector(
+          '#customBoxCard .custom-box-choice-group[data-product-id="shimmer-oil"]'
         );
         const fixed = [...document.querySelectorAll("#customBoxCard .custom-box-choice-fixed")].map(
           (p) => p.textContent.replace(/\s+/g, " ").trim()
         );
         return {
-          select: Boolean(sel),
-          options: sel ? [...sel.options].map((o) => o.value) : [],
+          select: Boolean(grp),
+          options: grp ? [...grp.querySelectorAll('input[type="radio"]')].map((r) => r.value) : [],
+          anyChecked: grp ? Boolean(grp.querySelector('input[type="radio"]:checked')) : false,
           fixed,
           balmSelect: Boolean(
             document.querySelector(
-              '#customBoxCard .custom-box-choice-select[data-product-id="miracle-balm"]'
+              '#customBoxCard .custom-box-choice-group[data-product-id="miracle-balm"]'
             )
           ),
           sheaSelect: Boolean(
             document.querySelector(
-              '#customBoxCard .custom-box-choice-select[data-product-id="shea-butter"]'
+              '#customBoxCard .custom-box-choice-group[data-product-id="shea-butter"]'
             )
           )
         };
       });
       const shimmer = CATALOG.products.find((p) => p.id === "shimmer-oil");
       check(
-        "a scent picker appears for the Shimmer Oil, listing its three scents",
+        "a scent picker appears for the Shimmer Oil, listing its three scents unselected",
         picker.select &&
           shimmer.variants.options.every((o) => picker.options.includes(o.label)) &&
-          picker.options[0] === "",
+          !picker.anyChecked,
         JSON.stringify(picker.options)
       );
       check(
@@ -255,11 +256,13 @@ async function run() {
         await page.browserContext().close();
         continue;
       }
-      await page.evaluate(() => window.YLCart.clear());
-      await page.select(
-        '#customBoxCard .custom-box-choice-select[data-product-id="shimmer-oil"]',
-        "Y'all Means All"
-      );
+      await page.evaluate(() => {
+        window.YLCart.clear();
+        const r = document.querySelector(
+          '#customBoxCard .custom-box-choice-group[data-product-id="shimmer-oil"] input[type="radio"][value="Y\'all Means All"]'
+        );
+        if (r) r.click();
+      });
       await clickCentered(page, "#customBoxAdd");
       await page.waitForFunction(() => window.YLCart.items().length === 1, { timeout: 5000 });
       const added = await page.evaluate(() => {
@@ -309,12 +312,12 @@ async function run() {
           const badges = [...card.querySelectorAll(".stock-badge.low-stock")].map((b) =>
             b.textContent.trim()
           );
-          const sel = card.querySelector(".variant-select");
+          const checked = card.querySelector('.variant-pill-group input[type="radio"]:checked');
           const add = card.querySelector(".yl-add-item");
           return {
             patched: window.__perSizePatched === true,
             badges,
-            selected: sel ? sel.value : null,
+            selected: checked ? checked.value : null,
             max: add ? add.getAttribute("data-item-max-quantity") : null
           };
         });
@@ -332,7 +335,12 @@ async function run() {
           JSON.stringify(first.badges)
         );
         check("the add button caps at that size's 1", first.max === "1", `max=${first.max}`);
-        await page.select('.card[data-id="tank-top"] .variant-select', "1X");
+        await page.evaluate(() => {
+          const r = document.querySelector(
+            '.card[data-id="tank-top"] .variant-pill-group input[type="radio"][value="1X"]'
+          );
+          if (r) r.click();
+        });
         const second = await read();
         check(
           'picking 1X redraws the badge: "Only 3 left"',

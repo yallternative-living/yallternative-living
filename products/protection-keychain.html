@@ -524,14 +524,21 @@
               <span class="pdp-ritual-item-price">$8</span>
             </div>
           </div>
-          <div class="pdp-ritual-variant-wrap">
-            <label class="pdp-ritual-variant-label" for="ritual-variant-protection-keychain">Blend</label>
-            <select class="pdp-ritual-variant-select" id="ritual-variant-protection-keychain" name="ritual_variant_protection-keychain" data-product-id="protection-keychain">
-              <option value="Black Lava &amp; Pink Himalayan Salt (Protection + Self Love)" data-delta="0" selected>Black Lava &amp; Pink Himalayan Salt (Protection + Self Love)</option>
-              <option value="Black Lava Salt &amp; Rosemary (Protect + Purify)" data-delta="0">Black Lava Salt &amp; Rosemary (Protect + Purify)</option>
-              <option value="Black Lava Salt &amp; Myrrh (Protect + Guard)" data-delta="0">Black Lava Salt &amp; Myrrh (Protect + Guard)</option>
-            </select>
-          </div>
+          <fieldset class="pdp-ritual-variant-wrap pdp-variant-group pdp-ritual-variant-group" data-product-id="protection-keychain">
+            <legend class="pdp-ritual-variant-label">Blend</legend>
+            <label class="pdp-variant-option">
+              <input type="radio" class="pdp-ritual-variant-radio" name="ritual_variant_protection-keychain" value="Black Lava &amp; Pink Himalayan Salt (Protection + Self Love)" data-delta="0" data-product-id="protection-keychain" checked>
+              <span>Black Lava &amp; Pink Himalayan Salt (Protection + Self Love)</span>
+            </label>
+            <label class="pdp-variant-option">
+              <input type="radio" class="pdp-ritual-variant-radio" name="ritual_variant_protection-keychain" value="Black Lava Salt &amp; Rosemary (Protect + Purify)" data-delta="0" data-product-id="protection-keychain">
+              <span>Black Lava Salt &amp; Rosemary (Protect + Purify)</span>
+            </label>
+            <label class="pdp-variant-option">
+              <input type="radio" class="pdp-ritual-variant-radio" name="ritual_variant_protection-keychain" value="Black Lava Salt &amp; Myrrh (Protect + Guard)" data-delta="0" data-product-id="protection-keychain">
+              <span>Black Lava Salt &amp; Myrrh (Protect + Guard)</span>
+            </label>
+          </fieldset>
         </div>
         <span class="pdp-ritual-plus" aria-hidden="true">+</span>
         <div class="pdp-ritual-item is-checked" data-product-id="bug-spray">
@@ -687,13 +694,33 @@
           <p class="pdp-sticky-price">$8</p>
         </div>
         <div class="pdp-sticky-variant-wrap">
-          <select class="pdp-sticky-variant-select variant-select" id="pdpStickyVariantSelect" name="pdp_sticky_variant" data-base-price="8.00" aria-label="Select variant">
-            <option value="Black Lava &amp; Pink Himalayan Salt (Protection + Self Love)" data-delta="0" selected>Black Lava &amp; Pink Himalayan Salt (Protection + Self Love)</option>
-            <option value="Black Lava Salt &amp; Rosemary (Protect + Purify)" data-delta="0">Black Lava Salt &amp; Rosemary (Protect + Purify)</option>
-            <option value="Black Lava Salt &amp; Myrrh (Protect + Guard)" data-delta="0">Black Lava Salt &amp; Myrrh (Protect + Guard)</option>
-          </select>
+          <button type="button" class="pdp-sticky-variant-trigger" id="pdpStickyVariantTrigger" aria-haspopup="dialog" aria-expanded="false" aria-controls="pdpStickyVariantSheet" data-base-price="8.00" data-variant-name="Blend" aria-label="Select variant">
+            <span class="pdp-sticky-variant-trigger-text">Blend: <strong class="pdp-sticky-variant-value">Black Lava &amp; Pink Himalayan Salt (Protection + Self Love)</strong></span>
+            <svg class="pdp-sticky-variant-chevron" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg>
+          </button>
         </div>
         <button type="button" class="btn btn-primary btn-sm pdp-sticky-add-btn yl-add-item" data-item-id="protection-keychain" data-item-name="Protection Potion Keychain" data-item-price="8.00" data-item-image="assets/img/protection-keychain.jpg" data-item-categories="Potions &amp; Spellwork" data-item-custom1-name="Blend" data-item-custom1-options="Black Lava &amp; Pink Himalayan Salt (Protection + Self Love)[+0.00]|Black Lava Salt &amp; Rosemary (Protect + Purify)[+0.00]|Black Lava Salt &amp; Myrrh (Protect + Guard)[+0.00]" data-item-custom1-value="Black Lava &amp; Pink Himalayan Salt (Protection + Self Love)" data-item-max-quantity="9">Add to Cart</button>
+      </div>
+      <div class="pdp-sticky-variant-sheet" id="pdpStickyVariantSheet" role="dialog" aria-modal="false" aria-labelledby="pdpStickyVariantSheetTitle" hidden>
+        <div class="pdp-sticky-variant-sheet-head">
+          <p class="pdp-sticky-variant-sheet-title" id="pdpStickyVariantSheetTitle" data-i18n-tpl="tpl.chooseVariant" data-i18n-vars="{&quot;variant&quot;:&quot;Blend&quot;}">Choose Blend</p>
+          <button type="button" class="pdp-sticky-variant-sheet-close" id="pdpStickyVariantSheetClose" aria-label="Close">&times;</button>
+        </div>
+        <fieldset class="pdp-variant-group pdp-sticky-variant-group" data-base-price="8.00">
+          <legend class="sr-only">Blend</legend>
+            <label class="pdp-variant-option">
+              <input type="radio" name="pdpStickyVariant" value="Black Lava &amp; Pink Himalayan Salt (Protection + Self Love)" data-delta="0" checked>
+              <span>Black Lava &amp; Pink Himalayan Salt (Protection + Self Love)</span>
+            </label>
+            <label class="pdp-variant-option">
+              <input type="radio" name="pdpStickyVariant" value="Black Lava Salt &amp; Rosemary (Protect + Purify)" data-delta="0">
+              <span>Black Lava Salt &amp; Rosemary (Protect + Purify)</span>
+            </label>
+            <label class="pdp-variant-option">
+              <input type="radio" name="pdpStickyVariant" value="Black Lava Salt &amp; Myrrh (Protect + Guard)" data-delta="0">
+              <span>Black Lava Salt &amp; Myrrh (Protect + Guard)</span>
+            </label>
+        </fieldset>
       </div>
     </div>
   </main>

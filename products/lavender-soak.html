@@ -463,13 +463,17 @@
               <span class="pdp-ritual-item-price">$10</span>
             </div>
           </div>
-          <div class="pdp-ritual-variant-wrap">
-            <label class="pdp-ritual-variant-label" for="ritual-variant-lavender-soak">Size</label>
-            <select class="pdp-ritual-variant-select" id="ritual-variant-lavender-soak" name="ritual_variant_lavender-soak" data-product-id="lavender-soak">
-              <option value="10 oz" data-delta="0" selected>10 oz</option>
-              <option value="24 oz" data-delta="8">24 oz (+$8)</option>
-            </select>
-          </div>
+          <fieldset class="pdp-ritual-variant-wrap pdp-variant-group pdp-ritual-variant-group" data-product-id="lavender-soak">
+            <legend class="pdp-ritual-variant-label">Size</legend>
+            <label class="pdp-variant-option">
+              <input type="radio" class="pdp-ritual-variant-radio" name="ritual_variant_lavender-soak" value="10 oz" data-delta="0" data-product-id="lavender-soak" checked>
+              <span>10 oz <small class="pdp-variant-price">&middot; $10</small></span>
+            </label>
+            <label class="pdp-variant-option">
+              <input type="radio" class="pdp-ritual-variant-radio" name="ritual_variant_lavender-soak" value="24 oz" data-delta="8" data-product-id="lavender-soak">
+              <span>24 oz <small class="pdp-variant-price">&middot; $18</small></span>
+            </label>
+          </fieldset>
         </div>
         <span class="pdp-ritual-plus" aria-hidden="true">+</span>
         <div class="pdp-ritual-item is-checked" data-product-id="sleep-salve">
@@ -591,12 +595,29 @@
           <p class="pdp-sticky-price">$10</p>
         </div>
         <div class="pdp-sticky-variant-wrap">
-          <select class="pdp-sticky-variant-select variant-select" id="pdpStickyVariantSelect" name="pdp_sticky_variant" data-base-price="10.00" aria-label="Select variant">
-            <option value="10 oz" data-delta="0" selected>10 oz</option>
-            <option value="24 oz" data-delta="8">24 oz</option>
-          </select>
+          <button type="button" class="pdp-sticky-variant-trigger" id="pdpStickyVariantTrigger" aria-haspopup="dialog" aria-expanded="false" aria-controls="pdpStickyVariantSheet" data-base-price="10.00" data-variant-name="Size" aria-label="Select variant">
+            <span class="pdp-sticky-variant-trigger-text">Size: <strong class="pdp-sticky-variant-value">10 oz</strong></span>
+            <svg class="pdp-sticky-variant-chevron" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg>
+          </button>
         </div>
         <button type="button" class="btn btn-primary btn-sm pdp-sticky-add-btn yl-add-item" data-item-id="lavender-soak" data-item-name="Lavender Epsom Salt Soak" data-item-price="10.00" data-item-image="assets/img/lavender-soak.jpg" data-item-categories="Soaks" data-item-custom1-name="Size" data-item-custom1-options="10 oz[+0.00]|24 oz[+8.00]" data-item-custom1-value="10 oz" data-item-max-quantity="8">Add to Cart</button>
+      </div>
+      <div class="pdp-sticky-variant-sheet" id="pdpStickyVariantSheet" role="dialog" aria-modal="false" aria-labelledby="pdpStickyVariantSheetTitle" hidden>
+        <div class="pdp-sticky-variant-sheet-head">
+          <p class="pdp-sticky-variant-sheet-title" id="pdpStickyVariantSheetTitle" data-i18n-tpl="tpl.chooseVariant" data-i18n-vars="{&quot;variant&quot;:&quot;Size&quot;}">Choose Size</p>
+          <button type="button" class="pdp-sticky-variant-sheet-close" id="pdpStickyVariantSheetClose" aria-label="Close">&times;</button>
+        </div>
+        <fieldset class="pdp-variant-group pdp-sticky-variant-group" data-base-price="10.00">
+          <legend class="sr-only">Size</legend>
+            <label class="pdp-variant-option">
+              <input type="radio" name="pdpStickyVariant" value="10 oz" data-delta="0" checked>
+              <span>10 oz <small class="pdp-variant-price">&middot; $10</small></span>
+            </label>
+            <label class="pdp-variant-option">
+              <input type="radio" name="pdpStickyVariant" value="24 oz" data-delta="8">
+              <span>24 oz <small class="pdp-variant-price">&middot; $18</small></span>
+            </label>
+        </fieldset>
       </div>
     </div>
   </main>

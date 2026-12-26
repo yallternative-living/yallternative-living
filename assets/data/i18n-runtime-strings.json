@@ -570,33 +570,6 @@
       "note": "a product tag, rendered as a card badge"
     },
     {
-      "key": "shop.chooseBlend",
-      "text": "Choose blend…",
-      "source": "assets/js/main.js",
-      "verify": [
-        "<option value=\"\">Choose "
-      ],
-      "note": "template plus the lower-cased variant name (Blend)"
-    },
-    {
-      "key": "shop.chooseScent",
-      "text": "Choose scent…",
-      "source": "assets/js/main.js",
-      "verify": [
-        "<option value=\"\">Choose "
-      ],
-      "note": "template plus the lower-cased variant name (Scent)"
-    },
-    {
-      "key": "shop.chooseSize",
-      "text": "Choose size…",
-      "source": "assets/js/main.js",
-      "verify": [
-        "<option value=\"\">Choose "
-      ],
-      "note": "template plus the lower-cased variant name (Size)"
-    },
-    {
       "key": "shop.eoFree",
       "text": "EO-Free",
       "source": "assets/js/main.js",
@@ -853,7 +826,16 @@
       "verify": [
         "tpl.variantFor"
       ],
-      "note": "size/scent/blend <select> aria-label; {variant} is itself an ordinary dictionary phrase (tpl.variantSize etc.)"
+      "note": "size/scent/blend picker aria-label; {variant} is itself an ordinary dictionary phrase (tpl.variantSize etc.)"
+    },
+    {
+      "key": "tpl.chooseVariant",
+      "text": "Choose {variant}",
+      "source": "scripts/build-site-data.js",
+      "verify": [
+        "tpl.chooseVariant"
+      ],
+      "note": "PDP sticky bar variant picker sheet heading"
     },
     {
       "key": "tpl.saveForLater",

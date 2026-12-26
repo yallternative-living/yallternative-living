@@ -139,43 +139,42 @@
                 "</strong></p>"
               );
             }
-            var selectId = "custom-box-choice-" + attrEsc(p.id);
+            var radioName = "custom-box-choice-" + attrEsc(p.id);
             var options = boxOptions(p)
               .map(function (o) {
                 return (
-                  '<option value="' +
+                  '<label class="pdp-variant-option' +
+                  (o.soldOut ? " is-sold-out" : "") +
+                  '">' +
+                  '<input type="radio" class="custom-box-choice-radio" name="' +
+                  radioName +
+                  '" value="' +
                   attrEsc(o.label) +
+                  '" data-product-id="' +
+                  attrEsc(p.id) +
                   '"' +
-                  (o.soldOut ? " disabled" : "") +
-                  (!o.soldOut && choices[p.id] === o.label ? " selected" : "") +
-                  ">" +
-                  attrEsc(o.label + (o.soldOut ? " \u2014 sold out" : "")) +
-                  "</option>"
+                  (o.soldOut ? ' disabled aria-disabled="true" data-sold-out="true"' : "") +
+                  (!o.soldOut && choices[p.id] === o.label ? " checked" : "") +
+                  "><span>" +
+                  attrEsc(o.label) +
+                  (o.soldOut ? " <small>sold out</small>" : "") +
+                  "</span></label>"
                 );
               })
               .join("");
             return (
-              '<div class="bundle-variant-field">' +
-              '<label class="bundle-variant-label" for="' +
-              selectId +
-              '" data-i18n-tpl="tpl.bundleVariantLabel" data-i18n-vars="' +
+              '<fieldset class="bundle-variant-field pdp-variant-group custom-box-choice-group" data-product-id="' +
+              attrEsc(p.id) +
+              '" data-required="true">' +
+              '<legend class="bundle-variant-label" data-i18n-tpl="tpl.bundleVariantLabel" data-i18n-vars="' +
               i18nVarsAttr({ product: p.name, variant: variantName }) +
               '">' +
               attrEsc(p.name) +
               " \u2014 " +
               attrEsc(variantName) +
-              "</label>" +
-              '<select class="bundle-variant-select custom-box-choice-select" id="' +
-              selectId +
-              '" data-product-id="' +
-              attrEsc(p.id) +
-              '" required aria-required="true">' +
-              '<option value="">Choose ' +
-              attrEsc(variantName.toLowerCase()) +
-              "\u2026</option>" +
+              "</legend>" +
               options +
-              "</select>" +
-              "</div>"
+              "</fieldset>"
             );
           })
           .join("");
@@ -385,13 +384,12 @@
       }
 
       card.addEventListener("change", function (e) {
-        var pick = e.target.closest(".custom-box-choice-select");
-        if (pick) {
-          // No re-render: the price does not move, and re-rendering would
-          // take focus off the select the shopper is using.
+        var pick = e.target.closest(".custom-box-choice-radio");
+        if (pick && pick.checked) {
           var pid = pick.getAttribute("data-product-id");
-          if (pick.value) choices[pid] = pick.value;
-          else delete choices[pid];
+          choices[pid] = pick.value;
+          var grp = pick.closest(".custom-box-choice-group");
+          if (grp) grp.classList.remove("is-missing");
           var pickErr = card.querySelector(".custom-box-choice-error");
           if (pickErr && !missingChoice()) {
             pickErr.textContent = "";
@@ -420,9 +418,13 @@
         if (waiting) {
           /* Refuse and say which pick is outstanding, as Add Set does. */
           var err = card.querySelector(".custom-box-choice-error");
-          var sel = card.querySelector(
-            '.custom-box-choice-select[data-product-id="' + cssAttrEsc(waiting.id) + '"]'
+          var grp = card.querySelector(
+            '.custom-box-choice-group[data-product-id="' + cssAttrEsc(waiting.id) + '"]'
           );
+          card.querySelectorAll(".custom-box-choice-group").forEach(function (g) {
+            var id = g.getAttribute("data-product-id");
+            g.classList.toggle("is-missing", !choices[id]);
+          });
           if (err) {
             err.textContent =
               "Choose " +
@@ -432,7 +434,8 @@
               " before adding this box.";
             err.hidden = false;
           }
-          if (sel) sel.focus();
+          var firstRadio = grp && grp.querySelector('input[type="radio"]:not(:disabled)');
+          if (firstRadio) firstRadio.focus();
           return;
         }
         var added = window.YLCart.addCustomBox({
