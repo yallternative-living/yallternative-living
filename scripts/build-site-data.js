@@ -5861,11 +5861,12 @@ function buildSiteData() {
     }
     function cardGalleryStaticHtml(p, idx) {
       const isLcp = idx === 0;
+      const isEager = idx < 3;
       const mediaHtml = pictureFromManifest(p.image, MANIFEST, {
         alt: (p.imageAlt && String(p.imageAlt).trim()) || p.name,
         width: 600,
         height: 510,
-        loading: isLcp ? "eager" : "lazy",
+        loading: isEager ? "eager" : "lazy",
         fetchpriority: isLcp ? "high" : undefined,
         sizes: CARD_IMAGE_SIZES
       });
@@ -6591,6 +6592,19 @@ function buildSiteData() {
     updated = updated.replace(reList, function (m, p1, p2) {
       return p1 + listHtml + p2;
     });
+
+    const journalPreloadRe =
+      /(<!-- JOURNAL_LCP_PRELOAD:START -->)[\s\S]*?(<!-- JOURNAL_LCP_PRELOAD:END -->)/;
+    if (journalPreloadRe.test(updated)) {
+      const firstPost = journalPublished && Array.isArray(journal.posts) ? journal.posts[0] : null;
+      const preloadTag =
+        firstPost && firstPost.image
+          ? preloadFromManifest(firstPost.image, MANIFEST, JOURNAL_CARD_SIZES).trim()
+          : "";
+      updated = updated.replace(journalPreloadRe, function (m, start, end) {
+        return preloadTag ? start + "\n" + preloadTag + "\n" + end : start + "\n" + end;
+      });
+    }
 
     if (updated !== html) {
       writeFile("journal.html", updated);
@@ -9709,7 +9723,7 @@ function renderPdpGalleryHtml(p, manifest) {
               alt: "",
               width: 120,
               height: 120,
-              loading: "lazy",
+              loading: "eager",
               sizes: "120px"
             }) +
             "</button>"
@@ -11618,7 +11632,7 @@ function renderJournalCardHtml(post, index) {
       '<img src="' +
       escapeHtml(image.src) +
       '" alt="" width="400" height="340"' +
-      (index === 0 ? ' fetchpriority="high"' : ' loading="lazy"') +
+      (index === 0 ? ' fetchpriority="high"' : index < 3 ? "" : ' loading="lazy"') +
       ' decoding="async">' +
       "</picture></div>";
   }

@@ -3375,8 +3375,9 @@ assert(
   "an unknown product tag is escaped before it reaches the card (main.js tagPillsHTML)"
 );
 assert(
-  mainJsSource.indexOf("attrEsc(safeImageSrc(post.image))") !== -1,
-  "the UGC feed image src goes through safeImageSrc"
+  mainJsSource.indexOf("safeImageSrc(post.image)") !== -1 &&
+    mainJsSource.indexOf("attrEsc(rootAbsImage(imagePath))") !== -1,
+  "the UGC feed image src goes through safeImageSrc and pictureHTML escapes it"
 );
 /* rootAbsLink() sanitises through safeLinkUrl() and then makes the path
    root-absolute, because the modal also renders on /products/<id>.html where
