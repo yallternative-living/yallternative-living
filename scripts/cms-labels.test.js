@@ -2379,6 +2379,85 @@ assert.strictEqual(
   "ensureAutoIdsInValue returns original storeConfig reference when all IDs already exist"
 );
 
+// Duplicate non-empty IDs across volumePricing, bundles (including add_to_top), concerns, and categories
+const immDuplicatedStoreConfig = makeImmMap({
+  categories: makeImmList([
+    makeImmMap({ id: "salves", label: "Salves" }),
+    makeImmMap({ id: "salves", label: "Salves Copy" })
+  ]),
+  concerns: makeImmList([
+    makeImmMap({ id: "dry-skin", name: "Winter Dryness" }),
+    makeImmMap({ id: "dry-skin", name: "Dry Skin" })
+  ]),
+  // bundles has add_to_top: true — copy inserted at index 0 and renamed must not steal original ID
+  bundles: makeImmList([
+    makeImmMap({ id: "starter-set", name: "Holiday Gift Box" }),
+    makeImmMap({ id: "starter-set", name: "Starter Set" }),
+    makeImmMap({ id: "porch-set", name: "Porch Set" }),
+    makeImmMap({ id: "porch-set", name: "Porch Set" })
+  ]),
+  volumePricing: makeImmList([
+    makeImmMap({ id: "salves-2oz", name: "2 oz Salve Multi-Buy", label: "2+ for $15" }),
+    makeImmMap({ id: "salves-2oz", name: "4 oz Salve Multi-Buy", label: "2+ for $25" })
+  ])
+});
+const nextDedupedStoreConfig = ensureAutoIdsInValue(immDuplicatedStoreConfig);
+assert.strictEqual(
+  nextDedupedStoreConfig.get("categories").get(0).get("id"),
+  "salves",
+  "keeps original category ID when duplicate copy is appended"
+);
+assert.strictEqual(
+  nextDedupedStoreConfig.get("categories").get(1).get("id"),
+  "salves-copy",
+  "restamps duplicated category copy with fresh slug"
+);
+assert.strictEqual(
+  nextDedupedStoreConfig.get("concerns").get(0).get("id"),
+  "winter-dryness",
+  "restamps renamed top-inserted concern copy instead of stealing original ID"
+);
+assert.strictEqual(
+  nextDedupedStoreConfig.get("concerns").get(1).get("id"),
+  "dry-skin",
+  "preserves original concern ID whose derived slug matches"
+);
+assert.strictEqual(
+  nextDedupedStoreConfig.get("bundles").get(0).get("id"),
+  "holiday-gift-box",
+  "add_to_top duplicated bundle renamed at index 0 gets fresh slug"
+);
+assert.strictEqual(
+  nextDedupedStoreConfig.get("bundles").get(1).get("id"),
+  "starter-set",
+  "add_to_top original bundle at index 1 keeps its published ID"
+);
+assert.strictEqual(
+  nextDedupedStoreConfig.get("bundles").get(2).get("id"),
+  "porch-set",
+  "when duplicated bundle slugs tie, first occurrence keeps the ID"
+);
+assert.strictEqual(
+  nextDedupedStoreConfig.get("bundles").get(3).get("id"),
+  "porch-set-2",
+  "when duplicated bundle slugs tie, second occurrence gets a suffixed slug"
+);
+assert.strictEqual(
+  nextDedupedStoreConfig.get("volumePricing").get(0).get("id"),
+  "salves-2oz",
+  "keeps original volumePricing ID on normal list"
+);
+assert.strictEqual(
+  nextDedupedStoreConfig.get("volumePricing").get(1).get("id"),
+  "4-oz-salve-multi-buy",
+  "restamps duplicated volumePricing deal with fresh slug"
+);
+assert.strictEqual(
+  ensureAutoIdsInValue(nextDedupedStoreConfig),
+  nextDedupedStoreConfig,
+  "ensureAutoIdsInValue returns original reference once duplicates are resolved"
+);
+
 // Product payloads carry concerns as a string array; ensureAutoIdsInValue must return original reference
 const productWithStringConcerns = {
   id: "sleep-salve",
@@ -3449,6 +3528,55 @@ assert(
           ]
         }),
         { banner, hash: "#/collections/_singletons/entries/storeConfig" }
+      );
+
+      // Duplicated bundle (add_to_top copy at index 0) and duplicated multi-buy deal -> auto-restamps and succeeds
+      await handlePreSaveValidate(
+        makeEntryEvent("_singletons", "storeConfig", {
+          shop: { freeShippingThreshold: 50 },
+          categories: [{ id: "salves", label: "Salves" }],
+          concerns: [{ id: "sleep", name: "Sleep" }],
+          bundles: [
+            {
+              id: "night-set",
+              name: "Night Set Deluxe",
+              productIds: ["sleep-salve", "moon-balm"],
+              price: 30
+            },
+            {
+              id: "night-set",
+              name: "Night Set",
+              productIds: ["sleep-salve", "moon-balm"],
+              price: 29
+            }
+          ],
+          volumePricing: [
+            {
+              id: "salves-2oz",
+              name: "2 oz Salve Multi-Buy",
+              category: "salves",
+              minQuantity: 2,
+              unitPrice: 10,
+              label: "2+ for $10",
+              enabled: true
+            },
+            {
+              id: "salves-2oz",
+              name: "4 oz Salve Multi-Buy",
+              category: "salves",
+              minQuantity: 2,
+              unitPrice: 12,
+              label: "2+ for $12",
+              enabled: true
+            }
+          ]
+        }),
+        { banner, hash: "#/collections/_singletons/entries/storeConfig" }
+      );
+      assert.strictEqual(
+        banner.hidden,
+        true,
+        "Store Settings save with duplicated bundle and multi-buy deal IDs must auto-restamp and succeed without Save blocked"
       );
 
       // Reference nonexistent product in bundle -> still throws blocking error

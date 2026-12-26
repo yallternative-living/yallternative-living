@@ -301,9 +301,11 @@ const SAMPLE_CONTEXT = {
     badVolIssues.some((i) => i.ruleId === "volume-pricing-unit-price"),
     "unitPrice <= 0 fails"
   );
+  const dupVolIssue = badVolIssues.find((i) => i.ruleId === "volume-pricing-id-duplicate");
+  assert(dupVolIssue, "Duplicate deal id fails");
   assert(
-    badVolIssues.some((i) => i.ruleId === "volume-pricing-id-duplicate"),
-    "Duplicate deal id fails"
+    dupVolIssue.message.includes("Volume pricing rule #2:"),
+    "volume-pricing-id-duplicate must use 1-based rule number matching Multi-buy deal #2"
   );
   assert(
     badVolIssues.some((i) => i.ruleId === "volume-pricing-variant-oz"),
@@ -327,6 +329,15 @@ const SAMPLE_CONTEXT = {
   );
   const blankIdIssue = blankVolIssues.find((i) => i.ruleId === "volume-pricing-id-required");
   assert(blankIdIssue, "Blank volumePricing.id emits volume-pricing-id-required");
+  assert(
+    blankIdIssue.message.includes("Volume pricing rule #1:"),
+    "volume-pricing-id-required must use 1-based rule number matching Multi-buy deal #1"
+  );
+  const blankNameIssue = blankVolIssues.find((i) => i.ruleId === "volume-pricing-name");
+  assert(
+    blankNameIssue && blankNameIssue.message.includes("Volume pricing rule '#1':"),
+    "volume-pricing-name must use 1-based fallback tag '#1' when id is blank"
+  );
   assert(
     /Deal name/i.test(blankIdIssue.fix) && !/Enter a unique short ID/i.test(blankIdIssue.fix),
     "volume-pricing-id-required fix hint must direct editors to Deal name rather than read-only Deal ID"
