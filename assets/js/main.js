@@ -1602,6 +1602,55 @@
     return orderRef;
   }
 
+  var WHOLESALE_EMAIL = "wholesale@yallternativeliving.com";
+  var HELLO_EMAIL = "hello@yallternativeliving.com";
+
+  function normalizeContactTopic(raw) {
+    var val = typeof raw === "string" ? raw.trim().toLowerCase() : "";
+    if (val === "wholesale" || val === "stockist" || val === "retail") return "wholesale";
+    if (val === "custom" || val === "bulk" || val === "event") return "custom";
+    return "general";
+  }
+
+  function isWholesaleTopic(topic) {
+    return topic === "wholesale" || topic === "custom";
+  }
+
+  function getContactFallbackEmail(form) {
+    var sel =
+      form && typeof form.querySelector === "function"
+        ? form.querySelector('select[name="topic"], #topic')
+        : null;
+    return sel && isWholesaleTopic(normalizeContactTopic(sel.value))
+      ? WHOLESALE_EMAIL
+      : HELLO_EMAIL;
+  }
+
+  function syncContactTopic(form, searchStr) {
+    if (!form || typeof form.querySelector !== "function") return "general";
+    var sel = form.querySelector('select[name="topic"], #topic');
+    if (searchStr) {
+      try {
+        var rawTopic = new URLSearchParams(searchStr).get("topic");
+        if (rawTopic && sel) sel.value = normalizeContactTopic(rawTopic);
+      } catch {
+        // Ignore malformed query string
+      }
+    }
+    var active = sel ? normalizeContactTopic(sel.value) : "general";
+    var showBulk = isWholesaleTopic(active);
+    var bulk = form.querySelector("#contactBulkFields, .contact-bulk-fields");
+    if (bulk) {
+      bulk.hidden = !showBulk;
+      if (typeof bulk.querySelectorAll === "function") {
+        Array.from(bulk.querySelectorAll("input, textarea, select")).forEach(function (el) {
+          el.disabled = !showBulk;
+        });
+      }
+    }
+    return active;
+  }
+
   var contactForms = qsa(".contact-form");
   if (window.location.search.indexOf("sent=1") !== -1) {
     contactForms.forEach(function (form) {
@@ -1614,14 +1663,22 @@
   }
   prefillContactOrderRef(contactForms, window.location.search);
   contactForms.forEach(function (form) {
+    syncContactTopic(form, window.location.search);
+    var topicSel = form.querySelector('select[name="topic"], #topic');
+    if (topicSel) {
+      topicSel.addEventListener("change", function () {
+        syncContactTopic(form);
+      });
+    }
     form.addEventListener("submit", function (e) {
       var col = form.closest(".contact-form-col");
+      var fallbackEmail = getContactFallbackEmail(form);
       if (form.action.indexOf("YOUR_FORM_ID") !== -1) {
         e.preventDefault();
         showFormFallback(
           form,
           "This form isn't connected yet, so your message wasn't sent. Please email us directly at ",
-          "hello@yallternativeliving.com"
+          fallbackEmail
         );
         return;
       }
@@ -1663,6 +1720,7 @@
               focusConfirmation(col.querySelector(".contact-form-confirm"));
             }
             form.reset();
+            syncContactTopic(form);
             resetFormTurnstile(form);
             restoreBtn();
           } else {
@@ -1672,7 +1730,7 @@
               form,
               (body && body.error) ||
                 "Could not send your message right now. Please email us directly at ",
-              "hello@yallternativeliving.com"
+              fallbackEmail
             );
           }
         })
@@ -1682,7 +1740,7 @@
           showFormFallback(
             form,
             "Could not send your message right now. Please email us directly at ",
-            "hello@yallternativeliving.com"
+            fallbackEmail
           );
         });
     });
@@ -16276,6 +16334,9 @@
       initPdpVariantDeepLink: initPdpVariantDeepLink,
       sanitizeOrderRef: sanitizeOrderRef,
       prefillContactOrderRef: prefillContactOrderRef,
+      normalizeContactTopic: normalizeContactTopic,
+      syncContactTopic: syncContactTopic,
+      getContactFallbackEmail: getContactFallbackEmail,
       getCompareIds: productCompare ? productCompare.getCompareIds : getCompareIds,
       toggleCompareId: productCompare ? productCompare.toggleCompareId : null,
       clearCompareIds: productCompare ? productCompare.clearCompareIds : null,
