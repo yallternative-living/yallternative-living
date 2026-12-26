@@ -3537,6 +3537,10 @@
   /* ---------- Wishlist / "Saved For Later" (localStorage + in-memory cache) ---------- */
   var wishCache = null;
   var wishSet = null;
+  var sharedWishlist = [];
+  var sharedWishlistMeta = null;
+  var wishUndoState = null;
+  var wishStatusMessage = "";
   var MAX_SHARED_WISHLIST_ITEMS = 50;
 
   function wishKey(id, variantLabel) {
@@ -3755,6 +3759,7 @@
     var added = idx === -1;
     if (added) list.push({ id: cleanId, variantLabel: cleanVariant });
     else list.splice(idx, 1);
+    wishUndoState = null;
     saveWishlist(list);
     syncWishButtons(cleanId);
     /* Only the add half. A wishlist save is the strongest "I want this but not
@@ -3780,6 +3785,7 @@
     });
     if (!exists) {
       list.push({ id: cleanId, variantLabel: cleanVariant });
+      wishUndoState = null;
       saveWishlist(list);
       syncWishButtons(cleanId);
       if (typeof window.plausible === "function") {
@@ -3820,16 +3826,26 @@
     return origin + "/shop.html?wishlist=" + encodeURIComponent(compact);
   }
 
+  function attachSharedWishlistMeta(arr, unavailableCount, defaultedVariantCount) {
+    return Object.defineProperties(arr, {
+      unavailableCount: { value: unavailableCount, configurable: true },
+      defaultedVariantCount: { value: defaultedVariantCount, configurable: true }
+    });
+  }
+
   /**
    * Parses and validates a ?wishlist= query parameter against the product catalog.
-   * Caps token count, rejects unknown IDs and prototype keys, and drops invalid variant labels.
+   * Caps token count, rejects unknown IDs and prototype keys, and tracks unavailable
+   * products and defaulted variant labels via non-enumerable metadata on the returned array.
    *
    * @param {string} wishlistStr Raw wishlist parameter value.
    * @param {(!Array<!Object>|!Object)=} catalog Optional catalog array or { products } object.
    * @return {!Array<{id: string, variantLabel: string}>} Validated wishlist entries.
    */
   function parseSharedWishlistParam(wishlistStr, catalog) {
-    if (!wishlistStr || typeof wishlistStr !== "string") return [];
+    if (!wishlistStr || typeof wishlistStr !== "string") {
+      return attachSharedWishlistMeta([], 0, 0);
+    }
     var pMap;
     if (catalog) {
       var list = Array.isArray(catalog)
@@ -3848,22 +3864,32 @@
     var tokens = wishlistStr.split(",").slice(0, MAX_SHARED_WISHLIST_ITEMS);
     var seen = new Set();
     var out = [];
+    var unavailableCount = 0;
+    var defaultedVariantCount = 0;
     for (var i = 0; i < tokens.length; i++) {
       var token = tokens[i].trim();
       if (!token) continue;
       var parts = token.split(":");
       var id = parts[0].trim();
-      if (!id || id === "__proto__" || id === "constructor" || id === "prototype") continue;
+      if (!id || id === "__proto__" || id === "constructor" || id === "prototype") {
+        unavailableCount++;
+        continue;
+      }
       var product = pMap.get(id);
-      if (!product) continue;
+      if (!product) {
+        unavailableCount++;
+        continue;
+      }
       var rawVariant = parts.slice(1).join(":").trim();
-      var validVariant = rawVariant && findVariantOption(product, rawVariant) ? rawVariant : "";
+      var variantValid = !!(rawVariant && findVariantOption(product, rawVariant));
+      var validVariant = variantValid ? rawVariant : "";
       var key = wishKey(id, validVariant);
       if (seen.has(key)) continue;
       seen.add(key);
+      if (rawVariant && !variantValid) defaultedVariantCount++;
       out.push({ id: id, variantLabel: validVariant });
     }
-    return out;
+    return attachSharedWishlistMeta(out, unavailableCount, defaultedVariantCount);
   }
 
   function hydrateSharedWishlist() {
@@ -3897,10 +3923,81 @@
         /* ignore history restriction */
       }
     }
-    if (!parsed.length) return false;
-    saveWishlist(getWishlist().concat(parsed));
-    syncWishButtons();
+    sharedWishlist = parsed.slice();
+    sharedWishlistMeta = {
+      unavailableCount: parsed.unavailableCount || 0,
+      defaultedVariantCount: parsed.defaultedVariantCount || 0,
+      emptyInvalid: !parsed.length
+    };
+    wishUndoState = null;
+    wishStatusMessage = "";
     openWishDrawer();
+    return true;
+  }
+
+  function saveAllSharedWishlist() {
+    if (!sharedWishlist.length) return false;
+    var prevList = getWishlist().map(function (entry) {
+      return { id: entry.id, variantLabel: entry.variantLabel };
+    });
+    var prevShared = sharedWishlist.slice();
+    var prevMeta = sharedWishlistMeta ? Object.assign({}, sharedWishlistMeta) : null;
+    var merged = normalizeWishlist(prevList.concat(prevShared));
+    var addedCount = Math.max(0, merged.length - prevList.length);
+    sharedWishlist = [];
+    sharedWishlistMeta = null;
+    wishStatusMessage = "";
+    wishUndoState = {
+      prevList: prevList,
+      sharedItems: prevShared,
+      sharedMeta: prevMeta,
+      addedCount: addedCount,
+      totalShared: prevShared.length
+    };
+    saveWishlist(merged);
+    syncWishButtons();
+    return true;
+  }
+
+  function undoSaveAllSharedWishlist() {
+    if (!wishUndoState) return false;
+    var snap = wishUndoState;
+    wishUndoState = null;
+    sharedWishlist = snap.sharedItems.slice();
+    sharedWishlistMeta = snap.sharedMeta;
+    wishStatusMessage = "Restored your saved list.";
+    saveWishlist(snap.prevList);
+    syncWishButtons();
+    return true;
+  }
+
+  function dismissSharedWishlist() {
+    sharedWishlist = [];
+    sharedWishlistMeta = null;
+    wishUndoState = null;
+    wishStatusMessage = "";
+    renderWishDrawer();
+  }
+
+  function saveOneSharedWishlistItem(id, variantLabel) {
+    var cleanId = typeof id === "string" ? id.trim() : "";
+    if (!cleanId) return false;
+    var cleanVariant = typeof variantLabel === "string" ? variantLabel.trim() : "";
+    var p = getProductMap().get(cleanId);
+    sharedWishlist = sharedWishlist.filter(function (entry) {
+      return !(entry.id === cleanId && (entry.variantLabel || "") === cleanVariant);
+    });
+    if (
+      !sharedWishlist.length &&
+      sharedWishlistMeta &&
+      !sharedWishlistMeta.unavailableCount &&
+      !sharedWishlistMeta.defaultedVariantCount &&
+      !sharedWishlistMeta.emptyInvalid
+    ) {
+      sharedWishlistMeta = null;
+    }
+    wishStatusMessage = p ? "Saved " + p.name + " to your list." : "Saved item to your list.";
+    addWish(cleanId, cleanVariant);
     return true;
   }
 
@@ -3981,36 +4078,95 @@
       '<div class="wish-drawer-foot">' +
       '<button class="btn btn-primary btn-block" type="button" data-yl-cart-open>View Cart &amp; Checkout</button>' +
       '<button class="btn btn-outline btn-block wish-share-btn" id="wishShareBtn" type="button">Share Wishlist</button>' +
-      '<p class="muted">Saved items live in this browser only. Tap "Add to Cart" on anything above, then check out securely right here.</p>' +
+      '<div class="wish-share-fallback" id="wishShareFallback" hidden>' +
+      '<label class="sr-only" for="wishShareInput">Wishlist share link</label>' +
+      '<div class="wish-share-fallback-row">' +
+      '<input class="wish-share-input" id="wishShareInput" name="wishlistShareUrl" type="text" readonly>' +
+      '<button class="btn btn-outline btn-sm wish-share-copy-btn" id="wishShareCopyBtn" type="button">Copy</button>' +
+      "</div>" +
+      '<p class="wish-share-status muted" id="wishShareStatus" role="status" aria-live="polite"></p>' +
+      "</div>" +
+      '<p class="muted">Saved items stay in this browser. Share a link anytime to send your list to a friend.</p>' +
       "</div>";
     document.body.appendChild(backdrop);
     document.body.appendChild(drawer);
     backdrop.addEventListener("click", closeWishDrawer);
     byId("wishClose").addEventListener("click", closeWishDrawer);
     var wishShareBtn = byId("wishShareBtn");
+    var wishShareFallback = byId("wishShareFallback");
+    var wishShareInput = byId("wishShareInput");
+    var wishShareCopyBtn = byId("wishShareCopyBtn");
+    var wishShareStatus = byId("wishShareStatus");
     var wishShareTimer = null;
+    var wishCopyTimer = null;
+    var selectShareInput = function () {
+      if (!wishShareInput) return;
+      if (typeof wishShareInput.focus === "function") wishShareInput.focus();
+      if (typeof wishShareInput.select === "function") wishShareInput.select();
+    };
+    var copyViaClipboard = function (url, onOk, onFail) {
+      if (navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
+        navigator.clipboard.writeText(url).then(onOk).catch(onFail);
+      } else {
+        onFail();
+      }
+    };
+    var showShareFallback = function (url) {
+      if (!wishShareFallback || !wishShareInput) return;
+      wishShareInput.value = url;
+      wishShareFallback.hidden = false;
+      if (wishShareStatus)
+        wishShareStatus.textContent = "Copy the link below to share your wishlist.";
+      selectShareInput();
+    };
     if (wishShareBtn) {
       wishShareBtn.addEventListener("click", function () {
         var url = generateShareWishlistUrl(getWishlist());
         if (!url) return;
-        var showCopied = function () {
-          wishShareBtn.textContent = "Link Copied to Clipboard!";
-          if (wishShareTimer) clearTimeout(wishShareTimer);
-          wishShareTimer = setTimeout(function () {
-            wishShareBtn.textContent = "Share Wishlist";
-            wishShareTimer = null;
+        copyViaClipboard(
+          url,
+          function () {
+            if (wishShareFallback) wishShareFallback.hidden = true;
+            wishShareBtn.textContent = "Link Copied to Clipboard!";
+            if (wishShareTimer) clearTimeout(wishShareTimer);
+            wishShareTimer = setTimeout(function () {
+              wishShareBtn.textContent = "Share Wishlist";
+              wishShareTimer = null;
+            }, 3000);
+          },
+          function () {
+            showShareFallback(url);
+          }
+        );
+      });
+    }
+    if (wishShareCopyBtn) {
+      wishShareCopyBtn.addEventListener("click", function () {
+        var url =
+          (wishShareInput && wishShareInput.value) || generateShareWishlistUrl(getWishlist());
+        if (!url) return;
+        selectShareInput();
+        var markCopied = function () {
+          wishShareCopyBtn.textContent = "Copied!";
+          if (wishShareStatus) wishShareStatus.textContent = "Link copied to clipboard.";
+          if (wishCopyTimer) clearTimeout(wishCopyTimer);
+          wishCopyTimer = setTimeout(function () {
+            wishShareCopyBtn.textContent = "Copy";
+            wishCopyTimer = null;
           }, 3000);
         };
-        if (navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
-          navigator.clipboard
-            .writeText(url)
-            .then(showCopied)
-            .catch(function () {
-              prompt("Copy your wishlist share link:", url);
-            });
-        } else {
-          prompt("Copy your wishlist share link:", url);
-        }
+        copyViaClipboard(url, markCopied, function () {
+          var ok = false;
+          try {
+            ok = !!(typeof document.execCommand === "function" && document.execCommand("copy"));
+          } catch {
+            /* ignore */
+          }
+          if (ok) markCopied();
+          else if (wishShareStatus) {
+            wishShareStatus.textContent = "Link selected \u2014 press Ctrl+C or Cmd+C to copy.";
+          }
+        });
       });
     }
     /* Close and release background inert before cart.js's document-level click
@@ -4136,8 +4292,10 @@
     var backdrop = byId("wishBackdrop");
     if (backdrop) backdrop.classList.add("open");
     var d = byId("wishDrawer");
-    d.classList.add("open");
-    d.removeAttribute("inert");
+    if (d) {
+      d.classList.add("open");
+      d.removeAttribute("inert");
+    }
     setWishBackgroundInert(true);
     var wishToggle = byId("wishToggle");
     if (wishToggle) wishToggle.setAttribute("aria-expanded", "true");
@@ -4153,6 +4311,8 @@
       d.classList.remove("open");
       d.setAttribute("inert", "");
     }
+    var fallback = byId("wishShareFallback");
+    if (fallback) fallback.hidden = true;
     setWishBackgroundInert(false);
     var wishToggle = byId("wishToggle");
     if (wishToggle) wishToggle.setAttribute("aria-expanded", "false");
@@ -4165,6 +4325,86 @@
       if (trigger) trigger.focus();
     }
   }
+  function buildSharedWishlistNotice(sharedCount, meta) {
+    if (!meta) return "";
+    var u = meta.unavailableCount || 0;
+    var d = meta.defaultedVariantCount || 0;
+    var unavailMsg = function (prefix) {
+      return (
+        (prefix || "") +
+        u +
+        (u === 1 ? " item in this link is" : " items in this link are") +
+        " no longer available."
+      );
+    };
+    if (!sharedCount) {
+      if (u > 0) return unavailMsg(u > 1 ? "All " : "");
+      return meta.emptyInvalid ? "The items in this shared link are no longer available." : "";
+    }
+    var parts = [];
+    if (u > 0) parts.push(unavailMsg(""));
+    if (d > 0) {
+      parts.push(
+        d +
+          (d === 1 ? " item\u2019s option was" : " items\u2019 options were") +
+          " unavailable and defaulted to the standard option."
+      );
+    }
+    return parts.join(" ");
+  }
+
+  function resolveWishItems(entries, pMap) {
+    return entries
+      .map(function (entry) {
+        var product = pMap.get(entry.id);
+        return product ? { product: product, variantLabel: entry.variantLabel || "" } : null;
+      })
+      .filter(Boolean);
+  }
+
+  function wishItemHTML(item, isShared) {
+    var p = item.product;
+    var v = item.variantLabel;
+    var variantHTML = v
+      ? '<p class="wish-item-variant muted">' +
+        attrEsc(p.variants && p.variants.name ? p.variants.name + ": " + v : v) +
+        "</p>"
+      : "";
+    var itemLabel = v ? p.name + " (" + v + ")" : p.name;
+    var secondaryBtn = isShared
+      ? '<button class="wish-text-btn wish-save-one" type="button" aria-label="Save ' +
+        attrEsc(itemLabel) +
+        ' to saved items" data-id="' +
+        attrEsc(p.id) +
+        '" data-variant="' +
+        attrEsc(v) +
+        '">Save</button>'
+      : '<button class="wish-remove" type="button" aria-label="Remove ' +
+        attrEsc(itemLabel) +
+        ' from saved items" data-id="' +
+        attrEsc(p.id) +
+        '" data-variant="' +
+        attrEsc(v) +
+        '">Remove</button>';
+    return (
+      '<div class="wish-item">' +
+      pictureHTML(p, { single: true, width: 64, height: 64 }) +
+      '<div class="wish-item-body">' +
+      "<h4>" +
+      attrEsc(p.name) +
+      "</h4>" +
+      variantHTML +
+      /* The price of the option Add to Cart adds, as on the card: this
+         row said "From $14" beside a button that added the $20 jar. */
+      cardPriceHTML(p, v) +
+      '<div class="wish-item-actions">' +
+      addToCartHTML(p, "", v ? { variantLabel: v } : undefined) +
+      secondaryBtn +
+      "</div>" +
+      "</div></div>"
+    );
+  }
+
   function renderWishDrawer() {
     var body = byId("wishBody");
     if (!body) return;
@@ -4173,15 +4413,14 @@
       (drawer && typeof drawer.querySelector === "function"
         ? drawer.querySelector(".wish-drawer-foot")
         : null) || document.querySelector(".wish-drawer-foot");
-    var entries = getWishlist();
     var pMap = getProductMap();
-    var items = entries
-      .map(function (entry) {
-        var product = pMap.get(entry.id);
-        return product ? { product: product, variantLabel: entry.variantLabel || "" } : null;
-      })
-      .filter(Boolean);
-    if (!items.length) {
+    var items = resolveWishItems(getWishlist(), pMap);
+    var sharedItems = resolveWishItems(sharedWishlist, pMap);
+    var noticeText = buildSharedWishlistNotice(sharedItems.length, sharedWishlistMeta);
+    var hasSharedSection = !!(sharedItems.length || noticeText);
+    var hasUndoBar = !!wishUndoState;
+
+    if (!items.length && !hasSharedSection && !hasUndoBar) {
       if (foot) foot.hidden = true;
       var loc = typeof window !== "undefined" && window.location;
       var onShop = !!(
@@ -4190,6 +4429,11 @@
         /\/shop\.html$/.test(loc.pathname)
       );
       body.innerHTML =
+        (wishStatusMessage
+          ? '<p class="wish-status-note muted" role="status" aria-live="polite">' +
+            attrEsc(wishStatusMessage) +
+            "</p>"
+          : "") +
         '<div class="wish-empty"><span class="glyph" aria-hidden="true"><svg class="yl-icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z"/></svg></span><p>Nothing saved yet. Tap the heart on anything in the shop to keep it here.</p>' +
         (onShop
           ? ""
@@ -4197,49 +4441,133 @@
         "</div>";
       return;
     }
-    if (foot) foot.hidden = false;
-    body.innerHTML = items
-      .map(function (item) {
-        var p = item.product;
-        var v = item.variantLabel;
-        var variantHTML = v
-          ? '<p class="wish-item-variant muted">' +
-            attrEsc(p.variants && p.variants.name ? p.variants.name + ": " + v : v) +
+
+    if (foot) foot.hidden = !items.length;
+    var html = "";
+    if (hasSharedSection) {
+      var sharedHeading = sharedItems.length
+        ? "Shared With You (" +
+          sharedItems.length +
+          " " +
+          (sharedItems.length === 1 ? "item" : "items") +
+          ")"
+        : "Shared With You";
+      html +=
+        '<section class="wish-shared-card" aria-labelledby="wishSharedHeading">' +
+        '<div class="wish-shared-head">' +
+        '<h4 class="wish-shared-title" id="wishSharedHeading">' +
+        attrEsc(sharedHeading) +
+        "</h4>" +
+        '<div class="wish-shared-actions">' +
+        (sharedItems.length
+          ? '<button class="btn btn-primary btn-sm wish-save-all" type="button">Save All to My List</button>'
+          : "") +
+        '<button class="wish-text-btn wish-dismiss" type="button">Dismiss</button>' +
+        "</div></div>" +
+        (noticeText
+          ? '<p class="wish-notice" role="status" aria-live="polite">' +
+            attrEsc(noticeText) +
             "</p>"
-          : "";
-        var removeLabel = v ? p.name + " (" + v + ")" : p.name;
-        return (
-          '<div class="wish-item">' +
-          pictureHTML(p, { single: true, width: 64, height: 64 }) +
-          '<div class="wish-item-body">' +
-          "<h4>" +
-          attrEsc(p.name) +
-          "</h4>" +
-          variantHTML +
-          /* The price of the option Add to Cart adds, as on the card: this
-             row said "From $14" beside a button that added the $20 jar. */
-          cardPriceHTML(p, v) +
-          '<div class="wish-item-actions">' +
-          addToCartHTML(p, "", v ? { variantLabel: v } : undefined) +
-          '<button class="wish-remove" type="button" aria-label="Remove ' +
-          attrEsc(removeLabel) +
-          ' from saved items" data-id="' +
-          attrEsc(p.id) +
-          '" data-variant="' +
-          attrEsc(v) +
-          '">Remove</button>' +
-          "</div>" +
-          "</div></div>"
-        );
-      })
-      .join("");
+          : "") +
+        (sharedItems.length
+          ? '<div class="wish-shared-list">' +
+            sharedItems
+              .map(function (item) {
+                return wishItemHTML(item, true);
+              })
+              .join("") +
+            "</div>"
+          : "") +
+        "</section>" +
+        '<hr class="wish-divider">';
+    }
+    if (hasUndoBar) {
+      var undoText =
+        wishUndoState.addedCount > 0
+          ? "Saved " +
+            wishUndoState.addedCount +
+            " shared " +
+            (wishUndoState.addedCount === 1 ? "item" : "items") +
+            " to your list."
+          : "All shared items were already in your list.";
+      html +=
+        '<div class="wish-undo-bar" role="status" aria-live="polite">' +
+        "<span>" +
+        attrEsc(undoText) +
+        "</span>" +
+        '<button class="wish-text-btn wish-undo" type="button">Undo</button>' +
+        "</div>";
+    } else if (wishStatusMessage) {
+      html +=
+        '<p class="wish-status-note muted" role="status" aria-live="polite">' +
+        attrEsc(wishStatusMessage) +
+        "</p>";
+    }
+
+    if (hasSharedSection || hasUndoBar) {
+      html +=
+        '<section class="wish-saved-section" aria-labelledby="wishSavedHeading">' +
+        '<h4 class="wish-section-label" id="wishSavedHeading">Your Saved Items (' +
+        items.length +
+        ")</h4>" +
+        (items.length
+          ? items
+              .map(function (item) {
+                return wishItemHTML(item, false);
+              })
+              .join("")
+          : '<p class="wish-saved-empty muted">No personal items saved yet.</p>') +
+        "</section>";
+    } else {
+      html += items
+        .map(function (item) {
+          return wishItemHTML(item, false);
+        })
+        .join("");
+    }
+    body.innerHTML = html;
+  }
+  function focusWishControl(sel) {
+    var body = byId("wishBody");
+    var el = (body && body.querySelector(sel)) || byId("wishClose");
+    if (el) el.focus();
   }
   document.addEventListener("click", function (e) {
     var btn = e.target.closest(".wish-btn");
     var removeBtn = e.target.closest(".wish-remove");
+    var saveAllBtn = e.target.closest(".wish-save-all");
+    var undoBtn = e.target.closest(".wish-undo");
+    var dismissBtn = e.target.closest(".wish-dismiss");
+    var saveOneBtn = e.target.closest(".wish-save-one");
     if (btn) {
       e.preventDefault();
       toggleWish(btn.getAttribute("data-id"), getActiveVariantForWishBtn(btn));
+    } else if (saveAllBtn) {
+      saveAllSharedWishlist();
+      focusWishControl(".wish-undo");
+    } else if (undoBtn) {
+      undoSaveAllSharedWishlist();
+      focusWishControl(".wish-save-all");
+    } else if (dismissBtn) {
+      dismissSharedWishlist();
+      focusWishControl(".wish-remove");
+    } else if (saveOneBtn) {
+      var bodyOne = byId("wishBody");
+      var idxOne = bodyOne
+        ? Array.prototype.slice.call(bodyOne.querySelectorAll(".wish-save-one")).indexOf(saveOneBtn)
+        : -1;
+      saveOneSharedWishlistItem(
+        saveOneBtn.getAttribute("data-id"),
+        saveOneBtn.getAttribute("data-variant") || ""
+      );
+      if (bodyOne) {
+        var afterSave = bodyOne.querySelectorAll(".wish-save-one");
+        if (afterSave.length) {
+          afterSave[idxOne >= 0 ? Math.min(idxOne, afterSave.length - 1) : 0].focus();
+        } else {
+          focusWishControl(".wish-dismiss, .wish-remove");
+        }
+      }
     } else if (removeBtn) {
       var drawer = document.getElementById("wishDrawer");
       var drawerOpen = !!(drawer && drawer.classList.contains("open"));
@@ -16230,6 +16558,10 @@
       generateShareWishlistUrl: generateShareWishlistUrl,
       parseSharedWishlistParam: parseSharedWishlistParam,
       hydrateSharedWishlist: hydrateSharedWishlist,
+      saveAllSharedWishlist: saveAllSharedWishlist,
+      undoSaveAllSharedWishlist: undoSaveAllSharedWishlist,
+      dismissSharedWishlist: dismissSharedWishlist,
+      saveOneSharedWishlistItem: saveOneSharedWishlistItem,
       currentTheme: currentTheme,
       renderWishDrawer: renderWishDrawer,
       trapDialogTabFocus: trapDialogTabFocus,
@@ -16352,6 +16684,10 @@
       _resetState: function () {
         wishCache = null;
         wishSet = null;
+        sharedWishlist = [];
+        sharedWishlistMeta = null;
+        wishUndoState = null;
+        wishStatusMessage = "";
         cachedTheme = null;
         if (typeof utils.resetProductMapCache === "function") utils.resetProductMapCache();
         searchIndexCache = null;
