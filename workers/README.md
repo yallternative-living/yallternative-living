@@ -174,8 +174,9 @@ about its beta status.
 ### Option A, Cloudflare Workers Builds (dashboard-only, open beta), **this is the configured path**
 
 > **Step 1 is already done.** `workers/wrangler.toml` is committed, and
-> `npx wrangler deploy --dry-run` builds it clean (19 KiB upload, `SITE_ORIGIN`
-> bound). Everything left is dashboard clicking, steps 2-4 below.
+> `npx wrangler deploy --dry-run` builds it clean (~211 KiB `workers/checkout.js`
+> entry plus modular route/state imports, `SITE_ORIGIN` and state bindings
+> configured). Everything left is dashboard clicking, steps 2-4 below.
 
 Cloudflare's own git-integration feature (Workers Builds) auto-deploys
 on every push, the same way Netlify already does for the rest of the
@@ -574,7 +575,7 @@ and the codes are what customers actually type.
 | `WHOLESALE_NOTIFY_EMAIL`          | _(optional; falls back to `CONTACT_NOTIFY_EMAIL`)_                                                                          | Where `POST /api/contact` wholesale and custom bulk order inquiries are routed (`workers/routes/contact.js`).                                                                                                    |
 | `REVIEW_NOTIFY_EMAIL`             | `"shop@yallternativeliving.com"` (set in `workers/wrangler.toml`); falls back to `RESTOCK_NOTIFY_EMAIL`, then `shop@yallternativeliving.com` | Where `POST /api/review` submissions are emailed (`workers/routes/contact.js`).                                                                                                                                 |
 | `SAFETY_REPORT_EMAIL`             | `"safety@yallternativeliving.com"` (set in `workers/wrangler.toml`); falls back to `RESTOCK_NOTIFY_EMAIL`, then `safety@yallternativeliving.com` | Where MoCRA adverse-event reports (`POST /api/safety-report`) and monthly reaction exports are emailed.                                                                                                         |
-| `ALERT_NOTIFY_EMAIL`              | unset; falls back to CMS alert email, then `ORDER_NOTIFY_EMAIL`, then `RESTOCK_NOTIFY_EMAIL`, then `hello@yallternativeliving.com` | Optional dedicated recipient for operational/webhook alerts (`workers/routes/alerts.js`).                                                                                                                       |
+| `ALERT_NOTIFY_EMAIL`              | unset; CMS `site.alertEmail` takes priority first, then `ALERT_NOTIFY_EMAIL`, `ORDER_NOTIFY_EMAIL`, `RESTOCK_NOTIFY_EMAIL`, and `hello@yallternativeliving.com` | Optional dedicated recipient for operational/webhook alerts (`workers/routes/alerts.js`) when CMS `site.alertEmail` is unset or unreachable. |
 | `CONTACT_FROM_EMAIL`              | unset; falls back to `RESEND_FROM_EMAIL`, then `FROM_EMAIL`, then `"Y'allternative Living <hello@yallternativeliving.com>"` | Optional verified Resend sender for `POST /api/contact` and `POST /api/review` notifications and confirmations (`workers/routes/contact.js`).                                                                   |
 | `RESTOCK_FROM_EMAIL`              | unset; signup alerts fall back to `GIFT_CARD_FROM_EMAIL`, then `"Y'allternative Living <orders@yallternativeliving.com>"`; low-stock alerts fall back to `fromAddress(env)` | Optional verified Resend sender for restock signup notifications and low-stock alert emails (`workers/routes/restock.js`).                                                                                      |
 | `GIFT_CARD_FROM_EMAIL`            | unset; falls back to `RESEND_FROM_EMAIL`, then `FROM_EMAIL`, then `"Y'allternative Living <gifts@yallternativeliving.com>"` | Optional verified Resend sender for gift-card emails and general transactional sends via `fromAddress(env)` (`workers/routes/gift-cards.js`).                                                                   |
@@ -866,6 +867,8 @@ logged only.
 | `routes/gift-card-deliveries.js`     | `gift-card-delivery-failed:<session id>:<unit key>` | A scheduled digital gift card email failed after `MAX_DELIVERY_ATTEMPTS` Resend attempts and needs a manual resend. |
 | `routes/stripe-webhook.js` gift cards | `gift-card-missing-recipient:<session id>:<unit key>` | A paid gift card lacked a recipient (and buyer) email or valid amount and could not be issued automatically. |
 | `routes/stripe-webhook.js` gift cards | `gift-card-fallback-buyer:<session id>:<unit key>` | A paid gift card lacked a recipient email, so it was issued to the buyer's email instead. |
+| `routes/stripe-webhook.js` gift cards | `gift-card-revoke-spent:<session id>:<unit key>` | A refunded or disputed gift card already had balance spent or held when voided; needs manual review. |
+| `routes/stripe-webhook.js` fulfill   | `express-shipping-tampered:<session id>` | Express checkout shipping address fields diverged from session metadata during payment confirmation; fulfillment was halted for manual verification. |
 | `routes/stripe-webhook.js` fulfill   | `gift-card-commit-conflict:<session id>` | A gift-card reservation was no longer active when payment cleared; fulfillment was halted for manual verification. |
 | `routes/stripe-webhook.js` dispute   | `dispute:created:<dispute id>`  | A Stripe chargeback was opened (`charge.dispute.created`); the D1 order was marked `disputed` and pending retention emails were cancelled. |
 | `routes/stripe-webhook.js` dispute   | `dispute:closed:<dispute id>`   | A Stripe chargeback closed (`charge.dispute.closed`); reports the final outcome (`won`/`lost`) and updated D1 order status. |

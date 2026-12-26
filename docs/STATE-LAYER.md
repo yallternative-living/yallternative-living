@@ -138,7 +138,7 @@ works either way (§6.1).
 
 ### 4.2 The route contract and envelope
 
-For the complete 32-route inventory (methods, request shapes, and status codes),
+For the complete 35-route inventory (methods, request shapes, and status codes),
 see the route table in [`workers/README.md`](../workers/README.md). Every route
 shares these architectural guarantees:
 
@@ -246,16 +246,17 @@ Three things this document used to list as "deliberately unwired" are live:
 
 ### 4.6 The retention layer
 
-Six additive tables (schema version 2) and one hourly cron.
+Seven additive tables (the original six from schema version 2 plus `email_topic_preferences` from schema version 16) and one hourly cron.
 
-| Table               | Holds                                                                 | Idempotency                        |
-| ------------------- | --------------------------------------------------------------------- | ---------------------------------- |
-| `order_signals`     | one row per paid order: address, address hash, product ids, categories, timestamp | PK on the Stripe session id |
-| `email_queue`       | scheduled sends: kind, address, JSON payload, `send_after`, status, attempts | PK is `<kind>:<subject>`      |
-| `email_suppression` | opted-out addresses, honoured by every marketing send                  | PK on the address                  |
-| `email_contacts`    | `unsub_id` → address, so an unsubscribe URL can carry no PII           | PK on `unsub_id`                   |
-| `birthday_club`     | address, `MM-DD`, consent timestamp, source                            | PK on the address                  |
-| `welcome_codes`     | the one Promotion Code minted per subscriber                           | PK on the address                  |
+| Table                     | Holds                                                                 | Idempotency                        |
+| ------------------------- | --------------------------------------------------------------------- | ---------------------------------- |
+| `order_signals`           | one row per paid order: address, address hash, product ids, categories, timestamp | PK on the Stripe session id |
+| `email_queue`             | scheduled sends: kind, address, JSON payload, `send_after`, status, attempts | PK is `<kind>:<subject>`      |
+| `email_suppression`       | opted-out addresses, honoured by every marketing send                  | PK on the address                  |
+| `email_contacts`          | `unsub_id` → address, so an unsubscribe URL can carry no PII           | PK on `unsub_id`                   |
+| `email_topic_preferences` | per-topic (`lifecycle`, `restock`, `market`, `birthday`) opt-in/opt-out state behind `/api/unsubscribe` | PK on `(email, topic)`             |
+| `birthday_club`           | address, `MM-DD`, consent timestamp, source                            | PK on the address                  |
+| `welcome_codes`           | the one Promotion Code minted per subscriber                           | PK on the address                  |
 
 `order_signals` is NOT a copy of the order. Stripe stays the system of record
 (§2); this is metadata *about* an order, held so a day-12 email can be written

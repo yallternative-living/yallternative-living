@@ -85,7 +85,8 @@ const liveChecks = [
   ["Cron job parity", docParity.checkCronJobParity],
   ["npm script parity", docParity.checkNpmScriptParity],
   ["CI workflow parity", docParity.checkCiWorkflowParity],
-  ["Browser analytics event parity", docParity.checkBrowserAnalyticsParity]
+  ["Browser analytics event parity", docParity.checkBrowserAnalyticsParity],
+  ["Owner alert parity", docParity.checkOwnerAlertParity]
 ];
 
 liveChecks.forEach(([name, checkFn]) => {
@@ -340,6 +341,93 @@ test("retires workers/wrangler.toml.example in favor of single-source workers/wr
   );
 });
 
+function copyWorkerJsTree(destDir) {
+  function walk(absDir, relDir) {
+    for (const entry of fs.readdirSync(absDir, { withFileTypes: true })) {
+      if (entry.name.startsWith(".") || entry.name === "node_modules") continue;
+      const absPath = path.join(absDir, entry.name);
+      const relPath = path.join(relDir, entry.name);
+      if (entry.isDirectory()) {
+        walk(absPath, relPath);
+      } else if (entry.isFile() && entry.name.endsWith(".js") && !entry.name.endsWith(".test.js")) {
+        copyRel(destDir, relPath);
+      }
+    }
+  }
+  walk(path.join(ROOT, "workers"), "workers");
+  copyRel(destDir, "workers/README.md");
+}
+
+test("detects undocumented alertOwner() key added to a Worker route", () => {
+  withTempDir((dir) => {
+    copyWorkerJsTree(dir);
+    writeRel(
+      dir,
+      "workers/routes/undocumented-alert.js",
+      'import { alertOwner } from "./alerts.js";\n' +
+        "export function trigger(env, ctx, id) {\n" +
+        '  alertOwner(env, ctx, { key: `undocumented-test-alert:${id}`, subject: "boom" });\n' +
+        "}\n"
+    );
+
+    const c = makeCollector();
+    docParity.checkOwnerAlertParity(dir, c);
+    assert.ok(c.fails.length > 0, "expected owner alert parity failure");
+    assert.ok(
+      c.fails.some(
+        (f) =>
+          f.includes("undocumented-test-alert:<*>") &&
+          f.includes("workers/routes/undocumented-alert.js") &&
+          f.includes("workers/README.md")
+      ),
+      "failure must name missing key, source file, and workers/README.md: " + c.fails.join("; ")
+    );
+  });
+});
+
+test("detects stale owner alert key in workers/README.md Section 2f", () => {
+  withTempDir((dir) => {
+    copyWorkerJsTree(dir);
+    const readmePath = path.join(dir, "workers/README.md");
+    const doc = fs.readFileSync(readmePath, "utf8");
+    const mutated = doc.replace(
+      "| `routes/square-webhook.js` push      | `square-push`",
+      "| `routes/square-webhook.js` push      | `stale-removed-alert:<id>` | Old alert. |\n| `routes/square-webhook.js` push      | `square-push`"
+    );
+    assert.notStrictEqual(mutated, doc, "stale key mutation must apply");
+    fs.writeFileSync(readmePath, mutated, "utf8");
+
+    const c = makeCollector();
+    docParity.checkOwnerAlertParity(dir, c);
+    assert.ok(c.fails.length > 0, "expected stale owner alert failure");
+    assert.ok(
+      c.fails.some(
+        (f) => f.includes("stale-removed-alert:<id>") && f.includes("workers/README.md")
+      ),
+      "failure must name stale key and workers/README.md: " + c.fails.join("; ")
+    );
+  });
+});
+
+test("fails vacuously-empty owner alert extraction when Section 2f has no rows", () => {
+  withTempDir((dir) => {
+    copyWorkerJsTree(dir);
+    writeRel(
+      dir,
+      "workers/README.md",
+      "# Workers\n\n### 2f. Owner alerts, when the Worker itself breaks\n\nNo table here.\n\n### 2g. Next\n"
+    );
+
+    const c = makeCollector();
+    docParity.checkOwnerAlertParity(dir, c);
+    assert.ok(c.fails.length > 0, "expected failure when 0 documented keys are extracted");
+    assert.ok(
+      c.fails.some((f) => f.includes("0 owner alert keys") && f.includes("workers/README.md")),
+      "failure must report 0 extracted keys and workers/README.md: " + c.fails.join("; ")
+    );
+  });
+});
+
 /* ---------- 3) Owner-safety & CI --hygiene-only integration ---------- */
 console.log("\n3. Owner-safety & qa-check.js --hygiene-only integration");
 
@@ -357,7 +445,7 @@ test("doc-parity.js uses only built-in Node modules and never reads assets/data/
   );
 });
 
-test("node scripts/qa-check.js --hygiene-only runs all 8 parity checks and exits 0", () => {
+test("node scripts/qa-check.js --hygiene-only runs all 9 parity checks and exits 0", () => {
   const res = spawnSync(process.execPath, [QA_CHECK, "--hygiene-only"], {
     cwd: ROOT,
     encoding: "utf8"
@@ -372,7 +460,9 @@ test("node scripts/qa-check.js --hygiene-only runs all 8 parity checks and exits
     "expected doc parity section in --hygiene-only output"
   );
   assert.ok(
-    res.stdout.includes("Worker HTTP route parity") && res.stdout.includes("D1 schema parity"),
+    res.stdout.includes("Worker HTTP route parity") &&
+      res.stdout.includes("D1 schema parity") &&
+      res.stdout.includes("Owner alert parity"),
     "expected parity checks in --hygiene-only output"
   );
 });
